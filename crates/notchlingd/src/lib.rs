@@ -155,7 +155,7 @@ mod reload_modules;
 pub use reload_modules::*;
 #[path = "reply/modules.rs"]
 mod reply_modules;
-pub use reply_modules::*;
+use reply_modules::*;
 mod screen_keep;
 #[path = "search/modules.rs"]
 mod search_modules;

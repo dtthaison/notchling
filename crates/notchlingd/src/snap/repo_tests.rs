@@ -8,7 +8,7 @@ use std::process::Command as Process;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
-pub(super) struct Scratch(PathBuf);
+pub(crate) struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(tag: &str) -> Scratch {
@@ -21,7 +21,7 @@ impl Scratch {
         Scratch(dir)
     }
 
-    pub(super) fn root(&self) -> &Path {
+    pub(crate) fn root(&self) -> &Path {
         &self.0
     }
 
@@ -29,11 +29,11 @@ impl Scratch {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 
-    pub(super) fn path(&self, rel: &str) -> PathBuf {
+    pub(crate) fn path(&self, rel: &str) -> PathBuf {
         self.0.join(rel)
     }
 
-    pub(super) fn write(&self, rel: &str, text: &str) {
+    pub(crate) fn write(&self, rel: &str, text: &str) {
         let path = self.path(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -46,7 +46,7 @@ impl Drop for Scratch {
     }
 }
 
-pub(super) fn plain_git(home: &Path, dir: &Path, args: &[&str]) -> std::process::Output {
+pub(crate) fn plain_git(home: &Path, dir: &Path, args: &[&str]) -> std::process::Output {
     let mut command = Process::new("git");
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("GIT_") {
@@ -71,15 +71,15 @@ pub(super) fn plain_git(home: &Path, dir: &Path, args: &[&str]) -> std::process:
         .expect("git runs")
 }
 
-pub(super) struct Rig {
-    pub(super) t: Scratch,
-    pub(super) work: PathBuf,
-    pub(super) origin: PathBuf,
-    pub(super) marker: PathBuf,
+pub(crate) struct Rig {
+    pub(crate) t: Scratch,
+    pub(crate) work: PathBuf,
+    pub(crate) origin: PathBuf,
+    pub(crate) marker: PathBuf,
 }
 
 impl Rig {
-    pub(super) fn new(tag: &str) -> Rig {
+    pub(crate) fn new(tag: &str) -> Rig {
         let t = Scratch::new(tag);
         let work = t.path("work");
         let origin = t.path("origin.git");
@@ -94,7 +94,7 @@ impl Rig {
         }
     }
 
-    pub(super) fn git(&self, dir: &Path, args: &[&str]) -> String {
+    pub(crate) fn git(&self, dir: &Path, args: &[&str]) -> String {
         let out = plain_git(self.t.root(), dir, args);
         assert!(
             out.status.success(),
@@ -104,11 +104,11 @@ impl Rig {
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
-    pub(super) fn w(&self, args: &[&str]) -> String {
+    pub(crate) fn w(&self, args: &[&str]) -> String {
         self.git(&self.work, args)
     }
 
-    pub(super) fn pushed() -> Rig {
+    pub(crate) fn pushed() -> Rig {
         let rig = Rig::new("pushed");
         rig.git(&rig.origin, &["init", "-q", "--bare", "-b", "main"]);
         rig.w(&["init", "-q", "-b", "main"]);
@@ -121,22 +121,22 @@ impl Rig {
         rig
     }
 
-    pub(super) fn commit_in(&self, dir: &Path, file: &str) {
+    pub(crate) fn commit_in(&self, dir: &Path, file: &str) {
         std::fs::write(dir.join(file), "more\n").unwrap();
         self.git(dir, &["add", "."]);
         self.git(dir, &["commit", "-q", "-m", file]);
     }
 
-    pub(super) fn read(&self) -> Option<RepoFacts> {
+    pub(crate) fn read(&self) -> Option<RepoFacts> {
         read_in(&self.t, &self.work)
     }
 
-    pub(super) fn root(&self) -> PathBuf {
+    pub(crate) fn root(&self) -> PathBuf {
         std::fs::canonicalize(&self.work).unwrap()
     }
 }
 
-pub(super) struct Isolated {
+pub(crate) struct Isolated {
     inner: Box<dyn Launcher>,
     home: PathBuf,
 }
@@ -171,18 +171,18 @@ impl Launcher for Isolated {
     }
 }
 
-pub(super) fn real() -> RealLauncher {
+pub(crate) fn real() -> RealLauncher {
     RealLauncher::with_claude(PathBuf::from("/nonexistent/claude"))
 }
 
-pub(super) fn unsandboxed(t: &Scratch) -> Isolated {
+pub(crate) fn unsandboxed(t: &Scratch) -> Isolated {
     Isolated {
         inner: Box::new(real()),
         home: t.root().to_path_buf(),
     }
 }
 
-pub(super) fn launcher(t: &Scratch) -> Isolated {
+pub(crate) fn launcher(t: &Scratch) -> Isolated {
     #[cfg(target_os = "macos")]
     let inner: Box<dyn Launcher> = Box::new(notchling_engine::git::SandboxedLauncher::waiting(
         std::sync::Arc::new(real()),
@@ -196,7 +196,7 @@ pub(super) fn launcher(t: &Scratch) -> Isolated {
     }
 }
 
-pub(super) fn read_in(t: &Scratch, folder: &Path) -> Option<RepoFacts> {
+pub(crate) fn read_in(t: &Scratch, folder: &Path) -> Option<RepoFacts> {
     read_repo(folder, &launcher(t)).unwrap()
 }
 
@@ -209,7 +209,7 @@ fn no(text: &str) -> Movable {
     Movable::No(text.to_owned())
 }
 
-pub(super) fn bump_mtime(path: &Path, secs: u64) {
+pub(crate) fn bump_mtime(path: &Path, secs: u64) {
     let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
     file.set_modified(SystemTime::now() + Duration::from_secs(secs))
         .unwrap();
@@ -437,7 +437,7 @@ fn repo_with_submodules_is_not_movable() {
     assert_eq!(verdict(&rig), no(&format!("{root} has submodules")));
 }
 
-pub(super) fn add_submodule(rig: &Rig) {
+pub(crate) fn add_submodule(rig: &Rig) {
     let sub = rig.t.path("sub");
     std::fs::create_dir_all(&sub).unwrap();
     rig.git(&sub, &["init", "-q", "-b", "main"]);
