@@ -74,7 +74,7 @@ DEFAULT_CAPS_T1_ACK = frozenset(_words("CAP-PROCESS CAP-FILEWRITE"))
 
 TOP_KEYS = frozenset(_words("""
 version branch main phase approvers reviewerApp authorApps deliveryAppId deliveryAppKey tiers capabilities size bugRepro checks train quarantine
-sampling runners
+sampling runners verifierAppId caps releaseFeed release floor
 """))
 TIER_KEYS = frozenset({"t0", "t1", "t2", "t0NewOnly", "tests", "generated"})
 CAPABILITY_KEYS = frozenset({"t2", "t1WithAck"})
