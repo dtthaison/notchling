@@ -699,7 +699,7 @@ pub fn wire(
     train.link_stores(stores);
     let train_ops = DeliveryTrainOps::new(train.clone());
     let train_asks = DeliveryTrainAsks::new(wired.consent.clone(), train_ops.clone());
-    let release_train = train.clone();
+    let release_train = Arc::downgrade(&train);
     let release = crate::release_ops::ReleaseOps::new(
         layout.data_dir.clone(),
         crate::release_ops::Parts {
@@ -714,6 +714,7 @@ pub fn wire(
             configs: Arc::new(move |project: &str| {
                 let repo = notchling_engine::github::Repo::parse(project).ok()?;
                 release_train
+                    .upgrade()?
                     .config_text(&repo)
                     .ok()
                     .map(|(config, _)| config.release)
