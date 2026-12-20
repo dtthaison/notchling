@@ -1429,6 +1429,9 @@ settings-disk-min-free-for-write-gb = Free Space for Editing Jobs
 # Row in the Delegation section: under this much free space on the data disk, the Inbox shows a warning. A stepper shows gigabytes.
 settings-disk-warn-free-gb = Warn When Free Space Is Under
 
+# Row in the Delegation section: under this much free space on the data disk, running jobs that may edit files are paused. A stepper shows gigabytes.
+settings-disk-pause-free-gb = Pause Jobs When Free Space Is Under
+
 # Section title on the Notchling Agent tab: the MCP servers the agent can use.
 settings-mcp-section = MCP Servers
 
@@ -1539,6 +1542,9 @@ settings-about-disk-min-free-for-write-gb = A delegated job that may edit files 
 
 # Under Warn When Free Space Is Under.
 settings-about-disk-warn-free-gb = The Inbox warns when the disk with { -brand-notchling }'s data has less free than this.
+
+# Under Pause Jobs When Free Space Is Under.
+settings-about-disk-pause-free-gb = Running jobs that may edit files pause when the disk has less free than this.
 
 # Under the list of Claude accounts that delegated jobs may use.
 settings-about-delegate-claude-accounts = Picks which { -brand-claude-code } accounts take delegated jobs.

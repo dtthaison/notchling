@@ -97,7 +97,8 @@ fn the_thresholds_come_from_settings() {
         thresholds,
         Thresholds {
             write_gb: 10,
-            warn_gb: 5
+            warn_gb: 5,
+            pause_gb: 10
         }
     );
     let refused = write_refusal(
@@ -126,10 +127,11 @@ fn the_status_names_free_total_and_thresholds() {
     assert_eq!(value["free"], 25 * GB);
     assert_eq!(value["writeMinFreeGb"], 40);
     assert_eq!(value["warnFreeGb"], 30);
+    assert_eq!(value["pauseFreeGb"], 10);
     assert_eq!(value["blocksWrite"], true);
     assert_eq!(value["warns"], true);
     let lines = status_lines(&value);
-    assert_eq!(lines.len(), 3);
+    assert_eq!(lines.len(), 4);
     assert!(lines[0].contains("25 GB of 500 GB"), "{}", lines[0]);
 }
 
@@ -147,4 +149,62 @@ fn the_daemon_watches_the_disk_unless_the_environment_turns_it_off() {
     assert!(daemon_probe(None).is_some());
     assert!(daemon_probe(Some(OsStr::new("on"))).is_some());
     assert!(daemon_probe(Some(OsStr::new("off"))).is_none());
+}
+
+#[test]
+fn the_pause_threshold_is_the_setting_and_defaults_to_ten() {
+    let (dir, settings) = root();
+    assert_eq!(Thresholds::read(&settings).pause_gb, 10);
+    let mut store = Settings::open(&settings).unwrap();
+    store.set(DISK_PAUSE_FREE, json!(20)).unwrap();
+    let thresholds = Thresholds::read(&settings);
+    assert_eq!(thresholds.pause_gb, 20);
+    assert!(thresholds.pauses(space(19)));
+    assert!(!thresholds.pauses(space(20)));
+    drop(dir);
+}
+
+#[test]
+fn a_write_job_in_a_cargo_folder_is_recorded_and_a_read_only_job_is_not() {
+    let (dir, _settings) = root();
+    let data = dir.path().join("data");
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    std::fs::write(project.join("Cargo.toml"), "[package]\n").unwrap();
+    assert!(!note_write_job(
+        &args(&["codex", "--", "read it"]),
+        &project,
+        dir.path(),
+        &data
+    ));
+    assert!(folders::read_all(&data).is_empty());
+    assert!(note_write_job(
+        &args(&["codex", "--write", "--", "build it"]),
+        &project,
+        dir.path(),
+        &data
+    ));
+    let found = folders::read_all(&data);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].worktree,
+        std::fs::canonicalize(&project)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    );
+    assert_eq!(found[0].jobs[0].pid, std::process::id());
+}
+
+#[test]
+fn a_write_job_outside_a_cargo_folder_records_nothing() {
+    let (dir, _settings) = root();
+    let data = dir.path().join("data");
+    assert!(!note_write_job(
+        &args(&["codex", "--write", "--", "build it"]),
+        dir.path(),
+        dir.path(),
+        &data
+    ));
+    assert!(folders::read_all(&data).is_empty());
 }

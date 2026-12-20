@@ -147,6 +147,7 @@ fn every_row_there_was_is_in_exactly_one_place() {
         "delegateAgent",
         "diskMinFreeForWriteGb",
         "diskWarnFreeGb",
+        "diskPauseFreeGb",
     ];
     let mut places: BTreeMap<&str, usize> = BTreeMap::new();
     let mut count = |rows: Vec<Row>| {

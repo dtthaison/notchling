@@ -200,6 +200,7 @@ pub const DELEGATE_CODEX_ACCOUNTS: &str = "delegateCodexAccounts";
 pub const DELEGATE_AGY_ACCOUNTS: &str = "delegateAgyAccounts";
 pub const DISK_MIN_FREE_FOR_WRITE: &str = "diskMinFreeForWriteGb";
 pub const DISK_WARN_FREE: &str = "diskWarnFreeGb";
+pub const DISK_PAUSE_FREE: &str = "diskPauseFreeGb";
 pub const DELEGATE_KEYS: [&str; 3] = [DELEGATE_CODEX, DELEGATE_AGY, DELEGATE_CLAUDE];
 
 pub fn frees_when_off(name: &str, value: &Value) -> bool {
@@ -333,6 +334,9 @@ pub const KEYS: &[KeySpec] = &[
     key("diskWarnFreeGb", K::Int, D::Int(30), false, "Free space in GB on the data disk under which the Inbox warns (1 to 1000); the warning clears above it")
         .ranged(1, 1000)
         .free("Warn When Free Space Is Under", "Free space in GB on the data disk under which the Inbox warns, 1 to 1000", "a notification preference"),
+    key("diskPauseFreeGb", K::Int, D::Int(10), false, "Free space in GB on the data disk under which running delegated jobs that may edit files are paused (1 to 1000); they resume above the start threshold or when you press Resume in the Inbox")
+        .ranged(1, 1000)
+        .ask("Pause Jobs When Free Space Is Under", "Free space in GB on the data disk under which running jobs that may edit files are paused, 1 to 1000", "a lower value lets jobs fill the disk before they pause"),
     key("showInDock", K::Bool, D::Bool(true), false, "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open")
         .free("Show in Dock", "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open", "a display preference"),
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")

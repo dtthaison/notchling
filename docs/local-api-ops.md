@@ -11,7 +11,7 @@ One file per section in [local-api-ops/](local-api-ops/), so two changes to diff
 - [`agy_ops.rs`](local-api-ops/agy_ops.md)
 - [`ask_ops.rs`](local-api-ops/ask_ops.md)
 - [`awake_ops.rs`](local-api-ops/awake_ops.md)
-- [`disk.status`](local-api-ops/disk_ops.md)
+- [`disk.status`, `disk.clean`](local-api-ops/disk_ops.md)
 - [`bridge_ops.rs`](local-api-ops/bridge_ops.md)
 - [`capabilities_ops.rs`](local-api-ops/capabilities_ops.md)
 - [`catalog_ops.rs`](local-api-ops/catalog_ops.md)

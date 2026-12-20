@@ -733,6 +733,9 @@ pub(crate) fn general_rows() -> Vec<Example> {
         ex(GENERAL, "roles [--json] [--socket <path>]"),
         ex(GENERAL, "status [--json] [--socket <path>]"),
         ex(GENERAL, "disk status [--json] [--socket <path>]"),
+        ex(GENERAL, "disk clean [--dry-run] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]")
+            .sub("<text>", "free space")
+            .parse_only("it asks the user to delete old build folders"),
         ex(GENERAL, "whats-new [<version>] [--all] [--json]")
             .sub("[<version>] [--all] ", ""),
         ex(GENERAL, "switch off <acting|bridge|accounts|vault|install|cluster|machines|bots> [--json]")
