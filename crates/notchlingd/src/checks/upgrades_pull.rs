@@ -19,7 +19,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, Weak};
 
-#[path = "checks_upgrades_approval.rs"]
+#[path = "upgrades_approval.rs"]
 mod approval;
 
 pub const PULL_PREFIX: &str = "checks-upgrade-pull:";
@@ -393,5 +393,5 @@ impl ChecksOps {
 }
 
 #[cfg(test)]
-#[path = "checks_upgrades_pull_tests.rs"]
+#[path = "upgrades_pull_tests.rs"]
 mod tests;

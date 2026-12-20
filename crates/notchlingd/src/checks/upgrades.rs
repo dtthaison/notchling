@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
-#[path = "checks_upgrades_pull.rs"]
+#[path = "upgrades_pull.rs"]
 pub mod pull;
 
 pub const CARD_PREFIX: &str = "checks-upgrade:";
@@ -452,5 +452,5 @@ impl ChecksOps {
 }
 
 #[cfg(test)]
-#[path = "checks_upgrades_tests.rs"]
+#[path = "upgrades_tests.rs"]
 mod checks_upgrades_tests;

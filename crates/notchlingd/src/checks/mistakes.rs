@@ -683,5 +683,5 @@ impl ChecksOps {
 }
 
 #[cfg(test)]
-#[path = "checks_mistakes_tests.rs"]
+#[path = "mistakes_tests.rs"]
 mod checks_mistakes_tests;

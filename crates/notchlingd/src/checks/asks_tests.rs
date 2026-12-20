@@ -718,5 +718,5 @@ fn setup_apply_without_a_consent_id_is_refused_and_changes_nothing() {
     assert_eq!(r.consent.get_row(&card).unwrap().state.as_str(), "waiting");
 }
 
-#[path = "checks_gate_asks_tests.rs"]
+#[path = "gate_asks_tests.rs"]
 mod checks_gate_asks_tests;

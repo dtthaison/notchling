@@ -437,5 +437,5 @@ pub fn spawn_scan(
 }
 
 #[cfg(test)]
-#[path = "checks_corrections_tests.rs"]
+#[path = "corrections_tests.rs"]
 mod checks_corrections_tests;

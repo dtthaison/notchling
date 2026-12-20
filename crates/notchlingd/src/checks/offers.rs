@@ -453,5 +453,5 @@ impl ChecksAsks {
 }
 
 #[cfg(test)]
-#[path = "checks_offers_tests.rs"]
+#[path = "offers_tests.rs"]
 mod checks_offers_tests;

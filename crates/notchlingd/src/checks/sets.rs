@@ -445,5 +445,5 @@ pub(crate) fn worktree_of(args: &Value, main: &Path) -> Result<PathBuf, ApiError
 }
 
 #[cfg(test)]
-#[path = "checks_sets_tests.rs"]
+#[path = "sets_tests.rs"]
 mod checks_sets_tests;

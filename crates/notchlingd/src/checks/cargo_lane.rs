@@ -123,5 +123,5 @@ impl ChecksOps {
 }
 
 #[cfg(test)]
-#[path = "checks_cargo_lane_tests.rs"]
+#[path = "cargo_lane_tests.rs"]
 mod checks_cargo_lane_tests;

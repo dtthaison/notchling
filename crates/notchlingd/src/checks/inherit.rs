@@ -137,5 +137,5 @@ impl ChecksOps {
 }
 
 #[cfg(test)]
-#[path = "checks_inherit_tests.rs"]
+#[path = "inherit_tests.rs"]
 mod checks_inherit_tests;

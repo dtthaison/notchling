@@ -132,5 +132,5 @@ impl ChecksOps {
 }
 
 #[cfg(test)]
-#[path = "checks_reviewer_tests.rs"]
+#[path = "reviewer_tests.rs"]
 mod checks_reviewer_tests;

@@ -27,21 +27,21 @@ pub struct ChecksAsks {
     checks: Arc<ChecksOps>,
 }
 
-#[path = "checks_setup.rs"]
+#[path = "setup.rs"]
 pub(crate) mod setup;
 
-#[path = "checks_offers.rs"]
+#[path = "offers.rs"]
 pub(crate) mod offers;
 
-#[path = "checks_gate_asks.rs"]
+#[path = "gate_asks.rs"]
 pub(crate) mod gate_asks;
 
-#[path = "checks_corrections_asks.rs"]
+#[path = "corrections_asks.rs"]
 pub(crate) mod corrections_asks;
-#[path = "checks_features.rs"]
+#[path = "features.rs"]
 pub(crate) mod features;
 
-#[path = "projects_rules.rs"]
+#[path = "../projects_rules.rs"]
 pub(crate) mod rules;
 
 pub fn cites(op: &str, args: &Value) -> bool {
@@ -542,5 +542,5 @@ pub fn wire(
 }
 
 #[cfg(test)]
-#[path = "checks_asks_tests.rs"]
+#[path = "asks_tests.rs"]
 mod checks_asks_tests;

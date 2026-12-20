@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-#[path = "checks_queue_cli.rs"]
+#[path = "queue_cli.rs"]
 mod queue_cli;
 
 pub const USAGE: &str = "Usage: notchling checks scan|scorecard|config [<path>] [--json] [--socket <path>]\n       notchling checks ci [--path <folder>] [--json] [--socket <path>]\n       notchling checks offers [<path>] [--json] [--socket <path>]\n       notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]\n       notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]\n       notchling checks request-approval [<path>] --set <name> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       request-approval puts a card in front of the user showing the set, its steps and the files hashed; Approve approves exactly that hash, and an agent never approves a set itself\n       notchling checks gate [status|on|off|pause|resume|set|request-off|request-pause|request-resume] …\n       notchling checks features [draft|propose] …\n       notchling checks queue [--json] [--socket <path>]";
@@ -612,5 +612,5 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "checks_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod checks_cli_tests;

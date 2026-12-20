@@ -289,5 +289,5 @@ impl Lane {
 }
 
 #[cfg(test)]
-#[path = "checks_cargo_queue_tests.rs"]
+#[path = "cargo_queue_tests.rs"]
 mod checks_cargo_queue_tests;

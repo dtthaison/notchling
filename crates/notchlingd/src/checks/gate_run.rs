@@ -416,5 +416,5 @@ pub fn git_tree(root: &Path) -> Option<TreeState> {
 }
 
 #[cfg(test)]
-#[path = "checks_gate_run_tests.rs"]
+#[path = "gate_run_tests.rs"]
 mod checks_gate_run_tests;

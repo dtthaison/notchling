@@ -199,5 +199,5 @@ pub fn text(reply: &Value) -> String {
 }
 
 #[cfg(test)]
-#[path = "checks_ci_tests.rs"]
+#[path = "ci_tests.rs"]
 mod checks_ci_tests;

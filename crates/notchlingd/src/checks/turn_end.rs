@@ -275,7 +275,7 @@ impl ChecksOps {
         let _ = rx.recv_timeout(wait);
     }
 }
-#[path = "checks_usage.rs"]
+#[path = "usage.rs"]
 pub mod usage;
 
 pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents, claude: Agents) {
@@ -345,9 +345,9 @@ pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents, claude: Agents) {
         });
 }
 
-#[path = "checks_warm.rs"]
+#[path = "warm.rs"]
 pub mod warm;
 
 #[cfg(test)]
-#[path = "checks_turn_end_tests.rs"]
+#[path = "turn_end_tests.rs"]
 mod checks_turn_end_tests;

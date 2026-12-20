@@ -218,5 +218,5 @@ impl ChecksOps {
 }
 
 #[cfg(test)]
-#[path = "checks_warm_tests.rs"]
+#[path = "warm_tests.rs"]
 mod checks_warm_tests;

@@ -199,5 +199,5 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "checks_features_cli_tests.rs"]
+#[path = "features_cli_tests.rs"]
 mod checks_features_cli_tests;

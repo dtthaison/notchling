@@ -21,11 +21,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-#[path = "checks_cargo_lane.rs"]
+#[path = "cargo_lane.rs"]
 pub(crate) mod cargo_lane;
-#[path = "checks_cargo_queue.rs"]
+#[path = "cargo_queue.rs"]
 pub(crate) mod cargo_queue;
-#[path = "checks_saved.rs"]
+#[path = "saved.rs"]
 pub(crate) mod saved;
 use saved::Turn;
 
@@ -691,5 +691,5 @@ fn parse_result(reply: &Value) -> Option<RunResult> {
 }
 
 #[cfg(test)]
-#[path = "checks_gate_tests.rs"]
+#[path = "gate_tests.rs"]
 mod checks_gate_tests;

@@ -278,5 +278,5 @@ impl OpGroup for ChecksOps {
 }
 
 #[cfg(test)]
-#[path = "checks_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod checks_ops_tests;
