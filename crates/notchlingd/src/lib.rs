@@ -60,14 +60,9 @@ pub mod contract;
 #[path = "control/modules.rs"]
 mod control_modules;
 pub use control_modules::*;
-pub mod cost_asks;
-pub mod cost_ops;
-pub mod cost_profile_json;
-pub mod cost_profile_ops;
-pub mod cost_report_cli;
-pub mod cost_report_ops;
-pub mod cost_report_text;
-pub mod cost_setup_cli;
+#[path = "cost/modules.rs"]
+mod cost_modules;
+pub use cost_modules::*;
 pub mod daemon;
 pub mod daemon_wiring;
 pub mod daemon_wiring_bots;
@@ -321,14 +316,6 @@ mod chat_cli_tests;
 mod chat_ops_tests;
 #[cfg(test)]
 mod chrome_ops_tests;
-#[cfg(test)]
-mod cost_guard_report_tests;
-#[cfg(test)]
-mod cost_ops_tests;
-#[cfg(test)]
-mod cost_profile_ops_tests;
-#[cfg(test)]
-mod cost_report_tests;
 #[cfg(test)]
 mod daemon_tests;
 #[cfg(test)]

@@ -249,5 +249,5 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "cost_setup_cli_tests.rs"]
+#[path = "setup_cli_tests.rs"]
 mod tests;

@@ -545,7 +545,7 @@ impl OpGroup for CostProfileOps {
     }
 }
 
-#[path = "cost_parts.rs"]
+#[path = "parts.rs"]
 pub(crate) mod parts;
 
 pub fn guard_after(install: Arc<InstallOps>) -> Arc<dyn Fn(bool) + Send + Sync> {
