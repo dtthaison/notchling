@@ -41,7 +41,7 @@ fn each_own_failure_gets_its_own_source_and_row() {
     assert!(keys.contains(&"notchling:fd_exhausted:daemon"));
     assert!(rows
         .iter()
-        .all(|r| r.hits.iter().all(|h| h.source == Source::Notchling)));
+        .all(|r| r.hits.iter().all(|h| h.source == Source::Own)));
     let fd = rows
         .iter()
         .find(|r| r.fingerprint.ends_with("daemon"))

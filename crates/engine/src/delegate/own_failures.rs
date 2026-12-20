@@ -50,7 +50,7 @@ pub fn record(
     let hit = Hit {
         at_ms,
         session: job.to_string(),
-        source: Source::Notchling,
+        source: Source::Own,
         example: Example {
             run: Some(notchling_locale::delegate::own_failure_example(
                 what,

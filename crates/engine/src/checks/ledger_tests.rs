@@ -577,7 +577,7 @@ fn accept_with_sets_the_builder_in_the_same_step() {
 
 #[test]
 fn notchlings_own_failures_have_their_own_source_name() {
-    assert_eq!(Source::Notchling.as_str(), "notchling");
-    assert_eq!(Source::parse("notchling"), Some(Source::Notchling));
-    assert_ne!(Source::parse("notchling"), Source::parse("delegate"));
+    assert_eq!(Source::Own.as_str(), "own");
+    assert_eq!(Source::parse("own"), Some(Source::Own));
+    assert_ne!(Source::parse("own"), Source::parse("delegate"));
 }

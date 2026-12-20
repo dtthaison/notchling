@@ -261,10 +261,7 @@ fn a_job_quiet_for_the_stall_time_is_stopped_and_ends_stalled() {
         Some(rig.folder.to_string_lossy().as_ref())
     );
     assert_eq!(rows[1].fingerprint, "notchling:hung_builder:codex");
-    assert_eq!(
-        rows[1].hits[0].source,
-        crate::checks::ledger::Source::Notchling
-    );
+    assert_eq!(rows[1].hits[0].source, crate::checks::ledger::Source::Own);
 }
 
 #[test]
