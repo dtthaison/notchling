@@ -51,6 +51,7 @@ jobs:
           python3 -m guard rules
           python3 -m guard claudemd
           python3 -m guard featuremap
+          python3 -m guard perf
       - name: Protocol types
         run: |
           python3 tools/protocol/gen.py --check

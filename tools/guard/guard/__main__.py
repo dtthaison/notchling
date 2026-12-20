@@ -103,6 +103,12 @@ def cmd_featuremap(args: argparse.Namespace) -> int:
     return featuremap.main(Path(args.repo))
 
 
+def cmd_perf(args: argparse.Namespace) -> int:
+    from guard import perf
+
+    return perf.main(Path(args.repo), Path(args.results) if args.results else None)
+
+
 def cmd_protocol(args: argparse.Namespace) -> int:
     from guard import protocol_additive
 
@@ -170,6 +176,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("featuremap", help="every crates/*/src/ folder is named in docs/feature-map.md")
     p.add_argument("--repo", default=".")
     p.set_defaults(func=cmd_featuremap)
+    p = sub.add_parser("perf", help="perf-budgets.toml is well formed, and a results file is within its budgets")
+    p.add_argument("--repo", default=".")
+    p.add_argument("--results", help="a JSON object of budget name to measured value; exits 1 over a budget")
+    p.set_defaults(func=cmd_perf)
     p = sub.add_parser("agentpaths", help="every op has an agent path or a reason, and every new design an Agent path")
     p.add_argument("--repo", default=".")
     p.set_defaults(func=cmd_agentpaths)

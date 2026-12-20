@@ -218,6 +218,14 @@ pub fn shown(args: &Args, reply: &Value) -> String {
     out.trim_end().to_string()
 }
 
+pub fn dispatch(args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        Some("profile") => crate::install_cli::cost_profile(&args[1..]),
+        Some("report") => crate::cost_report_cli::run(args),
+        _ => run(args),
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     let json = contract::wants_json(args);
     let parsed = match parse(args) {
