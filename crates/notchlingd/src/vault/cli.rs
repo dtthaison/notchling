@@ -503,9 +503,9 @@ fn state_of(request: &Value) -> &str {
 }
 
 #[cfg(test)]
-#[path = "vault_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "vault_cli_declined_tests.rs"]
+#[path = "cli_declined_tests.rs"]
 mod declined_tests;

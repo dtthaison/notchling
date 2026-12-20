@@ -197,12 +197,9 @@ pub mod typing_locks;
 #[path = "update/modules.rs"]
 mod update_modules;
 pub use update_modules::*;
-pub mod vault_args;
-pub mod vault_caller;
-pub mod vault_cli;
-pub mod vault_ops;
-pub mod vault_skill_wiring;
-pub mod vault_wait;
+#[path = "vault/modules.rs"]
+mod vault_modules;
+pub use vault_modules::*;
 pub mod versions_check;
 pub mod versions_cli;
 pub mod versions_drift;
@@ -267,8 +264,6 @@ mod setup_guard_card_tests;
 mod setup_testkit;
 #[cfg(test)]
 mod test_tmp;
-#[cfg(test)]
-mod vault_ops_lock_tests;
 #[cfg(test)]
 mod versions_check_tests;
 #[cfg(test)]

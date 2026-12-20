@@ -641,64 +641,64 @@ impl VaultOps {
     }
 }
 
-#[path = "vault_asks.rs"]
+#[path = "asks.rs"]
 mod asks;
-#[path = "vault_inbox.rs"]
+#[path = "inbox.rs"]
 mod inbox;
-#[path = "vault_release.rs"]
+#[path = "release.rs"]
 mod release;
 #[cfg(all(test, unix))]
-#[path = "vault_review_tests.rs"]
+#[path = "review_tests.rs"]
 mod review_tests;
-#[path = "vault_save_request.rs"]
+#[path = "save_request.rs"]
 mod save_request;
-#[path = "vault_events.rs"]
+#[path = "events.rs"]
 mod vault_events;
-#[path = "vault_exec.rs"]
+#[path = "exec.rs"]
 pub mod vault_exec;
 #[cfg(test)]
-#[path = "vault_exec_tests.rs"]
+#[path = "exec_tests.rs"]
 mod vault_exec_tests;
 
 #[cfg(test)]
-#[path = "vault_ops_admin_tests.rs"]
+#[path = "ops_admin_tests.rs"]
 mod admin_tests;
 #[cfg(test)]
-#[path = "vault_ops_consent_tests.rs"]
+#[path = "ops_consent_tests.rs"]
 mod consent_tests;
 
 #[cfg(test)]
-#[path = "vault_ops_events_tests.rs"]
+#[path = "ops_events_tests.rs"]
 mod events_tests;
 #[cfg(test)]
-#[path = "vault_ops_form_cancel_tests.rs"]
+#[path = "ops_form_cancel_tests.rs"]
 mod form_cancel_tests;
 #[cfg(test)]
-#[path = "github/app_vault_tests.rs"]
+#[path = "../github/app_vault_tests.rs"]
 mod github_app_vault_tests;
 #[cfg(test)]
-#[path = "vault_ops_naming_tests.rs"]
+#[path = "ops_naming_tests.rs"]
 mod naming_tests;
 #[cfg(test)]
-#[path = "vault_ops_pending_tests.rs"]
+#[path = "ops_pending_tests.rs"]
 mod pending_tests;
 #[cfg(test)]
-#[path = "vault_release_tests.rs"]
+#[path = "release_tests.rs"]
 mod release_tests;
 #[cfg(test)]
-#[path = "vault_ops_rename_tests.rs"]
+#[path = "ops_rename_tests.rs"]
 mod rename_tests;
 #[cfg(test)]
-#[path = "vault_ops_snapshot_tests.rs"]
+#[path = "ops_snapshot_tests.rs"]
 mod snapshot_tests;
 #[cfg(test)]
-#[path = "vault_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;
 #[cfg(test)]
-#[path = "vault_ops_inbox_tests.rs"]
+#[path = "ops_inbox_tests.rs"]
 mod vault_ops_inbox_tests;
 #[cfg(test)]
-#[path = "vault_ops_worker_tests.rs"]
+#[path = "ops_worker_tests.rs"]
 mod worker_tests;
 
 impl OpGroup for VaultOps {
