@@ -350,8 +350,8 @@ fn gate_and_fix(
     looped.ended
 }
 
-pub fn takes_default_commands(tool: Tool, write: bool, given: bool) -> bool {
-    write && !given && crate::contract::takes_command_list(tool.raw())
+pub fn takes_default_commands(_tool: Tool, write: bool, given: bool) -> bool {
+    write && !given
 }
 
 fn note_misses(to: &RecordTo<'_>, folder: &str, misses: &[Outcome], last: &Outcome) {

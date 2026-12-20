@@ -251,7 +251,19 @@ impl Row {
         }
     }
 
+    fn counts_toward_proposals(&self) -> bool {
+        let expired = format!("delegate:{}:", crate::delegate::mistakes::EXPIRED);
+        let alarm = format!(
+            "notchling:{}:",
+            crate::delegate::own_failures::KILLED_BY_ALARM
+        );
+        !self.fingerprint.starts_with(&expired) && !self.fingerprint.starts_with(&alarm)
+    }
+
     pub fn due(&self, now_ms: i64) -> bool {
+        if !self.counts_toward_proposals() {
+            return false;
+        }
         let tally = self.tally(now_ms);
         tally.count >= threshold(self.coded) && tally.sessions >= MIN_SESSIONS
     }

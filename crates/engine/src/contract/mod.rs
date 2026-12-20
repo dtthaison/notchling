@@ -33,7 +33,7 @@ pub use provider::Provider;
 pub use registry::{Cell, Registry};
 pub use session_action::SessionAction;
 pub use support::{Flow, Kind, Support, Unsupported};
-pub use tool::{takes_command_list, Tool};
+pub use tool::Tool;
 
 #[cfg(test)]
 #[path = "caller_tests.rs"]
