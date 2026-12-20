@@ -131,6 +131,23 @@ costs-picker-floor = Floor for this role: { $floor }. Lower picks are off.
 # Tip on a model or effort that is off; $role is the role and $floor the lowest model and effort.
 costs-below-floor = Below the floor for { $role }: { $floor } or better.
 
+## Delegation order
+
+# Section title above the control that sets which tool takes code and fixes first.
+costs-delegation-title = Delegation Order
+
+# Option of the delegation order: follow Settings > Delegation, leaving out a tool that is off there.
+costs-delegation-default = Default
+
+# Option of the delegation order with two tools; $first is tried before $second.
+costs-delegation-two = { $first }, then { $second }
+
+# Option of the delegation order with one tool.
+costs-delegation-one = { $tool } only
+
+# Text under the delegation order control.
+costs-delegation-hint = The tool that takes code and fixes first, before a builder. Default follows Settings > Delegation and leaves out a tool that is off there.
+
 ## Habits
 
 # Section title above the habits list.

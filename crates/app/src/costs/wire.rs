@@ -40,6 +40,14 @@ pub fn guard(level: &str) -> Request {
     call(ops::COST_PROFILE_SET, json!({"guard": level}))
 }
 
+pub fn delegation(choice: &str) -> Request {
+    let order = match super::profile::delegation_tools(choice) {
+        Some(tools) => json!(tools),
+        None => Value::Null,
+    };
+    call(ops::COST_PROFILE_SET, json!({ "delegationOrder": order }))
+}
+
 pub fn plan(consent: &[String]) -> Request {
     call(ops::COST_SETUP_PLAN, json!({ "consent": consent }))
 }

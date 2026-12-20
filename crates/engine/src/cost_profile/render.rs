@@ -98,8 +98,16 @@ fn tool_label(tool: Tool) -> &'static str {
 
 pub const DEFAULT_ORDER: [Tool; 2] = [Tool::Antigravity, Tool::Codex];
 
-fn delegation_bullet(profile: &Profile) -> String {
-    let order = profile.delegation_order();
+fn delegation_order(profile: &Profile, avail: &Available) -> Vec<Tool> {
+    let mut order = profile.delegation_order();
+    if profile.delegation.is_empty() {
+        order.retain(|tool| !avail.off.contains(tool));
+    }
+    order
+}
+
+fn delegation_bullet(profile: &Profile, avail: &Available) -> String {
+    let order = delegation_order(profile, avail);
     let mut names: Vec<String> = order.iter().map(|t| tool_label(*t).to_string()).collect();
     names.push(format!("a {BUILDER}"));
     let list = names.join(", then ");
@@ -148,7 +156,7 @@ fn wait_line(habits: &Habits, features: Features) -> String {
     format!("{first}\n{PGREP_LINE}\n{LIMIT_LINE}\n{RELOAD_LINE}")
 }
 
-pub fn claude_rule(profile: &Profile, _avail: &Available, features: Features) -> String {
+pub fn claude_rule(profile: &Profile, avail: &Available, features: Features) -> String {
     let habits = profile.habits();
     let mut out = format!("{}\n# Models and work habits\n\n", marker(profile));
     out.push_str("Start each Agent description with its role, like `[code] add the search field`, and pass the `model` and `effort` that `notchling delegate-models --for <role>` names. To go above a role, say why: `[code up: two fixes failed]`.\n\n");
@@ -161,7 +169,7 @@ pub fn claude_rule(profile: &Profile, _avail: &Available, features: Features) ->
         out.push_str(&line);
     }
     out.push('\n');
-    out.push_str(&delegation_bullet(profile));
+    out.push_str(&delegation_bullet(profile, avail));
     out.push_str("- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.\n");
     out.push_str(&format!(
         "- One task per builder. Near {} tool calls or {}k context, write the handoff (goal, state, decisions, next step, files, checks) and hand back. The hard stop is {} turns.\n",
@@ -194,20 +202,10 @@ fn agent_head(name: &str, description: &str, lines: &[String]) -> String {
     out
 }
 
-fn model_lines(r: &Resolved) -> Vec<String> {
-    let mut lines = Vec::new();
-    if let Some(model) = &r.model {
-        lines.push(format!("model: {model}"));
-    }
-    lines.push(format!("effort: {}", r.effort));
-    lines
-}
-
 pub fn builder_agent(profile: &Profile, avail: &Available) -> Option<String> {
-    let r = claude(profile, Role::Code, avail)?;
+    claude(profile, Role::Code, avail)?;
     let habits = profile.habits();
-    let mut lines = model_lines(&r);
-    lines.push(format!("maxTurns: {}", habits.max_turns));
+    let lines = vec![format!("maxTurns: {}", habits.max_turns)];
     let mut out = agent_head(
         BUILDER,
         "Builds one scoped task: reads narrowly, makes the change, runs the checks and writes the handoff. Use for code, fix and production work.",
@@ -215,7 +213,7 @@ pub fn builder_agent(profile: &Profile, avail: &Available) -> Option<String> {
     );
     out.push_str(&format!("{}\n", marker(profile)));
     out.push_str(&format!(
-        "\nYou build one task and hand back.\n\n- Read only what the task needs: search first, then about {} lines at a time.\n- Make the change, run the checks the brief names, and commit as the brief says.\n- Near {} tool calls or {}k context, stop, write the handoff (goal, state, decisions, next step, files, checks) and hand back. Your turn limit is {}; the handoff must be written before it.\n- Never wait longer than {} s for a command; hand back instead.\n- End with what you did, what you checked, and what is left.\n",
+        "\nYou build one task and hand back. Your model and effort come from the Agent call that started you: `notchling delegate-models --for code` names them.\n\n- Read only what the task needs: search first, then about {} lines at a time.\n- Make the change, run the checks the brief names, and commit as the brief says.\n- Near {} tool calls or {}k context, stop, write the handoff (goal, state, decisions, next step, files, checks) and hand back. Your turn limit is {}; the handoff must be written before it.\n- Never wait longer than {} s for a command; hand back instead.\n- End with what you did, what you checked, and what is left.\n",
         habits.read_lines,
         habits.hand_back_turns,
         habits.builder_context / 1000,
@@ -226,11 +224,12 @@ pub fn builder_agent(profile: &Profile, avail: &Available) -> Option<String> {
 }
 
 pub fn reader_agent(profile: &Profile, avail: &Available) -> Option<String> {
-    let r = claude(profile, Role::Read, avail)?;
+    claude(profile, Role::Read, avail)?;
     let habits = profile.habits();
-    let mut lines = model_lines(&r);
-    lines.push("maxTurns: 40".to_string());
-    lines.push("disallowedTools: Edit, Write, NotebookEdit".to_string());
+    let lines = vec![
+        "maxTurns: 40".to_string(),
+        "disallowedTools: Edit, Write, NotebookEdit".to_string(),
+    ];
     let mut out = agent_head(
         READER,
         "Reads files, searches, scans logs and runs a check, then reports what it found. Never edits.",
@@ -238,24 +237,25 @@ pub fn reader_agent(profile: &Profile, avail: &Available) -> Option<String> {
     );
     out.push_str(&format!("{}\n", marker(profile)));
     out.push_str(&format!(
-        "\nYou read and report; you change nothing.\n\n- Search first, then read about {} lines at a time.\n- Report the answer with file paths and line numbers, in a few lines. Do not paste whole files.\n",
+        "\nYou read and report; you change nothing. Your model and effort come from the Agent call that started you: `notchling delegate-models --for read` names them.\n\n- Search first, then read about {} lines at a time.\n- Report the answer with file paths and line numbers, in a few lines. Do not paste whole files.\n",
         habits.read_lines
     ));
     Some(out)
 }
 
 pub fn reviewer_agent(profile: &Profile, avail: &Available) -> Option<String> {
-    let r = claude(profile, Role::Review, avail)?;
-    let mut lines = model_lines(&r);
-    lines.push("maxTurns: 40".to_string());
-    lines.push("disallowedTools: Edit, Write, NotebookEdit".to_string());
+    claude(profile, Role::Review, avail)?;
+    let lines = vec![
+        "maxTurns: 40".to_string(),
+        "disallowedTools: Edit, Write, NotebookEdit".to_string(),
+    ];
     let mut out = agent_head(
         REVIEWER,
         "Reviews a diff when delegation to another tool failed. Read-only.",
         &lines,
     );
     out.push_str(&format!("{}\n", marker(profile)));
-    out.push_str("\nReview the diff you are given for correctness bugs and broken project rules. You change nothing.\n\n- Read the diff and only the files it touches.\n- Report each finding with a file, a line and why it is wrong, most serious first. Say plainly when you found nothing.\n");
+    out.push_str("\nReview the diff you are given for correctness bugs and broken project rules. You change nothing. Your model and effort come from the Agent call that started you: `notchling delegate-models --for review` names them.\n\n- Read the diff and only the files it touches.\n- Report each finding with a file, a line and why it is wrong, most serious first. Say plainly when you found nothing.\n");
     Some(out)
 }
 
@@ -313,26 +313,22 @@ pub fn orchestrator_in_place(existing: &str, features: Features) -> String {
     text
 }
 
-fn table_for(profile: &Profile, tool: Tool, avail: &Available) -> String {
-    let mut out = String::from("| Role | Model | Effort |\n|---|---|---|\n");
-    for role in Role::ALL {
-        if let Some(r) = resolve(profile, role, tool, avail) {
-            out.push_str(&format!(
-                "| {} | {} | {} |\n",
-                role.name(),
-                r.model.as_deref().unwrap_or("tool default"),
-                r.effort
-            ));
-        }
+fn table_for() -> String {
+    let mut out = String::from("| Role | Model and effort |\n|---|---|\n");
+    for role in Role::WORK {
+        let name = role.name();
+        out.push_str(&format!(
+            "| {name} | run `notchling delegate-models --for {name}` |\n"
+        ));
     }
     out
 }
 
-pub fn codex_block(profile: &Profile, avail: &Available, features: Features) -> String {
+pub fn codex_block(profile: &Profile, _avail: &Available, features: Features) -> String {
     let habits = profile.habits();
     let mut out = format!("{}\n# Models and work habits\n\n", marker(profile));
-    out.push_str("When you start a subagent, pick its model and reasoning effort from this table by the kind of work.\n\n");
-    out.push_str(&table_for(profile, Tool::Codex, avail));
+    out.push_str("When you start a subagent, pick its model and reasoning effort for the kind of work with `notchling delegate-models --for <role>`.\n\n");
+    out.push_str(&table_for());
     out.push_str(&format!(
         "\n- At most {} subagents at once.\n- Read narrowly: search first, then about {} lines at a time; never print a whole file over {} lines.\n- Reviews and images go through `notchling delegate`, not a subagent.\n",
         habits.parallel_cap, habits.read_lines, habits.cat_lines
@@ -342,14 +338,14 @@ pub fn codex_block(profile: &Profile, avail: &Available, features: Features) -> 
     out
 }
 
-pub fn agy_rule(profile: &Profile, avail: &Available, features: Features) -> String {
+pub fn agy_rule(profile: &Profile, _avail: &Available, features: Features) -> String {
     let habits = profile.habits();
     let mut out = format!(
         "---\ntrigger: always_on\n---\n{}\n# Models and work habits\n\n",
         marker(profile)
     );
-    out.push_str("A subagent runs on the session's model. Swarm workers and sessions Notchling starts use this table.\n\n");
-    out.push_str(&table_for(profile, Tool::Antigravity, avail));
+    out.push_str("A subagent runs on the session's model. For the model and effort of other work, run `notchling delegate-models --for <role>`.\n\n");
+    out.push_str(&table_for());
     out.push_str(&format!(
         "\n- Read narrowly: search first, then about {} lines at a time; never read a whole file over {} lines.\n- Reviews and images go through `notchling delegate`.\n",
         habits.read_lines, habits.cat_lines

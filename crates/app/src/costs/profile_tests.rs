@@ -108,3 +108,20 @@ fn the_guard_choice_follows_the_level_in_the_profile_view() {
     reply["profile"].as_object_mut().unwrap().remove("guard");
     assert_eq!(Profile::from_reply(&reply).unwrap().guard, None);
 }
+
+#[test]
+fn the_delegation_order_reads_as_default_or_a_choice() {
+    use super::profile::{delegation_title, DELEGATION_CHOICES, DELEGATION_DEFAULT};
+    let mut reply = profile_reply(false);
+    let read = |reply: &serde_json::Value| Profile::from_reply(reply).unwrap().delegation;
+    assert_eq!(read(&reply), DELEGATION_DEFAULT);
+    reply["profile"]["delegationOrder"] = serde_json::json!(["codex", "agy"]);
+    reply["profile"]["delegationDefault"] = serde_json::json!(false);
+    assert_eq!(read(&reply), "codex,agy");
+    reply["profile"]["delegationDefault"] = serde_json::json!(true);
+    assert_eq!(read(&reply), DELEGATION_DEFAULT);
+    for choice in DELEGATION_CHOICES {
+        assert!(!delegation_title(choice).is_empty());
+    }
+    assert_ne!(delegation_title("agy,codex"), delegation_title("codex,agy"));
+}

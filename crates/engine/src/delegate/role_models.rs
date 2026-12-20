@@ -623,9 +623,19 @@ fn enabled_claude(deps: &Deps) -> Vec<String> {
 }
 
 fn profile_steps(role: &str, deps: &Deps) -> Vec<(Tool, String, String)> {
-    let Some(picked @ (ProfileRole::Code | ProfileRole::Fix)) = ProfileRole::parse(role) else {
+    let Some(picked) = ProfileRole::parse(role) else {
         return Vec::new();
     };
+    if !matches!(
+        picked,
+        ProfileRole::Read
+            | ProfileRole::Code
+            | ProfileRole::Fix
+            | ProfileRole::Judge
+            | ProfileRole::Hardest
+    ) {
+        return Vec::new();
+    }
     let Some(file) = deps.settings_file() else {
         return Vec::new();
     };
@@ -638,23 +648,21 @@ fn profile_steps(role: &str, deps: &Deps) -> Vec<(Tool, String, String)> {
         if !profile.is_on(cat_tool) {
             continue;
         }
-        let Some(cell) = profile.picks.get(&(picked, cat_tool)) else {
+        let Some(cell) = profile.cell(picked, cat_tool) else {
             continue;
         };
-        let Some(model) = &cell.model else {
+        let Some(model) = cell.model else {
             continue;
         };
-        steps.push((run_tool, model.clone(), cell.effort.clone()));
+        steps.push((run_tool, model, cell.effort));
     }
     if enabled_claude(deps).is_empty() || !profile.is_on(CatalogTool::Claude) {
         return steps;
     }
-    if let Some(model) = profile
-        .picks
-        .get(&(picked, CatalogTool::Claude))
-        .and_then(|cell| cell.model.as_ref().map(|m| (m, &cell.effort)))
-    {
-        steps.push((Tool::Claude, model.0.clone(), model.1.clone()));
+    if let Some(cell) = profile.cell(picked, CatalogTool::Claude) {
+        if let Some(model) = cell.model {
+            steps.push((Tool::Claude, model, cell.effort));
+        }
     }
     steps
 }
@@ -909,3 +917,7 @@ mod pool_tests;
 #[cfg(test)]
 #[path = "role_models_review_tests.rs"]
 mod review_tests;
+
+#[cfg(test)]
+#[path = "role_models_rule_tests.rs"]
+mod rule_tests;

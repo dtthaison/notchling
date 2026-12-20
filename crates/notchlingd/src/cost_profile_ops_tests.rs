@@ -111,6 +111,7 @@ fn the_profile_reply_reports_the_rule_file_state_and_the_delegation_order() {
     let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
     assert_eq!(got["rule"]["state"], "not_installed");
     assert_eq!(got["profile"]["delegationOrder"], json!(["agy", "codex"]));
+    assert_eq!(got["profile"]["delegationDefault"], true);
     call(&r, Tier::App, ops::COST_SETUP_APPLY, json!({})).unwrap();
     let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
     assert_eq!(got["rule"]["state"], "up_to_date");
@@ -124,6 +125,7 @@ fn the_profile_reply_reports_the_rule_file_state_and_the_delegation_order() {
     .unwrap();
     let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
     assert_eq!(got["profile"]["delegationOrder"], json!(["codex", "agy"]));
+    assert_eq!(got["profile"]["delegationDefault"], false);
     assert_eq!(got["rule"]["state"], "out_of_date");
     call(&r, Tier::App, ops::COST_SETUP_APPLY, json!({})).unwrap();
     let path = claude(&r, "rules/notchling-cost.md");

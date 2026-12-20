@@ -128,7 +128,8 @@ fn the_claude_rule_is_generated_from_the_table_and_names_no_model_id() {
         .and_then(|a| a.after.clone())
         .expect("builder");
     assert!(builder.contains("maxTurns: 140"));
-    assert!(builder.contains("model: sonnet\neffort: high"));
+    assert!(!builder.contains("model:") && !builder.contains("effort:"));
+    assert!(builder.contains("`notchling delegate-models --for code`"));
     let reader = p
         .get("claude.agent.reader")
         .and_then(|a| a.after.clone())
@@ -480,8 +481,8 @@ fn codex_gets_a_block_in_a_new_agents_file_and_asks_before_touching_its_own() {
     assert!(text
         .trim_end()
         .ends_with("<!-- /notchling:notchling-cost -->"));
-    assert!(text.contains("| code | gpt-6-sol | medium |"));
-    assert!(text.contains("| image | tool default | low |"));
+    assert!(text.contains("| code | run `notchling delegate-models --for code` |"));
+    assert!(!text.contains("gpt-6"));
     rig.write(
         &rig.roots.codex.join("AGENTS.md"),
         "# my codex rules\n- be brief\n",

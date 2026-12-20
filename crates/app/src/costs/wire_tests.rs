@@ -35,6 +35,17 @@ fn each_guard_choice_sends_only_its_level() {
 }
 
 #[test]
+fn a_delegation_choice_sends_the_order_or_null_for_default() {
+    let r = wire::delegation("codex,agy");
+    assert_eq!(r.op, ops::COST_PROFILE_SET);
+    assert_eq!(r.args, json!({"delegationOrder": ["codex", "agy"]}));
+    let r = wire::delegation("agy");
+    assert_eq!(r.args, json!({"delegationOrder": ["agy"]}));
+    let r = wire::delegation("default");
+    assert_eq!(r.args, json!({"delegationOrder": null}));
+}
+
+#[test]
 fn setup_calls_carry_the_consent_names() {
     let consent = vec!["orchestrator_new".to_owned()];
     assert_eq!(wire::plan(&consent).op, "cost.setup.plan");

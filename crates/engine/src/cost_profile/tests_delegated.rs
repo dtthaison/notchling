@@ -121,3 +121,52 @@ fn check_marks_the_claude_rule_outdated_after_an_order_change_until_setup_applie
     let written = rig.read(&rig.rule("notchling-cost.md"));
     assert!(written.contains("Codex, then Antigravity, then a notchling-builder."));
 }
+
+#[test]
+fn a_tool_off_in_settings_delegation_is_left_out_of_the_default_order() {
+    let have = avail().with_off(vec![Tool::Codex]);
+    let text = claude_rule(&Profile::default(), &have, Features::default());
+    assert!(text
+        .contains("Delegation order for code and fixes: Antigravity, then a notchling-builder."));
+    assert!(!text.contains("Codex"));
+    let both = avail().with_off(vec![Tool::Codex, Tool::Antigravity]);
+    let text = claude_rule(&Profile::default(), &both, Features::default());
+    assert!(text.contains("Delegation order for code and fixes: a notchling-builder."));
+    assert!(!text.contains("Antigravity can't run commands"));
+}
+
+#[test]
+fn a_chosen_order_keeps_its_tools_whatever_settings_delegation_says() {
+    let have = avail().with_off(vec![Tool::Codex]);
+    let profile = Profile {
+        delegation: vec![Tool::Codex, Tool::Antigravity],
+        ..Profile::default()
+    };
+    let text = claude_rule(&profile, &have, Features::default());
+    assert!(text.contains("Codex, then Antigravity, then a notchling-builder."));
+}
+
+#[test]
+fn turning_codex_off_in_settings_delegation_makes_the_rule_out_of_date() {
+    let rig = Rig::new("del-off").claude();
+    let svc = service(&rig);
+    let (_, applied, err) = svc.apply(&Options::default(), 1).expect("apply");
+    assert!(!applied.failed() && err.is_none());
+    assert!(rig
+        .read(&rig.rule("notchling-cost.md"))
+        .contains("Antigravity, then Codex, then a notchling-builder."));
+    let before = svc.check().expect("check");
+    assert!(before.iter().all(|r| r.state == "in_step"), "{before:?}");
+    let mut store = crate::settings::Settings::open(&svc.settings_file()).expect("open");
+    store
+        .set("delegateCodex", serde_json::Value::from(false))
+        .expect("set");
+    let drifted = svc.check().expect("check");
+    let rule = drifted.iter().find(|r| r.id == ID_RULE).expect("rule row");
+    assert_eq!(rule.state, "outdated");
+    let (_, applied, err) = svc.apply(&Options::default(), 2).expect("apply");
+    assert!(!applied.failed() && err.is_none());
+    let written = rig.read(&rig.rule("notchling-cost.md"));
+    assert!(written.contains("Antigravity, then a notchling-builder."));
+    assert!(!written.contains("Codex"));
+}
