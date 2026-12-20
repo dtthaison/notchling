@@ -55,7 +55,10 @@ fn each_tab_shows_only_its_providers_rows() {
         keys(tool_sections(Tool::ClaudeCode, &read)),
         ["answerFromNotch", "keepPages"]
     );
-    assert_eq!(keys(tool_sections(Tool::Codex, &read)), ["codexNetwork"]);
+    assert_eq!(
+        keys(tool_sections(Tool::Codex, &read)),
+        ["codexNetwork", "codexUseChrome"]
+    );
     assert_eq!(
         keys(tool_sections(Tool::Antigravity, &read)),
         ["antigravityChannel", "antigravityRemoteIn"]
@@ -136,6 +139,7 @@ fn every_row_there_was_is_in_exactly_one_place() {
         "antigravityLimitMode",
         "limitSwitchAt",
         "codexNetwork",
+        "codexUseChrome",
         "antigravityChannel",
         "antigravityRemoteIn",
         "chatHistory",

@@ -139,11 +139,13 @@ impl CodexOps {
         })?;
         self.runs.set_command(codex, Some(path));
         self.runs.set_network(self.network_allowed());
+        self.runs.set_chrome(self.chrome_default());
         let request = Request {
             text: text.to_string(),
             session: Some(session.to_string()),
             folder,
             pick,
+            chrome: false,
         };
         match self.runs.send_if_idle(request) {
             Ok(_) => Ok(()),

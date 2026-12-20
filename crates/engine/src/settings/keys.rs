@@ -265,6 +265,8 @@ pub const KEYS: &[KeySpec] = &[
         .free("Open Remote Control in", "Where Antigravity Remote Control opens: Chat's right-hand panel, or the default browser", "a display preference"),
     key("codexNetwork", K::Bool, D::Bool(true), true, "Open the network in Codex turns (Allow Network in Codex Turns)")
         .never("Allow network in Codex turns", "Codex turns and delegated Codex jobs may use the network", "a sandbox permission: an agent could open the network to its own delegated jobs"),
+    key("codexUseChrome", K::Bool, D::Bool(false), false, "Start Codex sessions with a Chrome DevTools MCP server (`-c mcp_servers.notchling_chrome`); New Session's Use Chrome starts from it")
+        .ask("Codex uses Chrome", "Start new Codex turns with a Chrome DevTools server, so they can drive a Chrome window", "it lets a session drive a Chrome window and the pages it opens"),
     key("migratedFromAwake", K::Bool, D::Bool(false), false, "The Awake migration already ran")
         .never("Awake migration done", "The Awake migration already ran", "the app's own record"),
     key("chatClosedSessions", K::Dict, D::Empty, false, "Sessions closed in Chat: row id to time (seconds)")

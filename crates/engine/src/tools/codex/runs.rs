@@ -1,7 +1,7 @@
 use super::events::{parse_line, Event};
 use super::plan::{failure_of, turn_spec, Pick, Turn, TurnSpec};
 use super::process::{Next, Stream, ToolProcess, ToolSpawner};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -18,6 +18,7 @@ pub struct Request {
     pub session: Option<String>,
     pub folder: String,
     pub pick: Pick,
+    pub chrome: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +91,7 @@ struct State {
     running: HashMap<String, Live>,
     reserved: HashMap<String, String>,
     outbox: HashMap<String, VecDeque<Waiting>>,
+    chrome_on: HashSet<String>,
     active: usize,
 }
 
@@ -100,6 +102,7 @@ struct Inner {
     home: OnceLock<PathBuf>,
     sink: Arc<dyn TurnSink>,
     network: AtomicBool,
+    chrome: AtomicBool,
     announce_ms: AtomicU64,
     may_start: OnceLock<MayStart>,
     state: Mutex<State>,
@@ -148,6 +151,7 @@ impl CodexRuns {
                 home: OnceLock::new(),
                 sink,
                 network: AtomicBool::new(true),
+                chrome: AtomicBool::new(false),
                 announce_ms: AtomicU64::new(ANNOUNCE_WAIT.as_millis() as u64),
                 may_start: OnceLock::new(),
                 state: Mutex::new(State::default()),
@@ -157,6 +161,18 @@ impl CodexRuns {
 
     pub fn set_network(&self, on: bool) {
         self.inner.network.store(on, Ordering::SeqCst);
+    }
+
+    pub fn set_chrome(&self, on: bool) {
+        self.inner.chrome.store(on, Ordering::SeqCst);
+    }
+
+    pub fn chrome_default(&self) -> bool {
+        self.inner.chrome.load(Ordering::SeqCst)
+    }
+
+    pub fn chrome_on(&self, session: &str) -> bool {
+        self.chrome_default() || self.state().chrome_on.contains(session)
     }
 
     pub fn set_command(&self, codex: PathBuf, path: Option<String>) {
@@ -298,6 +314,8 @@ impl CodexRuns {
     fn spec_for(&self, request: &Request, session: Option<&str>) -> TurnSpec {
         let codex = self.inner.codex.lock().unwrap_or_else(|e| e.into_inner());
         let path = self.inner.path.lock().unwrap_or_else(|e| e.into_inner());
+        let chrome =
+            request.chrome || session.is_some_and(|id| self.chrome_on(id)) || self.chrome_default();
         turn_spec(
             &codex,
             &Turn {
@@ -306,6 +324,7 @@ impl CodexRuns {
                 folder: &request.folder,
                 pick: &request.pick,
                 network: self.inner.network.load(Ordering::SeqCst),
+                chrome,
                 codex_home: self.inner.home.get().map(PathBuf::as_path),
             },
             path.as_deref(),
@@ -322,13 +341,17 @@ impl CodexRuns {
             return Err(SendError::NotAllowed);
         }
         let spec = self.spec_for(request, session);
+        if let Some(id) = session.filter(|_| request.chrome) {
+            self.state().chrome_on.insert(id.to_string());
+        }
+        let chrome = request.chrome;
         let (hand, take) = channel::<Arc<dyn ToolProcess>>();
         let runs = self.clone();
         let owner = session.map(String::from);
         let folder = request.folder.clone();
         spawn_follow(move || {
             if let Ok(process) = take.recv() {
-                runs.follow(process, owner, folder, announce);
+                runs.follow(process, owner, folder, announce, chrome);
             }
         })
         .map_err(|e| SendError::Spawn(e.to_string()))?;
@@ -367,6 +390,7 @@ impl CodexRuns {
         mut session: Option<String>,
         folder: String,
         mut announce: Option<Announce>,
+        chrome: bool,
     ) {
         loop {
             let mut last_error = String::new();
@@ -382,6 +406,9 @@ impl CodexRuns {
                         }
                         Stream::Out => match parse_line(&line.text) {
                             Event::ThreadStarted { thread_id } if session.is_none() => {
+                                if chrome {
+                                    self.state().chrome_on.insert(thread_id.clone());
+                                }
                                 self.state().running.insert(
                                     thread_id.clone(),
                                     Live {
@@ -441,6 +468,7 @@ impl CodexRuns {
                 session: Some(id.clone()),
                 folder: waiting.folder,
                 pick: waiting.pick,
+                chrome: false,
             };
             match self.restart(&request, &id) {
                 Ok(next) => {

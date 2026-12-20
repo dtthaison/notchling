@@ -11,6 +11,7 @@ pub const FAMILY: Family = Family {
         (ops::CATALOG_GET, Home::Quiet),
         (ops::CATALOG_ROLES, Home::Quiet),
         (ops::CHAT_OPEN_FILE, Home::Called),
+        (ops::CHROME_STATUS, Home::Quiet),
         (ops::DAEMON_CAPABILITIES, Home::Quiet),
         (ops::DAEMON_STATUS, Home::Quiet),
         (ops::DIAGNOSTICS_REPORT, Home::Called),
@@ -45,6 +46,7 @@ pub const FAMILY: Family = Family {
     reads_by_agents: &[
         ops::AWAKE_STATE,
         ops::CATALOG_ROLES,
+        ops::CHROME_STATUS,
         ops::LIMITS_SUMMARY,
     ],
     own_quiet: &[
@@ -88,6 +90,7 @@ pub const FAMILY: Family = Family {
         ops::AWAKE_STATE,
         ops::CATALOG_GET,
         ops::CATALOG_ROLES,
+        ops::CHROME_STATUS,
         ops::DAEMON_CAPABILITIES,
         ops::DIAGNOSTICS_REPORT,
         ops::DISK_STATUS,

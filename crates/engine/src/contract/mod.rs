@@ -6,6 +6,7 @@ pub mod channel;
 pub mod channel_draft;
 pub mod channel_remote;
 pub mod channels;
+pub mod chrome;
 pub mod claude;
 pub mod codex;
 pub mod conformance;

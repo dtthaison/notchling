@@ -18,6 +18,7 @@ pub struct Turn<'a> {
     pub folder: &'a str,
     pub pick: &'a Pick,
     pub network: bool,
+    pub chrome: bool,
     pub codex_home: Option<&'a Path>,
 }
 
@@ -94,16 +95,20 @@ pub fn turn_spec(codex: &Path, turn: &Turn<'_>, path: Option<&str>) -> TurnSpec 
             Some(home.to_string_lossy().into_owned()),
         ));
     }
+    let mut args = arguments(
+        turn.prompt,
+        turn.session,
+        turn.folder,
+        turn.pick,
+        WORKSPACE_WRITE,
+        turn.network,
+    );
+    if turn.chrome {
+        super::chrome::add_overrides(&mut args);
+    }
     TurnSpec {
         program: codex.to_path_buf(),
-        args: arguments(
-            turn.prompt,
-            turn.session,
-            turn.folder,
-            turn.pick,
-            WORKSPACE_WRITE,
-            turn.network,
-        ),
+        args,
         cwd: turn.folder.to_string(),
         env,
         own_group: false,

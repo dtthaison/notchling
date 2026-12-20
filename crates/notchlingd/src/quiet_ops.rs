@@ -4,10 +4,11 @@ use serde_json::Value;
 use crate::limits_ops::LIMITS_STATUS;
 use crate::limits_usage::LIMITS_USAGE;
 
-pub const QUIET_READS: [&str; 19] = [
+pub const QUIET_READS: [&str; 20] = [
     ops::JOBS_MINE,
     ops::JOBS_GET,
     ops::AWAKE_STATE,
+    ops::CHROME_STATUS,
     ops::BRIDGE_STATUS,
     ops::BRIDGE_DEVICES,
     ops::BRIDGE_TUNNEL_STATUS,

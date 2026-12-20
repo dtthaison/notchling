@@ -1,5 +1,6 @@
 use super::{Capability, Provider, Support, Tool};
 
+pub mod chrome;
 pub mod support;
 
 pub struct NotchlingProvider;
