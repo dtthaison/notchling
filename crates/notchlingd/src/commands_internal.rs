@@ -28,6 +28,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("consent.opened", "app_ui"),
     internal("file.edit_done", "app_ui"),
     internal("hook.request", "hook"),
+    internal("agent.reviewed", "hook"),
     internal("checks.gate.request", "hook"),
     internal("checks.setup.apply", "app_ui"),
     covered("checks.corrections.set", "checks.corrections.request_set"),

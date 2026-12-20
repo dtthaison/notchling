@@ -332,6 +332,7 @@
     {"op":"consent.opened","why":"app_ui"},
     {"op":"file.edit_done","why":"app_ui"},
     {"op":"hook.request","why":"hook"},
+    {"op":"agent.reviewed","why":"hook"},
     {"op":"checks.gate.request","why":"hook"},
     {"op":"checks.setup.apply","why":"app_ui"},
     {"op":"checks.corrections.set","via":"checks.corrections.request_set","why":"app_ui"},

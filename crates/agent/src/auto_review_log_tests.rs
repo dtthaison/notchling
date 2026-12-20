@@ -86,3 +86,30 @@ fn a_refusal_and_a_failed_reviewer_are_tallied_apart() {
     let states: Vec<&str> = seen.iter().map(|e| e.1.as_str()).collect();
     assert_eq!(states, ["deny", "ask"]);
 }
+
+#[test]
+fn the_wire_args_carry_the_verdict_and_only_the_reason_length() {
+    let decided = Decided {
+        tool: "Bash",
+        state: "deny",
+        model: Some("judge-1"),
+        reason: "writes outside the folder",
+    };
+    let args = review_args("s1", &decided);
+    assert_eq!(args["session"], "s1");
+    assert_eq!(args["tool"], "Bash");
+    assert_eq!(args["verdict"], "deny");
+    assert_eq!(args["model"], "judge-1");
+    assert_eq!(args["reasonChars"], 25);
+    assert!(!args.to_string().contains("outside"));
+    let bare = review_args(
+        "s1",
+        &Decided {
+            tool: "Bash",
+            state: "ask",
+            model: None,
+            reason: "",
+        },
+    );
+    assert!(bare.get("model").is_none());
+}

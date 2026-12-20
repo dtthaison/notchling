@@ -13,6 +13,7 @@ pub const FAMILY: Family = Family {
         (ops::AGENT_MCP_REQUEST, Home::Kind("agent.consent")),
         (ops::AGENT_MCP_SET, Home::Called),
         (ops::AGENT_PERMISSION, Home::Called),
+        (ops::AGENT_REVIEWED, Home::Kind("agent.auto_reviewed")),
         (ops::AGENT_SET_OPTION, Home::Called),
         (ops::AGENT_STATE, Home::Quiet),
         (ops::AGENT_TRUST, Home::Called),
@@ -28,6 +29,7 @@ pub const FAMILY: Family = Family {
         ops::AGENT_MCP_REQUEST,
         ops::AGENT_MCP_SET,
         ops::AGENT_PERMISSION,
+        ops::AGENT_REVIEWED,
         ops::AGENT_SET_OPTION,
         ops::AGENT_STATE,
         ops::AGENT_TRUST,
@@ -35,6 +37,7 @@ pub const FAMILY: Family = Family {
     reads: &[
         ops::AGENT_ENDPOINTS,
         ops::AGENT_MCP_LIST,
+        ops::AGENT_REVIEWED,
     ],
     acts: &[
         ops::AGENT_ENDPOINT_REQUEST,

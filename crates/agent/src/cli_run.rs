@@ -531,6 +531,7 @@ pub(crate) fn run_prompt(
     if let Some((_, records)) = &resumed {
         session.resume(records);
     }
+    let review_log = deps.vault.as_ref().and_then(|v| v.review_log(&id));
     let Some(prompt) = a.prompt.clone() else {
         let (Some((mut lines, screen)), Some(prompter)) = (terminal, prompter) else {
             return BAD_REQUEST;
@@ -573,7 +574,8 @@ pub(crate) fn run_prompt(
             .with_permissions(
                 Permissions::new(a.mode, Some(prompter))
                     .with_rules(rules)
-                    .with_reviewer(reviewer),
+                    .with_reviewer(reviewer)
+                    .with_review_log_opt(review_log),
             );
         #[cfg(unix)]
         let remote: Option<&dyn repl::Remote> = attach.as_ref().map(|a| a as &dyn repl::Remote);
@@ -603,7 +605,8 @@ pub(crate) fn run_prompt(
     };
     let mut permissions = Permissions::headless(a.mode)
         .with_rules(rules)
-        .with_reviewer(reviewer);
+        .with_reviewer(reviewer)
+        .with_review_log_opt(review_log);
     if let Some(card) = card_ask(a, deps.vault.as_ref(), &deps.cancel) {
         permissions = permissions.with_cards(card);
     }

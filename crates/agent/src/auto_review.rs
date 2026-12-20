@@ -78,6 +78,19 @@ pub trait ReviewLog: Send + Sync {
     fn decided(&self, decided: &Decided);
 }
 
+pub fn review_args(session: &str, decided: &Decided) -> Value {
+    let mut args = serde_json::json!({
+        "session": session,
+        "tool": decided.tool,
+        "verdict": decided.state,
+        "reasonChars": decided.reason.chars().count(),
+    });
+    if let Some(model) = decided.model {
+        args["model"] = Value::String(model.to_string());
+    }
+    args
+}
+
 pub trait Reviewer: Send + Sync {
     fn review(&self, review: &Review) -> Result<Ruling, String>;
 

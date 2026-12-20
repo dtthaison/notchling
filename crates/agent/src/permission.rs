@@ -281,6 +281,13 @@ impl Permissions {
         self
     }
 
+    pub fn with_review_log_opt(self, log: Option<Arc<dyn ReviewLog>>) -> Permissions {
+        match log {
+            Some(log) => self.with_review_log(log),
+            None => self,
+        }
+    }
+
     pub fn reviewer_model(&self) -> Option<String> {
         self.auto.model()
     }

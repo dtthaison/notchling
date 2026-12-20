@@ -489,6 +489,7 @@ mod tests {
             (ops::AGENT_STATE, "agent.state"),
             (ops::AGENT_TRUST, "agent.trust"),
             (ops::AGENT_PERMISSION, "agent.permission"),
+            (ops::AGENT_REVIEWED, "agent.reviewed"),
             (ops::AGENT_SET_OPTION, "agent.set_option"),
             (ops::AGENT_ENDPOINTS, "agent.endpoints"),
             (ops::AGENT_ENDPOINT_TEST, "agent.endpoint.test"),
