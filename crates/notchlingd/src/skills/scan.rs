@@ -154,5 +154,5 @@ pub fn check_against_rows(known: &[Known], line: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-#[path = "skills_scan_tests.rs"]
+#[path = "scan_tests.rs"]
 mod tests;

@@ -179,9 +179,9 @@ pub mod signals;
 #[path = "skill/modules.rs"]
 mod skill_modules;
 pub use skill_modules::*;
-pub mod skills_family;
-pub mod skills_index;
-pub mod skills_scan;
+#[path = "skills/modules.rs"]
+mod skills_modules;
+pub use skills_modules::*;
 #[cfg(test)]
 pub(crate) mod slots_turn_tests;
 pub mod snap_copy;

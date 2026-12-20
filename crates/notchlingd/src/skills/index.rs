@@ -85,5 +85,5 @@ pub fn extra_specs(binary: &str) -> Vec<SkillSpec> {
 }
 
 #[cfg(test)]
-#[path = "skills_index_tests.rs"]
+#[path = "index_tests.rs"]
 mod tests;
