@@ -229,7 +229,7 @@ fn a_script_that_runs_cargo_counts_and_a_missing_one_does_not() {
     assert!(super::script_heavy(&r.dir, "heavy.sh"));
     assert!(!super::script_heavy(&r.dir, "light.sh"));
     assert!(!super::script_heavy(&r.dir, "missing.sh"));
-    assert!(!super::script_heavy(Path::new("/nonexistent"), "x.sh"));
+    assert!(!super::script_heavy(&r.dir.join("nonexistent"), "x.sh"));
 }
 
 #[test]

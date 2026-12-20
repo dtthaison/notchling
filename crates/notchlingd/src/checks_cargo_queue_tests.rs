@@ -18,9 +18,9 @@ fn running_names(queue: &Queue) -> Vec<String> {
 #[test]
 fn one_job_runs_and_the_rest_wait_in_order() {
     let mut queue = Queue::new(1);
-    let a = queue.join("/a", "a", at(0)).unwrap();
-    let b = queue.join("/b", "b", at(1)).unwrap();
-    let c = queue.join("/c", "c", at(2)).unwrap();
+    let a = queue.join("wt-a", "a", at(0)).unwrap();
+    let b = queue.join("wt-b", "b", at(1)).unwrap();
+    let c = queue.join("wt-c", "c", at(2)).unwrap();
     assert!(matches!(queue.place(a), Some(Place::Running { .. })));
     assert_eq!(
         queue.place(b),
@@ -52,10 +52,10 @@ fn one_job_runs_and_the_rest_wait_in_order() {
 #[test]
 fn several_jobs_run_at_once_when_the_limit_is_higher() {
     let mut queue = Queue::new(2);
-    let a = queue.join("/a", "a", at(0)).unwrap();
-    let b = queue.join("/b", "b", at(0)).unwrap();
-    let c = queue.join("/c", "c", at(0)).unwrap();
-    let d = queue.join("/d", "d", at(0)).unwrap();
+    let a = queue.join("wt-a", "a", at(0)).unwrap();
+    let b = queue.join("wt-b", "b", at(0)).unwrap();
+    let c = queue.join("wt-c", "c", at(0)).unwrap();
+    let d = queue.join("wt-d", "d", at(0)).unwrap();
     assert_eq!(running_names(&queue), ["a", "b"]);
     assert_eq!(
         queue.place(c),
@@ -74,9 +74,9 @@ fn several_jobs_run_at_once_when_the_limit_is_higher() {
 #[test]
 fn raising_the_limit_starts_waiting_jobs_and_lowering_it_never_stops_one() {
     let mut queue = Queue::new(1);
-    queue.join("/a", "a", at(0)).unwrap();
-    queue.join("/b", "b", at(0)).unwrap();
-    queue.join("/c", "c", at(0)).unwrap();
+    queue.join("wt-a", "a", at(0)).unwrap();
+    queue.join("wt-b", "b", at(0)).unwrap();
+    queue.join("wt-c", "c", at(0)).unwrap();
     queue.set_limit(3, at(1));
     assert_eq!(running_names(&queue), ["a", "b", "c"]);
     queue.set_limit(1, at(2));
@@ -89,9 +89,9 @@ fn raising_the_limit_starts_waiting_jobs_and_lowering_it_never_stops_one() {
 #[test]
 fn a_waiter_that_leaves_gives_up_its_place_and_the_line_closes_up() {
     let mut queue = Queue::new(1);
-    let a = queue.join("/a", "a", at(0)).unwrap();
-    let b = queue.join("/b", "b", at(1)).unwrap();
-    let c = queue.join("/c", "c", at(2)).unwrap();
+    let a = queue.join("wt-a", "a", at(0)).unwrap();
+    let b = queue.join("wt-b", "b", at(1)).unwrap();
+    let c = queue.join("wt-c", "c", at(2)).unwrap();
     assert!(queue.leave(b, at(3)));
     assert_eq!(queue.place(b), None);
     assert!(!queue.leave(b, at(3)));
@@ -109,8 +109,8 @@ fn a_waiter_that_leaves_gives_up_its_place_and_the_line_closes_up() {
 #[test]
 fn the_clock_of_a_job_starts_when_it_runs_not_when_it_joined() {
     let mut queue = Queue::new(1);
-    let a = queue.join("/a", "a", at(0)).unwrap();
-    let b = queue.join("/b", "b", at(1)).unwrap();
+    let a = queue.join("wt-a", "a", at(0)).unwrap();
+    let b = queue.join("wt-b", "b", at(1)).unwrap();
     assert_eq!(queue.ran_for(a, at(100)), Some(at(100)));
     assert_eq!(queue.ran_for(b, at(100)), None);
     queue.leave(a, at(100));
@@ -122,21 +122,21 @@ fn the_clock_of_a_job_starts_when_it_runs_not_when_it_joined() {
 #[test]
 fn a_project_is_found_by_its_folder() {
     let mut queue = Queue::new(1);
-    let a = queue.join("/a", "a", at(0)).unwrap();
-    let b = queue.join("/b", "b", at(0)).unwrap();
-    assert_eq!(queue.id_of("/a"), Some(a));
-    assert_eq!(queue.id_of("/b"), Some(b));
-    assert_eq!(queue.id_of("/c"), None);
+    let a = queue.join("wt-a", "a", at(0)).unwrap();
+    let b = queue.join("wt-b", "b", at(0)).unwrap();
+    assert_eq!(queue.id_of("wt-a"), Some(a));
+    assert_eq!(queue.id_of("wt-b"), Some(b));
+    assert_eq!(queue.id_of("wt-c"), None);
 }
 
 #[test]
 fn the_line_has_a_length_limit() {
     let mut queue = Queue::new(1);
-    queue.join("/run", "run", at(0)).unwrap();
+    queue.join("wt-run", "run", at(0)).unwrap();
     for n in 0..MAX_WAITING {
-        assert!(queue.join(&format!("/w{n}"), "w", at(0)).is_some());
+        assert!(queue.join(&format!("wt-w{n}"), "w", at(0)).is_some());
     }
-    assert!(queue.join("/late", "late", at(0)).is_none());
+    assert!(queue.join("wt-late", "late", at(0)).is_none());
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn only_steps_that_build_with_cargo_count() {
     let words = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
     assert!(heavy_step(&words("cargo test --workspace --locked")));
     assert!(heavy_step(&words("cargo +nightly clippy --all-targets")));
-    assert!(heavy_step(&words("/usr/bin/cargo nextest run")));
+    assert!(heavy_step(&words("~/.cargo/bin/cargo nextest run")));
     assert!(heavy_step(&words("cargo-nextest nextest run")));
     assert!(heavy_step(&words("sh -c cargo fmt && cargo test")));
     assert!(heavy_step(&words("env CARGO_INCREMENTAL=0 cargo build")));
@@ -176,17 +176,17 @@ fn yes() -> bool {
 #[test]
 fn a_second_run_waits_until_the_first_lets_go() {
     let lane = Arc::new(Lane::default());
-    let first = lane.acquire("/a", "a", &one, &yes).unwrap();
+    let first = lane.acquire("wt-a", "a", &one, &yes).unwrap();
     let got = Arc::new(AtomicBool::new(false));
     let waiter = {
         let (lane, got) = (lane.clone(), got.clone());
         std::thread::spawn(move || {
-            let permit = lane.acquire("/b", "b", &one, &yes);
+            let permit = lane.acquire("wt-b", "b", &one, &yes);
             got.store(permit.is_some(), Ordering::SeqCst);
         })
     };
     let waited_for = loop {
-        if let Some(Place::Waiting { on, .. }) = lane.place_of("/b") {
+        if let Some(Place::Waiting { on, .. }) = lane.place_of("wt-b") {
             break on;
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -202,30 +202,30 @@ fn a_second_run_waits_until_the_first_lets_go() {
     drop(first);
     waiter.join().unwrap();
     assert!(got.load(Ordering::SeqCst));
-    assert_eq!(lane.place_of("/b"), None);
+    assert_eq!(lane.place_of("wt-b"), None);
 }
 
 #[test]
 fn a_waiter_whose_work_is_gone_leaves_the_line_without_running() {
     let lane = Arc::new(Lane::default());
-    let first = lane.acquire("/a", "a", &one, &yes).unwrap();
+    let first = lane.acquire("wt-a", "a", &one, &yes).unwrap();
     let wanted = Arc::new(AtomicBool::new(true));
     let waiter = {
         let (lane, wanted) = (lane.clone(), wanted.clone());
         std::thread::spawn(move || {
-            lane.acquire("/b", "b", &one, &|| wanted.load(Ordering::SeqCst))
+            lane.acquire("wt-b", "b", &one, &|| wanted.load(Ordering::SeqCst))
                 .is_some()
         })
     };
-    while lane.place_of("/b").is_none() {
+    while lane.place_of("wt-b").is_none() {
         std::thread::sleep(Duration::from_millis(5));
     }
     wanted.store(false, Ordering::SeqCst);
     assert!(!waiter.join().unwrap());
-    assert_eq!(lane.place_of("/b"), None);
-    assert!(matches!(lane.place_of("/a"), Some(Place::Running { .. })));
+    assert_eq!(lane.place_of("wt-b"), None);
+    assert!(matches!(lane.place_of("wt-a"), Some(Place::Running { .. })));
     drop(first);
-    assert_eq!(lane.place_of("/a"), None);
+    assert_eq!(lane.place_of("wt-a"), None);
 }
 
 #[test]
@@ -234,16 +234,16 @@ fn a_raised_limit_lets_a_waiting_run_start_while_another_runs() {
     let jobs = Arc::new(std::sync::atomic::AtomicUsize::new(1));
     let reads = jobs.clone();
     let limit = move || reads.load(Ordering::SeqCst);
-    let _first = lane.acquire("/a", "a", &limit, &yes).unwrap();
+    let _first = lane.acquire("wt-a", "a", &limit, &yes).unwrap();
     let waiter = {
         let lane = lane.clone();
         let reads = jobs.clone();
         std::thread::spawn(move || {
-            lane.acquire("/b", "b", &move || reads.load(Ordering::SeqCst), &yes)
+            lane.acquire("wt-b", "b", &move || reads.load(Ordering::SeqCst), &yes)
                 .is_some()
         })
     };
-    while lane.place_of("/b").is_none() {
+    while lane.place_of("wt-b").is_none() {
         std::thread::sleep(Duration::from_millis(5));
     }
     jobs.store(2, Ordering::SeqCst);
