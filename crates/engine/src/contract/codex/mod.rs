@@ -4,6 +4,7 @@ use super::subagents::Subagents;
 use super::{Capability, Provider, Support, Tool};
 use crate::tools::codex::children::ChildSource;
 
+pub mod chrome;
 pub mod subagents;
 pub mod support;
 

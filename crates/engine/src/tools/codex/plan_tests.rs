@@ -277,6 +277,7 @@ fn a_turn_spec_drops_no_color_and_runs_in_the_folder() {
             folder: "/work",
             pick: &Pick::default(),
             network: true,
+            chrome: false,
             codex_home: None,
         },
         Some("/usr/bin"),
@@ -301,6 +302,7 @@ fn a_turn_runs_with_the_codex_home_the_daemon_reads() {
         folder: "/work",
         pick: &pick,
         network: true,
+        chrome: false,
         codex_home,
     };
     let spec = turn_spec(

@@ -373,7 +373,10 @@ pub fn tool_sections_with(
         }],
         Tool::Codex => vec![Section {
             title: t::settings::section_codex(),
-            rows: vec![toggle(read, "codexNetwork", t::settings::codex_network())],
+            rows: vec![
+                toggle(read, "codexNetwork", t::settings::codex_network()),
+                toggle(read, "codexUseChrome", t::settings::codex_use_chrome()),
+            ],
             footer: None,
         }],
         Tool::Antigravity => vec![Section {

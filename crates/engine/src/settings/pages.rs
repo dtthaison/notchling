@@ -42,7 +42,7 @@ pub const PAGES: &[(&str, &[&str])] = &[
         "claude-code",
         &["answerFromNotch", "keepPages", "claudeUseChrome"],
     ),
-    ("codex", &["codexNetwork"]),
+    ("codex", &["codexNetwork", "codexUseChrome"]),
     (
         "antigravity",
         &["antigravityChannel", "antigravityRemoteIn"],

@@ -401,6 +401,16 @@ const BASE_REST: &[Row] = &[
         "notchling",
     ),
     row(
+        "chrome",
+        "notchling chrome [status] [--json] [--socket <path>]",
+        "for each tool whether Chrome is on for new sessions and how it works",
+        &[read("chrome.status")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling-settings",
+    ),
+    row(
         "roles",
         "notchling roles [--json] [--socket <path>]",
         "the role table: which model each role uses",

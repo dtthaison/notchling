@@ -1,3 +1,6 @@
+#[path = "chrome_ops/status.rs"]
+pub mod chrome_status;
+
 use crate::acting_ops::{now_ms, ActingOps};
 use crate::outbox_courier::{live_files, JobFiles};
 use notchling_engine::chrome::drive::{self, Goal, Refusal, Report};

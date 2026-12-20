@@ -4,6 +4,7 @@ pub const AWAKE_STATE: &str = "awake.state";
 pub const CATALOG_GET: &str = "catalog.get";
 pub const CATALOG_ROLES: &str = "catalog.roles";
 pub const CHAT_OPEN_FILE: &str = "chat.open_file";
+pub const CHROME_STATUS: &str = "chrome.status";
 pub const DAEMON_CAPABILITIES: &str = "daemon.capabilities";
 pub const DAEMON_STATUS: &str = "daemon.status";
 pub const DISK_CLEAN: &str = "disk.clean";

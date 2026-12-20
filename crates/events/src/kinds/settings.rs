@@ -33,6 +33,7 @@ log_choice! {
         AntigravityChannel = "antigravityChannel",
         AntigravityRemoteIn = "antigravityRemoteIn",
         CodexNetwork = "codexNetwork",
+        CodexUseChrome = "codexUseChrome",
         MigratedFromAwake = "migratedFromAwake",
         ChatClosedSessions = "chatClosedSessions",
         ChatUsedSessions = "chatUsedSessions",

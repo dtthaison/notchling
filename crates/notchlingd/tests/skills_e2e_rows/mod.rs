@@ -731,6 +731,7 @@ pub(crate) fn general_rows() -> Vec<Example> {
         ex(GENERAL, "orgs [--json] [--socket <path>]"),
         ex(GENERAL, "providers [--json]"),
         ex(GENERAL, "roles [--json] [--socket <path>]"),
+        ex(SETTINGS, "chrome [status] [--json] [--socket <path>]"),
         ex(GENERAL, "status [--json] [--socket <path>]"),
         ex(GENERAL, "disk status [--json] [--socket <path>]"),
         ex(GENERAL, "checks queue [--json] [--socket <path>]"),

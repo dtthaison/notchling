@@ -14,6 +14,7 @@ One file per section in [local-api-ops/](local-api-ops/), so two changes to diff
 - [`disk.status`, `disk.clean`](local-api-ops/disk_ops.md)
 - [`bridge_ops.rs`](local-api-ops/bridge_ops.md)
 - [`capabilities_ops.rs`](local-api-ops/capabilities_ops.md)
+- [`chrome_ops/status.rs`](local-api-ops/chrome_status_ops.md)
 - [`catalog_ops.rs`](local-api-ops/catalog_ops.md)
 - [`models_ops.rs`](local-api-ops/models_ops.md)
 - [`cost_profile_ops.rs`](local-api-ops/cost_profile_ops.md)

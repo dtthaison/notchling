@@ -396,6 +396,9 @@ settings-limit-switch-at = Switch at
 # Row in the Codex section.
 settings-codex-network = Allow network in Codex turns
 
+# Row in the Codex section. It starts Codex turns with a Chrome DevTools server so they can drive a Chrome window.
+settings-codex-use-chrome = Codex uses { -brand-chrome }
+
 # Row in the Antigravity section: how Notchling sends a message to Antigravity.
 settings-antigravity-channel = Talk to { -brand-antigravity } through
 
@@ -1638,6 +1641,9 @@ settings-about-agent-idle-minutes = Sets how long an idle session stays open.
 
 # Under Let Notchling Agent use Claude Code's skills.
 settings-about-agent-share-claude-skills = Lets { -brand-notchling } Agent use your { -brand-claude-code } skills.
+
+# Under Codex uses Chrome.
+settings-about-codex-use-chrome = Starts new { -brand-codex } turns with a { -brand-chrome } window they can drive.
 
 # Under Use Chrome.
 settings-about-claude-use-chrome = Starts new { -brand-claude-code } sessions with your Chrome.
