@@ -74,12 +74,13 @@ words!(Why {
     Unreadable => "unreadable",
     LoginNeeded => "login_needed",
     Wake => "wake",
+    Untrusted => "untrusted",
 });
 
 impl Why {
     pub fn stored(self) -> Option<Why> {
         match self {
-            Why::Checking | Why::Unreadable | Why::LoginNeeded | Why::Wake => None,
+            Why::Checking | Why::Unreadable | Why::LoginNeeded | Why::Wake | Why::Untrusted => None,
             other => Some(other),
         }
     }

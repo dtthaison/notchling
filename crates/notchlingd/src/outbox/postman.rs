@@ -743,9 +743,19 @@ impl Postman {
         let row = counted.as_ref().unwrap_or(row);
         let verdict = hold(gate(row, &facts), row, self.courier().as_ref(), now);
         let ops = &self.inner.ops;
+        let verdict = match verdict {
+            Gate::Wait {
+                why: Why::Retry,
+                until_ms,
+            } if ops.shown(&row.id) == Some(Why::Untrusted) => Gate::Wait {
+                why: Why::Untrusted,
+                until_ms,
+            },
+            other => other,
+        };
         let shown = match verdict {
             Gate::Wait {
-                why: why @ (Why::Checking | Why::Unreadable | Why::LoginNeeded),
+                why: why @ (Why::Checking | Why::Unreadable | Why::LoginNeeded | Why::Untrusted),
                 ..
             } => Some(why),
             Gate::Wait {
@@ -755,6 +765,11 @@ impl Postman {
         };
         if shown.is_none() {
             ops.set_shown(&row.id, None);
+        }
+        if shown == Some(Why::Untrusted) {
+            ops.set_folder(&row.id, self.courier().untrusted_folder(row));
+        } else {
+            ops.set_folder(&row.id, None);
         }
         match verdict {
             Gate::Wait { why, until_ms } => {
@@ -903,6 +918,13 @@ impl Postman {
                         self.inner.ops.set_shown(&taken.id, shown);
                     }
                     Why::LoginNeeded => self.inner.ops.set_shown(&taken.id, Some(why)),
+                    Why::Untrusted => {
+                        self.inner.ops.set_note(&taken.id, note);
+                        self.inner.ops.set_shown(&taken.id, Some(why));
+                        self.inner
+                            .ops
+                            .set_folder(&taken.id, self.courier().untrusted_folder(&taken));
+                    }
                     _ => {}
                 }
                 self.moved(

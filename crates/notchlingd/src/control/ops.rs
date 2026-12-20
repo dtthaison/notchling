@@ -188,11 +188,7 @@ impl ActingOps {
             Ok(job) => Ok(json!({"jobId": job})),
             Err(e) => {
                 if matches!(e, ControlError::Untrusted(_)) {
-                    if let Ok(real) = std::fs::canonicalize(&agent.cwd) {
-                        let mut refusals = self.refusals();
-                        refusals.retain(|_, at| at.elapsed() < TRUST_WINDOW);
-                        refusals.insert(real, Instant::now());
-                    }
+                    self.refuse_trust(&agent.cwd);
                 }
                 Err(auth_lost(
                     &self.roots,
@@ -377,6 +373,14 @@ impl ActingOps {
         execute(plan, self.launcher.as_ref(), &pause).map(|report| report.job_id)
     }
 
+    pub(crate) fn refuse_trust(&self, folder: &str) {
+        if let Ok(real) = std::fs::canonicalize(folder) {
+            let mut refusals = self.refusals();
+            refusals.retain(|_, at| at.elapsed() < TRUST_WINDOW);
+            refusals.insert(real, Instant::now());
+        }
+    }
+
     fn refusals(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<PathBuf, Instant>> {
         self.refused.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -434,11 +438,7 @@ impl ActingOps {
             }
             Err(e) => {
                 if matches!(e, ControlError::Untrusted(_)) {
-                    if let Ok(real) = std::fs::canonicalize(folder) {
-                        let mut refusals = self.refusals();
-                        refusals.retain(|_, at| at.elapsed() < TRUST_WINDOW);
-                        refusals.insert(real, Instant::now());
-                    }
+                    self.refuse_trust(folder);
                 }
                 if caller.client == ClientKind::Node
                     && token.is_none()
@@ -530,7 +530,7 @@ impl ActingOps {
         real.parent().is_none() || real == home
     }
 
-    fn needs_trust(&self, folder: &str, config_dir: Option<&str>) -> bool {
+    pub(crate) fn needs_trust(&self, folder: &str, config_dir: Option<&str>) -> bool {
         let Ok(real) = std::fs::canonicalize(folder) else {
             return false;
         };

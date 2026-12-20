@@ -1,4 +1,5 @@
-use super::{Why, LOGIN_RECHECK_MS};
+use super::{Why, LOGIN_RECHECK_MS, TRUST_RECHECK_MS};
+use crate::control::run::is_untrusted;
 use crate::reply::exec::Failure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +65,10 @@ pub fn after(end: &TryEnd, tried: Tried, tries: u32, now_ms: i64) -> After {
             Failure::LoginNeeded => After::Wait {
                 why: Why::LoginNeeded,
                 next_ms: Some(now_ms + LOGIN_RECHECK_MS),
+            },
+            Failure::Wake(reason) if is_untrusted(reason) => After::Wait {
+                why: Why::Untrusted,
+                next_ms: Some(now_ms + TRUST_RECHECK_MS),
             },
             Failure::NotCleared => After::Box(Why::NotCleared),
             Failure::Mixed => After::Box(Why::Mixed),

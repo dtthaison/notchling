@@ -4,6 +4,7 @@ use crate::outbox_postman::Couriers;
 use crate::outbox_rows::reply_via;
 use crate::outbox_verify::SafeModes;
 use crate::turn_gate::{Guarded, Stopping};
+use notchling_engine::control::run::is_untrusted;
 use notchling_engine::outbox::{
     typed_command, AnswerWatch, Facts, Job, Kind, Row, Seen, Tried, TryEnd, Why, ANSWER_GRACE_MS,
     DIALOG_RECHECK_MS, GONE_AFTER_MS, SLOW_READ_MS,
@@ -57,6 +58,9 @@ pub trait Courier: Send + Sync {
     }
     fn signed_out(&self, _row: &Row) -> bool {
         false
+    }
+    fn untrusted_folder(&self, _row: &Row) -> Option<String> {
+        None
     }
 }
 
@@ -270,6 +274,7 @@ struct Memo {
     calm_since: Option<i64>,
     last_seen: Option<i64>,
     answer: Option<AnswerWatch>,
+    untrusted: Option<String>,
 }
 
 pub struct ClaudeCourier {
@@ -343,6 +348,20 @@ impl ClaudeCourier {
             safe,
             stopped: AtomicBool::new(false),
         }
+    }
+
+    fn remember_refusal(&self, row: &Row, agent: &Agent, failure: &Failure) {
+        let Failure::Wake(why) = failure else {
+            return;
+        };
+        if !is_untrusted(why) {
+            return;
+        }
+        self.acting.refuse_trust(&agent.cwd);
+        lock(&self.memos)
+            .entry(row.session.clone())
+            .or_default()
+            .untrusted = Some(agent.cwd.clone());
     }
 
     pub fn resume(&self, row: &Row) -> Result<(), ApiError> {
@@ -635,13 +654,24 @@ impl Courier for ClaudeCourier {
         if ended {
             self.close(&row.session);
         }
-        if ended && self.resume(row).is_err() {
-            let why = notchling_locale::chat::outbox_ended_unresumable().to_string();
-            let failure = Failure::Wake(why.clone());
-            self.note(row, &agent, Some(why_of(&failure)));
-            return (TryEnd::Failed(failure), NOTHING, Some(why));
+        if ended {
+            if let Err(e) = self.resume(row) {
+                let why = if is_untrusted(&e.message) {
+                    e.message
+                } else {
+                    notchling_locale::chat::outbox_ended_unresumable().to_string()
+                };
+                let failure = Failure::Wake(why.clone());
+                self.remember_refusal(row, &agent, &failure);
+                self.note(row, &agent, Some(why_of(&failure)));
+                return (TryEnd::Failed(failure), NOTHING, Some(why));
+            }
         }
-        self.try_once(row, &agent, guarded)
+        let out = self.try_once(row, &agent, guarded);
+        if let TryEnd::Failed(failure) = &out.0 {
+            self.remember_refusal(row, &agent, failure);
+        }
+        out
     }
 
     fn stop(&self) {
@@ -679,6 +709,23 @@ impl Courier for ClaudeCourier {
         read::box_carries(pty.as_mut(), &text)
     }
 
+    fn untrusted_folder(&self, row: &Row) -> Option<String> {
+        let folder = lock(&self.memos).get(&row.session)?.untrusted.clone()?;
+        let config_dir = self
+            .files
+            .row(&row.session)
+            .and_then(|agent| agent.config_dir);
+        if self.acting.needs_trust(&folder, config_dir.as_deref()) {
+            self.acting.refuse_trust(&folder);
+            return Some(folder);
+        }
+        lock(&self.memos)
+            .entry(row.session.clone())
+            .or_default()
+            .untrusted = None;
+        None
+    }
+
     fn signed_out(&self, row: &Row) -> bool {
         self.files
             .row(&row.session)
@@ -706,3 +753,7 @@ mod wake_tests;
 #[cfg(test)]
 #[path = "ended_tests.rs"]
 mod ended_tests;
+
+#[cfg(test)]
+#[path = "untrusted_tests.rs"]
+mod untrusted_tests;

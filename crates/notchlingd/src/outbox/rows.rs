@@ -42,9 +42,23 @@ pub(crate) fn wire(row: &Row, position: usize, note: Option<&str>, shown: Option
     if let Some(note) = note {
         if row.state == State::Box {
             out["box"] = json!(note);
-        } else if shows_error(row) {
+        } else if shows_error(row) || shown == Some(Why::Untrusted) {
             out["error"] = json!(note);
         }
+    }
+    out
+}
+
+pub(crate) fn wire_in(
+    row: &Row,
+    position: usize,
+    note: Option<&str>,
+    shown: Option<Why>,
+    folder: Option<&str>,
+) -> Value {
+    let mut out = wire(row, position, note, shown);
+    if let (Some(folder), Some(Why::Untrusted)) = (folder, shown) {
+        out["folder"] = json!(folder);
     }
     out
 }
