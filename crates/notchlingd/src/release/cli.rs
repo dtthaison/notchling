@@ -5,17 +5,9 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
 
-pub const USAGE: &str = "Usage: notchling release smoke record --version <X.Y.Z> --result <pass|fail> --machine <name> [--build <beta|main>] [--project <owner/repo>] [--json] [--socket <path>]\n       notchling release smoke status [--version <X.Y.Z>] [--json] [--socket <path>]\n       notchling release smoke run --version <X.Y.Z> [--machine <name>] [--no-wait] [--timeout <seconds>] [--json]\n       notchling release cut --version <X.Y.Z> --project <owner/repo> [--json] [--socket <path>]\n       notchling release promote --version <X.Y.Z> [--json] [--socket <path>]\n       notchling release switch on|off [--json] [--socket <path>]\n       smoke record keeps what a smoke run found; smoke status lists the records and says whether a version may be promoted; smoke run starts tools/release/smoke.sh on a machine (m1 by default) with notchling dispatch, and the user says yes on its card; cut puts a card in front of the user to cut a Beta, and needs the release switch; promote moves a Beta to Stable and is refused without a passing smoke record for that version on the Beta build; switch off turns the release switch off, which any agent may do; only the user turns it on";
-pub const OWN: [&str; 6] = [
-    "--version",
-    "--result",
-    "--machine",
-    "--build",
-    "--project",
-    "--timeout",
-];
+pub const USAGE: &str = "Usage: notchling release smoke record --version <X.Y.Z> --result <pass|fail> --machine <name> [--build <beta|main>] [--project <owner/repo>] [--json] [--socket <path>]\n       notchling release smoke status [--version <X.Y.Z>] [--json] [--socket <path>]\n       notchling release smoke run --version <X.Y.Z> [--machine <name>] [--json] [--socket <path>]\n       notchling release cut --version <X.Y.Z> --project <owner/repo> [--json] [--socket <path>]\n       notchling release promote --version <X.Y.Z> [--json] [--socket <path>]\n       notchling release switch on|off [--json] [--socket <path>]\n       smoke record keeps what a smoke run found; smoke status lists the records and says whether a version may be promoted; smoke run starts tools/release/smoke.sh on a machine (m1 by default) as a job, and the user says yes on its card; cut puts a card in front of the user to cut a Beta, and needs the release switch; promote moves a Beta to Stable and is refused without a passing smoke record for that version on the Beta build; switch off turns the release switch off, which any agent may do; only the user turns it on";
+pub const OWN: [&str; 5] = ["--version", "--result", "--machine", "--build", "--project"];
 pub const SMOKE_MACHINE: &str = "m1";
-pub const SMOKE_SCRIPT: &str = "tools/release/smoke.sh";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -91,12 +83,12 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     })
 }
 
-pub fn request(args: &Args) -> Option<(&'static str, Value)> {
+pub fn request(args: &Args) -> (&'static str, Value) {
     let mut body = json!({});
     if let Some(project) = &args.project {
         body["project"] = json!(project);
     }
-    Some(match &args.action {
+    match &args.action {
         Action::SmokeRecord {
             version,
             result,
@@ -117,7 +109,11 @@ pub fn request(args: &Args) -> Option<(&'static str, Value)> {
             }
             (ops::RELEASE_SMOKE_STATUS, body)
         }
-        Action::SmokeRun { .. } => return None,
+        Action::SmokeRun { version, machine } => {
+            body["version"] = json!(version);
+            body["machine"] = json!(machine);
+            (ops::RELEASE_SMOKE_RUN, body)
+        }
         Action::Cut { version } => {
             body["version"] = json!(version);
             (ops::RELEASE_CUT, body)
@@ -128,36 +124,7 @@ pub fn request(args: &Args) -> Option<(&'static str, Value)> {
         }
         Action::SwitchOn => (ops::RELEASE_SWITCH_ON, body),
         Action::SwitchOff => (ops::RELEASE_SWITCH_OFF, body),
-    })
-}
-
-pub fn smoke_dispatch_args(machine: &str, version: &str, passed: &[String]) -> Vec<String> {
-    let mut args = vec![
-        machine.to_string(),
-        "--tool".to_string(),
-        "shell".to_string(),
-        "--command".to_string(),
-        format!("sh {SMOKE_SCRIPT} {version}"),
-        "--reason".to_string(),
-        format!("Smoke run for Notchling {version}"),
-    ];
-    args.extend(passed.iter().cloned());
-    args
-}
-
-pub fn passed_on(args: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = args.iter();
-    while let Some(arg) = rest.next() {
-        match arg.as_str() {
-            "smoke" | "run" => {}
-            "--version" | "--machine" | "--build" | "--project" | "--result" => {
-                rest.next();
-            }
-            _ => out.push(arg.clone()),
-        }
     }
-    out
 }
 
 pub fn shown(args: &Args, reply: &Value) -> String {
@@ -211,7 +178,9 @@ pub fn shown(args: &Args, reply: &Value) -> String {
             }
             lines.join("\n")
         }
-        Action::SmokeRun { .. } => String::new(),
+        Action::SmokeRun { version, machine } => {
+            format!("Asked the user to run the smoke script for {version} on {machine}.")
+        }
         Action::Cut { version } => format!("Asked the user to cut Beta {version}."),
         Action::Promote { version } => format!("Promoted {version} to Stable."),
         Action::SwitchOn => "The release switch is on.".to_string(),
@@ -225,16 +194,7 @@ pub fn run(args: &[String]) -> i32 {
         Ok(p) => p,
         Err(message) => return Failure::usage(message).report(json),
     };
-    let Some((op, body)) = request(&parsed) else {
-        if let Action::SmokeRun { version, machine } = &parsed.action {
-            return crate::jobs_cli::dispatch(&smoke_dispatch_args(
-                machine,
-                version,
-                &passed_on(args),
-            ));
-        }
-        return Failure::usage(USAGE.to_string()).report(json);
-    };
+    let (op, body) = request(&parsed);
     let mut client = match contract::connect(parsed.socket.as_deref()) {
         Ok(c) => c,
         Err(failure) => return failure.report(json),

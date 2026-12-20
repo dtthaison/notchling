@@ -24,12 +24,10 @@ pub(crate) fn release_rows() -> Vec<Example> {
         .parse_only(KEEPS),
         ex(
             GENERAL,
-            "release smoke run --version <X.Y.Z> [--machine <name>] [--no-wait] [--timeout <seconds>] [--json]",
+            "release smoke run --version <X.Y.Z> [--machine <name>] [--json] [--socket <path>]",
         )
         .sub("<X.Y.Z>", "2.1.0")
         .sub("[--machine <name>]", "--machine m1")
-        .sub("[--no-wait]", "--no-wait")
-        .sub("[--timeout <seconds>]", "--timeout 30")
         .parse_only("it sends a job to a machine"),
         ex(
             GENERAL,

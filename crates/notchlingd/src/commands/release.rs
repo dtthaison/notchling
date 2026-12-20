@@ -1,4 +1,4 @@
-use crate::commands::{acts, app, idempotent, read, row, waits, Row, ACT_EXITS, READ_EXITS};
+use crate::commands::{acts, app, idempotent, read, row, Row, ACT_EXITS, READ_EXITS};
 
 pub const ROWS: &[Row] = &[
     row(
@@ -21,16 +21,16 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling",
     )),
-    waits(row(
+    row(
         "release smoke run",
-        "notchling release smoke run --version <X.Y.Z> [--machine <name>] [--no-wait] [--timeout <seconds>] [--json]",
-        "start tools/release/smoke.sh on a machine, m1 by default, with notchling dispatch: it installs the bundle into a temp folder, launches it with a dev profile, checks the daemon answers status, quits, and the job's result is kept with release smoke record",
-        &[acts("cluster.dispatch")],
+        "notchling release smoke run --version <X.Y.Z> [--machine <name>] [--json] [--socket <path>]",
+        "start tools/release/smoke.sh on a machine, m1 by default, as a job the user says yes to on a card: it installs the bundle into a temp folder, launches it with a dev profile, checks the daemon answers status, quits, and the job's result is kept with release smoke record",
+        &[acts("release.smoke.run")],
         "request",
         true,
         ACT_EXITS,
         "notchling",
-    )),
+    ),
     row(
         "release cut",
         "notchling release cut --version <X.Y.Z> --project <owner/repo> [--json] [--socket <path>]",

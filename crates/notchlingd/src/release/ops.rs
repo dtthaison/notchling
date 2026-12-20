@@ -4,20 +4,22 @@ use crate::op_group::OpGroup;
 use crate::setup_cards::forbidden;
 use crate::switches::SwitchFlag;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
+use notchling_engine::release::landed;
 use notchling_engine::release::smoke::{self, Build, Outcome, Record, Refusal};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use notchling_locale as t;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Weak};
 
 pub const NAME: &str = "release";
 pub const OFF: &str =
     "the release switch is off: no agent cuts or promotes a release until the user turns it on";
-pub const NO_PROMOTE_STEP: &str =
-    "promotion to Stable has no release step on this Mac yet; the maintainer promotes the Beta";
+pub const NO_FEED: &str =
+    "promotion to Stable needs the appcast feed: set NOTCHLING_RELEASE_FEED to its appcast.xml";
+pub const SMOKE_SCRIPT: &str = "tools/release/smoke.sh";
+pub const SMOKE_MACHINE: &str = "m1";
 pub const ID_PREFIX: &str = "release:cut:";
 const SCRIPT: &str = "tools/release/release.py";
 
@@ -27,6 +29,10 @@ pub type Cut = Arc<dyn Fn() -> bool + Send + Sync>;
 pub trait Runner: Send + Sync {
     fn cut_beta(&self, version: &str) -> Result<String, String>;
     fn promote(&self, version: &str) -> Result<String, String>;
+}
+
+pub trait Smoker: Send + Sync {
+    fn start(&self, caller: &Caller, machine: &str, version: &str) -> Result<Value, ApiError>;
 }
 
 pub trait Cards: Send + Sync {
@@ -40,27 +46,25 @@ pub fn release_root() -> PathBuf {
         .unwrap_or_default()
 }
 
+pub fn release_feed() -> Option<PathBuf> {
+    std::env::var_os("NOTCHLING_RELEASE_FEED")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+}
+
 pub struct ProcessRunner {
     root: PathBuf,
+    feed: Option<PathBuf>,
 }
 
 impl ProcessRunner {
-    pub fn new(root: PathBuf) -> ProcessRunner {
-        ProcessRunner { root }
+    pub fn new(root: PathBuf, feed: Option<PathBuf>) -> ProcessRunner {
+        ProcessRunner { root, feed }
     }
-}
 
-pub fn beta_argv(version: &str) -> Vec<String> {
-    [SCRIPT, version, "--push", "--open-pr"]
-        .iter()
-        .map(|part| part.to_string())
-        .collect()
-}
-
-impl Runner for ProcessRunner {
-    fn cut_beta(&self, version: &str) -> Result<String, String> {
+    fn run(&self, argv: Vec<String>) -> Result<String, String> {
         let out = Command::new("python3")
-            .args(beta_argv(version))
+            .args(argv)
             .current_dir(&self.root)
             .output()
             .map_err(|e| format!("release.py can't start: {e}"))?;
@@ -70,9 +74,68 @@ impl Runner for ProcessRunner {
             Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
         }
     }
+}
 
-    fn promote(&self, _version: &str) -> Result<String, String> {
-        Err(NO_PROMOTE_STEP.to_string())
+pub fn stable_argv(version: &str, feed: &str) -> Vec<String> {
+    [SCRIPT, version, "--channel", "stable", "--feed", feed]
+        .iter()
+        .map(|part| part.to_string())
+        .collect()
+}
+
+pub fn smoke_command(version: &str) -> String {
+    format!("sh {SMOKE_SCRIPT} {version}")
+}
+
+pub struct DispatchSmoker {
+    dispatch: Arc<crate::cluster_dispatch::DispatchOps>,
+    root: PathBuf,
+    now: Clock,
+}
+
+impl DispatchSmoker {
+    pub fn new(
+        dispatch: Arc<crate::cluster_dispatch::DispatchOps>,
+        root: PathBuf,
+        now: Clock,
+    ) -> Arc<DispatchSmoker> {
+        Arc::new(DispatchSmoker {
+            dispatch,
+            root,
+            now,
+        })
+    }
+}
+
+impl Smoker for DispatchSmoker {
+    fn start(&self, caller: &Caller, machine: &str, version: &str) -> Result<Value, ApiError> {
+        let body = json!({
+            "machine": machine,
+            "tool": "shell",
+            "cwd": self.root.to_string_lossy(),
+            "key": format!("smoke-{version}-{}", (self.now)()),
+            "command": smoke_command(version),
+            "consent": {"reason": format!("Smoke run for Notchling {version}")},
+        });
+        self.dispatch.call(caller, ops::CLUSTER_DISPATCH, &body)
+    }
+}
+
+pub fn beta_argv(version: &str) -> Vec<String> {
+    [SCRIPT, version, "--channel", "beta", "--push", "--open-pr"]
+        .iter()
+        .map(|part| part.to_string())
+        .collect()
+}
+
+impl Runner for ProcessRunner {
+    fn cut_beta(&self, version: &str) -> Result<String, String> {
+        self.run(beta_argv(version))
+    }
+
+    fn promote(&self, version: &str) -> Result<String, String> {
+        let feed = self.feed.as_ref().ok_or_else(|| NO_FEED.to_string())?;
+        self.run(stable_argv(version, &feed.to_string_lossy()))
     }
 }
 
@@ -140,8 +203,8 @@ pub struct ReleaseOps {
     switch: Arc<SwitchFlag>,
     runner: Arc<dyn Runner>,
     cards: Arc<dyn Cards>,
+    smoker: Arc<dyn Smoker>,
     now: Clock,
-    landed: Mutex<BTreeMap<String, String>>,
 }
 
 fn bad(text: &str, reason: &str) -> ApiError {
@@ -179,6 +242,7 @@ impl ReleaseOps {
         data_dir: PathBuf,
         runner: Arc<dyn Runner>,
         cards: Arc<dyn Cards>,
+        smoker: Arc<dyn Smoker>,
         now: Clock,
     ) -> Arc<ReleaseOps> {
         Arc::new_cyclic(|me| ReleaseOps {
@@ -187,8 +251,8 @@ impl ReleaseOps {
             switch: SwitchFlag::off(NAME, OFF),
             runner,
             cards,
+            smoker,
             now,
-            landed: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -219,13 +283,7 @@ impl ReleaseOps {
         let Some(project) = record.project.as_deref() else {
             return false;
         };
-        let key = project.to_ascii_lowercase();
-        let had = self
-            .landed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&key);
-        if had.is_none() {
+        if !matches!(landed::take(&self.data_dir, project), Ok(Some(_))) {
             return false;
         }
         self.offer(
@@ -296,6 +354,16 @@ impl ReleaseOps {
         Ok(reply)
     }
 
+    fn smoke_run(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let version = version_of(args)?;
+        let machine = match text(args, "machine") {
+            Some(name) if smoke::valid_machine(name) => name.to_string(),
+            Some(_) => return Err(bad("That is not a machine name.", "bad_value")),
+            None => SMOKE_MACHINE.to_string(),
+        };
+        self.smoker.start(caller, &machine, &version)
+    }
+
     fn need_switch(&self) -> Result<(), ApiError> {
         if self.switch.is_on() {
             Ok(())
@@ -348,10 +416,7 @@ impl ReleaseOps {
 
 impl Notices for ReleaseOps {
     fn landed(&self, project: &str, _prs: &[u64], sha: &str) {
-        self.landed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(project.to_ascii_lowercase(), sha.to_string());
+        let _ = landed::mark(&self.data_dir, project, sha);
     }
 
     fn ejected(&self, _project: &str, _pr: u64, _reason: &str) {}
@@ -382,15 +447,17 @@ impl OpGroup for ReleaseOps {
             ops::RELEASE_CUT
             | ops::RELEASE_PROMOTE
             | ops::RELEASE_SMOKE_RECORD
+            | ops::RELEASE_SMOKE_RUN
             | ops::RELEASE_SWITCH_OFF => Some(OpSpec::AGENT_ACTS),
             ops::RELEASE_SWITCH_ON => Some(OpSpec::APP),
             _ => None,
         }
     }
 
-    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::RELEASE_SMOKE_RECORD => self.record(args),
+            ops::RELEASE_SMOKE_RUN => self.smoke_run(caller, args),
             ops::RELEASE_SMOKE_STATUS => self.status(args),
             ops::RELEASE_CUT => self.cut(args),
             ops::RELEASE_PROMOTE => self.promote(args),

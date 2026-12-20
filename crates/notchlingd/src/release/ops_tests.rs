@@ -4,9 +4,12 @@ use crate::delivery_train::Notices;
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use crate::release_ops::{beta_argv, Cards, Cut, Fan, ProcessRunner, ReleaseOps, Runner};
+use crate::release_ops::{
+    beta_argv, smoke_command, stable_argv, Cards, Cut, Fan, ProcessRunner, ReleaseOps, Runner,
+    Smoker, NO_FEED,
+};
 use notchling_engine::inbox::{ActionId, Item};
-use notchling_local_api::{ops, ApiError, Tier};
+use notchling_local_api::{ops, ApiError, Caller, Tier};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
@@ -39,10 +42,26 @@ impl Cards for FakeCards {
     }
 }
 
+#[derive(Default)]
+struct FakeSmoker {
+    started: Mutex<Vec<(String, String)>>,
+}
+
+impl Smoker for FakeSmoker {
+    fn start(&self, _caller: &Caller, machine: &str, version: &str) -> Result<Value, ApiError> {
+        self.started
+            .lock()
+            .unwrap()
+            .push((machine.to_string(), version.to_string()));
+        Ok(json!({"job": "j-1", "state": "running"}))
+    }
+}
+
 struct Rig {
     ops: Arc<ReleaseOps>,
     runner: Arc<FakeRunner>,
     cards: Arc<FakeCards>,
+    smoker: Arc<FakeSmoker>,
     _tmp: TempDir,
 }
 
@@ -50,16 +69,19 @@ fn rig(name: &str) -> Rig {
     let tmp = TempDir::new(name);
     let runner = Arc::new(FakeRunner::default());
     let cards = Arc::new(FakeCards::default());
+    let smoker = Arc::new(FakeSmoker::default());
     let ops = ReleaseOps::new(
         tmp.path("data"),
         runner.clone(),
         cards.clone(),
+        smoker.clone(),
         Arc::new(|| 5_000_000),
     );
     Rig {
         ops,
         runner,
         cards,
+        smoker,
         _tmp: tmp,
     }
 }
@@ -251,6 +273,7 @@ fn the_card_goes_into_the_inbox_and_pressing_it_cuts() {
         tmp.path("data"),
         runner.clone(),
         crate::release_ops::InboxCards::new(inbox.clone()),
+        Arc::new(FakeSmoker::default()),
         Arc::new(|| 5_000_000),
     );
     release
@@ -277,12 +300,92 @@ fn the_card_goes_into_the_inbox_and_pressing_it_cuts() {
 }
 
 #[test]
-fn the_beta_cut_runs_release_py_with_the_version_and_nothing_stable() {
+fn the_beta_cut_runs_the_beta_channel_and_promotion_the_stable_one() {
     assert_eq!(
         beta_argv("2.1.0"),
-        ["tools/release/release.py", "2.1.0", "--push", "--open-pr"]
+        [
+            "tools/release/release.py",
+            "2.1.0",
+            "--channel",
+            "beta",
+            "--push",
+            "--open-pr"
+        ]
     );
-    let runner = ProcessRunner::new(std::path::PathBuf::from("."));
-    let refused = runner.promote("2.1.0").unwrap_err();
-    assert!(refused.contains("promotion"), "{refused}");
+    assert_eq!(
+        stable_argv("2.1.0", "feeds/appcast.xml"),
+        [
+            "tools/release/release.py",
+            "2.1.0",
+            "--channel",
+            "stable",
+            "--feed",
+            "feeds/appcast.xml"
+        ]
+    );
+    let runner = ProcessRunner::new(std::path::PathBuf::from("."), None);
+    assert_eq!(runner.promote("2.1.0").unwrap_err(), NO_FEED);
+}
+
+#[test]
+fn smoke_run_starts_the_fixed_script_on_m1_unless_told_a_machine() {
+    let rig = rig("release-smoke-run");
+    assert_eq!(smoke_command("2.1.0"), "sh tools/release/smoke.sh 2.1.0");
+    let reply = call(&rig, ops::RELEASE_SMOKE_RUN, json!({"version": "2.1.0"})).unwrap();
+    assert_eq!(reply["job"], "j-1");
+    call(
+        &rig,
+        ops::RELEASE_SMOKE_RUN,
+        json!({"version": "2.1.0", "machine": "linux-1"}),
+    )
+    .unwrap();
+    assert_eq!(
+        *rig.smoker.started.lock().unwrap(),
+        vec![
+            ("m1".to_string(), "2.1.0".to_string()),
+            ("linux-1".to_string(), "2.1.0".to_string())
+        ]
+    );
+    for bad in [
+        json!({"version": "2.1"}),
+        json!({"version": "2.1.0", "machine": "a b"}),
+        json!({}),
+    ] {
+        assert!(call(&rig, ops::RELEASE_SMOKE_RUN, bad).is_err());
+    }
+    assert_eq!(rig.smoker.started.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_landing_survives_a_restart_and_is_offered_once() {
+    let rig = rig("release-restart");
+    call(&rig, ops::RELEASE_SWITCH_ON, json!({})).unwrap();
+    rig.ops.landed("Octo/Hello", &[3], "0123456789abcdef");
+    let again = ReleaseOps::new(
+        rig._tmp.path("data"),
+        rig.runner.clone(),
+        rig.cards.clone(),
+        rig.smoker.clone(),
+        Arc::new(|| 6_000_000),
+    );
+    again
+        .call(&app_caller(), ops::RELEASE_SWITCH_ON, &json!({}))
+        .unwrap();
+    let kept = again
+        .call(
+            &app_caller(),
+            ops::RELEASE_SMOKE_RECORD,
+            &json!({"version": "2.1.0", "result": "pass", "machine": "m1", "build": "main", "project": "octo/hello"}),
+        )
+        .unwrap();
+    assert_eq!(kept["offered"], true);
+    assert_eq!(rig.cards.offered.lock().unwrap().len(), 1);
+    let twice = again
+        .call(
+            &app_caller(),
+            ops::RELEASE_SMOKE_RECORD,
+            &json!({"version": "2.1.0", "result": "pass", "machine": "m1", "build": "main", "project": "octo/hello"}),
+        )
+        .unwrap();
+    assert_eq!(twice["offered"], false);
 }

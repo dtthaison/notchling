@@ -287,7 +287,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]` | `projects.autonomy.request_set` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling release smoke record --version <X.Y.Z> --result <pass|fail> --machine <name> [--build <beta|main>] [--project <owner/repo>] [--json] [--socket <path>]` | `release.smoke.record` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling release smoke status [--version <X.Y.Z>] [--json] [--socket <path>]` | `release.smoke.status` (agent) | none | 0 1 2 3 4 |
-| `notchling release smoke run --version <X.Y.Z> [--machine <name>] [--no-wait] [--timeout <seconds>] [--json]` | `cluster.dispatch` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling release smoke run --version <X.Y.Z> [--machine <name>] [--json] [--socket <path>]` | `release.smoke.run` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling release cut --version <X.Y.Z> --project <owner/repo> [--json] [--socket <path>]` | `release.cut` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling release promote --version <X.Y.Z> [--json] [--socket <path>]` | `release.promote` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling release switch on [--json] [--socket <path>]` | `release.switch.on` (app, acts) | none | 0 1 2 3 4 5 6 7 124 |

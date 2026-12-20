@@ -162,3 +162,4 @@ why = "Chat's Details Panel reads the branch list of any session's folder, not o
 [ops."release.switch.on"]
 reason = "keep"
 why = "turning the release switch on lets a Beta cut start from a card; only the user turns it on, an agent can always turn it off"
+settings = true

@@ -6,6 +6,7 @@ pub const FAMILY: Family = Family {
         (ops::RELEASE_CUT, Home::Called),
         (ops::RELEASE_PROMOTE, Home::Called),
         (ops::RELEASE_SMOKE_RECORD, Home::Called),
+        (ops::RELEASE_SMOKE_RUN, Home::Called),
         (ops::RELEASE_SMOKE_STATUS, Home::Quiet),
         (ops::RELEASE_SWITCH_OFF, Home::Called),
         (ops::RELEASE_SWITCH_ON, Home::Called),
@@ -16,6 +17,7 @@ pub const FAMILY: Family = Family {
         ops::RELEASE_CUT,
         ops::RELEASE_PROMOTE,
         ops::RELEASE_SMOKE_RECORD,
+        ops::RELEASE_SMOKE_RUN,
         ops::RELEASE_SWITCH_OFF,
         ops::RELEASE_SWITCH_ON,
     ],
@@ -24,6 +26,7 @@ pub const FAMILY: Family = Family {
         ops::RELEASE_CUT,
         ops::RELEASE_PROMOTE,
         ops::RELEASE_SMOKE_RECORD,
+        ops::RELEASE_SMOKE_RUN,
         ops::RELEASE_SWITCH_OFF,
     ],
 };

@@ -689,8 +689,14 @@ pub fn wire(
         layout.data_dir.clone(),
         Arc::new(crate::release_ops::ProcessRunner::new(
             crate::release_ops::release_root(),
+            crate::release_ops::release_feed(),
         )),
         crate::release_ops::InboxCards::new(wired.inbox.clone()),
+        crate::release_ops::DispatchSmoker::new(
+            wired.cluster.dispatch.clone(),
+            crate::release_ops::release_root(),
+            Arc::new(crate::acting_ops::now_ms),
+        ),
         Arc::new(crate::acting_ops::now_ms),
     );
     train.set_notices(Arc::new(crate::release_ops::Fan(vec![
