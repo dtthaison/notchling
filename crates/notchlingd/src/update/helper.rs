@@ -362,5 +362,5 @@ fn forget_copy() {
 }
 
 #[cfg(test)]
-#[path = "update_helper_tests.rs"]
+#[path = "helper_tests.rs"]
 mod tests;

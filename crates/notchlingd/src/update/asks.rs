@@ -283,9 +283,9 @@ impl Cited for UpdateAsks {
     }
 }
 
-#[path = "update_asks_plan.rs"]
+#[path = "asks_plan.rs"]
 mod plan;
 
 #[cfg(all(test, unix))]
-#[path = "update_asks_tests.rs"]
+#[path = "asks_tests.rs"]
 mod tests;

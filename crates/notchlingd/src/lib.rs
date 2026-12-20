@@ -194,10 +194,9 @@ pub mod switches;
 pub mod tailscale_ops;
 mod turn_gate;
 pub mod typing_locks;
-pub mod update_asks;
-pub mod update_cli;
-pub mod update_helper;
-pub mod update_ops;
+#[path = "update/modules.rs"]
+mod update_modules;
+pub use update_modules::*;
 pub mod vault_args;
 pub mod vault_caller;
 pub mod vault_cli;

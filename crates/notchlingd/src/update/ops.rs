@@ -582,5 +582,5 @@ impl OpGroup for Shared {
 }
 
 #[cfg(test)]
-#[path = "update_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;
