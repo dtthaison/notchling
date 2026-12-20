@@ -2,33 +2,17 @@ use super::model::{Imported, Profile, ReportLine};
 
 pub const EXTRAS_SOURCE: &str = "notchling-cost.md";
 
-const OURS_STARTS: [&str; 21] = [
+const STRUCTURE: [&str; 5] = [
     "<!--",
     "# Models and work habits",
     "## Your own rules, kept from",
-    "Start each Agent description",
     "| Role |",
     "|---|",
-    "- Code goes to",
-    "- Code and fixes go to",
-    "- Fixes go to",
-    "- Code (",
-    "- Delegation order",
-    "- Reviews: ",
-    "- One task per builder",
-    "- At most ",
-    "- Read narrowly",
-    "- To wait, use",
-    "- Never poll with",
-    "- Never wait with a `pgrep",
-    "- Run every test",
-    "- Settings, skills, hooks",
-    "- After two failures",
 ];
 
 fn is_ours(line: &str) -> bool {
     let line = line.trim();
-    OURS_STARTS.iter().any(|s| line.starts_with(s))
+    STRUCTURE.iter().any(|s| line.starts_with(s))
         || (line.starts_with('|') && line.ends_with('|'))
 }
 
@@ -57,7 +41,34 @@ pub fn extra_lines(text: &str, profile: &Profile, regenerated: &str) -> Vec<Stri
     out
 }
 
+fn drop_deleted(profile: &mut Profile, text: &str) {
+    let present: Vec<&str> = text.lines().collect();
+    for slot in profile
+        .imports
+        .iter_mut()
+        .filter(|i| i.source == EXTRAS_SOURCE)
+    {
+        slot.kept
+            .retain(|l| l.trim().is_empty() || present.contains(&l.as_str()));
+        let mut tidy: Vec<String> = Vec::new();
+        for line in slot.kept.drain(..) {
+            if line.trim().is_empty() && tidy.last().is_none_or(|l| l.trim().is_empty()) {
+                continue;
+            }
+            tidy.push(line);
+        }
+        while tidy.last().is_some_and(|l| l.trim().is_empty()) {
+            tidy.pop();
+        }
+        slot.kept = tidy;
+    }
+    profile
+        .imports
+        .retain(|i| i.source != EXTRAS_SOURCE || !i.kept.is_empty());
+}
+
 pub fn import_extras(profile: &mut Profile, text: &str, regenerated: &str) -> Vec<String> {
+    drop_deleted(profile, text);
     let kept = extra_lines(text, profile, regenerated);
     if kept.iter().all(|l| l.trim().is_empty()) {
         return Vec::new();

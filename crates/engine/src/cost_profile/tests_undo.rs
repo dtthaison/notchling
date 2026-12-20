@@ -269,14 +269,18 @@ fn restore_rewrites_the_file_from_the_profile() {
     let w = world("restore");
     let path = w.rig.rule("notchling-cost.md");
     let good = w.rig.read(&path);
-    w.rig.write(&path, "garbage\n");
+    assert!(good.contains("- One task per builder"));
+    let trimmed: String = good
+        .lines()
+        .filter(|l| !l.starts_with("- One task per builder"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    w.rig.write(&path, &trimmed);
     let (have, probe) = (avail(), Fake::all());
     let e = env(&w.rig, &have, &probe, &w.applied.manifest);
     let out = resolve(&e, &w.profile, ID_RULE, Choice::Restore, 11).expect("restore");
     assert!(out.applied.as_ref().is_some_and(|a| !a.failed()));
-    let written = w.rig.read(&path);
-    assert!(written.starts_with(&good));
-    assert!(written.ends_with("## Your own rules, kept from notchling-cost.md\n\ngarbage\n"));
+    assert_eq!(w.rig.read(&path), good);
     let others: Vec<_> = out
         .applied
         .expect("applied")

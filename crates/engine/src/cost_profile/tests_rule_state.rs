@@ -119,6 +119,63 @@ fn an_edited_v1_file_stays_edited_and_update_keeps_the_extra_lines_with_a_backup
 }
 
 #[test]
+fn a_line_the_user_deleted_from_the_kept_rules_does_not_come_back() {
+    let (rig, manifest, _) = v1_world(
+        "v1-deleted",
+        "\n- Always say hello first.\n- Never say bye.\n",
+    );
+    let (have, probe) = (avail(), Fake::all());
+    let first = resolve(
+        &env(&rig, &have, &probe, &manifest),
+        &Profile::default(),
+        ID_RULE,
+        Choice::Restore,
+        6,
+    )
+    .expect("update");
+    let applied = first.applied.as_ref().expect("applied");
+    let path = rig.rule("notchling-cost.md");
+    let text = rig.read(&path);
+    assert!(text.contains("- Never say bye."));
+    rig.write(&path, &text.replace("- Never say bye.\n", ""));
+    let second = resolve(
+        &env(&rig, &have, &probe, &applied.manifest),
+        &first.profile,
+        ID_RULE,
+        Choice::Restore,
+        7,
+    )
+    .expect("again");
+    let now = rig.read(&path);
+    assert!(now.contains("- Always say hello first."));
+    assert!(!now.contains("Never say bye"));
+    assert!(!second
+        .profile
+        .imports
+        .iter()
+        .any(|i| i.kept.iter().any(|l| l.contains("Never say bye"))));
+}
+
+#[test]
+fn a_user_line_that_starts_like_a_generated_one_is_kept() {
+    let (rig, manifest, _) = v1_world("v1-lookalike", "\n- At most five builders, my way.\n");
+    let (have, probe) = (avail(), Fake::all());
+    let out = resolve(
+        &env(&rig, &have, &probe, &manifest),
+        &Profile::default(),
+        ID_RULE,
+        Choice::Restore,
+        6,
+    )
+    .expect("update");
+    let text = rig.read(&rig.rule("notchling-cost.md"));
+    assert!(text.contains(
+        "## Your own rules, kept from notchling-cost.md\n\n- At most five builders, my way.\n"
+    ));
+    assert!(!out.profile.imports.is_empty());
+}
+
+#[test]
 fn keep_on_an_edited_v1_file_still_imports_its_old_picks() {
     let (rig, manifest, _) = v1_world("v1-keep", "\n- mine\n");
     let (have, probe) = (avail(), Fake::all());
