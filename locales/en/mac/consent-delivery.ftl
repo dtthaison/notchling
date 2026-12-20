@@ -9,3 +9,12 @@ consent-delivery-train-on-all = Turn on the delivery train for every project. It
 
 # What the request does: resume a held train. $project is owner/repo; $held is why it was held.
 consent-delivery-train-resume = Resume the delivery train for { $project }. It was held: { $held }.
+
+# What the request does: turn on the merge switch, so the train may merge without the maintainer. $days is how long the shadow was recorded; $seen, $agree, $disagree and $open count pull requests.
+consent-delivery-merge-on = Turn on the merge switch. Pull requests with full evidence merge without you until you turn it off. In the shadow comparison, { $seen } pull requests were seen over { $days } days: { $agree } agree with what you did, { $disagree } disagree, { $open } are still open.
+
+# One disagreement in the shadow comparison. $would is yes or no; $because lists the missing evidence; $end is what you did.
+consent-delivery-merge-disagreement = Disagreement: { $project } #{ $pull }. Would have merged: { $would }. Missing: { $because }. You: { $end }.
+
+# More disagreements than the card lists. $count is how many are not shown.
+consent-delivery-merge-more = { $count } more disagreements are not shown. See notchling delivery shadow.

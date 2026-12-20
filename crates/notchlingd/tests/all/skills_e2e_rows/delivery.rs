@@ -73,6 +73,19 @@ pub(crate) fn delivery_rows() -> Vec<Example> {
         .sub("[--project <owner/repo>]", ""),
         ex(
             GENERAL,
+            "delivery shadow [--project <owner/repo>] [--json] [--socket <path>]",
+        )
+        .sub("[--project <owner/repo>]", ""),
+        ex(GENERAL, "delivery merge status [--json] [--socket <path>]"),
+        ex(
+            GENERAL,
+            "delivery merge ask --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        )
+        .sub("<text>", "ready after a week of shadow")
+        .parse_only("it asks the user to turn the merge switch on"),
+        ex(GENERAL, "delivery merge off [--json] [--socket <path>]"),
+        ex(
+            GENERAL,
             "delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]",
         )
         .sub("[--project <owner/repo>]", "--project octo/hello")

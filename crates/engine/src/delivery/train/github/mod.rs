@@ -28,6 +28,7 @@ use super::gates::{Changes, GatePost, GatePull, Gates, Open, Standings};
 use super::host::{Built, Host, HostError, Moved, Reran};
 use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
+use crate::delivery::shadow::End;
 use crate::github::write::{repo_path, AppClient, Token, WriteTransport};
 use crate::github::{Error, Repo};
 use serde_json::{json, Value};
@@ -222,6 +223,10 @@ impl Host for GithubHost {
 
     fn ready(&self, repo: &Repo, config: &Config) -> Result<Vec<ReadyPull>, HostError> {
         pulls::ready(&self.api(repo)?, config)
+    }
+
+    fn pull_end(&self, repo: &Repo, number: u64) -> Result<End, HostError> {
+        pulls::end(&self.api(repo)?, number)
     }
 
     fn build(

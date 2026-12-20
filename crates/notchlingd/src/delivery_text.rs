@@ -503,6 +503,82 @@ pub fn gate_status(reply: &Value) -> String {
     lines.join("\n")
 }
 
+pub fn merge_status(reply: &Value) -> String {
+    let on = reply.get("on").and_then(Value::as_bool) == Some(true);
+    let mut lines = vec![format!(
+        "The merge switch is {}.",
+        if on { "on" } else { "off" }
+    )];
+    let missing = array_at(reply, "/missing");
+    if missing.is_empty() {
+        lines.push("No condition is missing: the user may turn it on.".to_string());
+    } else {
+        lines.push("It can't be turned on yet. Missing:".to_string());
+        for row in missing {
+            lines.push(format!("  {}", str_at(row, "/text")));
+        }
+    }
+    if let Some(shadow) = reply.get("shadow") {
+        lines.push(self::shadow(shadow));
+    }
+    lines.join("\n")
+}
+
+pub fn merge_off(reply: &Value) -> String {
+    if reply.get("changed").and_then(Value::as_bool) == Some(true) {
+        "The merge switch is off.".to_string()
+    } else {
+        "The merge switch was already off.".to_string()
+    }
+}
+
+pub fn shadow(reply: &Value) -> String {
+    let count = |key: &str| u64_at(reply, &format!("/counts/{key}"));
+    let mut lines = vec![format!(
+        "Shadow: {} seen over {} days (at least {} to compare): {} would merge, {} would not.",
+        count("seen"),
+        u64_at(reply, "/days"),
+        u64_at(reply, "/minDays"),
+        count("wouldMerge"),
+        count("wouldNot"),
+    )];
+    lines.push(format!(
+        "The maintainer merged {}, closed {} and has {} open: {} agree, {} disagree.",
+        count("merged"),
+        count("closed"),
+        count("open"),
+        count("agree"),
+        count("disagree"),
+    ));
+    let compared = reply.get("compared").and_then(Value::as_bool) == Some(true);
+    lines.push(if compared {
+        "The comparison is long enough.".to_string()
+    } else {
+        "The comparison is not long enough yet.".to_string()
+    });
+    for row in array_at(reply, "/disagreements") {
+        let would = if row.get("wouldMerge").and_then(Value::as_bool) == Some(true) {
+            "would merge".to_string()
+        } else {
+            let because: Vec<&str> = array_at(row, "/because")
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            format!("would not, because: {}", because.join(", "))
+        };
+        lines.push(format!(
+            "  {} #{}: {would}; the maintainer {}",
+            str_at(row, "/project"),
+            u64_at(row, "/pull"),
+            str_at(row, "/end"),
+        ));
+    }
+    if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
+        lines.push(hint.to_string());
+    }
+    lines.join("\n")
+}
+
 pub fn train_run(reply: &Value) -> String {
     let on = reply.get("on").and_then(Value::as_bool) == Some(true);
     if !on {
