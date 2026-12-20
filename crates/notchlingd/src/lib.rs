@@ -150,8 +150,9 @@ pub mod quiet_ops;
 mod reads_modules;
 pub use reads_modules::*;
 mod refresh_words;
-pub mod reload_cli;
-pub mod reload_ops;
+#[path = "reload/modules.rs"]
+mod reload_modules;
+pub use reload_modules::*;
 mod reply_attempts;
 mod reply_outbox;
 mod reply_screen;
@@ -273,10 +274,6 @@ mod organizations_ops_tests;
 mod process_facts_tests;
 #[cfg(test)]
 mod prompts_mine_tests;
-#[cfg(test)]
-mod reload_cli_tests;
-#[cfg(test)]
-mod reload_ops_tests;
 #[cfg(test)]
 mod reply_clear_tests;
 #[cfg(test)]
