@@ -200,6 +200,7 @@ pub const DELEGATE_CODEX_ACCOUNTS: &str = "delegateCodexAccounts";
 pub const DELEGATE_AGY_ACCOUNTS: &str = "delegateAgyAccounts";
 pub const DISK_MIN_FREE_FOR_WRITE: &str = "diskMinFreeForWriteGb";
 pub const DISK_WARN_FREE: &str = "diskWarnFreeGb";
+pub const CARGO_JOBS_AT_ONCE: &str = "cargoJobsAtOnce";
 pub const DELEGATE_KEYS: [&str; 3] = [DELEGATE_CODEX, DELEGATE_AGY, DELEGATE_CLAUDE];
 
 pub fn frees_when_off(name: &str, value: &Value) -> bool {
@@ -333,6 +334,9 @@ pub const KEYS: &[KeySpec] = &[
     key("diskWarnFreeGb", K::Int, D::Int(30), false, "Free space in GB on the data disk under which the Inbox warns (1 to 1000); the warning clears above it")
         .ranged(1, 1000)
         .free("Warn When Free Space Is Under", "Free space in GB on the data disk under which the Inbox warns, 1 to 1000", "a notification preference"),
+    key("cargoJobsAtOnce", K::Int, D::Int(1), false, "How many check runs with a cargo step run at once on this Mac, across all projects and worktrees (1 to 4); the rest wait in line")
+        .ranged(1, 4)
+        .free("Cargo Jobs at Once", "How many check runs with a cargo step run at once on this Mac, 1 to 4; the rest wait in line", "a pace preference for this Mac's own builds"),
     key("showInDock", K::Bool, D::Bool(true), false, "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open")
         .free("Show in Dock", "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open", "a display preference"),
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")

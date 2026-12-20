@@ -356,6 +356,11 @@ impl ChecksOps {
             sets: &self.sets,
             project: project.clone(),
         };
+        let _permit = if self.heavy_set(set, &root) {
+            Some(self.cargo_permit(&project, &root, cancel)?)
+        } else {
+            None
+        };
         let id = format!(
             "{}-{}",
             std::process::id(),

@@ -132,6 +132,10 @@ fn row_text(row: &Value) -> String {
         text.push_str("  ");
         text.push_str(notchling_locale::inbox::checks_gate_warm_on());
     }
+    if let Some(name) = row["waitingFor"].as_str() {
+        text.push_str("  ");
+        text.push_str(&notchling_locale::inbox::checks_gate_queued(name));
+    }
     if let Some(percent) = row["warm"]["hitRate"].as_u64() {
         text.push_str("  ");
         text.push_str(&notchling_locale::inbox::checks_gate_warm_rate(percent));
@@ -175,6 +179,11 @@ pub fn text_for(op: &str, reply: &Value) -> String {
                     last["verdict"].as_str().unwrap_or("?"),
                     last["reason"]
                         .as_str()
+                        .or_else(|| {
+                            (last["why"] == "queued")
+                                .then(|| last["note"].as_str())
+                                .flatten()
+                        })
                         .or_else(|| last["why"].as_str())
                         .unwrap_or("")
                 ));

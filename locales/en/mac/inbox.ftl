@@ -191,6 +191,16 @@ inbox-checks-gate-spawn-failed = couldn't run: { $reason }
 inbox-checks-gate-not-run = Checks couldn't run: { $steps }. Run them by hand.
 # Gate on Stop: the note shown in Chat and in `notchling checks gate` when every failing step only timed out while the Mac was busy, so the turn ends instead of being blocked.
 inbox-checks-gate-machine-busy = Checks skipped: machine busy
+# Gate on Stop: the note shown in Chat and in `notchling checks gate` while this project's checks wait their turn behind another cargo build on this Mac, so the turn ends instead of waiting. $name is the folder of the worktree the checks wait for.
+inbox-checks-gate-queued = Checks waiting for { $name }
+# In `notchling checks queue`: the line when no check run with a cargo step is running or waiting.
+inbox-checks-queue-empty = No check runs with cargo are running or waiting.
+# In `notchling checks queue`: the first line. $limit is how many cargo runs may go at once (Cargo Jobs at Once in Settings).
+inbox-checks-queue-limit = Cargo jobs at once: { $limit }
+# In `notchling checks queue`: a check run that is running now. $name is its worktree folder, $seconds how long it has run.
+inbox-checks-queue-running = running  { $name }  { $seconds } s
+# In `notchling checks queue`: a check run in line. $position is its place in the line, $name its worktree folder, $on the worktree folder it waits for, $seconds how long it has waited.
+inbox-checks-queue-waiting = { $position }. waiting  { $name }  for { $on }  { $seconds } s
 # The reason given to the agent when the fast checks ran past their budget. $seconds is the budget.
 inbox-checks-gate-unfinished = Checks did not finish in { $seconds } s; run `notchling checks run fast` and fix what fails.
 # The reply Notchling queues to a Codex or Antigravity session when its turn ended with failing checks and the user turned on Send Failures to the Agent. $summary is the failure summary from the project's tools.

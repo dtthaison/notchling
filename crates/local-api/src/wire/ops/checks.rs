@@ -27,6 +27,7 @@ pub const CHECKS_NIGHTLY_RUN_NOW: &str = "checks.nightly.run_now";
 pub const CHECKS_NIGHTLY_STATUS: &str = "checks.nightly.status";
 pub const CHECKS_NIGHTLY_WINDOW: &str = "checks.nightly.window";
 pub const CHECKS_OFFERS_LIST: &str = "checks.offers.list";
+pub const CHECKS_QUEUE: &str = "checks.queue";
 pub const CHECKS_RUN: &str = "checks.run";
 pub const CHECKS_SCAN: &str = "checks.scan";
 pub const CHECKS_SCORECARD: &str = "checks.scorecard";

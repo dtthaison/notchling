@@ -68,6 +68,7 @@ pub const PAGES: &[(&str, &[&str])] = &[
             "delegateAgyAccounts",
             "diskMinFreeForWriteGb",
             "diskWarnFreeGb",
+            "cargoJobsAtOnce",
         ],
     ),
     (
