@@ -1,4 +1,5 @@
 pub mod autonomy;
+pub mod autonomy_level;
 pub mod check_names;
 pub mod checkout_git;
 pub mod config;

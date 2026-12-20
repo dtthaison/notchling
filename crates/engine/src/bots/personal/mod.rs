@@ -12,7 +12,9 @@ pub mod home;
 pub mod journal;
 pub mod masks;
 pub mod media;
+pub mod media_text;
 pub mod memory;
+pub mod patterns;
 pub mod reach;
 pub mod recall;
 pub mod reminders;
@@ -21,10 +23,12 @@ pub mod routines;
 pub mod secrets;
 pub mod session;
 pub mod skills;
+pub mod slug;
 pub mod soul;
 pub mod state;
 pub mod taint;
 pub mod threads;
+pub mod turn_log;
 pub mod turns;
 
 #[cfg(test)]

@@ -2,22 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::def::{Brain, BrainUse};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Choice {
-    pub tool: String,
-    pub account: String,
-    pub model: String,
-    pub effort: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window: Option<u64>,
-}
-
-impl Choice {
-    pub fn key(&self) -> String {
-        format!("{}:{}", self.tool, self.account)
-    }
-}
+pub use super::turn_log::Choice;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

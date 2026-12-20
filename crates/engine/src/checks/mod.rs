@@ -10,6 +10,7 @@ pub mod features;
 pub mod features_draft;
 pub mod files;
 pub mod gate;
+pub mod gate_limits;
 pub mod last_runs;
 pub mod ledger;
 pub mod model;

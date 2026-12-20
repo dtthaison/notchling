@@ -1,5 +1,7 @@
 use serde::Deserialize;
 
+pub use super::slug::valid_slug;
+
 pub const FORMAT: u32 = 2;
 pub const ROLES: &[&str] = &["read", "code", "fix", "judge", "hardest"];
 pub const BRAIN_TOOLS: &[&str] = &["claude", "codex", "agy", "agent"];
@@ -246,15 +248,6 @@ struct RawCaps {
 #[serde(deny_unknown_fields)]
 struct RawGrant {
     expires_days: Option<u32>,
-}
-
-pub fn valid_slug(text: &str, max: usize) -> bool {
-    !text.is_empty()
-        && text.len() <= max
-        && text
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        && !text.starts_with('-')
 }
 
 pub fn valid_org(text: &str) -> bool {

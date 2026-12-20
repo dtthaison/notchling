@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub use super::patterns::{registrable, shared_provider, suggest_pattern, SHARED_PROVIDERS};
+
 pub const SHADOW_DAYS: i64 = 7;
 pub const DAY_MS: i64 = 86_400_000;
 pub const CHANGE_GRANT_DAYS: i64 = 14;
@@ -11,38 +13,6 @@ pub const DENIALS_A_DAY: usize = 20;
 pub const MAX_BODY_CHARS: usize = 100_000;
 pub const MAX_TABLE_ROWS: usize = 200;
 pub const CARD_TABLE_ROWS: usize = 50;
-pub const SHARED_PROVIDERS: &[&str] = &[
-    "gmail.com",
-    "googlemail.com",
-    "outlook.com",
-    "hotmail.com",
-    "live.com",
-    "msn.com",
-    "icloud.com",
-    "me.com",
-    "mac.com",
-    "yahoo.com",
-    "ymail.com",
-    "aol.com",
-    "proton.me",
-    "protonmail.com",
-    "pm.me",
-    "gmx.com",
-    "gmx.net",
-    "mail.com",
-    "zoho.com",
-    "yandex.com",
-    "yandex.ru",
-    "qq.com",
-    "163.com",
-    "126.com",
-    "fastmail.com",
-    "hey.com",
-    "tutanota.com",
-];
-const SECOND_LEVEL: &[&str] = &[
-    "co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go",
-];
 pub const MAX_TABLE_COLUMNS: usize = 12;
 pub const MAX_RECIPIENTS: usize = 50;
 pub const MAX_PLAN_CHARS: usize = 2_000;
@@ -532,32 +502,6 @@ pub fn pattern_matches(pattern: &str, target: &str) -> bool {
     pi == p.len()
 }
 
-pub fn shared_provider(domain: &str) -> bool {
-    let d = domain.trim().trim_end_matches('.').to_lowercase();
-    SHARED_PROVIDERS.iter().any(|p| d == *p)
-}
-
-pub fn registrable(domain: &str) -> bool {
-    let d = domain.trim().to_lowercase();
-    let labels: Vec<&str> = d.split('.').collect();
-    let label_ok = |l: &&str| {
-        !l.is_empty()
-            && l.len() <= 63
-            && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-            && !l.starts_with('-')
-            && !l.ends_with('-')
-    };
-    if labels.len() < 2 || !labels.iter().all(label_ok) {
-        return false;
-    }
-    let tld = labels[labels.len() - 1];
-    if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
-        return false;
-    }
-    let second = labels[labels.len() - 2];
-    !(tld.len() == 2 && SECOND_LEVEL.contains(&second) && labels.len() < 3)
-}
-
 pub fn narrow(pattern: &str) -> bool {
     let p = pattern.trim();
     if !p.contains('*') {
@@ -570,16 +514,6 @@ pub fn narrow(pattern: &str) -> bool {
     let fixed: String = p.chars().filter(|c| *c != '*').collect();
     let fixed = fixed.trim_matches(|c: char| c == '.' || c == '/' || c.is_whitespace());
     !p.starts_with('*') && fixed.chars().count() >= 3
-}
-
-pub fn suggest_pattern(target: &str) -> String {
-    let t = target.trim();
-    match t.rsplit_once('@') {
-        Some((_, domain)) if registrable(domain) && !shared_provider(domain) => {
-            format!("*@{}", domain.to_lowercase())
-        }
-        _ => t.to_string(),
-    }
 }
 
 pub fn new_grant(

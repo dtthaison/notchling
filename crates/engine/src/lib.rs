@@ -48,8 +48,8 @@ pub mod store_class;
 pub mod terminal;
 #[cfg(test)]
 mod test_golden;
-#[cfg(test)]
-mod test_tmp;
+#[cfg(any(test, feature = "testkit"))]
+pub mod test_tmp;
 pub mod tools;
 pub mod transcript;
 pub mod vault;

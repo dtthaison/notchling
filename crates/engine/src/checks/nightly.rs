@@ -5,18 +5,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-pub(crate) fn create_tables(db: &rusqlite::Connection) -> Result<(), String> {
-    db.execute_batch("
-         CREATE TABLE IF NOT EXISTS checks_windows (
-             project TEXT NOT NULL, organization TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
-             PRIMARY KEY(project, organization));
-         CREATE TABLE IF NOT EXISTS checks_runs (
-             id TEXT PRIMARY KEY, project TEXT NOT NULL, organization TEXT NOT NULL, set_name TEXT NOT NULL,
-             trigger TEXT NOT NULL, commit_sha TEXT NOT NULL, machine TEXT NOT NULL, started_ms INTEGER NOT NULL,
-             finished_ms INTEGER, digest_day INTEGER, row_json TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS checks_runs_project ON checks_runs(project, organization, started_ms);").map_err(crate::store::sql_text)
-}
-
 pub const SET: &str = "nightly";
 pub const MAX_CRASH: usize = 1024 * 1024;
 pub const MAX_CRASHES: usize = 16;

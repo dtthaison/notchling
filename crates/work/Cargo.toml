@@ -1,0 +1,16 @@
+[package]
+name = "notchling-work"
+description = "Notchling work: the daemon's bots, checks, delivery, GitHub and release"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+notchling-engine = { path = "../engine" }
+
+[dev-dependencies]
+notchling-engine = { path = "../engine", features = ["testkit"] }

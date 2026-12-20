@@ -52,6 +52,6 @@ pub mod second_opinion_store;
 pub mod skill;
 pub mod switches;
 pub mod target;
-#[cfg(test)]
-pub(crate) mod test_support;
+#[cfg(any(test, feature = "testkit"))]
+pub mod test_support;
 pub mod watchdog;

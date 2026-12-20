@@ -2,6 +2,8 @@ use super::notes::DAY_MS;
 use super::store::{BotStore, StoreError};
 use rusqlite::{params, OptionalExtension};
 
+pub use super::policy::Policy;
+
 pub const PER_DAY: u32 = 5;
 pub const DUPLICATE_MS: i64 = 30 * DAY_MS;
 pub const QUOTA_KIND: &str = "issue";
@@ -10,30 +12,6 @@ pub const SMALL: &str = "small";
 pub const CARD: &str = "card";
 pub const ALLOWED: &str = "allowed";
 pub const DECLINED: &str = "declined";
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Policy {
-    #[default]
-    Ask,
-    Small,
-    Off,
-}
-
-impl Policy {
-    pub const ALL: [Policy; 3] = [Policy::Ask, Policy::Small, Policy::Off];
-
-    pub fn parse(text: &str) -> Option<Policy> {
-        Policy::ALL.into_iter().find(|p| p.as_str() == text)
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Policy::Ask => "ask",
-            Policy::Small => "small",
-            Policy::Off => "off",
-        }
-    }
-}
 
 const PROTECTED_NAMES: [&str; 2] = ["agents.md", "claude.md"];
 const PROTECTED_PARTS: [&str; 4] = ["account", "accounts", "setting", "settings"];

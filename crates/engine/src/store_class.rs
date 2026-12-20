@@ -1,3 +1,6 @@
+pub const GITHUB_INSTALLS_DOC: &str = "github/installations";
+pub const DELIVERY_METRICS_DOC: &str = "daemon/delivery-metrics";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     Node,
@@ -64,8 +67,8 @@ pub fn doc_class(name: &str) -> Option<Class> {
         | "machines/pending-updates"
         | "machines/registry"
         | "organizations"
-        | crate::github::installs::DOC
-        | crate::delivery::store::DOC
+        | GITHUB_INSTALLS_DOC
+        | DELIVERY_METRICS_DOC
         | "daemon/vault" => Some(Class::Node),
         _ => None,
     }

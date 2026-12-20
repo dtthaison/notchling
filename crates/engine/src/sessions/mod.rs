@@ -26,8 +26,8 @@ mod monitor_continued_tests;
 mod monitor_exited_tests;
 #[cfg(test)]
 mod monitor_tests;
-#[cfg(test)]
-pub(crate) mod testutil;
+#[cfg(any(test, feature = "testkit"))]
+pub mod testutil;
 
 pub use agent::{Agent, AgentGroup, AgentTarget, NodeRef};
 pub use blocker::{Blocker, BlockerKind};

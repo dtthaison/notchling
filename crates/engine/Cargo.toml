@@ -9,6 +9,9 @@ publish.workspace = true
 [lib]
 doctest = false
 
+[features]
+testkit = ["dep:libc"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
@@ -40,6 +43,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rusqlite.workspace = true
 kitoken.workspace = true
 memmap2.workspace = true
+libc = { workspace = true, optional = true }
 
 [dev-dependencies]
 libc.workspace = true

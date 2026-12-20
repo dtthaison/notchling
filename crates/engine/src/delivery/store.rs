@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub const DOC: &str = "daemon/delivery-metrics";
+pub const DOC: &str = crate::store_class::DELIVERY_METRICS_DOC;
 pub const KEEP: usize = 52;
 const VERSION: u32 = 1;
 

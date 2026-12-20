@@ -2,6 +2,7 @@ pub mod api;
 pub mod app_jwt;
 pub mod app_read;
 pub mod cli;
+pub mod codes;
 pub mod fake;
 pub mod http;
 pub mod installs;

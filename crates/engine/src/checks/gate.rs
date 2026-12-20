@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const FILE: &str = "checks/gate.json";
-pub const MAX_RETRIES: u32 = 3;
-pub const RETRIES_RANGE: (u32, u32) = (1, 5);
+pub use super::gate_limits::{MAX_RETRIES, RETRIES_RANGE};
 pub const BUDGET_SECONDS: u64 = 60;
 pub const BUDGET_RANGE: (u64, u64) = (10, 240);
 pub const HOOK_SLACK_SECONDS: u64 = 5;

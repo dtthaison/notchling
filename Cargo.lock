@@ -4612,6 +4612,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "notchling-work"
+version = "2.10.0"
+dependencies = [
+ "notchling-engine",
+]
+
+[[package]]
 name = "ntapi"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
