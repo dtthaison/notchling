@@ -1,0 +1,153 @@
+use super::action::hash;
+use super::apply::apply;
+use super::check::{check, resolve, rule_status, Choice};
+use super::manifest::Manifest;
+use super::model::{Cell, Profile, Role};
+use super::plan::{plan, ID_RULE};
+use super::render::VERSION_TAG;
+use super::tests::*;
+use crate::catalog::Tool;
+
+const V1_TAG: &str = "notchling-cost v1";
+
+fn v1_world(tag: &str, extra: &str) -> (Rig, Manifest, String) {
+    let rig = Rig::new(tag).claude();
+    let (have, probe, empty) = (avail(), Fake::all(), Manifest::default());
+    let applied = {
+        let e = env(&rig, &have, &probe, &empty);
+        apply(&e, &plan(&e, &Profile::default(), &everything()), 1)
+    };
+    let path = rig.rule("notchling-cost.md");
+    let v1 = rig
+        .read(&path)
+        .replace(VERSION_TAG, V1_TAG)
+        .replace(
+            "| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |",
+            "| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | opus | medium |",
+        );
+    let mut manifest = applied.manifest.clone();
+    let mut entry = manifest.get(ID_RULE).cloned().expect("rule entry");
+    entry.hash = Some(hash(&v1));
+    manifest.put(entry);
+    rig.write(&path, &format!("{v1}{extra}"));
+    (rig, manifest, v1)
+}
+
+fn rule_row(rig: &Rig, manifest: &Manifest, profile: &Profile) -> &'static str {
+    let (have, probe) = (avail(), Fake::all());
+    let rows = check(&env(rig, &have, &probe, manifest), profile);
+    rule_status(&rows)
+}
+
+#[test]
+fn a_v1_file_nobody_edited_reads_out_of_date_and_update_writes_v2() {
+    let (rig, manifest, _) = v1_world("v1-plain", "");
+    let profile = Profile::default();
+    assert_eq!(rule_row(&rig, &manifest, &profile), "out_of_date");
+    let (have, probe) = (avail(), Fake::all());
+    let e = env(&rig, &have, &probe, &manifest);
+    let out = resolve(&e, &profile, ID_RULE, Choice::Restore, 5).expect("update");
+    assert!(out.applied.as_ref().is_some_and(|a| !a.failed()));
+    let text = rig.read(&rig.rule("notchling-cost.md"));
+    assert!(text.contains(VERSION_TAG));
+    assert!(!text.contains(V1_TAG));
+    assert!(!text.contains("opus | medium"));
+    assert!(!text.contains("Your own rules"));
+    assert!(out.profile.imports.is_empty());
+    assert_eq!(
+        rule_row(
+            &rig,
+            &out.applied.as_ref().expect("applied").manifest,
+            &profile
+        ),
+        "up_to_date"
+    );
+}
+
+#[test]
+fn an_edited_v1_file_stays_edited_and_update_keeps_the_extra_lines_with_a_backup() {
+    let (rig, manifest, _) = v1_world("v1-edited", "\n- Always say hello first.\n");
+    let profile = Profile::default();
+    assert_eq!(rule_row(&rig, &manifest, &profile), "edited");
+    let (have, probe) = (avail(), Fake::all());
+    let e = env(&rig, &have, &probe, &manifest);
+    let out = resolve(&e, &profile, ID_RULE, Choice::Restore, 6).expect("update");
+    let applied = out.applied.as_ref().expect("applied");
+    assert!(!applied.failed());
+    let result = applied
+        .results
+        .iter()
+        .find(|r| r.id == ID_RULE)
+        .expect("row");
+    let backup = result.backup.clone().expect("a backup");
+    assert!(rig.read(&backup).contains("Always say hello first."));
+    let text = rig.read(&rig.rule("notchling-cost.md"));
+    assert!(text.contains(VERSION_TAG));
+    assert!(text
+        .contains("## Your own rules, kept from notchling-cost.md\n\n- Always say hello first.\n"));
+    assert!(!text.contains("opus | medium"));
+    assert_eq!(text.matches("- One task per builder").count(), 1);
+    assert_eq!(text.matches("- At most").count(), 1);
+    assert_eq!(
+        out.profile.cell(Role::Code, Tool::Claude),
+        Profile::default().cell(Role::Code, Tool::Claude)
+    );
+    assert!(out.profile.picks.is_empty());
+    let again = resolve(
+        &env(&rig, &have, &probe, &applied.manifest),
+        &out.profile,
+        ID_RULE,
+        Choice::Restore,
+        7,
+    )
+    .expect("again");
+    let second = rig.read(&rig.rule("notchling-cost.md"));
+    assert_eq!(second, text);
+    assert_eq!(
+        again
+            .profile
+            .imports
+            .iter()
+            .map(|i| i.kept.len())
+            .sum::<usize>(),
+        out.profile
+            .imports
+            .iter()
+            .map(|i| i.kept.len())
+            .sum::<usize>()
+    );
+}
+
+#[test]
+fn keep_on_an_edited_v1_file_still_imports_its_old_picks() {
+    let (rig, manifest, _) = v1_world("v1-keep", "\n- mine\n");
+    let (have, probe) = (avail(), Fake::all());
+    let e = env(&rig, &have, &probe, &manifest);
+    let kept = resolve(&e, &Profile::default(), ID_RULE, Choice::Keep, 8).expect("keep");
+    let cell = kept.profile.cell(Role::Code, Tool::Claude);
+    assert_eq!(cell, Some(Cell::new("opus", "medium")));
+    assert_eq!(rule_row(&rig, &kept.manifest, &kept.profile), "kept");
+}
+
+#[test]
+fn the_status_names_each_state_of_the_rule_file() {
+    let rig = Rig::new("status").claude();
+    let (have, probe, empty) = (avail(), Fake::all(), Manifest::default());
+    let profile = Profile::default();
+    let applied = {
+        let e = env(&rig, &have, &probe, &empty);
+        apply(&e, &plan(&e, &profile, &everything()), 1)
+    };
+    assert_eq!(rule_row(&rig, &applied.manifest, &profile), "up_to_date");
+    let path = rig.rule("notchling-cost.md");
+    let good = rig.read(&path);
+    rig.write(&path, &format!("{good}\n- mine\n"));
+    assert_eq!(rule_row(&rig, &applied.manifest, &profile), "edited");
+    rig.write(&path, &good);
+    let mut changed = profile.clone();
+    changed.delegation = vec![Tool::Codex];
+    assert_eq!(rule_row(&rig, &applied.manifest, &changed), "out_of_date");
+    std::fs::remove_file(&path).expect("remove");
+    assert_eq!(rule_row(&rig, &applied.manifest, &profile), "out_of_date");
+    assert_eq!(rule_status(&[]), "not_installed");
+}

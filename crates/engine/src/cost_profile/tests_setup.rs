@@ -116,10 +116,10 @@ fn the_claude_rule_is_generated_from_the_table_and_names_no_model_id() {
     let rig = Rig::new("rule").claude();
     let p = planned(&rig, &Options::default());
     let text = p.get(ID_RULE).and_then(|a| a.after.clone()).expect("text");
-    assert!(text.starts_with("<!-- notchling-cost v1 (Balanced)."));
-    assert!(text.contains("| read | reading many files, search, logs, running a check | notchling-reader | haiku | medium |"));
+    assert!(text.starts_with("<!-- notchling-cost v2 (Balanced)."));
+    assert!(text.contains("| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |"));
     assert!(text.contains("| hardest |"));
-    assert!(text.contains("| fable | xhigh |"));
+    assert!(!text.contains("fable"));
     assert!(!text.contains("claude-"));
     assert!(text.contains("At most 5 builders at once"));
     assert!(text.contains("The hard stop is 140 turns"));

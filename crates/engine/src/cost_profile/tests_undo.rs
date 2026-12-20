@@ -225,7 +225,7 @@ fn check_reports_each_kind_of_drift_and_keep_mine_imports_the_edit() {
     let all = rows(&w.applied.manifest);
     assert!(all.iter().all(|r| r.state == "in_step"), "{all:?}");
     let path = w.rig.rule("notchling-cost.md");
-    let text = w.rig.read(&path).replace("| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | sonnet | high |", "| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | opus | medium |");
+    let text = w.rig.read(&path).replace("| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |", "| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | opus | medium |");
     assert!(text.contains("opus | medium"));
     w.rig.write(&path, &text);
     std::fs::remove_file(w.rig.agent("notchling-reader.md")).expect("remove");
@@ -274,7 +274,9 @@ fn restore_rewrites_the_file_from_the_profile() {
     let e = env(&w.rig, &have, &probe, &w.applied.manifest);
     let out = resolve(&e, &w.profile, ID_RULE, Choice::Restore, 11).expect("restore");
     assert!(out.applied.as_ref().is_some_and(|a| !a.failed()));
-    assert_eq!(w.rig.read(&path), good);
+    let written = w.rig.read(&path);
+    assert!(written.starts_with(&good));
+    assert!(written.ends_with("## Your own rules, kept from notchling-cost.md\n\ngarbage\n"));
     let others: Vec<_> = out
         .applied
         .expect("applied")

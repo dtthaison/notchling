@@ -192,10 +192,10 @@ costs-check-drift = { NUMBER($drifted) } of { NUMBER($total) } differ from the t
 costs-check-again = Check Again
 
 # Button on a row: leave the file as the person made it and stop tracking the difference.
-costs-check-keep = Keep Mine
+costs-check-keep = Keep
 
-# Button on a row: write the file again from the table.
-costs-check-restore = Restore
+# Button on a row: back up the file, keep the person's extra lines and write it again from the table.
+costs-check-restore = Update
 
 # On a row while its change is being made.
 costs-check-working = Working…
@@ -204,16 +204,16 @@ costs-check-working = Working…
 costs-check-install-off = The install switch is off, so nothing can be kept or restored. Turn it on in Settings > General.
 
 # Note under the list.
-costs-check-footer = Keep Mine accepts your edit. Restore writes the file again from the table, after a backup.
+costs-check-footer = Keep accepts your edit. Update backs up the file, keeps your extra lines and writes it again from Settings.
 
 # State of a file: it matches.
 costs-drift-in-step = In step
 
 # State of a file: the table has changed since it was written.
-costs-drift-outdated = Outdated
+costs-drift-outdated = Out of date
 
-# State of a file: the person edited it.
-costs-drift-edited = Edited by you
+# State of a file: the person edited it outside Notchling.
+costs-drift-edited = Edited outside Notchling
 
 # State of a file: it is gone.
 costs-drift-missing = Missing

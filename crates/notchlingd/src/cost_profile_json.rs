@@ -47,6 +47,7 @@ pub fn profile(profile: &Profile, avail: &Available, tier: Tier) -> Value {
         "tools": Tool::ALL.iter().map(|t| (tool_key(*t).to_string(), json!(profile.is_on(*t)))).collect::<Map<_, _>>(),
         "picks": profile.picks.iter().map(|((r, t), c)| (format!("{}.{}", r.name(), tool_key(*t)), json!(c.to_string()))).collect::<Map<_, _>>(),
         "habits": numbers,
+        "delegationOrder": profile.delegation_order().iter().map(|t| tool_key(*t)).collect::<Vec<_>>(),
         "table": table(profile, avail),
         "presets": presets,
         "floors": data().floors.iter().map(|(r, f)| (r.name().to_string(), json!(format!("{} {}", f.model, f.effort)))).collect::<Map<_, _>>(),

@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value};
 use std::io::Write;
 
 pub const INSTALL_USAGE: &str = "Usage: notchling install plan [--what <a,b>] [--json] [--socket <path>]\n       notchling install request [--part <id>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       plan only reads and changes nothing; a part is hooks, sidecar, a skill's name or skill:<tool>:<name>; left out it is every file Set Up would write; the user says yes on a card and may keep only some";
-pub const COST_USAGE: &str = "Usage: notchling cost profile [--json]\n       notchling cost profile set [--preset <name>] [--tool <claude|codex|agy>=on|off]... [--pick <role.tool>=<model effort>]... [--habit <name>=<number>]... [--reset]\n       notchling cost profile setup [--consent <a,b>]\n       notchling cost profile undo <claude|codex|agy>\n       each change takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card and may keep only some of the files";
+pub const COST_USAGE: &str = "Usage: notchling cost profile [--json]\n       notchling cost profile status [--json]\n       notchling cost profile set [--preset <name>] [--tool <claude|codex|agy>=on|off]... [--pick <role.tool>=<model effort>]... [--habit <name>=<number>]... [--delegation-order <agy,codex|default>] [--reset]\n       notchling cost profile setup [--consent <a,b>]\n       notchling cost profile undo <claude|codex|agy>\n       each change takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card and may keep only some of the files";
 
 fn names_of(part: &str) -> Vec<String> {
     match part {
@@ -109,6 +109,14 @@ fn profile_args(scanned: &Scanned, reset: bool) -> Result<Value, String> {
     if !habits.is_empty() {
         args.insert("habits".into(), Value::Object(habits));
     }
+    if let Some(list) = scanned.one("delegation-order") {
+        let value = if list == "default" {
+            Value::Null
+        } else {
+            json!(list.split(',').map(str::trim).collect::<Vec<_>>())
+        };
+        args.insert("delegationOrder".into(), value);
+    }
     if reset {
         args.insert("reset".into(), json!(true));
     }
@@ -206,13 +214,23 @@ pub fn cost_profile(raw: &[String]) -> i32 {
     let scanned = match scan(
         &rest,
         COST_USAGE,
-        &["--preset", "--tool", "--pick", "--habit", "--consent"],
+        &[
+            "--preset",
+            "--tool",
+            "--pick",
+            "--habit",
+            "--delegation-order",
+            "--consent",
+        ],
     ) {
         Ok(s) => s,
         Err(m) => return bail(m, raw),
     };
     if scanned.words.is_empty() && !reset {
         return read_op(ops::COST_PROFILE_GET, json!({}), &scanned, json);
+    }
+    if scanned.words == ["status"] && !reset {
+        return rule_status_op(&scanned, json);
     }
     let body = match cost_body(&scanned, reset) {
         Ok(b) => b,
@@ -221,6 +239,45 @@ pub fn cost_profile(raw: &[String]) -> i32 {
     through_card(ops::COST_REQUEST, body, &scanned, COST_USAGE, |reply, _| {
         done_line(reply.get("request").unwrap_or(reply))
     })
+}
+
+pub fn rule_line(rule: &Value) -> String {
+    let state = rule
+        .get("state")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let words = match state {
+        "up_to_date" => "up to date",
+        "out_of_date" => "out of date: run `notchling cost profile setup` to update it",
+        "edited" => "edited outside Notchling: Settings > Models & Costs offers Update or Keep",
+        "kept" => "edited outside Notchling and kept as you left it",
+        "not_installed" => "not set up yet",
+        other => other,
+    };
+    match rule.get("path").and_then(Value::as_str) {
+        Some(path) => format!("The rule file {path} is {words}."),
+        None => format!("The rule file is {words}."),
+    }
+}
+
+fn rule_status_op(scanned: &Scanned, json: bool) -> i32 {
+    let mut client = match contract::connect(scanned.socket.as_deref()) {
+        Ok(c) => c,
+        Err(failure) => return failure.report(json),
+    };
+    match contract::call(&mut client, ops::COST_PROFILE_GET, json!({})) {
+        Ok(reply) => {
+            let rule = reply.get("rule").cloned().unwrap_or(Value::Null);
+            let text = if json {
+                contract::pretty(&rule)
+            } else {
+                rule_line(&rule)
+            };
+            let _ = writeln!(std::io::stdout(), "{text}");
+            contract::OK
+        }
+        Err(failure) => failure.report(json),
+    }
 }
 
 fn read_op(op: &str, body: Value, scanned: &Scanned, json: bool) -> i32 {

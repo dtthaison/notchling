@@ -10,6 +10,7 @@ pub const KEY_PICKS: &str = "costPicks";
 pub const KEY_TOOLS: [&str; 3] = ["costClaude", "costCodex", "costAgy"];
 pub const APP_KEY: &str = "costProfileApp";
 
+pub const DELEGATION_TOOLS: [Tool; 2] = [Tool::Antigravity, Tool::Codex];
 pub const CLAUDE_FAMILIES: [&str; 4] = ["haiku", "sonnet", "opus", "fable"];
 pub const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -281,6 +282,7 @@ pub struct Profile {
     pub picks: BTreeMap<(Role, Tool), Cell>,
     pub habit_edits: BTreeMap<String, u64>,
     pub guards: BTreeMap<String, String>,
+    pub delegation: Vec<Tool>,
     pub imports: Vec<Imported>,
 }
 
@@ -298,6 +300,7 @@ impl Profile {
             picks: BTreeMap::new(),
             habit_edits: BTreeMap::new(),
             guards: BTreeMap::new(),
+            delegation: Vec::new(),
             imports: Vec::new(),
         }
     }
@@ -307,7 +310,7 @@ impl Profile {
     }
 
     pub fn is_custom(&self) -> bool {
-        !self.picks.is_empty() || !self.habit_edits.is_empty()
+        !self.picks.is_empty() || !self.habit_edits.is_empty() || !self.delegation.is_empty()
     }
 
     pub fn load(settings_file: &Path) -> Profile {
@@ -349,6 +352,18 @@ impl Profile {
                     }
                 }
             }
+            if let Some(list) = app.get("delegationOrder").and_then(Value::as_array) {
+                p.delegation = list
+                    .iter()
+                    .filter_map(|v| parse_tool(v.as_str()?))
+                    .filter(|t| DELEGATION_TOOLS.contains(t))
+                    .fold(Vec::new(), |mut seen, t| {
+                        if !seen.contains(&t) {
+                            seen.push(t);
+                        }
+                        seen
+                    });
+            }
             if let Some(guards) = app.get("guards").and_then(Value::as_object) {
                 for (k, v) in guards {
                     if let Some(level) = v.as_str().filter(|l| l.len() <= 16) {
@@ -374,6 +389,14 @@ impl Profile {
             "habits": self.habit_edits,
             "guards": self.guards,
         });
+        if !self.delegation.is_empty() {
+            app["delegationOrder"] = Value::Array(
+                self.delegation
+                    .iter()
+                    .map(|t| Value::from(tool_key(*t)))
+                    .collect(),
+            );
+        }
         if !self.imports.is_empty() {
             app["imports"] = Value::Array(
                 self.imports
@@ -393,6 +416,14 @@ impl Profile {
             picks: Some(picks_text(&self.picks)),
             tools: Tool::ALL.iter().map(|t| Some(self.is_on(*t))).collect(),
             app: Some(app),
+        }
+    }
+
+    pub fn delegation_order(&self) -> Vec<Tool> {
+        if self.delegation.is_empty() {
+            super::render::DEFAULT_ORDER.to_vec()
+        } else {
+            self.delegation.clone()
         }
     }
 

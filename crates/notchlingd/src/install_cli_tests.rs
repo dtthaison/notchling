@@ -13,9 +13,35 @@ fn cost(list: &[&str], reset: bool) -> Result<Value, String> {
     let scanned = scan(
         &raw(list),
         COST_USAGE,
-        &["--preset", "--tool", "--pick", "--habit", "--consent"],
+        &[
+            "--preset",
+            "--tool",
+            "--pick",
+            "--habit",
+            "--delegation-order",
+            "--consent",
+        ],
     )?;
     cost_body(&scanned, reset)
+}
+
+#[test]
+fn the_delegation_order_flag_becomes_the_delegation_order_key() {
+    let body = cost(&["set", "--delegation-order", "codex, agy"], false).unwrap();
+    assert_eq!(body["args"]["delegationOrder"], json!(["codex", "agy"]));
+    let body = cost(&["set", "--delegation-order", "default"], false).unwrap();
+    assert_eq!(body["args"]["delegationOrder"], Value::Null);
+    assert!(cost(&["set", "--delegation-order"], false).is_err());
+}
+
+#[test]
+fn the_rule_line_says_each_state_in_plain_words() {
+    let line = |state: &str| rule_line(&json!({"state": state, "path": "rules/notchling-cost.md"}));
+    assert!(line("up_to_date").ends_with("is up to date."));
+    assert!(line("out_of_date").contains("out of date"));
+    assert!(line("edited").contains("edited outside Notchling"));
+    assert!(line("kept").contains("kept as you left it"));
+    assert!(rule_line(&json!({"state": "not_installed"})).contains("not set up yet"));
 }
 
 #[test]

@@ -3,6 +3,7 @@ pub mod apply;
 pub mod check;
 pub mod detect;
 pub mod diff;
+pub mod extras;
 pub mod guard;
 pub mod import;
 pub mod keys;
@@ -38,7 +39,11 @@ mod tests;
 #[cfg(test)]
 mod tests_delegated;
 #[cfg(test)]
+mod tests_names_no_model;
+#[cfg(test)]
 mod tests_only;
+#[cfg(test)]
+mod tests_rule_state;
 #[cfg(test)]
 mod tests_safe_io;
 #[cfg(test)]
