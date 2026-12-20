@@ -10,7 +10,7 @@ use crate::testing::{bodies, format_in, messages_in};
 #[path = "../../../tools/locale/tests/golden/generated/mod.rs"]
 mod fixture;
 
-#[path = "../tests/fluent_ref/mod.rs"]
+#[path = "../tests/all/fluent_ref/mod.rs"]
 mod fluent_ref;
 
 fn root() -> PathBuf {

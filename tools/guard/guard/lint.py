@@ -399,11 +399,32 @@ def _tautological_test(path: str, lines: List[str], repo: Path) -> Found:
     return mistakes.tautologies(path, lines)
 
 
+TEST_BINARY = "all"
+TEST_BINARY_EXCEPTIONS: Tuple[str, ...] = (
+    "crates/engine/tests/globals/main.rs",
+    "crates/app/tests/globals/main.rs",
+    "crates/locale/tests/before_start.rs",
+    "crates/locale/tests/apply_once.rs",
+)
+
+
+def _one_test_binary(path: str, lines: List[str], repo: Path) -> Found:
+    parts = path.split("/")
+    if path in TEST_BINARY_EXCEPTIONS or (len(parts) == 5 and parts[3] == TEST_BINARY):
+        return []
+    return [(1, f"{path} is its own test binary: put it in crates/{parts[1]}/tests/{TEST_BINARY}/ and list it in main.rs")]
+
+
 RULES: List[Rule] = [
     Rule("LINT-NO-APPLESCRIPT", "No NSAppleScript or osascript (notifications show Script Editor's name)",
          ("crates/**/*.rs",), _code_matches(r"\bNSAppleScript\b", r"\bosascript\b"),
          ("crates/app/src/a.rs", "use osascript::run;\n"),
          ("crates/app/src/a.rs", "// never osascript\n")),
+    Rule("LINT-ONE-TEST-BINARY", "A crate has one integration test binary, crates/<crate>/tests/all/main.rs; "
+         "a new crates/<crate>/tests/<name>.rs or tests/<dir>/main.rs links the whole crate again",
+         ("crates/*/tests/*.rs", "crates/*/tests/*/main.rs"), _one_test_binary,
+         ("crates/engine/tests/new_thing.rs", "#[test]\nfn t() {}\n"),
+         ("crates/engine/tests/all/main.rs", "mod new_thing;\n"), exclude=()),
     Rule("LINT-QUARANTINE-FILE", ".notchling/quarantine.json is a list of tests the merge train can read",
          (quarantine.PATH,), _quarantine_parses,
          (quarantine.PATH, '[{"test": "a", "check": "unit", "reason": "slow"}]\n'),
