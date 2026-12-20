@@ -225,9 +225,9 @@ impl AskOps {
 }
 
 #[cfg(test)]
-#[path = "ask_waiters_tests.rs"]
+#[path = "waiters_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "ask_presence_tests.rs"]
+#[path = "presence_tests.rs"]
 mod presence_tests;

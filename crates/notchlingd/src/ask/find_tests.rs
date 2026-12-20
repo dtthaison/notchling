@@ -16,13 +16,13 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub(crate) const MAIN: &str = include_str!("../../engine/tests/fixtures/ask/main.jsonl");
+pub(crate) const MAIN: &str = include_str!("../../../engine/tests/fixtures/ask/main.jsonl");
 pub(crate) const A1: &str =
-    include_str!("../../engine/tests/fixtures/ask/subagents/agent-a1.jsonl");
-const A1_META: &str = include_str!("../../engine/tests/fixtures/ask/subagents/agent-a1.meta.json");
+    include_str!("../../../engine/tests/fixtures/ask/subagents/agent-a1.jsonl");
+const A1_META: &str = include_str!("../../../engine/tests/fixtures/ask/subagents/agent-a1.meta.json");
 pub(crate) const A2: &str =
-    include_str!("../../engine/tests/fixtures/ask/subagents/agent-a2.jsonl");
-const A2_META: &str = include_str!("../../engine/tests/fixtures/ask/subagents/agent-a2.meta.json");
+    include_str!("../../../engine/tests/fixtures/ask/subagents/agent-a2.jsonl");
+const A2_META: &str = include_str!("../../../engine/tests/fixtures/ask/subagents/agent-a2.meta.json");
 
 pub(crate) const EXE: &str = "/Applications/Notchling.app/Contents/MacOS/notchling";
 const TASKS: &str =

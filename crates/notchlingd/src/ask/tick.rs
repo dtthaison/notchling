@@ -192,5 +192,5 @@ pub(crate) fn queue() -> (
 }
 
 #[cfg(test)]
-#[path = "ask_tick_tests.rs"]
+#[path = "tick_tests.rs"]
 mod tests;

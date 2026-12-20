@@ -16,20 +16,9 @@ pub use agent_modules::*;
 #[path = "agy/modules.rs"]
 mod agy_modules;
 pub use agy_modules::*;
-mod ask_agent;
-mod ask_cli;
-mod ask_cli_args;
-mod ask_cli_run;
-mod ask_events;
-mod ask_find;
-mod ask_inbox;
-mod ask_live;
-mod ask_main;
-pub mod ask_ops;
-mod ask_rows;
-mod ask_tick;
-mod ask_waiters;
-pub mod ask_wiring;
+#[path = "ask/modules.rs"]
+mod ask_modules;
+pub use ask_modules::*;
 pub mod attach;
 pub mod autonomy_ops;
 pub mod awake_loop;
@@ -492,20 +481,6 @@ pub mod work_tell;
 mod activity_mine_tests;
 #[cfg(test)]
 mod activity_ops_tests;
-#[cfg(all(test, unix))]
-mod ask_cluster_tests;
-#[cfg(test)]
-mod ask_find_tests;
-#[cfg(test)]
-mod ask_inbox_tests;
-#[cfg(test)]
-mod ask_load_tests;
-#[cfg(test)]
-mod ask_main_tests;
-#[cfg(test)]
-mod ask_marks_tests;
-#[cfg(test)]
-mod ask_testkit;
 #[cfg(test)]
 mod awake_follow_tests;
 #[cfg(test)]

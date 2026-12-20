@@ -176,5 +176,5 @@ impl AskDesk for AskOps {
 }
 
 #[cfg(test)]
-#[path = "ask_agent_tests.rs"]
+#[path = "agent_tests.rs"]
 mod tests;

@@ -429,8 +429,8 @@ pub(crate) fn answer(link: &mut dyn AskLink, args: &AnswerArgs, env: &mut Env) -
 }
 
 #[cfg(test)]
-#[path = "ask_cli_list_tests.rs"]
+#[path = "cli_list_tests.rs"]
 mod list_tests;
 #[cfg(test)]
-#[path = "ask_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod tests;

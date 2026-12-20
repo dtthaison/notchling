@@ -648,5 +648,5 @@ impl OpGroup for AskOps {
 }
 
 #[cfg(test)]
-#[path = "ask_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;

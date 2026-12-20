@@ -54,5 +54,5 @@ pub(crate) fn name_for(agents: &[Agent], session_id: &str) -> String {
 }
 
 #[cfg(test)]
-#[path = "ask_rows_tests.rs"]
+#[path = "rows_tests.rs"]
 mod tests;
