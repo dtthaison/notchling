@@ -261,3 +261,116 @@ fn a_preview_of_no_change_moves_nothing() {
     assert!(got.moved.is_empty());
     assert_eq!(got.before, got.after);
 }
+
+const OVERRIDE: &str = r#"{"version":1,"approvers":["a"],"tiers":{"t0":["**"],"t1":["**"],"t2":["**"],"tests":["**"],"t0NewOnly":["**"],"generated":["**"]}}"#;
+
+const FLOOR_PATHS: [&str; 21] = [
+    "docs/notes/x.md",
+    "docs/decisions/0001-a.md",
+    "protocol/agentconsole.v1.json",
+    "crates/engine/src/app_update/feed.rs",
+    "crates/app/src/welcome/updates.rs",
+    "crates/app/src/accounts/flows.rs",
+    "crates/engine/src/checks/gate.rs",
+    "crates/notchlingd/src/delivery_gate.rs",
+    ".github/rulesets/main.json",
+    ".github/workflows/ci.yml",
+    ".notchling/delivery.json",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".claude/settings.json",
+    "crates/x/src/keychain.rs",
+    "crates/x/src/token_store.rs",
+    ".notchling/checks.json",
+    "tools/guard/zones.json",
+    "docs/goals.md",
+    "docs/rules.md",
+    "tools/flaky-tests.txt",
+];
+
+#[test]
+fn delivery_json_can_never_move_a_floor_path_out_of_t2() {
+    let rules = with(OVERRIDE);
+    for path in FLOOR_PATHS {
+        assert!(super::tier::hard_t2(path), "{path}");
+        assert_eq!(rules.classify(&[file(path, 1)], 1), Tier::T2, "{path}");
+        assert_eq!(rules.classify(&[added(path, 1)], 1), Tier::T2, "{path}");
+    }
+    assert_eq!(
+        rules.classify(&[file("crates/engine/src/x.rs", 1)], 1),
+        Tier::T0
+    );
+    assert!(!super::tier::hard_t2("crates/engine/src/x.rs"));
+}
+
+#[test]
+fn a_catch_all_t2_leaves_only_t0_and_t1_paths_lower() {
+    let rules = with(include_str!("../../../../.notchling/delivery.json"));
+    for (path, want) in [
+        ("docs/a.md", Tier::T0),
+        ("locales/en/mac/chat.ftl", Tier::T0),
+        ("crates/locale/src/generated/mac_chat.rs", Tier::T0),
+        ("crates/engine/src/x_tests.rs", Tier::T0),
+        ("apps/flutter/test/a_test.dart", Tier::T0),
+        ("tools/guard/tests/test_tier.py", Tier::T2),
+        ("crates/app/src/chat/view.rs", Tier::T1),
+        ("crates/kit/src/button.rs", Tier::T1),
+        ("crates/engine/src/x.rs", Tier::T2),
+        ("README.md", Tier::T2),
+        ("docs/notes/a.md", Tier::T2),
+        ("docs/decisions/0001-a.md", Tier::T2),
+        ("crates/app/src/welcome/updates.rs", Tier::T2),
+        ("crates/kit/Cargo.toml", Tier::T2),
+        ("crates/engine/src/delivery/tier_tests.rs", Tier::T2),
+    ] {
+        assert_eq!(rules.classify(&[file(path, 1)], 1), want, "{path}");
+    }
+    let mixed = [
+        file("crates/app/src/chat/view.rs", 1),
+        file("crates/engine/src/x.rs", 1),
+    ];
+    assert_eq!(rules.classify(&mixed, 1), Tier::T2);
+}
+
+#[test]
+fn without_a_catch_all_new_tests_stay_t0() {
+    let rules = with(r#"{"version":1,"approvers":["a"],"tiers":{"t1":["crates/app/src/**"]}}"#);
+    assert_eq!(
+        rules.classify(&[added("crates/x/src/a_tests.rs", 900)], 1),
+        Tier::T0
+    );
+    assert_eq!(
+        rules.classify(&[file("crates/engine/src/x.rs", 1)], 1),
+        Tier::T1
+    );
+}
+
+#[test]
+fn tier_names_parse() {
+    assert_eq!(Tier::parse(" t1 "), Some(Tier::T1));
+    assert_eq!(Tier::parse("T0"), Some(Tier::T0));
+    assert_eq!(Tier::parse("T2"), Some(Tier::T2));
+    assert_eq!(Tier::parse("t3"), None);
+}
+
+#[test]
+fn rewriting_a_golden_is_t2_and_adding_one_is_not() {
+    let rules = with(include_str!("../../../../.notchling/delivery.json"));
+    for path in [
+        "crates/notchlingd/tests/golden/agent-paths.json",
+        "crates/app/tests/goldens/chat.png",
+    ] {
+        assert!(super::tier::rewrites_golden(path), "{path}");
+        assert_eq!(rules.classify(&[file(path, 1)], 1), Tier::T2, "{path}");
+        assert_eq!(with(OVERRIDE).classify(&[file(path, 1)], 1), Tier::T2);
+        assert_eq!(rules.classify(&[added(path, 1)], 1), Tier::T0, "{path}");
+    }
+    let renamed = FileChange {
+        previous: Some("crates/app/tests/goldens/old.png".to_string()),
+        ..file("crates/app/tests/shots/new.png", 1)
+    };
+    assert_eq!(rules.classify(&[renamed], 1), Tier::T2);
+    assert!(!super::tier::rewrites_golden(
+        "crates/app/src/golden_ratio.rs"
+    ));
+}

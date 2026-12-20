@@ -151,4 +151,14 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling",
     ),
+    row(
+        "delivery autonomy revert",
+        "notchling delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]",
+        "record the revert of a change that merged without a person and drop the project one Autonomy level at once (Full to Tiered, Tiered to Ask); it only ever lowers what agents may do, so it needs no card, and only the user raises the level again with project autonomy",
+        &[],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
 ];

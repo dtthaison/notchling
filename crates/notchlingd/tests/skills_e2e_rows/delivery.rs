@@ -106,5 +106,12 @@ pub(crate) fn delivery_rows() -> Vec<Example> {
         )
         .sub("[--project <owner/repo>]", "")
         .sub("[--limit <n>]", "--limit 5"),
+        ex(
+            GENERAL,
+            "delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]",
+        )
+        .sub("<pr>", "12")
+        .sub("<owner/repo>", "octo/hello")
+        .parse_only("it lowers the kept Autonomy level"),
     ]
 }

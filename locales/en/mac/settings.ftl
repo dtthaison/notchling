@@ -72,6 +72,42 @@ settings-autonomy-shadow = For now Notchling only reads the level: nothing merge
 # Line on the Autonomy page under the level buttons.
 settings-autonomy-raise-note = Lowering counts at once. Raising also needs the project's .notchling/delivery.json to allow it.
 
+# Evidence pack item: the pull request's checks passed on the latest main.
+settings-evidence-ci-green-on-main = CI green on the latest main
+
+# Evidence pack item: a model other than the author's reviewed and approved it.
+settings-evidence-other-reviewer = Reviewed by a model other than the author's
+
+# Evidence pack item: the Verifier reproduced the bug and saw the fix pass.
+settings-evidence-verifier-repro = The Verifier's repro check
+
+# Evidence pack item: for a change to the app, it was installed and smoke tested on the m1 Mac.
+settings-evidence-smoke-on-m1 = Install-and-smoke run on m1 for app changes
+
+# Evidence pack item: it lands through the merge queue or train.
+settings-evidence-merge-queue = Lands through the merge queue or train
+
+# Evidence pack item: a merge that turns main red is reverted on its own.
+settings-evidence-auto-revert = Auto-revert of a merge that turns main red
+
+# Why a change still waits for a person: the project's file is below the phase that allows merging on evidence.
+settings-evidence-blocker-phase = The project's .notchling/delivery.json is below phase 3.
+
+# A condition before merge is switched on, missing so far: the required delivery-gate check is not yet pinned to the user's own GitHub App.
+settings-autonomy-condition-gate-pinned = The delivery-gate check is not pinned to your GitHub App yet.
+
+# A condition before merge is switched on, missing so far: the App's merge switch in Settings > GitHub is off.
+settings-autonomy-condition-merge-switch-on = The merge switch is off.
+
+# A condition before merge is switched on, missing so far: the week or two of "would have merged" logging has not been compared with what the maintainer did.
+settings-autonomy-condition-shadow-compared = The shadow week has not been compared yet.
+
+# Why a change still waits for a person: T2 changes always do.
+settings-evidence-blocker-t2 = T2 changes always wait for a person.
+
+# Why a change still waits for a person: part of the evidence pack is missing.
+settings-evidence-blocker-missing = The evidence pack is not complete.
+
 # Shown while the Autonomy page reads a project.
 settings-autonomy-loading = Reading…
 

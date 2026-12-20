@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery quarantine list --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery quarantine remove <test> --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       quarantine remove puts the change on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       train ask puts a card in front of the user: Allow turns the train on, or resumes it after a hold; an agent never does either itself\n       notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]\n       train log shows what the train landed, sent back, held and resumed, with counts and the median wait for 7 and 30 days";
+pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery quarantine list --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery quarantine remove <test> --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       quarantine remove puts the change on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       train ask puts a card in front of the user: Allow turns the train on, or resumes it after a hold; an agent never does either itself\n       notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]\n       train log shows what the train landed, sent back, held and resumed, with counts and the median wait for 7 and 30 days\n       notchling delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]\n       autonomy revert records the revert of a change that merged without a person and drops the project one Autonomy level at once (Full to Tiered, Tiered to Ask); only the user raises it again";
 
 pub const WAIT: Duration = Duration::from_secs(150);
 
@@ -65,6 +65,10 @@ pub enum Action {
     },
     TrainLog {
         limit: Option<u32>,
+    },
+    AutonomyRevert {
+        pr: u64,
+        dry_run: bool,
     },
 }
 
@@ -170,6 +174,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         ["train", "resume", pr] => Action::TrainResume {
             pr: Some(pr_of(pr)?),
         },
+        ["autonomy", "revert", pr] => Action::AutonomyRevert {
+            pr: pr_of(pr)?,
+            dry_run: scanned.flags.dry_run,
+        },
         _ => return Err(USAGE.to_string()),
     };
     if off && !matches!(action, Action::TrainRun { .. }) {
@@ -216,6 +224,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             | Action::QuarantineRemove { .. }
             | Action::TrainHold { .. }
             | Action::TrainResume { .. }
+            | Action::AutonomyRevert { .. }
     );
     if needs_project && project.is_none() {
         return Err(format!("--project is needed.\n{USAGE}"));
@@ -305,6 +314,13 @@ pub fn request(args: &Args) -> (&'static str, Value) {
             }
             (ops::DELIVERY_TRAIN_LOG, body)
         }
+        Action::AutonomyRevert { pr, dry_run } => {
+            body["revert"] = json!(pr);
+            if *dry_run {
+                body["dryRun"] = json!(true);
+            }
+            (ops::PROJECTS_AUTONOMY_REQUEST_SET, body)
+        }
     }
 }
 
@@ -327,6 +343,7 @@ pub fn shown(args: &Args, reply: &Value, now: u64) -> String {
         Action::TrainHold { .. } | Action::TrainResume { .. } => delivery_text::train_hold(reply),
         Action::TrainAsk { .. } => delivery_text::train_ask(reply),
         Action::TrainLog { .. } => delivery_text::train_log(reply, now),
+        Action::AutonomyRevert { .. } => crate::delivery_ops::evidence_view::autonomy_reply(reply),
     }
 }
 
