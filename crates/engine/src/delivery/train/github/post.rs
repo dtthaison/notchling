@@ -4,6 +4,7 @@ use super::gate::{gate, Rules, Why};
 use super::{branch_checked, refs, sha_ok, Api};
 use crate::delivery::config::Config;
 use crate::delivery::model::FileChange;
+use crate::delivery::tier::weakens;
 use crate::github::Error;
 use serde_json::{json, Value};
 
@@ -99,6 +100,8 @@ pub(super) fn changes(api: &Api<'_>, number: u64) -> Result<Changes, HostError> 
                 path: path.to_string(),
                 previous,
                 added: text(row, "status") == "added",
+                removed: text(row, "status") == "removed",
+                weakened: weakens(text(row, "patch")),
                 lines,
             })
         })

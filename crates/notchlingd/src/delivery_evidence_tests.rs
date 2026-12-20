@@ -56,15 +56,28 @@ fn each_tier_says_which_evidence_it_has_and_lacks() {
     let view = autonomy(&committed(), &Conditions::default());
     let tiers = view["tiers"].as_array().unwrap();
     assert_eq!(tiers[0]["tier"], "T0");
+    let all = vec![
+        "ciGreenOnMain",
+        "otherReviewer",
+        "verifierRepro",
+        "smokeOnM1",
+        "mergeQueue",
+        "autoRevert",
+    ];
+    for tier in tiers {
+        let have = items(tier, "have");
+        for item in ["ciGreenOnMain", "verifierRepro", "mergeQueue"] {
+            assert!(!have.contains(&item.to_string()), "{item}");
+        }
+    }
     assert_eq!(
         items(&tiers[0], "missing"),
-        vec!["otherReviewer", "autoRevert"]
+        all.iter()
+            .filter(|i| **i != "smokeOnM1")
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
     );
-    assert!(items(&tiers[0], "have").contains(&"ciGreenOnMain".to_string()));
-    assert_eq!(
-        items(&tiers[1], "missing"),
-        vec!["otherReviewer", "smokeOnM1", "autoRevert"]
-    );
+    assert_eq!(items(&tiers[1], "missing"), all);
     assert!(blockers(&tiers[2]).contains(&"alwaysPerson".to_string()));
 }
 

@@ -176,19 +176,9 @@ pub fn judge(config: &Config, conditions: &Conditions, tier: Tier, facts: &Facts
     }
 }
 
-pub fn wired(config: &Config, tier: Tier) -> Facts {
-    let train = !config.checks.train.is_empty();
+pub fn wired<S: AsRef<str>>(paths: &[S]) -> Facts {
     Facts {
-        ci_green: train,
-        ci_main: train.then(|| config.branch.clone()),
-        main: Some(config.branch.clone()),
-        author_model: None,
-        reviewer_model: None,
-        reviewer_approved: false,
-        repro_checked: !config.bug_repro.check.trim().is_empty(),
-        app_change: tier == Tier::T1,
-        smoke_on_m1: false,
-        queued: train,
-        auto_revert: false,
+        app_change: app_change(paths),
+        ..Facts::default()
     }
 }

@@ -230,3 +230,11 @@ fn a_repository_reply_gives_a_valid_default_branch() {
         );
     }
 }
+
+#[test]
+fn pull_files_mark_a_removed_file_and_a_weakening_patch() {
+    let body = r#"[{"filename":"a_tests.rs","status":"removed","additions":0,"deletions":4},{"filename":"b_tests.rs","status":"modified","additions":1,"deletions":0,"patch":"@@\n+#[ignore]\n"}]"#;
+    let page = super::wire::pull_files(body).unwrap();
+    assert!(page.files[0].removed && !page.files[0].weakened);
+    assert!(page.files[1].weakened && !page.files[1].removed);
+}

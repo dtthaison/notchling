@@ -19,7 +19,24 @@ crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/engine/src/
 tools/check.sh tools/strip_comments.py docs/goals.md docs/rules.md tools/flaky-tests.txt
 ";
 
-const GOLDENS: [&str; 2] = ["**/golden/**", "**/goldens/**"];
+const GOLDENS: [&str; 6] = [
+    "**/golden/**",
+    "**/goldens/**",
+    "**/*_golden.json",
+    "**/*_golden.png",
+    "**/*_golden.txt",
+    "**/*.golden",
+];
+const SKIPS: [&str; 7] = [
+    "#[ignore",
+    "skip: true",
+    "skip: '",
+    "skip: \"",
+    "@Skip(",
+    "@pytest.mark.skip",
+    "@unittest.skip",
+];
+const ASSERTIONS: [&str; 5] = ["assert", "expect(", ".toBe", ".toEqual", "verify("];
 
 const DEFAULT_T2: &str = "
 GOVERNANCE.md ARCHITECTURE.md SECURITY.md LICENSE CHANGELOG.md docs/goals.md docs/rules.md docs/decisions/**
@@ -89,6 +106,23 @@ impl Tier {
 pub fn hard_t2(path: &str) -> bool {
     let floor = globs(&words(FLOOR), true);
     any_folded(&floor, path)
+}
+
+pub fn weakens(patch: &str) -> bool {
+    let assertion = |body: &str| ASSERTIONS.iter().any(|a| body.contains(a));
+    let mut added = 0usize;
+    let mut removed = 0usize;
+    for line in patch.lines() {
+        if let Some(body) = line.strip_prefix('+') {
+            if SKIPS.iter().any(|s| body.contains(s)) {
+                return true;
+            }
+            added += usize::from(assertion(body));
+        } else if let Some(body) = line.strip_prefix('-') {
+            removed += usize::from(assertion(body));
+        }
+    }
+    removed > added
 }
 
 pub fn rewrites_golden(path: &str) -> bool {
@@ -283,6 +317,9 @@ impl Rules {
             return Tier::T2;
         }
         if !file.added && ends.iter().any(|e| rewrites_golden(e)) {
+            return Tier::T2;
+        }
+        if (file.removed || file.weakened) && ends.iter().any(|e| self.is_test(e)) {
             return Tier::T2;
         }
         if ends.iter().all(|e| ordered(&self.t0, e)) {

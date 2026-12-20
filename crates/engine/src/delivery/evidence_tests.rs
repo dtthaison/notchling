@@ -181,24 +181,24 @@ fn a_missing_condition_stops_every_tier() {
 }
 
 #[test]
-fn what_a_repo_can_collect_today_leaves_review_smoke_and_revert_missing() {
-    let config = Config::defaults();
-    assert_eq!(
-        missing(&wired(&config, Tier::T1)),
-        vec![
-            Item::CiGreenOnMain,
-            Item::OtherReviewer,
-            Item::SmokeOnM1,
-            Item::MergeQueue,
-            Item::AutoRevert
-        ]
-    );
-    let mut config = ready();
-    config.checks.train = vec!["guard".into()];
-    assert_eq!(
-        missing(&wired(&config, Tier::T0)),
-        vec![Item::OtherReviewer, Item::AutoRevert]
-    );
+fn nothing_in_the_config_counts_as_evidence() {
+    let all = Item::ALL.to_vec();
+    let mut want = all.clone();
+    want.retain(|i| *i != Item::SmokeOnM1);
+    assert_eq!(missing(&wired(&["docs/a.md"])), want);
+    assert_eq!(missing(&wired(&["crates/a/src/x.rs"])), all);
+    let facts = wired(&["docs/a.md"]);
+    assert!(!facts.ci_green && facts.ci_main.is_none() && facts.main.is_none());
+    assert!(!facts.repro_checked && !facts.queued && !facts.auto_revert);
+}
+
+#[test]
+fn the_smoke_need_follows_the_changed_paths() {
+    assert!(wired(&["locales/en/chat.ftl"]).app_change);
+    assert!(wired(&["crates/app/src/x.rs"]).app_change);
+    assert!(!wired(&["crates/app/src/x_tests.rs"]).app_change);
+    assert!(!wired(&["docs/a.md"]).app_change);
+    assert!(!wired::<&str>(&[]).app_change);
 }
 
 #[test]

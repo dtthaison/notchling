@@ -10,11 +10,19 @@ fn item_value(item: Item) -> Value {
     json!({"item": item, "text": item.title()})
 }
 
+fn sample_paths(tier: Tier) -> &'static [&'static str] {
+    match tier {
+        Tier::T0 => &["docs/"],
+        Tier::T1 | Tier::T2 => &["crates/"],
+    }
+}
+
 pub fn autonomy(config: &Config, conditions: &Conditions) -> Value {
     let tiers: Vec<Value> = [Tier::T0, Tier::T1, Tier::T2]
         .into_iter()
         .map(|tier| {
-            let verdict = evidence::judge(config, conditions, tier, &evidence::wired(config, tier));
+            let facts = evidence::wired(sample_paths(tier));
+            let verdict = evidence::judge(config, conditions, tier, &facts);
             let have: Vec<Value> = Item::ALL
                 .into_iter()
                 .filter(|item| !verdict.missing.contains(item))

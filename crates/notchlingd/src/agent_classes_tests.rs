@@ -102,6 +102,7 @@ fn no_op_that_writes_runs_or_touches_the_vault_is_an_agent_read() {
     let (_root, handler) = rig();
     for op in [
         ops::SETTINGS_SET,
+        ops::AGENT_REVIEWED,
         ops::MODELS_UPDATE,
         ops::CLUSTER_JOIN,
         ops::CLUSTER_DISPATCH,

@@ -1,5 +1,6 @@
 use super::config::branch_ok;
 use super::model::{FileChange, MergedPull, Run};
+use super::tier::weakens;
 use crate::github::{timestamp, Error};
 use regex::Regex;
 use serde_json::Value;
@@ -196,6 +197,8 @@ pub(super) fn pull_files(body: &str) -> Result<FilesPage, Error> {
                 path: path.to_string(),
                 previous: text(row, "previous_filename").map(str::to_string),
                 added: text(row, "status") == Some("added"),
+                removed: text(row, "status") == Some("removed"),
+                weakened: weakens(text(row, "patch").unwrap_or_default()),
                 lines,
             })
         })

@@ -10,6 +10,7 @@ use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
 use notchling_engine::cost::CostService;
 use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::pool::HeldLogins;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_engine::limits::claude::Announce;
 use notchling_engine::limits::mode::{LimitConfig, LimitMode, CLAUDE, PROVIDERS};
@@ -117,6 +118,7 @@ pub struct LimitsOps {
     delegate_quota: QuotaOps,
     delegate_claude: ClaudeDelegate,
     delegate_agy: Mutex<Option<Arc<dyn crate::delegate_agy_ops::AgyClaims>>>,
+    held_logins: Mutex<Vec<(Tool, Arc<dyn HeldLogins>)>>,
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
     inbox: Option<Arc<InboxOps>>,
     raised: Arc<AtomicU64>,
@@ -190,6 +192,7 @@ impl LimitsOps {
             delegate_quota: QuotaOps::default(),
             delegate_claude: ClaudeDelegate::default(),
             delegate_agy: Mutex::new(None),
+            held_logins: Mutex::new(Vec::new()),
             now: Arc::new(system_now),
             inbox: None,
             raised: Arc::new(AtomicU64::new(0)),
@@ -228,6 +231,10 @@ impl LimitsOps {
     }
 
     pub(crate) fn set_agy_claims(&self, claims: Arc<dyn crate::delegate_agy_ops::AgyClaims>) {
+        self.set_held_logins(
+            Tool::Agy,
+            Arc::new(crate::delegate_agy_ops::ClaimedLogins(claims.clone())),
+        );
         *lock(&self.delegate_agy) = Some(claims);
     }
 
@@ -348,11 +355,18 @@ impl LimitsOps {
             .seat_rows(tool, &self.accounts, &self.config, now)
     }
 
-    pub(crate) fn held_agy(&self) -> Vec<String> {
-        lock(&self.delegate_agy)
-            .clone()
-            .map(|claims| claims.claimed())
-            .unwrap_or_default()
+    pub(crate) fn set_held_logins(&self, tool: Tool, held: Arc<dyn HeldLogins>) {
+        let mut all = lock(&self.held_logins);
+        all.retain(|(t, _)| *t != tool);
+        all.push((tool, held));
+    }
+
+    pub(crate) fn held_logins(&self, tool: Tool) -> Vec<String> {
+        lock(&self.held_logins)
+            .iter()
+            .filter(|(t, _)| *t == tool)
+            .flat_map(|(_, held)| held.held())
+            .collect()
     }
 
     pub(crate) fn delegate_active(&self, tool: Tool) -> Option<String> {

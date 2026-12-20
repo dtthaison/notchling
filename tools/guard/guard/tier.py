@@ -42,7 +42,8 @@ crates/engine/src/checks/** crates/engine/src/guard/** crates/notchlingd/src/del
 crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/engine/src/bots/** tools/guard/** tools/ci/**
 tools/check.sh tools/strip_comments.py docs/goals.md docs/rules.md tools/flaky-tests.txt
 """)
-GOLDENS = ("**/golden/**", "**/goldens/**")
+GOLDENS = ("**/golden/**", "**/goldens/**", "**/*_golden.json", "**/*_golden.png", "**/*_golden.txt",
+           "**/*.golden")
 
 DEFAULT_T2 = _words("""
 GOVERNANCE.md ARCHITECTURE.md SECURITY.md LICENSE CHANGELOG.md docs/goals.md docs/rules.md docs/decisions/**

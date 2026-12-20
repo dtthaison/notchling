@@ -387,15 +387,11 @@ impl ReadsOps {
             map.insert("hits".into(), hits);
         }
         tools.insert("claude".into(), claude);
-        for (tool, kind, provider, held) in [
-            (Tool::Codex, Kind::Codex, ProviderId::CODEX, Vec::new()),
-            (
-                Tool::Agy,
-                Kind::Antigravity,
-                ProviderId::ANTIGRAVITY,
-                self.limits.held_agy(),
-            ),
+        for (tool, kind, provider) in [
+            (Tool::Codex, Kind::Codex, ProviderId::CODEX),
+            (Tool::Agy, Kind::Antigravity, ProviderId::ANTIGRAVITY),
         ] {
+            let held = self.limits.held_logins(tool);
             let active_id = active(provider);
             let entries = self.limits.delegate_hits(tool, now);
             let ready = self.active_in(kind, active_id.as_deref(), &org).then(|| {
@@ -456,9 +452,11 @@ impl ReadsOps {
                         .limits
                         .seat_rows(tool, now)
                         .into_iter()
-                        .filter(|(id, _)| !held.contains(id))
                         .filter(|(id, _)| self.owner_of(kind, id).as_deref() == Some(org.as_str()))
-                        .map(|(_, row)| row)
+                        .map(|(id, row)| notchling_engine::delegate::pool::PoolAccount {
+                            held: held.contains(&id),
+                            ..row
+                        })
                         .collect();
                     notchling_engine::delegate::pool::mark_all_out(&mut cached, tool, &seats, now);
                 }

@@ -815,8 +815,19 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_checks::ROWS.iter())
 }
 
+pub const SHARED_OPS: &[(&str, &str)] =
+    &[("projects.autonomy.request_set", "delivery autonomy revert")];
+
+fn owns(row: &Row, op: &str) -> bool {
+    !SHARED_OPS
+        .iter()
+        .any(|(shared, command)| *shared == op && *command == row.command)
+}
+
 pub fn all_ops() -> Vec<&'static str> {
-    let mut all: Vec<&'static str> = rows().flat_map(|r| r.ops.iter().map(|o| o.op)).collect();
+    let mut all: Vec<&'static str> = rows()
+        .flat_map(|r| r.ops.iter().filter(|o| owns(r, o.op)).map(|o| o.op))
+        .collect();
     all.extend(PLANNED.iter().map(|p| p.op));
     all.extend(USER_ONLY.iter().map(|u| u.op));
     all.extend(INTERNAL.iter().map(|i| i.op));
@@ -824,7 +835,12 @@ pub fn all_ops() -> Vec<&'static str> {
 }
 
 pub fn command_of(op: &str) -> Option<(&'static Row, &'static OpUse)> {
-    rows().find_map(|r| r.ops.iter().find(|o| o.op == op).map(|o| (r, o)))
+    rows().find_map(|r| {
+        r.ops
+            .iter()
+            .find(|o| o.op == op && owns(r, op))
+            .map(|o| (r, o))
+    })
 }
 
 pub fn why_not(op: &str) -> Option<(String, Value)> {

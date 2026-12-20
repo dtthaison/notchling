@@ -541,6 +541,15 @@ class ConfigTests(unittest.TestCase):
                                rules=r).tier, T2)
         self.assertEqual(judge(chg(golden, "A"), rules=r).tier, T0)
 
+    def test_a_golden_outside_a_golden_folder_is_t2_when_rewritten(self):
+        r = parse_rules('{"tiers": {"t1": ["crates/**"]}}', "main")
+        for path in ("crates/engine/src/search/hybrid_golden.json", "crates/x/tests/shots_golden.png",
+                     "crates/x/src/parse.golden"):
+            with self.subTest(path=path):
+                self.assertIn(f"T2 GOLDEN-REWRITE: {path}", judge(chg(path), rules=r).reasons)
+                self.assertEqual(judge(chg(path, "A"), rules=r).tier, T1)
+        self.assertEqual(judge(chg("crates/app/src/golden_ratio.rs"), rules=r).tier, T1)
+
     def test_config_cannot_raise_the_size_limits(self):
         r = parse_rules('{"size": {"t0Lines": 9999, "t1Lines": 9999, "t1Files": 999, "t1Commits": 99}}', "main")
         self.assertEqual(r.size, Size())

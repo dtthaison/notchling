@@ -29,6 +29,14 @@ pub(crate) trait AgyClaims: Send + Sync {
     fn sweep(&self, now: f64) -> Vec<String>;
 }
 
+pub(crate) struct ClaimedLogins(pub(crate) std::sync::Arc<dyn AgyClaims>);
+
+impl pool::HeldLogins for ClaimedLogins {
+    fn held(&self) -> Vec<String> {
+        self.0.claimed()
+    }
+}
+
 pub(crate) fn alive(process: &Proc) -> bool {
     scoped_home::running(process)
 }

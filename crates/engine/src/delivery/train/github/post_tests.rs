@@ -191,3 +191,23 @@ fn changes_read_the_commit_count_and_files_and_say_when_the_list_was_cut() {
     script.on("GET", "/pulls/5/files", 200, json!(many));
     assert!(host(&script).changes(&repo(), 5).unwrap().cut);
 }
+
+#[test]
+fn changes_mark_a_removed_file_and_a_patch_that_weakens_a_test() {
+    let script = world();
+    script.on("GET", "/pulls/5", 200, json!({"commits": 1}));
+    script.on(
+        "GET",
+        "/pulls/5/files",
+        200,
+        json!([
+            {"filename": "a_tests.rs", "additions": 0, "deletions": 9, "status": "removed"},
+            {"filename": "b_tests.rs", "additions": 1, "deletions": 0, "status": "modified", "patch": "@@\n+#[ignore]\n"},
+            {"filename": "c_tests.rs", "additions": 1, "deletions": 1, "status": "modified", "patch": "@@\n-assert_eq!(1, 1);\n+assert_eq!(1, 2);\n"},
+        ]),
+    );
+    let got = host(&script).changes(&repo(), 5).unwrap();
+    assert!(got.files[0].removed && !got.files[0].weakened);
+    assert!(got.files[1].weakened && !got.files[1].removed);
+    assert!(!got.files[2].weakened);
+}

@@ -1417,6 +1417,9 @@ settings-agent-preview = Preview
 # Section title on the Notchling Agent tab of the Agents page.
 settings-section-notchling-agent = { -brand-notchling } Agent
 
+# Refusal when an agent asks to turn a setting on while another setting it depends on is off. { $title } is the setting asked for, { $needs } the setting that must be on first; both are setting names.
+settings-needs-other-on = { $title } can't be turned on while { $needs } is off. It would let a session reach what { $needs } keeps closed. The user turns { $needs } on in Notchling first.
+
 # Note under the Notchling Agent section.
 settings-footer-notchling-agent = A session uses these when it is started without an endpoint or a mode. Full is never a default: you choose it for one session.
 

@@ -1,7 +1,15 @@
 use super::*;
 use crate::consent_testkit::agent_caller;
 use notchling_events::{Emit, MemorySink};
+use notchling_local_api::{bind_identity, AgentIdentity};
 use std::sync::Arc;
+
+fn identity(session: Option<&str>, verified: bool) -> AgentIdentity {
+    let mut who = AgentIdentity::shell();
+    who.verified = verified;
+    who.session = session.map(str::to_string);
+    who
+}
 
 fn rig() -> (ReviewOps, Arc<MemorySink>) {
     let sink = Arc::new(MemorySink::new());
@@ -11,6 +19,12 @@ fn rig() -> (ReviewOps, Arc<MemorySink>) {
 }
 
 fn record(ops: &ReviewOps, args: Value) -> Result<Value, ApiError> {
+    let _bound = bind_identity(Some(identity(Some("notchling:s1"), true)));
+    ops.call(&agent_caller(), ops::AGENT_REVIEWED, &args)
+}
+
+fn record_as(who: Option<AgentIdentity>, ops: &ReviewOps, args: Value) -> Result<Value, ApiError> {
+    let _bound = bind_identity(who);
     ops.call(&agent_caller(), ops::AGENT_REVIEWED, &args)
 }
 
@@ -54,6 +68,47 @@ fn every_verdict_is_recorded_and_a_bad_one_is_refused() {
 #[test]
 fn only_its_own_op_has_a_spec() {
     let (review, _) = rig();
-    assert_eq!(review.spec(ops::AGENT_REVIEWED), Some(OpSpec::AGENT_READ));
+    assert_eq!(review.spec(ops::AGENT_REVIEWED), Some(OpSpec::AGENT_ACTS));
     assert_eq!(review.spec(ops::AGENT_STATE), None);
+}
+
+#[test]
+fn a_review_of_another_session_or_from_an_unknown_caller_writes_nothing() {
+    let (review, sink) = rig();
+    let args = json!({"session": "notchling:s2", "tool": "Bash", "verdict": "allow"});
+    for who in [
+        None,
+        Some(identity(None, false)),
+        Some(identity(Some("notchling:s1"), false)),
+        Some(identity(Some("notchling:s1"), true)),
+    ] {
+        let e = record_as(who, &review, args.clone()).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+    }
+    assert!(sink.events().is_empty());
+}
+
+#[test]
+fn a_review_is_recorded_under_the_callers_own_session_named_either_way() {
+    let (review, sink) = rig();
+    for named in ["notchling:s1", "s1"] {
+        let args = json!({"session": named, "tool": "Bash", "verdict": "deny"});
+        record_as(Some(identity(Some("notchling:s1"), true)), &review, args).unwrap();
+    }
+    let events = sink.events();
+    assert_eq!(events.len(), 2);
+    let first = events[0].fields.get("session");
+    assert!(first.is_some());
+    assert_eq!(first, events[1].fields.get("session"));
+}
+
+#[test]
+fn the_review_op_is_a_write_op_in_the_acts_list() {
+    let acts = crate::op_kinds::FAMILIES
+        .iter()
+        .any(|f| f.acts.contains(&ops::AGENT_REVIEWED));
+    let reads = crate::op_kinds::FAMILIES
+        .iter()
+        .any(|f| f.reads.contains(&ops::AGENT_REVIEWED));
+    assert!(acts && !reads);
 }

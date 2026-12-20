@@ -37,12 +37,12 @@ pub const FAMILY: Family = Family {
     reads: &[
         ops::AGENT_ENDPOINTS,
         ops::AGENT_MCP_LIST,
-        ops::AGENT_REVIEWED,
     ],
     acts: &[
         ops::AGENT_ENDPOINT_REQUEST,
         ops::AGENT_ENDPOINT_TEST,
         ops::AGENT_MCP_REQUEST,
+        ops::AGENT_REVIEWED,
     ],
     ..Family::NONE
 };

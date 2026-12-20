@@ -116,6 +116,8 @@ fn change(path: &str, lines: u64) -> FileChange {
         path: path.to_string(),
         previous: None,
         added: false,
+        removed: false,
+        weakened: false,
         lines,
     }
 }
