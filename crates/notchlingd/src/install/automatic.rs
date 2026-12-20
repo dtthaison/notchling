@@ -241,7 +241,7 @@ fn legacy_matches<'a>(
 ) -> bool {
     let template = match name {
         "notchling-delegate" => {
-            include_str!("install_legacy/delegate.txt").replace("{model}", model())
+            include_str!("legacy/delegate.txt").replace("{model}", model())
         }
         "notchling-vault" => {
             let Some(names) = names() else {
@@ -252,7 +252,7 @@ fn legacy_matches<'a>(
             } else {
                 names.join(", ")
             };
-            include_str!("install_legacy/vault.txt").replace("{saved}", &saved)
+            include_str!("legacy/vault.txt").replace("{saved}", &saved)
         }
         _ => return false,
     };
@@ -298,5 +298,5 @@ fn notice(updated: &[Updated], now_ms: i64) -> Option<Item> {
 }
 
 #[cfg(test)]
-#[path = "install_automatic_tests.rs"]
+#[path = "automatic_tests.rs"]
 mod tests;

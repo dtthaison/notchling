@@ -196,10 +196,10 @@ fn swift_antigravity_skills_are_adopted_only_when_their_whole_text_matches() {
         r#"[{"kind":"token","name":"fixture","url":"https://example.com/path"}]"#,
     )
     .unwrap();
-    let delegate = include_str!("install_legacy/delegate.txt")
+    let delegate = include_str!("legacy/delegate.txt")
         .replace("{binary}", APP)
         .replace("{model}", "fixture-model");
-    let vault = include_str!("install_legacy/vault.txt")
+    let vault = include_str!("legacy/vault.txt")
         .replace("{binary}", APP)
         .replace("{saved}", "fixture (example.com)");
     let agy = dir.path(&skill(".gemini/config", "delegate"));

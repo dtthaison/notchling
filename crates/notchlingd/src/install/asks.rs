@@ -200,5 +200,5 @@ impl OpGroup for InstallAsks {
 }
 
 #[cfg(test)]
-#[path = "install_asks_tests.rs"]
+#[path = "asks_tests.rs"]
 mod tests;

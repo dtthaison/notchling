@@ -100,9 +100,9 @@ pub mod identity;
 #[path = "inbox/modules.rs"]
 mod inbox_modules;
 pub use inbox_modules::*;
-pub mod install_asks;
-pub mod install_cli;
-pub mod install_ops;
+#[path = "install/modules.rs"]
+mod install_modules;
+pub use install_modules::*;
 pub mod job_asks;
 pub mod job_book;
 pub mod job_live;
@@ -281,16 +281,6 @@ mod every_session_notchling_tests;
 mod every_session_tests;
 #[cfg(all(test, unix))]
 mod fd_testkit;
-#[cfg(test)]
-mod install_events_tests;
-#[cfg(test)]
-mod install_guard_tests;
-#[cfg(test)]
-mod install_ops_cluster_tests;
-#[cfg(test)]
-mod install_ops_fence_tests;
-#[cfg(test)]
-mod install_ops_tests;
 #[cfg(test)]
 mod limits_inbox_tests;
 #[cfg(test)]

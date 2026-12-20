@@ -579,10 +579,10 @@ fn skill_json(p: &SkillPlan) -> Value {
     })
 }
 
-#[path = "install_automatic.rs"]
+#[path = "automatic.rs"]
 mod automatic;
 
-#[path = "install_parts.rs"]
+#[path = "parts.rs"]
 pub(crate) mod parts;
 
 fn envelope(

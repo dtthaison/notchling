@@ -238,5 +238,5 @@ fn read_op(op: &str, body: Value, scanned: &Scanned, json: bool) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "install_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod tests;
