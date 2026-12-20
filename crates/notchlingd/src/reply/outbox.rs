@@ -150,9 +150,9 @@ impl ActingOps {
 }
 
 #[cfg(test)]
-#[path = "reply_outbox_command_tests.rs"]
+#[path = "outbox_command_tests.rs"]
 mod command_tests;
 
 #[cfg(test)]
-#[path = "reply_outbox_tests.rs"]
+#[path = "outbox_tests.rs"]
 mod tests;

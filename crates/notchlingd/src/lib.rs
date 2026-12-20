@@ -153,9 +153,9 @@ mod refresh_words;
 #[path = "reload/modules.rs"]
 mod reload_modules;
 pub use reload_modules::*;
-mod reply_attempts;
-mod reply_outbox;
-mod reply_screen;
+#[path = "reply/modules.rs"]
+mod reply_modules;
+pub use reply_modules::*;
 mod screen_keep;
 mod search_accounts;
 mod search_redact;
@@ -274,12 +274,6 @@ mod organizations_ops_tests;
 mod process_facts_tests;
 #[cfg(test)]
 mod prompts_mine_tests;
-#[cfg(test)]
-mod reply_clear_tests;
-#[cfg(test)]
-mod reply_screen_tests;
-#[cfg(test)]
-mod reply_screens_kept_tests;
 #[cfg(test)]
 mod session_live_agent_tests;
 #[cfg(test)]
