@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -382,6 +382,9 @@ impl Server {
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock || passing(&e) => {
+                    if short_of_descriptors(&e) {
+                        report_shortage();
+                    }
                     std::thread::sleep(Duration::from_millis(25));
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -390,6 +393,45 @@ impl Server {
         }
         Ok(())
     }
+}
+
+type Shortage = Box<dyn Fn() + Send + Sync>;
+
+static SHORTAGE: OnceLock<Shortage> = OnceLock::new();
+static SHORTAGE_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+const SHORTAGE_EVERY: Duration = Duration::from_secs(60);
+
+pub fn on_descriptor_shortage(sink: impl Fn() + Send + Sync + 'static) -> bool {
+    SHORTAGE.set(Box::new(sink)).is_ok()
+}
+
+fn shortage_due(last: &mut Option<Instant>, now: Instant) -> bool {
+    if last.is_some_and(|at| now.saturating_duration_since(at) < SHORTAGE_EVERY) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
+fn report_shortage() {
+    let Some(sink) = SHORTAGE.get() else { return };
+    let due = {
+        let mut last = SHORTAGE_AT.lock().unwrap_or_else(|e| e.into_inner());
+        shortage_due(&mut last, Instant::now())
+    };
+    if due {
+        sink();
+    }
+}
+
+fn short_of_descriptors(e: &io::Error) -> bool {
+    #[cfg(unix)]
+    if let Some(code) = e.raw_os_error() {
+        return [libc::EMFILE, libc::ENFILE].contains(&code);
+    }
+    let _ = e;
+    false
 }
 
 fn passing(e: &io::Error) -> bool {
@@ -408,8 +450,33 @@ fn passing(e: &io::Error) -> bool {
 
 #[cfg(test)]
 mod accept_tests {
-    use super::passing;
+    use super::{passing, short_of_descriptors, shortage_due, SHORTAGE_EVERY};
     use std::io;
+    use std::time::Instant;
+
+    #[test]
+    fn running_out_of_descriptors_is_reported_at_most_once_a_minute() {
+        #[cfg(unix)]
+        {
+            assert!(short_of_descriptors(&io::Error::from_raw_os_error(
+                libc::EMFILE
+            )));
+            assert!(short_of_descriptors(&io::Error::from_raw_os_error(
+                libc::ENFILE
+            )));
+            assert!(!short_of_descriptors(&io::Error::from_raw_os_error(
+                libc::ENOMEM
+            )));
+        }
+        assert!(!short_of_descriptors(&io::Error::from(
+            io::ErrorKind::ConnectionReset
+        )));
+        let start = Instant::now();
+        let mut last = None;
+        assert!(shortage_due(&mut last, start));
+        assert!(!shortage_due(&mut last, start + SHORTAGE_EVERY / 2));
+        assert!(shortage_due(&mut last, start + SHORTAGE_EVERY));
+    }
 
     #[test]
     fn a_client_giving_up_or_a_short_of_descriptors_moment_keeps_the_server_up() {

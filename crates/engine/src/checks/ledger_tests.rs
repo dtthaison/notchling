@@ -574,3 +574,10 @@ fn accept_with_sets_the_builder_in_the_same_step() {
     assert_eq!(row.builder.unwrap().branch, "bfalse");
     assert!(ledger.accept_with("/p", &print.key, running).is_err());
 }
+
+#[test]
+fn notchlings_own_failures_have_their_own_source_name() {
+    assert_eq!(Source::Notchling.as_str(), "notchling");
+    assert_eq!(Source::parse("notchling"), Some(Source::Notchling));
+    assert_ne!(Source::parse("notchling"), Source::parse("delegate"));
+}

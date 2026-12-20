@@ -334,3 +334,18 @@ delegate-agent-picked = Picked { $pick }
 
 # Printed after the Agent pick for a role was removed. { $role } is the role's name.
 delegate-agent-unpicked = Removed the Agent pick for { $role }.
+
+# What the mistake log says about a failure of Notchling itself, not of the project. { $what } is a short code like fd_exhausted or hung_builder; { $area } is where it happened, like the daemon or a tool name; { $why } is a fixed reason from this file.
+delegate-own-failure-example = { $what }: { $area }: { $why }
+
+# The reason the mistake log gives when the daemon ran out of file descriptors and held off new connections.
+delegate-own-fd-exhausted = Notchling ran out of file descriptors and held off new connections.
+
+# The reason the mistake log gives when a delegated builder stopped answering and Notchling could not end all of its processes.
+delegate-own-hung-builder = A builder stopped answering and Notchling could not end all of its processes.
+
+# The reason the mistake log gives when a delegated job was ended by Notchling's time limit.
+delegate-own-killed-by-alarm = Notchling's time limit ended the job.
+
+# Added to the result of a delegated job that went quiet and had no other account with room, so it ran again on another tool. { $first } is the account it went quiet on; { $minutes } is how many minutes it was quiet; { $tool } is the tool the job ran on next.
+delegate-stalled-moved-tool = { $first } went quiet for { $minutes } min and no other account had room, so the job ran again on { $tool }.
