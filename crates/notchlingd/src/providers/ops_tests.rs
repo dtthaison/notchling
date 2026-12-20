@@ -411,7 +411,7 @@ fn usage_reports_the_limits_the_provider_read_and_never_a_token() {
 }
 
 const TEAM_BLOCKED: &str =
-    include_str!("../../engine/tests/fixtures/codex/wham-usage-team-blocked.json");
+    include_str!("../../../engine/tests/fixtures/codex/wham-usage-team-blocked.json");
 
 #[test]
 fn usage_carries_the_standing_only_for_an_account_that_has_one() {

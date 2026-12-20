@@ -142,10 +142,9 @@ mod presence;
 mod process_facts;
 pub mod project_cli;
 pub mod prompts;
-pub mod providers_cli;
-pub mod providers_daemon;
-mod providers_gate;
-pub mod providers_ops;
+#[path = "providers/modules.rs"]
+mod providers_modules;
+pub use providers_modules::*;
 pub mod quiet_ops;
 pub mod reads_cli;
 pub mod reads_ops;
@@ -273,22 +272,6 @@ mod organizations_ops_tests;
 mod process_facts_tests;
 #[cfg(test)]
 mod prompts_mine_tests;
-#[cfg(test)]
-mod providers_add_halt_tests;
-#[cfg(test)]
-mod providers_add_rig_tests;
-#[cfg(test)]
-mod providers_add_tests;
-#[cfg(test)]
-mod providers_cli_tests;
-#[cfg(test)]
-mod providers_daemon_sweep_tests;
-#[cfg(test)]
-mod providers_ops_tests;
-#[cfg(test)]
-mod providers_refresh_tests;
-#[cfg(test)]
-mod providers_sync_tests;
 #[cfg(test)]
 mod reload_cli_tests;
 #[cfg(test)]

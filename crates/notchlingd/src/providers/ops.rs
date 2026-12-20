@@ -678,6 +678,6 @@ fn confirmation_json(c: &Confirmation) -> Value {
     })
 }
 
-#[path = "providers_add.rs"]
+#[path = "add.rs"]
 mod add;
 use add::{add_flow, Run};
