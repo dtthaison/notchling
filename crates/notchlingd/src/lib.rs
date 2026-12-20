@@ -157,10 +157,9 @@ pub use reload_modules::*;
 mod reply_modules;
 pub use reply_modules::*;
 mod screen_keep;
-mod search_accounts;
-mod search_redact;
-pub mod search_scope;
-mod search_since;
+#[path = "search/modules.rs"]
+mod search_modules;
+pub use search_modules::*;
 pub mod semantic_cli;
 pub mod service;
 pub(crate) use service::current_uid;

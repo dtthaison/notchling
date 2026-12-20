@@ -209,5 +209,5 @@ pub fn mask_marked(text: &str, marks: &[Range<usize>]) -> (String, Vec<Range<usi
 }
 
 #[cfg(test)]
-#[path = "search_redact_tests.rs"]
+#[path = "redact_tests.rs"]
 mod tests;

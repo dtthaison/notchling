@@ -493,5 +493,5 @@ fn find_of(lib: &PageLibrary, entries: &[PageEntry], masked: bool) -> Value {
 
 #[path = "ops_facets.rs"]
 mod facets;
-#[path = "../search_query.rs"]
+#[path = "../search/query.rs"]
 mod search_query;

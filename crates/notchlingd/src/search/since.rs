@@ -67,5 +67,5 @@ pub fn parse(text: &str, now: f64) -> Option<f64> {
 }
 
 #[cfg(test)]
-#[path = "search_since_tests.rs"]
+#[path = "since_tests.rs"]
 mod tests;

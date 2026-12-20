@@ -82,5 +82,5 @@ pub fn call(
 }
 
 #[cfg(test)]
-#[path = "search_scope_tests.rs"]
+#[path = "scope_tests.rs"]
 mod tests;

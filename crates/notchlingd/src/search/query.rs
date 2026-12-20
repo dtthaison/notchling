@@ -452,9 +452,9 @@ impl PagesOps {
 }
 
 #[cfg(test)]
-#[path = "search_query_tests.rs"]
+#[path = "query_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "search_query_scope_tests.rs"]
+#[path = "query_scope_tests.rs"]
 mod scope_tests;

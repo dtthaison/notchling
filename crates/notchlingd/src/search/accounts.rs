@@ -14,5 +14,5 @@ pub fn resolver(roots: Roots, data_dir: PathBuf) -> AccountOf {
 }
 
 #[cfg(test)]
-#[path = "search_accounts_tests.rs"]
+#[path = "accounts_tests.rs"]
 mod tests;
