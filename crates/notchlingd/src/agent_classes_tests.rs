@@ -114,6 +114,7 @@ fn no_op_that_writes_runs_or_touches_the_vault_is_an_agent_read() {
         ops::JOBS_STOP,
         ops::DELEGATE_BEGIN,
         ops::DELEGATE_END,
+        ops::DELEGATE_ESCALATE,
         ops::DELEGATE_FOLLOWUP,
         ops::DELEGATE_QUOTA,
         ops::DELEGATE_CLAUDE_ACCOUNT,

@@ -341,6 +341,11 @@ fn gate_and_fix(
             .warnings
             .push(notchling_locale::delegate::review_not_fixed_seat(account));
     }
+    if let (Some(note), Some(seen)) = (&looped.note, &deps.escalated) {
+        if note.escalated_to.is_some() || note.needs_person {
+            seen(folder, note);
+        }
+    }
     outcome.review = looped.note;
     looped.ended
 }

@@ -535,37 +535,43 @@ pub mod words {
             crate::format(Text(60543, 109), &[Arg::Str(first), Arg::Str(minutes)])
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 110);
+        pub const STATUS_NONE: Text = Text(60543, 110);
+
+        pub fn status_none() -> &'static str {
+            STATUS_NONE.get()
+        }
+
+        pub const TOOL_AGY: Text = Text(60543, 111);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 111);
+        pub const TOOL_CLAUDE: Text = Text(60543, 112);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 112);
+        pub const TOOL_CODEX: Text = Text(60543, 113);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 113), &[Arg::Str(tool)])
+            crate::format(Text(60543, 114), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 114), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 115), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 115), &[Arg::Str(tool)])
+            crate::format(Text(60543, 116), &[Arg::Str(tool)])
         }
 
-        pub const WRAPPED_UP: Text = Text(60543, 116);
+        pub const WRAPPED_UP: Text = Text(60543, 117);
 
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
@@ -686,6 +692,7 @@ pub(super) const MODULE: Module = Module {
         "delegate-stalled-not-retried",
         "delegate-stalled-retried",
         "delegate-stalled-retry-failed",
+        "delegate-status-none",
         "delegate-tool-agy",
         "delegate-tool-claude",
         "delegate-tool-codex",
@@ -806,6 +813,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(" went quiet for "), Part::Str(1), Part::Lit(" min. The job was not run again on another account: Notchling couldn't stop all of its processes or take a turn with the tool.")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" went quiet for "), Part::Str(1), Part::Lit(" min, so the job ran again on "), Part::Str(2), Part::Lit(".")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" went quiet for "), Part::Str(1), Part::Lit(" min. The job was not run again: the other account couldn't be prepared.")]),
+            Body::Plain("No delegated jobs on record."),
             Body::Plain("Antigravity"),
             Body::Plain("Claude"),
             Body::Plain("Codex"),

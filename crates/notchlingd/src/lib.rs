@@ -300,12 +300,14 @@ mod delegate_claude_cli;
 mod delegate_claude_ops;
 mod delegate_claude_pids;
 pub mod delegate_cli;
+pub mod delegate_escalate_ops;
 pub mod delegate_followup_ops;
 mod delegate_pool_ops;
 mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]
 mod delegate_quota_ops_tests;
+mod delegate_status_cli;
 mod delivery_checks;
 pub mod delivery_cli;
 pub mod delivery_gate;

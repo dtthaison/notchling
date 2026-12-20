@@ -275,3 +275,96 @@ fn the_review_rounds_flag_takes_0_to_3_and_survives_the_round_trip() {
     let default = options::parse(&words(&["codex", "--", "go"]), Path::new("/"), None).unwrap();
     assert_eq!(default.review_rounds, options::MAX_REVIEW_ROUNDS);
 }
+
+type Seen = Arc<Mutex<Vec<(String, bool, Option<String>)>>>;
+
+fn watch_escalations(rig: &mut Rig) -> Seen {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    rig.deps.escalated = Some(Arc::new(
+        move |folder: &std::path::Path, note: &crate::delegate::outcome::ReviewNote| {
+            sink.lock().unwrap().push((
+                folder.display().to_string(),
+                note.needs_person,
+                note.escalated_to.clone(),
+            ));
+        },
+    ));
+    seen
+}
+
+#[test]
+fn an_escalation_that_ends_green_is_reported_once_without_needing_a_person() {
+    let (mut rig, _) = with_review(
+        vec![
+            changes("one"),
+            changes("two"),
+            changes("three"),
+            changes("four"),
+            Some(Ended::Green),
+        ],
+        4,
+    );
+    set_profile(&rig, &[("costPicks", json!("fix.codex=gpt-6-terra xhigh"))]);
+    let seen = watch_escalations(&mut rig);
+    let ran = delegate(
+        &rig,
+        &[
+            "codex",
+            "--write",
+            "--model",
+            "gpt-6-astra",
+            "--json",
+            "--",
+            "fix",
+            "it",
+        ],
+        None,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(!seen[0].1);
+    assert_eq!(seen[0].2.as_deref(), Some("gpt-6-terra"));
+}
+
+#[test]
+fn a_job_left_for_a_person_is_reported_and_a_green_job_is_not() {
+    let (mut rig, _) = with_review(
+        vec![
+            changes("one"),
+            changes("two"),
+            changes("three"),
+            changes("four"),
+            changes("five"),
+        ],
+        4,
+    );
+    set_profile(&rig, &[("costPicks", json!("fix.codex=gpt-6-terra xhigh"))]);
+    let seen = watch_escalations(&mut rig);
+    delegate(
+        &rig,
+        &[
+            "codex",
+            "--write",
+            "--model",
+            "gpt-6-astra",
+            "--json",
+            "--",
+            "fix",
+            "it",
+        ],
+        None,
+    );
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert!(seen.lock().unwrap()[0].1);
+
+    let (mut green, _) = with_review(vec![Some(Ended::Green)], 0);
+    let quiet = watch_escalations(&mut green);
+    delegate(
+        &green,
+        &["codex", "--write", "--json", "--", "fix", "it"],
+        None,
+    );
+    assert!(quiet.lock().unwrap().is_empty());
+}

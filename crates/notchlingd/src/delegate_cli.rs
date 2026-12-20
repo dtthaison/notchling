@@ -147,6 +147,9 @@ fn followup_args(args: &[String], layout: Option<&Layout>) -> Result<Vec<String>
 }
 
 pub fn run(args: &[String]) -> i32 {
+    if crate::delegate_status_cli::wants(args) {
+        return crate::delegate_status_cli::run(args);
+    }
     let layout = Layout::from_env(None);
     let rewritten: Vec<String>;
     let args = if followup::wants(args) {
@@ -425,6 +428,9 @@ fn checked(
 ) -> notchling_engine::delegate::deps::Deps {
     deps.end_checks = Some(crate::delegate_checks::end_checks(socket.to_path_buf()));
     deps.review_loop = Some(crate::delegate_checks::review_loop(socket.to_path_buf()));
+    deps.escalated = Some(crate::delegate_status_cli::on_escalated(
+        socket.to_path_buf(),
+    ));
     deps
 }
 

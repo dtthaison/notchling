@@ -209,6 +209,9 @@ delegate-review-escalated = Handed to a stronger model: { $model }.
 # Line in a delegated job's result when nothing more can be tried and a person must decide. The card is in the Inbox.
 delegate-review-needs-person = Still failing after a stronger model. A card in the Inbox asks a person.
 
+# Line printed by notchling delegate status when no delegated job is on record.
+delegate-status-none = No delegated jobs on record.
+
 # Heading line above the findings of the reviewer in a delegated job's result. { $by } is the reviewing model's name.
 delegate-review-findings-by = Review findings from { $by }:
 
