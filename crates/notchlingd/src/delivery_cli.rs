@@ -449,7 +449,7 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-#[path = "commands_delivery.rs"]
+#[path = "commands/delivery.rs"]
 pub mod commands;
 #[path = "delivery_text.rs"]
 pub mod delivery_text;

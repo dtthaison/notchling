@@ -1,15 +1,15 @@
 use crate::commands::{acts, app, read, row, waits, with_switch, Row, ACT_EXITS, READ_EXITS};
 
-#[path = "commands_bots_secrets.rs"]
+#[path = "bots_secrets.rs"]
 pub mod secrets;
 
-#[path = "commands_bots_verify.rs"]
+#[path = "bots_verify.rs"]
 pub mod verify;
 
-#[path = "commands_bots_reach.rs"]
+#[path = "bots_reach.rs"]
 pub mod reach;
 
-#[path = "commands_bots_grants.rs"]
+#[path = "bots_grants.rs"]
 pub mod grants;
 
 pub const ROWS: &[Row] = &[

@@ -944,5 +944,5 @@ pub fn help_value(version: &str) -> Value {
 }
 
 #[cfg(test)]
-#[path = "commands_tests.rs"]
+#[path = "commands/tests.rs"]
 mod tests;
