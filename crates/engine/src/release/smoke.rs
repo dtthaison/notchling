@@ -63,6 +63,10 @@ pub struct Record {
     pub build: Build,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beta: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
     pub at: u64,
 }
 
@@ -151,11 +155,11 @@ pub fn list(data_dir: &Path, version: Option<&str>) -> Result<Vec<Record>, Strin
     Ok(records)
 }
 
-pub fn promotion(data_dir: &Path, version: &str) -> Result<Record, Refusal> {
+pub fn promotion(data_dir: &Path, version: &str, beta: u32) -> Result<Record, Refusal> {
     let latest = list(data_dir, Some(version))
         .unwrap_or_default()
         .into_iter()
-        .find(|r| r.build == Build::Beta);
+        .find(|r| r.build == Build::Beta && r.beta == Some(beta));
     match latest {
         None => Err(Refusal::NoRecord),
         Some(r) if r.result == Outcome::Pass => Ok(r),

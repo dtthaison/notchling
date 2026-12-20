@@ -10,6 +10,8 @@ fn rec(version: &str, result: Outcome, build: Build, at: u64) -> Record {
         machine: "m1".to_string(),
         build,
         project: None,
+        beta: Some(1),
+        job: None,
         at,
     }
 }
@@ -73,16 +75,22 @@ fn only_the_newest_records_are_kept() {
 #[test]
 fn promotion_needs_a_passing_smoke_record_on_the_beta_build() {
     let dir = TempDir::new("smoke-promote");
-    assert_eq!(promotion(&dir.path("d"), "2.1.0"), Err(Refusal::NoRecord));
+    assert_eq!(
+        promotion(&dir.path("d"), "2.1.0", 1),
+        Err(Refusal::NoRecord)
+    );
     record(&dir.path("d"), rec("2.1.0", Outcome::Pass, Build::Main, 1)).unwrap();
     assert_eq!(
-        promotion(&dir.path("d"), "2.1.0"),
+        promotion(&dir.path("d"), "2.1.0", 1),
         Err(Refusal::NoRecord),
         "a pass on the main build is not a pass on the Beta build"
     );
     record(&dir.path("d"), rec("2.1.0", Outcome::Pass, Build::Beta, 2)).unwrap();
-    assert_eq!(promotion(&dir.path("d"), "2.1.0").unwrap().at, 2);
-    assert_eq!(promotion(&dir.path("d"), "2.2.0"), Err(Refusal::NoRecord));
+    assert_eq!(promotion(&dir.path("d"), "2.1.0", 1).unwrap().at, 2);
+    assert_eq!(
+        promotion(&dir.path("d"), "2.2.0", 1),
+        Err(Refusal::NoRecord)
+    );
 }
 
 #[test]
@@ -91,7 +99,25 @@ fn a_later_failure_cancels_an_earlier_pass() {
     record(&dir.path("d"), rec("2.1.0", Outcome::Pass, Build::Beta, 1)).unwrap();
     record(&dir.path("d"), rec("2.1.0", Outcome::Fail, Build::Beta, 2)).unwrap();
     assert_eq!(
-        promotion(&dir.path("d"), "2.1.0"),
+        promotion(&dir.path("d"), "2.1.0", 1),
         Err(Refusal::Failed("m1".to_string()))
+    );
+}
+
+#[test]
+fn a_pass_on_one_beta_does_not_promote_another() {
+    let dir = TempDir::new("smoke-beta-number");
+    record(&dir.path("d"), rec("2.1.0", Outcome::Pass, Build::Beta, 1)).unwrap();
+    assert!(promotion(&dir.path("d"), "2.1.0", 1).is_ok());
+    assert_eq!(
+        promotion(&dir.path("d"), "2.1.0", 2),
+        Err(Refusal::NoRecord)
+    );
+    let mut unknown = rec("2.1.0", Outcome::Pass, Build::Beta, 2);
+    unknown.beta = None;
+    record(&dir.path("d"), unknown).unwrap();
+    assert_eq!(
+        promotion(&dir.path("d"), "2.1.0", 2),
+        Err(Refusal::NoRecord)
     );
 }

@@ -3,8 +3,8 @@ use crate::commands::{acts, app, idempotent, read, row, Row, ACT_EXITS, READ_EXI
 pub const ROWS: &[Row] = &[
     row(
         "release smoke record",
-        "notchling release smoke record --version <X.Y.Z> --result <pass|fail> --machine <name> [--build <beta|main>] [--project <owner/repo>] [--json] [--socket <path>]",
-        "keep what a smoke run of a Notchling build found on a machine; a pass on the main build of a project the train just landed offers a Beta cut on an Inbox card",
+        "notchling release smoke record --version <X.Y.Z> --result <pass|fail> --machine <name> [--build <beta|main>] [--beta <N>] [--job <id>] [--project <owner/repo>] [--json] [--socket <path>]",
+        "keep what a smoke run of a Notchling build found on a machine; an agent records a pass only with --job, the smoke job Notchling started, once that job ended with exit 0; a pass on the main build of a project the train just landed offers a Beta cut on an Inbox card",
         &[acts("release.smoke.record")],
         "none",
         true,
@@ -13,8 +13,8 @@ pub const ROWS: &[Row] = &[
     ),
     idempotent(row(
         "release smoke status",
-        "notchling release smoke status [--version <X.Y.Z>] [--json] [--socket <path>]",
-        "the kept smoke records, the release switch, and with --version whether that version may be promoted to Stable",
+        "notchling release smoke status [--version <X.Y.Z>] [--beta <N>] [--json] [--socket <path>]",
+        "the kept smoke records, the release switch, and with --version and --beta whether that Beta may be promoted to Stable",
         &[read("release.smoke.status")],
         "none",
         true,
@@ -23,8 +23,8 @@ pub const ROWS: &[Row] = &[
     )),
     row(
         "release smoke run",
-        "notchling release smoke run --version <X.Y.Z> [--machine <name>] [--json] [--socket <path>]",
-        "start tools/release/smoke.sh on a machine, m1 by default, as a job the user says yes to on a card: it installs the bundle into a temp folder, launches it with a dev profile, checks the daemon answers status, quits, and the job's result is kept with release smoke record",
+        "notchling release smoke run --version <X.Y.Z> --project <owner/repo> [--beta <N>] [--machine <name>] [--json] [--socket <path>]",
+        "start tools/release/smoke.sh on a machine, the project's release.smokeMachine by default, as a job the user says yes to on a card: it installs the bundle release.bundles names for that machine into a temp folder, launches it with a dev profile, checks the daemon answers status with that version, quits, and the job's result is kept with release smoke record --job",
         &[acts("release.smoke.run")],
         "request",
         true,
@@ -43,8 +43,8 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "release promote",
-        "notchling release promote --version <X.Y.Z> [--json] [--socket <path>]",
-        "promote a Beta to Stable; it needs the release switch and is refused without a passing smoke record for that version on the Beta build",
+        "notchling release promote --version <X.Y.Z> --beta <N> --project <owner/repo> [--json] [--socket <path>]",
+        "put a card in the Inbox that asks the user to promote that exact Beta to Stable; it needs the release switch, is refused without a passing smoke record for that Beta, and nothing is promoted until the user presses Promote to Stable",
         &[acts("release.promote")],
         "none",
         true,

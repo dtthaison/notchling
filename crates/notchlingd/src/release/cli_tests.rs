@@ -44,7 +44,10 @@ fn status_cut_promote_and_the_switch_map_to_their_ops() {
         op("cut --version 2.1.0 --project octo/hello"),
         ops::RELEASE_CUT
     );
-    assert_eq!(op("promote --version 2.1.0"), ops::RELEASE_PROMOTE);
+    assert_eq!(
+        op("promote --version 2.1.0 --beta 1 --project octo/hello"),
+        ops::RELEASE_PROMOTE
+    );
     assert_eq!(op("switch on"), ops::RELEASE_SWITCH_ON);
     assert_eq!(op("switch off"), ops::RELEASE_SWITCH_OFF);
     assert!(parse(&words("cut --version 2.1.0")).is_err());
@@ -53,29 +56,55 @@ fn status_cut_promote_and_the_switch_map_to_their_ops() {
 }
 
 #[test]
-fn smoke_run_asks_the_smoke_run_op_for_m1_by_default() {
-    let parsed = parse(&words("smoke run --version 2.1.0")).unwrap();
+fn smoke_run_names_no_machine_by_default_and_needs_a_project() {
+    assert!(parse(&words("smoke run --version 2.1.0")).is_err());
+    let parsed = parse(&words(
+        "smoke run --version 2.1.0 --project octo/hello --beta 2",
+    ))
+    .unwrap();
     assert_eq!(
         parsed.action,
         Action::SmokeRun {
             version: "2.1.0".to_string(),
-            machine: "m1".to_string()
+            machine: None
         }
     );
     let (op, body) = request(&parsed);
     assert_eq!(op, ops::RELEASE_SMOKE_RUN);
     assert_eq!(body["version"], "2.1.0");
-    assert_eq!(body["machine"], "m1");
+    assert_eq!(body["beta"], 2);
+    assert!(body.get("machine").is_none());
 }
 
 #[test]
 fn smoke_run_takes_a_machine() {
-    let parsed = parse(&words("smoke run --version 2.1.0 --machine linux-1 --json")).unwrap();
+    let parsed = parse(&words(
+        "smoke run --version 2.1.0 --project octo/hello --machine linux-1 --json",
+    ))
+    .unwrap();
     assert_eq!(
         parsed.action,
         Action::SmokeRun {
             version: "2.1.0".to_string(),
-            machine: "linux-1".to_string()
+            machine: Some("linux-1".to_string())
         }
     );
+}
+
+#[test]
+fn promote_needs_the_beta_number_and_the_project() {
+    assert!(parse(&words("promote --version 2.1.0 --project octo/hello")).is_err());
+    assert!(parse(&words("promote --version 2.1.0 --beta 2")).is_err());
+    assert!(parse(&words(
+        "promote --version 2.1.0 --beta x --project octo/hello"
+    ))
+    .is_err());
+    let parsed = parse(&words(
+        "promote --version 2.1.0 --beta 2 --project octo/hello",
+    ))
+    .unwrap();
+    let (op, body) = request(&parsed);
+    assert_eq!(op, ops::RELEASE_PROMOTE);
+    assert_eq!(body["beta"], 2);
+    assert_eq!(body["project"], "octo/hello");
 }

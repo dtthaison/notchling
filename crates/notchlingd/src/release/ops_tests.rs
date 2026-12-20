@@ -5,9 +5,10 @@ use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use crate::release_ops::{
-    beta_argv, smoke_command, stable_argv, Cards, Cut, Fan, ProcessRunner, ReleaseOps, Runner,
-    Smoker, NO_FEED,
+    beta_argv, smoke_command, stable_argv, Cards, Cut, Fan, Parts, ProcessRunner, ReleaseOps,
+    Runner, SmokeRun, Smoker, NO_FEED, NO_RUNNER,
 };
+use notchling_engine::delivery::release_config::Release;
 use notchling_engine::inbox::{ActionId, Item};
 use notchling_local_api::{ops, ApiError, Caller, Tier};
 use serde_json::{json, Value};
@@ -20,15 +21,53 @@ struct FakeRunner {
 }
 
 impl Runner for FakeRunner {
-    fn cut_beta(&self, version: &str) -> Result<String, String> {
+    fn cut_beta(&self, release: &Release, version: &str) -> Result<String, String> {
+        assert_eq!(release.repo.as_deref(), Some("/srv/notchling"));
         self.cut.lock().unwrap().push(version.to_string());
         Ok("opened".to_string())
     }
 
-    fn promote(&self, version: &str) -> Result<String, String> {
+    fn promote(&self, _release: &Release, version: &str, beta: u32) -> Result<String, String> {
+        assert_eq!(beta, 1);
         self.promoted.lock().unwrap().push(version.to_string());
         Ok("promoted".to_string())
     }
+}
+
+fn release() -> Release {
+    let mut release = Release {
+        repo: Some("/srv/notchling".into()),
+        python: Some("/usr/bin/python3".into()),
+        smoke_machine: Some("m1".into()),
+        ..Release::default()
+    };
+    for (machine, root) in [("m1", "/Users/ci"), ("linux-1", "/home/ci")] {
+        release
+            .bundles
+            .insert(machine.into(), format!("{root}/build/Notchling.app"));
+        release
+            .checkouts
+            .insert(machine.into(), format!("{root}/notchling"));
+    }
+    release
+}
+
+fn make(
+    data: std::path::PathBuf,
+    runner: Arc<dyn Runner>,
+    cards: Arc<dyn Cards>,
+    smoker: Arc<dyn Smoker>,
+) -> Arc<ReleaseOps> {
+    ReleaseOps::new(
+        data,
+        Parts {
+            runner,
+            cards,
+            smoker,
+            configs: Arc::new(|_| Some(release())),
+        },
+        Arc::new(|| 5_000_000),
+    )
 }
 
 #[derive(Default)]
@@ -45,15 +84,22 @@ impl Cards for FakeCards {
 #[derive(Default)]
 struct FakeSmoker {
     started: Mutex<Vec<(String, String)>>,
+    runs: Mutex<Vec<SmokeRun>>,
+    exit: Mutex<Option<i64>>,
 }
 
 impl Smoker for FakeSmoker {
-    fn start(&self, _caller: &Caller, machine: &str, version: &str) -> Result<Value, ApiError> {
+    fn start(&self, _caller: &Caller, run: &SmokeRun) -> Result<Value, ApiError> {
         self.started
             .lock()
             .unwrap()
-            .push((machine.to_string(), version.to_string()));
+            .push((run.machine.clone(), run.version.clone()));
+        self.runs.lock().unwrap().push(run.clone());
         Ok(json!({"job": "j-1", "state": "running"}))
+    }
+
+    fn job_exit(&self, _caller: &Caller, _job: &str) -> Option<i64> {
+        *self.exit.lock().unwrap()
     }
 }
 
@@ -70,12 +116,11 @@ fn rig(name: &str) -> Rig {
     let runner = Arc::new(FakeRunner::default());
     let cards = Arc::new(FakeCards::default());
     let smoker = Arc::new(FakeSmoker::default());
-    let ops = ReleaseOps::new(
+    let ops = make(
         tmp.path("data"),
         runner.clone(),
         cards.clone(),
         smoker.clone(),
-        Arc::new(|| 5_000_000),
     );
     Rig {
         ops,
@@ -92,6 +137,9 @@ fn call(rig: &Rig, op: &str, args: Value) -> Result<Value, ApiError> {
 
 fn record(rig: &Rig, version: &str, result: &str, build: &str, project: Option<&str>) -> Value {
     let mut args = json!({"version": version, "result": result, "machine": "m1", "build": build});
+    if build == "beta" {
+        args["beta"] = json!(1);
+    }
     if let Some(project) = project {
         args["project"] = json!(project);
     }
@@ -124,10 +172,20 @@ fn a_smoke_record_is_kept_and_read_back() {
     let reply = record(&rig, "2.1.0", "pass", "beta", None);
     assert_eq!(reply["recorded"]["result"], "pass");
     assert_eq!(reply["recorded"]["at"], 5000);
-    let status = call(&rig, ops::RELEASE_SMOKE_STATUS, json!({"version": "2.1.0"})).unwrap();
+    let status = call(
+        &rig,
+        ops::RELEASE_SMOKE_STATUS,
+        json!({"version": "2.1.0", "beta": 1}),
+    )
+    .unwrap();
     assert_eq!(status["records"].as_array().unwrap().len(), 1);
     assert_eq!(status["canPromote"], true);
-    let other = call(&rig, ops::RELEASE_SMOKE_STATUS, json!({"version": "2.2.0"})).unwrap();
+    let other = call(
+        &rig,
+        ops::RELEASE_SMOKE_STATUS,
+        json!({"version": "2.2.0", "beta": 1}),
+    )
+    .unwrap();
     assert_eq!(other["canPromote"], false);
     assert_eq!(other["why"], "no_smoke_record");
 }
@@ -153,17 +211,37 @@ fn a_bad_record_is_refused() {
 fn promotion_is_refused_without_a_passing_beta_smoke_record() {
     let rig = rig("release-promote");
     call(&rig, ops::RELEASE_SWITCH_ON, json!({})).unwrap();
-    let none = call(&rig, ops::RELEASE_PROMOTE, json!({"version": "2.1.0"})).unwrap_err();
+    let none = call(
+        &rig,
+        ops::RELEASE_PROMOTE,
+        json!({"version": "2.1.0", "project": "octo/hello", "beta": 1}),
+    )
+    .unwrap_err();
     assert_eq!(reason(&none), Some("no_smoke_record"));
     record(&rig, "2.1.0", "pass", "main", None);
-    let main_only = call(&rig, ops::RELEASE_PROMOTE, json!({"version": "2.1.0"})).unwrap_err();
+    let main_only = call(
+        &rig,
+        ops::RELEASE_PROMOTE,
+        json!({"version": "2.1.0", "project": "octo/hello", "beta": 1}),
+    )
+    .unwrap_err();
     assert_eq!(reason(&main_only), Some("no_smoke_record"));
     record(&rig, "2.1.0", "fail", "beta", None);
-    let failed = call(&rig, ops::RELEASE_PROMOTE, json!({"version": "2.1.0"})).unwrap_err();
+    let failed = call(
+        &rig,
+        ops::RELEASE_PROMOTE,
+        json!({"version": "2.1.0", "project": "octo/hello", "beta": 1}),
+    )
+    .unwrap_err();
     assert_eq!(reason(&failed), Some("smoke_failed"));
     assert!(rig.runner.promoted.lock().unwrap().is_empty());
     record(&rig, "2.1.0", "pass", "beta", None);
-    let done = call(&rig, ops::RELEASE_PROMOTE, json!({"version": "2.1.0"})).unwrap();
+    let done = call(
+        &rig,
+        ops::RELEASE_PROMOTE,
+        json!({"version": "2.1.0", "project": "octo/hello", "beta": 1}),
+    )
+    .unwrap();
     assert_eq!(done["promoted"], true);
     assert_eq!(
         *rig.runner.promoted.lock().unwrap(),
@@ -189,7 +267,12 @@ fn an_agent_cannot_record_a_passing_smoke_run_by_hand() {
         .call(&agent(), ops::RELEASE_SMOKE_RECORD, &args)
         .unwrap_err();
     assert_eq!(reason(&refused), Some("needs_person"));
-    let status = call(&rig, ops::RELEASE_SMOKE_STATUS, json!({"version": "2.1.0"})).unwrap();
+    let status = call(
+        &rig,
+        ops::RELEASE_SMOKE_STATUS,
+        json!({"version": "2.1.0", "beta": 1}),
+    )
+    .unwrap();
     assert_eq!(status["canPromote"], false);
     let fail = json!({"version": "2.1.0", "result": "fail", "machine": "m1", "build": "beta"});
     assert!(rig
@@ -204,13 +287,21 @@ fn an_agent_promote_asks_on_a_card_and_promotes_only_when_the_user_presses_it() 
     call(&rig, ops::RELEASE_SWITCH_ON, json!({})).unwrap();
     let none = rig
         .ops
-        .call(&agent(), ops::RELEASE_PROMOTE, &json!({"version": "2.1.0"}))
+        .call(
+            &agent(),
+            ops::RELEASE_PROMOTE,
+            &json!({"version": "2.1.0", "project": "octo/hello", "beta": 1}),
+        )
         .unwrap_err();
     assert_eq!(reason(&none), Some("no_smoke_record"));
     record(&rig, "2.1.0", "pass", "beta", None);
     let asked = rig
         .ops
-        .call(&agent(), ops::RELEASE_PROMOTE, &json!({"version": "2.1.0"}))
+        .call(
+            &agent(),
+            ops::RELEASE_PROMOTE,
+            &json!({"version": "2.1.0", "project": "octo/hello", "beta": 1}),
+        )
         .unwrap();
     assert_eq!(asked["asked"], true);
     assert!(rig.runner.promoted.lock().unwrap().is_empty());
@@ -234,7 +325,12 @@ fn cut_and_promote_need_the_release_switch() {
     )
     .unwrap_err();
     assert_eq!(reason(&cut), Some("switch_off"));
-    let promote = call(&rig, ops::RELEASE_PROMOTE, json!({"version": "2.1.0"})).unwrap_err();
+    let promote = call(
+        &rig,
+        ops::RELEASE_PROMOTE,
+        json!({"version": "2.1.0", "project": "octo/hello", "beta": 1}),
+    )
+    .unwrap_err();
     assert_eq!(reason(&promote), Some("switch_off"));
     assert!(rig.cards.offered.lock().unwrap().is_empty());
     assert!(rig.runner.cut.lock().unwrap().is_empty());
@@ -321,12 +417,11 @@ fn the_card_goes_into_the_inbox_and_pressing_it_cuts() {
     let tmp = TempDir::new("release-inbox");
     let inbox = InboxOps::new(tmp.path("inbox"), Arc::new(FakeRoom::default()));
     let runner = Arc::new(FakeRunner::default());
-    let release = ReleaseOps::new(
+    let release = make(
         tmp.path("data"),
         runner.clone(),
         crate::release_ops::InboxCards::new(inbox.clone()),
         Arc::new(FakeSmoker::default()),
-        Arc::new(|| 5_000_000),
     );
     release
         .call(&app_caller(), ops::RELEASE_SWITCH_ON, &json!({}))
@@ -365,42 +460,58 @@ fn the_beta_cut_runs_the_beta_channel_and_promotion_the_stable_one() {
         ]
     );
     assert_eq!(
-        stable_argv("2.1.0", "feeds/appcast.xml"),
+        stable_argv("2.1.0", "feeds/appcast.xml", 3),
         [
             "tools/release/release.py",
             "2.1.0",
             "--channel",
             "stable",
             "--feed",
-            "feeds/appcast.xml"
+            "feeds/appcast.xml",
+            "--beta",
+            "3"
         ]
     );
-    let runner = ProcessRunner::new(std::path::PathBuf::from("."), None);
-    assert_eq!(runner.promote("2.1.0").unwrap_err(), NO_FEED);
+    let runner = ProcessRunner::new(None);
+    assert_eq!(runner.promote(&release(), "2.1.0", 1).unwrap_err(), NO_FEED);
+    let feed = ProcessRunner::new(Some(std::path::PathBuf::from("feeds/appcast.xml")));
+    assert_eq!(
+        feed.cut_beta(&Release::default(), "2.1.0").unwrap_err(),
+        NO_RUNNER
+    );
 }
 
 #[test]
-fn smoke_run_starts_the_fixed_script_on_m1_unless_told_a_machine() {
+fn smoke_run_sends_the_target_machines_own_paths_and_needs_a_project() {
     let rig = rig("release-smoke-run");
-    assert_eq!(smoke_command("2.1.0"), "sh tools/release/smoke.sh 2.1.0");
-    let reply = call(&rig, ops::RELEASE_SMOKE_RUN, json!({"version": "2.1.0"})).unwrap();
+    assert_eq!(
+        smoke_command("2.1.0", "/Users/ci/build/Notchling.app"),
+        "sh tools/release/smoke.sh 2.1.0 '/Users/ci/build/Notchling.app'"
+    );
+    let reply = call(
+        &rig,
+        ops::RELEASE_SMOKE_RUN,
+        json!({"version": "2.1.0", "project": "octo/hello"}),
+    )
+    .unwrap();
     assert_eq!(reply["job"], "j-1");
     call(
         &rig,
         ops::RELEASE_SMOKE_RUN,
-        json!({"version": "2.1.0", "machine": "linux-1"}),
+        json!({"version": "2.1.0", "project": "octo/hello", "machine": "linux-1"}),
     )
     .unwrap();
-    assert_eq!(
-        *rig.smoker.started.lock().unwrap(),
-        vec![
-            ("m1".to_string(), "2.1.0".to_string()),
-            ("linux-1".to_string(), "2.1.0".to_string())
-        ]
-    );
+    let runs = rig.smoker.runs.lock().unwrap().clone();
+    assert_eq!(runs[0].machine, "m1");
+    assert_eq!(runs[0].bundle, "/Users/ci/build/Notchling.app");
+    assert_eq!(runs[0].cwd, "/Users/ci/notchling");
+    assert_eq!(runs[1].bundle, "/home/ci/build/Notchling.app");
+    assert_eq!(runs[1].cwd, "/home/ci/notchling");
     for bad in [
-        json!({"version": "2.1"}),
-        json!({"version": "2.1.0", "machine": "a b"}),
+        json!({"version": "2.1", "project": "octo/hello"}),
+        json!({"version": "2.1.0", "project": "octo/hello", "machine": "a b"}),
+        json!({"version": "2.1.0", "project": "octo/hello", "machine": "m9"}),
+        json!({"version": "2.1.0"}),
         json!({}),
     ] {
         assert!(call(&rig, ops::RELEASE_SMOKE_RUN, bad).is_err());
@@ -409,16 +520,77 @@ fn smoke_run_starts_the_fixed_script_on_m1_unless_told_a_machine() {
 }
 
 #[test]
+fn an_agent_records_a_pass_only_for_a_smoke_job_notchling_started_that_exited_zero() {
+    let rig = rig("release-smoke-job");
+    let pass = |job: &str| json!({"version": "2.1.0", "result": "pass", "machine": "m1", "build": "beta", "beta": 1, "job": job});
+    let unknown = rig
+        .ops
+        .call(&agent(), ops::RELEASE_SMOKE_RECORD, &pass("j-1"))
+        .unwrap_err();
+    assert_eq!(reason(&unknown), Some("needs_person"));
+    call(
+        &rig,
+        ops::RELEASE_SMOKE_RUN,
+        json!({"version": "2.1.0", "project": "octo/hello", "beta": 1}),
+    )
+    .unwrap();
+    *rig.smoker.exit.lock().unwrap() = Some(1);
+    let failed = rig
+        .ops
+        .call(&agent(), ops::RELEASE_SMOKE_RECORD, &pass("j-1"))
+        .unwrap_err();
+    assert_eq!(reason(&failed), Some("needs_person"));
+    *rig.smoker.exit.lock().unwrap() = None;
+    assert!(rig
+        .ops
+        .call(&agent(), ops::RELEASE_SMOKE_RECORD, &pass("j-1"))
+        .is_err());
+    *rig.smoker.exit.lock().unwrap() = Some(0);
+    let kept = rig
+        .ops
+        .call(&agent(), ops::RELEASE_SMOKE_RECORD, &pass("j-1"))
+        .unwrap();
+    assert_eq!(kept["recorded"]["job"], "j-1");
+    assert_eq!(kept["recorded"]["beta"], 1);
+    assert_eq!(kept["recorded"]["project"], "octo/hello");
+    assert!(rig
+        .ops
+        .call(&agent(), ops::RELEASE_SMOKE_RECORD, &pass("j-1"))
+        .is_err());
+}
+
+#[test]
+fn promotion_needs_a_pass_for_that_exact_beta() {
+    let rig = rig("release-promote-beta");
+    call(&rig, ops::RELEASE_SWITCH_ON, json!({})).unwrap();
+    record(&rig, "2.1.0", "pass", "beta", None);
+    let other = call(
+        &rig,
+        ops::RELEASE_PROMOTE,
+        json!({"version": "2.1.0", "project": "octo/hello", "beta": 2}),
+    )
+    .unwrap_err();
+    assert_eq!(reason(&other), Some("no_smoke_record"));
+    let no_beta = call(
+        &rig,
+        ops::RELEASE_PROMOTE,
+        json!({"version": "2.1.0", "project": "octo/hello"}),
+    )
+    .unwrap_err();
+    assert_eq!(reason(&no_beta), Some("bad_value"));
+    assert!(rig.runner.promoted.lock().unwrap().is_empty());
+}
+
+#[test]
 fn a_landing_survives_a_restart_and_is_offered_once() {
     let rig = rig("release-restart");
     call(&rig, ops::RELEASE_SWITCH_ON, json!({})).unwrap();
     rig.ops.landed("Octo/Hello", &[3], "0123456789abcdef");
-    let again = ReleaseOps::new(
+    let again = make(
         rig._tmp.path("data"),
         rig.runner.clone(),
         rig.cards.clone(),
         rig.smoker.clone(),
-        Arc::new(|| 6_000_000),
     );
     again
         .call(&app_caller(), ops::RELEASE_SWITCH_ON, &json!({}))

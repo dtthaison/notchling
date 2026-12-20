@@ -5,9 +5,16 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
 
-pub const USAGE: &str = "Usage: notchling release smoke record --version <X.Y.Z> --result <pass|fail> --machine <name> [--build <beta|main>] [--project <owner/repo>] [--json] [--socket <path>]\n       notchling release smoke status [--version <X.Y.Z>] [--json] [--socket <path>]\n       notchling release smoke run --version <X.Y.Z> [--machine <name>] [--json] [--socket <path>]\n       notchling release cut --version <X.Y.Z> --project <owner/repo> [--json] [--socket <path>]\n       notchling release promote --version <X.Y.Z> [--json] [--socket <path>]\n       notchling release switch on|off [--json] [--socket <path>]\n       smoke record keeps what a smoke run found; smoke status lists the records and says whether a version may be promoted; smoke run starts tools/release/smoke.sh on a machine (m1 by default) as a job, and the user says yes on its card; cut puts a card in front of the user to cut a Beta, and needs the release switch; promote moves a Beta to Stable and is refused without a passing smoke record for that version on the Beta build; switch off turns the release switch off, which any agent may do; only the user turns it on";
-pub const OWN: [&str; 5] = ["--version", "--result", "--machine", "--build", "--project"];
-pub const SMOKE_MACHINE: &str = "m1";
+pub const USAGE: &str = "Usage: notchling release smoke record --version <X.Y.Z> --result <pass|fail> --machine <name> [--build <beta|main>] [--beta <N>] [--job <id>] [--project <owner/repo>] [--json] [--socket <path>]\n       notchling release smoke status [--version <X.Y.Z>] [--beta <N>] [--json] [--socket <path>]\n       notchling release smoke run --version <X.Y.Z> --project <owner/repo> [--beta <N>] [--machine <name>] [--json] [--socket <path>]\n       notchling release cut --version <X.Y.Z> --project <owner/repo> [--json] [--socket <path>]\n       notchling release promote --version <X.Y.Z> --beta <N> --project <owner/repo> [--json] [--socket <path>]\n       notchling release switch on|off [--json] [--socket <path>]\n       smoke record keeps what a smoke run found; smoke status lists the records and says whether a version may be promoted; smoke run starts tools/release/smoke.sh on a machine (release.smokeMachine by default) on the bundle path release.bundles names for it, as a job the user says yes to on its card, and an agent records its pass with --job; cut puts a card in front of the user to cut a Beta, and needs the release switch; promote asks the user on a card to move that exact Beta to Stable, and is refused without a passing smoke record for that Beta; switch off turns the release switch off, which any agent may do; only the user turns it on";
+pub const OWN: [&str; 7] = [
+    "--version",
+    "--result",
+    "--machine",
+    "--build",
+    "--project",
+    "--beta",
+    "--job",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -22,7 +29,7 @@ pub enum Action {
     },
     SmokeRun {
         version: String,
-        machine: String,
+        machine: Option<String>,
     },
     Cut {
         version: String,
@@ -38,6 +45,8 @@ pub enum Action {
 pub struct Args {
     pub action: Action,
     pub project: Option<String>,
+    pub beta: Option<u32>,
+    pub job: Option<String>,
     pub json: bool,
     pub socket: Option<PathBuf>,
 }
@@ -59,7 +68,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         },
         ["smoke", "run"] => Action::SmokeRun {
             version: need("version")?,
-            machine: one("machine").unwrap_or_else(|| SMOKE_MACHINE.to_string()),
+            machine: one("machine"),
         },
         ["cut"] => Action::Cut {
             version: need("version")?,
@@ -72,12 +81,31 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         _ => return Err(USAGE.to_string()),
     };
     let project = one("project");
-    if matches!(action, Action::Cut { .. }) && project.is_none() {
+    let needs_project = matches!(
+        action,
+        Action::Cut { .. } | Action::SmokeRun { .. } | Action::Promote { .. }
+    );
+    if needs_project && project.is_none() {
         return Err(format!("--project is needed.\n{USAGE}"));
     }
+    let beta = match one("beta") {
+        Some(word) => Some(
+            word.parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| format!("--beta is a number like 2.\n{USAGE}"))?,
+        ),
+        None => None,
+    };
+    if matches!(action, Action::Promote { .. }) && beta.is_none() {
+        return Err(format!("--beta is needed.\n{USAGE}"));
+    }
+    let job = one("job");
     Ok(Args {
         action,
         project,
+        beta,
+        job,
         json: scanned.json,
         socket: scanned.socket,
     })
@@ -87,6 +115,12 @@ pub fn request(args: &Args) -> (&'static str, Value) {
     let mut body = json!({});
     if let Some(project) = &args.project {
         body["project"] = json!(project);
+    }
+    if let Some(beta) = args.beta {
+        body["beta"] = json!(beta);
+    }
+    if let Some(job) = &args.job {
+        body["job"] = json!(job);
     }
     match &args.action {
         Action::SmokeRecord {
@@ -111,7 +145,9 @@ pub fn request(args: &Args) -> (&'static str, Value) {
         }
         Action::SmokeRun { version, machine } => {
             body["version"] = json!(version);
-            body["machine"] = json!(machine);
+            if let Some(machine) = machine {
+                body["machine"] = json!(machine);
+            }
             (ops::RELEASE_SMOKE_RUN, body)
         }
         Action::Cut { version } => {
@@ -178,11 +214,20 @@ pub fn shown(args: &Args, reply: &Value) -> String {
             }
             lines.join("\n")
         }
-        Action::SmokeRun { version, machine } => {
-            format!("Asked the user to run the smoke script for {version} on {machine}.")
+        Action::SmokeRun { version, .. } => {
+            format!(
+                "Asked the user to run the smoke script for {version}; the job is {}.",
+                reply["job"].as_str().unwrap_or("not started")
+            )
         }
         Action::Cut { version } => format!("Asked the user to cut Beta {version}."),
-        Action::Promote { version } => format!("Promoted {version} to Stable."),
+        Action::Promote { version } => {
+            if reply["asked"].as_bool() == Some(true) {
+                format!("Asked the user on a card to promote {version} to Stable.")
+            } else {
+                format!("Promoted {version} to Stable.")
+            }
+        }
         Action::SwitchOn => "The release switch is on.".to_string(),
         Action::SwitchOff => "The release switch is off.".to_string(),
     }

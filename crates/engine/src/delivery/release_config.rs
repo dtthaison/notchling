@@ -13,6 +13,8 @@ pub struct Release {
     pub smoke_machine: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub bundles: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub checkouts: BTreeMap<String, String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -23,11 +25,16 @@ impl Release {
             && self.python.is_none()
             && self.smoke_machine.is_none()
             && self.bundles.is_empty()
+            && self.checkouts.is_empty()
             && self.extra.is_empty()
     }
 
     pub fn bundle_on(&self, machine: &str) -> Option<&str> {
         self.bundles.get(machine).map(String::as_str)
+    }
+
+    pub fn checkout_on(&self, machine: &str) -> Option<&str> {
+        self.checkouts.get(machine).map(String::as_str)
     }
 }
 
@@ -94,6 +101,7 @@ pub fn validate(
     if release
         .bundles
         .iter()
+        .chain(release.checkouts.iter())
         .any(|(m, p)| !machine_ok(m) || !absolute_ok(p))
     {
         return Err((

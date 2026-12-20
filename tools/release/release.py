@@ -2,7 +2,7 @@
 """Starts a release of the Rust app: tools/release/release.py 2.0.0
 
     release.py <X.Y.Z> [--dry-run] [--base origin/main] [--date YYYY-MM-DD] [--push] [--open-pr]
-               [--no-fetch] [--repo .] [--channel beta|stable] [--feed appcast.xml]
+               [--no-fetch] [--repo .] [--channel beta|stable] [--feed appcast.xml] [--beta N]
 
 Makes branch release/<version> from the base with `[workspace.package] version` in Cargo.toml and the
 matching version of each path package in Cargo.lock set to <version>, changes/*.md folded into CHANGELOG.md
@@ -294,7 +294,7 @@ def start(args) -> int:
     return 0
 
 
-def latest_beta(repo: Path, version: str) -> Optional[Tuple[str, int]]:
+def latest_beta(repo: Path, version: str) -> Optional[Tuple[str, int, int]]:
     out = git(repo, "tag", "--list", f"v{version}-beta.*")
     found = []
     for tag in out.split():
@@ -303,8 +303,8 @@ def latest_beta(repo: Path, version: str) -> Optional[Tuple[str, int]]:
             found.append((parsed[3], tag, versions.build_number(parsed)))
     if not found:
         return None
-    _, tag, build = max(found)
-    return tag[1:], build
+    number, tag, build = max(found)
+    return tag[1:], build, number
 
 
 def promote_stable(args) -> int:
@@ -322,7 +322,9 @@ def promote_stable(args) -> int:
     beta = latest_beta(repo, version)
     if beta is None:
         raise ReleaseError(f"no published beta build of {version}: stable only promotes a beta build")
-    short, build = beta
+    short, build, number = beta
+    if args.beta is not None and args.beta != number:
+        raise ReleaseError(f"the newest beta of {version} is beta {number}, not beta {args.beta}")
     argv = ["promote", "--feed", args.feed, "--version", str(build), "--short", version,
             "--expect-short", short, "--pub-date", "now"]
     if args.dry_run:
@@ -348,6 +350,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--channel", choices=("beta", "stable"), default="beta",
                     help="beta makes the release branch; stable promotes a published beta build in --feed")
     ap.add_argument("--feed", help="the appcast.xml to promote in, for --channel stable")
+    ap.add_argument("--beta", type=int, help="for --channel stable: promote only if the newest beta is this one")
     args = ap.parse_args(argv)
     try:
         return promote_stable(args) if args.channel == "stable" else start(args)

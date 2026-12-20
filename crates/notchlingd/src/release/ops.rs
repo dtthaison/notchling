@@ -3,15 +3,21 @@ use crate::inbox_ops::{InboxOps, Responder};
 use crate::op_group::OpGroup;
 use crate::setup_cards::forbidden;
 use crate::switches::SwitchFlag;
+use notchling_engine::delivery::release_config::Release;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_engine::release::landed;
 use notchling_engine::release::smoke::{self, Build, Outcome, Record, Refusal};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_locale as t;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub const NAME: &str = "release";
 pub const OFF: &str =
@@ -19,31 +25,42 @@ pub const OFF: &str =
 pub const NO_FEED: &str =
     "promotion to Stable needs the appcast feed: set NOTCHLING_RELEASE_FEED to its appcast.xml";
 pub const SMOKE_SCRIPT: &str = "tools/release/smoke.sh";
-pub const SMOKE_MACHINE: &str = "m1";
 pub const ID_PREFIX: &str = "release:cut:";
 const SCRIPT: &str = "tools/release/release.py";
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub type Cut = Arc<dyn Fn() -> bool + Send + Sync>;
 
+pub type Configs = Arc<dyn Fn(&str) -> Option<Release> + Send + Sync>;
+
 pub trait Runner: Send + Sync {
-    fn cut_beta(&self, version: &str) -> Result<String, String>;
-    fn promote(&self, version: &str) -> Result<String, String>;
+    fn cut_beta(&self, release: &Release, version: &str) -> Result<String, String>;
+    fn promote(&self, release: &Release, version: &str, beta: u32) -> Result<String, String>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SmokeRun {
+    pub machine: String,
+    pub cwd: String,
+    pub bundle: String,
+    pub version: String,
 }
 
 pub trait Smoker: Send + Sync {
-    fn start(&self, caller: &Caller, machine: &str, version: &str) -> Result<Value, ApiError>;
+    fn start(&self, caller: &Caller, run: &SmokeRun) -> Result<Value, ApiError>;
+    fn job_exit(&self, caller: &Caller, job: &str) -> Option<i64>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Pending {
+    version: String,
+    machine: String,
+    project: String,
+    beta: Option<u32>,
 }
 
 pub trait Cards: Send + Sync {
     fn offer(&self, item: Item, cut: Cut);
-}
-
-pub fn release_root() -> PathBuf {
-    std::env::var_os("NOTCHLING_RELEASE_REPO")
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_default()
 }
 
 pub fn release_feed() -> Option<PathBuf> {
@@ -53,19 +70,24 @@ pub fn release_feed() -> Option<PathBuf> {
 }
 
 pub struct ProcessRunner {
-    root: PathBuf,
     feed: Option<PathBuf>,
 }
 
+pub const NO_RUNNER: &str =
+    "the project's .notchling/delivery.json names no release.repo and release.python";
+
 impl ProcessRunner {
-    pub fn new(root: PathBuf, feed: Option<PathBuf>) -> ProcessRunner {
-        ProcessRunner { root, feed }
+    pub fn new(feed: Option<PathBuf>) -> ProcessRunner {
+        ProcessRunner { feed }
     }
 
-    fn run(&self, argv: Vec<String>) -> Result<String, String> {
-        let out = Command::new("python3")
+    fn run(&self, release: &Release, argv: Vec<String>) -> Result<String, String> {
+        let (Some(repo), Some(python)) = (&release.repo, &release.python) else {
+            return Err(NO_RUNNER.to_string());
+        };
+        let out = Command::new(python)
             .args(argv)
-            .current_dir(&self.root)
+            .current_dir(repo)
             .output()
             .map_err(|e| format!("release.py can't start: {e}"))?;
         if out.status.success() {
@@ -76,48 +98,72 @@ impl ProcessRunner {
     }
 }
 
-pub fn stable_argv(version: &str, feed: &str) -> Vec<String> {
-    [SCRIPT, version, "--channel", "stable", "--feed", feed]
-        .iter()
-        .map(|part| part.to_string())
-        .collect()
+pub fn stable_argv(version: &str, feed: &str, beta: u32) -> Vec<String> {
+    let beta = beta.to_string();
+    [
+        SCRIPT,
+        version,
+        "--channel",
+        "stable",
+        "--feed",
+        feed,
+        "--beta",
+        &beta,
+    ]
+    .iter()
+    .map(|part| part.to_string())
+    .collect()
 }
 
-pub fn smoke_command(version: &str) -> String {
-    format!("sh {SMOKE_SCRIPT} {version}")
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+pub fn smoke_command(version: &str, bundle: &str) -> String {
+    format!("sh {SMOKE_SCRIPT} {version} {}", quoted(bundle))
 }
 
 pub struct DispatchSmoker {
     dispatch: Arc<crate::cluster_dispatch::DispatchOps>,
-    root: PathBuf,
     now: Clock,
 }
 
 impl DispatchSmoker {
     pub fn new(
         dispatch: Arc<crate::cluster_dispatch::DispatchOps>,
-        root: PathBuf,
         now: Clock,
     ) -> Arc<DispatchSmoker> {
-        Arc::new(DispatchSmoker {
-            dispatch,
-            root,
-            now,
-        })
+        Arc::new(DispatchSmoker { dispatch, now })
     }
 }
 
+pub fn exit_of(reply: &Value) -> Option<i64> {
+    let job = reply.get("job").filter(|j| j.is_object()).unwrap_or(reply);
+    (job.get("state").and_then(Value::as_str) == Some("done"))
+        .then(|| job.get("exit").and_then(Value::as_i64))
+        .flatten()
+}
+
 impl Smoker for DispatchSmoker {
-    fn start(&self, caller: &Caller, machine: &str, version: &str) -> Result<Value, ApiError> {
+    fn start(&self, caller: &Caller, run: &SmokeRun) -> Result<Value, ApiError> {
+        let version = &run.version;
         let body = json!({
-            "machine": machine,
+            "machine": run.machine,
             "tool": "shell",
-            "cwd": self.root.to_string_lossy(),
+            "cwd": run.cwd,
             "key": format!("smoke-{version}-{}", (self.now)()),
-            "command": smoke_command(version),
+            "command": smoke_command(version, &run.bundle),
             "consent": {"reason": format!("Smoke run for Notchling {version}")},
         });
         self.dispatch.call(caller, ops::CLUSTER_DISPATCH, &body)
+    }
+
+    fn job_exit(&self, caller: &Caller, job: &str) -> Option<i64> {
+        let reply = self
+            .dispatch
+            .call(caller, ops::JOBS_GET, &json!({"job": job}))
+            .ok()?;
+        exit_of(&reply)
     }
 }
 
@@ -129,13 +175,13 @@ pub fn beta_argv(version: &str) -> Vec<String> {
 }
 
 impl Runner for ProcessRunner {
-    fn cut_beta(&self, version: &str) -> Result<String, String> {
-        self.run(beta_argv(version))
+    fn cut_beta(&self, release: &Release, version: &str) -> Result<String, String> {
+        self.run(release, beta_argv(version))
     }
 
-    fn promote(&self, version: &str) -> Result<String, String> {
+    fn promote(&self, release: &Release, version: &str, beta: u32) -> Result<String, String> {
         let feed = self.feed.as_ref().ok_or_else(|| NO_FEED.to_string())?;
-        self.run(stable_argv(version, &feed.to_string_lossy()))
+        self.run(release, stable_argv(version, &feed.to_string_lossy(), beta))
     }
 }
 
@@ -208,6 +254,8 @@ pub struct ReleaseOps {
     runner: Arc<dyn Runner>,
     cards: Arc<dyn Cards>,
     smoker: Arc<dyn Smoker>,
+    configs: Configs,
+    pending: Mutex<BTreeMap<String, Pending>>,
     now: Clock,
 }
 
@@ -241,22 +289,55 @@ fn project_of(args: &Value) -> Result<String, ApiError> {
         .ok_or_else(|| bad("Say which project with --project owner/repo.", "bad_value"))
 }
 
+fn beta_of(args: &Value) -> Result<Option<u32>, ApiError> {
+    match args.get("beta") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .map(Some)
+            .ok_or_else(|| bad("--beta is the Beta build number, like 2.", "bad_value")),
+    }
+}
+
+fn need_beta(args: &Value) -> Result<u32, ApiError> {
+    beta_of(args)?.ok_or_else(|| {
+        bad(
+            "Say which Beta with --beta <N>, the N of vX.Y.Z-beta.N.",
+            "bad_value",
+        )
+    })
+}
+
+pub struct Parts {
+    pub runner: Arc<dyn Runner>,
+    pub cards: Arc<dyn Cards>,
+    pub smoker: Arc<dyn Smoker>,
+    pub configs: Configs,
+}
+
 impl ReleaseOps {
-    pub fn new(
-        data_dir: PathBuf,
-        runner: Arc<dyn Runner>,
-        cards: Arc<dyn Cards>,
-        smoker: Arc<dyn Smoker>,
-        now: Clock,
-    ) -> Arc<ReleaseOps> {
+    pub fn new(data_dir: PathBuf, parts: Parts, now: Clock) -> Arc<ReleaseOps> {
         Arc::new_cyclic(|me| ReleaseOps {
             me: me.clone(),
             data_dir,
             switch: SwitchFlag::off(NAME, OFF),
-            runner,
-            cards,
-            smoker,
+            runner: parts.runner,
+            cards: parts.cards,
+            smoker: parts.smoker,
+            configs: parts.configs,
+            pending: Mutex::new(BTreeMap::new()),
             now,
+        })
+    }
+
+    fn release_of(&self, project: &str) -> Result<Release, ApiError> {
+        (self.configs)(project).ok_or_else(|| {
+            bad(
+                &format!("{project} has no readable .notchling/delivery.json."),
+                "no_config",
+            )
         })
     }
 
@@ -264,19 +345,23 @@ impl ReleaseOps {
         &self.switch
     }
 
-    fn cutter(&self, version: &str) -> Cut {
+    fn cutter(&self, project: &str, version: &str) -> Cut {
         let me = self.me.clone();
+        let project = project.to_string();
         let version = version.to_string();
         Arc::new(move || {
-            me.upgrade()
-                .is_some_and(|ops| ops.switch.is_on() && ops.runner.cut_beta(&version).is_ok())
+            me.upgrade().is_some_and(|ops| {
+                ops.switch.is_on()
+                    && (ops.configs)(&project)
+                        .is_some_and(|release| ops.runner.cut_beta(&release, &version).is_ok())
+            })
         })
     }
 
     fn offer(&self, project: &str, version: &str, title: String, detail: String) -> String {
         let id = format!("{ID_PREFIX}{project}:{version}");
         let item = card(id.clone(), title, detail, (self.now)());
-        self.cards.offer(item, self.cutter(version));
+        self.cards.offer(item, self.cutter(project, version));
         id
     }
 
@@ -304,12 +389,11 @@ impl ReleaseOps {
         let result = text(args, "result")
             .and_then(Outcome::parse)
             .ok_or_else(|| bad("--result is pass or fail.", "bad_value"))?;
-        if result == Outcome::Pass && caller.tier != Tier::App {
-            return Err(forbidden(
-                t::delivery::release_pass_needs_person(),
-                "needs_person",
-            ));
-        }
+        let bound = if caller.tier != Tier::App && result == Outcome::Pass {
+            Some(self.bound_pass(caller, args, &version)?)
+        } else {
+            None
+        };
         let machine = text(args, "machine")
             .filter(|m| smoke::valid_machine(m))
             .ok_or_else(|| {
@@ -328,20 +412,46 @@ impl ReleaseOps {
             Some(_) => Some(project_of(args)?),
             None => None,
         };
-        let kept = smoke::record(
-            &self.data_dir,
-            Record {
-                version,
-                result,
-                machine: machine.to_string(),
-                build,
-                project,
-                at: ((self.now)() / 1000) as u64,
-            },
-        )
-        .map_err(ApiError::internal)?;
+        let mut row = Record {
+            version,
+            result,
+            machine: machine.to_string(),
+            build,
+            project,
+            beta: beta_of(args)?,
+            job: None,
+            at: ((self.now)() / 1000) as u64,
+        };
+        if let Some((job, pending)) = bound {
+            row.machine = pending.machine;
+            row.project = Some(pending.project);
+            row.beta = pending.beta;
+            row.build = if pending.beta.is_some() {
+                Build::Beta
+            } else {
+                Build::Main
+            };
+            row.job = Some(job);
+        }
+        let kept = smoke::record(&self.data_dir, row).map_err(ApiError::internal)?;
         let offered = self.smoke_recorded(&kept);
         Ok(json!({"recorded": kept, "offered": offered}))
+    }
+
+    fn bound_pass(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        version: &str,
+    ) -> Result<(String, Pending), ApiError> {
+        let refuse = || forbidden(t::delivery::release_pass_needs_person(), "needs_person");
+        let job = text(args, "job").ok_or_else(refuse)?;
+        let pending = lock(&self.pending).get(job).cloned().ok_or_else(refuse)?;
+        if pending.version != version || self.smoker.job_exit(caller, job) != Some(0) {
+            return Err(refuse());
+        }
+        lock(&self.pending).remove(job);
+        Ok((job.to_string(), pending))
     }
 
     fn status(&self, args: &Value) -> Result<Value, ApiError> {
@@ -352,8 +462,8 @@ impl ReleaseOps {
         let records =
             smoke::list(&self.data_dir, version.as_deref()).map_err(ApiError::internal)?;
         let mut reply = json!({"switchOn": self.switch.is_on(), "records": records});
-        if let Some(version) = version {
-            match smoke::promotion(&self.data_dir, &version) {
+        if let (Some(version), Some(beta)) = (version, beta_of(args)?) {
+            match smoke::promotion(&self.data_dir, &version, beta) {
                 Ok(_) => reply["canPromote"] = json!(true),
                 Err(why) => {
                     reply["canPromote"] = json!(false);
@@ -366,12 +476,46 @@ impl ReleaseOps {
 
     fn smoke_run(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let version = version_of(args)?;
+        let project = project_of(args)?;
+        let beta = beta_of(args)?;
+        let release = self.release_of(&project)?;
         let machine = match text(args, "machine") {
             Some(name) if smoke::valid_machine(name) => name.to_string(),
             Some(_) => return Err(bad("That is not a machine name.", "bad_value")),
-            None => SMOKE_MACHINE.to_string(),
+            None => release.smoke_machine.clone().ok_or_else(|| {
+                bad(
+                    "Say which machine with --machine, or set release.smokeMachine.",
+                    "bad_value",
+                )
+            })?,
         };
-        self.smoker.start(caller, &machine, &version)
+        let (Some(bundle), Some(cwd)) =
+            (release.bundle_on(&machine), release.checkout_on(&machine))
+        else {
+            return Err(bad(
+                &format!("release.bundles and release.checkouts name no path on {machine}."),
+                "no_path",
+            ));
+        };
+        let run = SmokeRun {
+            machine: machine.clone(),
+            cwd: cwd.to_string(),
+            bundle: bundle.to_string(),
+            version: version.clone(),
+        };
+        let reply = self.smoker.start(caller, &run)?;
+        if let Some(job) = reply.get("job").and_then(Value::as_str) {
+            lock(&self.pending).insert(
+                job.to_string(),
+                Pending {
+                    version,
+                    machine,
+                    project,
+                    beta,
+                },
+            );
+        }
+        Ok(reply)
     }
 
     fn need_switch(&self) -> Result<(), ApiError> {
@@ -386,6 +530,7 @@ impl ReleaseOps {
         let version = version_of(args)?;
         let project = project_of(args)?;
         self.need_switch()?;
+        self.release_of(&project)?;
         let id = self.offer(
             &project,
             &version,
@@ -395,25 +540,30 @@ impl ReleaseOps {
         Ok(json!({"asked": true, "id": id, "version": version, "project": project}))
     }
 
-    fn promoter(&self, version: &str) -> Cut {
+    fn promoter(&self, project: &str, version: &str, beta: u32) -> Cut {
         let me = self.me.clone();
+        let project = project.to_string();
         let version = version.to_string();
         Arc::new(move || {
             me.upgrade().is_some_and(|ops| {
                 ops.switch.is_on()
-                    && smoke::promotion(&ops.data_dir, &version).is_ok()
-                    && ops.runner.promote(&version).is_ok()
+                    && smoke::promotion(&ops.data_dir, &version, beta).is_ok()
+                    && (ops.configs)(&project)
+                        .is_some_and(|release| ops.runner.promote(&release, &version, beta).is_ok())
             })
         })
     }
 
     fn promote(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let version = version_of(args)?;
+        let project = project_of(args)?;
+        let beta = need_beta(args)?;
         self.need_switch()?;
+        let release = self.release_of(&project)?;
         if caller.tier != Tier::App {
-            smoke::promotion(&self.data_dir, &version)
+            smoke::promotion(&self.data_dir, &version, beta)
                 .map_err(|why| forbidden(why.reason(), why.reason()))?;
-            let id = format!("{ID_PREFIX}promote:{version}");
+            let id = format!("{ID_PREFIX}promote:{project}:{version}");
             let item = card_with(
                 id.clone(),
                 t::delivery::release_promote_title(&version),
@@ -421,10 +571,11 @@ impl ReleaseOps {
                 (self.now)(),
                 t::delivery::release_promote(),
             );
-            self.cards.offer(item, self.promoter(&version));
-            return Ok(json!({"asked": true, "id": id, "version": version}));
+            self.cards
+                .offer(item, self.promoter(&project, &version, beta));
+            return Ok(json!({"asked": true, "id": id, "version": version, "beta": beta}));
         }
-        let proof = smoke::promotion(&self.data_dir, &version).map_err(|why| {
+        let proof = smoke::promotion(&self.data_dir, &version, beta).map_err(|why| {
             let words = match &why {
                 Refusal::NoRecord => format!(
                     "No passing smoke record for {version} on the Beta build. Run the smoke run on the Beta first."
@@ -435,7 +586,10 @@ impl ReleaseOps {
             };
             forbidden(&words, why.reason())
         })?;
-        let said = self.runner.promote(&version).map_err(ApiError::internal)?;
+        let said = self
+            .runner
+            .promote(&release, &version, beta)
+            .map_err(ApiError::internal)?;
         Ok(json!({"promoted": true, "version": version, "smoke": proof, "output": said}))
     }
 

@@ -699,18 +699,26 @@ pub fn wire(
     train.link_stores(stores);
     let train_ops = DeliveryTrainOps::new(train.clone());
     let train_asks = DeliveryTrainAsks::new(wired.consent.clone(), train_ops.clone());
+    let release_train = train.clone();
     let release = crate::release_ops::ReleaseOps::new(
         layout.data_dir.clone(),
-        Arc::new(crate::release_ops::ProcessRunner::new(
-            crate::release_ops::release_root(),
-            crate::release_ops::release_feed(),
-        )),
-        crate::release_ops::InboxCards::new(wired.inbox.clone()),
-        crate::release_ops::DispatchSmoker::new(
-            wired.cluster.dispatch.clone(),
-            crate::release_ops::release_root(),
-            Arc::new(crate::acting_ops::now_ms),
-        ),
+        crate::release_ops::Parts {
+            runner: Arc::new(crate::release_ops::ProcessRunner::new(
+                crate::release_ops::release_feed(),
+            )),
+            cards: crate::release_ops::InboxCards::new(wired.inbox.clone()),
+            smoker: crate::release_ops::DispatchSmoker::new(
+                wired.cluster.dispatch.clone(),
+                Arc::new(crate::acting_ops::now_ms),
+            ),
+            configs: Arc::new(move |project: &str| {
+                let repo = notchling_engine::github::Repo::parse(project).ok()?;
+                release_train
+                    .config_text(&repo)
+                    .ok()
+                    .map(|(config, _)| config.release)
+            }),
+        },
         Arc::new(crate::acting_ops::now_ms),
     );
     train.set_notices(Arc::new(crate::release_ops::Fan(vec![

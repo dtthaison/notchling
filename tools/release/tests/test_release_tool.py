@@ -324,6 +324,23 @@ class ReleaseToolTest(unittest.TestCase):
         self.assertNotIn("sparkle:channel", text)
         self.assertEqual(sh(self.repo, "git", "branch", "--list"), "* main\n")
 
+    def test_stable_refuses_when_the_newest_beta_is_not_the_one_named(self):
+        sh(self.repo, "git", "tag", "v2.1.0-beta.1")
+        sh(self.repo, "git", "tag", "v2.1.0-beta.2")
+        feed = self.beta_feed()
+        before = Path(feed).read_text()
+        code, _, err = self.run_tool("2.1.0", "--channel", "stable", "--feed", feed, "--no-fetch", "--beta", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("not beta 1", err)
+        self.assertEqual(Path(feed).read_text(), before)
+
+    def test_stable_promotes_the_beta_named_when_it_is_the_newest(self):
+        sh(self.repo, "git", "tag", "v2.1.0-beta.1")
+        feed = self.beta_feed()
+        code, out, err = self.run_tool("2.1.0", "--channel", "stable", "--feed", feed, "--no-fetch", "--beta", "1")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Promoted 2.1.0-beta.1 to Stable 2.1.0", out)
+
     def test_stable_refuses_a_beta_that_is_not_in_the_feed(self):
         sh(self.repo, "git", "tag", "v2.1.0-beta.2")
         feed = self.beta_feed()
