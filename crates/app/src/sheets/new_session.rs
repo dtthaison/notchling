@@ -331,25 +331,24 @@ impl NewSession {
     }
 
     fn chrome_tool(&self) -> Option<ContractTool> {
-        match self
-            .account
-            .and_then(|i| self.accounts.get(i))
-            .map(|a| &a.pick)?
-        {
-            Pick::Claude(_) | Pick::ClaudeSaved(_) => Some(ContractTool::Claude),
-            Pick::Tool { provider, .. } => ContractTool::parse(provider),
+        let account = self.account.and_then(|i| self.accounts.get(i))?;
+        match account.pick {
             Pick::Agent { .. } => None,
+            _ => Some(account.section.contract()),
         }
     }
 
     fn tool_default(&self) -> bool {
-        match self.chrome_tool() {
-            Some(ContractTool::Claude) | None => self.chrome_default,
-            Some(tool) => self
-                .chrome_defaults
-                .iter()
-                .find(|(name, _)| name == tool.name())
-                .is_some_and(|(_, on)| *on),
+        let Some(tool) = self.chrome_tool() else {
+            return self.chrome_default;
+        };
+        match self
+            .chrome_defaults
+            .iter()
+            .find(|(name, _)| name == tool.name())
+        {
+            Some((_, on)) => *on,
+            None => tool == Section::ALL[0].contract() && self.chrome_default,
         }
     }
 

@@ -2,13 +2,12 @@ use std::collections::{HashMap, HashSet};
 
 use notchling_engine::chrome::flow::{Done, Need, Phase, Step, Wait};
 use notchling_engine::contract::chrome::{adapter as chrome_adapter, Adapter, Apply};
-use notchling_engine::contract::Tool as ContractTool;
 use notchling_engine::control::slash::SlashCommand;
 use notchling_engine::sessions::AgentTarget;
 use notchling_locale as t;
 use serde_json::Value;
 
-use crate::chat::data::{Session, Tool};
+use crate::chat::data::Session;
 use crate::tools::requests::is_draft;
 
 pub const POLL_MS: i64 = 1_000;
@@ -43,17 +42,8 @@ pub fn parse(value: &Value) -> Option<Status> {
     Some(Status { offered, on, task })
 }
 
-fn contract_tool(tool: Tool) -> ContractTool {
-    match tool {
-        Tool::Claude => ContractTool::Claude,
-        Tool::Codex => ContractTool::Codex,
-        Tool::Antigravity => ContractTool::Antigravity,
-        Tool::Notchling => ContractTool::Notchling,
-    }
-}
-
 fn adapter_of(session: &Session) -> Option<Adapter> {
-    chrome_adapter(contract_tool(session.tool)).filter(|a| a.supported())
+    chrome_adapter(session.tool.contract()).filter(|a| a.supported())
 }
 
 pub fn offered(session: &Session) -> bool {
