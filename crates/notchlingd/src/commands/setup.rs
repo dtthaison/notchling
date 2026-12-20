@@ -25,7 +25,7 @@ pub const ROWS: &[Row] = &[
     )),
     waits(row(
         "cost profile",
-        "notchling cost profile set|setup|undo [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "notchling cost profile status|set|setup|undo [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
         "ask to change the Cost Profile or its generated files; the user says yes on a card on the Mac that lists each file, and may keep only some of them; reading the profile needs no yes",
         &[
             with_switch(acts("cost.request"), "install"),

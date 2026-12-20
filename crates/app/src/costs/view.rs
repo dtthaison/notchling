@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::cache::Cache;
 use super::check::{CheckModel, Resolve};
 use super::picks::Options;
-use super::profile::{GuardLevel, Profile, CUSTOM, TOOLS};
+use super::profile::{delegation_title, GuardLevel, Profile, CUSTOM, DELEGATION_CHOICES, TOOLS};
 use super::spend::{Span, SpendModel};
 use super::wire;
 use crate::accounts::view_rows::{segmented_full, Handler};
@@ -395,6 +395,40 @@ impl CostsView {
             )
     }
 
+    fn delegation_section(&self, profile: &Profile, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let options: Vec<_> = DELEGATION_CHOICES
+            .into_iter()
+            .map(|key| (key.to_owned(), delegation_title(key)))
+            .collect();
+        let pick: Handler<CostsView, String> = Rc::new(|this, key, cx| {
+            this.call(wire::delegation(&key), true, cx);
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(label(
+                t::costs::delegation_title(),
+                TypeRole::Section,
+                Ink::TextFaint,
+                a,
+            ))
+            .child(segmented_full(
+                "costs-delegation",
+                &options,
+                &profile.delegation,
+                a,
+                cx,
+                pick,
+            ))
+            .child(label(
+                t::costs::delegation_hint(),
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            ))
+    }
+
     fn tabs(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
         let options: Vec<(String, String)> = Tab::ALL
             .iter()
@@ -492,6 +526,7 @@ impl Render for CostsView {
             Tab::Roles => page
                 .child(self.preset_section(&profile, a, cx))
                 .child(self.guard_section(&profile, a, cx))
+                .child(self.delegation_section(&profile, a, cx))
                 .child(self.table_section(&profile, a, cx))
                 .children(self.picker_section(&profile, a, cx))
                 .child(self.habits_section(&profile, a, cx))

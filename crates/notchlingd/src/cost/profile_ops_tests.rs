@@ -106,6 +106,72 @@ fn claude(rig: &Rig, rel: &str) -> PathBuf {
 }
 
 #[test]
+fn the_profile_reply_reports_the_rule_file_state_and_the_delegation_order() {
+    let r = rig("rule-status", true);
+    let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
+    assert_eq!(got["rule"]["state"], "not_installed");
+    assert_eq!(got["profile"]["delegationOrder"], json!(["agy", "codex"]));
+    assert_eq!(got["profile"]["delegationDefault"], true);
+    call(&r, Tier::App, ops::COST_SETUP_APPLY, json!({})).unwrap();
+    let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
+    assert_eq!(got["rule"]["state"], "up_to_date");
+    assert_eq!(got["rule"]["edited"], false);
+    call(
+        &r,
+        Tier::App,
+        ops::COST_PROFILE_SET,
+        json!({"delegationOrder": ["codex", "agy"]}),
+    )
+    .unwrap();
+    let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
+    assert_eq!(got["profile"]["delegationOrder"], json!(["codex", "agy"]));
+    assert_eq!(got["profile"]["delegationDefault"], false);
+    assert_eq!(got["rule"]["state"], "out_of_date");
+    call(&r, Tier::App, ops::COST_SETUP_APPLY, json!({})).unwrap();
+    let path = claude(&r, "rules/notchling-cost.md");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("Codex, then Antigravity, then a notchling-builder."));
+    fs::write(&path, format!("{text}\n- my own line\n")).unwrap();
+    let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
+    assert_eq!(got["rule"]["state"], "edited");
+    assert_eq!(got["rule"]["edited"], true);
+}
+
+#[test]
+fn the_delegation_order_takes_agy_and_codex_once_each_and_null_clears_it() {
+    let r = rig("order", true);
+    for bad in [json!(["claude"]), json!(["agy", "agy"]), json!("agy")] {
+        let err = call(
+            &r,
+            Tier::App,
+            ops::COST_PROFILE_SET,
+            json!({"delegationOrder": bad}),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest);
+    }
+    call(
+        &r,
+        Tier::App,
+        ops::COST_PROFILE_SET,
+        json!({"delegationOrder": ["codex"]}),
+    )
+    .unwrap();
+    let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
+    assert_eq!(got["profile"]["delegationOrder"], json!(["codex"]));
+    assert_eq!(got["profile"]["custom"], true);
+    call(
+        &r,
+        Tier::App,
+        ops::COST_PROFILE_SET,
+        json!({"delegationOrder": null}),
+    )
+    .unwrap();
+    let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
+    assert_eq!(got["profile"]["delegationOrder"], json!(["agy", "codex"]));
+}
+
+#[test]
 fn reads_are_agent_tier_and_writes_are_app_tier() {
     let r = rig("spec", false);
     for op in [
@@ -315,7 +381,7 @@ fn apply_check_and_undo_round_trip_with_the_switch_on() {
     assert_eq!(restored["drift"], false);
     assert!(fs::read_to_string(claude(&r, "rules/notchling-cost.md"))
         .unwrap()
-        .contains("notchling-cost v1"));
+        .contains("notchling-cost v2"));
 
     let undone = call(
         &r,

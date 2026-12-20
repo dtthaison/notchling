@@ -6,8 +6,12 @@ use crate::layout::Layout;
 use crate::op_group::OpGroup;
 use crate::switches::{SwitchFlag, INSTALL_OFF};
 use notchling_engine::catalog::Tool;
+use notchling_engine::cost_profile::check::rule_status;
 use notchling_engine::cost_profile::guard;
-use notchling_engine::cost_profile::model::{habit_range, parse_tool, tool_key, HABIT_KEYS};
+use notchling_engine::cost_profile::model::{
+    habit_range, parse_tool, tool_key, DELEGATION_TOOLS, HABIT_KEYS,
+};
+use notchling_engine::cost_profile::plan::ID_RULE;
 use notchling_engine::cost_profile::presets::data;
 use notchling_engine::cost_profile::probe::{CommandProbe, NoProbe};
 use notchling_engine::cost_profile::{Cell, Choice, Options, Profile, Role, Service, CONSENTS};
@@ -168,9 +172,25 @@ impl CostProfileOps {
 
     fn get(&self, caller: &Caller) -> Value {
         let avail = self.service.available();
-        self.guard_view(
+        let mut out = self.guard_view(
             json!({"profile": view::profile(&self.service.profile(), &avail, caller.tier)}),
-        )
+        );
+        out["rule"] = self.rule_view();
+        out
+    }
+
+    fn rule_view(&self) -> Value {
+        match self.service.check() {
+            Ok(rows) => {
+                let state = rule_status(&rows);
+                let path = rows
+                    .iter()
+                    .find(|r| r.id == ID_RULE)
+                    .map(|r| r.path.to_string_lossy().into_owned());
+                json!({"state": state, "path": path, "edited": matches!(state, "edited" | "kept")})
+            }
+            Err(why) => json!({"state": "unknown", "error": why, "edited": false}),
+        }
     }
 
     fn edited(&self, args: &Value) -> Result<Profile, ApiError> {
@@ -180,7 +200,15 @@ impl CostProfileOps {
             .ok_or_else(|| bad("cost.profile.set takes an object"))?;
         for key in object.keys() {
             if ![
-                "preset", "tools", "picks", "habits", "guards", "guard", "reset", "expect",
+                "preset",
+                "tools",
+                "picks",
+                "habits",
+                "delegationOrder",
+                "guards",
+                "guard",
+                "reset",
+                "expect",
             ]
             .contains(&key.as_str())
             {
@@ -202,10 +230,12 @@ impl CostProfileOps {
         if object.get("reset") == Some(&Value::Bool(true)) {
             profile.picks.clear();
             profile.habit_edits.clear();
+            profile.delegation.clear();
         }
         Self::set_tools(&mut profile, object.get("tools"))?;
         Self::set_picks(&mut profile, object.get("picks"))?;
         Self::set_habits(&mut profile, object.get("habits"))?;
+        Self::set_delegation(&mut profile, object.get("delegationOrder"))?;
         Self::set_guards(&mut profile, object.get("guards"))?;
         Ok(profile)
     }
@@ -288,6 +318,33 @@ impl CostProfileOps {
             let on = on.as_bool().ok_or_else(|| bad("a tool is true or false"))?;
             profile.tools.insert(tool, on);
         }
+        Ok(())
+    }
+
+    fn set_delegation(profile: &mut Profile, value: Option<&Value>) -> Result<(), ApiError> {
+        let Some(value) = value else {
+            return Ok(());
+        };
+        if value.is_null() {
+            profile.delegation.clear();
+            return Ok(());
+        }
+        let list = value
+            .as_array()
+            .ok_or_else(|| bad("delegationOrder is [\"agy\", \"codex\"] or null"))?;
+        let mut order: Vec<Tool> = Vec::new();
+        for item in list {
+            let tool = item
+                .as_str()
+                .and_then(parse_tool)
+                .filter(|t| DELEGATION_TOOLS.contains(t))
+                .ok_or_else(|| bad("delegationOrder names agy or codex"))?;
+            if order.contains(&tool) {
+                return Err(bad("delegationOrder names each tool once"));
+            }
+            order.push(tool);
+        }
+        profile.delegation = order;
         Ok(())
     }
 

@@ -131,6 +131,23 @@ costs-picker-floor = Floor for this role: { $floor }. Lower picks are off.
 # Tip on a model or effort that is off; $role is the role and $floor the lowest model and effort.
 costs-below-floor = Below the floor for { $role }: { $floor } or better.
 
+## Delegation order
+
+# Section title above the control that sets which tool takes code and fixes first.
+costs-delegation-title = Delegation Order
+
+# Option of the delegation order: follow Settings > Delegation, leaving out a tool that is off there.
+costs-delegation-default = Default
+
+# Option of the delegation order with two tools; $first is tried before $second.
+costs-delegation-two = { $first }, then { $second }
+
+# Option of the delegation order with one tool.
+costs-delegation-one = { $tool } only
+
+# Text under the delegation order control.
+costs-delegation-hint = The tool that takes code and fixes first, before a builder. Default follows Settings > Delegation and leaves out a tool that is off there.
+
 ## Habits
 
 # Section title above the habits list.
@@ -192,10 +209,10 @@ costs-check-drift = { NUMBER($drifted) } of { NUMBER($total) } differ from the t
 costs-check-again = Check Again
 
 # Button on a row: leave the file as the person made it and stop tracking the difference.
-costs-check-keep = Keep Mine
+costs-check-keep = Keep
 
-# Button on a row: write the file again from the table.
-costs-check-restore = Restore
+# Button on a row: back up the file, keep the person's extra lines and write it again from the table.
+costs-check-restore = Update
 
 # On a row while its change is being made.
 costs-check-working = Working…
@@ -204,16 +221,16 @@ costs-check-working = Working…
 costs-check-install-off = The install switch is off, so nothing can be kept or restored. Turn it on in Settings > General.
 
 # Note under the list.
-costs-check-footer = Keep Mine accepts your edit. Restore writes the file again from the table, after a backup.
+costs-check-footer = Keep accepts your edit. Update backs up the file, keeps your extra lines and writes it again from Settings.
 
 # State of a file: it matches.
 costs-drift-in-step = In step
 
 # State of a file: the table has changed since it was written.
-costs-drift-outdated = Outdated
+costs-drift-outdated = Out of date
 
-# State of a file: the person edited it.
-costs-drift-edited = Edited by you
+# State of a file: the person edited it outside Notchling.
+costs-drift-edited = Edited outside Notchling
 
 # State of a file: it is gone.
 costs-drift-missing = Missing

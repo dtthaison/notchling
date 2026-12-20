@@ -9,7 +9,8 @@ use super::resolve::Available;
 use super::undo::{current_hash, undo_only, UndoResult};
 use crate::catalog::roles::Roles;
 use crate::catalog::{Catalog, LiveModel, Tool};
-use crate::delegate::role_models;
+use crate::delegate::options::Tool as DelegateTool;
+use crate::delegate::{role_models, switches};
 use crate::install::ToolRoots;
 use crate::settings::Settings;
 use crate::tools::codex::models as codex_models;
@@ -76,6 +77,19 @@ impl Service {
             .with_codex(&models)
             .with_roles(Roles::load(self.roles_file.as_deref()))
             .with_codex_hints(hints)
+            .with_off(self.delegation_off())
+    }
+
+    fn delegation_off(&self) -> Vec<Tool> {
+        let file = self.settings_file();
+        [
+            (Tool::Codex, DelegateTool::Codex),
+            (Tool::Antigravity, DelegateTool::Agy),
+        ]
+        .into_iter()
+        .filter(|(_, run)| switches::is_off(Some(file.as_path()), *run))
+        .map(|(tool, _)| tool)
+        .collect()
     }
 
     pub fn manifest(&self) -> Result<Manifest, String> {
