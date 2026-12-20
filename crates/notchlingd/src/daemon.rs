@@ -375,6 +375,17 @@ pub fn run(
         options.first_list_wait,
     ));
     wired.cluster.serve(&handler);
+    let shortage_dir = layout.data_dir.clone();
+    notchling_local_api::on_descriptor_shortage(move || {
+        let project = shortage_dir.display().to_string();
+        notchling_engine::delegate::own_failures::record(
+            &shortage_dir,
+            &project,
+            notchling_engine::delegate::own_failures::FD_EXHAUSTED,
+            notchling_engine::delegate::own_failures::DAEMON,
+            ("daemon", now_ms()),
+        );
+    });
     let server = Server::bind(
         ServerConfig {
             socket: layout.socket.clone(),

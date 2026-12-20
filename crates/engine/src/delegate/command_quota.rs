@@ -4,9 +4,11 @@ use super::super::outcome::Outcome;
 use super::super::pool::{self, PoolAccount};
 use super::super::quota::{self, Verdict};
 use super::super::quota_switch::{seat_dir, try_gate, AccountQuota, Progress, Report};
+use super::super::role_models;
 use super::super::target;
 use super::super::watchdog::{self, Watch};
 use super::private_seat;
+use crate::catalog::roles::Roles;
 use crate::transcript::util::now_secs;
 use std::fs::{File, TryLockError};
 use std::io::Write;
@@ -131,6 +133,7 @@ pub(super) fn run(
     let mut restart: Option<Options> = None;
     let mut moving: Option<(String, String)> = None;
     let mut first_stall: Option<(String, Duration)> = None;
+    let mut moved_to: Option<Tool> = None;
     let outer = deps;
     loop {
         let dog = watch.dog();
@@ -281,7 +284,25 @@ pub(super) fn run(
                             &(quiet.as_secs() / 60).to_string(),
                         ));
                 }
-                Retry::Never => {}
+                Retry::Never => {
+                    if let Some((fresh, next)) = other_tool(&options, deps, deadline, ended_clean) {
+                        let mut missed = outcome.clone();
+                        missed.account.clone_from(&account_id);
+                        missed.attempt_accounts.clone_from(&attempts);
+                        misses.push(missed);
+                        first_stall = Some((account_id.clone().unwrap_or_default(), quiet));
+                        moved_to = Some(fresh.tool);
+                        retried_on = next
+                            .account_id()
+                            .or_else(|| Some(fresh.tool.raw().to_string()));
+                        restart = None;
+                        options = fresh;
+                        resumed = false;
+                        attempts = Vec::new();
+                        prepared = next;
+                        continue;
+                    }
+                }
             }
         }
         if let Some(restart) = restart.take() {
@@ -387,16 +408,59 @@ pub(super) fn run(
         outcome.private_seat = private && target::of(options.tool).uses_seats();
         if let Some((first, quiet)) = &first_stall {
             let minutes = (quiet.as_secs() / 60).to_string();
-            outcome.warnings.push(match &outcome.retried_on {
-                Some(next) => notchling_locale::delegate::stalled_retried(first, &minutes, next),
-                None => notchling_locale::delegate::stalled_retry_failed(first, &minutes),
-            });
+            outcome
+                .warnings
+                .push(match (&outcome.retried_on, moved_to) {
+                    (_, Some(tool)) => notchling_locale::delegate::stalled_moved_tool(
+                        first,
+                        &minutes,
+                        tool.title(),
+                    ),
+                    (Some(next), None) => {
+                        notchling_locale::delegate::stalled_retried(first, &minutes, next)
+                    }
+                    (None, None) => {
+                        notchling_locale::delegate::stalled_retry_failed(first, &minutes)
+                    }
+                });
             if outcome.quiet_secs.is_none() {
                 outcome.quiet_secs = Some(quiet.as_secs());
             }
         }
         return outcome;
     }
+}
+
+fn other_tool(
+    options: &Options,
+    deps: &Deps,
+    deadline: Instant,
+    clean: bool,
+) -> Option<(Options, Prepared)> {
+    if !clean || deps.stop.load(Ordering::SeqCst) || Instant::now() >= deadline {
+        return None;
+    }
+    let role = if options.write { "code" } else { "review" };
+    let roles = Roles::load(deps.catalog_file.as_deref());
+    let found = role_models::find(role, &roles, deps);
+    if found.error.is_some() {
+        return None;
+    }
+    let (tool, model, effort) = found.picks.iter().find_map(|(name, model, effort)| {
+        Tool::from_name(name)
+            .filter(|tool| *tool != options.tool)
+            .map(|tool| (tool, model.clone(), effort.clone()))
+    })?;
+    let mut next = options.clone();
+    next.tool = tool;
+    next.model = Some(model).filter(|m| !m.is_empty());
+    next.effort = Some(effort).filter(|e| !e.is_empty());
+    next.session = None;
+    let prepared = prepare(&next, deps, deadline)?;
+    if prepared.choice.no_room {
+        return None;
+    }
+    Some((next, prepared))
 }
 
 fn other_seat(
@@ -537,3 +601,7 @@ fn report_hit(
     }
     Progress::Ignored
 }
+
+#[cfg(test)]
+#[path = "command_move_tests.rs"]
+mod move_tests;

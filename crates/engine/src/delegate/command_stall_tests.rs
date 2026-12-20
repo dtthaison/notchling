@@ -254,12 +254,14 @@ fn a_job_quiet_for_the_stall_time_is_stopped_and_ends_stalled() {
     assert_eq!(records[0].quiet_secs, Some(1260));
     assert_eq!(records[0].outcome, Some(record::End::Failed));
     let rows = Ledger::new(&rig.root.join("data")).rows(None);
-    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!(rows[0].fingerprint, "delegate:stalled:codex");
     assert_eq!(
         rows[0].hits[0].example.file.as_deref(),
         Some(rig.folder.to_string_lossy().as_ref())
     );
+    assert_eq!(rows[1].fingerprint, "notchling:hung_builder:codex");
+    assert_eq!(rows[1].hits[0].source, crate::checks::ledger::Source::Own);
 }
 
 #[test]

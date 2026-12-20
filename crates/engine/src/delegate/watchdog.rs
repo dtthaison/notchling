@@ -18,7 +18,7 @@ pub mod calls;
 pub mod cpu;
 
 pub const STALLED: &str = "stalled";
-pub const DEFAULT_STALL_MINUTES: u64 = 20;
+pub const DEFAULT_STALL_MINUTES: u64 = 10;
 pub const TICK: Duration = Duration::from_secs(1);
 pub const CPU_WINDOW: Duration = Duration::from_secs(60);
 pub const CPU_FLOOR: Duration = Duration::from_secs(1);

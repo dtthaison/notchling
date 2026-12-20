@@ -80,10 +80,11 @@ pub fn hit_of(outcome: &Outcome, what: &str, folder: &str, job: &str, at_ms: i64
 }
 
 pub fn note(data_dir: &Path, outcome: &Outcome, folder: &str, job: &str, at_ms: i64) -> bool {
+    let project = project_of(folder);
+    super::own_failures::note(data_dir, outcome, &project, job, at_ms);
     let Some(what) = what_of(outcome) else {
         return false;
     };
-    let project = project_of(folder);
     if !RulesStore::at(data_dir).logs(&project) {
         return false;
     }
