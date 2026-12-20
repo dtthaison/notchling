@@ -75,6 +75,7 @@ pub const INTERNAL: &[Internal] = &[
     covered("session.remove", "session.discard"),
     covered("codex.send", "session.say"),
     covered("codex.stop", "session.halt"),
+    covered("codex.chrome", "session.browse"),
     covered("codex.delete", "session.discard"),
     covered("agy.send", "session.say"),
     covered("agy.cancel", "session.halt"),

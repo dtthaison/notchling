@@ -156,7 +156,7 @@ impl CodexBench {
                 session: Some(CODEX_SESSION.into()),
                 folder: self.s.work(),
                 pick: Pick::default(),
-                chrome: false,
+                chrome: None,
             })
             .unwrap();
     }

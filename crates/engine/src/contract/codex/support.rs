@@ -22,7 +22,7 @@ pub fn support(c: Capability) -> Support {
             Support::not_applicable("Each Codex turn already reloads the saved conversation")
         }
         Capability::SessionChrome => {
-            Support::not_applicable("Codex has no Claude Code Chrome flag")
+            Support::native("Chrome DevTools MCP server on the session's next turn")
         }
         Capability::SessionRename => Support::native("Codex app-server thread/name/set"),
         Capability::SessionFork => Support::native("Codex app-server thread/fork"),

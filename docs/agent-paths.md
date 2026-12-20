@@ -457,6 +457,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `session.remove` | app_ui |
 | `codex.send` | app_ui |
 | `codex.stop` | app_ui |
+| `codex.chrome` | app_ui |
 | `codex.delete` | app_ui |
 | `agy.send` | app_ui |
 | `agy.cancel` | app_ui |

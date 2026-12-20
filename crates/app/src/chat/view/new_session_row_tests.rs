@@ -139,7 +139,7 @@ fn start(chat: &Entity<ChatView>, window: &mut VisualTestContext, case: &Case) -
                 });
                 text.update(cx, |_, cx| cx.emit(TextEditorEvent::Submit));
             }
-            _ => view.open_draft(case.provider, FOLDER, cx),
+            _ => view.open_draft(case.provider, FOLDER, None, cx),
         })
     });
     if case.provider == "claudeCode" {

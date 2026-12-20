@@ -428,6 +428,9 @@ pub fn run(raw: &[String]) -> i32 {
         Ok(reply) => reply,
         Err(failure) => return failure.report(json),
     };
+    if !json && first.get("applies").and_then(Value::as_str) == Some("next_turn") {
+        println!("The change takes effect on the next turn.");
+    }
     if matches!(args.verb, Verb::Unsay | Verb::Rename) {
         if json {
             println!("{}", contract::pretty(&first));

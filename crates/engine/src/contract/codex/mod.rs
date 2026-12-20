@@ -32,6 +32,7 @@ impl CodexProvider {
         Capability::SessionCloseAll,
         Capability::SessionOpenFolder,
         Capability::SessionReveal,
+        Capability::SessionChrome,
         Capability::SessionRename,
         Capability::SessionFork,
         Capability::SessionContinue,

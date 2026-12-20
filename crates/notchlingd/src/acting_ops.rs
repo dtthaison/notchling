@@ -279,6 +279,9 @@ impl ActingOps {
     }
 
     fn chrome_state(&self, args: &Value) -> Result<Value, ApiError> {
+        if let Some(state) = self.codex.get().and_then(|c| c.chrome_report(args)) {
+            return Ok(state);
+        }
         let agent = self.agent(args)?;
         let ack = args.get("ack").and_then(Value::as_bool).unwrap_or(false);
         let chrome = self

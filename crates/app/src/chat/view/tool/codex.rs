@@ -20,7 +20,10 @@ use super::{session_defaults, SessionAction, SessionState};
 impl ChatTool for Codex {
     fn session_support(&self, action: SessionAction) -> Result<(), &'static str> {
         match action {
-            SessionAction::Rename | SessionAction::Fork | SessionAction::Continue => Ok(()),
+            SessionAction::Rename
+            | SessionAction::Fork
+            | SessionAction::Continue
+            | SessionAction::Chrome => Ok(()),
             _ => session_defaults(action),
         }
     }
@@ -32,6 +35,9 @@ impl ChatTool for Codex {
     ) -> Result<(), &'static str> {
         use SessionAction::*;
         Err(match action {
+            Chrome if !crate::chat::chrome::offered(state.session) => {
+                t::chat::session_chrome_unavailable()
+            }
             Stop | Remove | Resume | Fork | Continue if state.elsewhere => {
                 t::chat::session_action_outside()
             }
@@ -67,7 +73,11 @@ impl ChatTool for Codex {
         let id = &session.agent.id;
         let pick = view.tools.picks.get(id).cloned().unwrap_or_default();
         if is_draft(id) {
-            codex_send_draft(id, &session.agent.cwd, text, &pick)
+            let mut request = codex_send_draft(id, &session.agent.cwd, text, &pick);
+            if let Some(on) = view.tools.chrome.get(id) {
+                request.args["chrome"] = serde_json::json!(on);
+            }
+            request
         } else {
             send_request(id, text, Some(&pick))
         }

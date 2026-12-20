@@ -109,7 +109,7 @@ fn a_draft_has_a_sidebar_row_until_its_session_starts(cx: &mut TestAppContext) {
         let other = rows(&chat, &mut window).0[0].id.clone();
         let draft = window.update(|_, cx| {
             chat.update(cx, |view, cx| {
-                view.open_draft(provider, FOLDER, cx);
+                view.open_draft(provider, FOLDER, None, cx);
                 view.selected.clone().expect("the draft is selected")
             })
         });
@@ -179,7 +179,7 @@ fn closing_a_draft_row_removes_it(cx: &mut TestAppContext) {
     let other = rows(&chat, &mut window).0[0].id.clone();
     let draft = window.update(|_, cx| {
         chat.update(cx, |view, cx| {
-            view.open_draft("codex", FOLDER, cx);
+            view.open_draft("codex", FOLDER, None, cx);
             view.selected.clone().expect("the draft is selected")
         })
     });
