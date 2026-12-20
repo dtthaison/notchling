@@ -285,11 +285,11 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `delivery.train.ask` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]` | `delivery.train.log` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]` | `projects.autonomy.request_set` (agent, acts) | none | 0 1 2 3 4 |
-| `notchling release smoke record --version <X.Y.Z> --result <pass|fail> --machine <name> [--build <beta|main>] [--project <owner/repo>] [--json] [--socket <path>]` | `release.smoke.record` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling release smoke status [--version <X.Y.Z>] [--json] [--socket <path>]` | `release.smoke.status` (agent) | none | 0 1 2 3 4 |
-| `notchling release smoke run --version <X.Y.Z> [--machine <name>] [--json] [--socket <path>]` | `release.smoke.run` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling release smoke record --version <X.Y.Z> --result <pass|fail> --machine <name> [--build <beta|main>] [--beta <N>] [--job <id>] [--project <owner/repo>] [--json] [--socket <path>]` | `release.smoke.record` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling release smoke status [--version <X.Y.Z>] [--beta <N>] [--json] [--socket <path>]` | `release.smoke.status` (agent) | none | 0 1 2 3 4 |
+| `notchling release smoke run --version <X.Y.Z> --project <owner/repo> [--beta <N>] [--machine <name>] [--json] [--socket <path>]` | `release.smoke.run` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling release cut --version <X.Y.Z> --project <owner/repo> [--json] [--socket <path>]` | `release.cut` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling release promote --version <X.Y.Z> [--json] [--socket <path>]` | `release.promote` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling release promote --version <X.Y.Z> --beta <N> --project <owner/repo> [--json] [--socket <path>]` | `release.promote` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling release switch on [--json] [--socket <path>]` | `release.switch.on` (app, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling release switch off [--json] [--socket <path>]` | `release.switch.off` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks nightly status [<path>] [--json] [--socket <path>]` | `checks.nightly.status` (agent) | none | 0 1 2 3 4 |
