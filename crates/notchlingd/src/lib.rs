@@ -53,20 +53,9 @@ pub mod commands;
 #[path = "commands/modules.rs"]
 mod commands_modules;
 pub use commands_modules::*;
-mod consent_answers;
-mod consent_apart;
-pub mod consent_cli;
-mod consent_events;
-mod consent_failure;
-mod consent_keyed;
-mod consent_live;
-pub mod consent_ops;
-pub mod consent_parts;
-mod consent_reads;
-mod consent_retry;
-#[cfg(test)]
-pub(crate) mod consent_testkit;
-mod consent_wire;
+#[path = "consent/modules.rs"]
+mod consent_modules;
+pub use consent_modules::*;
 pub mod contract;
 pub mod control_ops;
 pub mod cost_asks;

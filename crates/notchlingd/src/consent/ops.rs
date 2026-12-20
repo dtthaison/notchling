@@ -965,25 +965,25 @@ impl OpGroup for ConsentOps {
 }
 
 #[cfg(test)]
-#[path = "consent_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "consent_outcome_tests.rs"]
+#[path = "outcome_tests.rs"]
 mod outcome_tests;
 
 #[cfg(test)]
-#[path = "consent_ops_review_tests.rs"]
+#[path = "ops_review_tests.rs"]
 mod review_tests;
 
 #[cfg(test)]
-#[path = "consent_scoped_tests.rs"]
+#[path = "scoped_tests.rs"]
 mod scoped_tests;
 
 #[cfg(test)]
-#[path = "consent_presence_tests.rs"]
+#[path = "presence_tests.rs"]
 mod presence_tests;
 
 #[cfg(test)]
-#[path = "consent_note_tests.rs"]
+#[path = "note_tests.rs"]
 mod note_tests;

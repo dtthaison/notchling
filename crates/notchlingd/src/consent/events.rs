@@ -197,5 +197,5 @@ pub(crate) fn commit(
 }
 
 #[cfg(test)]
-#[path = "consent_events_tests.rs"]
+#[path = "events_tests.rs"]
 mod tests;

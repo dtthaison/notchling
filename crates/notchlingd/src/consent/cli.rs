@@ -245,5 +245,5 @@ pub fn run(args: &[String], list: bool) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "consent_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod tests;

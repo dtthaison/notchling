@@ -112,5 +112,5 @@ impl ConsentOps {
 }
 
 #[cfg(test)]
-#[path = "consent_parts_tests.rs"]
+#[path = "parts_tests.rs"]
 mod tests;
