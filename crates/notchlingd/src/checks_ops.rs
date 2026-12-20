@@ -1,3 +1,4 @@
+use crate::checks_projects::{group_cards, project_label, project_root};
 use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::files::iso8601;
 use notchling_engine::checks::files::DiskFiles;
@@ -15,12 +16,11 @@ pub const SCORECARDS_FILE: &str = "checks/scorecards.json";
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 fn load_cards(path: Option<&Path>) -> BTreeMap<String, Scorecard> {
-    path.and_then(|p| std::fs::read(p).ok())
+    let saved = path
+        .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice::<BTreeMap<String, Scorecard>>(&b).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .take(MAX_KEPT)
-        .collect()
+        .unwrap_or_default();
+    group_cards(saved.into_iter().collect(), &project_label)
 }
 
 fn save_cards(path: &Path, cards: &BTreeMap<String, Scorecard>) -> Result<(), String> {
@@ -114,8 +114,20 @@ impl ChecksOps {
         )
     }
 
+    fn prune_gone(&self) {
+        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        let before = kept.len();
+        let current = std::mem::take(&mut *kept);
+        *kept = group_cards(current.into_iter().collect(), &project_label);
+        if kept.len() != before {
+            if let Some(path) = &self.cards_file {
+                let _ = save_cards(path, &kept);
+            }
+        }
+    }
+
     fn scan_path(&self, root: &Path) -> Scorecard {
-        let label = root.display().to_string();
+        let label = project_root(root).display().to_string();
         let mut card = scan(&label, &DiskFiles::new(root), &NoSpawn);
         card.scanned_at = Some(iso8601((self.clock)()));
         let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
@@ -145,11 +157,13 @@ impl ChecksOps {
         if let Some(settings) = &self.gate.settings {
             known.extend(settings.all().into_keys());
         }
-        known
+        let roots: std::collections::BTreeSet<PathBuf> = known
             .into_iter()
             .map(PathBuf::from)
             .filter(|p| p.is_absolute() && p.is_dir())
-            .collect()
+            .map(|p| project_root(&p))
+            .collect();
+        roots.into_iter().collect()
     }
 
     fn scan_unseen(&self) {
@@ -171,6 +185,7 @@ impl ChecksOps {
 
     fn scorecard_op(&self, args: &Value) -> Result<Value, ApiError> {
         let Some(root) = project_path(args)? else {
+            self.prune_gone();
             self.scan_unseen();
             let plain: Vec<Scorecard> = self
                 .kept
@@ -182,7 +197,7 @@ impl ChecksOps {
             let cards: Vec<Scorecard> = plain.iter().map(|card| self.shown(card)).collect();
             return Ok(json!({"scorecards": cards}));
         };
-        let label = root.display().to_string();
+        let label = project_root(&root).display().to_string();
         let found = self
             .kept
             .lock()

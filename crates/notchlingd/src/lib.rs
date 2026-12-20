@@ -160,6 +160,7 @@ pub mod checks_mistakes_build;
 pub mod checks_mistakes_cli;
 mod checks_nightly;
 pub mod checks_ops;
+mod checks_projects;
 pub mod checks_reviewer;
 pub mod checks_sets;
 pub mod checks_turn_end;
