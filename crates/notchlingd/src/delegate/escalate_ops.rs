@@ -7,7 +7,7 @@ use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use notchling_locale as t;
 use serde_json::{json, Value};
-use std::hash::{Hash, Hasher};
+use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -65,12 +65,36 @@ impl DelegateEscalate {
             "raised": false,
         });
         if needs_person {
-            let item = stuck_item(folder, rounds, findings, now_ms());
+            let Some(record) = self.stuck_record(folder) else {
+                return Ok(reply);
+            };
+            let kept = record.review.clone().unwrap_or_default();
+            let item = stuck_item(
+                &record_key(&record),
+                folder,
+                u64::from(kept.rounds).max(rounds),
+                if kept.findings.is_empty() {
+                    findings
+                } else {
+                    &kept.findings
+                },
+                now_ms(),
+            );
             reply["card"] = json!(item.id);
-            reply["raised"] = json!(true);
-            self.inbox.raise(item, None);
+            if !self.inbox.items().iter().any(|i| i.id == item.id) {
+                reply["raised"] = json!(true);
+                self.inbox.raise(item, None);
+            }
         }
         Ok(reply)
+    }
+
+    fn stuck_record(&self, folder: &str) -> Option<Delegation> {
+        record::read_all(&self.records)
+            .into_iter()
+            .filter(|d| d.folder.as_deref() == Some(folder))
+            .filter(|d| d.review.as_ref().is_some_and(|r| r.needs_person))
+            .max_by(|a, b| a.started.total_cmp(&b.started))
     }
 
     fn status(&self, args: &Value) -> Result<Value, ApiError> {
@@ -90,12 +114,27 @@ impl DelegateEscalate {
     }
 }
 
-pub fn stuck_item(folder: &str, rounds: u64, findings: &str, created_ms: i64) -> Item {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    folder.hash(&mut hasher);
-    findings.hash(&mut hasher);
+pub fn record_key(record: &Delegation) -> String {
+    format!(
+        "{}|{}|{}|{}",
+        record.parent_session,
+        record.session.as_deref().unwrap_or_default(),
+        record.folder.as_deref().unwrap_or_default(),
+        record.started.to_bits()
+    )
+}
+
+pub fn stuck_item(
+    record: &str,
+    folder: &str,
+    rounds: u64,
+    findings: &str,
+    created_ms: i64,
+) -> Item {
+    let digest = Sha256::digest(record.as_bytes());
+    let id: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
     Item {
-        id: format!("{CARD_PREFIX}{:016x}", hasher.finish()),
+        id: format!("{CARD_PREFIX}{id}"),
         kind: Kind::Notice,
         title: t::inbox::delegate_stuck_title().to_string(),
         detail: t::inbox::delegate_stuck_detail(folder, &rounds.to_string(), findings.trim()),

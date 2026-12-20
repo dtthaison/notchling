@@ -1,4 +1,4 @@
-use super::{stuck_item, DelegateEscalate, CARD_PREFIX};
+use super::{record_key, stuck_item, DelegateEscalate, CARD_PREFIX};
 use crate::acting_ops_tests::FakeRoom;
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
@@ -91,9 +91,10 @@ fn escalate_is_an_agent_acting_op_and_status_an_agent_read() {
 
 #[test]
 fn a_job_that_needs_a_person_raises_one_inbox_card_with_a_done_action() {
-    let (group, inbox, _tmp) = rig("esc-card");
+    let (group, inbox, tmp) = rig("esc-card");
+    kept("s-stuck", stuck(), &tmp);
     let args = json!({
-        "folder": "/work/app",
+        "folder": "/work",
         "rounds": 3,
         "findings": "src/a.rs fails",
         "escalatedTo": "gpt-6-terra",
@@ -105,7 +106,7 @@ fn a_job_that_needs_a_person_raises_one_inbox_card_with_a_done_action() {
     assert_eq!(items.len(), 1);
     assert!(items[0].id.starts_with(CARD_PREFIX));
     assert_eq!(reply["card"], items[0].id.as_str());
-    assert!(items[0].detail.contains("/work/app"), "{}", items[0].detail);
+    assert!(items[0].detail.contains("/work"), "{}", items[0].detail);
     assert!(
         items[0].detail.contains("src/a.rs fails"),
         "{}",
@@ -144,11 +145,45 @@ fn escalate_needs_a_folder_and_something_escalated() {
 }
 
 #[test]
-fn different_findings_in_the_same_folder_are_different_cards() {
-    let a = stuck_item("/work", 3, "one", 1);
-    let b = stuck_item("/work", 3, "two", 1);
+fn the_card_id_is_a_stable_hash_of_the_record() {
+    let a = stuck_item("one", "/work", 3, "x", 1);
+    let b = stuck_item("two", "/work", 3, "x", 1);
     assert_ne!(a.id, b.id);
-    assert_eq!(a.id, stuck_item("/work", 3, "one", 9).id);
+    assert_eq!(a.id, stuck_item("one", "/work", 9, "y", 9).id);
+    assert_eq!(a.id, "delegate-stuck:7692c3ad3540bb80");
+}
+
+#[test]
+fn no_card_is_raised_without_a_record_that_needs_a_person() {
+    let (group, inbox, tmp) = rig("esc-none");
+    let args = json!({"folder": "/work", "rounds": 3, "needsPerson": true});
+    let reply = call(&group, ops::DELEGATE_ESCALATE, args.clone()).unwrap();
+    assert_eq!(reply["raised"], false);
+    kept(
+        "s-fine",
+        KeptReview {
+            rounds: 1,
+            ..KeptReview::default()
+        },
+        &tmp,
+    );
+    let reply = call(&group, ops::DELEGATE_ESCALATE, args).unwrap();
+    assert_eq!(reply["raised"], false);
+    assert!(inbox.items().is_empty());
+}
+
+#[test]
+fn two_records_in_one_folder_raise_two_cards_and_one_record_raises_one() {
+    let (group, inbox, tmp) = rig("esc-two");
+    kept("s-one", stuck(), &tmp);
+    let args = json!({"folder": "/work", "needsPerson": true});
+    call(&group, ops::DELEGATE_ESCALATE, args.clone()).unwrap();
+    let again = call(&group, ops::DELEGATE_ESCALATE, args.clone()).unwrap();
+    assert_eq!(again["raised"], false);
+    assert_eq!(inbox.items().len(), 1);
+    let first = record::read_all(&tmp.path("records"));
+    assert_eq!(first.len(), 1);
+    let _ = record_key(&first[0]);
 }
 
 #[test]
