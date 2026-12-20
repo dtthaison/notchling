@@ -169,7 +169,7 @@ fn every_gate_is_told_the_model_that_wrote_the_code() {
     assert!(fake
         .asks
         .iter()
-        .all(|a| a.not_by.as_deref() == Some("claude-opus-5-5")));
+        .all(|a| a.not_by == ["claude-opus-5-5"]));
 }
 
 #[test]
@@ -308,6 +308,33 @@ fn a_stronger_model_that_also_fails_leaves_it_to_a_person() {
     assert!(note.needs_person);
     assert_eq!(note.findings, "five");
     assert_eq!(note.rounds, 3);
+}
+
+#[test]
+fn an_unanswered_or_skipped_gate_after_the_escalation_still_needs_a_person() {
+    for last in [None, Some(Ended::Skipped("no_daemon".into()))] {
+        let mut gates = spent();
+        gates.push(last);
+        let mut fake = Fake::new(gates);
+        fake.stronger = Some("claude-fable-5-2");
+        let looped = fake.run(3, Some("claude-opus-5-5"));
+        assert!(looped.note.unwrap().needs_person);
+    }
+}
+
+#[test]
+fn the_escalated_model_is_kept_from_reviewing_its_own_fix() {
+    let mut gates = spent();
+    gates.push(changes("claude-fable-5-2", "looks off"));
+    let mut fake = Fake::new(gates);
+    fake.stronger = Some("claude-fable-5-2");
+    let looped = fake.run(3, Some("claude-opus-5-5"));
+    assert_eq!(
+        fake.asks[4].not_by,
+        ["claude-opus-5-5".to_string(), "claude-fable-5-2".to_string()]
+    );
+    assert!(matches!(looped.ended, Some(Ended::Skipped(_))));
+    assert!(looped.note.is_none() || looped.note.unwrap().needs_person);
 }
 
 #[test]

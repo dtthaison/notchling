@@ -30,13 +30,13 @@ pub fn same_model(reviewer: &str, author: &str) -> bool {
         || author.starts_with(&format!("{reviewer}-"))
 }
 
-pub fn screen(ended: Option<Ended>, author: Option<&str>) -> Option<Ended> {
-    match (&ended, author) {
-        (Some(Ended::Changes(review)), Some(author))
+pub fn screen(ended: Option<Ended>, authors: &[String]) -> Option<Ended> {
+    match &ended {
+        Some(Ended::Changes(review))
             if review
                 .by
                 .as_deref()
-                .is_some_and(|by| same_model(by, author)) =>
+                .is_some_and(|by| authors.iter().any(|author| same_model(by, author))) =>
         {
             Some(Ended::Skipped(
                 notchling_locale::delegate::review_by_author().into(),
@@ -121,14 +121,14 @@ pub const KIND_CHECKS: &str = "checks";
 pub const KIND_ESCALATION: &str = "escalation";
 
 pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
-    let not_by = author.map(str::to_owned);
+    let mut not_by: Vec<String> = author.map(str::to_owned).into_iter().collect();
     let mut reviewed = (steps.state)();
     let mut ended = screen(
         (steps.gate)(&GateAsk {
             since: None,
             not_by: not_by.clone(),
         }),
-        author,
+        &not_by,
     );
     let mut fixes: Vec<Outcome> = Vec::new();
     let mut log: Vec<RoundNote> = Vec::new();
@@ -162,7 +162,7 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
                 since,
                 not_by: not_by.clone(),
             }),
-            author,
+            &not_by,
         );
     }
     let spent = rounds > 0 && round >= rounds && !fix_failed;
@@ -171,6 +171,7 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
         match (steps.escalate)(left) {
             Some((model, fixed)) => {
                 escalated_to = Some(model.clone());
+                not_by.push(model.clone());
                 log.push(RoundNote {
                     round: round + 1,
                     kind: KIND_ESCALATION.into(),
@@ -187,9 +188,9 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
                             since,
                             not_by: not_by.clone(),
                         }),
-                        author,
+                        &not_by,
                     );
-                    needs_person = left_of(&ended).is_some();
+                    needs_person = !matches!(ended, Some(Ended::Green));
                 }
             }
             None => needs_person = true,
@@ -207,6 +208,7 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
         }),
         _ if round > 0 => Some(ReviewNote {
             rounds: round,
+            needs_person,
             escalated_to,
             log,
             ..ReviewNote::default()

@@ -125,7 +125,7 @@ fn the_gate_asks_the_checks_for_the_fix_since_the_last_review_and_not_by_the_aut
     let root = std::env::temp_dir().join("gate-args-app");
     let ask = GateAsk {
         since: Some("0123abcd".into()),
-        not_by: Some("claude-opus-5-5".into()),
+        not_by: vec!["claude-opus-5-5".into()],
     };
     let args = gate_args(&root, &ask);
     assert_eq!(args["since"], "0123abcd");

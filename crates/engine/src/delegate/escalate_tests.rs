@@ -44,3 +44,9 @@ fn no_settings_file_means_no_stronger_model() {
     rig.deps.catalog_file = None;
     assert_eq!(stronger(&rig.deps, Tool::Claude, Some("sonnet")), None);
 }
+
+#[test]
+fn an_unknown_author_has_no_stronger_model() {
+    let rig = picks("fix.claude=opus xhigh; judge.claude=fable max");
+    assert_eq!(stronger(&rig.deps, Tool::Claude, None), None);
+}

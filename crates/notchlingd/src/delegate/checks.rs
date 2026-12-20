@@ -128,8 +128,14 @@ pub fn gate_args(root: &Path, ask: &GateAsk) -> Value {
     if let Some(since) = ask.since.as_deref().filter(|s| !s.is_empty()) {
         args["since"] = json!(since);
     }
-    if let Some(by) = ask.not_by.as_deref().filter(|s| !s.is_empty()) {
-        args["notBy"] = json!(by);
+    let by: Vec<&str> = ask
+        .not_by
+        .iter()
+        .map(String::as_str)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !by.is_empty() {
+        args["notBy"] = json!(by.join(","));
     }
     args
 }

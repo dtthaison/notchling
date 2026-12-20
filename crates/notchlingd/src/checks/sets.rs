@@ -18,8 +18,8 @@ pub const REVIEW_NOT_BY_ENV: &str = "NOTCHLING_REVIEW_NOT_BY";
 pub fn review_env(args: &Value, name: &str) -> Option<String> {
     let (key, long, ok): (&str, usize, fn(char) -> bool) = match name {
         REVIEW_SINCE_ENV => ("since", 64, |c| c.is_ascii_hexdigit()),
-        REVIEW_NOT_BY_ENV => ("notBy", 100, |c| {
-            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')
+        REVIEW_NOT_BY_ENV => ("notBy", 200, |c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ',')
         }),
         _ => return std::env::var(name).ok(),
     };
