@@ -1,4 +1,4 @@
-use notchling_engine::settings::keys::{DISK_MIN_FREE_FOR_WRITE, DISK_WARN_FREE};
+use notchling_engine::settings::keys::{DISK_MIN_FREE_FOR_WRITE, DISK_PAUSE_FREE, DISK_WARN_FREE};
 use notchling_engine::settings::spec;
 use notchling_locale as t;
 use serde_json::Value;
@@ -15,6 +15,7 @@ pub fn rows(read: &dyn Fn(&str) -> Option<Value>) -> Vec<Row> {
             t::settings::disk_min_free_for_write_gb(),
         ),
         gigabytes(read, DISK_WARN_FREE, t::settings::disk_warn_free_gb()),
+        gigabytes(read, DISK_PAUSE_FREE, t::settings::disk_pause_free_gb()),
     ]
 }
 

@@ -10,8 +10,8 @@ pub use book::{
 };
 pub use model::{
     id_stays_on_node, Action, ActionId, AlertAction, Item, Kind, Live, Outcome, OutcomeState,
-    Place, Source, State, Waiter, DISK_LOW_ID_PREFIX, INSTALL_AUTO_ID_PREFIX, NOTE_MAX, REASON_MAX,
-    SHELL_STUCK_ID_PREFIX,
+    Place, Source, State, Waiter, DISK_LOW_ID_PREFIX, DISK_PAUSED_ID_PREFIX,
+    INSTALL_AUTO_ID_PREFIX, NOTE_MAX, REASON_MAX, SHELL_STUCK_ID_PREFIX,
 };
 pub use outcome::{clean_label, clean_reason, outcome};
 pub use peer::peer_alert_actions;

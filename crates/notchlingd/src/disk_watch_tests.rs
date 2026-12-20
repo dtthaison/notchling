@@ -1,9 +1,12 @@
 use super::*;
+use crate::disk::folders::{write, Job, Merged, Procs, Recorded};
+use crate::disk::pause::tests::Calls;
 use crate::disk::GB;
 use std::path::Path;
 
 #[derive(Default)]
 struct Book {
+    responders: Mutex<Vec<Arc<dyn Responder>>>,
     raised: Mutex<Vec<Item>>,
     withdrawn: Mutex<Vec<String>>,
     open: Mutex<Vec<Item>>,
@@ -32,6 +35,11 @@ impl Notices for Book {
         let mut open = self.open.lock().unwrap();
         open.retain(|i| i.id != item.id);
         open.push(item);
+    }
+
+    fn raise_acting(&self, item: Item, responder: Arc<dyn Responder>) {
+        self.responders.lock().unwrap().push(responder);
+        self.raise(item);
     }
 
     fn withdraw(&self, id: &str) {
@@ -186,8 +194,158 @@ fn the_threshold_is_the_setting() {
     let thresholds = Thresholds {
         write_gb: 40,
         warn_gb: 50,
+        pause_gb: 10,
     };
     watch.check(space(45), thresholds, 1000);
     assert_eq!(book.raised.lock().unwrap().len(), 1);
     assert!(book.raised.lock().unwrap()[0].detail.contains("50 GB"));
+}
+
+struct NoJobs;
+
+impl Procs for NoJobs {
+    fn alive(&self, _job: &Job) -> bool {
+        false
+    }
+}
+
+struct AllMerged;
+
+impl Merged for AllMerged {
+    fn merged(&self, _worktree: &Path, _branch: &str) -> bool {
+        true
+    }
+}
+
+fn recorded(data: &Path, root: &Path, name: &str, bytes: usize, at: i64) {
+    let target = root.join(name);
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("blob"), vec![1u8; bytes]).unwrap();
+    assert!(write(
+        data,
+        &Recorded {
+            target: target.to_string_lossy().into_owned(),
+            worktree: root.join("no-tree").to_string_lossy().into_owned(),
+            branch: Some("agent/x".to_string()),
+            recorded_ms: at,
+            jobs: Vec::new(),
+        }
+    ));
+}
+
+fn with_cleaner(data: &tempfile::TempDir, root: &tempfile::TempDir) -> (Arc<Book>, DiskWatch) {
+    let (book, watch) = watch();
+    let cleaner = Cleaner::new(
+        data.path().to_path_buf(),
+        root.path().to_path_buf(),
+        Arc::new(AllMerged),
+        Arc::new(NoJobs),
+    );
+    (book, watch.with_cleaner(cleaner))
+}
+
+#[test]
+fn the_warning_names_the_three_biggest_folders_and_offers_clean() {
+    let data = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    for (name, bytes, at) in [
+        ("a", 10_000, 1),
+        ("b", 400_000, 2),
+        ("c", 200_000, 3),
+        ("d", 100_000, 4),
+        ("e", 50_000, 5),
+    ] {
+        recorded(data.path(), root.path(), name, bytes, at);
+    }
+    let (book, watch) = with_cleaner(&data, &root);
+    watch.check(space(20), Thresholds::default(), 1000);
+    let raised = book.raised.lock().unwrap();
+    let card = &raised[0];
+    let detail = &card.detail;
+    let at = |n: &str| detail.find(&format!("/{n}")).unwrap_or(usize::MAX);
+    assert!(at("b") < at("c") && at("c") < at("d"), "{detail}");
+    assert_eq!(at("a"), usize::MAX, "{detail}");
+    assert_eq!(at("e"), usize::MAX, "{detail}");
+    assert_eq!(card.actions.len(), 1);
+    assert_eq!(card.actions[0].id, ActionId::Discard);
+    assert!(card.actions[0].primary);
+    assert_eq!(book.responders.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn nothing_to_clean_means_no_button() {
+    let data = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let (book, watch) = with_cleaner(&data, &root);
+    watch.check(space(20), Thresholds::default(), 1000);
+    assert!(book.raised.lock().unwrap()[0].actions.is_empty());
+    assert!(book.responders.lock().unwrap().is_empty());
+}
+
+fn pausing(pids: &[u32]) -> (Arc<Book>, DiskWatch, Arc<Calls>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let calls = Arc::new(Calls::default());
+    *calls.running.lock().unwrap() = pids.to_vec();
+    let pause = Pause::new(dir.path().to_path_buf(), calls.clone());
+    let (book, watch) = watch();
+    (book, watch.with_pause(pause), calls, dir)
+}
+
+#[test]
+fn under_ten_gb_the_jobs_stop_and_a_card_offers_resume() {
+    let (book, watch, calls, _dir) = pausing(&[21, 22]);
+    watch.check(space(8), Thresholds::default(), 1000);
+    assert_eq!(*calls.stopped.lock().unwrap(), [21, 22]);
+    let raised = book.raised.lock().unwrap();
+    let card = raised
+        .iter()
+        .find(|i| i.id.starts_with("disk-paused:"))
+        .unwrap();
+    assert_eq!(card.actions[0].id, ActionId::Continue);
+    assert!(card.stays_on_node());
+}
+
+#[test]
+fn the_card_goes_and_the_jobs_continue_when_space_is_back() {
+    let (book, watch, calls, _dir) = pausing(&[21]);
+    watch.check(space(8), Thresholds::default(), 1000);
+    watch.check(space(60), Thresholds::default(), 2000);
+    assert_eq!(*calls.resumed.lock().unwrap(), [21]);
+    assert!(book
+        .withdrawn
+        .lock()
+        .unwrap()
+        .contains(&"disk-paused:1000".to_string()));
+}
+
+#[test]
+fn pressing_resume_continues_the_jobs_and_they_are_not_stopped_again() {
+    let (book, watch, calls, _dir) = pausing(&[21]);
+    watch.check(space(8), Thresholds::default(), 1000);
+    let card = book
+        .raised
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|i| i.id.starts_with("disk-paused:"))
+        .cloned()
+        .unwrap();
+    let responder = book.responders.lock().unwrap()[0].clone();
+    assert!(responder.answered(&card, ActionId::Continue));
+    watch.check(space(8), Thresholds::default(), 2000);
+    assert_eq!(*calls.resumed.lock().unwrap(), [21]);
+    assert_eq!(calls.stopped.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn no_running_jobs_means_no_paused_card() {
+    let (book, watch, calls, _dir) = pausing(&[]);
+    watch.check(space(8), Thresholds::default(), 1000);
+    assert!(calls.stopped.lock().unwrap().is_empty());
+    assert!(book
+        .raised
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|i| !i.id.starts_with("disk-paused:")));
 }

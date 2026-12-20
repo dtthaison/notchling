@@ -1,9 +1,10 @@
 use super::alerts::alert_actions;
 use super::kinds::{
     spec, ACCOUNT, AGENT_MCP, APP_UPDATE, AUTONOMY, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP,
-    CLUSTER, COST_PROFILE, DELIVERY_TRAIN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP, INSTALL, JOB,
-    JOB_STOP, MACHINE, MODEL, OUTBOX, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP,
-    SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
+    CLUSTER, COST_PROFILE, DELIVERY_TRAIN, DISK_CLEAN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP,
+    INSTALL, JOB, JOB_STOP, MACHINE, MODEL, OUTBOX, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION,
+    SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY,
+    WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -241,6 +242,7 @@ pub fn title_of(row: &Consent) -> String {
         OUTBOX => outbox_title(row, who),
         APP_UPDATE => app_update_title(row, who),
         AUTONOMY => autonomy_title(row, who),
+        DISK_CLEAN => notchling_locale::disk::clean_title(who),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
@@ -329,7 +331,7 @@ pub fn detail_of(row: &Consent) -> String {
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
         | WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN
         | OUTPUT_CHANGE | ENDPOINT | AGENT_MCP | DELIVERY_TRAIN | CLAUDE_MCP | CHECKS_APPROVE
-        | GITHUB_APP | OUTBOX | AUTONOMY => {
+        | GITHUB_APP | OUTBOX | AUTONOMY | DISK_CLEAN => {
             "Open the card on your Mac to read what it would do.".to_string()
         }
         _ => String::new(),

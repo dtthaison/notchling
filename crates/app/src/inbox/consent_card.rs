@@ -4,6 +4,7 @@ use notchling_engine::inbox::Place;
 use notchling_locale as t;
 use serde_json::Value;
 
+use super::consent_disk::disk_line;
 use super::consent_family::{self, fact_line as family_line, Family, FamilyApply, Part};
 use super::consent_lines::{account_line, cluster_line};
 use super::consent_outbox::outbox_line;
@@ -284,6 +285,7 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         _ => cluster_line(line, args)
             .or_else(|| account_line(line, args))
             .or_else(|| outbox_line(line, args))
+            .or_else(|| disk_line(line, args))
             .or_else(|| family_line(line, args)),
     }
 }

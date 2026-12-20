@@ -5,6 +5,7 @@ pub mod build;
 mod change;
 pub mod consent_build;
 pub mod consent_card;
+mod consent_disk;
 pub mod consent_family;
 mod consent_lines;
 mod consent_outbox;

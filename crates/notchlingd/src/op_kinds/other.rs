@@ -13,6 +13,7 @@ pub const FAMILY: Family = Family {
         (ops::CHAT_OPEN_FILE, Home::Called),
         (ops::DAEMON_CAPABILITIES, Home::Quiet),
         (ops::DAEMON_STATUS, Home::Quiet),
+        (ops::DISK_CLEAN, Home::Kind("agent.consent")),
         (ops::DISK_STATUS, Home::Called),
         (ops::EVENTS_SUBSCRIBE, Home::Called),
         (ops::FILE_EDIT_DONE, Home::Called),
@@ -56,6 +57,7 @@ pub const FAMILY: Family = Family {
         ops::CHAT_OPEN_FILE,
         ops::DAEMON_CAPABILITIES,
         ops::DAEMON_STATUS,
+        ops::DISK_CLEAN,
         ops::DISK_STATUS,
         ops::EVENTS_SUBSCRIBE,
         ops::FILE_EDIT_DONE,
@@ -97,6 +99,7 @@ pub const FAMILY: Family = Family {
     ],
     acts: &[
         ops::CHAT_OPEN_FILE,
+        ops::DISK_CLEAN,
         ops::FILE_EDIT_REQUEST,
         ops::LIMITS_RECHECK,
         ops::MODELS_UPDATE,

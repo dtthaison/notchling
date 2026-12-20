@@ -7,13 +7,17 @@ use serde_json::json;
 fn the_disk_rows_step_in_gigabytes_from_the_defaults() {
     let shown = rows(&|_| None);
     let keys: Vec<&str> = shown.iter().map(|r| r.key).collect();
-    assert_eq!(keys, ["diskMinFreeForWriteGb", "diskWarnFreeGb"]);
+    assert_eq!(
+        keys,
+        ["diskMinFreeForWriteGb", "diskWarnFreeGb", "diskPauseFreeGb"]
+    );
     let titles: Vec<&str> = shown.iter().map(|r| r.title).collect();
     assert_eq!(
         titles,
         [
             "Free Space for Editing Jobs",
-            "Warn When Free Space Is Under"
+            "Warn When Free Space Is Under",
+            "Pause Jobs When Free Space Is Under"
         ]
     );
     assert_eq!(
@@ -27,6 +31,7 @@ fn the_disk_rows_step_in_gigabytes_from_the_defaults() {
         }
     );
     assert!(matches!(shown[1].field, Field::Stepper { value: 30, .. }));
+    assert!(matches!(shown[2].field, Field::Stepper { value: 10, .. }));
     assert!(shown.iter().all(|r| about(r).is_some()));
 }
 

@@ -61,6 +61,7 @@ pub const GITHUB_APP: &str = "github_app";
 pub const OUTBOX: &str = "outbox";
 pub const APP_UPDATE: &str = "app_update";
 pub const AUTONOMY: &str = "autonomy";
+pub const DISK_CLEAN: &str = "disk_clean";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -554,6 +555,18 @@ pub const KINDS: &[KindSpec] = &[
         title: "Raise a project's Autonomy",
         answer_on: AnswerOn::Mac,
         applied_by: AppliedBy::App,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+        opener: Opener::Anyone,
+    },
+    KindSpec {
+        name: DISK_CLEAN,
+        title: "Delete old build folders",
+        answer_on: AnswerOn::Mac,
+        applied_by: AppliedBy::Daemon,
         result: Outcome::Stored,
         item: ItemKind::Consent,
         default_expiry_ms: DEFAULT_EXPIRY_MS,

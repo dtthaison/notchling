@@ -5,42 +5,136 @@ pub mod words {
     pub mod disk {
         use crate::{Arg, Text};
 
-        pub fn low_body(free: &str, total: &str, warn: &str) -> String {
-            crate::format(Text(21706, 0), &[Arg::Str(free), Arg::Str(total), Arg::Str(warn)])
+        pub const ACTION_CLEAN: Text = Text(21706, 0);
+
+        pub fn action_clean() -> &'static str {
+            ACTION_CLEAN.get()
         }
 
-        pub const LOW_TITLE: Text = Text(21706, 1);
+        pub const ACTION_RESUME: Text = Text(21706, 1);
+
+        pub fn action_resume() -> &'static str {
+            ACTION_RESUME.get()
+        }
+
+        pub fn clean_asked(size: &str) -> String {
+            crate::format(Text(21706, 2), &[Arg::Str(size)])
+        }
+
+        pub const CLEAN_DETAIL: Text = Text(21706, 3);
+
+        pub fn clean_detail() -> &'static str {
+            CLEAN_DETAIL.get()
+        }
+
+        pub fn clean_done(count: &str, size: &str) -> String {
+            crate::format(Text(21706, 4), &[Arg::Str(count), Arg::Str(size)])
+        }
+
+        pub fn clean_line(size: &str, folder: &str, why: &str) -> String {
+            crate::format(Text(21706, 5), &[Arg::Str(size), Arg::Str(folder), Arg::Str(why)])
+        }
+
+        pub const CLEAN_NONE: Text = Text(21706, 6);
+
+        pub fn clean_none() -> &'static str {
+            CLEAN_NONE.get()
+        }
+
+        pub const CLEAN_NOTHING: Text = Text(21706, 7);
+
+        pub fn clean_nothing() -> &'static str {
+            CLEAN_NOTHING.get()
+        }
+
+        pub fn clean_title(who: &str) -> String {
+            crate::format(Text(21706, 8), &[Arg::Str(who)])
+        }
+
+        pub const CLEAN_WHY_GONE: Text = Text(21706, 9);
+
+        pub fn clean_why_gone() -> &'static str {
+            CLEAN_WHY_GONE.get()
+        }
+
+        pub fn clean_why_merged(branch: &str) -> String {
+            crate::format(Text(21706, 10), &[Arg::Str(branch)])
+        }
+
+        pub fn clean_why_open(branch: &str) -> String {
+            crate::format(Text(21706, 11), &[Arg::Str(branch)])
+        }
+
+        pub const CLEAN_WHY_RUNNING: Text = Text(21706, 12);
+
+        pub fn clean_why_running() -> &'static str {
+            CLEAN_WHY_RUNNING.get()
+        }
+
+        pub const CLEAN_WHY_UNKNOWN: Text = Text(21706, 13);
+
+        pub fn clean_why_unknown() -> &'static str {
+            CLEAN_WHY_UNKNOWN.get()
+        }
+
+        pub fn clean_would(size: &str) -> String {
+            crate::format(Text(21706, 14), &[Arg::Str(size)])
+        }
+
+        pub fn low_biggest(list: &str) -> String {
+            crate::format(Text(21706, 15), &[Arg::Str(list)])
+        }
+
+        pub fn low_body(free: &str, total: &str, warn: &str) -> String {
+            crate::format(Text(21706, 16), &[Arg::Str(free), Arg::Str(total), Arg::Str(warn)])
+        }
+
+        pub const LOW_TITLE: Text = Text(21706, 17);
 
         pub fn low_title() -> &'static str {
             LOW_TITLE.get()
         }
 
-        pub fn status_free(free: &str, total: &str, path: &str) -> String {
-            crate::format(Text(21706, 2), &[Arg::Str(free), Arg::Str(total), Arg::Str(path)])
+        pub fn paused_body(free: &str, pause: &str) -> String {
+            crate::format(Text(21706, 18), &[Arg::Str(free), Arg::Str(pause)])
         }
 
-        pub const STATUS_UNKNOWN: Text = Text(21706, 3);
+        pub const PAUSED_TITLE: Text = Text(21706, 19);
+
+        pub fn paused_title() -> &'static str {
+            PAUSED_TITLE.get()
+        }
+
+        pub fn status_free(free: &str, total: &str, path: &str) -> String {
+            crate::format(Text(21706, 20), &[Arg::Str(free), Arg::Str(total), Arg::Str(path)])
+        }
+
+        pub fn status_pause(pause: &str) -> String {
+            crate::format(Text(21706, 21), &[Arg::Str(pause)])
+        }
+
+        pub const STATUS_UNKNOWN: Text = Text(21706, 22);
 
         pub fn status_unknown() -> &'static str {
             STATUS_UNKNOWN.get()
         }
 
         pub fn status_warn(warn: &str) -> String {
-            crate::format(Text(21706, 4), &[Arg::Str(warn)])
+            crate::format(Text(21706, 23), &[Arg::Str(warn)])
         }
 
         pub fn status_write(need: &str) -> String {
-            crate::format(Text(21706, 5), &[Arg::Str(need)])
+            crate::format(Text(21706, 24), &[Arg::Str(need)])
         }
 
-        pub const WRITE_REFUSED: Text = Text(21706, 6);
+        pub const WRITE_REFUSED: Text = Text(21706, 25);
 
         pub fn write_refused() -> &'static str {
             WRITE_REFUSED.get()
         }
 
         pub fn write_refused_detail(free: &str, folder: &str, need: &str) -> String {
-            crate::format(Text(21706, 7), &[Arg::Str(free), Arg::Str(folder), Arg::Str(need)])
+            crate::format(Text(21706, 26), &[Arg::Str(free), Arg::Str(folder), Arg::Str(need)])
         }
     }
 }
@@ -48,9 +142,28 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     id: 21706,
     keys: &[
+        "disk-action-clean",
+        "disk-action-resume",
+        "disk-clean-asked",
+        "disk-clean-detail",
+        "disk-clean-done",
+        "disk-clean-line",
+        "disk-clean-none",
+        "disk-clean-nothing",
+        "disk-clean-title",
+        "disk-clean-why-gone",
+        "disk-clean-why-merged",
+        "disk-clean-why-open",
+        "disk-clean-why-running",
+        "disk-clean-why-unknown",
+        "disk-clean-would",
+        "disk-low-biggest",
         "disk-low-body",
         "disk-low-title",
+        "disk-paused-body",
+        "disk-paused-title",
         "disk-status-free",
+        "disk-status-pause",
         "disk-status-unknown",
         "disk-status-warn",
         "disk-status-write",
@@ -59,9 +172,28 @@ pub(super) const MODULE: Module = Module {
     ],
     tables: &[
         Table::Full(&[
+            Body::Plain("Clean"),
+            Body::Plain("Resume"),
+            Body::Parts(&[Part::Lit("Asked to delete build folders ("), Part::Str(0), Part::Lit(" GB). Answer the card in Notchling.")]),
+            Body::Plain("These build folders were made for delegated jobs whose work is merged or whose folder is gone. Deleting them frees the space; a job that builds again makes a new one."),
+            Body::Parts(&[Part::Lit("Deleted "), Part::Str(0), Part::Lit(" build folders and freed "), Part::Str(1), Part::Lit(" GB.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" GB "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit(")")]),
+            Body::Plain("No build folders recorded."),
+            Body::Plain("None of these can be deleted yet."),
+            Body::Parts(&[Part::Str(0), Part::Lit(" asks to delete old build folders")]),
+            Body::Plain("its worktree is gone"),
+            Body::Parts(&[Part::Str(0), Part::Lit(" is merged")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" is not merged")]),
+            Body::Plain("a job is using it"),
+            Body::Plain("its branch is unknown"),
+            Body::Parts(&[Part::Lit("Would delete build folders ("), Part::Str(0), Part::Lit(" GB).")]),
+            Body::Parts(&[Part::Lit("Biggest build folders: "), Part::Str(0), Part::Lit(".")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" GB free of "), Part::Str(1), Part::Lit(" GB, under "), Part::Str(2), Part::Lit(" GB. Builds and agents stop when the disk is full; free some space.")]),
             Body::Plain("Disk Almost Full"),
+            Body::Parts(&[Part::Lit("Jobs that edit files wait: "), Part::Str(0), Part::Lit(" GB free, under "), Part::Str(1), Part::Lit(" GB. Clean some space and they go on by themselves, or press Resume.")]),
+            Body::Plain("Jobs Paused: Disk Almost Full"),
             Body::Parts(&[Part::Lit("Free: "), Part::Str(0), Part::Lit(" GB of "), Part::Str(1), Part::Lit(" GB on the disk of "), Part::Str(2)]),
+            Body::Parts(&[Part::Lit("Running jobs that edit files pause under "), Part::Str(0), Part::Lit(" GB")]),
             Body::Plain("Free space can't be read on this system."),
             Body::Parts(&[Part::Lit("The Inbox warns under "), Part::Str(0), Part::Lit(" GB")]),
             Body::Parts(&[Part::Lit("Jobs that edit files start above "), Part::Str(0), Part::Lit(" GB")]),

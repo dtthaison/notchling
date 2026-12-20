@@ -21,3 +21,60 @@ disk-status-warn = The Inbox warns under { $warn } GB
 
 # Printed by notchling disk status when the free space can't be read.
 disk-status-unknown = Free space can't be read on this system.
+
+# Inbox card title: an agent asks to delete the build folders of jobs that are over. $who is the agent.
+disk-clean-title = { $who } asks to delete old build folders
+
+# Inbox card text for the request above.
+disk-clean-detail = These build folders were made for delegated jobs whose work is merged or whose folder is gone. Deleting them frees the space; a job that builds again makes a new one.
+
+# One line of the request above, and of notchling disk clean. $size is gigabytes with one decimal, like 3.4; $folder is a path; $why is one of the reasons below.
+disk-clean-line = { $size } GB { $folder } ({ $why })
+
+# Reason a build folder can be deleted: the worktree it was made for no longer exists.
+disk-clean-why-gone = its worktree is gone
+
+# Reason a build folder can be deleted: the branch of its worktree is merged. $branch is the branch name.
+disk-clean-why-merged = { $branch } is merged
+
+# Reason a build folder stays: its branch is not merged yet. $branch is the branch name.
+disk-clean-why-open = { $branch } is not merged
+
+# Reason a build folder stays: a delegated job is still using it.
+disk-clean-why-running = a job is using it
+
+# Reason a build folder stays: its branch can't be told.
+disk-clean-why-unknown = its branch is unknown
+
+# Printed by notchling disk clean when no build folder was recorded.
+disk-clean-none = No build folders recorded.
+
+# Printed by notchling disk clean when folders are listed but none can go yet.
+disk-clean-nothing = None of these can be deleted yet.
+
+# Printed by notchling disk clean after the folders were deleted. $count is a number; $size is gigabytes with one decimal.
+disk-clean-done = Deleted { $count } build folders and freed { $size } GB.
+
+# Printed by notchling disk clean when it asks. $size is gigabytes with one decimal.
+disk-clean-asked = Asked to delete build folders ({ $size } GB). Answer the card in Notchling.
+
+# Printed by notchling disk clean --dry-run. $size is gigabytes with one decimal.
+disk-clean-would = Would delete build folders ({ $size } GB).
+
+# Added to the Inbox warning: the biggest build folders. $list is the folders with their sizes.
+disk-low-biggest = Biggest build folders: { $list }.
+
+# Button on the Inbox cards about a full disk: delete old build folders.
+disk-action-clean = Clean
+
+# Button on the Inbox card about paused jobs: let them go on.
+disk-action-resume = Resume
+
+# Title of the Inbox card when jobs were paused because the disk is almost full.
+disk-paused-title = Jobs Paused: Disk Almost Full
+
+# Body of the Inbox card above. { $free } and { $pause } are numbers of gigabytes, like 8 and 10.
+disk-paused-body = Jobs that edit files wait: { $free } GB free, under { $pause } GB. Clean some space and they go on by themselves, or press Resume.
+
+# Printed by notchling disk status: the free space under which running jobs that edit files are paused. { $pause } is a number of gigabytes.
+disk-status-pause = Running jobs that edit files pause under { $pause } GB
