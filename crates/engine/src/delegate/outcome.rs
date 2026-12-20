@@ -43,6 +43,16 @@ pub struct ReviewNote {
     pub findings: String,
     pub rounds: u32,
     pub exhausted: bool,
+    pub escalated_to: Option<String>,
+    pub needs_person: bool,
+    pub log: Vec<RoundNote>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RoundNote {
+    pub round: u32,
+    pub kind: String,
+    pub summary: String,
 }
 
 impl ReviewNote {
@@ -65,6 +75,12 @@ impl ReviewNote {
                 &self.rounds.to_string(),
             ));
         }
+        if let Some(model) = &self.escalated_to {
+            lines.push(notchling_locale::delegate::review_escalated(model));
+        }
+        if self.needs_person {
+            lines.push(notchling_locale::delegate::review_needs_person().to_string());
+        }
         lines
     }
 
@@ -73,9 +89,16 @@ impl ReviewNote {
             "findings": self.findings,
             "rounds": self.rounds,
             "exhausted": self.exhausted,
+            "needsPerson": self.needs_person,
         });
         if let Some(by) = &self.by {
             v["by"] = json!(by);
+        }
+        if let Some(model) = &self.escalated_to {
+            v["escalatedTo"] = json!(model);
+        }
+        if !self.log.is_empty() {
+            v["log"] = json!(self.log);
         }
         v
     }
@@ -98,6 +121,18 @@ impl ReviewNote {
                 .get("exhausted")
                 .and_then(|e| e.as_bool())
                 .unwrap_or(false),
+            escalated_to: object
+                .get("escalatedTo")
+                .and_then(|m| m.as_str())
+                .map(str::to_owned),
+            needs_person: object
+                .get("needsPerson")
+                .and_then(|n| n.as_bool())
+                .unwrap_or(false),
+            log: object
+                .get("log")
+                .and_then(|l| serde_json::from_value(l.clone()).ok())
+                .unwrap_or_default(),
         })
     }
 }

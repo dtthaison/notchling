@@ -21,6 +21,7 @@ pub mod command;
 pub mod command_scope;
 mod continue_run;
 pub mod deps;
+pub mod escalate;
 pub mod family;
 pub mod followup;
 pub mod handoff;

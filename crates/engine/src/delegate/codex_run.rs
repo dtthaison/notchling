@@ -226,7 +226,10 @@ pub(super) fn run_in(
     }
     let mut options = options.clone();
     options.prompt = handoff::brief(
-        &handoff::with_rules(&options.prompt, options.write, true),
+        &handoff::with_checks(
+            &handoff::with_rules(&options.prompt, options.write, true),
+            &options.commands,
+        ),
         options.timeout,
         SystemTime::now(),
     );

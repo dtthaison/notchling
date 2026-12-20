@@ -343,6 +343,7 @@ fn a_followup_brings_its_checks_review_and_quiet_time_into_the_fold() {
         findings: "- a.rs:3 misses a test".into(),
         rounds: 1,
         exhausted: false,
+        ..KeptReview::default()
     });
     let mut follow = started(Tool::Codex, 5.0, 2);
     follow.session = Some("a".into());
@@ -360,6 +361,7 @@ fn a_followup_brings_its_checks_review_and_quiet_time_into_the_fold() {
         findings: "- b.rs:9".into(),
         rounds: 2,
         exhausted: true,
+        ..KeptReview::default()
     });
     let folded = fold_followups(&[first, follow.clone()]);
     assert!(folded[0].needs_checks);

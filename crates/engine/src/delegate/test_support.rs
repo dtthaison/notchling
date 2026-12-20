@@ -105,6 +105,7 @@ pub fn rig(agy: AcpFake) -> Rig {
         clean: false,
         end_checks: None,
         review_loop: None,
+        escalated: None,
         seat_shell: PathBuf::from(super::seat_supervisor::SHELL),
         tools_off: false,
     };

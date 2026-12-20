@@ -54,8 +54,8 @@ pub fn folder_state(folder: &Path) -> Option<String> {
 pub fn review_loop(socket: PathBuf) -> ReviewLoop {
     ReviewLoop {
         gate: Arc::new(
-            move |folder: &Path, _ask: &GateAsk, left: Duration, stop: &AtomicBool| {
-                run_full(&socket, folder, left, stop)
+            move |folder: &Path, ask: &GateAsk, left: Duration, stop: &AtomicBool| {
+                run_gate(&socket, folder, ask, left, stop)
             },
         ),
         state: Arc::new(folder_state),
@@ -123,9 +123,30 @@ pub fn full_args(root: &Path) -> Value {
     }
 }
 
+pub fn gate_args(root: &Path, ask: &GateAsk) -> Value {
+    let mut args = full_args(root);
+    if let Some(since) = ask.since.as_deref().filter(|s| !s.is_empty()) {
+        args["since"] = json!(since);
+    }
+    if let Some(by) = ask.not_by.as_deref().filter(|s| !s.is_empty()) {
+        args["notBy"] = json!(by);
+    }
+    args
+}
+
 pub fn run_full(socket: &Path, folder: &Path, left: Duration, stop: &AtomicBool) -> Option<Ended> {
+    run_gate(socket, folder, &GateAsk::default(), left, stop)
+}
+
+pub fn run_gate(
+    socket: &Path,
+    folder: &Path,
+    ask: &GateAsk,
+    left: Duration,
+    stop: &AtomicBool,
+) -> Option<Ended> {
     let root = project_of(folder)?;
-    let args = full_args(&root);
+    let args = gate_args(&root, ask);
     let socket = socket.to_path_buf();
     let wait = left.min(FULL_WAIT);
     let (send, recv) = mpsc::channel();

@@ -12,6 +12,21 @@ use std::sync::Mutex;
 
 pub const DEFAULT_SET: &str = "fast";
 
+pub const REVIEW_SINCE_ENV: &str = "NOTCHLING_REVIEW_SINCE";
+pub const REVIEW_NOT_BY_ENV: &str = "NOTCHLING_REVIEW_NOT_BY";
+
+pub fn review_env(args: &Value, name: &str) -> Option<String> {
+    let (key, long, ok): (&str, usize, fn(char) -> bool) = match name {
+        REVIEW_SINCE_ENV => ("since", 64, |c| c.is_ascii_hexdigit()),
+        REVIEW_NOT_BY_ENV => ("notBy", 100, |c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')
+        }),
+        _ => return std::env::var(name).ok(),
+    };
+    let text = args.get(key)?.as_str()?;
+    (!text.is_empty() && text.len() <= long && text.chars().all(ok)).then(|| text.to_string())
+}
+
 pub const HOME_SECRETS: &[&str] = &[
     ".ssh",
     ".aws",
@@ -392,7 +407,7 @@ impl ChecksOps {
         let result = run_set_until(
             set,
             &plan,
-            &|n| std::env::var(n).ok(),
+            &|n| review_env(args, n),
             &still_approved,
             &|| {
                 watch();

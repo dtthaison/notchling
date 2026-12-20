@@ -23,6 +23,8 @@ struct Fake {
     prompts: Vec<String>,
     states: u32,
     fix_fails_at: Option<usize>,
+    stronger: Option<&'static str>,
+    escalations: Vec<String>,
 }
 
 impl Fake {
@@ -33,6 +35,8 @@ impl Fake {
             prompts: Vec::new(),
             states: 0,
             fix_fails_at: None,
+            stronger: None,
+            escalations: Vec::new(),
         }
     }
 
@@ -43,6 +47,8 @@ impl Fake {
             prompts,
             states,
             fix_fails_at,
+            stronger,
+            escalations,
         } = self;
         let mut state = || {
             *states += 1;
@@ -60,6 +66,11 @@ impl Fake {
             }
             o
         };
+        let mut escalate = |left: String| {
+            let model = (*stronger)?;
+            escalations.push(left);
+            Some((model.to_string(), fixed("escalated")))
+        };
         drive(
             rounds,
             author,
@@ -67,6 +78,7 @@ impl Fake {
                 state: &mut state,
                 gate: &mut gate,
                 fix: &mut fix,
+                escalate: &mut escalate,
             },
         )
     }
@@ -195,18 +207,147 @@ fn a_failed_fix_ends_the_loop_with_the_last_findings_and_no_next_step() {
 }
 
 #[test]
-fn a_green_or_failed_first_gate_never_loops() {
-    for first in [
-        Some(Ended::Green),
-        Some(Ended::Failed("Checks failed: tests failed".into())),
-        None,
-    ] {
+fn a_green_or_unanswered_first_gate_never_loops() {
+    for first in [Some(Ended::Green), None] {
         let mut fake = Fake::new(vec![first.clone()]);
         let looped = fake.run(3, Some("opus"));
         assert_eq!(looped.ended, first);
         assert!(fake.prompts.is_empty());
         assert!(looped.note.is_none());
     }
+}
+
+fn failed(what: &str) -> Option<Ended> {
+    Some(Ended::Failed(format!("Checks failed: {what}")))
+}
+
+#[test]
+fn a_failing_check_goes_back_to_the_builder_like_a_finding() {
+    let mut fake = Fake::new(vec![failed("tests failed: 2 failed"), Some(Ended::Green)]);
+    let looped = fake.run(3, Some("opus"));
+    assert_eq!(looped.ended, Some(Ended::Green));
+    assert_eq!(fake.prompts.len(), 1);
+    assert!(fake.prompts[0].starts_with(&notchling_locale::delegate::checks_fix("1", "3")));
+    assert!(fake.prompts[0].ends_with("Checks failed: tests failed: 2 failed"));
+    assert_eq!(looped.note.unwrap().rounds, 1);
+}
+
+#[test]
+fn checks_and_findings_share_the_three_rounds() {
+    let mut fake = Fake::new(vec![
+        failed("tests failed"),
+        changes("gemini-4-carbon", "one"),
+        failed("fmt failed"),
+        failed("still failing"),
+    ]);
+    let looped = fake.run(3, Some("opus"));
+    assert_eq!(fake.prompts.len(), 3);
+    assert!(fake.prompts[0].starts_with(&notchling_locale::delegate::checks_fix("1", "3")));
+    assert!(fake.prompts[1].starts_with(&notchling_locale::delegate::review_fix("2", "3")));
+    assert!(fake.prompts[2].starts_with(&notchling_locale::delegate::checks_fix("3", "3")));
+    let note = looped.note.unwrap();
+    assert_eq!(note.rounds, 3);
+    assert!(note.exhausted);
+    assert_eq!(note.findings, "Checks failed: still failing");
+    assert!(matches!(looped.ended, Some(Ended::Failed(_))));
+}
+
+#[test]
+fn failing_checks_with_no_round_are_left_to_the_caller() {
+    let mut fake = Fake::new(vec![failed("tests failed")]);
+    let looped = fake.run(0, Some("opus"));
+    assert!(fake.prompts.is_empty());
+    assert!(looped.note.is_none());
+    assert!(matches!(looped.ended, Some(Ended::Failed(_))));
+}
+
+#[test]
+fn a_fixed_check_is_re_run_with_the_state_since_the_last_one() {
+    let mut fake = Fake::new(vec![failed("tests failed"), Some(Ended::Green)]);
+    fake.run(3, Some("opus"));
+    let since: Vec<Option<&str>> = fake.asks.iter().map(|a| a.since.as_deref()).collect();
+    assert_eq!(since, vec![None, Some("tree1")]);
+}
+
+fn spent() -> Vec<Option<Ended>> {
+    vec![
+        changes("gemini-4-carbon", "one"),
+        changes("gemini-4-carbon", "two"),
+        changes("gemini-4-carbon", "three"),
+        changes("gemini-4-carbon", "four"),
+    ]
+}
+
+#[test]
+fn after_the_rounds_run_out_a_stronger_model_gets_one_more_try() {
+    let mut gates = spent();
+    gates.push(Some(Ended::Green));
+    let mut fake = Fake::new(gates);
+    fake.stronger = Some("claude-fable-5-2");
+    let looped = fake.run(3, Some("claude-opus-5-5"));
+    assert_eq!(fake.escalations, vec!["four".to_string()]);
+    assert_eq!(looped.ended, Some(Ended::Green));
+    assert_eq!(looped.fixes.len(), 4);
+    let note = looped.note.unwrap();
+    assert_eq!(note.escalated_to.as_deref(), Some("claude-fable-5-2"));
+    assert!(!note.needs_person);
+    assert_eq!(fake.asks.len(), 5);
+    assert_eq!(fake.asks[4].since.as_deref(), Some("tree4"));
+}
+
+#[test]
+fn a_stronger_model_that_also_fails_leaves_it_to_a_person() {
+    let mut gates = spent();
+    gates.push(changes("gemini-4-carbon", "five"));
+    let mut fake = Fake::new(gates);
+    fake.stronger = Some("claude-fable-5-2");
+    let looped = fake.run(3, Some("claude-opus-5-5"));
+    assert_eq!(fake.escalations.len(), 1);
+    let note = looped.note.unwrap();
+    assert_eq!(note.escalated_to.as_deref(), Some("claude-fable-5-2"));
+    assert!(note.needs_person);
+    assert_eq!(note.findings, "five");
+    assert_eq!(note.rounds, 3);
+}
+
+#[test]
+fn with_no_stronger_model_a_person_is_asked_at_once() {
+    let mut fake = Fake::new(spent());
+    let looped = fake.run(3, Some("claude-opus-5-5"));
+    assert!(fake.escalations.is_empty());
+    let note = looped.note.unwrap();
+    assert!(note.escalated_to.is_none());
+    assert!(note.needs_person);
+}
+
+#[test]
+fn a_failed_fix_never_escalates() {
+    let mut fake = Fake::new(vec![changes("gemini-4-carbon", "one")]);
+    fake.fix_fails_at = Some(1);
+    fake.stronger = Some("claude-fable-5-2");
+    let looped = fake.run(3, Some("opus"));
+    assert!(fake.escalations.is_empty());
+    assert!(!looped.note.unwrap().needs_person);
+}
+
+#[test]
+fn a_clean_loop_never_escalates() {
+    let mut fake = Fake::new(vec![changes("gemini-4-carbon", "one"), Some(Ended::Green)]);
+    fake.stronger = Some("claude-fable-5-2");
+    let looped = fake.run(3, Some("opus"));
+    assert!(fake.escalations.is_empty());
+    assert!(!looped.note.unwrap().needs_person);
+}
+
+#[test]
+fn the_escalation_prompt_names_the_model_and_carries_what_is_left() {
+    let prompt = escalate_prompt("claude-fable-5-2", "four");
+    assert!(
+        prompt.starts_with(&notchling_locale::delegate::review_escalate(
+            "claude-fable-5-2"
+        ))
+    );
+    assert!(prompt.ends_with("four"));
 }
 
 #[test]
