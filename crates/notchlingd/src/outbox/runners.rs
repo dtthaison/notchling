@@ -331,5 +331,5 @@ pub fn link_agy(outbox: &Arc<OutboxOps>, agy: &Arc<AgyOps>) {
 }
 
 #[cfg(test)]
-#[path = "outbox_runners_tests.rs"]
+#[path = "runners_tests.rs"]
 mod tests;

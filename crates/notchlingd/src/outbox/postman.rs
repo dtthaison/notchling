@@ -954,24 +954,24 @@ impl Postman {
 }
 
 #[cfg(test)]
-#[path = "outbox_aside_tests.rs"]
+#[path = "aside_tests.rs"]
 mod aside_tests;
 #[cfg(test)]
-#[path = "outbox_asked_tests.rs"]
+#[path = "asked_tests.rs"]
 mod asked_tests;
 #[cfg(test)]
-#[path = "outbox_join_tests.rs"]
+#[path = "join_tests.rs"]
 mod join_tests;
-#[path = "outbox_land.rs"]
+#[path = "land.rs"]
 mod land;
-#[path = "outbox_retry.rs"]
+#[path = "retry.rs"]
 mod retry;
 #[cfg(test)]
-#[path = "outbox_review_tests.rs"]
+#[path = "review_tests.rs"]
 mod review_tests;
 #[cfg(test)]
-#[path = "outbox_postman_tests.rs"]
+#[path = "postman_tests.rs"]
 mod tests;
 #[cfg(test)]
-#[path = "outbox_unsure_queue_tests.rs"]
+#[path = "unsure_queue_tests.rs"]
 mod unsure_queue_tests;

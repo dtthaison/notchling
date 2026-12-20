@@ -512,5 +512,5 @@ fn an_edit_between_the_gate_and_the_take_is_not_undone_by_a_stop() {
     );
 }
 
-#[path = "outbox_take_tests.rs"]
+#[path = "take_tests.rs"]
 mod take_tests;

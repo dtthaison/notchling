@@ -442,8 +442,8 @@ fn delivery_is_queue_or_steer_and_an_unknown_session_is_refused() {
     assert_eq!(e.code, ErrorCode::BadRequest);
 }
 
-#[path = "outbox_claim_tests.rs"]
+#[path = "claim_tests.rs"]
 mod claim_tests;
 #[cfg(test)]
-#[path = "outbox_hosted_more_tests.rs"]
+#[path = "hosted_more_tests.rs"]
 mod more;

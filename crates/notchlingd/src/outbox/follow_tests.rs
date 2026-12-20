@@ -489,5 +489,5 @@ fn a_late_look_and_the_queue_watch_never_compare_counts_across_files() {
     );
 }
 
-#[path = "outbox_proof_tests.rs"]
+#[path = "proof_tests.rs"]
 mod proof;

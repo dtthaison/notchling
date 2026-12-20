@@ -805,5 +805,5 @@ fn a_closed_verifier_stops_waiting_and_leaves_the_verdict_open() {
     );
 }
 
-#[path = "outbox_follow_tests.rs"]
+#[path = "follow_tests.rs"]
 mod follow;

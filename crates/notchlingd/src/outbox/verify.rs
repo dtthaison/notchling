@@ -390,17 +390,17 @@ impl Verifier for TranscriptVerifier {
 }
 
 #[cfg(test)]
-#[path = "outbox_verify_tests.rs"]
+#[path = "verify_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "outbox_late_tests.rs"]
+#[path = "late_tests.rs"]
 mod late_tests;
 
 #[cfg(test)]
-#[path = "outbox_invisible_tests.rs"]
+#[path = "invisible_tests.rs"]
 mod invisible_tests;
 
 #[cfg(test)]
-#[path = "outbox_kept_path_tests.rs"]
+#[path = "kept_path_tests.rs"]
 mod kept_path_tests;

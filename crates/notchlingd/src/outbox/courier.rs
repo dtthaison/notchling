@@ -688,21 +688,21 @@ impl Courier for ClaudeCourier {
 }
 
 #[cfg(test)]
-#[path = "outbox_courier_tests.rs"]
+#[path = "courier_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "outbox_courier_note_tests.rs"]
+#[path = "courier_note_tests.rs"]
 mod note_tests;
 
 #[cfg(test)]
-#[path = "outbox_stop_tests.rs"]
+#[path = "stop_tests.rs"]
 mod stop_tests;
 
 #[cfg(test)]
-#[path = "outbox_wake_tests.rs"]
+#[path = "wake_tests.rs"]
 mod wake_tests;
 
 #[cfg(test)]
-#[path = "outbox_ended_tests.rs"]
+#[path = "ended_tests.rs"]
 mod ended_tests;

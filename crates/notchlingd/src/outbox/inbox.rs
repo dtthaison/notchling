@@ -273,5 +273,5 @@ impl OutboxNotice {
 }
 
 #[cfg(test)]
-#[path = "outbox_inbox_tests.rs"]
+#[path = "inbox_tests.rs"]
 mod tests;

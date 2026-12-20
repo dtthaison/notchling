@@ -127,18 +127,9 @@ pub mod not_built;
 pub mod op_group;
 pub mod op_kinds;
 pub mod organizations_ops;
-pub mod outbox_anchor;
-pub mod outbox_cli;
-pub mod outbox_courier;
-pub mod outbox_hosted;
-pub mod outbox_inbox;
-mod outbox_login;
-pub mod outbox_ops;
-pub mod outbox_postman;
-mod outbox_rows;
-pub mod outbox_runners;
-mod outbox_settle;
-pub mod outbox_verify;
+#[path = "outbox/modules.rs"]
+mod outbox_modules;
+pub use outbox_modules::*;
 pub mod outputs_acts;
 pub mod outputs_cli;
 pub mod outputs_ops;
@@ -278,14 +269,6 @@ mod mine_cli_tests;
 mod models_ops_tests;
 #[cfg(test)]
 mod organizations_ops_tests;
-#[cfg(test)]
-mod outbox_cantwake_tests;
-#[cfg(test)]
-mod outbox_login_tests;
-#[cfg(test)]
-mod outbox_restart_tests;
-#[cfg(test)]
-mod outbox_testkit;
 #[cfg(test)]
 mod pages_ops_corpora_tests;
 #[cfg(test)]

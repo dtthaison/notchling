@@ -946,20 +946,20 @@ impl OpGroup for OutboxOps {
     }
 }
 
-#[path = "outbox_asks.rs"]
+#[path = "asks.rs"]
 mod asks;
 #[cfg(test)]
-#[path = "outbox_asks_tests.rs"]
+#[path = "asks_tests.rs"]
 mod asks_tests;
 #[cfg(test)]
-#[path = "outbox_blank_tests.rs"]
+#[path = "blank_tests.rs"]
 mod blank_tests;
-#[path = "outbox_ops_hosted.rs"]
+#[path = "ops_hosted.rs"]
 mod hosted;
 pub(crate) use hosted::{Claim, Claims, Owner};
 #[cfg(test)]
-#[path = "outbox_mine_tests.rs"]
+#[path = "mine_tests.rs"]
 mod mine_tests;
 #[cfg(test)]
-#[path = "outbox_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;

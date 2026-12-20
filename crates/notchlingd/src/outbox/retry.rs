@@ -84,5 +84,5 @@ impl Postman {
 }
 
 #[cfg(test)]
-#[path = "outbox_retry_tests.rs"]
+#[path = "retry_tests.rs"]
 mod tests;

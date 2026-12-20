@@ -183,5 +183,5 @@ impl Verifier for Routed {
 }
 
 #[cfg(test)]
-#[path = "outbox_hosted_tests.rs"]
+#[path = "hosted_tests.rs"]
 mod tests;
