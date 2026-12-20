@@ -451,9 +451,9 @@ impl Sweep for GithubWatch {
     }
 }
 
-#[path = "github_read.rs"]
+#[path = "read.rs"]
 pub mod read;
 
 #[cfg(test)]
-#[path = "github_watch_tests.rs"]
+#[path = "watch_tests.rs"]
 mod tests;

@@ -912,5 +912,5 @@ fn reaches_asks_github_for_a_selected_install_too() {
     assert_eq!(reason(&e), Some("not_reachable"));
 }
 
-#[path = "github_app_scope_tests.rs"]
+#[path = "app_scope_tests.rs"]
 mod scope;

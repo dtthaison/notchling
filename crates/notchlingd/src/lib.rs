@@ -84,14 +84,9 @@ pub mod file_cli;
 #[path = "git/modules.rs"]
 mod git_modules;
 pub use git_modules::*;
-pub mod github_app_asks;
-pub mod github_app_ops;
-pub mod github_app_receiver;
-pub mod github_app_vault;
-pub mod github_app_wiring;
-pub mod github_cli;
-pub mod github_watch;
-pub mod github_watch_inbox;
+#[path = "github/modules.rs"]
+mod github_modules;
+pub use github_modules::*;
 pub mod grant_broker;
 pub mod grant_calls;
 pub mod grant_janitor;

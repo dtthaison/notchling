@@ -197,5 +197,5 @@ impl Receiver {
 }
 
 #[cfg(test)]
-#[path = "github_app_receiver_tests.rs"]
+#[path = "app_receiver_tests.rs"]
 mod tests;

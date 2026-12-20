@@ -96,5 +96,5 @@ pub fn migrate(
 }
 
 #[cfg(test)]
-#[path = "github_app_wiring_tests.rs"]
+#[path = "app_wiring_tests.rs"]
 mod tests;

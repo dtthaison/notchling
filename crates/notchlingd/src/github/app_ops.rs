@@ -839,9 +839,9 @@ impl OpGroup for GithubAppOps {
     }
 }
 
-#[path = "github_app_repos.rs"]
+#[path = "app_repos.rs"]
 mod repos_ops;
 
 #[cfg(test)]
-#[path = "github_app_ops_tests.rs"]
+#[path = "app_ops_tests.rs"]
 pub(crate) mod tests;

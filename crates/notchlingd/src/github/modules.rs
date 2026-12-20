@@ -1,0 +1,16 @@
+#[path = "app_asks.rs"]
+pub mod github_app_asks;
+#[path = "app_ops.rs"]
+pub mod github_app_ops;
+#[path = "app_receiver.rs"]
+pub mod github_app_receiver;
+#[path = "app_vault.rs"]
+pub mod github_app_vault;
+#[path = "app_wiring.rs"]
+pub mod github_app_wiring;
+#[path = "cli.rs"]
+pub mod github_cli;
+#[path = "watch.rs"]
+pub mod github_watch;
+#[path = "watch_inbox.rs"]
+pub mod github_watch_inbox;

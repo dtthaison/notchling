@@ -95,5 +95,5 @@ impl ReadTokens for AppReadTokens {
 }
 
 #[cfg(test)]
-#[path = "github_read_tests.rs"]
+#[path = "read_tests.rs"]
 mod tests;

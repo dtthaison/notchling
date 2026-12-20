@@ -323,5 +323,5 @@ impl OpGroup for GithubAppAsks {
 }
 
 #[cfg(test)]
-#[path = "github_app_asks_tests.rs"]
+#[path = "app_asks_tests.rs"]
 mod tests;

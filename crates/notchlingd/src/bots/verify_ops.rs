@@ -267,7 +267,7 @@ pub(crate) mod posts;
 #[path = "work_status_ops.rs"]
 mod work_status_ops;
 
-#[path = "../github_enable_ops.rs"]
+#[path = "../github/enable_ops.rs"]
 mod enable_ops;
 
 #[cfg(test)]

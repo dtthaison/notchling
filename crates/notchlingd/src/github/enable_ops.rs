@@ -279,5 +279,5 @@ struct EnableTarget {
 }
 
 #[cfg(test)]
-#[path = "github_enable_ops_tests.rs"]
+#[path = "enable_ops_tests.rs"]
 mod tests;
