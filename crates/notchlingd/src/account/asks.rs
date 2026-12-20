@@ -339,36 +339,36 @@ impl OpGroup for AccountAsks {
     }
 }
 
-#[path = "account_asks_plans.rs"]
+#[path = "asks_plans.rs"]
 mod plans;
 
-#[path = "account_asks_follow.rs"]
+#[path = "asks_follow.rs"]
 pub mod follow;
 
 #[cfg(test)]
-#[path = "account_asks_tests.rs"]
+#[path = "asks_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "account_asks_rig.rs"]
+#[path = "asks_rig.rs"]
 mod rig;
 
 #[cfg(test)]
-#[path = "account_asks_follow_tests.rs"]
+#[path = "asks_follow_tests.rs"]
 mod follow_tests;
 
 #[cfg(test)]
-#[path = "account_asks_harness_tests.rs"]
+#[path = "asks_harness_tests.rs"]
 mod harness_tests;
 
 #[cfg(test)]
-#[path = "account_asks_owner_tests.rs"]
+#[path = "asks_owner_tests.rs"]
 mod owner_tests;
 
 #[cfg(test)]
-#[path = "account_asks_refresh_tests.rs"]
+#[path = "asks_refresh_tests.rs"]
 mod refresh_tests;
 
 #[cfg(test)]
-#[path = "account_asks_swap_tests.rs"]
+#[path = "asks_swap_tests.rs"]
 mod swap_tests;

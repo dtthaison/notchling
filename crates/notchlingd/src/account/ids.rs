@@ -61,5 +61,5 @@ fn load_or_create(path: &Path) -> Option<[u8; KEY_LEN]> {
 }
 
 #[cfg(test)]
-#[path = "account_ids_tests.rs"]
+#[path = "ids_tests.rs"]
 mod tests;

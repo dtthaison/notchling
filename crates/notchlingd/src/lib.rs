@@ -1,8 +1,7 @@
 #![allow(clippy::result_large_err)]
-pub mod account_asks;
-pub mod account_asks_live;
-mod account_history;
-mod account_ids;
+#[path = "account/modules.rs"]
+mod account_modules;
+pub use account_modules::*;
 pub mod accounts_cli;
 mod accounts_late;
 pub mod accounts_ops;
