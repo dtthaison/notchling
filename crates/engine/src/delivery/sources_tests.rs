@@ -1,5 +1,6 @@
 use super::config::{Caps, Config};
 use super::evidence::Facts;
+use super::release_config::Floor;
 use super::sources::{caps_ok, fill, floor_holds, review_of, sources_of, tests_hold};
 use super::tier::Rules;
 use super::train::gates::Reserved;
@@ -160,24 +161,47 @@ fn the_lines_cap_adds_this_pull_to_the_lines_landed_today() {
     ));
 }
 
+fn floor() -> Floor {
+    Floor {
+        paths: vec![
+            ".notchling/delivery.json".into(),
+            "crates/engine/src/delivery/tier.rs".into(),
+        ],
+        test_sample: Some("crates/engine/src/sample_tests.rs".into()),
+        golden_sample: Some("crates/engine/tests/goldens/sample.json".into()),
+        ..Floor::default()
+    }
+}
+
 #[test]
 fn the_built_in_rules_hold_the_floor_and_the_test_rule() {
     let rules = Rules::from_text(None);
-    assert!(floor_holds(&rules));
-    assert!(tests_hold(&rules));
+    assert!(floor_holds(&rules, &floor()));
+    assert!(tests_hold(&rules, &floor()));
 }
 
 #[test]
 fn a_file_that_cannot_be_read_holds_everything_at_t2() {
     let rules = Rules::from_text(Some("{"));
-    assert!(floor_holds(&rules));
-    assert!(tests_hold(&rules));
+    assert!(floor_holds(&rules, &floor()));
+    assert!(tests_hold(&rules, &floor()));
+}
+
+#[test]
+fn a_project_that_names_no_floor_or_samples_has_neither_source() {
+    let rules = Rules::from_text(None);
+    assert!(!floor_holds(&rules, &Floor::default()));
+    assert!(!tests_hold(&rules, &Floor::default()));
+    let config = Config::defaults();
+    let none = sources_of(&config, &rules, true, true);
+    assert!(!none.floor_t2 && !none.tests_t2);
 }
 
 #[test]
 fn the_sources_read_caps_from_the_file_and_keep_the_rest_as_given() {
     let rules = Rules::from_text(None);
     let mut config = Config::defaults();
+    config.floor = floor();
     let none = sources_of(&config, &rules, false, false);
     assert!(none.floor_t2 && none.tests_t2);
     assert!(!none.caps && !none.verified_issue && !none.beta_first);

@@ -10,6 +10,7 @@ pub mod metrics;
 pub mod model;
 pub mod pull;
 pub mod pull_tree;
+pub mod release_config;
 pub mod revert;
 pub mod shadow;
 pub mod source;

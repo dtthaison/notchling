@@ -34,5 +34,10 @@
     "windows": ["github"],
     "macos": ["self-hosted", "macos"],
     "maxJobs": 2
+  },
+  "floor": {
+    "goldenSample": "crates/engine/tests/goldens/sample.json",
+    "paths": [".notchling/delivery.json", ".github/workflows/ci.yml", "tools/guard/lint.py", "crates/notchlingd/src/delivery/gate.rs", "crates/engine/src/delivery/tier.rs"],
+    "testSample": "crates/engine/src/sample_tests.rs"
   }
 }

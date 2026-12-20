@@ -43,7 +43,7 @@ impl Stores for Fake {
     fn reverts_armed(&self, _project: &str, _events: &[Event]) -> bool {
         self.armed
     }
-    fn beta_ahead(&self) -> Option<bool> {
+    fn beta_ahead(&self, _feed: &str) -> Option<bool> {
         self.beta
     }
     fn issues_verified(&self, _repo: &Repo, _pull: u64, _config: &Config) -> bool {
@@ -57,6 +57,7 @@ fn config() -> Config {
     config.author_apps = vec!["notchling-agents[bot]".into()];
     config.checks.pr = vec!["guard".into()];
     config.bug_repro.check = "repro".into();
+    config.release_feed = Some("https://example.com/appcast.xml".into());
     config
 }
 
@@ -267,4 +268,50 @@ fn caps_parse_from_the_delivery_file() {
     assert_eq!(parsed.merges_per_day, 3);
     assert_eq!(parsed.lines_per_day, 500);
     assert!(Config::defaults().caps.is_unset());
+}
+
+#[test]
+fn beta_first_is_missing_when_the_project_names_no_release_feed() {
+    let mut stores = Fake::quiet();
+    stores.beta = Some(true);
+    let mut set = config();
+    set.release_feed = None;
+    assert!(!facts_with(&stores, &set, "maint", &[]).beta_first);
+}
+
+struct Feeds {
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl notchling_engine::machines::release_download::ReleaseDownloads for Feeds {
+    fn fetch(&self, url: &str, dest: &std::path::Path, _max: u64) -> Result<(), String> {
+        self.asked.lock().unwrap().push(url.to_string());
+        let text = "<item><title>Version 2.2.0-beta.1</title><sparkle:version>2.2.0-beta.1</sparkle:version><sparkle:channel>beta</sparkle:channel></item><item><title>Version 2.1.0</title><sparkle:version>2.1.0</sparkle:version></item>";
+        std::fs::write(dest, text).map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn the_live_store_reads_each_projects_own_feed_and_keeps_it_a_while() {
+    let tmp = crate::limits_ops_tests::TempDir::new("facts-feed");
+    let feeds = std::sync::Arc::new(Feeds {
+        asked: std::sync::Mutex::new(Vec::new()),
+    });
+    let stores = super::LiveStores::new(
+        tmp.path("data"),
+        std::sync::Arc::new(notchling_engine::github::FakeGitHub::fake()),
+        feeds.clone(),
+        std::sync::Arc::new(|| NOW),
+    );
+    let a = stores.beta_ahead("https://a.example/appcast.xml");
+    stores.beta_ahead("https://a.example/appcast.xml");
+    stores.beta_ahead("https://b.example/appcast.xml");
+    assert!(a.is_some());
+    assert_eq!(
+        *feeds.asked.lock().unwrap(),
+        vec![
+            "https://a.example/appcast.xml".to_string(),
+            "https://b.example/appcast.xml".to_string()
+        ]
+    );
 }

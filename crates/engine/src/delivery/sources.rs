@@ -1,6 +1,7 @@
 use super::config::{Caps, Config};
 use super::evidence::Facts;
 use super::model::FileChange;
+use super::release_config::Floor;
 use super::shadow::DAY;
 use super::tier::{Rules, Tier};
 use super::train::gates::Reserved;
@@ -78,28 +79,27 @@ fn change(path: &str) -> FileChange {
     }
 }
 
-pub fn floor_holds(rules: &Rules) -> bool {
-    [
-        ".notchling/delivery.json",
-        ".github/workflows/ci.yml",
-        "tools/guard/lint.py",
-        "crates/notchlingd/src/delivery/gate.rs",
-        "crates/engine/src/delivery/tier.rs",
-    ]
-    .iter()
-    .all(|path| rules.classify(&[change(path)], 1) == Tier::T2)
+pub fn floor_holds(rules: &Rules, floor: &Floor) -> bool {
+    !floor.paths.is_empty()
+        && floor
+            .paths
+            .iter()
+            .all(|path| rules.classify(&[change(path)], 1) == Tier::T2)
 }
 
-pub fn tests_hold(rules: &Rules) -> bool {
+pub fn tests_hold(rules: &Rules, floor: &Floor) -> bool {
+    let (Some(test), Some(golden)) = (&floor.test_sample, &floor.golden_sample) else {
+        return false;
+    };
     let removed = FileChange {
         removed: true,
-        ..change("crates/engine/src/sample_tests.rs")
+        ..change(test)
     };
     let weakened = FileChange {
         weakened: true,
-        ..change("crates/engine/src/sample_tests.rs")
+        ..change(test)
     };
-    let golden = change("crates/engine/tests/goldens/sample.json");
+    let golden = change(golden);
     [removed, weakened, golden]
         .iter()
         .all(|file| rules.classify(std::slice::from_ref(file), 1) == Tier::T2)
@@ -121,8 +121,8 @@ pub fn sources_of(
     beta_first: bool,
 ) -> Sources {
     Sources {
-        floor_t2: floor_holds(rules),
-        tests_t2: tests_hold(rules),
+        floor_t2: floor_holds(rules, &config.floor),
+        tests_t2: tests_hold(rules, &config.floor),
         verified_issue,
         beta_first,
         caps: !config.caps.is_unset(),

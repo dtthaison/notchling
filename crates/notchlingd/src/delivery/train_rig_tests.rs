@@ -51,6 +51,7 @@ pub(crate) fn config_text_at(batch: u32, phase: u8) -> String {
     config.phase = phase;
     config.approvers = vec!["maint".to_string()];
     config.train.batch = batch;
+    config.release_feed = Some("https://example.com/appcast.xml".into());
     config.train.max_batch = batch.max(6);
     config.checks = Checks {
         pr: vec!["guard".into()],

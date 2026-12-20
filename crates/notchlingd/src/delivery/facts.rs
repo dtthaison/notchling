@@ -22,7 +22,7 @@ pub trait Stores: Send + Sync {
     fn records(&self) -> Vec<Delegation>;
     fn events(&self, project: &str) -> Option<Vec<Event>>;
     fn reverts_armed(&self, project: &str, events: &[Event]) -> bool;
-    fn beta_ahead(&self) -> Option<bool>;
+    fn beta_ahead(&self, feed: &str) -> Option<bool>;
     fn issues_verified(&self, repo: &Repo, pull: u64, config: &Config) -> bool;
 }
 
@@ -31,7 +31,7 @@ pub struct LiveStores {
     github: Arc<dyn GitHub>,
     downloads: Arc<dyn ReleaseDownloads>,
     now: Arc<dyn Fn() -> u64 + Send + Sync>,
-    feed: Mutex<Option<(u64, Option<bool>)>>,
+    feed: Mutex<std::collections::BTreeMap<String, (u64, Option<bool>)>>,
 }
 
 impl LiveStores {
@@ -46,17 +46,19 @@ impl LiveStores {
             github,
             downloads,
             now,
-            feed: Mutex::new(None),
+            feed: Mutex::new(std::collections::BTreeMap::new()),
         }
     }
 
-    fn read_feed(&self) -> Option<bool> {
+    fn read_feed(&self, url: &str) -> Option<bool> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let scratch = self.data_dir.join("updates");
         std::fs::create_dir_all(&scratch).ok()?;
-        let dest = scratch.join(".appcast-delivery.xml");
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dest = scratch.join(format!(".appcast-delivery-{n}.xml"));
         let fetched = self
             .downloads
-            .fetch(&feed::feed_url(), &dest, feed::MAX_FEED)
+            .fetch(url, &dest, feed::MAX_FEED)
             .and_then(|()| std::fs::read_to_string(&dest).map_err(|e| e.to_string()));
         let _ = std::fs::remove_file(&dest);
         fetched.ok().map(|text| feed::beta_ahead(&text))
@@ -80,16 +82,24 @@ impl Stores for LiveStores {
         REVERT_RUNNER
     }
 
-    fn beta_ahead(&self) -> Option<bool> {
+    fn beta_ahead(&self, url: &str) -> Option<bool> {
         let now = self.now();
-        let mut kept = self.feed.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, ahead)) = kept.as_ref().copied() {
+        let kept = self
+            .feed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(url)
+            .copied();
+        if let Some((at, ahead)) = kept {
             if now.saturating_sub(at) < FEED_KEEP_SECS {
                 return ahead;
             }
         }
-        let ahead = self.read_feed();
-        *kept = Some((now, ahead));
+        let ahead = self.read_feed(url);
+        self.feed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(url.to_string(), (now, ahead));
         ahead
     }
 
@@ -157,6 +167,13 @@ pub fn trusted_of(config: &Config) -> Vec<String> {
         .collect()
 }
 
+pub fn beta_first(stores: &dyn Stores, config: &Config) -> bool {
+    config
+        .release_feed
+        .as_deref()
+        .is_some_and(|url| stores.beta_ahead(url) == Some(true))
+}
+
 pub fn repro_of(host: &dyn Host, repo: &Repo, config: &Config, sha: &str) -> bool {
     let name = config.bug_repro.check.trim();
     !name.is_empty()
@@ -195,7 +212,7 @@ pub fn gate_facts(
     );
     facts.trusted_author = is_trusted(&trusted_of(config), &pull.author);
     facts.verified_issue = stores.issues_verified(repo, pull.number, config);
-    facts.beta_first = stores.beta_ahead() == Some(true);
+    facts.beta_first = beta_first(stores, config);
     let lines: u64 = changes.files.iter().map(|f| f.lines).sum();
     if let Some(events) = stores.events(&project) {
         facts.caps_ok = sources::caps_ok(&config.caps, &events, now, lines, runs.reserved);

@@ -1,3 +1,4 @@
+use super::release_config::{self, Floor, Release};
 use crate::github::types::hash_text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -79,6 +80,12 @@ pub struct Config {
     pub runners: Runners,
     #[serde(default, skip_serializing_if = "Caps::is_unset")]
     pub caps: Caps,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_feed: Option<String>,
+    #[serde(default, skip_serializing_if = "Release::is_unset")]
+    pub release: Release,
+    #[serde(default, skip_serializing_if = "Floor::is_unset")]
+    pub floor: Floor,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -308,6 +315,9 @@ impl Config {
             sampling: Sampling::default(),
             runners: Runners::default(),
             caps: Caps::default(),
+            release_feed: None,
+            release: Release::default(),
+            floor: Floor::default(),
             extra: BTreeMap::new(),
         }
     }
@@ -324,6 +334,8 @@ impl Config {
             ("quarantine", &self.quarantine.extra),
             ("sampling", &self.sampling.extra),
             ("runners", &self.runners.extra),
+            ("release", &self.release.extra),
+            ("floor", &self.floor.extra),
         ];
         for (name, extra) in sections {
             keys.extend(extra.keys().map(|key| format!("{name}.{key}")));
@@ -380,7 +392,15 @@ pub fn validate_fields(config: &Config) -> Result<(), Problem> {
     train(&config.train)?;
     quarantine(&config.quarantine)?;
     sampling(&config.sampling)?;
-    runners(&config.runners)
+    runners(&config.runners)?;
+    release_config::validate(
+        config.release_feed.as_deref(),
+        &config.release,
+        &config.floor,
+        crate::release::smoke::valid_machine,
+        path_ok,
+    )
+    .map_err(|(field, why)| Problem::Invalid { field, why })
 }
 
 fn identity(config: &Config) -> Result<(), Problem> {

@@ -252,7 +252,7 @@ impl crate::delivery_facts::Stores for PerPull {
     ) -> bool {
         false
     }
-    fn beta_ahead(&self) -> Option<bool> {
+    fn beta_ahead(&self, _feed: &str) -> Option<bool> {
         self.beta
     }
     fn issues_verified(

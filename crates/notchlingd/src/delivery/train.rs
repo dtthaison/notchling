@@ -226,7 +226,7 @@ impl Train {
             }
             _ => false,
         };
-        let beta = stores.is_some_and(|s| s.beta_ahead() == Some(true));
+        let beta = stores.is_some_and(|s| crate::delivery_facts::beta_first(s.as_ref(), &config));
         sources::sources_of(&config, &rules, verified, beta)
     }
 
