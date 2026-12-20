@@ -138,9 +138,14 @@ fn an_unreadable_reply_is_an_error_and_keeps_the_last_read() {
 
 #[test]
 fn the_requests_name_the_merge_ops_and_the_ask_carries_a_reason() {
-    assert_eq!(wire::merge_status().op, ops::DELIVERY_MERGE_STATUS);
-    assert_eq!(wire::merge_off().op, ops::DELIVERY_MERGE_OFF);
-    let ask = wire::merge_ask();
+    assert_eq!(
+        wire::merge_status("octo/hello").op,
+        ops::DELIVERY_MERGE_STATUS
+    );
+    assert_eq!(wire::merge_off("octo/hello").op, ops::DELIVERY_MERGE_OFF);
+    assert_eq!(wire::merge_off("octo/hello").args["project"], "octo/hello");
+    let ask = wire::merge_ask("octo/hello");
+    assert_eq!(ask.args["project"], "octo/hello");
     assert_eq!(ask.op, ops::DELIVERY_MERGE_ASK);
     assert!(ask.args["reason"].as_str().is_some_and(|r| !r.is_empty()));
 }

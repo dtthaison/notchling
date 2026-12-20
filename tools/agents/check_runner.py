@@ -174,6 +174,23 @@ def validate(manifest, job):
         raise Refused("runner_error")
 
 
+def cargo_filter(name):
+    return ["--exact", name] if "::" in name else [name]
+
+
+def cargo_results(output, name):
+    qualified = "::" in name
+    found = []
+    for line in output.splitlines():
+        if not line.startswith(b"test ") or b" ... " not in line:
+            continue
+        test, result = line[5:].split(b" ... ", 1)
+        test = test.decode("utf-8", "replace")
+        if test == name or (not qualified and test.endswith("::" + name)):
+            found.append(result)
+    return found
+
+
 def lock_key(locks):
     content = json.dumps(locks, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(content).hexdigest()
@@ -359,9 +376,8 @@ class Check:
         is_cargo = test["kind"] == "cargo"
         if is_cargo:
             outcome = self.confined(["cargo", "test", "--offline", "--locked", "-p", package,
-                                        "--", "--exact", name])
-            prefix = b"test " + name.encode() + b" ... "
-            markers = [line[len(prefix):] for line in outcome.output.splitlines() if line.startswith(prefix)]
+                                        "--", *cargo_filter(name)])
+            markers = cargo_results(outcome.output, name)
         elif test["kind"] == "python":
             qualified = f"{package}.{name}"
             outcome = self.confined([sys.executable, "-m", "unittest", "-v", qualified])

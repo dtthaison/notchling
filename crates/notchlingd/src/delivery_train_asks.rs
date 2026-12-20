@@ -192,11 +192,12 @@ impl DeliveryTrainAsks {
         Ok(shown(&self.consent, opened.row()))
     }
 
-    fn merge_facts(&self, report: &shadow::Report) -> Vec<Value> {
+    fn merge_facts(&self, project: &str, report: &shadow::Report) -> Vec<Value> {
         let count = &report.counts;
         let mut facts = vec![fact(
             "consent-delivery-merge-on",
             json!({
+                "project": project,
                 "days": report.days, "seen": count.seen, "agree": count.agree,
                 "disagree": count.disagree, "open": count.open,
             }),
@@ -225,12 +226,18 @@ impl DeliveryTrainAsks {
             return Err(bad(NEEDS_REASON).with_reason("bad_value"));
         }
         let train = self.ops.train();
-        if train.merge_switch().is_on() {
+        let project = project_arg(args)?.ok_or_else(no_project)?;
+        let repo = Repo::parse(&project)
+            .ok()
+            .filter(|repo| train.repos().contains(repo))
+            .ok_or_else(|| bad(&format!("{project} is not one of your projects")))?;
+        let project = repo.full();
+        if train.merge_switch(&project).is_on() {
             return Err(bad(MERGE_ON).with_reason("already_on"));
         }
-        let report = shadow::report(train.data_dir(), None, train.now())
+        let (report, missing) = train
+            .merge_state(&project)
             .map_err(|e| ApiError::internal(format!("the shadow record can't be read: {e}")))?;
-        let missing = train.merge_missing(report.compared);
         if !missing.is_empty() {
             return Err(forbidden(
                 &format!("The merge switch can't be turned on yet. {}", why(&missing)),
@@ -238,9 +245,9 @@ impl DeliveryTrainAsks {
             )
             .with_field("missing", json!(named(&missing))));
         }
-        let inner = json!({});
+        let inner = json!({"project": project});
         let digest = sha256_hex(inner.to_string().as_bytes());
-        let request = json!({"op": ops::DELIVERY_MERGE_ASK, "action": "merge", "digest": digest});
+        let request = json!({"op": ops::DELIVERY_MERGE_ASK, "action": "merge", "project": project, "digest": digest});
         if !dry_run(args) {
             if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
                 match self.consent.earlier(caller, DELIVERY_TRAIN, key)? {
@@ -255,14 +262,14 @@ impl DeliveryTrainAsks {
         let opening = Opening {
             parts: None,
             kind: DELIVERY_TRAIN,
-            target: "merge".to_string(),
+            target: format!("merge:{project}"),
             request,
             change: json!({
                 "action": "merge",
-                "project": "all",
+                "project": project,
                 "apply": {"op": ops::DELIVERY_MERGE_ON, "args": inner},
             }),
-            facts: json!(self.merge_facts(&report)),
+            facts: json!(self.merge_facts(&project, &report)),
             reason,
             expires_in_ms,
             key,
@@ -280,12 +287,16 @@ impl DeliveryTrainAsks {
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
         let train = self.ops.train();
         match row.change["action"].as_str() {
-            Some("merge") if train.merge_switch().is_on() => {
+            Some("merge")
+                if train
+                    .merge_switch(row.change["project"].as_str().unwrap_or_default())
+                    .is_on() =>
+            {
                 Err("the merge switch is on already".to_string())
             }
             Some("merge") => {
-                let report = shadow::report(train.data_dir(), None, train.now())?;
-                let missing = train.merge_missing(report.compared);
+                let (_, missing) =
+                    train.merge_state(row.change["project"].as_str().unwrap_or_default())?;
                 if missing.is_empty() {
                     Ok(())
                 } else {

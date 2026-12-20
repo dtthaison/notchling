@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -405,12 +406,75 @@ TEST_BINARY_EXCEPTIONS: Tuple[str, ...] = (
     "crates/app/tests/globals/main.rs",
     "crates/locale/tests/before_start.rs",
     "crates/locale/tests/apply_once.rs",
+    "crates/notchlingd/tests/open_files_churn.rs",
 )
+
+
+def _test_bin_root(parts: List[str]) -> Optional[str]:
+    if len(parts) < 5:
+        return None
+    root = "/".join(parts[:4])
+    if parts[3] == TEST_BINARY or f"{root}/main.rs" in TEST_BINARY_EXCEPTIONS:
+        return root
+    return None
+
+
+def _names_module(repo: Path, candidates: List[str], name: str) -> bool:
+    declared = re.compile(rf"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+{re.escape(name)}\s*[;{{]")
+    for candidate in candidates:
+        try:
+            lines = (Path(repo) / candidate).read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if any(declared.match(l) for l in lines):
+            return True
+    return False
+
+
+PATH_ATTR = re.compile(r'#\[path\s*=\s*"([^"]+)"\s*\]')
+
+
+def _named_by_path(repo: Path, root: str, path: str) -> bool:
+    base = Path(repo) / root
+    for declaring in sorted(base.rglob("*.rs")):
+        try:
+            text = declaring.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        folder = declaring.parent.relative_to(Path(repo)).as_posix()
+        for target in PATH_ATTR.findall(text):
+            if posixpath.normpath(posixpath.join(folder, target)) == path:
+                return True
+    return False
+
+
+def _unlisted_module(path: str, root: str, repo: Path) -> Found:
+    rel = path[len(root) + 1:].split("/")
+    stem = rel[-1][:-3]
+    if stem == "mod":
+        if len(rel) < 2:
+            return []
+        name, folder = rel[-2], rel[:-2]
+    else:
+        name, folder = stem, rel[:-1]
+    if not folder:
+        candidates = [f"{root}/main.rs"]
+    else:
+        base = "/".join([root] + folder)
+        candidates = [f"{base}/mod.rs", "/".join([root] + folder[:-1] + [folder[-1] + ".rs"])]
+    if _names_module(repo, candidates, name) or _named_by_path(repo, root, path):
+        return []
+    return [(1, f"{path} is not named in a mod line of {candidates[0]}: it is never compiled")]
 
 
 def _one_test_binary(path: str, lines: List[str], repo: Path) -> Found:
     parts = path.split("/")
-    if path in TEST_BINARY_EXCEPTIONS or (len(parts) == 5 and parts[3] == TEST_BINARY):
+    root = _test_bin_root(parts)
+    if root is not None:
+        if path == f"{root}/main.rs":
+            return []
+        return _unlisted_module(path, root, repo)
+    if path in TEST_BINARY_EXCEPTIONS:
         return []
     return [(1, f"{path} is its own test binary: put it in crates/{parts[1]}/tests/{TEST_BINARY}/ and list it in main.rs")]
 
@@ -422,9 +486,9 @@ RULES: List[Rule] = [
          ("crates/app/src/a.rs", "// never osascript\n")),
     Rule("LINT-ONE-TEST-BINARY", "A crate has one integration test binary, crates/<crate>/tests/all/main.rs; "
          "a new crates/<crate>/tests/<name>.rs or tests/<dir>/main.rs links the whole crate again",
-         ("crates/*/tests/*.rs", "crates/*/tests/*/main.rs"), _one_test_binary,
+         ("crates/*/tests/**/*.rs",), _one_test_binary,
          ("crates/engine/tests/new_thing.rs", "#[test]\nfn t() {}\n"),
-         ("crates/engine/tests/all/main.rs", "mod new_thing;\n"), exclude=()),
+         ("crates/engine/tests/all/main.rs", "mod new_thing;\n"), exclude=("crates/*/tests/fixtures/**",)),
     Rule("LINT-QUARANTINE-FILE", ".notchling/quarantine.json is a list of tests the merge train can read",
          (quarantine.PATH,), _quarantine_parses,
          (quarantine.PATH, '[{"test": "a", "check": "unit", "reason": "slow"}]\n'),

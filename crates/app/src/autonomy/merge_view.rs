@@ -13,28 +13,37 @@ use super::wire;
 
 impl AutonomyView {
     pub(super) fn reload_merge(&mut self, cx: &mut Context<Self>) {
-        self.ask(wire::merge_status(), cx, |view, reply, _| {
+        let Some(project) = self.model.project.clone() else {
+            return;
+        };
+        self.ask(wire::merge_status(&project), cx, |view, reply, _| {
             view.model.merge.loaded(reply.map_err(|f| f.message));
         });
     }
 
     fn ask_merge(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.model.project.clone() else {
+            return;
+        };
         if !self.model.merge.begin_ask() {
             return;
         }
         cx.notify();
-        self.ask(wire::merge_ask(), cx, |view, reply, cx| {
+        self.ask(wire::merge_ask(&project), cx, |view, reply, cx| {
             view.model.merge.asked(reply.map_err(|f| f.message));
             view.reload_merge(cx);
         });
     }
 
     fn turn_merge_off(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.model.project.clone() else {
+            return;
+        };
         if !self.model.merge.begin_off() {
             return;
         }
         cx.notify();
-        self.ask(wire::merge_off(), cx, |view, reply, cx| {
+        self.ask(wire::merge_off(&project), cx, |view, reply, cx| {
             view.model.merge.turned_off(reply.map_err(|f| f.message));
             view.reload_merge(cx);
         });

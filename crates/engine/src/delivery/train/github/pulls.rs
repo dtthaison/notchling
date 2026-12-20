@@ -192,6 +192,10 @@ fn judged(
     let t1 = gate.as_ref().is_ok_and(|g| g.t1);
     pull.approved_at_head = counts(config.phase, &review, t0, t1);
     pull.gate_ok = gate.is_ok();
+    let seen = runs::seen(api, &pull.head)?;
+    pull.checks_green = judge(&config.checks.pr, &seen.runs, 0, 1, &[]) == Checks::Green;
+    pull.base_resolvable = base_resolvable(api, rules.main(), &pull.head)?;
+    pull.alone = touches_floor(api, pull.number)?;
     let gate = match gate {
         Ok(gate) => gate,
         Err(why) => {
@@ -199,16 +203,7 @@ fn judged(
             return Ok(pull);
         }
     };
-    if !pull.approved_at_head {
-        return Ok(pull);
-    }
-    let seen = runs::seen(api, &pull.head)?;
-    pull.checks_green = judge(&config.checks.pr, &seen.runs, 0, 1, &[]) == Checks::Green;
-    if !pull.checks_green {
-        return Ok(pull);
-    }
-    pull.base_resolvable = base_resolvable(api, rules.main(), &pull.head)?;
-    if !pull.base_resolvable {
+    if !pull.approved_at_head || !pull.checks_green || !pull.base_resolvable {
         return Ok(pull);
     }
     pull.ready_at = review.at.max(gate.at).max(seen.last_done);
@@ -218,7 +213,6 @@ fn judged(
             Err(HostError::Unavailable(why)) if why == TOO_MANY => false,
             Err(error) => return Err(error),
         };
-    pull.alone = touches_floor(api, pull.number)?;
     Ok(pull)
 }
 

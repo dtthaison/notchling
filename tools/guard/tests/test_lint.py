@@ -115,3 +115,69 @@ class BaselineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneTestBinaryTests(unittest.TestCase):
+    def check(self, files, path):
+        repo = make_repo(files)
+        return rule("LINT-ONE-TEST-BINARY").check(path, files[path].splitlines(), repo)
+
+    def test_a_file_main_does_not_name_fails(self):
+        files = {
+            "crates/engine/tests/all/main.rs": "mod other;\n",
+            "crates/engine/tests/all/repro_600.rs": "#[test]\nfn t() {}\n",
+        }
+        self.assertTrue(self.check(files, "crates/engine/tests/all/repro_600.rs"))
+
+    def test_a_listed_file_passes(self):
+        files = {
+            "crates/engine/tests/all/main.rs": "mod repro_600;\n",
+            "crates/engine/tests/all/repro_600.rs": "#[test]\nfn t() {}\n",
+        }
+        self.assertEqual(self.check(files, "crates/engine/tests/all/repro_600.rs"), [])
+
+    def test_a_nested_file_must_be_named_by_its_module(self):
+        files = {
+            "crates/engine/tests/all/main.rs": "mod common;\n",
+            "crates/engine/tests/all/common/mod.rs": "mod audit;\n",
+            "crates/engine/tests/all/common/audit.rs": "fn a() {}\n",
+            "crates/engine/tests/all/common/verified.rs": "fn v() {}\n",
+        }
+        self.assertEqual(self.check(files, "crates/engine/tests/all/common/audit.rs"), [])
+        self.assertTrue(self.check(files, "crates/engine/tests/all/common/verified.rs"))
+        self.assertEqual(self.check(files, "crates/engine/tests/all/common/mod.rs"), [])
+
+    def test_a_nested_module_in_an_unlisted_folder_fails(self):
+        files = {
+            "crates/engine/tests/all/main.rs": "mod other;\n",
+            "crates/engine/tests/all/common/mod.rs": "mod audit;\n",
+        }
+        self.assertTrue(self.check(files, "crates/engine/tests/all/common/mod.rs"))
+
+    def test_a_listed_exception_binary_is_checked_too(self):
+        files = {
+            "crates/engine/tests/globals/main.rs": "mod chat_budget;\n",
+            "crates/engine/tests/globals/chat_budget.rs": "fn a() {}\n",
+            "crates/engine/tests/globals/stray.rs": "fn a() {}\n",
+        }
+        self.assertEqual(self.check(files, "crates/engine/tests/globals/chat_budget.rs"), [])
+        self.assertTrue(self.check(files, "crates/engine/tests/globals/stray.rs"))
+
+    def test_a_path_attribute_names_the_file(self):
+        files = {
+            "crates/engine/tests/all/main.rs": "mod host_tests;\n",
+            "crates/engine/tests/all/host_tests.rs": '#[path = "host/more.rs"]\nmod more;\n',
+            "crates/engine/tests/all/host/more.rs": "fn a() {}\n",
+            "crates/engine/tests/all/host/lost.rs": "fn a() {}\n",
+        }
+        self.assertEqual(self.check(files, "crates/engine/tests/all/host/more.rs"), [])
+        self.assertTrue(self.check(files, "crates/engine/tests/all/host/lost.rs"))
+
+    def test_the_churn_binary_is_an_exception(self):
+        files = {"crates/notchlingd/tests/open_files_churn.rs": "fn a() {}\n"}
+        self.assertEqual(self.check(files, "crates/notchlingd/tests/open_files_churn.rs"), [])
+
+    def test_fixtures_are_not_checked(self):
+        self.assertFalse(
+            rule("LINT-ONE-TEST-BINARY").applies("crates/engine/tests/fixtures/checks/rust/repo/tests/api.rs")
+        )

@@ -279,6 +279,23 @@ fn priority_counts_only_when_a_maintainer_added_the_label_and_it_stayed() {
 }
 
 #[test]
+fn checks_base_and_floor_are_read_for_a_pull_nobody_approved() {
+    let script = world(vec![pull(5, B)]);
+    with_review(&script, json!([]));
+    script.then(
+        "GET",
+        "/pulls/5/files",
+        vec![(200, json!([{"filename": ".github/workflows/rust.yml"}]))],
+    );
+    let got = run(&script, &config());
+    let p = &got[0];
+    assert!(!p.approved_at_head);
+    assert!(p.checks_green && p.base_resolvable && p.alone);
+    assert!(eligible(p).is_err());
+    assert_eq!(p.ready_at, 0);
+}
+
+#[test]
 fn a_pull_that_touches_ci_or_the_floor_goes_alone() {
     for (file, alone) in [
         (".github/workflows/rust.yml", true),

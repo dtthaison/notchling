@@ -42,3 +42,24 @@ fn the_oldest_choices_go_first_and_the_new_one_stays() {
     assert_eq!(choices.sessions.len(), MAX_SESSIONS);
     assert_eq!(choices.sessions.get("z-last"), Some(&false));
 }
+
+#[test]
+fn saves_made_at_once_all_stay() {
+    let dir = TempDir::new("codex-chrome");
+    let store = store(&dir);
+    let threads: Vec<_> = (0..16)
+        .map(|n| {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                for round in 0..8 {
+                    let name = format!("s-{n}-{round}");
+                    assert!(store.update(|saved| saved.set(&name, true)));
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().expect("joined");
+    }
+    assert_eq!(store.load().sessions.len(), 16 * 8);
+}

@@ -196,6 +196,14 @@ extract_failed_tests() {
   ' "$log_file" >"$out_tsv"
 }
 
+add_itest() {
+  local seen
+  for seen in ${ITESTS[@]+"${ITESTS[@]}"}; do
+    [[ "$seen" == "$1" ]] && return 0
+  done
+  ITESTS+=("$1")
+}
+
 run_cargo_test_step() {
   local name="$1"
   local limit="$2"
@@ -413,12 +421,9 @@ if [[ "$MODE" == "changed" ]]; then
         "crates/$cname/tests/"*)
           rel="${path#"crates/$cname/tests/"}"
           if [[ "$rel" != */* && "$rel" == *.rs ]]; then
-            stem="${rel%.rs}"
-            if [[ -f "crates/$cname/tests/$stem.rs" ]]; then
-              ITESTS+=("$stem")
-            else
-              ITEST_SHARED=1
-            fi
+            add_itest "${rel%.rs}"
+          elif [[ "$rel" == */* && -f "crates/$cname/tests/${rel%%/*}/main.rs" ]]; then
+            add_itest "${rel%%/*}"
           else
             ITEST_SHARED=1
           fi
@@ -428,10 +433,14 @@ if [[ "$MODE" == "changed" ]]; then
 
     if [[ $ITEST_SHARED -eq 1 ]]; then
       ITESTS=()
-      for tf in "crates/$cname/tests/"*.rs; do
+      for tf in "crates/$cname/tests/"*.rs "crates/$cname/tests/"*/main.rs; do
         if [[ -f "$tf" ]]; then
-          base_tf="$(basename "$tf")"
-          ITESTS+=("${base_tf%.rs}")
+          rel_tf="${tf#"crates/$cname/tests/"}"
+          if [[ "$rel_tf" == */* ]]; then
+            add_itest "${rel_tf%%/*}"
+          else
+            add_itest "${rel_tf%.rs}"
+          fi
         fi
       done
     fi

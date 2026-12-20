@@ -24,7 +24,6 @@ mod log_canary_e2e;
 mod log_rotate_e2e;
 mod machines_e2e;
 mod notchling_agent_e2e;
-mod open_files_churn;
 mod pages_e2e;
 mod reads_e2e;
 mod reads_verified_e2e;

@@ -1,8 +1,9 @@
+use crate::delivery_ops::{no_project, project_arg};
 use crate::delivery_train::Train;
 use crate::op_group::OpGroup;
 use crate::setup_cards::forbidden;
-use notchling_engine::delivery::autonomy::Condition;
-use notchling_engine::delivery::shadow::{self, Report};
+use notchling_engine::delivery::shadow::{Need, Report};
+use notchling_engine::github::Repo;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -11,14 +12,14 @@ pub struct DeliveryMergeOps {
     train: Arc<Train>,
 }
 
-pub fn named(missing: &[Condition]) -> Vec<Value> {
+pub fn named(missing: &[Need]) -> Vec<Value> {
     missing
         .iter()
         .map(|c| json!({"condition": c.key(), "text": c.title()}))
         .collect()
 }
 
-pub fn why(missing: &[Condition]) -> String {
+pub fn why(missing: &[Need]) -> String {
     missing
         .iter()
         .map(|c| c.title())
@@ -31,41 +32,59 @@ impl DeliveryMergeOps {
         Arc::new(DeliveryMergeOps { train })
     }
 
-    pub fn report(&self) -> Result<Report, ApiError> {
-        shadow::report(self.train.data_dir(), None, self.train.now())
+    pub fn project_of(&self, args: &Value) -> Result<String, ApiError> {
+        let text = project_arg(args)?.ok_or_else(no_project)?;
+        let repo = Repo::parse(&text).map_err(|_| {
+            crate::delivery_ops::bad_value("project is text, like owner/repo".into())
+        })?;
+        if !self.train.repos().contains(&repo) {
+            return Err(crate::delivery_ops::bad_value(format!(
+                "{} is not one of your projects",
+                repo.full()
+            )));
+        }
+        Ok(repo.full())
+    }
+
+    pub fn state(&self, project: &str) -> Result<(Report, Vec<Need>), ApiError> {
+        self.train
+            .merge_state(project)
             .map_err(|e| ApiError::internal(format!("the shadow record can't be read: {e}")))
     }
 
-    pub fn missing(&self) -> Result<Vec<Condition>, ApiError> {
-        Ok(self.train.merge_missing(self.report()?.compared))
+    pub fn missing(&self, project: &str) -> Result<Vec<Need>, ApiError> {
+        Ok(self.state(project)?.1)
     }
 
-    pub fn status(&self) -> Result<Value, ApiError> {
-        let report = self.report()?;
-        let missing = self.train.merge_missing(report.compared);
+    pub fn status(&self, args: &Value) -> Result<Value, ApiError> {
+        let project = self.project_of(args)?;
+        let (report, missing) = self.state(&project)?;
         Ok(json!({
-            "on": self.train.merge_switch().is_on(),
+            "project": project,
+            "on": self.train.merge_switch(&project).is_on(),
             "canTurnOn": missing.is_empty(),
             "missing": named(&missing),
             "shadow": report,
         }))
     }
 
-    fn on(&self) -> Result<Value, ApiError> {
-        let missing = self.missing()?;
+    fn on(&self, args: &Value) -> Result<Value, ApiError> {
+        let project = self.project_of(args)?;
+        let missing = self.missing(&project)?;
         if !missing.is_empty() {
             return Err(forbidden(
                 &format!("The merge switch can't be turned on yet. {}", why(&missing)),
                 "conditions_missing",
             ));
         }
-        self.train.merge_switch().set(true);
-        Ok(json!({"on": true}))
+        self.train.merge_switch(&project).set(true);
+        Ok(json!({"project": project, "on": true}))
     }
 
-    fn off(&self) -> Result<Value, ApiError> {
-        let changed = self.train.merge_switch().set(false);
-        Ok(json!({"on": false, "changed": changed}))
+    fn off(&self, args: &Value) -> Result<Value, ApiError> {
+        let project = self.project_of(args)?;
+        let changed = self.train.merge_switch(&project).set(false);
+        Ok(json!({"project": project, "on": false, "changed": changed}))
     }
 }
 
@@ -79,11 +98,11 @@ impl OpGroup for DeliveryMergeOps {
         }
     }
 
-    fn call(&self, _caller: &Caller, op: &str, _args: &Value) -> Result<Value, ApiError> {
+    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
-            ops::DELIVERY_MERGE_STATUS => self.status(),
-            ops::DELIVERY_MERGE_OFF => self.off(),
-            ops::DELIVERY_MERGE_ON => self.on(),
+            ops::DELIVERY_MERGE_STATUS => self.status(args),
+            ops::DELIVERY_MERGE_OFF => self.off(args),
+            ops::DELIVERY_MERGE_ON => self.on(args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
     }

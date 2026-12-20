@@ -248,16 +248,20 @@ fn a_dry_run_shows_the_card_and_opens_none() {
 
 impl Rig {
     fn compare(&self) {
-        let repo = self.train.repo();
-        self.train.train.shadow(&repo).expect("record");
-        self.train.host.with(|s| {
-            s.ready.clear();
-            s.ends.insert(1, End::Merged);
-        });
+        self.train.train.assume_sourced();
+        let dir = self.train.train.data_dir().clone();
+        let now = self.train.train.now();
+        for n in 1..=shadow::MIN_SETTLED {
+            let would = n != shadow::MIN_SETTLED;
+            shadow::observe(&dir, "octo/hello", n, "h", would, Vec::new(), now).expect("observe");
+        }
         self.train
             .clock
             .fetch_add(8 * shadow::DAY, std::sync::atomic::Ordering::SeqCst);
-        self.train.train.shadow(&repo).expect("settle");
+        let later = self.train.train.now();
+        for n in 1..=shadow::MIN_SETTLED {
+            shadow::settle(&dir, "octo/hello", n, End::Merged, later).expect("settle");
+        }
     }
 
     fn ask_merge(&self, args: Value) -> Result<Value, ApiError> {
@@ -309,33 +313,51 @@ fn the_merge_ask_is_an_agent_act_and_only_a_card_claims_the_switch() {
 #[test]
 fn the_merge_ask_is_refused_naming_each_missing_condition() {
     let r = rig("merge-missing");
-    let error = r.ask_merge(json!({"reason": "go"})).expect_err("missing");
+    let error = r
+        .ask_merge(json!({"project": "octo/hello", "reason": "go"}))
+        .expect_err("missing");
     assert_eq!(reason(&error), "conditions_missing");
-    assert_eq!(missing_of(&error), vec!["gatePinned", "shadowCompared"]);
-    r.train.train.pin_gate();
-    let error = r.ask_merge(json!({"reason": "go"})).expect_err("shadow");
-    assert_eq!(missing_of(&error), vec!["shadowCompared"]);
-    assert!(!r.train.train.merge_switch().is_on());
+    assert_eq!(
+        missing_of(&error),
+        vec![
+            "gatePinned",
+            "floorT2AtFull",
+            "testChangesT2",
+            "verifiedIssue",
+            "shadowCompared",
+            "betaFirst",
+            "caps"
+        ]
+    );
+    r.train.train.pin_gate("octo/hello");
+    let error = r
+        .ask_merge(json!({"project": "octo/hello", "reason": "go"}))
+        .expect_err("shadow");
+    assert_eq!(missing_of(&error).len(), 6);
+    assert!(!missing_of(&error).contains(&"gatePinned".to_string()));
+    assert!(!r.train.train.merge_switch("octo/hello").is_on());
 }
 
 #[test]
 fn the_merge_ask_needs_a_reason() {
     let r = rig("merge-reason");
-    let error = r.ask_merge(json!({})).expect_err("reason");
+    let error = r
+        .ask_merge(json!({"project": "octo/hello"}))
+        .expect_err("reason");
     assert_eq!(reason(&error), "bad_value");
 }
 
 #[test]
 fn the_merge_card_shows_every_disagreement_and_the_user_alone_turns_it_on() {
     let r = rig("merge-card");
-    r.train.train.pin_gate();
+    r.train.train.pin_gate("octo/hello");
     r.compare();
     let reply = r
-        .ask_merge(json!({"reason": "a week of shadow"}))
+        .ask_merge(json!({"project": "octo/hello", "reason": "a week of shadow"}))
         .expect("ask");
     assert_eq!(reply["state"], "waiting", "{reply}");
     let id = reply["request"]["id"].as_str().unwrap().to_string();
-    assert!(!r.train.train.merge_switch().is_on());
+    assert!(!r.train.train.merge_switch("octo/hello").is_on());
     let row = r.consent.get_row(&id).unwrap();
     assert_eq!(row.kind, DELIVERY_TRAIN);
     assert_eq!(row.change["action"], "merge");
@@ -353,10 +375,10 @@ fn the_merge_card_shows_every_disagreement_and_the_user_alone_turns_it_on() {
         &|_| Ok(json!({})),
     );
     assert!(refused.is_err());
-    assert!(!r.train.train.merge_switch().is_on());
+    assert!(!r.train.train.merge_switch("octo/hello").is_on());
     let done = r.apply_merge(&id).expect("apply");
     assert_eq!(done["on"], true);
-    assert!(r.train.train.merge_switch().is_on());
+    assert!(r.train.train.merge_switch("octo/hello").is_on());
     let again = r.apply_merge(&id).expect_err("spent");
     assert_eq!(reason(&again), "needs_consent");
 }
@@ -364,26 +386,30 @@ fn the_merge_card_shows_every_disagreement_and_the_user_alone_turns_it_on() {
 #[test]
 fn a_switch_that_is_on_makes_the_merge_ask_unneeded_and_the_card_stale() {
     let r = rig("merge-stale");
-    r.train.train.pin_gate();
+    r.train.train.pin_gate("octo/hello");
     r.compare();
-    let id = r.ask_merge(json!({"reason": "go"})).expect("ask")["request"]["id"]
+    let id = r
+        .ask_merge(json!({"project": "octo/hello", "reason": "go"}))
+        .expect("ask")["request"]["id"]
         .as_str()
         .unwrap()
         .to_string();
-    r.train.train.merge_switch().set(true);
+    r.train.train.merge_switch("octo/hello").set(true);
     let late = r.apply_merge(&id).expect_err("stale");
     assert_eq!(reason(&late), "stale");
-    let error = r.ask_merge(json!({"reason": "go"})).expect_err("on");
+    let error = r
+        .ask_merge(json!({"project": "octo/hello", "reason": "go"}))
+        .expect_err("on");
     assert_eq!(reason(&error), "already_on");
 }
 
 #[test]
 fn a_merge_dry_run_opens_no_card() {
     let r = rig("merge-dry");
-    r.train.train.pin_gate();
+    r.train.train.pin_gate("octo/hello");
     r.compare();
     let reply = r
-        .ask_merge(json!({"reason": "go", "dryRun": true}))
+        .ask_merge(json!({"project": "octo/hello", "reason": "go", "dryRun": true}))
         .expect("dry");
     assert_eq!(reply["dryRun"], true);
     assert_eq!(reply["change"]["action"], "merge");
@@ -392,12 +418,50 @@ fn a_merge_dry_run_opens_no_card() {
 #[test]
 fn the_app_may_open_the_merge_card_without_a_session() {
     let r = rig("merge-app");
-    r.train.train.pin_gate();
+    r.train.train.pin_gate("octo/hello");
     r.compare();
-    let args = json!({"reason": "from Settings"});
+    let args = json!({"project": "octo/hello", "reason": "from Settings"});
     let reply = r
         .asks
         .call(&app_caller(), ops::DELIVERY_MERGE_ASK, &args)
         .expect("app ask");
     assert_eq!(reply["state"], "waiting", "{reply}");
+}
+
+#[test]
+fn the_merge_ask_needs_a_project_and_names_it_on_the_card() {
+    let r = rig("merge-project");
+    r.train.train.pin_gate("octo/hello");
+    r.compare();
+    let error = r
+        .ask_merge(json!({"reason": "go"}))
+        .expect_err("no project");
+    assert_eq!(reason(&error), "no_project");
+    let error = r
+        .ask_merge(json!({"project": "octo/other", "reason": "go"}))
+        .expect_err("not mine");
+    assert!(error.message.contains("not one of your projects"));
+    let reply = r
+        .ask_merge(json!({"project": "octo/hello", "reason": "go"}))
+        .expect("ask");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["project"], "octo/hello");
+    assert_eq!(row.change["apply"]["args"]["project"], "octo/hello");
+}
+
+#[test]
+fn a_yes_turns_on_only_the_project_on_the_card() {
+    let r = rig("merge-one-project");
+    r.train.train.pin_gate("octo/hello");
+    r.compare();
+    let id = r
+        .ask_merge(json!({"project": "octo/hello", "reason": "go"}))
+        .expect("ask")["request"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    r.apply_merge(&id).expect("apply");
+    assert!(r.train.train.merge_switch("octo/hello").is_on());
+    assert!(!r.train.train.merge_switch("octo/other").is_on());
 }

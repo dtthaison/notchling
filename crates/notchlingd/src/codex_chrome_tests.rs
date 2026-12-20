@@ -100,3 +100,60 @@ fn the_chrome_state_of_a_codex_session_reads_its_choice() {
     assert!(s.ops.chrome_report(&other).is_none());
     assert!(s.ops.chrome_report(&json!({"id": "job-a"})).is_none());
 }
+
+fn setting(s: &Setup, on: bool) {
+    notchling_engine::settings::Settings::open(&s.dir.0.join("data").join("settings.json"))
+        .expect("settings")
+        .set("codexUseChrome", json!(on))
+        .expect("set");
+}
+
+#[test]
+fn with_no_saved_choice_the_state_follows_the_setting_when_it_is_read() {
+    let s = setup("chrome-state-setting", true);
+    let id = json!({"id": format!("codex:{SESSION}")});
+    setting(&s, true);
+    assert_eq!(
+        s.ops.chrome_report(&id).expect("known")["detected"]["on"],
+        json!(true)
+    );
+    setting(&s, false);
+    assert_eq!(
+        s.ops.chrome_report(&id).expect("known")["detected"]["on"],
+        json!(false)
+    );
+    setting(&s, true);
+    s.call(
+        ops::CODEX_CHROME,
+        json!({"id": format!("codex:{SESSION}"), "on": false}),
+    )
+    .expect("set");
+    assert_eq!(
+        s.ops.chrome_report(&id).expect("known")["detected"]["on"],
+        json!(false)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_choice_for_the_next_turn_saves_for_a_session_open_in_another_codex_app() {
+    let s = setup("chrome-elsewhere", true);
+    let locks = s.dir.0.join("home/codex/thread-writer-locks");
+    std::fs::create_dir_all(&locks).expect("dir");
+    let file = std::fs::File::create(locks.join(format!("{SESSION}.lock"))).expect("lock");
+    file.try_lock().expect("held");
+    let id = json!({"id": format!("codex:{SESSION}")});
+    assert_eq!(
+        s.ops.chrome_report(&id).expect("known")["offered"],
+        json!(true)
+    );
+    let reply = s
+        .call(
+            ops::CODEX_CHROME,
+            json!({"id": format!("codex:{SESSION}"), "on": true}),
+        )
+        .expect("saved");
+    assert_eq!(reply["applies"], json!("next_turn"));
+    assert_eq!(saved_chrome(&s)["sessions"][SESSION], json!(true));
+    file.unlock().expect("unlock");
+}

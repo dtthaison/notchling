@@ -102,6 +102,24 @@ settings-autonomy-condition-merge-switch-on = The merge switch is off.
 # A condition before merge is switched on, missing so far: the week or two of "would have merged" logging has not been compared with what the maintainer did.
 settings-autonomy-condition-shadow-compared = The shadow week has not been compared yet.
 
+# A condition before merge is switched on, missing so far: floor paths (workflows, AGENTS.md, lock files) are not T2 at the Full level.
+settings-autonomy-need-floor-t2 = Floor paths are not T2 at Full yet.
+
+# A condition before merge is switched on, missing so far: changes to tests are not T2.
+settings-autonomy-need-tests-t2 = Test changes are not T2 yet.
+
+# A condition before merge is switched on, missing so far: no verified issue stands behind the change.
+settings-autonomy-need-verified-issue = No verified issue stands behind the change yet.
+
+# A condition before merge is switched on, missing so far: the change has not shipped to Beta first.
+settings-autonomy-need-beta-first = Beta does not get the change first yet.
+
+# A condition before merge is switched on, missing so far: the caps on merges per day and per week are not set.
+settings-autonomy-need-caps = The merge caps are not set yet.
+
+# Shown after the name of a piece of evidence the shadow check could not read, because Notchling keeps no record of it yet. Follows "Name: ".
+settings-evidence-no-record = missing: no record
+
 # Why a change still waits for a person: T2 changes always do.
 settings-evidence-blocker-t2 = T2 changes always wait for a person.
 

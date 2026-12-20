@@ -73,20 +73,59 @@ fn a_pull_that_left_the_list_but_is_still_open_stays_open() {
 #[test]
 fn the_pass_runs_at_most_once_in_ten_minutes() {
     let rig = rig("shadow-rate", vec![pull(1)], 3);
-    assert_eq!(rig.train.shadow(&rig.repo()).expect("first"), 1);
-    let calls = rig.host.with(|s| s.calls);
-    assert_eq!(rig.train.shadow(&rig.repo()).expect("again"), 0);
-    assert_eq!(rig.host.with(|s| s.calls), calls);
+    let pulls = vec![pull(1)];
+    assert_eq!(
+        rig.train
+            .shadow_with(&rig.repo(), "m", &pulls)
+            .expect("first"),
+        1
+    );
+    assert_eq!(
+        rig.train
+            .shadow_with(&rig.repo(), "m", &pulls)
+            .expect("again"),
+        0
+    );
 }
 
 #[test]
-fn a_sweep_records_with_the_train_off_and_lands_nothing() {
+fn a_sweep_with_the_train_off_reads_nothing_and_records_nothing() {
     let rig = rig("shadow-sweep", vec![pull(1)], 3);
     assert!(!rig.train.switch().is_on());
     TrainSweep::new(rig.train.clone()).sweep(0);
+    assert_eq!(rig.host.with(|s| s.calls), 0);
+    assert!(shadow::entries(rig.tmp.path(), None)
+        .expect("rows")
+        .is_empty());
+    assert!(rig.host.with(|s| s.landed.is_empty() && s.built.is_empty()));
+}
+
+#[test]
+fn a_cycle_with_the_train_on_records_and_reads_main_and_the_list_once() {
+    let rig = rig("shadow-cycle", vec![pull(1)], 3);
+    rig.train.switch().set(true);
+    rig.train.tick(&rig.repo());
     assert_eq!(
         shadow::entries(rig.tmp.path(), None).expect("rows").len(),
         1
     );
-    assert!(rig.host.with(|s| s.landed.is_empty() && s.built.is_empty()));
+    let reads = rig.host.with(|s| s.calls);
+    assert!(reads >= 2);
+}
+
+#[test]
+fn a_pull_nobody_approved_still_gets_its_checks_and_floor_facts() {
+    let mut open = pull(1);
+    open.approved_at_head = false;
+    open.alone = true;
+    let rig = rig("shadow-unapproved", vec![open.clone()], 3);
+    rig.train
+        .shadow_with(&rig.repo(), "m", &[open])
+        .expect("shadow");
+    let rows = shadow::entries(rig.tmp.path(), None).expect("rows");
+    assert!(!rows[0].would_merge);
+    assert!(rows[0]
+        .because
+        .iter()
+        .any(|line| line.ends_with("missing: no record")));
 }
