@@ -1,4 +1,4 @@
-use crate::delivery_train::rig_tests::{pull, rig, Rig, MAIN};
+use crate::delivery_train::rig_tests::{landing_rig as rig, pull, Rig, MAIN};
 use notchling_engine::delivery::train::store;
 
 fn tested(tag: &str, numbers: &[u64]) -> Rig {

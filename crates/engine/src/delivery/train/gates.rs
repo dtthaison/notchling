@@ -147,7 +147,7 @@ impl Memo {
         self.posted
             .get(&number)
             .filter(|k| k.head == head && k.main == main)
-            .filter(|k| k.merge || at.saturating_sub(k.at) < RECHECK_SECS)
+            .filter(|k| at.saturating_sub(k.at) < RECHECK_SECS)
             .map(|k| (k.tier.as_str(), k.merge))
     }
 
@@ -244,23 +244,27 @@ struct Ctx<'a> {
     at: u64,
 }
 
+fn assess(ctx: &Ctx, pull: &GatePull) -> Result<(Changes, Tier, Vec<String>), HostError> {
+    let changes = ctx.gates.changes(ctx.repo, pull.number)?;
+    let tier = judged(ctx.rules, &changes);
+    let facts = ctx.gates.facts(ctx.repo, pull, ctx.main, &changes);
+    let mut why = missing(ctx.config, ctx.policy, tier, &facts);
+    if changes.cut {
+        why.push(words::gate_file_list_cut().to_string());
+    }
+    Ok((changes, tier, why))
+}
+
 fn post_one(ctx: &Ctx, memo: &mut Memo, pull: &GatePull) -> Result<(Tier, bool, bool), HostError> {
     let Ctx {
         gates,
         repo,
         config,
-        rules,
-        policy,
         main,
         at,
+        ..
     } = *ctx;
-    let changes = gates.changes(repo, pull.number)?;
-    let tier = judged(rules, &changes);
-    let facts = gates.facts(repo, pull, main, &changes);
-    let mut why = missing(config, policy, tier, &facts);
-    if changes.cut {
-        why.push(words::gate_file_list_cut().to_string());
-    }
+    let (changes, tier, why) = assess(ctx, pull)?;
     let merge = why.is_empty();
     let summary = if merge {
         summary(tier, &changes, main)
@@ -346,6 +350,15 @@ pub fn sweep(
             }
         }
     };
+    let ctx = Ctx {
+        gates,
+        repo,
+        config,
+        rules: &rules,
+        policy,
+        main: &open.main,
+        at,
+    };
     let mut stopped = false;
     for pull in wanted {
         let found = seen.iter().find(|(n, _)| *n == pull.number).map(|(_, s)| s);
@@ -353,55 +366,63 @@ pub fn sweep(
             pass.rows.push(row(pull, None, false, "waiting"));
             continue;
         }
-        match found {
-            Some(Ok(Seen::Posted(tier))) => {
-                memo.remember(pull.number, Kept::new(pull, &open.main, tier, true, at));
-                let seen = row(pull, Some(tier), true, "posted");
-                pass.rows.push(merging(seen, true));
-            }
+        let post = match found {
+            Some(Ok(Seen::Posted(tier))) => match assess(&ctx, pull) {
+                Ok((_, _, why)) if why.is_empty() => {
+                    memo.remember(pull.number, Kept::new(pull, &open.main, tier, true, at));
+                    let seen = row(pull, Some(tier), true, "posted");
+                    pass.rows.push(merging(seen, true));
+                    false
+                }
+                Ok(_) => true,
+                Err(error) => {
+                    pass.error = Some(error.to_string());
+                    pass.rows.push(row(pull, None, false, "unavailable"));
+                    false
+                }
+            },
             Some(Ok(Seen::Missing(why))) if why == "gate_app_not_set" => {
                 pass.rows.push(row(pull, None, false, why));
+                false
             }
             Some(Ok(Seen::Missing(why))) if why == "gate_verdict_not_passed" => {
                 pass.rows.push(row(pull, None, false, why));
+                false
             }
-            Some(Ok(Seen::Missing(_))) => {
-                if pass.posted_now >= MAX_POSTS {
-                    pass.rows.push(row(pull, None, false, "queued"));
-                    continue;
-                }
-                let ctx = Ctx {
-                    gates,
-                    repo,
-                    config,
-                    rules: &rules,
-                    policy,
-                    main: &open.main,
-                    at,
-                };
-                match post_one(&ctx, memo, pull) {
-                    Ok((tier, merge, fresh)) => {
-                        let reason = if fresh {
-                            "posted_now"
-                        } else {
-                            "waiting_for_evidence"
-                        };
-                        pass.posted_now += usize::from(fresh);
-                        let seen = row(pull, Some(tier.name()), true, reason);
-                        pass.rows.push(merging(seen, merge));
-                    }
-                    Err(error) => {
-                        pass.error = Some(error.to_string());
-                        pass.rows.push(row(pull, None, false, "unavailable"));
-                        stopped = true;
-                    }
-                }
-            }
+            Some(Ok(Seen::Missing(_))) => true,
             Some(Err(error)) => {
                 pass.error = Some(error.to_string());
                 pass.rows.push(row(pull, None, false, "unavailable"));
+                false
             }
-            None => pass.rows.push(row(pull, None, false, "not_read")),
+            None => {
+                pass.rows.push(row(pull, None, false, "not_read"));
+                false
+            }
+        };
+        if !post {
+            continue;
+        }
+        if pass.posted_now >= MAX_POSTS {
+            pass.rows.push(row(pull, None, false, "queued"));
+            continue;
+        }
+        match post_one(&ctx, memo, pull) {
+            Ok((tier, merge, fresh)) => {
+                let reason = if fresh {
+                    "posted_now"
+                } else {
+                    "waiting_for_evidence"
+                };
+                pass.posted_now += usize::from(fresh);
+                let seen = row(pull, Some(tier.name()), true, reason);
+                pass.rows.push(merging(seen, merge));
+            }
+            Err(error) => {
+                pass.error = Some(error.to_string());
+                pass.rows.push(row(pull, None, false, "unavailable"));
+                stopped = true;
+            }
         }
     }
     pass.rows.sort_by_key(|r| r.pr);

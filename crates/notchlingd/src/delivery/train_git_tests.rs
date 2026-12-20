@@ -1,4 +1,4 @@
-use crate::delivery_train::rig_tests::{config_text, FakeSource, Tmp, NOW};
+use crate::delivery_train::rig_tests::{allow_landing, config_text, FakeSource, Tmp, NOW};
 use crate::delivery_train::{Report, Train};
 use notchling_engine::delivery::config::Config;
 use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
@@ -356,6 +356,7 @@ fn lab(tag: &str, batch: u32, pulls: Vec<Pull>) -> Lab {
         Arc::new(|| vec![("hello-app".to_string(), "octo/hello".to_string())]),
         Arc::new(move || ticking.load(Ordering::SeqCst)),
     );
+    allow_landing(&train, &tmp.path().join("data"));
     Lab {
         host,
         train,

@@ -364,6 +364,25 @@ pub(crate) fn rig(tag: &str, ready: Vec<ReadyPull>, batch: u32) -> Rig {
     }
 }
 
+pub(crate) fn allow_landing(train: &Train, data_dir: &Path) {
+    train.merge_switch("octo/hello").set(true);
+    notchling_engine::delivery::autonomy::set_local(
+        data_dir,
+        "octo/hello",
+        notchling_engine::delivery::autonomy::Level::Tiered,
+        None,
+        "test",
+        NOW,
+    )
+    .expect("level");
+}
+
+pub(crate) fn landing_rig(tag: &str, ready: Vec<ReadyPull>, batch: u32) -> Rig {
+    let rig = rig(tag, ready, batch);
+    allow_landing(&rig.train, rig.tmp.path());
+    rig
+}
+
 impl Rig {
     pub(crate) fn repo(&self) -> Repo {
         Repo::parse("octo/hello").expect("repo")

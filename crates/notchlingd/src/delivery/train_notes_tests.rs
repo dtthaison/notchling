@@ -4,7 +4,7 @@ use crate::delivery_train::notes::{
     ejected_item, held_item, landed_item, resumer, TrainNotes, ID_PREFIX, KEEP_MS,
 };
 use crate::delivery_train::ops::DeliveryTrainOps;
-use crate::delivery_train::rig_tests::{pull, rig};
+use crate::delivery_train::rig_tests::{landing_rig as rig, pull};
 use crate::delivery_train::Notices;
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;

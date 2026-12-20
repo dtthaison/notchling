@@ -115,6 +115,8 @@ impl Gates for Fake {
             if post.merge {
                 w.seen
                     .insert(post.number, Seen::Posted(post.tier.name().into()));
+            } else {
+                w.seen.remove(&post.number);
             }
             Ok(())
         })
@@ -449,12 +451,16 @@ fn a_head_already_posted_is_skipped_without_asking_the_host_again() {
 #[test]
 fn a_verdict_the_host_already_has_is_remembered_and_not_posted_again() {
     let fake = Fake::new(vec![pull(1, &head(1))]);
-    fake.with(|w| w.seen.insert(1, Seen::Posted("T1".into())));
+    fake.with(|w| {
+        w.files.insert(1, docs(2));
+        w.facts = Some(full_facts());
+        w.seen.insert(1, Seen::Posted("T0".into()));
+    });
     let mut memo = Memo::default();
-    let pass = run(&fake, &mut memo, 1);
+    let pass = judge_with(&fake, at_tiered(met()), 3, AT, &mut memo);
     assert_eq!(pass.rows[0].reason, "posted");
-    assert_eq!(pass.rows[0].tier.as_deref(), Some("T1"));
-    run(&fake, &mut memo, 1);
+    assert_eq!(pass.rows[0].tier.as_deref(), Some("T0"));
+    judge_with(&fake, at_tiered(met()), 3, AT + 5, &mut memo);
     assert_eq!(fake.with(|w| w.standing_calls), 1);
     assert!(fake.with(|w| w.posts.is_empty()));
 }
@@ -552,4 +558,44 @@ fn a_refused_post_stops_the_pass_and_marks_the_rest_waiting() {
     let mut memo = Memo::default();
     let ok = run(&fake, &mut memo, 1);
     assert_eq!(ok.posted_now, 2);
+}
+
+#[test]
+fn a_success_is_checked_again_and_goes_back_to_pending_when_the_switch_is_revoked() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| {
+        w.files.insert(1, docs(2));
+        w.facts = Some(full_facts());
+    });
+    let mut memo = Memo::default();
+    let first = judge_with(&fake, at_tiered(met()), 3, AT, &mut memo);
+    assert!(first.rows[0].merges);
+    assert!(fake.with(|w| matches!(w.seen.get(&1), Some(Seen::Posted(_)))));
+    let soon = judge_with(&fake, at_tiered(met()), 3, AT + 5, &mut memo);
+    assert_eq!(soon.rows[0].reason, "already_posted");
+    let mut off = met();
+    off.merge_switch_on = false;
+    let later = judge_with(&fake, at_tiered(off), 3, AT + RECHECK_SECS + 1, &mut memo);
+    assert!(!later.rows[0].merges);
+    assert_eq!(later.rows[0].reason, "posted_now");
+    let last = fake.with(|w| w.posts.last().cloned()).expect("post");
+    assert!(!last.merge);
+    assert!(last.summary.contains("The merge switch is off."));
+    assert!(fake.with(|w| !w.seen.contains_key(&1)));
+}
+
+#[test]
+fn a_success_the_host_already_has_is_posted_again_as_waiting_when_something_is_missing() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| {
+        w.files.insert(1, docs(2));
+        w.facts = Some(full_facts());
+        w.seen.insert(1, Seen::Posted("T0".into()));
+    });
+    let mut off = met();
+    off.merge_switch_on = false;
+    let pass = judge_with(&fake, at_tiered(off), 3, AT, &mut Memo::default());
+    assert_eq!(pass.rows[0].reason, "posted_now");
+    assert!(!pass.rows[0].merges);
+    assert!(fake.with(|w| !w.seen.contains_key(&1)));
 }

@@ -26,6 +26,8 @@ pub const OFF: &str =
 pub const MERGE_NAME: &str = "merge";
 pub const MERGE_OFF: &str =
     "the merge switch is off: no pull request merges without the maintainer until the user turns it on";
+pub const NOT_ALLOWED: &str =
+    "Autonomy for this project is Ask: no pull request merges without the maintainer";
 pub const EVERY_MS: i64 = 60_000;
 pub const STEPS: usize = 24;
 const NOTE_CHARS: usize = 300;
@@ -226,6 +228,18 @@ impl Train {
             level: autonomy::effective(Some(stored), local),
             conditions,
         }
+    }
+
+    fn may_land(&self, repo: &Repo) -> Result<(), String> {
+        let project = repo.full();
+        if !self.merge_switch(&project).is_on() {
+            return Err(MERGE_OFF.to_string());
+        }
+        let level = autonomy::local_level(&self.data_dir, &project)?;
+        if level == autonomy::Level::Ask {
+            return Err(NOT_ALLOWED.to_string());
+        }
+        Ok(())
     }
 
     pub fn data_dir(&self) -> &PathBuf {
@@ -446,11 +460,15 @@ impl Train {
         let host = |e: notchling_engine::delivery::train::host::HostError| e.to_string();
         let branch = config.branch.as_str();
         match &state.phase {
-            Phase::Idle => Ok(Observation::Ready {
-                main: self.host.main_tip(repo, branch).map_err(host)?,
-                pulls: self.host.ready(repo, config).map_err(host)?,
-                now,
-            }),
+            Phase::Idle => {
+                let main = self.host.main_tip(repo, branch).map_err(host)?;
+                let pulls = if self.may_land(repo).is_ok() {
+                    self.host.ready(repo, config).map_err(host)?
+                } else {
+                    Vec::new()
+                };
+                Ok(Observation::Ready { main, pulls, now })
+            }
             Phase::Building { n, base, members } => {
                 self.build(repo, branch, *n, base, members, now)
             }
@@ -475,6 +493,9 @@ impl Train {
                 }
                 if held.blocked(&landing.members) {
                     return Ok(Observation::MainMoved);
+                }
+                if let Err(reason) = self.may_land(repo) {
+                    return Ok(Observation::NotAllowed { reason });
                 }
                 if self.host.main_tip(repo, branch).map_err(host)? != landing.sha {
                     let seen = self

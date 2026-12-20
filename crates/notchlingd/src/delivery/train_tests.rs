@@ -1,5 +1,5 @@
 use crate::bots_loop::Sweep;
-use crate::delivery_train::rig_tests::{config_text_at, pull, rig, MAIN};
+use crate::delivery_train::rig_tests::{config_text_at, landing_rig as rig, pull, MAIN};
 use crate::delivery_train::TrainSweep;
 use notchling_engine::delivery::train::machine::Phase;
 use notchling_engine::delivery::train::store;
@@ -36,6 +36,38 @@ fn a_ready_batch_is_tested_then_main_moves_to_the_tested_commit() {
         .expect("load")
         .expect("state");
     assert_eq!(kept.landed, 3);
+}
+
+#[test]
+fn a_switch_revoked_after_the_gate_was_posted_stops_the_landing() {
+    let rig = rig("revoked", vec![pull(1), pull(2)], 3);
+    let first = rig.tick();
+    assert_eq!(first.position, "testing");
+    rig.train.merge_switch("octo/hello").set(false);
+    let second = rig.tick();
+    assert_eq!(second.position, "idle");
+    assert!(rig.host.with(|s| s.landed.is_empty()));
+    assert_eq!(rig.main(), MAIN);
+    rig.train.merge_switch("octo/hello").set(true);
+    rig.settle(10);
+    assert_eq!(rig.main(), "cand2");
+}
+
+#[test]
+fn an_ask_level_stops_the_landing_and_nothing_is_built() {
+    let rig = rig("ask-level", vec![pull(1)], 3);
+    notchling_engine::delivery::autonomy::set_local(
+        rig.tmp.path(),
+        "octo/hello",
+        notchling_engine::delivery::autonomy::Level::Ask,
+        None,
+        "test",
+        1,
+    )
+    .expect("level");
+    let report = rig.tick();
+    assert_eq!(report.position, "idle");
+    assert!(rig.host.with(|s| s.built.is_empty() && s.landed.is_empty()));
 }
 
 #[test]
