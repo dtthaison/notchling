@@ -431,5 +431,5 @@ impl crate::bots_loop::Sweep for OutputSweep {
 }
 
 #[cfg(test)]
-#[path = "outputs_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;

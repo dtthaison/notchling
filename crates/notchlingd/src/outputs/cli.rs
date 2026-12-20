@@ -161,5 +161,5 @@ pub fn run_work(args: &[String]) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "outputs_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod tests;

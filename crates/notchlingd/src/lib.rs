@@ -130,10 +130,9 @@ pub mod organizations_ops;
 #[path = "outbox/modules.rs"]
 mod outbox_modules;
 pub use outbox_modules::*;
-pub mod outputs_acts;
-pub mod outputs_cli;
-pub mod outputs_ops;
-mod outputs_path;
+#[path = "outputs/modules.rs"]
+mod outputs_modules;
+pub use outputs_modules::*;
 pub mod pages_cli;
 pub mod pages_ops;
 pub mod phase8_cli;
