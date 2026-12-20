@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
-from guard import agentpaths, apponly, capability, claudemd, featuremap, gate, lint, pins, protocol_additive, rulesets, schema, weakening
+from guard import agentpaths, apponly, capability, claudemd, featuremap, gate, lint, perf, pins, protocol_additive, rulesets, schema, weakening
 from guard.changes import Change, diff
 from guard.zones import Zones
 
@@ -230,6 +230,16 @@ def _guard_feature_map() -> bool:
             and "crates/app/src/phone/" in problems[0])
 
 
+def _guard_perf_budgets() -> bool:
+    good = "[budgets]\n" + "".join(f"{name} = 10\n" for name in perf.NAMES)
+    budgets, shape = perf.parse(good)
+    short, missing = perf.parse("[budgets]\ncold_start_ms = 300\n")
+    slow = perf.over(budgets, {"cold_start_ms": 11})
+    return (not shape and any(p.startswith(perf.RULE) for p in missing)
+            and len(slow) == 1 and slow[0].startswith(perf.RULE) and "cold_start_ms" in slow[0]
+            and not perf.over(budgets, {"cold_start_ms": 10}))
+
+
 def _guard_rules() -> bool:
     with _tmp() as root:
         write(root, {"rules.md": "| ID | Rule | Why | Check |\n| --- | --- | --- | --- |\n"
@@ -340,6 +350,7 @@ REGISTRY.update({
     "GUARD-APP-ONLY-REASON": _guard_app_only_reason,
     "GUARD-CLAUDE-MD": _guard_claude_md,
     "GUARD-FEATURE-MAP": _guard_feature_map,
+    "GUARD-PERF-BUDGETS": _guard_perf_budgets,
     "GUARD-RULES": _guard_rules,
     "GUARD-PROTOCOL-GEN": _guard_protocol_gen,
     "GUARD-PROTOCOL-ADDITIVE": _guard_protocol_additive,

@@ -314,6 +314,7 @@ pub mod delivery_propose;
 pub mod delivery_quarantine;
 mod delivery_text_sources;
 pub mod delivery_train;
+pub mod diagnostics;
 pub mod disk;
 pub mod embed_asks;
 pub mod embed_fetch;
@@ -895,11 +896,8 @@ pub fn run(command: Command) -> i32 {
         Command::Models { args } => models_cli::run(&args),
         Command::WhatsNew { args } => whats_new_cli::run(&args, &mut std::io::stdout()),
         Command::Disk { args } => disk::cli::run(&args),
-        Command::Cost { args } => match args.first().map(String::as_str) {
-            Some("profile") => install_cli::cost_profile(&args[1..]),
-            Some("report") => cost_report_cli::run(&args),
-            _ => cost_setup_cli::run(&args),
-        },
+        Command::Diagnostics(args) => diagnostics::cli::run(&args),
+        Command::Cost { args } => cost_setup_cli::dispatch(&args),
         Command::Secrets { args } => vault_cli::secrets(&args),
         Command::Secret { args } => vault_cli::secret(&args),
         Command::SecretRequest { args } => vault_cli::secret_request(&args),

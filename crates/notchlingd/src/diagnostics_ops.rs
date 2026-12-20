@@ -1,0 +1,50 @@
+use super::{budgets, build, now_ms, procs};
+use crate::op_group::OpGroup;
+use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+pub struct DiagnosticsOps {
+    data_dir: PathBuf,
+    probe: Arc<dyn procs::Probe>,
+}
+
+impl DiagnosticsOps {
+    pub fn new(data_dir: PathBuf, probe: Arc<dyn procs::Probe>) -> DiagnosticsOps {
+        DiagnosticsOps { data_dir, probe }
+    }
+
+    pub fn report(&self, args: &Value) -> Result<Value, ApiError> {
+        let mut report = build(
+            &self.data_dir,
+            now_ms(),
+            std::process::id(),
+            self.probe.as_ref(),
+        );
+        if args["check"].as_bool().unwrap_or(false) {
+            let limits = match args["budgets"].as_str() {
+                Some(text) => budgets::parse(text).map_err(ApiError::bad_request)?,
+                None => budgets::built_in(),
+            };
+            report["check"] = budgets::evaluate(&report, &limits);
+        }
+        Ok(report)
+    }
+}
+
+impl OpGroup for DiagnosticsOps {
+    fn spec(&self, op: &str) -> Option<OpSpec> {
+        match op {
+            ops::DIAGNOSTICS_REPORT => Some(OpSpec::AGENT_READ),
+            _ => None,
+        }
+    }
+
+    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            ops::DIAGNOSTICS_REPORT => self.report(args),
+            other => Err(ApiError::internal(format!("{other} has no handler"))),
+        }
+    }
+}

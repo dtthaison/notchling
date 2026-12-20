@@ -35,6 +35,7 @@ OWNERS = {
     "docs/log-kinds.md": ["notchling-events"],
     "docs/provider-matrix.md": ["notchling-engine"],
     "docs/agent-paths.md": ["notchling-notchlingd"],
+    "perf-budgets.toml": ["notchling-notchlingd"],
     ".notchling/delivery.json": ["notchling-engine"],
     "tools/guard/zones.json": ["notchling-engine", "notchling-notchlingd"],
     "tools/bots/replay/": ["notchling-notchlingd"],
