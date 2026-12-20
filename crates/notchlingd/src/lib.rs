@@ -6,9 +6,9 @@ pub use account_modules::*;
 mod accounts_modules;
 pub use accounts_modules::*;
 pub mod acting;
-mod acting_events;
-pub mod acting_ops;
-mod acting_permission;
+#[path = "acting/modules.rs"]
+mod acting_modules;
+pub use acting_modules::*;
 pub mod activity_ops;
 pub mod agent_cards;
 pub mod agent_cli;
@@ -507,20 +507,6 @@ pub mod work_ops;
 pub mod work_stop;
 pub mod work_tell;
 
-#[cfg(test)]
-mod acting_events_tests;
-#[cfg(test)]
-mod acting_login_tests;
-#[cfg(test)]
-mod acting_ops_tests;
-#[cfg(test)]
-mod acting_permission_tests;
-#[cfg(test)]
-mod acting_shell_output_tests;
-#[cfg(test)]
-mod acting_signed_out_tests;
-#[cfg(test)]
-mod acting_worker_login_tests;
 #[cfg(test)]
 mod activity_mine_tests;
 #[cfg(test)]

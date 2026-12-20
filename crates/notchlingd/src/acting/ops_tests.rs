@@ -799,5 +799,5 @@ fn question_refuses_a_session_that_left_its_job_while_waiting() {
     assert_eq!(code(read).0, ErrorCode::BadRequest);
 }
 
-#[path = "acting_dialog_tests.rs"]
+#[path = "dialog_tests.rs"]
 mod dialog_tests;

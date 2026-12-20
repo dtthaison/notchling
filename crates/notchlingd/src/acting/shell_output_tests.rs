@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-const RUNNING: &str = include_str!("../../engine/tests/fixtures/shell-live/running-lines.txt");
+const RUNNING: &str = include_str!("../../../engine/tests/fixtures/shell-live/running-lines.txt");
 const JOB: &str = "abcd1234";
 const GONE: u32 = 99_999_999;
 

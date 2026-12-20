@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-const SWITCH: &str = include_str!("../../engine/tests/fixtures/dialog-made-up/switch-model.txt");
+const SWITCH: &str = include_str!("../../../engine/tests/fixtures/dialog-made-up/switch-model.txt");
 
 fn dialog_screen() -> Vec<String> {
     SWITCH.lines().map(str::to_owned).collect()

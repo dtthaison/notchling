@@ -764,7 +764,7 @@ impl ActingOps {
     }
 }
 
-#[path = "acting_screen.rs"]
+#[path = "screen.rs"]
 mod screen;
 
 pub(crate) fn answer_of(decision: &str) -> AnswerKind {
