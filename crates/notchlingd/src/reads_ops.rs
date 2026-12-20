@@ -387,9 +387,14 @@ impl ReadsOps {
             map.insert("hits".into(), hits);
         }
         tools.insert("claude".into(), claude);
-        for (tool, kind, provider) in [
-            (Tool::Codex, Kind::Codex, ProviderId::CODEX),
-            (Tool::Agy, Kind::Antigravity, ProviderId::ANTIGRAVITY),
+        for (tool, kind, provider, held) in [
+            (Tool::Codex, Kind::Codex, ProviderId::CODEX, Vec::new()),
+            (
+                Tool::Agy,
+                Kind::Antigravity,
+                ProviderId::ANTIGRAVITY,
+                self.limits.held_agy(),
+            ),
         ] {
             let active_id = active(provider);
             let entries = self.limits.delegate_hits(tool, now);
@@ -451,6 +456,7 @@ impl ReadsOps {
                         .limits
                         .seat_rows(tool, now)
                         .into_iter()
+                        .filter(|(id, _)| !held.contains(id))
                         .filter(|(id, _)| self.owner_of(kind, id).as_deref() == Some(org.as_str()))
                         .map(|(_, row)| row)
                         .collect();

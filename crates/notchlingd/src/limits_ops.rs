@@ -348,6 +348,13 @@ impl LimitsOps {
             .seat_rows(tool, &self.accounts, &self.config, now)
     }
 
+    pub(crate) fn held_agy(&self) -> Vec<String> {
+        lock(&self.delegate_agy)
+            .clone()
+            .map(|claims| claims.claimed())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn delegate_active(&self, tool: Tool) -> Option<String> {
         self.delegate_quota.active(tool)
     }
