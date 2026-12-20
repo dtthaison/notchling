@@ -98,5 +98,5 @@ pub fn content(binary: &str) -> String {
 }
 
 #[cfg(test)]
-#[path = "skill_sessions_tests.rs"]
+#[path = "sessions_tests.rs"]
 mod tests;

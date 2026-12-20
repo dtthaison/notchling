@@ -176,11 +176,9 @@ pub mod shell_jobs;
 mod shells_modules;
 pub use shells_modules::*;
 pub mod signals;
-pub mod skill_accounts;
-pub mod skill_cluster;
-pub mod skill_jobs;
-pub mod skill_machines;
-pub mod skill_sessions;
+#[path = "skill/modules.rs"]
+mod skill_modules;
+pub use skill_modules::*;
 pub mod skills_family;
 pub mod skills_index;
 pub mod skills_scan;
