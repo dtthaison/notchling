@@ -1,7 +1,9 @@
 use crate::bots_loop::Sweep;
 use crate::delivery_ops::{Clock, Projects};
 use crate::switches::SwitchFlag;
+use notchling_engine::delivery::autonomy::Condition;
 use notchling_engine::delivery::config::{self, Config, State as ConfigState};
+use notchling_engine::delivery::shadow;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::{judge, Checks};
 use notchling_engine::delivery::train::history;
@@ -13,13 +15,17 @@ use notchling_engine::delivery::train::recheck;
 use notchling_engine::delivery::train::store;
 use notchling_engine::github::Repo;
 use serde::Serialize;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const NAME: &str = "train";
 pub const OFF: &str =
     "the train is off: no pull request lands until the maintainer turns it on with notchling delivery train run";
+pub const MERGE_NAME: &str = "merge";
+pub const MERGE_OFF: &str =
+    "the merge switch is off: no pull request merges without the maintainer until the user turns it on";
 pub const EVERY_MS: i64 = 60_000;
 pub const STEPS: usize = 24;
 const NOTE_CHARS: usize = 300;
@@ -61,7 +67,10 @@ pub struct Train {
     projects: Projects,
     now: Clock,
     switch: Arc<SwitchFlag>,
+    merge: Arc<SwitchFlag>,
+    gate_pinned: AtomicBool,
     busy: Mutex<BTreeSet<String>>,
+    shadowed: Mutex<BTreeMap<String, u64>>,
     notices: OnceLock<Arc<dyn Notices>>,
     upgrades: OnceLock<std::sync::Weak<crate::checks_ops::ChecksOps>>,
 }
@@ -117,7 +126,10 @@ impl Train {
             projects,
             now,
             switch: SwitchFlag::off(NAME, OFF),
+            merge: SwitchFlag::off(MERGE_NAME, MERGE_OFF),
+            gate_pinned: AtomicBool::new(false),
             busy: Mutex::new(BTreeSet::new()),
+            shadowed: Mutex::new(BTreeMap::new()),
             notices: OnceLock::new(),
             upgrades: OnceLock::new(),
         })
@@ -139,6 +151,23 @@ impl Train {
 
     pub fn switch(&self) -> &Arc<SwitchFlag> {
         &self.switch
+    }
+
+    pub fn merge_switch(&self) -> &Arc<SwitchFlag> {
+        &self.merge
+    }
+
+    pub fn gate_pinned(&self) -> bool {
+        self.gate_pinned.load(Ordering::SeqCst)
+    }
+
+    pub fn merge_missing(&self, compared: bool) -> Vec<Condition> {
+        shadow::merge_missing(self.gate_pinned(), compared)
+    }
+
+    #[cfg(test)]
+    pub fn pin_gate(&self) {
+        self.gate_pinned.store(true, Ordering::SeqCst);
     }
 
     pub fn data_dir(&self) -> &PathBuf {
@@ -489,6 +518,9 @@ impl TrainSweep {
 
 impl Sweep for TrainSweep {
     fn sweep(&self, _now_ms: i64) {
+        for repo in self.train.repos() {
+            let _ = self.train.shadow(&repo);
+        }
         if !self.train.switch.is_on() {
             return;
         }
@@ -507,10 +539,26 @@ impl Sweep for TrainSweep {
 
 #[path = "delivery_train_asks.rs"]
 pub mod asks;
+#[path = "delivery_merge_ops.rs"]
+pub mod merge_ops;
 #[path = "delivery_train_notes.rs"]
 pub mod notes;
 #[path = "delivery_train_ops.rs"]
 pub mod ops;
+#[path = "delivery_shadow_ops.rs"]
+pub mod shadow_ops;
+#[path = "delivery_train_shadow.rs"]
+pub mod shadow_pass;
+
+#[cfg(test)]
+#[path = "delivery_merge_ops_tests.rs"]
+mod merge_ops_tests;
+#[cfg(test)]
+#[path = "delivery_shadow_ops_tests.rs"]
+mod shadow_ops_tests;
+#[cfg(test)]
+#[path = "delivery_train_shadow_tests.rs"]
+mod shadow_tests;
 
 #[cfg(test)]
 #[path = "delivery_train_asks_tests.rs"]

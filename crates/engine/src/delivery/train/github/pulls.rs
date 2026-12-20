@@ -4,6 +4,7 @@ use super::super::types::{Member, ReadyPull, Standing};
 use super::gate::{gate, Rules};
 use super::{branch_checked, refs, runs, sha_ok, Api, TOO_MANY};
 use crate::delivery::config::Config;
+use crate::delivery::shadow::End;
 use crate::github::{timestamp, Error};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -219,6 +220,24 @@ fn judged(
         };
     pull.alone = touches_floor(api, pull.number)?;
     Ok(pull)
+}
+
+pub(super) fn end(api: &Api<'_>, number: u64) -> Result<End, HostError> {
+    match api.get(&format!("/pulls/{number}")) {
+        Ok(row) => Ok(ended(&row)),
+        Err(Error::NotFound) => Ok(End::Closed),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn ended(row: &Value) -> End {
+    if text(row, "state") != "closed" {
+        End::Open
+    } else if row["merged"].as_bool() == Some(true) || !text(row, "merged_at").is_empty() {
+        End::Merged
+    } else {
+        End::Closed
+    }
 }
 
 fn gone(number: u64) -> Standing {

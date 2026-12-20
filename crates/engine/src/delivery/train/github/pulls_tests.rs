@@ -488,3 +488,34 @@ fn a_recheck_that_cannot_reach_the_host_is_an_error_not_a_pass() {
         .recheck(&repo(), &config(), &members(B))
         .is_err());
 }
+
+#[test]
+fn a_pull_end_tells_merged_from_closed_and_open() {
+    use super::pulls::ended;
+    use crate::delivery::shadow::End;
+    assert_eq!(ended(&json!({"state": "open"})), End::Open);
+    assert_eq!(
+        ended(&json!({"state": "closed", "merged": true})),
+        End::Merged
+    );
+    assert_eq!(
+        ended(&json!({"state": "closed", "merged_at": "2026-12-06T10:00:00Z"})),
+        End::Merged
+    );
+    assert_eq!(
+        ended(&json!({"state": "closed", "merged": false, "merged_at": null})),
+        End::Closed
+    );
+}
+
+#[test]
+fn a_pull_end_reads_the_pull() {
+    use crate::delivery::shadow::End;
+    let script = world(vec![]);
+    script.then(
+        "GET",
+        "/pulls/5",
+        vec![(200, json!({"state": "closed", "merged": true}))],
+    );
+    assert_eq!(host(&script).pull_end(&repo(), 5), Ok(End::Merged));
+}

@@ -2,6 +2,7 @@ use crate::delivery_train::Train;
 use notchling_engine::delivery::config::{Checks, Config};
 use notchling_engine::delivery::model::Fetched;
 use notchling_engine::delivery::model::{MergedPull, Run};
+use notchling_engine::delivery::shadow::End;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
 use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
@@ -111,6 +112,7 @@ pub(crate) struct Script {
     pub(crate) rechecks: u32,
     pub(crate) recheck_down: bool,
     pub(crate) before_land: Option<Change>,
+    pub(crate) ends: BTreeMap<u64, End>,
 }
 
 pub(crate) struct FakeHost {
@@ -163,6 +165,10 @@ impl Host for FakeHost {
             s.calls += 1;
             s.ready.clone()
         }))
+    }
+
+    fn pull_end(&self, _: &Repo, number: u64) -> Result<End, HostError> {
+        Ok(self.with(|s| s.ends.get(&number).copied().unwrap_or(End::Open)))
     }
 
     fn build(

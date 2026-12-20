@@ -3,12 +3,14 @@ use crate::cited::Cited;
 use crate::consent_ops::ConsentOps;
 use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::delivery_train::asks::DeliveryTrainAsks;
+use crate::delivery_train::merge_ops::DeliveryMergeOps;
 use crate::delivery_train::ops::DeliveryTrainOps;
 use crate::delivery_train::rig_tests::{pull, rig as train_rig, Rig as TrainRig};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::DELIVERY_TRAIN;
+use notchling_engine::delivery::shadow::{self, End};
 use notchling_engine::delivery::train::history::{self, Kind as Logged};
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, OpSpec};
@@ -242,4 +244,147 @@ fn a_dry_run_shows_the_card_and_opens_none() {
         .expect("dry");
     assert_eq!(reply["dryRun"], true);
     assert_eq!(reply["change"]["action"], "on");
+}
+
+impl Rig {
+    fn compare(&self) {
+        let repo = self.train.repo();
+        self.train.train.shadow(&repo).expect("record");
+        self.train.host.with(|s| {
+            s.ready.clear();
+            s.ends.insert(1, End::Merged);
+        });
+        self.train
+            .clock
+            .fetch_add(8 * shadow::DAY, std::sync::atomic::Ordering::SeqCst);
+        self.train.train.shadow(&repo).expect("settle");
+    }
+
+    fn ask_merge(&self, args: Value) -> Result<Value, ApiError> {
+        self.asks
+            .call(&agent_caller(), ops::DELIVERY_MERGE_ASK, &args)
+    }
+
+    fn apply_merge(&self, id: &str) -> Result<Value, ApiError> {
+        let merge = DeliveryMergeOps::new(self.train.train.clone());
+        let mut args = self.consent.get_row(id).unwrap().change["apply"]["args"].clone();
+        args["consentId"] = json!(id);
+        Cited::apply(
+            &*self.asks,
+            &app_caller(),
+            ops::DELIVERY_MERGE_ON,
+            &args,
+            &move |given| merge.call(&app_caller(), ops::DELIVERY_MERGE_ON, given),
+        )
+    }
+}
+
+fn missing_of(error: &ApiError) -> Vec<String> {
+    error
+        .data
+        .as_ref()
+        .and_then(|data| data.get("missing"))
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| r["condition"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn the_merge_ask_is_an_agent_act_and_only_a_card_claims_the_switch() {
+    let r = rig("merge-tiers");
+    assert_eq!(
+        r.asks.spec(ops::DELIVERY_MERGE_ASK),
+        Some(OpSpec::AGENT_ACTS)
+    );
+    assert!(r.asks.spec(ops::DELIVERY_MERGE_ON).is_none());
+    let cited: &dyn Cited = &*r.asks;
+    assert!(cited.claims(ops::DELIVERY_MERGE_ON, &json!({"consentId": "c1"})));
+    assert!(!cited.claims(ops::DELIVERY_MERGE_ON, &json!({})));
+}
+
+#[test]
+fn the_merge_ask_is_refused_naming_each_missing_condition() {
+    let r = rig("merge-missing");
+    let error = r.ask_merge(json!({"reason": "go"})).expect_err("missing");
+    assert_eq!(reason(&error), "conditions_missing");
+    assert_eq!(missing_of(&error), vec!["gatePinned", "shadowCompared"]);
+    r.train.train.pin_gate();
+    let error = r.ask_merge(json!({"reason": "go"})).expect_err("shadow");
+    assert_eq!(missing_of(&error), vec!["shadowCompared"]);
+    assert!(!r.train.train.merge_switch().is_on());
+}
+
+#[test]
+fn the_merge_ask_needs_a_reason() {
+    let r = rig("merge-reason");
+    let error = r.ask_merge(json!({})).expect_err("reason");
+    assert_eq!(reason(&error), "bad_value");
+}
+
+#[test]
+fn the_merge_card_shows_every_disagreement_and_the_user_alone_turns_it_on() {
+    let r = rig("merge-card");
+    r.train.train.pin_gate();
+    r.compare();
+    let reply = r
+        .ask_merge(json!({"reason": "a week of shadow"}))
+        .expect("ask");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    assert!(!r.train.train.merge_switch().is_on());
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.kind, DELIVERY_TRAIN);
+    assert_eq!(row.change["action"], "merge");
+    assert_eq!(row.change["apply"]["op"], ops::DELIVERY_MERGE_ON);
+    let facts = row.facts.to_string();
+    assert!(facts.contains("consent-delivery-merge-on"), "{facts}");
+    assert!(
+        facts.contains("consent-delivery-merge-disagreement"),
+        "{facts}"
+    );
+    let refused = r.asks.apply(
+        &agent_caller(),
+        ops::DELIVERY_MERGE_ON,
+        &json!({"consentId": id}),
+        &|_| Ok(json!({})),
+    );
+    assert!(refused.is_err());
+    assert!(!r.train.train.merge_switch().is_on());
+    let done = r.apply_merge(&id).expect("apply");
+    assert_eq!(done["on"], true);
+    assert!(r.train.train.merge_switch().is_on());
+    let again = r.apply_merge(&id).expect_err("spent");
+    assert_eq!(reason(&again), "needs_consent");
+}
+
+#[test]
+fn a_switch_that_is_on_makes_the_merge_ask_unneeded_and_the_card_stale() {
+    let r = rig("merge-stale");
+    r.train.train.pin_gate();
+    r.compare();
+    let id = r.ask_merge(json!({"reason": "go"})).expect("ask")["request"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    r.train.train.merge_switch().set(true);
+    let late = r.apply_merge(&id).expect_err("stale");
+    assert_eq!(reason(&late), "stale");
+    let error = r.ask_merge(json!({"reason": "go"})).expect_err("on");
+    assert_eq!(reason(&error), "already_on");
+}
+
+#[test]
+fn a_merge_dry_run_opens_no_card() {
+    let r = rig("merge-dry");
+    r.train.train.pin_gate();
+    r.compare();
+    let reply = r
+        .ask_merge(json!({"reason": "go", "dryRun": true}))
+        .expect("dry");
+    assert_eq!(reply["dryRun"], true);
+    assert_eq!(reply["change"]["action"], "merge");
 }
