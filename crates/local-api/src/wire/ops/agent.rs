@@ -8,6 +8,7 @@ pub const AGENT_MCP_REMOVE: &str = "agent.mcp.remove";
 pub const AGENT_MCP_REQUEST: &str = "agent.mcp.request";
 pub const AGENT_MCP_SET: &str = "agent.mcp.set";
 pub const AGENT_PERMISSION: &str = "agent.permission";
+pub const AGENT_REVIEWED: &str = "agent.reviewed";
 pub const AGENT_SET_OPTION: &str = "agent.set_option";
 pub const AGENT_STATE: &str = "agent.state";
 pub const AGENT_TRUST: &str = "agent.trust";

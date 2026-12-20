@@ -106,3 +106,19 @@ delivery-ci-none = no CI checks named in .notchling/checks.json
 delivery-ci-error = .notchling/checks.json is broken: { $error }
 # In notchling checks ci, when only its ci part has a mistake. $problem is what is wrong.
 delivery-ci-broken = the ci part is broken, so Delivery ignores it: { $problem }
+# In notchling delivery status, the Autonomy level the project's file allows. $level is Ask or Tiered; $phase is a number from 0 to 3.
+delivery-autonomy-repo = Autonomy from .notchling/delivery.json: { $level } (phase { $phase })
+# In notchling delivery status, why the project's file still gives Ask. $why is one or more sentences.
+delivery-autonomy-why = Still Ask because: { $why }
+# In notchling delivery status, a tier whose changes merge with no person. $tier is T0 or T1.
+delivery-autonomy-tier-alone = { $tier }: merges with no person when the evidence pack is complete
+# In notchling delivery status, a tier whose changes wait for a person. $tier is T0, T1 or T2; $why is one or more sentences.
+delivery-autonomy-tier-waits = { $tier }: waits for a person. { $why }
+# In notchling delivery status, the evidence Notchling can't collect yet for a tier. $items is a list of evidence names.
+delivery-autonomy-missing = Missing evidence: { $items }
+# After notchling delivery autonomy revert: the project dropped one Autonomy level. $pr is a pull request number; $project is owner/repo; $from and $to are Ask, Tiered or Full.
+delivery-autonomy-recorded = Revert of #{ $pr } recorded: { $project } went from { $from } to { $to } until you raise it again.
+# After notchling delivery autonomy revert when the project is already at Ask. $pr is a pull request number; $project is owner/repo.
+delivery-autonomy-already = Revert of #{ $pr } recorded: { $project } is already at Ask.
+# After a dry run of notchling delivery autonomy revert. $from and $to are Ask, Tiered or Full.
+delivery-autonomy-dry-run = Dry run: the level would go from { $from } to { $to }; nothing was recorded.

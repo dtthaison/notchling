@@ -4,6 +4,7 @@ pub mod checkout_git;
 pub mod config;
 pub mod date;
 pub mod edit;
+pub mod evidence;
 pub mod from_checks;
 pub mod metrics;
 pub mod model;
@@ -27,6 +28,8 @@ mod config_tests;
 mod date_tests;
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod evidence_tests;
 #[cfg(test)]
 mod from_checks_tests;
 #[cfg(test)]

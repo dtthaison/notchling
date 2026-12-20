@@ -381,6 +381,29 @@ fn the_golden_files_match_the_registry() {
 }
 
 #[test]
+fn the_autonomy_revert_command_names_the_op_it_calls() {
+    let revert = rows()
+        .find(|r| r.command == "delivery autonomy revert")
+        .unwrap();
+    assert_eq!(revert.ops.len(), 1);
+    assert_eq!(
+        (revert.ops[0].op, revert.ops[0].acts),
+        ("projects.autonomy.request_set", true)
+    );
+    let (op, _) = crate::delivery_cli::request(
+        &crate::delivery_cli::parse(&[
+            "autonomy".to_string(),
+            "revert".to_string(),
+            "7".to_string(),
+            "--project".to_string(),
+            "octo/hello".to_string(),
+        ])
+        .unwrap(),
+    );
+    assert_eq!(op, revert.ops[0].op);
+}
+
+#[test]
 fn the_consent_commands_and_the_requests_that_need_no_switch() {
     let find = |name: &str| rows().find(|r| r.command == name).unwrap();
     let get = find("consent");

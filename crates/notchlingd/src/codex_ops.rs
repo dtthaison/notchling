@@ -238,11 +238,13 @@ impl CodexOps {
         })?;
         self.runs.set_command(codex, Some(path));
         self.runs.set_network(self.network_allowed());
+        self.runs.set_chrome(self.chrome_default());
         let request = Request {
             text: text.to_string(),
             session,
             folder,
             pick,
+            chrome: args.get("chrome").and_then(Value::as_bool).unwrap_or(false),
         };
         if request.session.is_none() {
             return self.send_new(request, draft, Self::job_arg(args)?);
@@ -337,6 +339,13 @@ impl CodexOps {
             }
         }
         Ok(Pick { model, effort })
+    }
+
+    pub(crate) fn chrome_default(&self) -> bool {
+        notchling_engine::settings::Settings::open(&self.setup.data_dir.join("settings.json"))
+            .ok()
+            .and_then(|s| s.get_bool("codexUseChrome"))
+            .unwrap_or(false)
     }
 
     fn network_allowed(&self) -> bool {

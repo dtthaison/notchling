@@ -458,6 +458,7 @@ fn codex_request(folder: &str, text: &str) -> CodexRequest {
         session: Some(CODEX_PARENT.to_string()),
         folder: folder.to_string(),
         pick: CodexPick::default(),
+        chrome: false,
     }
 }
 

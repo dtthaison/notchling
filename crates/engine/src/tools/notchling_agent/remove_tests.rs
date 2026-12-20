@@ -15,7 +15,7 @@ fn dead(_: u32) -> bool {
 }
 
 fn alive(pid: u32) -> bool {
-    pid == 4242
+    pid == 4_194_399
 }
 
 fn world() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
@@ -36,7 +36,7 @@ fn an_idle_session_goes_to_the_trash_with_its_folder_and_stale_lock() {
     dir.write(
         &format!("agent/run/{A}.lock"),
         &render(Holder {
-            pid: 4242,
+            pid: 4_194_399,
             start: 1,
         }),
     );
@@ -56,7 +56,7 @@ fn a_session_with_a_live_lock_is_refused_and_kept() {
     dir.write(
         &format!("agent/run/{A}.lock"),
         &render(Holder {
-            pid: 4242,
+            pid: 4_194_399,
             start: 1,
         }),
     );

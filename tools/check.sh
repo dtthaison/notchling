@@ -481,6 +481,7 @@ else
   run_step "guard-rulesets" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard rulesets
   run_step "guard-claudemd" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard claudemd
   run_step "guard-featuremap" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard featuremap
+  run_step "guard-perf" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard perf
   run_step "protocol-gen" "$FAST_TIMEOUT" python3 tools/protocol/gen.py --check
   run_step "locale-gen" "$FAST_TIMEOUT" python3 tools/locale/gen.py --check
   if [[ "${NOTCHLING_CHECK_FLUTTER:-1}" == "1" ]]; then

@@ -354,6 +354,13 @@ impl SettingsOps {
         Settings::open(&self.writer.file).ok()
     }
 
+    fn is_on(&self, key: &str) -> bool {
+        self.store()
+            .and_then(|s| s.get_bool(key))
+            .or_else(|| spec(key)?.default_value()?.as_bool())
+            .unwrap_or(false)
+    }
+
     fn entry(&self, spec: &KeySpec, store: Option<&Settings>, full: bool) -> Value {
         let mut e = json!({
             "key": spec.name,
@@ -518,6 +525,20 @@ impl SettingsOps {
             );
         }
         let app = caller.tier == Tier::App;
+        if !app && !spec.needs.is_empty() && value == json!(true) && !self.is_on(spec.needs) {
+            note(class_of(spec), AgentSetResult::Refused, &value);
+            let needs = notchling_engine::settings::spec(spec.needs)
+                .map_or(spec.needs, KeySpec::shown_title);
+            return refuse(
+                forbidden(notchling_locale::settings::needs_other_on(
+                    spec.shown_title(),
+                    needs,
+                ))
+                .with_reason("needs_other")
+                .with_field("needs", json!(spec.needs)),
+                json!({"key": key}),
+            );
+        }
         let before = self
             .store()
             .and_then(|s| s.get(spec.name))

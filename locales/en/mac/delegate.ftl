@@ -287,6 +287,9 @@ delegate-agent-title = Notchling Agent
 # Refusal of a job delegated to Notchling Agent when no saved endpoint has the name given. { $endpoint } is what was typed; the commands are commands, keep them as they are.
 delegate-agent-no-endpoint = No saved Agent endpoint is named { $endpoint }. See `notchling agent endpoint list`, or add one with `notchling agent endpoint add`.
 
+# Refusal of the agent.reviewed op when the caller is not a Notchling Agent session of its own, or names another session. Only the reviewer log of a session writes its own rows in the Audit.
+delegate-agent-review-own-session = A review is recorded only by the Notchling Agent session it belongs to.
+
 # Error when a job for Notchling Agent names no endpoint.
 delegate-agent-needs-endpoint = Name the Agent endpoint with --endpoint <name>.
 

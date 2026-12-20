@@ -278,6 +278,14 @@ impl<'a> Session<'a> {
         self.permissions.mode()
     }
 
+    pub fn review_tally(&self) -> crate::auto_review::Tally {
+        self.permissions.review_tally()
+    }
+
+    pub fn reviewer_model(&self) -> Option<String> {
+        self.permissions.reviewer_model()
+    }
+
     pub fn effort(&self) -> Option<crate::model_options::Effort> {
         self.input.effort
     }
@@ -831,6 +839,7 @@ impl<'a> Session<'a> {
         let spent = self.permissions.reviewer_spent();
         let call_id = call.id.clone();
         let masker = self.masker.clone();
+        let model = self.permissions.reviewer_model();
         let (writer, failed) = (&self.writer, &mut self.transcript_failed);
         let mut note = |state: &str, by: &str, reason: Option<&str>| {
             if let Some(w) = writer.as_ref() {
@@ -840,6 +849,11 @@ impl<'a> Session<'a> {
                     state: state.to_string(),
                     by: by.to_string(),
                     reason: reason.map(|r| masker.mask(r)),
+                    model: (by == crate::auto_review::BY)
+                        .then(|| model.clone())
+                        .flatten(),
+                    detail: (by == crate::auto_review::BY)
+                        .then(|| crate::auto_review::call_detail(&detail)),
                 };
                 if w.append(now_ms(), line).is_err() {
                     *failed = true;

@@ -67,6 +67,7 @@ pub enum Command {
     WhatsNew {
         args: Vec<String>,
     },
+    Diagnostics(Vec<String>),
     Disk {
         args: Vec<String>,
     },
@@ -321,6 +322,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
                 args: args.collect(),
             })
         }
+        "diagnostics" => return Ok(Command::Diagnostics(args.collect())),
         "disk" => {
             return Ok(Command::Disk {
                 args: args.collect(),

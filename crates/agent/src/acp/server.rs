@@ -808,7 +808,8 @@ fn host(
     .with_permissions(
         Permissions::new(prepared.mode, Some(prepared.prompter.clone()))
             .with_rules(prepared.rules)
-            .with_reviewer(prepared.reviewer.clone()),
+            .with_reviewer(prepared.reviewer.clone())
+            .with_review_log_opt(prepared.review_log.clone()),
     );
     if gated {
         session = session.with_turn_gate(Arc::new(crate::run::PrompterGate(

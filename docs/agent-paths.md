@@ -10,6 +10,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling sessions [--json] [--socket <path>]` | `sessions.list` (agent) | none | 0 1 2 3 4 |
 | `notchling providers [--json]` | none | none | 0 1 2 |
 | `notchling whats-new [<version>] [--all] [--json]` | none | none | 0 1 2 |
+| `notchling diagnostics [--check] [--budgets <file>] [--json] [--socket <path>]` | `diagnostics.report` (agent) | none | 0 1 2 3 4 |
 | `notchling disk status [--json] [--socket <path>]` | `disk.status` (agent) | none | 0 1 2 3 4 |
 | `notchling disk clean [--dry-run] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]` | `disk.clean` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling pages [words] [--json] [--socket <path>]` | `pages.list` (agent) | none | 0 1 2 3 4 |
@@ -59,6 +60,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling switches [--json] [--socket <path>]` | `settings.switches` (agent) | none | 0 1 2 3 4 |
 | `notchling awake [on|off] [--json] [--socket <path>]` | `awake.state` (agent) | none | 0 1 2 3 4 |
 | `notchling versions [--latest] [--workers] [--json] [--socket <path>]` | `versions.get` (agent), `versions.latest` (agent), `versions.workers` (agent) | none | 0 1 2 3 4 |
+| `notchling chrome [status] [--json] [--socket <path>]` | `chrome.status` (agent) | none | 0 1 2 3 4 |
 | `notchling roles [--json] [--socket <path>]` | `catalog.roles` (agent) | none | 0 1 2 3 4 |
 | `notchling chat open-file <path> [--session <id>] [--json] [--socket <path>]` | `chat.open_file` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling shells stop <id> [--json] [--socket <path>]` | `shells.stop` (agent, acts) | none | 0 1 2 3 4 |
@@ -275,6 +277,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.train.resume` (app, acts) | none | 0 1 2 3 4 |
 | `notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `delivery.train.ask` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]` | `delivery.train.log` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]` | `projects.autonomy.request_set` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling checks nightly status [<path>] [--json] [--socket <path>]` | `checks.nightly.status` (agent) | none | 0 1 2 3 4 |
 | `notchling checks nightly run-now [<path>] [--json] [--socket <path>]` | `checks.nightly.run_now` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks nightly window <HH:MM-HH:MM> [<path>] [--json] [--socket <path>]` | `checks.nightly.window` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
@@ -407,6 +410,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `consent.opened` | app_ui |
 | `file.edit_done` | app_ui |
 | `hook.request` | hook |
+| `agent.reviewed` | hook |
 | `checks.gate.request` | hook |
 | `checks.setup.apply` | app_ui |
 | `checks.corrections.set` | app_ui |

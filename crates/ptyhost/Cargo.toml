@@ -13,7 +13,7 @@ doctest = false
 # installed: the Swift hostd keeps the LaunchAgent until the maintainer hands it over.
 
 [dependencies]
-serde = { workspace = true, features = ["derive"] }
+serde.workspace = true
 serde_json.workspace = true
 notchling-engine = { path = "../engine" }
 

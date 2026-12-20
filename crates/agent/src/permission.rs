@@ -1,5 +1,5 @@
 use crate::ask_card::{self, CardAsk, Why};
-use crate::auto_review::{Auto, Reviewer, BY};
+use crate::auto_review::{Auto, ReviewLog, Reviewer, Tally, BY};
 use crate::display::plain;
 use crate::rules::{self, Decision, Rules};
 use crate::sandbox_paths::DENIED_PATH;
@@ -276,6 +276,26 @@ impl Permissions {
         self
     }
 
+    pub fn with_review_log(mut self, log: Arc<dyn ReviewLog>) -> Permissions {
+        self.auto.set_log(log);
+        self
+    }
+
+    pub fn with_review_log_opt(self, log: Option<Arc<dyn ReviewLog>>) -> Permissions {
+        match log {
+            Some(log) => self.with_review_log(log),
+            None => self,
+        }
+    }
+
+    pub fn reviewer_model(&self) -> Option<String> {
+        self.auto.model()
+    }
+
+    pub fn review_tally(&self) -> Tally {
+        self.auto.tally()
+    }
+
     pub fn with_cards(mut self, card: CardAsk) -> Permissions {
         self.card = Some(card);
         self
@@ -461,6 +481,7 @@ impl Permissions {
         };
         let grant = prompt_grant(&req.grant, &gate);
         if let Some(reason) = self.auto.held(req, input, named, secret_read, check_quotes) {
+            self.auto.decided(req.tool, "ask", &reason);
             note("ask", BY, Some(&reason));
             return self.gated(
                 req,

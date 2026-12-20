@@ -29,6 +29,8 @@ pub struct PoolAccount {
     pub resets_at: Option<f64>,
     #[serde(default)]
     pub off: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pools: Vec<PoolUse>,
 }
@@ -110,6 +112,9 @@ impl PoolAccount {
     }
 
     fn out_in(&self, tool: Tool, pool: &str, now: f64) -> Option<Option<f64>> {
+        if self.held {
+            return Some(None);
+        }
         let hit = self
             .hits
             .iter()
@@ -156,6 +161,10 @@ impl PoolAccount {
             (None, None) => notchling_locale::delegate::pool_usage_unknown(who),
         }
     }
+}
+
+pub trait HeldLogins: Send + Sync {
+    fn held(&self) -> Vec<String>;
 }
 
 pub trait Pool: Send + Sync {

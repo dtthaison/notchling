@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::path::Path;
 
 #[path = "app_footprint.rs"]
-mod app_footprint;
+pub(crate) mod app_footprint;
 
 pub const NOT_RUNNING: i32 = crate::contract::NOT_RUNNING;
 

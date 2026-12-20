@@ -10,7 +10,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
-serde = { workspace = true, features = ["derive"] }
+serde.workspace = true
 serde_json.workspace = true
 # The terminal screen's combining characters (general category), as Swift's `properties.generalCategory`.
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
@@ -22,13 +22,13 @@ notchling-protocol = { path = "../protocol" }
 notchling-events = { path = "../events" }
 # Stable message ids (SHA-256, as the Swift app's `stableUUID`) and photo chunks (base64).
 sha2.workspace = true
-toml = { workspace = true, features = ["parse"] }
+toml.workspace = true
 base64.workspace = true
 # The phone bridge's transport (bridge::net): TLS with ring's provider (not aws-lc-rs), the Swift
 # app's PKCS#12 identity, and RS256 for Cloudflare Access tokens.
-rustls = { workspace = true, features = ["ring", "std", "tls12"] }
-rustls-pki-types = { version = "1.15.1", features = ["std"] }
-ring = "0.17.14"
+rustls.workspace = true
+rustls-pki-types.workspace = true
+ring.workspace = true
 zeroize.workspace = true
 p12.workspace = true
 # The OS's root certificates, for the one HTTPS GET the bridge makes (Cloudflare Access's keys).
@@ -38,13 +38,13 @@ regex.workspace = true
 # Chat pictures go to the phone as JPEG (E15). Swift used ImageIO; HEIC has no decoder here.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 rusqlite.workspace = true
-kitoken = { version = "0.11.1", default-features = false, features = ["std", "serialization", "normalization", "convert-tokenizers", "regex-perf", "regex-unicode"] }
-memmap2 = "0.9"
+kitoken.workspace = true
+memmap2.workspace = true
 
 [dev-dependencies]
 libc.workspace = true
 # Test certificates only, and an independent WebSocket client to talk to the bridge.
-rcgen = { workspace = true, features = ["ring", "pem", "crypto"] }
+rcgen.workspace = true
 tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }
 
 [target.'cfg(unix)'.dependencies]

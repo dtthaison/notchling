@@ -10,17 +10,24 @@ publish = false
 
 [workspace.dependencies]
 base64 = "0.22"
+block2 = "=0.6.2"
+hmac = "0.12"
+kitoken = { version = "0.11.1", default-features = false, features = ["std", "serialization", "normalization", "convert-tokenizers", "regex-perf", "regex-unicode"] }
 libc = "0.2"
+memmap2 = "0.9"
+objc2 = "=0.6.5"
 p12 = "0.6.3"
-rcgen = { version = "0.14", default-features = false }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
 regex = "1"
+ring = "0.17.14"
 rusqlite = { version = "0.41.1", features = ["bundled", "backup"] }
-rustls = { version = "0.23.46", default-features = false }
-serde = "1"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1.15.1", features = ["std"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 sha2 = "0.10"
 tempfile = "3"
-toml = { version = "0.8", default-features = false }
+toml = { version = "0.8", default-features = false, features = ["parse"] }
 zeroize = "1"
 
 # GPUI 0.2.2 with one fix (vendor/gpui/NOTCHLING.md): its text element re-truncated the runs it

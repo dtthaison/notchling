@@ -1,6 +1,7 @@
 use super::subagents::Subagents;
 use super::{Capability, Provider, SessionAction, Support, Tool};
 
+pub mod chrome;
 pub mod subagents;
 pub mod support;
 

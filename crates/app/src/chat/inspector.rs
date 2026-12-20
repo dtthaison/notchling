@@ -1,4 +1,4 @@
-use notchling_engine::transcript::model::{BackgroundShell, Conversation, TaskStatus};
+use notchling_engine::transcript::model::{AutoFacts, BackgroundShell, Conversation, TaskStatus};
 use notchling_engine::transcript::shells_stuck;
 use notchling_kit::ToolMark;
 use notchling_kit::{Icon, Ink, Status};
@@ -234,6 +234,42 @@ pub fn agent_facts(words: &AgentWords) -> Vec<(&'static str, String)> {
             RunsIn::Terminal => t::chat::runs_in_terminal(),
         };
         out.push((markers::FACT_RUNS_IN, t::chat::fact_runs_in(name)));
+    }
+    out
+}
+
+pub const AUTO_CALLS_SHOWN: usize = 8;
+
+pub fn auto_facts(auto: &AutoFacts) -> Vec<(&'static str, String)> {
+    if auto.calls.is_empty() && auto.allowed + auto.asked + auto.denied == 0 {
+        return Vec::new();
+    }
+    let mut out = vec![(
+        markers::FACT_AUTO,
+        t::chat::fact_auto(
+            &auto.allowed.to_string(),
+            &auto.asked.to_string(),
+            &auto.denied.to_string(),
+        ),
+    )];
+    let skip = auto.calls.len().saturating_sub(AUTO_CALLS_SHOWN);
+    for call in auto.calls.iter().skip(skip).rev() {
+        let what = if call.detail.is_empty() {
+            call.tool.clone()
+        } else {
+            format!("{}: {}", call.tool, call.detail)
+        };
+        let why = if call.model.is_empty() {
+            call.reason.clone()
+        } else {
+            format!("{}, {}", call.model, call.reason)
+        };
+        let line = match call.state.as_str() {
+            "allow" => t::chat::fact_auto_allowed(&what, &why),
+            "deny" => t::chat::fact_auto_refused(&what, &why),
+            _ => t::chat::fact_auto_asked(&what, &why),
+        };
+        out.push((markers::FACT_AUTO_CALL, line));
     }
     out
 }

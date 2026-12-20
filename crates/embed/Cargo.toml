@@ -19,11 +19,11 @@ default = []
 [dependencies]
 candle-core = "0.11.1"
 candle-nn = "0.11.1"
-kitoken = { version = "0.11.1", default-features = false, features = ["std", "serialization", "normalization", "convert-tokenizers", "regex-perf", "regex-unicode"] }
+kitoken.workspace = true
 safetensors = "0.8"
-memmap2 = "0.9"
+memmap2.workspace = true
 half = "2"
-serde = { workspace = true, features = ["derive"] }
+serde.workspace = true
 serde_json.workspace = true
 libc.workspace = true
 sha2.workspace = true

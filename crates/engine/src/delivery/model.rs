@@ -31,6 +31,8 @@ pub struct FileChange {
     pub path: String,
     pub previous: Option<String>,
     pub added: bool,
+    pub removed: bool,
+    pub weakened: bool,
     pub lines: u64,
 }
 

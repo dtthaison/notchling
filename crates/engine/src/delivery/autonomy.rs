@@ -65,8 +65,81 @@ pub fn direction(from: Level, to: Level) -> Direction {
     }
 }
 
-pub fn from_config(config: &Config) -> Level {
-    from_phase(config.phase)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Condition {
+    GatePinned,
+    MergeSwitchOn,
+    ShadowCompared,
+}
+
+impl Condition {
+    pub const ALL: [Condition; 3] = [
+        Condition::GatePinned,
+        Condition::MergeSwitchOn,
+        Condition::ShadowCompared,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Condition::GatePinned => "gatePinned",
+            Condition::MergeSwitchOn => "mergeSwitchOn",
+            Condition::ShadowCompared => "shadowCompared",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        use notchling_locale::settings as words;
+        match self {
+            Condition::GatePinned => words::autonomy_condition_gate_pinned(),
+            Condition::MergeSwitchOn => words::autonomy_condition_merge_switch_on(),
+            Condition::ShadowCompared => words::autonomy_condition_shadow_compared(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Conditions {
+    pub gate_pinned: bool,
+    pub merge_switch_on: bool,
+    pub shadow_compared: bool,
+}
+
+impl Conditions {
+    pub fn met(&self, condition: Condition) -> bool {
+        match condition {
+            Condition::GatePinned => self.gate_pinned,
+            Condition::MergeSwitchOn => self.merge_switch_on,
+            Condition::ShadowCompared => self.shadow_compared,
+        }
+    }
+
+    pub fn missing(&self) -> Vec<Condition> {
+        Condition::ALL
+            .into_iter()
+            .filter(|c| !self.met(*c))
+            .collect()
+    }
+}
+
+pub fn from_config(config: &Config, conditions: &Conditions) -> Level {
+    repo_level(config.phase, conditions)
+}
+
+pub fn repo_level(phase: u8, conditions: &Conditions) -> Level {
+    if conditions.missing().is_empty() {
+        from_phase(phase)
+    } else {
+        Level::Ask
+    }
+}
+
+pub fn one_down(level: Level) -> Level {
+    match level {
+        Level::Full => Level::Tiered,
+        Level::Tiered | Level::Ask => Level::Ask,
+    }
 }
 
 pub fn from_phase(phase: u8) -> Level {

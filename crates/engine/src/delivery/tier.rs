@@ -1,7 +1,7 @@
 use super::config::{self, State};
 use super::model::{FileChange, PullChanges};
 use regex::Regex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const FLOOR: &str = "
@@ -9,7 +9,34 @@ const FLOOR: &str = "
 **/Cargo.toml Cargo.lock **/package.json **/*lock.json **/bun.lock* **/yarn.lock **/pnpm-lock.yaml **/pubspec.*
 **/Package.swift **/Package.resolved **/Podfile* **/go.mod **/go.sum **/requirements*.txt **/pyproject.toml
 **/Gemfile* **/build.rs **/Dockerfile* **/docker-compose* **/migrations/** deny.toml rust-toolchain.toml
+.notchling/delivery.json .github/workflows/** .github/rulesets/** tools/github/** protocol/** crates/protocol/**
+docs/notes/** docs/decisions/** docs/policies/** GOVERNANCE.md **/*token* **/*keychain* **/*oauth* **/*credential*
+**/*secret* **/*login* crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/consent/**
+crates/app/src/accounts/** crates/notchlingd/src/accounts_* crates/notchlingd/src/vault_* crates/notchlingd/src/switch*
+crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
+crates/engine/src/checks/** crates/engine/src/guard/** crates/notchlingd/src/delivery_* crates/notchlingd/src/checks_*
+crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/engine/src/bots/** tools/guard/** tools/ci/**
+tools/check.sh tools/strip_comments.py docs/goals.md docs/rules.md tools/flaky-tests.txt
 ";
+
+const GOLDENS: [&str; 6] = [
+    "**/golden/**",
+    "**/goldens/**",
+    "**/*_golden.json",
+    "**/*_golden.png",
+    "**/*_golden.txt",
+    "**/*.golden",
+];
+const SKIPS: [&str; 7] = [
+    "#[ignore",
+    "skip: true",
+    "skip: '",
+    "skip: \"",
+    "@Skip(",
+    "@pytest.mark.skip",
+    "@unittest.skip",
+];
+const ASSERTIONS: [&str; 5] = ["assert", "expect(", ".toBe", ".toEqual", "verify("];
 
 const DEFAULT_T2: &str = "
 GOVERNANCE.md ARCHITECTURE.md SECURITY.md LICENSE CHANGELOG.md docs/goals.md docs/rules.md docs/decisions/**
@@ -50,7 +77,7 @@ const T1_LINES: u64 = 400;
 const T1_FILES: u64 = 20;
 const T1_COMMITS: u64 = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Tier {
     T0,
     T1,
@@ -65,6 +92,41 @@ impl Tier {
             Tier::T2 => "T2",
         }
     }
+
+    pub fn parse(text: &str) -> Option<Tier> {
+        match text.trim().to_ascii_uppercase().as_str() {
+            "T0" => Some(Tier::T0),
+            "T1" => Some(Tier::T1),
+            "T2" => Some(Tier::T2),
+            _ => None,
+        }
+    }
+}
+
+pub fn hard_t2(path: &str) -> bool {
+    let floor = globs(&words(FLOOR), true);
+    any_folded(&floor, path)
+}
+
+pub fn weakens(patch: &str) -> bool {
+    let assertion = |body: &str| ASSERTIONS.iter().any(|a| body.contains(a));
+    let mut added = 0usize;
+    let mut removed = 0usize;
+    for line in patch.lines() {
+        if let Some(body) = line.strip_prefix('+') {
+            if SKIPS.iter().any(|s| body.contains(s)) {
+                return true;
+            }
+            added += usize::from(assertion(body));
+        } else if let Some(body) = line.strip_prefix('-') {
+            removed += usize::from(assertion(body));
+        }
+    }
+    removed > added
+}
+
+pub fn rewrites_golden(path: &str) -> bool {
+    any_folded(&globs(&GOLDENS, true), path)
 }
 
 #[derive(Clone, Debug)]
@@ -79,6 +141,8 @@ pub struct Rules {
     t2: Vec<Glob>,
     t0: Vec<Glob>,
     t0_new_only: Vec<Glob>,
+    t1: Vec<Glob>,
+    rest_t2: bool,
     tests: Vec<Glob>,
     generated: Vec<Glob>,
     t0_lines: u64,
@@ -197,8 +261,15 @@ impl Rules {
         if let Some(generated) = list("generated") {
             rules.generated = globs(&generated, false);
         }
+        if let Some(t1) = list("t1") {
+            rules.t1 = globs(&t1, false);
+        }
         if let Some(t2) = list("t2") {
-            let t2: Vec<String> = t2.into_iter().filter(|g| !g.starts_with('!')).collect();
+            rules.rest_t2 = t2.iter().any(|g| g == "**");
+            let t2: Vec<String> = t2
+                .into_iter()
+                .filter(|g| !g.starts_with('!') && g != "**")
+                .collect();
             rules.t2.extend(globs(&t2, true));
         }
         let cap = |name: &str, default: u64| count(size.and_then(|s| s.get(name)), default);
@@ -215,6 +286,8 @@ impl Rules {
             t2: globs(&words(DEFAULT_T2), true),
             t0: globs(&DEFAULT_T0, false),
             t0_new_only: globs(&DEFAULT_T0_NEW_ONLY, false),
+            t1: Vec::new(),
+            rest_t2: false,
             tests: globs(&words(DEFAULT_TESTS), false),
             generated: globs(&DEFAULT_GENERATED, false),
             t0_lines: T0_LINES,
@@ -243,10 +316,22 @@ impl Rules {
         {
             return Tier::T2;
         }
-        if ends.iter().all(|e| ordered(&self.t0, e)) || self.new_note_or_test(file) {
+        if !file.added && ends.iter().any(|e| rewrites_golden(e)) {
+            return Tier::T2;
+        }
+        if (file.removed || file.weakened) && ends.iter().any(|e| self.is_test(e)) {
+            return Tier::T2;
+        }
+        if ends.iter().all(|e| ordered(&self.t0, e)) {
             return Tier::T0;
         }
-        if ends.iter().any(|e| self.is_test(e)) {
+        if !self.t1.is_empty() && ends.iter().all(|e| ordered(&self.t1, e)) {
+            return Tier::T1;
+        }
+        if self.rest_t2 {
+            return Tier::T2;
+        }
+        if self.new_note_or_test(file) || ends.iter().any(|e| self.is_test(e)) {
             return Tier::T0;
         }
         Tier::T1

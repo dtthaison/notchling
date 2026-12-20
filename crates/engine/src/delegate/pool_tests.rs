@@ -430,3 +430,24 @@ fn an_account_whose_pool_has_no_reading_falls_back_to_its_overall_use() {
     let ranked = rank(Tool::Agy, "gemini-4-hydrogen", &[a], None, true, NOW);
     assert!(ranked.best.is_none());
 }
+
+#[test]
+fn a_held_login_counts_as_out_for_every_tool() {
+    for tool in [Tool::Codex, Tool::Agy] {
+        let held = |id: &str| PoolAccount {
+            held: true,
+            ..account(id, Some(0.0), Some(0.0))
+        };
+        let reachable = |mut a: PoolAccount| {
+            a.reachable = true;
+            a
+        };
+        let all = [reachable(held("a")), reachable(held("b"))];
+        assert!(super::every_seat_out(tool, "pool", &all, 100.0).is_some());
+        let mixed = [
+            reachable(held("a")),
+            reachable(account("b", Some(0.0), Some(0.0))),
+        ];
+        assert!(super::every_seat_out(tool, "pool", &mixed, 100.0).is_none());
+    }
+}

@@ -7,9 +7,9 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
 
-pub const NAMES: [&str; 12] = [
+pub const NAMES: [&str; 13] = [
     "inbox", "accounts", "limits", "orgs", "search", "facets", "switches", "awake", "versions",
-    "roles", "semantic", "bridge",
+    "roles", "semantic", "bridge", "chrome",
 ];
 
 const BRIDGE_READS: [(&str, &str); 3] = [
@@ -84,7 +84,7 @@ fn parse(name: &str, args: &[String]) -> Result<Parsed, String> {
     }
     if !matches!(
         name,
-        "search" | "facets" | "awake" | "bridge" | "sessions message"
+        "search" | "facets" | "awake" | "bridge" | "chrome" | "sessions message"
     ) && !out.words.is_empty()
     {
         return Err(format!("{name} takes no words"));
@@ -362,6 +362,11 @@ pub fn run(name: &str, args: &[String]) -> i32 {
             None => Err(Failure::usage(BRIDGE_USAGE)),
         },
         "versions" => versions(&p, &mut ask),
+        "chrome" => match p.words.as_slice() {
+            [] => ask(ops::CHROME_STATUS, json!({})),
+            [word] if word == "status" => ask(ops::CHROME_STATUS, json!({})),
+            _ => Err(Failure::usage("chrome takes status")),
+        },
         _ => return Failure::usage(format!("unknown command: {name}")).report(json),
     };
     match result {

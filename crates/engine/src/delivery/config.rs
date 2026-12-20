@@ -85,6 +85,7 @@ pub struct Tiers {
     pub t2: Vec<String>,
     pub t0: Vec<String>,
     pub t0_new_only: Vec<String>,
+    pub t1: Vec<String>,
     pub tests: Vec<String>,
     pub generated: Vec<String>,
     #[serde(flatten)]
@@ -434,6 +435,7 @@ fn tiers(tiers: &Tiers) -> Result<(), Problem> {
     list(&tiers.t2, 500, "tiers.t2", glob_ok, why)?;
     list(&tiers.t0, 500, "tiers.t0", glob_ok, why)?;
     list(&tiers.t0_new_only, 500, "tiers.t0NewOnly", glob_ok, why)?;
+    list(&tiers.t1, 500, "tiers.t1", glob_ok, why)?;
     list(&tiers.tests, 500, "tiers.tests", glob_ok, why)?;
     list(&tiers.generated, 500, "tiers.generated", glob_ok, why)
 }

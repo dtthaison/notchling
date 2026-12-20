@@ -241,6 +241,7 @@ pub fn status(reply: &Value, now: u64) -> String {
         let Some(last) = last else {
             lines.push(format!("{project}: nothing kept yet"));
             lines.extend(crate::delivery_text_sources::unknown_lines(row));
+            lines.extend(crate::delivery_ops::evidence_view::lines(row));
             continue;
         };
         let partial = if last.get("complete").and_then(Value::as_bool) == Some(false) {
@@ -269,6 +270,7 @@ pub fn status(reply: &Value, now: u64) -> String {
         }
         lines.extend(crate::delivery_text_sources::lines(row));
         lines.extend(crate::delivery_text_sources::unknown_lines(row));
+        lines.extend(crate::delivery_ops::evidence_view::lines(row));
     }
     if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
         lines.push(hint.to_string());

@@ -139,6 +139,16 @@ pub const BASE: &[Row] = &[
         "notchling",
     ),
     row(
+        "diagnostics",
+        "notchling diagnostics [--check] [--budgets <file>] [--json] [--socket <path>]",
+        "how heavy Notchling is now: the app's memory, peak memory, CPU and Chat redraws a second, the daemon's memory and CPU, the size of the app and daemon programs, the memory of the helper programs (embed, agy-sidecar, agent, ptyhost) and the cache sizes; --check compares them with the budgets in perf-budgets.toml (or --budgets <file>) and exits 1 when one is over",
+        &[read("diagnostics.report")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "disk status",
         "notchling disk status [--json] [--socket <path>]",
         "free and total space on the data disk, the free space a delegated --write job needs to start, the free space under which the Inbox warns and under which running --write jobs pause",
@@ -395,6 +405,16 @@ const BASE_REST: &[Row] = &[
         "notchling versions [--latest] [--workers] [--json] [--socket <path>]",
         "the tool versions found here, the newest upstream and each worker's",
         &[read("versions.get"), read("versions.latest"), read("versions.workers")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
+        "chrome",
+        "notchling chrome [status] [--json] [--socket <path>]",
+        "for each tool whether Chrome is on for new sessions and how it works",
+        &[read("chrome.status")],
         "none",
         true,
         READ_EXITS,
@@ -795,8 +815,19 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_checks::ROWS.iter())
 }
 
+pub const SHARED_OPS: &[(&str, &str)] =
+    &[("projects.autonomy.request_set", "delivery autonomy revert")];
+
+fn owns(row: &Row, op: &str) -> bool {
+    !SHARED_OPS
+        .iter()
+        .any(|(shared, command)| *shared == op && *command == row.command)
+}
+
 pub fn all_ops() -> Vec<&'static str> {
-    let mut all: Vec<&'static str> = rows().flat_map(|r| r.ops.iter().map(|o| o.op)).collect();
+    let mut all: Vec<&'static str> = rows()
+        .flat_map(|r| r.ops.iter().filter(|o| owns(r, o.op)).map(|o| o.op))
+        .collect();
     all.extend(PLANNED.iter().map(|p| p.op));
     all.extend(USER_ONLY.iter().map(|u| u.op));
     all.extend(INTERNAL.iter().map(|i| i.op));
@@ -804,7 +835,12 @@ pub fn all_ops() -> Vec<&'static str> {
 }
 
 pub fn command_of(op: &str) -> Option<(&'static Row, &'static OpUse)> {
-    rows().find_map(|r| r.ops.iter().find(|o| o.op == op).map(|o| (r, o)))
+    rows().find_map(|r| {
+        r.ops
+            .iter()
+            .find(|o| o.op == op && owns(r, op))
+            .map(|o| (r, o))
+    })
 }
 
 pub fn why_not(op: &str) -> Option<(String, Value)> {

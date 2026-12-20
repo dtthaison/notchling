@@ -949,3 +949,6 @@ fn an_agent_sets_the_github_poll_minutes_inside_two_to_60_only() {
     }
     assert_eq!(r.stored("githubPollMinutes"), Some(json!(15)));
 }
+
+#[path = "settings_ops_chrome_tests.rs"]
+mod chrome;

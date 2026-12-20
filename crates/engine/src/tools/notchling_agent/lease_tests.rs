@@ -4,7 +4,7 @@ use crate::sessions::testutil::TempDir;
 const ID: &str = "5a1b0001-0000-4000-8000-000000000001";
 
 fn alive(pid: u32) -> bool {
-    pid == 4242
+    pid == 4_194_399
 }
 
 #[test]
@@ -53,15 +53,15 @@ fn without_a_lock_the_transcripts_age_decides() {
 fn a_lock_that_does_not_parse_falls_back_to_the_age_too() {
     for (n, text) in [
         "",
-        "4242\n",
-        "4242 1000",
+        "4194399\n",
+        "4194399 1000",
         "{\"v\":1,\"pid\":777}\n",
         "v1: 777\n",
         "1 1000\n",
         "0 1000\n",
-        "4242 1000 7\n",
-        "4242  1000\n",
-        "-4242 1000\n",
+        "4194399 1000 7\n",
+        "4194399  1000\n",
+        "-4194399 1000\n",
     ]
     .into_iter()
     .enumerate()
@@ -79,7 +79,7 @@ fn a_lock_that_does_not_parse_falls_back_to_the_age_too() {
 #[test]
 fn a_lock_over_the_size_bound_is_not_read() {
     let dir = TempDir::new("agent-lease-big");
-    let long = format!("4242 {}\n", "1".repeat(MAX_LOCK_BYTES as usize));
+    let long = format!("4194399 {}\n", "1".repeat(MAX_LOCK_BYTES as usize));
     dir.write(&format!("run/{ID}.lock"), &long);
     assert_eq!(read_holder(&lock_path(dir.root(), ID)), None);
     assert!(!held(dir.root(), ID, 1_000, 1_000 + RECENT_MS, &alive));
@@ -88,9 +88,9 @@ fn a_lock_over_the_size_bound_is_not_read() {
 #[test]
 fn a_lock_is_two_integers_and_a_newline() {
     assert_eq!(
-        parse("4242 1000\n"),
+        parse("4194399 1000\n"),
         Some(Holder {
-            pid: 4242,
+            pid: 4_194_399,
             start: 1000
         })
     );
@@ -104,18 +104,18 @@ fn a_lock_is_two_integers_and_a_newline() {
             start: u64::MAX
         })
     );
-    assert_eq!(parse("4242 99999999999999999999999\n"), None);
+    assert_eq!(parse("4194399 99999999999999999999999\n"), None);
     assert_eq!(parse("4294967296 1\n"), None);
 }
 
 #[test]
 fn the_session_a_process_holds_is_found_by_its_pid_and_start() {
     let dir = TempDir::new("agent-lease-by-pid");
-    dir.write(&format!("run/{ID}.lock"), "4242 1000\n");
+    dir.write(&format!("run/{ID}.lock"), "4194399 1000\n");
     dir.write("run/other.lock", "99 1000\n");
-    dir.write("run/notes.txt", "4242 1000\n");
+    dir.write("run/notes.txt", "4194399 1000\n");
     let mine = Holder {
-        pid: 4242,
+        pid: 4_194_399,
         start: 1000,
     };
     assert_eq!(id_held_by(dir.root(), mine).as_deref(), Some(ID));
@@ -123,7 +123,7 @@ fn the_session_a_process_holds_is_found_by_its_pid_and_start() {
         id_held_by(
             dir.root(),
             Holder {
-                pid: 4242,
+                pid: 4_194_399,
                 start: 1001
             }
         ),
@@ -144,10 +144,10 @@ fn the_session_a_process_holds_is_found_by_its_pid_and_start() {
 #[test]
 fn two_locks_naming_one_process_name_no_session() {
     let dir = TempDir::new("agent-lease-two");
-    dir.write(&format!("run/{ID}.lock"), "4242 1000\n");
-    dir.write("run/second.lock", "4242 1000\n");
+    dir.write(&format!("run/{ID}.lock"), "4194399 1000\n");
+    dir.write("run/second.lock", "4194399 1000\n");
     let mine = Holder {
-        pid: 4242,
+        pid: 4_194_399,
         start: 1000,
     };
     assert_eq!(id_held_by(dir.root(), mine), None);

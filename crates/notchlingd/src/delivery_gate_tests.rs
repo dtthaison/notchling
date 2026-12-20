@@ -96,6 +96,8 @@ impl Gates for FakeGates {
                 path,
                 previous: None,
                 added: false,
+                removed: false,
+                weakened: false,
                 lines: 5,
             }],
             cut: false,
