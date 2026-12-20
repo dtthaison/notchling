@@ -1,25 +1,17 @@
 #[path = "args.rs"]
 pub mod git_args;
+#[cfg(all(test, unix))]
+#[path = "args_tests.rs"]
+pub(crate) mod git_args_tests;
 #[path = "branch_list.rs"]
 pub mod git_branch_list;
 #[path = "cache.rs"]
 pub mod git_cache;
-#[path = "ops.rs"]
-pub mod git_ops;
-#[path = "targets.rs"]
-pub mod git_targets;
-#[path = "view.rs"]
-pub mod git_view;
-#[path = "work_reads.rs"]
-pub mod git_work_reads;
-#[path = "worktrees.rs"]
-pub mod git_worktrees;
-#[cfg(all(test, unix))]
-#[path = "args_tests.rs"]
-pub(crate) mod git_args_tests;
 #[cfg(test)]
 #[path = "cache_tests.rs"]
 pub(crate) mod git_cache_tests;
+#[path = "ops.rs"]
+pub mod git_ops;
 #[cfg(all(test, unix))]
 #[path = "ops_allowlist_tests.rs"]
 pub(crate) mod git_ops_allowlist_tests;
@@ -41,6 +33,14 @@ pub(crate) mod git_ops_tests;
 #[cfg(all(test, unix))]
 #[path = "ops_worktrees_tests.rs"]
 pub(crate) mod git_ops_worktrees_tests;
+#[path = "targets.rs"]
+pub mod git_targets;
 #[cfg(all(test, unix))]
 #[path = "testkit.rs"]
 pub(crate) mod git_testkit;
+#[path = "view.rs"]
+pub mod git_view;
+#[path = "work_reads.rs"]
+pub mod git_work_reads;
+#[path = "worktrees.rs"]
+pub mod git_worktrees;

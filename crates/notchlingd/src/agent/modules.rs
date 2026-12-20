@@ -1,5 +1,8 @@
 #[path = "cards.rs"]
 pub mod agent_cards;
+#[cfg(test)]
+#[path = "classes_tests.rs"]
+pub(crate) mod agent_classes_tests;
 #[path = "cli.rs"]
 pub mod agent_cli;
 #[path = "endpoint_asks.rs"]
@@ -28,11 +31,8 @@ pub mod agent_runner;
 pub mod agent_sink;
 #[path = "skills.rs"]
 pub mod agent_skills;
-#[path = "vault.rs"]
-pub mod agent_vault;
-#[cfg(test)]
-#[path = "classes_tests.rs"]
-pub(crate) mod agent_classes_tests;
 #[cfg(test)]
 #[path = "skills_tests.rs"]
 pub(crate) mod agent_skills_tests;
+#[path = "vault.rs"]
+pub mod agent_vault;

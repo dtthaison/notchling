@@ -249,7 +249,8 @@ def apply_area(repo, area, commit):
             new = rewrite_refs(old, moves)
             if new != old:
                 p.write_text(new, encoding="utf-8")
-    git(repo, "add", "-A", "--", SRC, BASELINE, *JSON_LISTS, *DOC_FILES)
+    touched = [f for f in (BASELINE,) + JSON_LISTS + DOC_FILES if (repo / f).is_file()]
+    git(repo, "add", "-A", "--", SRC, *touched)
     if commit:
         git(repo, "commit", "-q", "-m", f"Fold crates/notchlingd/src {area}_* into {area}/ (Part of #527)")
     return True

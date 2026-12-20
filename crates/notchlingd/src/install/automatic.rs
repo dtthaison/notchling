@@ -240,9 +240,7 @@ fn legacy_matches<'a>(
     names: impl FnOnce() -> Option<&'a [String]>,
 ) -> bool {
     let template = match name {
-        "notchling-delegate" => {
-            include_str!("legacy/delegate.txt").replace("{model}", model())
-        }
+        "notchling-delegate" => include_str!("legacy/delegate.txt").replace("{model}", model()),
         "notchling-vault" => {
             let Some(names) = names() else {
                 return false;

@@ -61,7 +61,7 @@ class OneWriterTests(unittest.TestCase):
         self.assertEqual(len(one_writer("crates/app/src/x.rs", text)), 1)
 
     def test_one_writer_skips_cli_output_files(self):
-        for name in ["clients", "pages_cli", "vault_cli", "delegate_cli", "settings_cli", "service", "lib", "main"]:
+        for name in ["clients", "pages/cli", "vault/cli", "delegate/cli", "settings/cli", "service", "lib", "main"]:
             self.assertFalse(rule("LINT-LOG-ONE-WRITER").applies(f"crates/notchlingd/src/{name}.rs"), name)
         for path in ["crates/app/src/mac/render.rs", "crates/app/src/mac/bench.rs", "crates/app/src/chat/view/list_probe_run.rs"]:
             self.assertFalse(rule("LINT-LOG-ONE-WRITER").applies(path), path)

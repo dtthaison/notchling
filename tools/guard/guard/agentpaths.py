@@ -288,7 +288,8 @@ def check(repo: Path) -> List[str]:
     else:
         wire_text = with_ops_files(repo, wire.read_text(encoding="utf-8"))
         rows_text = commands.read_text(encoding="utf-8")
-        for more in sorted((repo / COMMANDS_DIR).glob("commands_*.rs")):
+        more_rows = list((repo / COMMANDS_DIR).glob("commands_*.rs")) + list((repo / COMMANDS_DIR / "commands").glob("*.rs"))
+        for more in sorted(more_rows):
             if not more.name.endswith("_tests.rs"):
                 rows_text += "\n" + more.read_text(encoding="utf-8")
         problems += check_ops(wire_text, golden_text, rows_text)

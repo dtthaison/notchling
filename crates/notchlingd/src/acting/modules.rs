@@ -1,18 +1,18 @@
 #[path = "events.rs"]
 pub(crate) mod acting_events;
-#[path = "ops.rs"]
-pub mod acting_ops;
-#[path = "permission.rs"]
-pub(crate) mod acting_permission;
 #[cfg(test)]
 #[path = "events_tests.rs"]
 pub(crate) mod acting_events_tests;
 #[cfg(test)]
 #[path = "login_tests.rs"]
 pub(crate) mod acting_login_tests;
+#[path = "ops.rs"]
+pub mod acting_ops;
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 pub(crate) mod acting_ops_tests;
+#[path = "permission.rs"]
+pub(crate) mod acting_permission;
 #[cfg(test)]
 #[path = "permission_tests.rs"]
 pub(crate) mod acting_permission_tests;

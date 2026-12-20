@@ -1,3 +1,6 @@
+#[cfg(test)]
+#[path = "tests.rs"]
+pub(crate) mod daemon_tests;
 #[path = "wiring.rs"]
 pub mod daemon_wiring;
 #[path = "wiring_bots.rs"]
@@ -6,6 +9,9 @@ pub mod daemon_wiring_bots;
 pub(crate) mod daemon_wiring_checks;
 #[path = "wiring_embed.rs"]
 pub(crate) mod daemon_wiring_embed;
+#[cfg(test)]
+#[path = "wiring_embed_tests.rs"]
+pub(crate) mod daemon_wiring_embed_tests;
 #[path = "wiring_endpoints.rs"]
 pub mod daemon_wiring_endpoints;
 #[path = "wiring_install.rs"]
@@ -22,9 +28,3 @@ pub(crate) mod daemon_wiring_search;
 pub(crate) mod daemon_wiring_setup;
 #[path = "wiring_updates.rs"]
 pub mod daemon_wiring_updates;
-#[cfg(test)]
-#[path = "tests.rs"]
-pub(crate) mod daemon_tests;
-#[cfg(test)]
-#[path = "wiring_embed_tests.rs"]
-pub(crate) mod daemon_wiring_embed_tests;

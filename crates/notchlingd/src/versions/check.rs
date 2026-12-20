@@ -30,7 +30,8 @@ pub const TAIL_BYTES: u64 = 4_000_000;
 const WALK_LIMIT: usize = 20_000;
 const SELF_CLAUDE: &str =
     include_str!("../../../engine/tests/fixtures/versions/self-test-claude.jsonl");
-const SELF_CODEX: &str = include_str!("../../../engine/tests/fixtures/versions/self-test-codex.jsonl");
+const SELF_CODEX: &str =
+    include_str!("../../../engine/tests/fixtures/versions/self-test-codex.jsonl");
 
 pub type SelfTest = Arc<dyn Fn() -> bool + Send + Sync>;
 

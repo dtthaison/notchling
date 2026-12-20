@@ -54,10 +54,16 @@ pub mod bots_cost;
 pub mod bots_digest;
 #[path = "dispatch.rs"]
 pub mod bots_dispatch;
+#[cfg(test)]
+#[path = "dispatch_tests.rs"]
+pub(crate) mod bots_dispatch_tests;
 #[path = "eval.rs"]
 pub mod bots_eval;
 #[path = "fence.rs"]
 pub mod bots_fence;
+#[cfg(test)]
+#[path = "gate_tests.rs"]
+pub(crate) mod bots_gate_tests;
 #[path = "gateway.rs"]
 pub mod bots_gateway;
 #[path = "issue.rs"]
@@ -74,6 +80,9 @@ pub mod bots_merge_ops;
 pub mod bots_ops;
 #[path = "personal_brain.rs"]
 pub mod bots_personal_brain;
+#[cfg(test)]
+#[path = "personal_brain_tests.rs"]
+pub(crate) mod bots_personal_brain_tests;
 #[path = "personal_judge.rs"]
 pub mod bots_personal_judge;
 #[path = "personal_ops.rs"]
@@ -128,6 +137,9 @@ pub mod bots_review_post;
 pub mod bots_review_real;
 #[path = "review_step.rs"]
 pub mod bots_review_step;
+#[cfg(test)]
+#[path = "review_tests.rs"]
+pub(crate) mod bots_review_tests;
 #[path = "reviews.rs"]
 pub mod bots_reviews;
 #[path = "secret_notices.rs"]
@@ -148,15 +160,3 @@ pub mod bots_work_status;
 pub mod bots_worktrees;
 #[path = "writer.rs"]
 pub mod bots_writer;
-#[cfg(test)]
-#[path = "dispatch_tests.rs"]
-pub(crate) mod bots_dispatch_tests;
-#[cfg(test)]
-#[path = "gate_tests.rs"]
-pub(crate) mod bots_gate_tests;
-#[cfg(test)]
-#[path = "personal_brain_tests.rs"]
-pub(crate) mod bots_personal_brain_tests;
-#[cfg(test)]
-#[path = "review_tests.rs"]
-pub(crate) mod bots_review_tests;
