@@ -70,6 +70,6 @@ fn a_job_that_is_neither_a_write_nor_a_review_restarts_on_another_account_only()
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut options = writing(&rig, Tool::Agy);
     options.write = false;
-    options.out = Some("/tmp/out".into());
+    options.out = Some(rig.root.join("out").display().to_string());
     assert!(other_tool(&options, &rig.deps, deadline, true).is_none());
 }
