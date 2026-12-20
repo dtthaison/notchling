@@ -206,11 +206,9 @@ pub use versions_modules::*;
 pub mod wake_loop;
 pub mod watch_cli;
 pub mod whats_new_cli;
-pub mod work_acts;
-pub mod work_cli;
-pub mod work_ops;
-pub mod work_stop;
-pub mod work_tell;
+#[path = "work/modules.rs"]
+mod work_modules;
+pub use work_modules::*;
 
 #[cfg(test)]
 mod activity_mine_tests;
@@ -268,8 +266,6 @@ mod wake_loop_tests;
 mod watch_cli_tests;
 #[cfg(test)]
 mod whats_new_cli_tests;
-#[cfg(test)]
-mod work_acts_retry_tests;
 use cli::Command;
 use layout::{client_layout, with_env_layout, Layout};
 use std::path::Path;

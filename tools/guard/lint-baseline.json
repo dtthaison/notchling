@@ -2028,7 +2028,7 @@
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/vault/cli_tests.rs|assert_eq!(socket, Some(PathBuf::from(\"/tmp/x.sock\")));",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/wake_loop_tests.rs|cwd: \"/tmp\".into(),",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/wake_loop_tests.rs|cwd: \"/tmp\".into(),",
-  "LINT-TEST-ABS-PATH|crates/notchlingd/src/work_acts_tests.rs|root: \"/tmp/none\".into(),",
+  "LINT-TEST-ABS-PATH|crates/notchlingd/src/work/acts_tests.rs|root: \"/tmp/none\".into(),",
   "LINT-TEST-ABS-PATH|crates/ptyhost/tests/all/common/mod.rs|Ok(PathBuf::from(\"/fake/claude\"))",
   "LINT-TEST-ABS-PATH|crates/ptyhost/tests/all/common/mod.rs|let dir = PathBuf::from(format!(\"/tmp/ph-{}-{n}\", std::process::id()));",
   "LINT-TEST-ABS-PATH|crates/ptyhost/tests/all/host.rs|.spawn_claude(Path::new(\"/tmp\"), Some(\"haiku\"))",

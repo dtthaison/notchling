@@ -596,5 +596,5 @@ fn check_retry(item: &WorkItem) -> Result<(), ApiError> {
 }
 
 #[cfg(test)]
-#[path = "work_acts_tests.rs"]
+#[path = "acts_tests.rs"]
 mod tests;

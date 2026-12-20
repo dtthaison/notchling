@@ -840,5 +840,5 @@ impl BotsOps {
 }
 
 #[cfg(test)]
-#[path = "work_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;
