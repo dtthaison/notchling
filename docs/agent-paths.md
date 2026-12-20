@@ -408,6 +408,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `consent.opened` | app_ui |
 | `file.edit_done` | app_ui |
 | `hook.request` | hook |
+| `agent.reviewed` | hook |
 | `checks.gate.request` | hook |
 | `checks.setup.apply` | app_ui |
 | `checks.corrections.set` | app_ui |

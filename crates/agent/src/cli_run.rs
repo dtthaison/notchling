@@ -3,7 +3,7 @@ use crate::cli::*;
 use crate::instructions;
 use crate::lease::Lease;
 use crate::mcp;
-use crate::output::{cost_value, result_value, Format, Price, Printer};
+use crate::output::{agent_value, cost_value, result_value, Format, Price, Printer};
 use crate::permission::{Answer, Mode, Permissions, Prompter, TerminalPrompter};
 use crate::prompt_deadline::Deadline;
 use crate::repl::{self, Lines, Out};
@@ -531,6 +531,7 @@ pub(crate) fn run_prompt(
     if let Some((_, records)) = &resumed {
         session.resume(records);
     }
+    let review_log = deps.vault.as_ref().and_then(|v| v.review_log(&id));
     let Some(prompt) = a.prompt.clone() else {
         let (Some((mut lines, screen)), Some(prompter)) = (terminal, prompter) else {
             return BAD_REQUEST;
@@ -573,7 +574,8 @@ pub(crate) fn run_prompt(
             .with_permissions(
                 Permissions::new(a.mode, Some(prompter))
                     .with_rules(rules)
-                    .with_reviewer(reviewer),
+                    .with_reviewer(reviewer)
+                    .with_review_log_opt(review_log),
             );
         #[cfg(unix)]
         let remote: Option<&dyn repl::Remote> = attach.as_ref().map(|a| a as &dyn repl::Remote);
@@ -603,7 +605,8 @@ pub(crate) fn run_prompt(
     };
     let mut permissions = Permissions::headless(a.mode)
         .with_rules(rules)
-        .with_reviewer(reviewer);
+        .with_reviewer(reviewer)
+        .with_review_log_opt(review_log);
     if let Some(card) = card_ask(a, deps.vault.as_ref(), &deps.cancel) {
         permissions = permissions.with_cards(card);
     }
@@ -630,7 +633,13 @@ pub(crate) fn run_prompt(
     if let Some(e) = &outcome.error {
         printer.error(e);
     }
-    printer.finish(result_value(&id, &outcome, cost));
+    let mut result = result_value(&id, &outcome, cost);
+    result["agent"] = agent_value(
+        session.mode().name(),
+        session.review_tally(),
+        session.reviewer_model().as_deref(),
+    );
+    printer.finish(result);
     deadline.finish(match outcome.stop {
         Stop::Done if a.fail_on_deny && outcome.denied > 0 => DENIED,
         Stop::Done => OK,

@@ -23,6 +23,7 @@ pub mod agent_mcp_ops;
 pub mod agent_named;
 pub mod agent_ops;
 pub mod agent_options;
+pub mod agent_review_ops;
 pub mod agent_runner;
 pub mod agent_sink;
 pub mod agent_skills;

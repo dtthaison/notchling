@@ -200,6 +200,12 @@ chat-fact-endpoint = Endpoint: { $name }
 chat-fact-mode = Mode: { $name }
 # How hard the model thinks on a Notchling Agent session. $name is the level, such as high.
 chat-fact-effort = Effort: { $name }
+# The Details Panel's count of the calls Auto mode decided in a Notchling Agent session. $allowed is how many the reviewer allowed, $asked how many it sent to the user, $denied how many it refused.
+chat-fact-auto = Auto: { $allowed } allowed, { $asked } asked, { $denied } refused
+# One call Auto mode decided, listed under that count. $call is the tool and what it did, $why is the reviewer's reason.
+chat-fact-auto-allowed = Allowed: { $call } ({ $why })
+chat-fact-auto-refused = Refused: { $call } ({ $why })
+chat-fact-auto-asked = Asked you: { $call } ({ $why })
 # Where a Notchling Agent session runs. $place is Notchling or a terminal.
 chat-fact-runs-in = Runs in: { $place }
 chat-runs-in-notchling = { -brand-notchling }

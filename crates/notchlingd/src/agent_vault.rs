@@ -1,6 +1,7 @@
 use crate::contract::{self, Failure};
 use ask_card::DaemonCards;
 use notchling_agent::ask_card::Cards;
+use notchling_agent::auto_review::{review_args, Decided, ReviewLog};
 use notchling_agent::mcp::vault::{wait_cancellable, Used, Vault};
 use notchling_engine::vault::{Kind, VaultEntry};
 use notchling_local_api::ops;
@@ -61,6 +62,31 @@ impl Vault for DaemonVault {
 
     fn cards(&self) -> Option<Arc<dyn Cards>> {
         Some(Arc::new(DaemonCards::over_socket(self.socket.clone())))
+    }
+
+    fn review_log(&self, session: &str) -> Option<Arc<dyn ReviewLog>> {
+        Some(Arc::new(SocketReviewLog {
+            socket: self.socket.clone(),
+            session: session.to_string(),
+        }))
+    }
+}
+
+pub struct SocketReviewLog {
+    pub socket: Option<PathBuf>,
+    pub session: String,
+}
+
+impl ReviewLog for SocketReviewLog {
+    fn decided(&self, decided: &Decided) {
+        let args = review_args(&self.session, decided);
+        let socket = self.socket.clone();
+        let _ = std::thread::Builder::new()
+            .name("review-log".into())
+            .spawn(move || {
+                let _ =
+                    DaemonVault { socket }.call(ops::AGENT_REVIEWED, args, Duration::from_secs(2));
+            });
     }
 }
 
@@ -145,6 +171,10 @@ impl Vault for HeldKey {
 
     fn cards(&self) -> Option<Arc<dyn Cards>> {
         self.inner.cards()
+    }
+
+    fn review_log(&self, session: &str) -> Option<Arc<dyn ReviewLog>> {
+        self.inner.review_log(session)
     }
 }
 

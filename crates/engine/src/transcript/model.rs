@@ -256,6 +256,27 @@ pub struct TaskEntry {
     pub status: TaskStatus,
 }
 
+pub const AUTO_CALLS_KEPT: usize = 50;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutoCall {
+    pub tool: String,
+    pub detail: String,
+    pub state: String,
+    pub reason: String,
+    pub model: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutoFacts {
+    pub allowed: u32,
+    pub asked: u32,
+    pub denied: u32,
+    pub calls: Vec<AutoCall>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionFacts {
@@ -271,6 +292,7 @@ pub struct SessionFacts {
     pub turns: u64,
     pub files: Vec<String>,
     pub commands: u64,
+    pub auto: AutoFacts,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

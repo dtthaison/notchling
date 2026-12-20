@@ -250,9 +250,9 @@ fn session_outbox_has_no_text_fields() {
 }
 
 #[test]
-fn sixty_seven_kinds() {
+fn sixty_eight_kinds() {
     let kinds = all();
-    assert_eq!(kinds.len(), 67);
+    assert_eq!(kinds.len(), 68);
     let off: Vec<&str> = kinds
         .iter()
         .filter(|k| k.default == DefaultState::Off)
@@ -321,6 +321,7 @@ fn agents_read_their_own_only_where_the_plan_says() {
                     | "agent.called"
                     | "agent.consent"
                     | "agent.named"
+                    | "agent.auto_reviewed"
             );
         assert_eq!(k.agents_read == AgentsRead::Own, own, "{}", k.name);
     }

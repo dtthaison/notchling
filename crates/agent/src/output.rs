@@ -1,4 +1,5 @@
 use crate::ask_card::{waiting_line, CARD_NOTE};
+use crate::auto_review::Tally;
 use crate::provider::Usage;
 use crate::run::{Event, Outcome};
 use serde_json::{json, Value};
@@ -72,6 +73,19 @@ pub fn result_value(session: &str, outcome: &Outcome, cost: Value) -> Value {
     });
     if let Some(e) = &outcome.error {
         v["error"] = json!(e);
+    }
+    v
+}
+
+pub fn agent_value(mode: &str, tally: Tally, reviewer: Option<&str>) -> Value {
+    let mut v = json!({"mode": mode});
+    if mode == "auto" {
+        v["auto"] = json!({
+            "allowed": tally.allowed,
+            "asked": tally.asked,
+            "denied": tally.denied,
+            "reviewer": reviewer,
+        });
     }
     v
 }

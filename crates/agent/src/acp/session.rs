@@ -34,6 +34,7 @@ pub(super) struct Prepared {
     pub cwd: PathBuf,
     pub provider: Arc<OpenAi>,
     pub reviewer: Arc<dyn crate::auto_review::Reviewer>,
+    pub review_log: Option<Arc<dyn crate::auto_review::ReviewLog>>,
     pub registry: Registry,
     pub config: Config,
     pub writer: Option<Writer>,
@@ -317,11 +318,13 @@ pub(super) fn prepare(
         source: "acp".into(),
         context: format!("Folder: {}\nDate: {}", cwd.display(), date_of(started)),
     };
+    let review_log = deps.vault.as_ref().and_then(|v| v.review_log(&id));
     Ok(Prepared {
         id,
         cwd,
         provider,
         reviewer,
+        review_log,
         registry,
         config,
         writer: Some(writer),

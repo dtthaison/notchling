@@ -26,6 +26,7 @@ impl Session<'_> {
         let ctx = ToolContext::new(self.cwd.clone(), Arc::clone(cancel));
         self.prepare_review();
         let spent = self.permissions.reviewer_spent();
+        let model = self.permissions.reviewer_model();
         let mut denial = None;
         let mut approve = |input: &Value| {
             let detail = self.masker.mask(&tool.detail(input));
@@ -52,6 +53,11 @@ impl Session<'_> {
                             state: state.into(),
                             by: by.into(),
                             reason: reason.map(|r| self.masker.mask(r)),
+                            model: (by == crate::auto_review::BY)
+                                .then(|| model.clone())
+                                .flatten(),
+                            detail: (by == crate::auto_review::BY)
+                                .then(|| crate::auto_review::call_detail(&detail)),
                         };
                         if writer.append(now_ms(), line).is_err() {
                             self.transcript_failed = true;

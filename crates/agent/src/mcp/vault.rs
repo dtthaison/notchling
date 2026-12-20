@@ -31,6 +31,10 @@ pub trait Vault: Send + Sync {
     fn cards(&self) -> Option<Arc<dyn crate::ask_card::Cards>> {
         None
     }
+
+    fn review_log(&self, _session: &str) -> Option<Arc<dyn crate::auto_review::ReviewLog>> {
+        None
+    }
 }
 
 pub fn for_mcp(vault: &Option<Arc<dyn Vault>>) -> Option<Arc<dyn Vault>> {

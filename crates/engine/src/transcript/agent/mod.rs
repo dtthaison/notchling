@@ -159,6 +159,28 @@ fn edit_diff(input: &Map<String, Value>) -> Vec<DiffLine> {
 }
 
 impl Parser {
+    fn reviewed(&mut self, value: &Value) {
+        let state = str_of(value, "state").unwrap_or("");
+        let auto = &mut self.facts.auto;
+        match state {
+            "allow" => auto.allowed += 1,
+            "deny" => auto.denied += 1,
+            "ask" => auto.asked += 1,
+            _ => return,
+        }
+        let text = |key: &str| str_of(value, key).unwrap_or("").to_string();
+        auto.calls.push(AutoCall {
+            tool: text("tool"),
+            detail: text("detail"),
+            state: state.to_string(),
+            reason: text("reason"),
+            model: text("model"),
+        });
+        if auto.calls.len() > AUTO_CALLS_KEPT {
+            auto.calls.remove(0);
+        }
+    }
+
     pub fn new() -> Parser {
         Parser::default()
     }
@@ -487,6 +509,9 @@ impl LineParser for Parser {
                 }
             }
             Some("permission") => {
+                if str_of(&value, "by") == Some("reviewer") {
+                    self.reviewed(&value);
+                }
                 if str_of(&value, "state") == Some("deny") {
                     let tool = str_of(&value, "tool").unwrap_or("A tool");
                     let text = match str_of(&value, "reason").filter(|r| !r.is_empty()) {

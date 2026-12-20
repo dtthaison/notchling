@@ -22,8 +22,8 @@ use crate::chat::data::Tool;
 use crate::chat::format::short_path;
 use crate::chat::gate_feed::GateRow;
 use crate::chat::inspector::{
-    agent_facts, fact_icon, fact_text, inspector_with_fan, AgentWords, Inspector, Mark, RunsIn,
-    ShellRow, SubagentRow, TaskRow,
+    agent_facts, auto_facts, fact_icon, fact_text, inspector_with_fan, AgentWords, Inspector, Mark,
+    RunsIn, ShellRow, SubagentRow, TaskRow,
 };
 use crate::chat::mcp_servers::Section;
 use crate::chat::paging::Counts;
@@ -162,6 +162,7 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
             effort: kept.effort.as_deref().unwrap_or(""),
             runs_in,
         });
+        facts.append(&mut auto_facts(&view.conversation.facts.auto));
         facts.append(&mut model.i.facts);
         model.i.facts = facts;
     }
