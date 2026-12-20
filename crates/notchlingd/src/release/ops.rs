@@ -563,7 +563,7 @@ impl ReleaseOps {
         if caller.tier != Tier::App {
             smoke::promotion(&self.data_dir, &version, beta)
                 .map_err(|why| forbidden(why.reason(), why.reason()))?;
-            let id = format!("{ID_PREFIX}promote:{project}:{version}");
+            let id = format!("{ID_PREFIX}promote:{project}:{version}:beta.{beta}");
             let item = card_with(
                 id.clone(),
                 t::delivery::release_promote_title(&version),
