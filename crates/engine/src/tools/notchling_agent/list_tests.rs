@@ -23,7 +23,7 @@ fn dead(_: u32) -> bool {
 }
 
 fn alive(pid: u32) -> bool {
-    pid == 4242
+    pid == 4_194_399
 }
 
 fn world() -> (TempDir, std::path::PathBuf) {
@@ -140,7 +140,7 @@ fn a_session_is_stopped_needs_you_or_working_by_its_file_and_its_lease() {
         (b.group, b.label.as_str()),
         (AgentGroup::Completed, "Stopped")
     );
-    dir.write(&format!("notchling/agent/run/{B}.lock"), "4242 1000\n");
+    dir.write(&format!("notchling/agent/run/{B}.lock"), "4194399 1000\n");
     let b = row(B, &alive);
     assert_eq!(
         (b.group, b.label.as_str()),
