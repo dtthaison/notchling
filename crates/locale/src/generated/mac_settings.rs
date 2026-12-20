@@ -4059,527 +4059,565 @@ pub mod words {
             ROLE_SPEC_CHECK.get()
         }
 
-        pub const SEARCH_CATEGORIES: Text = Text(63484, 711);
+        pub const RULE_FILE_EDITED: Text = Text(63484, 711);
+
+        pub fn rule_file_edited() -> &'static str {
+            RULE_FILE_EDITED.get()
+        }
+
+        pub const RULE_FILE_KEPT: Text = Text(63484, 712);
+
+        pub fn rule_file_kept() -> &'static str {
+            RULE_FILE_KEPT.get()
+        }
+
+        pub fn rule_file_line(path: &str, state: &str) -> String {
+            crate::format(Text(63484, 713), &[Arg::Str(path), Arg::Str(state)])
+        }
+
+        pub fn rule_file_line_no_path(state: &str) -> String {
+            crate::format(Text(63484, 714), &[Arg::Str(state)])
+        }
+
+        pub const RULE_FILE_NOT_INSTALLED: Text = Text(63484, 715);
+
+        pub fn rule_file_not_installed() -> &'static str {
+            RULE_FILE_NOT_INSTALLED.get()
+        }
+
+        pub const RULE_FILE_OUT_OF_DATE: Text = Text(63484, 716);
+
+        pub fn rule_file_out_of_date() -> &'static str {
+            RULE_FILE_OUT_OF_DATE.get()
+        }
+
+        pub const RULE_FILE_UP_TO_DATE: Text = Text(63484, 717);
+
+        pub fn rule_file_up_to_date() -> &'static str {
+            RULE_FILE_UP_TO_DATE.get()
+        }
+
+        pub const SEARCH_CATEGORIES: Text = Text(63484, 718);
 
         pub fn search_categories() -> &'static str {
             SEARCH_CATEGORIES.get()
         }
 
-        pub const SEARCH_CATEGORY_ACTIONS: Text = Text(63484, 712);
+        pub const SEARCH_CATEGORY_ACTIONS: Text = Text(63484, 719);
 
         pub fn search_category_actions() -> &'static str {
             SEARCH_CATEGORY_ACTIONS.get()
         }
 
-        pub const SEARCH_CATEGORY_INBOX: Text = Text(63484, 713);
+        pub const SEARCH_CATEGORY_INBOX: Text = Text(63484, 720);
 
         pub fn search_category_inbox() -> &'static str {
             SEARCH_CATEGORY_INBOX.get()
         }
 
-        pub const SEARCH_CATEGORY_ORDER: Text = Text(63484, 714);
+        pub const SEARCH_CATEGORY_ORDER: Text = Text(63484, 721);
 
         pub fn search_category_order() -> &'static str {
             SEARCH_CATEGORY_ORDER.get()
         }
 
-        pub const SEARCH_CATEGORY_PAGES: Text = Text(63484, 715);
+        pub const SEARCH_CATEGORY_PAGES: Text = Text(63484, 722);
 
         pub fn search_category_pages() -> &'static str {
             SEARCH_CATEGORY_PAGES.get()
         }
 
-        pub const SEARCH_CATEGORY_SESSIONS: Text = Text(63484, 716);
+        pub const SEARCH_CATEGORY_SESSIONS: Text = Text(63484, 723);
 
         pub fn search_category_sessions() -> &'static str {
             SEARCH_CATEGORY_SESSIONS.get()
         }
 
-        pub const SEARCH_CATEGORY_SETTINGS: Text = Text(63484, 717);
+        pub const SEARCH_CATEGORY_SETTINGS: Text = Text(63484, 724);
 
         pub fn search_category_settings() -> &'static str {
             SEARCH_CATEGORY_SETTINGS.get()
         }
 
-        pub const SEARCH_CATEGORY_VAULT: Text = Text(63484, 718);
+        pub const SEARCH_CATEGORY_VAULT: Text = Text(63484, 725);
 
         pub fn search_category_vault() -> &'static str {
             SEARCH_CATEGORY_VAULT.get()
         }
 
-        pub const SEARCH_INDEX_RANGE: Text = Text(63484, 719);
+        pub const SEARCH_INDEX_RANGE: Text = Text(63484, 726);
 
         pub fn search_index_range() -> &'static str {
             SEARCH_INDEX_RANGE.get()
         }
 
-        pub const SEARCH_INDEX_RANGE_ALL: Text = Text(63484, 720);
+        pub const SEARCH_INDEX_RANGE_ALL: Text = Text(63484, 727);
 
         pub fn search_index_range_all() -> &'static str {
             SEARCH_INDEX_RANGE_ALL.get()
         }
 
-        pub const SEARCH_INDEX_RANGE_V14D: Text = Text(63484, 721);
+        pub const SEARCH_INDEX_RANGE_V14D: Text = Text(63484, 728);
 
         pub fn search_index_range_v14d() -> &'static str {
             SEARCH_INDEX_RANGE_V14D.get()
         }
 
-        pub const SEARCH_INDEX_RANGE_V30D: Text = Text(63484, 722);
+        pub const SEARCH_INDEX_RANGE_V30D: Text = Text(63484, 729);
 
         pub fn search_index_range_v30d() -> &'static str {
             SEARCH_INDEX_RANGE_V30D.get()
         }
 
-        pub const SEARCH_NONE: Text = Text(63484, 723);
+        pub const SEARCH_NONE: Text = Text(63484, 730);
 
         pub fn search_none() -> &'static str {
             SEARCH_NONE.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(63484, 724);
+        pub const SEARCH_PLACEHOLDER: Text = Text(63484, 731);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
         }
 
-        pub const SEARCH_SHORTCUT: Text = Text(63484, 725);
+        pub const SEARCH_SHORTCUT: Text = Text(63484, 732);
 
         pub fn search_shortcut() -> &'static str {
             SEARCH_SHORTCUT.get()
         }
 
-        pub const SECRET_VAULT: Text = Text(63484, 726);
+        pub const SECRET_VAULT: Text = Text(63484, 733);
 
         pub fn secret_vault() -> &'static str {
             SECRET_VAULT.get()
         }
 
-        pub const SECTION_ACCOUNT_LIMIT: Text = Text(63484, 727);
+        pub const SECTION_ACCOUNT_LIMIT: Text = Text(63484, 734);
 
         pub fn section_account_limit() -> &'static str {
             SECTION_ACCOUNT_LIMIT.get()
         }
 
-        pub const SECTION_ANTIGRAVITY: Text = Text(63484, 728);
+        pub const SECTION_ANTIGRAVITY: Text = Text(63484, 735);
 
         pub fn section_antigravity() -> &'static str {
             SECTION_ANTIGRAVITY.get()
         }
 
-        pub const SECTION_ATTENTION: Text = Text(63484, 729);
+        pub const SECTION_ATTENTION: Text = Text(63484, 736);
 
         pub fn section_attention() -> &'static str {
             SECTION_ATTENTION.get()
         }
 
-        pub const SECTION_CHAT: Text = Text(63484, 730);
+        pub const SECTION_CHAT: Text = Text(63484, 737);
 
         pub fn section_chat() -> &'static str {
             SECTION_CHAT.get()
         }
 
-        pub const SECTION_CLAUDE_CODE: Text = Text(63484, 731);
+        pub const SECTION_CLAUDE_CODE: Text = Text(63484, 738);
 
         pub fn section_claude_code() -> &'static str {
             SECTION_CLAUDE_CODE.get()
         }
 
-        pub const SECTION_CLUSTER: Text = Text(63484, 732);
+        pub const SECTION_CLUSTER: Text = Text(63484, 739);
 
         pub fn section_cluster() -> &'static str {
             SECTION_CLUSTER.get()
         }
 
-        pub const SECTION_CODEX: Text = Text(63484, 733);
+        pub const SECTION_CODEX: Text = Text(63484, 740);
 
         pub fn section_codex() -> &'static str {
             SECTION_CODEX.get()
         }
 
-        pub const SECTION_DAEMON: Text = Text(63484, 734);
+        pub const SECTION_DAEMON: Text = Text(63484, 741);
 
         pub fn section_daemon() -> &'static str {
             SECTION_DAEMON.get()
         }
 
-        pub const SECTION_DELEGATION: Text = Text(63484, 735);
+        pub const SECTION_DELEGATION: Text = Text(63484, 742);
 
         pub fn section_delegation() -> &'static str {
             SECTION_DELEGATION.get()
         }
 
-        pub const SECTION_GENERAL: Text = Text(63484, 736);
+        pub const SECTION_GENERAL: Text = Text(63484, 743);
 
         pub fn section_general() -> &'static str {
             SECTION_GENERAL.get()
         }
 
-        pub const SECTION_KEEP_MAC_AWAKE: Text = Text(63484, 737);
+        pub const SECTION_KEEP_MAC_AWAKE: Text = Text(63484, 744);
 
         pub fn section_keep_mac_awake() -> &'static str {
             SECTION_KEEP_MAC_AWAKE.get()
         }
 
-        pub const SECTION_NOTCH: Text = Text(63484, 738);
+        pub const SECTION_NOTCH: Text = Text(63484, 745);
 
         pub fn section_notch() -> &'static str {
             SECTION_NOTCH.get()
         }
 
-        pub const SECTION_NOTCHLING_AGENT: Text = Text(63484, 739);
+        pub const SECTION_NOTCHLING_AGENT: Text = Text(63484, 746);
 
         pub fn section_notchling_agent() -> &'static str {
             SECTION_NOTCHLING_AGENT.get()
         }
 
-        pub const SECTION_SEARCH: Text = Text(63484, 740);
+        pub const SECTION_SEARCH: Text = Text(63484, 747);
 
         pub fn section_search() -> &'static str {
             SECTION_SEARCH.get()
         }
 
         pub fn semantic_indexing(done: impl Into<Num>, total: impl Into<Num>) -> String {
-            crate::format(Text(63484, 741), &[Arg::Num(done.into()), Arg::Num(total.into())])
+            crate::format(Text(63484, 748), &[Arg::Num(done.into()), Arg::Num(total.into())])
         }
 
-        pub const SEMANTIC_PAUSE: Text = Text(63484, 742);
+        pub const SEMANTIC_PAUSE: Text = Text(63484, 749);
 
         pub fn semantic_pause() -> &'static str {
             SEMANTIC_PAUSE.get()
         }
 
-        pub const SEMANTIC_RESUME: Text = Text(63484, 743);
+        pub const SEMANTIC_RESUME: Text = Text(63484, 750);
 
         pub fn semantic_resume() -> &'static str {
             SEMANTIC_RESUME.get()
         }
 
-        pub const SEMANTIC_SEARCH: Text = Text(63484, 744);
+        pub const SEMANTIC_SEARCH: Text = Text(63484, 751);
 
         pub fn semantic_search() -> &'static str {
             SEMANTIC_SEARCH.get()
         }
 
-        pub const SEMANTIC_SEARCH_ABOUT: Text = Text(63484, 745);
+        pub const SEMANTIC_SEARCH_ABOUT: Text = Text(63484, 752);
 
         pub fn semantic_search_about() -> &'static str {
             SEMANTIC_SEARCH_ABOUT.get()
         }
 
-        pub const SHORTCUT_NEEDS_KEY: Text = Text(63484, 746);
+        pub const SHORTCUT_NEEDS_KEY: Text = Text(63484, 753);
 
         pub fn shortcut_needs_key() -> &'static str {
             SHORTCUT_NEEDS_KEY.get()
         }
 
-        pub const SHORTCUT_OFF: Text = Text(63484, 747);
+        pub const SHORTCUT_OFF: Text = Text(63484, 754);
 
         pub fn shortcut_off() -> &'static str {
             SHORTCUT_OFF.get()
         }
 
-        pub const SHORTCUT_RECORD: Text = Text(63484, 748);
+        pub const SHORTCUT_RECORD: Text = Text(63484, 755);
 
         pub fn shortcut_record() -> &'static str {
             SHORTCUT_RECORD.get()
         }
 
-        pub const SHORTCUT_RECORDING: Text = Text(63484, 749);
+        pub const SHORTCUT_RECORDING: Text = Text(63484, 756);
 
         pub fn shortcut_recording() -> &'static str {
             SHORTCUT_RECORDING.get()
         }
 
-        pub const SHOW_IN_DOCK: Text = Text(63484, 750);
+        pub const SHOW_IN_DOCK: Text = Text(63484, 757);
 
         pub fn show_in_dock() -> &'static str {
             SHOW_IN_DOCK.get()
         }
 
-        pub const SHOW_LAST_REPLY: Text = Text(63484, 751);
+        pub const SHOW_LAST_REPLY: Text = Text(63484, 758);
 
         pub fn show_last_reply() -> &'static str {
             SHOW_LAST_REPLY.get()
         }
 
-        pub const SHOW_PET: Text = Text(63484, 752);
+        pub const SHOW_PET: Text = Text(63484, 759);
 
         pub fn show_pet() -> &'static str {
             SHOW_PET.get()
         }
 
-        pub const SHOW_WHATS_NEW: Text = Text(63484, 753);
+        pub const SHOW_WHATS_NEW: Text = Text(63484, 760);
 
         pub fn show_whats_new() -> &'static str {
             SHOW_WHATS_NEW.get()
         }
 
-        pub const SIDECAR_CANCEL: Text = Text(63484, 754);
+        pub const SIDECAR_CANCEL: Text = Text(63484, 761);
 
         pub fn sidecar_cancel() -> &'static str {
             SIDECAR_CANCEL.get()
         }
 
-        pub const SIDECAR_CONFIRM: Text = Text(63484, 755);
+        pub const SIDECAR_CONFIRM: Text = Text(63484, 762);
 
         pub fn sidecar_confirm() -> &'static str {
             SIDECAR_CONFIRM.get()
         }
 
-        pub const SIDECAR_CONFIRM_NOTE: Text = Text(63484, 756);
+        pub const SIDECAR_CONFIRM_NOTE: Text = Text(63484, 763);
 
         pub fn sidecar_confirm_note() -> &'static str {
             SIDECAR_CONFIRM_NOTE.get()
         }
 
-        pub const SIDECAR_DONE: Text = Text(63484, 757);
+        pub const SIDECAR_DONE: Text = Text(63484, 764);
 
         pub fn sidecar_done() -> &'static str {
             SIDECAR_DONE.get()
         }
 
-        pub const SIDECAR_NOTE: Text = Text(63484, 758);
+        pub const SIDECAR_NOTE: Text = Text(63484, 765);
 
         pub fn sidecar_note() -> &'static str {
             SIDECAR_NOTE.get()
         }
 
-        pub const SIDECAR_STATE_BLOCKED: Text = Text(63484, 759);
+        pub const SIDECAR_STATE_BLOCKED: Text = Text(63484, 766);
 
         pub fn sidecar_state_blocked() -> &'static str {
             SIDECAR_STATE_BLOCKED.get()
         }
 
-        pub const SIDECAR_STATE_CHECKING: Text = Text(63484, 760);
+        pub const SIDECAR_STATE_CHECKING: Text = Text(63484, 767);
 
         pub fn sidecar_state_checking() -> &'static str {
             SIDECAR_STATE_CHECKING.get()
         }
 
-        pub const SIDECAR_STATE_NO_APP: Text = Text(63484, 761);
+        pub const SIDECAR_STATE_NO_APP: Text = Text(63484, 768);
 
         pub fn sidecar_state_no_app() -> &'static str {
             SIDECAR_STATE_NO_APP.get()
         }
 
-        pub const SIDECAR_STATE_OFF: Text = Text(63484, 762);
+        pub const SIDECAR_STATE_OFF: Text = Text(63484, 769);
 
         pub fn sidecar_state_off() -> &'static str {
             SIDECAR_STATE_OFF.get()
         }
 
-        pub const SIDECAR_STATE_ON: Text = Text(63484, 763);
+        pub const SIDECAR_STATE_ON: Text = Text(63484, 770);
 
         pub fn sidecar_state_on() -> &'static str {
             SIDECAR_STATE_ON.get()
         }
 
-        pub const SIDECAR_STATE_PARTIAL: Text = Text(63484, 764);
+        pub const SIDECAR_STATE_PARTIAL: Text = Text(63484, 771);
 
         pub fn sidecar_state_partial() -> &'static str {
             SIDECAR_STATE_PARTIAL.get()
         }
 
-        pub const SIDECAR_STATE_WAITING: Text = Text(63484, 765);
+        pub const SIDECAR_STATE_WAITING: Text = Text(63484, 772);
 
         pub fn sidecar_state_waiting() -> &'static str {
             SIDECAR_STATE_WAITING.get()
         }
 
-        pub const SIDECAR_TURN_OFF: Text = Text(63484, 766);
+        pub const SIDECAR_TURN_OFF: Text = Text(63484, 773);
 
         pub fn sidecar_turn_off() -> &'static str {
             SIDECAR_TURN_OFF.get()
         }
 
-        pub const SIDECAR_TURN_ON: Text = Text(63484, 767);
+        pub const SIDECAR_TURN_ON: Text = Text(63484, 774);
 
         pub fn sidecar_turn_on() -> &'static str {
             SIDECAR_TURN_ON.get()
         }
 
-        pub const SKILL_CHANGED_SINCE_PLAN: Text = Text(63484, 768);
+        pub const SKILL_CHANGED_SINCE_PLAN: Text = Text(63484, 775);
 
         pub fn skill_changed_since_plan() -> &'static str {
             SKILL_CHANGED_SINCE_PLAN.get()
         }
 
         pub fn skill_error(skill: &str, why: &str) -> String {
-            crate::format(Text(63484, 769), &[Arg::Str(skill), Arg::Str(why)])
+            crate::format(Text(63484, 776), &[Arg::Str(skill), Arg::Str(why)])
         }
 
-        pub const SKILL_HIDE_CHANGES: Text = Text(63484, 770);
+        pub const SKILL_HIDE_CHANGES: Text = Text(63484, 777);
 
         pub fn skill_hide_changes() -> &'static str {
             SKILL_HIDE_CHANGES.get()
         }
 
-        pub const SKILL_INSTALLED: Text = Text(63484, 771);
+        pub const SKILL_INSTALLED: Text = Text(63484, 778);
 
         pub fn skill_installed() -> &'static str {
             SKILL_INSTALLED.get()
         }
 
-        pub const SKILL_LEFT_ALONE: Text = Text(63484, 772);
+        pub const SKILL_LEFT_ALONE: Text = Text(63484, 779);
 
         pub fn skill_left_alone() -> &'static str {
             SKILL_LEFT_ALONE.get()
         }
 
-        pub const SKILL_LOADING_CHANGES: Text = Text(63484, 773);
+        pub const SKILL_LOADING_CHANGES: Text = Text(63484, 780);
 
         pub fn skill_loading_changes() -> &'static str {
             SKILL_LOADING_CHANGES.get()
         }
 
-        pub const SKILL_NOT_INSTALLED: Text = Text(63484, 774);
+        pub const SKILL_NOT_INSTALLED: Text = Text(63484, 781);
 
         pub fn skill_not_installed() -> &'static str {
             SKILL_NOT_INSTALLED.get()
         }
 
-        pub const SKILL_OUT_OF_DATE: Text = Text(63484, 775);
+        pub const SKILL_OUT_OF_DATE: Text = Text(63484, 782);
 
         pub fn skill_out_of_date() -> &'static str {
             SKILL_OUT_OF_DATE.get()
         }
 
-        pub const SKILL_PREVIEW_UNAVAILABLE: Text = Text(63484, 776);
+        pub const SKILL_PREVIEW_UNAVAILABLE: Text = Text(63484, 783);
 
         pub fn skill_preview_unavailable() -> &'static str {
             SKILL_PREVIEW_UNAVAILABLE.get()
         }
 
-        pub const SKILL_SHOW_CHANGES: Text = Text(63484, 777);
+        pub const SKILL_SHOW_CHANGES: Text = Text(63484, 784);
 
         pub fn skill_show_changes() -> &'static str {
             SKILL_SHOW_CHANGES.get()
         }
 
-        pub const SKILL_TOOL_MISSING: Text = Text(63484, 778);
+        pub const SKILL_TOOL_MISSING: Text = Text(63484, 785);
 
         pub fn skill_tool_missing() -> &'static str {
             SKILL_TOOL_MISSING.get()
         }
 
-        pub const SKILL_UPDATE: Text = Text(63484, 779);
+        pub const SKILL_UPDATE: Text = Text(63484, 786);
 
         pub fn skill_update() -> &'static str {
             SKILL_UPDATE.get()
         }
 
-        pub const SKILL_UPDATED: Text = Text(63484, 780);
+        pub const SKILL_UPDATED: Text = Text(63484, 787);
 
         pub fn skill_updated() -> &'static str {
             SKILL_UPDATED.get()
         }
 
-        pub const SKILLS_AUTO_UPDATE: Text = Text(63484, 781);
+        pub const SKILLS_AUTO_UPDATE: Text = Text(63484, 788);
 
         pub fn skills_auto_update() -> &'static str {
             SKILLS_AUTO_UPDATE.get()
         }
 
-        pub const SKILLS_AUTO_UPDATE_NOTICE: Text = Text(63484, 782);
+        pub const SKILLS_AUTO_UPDATE_NOTICE: Text = Text(63484, 789);
 
         pub fn skills_auto_update_notice() -> &'static str {
             SKILLS_AUTO_UPDATE_NOTICE.get()
         }
 
         pub fn skills_auto_update_notice_hook(slot: &str) -> String {
-            crate::format(Text(63484, 783), &[Arg::Str(slot)])
+            crate::format(Text(63484, 790), &[Arg::Str(slot)])
         }
 
         pub fn skills_auto_update_notice_part(tool: &str, name: &str) -> String {
-            crate::format(Text(63484, 784), &[Arg::Str(tool), Arg::Str(name)])
+            crate::format(Text(63484, 791), &[Arg::Str(tool), Arg::Str(name)])
         }
 
-        pub const SKILLS_CHECKING: Text = Text(63484, 785);
+        pub const SKILLS_CHECKING: Text = Text(63484, 792);
 
         pub fn skills_checking() -> &'static str {
             SKILLS_CHECKING.get()
         }
 
-        pub const SKILLS_DETACHED: Text = Text(63484, 786);
+        pub const SKILLS_DETACHED: Text = Text(63484, 793);
 
         pub fn skills_detached() -> &'static str {
             SKILLS_DETACHED.get()
         }
 
-        pub const SKILLS_FOOTER: Text = Text(63484, 787);
+        pub const SKILLS_FOOTER: Text = Text(63484, 794);
 
         pub fn skills_footer() -> &'static str {
             SKILLS_FOOTER.get()
         }
 
-        pub const SKILLS_REINSTALL: Text = Text(63484, 788);
+        pub const SKILLS_REINSTALL: Text = Text(63484, 795);
 
         pub fn skills_reinstall() -> &'static str {
             SKILLS_REINSTALL.get()
         }
 
-        pub const SKILLS_REINSTALLED: Text = Text(63484, 789);
+        pub const SKILLS_REINSTALLED: Text = Text(63484, 796);
 
         pub fn skills_reinstalled() -> &'static str {
             SKILLS_REINSTALLED.get()
         }
 
-        pub const SKILLS_REINSTALLING: Text = Text(63484, 790);
+        pub const SKILLS_REINSTALLING: Text = Text(63484, 797);
 
         pub fn skills_reinstalling() -> &'static str {
             SKILLS_REINSTALLING.get()
         }
 
-        pub const SKILLS_SWITCH_OFF: Text = Text(63484, 791);
+        pub const SKILLS_SWITCH_OFF: Text = Text(63484, 798);
 
         pub fn skills_switch_off() -> &'static str {
             SKILLS_SWITCH_OFF.get()
         }
 
-        pub const SKILLS_TITLE: Text = Text(63484, 792);
+        pub const SKILLS_TITLE: Text = Text(63484, 799);
 
         pub fn skills_title() -> &'static str {
             SKILLS_TITLE.get()
         }
 
         pub fn stepper_gigabytes(value: impl Into<Num>) -> String {
-            crate::format(Text(63484, 793), &[Arg::Num(value.into())])
+            crate::format(Text(63484, 800), &[Arg::Num(value.into())])
         }
 
         pub fn stepper_minutes(value: impl Into<Num>) -> String {
-            crate::format(Text(63484, 794), &[Arg::Num(value.into())])
+            crate::format(Text(63484, 801), &[Arg::Num(value.into())])
         }
 
         pub fn stepper_percent(value: impl Into<Num>) -> String {
-            crate::format(Text(63484, 795), &[Arg::Num(value.into())])
+            crate::format(Text(63484, 802), &[Arg::Num(value.into())])
         }
 
-        pub const TITLE: Text = Text(63484, 796);
+        pub const TITLE: Text = Text(63484, 803);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 797);
+        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 804);
 
         pub fn tool_antigravity() -> &'static str {
             TOOL_ANTIGRAVITY.get()
         }
 
-        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 798);
+        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 805);
 
         pub fn tool_claude_code() -> &'static str {
             TOOL_CLAUDE_CODE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(63484, 799);
+        pub const TOOL_CODEX: Text = Text(63484, 806);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
-        pub const TOOL_NOTCHLING_AGENT: Text = Text(63484, 800);
+        pub const TOOL_NOTCHLING_AGENT: Text = Text(63484, 807);
 
         pub fn tool_notchling_agent() -> &'static str {
             TOOL_NOTCHLING_AGENT.get()
@@ -5301,6 +5339,13 @@ pub(super) const MODULE: Module = Module {
         "settings-role-review-final",
         "settings-role-review-secrets",
         "settings-role-spec-check",
+        "settings-rule-file-edited",
+        "settings-rule-file-kept",
+        "settings-rule-file-line",
+        "settings-rule-file-line-no-path",
+        "settings-rule-file-not-installed",
+        "settings-rule-file-out-of-date",
+        "settings-rule-file-up-to-date",
         "settings-search-categories",
         "settings-search-category-actions",
         "settings-search-category-inbox",
@@ -6105,6 +6150,13 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Final Review"),
             Body::Plain("Secrets Review"),
             Body::Plain("Spec Check"),
+            Body::Plain("edited outside Notchling: Settings > Models & Costs offers Update or Keep"),
+            Body::Plain("edited outside Notchling and kept as you left it"),
+            Body::Parts(&[Part::Lit("The rule file "), Part::Str(0), Part::Lit(" is "), Part::Str(1), Part::Lit(".")]),
+            Body::Parts(&[Part::Lit("The rule file is "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("not set up yet"),
+            Body::Plain("out of date: run `notchling cost profile setup` to update it"),
+            Body::Plain("up to date"),
             Body::Plain("Categories"),
             Body::Plain("Actions"),
             Body::Plain("Inbox"),

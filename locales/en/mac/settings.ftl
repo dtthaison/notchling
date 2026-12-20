@@ -2310,3 +2310,24 @@ settings-gate-level-ask = Autonomy for this project is Ask.
 
 # One missing condition for the delivery-gate check: the pull request's file list was too long to read in full.
 settings-gate-file-list-cut = The file list was cut, so it is judged at the highest tier.
+
+# Says the cost rule file is current. Ends the sentence "The rule file ... is ...".
+settings-rule-file-up-to-date = up to date
+
+# Says the cost rule file is older than Set Up would write. Ends the sentence "The rule file ... is ...".
+settings-rule-file-out-of-date = out of date: run `notchling cost profile setup` to update it
+
+# Says the cost rule file was changed outside Notchling and a choice is waiting. Ends the sentence "The rule file ... is ...".
+settings-rule-file-edited = edited outside Notchling: Settings > Models & Costs offers Update or Keep
+
+# Says the cost rule file was changed outside Notchling and the user kept it. Ends the sentence "The rule file ... is ...".
+settings-rule-file-kept = edited outside Notchling and kept as you left it
+
+# Says the cost rule file does not exist yet. Ends the sentence "The rule file ... is ...".
+settings-rule-file-not-installed = not set up yet
+
+# One line about the cost rule file. $path is the file's path, $state says what is true of it.
+settings-rule-file-line = The rule file { $path } is { $state }.
+
+# One line about the cost rule file when its path is not known. $state says what is true of it.
+settings-rule-file-line-no-path = The rule file is { $state }.

@@ -2,6 +2,7 @@ use crate::contract::{self, Failure};
 use crate::jobs_cli::{consent_of, scan, through_card, Scanned};
 use notchling_engine::install::{GUARD_HOOKS, PAGE_HOOKS, PROMPT_HOOKS};
 use notchling_local_api::ops;
+use notchling_locale::settings as words;
 use serde_json::{json, Map, Value};
 use std::io::Write;
 
@@ -246,17 +247,17 @@ pub fn rule_line(rule: &Value) -> String {
         .get("state")
         .and_then(Value::as_str)
         .unwrap_or("unknown");
-    let words = match state {
-        "up_to_date" => "up to date",
-        "out_of_date" => "out of date: run `notchling cost profile setup` to update it",
-        "edited" => "edited outside Notchling: Settings > Models & Costs offers Update or Keep",
-        "kept" => "edited outside Notchling and kept as you left it",
-        "not_installed" => "not set up yet",
+    let state_words = match state {
+        "up_to_date" => words::rule_file_up_to_date(),
+        "out_of_date" => words::rule_file_out_of_date(),
+        "edited" => words::rule_file_edited(),
+        "kept" => words::rule_file_kept(),
+        "not_installed" => words::rule_file_not_installed(),
         other => other,
     };
     match rule.get("path").and_then(Value::as_str) {
-        Some(path) => format!("The rule file {path} is {words}."),
-        None => format!("The rule file is {words}."),
+        Some(path) => words::rule_file_line(path, state_words),
+        None => words::rule_file_line_no_path(state_words),
     }
 }
 
