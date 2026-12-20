@@ -118,10 +118,16 @@ fn ps_lines_keep_the_whole_command() {
 
 #[test]
 fn helpers_are_found_by_program_and_first_word() {
-    assert_eq!(helper_name("a/b/notchling-embed --x"), Some("embed"));
-    assert_eq!(helper_name("notchling-ptyhost"), Some("ptyhost"));
-    assert_eq!(helper_name("/x/notchling agy-sidecar"), Some("agy-sidecar"));
-    assert_eq!(helper_name("notchling agent run"), Some("agent"));
+    assert_eq!(
+        helper_name("a/b/notchling-embed --x"),
+        Some("embed".to_owned())
+    );
+    assert_eq!(helper_name("notchling-ptyhost"), Some("ptyhost".to_owned()));
+    assert_eq!(
+        helper_name("bin/notchling tool-sidecar"),
+        Some("tool-sidecar".to_owned())
+    );
+    assert_eq!(helper_name("notchling agent run"), Some("agent".to_owned()));
     assert_eq!(helper_name("notchling status"), None);
     assert_eq!(helper_name("notchling"), None);
     assert_eq!(helper_name("embedder"), None);

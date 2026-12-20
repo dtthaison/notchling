@@ -56,15 +56,15 @@ fn parse_line(line: &str) -> Option<Proc> {
     })
 }
 
-pub fn helper_name(command: &str) -> Option<&'static str> {
+pub fn helper_name(command: &str) -> Option<String> {
     let mut words = command.split_whitespace();
     let exe = words.next()?.rsplit('/').next()?;
     match (exe, words.next()) {
-        ("notchling-embed", _) => Some("embed"),
-        ("notchling-ptyhost", _) => Some("ptyhost"),
-        ("notchling-agent", _) => Some("agent"),
-        ("notchling", Some("agent")) => Some("agent"),
-        ("notchling", Some("agy-sidecar")) => Some("agy-sidecar"),
+        ("notchling-embed", _) => Some("embed".to_owned()),
+        ("notchling-ptyhost", _) => Some("ptyhost".to_owned()),
+        ("notchling-agent", _) => Some("agent".to_owned()),
+        ("notchling", Some("agent")) => Some("agent".to_owned()),
+        ("notchling", Some(sub)) if sub.ends_with("-sidecar") => Some(sub.to_owned()),
         _ => None,
     }
 }

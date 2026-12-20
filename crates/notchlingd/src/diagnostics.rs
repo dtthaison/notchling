@@ -76,7 +76,7 @@ fn daemon_part(own: u32, probe: &dyn Probe, all: &[Proc]) -> Value {
 }
 
 fn helpers_part(own: u32, all: &[Proc]) -> Value {
-    let mut rows: Vec<(&str, u32, u64)> = all
+    let mut rows: Vec<(String, u32, u64)> = all
         .iter()
         .filter(|p| p.pid != own)
         .filter_map(|p| Some((helper_name(&p.command)?, p.pid, p.rss_bytes)))
