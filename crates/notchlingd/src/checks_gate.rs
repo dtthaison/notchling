@@ -73,7 +73,6 @@ pub struct Gate {
     pub(crate) lane: cargo_queue::Lane,
     pub(crate) limit: OnceLock<cargo_lane::Limit>,
     pub(crate) alive: OnceLock<cargo_lane::Alive>,
-    pub(crate) sessions: Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl Gate {
@@ -331,25 +330,32 @@ impl ChecksOps {
         let max = settings.retries();
         let snapshot = self.gate.tree.get().and_then(|tree| tree(root));
         let tree = snapshot.as_ref().map(|t| t.key.clone());
-        self.note_session(project, session);
         if settings.warm {
             self.warm_stop(session, project, tree.as_deref());
         }
         let waited = match self.finished_run(project, tree.as_deref()) {
             Some(Waited::Done(result, busy)) => Waited::Done(result, busy),
-            Some(_) => self.gate_run(project, tree.clone(), wait),
+            Some(_) => self.gate_run(project, tree.clone(), wait, Some(session)),
             None => {
                 if let Some(tree) = tree.as_deref() {
                     if self.book().unchanged(session, tree) {
                         return Ok(Outcome::Pass(PassReason::Unchanged));
                     }
                 }
-                self.gate_run(project, tree.clone(), wait)
+                self.gate_run(project, tree.clone(), wait, Some(session))
             }
         };
         Ok(match waited {
             Waited::Busy => Outcome::Pass(PassReason::Busy),
-            Waited::Queued => Outcome::Pass(PassReason::Queued),
+            Waited::Queued => {
+                match self
+                    .book()
+                    .timed_out(session, settings.on_timeout, wait.as_secs(), max)
+                {
+                    Outcome::Pass(PassReason::Timeout) => Outcome::Pass(PassReason::Queued),
+                    blocked => blocked,
+                }
+            }
             Waited::Running => {
                 if self.gate.runs.timed_out(project) {
                     self.raise_slow(project, wait.as_secs());

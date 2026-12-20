@@ -4,7 +4,7 @@ use crate::op_group::OpGroup;
 use notchling_engine::checks::config;
 use notchling_local_api::{ops, Caller, ClientKind, OpSpec, Tier};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -240,4 +240,59 @@ fn the_queue_is_a_read_for_agents() {
     assert_eq!(queue["limit"], 1);
     assert_eq!(queue["running"], json!([]));
     assert_eq!(queue["waiting"], json!([]));
+}
+
+#[test]
+fn a_queued_gate_run_blocks_the_stop_when_the_project_blocks_on_timeout() {
+    let r = rig("block", CARGO);
+    r.approve_and_turn_on();
+    let path = r.project().display().to_string();
+    r.call(
+        &app(),
+        ops::CHECKS_GATE_SET,
+        json!({"path": path, "on": true, "onTimeout": "block"}),
+    );
+    let holder = r
+        .checks
+        .gate
+        .lane
+        .acquire("/work/other-tree", "other-tree", &|| 1, &|| true)
+        .unwrap();
+    let reply = r.stop(200);
+    assert_eq!(reply["gate"]["verdict"], "block", "{reply}");
+    drop(holder);
+}
+
+#[test]
+fn a_run_from_the_command_line_ignores_the_last_gate_session() {
+    let r = rig("cli", CARGO);
+    let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let seen = alive.clone();
+    r.checks
+        .link_alive(Arc::new(move |_| seen.load(Ordering::SeqCst)));
+    r.approve_and_turn_on();
+    let holder = r
+        .checks
+        .gate
+        .lane
+        .acquire("/work/other-tree", "other-tree", &|| 1, &|| true)
+        .unwrap();
+    assert_eq!(r.stop(100)["gate"]["why"], "queued");
+    alive.store(false, Ordering::SeqCst);
+    wait_for("the gate run left the line", || {
+        r.queue()["waiting"].as_array().is_some_and(Vec::is_empty)
+    });
+    let checks = r.checks.clone();
+    let args = json!({"path": r.project().display().to_string()});
+    let run = std::thread::spawn(move || checks.call(&agent(), ops::CHECKS_RUN, &args));
+    wait_for("the run joined the line", || {
+        r.queue()["waiting"]
+            .as_array()
+            .is_some_and(|w| !w.is_empty())
+    });
+    std::thread::sleep(Duration::from_millis(2600));
+    assert_eq!(r.queue()["waiting"].as_array().map(Vec::len), Some(1));
+    std::fs::remove_dir_all(r.project()).unwrap();
+    assert!(run.join().unwrap().is_err());
+    drop(holder);
 }

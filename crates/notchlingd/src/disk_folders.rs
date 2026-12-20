@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const FOLDER: &str = "build-targets";
+const MAX_JOBS: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Job {
@@ -29,9 +30,15 @@ pub trait Procs: Send + Sync {
 
 pub struct SystemProcs;
 
+const TELLS_START: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+
+fn same_process(tells_start: bool, now: Option<u64>, job: &Job) -> bool {
+    !tells_start || now.is_some_and(|now| Some(now) == job.start)
+}
+
 impl Procs for SystemProcs {
     fn alive(&self, job: &Job) -> bool {
-        crate::process_facts::start_time(job.pid).is_some_and(|now| Some(now) == job.start)
+        same_process(TELLS_START, crate::process_facts::start_time(job.pid), job)
     }
 }
 
@@ -70,6 +77,12 @@ impl GitMerged {
 
 impl Merged for GitMerged {
     fn merged(&self, worktree: &Path, branch: &str) -> bool {
+        if !matches!(
+            Self::git(worktree, &["status", "--porcelain"]),
+            Some((true, changes)) if changes.is_empty()
+        ) {
+            return false;
+        }
         let base = Self::default_branch(worktree);
         if matches!(
             Self::git(worktree, &["merge-base", "--is-ancestor", branch, &base]),
@@ -192,6 +205,9 @@ pub fn record(dir: &Path, started: Started, procs: &dyn Procs) -> bool {
         pid: started.pid,
         start: started.start,
     });
+    if jobs.len() > MAX_JOBS {
+        jobs.drain(..jobs.len() - MAX_JOBS);
+    }
     write(
         dir,
         &Recorded {
@@ -289,11 +305,13 @@ pub fn list(dir: &Path, root: &Path, merged: &dyn Merged, procs: &dyn Procs) -> 
             if !within(root, &target) {
                 return None;
             }
+            record.jobs = alive_only(&record.jobs, procs);
             if !target.is_dir() {
-                forget(dir, &record.target);
+                if record.jobs.is_empty() {
+                    forget(dir, &record.target);
+                }
                 return None;
             }
-            record.jobs = alive_only(&record.jobs, procs);
             let why = if !record.jobs.is_empty() {
                 Why::Running
             } else if !Path::new(&record.worktree).exists() {

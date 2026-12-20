@@ -262,7 +262,10 @@ fn the_warning_names_the_three_biggest_folders_and_offers_clean() {
     let raised = book.raised.lock().unwrap();
     let card = &raised[0];
     let detail = &card.detail;
-    let at = |n: &str| detail.find(&format!("/{n}")).unwrap_or(usize::MAX);
+    let at = |n: &str| {
+        let sep = std::path::MAIN_SEPARATOR;
+        detail.find(&format!("{sep}{n}")).unwrap_or(usize::MAX)
+    };
     assert!(at("b") < at("c") && at("c") < at("d"), "{detail}");
     assert_eq!(at("a"), usize::MAX, "{detail}");
     assert_eq!(at("e"), usize::MAX, "{detail}");

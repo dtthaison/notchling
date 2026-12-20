@@ -83,7 +83,7 @@ fn with_warm(result: Option<Result<Value, ApiError>>) -> Arc<ChecksOps> {
 fn a_joined_run_survives_a_new_edit_and_delivers_its_failure() {
     let checks = with_warm(None);
     let done = lock(&checks.gate.runs.by_project)["project"].done.clone();
-    let joined = checks.gate_run("project", Some("t1".into()), Duration::ZERO);
+    let joined = checks.gate_run("project", Some("t1".into()), Duration::ZERO, None);
     assert!(matches!(joined, Waited::Running));
     assert!(!checks.cancel_warm("project", Some("t1"), Duration::ZERO));
     let failure = json!({"run": {"result": {"verdict": "fail"}}});
@@ -101,10 +101,10 @@ fn a_newer_tree_cannot_borrow_the_result_claimed_by_an_earlier_stop() {
     let done = run["project"].done.clone();
     let cancel = run["project"].cancel.clone();
     drop(run);
-    let first = checks.gate_run("project", Some("t1".into()), Duration::ZERO);
+    let first = checks.gate_run("project", Some("t1".into()), Duration::ZERO, None);
     assert!(matches!(first, Waited::Running));
     *lock(&done.0) = Some(Ok(json!({"run": 1})));
-    let second = checks.gate_run("project", Some("t2".into()), Duration::ZERO);
+    let second = checks.gate_run("project", Some("t2".into()), Duration::ZERO, None);
     assert!(matches!(second, Waited::Running));
     assert!(!cancel.load(Ordering::SeqCst));
 }

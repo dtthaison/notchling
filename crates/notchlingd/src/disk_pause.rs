@@ -6,12 +6,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub(crate) const FILE: &str = "disk-paused.json";
+#[cfg(unix)]
 const MAX_SCAN: usize = 16384;
+#[cfg(any(unix, test))]
+const MAX_ROUNDS: usize = 8;
 
 pub(crate) trait Jobs: Send + Sync {
     fn running(&self) -> Vec<u32>;
     fn stop(&self, pid: u32);
     fn resume(&self, pid: u32);
+    fn start(&self, _pid: u32) -> Option<u64> {
+        None
+    }
 }
 
 pub(crate) struct SystemJobs {
@@ -36,6 +42,34 @@ impl Jobs for SystemJobs {
     fn resume(&self, pid: u32) {
         signal(pid, false);
     }
+
+    fn start(&self, pid: u32) -> Option<u64> {
+        crate::process_facts::start_time(pid)
+    }
+}
+
+#[cfg(any(unix, test))]
+pub(crate) fn converge(
+    root: u32,
+    scan: &mut dyn FnMut(u32) -> Vec<u32>,
+    send: &mut dyn FnMut(u32),
+) -> Vec<u32> {
+    let mut seen = vec![root];
+    send(root);
+    for _ in 0..MAX_ROUNDS {
+        let fresh: Vec<u32> = scan(root)
+            .into_iter()
+            .filter(|pid| !seen.contains(pid))
+            .collect();
+        if fresh.is_empty() {
+            break;
+        }
+        for pid in fresh {
+            send(pid);
+            seen.push(pid);
+        }
+    }
+    seen
 }
 
 #[cfg(unix)]
@@ -78,28 +112,23 @@ fn signal(pid: u32, stop: bool) {
     };
     let kept = [group_of(pid), group_of(std::process::id())];
     let mut groups: Vec<libc::pid_t> = Vec::new();
-    let mut singles: Vec<libc::pid_t> = vec![leader];
-    for child in family_of(pid) {
-        let Ok(child_pid) = libc::pid_t::try_from(child) else {
-            continue;
+    let mut send = |member: u32| {
+        let Ok(member_pid) = libc::pid_t::try_from(member) else {
+            return;
         };
-        match group_of(child) {
-            Some(group) if !kept.contains(&Some(group)) => {
+        if member_pid != leader {
+            if let Some(group) = group_of(member).filter(|g| !kept.contains(&Some(*g))) {
                 if !groups.contains(&group) {
                     groups.push(group);
+                    // SAFETY: killpg only sends a signal; a group that is gone answers ESRCH.
+                    unsafe { libc::killpg(group, sig) };
                 }
             }
-            _ => singles.push(child_pid),
         }
-    }
-    for group in groups {
-        // SAFETY: killpg only sends a signal; a group that is gone answers ESRCH.
-        unsafe { libc::killpg(group, sig) };
-    }
-    for single in singles {
         // SAFETY: kill only sends a signal; a process that is gone answers ESRCH.
-        unsafe { libc::kill(single, sig) };
-    }
+        unsafe { libc::kill(member_pid, sig) };
+    };
+    converge(pid, &mut family_of, &mut send);
 }
 
 #[cfg(not(unix))]
@@ -109,6 +138,8 @@ fn signal(_pid: u32, _stop: bool) {}
 pub(crate) struct Paused {
     pub id: String,
     pub pids: Vec<u32>,
+    #[serde(default)]
+    pub starts: Vec<Option<u64>>,
 }
 
 #[derive(Default)]
@@ -184,7 +215,7 @@ impl Pause {
             held.user_resumed = false;
         }
         if let Some(paused) = held.paused.clone() {
-            if thresholds.blocks_write(space) {
+            if thresholds.blocks_write(space) || thresholds.pauses(space) {
                 return Step::Quiet;
             }
             held.paused = None;
@@ -198,12 +229,14 @@ impl Pause {
         if pids.is_empty() {
             return Step::Quiet;
         }
+        let starts: Vec<Option<u64>> = pids.iter().map(|pid| self.jobs.start(*pid)).collect();
         for pid in &pids {
             self.jobs.stop(*pid);
         }
         let paused = Paused {
             id: format!("{}{now_ms}", crate::disk::watch::PAUSED_PREFIX),
             pids,
+            starts,
         };
         self.save(Some(&paused));
         held.paused = Some(paused.clone());
@@ -211,7 +244,12 @@ impl Pause {
     }
 
     fn release(&self, paused: &Paused) {
-        for pid in &paused.pids {
+        for (at, pid) in paused.pids.iter().enumerate() {
+            if let Some(was) = paused.starts.get(at) {
+                if self.jobs.start(*pid) != *was {
+                    continue;
+                }
+            }
             self.jobs.resume(*pid);
         }
         self.save(None);

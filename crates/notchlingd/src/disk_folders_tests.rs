@@ -200,6 +200,86 @@ fn starting_a_job_records_the_folder_and_keeps_other_live_jobs() {
 }
 
 #[test]
+fn a_record_whose_folder_does_not_exist_yet_is_kept_while_its_job_lives() {
+    let rig = rig();
+    let target = rig.add("fresh", Some("agent/f"), 1, 10, true);
+    let mut record = read_all(rig.data.path()).remove(0);
+    record.jobs = vec![Job {
+        pid: 41,
+        start: Some(5),
+    }];
+    assert!(write(rig.data.path(), &record));
+    std::fs::remove_dir_all(&target).unwrap();
+    assert!(rig.list(&[], &[41]).is_empty());
+    assert_eq!(read_all(rig.data.path()).len(), 1);
+    assert_eq!(running_jobs(rig.data.path(), &Alive([41].into())), [41]);
+    assert!(rig.list(&[], &[]).is_empty());
+    assert!(read_all(rig.data.path()).is_empty());
+}
+
+#[test]
+fn a_platform_that_cannot_read_start_times_never_calls_a_job_dead() {
+    let job = Job {
+        pid: 9,
+        start: None,
+    };
+    assert!(same_process(false, None, &job));
+    assert!(!same_process(true, None, &job));
+    assert!(same_process(
+        true,
+        Some(4),
+        &Job {
+            pid: 9,
+            start: Some(4)
+        }
+    ));
+    assert!(!same_process(
+        true,
+        Some(5),
+        &Job {
+            pid: 9,
+            start: Some(4)
+        }
+    ));
+}
+
+fn git_in(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}: {out:?}");
+}
+
+#[test]
+fn a_lane_branch_with_uncommitted_work_is_not_merged_but_a_clean_one_is() {
+    let tree = tempfile::tempdir().unwrap();
+    let at = tree.path();
+    git_in(at, &["init", "-q"]);
+    std::fs::write(at.join("a"), "1").unwrap();
+    git_in(at, &["add", "."]);
+    git_in(at, &["commit", "-q", "-m", "one"]);
+    git_in(at, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git_in(at, &["checkout", "-q", "-b", "agent/foo"]);
+    assert!(GitMerged.merged(at, "agent/foo"));
+    std::fs::write(at.join("a"), "2").unwrap();
+    assert!(!GitMerged.merged(at, "agent/foo"));
+    git_in(at, &["checkout", "-q", "--", "a"]);
+    std::fs::write(at.join("new"), "x").unwrap();
+    assert!(!GitMerged.merged(at, "agent/foo"));
+}
+
+#[test]
 fn a_folder_that_is_not_a_cargo_project_records_nothing() {
     let rig = rig();
     let plain = rig.trees.path().join("plain");

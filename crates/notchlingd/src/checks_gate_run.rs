@@ -208,6 +208,7 @@ impl ChecksOps {
         project: &str,
         tree: Option<String>,
         warm: bool,
+        session: Option<&str>,
     ) -> Option<Done> {
         if runs.len() >= MAX_RUNS {
             return None;
@@ -216,6 +217,7 @@ impl ChecksOps {
         let done: Done = Arc::new((Mutex::new(None), Condvar::new(), AtomicBool::new(false)));
         let probe = self.gate.busy.get().cloned();
         let cancel = Arc::new(AtomicBool::new(false));
+        let session = session.map(str::to_string);
         let args = json!({"path": project, "set": GATE_SET});
         let (filled, stop) = (done.clone(), cancel.clone());
         std::thread::Builder::new()
@@ -226,7 +228,13 @@ impl ChecksOps {
                         filled.2.store(probe(), Ordering::SeqCst);
                     }
                 };
-                let result = me.run_op_until(&args, &|| stop.load(Ordering::SeqCst), &watch, warm);
+                let result = me.run_op_until(
+                    &args,
+                    &|| stop.load(Ordering::SeqCst),
+                    &watch,
+                    warm,
+                    session.as_deref(),
+                );
                 let (slot, signal, _) = &*filled;
                 *lock(slot) = Some(result);
                 signal.notify_all();
@@ -273,7 +281,13 @@ impl ChecksOps {
         }
     }
 
-    pub(crate) fn gate_run(&self, project: &str, tree: Option<String>, wait: Duration) -> Waited {
+    pub(crate) fn gate_run(
+        &self,
+        project: &str,
+        tree: Option<String>,
+        wait: Duration,
+        session: Option<&str>,
+    ) -> Waited {
         let started = Instant::now();
         loop {
             let (done, discard) = {
@@ -290,10 +304,12 @@ impl ChecksOps {
                         }
                         (running.done.clone(), discard)
                     }
-                    None => match self.start_run(&mut runs, project, tree.clone(), false) {
-                        Some(done) => (done, false),
-                        None => return Waited::Busy,
-                    },
+                    None => {
+                        match self.start_run(&mut runs, project, tree.clone(), false, session) {
+                            Some(done) => (done, false),
+                            None => return Waited::Busy,
+                        }
+                    }
                 }
             };
             let Some(result) = wait_on(&done, wait.saturating_sub(started.elapsed())) else {

@@ -216,7 +216,10 @@ fn the_overview_lists_the_biggest_first_and_says_whether_anything_can_go() {
     ));
     let (top, can) = r.cleaner.overview(1);
     assert_eq!(top.len(), 1);
-    assert!(top[0].record.target.ends_with("/b"));
+    assert_eq!(
+        std::path::Path::new(&top[0].record.target).file_name(),
+        Some(std::ffi::OsStr::new("b"))
+    );
     assert!(can);
 }
 

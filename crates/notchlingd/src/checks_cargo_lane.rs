@@ -14,7 +14,6 @@ pub type Limit = Arc<dyn Fn() -> usize + Send + Sync>;
 pub type Alive = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 const MAX_SCRIPT_READ: u64 = 262_144;
-const MAX_SESSIONS: usize = 512;
 
 fn script_heavy(root: &Path, relative: &str) -> bool {
     let path = root.join(relative);
@@ -46,14 +45,6 @@ impl ChecksOps {
         self.gate.limit.get().map_or(DEFAULT_JOBS, |limit| limit())
     }
 
-    pub(crate) fn note_session(&self, project: &str, session: &str) {
-        let mut sessions = self.gate.sessions.lock().unwrap_or_else(|e| e.into_inner());
-        if sessions.len() >= MAX_SESSIONS && !sessions.contains_key(project) {
-            sessions.clear();
-        }
-        sessions.insert(project.to_string(), session.to_string());
-    }
-
     pub(crate) fn heavy_set(&self, set: &ResolvedSet, root: &Path) -> bool {
         set.steps.iter().any(|step| heavy_step(&step.run))
             || set.scripts.keys().any(|path| script_heavy(root, path))
@@ -64,21 +55,15 @@ impl ChecksOps {
         project: &str,
         root: &Path,
         cancel: &dyn Fn() -> bool,
+        session: Option<&str>,
     ) -> Result<Permit<'_>, ApiError> {
-        let session = self
-            .gate
-            .sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(project)
-            .cloned();
         let alive = self.gate.alive.get().cloned();
         let checked: Cell<Option<(Instant, bool)>> = Cell::new(None);
         let wanted = || {
             if cancel() || !root.is_dir() {
                 return false;
             }
-            let (Some(session), Some(alive)) = (&session, &alive) else {
+            let (Some(session), Some(alive)) = (session, &alive) else {
                 return true;
             };
             match checked.get() {
