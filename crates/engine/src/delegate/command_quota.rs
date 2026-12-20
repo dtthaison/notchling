@@ -445,7 +445,7 @@ fn other_tool(
     }
     let role = if options.write { "code" } else { "review" };
     let roles = Roles::load(deps.catalog_file.as_deref());
-    let found = role_models::find(role, &roles, deps);
+    let found = role_models::find_elsewhere(role, &roles, deps, options.tool);
     if found.error.is_some() {
         return None;
     }

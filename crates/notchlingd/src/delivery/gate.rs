@@ -51,7 +51,10 @@ impl GateSweep {
 
     pub fn pass(&self, repo: &Repo) -> Pass {
         let project = repo.full();
-        let turn = lock(&self.passing).entry(project.clone()).or_default().clone();
+        let turn = lock(&self.passing)
+            .entry(project.clone())
+            .or_default()
+            .clone();
         let _turn = lock(&turn);
         let at = self.train.now();
         let (config, text) = match self.train.config_text(repo) {

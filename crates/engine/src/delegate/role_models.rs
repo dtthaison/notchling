@@ -668,10 +668,20 @@ fn profile_steps(role: &str, deps: &Deps) -> Vec<(Tool, String, String)> {
 }
 
 pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
-    find_with(role, roles, deps, false)
+    find_with(role, roles, deps, false, None)
 }
 
-fn find_with(role: &str, roles: &Roles, deps: &Deps, with_agent: bool) -> Found {
+pub fn find_elsewhere(role: &str, roles: &Roles, deps: &Deps, away_from: Tool) -> Found {
+    find_with(role, roles, deps, false, Some(away_from))
+}
+
+fn find_with(
+    role: &str,
+    roles: &Roles,
+    deps: &Deps,
+    with_agent: bool,
+    away_from: Option<Tool>,
+) -> Found {
     let role = role.to_lowercase();
     let mut found = Found {
         picks: Vec::new(),
@@ -685,7 +695,10 @@ fn find_with(role: &str, roles: &Roles, deps: &Deps, with_agent: bool) -> Found 
     let mut seats = 0;
     let mut short = false;
     let mut lives = Lives {
-        off: switches::off_tools(deps),
+        off: switches::off_tools(deps)
+            .into_iter()
+            .chain(away_from)
+            .collect(),
         ..Lives::default()
     };
     let mut taken = Taken { picks: Vec::new() };
@@ -707,7 +720,8 @@ fn find_with(role: &str, roles: &Roles, deps: &Deps, with_agent: bool) -> Found 
                 .push((cand.tool.raw().to_string(), cand.model, cand.effort));
             found.notes.extend(notes);
         }
-    } else {
+    }
+    if found.picks.is_empty() {
         for tool in [Tool::Codex, Tool::Agy] {
             let tool_roles = roles.tool(catalog_name(tool));
             let picks = tool_roles.picks_for(&role);
@@ -764,9 +778,13 @@ fn find_with(role: &str, roles: &Roles, deps: &Deps, with_agent: bool) -> Found 
         found.notes.clear();
         found.error = Some(format!("no model for {role}; run delegate-models"));
     }
-    found
-        .notes
-        .extend(lives.off.iter().map(|tool| switches::note(*tool)));
+    found.notes.extend(
+        lives
+            .off
+            .iter()
+            .filter(|tool| Some(**tool) != away_from)
+            .map(|tool| switches::note(*tool)),
+    );
     if let Err(gone) = agent {
         found.notes.push(gone);
     }
@@ -798,7 +816,7 @@ fn pick_line(tool: &str, model: &str, effort: &str, account: Option<&str>) -> St
 }
 
 pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut dyn Write) -> i32 {
-    let found = find_with(role, roles, deps, true);
+    let found = find_with(role, roles, deps, true, None);
     let code = i32::from(found.error.is_some());
     if json {
         let mut v = json!({

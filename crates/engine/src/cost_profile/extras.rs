@@ -12,8 +12,7 @@ const STRUCTURE: [&str; 5] = [
 
 fn is_ours(line: &str) -> bool {
     let line = line.trim();
-    STRUCTURE.iter().any(|s| line.starts_with(s))
-        || (line.starts_with('|') && line.ends_with('|'))
+    STRUCTURE.iter().any(|s| line.starts_with(s)) || (line.starts_with('|') && line.ends_with('|'))
 }
 
 pub fn extra_lines(text: &str, profile: &Profile, regenerated: &str) -> Vec<String> {

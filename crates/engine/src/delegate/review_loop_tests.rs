@@ -166,10 +166,7 @@ fn each_re_review_covers_only_the_fix_since_the_state_that_was_reviewed() {
 fn every_gate_is_told_the_model_that_wrote_the_code() {
     let mut fake = Fake::new(vec![changes("gemini-4-carbon", "one"), Some(Ended::Green)]);
     fake.run(3, Some("claude-opus-5-5"));
-    assert!(fake
-        .asks
-        .iter()
-        .all(|a| a.not_by == ["claude-opus-5-5"]));
+    assert!(fake.asks.iter().all(|a| a.not_by == ["claude-opus-5-5"]));
 }
 
 #[test]
@@ -331,7 +328,10 @@ fn the_escalated_model_is_kept_from_reviewing_its_own_fix() {
     let looped = fake.run(3, Some("claude-opus-5-5"));
     assert_eq!(
         fake.asks[4].not_by,
-        ["claude-opus-5-5".to_string(), "claude-fable-5-2".to_string()]
+        [
+            "claude-opus-5-5".to_string(),
+            "claude-fable-5-2".to_string()
+        ]
     );
     assert!(matches!(looped.ended, Some(Ended::Skipped(_))));
     assert!(looped.note.is_none() || looped.note.unwrap().needs_person);
