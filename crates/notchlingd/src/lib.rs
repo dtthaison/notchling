@@ -133,8 +133,9 @@ pub use outbox_modules::*;
 #[path = "outputs/modules.rs"]
 mod outputs_modules;
 pub use outputs_modules::*;
-pub mod pages_cli;
-pub mod pages_ops;
+#[path = "pages/modules.rs"]
+mod pages_modules;
+pub use pages_modules::*;
 pub mod phase8_cli;
 pub mod postmen_wiring;
 mod presence;
@@ -268,12 +269,6 @@ mod mine_cli_tests;
 mod models_ops_tests;
 #[cfg(test)]
 mod organizations_ops_tests;
-#[cfg(test)]
-mod pages_ops_corpora_tests;
-#[cfg(test)]
-mod pages_ops_facets_tests;
-#[cfg(test)]
-mod pages_ops_tests;
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod process_facts_tests;
 #[cfg(test)]

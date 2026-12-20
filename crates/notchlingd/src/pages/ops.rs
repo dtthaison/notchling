@@ -491,7 +491,7 @@ fn find_of(lib: &PageLibrary, entries: &[PageEntry], masked: bool) -> Value {
     json!({"pages": pages, "truncated": truncated})
 }
 
-#[path = "pages_ops_facets.rs"]
+#[path = "ops_facets.rs"]
 mod facets;
-#[path = "search_query.rs"]
+#[path = "../search_query.rs"]
 mod search_query;
