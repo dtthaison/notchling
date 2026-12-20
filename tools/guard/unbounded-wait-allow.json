@@ -117,32 +117,32 @@
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_inbox.rs",
+   "path": "crates/notchlingd/src/cluster/inbox.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_move_run.rs",
+   "path": "crates/notchlingd/src/cluster/move_run.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_node.rs",
+   "path": "crates/notchlingd/src/cluster/node.rs",
    "text": "let _ = thread.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_promote.rs",
+   "path": "crates/notchlingd/src/cluster/promote.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_relay.rs",
+   "path": "crates/notchlingd/src/cluster/relay.rs",
    "text": ".wait(state)",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/cluster_workspace.rs",
+   "path": "crates/notchlingd/src/cluster/workspace.rs",
    "text": "held = self.wake.wait(held).unwrap_or_else(|e| e.into_inner());",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },

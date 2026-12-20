@@ -43,70 +43,9 @@ pub mod claude_mcp_cli;
 pub mod claude_mcp_ops;
 pub mod cli;
 pub mod clients;
-pub mod cluster_admin_cli;
-pub mod cluster_asks;
-pub mod cluster_asks_live;
-pub mod cluster_blobs;
-pub mod cluster_cli;
-pub mod cluster_dispatch;
-pub mod cluster_dispatch_delegate;
-mod cluster_driver;
-pub mod cluster_failover_setting;
-pub mod cluster_fence;
-pub mod cluster_fence_feed;
-pub mod cluster_fence_keeper;
-pub mod cluster_forward;
-pub mod cluster_host_facts;
-pub mod cluster_inbox;
-pub mod cluster_inbox_follow;
-#[cfg(test)]
-pub(crate) mod cluster_inbox_testkit;
-pub mod cluster_invite;
-pub mod cluster_join;
-pub mod cluster_logins;
-pub mod cluster_logins_jobs;
-pub mod cluster_logins_notes;
-pub mod cluster_logins_probe;
-pub mod cluster_logins_run;
-pub mod cluster_logins_send;
-pub mod cluster_main;
-pub mod cluster_mirror;
-pub mod cluster_move;
-pub mod cluster_move_calls;
-pub mod cluster_move_promote;
-pub mod cluster_move_run;
-pub mod cluster_move_snaps;
-pub mod cluster_node;
-pub mod cluster_ops;
-pub mod cluster_outbox;
-pub mod cluster_promote;
-mod cluster_promote_acts;
-mod cluster_promote_facts;
-pub mod cluster_promote_items;
-pub mod cluster_promote_watch;
-pub mod cluster_prompts;
-mod cluster_prompts_book;
-mod cluster_prompts_clean;
-pub mod cluster_publisher;
-pub mod cluster_reach;
-pub mod cluster_redact;
-pub mod cluster_relay;
-pub mod cluster_relay_wiring;
-pub mod cluster_returns;
-mod cluster_returns_aside;
-mod cluster_returns_claim;
-mod cluster_returns_items;
-mod cluster_returns_step;
-mod cluster_returns_touch;
-pub mod cluster_returns_waiting;
-mod cluster_returns_wire;
-pub mod cluster_sessions;
-pub mod cluster_switches;
-pub mod cluster_tail_mask;
-pub mod cluster_versions;
-pub mod cluster_wiring;
-pub mod cluster_workspace;
-pub mod cluster_workspace_send;
+#[path = "cluster/modules.rs"]
+mod cluster_modules;
+pub use cluster_modules::*;
 pub mod codex_children;
 pub mod codex_fence;
 pub mod codex_ops;
@@ -405,68 +344,6 @@ mod chat_cli_tests;
 mod chat_ops_tests;
 #[cfg(test)]
 mod chrome_ops_tests;
-#[cfg(all(test, unix))]
-mod cluster_fence_keeper_kit;
-#[cfg(all(test, unix))]
-mod cluster_fence_keeper_stop_tests;
-#[cfg(all(test, unix))]
-mod cluster_fence_keeper_tests;
-#[cfg(test)]
-mod cluster_fence_stale_tests;
-#[cfg(test)]
-mod cluster_fence_tests;
-#[cfg(all(test, unix))]
-mod cluster_fence_turn_tests;
-#[cfg(test)]
-mod cluster_fence_write_tests;
-#[cfg(all(test, unix))]
-mod cluster_move_fence_fail_tests;
-#[cfg(all(test, unix))]
-mod cluster_move_fence_tests;
-#[cfg(all(test, unix))]
-mod cluster_move_fix2_tests;
-#[cfg(all(test, unix))]
-mod cluster_move_fix_tests;
-#[cfg(all(test, unix))]
-mod cluster_move_tests;
-#[cfg(test)]
-mod cluster_node_tools_tests;
-#[cfg(all(test, unix))]
-mod cluster_promote_codex_tests;
-#[cfg(all(test, unix))]
-pub(crate) mod cluster_promote_kit;
-#[cfg(all(test, unix))]
-mod cluster_promote_ops_tests;
-#[cfg(test)]
-mod cluster_promote_reach_tests;
-#[cfg(all(test, unix))]
-mod cluster_promote_tests;
-#[cfg(all(test, unix))]
-mod cluster_promote_watch_tests;
-#[cfg(test)]
-mod cluster_reach_tests;
-#[cfg(test)]
-mod cluster_redact_tests;
-#[cfg(test)]
-mod cluster_relay_testkit;
-#[cfg(all(test, unix))]
-mod cluster_returns_claim_tests;
-#[cfg(all(test, unix))]
-pub(crate) mod cluster_returns_kit;
-#[cfg(all(test, unix))]
-mod cluster_returns_ops_tests;
-#[cfg(all(test, unix))]
-mod cluster_returns_step_tests;
-#[cfg(all(test, unix))]
-mod cluster_returns_tests;
-#[cfg(all(test, unix))]
-mod cluster_returns_touch_tests;
-#[cfg(all(test, unix))]
-mod cluster_returns_waiting_tests;
-#[cfg(test)]
-mod cluster_testkit;
-#[cfg(test)]
-mod cluster_workspace_testkit;
 #[cfg(test)]
 mod codex_children_tests;
 #[cfg(test)]
