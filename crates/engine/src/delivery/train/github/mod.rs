@@ -6,6 +6,8 @@ mod quarantine;
 mod refs;
 mod runs;
 
+pub use gate::gate_app;
+
 #[cfg(test)]
 mod fake;
 #[cfg(test)]

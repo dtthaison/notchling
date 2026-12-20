@@ -35,6 +35,7 @@ pub struct GateSweep {
     gates: Arc<dyn Gates>,
     board: Arc<Board>,
     memos: Mutex<BTreeMap<String, Memo>>,
+    passing: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
 }
 
 impl GateSweep {
@@ -44,15 +45,21 @@ impl GateSweep {
             gates,
             board,
             memos: Mutex::new(BTreeMap::new()),
+            passing: Mutex::new(BTreeMap::new()),
         }
     }
 
     pub fn pass(&self, repo: &Repo) -> Pass {
         let project = repo.full();
+        let turn = lock(&self.passing).entry(project.clone()).or_default().clone();
+        let _turn = lock(&turn);
         let at = self.train.now();
         let (config, text) = match self.train.config_text(repo) {
             Ok(found) => found,
-            Err(error) => return Pass::failed(&project, at, error),
+            Err(error) => {
+                self.train.unpin_gate(&project);
+                return Pass::failed(&project, at, error);
+            }
         };
         let mut memo = lock(&self.memos).remove(&project).unwrap_or_default();
         let policy = self.train.gate_policy(repo, &config);

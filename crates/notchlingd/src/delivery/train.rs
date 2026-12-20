@@ -7,6 +7,7 @@ use notchling_engine::delivery::shadow;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::{judge, Checks};
 use notchling_engine::delivery::train::gates::Policy;
+use notchling_engine::delivery::train::github::gate_app;
 use notchling_engine::delivery::train::history;
 use notchling_engine::delivery::train::host::{Built, Host, Moved, Reran};
 use notchling_engine::delivery::train::machine::{
@@ -209,7 +210,7 @@ impl Train {
 
     pub fn gate_policy(&self, repo: &Repo, config: &Config) -> Policy {
         let project = repo.full();
-        if config.delivery_app_id.is_some() {
+        if gate_app(config).is_some() {
             self.pin_gate(&project);
         } else {
             self.unpin_gate(&project);

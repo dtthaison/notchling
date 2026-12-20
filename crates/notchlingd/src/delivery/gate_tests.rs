@@ -288,3 +288,51 @@ fn status_is_an_agent_read_and_names_only_projects_it_knows() {
         .expect("other");
     assert_eq!(other["projects"], json!([]));
 }
+
+#[test]
+fn an_app_id_that_is_zero_or_too_large_does_not_pin_the_gate() {
+    let s = setup("gate-pin-bad-id", "docs/a.md");
+    s.rig.train.switch().set(true);
+    let repo = Repo::parse("octo/hello").expect("repo");
+    for bad in ["0", "000", "99999999999999999999"] {
+        let mut value: Value = serde_json::from_str(&config_text_at(3, 1)).expect("json");
+        value["deliveryAppId"] = json!(bad);
+        value["deliveryAppKey"] = json!("notchling-agents");
+        *s.rig.source.config.lock().expect("lock") = Some(value.to_string());
+        s.rig.train.pin_gate("octo/hello");
+        s.sweep.pass(&repo);
+        assert!(!s.rig.train.gate_pinned("octo/hello"), "{bad}");
+    }
+}
+
+#[test]
+fn a_broken_config_clears_the_pin() {
+    let s = setup("gate-pin-broken", "docs/a.md");
+    s.rig.train.switch().set(true);
+    let repo = Repo::parse("octo/hello").expect("repo");
+    *s.rig.source.config.lock().expect("lock") = Some(with_app(&config_text_at(3, 1)));
+    s.sweep.pass(&repo);
+    assert!(s.rig.train.gate_pinned("octo/hello"));
+    *s.rig.source.config.lock().expect("lock") = Some("not json".to_string());
+    let pass = s.sweep.pass(&repo);
+    assert!(pass.error.is_some());
+    assert!(!s.rig.train.gate_pinned("octo/hello"));
+}
+
+#[test]
+fn passes_over_one_project_run_one_at_a_time() {
+    let s = Arc::new(setup("gate-one-lock", "docs/a.md"));
+    s.rig.train.switch().set(true);
+    let repo = Repo::parse("octo/hello").expect("repo");
+    let runs: Vec<_> = (0..4)
+        .map(|_| {
+            let s = s.clone();
+            let repo = repo.clone();
+            std::thread::spawn(move || s.sweep.pass(&repo))
+        })
+        .collect();
+    for run in runs {
+        run.join().expect("pass");
+    }
+    assert_eq!(s.gates.with(|g| g.posts.len()), 2);
+}

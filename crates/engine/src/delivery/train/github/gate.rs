@@ -134,7 +134,7 @@ fn fingerprint(api: &Api<'_>, commit: &str) -> Result<Option<Fingerprint>, HostE
     Ok(Some(out))
 }
 
-fn gate_app(config: &Config) -> Option<u64> {
+pub fn gate_app(config: &Config) -> Option<u64> {
     let id: u64 = config.delivery_app_id.as_deref()?.trim().parse().ok()?;
     (id > 0).then_some(id)
 }
