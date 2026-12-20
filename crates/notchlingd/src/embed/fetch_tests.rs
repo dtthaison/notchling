@@ -806,5 +806,5 @@ fn remove_never_follows_a_linked_model_folder() {
     assert_eq!(std::fs::read(outside.join("keep.txt")).unwrap(), b"keep");
 }
 
-#[path = "embed_fetch_race_tests.rs"]
+#[path = "fetch_race_tests.rs"]
 mod race_tests;

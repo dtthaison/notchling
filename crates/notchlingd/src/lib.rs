@@ -75,12 +75,9 @@ mod delivery_modules;
 pub use delivery_modules::*;
 pub mod diagnostics;
 pub mod disk;
-pub mod embed_asks;
-pub mod embed_fetch;
-mod embed_jobs;
-pub mod embed_ops;
-pub mod embed_paths;
-mod embed_scope;
+#[path = "embed/modules.rs"]
+mod embed_modules;
+pub use embed_modules::*;
 pub mod every_session;
 pub mod file_asks;
 pub mod file_cli;
@@ -291,14 +288,6 @@ mod chat_cli_tests;
 mod chat_ops_tests;
 #[cfg(test)]
 mod chrome_ops_tests;
-#[cfg(test)]
-mod embed_fetch_tests;
-#[cfg(test)]
-mod embed_jobs_tests;
-#[cfg(test)]
-mod embed_ops_tests;
-#[cfg(test)]
-mod embed_scope_tests;
 #[cfg(test)]
 mod event_assert;
 #[cfg(test)]

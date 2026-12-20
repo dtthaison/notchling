@@ -559,5 +559,5 @@ impl ModelAsks {
 }
 
 #[cfg(test)]
-#[path = "embed_asks_tests.rs"]
+#[path = "asks_tests.rs"]
 mod tests;

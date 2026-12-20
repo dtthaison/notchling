@@ -994,5 +994,5 @@ impl EmbedOps {
     }
 }
 
-#[path = "embed_recall.rs"]
+#[path = "recall.rs"]
 mod recall;

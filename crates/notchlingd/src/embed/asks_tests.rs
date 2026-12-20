@@ -518,5 +518,5 @@ fn an_unverified_shell_is_refused_where_it_would_act() {
     assert!(r.cancels.lock().unwrap().is_empty());
 }
 
-#[path = "embed_asks_review_tests.rs"]
+#[path = "asks_review_tests.rs"]
 mod review;

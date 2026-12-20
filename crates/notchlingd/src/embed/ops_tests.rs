@@ -492,5 +492,5 @@ fn a_wake_ends_the_rest_between_batches() {
     assert!(rig.ops.rest(since, Duration::from_secs(30)));
 }
 
-#[path = "embed_ops_race_tests.rs"]
+#[path = "ops_race_tests.rs"]
 mod race_tests;
