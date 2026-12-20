@@ -957,7 +957,7 @@ mod limits_tests;
 #[path = "reads_limits_issue_546_tests.rs"]
 mod limits_issue_546_tests;
 
-#[path = "limits_recheck_tests.rs"]
+#[path = "limits/recheck_tests.rs"]
 mod recheck_tests;
 
 #[test]

@@ -580,8 +580,8 @@ impl StoppedJobs for SessionJobs {
 }
 
 #[cfg(test)]
-#[path = "limits_renew_tests.rs"]
+#[path = "renew_tests.rs"]
 mod renew_tests;
 #[cfg(test)]
-#[path = "limits_sources_tests.rs"]
+#[path = "sources_tests.rs"]
 mod tests;

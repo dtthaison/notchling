@@ -111,9 +111,9 @@ pub mod late_emit;
 pub mod late_reply;
 pub mod launch_spawn;
 pub mod layout;
-pub mod limits_ops;
-pub mod limits_sources;
-pub mod limits_usage;
+#[path = "limits/modules.rs"]
+mod limits_modules;
+pub use limits_modules::*;
 pub mod log_activity;
 pub mod log_audit;
 mod log_audit_key;
@@ -281,10 +281,6 @@ mod every_session_notchling_tests;
 mod every_session_tests;
 #[cfg(all(test, unix))]
 mod fd_testkit;
-#[cfg(test)]
-mod limits_inbox_tests;
-#[cfg(test)]
-mod limits_ops_tests;
 #[cfg(test)]
 mod log_activity_tests;
 #[cfg(test)]

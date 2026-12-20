@@ -118,5 +118,5 @@ impl ClaudeUsage {
 }
 
 #[cfg(test)]
-#[path = "limits_usage_tests.rs"]
+#[path = "usage_tests.rs"]
 mod tests;
