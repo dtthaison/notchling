@@ -1,5 +1,5 @@
+use super::autonomy::{Condition, Conditions};
 use super::config::Config;
-use super::earned::Hold;
 use super::evidence::{app_change, judge, missing, repo_blockers, wired, Blocker, Facts, Item};
 use super::tier::Tier;
 
@@ -22,19 +22,20 @@ fn complete() -> Facts {
 fn ready() -> Config {
     let mut config = Config::defaults();
     config.phase = 3;
-    config.delivery_app_id = Some("42".into());
-    config.delivery_app_key = Some("delivery-key".into());
     config
 }
 
-fn hold(tier: Tier) -> Hold {
-    Hold {
-        tier,
-        pull: Some(7),
-        at: 1,
-        by: "train".into(),
-    }
-}
+const MET: Conditions = Conditions {
+    gate_pinned: true,
+    merge_switch_on: true,
+    shadow_compared: true,
+};
+
+const NONE: Conditions = Conditions {
+    gate_pinned: false,
+    merge_switch_on: false,
+    shadow_compared: false,
+};
 
 #[test]
 fn a_complete_pack_misses_nothing() {
@@ -116,26 +117,47 @@ fn app_changes_are_shipped_code_not_tests_or_docs() {
 }
 
 #[test]
-fn the_repo_needs_phase_three_and_the_delivery_app() {
-    let config = Config::defaults();
-    assert_eq!(repo_blockers(&config), vec![Blocker::Phase, Blocker::NoApp]);
+fn the_repo_needs_phase_three_and_every_condition_of_point_five() {
+    assert_eq!(
+        repo_blockers(&Config::defaults(), &NONE),
+        vec![
+            Blocker::Phase,
+            Blocker::Condition(Condition::GatePinned),
+            Blocker::Condition(Condition::MergeSwitchOn),
+            Blocker::Condition(Condition::ShadowCompared),
+        ]
+    );
+    assert!(repo_blockers(&ready(), &MET).is_empty());
+    let shadow_only = Conditions {
+        shadow_compared: false,
+        ..MET
+    };
+    assert_eq!(
+        repo_blockers(&ready(), &shadow_only),
+        vec![Blocker::Condition(Condition::ShadowCompared)]
+    );
+}
+
+#[test]
+fn the_delivery_app_fields_no_longer_decide_anything() {
     let mut config = ready();
-    assert!(repo_blockers(&config).is_empty());
-    config.delivery_app_id = None;
-    config.delivery_app_key = None;
-    assert_eq!(repo_blockers(&config), vec![Blocker::NoApp]);
+    assert!(repo_blockers(&config, &MET).is_empty());
+    config.delivery_app_id = Some("42".into());
+    config.delivery_app_key = Some("delivery-key".into());
+    assert!(repo_blockers(&config, &MET).is_empty());
+    assert_eq!(repo_blockers(&config, &NONE).len(), 3);
 }
 
 #[test]
 fn t0_and_t1_merge_alone_only_with_a_complete_pack() {
     let config = ready();
     for tier in [Tier::T0, Tier::T1] {
-        let verdict = judge(&config, tier, &complete(), &[]);
+        let verdict = judge(&config, &MET, tier, &complete());
         assert!(verdict.alone, "{tier:?}");
         assert!(verdict.blockers.is_empty());
         let mut facts = complete();
         facts.auto_revert = false;
-        let verdict = judge(&config, tier, &facts, &[]);
+        let verdict = judge(&config, &MET, tier, &facts);
         assert!(!verdict.alone);
         assert_eq!(verdict.missing, vec![Item::AutoRevert]);
         assert_eq!(verdict.blockers, vec![Blocker::Evidence]);
@@ -144,29 +166,18 @@ fn t0_and_t1_merge_alone_only_with_a_complete_pack() {
 
 #[test]
 fn t2_always_waits() {
-    let verdict = judge(&ready(), Tier::T2, &complete(), &[]);
+    let verdict = judge(&ready(), &MET, Tier::T2, &complete());
     assert!(!verdict.alone);
-    assert!(verdict.blockers.contains(&Blocker::AlwaysPerson));
+    assert_eq!(verdict.blockers, vec![Blocker::AlwaysPerson]);
 }
 
 #[test]
-fn a_reverted_tier_needs_a_person_and_the_other_does_not() {
-    let config = ready();
-    let holds = [hold(Tier::T1)];
-    let t1 = judge(&config, Tier::T1, &complete(), &holds);
-    assert!(!t1.alone);
-    assert_eq!(t1.blockers, vec![Blocker::NeedsPerson]);
-    assert!(judge(&config, Tier::T0, &complete(), &holds).alone);
-}
-
-#[test]
-fn without_the_app_nothing_merges_alone() {
-    let mut config = ready();
-    config.delivery_app_id = None;
-    config.delivery_app_key = None;
-    let verdict = judge(&config, Tier::T0, &complete(), &[]);
-    assert!(!verdict.alone);
-    assert_eq!(verdict.blockers, vec![Blocker::NoApp]);
+fn a_missing_condition_stops_every_tier() {
+    for tier in [Tier::T0, Tier::T1] {
+        let verdict = judge(&ready(), &NONE, tier, &complete());
+        assert!(!verdict.alone);
+        assert_eq!(verdict.blockers.len(), 3);
+    }
 }
 
 #[test]
@@ -196,13 +207,10 @@ fn every_item_and_blocker_has_words() {
         assert!(!item.title().is_empty());
         assert!(!item.key().is_empty());
     }
-    for blocker in [
-        Blocker::Phase,
-        Blocker::NoApp,
-        Blocker::AlwaysPerson,
-        Blocker::NeedsPerson,
-        Blocker::Evidence,
-    ] {
+    let mut blockers = vec![Blocker::Phase, Blocker::AlwaysPerson, Blocker::Evidence];
+    blockers.extend(Condition::ALL.into_iter().map(Blocker::Condition));
+    for blocker in blockers {
         assert!(!blocker.title().is_empty());
+        assert!(!blocker.key().is_empty());
     }
 }

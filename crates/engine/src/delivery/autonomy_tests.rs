@@ -1,6 +1,6 @@
 use super::autonomy::{
-    direction, effective, from_config, history, local, local_level, repo_level, set_local,
-    Direction, Level, SetError, KEEP,
+    direction, effective, from_config, history, local, local_level, one_down, repo_level,
+    set_local, Condition, Conditions, Direction, Level, SetError, KEEP,
 };
 use super::config::Config;
 use crate::sessions::testutil::TempDir;
@@ -24,11 +24,15 @@ fn direction_tells_a_raise_from_a_lowering() {
     assert_eq!(direction(Level::Tiered, Level::Tiered), Direction::Same);
 }
 
+const MET: Conditions = Conditions {
+    gate_pinned: true,
+    merge_switch_on: true,
+    shadow_compared: true,
+};
+
 #[test]
 fn the_file_gives_tiered_only_at_phase_three() {
     let mut config = Config::defaults();
-    config.delivery_app_id = Some("123".into());
-    config.delivery_app_key = Some("delivery-key".into());
     for (phase, want) in [
         (0, Level::Ask),
         (1, Level::Ask),
@@ -36,19 +40,42 @@ fn the_file_gives_tiered_only_at_phase_three() {
         (3, Level::Tiered),
     ] {
         config.phase = phase;
-        assert_eq!(from_config(&config), want, "phase {phase}");
+        assert_eq!(from_config(&config, &MET), want, "phase {phase}");
     }
 }
 
 #[test]
-fn the_file_gives_ask_while_the_delivery_app_is_missing() {
+fn the_file_gives_ask_until_every_condition_of_point_five_is_met() {
     let mut config = Config::defaults();
     config.phase = 3;
-    assert_eq!(config.delivery_app_id, None);
-    assert_eq!(from_config(&config), Level::Ask);
-    assert_eq!(repo_level(3, false), Level::Ask);
-    assert_eq!(repo_level(3, true), Level::Tiered);
-    assert_eq!(repo_level(2, true), Level::Ask);
+    config.delivery_app_id = Some("123".into());
+    assert_eq!(from_config(&config, &Conditions::default()), Level::Ask);
+    assert_eq!(
+        Conditions::default().missing(),
+        Condition::ALL.to_vec(),
+        "nothing is met until it is built"
+    );
+    for condition in Condition::ALL {
+        let mut one_short = MET;
+        match condition {
+            Condition::GatePinned => one_short.gate_pinned = false,
+            Condition::MergeSwitchOn => one_short.merge_switch_on = false,
+            Condition::ShadowCompared => one_short.shadow_compared = false,
+        }
+        assert_eq!(one_short.missing(), vec![condition]);
+        assert_eq!(repo_level(3, &one_short), Level::Ask, "{condition:?}");
+        assert!(!condition.title().is_empty());
+        assert!(!condition.key().is_empty());
+    }
+    assert_eq!(repo_level(3, &MET), Level::Tiered);
+    assert_eq!(repo_level(2, &MET), Level::Ask);
+}
+
+#[test]
+fn a_revert_drops_one_level() {
+    assert_eq!(one_down(Level::Full), Level::Tiered);
+    assert_eq!(one_down(Level::Tiered), Level::Ask);
+    assert_eq!(one_down(Level::Ask), Level::Ask);
 }
 
 #[test]

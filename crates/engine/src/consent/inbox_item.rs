@@ -287,15 +287,6 @@ fn autonomy_title(row: &Consent, who: &str) -> String {
         .get("project")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if row.change.get("action").and_then(Value::as_str) == Some("reset") {
-        let tiers: Vec<&str> = row
-            .change
-            .get("tiers")
-            .and_then(Value::as_array)
-            .map(|list| list.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
-        return notchling_locale::consent::autonomy_reset_title(who, project, &tiers.join(", "));
-    }
     let level = row
         .change
         .get("to")

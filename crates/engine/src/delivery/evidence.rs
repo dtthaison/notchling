@@ -1,6 +1,5 @@
-use super::autonomy::TIERED_PHASE;
+use super::autonomy::{Condition, Conditions, TIERED_PHASE};
 use super::config::Config;
-use super::earned::Hold;
 use super::tier::Tier;
 use serde::{Deserialize, Serialize};
 
@@ -116,33 +115,38 @@ pub fn app_change<S: AsRef<str>>(paths: &[S]) -> bool {
 #[serde(rename_all = "camelCase")]
 pub enum Blocker {
     Phase,
-    NoApp,
+    Condition(Condition),
     AlwaysPerson,
-    NeedsPerson,
     Evidence,
 }
 
 impl Blocker {
+    pub fn key(self) -> &'static str {
+        match self {
+            Blocker::Phase => "phase",
+            Blocker::Condition(condition) => condition.key(),
+            Blocker::AlwaysPerson => "alwaysPerson",
+            Blocker::Evidence => "evidence",
+        }
+    }
+
     pub fn title(self) -> &'static str {
         use notchling_locale::settings as words;
         match self {
             Blocker::Phase => words::evidence_blocker_phase(),
-            Blocker::NoApp => words::evidence_blocker_no_app(),
+            Blocker::Condition(condition) => condition.title(),
             Blocker::AlwaysPerson => words::evidence_blocker_t2(),
-            Blocker::NeedsPerson => words::evidence_blocker_needs_person(),
             Blocker::Evidence => words::evidence_blocker_missing(),
         }
     }
 }
 
-pub fn repo_blockers(config: &Config) -> Vec<Blocker> {
+pub fn repo_blockers(config: &Config, conditions: &Conditions) -> Vec<Blocker> {
     let mut out = Vec::new();
     if config.phase < TIERED_PHASE {
         out.push(Blocker::Phase);
     }
-    if config.delivery_app_id.is_none() {
-        out.push(Blocker::NoApp);
-    }
+    out.extend(conditions.missing().into_iter().map(Blocker::Condition));
     out
 }
 
@@ -155,14 +159,11 @@ pub struct Verdict {
     pub blockers: Vec<Blocker>,
 }
 
-pub fn judge(config: &Config, tier: Tier, facts: &Facts, holds: &[Hold]) -> Verdict {
+pub fn judge(config: &Config, conditions: &Conditions, tier: Tier, facts: &Facts) -> Verdict {
     let missing = missing(facts);
-    let mut blockers = repo_blockers(config);
+    let mut blockers = repo_blockers(config, conditions);
     if tier == Tier::T2 {
         blockers.push(Blocker::AlwaysPerson);
-    }
-    if super::earned::needs_person(holds, tier) {
-        blockers.push(Blocker::NeedsPerson);
     }
     if !missing.is_empty() {
         blockers.push(Blocker::Evidence);

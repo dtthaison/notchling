@@ -40,8 +40,9 @@ crates/app/src/accounts/** crates/notchlingd/src/accounts_* crates/notchlingd/sr
 crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
 crates/engine/src/checks/** crates/engine/src/guard/** crates/notchlingd/src/delivery_* crates/notchlingd/src/checks_*
 crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/engine/src/bots/** tools/guard/** tools/ci/**
-tools/check.sh tools/strip_comments.py
+tools/check.sh tools/strip_comments.py docs/goals.md docs/rules.md tools/flaky-tests.txt
 """)
+GOLDENS = ("**/golden/**", "**/goldens/**")
 
 DEFAULT_T2 = _words("""
 GOVERNANCE.md ARCHITECTURE.md SECURITY.md LICENSE CHANGELOG.md docs/goals.md docs/rules.md docs/decisions/**
@@ -459,6 +460,8 @@ def _change_reasons(c: Change, rules: Rules, texts: Optional[Texts]) -> List[Rea
             out.append(Reason(T2, "T2-PATH", end))
     if out:
         return out
+    if c.status != "A" and any(_any_folded(GOLDENS, end) for end in ends):
+        return [Reason(T2, "GOLDEN-REWRITE", c.path)]
     if c.binary and os.path.splitext(c.path)[1].lower() not in ASSET_EXTS:
         return [Reason(T2, "BINARY", c.path)]
     if all(_ordered(rules.t0, end) for end in ends):

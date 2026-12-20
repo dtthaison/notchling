@@ -1,7 +1,7 @@
-use notchling_engine::delivery::autonomy;
+use crate::autonomy_ops::why_values;
+use notchling_engine::delivery::autonomy::{self, Conditions, Level};
 use notchling_engine::delivery::config::Config;
-use notchling_engine::delivery::earned::{self, Hold};
-use notchling_engine::delivery::evidence::{self, Blocker, Item};
+use notchling_engine::delivery::evidence::{self, Item};
 use notchling_engine::delivery::tier::Tier;
 use notchling_locale::delivery as words;
 use serde_json::{json, Value};
@@ -10,66 +10,63 @@ fn item_value(item: Item) -> Value {
     json!({"item": item, "text": item.title()})
 }
 
-fn blocker_value(blocker: Blocker) -> Value {
-    json!({"blocker": blocker, "text": blocker.title()})
-}
-
-pub fn autonomy(config: &Config, holds: &[Hold]) -> Value {
+pub fn autonomy(config: &Config, conditions: &Conditions) -> Value {
     let tiers: Vec<Value> = [Tier::T0, Tier::T1, Tier::T2]
         .into_iter()
         .map(|tier| {
-            let verdict = evidence::judge(config, tier, &evidence::wired(config, tier), holds);
+            let verdict = evidence::judge(config, conditions, tier, &evidence::wired(config, tier));
             let have: Vec<Value> = Item::ALL
                 .into_iter()
                 .filter(|item| !verdict.missing.contains(item))
                 .map(item_value)
                 .collect();
             let missing: Vec<Value> = verdict.missing.iter().copied().map(item_value).collect();
-            let blockers: Vec<Value> = verdict
-                .blockers
-                .iter()
-                .copied()
-                .map(blocker_value)
-                .collect();
             json!({
                 "tier": tier,
                 "alone": verdict.alone,
-                "needsPerson": tier != Tier::T2 && earned::needs_person(holds, tier),
                 "have": have,
                 "missing": missing,
-                "blockers": blockers,
+                "blockers": why_values(&verdict.blockers),
             })
         })
         .collect();
-    let why: Vec<Value> = evidence::repo_blockers(config)
-        .into_iter()
-        .map(blocker_value)
-        .collect();
     json!({
         "phase": config.phase,
-        "app": config.delivery_app_id.is_some(),
-        "repoLevel": autonomy::from_config(config),
-        "repoWhy": why,
+        "conditions": conditions,
+        "repoLevel": autonomy::from_config(config, conditions),
+        "repoWhy": why_values(&evidence::repo_blockers(config, conditions)),
         "tiers": tiers,
     })
 }
 
+fn level_at(value: Option<&Value>) -> &'static str {
+    value
+        .and_then(Value::as_str)
+        .and_then(Level::parse)
+        .unwrap_or_default()
+        .title()
+}
+
 pub fn autonomy_reply(reply: &Value) -> String {
+    let change = reply.get("change").cloned().unwrap_or(Value::Null);
+    let text = |key: &str| change.get(key).and_then(Value::as_str).unwrap_or_default();
+    let pull = change
+        .get("pr")
+        .and_then(Value::as_u64)
+        .unwrap_or_default()
+        .to_string();
+    let from = level_at(change.get("from"));
+    let to = level_at(change.get("to"));
     if reply.get("dryRun").and_then(Value::as_bool) == Some(true) {
-        return words::autonomy_dry_run().to_string();
+        return words::autonomy_dry_run(from, to);
     }
-    let project = reply
-        .get("project")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let tier = reply
-        .get("tier")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    match reply.get("recorded").and_then(Value::as_bool) {
-        Some(true) => words::autonomy_recorded(tier, project),
-        Some(false) => words::autonomy_already(tier, project),
-        None => serde_json::to_string_pretty(reply).unwrap_or_default(),
+    if reply.get("recorded").and_then(Value::as_bool) != Some(true) {
+        return serde_json::to_string_pretty(reply).unwrap_or_default();
+    }
+    if change.get("from") == change.get("to") {
+        words::autonomy_already(&pull, text("project"))
+    } else {
+        words::autonomy_recorded(&pull, text("project"), from, to)
     }
 }
 
@@ -89,28 +86,18 @@ pub fn lines(row: &Value) -> Vec<String> {
     let Some(view) = row.get("autonomy").filter(|v| v.is_object()) else {
         return Vec::new();
     };
-    let level = view
-        .get("repoLevel")
-        .and_then(Value::as_str)
-        .and_then(autonomy::Level::parse)
-        .unwrap_or_default();
     let phase = view
         .get("phase")
         .and_then(Value::as_u64)
         .unwrap_or_default();
     let mut out = vec![format!(
         "  {}",
-        words::autonomy_repo(level.title(), &phase.to_string())
+        words::autonomy_repo(level_at(view.get("repoLevel")), &phase.to_string())
     )];
     let why = texts(view.get("repoWhy"));
     if !why.is_empty() {
         out.push(format!("  {}", words::autonomy_why(&why.join(" "))));
     }
-    let project = row
-        .get("project")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let mut held = false;
     for tier in view
         .get("tiers")
         .and_then(Value::as_array)
@@ -130,10 +117,6 @@ pub fn lines(row: &Value) -> Vec<String> {
                 words::autonomy_missing(&missing.join(", "))
             ));
         }
-        held |= tier.get("needsPerson").and_then(Value::as_bool) == Some(true);
-    }
-    if held {
-        out.push(format!("  {}", words::autonomy_reset_hint(project)));
     }
     out
 }

@@ -108,19 +108,10 @@ pub(crate) fn delivery_rows() -> Vec<Example> {
         .sub("[--limit <n>]", "--limit 5"),
         ex(
             GENERAL,
-            "delivery autonomy reset [T0|T1]... --project <owner/repo> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+            "delivery autonomy revert <pr> --project <owner/repo> [--dry-run] [--json] [--socket <path>]",
         )
-        .sub("[T0|T1]...", "T1")
+        .sub("<pr>", "12")
         .sub("<owner/repo>", "octo/hello")
-        .sub("[--reason <text>]", "--reason fixed")
-        .parse_only("it asks the user to lift a hold after a revert"),
-        ex(
-            GENERAL,
-            "delivery autonomy revert T0|T1 [<pr>] --project <owner/repo> [--dry-run] [--json] [--socket <path>]",
-        )
-        .sub("T0|T1", "T1")
-        .sub("[<pr>]", "12")
-        .sub("<owner/repo>", "octo/hello")
-        .parse_only("it writes the kept earned autonomy"),
+        .parse_only("it lowers the kept Autonomy level"),
     ]
 }

@@ -3,7 +3,6 @@ pub mod check_names;
 pub mod checkout_git;
 pub mod config;
 pub mod date;
-pub mod earned;
 pub mod edit;
 pub mod evidence;
 pub mod from_checks;
@@ -27,8 +26,6 @@ mod checkout_git_tests;
 mod config_tests;
 #[cfg(test)]
 mod date_tests;
-#[cfg(test)]
-mod earned_tests;
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]

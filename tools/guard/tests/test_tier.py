@@ -501,7 +501,9 @@ class ConfigTests(unittest.TestCase):
                      "crates/engine/src/app_update/feed.rs", "crates/app/src/accounts/flows.rs",
                      "crates/engine/src/checks/gate.rs", ".github/rulesets/main.json", "AGENTS.md", "CLAUDE.md",
                      ".claude/settings.json", ".notchling/delivery.json", "crates/x/src/keychain.rs",
-                     "crates/x/src/token_store.rs", "crates/notchlingd/src/delivery_gate.rs"):
+                     "crates/x/src/token_store.rs", "crates/notchlingd/src/delivery_gate.rs",
+                     ".notchling/checks.json", "tools/guard/zones.json", "docs/goals.md", "docs/rules.md",
+                     "tools/flaky-tests.txt"):
             with self.subTest(path=path):
                 self.assertEqual(judge(chg(path), rules=r).tier, T2)
 
@@ -527,6 +529,17 @@ class ConfigTests(unittest.TestCase):
         weak = chg("crates/engine/src/x_tests.rs", "M", removed=("    assert_eq!(1, 1);",))
         self.assertEqual(judge(weak, rules=r).tier, T2)
         self.assertEqual(judge(chg("crates/engine/src/x_tests.rs", "D"), rules=r).tier, T2)
+
+    def test_an_ignored_test_or_a_rewritten_golden_is_t2_even_when_listed_t0(self):
+        root = Path(__file__).resolve().parents[3]
+        r = parse_rules((root / ".notchling" / "delivery.json").read_text(), "main")
+        ignored = chg("crates/engine/src/x_tests.rs", "M", added=("    #[ignore]",))
+        self.assertEqual(judge(ignored, rules=r).tier, T2)
+        golden = "crates/notchlingd/tests/golden/agent-paths.json"
+        self.assertIn(f"T2 GOLDEN-REWRITE: {golden}", judge(chg(golden), rules=r).reasons)
+        self.assertEqual(judge(chg("crates/app/tests/goldens/a.png", "R", old="crates/app/tests/goldens/b.png"),
+                               rules=r).tier, T2)
+        self.assertEqual(judge(chg(golden, "A"), rules=r).tier, T0)
 
     def test_config_cannot_raise_the_size_limits(self):
         r = parse_rules('{"size": {"t0Lines": 9999, "t1Lines": 9999, "t1Files": 999, "t1Commits": 99}}', "main")

@@ -1,12 +1,17 @@
-use super::evidence_view::{autonomy, lines};
+use super::evidence_view::{autonomy, autonomy_reply, lines};
+use notchling_engine::delivery::autonomy::Conditions;
 use notchling_engine::delivery::config::{self, Config};
-use notchling_engine::delivery::earned::Hold;
-use notchling_engine::delivery::tier::Tier;
 use serde_json::{json, Value};
 
 fn committed() -> Config {
     config::load(Some(include_str!("../../../.notchling/delivery.json"))).config
 }
+
+const MET: Conditions = Conditions {
+    gate_pinned: true,
+    merge_switch_on: true,
+    shadow_compared: true,
+};
 
 fn blockers(tier: &Value) -> Vec<String> {
     tier["blockers"]
@@ -27,25 +32,28 @@ fn items(tier: &Value, field: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_committed_file_is_phase_three_but_ask_until_the_app_exists() {
+fn the_committed_file_is_phase_three_but_ask_until_the_point_five_conditions_are_met() {
     let config = committed();
     assert_eq!(config.phase, 3);
-    assert_eq!(config.delivery_app_id, None);
-    let view = autonomy(&config, &[]);
+    let view = autonomy(&config, &Conditions::default());
     assert_eq!(view["phase"], 3);
-    assert_eq!(view["app"], false);
     assert_eq!(view["repoLevel"], "ask");
-    assert_eq!(view["repoWhy"][0]["blocker"], "noApp");
-    assert_eq!(view["repoWhy"].as_array().unwrap().len(), 1);
+    let why: Vec<String> = view["repoWhy"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["blocker"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(why, vec!["gatePinned", "mergeSwitchOn", "shadowCompared"]);
     for tier in view["tiers"].as_array().unwrap() {
         assert_eq!(tier["alone"], false);
-        assert!(blockers(tier).contains(&"noApp".to_string()));
+        assert!(blockers(tier).contains(&"mergeSwitchOn".to_string()));
     }
 }
 
 #[test]
 fn each_tier_says_which_evidence_it_has_and_lacks() {
-    let view = autonomy(&committed(), &[]);
+    let view = autonomy(&committed(), &Conditions::default());
     let tiers = view["tiers"].as_array().unwrap();
     assert_eq!(tiers[0]["tier"], "T0");
     assert_eq!(
@@ -61,48 +69,46 @@ fn each_tier_says_which_evidence_it_has_and_lacks() {
 }
 
 #[test]
-fn a_held_tier_shows_needs_a_person_and_the_reset_hint() {
-    let holds = [Hold {
-        tier: Tier::T1,
-        pull: Some(4),
-        at: 1,
-        by: "train".into(),
-    }];
-    let view = autonomy(&committed(), &holds);
-    assert_eq!(view["tiers"][1]["needsPerson"], true);
-    assert_eq!(view["tiers"][0]["needsPerson"], false);
-    assert_eq!(view["tiers"][2]["needsPerson"], false);
-    assert!(blockers(&view["tiers"][1]).contains(&"needsPerson".to_string()));
-    let row = json!({"project": "octo/hello", "autonomy": view});
-    let text = lines(&row).join("\n");
+fn status_names_each_missing_condition() {
+    let view = autonomy(&committed(), &Conditions::default());
+    let text = lines(&json!({"project": "octo/hello", "autonomy": view})).join("\n");
     assert!(
         text.contains("Autonomy from .notchling/delivery.json: Ask (phase 3)"),
         "{text}"
     );
-    assert!(
-        text.contains("Still Ask because: The delivery App does not exist yet"),
-        "{text}"
-    );
+    assert!(text.contains("Still Ask because: The delivery-gate check is not pinned to your GitHub App yet. The merge switch is off. The shadow week has not been compared yet."), "{text}");
     assert!(text.contains("T2: waits for a person."), "{text}");
     assert!(text.contains("Missing evidence:"), "{text}");
-    assert!(
-        text.contains("notchling delivery autonomy reset --project octo/hello"),
-        "{text}"
-    );
+    assert!(!text.contains("delivery App"), "{text}");
 }
 
 #[test]
-fn with_the_app_and_the_train_the_repo_level_is_tiered() {
+fn with_every_condition_met_the_repo_level_is_tiered() {
     let mut config = committed();
-    config.delivery_app_id = Some("42".into());
-    config.delivery_app_key = Some("delivery-key".into());
-    let view = autonomy(&config, &[]);
+    config.delivery_app_id = None;
+    let view = autonomy(&config, &MET);
     assert_eq!(view["repoLevel"], "tiered");
     assert!(view["repoWhy"].as_array().unwrap().is_empty());
     assert_eq!(blockers(&view["tiers"][0]), vec!["evidence"]);
     let text = lines(&json!({"project": "octo/hello", "autonomy": view})).join("\n");
     assert!(!text.contains("Still Ask because"), "{text}");
-    assert!(!text.contains("autonomy reset"), "{text}");
+}
+
+#[test]
+fn a_revert_reply_says_the_level_it_dropped_to() {
+    let change = json!({"project": "octo/hello", "pr": 12, "from": "tiered", "to": "ask"});
+    let done = autonomy_reply(&json!({"recorded": true, "change": change}));
+    assert_eq!(
+        done,
+        "Revert of #12 recorded: octo/hello went from Tiered to Ask until you raise it again."
+    );
+    let dry = autonomy_reply(&json!({"dryRun": true, "change": change}));
+    assert!(dry.contains("from Tiered to Ask"), "{dry}");
+    let same = json!({"project": "octo/hello", "pr": 3, "from": "ask", "to": "ask"});
+    assert_eq!(
+        autonomy_reply(&json!({"recorded": true, "change": same})),
+        "Revert of #3 recorded: octo/hello is already at Ask."
+    );
 }
 
 #[test]

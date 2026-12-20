@@ -264,7 +264,7 @@ fn a_preview_of_no_change_moves_nothing() {
 
 const OVERRIDE: &str = r#"{"version":1,"approvers":["a"],"tiers":{"t0":["**"],"t1":["**"],"t2":["**"],"tests":["**"],"t0NewOnly":["**"],"generated":["**"]}}"#;
 
-const FLOOR_PATHS: [&str; 16] = [
+const FLOOR_PATHS: [&str; 21] = [
     "docs/notes/x.md",
     "docs/decisions/0001-a.md",
     "protocol/agentconsole.v1.json",
@@ -281,6 +281,11 @@ const FLOOR_PATHS: [&str; 16] = [
     ".claude/settings.json",
     "crates/x/src/keychain.rs",
     "crates/x/src/token_store.rs",
+    ".notchling/checks.json",
+    "tools/guard/zones.json",
+    "docs/goals.md",
+    "docs/rules.md",
+    "tools/flaky-tests.txt",
 ];
 
 #[test]
@@ -346,4 +351,26 @@ fn tier_names_parse() {
     assert_eq!(Tier::parse("T0"), Some(Tier::T0));
     assert_eq!(Tier::parse("T2"), Some(Tier::T2));
     assert_eq!(Tier::parse("t3"), None);
+}
+
+#[test]
+fn rewriting_a_golden_is_t2_and_adding_one_is_not() {
+    let rules = with(include_str!("../../../../.notchling/delivery.json"));
+    for path in [
+        "crates/notchlingd/tests/golden/agent-paths.json",
+        "crates/app/tests/goldens/chat.png",
+    ] {
+        assert!(super::tier::rewrites_golden(path), "{path}");
+        assert_eq!(rules.classify(&[file(path, 1)], 1), Tier::T2, "{path}");
+        assert_eq!(with(OVERRIDE).classify(&[file(path, 1)], 1), Tier::T2);
+        assert_eq!(rules.classify(&[added(path, 1)], 1), Tier::T0, "{path}");
+    }
+    let renamed = FileChange {
+        previous: Some("crates/app/tests/goldens/old.png".to_string()),
+        ..file("crates/app/tests/shots/new.png", 1)
+    };
+    assert_eq!(rules.classify(&[renamed], 1), Tier::T2);
+    assert!(!super::tier::rewrites_golden(
+        "crates/app/src/golden_ratio.rs"
+    ));
 }

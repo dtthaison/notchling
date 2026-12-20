@@ -592,12 +592,9 @@ impl DeliveryOps {
                     let waiting = config.as_ref().and_then(Option::as_ref).and_then(|config| {
                         bot_checks::untriggered(self.bot_triggers.get(), &repo, config)
                     });
-                    let holds = notchling_engine::delivery::earned::holds(&self.data_dir, &name)
-                        .unwrap_or_default();
-                    let autonomy_view = config
-                        .as_ref()
-                        .and_then(Option::as_ref)
-                        .map(|config| evidence_view::autonomy(config, &holds));
+                    let autonomy_view = config.as_ref().and_then(Option::as_ref).map(|config| {
+                        evidence_view::autonomy(config, &crate::autonomy_ops::conditions_now())
+                    });
                     let (verdict, remote_at) = match config {
                         Some(None) => (Verdict::Unverifiable(Unverifiable::ConfigUnreadable), None),
                         Some(Some(config)) => {

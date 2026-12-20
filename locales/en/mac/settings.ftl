@@ -93,14 +93,17 @@ settings-evidence-auto-revert = Auto-revert of a merge that turns main red
 # Why a change still waits for a person: the project's file is below the phase that allows merging on evidence.
 settings-evidence-blocker-phase = The project's .notchling/delivery.json is below phase 3.
 
-# Why a change still waits for a person: the project's delivery App has not been created yet.
-settings-evidence-blocker-no-app = The delivery App does not exist yet (deliveryAppId is empty), so merging waits for a person.
+# A condition before merge is switched on, missing so far: the required delivery-gate check is not yet pinned to the user's own GitHub App.
+settings-autonomy-condition-gate-pinned = The delivery-gate check is not pinned to your GitHub App yet.
+
+# A condition before merge is switched on, missing so far: the App's merge switch in Settings > GitHub is off.
+settings-autonomy-condition-merge-switch-on = The merge switch is off.
+
+# A condition before merge is switched on, missing so far: the week or two of "would have merged" logging has not been compared with what the maintainer did.
+settings-autonomy-condition-shadow-compared = The shadow week has not been compared yet.
 
 # Why a change still waits for a person: T2 changes always do.
 settings-evidence-blocker-t2 = T2 changes always wait for a person.
-
-# Why a change still waits for a person: a merge in its tier was reverted.
-settings-evidence-blocker-needs-person = A merge in this tier was reverted, so it needs a person until you reset it.
 
 # Why a change still waits for a person: part of the evidence pack is missing.
 settings-evidence-blocker-missing = The evidence pack is not complete.

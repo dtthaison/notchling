@@ -4,7 +4,7 @@
   "main": "release",
   "phase": 3,
   "approvers": ["dtthaison"],
-  "reviewerApp": "notchling-delivery[bot]",
+  "reviewerApp": null,
   "authorApps": ["notchling-agents[bot]"],
   "deliveryAppId": null,
   "deliveryAppKey": null,

@@ -16,8 +16,10 @@ crates/app/src/accounts/** crates/notchlingd/src/accounts_* crates/notchlingd/sr
 crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
 crates/engine/src/checks/** crates/engine/src/guard/** crates/notchlingd/src/delivery_* crates/notchlingd/src/checks_*
 crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/engine/src/bots/** tools/guard/** tools/ci/**
-tools/check.sh tools/strip_comments.py
+tools/check.sh tools/strip_comments.py docs/goals.md docs/rules.md tools/flaky-tests.txt
 ";
+
+const GOLDENS: [&str; 2] = ["**/golden/**", "**/goldens/**"];
 
 const DEFAULT_T2: &str = "
 GOVERNANCE.md ARCHITECTURE.md SECURITY.md LICENSE CHANGELOG.md docs/goals.md docs/rules.md docs/decisions/**
@@ -87,6 +89,10 @@ impl Tier {
 pub fn hard_t2(path: &str) -> bool {
     let floor = globs(&words(FLOOR), true);
     any_folded(&floor, path)
+}
+
+pub fn rewrites_golden(path: &str) -> bool {
+    any_folded(&globs(&GOLDENS, true), path)
 }
 
 #[derive(Clone, Debug)]
@@ -274,6 +280,9 @@ impl Rules {
             .iter()
             .any(|e| any_folded(&self.floor, e) || any_folded(&self.t2, e))
         {
+            return Tier::T2;
+        }
+        if !file.added && ends.iter().any(|e| rewrites_golden(e)) {
             return Tier::T2;
         }
         if ends.iter().all(|e| ordered(&self.t0, e)) {

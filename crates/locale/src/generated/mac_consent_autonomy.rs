@@ -9,16 +9,8 @@ pub mod words {
             crate::format(Text(29904, 0), &[Arg::Str(project), Arg::Str(from), Arg::Str(level)])
         }
 
-        pub fn autonomy_reset(tiers: &str, project: &str) -> String {
-            crate::format(Text(29904, 1), &[Arg::Str(tiers), Arg::Str(project)])
-        }
-
-        pub fn autonomy_reset_title(who: &str, project: &str, tiers: &str) -> String {
-            crate::format(Text(29904, 2), &[Arg::Str(who), Arg::Str(project), Arg::Str(tiers)])
-        }
-
         pub fn autonomy_title(who: &str, project: &str, level: &str) -> String {
-            crate::format(Text(29904, 3), &[Arg::Str(who), Arg::Str(project), Arg::Str(level)])
+            crate::format(Text(29904, 1), &[Arg::Str(who), Arg::Str(project), Arg::Str(level)])
         }
     }
 }
@@ -27,15 +19,11 @@ pub(super) const MODULE: Module = Module {
     id: 29904,
     keys: &[
         "consent-autonomy-raise",
-        "consent-autonomy-reset",
-        "consent-autonomy-reset-title",
         "consent-autonomy-title",
     ],
     tables: &[
         Table::Full(&[
             Body::Parts(&[Part::Lit("Raise Autonomy for "), Part::Str(0), Part::Lit(" from "), Part::Str(1), Part::Lit(" to "), Part::Str(2), Part::Lit(". It takes effect once .notchling/delivery.json on the default branch allows it too.")]),
-            Body::Parts(&[Part::Lit("A merge in "), Part::Str(0), Part::Lit(" was reverted in "), Part::Str(1), Part::Lit(", so it needs a person. Allow lets "), Part::Str(0), Part::Lit(" merge on evidence again.")]),
-            Body::Parts(&[Part::Str(0), Part::Lit(" asks to let "), Part::Str(1), Part::Lit(" merge "), Part::Str(2), Part::Lit(" on evidence again")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" asks to raise Autonomy for "), Part::Str(1), Part::Lit(" to "), Part::Str(2)]),
         ]),
     ],

@@ -116,13 +116,9 @@ delivery-autonomy-tier-alone = { $tier }: merges with no person when the evidenc
 delivery-autonomy-tier-waits = { $tier }: waits for a person. { $why }
 # In notchling delivery status, the evidence Notchling can't collect yet for a tier. $items is a list of evidence names.
 delivery-autonomy-missing = Missing evidence: { $items }
-# After notchling delivery autonomy revert: the tier now needs a person. $tier is T0 or T1; $project is owner/repo.
-delivery-autonomy-recorded = { $tier } needs a person again in { $project } until you reset it.
-# After notchling delivery autonomy revert when the tier already needed a person. $tier is T0 or T1; $project is owner/repo.
-delivery-autonomy-already = { $tier } already needs a person in { $project }.
-# After notchling delivery autonomy reset, once the user allowed it on the card.
-delivery-autonomy-reset-done = Done: the tier merges on evidence again (the user said yes).
-# After a dry run of notchling delivery autonomy revert.
-delivery-autonomy-dry-run = Dry run: nothing was recorded.
-# In notchling delivery status, after a tier that needs a person since a revert. $project is owner/repo.
-delivery-autonomy-reset-hint = A revert put a tier back to needing a person. Run notchling delivery autonomy reset --project { $project } to ask you to lift it.
+# After notchling delivery autonomy revert: the project dropped one Autonomy level. $pr is a pull request number; $project is owner/repo; $from and $to are Ask, Tiered or Full.
+delivery-autonomy-recorded = Revert of #{ $pr } recorded: { $project } went from { $from } to { $to } until you raise it again.
+# After notchling delivery autonomy revert when the project is already at Ask. $pr is a pull request number; $project is owner/repo.
+delivery-autonomy-already = Revert of #{ $pr } recorded: { $project } is already at Ask.
+# After a dry run of notchling delivery autonomy revert. $from and $to are Ask, Tiered or Full.
+delivery-autonomy-dry-run = Dry run: the level would go from { $from } to { $to }; nothing was recorded.
