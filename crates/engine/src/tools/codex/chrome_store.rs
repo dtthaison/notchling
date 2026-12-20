@@ -2,6 +2,7 @@ use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 pub const MAX_SESSIONS: usize = 2000;
 
@@ -31,6 +32,7 @@ impl Choices {
 #[derive(Clone, Debug)]
 pub struct ChromeStore {
     file: PathBuf,
+    writing: Arc<Mutex<()>>,
 }
 
 pub fn file(data_dir: &Path) -> PathBuf {
@@ -39,7 +41,17 @@ pub fn file(data_dir: &Path) -> PathBuf {
 
 impl ChromeStore {
     pub fn new(file: PathBuf) -> ChromeStore {
-        ChromeStore { file }
+        ChromeStore {
+            file,
+            writing: Arc::new(Mutex::new(())),
+        }
+    }
+
+    pub fn update(&self, change: impl FnOnce(&mut Choices)) -> bool {
+        let _held = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let mut saved = self.load();
+        change(&mut saved);
+        self.save(&saved)
     }
 
     pub fn load(&self) -> Choices {

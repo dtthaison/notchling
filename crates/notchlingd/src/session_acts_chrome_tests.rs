@@ -43,3 +43,27 @@ fn chrome_on_an_antigravity_session_is_refused_before_any_card() {
     assert_eq!(e.code, ErrorCode::BadRequest);
     assert_eq!(r.cards(), 0);
 }
+
+#[test]
+fn the_next_turn_op_comes_from_the_tools_own_adapter() {
+    assert_eq!(
+        crate::session_asks::acts::next_turn_op(&json!({"tool": "codex"})),
+        Some(
+            notchling_engine::contract::chrome::adapter(notchling_engine::contract::Tool::Codex)
+                .and_then(|a| a.next_turn_op)
+                .expect("codex names its op")
+        )
+    );
+    assert_eq!(
+        crate::session_asks::acts::next_turn_op(&json!({"tool": "claude"})),
+        None
+    );
+    assert_eq!(
+        crate::session_asks::acts::next_turn_op(&json!({"tool": "antigravity"})),
+        None
+    );
+    assert_eq!(
+        crate::session_asks::acts::next_turn_op(&json!({"tool": "notchling"})),
+        None
+    );
+}

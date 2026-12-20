@@ -237,6 +237,33 @@ class FastLaneTests(unittest.TestCase):
             self.assertEqual(target_dir, "/tmp/nl-target-agent-my-feat")
             self.assertEqual(incr, "0")
 
+    def test_check_changed_runs_the_folded_test_binary_for_a_file_in_tests_all(self) -> None:
+        repo, _ = self._setup_check_repo()
+        write_text(repo / "crates/alpha/tests/all/main.rs", "mod foo;\n")
+        write_text(repo / "crates/alpha/tests/all/foo.rs", "#[test]\nfn t() {}\n")
+        write_text(repo / "crates/alpha/tests/globals/main.rs", "mod bar;\n")
+        write_text(repo / "crates/alpha/tests/globals/bar.rs", "#[test]\nfn t() {}\n")
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-m", "folded")
+        self.git(repo, "push", "origin", "main")
+        self.git(repo, "checkout", "-b", "agent/folded")
+        write_text(repo / "crates/alpha/tests/all/foo.rs", "#[test]\nfn t() { assert!(true); }\n")
+        write_text(repo / "crates/alpha/tests/globals/bar.rs", "#[test]\nfn t() { assert!(true); }\n")
+
+        res = subprocess.run(
+            [BASH, str(CHECK), "--changed"],
+            cwd=repo,
+            env=self.base_env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("PASS itest:notchling-alpha:all ", res.stdout)
+        self.assertIn("PASS itest:notchling-alpha:globals ", res.stdout)
+        self.assertNotIn("itest:notchling-alpha:smoke", res.stdout)
+
     def test_check_runs_all_steps_on_failure_and_retries_flaky_tests(self) -> None:
         repo, _ = self._setup_check_repo()
         self.git(repo, "checkout", "-b", "agent/flaky-check")

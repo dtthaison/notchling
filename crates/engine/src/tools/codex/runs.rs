@@ -184,18 +184,23 @@ impl CodexRuns {
     pub fn set_session_chrome(&self, session: &str, on: bool) {
         self.state().chrome_choice.insert(session.to_string(), on);
         if let Some(store) = self.inner.chrome_store.get() {
-            let mut saved = store.load();
-            saved.set(session, on);
-            store.save(&saved);
+            store.update(|saved| saved.set(session, on));
         }
     }
 
+    pub fn chrome_choice(&self, session: &str) -> Option<bool> {
+        self.state().chrome_choice.get(session).copied()
+    }
+
     pub fn chrome_on(&self, session: &str) -> bool {
-        self.state()
-            .chrome_choice
-            .get(session)
-            .copied()
+        self.chrome_choice(session)
             .unwrap_or_else(|| self.chrome_default())
+    }
+
+    pub fn carry_chrome(&self, from: &str, to: &str) {
+        if let Some(on) = self.chrome_choice(from) {
+            self.set_session_chrome(to, on);
+        }
     }
 
     pub fn set_command(&self, codex: PathBuf, path: Option<String>) {
@@ -447,6 +452,13 @@ impl CodexRuns {
                                     let _ = tx.send(Ok(thread_id.clone()));
                                 }
                                 session = Some(thread_id);
+                            }
+                            Event::ThreadStarted { thread_id }
+                                if session.as_deref().is_some_and(|old| old != thread_id) =>
+                            {
+                                if let Some(old) = &session {
+                                    self.carry_chrome(old, &thread_id);
+                                }
                             }
                             Event::TurnStarted => {
                                 reported = false;

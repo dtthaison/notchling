@@ -1,7 +1,7 @@
-use super::autonomy::Condition;
 use super::evidence::Facts;
 use super::shadow::{
-    entries, merge_missing, observe, open_pulls, report, settle, tally, would_merge, End, DAY,
+    entries, merge_missing, observe, open_pulls, report, settle, tally, would_merge, End, Need,
+    DAY, MIN_SETTLED,
 };
 use crate::sessions::testutil::TempDir;
 
@@ -102,7 +102,77 @@ fn disagreements_are_the_ends_that_differ() {
     let numbers: Vec<u64> = made.disagreements.iter().map(|e| e.pull).collect();
     assert_eq!(numbers, vec![2, 3]);
     assert_eq!(made.days, 8);
-    assert!(made.compared);
+    assert!(!made.compared, "5 pull requests, 4 settled, is too few");
+}
+
+fn settled_rows(data: &std::path::Path, project: &str, count: u64, would: bool) {
+    for n in 1..=count {
+        observe(data, project, n, "h", would, Vec::new(), 100).unwrap();
+        settle(data, project, n, End::Merged, 150).unwrap();
+    }
+}
+
+#[test]
+fn compared_needs_ten_settled_pull_requests_and_one_would_merge() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    settled_rows(&data, "octo/few", MIN_SETTLED - 1, true);
+    assert!(
+        !report(&data, Some("octo/few"), 100 + 8 * DAY)
+            .unwrap()
+            .compared
+    );
+    settled_rows(&data, "octo/enough", MIN_SETTLED, true);
+    assert!(
+        report(&data, Some("octo/enough"), 100 + 8 * DAY)
+            .unwrap()
+            .compared
+    );
+}
+
+#[test]
+fn a_record_that_never_said_would_merge_proves_nothing() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    settled_rows(&data, "octo/never", MIN_SETTLED + 5, false);
+    let made = report(&data, Some("octo/never"), 100 + 30 * DAY).unwrap();
+    assert_eq!(made.counts.agree + made.counts.disagree, MIN_SETTLED + 5);
+    assert!(!made.compared);
+}
+
+#[test]
+fn one_projects_record_does_not_compare_another() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    settled_rows(&data, "octo/old", MIN_SETTLED, true);
+    observe(&data, "octo/new", 1, "h", true, Vec::new(), 100 + 8 * DAY).unwrap();
+    assert!(
+        report(&data, Some("octo/old"), 100 + 8 * DAY)
+            .unwrap()
+            .compared
+    );
+    assert!(
+        !report(&data, Some("octo/new"), 100 + 8 * DAY)
+            .unwrap()
+            .compared
+    );
+}
+
+#[test]
+fn evidence_with_no_record_is_named_as_missing_no_record() {
+    let facts = Facts {
+        ci_green: true,
+        ci_main: Some("a".into()),
+        main: Some("a".into()),
+        ..Facts::default()
+    };
+    let (would, because) = would_merge(false, &facts);
+    assert!(!would);
+    assert!(!because.is_empty());
+    assert!(because
+        .iter()
+        .all(|line| line.ends_with("missing: no record")));
+    assert!(because.iter().all(|line| !line.starts_with("CI")));
 }
 
 #[test]
@@ -118,12 +188,23 @@ fn under_a_week_is_not_compared() {
 }
 
 #[test]
-fn the_merge_switch_waits_for_the_pinned_gate_and_the_comparison() {
-    assert_eq!(
-        merge_missing(false, false),
-        vec![Condition::GatePinned, Condition::ShadowCompared]
-    );
-    assert_eq!(merge_missing(false, true), vec![Condition::GatePinned]);
-    assert_eq!(merge_missing(true, false), vec![Condition::ShadowCompared]);
-    assert!(merge_missing(true, true).is_empty());
+fn the_merge_switch_names_every_point_five_condition_the_code_cannot_know_yet() {
+    let rest = vec![
+        Need::FloorT2,
+        Need::TestsT2,
+        Need::VerifiedIssue,
+        Need::BetaFirst,
+        Need::Caps,
+    ];
+    let only = |need: Need| -> Vec<Need> {
+        merge_missing(true, true)
+            .into_iter()
+            .filter(|n| *n == need)
+            .collect()
+    };
+    assert_eq!(merge_missing(true, true), rest);
+    assert!(merge_missing(false, true).contains(&Need::GatePinned));
+    assert!(merge_missing(true, false).contains(&Need::ShadowCompared));
+    assert!(only(Need::GatePinned).is_empty());
+    assert!(Need::ALL.iter().all(|need| !need.title().is_empty()));
 }

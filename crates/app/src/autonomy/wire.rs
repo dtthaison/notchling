@@ -26,23 +26,23 @@ pub fn set(project: &str, level: Level, was: Level) -> Request {
     }
 }
 
-pub fn merge_status() -> Request {
+pub fn merge_status(project: &str) -> Request {
     Request {
         op: ops::DELIVERY_MERGE_STATUS,
-        args: json!({}),
+        args: json!({ "project": project }),
     }
 }
 
-pub fn merge_ask() -> Request {
+pub fn merge_ask(project: &str) -> Request {
     Request {
         op: ops::DELIVERY_MERGE_ASK,
-        args: json!({ "reason": t::settings::autonomy_merge_reason() }),
+        args: json!({ "project": project, "reason": t::settings::autonomy_merge_reason() }),
     }
 }
 
-pub fn merge_off() -> Request {
+pub fn merge_off(project: &str) -> Request {
     Request {
         op: ops::DELIVERY_MERGE_OFF,
-        args: json!({}),
+        args: json!({ "project": project }),
     }
 }

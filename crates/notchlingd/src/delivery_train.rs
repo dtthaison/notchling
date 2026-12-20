@@ -1,7 +1,6 @@
 use crate::bots_loop::Sweep;
 use crate::delivery_ops::{Clock, Projects};
 use crate::switches::SwitchFlag;
-use notchling_engine::delivery::autonomy::Condition;
 use notchling_engine::delivery::config::{self, Config, State as ConfigState};
 use notchling_engine::delivery::shadow;
 use notchling_engine::delivery::source::Source;
@@ -17,7 +16,6 @@ use notchling_engine::github::Repo;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const NAME: &str = "train";
@@ -67,8 +65,10 @@ pub struct Train {
     projects: Projects,
     now: Clock,
     switch: Arc<SwitchFlag>,
-    merge: Arc<SwitchFlag>,
-    gate_pinned: AtomicBool,
+    merge: Mutex<BTreeMap<String, Arc<SwitchFlag>>>,
+    gate_pinned: Mutex<BTreeSet<String>>,
+    #[cfg(test)]
+    sourced: std::sync::atomic::AtomicBool,
     busy: Mutex<BTreeSet<String>>,
     shadowed: Mutex<BTreeMap<String, u64>>,
     notices: OnceLock<Arc<dyn Notices>>,
@@ -126,8 +126,10 @@ impl Train {
             projects,
             now,
             switch: SwitchFlag::off(NAME, OFF),
-            merge: SwitchFlag::off(MERGE_NAME, MERGE_OFF),
-            gate_pinned: AtomicBool::new(false),
+            merge: Mutex::new(BTreeMap::new()),
+            gate_pinned: Mutex::new(BTreeSet::new()),
+            #[cfg(test)]
+            sourced: std::sync::atomic::AtomicBool::new(false),
             busy: Mutex::new(BTreeSet::new()),
             shadowed: Mutex::new(BTreeMap::new()),
             notices: OnceLock::new(),
@@ -153,21 +155,49 @@ impl Train {
         &self.switch
     }
 
-    pub fn merge_switch(&self) -> &Arc<SwitchFlag> {
-        &self.merge
+    pub fn merge_switch(&self, project: &str) -> Arc<SwitchFlag> {
+        lock(&self.merge)
+            .entry(shadow::key(project))
+            .or_insert_with(|| SwitchFlag::off(MERGE_NAME, MERGE_OFF))
+            .clone()
     }
 
-    pub fn gate_pinned(&self) -> bool {
-        self.gate_pinned.load(Ordering::SeqCst)
+    pub fn gate_pinned(&self, project: &str) -> bool {
+        lock(&self.gate_pinned).contains(&shadow::key(project))
     }
 
-    pub fn merge_missing(&self, compared: bool) -> Vec<Condition> {
-        shadow::merge_missing(self.gate_pinned(), compared)
+    pub fn merge_state(
+        &self,
+        project: &str,
+    ) -> Result<(shadow::Report, Vec<shadow::Need>), String> {
+        let report = shadow::report(&self.data_dir, Some(project), self.now())?;
+        let missing = shadow::merge_missing(self.gate_pinned(project), report.compared);
+        #[cfg(test)]
+        let missing = if self.sourced.load(std::sync::atomic::Ordering::SeqCst) {
+            missing
+                .into_iter()
+                .filter(|need| {
+                    matches!(
+                        need,
+                        shadow::Need::GatePinned | shadow::Need::ShadowCompared
+                    )
+                })
+                .collect()
+        } else {
+            missing
+        };
+        Ok((report, missing))
     }
 
     #[cfg(test)]
-    pub fn pin_gate(&self) {
-        self.gate_pinned.store(true, Ordering::SeqCst);
+    pub fn assume_sourced(&self) {
+        self.sourced
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    pub fn pin_gate(&self, project: &str) {
+        lock(&self.gate_pinned).insert(shadow::key(project));
     }
 
     pub fn data_dir(&self) -> &PathBuf {
@@ -261,9 +291,10 @@ impl Train {
             }
             let now = (self.now)();
             let observed = self.observe(repo, &config, &state, now)?;
-            if let Observation::Ready { pulls, .. } = &observed {
+            if let Observation::Ready { main, pulls, .. } = &observed {
                 let seen: Vec<(u64, u64)> = pulls.iter().map(|p| (p.number, p.ready_at)).collect();
                 let _ = history::note_ready(&self.data_dir, &project, &seen);
+                let _ = self.shadow_with(repo, main, pulls);
             }
             let landing = match (&state.phase, &observed) {
                 (Phase::Landing(landing), Observation::Landed) => Some((
@@ -518,9 +549,6 @@ impl TrainSweep {
 
 impl Sweep for TrainSweep {
     fn sweep(&self, _now_ms: i64) {
-        for repo in self.train.repos() {
-            let _ = self.train.shadow(&repo);
-        }
         if !self.train.switch.is_on() {
             return;
         }

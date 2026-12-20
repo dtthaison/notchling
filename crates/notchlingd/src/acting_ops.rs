@@ -278,9 +278,24 @@ impl ActingOps {
         self.reload.get()
     }
 
+    fn next_turn_report(&self, op: &str, args: &Value) -> Option<Value> {
+        match op {
+            notchling_local_api::ops::CODEX_CHROME => {
+                self.codex.get().and_then(|c| c.chrome_report(args))
+            }
+            _ => None,
+        }
+    }
+
     fn chrome_state(&self, args: &Value) -> Result<Value, ApiError> {
-        if let Some(state) = self.codex.get().and_then(|c| c.chrome_report(args)) {
-            return Ok(state);
+        let id = text_arg(args, "id")?;
+        let own = notchling_engine::contract::Tool::parse(crate::session_asks::tool_of_id(id))
+            .and_then(notchling_engine::contract::chrome::adapter)
+            .filter(|a| a.next_turn_op.is_some());
+        if let Some(adapter) = own {
+            return self
+                .next_turn_report(adapter.next_turn_op.unwrap_or_default(), args)
+                .ok_or_else(|| bad("No such session."));
         }
         let agent = self.agent(args)?;
         let ack = args.get("ack").and_then(Value::as_bool).unwrap_or(false);

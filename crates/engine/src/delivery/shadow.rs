@@ -1,6 +1,6 @@
 use super::autonomy::{Condition, Conditions, TIERED_PHASE};
 use super::config::Config;
-use super::evidence::{judge, Blocker, Facts};
+use super::evidence::{judge, Blocker, Facts, Item};
 use super::tier::Tier;
 use crate::store;
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,7 @@ use std::path::Path;
 pub const DOC: &str = "daemon/delivery-shadow";
 pub const KEEP: usize = 500;
 pub const MIN_DAYS: u64 = 7;
+pub const MIN_SETTLED: u64 = 10;
 pub const DAY: u64 = 86_400;
 const VERSION: u32 = 1;
 
@@ -74,6 +75,7 @@ pub struct Report {
     pub since: Option<u64>,
     pub days: u64,
     pub min_days: u64,
+    pub min_settled: u64,
     pub compared: bool,
     pub counts: Counts,
     pub disagreements: Vec<Entry>,
@@ -92,15 +94,66 @@ fn parse(text: Option<&str>) -> Vec<Entry> {
         .unwrap_or_default()
 }
 
-pub fn merge_missing(gate_pinned: bool, compared: bool) -> Vec<Condition> {
-    let mut out = Vec::new();
-    if !gate_pinned {
-        out.push(Condition::GatePinned);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Need {
+    GatePinned,
+    FloorT2,
+    TestsT2,
+    VerifiedIssue,
+    ShadowCompared,
+    BetaFirst,
+    Caps,
+}
+
+impl Need {
+    pub const ALL: [Need; 7] = [
+        Need::GatePinned,
+        Need::FloorT2,
+        Need::TestsT2,
+        Need::VerifiedIssue,
+        Need::ShadowCompared,
+        Need::BetaFirst,
+        Need::Caps,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Need::GatePinned => Condition::GatePinned.key(),
+            Need::FloorT2 => "floorT2AtFull",
+            Need::TestsT2 => "testChangesT2",
+            Need::VerifiedIssue => "verifiedIssue",
+            Need::ShadowCompared => Condition::ShadowCompared.key(),
+            Need::BetaFirst => "betaFirst",
+            Need::Caps => "caps",
+        }
     }
-    if !compared {
-        out.push(Condition::ShadowCompared);
+
+    pub fn title(self) -> &'static str {
+        use notchling_locale::settings as words;
+        match self {
+            Need::GatePinned => Condition::GatePinned.title(),
+            Need::FloorT2 => words::autonomy_need_floor_t2(),
+            Need::TestsT2 => words::autonomy_need_tests_t2(),
+            Need::VerifiedIssue => words::autonomy_need_verified_issue(),
+            Need::ShadowCompared => Condition::ShadowCompared.title(),
+            Need::BetaFirst => words::autonomy_need_beta_first(),
+            Need::Caps => words::autonomy_need_caps(),
+        }
     }
-    out
+}
+
+pub fn merge_missing(gate_pinned: bool, compared: bool) -> Vec<Need> {
+    Need::ALL
+        .into_iter()
+        .filter(|need| match need {
+            Need::GatePinned => !gate_pinned,
+            Need::ShadowCompared => !compared,
+            Need::FloorT2 | Need::TestsT2 | Need::VerifiedIssue | Need::BetaFirst | Need::Caps => {
+                true
+            }
+        })
+        .collect()
 }
 
 pub fn key(project: &str) -> String {
@@ -121,9 +174,14 @@ pub fn would_merge(touches_floor: bool, facts: &Facts) -> (bool, Vec<String>) {
     for blocker in &verdict.blockers {
         match blocker {
             Blocker::AlwaysPerson => because.push(blocker.title().to_string()),
-            Blocker::Evidence => {
-                because.extend(verdict.missing.iter().map(|item| item.title().to_string()))
-            }
+            Blocker::Evidence => because.extend(verdict.missing.iter().map(|item| match item {
+                Item::CiGreenOnMain => item.title().to_string(),
+                _ => format!(
+                    "{}: {}",
+                    item.title(),
+                    notchling_locale::settings::evidence_no_record()
+                ),
+            })),
             _ => {}
         }
     }
@@ -260,7 +318,10 @@ pub fn report(data_dir: &Path, project: Option<&str>, now: u64) -> Result<Report
         since,
         days,
         min_days: MIN_DAYS,
-        compared: days >= MIN_DAYS && counts.agree + counts.disagree > 0,
+        min_settled: MIN_SETTLED,
+        compared: days >= MIN_DAYS
+            && counts.agree + counts.disagree >= MIN_SETTLED
+            && counts.would_merge > 0,
         counts,
         disagreements: rows.into_iter().filter(Entry::disagrees).collect(),
     })

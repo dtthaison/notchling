@@ -262,11 +262,15 @@ impl CodexOps {
 
     pub(crate) fn chrome_report(&self, args: &Value) -> Option<Value> {
         let session = Self::session_arg(args).ok()?;
-        self.check_session(&session).ok()?;
+        self.check_known(&session).ok()?;
+        let on = self
+            .runs
+            .chrome_choice(&session)
+            .unwrap_or_else(|| self.chrome_default());
         Some(json!({
             "offered": true,
             "task": null,
-            "detected": {"on": self.runs.chrome_on(&session), "basis": "session"},
+            "detected": {"on": on, "basis": "session"},
         }))
     }
 
@@ -276,7 +280,7 @@ impl CodexOps {
             .get("on")
             .and_then(Value::as_bool)
             .ok_or_else(|| bad("on is true or false"))?;
-        self.check_session(&session)?;
+        self.check_known(&session)?;
         self.runs.set_session_chrome(&session, on);
         Ok(json!({"id": row_id(&session), "on": on, "applies": "next_turn"}))
     }

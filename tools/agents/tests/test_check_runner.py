@@ -180,6 +180,14 @@ class FenceTests(unittest.TestCase):
             with self.assertRaises(runner.Refused):
                 runner.fenced(argv, platform, lambda path: False)
 
+    def test_a_cargo_repro_name_matches_the_folded_module_path(self):
+        out = b"test cases::repro_7 ... FAILED\ntest other::repro_70 ... ok\ntest result: FAILED\n"
+        self.assertEqual(runner.cargo_results(out, "repro_7"), [b"FAILED"])
+        self.assertEqual(runner.cargo_results(out, "cases::repro_7"), [b"FAILED"])
+        self.assertEqual(runner.cargo_results(out, "ases::repro_7"), [])
+        self.assertEqual(runner.cargo_filter("repro_7"), ["repro_7"])
+        self.assertEqual(runner.cargo_filter("cases::repro_7"), ["--exact", "cases::repro_7"])
+
     def test_every_repro_command_goes_through_the_fence(self):
         source = Path(runner.__file__).read_text()
         body = source[source.index("    def repro(self, kind, start):"):source.index("    def flutter_preface")]

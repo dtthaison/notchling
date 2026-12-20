@@ -22,6 +22,7 @@ pub struct Adapter {
     pub tool: Tool,
     pub setting: Option<&'static str>,
     pub apply: Apply,
+    pub next_turn_op: Option<&'static str>,
     pub how: &'static str,
 }
 

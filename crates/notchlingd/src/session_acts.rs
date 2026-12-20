@@ -163,18 +163,19 @@ fn dialog_option(dialog: &Value, number: u64) -> Option<String> {
         .map(str::to_string)
 }
 
-fn next_turn(change: &Value) -> bool {
+pub(crate) fn next_turn_op(change: &Value) -> Option<&'static str> {
     change["tool"]
         .as_str()
         .and_then(notchling_engine::contract::Tool::parse)
         .and_then(notchling_engine::contract::chrome::adapter)
-        .is_some_and(|a| a.apply == Apply::NextTurn)
+        .filter(|a| a.apply == Apply::NextTurn)
+        .and_then(|a| a.next_turn_op)
 }
 
 fn browse_adapter(tool: &str) -> Result<Adapter, ApiError> {
     let adapter = notchling_engine::contract::Tool::parse(tool)
         .and_then(notchling_engine::contract::chrome::adapter)
-        .filter(|a| a.supported())
+        .filter(|a| a.supported() && (a.apply != Apply::NextTurn || a.next_turn_op.is_some()))
         .ok_or_else(|| bad("That kind of session can't use Chrome.").with_reason("not_yet"))?;
     Ok(adapter)
 }
@@ -404,10 +405,10 @@ impl SessionAsks {
                 ops::SESSION_COMMAND,
                 &json!({"id": id, "command": change["message"]}),
             ),
-            Action::Browse if next_turn(change) => {
-                (self.run)(ops::CODEX_CHROME, &json!({"id": id, "on": change["on"]}))
-            }
             Action::Browse => {
+                if let Some(op) = next_turn_op(change) {
+                    return (self.run)(op, &json!({"id": id, "on": change["on"]}));
+                }
                 let command = if change["on"] == json!(true) {
                     "/chrome"
                 } else {

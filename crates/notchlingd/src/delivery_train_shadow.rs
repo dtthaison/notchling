@@ -1,13 +1,30 @@
 use super::{lock, Train};
 use notchling_engine::delivery::evidence::Facts;
 use notchling_engine::delivery::shadow::{self, End};
+use notchling_engine::delivery::train::types::ReadyPull;
 use notchling_engine::github::Repo;
 use std::collections::BTreeSet;
 
 pub const EVERY_SECS: u64 = 600;
 
 impl Train {
+    #[cfg(test)]
     pub fn shadow(&self, repo: &Repo) -> Result<usize, String> {
+        let config = self.config(repo)?;
+        let main = self
+            .host
+            .main_tip(repo, &config.branch)
+            .map_err(|e| e.to_string())?;
+        let pulls = self.host.ready(repo, &config).map_err(|e| e.to_string())?;
+        self.shadow_with(repo, &main, &pulls)
+    }
+
+    pub fn shadow_with(
+        &self,
+        repo: &Repo,
+        main: &str,
+        pulls: &[ReadyPull],
+    ) -> Result<usize, String> {
         let project = repo.full();
         let now = self.now();
         {
@@ -20,17 +37,12 @@ impl Train {
             }
             last.insert(project.clone(), now);
         }
-        let config = self.config(repo)?;
-        let main = self.host.main_tip(repo, &config.branch).ok();
-        let pulls = self.host.ready(repo, &config).map_err(|e| e.to_string())?;
         let mut seen = BTreeSet::new();
         for pull in pulls.iter().filter(|p| !p.draft) {
             let facts = Facts {
                 ci_green: pull.checks_green,
-                ci_main: main
-                    .clone()
-                    .filter(|_| pull.checks_green && pull.base_resolvable),
-                main: main.clone(),
+                ci_main: (pull.checks_green && pull.base_resolvable).then(|| main.to_string()),
+                main: Some(main.to_string()),
                 ..Facts::default()
             };
             let (would, because) = shadow::would_merge(pull.alone, &facts);
