@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 const ID: &str = "5a1b0001-0000-4000-8000-000000000001";
 const DONE: &str = include_str!(
-    "../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl"
+    "../../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl"
 );
 
 struct Dir(PathBuf);

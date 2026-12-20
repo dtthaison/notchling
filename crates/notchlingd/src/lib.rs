@@ -57,7 +57,9 @@ pub use commands_modules::*;
 mod consent_modules;
 pub use consent_modules::*;
 pub mod contract;
-pub mod control_ops;
+#[path = "control/modules.rs"]
+mod control_modules;
+pub use control_modules::*;
 pub mod cost_asks;
 pub mod cost_ops;
 pub mod cost_profile_json;
@@ -319,16 +321,6 @@ mod chat_cli_tests;
 mod chat_ops_tests;
 #[cfg(test)]
 mod chrome_ops_tests;
-#[cfg(test)]
-mod control_agent_remove_tests;
-#[cfg(test)]
-mod control_first_message_tests;
-#[cfg(test)]
-mod control_ops_lane_service_tests;
-#[cfg(test)]
-mod control_ops_tests;
-#[cfg(test)]
-mod control_remove_kept_tests;
 #[cfg(test)]
 mod cost_guard_report_tests;
 #[cfg(test)]
