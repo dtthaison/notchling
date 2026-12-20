@@ -387,3 +387,9 @@ fn a_stalled_outcome_names_the_code_and_how_long_it_was_quiet() {
     );
     assert_eq!(o.exit_code(), 1);
 }
+
+#[test]
+fn a_job_with_no_new_tokens_is_stalled_after_ten_minutes_by_default() {
+    assert_eq!(DEFAULT_STALL_MINUTES, 10);
+    assert_eq!(default_stall(), Some(MINUTE * 10));
+}

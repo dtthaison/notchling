@@ -248,6 +248,26 @@ pub const BASE: &[Row] = &[
         "notchling-delegate",
     ),
     row(
+        "delegate status",
+        "notchling delegate status [--job <session>] [--needs-person] [--json]",
+        "the delegated jobs on record with each job's review: the rounds, the log of checks and review rounds, the stronger model it was handed to, and whether a person is needed",
+        &[read("delegate.status")],
+        "none",
+        true,
+        &[0, 1, 2, 3, 4],
+        "notchling-delegate",
+    ),
+    row(
+        "delegate escalate",
+        "notchling delegate escalate --folder <path> [--escalated-to <model>] [--rounds <n>] [--findings <text>] [--person] [--json]",
+        "note that a delegated job was handed to a stronger model or is left for a person: --person raises an Inbox card, and either way the Audit records it; the delegate command calls it itself",
+        &[acts("delegate.escalate")],
+        "none",
+        true,
+        &[0, 1, 2, 3, 4],
+        "notchling-delegate",
+    ),
+    row(
         "delegate-models",
         "notchling delegate-models [codex|agy|claude] [--for <role>] [--json]",
         "the models and efforts each tool offers, and the pick for a role",
@@ -944,5 +964,5 @@ pub fn help_value(version: &str) -> Value {
 }
 
 #[cfg(test)]
-#[path = "commands_tests.rs"]
+#[path = "commands/tests.rs"]
 mod tests;

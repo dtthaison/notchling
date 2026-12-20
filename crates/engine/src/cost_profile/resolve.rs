@@ -31,6 +31,7 @@ pub struct Available {
     pub agy: Option<Vec<Offer>>,
     pub roles: Roles,
     pub codex_hints: Vec<(String, String)>,
+    pub off: Vec<Tool>,
 }
 
 pub fn claude_family(id: &str) -> Option<&str> {
@@ -63,7 +64,13 @@ impl Available {
             agy: None,
             roles: Roles::built_in(),
             codex_hints: Vec::new(),
+            off: Vec::new(),
         }
+    }
+
+    pub fn with_off(mut self, off: Vec<Tool>) -> Available {
+        self.off = off;
+        self
     }
 
     pub fn with_roles(mut self, roles: Roles) -> Available {

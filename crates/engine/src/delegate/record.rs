@@ -90,6 +90,12 @@ pub struct KeptReview {
     pub rounds: u32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub exhausted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalated_to: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub needs_person: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log: Vec<super::outcome::RoundNote>,
 }
 
 impl KeptReview {
@@ -99,6 +105,9 @@ impl KeptReview {
             findings: note.findings.clone(),
             rounds: note.rounds,
             exhausted: note.exhausted,
+            escalated_to: note.escalated_to.clone(),
+            needs_person: note.needs_person,
+            log: note.log.clone(),
         }
     }
 }

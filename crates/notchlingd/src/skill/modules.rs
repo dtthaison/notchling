@@ -1,0 +1,10 @@
+#[path = "accounts.rs"]
+pub mod skill_accounts;
+#[path = "cluster.rs"]
+pub mod skill_cluster;
+#[path = "jobs.rs"]
+pub mod skill_jobs;
+#[path = "machines.rs"]
+pub mod skill_machines;
+#[path = "sessions.rs"]
+pub mod skill_sessions;

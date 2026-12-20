@@ -30,6 +30,7 @@ pub enum Source {
     Nightly,
     Correction,
     Delegate,
+    Own,
 }
 
 impl Source {
@@ -43,6 +44,7 @@ impl Source {
             Source::Nightly => "nightly",
             Source::Correction => "correction",
             Source::Delegate => "delegate",
+            Source::Own => "own",
         }
     }
 
@@ -56,6 +58,7 @@ impl Source {
             "nightly" => Some(Source::Nightly),
             "correction" => Some(Source::Correction),
             "delegate" => Some(Source::Delegate),
+            "own" => Some(Source::Own),
             _ => None,
         }
     }
@@ -248,7 +251,19 @@ impl Row {
         }
     }
 
+    fn counts_toward_proposals(&self) -> bool {
+        let expired = format!("delegate:{}:", crate::delegate::mistakes::EXPIRED);
+        let alarm = format!(
+            "notchling:{}:",
+            crate::delegate::own_failures::KILLED_BY_ALARM
+        );
+        !self.fingerprint.starts_with(&expired) && !self.fingerprint.starts_with(&alarm)
+    }
+
     pub fn due(&self, now_ms: i64) -> bool {
+        if !self.counts_toward_proposals() {
+            return false;
+        }
         let tally = self.tally(now_ms);
         tally.count >= threshold(self.coded) && tally.sessions >= MIN_SESSIONS
     }

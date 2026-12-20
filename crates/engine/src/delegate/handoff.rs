@@ -66,6 +66,16 @@ pub fn with_rules(prompt: &str, write: bool, runs_commands: bool) -> String {
     }
 }
 
+pub fn with_checks(prompt: &str, commands: &[String]) -> String {
+    if commands.is_empty() {
+        return prompt.to_string();
+    }
+    format!(
+        "{prompt}\n\n{}",
+        notchling_locale::delegate::run_these_checks(&commands.join(", "))
+    )
+}
+
 pub fn brief(prompt: &str, timeout: Duration, now: SystemTime) -> String {
     match notice(timeout, now) {
         Some(notice) => format!("{prompt}\n\n{notice}"),

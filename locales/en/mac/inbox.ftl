@@ -381,3 +381,9 @@ inbox-nightly-run-detail = An agent asks to run the approved nightly checks for 
 inbox-nightly-run = Run Now
 inbox-nightly-run-none = Nothing started: no machine in this organization is idle and on power right now. Try again later.
 inbox-nightly-scope = { $project } · { $org } · { $repo } · nightly on cluster machines from the default branch
+
+# Title of the Inbox card for a delegated job that a person has to take over.
+inbox-delegate-stuck-title = A delegated job needs you
+
+# Detail of the Inbox card for a delegated job that a person has to take over. { $folder } is the folder it worked in, { $rounds } a number of rounds, like 3, and { $findings } what still fails.
+inbox-delegate-stuck-detail = The job in { $folder } still fails after { $rounds } rounds and a stronger model. What fails: { $findings }

@@ -452,21 +452,21 @@ pub fn for_daemon(
 }
 
 #[cfg(test)]
-#[path = "identity_tests.rs"]
+#[path = "identity/tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "identity_job_tests.rs"]
+#[path = "identity/job_tests.rs"]
 mod job_tests;
 
 #[cfg(test)]
-#[path = "identity_folder_tests.rs"]
+#[path = "identity/folder_tests.rs"]
 mod folder_tests;
 
 #[cfg(test)]
-#[path = "identity_launch_tests.rs"]
+#[path = "identity/launch_tests.rs"]
 mod launch_tests;
 
 #[cfg(test)]
-#[path = "identity_agent_tests.rs"]
+#[path = "identity/agent_tests.rs"]
 mod agent_tests;

@@ -1,4 +1,4 @@
-use super::render::{RULE_NAME, VERSION_TAG};
+use super::render::{RULE_NAME, VERSION_PREFIX};
 use crate::install::ToolRoots;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ fn read(path: &Path) -> Option<String> {
 }
 
 pub fn ours(text: &str) -> bool {
-    text.contains(VERSION_TAG)
+    text.contains(VERSION_PREFIX)
 }
 
 fn pstack_installed(claude: &Path) -> bool {

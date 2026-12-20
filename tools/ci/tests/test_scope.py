@@ -388,8 +388,8 @@ class RealTreeTests(unittest.TestCase):
     def test_files_with_system_conditions_in_every_form_match(self):
         for path in ("crates/agent/src/mcp/launch.rs", "crates/agent/src/rules.rs",
                      "crates/engine/src/cluster/grant_files.rs", "crates/engine/src/cluster/login_files.rs",
-                     "crates/local-api/src/testutil.rs", "crates/notchlingd/src/install_ops.rs",
-                     "crates/notchlingd/src/bots_ops_tests.rs", "crates/app/src/checks/view.rs",
+                     "crates/local-api/src/testutil.rs", "crates/notchlingd/src/install/ops.rs",
+                     "crates/notchlingd/src/bots/ops_tests.rs", "crates/app/src/checks/view.rs",
                      "crates/engine/src/organizations/folders.rs"):
             text = (ROOT / path).read_text()
             self.assertTrue(scope.windows_text(text), path)

@@ -6,8 +6,8 @@ use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
 use super::watchdog::Watch;
 use super::{
-    agent_command, agent_roles, agent_target, agy_pick, map, media, mistakes, review_loop,
-    role_models, switches, target,
+    agent_command, agent_roles, agent_target, agy_pick, escalate, map, media, mistakes,
+    review_loop, role_models, switches, target,
 };
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
@@ -263,17 +263,21 @@ fn gate_and_fix(
         0
     };
     let author = outcome.model.clone().or_else(|| options.model.clone());
-    let mut session = outcome.session.clone();
+    let session = std::cell::RefCell::new(outcome.session.clone());
     let mut pinned = deps.clone();
     pinned.pool = None;
     pinned.quota_switch = None;
     let mut state = || (review.state)(folder);
     let mut gate = |ask: &GateAsk| (review.gate)(folder, ask, left(), &deps.stop);
-    let mut fix = |prompt: String| {
+    let run_fix = std::cell::RefCell::new(|prompt: String, stronger: Option<(&str, &str)>| {
         let mut next = options.clone();
-        next.session.clone_from(&session);
+        next.session.clone_from(&session.borrow());
         next.prompt = prompt;
         next.map = false;
+        if let Some((model, effort)) = stronger {
+            next.model = Some(model.to_string());
+            next.effort = Some(effort.to_string());
+        }
         let started = Instant::now();
         let mut unused = Vec::new();
         let fixed = match quota_run::prepare(&next, &pinned, deadline) {
@@ -292,9 +296,17 @@ fn gate_and_fix(
             }
         };
         if fixed.session.is_some() {
-            session.clone_from(&fixed.session);
+            session.borrow_mut().clone_from(&fixed.session);
         }
         fixed
+    });
+    let mut fix = |prompt: String| (run_fix.borrow_mut())(prompt, None);
+    let mut escalate = |left: String| {
+        let (model, effort) = escalate::stronger(deps, options.tool, author.as_deref())?;
+        let prompt = review_loop::escalate_prompt(&model, &left);
+        let mut fixed = (run_fix.borrow_mut())(prompt, Some((&model, &effort)));
+        fixed.model = Some(model.clone());
+        Some((model, fixed))
     };
     let looped = review_loop::drive(
         rounds,
@@ -303,6 +315,7 @@ fn gate_and_fix(
             state: &mut state,
             gate: &mut gate,
             fix: &mut fix,
+            escalate: &mut escalate,
         },
     );
     for fixed in &looped.fixes {
@@ -328,12 +341,17 @@ fn gate_and_fix(
             .warnings
             .push(notchling_locale::delegate::review_not_fixed_seat(account));
     }
+    if let (Some(note), Some(seen)) = (&looped.note, &deps.escalated) {
+        if note.escalated_to.is_some() || note.needs_person {
+            seen(folder, note);
+        }
+    }
     outcome.review = looped.note;
     looped.ended
 }
 
-pub fn takes_default_commands(tool: Tool, write: bool, given: bool) -> bool {
-    write && !given && crate::contract::takes_command_list(tool.raw())
+pub fn takes_default_commands(_tool: Tool, write: bool, given: bool) -> bool {
+    write && !given
 }
 
 fn note_misses(to: &RecordTo<'_>, folder: &str, misses: &[Outcome], last: &Outcome) {

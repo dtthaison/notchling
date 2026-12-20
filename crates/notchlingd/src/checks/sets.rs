@@ -1,0 +1,464 @@
+use crate::checks_ops::{project_path, ChecksOps};
+use notchling_engine::checks::approvals::{Approval, Approvals, SetState};
+use notchling_engine::checks::config::{self, Loaded, ResolvedSet};
+use notchling_engine::checks::last_runs::{LastRun, LastRuns};
+use notchling_engine::checks::runner::{run_set_until, sandbox_available, RunPlan};
+use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+
+pub const DEFAULT_SET: &str = "fast";
+
+pub const REVIEW_SINCE_ENV: &str = "NOTCHLING_REVIEW_SINCE";
+pub const REVIEW_NOT_BY_ENV: &str = "NOTCHLING_REVIEW_NOT_BY";
+
+pub fn review_env(args: &Value, name: &str) -> Option<String> {
+    let (key, long, ok): (&str, usize, fn(char) -> bool) = match name {
+        REVIEW_SINCE_ENV => ("since", 64, |c| c.is_ascii_hexdigit()),
+        REVIEW_NOT_BY_ENV => ("notBy", 200, |c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ',')
+        }),
+        _ => return std::env::var(name).ok(),
+    };
+    let text = args.get(key)?.as_str()?;
+    (!text.is_empty() && text.len() <= long && text.chars().all(ok)).then(|| text.to_string())
+}
+
+pub const HOME_SECRETS: &[&str] = &[
+    ".ssh",
+    ".aws",
+    ".netrc",
+    ".config/gh",
+    ".gnupg",
+    ".docker/config.json",
+    ".kube",
+    ".claude.json",
+    ".claude",
+    ".codex",
+    ".gemini",
+    "Library/Keychains",
+];
+
+pub const NO_SANDBOX: &str =
+    "Checks run only inside a sandbox, and this machine has none. Nothing ran.";
+
+pub struct Sets {
+    approvals: Option<Approvals>,
+    temp_root: PathBuf,
+    pub(crate) deny: Vec<PathBuf>,
+    pub(crate) sandbox: AtomicBool,
+    runs: Option<LastRuns>,
+    last: Mutex<BTreeMap<(String, String), LastRun>>,
+    running: Mutex<BTreeSet<String>>,
+    pub(crate) home: Option<PathBuf>,
+}
+
+static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+impl Sets {
+    pub fn new(data_dir: Option<&Path>, socket: Option<&Path>, home: Option<&Path>) -> Sets {
+        let mut deny: Vec<PathBuf> = data_dir
+            .into_iter()
+            .chain(socket)
+            .map(Path::to_path_buf)
+            .collect();
+        if let Some(home) = home {
+            deny.extend(HOME_SECRETS.iter().map(|rel| home.join(rel)));
+        }
+        Sets {
+            approvals: data_dir.map(Approvals::new),
+            runs: data_dir.map(LastRuns::new),
+            temp_root: std::env::temp_dir().join("notchling-checks"),
+            deny,
+            sandbox: AtomicBool::new(sandbox_available()),
+            last: Mutex::new(BTreeMap::new()),
+            running: Mutex::new(BTreeSet::new()),
+            home: home.map(Path::to_path_buf),
+        }
+    }
+
+    fn approvals(&self) -> Result<&Approvals, ApiError> {
+        self.approvals
+            .as_ref()
+            .ok_or_else(|| ApiError::internal("checks has no data folder"))
+    }
+
+    pub(crate) fn approvals_ref(&self) -> Option<&Approvals> {
+        self.approvals.as_ref()
+    }
+
+    pub(crate) fn last_run(&self, project: &str, set: &str) -> Option<LastRun> {
+        let held = self
+            .last
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(project.to_string(), set.to_string()))
+            .cloned();
+        held.or_else(|| self.runs.as_ref().and_then(|r| r.get(project, set)))
+    }
+
+    pub(crate) fn keep_run(&self, project: &str, set: &str, run: LastRun) -> Option<String> {
+        let key = (project.to_string(), set.to_string());
+        let error = match &self.runs {
+            Some(runs) => match runs.put(project, set, run.clone()) {
+                Ok(()) => {
+                    self.last
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&key);
+                    return None;
+                }
+                Err(e) => Some(e),
+            },
+            None => None,
+        };
+        self.last
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, run);
+        error
+    }
+}
+
+struct RunningGuard<'a> {
+    sets: &'a Sets,
+    project: String,
+}
+
+impl Drop for RunningGuard<'_> {
+    fn drop(&mut self) {
+        self.sets
+            .running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.project);
+    }
+}
+
+pub(crate) fn required_path(args: &Value, op: &str) -> Result<PathBuf, ApiError> {
+    project_path(args)?.ok_or_else(|| {
+        ApiError::bad_request(format!(
+            "{op} takes {{\"path\": an absolute project folder}}"
+        ))
+    })
+}
+
+pub(crate) fn set_name(args: &Value) -> Result<String, ApiError> {
+    match args.get("set") {
+        None | Some(Value::Null) => Ok(DEFAULT_SET.to_string()),
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= 64 => Ok(s.clone()),
+        Some(_) => Err(ApiError::bad_request("set must be a set name")),
+    }
+}
+
+pub(crate) fn find<'a>(
+    loaded: &'a Loaded,
+    name: &str,
+) -> Result<(&'a ResolvedSet, &'a str), ApiError> {
+    if let Some(error) = &loaded.error {
+        return Err(
+            ApiError::bad_request(format!("{}: {error}", config::CONFIG_PATH))
+                .with_data(json!({"reason": "bad_config"})),
+        );
+    }
+    if loaded.file.is_none() {
+        return Err(
+            ApiError::bad_request(format!("this project has no {}", config::CONFIG_PATH))
+                .with_data(json!({"reason": "no_config"})),
+        );
+    }
+    for entry in &loaded.sets {
+        match entry {
+            Ok((set, hash)) if set.name == name => return Ok((set, hash.as_str())),
+            Err((n, e)) if n == name => {
+                return Err(
+                    ApiError::bad_request(e.clone()).with_data(json!({"reason": "bad_config"}))
+                )
+            }
+            _ => {}
+        }
+    }
+    Err(ApiError::bad_request(format!("no set named {name}"))
+        .with_data(json!({"reason": "no_set"})))
+}
+
+pub(crate) fn state_of(approved: Option<&Approval>, hash: &str) -> &'static str {
+    SetState::of(approved, hash).as_str()
+}
+
+pub(crate) fn files_of(set: &ResolvedSet) -> Value {
+    let mut files = vec![json!({"path": config::CONFIG_PATH})];
+    files.extend(
+        set.scripts
+            .iter()
+            .map(|(path, sha)| json!({"path": path, "sha256": sha})),
+    );
+    Value::Array(files)
+}
+
+fn answerer(caller: &Caller) -> &'static str {
+    match caller.client {
+        ClientKind::Node => "node",
+        _ => "mac",
+    }
+}
+
+impl ChecksOps {
+    pub(crate) fn config_op(&self, args: &Value) -> Result<Value, ApiError> {
+        let root = required_path(args, "checks.config.get")?;
+        let project = root.display().to_string();
+        let reuse = self.reusable(&root);
+        let (loaded, scope) = self.nightly.configuration(&root);
+        let approvals = self.sets.approvals()?;
+        let sets: Vec<Value> = loaded
+            .sets
+            .iter()
+            .map(|entry| match entry {
+                Ok((set, hash)) => {
+                    let approved = approvals.get(&project, &set.name);
+                    let mut row = json!({
+                        "name": set.name,
+                        "hash": hash,
+                        "state": state_of(approved.as_ref(), hash),
+                        "budgetSeconds": set.budget_seconds,
+                        "network": set.network,
+                        "loopback": set.loopback,
+                        "env": set.env_pass,
+                        "writes": set.writes,
+                        "scripts": set.scripts,
+                        "steps": set.steps,
+                        "files": files_of(set),
+                    });
+                    if !set.ci.is_empty() {
+                        row["ci"] = json!(set.ci);
+                    }
+                    if set.name == "nightly" {
+                        if let Some(scope) = &scope {
+                            row["organization"] = json!(scope.org);
+                            row["repo"] = json!(scope.repo);
+                        }
+                    }
+                    if let Some(a) = approved {
+                        row["approvedHash"] = json!(a.hash);
+                        row["approvedAt"] = json!(a.at);
+                        row["approvedBy"] = json!(a.by);
+                        if let Some(from) = a.from {
+                            row["approvedFrom"] = json!(from);
+                        }
+                    }
+                    if let Some(r) = reuse.iter().find(|r| r.set == set.name && r.hash == *hash) {
+                        row["wouldReuseFrom"] = json!(r.from.project);
+                    }
+                    if let Some(last) = self.sets.last_run(&project, &set.name) {
+                        row["lastRun"] = json!(last);
+                    }
+                    row
+                }
+                Err((name, error)) => json!({"name": name, "error": error, "state": "invalid"}),
+            })
+            .collect();
+        let mut reply = json!({
+            "project": project,
+            "file": config::CONFIG_PATH,
+            "found": loaded.file.is_some() || loaded.error.is_some(),
+            "sandbox": self.sets.sandbox.load(Ordering::Relaxed),
+            "sets": sets,
+        });
+        if let Some(error) = loaded.error {
+            reply["error"] = json!(error);
+        }
+        if let Some(file) = loaded.file {
+            reply["unknown"] = json!(file.unknown);
+            if let Some(problem) = file.ci_error {
+                reply["ciError"] = json!(problem);
+            }
+        }
+        Ok(reply)
+    }
+
+    pub(crate) fn approve_op(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let root = required_path(args, "checks.config.approve")?;
+        let name = set_name(args)?;
+        let Some(want) = args.get("hash").and_then(Value::as_str) else {
+            return Err(ApiError::bad_request(
+                "checks.config.approve takes the hash shown with the set",
+            ));
+        };
+        let project = root.display().to_string();
+        let (loaded, _) = self.nightly.configuration(&root);
+        let (_, hash) = find(&loaded, &name)?;
+        if hash != want {
+            return Err(
+                ApiError::bad_request("The set changed since it was shown. Look again.")
+                    .with_data(json!({"reason": "stale", "hash": hash})),
+            );
+        }
+        let approval = Approval {
+            project,
+            set: name,
+            hash: hash.to_string(),
+            by: answerer(caller).to_string(),
+            at: self.now_iso(),
+            from: None,
+        };
+        self.sets
+            .approvals()?
+            .put(approval.clone())
+            .map_err(ApiError::internal)?;
+        Ok(json!({"approved": approval}))
+    }
+
+    pub(crate) fn run_op(&self, args: &Value) -> Result<Value, ApiError> {
+        self.run_op_until(args, &|| false, &|| {}, false, None)
+    }
+
+    pub(crate) fn run_op_until(
+        &self,
+        args: &Value,
+        cancel: &dyn Fn() -> bool,
+        watch: &dyn Fn(),
+        warm: bool,
+        session: Option<&str>,
+    ) -> Result<Value, ApiError> {
+        let main = required_path(args, "checks.run")?;
+        let name = set_name(args)?;
+        let project = main.display().to_string();
+        if name == "nightly" {
+            return Err(ApiError::bad_request("use_nightly_run_now"));
+        }
+        let root = worktree_of(args, &main)?;
+        let loaded = config::load(&root);
+        let (set, hash) = find(&loaded, &name)?;
+        let mut approved = self.sets.approvals()?.get(&project, &name);
+        if state_of(approved.as_ref(), hash) != "approved" && !self.inherit(&main).is_empty() {
+            approved = self.sets.approvals()?.get(&project, &name);
+        }
+        match state_of(approved.as_ref(), hash) {
+            "approved" => {}
+            "changed" => {
+                return Err(ApiError::new(
+                    ErrorCode::NeedsApproval,
+                    format!("The {name} set changed since it was approved. Approve it again in Settings > Checks."),
+                )
+                .with_data(json!({"reason": "hash_changed", "set": name, "hash": hash})))
+            }
+            _ => {
+                return Err(ApiError::new(
+                    ErrorCode::NeedsApproval,
+                    format!("The {name} set isn't approved on this Mac. Approve it in Settings > Checks."),
+                )
+                .with_data(json!({"reason": "not_approved", "set": name, "hash": hash})))
+            }
+        }
+        if !self.sets.sandbox.load(Ordering::Relaxed) {
+            return Err(ApiError::new(ErrorCode::Forbidden, NO_SANDBOX).with_reason("no_sandbox"));
+        }
+        if !self
+            .sets
+            .running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(project.clone())
+        {
+            return Err(
+                ApiError::new(ErrorCode::Unavailable, "Checks are already running here.")
+                    .with_data(json!({"reason": "busy"})),
+            );
+        }
+        let _guard = RunningGuard {
+            sets: &self.sets,
+            project: project.clone(),
+        };
+        let _permit = if self.heavy_set(set, &root) {
+            Some(self.cargo_permit(&project, &root, cancel, session)?)
+        } else {
+            None
+        };
+        let id = format!(
+            "{}-{}",
+            std::process::id(),
+            RUN_COUNTER.fetch_add(1, Ordering::Relaxed)
+        );
+        let temp = self.sets.temp_root.join(&id);
+        std::fs::create_dir_all(&temp).map_err(|e| ApiError::internal(e.to_string()))?;
+        let plan = RunPlan {
+            project: root.clone(),
+            temp: temp.clone(),
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            sandbox: true,
+            deny: self.sets.deny.clone(),
+        };
+        let at = self.now_iso();
+        let still_approved = || -> Result<(), String> {
+            let now = config::load(&root);
+            match find(&now, &name) {
+                Ok((_, h)) if h == hash => Ok(()),
+                _ => Err(format!(
+                    "The {name} set or a file it runs changed since it was approved. Approve it again in Settings > Checks."
+                )),
+            }
+        };
+        if warm {
+            self.warm_note(&project, notchling_engine::checks::warm::Event::Started);
+        }
+        let result = run_set_until(
+            set,
+            &plan,
+            &|n| review_env(args, n),
+            &still_approved,
+            &|| {
+                watch();
+                cancel()
+            },
+        );
+        let _ = std::fs::remove_dir_all(&temp);
+        if cancel() {
+            return Err(ApiError::new(
+                ErrorCode::Unavailable,
+                "The run was stopped by a newer edit.",
+            )
+            .with_data(json!({"reason": "busy", "cancelled": true})));
+        }
+        let run = json!({"at": at, "hash": hash, "result": result});
+        let mut reply = json!({"run": run});
+        if let Some(error) = self
+            .sets
+            .keep_run(&project, &name, LastRun::of(&at, hash, &result))
+        {
+            reply["saveError"] = json!(error);
+        }
+        Ok(reply)
+    }
+}
+
+fn same_place(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+pub(crate) fn worktree_of(args: &Value, main: &Path) -> Result<PathBuf, ApiError> {
+    let Some(path) = args.get("in").and_then(Value::as_str) else {
+        return Ok(main.to_path_buf());
+    };
+    let path = PathBuf::from(path);
+    let main_of_main = crate::delegate_checks::main_project(main);
+    let belongs = path.is_absolute()
+        && crate::delegate_checks::main_project(&path).is_some_and(|m| {
+            same_place(&m, main) || main_of_main.as_ref().is_some_and(|mm| same_place(&m, mm))
+        });
+    if !belongs {
+        return Err(ApiError::bad_request(
+            "checks.run takes `in` only for a worktree of `path`",
+        ));
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+#[path = "sets_tests.rs"]
+mod checks_sets_tests;

@@ -743,17 +743,16 @@ fn set_picks(rig: &Rig, picks: &str) {
 }
 
 #[test]
-fn code_and_fix_report_no_model_marked_without_a_delegated_cost_profile_pick() {
-    let rig = with(Some(CODEX), Some(AGY));
+fn code_and_fix_answer_from_the_preset_without_an_edited_pick() {
+    let agy = "gemini-4-hydrogen-medium\tH\ngemini-4-hydrogen-high\tH\n";
+    let rig = with(Some(CODEX), Some(agy));
     for role in ["code", "fix"] {
         let (code, text) = pick(&rig, role);
-        assert_eq!(code, 1, "{role}");
-        let want = format!("no model marked for {role}; run delegate-models");
-        assert!(text.starts_with(&want));
+        assert_eq!(code, 0, "{role}: {text}");
+        assert!(text.starts_with("agy --model gemini-4-hydrogen"), "{text}");
     }
     set_picks(&rig, "code.claude=opus high; fix.claude=opus xhigh");
-    assert_eq!(pick(&rig, "code").0, 1);
-    assert_eq!(pick(&rig, "fix").0, 1);
+    assert_eq!(pick(&rig, "code").0, 0);
     assert_eq!(
         pick(&rig, "review"),
         (0, "agy --model gemini-4-hydrogen --effort high\n".into())
@@ -795,7 +794,9 @@ fn cost_profile_picks_route_code_and_fix_to_agy_or_codex() {
         pick(&rig, "code"),
         (0, "codex --model gpt-6-astra --effort xhigh\n".into())
     );
-    assert_eq!(pick(&rig, "fix").0, 1);
+    assert!(pick(&rig, "fix")
+        .1
+        .starts_with("agy --model gemini-4-hydrogen"));
     let newer_agy = "gemini-4.1-carbon-high\tK\n";
     let rig2 = with(Some(CODEX), Some(newer_agy));
     set_picks(&rig2, "fix.agy=gemini-4-carbon high");
@@ -817,9 +818,11 @@ fn cost_profile_picks_route_code_and_fix_to_agy_or_codex() {
 fn a_claude_pick_is_named_with_an_account_only_when_one_is_on_for_delegated_work() {
     let rig = with(Some(CODEX), Some(AGY));
     set_picks(&rig, "code.claude=opus high; fix.claude=opus xhigh");
-    assert_eq!(pick(&rig, "code").0, 1);
     let file = rig.deps.settings_file().unwrap();
     let mut store = crate::settings::Settings::open(&file).unwrap();
+    store.set("costAgy", json!(false)).unwrap();
+    store.set("costCodex", json!(false)).unwrap();
+    assert_eq!(pick(&rig, "code").0, 1);
     store
         .set("delegateClaudeAccounts", json!(["acc-1", "acc-2"]))
         .unwrap();

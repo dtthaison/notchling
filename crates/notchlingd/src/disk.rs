@@ -194,21 +194,21 @@ pub fn note_write_job(args: &[String], cwd: &Path, home: &Path, data_dir: &Path)
     )
 }
 
-#[path = "disk_clean.rs"]
+#[path = "disk/clean.rs"]
 pub mod clean;
-#[path = "disk_cli.rs"]
+#[path = "disk/cli.rs"]
 pub mod cli;
-#[path = "disk_folders.rs"]
+#[path = "disk/folders.rs"]
 pub mod folders;
-#[path = "disk_pause.rs"]
+#[path = "disk/pause.rs"]
 pub(crate) mod pause;
-#[path = "disk_ops.rs"]
+#[path = "disk/ops.rs"]
 pub mod serve;
-#[path = "disk_watch.rs"]
+#[path = "disk/watch.rs"]
 pub(crate) mod watch;
 
 #[cfg(test)]
-#[path = "disk_tests.rs"]
+#[path = "disk/tests.rs"]
 mod tests;
 
 pub(crate) fn cleaner_for(

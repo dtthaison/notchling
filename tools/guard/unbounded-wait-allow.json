@@ -87,27 +87,27 @@
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/agent_named.rs",
+   "path": "crates/notchlingd/src/agent/named.rs",
    "text": "None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/agent_named.rs",
+   "path": "crates/notchlingd/src/agent/named.rs",
    "text": "let _ = thread.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/ask_find.rs",
+   "path": "crates/notchlingd/src/ask/find.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/ask_find.rs",
+   "path": "crates/notchlingd/src/ask/find.rs",
    "text": "rx.recv().map_err(|_| RecvTimeoutError::Disconnected)",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/ask_tick.rs",
+   "path": "crates/notchlingd/src/ask/tick.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
@@ -117,42 +117,42 @@
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_inbox.rs",
+   "path": "crates/notchlingd/src/cluster/inbox.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_move_run.rs",
+   "path": "crates/notchlingd/src/cluster/move_run.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_node.rs",
+   "path": "crates/notchlingd/src/cluster/node.rs",
    "text": "let _ = thread.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_promote.rs",
+   "path": "crates/notchlingd/src/cluster/promote.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/cluster_relay.rs",
+   "path": "crates/notchlingd/src/cluster/relay.rs",
    "text": ".wait(state)",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/cluster_workspace.rs",
+   "path": "crates/notchlingd/src/cluster/workspace.rs",
    "text": "held = self.wake.wait(held).unwrap_or_else(|e| e.into_inner());",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/codex_children.rs",
+   "path": "crates/notchlingd/src/codex/children.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/consent_ops.rs",
+   "path": "crates/notchlingd/src/consent/ops.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
@@ -162,37 +162,37 @@
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/inbox_ops.rs",
+   "path": "crates/notchlingd/src/inbox/ops.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/inbox_ops.rs",
+   "path": "crates/notchlingd/src/inbox/ops.rs",
    "text": "while let Ok(msg) = reads.recv() {",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/limits_ops.rs",
+   "path": "crates/notchlingd/src/limits/ops.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/log_bus.rs",
+   "path": "crates/notchlingd/src/log/bus.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/log_keys.rs",
+   "path": "crates/notchlingd/src/log/keys.rs",
    "text": ".wait(slot)",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/outbox_inbox.rs",
+   "path": "crates/notchlingd/src/outbox/inbox.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/outbox_postman.rs",
+   "path": "crates/notchlingd/src/outbox/postman.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
@@ -202,32 +202,32 @@
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/shells_watch.rs",
+   "path": "crates/notchlingd/src/shells/watch.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/snap_run.rs",
+   "path": "crates/notchlingd/src/snap/run.rs",
    "text": "let _ = thread.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/snap_run.rs",
+   "path": "crates/notchlingd/src/snap/run.rs",
    "text": "state = self.wake.wait(state).unwrap_or_else(|e| e.into_inner());",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/versions_check.rs",
+   "path": "crates/notchlingd/src/versions/check.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/versions_ops.rs",
+   "path": "crates/notchlingd/src/versions/ops.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/versions_update.rs",
+   "path": "crates/notchlingd/src/versions/update.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },

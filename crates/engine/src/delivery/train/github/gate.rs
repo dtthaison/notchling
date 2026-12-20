@@ -134,10 +134,9 @@ fn fingerprint(api: &Api<'_>, commit: &str) -> Result<Option<Fingerprint>, HostE
     Ok(Some(out))
 }
 
-fn gate_app(config: &Config) -> Option<String> {
-    let app = config.reviewer_app.as_deref()?.trim().to_lowercase();
-    let slug = app.strip_suffix("[bot]").unwrap_or(&app);
-    (!slug.is_empty()).then(|| slug.to_string())
+pub fn gate_app(config: &Config) -> Option<u64> {
+    let id: u64 = config.delivery_app_id.as_deref()?.trim().parse().ok()?;
+    (id > 0).then_some(id)
 }
 
 fn bound(external_id: &str) -> Option<(u64, &str, &str)> {
@@ -151,14 +150,14 @@ fn bound(external_id: &str) -> Option<(u64, &str, &str)> {
 
 fn latest<'v>(
     rows: &'v [Value],
-    app: &str,
+    app: u64,
     number: u64,
     branch: &str,
 ) -> Result<(Option<&'v Value>, bool), Why> {
     let mut top: Option<(u64, &Value)> = None;
     let mut others = false;
     for row in rows {
-        let ours = text(row, "name") == GATE && text(&row["app"], "slug").eq_ignore_ascii_case(app);
+        let ours = text(row, "name") == GATE && row["app"]["id"].as_u64() == Some(app);
         if !ours {
             continue;
         }
@@ -188,7 +187,7 @@ pub(super) fn gate(
     };
     let tail = format!("/commits/{head}/check-runs?check_name={GATE}&filter=all");
     let rows = api.pages_all(&tail, Some("check_runs"), GATE_PAGES)?;
-    let row = match latest(&rows, &app, number, &config.branch) {
+    let row = match latest(&rows, app, number, &config.branch) {
         Ok((Some(row), _)) => row,
         Ok((None, true)) => return Ok(Err(Why::OtherPull)),
         Ok((None, false)) => return Ok(Err(Why::NoVerdict)),

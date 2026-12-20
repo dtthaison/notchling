@@ -48,8 +48,8 @@ pub use bound::{bind as bind_identity, bound_identity, Bound};
 pub use client::{server_trusted, Client, ClientError, ConnectOptions, CALL_TIMEOUT};
 pub use framing::MAX_LINE;
 pub use server::{
-    AgentCall, AgentIdentity, Caller, Handler, Limits, OpHome, OpSpec, Server, ServerConfig,
-    ServerHandle,
+    on_descriptor_shortage, AgentCall, AgentIdentity, Caller, Handler, Limits, OpHome, OpSpec,
+    Server, ServerConfig, ServerHandle,
 };
 pub use spawn::{ensure_daemon, ensure_daemon_with, spawn_allowed, SpawnOptions, Started};
 pub use still_there::{caller_still_there, watch as watch_caller, Watched};

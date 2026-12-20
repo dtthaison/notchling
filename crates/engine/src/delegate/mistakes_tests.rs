@@ -74,6 +74,28 @@ fn a_repeat_counts_toward_a_rule_the_way_the_log_does() {
 }
 
 #[test]
+fn time_limit_kills_are_logged_but_never_count_toward_a_rule() {
+    let data = scratch("mistakes-expired");
+    let folder = data.to_string_lossy().into_owned();
+    let mut expired = Outcome::new(Tool::Agy);
+    expired.timed_out = true;
+    for (n, job) in ["a", "b", "c", "d"].iter().enumerate() {
+        assert!(note(&data, &expired, &folder, job, 1_000 + n as i64));
+    }
+    let ledger = Ledger::new(&data);
+    let row = ledger.get(&folder, "delegate:expired:agy").unwrap();
+    assert_eq!(row.hits.len(), 4);
+    assert!(!row.due(2_000));
+    assert!(ledger.sweep(2_000).unwrap().is_empty());
+    let alarm = ledger
+        .rows(None)
+        .into_iter()
+        .find(|r| r.fingerprint.contains("killed_by_alarm"))
+        .unwrap();
+    assert!(!alarm.due(2_000));
+}
+
+#[test]
 fn the_log_keeps_fixed_reasons_and_account_ids_never_output_or_emails() {
     let data = scratch("mistakes-plain");
     let folder = data.to_string_lossy().into_owned();

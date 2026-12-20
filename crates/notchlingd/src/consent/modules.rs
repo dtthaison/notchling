@@ -1,0 +1,27 @@
+#[path = "answers.rs"]
+pub(crate) mod consent_answers;
+#[path = "apart.rs"]
+pub(crate) mod consent_apart;
+#[path = "cli.rs"]
+pub mod consent_cli;
+#[path = "events.rs"]
+pub(crate) mod consent_events;
+#[path = "failure.rs"]
+pub(crate) mod consent_failure;
+#[path = "keyed.rs"]
+pub(crate) mod consent_keyed;
+#[path = "live.rs"]
+pub(crate) mod consent_live;
+#[path = "ops.rs"]
+pub mod consent_ops;
+#[path = "parts.rs"]
+pub mod consent_parts;
+#[path = "reads.rs"]
+pub(crate) mod consent_reads;
+#[path = "retry.rs"]
+pub(crate) mod consent_retry;
+#[cfg(test)]
+#[path = "testkit.rs"]
+pub(crate) mod consent_testkit;
+#[path = "wire.rs"]
+pub(crate) mod consent_wire;

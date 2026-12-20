@@ -707,6 +707,7 @@ pub(crate) fn general_rows() -> Vec<Example> {
         ex(GENERAL, "consent cancel <id> [--json]").sub("<id>", "consent-none").exit(1),
         ex(GENERAL, "consents [--json]"),
         ex(GENERAL, "cost check [--json]"),
+        ex(GENERAL, "cost profile status [--json] [--socket <path>]"),
         ex(GENERAL, "cost profile set|setup|undo [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")
             .sub("set|setup|undo", "setup")
             .acting("--reason 'check the model table'")

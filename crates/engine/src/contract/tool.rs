@@ -99,7 +99,3 @@ fn is_claude_id(row_id: &str) -> bool {
     super::channel_remote::is_uuid(row_id)
         || (row_id.len() == 8 && row_id.bytes().all(|b| b.is_ascii_hexdigit()))
 }
-
-pub fn takes_command_list(tool: &str) -> bool {
-    matches!(tool, "claude" | "agy")
-}

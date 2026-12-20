@@ -194,6 +194,24 @@ delegate-needs-checks = Done. The checks are left to you.
 # Sent to a delegated builder after the project's reviewer asked for changes to its work, followed by the reviewer's findings. { $round } and { $rounds } are numbers, like 1 and 3.
 delegate-review-fix = The reviewer asked for changes (round { $round } of { $rounds }). Fix each finding below in this folder, run the fast checks again, and end with a short list of what you changed. Only the changes you make now are reviewed next.
 
+# Added to the prompt of a delegated Codex builder that may write. { $commands } is the project's own check commands, separated by commas.
+delegate-run-these-checks = The project's own checks are: { $commands }. Run them before you end.
+
+# Sent to a delegated builder after the project's checks failed after its work, followed by what failed. { $round } and { $rounds } are numbers, like 1 and 3.
+delegate-checks-fix = The project's checks failed (round { $round } of { $rounds }). Fix what fails below in this folder, run the fast checks again, and end with a short list of what you changed.
+
+# Sent to a stronger model that takes over a delegated job after the builder used every round, followed by what is still wrong. { $model } is the stronger model's name.
+delegate-review-escalate = The builder used every round and the work still fails. You are { $model }, a stronger model, and this is your one chance. Fix each item below in this folder, run the fast checks again, and end with a short list of what you changed.
+
+# Line in a delegated job's result when a stronger model took over after every round of fixes. { $model } is the stronger model's name.
+delegate-review-escalated = Handed to a stronger model: { $model }.
+
+# Line in a delegated job's result when nothing more can be tried and a person must decide. The card is in the Inbox.
+delegate-review-needs-person = Still failing after a stronger model. A card in the Inbox asks a person.
+
+# Line printed by notchling delegate status when no delegated job is on record.
+delegate-status-none = No delegated jobs on record.
+
 # Heading line above the findings of the reviewer in a delegated job's result. { $by } is the reviewing model's name.
 delegate-review-findings-by = Review findings from { $by }:
 
@@ -334,3 +352,18 @@ delegate-agent-picked = Picked { $pick }
 
 # Printed after the Agent pick for a role was removed. { $role } is the role's name.
 delegate-agent-unpicked = Removed the Agent pick for { $role }.
+
+# What the mistake log says about a failure of Notchling itself, not of the project. { $what } is a short code like fd_exhausted or hung_builder; { $area } is where it happened, like the daemon or a tool name; { $why } is a fixed reason from this file.
+delegate-own-failure-example = { $what }: { $area }: { $why }
+
+# The reason the mistake log gives when the daemon ran out of file descriptors and held off new connections.
+delegate-own-fd-exhausted = Notchling ran out of file descriptors and held off new connections.
+
+# The reason the mistake log gives when a delegated builder stopped answering and Notchling could not end all of its processes.
+delegate-own-hung-builder = A builder stopped answering and Notchling could not end all of its processes.
+
+# The reason the mistake log gives when a delegated job was ended by Notchling's time limit.
+delegate-own-killed-by-alarm = Notchling's time limit ended the job.
+
+# Added to the result of a delegated job that went quiet and had no other account with room, so it ran again on another tool. { $first } is the account it went quiet on; { $minutes } is how many minutes it was quiet; { $tool } is the tool the job ran on next.
+delegate-stalled-moved-tool = { $first } went quiet for { $minutes } min and no other account had room, so the job ran again on { $tool }.

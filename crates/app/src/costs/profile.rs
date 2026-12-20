@@ -6,6 +6,9 @@ pub const TOOLS: [&str; 3] = ["claude", "codex", "agy"];
 pub const ROLES: [&str; 7] = ["read", "code", "fix", "judge", "hardest", "review", "image"];
 pub const PRESETS: [&str; 3] = ["saver", "balanced", "quality"];
 pub const CUSTOM: &str = "custom";
+pub const DELEGATION_DEFAULT: &str = "default";
+pub const DELEGATION_CHOICES: [&str; 5] =
+    [DELEGATION_DEFAULT, "agy,codex", "codex,agy", "agy", "codex"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
@@ -120,7 +123,27 @@ pub struct Profile {
     pub rows: Vec<Row>,
     pub habits: Vec<(String, u64)>,
     pub guard: Option<GuardLevel>,
+    pub delegation: String,
     pub imports: Vec<Imported>,
+}
+
+pub fn delegation_tools(choice: &str) -> Option<Vec<&str>> {
+    (choice != DELEGATION_DEFAULT).then(|| choice.split(',').collect())
+}
+
+pub fn delegation_title(choice: &str) -> String {
+    let name = |tool: &str| -> String {
+        match notchling_engine::contract::Tool::parse(tool) {
+            Some(known) => known.title().to_owned(),
+            None => tool.to_owned(),
+        }
+    };
+    match delegation_tools(choice).as_deref() {
+        None => t::costs::delegation_default().to_owned(),
+        Some([one]) => t::costs::delegation_one(&name(one)),
+        Some([first, second, ..]) => t::costs::delegation_two(&name(first), &name(second)),
+        Some([]) => t::costs::delegation_default().to_owned(),
+    }
 }
 
 pub fn role_title(role: &str) -> String {
@@ -276,6 +299,19 @@ impl Profile {
             .get("guard")
             .and_then(|g| g.get("level"))
             .and_then(Value::as_str);
+        let listed: Vec<&str> = p
+            .get("delegationOrder")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let joined = listed.join(",");
+        let delegation = if p.get("delegationDefault").and_then(Value::as_bool) == Some(false)
+            && DELEGATION_CHOICES.contains(&joined.as_str())
+        {
+            joined
+        } else {
+            DELEGATION_DEFAULT.to_owned()
+        };
         Some(Profile {
             preset: p.get("preset")?.as_str()?.to_owned(),
             custom: p.get("custom").and_then(Value::as_bool).unwrap_or(false),
@@ -285,6 +321,7 @@ impl Profile {
             guard: GuardLevel::ALL
                 .into_iter()
                 .find(|choice| Some(choice.key()) == level),
+            delegation,
             imports: imports_of(p),
         })
     }

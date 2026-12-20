@@ -225,7 +225,7 @@ fn check_reports_each_kind_of_drift_and_keep_mine_imports_the_edit() {
     let all = rows(&w.applied.manifest);
     assert!(all.iter().all(|r| r.state == "in_step"), "{all:?}");
     let path = w.rig.rule("notchling-cost.md");
-    let text = w.rig.read(&path).replace("| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | sonnet | high |", "| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | opus | medium |");
+    let text = w.rig.read(&path).replace("| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |", "| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | opus | medium |");
     assert!(text.contains("opus | medium"));
     w.rig.write(&path, &text);
     std::fs::remove_file(w.rig.agent("notchling-reader.md")).expect("remove");
@@ -269,7 +269,13 @@ fn restore_rewrites_the_file_from_the_profile() {
     let w = world("restore");
     let path = w.rig.rule("notchling-cost.md");
     let good = w.rig.read(&path);
-    w.rig.write(&path, "garbage\n");
+    assert!(good.contains("- One task per builder"));
+    let trimmed: String = good
+        .lines()
+        .filter(|l| !l.starts_with("- One task per builder"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    w.rig.write(&path, &trimmed);
     let (have, probe) = (avail(), Fake::all());
     let e = env(&w.rig, &have, &probe, &w.applied.manifest);
     let out = resolve(&e, &w.profile, ID_RULE, Choice::Restore, 11).expect("restore");

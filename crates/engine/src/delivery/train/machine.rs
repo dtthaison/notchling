@@ -91,6 +91,9 @@ pub enum Observation {
     },
     Landed,
     MainMoved,
+    NotAllowed {
+        reason: String,
+    },
     Refused {
         refusals: Vec<Refusal>,
     },
@@ -249,6 +252,10 @@ impl State {
             (Phase::Landing(_), Observation::MainMoved) => {
                 self.last = Some("main moved".to_string());
                 idle("main moved")
+            }
+            (Phase::Landing(_), Observation::NotAllowed { reason }) => {
+                self.last = Some(reason.clone());
+                idle(&reason)
             }
             (Phase::Landing(landing), Observation::Refused { refusals }) => {
                 self.on_refused(landing, &refusals)

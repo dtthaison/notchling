@@ -99,7 +99,7 @@ def _log_no_text(path: str, lines: List[str], repo: Path) -> Found:
 
 
 LOG_OUTPUT_FILES = tuple(f"crates/notchlingd/src/{n}.rs" for n in (
-    "clients", "pages_cli", "vault_cli", "delegate_cli", "settings_cli", "consent_cli", "models_cli", "shells_cli", "switch_cli", "session_cli", "jobs_cli", "cluster_admin_cli", "accounts_cli", "machines_cli", "agent_endpoint_cli", "agent_mcp_cli", "claude_mcp_cli", "service", "lib", "main")) + (
+    "clients", "pages/cli", "vault/cli", "delegate/cli", "settings/cli", "consent/cli", "models_cli", "shells/cli", "switch/cli", "session/cli", "jobs_cli", "cluster/admin_cli", "accounts/cli", "machines_cli", "agent/endpoint_cli", "agent/mcp_cli", "claude_mcp_cli", "service", "lib", "main")) + (
     "crates/app/src/mac/render.rs", "crates/app/src/mac/bench.rs", "crates/app/src/chat/view/list_probe_run.rs", "crates/embed/src/main.rs")
 LOG_WRITER_EXCLUDE = EXCLUDE + ("crates/events/**", "**/*_tests.rs", "**/tests_*.rs", "**/tests.rs",
                                 "**/testutil.rs", "**/test_support.rs") + LOG_OUTPUT_FILES
@@ -271,7 +271,7 @@ def _quarantine_parses(path: str, lines: List[str], repo: Path) -> Found:
     return [(0, problem) for problem in quarantine.problems("\n".join(lines) + "\n")]
 
 
-NEUTRAL_TEST_FILES = TEST_ONLY_FILES + ("**/*_tests*.rs", "**/fake*.rs", "**/*_testkit.rs", "**/*_fake.rs",
+NEUTRAL_TEST_FILES = TEST_ONLY_FILES + ("**/*_tests*.rs", "**/fake*.rs", "**/*_testkit.rs", "**/testkit.rs", "**/*_fake.rs",
                                         "**/benches/**", "**/examples/**")
 PER_FILE_RULES = ("GUARD-TOOL-BRANCH", "GUARD-FORGE")
 TOOL_KEYS = {"claude": "claude", "codex": "codex", "antigravity": "antigravity", "agy": "antigravity",
@@ -310,10 +310,15 @@ def _test_mod_lines(path: str, lines: List[str]) -> set:
     return skip
 
 
-def _own_tools(path: str) -> set:
+FOLDED_LIST = "modules.rs"
+
+
+def _own_tools(path: str, repo: Optional[Path] = None) -> set:
     parts = path.split("/")
     owned = {TOOL_KEYS[p] for p in parts[:-1] if p in TOOL_KEYS}
     stem = parts[-1][:-3] if parts[-1].endswith(".rs") else parts[-1]
+    if repo is not None and len(parts) > 1 and (Path(repo).joinpath(*parts[:-1]) / FOLDED_LIST).is_file():
+        stem = f"{parts[-2]}_{stem}"
     key = stem.split("_")[0]
     if key in TOOL_KEYS and key != "notchling":
         owned.add(TOOL_KEYS[key])
@@ -341,7 +346,7 @@ def _branch_refs(code: str, kept: str) -> List[str]:
 def _tool_branch(path: str, lines: List[str], repo: Path) -> Found:
     if not path.endswith(".rs"):
         return []
-    own = _own_tools(path)
+    own = _own_tools(path, repo)
     skip = _test_mod_lines(path, lines)
     out = []
     for i, l in enumerate(lines):

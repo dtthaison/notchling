@@ -1,12 +1,13 @@
 use super::action::*;
 use super::apply::{apply, Applied};
+use super::extras::import_extras;
 use super::import::cost_table_picks;
 use super::keys::current_raw;
 use super::manifest::{Entry, Manifest, Part};
 use super::model::Profile;
 use super::plan::{plan, ID_RULE};
 use super::plan_other::fence_region;
-use super::render::FENCE_ID;
+use super::render::{claude_rule, Features, FENCE_ID};
 use super::safe::read_in;
 use crate::catalog::Tool;
 use std::path::PathBuf;
@@ -88,6 +89,19 @@ pub fn check(env: &Env, profile: &Profile) -> Vec<Row> {
     rows
 }
 
+pub fn rule_status(rows: &[Row]) -> &'static str {
+    let Some(row) = rows.iter().find(|r| r.id == ID_RULE) else {
+        return "not_installed";
+    };
+    match (row.state, row.detail.as_deref()) {
+        ("in_step", _) => "up_to_date",
+        ("outdated" | "missing", _) => "out_of_date",
+        ("edited", _) => "edited",
+        ("skipped", Some("kept")) => "kept",
+        (_, _) => "not_installed",
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
     Keep,
@@ -123,7 +137,19 @@ pub fn resolve(
         .cloned()
         .ok_or_else(|| format!("nothing of Notchling's is recorded as {id}"))?;
     match choice {
-        Choice::Restore => rewrite_one(env, profile, id, stamp),
+        Choice::Restore => {
+            let mut profile = profile.clone();
+            if id == ID_RULE && entry.part == Part::File {
+                if let Ok(Some(text)) = read_in(env.roots, &entry.path) {
+                    let edited = entry.hash.as_deref().is_some_and(|h| h != hash(&text));
+                    if edited {
+                        let regenerated = claude_rule(&profile, env.avail, Features::default());
+                        import_extras(&mut profile, &text, &regenerated);
+                    }
+                }
+            }
+            rewrite_one(env, &profile, id, stamp)
+        }
         Choice::Keep => {
             let mut manifest = env.manifest.clone();
             let mut entry = entry;

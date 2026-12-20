@@ -1,0 +1,350 @@
+use crate::acting_ops::{now_ms, ActingOps};
+use crate::agent_launch::Listed;
+use crate::agent_runner::AgentHosts;
+use crate::agy_ops::AgyOps;
+use crate::codex_ops::CodexOps;
+use crate::control_ops::agent_from_history;
+use crate::every_session::{tool_of, EverySession};
+use crate::op_group::OpGroup;
+use crate::outbox_ops::OutboxOps;
+use crate::reads_ops::ReadsOps;
+use crate::session_asks::{Directory, Offered, Runner, Target, TargetState};
+use notchling_agent::defaults::Defaults;
+use notchling_engine::delegate::agy_trust::claude_trusts;
+use notchling_engine::sessions::continue_on::{self, Gist, Tool};
+use notchling_engine::sessions::history::{self, History};
+use notchling_engine::sessions::lanes::read_lanes;
+use notchling_engine::sessions::{Agent, AgentTarget, Roots};
+use notchling_engine::tools::notchling_agent::{list as agent_list, remove as agent_remove};
+use notchling_engine::transcript::agent as agent_transcript;
+use notchling_local_api::{ops, Caller, ClientKind, Tier};
+use serde_json::Value;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+
+pub struct LiveDirectory {
+    sessions: Arc<Mutex<Value>>,
+    every: Arc<EverySession>,
+    reads: Arc<ReadsOps>,
+    roots: Roots,
+    history: History,
+    endpoints: Option<std::path::PathBuf>,
+    hosts: Option<Arc<AgentHosts>>,
+    agent_home: Option<std::path::PathBuf>,
+}
+
+impl LiveDirectory {
+    pub fn new(
+        sessions: Arc<Mutex<Value>>,
+        every: Arc<EverySession>,
+        reads: Arc<ReadsOps>,
+        roots: Roots,
+    ) -> LiveDirectory {
+        LiveDirectory {
+            sessions,
+            every,
+            reads,
+            roots,
+            history: History::new(),
+            endpoints: None,
+            hosts: None,
+            agent_home: None,
+        }
+    }
+
+    pub fn with_endpoints(mut self, file: std::path::PathBuf) -> LiveDirectory {
+        self.endpoints = Some(file);
+        self
+    }
+
+    pub fn with_hosts(mut self, hosts: Arc<AgentHosts>) -> LiveDirectory {
+        self.hosts = Some(hosts);
+        self
+    }
+
+    fn hosted_target(&self, id: &str, removing: bool) -> Option<Target> {
+        let home = self.every.agent_home();
+        if home.as_os_str().is_empty() {
+            return None;
+        }
+        let mut target = agent_target(
+            home,
+            id,
+            now_ms(),
+            &notchling_engine::delegate::record::pid_alive,
+        )?;
+        if let Some(state) = hosted_override(
+            self.hosts.as_deref(),
+            home,
+            id,
+            removing,
+            &notchling_engine::delegate::record::pid_alive,
+        ) {
+            target.state = state;
+        }
+        Some(target)
+    }
+
+    pub fn with_agent_home(mut self, home: std::path::PathBuf) -> LiveDirectory {
+        self.agent_home = Some(home);
+        self
+    }
+
+    fn agent(&self, id: &str) -> Option<Agent> {
+        if matches!(tool_of(id)?, "codex" | "antigravity" | "notchling") {
+            return self.every.agents(now_ms()).into_iter().find(|a| a.id == id);
+        }
+        let found = {
+            let list = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+            list.as_array()
+                .and_then(|rows| rows.iter().find(|row| row["id"].as_str() == Some(id)))
+                .and_then(|row| serde_json::from_value::<Agent>(row.clone()).ok())
+        };
+        if found.is_some() {
+            return found;
+        }
+        let sources = history::sources(&self.roots);
+        self.history.find(&sources, id).map(agent_from_history)
+    }
+}
+
+fn target_of(agent: Agent) -> Option<Target> {
+    let tool = tool_of(&agent.id)?;
+    let state = if agent.can_resume() {
+        TargetState::Resumable
+    } else if !agent.headless
+        && agent.node.is_none()
+        && matches!(agent.target, AgentTarget::Job(_) | AgentTarget::Process(_))
+    {
+        TargetState::Running
+    } else {
+        TargetState::Ended
+    };
+    let mut also: Vec<String> = agent.resume_session_id.iter().cloned().collect();
+    if let AgentTarget::Job(job) = &agent.target {
+        also.push(job.clone());
+    }
+    if let Some(stem) = agent
+        .transcript_path
+        .as_deref()
+        .and_then(|p| Path::new(p).file_stem())
+        .and_then(|s| s.to_str())
+    {
+        also.push(stem.to_string());
+    }
+    let name = if agent.name.is_empty() {
+        agent.project.clone()
+    } else {
+        agent.name.clone()
+    };
+    Some(Target {
+        tool,
+        id: agent.id,
+        folder: agent.cwd,
+        name,
+        remote: agent.node.is_some(),
+        state,
+        also,
+    })
+}
+
+pub(crate) fn hosted_override(
+    hosts: Option<&AgentHosts>,
+    home: &Path,
+    id: &str,
+    removing: bool,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> Option<TargetState> {
+    let hosts = hosts?;
+    if let Some(state) = hosted_state(Some(hosts), id, removing) {
+        return Some(state);
+    }
+    let held = agent_remove::is_running_by_lock(home, id, is_alive)?;
+    Some(if held {
+        TargetState::Running
+    } else {
+        TargetState::Ended
+    })
+}
+
+pub(crate) fn hosted_state(
+    hosts: Option<&AgentHosts>,
+    id: &str,
+    removing: bool,
+) -> Option<TargetState> {
+    let hosts = hosts.filter(|h| h.is_open(id))?;
+    Some(if removing && !hosts.is_working(id) {
+        TargetState::Ended
+    } else {
+        TargetState::Running
+    })
+}
+
+pub(crate) fn agent_target(
+    home: &Path,
+    id: &str,
+    now_ms: i64,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> Option<Target> {
+    let running = agent_remove::is_running(home, id, now_ms, is_alive)?;
+    let bare = id.strip_prefix(agent_list::ROW_PREFIX).unwrap_or(id);
+    let path = agent_list::find(home, bare)?.to_string_lossy().into_owned();
+    let meta = agent_transcript::meta(&path)?;
+    let name = agent_transcript::tail(&path)
+        .title
+        .or(meta.first_prompt.clone())
+        .unwrap_or_else(|| {
+            format!(
+                "{} {}",
+                agent_list::HOST,
+                bare.chars().take(8).collect::<String>()
+            )
+        });
+    Some(Target {
+        id: format!("{}{}", agent_list::ROW_PREFIX, meta.id),
+        tool: "notchling",
+        folder: meta.cwd,
+        name,
+        remote: false,
+        state: if running {
+            TargetState::Running
+        } else {
+            TargetState::Ended
+        },
+        also: Vec::new(),
+    })
+}
+
+impl Directory for LiveDirectory {
+    fn find(&self, id: &str) -> Option<Target> {
+        if tool_of(id) == Some("notchling") {
+            return self.hosted_target(id, false);
+        }
+        self.agent(id).and_then(target_of)
+    }
+
+    fn find_removable(&self, id: &str) -> Option<Target> {
+        if tool_of(id) != Some("notchling") {
+            return self.find(id);
+        }
+        self.hosted_target(id, true)
+    }
+
+    fn organization(&self, folder: &str) -> String {
+        self.reads.folder_org(folder)
+    }
+
+    fn trusted(&self, tool: &str, folder: &str) -> bool {
+        if tool == "notchling" {
+            return self
+                .agent_home
+                .as_deref()
+                .is_some_and(|home| notchling_agent::trust::is_trusted(home, Path::new(folder)));
+        }
+        if tool != "claude" {
+            return true;
+        }
+        let login = std::fs::read_to_string(notchling_engine::control::session::claude_json_for(
+            &self.roots,
+            None,
+        ))
+        .unwrap_or_default();
+        let real = std::fs::canonicalize(folder).ok();
+        claude_trusts(&login, Path::new(folder))
+            || real.is_some_and(|real| claude_trusts(&login, &real))
+    }
+
+    fn folder_exists(&self, folder: &str) -> bool {
+        Path::new(folder).is_dir()
+    }
+
+    fn endpoint(&self, name: &str) -> Option<Listed> {
+        crate::agent_launch::listed(self.endpoints.as_deref()?, name)
+    }
+
+    fn session_endpoint(&self, id: &str) -> Option<String> {
+        let home = self.every.agent_home();
+        let bare = id.strip_prefix(agent_list::ROW_PREFIX).unwrap_or(id);
+        let path = agent_list::find(home, bare)?;
+        let meta = agent_transcript::meta(&path.to_string_lossy())?;
+        Some(meta.endpoint).filter(|e| !e.is_empty())
+    }
+
+    fn session_models(&self, id: &str) -> Offered {
+        self.hosts
+            .as_deref()
+            .map_or(Offered::Closed, |hosts| hosts.models(id))
+    }
+
+    fn agent_defaults(&self) -> Defaults {
+        defaults_beside(self.endpoints.as_deref())
+    }
+
+    fn account_dir(&self, account: &str) -> Option<Option<String>> {
+        if account.eq_ignore_ascii_case("main") {
+            return Some(None);
+        }
+        read_lanes(&self.roots.lanes_file)
+            .into_iter()
+            .find(|lane| {
+                [&lane.name, &lane.account_id, &lane.email]
+                    .iter()
+                    .any(|own| !own.is_empty() && own.eq_ignore_ascii_case(account))
+            })
+            .map(|lane| Some(lane.path))
+    }
+
+    fn gist(&self, id: &str) -> Gist {
+        let Some(agent) = self.agent(id) else {
+            return Gist::default();
+        };
+        let (Some(tool), Some(path)) = (
+            tool_of(id).and_then(Tool::of_row),
+            agent.transcript_path.as_deref(),
+        ) else {
+            return Gist::default();
+        };
+        continue_on::gist(tool, Path::new(path))
+    }
+}
+
+pub(crate) fn defaults_beside(endpoints: Option<&Path>) -> Defaults {
+    endpoints
+        .and_then(Path::parent)
+        .map(Defaults::read)
+        .unwrap_or_default()
+}
+
+fn the_app() -> Caller {
+    Caller {
+        tier: Tier::App,
+        client: ClientKind::App,
+        peer: None,
+        pid: None,
+    }
+}
+
+pub fn runner(
+    acting: Arc<ActingOps>,
+    codex: Arc<CodexOps>,
+    agy: Arc<AgyOps>,
+    outbox: Arc<OutboxOps>,
+) -> Runner {
+    Arc::new(move |op: &str, args: &Value| {
+        if op.starts_with("codex.") {
+            codex.call(op, args)
+        } else if op.starts_with("agy.") {
+            agy.call(op, args)
+        } else if op == ops::SESSION_SEND {
+            outbox.call(&the_app(), op, args)
+        } else if op == ops::SESSION_RESUME {
+            acting.resume_session(args)
+        } else {
+            acting.call(&the_app(), op, args)
+        }
+    })
+}
+
+#[cfg(test)]
+#[path = "live_tests.rs"]
+mod tests;

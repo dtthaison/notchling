@@ -116,10 +116,10 @@ fn the_claude_rule_is_generated_from_the_table_and_names_no_model_id() {
     let rig = Rig::new("rule").claude();
     let p = planned(&rig, &Options::default());
     let text = p.get(ID_RULE).and_then(|a| a.after.clone()).expect("text");
-    assert!(text.starts_with("<!-- notchling-cost v1 (Balanced)."));
-    assert!(text.contains("| read | reading many files, search, logs, running a check | notchling-reader | haiku | medium |"));
+    assert!(text.starts_with("<!-- notchling-cost v2 (Balanced)."));
+    assert!(text.contains("| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |"));
     assert!(text.contains("| hardest |"));
-    assert!(text.contains("| fable | xhigh |"));
+    assert!(!text.contains("fable"));
     assert!(!text.contains("claude-"));
     assert!(text.contains("At most 5 builders at once"));
     assert!(text.contains("The hard stop is 140 turns"));
@@ -128,7 +128,8 @@ fn the_claude_rule_is_generated_from_the_table_and_names_no_model_id() {
         .and_then(|a| a.after.clone())
         .expect("builder");
     assert!(builder.contains("maxTurns: 140"));
-    assert!(builder.contains("model: sonnet\neffort: high"));
+    assert!(!builder.contains("model:") && !builder.contains("effort:"));
+    assert!(builder.contains("`notchling delegate-models --for code`"));
     let reader = p
         .get("claude.agent.reader")
         .and_then(|a| a.after.clone())
@@ -480,8 +481,8 @@ fn codex_gets_a_block_in_a_new_agents_file_and_asks_before_touching_its_own() {
     assert!(text
         .trim_end()
         .ends_with("<!-- /notchling:notchling-cost -->"));
-    assert!(text.contains("| code | gpt-6-sol | medium |"));
-    assert!(text.contains("| image | tool default | low |"));
+    assert!(text.contains("| code | run `notchling delegate-models --for code` |"));
+    assert!(!text.contains("gpt-6"));
     rig.write(
         &rig.roots.codex.join("AGENTS.md"),
         "# my codex rules\n- be brief\n",

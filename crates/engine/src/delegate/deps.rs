@@ -44,8 +44,10 @@ pub type EndChecks = Arc<dyn Fn(&Path, Duration, &AtomicBool) -> Option<Ended> +
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GateAsk {
     pub since: Option<String>,
-    pub not_by: Option<String>,
+    pub not_by: Vec<String>,
 }
+
+pub type Escalated = Arc<dyn Fn(&Path, &super::outcome::ReviewNote) + Send + Sync>;
 
 pub type ReviewGate =
     Arc<dyn Fn(&Path, &GateAsk, Duration, &AtomicBool) -> Option<Ended> + Send + Sync>;
@@ -98,6 +100,7 @@ pub struct Deps {
     pub clean: bool,
     pub end_checks: Option<EndChecks>,
     pub review_loop: Option<ReviewLoop>,
+    pub escalated: Option<Escalated>,
     pub seat_shell: PathBuf,
 }
 
