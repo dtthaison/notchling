@@ -69,7 +69,7 @@ fn what_an_agent_session_cannot_do_is_not_called_replying() {
     assert!(!said.message.contains("Replying"), "{}", said.message);
 }
 
-#[path = "session_notchling_options_tests.rs"]
+#[path = "notchling_options_tests.rs"]
 mod notchling_options;
 
 #[test]

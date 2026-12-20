@@ -163,11 +163,9 @@ pub use search_modules::*;
 pub mod semantic_cli;
 pub mod service;
 pub(crate) use service::current_uid;
-pub mod session_asks;
-pub mod session_children;
-pub mod session_cli;
-pub mod session_directory;
-pub mod session_live;
+#[path = "session/modules.rs"]
+mod session_modules;
+pub use session_modules::*;
 mod sessions_args;
 pub mod settings_cli;
 pub mod settings_ops;
@@ -273,10 +271,6 @@ mod organizations_ops_tests;
 mod process_facts_tests;
 #[cfg(test)]
 mod prompts_mine_tests;
-#[cfg(test)]
-mod session_live_agent_tests;
-#[cfg(test)]
-mod session_of_tests;
 #[cfg(test)]
 mod setup_guard_card_tests;
 #[cfg(test)]

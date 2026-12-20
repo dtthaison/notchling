@@ -887,22 +887,22 @@ impl OpGroup for SessionAsks {
     }
 }
 
-#[path = "session_action.rs"]
+#[path = "action.rs"]
 mod action;
 pub use action::Action;
 
-#[path = "session_acts.rs"]
+#[path = "acts.rs"]
 mod acts;
 
-#[path = "session_continue.rs"]
+#[path = "continue.rs"]
 mod continuing;
 
-#[path = "session_asks_say.rs"]
+#[path = "asks_say.rs"]
 mod say;
 
-#[path = "session_names.rs"]
+#[path = "names.rs"]
 pub mod names;
 
 #[cfg(test)]
-#[path = "session_asks_tests.rs"]
+#[path = "asks_tests.rs"]
 mod tests;

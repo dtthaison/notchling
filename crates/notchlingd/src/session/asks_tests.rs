@@ -755,16 +755,16 @@ fn the_inbox_item_offers_only_the_existing_actions_and_a_mirror_keeps_allow_and_
     }
 }
 
-#[path = "session_acts_tests.rs"]
+#[path = "acts_tests.rs"]
 mod acts;
 
-#[path = "session_agent_tests.rs"]
+#[path = "agent_tests.rs"]
 mod agent_tests;
 
-#[path = "session_dry_tests.rs"]
+#[path = "dry_tests.rs"]
 mod dry;
 
-#[path = "session_continue_tests.rs"]
+#[path = "continue_tests.rs"]
 mod continuing;
 
 fn ended(id: &str, folder: &str) -> Target {
@@ -924,13 +924,13 @@ fn resume_refuses_running_headless_remote_and_other_tools_before_any_card() {
     assert!(r.ops_run().is_empty());
 }
 
-#[path = "session_asks_kept_tests.rs"]
+#[path = "asks_kept_tests.rs"]
 mod kept;
-#[path = "session_notchling_tests.rs"]
+#[path = "notchling_tests.rs"]
 mod notchling_agent;
 
-#[path = "session_asks_notchling_tests.rs"]
+#[path = "asks_notchling_tests.rs"]
 mod notchling;
 
-#[path = "session_acts_chrome_tests.rs"]
+#[path = "acts_chrome_tests.rs"]
 mod acts_chrome;

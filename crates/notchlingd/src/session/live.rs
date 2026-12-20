@@ -346,5 +346,5 @@ pub fn runner(
 }
 
 #[cfg(test)]
-#[path = "session_live_tests.rs"]
+#[path = "live_tests.rs"]
 mod tests;

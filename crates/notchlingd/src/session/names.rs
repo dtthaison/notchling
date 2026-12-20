@@ -86,5 +86,5 @@ impl OpGroup for SessionNames {
 }
 
 #[cfg(test)]
-#[path = "session_names_tests.rs"]
+#[path = "names_tests.rs"]
 mod tests;

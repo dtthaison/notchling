@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 const IDLE: &str = "5a1b0001-0000-4000-8000-000000000001";
 const ASKED: &str = "5a1b0002-0000-4000-8000-000000000002";
 const IDLE_TEXT: &str = include_str!(
-    "../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl"
+    "../../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl"
 );
 const ASKED_TEXT: &str = include_str!(
-    "../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0002-0000-4000-8000-000000000002.jsonl"
+    "../../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0002-0000-4000-8000-000000000002.jsonl"
 );
 const LATER: i64 = 4_000_000_000_000;
 
