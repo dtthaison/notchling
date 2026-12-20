@@ -120,5 +120,5 @@ pub fn run(layout: &Layout) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "hook_gate_tests.rs"]
+#[path = "gate_tests.rs"]
 mod hook_gate_tests;

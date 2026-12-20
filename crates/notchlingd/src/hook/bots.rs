@@ -147,5 +147,5 @@ fn answer_stdin(answer: impl Fn(Option<&Value>) -> Option<Value>) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "hook_bots_tests.rs"]
+#[path = "bots_tests.rs"]
 mod tests;

@@ -92,13 +92,9 @@ mod grant_modules;
 pub use grant_modules::*;
 pub mod help_cli;
 pub mod hook;
-pub mod hook_bots;
-pub mod hook_fence;
-pub mod hook_gate;
-pub mod hook_guard;
-pub mod hook_ops;
-pub mod hook_output;
-pub mod hook_pages;
+#[path = "hook/modules.rs"]
+mod hook_modules;
+pub use hook_modules::*;
 pub mod host_id;
 pub mod identity;
 mod inbox_events;
@@ -285,16 +281,6 @@ mod every_session_notchling_tests;
 mod every_session_tests;
 #[cfg(all(test, unix))]
 mod fd_testkit;
-#[cfg(test)]
-mod hook_fence_tests;
-#[cfg(test)]
-mod hook_guard_tests;
-#[cfg(test)]
-mod hook_ops_tests;
-#[cfg(test)]
-mod hook_pages_tests;
-#[cfg(test)]
-mod hook_tests;
 #[cfg(test)]
 mod inbox_mine_tests;
 #[cfg(test)]
