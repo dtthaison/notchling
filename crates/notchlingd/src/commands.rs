@@ -408,7 +408,7 @@ const BASE_REST: &[Row] = &[
         "none",
         true,
         READ_EXITS,
-        "notchling-settings",
+        "notchling",
     ),
     row(
         "roles",

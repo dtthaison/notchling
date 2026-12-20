@@ -314,7 +314,8 @@ impl CodexRuns {
     fn spec_for(&self, request: &Request, session: Option<&str>) -> TurnSpec {
         let codex = self.inner.codex.lock().unwrap_or_else(|e| e.into_inner());
         let path = self.inner.path.lock().unwrap_or_else(|e| e.into_inner());
-        let chrome = request.chrome || session.is_some_and(|id| self.chrome_on(id)) || self.chrome_default();
+        let chrome =
+            request.chrome || session.is_some_and(|id| self.chrome_on(id)) || self.chrome_default();
         turn_spec(
             &codex,
             &Turn {

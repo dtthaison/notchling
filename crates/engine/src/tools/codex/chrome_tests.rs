@@ -45,7 +45,9 @@ fn a_chrome_turn_adds_the_server_before_the_prompt() {
 fn a_resumed_chrome_turn_keeps_resume_first() {
     let args = spec(true, Some("abc"));
     assert_eq!(&args[..2], ["exec", "resume"]);
-    assert!(args.iter().any(|a| a.contains("chrome-devtools-mcp@1.15.0")));
+    assert!(args
+        .iter()
+        .any(|a| a.contains("chrome-devtools-mcp@1.15.0")));
 }
 
 #[test]

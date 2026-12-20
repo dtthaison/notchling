@@ -3,14 +3,19 @@ use notchling_engine::contract::chrome::status;
 use notchling_engine::settings::Settings;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub fn ops(data_dir: &Path) -> Arc<dyn OpGroup> {
+    Arc::new(ChromeStatusOps::new(data_dir))
+}
 
 pub struct ChromeStatusOps {
     settings: PathBuf,
 }
 
 impl ChromeStatusOps {
-    pub fn new(data_dir: &std::path::Path) -> ChromeStatusOps {
+    pub fn new(data_dir: &Path) -> ChromeStatusOps {
         ChromeStatusOps {
             settings: data_dir.join("settings.json"),
         }

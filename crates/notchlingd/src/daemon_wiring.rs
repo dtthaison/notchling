@@ -927,9 +927,7 @@ impl Wired {
             .with_cluster_asks(self.cluster_asks_for(layout))
             .with_account_asks(self.account_asks_for(layout))
             .with_group(Arc::new(AwakeOps::new(self.awake.clone())))
-            .with_group(Arc::new(
-                crate::chrome_ops::chrome_status::ChromeStatusOps::new(&layout.data_dir),
-            ))
+            .with_group(crate::chrome_ops::chrome_status::ops(&layout.data_dir))
             .with_group(Arc::new(OrganizationsOps::for_daemon(layout, folders)))
             .with_group(Arc::new(TailscaleOps::for_layout(layout)))
             .with_group(self.codex_children.clone())

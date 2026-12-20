@@ -10,6 +10,7 @@ use super::agents::Tool;
 use super::search_rows;
 use super::semantic::{self, SemanticModel};
 use super::settings_agent;
+use super::settings_codex;
 use crate::acting::Acting;
 use crate::appearance;
 use crate::chat::{history, keep_finished};
@@ -232,7 +233,11 @@ pub(super) fn agent_share_skills_row(read: &dyn Fn(&str) -> Option<Value>) -> Ro
     )
 }
 
-fn toggle(read: &dyn Fn(&str) -> Option<Value>, key: &'static str, title: &'static str) -> Row {
+pub(super) fn toggle(
+    read: &dyn Fn(&str) -> Option<Value>,
+    key: &'static str,
+    title: &'static str,
+) -> Row {
     Row {
         key,
         title,
@@ -371,14 +376,7 @@ pub fn tool_sections_with(
             ],
             footer: None,
         }],
-        Tool::Codex => vec![Section {
-            title: t::settings::section_codex(),
-            rows: vec![
-                toggle(read, "codexNetwork", t::settings::codex_network()),
-                toggle(read, "codexUseChrome", t::settings::codex_use_chrome()),
-            ],
-            footer: None,
-        }],
+        Tool::Codex => vec![settings_codex::section(read)],
         Tool::Antigravity => vec![Section {
             title: t::settings::section_antigravity(),
             rows: vec![
