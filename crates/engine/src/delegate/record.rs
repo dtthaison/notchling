@@ -469,7 +469,18 @@ pub fn end_of(outcome: &Outcome, stopped: bool) -> End {
 mod tests;
 
 pub fn git_head(folder: &str) -> Option<(String, String)> {
-    let run = |args: &[&str]| -> Option<String> {
+    let run =
+        |args: &[&str]| -> Option<String> { run_git(folder, args).filter(|text| !text.is_empty()) };
+    if run_git(folder, &["status", "--porcelain"])?.is_empty() {
+        let branch = run(&["rev-parse", "--abbrev-ref", "HEAD"])?;
+        let head = run(&["rev-parse", "HEAD"])?;
+        return Some((branch, head));
+    }
+    None
+}
+
+fn run_git(folder: &str, args: &[&str]) -> Option<String> {
+    {
         let out = std::process::Command::new("git")
             .arg("-C")
             .arg(folder)
@@ -480,10 +491,6 @@ pub fn git_head(folder: &str) -> Option<(String, String)> {
             .output()
             .ok()
             .filter(|out| out.status.success())?;
-        let text = String::from_utf8(out.stdout).ok()?.trim().to_string();
-        (!text.is_empty()).then_some(text)
-    };
-    let branch = run(&["rev-parse", "--abbrev-ref", "HEAD"])?;
-    let head = run(&["rev-parse", "HEAD"])?;
-    Some((branch, head))
+        Some(String::from_utf8(out.stdout).ok()?.trim().to_string())
+    }
 }

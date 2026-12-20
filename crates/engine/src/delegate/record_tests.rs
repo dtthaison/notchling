@@ -513,6 +513,15 @@ fn git_head_reads_the_branch_and_commit_of_a_folder() {
 }
 
 #[test]
+fn a_folder_with_uncommitted_changes_gets_no_stamp() {
+    let dir = scratch("rec-git-dirty");
+    git(&dir, &["init", "-q", "-b", "agent/y"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    std::fs::write(dir.join("left.txt"), "x").expect("write");
+    assert_eq!(git_head(&dir.to_string_lossy()), None);
+}
+
+#[test]
 fn git_head_of_a_folder_that_is_not_a_repository_is_none() {
     let dir = scratch("rec-no-git");
     assert_eq!(git_head(&dir.to_string_lossy()), None);
