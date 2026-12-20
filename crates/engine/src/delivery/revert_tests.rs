@@ -1,0 +1,50 @@
+use super::revert::{arm, armed, ready};
+use super::shadow::DAY;
+use super::train::history::{Event, Kind};
+use crate::sessions::testutil::TempDir;
+
+const NOW: u64 = 10_000_000;
+
+fn landed(at: u64, sha: &str) -> Event {
+    Event {
+        at,
+        project: "octo/hello".into(),
+        kind: Kind::Landed,
+        prs: vec![1],
+        sha: Some(sha.into()),
+        reason: None,
+        waited: Vec::new(),
+        lines: 0,
+    }
+}
+
+#[test]
+fn a_revert_job_is_kept_ready_for_a_merge_once() {
+    let dir = TempDir::new("revert-ready");
+    arm(dir.root(), "octo/hello", "abc", "base", &[1, 2], NOW).unwrap();
+    arm(dir.root(), "octo/hello", "abc", "base", &[1, 2], NOW + 5).unwrap();
+    let kept = ready(dir.root(), "octo/hello").unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].sha, "abc");
+    assert_eq!(kept[0].base, "base");
+    assert_eq!(kept[0].prs, vec![1, 2]);
+    assert!(ready(dir.root(), "octo/other").unwrap().is_empty());
+}
+
+#[test]
+fn auto_revert_is_armed_while_every_recent_merge_has_its_revert_job() {
+    let dir = TempDir::new("revert-armed");
+    assert!(armed(dir.root(), "octo/hello", &[], NOW));
+    let events = vec![landed(NOW - 10, "abc"), landed(NOW - 20, "def")];
+    arm(dir.root(), "octo/hello", "abc", "b", &[1], NOW - 10).unwrap();
+    assert!(!armed(dir.root(), "octo/hello", &events, NOW));
+    arm(dir.root(), "octo/hello", "def", "b", &[1], NOW - 20).unwrap();
+    assert!(armed(dir.root(), "octo/hello", &events, NOW));
+}
+
+#[test]
+fn a_merge_older_than_a_week_without_a_job_does_not_disarm() {
+    let dir = TempDir::new("revert-old");
+    let events = vec![landed(NOW - 8 * DAY, "old")];
+    assert!(armed(dir.root(), "octo/hello", &events, NOW));
+}

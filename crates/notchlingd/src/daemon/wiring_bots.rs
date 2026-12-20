@@ -670,11 +670,24 @@ pub fn wire(
     let proposer = bot_proposer(&store, wired, layout);
     let ops = ops.with_group(DeliveryPropose::new(delivery.clone(), proposer.clone()));
     let ops = ops.with_group(DeliveryQuarantine::new(delivery, proposer));
-    let host = Arc::new(crate::delivery_host::ConfiguredHost::new(
-        gh.clone(),
-        Arc::new(crate::delivery_host::VaultKeys::new(wired.vault.clone())),
-        Arc::new(Https),
+    let stores = Arc::new(crate::delivery_facts::LiveStores::new(
+        layout.data_dir.clone(),
+        app_reads(&store, wired, layout),
+        Arc::new(
+            notchling_engine::machines::release_download::CurlDownloads::new(Arc::new(
+                ProcessRunner,
+            )),
+        ),
+        Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
     ));
+    let host = Arc::new(
+        crate::delivery_host::ConfiguredHost::new(
+            gh.clone(),
+            Arc::new(crate::delivery_host::VaultKeys::new(wired.vault.clone())),
+            Arc::new(Https),
+        )
+        .with_stores(stores.clone()),
+    );
     let train = Train::new(
         host.clone(),
         gh,
@@ -683,6 +696,7 @@ pub fn wire(
         Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
     );
     train.link_upgrades(upgrades);
+    train.link_stores(stores);
     let train_ops = DeliveryTrainOps::new(train.clone());
     let train_asks = DeliveryTrainAsks::new(wired.consent.clone(), train_ops.clone());
     train.set_notices(TrainNotes::new(

@@ -78,6 +78,10 @@ pub struct Delegation {
     pub review: Option<KeptReview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiet_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +166,8 @@ impl Delegation {
             needs_checks: false,
             review: None,
             quiet_secs: None,
+            branch: None,
+            head: None,
         }
     }
 
@@ -412,6 +418,13 @@ impl Recorder {
         });
     }
 
+    pub fn stamp(&self, branch: &str, head: &str) {
+        self.save(|r| {
+            r.branch = Some(branch.to_string());
+            r.head = Some(head.to_string());
+        });
+    }
+
     pub fn finish(&self, outcome: &Outcome, stopped: bool, now: f64) {
         let end = end_of(outcome, stopped);
         self.save(|r| {
@@ -454,3 +467,23 @@ pub fn end_of(outcome: &Outcome, stopped: bool) -> End {
 #[cfg(test)]
 #[path = "record_tests.rs"]
 mod tests;
+
+pub fn git_head(folder: &str) -> Option<(String, String)> {
+    let run = |args: &[&str]| -> Option<String> {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .filter(|out| out.status.success())?;
+        let text = String::from_utf8(out.stdout).ok()?.trim().to_string();
+        (!text.is_empty()).then_some(text)
+    };
+    let branch = run(&["rev-parse", "--abbrev-ref", "HEAD"])?;
+    let head = run(&["rev-parse", "HEAD"])?;
+    Some((branch, head))
+}

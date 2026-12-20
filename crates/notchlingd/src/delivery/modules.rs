@@ -2,6 +2,8 @@
 pub(crate) mod delivery_checks;
 #[path = "cli.rs"]
 pub mod delivery_cli;
+#[path = "facts.rs"]
+pub mod delivery_facts;
 #[path = "gate.rs"]
 pub mod delivery_gate;
 #[path = "host.rs"]

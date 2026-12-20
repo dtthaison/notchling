@@ -1,0 +1,227 @@
+use super::{gate_facts, is_trusted, trusted_of, Stores};
+use notchling_engine::delegate::record::Delegation;
+use notchling_engine::delivery::config::{Caps, Config};
+use notchling_engine::delivery::evidence::Facts;
+use notchling_engine::delivery::model::FileChange;
+use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
+use notchling_engine::delivery::train::gates::{Changes, GatePull};
+use notchling_engine::delivery::train::history::{Event, Kind};
+use notchling_engine::github::Repo;
+
+const NOW: u64 = 1_000_000;
+
+struct Fake {
+    events: Vec<Event>,
+    armed: bool,
+    beta: Option<bool>,
+    verified: bool,
+}
+
+impl Fake {
+    fn quiet() -> Fake {
+        Fake {
+            events: Vec::new(),
+            armed: false,
+            beta: None,
+            verified: false,
+        }
+    }
+}
+
+impl Stores for Fake {
+    fn now(&self) -> u64 {
+        NOW
+    }
+    fn records(&self) -> Vec<Delegation> {
+        Vec::new()
+    }
+    fn events(&self, _project: &str) -> Vec<Event> {
+        self.events.clone()
+    }
+    fn reverts_armed(&self, _project: &str, _events: &[Event]) -> bool {
+        self.armed
+    }
+    fn beta_ahead(&self) -> Option<bool> {
+        self.beta
+    }
+    fn issues_verified(&self, _repo: &Repo, _pull: u64, _trusted: &[String]) -> bool {
+        self.verified
+    }
+}
+
+fn config() -> Config {
+    let mut config = Config::defaults();
+    config.approvers = vec!["maint".into()];
+    config.author_apps = vec!["notchling-agents".into()];
+    config.checks.pr = vec!["guard".into()];
+    config.bug_repro.check = "repro".into();
+    config
+}
+
+fn pull(author: &str) -> GatePull {
+    GatePull {
+        number: 7,
+        head: "abc".into(),
+        draft: false,
+        branch: "agent/x".into(),
+        author: author.into(),
+    }
+}
+
+fn changes(lines: u64) -> Changes {
+    Changes {
+        commits: 1,
+        cut: false,
+        files: vec![FileChange {
+            path: "src/a.rs".into(),
+            previous: None,
+            added: false,
+            removed: false,
+            weakened: false,
+            lines,
+        }],
+    }
+}
+
+fn run(name: &str, state: CheckState) -> CheckRun {
+    CheckRun {
+        name: name.into(),
+        state,
+        attempt: 1,
+    }
+}
+
+fn repo() -> Repo {
+    Repo::parse("o/n").expect("repo")
+}
+
+fn facts_with(stores: &Fake, config: &Config, who: &str, runs: &[CheckRun]) -> Facts {
+    gate_facts(
+        stores,
+        config,
+        &repo(),
+        &pull(who),
+        "main1",
+        &changes(10),
+        runs,
+    )
+}
+
+#[test]
+fn ci_is_green_only_when_the_required_checks_pass() {
+    let ok = facts_with(
+        &Fake::quiet(),
+        &config(),
+        "maint",
+        &[run("guard", CheckState::Success)],
+    );
+    assert!(ok.ci_green);
+    assert_eq!(ok.ci_main.as_deref(), Some("main1"));
+    let failing = facts_with(
+        &Fake::quiet(),
+        &config(),
+        "maint",
+        &[run("guard", CheckState::Failure)],
+    );
+    assert!(!failing.ci_green);
+    assert_eq!(failing.ci_main, None);
+    let none = facts_with(&Fake::quiet(), &config(), "maint", &[]);
+    assert!(!none.ci_green);
+}
+
+#[test]
+fn the_repro_check_counts_only_by_its_name_and_a_success() {
+    let found = facts_with(
+        &Fake::quiet(),
+        &config(),
+        "maint",
+        &[run("repro", CheckState::Success)],
+    );
+    assert!(found.repro_checked);
+    let failed = facts_with(
+        &Fake::quiet(),
+        &config(),
+        "maint",
+        &[run("repro", CheckState::Failure)],
+    );
+    assert!(!failed.repro_checked);
+    let other = facts_with(
+        &Fake::quiet(),
+        &config(),
+        "maint",
+        &[run("guard", CheckState::Success)],
+    );
+    assert!(!other.repro_checked);
+    let mut unnamed = config();
+    unnamed.bug_repro.check = String::new();
+    let none = facts_with(
+        &Fake::quiet(),
+        &unnamed,
+        "maint",
+        &[run("", CheckState::Success)],
+    );
+    assert!(!none.repro_checked);
+}
+
+#[test]
+fn an_author_outside_the_approvers_and_apps_is_an_outside_author() {
+    assert!(facts_with(&Fake::quiet(), &config(), "stranger", &[]).outside_author);
+    assert!(!facts_with(&Fake::quiet(), &config(), "maint", &[]).outside_author);
+    assert!(!facts_with(&Fake::quiet(), &config(), "Notchling-Agents[bot]", &[]).outside_author);
+    assert!(facts_with(&Fake::quiet(), &config(), "", &[]).outside_author);
+}
+
+#[test]
+fn trust_ignores_case_and_the_bot_suffix() {
+    let trusted = trusted_of(&config());
+    assert!(is_trusted(&trusted, "MAINT"));
+    assert!(is_trusted(&trusted, "notchling-agents[bot]"));
+    assert!(!is_trusted(&trusted, "maint2"));
+    assert!(!is_trusted(&trusted, "[bot]"));
+}
+
+#[test]
+fn the_linked_issue_the_beta_and_the_revert_come_from_the_stores() {
+    let mut stores = Fake::quiet();
+    let none = facts_with(&stores, &config(), "maint", &[]);
+    assert!(!none.verified_issue && !none.beta_first && !none.auto_revert);
+    stores.verified = true;
+    stores.beta = Some(true);
+    stores.armed = true;
+    let all = facts_with(&stores, &config(), "maint", &[]);
+    assert!(all.verified_issue && all.beta_first && all.auto_revert);
+    stores.beta = Some(false);
+    assert!(!facts_with(&stores, &config(), "maint", &[]).beta_first);
+}
+
+#[test]
+fn caps_hold_only_when_set_and_not_reached() {
+    let none = facts_with(&Fake::quiet(), &config(), "maint", &[]);
+    assert!(!none.caps_ok);
+    let mut capped = config();
+    capped.caps.merges_per_day = 2;
+    capped.caps.lines_per_day = 100;
+    let mut stores = Fake::quiet();
+    assert!(facts_with(&stores, &capped, "maint", &[]).caps_ok);
+    let landed = |n: u64| Event {
+        at: NOW - 60,
+        project: "o/n".into(),
+        kind: Kind::Landed,
+        prs: vec![n],
+        sha: Some(format!("s{n}")),
+        reason: None,
+        waited: Vec::new(),
+        lines: 5,
+    };
+    stores.events = vec![landed(1), landed(2)];
+    assert!(!facts_with(&stores, &capped, "maint", &[]).caps_ok);
+}
+
+#[test]
+fn caps_parse_from_the_delivery_file() {
+    let parsed: Caps =
+        serde_json::from_str(r#"{"mergesPerDay": 3, "linesPerDay": 500}"#).expect("parse");
+    assert_eq!(parsed.merges_per_day, 3);
+    assert_eq!(parsed.lines_per_day, 500);
+    assert!(Config::defaults().caps.is_unset());
+}

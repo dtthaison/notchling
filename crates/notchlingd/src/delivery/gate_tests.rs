@@ -43,6 +43,8 @@ impl FakeGates {
                     number: *n,
                     head: format!("{n:040x}"),
                     draft: false,
+                    branch: String::new(),
+                    author: String::new(),
                 })
                 .collect();
         }

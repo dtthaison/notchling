@@ -75,8 +75,25 @@ pub struct Config {
     pub sampling: Sampling,
     #[serde(default)]
     pub runners: Runners,
+    #[serde(default, skip_serializing_if = "Caps::is_unset")]
+    pub caps: Caps,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Caps {
+    pub merges_per_day: u32,
+    pub lines_per_day: u32,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+impl Caps {
+    pub fn is_unset(&self) -> bool {
+        self.merges_per_day == 0 && self.lines_per_day == 0 && self.extra.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -287,6 +304,7 @@ impl Config {
             quarantine: Quarantine::default(),
             sampling: Sampling::default(),
             runners: Runners::default(),
+            caps: Caps::default(),
             extra: BTreeMap::new(),
         }
     }

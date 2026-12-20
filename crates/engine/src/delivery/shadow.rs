@@ -1,6 +1,7 @@
 use super::autonomy::{Condition, Conditions, TIERED_PHASE};
 use super::config::Config;
 use super::evidence::{judge, Blocker, Facts, Item};
+use super::sources::Sources;
 use super::tier::Tier;
 use crate::store;
 use serde::{Deserialize, Serialize};
@@ -143,15 +144,17 @@ impl Need {
     }
 }
 
-pub fn merge_missing(gate_pinned: bool, compared: bool) -> Vec<Need> {
+pub fn merge_missing(gate_pinned: bool, compared: bool, sources: &Sources) -> Vec<Need> {
     Need::ALL
         .into_iter()
         .filter(|need| match need {
             Need::GatePinned => !gate_pinned,
             Need::ShadowCompared => !compared,
-            Need::FloorT2 | Need::TestsT2 | Need::VerifiedIssue | Need::BetaFirst | Need::Caps => {
-                true
-            }
+            Need::FloorT2 => !sources.floor_t2,
+            Need::TestsT2 => !sources.tests_t2,
+            Need::VerifiedIssue => !sources.verified_issue,
+            Need::BetaFirst => !sources.beta_first,
+            Need::Caps => !sources.caps,
         })
         .collect()
 }

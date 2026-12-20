@@ -243,6 +243,8 @@ fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> r
         needs_checks: false,
         review: None,
         quiet_secs: None,
+        branch: None,
+        head: None,
     }
 }
 

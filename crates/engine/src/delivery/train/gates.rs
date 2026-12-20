@@ -24,6 +24,8 @@ pub struct GatePull {
     pub number: u64,
     pub head: String,
     pub draft: bool,
+    pub branch: String,
+    pub author: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -246,8 +248,12 @@ struct Ctx<'a> {
 
 fn assess(ctx: &Ctx, pull: &GatePull) -> Result<(Changes, Tier, Vec<String>), HostError> {
     let changes = ctx.gates.changes(ctx.repo, pull.number)?;
-    let tier = judged(ctx.rules, &changes);
     let facts = ctx.gates.facts(ctx.repo, pull, ctx.main, &changes);
+    let tier = if facts.outside_author {
+        Tier::T2
+    } else {
+        judged(ctx.rules, &changes)
+    };
     let mut why = missing(ctx.config, ctx.policy, tier, &facts);
     if changes.cut {
         why.push(words::gate_file_list_cut().to_string());

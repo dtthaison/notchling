@@ -1,5 +1,7 @@
+use crate::delivery_facts::{gate_facts, Stores};
 use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
 use notchling_engine::delivery::config::{self, State};
+use notchling_engine::delivery::evidence::{self, Facts};
 use notchling_engine::delivery::shadow::End;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::CheckRun;
@@ -99,6 +101,7 @@ pub struct ConfiguredHost {
     transport: Arc<dyn WriteTransport>,
     entries: Mutex<BTreeMap<Repo, Entry>>,
     again: Duration,
+    stores: Option<Arc<dyn Stores>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -124,7 +127,20 @@ impl ConfiguredHost {
             transport,
             entries: Mutex::new(BTreeMap::new()),
             again: LOOK_AGAIN,
+            stores: None,
         }
+    }
+
+    pub fn with_stores(mut self, stores: Arc<dyn Stores>) -> ConfiguredHost {
+        self.stores = Some(stores);
+        self
+    }
+
+    fn config_of(&self, repo: &Repo) -> Option<config::Config> {
+        let branch = self.source.default_branch(repo).ok()?;
+        let text = self.source.config_text(repo, &branch).ok()?;
+        let loaded = config::load(text.as_deref());
+        (loaded.state == State::Valid).then_some(loaded.config)
     }
 
     pub fn looking_again_every(mut self, again: Duration) -> ConfiguredHost {
@@ -280,6 +296,18 @@ impl Gates for ConfiguredHost {
 
     fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError> {
         self.pick(repo)?.changes(repo, number)
+    }
+
+    fn facts(&self, repo: &Repo, pull: &GatePull, main: &str, changes: &Changes) -> Facts {
+        let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
+        let (Some(stores), Some(config)) = (&self.stores, self.config_of(repo)) else {
+            return evidence::wired(&paths);
+        };
+        let runs = self
+            .pick(repo)
+            .and_then(|host| host.checks(repo, &pull.head))
+            .unwrap_or_default();
+        gate_facts(stores.as_ref(), &config, repo, pull, main, changes, &runs)
     }
 
     fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError> {

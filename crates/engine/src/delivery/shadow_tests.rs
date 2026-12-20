@@ -3,6 +3,7 @@ use super::shadow::{
     entries, merge_missing, observe, open_pulls, report, settle, tally, would_merge, End, Need,
     DAY, MIN_SETTLED,
 };
+use super::sources::Sources;
 use crate::sessions::testutil::TempDir;
 
 fn full() -> Facts {
@@ -18,6 +19,10 @@ fn full() -> Facts {
         smoke_on_m1: true,
         queued: true,
         auto_revert: true,
+        verified_issue: true,
+        outside_author: false,
+        beta_first: true,
+        caps_ok: true,
     }
 }
 
@@ -187,24 +192,39 @@ fn under_a_week_is_not_compared() {
     assert!(!none.compared && none.since.is_none());
 }
 
+fn sourced() -> Sources {
+    Sources {
+        floor_t2: true,
+        tests_t2: true,
+        verified_issue: true,
+        beta_first: true,
+        caps: true,
+    }
+}
+
 #[test]
-fn the_merge_switch_names_every_point_five_condition_the_code_cannot_know_yet() {
-    let rest = vec![
-        Need::FloorT2,
-        Need::TestsT2,
-        Need::VerifiedIssue,
-        Need::BetaFirst,
-        Need::Caps,
-    ];
-    let only = |need: Need| -> Vec<Need> {
-        merge_missing(true, true)
-            .into_iter()
-            .filter(|n| *n == need)
-            .collect()
+fn the_merge_switch_names_each_condition_whose_source_is_missing() {
+    assert_eq!(merge_missing(true, true, &sourced()), Vec::new());
+    assert_eq!(
+        merge_missing(true, true, &Sources::default()),
+        vec![
+            Need::FloorT2,
+            Need::TestsT2,
+            Need::VerifiedIssue,
+            Need::BetaFirst,
+            Need::Caps,
+        ]
+    );
+    let some = Sources {
+        caps: false,
+        beta_first: false,
+        ..sourced()
     };
-    assert_eq!(merge_missing(true, true), rest);
-    assert!(merge_missing(false, true).contains(&Need::GatePinned));
-    assert!(merge_missing(true, false).contains(&Need::ShadowCompared));
-    assert!(only(Need::GatePinned).is_empty());
+    assert_eq!(
+        merge_missing(true, true, &some),
+        vec![Need::BetaFirst, Need::Caps]
+    );
+    assert!(merge_missing(false, true, &sourced()).contains(&Need::GatePinned));
+    assert!(merge_missing(true, false, &sourced()).contains(&Need::ShadowCompared));
     assert!(Need::ALL.iter().all(|need| !need.title().is_empty()));
 }

@@ -122,6 +122,16 @@ fn the_loop_stops_on_a_clean_review() {
 }
 
 #[test]
+fn a_clean_review_after_a_fix_keeps_the_model_that_asked_for_it() {
+    let mut fake = Fake::new(vec![
+        changes("gemini-4-carbon", "fix x"),
+        Some(Ended::Green),
+    ]);
+    let looped = fake.run(3, Some("opus"));
+    assert_eq!(looped.note.unwrap().by.as_deref(), Some("gemini-4-carbon"));
+}
+
+#[test]
 fn the_findings_go_back_to_the_builder_in_the_followup() {
     let mut fake = Fake::new(vec![changes("gpt-6.3-astra", "- b.rs:9 unwrap on None")]);
     fake.run(3, Some("opus"));

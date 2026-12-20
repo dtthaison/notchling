@@ -45,7 +45,6 @@ fn the_status_is_off_and_names_what_is_missing() {
         names,
         vec![
             "gatePinned",
-            "floorT2AtFull",
             "testChangesT2",
             "verifiedIssue",
             "shadowCompared",

@@ -100,6 +100,7 @@ fn landed_at(at: u64, prs: &[u64], waited: &[u64]) -> Event {
         sha: Some("abc".into()),
         reason: None,
         waited: waited.to_vec(),
+        lines: 0,
     }
 }
 

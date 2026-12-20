@@ -129,6 +129,19 @@ fn a_landing_and_a_send_back_are_logged_and_told() {
 }
 
 #[test]
+fn a_landing_arms_a_revert_record_for_the_landed_commit() {
+    let rig = rig("notes-revert", vec![pull(1), pull(2)], 3);
+    rig.settle(12);
+    let events = history::load(rig.tmp.path(), Some("octo/hello")).expect("load");
+    let landed = events.iter().find(|e| e.kind == Logged::Landed).unwrap();
+    let ready =
+        notchling_engine::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
+    assert_eq!(ready.len(), 1, "{ready:?}");
+    assert_eq!(Some(ready[0].sha.clone()), landed.sha);
+    assert_eq!(ready[0].prs, landed.prs);
+}
+
+#[test]
 fn the_log_op_lists_newest_first_with_a_summary_and_honours_the_limit() {
     let rig = rig("notes-op", vec![pull(1), pull(2)], 3);
     rig.host.with(|s| s.conflicts.insert(1));

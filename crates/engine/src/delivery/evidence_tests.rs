@@ -16,6 +16,10 @@ fn complete() -> Facts {
         smoke_on_m1: true,
         queued: true,
         auto_revert: true,
+        verified_issue: true,
+        outside_author: false,
+        beta_first: true,
+        caps_ok: true,
     }
 }
 

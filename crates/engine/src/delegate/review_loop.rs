@@ -135,7 +135,11 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
     let mut round = 0;
     let mut fix_failed = false;
     let mut escalated_to: Option<String> = None;
-    while let Some((_, left, kind)) = left_of(&ended) {
+    let mut last_by: Option<String> = None;
+    while let Some((by, left, kind)) = left_of(&ended) {
+        if kind == KIND_REVIEW && by.is_some() {
+            last_by = by;
+        }
         if round >= rounds {
             break;
         }
@@ -207,6 +211,7 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
             log,
         }),
         _ if round > 0 => Some(ReviewNote {
+            by: last_by,
             rounds: round,
             needs_person,
             escalated_to,

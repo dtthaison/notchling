@@ -90,6 +90,15 @@ settings-evidence-merge-queue = Lands through the merge queue or train
 # Evidence pack item: a merge that turns main red is reverted on its own.
 settings-evidence-auto-revert = Auto-revert of a merge that turns main red
 
+# Evidence pack item: the pull request links an issue the Verifier marked verified, or the issue came from the maintainer or the user's own bots.
+settings-evidence-verified-issue = A verified issue stands behind the change
+
+# Evidence pack item: the latest Beta release is newer than Stable, so a change lands there before it is promoted.
+settings-evidence-beta-first = Beta is ahead of Stable
+
+# Evidence pack item: the project's merge caps for the day are not reached.
+settings-evidence-caps = Today's merge caps are not reached
+
 # Why a change still waits for a person: the project's file is below the phase that allows merging on evidence.
 settings-evidence-blocker-phase = The project's .notchling/delivery.json is below phase 3.
 

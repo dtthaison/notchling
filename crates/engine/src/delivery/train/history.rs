@@ -32,6 +32,12 @@ pub struct Event {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waited: Vec<u64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lines: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -141,6 +147,17 @@ pub fn landed(
     prs: &[u64],
     sha: &str,
 ) -> Result<Event, String> {
+    landed_lines(data_dir, project, at, prs, sha, 0)
+}
+
+pub fn landed_lines(
+    data_dir: &Path,
+    project: &str,
+    at: u64,
+    prs: &[u64],
+    sha: &str,
+    lines: u64,
+) -> Result<Event, String> {
     let mut made: Option<Event> = None;
     store::update_doc(data_dir, DOC, |old| {
         let mut doc = parse(old.as_deref());
@@ -157,6 +174,7 @@ pub fn landed(
             sha: Some(sha.to_string()),
             reason: None,
             waited,
+            lines,
         };
         forget(&mut doc, project, prs);
         push(&mut doc, event.clone());
@@ -224,6 +242,7 @@ fn note(
                 sha: head.map(str::to_owned),
                 reason: (!reason.is_empty()).then_some(reason),
                 waited: Vec::new(),
+                lines: 0,
             },
         );
         write(&doc)

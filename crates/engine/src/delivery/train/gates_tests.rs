@@ -128,6 +128,8 @@ fn pull(number: u64, head: &str) -> GatePull {
         number,
         head: head.to_string(),
         draft: false,
+        branch: String::new(),
+        author: String::new(),
     }
 }
 
@@ -203,6 +205,10 @@ fn full_facts() -> Facts {
         smoke_on_m1: true,
         queued: true,
         auto_revert: true,
+        verified_issue: true,
+        outside_author: false,
+        beta_first: true,
+        caps_ok: true,
         ..Facts::default()
     }
 }
@@ -598,4 +604,49 @@ fn a_success_the_host_already_has_is_posted_again_as_waiting_when_something_is_m
     assert_eq!(pass.rows[0].reason, "posted_now");
     assert!(!pass.rows[0].merges);
     assert!(fake.with(|w| !w.seen.contains_key(&1)));
+}
+
+#[test]
+fn a_pull_from_an_outside_author_takes_the_strict_path_at_t2() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| {
+        w.files.insert(1, docs(2));
+        w.facts = Some(Facts {
+            outside_author: true,
+            ..full_facts()
+        });
+    });
+    let full = Policy {
+        level: Level::Full,
+        conditions: met(),
+    };
+    judge_with(&fake, full, 3, AT, &mut Memo::default());
+    let post = first_post(&fake);
+    assert_eq!(post.tier, Tier::T2);
+    assert!(!post.merge);
+}
+
+#[test]
+fn a_pull_with_no_verified_issue_no_beta_ahead_or_caps_reached_is_waiting() {
+    for (which, text) in [
+        (0, "verified issue"),
+        (1, "Beta is ahead"),
+        (2, "merge caps"),
+    ] {
+        let fake = Fake::new(vec![pull(1, &head(1))]);
+        let mut facts = full_facts();
+        match which {
+            0 => facts.verified_issue = false,
+            1 => facts.beta_first = false,
+            _ => facts.caps_ok = false,
+        }
+        fake.with(|w| {
+            w.files.insert(1, docs(2));
+            w.facts = Some(facts);
+        });
+        judge_with(&fake, at_tiered(met()), 3, AT, &mut Memo::default());
+        let post = first_post(&fake);
+        assert!(!post.merge, "{text}");
+        assert!(post.summary.contains(text), "{text}: {}", post.summary);
+    }
 }
