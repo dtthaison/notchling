@@ -3,7 +3,7 @@ use crate::checks_gate_run::git_lines;
 use notchling_engine::checks::gate::{could_not_run, summary};
 use notchling_engine::checks::runner::{RunResult, Verdict};
 use notchling_engine::delegate::deps::{EndChecks, Ended, GateAsk, ReviewLoop, Reviewed};
-use notchling_engine::delegate::review_loop::changes_in;
+use notchling_engine::delegate::review_loop::{changes_in, REVIEW_LINE};
 use notchling_local_api::{ops, ApiError, Client, ClientKind};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub const FULL_SET: &str = "full";
+const MERGE_MARK: &str = "recommended by ";
 pub const FULL_WAIT: Duration = Duration::from_secs(2 * 60 * 60 + 60);
 const STOP_POLL: Duration = Duration::from_millis(200);
 
@@ -20,12 +21,41 @@ pub fn ended_of(reply: &Value) -> Option<Ended> {
     let result = reply.get("run")?.get("result")?.clone();
     let result: RunResult = serde_json::from_value(result).ok()?;
     Some(match result.verdict {
-        Verdict::Pass | Verdict::Skipped => Ended::Green,
+        Verdict::Pass | Verdict::Skipped => match approved_by(&result) {
+            Some(model) => Ended::Approved(model),
+            None => Ended::Green,
+        },
         _ => match (could_not_run(&result), review_of(&result)) {
             (Some(notice), _) => Ended::Skipped(notice),
             (None, Some(review)) => Ended::Changes(review),
             (None, None) => Ended::Failed(summary(&result)),
         },
+    })
+}
+
+pub fn approved_by(result: &RunResult) -> Option<String> {
+    result
+        .steps
+        .iter()
+        .filter(|s| s.verdict == Verdict::Pass)
+        .find_map(|step| approved_in(&step.output))
+}
+
+pub fn approved_in(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let line = line.trim();
+        if !line.to_ascii_lowercase().starts_with(REVIEW_LINE) {
+            return None;
+        }
+        let at = line.find(MERGE_MARK)?;
+        line[at + MERGE_MARK.len()..]
+            .split_whitespace()
+            .next()
+            .map(|word| {
+                word.trim_end_matches(|c: char| !c.is_alphanumeric())
+                    .to_string()
+            })
+            .filter(|word| !word.is_empty())
     })
 }
 

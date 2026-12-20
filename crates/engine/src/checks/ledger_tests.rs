@@ -384,6 +384,7 @@ fn train_ejections_and_guard_blocks_become_hits() {
         reason: Some("rust-clippy failed on run 4417".to_string()),
         waited: Vec::new(),
         lines: 0,
+        unattended: false,
     };
     let (print, hit) = from_train(&event).unwrap();
     assert_eq!(print.key, "ci:rust-clippy failed on run #");

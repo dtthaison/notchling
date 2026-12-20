@@ -218,7 +218,7 @@ pub fn run_with(
                 outcome.code = Some(CHECKS_SKIPPED.into());
                 outcome.checks = Some(why);
             }
-            Some(Ended::Green) | None => {}
+            Some(Ended::Green | Ended::Approved(_)) | None => {}
         }
     }
     if let Some(recorder) = &recorder {

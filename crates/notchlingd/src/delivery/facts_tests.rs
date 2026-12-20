@@ -1,4 +1,4 @@
-use super::{gate_facts, is_trusted, trusted_of, Stores};
+use super::{gate_facts, is_trusted, repro_of, trusted_of, Runs, Stores};
 use notchling_engine::delegate::record::Delegation;
 use notchling_engine::delivery::config::{Caps, Config};
 use notchling_engine::delivery::evidence::Facts;
@@ -103,7 +103,10 @@ fn facts_with(stores: &Fake, config: &Config, who: &str, runs: &[CheckRun]) -> F
         &pull(who),
         "main1",
         &changes(10),
-        runs,
+        &Runs {
+            checks: runs,
+            repro: false,
+        },
     )
 }
 
@@ -130,37 +133,22 @@ fn ci_is_green_only_when_the_required_checks_pass() {
 }
 
 #[test]
-fn the_repro_check_counts_only_by_its_name_and_a_success() {
-    let found = facts_with(
-        &Fake::quiet(),
-        &config(),
-        "maint",
-        &[run("repro", CheckState::Success)],
-    );
-    assert!(found.repro_checked);
-    let failed = facts_with(
-        &Fake::quiet(),
-        &config(),
-        "maint",
-        &[run("repro", CheckState::Failure)],
-    );
-    assert!(!failed.repro_checked);
-    let other = facts_with(
-        &Fake::quiet(),
-        &config(),
-        "maint",
-        &[run("guard", CheckState::Success)],
-    );
-    assert!(!other.repro_checked);
-    let mut unnamed = config();
-    unnamed.bug_repro.check = String::new();
-    let none = facts_with(
-        &Fake::quiet(),
-        &unnamed,
-        "maint",
-        &[run("", CheckState::Success)],
-    );
-    assert!(!none.repro_checked);
+fn the_repro_fact_is_the_hosts_answer_for_the_verifiers_app_only() {
+    use crate::delivery_train::rig_tests::FakeHost;
+    let host = FakeHost::new(Vec::new());
+    host.with(|s| s.repro = Some(("repro".into(), 77)));
+    let mut set = config();
+    set.verifier_app_id = Some("77".into());
+    assert!(repro_of(&*host, &repo(), &set, "abc"));
+    set.verifier_app_id = Some("78".into());
+    assert!(!repro_of(&*host, &repo(), &set, "abc"));
+    set.verifier_app_id = None;
+    assert!(!repro_of(&*host, &repo(), &set, "abc"));
+    set.verifier_app_id = Some("77".into());
+    set.bug_repro.check = String::new();
+    assert!(!repro_of(&*host, &repo(), &set, "abc"));
+    set.bug_repro.check = "other".into();
+    assert!(!repro_of(&*host, &repo(), &set, "abc"));
 }
 
 #[test]
@@ -212,6 +200,7 @@ fn caps_hold_only_when_set_and_not_reached() {
         reason: None,
         waited: Vec::new(),
         lines: 5,
+        unattended: false,
     };
     stores.events = vec![landed(1), landed(2)];
     assert!(!facts_with(&stores, &capped, "maint", &[]).caps_ok);

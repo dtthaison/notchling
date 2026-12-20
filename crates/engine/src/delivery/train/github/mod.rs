@@ -6,7 +6,7 @@ mod quarantine;
 mod refs;
 mod runs;
 
-pub use gate::gate_app;
+pub use gate::{gate_app, verifier_app};
 
 #[cfg(test)]
 mod fake;
@@ -229,6 +229,19 @@ impl Host for GithubHost {
 
     fn pull_end(&self, repo: &Repo, number: u64) -> Result<End, HostError> {
         pulls::end(&self.api(repo)?, number)
+    }
+
+    fn check_by_app(&self, repo: &Repo, sha: &str, name: &str, app: u64) -> Option<bool> {
+        runs::succeeded_by(&self.api(repo).ok()?, sha, name, app).ok()
+    }
+
+    fn approved_by_person(&self, repo: &Repo, config: &Config, member: &Member) -> Option<bool> {
+        pulls::by_person(&self.api(repo).ok()?, config, member).ok()
+    }
+
+    fn changed_lines(&self, repo: &Repo, number: u64) -> Option<u64> {
+        let changes = post::changes(&self.poster_api(repo).ok()?, number).ok()?;
+        Some(changes.files.iter().map(|f| f.lines).sum())
     }
 
     fn build(

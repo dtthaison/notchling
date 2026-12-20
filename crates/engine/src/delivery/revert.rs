@@ -83,7 +83,7 @@ pub fn armed(data_dir: &Path, project: &str, events: &[Event], now: u64) -> bool
     let since = now.saturating_sub(7 * DAY);
     events
         .iter()
-        .filter(|e| e.kind == Kind::Landed && e.project == project && e.at > since)
+        .filter(|e| e.kind == Kind::Landed && e.unattended && e.project == project && e.at > since)
         .all(|e| {
             e.sha
                 .as_deref()

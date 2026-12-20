@@ -34,6 +34,12 @@ pub struct Event {
     pub waited: Vec<u64>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub lines: u64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unattended: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -146,17 +152,8 @@ pub fn landed(
     at: u64,
     prs: &[u64],
     sha: &str,
-) -> Result<Event, String> {
-    landed_lines(data_dir, project, at, prs, sha, 0)
-}
-
-pub fn landed_lines(
-    data_dir: &Path,
-    project: &str,
-    at: u64,
-    prs: &[u64],
-    sha: &str,
     lines: u64,
+    unattended: bool,
 ) -> Result<Event, String> {
     let mut made: Option<Event> = None;
     store::update_doc(data_dir, DOC, |old| {
@@ -175,6 +172,7 @@ pub fn landed_lines(
             reason: None,
             waited,
             lines,
+            unattended,
         };
         forget(&mut doc, project, prs);
         push(&mut doc, event.clone());
@@ -243,6 +241,7 @@ fn note(
                 reason: (!reason.is_empty()).then_some(reason),
                 waited: Vec::new(),
                 lines: 0,
+                unattended: false,
             },
         );
         write(&doc)

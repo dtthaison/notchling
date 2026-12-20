@@ -108,6 +108,7 @@ fn landed(at: u64, prs: &[u64], lines: u64) -> Event {
         reason: None,
         waited: Vec::new(),
         lines,
+        unattended: false,
     }
 }
 

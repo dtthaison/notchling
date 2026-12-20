@@ -233,3 +233,22 @@ fn changes_mark_a_removed_file_and_a_patch_that_weakens_a_test() {
     assert!(got.files[1].weakened && !got.files[1].removed);
     assert!(!got.files[2].weakened);
 }
+
+#[test]
+fn an_open_pull_carries_its_branch_and_author() {
+    let script = world();
+    let mut named = row(1, B, true);
+    named["head"]["ref"] = json!("agent/528-evidence");
+    named["user"] = json!({"login": "notchling-agents[bot]"});
+    script.on(
+        "GET",
+        "/pulls?state=open&base=main",
+        200,
+        json!([named, row(2, C, true)]),
+    );
+    let open = host(&script).open(&repo(), &config()).unwrap();
+    assert_eq!(open.pulls[0].branch, "agent/528-evidence");
+    assert_eq!(open.pulls[0].author, "notchling-agents[bot]");
+    assert_eq!(open.pulls[1].branch, "");
+    assert_eq!(open.pulls[1].author, "");
+}

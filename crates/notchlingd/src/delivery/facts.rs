@@ -4,9 +4,11 @@ use notchling_engine::delivery::config::Config;
 use notchling_engine::delivery::evidence::{self, Facts};
 use notchling_engine::delivery::revert;
 use notchling_engine::delivery::sources::{self, review_of};
-use notchling_engine::delivery::train::checks::{self, CheckRun, CheckState, Checks};
+use notchling_engine::delivery::train::checks::{self, CheckRun, Checks};
 use notchling_engine::delivery::train::gates::{Changes, GatePull};
+use notchling_engine::delivery::train::github::verifier_app;
 use notchling_engine::delivery::train::history::{self, Event};
+use notchling_engine::delivery::train::host::Host;
 use notchling_engine::github::{GitHub, Repo};
 use notchling_engine::machines::release_download::ReleaseDownloads;
 use std::path::PathBuf;
@@ -127,6 +129,19 @@ pub fn trusted_of(config: &Config) -> Vec<String> {
         .collect()
 }
 
+pub fn repro_of(host: &dyn Host, repo: &Repo, config: &Config, sha: &str) -> bool {
+    let name = config.bug_repro.check.trim();
+    !name.is_empty()
+        && verifier_app(config)
+            .and_then(|app| host.check_by_app(repo, sha, name, app))
+            .unwrap_or(false)
+}
+
+pub struct Runs<'a> {
+    pub checks: &'a [CheckRun],
+    pub repro: bool,
+}
+
 pub fn gate_facts(
     stores: &dyn Stores,
     config: &Config,
@@ -134,21 +149,17 @@ pub fn gate_facts(
     pull: &GatePull,
     main: &str,
     changes: &Changes,
-    runs: &[CheckRun],
+    runs: &Runs<'_>,
 ) -> Facts {
     let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
     let mut facts = evidence::wired(&paths);
     let project = repo.full();
     let now = stores.now();
     facts.main = Some(main.to_string());
-    let green = checks::judge(&config.checks.pr, runs, 0, 1, &[]) == Checks::Green;
+    let green = checks::judge(&config.checks.pr, runs.checks, 0, 1, &[]) == Checks::Green;
     facts.ci_green = green;
     facts.ci_main = green.then(|| main.to_string());
-    let repro = config.bug_repro.check.trim();
-    facts.repro_checked = !repro.is_empty()
-        && runs
-            .iter()
-            .any(|run| run.name == repro && run.state == CheckState::Success);
+    facts.repro_checked = runs.repro;
     sources::fill(
         &mut facts,
         &review_of(&stores.records(), &pull.branch, &pull.head),

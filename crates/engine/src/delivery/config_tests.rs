@@ -290,6 +290,8 @@ fn bad_values_name_their_field() {
             json!((0..11).map(|i| format!("a{i}[bot]")).collect::<Vec<_>>()),
             "authorApps",
         ),
+        ("verifierAppId", json!("12ab"), "verifierAppId"),
+        ("verifierAppId", json!(""), "verifierAppId"),
         ("deliveryAppId", json!("12ab"), "deliveryAppId"),
         ("deliveryAppId", json!("12"), "deliveryAppId"),
         ("deliveryAppKey", json!("Bad Name"), "deliveryAppKey"),

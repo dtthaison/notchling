@@ -57,6 +57,8 @@ pub struct Config {
     pub delivery_app_id: Option<String>,
     #[serde(default)]
     pub delivery_app_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verifier_app_id: Option<String>,
     #[serde(default)]
     pub tiers: Tiers,
     #[serde(default)]
@@ -294,6 +296,7 @@ impl Config {
             reviewer_app: None,
             author_apps: Vec::new(),
             delivery_app_id: None,
+            verifier_app_id: None,
             delivery_app_key: None,
             tiers: Tiers::default(),
             capabilities: Capabilities::default(),
@@ -423,6 +426,13 @@ fn apps(config: &Config) -> Result<(), Problem> {
 }
 
 fn delivery_app(config: &Config) -> Result<(), Problem> {
+    if let Some(id) = &config.verifier_app_id {
+        ensure(
+            (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()),
+            "verifierAppId",
+            "must be the App's number",
+        )?;
+    }
     if let Some(id) = &config.delivery_app_id {
         ensure(
             (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()),

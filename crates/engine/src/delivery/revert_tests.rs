@@ -15,6 +15,7 @@ fn landed(at: u64, sha: &str) -> Event {
         reason: None,
         waited: Vec::new(),
         lines: 0,
+        unattended: true,
     }
 }
 
@@ -47,4 +48,12 @@ fn a_merge_older_than_a_week_without_a_job_does_not_disarm() {
     let dir = TempDir::new("revert-old");
     let events = vec![landed(NOW - 8 * DAY, "old")];
     assert!(armed(dir.root(), "octo/hello", &events, NOW));
+}
+
+#[test]
+fn a_merge_a_person_approved_needs_no_revert_job() {
+    let dir = TempDir::new("revert-person");
+    let mut event = landed(NOW - 10, "abc");
+    event.unattended = false;
+    assert!(armed(dir.root(), "octo/hello", &[event], NOW));
 }

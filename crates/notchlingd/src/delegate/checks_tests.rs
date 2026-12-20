@@ -19,6 +19,20 @@ fn a_passing_or_skipped_set_is_green() {
 }
 
 #[test]
+fn a_passing_review_step_names_the_model_that_recommended_the_merge() {
+    let mut answer = reply("pass");
+    answer["run"]["result"]["steps"][0]["id"] = json!("review");
+    answer["run"]["result"]["steps"][0]["output"] =
+        json!("review: success: merge recommended by gemini-4-carbon (a recommendation, not an approval)\n");
+    assert_eq!(
+        ended_of(&answer),
+        Some(Ended::Approved("gemini-4-carbon".into()))
+    );
+    answer["run"]["result"]["steps"][0]["output"] = json!("all good\n");
+    assert_eq!(ended_of(&answer), Some(Ended::Green));
+}
+
+#[test]
 fn a_failing_set_carries_its_summary() {
     let Some(Ended::Failed(summary)) = ended_of(&reply("fail")) else {
         panic!("not failed");

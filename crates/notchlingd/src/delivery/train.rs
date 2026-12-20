@@ -18,6 +18,7 @@ use notchling_engine::delivery::train::machine::{
 };
 use notchling_engine::delivery::train::recheck;
 use notchling_engine::delivery::train::store;
+use notchling_engine::delivery::train::types::Member;
 use notchling_engine::github::Repo;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -216,12 +217,17 @@ impl Train {
         };
         let rules = Rules::from_text(text.as_deref());
         let stores = self.stores.get();
-        sources::sources_of(
-            &config,
-            &rules,
-            stores.is_some(),
-            stores.is_some_and(|s| s.beta_ahead().is_some()),
-        )
+        let verified = match (stores, self.host.ready(&repo, &config)) {
+            (Some(stores), Ok(pulls)) => {
+                let trusted = crate::delivery_facts::trusted_of(&config);
+                pulls
+                    .iter()
+                    .all(|pull| stores.issues_verified(&repo, pull.number, &trusted))
+            }
+            _ => false,
+        };
+        let beta = stores.is_some_and(|s| s.beta_ahead() == Some(true));
+        sources::sources_of(&config, &rules, verified, beta)
     }
 
     #[cfg(test)]
@@ -385,8 +391,22 @@ impl Train {
             let first = state.advance(&config.train, observed);
             if let Some((members, sha, base)) = landing {
                 let prs: Vec<u64> = members.iter().map(|(n, _)| *n).collect();
-                let _ = history::landed(&self.data_dir, &project, now, &prs, &sha);
-                let _ = revert::arm(&self.data_dir, &project, &sha, &base, &prs, now);
+                let lines: u64 = prs
+                    .iter()
+                    .filter_map(|n| self.host.changed_lines(repo, *n))
+                    .sum();
+                let unattended = members.iter().any(|(number, head)| {
+                    let member = Member {
+                        number: *number,
+                        head: head.clone(),
+                    };
+                    self.host.approved_by_person(repo, &config, &member) != Some(true)
+                });
+                let _ =
+                    history::landed(&self.data_dir, &project, now, &prs, &sha, lines, unattended);
+                if unattended {
+                    let _ = revert::arm(&self.data_dir, &project, &sha, &base, &prs, now);
+                }
                 crate::checks_mistakes::note_landed(&self.data_dir, &project, &members);
                 let upgrades = crate::checks_upgrades::note_landed(
                     &self.data_dir,
