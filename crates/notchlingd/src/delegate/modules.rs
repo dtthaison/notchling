@@ -22,8 +22,8 @@ pub(crate) mod delegate_pool_ops;
 pub(crate) mod delegate_quota_cli;
 #[path = "quota_ops.rs"]
 pub(crate) mod delegate_quota_ops;
-#[path = "status_cli.rs"]
-pub(crate) mod delegate_status_cli;
 #[cfg(test)]
 #[path = "quota_ops_tests.rs"]
 pub(crate) mod delegate_quota_ops_tests;
+#[path = "status_cli.rs"]
+pub(crate) mod delegate_status_cli;
