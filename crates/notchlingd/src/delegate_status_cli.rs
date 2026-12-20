@@ -3,9 +3,14 @@ use crate::jobs_cli::scan_with_flags;
 use notchling_engine::delegate::deps::Escalated;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+
+fn say(text: &str) {
+    let _ = writeln!(std::io::stdout(), "{text}");
+}
 
 const CALL_WAIT: Duration = Duration::from_secs(10);
 pub const STATUS_USAGE: &str =
@@ -47,16 +52,16 @@ fn status(args: &[String]) -> i32 {
     client.set_timeout(CALL_WAIT);
     match contract::call(&mut client, ops::DELEGATE_STATUS, body) {
         Ok(reply) if json => {
-            println!("{}", contract::pretty(&reply));
+            say(&contract::pretty(&reply));
             contract::OK
         }
         Ok(reply) => {
             let jobs = reply["jobs"].as_array().cloned().unwrap_or_default();
             if jobs.is_empty() {
-                println!("{}", notchling_locale::delegate::status_none());
+                say(notchling_locale::delegate::status_none());
             }
             for job in &jobs {
-                println!("{}", job_line(job));
+                say(&job_line(job));
             }
             contract::OK
         }
@@ -118,11 +123,11 @@ fn escalate(args: &[String]) -> i32 {
     client.set_timeout(CALL_WAIT);
     match contract::call(&mut client, ops::DELEGATE_ESCALATE, body) {
         Ok(reply) if json => {
-            println!("{}", contract::pretty(&reply));
+            say(&contract::pretty(&reply));
             contract::OK
         }
         Ok(reply) => {
-            println!("{}", reply["card"].as_str().unwrap_or("noted"));
+            say(reply["card"].as_str().unwrap_or("noted"));
             contract::OK
         }
         Err(failure) => failure.report(json),

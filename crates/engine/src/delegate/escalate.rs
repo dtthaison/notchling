@@ -1,22 +1,13 @@
 use super::deps::Deps;
 use super::options::Tool;
 use super::review_loop::same_model;
-use crate::catalog::Tool as CatalogTool;
 use crate::cost_profile::{Profile, Role};
 
 const ABOVE_CODE: [Role; 3] = [Role::Fix, Role::Judge, Role::Hardest];
 
-fn catalog_tool(tool: Tool) -> CatalogTool {
-    match tool {
-        Tool::Codex => CatalogTool::Codex,
-        Tool::Agy => CatalogTool::Antigravity,
-        Tool::Claude => CatalogTool::Claude,
-    }
-}
-
 pub fn stronger(deps: &Deps, tool: Tool, author: Option<&str>) -> Option<(String, String)> {
     let profile = Profile::load(&deps.settings_file()?);
-    let catalog = catalog_tool(tool);
+    let catalog = super::target::of(tool).catalog_tool();
     if !profile.is_on(catalog) {
         return None;
     }
