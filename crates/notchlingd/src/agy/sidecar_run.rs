@@ -170,5 +170,5 @@ pub fn run(layout: &Layout) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "agy_sidecar_run_tests.rs"]
+#[path = "sidecar_run_tests.rs"]
 mod tests;

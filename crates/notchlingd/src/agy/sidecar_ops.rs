@@ -616,7 +616,7 @@ impl AgySidecarOps {
     }
 }
 
-#[path = "agy_sidecar_part.rs"]
+#[path = "sidecar_part.rs"]
 pub(crate) mod part;
 
 impl OpGroup for AgySidecarOps {
@@ -630,5 +630,5 @@ impl OpGroup for AgySidecarOps {
 }
 
 #[cfg(test)]
-#[path = "agy_sidecar_ops_tests.rs"]
+#[path = "sidecar_ops_tests.rs"]
 mod tests;

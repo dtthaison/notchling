@@ -98,5 +98,5 @@ pub fn run(layout: &Layout, event: &str) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "agy_hook_run_tests.rs"]
+#[path = "hook_run_tests.rs"]
 mod tests;

@@ -13,15 +13,9 @@ pub mod activity_ops;
 #[path = "agent/modules.rs"]
 mod agent_modules;
 pub use agent_modules::*;
-pub mod agy_app;
-pub mod agy_elsewhere;
-pub mod agy_hook_run;
-pub mod agy_link;
-pub mod agy_ops;
-pub mod agy_phone;
-pub mod agy_sidecar_ops;
-pub mod agy_sidecar_run;
-pub mod agy_sink;
+#[path = "agy/modules.rs"]
+mod agy_modules;
+pub use agy_modules::*;
 mod ask_agent;
 mod ask_cli;
 mod ask_cli_args;
@@ -498,8 +492,6 @@ pub mod work_tell;
 mod activity_mine_tests;
 #[cfg(test)]
 mod activity_ops_tests;
-#[cfg(test)]
-mod agy_phone_tests;
 #[cfg(all(test, unix))]
 mod ask_cluster_tests;
 #[cfg(test)]

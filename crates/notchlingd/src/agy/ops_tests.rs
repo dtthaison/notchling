@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 pub(crate) const RECORDING: &str =
-    include_str!("../../engine/tests/fixtures/notchling/acp-agy.jsonl");
+    include_str!("../../../engine/tests/fixtures/notchling/acp-agy.jsonl");
 pub(crate) const SESSION: &str = "d67413c2-a0f3-4381-8a8e-e98b541d6d76";
 pub(crate) const ROW: &str = "agy:d67413c2-a0f3-4381-8a8e-e98b541d6d76";
 
@@ -600,8 +600,8 @@ fn the_daemons_handler_routes_them_with_their_tiers() {
     );
 }
 
-#[path = "agy_ops_limits_tests.rs"]
+#[path = "ops_limits_tests.rs"]
 mod limits;
 
-#[path = "agy_ops_elsewhere_tests.rs"]
+#[path = "ops_elsewhere_tests.rs"]
 mod elsewhere;

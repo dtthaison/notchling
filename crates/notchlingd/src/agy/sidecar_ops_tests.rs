@@ -732,5 +732,5 @@ fn garbage_input_and_unknown_events_print_nothing() {
     assert_eq!(kind, ErrorCode::BadRequest);
 }
 
-#[path = "agy_sidecar_setup_tests.rs"]
+#[path = "sidecar_setup_tests.rs"]
 mod setup_tests;

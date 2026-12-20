@@ -840,9 +840,9 @@ impl AgyOps {
 }
 
 #[cfg(test)]
-#[path = "agy_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 pub(crate) mod tests;
 
 #[cfg(test)]
-#[path = "agy_ops_app_tests.rs"]
+#[path = "ops_app_tests.rs"]
 mod app_tests;
