@@ -10,6 +10,8 @@ use std::sync::Arc;
 fn config() -> Config {
     let mut c = Config::defaults();
     c.reviewer_app = Some("notchling-delivery[bot]".into());
+    c.delivery_app_id = Some("4242".into());
+    c.delivery_app_key = Some("notchling-agents".into());
     c.phase = 1;
     c
 }
@@ -40,8 +42,22 @@ fn post(number: u64, head: &str) -> GatePost {
         main: A.to_string(),
         branch: "main".into(),
         tier: Tier::T1,
+        merge: true,
         summary: "T1 by the rules".into(),
     }
+}
+
+#[test]
+fn a_waiting_gate_is_posted_in_progress_with_no_conclusion() {
+    let script = world();
+    script.on("POST", "/check-runs", 201, json!({"id": 9}));
+    let mut waiting = post(5, B);
+    waiting.merge = false;
+    host(&script).post(&repo(), &waiting).unwrap();
+    let body = script.bodies("POST", "/check-runs").remove(0);
+    assert_eq!(body["status"], "in_progress");
+    assert!(body.get("conclusion").is_none());
+    assert_eq!(body["output"]["title"], "T1: waiting for evidence");
 }
 
 #[test]

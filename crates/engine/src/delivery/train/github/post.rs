@@ -121,18 +121,25 @@ pub(super) fn post(api: &Api<'_>, post: &GatePost) -> Result<(), HostError> {
         return Err(HostError::Refused("a pull request number is not 0".into()));
     }
     let summary: String = post.summary.chars().filter(|c| !c.is_control()).collect();
-    let title: String = format!("{}: ready for your review", post.tier.name())
-        .chars()
-        .take(TITLE_MAX)
-        .collect();
-    let body = json!({
+    let title: String = if post.merge {
+        format!("{}: ready for your review", post.tier.name())
+    } else {
+        notchling_locale::settings::gate_waiting_title(post.tier.name())
+    }
+    .chars()
+    .take(TITLE_MAX)
+    .collect();
+    let mut body = json!({
         "name": CHECK,
         "head_sha": post.head,
-        "status": "completed",
-        "conclusion": "success",
+        "status": "in_progress",
         "external_id": format!("{}:{}:{}", post.number, post.main, post.branch),
         "output": {"title": title, "summary": summary},
     });
+    if post.merge {
+        body["status"] = json!("completed");
+        body["conclusion"] = json!("success");
+    }
     match api.call("POST", "/check-runs", Some(&body)) {
         Ok(_) => Ok(()),
         Err(Error::NotFound) => Err(HostError::Unavailable(

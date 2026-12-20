@@ -1,13 +1,23 @@
 use super::host::HostError;
+use crate::delivery::autonomy::{Conditions, Level};
 use crate::delivery::config::Config;
+use crate::delivery::evidence::{self, Blocker, Facts};
 use crate::delivery::model::FileChange;
 use crate::delivery::tier::{Rules, Tier};
 use crate::github::Repo;
+use notchling_locale::settings as words;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub const MAX_POSTS: usize = 10;
+pub const RECHECK_SECS: u64 = 600;
 pub const CHECK: &str = "delivery-gate";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Policy {
+    pub level: Level,
+    pub conditions: Conditions,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GatePull {
@@ -44,6 +54,7 @@ pub struct GatePost {
     pub main: String,
     pub branch: String,
     pub tier: Tier,
+    pub merge: bool,
     pub summary: String,
 }
 
@@ -60,6 +71,11 @@ pub trait Gates: Send + Sync {
 
     fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError>;
 
+    fn facts(&self, _repo: &Repo, _pull: &GatePull, _main: &str, changes: &Changes) -> Facts {
+        let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
+        evidence::wired(&paths)
+    }
+
     fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError>;
 }
 
@@ -70,6 +86,7 @@ pub struct Row {
     pub head: String,
     pub tier: Option<String>,
     pub posted: bool,
+    pub merges: bool,
     pub reason: String,
 }
 
@@ -97,24 +114,51 @@ impl Pass {
     }
 }
 
+#[derive(Clone, Debug)]
+struct Kept {
+    head: String,
+    main: String,
+    tier: String,
+    merge: bool,
+    summary: String,
+    at: u64,
+}
+
+impl Kept {
+    fn new(pull: &GatePull, main: &str, tier: &str, merge: bool, at: u64) -> Kept {
+        Kept {
+            head: pull.head.clone(),
+            main: main.to_string(),
+            tier: tier.to_string(),
+            merge,
+            summary: String::new(),
+            at,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Memo {
-    posted: BTreeMap<u64, (String, String, String)>,
+    posted: BTreeMap<u64, Kept>,
 }
 
 impl Memo {
-    fn has(&self, number: u64, head: &str, main: &str) -> Option<&str> {
+    fn has(&self, number: u64, head: &str, main: &str, at: u64) -> Option<(&str, bool)> {
         self.posted
             .get(&number)
-            .filter(|(h, m, _)| h == head && m == main)
-            .map(|(_, _, tier)| tier.as_str())
+            .filter(|k| k.head == head && k.main == main)
+            .filter(|k| k.merge || at.saturating_sub(k.at) < RECHECK_SECS)
+            .map(|k| (k.tier.as_str(), k.merge))
     }
 
-    fn keep(&mut self, number: u64, head: &str, main: &str, tier: &str) {
-        self.posted.insert(
-            number,
-            (head.to_string(), main.to_string(), tier.to_string()),
-        );
+    fn same_waiting(&self, number: u64, head: &str, main: &str, summary: &str) -> bool {
+        self.posted
+            .get(&number)
+            .is_some_and(|k| !k.merge && k.head == head && k.main == main && k.summary == summary)
+    }
+
+    fn remember(&mut self, number: u64, kept: Kept) {
+        self.posted.insert(number, kept);
     }
 
     fn only(&mut self, open: &[GatePull]) {
@@ -129,13 +173,23 @@ fn row(pull: &GatePull, tier: Option<&str>, posted: bool, reason: &str) -> Row {
         head: pull.head.clone(),
         tier: tier.map(str::to_string),
         posted,
+        merges: false,
         reason: reason.to_string(),
     }
 }
 
+fn merging(mut row: Row, merge: bool) -> Row {
+    row.merges = merge;
+    row
+}
+
+fn short(main: &str) -> String {
+    main.chars().take(7).collect()
+}
+
 fn summary(tier: Tier, changes: &Changes, main: &str) -> String {
     let lines: u64 = changes.files.iter().map(|f| f.lines).sum();
-    let short: String = main.chars().take(7).collect();
+    let short = short(main);
     let cut = if changes.cut {
         " The file list was cut, so it is judged at the highest tier."
     } else {
@@ -156,26 +210,83 @@ fn judged(rules: &Rules, changes: &Changes) -> Tier {
     rules.classify(&changes.files, changes.commits)
 }
 
-fn post_one(
-    gates: &dyn Gates,
-    repo: &Repo,
-    config: &Config,
-    rules: &Rules,
-    main: &str,
-    pull: &GatePull,
-) -> Result<Tier, HostError> {
+fn sentence(text: &str) -> String {
+    let text = text.trim();
+    if text.ends_with('.') {
+        text.to_string()
+    } else {
+        format!("{text}.")
+    }
+}
+
+pub fn missing(config: &Config, policy: &Policy, tier: Tier, facts: &Facts) -> Vec<String> {
+    let verdict = evidence::judge(config, &policy.conditions, tier, facts);
+    let mut why: Vec<String> = Vec::new();
+    if policy.level == Level::Ask {
+        why.push(sentence(words::gate_level_ask()));
+    }
+    for blocker in &verdict.blockers {
+        match blocker {
+            Blocker::Evidence => why.extend(verdict.missing.iter().map(|i| sentence(i.title()))),
+            other => why.push(sentence(other.title())),
+        }
+    }
+    why
+}
+
+struct Ctx<'a> {
+    gates: &'a dyn Gates,
+    repo: &'a Repo,
+    config: &'a Config,
+    rules: &'a Rules,
+    policy: &'a Policy,
+    main: &'a str,
+    at: u64,
+}
+
+fn post_one(ctx: &Ctx, memo: &mut Memo, pull: &GatePull) -> Result<(Tier, bool, bool), HostError> {
+    let Ctx {
+        gates,
+        repo,
+        config,
+        rules,
+        policy,
+        main,
+        at,
+    } = *ctx;
     let changes = gates.changes(repo, pull.number)?;
     let tier = judged(rules, &changes);
+    let facts = gates.facts(repo, pull, main, &changes);
+    let mut why = missing(config, policy, tier, &facts);
+    if changes.cut {
+        why.push(words::gate_file_list_cut().to_string());
+    }
+    let merge = why.is_empty();
+    let summary = if merge {
+        summary(tier, &changes, main)
+    } else {
+        words::gate_waiting_summary(tier.name(), &short(main), &why.join(" "))
+    };
+    if !merge && memo.same_waiting(pull.number, &pull.head, main, &summary) {
+        let mut kept = Kept::new(pull, main, tier.name(), false, at);
+        kept.summary = summary;
+        memo.remember(pull.number, kept);
+        return Ok((tier, false, false));
+    }
     let post = GatePost {
         number: pull.number,
         head: pull.head.clone(),
         main: main.to_string(),
         branch: config.branch.clone(),
         tier,
-        summary: summary(tier, &changes, main),
+        merge,
+        summary: summary.clone(),
     };
     gates.post(repo, &post)?;
-    Ok(tier)
+    let mut kept = Kept::new(pull, main, tier.name(), merge, at);
+    kept.summary = summary;
+    memo.remember(pull.number, kept);
+    Ok((tier, merge, true))
 }
 
 pub fn sweep(
@@ -183,6 +294,7 @@ pub fn sweep(
     repo: &Repo,
     config: &Config,
     rules_text: Option<&str>,
+    policy: &Policy,
     memo: &mut Memo,
     at: u64,
 ) -> Pass {
@@ -212,9 +324,9 @@ pub fn sweep(
     for pull in &open.pulls {
         if pull.draft {
             pass.rows.push(row(pull, None, false, "draft"));
-        } else if let Some(tier) = memo.has(pull.number, &pull.head, &open.main) {
-            pass.rows
-                .push(row(pull, Some(tier), true, "already_posted"));
+        } else if let Some((tier, merge)) = memo.has(pull.number, &pull.head, &open.main, at) {
+            let seen = row(pull, Some(tier), true, "already_posted");
+            pass.rows.push(merging(seen, merge));
         } else {
             wanted.push(pull);
         }
@@ -243,8 +355,9 @@ pub fn sweep(
         }
         match found {
             Some(Ok(Seen::Posted(tier))) => {
-                memo.keep(pull.number, &pull.head, &open.main, tier);
-                pass.rows.push(row(pull, Some(tier), true, "posted"));
+                memo.remember(pull.number, Kept::new(pull, &open.main, tier, true, at));
+                let seen = row(pull, Some(tier), true, "posted");
+                pass.rows.push(merging(seen, true));
             }
             Some(Ok(Seen::Missing(why))) if why == "gate_app_not_set" => {
                 pass.rows.push(row(pull, None, false, why));
@@ -257,12 +370,25 @@ pub fn sweep(
                     pass.rows.push(row(pull, None, false, "queued"));
                     continue;
                 }
-                match post_one(gates, repo, config, &rules, &open.main, pull) {
-                    Ok(tier) => {
-                        memo.keep(pull.number, &pull.head, &open.main, tier.name());
-                        pass.posted_now += 1;
-                        pass.rows
-                            .push(row(pull, Some(tier.name()), true, "posted_now"));
+                let ctx = Ctx {
+                    gates,
+                    repo,
+                    config,
+                    rules: &rules,
+                    policy,
+                    main: &open.main,
+                    at,
+                };
+                match post_one(&ctx, memo, pull) {
+                    Ok((tier, merge, fresh)) => {
+                        let reason = if fresh {
+                            "posted_now"
+                        } else {
+                            "waiting_for_evidence"
+                        };
+                        pass.posted_now += usize::from(fresh);
+                        let seen = row(pull, Some(tier.name()), true, reason);
+                        pass.rows.push(merging(seen, merge));
                     }
                     Err(error) => {
                         pass.error = Some(error.to_string());

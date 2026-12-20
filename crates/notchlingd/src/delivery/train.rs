@@ -1,10 +1,12 @@
 use crate::bots_loop::Sweep;
 use crate::delivery_ops::{Clock, Projects};
 use crate::switches::SwitchFlag;
+use notchling_engine::delivery::autonomy::{self, Conditions};
 use notchling_engine::delivery::config::{self, Config, State as ConfigState};
 use notchling_engine::delivery::shadow;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::{judge, Checks};
+use notchling_engine::delivery::train::gates::Policy;
 use notchling_engine::delivery::train::history;
 use notchling_engine::delivery::train::host::{Built, Host, Moved, Reran};
 use notchling_engine::delivery::train::machine::{
@@ -195,9 +197,35 @@ impl Train {
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    #[cfg(test)]
     pub fn pin_gate(&self, project: &str) {
         lock(&self.gate_pinned).insert(shadow::key(project));
+    }
+
+    pub fn unpin_gate(&self, project: &str) {
+        lock(&self.gate_pinned).remove(&shadow::key(project));
+    }
+
+    pub fn gate_policy(&self, repo: &Repo, config: &Config) -> Policy {
+        let project = repo.full();
+        if config.delivery_app_id.is_some() {
+            self.pin_gate(&project);
+        } else {
+            self.unpin_gate(&project);
+        }
+        let compared = shadow::report(&self.data_dir, Some(&project), self.now())
+            .map(|report| report.compared)
+            .unwrap_or(false);
+        let conditions = Conditions {
+            gate_pinned: self.gate_pinned(&project),
+            merge_switch_on: self.merge_switch(&project).is_on(),
+            shadow_compared: compared,
+        };
+        let local = autonomy::local_level(&self.data_dir, &project).unwrap_or_default();
+        let stored = autonomy::repo_level(config.phase, &conditions);
+        Policy {
+            level: autonomy::effective(Some(stored), local),
+            conditions,
+        }
     }
 
     pub fn data_dir(&self) -> &PathBuf {

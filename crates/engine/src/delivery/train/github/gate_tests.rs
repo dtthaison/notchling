@@ -11,6 +11,8 @@ fn config() -> Config {
     let mut c = Config::defaults();
     c.approvers = vec!["maint".into()];
     c.reviewer_app = Some("notchling-delivery[bot]".into());
+    c.delivery_app_id = Some("4242".into());
+    c.delivery_app_key = Some("notchling-agents".into());
     c.checks.pr = vec!["guard".into()];
     c
 }
@@ -19,7 +21,7 @@ pub(super) fn gate_check(id: u64, conclusion: &str, title: &str, external_id: &s
     json!({
         "id": id, "name": "delivery-gate", "head_sha": B,
         "status": "completed", "conclusion": conclusion,
-        "app": {"slug": GATE_APP},
+        "app": {"id": 4242, "slug": GATE_APP},
         "external_id": external_id,
         "output": {"title": title},
         "completed_at": "2026-12-06T09:00:00Z",
@@ -254,6 +256,7 @@ fn a_passing_verdict_of_the_gate_app_for_this_pull_head_and_base_counts() {
 fn a_verdict_the_train_cannot_bind_says_why_it_does_not_count() {
     let mut other_app = gate_check(7, "success", "T0", &bound_to(5, A));
     other_app["app"]["slug"] = json!("github-actions");
+    other_app["app"]["id"] = json!(15368);
     let mut running = gate_check(7, "success", "T1", &bound_to(5, A));
     running["status"] = json!("in_progress");
     let mut other_head = gate_check(7, "success", "T1", &bound_to(5, A));
@@ -318,8 +321,45 @@ fn without_a_gate_app_no_verdict_is_trusted() {
         vec![gate_check(7, "success", "T0", &bound_to(5, A))],
     );
     let mut c = config();
-    c.reviewer_app = None;
+    c.delivery_app_id = None;
+    c.delivery_app_key = None;
     assert_eq!(why(&script, &c), (false, Some("gate_app_not_set".into())));
+}
+
+#[test]
+fn the_dropped_reviewer_app_name_does_not_pin_the_gate() {
+    let script = world();
+    gate_route(
+        &script,
+        B,
+        vec![gate_check(7, "success", "T0", &bound_to(5, A))],
+    );
+    let mut c = config();
+    c.delivery_app_id = None;
+    c.delivery_app_key = None;
+    c.reviewer_app = Some(format!("{GATE_APP}[bot]"));
+    assert_eq!(why(&script, &c), (false, Some("gate_app_not_set".into())));
+}
+
+#[test]
+fn a_gate_with_the_right_name_and_slug_from_another_app_id_is_not_a_verdict() {
+    let script = world();
+    let mut other = gate_check(7, "success", "T0", &bound_to(5, A));
+    other["app"]["id"] = json!(9999);
+    gate_route(&script, B, vec![other]);
+    assert_eq!(
+        why(&script, &config()),
+        (false, Some("gate_verdict_missing".into()))
+    );
+}
+
+#[test]
+fn a_gate_from_the_pinned_app_id_counts_whatever_its_slug_says() {
+    let script = world();
+    let mut renamed = gate_check(7, "success", "T0", &bound_to(5, A));
+    renamed["app"]["slug"] = json!("renamed-app");
+    gate_route(&script, B, vec![renamed]);
+    assert_eq!(why(&script, &config()), (true, None));
 }
 
 #[test]
