@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub fn project_root(folder: &Path) -> PathBuf {
-    if !folder.join(".git").is_file() {
-        return folder.to_path_buf();
+    let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    if !real.join(".git").is_file() {
+        return real;
     }
-    main_root(folder)
+    main_root(&real)
         .map(|main| std::fs::canonicalize(&main).unwrap_or(main))
         .filter(|main| main.is_dir())
-        .unwrap_or_else(|| folder.to_path_buf())
+        .unwrap_or(real)
 }
 
 pub fn project_label(label: &str) -> Option<String> {
@@ -52,6 +53,6 @@ pub fn group_cards(
     kept.into_iter().collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "projects_tests.rs"]
 mod checks_projects_tests;

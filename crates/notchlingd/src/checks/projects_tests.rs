@@ -118,6 +118,18 @@ fn a_worktree_belongs_to_its_main_repository() {
 }
 
 #[test]
+fn a_symlinked_path_gives_the_same_project_root_as_the_real_one() {
+    let r = rig("projects-symlink");
+    let link = r.t.path("link-to-main");
+    std::os::unix::fs::symlink(&r.main, &link).unwrap();
+    let link_one = r.t.path("link-to-one");
+    std::os::unix::fs::symlink(&r.one, &link_one).unwrap();
+    assert_eq!(project_root(&link), r.main);
+    assert_eq!(project_root(&link_one), r.main);
+    assert_ne!(link, r.main);
+}
+
+#[test]
 fn worktrees_show_as_one_project() {
     let r = rig("projects-one-tab");
     let data = r.t.path("data");
