@@ -146,8 +146,9 @@ pub mod prompts;
 mod providers_modules;
 pub use providers_modules::*;
 pub mod quiet_ops;
-pub mod reads_cli;
-pub mod reads_ops;
+#[path = "reads/modules.rs"]
+mod reads_modules;
+pub use reads_modules::*;
 mod refresh_words;
 pub mod reload_cli;
 pub mod reload_ops;

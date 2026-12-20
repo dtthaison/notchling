@@ -498,5 +498,5 @@ fn not_usable(query: &Value, verdict: &Value) -> Failure {
 }
 
 #[cfg(test)]
-#[path = "reads_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod tests;

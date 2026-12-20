@@ -945,19 +945,19 @@ fn a_claude_account_with_no_organization_field_is_personal_and_an_unknown_one_is
     assert!(!reply.to_string().contains("d***@l***.com"));
 }
 
-#[path = "reads_history_tests.rs"]
+#[path = "history_tests.rs"]
 mod history_tests;
 
-#[path = "reads_message_tests.rs"]
+#[path = "message_tests.rs"]
 mod message_tests;
 
-#[path = "reads_limits_tests.rs"]
+#[path = "limits_tests.rs"]
 mod limits_tests;
 
-#[path = "reads_limits_issue_546_tests.rs"]
+#[path = "limits_issue_546_tests.rs"]
 mod limits_issue_546_tests;
 
-#[path = "limits/recheck_tests.rs"]
+#[path = "../limits/recheck_tests.rs"]
 mod recheck_tests;
 
 #[test]

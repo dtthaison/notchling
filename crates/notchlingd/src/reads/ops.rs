@@ -15,12 +15,12 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-#[path = "reads_history.rs"]
+#[path = "history.rs"]
 mod history;
-#[path = "reads_recheck.rs"]
+#[path = "recheck.rs"]
 mod recheck;
 
-#[path = "reads_message.rs"]
+#[path = "message.rs"]
 mod message;
 
 pub const READ_OPS: [&str; 6] = [
@@ -737,5 +737,5 @@ impl OpGroup for ReadsOps {
 }
 
 #[cfg(test)]
-#[path = "reads_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;
