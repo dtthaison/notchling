@@ -200,11 +200,9 @@ pub use update_modules::*;
 #[path = "vault/modules.rs"]
 mod vault_modules;
 pub use vault_modules::*;
-pub mod versions_check;
-pub mod versions_cli;
-pub mod versions_drift;
-pub mod versions_ops;
-pub mod versions_update;
+#[path = "versions/modules.rs"]
+mod versions_modules;
+pub use versions_modules::*;
 pub mod wake_loop;
 pub mod watch_cli;
 pub mod whats_new_cli;
@@ -264,18 +262,6 @@ mod setup_guard_card_tests;
 mod setup_testkit;
 #[cfg(test)]
 mod test_tmp;
-#[cfg(test)]
-mod versions_check_tests;
-#[cfg(test)]
-mod versions_drift_tests;
-#[cfg(all(test, unix))]
-mod versions_inbox_tests;
-#[cfg(test)]
-mod versions_ops_tests;
-#[cfg(all(test, unix))]
-mod versions_soak_tests;
-#[cfg(all(test, unix))]
-mod versions_update_tests;
 #[cfg(test)]
 mod wake_loop_tests;
 #[cfg(test)]

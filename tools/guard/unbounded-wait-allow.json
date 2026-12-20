@@ -217,17 +217,17 @@
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/notchlingd/src/versions_check.rs",
+   "path": "crates/notchlingd/src/versions/check.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/versions_ops.rs",
+   "path": "crates/notchlingd/src/versions/ops.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/versions_update.rs",
+   "path": "crates/notchlingd/src/versions/update.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },

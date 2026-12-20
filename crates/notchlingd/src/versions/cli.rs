@@ -108,5 +108,5 @@ pub fn check_updates(args: &[String]) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "versions_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod tests;
