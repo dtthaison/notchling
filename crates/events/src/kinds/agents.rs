@@ -21,6 +21,14 @@ log_choice! {
 }
 
 log_choice! {
+    pub enum ReviewState {
+        Allow = "allow",
+        Deny = "deny",
+        Ask = "ask",
+    }
+}
+
+log_choice! {
     pub enum SendResult {
         Sent = "sent",
         Failed = "failed",
@@ -470,6 +478,26 @@ kinds! {
         fields {
             asker: AskerKind,
             agent: Option<Ref<Agent>>,
+        }
+    }
+    AgentAutoReviewed = "agent.auto_reviewed", kv 1 {
+        title: "Auto Mode Decisions",
+        records: "A Notchling Agent session in Auto mode sent a call to its reviewer model: the tool, the verdict, the reviewer model and how long its reason was. The reason's text stays in the session's log.",
+        why: "Shows what an agent was allowed to do while you were away, and by which model.",
+        default: On,
+        lock: Lock::Toggle,
+        sinks: AUDIT | ACTIVITY,
+        durability: Durability::Push,
+        level: Level::Info,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::Own,
+        keep_days: 30,
+        fields {
+            session: Ref<Session>,
+            tool: Tool,
+            verdict: ReviewState,
+            model: Option<Ref<Model>>,
+            reason_chars: Count,
         }
     }
 }

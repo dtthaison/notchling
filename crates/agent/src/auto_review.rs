@@ -60,8 +60,30 @@ pub fn estimate(review: &Review) -> u64 {
     (chars as u64) / 4 + ANSWER_TOKENS
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub allowed: u32,
+    pub asked: u32,
+    pub denied: u32,
+}
+
+pub struct Decided<'a> {
+    pub tool: &'a str,
+    pub state: &'a str,
+    pub model: Option<&'a str>,
+    pub reason: &'a str,
+}
+
+pub trait ReviewLog: Send + Sync {
+    fn decided(&self, decided: &Decided);
+}
+
 pub trait Reviewer: Send + Sync {
     fn review(&self, review: &Review) -> Result<Ruling, String>;
+
+    fn model(&self) -> Option<String> {
+        None
+    }
 
     fn review_spending(&self, review: &Review) -> (Result<Ruling, String>, u64) {
         (self.review(review), estimate(review))
@@ -79,6 +101,8 @@ pub(crate) struct Auto {
     folder: Option<PathBuf>,
     goal: String,
     recent: String,
+    tally: Tally,
+    log: Option<Arc<dyn ReviewLog>>,
 }
 
 impl Default for Auto {
@@ -94,6 +118,8 @@ impl Default for Auto {
             folder: None,
             goal: String::new(),
             recent: String::new(),
+            tally: Tally::default(),
+            log: None,
         }
     }
 }
@@ -104,6 +130,10 @@ fn short(text: &str) -> String {
         Some((at, _)) => format!("{}…", &text[..at]),
         None => text.to_string(),
     }
+}
+
+pub(crate) fn call_detail(detail: &str) -> String {
+    short(detail)
 }
 
 pub(crate) fn capped(cap: u32) -> String {
@@ -166,6 +196,35 @@ impl Auto {
         self.reviewer = Some(reviewer);
     }
 
+    pub fn set_log(&mut self, log: Arc<dyn ReviewLog>) {
+        self.log = Some(log);
+    }
+
+    pub fn model(&self) -> Option<String> {
+        self.reviewer.as_ref().and_then(|r| r.model())
+    }
+
+    pub fn tally(&self) -> Tally {
+        self.tally
+    }
+
+    pub fn decided(&mut self, tool: &str, state: &str, reason: &str) {
+        match state {
+            "allow" => self.tally.allowed += 1,
+            "deny" => self.tally.denied += 1,
+            _ => self.tally.asked += 1,
+        }
+        if let Some(log) = &self.log {
+            let model = self.model();
+            log.decided(&Decided {
+                tool,
+                state,
+                model: model.as_deref(),
+                reason,
+            });
+        }
+    }
+
     pub fn observe(&mut self, text: &str) {
         self.seen.observe(text);
     }
@@ -186,6 +245,14 @@ impl Auto {
         std::mem::swap(&mut self.seen, &mut before.seen);
         self.used = self.used.max(before.used);
         self.tokens = self.tokens.max(before.tokens);
+        self.tally = Tally {
+            allowed: self.tally.allowed.max(before.tally.allowed),
+            asked: self.tally.asked.max(before.tally.asked),
+            denied: self.tally.denied.max(before.tally.denied),
+        };
+        if self.log.is_none() {
+            self.log = before.log.take();
+        }
         if self.folder.is_none() {
             self.folder = before.folder.take();
         }
@@ -263,6 +330,7 @@ impl Auto {
             None
         };
         if let Some(reason) = held {
+            self.decided(req.tool, "ask", &reason);
             note("ask", BY, Some(&reason));
             return None;
         }
@@ -287,6 +355,7 @@ impl Auto {
                 } else {
                     reason
                 };
+                self.decided(req.tool, "allow", &reason);
                 note("allow", BY, Some(&reason));
                 Some(Verdict::Run)
             }
@@ -296,6 +365,7 @@ impl Auto {
                 } else {
                     format!("The reviewer refused this call: {reason} Find another way, or ask the user.")
                 };
+                self.decided(req.tool, "deny", &text);
                 note("deny", BY, Some(&text));
                 Some(Verdict::Refused(text))
             }
@@ -305,11 +375,14 @@ impl Auto {
                 } else {
                     reason
                 };
+                self.decided(req.tool, "ask", &text);
                 note("ask", BY, Some(&text));
                 None
             }
             Err(error) => {
-                note("ask", BY, Some(&unanswered(&error)));
+                let text = unanswered(&error);
+                self.decided(req.tool, "ask", &text);
+                note("ask", BY, Some(&text));
                 None
             }
         }
@@ -319,3 +392,7 @@ impl Auto {
 #[cfg(test)]
 #[path = "auto_review_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "auto_review_log_tests.rs"]
+mod log_tests;

@@ -3,7 +3,7 @@ use crate::cli::*;
 use crate::instructions;
 use crate::lease::Lease;
 use crate::mcp;
-use crate::output::{cost_value, result_value, Format, Price, Printer};
+use crate::output::{agent_value, cost_value, result_value, Format, Price, Printer};
 use crate::permission::{Answer, Mode, Permissions, Prompter, TerminalPrompter};
 use crate::prompt_deadline::Deadline;
 use crate::repl::{self, Lines, Out};
@@ -630,7 +630,13 @@ pub(crate) fn run_prompt(
     if let Some(e) = &outcome.error {
         printer.error(e);
     }
-    printer.finish(result_value(&id, &outcome, cost));
+    let mut result = result_value(&id, &outcome, cost);
+    result["agent"] = agent_value(
+        session.mode().name(),
+        session.review_tally(),
+        session.reviewer_model().as_deref(),
+    );
+    printer.finish(result);
     deadline.finish(match outcome.stop {
         Stop::Done if a.fail_on_deny && outcome.denied > 0 => DENIED,
         Stop::Done => OK,

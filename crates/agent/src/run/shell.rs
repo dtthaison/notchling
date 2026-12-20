@@ -68,6 +68,8 @@ impl Session<'_> {
                     state: state.to_string(),
                     by: by.to_string(),
                     reason: reason.map(|r| masker.mask(r)),
+                    model: None,
+                    detail: None,
                 };
                 if w.append(now_ms(), line).is_err() {
                     *failed = true;

@@ -75,6 +75,10 @@ impl Reviewer for ChatReviewer {
         self.review_spending(review).0
     }
 
+    fn model(&self) -> Option<String> {
+        Some(self.model.clone())
+    }
+
     fn review_spending(&self, review: &Review) -> (Result<Ruling, String>, u64) {
         let guess = estimate(review);
         let request = request(&self.model, review);
