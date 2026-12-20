@@ -1365,7 +1365,7 @@
   "LINT-LOG-ONE-WRITER|crates/notchlingd/src/daemon.rs|eprintln!(",
   "LINT-LOG-ONE-WRITER|crates/notchlingd/src/daemon.rs|eprintln!(\"notchling: reading the sessions failed ({why}); serving the last list\");",
   "LINT-LOG-ONE-WRITER|crates/notchlingd/src/daemon.rs|eprintln!(\"notchling: {SETTINGS_NAME} says acting is on; ignored, acting starts off\");",
-  "LINT-LOG-ONE-WRITER|crates/notchlingd/src/inbox_ops.rs|eprintln!(\"notchling: saving the inbox failed ({why})\");",
+  "LINT-LOG-ONE-WRITER|crates/notchlingd/src/inbox/ops.rs|eprintln!(\"notchling: saving the inbox failed ({why})\");",
   "LINT-LOG-ONE-WRITER|crates/notchlingd/src/wake_loop.rs|Err(why) => eprintln!(",
   "LINT-LOG-ONE-WRITER|crates/notchlingd/src/wake_loop.rs|Ok(()) => eprintln!(",
   "LINT-LOG-ONE-WRITER|crates/notchlingd/src/wake_loop.rs|eprintln!(\"notchling: can't tell when the Mac wakes ({e})\");",

@@ -97,9 +97,9 @@ mod hook_modules;
 pub use hook_modules::*;
 pub mod host_id;
 pub mod identity;
-mod inbox_events;
-pub mod inbox_mirrors;
-pub mod inbox_ops;
+#[path = "inbox/modules.rs"]
+mod inbox_modules;
+pub use inbox_modules::*;
 pub mod install_asks;
 pub mod install_cli;
 pub mod install_ops;
@@ -281,14 +281,6 @@ mod every_session_notchling_tests;
 mod every_session_tests;
 #[cfg(all(test, unix))]
 mod fd_testkit;
-#[cfg(test)]
-mod inbox_mine_tests;
-#[cfg(test)]
-mod inbox_ops_events_tests;
-#[cfg(test)]
-mod inbox_ops_more_tests;
-#[cfg(test)]
-mod inbox_ops_tests;
 #[cfg(test)]
 mod install_events_tests;
 #[cfg(test)]

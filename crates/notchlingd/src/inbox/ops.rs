@@ -28,7 +28,7 @@ const MAY_ALLOW: [&str; 2] = ["mac", "phone"];
 pub(crate) const NO_SUCH_ITEM: &str = "No such inbox item.";
 const BEING_ANSWERED: &str = "That item is being answered.";
 
-#[path = "inbox_ops_decide.rs"]
+#[path = "ops_decide.rs"]
 mod decide;
 
 pub trait Responder: Send + Sync {
@@ -881,7 +881,7 @@ impl InboxOps {
     }
 }
 
-#[path = "inbox_ops_mirror.rs"]
+#[path = "ops_mirror.rs"]
 mod mirror_ops;
 
 fn allows_any(action: ActionId) -> bool {
