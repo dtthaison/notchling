@@ -10,7 +10,7 @@ use notchling_engine::consent::{Consent, DELIVERY_TRAIN};
 use notchling_engine::delivery::shadow::{self, Entry};
 use notchling_engine::delivery::train::store;
 use notchling_engine::github::Repo;
-use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 
@@ -212,8 +212,9 @@ impl DeliveryTrainAsks {
     }
 
     fn request_merge(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let who = self.consent.who(caller);
-        session_of(&who)?;
+        if caller.tier != Tier::App {
+            session_of(&self.consent.who(caller))?;
+        }
         let (reason, expires_in_ms, key) = options(args);
         if reason
             .as_deref()

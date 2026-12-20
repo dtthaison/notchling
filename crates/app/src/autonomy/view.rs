@@ -17,7 +17,7 @@ use crate::acting::Request;
 use crate::actions::{Actions, SendFailure};
 
 pub struct AutonomyView {
-    model: AutonomyModel,
+    pub(super) model: AutonomyModel,
     actions: Option<Arc<Actions>>,
 }
 
@@ -42,7 +42,7 @@ impl AutonomyView {
         }
     }
 
-    fn ask(
+    pub(super) fn ask(
         &self,
         request: Request,
         cx: &mut Context<Self>,
@@ -66,6 +66,7 @@ impl AutonomyView {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.reload_merge(cx);
         self.ask(wire::projects(), cx, |view, reply, cx| match reply {
             Ok(reply) => {
                 view.model.set_projects(&reply);
@@ -244,6 +245,7 @@ impl Render for AutonomyView {
             Ink::TextFaint,
             a,
         ));
+        let page = page.child(self.merge_card(a, cx));
         if self.model.projects.is_empty() {
             let text = match &self.model.load {
                 Load::Failed(why) => t::settings::autonomy_failed(why),

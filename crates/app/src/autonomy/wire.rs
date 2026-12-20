@@ -1,5 +1,6 @@
 use notchling_engine::delivery::autonomy::Level;
 use notchling_local_api::ops;
+use notchling_locale as t;
 use serde_json::json;
 
 use crate::acting::Request;
@@ -22,5 +23,26 @@ pub fn set(project: &str, level: Level, was: Level) -> Request {
     Request {
         op: ops::PROJECTS_AUTONOMY_SET,
         args: json!({ "project": project, "level": level, "was": was }),
+    }
+}
+
+pub fn merge_status() -> Request {
+    Request {
+        op: ops::DELIVERY_MERGE_STATUS,
+        args: json!({}),
+    }
+}
+
+pub fn merge_ask() -> Request {
+    Request {
+        op: ops::DELIVERY_MERGE_ASK,
+        args: json!({ "reason": t::settings::autonomy_merge_reason() }),
+    }
+}
+
+pub fn merge_off() -> Request {
+    Request {
+        op: ops::DELIVERY_MERGE_OFF,
+        args: json!({}),
     }
 }

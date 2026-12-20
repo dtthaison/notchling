@@ -388,3 +388,16 @@ fn a_merge_dry_run_opens_no_card() {
     assert_eq!(reply["dryRun"], true);
     assert_eq!(reply["change"]["action"], "merge");
 }
+
+#[test]
+fn the_app_may_open_the_merge_card_without_a_session() {
+    let r = rig("merge-app");
+    r.train.train.pin_gate();
+    r.compare();
+    let args = json!({"reason": "from Settings"});
+    let reply = r
+        .asks
+        .call(&app_caller(), ops::DELIVERY_MERGE_ASK, &args)
+        .expect("app ask");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+}
