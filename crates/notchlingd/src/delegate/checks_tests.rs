@@ -238,3 +238,30 @@ fn a_sibling_worktree_runs_the_checks_of_a_linked_worktree_project() {
     assert_eq!(ran, eval.join("app"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_new_untracked_file_changes_the_folder_state_and_the_real_index_stays_untouched() {
+    let dir = temp("state");
+    if !git_ok(&dir, &["init", "-q"]) {
+        return;
+    }
+    project(&dir);
+    assert!(git_ok(&dir, &["add", "."]));
+    assert!(git_ok(&dir, &["commit", "-q", "-m", "one"]));
+    let before = folder_state(&dir).unwrap();
+    assert_eq!(folder_state(&dir), Some(before.clone()));
+    std::fs::write(dir.join("new.txt"), "hello").unwrap();
+    let after = folder_state(&dir).unwrap();
+    assert_ne!(after, before);
+    std::fs::write(dir.join("new.txt"), "hello again").unwrap();
+    assert_ne!(folder_state(&dir), Some(after));
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&dir)
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&status.stdout).to_string();
+    assert!(text.contains("?? new.txt"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

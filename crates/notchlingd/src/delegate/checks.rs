@@ -7,7 +7,7 @@ use notchling_engine::delegate::review_loop::changes_in;
 use notchling_local_api::{ops, ApiError, Client, ClientKind};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,9 +46,39 @@ pub fn review_of(result: &RunResult) -> Option<Reviewed> {
 
 pub fn folder_state(folder: &Path) -> Option<String> {
     let root = project_of(folder)?;
-    git_lines(&root, &["stash", "create"])
-        .and_then(|lines| lines.into_iter().next())
+    tree_with_untracked(&root)
+        .or_else(|| git_lines(&root, &["stash", "create"])?.into_iter().next())
         .or_else(|| git_lines(&root, &["rev-parse", "HEAD"])?.into_iter().next())
+}
+
+fn tree_with_untracked(root: &Path) -> Option<String> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let index = std::env::temp_dir().join(format!(
+        "nl-folder-state-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let run = |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .env("GIT_INDEX_FILE", &index)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+    };
+    let tree = run(&["read-tree", "HEAD"])
+        .and_then(|_| run(&["add", "-A", "--", ":/"]))
+        .and_then(|_| run(&["write-tree"]))
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty());
+    let _ = std::fs::remove_file(&index);
+    tree
 }
 
 pub fn review_loop(socket: PathBuf) -> ReviewLoop {
