@@ -10,7 +10,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
-serde = { workspace = true, features = ["derive"] }
+serde.workspace = true
 serde_json.workspace = true
 notchling-engine = { path = "../engine" }
 zeroize.workspace = true
@@ -18,19 +18,14 @@ ignore = "0.4"
 regex.workspace = true
 globset = "0.4"
 url = "2"
-toml = { workspace = true, features = ["parse"] }
-
-[features]
-test-bins = []
+toml.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-notchling-agent = { path = ".", features = ["test-bins"] }
 
 [[bin]]
 name = "notchling-fake-mcp"
 path = "fake/mcp.rs"
-required-features = ["test-bins"]
 test = false
 doc = false
 bench = false
@@ -38,7 +33,6 @@ bench = false
 [[bin]]
 name = "notchling-fake-secret"
 path = "fake/secret.rs"
-required-features = ["test-bins"]
 test = false
 doc = false
 bench = false

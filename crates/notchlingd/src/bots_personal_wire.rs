@@ -61,7 +61,7 @@ pub fn own_exe() -> Option<PathBuf> {
     std::env::current_exe().and_then(std::fs::canonicalize).ok()
 }
 
-#[cfg(feature = "test-brain")]
+#[cfg(debug_assertions)]
 pub fn brain_exe(set: Option<std::ffi::OsString>) -> Option<PathBuf> {
     match set.filter(|v| !v.is_empty()) {
         Some(path) => Some(PathBuf::from(path)),
@@ -69,7 +69,7 @@ pub fn brain_exe(set: Option<std::ffi::OsString>) -> Option<PathBuf> {
     }
 }
 
-#[cfg(not(feature = "test-brain"))]
+#[cfg(not(debug_assertions))]
 pub fn brain_exe(_set: Option<std::ffi::OsString>) -> Option<PathBuf> {
     own_exe()
 }

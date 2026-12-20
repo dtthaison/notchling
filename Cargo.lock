@@ -4414,7 +4414,6 @@ version = "2.10.0"
 dependencies = [
  "globset",
  "ignore",
- "notchling-agent",
  "notchling-engine",
  "regex",
  "serde",
@@ -4571,7 +4570,6 @@ dependencies = [
  "notchling-events",
  "notchling-local-api",
  "notchling-locale",
- "notchling-notchlingd",
  "notchling-platform",
  "p12",
  "rcgen",

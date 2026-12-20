@@ -15,7 +15,7 @@ name = "notchling"
 path = "src/main.rs"
 
 [dependencies]
-serde = { workspace = true, features = ["derive"] }
+serde.workspace = true
 serde_json.workspace = true
 notchling-agent = { path = "../agent" }
 notchling-cluster-net = { path = "../cluster-net" }
@@ -24,21 +24,17 @@ notchling-events = { path = "../events" }
 notchling-local-api = { path = "../local-api" }
 notchling-locale = { path = "../locale" }
 notchling-platform = { path = "../platform" }
-hmac = "0.12"
+hmac.workspace = true
 rusqlite.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 zeroize.workspace = true
-
-[features]
-test-brain = []
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 # A test certificate in the Swift app's PKCS#12 layout, for the bridge ops' tests.
 [dev-dependencies]
-notchling-notchlingd = { path = ".", features = ["test-brain"] }
 libc.workspace = true
-rcgen = { workspace = true, features = ["ring", "pem", "crypto"] }
+rcgen.workspace = true
 p12.workspace = true

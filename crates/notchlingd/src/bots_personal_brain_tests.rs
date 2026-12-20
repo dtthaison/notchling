@@ -58,7 +58,7 @@ fn a_test_daemon_can_name_its_brain_program() {
     assert_eq!(brain_exe(None), own);
     let fake = std::path::PathBuf::from("/tmp/fake-brain.sh");
     let named = brain_exe(Some(fake.clone().into_os_string()));
-    if cfg!(feature = "test-brain") {
+    if cfg!(debug_assertions) {
         assert_eq!(named, Some(fake));
     } else {
         assert_eq!(named, own);
