@@ -67,6 +67,7 @@ log_choice! {
         DiskMinFreeForWriteGb = "diskMinFreeForWriteGb",
         DiskWarnFreeGb = "diskWarnFreeGb",
         DiskPauseFreeGb = "diskPauseFreeGb",
+        CargoJobsAtOnce = "cargoJobsAtOnce",
         ShowInDock = "showInDock",
         SearchShortcut = "searchShortcut",
         ClusterFailover = "clusterFailover",

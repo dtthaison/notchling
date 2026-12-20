@@ -260,6 +260,7 @@ pub enum PassReason {
     Timeout,
     Busy,
     MachineBusy,
+    Queued,
     Green,
     GaveUp,
 }
@@ -279,6 +280,7 @@ impl PassReason {
             PassReason::Timeout => "timeout",
             PassReason::Busy => "busy",
             PassReason::MachineBusy => "machine_busy",
+            PassReason::Queued => "queued",
             PassReason::Green => "green",
             PassReason::GaveUp => "gave_up",
         }

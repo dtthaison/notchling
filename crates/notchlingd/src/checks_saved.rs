@@ -110,6 +110,9 @@ impl ChecksOps {
                 row["saved"] = json!(saved);
             }
         }
+        if let Some(name) = row["project"].as_str().and_then(|p| self.queued_on(p)) {
+            row["waitingFor"] = json!(name);
+        }
         self.with_warm(row)
     }
 }

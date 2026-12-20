@@ -143,6 +143,7 @@ impl Runs {
 pub(crate) enum Waited {
     Done(Result<Value, ApiError>, bool),
     Running,
+    Queued,
     Busy,
 }
 
@@ -296,7 +297,7 @@ impl ChecksOps {
                 }
             };
             let Some(result) = wait_on(&done, wait.saturating_sub(started.elapsed())) else {
-                return Waited::Running;
+                return self.still_waiting(project);
             };
             self.remove_run(project, &done);
             if !discard {

@@ -43,6 +43,30 @@ impl Wired {
         checks.link_claude_settings(layout.claude_dir.join("settings.json"));
         checks.link_tree(std::sync::Arc::new(crate::checks_gate_run::git_tree));
         checks.link_busy(Arc::new(crate::checks_gate_run::machine_busy));
+        let settings_file = layout.data_dir.join("settings.json");
+        checks.link_cargo_limit(Arc::new(move || {
+            notchling_engine::settings::Settings::open(&settings_file)
+                .ok()
+                .and_then(|s| s.get_i64(notchling_engine::settings::keys::CARGO_JOBS_AT_ONCE))
+                .map_or(
+                    crate::checks_gate::cargo_queue::DEFAULT_JOBS,
+                    crate::checks_gate::cargo_queue::clamp_jobs,
+                )
+        }));
+        let every = Arc::downgrade(&self.every);
+        checks.link_alive(Arc::new(move |session| {
+            let Some(every) = every.upgrade() else {
+                return true;
+            };
+            let agents = every.agents(now_ms());
+            let tail = format!(":{session}");
+            agents.is_empty()
+                || agents.iter().any(|a| {
+                    a.id == session
+                        || a.id.ends_with(&tail)
+                        || a.resume_session_id.as_deref() == Some(session)
+                })
+        }));
         checks.link_board(self.bridge.gate_board());
         checks.link_room(self.acting.room.clone());
         checks.link_builder(

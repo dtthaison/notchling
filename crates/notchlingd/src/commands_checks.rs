@@ -65,6 +65,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "checks queue",
+        "notchling checks queue [--json] [--socket <path>]",
+        "the check runs with a cargo step that are running or waiting on this Mac, in order, with the worktree each waits for; Cargo Jobs at Once in Settings says how many run together",
+        &[read("checks.queue")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "checks gate",
         "notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]",
         "whether Gate on Stop is on for each project, its last answers, the cards it raised, and a session's retry chain",
