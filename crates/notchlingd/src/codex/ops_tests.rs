@@ -599,7 +599,7 @@ fn the_daemon_routes_the_codex_ops_and_offers_the_tools_topic() {
     }
 }
 
-#[path = "codex_acting_tests.rs"]
+#[path = "acting_tests.rs"]
 mod acting_off;
-#[path = "codex_slow_tests.rs"]
+#[path = "slow_tests.rs"]
 mod late;

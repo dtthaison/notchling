@@ -473,18 +473,18 @@ impl TurnSink for RoomSink {
     }
 }
 
-#[path = "codex_slow.rs"]
+#[path = "slow.rs"]
 mod slow;
 use slow::{send_error, sent_json};
 
 #[cfg(test)]
-#[path = "codex_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 pub(crate) mod tests;
 
 #[cfg(test)]
-#[path = "codex_fence_tests.rs"]
+#[path = "fence_tests.rs"]
 mod fence_tests;
 
 #[cfg(test)]
-#[path = "codex_chrome_tests.rs"]
+#[path = "chrome_tests.rs"]
 mod chrome_tests;

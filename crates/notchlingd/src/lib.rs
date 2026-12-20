@@ -46,9 +46,9 @@ pub mod clients;
 #[path = "cluster/modules.rs"]
 mod cluster_modules;
 pub use cluster_modules::*;
-pub mod codex_children;
-pub mod codex_fence;
-pub mod codex_ops;
+#[path = "codex/modules.rs"]
+mod codex_modules;
+pub use codex_modules::*;
 pub mod commands;
 pub mod commands_accounts;
 pub mod commands_agent;
@@ -344,8 +344,6 @@ mod chat_cli_tests;
 mod chat_ops_tests;
 #[cfg(test)]
 mod chrome_ops_tests;
-#[cfg(test)]
-mod codex_children_tests;
 #[cfg(test)]
 mod control_agent_remove_tests;
 #[cfg(test)]
