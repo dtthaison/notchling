@@ -184,17 +184,9 @@ mod skills_modules;
 pub use skills_modules::*;
 #[cfg(test)]
 pub(crate) mod slots_turn_tests;
-pub mod snap_copy;
-pub mod snap_db;
-pub mod snap_files;
-pub mod snap_observe;
-pub mod snap_ready;
-pub mod snap_recv;
-pub mod snap_repo;
-pub mod snap_restore;
-mod snap_restore_fs;
-pub mod snap_run;
-pub mod snap_send;
+#[path = "snap/modules.rs"]
+mod snap_modules;
+pub use snap_modules::*;
 pub mod switch_asks;
 pub mod switch_cli;
 pub mod switch_worker;
@@ -274,26 +266,6 @@ mod prompts_mine_tests;
 mod setup_guard_card_tests;
 #[cfg(test)]
 mod setup_testkit;
-#[cfg(all(test, unix))]
-mod snap_copy_tests;
-#[cfg(all(test, unix))]
-mod snap_files_safety_tests;
-#[cfg(all(test, unix))]
-mod snap_files_stage_tests;
-#[cfg(all(test, unix))]
-mod snap_files_tests;
-#[cfg(all(test, unix))]
-mod snap_repo_safety_tests;
-#[cfg(all(test, unix))]
-mod snap_repo_tests;
-#[cfg(all(test, unix))]
-mod snap_restore_files_tests;
-#[cfg(all(test, unix))]
-mod snap_restore_testkit;
-#[cfg(all(test, unix))]
-mod snap_restore_tests;
-#[cfg(all(test, unix))]
-mod snap_testkit;
 #[cfg(test)]
 mod test_tmp;
 #[cfg(test)]

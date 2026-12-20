@@ -780,5 +780,5 @@ pub fn for_target(offered: &Offered, lengths: &BTreeMap<PathBuf, u64>) -> Result
 }
 
 #[cfg(all(test, unix))]
-#[path = "snap_send_tests.rs"]
+#[path = "send_tests.rs"]
 mod tests;

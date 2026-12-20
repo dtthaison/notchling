@@ -129,5 +129,5 @@ pub fn watch_step(node: &ClusterNode, sender: &SnapSender, watch: &mut ReadyWatc
 }
 
 #[cfg(test)]
-#[path = "snap_ready_tests.rs"]
+#[path = "ready_tests.rs"]
 mod tests;

@@ -289,5 +289,5 @@ impl LocalCalls for SnapCalls {
 }
 
 #[cfg(all(test, unix))]
-#[path = "snap_recv_tests.rs"]
+#[path = "recv_tests.rs"]
 mod tests;

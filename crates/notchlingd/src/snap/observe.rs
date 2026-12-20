@@ -262,5 +262,5 @@ impl SnapObserver {
 }
 
 #[cfg(test)]
-#[path = "snap_observe_tests.rs"]
+#[path = "observe_tests.rs"]
 mod tests;

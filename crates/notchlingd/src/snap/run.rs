@@ -276,5 +276,5 @@ impl Shared {
 }
 
 #[cfg(all(test, unix))]
-#[path = "snap_run_tests.rs"]
+#[path = "run_tests.rs"]
 mod tests;
