@@ -473,5 +473,5 @@ impl WorkBridge {
 }
 
 #[cfg(test)]
-#[path = "bridge_work_tests.rs"]
+#[path = "work_tests.rs"]
 mod tests;

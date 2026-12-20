@@ -107,9 +107,9 @@ fn number(v: &Value) -> Value {
 }
 
 #[cfg(test)]
-#[path = "bridge_reads_tests.rs"]
+#[path = "reads_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "bridge_reads_ops_tests.rs"]
+#[path = "reads_ops_tests.rs"]
 mod ops_tests;

@@ -193,7 +193,7 @@ fn keep_proof(r: &Rig, id: &str) -> std::path::PathBuf {
     let outputs = Arc::new(OutputStore::new(&dir));
     r.ops.bind_outputs(outputs.clone());
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../protocol/fixtures/WorkProofResponse.json"
+        "../../../../protocol/fixtures/WorkProofResponse.json"
     ))
     .unwrap();
     let mut proof = fixture["data"]["proof"].clone();

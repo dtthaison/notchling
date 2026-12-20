@@ -252,5 +252,5 @@ impl BridgeOps {
 }
 
 #[cfg(test)]
-#[path = "bridge_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;

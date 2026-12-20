@@ -444,5 +444,5 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
-#[path = "bridge_backend_tests.rs"]
+#[path = "backend_tests.rs"]
 mod tests;

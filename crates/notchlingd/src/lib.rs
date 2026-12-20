@@ -98,13 +98,9 @@ pub mod bots_verify_repro;
 pub mod bots_work_status;
 pub mod bots_worktrees;
 pub mod bots_writer;
-pub mod bridge_backend;
-pub mod bridge_bots;
-pub mod bridge_cluster;
-pub mod bridge_machines;
-pub mod bridge_ops;
-pub mod bridge_reads;
-pub mod bridge_work;
+#[path = "bridge/modules.rs"]
+mod bridge_modules;
+pub use bridge_modules::*;
 pub mod caller_session;
 pub mod capabilities_ops;
 pub mod catalog_ops;
@@ -493,8 +489,6 @@ mod bots_gate_tests;
 mod bots_personal_brain_tests;
 #[cfg(test)]
 mod bots_review_tests;
-#[cfg(test)]
-mod bridge_models_tests;
 #[cfg(test)]
 mod caller_session_tests;
 #[cfg(test)]

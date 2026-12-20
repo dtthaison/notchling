@@ -49,5 +49,5 @@ pub fn machines(status: &Value, own_set_ms: Option<i64>, now_ms: i64) -> Vec<Clu
 }
 
 #[cfg(test)]
-#[path = "bridge_machines_tests.rs"]
+#[path = "machines_tests.rs"]
 mod tests;

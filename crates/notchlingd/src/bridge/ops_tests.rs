@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
-const DEVICES: &str = include_str!("../../engine/src/bridge/net/testdata/devices.swift.json");
+const DEVICES: &str = include_str!("../../../engine/src/bridge/net/testdata/devices.swift.json");
 
 struct Scratch(PathBuf);
 

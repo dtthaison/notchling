@@ -244,5 +244,5 @@ fn stop_all(personal: &PersonalOps) -> Result<Value, BridgeFailure> {
 }
 
 #[cfg(test)]
-#[path = "bridge_bots_tests.rs"]
+#[path = "bots_tests.rs"]
 mod tests;

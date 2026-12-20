@@ -204,5 +204,5 @@ pub fn pending(prompt: &Value) -> Option<PendingPrompt> {
 }
 
 #[cfg(test)]
-#[path = "bridge_cluster_tests.rs"]
+#[path = "cluster_tests.rs"]
 mod tests;
