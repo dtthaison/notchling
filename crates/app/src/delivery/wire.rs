@@ -60,6 +60,24 @@ pub fn train_status(project: &str) -> Request {
     }
 }
 
+pub fn release_status() -> Request {
+    Request {
+        op: ops::RELEASE_SMOKE_STATUS,
+        args: json!({}),
+    }
+}
+
+pub fn release_switch(on: bool) -> Request {
+    Request {
+        op: if on {
+            ops::RELEASE_SWITCH_ON
+        } else {
+            ops::RELEASE_SWITCH_OFF
+        },
+        args: json!({}),
+    }
+}
+
 pub fn train_run(project: &str, off: bool) -> Request {
     let mut args = json!({ "project": project });
     if off {

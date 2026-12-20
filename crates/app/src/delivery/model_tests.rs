@@ -669,3 +669,24 @@ fn edits_on_a_project_without_the_file_ask_for_an_approver_first() {
     valid.set_number("size.t0Lines", "250");
     assert!(!valid.needs_approver());
 }
+
+#[test]
+fn the_release_switch_is_read_toggled_and_an_older_reply_is_dropped() {
+    let mut m = ready();
+    assert_eq!(m.release, None);
+    let first = m.begin_release();
+    m.finish_release(first, Ok(json!({"switchOn": true, "records": []})));
+    assert_eq!(m.release, Some(true));
+    let old = m.begin_release();
+    let newer = m.begin_release();
+    m.finish_release(old, Ok(json!({"switchOn": false})));
+    assert_eq!(m.release, Some(true));
+    assert!(!m.release_toggled(old, Err("late".into())));
+    assert!(m.release_toggled(newer, Err("no daemon".into())));
+    assert_eq!(m.release_failed.as_deref(), Some("no daemon"));
+    assert!(m.release_toggled(newer, Ok(json!({"on": false}))));
+    assert_eq!(m.release_failed, None);
+    let last = m.begin_release();
+    m.finish_release(last, Err("down".into()));
+    assert_eq!(m.release, None);
+}

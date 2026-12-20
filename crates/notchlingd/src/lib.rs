@@ -73,6 +73,9 @@ pub use delegate_modules::*;
 #[path = "delivery/modules.rs"]
 mod delivery_modules;
 pub use delivery_modules::*;
+#[path = "release/modules.rs"]
+mod release_modules;
+pub use release_modules::*;
 pub mod diagnostics;
 pub mod disk;
 #[path = "embed/modules.rs"]
@@ -343,6 +346,7 @@ pub fn run(command: Command) -> i32 {
         Command::Checks { args } => checks_cli::run(&args),
         Command::File { args } => file_cli::run(&args),
         Command::Delivery { args } => delivery_cli::run(&args),
+        Command::Release { args } => release_cli::run(&args),
         Command::Outputs { args } => outputs_cli::run_list(&args),
         Command::Output { args } => outputs_cli::run(&args),
         Command::Network { args } => network_cli::run(&args),

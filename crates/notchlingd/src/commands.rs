@@ -832,6 +832,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_bots::grants::ROWS.iter())
         .chain(crate::commands_github::ROWS.iter())
         .chain(crate::delivery_cli::commands::ROWS.iter())
+        .chain(crate::release_cli::commands::ROWS.iter())
         .chain(crate::commands_checks::ROWS.iter())
 }
 
