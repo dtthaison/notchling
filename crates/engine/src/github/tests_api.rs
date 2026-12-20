@@ -374,6 +374,19 @@ fn the_timeline_skips_non_objects_and_counts_them() {
     assert_eq!(page.events.len(), 1);
     assert_eq!(page.events[0].label.as_deref(), Some("x"));
     assert_eq!(page.events[0].actor.as_deref(), Some("a"));
+    assert_eq!(page.events[0].app_id, None);
+}
+
+#[test]
+fn a_timeline_event_made_by_an_app_carries_the_app_id() {
+    let gh = FakeGitHub::fake();
+    gh.transport().ok(
+        "repos/octo/hello/issues/5/timeline?per_page=100&page=1",
+        r#"[{"event":"labeled","label":{"name":"x"},"actor":{"login":"v[bot]"},"performed_via_github_app":{"id":77}}]"#,
+        None,
+    );
+    let page = gh.issue_timeline(&repo(), 5, 1).unwrap().fresh().unwrap();
+    assert_eq!(page.events[0].app_id, Some(77));
 }
 
 #[test]

@@ -130,10 +130,13 @@ pub struct DeliveryModel {
     load_id: u64,
     health_id: u64,
     train_id: u64,
+    release_id: u64,
     propose_id: u64,
     proposing: bool,
     submitted: Vec<Change>,
     pub train_failed: Option<String>,
+    pub release: Option<bool>,
+    pub release_failed: Option<String>,
     pub health: Health,
     pub train: Option<Train>,
     bad: BTreeSet<String>,
@@ -155,10 +158,13 @@ impl Default for DeliveryModel {
             load_id: 0,
             health_id: 0,
             train_id: 0,
+            release_id: 0,
             propose_id: 0,
             proposing: false,
             submitted: Vec::new(),
             train_failed: None,
+            release: None,
+            release_failed: None,
             health: Health::Idle,
             train: None,
             bad: BTreeSet::new(),
@@ -553,6 +559,28 @@ impl DeliveryModel {
                 }
             }
         };
+    }
+
+    pub fn begin_release(&mut self) -> u64 {
+        self.release_id += 1;
+        self.release_id
+    }
+
+    pub fn release_toggled(&mut self, id: u64, reply: Result<Value, String>) -> bool {
+        if id != self.release_id {
+            return false;
+        }
+        self.release_failed = reply.err();
+        true
+    }
+
+    pub fn finish_release(&mut self, id: u64, reply: Result<Value, String>) {
+        if id != self.release_id {
+            return;
+        }
+        self.release = reply
+            .ok()
+            .and_then(|reply| reply.get("switchOn").and_then(Value::as_bool));
     }
 
     pub fn begin_train(&mut self) -> Option<Ask> {

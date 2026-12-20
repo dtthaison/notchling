@@ -3,8 +3,11 @@ use crate::delivery_ops::{Clock, Projects};
 use crate::switches::SwitchFlag;
 use notchling_engine::delivery::autonomy::{self, Conditions};
 use notchling_engine::delivery::config::{self, Config, State as ConfigState};
+use notchling_engine::delivery::revert;
 use notchling_engine::delivery::shadow;
 use notchling_engine::delivery::source::Source;
+use notchling_engine::delivery::sources::{self, Sources};
+use notchling_engine::delivery::tier::Rules;
 use notchling_engine::delivery::train::checks::{judge, Checks};
 use notchling_engine::delivery::train::gates::Policy;
 use notchling_engine::delivery::train::github::gate_app;
@@ -15,6 +18,7 @@ use notchling_engine::delivery::train::machine::{
 };
 use notchling_engine::delivery::train::recheck;
 use notchling_engine::delivery::train::store;
+use notchling_engine::delivery::train::types::Member;
 use notchling_engine::github::Repo;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -78,6 +82,7 @@ pub struct Train {
     shadowed: Mutex<BTreeMap<String, u64>>,
     notices: OnceLock<Arc<dyn Notices>>,
     upgrades: OnceLock<std::sync::Weak<crate::checks_ops::ChecksOps>>,
+    stores: OnceLock<Arc<dyn crate::delivery_facts::Stores>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -139,6 +144,7 @@ impl Train {
             shadowed: Mutex::new(BTreeMap::new()),
             notices: OnceLock::new(),
             upgrades: OnceLock::new(),
+            stores: OnceLock::new(),
         })
     }
 
@@ -176,7 +182,11 @@ impl Train {
         project: &str,
     ) -> Result<(shadow::Report, Vec<shadow::Need>), String> {
         let report = shadow::report(&self.data_dir, Some(project), self.now())?;
-        let missing = shadow::merge_missing(self.gate_pinned(project), report.compared);
+        let missing = shadow::merge_missing(
+            self.gate_pinned(project),
+            report.compared,
+            &self.sources_of(project),
+        );
         #[cfg(test)]
         let missing = if self.sourced.load(std::sync::atomic::Ordering::SeqCst) {
             missing
@@ -192,6 +202,32 @@ impl Train {
             missing
         };
         Ok((report, missing))
+    }
+
+    pub fn link_stores(&self, stores: Arc<dyn crate::delivery_facts::Stores>) {
+        let _ = self.stores.set(stores);
+    }
+
+    fn sources_of(&self, project: &str) -> Sources {
+        let Ok(repo) = Repo::parse(project) else {
+            return Sources::default();
+        };
+        let Ok((config, text)) = self.config_text(&repo) else {
+            return Sources::default();
+        };
+        let rules = Rules::from_text(text.as_deref());
+        let stores = self.stores.get();
+        let verified = match (stores, self.host.ready(&repo, &config)) {
+            (Some(stores), Ok(pulls)) => {
+                !pulls.is_empty()
+                    && pulls
+                        .iter()
+                        .all(|pull| stores.issues_verified(&repo, pull.number, &config))
+            }
+            _ => false,
+        };
+        let beta = stores.is_some_and(|s| crate::delivery_facts::beta_first(s.as_ref(), &config));
+        sources::sources_of(&config, &rules, verified, beta)
     }
 
     #[cfg(test)]
@@ -347,14 +383,33 @@ impl Train {
                         .map(|m| (m.number, m.head.clone()))
                         .collect::<Vec<(u64, String)>>(),
                     landing.sha.clone(),
+                    landing.base.clone(),
                 )),
                 _ => None,
             };
             let was_held = state.holds.project.is_some();
             let first = state.advance(&config.train, observed);
-            if let Some((members, sha)) = landing {
+            if let Some((members, sha, base)) = landing {
                 let prs: Vec<u64> = members.iter().map(|(n, _)| *n).collect();
-                let _ = history::landed(&self.data_dir, &project, now, &prs, &sha);
+                let lines: u64 = prs
+                    .iter()
+                    .map(|n| self.host.changed_lines(repo, *n))
+                    .collect::<Option<Vec<u64>>>()
+                    .map_or(u64::MAX, |all| {
+                        all.into_iter().fold(0u64, u64::saturating_add)
+                    });
+                let unattended = members.iter().any(|(number, head)| {
+                    let member = Member {
+                        number: *number,
+                        head: head.clone(),
+                    };
+                    self.host.approved_by_person(repo, &config, &member) != Some(true)
+                });
+                let _ =
+                    history::landed(&self.data_dir, &project, now, &prs, &sha, lines, unattended);
+                if unattended {
+                    let _ = revert::arm(&self.data_dir, &project, &sha, &base, &prs, now);
+                }
                 crate::checks_mistakes::note_landed(&self.data_dir, &project, &members);
                 let upgrades = crate::checks_upgrades::note_landed(
                     &self.data_dir,

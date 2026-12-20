@@ -90,6 +90,15 @@ settings-evidence-merge-queue = Lands through the merge queue or train
 # Evidence pack item: a merge that turns main red is reverted on its own.
 settings-evidence-auto-revert = Auto-revert of a merge that turns main red
 
+# Evidence pack item: the pull request links an issue the Verifier marked verified, or the issue came from the maintainer or the user's own bots.
+settings-evidence-verified-issue = A verified issue stands behind the change
+
+# Evidence pack item: the latest Beta release is newer than Stable, so a change lands there before it is promoted.
+settings-evidence-beta-first = Beta is ahead of Stable
+
+# Evidence pack item: the project's merge caps for the day are not reached.
+settings-evidence-caps = Today's merge caps are not reached
+
 # Why a change still waits for a person: the project's file is below the phase that allows merging on evidence.
 settings-evidence-blocker-phase = The project's .notchling/delivery.json is below phase 3.
 
@@ -1278,6 +1287,23 @@ settings-delivery-train-turn-off = Turn Off
 
 # Shown under the train row when turning it on or off failed. { $why } is the reason.
 settings-delivery-train-failed = The train couldn't be changed: { $why }
+
+# Section title on the Delivery page: the release switch. Title Case.
+settings-delivery-release = Release
+
+# Status of the release switch.
+settings-delivery-release-on = Agents may cut a Beta and promote it to Stable.
+settings-delivery-release-off = Agents may not cut or promote a release.
+
+# Buttons that turn the release switch on or off. Title Case.
+settings-delivery-release-turn-on = Turn On
+settings-delivery-release-turn-off = Turn Off
+
+# One line under the release switch row.
+settings-delivery-release-note = Even with the switch on, a Beta is cut only when you press Cut Beta on its card, and Stable needs a passing smoke run of the Beta.
+
+# Shown under the release row when turning it on or off failed. { $why } is the reason.
+settings-delivery-release-failed = The release switch couldn't be changed: { $why }
 
 # Field title: how many changes the train tests and lands together.
 settings-delivery-batch = Batch size

@@ -1,3 +1,4 @@
+use super::release_config::{self, Floor, Release};
 use crate::github::types::hash_text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -57,6 +58,8 @@ pub struct Config {
     pub delivery_app_id: Option<String>,
     #[serde(default)]
     pub delivery_app_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verifier_app_id: Option<String>,
     #[serde(default)]
     pub tiers: Tiers,
     #[serde(default)]
@@ -75,8 +78,31 @@ pub struct Config {
     pub sampling: Sampling,
     #[serde(default)]
     pub runners: Runners,
+    #[serde(default, skip_serializing_if = "Caps::is_unset")]
+    pub caps: Caps,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_feed: Option<String>,
+    #[serde(default, skip_serializing_if = "Release::is_unset")]
+    pub release: Release,
+    #[serde(default, skip_serializing_if = "Floor::is_unset")]
+    pub floor: Floor,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Caps {
+    pub merges_per_day: u32,
+    pub lines_per_day: u32,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+impl Caps {
+    pub fn is_unset(&self) -> bool {
+        self.merges_per_day == 0 && self.lines_per_day == 0 && self.extra.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -277,6 +303,7 @@ impl Config {
             reviewer_app: None,
             author_apps: Vec::new(),
             delivery_app_id: None,
+            verifier_app_id: None,
             delivery_app_key: None,
             tiers: Tiers::default(),
             capabilities: Capabilities::default(),
@@ -287,6 +314,10 @@ impl Config {
             quarantine: Quarantine::default(),
             sampling: Sampling::default(),
             runners: Runners::default(),
+            caps: Caps::default(),
+            release_feed: None,
+            release: Release::default(),
+            floor: Floor::default(),
             extra: BTreeMap::new(),
         }
     }
@@ -303,6 +334,8 @@ impl Config {
             ("quarantine", &self.quarantine.extra),
             ("sampling", &self.sampling.extra),
             ("runners", &self.runners.extra),
+            ("release", &self.release.extra),
+            ("floor", &self.floor.extra),
         ];
         for (name, extra) in sections {
             keys.extend(extra.keys().map(|key| format!("{name}.{key}")));
@@ -359,7 +392,15 @@ pub fn validate_fields(config: &Config) -> Result<(), Problem> {
     train(&config.train)?;
     quarantine(&config.quarantine)?;
     sampling(&config.sampling)?;
-    runners(&config.runners)
+    runners(&config.runners)?;
+    release_config::validate(
+        config.release_feed.as_deref(),
+        &config.release,
+        &config.floor,
+        crate::release::smoke::valid_machine,
+        path_ok,
+    )
+    .map_err(|(field, why)| Problem::Invalid { field, why })
 }
 
 fn identity(config: &Config) -> Result<(), Problem> {
@@ -405,6 +446,13 @@ fn apps(config: &Config) -> Result<(), Problem> {
 }
 
 fn delivery_app(config: &Config) -> Result<(), Problem> {
+    if let Some(id) = &config.verifier_app_id {
+        ensure(
+            (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()),
+            "verifierAppId",
+            "must be the App's number",
+        )?;
+    }
     if let Some(id) = &config.delivery_app_id {
         ensure(
             (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()),
@@ -423,6 +471,11 @@ fn delivery_app(config: &Config) -> Result<(), Problem> {
             "must be a Secret Vault entry name",
         )?;
     }
+    ensure(
+        config.verifier_app_id.is_none() || config.verifier_app_id != config.delivery_app_id,
+        "verifierAppId",
+        "must not be the delivery App",
+    )?;
     ensure(
         config.delivery_app_id.is_some() == config.delivery_app_key.is_some(),
         "deliveryAppId",

@@ -465,3 +465,65 @@ fn the_machine_is_optional_and_left_out_of_a_local_record() {
     let back: Delegation = serde_json::from_str(&text).unwrap();
     assert_eq!(back.machine.as_deref(), Some("m1"));
 }
+
+#[test]
+fn a_stamp_keeps_the_branch_and_head_of_the_written_work() {
+    let dir = scratch("rec-stamp");
+    let rec = Recorder::start(&dir, started(Tool::Codex, 100.0, 56), 100.0);
+    assert_eq!(read_all(&dir)[0].branch, None);
+    rec.stamp("agent/x", "abc123");
+    let kept = &read_all(&dir)[0];
+    assert_eq!(kept.branch.as_deref(), Some("agent/x"));
+    assert_eq!(kept.head.as_deref(), Some("abc123"));
+}
+
+fn git(folder: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("git");
+    assert!(status.success(), "git {args:?}");
+}
+
+#[test]
+fn git_head_reads_the_branch_and_commit_of_a_folder() {
+    let dir = scratch("rec-git-head");
+    git(&dir, &["init", "-q", "-b", "agent/y"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    let (branch, head) = git_head(&dir.to_string_lossy()).expect("head");
+    assert_eq!(branch, "agent/y");
+    assert_eq!(head.len(), 40);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "two"]);
+    let (_, later) = git_head(&dir.to_string_lossy()).expect("later");
+    assert_ne!(head, later);
+}
+
+#[test]
+fn a_folder_with_uncommitted_changes_gets_no_stamp() {
+    let dir = scratch("rec-git-dirty");
+    git(&dir, &["init", "-q", "-b", "agent/y"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    std::fs::write(dir.join("left.txt"), "x").expect("write");
+    assert_eq!(git_head(&dir.to_string_lossy()), None);
+}
+
+#[test]
+fn git_head_of_a_folder_that_is_not_a_repository_is_none() {
+    let dir = scratch("rec-no-git");
+    assert_eq!(git_head(&dir.to_string_lossy()), None);
+    assert_eq!(git_head("/nonexistent/nl-folder"), None);
+}

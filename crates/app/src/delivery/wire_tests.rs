@@ -50,3 +50,12 @@ fn the_train_switch_turns_off_only_when_asked() {
     );
     assert_eq!(wire::train_run("a/b", true).op, ops::DELIVERY_TRAIN_RUN);
 }
+
+#[test]
+fn the_release_switch_reads_the_status_and_turns_on_or_off_with_the_existing_ops() {
+    let status = wire::release_status();
+    assert_eq!(status.op, ops::RELEASE_SMOKE_STATUS);
+    assert_eq!(status.args, json!({}));
+    assert_eq!(wire::release_switch(true).op, ops::RELEASE_SWITCH_ON);
+    assert_eq!(wire::release_switch(false).op, ops::RELEASE_SWITCH_OFF);
+}

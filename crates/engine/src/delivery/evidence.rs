@@ -12,16 +12,22 @@ pub enum Item {
     SmokeOnM1,
     MergeQueue,
     AutoRevert,
+    VerifiedIssue,
+    BetaFirst,
+    Caps,
 }
 
 impl Item {
-    pub const ALL: [Item; 6] = [
+    pub const ALL: [Item; 9] = [
         Item::CiGreenOnMain,
         Item::OtherReviewer,
         Item::VerifierRepro,
         Item::SmokeOnM1,
         Item::MergeQueue,
         Item::AutoRevert,
+        Item::VerifiedIssue,
+        Item::BetaFirst,
+        Item::Caps,
     ];
 
     pub fn key(self) -> &'static str {
@@ -32,6 +38,9 @@ impl Item {
             Item::SmokeOnM1 => "smokeOnM1",
             Item::MergeQueue => "mergeQueue",
             Item::AutoRevert => "autoRevert",
+            Item::VerifiedIssue => "verifiedIssue",
+            Item::BetaFirst => "betaFirst",
+            Item::Caps => "caps",
         }
     }
 
@@ -44,6 +53,9 @@ impl Item {
             Item::SmokeOnM1 => words::evidence_smoke_on_m1(),
             Item::MergeQueue => words::evidence_merge_queue(),
             Item::AutoRevert => words::evidence_auto_revert(),
+            Item::VerifiedIssue => words::evidence_verified_issue(),
+            Item::BetaFirst => words::evidence_beta_first(),
+            Item::Caps => words::evidence_caps(),
         }
     }
 }
@@ -62,6 +74,10 @@ pub struct Facts {
     pub smoke_on_m1: bool,
     pub queued: bool,
     pub auto_revert: bool,
+    pub verified_issue: bool,
+    pub trusted_author: bool,
+    pub beta_first: bool,
+    pub caps_ok: bool,
 }
 
 fn model_name(text: &Option<String>) -> Option<String> {
@@ -88,6 +104,9 @@ fn has(facts: &Facts, item: Item) -> bool {
         Item::SmokeOnM1 => !facts.app_change || facts.smoke_on_m1,
         Item::MergeQueue => facts.queued,
         Item::AutoRevert => facts.auto_revert,
+        Item::VerifiedIssue => facts.verified_issue,
+        Item::BetaFirst => facts.beta_first,
+        Item::Caps => facts.caps_ok,
     }
 }
 

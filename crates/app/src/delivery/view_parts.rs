@@ -183,6 +183,7 @@ impl DeliveryView {
             .child(self.tiers_card(a, cx))
             .child(self.size_card(a))
             .child(self.train_card(a, cx))
+            .child(self.release_card(a, cx))
             .child(self.runners_card(a, cx))
             .child(self.changes_card(a, cx))
             .child(self.status_card(a, cx))
@@ -394,6 +395,58 @@ impl DeliveryView {
                 ))
                 .child(self.field_box(&self.reviewer, false, a)),
         )
+    }
+
+    fn release_card(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let mut card = section(t::settings::delivery_release(), a);
+        if let Some(on) = self.model.release {
+            let (ink, text, turn) = if on {
+                (
+                    Ink::Done,
+                    t::settings::delivery_release_on(),
+                    t::settings::delivery_release_turn_off(),
+                )
+            } else {
+                (
+                    Ink::TextFaint,
+                    t::settings::delivery_release_off(),
+                    t::settings::delivery_release_turn_on(),
+                )
+            };
+            card = card
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(dot(ink, a))
+                        .child(
+                            label(text, TypeRole::Label, Ink::TextMuted, a)
+                                .flex_1()
+                                .min_w(px(0.0)),
+                        )
+                        .child(
+                            action("delivery-release", turn, ButtonKind::Secondary, true, a)
+                                .flex_shrink_0()
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_release(cx))),
+                        ),
+                )
+                .child(label(
+                    t::settings::delivery_release_note(),
+                    TypeRole::Meta,
+                    Ink::TextFaint,
+                    a,
+                ));
+        }
+        if let Some(why) = &self.model.release_failed {
+            card = card.child(label(
+                &t::settings::delivery_release_failed(why),
+                TypeRole::Meta,
+                Ink::Needs,
+                a,
+            ));
+        }
+        card
     }
 
     fn train_card(&self, a: Appearance, cx: &mut Context<Self>) -> Div {

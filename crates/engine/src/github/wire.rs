@@ -263,6 +263,9 @@ pub fn timeline(text: &str) -> Result<TimelinePage, Error> {
             label: text_of(field(e, "label").and_then(|l| field(l, "name")), LABEL_MAX),
             actor: text_of(field(e, "actor").and_then(|a| field(a, "login")), 100),
             created_at: text_of(field(e, "created_at"), 40),
+            app_id: field(e, "performed_via_github_app")
+                .and_then(|a| field(a, "id"))
+                .and_then(serde_json::Value::as_u64),
         })
         .collect();
     Ok(TimelinePage {

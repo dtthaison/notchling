@@ -131,6 +131,8 @@ mod tests {
             prs: vec![7],
             reason: Some("failed unit twice".into()),
             waited: Vec::new(),
+            lines: 0,
+            unattended: false,
         };
         let mut tree = TreeState {
             head: "red".into(),

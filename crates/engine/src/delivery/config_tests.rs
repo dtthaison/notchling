@@ -290,6 +290,8 @@ fn bad_values_name_their_field() {
             json!((0..11).map(|i| format!("a{i}[bot]")).collect::<Vec<_>>()),
             "authorApps",
         ),
+        ("verifierAppId", json!("12ab"), "verifierAppId"),
+        ("verifierAppId", json!(""), "verifierAppId"),
         ("deliveryAppId", json!("12ab"), "deliveryAppId"),
         ("deliveryAppId", json!("12"), "deliveryAppId"),
         ("deliveryAppKey", json!("Bad Name"), "deliveryAppKey"),
@@ -449,4 +451,50 @@ fn the_delivery_app_is_named_by_its_number_and_its_vault_entry_together() {
         Some("github-notchling-delivery-app-key")
     );
     assert!(Config::defaults().delivery_app_id.is_none());
+}
+
+#[test]
+fn the_verifier_app_cannot_be_the_delivery_app() {
+    let same = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k","verifierAppId":"123456"}"#;
+    assert!(parse(same)
+        .unwrap_err()
+        .to_string()
+        .contains("verifierAppId"));
+    let apart = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k","verifierAppId":"654321"}"#;
+    assert_eq!(
+        parse(apart).unwrap().verifier_app_id.as_deref(),
+        Some("654321")
+    );
+}
+
+#[test]
+fn the_release_section_takes_absolute_paths_and_an_https_feed() {
+    let good = r#"{"version":1,"approvers":["a"],"releaseFeed":"https://example.com/appcast.xml","release":{"repo":"/Users/me/notchling","python":"/usr/bin/python3","smokeMachine":"m1","bundles":{"m1":"/Users/ci/build/Notchling.app"}}}"#;
+    let config = parse(good).unwrap();
+    assert_eq!(config.release.repo.as_deref(), Some("/Users/me/notchling"));
+    assert_eq!(
+        config.release.bundle_on("m1"),
+        Some("/Users/ci/build/Notchling.app")
+    );
+    assert_eq!(config.release.bundle_on("m2"), None);
+    assert!(Config::defaults().release.smoke_machine.is_none());
+    for (bad, field) in [
+        (r#""releaseFeed":"http://x.example/a.xml""#, "releaseFeed"),
+        (r#""release":{"repo":"relative/path"}"#, "release.repo"),
+        (r#""release":{"python":"python3"}"#, "release.python"),
+        (
+            r#""release":{"smokeMachine":"m 1"}"#,
+            "release.smokeMachine",
+        ),
+        (
+            r#""release":{"bundles":{"m1":"build/Notchling.app"}}"#,
+            "release.bundles",
+        ),
+        (r#""release":{"other":1}"#, "release.other"),
+        (r#""floor":{"paths":["/abs"]}"#, "floor.paths"),
+    ] {
+        let text = format!(r#"{{"version":1,"approvers":["a"],{bad}}}"#);
+        let error = parse(&text).unwrap_err().to_string();
+        assert!(error.contains(field), "{bad}: {error}");
+    }
 }

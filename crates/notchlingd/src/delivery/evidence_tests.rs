@@ -63,6 +63,9 @@ fn each_tier_says_which_evidence_it_has_and_lacks() {
         "smokeOnM1",
         "mergeQueue",
         "autoRevert",
+        "verifiedIssue",
+        "betaFirst",
+        "caps",
     ];
     for tier in tiers {
         let have = items(tier, "have");
