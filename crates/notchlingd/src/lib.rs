@@ -103,9 +103,9 @@ pub use inbox_modules::*;
 #[path = "install/modules.rs"]
 mod install_modules;
 pub use install_modules::*;
-pub mod job_asks;
-pub mod job_book;
-pub mod job_live;
+#[path = "job/modules.rs"]
+mod job_modules;
+pub use job_modules::*;
 pub mod jobs_cli;
 pub mod late_emit;
 pub mod late_reply;

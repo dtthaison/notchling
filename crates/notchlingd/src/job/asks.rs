@@ -783,40 +783,40 @@ impl OpGroup for JobAsks {
     }
 }
 
-#[path = "job_reads.rs"]
+#[path = "reads.rs"]
 mod reads;
 
 #[cfg(test)]
-#[path = "job_asks_failure_tests.rs"]
+#[path = "asks_failure_tests.rs"]
 mod failure_tests;
 
 #[cfg(test)]
-#[path = "job_asks_code_tests.rs"]
+#[path = "asks_code_tests.rs"]
 mod code_tests;
 
 #[cfg(test)]
-#[path = "job_asks_leak_tests.rs"]
+#[path = "asks_leak_tests.rs"]
 mod leak_tests;
 
 #[cfg(test)]
-#[path = "job_asks_lost_tests.rs"]
+#[path = "asks_lost_tests.rs"]
 mod lost_tests;
 
 #[cfg(test)]
-#[path = "job_asks_pid_tests.rs"]
+#[path = "asks_pid_tests.rs"]
 mod pid_tests;
 
 #[cfg(test)]
-#[path = "job_asks_late_tests.rs"]
+#[path = "asks_late_tests.rs"]
 mod late_tests;
 #[cfg(test)]
-#[path = "job_asks_slow_tests.rs"]
+#[path = "asks_slow_tests.rs"]
 mod slow_tests;
 
 #[cfg(test)]
-#[path = "job_asks_review_tests.rs"]
+#[path = "asks_review_tests.rs"]
 mod review_tests;
 
 #[cfg(test)]
-#[path = "job_asks_tests.rs"]
+#[path = "asks_tests.rs"]
 pub(crate) mod tests;

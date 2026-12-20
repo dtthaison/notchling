@@ -130,7 +130,7 @@ impl Fleet for LiveFleet {
 }
 
 #[cfg(test)]
-#[path = "job_live_tests.rs"]
+#[path = "live_tests.rs"]
 mod tests;
 
 fn the_app() -> Caller {

@@ -261,5 +261,5 @@ impl JobBook {
 }
 
 #[cfg(test)]
-#[path = "job_book_lost_tests.rs"]
+#[path = "book_lost_tests.rs"]
 mod lost_tests;
