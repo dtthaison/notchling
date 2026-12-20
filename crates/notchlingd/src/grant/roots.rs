@@ -396,5 +396,5 @@ impl GrantMarks {
 }
 
 #[cfg(test)]
-#[path = "grant_marks_tests.rs"]
+#[path = "marks_tests.rs"]
 mod tests;

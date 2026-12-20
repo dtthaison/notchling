@@ -479,11 +479,11 @@ fn bad_arguments_are_refused_before_anything_is_read() {
     assert!(rig.fake.asked.lock().unwrap().is_empty());
 }
 
-#[path = "grant_deliver_tests.rs"]
+#[path = "deliver_tests.rs"]
 mod deliver;
-#[path = "grant_fix_tests.rs"]
+#[path = "fix_tests.rs"]
 mod fixes;
-#[path = "grant_worker_tests.rs"]
+#[path = "worker_tests.rs"]
 mod worker;
 
 #[cfg(unix)]

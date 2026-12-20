@@ -530,5 +530,5 @@ pub fn reply(env: &Strings, hide: &Strings) -> Value {
 }
 
 #[cfg(test)]
-#[path = "grant_use_tests.rs"]
+#[path = "use_tests.rs"]
 pub(crate) mod tests;

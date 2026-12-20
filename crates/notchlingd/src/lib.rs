@@ -87,12 +87,9 @@ pub use git_modules::*;
 #[path = "github/modules.rs"]
 mod github_modules;
 pub use github_modules::*;
-pub mod grant_broker;
-pub mod grant_calls;
-pub mod grant_janitor;
-pub mod grant_roots;
-pub mod grant_use;
-pub mod grant_wiring;
+#[path = "grant/modules.rs"]
+mod grant_modules;
+pub use grant_modules::*;
 pub mod help_cli;
 pub mod hook;
 pub mod hook_bots;

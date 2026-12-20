@@ -524,5 +524,5 @@ fn a_secret_attached_at_dispatch_reaches_a_shell_job_through_the_worker_wiring()
     assert!(refused.is_err(), "nothing for an ended job");
 }
 
-#[path = "grant_start_tests.rs"]
+#[path = "start_tests.rs"]
 mod start;

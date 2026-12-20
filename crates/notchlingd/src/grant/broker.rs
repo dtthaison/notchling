@@ -405,5 +405,5 @@ impl GrantBroker {
 }
 
 #[cfg(test)]
-#[path = "grant_broker_tests.rs"]
+#[path = "broker_tests.rs"]
 mod tests;

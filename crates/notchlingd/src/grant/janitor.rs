@@ -207,5 +207,5 @@ impl GrantJanitor {
 }
 
 #[cfg(test)]
-#[path = "grant_janitor_tests.rs"]
+#[path = "janitor_tests.rs"]
 mod tests;

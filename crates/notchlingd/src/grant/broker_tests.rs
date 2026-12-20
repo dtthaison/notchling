@@ -560,9 +560,9 @@ fn the_node_ops_are_the_ones_this_module_answers() {
     );
 }
 
-#[path = "grant_broker_recheck_tests.rs"]
+#[path = "broker_recheck_tests.rs"]
 mod recheck;
-#[path = "grant_broker_request_tests.rs"]
+#[path = "broker_request_tests.rs"]
 mod requests;
 
 #[test]
