@@ -685,12 +685,24 @@ pub fn wire(
     train.link_upgrades(upgrades);
     let train_ops = DeliveryTrainOps::new(train.clone());
     let train_asks = DeliveryTrainAsks::new(wired.consent.clone(), train_ops.clone());
-    train.set_notices(TrainNotes::new(
-        wired.inbox.clone(),
-        notes::resumer(train_ops.clone()),
+    let release = crate::release_ops::ReleaseOps::new(
+        layout.data_dir.clone(),
+        Arc::new(crate::release_ops::ProcessRunner::new(
+            crate::release_ops::release_root(),
+        )),
+        crate::release_ops::InboxCards::new(wired.inbox.clone()),
         Arc::new(crate::acting_ops::now_ms),
-    ));
+    );
+    train.set_notices(Arc::new(crate::release_ops::Fan(vec![
+        TrainNotes::new(
+            wired.inbox.clone(),
+            notes::resumer(train_ops.clone()),
+            Arc::new(crate::acting_ops::now_ms),
+        ),
+        release.clone(),
+    ])));
     let ops = ops
+        .with_group(release)
         .with_group(DeliveryShadowOps::new(train.clone()))
         .with_group(DeliveryMergeOps::new(train.clone()))
         .with_group(train_ops)

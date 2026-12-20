@@ -5,6 +5,7 @@ mod bridge;
 mod checks;
 mod delivery;
 mod github;
+mod release;
 
 pub(crate) const AWAITING: &[&str] = &[];
 
@@ -670,6 +671,7 @@ pub(crate) fn table() -> Vec<Example> {
     rows.extend(accounts_rows());
     rows.extend(bots::bots_rows());
     rows.extend(delivery::delivery_rows());
+    rows.extend(release::release_rows());
     rows.extend(checks::checks_rows());
     rows.extend(github::github_rows());
     rows.extend(bridge::bridge_rows());

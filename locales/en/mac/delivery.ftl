@@ -122,3 +122,14 @@ delivery-autonomy-recorded = Revert of #{ $pr } recorded: { $project } went from
 delivery-autonomy-already = Revert of #{ $pr } recorded: { $project } is already at Ask.
 # After a dry run of notchling delivery autonomy revert. $from and $to are Ask, Tiered or Full.
 delivery-autonomy-dry-run = Dry run: the level would go from { $from } to { $to }; nothing was recorded.
+
+# Title of the Inbox card that offers to cut a Beta release after a batch landed and the smoke run passed. $version is the version, like 2.1.0; $project is owner/repo.
+delivery-release-offer-title = Cut Beta { $version } for { $project }?
+# The line under that title. $machine is the machine the smoke run passed on.
+delivery-release-offer-detail = The train landed a batch and the smoke run passed on { $machine }. Cutting opens the release pull request; Beta goes out when it merges.
+# Label of the button on that card that cuts the Beta.
+delivery-release-cut = Cut Beta
+# Title of the Inbox card an agent asked for to cut a Beta release. $version is the version; $project is owner/repo.
+delivery-release-ask-title = An agent asks to cut Beta { $version } for { $project }
+# The line under that title.
+delivery-release-ask-detail = Cutting opens the release pull request; Beta goes out when it merges.
