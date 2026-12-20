@@ -321,7 +321,9 @@ fn a_t2_change_waits_for_a_person_at_every_level() {
         let post = first_post(&fake);
         assert_eq!(post.tier, Tier::T2);
         assert!(!post.merge);
-        assert!(post.summary.contains("T2 changes always wait for a person."));
+        assert!(post
+            .summary
+            .contains("T2 changes always wait for a person."));
     }
 }
 
@@ -346,18 +348,18 @@ fn a_waiting_gate_is_not_posted_again_until_something_changes() {
     judge_with(&fake, at_tiered(met()), 3, AT, &mut memo);
     let again = judge_with(&fake, at_tiered(met()), 3, AT + 5, &mut memo);
     assert_eq!(again.rows[0].reason, "already_posted");
-    let later = judge_with(
-        &fake,
-        at_tiered(met()),
-        3,
-        AT + RECHECK_SECS + 1,
-        &mut memo,
-    );
+    let later = judge_with(&fake, at_tiered(met()), 3, AT + RECHECK_SECS + 1, &mut memo);
     assert_eq!(later.rows[0].reason, "waiting_for_evidence");
     assert_eq!(fake.with(|w| w.posts.len()), 1);
     let mut off = met();
     off.merge_switch_on = false;
-    let changed = judge_with(&fake, at_tiered(off), 3, AT + 2 * RECHECK_SECS + 2, &mut memo);
+    let changed = judge_with(
+        &fake,
+        at_tiered(off),
+        3,
+        AT + 2 * RECHECK_SECS + 2,
+        &mut memo,
+    );
     assert_eq!(changed.rows[0].reason, "posted_now");
     assert_eq!(fake.with(|w| w.posts.len()), 2);
 }

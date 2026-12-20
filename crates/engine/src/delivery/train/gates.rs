@@ -152,9 +152,9 @@ impl Memo {
     }
 
     fn same_waiting(&self, number: u64, head: &str, main: &str, summary: &str) -> bool {
-        self.posted.get(&number).is_some_and(|k| {
-            !k.merge && k.head == head && k.main == main && k.summary == summary
-        })
+        self.posted
+            .get(&number)
+            .is_some_and(|k| !k.merge && k.head == head && k.main == main && k.summary == summary)
     }
 
     fn remember(&mut self, number: u64, kept: Kept) {
