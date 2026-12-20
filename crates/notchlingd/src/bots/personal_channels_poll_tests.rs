@@ -28,7 +28,8 @@ const STRANGER: i64 = 9;
 const DAY: i64 = 24 * 60 * 60 * 1000;
 const START: i64 = 1_800_000_000_000;
 
-const CHILD_TEST: &str = "bots_personal_ops::channels_ops::poll_tests::a_fake_telegram_child";
+const CHILD_TEST: &str =
+    "bots_modules::bots_personal_ops::channels_ops::poll_tests::a_fake_telegram_child";
 const CHILD_DIR: &str = "fake-telegram-dir=";
 
 struct Child(PathBuf);

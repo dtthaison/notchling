@@ -28,7 +28,7 @@ fn the_scan_reads_the_lane_and_job_of_this_processs_own_child() {
     let mut child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
         .args([
             "--exact",
-            "delegate_claude_pids::tests::a_sleeper_for_the_scan",
+            "delegate_modules::delegate_claude_pids::tests::a_sleeper_for_the_scan",
             "--ignored",
             "--test-threads=1",
         ])

@@ -717,10 +717,10 @@ fn the_pasted_address_never_comes_back() {
     assert!(!r.files_hold(code));
     assert!(!r.files_hold(&state));
     for file in [
-        "github_app_ops.rs",
-        "github_app_receiver.rs",
-        "github_app_asks.rs",
-        "github_app_vault.rs",
+        "github/app_ops.rs",
+        "github/app_receiver.rs",
+        "github/app_asks.rs",
+        "github/app_vault.rs",
     ] {
         let text = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
