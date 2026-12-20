@@ -26,7 +26,10 @@ pub(super) const TOP_KEYS: [&str; 18] = [
 ];
 
 pub(super) const SECTION_KEYS: [(&str, &[&str]); 9] = [
-    ("tiers", &["t2", "t0", "t0NewOnly", "tests", "generated"]),
+    (
+        "tiers",
+        &["t2", "t0", "t0NewOnly", "t1", "tests", "generated"],
+    ),
     ("capabilities", &["t2", "t1WithAck"]),
     ("size", &["t0Lines", "t1Lines", "t1Files", "t1Commits"]),
     ("bugRepro", &["issueLabel", "check"]),

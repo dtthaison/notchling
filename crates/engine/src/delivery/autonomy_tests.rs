@@ -1,6 +1,6 @@
 use super::autonomy::{
-    direction, effective, from_config, history, local, local_level, set_local, Direction, Level,
-    SetError, KEEP,
+    direction, effective, from_config, history, local, local_level, repo_level, set_local,
+    Direction, Level, SetError, KEEP,
 };
 use super::config::Config;
 use crate::sessions::testutil::TempDir;
@@ -27,6 +27,8 @@ fn direction_tells_a_raise_from_a_lowering() {
 #[test]
 fn the_file_gives_tiered_only_at_phase_three() {
     let mut config = Config::defaults();
+    config.delivery_app_id = Some("123".into());
+    config.delivery_app_key = Some("delivery-key".into());
     for (phase, want) in [
         (0, Level::Ask),
         (1, Level::Ask),
@@ -36,6 +38,17 @@ fn the_file_gives_tiered_only_at_phase_three() {
         config.phase = phase;
         assert_eq!(from_config(&config), want, "phase {phase}");
     }
+}
+
+#[test]
+fn the_file_gives_ask_while_the_delivery_app_is_missing() {
+    let mut config = Config::defaults();
+    config.phase = 3;
+    assert_eq!(config.delivery_app_id, None);
+    assert_eq!(from_config(&config), Level::Ask);
+    assert_eq!(repo_level(3, false), Level::Ask);
+    assert_eq!(repo_level(3, true), Level::Tiered);
+    assert_eq!(repo_level(2, true), Level::Ask);
 }
 
 #[test]

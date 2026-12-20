@@ -33,6 +33,14 @@ FLOOR = _words("""
 **/Cargo.toml Cargo.lock **/package.json **/*lock.json **/bun.lock* **/yarn.lock **/pnpm-lock.yaml **/pubspec.*
 **/Package.swift **/Package.resolved **/Podfile* **/go.mod **/go.sum **/requirements*.txt **/pyproject.toml
 **/Gemfile* **/build.rs **/Dockerfile* **/docker-compose* **/migrations/** deny.toml rust-toolchain.toml
+.notchling/delivery.json .github/workflows/** .github/rulesets/** tools/github/** protocol/** crates/protocol/**
+docs/notes/** docs/decisions/** docs/policies/** GOVERNANCE.md **/*token* **/*keychain* **/*oauth* **/*credential*
+**/*secret* **/*login* crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/consent/**
+crates/app/src/accounts/** crates/notchlingd/src/accounts_* crates/notchlingd/src/vault_* crates/notchlingd/src/switch*
+crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
+crates/engine/src/checks/** crates/engine/src/guard/** crates/notchlingd/src/delivery_* crates/notchlingd/src/checks_*
+crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/engine/src/bots/** tools/guard/** tools/ci/**
+tools/check.sh tools/strip_comments.py
 """)
 
 DEFAULT_T2 = _words("""
@@ -66,7 +74,7 @@ TOP_KEYS = frozenset(_words("""
 version branch main phase approvers reviewerApp authorApps deliveryAppId deliveryAppKey tiers capabilities size bugRepro checks train quarantine
 sampling runners
 """))
-TIER_KEYS = frozenset({"t0", "t2", "t0NewOnly", "tests", "generated"})
+TIER_KEYS = frozenset({"t0", "t1", "t2", "t0NewOnly", "tests", "generated"})
 CAPABILITY_KEYS = frozenset({"t2", "t1WithAck"})
 SIZE_KEYS = {"t0Lines": "t0_lines", "t1Lines": "t1_lines", "t1Files": "t1_files", "t1Commits": "t1_commits"}
 
@@ -109,6 +117,8 @@ class Rules:
     size: Size
     source: str
     broken: Optional[str] = None
+    t1: Tuple[str, ...] = ()
+    rest_t2: bool = False
 
 
 @dataclass(frozen=True)
@@ -183,7 +193,9 @@ def parse_rules(text: str, source: str) -> Rules:
         rules,
         t0=lists.get("t0", rules.t0),
         t0_new_only=lists.get("t0NewOnly", rules.t0_new_only),
-        t2=rules.t2 + tuple(g for g in dict.fromkeys(lists.get("t2", ())) if g not in rules.t2),
+        t1=lists.get("t1", ()),
+        rest_t2="**" in lists.get("t2", ()),
+        t2=rules.t2 + tuple(g for g in dict.fromkeys(lists.get("t2", ())) if g not in rules.t2 and g != "**"),
         tests=lists.get("tests", rules.tests),
         generated=lists.get("generated", rules.generated),
         source=source,
@@ -449,7 +461,15 @@ def _change_reasons(c: Change, rules: Rules, texts: Optional[Texts]) -> List[Rea
         return out
     if c.binary and os.path.splitext(c.path)[1].lower() not in ASSET_EXTS:
         return [Reason(T2, "BINARY", c.path)]
-    if all(_ordered(rules.t0, end) for end in ends) or _new_test_or_note(c, rules):
+    if all(_ordered(rules.t0, end) for end in ends):
+        if any(is_test(end, rules) for end in ends) and c.status != "A":
+            return [r for r in _test_edit(c, texts) if r.tier == T2]
+        return []
+    if rules.t1 and all(_ordered(rules.t1, end) for end in ends):
+        return [Reason(T1, "T1-PATH", c.path)]
+    if rules.rest_t2:
+        return [Reason(T2, "T2-REST", c.path)]
+    if _new_test_or_note(c, rules):
         return []
     if any(is_test(end, rules) for end in ends):
         return _test_edit(c, texts)

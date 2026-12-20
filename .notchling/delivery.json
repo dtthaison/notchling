@@ -2,7 +2,7 @@
   "version": 1,
   "branch": "main",
   "main": "release",
-  "phase": 0,
+  "phase": 3,
   "approvers": ["dtthaison"],
   "reviewerApp": "notchling-delivery[bot]",
   "authorApps": ["notchling-agents[bot]"],
@@ -10,8 +10,9 @@
   "deliveryAppKey": null,
   "tiers": {
     "t2": ["**"],
-    "t0": [],
+    "t0": ["crates/*/tests/**", "crates/**/*_tests.rs", "crates/**/*_test.rs", "crates/**/tests.rs", "**/*_test.dart", "docs/**", "!docs/notes/**", "!docs/decisions/**", "!docs/local/**", "locales/**", "crates/locale/src/generated/**", "changes/**", "tools/*/tests/**", "apps/flutter/test/**"],
     "t0NewOnly": [],
+    "t1": ["crates/app/src/**", "crates/kit/**"],
     "tests": ["crates/*/tests/**", "crates/**/*_tests.rs", "crates/notchlingd/src/op_kinds/**", "apps/flutter/test/**", "tools/*/tests/**"],
     "generated": ["Cargo.lock", "crates/locale/src/generated/**", "**/fixtures/**"]
   },

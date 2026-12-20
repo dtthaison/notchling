@@ -142,7 +142,7 @@ class PathTierTests(unittest.TestCase):
 
     def test_docs_notes_is_t2(self):
         v = judge(chg("docs/notes/x.md"))
-        self.assertEqual((v.tier, v.reasons), (T2, ["T2 T2-PATH: docs/notes/x.md"]))
+        self.assertEqual((v.tier, v.reasons), (T2, ["T2 FLOOR: docs/notes/x.md"]))
 
     def test_floor_and_t2_paths(self):
         for path in (".github/workflows/x.yml", "Cargo.lock", "crates/x/Cargo.toml", "build.rs",
@@ -185,7 +185,7 @@ class PathTierTests(unittest.TestCase):
     def test_rename_out_of_a_t2_path_counts_the_old_path(self):
         v = judge(chg("docs/new.md", "R", old="docs/notes/old.md"))
         self.assertEqual(v.tier, T2)
-        self.assertIn("T2 T2-PATH: docs/notes/old.md", v.reasons)
+        self.assertIn("T2 FLOOR: docs/notes/old.md", v.reasons)
 
     def test_rename_into_a_t2_path_counts_the_new_path(self):
         self.assertEqual(judge(chg("AGENTS.md", "R", old="docs/a.md")).tier, T2)
@@ -218,7 +218,7 @@ class PathTierTests(unittest.TestCase):
 
     def test_duplicate_reasons_are_listed_once(self):
         v = judge(chg("docs/notes/x.md", "R", old="docs/notes/x.md"))
-        self.assertEqual(v.reasons, ["T2 T2-PATH: docs/notes/x.md"])
+        self.assertEqual(v.reasons, ["T2 FLOOR: docs/notes/x.md"])
 
 
 class TestEditTests(unittest.TestCase):
@@ -494,6 +494,39 @@ class ConfigTests(unittest.TestCase):
         for path in ("Cargo.lock", ".github/workflows/x.yml", ".notchling/delivery.json", "crates/x/Cargo.toml"):
             with self.subTest(path=path):
                 self.assertEqual(judge(chg(path, "A"), rules=r).tier, T2)
+
+    def test_the_hard_floor_holds_against_t0_t1_and_a_catch_all(self):
+        r = parse_rules('{"tiers": {"t0": ["**"], "t1": ["**"], "t2": ["**"], "tests": ["**"]}}', "main")
+        for path in ("docs/notes/x.md", "docs/decisions/0001-a.md", "protocol/agentconsole.v1.json",
+                     "crates/engine/src/app_update/feed.rs", "crates/app/src/accounts/flows.rs",
+                     "crates/engine/src/checks/gate.rs", ".github/rulesets/main.json", "AGENTS.md", "CLAUDE.md",
+                     ".claude/settings.json", ".notchling/delivery.json", "crates/x/src/keychain.rs",
+                     "crates/x/src/token_store.rs", "crates/notchlingd/src/delivery_gate.rs"):
+            with self.subTest(path=path):
+                self.assertEqual(judge(chg(path), rules=r).tier, T2)
+
+    def test_t1_paths_and_a_catch_all_t2(self):
+        root = Path(__file__).resolve().parents[3]
+        r = parse_rules((root / ".notchling" / "delivery.json").read_text(), "main")
+        self.assertTrue(r.rest_t2)
+        self.assertNotIn("**", r.t2)
+        cases = {"docs/a.md": T0, "locales/en/mac/chat.ftl": T0, "changes/a.md": T0,
+                 "crates/engine/src/x_tests.rs": T0, "apps/flutter/test/a_test.dart": T0,
+                 "crates/app/src/chat/view.rs": T1, "crates/kit/src/button.rs": T1,
+                 "crates/engine/src/x.rs": T2, "docs/notes/a.md": T2, "docs/decisions/0001-a.md": T2,
+                 "crates/app/src/welcome/updates.rs": T2, "crates/kit/Cargo.toml": T2}
+        for path, want in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(judge(chg(path), rules=r).tier, want)
+        self.assertIn("T1 T1-PATH: crates/app/src/chat/view.rs",
+                      judge(chg("crates/app/src/chat/view.rs"), rules=r).reasons)
+        self.assertIn("T2 T2-REST: crates/engine/src/x.rs", judge(chg("crates/engine/src/x.rs"), rules=r).reasons)
+
+    def test_a_t0_listed_test_that_loses_assertions_is_still_t2(self):
+        r = parse_rules('{"tiers": {"t0": ["crates/**/*_tests.rs"], "t2": ["**"]}}', "main")
+        weak = chg("crates/engine/src/x_tests.rs", "M", removed=("    assert_eq!(1, 1);",))
+        self.assertEqual(judge(weak, rules=r).tier, T2)
+        self.assertEqual(judge(chg("crates/engine/src/x_tests.rs", "D"), rules=r).tier, T2)
 
     def test_config_cannot_raise_the_size_limits(self):
         r = parse_rules('{"size": {"t0Lines": 9999, "t1Lines": 9999, "t1Files": 999, "t1Commits": 99}}', "main")

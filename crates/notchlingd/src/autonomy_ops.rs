@@ -6,8 +6,11 @@ use crate::setup_cards::{dry_run, fact, forbidden, shown};
 use notchling_engine::consent::{Consent, AUTONOMY};
 use notchling_engine::delivery::autonomy::{self, direction, Direction, Level, SetError};
 use notchling_engine::delivery::config;
+use notchling_engine::delivery::earned;
+use notchling_engine::delivery::evidence::Blocker;
+use notchling_engine::delivery::tier::Tier;
 use notchling_engine::github::Repo;
-use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
@@ -20,10 +23,54 @@ const STALE: &str = "Autonomy changed while this was asked. Read it again and re
 const NO_PROJECT: &str = "Say which project with --project owner/repo.";
 const HISTORY: usize = 10;
 
+const RESET_USAGE: &str = "projects.autonomy.request_set takes {\"reset\": true, \"tiers\"?: [\"T0\", \"T1\"], \"project\"?: \"owner/repo\", \"dryRun\"?} or {\"revert\": \"T0\" or \"T1\", \"pr\"?: number}";
+const NOTHING_HELD: &str = "No tier needs a person after a revert, so there is nothing to reset.";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepoFile {
     pub state: Value,
     pub phase: u8,
+    pub app: bool,
+}
+
+fn repo_why(file: &RepoFile) -> Vec<Value> {
+    let mut out = Vec::new();
+    if file.phase < autonomy::TIERED_PHASE {
+        out.push(Blocker::Phase);
+    }
+    if !file.app {
+        out.push(Blocker::NoApp);
+    }
+    out.into_iter()
+        .map(|b| json!({"blocker": b, "text": b.title()}))
+        .collect()
+}
+
+fn tiers_of(value: Option<&Value>) -> Result<Vec<Tier>, ApiError> {
+    let Some(value) = value.filter(|v| !v.is_null() && !v.is_boolean()) else {
+        return Ok(Vec::new());
+    };
+    let list: Vec<&Value> = match value {
+        Value::Array(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    let mut out = Vec::new();
+    for item in list {
+        let tier = item
+            .as_str()
+            .and_then(Tier::parse)
+            .filter(|t| *t != Tier::T2)
+            .ok_or_else(|| bad(RESET_USAGE).with_reason("bad_value"))?;
+        if !out.contains(&tier) {
+            out.push(tier);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn names(tiers: &[Tier]) -> Vec<&'static str> {
+    tiers.iter().map(|t| t.name()).collect()
 }
 
 pub type RepoReader = Arc<dyn Fn(&Repo) -> Result<RepoFile, ApiError> + Send + Sync>;
@@ -46,6 +93,7 @@ pub fn from_delivery(delivery: Arc<DeliveryOps>) -> RepoReader {
         Ok(RepoFile {
             state: serde_json::to_value(loaded.state).unwrap_or(Value::Null),
             phase: loaded.config.phase,
+            app: loaded.config.delivery_app_id.is_some(),
         })
     })
 }
@@ -137,14 +185,20 @@ impl AutonomyOps {
             Ok(file) => (Some(file), None),
             Err(error) => (None, Some(error.message)),
         };
-        let stored = file.as_ref().map(|f| autonomy::from_phase(f.phase));
+        let stored = file.as_ref().map(|f| autonomy::repo_level(f.phase, f.app));
         let history: Vec<Value> = autonomy::history(&self.data_dir, Some(&project))
             .map_err(ApiError::internal)?
             .into_iter()
             .take(HISTORY)
             .map(|c| json!({"from": c.from, "to": c.to, "by": c.by, "at": c.at}))
             .collect();
+        let holds = earned::holds(&self.data_dir, &project).map_err(ApiError::internal)?;
+        let needs: Vec<&str> = holds.iter().map(|h| h.tier.name()).collect();
         Ok(json!({
+            "repoApp": file.as_ref().map(|f| f.app),
+            "repoWhy": file.as_ref().map(repo_why),
+            "needsPerson": needs,
+            "holds": holds,
             "project": project,
             "level": autonomy::effective(stored, local),
             "local": local,
@@ -174,8 +228,40 @@ impl AutonomyOps {
         Ok(reply)
     }
 
+    fn apply_reset(&self, repo: &Repo, tiers: &[Tier], by: &str) -> Result<Value, ApiError> {
+        let gone = earned::reset(&self.data_dir, &repo.full(), tiers, by, (self.now)())
+            .map_err(ApiError::internal)?;
+        let mut reply = self.read(&json!({"project": repo.full()}))?;
+        reply["reset"] = json!(names(&gone));
+        Ok(reply)
+    }
+
+    fn apply_revert(&self, repo: &Repo, args: &Value, by: &str) -> Result<Value, ApiError> {
+        let tiers = tiers_of(args.get("revert"))?;
+        let [tier] = tiers.as_slice() else {
+            return Err(bad(RESET_USAGE).with_reason("bad_value"));
+        };
+        let pull = args.get("pr").and_then(Value::as_u64);
+        let held =
+            earned::record_revert(&self.data_dir, &repo.full(), *tier, pull, by, (self.now)())
+                .map_err(ApiError::internal)?;
+        let mut reply = self.read(&json!({"project": repo.full()}))?;
+        reply["recorded"] = json!(held);
+        reply["tier"] = json!(tier.name());
+        reply["free"] = json!(true);
+        reply["state"] = json!("applied");
+        Ok(reply)
+    }
+
     pub fn set(&self, args: &Value) -> Result<Value, ApiError> {
         let repo = self.resolve(args)?;
+        if args.get("reset").is_some_and(|v| !v.is_null()) {
+            let tiers = tiers_of(args.get("reset"))?;
+            return self.apply_reset(&repo, &tiers, "app");
+        }
+        if args.get("revert").is_some_and(|v| !v.is_null()) {
+            return self.apply_revert(&repo, args, "app");
+        }
         let to = level_of(args, "level", SET_USAGE)?
             .ok_or_else(|| bad(SET_USAGE).with_reason("bad_value"))?;
         let was = level_of(args, "was", SET_USAGE)?;
@@ -184,6 +270,25 @@ impl AutonomyOps {
 
     fn request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let repo = self.resolve(args)?;
+        if args.get("revert").is_some_and(|v| !v.is_null()) {
+            let by = self
+                .consent
+                .who(caller)
+                .session
+                .unwrap_or_else(|| "agent".to_string());
+            if dry_run(args) {
+                tiers_of(args.get("revert"))?;
+                return Ok(
+                    json!({"dryRun": true, "op": ops::PROJECTS_AUTONOMY_REQUEST_SET,
+                    "would": "apply", "change": {"project": repo.full(), "revert": args["revert"]},
+                    "error": null}),
+                );
+            }
+            return self.apply_revert(&repo, args, &by);
+        }
+        if args.get("reset").is_some_and(|v| v.as_bool() == Some(true)) {
+            return self.reset_request(caller, args, &repo);
+        }
         let project = repo.full();
         let to =
             level_of(args, "level", USAGE)?.ok_or_else(|| bad(USAGE).with_reason("bad_value"))?;
@@ -213,10 +318,63 @@ impl AutonomyOps {
         from: Level,
         to: Level,
     ) -> Result<Value, ApiError> {
-        crate::setup_cards::session_of(&self.consent.who(caller))?;
-        let (reason, expires_in_ms, key) = options(args);
         let request = json!({"op": ops::PROJECTS_AUTONOMY_REQUEST_SET, "project": project,
             "from": from, "to": to});
+        let inner = json!({"project": project, "level": to, "was": from});
+        let change = json!({
+            "action": "raise",
+            "project": project,
+            "from": from,
+            "to": to,
+            "apply": {"op": ops::PROJECTS_AUTONOMY_SET, "args": inner},
+        });
+        let facts = json!([fact(
+            "consent-autonomy-raise",
+            json!({"project": project, "from": from, "level": to})
+        )]);
+        self.card(caller, args, project, request, change, facts)
+    }
+
+    fn reset_request(&self, caller: &Caller, args: &Value, repo: &Repo) -> Result<Value, ApiError> {
+        let project = repo.full();
+        let wanted = tiers_of(args.get("tiers"))?;
+        let holds = earned::holds(&self.data_dir, &project).map_err(ApiError::internal)?;
+        let held: Vec<Tier> = holds
+            .iter()
+            .map(|h| h.tier)
+            .filter(|t| wanted.is_empty() || wanted.contains(t))
+            .collect();
+        if held.is_empty() {
+            return Err(bad(NOTHING_HELD).with_reason("no_change"));
+        }
+        let tiers = names(&held);
+        let request = json!({"op": ops::PROJECTS_AUTONOMY_REQUEST_SET, "project": project,
+            "reset": tiers});
+        let change = json!({
+            "action": "reset",
+            "project": project,
+            "tiers": tiers,
+            "apply": {"op": ops::PROJECTS_AUTONOMY_SET,
+                "args": {"project": project, "reset": tiers}},
+        });
+        let facts = json!([fact(
+            "consent-autonomy-reset",
+            json!({"project": project, "tiers": tiers.join(", ")})
+        )]);
+        self.card(caller, args, &project, request, change, facts)
+    }
+
+    fn card(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        project: &str,
+        request: Value,
+        change: Value,
+        facts: Value,
+    ) -> Result<Value, ApiError> {
+        crate::setup_cards::session_of(&self.consent.who(caller))?;
+        let (reason, expires_in_ms, key) = options(args);
         if !dry_run(args) {
             if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
                 match self.consent.earlier(caller, AUTONOMY, key)? {
@@ -228,23 +386,13 @@ impl AutonomyOps {
                 }
             }
         }
-        let inner = json!({"project": project, "level": to, "was": from});
         let opening = Opening {
             parts: None,
             kind: AUTONOMY,
             target: autonomy::key(project),
             request,
-            change: json!({
-                "action": "raise",
-                "project": project,
-                "from": from,
-                "to": to,
-                "apply": {"op": ops::PROJECTS_AUTONOMY_SET, "args": inner},
-            }),
-            facts: json!([fact(
-                "consent-autonomy-raise",
-                json!({"project": project, "from": from, "level": to})
-            )]),
+            change,
+            facts,
             reason,
             expires_in_ms,
             key,
@@ -264,6 +412,14 @@ impl AutonomyOps {
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
         let project = row.change["project"].as_str().unwrap_or_default();
         let repo = Repo::parse(project).map_err(|_| "that is not an Autonomy request")?;
+        if row.change["action"] == "reset" {
+            let held = earned::holds(&self.data_dir, project)?;
+            let wanted = tiers_of(row.change.get("tiers")).map_err(|e| e.message)?;
+            if !wanted.iter().all(|t| held.iter().any(|h| h.tier == *t)) {
+                return Err("that tier was reset since the card was shown".to_string());
+            }
+            return Ok(());
+        }
         let now = self.local(&repo).map_err(|e| e.message)?;
         if json!(now) != row.change["from"] {
             return Err("Autonomy changed since the card was shown".to_string());
@@ -348,7 +504,9 @@ impl OpGroup for AutonomyOps {
         match op {
             ops::PROJECTS_AUTONOMY => self.read(args),
             ops::PROJECTS_AUTONOMY_REQUEST_SET => self.request(caller, args),
-            ops::PROJECTS_AUTONOMY_SET if caller.tier == Tier::App => self.set(args),
+            ops::PROJECTS_AUTONOMY_SET if caller.tier == notchling_local_api::Tier::App => {
+                self.set(args)
+            }
             ops::PROJECTS_AUTONOMY_SET => {
                 Err(forbidden("Only the Notchling app may do this.", "app_only"))
             }

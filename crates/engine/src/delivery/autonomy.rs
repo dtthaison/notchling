@@ -66,7 +66,15 @@ pub fn direction(from: Level, to: Level) -> Direction {
 }
 
 pub fn from_config(config: &Config) -> Level {
-    from_phase(config.phase)
+    repo_level(config.phase, config.delivery_app_id.is_some())
+}
+
+pub fn repo_level(phase: u8, app: bool) -> Level {
+    if app {
+        from_phase(phase)
+    } else {
+        Level::Ask
+    }
 }
 
 pub fn from_phase(phase: u8) -> Level {

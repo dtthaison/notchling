@@ -8,6 +8,8 @@ use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::AUTONOMY;
 use notchling_engine::delivery::autonomy::{self, Level};
+use notchling_engine::delivery::earned;
+use notchling_engine::delivery::tier::Tier;
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, OpSpec};
 use serde_json::{json, Value};
@@ -17,6 +19,7 @@ struct Rig {
     consent: Arc<ConsentOps>,
     ops: Arc<AutonomyOps>,
     phase: Arc<Mutex<Option<u8>>>,
+    app: Arc<Mutex<bool>>,
     tmp: TempDir,
 }
 
@@ -33,10 +36,13 @@ fn rig(tag: &str, projects: Vec<(&str, &str)>) -> Rig {
     let consent = consent(room, inbox, Arc::new(MemorySink::new()));
     let phase = Arc::new(Mutex::new(Some(3)));
     let read = phase.clone();
+    let app = Arc::new(Mutex::new(true));
+    let has_app = app.clone();
     let reader: RepoReader = Arc::new(move |_| match *read.lock().unwrap() {
         Some(phase) => Ok(RepoFile {
             state: json!("valid"),
             phase,
+            app: *has_app.lock().unwrap(),
         }),
         None => Err(ApiError::bad_request("GitHub is down".to_string())),
     });
@@ -55,6 +61,7 @@ fn rig(tag: &str, projects: Vec<(&str, &str)>) -> Rig {
         consent,
         ops,
         phase,
+        app,
         tmp,
     }
 }
@@ -264,4 +271,92 @@ fn a_dry_run_changes_nothing_and_opens_no_card() {
         .expect("dry lower");
     assert_eq!(lower["would"], "apply");
     assert_eq!(r.local(), Level::Full);
+}
+
+fn held(r: &Rig) -> Vec<Tier> {
+    earned::holds(&r.tmp.path("data"), "octo/hello")
+        .unwrap()
+        .into_iter()
+        .map(|h| h.tier)
+        .collect()
+}
+
+#[test]
+fn without_the_delivery_app_the_file_gives_ask_and_says_why() {
+    let r = one("no-app");
+    r.app_set("full");
+    *r.app.lock().unwrap() = false;
+    let read = r.read();
+    assert_eq!(read["repo"], "ask");
+    assert_eq!(read["level"], "ask");
+    assert_eq!(read["repoApp"], false);
+    assert_eq!(read["repoWhy"][0]["blocker"], "noApp");
+    *r.app.lock().unwrap() = true;
+    *r.phase.lock().unwrap() = Some(2);
+    let read = r.read();
+    assert_eq!(read["repoWhy"][0]["blocker"], "phase");
+    assert_eq!(read["repoWhy"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn an_agent_records_a_revert_at_once_and_the_tier_needs_a_person() {
+    let r = one("revert");
+    let reply = r.ask(json!({"revert": "T1", "pr": 12})).expect("revert");
+    assert_eq!(reply["free"], true);
+    assert_eq!(reply["recorded"], true);
+    assert_eq!(reply["tier"], "T1");
+    assert_eq!(reply["needsPerson"], json!(["T1"]));
+    assert_eq!(reply["holds"][0]["pull"], 12);
+    assert_eq!(reply["holds"][0]["by"], "s-test");
+    assert_eq!(held(&r), vec![Tier::T1]);
+    let again = r.ask(json!({"revert": "t1"})).expect("again");
+    assert_eq!(again["recorded"], false);
+    let dry = r.ask(json!({"revert": "T0", "dryRun": true})).expect("dry");
+    assert_eq!(dry["would"], "apply");
+    assert_eq!(held(&r), vec![Tier::T1]);
+    for wrong in [json!("T2"), json!("T9"), json!(["T0", "T1"])] {
+        let error = r.ask(json!({"revert": wrong})).expect_err("bad tier");
+        assert_eq!(reason(&error), "bad_value");
+    }
+}
+
+#[test]
+fn reset_asks_on_a_card_and_only_allow_lifts_the_hold() {
+    let r = one("reset");
+    let none = r.ask(json!({"reset": true})).expect_err("nothing held");
+    assert_eq!(reason(&none), "no_change");
+    r.ask(json!({"revert": "T0"})).expect("t0");
+    r.ask(json!({"revert": "T1"})).expect("t1");
+    let reply = r
+        .ask(json!({"reset": true, "tiers": ["T1"], "consent": {"reason": "fixed"}}))
+        .expect("card");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    assert_eq!(held(&r), vec![Tier::T0, Tier::T1]);
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.kind, AUTONOMY);
+    assert_eq!(row.change["action"], "reset");
+    assert_eq!(row.change["tiers"], json!(["T1"]));
+    r.apply(&id).expect("allowed");
+    assert_eq!(held(&r), vec![Tier::T0]);
+    let spent = r.apply(&id).expect_err("spent");
+    assert_eq!(reason(&spent), "needs_consent");
+}
+
+#[test]
+fn a_reset_card_goes_stale_once_the_tier_was_reset_another_way() {
+    let r = one("reset-stale");
+    r.ask(json!({"revert": "T0"})).expect("t0");
+    let reply = r.ask(json!({"reset": true})).expect("card");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    r.ops
+        .call(
+            &app_caller(),
+            ops::PROJECTS_AUTONOMY_SET,
+            &json!({"project": "octo/hello", "reset": ["T0"]}),
+        )
+        .expect("app reset");
+    assert!(held(&r).is_empty());
+    let late = r.apply(&id).expect_err("stale");
+    assert_eq!(reason(&late), "stale");
 }

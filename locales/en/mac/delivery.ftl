@@ -106,3 +106,23 @@ delivery-ci-none = no CI checks named in .notchling/checks.json
 delivery-ci-error = .notchling/checks.json is broken: { $error }
 # In notchling checks ci, when only its ci part has a mistake. $problem is what is wrong.
 delivery-ci-broken = the ci part is broken, so Delivery ignores it: { $problem }
+# In notchling delivery status, the Autonomy level the project's file allows. $level is Ask or Tiered; $phase is a number from 0 to 3.
+delivery-autonomy-repo = Autonomy from .notchling/delivery.json: { $level } (phase { $phase })
+# In notchling delivery status, why the project's file still gives Ask. $why is one or more sentences.
+delivery-autonomy-why = Still Ask because: { $why }
+# In notchling delivery status, a tier whose changes merge with no person. $tier is T0 or T1.
+delivery-autonomy-tier-alone = { $tier }: merges with no person when the evidence pack is complete
+# In notchling delivery status, a tier whose changes wait for a person. $tier is T0, T1 or T2; $why is one or more sentences.
+delivery-autonomy-tier-waits = { $tier }: waits for a person. { $why }
+# In notchling delivery status, the evidence Notchling can't collect yet for a tier. $items is a list of evidence names.
+delivery-autonomy-missing = Missing evidence: { $items }
+# After notchling delivery autonomy revert: the tier now needs a person. $tier is T0 or T1; $project is owner/repo.
+delivery-autonomy-recorded = { $tier } needs a person again in { $project } until you reset it.
+# After notchling delivery autonomy revert when the tier already needed a person. $tier is T0 or T1; $project is owner/repo.
+delivery-autonomy-already = { $tier } already needs a person in { $project }.
+# After notchling delivery autonomy reset, once the user allowed it on the card.
+delivery-autonomy-reset-done = Done: the tier merges on evidence again (the user said yes).
+# After a dry run of notchling delivery autonomy revert.
+delivery-autonomy-dry-run = Dry run: nothing was recorded.
+# In notchling delivery status, after a tier that needs a person since a revert. $project is owner/repo.
+delivery-autonomy-reset-hint = A revert put a tier back to needing a person. Run notchling delivery autonomy reset --project { $project } to ask you to lift it.

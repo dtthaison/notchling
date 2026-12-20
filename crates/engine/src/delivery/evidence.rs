@@ -1,0 +1,193 @@
+use super::autonomy::TIERED_PHASE;
+use super::config::Config;
+use super::earned::Hold;
+use super::tier::Tier;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Item {
+    CiGreenOnMain,
+    OtherReviewer,
+    VerifierRepro,
+    SmokeOnM1,
+    MergeQueue,
+    AutoRevert,
+}
+
+impl Item {
+    pub const ALL: [Item; 6] = [
+        Item::CiGreenOnMain,
+        Item::OtherReviewer,
+        Item::VerifierRepro,
+        Item::SmokeOnM1,
+        Item::MergeQueue,
+        Item::AutoRevert,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Item::CiGreenOnMain => "ciGreenOnMain",
+            Item::OtherReviewer => "otherReviewer",
+            Item::VerifierRepro => "verifierRepro",
+            Item::SmokeOnM1 => "smokeOnM1",
+            Item::MergeQueue => "mergeQueue",
+            Item::AutoRevert => "autoRevert",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        use notchling_locale::settings as words;
+        match self {
+            Item::CiGreenOnMain => words::evidence_ci_green_on_main(),
+            Item::OtherReviewer => words::evidence_other_reviewer(),
+            Item::VerifierRepro => words::evidence_verifier_repro(),
+            Item::SmokeOnM1 => words::evidence_smoke_on_m1(),
+            Item::MergeQueue => words::evidence_merge_queue(),
+            Item::AutoRevert => words::evidence_auto_revert(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Facts {
+    pub ci_green: bool,
+    pub ci_main: Option<String>,
+    pub main: Option<String>,
+    pub author_model: Option<String>,
+    pub reviewer_model: Option<String>,
+    pub reviewer_approved: bool,
+    pub repro_checked: bool,
+    pub app_change: bool,
+    pub smoke_on_m1: bool,
+    pub queued: bool,
+    pub auto_revert: bool,
+}
+
+fn model_name(text: &Option<String>) -> Option<String> {
+    text.as_deref()
+        .map(|t| t.trim().to_ascii_lowercase())
+        .filter(|t| !t.is_empty())
+}
+
+fn has(facts: &Facts, item: Item) -> bool {
+    match item {
+        Item::CiGreenOnMain => {
+            facts.ci_green && facts.main.is_some() && facts.ci_main == facts.main
+        }
+        Item::OtherReviewer => {
+            match (
+                model_name(&facts.author_model),
+                model_name(&facts.reviewer_model),
+            ) {
+                (Some(author), Some(reviewer)) => facts.reviewer_approved && author != reviewer,
+                _ => false,
+            }
+        }
+        Item::VerifierRepro => facts.repro_checked,
+        Item::SmokeOnM1 => !facts.app_change || facts.smoke_on_m1,
+        Item::MergeQueue => facts.queued,
+        Item::AutoRevert => facts.auto_revert,
+    }
+}
+
+pub fn missing(facts: &Facts) -> Vec<Item> {
+    Item::ALL
+        .into_iter()
+        .filter(|item| !has(facts, *item))
+        .collect()
+}
+
+pub fn app_change<S: AsRef<str>>(paths: &[S]) -> bool {
+    paths.iter().any(|p| {
+        let p = p.as_ref();
+        let ships = p.starts_with("crates/") || p.starts_with("locales/");
+        let test = p.ends_with("_tests.rs")
+            || p.ends_with("_test.rs")
+            || p.contains("/tests/")
+            || p.contains("/fixtures/")
+            || p.contains("/goldens/");
+        ships && !test
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Blocker {
+    Phase,
+    NoApp,
+    AlwaysPerson,
+    NeedsPerson,
+    Evidence,
+}
+
+impl Blocker {
+    pub fn title(self) -> &'static str {
+        use notchling_locale::settings as words;
+        match self {
+            Blocker::Phase => words::evidence_blocker_phase(),
+            Blocker::NoApp => words::evidence_blocker_no_app(),
+            Blocker::AlwaysPerson => words::evidence_blocker_t2(),
+            Blocker::NeedsPerson => words::evidence_blocker_needs_person(),
+            Blocker::Evidence => words::evidence_blocker_missing(),
+        }
+    }
+}
+
+pub fn repo_blockers(config: &Config) -> Vec<Blocker> {
+    let mut out = Vec::new();
+    if config.phase < TIERED_PHASE {
+        out.push(Blocker::Phase);
+    }
+    if config.delivery_app_id.is_none() {
+        out.push(Blocker::NoApp);
+    }
+    out
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Verdict {
+    pub tier: Tier,
+    pub alone: bool,
+    pub missing: Vec<Item>,
+    pub blockers: Vec<Blocker>,
+}
+
+pub fn judge(config: &Config, tier: Tier, facts: &Facts, holds: &[Hold]) -> Verdict {
+    let missing = missing(facts);
+    let mut blockers = repo_blockers(config);
+    if tier == Tier::T2 {
+        blockers.push(Blocker::AlwaysPerson);
+    }
+    if super::earned::needs_person(holds, tier) {
+        blockers.push(Blocker::NeedsPerson);
+    }
+    if !missing.is_empty() {
+        blockers.push(Blocker::Evidence);
+    }
+    Verdict {
+        tier,
+        alone: blockers.is_empty(),
+        missing,
+        blockers,
+    }
+}
+
+pub fn wired(config: &Config, tier: Tier) -> Facts {
+    let train = !config.checks.train.is_empty();
+    Facts {
+        ci_green: train,
+        ci_main: train.then(|| config.branch.clone()),
+        main: Some(config.branch.clone()),
+        author_model: None,
+        reviewer_model: None,
+        reviewer_approved: false,
+        repro_checked: !config.bug_repro.check.trim().is_empty(),
+        app_change: tier == Tier::T1,
+        smoke_on_m1: false,
+        queued: train,
+        auto_revert: false,
+    }
+}

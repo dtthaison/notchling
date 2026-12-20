@@ -76,7 +76,7 @@ fn render_shapes() {
     assert!(text.contains("  \"y\": {},"));
     assert!(text.contains("  \"z\": [{ \"a\": 1 }, []]\n"));
     assert!(text.contains("  \"size\": { \"t0Lines\": 300, \"t1Lines\": 400,"));
-    assert!(text.contains("    \"t0\": [],"));
+    assert!(text.contains("    \"t0NewOnly\": [],"));
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn phase_is_set_as_a_number_from_zero_to_three() {
         edit.changes,
         vec![Change {
             key: "phase".into(),
-            from: json!(0),
+            from: json!(3),
             to: json!(1)
         }]
     );
