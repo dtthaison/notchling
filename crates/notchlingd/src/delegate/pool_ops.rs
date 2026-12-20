@@ -77,5 +77,5 @@ pub(crate) fn tool_of(args: &serde_json::Value) -> Option<Tool> {
 }
 
 #[cfg(test)]
-#[path = "delegate_pool_ops_tests.rs"]
+#[path = "pool_ops_tests.rs"]
 mod tests;

@@ -131,5 +131,5 @@ impl OpGroup for DelegateFollowup {
 }
 
 #[cfg(test)]
-#[path = "delegate_followup_ops_tests.rs"]
+#[path = "followup_ops_tests.rs"]
 mod tests;

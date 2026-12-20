@@ -170,5 +170,5 @@ pub fn end_checks(socket: PathBuf) -> EndChecks {
 }
 
 #[cfg(test)]
-#[path = "delegate_checks_tests.rs"]
+#[path = "checks_tests.rs"]
 mod delegate_checks_tests;

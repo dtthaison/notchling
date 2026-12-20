@@ -67,19 +67,9 @@ pub mod daemon;
 #[path = "daemon/modules.rs"]
 mod daemon_modules;
 pub use daemon_modules::*;
-mod delegate_agy_cli;
-mod delegate_agy_ops;
-pub mod delegate_checks;
-mod delegate_claude_cli;
-mod delegate_claude_ops;
-mod delegate_claude_pids;
-pub mod delegate_cli;
-pub mod delegate_followup_ops;
-mod delegate_pool_ops;
-mod delegate_quota_cli;
-mod delegate_quota_ops;
-#[cfg(test)]
-mod delegate_quota_ops_tests;
+#[path = "delegate/modules.rs"]
+mod delegate_modules;
+pub use delegate_modules::*;
 mod delivery_checks;
 pub mod delivery_cli;
 pub mod delivery_gate;

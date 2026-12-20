@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-#[path = "limits_recheck.rs"]
+#[path = "../limits_recheck.rs"]
 mod recheck;
 
 pub(crate) struct AccountReport {

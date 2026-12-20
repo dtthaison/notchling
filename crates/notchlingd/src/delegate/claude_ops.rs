@@ -676,5 +676,5 @@ impl ClaudeDelegate {
 }
 
 #[cfg(test)]
-#[path = "delegate_claude_ops_tests.rs"]
+#[path = "claude_ops_tests.rs"]
 mod tests;

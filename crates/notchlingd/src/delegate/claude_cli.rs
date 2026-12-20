@@ -178,5 +178,5 @@ pub(crate) fn choose(
 }
 
 #[cfg(test)]
-#[path = "delegate_claude_cli_tests.rs"]
+#[path = "claude_cli_tests.rs"]
 mod tests;

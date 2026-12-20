@@ -51,5 +51,5 @@ fn is_claude(pid: u32) -> bool {
 }
 
 #[cfg(all(test, unix))]
-#[path = "delegate_claude_pids_tests.rs"]
+#[path = "claude_pids_tests.rs"]
 mod tests;

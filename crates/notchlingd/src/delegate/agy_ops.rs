@@ -226,5 +226,5 @@ pub(crate) fn done(
 }
 
 #[cfg(test)]
-#[path = "delegate_agy_ops_tests.rs"]
+#[path = "agy_ops_tests.rs"]
 pub(crate) mod tests;

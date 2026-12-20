@@ -797,5 +797,5 @@ pub(crate) fn rerun_deps(
 }
 
 #[cfg(test)]
-#[path = "delegate_agy_cli_tests.rs"]
+#[path = "agy_cli_tests.rs"]
 mod tests;
