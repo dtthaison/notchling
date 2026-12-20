@@ -21,6 +21,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+#[path = "checks_cargo_lane.rs"]
+pub(crate) mod cargo_lane;
+#[path = "checks_cargo_queue.rs"]
+pub(crate) mod cargo_queue;
 #[path = "checks_saved.rs"]
 pub(crate) mod saved;
 use saved::Turn;
@@ -66,6 +70,9 @@ pub struct Gate {
     pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
     pub(crate) install_hook: OnceLock<crate::checks_asks::setup::Installer>,
     pub(crate) busy: OnceLock<Flag>,
+    pub(crate) lane: cargo_queue::Lane,
+    pub(crate) limit: OnceLock<cargo_lane::Limit>,
+    pub(crate) alive: OnceLock<cargo_lane::Alive>,
 }
 
 impl Gate {
@@ -174,12 +181,16 @@ fn pass_fields(why: PassReason) -> Value {
     }
 }
 
-fn pass(why: PassReason) -> Value {
+fn pass_of(fields: &Value) -> Value {
     let mut gate = json!({"verdict": "pass"});
-    if let (Some(gate), Some(fields)) = (gate.as_object_mut(), pass_fields(why).as_object()) {
+    if let (Some(gate), Some(fields)) = (gate.as_object_mut(), fields.as_object()) {
         gate.extend(fields.clone());
     }
     json!({ "gate": gate })
+}
+
+fn pass(why: PassReason) -> Value {
+    pass_of(&pass_fields(why))
 }
 
 fn reason_of(error: &ApiError) -> Option<String> {
@@ -324,18 +335,27 @@ impl ChecksOps {
         }
         let waited = match self.finished_run(project, tree.as_deref()) {
             Some(Waited::Done(result, busy)) => Waited::Done(result, busy),
-            Some(_) => self.gate_run(project, tree.clone(), wait),
+            Some(_) => self.gate_run(project, tree.clone(), wait, Some(session)),
             None => {
                 if let Some(tree) = tree.as_deref() {
                     if self.book().unchanged(session, tree) {
                         return Ok(Outcome::Pass(PassReason::Unchanged));
                     }
                 }
-                self.gate_run(project, tree.clone(), wait)
+                self.gate_run(project, tree.clone(), wait, Some(session))
             }
         };
         Ok(match waited {
             Waited::Busy => Outcome::Pass(PassReason::Busy),
+            Waited::Queued => {
+                match self
+                    .book()
+                    .timed_out(session, settings.on_timeout, wait.as_secs(), max)
+                {
+                    Outcome::Pass(PassReason::Timeout) => Outcome::Pass(PassReason::Queued),
+                    blocked => blocked,
+                }
+            }
             Waited::Running => {
                 if self.gate.runs.timed_out(project) {
                     self.raise_slow(project, wait.as_secs());
@@ -455,8 +475,9 @@ impl ChecksOps {
         }
         match outcome {
             Outcome::Pass(why) => {
-                self.note(row("pass", pass_fields(why)));
-                pass(why)
+                let fields = self.pass_fields_for(why, project);
+                self.note(row("pass", fields.clone()));
+                pass_of(&fields)
             }
             Outcome::Block {
                 reason,

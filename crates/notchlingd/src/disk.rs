@@ -1,6 +1,6 @@
 use crate::contract::{self, Failure};
 use notchling_engine::delegate::options;
-use notchling_engine::settings::keys::{DISK_MIN_FREE_FOR_WRITE, DISK_WARN_FREE};
+use notchling_engine::settings::keys::{DISK_MIN_FREE_FOR_WRITE, DISK_PAUSE_FREE, DISK_WARN_FREE};
 use notchling_engine::settings::Settings;
 use notchling_locale::disk as words;
 use serde_json::{json, Value};
@@ -9,6 +9,7 @@ use std::path::Path;
 pub const GB: u64 = 1_000_000_000;
 pub const DEFAULT_WRITE_GB: u64 = 40;
 pub const DEFAULT_WARN_GB: u64 = 30;
+pub const DEFAULT_PAUSE_GB: u64 = 10;
 pub const RETRY_AFTER_MS: u64 = 600_000;
 pub const WATCH_ENV: &str = "NOTCHLING_DISK_WATCH";
 
@@ -60,6 +61,7 @@ impl FreeSpace for Statvfs {
 pub struct Thresholds {
     pub write_gb: u64,
     pub warn_gb: u64,
+    pub pause_gb: u64,
 }
 
 impl Default for Thresholds {
@@ -67,6 +69,7 @@ impl Default for Thresholds {
         Thresholds {
             write_gb: DEFAULT_WRITE_GB,
             warn_gb: DEFAULT_WARN_GB,
+            pause_gb: DEFAULT_PAUSE_GB,
         }
     }
 }
@@ -84,6 +87,7 @@ impl Thresholds {
         Thresholds {
             write_gb: get(DISK_MIN_FREE_FOR_WRITE, DEFAULT_WRITE_GB),
             warn_gb: get(DISK_WARN_FREE, DEFAULT_WARN_GB),
+            pause_gb: get(DISK_PAUSE_FREE, DEFAULT_PAUSE_GB),
         }
     }
 
@@ -93,6 +97,10 @@ impl Thresholds {
 
     pub fn warns(&self, space: Space) -> bool {
         space.free < self.warn_gb.saturating_mul(GB)
+    }
+
+    pub fn pauses(&self, space: Space) -> bool {
+        space.free < self.pause_gb.saturating_mul(GB)
     }
 }
 
@@ -109,6 +117,7 @@ pub fn status(path: &Path, space: Option<Space>, thresholds: Thresholds) -> Valu
         "totalGb": space.map(|s| whole_gb(s.total)),
         "writeMinFreeGb": thresholds.write_gb,
         "warnFreeGb": thresholds.warn_gb,
+        "pauseFreeGb": thresholds.pause_gb,
         "blocksWrite": space.map(|s| thresholds.blocks_write(s)),
         "warns": space.map(|s| thresholds.warns(s)),
     })
@@ -130,6 +139,9 @@ pub fn status_lines(status: &Value) -> Vec<String> {
     }
     if let Some(warn) = number("warnFreeGb") {
         lines.push(words::status_warn(&warn));
+    }
+    if let Some(pause) = number("pauseFreeGb") {
+        lines.push(words::status_pause(&pause));
     }
     lines
 }
@@ -161,8 +173,35 @@ pub fn write_refusal(
     Some(failure)
 }
 
+pub fn note_write_job(args: &[String], cwd: &Path, home: &Path, data_dir: &Path) -> bool {
+    let Ok(parsed) = options::parse(args, cwd, Some(home)) else {
+        return false;
+    };
+    if !parsed.options.write {
+        return false;
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default();
+    folders::note_start(
+        data_dir,
+        Path::new(&parsed.options.folder),
+        now_ms,
+        std::process::id(),
+        &notchling_engine::delegate::build_target::shared_root(),
+        &folders::SystemProcs,
+    )
+}
+
+#[path = "disk_clean.rs"]
+pub mod clean;
 #[path = "disk_cli.rs"]
 pub mod cli;
+#[path = "disk_folders.rs"]
+pub mod folders;
+#[path = "disk_pause.rs"]
+pub(crate) mod pause;
 #[path = "disk_ops.rs"]
 pub mod serve;
 #[path = "disk_watch.rs"]
@@ -171,6 +210,15 @@ pub(crate) mod watch;
 #[cfg(test)]
 #[path = "disk_tests.rs"]
 mod tests;
+
+pub(crate) fn cleaner_for(
+    data_dir: &Path,
+    consent: &std::sync::Arc<crate::consent_ops::ConsentOps>,
+) -> std::sync::Arc<clean::Cleaner> {
+    let cleaner = clean::Cleaner::for_daemon(data_dir.to_path_buf());
+    cleaner.set_consent(consent);
+    cleaner
+}
 
 pub(crate) fn daemon_options() -> crate::daemon::DaemonOptions {
     crate::daemon::DaemonOptions {

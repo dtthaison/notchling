@@ -143,7 +143,7 @@ impl ChecksOps {
                 }
                 runs.remove(&project);
             }
-            self.start_run(&mut runs, &project, Some(tree.clone()), true)?;
+            self.start_run(&mut runs, &project, Some(tree.clone()), true, None)?;
         }
         self.warm_seen(&project, Some(&tree));
         Some(project)

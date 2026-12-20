@@ -297,7 +297,7 @@ impl ChecksOps {
     }
 
     pub(crate) fn run_op(&self, args: &Value) -> Result<Value, ApiError> {
-        self.run_op_until(args, &|| false, &|| {}, false)
+        self.run_op_until(args, &|| false, &|| {}, false, None)
     }
 
     pub(crate) fn run_op_until(
@@ -306,6 +306,7 @@ impl ChecksOps {
         cancel: &dyn Fn() -> bool,
         watch: &dyn Fn(),
         warm: bool,
+        session: Option<&str>,
     ) -> Result<Value, ApiError> {
         let main = required_path(args, "checks.run")?;
         let name = set_name(args)?;
@@ -355,6 +356,11 @@ impl ChecksOps {
         let _guard = RunningGuard {
             sets: &self.sets,
             project: project.clone(),
+        };
+        let _permit = if self.heavy_set(set, &root) {
+            Some(self.cargo_permit(&project, &root, cancel, session)?)
+        } else {
+            None
         };
         let id = format!(
             "{}-{}",

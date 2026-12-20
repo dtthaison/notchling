@@ -11,6 +11,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling providers [--json]` | none | none | 0 1 2 |
 | `notchling whats-new [<version>] [--all] [--json]` | none | none | 0 1 2 |
 | `notchling disk status [--json] [--socket <path>]` | `disk.status` (agent) | none | 0 1 2 3 4 |
+| `notchling disk clean [--dry-run] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]` | `disk.clean` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling pages [words] [--json] [--socket <path>]` | `pages.list` (agent) | none | 0 1 2 3 4 |
 | `notchling page <link|id|words> [--json] [--socket <path>]` | `pages.find` (agent) | none | 0 1 2 3 4 |
 | `notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --isolated --no-shared-skills --mcp --no-mcp --mcp-config <file> --trust --json]` | none | none | 0 1 2 5 7 124 |
@@ -283,6 +284,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling checks ci [--path <folder>] [--json] [--socket <path>]` | `checks.ci` (agent) | none | 0 1 2 3 4 |
 | `notchling checks run [<path>] [--set <name>] [--json] [--socket <path>]` | `checks.run` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling checks approve [<path>] --set <name> --hash <sha256> [--json] [--socket <path>]` | `checks.config.approve` (app, acts) | none | 0 1 2 3 4 |
+| `notchling checks queue [--json] [--socket <path>]` | `checks.queue` (agent) | none | 0 1 2 3 4 |
 | `notchling checks gate [status] [<path>] [--session <id>] [--json] [--socket <path>]` | `checks.gate.status` (agent) | none | 0 1 2 3 4 |
 | `notchling checks gate on|off [<path>] [--retries <1-5>] [--on-timeout pass|block] [--feedback codex|antigravity=on|off] [--warm on|off] [--json] [--socket <path>]` | `checks.gate.set` (app, acts) | none | 0 1 2 3 4 |
 | `notchling checks gate pause|resume --session <id> [--json] [--socket <path>]` | `checks.gate.pause` (app, acts) | none | 0 1 2 3 4 |

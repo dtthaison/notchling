@@ -190,6 +190,7 @@ pub fn run(args: &[String]) -> i32 {
     ) {
         return refused.report(json);
     }
+    crate::disk::note_write_job(args, &cwd, &folders.home, &layout.data_dir);
     let raw_depth = std::env::var(DEPTH_VARIABLE).ok();
     if let Ok(deeper) = notchling_engine::delegate::options::enter_depth(raw_depth.as_deref()) {
         std::env::set_var(DEPTH_VARIABLE, deeper.to_string());

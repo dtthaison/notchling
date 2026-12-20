@@ -66,6 +66,8 @@ log_choice! {
         GithubPollMinutes = "githubPollMinutes",
         DiskMinFreeForWriteGb = "diskMinFreeForWriteGb",
         DiskWarnFreeGb = "diskWarnFreeGb",
+        DiskPauseFreeGb = "diskPauseFreeGb",
+        CargoJobsAtOnce = "cargoJobsAtOnce",
         ShowInDock = "showInDock",
         SearchShortcut = "searchShortcut",
         ClusterFailover = "clusterFailover",

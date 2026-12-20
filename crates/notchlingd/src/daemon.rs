@@ -406,11 +406,14 @@ pub fn run(
     room.set(handle.clone());
     wired.start();
     if let Some(probe) = options.disk.clone() {
-        Arc::new(crate::disk::watch::DiskWatch::new(
-            layout.data_dir.clone(),
-            probe,
-            wired.inbox.clone(),
-        ))
+        Arc::new(
+            crate::disk::watch::DiskWatch::new(layout.data_dir.clone(), probe, wired.inbox.clone())
+                .with_cleaner(crate::disk::cleaner_for(&layout.data_dir, &wired.consent))
+                .with_pause(crate::disk::pause::Pause::new(
+                    layout.data_dir.clone(),
+                    Arc::new(crate::disk::pause::SystemJobs::new(layout.data_dir.clone())),
+                )),
+        )
         .spawn(Arc::new(wall_ms));
     }
     eprintln!(

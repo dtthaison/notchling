@@ -62,6 +62,7 @@ fn only_a_run_whose_failures_all_timed_out_can_be_skipped_when_busy() {
     assert!(!only_timed_out(&failed("error: x")));
     assert!(!only_timed_out(&run(Verdict::Timeout, Vec::new())));
     assert_eq!(PassReason::MachineBusy.as_str(), "machine_busy");
+    assert_eq!(PassReason::Queued.as_str(), "queued");
 }
 
 #[test]
