@@ -101,5 +101,5 @@ fn is_claude_id(row_id: &str) -> bool {
 }
 
 pub fn takes_command_list(tool: &str) -> bool {
-    matches!(tool, "claude" | "agy")
+    matches!(tool, "claude" | "agy" | "codex")
 }

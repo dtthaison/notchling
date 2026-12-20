@@ -103,3 +103,16 @@ fn every_rule_set_asks_for_assumptions_and_narrow_changes() {
         assert!(rules.contains("list each assumption in the handoff"));
     }
 }
+
+#[test]
+fn the_project_checks_are_named_in_the_prompt_only_when_there_are_some() {
+    assert_eq!(with_checks("go", &[]), "go");
+    let commands = vec!["cargo fmt".to_string(), "cargo test".to_string()];
+    let text = with_checks("go", &commands);
+    assert!(text.starts_with("go\n\n"));
+    assert!(
+        text.ends_with(&notchling_locale::delegate::run_these_checks(
+            "cargo fmt, cargo test"
+        ))
+    );
+}

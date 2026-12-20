@@ -59,6 +59,119 @@ fn sent(rig: &Rig) -> Vec<String> {
         .collect()
 }
 
+fn set_profile(rig: &Rig, pairs: &[(&str, Value)]) {
+    let file = rig.deps.settings_file().unwrap();
+    let mut store = crate::settings::Settings::open(&file).unwrap();
+    for (key, value) in pairs {
+        store.set(key, value.clone()).unwrap();
+    }
+}
+
+fn failing(what: &str) -> Option<Ended> {
+    Some(Ended::Failed(format!("Checks failed: {what}")))
+}
+
+#[test]
+fn a_failing_check_goes_back_to_the_same_builder_and_a_green_rerun_ends_the_job_green() {
+    let (rig, asks) = with_review(
+        vec![failing("tests failed: 2 failed"), Some(Ended::Green)],
+        1,
+    );
+    let ran = delegate(
+        &rig,
+        &["codex", "--write", "--json", "--", "fix", "it"],
+        None,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let v: Value = serde_json::from_str(ran.out.trim()).unwrap();
+    assert!(v.get("code").is_none(), "{v}");
+    assert_eq!(v["review"]["rounds"], 1);
+    assert_eq!(v["review"]["log"][0]["kind"], "checks");
+    let sent = sent(&rig);
+    assert_eq!(sent.len(), 2);
+    assert!(sent[1].contains("019e-s1"), "{}", sent[1]);
+    assert!(
+        sent[1].contains("Checks failed: tests failed: 2 failed"),
+        "{}",
+        sent[1]
+    );
+    assert_eq!(asks.lock().unwrap()[1].since.as_deref(), Some("tree1"));
+}
+
+#[test]
+fn after_the_rounds_a_stronger_model_from_the_cost_profile_takes_over_once() {
+    let (rig, asks) = with_review(
+        vec![
+            changes("one"),
+            changes("two"),
+            changes("three"),
+            changes("four"),
+            Some(Ended::Green),
+        ],
+        4,
+    );
+    set_profile(&rig, &[("costPicks", json!("fix.codex=gpt-6-terra xhigh"))]);
+    let ran = delegate(
+        &rig,
+        &[
+            "codex",
+            "--write",
+            "--model",
+            "gpt-6-astra",
+            "--json",
+            "--",
+            "fix",
+            "it",
+        ],
+        None,
+    );
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let v: Value = serde_json::from_str(ran.out.trim()).unwrap();
+    assert!(v.get("code").is_none(), "{v}");
+    assert_eq!(v["review"]["escalatedTo"], "gpt-6-terra");
+    assert_eq!(v["review"]["needsPerson"], false);
+    assert_eq!(v["review"]["log"][3]["kind"], "escalation");
+    let sent = sent(&rig);
+    assert_eq!(sent.len(), 5);
+    assert!(sent[4].contains("gpt-6-terra"), "{}", sent[4]);
+    assert!(sent[4].contains("four"), "{}", sent[4]);
+    assert_eq!(asks.lock().unwrap().len(), 5);
+}
+
+#[test]
+fn a_stronger_model_that_fails_too_leaves_the_job_checks_failed_for_a_person() {
+    let (rig, _) = with_review(
+        vec![
+            changes("one"),
+            changes("two"),
+            changes("three"),
+            changes("four"),
+            changes("five"),
+        ],
+        4,
+    );
+    set_profile(&rig, &[("costPicks", json!("fix.codex=gpt-6-terra xhigh"))]);
+    let ran = delegate(
+        &rig,
+        &[
+            "codex",
+            "--write",
+            "--model",
+            "gpt-6-astra",
+            "--json",
+            "--",
+            "fix",
+            "it",
+        ],
+        None,
+    );
+    let v: Value = serde_json::from_str(ran.out.trim()).unwrap();
+    assert_eq!(v["code"], "checks_failed");
+    assert_eq!(v["review"]["needsPerson"], true);
+    assert_eq!(v["review"]["escalatedTo"], "gpt-6-terra");
+    assert_eq!(v["review"]["findings"], "five");
+}
+
 #[test]
 fn with_no_rounds_the_findings_are_kept_in_the_result_and_the_json() {
     let (rig, asks) = with_review(vec![changes("- a.rs:3 misses a test")], 0);
@@ -127,6 +240,7 @@ fn three_rounds_of_changes_end_checks_failed_with_the_next_step() {
         ],
         3,
     );
+    set_profile(&rig, &[("costCodex", json!(false))]);
     let ran = delegate(&rig, &["codex", "--write", "--", "fix", "it"], None);
     assert_eq!(ran.code, 0, "{}", ran.err);
     assert_eq!(asks.lock().unwrap().len(), 4);

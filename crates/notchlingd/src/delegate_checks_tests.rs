@@ -121,6 +121,40 @@ fn no_daemon_or_a_refused_set_is_reported_as_skipped() {
 }
 
 #[test]
+fn the_gate_asks_the_checks_for_the_fix_since_the_last_review_and_not_by_the_author() {
+    let root = std::env::temp_dir().join("gate-args-app");
+    let ask = GateAsk {
+        since: Some("0123abcd".into()),
+        not_by: Some("claude-opus-5-5".into()),
+    };
+    let args = gate_args(&root, &ask);
+    assert_eq!(args["since"], "0123abcd");
+    assert_eq!(args["notBy"], "claude-opus-5-5");
+    assert_eq!(args["set"], FULL_SET);
+    let first = gate_args(&root, &GateAsk::default());
+    assert!(first.get("since").is_none());
+    assert!(first.get("notBy").is_none());
+}
+
+#[test]
+fn a_check_step_sees_the_review_scope_only_in_a_safe_form() {
+    use crate::checks_sets::{review_env, REVIEW_NOT_BY_ENV, REVIEW_SINCE_ENV};
+    let args = json!({"since": "0123abcd", "notBy": "gpt-6.3-astra"});
+    assert_eq!(
+        review_env(&args, REVIEW_SINCE_ENV).as_deref(),
+        Some("0123abcd")
+    );
+    assert_eq!(
+        review_env(&args, REVIEW_NOT_BY_ENV).as_deref(),
+        Some("gpt-6.3-astra")
+    );
+    let odd = json!({"since": "HEAD; rm -rf", "notBy": "a b"});
+    assert_eq!(review_env(&odd, REVIEW_SINCE_ENV), None);
+    assert_eq!(review_env(&odd, REVIEW_NOT_BY_ENV), None);
+    assert_eq!(review_env(&json!({}), REVIEW_SINCE_ENV), None);
+}
+
+#[test]
 fn a_verbatim_drive_path_is_made_plain_for_git_and_approvals() {
     let drive = PathBuf::from(r"C:\").join("work").join("app");
     let verbatim = PathBuf::from(format!(r"\\?\{}", drive.display()));
