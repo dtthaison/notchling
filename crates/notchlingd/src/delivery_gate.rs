@@ -55,11 +55,13 @@ impl GateSweep {
             Err(error) => return Pass::failed(&project, at, error),
         };
         let mut memo = lock(&self.memos).remove(&project).unwrap_or_default();
+        let policy = self.train.gate_policy(repo, &config);
         let pass = gates::sweep(
             self.gates.as_ref(),
             repo,
             &config,
             text.as_deref(),
+            &policy,
             &mut memo,
             at,
         );
@@ -99,7 +101,7 @@ fn row(pass: &Pass) -> Value {
         .map(|r| {
             json!({
                 "pr": r.pr, "head": r.head, "tier": r.tier,
-                "posted": r.posted, "reason": r.reason,
+                "posted": r.posted, "merges": r.merges, "reason": r.reason,
             })
         })
         .collect();

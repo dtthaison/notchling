@@ -12,6 +12,8 @@ fn config() -> Config {
     let mut c = Config::defaults();
     c.approvers = vec!["maint".into()];
     c.reviewer_app = Some("notchling-delivery[bot]".into());
+    c.delivery_app_id = Some("4242".into());
+    c.delivery_app_key = Some("notchling-agents".into());
     c.phase = 1;
     c.checks.pr = vec!["guard".into(), "rust-affected".into()];
     c

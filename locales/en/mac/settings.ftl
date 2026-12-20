@@ -2298,3 +2298,15 @@ settings-autonomy-shadow-would-merge = would merge
 
 # What the evidence check would have done with a pull request. $because lists the missing evidence.
 settings-autonomy-shadow-would-not = would not, because: { $because }
+
+# Title of the delivery-gate check while a pull request waits for evidence or a person. { $tier } is T0, T1 or T2.
+settings-gate-waiting-title = { $tier }: waiting for evidence
+
+# Summary of the delivery-gate check while a pull request waits. { $tier } is T0, T1 or T2, { $main } the short commit of main it was judged at, { $why } the missing conditions in one line.
+settings-gate-waiting-summary = { $tier } at { $main }: not merging on evidence yet. Missing: { $why } Posted by the Notchling daemon; it never approves or merges.
+
+# One missing condition for the delivery-gate check: the project's Autonomy level is Ask, so a person decides.
+settings-gate-level-ask = Autonomy for this project is Ask.
+
+# One missing condition for the delivery-gate check: the pull request's file list was too long to read in full.
+settings-gate-file-list-cut = The file list was cut, so it is judged at the highest tier.

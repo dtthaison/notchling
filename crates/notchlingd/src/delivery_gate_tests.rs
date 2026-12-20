@@ -175,6 +175,59 @@ fn with_the_switch_on_each_open_head_gets_one_gate_and_the_next_pass_skips_it() 
     assert_eq!(row["postedNow"], 0);
 }
 
+fn with_app(text: &str) -> String {
+    let mut value: Value = serde_json::from_str(text).expect("json");
+    value["deliveryAppId"] = json!("4242");
+    value["deliveryAppKey"] = json!("notchling-agents");
+    value.to_string()
+}
+
+#[test]
+fn a_t0_change_is_never_posted_as_success_without_evidence() {
+    let s = setup("gate-never-success", "docs/a.md");
+    s.rig.train.switch().set(true);
+    s.sweep.sweep(0);
+    let posts = s.gates.with(|g| g.posts.clone());
+    assert_eq!(posts.len(), 2);
+    assert!(posts.iter().all(|p| !p.merge));
+    let reply = status(&s, json!({}));
+    assert_eq!(reply["projects"][0]["prs"][0]["merges"], false);
+}
+
+#[test]
+fn the_gate_is_pinned_only_while_the_project_names_its_app_id() {
+    let s = setup("gate-pin", "docs/a.md");
+    s.rig.train.switch().set(true);
+    let repo = Repo::parse("octo/hello").expect("repo");
+    s.sweep.pass(&repo);
+    assert!(!s.rig.train.gate_pinned("octo/hello"));
+    *s.rig.source.config.lock().expect("lock") = Some(with_app(&config_text_at(3, 1)));
+    s.sweep.pass(&repo);
+    assert!(s.rig.train.gate_pinned("octo/hello"));
+    let (config, _) = s.rig.train.config_text(&repo).expect("config");
+    let policy = s.rig.train.gate_policy(&repo, &config);
+    assert!(policy.conditions.gate_pinned);
+    assert!(!policy.conditions.merge_switch_on);
+    assert!(!policy.conditions.shadow_compared);
+    *s.rig.source.config.lock().expect("lock") = Some(config_text_at(3, 1));
+    s.sweep.pass(&repo);
+    assert!(!s.rig.train.gate_pinned("octo/hello"));
+}
+
+#[test]
+fn the_merge_switch_shows_in_the_policy_and_phase_one_stays_at_ask() {
+    let s = setup("gate-policy", "docs/a.md");
+    let repo = Repo::parse("octo/hello").expect("repo");
+    s.rig.train.merge_switch("octo/hello").set(true);
+    let (config, _) = s.rig.train.config_text(&repo).expect("config");
+    let policy = s.rig.train.gate_policy(&repo, &config);
+    assert!(policy.conditions.merge_switch_on);
+    assert_eq!(
+        policy.level,
+        notchling_engine::delivery::autonomy::Level::Ask
+    );
+}
+
 #[test]
 fn a_floor_path_is_posted_as_t2() {
     let s = setup("gate-t2", ".github/workflows/x.yml");

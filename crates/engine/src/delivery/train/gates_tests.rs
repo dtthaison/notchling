@@ -1,8 +1,11 @@
 use super::gates::{
-    sweep, Changes, GatePost, GatePull, Gates, Memo, Open, Pass, Seen, Standings, MAX_POSTS,
+    sweep, Changes, GatePost, GatePull, Gates, Memo, Open, Pass, Policy, Seen, Standings,
+    MAX_POSTS, RECHECK_SECS,
 };
 use super::host::HostError;
+use crate::delivery::autonomy::{Conditions, Level};
 use crate::delivery::config::Config;
+use crate::delivery::evidence::Facts;
 use crate::delivery::model::FileChange;
 use crate::delivery::tier::Tier;
 use crate::github::Repo;
@@ -22,6 +25,7 @@ struct World {
     changes_calls: u32,
     open_down: bool,
     post_down: bool,
+    facts: Option<Facts>,
 }
 
 struct Fake {
@@ -86,14 +90,32 @@ impl Gates for Fake {
         })
     }
 
+    fn facts(&self, _: &Repo, _: &GatePull, main: &str, changes: &Changes) -> Facts {
+        self.with(|w| {
+            w.facts.clone().map_or_else(
+                || {
+                    let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
+                    crate::delivery::evidence::wired(&paths)
+                },
+                |facts| Facts {
+                    main: Some(main.to_string()),
+                    ci_main: Some(main.to_string()),
+                    ..facts
+                },
+            )
+        })
+    }
+
     fn post(&self, _: &Repo, post: &GatePost) -> Result<(), HostError> {
         self.with(|w| {
             if w.post_down {
                 return Err(HostError::Refused("the App cannot write checks".into()));
             }
             w.posts.push(post.clone());
-            w.seen
-                .insert(post.number, Seen::Posted(post.tier.name().into()));
+            if post.merge {
+                w.seen
+                    .insert(post.number, Seen::Posted(post.tier.name().into()));
+            }
             Ok(())
         })
     }
@@ -150,7 +172,194 @@ fn repo() -> Repo {
 }
 
 fn run(fake: &Fake, memo: &mut Memo, phase: u8) -> Pass {
-    sweep(fake, &repo(), &config(phase), None, memo, AT)
+    sweep(
+        fake,
+        &repo(),
+        &config(phase),
+        None,
+        &Policy::default(),
+        memo,
+        AT,
+    )
+}
+
+fn met() -> Conditions {
+    Conditions {
+        gate_pinned: true,
+        merge_switch_on: true,
+        shadow_compared: true,
+    }
+}
+
+fn full_facts() -> Facts {
+    Facts {
+        ci_green: true,
+        author_model: Some("opus".into()),
+        reviewer_model: Some("gemini".into()),
+        reviewer_approved: true,
+        repro_checked: true,
+        smoke_on_m1: true,
+        queued: true,
+        auto_revert: true,
+        ..Facts::default()
+    }
+}
+
+fn judge_with(fake: &Fake, policy: Policy, phase: u8, at: u64, memo: &mut Memo) -> Pass {
+    sweep(fake, &repo(), &config(phase), None, &policy, memo, at)
+}
+
+fn at_tiered(conditions: Conditions) -> Policy {
+    Policy {
+        level: Level::Tiered,
+        conditions,
+    }
+}
+
+fn first_post(fake: &Fake) -> GatePost {
+    fake.with(|w| w.posts[0].clone())
+}
+
+#[test]
+fn a_t0_path_change_with_the_merge_switch_off_is_waiting_never_success() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| {
+        w.files.insert(1, docs(2));
+        w.facts = Some(full_facts());
+    });
+    let mut off = met();
+    off.merge_switch_on = false;
+    let pass = judge_with(&fake, at_tiered(off), 3, AT, &mut Memo::default());
+    let post = first_post(&fake);
+    assert_eq!(post.tier, Tier::T0);
+    assert!(!post.merge);
+    assert!(post.summary.contains("The merge switch is off."));
+    assert!(!pass.rows[0].merges);
+}
+
+#[test]
+fn every_missing_condition_keeps_a_t0_change_from_success_and_is_named() {
+    for (index, text) in [
+        "not pinned to your GitHub App",
+        "The merge switch is off.",
+        "shadow week has not been compared",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let fake = Fake::new(vec![pull(1, &head(1))]);
+        fake.with(|w| {
+            w.files.insert(1, docs(2));
+            w.facts = Some(full_facts());
+        });
+        let mut conditions = met();
+        match index {
+            0 => conditions.gate_pinned = false,
+            1 => conditions.merge_switch_on = false,
+            _ => conditions.shadow_compared = false,
+        }
+        judge_with(&fake, at_tiered(conditions), 3, AT, &mut Memo::default());
+        let post = first_post(&fake);
+        assert!(!post.merge, "{text}");
+        assert!(post.summary.contains(text), "{text}: {}", post.summary);
+    }
+}
+
+#[test]
+fn missing_evidence_waits_and_names_each_item_without_failing() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| w.files.insert(1, docs(2)));
+    judge_with(&fake, at_tiered(met()), 3, AT, &mut Memo::default());
+    let post = first_post(&fake);
+    assert!(!post.merge);
+    assert!(post.summary.contains("Missing:"));
+    assert!(post.summary.contains("never approves or merges"));
+}
+
+#[test]
+fn the_ask_level_and_a_phase_below_three_wait_even_with_full_evidence() {
+    for (level, phase, text) in [
+        (Level::Ask, 3, "Autonomy for this project is Ask."),
+        (Level::Tiered, 1, "below phase 3"),
+    ] {
+        let fake = Fake::new(vec![pull(1, &head(1))]);
+        fake.with(|w| {
+            w.files.insert(1, docs(2));
+            w.facts = Some(full_facts());
+        });
+        let policy = Policy {
+            level,
+            conditions: met(),
+        };
+        judge_with(&fake, policy, phase, AT, &mut Memo::default());
+        let post = first_post(&fake);
+        assert!(!post.merge);
+        assert!(post.summary.contains(text), "{}", post.summary);
+    }
+}
+
+#[test]
+fn a_t2_change_waits_for_a_person_at_every_level() {
+    for level in [Level::Tiered, Level::Full] {
+        let fake = Fake::new(vec![pull(1, &head(1))]);
+        fake.with(|w| {
+            w.files.insert(
+                1,
+                Changes {
+                    commits: 1,
+                    files: vec![change(".github/workflows/x.yml", 3)],
+                    cut: false,
+                },
+            );
+            w.facts = Some(full_facts());
+        });
+        let policy = Policy {
+            level,
+            conditions: met(),
+        };
+        judge_with(&fake, policy, 3, AT, &mut Memo::default());
+        let post = first_post(&fake);
+        assert_eq!(post.tier, Tier::T2);
+        assert!(!post.merge);
+        assert!(post.summary.contains("T2 changes always wait for a person."));
+    }
+}
+
+#[test]
+fn success_needs_the_verdict_the_level_all_conditions_and_the_full_evidence() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| {
+        w.files.insert(1, docs(2));
+        w.facts = Some(full_facts());
+    });
+    let pass = judge_with(&fake, at_tiered(met()), 3, AT, &mut Memo::default());
+    let post = first_post(&fake);
+    assert!(post.merge);
+    assert!(post.summary.starts_with("T0"));
+    assert!(pass.rows[0].merges);
+}
+
+#[test]
+fn a_waiting_gate_is_not_posted_again_until_something_changes() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    let mut memo = Memo::default();
+    judge_with(&fake, at_tiered(met()), 3, AT, &mut memo);
+    let again = judge_with(&fake, at_tiered(met()), 3, AT + 5, &mut memo);
+    assert_eq!(again.rows[0].reason, "already_posted");
+    let later = judge_with(
+        &fake,
+        at_tiered(met()),
+        3,
+        AT + RECHECK_SECS + 1,
+        &mut memo,
+    );
+    assert_eq!(later.rows[0].reason, "waiting_for_evidence");
+    assert_eq!(fake.with(|w| w.posts.len()), 1);
+    let mut off = met();
+    off.merge_switch_on = false;
+    let changed = judge_with(&fake, at_tiered(off), 3, AT + 2 * RECHECK_SECS + 2, &mut memo);
+    assert_eq!(changed.rows[0].reason, "posted_now");
+    assert_eq!(fake.with(|w| w.posts.len()), 2);
 }
 
 #[test]
