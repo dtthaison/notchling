@@ -202,7 +202,7 @@
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/notchlingd/src/shells_watch.rs",
+   "path": "crates/notchlingd/src/shells/watch.rs",
    "text": "let _ = handle.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },

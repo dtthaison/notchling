@@ -323,5 +323,5 @@ impl OpGroup for ShellsOps {
 }
 
 #[cfg(test)]
-#[path = "shells_ops_tests.rs"]
+#[path = "ops_tests.rs"]
 mod tests;

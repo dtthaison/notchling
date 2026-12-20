@@ -172,9 +172,9 @@ mod settings_modules;
 pub use settings_modules::*;
 pub mod setup_cards;
 pub mod shell_jobs;
-pub mod shells_cli;
-pub mod shells_ops;
-pub mod shells_watch;
+#[path = "shells/modules.rs"]
+mod shells_modules;
+pub use shells_modules::*;
 pub mod signals;
 pub mod skill_accounts;
 pub mod skill_cluster;

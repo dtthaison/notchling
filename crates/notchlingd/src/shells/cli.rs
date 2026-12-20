@@ -172,5 +172,5 @@ pub fn stop_reply(id: &str, reply: &Value) -> Result<String, Failure> {
 }
 
 #[cfg(test)]
-#[path = "shells_cli_tests.rs"]
+#[path = "cli_tests.rs"]
 mod tests;

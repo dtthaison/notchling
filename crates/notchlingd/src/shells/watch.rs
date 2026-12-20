@@ -400,5 +400,5 @@ impl ShellsWatch {
 }
 
 #[cfg(test)]
-#[path = "shells_watch_tests.rs"]
+#[path = "watch_tests.rs"]
 mod tests;
