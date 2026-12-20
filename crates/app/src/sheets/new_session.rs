@@ -2,6 +2,8 @@ use notchling_locale as t;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use notchling_engine::contract::chrome::adapter as chrome_adapter;
+use notchling_engine::contract::Tool as ContractTool;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 
 use crate::accounts::menu::{Place, Target};
@@ -80,6 +82,7 @@ pub enum Plan {
         account: String,
         switch: bool,
         folder: String,
+        chrome: Option<bool>,
     },
 }
 
@@ -110,6 +113,7 @@ pub struct NewSession {
     pub target: RunTarget,
     pub chrome: bool,
     pub chrome_default: bool,
+    pub chrome_defaults: Vec<(String, bool)>,
     pub agent: AgentOptions,
 }
 
@@ -309,6 +313,7 @@ impl NewSession {
             target: RunTarget::default(),
             chrome: false,
             chrome_default: false,
+            chrome_defaults: Vec::new(),
             agent: AgentOptions::default(),
         }
     }
@@ -319,14 +324,52 @@ impl NewSession {
         self
     }
 
+    pub fn with_chrome_defaults(mut self, defaults: Vec<(String, bool)>) -> NewSession {
+        self.chrome_defaults = defaults;
+        self.chrome = self.tool_default();
+        self
+    }
+
+    fn chrome_tool(&self) -> Option<ContractTool> {
+        match self
+            .account
+            .and_then(|i| self.accounts.get(i))
+            .map(|a| &a.pick)?
+        {
+            Pick::Claude(_) | Pick::ClaudeSaved(_) => Some(ContractTool::Claude),
+            Pick::Tool { provider, .. } => ContractTool::parse(provider),
+            Pick::Agent { .. } => None,
+        }
+    }
+
+    fn tool_default(&self) -> bool {
+        match self.chrome_tool() {
+            Some(ContractTool::Claude) | None => self.chrome_default,
+            Some(tool) => self
+                .chrome_defaults
+                .iter()
+                .find(|(name, _)| name == tool.name())
+                .is_some_and(|(_, on)| *on),
+        }
+    }
+
     pub fn chrome_offered(&self) -> bool {
         !self.on_worker()
-            && matches!(
-                self.account
-                    .and_then(|i| self.accounts.get(i))
-                    .map(|a| &a.pick),
-                Some(Pick::Claude(_) | Pick::ClaudeSaved(_))
-            )
+            && self
+                .chrome_tool()
+                .and_then(chrome_adapter)
+                .is_some_and(|a| a.supported())
+    }
+
+    fn draft_chrome(&self) -> Option<bool> {
+        if !self.chrome_offered() {
+            return None;
+        }
+        match (self.chrome, self.tool_default()) {
+            (true, _) => Some(true),
+            (false, true) => Some(false),
+            (false, false) => None,
+        }
     }
 
     pub fn toggle_chrome(&mut self) {
@@ -350,7 +393,11 @@ impl NewSession {
             return;
         }
         if i < self.accounts.len() {
+            let before = self.chrome_tool();
             self.account = Some(i);
+            if before != self.chrome_tool() {
+                self.chrome = self.tool_default();
+            }
             if !self.on_worker() {
                 self.target.remote = Remote::of_section(self.accounts[i].section);
             }
@@ -462,6 +509,7 @@ impl NewSession {
                 account,
                 switch,
                 folder: folder.to_owned(),
+                chrome: self.draft_chrome(),
             },
         };
         self.stage = Stage::Starting;
@@ -794,6 +842,7 @@ mod tests {
                 account: "id-off@x.com".into(),
                 switch: true,
                 folder: "/h/w".into(),
+                chrome: None,
             })
         );
         assert!(s.busy());

@@ -3,9 +3,25 @@ use serde_json::{json, Value};
 use super::Tool;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Apply {
+    Restart,
+    NextTurn,
+}
+
+impl Apply {
+    pub const fn word(self) -> &'static str {
+        match self {
+            Apply::Restart => "restart",
+            Apply::NextTurn => "next_turn",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Adapter {
     pub tool: Tool,
     pub setting: Option<&'static str>,
+    pub apply: Apply,
     pub how: &'static str,
 }
 
@@ -39,6 +55,7 @@ pub fn status(read_bool: &dyn Fn(&str) -> Option<bool>) -> Value {
                 "supported": a.supported(),
                 "on": on,
                 "setting": a.setting,
+                "applies": a.apply.word(),
                 "how": a.how,
             })
         })

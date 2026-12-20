@@ -43,7 +43,7 @@ fn codex_draft_keeps_its_own_chat_state_after_reload(cx: &mut TestAppContext) {
             assert_eq!(account.text, "me@example.com");
 
             view.reload_now(cx);
-            view.open_draft(CODEX, folder, cx);
+            view.open_draft(CODEX, folder, None, cx);
             let session = view.selected_session().unwrap();
             assert!(is_draft(&session.agent.id));
             session.agent.id.clone()

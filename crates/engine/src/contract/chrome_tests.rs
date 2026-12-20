@@ -37,3 +37,12 @@ fn the_adapter_for_a_tool_is_found_by_tool() {
     assert!(adapter(Tool::Codex).is_some_and(Adapter::supported));
     assert!(adapter(Tool::Antigravity).is_some_and(|a| !a.supported()));
 }
+
+#[test]
+fn the_status_says_when_a_change_applies() {
+    let report = status(&|_| None);
+    let tools = report["tools"].as_array().expect("tools");
+    let find = |name: &str| tools.iter().find(|t| t["tool"] == name).expect(name);
+    assert_eq!(find("claude")["applies"], json!("restart"));
+    assert_eq!(find("codex")["applies"], json!("next_turn"));
+}

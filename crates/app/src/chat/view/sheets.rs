@@ -269,13 +269,25 @@ impl ChatView {
         let home = self.root.home.to_string_lossy().into_owned();
         let snapshot = self.accounts.snapshot();
         let choices = accounts(&targets(&snapshot), &agents, &snapshot.providers.providers);
-        let chrome = self.root.fixture.is_none()
-            && notchling_engine::settings::Settings::open(
-                &self.root.data_dir.join("settings.json"),
-            )
-            .ok()
-            .and_then(|store| store.get_bool("claudeUseChrome"))
-            .unwrap_or(false);
+        let settings = (self.root.fixture.is_none())
+            .then(|| {
+                notchling_engine::settings::Settings::open(
+                    &self.root.data_dir.join("settings.json"),
+                )
+                .ok()
+            })
+            .flatten();
+        let chrome_default = |tool: notchling_engine::contract::Tool| {
+            notchling_engine::contract::chrome::adapter(tool)
+                .and_then(|a| a.setting)
+                .and_then(|key| settings.as_ref().and_then(|s| s.get_bool(key)))
+                .unwrap_or(false)
+        };
+        let chrome = chrome_default(notchling_engine::contract::Tool::Claude);
+        let chrome_defaults: Vec<(String, bool)> = notchling_engine::contract::Tool::PROVIDERS
+            .into_iter()
+            .map(|tool| (tool.name().to_owned(), chrome_default(tool)))
+            .collect();
         let (default_endpoint, default_mode) = if self.root.fixture.is_none() {
             let store = notchling_engine::settings::Settings::open(
                 &self.root.data_dir.join("settings.json"),
@@ -302,6 +314,7 @@ impl ChatView {
         let model = NewSession::new(choices, folders(&[], &agents), &home)
             .with_run_on(RunOn::from_cluster(&self.cluster.snapshot()))
             .with_chrome(chrome)
+            .with_chrome_defaults(chrome_defaults)
             .with_agent(&snapshot.endpoints, &defaults, agent_home)
             .with_pick(pick.as_ref());
         let acts = self.acts(cx);
@@ -311,7 +324,7 @@ impl ChatView {
         });
         let entity = cx.new(|cx| NewSessionView::new(model, acts, handle, cx));
         cx.subscribe(&entity, |this, _, e: &StartDraft, cx| {
-            this.open_draft(&e.provider, &e.folder, cx)
+            this.open_draft(&e.provider, &e.folder, e.chrome, cx)
         })
         .detach();
         cx.subscribe(&entity, |this, _, e: &StartedJob, cx| {
@@ -377,11 +390,20 @@ impl ChatView {
         self.wake_pending_drafts(wait, cx);
     }
 
-    pub(super) fn open_draft(&mut self, provider: &str, folder: &str, cx: &mut Context<Self>) {
+    pub(super) fn open_draft(
+        &mut self,
+        provider: &str,
+        folder: &str,
+        chrome: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(draft) = draft_session(provider, folder, super::now_ms()) else {
             return;
         };
         let id = draft.agent.id.clone();
+        if let Some(on) = chrome {
+            self.tools.chrome.insert(id.clone(), on);
+        }
         self.new_drafts.push(draft.clone());
         self.sessions.insert(0, draft);
         self.select(&id, cx);

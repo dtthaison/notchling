@@ -47,7 +47,7 @@ fn request(text: &str, session: Option<&str>) -> Request {
         session: session.map(String::from),
         folder: "/work".into(),
         pick: Pick::default(),
-        chrome: false,
+        chrome: None,
     }
 }
 
@@ -89,7 +89,7 @@ fn a_new_session_started_with_chrome_keeps_it_for_its_next_turn() {
     let (runs, spawner, sink) = setup();
     spawner.push(FakeRun::ok(&[STARTED, DONE]));
     let mut first = request("hi", None);
-    first.chrome = true;
+    first.chrome = Some(true);
     runs.send(first).expect("sends");
     sink.wait_for(2);
     idle(&runs);

@@ -3,7 +3,8 @@ use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget, NodeRef};
 use serde_json::{json, Value};
 
 use super::chrome::{
-    command, offered, parse, Act, Applied, Sheet, State, Status, Task, NOTE_MS, POLL_MS,
+    applies_next_turn, command, next_turn_note, offered, parse, Act, Applied, Sheet, State, Status,
+    Task, NOTE_MS, POLL_MS,
 };
 use super::data::{Session, Tool};
 use crate::acting::{ops, Request};
@@ -51,11 +52,11 @@ fn status(task: Value, on: Option<bool>) -> Status {
 }
 
 #[test]
-fn the_menu_item_is_only_for_claude_code_sessions_on_this_mac() {
+fn the_menu_item_is_only_for_tools_with_a_chrome_adapter_on_this_mac() {
     let job = || agent(AgentTarget::Job("j1".into()));
     assert!(offered(&session(Tool::Claude, job())));
-    assert!(!offered(&session(Tool::Codex, job())));
     assert!(!offered(&session(Tool::Antigravity, job())));
+    assert!(!offered(&session(Tool::Notchling, job())));
     assert!(!offered(&session(
         Tool::Claude,
         agent(AgentTarget::Process(42))
@@ -73,6 +74,39 @@ fn the_menu_item_is_only_for_claude_code_sessions_on_this_mac() {
         online: true,
     });
     assert!(!offered(&session(Tool::Claude, remote)));
+}
+
+#[test]
+fn a_codex_session_is_offered_chrome_unless_it_is_a_draft_or_on_another_machine() {
+    let row = |id: &str| {
+        let mut a = agent(AgentTarget::Process(0));
+        a.id = id.into();
+        a
+    };
+    let codex = session(Tool::Codex, row("codex:abc"));
+    assert!(offered(&codex));
+    assert!(applies_next_turn(&codex));
+    assert!(!applies_next_turn(&session(
+        Tool::Claude,
+        agent(AgentTarget::Job("j1".into()))
+    )));
+    assert!(!offered(&session(Tool::Codex, row("codex-new:u1"))));
+    let mut remote = row("codex:abc");
+    remote.node = Some(NodeRef {
+        id: "n1".into(),
+        name: "worker".into(),
+        online: true,
+    });
+    assert!(!offered(&session(Tool::Codex, remote)));
+}
+
+#[test]
+fn the_next_turn_request_names_the_codex_op_and_the_note_says_when() {
+    let request = Request::chrome_next_turn("codex:abc", true);
+    assert_eq!(request.op, ops::CODEX_CHROME);
+    assert_eq!(request.args, json!({"id": "codex:abc", "on": true}));
+    assert_ne!(next_turn_note(true), next_turn_note(false));
+    assert!(next_turn_note(true).contains("next turn"));
 }
 
 #[test]

@@ -145,7 +145,7 @@ impl CodexOps {
             session: Some(session.to_string()),
             folder,
             pick,
-            chrome: false,
+            chrome: None,
         };
         match self.runs.send_if_idle(request) {
             Ok(_) => Ok(()),

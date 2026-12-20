@@ -1,10 +1,11 @@
-use crate::contract::chrome::Adapter;
+use crate::contract::chrome::{Adapter, Apply};
 use crate::contract::Tool;
 
 pub const fn adapter() -> Adapter {
     Adapter {
         tool: Tool::Antigravity,
         setting: None,
-        how: "not supported: agy takes no MCP server for one session",
+        apply: Apply::Restart,
+        how: "not supported: agy has no flag for an MCP server on one session; agy mcp add writes its settings for every session",
     }
 }

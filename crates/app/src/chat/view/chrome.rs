@@ -84,10 +84,48 @@ impl ChatView {
             cx.notify();
             return;
         }
+        if self
+            .chrome_session(id)
+            .is_some_and(|s| chrome::applies_next_turn(&s))
+        {
+            self.chrome_next_turn(id, on, cx);
+            return;
+        }
         self.use_chrome.begin(id, on, super::now_ms());
         self.use_chrome.last_poll_ms = super::now_ms();
         let row = id.to_owned();
         self.chrome_send(Request::chrome(id, on, force), row, Sent::Start, cx);
+        cx.notify();
+    }
+
+    fn chrome_next_turn(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        let actions = self.acts(cx).actions;
+        let request = Request::chrome_next_turn(id, on);
+        let row = id.to_owned();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { actions.send(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                match result {
+                    Ok(_) => {
+                        view.use_chrome.on.insert(row.clone(), on);
+                        view.use_chrome.notes.insert(
+                            row,
+                            (
+                                chrome::next_turn_note(on).to_owned(),
+                                super::now_ms() + chrome::NOTE_MS,
+                            ),
+                        );
+                    }
+                    Err(message) => view.tools.error = Some(message),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
         cx.notify();
     }
 

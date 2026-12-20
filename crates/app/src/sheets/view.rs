@@ -33,6 +33,7 @@ pub struct Dismiss;
 pub struct StartDraft {
     pub provider: String,
     pub folder: String,
+    pub chrome: Option<bool>,
 }
 
 pub struct StartedJob {
@@ -340,12 +341,17 @@ impl NewSessionView {
                 account,
                 switch,
                 folder,
+                chrome,
             }) => {
                 if switch {
-                    self.switch_then_draft(provider, account, confirm, folder, cx);
+                    self.switch_then_draft(provider, account, confirm, folder, chrome, cx);
                 } else {
                     self.model.stage = Stage::Started;
-                    cx.emit(StartDraft { provider, folder });
+                    cx.emit(StartDraft {
+                        provider,
+                        folder,
+                        chrome,
+                    });
                     cx.emit(Dismiss);
                 }
             }
@@ -394,6 +400,7 @@ impl NewSessionView {
         account: String,
         confirm: bool,
         folder: String,
+        chrome: Option<bool>,
         cx: &mut Context<Self>,
     ) {
         let Some(handle) = self.accounts.clone() else {
@@ -413,7 +420,11 @@ impl NewSessionView {
                 .await;
             this.update(cx, |view, cx| {
                 if view.model.switched(switched) {
-                    cx.emit(StartDraft { provider, folder });
+                    cx.emit(StartDraft {
+                        provider,
+                        folder,
+                        chrome,
+                    });
                     cx.emit(Dismiss);
                 }
                 cx.notify();

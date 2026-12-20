@@ -1,5 +1,6 @@
 pub mod children;
 pub mod chrome;
+pub mod chrome_store;
 pub mod commands;
 pub mod events;
 pub mod fake;

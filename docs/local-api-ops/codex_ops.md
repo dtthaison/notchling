@@ -1,6 +1,6 @@
 ## `codex_ops.rs`
 
-Milestone 5's Codex ops (E6a): `codex.send`, `codex.stop` and `codex.delete` over the engine's
+Milestone 5's Codex ops (E6a): `codex.send`, `codex.stop`, `codex.delete` and `codex.chrome` over the engine's
 [`CodexRuns`]. App tier, recorded by the server like every app-tier op, and refused with
 [`ACTING_OFF`] while the `acting` switch is off: every one of them starts `codex` or sends it a
 signal.
@@ -9,6 +9,7 @@ signal.
 | --- | --- | --- |
 | `codex.send` | `{id \| draft_folder, text, model?, effort?, draft?}` | with `id` (an existing session): `{"id": "codex:<session>", "session", "state": "queued", "waiting": <position>, "outboxId"}` at once, the message saved in the Outbox; with `draft_folder` (a new session): `{"id": "codex:<session>", "session", "state": "started"}`, or `{"state": "starting", "draft"}` for a session Codex hasn't named within 4.5 s |
 | `codex.stop` | `{id}` | `{"stopped": bool}`: SIGINT to the running turn; false when none runs |
+| `codex.chrome` | `{id, on}` | `{"id": "codex:<session>", "on": bool, "applies": "next_turn"}`: Chrome on or off for that session from its next turn (the turn's `codex exec` gets, or leaves out, the Chrome DevTools MCP server); the choice is saved in `<data>/daemon/codex-chrome.json`, survives a daemon restart and beats the `codexUseChrome` setting for that session. `codex.send` takes the same choice as `chrome: bool` for a new session. `session.browse` reaches it for a Codex session, on a card; Antigravity has no adapter (`bad_request`, reason `not_yet`) |
 | `codex.delete` | `{id}` | `{"deleted": true}`: stops the turn, drops what waits, runs `codex delete --force`; `{"deleted": false, "state": "deleting"}` when that takes over 4.5 s |
 
 `codex.send {id}` saves the message in the Outbox like `session.send` and answers at once. The session's postman starts the turn when the session is idle (`Waits for the current turn` otherwise, in order) and counts the message Sent only when the process was started with the prompt; one cut after it started, by acting going off, is `unsure` ("May already be in"), and one that could not start waits. Its options (`model`, `effort`) are checked again when it is delivered. A draft's first message and `draft_folder` still start the session directly and are not an Outbox row; later messages are. `codex.send` is refused with `forbidden` while `acting` is off, as before; messages already saved wait.
