@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-pub const BUILT_IN: &str = include_str!("../../../perf-budgets.toml");
+pub const BUILT_IN: &str = include_str!("../../../../perf-budgets.toml");
 pub const MB: f64 = 1_000_000.0;
 pub const START_WINDOW_SECS: u64 = 3600;
 

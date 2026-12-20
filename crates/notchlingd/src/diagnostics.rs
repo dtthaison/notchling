@@ -5,17 +5,17 @@ use procs::{helper_name, Probe, Proc};
 use serde_json::{json, Value};
 use std::path::Path;
 
-#[path = "diagnostics_budgets.rs"]
+#[path = "diagnostics/budgets.rs"]
 pub mod budgets;
-#[path = "diagnostics_cli.rs"]
+#[path = "diagnostics/cli.rs"]
 pub mod cli;
-#[path = "diagnostics_procs.rs"]
+#[path = "diagnostics/procs.rs"]
 pub mod procs;
-#[path = "diagnostics_ops.rs"]
+#[path = "diagnostics/ops.rs"]
 pub mod serve;
 
 #[cfg(test)]
-#[path = "diagnostics_tests.rs"]
+#[path = "diagnostics/tests.rs"]
 mod tests;
 
 pub const CACHES: [&str; 5] = [
