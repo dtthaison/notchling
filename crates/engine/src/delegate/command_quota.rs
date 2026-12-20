@@ -440,6 +440,9 @@ fn other_tool(
     if !clean || deps.stop.load(Ordering::SeqCst) || Instant::now() >= deadline {
         return None;
     }
+    if !options.write && options.out.is_some() {
+        return None;
+    }
     let role = if options.write { "code" } else { "review" };
     let roles = Roles::load(deps.catalog_file.as_deref());
     let found = role_models::find(role, &roles, deps);

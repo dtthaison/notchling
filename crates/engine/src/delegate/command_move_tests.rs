@@ -63,3 +63,13 @@ fn a_role_with_only_the_stalled_tool_has_nowhere_to_move() {
     let deadline = Instant::now() + Duration::from_secs(60);
     assert!(other_tool(&writing(&rig, Tool::Agy), &rig.deps, deadline, true).is_none());
 }
+
+#[test]
+fn a_job_that_is_neither_a_write_nor_a_review_restarts_on_another_account_only() {
+    let rig = stocked();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut options = writing(&rig, Tool::Agy);
+    options.write = false;
+    options.out = Some("/tmp/out".into());
+    assert!(other_tool(&options, &rig.deps, deadline, true).is_none());
+}
