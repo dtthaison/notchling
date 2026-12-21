@@ -13,7 +13,7 @@ use notchling_engine::control::{
     Command, LaunchError, LaunchOutput, Launcher, NoSupervisors, PtyScript, Supervisors,
 };
 use notchling_engine::reply::exec::{
-    execute_clearing, Clearing, Failure, Outcome, Pty, QueueLog, ScreenCheck, TranscriptLog,
+    execute_suggesting, Clearing, Failure, Outcome, Pty, QueueLog, ScreenCheck, TranscriptLog,
 };
 use notchling_engine::reply::plan::{self, Expected, Plan, PlanError};
 use notchling_engine::reply::question::{PendingQuestion, QuestionItem};
@@ -620,7 +620,15 @@ impl ActingOps {
             None => base,
         };
         let mut pty = pty;
-        let played = execute_clearing(plan, pty.as_mut(), check, log, &mut trail, &clearing);
+        let played = execute_suggesting(
+            plan,
+            pty.as_mut(),
+            check,
+            log,
+            &mut trail,
+            &clearing,
+            agent.suggested_reply.as_deref(),
+        );
         if let (Err(failure), Some(expect), Some(file)) = (&played, keep, &self.screen_file) {
             if failure.is_permission_refusal() {
                 let head = [

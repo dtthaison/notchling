@@ -637,6 +637,49 @@ pub fn read_shaded(
     })
 }
 
+fn faint_text(held: &[String], rows: &[Vec<Shade>]) -> bool {
+    if held.len() != rows.len() || !marked(held) {
+        return false;
+    }
+    let mut faint = 0;
+    for (n, (row, shades)) in held.iter().zip(rows).enumerate() {
+        for (i, c) in row.chars().enumerate() {
+            if c.is_whitespace() || is_dropped(c) || (n == 0 && i == 0) {
+                continue;
+            }
+            match shades.get(i) {
+                Some(Shade::Faint) => faint += 1,
+                Some(Shade::Cursor) => {}
+                _ => return false,
+            }
+        }
+    }
+    faint > 0
+}
+
+pub fn read_suggested(
+    lines: &[String],
+    cursor: Option<(usize, usize)>,
+    shades: &[Vec<Shade>],
+    suggestion: Option<&str>,
+) -> Option<Input> {
+    let input = read_shaded(lines, cursor, shades)?;
+    let Some(suggestion) = suggestion.filter(|_| !input.empty) else {
+        return Some(input);
+    };
+    let (top, bottom) = span(lines)?;
+    let home = cursor.is_some_and(|(row, col)| row == top + 1 && col <= HOME_COL);
+    let faint = faint_text(&input.held, shades_of(shades, top, bottom));
+    if (home || faint) && input.fill(suggestion) == Fill::Whole {
+        let held = input.held[0].chars().take(1).filter(|c| MARKS.contains(c));
+        return Some(Input {
+            held: vec![held.collect()],
+            empty: true,
+        });
+    }
+    Some(input)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
