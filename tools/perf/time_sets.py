@@ -31,17 +31,24 @@ def plan(config, kind):
     return lane
 
 
+def signal_group(pid, sig):
+    try:
+        os.killpg(pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def run_step(run, limit):
     process = subprocess.Popen(run, stdout=sys.stderr, stderr=sys.stderr, start_new_session=True)
     try:
         return process.wait(timeout=limit)
     except subprocess.TimeoutExpired:
+        signal_group(process.pid, signal.SIGTERM)
         try:
-            os.killpg(process.pid, signal.SIGTERM)
-            time.sleep(2)
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
             pass
+        signal_group(process.pid, signal.SIGKILL)
         process.wait()
         return TIMEOUT_STATUS
 
