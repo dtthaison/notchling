@@ -323,3 +323,57 @@ fn a_configured_folder_in_library_caches_is_granted_but_a_file_is_not() {
     configure(&dir, &file.display().to_string());
     assert!(writable(&s, &["cargo", "test"], &p, &env).is_empty());
 }
+
+#[test]
+fn a_program_missing_from_the_path_is_one_that_could_not_run() {
+    let dir = temp("missing");
+    let s = set(
+        "fast",
+        &["PATH", "HOME"],
+        &[("fmt", &["nl-no-such-tool-567", "--check"])],
+    );
+    let env = env_of(&dir, &[]);
+    let done = run_step(&s, 0, &plan(&dir, true), &[], Duration::from_secs(5), &env);
+    assert_eq!(done.verdict, Verdict::Error, "{done:?}");
+    assert_eq!(done.exit, None);
+    assert!(done.output.starts_with("couldn't run:"), "{done:?}");
+    assert!(done.output.contains("nl-no-such-tool-567"), "{done:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tool_in_the_cargo_bin_folder_is_found_though_the_daemon_path_lacks_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp("cargo-bin");
+    let bin = dir.join("home/.cargo/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let tool = bin.join("nl-fake-cargo-567");
+    std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let s = set(
+        "fast",
+        &["PATH", "HOME"],
+        &[("fmt", &["nl-fake-cargo-567"])],
+    );
+    let env = env_of(&dir, &[]);
+    let done = run_step(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(10),
+        &env,
+    );
+    assert_eq!(done.verdict, Verdict::Pass, "{done:?}");
+    let argv = vec!["nl-fake-cargo-567".to_string()];
+    let cmd = command(&s, &argv, &plan(&dir, true), &[], &env);
+    let path = cmd
+        .get_envs()
+        .find(|(k, _)| *k == "PATH")
+        .and_then(|(_, v)| v)
+        .and_then(|v| v.to_str())
+        .unwrap_or_default()
+        .to_string();
+    assert!(path.contains(&bin.display().to_string()), "{path}");
+    assert!(path.starts_with("/usr/bin:/bin"), "{path}");
+}

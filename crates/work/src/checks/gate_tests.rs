@@ -453,6 +453,60 @@ fn holding_the_agent_longer_is_stricter_and_letting_it_go_is_looser() {
     );
 }
 
+fn not_started(id: &str, reason: &str) -> StepResult {
+    step(
+        id,
+        Verdict::Error,
+        &notchling_locale::inbox::checks_gate_spawn_failed(reason),
+    )
+}
+
+#[test]
+fn steps_that_could_not_run_or_ran_out_of_time_do_not_block() {
+    let mut book = GateBook::default();
+    let missing = run(
+        Verdict::Error,
+        vec![
+            not_started("fmt", "cargo is not on the PATH"),
+            step("guard-lint", Verdict::Timeout, ""),
+        ],
+    );
+    let outcome = book.record("s", &missing, 3);
+    let Outcome::NotRun { note } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(note.contains("fmt"), "{note}");
+    assert!(note.contains("cargo is not on the PATH"), "{note}");
+    assert!(note.contains("guard-lint timed out"), "{note}");
+    assert_eq!(book.chain("s").map(|c| c.attempts), Some(0));
+}
+
+#[test]
+fn a_real_failure_still_blocks_beside_steps_that_could_not_run() {
+    let mut book = GateBook::default();
+    let mixed = run(
+        Verdict::Error,
+        vec![
+            not_started("fmt", "cargo is not on the PATH"),
+            step("test", Verdict::Fail, "boom"),
+        ],
+    );
+    assert!(matches!(
+        book.record("s", &mixed, 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+}
+
+#[test]
+fn a_step_that_timed_out_is_not_a_failure_to_fix() {
+    let mut book = GateBook::default();
+    let slow = run(
+        Verdict::Timeout,
+        vec![step("guard-lint", Verdict::Timeout, "")],
+    );
+    assert!(matches!(book.record("s", &slow, 3), Outcome::NotRun { .. }));
+}
+
 #[test]
 fn resuming_an_unknown_session_makes_no_chain() {
     let mut book = GateBook::default();

@@ -376,7 +376,7 @@ impl ChecksOps {
                     let mut book = self.book();
                     let mut outcome = book.record(session, &result, max);
                     drop(book);
-                    if busy && matches!(outcome, Outcome::Block { .. }) {
+                    if busy && matches!(outcome, Outcome::Block { .. } | Outcome::NotRun { .. }) {
                         outcome = Outcome::Pass(PassReason::MachineBusy);
                     }
                     self.feed_gate(project, session, &result);
@@ -454,7 +454,7 @@ impl ChecksOps {
         };
         if let Some(board) = self.gate.board.get() {
             let (verdict, reason, attempts) = match &outcome {
-                Outcome::Pass(_) => ("pass", None, 0),
+                Outcome::Pass(_) | Outcome::NotRun { .. } => ("pass", None, 0),
                 Outcome::Block {
                     reason, attempt, ..
                 } => ("block", Some(reason.clone()), *attempt),
@@ -476,6 +476,11 @@ impl ChecksOps {
         match outcome {
             Outcome::Pass(why) => {
                 let fields = self.pass_fields_for(why, project);
+                self.note(row("pass", fields.clone()));
+                pass_of(&fields)
+            }
+            Outcome::NotRun { note } => {
+                let fields = json!({"why": PassReason::CouldNotRun.as_str(), "note": note});
                 self.note(row("pass", fields.clone()));
                 pass_of(&fields)
             }

@@ -9,6 +9,7 @@ use super::config::{real_program, secret_env_name, writes_ok, ResolvedSet};
 pub const OUTPUT_TAIL: usize = 64 * 1024;
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const POLL: Duration = Duration::from_millis(20);
+const SYSTEM_PATH: &str = "/usr/bin:/bin";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -315,6 +316,79 @@ fn home_of(plan: &RunPlan, env: &dyn Fn(&str) -> Option<String>) -> Option<PathB
     std::fs::canonicalize(home).ok()
 }
 
+fn toolchain_bins(home: &Path) -> Vec<PathBuf> {
+    let mut bins: Vec<PathBuf> = std::fs::read_dir(home.join(".rustup/toolchains"))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|e| e.path().join("bin"))
+                .filter(|p| p.is_dir())
+                .collect()
+        })
+        .unwrap_or_default();
+    bins.sort();
+    bins
+}
+
+pub fn tool_path(env: &dyn Fn(&str) -> Option<String>, home: Option<&Path>) -> String {
+    let mut dirs: Vec<String> = Vec::new();
+    let mut add = |dir: String| {
+        if !dir.is_empty() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+    for dir in env("PATH").unwrap_or_default().split(':') {
+        add(dir.to_string());
+    }
+    if let Some(home) = home {
+        add(home.join(".cargo/bin").display().to_string());
+        for bin in toolchain_bins(home) {
+            add(bin.display().to_string());
+        }
+    }
+    for dir in SYSTEM_PATH.split(':') {
+        add(dir.to_string());
+    }
+    dirs.join(":")
+}
+
+fn runnable(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
+    }
+}
+
+fn missing_program(argv: &[String], path: &str, project: &Path) -> Option<String> {
+    let program = argv.get(real_program(argv).ok()?)?;
+    if program.contains('/') {
+        let at = project.join(program);
+        return (!runnable(&at)).then(|| format!("{program} is not there"));
+    }
+    let found = path
+        .split(':')
+        .filter(|dir| !dir.is_empty())
+        .any(|dir| runnable(&Path::new(dir).join(program)));
+    (!found).then(|| format!("{program} is not on the PATH"))
+}
+
+fn path_of(cmd: &Command) -> String {
+    cmd.get_envs()
+        .find(|(key, _)| *key == "PATH")
+        .and_then(|(_, value)| value)
+        .and_then(|value| value.to_str())
+        .unwrap_or(SYSTEM_PATH)
+        .to_string()
+}
+
 pub fn command(
     set: &ResolvedSet,
     argv: &[String],
@@ -379,6 +453,9 @@ pub fn command(
             cmd.env("RUSTUP_HOME", Path::new(&home).join(".rustup"));
             cmd.env("PATH", format!("{home}/.cargo/bin:/usr/bin:/bin"));
         }
+    }
+    if !is_repro(&set.name) {
+        cmd.env("PATH", tool_path(env, home_of(plan, env).as_deref()));
     }
     cmd.env("TMPDIR", &temp);
     cmd.current_dir(&project);
@@ -466,6 +543,14 @@ pub fn run_step_until(
         return done(Verdict::Error, None, String::new(), false);
     };
     let mut cmd = command(set, &step.run, plan, writes, env);
+    if let Some(why) = missing_program(&step.run, &path_of(&cmd), &plan.project) {
+        return done(
+            Verdict::Error,
+            None,
+            notchling_locale::inbox::checks_gate_spawn_failed(&why),
+            false,
+        );
+    }
     cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
     #[cfg(unix)]
     {
