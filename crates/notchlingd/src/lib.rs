@@ -318,6 +318,7 @@ pub fn run(command: Command) -> i32 {
         Command::WhatsNew { args } => whats_new_cli::run(&args, &mut std::io::stdout()),
         Command::Disk { args } => disk::cli::run(&args),
         Command::Diagnostics(args) => diagnostics::cli::run(&args),
+        Command::Perf(args) => diagnostics::perf_cli::run(&args),
         Command::Cost { args } => cost_setup_cli::dispatch(&args),
         Command::Secrets { args } => vault_cli::secrets(&args),
         Command::Secret { args } => vault_cli::secret(&args),

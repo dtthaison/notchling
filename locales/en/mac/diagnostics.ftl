@@ -48,3 +48,18 @@ diagnostics-budgets-bad = The budgets can't be used: { $why }
 
 # Reason in the line above: the app age decides which of the two app memory budgets applies, and this is the other one.
 diagnostics-check-why-age = the other app memory budget applies at this age
+
+# Reason in the check lines above: the idle, soak or cold start run that measures it has not written a result for this budget.
+diagnostics-check-why-not-run = no run has measured it yet
+
+# Printed by notchling perf check when no idle and soak results exist yet.
+diagnostics-perf-none = No perf results yet: run tools/perf/soak.sh to measure idle, soak and cold start.
+
+# Line of notchling perf check: the soak run's memory stopped growing.
+diagnostics-perf-leveled = Soak: memory levels off.
+
+# Line of notchling perf check: the soak run's memory kept growing to the end.
+diagnostics-perf-growing = Soak: memory kept growing.
+
+# Printed by notchling perf check when the --results file can't be used. { $why } says what is wrong.
+diagnostics-perf-bad = The results can't be used: { $why }

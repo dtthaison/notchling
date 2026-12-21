@@ -13,12 +13,13 @@
     },
     "full": {
       "extends": "fast",
-      "budgetSeconds": 5400,
+      "budgetSeconds": 7200,
       "network": "loopback",
       "steps": [
         { "id": "clippy", "run": ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--offline", "--", "-D", "warnings"], "layer": "L2-static", "timeoutSeconds": 2400 },
         { "id": "tests", "run": ["cargo", "test", "--workspace", "--locked", "--offline"], "layer": "L3-tests", "timeoutSeconds": 3000 },
-        { "id": "python", "run": ["tools/test-python.sh"], "layer": "L3-tests", "timeoutSeconds": 600 }
+        { "id": "python", "run": ["tools/test-python.sh"], "layer": "L3-tests", "timeoutSeconds": 600 },
+        { "id": "perf-idle-soak", "run": ["tools/perf/gate.sh"], "layer": "L3-tests", "timeoutSeconds": 1800 }
       ]
     }
   },

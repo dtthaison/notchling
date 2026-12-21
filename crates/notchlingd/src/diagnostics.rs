@@ -9,11 +9,18 @@ use std::path::Path;
 pub mod budgets;
 #[path = "diagnostics/cli.rs"]
 pub mod cli;
+#[path = "diagnostics/perf.rs"]
+pub mod perf;
+#[path = "diagnostics/perf_cli.rs"]
+pub mod perf_cli;
 #[path = "diagnostics/procs.rs"]
 pub mod procs;
 #[path = "diagnostics/ops.rs"]
 pub mod serve;
 
+#[cfg(test)]
+#[path = "diagnostics/perf_tests.rs"]
+mod perf_tests;
 #[cfg(test)]
 #[path = "diagnostics/tests.rs"]
 mod tests;
@@ -136,6 +143,7 @@ fn why_words(code: &str) -> &'static str {
         "bench" => words::check_why_bench(),
         "no_app" => words::check_why_no_app(),
         "age" => words::check_why_age(),
+        "not_run" => words::check_why_not_run(),
         _ => words::check_why_unread(),
     }
 }

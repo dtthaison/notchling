@@ -35,6 +35,17 @@ pub const NATIVE_PROBE_ENV: &str = "NOTCHLING_RENDER_NATIVE_PROBE";
 
 pub(super) static FRAMES: AtomicU64 = AtomicU64::new(0);
 
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+static FIRST_FRAME_MS: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn first_frame_ms() -> Option<u64> {
+    match FIRST_FRAME_MS.load(Ordering::Relaxed) {
+        0 => None,
+        n => Some(n - 1),
+    }
+}
+
 pub(super) fn cpu_ms() -> f64 {
     #[repr(C)]
     struct TimeVal {
@@ -80,13 +91,18 @@ struct Root {
 
 impl Render for Root {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
-        FRAMES.fetch_add(1, Ordering::Relaxed);
+        if FRAMES.fetch_add(1, Ordering::Relaxed) == 0 {
+            if let Some(started) = STARTED.get() {
+                FIRST_FRAME_MS.store(started.elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+            }
+        }
         crate::chat::view::scroll_probe::draw_started();
         self.view.clone()
     }
 }
 
 pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
+    STARTED.get_or_init(std::time::Instant::now);
     crate::language::start_for_render();
     let Some(spec) = crate::views::spec(view) else {
         eprintln!("unknown view {view}");

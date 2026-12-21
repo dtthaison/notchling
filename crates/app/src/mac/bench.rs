@@ -8,7 +8,7 @@ use notchling_engine::transcript::tail::PARSED_BYTES;
 
 use super::bench_events::Injector;
 use super::bench_scroll::Scenario;
-use super::render::{cpu_ms, FRAMES};
+use super::render::{cpu_ms, first_frame_ms, FRAMES};
 use crate::chat::scroll_trace;
 use crate::chat::view::pane::{DETAILS_RENDERS, RENDERS, ROOT_RENDERS, ROWS, SIDEBAR_RENDERS};
 use crate::chat::view::{bench_point, scroll_probe, ChatView};
@@ -36,6 +36,7 @@ pub enum Mode {
     Menu,
     Panels,
     Sending,
+    Soak,
     Trace(Scenario),
 }
 
@@ -53,6 +54,7 @@ impl Mode {
             "menu" => Mode::Menu,
             "panels" => Mode::Panels,
             "sending" => Mode::Sending,
+            "soak" => Mode::Soak,
             _ => return Scenario::parse(name).map(Mode::Trace),
         })
     }
@@ -70,6 +72,7 @@ impl Mode {
             Mode::Menu => "menu",
             Mode::Panels => "panels",
             Mode::Sending => "sending",
+            Mode::Soak => "soak",
             Mode::Trace(scenario) => scenario.name(),
         }
     }
@@ -78,6 +81,7 @@ impl Mode {
         match self {
             Mode::Idle | Mode::ScrollFade | Mode::Sending => None,
             Mode::Scroll | Mode::Trace(_) => Some(60),
+            Mode::Soak => Some(SOAK_RATE),
             Mode::Hover | Mode::Select | Mode::Terminal | Mode::Panels => Some(30),
             Mode::Typing => Some(10),
             Mode::Reload => Some(2),
@@ -85,6 +89,10 @@ impl Mode {
         }
     }
 }
+
+pub const SOAK_SESSIONS: u64 = 50;
+pub const SOAK_ROUNDS: u64 = 100;
+const SOAK_RATE: u32 = 100;
 
 const MOUSE_STEP: f32 = 7.0;
 const WHEEL_STEP: f32 = 60.0;
@@ -165,6 +173,7 @@ fn step(mode: Mode, n: u64, target: &mut Target, cx: &mut AsyncApp) {
         Mode::Reload => target.chat(cx, |chat, cx| chat.bench_reload(cx)),
         Mode::Menu => target.chat(cx, |chat, cx| chat.bench_menu(cx)),
         Mode::Panels => target.chat(cx, |chat, cx| chat.bench_panels(n, cx)),
+        Mode::Soak => target.chat(cx, |chat, cx| chat.bench_soak(n, cx)),
     }
 }
 
@@ -303,6 +312,10 @@ pub async fn bench(seconds: f64, mode: Mode, mut target: Target, cx: &mut AsyncA
                     scenario.steps(),
                     until + Duration::from_secs_f64(seconds * 3.0),
                 )),
+                Mode::Soak => Some((
+                    SOAK_SESSIONS * SOAK_ROUNDS,
+                    until + Duration::from_secs_f64(seconds * 3.0),
+                )),
                 _ => None,
             };
             let mut n = 0;
@@ -368,6 +381,7 @@ pub async fn bench(seconds: f64, mode: Mode, mut target: Target, cx: &mut AsyncA
         "forced": forced,
         "at_end": at_end,
         "native_rings": super::native_spin::probe().len(),
+        "first_frame_ms": first_frame_ms(),
     });
     if let Some(scroll) = scroll {
         json["scroll"] = scroll;
@@ -394,6 +408,7 @@ mod tests {
             Mode::Reload,
             Mode::Menu,
             Mode::Sending,
+            Mode::Soak,
         ]
         .into_iter()
         .chain(Scenario::ALL.map(Mode::Trace));
