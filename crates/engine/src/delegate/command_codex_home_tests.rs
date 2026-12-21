@@ -340,7 +340,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
         let (out, _) = run(&rig);
         assert_eq!(
             out["warnings"],
-            json!([notchling_locale::delegate::codex_session_not_copied()])
+            json!([crate::words::delegate::codex_session_not_copied()])
         );
         assert!(fs::read(&shared).unwrap() == b"other turns");
         let dir = rig.root.join("quota/codex-delegates/second");

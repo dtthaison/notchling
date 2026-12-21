@@ -41,6 +41,7 @@ pub mod tool_profile;
 pub mod tools;
 pub mod transcript;
 pub mod trust;
+pub mod words;
 
 #[cfg(test)]
 mod display_tests;

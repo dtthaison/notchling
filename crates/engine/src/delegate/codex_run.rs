@@ -9,7 +9,7 @@ use crate::tools::codex::plan::{
     WORKSPACE_WRITE,
 };
 use crate::tools::codex::process::{Next, Stream, ToolProcess};
-use notchling_locale::delegate as words;
+use crate::words::delegate as words;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};

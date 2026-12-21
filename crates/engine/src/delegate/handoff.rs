@@ -72,7 +72,7 @@ pub fn with_checks(prompt: &str, commands: &[String]) -> String {
     }
     format!(
         "{prompt}\n\n{}",
-        notchling_locale::delegate::run_these_checks(&commands.join(", "))
+        crate::words::delegate::run_these_checks(&commands.join(", "))
     )
 }
 

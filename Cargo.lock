@@ -4492,6 +4492,7 @@ dependencies = [
  "kitoken",
  "libc",
  "memmap2",
+ "notchling-engine",
  "notchling-events",
  "notchling-locale",
  "notchling-platform",
@@ -4522,7 +4523,6 @@ dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
  "hmac",
- "notchling-locale",
  "serde_json",
  "sha2 0.10.9",
 ]

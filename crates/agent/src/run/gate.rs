@@ -3,7 +3,6 @@ use crate::permission::Prompter;
 use crate::provider::{Message, Role};
 use crate::transcript::Line;
 use notchling_engine::checks::gate_limits::RETRIES_RANGE;
-use notchling_engine::checks::turn_end::feedback_text;
 use notchling_engine::checks::turn_gate::{GateTool, TurnEnd, TurnGate, TurnVerdict};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -52,7 +51,7 @@ impl<'a> Session<'a> {
             return false;
         };
         *retries += 1;
-        let text = feedback_text(feedback);
+        let text = crate::words::gate_feedback(feedback);
         let id = format!("u{turn}-gate{retries}");
         self.log(Line::User {
             id: id.clone(),

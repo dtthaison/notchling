@@ -201,7 +201,7 @@ fn with_no_rounds_the_findings_are_kept_in_the_result_and_the_json() {
     let text = crate::delegate::outcome::plain_from_json(ran.out.trim()).unwrap();
     assert!(text.contains(&format!(
         "{}\n- a.rs:3 misses a test",
-        notchling_locale::delegate::review_findings_by("gemini-4-carbon")
+        crate::words::delegate::review_findings_by("gemini-4-carbon")
     )));
 }
 
@@ -248,7 +248,7 @@ fn three_rounds_of_changes_end_checks_failed_with_the_next_step() {
     assert!(ran.out.contains("Code: checks_failed"), "{}", ran.out);
     assert!(ran
         .out
-        .contains(&notchling_locale::delegate::review_exhausted("3")));
+        .contains(&crate::words::delegate::review_exhausted("3")));
     assert!(ran.out.contains("\nfour"), "{}", ran.out);
 }
 

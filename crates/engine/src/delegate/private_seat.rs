@@ -7,7 +7,7 @@ use super::super::quota::Out;
 use super::super::quota_switch::{seat_dir, try_gate, AccountQuota};
 use super::quota_run::Prepared;
 use crate::transcript::util::now_secs;
-use notchling_locale::delegate as words;
+use crate::words::delegate as words;
 use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::sync::atomic::Ordering;

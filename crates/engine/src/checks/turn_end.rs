@@ -175,8 +175,7 @@ pub fn codex_turn_tokens(rollout_tail: &str, from_file_start: bool) -> Option<u6
     Some(in_turn?.saturating_sub(start))
 }
 
-pub fn feedback_text(summary: &str) -> String {
-    let mut text = notchling_locale::inbox::checks_gate_feedback(summary);
+pub fn cap_feedback(mut text: String) -> String {
     if text.len() > MAX_FEEDBACK {
         let mut cut = MAX_FEEDBACK;
         while !text.is_char_boundary(cut) {

@@ -166,7 +166,7 @@ pub(super) fn run(
                     out,
                     deps.quota.as_ref().map_or_else(now_secs, |s| s.now()),
                 ),
-                None => notchling_locale::delegate::pool_none_has_room().into(),
+                None => crate::words::delegate::pool_none_has_room().into(),
             });
             outcome.code = Some("no_room".into());
             outcome
@@ -205,7 +205,7 @@ pub(super) fn run(
                             switch.unmoved(options.tool, &from, &model, deadline);
                         }
                         attempts.pop();
-                        skipped.push(notchling_locale::delegate::seat_unavailable(id));
+                        skipped.push(crate::words::delegate::seat_unavailable(id));
                         retried_on = None;
                     }
                     resumed &= restart.is_some();
@@ -279,7 +279,7 @@ pub(super) fn run(
                 Retry::Unclean => {
                     outcome
                         .warnings
-                        .push(notchling_locale::delegate::stalled_not_retried(
+                        .push(crate::words::delegate::stalled_not_retried(
                             account_id.as_deref().unwrap_or("-"),
                             &(quiet.as_secs() / 60).to_string(),
                         ));
@@ -325,7 +325,7 @@ pub(super) fn run(
             Progress::Switched { .. } | Progress::NoRoom { .. }
         ) {
             if let Some(id) = &account_id {
-                let why = notchling_locale::delegate::seat_full(id);
+                let why = crate::words::delegate::seat_full(id);
                 if !skipped.contains(&why) {
                     skipped.push(why);
                 }
@@ -391,7 +391,7 @@ pub(super) fn run(
             outcome.code = Some("no_room".into());
             for id in all {
                 if !tried.contains(&id) {
-                    skipped.push(notchling_locale::delegate::seat_unavailable(&id));
+                    skipped.push(crate::words::delegate::seat_unavailable(&id));
                     tried.push(id);
                 }
             }
@@ -411,17 +411,13 @@ pub(super) fn run(
             outcome
                 .warnings
                 .push(match (&outcome.retried_on, moved_to) {
-                    (_, Some(tool)) => notchling_locale::delegate::stalled_moved_tool(
-                        first,
-                        &minutes,
-                        tool.title(),
-                    ),
+                    (_, Some(tool)) => {
+                        crate::words::delegate::stalled_moved_tool(first, &minutes, tool.title())
+                    }
                     (Some(next), None) => {
-                        notchling_locale::delegate::stalled_retried(first, &minutes, next)
+                        crate::words::delegate::stalled_retried(first, &minutes, next)
                     }
-                    (None, None) => {
-                        notchling_locale::delegate::stalled_retry_failed(first, &minutes)
-                    }
+                    (None, None) => crate::words::delegate::stalled_retry_failed(first, &minutes),
                 });
             if outcome.quiet_secs.is_none() {
                 outcome.quiet_secs = Some(quiet.as_secs());

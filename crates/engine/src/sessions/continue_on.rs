@@ -180,7 +180,7 @@ pub fn handoff(gist: &Gist) -> String {
         text.push_str(head(prompt, PROMPT_CHARS));
         text.push_str("\n\n");
     }
-    text.push_str(notchling_locale::delegate::continue_handoff());
+    text.push_str(crate::words::delegate::continue_handoff());
     if let Some(said) = gist
         .last_reply
         .as_deref()
@@ -188,7 +188,7 @@ pub fn handoff(gist: &Gist) -> String {
         .filter(|s| !s.is_empty())
     {
         text.push_str("\n\n");
-        text.push_str(&notchling_locale::delegate::continue_said(tail(
+        text.push_str(&crate::words::delegate::continue_said(tail(
             said, SAID_CHARS,
         )));
     }

@@ -74,13 +74,13 @@ impl PoolAccount {
             && model.to_ascii_lowercase().starts_with("gemini")
             && self.gemini_jobs >= GEMINI_JOBS
         {
-            return Some(notchling_locale::delegate::pool_capped_gemini(
+            return Some(crate::words::delegate::pool_capped_gemini(
                 &self.label,
                 &self.gemini_jobs.to_string(),
             ));
         }
         if self.jobs >= 1 && used.is_some_and(|used| used >= BUSY_AT) {
-            return Some(notchling_locale::delegate::pool_capped_busy(
+            return Some(crate::words::delegate::pool_capped_busy(
                 &self.label,
                 &format!("{}", used.unwrap_or_default().round() as i64),
                 &self.jobs.to_string(),
@@ -146,7 +146,7 @@ impl PoolAccount {
         if self.jobs == 0 {
             return text;
         }
-        notchling_locale::delegate::pool_reason_jobs(&text, &self.jobs.to_string())
+        crate::words::delegate::pool_reason_jobs(&text, &self.jobs.to_string())
     }
 
     fn limits_text(&self) -> String {
@@ -154,11 +154,11 @@ impl PoolAccount {
         let who = self.label.as_str();
         match (self.session, self.week) {
             (Some(s), Some(w)) => {
-                notchling_locale::delegate::pool_usage_both(who, &percent(s), &percent(w))
+                crate::words::delegate::pool_usage_both(who, &percent(s), &percent(w))
             }
-            (Some(s), None) => notchling_locale::delegate::pool_usage_session(who, &percent(s)),
-            (None, Some(w)) => notchling_locale::delegate::pool_usage_week(who, &percent(w)),
-            (None, None) => notchling_locale::delegate::pool_usage_unknown(who),
+            (Some(s), None) => crate::words::delegate::pool_usage_session(who, &percent(s)),
+            (None, Some(w)) => crate::words::delegate::pool_usage_week(who, &percent(w)),
+            (None, None) => crate::words::delegate::pool_usage_unknown(who),
         }
     }
 }
@@ -203,7 +203,7 @@ pub fn every_seat_out(tool: Tool, pool: &str, accounts: &[PoolAccount], now: f64
     }
     Some(Out {
         pool: pool.to_string(),
-        what: notchling_locale::delegate::pool_every_account_out().to_string(),
+        what: crate::words::delegate::pool_every_account_out().to_string(),
         resets_at: soonest,
     })
 }
@@ -305,7 +305,7 @@ pub fn rank(
     for (order, account) in accounts.iter().enumerate() {
         if account.off {
             off += 1;
-            skipped.push(notchling_locale::delegate::pool_off(&account.label));
+            skipped.push(crate::words::delegate::pool_off(&account.label));
             continue;
         }
         if !account.reachable || account.signed_out || (account.active && !base_room) {
@@ -391,11 +391,11 @@ pub fn settle(
                 Verdict::Out(Out {
                     pool: tool.title().to_string(),
                     what: if ranking.only_off {
-                        notchling_locale::delegate::pool_all_off().to_string()
+                        crate::words::delegate::pool_all_off().to_string()
                     } else if ranking.capped {
-                        notchling_locale::delegate::pool_all_busy().to_string()
+                        crate::words::delegate::pool_all_busy().to_string()
                     } else {
-                        notchling_locale::delegate::pool_none_has_room().to_string()
+                        crate::words::delegate::pool_none_has_room().to_string()
                     },
                     resets_at: ranking.next_reset,
                 }),

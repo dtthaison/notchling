@@ -32,4 +32,4 @@ libc.workspace = true
 
 [dev-dependencies]
 libc.workspace = true
-notchling-engine = { path = "../engine", features = ["testkit"] }
+notchling-engine = { path = "../engine", features = ["testkit", "test-words"] }

@@ -155,7 +155,7 @@ fn the_findings_go_back_to_the_builder_in_the_followup() {
     let mut fake = Fake::new(vec![changes("gpt-6.3-astra", "- b.rs:9 unwrap on None")]);
     fake.run(3, Some("opus"));
     let prompt = &fake.prompts[0];
-    assert!(prompt.starts_with(&notchling_locale::delegate::review_fix("1", "3")));
+    assert!(prompt.starts_with(&crate::words::delegate::review_fix("1", "3")));
     assert!(prompt.ends_with("- b.rs:9 unwrap on None"));
 }
 
@@ -207,7 +207,7 @@ fn a_review_by_the_model_that_wrote_the_code_is_never_sent_back_or_kept() {
     assert_eq!(
         looped.ended,
         Some(Ended::Skipped(
-            notchling_locale::delegate::review_by_author().into()
+            crate::words::delegate::review_by_author().into()
         ))
     );
 }
@@ -253,7 +253,7 @@ fn a_failing_check_goes_back_to_the_builder_like_a_finding() {
     let looped = fake.run(3, Some("opus"));
     assert_eq!(looped.ended, Some(Ended::Green));
     assert_eq!(fake.prompts.len(), 1);
-    assert!(fake.prompts[0].starts_with(&notchling_locale::delegate::checks_fix("1", "3")));
+    assert!(fake.prompts[0].starts_with(&crate::words::delegate::checks_fix("1", "3")));
     assert!(fake.prompts[0].ends_with("Checks failed: tests failed: 2 failed"));
     assert_eq!(looped.note.unwrap().rounds, 1);
 }
@@ -268,9 +268,9 @@ fn checks_and_findings_share_the_three_rounds() {
     ]);
     let looped = fake.run(3, Some("opus"));
     assert_eq!(fake.prompts.len(), 3);
-    assert!(fake.prompts[0].starts_with(&notchling_locale::delegate::checks_fix("1", "3")));
-    assert!(fake.prompts[1].starts_with(&notchling_locale::delegate::review_fix("2", "3")));
-    assert!(fake.prompts[2].starts_with(&notchling_locale::delegate::checks_fix("3", "3")));
+    assert!(fake.prompts[0].starts_with(&crate::words::delegate::checks_fix("1", "3")));
+    assert!(fake.prompts[1].starts_with(&crate::words::delegate::review_fix("2", "3")));
+    assert!(fake.prompts[2].starts_with(&crate::words::delegate::checks_fix("3", "3")));
     let note = looped.note.unwrap();
     assert_eq!(note.rounds, 3);
     assert!(note.exhausted);
@@ -398,11 +398,7 @@ fn a_clean_loop_never_escalates() {
 #[test]
 fn the_escalation_prompt_names_the_model_and_carries_what_is_left() {
     let prompt = escalate_prompt("claude-fable-5-2", "four");
-    assert!(
-        prompt.starts_with(&notchling_locale::delegate::review_escalate(
-            "claude-fable-5-2"
-        ))
-    );
+    assert!(prompt.starts_with(&crate::words::delegate::review_escalate("claude-fable-5-2")));
     assert!(prompt.ends_with("four"));
 }
 

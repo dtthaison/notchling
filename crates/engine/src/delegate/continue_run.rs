@@ -11,7 +11,7 @@ pub(super) fn resume(options: &Options, hit: &Outcome) -> Option<Options> {
     let session = hit.session.as_deref().filter(|s| !s.is_empty())?;
     let mut next = options.clone();
     next.session = Some(session.to_owned());
-    next.prompt = notchling_locale::delegate::continue_resume().to_owned();
+    next.prompt = crate::words::delegate::continue_resume().to_owned();
     Some(next)
 }
 
@@ -25,12 +25,12 @@ pub(super) fn restart(options: &Options, hit: &Outcome) -> Options {
 pub(super) fn restart_prompt(original: &str, said: &str) -> String {
     let mut prompt = format!(
         "{original}\n\n{}",
-        notchling_locale::delegate::continue_restart()
+        crate::words::delegate::continue_restart()
     );
     let said = tail(said.trim(), SAID_CHARS);
     if !said.is_empty() {
         prompt.push_str("\n\n");
-        prompt.push_str(&notchling_locale::delegate::continue_said(said));
+        prompt.push_str(&crate::words::delegate::continue_said(said));
     }
     prompt
 }

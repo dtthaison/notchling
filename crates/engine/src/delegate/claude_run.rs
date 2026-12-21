@@ -36,12 +36,7 @@ const MAX_ASKED: usize = 256;
 
 pub fn note_with_commands(commands: &[String], fast: &[String], from: Option<&str>) -> String {
     let from = from
-        .map(|file| {
-            format!(
-                " {}",
-                notchling_locale::delegate::builder_commands_from(file)
-            )
-        })
+        .map(|file| format!(" {}", crate::words::delegate::builder_commands_from(file)))
         .unwrap_or_default();
     format!(
         "Notchling note: you may read and edit files, and run only these commands: {}.{from} Any other command is refused; leave it to the caller. {}",

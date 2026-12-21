@@ -297,7 +297,7 @@ fn mark_continued(rows: &mut [Agent], moved: &[(String, String)]) {
     }
     for (old, new) in links.iter().enumerate() {
         if let Some(new) = new {
-            rows[old].detail = Some(notchling_locale::chat::continued_in(&rows[*new].name));
+            rows[old].detail = Some(crate::words::chat::continued_in(&rows[*new].name));
         }
     }
 }

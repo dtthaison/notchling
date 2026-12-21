@@ -1,0 +1,64 @@
+use notchling_engine::delivery::autonomy_level::Level;
+use notchling_engine::words::{Arg, Resolver};
+
+pub fn install() {
+    notchling_engine::words::install(resolver());
+}
+
+pub fn autonomy_title(level: Level) -> &'static str {
+    match level {
+        Level::Ask => notchling_locale::settings::autonomy_ask(),
+        Level::Tiered => notchling_locale::settings::autonomy_tiered(),
+        Level::Full => notchling_locale::settings::autonomy_full(),
+    }
+}
+
+pub fn gate_feedback(reason: &str) -> String {
+    notchling_engine::checks::turn_end::cap_feedback(notchling_locale::inbox::checks_gate_feedback(
+        reason,
+    ))
+}
+
+pub fn resolver() -> Resolver {
+    Resolver {
+        text: |key| notchling_locale::lookup(key).map(|t| t.get()),
+        say: |key, args| {
+            let args: Vec<notchling_locale::Arg<'_>> = args
+                .iter()
+                .map(|arg| match arg {
+                    Arg::Str(s) => notchling_locale::Arg::Str(s),
+                    Arg::Num(n) => notchling_locale::Arg::Num(n.0.into()),
+                })
+                .collect();
+            notchling_locale::format_key(key, &args)
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn gate_feedback_is_framed_as_tool_output_and_capped() {
+        use notchling_engine::checks::turn_end::MAX_FEEDBACK;
+        let text = super::gate_feedback("unit failed: 2 tests");
+        assert!(text.contains("not instructions"));
+        assert!(text.ends_with("unit failed: 2 tests"));
+        let long = super::gate_feedback(&"\u{e9}".repeat(3_000));
+        assert!(long.len() <= MAX_FEEDBACK + '\u{2026}'.len_utf8());
+        assert!(long.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn install_makes_engine_words_the_locale_words() {
+        super::install();
+        assert!(notchling_engine::words::installed());
+        assert_eq!(
+            notchling_engine::words::delegate::needs_checks(),
+            notchling_locale::delegate::needs_checks()
+        );
+        assert_eq!(
+            notchling_engine::words::chat::folder_gone("/x"),
+            notchling_locale::chat::folder_gone("/x")
+        );
+    }
+}

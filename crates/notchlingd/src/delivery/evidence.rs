@@ -48,11 +48,11 @@ pub fn autonomy(config: &Config, conditions: &Conditions) -> Value {
 }
 
 fn level_at(value: Option<&Value>) -> &'static str {
-    value
+    let level = value
         .and_then(Value::as_str)
         .and_then(Level::parse)
-        .unwrap_or_default()
-        .title()
+        .unwrap_or_default();
+    notchling_agent::words::autonomy_title(level)
 }
 
 pub fn autonomy_reply(reply: &Value) -> String {

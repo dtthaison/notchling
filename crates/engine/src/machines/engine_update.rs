@@ -6,7 +6,7 @@ use super::shell;
 use super::step::{FixOutcome, StepFix, StepId};
 use super::steps_node_mac::NOT_ANSWERING;
 use super::update_run::Progress;
-use notchling_locale as t;
+use crate::words as t;
 use std::collections::BTreeSet;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};

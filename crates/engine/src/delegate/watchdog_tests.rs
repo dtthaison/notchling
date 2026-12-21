@@ -383,7 +383,7 @@ fn a_stalled_outcome_names_the_code_and_how_long_it_was_quiet() {
     assert_eq!(o.quiet_secs, Some(725));
     assert_eq!(
         o.error.as_deref(),
-        Some(notchling_locale::delegate::stalled("12").as_str())
+        Some(crate::words::delegate::stalled("12").as_str())
     );
     assert_eq!(o.exit_code(), 1);
 }

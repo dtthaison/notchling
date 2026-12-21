@@ -30,13 +30,4 @@ impl Level {
             Level::Full => "full",
         }
     }
-
-    pub fn title(self) -> &'static str {
-        use notchling_locale::settings as words;
-        match self {
-            Level::Ask => words::autonomy_ask(),
-            Level::Tiered => words::autonomy_tiered(),
-            Level::Full => words::autonomy_full(),
-        }
-    }
 }

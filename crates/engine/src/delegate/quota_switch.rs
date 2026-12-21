@@ -131,7 +131,7 @@ pub trait QuotaSwitch: Send + Sync {
         _options: &super::options::Options,
         _deps: &mut super::deps::Deps,
     ) -> Result<AgyFinish, String> {
-        Err(notchling_locale::delegate::agy_not_prepared().to_string())
+        Err(crate::words::delegate::agy_not_prepared().to_string())
     }
 
     fn agy_reading(&self, _id: &str, _claim: &str, _left: std::time::Duration) {}
