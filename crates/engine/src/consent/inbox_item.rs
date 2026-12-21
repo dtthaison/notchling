@@ -296,7 +296,14 @@ fn autonomy_title(row: &Consent, who: &str) -> String {
         .and_then(Value::as_str)
         .and_then(crate::delivery::autonomy_level::Level::parse)
         .unwrap_or_default();
-    notchling_locale::consent::autonomy_title(who, project, level.title())
+    let level = match level {
+        crate::delivery::autonomy_level::Level::Ask => notchling_locale::settings::autonomy_ask(),
+        crate::delivery::autonomy_level::Level::Tiered => {
+            notchling_locale::settings::autonomy_tiered()
+        }
+        crate::delivery::autonomy_level::Level::Full => notchling_locale::settings::autonomy_full(),
+    };
+    notchling_locale::consent::autonomy_title(who, project, level)
 }
 
 fn github_title(row: &Consent, who: &str) -> String {

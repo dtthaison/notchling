@@ -10,7 +10,7 @@ use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 use serde_json::Value;
 
-use super::model::{description, effective_line, sources_line, AutonomyModel, Load};
+use super::model::{description, effective_line, sources_line, title, AutonomyModel, Load};
 use super::wire;
 use crate::accounts::view_rows::segmented_full;
 use crate::acting::Request;
@@ -144,7 +144,7 @@ impl AutonomyView {
     fn levels(&self, local: Level, a: Appearance, cx: &mut Context<Self>) -> Div {
         let options: Vec<(String, String)> = Level::ALL
             .iter()
-            .map(|l| (l.as_str().to_string(), l.title().to_string()))
+            .map(|l| (l.as_str().to_string(), title(*l).to_string()))
             .collect();
         let choose = segmented_full(
             "autonomy-level",
@@ -175,7 +175,7 @@ impl AutonomyView {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(label(level.title(), TypeRole::Label, ink, a))
+                    .child(label(title(level), TypeRole::Label, ink, a))
                     .child(label(description(level), TypeRole::Meta, Ink::TextFaint, a)),
             );
         }
