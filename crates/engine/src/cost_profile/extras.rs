@@ -1,4 +1,5 @@
 use super::model::{Imported, Profile, ReportLine};
+use super::render::VERSION_TAG;
 
 pub const EXTRAS_SOURCE: &str = "notchling-cost.md";
 
@@ -15,7 +16,46 @@ fn is_ours(line: &str) -> bool {
     STRUCTURE.iter().any(|s| line.starts_with(s)) || (line.starts_with('|') && line.ends_with('|'))
 }
 
+const TAG_PREFIX: &str = "<!-- notchling-cost v";
+const KEPT_HEADING: &str = "## Your own rules, kept from";
+
+fn is_older_version(text: &str) -> bool {
+    text.lines()
+        .find(|l| l.trim_start().starts_with(TAG_PREFIX))
+        .is_some_and(|l| {
+            !l.trim_start()
+                .trim_start_matches("<!--")
+                .trim_start()
+                .starts_with(VERSION_TAG)
+        })
+}
+
+fn under_the_kept_heading(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with(KEPT_HEADING) {
+            inside = true;
+            continue;
+        }
+        if inside && (trimmed.starts_with('#') || trimmed.starts_with("<!--")) {
+            inside = false;
+        }
+        if inside {
+            out.push(line.to_string());
+        }
+    }
+    out
+}
+
 pub fn extra_lines(text: &str, profile: &Profile, regenerated: &str) -> Vec<String> {
+    let older = is_older_version(text);
+    let own: Vec<String> = if older {
+        under_the_kept_heading(text)
+    } else {
+        text.lines().map(str::to_string).collect()
+    };
     let known: Vec<&str> = regenerated.lines().collect();
     let earlier: Vec<&str> = profile
         .imports
@@ -24,7 +64,7 @@ pub fn extra_lines(text: &str, profile: &Profile, regenerated: &str) -> Vec<Stri
         .filter(|l| !l.trim().is_empty())
         .collect();
     let mut out: Vec<String> = Vec::new();
-    for line in text.lines() {
+    for line in own.iter().map(String::as_str) {
         let blank = line.trim().is_empty();
         if !blank && (is_ours(line) || known.contains(&line) || earlier.contains(&line)) {
             continue;

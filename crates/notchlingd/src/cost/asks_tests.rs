@@ -442,8 +442,31 @@ fn keep_a_v1_rule(r: &Rig) -> PathBuf {
     let path = r.claude("rules/notchling-cost.md");
     let v1 = std::fs::read_to_string(&path)
         .unwrap()
-        .replace("notchling-cost v2", "notchling-cost v1");
-    std::fs::write(&path, format!("{v1}\n- Always say hello first.\n")).unwrap();
+        .replace("notchling-cost v2", "notchling-cost v1")
+        .lines()
+        .map(|l| {
+            if l.starts_with("| ") && !l.starts_with("| Role") {
+                let cells: Vec<&str> = l.split(" | ").take(2).collect();
+                format!(
+                    "{} | notchling-builder | opus | medium |",
+                    cells.join(" | ")
+                )
+            } else if l.starts_with("- After two failures") {
+                format!("{l}\n- Old v1 line: use opus for every build.")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    std::fs::write(
+        &path,
+        format!(
+            "{v1}\n## Your own rules, kept from notchling-cost.md\n\n- Always say hello first.\n"
+        ),
+    )
+    .unwrap();
     r.cost
         .call(
             &app_caller(),
@@ -483,7 +506,12 @@ fn restore_asks_on_a_card_naming_the_file_and_rewrites_a_kept_rule_file_on_yes()
     let now = std::fs::read_to_string(&path).unwrap();
     assert!(now.contains("notchling-cost v2"));
     assert!(!now.contains("notchling-cost v1"));
-    assert!(now.contains("- Always say hello first."));
+    assert!(now.ends_with(
+        "\n## Your own rules, kept from notchling-cost.md\n\n- Always say hello first.\n"
+    ));
+    assert_eq!(now.matches("Your own rules").count(), 1);
+    assert!(!now.contains("opus"));
+    assert!(!now.contains("Old v1 line"));
 }
 
 #[test]
