@@ -48,6 +48,7 @@ use crate::delivery_train::asks::DeliveryTrainAsks;
 use crate::delivery_train::merge_ops::DeliveryMergeOps;
 use crate::delivery_train::notes::{self, TrainNotes};
 use crate::delivery_train::ops::DeliveryTrainOps;
+use crate::delivery_train::permission_ops::{forge_gate, gated_write_forge, DeliveryPermissionOps};
 use crate::delivery_train::shadow_ops::DeliveryShadowOps;
 use crate::delivery_train::{Train, TrainSweep};
 use crate::github_app_wiring;
@@ -304,7 +305,7 @@ fn review_poster(
     crate::bots_review_post::ReviewPoster::new(
         store.clone(),
         crate::bots_review_post::ReviewPorts {
-            app: AppClient::new(Arc::new(Https)),
+            app: AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
             keys: Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
             gate: Arc::new(move || match (bots.is_on(), vault.is_on()) {
                 (false, _) => Err(Failure::Refused("switch_off")),
@@ -337,7 +338,7 @@ fn verify_poster(
     let poster = Poster::new(
         store.clone(),
         Ports {
-            app: AppClient::new(Arc::new(Https)),
+            app: AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
             keys: Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
             reads,
             gate: Arc::new(move || match (bots.is_on(), vault.is_on()) {
@@ -480,7 +481,7 @@ fn app_reads(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn G
 fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn Proposer> {
     let app_ids = app_ids(store, layout);
     Arc::new(BotProposer::new(
-        AppClient::new(Arc::new(Https)),
+        AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
         Arc::new(VaultKeys::new(wired.vault.clone(), app_ids)),
         [wired.switches.bots.clone(), wired.switches.vault.clone()],
     ))
@@ -496,7 +497,7 @@ pub(crate) fn pull_maker(
     Arc::new(move || {
         let store = Arc::new(BotStore::open(&layout.data_dir).ok()?);
         let proposer: Arc<dyn Proposer> = Arc::new(BotProposer::new(
-            AppClient::new(Arc::new(Https)),
+            AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
             Arc::new(VaultKeys::new(vault.clone(), app_ids(&store, &layout))),
             switches.clone(),
         ));
@@ -510,7 +511,7 @@ fn real_publish(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Option
     let app_ids = app_ids(store, layout);
     Some(Arc::new(RealPublish::new(
         store.clone(),
-        AppClient::new(Arc::new(Https)),
+        AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
         Arc::new(VaultKeys::new(wired.vault.clone(), app_ids)),
         [wired.switches.bots.clone(), wired.switches.vault.clone()],
         root,
@@ -696,6 +697,7 @@ pub fn wire(
         Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
     );
     train.link_upgrades(upgrades);
+    forge_gate().link(train.clone());
     train.link_stores(stores);
     let train_ops = DeliveryTrainOps::new(train.clone());
     let train_asks = DeliveryTrainAsks::new(wired.consent.clone(), train_ops.clone());
@@ -733,6 +735,10 @@ pub fn wire(
     let ops = ops
         .with_group(release)
         .with_group(DeliveryShadowOps::new(train.clone()))
+        .with_group(DeliveryPermissionOps::new(
+            train.clone(),
+            DeliveryMergeOps::new(train.clone()),
+        ))
         .with_group(DeliveryMergeOps::new(train.clone()))
         .with_group(train_ops)
         .with_group(train_asks.clone())
@@ -787,13 +793,7 @@ pub fn wire(
         store.clone(),
         wired.inbox.clone(),
         Arc::new(GhForge::new(Arc::new(GhCli::gh()))),
-        Arc::new(
-            notchling_engine::forge::shared_over_runner(
-                Arc::new(ProcessRunner),
-                crate::bots_merge::WRITE_SECS,
-            )
-            .quiet(),
-        ),
+        gated_write_forge(),
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );

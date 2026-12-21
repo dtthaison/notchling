@@ -18,3 +18,6 @@ consent-delivery-merge-disagreement = Disagreement: { $project } #{ $pull }. Wou
 
 # More disagreements than the card lists. $count is how many are not shown.
 consent-delivery-merge-more = { $count } more disagreements are not shown. See notchling delivery shadow.
+
+# What the request does: turn on one GitHub switch for a project. $project is owner/repo; $permission is the switch's name; $detail says what it allows.
+consent-delivery-permission-on = Turn on the { $permission } switch for { $project }. { $detail } It stays on until you turn it off.

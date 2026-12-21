@@ -4,6 +4,7 @@ pub mod app_read;
 pub mod cli;
 pub use notchling_engine::github::codes;
 pub mod fake;
+pub mod gate;
 pub mod http;
 pub mod installs;
 pub mod issues;
@@ -40,6 +41,8 @@ mod tests_api;
 mod tests_app_read;
 #[cfg(test)]
 mod tests_cli;
+#[cfg(test)]
+mod tests_gate;
 #[cfg(test)]
 mod tests_http;
 #[cfg(test)]

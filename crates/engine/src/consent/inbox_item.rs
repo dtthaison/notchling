@@ -235,6 +235,9 @@ pub fn title_of(row: &Consent) -> String {
         ENDPOINT => format!("{who} asks to change a Notchling Agent endpoint"),
         AGENT_MCP => format!("{who} asks to change a Notchling Agent MCP server"),
         CLAUDE_MCP => format!("{who} asks to change a Claude Code MCP server"),
+        DELIVERY_TRAIN if row.change["action"] == "permission" => {
+            format!("{who} asks to turn on a GitHub switch")
+        }
         DELIVERY_TRAIN if row.change["action"] == "merge" => {
             format!("{who} asks to turn on the merge switch")
         }

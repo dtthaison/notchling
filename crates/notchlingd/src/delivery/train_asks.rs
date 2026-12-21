@@ -3,10 +3,12 @@ use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::delivery_ops::{no_project, project_arg};
 use crate::delivery_train::merge_ops::{named, why};
 use crate::delivery_train::ops::DeliveryTrainOps;
+use crate::delivery_train::permission_ops::name_of;
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{Consent, DELIVERY_TRAIN};
+use notchling_engine::forge::permission::Permission;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_work::delivery::shadow::{self, Entry};
 use notchling_work::delivery::train::store;
@@ -20,6 +22,7 @@ const KEY_REUSED: &str = "That key was used for a different request. Use a new k
 const NEEDS_REASON: &str = "Say why with --reason: the card shows it to the user.";
 const NOTHING: &str = "The train is on and nothing is held, so there is nothing to ask.";
 const MERGE_ON: &str = "The merge switch is on already.";
+const SWITCH_ON: &str = "That switch is on already.";
 const MAX_LISTED: usize = 20;
 const SEVERAL: &str = "More than one project is held. Say which with --project owner/repo.";
 
@@ -32,7 +35,10 @@ pub struct DeliveryTrainAsks {
 pub fn cites(op: &str, args: &Value) -> bool {
     matches!(
         op,
-        ops::DELIVERY_TRAIN_RUN | ops::DELIVERY_TRAIN_RESUME | ops::DELIVERY_MERGE_ON
+        ops::DELIVERY_TRAIN_RUN
+            | ops::DELIVERY_TRAIN_RESUME
+            | ops::DELIVERY_MERGE_ON
+            | ops::DELIVERY_PERMISSION_ON
     ) && args.get("consentId").is_some_and(|id| !id.is_null())
 }
 
@@ -284,9 +290,89 @@ impl DeliveryTrainAsks {
         Ok(shown(&self.consent, opened.row()))
     }
 
+    fn request_permission(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let permission = name_of(args)?;
+        if permission == Permission::Merge {
+            return self.request_merge(caller, args);
+        }
+        if caller.tier != Tier::App {
+            session_of(&self.consent.who(caller))?;
+        }
+        let (reason, expires_in_ms, key) = options(args);
+        if reason
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            return Err(bad(NEEDS_REASON).with_reason("bad_value"));
+        }
+        let train = self.ops.train();
+        let project = project_arg(args)?.ok_or_else(no_project)?;
+        let repo = Repo::parse(&project)
+            .ok()
+            .filter(|repo| train.repos().contains(repo))
+            .ok_or_else(|| bad(&format!("{project} is not one of your projects")))?;
+        let project = repo.full();
+        if train.permission_switch(&project, permission).is_on() {
+            return Err(bad(SWITCH_ON).with_reason("already_on"));
+        }
+        let inner = json!({"project": project, "name": permission.key()});
+        let digest = sha256_hex(inner.to_string().as_bytes());
+        let request = json!({"op": ops::DELIVERY_PERMISSION_ASK, "action": "permission", "project": project, "name": permission.key(), "digest": digest});
+        if !dry_run(args) {
+            if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
+                match self.consent.earlier(caller, DELIVERY_TRAIN, key)? {
+                    Some(first) if first.request == request => {
+                        return Ok(shown(&self.consent, &first))
+                    }
+                    Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
+                    None => {}
+                }
+            }
+        }
+        let opening = Opening {
+            parts: None,
+            kind: DELIVERY_TRAIN,
+            target: format!("permission:{project}:{}", permission.key()),
+            request,
+            change: json!({
+                "action": "permission",
+                "project": project,
+                "name": permission.key(),
+                "apply": {"op": ops::DELIVERY_PERMISSION_ON, "args": inner},
+            }),
+            facts: json!([fact(
+                "consent-delivery-permission-on",
+                json!({"project": project, "permission": permission.key(), "detail": permission.detail()})
+            )]),
+            reason,
+            expires_in_ms,
+            key,
+            retry_of: retry_of(args),
+        };
+        if dry_run(args) {
+            let would = self.consent.would(&opening)?;
+            return Ok(json!({"dryRun": true, "op": ops::DELIVERY_PERMISSION_ASK,
+                "would": "ask", "change": opening.change, "request": would, "error": null}));
+        }
+        let opened = self.consent.open(caller, opening)?;
+        Ok(shown(&self.consent, opened.row()))
+    }
+
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
         let train = self.ops.train();
         match row.change["action"].as_str() {
+            Some("permission") => {
+                let project = row.change["project"].as_str().unwrap_or_default();
+                match row.change["name"].as_str().and_then(Permission::parse) {
+                    Some(p) if train.permission_switch(project, p).is_on() => {
+                        Err("the switch is on already".to_string())
+                    }
+                    Some(_) => Ok(()),
+                    None => Err("that switch does not exist".to_string()),
+                }
+            }
             Some("merge")
                 if train
                     .merge_switch(row.change["project"].as_str().unwrap_or_default())
@@ -385,7 +471,9 @@ impl Handler for Apply {
 impl OpGroup for DeliveryTrainAsks {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::DELIVERY_TRAIN_ASK | ops::DELIVERY_MERGE_ASK => Some(OpSpec::AGENT_ACTS),
+            ops::DELIVERY_TRAIN_ASK | ops::DELIVERY_MERGE_ASK | ops::DELIVERY_PERMISSION_ASK => {
+                Some(OpSpec::AGENT_ACTS)
+            }
             _ => None,
         }
     }
@@ -394,6 +482,7 @@ impl OpGroup for DeliveryTrainAsks {
         match op {
             ops::DELIVERY_TRAIN_ASK => self.request(caller, args),
             ops::DELIVERY_MERGE_ASK => self.request_merge(caller, args),
+            ops::DELIVERY_PERMISSION_ASK => self.request_permission(caller, args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
     }

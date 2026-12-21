@@ -259,7 +259,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot renew <bot> --project <p> [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.renew.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling github app [--org <organization>] [--json] [--socket <path>]` | `github.app.get` (agent) | none | 0 1 2 3 4 |
 | `notchling github app check [--org <organization>] [--json] [--socket <path>]` | `github.app.check` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling github permissions [--org <organization>] [--json] [--socket <path>]` | `github.permissions` (agent) | none | 0 1 2 3 4 |
+| `notchling github permissions [<owner/repo>] [--org <organization>] [--json] [--socket <path>]` | `github.permissions` (agent), `delivery.permission.list` (agent) | none | 0 1 2 3 4 |
+| `notchling github permission <owner/repo> <issues|comment|push|pr|merge|release> on|off [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `delivery.permission.ask` (agent, acts), `delivery.permission.off` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling github repos [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]` | `github.repos` (agent) | none | 0 1 2 3 4 |
 | `notchling github grants [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]` | `github.grants` (agent) | none | 0 1 2 3 4 |
 | `notchling github enable <owner/repo> --bot reviewer|verifier [--off] [--wait] [--dry-run] [--json] [--socket <path>]` | `github.enable` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
@@ -521,6 +522,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `machines.apply` | app_ui |
 | `install.apply` | app_ui |
 | `delivery.merge.on` | app_ui |
+| `delivery.permission.on` | app_ui |
 | `cost.profile.set` | app_ui |
 | `versions.update_local` | app_ui |
 | `tailscale.switch` | app_ui |

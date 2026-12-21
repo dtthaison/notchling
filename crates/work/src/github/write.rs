@@ -1,3 +1,4 @@
+use super::gate::classify;
 use super::{
     api::system_clock,
     app_jwt,
@@ -7,6 +8,7 @@ use super::{
     Backoff,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use notchling_engine::forge::permission::Gate;
 use notchling_engine::providers::{
     http::{HttpClient, HttpRequest, Trust},
     http_real::TlsHttp,
@@ -131,6 +133,7 @@ pub struct AppClient {
     transport: Arc<dyn WriteTransport>,
     cache: Cache,
     permissions: Value,
+    gate: Option<Arc<dyn Gate>>,
 }
 
 fn locked(cache: &Cache) -> std::sync::MutexGuard<'_, Option<Cached>> {
@@ -165,7 +168,13 @@ impl AppClient {
             transport,
             cache: Mutex::default(),
             permissions: json!({"contents": "write", "pull_requests": "write", "issues": "write"}),
+            gate: None,
         }
+    }
+
+    pub fn with_gate(mut self, gate: Arc<dyn Gate>) -> Self {
+        self.gate = Some(gate);
+        self
     }
 
     pub fn with_permissions(mut self, permissions: Value) -> Self {
@@ -277,6 +286,13 @@ impl AppClient {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, Error> {
+        if let Some(gate) = &self.gate {
+            if let Some((project, permission)) = classify(method, path) {
+                if !gate.allows(&project, permission) {
+                    return Err(Error::Refused(permission.off_text()));
+                }
+            }
+        }
         let response = self
             .transport
             .send(method, path, body, &token.0)

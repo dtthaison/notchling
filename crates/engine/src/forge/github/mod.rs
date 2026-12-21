@@ -110,6 +110,7 @@ pub fn from_api(error: &ApiError) -> ForgeError {
     let message = error.to_string();
     match error {
         ApiError::NotFound | ApiError::Status(404) => ForgeError::not_found(message),
+        ApiError::Refused(_) => ForgeError::denied(message),
         ApiError::Forbidden | ApiError::Status(401) | ApiError::Status(403) => {
             ForgeError::denied(message)
         }

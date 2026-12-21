@@ -5,6 +5,7 @@ use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::delivery_train::asks::DeliveryTrainAsks;
 use crate::delivery_train::merge_ops::DeliveryMergeOps;
 use crate::delivery_train::ops::DeliveryTrainOps;
+use crate::delivery_train::permission_ops::DeliveryPermissionOps;
 use crate::delivery_train::rig_tests::{pull, rig as train_rig, Rig as TrainRig};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
@@ -464,4 +465,110 @@ fn a_yes_turns_on_only_the_project_on_the_card() {
     r.apply_merge(&id).expect("apply");
     assert!(r.train.train.merge_switch("octo/hello").is_on());
     assert!(!r.train.train.merge_switch("octo/other").is_on());
+}
+
+impl Rig {
+    fn ask_permission(&self, name: &str, with_reason: bool) -> Result<Value, ApiError> {
+        let mut args = json!({"project": "octo/hello", "name": name});
+        if with_reason {
+            args["reason"] = json!("the bot needs it");
+        }
+        self.asks
+            .call(&agent_caller(), ops::DELIVERY_PERMISSION_ASK, &args)
+    }
+
+    fn apply_permission(&self, id: &str) -> Result<Value, ApiError> {
+        let group = DeliveryPermissionOps::new(
+            self.train.train.clone(),
+            DeliveryMergeOps::new(self.train.train.clone()),
+        );
+        let mut args = self.consent.get_row(id).unwrap().change["apply"]["args"].clone();
+        args["consentId"] = json!(id);
+        Cited::apply(
+            &*self.asks,
+            &app_caller(),
+            ops::DELIVERY_PERMISSION_ON,
+            &args,
+            &move |given| group.call(&app_caller(), ops::DELIVERY_PERMISSION_ON, given),
+        )
+    }
+}
+
+#[test]
+fn turning_a_github_switch_on_asks_on_a_card_and_only_the_user_applies_it() {
+    use notchling_engine::forge::permission::{Gate, Permission};
+    let r = rig("perm-card");
+    let reply = r.ask_permission("pr", true).expect("ask");
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    assert!(!r.train.train.allows("octo/hello", Permission::Pr));
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.kind, DELIVERY_TRAIN);
+    assert_eq!(row.change["action"], "permission");
+    assert_eq!(row.change["apply"]["op"], ops::DELIVERY_PERMISSION_ON);
+    assert!(row
+        .facts
+        .to_string()
+        .contains("consent-delivery-permission-on"));
+    let refused = r.asks.apply(
+        &agent_caller(),
+        ops::DELIVERY_PERMISSION_ON,
+        &json!({"consentId": id}),
+        &|_| Ok(json!({})),
+    );
+    assert!(refused.is_err());
+    assert!(!r.train.train.allows("octo/hello", Permission::Pr));
+    let done = r.apply_permission(&id).expect("apply");
+    assert_eq!(done["on"], true);
+    assert!(r.train.train.allows("octo/hello", Permission::Pr));
+    assert!(!r.train.train.allows("octo/hello", Permission::Push));
+    let again = r.ask_permission("pr", true).expect_err("already on");
+    assert_eq!(reason(&again), "already_on");
+}
+
+#[test]
+fn the_permission_ask_needs_a_reason_and_a_real_name() {
+    let r = rig("perm-reason");
+    assert_eq!(
+        reason(&r.ask_permission("issues", false).expect_err("reason")),
+        "bad_value"
+    );
+    assert_eq!(
+        reason(&r.ask_permission("deploy", true).expect_err("name")),
+        "bad_value"
+    );
+}
+
+#[test]
+fn asking_for_merge_goes_through_the_merge_conditions() {
+    let r = rig("perm-merge-ask");
+    let error = r.ask_permission("merge", true).expect_err("conditions");
+    assert_eq!(reason(&error), "conditions_missing");
+}
+
+#[test]
+fn turning_a_switch_off_needs_no_card() {
+    use notchling_engine::forge::permission::{Gate, Permission};
+    let r = rig("perm-off");
+    let group = DeliveryPermissionOps::new(
+        r.train.train.clone(),
+        DeliveryMergeOps::new(r.train.train.clone()),
+    );
+    group
+        .call(
+            &app_caller(),
+            ops::DELIVERY_PERMISSION_ON,
+            &json!({"project": "octo/hello", "name": "comment"}),
+        )
+        .expect("on");
+    assert!(r.train.train.allows("octo/hello", Permission::Comment));
+    let off = group
+        .call(
+            &agent_caller(),
+            ops::DELIVERY_PERMISSION_OFF,
+            &json!({"project": "octo/hello", "name": "comment"}),
+        )
+        .expect("off");
+    assert_eq!(off["changed"], true);
+    assert!(!r.train.train.allows("octo/hello", Permission::Comment));
 }

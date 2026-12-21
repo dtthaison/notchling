@@ -1,6 +1,7 @@
 use crate::bots_loop::Sweep;
 use crate::delivery_ops::{Clock, Projects};
 use crate::switches::SwitchFlag;
+use notchling_engine::forge::permission::{Gate, Permission};
 use notchling_work::delivery::autonomy::{self, Conditions};
 use notchling_work::delivery::config::{self, Config, State as ConfigState};
 use notchling_work::delivery::revert;
@@ -31,6 +32,8 @@ pub const OFF: &str =
 pub const MERGE_NAME: &str = "merge";
 pub const MERGE_OFF: &str =
     "the merge switch is off: no pull request merges without the maintainer until the user turns it on";
+pub const PERMISSION_OFF: &str =
+    "the switch is off: Notchling does nothing on the forge for it until the user turns it on in Settings > GitHub";
 pub const NOT_ALLOWED: &str =
     "Autonomy for this project is Ask: no pull request merges without the maintainer";
 pub const EVERY_MS: i64 = 60_000;
@@ -75,6 +78,7 @@ pub struct Train {
     now: Clock,
     switch: Arc<SwitchFlag>,
     merge: Mutex<BTreeMap<String, Arc<SwitchFlag>>>,
+    permissions: Mutex<BTreeMap<(String, Permission), Arc<SwitchFlag>>>,
     gate_pinned: Mutex<BTreeSet<String>>,
     #[cfg(test)]
     sourced: std::sync::atomic::AtomicBool,
@@ -87,6 +91,12 @@ pub struct Train {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Gate for Train {
+    fn allows(&self, project: &str, permission: Permission) -> bool {
+        self.permission_switch(project, permission).is_on()
+    }
 }
 
 struct Release<'a> {
@@ -137,6 +147,7 @@ impl Train {
             now,
             switch: SwitchFlag::off(NAME, OFF),
             merge: Mutex::new(BTreeMap::new()),
+            permissions: Mutex::new(BTreeMap::new()),
             gate_pinned: Mutex::new(BTreeSet::new()),
             #[cfg(test)]
             sourced: std::sync::atomic::AtomicBool::new(false),
@@ -170,6 +181,16 @@ impl Train {
         lock(&self.merge)
             .entry(shadow::key(project))
             .or_insert_with(|| SwitchFlag::off(MERGE_NAME, MERGE_OFF))
+            .clone()
+    }
+
+    pub fn permission_switch(&self, project: &str, permission: Permission) -> Arc<SwitchFlag> {
+        if permission == Permission::Merge {
+            return self.merge_switch(project);
+        }
+        lock(&self.permissions)
+            .entry((shadow::key(project), permission))
+            .or_insert_with(|| SwitchFlag::off(permission.key(), PERMISSION_OFF))
             .clone()
     }
 
@@ -678,6 +699,8 @@ pub mod merge_ops;
 pub mod notes;
 #[path = "train_ops.rs"]
 pub mod ops;
+#[path = "permission_ops.rs"]
+pub mod permission_ops;
 #[path = "shadow_ops.rs"]
 pub mod shadow_ops;
 #[path = "train_shadow.rs"]
@@ -686,6 +709,9 @@ pub mod shadow_pass;
 #[cfg(test)]
 #[path = "merge_ops_tests.rs"]
 mod merge_ops_tests;
+#[cfg(test)]
+#[path = "permission_ops_tests.rs"]
+mod permission_ops_tests;
 #[cfg(test)]
 #[path = "shadow_ops_tests.rs"]
 mod shadow_ops_tests;
