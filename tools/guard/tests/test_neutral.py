@@ -159,7 +159,7 @@ class ForgeTests(unittest.TestCase):
         r = rule("GUARD-FORGE")
         for path in ("crates/engine/src/forge/github/client.rs", "crates/engine/src/forge/github.rs"):
             self.assertFalse(r.applies(path), path)
-        self.assertTrue(r.applies("crates/engine/src/bots/merge.rs"))
+        self.assertTrue(r.applies("crates/work/src/bots/merge.rs"))
 
 
 class CoverageTests(unittest.TestCase):
