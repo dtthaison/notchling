@@ -17,6 +17,7 @@
       "network": "loopback",
       "steps": [
         { "id": "clippy", "run": ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--offline", "--", "-D", "warnings"], "layer": "L2-static", "timeoutSeconds": 2400 },
+        { "id": "windows", "run": ["tools/check-windows.sh"], "layer": "L2-static", "timeoutSeconds": 1500 },
         { "id": "tests", "run": ["cargo", "test", "--workspace", "--locked", "--offline"], "layer": "L3-tests", "timeoutSeconds": 3000 },
         { "id": "python", "run": ["tools/test-python.sh"], "layer": "L3-tests", "timeoutSeconds": 600 }
       ]

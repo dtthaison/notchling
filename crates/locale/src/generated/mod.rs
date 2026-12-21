@@ -43,6 +43,7 @@ mod mac_diagnostics;
 mod mac_disk;
 mod mac_github_app;
 mod mac_github_comments;
+mod mac_github_permissions;
 mod mac_inbox;
 mod mac_machine_browser;
 mod mac_notch;
@@ -105,6 +106,7 @@ pub mod words {
     pub mod github {
         pub use super::super::mac_github_app::words::github::*;
         pub use super::super::mac_github_comments::words::github::*;
+        pub use super::super::mac_github_permissions::words::github::*;
     }
     pub use super::mac_inbox::words::inbox;
     pub use super::mac_machine_browser::words::machine;
@@ -164,6 +166,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_disk::MODULE,
         mac_github_app::MODULE,
         mac_github_comments::MODULE,
+        mac_github_permissions::MODULE,
         mac_inbox::MODULE,
         mac_machine_browser::MODULE,
         mac_notch::MODULE,

@@ -1,17 +1,17 @@
 {
-  "default_events": [],
+  "name": "personal-notchling",
+  "url": "https://github.com/dtthaison/notchling",
+  "hook_attributes": {
+    "url": "https://github.com/dtthaison/notchling",
+    "active": false
+  },
+  "redirect_url": "http://127.0.0.1:49152/github/app/done",
+  "public": false,
   "default_permissions": {
     "contents": "read",
     "issues": "write",
     "metadata": "read",
     "pull_requests": "read"
   },
-  "hook_attributes": {
-    "active": false,
-    "url": "https://github.com/dtthaison/notchling"
-  },
-  "name": "personal-notchling",
-  "public": false,
-  "redirect_url": "http://127.0.0.1:49152/github/app/done",
-  "url": "https://github.com/dtthaison/notchling"
+  "default_events": []
 }

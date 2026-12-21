@@ -1,3 +1,4 @@
+use super::gate::{classify, Class};
 use super::{
     api::system_clock,
     app_jwt,
@@ -7,6 +8,7 @@ use super::{
     Backoff,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use notchling_engine::forge::permission::{Gate, Permission};
 use notchling_engine::providers::{
     http::{HttpClient, HttpRequest, Trust},
     http_real::TlsHttp,
@@ -21,16 +23,16 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_AGE: Duration = Duration::from_secs(50 * 60);
 const READY: &str = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id isDraft}}}";
 
-pub struct Token(Zeroizing<String>);
+pub struct Token(Zeroizing<String>, String);
 
 impl Token {
-    fn new(text: &str) -> Result<Self, Error> {
+    fn new(text: &str, project: &str) -> Result<Self, Error> {
         if !(1..=4096).contains(&text.len())
             || !text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
             return Err(Error::Unreadable("installation token"));
         }
-        Ok(Self(Zeroizing::new(text.to_string())))
+        Ok(Self(Zeroizing::new(text.to_string()), project.to_string()))
     }
 
     pub fn basic(&self) -> Zeroizing<String> {
@@ -131,6 +133,7 @@ pub struct AppClient {
     transport: Arc<dyn WriteTransport>,
     cache: Cache,
     permissions: Value,
+    gate: Option<Arc<dyn Gate>>,
 }
 
 fn locked(cache: &Cache) -> std::sync::MutexGuard<'_, Option<Cached>> {
@@ -165,7 +168,13 @@ impl AppClient {
             transport,
             cache: Mutex::default(),
             permissions: json!({"contents": "write", "pull_requests": "write", "issues": "write"}),
+            gate: None,
         }
+    }
+
+    pub fn with_gate(mut self, gate: Arc<dyn Gate>) -> Self {
+        self.gate = Some(gate);
+        self
     }
 
     pub fn with_permissions(mut self, permissions: Value) -> Self {
@@ -247,7 +256,7 @@ impl AppClient {
             Value::String(text) => Zeroizing::new(text),
             _ => return Err(Error::Unreadable("installation token").into()),
         };
-        let token = Arc::new(Token::new(&token_text)?);
+        let token = Arc::new(Token::new(&token_text, &repo.to_string())?);
         let expires = timestamp(response["expires_at"].as_str().unwrap_or_default())?;
         let until = (started + MAX_AGE).min(
             Instant::now()
@@ -277,6 +286,21 @@ impl AppClient {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, Error> {
+        match classify(method, path, body) {
+            Class::Free => {}
+            Class::Refused => {
+                return Err(Error::Refused(
+                    notchling_locale::github::permissions_off_unmapped(),
+                ))
+            }
+            Class::Needs(Some(project), permission) => self.allow(&project, permission)?,
+            Class::Needs(None, permission) => {
+                let project = self.project_of(token).ok_or(Error::Refused(
+                    notchling_locale::github::permissions_off_unmapped(),
+                ))?;
+                self.allow(&project, permission)?;
+            }
+        }
         let response = self
             .transport
             .send(method, path, body, &token.0)
@@ -296,7 +320,25 @@ impl AppClient {
         Ok(info["default_branch"].as_str().map(str::to_owned))
     }
 
-    pub(crate) fn ready(&self, token: &Arc<Token>, node: &str) -> Result<(), Error> {
+    fn project_of(&self, token: &Arc<Token>) -> Option<String> {
+        Some(token.1.clone()).filter(|project| !project.is_empty())
+    }
+
+    pub fn permits(&self, repo: &Repo, permission: Permission) -> Result<(), Error> {
+        self.allow(&repo.to_string(), permission)
+    }
+
+    fn allow(&self, project: &str, permission: Permission) -> Result<(), Error> {
+        match &self.gate {
+            Some(gate) if !gate.allows(project, permission) => {
+                Err(Error::Refused(permission.off_text()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn ready(&self, token: &Arc<Token>, repo: &Repo, node: &str) -> Result<(), Error> {
+        self.allow(&repo.to_string(), Permission::Pr)?;
         let response = self.request(
             token,
             "POST",

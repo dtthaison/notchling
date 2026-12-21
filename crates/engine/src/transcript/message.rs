@@ -67,12 +67,7 @@ pub fn chip_count(text: &str) -> usize {
     count
 }
 
-const PICTURE_KINDS: [&str; 5] = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
-
-pub fn is_picture_name(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    PICTURE_KINDS.iter().any(|kind| lower.ends_with(kind))
-}
+pub use notchling_term::picture::is_picture_name;
 
 pub fn is_image(path: &Path) -> bool {
     is_picture_name(&path.to_string_lossy())

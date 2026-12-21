@@ -536,7 +536,7 @@ impl MergeCards {
     fn approve_and_merge(&self, repo: &str, number: u64, head: &str) -> Result<(), String> {
         let id = RepoId::from_slug(repo).map_err(|e| why(&e))?;
         self.writes.approve_pull(&id, number).map_err(|e| why(&e))?;
-        let queued = match self.writes.merge_pull(&id, number, true) {
+        let queued = match self.writes.merge_pull_by_user(&id, number, true) {
             Ok(()) => return Ok(()),
             Err(error) => error,
         };
@@ -552,7 +552,7 @@ impl MergeCards {
             return Err(why(&queued));
         }
         self.writes
-            .merge_pull(&id, number, false)
+            .merge_pull_by_user(&id, number, false)
             .map_err(|e| why(&e))
     }
 }

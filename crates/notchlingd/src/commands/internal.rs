@@ -125,6 +125,7 @@ pub const INTERNAL: &[Internal] = &[
     covered("machines.apply", "machines.request"),
     covered("install.apply", "install.request"),
     covered("delivery.merge.on", "delivery.merge.ask"),
+    covered("delivery.permission.on", "delivery.permission.ask"),
     covered("cost.profile.set", "cost.request"),
     covered("versions.update_local", "versions.request"),
     covered("tailscale.switch", "machines.request"),

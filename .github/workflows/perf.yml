@@ -1,0 +1,54 @@
+name: perf
+
+# Chat's render bench (idle and scroll modes: ROOT_RENDERS and ms per frame) on the maintainer's own
+# Mac (label m1-macos) for a pull request from this repository that changes crates/app or
+# crates/kit. It fails when a mode is more than 10% worse than main's last result, or the scroll
+# frame is over chat_scroll_frame_ms in perf-budgets.toml (tools/perf/bench_compare.py). A push to
+# main runs the same bench and keeps its result as the next baseline, in a cache folder on that Mac.
+# Not a required check: the rulesets are the maintainer's.
+on:
+  pull_request:
+    paths:
+      - crates/app/**
+      - crates/kit/**
+      - perf-budgets.toml
+      - tools/perf/**
+      - .github/workflows/perf.yml
+  push:
+    branches: [main]
+    paths:
+      - crates/app/**
+      - crates/kit/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render-bench:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, m1-macos]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Use a cargo target folder of this runner
+        run: |
+          dir="$HOME/.cache/nl-ci-target-${RUNNER_NAME//[^A-Za-z0-9._-]/_}"
+          if [ -d "$dir" ] && [ "$(du -sk "$dir" | cut -f1)" -gt 26214400 ]; then rm -rf "$dir"; fi
+          echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
+          echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
+      - name: Render bench against main's last result and the budgets
+        run: |
+          mkdir -p "$HOME/.cache/nl-perf"
+          tools/perf/bench.sh "$RUNNER_TEMP/bench.json" "$HOME/.cache/nl-perf/main-bench.json"
+      - name: Idle and soak against the budgets
+        run: tools/perf/soak.sh --data "$RUNNER_TEMP/nl-perf-data"
+      - name: Keep main's result as the baseline
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if [ -f "$RUNNER_TEMP/bench.json" ]; then cp "$RUNNER_TEMP/bench.json" "$HOME/.cache/nl-perf/main-bench.json"; fi

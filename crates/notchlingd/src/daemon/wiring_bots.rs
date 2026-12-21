@@ -45,9 +45,11 @@ use crate::delivery_ops::{DeliveryOps, Projects};
 use crate::delivery_propose::{BotProposer, DeliveryPropose, Proposer};
 use crate::delivery_quarantine::DeliveryQuarantine;
 use crate::delivery_train::asks::DeliveryTrainAsks;
+use crate::delivery_train::budget_ops::DeliveryBudgetOps;
 use crate::delivery_train::merge_ops::DeliveryMergeOps;
 use crate::delivery_train::notes::{self, TrainNotes};
 use crate::delivery_train::ops::DeliveryTrainOps;
+use crate::delivery_train::permission_ops::{forge_gate, gated_write_forge, DeliveryPermissionOps};
 use crate::delivery_train::shadow_ops::DeliveryShadowOps;
 use crate::delivery_train::{Train, TrainSweep};
 use crate::github_app_wiring;
@@ -92,116 +94,9 @@ impl Sweep for FenceSweep {
     }
 }
 
-fn hook_command() -> String {
-    let binary = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
-        .unwrap_or_default();
-    notchling_engine::install::hook_command(&binary, Os::current())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn recipes(
-    layout: &Layout,
-    wired: &Wired,
-    fences: Arc<FenceDir>,
-    cards: Arc<dyn PlanCards>,
-    worktrees: Arc<BotWorktrees>,
-    builders: Option<BuilderEdges>,
-    replay: &OnceLock<ReplayBuilder>,
-    reads: Arc<dyn GitHub>,
-    review_poster: Arc<crate::bots_review_post::ReviewPoster>,
-    heads_slot: &OnceLock<Arc<ReviewHeads>>,
-) -> Recipes {
-    let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
-    let folders = delegate_cli::folders(
-        layout,
-        &real_home,
-        std::env::var("PATH").unwrap_or_default(),
-        std::env::var_os("CODEX_HOME").as_deref(),
-    );
-    let work_dir = std::env::temp_dir().join("notchling-bots-review");
-    let reviewer = Arc::new(RealReviewer::new(folders, work_dir));
-    let heads = ReviewHeads::new(
-        reads.clone(),
-        reviewer.clone(),
-        Arc::new(OutputStore::new(&layout.data_dir)),
-    )
-    .with_notices(Arc::new(InboxSetup::new(wired.inbox.clone())));
-    heads.bind_after(review_poster);
-    let heads = Arc::new(heads);
-    let _ = heads_slot.set(heads.clone());
-    let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
-    let github: Arc<dyn GitHub> = reads;
-    let session = Arc::new(ClaudePlanSession::new(
-        Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
-            &real_home,
-        )))),
-        wired.outbox.clone(),
-        layout.claude_dir.clone(),
-        layout.data_dir.join("bots").join("plan-runs"),
-    ));
-    let plan = PlanRecipe::new(PlanParts {
-        github: github.clone(),
-        session: session.clone(),
-        fences: fences.clone(),
-        outputs: Arc::new(OutputStore::new(&layout.data_dir)),
-        cards,
-        notices: Arc::new(InboxPlanNotices::new(wired.inbox.clone())),
-        worktrees: worktrees.clone(),
-        hook_command: hook_command(),
-    });
-    let recipes = Recipes::new()
-        .with(heads)
-        .with(Arc::new(digest))
-        .with(Arc::new(PlanQueue::new(github.clone())))
-        .with(Arc::new(plan));
-    let Some(edges) = builders else {
-        return recipes;
-    };
-    let usage_store = edges.store.clone();
-    let replay_trees = Arc::new(BotWorktrees::new(&trees_root(&layout.data_dir)));
-    let build_edges = BuildEdges {
-        store: edges.store.clone(),
-        outputs: Arc::new(OutputStore::new(&layout.data_dir)),
-        github,
-        publish: edges.publish,
-        checks: edges.checks,
-        commits: Arc::new(RealCommits {
-            trees: worktrees.clone(),
-            store: edges.store,
-        }),
-        trees: worktrees,
-        session,
-        fences,
-        delegate: reviewer,
-        limits: Arc::new(RealLimits::new(
-            wired.limits.clone(),
-            layout.data_dir.join("daemon").join("accounts"),
-        )),
-        usage: bot_usage(&usage_store, wired),
-        notices: Arc::new(InboxBuildNotices::new(wired.inbox.clone())),
-        clock: Arc::new(SystemClock),
-        hook_command: hook_command(),
-        clones: layout.data_dir.join("bots").join("clones"),
-        timing: BuildTiming::default(),
-    };
-    let rebuild = build_edges.clone();
-    let replay_clones = trees_root(&layout.data_dir).join("bots").join("clones");
-    let _ = replay.set(Arc::new(move |store, outputs| {
-        let mut edges = rebuild.clone();
-        edges.store = store.clone();
-        edges.outputs = outputs.clone();
-        edges.trees = replay_trees.clone();
-        edges.clones = replay_clones.clone();
-        edges.commits = Arc::new(RealCommits {
-            trees: replay_trees.clone(),
-            store: store.clone(),
-        });
-        bots_build_wire::parts(edges)
-    }));
-    let parts = bots_build_wire::parts(build_edges);
-    bots_build_wire::with_builders(recipes, &parts)
-}
+#[path = "wiring_bots_recipes.rs"]
+mod recipes_part;
+pub use recipes_part::recipes;
 
 fn repro_remote(
     store: &Arc<BotStore>,
@@ -304,7 +199,7 @@ fn review_poster(
     crate::bots_review_post::ReviewPoster::new(
         store.clone(),
         crate::bots_review_post::ReviewPorts {
-            app: AppClient::new(Arc::new(Https)),
+            app: AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
             keys: Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
             gate: Arc::new(move || match (bots.is_on(), vault.is_on()) {
                 (false, _) => Err(Failure::Refused("switch_off")),
@@ -337,7 +232,7 @@ fn verify_poster(
     let poster = Poster::new(
         store.clone(),
         Ports {
-            app: AppClient::new(Arc::new(Https)),
+            app: AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
             keys: Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
             reads,
             gate: Arc::new(move || match (bots.is_on(), vault.is_on()) {
@@ -480,7 +375,7 @@ fn app_reads(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn G
 fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn Proposer> {
     let app_ids = app_ids(store, layout);
     Arc::new(BotProposer::new(
-        AppClient::new(Arc::new(Https)),
+        AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
         Arc::new(VaultKeys::new(wired.vault.clone(), app_ids)),
         [wired.switches.bots.clone(), wired.switches.vault.clone()],
     ))
@@ -496,7 +391,7 @@ pub(crate) fn pull_maker(
     Arc::new(move || {
         let store = Arc::new(BotStore::open(&layout.data_dir).ok()?);
         let proposer: Arc<dyn Proposer> = Arc::new(BotProposer::new(
-            AppClient::new(Arc::new(Https)),
+            AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
             Arc::new(VaultKeys::new(vault.clone(), app_ids(&store, &layout))),
             switches.clone(),
         ));
@@ -510,7 +405,7 @@ fn real_publish(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Option
     let app_ids = app_ids(store, layout);
     Some(Arc::new(RealPublish::new(
         store.clone(),
-        AppClient::new(Arc::new(Https)),
+        AppClient::new(Arc::new(Https)).with_gate(forge_gate()),
         Arc::new(VaultKeys::new(wired.vault.clone(), app_ids)),
         [wired.switches.bots.clone(), wired.switches.vault.clone()],
         root,
@@ -670,16 +565,22 @@ pub fn wire(
     let proposer = bot_proposer(&store, wired, layout);
     let ops = ops.with_group(DeliveryPropose::new(delivery.clone(), proposer.clone()));
     let ops = ops.with_group(DeliveryQuarantine::new(delivery, proposer));
-    let stores = Arc::new(crate::delivery_facts::LiveStores::new(
-        layout.data_dir.clone(),
-        app_reads(&store, wired, layout),
-        Arc::new(
-            notchling_engine::machines::release_download::CurlDownloads::new(Arc::new(
-                ProcessRunner,
-            )),
-        ),
-        Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
-    ));
+    let stores = Arc::new(
+        crate::delivery_facts::LiveStores::new(
+            layout.data_dir.clone(),
+            app_reads(&store, wired, layout),
+            Arc::new(
+                notchling_engine::machines::release_download::CurlDownloads::new(Arc::new(
+                    ProcessRunner,
+                )),
+            ),
+            Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
+        )
+        .with_spend(Arc::new(crate::delivery_budget_spend::BotSpend::live(
+            store.clone(),
+            wired.limits.cost().clone(),
+        ))),
+    );
     let host = Arc::new(
         crate::delivery_host::ConfiguredHost::new(
             gh.clone(),
@@ -696,6 +597,7 @@ pub fn wire(
         Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
     );
     train.link_upgrades(upgrades);
+    forge_gate().link(train.clone());
     train.link_stores(stores);
     let train_ops = DeliveryTrainOps::new(train.clone());
     let train_asks = DeliveryTrainAsks::new(wired.consent.clone(), train_ops.clone());
@@ -711,17 +613,11 @@ pub fn wire(
                 wired.cluster.dispatch.clone(),
                 Arc::new(crate::acting_ops::now_ms),
             ),
-            configs: Arc::new(move |project: &str| {
-                let repo = notchling_work::github::Repo::parse(project).ok()?;
-                release_train
-                    .upgrade()?
-                    .config_text(&repo)
-                    .ok()
-                    .map(|(config, _)| config.release)
-            }),
+            configs: crate::release_ops::train_configs(release_train),
         },
         Arc::new(crate::acting_ops::now_ms),
     );
+    release.link_gate(train.clone());
     train.set_notices(Arc::new(crate::release_ops::Fan(vec![
         TrainNotes::new(
             wired.inbox.clone(),
@@ -733,7 +629,12 @@ pub fn wire(
     let ops = ops
         .with_group(release)
         .with_group(DeliveryShadowOps::new(train.clone()))
+        .with_group(DeliveryPermissionOps::new(
+            train.clone(),
+            DeliveryMergeOps::new(train.clone()),
+        ))
         .with_group(DeliveryMergeOps::new(train.clone()))
+        .with_group(DeliveryBudgetOps::new(train.clone()))
         .with_group(train_ops)
         .with_group(train_asks.clone())
         .with_cited(train_asks);
@@ -787,13 +688,7 @@ pub fn wire(
         store.clone(),
         wired.inbox.clone(),
         Arc::new(GhForge::new(Arc::new(GhCli::gh()))),
-        Arc::new(
-            notchling_engine::forge::shared_over_runner(
-                Arc::new(ProcessRunner),
-                crate::bots_merge::WRITE_SECS,
-            )
-            .quiet(),
-        ),
+        gated_write_forge(),
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
@@ -860,6 +755,9 @@ pub fn wire(
                 &real_home,
             )))),
             layout.claude_dir.clone(),
+        )));
+        dispatcher.bind_budget(crate::delivery_budget_gate::spent_gate(Arc::downgrade(
+            &train,
         )));
         dispatcher.bind_bot_filter(Arc::new(notchling_work::bots::templates::bot_runs));
         let renewing = Arc::downgrade(&group);

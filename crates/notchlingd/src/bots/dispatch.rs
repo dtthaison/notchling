@@ -48,6 +48,7 @@ pub enum Why {
     Held,
     Overlap,
     Capped,
+    Budget,
     Store,
 }
 
@@ -66,6 +67,7 @@ impl Why {
             Why::Held => BotWhy::Held,
             Why::Overlap => BotWhy::Overlap,
             Why::Capped => BotWhy::Capped,
+            Why::Budget => BotWhy::Budget,
             Why::Store => BotWhy::Store,
         }
     }
@@ -118,6 +120,8 @@ struct Inner {
     unreadable: HashSet<(String, i64)>,
     lineage: HashMap<String, (String, u32)>,
     granted: HashSet<(String, String, String, bool)>,
+    budgeted: HashSet<(String, u64)>,
+    budget_unknown: HashSet<(String, i64)>,
     workers: Vec<JoinHandle<()>>,
     served: HashMap<String, i64>,
     last_skips: Vec<(Why, u32)>,
@@ -163,9 +167,17 @@ pub struct Dispatcher {
     session_stop: OnceLock<Arc<dyn SessionStop>>,
     bot_filter: OnceLock<BotFilter>,
     renewal: OnceLock<Renewal>,
+    budget: OnceLock<BudgetGate>,
 }
 
 pub type BotFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetHold {
+    Spent(u64),
+    Unknown,
+}
+
+pub type BudgetGate = Arc<dyn Fn(&str, i64) -> Option<BudgetHold> + Send + Sync>;
 pub type Renewal = Arc<dyn Fn(&str, &str, i64) + Send + Sync>;
 
 fn fire_key(trigger: &str, fire_at: i64) -> String {
@@ -188,6 +200,7 @@ impl Dispatcher {
             session_stop: OnceLock::new(),
             bot_filter: OnceLock::new(),
             renewal: OnceLock::new(),
+            budget: OnceLock::new(),
         })
     }
 
@@ -201,6 +214,10 @@ impl Dispatcher {
 
     pub fn bind_bot_filter(&self, filter: BotFilter) {
         let _ = self.bot_filter.set(filter);
+    }
+
+    pub fn bind_budget(&self, gate: BudgetGate) {
+        let _ = self.budget.set(gate);
     }
 
     pub fn bind_renewal(&self, renewal: Renewal) {
@@ -489,6 +506,17 @@ impl Dispatcher {
         items: &[String],
         now: i64,
     ) -> Result<(), Why> {
+        self.admit_from(true, instance, tool, items, now)
+    }
+
+    fn admit_from(
+        &self,
+        autonomous: bool,
+        instance: &Instance,
+        tool: &str,
+        items: &[String],
+        now: i64,
+    ) -> Result<(), Why> {
         if self
             .bot_filter
             .get()
@@ -503,6 +531,11 @@ impl Dispatcher {
             .map_err(|_| Why::Store)?;
         if grants.is_empty() {
             return Err(Why::NoGrant);
+        }
+        if autonomous {
+            self.check_budget(&instance.project, now)?;
+        } else {
+            self.warn_budget(&instance.project, now);
         }
         if tool != crate::bots_digest::TOOL {
             self.check_limits(tool, now)?;
@@ -684,6 +717,8 @@ impl Dispatcher {
     }
 }
 
+#[path = "dispatch_budget.rs"]
+mod budget_gate;
 #[path = "dispatch_hold.rs"]
 mod hold;
 #[path = "dispatch_now.rs"]

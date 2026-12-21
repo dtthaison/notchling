@@ -503,6 +503,51 @@ pub fn gate_status(reply: &Value) -> String {
     lines.join("\n")
 }
 
+pub fn budget(reply: &Value) -> String {
+    use notchling_locale::delivery as w;
+    let project = str_at(reply, "/project");
+    if reply.get("limited").and_then(Value::as_bool) != Some(true) {
+        return w::budget_none(project);
+    }
+    let mut lines = vec![w::budget_head(project)];
+    for (key, label) in [
+        ("dailyTokens", w::budget_label_daily_tokens()),
+        ("weeklyTokens", w::budget_label_weekly_tokens()),
+        ("dailyDollars", w::budget_label_daily_dollars()),
+        ("weeklyDollars", w::budget_label_weekly_dollars()),
+    ] {
+        let cap = reply.pointer(&format!("/budget/{key}"));
+        if cap.and_then(Value::as_f64).is_some_and(|n| n > 0.0) {
+            lines.push(w::budget_cap(label, &compact(cap.unwrap_or(&Value::Null))));
+        }
+    }
+    let dollars = |pointer: &str| {
+        format!(
+            "{:.2}",
+            reply
+                .pointer(pointer)
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+        )
+    };
+    lines.push(w::budget_spent_line(
+        &u64_at(reply, "/totals/dayTokens").to_string(),
+        &dollars("/totals/dayDollars"),
+        &u64_at(reply, "/totals/weekTokens").to_string(),
+        &dollars("/totals/weekDollars"),
+    ));
+    if reply.get("readable").and_then(Value::as_bool) != Some(true) {
+        lines.push(w::budget_unreadable().to_string());
+    } else if reply.get("held").and_then(Value::as_bool) == Some(true) {
+        lines.push(w::budget_held(
+            &u64_at(reply, "/spent/resetsAt").to_string(),
+        ));
+    } else {
+        lines.push(w::budget_not_spent().to_string());
+    }
+    lines.join("\n")
+}
+
 pub fn merge_status(reply: &Value) -> String {
     let on = reply.get("on").and_then(Value::as_bool) == Some(true);
     let mut lines = vec![format!(

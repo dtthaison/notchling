@@ -3,6 +3,7 @@ use crate::inbox_ops::{InboxOps, Responder};
 use crate::op_group::OpGroup;
 use crate::setup_cards::forbidden;
 use crate::switches::SwitchFlag;
+use notchling_engine::forge::permission::{Gate, Permission};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_locale as t;
@@ -13,7 +14,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -32,6 +33,17 @@ pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub type Cut = Arc<dyn Fn() -> bool + Send + Sync>;
 
 pub type Configs = Arc<dyn Fn(&str) -> Option<Release> + Send + Sync>;
+
+pub fn train_configs(train: Weak<crate::delivery_train::Train>) -> Configs {
+    Arc::new(move |project: &str| {
+        let repo = notchling_work::github::Repo::parse(project).ok()?;
+        train
+            .upgrade()?
+            .config_text(&repo)
+            .ok()
+            .map(|(config, _)| config.release)
+    })
+}
 
 pub trait Runner: Send + Sync {
     fn cut_beta(&self, release: &Release, version: &str) -> Result<String, String>;
@@ -257,6 +269,7 @@ pub struct ReleaseOps {
     configs: Configs,
     pending: Mutex<BTreeMap<String, Pending>>,
     now: Clock,
+    gate: OnceLock<std::sync::Weak<dyn Gate>>,
 }
 
 fn bad(text: &str, reason: &str) -> ApiError {
@@ -329,7 +342,19 @@ impl ReleaseOps {
             configs: parts.configs,
             pending: Mutex::new(BTreeMap::new()),
             now,
+            gate: OnceLock::new(),
         })
+    }
+
+    pub fn link_gate(&self, gate: Arc<dyn Gate>) {
+        let _ = self.gate.set(Arc::downgrade(&gate));
+    }
+
+    fn permitted(&self, project: &str) -> bool {
+        self.gate
+            .get()
+            .and_then(|gate| gate.upgrade())
+            .is_none_or(|gate| gate.allows(project, Permission::Release))
     }
 
     fn release_of(&self, project: &str) -> Result<Release, ApiError> {
@@ -352,6 +377,7 @@ impl ReleaseOps {
         Arc::new(move || {
             me.upgrade().is_some_and(|ops| {
                 ops.switch.is_on()
+                    && ops.permitted(&project)
                     && (ops.configs)(&project)
                         .is_some_and(|release| ops.runner.cut_beta(&release, &version).is_ok())
             })
@@ -518,18 +544,23 @@ impl ReleaseOps {
         Ok(reply)
     }
 
-    fn need_switch(&self) -> Result<(), ApiError> {
-        if self.switch.is_on() {
-            Ok(())
-        } else {
-            Err(forbidden(OFF, "switch_off"))
+    fn need_switch(&self, project: &str) -> Result<(), ApiError> {
+        if !self.switch.is_on() {
+            return Err(forbidden(OFF, "switch_off"));
         }
+        if !self.permitted(project) {
+            return Err(forbidden(
+                &Permission::Release.refusal(project),
+                "switch_off",
+            ));
+        }
+        Ok(())
     }
 
     fn cut(&self, args: &Value) -> Result<Value, ApiError> {
         let version = version_of(args)?;
         let project = project_of(args)?;
-        self.need_switch()?;
+        self.need_switch(&project)?;
         self.release_of(&project)?;
         let id = self.offer(
             &project,
@@ -547,6 +578,7 @@ impl ReleaseOps {
         Arc::new(move || {
             me.upgrade().is_some_and(|ops| {
                 ops.switch.is_on()
+                    && ops.permitted(&project)
                     && smoke::promotion(&ops.data_dir, &version, beta).is_ok()
                     && (ops.configs)(&project)
                         .is_some_and(|release| ops.runner.promote(&release, &version, beta).is_ok())
@@ -558,7 +590,7 @@ impl ReleaseOps {
         let version = version_of(args)?;
         let project = project_of(args)?;
         let beta = need_beta(args)?;
-        self.need_switch()?;
+        self.need_switch(&project)?;
         let release = self.release_of(&project)?;
         if caller.tier != Tier::App {
             smoke::promotion(&self.data_dir, &version, beta)

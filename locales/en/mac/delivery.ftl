@@ -141,3 +141,45 @@ delivery-release-promote-detail = The smoke run passed on the Beta build. Promot
 delivery-release-promote = Promote to Stable
 # The error an agent gets when it tries to record a passing smoke run by hand.
 delivery-release-pass-needs-person = Only the user or a smoke run Notchling started records a pass. Run notchling release smoke run instead.
+
+# Shown when the file that keeps the per-project GitHub switches can't be read, so every switch counts as off. $file is the file's name.
+delivery-permissions-file-unreadable = The file { $file } can't be read, so every GitHub switch counts as off. Fix or remove the file to turn them on again.
+
+# Why a switch does nothing on the forge while it is off. The text names where to turn it on.
+delivery-permission-off = the switch is off: Notchling does nothing on the forge for it until the user turns it on in Settings > Autonomy
+# The answer when the user is asked to turn on a switch that is on already.
+delivery-switch-already-on = That switch is on already.
+# The answer when the merge switch can't be turned on. $why lists what is missing.
+delivery-merge-switch-not-yet = The merge switch can't be turned on yet. { $why }
+# What the command prints after the user said yes on the card and the switch is on.
+delivery-switch-done = Done: the user said yes and the switch is on.
+# What the command prints when the switch was on before the card.
+delivery-switch-nothing-to-change = Nothing to change: the switch is on already.
+
+# First line of notchling delivery budget when the project has no token budget. $project is owner/repo.
+delivery-budget-none = { $project } has no token budget set.
+# First line of notchling delivery budget when the project has a budget. $project is owner/repo.
+delivery-budget-head = Token budget for { $project } (UTC days, weeks from Monday):
+# Name of the daily token cap in notchling delivery budget.
+delivery-budget-label-daily-tokens = daily tokens
+# Name of the weekly token cap in notchling delivery budget.
+delivery-budget-label-weekly-tokens = weekly tokens
+# Name of the daily dollar cap in notchling delivery budget.
+delivery-budget-label-daily-dollars = daily dollars
+# Name of the weekly dollar cap in notchling delivery budget.
+delivery-budget-label-weekly-dollars = weekly dollars
+# One cap line in notchling delivery budget. $label is the cap's name, $amount its size.
+delivery-budget-cap = {"  "}{ $label }: { $amount }
+# What the project's agent work spent. All four values are already formatted.
+delivery-budget-spent-line = Spent today: { $day_tokens } tokens, ${ $day_dollars }. This week: { $week_tokens } tokens, ${ $week_dollars }.
+# Last line of notchling delivery budget when the spend is unknown.
+delivery-budget-unreadable = The spend can't be read yet: merges are held as budget.
+# Last line of notchling delivery budget when the budget is spent. $resets is a unix time.
+delivery-budget-held = The budget is spent; it resets at { $resets } (unix time). New work started by bots or the merge train waits and merges are held as budget; work you start by hand only warns.
+# Last line of notchling delivery budget when the budget is not spent.
+delivery-budget-not-spent = The budget is not spent.
+
+# Why a card to turn on a switch no longer fits: the switch is on already.
+delivery-still-switch-on = the switch is on already
+# Why a card to turn on a switch no longer fits: the switch is not one Notchling has.
+delivery-still-switch-unknown = that switch does not exist

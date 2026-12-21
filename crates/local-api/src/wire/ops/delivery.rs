@@ -1,3 +1,4 @@
+pub const DELIVERY_BUDGET_GET: &str = "delivery.budget.get";
 pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";
 pub const DELIVERY_CONFIG_PREVIEW: &str = "delivery.config.preview";
 pub const DELIVERY_CONFIG_PROPOSE: &str = "delivery.config.propose";
@@ -8,6 +9,10 @@ pub const DELIVERY_MERGE_OFF: &str = "delivery.merge.off";
 pub const DELIVERY_MERGE_ON: &str = "delivery.merge.on";
 pub const DELIVERY_MERGE_STATUS: &str = "delivery.merge.status";
 pub const DELIVERY_METRICS: &str = "delivery.metrics";
+pub const DELIVERY_PERMISSION_ASK: &str = "delivery.permission.ask";
+pub const DELIVERY_PERMISSION_LIST: &str = "delivery.permission.list";
+pub const DELIVERY_PERMISSION_OFF: &str = "delivery.permission.off";
+pub const DELIVERY_PERMISSION_ON: &str = "delivery.permission.on";
 pub const DELIVERY_QUARANTINE_LIST: &str = "delivery.quarantine.list";
 pub const DELIVERY_QUARANTINE_PROPOSE: &str = "delivery.quarantine.propose";
 pub const DELIVERY_SHADOW: &str = "delivery.shadow";

@@ -23,6 +23,7 @@ pub const MODELS_UPDATE: &str = "models.update";
 pub const NETWORK_LIST: &str = "network.list";
 pub const PAGES_FIND: &str = "pages.find";
 pub const PAGES_LIST: &str = "pages.list";
+pub const PERF_CHECK: &str = "perf.check";
 pub const PROMPTS_LIST: &str = "prompts.list";
 pub const PROMPTS_MINE: &str = "prompts.mine";
 pub const SEARCH_FACETS: &str = "search.facets";

@@ -336,6 +336,39 @@ fn cut_and_promote_need_the_release_switch() {
     assert!(rig.runner.cut.lock().unwrap().is_empty());
 }
 
+struct Shut;
+
+impl notchling_engine::forge::permission::Gate for Shut {
+    fn allows(&self, _: &str, _: notchling_engine::forge::permission::Permission) -> bool {
+        false
+    }
+}
+
+#[test]
+fn cut_and_promote_also_need_the_release_permission_for_the_project() {
+    let rig = rig("release-permission");
+    call(&rig, ops::RELEASE_SWITCH_ON, json!({})).unwrap();
+    let shut: Arc<dyn notchling_engine::forge::permission::Gate> = Arc::new(Shut);
+    rig.ops.link_gate(shut.clone());
+    record(&rig, "2.1.0", "pass", "beta", None);
+    let cut = call(
+        &rig,
+        ops::RELEASE_CUT,
+        json!({"version": "2.1.0", "project": "octo/hello"}),
+    )
+    .unwrap_err();
+    assert_eq!(reason(&cut), Some("switch_off"));
+    assert!(cut.message.contains("release switch is off for octo/hello"));
+    let promote = call(
+        &rig,
+        ops::RELEASE_PROMOTE,
+        json!({"version": "2.1.0", "project": "octo/hello", "beta": 1}),
+    )
+    .unwrap_err();
+    assert!(promote.message.contains("release switch is off"));
+    assert!(rig.cards.offered.lock().unwrap().is_empty());
+}
+
 #[test]
 fn a_cut_asks_on_a_card_and_runs_only_when_the_user_presses_it() {
     let rig = rig("release-cut");

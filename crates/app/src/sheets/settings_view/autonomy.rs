@@ -15,6 +15,11 @@ impl SettingsView {
         }
     }
 
+    pub fn with_autonomy_fixed(mut self, view: Entity<AutonomyView>) -> SettingsView {
+        self.autonomy = Some(view);
+        self
+    }
+
     pub(super) fn autonomy_page(&self) -> Option<Entity<AutonomyView>> {
         self.autonomy
             .clone()

@@ -3,6 +3,7 @@ use crate::bots::proof::ProofV1;
 use crate::bots::publish_ledger::Query;
 use crate::github::write::{AppClient, WriteTransport};
 use crate::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
+use notchling_engine::forge::permission::{Gate, Permission};
 use std::sync::Mutex;
 use std::time::Duration;
 use zeroize::Zeroizing;
@@ -52,6 +53,19 @@ impl Rig {
             repo: Repo::parse("owner/name").expect("repo"),
             vault: Mutex::default(),
         }
+    }
+
+    fn gated(allowed: Vec<Permission>) -> Rig {
+        struct Only(Vec<Permission>);
+        impl Gate for Only {
+            fn allows(&self, _: &str, permission: Permission) -> bool {
+                self.0.contains(&permission)
+            }
+        }
+        let mut rig = Rig::new();
+        let transport: Arc<dyn WriteTransport> = rig.write.clone();
+        rig.app = AppClient::new(transport).with_gate(Arc::new(Only(allowed)));
+        rig
     }
 
     fn run(&self, index: Option<u32>, action: Action<'_>) -> Result<Row, Failure> {
@@ -423,6 +437,33 @@ fn a_comment_is_edited_in_place_and_a_child_is_linked() {
         )
         .expect("child");
     assert_eq!(rig.write.parent(child.number.unwrap_or(0)), Some(3));
+}
+
+fn head() -> Head<'static> {
+    Head {
+        issue: 7,
+        branch: BRANCH,
+        base: BASE,
+        sha: HEAD,
+    }
+}
+
+#[test]
+fn a_push_with_the_push_switch_off_never_reaches_git() {
+    let rig = Rig::gated(vec![Permission::Pr, Permission::Issues]);
+    let refused = rig.run(None, Action::Push(head())).expect_err("push off");
+    assert_eq!(refused, Failure::Refused("permission_off_push"));
+    let pushed = |rig: &Rig| {
+        rig.git
+            .pushed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
+    };
+    assert_eq!(pushed(&rig), 0);
+    let on = Rig::gated(vec![Permission::Push]);
+    on.run(None, Action::Push(head())).expect("push on");
+    assert_eq!(pushed(&on), 1);
 }
 
 #[test]

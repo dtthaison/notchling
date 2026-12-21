@@ -4,6 +4,8 @@ use std::path::Path;
 
 pub const FAST_SET: &str = "fast";
 pub const FULL_SET: &str = "full";
+pub const WINDOWS_STEP: &str = "windows";
+const WINDOWS_SCRIPT: &str = "check-windows.sh";
 pub const GIT_COMMANDS: [&str; 2] = ["git status", "git diff"];
 
 const RUNNERS: [&str; 4] = ["npm", "yarn", "pnpm", "bun"];
@@ -88,15 +90,29 @@ pub fn from_loaded(loaded: &Loaded) -> Defaults {
             commands.push(git.to_string());
         }
     }
+    let windows = set(loaded, FULL_SET)
+        .map_or(&[][..], |s| s.steps.as_slice())
+        .iter()
+        .filter(|step| step.id == WINDOWS_STEP);
     let fast = set(loaded, FAST_SET)
-        .map(|s| {
-            s.steps
-                .iter()
-                .filter(|step| prefix(&step.run).is_some())
-                .map(|step| step.run.join(" "))
-                .collect()
+        .map_or(&[][..], |s| s.steps.as_slice())
+        .iter()
+        .chain(windows)
+        .filter(|step| prefix(&step.run).is_some())
+        .map(|step| {
+            let line = step.run.join(" ");
+            if step.id == WINDOWS_STEP && !step.run.iter().any(|word| word == "--changed") {
+                format!("{line} --changed")
+            } else {
+                line
+            }
         })
-        .unwrap_or_default();
+        .fold(Vec::new(), |mut lines: Vec<String>, line| {
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+            lines
+        });
     let from = loaded.file.as_ref().map(|_| config::CONFIG_PATH);
     Defaults {
         commands,
@@ -138,13 +154,23 @@ pub fn starts_with_words(line: &str, prefix: &str) -> bool {
         .all(|p| words.next().is_some_and(|w| w == p))
 }
 
+fn checks_windows(line: &str) -> bool {
+    line.split_whitespace()
+        .any(|word| word.rsplit('/').next() == Some(WINDOWS_SCRIPT))
+}
+
 pub fn note(fast: &[String]) -> String {
     let rules = crate::words::delegate::builder_command_rules();
     if fast.is_empty() {
         return rules.to_string();
     }
+    let windows = if fast.iter().any(|line| checks_windows(line)) {
+        format!(" {}", crate::words::delegate::builder_windows())
+    } else {
+        String::new()
+    };
     format!(
-        "{} {rules}",
+        "{}{windows} {rules}",
         crate::words::delegate::builder_run_checks(&fast.join("; "))
     )
 }

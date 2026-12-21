@@ -78,6 +78,7 @@ pub struct Facts {
     pub trusted_author: bool,
     pub beta_first: bool,
     pub caps_ok: bool,
+    pub budget_held: bool,
 }
 
 fn model_name(text: &Option<String>) -> Option<String> {
@@ -136,6 +137,7 @@ pub enum Blocker {
     Phase,
     Condition(Condition),
     AlwaysPerson,
+    Budget,
     Evidence,
 }
 
@@ -145,6 +147,7 @@ impl Blocker {
             Blocker::Phase => "phase",
             Blocker::Condition(condition) => condition.key(),
             Blocker::AlwaysPerson => "alwaysPerson",
+            Blocker::Budget => "budget",
             Blocker::Evidence => "evidence",
         }
     }
@@ -155,6 +158,7 @@ impl Blocker {
             Blocker::Phase => words::evidence_blocker_phase(),
             Blocker::Condition(condition) => condition.title(),
             Blocker::AlwaysPerson => words::evidence_blocker_t2(),
+            Blocker::Budget => words::evidence_blocker_budget(),
             Blocker::Evidence => words::evidence_blocker_missing(),
         }
     }
@@ -183,6 +187,9 @@ pub fn judge(config: &Config, conditions: &Conditions, tier: Tier, facts: &Facts
     let mut blockers = repo_blockers(config, conditions);
     if tier == Tier::T2 {
         blockers.push(Blocker::AlwaysPerson);
+    }
+    if facts.budget_held {
+        blockers.push(Blocker::Budget);
     }
     if !missing.is_empty() {
         blockers.push(Blocker::Evidence);

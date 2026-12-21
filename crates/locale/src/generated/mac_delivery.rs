@@ -37,283 +37,383 @@ pub mod words {
             crate::format(Text(907, 7), &[Arg::Str(why)])
         }
 
+        pub fn budget_cap(label: &str, amount: &str) -> String {
+            crate::format(Text(907, 8), &[Arg::Str(label), Arg::Str(amount)])
+        }
+
+        pub fn budget_head(project: &str) -> String {
+            crate::format(Text(907, 9), &[Arg::Str(project)])
+        }
+
+        pub fn budget_held(resets: &str) -> String {
+            crate::format(Text(907, 10), &[Arg::Str(resets)])
+        }
+
+        pub const BUDGET_LABEL_DAILY_DOLLARS: Text = Text(907, 11);
+
+        pub fn budget_label_daily_dollars() -> &'static str {
+            BUDGET_LABEL_DAILY_DOLLARS.get()
+        }
+
+        pub const BUDGET_LABEL_DAILY_TOKENS: Text = Text(907, 12);
+
+        pub fn budget_label_daily_tokens() -> &'static str {
+            BUDGET_LABEL_DAILY_TOKENS.get()
+        }
+
+        pub const BUDGET_LABEL_WEEKLY_DOLLARS: Text = Text(907, 13);
+
+        pub fn budget_label_weekly_dollars() -> &'static str {
+            BUDGET_LABEL_WEEKLY_DOLLARS.get()
+        }
+
+        pub const BUDGET_LABEL_WEEKLY_TOKENS: Text = Text(907, 14);
+
+        pub fn budget_label_weekly_tokens() -> &'static str {
+            BUDGET_LABEL_WEEKLY_TOKENS.get()
+        }
+
+        pub fn budget_none(project: &str) -> String {
+            crate::format(Text(907, 15), &[Arg::Str(project)])
+        }
+
+        pub const BUDGET_NOT_SPENT: Text = Text(907, 16);
+
+        pub fn budget_not_spent() -> &'static str {
+            BUDGET_NOT_SPENT.get()
+        }
+
+        pub fn budget_spent_line(day_tokens: &str, day_dollars: &str, week_tokens: &str, week_dollars: &str) -> String {
+            crate::format(Text(907, 17), &[Arg::Str(day_tokens), Arg::Str(day_dollars), Arg::Str(week_tokens), Arg::Str(week_dollars)])
+        }
+
+        pub const BUDGET_UNREADABLE: Text = Text(907, 18);
+
+        pub fn budget_unreadable() -> &'static str {
+            BUDGET_UNREADABLE.get()
+        }
+
         pub fn ci_broken(problem: &str) -> String {
-            crate::format(Text(907, 8), &[Arg::Str(problem)])
+            crate::format(Text(907, 19), &[Arg::Str(problem)])
         }
 
         pub fn ci_error(error: &str) -> String {
-            crate::format(Text(907, 9), &[Arg::Str(error)])
+            crate::format(Text(907, 20), &[Arg::Str(error)])
         }
 
-        pub const CI_NONE: Text = Text(907, 10);
+        pub const CI_NONE: Text = Text(907, 21);
 
         pub fn ci_none() -> &'static str {
             CI_NONE.get()
         }
 
-        pub const CI_ROLE_PR: Text = Text(907, 11);
+        pub const CI_ROLE_PR: Text = Text(907, 22);
 
         pub fn ci_role_pr() -> &'static str {
             CI_ROLE_PR.get()
         }
 
-        pub const CI_ROLE_REPRO: Text = Text(907, 12);
+        pub const CI_ROLE_REPRO: Text = Text(907, 23);
 
         pub fn ci_role_repro() -> &'static str {
             CI_ROLE_REPRO.get()
         }
 
-        pub const CI_ROLE_TRAIN: Text = Text(907, 13);
+        pub const CI_ROLE_TRAIN: Text = Text(907, 24);
 
         pub fn ci_role_train() -> &'static str {
             CI_ROLE_TRAIN.get()
         }
 
         pub fn ci_unused(why: &str) -> String {
-            crate::format(Text(907, 14), &[Arg::Str(why)])
+            crate::format(Text(907, 25), &[Arg::Str(why)])
         }
 
-        pub const CI_USED: Text = Text(907, 15);
+        pub const CI_USED: Text = Text(907, 26);
 
         pub fn ci_used() -> &'static str {
             CI_USED.get()
         }
 
-        pub const RELEASE_ASK_DETAIL: Text = Text(907, 16);
+        pub fn merge_switch_not_yet(why: &str) -> String {
+            crate::format(Text(907, 27), &[Arg::Str(why)])
+        }
+
+        pub const PERMISSION_OFF: Text = Text(907, 28);
+
+        pub fn permission_off() -> &'static str {
+            PERMISSION_OFF.get()
+        }
+
+        pub fn permissions_file_unreadable(file: &str) -> String {
+            crate::format(Text(907, 29), &[Arg::Str(file)])
+        }
+
+        pub const RELEASE_ASK_DETAIL: Text = Text(907, 30);
 
         pub fn release_ask_detail() -> &'static str {
             RELEASE_ASK_DETAIL.get()
         }
 
         pub fn release_ask_title(version: &str, project: &str) -> String {
-            crate::format(Text(907, 17), &[Arg::Str(version), Arg::Str(project)])
+            crate::format(Text(907, 31), &[Arg::Str(version), Arg::Str(project)])
         }
 
-        pub const RELEASE_CUT: Text = Text(907, 18);
+        pub const RELEASE_CUT: Text = Text(907, 32);
 
         pub fn release_cut() -> &'static str {
             RELEASE_CUT.get()
         }
 
         pub fn release_offer_detail(machine: &str) -> String {
-            crate::format(Text(907, 19), &[Arg::Str(machine)])
+            crate::format(Text(907, 33), &[Arg::Str(machine)])
         }
 
         pub fn release_offer_title(version: &str, project: &str) -> String {
-            crate::format(Text(907, 20), &[Arg::Str(version), Arg::Str(project)])
+            crate::format(Text(907, 34), &[Arg::Str(version), Arg::Str(project)])
         }
 
-        pub const RELEASE_PASS_NEEDS_PERSON: Text = Text(907, 21);
+        pub const RELEASE_PASS_NEEDS_PERSON: Text = Text(907, 35);
 
         pub fn release_pass_needs_person() -> &'static str {
             RELEASE_PASS_NEEDS_PERSON.get()
         }
 
-        pub const RELEASE_PROMOTE: Text = Text(907, 22);
+        pub const RELEASE_PROMOTE: Text = Text(907, 36);
 
         pub fn release_promote() -> &'static str {
             RELEASE_PROMOTE.get()
         }
 
-        pub const RELEASE_PROMOTE_DETAIL: Text = Text(907, 23);
+        pub const RELEASE_PROMOTE_DETAIL: Text = Text(907, 37);
 
         pub fn release_promote_detail() -> &'static str {
             RELEASE_PROMOTE_DETAIL.get()
         }
 
         pub fn release_promote_title(version: &str) -> String {
-            crate::format(Text(907, 24), &[Arg::Str(version)])
+            crate::format(Text(907, 38), &[Arg::Str(version)])
         }
 
         pub fn sources_from_checks(sets: &str, names: &str) -> String {
-            crate::format(Text(907, 25), &[Arg::Str(sets), Arg::Str(names)])
+            crate::format(Text(907, 39), &[Arg::Str(sets), Arg::Str(names)])
         }
 
-        pub const SOURCES_FROM_DELIVERY: Text = Text(907, 26);
+        pub const SOURCES_FROM_DELIVERY: Text = Text(907, 40);
 
         pub fn sources_from_delivery() -> &'static str {
             SOURCES_FROM_DELIVERY.get()
         }
 
-        pub const SOURCES_HEADING: Text = Text(907, 27);
+        pub const SOURCES_HEADING: Text = Text(907, 41);
 
         pub fn sources_heading() -> &'static str {
             SOURCES_HEADING.get()
         }
 
-        pub const SOURCES_PR: Text = Text(907, 28);
+        pub const SOURCES_PR: Text = Text(907, 42);
 
         pub fn sources_pr() -> &'static str {
             SOURCES_PR.get()
         }
 
-        pub const SOURCES_TRAIN: Text = Text(907, 29);
+        pub const SOURCES_TRAIN: Text = Text(907, 43);
 
         pub fn sources_train() -> &'static str {
             SOURCES_TRAIN.get()
         }
 
         pub fn sources_why_changed(set: &str) -> String {
-            crate::format(Text(907, 30), &[Arg::Str(set)])
+            crate::format(Text(907, 44), &[Arg::Str(set)])
         }
 
-        pub const SOURCES_WHY_CHECKS_BROKEN: Text = Text(907, 31);
+        pub const SOURCES_WHY_CHECKS_BROKEN: Text = Text(907, 45);
 
         pub fn sources_why_checks_broken() -> &'static str {
             SOURCES_WHY_CHECKS_BROKEN.get()
         }
 
-        pub const SOURCES_WHY_CI_BROKEN: Text = Text(907, 32);
+        pub const SOURCES_WHY_CI_BROKEN: Text = Text(907, 46);
 
         pub fn sources_why_ci_broken() -> &'static str {
             SOURCES_WHY_CI_BROKEN.get()
         }
 
-        pub const SOURCES_WHY_NO_CHECKS_FILE: Text = Text(907, 33);
+        pub const SOURCES_WHY_NO_CHECKS_FILE: Text = Text(907, 47);
 
         pub fn sources_why_no_checks_file() -> &'static str {
             SOURCES_WHY_NO_CHECKS_FILE.get()
         }
 
-        pub const SOURCES_WHY_NO_CI: Text = Text(907, 34);
+        pub const SOURCES_WHY_NO_CI: Text = Text(907, 48);
 
         pub fn sources_why_no_ci() -> &'static str {
             SOURCES_WHY_NO_CI.get()
         }
 
-        pub const SOURCES_WHY_NO_FOLDER: Text = Text(907, 35);
+        pub const SOURCES_WHY_NO_FOLDER: Text = Text(907, 49);
 
         pub fn sources_why_no_folder() -> &'static str {
             SOURCES_WHY_NO_FOLDER.get()
         }
 
-        pub const SOURCES_WHY_NO_MAIN_CHECKOUT: Text = Text(907, 36);
+        pub const SOURCES_WHY_NO_MAIN_CHECKOUT: Text = Text(907, 50);
 
         pub fn sources_why_no_main_checkout() -> &'static str {
             SOURCES_WHY_NO_MAIN_CHECKOUT.get()
         }
 
         pub fn sources_why_not_approved(set: &str) -> String {
-            crate::format(Text(907, 37), &[Arg::Str(set)])
+            crate::format(Text(907, 51), &[Arg::Str(set)])
         }
 
-        pub const SOURCES_WHY_OTHER_PATH: Text = Text(907, 38);
+        pub const SOURCES_WHY_OTHER_PATH: Text = Text(907, 52);
 
         pub fn sources_why_other_path() -> &'static str {
             SOURCES_WHY_OTHER_PATH.get()
         }
 
         pub fn sources_why_set_broken(set: &str) -> String {
-            crate::format(Text(907, 39), &[Arg::Str(set)])
+            crate::format(Text(907, 53), &[Arg::Str(set)])
+        }
+
+        pub const STILL_SWITCH_ON: Text = Text(907, 54);
+
+        pub fn still_switch_on() -> &'static str {
+            STILL_SWITCH_ON.get()
+        }
+
+        pub const STILL_SWITCH_UNKNOWN: Text = Text(907, 55);
+
+        pub fn still_switch_unknown() -> &'static str {
+            STILL_SWITCH_UNKNOWN.get()
+        }
+
+        pub const SWITCH_ALREADY_ON: Text = Text(907, 56);
+
+        pub fn switch_already_on() -> &'static str {
+            SWITCH_ALREADY_ON.get()
+        }
+
+        pub const SWITCH_DONE: Text = Text(907, 57);
+
+        pub fn switch_done() -> &'static str {
+            SWITCH_DONE.get()
+        }
+
+        pub const SWITCH_NOTHING_TO_CHANGE: Text = Text(907, 58);
+
+        pub fn switch_nothing_to_change() -> &'static str {
+            SWITCH_NOTHING_TO_CHANGE.get()
         }
 
         pub fn train_ejected_detail(reason: &str) -> String {
-            crate::format(Text(907, 40), &[Arg::Str(reason)])
+            crate::format(Text(907, 59), &[Arg::Str(reason)])
         }
 
         pub fn train_ejected_title(pr: &str, project: &str) -> String {
-            crate::format(Text(907, 41), &[Arg::Str(pr), Arg::Str(project)])
+            crate::format(Text(907, 60), &[Arg::Str(pr), Arg::Str(project)])
         }
 
         pub fn train_held_detail(reason: &str) -> String {
-            crate::format(Text(907, 42), &[Arg::Str(reason)])
+            crate::format(Text(907, 61), &[Arg::Str(reason)])
         }
 
         pub fn train_held_title(project: &str) -> String {
-            crate::format(Text(907, 43), &[Arg::Str(project)])
+            crate::format(Text(907, 62), &[Arg::Str(project)])
         }
 
         pub fn train_landed_detail(sha: &str, list: &str) -> String {
-            crate::format(Text(907, 44), &[Arg::Str(sha), Arg::Str(list)])
+            crate::format(Text(907, 63), &[Arg::Str(sha), Arg::Str(list)])
         }
 
         pub fn train_landed_title(count: impl Into<Num>, project: &str) -> String {
-            crate::format(Text(907, 45), &[Arg::Num(count.into()), Arg::Str(project)])
+            crate::format(Text(907, 64), &[Arg::Num(count.into()), Arg::Str(project)])
         }
 
-        pub const TRAIN_RESUME: Text = Text(907, 46);
+        pub const TRAIN_RESUME: Text = Text(907, 65);
 
         pub fn train_resume() -> &'static str {
             TRAIN_RESUME.get()
         }
 
-        pub const UNKNOWN_CHECKS_HEADING: Text = Text(907, 47);
+        pub const UNKNOWN_CHECKS_HEADING: Text = Text(907, 66);
 
         pub fn unknown_checks_heading() -> &'static str {
             UNKNOWN_CHECKS_HEADING.get()
         }
 
         pub fn unknown_checks_refused(names: &str) -> String {
-            crate::format(Text(907, 48), &[Arg::Str(names)])
+            crate::format(Text(907, 67), &[Arg::Str(names)])
         }
 
         pub fn unknown_checks_refused_checks(names: &str) -> String {
-            crate::format(Text(907, 49), &[Arg::Str(names)])
+            crate::format(Text(907, 68), &[Arg::Str(names)])
         }
 
         pub fn unknown_checks_row(name: &str, field: &str) -> String {
-            crate::format(Text(907, 50), &[Arg::Str(name), Arg::Str(field)])
+            crate::format(Text(907, 69), &[Arg::Str(name), Arg::Str(field)])
         }
 
         pub fn unknown_checks_row_checks(name: &str, field: &str) -> String {
-            crate::format(Text(907, 51), &[Arg::Str(name), Arg::Str(field)])
+            crate::format(Text(907, 70), &[Arg::Str(name), Arg::Str(field)])
         }
 
         pub fn unsure_check_row(name: &str, field: &str, why: &str) -> String {
-            crate::format(Text(907, 52), &[Arg::Str(name), Arg::Str(field), Arg::Str(why)])
+            crate::format(Text(907, 71), &[Arg::Str(name), Arg::Str(field), Arg::Str(why)])
         }
 
-        pub const UNVERIFIABLE_CONFIG_UNREADABLE: Text = Text(907, 53);
+        pub const UNVERIFIABLE_CONFIG_UNREADABLE: Text = Text(907, 72);
 
         pub fn unverifiable_config_unreadable() -> &'static str {
             UNVERIFIABLE_CONFIG_UNREADABLE.get()
         }
 
         pub fn unverifiable_filtered_trigger(file: &str, filter: &str) -> String {
-            crate::format(Text(907, 54), &[Arg::Str(file), Arg::Str(filter)])
+            crate::format(Text(907, 73), &[Arg::Str(file), Arg::Str(filter)])
         }
 
-        pub const UNVERIFIABLE_GIT_FAILED: Text = Text(907, 55);
+        pub const UNVERIFIABLE_GIT_FAILED: Text = Text(907, 74);
 
         pub fn unverifiable_git_failed() -> &'static str {
             UNVERIFIABLE_GIT_FAILED.get()
         }
 
         pub fn unverifiable_local_changes(file: &str) -> String {
-            crate::format(Text(907, 56), &[Arg::Str(file)])
+            crate::format(Text(907, 75), &[Arg::Str(file)])
         }
 
-        pub const UNVERIFIABLE_NO_CHECKOUT: Text = Text(907, 57);
+        pub const UNVERIFIABLE_NO_CHECKOUT: Text = Text(907, 76);
 
         pub fn unverifiable_no_checkout() -> &'static str {
             UNVERIFIABLE_NO_CHECKOUT.get()
         }
 
         pub fn unverifiable_no_remote_branch(default: &str) -> String {
-            crate::format(Text(907, 58), &[Arg::Str(default)])
+            crate::format(Text(907, 77), &[Arg::Str(default)])
         }
 
         pub fn unverifiable_not_default_branch(branch: &str, default: &str) -> String {
-            crate::format(Text(907, 59), &[Arg::Str(branch), Arg::Str(default)])
+            crate::format(Text(907, 78), &[Arg::Str(branch), Arg::Str(default)])
         }
 
         pub fn unverifiable_not_pushed(default: &str) -> String {
-            crate::format(Text(907, 60), &[Arg::Str(default)])
+            crate::format(Text(907, 79), &[Arg::Str(default)])
         }
 
         pub fn unverifiable_refused(why: &str) -> String {
-            crate::format(Text(907, 61), &[Arg::Str(why)])
+            crate::format(Text(907, 80), &[Arg::Str(why)])
         }
 
         pub fn unverifiable_status(why: &str) -> String {
-            crate::format(Text(907, 62), &[Arg::Str(why)])
+            crate::format(Text(907, 81), &[Arg::Str(why)])
         }
 
         pub fn unverifiable_workflow_unparsable(file: &str) -> String {
-            crate::format(Text(907, 63), &[Arg::Str(file)])
+            crate::format(Text(907, 82), &[Arg::Str(file)])
         }
 
-        pub const UNVERIFIABLE_WORKFLOWS_UNREADABLE: Text = Text(907, 64);
+        pub const UNVERIFIABLE_WORKFLOWS_UNREADABLE: Text = Text(907, 83);
 
         pub fn unverifiable_workflows_unreadable() -> &'static str {
             UNVERIFIABLE_WORKFLOWS_UNREADABLE.get()
@@ -332,6 +432,17 @@ pub(super) const MODULE: Module = Module {
         "delivery-autonomy-tier-alone",
         "delivery-autonomy-tier-waits",
         "delivery-autonomy-why",
+        "delivery-budget-cap",
+        "delivery-budget-head",
+        "delivery-budget-held",
+        "delivery-budget-label-daily-dollars",
+        "delivery-budget-label-daily-tokens",
+        "delivery-budget-label-weekly-dollars",
+        "delivery-budget-label-weekly-tokens",
+        "delivery-budget-none",
+        "delivery-budget-not-spent",
+        "delivery-budget-spent-line",
+        "delivery-budget-unreadable",
         "delivery-ci-broken",
         "delivery-ci-error",
         "delivery-ci-none",
@@ -340,6 +451,9 @@ pub(super) const MODULE: Module = Module {
         "delivery-ci-role-train",
         "delivery-ci-unused",
         "delivery-ci-used",
+        "delivery-merge-switch-not-yet",
+        "delivery-permission-off",
+        "delivery-permissions-file-unreadable",
         "delivery-release-ask-detail",
         "delivery-release-ask-title",
         "delivery-release-cut",
@@ -364,6 +478,11 @@ pub(super) const MODULE: Module = Module {
         "delivery-sources-why-not-approved",
         "delivery-sources-why-other-path",
         "delivery-sources-why-set-broken",
+        "delivery-still-switch-on",
+        "delivery-still-switch-unknown",
+        "delivery-switch-already-on",
+        "delivery-switch-done",
+        "delivery-switch-nothing-to-change",
         "delivery-train-ejected-detail",
         "delivery-train-ejected-title",
         "delivery-train-held-detail",
@@ -400,6 +519,17 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(": merges with no person when the evidence pack is complete")]),
             Body::Parts(&[Part::Str(0), Part::Lit(": waits for a person. "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Still Ask because: "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("  "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("Token budget for "), Part::Str(0), Part::Lit(" (UTC days, weeks from Monday):")]),
+            Body::Parts(&[Part::Lit("The budget is spent; it resets at "), Part::Str(0), Part::Lit(" (unix time). New work started by bots or the merge train waits and merges are held as budget; work you start by hand only warns.")]),
+            Body::Plain("daily dollars"),
+            Body::Plain("daily tokens"),
+            Body::Plain("weekly dollars"),
+            Body::Plain("weekly tokens"),
+            Body::Parts(&[Part::Str(0), Part::Lit(" has no token budget set.")]),
+            Body::Plain("The budget is not spent."),
+            Body::Parts(&[Part::Lit("Spent today: "), Part::Str(0), Part::Lit(" tokens, $"), Part::Str(1), Part::Lit(". This week: "), Part::Str(2), Part::Lit(" tokens, $"), Part::Str(3), Part::Lit(".")]),
+            Body::Plain("The spend can't be read yet: merges are held as budget."),
             Body::Parts(&[Part::Lit("the ci part is broken, so Delivery ignores it: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit(".notchling/checks.json is broken: "), Part::Str(0)]),
             Body::Plain("no CI checks named in .notchling/checks.json"),
@@ -408,6 +538,9 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("train"),
             Body::Parts(&[Part::Lit("Delivery doesn't use it: "), Part::Str(0)]),
             Body::Plain("Delivery uses it"),
+            Body::Parts(&[Part::Lit("The merge switch can't be turned on yet. "), Part::Str(0)]),
+            Body::Plain("the switch is off: Notchling does nothing on the forge for it until the user turns it on in Settings > Autonomy"),
+            Body::Parts(&[Part::Lit("The file "), Part::Str(0), Part::Lit(" can't be read, so every GitHub switch counts as off. Fix or remove the file to turn them on again.")]),
             Body::Plain("Cutting opens the release pull request; Beta goes out when it merges."),
             Body::Parts(&[Part::Lit("An agent asks to cut Beta "), Part::Str(0), Part::Lit(" for "), Part::Str(1)]),
             Body::Plain("Cut Beta"),
@@ -432,6 +565,11 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("set "), Part::Str(0), Part::Lit(" is not approved")]),
             Body::Plain("the main checkout was approved under another path"),
             Body::Parts(&[Part::Lit("set "), Part::Str(0), Part::Lit(" can't be read")]),
+            Body::Plain("the switch is on already"),
+            Body::Plain("that switch does not exist"),
+            Body::Plain("That switch is on already."),
+            Body::Plain("Done: the user said yes and the switch is on."),
+            Body::Plain("Nothing to change: the switch is on already."),
             Body::Parts(&[Part::Str(0)]),
             Body::Parts(&[Part::Lit("The train sent #"), Part::Str(0), Part::Lit(" back in "), Part::Str(1)]),
             Body::Parts(&[Part::Str(0), Part::Lit(". It stays held until you resume it.")]),

@@ -68,6 +68,7 @@ pub enum Command {
         args: Vec<String>,
     },
     Diagnostics(Vec<String>),
+    Perf(Vec<String>),
     Disk {
         args: Vec<String>,
     },
@@ -326,6 +327,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             })
         }
         "diagnostics" => return Ok(Command::Diagnostics(args.collect())),
+        "perf" => return Ok(Command::Perf(args.collect())),
         "disk" => {
             return Ok(Command::Disk {
                 args: args.collect(),

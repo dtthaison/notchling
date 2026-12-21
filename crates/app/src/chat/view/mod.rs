@@ -665,6 +665,14 @@ impl ChatView {
         cx.notify();
     }
 
+    pub fn bench_soak(&mut self, n: u64, cx: &mut Context<Self>) {
+        let mut ids: Vec<String> = self.sessions.iter().map(|s| s.agent.id.clone()).collect();
+        ids.sort();
+        if let Some(id) = ids.get(n as usize % ids.len().max(1)) {
+            self.select(id, cx);
+        }
+    }
+
     pub fn bench_reload(&mut self, cx: &mut Context<Self>) {
         self.reload_now(cx);
     }

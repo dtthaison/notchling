@@ -174,6 +174,7 @@ fn github_error(error: &Error) -> ApiError {
             "GitHub can't be reached right now. Check that gh is installed and signed in."
                 .to_string(),
         ),
+        Error::Refused(why) => ("switch_off", (*why).to_string()),
         Error::Invalid(_) | Error::Status(_) | Error::Unreadable(_) => (
             "github_error",
             format!("GitHub gave an answer Notchling can't use: {error}."),

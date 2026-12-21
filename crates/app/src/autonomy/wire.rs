@@ -40,6 +40,27 @@ pub fn merge_ask(project: &str) -> Request {
     }
 }
 
+pub fn permissions(project: &str) -> Request {
+    Request {
+        op: ops::DELIVERY_PERMISSION_LIST,
+        args: json!({ "project": project }),
+    }
+}
+
+pub fn permission_ask(project: &str, name: &str) -> Request {
+    Request {
+        op: ops::DELIVERY_PERMISSION_ASK,
+        args: json!({ "project": project, "name": name, "reason": t::settings::github_switch_reason() }),
+    }
+}
+
+pub fn permission_off(project: &str, name: &str) -> Request {
+    Request {
+        op: ops::DELIVERY_PERMISSION_OFF,
+        args: json!({ "project": project, "name": name }),
+    }
+}
+
 pub fn merge_off(project: &str) -> Request {
     Request {
         op: ops::DELIVERY_MERGE_OFF,

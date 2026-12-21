@@ -71,6 +71,7 @@ impl AutonomyView {
             Ok(reply) => {
                 view.model.set_projects(&reply);
                 view.reload(cx);
+                view.reload_permissions(cx);
             }
             Err(failure) => view.model.load = Load::Failed(failure.message),
         });
@@ -88,6 +89,7 @@ impl AutonomyView {
     fn choose(&mut self, repo: &str, cx: &mut Context<Self>) {
         if self.model.choose(repo) {
             self.reload(cx);
+            self.reload_permissions(cx);
             cx.notify();
         }
     }
@@ -256,6 +258,7 @@ impl Render for AutonomyView {
                 .part("Autonomy Page", a, cx);
         }
         let page = page.child(self.picker(a, cx));
+        let page = page.child(self.permissions_card(a, cx));
         self.body(page, a, cx).part("Autonomy Page", a, cx)
     }
 }

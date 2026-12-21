@@ -38,6 +38,20 @@ pub fn files_shaped(turns: usize, now_ms: i64, shape: Shape) -> Vec<(String, Str
     out
 }
 
+pub fn soak_files(sessions: usize, turns: usize, now_ms: i64) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for n in 0..sessions {
+        let (id, session) = (format!("bk{n:06}"), format!("soak-{n:03}"));
+        let at = now_ms - (n as i64 + 1) * 60_000;
+        out.push(job(&id, &session, "done", at));
+        out.push((
+            format!("claude/projects/{PROJECT}/{session}.jsonl"),
+            transcript(&session, turns, at, Shape::Plain),
+        ));
+    }
+    out
+}
+
 pub const SUBAGENTS_FOLDER: &str = "claude/projects/-Users-me-work-bench/bench-working/subagents";
 
 pub fn subagent_id(n: usize) -> String {

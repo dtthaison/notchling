@@ -149,6 +149,16 @@ pub const BASE: &[Row] = &[
         "notchling",
     ),
     row(
+        "perf check",
+        "notchling perf check [--results <file>] [--budgets <file>] [--json] [--socket <path>]",
+        "the latest idle, soak and cold start results (tools/perf/soak.sh writes them) against the budgets in perf-budgets.toml (or --budgets <file>): exits 1 when one is over or the soak's memory kept growing",
+        &[read("perf.check")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "disk status",
         "notchling disk status [--json] [--socket <path>]",
         "free and total space on the data disk, the free space a delegated --write job needs to start, the free space under which the Inbox warns and under which running --write jobs pause",
@@ -836,8 +846,10 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_checks::ROWS.iter())
 }
 
-pub const SHARED_OPS: &[(&str, &str)] =
-    &[("projects.autonomy.request_set", "delivery autonomy revert")];
+pub const SHARED_OPS: &[(&str, &str)] = &[
+    ("projects.autonomy.request_set", "delivery autonomy revert"),
+    ("delivery.config.propose", "delivery budget set"),
+];
 
 fn owns(row: &Row, op: &str) -> bool {
     !SHARED_OPS
