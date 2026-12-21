@@ -12,10 +12,18 @@ use super::restart::{
 };
 
 const NOTE_HEIGHT: f32 = 28.0;
+const CONFIRM_SHOWN_AREAS: usize = 3;
+const AREA_HEIGHT: f32 = 58.0;
+const CONFIRM_MAX_HEIGHT: f32 = 620.0;
 
-pub fn window_size(confirming: bool, has_note: bool) -> (f32, f32) {
+pub fn confirm_height(areas: usize) -> f32 {
+    let extra = areas.saturating_sub(CONFIRM_SHOWN_AREAS) as f32 * AREA_HEIGHT;
+    (CONFIRM_SIZE.1 + extra).min(CONFIRM_MAX_HEIGHT)
+}
+
+pub fn window_size(confirming: bool, has_note: bool, areas: usize) -> (f32, f32) {
     match (confirming, has_note) {
-        (true, _) => CONFIRM_SIZE,
+        (true, _) => (CONFIRM_SIZE.0, confirm_height(areas)),
         (false, true) => (NOTICE_SIZE.0, NOTICE_SIZE.1 + NOTE_HEIGHT),
         (false, false) => NOTICE_SIZE,
     }
@@ -62,7 +70,8 @@ impl RestartNoticeView {
         if self.turn_on.is_none() {
             return;
         }
-        let (w, h) = window_size(self.confirming, self.note.is_some());
+        let areas = self.state().offer().len();
+        let (w, h) = window_size(self.confirming, self.note.is_some(), areas);
         window.resize(size(px(w), px(h)));
     }
 
@@ -147,13 +156,22 @@ impl Render for RestartNoticeView {
                     .flex_col()
                     .gap(px(8.0))
                     .child(label(confirm.title, TypeRole::Title, Ink::Text, a))
-                    .children(
-                        confirm
-                            .lines
-                            .iter()
-                            .map(|l| label(l, TypeRole::Body, Ink::TextMuted, a)),
+                    .child(
+                        div()
+                            .id("restart-confirm-lines")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.0))
+                            .children(
+                                confirm
+                                    .lines
+                                    .iter()
+                                    .map(|l| label(l, TypeRole::Body, Ink::TextMuted, a)),
+                            ),
                     )
-                    .child(div().flex_1())
                     .child(
                         div()
                             .flex()
@@ -241,16 +259,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_switch_back_at_once_grows_the_confirmation_and_stops_at_the_cap() {
+        assert_eq!(window_size(true, false, 3), CONFIRM_SIZE);
+        assert_eq!(window_size(true, false, 1), CONFIRM_SIZE);
+        let seven = window_size(true, false, 7).1;
+        assert!(seven >= CONFIRM_SIZE.1 + 4.0 * AREA_HEIGHT);
+        assert!(window_size(true, false, 8).1 <= CONFIRM_MAX_HEIGHT);
+        assert_eq!(window_size(true, false, 50).1, CONFIRM_MAX_HEIGHT);
+    }
+
+    #[test]
     fn each_variant_has_its_own_window_height() {
-        let notice = window_size(false, false);
-        let confirm = window_size(true, false);
+        let notice = window_size(false, false, 3);
+        let confirm = window_size(true, false, 3);
         assert_eq!((notice, confirm), (NOTICE_SIZE, CONFIRM_SIZE));
         assert!(
             notice.1 < confirm.1,
             "the notice is not the confirmation's height"
         );
-        assert!(window_size(false, true).1 > notice.1);
-        assert_eq!(window_size(true, true), confirm);
+        assert!(window_size(false, true, 3).1 > notice.1);
+        assert_eq!(window_size(true, true, 3), confirm);
         assert_eq!(notice.0, confirm.0);
     }
 }
