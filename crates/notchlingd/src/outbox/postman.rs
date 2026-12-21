@@ -2,7 +2,7 @@ use self::land::Behind;
 use self::retry::ignored_command;
 use crate::acting::Acting;
 use crate::outbox_courier::{real_clock, Clock, Courier, Refuse};
-use crate::outbox_login::hold;
+use crate::outbox_login::hold_for_trust;
 use crate::outbox_ops::{Claim, OutboxOps, Owner, Wake};
 use notchling_engine::outbox::{
     after, forgiven, gate, idle_at_prompt, recount, After, Anchor, Facts, Gate, Job, QueuedVerdict,
@@ -741,11 +741,12 @@ impl Postman {
                 ..row.clone()
             });
         let row = counted.as_ref().unwrap_or(row);
-        let verdict = hold(gate(row, &facts), row, self.courier().as_ref(), now);
+        let (verdict, folder) =
+            hold_for_trust(gate(row, &facts), row, self.courier().as_ref(), now);
         let ops = &self.inner.ops;
         let shown = match verdict {
             Gate::Wait {
-                why: why @ (Why::Checking | Why::Unreadable | Why::LoginNeeded),
+                why: why @ (Why::Checking | Why::Unreadable | Why::LoginNeeded | Why::Untrusted),
                 ..
             } => Some(why),
             Gate::Wait {
@@ -755,6 +756,10 @@ impl Postman {
         };
         if shown.is_none() {
             ops.set_shown(&row.id, None);
+        }
+        let folder_changed = ops.folder(&row.id) != folder;
+        if folder_changed {
+            ops.set_folder(&row.id, folder);
         }
         match verdict {
             Gate::Wait { why, until_ms } => {
@@ -767,7 +772,7 @@ impl Postman {
                         ops.set_shown(&row.id, shown);
                         self.publish(&row.id);
                     }
-                } else if ops.shown(&row.id) != shown {
+                } else if ops.shown(&row.id) != shown || folder_changed {
                     ops.set_shown(&row.id, shown);
                     self.publish(&row.id);
                 }
@@ -903,6 +908,13 @@ impl Postman {
                         self.inner.ops.set_shown(&taken.id, shown);
                     }
                     Why::LoginNeeded => self.inner.ops.set_shown(&taken.id, Some(why)),
+                    Why::Untrusted => {
+                        self.inner.ops.set_note(&taken.id, note);
+                        self.inner.ops.set_shown(&taken.id, Some(why));
+                        self.inner
+                            .ops
+                            .set_folder(&taken.id, self.courier().untrusted_folder(&taken));
+                    }
                     _ => {}
                 }
                 self.moved(

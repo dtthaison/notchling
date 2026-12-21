@@ -34,6 +34,7 @@ pub fn status_icon(status: &Status, a: Appearance) -> Div {
         Status::Unreadable
         | Status::LoginNeeded
         | Status::CantWake(_)
+        | Status::NeedsTrust(_)
         | Status::StartupQuestion(_) => (Icon::Warning, Ink::Needs),
         Status::Stopped => (Icon::Stop, Ink::TextFaint),
         Status::NotFound => (Icon::Fail, Ink::Needs),
@@ -73,7 +74,8 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
         Status::CantWake(Some(why)) if wake_open_elsewhere(why) => {
             t::chat::outbox_wake_elsewhere().to_owned()
         }
-        Status::CantWake(Some(why)) => t::chat::outbox_wake(&shortened(why)),
+        Status::CantWake(Some(why)) => t::chat::outbox_wake(shortened(why).trim_end_matches('.')),
+        Status::NeedsTrust(folder) => t::chat::outbox_untrusted(folder),
         Status::Checking => t::chat::outbox_checking().to_owned(),
         Status::Unreadable => t::chat::outbox_unreadable().to_owned(),
         Status::LoginNeeded => t::chat::outbox_login_needed().to_owned(),
@@ -131,6 +133,7 @@ pub fn button_label(button: Button) -> &'static str {
         Button::MarkAsSent => t::chat::outbox_mark_sent(),
         Button::ClearBoxAndSend => t::chat::outbox_clear_send(),
         Button::ResumeAndSend => t::chat::outbox_resume_send(),
+        Button::TrustFolder => t::chat::outbox_trust_folder(),
         Button::ShowTerminal => t::chat::outbox_show_terminal(),
         Button::CopyAttach => t::chat::outbox_copy_attach(),
         Button::Dismiss => t::chat::dialog_dismiss(),
@@ -147,6 +150,7 @@ pub fn button_id(button: Button) -> &'static str {
         Button::MarkAsSent => "outbox-mark-sent",
         Button::ClearBoxAndSend => "outbox-clear-send",
         Button::ResumeAndSend => "outbox-resume-send",
+        Button::TrustFolder => "outbox-trust-folder",
         Button::ShowTerminal => "outbox-show-terminal",
         Button::CopyAttach => "outbox-copy-attach",
         Button::Dismiss => "outbox-dismiss",

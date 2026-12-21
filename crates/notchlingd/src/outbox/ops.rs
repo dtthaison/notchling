@@ -6,7 +6,7 @@ use crate::late_emit::Events;
 use crate::op_group::OpGroup;
 use crate::outbox_anchor::{count_anchored, message_of};
 use crate::outbox_courier::live_files;
-use crate::outbox_rows::{keeps_note, position_of, positions, receipt, reply_via, wire};
+use crate::outbox_rows::{keeps_note, position_of, positions, receipt, reply_via, wire_in};
 use crate::outbox_runners::{delivery_options, Hosted};
 use crate::outbox_settle::Settle;
 use notchling_engine::cluster::Qualified;
@@ -72,6 +72,7 @@ pub struct OutboxOps {
     events: Option<Events>,
     notes: Mutex<HashMap<String, String>>,
     shown: Mutex<HashMap<String, Why>>,
+    folders: Mutex<HashMap<String, String>>,
     wake: Mutex<Option<Wake>>,
     forget: Mutex<Option<Wake>>,
     resume: Mutex<Option<Resume>>,
@@ -189,6 +190,7 @@ impl OutboxOps {
             events,
             notes: Mutex::new(HashMap::new()),
             shown: Mutex::new(HashMap::new()),
+            folders: Mutex::new(HashMap::new()),
             wake: Mutex::new(None),
             forget: Mutex::new(None),
             resume: Mutex::new(None),
@@ -419,26 +421,53 @@ impl OutboxOps {
         }
     }
 
+    pub fn set_folder(&self, id: &str, folder: Option<String>) {
+        let mut folders = lock(&self.folders);
+        match folder {
+            Some(folder) => {
+                folders.insert(id.to_string(), folder);
+            }
+            None => {
+                folders.remove(id);
+            }
+        }
+    }
+
+    pub fn folder(&self, id: &str) -> Option<String> {
+        lock(&self.folders).get(id).cloned()
+    }
+
+    pub(crate) fn holds_untrusted(&self, real: &std::path::Path) -> bool {
+        let folders = lock(&self.folders).clone();
+        let shown = lock(&self.shown);
+        folders.iter().any(|(id, folder)| {
+            shown.get(id) == Some(&Why::Untrusted)
+                && std::fs::canonicalize(folder).is_ok_and(|held| held == real)
+        })
+    }
+
     pub fn shown(&self, id: &str) -> Option<Why> {
         lock(&self.shown).get(id).copied()
     }
 
     pub fn publish_changed(&self, row: &Row) {
-        if !keeps_note(row) {
-            self.set_note(&row.id, None);
-        }
         if row.state != State::Waiting {
             self.set_shown(&row.id, None);
+            self.set_folder(&row.id, None);
+        }
+        if !keeps_note(row) && self.shown(&row.id) != Some(Why::Untrusted) {
+            self.set_note(&row.id, None);
         }
         let position = self
             .store
             .list(Some(&row.session))
             .map_or(1, |rows| position_of(&rows, &row.id));
-        let wire = wire(
+        let wire = wire_in(
             row,
             position,
             self.note(&row.id).as_deref(),
             self.shown(&row.id),
+            self.folder(&row.id).as_deref(),
         );
         self.room.publish(
             topics::OUTBOX,
@@ -453,6 +482,7 @@ impl OutboxOps {
         self.settle.removed(id, "joined");
         self.set_note(id, None);
         self.set_shown(id, None);
+        self.set_folder(id, None);
         let forget = lock(&self.forget).clone();
         if let Some(forget) = forget {
             forget(id);
@@ -473,6 +503,7 @@ impl OutboxOps {
         self.settle.removed(id, why);
         self.set_note(id, None);
         self.set_shown(id, None);
+        self.set_folder(id, None);
         let forget = lock(&self.forget).clone();
         if let Some(forget) = forget {
             forget(id);
@@ -672,15 +703,17 @@ impl OutboxOps {
             .map_err(|_| save_failed())?;
         let notes = lock(&self.notes).clone();
         let shown = lock(&self.shown).clone();
+        let folders = lock(&self.folders).clone();
         let mut rows: Vec<Value> = rows
             .iter()
             .zip(positions(&rows))
             .map(|(row, position)| {
-                wire(
+                wire_in(
                     row,
                     position,
                     notes.get(&row.id).map(String::as_str),
                     shown.get(&row.id).copied(),
+                    folders.get(&row.id).map(String::as_str),
                 )
             })
             .collect();
@@ -706,6 +739,7 @@ impl OutboxOps {
         let receipts = args.get("receipts").and_then(Value::as_bool) == Some(true);
         let notes = lock(&self.notes).clone();
         let shown = lock(&self.shown).clone();
+        let folders = lock(&self.folders).clone();
         let rows: Vec<Value> = own
             .iter()
             .zip(positions(&own))
@@ -713,11 +747,12 @@ impl OutboxOps {
                 if receipts {
                     return receipt(row);
                 }
-                wire(
+                wire_in(
                     row,
                     position,
                     notes.get(&row.id).map(String::as_str),
                     shown.get(&row.id).copied(),
+                    folders.get(&row.id).map(String::as_str),
                 )
             })
             .collect();

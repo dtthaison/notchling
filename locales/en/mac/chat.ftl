@@ -469,6 +469,10 @@ chat-outbox-retry = Couldn't reach the session, trying again
 chat-outbox-wake-elsewhere = Open somewhere else, so it can't wake. Close it there, trying again
 # $why is what Claude Code said when the session couldn't wake, on one line and cut when long.
 chat-outbox-wake = Couldn't wake the session: { $why }. Trying again
+# Claude Code refused to wake the session because it has not trusted the session's folder. $folder is that folder. The message stays here and goes in once the folder is trusted.
+chat-outbox-untrusted = Trust { $folder } so { -brand-claude-code } can wake the session
+# The button on that message: it accepts Claude Code's "Do you trust this folder?" prompt for the folder, as running claude there would.
+chat-outbox-trust-folder = Trust Folder
 # The session couldn't wake and gave no reason.
 chat-outbox-wake-unknown = Couldn't wake the session. Trying again
 # Shown as $why in chat-outbox-wake: a background session had ended, and Claude Code refused to start it again so it could take the message.

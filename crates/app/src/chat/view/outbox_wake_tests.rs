@@ -57,3 +57,48 @@ fn a_plain_retry_keeps_its_own_words() {
         "Couldn't reach the session, trying again"
     );
 }
+
+fn untrusted(folder: Option<&str>) -> OutboxRow {
+    let mut wire = json!({
+        "id": "m1", "session": "ab12cd34", "tool": "claude", "kind": "prompt", "text": "go on",
+        "state": "waiting", "why": "untrusted", "position": 1, "queuedMs": 10_000,
+        "updatedMs": 10_000, "via": "chat",
+        "error": "Workspace not trusted. Run `claude` in /w/app once and accept the trust prompt, then retry.",
+    });
+    if let Some(folder) = folder {
+        wire["folder"] = json!(folder);
+    }
+    OutboxRow::from_wire(&wire).expect("a row")
+}
+
+#[test]
+fn a_folder_claude_code_does_not_trust_offers_trust_folder_and_says_what_to_do_once() {
+    let held = bubble(&untrusted(Some("/w/app")));
+    assert_eq!(
+        held.buttons,
+        vec![Button::TrustFolder, Button::Edit, Button::Remove]
+    );
+    let line = status_line(&held.status);
+    assert_eq!(line, "Trust /w/app so Claude Code can wake the session");
+    assert!(!line.contains(".."));
+    assert_eq!(
+        super::outbox_rows::button_label(Button::TrustFolder),
+        "Trust Folder"
+    );
+}
+
+#[test]
+fn an_untrusted_row_without_a_folder_falls_back_to_the_reason() {
+    let held = bubble(&untrusted(None));
+    assert_eq!(held.buttons, vec![Button::Edit, Button::Remove]);
+    assert!(!status_line(&held.status).contains(".."));
+}
+
+#[test]
+fn a_wake_reason_ending_in_a_period_gets_no_doubled_period() {
+    let held = bubble(&row("wake", Some("it had no conversation left.")));
+    assert_eq!(
+        status_line(&held.status),
+        "Couldn't wake the session: it had no conversation left. Trying again"
+    );
+}

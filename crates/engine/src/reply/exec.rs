@@ -168,6 +168,7 @@ pub enum Failure {
     Working,
     LoginNeeded,
     Wake(String),
+    Untrusted(String),
 }
 
 const WAKE_MARK: &str = "Couldn't wake";
@@ -297,6 +298,7 @@ impl std::fmt::Display for Failure {
                 "This conversation is open somewhere else (a terminal or Claude Desktop), so the session can't wake. Close it there, then send again."
             ),
             Failure::Wake(why) => write!(f, "The session couldn't wake: {why}"),
+            Failure::Untrusted(why) => write!(f, "The session couldn't wake: {why}"),
         }
     }
 }

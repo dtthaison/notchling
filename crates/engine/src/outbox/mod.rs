@@ -25,6 +25,7 @@ pub const ANSWER_RECHECK_MS: i64 = 5_000;
 pub const ANSWER_CLOSED_READS: u32 = 3;
 pub const ANSWER_HOLD_MS: i64 = 600_000;
 pub const LOGIN_RECHECK_MS: i64 = 5_000;
+pub const TRUST_RECHECK_MS: i64 = 5_000;
 pub const REPLY_WAIT_MS: i64 = 50_000;
 pub const POSTMEN_MAX: usize = 32;
 pub const UNSURE_HOLD_MS: i64 = 120_000;
