@@ -710,8 +710,8 @@ pub(crate) fn general_rows() -> Vec<Example> {
         ex(GENERAL, "consents [--json]"),
         ex(GENERAL, "cost check [--json]"),
         ex(GENERAL, "cost profile status [--json] [--socket <path>]"),
-        ex(GENERAL, "cost profile set|setup|undo [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")
-            .sub("set|setup|undo", "setup")
+        ex(GENERAL, "cost profile set|setup|restore <part>|undo <tool> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")
+            .sub("set|setup|restore <part>|undo <tool>", "setup")
             .acting("--reason 'check the model table'")
             .setup(Setup::SwitchOn("install")),
         ex(GENERAL, "cost report [--days N] [--plan api|subscription|auto] [--json]")

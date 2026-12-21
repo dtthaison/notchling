@@ -35,12 +35,22 @@ fn the_delegation_order_flag_becomes_the_delegation_order_key() {
 }
 
 #[test]
+fn restore_names_the_part_and_asks_through_the_cost_card() {
+    let body = cost(&["restore", "rule"], false).unwrap();
+    assert_eq!(body["action"], "restore");
+    assert_eq!(body["args"], json!({"part": "rule"}));
+    assert!(cost(&["restore"], false).is_err());
+    assert!(cost(&["restore", "rule", "extra"], false).is_err());
+}
+
+#[test]
 fn the_rule_line_says_each_state_in_plain_words() {
     let line = |state: &str| rule_line(&json!({"state": state, "path": "rules/notchling-cost.md"}));
     assert!(line("up_to_date").ends_with("is up to date."));
     assert!(line("out_of_date").contains("out of date"));
     assert!(line("edited").contains("edited outside Notchling"));
     assert!(line("kept").contains("kept as you left it"));
+    assert!(line("kept").contains("`notchling cost profile restore rule`"));
     assert!(rule_line(&json!({"state": "not_installed"})).contains("not set up yet"));
 }
 

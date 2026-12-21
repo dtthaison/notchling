@@ -605,6 +605,7 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         ),
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
+        "consent-cost-restore" => t::consent::cost_restore(&clean(args, "file", 120)?),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),
         "consent-bots-install" => t::consent::bots_install(count(args)?, &arg(args, "template")?),
         "consent-bots-renew" => t::consent::bots_renew(

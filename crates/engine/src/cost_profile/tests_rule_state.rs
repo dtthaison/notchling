@@ -21,16 +21,48 @@ fn v1_world(tag: &str, extra: &str) -> (Rig, Manifest, String) {
     let v1 = rig
         .read(&path)
         .replace(VERSION_TAG, V1_TAG)
-        .replace(
-            "| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |",
-            "| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | opus | medium |",
-        );
+        .lines()
+        .map(|l| {
+            if l.starts_with("| ") && !l.starts_with("| Role") {
+                let cells: Vec<&str> = l.split(" | ").take(2).collect();
+                format!(
+                    "{} | notchling-builder | opus | medium |",
+                    cells.join(" | ")
+                )
+            } else if l.starts_with("- After two failures") {
+                format!("{l}\n- Old v1 line: use opus for every build.")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let extra = if extra.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n## Your own rules, kept from notchling-cost.md\n\n{}\n",
+            extra.trim()
+        )
+    };
     let mut manifest = applied.manifest.clone();
     let mut entry = manifest.get(ID_RULE).cloned().expect("rule entry");
     entry.hash = Some(hash(&v1));
     manifest.put(entry);
     rig.write(&path, &format!("{v1}{extra}"));
     (rig, manifest, v1)
+}
+
+fn assert_only_the_own_line(text: &str, line: &str) {
+    let kept = format!("\n## Your own rules, kept from notchling-cost.md\n\n{line}\n");
+    assert!(text.ends_with(&kept), "{text}");
+    assert_eq!(text.matches("Your own rules").count(), 1);
+    let before = &text[..text.len() - kept.len()];
+    assert!(!before.contains(line));
+    assert!(!text.contains("opus"));
+    assert!(!text.contains("Old v1 line"));
+    assert!(!text.contains(V1_TAG));
 }
 
 fn rule_row(rig: &Rig, manifest: &Manifest, profile: &Profile) -> &'static str {
@@ -66,7 +98,7 @@ fn a_v1_file_nobody_edited_reads_out_of_date_and_update_writes_v2() {
 
 #[test]
 fn an_edited_v1_file_stays_edited_and_update_keeps_the_extra_lines_with_a_backup() {
-    let (rig, manifest, _) = v1_world("v1-edited", "\n- Always say hello first.\n");
+    let (rig, manifest, _) = v1_world("v1-edited", "- Always say hello first.");
     let profile = Profile::default();
     assert_eq!(rule_row(&rig, &manifest, &profile), "edited");
     let (have, probe) = (avail(), Fake::all());
@@ -83,8 +115,7 @@ fn an_edited_v1_file_stays_edited_and_update_keeps_the_extra_lines_with_a_backup
     assert!(rig.read(&backup).contains("Always say hello first."));
     let text = rig.read(&rig.rule("notchling-cost.md"));
     assert!(text.contains(VERSION_TAG));
-    assert!(text
-        .contains("## Your own rules, kept from notchling-cost.md\n\n- Always say hello first.\n"));
+    assert_only_the_own_line(&text, "- Always say hello first.");
     assert!(!text.contains("opus | medium"));
     assert_eq!(text.matches("- One task per builder").count(), 1);
     assert_eq!(text.matches("- At most").count(), 1);
@@ -120,10 +151,7 @@ fn an_edited_v1_file_stays_edited_and_update_keeps_the_extra_lines_with_a_backup
 
 #[test]
 fn a_line_the_user_deleted_from_the_kept_rules_does_not_come_back() {
-    let (rig, manifest, _) = v1_world(
-        "v1-deleted",
-        "\n- Always say hello first.\n- Never say bye.\n",
-    );
+    let (rig, manifest, _) = v1_world("v1-deleted", "- Always say hello first.\n- Never say bye.");
     let (have, probe) = (avail(), Fake::all());
     let first = resolve(
         &env(&rig, &have, &probe, &manifest),
@@ -158,7 +186,7 @@ fn a_line_the_user_deleted_from_the_kept_rules_does_not_come_back() {
 
 #[test]
 fn a_user_line_that_starts_like_a_generated_one_is_kept() {
-    let (rig, manifest, _) = v1_world("v1-lookalike", "\n- At most five builders, my way.\n");
+    let (rig, manifest, _) = v1_world("v1-lookalike", "- At most five builders, my way.");
     let (have, probe) = (avail(), Fake::all());
     let out = resolve(
         &env(&rig, &have, &probe, &manifest),
@@ -177,13 +205,50 @@ fn a_user_line_that_starts_like_a_generated_one_is_kept() {
 
 #[test]
 fn keep_on_an_edited_v1_file_still_imports_its_old_picks() {
-    let (rig, manifest, _) = v1_world("v1-keep", "\n- mine\n");
+    let (rig, manifest, _) = v1_world("v1-keep", "- mine");
     let (have, probe) = (avail(), Fake::all());
     let e = env(&rig, &have, &probe, &manifest);
     let kept = resolve(&e, &Profile::default(), ID_RULE, Choice::Keep, 8).expect("keep");
     let cell = kept.profile.cell(Role::Code, Tool::Claude);
     assert_eq!(cell, Some(Cell::new("opus", "medium")));
     assert_eq!(rule_row(&rig, &kept.manifest, &kept.profile), "kept");
+}
+
+#[test]
+fn a_kept_v1_file_reads_kept_and_update_writes_the_current_version() {
+    let (rig, manifest, _) = v1_world("v1-kept-update", "- Always say hello first.");
+    let profile = Profile::default();
+    let (have, probe) = (avail(), Fake::all());
+    let kept = resolve(
+        &env(&rig, &have, &probe, &manifest),
+        &profile,
+        ID_RULE,
+        Choice::Keep,
+        8,
+    )
+    .expect("keep");
+    assert_eq!(rule_row(&rig, &kept.manifest, &kept.profile), "kept");
+    let out = resolve(
+        &env(&rig, &have, &probe, &kept.manifest),
+        &kept.profile,
+        ID_RULE,
+        Choice::Restore,
+        9,
+    )
+    .expect("update");
+    assert!(out.applied.as_ref().is_some_and(|a| !a.failed()));
+    let text = rig.read(&rig.rule("notchling-cost.md"));
+    assert!(text.contains(VERSION_TAG));
+    assert!(!text.contains(V1_TAG));
+    assert_only_the_own_line(&text, "- Always say hello first.");
+    assert_eq!(
+        rule_row(
+            &rig,
+            &out.applied.as_ref().expect("applied").manifest,
+            &out.profile
+        ),
+        "up_to_date"
+    );
 }
 
 #[test]

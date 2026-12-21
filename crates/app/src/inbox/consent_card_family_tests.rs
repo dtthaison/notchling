@@ -266,6 +266,13 @@ fn the_set_up_and_cost_lines_read_plainly() {
         )
     );
     assert_eq!(
+        line(
+            "consent-cost-restore",
+            &json!({"file": "notchling-cost.md"})
+        ),
+        "Update notchling-cost.md from the Cost Profile, keeping your own lines"
+    );
+    assert_eq!(
         line("consent-cost-profile", &json!({"count": 2})),
         "Change 2 fields of the Cost Profile"
     );

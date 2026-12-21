@@ -1,6 +1,6 @@
 use super::action::{Env, Options, Plan};
 use super::apply::{apply_only, Applied, Only};
-use super::check::{check, resolve, Choice, Resolved, Row};
+use super::check::{check, resolve, restore_after, Choice, Resolved, Row};
 use super::keys::Probe;
 use super::manifest::Manifest;
 use super::model::{Profile, APP_KEY, KEY_PICKS, KEY_PRESET, KEY_TOOLS};
@@ -177,6 +177,14 @@ impl Service {
                 })
                 .collect()
         })
+    }
+
+    pub fn part_hash(&self, id: &str) -> Result<Option<String>, String> {
+        self.with_env(|env, _| env.manifest.get(id).and_then(|e| current_hash(env, e)))
+    }
+
+    pub fn restore_after(&self, id: &str) -> Result<Option<String>, String> {
+        self.with_env(|env, profile| restore_after(env, profile, id))?
     }
 
     pub fn check(&self) -> Result<Vec<Row>, String> {
