@@ -15,6 +15,7 @@ import emit_android
 import emit_arb
 import emit_rust
 import emit_xcstrings
+import gen_engine_words
 import ftl
 import report
 
@@ -25,6 +26,8 @@ RULE_MATCH = check.RULE_MATCH
 LOCALES = ROOT / "locales"
 RUST_DIR = ROOT / "crates/locale/src/generated"
 ARB_DIR = ROOT / "apps/flutter/lib/l10n"
+ENGINE_SRC = ROOT / "crates/engine/src"
+ENGINE_MIRROR = ROOT / "crates/engine/src/words/mirror.rs"
 
 
 def shown(path: Path) -> str:
@@ -193,6 +196,14 @@ def command_native(tree: check.Tree, ios: Optional[str], android: Optional[str])
             print(f"wrote {shown(dest)}")
 
 
+def engine_paths(args: argparse.Namespace, rust_dir: Path) -> Tuple[Optional[Path], Optional[Path]]:
+    if args.engine_src or args.engine_mirror:
+        return (Path(args.engine_src) if args.engine_src else None, Path(args.engine_mirror) if args.engine_mirror else None)
+    if rust_dir.resolve() == (ROOT / "crates/locale/src/generated").resolve():
+        return ENGINE_SRC, ENGINE_MIRROR
+    return None, None
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Check locales/ and write every platform's words.")
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 on a problem or a stale output")
@@ -207,6 +218,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--locales", default=str(LOCALES), help="the locales folder")
     parser.add_argument("--rust", default=str(RUST_DIR), metavar="DIR", help="where the Rust modules go")
     parser.add_argument("--arb-dir", default=str(ARB_DIR), help="where the ARB files go")
+    parser.add_argument("--engine-src", help="the engine sources whose words get a mirror (default with the default --rust)")
+    parser.add_argument("--engine-mirror", help="where the engine's words mirror goes (default with the default --rust)")
     args = parser.parse_args(argv)
 
     root = Path(args.locales)
@@ -232,6 +245,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     try:
         files = expected(tree, rust_dir, arb_dir)
+        engine_src, engine_mirror = engine_paths(args, rust_dir)
+        if engine_src and engine_mirror and "rust" in tree.config.outputs:
+            rust_files = {path.name: text for path, text in files.items() if path.parent == rust_dir}
+            files[engine_mirror] = gen_engine_words.render(rust_files, engine_src)
     except ValueError as error:
         print(f"{RULE_GEN}: {error}", file=sys.stderr)
         return 1
