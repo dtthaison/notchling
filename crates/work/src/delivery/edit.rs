@@ -155,7 +155,9 @@ fn to_value(config: &Config) -> Value {
 
 fn with_budget(mut value: Value) -> Value {
     if let Some(map) = value.as_object_mut() {
-        let slot = map.entry("budget").or_insert_with(|| Value::Object(Map::new()));
+        let slot = map
+            .entry("budget")
+            .or_insert_with(|| Value::Object(Map::new()));
         if let Some(budget) = slot.as_object_mut() {
             budget.entry("dailyTokens").or_insert(Value::from(0u64));
             budget.entry("weeklyTokens").or_insert(Value::from(0u64));

@@ -75,7 +75,7 @@ pub const ROWS: &[Row] = &[
         "delivery budget set",
         "notchling delivery budget set <owner/repo> [--daily-tokens <n>] [--weekly-tokens <n>] [--daily-dollars <n>] [--weekly-dollars <n>] [--json] [--socket <path>]",
         "change a project's token budget in .notchling/delivery.json: puts the change on a branch and opens a pull request through the project's bot, and the bot's key is released only when the user allows it on a card; 0 turns one amount off",
-        &[acts("delivery.config.propose")],
+        &[],
         "none",
         true,
         READ_EXITS,

@@ -1,4 +1,4 @@
-use notchling_work::bots::cost::{run_costs, CallSource};
+use notchling_work::bots::cost::{run_costs, CallSource, LedgerSource};
 use notchling_work::bots::BotStore;
 use notchling_work::delivery::budget::{week_start, Use};
 use std::collections::HashSet;
@@ -16,6 +16,11 @@ pub struct BotSpend {
 impl BotSpend {
     pub fn new(store: Arc<BotStore>, source: Arc<dyn CallSource>) -> BotSpend {
         BotSpend { store, source }
+    }
+
+    pub fn live(store: Arc<BotStore>, cost: Arc<notchling_engine::cost::CostService>) -> BotSpend {
+        let now = Arc::new(|| crate::acting_ops::now_ms() as f64 / 1000.0);
+        BotSpend::new(store, Arc::new(LedgerSource::new(cost, now)))
     }
 }
 

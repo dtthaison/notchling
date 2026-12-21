@@ -60,9 +60,7 @@ fn a_cap_at_or_under_the_total_is_spent_and_resets_at_the_window_end() {
     let week = standing(&tokens(0, 500), &uses, WEDNESDAY).spent.unwrap();
     assert_eq!(week.limits, vec![Limit::WeeklyTokens]);
     assert_eq!(week.resets_at, MONDAY + WEEK_SECS);
-    let both = standing(&tokens(500, 500), &uses, WEDNESDAY)
-        .spent
-        .unwrap();
+    let both = standing(&tokens(500, 500), &uses, WEDNESDAY).spent.unwrap();
     assert_eq!(both.resets_at, MONDAY + WEEK_SECS);
 }
 
@@ -168,7 +166,10 @@ fn a_budget_that_does_not_fit_is_refused() {
         ("budget.dailyTokens", "2000000000000"),
         ("budget.other", "1"),
     ] {
-        assert!(apply(Some(COMMITTED), &[(key, value)]).is_err(), "{key} {value}");
+        assert!(
+            apply(Some(COMMITTED), &[(key, value)]).is_err(),
+            "{key} {value}"
+        );
     }
     assert!(apply(
         Some(COMMITTED),

@@ -33,6 +33,17 @@ pub type Cut = Arc<dyn Fn() -> bool + Send + Sync>;
 
 pub type Configs = Arc<dyn Fn(&str) -> Option<Release> + Send + Sync>;
 
+pub fn train_configs(train: Weak<crate::delivery_train::Train>) -> Configs {
+    Arc::new(move |project: &str| {
+        let repo = notchling_work::github::Repo::parse(project).ok()?;
+        train
+            .upgrade()?
+            .config_text(&repo)
+            .ok()
+            .map(|(config, _)| config.release)
+    })
+}
+
 pub trait Runner: Send + Sync {
     fn cut_beta(&self, release: &Release, version: &str) -> Result<String, String>;
     fn promote(&self, release: &Release, version: &str, beta: u32) -> Result<String, String>;

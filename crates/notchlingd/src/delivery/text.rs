@@ -508,7 +508,9 @@ pub fn budget(reply: &Value) -> String {
     if reply.get("limited").and_then(Value::as_bool) != Some(true) {
         return format!("{project} has no token budget set.");
     }
-    let mut lines = vec![format!("Token budget for {project} (UTC days, weeks from Monday):")];
+    let mut lines = vec![format!(
+        "Token budget for {project} (UTC days, weeks from Monday):"
+    )];
     for (key, label) in [
         ("dailyTokens", "daily tokens"),
         ("weeklyTokens", "weekly tokens"),
@@ -517,15 +519,24 @@ pub fn budget(reply: &Value) -> String {
     ] {
         let cap = reply.pointer(&format!("/budget/{key}"));
         if cap.and_then(Value::as_f64).is_some_and(|n| n > 0.0) {
-            lines.push(format!("  {label}: {}", compact(cap.unwrap_or(&Value::Null))));
+            lines.push(format!(
+                "  {label}: {}",
+                compact(cap.unwrap_or(&Value::Null))
+            ));
         }
     }
     lines.push(format!(
         "Spent today: {} tokens, ${:.2}. This week: {} tokens, ${:.2}.",
         u64_at(reply, "/totals/dayTokens"),
-        reply.pointer("/totals/dayDollars").and_then(Value::as_f64).unwrap_or(0.0),
+        reply
+            .pointer("/totals/dayDollars")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0),
         u64_at(reply, "/totals/weekTokens"),
-        reply.pointer("/totals/weekDollars").and_then(Value::as_f64).unwrap_or(0.0),
+        reply
+            .pointer("/totals/weekDollars")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0),
     ));
     if reply.get("readable").and_then(Value::as_bool) != Some(true) {
         lines.push("The spend can't be read yet: merges are held as budget.".to_string());

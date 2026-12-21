@@ -18,8 +18,8 @@ impl DeliveryBudgetOps {
 
     fn project_of(&self, args: &Value) -> Result<Repo, ApiError> {
         let text = project_arg(args)?.ok_or_else(no_project)?;
-        let repo = Repo::parse(&text)
-            .map_err(|_| bad_value("project is text, like owner/repo".into()))?;
+        let repo =
+            Repo::parse(&text).map_err(|_| bad_value("project is text, like owner/repo".into()))?;
         if !self.train.repos().contains(&repo) {
             return Err(bad_value(format!(
                 "{} is not one of your projects",
