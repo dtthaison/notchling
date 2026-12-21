@@ -668,9 +668,8 @@ pub fn read_suggested(
         return Some(input);
     };
     let (top, bottom) = span(lines)?;
-    let home = cursor.is_some_and(|(row, col)| row == top + 1 && col <= HOME_COL);
     let faint = faint_text(&input.held, shades_of(shades, top, bottom));
-    if (home || faint) && input.fill(suggestion) == Fill::Whole {
+    if faint && holds_message(&input.typed(), suggestion) {
         let held = input.held[0].chars().take(1).filter(|c| MARKS.contains(c));
         return Some(Input {
             held: vec![held.collect()],

@@ -112,18 +112,39 @@ fn read(pty: &mut Terminal, suggestion: Option<&str>) -> input_box::Input {
     input_box::read_suggested(&lines, cursor, &shades, suggestion).expect("a box")
 }
 
+fn dim_at(pty: &mut Terminal, text: &str, cursor: (usize, usize)) {
+    let row = rows(true, text);
+    feed(&mut pty.screen, &row, cursor);
+}
+
 #[test]
-fn a_suggestion_with_the_cursor_before_it_is_not_text_in_the_box() {
-    for dim in [false, true] {
-        let mut pty = Terminal::showing(dim);
-        let (lines, cursor, shades) = (pty.screen(), pty.cursor(), pty.shades());
-        assert_eq!(cursor, Some((BOX_ROW, 2)));
-        let plain = input_box::read_shaded(&lines, cursor, &shades).expect("a box");
+fn a_dim_suggestion_is_not_text_in_the_box_wherever_the_cursor_is() {
+    for cursor in [(BOX_ROW, 2), (BOX_ROW, 2 + SUGGESTION.chars().count())] {
+        let mut pty = Terminal::showing(true);
+        dim_at(&mut pty, SUGGESTION, cursor);
+        let (lines, at, shades) = (pty.screen(), pty.cursor(), pty.shades());
+        let plain = input_box::read_shaded(&lines, at, &shades).expect("a box");
         assert!(
             !plain.empty,
-            "without the suggestion it is text (dim: {dim})"
+            "without the suggestion it is text: {cursor:?}"
         );
-        assert!(read(&mut pty, Some(SUGGESTION)).empty, "dim: {dim}");
+        assert!(read(&mut pty, Some(SUGGESTION)).empty, "{cursor:?}");
+    }
+}
+
+#[test]
+fn text_that_is_not_dim_stays_held_even_when_it_equals_the_suggestion() {
+    let mut pty = Terminal::showing(false);
+    assert_eq!(pty.cursor(), Some((BOX_ROW, 2)));
+    assert!(!read(&mut pty, Some(SUGGESTION)).empty);
+}
+
+#[test]
+fn a_suggestion_without_letters_never_matches() {
+    for letterless in ["?", "...", "👍"] {
+        let mut plain = Terminal::showing(false);
+        feed(&mut plain.screen, &rows(false, letterless), (BOX_ROW, 2));
+        assert!(!read(&mut plain, Some(letterless)).empty, "{letterless}");
     }
 }
 
@@ -152,7 +173,7 @@ fn other_text_with_the_cursor_before_it_is_held() {
 
 #[test]
 fn clear_box_and_send_types_over_a_suggestion() {
-    for (dim, any) in [(false, true), (false, false), (true, true), (true, false)] {
+    for (dim, any) in [(true, true), (true, false)] {
         let mut pty = Terminal::showing(dim);
         let played = execute_suggesting(
             &plan::reply_in("hello there"),
