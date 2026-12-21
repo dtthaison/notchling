@@ -8,6 +8,8 @@ use crate::terminal::Shade;
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub use super::exec_entry::{execute, execute_noting};
+
 pub trait Pty {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<()>;
     fn wait_quiet(&mut self, quiet: Duration, timeout: Duration) -> bool;
@@ -323,25 +325,6 @@ pub struct Clearing {
     pub any: bool,
 }
 
-pub fn execute(
-    plan: &Plan,
-    pty: &mut dyn Pty,
-    check: &dyn ScreenCheck,
-    log: &mut dyn QueueLog,
-) -> Result<Outcome, Failure> {
-    execute_noting(plan, pty, check, log, &mut Vec::new())
-}
-
-pub fn execute_noting(
-    plan: &Plan,
-    pty: &mut dyn Pty,
-    check: &dyn ScreenCheck,
-    log: &mut dyn QueueLog,
-    trail: &mut Vec<String>,
-) -> Result<Outcome, Failure> {
-    execute_clearing(plan, pty, check, log, trail, &Clearing::default())
-}
-
 pub fn execute_clearing(
     plan: &Plan,
     pty: &mut dyn Pty,
@@ -350,12 +333,25 @@ pub fn execute_clearing(
     trail: &mut Vec<String>,
     clearing: &Clearing,
 ) -> Result<Outcome, Failure> {
+    execute_suggesting(plan, pty, check, log, trail, clearing, None)
+}
+
+pub fn execute_suggesting(
+    plan: &Plan,
+    pty: &mut dyn Pty,
+    check: &dyn ScreenCheck,
+    log: &mut dyn QueueLog,
+    trail: &mut Vec<String>,
+    clearing: &Clearing,
+    suggestion: Option<&str>,
+) -> Result<Outcome, Failure> {
     let began = pty.now_ms();
     let mut run = Run {
         pty,
         check,
         log,
         clearing,
+        suggestion,
         taken: false,
         pressed: None,
         pressed_dialog: None,
@@ -452,6 +448,7 @@ struct Run<'a> {
     check: &'a dyn ScreenCheck,
     log: &'a mut dyn QueueLog,
     clearing: &'a Clearing,
+    suggestion: Option<&'a str>,
     taken: bool,
     pressed: Option<PermissionDialog>,
     pressed_dialog: Option<ScreenDialog>,
@@ -560,7 +557,7 @@ impl Run<'_> {
         } else if self.check.dialog_open(&lines) {
             Shown::Dialog
         } else {
-            match input_box::read_shaded(&lines, cursor, &shades)
+            match input_box::read_suggested(&lines, cursor, &shades, self.suggestion)
                 .filter(|_| input_box::prompt_row(&lines))
             {
                 Some(input) => {

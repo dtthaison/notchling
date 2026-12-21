@@ -9,7 +9,7 @@ use notchling_engine::outbox::{
     typed_command, AnswerWatch, Facts, Job, Kind, Row, Seen, Tried, TryEnd, Why, ANSWER_GRACE_MS,
     DIALOG_RECHECK_MS, GONE_AFTER_MS, SLOW_READ_MS,
 };
-use notchling_engine::reply::exec::{execute_clearing, Clearing, Failure, Pty};
+use notchling_engine::reply::exec::{execute_clearing, execute_suggesting, Clearing, Failure, Pty};
 use notchling_engine::reply::plan;
 use notchling_engine::reply::read;
 use notchling_engine::sessions::fresh::{Ended, Look, Mark, Watch};
@@ -491,13 +491,14 @@ impl ClaudeCourier {
                 entered: Some(&entered),
                 checked: false,
             };
-            execute_clearing(
+            execute_suggesting(
                 &plan,
                 &mut wrapped,
                 self.acting.attacher.screen_check(),
                 &mut NoLog,
                 &mut trail,
                 &clearing,
+                agent.suggested_reply.as_deref(),
             )
         };
         let tried = Tried {

@@ -18,6 +18,7 @@ mod reply_parity;
 mod reply_placeholder;
 mod reply_starting;
 mod reply_stray_highlight;
+mod reply_suggestion_issue_564;
 mod reply_wake_settle;
 mod session_folder_gone_issue_305;
 mod shells_batch;
