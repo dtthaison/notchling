@@ -10,10 +10,10 @@ use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::DELIVERY_TRAIN;
-use notchling_engine::delivery::shadow::{self, End};
-use notchling_engine::delivery::train::history::{self, Kind as Logged};
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, OpSpec};
+use notchling_work::delivery::shadow::{self, End};
+use notchling_work::delivery::train::history::{self, Kind as Logged};
 use serde_json::{json, Value};
 use std::sync::Arc;
 

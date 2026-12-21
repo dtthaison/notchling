@@ -3,16 +3,16 @@ use crate::checks_mistakes_build::{Pick, Picker, TOOLS};
 use crate::checks_ops::{project_path, ChecksOps};
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use crate::setup_cards::forbidden;
-use notchling_engine::checks::config::sha256_hex;
-use notchling_engine::checks::corrections::{
-    parse_reply, prompt, unnamed, Candidate, Chats, Classifier, ProjectState, Scan, Scanned, Store,
-    Verdict, PREFIX, READER_CHANGED, ROLE,
-};
-use notchling_engine::checks::ledger::Source;
 use notchling_engine::delegate::second_opinion::Answer;
 use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::model::Conversation;
 use notchling_local_api::{ApiError, Caller, Tier};
+use notchling_work::checks::config::sha256_hex;
+use notchling_work::checks::corrections::{
+    parse_reply, prompt, unnamed, Candidate, Chats, Classifier, ProjectState, Scan, Scanned, Store,
+    Verdict, PREFIX, READER_CHANGED, ROLE,
+};
+use notchling_work::checks::ledger::Source;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -104,7 +104,7 @@ pub const NO_PICK: &str = "no_pick";
 pub const PROMPT_NOT_WRITTEN: &str = "prompt_not_written";
 pub const NO_ANSWER: &str = "no_answer";
 pub const DELEGATE_FAILED: &str = "delegate_failed";
-pub const REPLY_UNREADABLE: &str = notchling_engine::checks::corrections::REPLY_UNREADABLE;
+pub const REPLY_UNREADABLE: &str = notchling_work::checks::corrections::REPLY_UNREADABLE;
 
 pub fn reader_of(picker: &dyn Picker) -> Option<Pick> {
     picker

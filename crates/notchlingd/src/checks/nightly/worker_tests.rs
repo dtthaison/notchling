@@ -1,5 +1,5 @@
 use super::*;
-use notchling_engine::checks::runner::StepResult;
+use notchling_work::checks::runner::StepResult;
 
 #[test]
 fn selected_steps_are_loaded_from_the_matching_checkout_and_reverified() {

@@ -1,6 +1,6 @@
 use crate::bots_build_ports::BuildFailure;
-use notchling_engine::bots::cost::{units_since, CallSource};
-use notchling_engine::bots::BotStore;
+use notchling_work::bots::cost::{units_since, CallSource};
+use notchling_work::bots::BotStore;
 use std::sync::Arc;
 
 pub const WEEK_MS: i64 = 7 * 24 * 3_600_000;

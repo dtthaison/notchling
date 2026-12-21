@@ -2,16 +2,16 @@ use super::{bad, ChecksAsks, KEY_REUSED};
 use crate::checks_ops::{project_path, ChecksOps};
 use crate::consent_ops::{options, retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
-use notchling_engine::bots::{templates, BotStore, Level};
-use notchling_engine::checks::gate::ProjectGate;
-use notchling_engine::checks::rules::{
-    self, Inputs, ProjectRules, Replay, Rule, RulesStore, BOT_OFF_LEVEL, BOT_ON_LEVEL, HARD_RULE,
-};
-use notchling_engine::checks::turn_gate_judge::modes;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_engine::contract::Registry;
-use notchling_engine::delivery::config;
 use notchling_local_api::{ops, AgentIdentity, ApiError, Caller};
+use notchling_work::bots::{templates, BotStore, Level};
+use notchling_work::checks::gate::ProjectGate;
+use notchling_work::checks::rules::{
+    self, Inputs, ProjectRules, Replay, Rule, RulesStore, BOT_OFF_LEVEL, BOT_ON_LEVEL, HARD_RULE,
+};
+use notchling_work::checks::turn_gate_judge::modes;
+use notchling_work::delivery::config;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};

@@ -1,15 +1,15 @@
 use super::*;
 use crate::delivery_ops::DeliveryOps;
-use notchling_engine::delivery::source::Source;
-use notchling_engine::github::write::{WriteResponse, WriteTransport};
-use notchling_engine::github::write_fake::{FAKE_JWT, FAKE_TOKEN};
-use notchling_engine::github::{FakeGitHub, FakeTransport};
 use notchling_local_api::{ClientKind, Tier};
+use notchling_work::delivery::source::Source;
+use notchling_work::github::write::{WriteResponse, WriteTransport};
+use notchling_work::github::write_fake::{FAKE_JWT, FAKE_TOKEN};
+use notchling_work::github::{FakeGitHub, FakeTransport};
 use std::sync::Mutex;
 use zeroize::Zeroizing;
 
-const REPO: &str = include_str!("../../../engine/tests/fixtures/github/delivery_repo.json");
-const CONFIG: &str = include_str!("../../../engine/tests/fixtures/github/delivery_config.json");
+const REPO: &str = include_str!("../../../work/tests/fixtures/github/delivery_repo.json");
+const CONFIG: &str = include_str!("../../../work/tests/fixtures/github/delivery_config.json");
 
 struct Records {
     seen: Mutex<Vec<(Option<String>, String, String)>>,
@@ -182,7 +182,7 @@ fn an_agent_may_call_it_and_the_call_is_recorded() {
 #[test]
 fn the_unset_proposer_says_so() {
     let repo = Repo::parse("octo/hello").unwrap();
-    let edit = notchling_engine::delivery::edit::apply(
+    let edit = notchling_work::delivery::edit::apply(
         Some(include_str!("../../../../.notchling/delivery.json")),
         &[("size.t0Lines", "250")],
     )
@@ -350,7 +350,7 @@ fn bot(flip_after: usize, which: &'static str) -> Bot {
 }
 
 fn new_edit() -> Edit {
-    notchling_engine::delivery::edit::apply(
+    notchling_work::delivery::edit::apply(
         Some(include_str!("../../../../.notchling/delivery.json")),
         &[("size.t0Lines", "250")],
     )

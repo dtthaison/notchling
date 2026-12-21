@@ -1,14 +1,12 @@
 use crate::bots_loop::Sweep;
 use crate::bots_verify::{Refusal, Target, Verifier, BOT};
-use notchling_engine::bots::verify::{issue_hash, Outcome};
-use notchling_engine::bots::verify_settings::VerifySettings;
-use notchling_engine::bots::verify_trust::Trust;
-use notchling_engine::bots::BotStore;
-use notchling_engine::github::issues::Comment;
-use notchling_engine::github::watch::{
-    every_ms, Event, EventKind, Failure, RecheckRoom, RepoWatch,
-};
-use notchling_engine::github::{timestamp, GitHub, Issue, Page, Untrusted};
+use notchling_work::bots::verify::{issue_hash, Outcome};
+use notchling_work::bots::verify_settings::VerifySettings;
+use notchling_work::bots::verify_trust::Trust;
+use notchling_work::bots::BotStore;
+use notchling_work::github::issues::Comment;
+use notchling_work::github::watch::{every_ms, Event, EventKind, Failure, RecheckRoom, RepoWatch};
+use notchling_work::github::{timestamp, GitHub, Issue, Page, Untrusted};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -303,7 +301,7 @@ impl GithubWatch {
                 .pending
                 .get(&event.number)
                 .is_some_and(|p| p.started_ms.is_some())
-                || (watch.pending.len() >= notchling_engine::github::watch::KNOWN_MAX
+                || (watch.pending.len() >= notchling_work::github::watch::KNOWN_MAX
                     && !watch.pending.contains_key(&event.number))
             {
                 return false;

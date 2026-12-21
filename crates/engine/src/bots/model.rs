@@ -104,7 +104,7 @@ impl EventKind {
         }
     }
 
-    pub(super) fn stored(self) -> std::borrow::Cow<'static, str> {
+    pub fn stored(self) -> std::borrow::Cow<'static, str> {
         match self {
             Self::Step(detail) => format!("step:{}", detail.as_str()).into(),
             other => other.as_str().into(),

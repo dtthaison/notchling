@@ -3,7 +3,7 @@ use crate::bots_plan_card_port::NoPlanCards;
 use crate::bots_ports::{Cards, Clock, FakeClock, FixedJitter, LimitsGate, Notices, Reading};
 use crate::bots_recipe::{FakeRecipe, RecipeOutcome, Recipes, Script};
 use crate::switches::Switches;
-use notchling_engine::bots::{
+use notchling_work::bots::{
     BotStore, CatchUp, EventKind, Follow, Grant, Instance, Level, Outcome, Overlap, Resume, Run,
     State, TemplateRef, Trigger, TriggerKind, WorkItem,
 };
@@ -253,7 +253,7 @@ fn the_digest_starts_though_no_tool_has_a_reading() {
         &[one_off(
             "t1",
             "p",
-            notchling_engine::bots::templates::DIGEST_RECIPE,
+            notchling_work::bots::templates::DIGEST_RECIPE,
             HOUR,
         )],
     );

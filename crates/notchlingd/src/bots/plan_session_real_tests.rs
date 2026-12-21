@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-const FIXTURE: &str = include_str!("../../../engine/tests/fixtures/bots/plan-reader.json");
+const FIXTURE: &str = include_str!("../../../work/tests/fixtures/bots/plan-reader.json");
 const SESSION: &str = "0f3a8c1e-2b4d-4e6f-8a9b-1c2d3e4f5a6b";
 
 struct Scratch(PathBuf);

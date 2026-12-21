@@ -2,16 +2,16 @@ use crate::bots_build_ports::{BuildFailure, BuildItem, CheckRequest, Checks, Che
 use crate::bots_recipe::CancelToken;
 use crate::bots_verify::ReproRequest;
 use crate::bots_verify_repro::{test_name, Place, ReproRemote, TestRun, DEADLINE};
-use notchling_engine::bots::check_job::MAX_FIRST_JOB;
-use notchling_engine::bots::marks::{Mark, MarkKind};
-use notchling_engine::bots::placement::Machine;
-use notchling_engine::bots::proof::{
-    CheckKind, CheckLock, CheckResult, CheckTest, CheckV1, TestKind,
-};
-use notchling_engine::bots::BotStore;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::machines::runner::Runner;
 use notchling_engine::organizations::PERSONAL_ID;
+use notchling_work::bots::check_job::MAX_FIRST_JOB;
+use notchling_work::bots::marks::{Mark, MarkKind};
+use notchling_work::bots::placement::Machine;
+use notchling_work::bots::proof::{
+    CheckKind, CheckLock, CheckResult, CheckTest, CheckV1, TestKind,
+};
+use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;

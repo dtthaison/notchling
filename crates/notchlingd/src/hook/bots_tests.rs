@@ -1,5 +1,5 @@
 use super::{allow_value, answer_with, deny_value, fence_path, real_resolve, Resolve, TOO_SLOW};
-use notchling_engine::bots::plan_fence::{
+use notchling_work::bots::plan_fence::{
     BotFence, BAD_INPUT, EXPIRED, FLAG, NOT_ALLOWED, NOT_LISTED, NO_FENCE, OUTSIDE,
 };
 use serde_json::{json, Value};

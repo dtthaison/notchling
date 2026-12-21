@@ -4,13 +4,11 @@ use crate::delivery_ops::{project_arg, DeliveryOps};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, shown};
 use notchling_engine::consent::{Consent, AUTONOMY};
-use notchling_engine::delivery::autonomy::{
-    self, direction, Conditions, Direction, Level, SetError,
-};
-use notchling_engine::delivery::config;
-use notchling_engine::delivery::evidence::{repo_blockers, Blocker};
-use notchling_engine::github::Repo;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_work::delivery::autonomy::{self, direction, Conditions, Direction, Level, SetError};
+use notchling_work::delivery::config;
+use notchling_work::delivery::evidence::{repo_blockers, Blocker};
+use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};

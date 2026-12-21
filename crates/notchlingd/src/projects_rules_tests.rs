@@ -551,7 +551,7 @@ fn turning_proven_on_before_setup_routes_to_the_setup_card() {
 #[test]
 fn a_damaged_rules_file_refuses_changes_and_is_kept() {
     let r = rig("damaged");
-    let file = r.data.join(notchling_engine::checks::rules::FILE);
+    let file = r.data.join(notchling_work::checks::rules::FILE);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "{oops").unwrap();
     let err = r
@@ -564,7 +564,7 @@ fn a_damaged_rules_file_refuses_changes_and_is_kept() {
         .expect_err("damaged");
     assert!(
         err.message
-            .starts_with(notchling_engine::checks::rules::BROKEN),
+            .starts_with(notchling_work::checks::rules::BROKEN),
         "{}",
         err.message
     );
@@ -577,7 +577,7 @@ fn a_damaged_rules_file_refuses_changes_and_is_kept() {
 fn a_damaged_rules_file_breaks_only_the_corrections_row() {
     let r = rig("damaged-row");
     r.approve();
-    let file = r.data.join(notchling_engine::checks::rules::FILE);
+    let file = r.data.join(notchling_work::checks::rules::FILE);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "{oops").unwrap();
     let reply = r.read();

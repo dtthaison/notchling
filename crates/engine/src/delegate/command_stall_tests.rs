@@ -1,9 +1,9 @@
 use super::{words, Ran, DONE, MESSAGE, STARTED};
-use crate::checks::ledger::Ledger;
 use crate::delegate::command::CHECKS_FAILED;
 use crate::delegate::command::{run_with, Context, RecordTo};
 use crate::delegate::deps::{Deps, Ended, GateAsk, ReviewLoop, Reviewed};
 use crate::delegate::options::{Options, Tool};
+use crate::delegate::outcome::Outcome;
 use crate::delegate::pool::{Pool, PoolAccount};
 use crate::delegate::quota::Source;
 use crate::delegate::quota_switch::try_gate;
@@ -23,6 +23,46 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const MINUTE: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Debug)]
+struct Noted {
+    data: std::path::PathBuf,
+    folder: String,
+    tool: String,
+    code: Option<String>,
+    model: Option<String>,
+    account: Option<String>,
+}
+
+static NOTED: Mutex<Vec<Noted>> = Mutex::new(Vec::new());
+
+fn record_note(data: &std::path::Path, outcome: &Outcome, folder: &str, _: &str, _: i64) -> bool {
+    if let Ok(mut noted) = NOTED.lock() {
+        noted.push(Noted {
+            data: data.to_path_buf(),
+            folder: folder.to_string(),
+            tool: outcome.tool.raw().to_string(),
+            code: outcome.code.clone(),
+            model: outcome.model.clone(),
+            account: outcome.account.clone(),
+        });
+    }
+    true
+}
+
+fn noted(data: &std::path::Path) -> Vec<Noted> {
+    NOTED
+        .lock()
+        .map(|noted| noted.iter().filter(|n| n.data == data).cloned().collect())
+        .unwrap_or_default()
+}
+
+fn stalled_notes(data: &std::path::Path) -> Vec<Noted> {
+    noted(data)
+        .into_iter()
+        .filter(|n| n.code.as_deref() == Some(crate::delegate::watchdog::STALLED))
+        .collect()
+}
 const MODEL: &str = "gemini-4-carbon";
 
 struct FakeClock(Mutex<Duration>);
@@ -194,6 +234,7 @@ fn codex(rig: &mut Rig, clock: &Arc<FakeClock>, steps: Vec<Step>) {
 }
 
 fn go(rig: &Rig, args: &[&str], watch: &Watch, record: bool) -> Ran {
+    crate::delegate::miss_hook::link(record_note);
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let records = rig.root.join("data").join(record::FOLDER);
     let ctx = Context {
@@ -253,15 +294,10 @@ fn a_job_quiet_for_the_stall_time_is_stopped_and_ends_stalled() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].quiet_secs, Some(1260));
     assert_eq!(records[0].outcome, Some(record::End::Failed));
-    let rows = Ledger::new(&rig.root.join("data")).rows(None);
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert_eq!(rows[0].fingerprint, "delegate:stalled:codex");
-    assert_eq!(
-        rows[0].hits[0].example.file.as_deref(),
-        Some(rig.folder.to_string_lossy().as_ref())
-    );
-    assert_eq!(rows[1].fingerprint, "notchling:hung_builder:codex");
-    assert_eq!(rows[1].hits[0].source, crate::checks::ledger::Source::Own);
+    let notes = stalled_notes(&rig.root.join("data"));
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].tool, "codex");
+    assert_eq!(notes[0].folder, rig.folder.to_string_lossy());
 }
 
 #[test]
@@ -291,7 +327,7 @@ fn output_resets_the_stall_timer() {
     assert_eq!(v["reply"], "Looks fine.");
     assert!(v.get("code").is_none());
     assert!(v.get("quietSeconds").is_none());
-    assert!(Ledger::new(&rig.root.join("data")).rows(None).is_empty());
+    assert!(stalled_notes(&rig.root.join("data")).is_empty());
 }
 
 #[test]
@@ -374,7 +410,7 @@ fn an_open_tool_call_holds_the_stall_timer_until_its_result() {
         true,
     );
     ends_well(&ran);
-    assert!(Ledger::new(&rig.root.join("data")).rows(None).is_empty());
+    assert!(stalled_notes(&rig.root.join("data")).is_empty());
 }
 
 #[test]
@@ -451,7 +487,7 @@ fn a_job_that_still_ends_with_its_result_after_the_stop_is_not_stalled() {
         true,
     );
     ends_well(&ran);
-    assert!(Ledger::new(&rig.root.join("data")).rows(None).is_empty());
+    assert!(stalled_notes(&rig.root.join("data")).is_empty());
 }
 
 #[path = "command_stall_seat_tests.rs"]

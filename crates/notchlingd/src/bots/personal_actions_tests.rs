@@ -1,7 +1,7 @@
 use super::*;
-use notchling_engine::bots::personal::action_ledger::Sender;
-use notchling_engine::bots::personal::actions::{Action, Verdict, CARD_TIMEOUT_MS, DAY_MS};
 use notchling_local_api::ClientKind;
+use notchling_work::bots::personal::action_ledger::Sender;
+use notchling_work::bots::personal::actions::{Action, Verdict, CARD_TIMEOUT_MS, DAY_MS};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 struct Fake(AtomicUsize);
@@ -430,8 +430,8 @@ mod through_broker {
     use super::*;
     use crate::bots_broker::tests::{Fake as FakeMcp, FAKE};
     use crate::bots_broker::{Broker, SecretSource};
-    use notchling_engine::bots::personal::connectors::{Connector, ToolClass};
-    use notchling_engine::bots::personal::secrets::{SecretBook, ShareRequest};
+    use notchling_work::bots::personal::connectors::{Connector, ToolClass};
+    use notchling_work::bots::personal::secrets::{SecretBook, ShareRequest};
 
     static OUTBOX: Connector = Connector {
         id: "outbox",
@@ -555,7 +555,7 @@ mod through_broker {
     #[test]
     fn the_broker_card_stands_only_for_a_recorded_answer() {
         use crate::bots_action_sender::BrokerSender;
-        use notchling_engine::bots::personal::action_ledger::{ledger_path, Ledger, Sender};
+        use notchling_work::bots::personal::action_ledger::{ledger_path, Ledger, Sender};
         let d = root();
         let b = broker(&d.0.join("broker"));
         let (ops, _clock) = ops(&d.0, b.clone());
@@ -581,7 +581,7 @@ mod through_broker {
 
 #[test]
 fn reading_the_actions_writes_nothing() {
-    use notchling_engine::bots::personal::action_ledger::{ledger_path, Ledger};
+    use notchling_work::bots::personal::action_ledger::{ledger_path, Ledger};
     let d = root();
     let r = rig(&d.0);
     r.after_shadow();
@@ -623,7 +623,7 @@ fn an_agent_cannot_lower_the_class_of_a_send() {
 
 #[test]
 fn a_send_cut_off_by_a_restart_becomes_failed_unknown_with_an_inbox_row() {
-    use notchling_engine::bots::personal::action_ledger::{begin, ledger_path, Ledger};
+    use notchling_work::bots::personal::action_ledger::{begin, ledger_path, Ledger};
     let d = root();
     let r = rig(&d.0);
     r.after_shadow();

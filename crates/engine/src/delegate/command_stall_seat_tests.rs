@@ -152,11 +152,13 @@ fn a_stalled_job_runs_once_more_on_another_account_and_names_both() {
     assert!(prompt.to_string().contains("review"), "{prompt}");
     assert!(seen.first_killed_before_retry.load(Ordering::SeqCst));
     assert!(seen.gate_held_by_retry.load(Ordering::SeqCst));
-    let rows = Ledger::new(&rig.root.join("data")).rows(None);
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0].fingerprint, "delegate:stalled:agy");
-    let example = rows[0].hits[0].example.run.clone().unwrap();
-    assert!(example.contains("first"), "{example}");
+    let notes = stalled_notes(&rig.root.join("data"));
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].tool, "agy");
+    assert!(
+        notes[0].account.as_deref().unwrap_or("").contains("first"),
+        "{notes:?}"
+    );
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -300,12 +302,8 @@ fn a_fix_round_that_goes_quiet_is_stopped_and_the_findings_are_kept() {
         .unwrap()
         .contains(&json!(notchling_locale::delegate::stalled("21"))));
     assert_eq!(asks.load(Ordering::SeqCst), 1);
-    let rows = Ledger::new(&rig.root.join("data")).rows(None);
-    assert!(
-        rows.iter()
-            .any(|r| r.fingerprint == "delegate:stalled:codex"),
-        "{rows:?}"
-    );
+    let notes = stalled_notes(&rig.root.join("data"));
+    assert!(notes.iter().any(|n| n.tool == "codex"), "{notes:?}");
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -544,13 +542,16 @@ fn a_stalled_fix_round_is_logged_with_the_jobs_account_and_model() {
     );
     let v = json_of(&ran);
     assert_eq!(v["review"]["rounds"], 1, "{}", ran.out);
-    let rows = Ledger::new(&rig.root.join("data")).rows(None);
-    let row = rows
+    let notes = stalled_notes(&rig.root.join("data"));
+    let note = notes
         .iter()
-        .find(|r| r.fingerprint == "delegate:stalled:codex")
-        .unwrap_or_else(|| panic!("{rows:?}"));
-    let example = row.hits[0].example.run.clone().unwrap();
-    assert!(example.contains("gpt-test, first:"), "{example}");
+        .find(|n| n.tool == "codex")
+        .unwrap_or_else(|| panic!("{notes:?}"));
+    assert_eq!(note.model.as_deref(), Some("gpt-test"), "{note:?}");
+    assert!(
+        note.account.as_deref().unwrap_or("").starts_with("first"),
+        "{note:?}"
+    );
 }
 
 #[test]

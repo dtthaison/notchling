@@ -4,19 +4,19 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use notchling_engine::bots::personal::episodes::MARK_TAINTED;
-use notchling_engine::bots::personal::turns::Turn;
+use notchling_work::bots::personal::episodes::MARK_TAINTED;
+use notchling_work::bots::personal::turns::Turn;
 
-use notchling_engine::bots::personal::brain::Choice;
-use notchling_engine::bots::personal::check_kit::{self, Ending};
-use notchling_engine::bots::personal::def::Definition;
-use notchling_engine::bots::personal::digest;
-use notchling_engine::bots::personal::journal;
-use notchling_engine::bots::personal::routine_tick::{self, Finished};
-use notchling_engine::bots::personal::routines::{self, prompt_of, Clock, Routine};
-use notchling_engine::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
-use notchling_engine::bots::personal::{self as personal, BotHome};
 use notchling_locale as t;
+use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::check_kit::{self, Ending};
+use notchling_work::bots::personal::def::Definition;
+use notchling_work::bots::personal::digest;
+use notchling_work::bots::personal::journal;
+use notchling_work::bots::personal::routine_tick::{self, Finished};
+use notchling_work::bots::personal::routines::{self, prompt_of, Clock, Routine};
+use notchling_work::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
+use notchling_work::bots::personal::{self as personal, BotHome};
 
 use super::PersonalOps;
 use crate::bots_loop::Sweep;
@@ -218,7 +218,7 @@ pub fn taint(read_web: bool) -> Vec<String> {
 
 pub fn marks_of(fetched: Option<&Fetched>, home: &BotHome, turns: &[Turn]) -> Vec<String> {
     let ids: Vec<&str> = turns.iter().map(|t| t.id.as_str()).collect();
-    let mut marks = notchling_engine::bots::personal::recall::Recall::new(home).read_marks(&ids);
+    let mut marks = notchling_work::bots::personal::recall::Recall::new(home).read_marks(&ids);
     let Some(f) = fetched else {
         return marks;
     };

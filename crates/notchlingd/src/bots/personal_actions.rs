@@ -1,16 +1,16 @@
 use std::sync::Arc;
 
-use notchling_engine::bots::personal::action_ledger::{
-    self as ledger, grants_path, ledger_path, Answer, Grants, Ledger, NoConnector, Proposal, Sender,
-};
-use notchling_engine::bots::personal::actions::State;
-use notchling_engine::bots::personal::actions::{
-    family_of, wants_judge, Action, ActionError, Class, Grant, Initiator, Payload, Verdict, DAY_MS,
-};
-use notchling_engine::bots::personal::journal::{self, Step};
-use notchling_engine::bots::personal::{self as personal, BotHome, PersonalError};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
+use notchling_work::bots::personal::action_ledger::{
+    self as ledger, grants_path, ledger_path, Answer, Grants, Ledger, NoConnector, Proposal, Sender,
+};
+use notchling_work::bots::personal::actions::State;
+use notchling_work::bots::personal::actions::{
+    family_of, wants_judge, Action, ActionError, Class, Grant, Initiator, Payload, Verdict, DAY_MS,
+};
+use notchling_work::bots::personal::journal::{self, Step};
+use notchling_work::bots::personal::{self as personal, BotHome, PersonalError};
 use serde_json::{json, Value};
 
 use super::{refused, PersonalOps};
@@ -80,7 +80,7 @@ pub(super) fn action_json(a: &Action, owner: bool) -> Value {
         "initiator": a.initiator.as_str(),
         "tainted": a.tainted,
         "private": a.private,
-        "level": if a.level == notchling_engine::bots::personal::actions::Level::Watch { "watch" } else { "act" },
+        "level": if a.level == notchling_work::bots::personal::actions::Level::Watch { "watch" } else { "act" },
         "payloadSha256": a.payload_sha256,
         "summary": summary(&a.payload),
         "judged": a.judged,

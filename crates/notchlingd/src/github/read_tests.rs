@@ -1,8 +1,8 @@
 use super::*;
 use crate::github_app_wiring::AppRef;
-use notchling_engine::bots::publish::Failure;
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 struct FakeKeys {

@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use notchling_engine::bots::marks::{Mark, MarkKind};
-use notchling_engine::bots::placement::{place, Machine};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, Tier};
+use notchling_work::bots::marks::{Mark, MarkKind};
+use notchling_work::bots::placement::{place, Machine};
 use serde_json::{json, Value};
 
 use crate::bots_asks::{KEY_REUSED, PROPOSALS_PER_DAY};

@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-pub(crate) const SCHEMA: i64 = 23;
+pub const SCHEMA: i64 = 23;
 
 #[path = "store_columns.rs"]
 mod columns;
@@ -104,7 +104,7 @@ fn private(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
+pub fn migrate(db: &Connection) -> Result<(), String> {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|e| e.to_string())?;
@@ -928,12 +928,6 @@ mod store_v18_tests;
 #[cfg(test)]
 #[path = "store_v19_tests.rs"]
 mod store_v19_tests;
-#[cfg(test)]
-#[path = "store_v20_tests.rs"]
-mod store_v20_tests;
-#[cfg(test)]
-#[path = "store_v21_tests.rs"]
-mod store_v21_tests;
 #[cfg(test)]
 #[path = "store_v22_tests.rs"]
 mod store_v22_tests;

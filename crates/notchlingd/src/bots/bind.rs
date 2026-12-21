@@ -1,8 +1,8 @@
 use crate::bots_dispatch::Dispatcher;
 use crate::bots_ops::BotsOps;
 use crate::vault_caller::Processes;
-use notchling_engine::bots::{BotStore, RunSession};
 use notchling_local_api::{AgentIdentity, Caller, Tier};
+use notchling_work::bots::{BotStore, RunSession};
 use std::sync::{Arc, Mutex};
 
 pub const ANCESTORS_DEPTH: usize = 32;

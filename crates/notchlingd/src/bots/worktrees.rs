@@ -1,9 +1,9 @@
 use crate::bots_loop::Sweep;
-use notchling_engine::bots::commit_split::{CommitError, CommitRequest, Committed};
-use notchling_engine::bots::worktrees::{Worktree, WorktreeError, Worktrees};
-use notchling_engine::bots::BotStore;
 use notchling_engine::control::RealLauncher;
-use notchling_engine::github::Repo;
+use notchling_work::bots::commit_split::{CommitError, CommitRequest, Committed};
+use notchling_work::bots::worktrees::{Worktree, WorktreeError, Worktrees};
+use notchling_work::bots::BotStore;
+use notchling_work::github::Repo;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};

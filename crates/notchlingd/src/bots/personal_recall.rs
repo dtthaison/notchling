@@ -1,16 +1,16 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
-use notchling_engine::bots::personal::episodes::{Episode, Episodes};
-use notchling_engine::bots::personal::journal::{self, day_of};
-use notchling_engine::bots::personal::recall::{
+use notchling_engine::consent::BotChangeAction;
+use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
+use notchling_work::bots::personal::episodes::{Episode, Episodes};
+use notchling_work::bots::personal::journal::{self, day_of};
+use notchling_work::bots::personal::recall::{
     self, core_docs, episode_doc, framed, render_auto, Chunk, Recall, RecallEmbed, RecallError,
     SourceDoc,
 };
-use notchling_engine::bots::personal::threads::{self, ThreadError, Threads};
-use notchling_engine::bots::personal::turns::Turn;
-use notchling_engine::bots::personal::BotHome;
-use notchling_engine::consent::BotChangeAction;
-use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
+use notchling_work::bots::personal::threads::{self, ThreadError, Threads};
+use notchling_work::bots::personal::turns::Turn;
+use notchling_work::bots::personal::BotHome;
 use serde_json::{json, Value};
 
 use super::{PersonalOps, Shared};
@@ -148,7 +148,7 @@ impl PersonalOps {
             return;
         };
         let r = Recall::new(&home);
-        let marks = [notchling_engine::bots::personal::episodes::MARK_TAINTED.to_string()];
+        let marks = [notchling_work::bots::personal::episodes::MARK_TAINTED.to_string()];
         for run in self.live_runs(&home) {
             let _ = r.note_read(&run, &marks, (self.now)());
         }
@@ -490,7 +490,7 @@ impl PersonalOps {
     fn forget_parts(
         &self,
         home: &BotHome,
-        mem: &mut notchling_engine::bots::personal::memory::Memory,
+        mem: &mut notchling_work::bots::personal::memory::Memory,
         hit: &dyn Fn(&str) -> bool,
         entries: &[String],
         eps: &[Episode],

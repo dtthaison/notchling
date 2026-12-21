@@ -3,10 +3,10 @@ use crate::checks_gate::edited;
 use crate::checks_sets::required_path;
 use crate::consent_ops::{retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of};
-use notchling_engine::checks::gate::{changes, GateChange};
-use notchling_engine::checks::turn_end::TurnTool;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_local_api::{ops, AgentIdentity, ApiError, Caller};
+use notchling_work::checks::gate::{changes, GateChange};
+use notchling_work::checks::turn_end::TurnTool;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 

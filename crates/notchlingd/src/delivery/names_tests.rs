@@ -1,16 +1,16 @@
 use crate::delivery_ops::DeliveryOps;
-use notchling_engine::checks::approvals::{Approval, Approvals};
-use notchling_engine::delivery::checkout_git::FakeGit;
-use notchling_engine::delivery::config::parse_lenient;
-use notchling_engine::delivery::source::Source;
-use notchling_engine::github::FakeGitHub;
 use notchling_local_api::ApiError;
+use notchling_work::checks::approvals::{Approval, Approvals};
+use notchling_work::delivery::checkout_git::FakeGit;
+use notchling_work::delivery::config::parse_lenient;
+use notchling_work::delivery::source::Source;
+use notchling_work::github::FakeGitHub;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const REPO: &str = include_str!("../../../engine/tests/fixtures/github/delivery_repo.json");
-const CONFIG: &str = include_str!("../../../engine/tests/fixtures/github/delivery_config.json");
+const REPO: &str = include_str!("../../../work/tests/fixtures/github/delivery_repo.json");
+const CONFIG: &str = include_str!("../../../work/tests/fixtures/github/delivery_config.json");
 
 const WORKFLOW: &str = "on: pull_request\njobs:\n  guard:\n    runs-on: ubuntu-latest\n  rust-test:\n    runs-on: ubuntu-latest\n  rust-clippy:\n    runs-on: ubuntu-latest\n  rust-deny:\n    runs-on: ubuntu-latest\n  node-builds:\n    runs-on: ubuntu-latest\n";
 

@@ -1,7 +1,7 @@
 use super::*;
-use notchling_engine::checks::config::load_from;
-use notchling_engine::checks::files::Probe;
-use notchling_engine::delivery::from_checks::{self, Inputs};
+use notchling_work::checks::config::load_from;
+use notchling_work::checks::files::Probe;
+use notchling_work::delivery::from_checks::{self, Inputs};
 
 const FOLDER: &str = "/work/app";
 

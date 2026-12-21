@@ -8,9 +8,9 @@ use crate::release_ops::{
     beta_argv, smoke_command, stable_argv, Cards, Cut, Fan, Parts, ProcessRunner, ReleaseOps,
     Runner, SmokeRun, Smoker, NO_FEED, NO_RUNNER,
 };
-use notchling_engine::delivery::release_config::Release;
 use notchling_engine::inbox::{ActionId, Item};
 use notchling_local_api::{ops, ApiError, Caller, Tier};
+use notchling_work::delivery::release_config::Release;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 

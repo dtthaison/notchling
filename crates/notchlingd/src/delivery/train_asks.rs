@@ -7,10 +7,10 @@ use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{Consent, DELIVERY_TRAIN};
-use notchling_engine::delivery::shadow::{self, Entry};
-use notchling_engine::delivery::train::store;
-use notchling_engine::github::Repo;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_work::delivery::shadow::{self, Entry};
+use notchling_work::delivery::train::store;
+use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 

@@ -138,7 +138,7 @@ impl Wired {
         let acting = self.acting.clone();
         let agy = layout.antigravity_dir();
         checks.link_turn_tokens(Arc::new(move |row, kind, since| {
-            let agents = if notchling_engine::checks::turn_end::TurnTool::of(row).is_some() {
+            let agents = if notchling_work::checks::turn_end::TurnTool::of(row).is_some() {
                 every.agents(now_ms())
             } else {
                 acting.agents_now()

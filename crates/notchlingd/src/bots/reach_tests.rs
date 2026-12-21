@@ -1,5 +1,5 @@
 use super::*;
-use notchling_engine::bots::personal::reach::{Member, MAX_FILES};
+use notchling_work::bots::personal::reach::{Member, MAX_FILES};
 use std::collections::HashSet;
 use std::sync::atomic::AtomicUsize;
 

@@ -1,9 +1,9 @@
 use super::{BotCommits, RealCommits};
 use crate::bots_worktrees::BotWorktrees;
-use notchling_engine::bots::commit_split::{Author, CommitError, CommitRequest};
-use notchling_engine::bots::proof::CommitRole;
-use notchling_engine::bots::worktrees::Worktree;
-use notchling_engine::bots::BotStore;
+use notchling_work::bots::commit_split::{Author, CommitError, CommitRequest};
+use notchling_work::bots::proof::CommitRole;
+use notchling_work::bots::worktrees::Worktree;
+use notchling_work::bots::BotStore;
 use std::path::PathBuf;
 use std::sync::Arc;
 

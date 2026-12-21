@@ -1,5 +1,5 @@
 use crate::bots_recipe::CancelToken;
-use notchling_engine::bots::plan_fence::{file_name, BotFence, FENCE_DIR};
+use notchling_work::bots::plan_fence::{file_name, BotFence, FENCE_DIR};
 use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};

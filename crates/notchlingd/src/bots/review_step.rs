@@ -6,15 +6,15 @@ use crate::bots_recipe::CancelToken;
 use crate::bots_review::{QUOTA_KIND, REVIEW_DAILY_CAP};
 use crate::bots_review_ports::{Delegate, Pick, ReviewError};
 use crate::bots_review_real::without_writer;
-use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
-use notchling_engine::bots::proof::{FindingCounts, ProofCheck, ReviewVerdict};
-use notchling_engine::bots::review::{
+use notchling_engine::delegate::quota;
+use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
+use notchling_work::bots::proof::{FindingCounts, ProofCheck, ReviewVerdict};
+use notchling_work::bots::review::{
     local_prompt, must_should, parse_local, report, Findings, LocalMeta, ParseError, ReportInput,
     Verdict, REPORT_KIND, REPORT_MIME,
 };
-use notchling_engine::bots::review_state::ReviewRow;
-use notchling_engine::bots::BotStore;
-use notchling_engine::delegate::quota;
+use notchling_work::bots::review_state::ReviewRow;
+use notchling_work::bots::BotStore;
 use std::sync::Arc;
 
 pub const BOT: &str = "builder";
@@ -151,9 +151,9 @@ impl StepReviewer {
             output: output.clone().unwrap_or_default(),
             verdict: found.verdict.as_str().to_string(),
             total: found.findings.len() as u32,
-            high: found.count(notchling_engine::bots::review::Severity::High),
-            medium: found.count(notchling_engine::bots::review::Severity::Medium),
-            low: found.count(notchling_engine::bots::review::Severity::Low),
+            high: found.count(notchling_work::bots::review::Severity::High),
+            medium: found.count(notchling_work::bots::review::Severity::Medium),
+            low: found.count(notchling_work::bots::review::Severity::Low),
             too_large: false,
             created_ms: self.clock.now_ms(),
         };

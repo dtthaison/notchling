@@ -4,18 +4,18 @@ use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, 
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_verify::post::queue::auto_queued;
 use crate::bots_worktrees::PlanWorktrees;
-use notchling_engine::bots::dedupe::item_id;
-use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
-use notchling_engine::bots::plan_brief::{brief, BriefInput};
-use notchling_engine::bots::plan_reader::{commands_of, fence_tools, Grant};
-use notchling_engine::bots::preflight::{self, Preflight, Reason, QUEUED};
-use notchling_engine::bots::reports::Report;
-use notchling_engine::bots::spec::{Plan as Planned, PlanInput, Spec, Tracked};
-use notchling_engine::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
-use notchling_engine::bots::worktrees::Worktree;
-use notchling_engine::bots::zone::{ZoneSet, ZONES_FILE};
-use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
-use notchling_engine::github::{Error, GitHub, Page, Repo};
+use notchling_work::bots::dedupe::item_id;
+use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
+use notchling_work::bots::plan_brief::{brief, BriefInput};
+use notchling_work::bots::plan_reader::{commands_of, fence_tools, Grant};
+use notchling_work::bots::preflight::{self, Preflight, Reason, QUEUED};
+use notchling_work::bots::reports::Report;
+use notchling_work::bots::spec::{Plan as Planned, PlanInput, Spec, Tracked};
+use notchling_work::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
+use notchling_work::bots::worktrees::Worktree;
+use notchling_work::bots::zone::{ZoneSet, ZONES_FILE};
+use notchling_work::bots::{Actor, ItemEvent, State, WorkItem};
+use notchling_work::github::{Error, GitHub, Page, Repo};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -60,7 +60,7 @@ impl PlanQueue {
             };
             let settled = matches!(
                 item.state,
-                State::Review | State::WaitingForYou(notchling_engine::bots::Ask::Merge)
+                State::Review | State::WaitingForYou(notchling_work::bots::Ask::Merge)
             );
             if item.state.is_terminal() || settled || item.origin != "issue" {
                 continue;
@@ -493,7 +493,7 @@ impl PlanRecipe {
 
     fn shortcut(&self, ctx: &RunCtx, project: &str, spec: &serde_json::Value) -> bool {
         let on = ctx.store.plan_shortcut(project).unwrap_or(false);
-        notchling_engine::bots::grants::plan_shortcut_applies(on, spec)
+        notchling_work::bots::grants::plan_shortcut_applies(on, spec)
     }
 
     fn read_plan(

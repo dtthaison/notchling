@@ -1,10 +1,10 @@
 use super::{read_rules, Key, OneReview, ReviewHeads, MAX_PER_RUN};
 use crate::bots_recipe::RunCtx;
 use crate::bots_review_post::{backoff_ms, Done, FAILED, RETRY_MAX};
-use notchling_engine::bots::review::Findings;
-use notchling_engine::bots::review_post::PostRecord;
-use notchling_engine::bots::review_state::ReviewRow;
-use notchling_engine::github::{Error, Pull, Repo};
+use notchling_work::bots::review::Findings;
+use notchling_work::bots::review_post::PostRecord;
+use notchling_work::bots::review_state::ReviewRow;
+use notchling_work::github::{Error, Pull, Repo};
 use serde_json::{json, Value};
 
 pub const SCAN: u32 = 20;

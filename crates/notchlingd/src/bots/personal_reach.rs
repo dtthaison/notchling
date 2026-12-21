@@ -4,16 +4,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use notchling_engine::bots::personal::reach::{
-    self, check_pin, load_notes, load_pin, notes_path, pin_path, place, save_notes, FellBack, Pin,
-    Place,
-};
-use notchling_engine::bots::personal::routines::RUN_DEADLINE_MS;
-use notchling_engine::bots::personal::turns::{BrainRun, Spawner, TurnRequest};
-use notchling_engine::bots::personal::BotHome;
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_locale as t;
+use notchling_work::bots::personal::reach::{
+    self, check_pin, load_notes, load_pin, notes_path, pin_path, place, save_notes, FellBack, Pin,
+    Place,
+};
+use notchling_work::bots::personal::routines::RUN_DEADLINE_MS;
+use notchling_work::bots::personal::turns::{BrainRun, Spawner, TurnRequest};
+use notchling_work::bots::personal::BotHome;
 use serde_json::{json, Value};
 
 use super::runner::{BotNotice, Notify};
@@ -271,7 +271,7 @@ impl PersonalOps {
         let Some(reach) = self.reach.get() else {
             return 0;
         };
-        let Ok(all) = notchling_engine::bots::personal::list(&self.store, &self.data) else {
+        let Ok(all) = notchling_work::bots::personal::list(&self.store, &self.data) else {
             return 0;
         };
         let mut brought = 0;

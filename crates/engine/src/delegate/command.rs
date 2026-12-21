@@ -6,7 +6,7 @@ use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
 use super::watchdog::Watch;
 use super::{
-    agent_command, agent_roles, agent_target, agy_pick, escalate, map, media, mistakes,
+    agent_command, agent_roles, agent_target, agy_pick, escalate, map, media, miss_hook,
     review_loop, role_models, switches, target,
 };
 use crate::catalog::roles::Roles;
@@ -366,7 +366,7 @@ fn note_misses(to: &RecordTo<'_>, folder: &str, misses: &[Outcome], last: &Outco
     let at_ms = (now_secs() * 1000.0) as i64;
     for (n, outcome) in misses.iter().chain(std::iter::once(last)).enumerate() {
         let job = format!("{}-{}-{at_ms}-{n}", outcome.tool.raw(), to.pid);
-        mistakes::note(data, outcome, folder, &job, at_ms);
+        miss_hook::note(data, outcome, folder, &job, at_ms);
     }
 }
 

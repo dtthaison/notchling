@@ -3,9 +3,9 @@ use crate::checks_ops::{ChecksOps, SCORECARDS_FILE};
 use crate::git_testkit::git;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::files::DiskFiles;
-use notchling_engine::checks::{scan, NoSpawn};
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
+use notchling_work::checks::files::DiskFiles;
+use notchling_work::checks::{scan, NoSpawn};
 use serde_json::{json, Value};
 use std::sync::Arc;
 

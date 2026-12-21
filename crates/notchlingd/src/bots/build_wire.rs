@@ -12,10 +12,10 @@ use crate::bots_ports::{Clock, LimitsGate};
 use crate::bots_recipe::{CancelToken, Recipes};
 use crate::bots_review_ports::Delegate;
 use crate::bots_review_step::StepReviewer;
-use notchling_engine::bots::grants::{step_up_pick, writer_pick};
-use notchling_engine::bots::outputs::OutputStore;
-use notchling_engine::bots::BotStore;
-use notchling_engine::github::GitHub;
+use notchling_work::bots::grants::{step_up_pick, writer_pick};
+use notchling_work::bots::outputs::OutputStore;
+use notchling_work::bots::BotStore;
+use notchling_work::github::GitHub;
 use std::path::PathBuf;
 use std::sync::Arc;
 

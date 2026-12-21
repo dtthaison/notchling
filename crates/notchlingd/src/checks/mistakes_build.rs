@@ -1,6 +1,6 @@
 use crate::cluster_dispatch_delegate::DelegateRunner;
-use notchling_engine::checks::files::{Files, Listing};
-use notchling_engine::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
+use notchling_work::checks::files::{Files, Listing};
+use notchling_work::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -208,7 +208,7 @@ pub fn local_clone(root: &Path) -> Option<PathBuf> {
     if !root.is_absolute() {
         return None;
     }
-    notchling_engine::checks::repo::main_root(root)
+    notchling_work::checks::repo::main_root(root)
 }
 
 pub struct Launcher {

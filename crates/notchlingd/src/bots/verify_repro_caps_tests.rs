@@ -1,7 +1,7 @@
 use super::*;
 use crate::bots_verify::Repro;
-use notchling_engine::bots::notes::DAY_MS;
-use notchling_engine::bots::verify_settings::VerifySettings;
+use notchling_work::bots::notes::DAY_MS;
+use notchling_work::bots::verify_settings::VerifySettings;
 use std::sync::atomic::AtomicI64;
 use std::sync::mpsc::Receiver;
 

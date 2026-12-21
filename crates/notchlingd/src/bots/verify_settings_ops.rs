@@ -5,10 +5,10 @@ use crate::bots_verify_repro::remote::{machine_refusal, project_organization};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
 use crate::setup_cards::{fact, session_of, shown};
-use notchling_engine::bots::verify_settings::{Post, SettingsError, VerifySettings, MAC};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
 use notchling_local_api::{ops, ApiError, Caller};
+use notchling_work::bots::verify_settings::{Post, SettingsError, VerifySettings, MAC};
 use serde_json::{json, Value};
 
 const REQUEST_USAGE: &str = "bots.verify.settings.request takes {\"project\": text?, \"post\": \"auto\"|\"ask\"|\"off\"?, \"reproduceOn\": text?, \"autoQueue\": bool?, \"caps\": {kind: number}?, \"trusted\": [text]?, \"reason\": text?}";

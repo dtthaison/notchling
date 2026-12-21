@@ -1,7 +1,7 @@
 use super::*;
 use crate::bots_ports::FakeClock;
 use crate::bots_review_ports::FakeDelegate;
-use notchling_engine::bots::proof::{CheckKind, CheckResult};
+use notchling_work::bots::proof::{CheckKind, CheckResult};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 

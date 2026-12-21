@@ -1,7 +1,7 @@
 use super::*;
-use notchling_engine::bots::marks::Mark;
-use notchling_engine::bots::proof::{CheckStep, ResultV1};
 use notchling_engine::machines::runner::{Call, CommandResult};
+use notchling_work::bots::marks::Mark;
+use notchling_work::bots::proof::{CheckStep, ResultV1};
 use std::sync::Mutex;
 
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -305,7 +305,7 @@ fn a_remote_result_counts_only_with_its_own_tests_log() {
     let evidence = evidence_of("repro_issue_7", "widget-core", "fail", &good).unwrap();
     let kept = super::super::failure_evidence("repro_issue_7", &evidence);
     assert!(kept.contains("left == right"), "{kept}");
-    assert!(notchling_engine::bots::verify_trust::failed_in_assertion(
+    assert!(notchling_work::bots::verify_trust::failed_in_assertion(
         &kept
     ));
     for (result, log) in [
@@ -352,7 +352,7 @@ fn printed_text_before_the_tests_own_panic_is_not_evidence() {
     let elsewhere = PANIC.replace("tests/", "src/");
     assert!(!super::super::failure_evidence("repro_issue_7", &elsewhere).contains("left == right"));
     let printed_only = super::super::failure_evidence("repro_issue_7", "assertion failed: fake");
-    assert!(!notchling_engine::bots::verify_trust::failed_in_assertion(
+    assert!(!notchling_work::bots::verify_trust::failed_in_assertion(
         &printed_only
     ));
 }

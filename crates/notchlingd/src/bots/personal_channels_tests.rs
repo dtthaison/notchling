@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use notchling_engine::bots::channels::telegram::{Decision, Event, Update};
 use notchling_engine::consent::phone_may_allow;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, OpSpec, Tier};
+use notchling_work::bots::channels::telegram::{Decision, Event, Update};
 use serde_json::{json, Value};
 
 use super::super::tests::{held, installed, reason, root};

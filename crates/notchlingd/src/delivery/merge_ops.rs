@@ -2,9 +2,9 @@ use crate::delivery_ops::{no_project, project_arg};
 use crate::delivery_train::Train;
 use crate::op_group::OpGroup;
 use crate::setup_cards::forbidden;
-use notchling_engine::delivery::shadow::{Need, Report};
-use notchling_engine::github::Repo;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_work::delivery::shadow::{Need, Report};
+use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::sync::Arc;
 

@@ -3,9 +3,9 @@ use crate::bots_plan_card_port::FakePlanCards;
 use crate::bots_ports::{FakeClock, FixedJitter, LimitsGate, NoCards, NoNotices, Reading};
 use crate::bots_recipe::{FakeRecipe, RecipeOutcome, Recipes, Script};
 use crate::switches::Switches;
-use notchling_engine::bots::grants::{default_powers, step_up_pick, writer_pick};
-use notchling_engine::bots::templates;
-use notchling_engine::bots::{
+use notchling_work::bots::grants::{default_powers, step_up_pick, writer_pick};
+use notchling_work::bots::templates;
+use notchling_work::bots::{
     BotStore, Follow, Grant, Instance, ItemEvent, Level, State, TemplateRef, TriggerKind, WorkItem,
 };
 use std::sync::Arc;

@@ -1,7 +1,7 @@
 use crate::contract::{self, Failure};
 use crate::jobs_cli::{consent_of, scan_with_flags, through_card, Scanned};
-use notchling_engine::checks::features::MAX_BYTES;
 use notchling_local_api::ops;
+use notchling_work::checks::features::MAX_BYTES;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

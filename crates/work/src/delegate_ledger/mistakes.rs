@@ -1,9 +1,9 @@
-use super::command::CHECKS_FAILED;
-use super::outcome::Outcome;
-use super::watchdog::STALLED;
 use crate::checks::ledger::{Example, Hit, Kind, Ledger, Print, Source};
 use crate::checks::repo::main_root;
 use crate::checks::rules::RulesStore;
+use crate::delegate::command::CHECKS_FAILED;
+use crate::delegate::outcome::Outcome;
+use crate::delegate::watchdog::STALLED;
 use std::path::Path;
 
 pub const EXPIRED: &str = "expired";

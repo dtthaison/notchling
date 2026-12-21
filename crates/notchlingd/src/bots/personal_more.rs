@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 
-use notchling_engine::bots::personal::skills::{self, Bundle, CardPart, Origin, Row, SkillError};
-use notchling_engine::bots::personal::soul::{self, ASSISTANT_DEF};
-use notchling_engine::bots::personal::state::BotState;
-use notchling_engine::bots::personal::{self as personal, journal, PersonalError};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, Consent, BOT_CHANGE};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_locale::consent as words;
+use notchling_work::bots::personal::skills::{self, Bundle, CardPart, Origin, Row, SkillError};
+use notchling_work::bots::personal::soul::{self, ASSISTANT_DEF};
+use notchling_work::bots::personal::state::BotState;
+use notchling_work::bots::personal::{self as personal, journal, PersonalError};
 use serde_json::{json, Value};
 
 use super::{refused, PersonalOps};
@@ -444,7 +444,7 @@ impl PersonalOps {
         let (home, _) = self.open(caller, args)?;
         let lock = self.lock_of(&home)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-        let (home, mut st) = notchling_engine::bots::personal::load(
+        let (home, mut st) = notchling_work::bots::personal::load(
             &self.store,
             &self.data,
             home.organization(),
@@ -579,7 +579,7 @@ impl PersonalOps {
         }
         let lock = self.lock_of(&home)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-        let (home, mut st) = notchling_engine::bots::personal::load(
+        let (home, mut st) = notchling_work::bots::personal::load(
             &self.store,
             &self.data,
             home.organization(),

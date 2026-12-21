@@ -1,8 +1,8 @@
 use crate::acting_ops::now_ms;
 use crate::inbox_ops::InboxOps;
-use notchling_engine::bots::WorkItem;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
+use notchling_work::bots::WorkItem;
 use std::sync::{Arc, Mutex};
 
 pub const PLAN_PREFIX: &str = "bot-plan:";

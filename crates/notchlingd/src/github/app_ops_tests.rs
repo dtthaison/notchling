@@ -1,8 +1,8 @@
 use super::*;
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::github::write::WriteResponse;
-use notchling_engine::github::Repo;
 use notchling_local_api::{ClientKind, Tier};
+use notchling_work::github::write::WriteResponse;
+use notchling_work::github::Repo;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;

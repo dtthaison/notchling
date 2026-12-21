@@ -3,11 +3,11 @@ use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps};
 use crate::op_group::OpGroup;
 use crate::outputs_path::{write_new, PathError};
 use crate::vault_caller::{Processes, SystemProcesses};
-use notchling_engine::bots::outputs::{
+use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_work::bots::outputs::{
     parse_id, OutputError, OutputQuery, OutputRow, OutputStore, LIST_MAX,
 };
-use notchling_engine::bots::outputs_media::{Sips, Thumbnailer};
-use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_work::bots::outputs_media::{Sips, Thumbnailer};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -407,13 +407,13 @@ impl OpGroup for OutputsOps {
 }
 
 pub struct OutputSweep {
-    store: Arc<notchling_engine::bots::BotStore>,
+    store: Arc<notchling_work::bots::BotStore>,
     outputs: Arc<OutputStore>,
 }
 
 impl OutputSweep {
     pub fn new(
-        store: Arc<notchling_engine::bots::BotStore>,
+        store: Arc<notchling_work::bots::BotStore>,
         outputs: Arc<OutputStore>,
     ) -> OutputSweep {
         OutputSweep { store, outputs }
@@ -425,7 +425,7 @@ impl crate::bots_loop::Sweep for OutputSweep {
         let _ = self.outputs.sweep(
             &self.store,
             now_ms,
-            &notchling_engine::bots::outputs_keep::Keep::standard(),
+            &notchling_work::bots::outputs_keep::Keep::standard(),
         );
     }
 }

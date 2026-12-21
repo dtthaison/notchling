@@ -1,5 +1,5 @@
 use super::*;
-use notchling_engine::delivery::config;
+use notchling_work::delivery::config;
 
 fn config_of(text: &str) -> Config {
     config::load(Some(text)).config
@@ -40,8 +40,8 @@ fn a_verifier_that_cannot_post_the_check_says_why() {
 
 #[test]
 fn the_verifier_runs_hourly_and_only_an_on_verify_heads_trigger_posts_the_check() {
-    use notchling_engine::bots::templates;
-    use notchling_engine::bots::TriggerKind;
+    use notchling_work::bots::templates;
+    use notchling_work::bots::TriggerKind;
     assert!(templates::bot_runs(VERIFIER));
     let mut triggers = templates::verifier().triggers("site", 0);
     assert_eq!(triggers.len(), 1);

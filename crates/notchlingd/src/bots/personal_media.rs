@@ -1,16 +1,16 @@
-use notchling_engine::bots::personal::media::generate::{ledger_path, GenCaps, GenKind, GenLedger};
-use notchling_engine::bots::personal::media::pages::{self, Labels, MakePage, PageError, Pages};
-use notchling_engine::bots::personal::media::thumbs::{
-    self as thumbs, CodePreviewer, Preview, Previewer,
-};
-use notchling_engine::bots::personal::media::{
-    Item, Kind, MediaError, MediaStore, Origin, Put, Trust,
-};
-use notchling_engine::bots::personal::turns::{Conversation, Turn};
-use notchling_engine::bots::personal::BotHome;
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_locale as t;
+use notchling_work::bots::personal::media::generate::{ledger_path, GenCaps, GenKind, GenLedger};
+use notchling_work::bots::personal::media::pages::{self, Labels, MakePage, PageError, Pages};
+use notchling_work::bots::personal::media::thumbs::{
+    self as thumbs, CodePreviewer, Preview, Previewer,
+};
+use notchling_work::bots::personal::media::{
+    Item, Kind, MediaError, MediaStore, Origin, Put, Trust,
+};
+use notchling_work::bots::personal::turns::{Conversation, Turn};
+use notchling_work::bots::personal::BotHome;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -211,7 +211,7 @@ fn kind_word(kind: Kind) -> &'static str {
 }
 
 fn b64(bytes: &[u8]) -> String {
-    notchling_engine::bots::personal::media::to_base64(bytes)
+    notchling_work::bots::personal::media::to_base64(bytes)
 }
 
 pub(crate) const CHILD_CPU_SECONDS: u64 = 15;
@@ -277,7 +277,7 @@ impl PersonalOps {
         if !self.switch.is_on() {
             return Vec::new();
         }
-        let Ok(all) = notchling_engine::bots::personal::list(&self.store, &self.data) else {
+        let Ok(all) = notchling_work::bots::personal::list(&self.store, &self.data) else {
             return Vec::new();
         };
         with_media_lock(|| {
@@ -493,7 +493,7 @@ impl PersonalOps {
 
     fn generators(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (home, _) = self.open(caller, args)?;
-        let day = notchling_engine::bots::personal::journal::day_of((self.now)());
+        let day = notchling_work::bots::personal::journal::day_of((self.now)());
         let caps = GenCaps::default();
         let ledger = GenLedger::open(ledger_path(&self.data, home.organization(), home.bot()));
         let kinds: Vec<Value> = [GenKind::Image, GenKind::Video, GenKind::Speech]
@@ -614,7 +614,7 @@ impl PersonalOps {
             home.organization(),
             home.bot(),
         ));
-        let soul_title = notchling_engine::bots::personal::current_soul(&home)
+        let soul_title = notchling_work::bots::personal::current_soul(&home)
             .ok()
             .map(|s| s.name)
             .unwrap_or_else(|| home.bot().to_string());

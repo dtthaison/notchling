@@ -18,7 +18,7 @@ impl StrangerAsk for Asked {
     }
 }
 
-fn stranger(number: u64) -> notchling_engine::github::Issue {
+fn stranger(number: u64) -> notchling_work::github::Issue {
     let mut found = issue(number, "Paste crashes", "Steps: paste.");
     found.association = "NONE".into();
     found
@@ -380,7 +380,7 @@ fn an_outsiders_issue_makes_no_model_call_and_needs_a_maintainer() {
     assert_eq!(row.outcome, "needs_maintainer");
     assert_eq!(
         row.trust.as_deref(),
-        Some(notchling_engine::bots::verify_trust::Trust::Stranger.as_str())
+        Some(notchling_work::bots::verify_trust::Trust::Stranger.as_str())
     );
     assert!(r.judge.asked().is_empty());
     assert!(r.repro.requests().is_empty());

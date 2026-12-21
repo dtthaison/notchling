@@ -1,6 +1,6 @@
 use super::*;
 use crate::switches::SwitchFlag;
-use notchling_engine::bots::BotStore;
+use notchling_work::bots::BotStore;
 use std::sync::Arc;
 
 struct Root(std::path::PathBuf);
@@ -68,8 +68,8 @@ impl crate::bots_broker::SecretSource for OneValue {
 
 #[test]
 fn the_phone_lists_a_bots_secrets_without_values_and_revokes_one() {
-    use notchling_engine::bots::personal::secrets::ShareRequest;
     use notchling_engine::organizations::PERSONAL_ID;
+    use notchling_work::bots::personal::secrets::ShareRequest;
     let (root, ops) = installed("secrets");
     let broker = Arc::new(crate::bots_broker::Broker::new(
         root.0.join("bots").join("secrets.json"),

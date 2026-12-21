@@ -7,12 +7,12 @@ use crate::consent_testkit::{agent_caller, app_caller, consent_as, verified};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::corrections::{candidates, print_of, Candidate, Named, DAILY_CAP};
-use notchling_engine::checks::ledger::{Example, Hit, Ledger};
 use notchling_engine::consent::CHECKS_APPROVE;
 use notchling_engine::sessions::{AgentGroup, AgentTarget};
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, AgentIdentity, OpSpec};
+use notchling_work::checks::corrections::{candidates, print_of, Candidate, Named, DAILY_CAP};
+use notchling_work::checks::ledger::{Example, Hit, Ledger};
 use std::sync::Mutex;
 
 struct Rig {
@@ -235,7 +235,7 @@ fn an_agent_lists_corrections_only_for_its_own_project() {
             .record_quiet(&project, &print, hit(Source::Correction))
             .unwrap();
     }
-    let review = notchling_engine::checks::ledger::guard_rule("LINT-X");
+    let review = notchling_work::checks::ledger::guard_rule("LINT-X");
     ledger
         .record_quiet(&elsewhere, &review, hit(Source::Guard))
         .unwrap();
@@ -353,7 +353,7 @@ fn the_list_filters_on_a_source() {
     ledger
         .record_quiet(&r.path(), &print, hit(Source::Correction))
         .unwrap();
-    let review = notchling_engine::checks::ledger::guard_rule("LINT-X");
+    let review = notchling_work::checks::ledger::guard_rule("LINT-X");
     ledger
         .record_quiet(&r.path(), &review, hit(Source::Guard))
         .unwrap();

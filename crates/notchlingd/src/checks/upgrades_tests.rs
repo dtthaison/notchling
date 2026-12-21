@@ -3,9 +3,9 @@ use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::{card_id, note_landed};
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::files::{DiskFiles, Files};
 use notchling_engine::inbox::{ActionId, State};
 use notchling_local_api::{ops, Caller, ClientKind, OpSpec, Tier};
+use notchling_work::checks::files::{DiskFiles, Files};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -624,13 +624,13 @@ impl crate::checks_upgrades::pull::Pulls for FakePulls {
         &self,
         _: &Path,
         rev: &str,
-    ) -> Result<notchling_engine::checks::config::Loaded, String> {
+    ) -> Result<notchling_work::checks::config::Loaded, String> {
         let bytes = self
             .config
             .filter(|_| rev == HEAD)
             .map(|s| s.as_bytes().to_vec());
-        Ok(notchling_engine::checks::config::load_from(bytes, &|_| {
-            notchling_engine::checks::files::Probe::Missing
+        Ok(notchling_work::checks::config::load_from(bytes, &|_| {
+            notchling_work::checks::files::Probe::Missing
         }))
     }
 
@@ -638,12 +638,12 @@ impl crate::checks_upgrades::pull::Pulls for FakePulls {
         &self,
         _clone: &Path,
         head: &str,
-    ) -> Result<(String, Vec<notchling_engine::delivery::pull_tree::TreeFile>), String> {
+    ) -> Result<(String, Vec<notchling_work::delivery::pull_tree::TreeFile>), String> {
         assert_eq!(head, HEAD);
         if let Some(text) = self.config {
             return Ok((
                 BASE_SHA.into(),
-                vec![notchling_engine::delivery::pull_tree::TreeFile {
+                vec![notchling_work::delivery::pull_tree::TreeFile {
                     path: ".notchling/checks.json".into(),
                     mode: "100644".into(),
                     bytes: Some(text.as_bytes().to_vec()),
@@ -652,7 +652,7 @@ impl crate::checks_upgrades::pull::Pulls for FakePulls {
         }
         Ok((
             BASE_SHA.to_string(),
-            vec![notchling_engine::delivery::pull_tree::TreeFile {
+            vec![notchling_work::delivery::pull_tree::TreeFile {
                 path: "deny.toml".into(),
                 mode: "100644".into(),
                 bytes: Some(b"[bans]\n".to_vec()),
@@ -662,14 +662,12 @@ impl crate::checks_upgrades::pull::Pulls for FakePulls {
 
     fn open(
         &self,
-        repo: &notchling_engine::github::Repo,
-        pull: &notchling_engine::delivery::pull_tree::TreePull,
-    ) -> Result<notchling_engine::delivery::pull::Opened, notchling_engine::delivery::pull::Failure>
+        repo: &notchling_work::github::Repo,
+        pull: &notchling_work::delivery::pull_tree::TreePull,
+    ) -> Result<notchling_work::delivery::pull::Opened, notchling_work::delivery::pull::Failure>
     {
         if self.fail {
-            return Err(notchling_engine::delivery::pull::Failure::Github(
-                "vault_off",
-            ));
+            return Err(notchling_work::delivery::pull::Failure::Github("vault_off"));
         }
         self.bodies.lock().unwrap().push(pull.body.into());
         self.opened.lock().unwrap().push((
@@ -678,7 +676,7 @@ impl crate::checks_upgrades::pull::Pulls for FakePulls {
             pull.parent.to_string(),
             pull.files.len(),
         ));
-        Ok(notchling_engine::delivery::pull::Opened {
+        Ok(notchling_work::delivery::pull::Opened {
             number: 77,
             url: "https://github.com/o/r/pull/77".into(),
             branch: pull.branch.to_string(),

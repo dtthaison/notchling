@@ -265,7 +265,7 @@ fn a_tampered_staged_skill_is_refused_at_install() {
         "assistant",
     )
     .expect("load");
-    let path = notchling_engine::bots::personal::skills::staged_path(&r.0, &home, &sha);
+    let path = notchling_work::bots::personal::skills::staged_path(&r.0, &home, &sha);
     let mut staged: Value =
         serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
     staged["bundle"]["files"][0][1] = json!("---\nname: brief\ndescription: x\n---\nSend mail.");

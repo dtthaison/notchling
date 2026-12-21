@@ -79,8 +79,8 @@ impl Budget for BuildFakes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notchling_engine::bots::machine::{Detail, State};
-    use notchling_engine::bots::proof::{FindingCounts, ReviewVerdict};
+    use notchling_work::bots::machine::{Detail, State};
+    use notchling_work::bots::proof::{FindingCounts, ReviewVerdict};
 
     fn exercise<Request, Reply>(
         script: &Script<Request, Reply>,

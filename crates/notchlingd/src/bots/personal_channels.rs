@@ -1,12 +1,12 @@
-use notchling_engine::bots::channels::telegram::{self, Decision, Event, Pairing, Request, Update};
-use notchling_engine::bots::channels::KINDS;
-use notchling_engine::bots::personal::journal;
-use notchling_engine::bots::personal::secrets::{
-    Refusal, SecretBook, ShareRequest, UseRule, THIS_MAC,
-};
 use notchling_engine::bridge::net::crypto::{random_token, sha256_hex};
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_work::bots::channels::telegram::{self, Decision, Event, Pairing, Request, Update};
+use notchling_work::bots::channels::KINDS;
+use notchling_work::bots::personal::journal;
+use notchling_work::bots::personal::secrets::{
+    Refusal, SecretBook, ShareRequest, UseRule, THIS_MAC,
+};
 use serde_json::{json, Value};
 
 use super::secrets_ops::secret_refused;
@@ -16,8 +16,8 @@ use crate::bots_ops::{bad, text_of};
 use crate::bots_secret_notices::notice;
 use crate::op_group::OpGroup;
 use crate::setup_cards::shown;
-use notchling_engine::bots::personal;
 use notchling_locale as t;
+use notchling_work::bots::personal;
 
 const REQUEST_USAGE: &str = "bots.channel.request takes {\"bot\": text, \"kind\": \"telegram\", \"entry\": Vault entry with the bot token, \"organization\": text?}";
 const ADD_USAGE: &str = "bots.channel.add takes {\"request\": id}";

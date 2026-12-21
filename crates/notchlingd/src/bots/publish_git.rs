@@ -1,6 +1,6 @@
-use notchling_engine::bots::publish::{Failure, Head, Push};
-use notchling_engine::bots::publish_text::{valid_base, valid_branch, valid_sha, word};
-use notchling_engine::github::{write::Token, Repo};
+use notchling_work::bots::publish::{Failure, Head, Push};
+use notchling_work::bots::publish_text::{valid_base, valid_branch, valid_sha, word};
+use notchling_work::github::{write::Token, Repo};
 use std::fs;
 use std::io::Read;
 #[cfg(unix)]

@@ -7,10 +7,10 @@ use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::{card, features};
 use notchling_engine::consent::CHECKS_APPROVE;
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, OpSpec};
+use notchling_work::checks::{card, features};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -581,7 +581,7 @@ fn a_link_planted_after_the_card_is_refused_at_apply() {
 #[cfg(unix)]
 #[test]
 fn a_planted_temp_file_link_is_never_written_through() {
-    use notchling_engine::checks::write_under::temp_name;
+    use notchling_work::checks::write_under::temp_name;
     let r = rig("temp");
     let dir = outside(&r);
     let folder = r.project.join(".notchling");
@@ -606,7 +606,7 @@ fn a_planted_temp_file_link_is_never_written_through() {
 
 #[test]
 fn two_applies_at_once_write_once_and_the_other_is_stale() {
-    use notchling_engine::checks::features::parse_value;
+    use notchling_work::checks::features::parse_value;
     let r = rig("race");
     let a = parse_value(&content(&["a"])).expect("a").to_bytes();
     let b = parse_value(&content(&["b"])).expect("b").to_bytes();

@@ -2,7 +2,7 @@ use super::*;
 use crate::bots_reach::tests::{
     dir, link, link_gated, link_with, maker, refusing, slow, whose, within, FleetReach,
 };
-use notchling_engine::bots::personal::turns::Spawner;
+use notchling_work::bots::personal::turns::Spawner;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 fn pinned_rig(

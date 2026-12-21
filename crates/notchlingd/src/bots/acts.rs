@@ -1,16 +1,16 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
 use crate::bots_verify_repro::remote::project_organization;
 use change_asks::{bare, changed_meanwhile, no_trigger, on_word, power, Widening};
-use notchling_engine::bots::issue_policy::Policy;
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
-use notchling_engine::bots::{
-    ActiveHours, CatchUp, Level, Overlap, Trigger, TriggerKind, MAX_TRIGGERS,
-};
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::github::Repo;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, Tier};
+use notchling_work::bots::issue_policy::Policy;
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::templates::{self, GRANT_TTL_MS};
+use notchling_work::bots::{
+    ActiveHours, CatchUp, Level, Overlap, Trigger, TriggerKind, MAX_TRIGGERS,
+};
+use notchling_work::github::Repo;
 use serde_json::{json, Value};
 
 #[path = "change_asks.rs"]
@@ -68,7 +68,7 @@ pub(crate) fn schedule_trigger(
         on: true,
         since: now,
     };
-    notchling_engine::bots::validate_trigger(&trigger)
+    notchling_work::bots::validate_trigger(&trigger)
         .map_err(|e| bad(&e.to_string()).with_reason("bad_trigger"))?;
     Ok(trigger)
 }
@@ -375,7 +375,7 @@ impl BotsOps {
         };
         let ids = self.trigger_ids(bot, &trigger.project)?;
         if caller.tier != Tier::App {
-            notchling_engine::bots::validate_trigger(&trigger)
+            notchling_work::bots::validate_trigger(&trigger)
                 .map_err(|e| bad(&e.to_string()).with_reason("bad_trigger"))?;
             let mut apply = bare(args);
             apply["was"] = json!(ids);

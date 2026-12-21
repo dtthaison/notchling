@@ -1,7 +1,7 @@
 use super::*;
-use notchling_engine::bots::personal::journal;
-use notchling_engine::bots::personal::turns::{BrainEvent, FakeSpawner};
 use notchling_local_api::{ClientKind, Tier};
+use notchling_work::bots::personal::journal;
+use notchling_work::bots::personal::turns::{BrainEvent, FakeSpawner};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) struct Root(pub(super) PathBuf);
@@ -419,7 +419,7 @@ fn an_agents_say_waits_for_a_card_and_the_turn_records_the_agent() {
     let done = allow(&ops, &cards.consent, &opened).expect("allowed");
     assert_eq!(done["turn"]["text"], "Plan my week");
     assert_eq!(jobs.lock().expect("jobs").len(), 1);
-    let path = notchling_engine::bots::personal::turns::conversation_path(
+    let path = notchling_work::bots::personal::turns::conversation_path(
         &r.0,
         &personal::load(
             &BotStore::open(&r.0).expect("store"),

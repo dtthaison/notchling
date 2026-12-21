@@ -3,12 +3,12 @@ use crate::bots_review_real::{confine, reply_text};
 use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
 use notchling_engine::catalog::roles::Roles;
-use notchling_engine::checks::config::{ResolvedSet, Step};
-use notchling_engine::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::role_models;
 use notchling_engine::machines::runner::{Call, Runner};
+use notchling_work::checks::config::{ResolvedSet, Step};
+use notchling_work::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -287,7 +287,7 @@ impl ReproTrees for GitTrees {
     fn head(&self, dir: &Path) -> Option<String> {
         let head = self.runner.run(&call(git(dir, &["rev-parse", "HEAD"])));
         let sha = head.out.trim();
-        (head.code == 0 && notchling_engine::bots::publish_text::valid_sha(sha))
+        (head.code == 0 && notchling_work::bots::publish_text::valid_sha(sha))
             .then(|| sha.to_owned())
     }
 
@@ -466,7 +466,7 @@ impl GitRun {
             &copy.to_string_lossy(),
         ];
         let set = ResolvedSet {
-            name: notchling_engine::checks::runner::REPRO_FETCH.into(),
+            name: notchling_work::checks::runner::REPRO_FETCH.into(),
             budget_seconds: limit.as_secs(),
             steps: vec![Step {
                 id: "vendor".into(),

@@ -2,7 +2,7 @@ use super::{
     begin, fence_for, FakePlanSession, FenceDir, Opened, PlanError, PlanStart, FENCE_KEEP_MS,
 };
 use crate::bots_recipe::CancelToken;
-use notchling_engine::bots::plan_fence::{BotFence, FENCE_DIR};
+use notchling_work::bots::plan_fence::{BotFence, FENCE_DIR};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 

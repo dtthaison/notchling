@@ -183,7 +183,7 @@ fn rereview_phone_reject_records_the_phone_and_device() {
 }
 
 fn keep_proof(r: &Rig, id: &str) -> std::path::PathBuf {
-    use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
+    use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let pid = std::process::id();

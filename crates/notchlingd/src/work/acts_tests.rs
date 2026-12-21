@@ -1,7 +1,7 @@
 use crate::bots_ops::tests::{reason, rig, Rig};
 use crate::consent_testkit::agent_caller;
-use notchling_engine::bots::{Resume, State, WorkItem};
 use notchling_local_api::ops;
+use notchling_work::bots::{Resume, State, WorkItem};
 use serde_json::{json, Value};
 
 fn queued(r: &Rig, id: &str) {
@@ -219,7 +219,7 @@ fn an_app_steer_with_one_key_makes_one_note_and_an_answer_needs_a_blocked_item()
     r.store.insert_item(&blocked).unwrap();
     r.store
         .put_report(
-            &notchling_engine::bots::reports::Report {
+            &notchling_work::bots::reports::Report {
                 run: "run-q".to_string(),
                 item: "w-blocked".to_string(),
                 outcome: "blocked".to_string(),
@@ -445,9 +445,9 @@ mod filing {
     use crate::bots_publish::RealPublish;
     use crate::bots_publish_probe::tests::FakeKeys;
     use crate::switches::SwitchFlag;
-    use notchling_engine::bots::review_state::ProjectRepo;
-    use notchling_engine::github::write::{AppClient, WriteTransport};
-    use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
+    use notchling_work::bots::review_state::ProjectRepo;
+    use notchling_work::github::write::{AppClient, WriteTransport};
+    use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
     use std::sync::Arc;
 
     fn mapped(r: &Rig) {
@@ -517,10 +517,10 @@ mod filing {
         r.store
             .apply_by(
                 &id,
-                notchling_engine::bots::ItemEvent::Approved,
+                notchling_work::bots::ItemEvent::Approved,
                 1,
                 None,
-                &notchling_engine::bots::Actor::code(),
+                &notchling_work::bots::Actor::code(),
             )
             .unwrap();
         let item = r.store.get_item(&id).unwrap().unwrap();
@@ -539,7 +539,7 @@ mod filing {
                 repo: "owner/name".into(),
                 state: State::Proposed,
                 attempt: 0,
-                step: notchling_engine::bots::Detail::Publishing,
+                step: notchling_work::bots::Detail::Publishing,
                 ordinal: None,
                 action: crate::bots_build_ports::PublishAction::Issue {
                     title: "Proposal".into(),

@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use notchling_engine::bots::personal::connectors;
-use notchling_engine::bots::personal::secrets::{
-    default_days, Owner, Refusal, ShareRequest, THIS_MAC,
-};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::BotChangeAction;
 use notchling_engine::vault::redact::wipe_string;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
+use notchling_work::bots::personal::connectors;
+use notchling_work::bots::personal::secrets::{
+    default_days, Owner, Refusal, ShareRequest, THIS_MAC,
+};
 use serde_json::{json, Value};
 
 use super::PersonalOps;

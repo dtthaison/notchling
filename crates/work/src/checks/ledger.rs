@@ -252,10 +252,10 @@ impl Row {
     }
 
     fn counts_toward_proposals(&self) -> bool {
-        let expired = format!("delegate:{}:", crate::delegate::mistakes::EXPIRED);
+        let expired = format!("delegate:{}:", crate::delegate_ledger::mistakes::EXPIRED);
         let alarm = format!(
             "notchling:{}:",
-            crate::delegate::own_failures::KILLED_BY_ALARM
+            crate::delegate_ledger::own_failures::KILLED_BY_ALARM
         );
         !self.fingerprint.starts_with(&expired) && !self.fingerprint.starts_with(&alarm)
     }

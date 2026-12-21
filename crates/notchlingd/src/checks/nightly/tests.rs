@@ -3,10 +3,10 @@ use crate::acting_ops_tests::FakeRoom;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::crypto::base64;
-use notchling_engine::checks::nightly::Finding;
 use notchling_engine::inbox::{ActionId, State};
 use notchling_engine::providers::http::FakeHttp;
 use notchling_local_api::{ops, Caller, ClientKind, OpSpec, Tier};
+use notchling_work::checks::nightly::Finding;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 

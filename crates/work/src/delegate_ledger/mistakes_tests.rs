@@ -7,7 +7,7 @@ fn stalled() -> Outcome {
     let mut o = Outcome::new(Tool::Codex);
     o.model = Some("gpt-6".into());
     o.account = Some("first".into());
-    super::super::watchdog::mark(&mut o, std::time::Duration::from_secs(600));
+    crate::delegate::watchdog::mark(&mut o, std::time::Duration::from_secs(600));
     o
 }
 

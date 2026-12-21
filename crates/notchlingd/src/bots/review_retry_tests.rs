@@ -1,8 +1,8 @@
 use super::*;
 use crate::bots_review::{pull_quota_who, OneReview, PULL_DAILY_CAP, PULL_QUOTA_KIND};
 use crate::bots_review_ports::{ReviewError, ReviewRequest};
-use notchling_engine::bots::review_post::{HeadMemo, Seen, POST_DAILY_CAP};
-use notchling_engine::github::Error;
+use notchling_work::bots::review_post::{HeadMemo, Seen, POST_DAILY_CAP};
+use notchling_work::github::Error;
 
 const REVIEWS: &str = "/pulls/7/reviews";
 const PULL_7: &str = "repos/octo/hello/pulls/7";
@@ -328,7 +328,7 @@ fn a_rules_file_github_cannot_read_is_said_apart_from_a_missing_one() {
         t.ok(&format!("{PULLS}/7"), &diff("src/a.rs", 3), None);
         let rules = "repos/octo/hello/contents/AGENTS.md?ref=main";
         if fail {
-            t.fail(rules, notchling_engine::github::Error::Timeout);
+            t.fail(rules, notchling_work::github::Error::Timeout);
         } else {
             t.status(rules, 404, &[]);
         }

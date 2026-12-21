@@ -8,10 +8,10 @@ use crate::bots_commit::BotCommits;
 use crate::bots_plan_session::FakePlanSession;
 use crate::bots_ports::{FakeClock, Reading};
 use crate::bots_review_ports::FakeDelegate;
-use notchling_engine::bots::commit_split::{CommitError, CommitRequest, Committed};
-use notchling_engine::bots::worktrees::{Worktree, WorktreeError};
-use notchling_engine::bots::{Detail, WorkItem};
-use notchling_engine::github::{FakeGitHub, Repo};
+use notchling_work::bots::commit_split::{CommitError, CommitRequest, Committed};
+use notchling_work::bots::worktrees::{Worktree, WorktreeError};
+use notchling_work::bots::{Detail, WorkItem};
+use notchling_work::github::{FakeGitHub, Repo};
 use std::sync::Mutex;
 
 #[derive(Default)]

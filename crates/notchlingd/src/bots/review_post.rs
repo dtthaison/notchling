@@ -2,16 +2,16 @@ use crate::bots_publish::Keys;
 use crate::bots_review::BOT;
 use crate::bots_secret_notices::{leak_item, notice};
 use crate::inbox_ops::Responder;
-use notchling_engine::bots::publish::Failure;
-use notchling_engine::bots::review::Findings;
-use notchling_engine::bots::review_post::{
-    diff_map, memo, plan, PlanMeta, PostRecord, ReviewPlan, ReviewPublisher,
-};
-use notchling_engine::bots::BotStore;
-use notchling_engine::github::write::AppClient;
-use notchling_engine::github::Repo;
 use notchling_engine::inbox::Item;
 use notchling_locale as t;
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::review::Findings;
+use notchling_work::bots::review_post::{
+    diff_map, memo, plan, PlanMeta, PostRecord, ReviewPlan, ReviewPublisher,
+};
+use notchling_work::bots::BotStore;
+use notchling_work::github::write::AppClient;
+use notchling_work::github::Repo;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 

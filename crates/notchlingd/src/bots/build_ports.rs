@@ -1,13 +1,13 @@
 use crate::bots_recipe::CancelToken;
 use std::path::PathBuf;
 
-use notchling_engine::bots::machine::{Detail, State};
-pub use notchling_engine::bots::proof::{
+pub use notchling_engine::consent::BotModelPick as ModelPick;
+use notchling_work::bots::machine::{Detail, State};
+pub use notchling_work::bots::proof::{
     CheckKind, CheckLock, CheckResult, CheckStep, CheckTest, CheckV1, ProgressV1, ProofV1,
     ResultV1, TestKind,
 };
-use notchling_engine::bots::proof::{FindingCounts, ProofCheck, ProofCommit, ReviewVerdict};
-pub use notchling_engine::consent::BotModelPick as ModelPick;
+use notchling_work::bots::proof::{FindingCounts, ProofCheck, ProofCommit, ReviewVerdict};
 
 pub const LOST_CHECK_RETRIES: u32 = 1;
 

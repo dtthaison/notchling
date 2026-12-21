@@ -1,5 +1,5 @@
 use crate::bots_recipe::CancelToken;
-use notchling_engine::bots::review::Findings;
+use notchling_work::bots::review::Findings;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;

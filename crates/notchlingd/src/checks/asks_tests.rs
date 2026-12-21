@@ -7,10 +7,10 @@ use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::config::Step;
 use notchling_engine::consent::CHECKS_APPROVE;
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, OpSpec};
+use notchling_work::checks::config::Step;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -246,7 +246,7 @@ fn the_card_fact_names_network_writes_env_and_each_file_with_its_hash() {
     let id = r.card();
     let row = r.consent.get_row(&id).unwrap();
     let args = &row.facts[0]["args"];
-    let sha = notchling_engine::checks::config::sha256_hex(b"echo ok\n");
+    let sha = notchling_work::checks::config::sha256_hex(b"echo ok\n");
     assert_eq!(args["network"], true);
     assert_eq!(args["writes"], "target");
     assert_eq!(args["env"], "PATH, HOME");
@@ -544,7 +544,7 @@ impl Rig {
         assert_eq!(self.gate().retries(), 2);
     }
 
-    fn gate(&self) -> notchling_engine::checks::gate::ProjectGate {
+    fn gate(&self) -> notchling_work::checks::gate::ProjectGate {
         self.checks.gate_settings_of(&self.path()).unwrap()
     }
 

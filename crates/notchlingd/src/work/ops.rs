@@ -1,17 +1,17 @@
 use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps, UNVERIFIED};
-use notchling_engine::bots::items::{parse_cursor, ItemQuery};
-use notchling_engine::bots::links::clean_link;
-use notchling_engine::bots::notes::Note;
-use notchling_engine::bots::outputs::{NewOutput, Trust};
-use notchling_engine::bots::propose::{Proposal, Proposed};
-use notchling_engine::bots::reports::Report;
-use notchling_engine::bots::requests::Request;
-use notchling_engine::bots::result as fields;
-use notchling_engine::bots::title_code::code_title;
-use notchling_engine::bots::{LogEvent, Outcome, State, StoreError, Task, TaskStatus, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, Tier};
+use notchling_work::bots::items::{parse_cursor, ItemQuery};
+use notchling_work::bots::links::clean_link;
+use notchling_work::bots::notes::Note;
+use notchling_work::bots::outputs::{NewOutput, Trust};
+use notchling_work::bots::propose::{Proposal, Proposed};
+use notchling_work::bots::reports::Report;
+use notchling_work::bots::requests::Request;
+use notchling_work::bots::result as fields;
+use notchling_work::bots::title_code::code_title;
+use notchling_work::bots::{LogEvent, Outcome, State, StoreError, Task, TaskStatus, WorkItem};
 use serde_json::{json, Value};
 
 pub const NOTE_CHARS: usize = 400;
@@ -125,7 +125,7 @@ fn event_json(e: &LogEvent) -> Value {
         "run": e.run,
         "count": e.count,
     });
-    if let notchling_engine::bots::model::EventKind::Step(detail) = e.kind {
+    if let notchling_work::bots::model::EventKind::Step(detail) = e.kind {
         value["detail"] = json!(detail);
     }
     value

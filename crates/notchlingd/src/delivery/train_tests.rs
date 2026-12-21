@@ -1,8 +1,8 @@
 use crate::bots_loop::Sweep;
 use crate::delivery_train::rig_tests::{config_text_at, landing_rig as rig, pull, MAIN};
 use crate::delivery_train::TrainSweep;
-use notchling_engine::delivery::train::machine::Phase;
-use notchling_engine::delivery::train::store;
+use notchling_work::delivery::train::machine::Phase;
+use notchling_work::delivery::train::store;
 
 #[test]
 fn the_switch_is_off_and_a_sweep_does_nothing() {
@@ -56,10 +56,10 @@ fn a_switch_revoked_after_the_gate_was_posted_stops_the_landing() {
 #[test]
 fn an_ask_level_stops_the_landing_and_nothing_is_built() {
     let rig = rig("ask-level", vec![pull(1)], 3);
-    notchling_engine::delivery::autonomy::set_local(
+    notchling_work::delivery::autonomy::set_local(
         rig.tmp.path(),
         "octo/hello",
-        notchling_engine::delivery::autonomy::Level::Ask,
+        notchling_work::delivery::autonomy::Level::Ask,
         None,
         "test",
         1,
@@ -246,7 +246,7 @@ fn phase_zero_keeps_the_train_off_with_a_plain_reason_and_touches_nothing() {
 #[test]
 fn a_host_that_is_not_set_up_says_so_and_changes_nothing() {
     use crate::delivery_train::Train;
-    use notchling_engine::delivery::train::host::NotSetUp;
+    use notchling_work::delivery::train::host::NotSetUp;
     use std::sync::Arc;
     let rig = rig("notsetup", Vec::new(), 3);
     let train = Train::new(
@@ -270,9 +270,9 @@ fn a_hold_made_after_the_landing_was_chosen_still_stops_it() {
         .expect("load")
         .expect("state");
     let _ = kept.advance(
-        &notchling_engine::delivery::config::Train::default(),
-        notchling_engine::delivery::train::machine::Observation::Checks {
-            result: notchling_engine::delivery::train::checks::Checks::Green,
+        &notchling_work::delivery::config::Train::default(),
+        notchling_work::delivery::train::machine::Observation::Checks {
+            result: notchling_work::delivery::train::checks::Checks::Green,
             now: 1,
         },
     );

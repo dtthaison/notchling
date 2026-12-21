@@ -1,7 +1,7 @@
 use crate::bots_publish::{AppIds, Keys};
-use notchling_engine::bots::store::BotStore;
-use notchling_engine::github::write::{AppClient, WriteTransport};
-use notchling_engine::github::{Error, ReadTokens, Repo};
+use notchling_work::bots::store::BotStore;
+use notchling_work::github::write::{AppClient, WriteTransport};
+use notchling_work::github::{Error, ReadTokens, Repo};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

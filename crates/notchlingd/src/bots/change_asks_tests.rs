@@ -1,9 +1,9 @@
 use crate::bots_ops::tests::{reason, rig, run_apply, Rig};
 use crate::consent_testkit::{agent_caller, item_for};
 use crate::op_group::OpGroup;
-use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::consent::BOT_CHANGE;
 use notchling_local_api::{ops, ErrorCode};
+use notchling_work::bots::review_state::ProjectRepo;
 use serde_json::{json, Value};
 
 fn mapped(r: &Rig, project: &str) {

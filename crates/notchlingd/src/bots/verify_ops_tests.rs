@@ -1,7 +1,7 @@
 use super::*;
 use crate::bots_verify::tests::{rig, rig_with, Rig, NOW_MS, PROJECT, REPO};
 use crate::consent_testkit::agent_caller;
-use notchling_engine::bots::review_state::ProjectRepo;
+use notchling_work::bots::review_state::ProjectRepo;
 
 const OTHER: &str = r#"{"class":"other","missing":[]}"#;
 
@@ -291,7 +291,7 @@ fn verify_settings_reads_the_defaults_then_what_was_saved() {
     assert_eq!(got["caps"]["comments"], 20);
     assert_eq!(got["trusted"], json!([]));
     let mut saved = r.ops.store.verify_settings(PROJECT).expect("read");
-    saved.post = notchling_engine::bots::verify_settings::Post::Off;
+    saved.post = notchling_work::bots::verify_settings::Post::Off;
     saved.caps.insert("verdicts".into(), 4);
     r.ops
         .store

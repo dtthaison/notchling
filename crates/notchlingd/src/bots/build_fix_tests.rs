@@ -1,6 +1,6 @@
 use super::*;
-use notchling_engine::bots::outputs::OutputQuery;
-use notchling_engine::bots::Outcome;
+use notchling_work::bots::outputs::OutputQuery;
+use notchling_work::bots::Outcome;
 
 fn failed_run(r: &Rig, n: i64) {
     let run = Run {
@@ -303,9 +303,9 @@ fn two_failed_build_runs_still_run() {
 }
 
 fn granted(r: &Rig, writer: ModelPick, step_up: ModelPick) {
-    use notchling_engine::bots::grants::default_powers;
+    use notchling_work::bots::grants::default_powers;
     r.store
-        .upsert_grant(&notchling_engine::bots::Grant {
+        .upsert_grant(&notchling_work::bots::Grant {
             bot: "builder".into(),
             project: "proj".into(),
             tools: Vec::new(),

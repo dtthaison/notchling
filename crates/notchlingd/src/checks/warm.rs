@@ -1,8 +1,8 @@
 use crate::checks_gate::project_of;
 use crate::checks_ops::ChecksOps;
-use notchling_engine::checks::turn_end::TurnTool;
-use notchling_engine::checks::warm::{classify, stale, Event, Found, Seen, WarmWatch};
 use notchling_engine::sessions::Agent;
+use notchling_work::checks::turn_end::TurnTool;
+use notchling_work::checks::warm::{classify, stale, Event, Found, Seen, WarmWatch};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};

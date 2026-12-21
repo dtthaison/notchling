@@ -3,9 +3,9 @@ use crate::checks_evals::{card_id, judge_pick, print_of, Grader};
 use crate::checks_ops::ChecksOps;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::runner::{RunResult, StepResult, Verdict};
 use notchling_engine::inbox::{ActionId, State};
 use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, OpSpec, Tier};
+use notchling_work::checks::runner::{RunResult, StepResult, Verdict};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -583,7 +583,7 @@ fn the_default_trials_folder_is_outside_home() {
     if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
         assert!(!root.starts_with(PathBuf::from(home)));
     }
-    assert!(notchling_engine::checks::evals::ancestor_rules(&root.join("x")).is_empty());
+    assert!(notchling_work::checks::evals::ancestor_rules(&root.join("x")).is_empty());
 }
 
 #[test]
@@ -785,7 +785,7 @@ fn judged(r: &Rig, judge: &str) -> Result<Value, notchling_local_api::ApiError> 
 #[test]
 fn a_judge_pick_never_keeps_a_model_or_effort_from_the_agent_family() {
     let eval = |judge: &str| {
-        notchling_engine::checks::evals::parse(
+        notchling_work::checks::evals::parse(
             "p",
             &format!(r#"{{"task":"t","subject":"a.md","judge":{judge}}}"#),
         )
@@ -815,7 +815,7 @@ fn a_judge_pick_never_keeps_a_model_or_effort_from_the_agent_family() {
         .unwrap();
     assert_eq!((model.as_str(), effort.as_str()), ("gpt-6.2-sol", ""));
     assert!(judge_pick(
-        &notchling_engine::checks::evals::parse(
+        &notchling_work::checks::evals::parse(
             "p",
             r#"{"task":"t","subject":"a.md","grade":{"set":"fast"}}"#
         )
@@ -875,7 +875,7 @@ fn a_score_from_a_judge_in_the_agent_family_is_dropped() {
 #[test]
 fn a_judge_brief_that_cannot_be_written_fails_the_start() {
     let r = rig("judge-file", true);
-    let id = notchling_engine::checks::evals::run_id("prose", T0);
+    let id = notchling_work::checks::evals::run_id("prose", T0);
     let blocker = r
         .dir
         .join("data")

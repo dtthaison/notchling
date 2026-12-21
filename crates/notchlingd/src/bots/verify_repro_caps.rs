@@ -1,7 +1,7 @@
 use crate::bots_merge::Clock;
 use crate::bots_recipe::CancelToken;
 use crate::bots_verify::{Ran, ReproError, ReproRequest, Reproducer};
-use notchling_engine::bots::BotStore;
+use notchling_work::bots::BotStore;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};

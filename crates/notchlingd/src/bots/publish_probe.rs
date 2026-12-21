@@ -4,10 +4,10 @@ use crate::bots_build_ports::{
 use crate::bots_ops::{bad, text_of};
 use crate::bots_publish::ProbePush;
 use crate::switches::SwitchFlag;
-use notchling_engine::bots::machine::{Detail, State};
-use notchling_engine::bots::publish_text::word;
-use notchling_engine::bots::BotStore;
 use notchling_local_api::ApiError;
+use notchling_work::bots::machine::{Detail, State};
+use notchling_work::bots::publish_text::word;
+use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
 use std::sync::Arc;
 

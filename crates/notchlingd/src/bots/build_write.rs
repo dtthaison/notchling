@@ -5,14 +5,14 @@ use crate::bots_ports::Clock;
 use crate::bots_recipe::CancelToken;
 use crate::bots_worktrees::BotWorktrees;
 use crate::bots_writer::{fenced_start, WriterRun};
-use notchling_engine::bots::commit_split::{Author, CommitError, CommitRequest};
-use notchling_engine::bots::machine::Detail;
-use notchling_engine::bots::outputs::sha_of;
-use notchling_engine::bots::proof::{CheckTest, CommitRole, TestKind};
-use notchling_engine::bots::worktrees::{Worktree, WorktreeError};
-use notchling_engine::bots::zone::ZoneSet;
-use notchling_engine::bots::BotStore;
-use notchling_engine::github::Repo;
+use notchling_work::bots::commit_split::{Author, CommitError, CommitRequest};
+use notchling_work::bots::machine::Detail;
+use notchling_work::bots::outputs::sha_of;
+use notchling_work::bots::proof::{CheckTest, CommitRole, TestKind};
+use notchling_work::bots::worktrees::{Worktree, WorktreeError};
+use notchling_work::bots::zone::ZoneSet;
+use notchling_work::bots::BotStore;
+use notchling_work::github::Repo;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -236,7 +236,7 @@ impl FencedWriter {
         request: &WriteRequest,
         tree: &Worktree,
         issue: u64,
-    ) -> Result<notchling_engine::bots::commit_split::Committed, BuildFailure> {
+    ) -> Result<notchling_work::bots::commit_split::Committed, BuildFailure> {
         let zones = ZoneSet::load(&tree.root);
         let named = named_of(&request.spec);
         let author = Author {

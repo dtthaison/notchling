@@ -8,17 +8,17 @@ use crate::bots_build_ports::{
     WriteRequest,
 };
 use crate::bots_recipe::RecipeOutcome;
-use notchling_engine::bots::build_caps::{
+use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_work::bots::build_caps::{
     checks_spent, docs_only, may_write, next_fix, FixStep, CI_FIX_ROUNDS, REVIEW_FIX_ROUNDS,
     WRITER_RUN_S,
 };
-use notchling_engine::bots::build_state::BuildState;
-use notchling_engine::bots::check_job::MAX_FIRST_JOB;
-use notchling_engine::bots::machine::{FIX_ATTEMPTS, STEP_UPS};
-use notchling_engine::bots::preflight::STUCK;
-use notchling_engine::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro};
-use notchling_engine::bots::{Detail, ItemEvent, State, WorkItem};
-use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_work::bots::build_state::BuildState;
+use notchling_work::bots::check_job::MAX_FIRST_JOB;
+use notchling_work::bots::machine::{FIX_ATTEMPTS, STEP_UPS};
+use notchling_work::bots::preflight::STUCK;
+use notchling_work::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro};
+use notchling_work::bots::{Detail, ItemEvent, State, WorkItem};
 use std::path::PathBuf;
 
 pub const READY_LABEL: &str = "notchling:ready";
@@ -211,7 +211,7 @@ impl Flow {
         }
         self.proof.head = wrote.head;
         self.proof.commits.extend(wrote.commits);
-        self.proof.writer = notchling_engine::bots::proof::ProofWriter {
+        self.proof.writer = notchling_work::bots::proof::ProofWriter {
             tool: pick.tool,
             model: pick.model,
             effort: pick.effort,
@@ -266,7 +266,7 @@ impl Flow {
     fn run_checks(
         &mut self,
         kinds: Vec<CheckKind>,
-    ) -> Result<(String, notchling_engine::bots::proof::ResultV1), Next> {
+    ) -> Result<(String, notchling_work::bots::proof::ResultV1), Next> {
         loop {
             if checks_spent(self.bs.check_ms) {
                 return Err(self.stuck());
@@ -378,19 +378,19 @@ impl Flow {
         let Ok(stat) = self.parts.diffs.stat(&worktree, &base, &head) else {
             return Next::Done(RecipeOutcome::Failed);
         };
-        self.proof.scope = notchling_engine::bots::proof::ProofScope {
+        self.proof.scope = notchling_work::bots::proof::ProofScope {
             files: stat.files,
             lines: stat.lines,
         };
         if let Err(detail) = scope_gate(&stat, &self.spec) {
-            self.proof.zone = notchling_engine::bots::proof::ProofZone {
+            self.proof.zone = notchling_work::bots::proof::ProofZone {
                 result: CheckResult::Fail,
                 protected: stat.protected.clone(),
             };
             self.save_proof();
             return self.needs_you(detail);
         }
-        self.proof.zone = notchling_engine::bots::proof::ProofZone {
+        self.proof.zone = notchling_work::bots::proof::ProofZone {
             result: CheckResult::Pass,
             protected: stat.protected.clone(),
         };
@@ -479,7 +479,7 @@ impl Flow {
             Ok(done) => done,
             Err(failure) => return self.review_failed(item, failure.reason),
         };
-        use notchling_engine::bots::proof::ReviewVerdict;
+        use notchling_work::bots::proof::ReviewVerdict;
         let changes = reviewed.verdict == ReviewVerdict::Changes;
         self.proof.review = ProofReview {
             head,

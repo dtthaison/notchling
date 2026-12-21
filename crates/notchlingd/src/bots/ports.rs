@@ -123,7 +123,7 @@ impl Notices for NoNotices {
 }
 
 pub trait SessionStop: Send + Sync {
-    fn stop(&self, session: &notchling_engine::bots::RunSession);
+    fn stop(&self, session: &notchling_work::bots::RunSession);
 }
 
 pub trait ProjectStop: Send + Sync {

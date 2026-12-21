@@ -3,9 +3,9 @@ use crate::bots_build_ports::{BuildItem, Publish, PublishAction, PublishRequest}
 use crate::bots_ops::tests::rig as ops_rig;
 use crate::bots_publish_probe::tests as probe_rig;
 use crate::consent_testkit::{agent_caller, app_caller};
-use notchling_engine::bots::machine::{Detail, State};
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::github::write_fake::{FAKE_JWT, FAKE_TOKEN};
+use notchling_work::bots::machine::{Detail, State};
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::github::write_fake::{FAKE_JWT, FAKE_TOKEN};
 
 #[test]
 fn the_ops_have_the_tiers_the_plan_names() {
@@ -348,7 +348,7 @@ fn no_reply_row_or_error_of_a_full_fake_run_holds_the_key_or_a_token() {
         }
     }
     let rows = store
-        .publishes(notchling_engine::bots::publish_ledger::Query {
+        .publishes(notchling_work::bots::publish_ledger::Query {
             organization: None,
             item: None,
             project: None,

@@ -4571,6 +4571,7 @@ dependencies = [
  "notchling-local-api",
  "notchling-locale",
  "notchling-platform",
+ "notchling-work",
  "p12",
  "rcgen",
  "rusqlite",
@@ -4615,7 +4616,23 @@ dependencies = [
 name = "notchling-work"
 version = "2.10.0"
 dependencies = [
+ "base64 0.22.1",
+ "image",
+ "libc",
  "notchling-engine",
+ "notchling-events",
+ "notchling-locale",
+ "notchling-platform",
+ "notchling-protocol",
+ "regex",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "toml 0.8.23",
+ "unicode-properties",
+ "zeroize",
 ]
 
 [[package]]

@@ -1,8 +1,8 @@
 use crate::checks_gate::GATE_SET;
 use crate::checks_ops::ChecksOps;
-use notchling_engine::checks::approvals::Approval;
-use notchling_engine::checks::gate::ProjectGate;
-use notchling_engine::checks::repo::repo_dir;
+use notchling_work::checks::approvals::Approval;
+use notchling_work::checks::gate::ProjectGate;
+use notchling_work::checks::repo::repo_dir;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 

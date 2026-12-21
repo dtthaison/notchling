@@ -2,8 +2,8 @@ use crate::bots_dispatch::{Dispatcher, NowRefusal};
 use crate::bots_loop::Sweep;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review::{OneReview, ReviewHeads, BOT};
-use notchling_engine::bots::templates::HEADS_RECIPE;
-use notchling_engine::bots::{BotStore, Level};
+use notchling_work::bots::templates::HEADS_RECIPE;
+use notchling_work::bots::{BotStore, Level};
 use std::sync::{Arc, Weak};
 
 pub const TICK_MS: i64 = 60_000;

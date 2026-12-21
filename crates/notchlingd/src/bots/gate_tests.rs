@@ -1,9 +1,9 @@
 use crate::bots_ops::tests::{reason, rig};
 use crate::bots_plan_card::RealPlanCards;
 use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
-use notchling_engine::bots::preflight::text_sha256;
-use notchling_engine::bots::{Ask, State, WorkItem};
 use notchling_local_api::ops;
+use notchling_work::bots::preflight::text_sha256;
+use notchling_work::bots::{Ask, State, WorkItem};
 use serde_json::json;
 
 #[test]

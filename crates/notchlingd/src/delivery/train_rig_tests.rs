@@ -1,13 +1,13 @@
 use crate::delivery_train::Train;
-use notchling_engine::delivery::config::{Checks, Config};
-use notchling_engine::delivery::model::Fetched;
-use notchling_engine::delivery::model::{MergedPull, Run};
-use notchling_engine::delivery::shadow::End;
-use notchling_engine::delivery::source::Source;
-use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
-use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
-use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
-use notchling_engine::github::{Error, Repo};
+use notchling_work::delivery::config::{Checks, Config};
+use notchling_work::delivery::model::Fetched;
+use notchling_work::delivery::model::{MergedPull, Run};
+use notchling_work::delivery::shadow::End;
+use notchling_work::delivery::source::Source;
+use notchling_work::delivery::train::checks::{CheckRun, CheckState};
+use notchling_work::delivery::train::host::{Built, Host, HostError, Moved, Reran};
+use notchling_work::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
+use notchling_work::github::{Error, Repo};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -386,10 +386,10 @@ pub(crate) fn rig(tag: &str, ready: Vec<ReadyPull>, batch: u32) -> Rig {
 
 pub(crate) fn allow_landing(train: &Train, data_dir: &Path) {
     train.merge_switch("octo/hello").set(true);
-    notchling_engine::delivery::autonomy::set_local(
+    notchling_work::delivery::autonomy::set_local(
         data_dir,
         "octo/hello",
-        notchling_engine::delivery::autonomy::Level::Tiered,
+        notchling_work::delivery::autonomy::Level::Tiered,
         None,
         "test",
         NOW,

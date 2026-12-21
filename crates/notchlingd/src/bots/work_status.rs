@@ -2,18 +2,18 @@ use crate::bots_loop::Sweep;
 use crate::bots_verify::post::Poster;
 use crate::bots_verify::{Target, Verifier};
 use crate::bots_verify_repro::remote::project_organization;
-use notchling_engine::bots::publish::Failure;
-use notchling_engine::bots::publish_verdict::MISSING;
-use notchling_engine::bots::verify_trust::Trust;
-use notchling_engine::bots::work_status::{
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
+use notchling_locale as t;
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::publish_verdict::MISSING;
+use notchling_work::bots::verify_trust::Trust;
+use notchling_work::bots::work_status::{
     closing_in_body, issue_of_branch, item_key, list_backoff_ms, plan, Held, Plan, Rule,
     StatusMove, WorkWatch, BRANCH_PREFIX, CAP, EVERY_MS, LIST_NOTICE_AFTER, MAX_CLOSING, PER_TICK,
     QUOTA, SOON_MS, UNAVAILABLE_BLOCK_AFTER,
 };
-use notchling_engine::bots::BotStore;
-use notchling_engine::github::{Backoff, Error, GitHub, Page};
-use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
-use notchling_locale as t;
+use notchling_work::bots::BotStore;
+use notchling_work::github::{Backoff, Error, GitHub, Page};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;

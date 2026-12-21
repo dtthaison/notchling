@@ -1,6 +1,6 @@
 use super::*;
-use notchling_engine::bots::plan_runs::KEY_PREFIX;
-use notchling_engine::bots::templates::PLAN_RECIPE;
+use notchling_work::bots::plan_runs::KEY_PREFIX;
+use notchling_work::bots::templates::PLAN_RECIPE;
 
 impl Dispatcher {
     pub(super) fn permitted(&self, instance: &Instance, generation: u64) -> bool {

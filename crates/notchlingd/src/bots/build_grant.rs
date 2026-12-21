@@ -2,17 +2,17 @@ use crate::bots_acts::project_of;
 use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps};
 use crate::consent_ops::{options, retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, session_of, shown};
-use notchling_engine::bots::grants::{
-    card_key, covers, default_powers, runnable, step_up_pick, valid_actions, writer_pick,
-    PUBLISH_ACTIONS,
-};
-use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
-use notchling_engine::bots::Grant;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{
     BotChangeAction, BotGrantChange, BotModelPick, BotPowers, BOT_CHANGE,
 };
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, Tier};
+use notchling_work::bots::grants::{
+    card_key, covers, default_powers, runnable, step_up_pick, valid_actions, writer_pick,
+    PUBLISH_ACTIONS,
+};
+use notchling_work::bots::templates::{self, GRANT_TTL_MS};
+use notchling_work::bots::Grant;
 use serde_json::{json, Value};
 
 pub const BUILDER: &str = "builder";
@@ -267,7 +267,7 @@ impl BotsOps {
         let Ok(Some(found)) = self.store.grant_powers(bot, project, now) else {
             return;
         };
-        if !notchling_engine::bots::grants::renewal_due(found.expires_at, now) {
+        if !notchling_work::bots::grants::renewal_due(found.expires_at, now) {
             return;
         }
         let none = Value::Null;

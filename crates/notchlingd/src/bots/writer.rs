@@ -1,7 +1,7 @@
 use crate::bots_plan_session::PlanStart;
-use notchling_engine::bots::plan_reader::{commands_of, fence_tools_for, Grant};
-use notchling_engine::bots::templates;
 use notchling_engine::delegate::deps::Deps;
+use notchling_work::bots::plan_reader::{commands_of, fence_tools_for, Grant};
+use notchling_work::bots::templates;
 use std::path::Path;
 
 pub struct WriterRun<'a> {

@@ -1,10 +1,10 @@
 use crate::checks_projects::{group_cards, project_label, project_root};
 use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::files::iso8601;
-use notchling_engine::checks::files::DiskFiles;
-use notchling_engine::checks::model::Scorecard;
-use notchling_engine::checks::{scan, NoSpawn};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_work::checks::files::DiskFiles;
+use notchling_work::checks::model::Scorecard;
+use notchling_work::checks::{scan, NoSpawn};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

@@ -1,9 +1,9 @@
 use super::*;
 use crate::bots_build_ports::{BuildItem, PublishAction, PublishRequest};
-use notchling_engine::bots::machine::{Detail, State};
-use notchling_engine::bots::publish_ledger::Query;
-use notchling_engine::github::write::WriteTransport;
-use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
+use notchling_work::bots::machine::{Detail, State};
+use notchling_work::bots::publish_ledger::Query;
+use notchling_work::github::write::WriteTransport;
+use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 struct FakeKeys(AtomicU32);

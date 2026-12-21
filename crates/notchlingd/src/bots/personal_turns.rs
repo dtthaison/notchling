@@ -1,12 +1,12 @@
-use notchling_engine::bots::personal::brain::{self, BrainPick, Choice, Move};
-use notchling_engine::bots::personal::def::Definition;
-use notchling_engine::bots::personal::episodes::Episodes;
-use notchling_engine::bots::personal::journal;
-use notchling_engine::bots::personal::session::SessionPlan;
-use notchling_engine::bots::personal::turns::{Spawner, Turn, TurnRequest, TurnState};
-use notchling_engine::bots::personal::BotHome;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale as t;
+use notchling_work::bots::personal::brain::{self, BrainPick, Choice, Move};
+use notchling_work::bots::personal::def::Definition;
+use notchling_work::bots::personal::episodes::Episodes;
+use notchling_work::bots::personal::journal;
+use notchling_work::bots::personal::session::SessionPlan;
+use notchling_work::bots::personal::turns::{Spawner, Turn, TurnRequest, TurnState};
+use notchling_work::bots::personal::BotHome;
 use serde_json::json;
 
 use super::{HoldSink, PersonalOps, Pooled, Shared};
@@ -76,13 +76,13 @@ pub(super) fn drive(
 
 fn notes(
     home: &BotHome,
-    c: &notchling_engine::bots::personal::turns::Conversation,
+    c: &notchling_work::bots::personal::turns::Conversation,
     turn: &Turn,
 ) -> String {
     let chat = c.chat_of(turn);
-    let threads = notchling_engine::bots::personal::threads::Threads::new(home);
+    let threads = notchling_work::bots::personal::threads::Threads::new(home);
     let marks = threads.marks(&chat);
-    let _ = notchling_engine::bots::personal::recall::Recall::new(home).note_read(
+    let _ = notchling_work::bots::personal::recall::Recall::new(home).note_read(
         &turn.id,
         &marks,
         turn.started,

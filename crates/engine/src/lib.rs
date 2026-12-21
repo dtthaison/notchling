@@ -36,7 +36,6 @@ pub mod organizations;
 pub mod outbox;
 pub mod pages;
 pub mod providers;
-pub mod release;
 pub mod reload;
 pub mod reply;
 pub mod search;

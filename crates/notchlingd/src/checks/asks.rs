@@ -4,12 +4,12 @@ use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
-use notchling_engine::checks::{card, config};
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_events::kinds::choices::AgentTool;
 use notchling_local_api::{
     bind_identity, ops, AgentIdentity, ApiError, Caller, ClientKind, ErrorCode, OpSpec, Tier,
 };
+use notchling_work::checks::{card, config};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};

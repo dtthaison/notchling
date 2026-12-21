@@ -1,8 +1,8 @@
 use crate::bots_ops::tests::{rig, run_apply, Rig};
 use crate::consent_testkit::agent_caller;
-use notchling_engine::bots::grants::{card_key, covers};
 use notchling_engine::consent::BOT_CHANGE;
 use notchling_local_api::{ops, ApiError, ErrorCode};
+use notchling_work::bots::grants::{card_key, covers};
 use serde_json::{json, Value};
 
 fn builder(r: &Rig, project: &str) {

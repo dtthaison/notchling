@@ -4,20 +4,20 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-use notchling_engine::bots::marks::MarkKind;
-use notchling_engine::bots::personal::brain::Choice;
-use notchling_engine::bots::personal::media::store::{MediaStore, Put};
-use notchling_engine::bots::personal::media::{from_base64, to_base64, MediaError, Origin, Trust};
-use notchling_engine::bots::personal::reach::{
+use notchling_engine::cluster::text::unseen;
+use notchling_local_api::{ApiError, ErrorCode};
+use notchling_work::bots::marks::MarkKind;
+use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::media::store::{MediaStore, Put};
+use notchling_work::bots::personal::media::{from_base64, to_base64, MediaError, Origin, Trust};
+use notchling_work::bots::personal::reach::{
     bucket, ends, event_json, event_of, first_within, load_notes, made_files, notes_path,
     save_notes, staged_path, take_home, to_stage, Kept, Member, NoteFile, Notes, Outbox, Staged,
     KEEP_MS, MAX_STAGED_BYTES,
 };
-use notchling_engine::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
-use notchling_engine::bots::personal::BotHome;
-use notchling_engine::bots::BotStore;
-use notchling_engine::cluster::text::unseen;
-use notchling_local_api::{ApiError, ErrorCode};
+use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
+use notchling_work::bots::personal::BotHome;
+use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
 
 use crate::bots_checks::{of_organization, organized, Fleet, NodeChecks, Unmatched};

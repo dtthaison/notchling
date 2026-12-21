@@ -5,14 +5,14 @@ use crate::bots_publish_git::GitPush;
 use crate::bots_publish_probe::ProbePort;
 use crate::switches::SwitchFlag;
 use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
-use notchling_engine::bots::machine::{Detail, State};
-use notchling_engine::bots::publish::{Action, Failure, Head, Publisher};
-use notchling_engine::bots::publish_ledger::{Query, Scope};
-use notchling_engine::bots::publish_text::word;
-use notchling_engine::bots::BotStore;
-use notchling_engine::github::write::{AppClient, Token};
-use notchling_engine::github::Repo;
 use notchling_local_api::ApiError;
+use notchling_work::bots::machine::{Detail, State};
+use notchling_work::bots::publish::{Action, Failure, Head, Publisher};
+use notchling_work::bots::publish_ledger::{Query, Scope};
+use notchling_work::bots::publish_text::word;
+use notchling_work::bots::BotStore;
+use notchling_work::github::write::{AppClient, Token};
+use notchling_work::github::Repo;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -377,7 +377,7 @@ impl RealPublish {
     }
 }
 
-fn done(row: notchling_engine::bots::publish_ledger::Row) -> Result<PublishResult, Failure> {
+fn done(row: notchling_work::bots::publish_ledger::Row) -> Result<PublishResult, Failure> {
     Ok(PublishResult {
         sha: row.sha,
         number: row.number,

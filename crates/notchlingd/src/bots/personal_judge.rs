@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use notchling_engine::bots::personal::actions::{family_of, Action, Verdict};
-use notchling_engine::bots::personal::brain::Choice;
+use notchling_work::bots::personal::actions::{family_of, Action, Verdict};
+use notchling_work::bots::personal::brain::Choice;
 use serde_json::Value;
 
 use crate::bots_personal_brain::{write_private, Run, ACTIVE_ACCOUNT, PROMPT_FILE};

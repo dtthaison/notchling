@@ -3,7 +3,7 @@
 use crate::common;
 
 use common::SpawnRetrying;
-use notchling_engine::bots::plan_fence::BotFence;
+use notchling_work::bots::plan_fence::BotFence;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};

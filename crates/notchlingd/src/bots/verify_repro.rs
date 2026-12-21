@@ -1,9 +1,9 @@
 use crate::bots_recipe::CancelToken;
 use crate::bots_verify::{Ran, Repro, ReproError, ReproRequest, Reproducer};
-use notchling_engine::bots::outputs_scan::mask;
-use notchling_engine::bots::verify_settings::MAC;
-use notchling_engine::bots::write_fence::{looks_like_test, protected_path};
-use notchling_engine::github::scrub;
+use notchling_work::bots::outputs_scan::mask;
+use notchling_work::bots::verify_settings::MAC;
+use notchling_work::bots::write_fence::{looks_like_test, protected_path};
+use notchling_work::github::scrub;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;

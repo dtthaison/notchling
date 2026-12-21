@@ -1,3 +1,17 @@
+#[allow(unused_imports)]
+use notchling_engine::*;
+
+pub mod bots;
+pub mod checks;
+pub mod delegate_ledger;
+pub mod delivery;
+pub mod github;
+pub mod release;
+#[cfg(test)]
+mod store_host;
+#[cfg(test)]
+mod test_golden;
+
 pub fn crate_name() -> &'static str {
     "work"
 }

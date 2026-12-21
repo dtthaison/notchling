@@ -1,7 +1,7 @@
 use crate::bots_build_ports::{Budget, BudgetRequest, BudgetResult, BuildFailure};
 use crate::bots_build_week::{BotUsage, NoUsage};
 use crate::bots_ports::LimitsGate;
-use notchling_engine::bots::budget::{BOT_WEEK_STOP, START_FIVE_HOUR, START_WEEK};
+use notchling_work::bots::budget::{BOT_WEEK_STOP, START_FIVE_HOUR, START_WEEK};
 use std::sync::Arc;
 
 pub struct RealBudget {

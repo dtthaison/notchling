@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use std::time::Duration;
 
-use notchling_engine::bots::outputs::OutputStore;
-use notchling_engine::bots::replay::valid_name;
-use notchling_engine::bots::BotStore;
+use notchling_work::bots::outputs::OutputStore;
+use notchling_work::bots::replay::valid_name;
+use notchling_work::bots::BotStore;
 
 use crate::bots_build::BuildParts;
 use crate::bots_replay::{NoPorts, ReplayHost, ReplayPorts};

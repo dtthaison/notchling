@@ -339,8 +339,8 @@ impl Blobs {
         sha: &str,
         from: u64,
     ) -> Result<Value, ApiError> {
-        use notchling_engine::bots::check_job::{hash, MAX_FILE};
         use notchling_engine::bridge::net::crypto::base64;
+        use notchling_work::bots::check_job::{hash, MAX_FILE};
         if !hash(sha, 64) || from > MAX_FILE {
             return Err(bad("Invalid job output hash or offset."));
         }

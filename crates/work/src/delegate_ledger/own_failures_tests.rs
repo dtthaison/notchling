@@ -6,7 +6,7 @@ use std::time::Duration;
 
 fn hung() -> Outcome {
     let mut o = Outcome::new(Tool::Codex);
-    super::super::watchdog::mark(&mut o, Duration::from_secs(600));
+    crate::delegate::watchdog::mark(&mut o, Duration::from_secs(600));
     o.ended_unclean = true;
     o
 }

@@ -1,7 +1,7 @@
 use super::*;
-use notchling_engine::bots::personal::episodes::{Episode, Episodes, MARK_TAINTED};
-use notchling_engine::bots::personal::threads::Threads;
-use notchling_engine::bots::personal::{recall, threads, BotHome};
+use notchling_work::bots::personal::episodes::{Episode, Episodes, MARK_TAINTED};
+use notchling_work::bots::personal::threads::Threads;
+use notchling_work::bots::personal::{recall, threads, BotHome};
 use serde_json::Value;
 
 fn mine(dir: &std::path::Path) -> Arc<PersonalOps> {

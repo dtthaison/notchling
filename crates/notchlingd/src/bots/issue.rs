@@ -4,16 +4,16 @@ use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps, UNVERIFIED};
 use crate::bots_replay::Spawn;
 use crate::inbox_ops::Responder;
 use crate::op_group::OpGroup;
-use notchling_engine::bots::issue_policy::{
-    touches_protected, IssueRow, Policy, ALLOWED, CARD, DECLINED, DUPLICATE_MS, PER_DAY,
-    QUOTA_KIND, SMALL,
-};
-use notchling_engine::bots::machine::{Detail, State};
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::github::Repo;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use notchling_locale as t;
+use notchling_work::bots::issue_policy::{
+    touches_protected, IssueRow, Policy, ALLOWED, CARD, DECLINED, DUPLICATE_MS, PER_DAY,
+    QUOTA_KIND, SMALL,
+};
+use notchling_work::bots::machine::{Detail, State};
+use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -397,7 +397,7 @@ impl BotsIssue {
 }
 
 pub fn item_id(project: &str, title: &str) -> String {
-    let key = notchling_engine::bots::issue_policy::title_key(title);
+    let key = notchling_work::bots::issue_policy::title_key(title);
     let sha = sha256_hex(format!("{project}\n{key}").as_bytes());
     format!("issue-{}", &sha[..24])
 }

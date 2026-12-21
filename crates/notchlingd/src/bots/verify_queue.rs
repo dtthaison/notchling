@@ -1,14 +1,14 @@
 use super::{limit_word, Poster, Target};
-use notchling_engine::bots::preflight::QUEUED;
-use notchling_engine::bots::publish::Failure;
-use notchling_engine::bots::publish_verdict::{github_failure, VerdictPublisher, MISSING};
-use notchling_engine::bots::verdict_state::VerdictRow;
-use notchling_engine::bots::verify::{issue_hash, Outcome};
-use notchling_engine::bots::verify_post::{auto_queue, small_issue, Card};
-use notchling_engine::bots::verify_settings::VerifySettings;
-use notchling_engine::bots::verify_trust::{Confidence, Trust};
-use notchling_engine::bots::BotStore;
-use notchling_engine::github::Repo;
+use notchling_work::bots::preflight::QUEUED;
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::publish_verdict::{github_failure, VerdictPublisher, MISSING};
+use notchling_work::bots::verdict_state::VerdictRow;
+use notchling_work::bots::verify::{issue_hash, Outcome};
+use notchling_work::bots::verify_post::{auto_queue, small_issue, Card};
+use notchling_work::bots::verify_settings::VerifySettings;
+use notchling_work::bots::verify_trust::{Confidence, Trust};
+use notchling_work::bots::BotStore;
+use notchling_work::github::Repo;
 
 pub const ADDED: &str = "added";
 pub const HELD: &str = "held";

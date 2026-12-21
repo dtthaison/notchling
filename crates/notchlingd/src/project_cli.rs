@@ -1,9 +1,9 @@
 use crate::bots_cli::{run_plan, Plan};
 use crate::checks_asks::rules::is_hard;
 use crate::jobs_cli::{consent_of, Scanned};
-use notchling_engine::checks::rules::Rule;
-use notchling_engine::delivery::autonomy::Level;
 use notchling_local_api::ops;
+use notchling_work::checks::rules::Rule;
+use notchling_work::delivery::autonomy::Level;
 use serde_json::{json, Value};
 
 pub const USAGE: &str = "Usage: notchling project list\n       notchling project show <project>\n       notchling project set <project> [--priority high|normal|low] [--level active|review_only|watch|off] [--paused true|false] [--repo owner/name] [--root /absolute/path]\n       notchling project rules <project>\n       notchling project rules set <project> proven|person|grader|doors|corrections|1-5 on|off [--reason <text>] [--key <text>] [--no-wait] [--timeout <seconds>] [--dry-run]\n       notchling project autonomy [ask|tiered|full] [--project owner/repo] [--reason <text>] [--key <text>] [--no-wait] [--timeout <seconds>] [--dry-run]\n       set changes priority, level and pause in the app only; with only --repo and --root it asks on a card [--reason <text>] [--no-wait] [--timeout <seconds>] [--dry-run]\n       rules set turns Gate on Stop or the mistake log on in your own project at once; anything else asks on a card. Agents never merge, deploy or touch production: that rule has no switch.\n       autonomy reads the level; with a level it lowers it at once, or asks on a card to raise it. Every command takes [--json]";

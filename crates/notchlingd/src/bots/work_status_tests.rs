@@ -4,10 +4,10 @@ use crate::bots_verify::post::Ports;
 use crate::bots_verify::tests::{rig, Rig, NOW_MS, PROJECT, REPO};
 use crate::bots_verify::AppView;
 use crate::inbox_ops::Responder;
-use notchling_engine::github::issues::{ISSUE_STATUS, PLANNING_STATUSES, PULL_CLOSING};
-use notchling_engine::github::write::AppClient;
-use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
-use notchling_engine::github::{Api, GraphQl, Request, Response, Transport};
+use notchling_work::github::issues::{ISSUE_STATUS, PLANNING_STATUSES, PULL_CLOSING};
+use notchling_work::github::write::AppClient;
+use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT};
+use notchling_work::github::{Api, GraphQl, Request, Response, Transport};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -90,17 +90,15 @@ fn category(name: &str) -> &'static str {
 struct Shared(Arc<Board>);
 
 impl Transport for Shared {
-    fn graphql(&self, request: &GraphQl) -> Result<Response, notchling_engine::github::Error> {
+    fn graphql(&self, request: &GraphQl) -> Result<Response, notchling_work::github::Error> {
         let this = &self.0;
         this.reads.fetch_add(1, Ordering::SeqCst);
         if this.graphql_down.load(Ordering::SeqCst) {
-            return Err(notchling_engine::github::Error::Unavailable(
-                "gh signed out",
-            ));
+            return Err(notchling_work::github::Error::Unavailable("gh signed out"));
         }
         if let Some(until) = *lock(&this.limited) {
-            return Err(notchling_engine::github::Error::RateLimited(
-                notchling_engine::github::Backoff { not_before: until },
+            return Err(notchling_work::github::Error::RateLimited(
+                notchling_work::github::Backoff { not_before: until },
             ));
         }
         if lock(&this.limited_reply).is_some() {
@@ -153,13 +151,11 @@ impl Transport for Shared {
         Ok(Response::new(200, &[], &body.to_string()))
     }
 
-    fn get(&self, request: &Request) -> Result<Response, notchling_engine::github::Error> {
+    fn get(&self, request: &Request) -> Result<Response, notchling_work::github::Error> {
         let this = &self.0;
         this.reads.fetch_add(1, Ordering::SeqCst);
         if this.get_down.load(Ordering::SeqCst) {
-            return Err(notchling_engine::github::Error::Unavailable(
-                "gh signed out",
-            ));
+            return Err(notchling_work::github::Error::Unavailable("gh signed out"));
         }
         if let Some(status) = *lock(&this.list_status) {
             return Ok(Response::new(status, &[], "{}"));
@@ -669,7 +665,7 @@ fn an_item_that_fails_five_times_is_given_up_with_one_notice() {
     let rows =
         w.r.ops
             .store
-            .publishes(notchling_engine::bots::publish_ledger::Query {
+            .publishes(notchling_work::bots::publish_ledger::Query {
                 organization: None,
                 item: None,
                 project: Some(PROJECT),
@@ -761,15 +757,15 @@ fn after_a_missing_permission_the_write_is_not_sent_again_until_the_grants_chang
 #[test]
 fn a_row_left_as_intent_after_a_restart_is_finished_when_the_issue_is_already_there() {
     let w = work("ws-intent");
-    let repo = notchling_engine::github::Repo::parse(REPO).unwrap();
-    let key = notchling_engine::bots::work_status::ledger_key(&repo, 142, "In progress");
+    let repo = notchling_work::github::Repo::parse(REPO).unwrap();
+    let key = notchling_work::bots::work_status::ledger_key(&repo, 142, "In progress");
     let item = format!("{}#142", REPO.to_ascii_lowercase());
     let row =
         w.r.ops
             .store
-            .work_intent(notchling_engine::bots::publish_ledger::Intent {
+            .work_intent(notchling_work::bots::publish_ledger::Intent {
                 key: &key,
-                scope: notchling_engine::bots::publish_ledger::Scope {
+                scope: notchling_work::bots::publish_ledger::Scope {
                     organization: "o",
                     project: PROJECT,
                     item: &item,

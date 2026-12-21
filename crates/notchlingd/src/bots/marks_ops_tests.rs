@@ -1,8 +1,8 @@
 use super::*;
 use crate::bots_checks::tests::{temp, FakeFleet};
 use crate::bots_ops::tests::{reason, rig, Rig};
-use notchling_engine::bots::outputs::OutputStore;
 use notchling_local_api::ErrorCode;
+use notchling_work::bots::outputs::OutputStore;
 
 fn with_fleet(tag: &str, extra: &[(&str, bool)]) -> (Rig, Arc<FakeFleet>) {
     let r = rig(tag, true);

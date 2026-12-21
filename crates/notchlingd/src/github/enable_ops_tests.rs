@@ -4,8 +4,8 @@ use crate::consent_testkit::{agent_caller, app_caller};
 use crate::github_app_ops::tests as app_tests;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::State;
-use notchling_engine::github::Repo;
 use notchling_local_api::{Caller, OpSpec};
+use notchling_work::github::Repo;
 use std::sync::Arc;
 
 fn group(r: &Rig) -> Arc<VerifyOps> {
@@ -235,7 +235,7 @@ fn a_bot_the_project_lacks_is_installed_alone_from_its_template() {
 fn remap(r: &Rig, repo: &str, root: &str) {
     r.ops
         .store
-        .set_project_repo(&notchling_engine::bots::review_state::ProjectRepo {
+        .set_project_repo(&notchling_work::bots::review_state::ProjectRepo {
             project: PROJECT.into(),
             repo: repo.into(),
             root: root.into(),
@@ -309,7 +309,7 @@ fn bots_in_another_organization_than_the_folder_are_refused() {
     let root = r.ops.store.project_repo(PROJECT).unwrap().unwrap().root;
     r.ops
         .store
-        .set_project_repo(&notchling_engine::bots::review_state::ProjectRepo {
+        .set_project_repo(&notchling_work::bots::review_state::ProjectRepo {
             project: "other".into(),
             repo: "octo/other".into(),
             root,
@@ -394,7 +394,7 @@ fn a_remap_during_the_live_lookup_makes_the_yes_stale() {
     *app.gh.hook.lock().unwrap() = Some(Arc::new(move || {
         let row = store.project_repo(PROJECT).unwrap().unwrap();
         store
-            .set_project_repo(&notchling_engine::bots::review_state::ProjectRepo {
+            .set_project_repo(&notchling_work::bots::review_state::ProjectRepo {
                 repo: "octo/elsewhere".into(),
                 ..row
             })

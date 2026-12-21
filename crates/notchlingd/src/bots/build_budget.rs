@@ -1,8 +1,8 @@
 use crate::bots_build_notices::{BuildNotices, Told};
 use crate::bots_build_ports::{Budget, BudgetRequest, BuildItem, ModelPick};
 use crate::bots_recipe::RunCtx;
-use notchling_engine::bots::budget::{judge, Reading, Verdict};
-use notchling_engine::bots::{Actor, Detail, ItemEvent, WorkItem};
+use notchling_work::bots::budget::{judge, Reading, Verdict};
+use notchling_work::bots::{Actor, Detail, ItemEvent, WorkItem};
 
 pub const BUDGET_PARK_MS: i64 = 60 * 60_000;
 

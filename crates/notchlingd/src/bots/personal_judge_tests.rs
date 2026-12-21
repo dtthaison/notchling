@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use notchling_engine::bots::personal::actions::{Action, Class, Initiator, Level, Payload, State};
-use notchling_engine::bots::personal::brain::Choice;
+use notchling_work::bots::personal::actions::{Action, Class, Initiator, Level, Payload, State};
+use notchling_work::bots::personal::brain::Choice;
 
 use crate::bots_personal_brain::Run;
 use crate::bots_personal_judge::{args_of, delegate_judge, pick, prompt_of, verdict_of, Pool};
@@ -97,7 +97,7 @@ fn a_judge_without_a_model_id_is_named_by_its_tool() {
 
 #[test]
 fn families_know_the_tool_and_company_words() {
-    use notchling_engine::bots::personal::actions::family_of;
+    use notchling_work::bots::personal::actions::family_of;
     assert_eq!(family_of("agy"), Some("google"));
     assert_eq!(family_of("antigravity"), Some("google"));
     assert_eq!(family_of("google/gemini-4-carbon"), Some("google"));
@@ -155,7 +155,7 @@ fn the_draft_sits_in_a_fence_as_data_and_is_capped() {
 
 #[test]
 fn families_match_by_exact_prefix() {
-    use notchling_engine::bots::personal::actions::family_of;
+    use notchling_work::bots::personal::actions::family_of;
     assert_eq!(family_of("gpt-6.3-astra"), Some("openai"));
     assert_eq!(family_of("o3-mini"), Some("openai"));
     assert_eq!(family_of("claude-opus-5-5"), Some("anthropic"));

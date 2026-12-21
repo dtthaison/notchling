@@ -4,15 +4,15 @@ use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps, UNVERIFI
 use crate::consent_ops::{options, retry_of, Handler, Opening};
 use crate::setup_cards::{dry_run, fact, session_of, shown};
 use crate::work_ops::{clean, title_for, KEY_REUSED};
-use notchling_engine::bots::issue_form::{issue_body, issue_title, new_issue_url};
-use notchling_engine::bots::notes::STEER_CHARS;
-use notchling_engine::bots::{Actor, Detail, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{
     Consent, PLAN, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use notchling_events::kinds::choices::Answerer;
 use notchling_local_api::{ops, ApiError, Caller, Tier};
+use notchling_work::bots::issue_form::{issue_body, issue_title, new_issue_url};
+use notchling_work::bots::notes::STEER_CHARS;
+use notchling_work::bots::{Actor, Detail, ItemEvent, State, WorkItem};
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 

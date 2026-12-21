@@ -180,7 +180,7 @@ fn only_a_green_claude_retry_after_our_block_records_a_gate_fix() {
     let (checks, project, caller) = warm_gate("claude-fix");
     checks.link_tree(Arc::new(|_| Some(TreeState::fake("t1"))));
     checks.link_turn_tokens(Arc::new(|session, kind, since| {
-        (session == "s1" && kind == notchling_engine::checks::saved::Kind::GateFix && since == 7)
+        (session == "s1" && kind == notchling_work::checks::saved::Kind::GateFix && since == 7)
             .then_some(777)
     }));
     let stop = |active: bool, verdict: &str| {
@@ -204,7 +204,7 @@ fn only_a_green_claude_retry_after_our_block_records_a_gate_fix() {
 
 #[test]
 fn only_a_completed_feedback_turn_records_a_fix_for_each_watched_tool() {
-    use notchling_engine::checks::turn_end::{Ended, TurnTool};
+    use notchling_work::checks::turn_end::{Ended, TurnTool};
     let (checks, project, _) = warm_gate("watched-fix");
     checks.link_tree(Arc::new(|_| Some(TreeState::fake("t1"))));
     checks.link_idle(Arc::new(|_| true));
@@ -247,7 +247,7 @@ fn only_a_completed_feedback_turn_records_a_fix_for_each_watched_tool() {
 
 #[test]
 fn a_green_fix_on_a_red_delivery_head_counts_once() {
-    use notchling_engine::delivery::train::history;
+    use notchling_work::delivery::train::history;
     let (checks, project, caller) = warm_gate("ci-fix");
     let root = Path::new(&project);
     assert!(git_in(root, &["init", "-q"]));

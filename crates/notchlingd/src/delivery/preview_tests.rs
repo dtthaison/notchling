@@ -1,14 +1,14 @@
 use crate::delivery_ops::{DeliveryOps, MAX_PULLS};
 use crate::op_group::OpGroup;
-use notchling_engine::delivery::source::Source;
-use notchling_engine::github::FakeGitHub;
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
+use notchling_work::delivery::source::Source;
+use notchling_work::github::FakeGitHub;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const REPO: &str = include_str!("../../../engine/tests/fixtures/github/delivery_repo.json");
-const CONFIG: &str = include_str!("../../../engine/tests/fixtures/github/delivery_config.json");
+const REPO: &str = include_str!("../../../work/tests/fixtures/github/delivery_repo.json");
+const CONFIG: &str = include_str!("../../../work/tests/fixtures/github/delivery_config.json");
 
 const LIST: &str = r#"[
  {"number":7,"title":"Docs fix","body":null,"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-03T08:00:00Z","merged_at":"2026-11-03T08:00:00Z","base":{"ref":"main"}},

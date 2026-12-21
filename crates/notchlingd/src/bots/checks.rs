@@ -2,20 +2,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use notchling_engine::bots::check_job::{
-    out_name, runner_command, sha, BUNDLE_FILE, MAX_FILE, RESULT_FILE,
-};
-use notchling_engine::bots::check_rows::CheckKey;
-use notchling_engine::bots::marks::MarkKind;
-use notchling_engine::bots::outputs::{Extra, NewOutput, OutputStore, Trust};
-use notchling_engine::bots::placement::{place, Machine};
-use notchling_engine::bots::proof::{
-    CheckKind, CheckLock, CheckResult, CheckStep, CheckV1, ResultV1,
-};
-use notchling_engine::bots::BotStore;
 use notchling_engine::bridge::net::crypto::{base64_decode, sha256_hex};
 use notchling_engine::control::{Command, Launcher};
 use notchling_local_api::ApiError;
+use notchling_work::bots::check_job::{
+    out_name, runner_command, sha, BUNDLE_FILE, MAX_FILE, RESULT_FILE,
+};
+use notchling_work::bots::check_rows::CheckKey;
+use notchling_work::bots::marks::MarkKind;
+use notchling_work::bots::outputs::{Extra, NewOutput, OutputStore, Trust};
+use notchling_work::bots::placement::{place, Machine};
+use notchling_work::bots::proof::{
+    CheckKind, CheckLock, CheckResult, CheckStep, CheckV1, ResultV1,
+};
+use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
 
 use crate::bots_build_ports::{BuildFailure, CheckRequest, Checks, ChecksResult};
@@ -489,7 +489,7 @@ impl NodeChecks {
     fn pull(&self, node: &str, job: &str, entry: &Value) -> Result<Vec<u8>, &'static str> {
         let digest = entry["sha"]
             .as_str()
-            .filter(|s| notchling_engine::bots::check_job::hash(s, 64));
+            .filter(|s| notchling_work::bots::check_job::hash(s, 64));
         let (Some(digest), Some(size)) = (digest, entry["size"].as_u64()) else {
             return Err("bad_files");
         };

@@ -1,7 +1,7 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
-use notchling_engine::bots::templates::TEMPLATES;
-use notchling_engine::bots::{next_fire, Instance, Run, State, Trigger, TriggerKind};
 use notchling_local_api::{ApiError, Caller};
+use notchling_work::bots::templates::TEMPLATES;
+use notchling_work::bots::{next_fire, Instance, Run, State, Trigger, TriggerKind};
 use serde_json::{json, Value};
 
 const GET_USAGE: &str = "bots.get takes {\"bot\": text, \"project\": text}";

@@ -1,12 +1,10 @@
 use super::{opaque, Dispatcher, TickReport, Why, DAY_MS};
 use crate::work_ops::same_org;
-use notchling_engine::bots::build_caps::admit_new;
-use notchling_engine::bots::build_state::build_run_key;
-use notchling_engine::bots::plan_runs::run_key;
-use notchling_engine::bots::templates::ITEM_STATE_PREFIX;
-use notchling_engine::bots::{
-    Ask, Instance, Level, RunStart, State, Trigger, TriggerKind, WorkItem,
-};
+use notchling_work::bots::build_caps::admit_new;
+use notchling_work::bots::build_state::build_run_key;
+use notchling_work::bots::plan_runs::run_key;
+use notchling_work::bots::templates::ITEM_STATE_PREFIX;
+use notchling_work::bots::{Ask, Instance, Level, RunStart, State, Trigger, TriggerKind, WorkItem};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -30,7 +28,7 @@ impl Dispatcher {
         report: &mut TickReport,
     ) {
         for instance in instances {
-            if instance.level == notchling_engine::bots::Level::Off {
+            if instance.level == notchling_work::bots::Level::Off {
                 continue;
             }
             match self.parts.store.paused(&instance.bot, &instance.project) {
@@ -98,8 +96,8 @@ impl Dispatcher {
     fn build_powers(&self, instance: &Instance, now: i64) -> bool {
         matches!(
             self.parts.store.grant_powers(&instance.bot, &instance.project, now),
-            Ok(Some(found)) if notchling_engine::bots::grants::covers(&found.powers)
-                && notchling_engine::bots::grants::runnable(&found.powers)
+            Ok(Some(found)) if notchling_work::bots::grants::covers(&found.powers)
+                && notchling_work::bots::grants::runnable(&found.powers)
         )
     }
 

@@ -1,9 +1,9 @@
 use super::cargo_queue::{heavy_cargo, heavy_step, Permit, Place, ALIVE_EVERY, DEFAULT_JOBS};
 use crate::checks_gate_run::Waited;
 use crate::checks_ops::ChecksOps;
-use notchling_engine::checks::config::ResolvedSet;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale as t;
+use notchling_work::checks::config::ResolvedSet;
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::path::Path;
@@ -101,10 +101,10 @@ impl ChecksOps {
 
     pub(crate) fn pass_fields_for(
         &self,
-        why: notchling_engine::checks::gate::PassReason,
+        why: notchling_work::checks::gate::PassReason,
         project: &str,
     ) -> Value {
-        use notchling_engine::checks::gate::PassReason;
+        use notchling_work::checks::gate::PassReason;
         match (why, self.queued_on(project)) {
             (PassReason::Queued, Some(on)) => json!({
                 "why": why.as_str(),

@@ -1,6 +1,6 @@
 use super::{Hold, Refusal, Target, Verifier};
-use notchling_engine::bots::verdict_state::VerdictRow;
-use notchling_engine::bots::verify::{issue_hash, Outcome};
+use notchling_work::bots::verdict_state::VerdictRow;
+use notchling_work::bots::verify::{issue_hash, Outcome};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HeadVerdict {

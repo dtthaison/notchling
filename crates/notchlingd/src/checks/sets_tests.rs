@@ -432,8 +432,8 @@ fn for_layout_denies_the_data_folder_the_socket_and_home_secrets() {
     }
 }
 
-fn kept(hash: &str) -> notchling_engine::checks::last_runs::LastRun {
-    notchling_engine::checks::last_runs::LastRun {
+fn kept(hash: &str) -> notchling_work::checks::last_runs::LastRun {
+    notchling_work::checks::last_runs::LastRun {
         at: "2026-12-10T10:00:00Z".into(),
         hash: hash.into(),
         verdict: "pass".into(),
@@ -516,5 +516,5 @@ fn a_run_reply_names_a_failed_save() {
 }
 
 fn sandboxed() -> bool {
-    notchling_engine::checks::runner::sandbox_available()
+    notchling_work::checks::runner::sandbox_available()
 }
