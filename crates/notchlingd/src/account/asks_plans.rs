@@ -139,14 +139,9 @@ pub(super) fn shape(action: &str, args: &Value) -> Result<(), ApiError> {
             session_id(given[0])?;
             lane_or_main(given[1])
         }
-        "lane_remove" | "lane_restart_service" => {
-            let lane = exact(args, &["lane"])?[0];
-            if is_hex_id(lane, "lane-") {
-                Ok(())
-            } else {
-                Err(value_error(NOT_LANE_ID))
-            }
-        }
+        "lane_remove" | "lane_restart_service" => is_hex_id(exact(args, &["lane"])?[0], "lane-")
+            .then_some(())
+            .ok_or_else(|| value_error(NOT_LANE_ID)),
         "lane_switch" => {
             let given = exact(args, &["lane", "account"])?;
             if !is_hex_id(given[0], "lane-") {

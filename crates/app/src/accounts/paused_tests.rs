@@ -25,7 +25,8 @@ fn a_paused_account_with_no_reading_says_so_in_its_row() {
     assert_eq!(
         row.content,
         RowContent::Text {
-            text: "Stats paused: login expired · read 10 min ago · Sign in again in the main login".into(),
+            text: "Stats paused: login expired · read 10 min ago · Sign in again in the main login"
+                .into(),
             warning: true,
         }
     );

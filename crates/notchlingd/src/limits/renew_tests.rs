@@ -188,17 +188,25 @@ fn a_changed_lane_login_clears_paused_without_waiting_for_the_next_sync() {
     let lane = service_for(LANE).unwrap();
     chain.put(&lane, "me", FRESH);
     http.answer(USAGE_URL, 200, USAGE);
-    let source = ClaudeLimits::new(w.flag.clone(), w.ops.store())
-        .with_clock(Arc::new(|| 1_800_000_000.0));
+    let source =
+        ClaudeLimits::new(w.flag.clone(), w.ops.store()).with_clock(Arc::new(|| 1_800_000_000.0));
     source.sync_usage_now();
     chain.put(&lane, "me", EXPIRED);
     source.sync_usage_now();
     assert!(source.paused(ID2).is_some());
-    let reads = || http.seen().iter().filter(|(url, _)| url == USAGE_URL).count();
+    let reads = || {
+        http.seen()
+            .iter()
+            .filter(|(url, _)| url == USAGE_URL)
+            .count()
+    };
     let before = reads();
 
     source.recheck_logins();
-    assert!(source.paused(ID2).is_some(), "an unchanged login stays paused");
+    assert!(
+        source.paused(ID2).is_some(),
+        "an unchanged login stays paused"
+    );
     assert_eq!(reads(), before, "an expired login is not sent anywhere");
 
     chain.put(&lane, "me", FRESH);

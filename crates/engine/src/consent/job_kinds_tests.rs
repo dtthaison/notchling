@@ -246,7 +246,11 @@ fn account_titles_name_the_tool_and_never_the_email() {
             "lane_restart_service",
             "asks to restart the service of a lane",
         ),
-        ("claude", "login", "asks to sign in again to your Claude Code account"),
+        (
+            "claude",
+            "login",
+            "asks to sign in again to your Claude Code account",
+        ),
         ("claude", "other", "asks for your yes"),
     ] {
         let row = row_of(

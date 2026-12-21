@@ -254,7 +254,11 @@ impl ActingOps {
             start["config_dir"] = json!(lane.path);
         }
         let mut reply = self.new_session(caller, &start)?;
-        let Some(job) = reply.get("jobId").and_then(Value::as_str).map(str::to_owned) else {
+        let Some(job) = reply
+            .get("jobId")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+        else {
             return Ok(reply);
         };
         let queued = self.queue_first_message(&job, "/login");

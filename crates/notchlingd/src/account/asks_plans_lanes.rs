@@ -348,13 +348,7 @@ impl AccountAsks {
         mine: &str,
     ) -> Result<Plan, ApiError> {
         let acct = self.found(seen, id)?;
-        if acct.kind != Kind::Claude {
-            return Err(bad_why(
-                "Only a Claude Code account signs in this way.",
-                "bad_value",
-            ));
-        }
-        self.owners(&[Owned::Account(Kind::Claude, acct.raw.clone())], mine)?;
+        self.owners(&[Owned::Account(acct.kind, acct.raw.clone())], mine)?;
         self.gate(true)?;
         let in_lane = seen.lanes.iter().any(|l| l.account_id == acct.raw);
         let in_main = self
@@ -367,7 +361,7 @@ impl AccountAsks {
             ));
         }
         let shown = masked(&acct.email, &acct.id);
-        let mut change = base("claude");
+        let mut change = base(acct.tool);
         change["account"] = json!(acct.id);
         change["apply"] = json!({"op": ops::ACCOUNTS_LOGIN, "args": {"account": acct.id}});
         Ok(Plan {
@@ -376,11 +370,11 @@ impl AccountAsks {
             facts: json!([
                 fact(
                     "consent-account",
-                    json!({"tool": "claude", "account": shown, "organization": mine})
+                    json!({"tool": acct.tool, "account": shown, "organization": mine})
                 ),
                 fact(
                     "consent-account-login",
-                    json!({"tool": "claude", "account": shown})
+                    json!({"tool": acct.tool, "account": shown})
                 ),
             ]),
         })

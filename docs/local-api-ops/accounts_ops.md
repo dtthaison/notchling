@@ -25,6 +25,7 @@ the check still reaches nothing.
 | `lanes.remove` | app | `{name}` | `{removed: bool}` |
 | `lanes.switch` | app | `{name, account}` | `{lane}` |
 | `lanes.restart_service` | app | `{name}` | `{restarted: true, lane}` |
+| `accounts.login` | app | `{account}` (raw id) | `{jobId, messageQueued, lane}` |
 
 Every op that reads the Keychain or the network (`accounts.list {sync}`, switch, remove, Move
 All, the lane ops) runs on its own thread ([`crate::accounts_late`]): one that takes more than
@@ -35,5 +36,7 @@ A refusal by the store (an account in a lane, no saved login, a Keychain error) 
 words for the user. After a change the list goes out on `accounts` as `accounts.changed`; a
 sign-in's end as `accounts.add.ended`. Move All stops and resumes lane sessions too, so with any
 to move it needs `acting` on as well.
+
+`accounts.login` (app tier, needs Act on Sessions): starts a Claude Code session in the folder of the lane that holds `account` (the main login when no lane does) and queues `/login` as its first message, so the person signs in again there. `lane` is the lane's name or null. It never refreshes a token. The Accounts detail shows Log In for a paused or signed-out lane account; agents use `accounts.request` with action `login`.
 
 `lanes.restart_service` (app tier, needs Act on Sessions): stops the Claude Code background service of one lane, the one whose `CLAUDE_CONFIG_DIR` is that lane's folder, with `claude daemon stop --any`. If that cannot reach the service (it answers `EAUTH` because its `daemon/control.key` is gone), the daemon ends the supervisor named in the lane's `daemon.status.json`, only when `ps` shows the recorded start time. Claude Code makes a new key at the next start. It ends the lane's running sessions, so the app confirms first and an agent asks with `accounts.request` action `lane_restart_service`. `session.new` and `session.resume` on a lane answer `failed` with reason `daemon_auth`, the field `lane` (the lane's name) and the plain line "This lane's Claude Code background service lost its key. Restart it to start sessions here." when Claude Code answers `EAUTH`; on the main login the raw text stays.
