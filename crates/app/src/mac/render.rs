@@ -265,6 +265,10 @@ pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
                             );
                             cx.update(|cx| cx.quit()).ok();
                         }
+                        Err(message) if bench_seconds.is_some() => {
+                            eprintln!("bench: no picture: {message}");
+                            cx.update(|cx| cx.quit()).ok();
+                        }
                         Err(message) => {
                             eprintln!("render failed: {message}");
                             std::process::exit(1);
