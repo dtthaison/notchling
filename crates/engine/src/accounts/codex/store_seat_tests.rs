@@ -256,7 +256,7 @@ fn a_seat_is_not_switched_through_on_a_system_whose_processes_cannot_be_read() {
     assert!(!refused.is_busy());
     assert_eq!(
         refused.message(),
-        notchling_locale::delegate::codex_seat_unsupported()
+        crate::words::delegate::codex_seat_unsupported()
     );
     rig.store.sync(true);
     assert!(dir.join("auth.json").exists(), "nothing is swept");

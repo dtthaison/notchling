@@ -5,7 +5,7 @@ use crate::ask::DEADLINE_VARIABLE;
 use crate::catalog::Tool as CatalogTool;
 use crate::tools::codex::plan::TurnSpec;
 use crate::tools::codex::process::{Next, Stream, ToolSpawner};
-use notchling_locale::delegate as words;
+use crate::words::delegate as words;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};

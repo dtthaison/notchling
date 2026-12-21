@@ -119,8 +119,8 @@ pub fn claude_transcript(
 
 fn claude_title(account: Option<&str>) -> String {
     match account.filter(|a| !a.is_empty()) {
-        Some(account) => notchling_locale::chat::delegated_claude(account),
-        None => notchling_locale::chat::delegated_claude_bare().to_owned(),
+        Some(account) => crate::words::chat::delegated_claude(account),
+        None => crate::words::chat::delegated_claude_bare().to_owned(),
     }
 }
 

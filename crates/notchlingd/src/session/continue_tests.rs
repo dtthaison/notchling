@@ -194,6 +194,7 @@ fn it_is_refused_while_acting_is_off() {
 
 #[test]
 fn a_codex_session_hands_over_to_a_new_claude_session_with_the_handoff() {
+    ::notchling_agent::words::install();
     let r = rig("continue-handoff");
     r.dir
         .sessions

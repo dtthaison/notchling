@@ -102,6 +102,7 @@ fn quiet_once_seen(clock: Arc<FakeClock>, seen: Arc<Seen>) -> AcpFake {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_stalled_job_runs_once_more_on_another_account_and_names_both() {
+    crate::install_test_words();
     let clock = clock();
     let seen = Arc::new(Seen::default());
     let mut rig = rig(quiet_once_seen(clock.clone(), seen.clone()));
@@ -162,6 +163,7 @@ fn a_stalled_job_runs_once_more_on_another_account_and_names_both() {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_stalled_job_whose_processes_cant_all_be_stopped_is_not_retried() {
+    crate::install_test_words();
     let clock = clock();
     let fake = quiet_once(clock.clone());
     fake.without_group();
@@ -272,6 +274,7 @@ fn changes_once(rig: &mut Rig) -> Arc<AtomicUsize> {
 
 #[test]
 fn a_fix_round_that_goes_quiet_is_stopped_and_the_findings_are_kept() {
+    crate::install_test_words();
     let clock = clock();
     let mut rig = rig(AcpFake::new());
     rig.deps.codex = Arc::new(Queue {
@@ -393,6 +396,7 @@ fn seats_with_active_out(rig: &mut Rig) {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_job_on_another_accounts_seat_is_reviewed_but_not_fixed_on_the_active_account() {
+    crate::install_test_words();
     let clock = clock();
     let mut rig = rig(answers());
     seats_with_active_out(&mut rig);
@@ -479,6 +483,7 @@ impl Pool for BrokenSeats {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_stall_retry_whose_seat_cant_be_prepared_keeps_the_quiet_time_and_says_so() {
+    crate::install_test_words();
     let clock = clock();
     let mut rig = rig(quiet_once(clock.clone()));
     let dir = rig.root.join("quota");

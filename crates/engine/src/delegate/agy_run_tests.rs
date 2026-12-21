@@ -951,7 +951,7 @@ fn a_run_on_another_login_whose_process_cannot_be_noted_is_stopped() {
     let (outcome, _) = run_it(&rig, &options);
     assert_eq!(
         outcome.error.as_deref(),
-        Some(notchling_locale::delegate::agy_not_tracked())
+        Some(crate::words::delegate::agy_not_tracked())
     );
     assert!(rig.agy.spawned().remove(0).killed());
 }

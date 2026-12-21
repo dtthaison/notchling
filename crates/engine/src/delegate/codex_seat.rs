@@ -4,7 +4,7 @@ use super::super::outcome::Outcome;
 use super::super::{codex_run, continue_run};
 use crate::accounts::codex::store::delegate::request;
 use crate::tools::codex::list::find_rollout;
-use notchling_locale::delegate as words;
+use crate::words::delegate as words;
 use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
 use std::fs;
 use std::path::Path;

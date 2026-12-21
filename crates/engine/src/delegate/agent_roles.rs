@@ -2,7 +2,7 @@ use super::agent_target;
 #[path = "agent_roles_text.rs"]
 mod agent_roles_text;
 use crate::cost_profile::Role;
-use notchling_locale::delegate as words;
+use crate::words::delegate as words;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::io::Write;

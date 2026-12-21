@@ -59,27 +59,27 @@ impl ReviewNote {
     fn lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         if self.rounds > 0 {
-            lines.push(notchling_locale::delegate::review_rounds(
+            lines.push(crate::words::delegate::review_rounds(
                 &self.rounds.to_string(),
             ));
         }
         if !self.findings.trim().is_empty() {
             lines.push(match &self.by {
-                Some(by) => notchling_locale::delegate::review_findings_by(by),
-                None => notchling_locale::delegate::review_findings().to_string(),
+                Some(by) => crate::words::delegate::review_findings_by(by),
+                None => crate::words::delegate::review_findings().to_string(),
             });
             lines.push(self.findings.trim_end().to_string());
         }
         if self.exhausted {
-            lines.push(notchling_locale::delegate::review_exhausted(
+            lines.push(crate::words::delegate::review_exhausted(
                 &self.rounds.to_string(),
             ));
         }
         if let Some(model) = &self.escalated_to {
-            lines.push(notchling_locale::delegate::review_escalated(model));
+            lines.push(crate::words::delegate::review_escalated(model));
         }
         if self.needs_person {
-            lines.push(notchling_locale::delegate::review_needs_person().to_string());
+            lines.push(crate::words::delegate::review_needs_person().to_string());
         }
         lines
     }
@@ -217,9 +217,9 @@ pub fn render(o: &Outcome) -> String {
     lines.push(head);
     if let Some(account) = &o.retried_on {
         lines.push(if o.resumed {
-            notchling_locale::delegate::quota_resumed(account)
+            crate::words::delegate::quota_resumed(account)
         } else {
-            notchling_locale::delegate::quota_retried(account)
+            crate::words::delegate::quota_retried(account)
         });
     }
     if let Some(account) = &o.account {
@@ -232,17 +232,17 @@ pub fn render(o: &Outcome) -> String {
         lines.push(format!("Session: {s}"));
     }
     if let Some(base) = super::followup::line(o) {
-        lines.push(notchling_locale::delegate::followup(&format!(
+        lines.push(crate::words::delegate::followup(&format!(
             "{base} \"<text>\""
         )));
     }
     if o.wrapped_up {
-        lines.push(notchling_locale::delegate::wrapped_up().to_string());
+        lines.push(crate::words::delegate::wrapped_up().to_string());
     }
     if let Some(e) = &o.error {
         lines.push(format!("Error: {e}"));
         if let Some(code) = &o.code {
-            lines.push(notchling_locale::delegate::error_code(code));
+            lines.push(crate::words::delegate::error_code(code));
         }
     }
     if o.needs_checks {
@@ -250,21 +250,21 @@ pub fn render(o: &Outcome) -> String {
             lines.push(checks.clone());
         }
         if let Some(code) = &o.code {
-            lines.push(notchling_locale::delegate::error_code(code));
+            lines.push(crate::words::delegate::error_code(code));
         }
     }
     if !o.tried_accounts.is_empty() {
-        lines.push(notchling_locale::delegate::quota_tried(
+        lines.push(crate::words::delegate::quota_tried(
             &o.tried_accounts.join(", "),
         ));
     }
     if !o.attempt_accounts.is_empty() {
-        lines.push(notchling_locale::delegate::seat_attempts(
+        lines.push(crate::words::delegate::seat_attempts(
             &o.attempt_accounts.join(", "),
         ));
     }
     for why in &o.skipped_accounts {
-        lines.push(notchling_locale::delegate::seat_skipped(why));
+        lines.push(crate::words::delegate::seat_skipped(why));
     }
     lines.extend(o.warnings.iter().cloned());
     for (title, list) in [
@@ -286,7 +286,7 @@ pub fn render(o: &Outcome) -> String {
     }
     if o.needs_checks {
         lines.push(String::new());
-        lines.push(notchling_locale::delegate::needs_checks().to_string());
+        lines.push(crate::words::delegate::needs_checks().to_string());
     }
     lines.join("\n")
 }
@@ -465,7 +465,7 @@ mod tests {
     }
 
     fn follow_line(o: &Outcome) -> String {
-        notchling_locale::delegate::followup(&format!(
+        crate::words::delegate::followup(&format!(
             "{} \"<text>\"",
             crate::delegate::followup::line(o).unwrap()
         ))
@@ -537,7 +537,7 @@ mod tests {
         assert!(text.contains("Checks failed: unit failed: 2 failed\nCode: checks_failed"));
         assert!(text.ends_with(&format!(
             "\n\nDone.\n\n{}",
-            notchling_locale::delegate::needs_checks()
+            crate::words::delegate::needs_checks()
         )));
         let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
         assert_eq!(v["ok"], true);
@@ -557,21 +557,21 @@ mod tests {
         assert_eq!(o.error.as_deref(), Some("Checks failed: unit failed"));
         assert_eq!(o.exit_code(), 1);
         assert!(render(&o).contains(": failed in "));
-        assert!(!render(&o).contains(notchling_locale::delegate::needs_checks()));
+        assert!(!render(&o).contains(crate::words::delegate::needs_checks()));
         assert!(!to_json(&o).contains("needsChecks"));
     }
 
     #[test]
     fn a_wrapped_up_job_says_so_after_its_session() {
         let mut o = done();
-        assert!(!render(&o).contains(notchling_locale::delegate::wrapped_up()));
+        assert!(!render(&o).contains(crate::words::delegate::wrapped_up()));
         assert!(!to_json(&o).contains("wrappedUp"));
         o.wrapped_up = true;
         let text = render(&o);
         assert!(text.contains(&format!(
             "Session: s1\n{}\n{}\nGenerated:",
             follow_line(&o),
-            notchling_locale::delegate::wrapped_up()
+            crate::words::delegate::wrapped_up()
         )));
         let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
         assert_eq!(v["wrappedUp"], true);

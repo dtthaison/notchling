@@ -39,11 +39,11 @@ pub fn screen(ended: Option<Ended>, authors: &[String]) -> Option<Ended> {
                 .is_some_and(|by| authors.iter().any(|author| same_model(by, author))) =>
         {
             Some(Ended::Skipped(
-                notchling_locale::delegate::review_by_author().into(),
+                crate::words::delegate::review_by_author().into(),
             ))
         }
         Some(Ended::Approved(by)) if authors.iter().any(|author| same_model(by, author)) => Some(
-            Ended::Skipped(notchling_locale::delegate::review_by_author().into()),
+            Ended::Skipped(crate::words::delegate::review_by_author().into()),
         ),
         _ => ended,
     }
@@ -76,7 +76,7 @@ pub fn summary_with_findings(review: &Reviewed) -> String {
 pub fn fix_prompt(review: &Reviewed, round: u32, rounds: u32) -> String {
     format!(
         "{}\n\n{}",
-        notchling_locale::delegate::review_fix(&round.to_string(), &rounds.to_string()),
+        crate::words::delegate::review_fix(&round.to_string(), &rounds.to_string()),
         findings_of(review)
     )
 }
@@ -84,7 +84,7 @@ pub fn fix_prompt(review: &Reviewed, round: u32, rounds: u32) -> String {
 pub fn checks_fix_prompt(summary: &str, round: u32, rounds: u32) -> String {
     format!(
         "{}\n\n{}",
-        notchling_locale::delegate::checks_fix(&round.to_string(), &rounds.to_string()),
+        crate::words::delegate::checks_fix(&round.to_string(), &rounds.to_string()),
         cut(summary.trim())
     )
 }
@@ -92,7 +92,7 @@ pub fn checks_fix_prompt(summary: &str, round: u32, rounds: u32) -> String {
 pub fn escalate_prompt(model: &str, left: &str) -> String {
     format!(
         "{}\n\n{left}",
-        notchling_locale::delegate::review_escalate(model)
+        crate::words::delegate::review_escalate(model)
     )
 }
 

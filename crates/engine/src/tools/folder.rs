@@ -16,7 +16,7 @@ pub fn is_gone(folder: &str) -> bool {
 }
 
 pub fn gone(folder: &str) -> Option<String> {
-    is_gone(folder).then(|| notchling_locale::chat::folder_gone(folder))
+    is_gone(folder).then(|| crate::words::chat::folder_gone(folder))
 }
 
 pub fn gone_among<'a>(folders: impl IntoIterator<Item = &'a str>) -> HashSet<String> {
@@ -80,7 +80,7 @@ mod tests {
         assert!(!is_gone(""));
         assert_eq!(
             gone(missing),
-            Some(notchling_locale::chat::folder_gone(missing))
+            Some(crate::words::chat::folder_gone(missing))
         );
         assert_eq!(gone(dir.to_str().unwrap()), None);
         let _ = std::fs::remove_dir_all(&dir);

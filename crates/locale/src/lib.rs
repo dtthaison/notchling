@@ -12,7 +12,7 @@ pub mod testing;
 pub use choose::{
     active, apply, choose, start, Choice, Inputs, LOCALE_ENV, MARK_FALLBACK_ENV, PSEUDO,
 };
-pub use format::{format, lookup, shipped, Arg, Num, Text};
+pub use format::{format, format_key, lookup, shipped, Arg, Num, Text};
 pub use generated::words::*;
 
 #[cfg(test)]

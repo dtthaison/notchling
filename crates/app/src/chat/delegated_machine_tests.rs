@@ -95,6 +95,7 @@ fn removed_and_pending_machines_do_not_count_as_cluster_members() {
 
 #[test]
 fn a_claude_code_row_puts_the_machine_between_the_tool_and_the_account() {
+    notchling_agent::words::install();
     let mut remote = job(Tool::Claude, Some("m1"));
     remote.account = Some("me@work.test".into());
     let detail = detail_of(remote, &Machines::of(&cluster_of(&["mac", "m1"])));
@@ -106,6 +107,7 @@ fn a_claude_code_row_puts_the_machine_between_the_tool_and_the_account() {
 
 #[test]
 fn a_claude_code_row_without_a_machine_keeps_its_title() {
+    notchling_agent::words::install();
     let mut local = job(Tool::Claude, None);
     local.account = Some("me@work.test".into());
     let detail = detail_of(local, &Machines::of(&cluster_of(&["mac"])));

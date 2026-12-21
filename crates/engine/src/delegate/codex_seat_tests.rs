@@ -105,7 +105,7 @@ fn turns_that_stayed_in_the_private_home_are_told_apart_and_said() {
 
     let mut out = Outcome::new(Tool::Codex);
     out.warnings
-        .push(notchling_locale::delegate::codex_session_not_copied().into());
+        .push(crate::words::delegate::codex_session_not_copied().into());
     let back = from_json(&to_json(&out)).unwrap();
     assert_eq!(back.warnings, out.warnings);
     assert!(render(&back).contains(&out.warnings[0]));

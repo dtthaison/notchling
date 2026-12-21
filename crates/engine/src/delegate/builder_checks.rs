@@ -139,13 +139,13 @@ pub fn starts_with_words(line: &str, prefix: &str) -> bool {
 }
 
 pub fn note(fast: &[String]) -> String {
-    let rules = notchling_locale::delegate::builder_command_rules();
+    let rules = crate::words::delegate::builder_command_rules();
     if fast.is_empty() {
         return rules.to_string();
     }
     format!(
         "{} {rules}",
-        notchling_locale::delegate::builder_run_checks(&fast.join("; "))
+        crate::words::delegate::builder_run_checks(&fast.join("; "))
     )
 }
 

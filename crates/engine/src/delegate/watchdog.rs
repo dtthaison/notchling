@@ -298,7 +298,7 @@ pub fn watched(deps: &Deps, dog: &Arc<Watchdog>, tick: Duration) -> (Deps, Guard
 
 pub fn mark(outcome: &mut Outcome, quiet: Duration) {
     let minutes = quiet.as_secs() / 60;
-    outcome.error = Some(notchling_locale::delegate::stalled(&minutes.to_string()));
+    outcome.error = Some(crate::words::delegate::stalled(&minutes.to_string()));
     outcome.code = Some(STALLED.into());
     outcome.timed_out = false;
     outcome.wrapped_up = false;

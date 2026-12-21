@@ -232,6 +232,10 @@ pub fn lookup(key: &str) -> Option<Text> {
     .then_some(text)
 }
 
+pub fn format_key(key: &str, args: &[Arg<'_>]) -> Option<String> {
+    CATALOG.find(key).map(|text| format(text, args))
+}
+
 pub fn shipped() -> Vec<&'static str> {
     CATALOG.languages.to_vec()
 }

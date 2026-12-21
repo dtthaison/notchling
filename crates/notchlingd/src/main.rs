@@ -1,6 +1,7 @@
 use notchling_notchlingd::cli;
 
 fn main() {
+    notchling_agent::words::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == [notchling_work::bots::channels::telegram::CHILD] {
         notchling_notchlingd::bots_broker::channel::serve();

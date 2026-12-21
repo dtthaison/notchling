@@ -233,6 +233,7 @@ fn json_of(ran: &Ran) -> Value {
 
 #[test]
 fn a_job_quiet_for_the_stall_time_is_stopped_and_ends_stalled() {
+    crate::install_test_words();
     let clock = clock();
     let mut rig = rig(AcpFake::new());
     codex(
