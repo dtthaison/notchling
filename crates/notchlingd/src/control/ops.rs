@@ -381,6 +381,12 @@ impl ActingOps {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn refused_at(&self, folder: &str) -> Option<Instant> {
+        let real = std::fs::canonicalize(folder).ok()?;
+        self.refusals().get(&real).copied()
+    }
+
     fn refusals(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<PathBuf, Instant>> {
         self.refused.lock().unwrap_or_else(|e| e.into_inner())
     }

@@ -182,7 +182,7 @@ fn a_wake_refused_for_trust_waits_for_the_trust_and_is_not_retried_on_the_backof
     let reason = "Workspace not trusted. Run `claude` in /w/app once and accept the trust prompt, then retry.";
     assert_eq!(
         after(
-            &TryEnd::Failed(Failure::Wake(reason.into())),
+            &TryEnd::Failed(Failure::Untrusted(reason.into())),
             NONE,
             4,
             9_000
@@ -193,12 +193,7 @@ fn a_wake_refused_for_trust_waits_for_the_trust_and_is_not_retried_on_the_backof
         }
     );
     assert_eq!(
-        after(
-            &TryEnd::Failed(Failure::Wake("open in another terminal".into())),
-            NONE,
-            1,
-            0
-        ),
+        after(&TryEnd::Failed(Failure::Wake(reason.into())), NONE, 1, 0),
         After::Wait {
             why: Why::Retry,
             next_ms: Some(backoff_ms(1))

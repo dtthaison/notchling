@@ -2,7 +2,7 @@ use crate::acting_ops_tests::{app, PROMPT};
 use crate::op_group::OpGroup;
 use crate::outbox_courier::JobFiles;
 use crate::outbox_testkit::{rig_with, Options, Rig, IDLE, T0};
-use notchling_engine::outbox::{State, Why};
+use notchling_engine::outbox::{State, Why, DONE_STOPS_AFTER_TRIES};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -163,4 +163,92 @@ fn another_wake_reason_is_still_retried_on_the_backoff() {
     p.pass(r.at(T0));
     assert_eq!(listed(&r, &row.id)["why"], "wake");
     assert_eq!(listed(&r, &row.id).get("folder"), None);
+}
+
+#[test]
+fn the_trust_window_is_not_extended_while_the_row_waits() {
+    let r = rig_with(Options {
+        screen: REFUSED,
+        ..Options::default()
+    });
+    let (_keep, cwd, _dir) = folder(&r, "window");
+    r.send("job-idle", "hi");
+    let mut p = r.postmen.postman(IDLE);
+    p.pass(r.at(T0));
+    let first = r.acting.refused_at(&cwd).expect("the refusal is recorded");
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    for later in [6_000, 12_000, 18_000] {
+        p.pass(r.at(T0 + later));
+    }
+    assert_eq!(r.acting.refused_at(&cwd), Some(first));
+}
+
+#[test]
+fn a_not_trusted_text_for_a_folder_that_is_trusted_is_only_a_wake_retry() {
+    let r = rig_with(Options {
+        screen: REFUSED,
+        ..Options::default()
+    });
+    let (_keep, cwd, dir) = folder(&r, "trusted");
+    trust_in(&dir, &cwd);
+    let row = r.send("job-idle", "hi");
+    let mut p = r.postmen.postman(IDLE);
+    p.pass(r.at(T0));
+    let wire = listed(&r, &row.id);
+    assert_eq!(wire["why"], "wake");
+    assert_eq!(wire.get("folder"), None);
+    assert_eq!(
+        r.acting.refused_at(&cwd),
+        None,
+        "no window for a trusted folder"
+    );
+}
+
+#[test]
+fn a_refusal_on_the_last_counted_try_still_waits_for_the_trust() {
+    let r = rig_with(Options::default());
+    let (_keep, _cwd, _dir) = folder(&r, "last");
+    r.launched.refuses.store(true, Ordering::SeqCst);
+    r.files.set_state(IDLE, "done");
+    let row = r.send("job-idle", "hi");
+    let mut p = r.postmen.postman(IDLE);
+    let mut at = T0;
+    for _ in 1..DONE_STOPS_AFTER_TRIES {
+        p.pass(r.at(at));
+        at = r.row(&row.id).unwrap().next_ms.unwrap();
+    }
+    *r.launched.says.lock().unwrap() = REASON.to_string();
+    p.pass(r.at(at));
+    for later in [5_000, 10_000, 15_000, 600_000] {
+        p.pass(r.at(at + later));
+        assert_eq!(r.row(&row.id).unwrap().state, State::Waiting, "{later}ms");
+        assert_eq!(listed(&r, &row.id)["why"], "untrusted", "{later}ms");
+    }
+}
+
+#[test]
+fn leaving_the_wait_clears_the_note_and_the_folder() {
+    let r = rig_with(Options::default());
+    let row = r.send("job-idle", "hi");
+    r.ops
+        .set_note(&row.id, Some("Workspace not trusted".into()));
+    r.ops.set_shown(&row.id, Some(Why::Untrusted));
+    r.ops.set_folder(&row.id, Some("/w/app".into()));
+    r.ops.publish_changed(&row);
+    assert_eq!(r.ops.note(&row.id), None);
+    assert_eq!(r.ops.shown(&row.id), None);
+    assert_eq!(r.ops.folder(&row.id), None);
+}
+
+#[test]
+fn a_removed_or_joined_row_forgets_its_folder() {
+    let r = rig_with(Options::default());
+    for why in ["removed", "joined"] {
+        r.ops.set_folder("m1", Some("/w/app".into()));
+        match why {
+            "joined" => r.ops.publish_joined("m1", IDLE, "m2"),
+            _ => r.ops.publish_removed("m1", IDLE, why),
+        }
+        assert_eq!(r.ops.folder("m1"), None, "{why}");
+    }
 }

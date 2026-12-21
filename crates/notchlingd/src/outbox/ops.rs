@@ -442,12 +442,12 @@ impl OutboxOps {
     }
 
     pub fn publish_changed(&self, row: &Row) {
-        if !keeps_note(row) && self.shown(&row.id) != Some(Why::Untrusted) {
-            self.set_note(&row.id, None);
-        }
         if row.state != State::Waiting {
             self.set_shown(&row.id, None);
             self.set_folder(&row.id, None);
+        }
+        if !keeps_note(row) && self.shown(&row.id) != Some(Why::Untrusted) {
+            self.set_note(&row.id, None);
         }
         let position = self
             .store
@@ -473,6 +473,7 @@ impl OutboxOps {
         self.settle.removed(id, "joined");
         self.set_note(id, None);
         self.set_shown(id, None);
+        self.set_folder(id, None);
         let forget = lock(&self.forget).clone();
         if let Some(forget) = forget {
             forget(id);
@@ -493,6 +494,7 @@ impl OutboxOps {
         self.settle.removed(id, why);
         self.set_note(id, None);
         self.set_shown(id, None);
+        self.set_folder(id, None);
         let forget = lock(&self.forget).clone();
         if let Some(forget) = forget {
             forget(id);

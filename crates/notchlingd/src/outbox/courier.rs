@@ -4,7 +4,7 @@ use crate::outbox_postman::Couriers;
 use crate::outbox_rows::reply_via;
 use crate::outbox_verify::SafeModes;
 use crate::turn_gate::{Guarded, Stopping};
-use notchling_engine::control::run::is_untrusted;
+use notchling_engine::control::run::{is_untrusted, ControlError};
 use notchling_engine::outbox::{
     typed_command, AnswerWatch, Facts, Job, Kind, Row, Seen, Tried, TryEnd, Why, ANSWER_GRACE_MS,
     DIALOG_RECHECK_MS, GONE_AFTER_MS, SLOW_READ_MS,
@@ -350,26 +350,38 @@ impl ClaudeCourier {
         }
     }
 
-    fn remember_refusal(&self, row: &Row, agent: &Agent, failure: &Failure) {
-        let Failure::Wake(why) = failure else {
-            return;
-        };
-        if !is_untrusted(why) {
-            return;
+    fn refused(&self, row: &Row, agent: &Agent, why: String) -> Failure {
+        let confirmed = self
+            .acting
+            .needs_trust(&agent.cwd, agent.config_dir.as_deref());
+        let mut memos = lock(&self.memos);
+        let memo = memos.entry(row.session.clone()).or_default();
+        if !confirmed {
+            memo.untrusted = None;
+            return Failure::Wake(why);
         }
+        memo.untrusted = Some(agent.cwd.clone());
+        drop(memos);
         self.acting.refuse_trust(&agent.cwd);
-        lock(&self.memos)
-            .entry(row.session.clone())
-            .or_default()
-            .untrusted = Some(agent.cwd.clone());
+        Failure::Untrusted(why)
     }
 
-    pub fn resume(&self, row: &Row) -> Result<(), ApiError> {
+    fn forget_refusal(&self, row: &Row) {
+        if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
+            memo.untrusted = None;
+        }
+    }
+
+    fn respawn(&self, row: &Row) -> Result<(), ControlError> {
         self.acting
             .respawn_if(&row.session, || {
                 self.files.ended(&row.session) == Ended::Done
             })
             .map(|_| ())
+    }
+
+    pub fn resume(&self, row: &Row) -> Result<(), ApiError> {
+        self.respawn(row)
             .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()))
     }
 
@@ -548,7 +560,7 @@ impl ClaudeCourier {
                 None
             }
             Failure::Pty(_) => None,
-            Failure::Wake(reason) => Some(reason.clone()),
+            Failure::Wake(reason) | Failure::Untrusted(reason) => Some(reason.clone()),
             other => Some(other.to_string()),
         }
     }
@@ -655,23 +667,35 @@ impl Courier for ClaudeCourier {
             self.close(&row.session);
         }
         if ended {
-            if let Err(e) = self.resume(row) {
-                let why = if is_untrusted(&e.message) {
-                    e.message
-                } else {
-                    notchling_locale::chat::outbox_ended_unresumable().to_string()
+            if let Err(e) = self.respawn(row) {
+                let (why, failure) = match e {
+                    ControlError::Untrusted(why) | ControlError::Failed(why)
+                        if is_untrusted(&why) =>
+                    {
+                        (why.clone(), self.refused(row, &agent, why))
+                    }
+                    _ => {
+                        let why = notchling_locale::chat::outbox_ended_unresumable().to_string();
+                        self.forget_refusal(row);
+                        (why.clone(), Failure::Wake(why))
+                    }
                 };
-                let failure = Failure::Wake(why.clone());
-                self.remember_refusal(row, &agent, &failure);
                 self.note(row, &agent, Some(why_of(&failure)));
                 return (TryEnd::Failed(failure), NOTHING, Some(why));
             }
         }
-        let out = self.try_once(row, &agent, guarded);
-        if let TryEnd::Failed(failure) = &out.0 {
-            self.remember_refusal(row, &agent, failure);
-        }
-        out
+        let (end, tried, note) = self.try_once(row, &agent, guarded);
+        let end = match end {
+            TryEnd::Failed(Failure::Wake(why)) if is_untrusted(&why) => {
+                TryEnd::Failed(self.refused(row, &agent, why))
+            }
+            TryEnd::Failed(failure) => {
+                self.forget_refusal(row);
+                TryEnd::Failed(failure)
+            }
+            other => other,
+        };
+        (end, tried, note)
     }
 
     fn stop(&self) {
@@ -716,7 +740,6 @@ impl Courier for ClaudeCourier {
             .row(&row.session)
             .and_then(|agent| agent.config_dir);
         if self.acting.needs_trust(&folder, config_dir.as_deref()) {
-            self.acting.refuse_trust(&folder);
             return Some(folder);
         }
         lock(&self.memos)
