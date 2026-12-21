@@ -191,7 +191,8 @@ fn an_unknown_autonomy_level_is_refused() {
 fn the_command_parses_to_the_project_command() {
     assert_eq!(
         crate::cli::parse(["project".to_string(), "list".to_string()]),
-        Ok(crate::cli::Command::Project {
+        Ok(crate::cli::Command::Run {
+            name: "project",
             args: vec!["list".to_string()]
         })
     );

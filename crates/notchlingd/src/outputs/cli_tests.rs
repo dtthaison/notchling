@@ -155,11 +155,15 @@ fn the_work_commands_map_to_their_ops() {
 fn the_commands_parse_to_their_variants() {
     assert_eq!(
         crate::cli::parse(["outputs".to_string()]),
-        Ok(crate::cli::Command::Outputs { args: vec![] })
+        Ok(crate::cli::Command::Run {
+            name: "outputs",
+            args: vec![]
+        })
     );
     assert_eq!(
         crate::cli::parse(["output".to_string(), "o-1".to_string()]),
-        Ok(crate::cli::Command::Output {
+        Ok(crate::cli::Command::Run {
+            name: "output",
             args: vec!["o-1".to_string()]
         })
     );

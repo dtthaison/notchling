@@ -492,7 +492,8 @@ fn check_updates_has_a_row_that_waits_and_forwards_to_the_setting() {
     assert_eq!(row.exits, ACT_EXITS);
     assert_eq!(
         parse(["check-updates".to_string(), "on".to_string()]),
-        Ok(Command::CheckUpdates {
+        Ok(Command::Run {
+            name: "check-updates",
             args: vec!["on".to_string()]
         })
     );

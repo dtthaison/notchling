@@ -52,140 +52,12 @@ pub enum Command {
     Providers {
         json: bool,
     },
-    Agent {
-        args: Vec<String>,
-    },
-    Delegate {
-        args: Vec<String>,
-    },
-    DelegateModels {
-        args: Vec<String>,
-    },
-    Models {
-        args: Vec<String>,
-    },
-    WhatsNew {
-        args: Vec<String>,
-    },
-    Diagnostics(Vec<String>),
-    Perf(Vec<String>),
-    Disk {
-        args: Vec<String>,
-    },
-    Cost {
-        args: Vec<String>,
-    },
-    Secrets {
-        args: Vec<String>,
-    },
-    Secret {
-        args: Vec<String>,
-    },
-    SecretRequest {
-        args: Vec<String>,
-    },
-    Switch {
-        args: Vec<String>,
-    },
-    Settings {
-        args: Vec<String>,
-    },
-    Cluster {
-        args: Vec<String>,
-    },
-    Lanes {
-        args: Vec<String>,
-    },
-    Machines {
-        args: Vec<String>,
-    },
-    Bot {
-        args: Vec<String>,
-    },
-    Work {
-        args: Vec<String>,
-    },
-    Project {
-        args: Vec<String>,
-    },
-    Github {
-        args: Vec<String>,
-    },
-    Checks {
-        args: Vec<String>,
-    },
-    File {
-        args: Vec<String>,
-    },
-    Delivery {
-        args: Vec<String>,
-    },
-    Release {
-        args: Vec<String>,
-    },
-    Outputs {
-        args: Vec<String>,
-    },
-    Output {
-        args: Vec<String>,
-    },
-    Network {
-        args: Vec<String>,
-    },
-    Install {
-        args: Vec<String>,
-    },
-    CheckUpdates {
-        args: Vec<String>,
-    },
-    Update {
-        args: Vec<String>,
-    },
-    Session {
-        args: Vec<String>,
-    },
-    Dispatch {
-        args: Vec<String>,
-    },
-    Jobs {
-        args: Vec<String>,
-    },
-    Job {
-        args: Vec<String>,
-    },
-    Ask {
-        args: Vec<String>,
-    },
-    Asks {
-        args: Vec<String>,
-    },
-    Answer {
-        args: Vec<String>,
-    },
-    Consent {
-        args: Vec<String>,
-    },
-    Consents {
+    Run {
+        name: &'static str,
         args: Vec<String>,
     },
     Read {
         name: String,
-        args: Vec<String>,
-    },
-    Watch {
-        args: Vec<String>,
-    },
-    Mine {
-        read: crate::mine_cli::Read,
-        args: Vec<String>,
-    },
-    Shells {
-        args: Vec<String>,
-    },
-    ClaudeMcp {
-        args: Vec<String>,
-    },
-    Chat {
         args: Vec<String>,
     },
     Version,
@@ -196,6 +68,52 @@ pub enum Command {
         json: bool,
         socket: Option<PathBuf>,
     },
+}
+
+pub type RunFn = fn(&[String]) -> i32;
+
+pub struct Run {
+    pub name: &'static str,
+    pub run: RunFn,
+}
+
+const fn run(name: &'static str, run: RunFn) -> Run {
+    Run { name, run }
+}
+
+macro_rules! areas {
+    ($($area:ident),* $(,)?) => {
+        $(mod $area;)*
+        const AREAS: &[&[Run]] = &[$($area::RUNS),*];
+        #[cfg(test)]
+        const AREA_NAMES: &[&str] = &[$(stringify!($area)),*];
+    };
+}
+
+areas! {
+    accounts,
+    agent,
+    bots,
+    checks,
+    cluster,
+    delivery,
+    github,
+    inbox,
+    jobs,
+    machines,
+    sessions,
+    settings,
+    setup,
+    system,
+    vault,
+}
+
+fn find(name: &str) -> Option<&'static Run> {
+    AREAS.iter().flat_map(|a| a.iter()).find(|r| r.name == name)
+}
+
+pub fn run_named(name: &str, args: &[String]) -> i32 {
+    find(name).map_or(2, |found| (found.run)(args))
 }
 
 pub fn version_line() -> String {
@@ -300,238 +218,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         }
         _ => {}
     }
-    match first.as_str() {
-        "agent" => {
-            return Ok(Command::Agent {
-                args: args.collect(),
-            })
-        }
-        "delegate" => {
-            return Ok(Command::Delegate {
-                args: args.collect(),
-            })
-        }
-        "delegate-models" => {
-            return Ok(Command::DelegateModels {
-                args: args.collect(),
-            })
-        }
-        "models" => {
-            return Ok(Command::Models {
-                args: args.collect(),
-            })
-        }
-        "whats-new" => {
-            return Ok(Command::WhatsNew {
-                args: args.collect(),
-            })
-        }
-        "diagnostics" => return Ok(Command::Diagnostics(args.collect())),
-        "perf" => return Ok(Command::Perf(args.collect())),
-        "disk" => {
-            return Ok(Command::Disk {
-                args: args.collect(),
-            })
-        }
-        "cost" => {
-            return Ok(Command::Cost {
-                args: args.collect(),
-            })
-        }
-        "secrets" => {
-            return Ok(Command::Secrets {
-                args: args.collect(),
-            })
-        }
-        "secret" => {
-            return Ok(Command::Secret {
-                args: args.collect(),
-            })
-        }
-        "secret-request" => {
-            return Ok(Command::SecretRequest {
-                args: args.collect(),
-            })
-        }
-        "switch" => {
-            return Ok(Command::Switch {
-                args: args.collect(),
-            })
-        }
-        "settings" => {
-            return Ok(Command::Settings {
-                args: args.collect(),
-            })
-        }
-        "cluster" => {
-            return Ok(Command::Cluster {
-                args: args.collect(),
-            })
-        }
-        "machines" => {
-            return Ok(Command::Machines {
-                args: args.collect(),
-            })
-        }
-        "bot" => {
-            return Ok(Command::Bot {
-                args: args.collect(),
-            })
-        }
-        "work" => {
-            return Ok(Command::Work {
-                args: args.collect(),
-            })
-        }
-        "project" => {
-            return Ok(Command::Project {
-                args: args.collect(),
-            })
-        }
-        "github" => {
-            return Ok(Command::Github {
-                args: args.collect(),
-            })
-        }
-        "checks" => {
-            return Ok(Command::Checks {
-                args: args.collect(),
-            })
-        }
-        "file" => {
-            return Ok(Command::File {
-                args: args.collect(),
-            })
-        }
-        "delivery" => {
-            return Ok(Command::Delivery {
-                args: args.collect(),
-            })
-        }
-        "release" => {
-            return Ok(Command::Release {
-                args: args.collect(),
-            })
-        }
-        "outputs" => {
-            return Ok(Command::Outputs {
-                args: args.collect(),
-            })
-        }
-        "output" => {
-            return Ok(Command::Output {
-                args: args.collect(),
-            })
-        }
-        "network" => {
-            return Ok(Command::Network {
-                args: args.collect(),
-            })
-        }
-        "install" => {
-            return Ok(Command::Install {
-                args: args.collect(),
-            })
-        }
-        "check-updates" => {
-            return Ok(Command::CheckUpdates {
-                args: args.collect(),
-            })
-        }
-        "update" => {
-            return Ok(Command::Update {
-                args: args.collect(),
-            })
-        }
-        "lanes" => {
-            return Ok(Command::Lanes {
-                args: args.collect(),
-            })
-        }
-        "session" => {
-            return Ok(Command::Session {
-                args: args.collect(),
-            })
-        }
-        "dispatch" => {
-            return Ok(Command::Dispatch {
-                args: args.collect(),
-            })
-        }
-        "jobs" => {
-            return Ok(Command::Jobs {
-                args: args.collect(),
-            })
-        }
-        "job" => {
-            return Ok(Command::Job {
-                args: args.collect(),
-            })
-        }
-        "ask" => {
-            return Ok(Command::Ask {
-                args: args.collect(),
-            })
-        }
-        "asks" => {
-            return Ok(Command::Asks {
-                args: args.collect(),
-            })
-        }
-        "answer" => {
-            return Ok(Command::Answer {
-                args: args.collect(),
-            })
-        }
-        "consent" => {
-            return Ok(Command::Consent {
-                args: args.collect(),
-            })
-        }
-        "consents" => {
-            return Ok(Command::Consents {
-                args: args.collect(),
-            })
-        }
-        name if crate::reads_cli::NAMES.contains(&name) => {
-            return Ok(Command::Read {
-                name: name.to_string(),
-                args: args.collect(),
-            })
-        }
-        "watch" => {
-            return Ok(Command::Watch {
-                args: args.collect(),
-            })
-        }
-        "outbox" | "receipts" | "activity" | "prompts" => {
-            let read = match first.as_str() {
-                "outbox" => crate::mine_cli::Read::Outbox,
-                "receipts" => crate::mine_cli::Read::Receipts,
-                "activity" => crate::mine_cli::Read::Activity,
-                _ => crate::mine_cli::Read::Prompts,
-            };
-            return Ok(Command::Mine {
-                read,
-                args: args.collect(),
-            });
-        }
-        "shells" => {
-            return Ok(Command::Shells {
-                args: args.collect(),
-            })
-        }
-        "mcp" => {
-            return Ok(Command::ClaudeMcp {
-                args: args.collect(),
-            })
-        }
-        "chat" => {
-            return Ok(Command::Chat {
-                args: args.collect(),
-            })
-        }
-        _ => {}
+    if let Some(found) = find(&first) {
+        return Ok(Command::Run {
+            name: found.name,
+            args: args.collect(),
+        });
+    }
+    if crate::reads_cli::NAMES.contains(&first.as_str()) {
+        return Ok(Command::Read {
+            name: first,
+            args: args.collect(),
+        });
     }
     let action = if first == "service" {
         Some(match args.next().as_deref() {
@@ -812,3 +509,7 @@ mod tests {
 #[cfg(test)]
 #[path = "cli_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "cli_area_tests.rs"]
+mod area_tests;

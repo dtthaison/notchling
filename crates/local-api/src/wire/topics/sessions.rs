@@ -1,0 +1,15 @@
+pub const SESSIONS: &str = "sessions";
+pub const SESSIONS_CHANGED: &str = "sessions.changed";
+pub const SESSIONS_REMOTE_SHELL: &str = "sessions.remote.shell";
+pub const SESSIONS_REMOTE_CODEX: &str = "sessions.remote.codex";
+pub const CHECKS_GATE: &str = "checks.gate";
+pub const PROMPTS: &str = "prompts";
+pub const PROMPT_PENDING: &str = "prompt.pending";
+pub const PROMPT_RESOLVED: &str = "prompt.resolved";
+pub const TOOLS: &str = "tools";
+pub const CATALOG_CHANGED: &str = "catalog.changed";
+pub const CODEX_TURN: &str = "codex.turn";
+pub const SESSION_CHANGED: &str = "session.changed";
+pub const SESSION_HELD: &str = "session.held";
+pub const AGY_PERMISSION_PENDING: &str = "agy.permission.pending";
+pub const AGY_PERMISSION_RESOLVED: &str = "agy.permission.resolved";
