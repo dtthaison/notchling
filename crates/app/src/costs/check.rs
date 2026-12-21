@@ -66,8 +66,8 @@ impl Drift {
             Drift::Edited | Drift::ChangedByTool | Drift::Returned => {
                 &[Resolve::Keep, Resolve::Restore]
             }
-            Drift::Missing | Drift::Outdated => &[Resolve::Restore],
-            Drift::InStep | Drift::Skipped | Drift::Yours => &[],
+            Drift::Missing | Drift::Outdated | Drift::Yours => &[Resolve::Restore],
+            Drift::InStep | Drift::Skipped => &[],
         }
     }
 }

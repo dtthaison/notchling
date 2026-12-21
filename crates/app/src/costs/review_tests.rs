@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::check::{CheckModel, Dot, Drift};
+use super::check::{CheckModel, Dot, Drift, Resolve};
 use super::profile::Profile;
 use super::renders::{check, plan_reply, profile_reply, setup, versions_reply, Shown, HOME};
 use super::setup::{why_text, Plan, Stage};
@@ -104,7 +104,7 @@ fn what_the_person_took_over_reads_as_yours_not_managed() {
     let pstack = m.rows.iter().find(|r| r.id == "claude.pstack").unwrap();
     assert_eq!(pstack.state, Drift::Yours);
     assert_eq!(Drift::Yours.dot(), Dot::Muted);
-    assert!(Drift::Yours.resolutions().is_empty());
+    assert_eq!(Drift::Yours.resolutions(), [Resolve::Restore]);
     assert_eq!(m.drifted(), 4);
 }
 

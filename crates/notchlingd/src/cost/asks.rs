@@ -11,7 +11,7 @@ use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Map, Value};
 use std::sync::{Arc, Weak};
 
-const USAGE: &str = "cost.request takes {\"action\": \"apply\"|\"undo\"|\"profile\", \"args\": {...}, \"reason\": text?, \"expiresInMs\": number?, \"key\": text?, \"dryRun\": bool?}";
+const USAGE: &str = "cost.request takes {\"action\": \"apply\"|\"undo\"|\"profile\"|\"restore\", \"args\": {...} (restore takes {\"part\": \"rule\" or a file id}), \"reason\": text?, \"expiresInMs\": number?, \"key\": text?, \"dryRun\": bool?}";
 const NOTHING: &str = "There is nothing to change.";
 const PROFILE_KEYS: [&str; 5] = ["preset", "tools", "picks", "habits", "reset"];
 
@@ -83,6 +83,7 @@ impl CostAsks {
             "apply" => self.apply_card(caller, args, inner),
             "undo" => self.undo_card(caller, args, inner),
             "profile" => self.profile_card(caller, args, inner),
+            "restore" => self.restore_card(caller, args, inner),
             _ => Err(bad(USAGE)),
         }
     }
@@ -139,6 +140,31 @@ impl CostAsks {
             json!({"tool": key}),
             facts,
             parts,
+        )
+    }
+
+    fn restore_card(&self, caller: &Caller, args: &Value, inner: Value) -> Result<Value, ApiError> {
+        only_keys(&inner, &["part"])?;
+        self.gate()?;
+        let id = CostProfileOps::restore_id(&inner)?;
+        let part = self.cost.restore_part(&id)?;
+        let file = part["path"]
+            .as_str()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let facts = json!([fact("consent-cost-restore", json!({"file": file}))]);
+        self.ask(
+            caller,
+            args,
+            "restore",
+            &inner,
+            format!("restore:{id}"),
+            ops::COST_SETUP_CHECK,
+            json!({"resolve": {"id": id, "choice": "restore"}}),
+            facts,
+            vec![part],
         )
     }
 
@@ -206,6 +232,7 @@ impl Cited for CostAsks {
         [
             ops::COST_SETUP_APPLY,
             ops::COST_SETUP_UNDO,
+            ops::COST_SETUP_CHECK,
             ops::COST_PROFILE_SET,
         ]
         .contains(&op)
@@ -235,7 +262,27 @@ impl Cited for CostAsks {
                 self.consent.withdraw_use(&taken.row);
                 return Err(forbidden(INSTALL_OFF, "switch_off"));
             }
-            given.insert("parts".into(), Value::Object(taken.only.clone()));
+            if op == ops::COST_SETUP_CHECK {
+                let id = given["resolve"]["id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                let id = id.as_str();
+                let Some(before) = taken.only.get(id) else {
+                    self.consent.withdraw_use(&taken.row);
+                    return Err(forbidden(
+                        "That part was not allowed on the card.",
+                        "needs_consent",
+                    ));
+                };
+                given.insert("expect".into(), before.clone());
+                given.insert(
+                    EXPECT_AFTER.into(),
+                    json!({id: taken.after.get(id).cloned().unwrap_or(Value::Null)}),
+                );
+            } else {
+                given.insert("parts".into(), Value::Object(taken.only.clone()));
+            }
             if op == ops::COST_SETUP_APPLY {
                 given.insert(EXPECT_AFTER.into(), Value::Object(taken.after.clone()));
             }

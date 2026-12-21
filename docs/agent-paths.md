@@ -130,7 +130,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling install plan [--what <a,b>] [--json] [--socket <path>]` | `install.plan` (agent) | none | 0 1 2 3 4 |
 | `notchling install request [--part <id>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `install.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling cost profile status [--json] [--socket <path>]` | `cost.profile.get` (agent) | none | 0 1 2 3 4 |
-| `notchling cost profile set|setup|undo [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cost.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling cost profile set|setup|restore <part>|undo <tool> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cost.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling versions update <tool> [--to <version>] [--worker <machine>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `versions.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling check-updates [on|off] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | none | by_key_class | 0 1 2 3 4 5 6 7 124 |
 | `notchling update status [--json]` | `update.status` (agent) | none | 0 1 2 3 4 |

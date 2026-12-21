@@ -6253,7 +6253,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Secrets Review"),
             Body::Plain("Spec Check"),
             Body::Plain("edited outside Notchling: Settings > Models & Costs offers Update or Keep"),
-            Body::Plain("edited outside Notchling and kept as you left it"),
+            Body::Plain("edited outside Notchling and kept as you left it: run `notchling cost profile restore rule` or press Update in Settings > Models & Costs"),
             Body::Parts(&[Part::Lit("The rule file "), Part::Str(0), Part::Lit(" is "), Part::Str(1), Part::Lit(".")]),
             Body::Parts(&[Part::Lit("The rule file is "), Part::Str(0), Part::Lit(".")]),
             Body::Plain("not set up yet"),

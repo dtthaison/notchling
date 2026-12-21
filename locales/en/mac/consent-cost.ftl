@@ -13,6 +13,8 @@ consent-cost-undo = { $count ->
     [one] Put back { $count } file the Cost Profile changed for { $tool }
    *[other] Put back { $count } files the Cost Profile changed for { $tool }
 }
+# What a request does: rewrite one file the Cost Profile wrote from the current profile, keeping the user's own lines. $file is the file's name.
+consent-cost-restore = Update { $file } from the Cost Profile, keeping your own lines
 # What a request does: change fields of the Cost Profile. $count is how many fields are listed below.
 consent-cost-profile = { $count ->
     [one] Change { $count } field of the Cost Profile

@@ -2356,7 +2356,7 @@ settings-rule-file-out-of-date = out of date: run `notchling cost profile setup`
 settings-rule-file-edited = edited outside Notchling: Settings > Models & Costs offers Update or Keep
 
 # Says the cost rule file was changed outside Notchling and the user kept it. Ends the sentence "The rule file ... is ...".
-settings-rule-file-kept = edited outside Notchling and kept as you left it
+settings-rule-file-kept = edited outside Notchling and kept as you left it: run `notchling cost profile restore rule` or press Update in Settings > Models & Costs
 
 # Says the cost rule file does not exist yet. Ends the sentence "The rule file ... is ...".
 settings-rule-file-not-installed = not set up yet
