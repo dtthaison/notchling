@@ -1,9 +1,7 @@
-use super::gate::{GateBook, Outcome, ProjectGate};
-use super::runner::RunResult;
 use super::turn_end::TurnTool;
 use crate::contract::Tool;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 pub const METHOD: &str = "_notchling/gate";
 pub const META: &str = "turnGate";
@@ -93,22 +91,6 @@ impl GateTool {
             GateTool::Codex | GateTool::Antigravity => GateMode::AfterTurn,
         }
     }
-
-    pub fn mode_in(self, gate: &ProjectGate) -> GateMode {
-        match self.turn_tool() {
-            Some(tool) if !gate.feedback.contains(&tool) => GateMode::None,
-            _ => self.mode(),
-        }
-    }
-}
-
-pub fn modes(gate: Option<&ProjectGate>) -> Value {
-    let mut out = Map::new();
-    for tool in GateTool::ALL {
-        let mode = gate.map_or(tool.mode(), |g| tool.mode_in(g));
-        out.insert(tool.as_str().to_string(), Value::from(mode.as_str()));
-    }
-    Value::Object(out)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,19 +117,6 @@ pub enum TurnVerdict {
 }
 
 impl TurnVerdict {
-    pub fn of(outcome: &Outcome, max: u32) -> TurnVerdict {
-        match outcome {
-            Outcome::Block {
-                reason, attempt, ..
-            } => TurnVerdict::Fail {
-                feedback: reason.clone(),
-                attempt: *attempt,
-                max,
-            },
-            Outcome::Pass(_) | Outcome::GaveUp { .. } => TurnVerdict::Pass,
-        }
-    }
-
     pub fn again(&self) -> Option<&str> {
         match self {
             TurnVerdict::Fail {
@@ -167,21 +136,3 @@ impl TurnVerdict {
 pub trait TurnGate: Send + Sync {
     fn ended(&self, end: &TurnEnd) -> TurnVerdict;
 }
-
-pub fn judge(
-    book: &mut GateBook,
-    end: &TurnEnd,
-    result: &RunResult,
-    max: u32,
-) -> (Outcome, TurnVerdict) {
-    let outcome = match book.begin(&end.session, end.retry, max) {
-        Some(why) => Outcome::Pass(why),
-        None => book.record(&end.session, result, max),
-    };
-    let verdict = TurnVerdict::of(&outcome, max);
-    (outcome, verdict)
-}
-
-#[cfg(test)]
-#[path = "turn_gate_tests.rs"]
-mod turn_gate_tests;

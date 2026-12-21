@@ -1,4 +1,4 @@
-use notchling_engine::delivery::autonomy::Level;
+use notchling_engine::delivery::autonomy_level::Level;
 use notchling_locale as t;
 
 use super::merge::MergeState;

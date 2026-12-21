@@ -294,7 +294,7 @@ fn autonomy_title(row: &Consent, who: &str) -> String {
         .change
         .get("to")
         .and_then(Value::as_str)
-        .and_then(crate::delivery::autonomy::Level::parse)
+        .and_then(crate::delivery::autonomy_level::Level::parse)
         .unwrap_or_default();
     notchling_locale::consent::autonomy_title(who, project, level.title())
 }

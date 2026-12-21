@@ -1,5 +1,5 @@
 use super::issue_pick::{options, request, tip, title};
-use notchling_engine::bots::issue_policy::Policy;
+use notchling_engine::bots::policy::Policy;
 use notchling_local_api::ops;
 
 #[test]

@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{div, prelude::*, px, Context, Div, Render, SharedString, Window};
-use notchling_engine::delivery::autonomy::Level;
+use notchling_engine::delivery::autonomy_level::Level;
 use notchling_kit::metric::SPACE;
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{button, card, label, window_appearance, KitPart};

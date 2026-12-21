@@ -173,7 +173,7 @@ fn the_gate_intro_names_the_projects_own_retries() {
     model.chosen = Some("/a".into());
     assert_eq!(
         model.gate_intro(),
-        t::settings::checks_gate_intro(notchling_engine::checks::gate::MAX_RETRIES)
+        t::settings::checks_gate_intro(notchling_engine::checks::gate_limits::MAX_RETRIES)
     );
     model.set_gate(&json!({"projects": [{"project": "/a", "on": true, "maxRetries": 5}]}));
     assert_eq!(model.gate_intro(), t::settings::checks_gate_intro(5u32));

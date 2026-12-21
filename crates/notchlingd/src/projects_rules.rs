@@ -7,7 +7,7 @@ use notchling_engine::checks::gate::ProjectGate;
 use notchling_engine::checks::rules::{
     self, Inputs, ProjectRules, Replay, Rule, RulesStore, BOT_OFF_LEVEL, BOT_ON_LEVEL, HARD_RULE,
 };
-use notchling_engine::checks::turn_gate::modes;
+use notchling_engine::checks::turn_gate_judge::modes;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_engine::contract::Registry;
 use notchling_engine::delivery::config;

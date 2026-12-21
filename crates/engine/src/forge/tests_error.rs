@@ -1,7 +1,8 @@
 use super::github::{from_api, from_command, kind_of, AUTH_EXIT};
 use super::ForgeError;
 use super::ForgeErrorKind::*;
-use crate::github::{Backoff, Error as ApiError, GH_NOT_FOUND, GH_SIGNED_OUT};
+use crate::github::codes::{GH_NOT_FOUND, GH_SIGNED_OUT};
+use crate::github::{rate::Backoff, types::Error as ApiError};
 use crate::machines::runner::{CommandResult, CANCELLED, NOT_FOUND, REFUSED, TIMED_OUT};
 
 #[test]

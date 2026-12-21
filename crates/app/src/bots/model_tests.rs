@@ -1,4 +1,4 @@
-use notchling_engine::bots::issue_policy::Policy;
+use notchling_engine::bots::policy::Policy;
 use notchling_kit::Ink;
 use serde_json::{json, Value};
 

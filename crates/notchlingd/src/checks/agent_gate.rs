@@ -65,7 +65,7 @@ impl ChecksOps {
         else {
             return TurnVerdict::Pass;
         };
-        let verdict = TurnVerdict::of(&outcome, max);
+        let verdict = notchling_engine::checks::turn_gate_judge::verdict_of(&outcome, max);
         self.answer(&session, &project, &event, outcome);
         verdict
     }
