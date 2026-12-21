@@ -183,8 +183,8 @@ pub fn home_for(data: &Path, organization: &str, bot: &str) -> Result<BotHome, P
 
 pub fn canonical_org(organization: &str) -> String {
     let t = organization.trim();
-    if t.eq_ignore_ascii_case(crate::organizations::PERSONAL_NAME) {
-        crate::organizations::PERSONAL_ID.to_string()
+    if t.eq_ignore_ascii_case(notchling_engine::organizations::PERSONAL_NAME) {
+        notchling_engine::organizations::PERSONAL_ID.to_string()
     } else {
         t.to_string()
     }

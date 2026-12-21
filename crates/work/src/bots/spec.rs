@@ -1,5 +1,5 @@
 use super::zone::{protected, ZoneSet};
-use crate::cluster::text::unseen;
+use notchling_engine::cluster::text::unseen;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;

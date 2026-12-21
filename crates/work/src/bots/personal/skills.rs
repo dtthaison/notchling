@@ -9,7 +9,9 @@ use super::memory::history_dir;
 use super::state::BotState;
 use super::PersonalError;
 use crate::bots::store::BotStore;
-use crate::cluster::grant_files_sys::{file_refused, is_not_a_folder, Dir, EntryKind, FileRefused};
+use notchling_engine::cluster::grant_files_sys::{
+    file_refused, is_not_a_folder, Dir, EntryKind, FileRefused,
+};
 
 pub const MAX_SKILLS: usize = 40;
 pub const MAX_NAME: usize = 64;
@@ -946,11 +948,13 @@ pub fn card_parts(bot: &str, bundle: &Bundle, replaced: Option<&Bundle>) -> Vec<
                         .map(|(_, t)| t.clone())
                         .unwrap_or_default()
                 };
-                out.push(CardPart::Quote(crate::cost_profile::diff::unified(
-                    &shown_name(name),
-                    &text_of(old),
-                    &text_of(bundle),
-                )));
+                out.push(CardPart::Quote(
+                    notchling_engine::cost_profile::diff::unified(
+                        &shown_name(name),
+                        &text_of(old),
+                        &text_of(bundle),
+                    ),
+                ));
             }
         }
         None => {

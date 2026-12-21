@@ -1,6 +1,6 @@
 use super::config::sha256_hex;
 use super::ledger::{Example, Hit, Kind, Ledger, Print, Row, Source, DAY_MS, MAX_KEY, WINDOW_DAYS};
-use crate::transcript::model::{Conversation, ItemKind};
+use notchling_engine::transcript::model::{Conversation, ItemKind};
 use notchling_locale as t;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

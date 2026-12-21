@@ -6,7 +6,7 @@ use super::recall::{
 };
 use super::threads::{Threads, MAX_CHARS as NOTE_CHARS};
 use super::BotHome;
-use crate::search::embed::{Embedder, HashEmbedder};
+use notchling_engine::search::embed::{Embedder, HashEmbedder};
 
 fn home(data: &std::path::Path, bot: &str) -> BotHome {
     let h = BotHome::new(data, "personal", bot).expect("home");

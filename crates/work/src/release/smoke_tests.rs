@@ -1,7 +1,7 @@
 use super::smoke::{
     list, promotion, record, valid_machine, valid_version, Build, Outcome, Record, Refusal, KEEP,
 };
-use crate::sessions::testutil::TempDir;
+use notchling_engine::sessions::testutil::TempDir;
 
 fn rec(version: &str, result: Outcome, build: Build, at: u64) -> Record {
     Record {

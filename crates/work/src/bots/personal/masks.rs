@@ -2,7 +2,7 @@ use base64::Engine as _;
 use std::collections::BTreeSet;
 
 use super::secrets::MIN_SHARE_LEN;
-use crate::vault::redact::wipe_string;
+use notchling_engine::vault::redact::wipe_string;
 
 pub struct MaskSet {
     forms: Vec<(String, String)>,

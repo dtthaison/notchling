@@ -1,11 +1,11 @@
 use super::manifest::Installation;
 use super::needs::{granted, missing, Feature, Missing};
-use crate::store;
+use notchling_engine::store;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 
-pub const DOC: &str = crate::store_class::GITHUB_INSTALLS_DOC;
+pub const DOC: &str = notchling_engine::store_class::GITHUB_INSTALLS_DOC;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

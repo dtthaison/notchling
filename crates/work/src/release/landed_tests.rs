@@ -1,6 +1,6 @@
 use super::landed::{mark, pending, take};
-use crate::sessions::testutil::TempDir;
-use crate::store;
+use notchling_engine::sessions::testutil::TempDir;
+use notchling_engine::store;
 
 #[test]
 fn a_landed_batch_is_kept_and_taken_once_whatever_the_case() {

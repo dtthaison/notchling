@@ -5,7 +5,7 @@ use super::verify::Outcome;
 use super::verify_settings::Post;
 use super::verify_trust::{Confidence, Trust};
 use crate::github::{scrub, Repo};
-use crate::organizations::github_app::valid_login;
+use notchling_engine::organizations::github_app::valid_login;
 use serde::{Deserialize, Serialize};
 
 const WORDS: &str = include_str!("../../../../locales/en/mac/github-comments.ftl");

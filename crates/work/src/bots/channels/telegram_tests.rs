@@ -1,5 +1,5 @@
 use super::*;
-use crate::providers::{FakeHttp, HttpResponse};
+use notchling_engine::providers::{FakeHttp, HttpResponse};
 
 fn client(http: &FakeHttp) -> Telegram<'_> {
     Telegram {

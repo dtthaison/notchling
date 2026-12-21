@@ -1,6 +1,6 @@
 use super::check_names::Unverifiable;
 use super::checkout_git::*;
-use crate::sessions::testutil::TempDir;
+use notchling_engine::sessions::testutil::TempDir;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;

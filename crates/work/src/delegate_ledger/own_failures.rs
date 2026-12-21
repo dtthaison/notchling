@@ -1,7 +1,7 @@
 use crate::checks::ledger::{Example, Hit, Kind, Ledger, Print, Source};
 use crate::checks::rules::RulesStore;
-use crate::delegate::outcome::Outcome;
-use crate::delegate::watchdog::STALLED;
+use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::watchdog::STALLED;
 use std::path::Path;
 
 pub const FD_EXHAUSTED: &str = "fd_exhausted";

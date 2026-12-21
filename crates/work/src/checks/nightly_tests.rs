@@ -202,12 +202,12 @@ fn findings_are_structured_and_bounded() {
 
 #[test]
 fn existing_databases_get_node_only_history_and_windows() {
-    use crate::store_class::{table_class, Class};
+    use notchling_engine::store_class::{table_class, Class};
     let db = rusqlite::Connection::open_in_memory().unwrap();
-    crate::store::testkit::migrate(&db).unwrap();
+    notchling_engine::store::testkit::migrate(&db).unwrap();
     db.execute_batch("DROP TABLE checks_runs; DROP TABLE checks_windows; PRAGMA user_version=22;")
         .unwrap();
-    crate::store::testkit::migrate(&db).unwrap();
+    notchling_engine::store::testkit::migrate(&db).unwrap();
     for table in ["checks_runs", "checks_windows"] {
         assert_eq!(table_class(table), Some(Class::Node));
         assert!(db.prepare(&format!("SELECT * FROM {table}")).is_ok());

@@ -4,7 +4,7 @@ use super::shadow::{
     DAY, MIN_SETTLED,
 };
 use super::sources::Sources;
-use crate::sessions::testutil::TempDir;
+use notchling_engine::sessions::testutil::TempDir;
 
 fn full() -> Facts {
     Facts {

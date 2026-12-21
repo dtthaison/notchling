@@ -1,6 +1,6 @@
 use super::*;
 use crate::bots::{BotStore, ItemEvent, Run, State, WorkItem};
-use crate::control::{Command, LaunchError, PtyScript, RealLauncher};
+use notchling_engine::control::{Command, LaunchError, PtyScript, RealLauncher};
 
 struct InterceptGit<F> {
     real: Arc<dyn Launcher>,

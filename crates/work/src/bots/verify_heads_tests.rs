@@ -1,7 +1,7 @@
 use super::verdict_state::VerdictRow;
 use super::verify_heads::{issue_link, no_bug_check, repro_check, reproduced, too_many_check};
 use super::verify_post::Posting;
-use crate::forge::Conclusion;
+use notchling_engine::forge::Conclusion;
 
 fn row(number: u64, outcome: &str, comment_url: Option<&str>) -> VerdictRow {
     VerdictRow {

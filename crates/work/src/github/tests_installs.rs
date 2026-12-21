@@ -1,7 +1,7 @@
 use super::*;
 use crate::github::manifest::OwnerKind;
 use crate::github::needs::{Access, ISSUES};
-use crate::sessions::testutil::TempDir;
+use notchling_engine::sessions::testutil::TempDir;
 use serde_json::json;
 
 fn install(permissions: Value) -> Installation {

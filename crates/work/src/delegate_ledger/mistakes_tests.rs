@@ -1,13 +1,13 @@
 use super::*;
 use crate::checks::ledger::{Ledger, Source};
-use crate::delegate::options::Tool;
-use crate::delegate::test_support::scratch;
+use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::test_support::scratch;
 
 fn stalled() -> Outcome {
     let mut o = Outcome::new(Tool::Codex);
     o.model = Some("gpt-6".into());
     o.account = Some("first".into());
-    crate::delegate::watchdog::mark(&mut o, std::time::Duration::from_secs(600));
+    notchling_engine::delegate::watchdog::mark(&mut o, std::time::Duration::from_secs(600));
     o
 }
 

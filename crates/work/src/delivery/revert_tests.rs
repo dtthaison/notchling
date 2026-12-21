@@ -1,7 +1,7 @@
 use super::revert::{arm, armed, ready};
 use super::shadow::DAY;
 use super::train::history::{Event, Kind};
-use crate::sessions::testutil::TempDir;
+use notchling_engine::sessions::testutil::TempDir;
 
 const NOW: u64 = 10_000_000;
 
@@ -22,7 +22,7 @@ fn landed(at: u64, sha: &str) -> Event {
 #[test]
 fn an_unreadable_revert_doc_is_refused_not_reset() {
     let dir = TempDir::new("revert-unreadable");
-    crate::store::update_doc(dir.root(), super::revert::DOC, |_| {
+    notchling_engine::store::update_doc(dir.root(), super::revert::DOC, |_| {
         Ok(Some("not json".into()))
     })
     .unwrap();

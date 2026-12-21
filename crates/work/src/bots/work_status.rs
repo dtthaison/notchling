@@ -5,7 +5,7 @@ use super::{BotStore, StoreError};
 use crate::github::issues::{IssueStatus, PlanningStatus};
 use crate::github::write::{AppClient, Token};
 use crate::github::Repo;
-use crate::store;
+use notchling_engine::store;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;

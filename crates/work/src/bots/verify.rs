@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value};
 
 use super::dedupe::fold;
-use crate::bridge::net::crypto::sha256_hex;
+use notchling_engine::bridge::net::crypto::sha256_hex;
 
 pub const BODY_CHARS: usize = 8_000;
 pub const GOALS_CHARS: usize = 12_000;

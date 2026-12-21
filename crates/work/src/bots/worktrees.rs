@@ -1,7 +1,7 @@
-use crate::bridge::net::crypto::{hex, random_bytes};
-use crate::control::{LaunchOutput, Launcher};
 use crate::github::Repo;
-use crate::organizations::PERSONAL_ID;
+use notchling_engine::bridge::net::crypto::{hex, random_bytes};
+use notchling_engine::control::{LaunchOutput, Launcher};
+use notchling_engine::organizations::PERSONAL_ID;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{ErrorKind, Read};
@@ -392,7 +392,7 @@ impl BotGit<'_> {
         ];
         safe.extend_from_slice(args);
         let home = path_text(self.home).ok()?;
-        let mut command = crate::git::read::command(path_text(cwd).ok()?, &[], &safe);
+        let mut command = notchling_engine::git::read::command(path_text(cwd).ok()?, &[], &safe);
         for (key, _) in std::env::vars_os() {
             if let Some(key) = key.to_str() {
                 let lower = key.to_ascii_lowercase();

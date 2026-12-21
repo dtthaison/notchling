@@ -394,7 +394,7 @@ fn train_ejections_and_guard_blocks_become_hits() {
     event.kind = TrainKind::Landed;
     assert!(from_train(&event).is_none());
 
-    let mut row = crate::guard::spool::Logged {
+    let mut row = notchling_engine::guard::spool::Logged {
         ts: 1_800_000_000.0,
         session: "s1".to_string(),
         agent: String::new(),

@@ -1,6 +1,6 @@
 use super::check_names::*;
 use super::config::{self, Config};
-use crate::sessions::testutil::TempDir;
+use notchling_engine::sessions::testutil::TempDir;
 use std::path::Path;
 
 const CI: &str = r#"name: ci

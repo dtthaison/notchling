@@ -1,12 +1,12 @@
 use super::*;
 use crate::checks::ledger::{Ledger, Source};
-use crate::delegate::options::Tool;
-use crate::delegate::test_support::scratch;
+use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::test_support::scratch;
 use std::time::Duration;
 
 fn hung() -> Outcome {
     let mut o = Outcome::new(Tool::Codex);
-    crate::delegate::watchdog::mark(&mut o, Duration::from_secs(600));
+    notchling_engine::delegate::watchdog::mark(&mut o, Duration::from_secs(600));
     o.ended_unclean = true;
     o
 }

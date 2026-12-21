@@ -1,6 +1,6 @@
 use super::verdict_state::VerdictRow;
 use super::verify::Outcome;
-use crate::forge::{CheckRun, Conclusion};
+use notchling_engine::forge::{CheckRun, Conclusion};
 
 const WORDS: &str = include_str!("../../../../locales/en/mac/github-comments.ftl");
 
@@ -15,7 +15,7 @@ fn word(key: &str) -> &'static str {
 }
 
 pub fn issue_link(repo: &str, number: u64) -> String {
-    crate::forge::github::issue_url(repo, number)
+    notchling_engine::forge::github::issue_url(repo, number)
 }
 
 pub fn reproduced(rows: &[VerdictRow]) -> bool {

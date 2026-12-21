@@ -445,7 +445,7 @@ pub fn run_step_until(
         output,
         output_cut: cut,
     };
-    let Ok(id) = crate::bridge::net::crypto::uuid_v4() else {
+    let Ok(id) = notchling_engine::bridge::net::crypto::uuid_v4() else {
         return done(Verdict::Error, None, String::new(), false);
     };
     let path = plan.temp.join(format!("step-{id}.log"));

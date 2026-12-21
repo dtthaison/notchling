@@ -1,9 +1,9 @@
 use super::api::Api;
 use super::http::{parse_gh_output, GraphQl, Request, Response, Transport};
 use super::types::Error;
-use crate::machines::process::ProcessRunner;
-use crate::machines::runner::{Call, Runner, NOT_FOUND, REFUSED, TIMED_OUT};
-use crate::machines::shell::{tool_path_in, TOOL_FOLDERS};
+use notchling_engine::machines::process::ProcessRunner;
+use notchling_engine::machines::runner::{Call, Runner, NOT_FOUND, REFUSED, TIMED_OUT};
+use notchling_engine::machines::shell::{tool_path_in, TOOL_FOLDERS};
 use std::sync::Arc;
 use std::time::Duration;
 

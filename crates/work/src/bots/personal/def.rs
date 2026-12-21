@@ -251,8 +251,8 @@ struct RawGrant {
 }
 
 pub fn valid_org(text: &str) -> bool {
-    text == crate::organizations::PERSONAL_NAME
-        || (text.chars().count() <= MAX_ORG && crate::organizations::valid_id(text))
+    text == notchling_engine::organizations::PERSONAL_NAME
+        || (text.chars().count() <= MAX_ORG && notchling_engine::organizations::valid_id(text))
 }
 
 fn within(value: Option<u32>, default: u32, low: u32, high: u32) -> Result<u32, DefError> {

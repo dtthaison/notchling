@@ -6,7 +6,7 @@ use super::shadow::DAY;
 use super::tier::{Rules, Tier};
 use super::train::gates::Reserved;
 use super::train::history::{Event, Kind};
-use crate::delegate::record::{Delegation, End};
+use notchling_engine::delegate::record::{Delegation, End};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Review {

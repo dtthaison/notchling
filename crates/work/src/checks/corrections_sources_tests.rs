@@ -1,6 +1,6 @@
 use super::*;
-use crate::contract::transcripts::sourced;
-use crate::sessions::testutil::TempDir;
+use notchling_engine::contract::transcripts::sourced;
+use notchling_engine::sessions::testutil::TempDir;
 
 const SAID: &str = "No, I told you: commands go in fenced blocks.";
 

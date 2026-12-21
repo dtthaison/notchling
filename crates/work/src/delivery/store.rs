@@ -1,10 +1,10 @@
 use super::metrics::Metrics;
-use crate::store;
+use notchling_engine::store;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub const DOC: &str = crate::store_class::DELIVERY_METRICS_DOC;
+pub const DOC: &str = notchling_engine::store_class::DELIVERY_METRICS_DOC;
 pub const KEEP: usize = 52;
 const VERSION: u32 = 1;
 

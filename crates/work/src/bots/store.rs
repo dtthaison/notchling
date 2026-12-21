@@ -11,7 +11,7 @@ use super::model::{
     Overlap, Run, TemplateRef, Trigger, TriggerKind, WorkItem,
 };
 use super::trigger::{validate_trigger, TriggerError, MAX_TRIGGERS};
-use crate::store;
+use notchling_engine::store;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum StoreError {

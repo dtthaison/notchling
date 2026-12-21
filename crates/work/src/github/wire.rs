@@ -239,7 +239,7 @@ pub fn checks(text: &str) -> Result<CheckSummary, Error> {
 pub fn timestamp(text: &str) -> Result<u64, Error> {
     let shaped = text.len() == 20 && text.ends_with('Z');
     let ms = shaped
-        .then(|| crate::sessions::iso::parse_iso_ms(text))
+        .then(|| notchling_engine::sessions::iso::parse_iso_ms(text))
         .flatten()
         .ok_or(Error::Unreadable("a timestamp"))?;
     u64::try_from(ms / 1000).map_err(|_| Error::Unreadable("a timestamp"))

@@ -5,8 +5,8 @@ use super::sources::{caps_ok, fill, floor_holds, review_of, sources_of, tests_ho
 use super::tier::Rules;
 use super::train::gates::Reserved;
 use super::train::history::{Event, Kind};
-use crate::delegate::options::{Options, Tool};
-use crate::delegate::record::{Delegation, End, KeptReview};
+use notchling_engine::delegate::options::{Options, Tool};
+use notchling_engine::delegate::record::{Delegation, End, KeptReview};
 use std::time::Duration;
 
 const NOW: u64 = 10_000_000;

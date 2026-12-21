@@ -1,8 +1,8 @@
 use super::machine::{Observation, State};
 use super::store::{all, load, modify, save, DOC};
 use crate::delivery::config::Train;
-use crate::sessions::testutil::TempDir;
-use crate::store;
+use notchling_engine::sessions::testutil::TempDir;
+use notchling_engine::store;
 
 fn train() -> Train {
     Train {

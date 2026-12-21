@@ -1,8 +1,8 @@
 use super::Channel;
 use crate::bots::personal::media;
-use crate::bridge::net::crypto::{random_token, sha256_hex};
-use crate::providers::{HttpClient, HttpRequest, Trust};
-use crate::vault::redact::wipe_string;
+use notchling_engine::bridge::net::crypto::{random_token, sha256_hex};
+use notchling_engine::providers::{HttpClient, HttpRequest, Trust};
+use notchling_engine::vault::redact::wipe_string;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;

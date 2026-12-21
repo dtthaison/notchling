@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::store::{BotStore, StoreError};
-use crate::store;
+use notchling_engine::store;
 
 pub const MAC: &str = "mac";
 pub const TRUSTED_MAX: usize = 50;

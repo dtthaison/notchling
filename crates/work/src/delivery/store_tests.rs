@@ -1,7 +1,7 @@
 use super::metrics::{compute, Input};
 use super::store::{projects, record, snapshots, ConfigNote, Snapshot, DOC, KEEP};
-use crate::sessions::testutil::TempDir;
-use crate::store;
+use notchling_engine::sessions::testutil::TempDir;
+use notchling_engine::store;
 use std::collections::BTreeMap;
 
 fn snapshot(project: &str, week: &str, at: u64) -> Snapshot {

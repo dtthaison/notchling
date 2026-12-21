@@ -1,6 +1,6 @@
 use super::*;
 use crate::checks::ledger::{State, UNCODED_THRESHOLD};
-use crate::transcript::model::ChatItem;
+use notchling_engine::transcript::model::ChatItem;
 use serde_json::json;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};

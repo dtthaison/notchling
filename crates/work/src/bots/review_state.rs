@@ -96,7 +96,7 @@ pub(super) fn require_owner(
     let conflict:bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM bot_projects p LEFT JOIN bot_instances i ON i.project=p.project
         WHERE lower(p.repo)=lower(?1) AND p.project<>?2 AND coalesce(i.organization,?3)<>?4)",
-        params![repo,project,crate::organizations::PERSONAL_ID,mine],|r|r.get(0))?;
+        params![repo,project,notchling_engine::organizations::PERSONAL_ID,mine],|r|r.get(0))?;
     if conflict {
         return Err(StoreError::Db("repo_in_other_organization".into()));
     }
@@ -111,8 +111,8 @@ impl BotStore {
         let Some(project) = project else {
             return Ok(None);
         };
-        let org =
-            owner(&tx, &project)?.unwrap_or_else(|| crate::organizations::PERSONAL_ID.to_string());
+        let org = owner(&tx, &project)?
+            .unwrap_or_else(|| notchling_engine::organizations::PERSONAL_ID.to_string());
         require_owner(&tx, repo, &project, &org)?;
         Ok(Some((project, org)))
     }
@@ -121,7 +121,7 @@ impl BotStore {
         let mut connection = self.lock();
         let db = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mine = owner(&db, &p.project)?
-            .unwrap_or_else(|| crate::organizations::PERSONAL_ID.to_string());
+            .unwrap_or_else(|| notchling_engine::organizations::PERSONAL_ID.to_string());
         require_owner(&db, &p.repo, &p.project, &mine)?;
         let trusted = serde_json::to_string(&p.trusted).unwrap_or_else(|_| "[]".into());
         db.execute(

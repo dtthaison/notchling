@@ -2,7 +2,7 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 
 use super::store::{BotStore, StoreError};
-use crate::consent::{BotModelPick, BotPowers};
+use notchling_engine::consent::{BotModelPick, BotPowers};
 
 pub const PUBLISH_ACTIONS: [&str; 8] = [
     "push", "draft_pr", "ready", "issue", "child", "label", "unlabel", "comment",

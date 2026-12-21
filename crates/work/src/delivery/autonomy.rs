@@ -1,6 +1,6 @@
 pub use super::autonomy_level::Level;
 use super::config::Config;
-use crate::store;
+use notchling_engine::store;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -174,7 +174,10 @@ fn armed() -> (std::path::PathBuf, super::BotHome) {
     let data = temp_dir();
     installed(&data);
     let (home, _) = load(&data, "Personal", "assistant").expect("load");
-    assert_eq!(home.organization(), crate::organizations::PERSONAL_ID);
+    assert_eq!(
+        home.organization(),
+        notchling_engine::organizations::PERSONAL_ID
+    );
     routines::set_on(
         &routines::on_path(&data, home.organization(), home.bot()),
         "morning",

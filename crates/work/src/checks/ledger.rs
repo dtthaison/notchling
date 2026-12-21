@@ -620,7 +620,7 @@ pub fn from_train(event: &crate::delivery::train::history::Event) -> Option<(Pri
     Some((ci_step(reason, None), hit))
 }
 
-pub fn from_guard(row: &crate::guard::spool::Logged) -> Option<(Print, Hit)> {
+pub fn from_guard(row: &notchling_engine::guard::spool::Logged) -> Option<(Print, Hit)> {
     if row.action != "block" || row.rule.trim().is_empty() {
         return None;
     }

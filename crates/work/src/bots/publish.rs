@@ -3,11 +3,11 @@ use super::proof::ProofV1;
 use super::publish_text as text;
 use super::BotStore;
 use crate::bots::publish_ledger::{Intent, ResultRef, Row, Scope};
-use crate::forge::github::{repo_api_url, web_url};
 use crate::github::{
     write::{component, repo_path, AppClient, Token},
     Error, Repo,
 };
+use notchling_engine::forge::github::{repo_api_url, web_url};
 use serde_json::{json, Value};
 use std::sync::Arc;
 

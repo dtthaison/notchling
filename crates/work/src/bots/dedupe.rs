@@ -1,4 +1,4 @@
-use crate::bridge::net::crypto::sha256_hex;
+use notchling_engine::bridge::net::crypto::sha256_hex;
 
 pub const KEY_BYTES: usize = 128;
 const REF_BYTES: usize = 80;

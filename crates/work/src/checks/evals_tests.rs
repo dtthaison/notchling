@@ -207,14 +207,17 @@ fn arms_differ_only_by_the_subject_and_never_carry_user_rules() {
         let joined = args.join(" ");
         assert!(!joined.contains(&home.display().to_string()));
         assert!(!joined.contains("USER RULE"));
-        let parsed = crate::delegate::options::parse(&args, folder, Some(&home)).unwrap();
+        let parsed =
+            notchling_engine::delegate::options::parse(&args, folder, Some(&home)).unwrap();
         assert!(parsed.clean);
         assert_eq!(parsed.options.folder, folder.display().to_string());
     }
-    let mut rig = crate::delegate::test_support::rig(crate::tools::acp::fake::FakeSpawner::new());
+    let mut rig = notchling_engine::delegate::test_support::rig(
+        notchling_engine::tools::acp::fake::FakeSpawner::new(),
+    );
     rig.deps.clean = true;
-    let options = rig.options(crate::delegate::options::Tool::Claude, "do it");
-    let spec = crate::delegate::claude_run::spec_with(
+    let options = rig.options(notchling_engine::delegate::options::Tool::Claude, "do it");
+    let spec = notchling_engine::delegate::claude_run::spec_with(
         &options,
         &rig.deps,
         PathBuf::from("/fake/claude"),
@@ -227,7 +230,7 @@ fn arms_differ_only_by_the_subject_and_never_carry_user_rules() {
         .unwrap();
     assert!(!spec.args[at + 1].split(',').any(|s| s == "user"));
     assert!(spec.args.contains(&"--strict-mcp-config".to_string()));
-    let refused = crate::delegate::options::parse(
+    let refused = notchling_engine::delegate::options::parse(
         &["codex".to_string(), "--clean".to_string(), "go".to_string()],
         &with,
         None,

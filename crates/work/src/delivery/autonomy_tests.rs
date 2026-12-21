@@ -3,7 +3,7 @@ use super::autonomy::{
     set_local, Condition, Conditions, Direction, Level, SetError, KEEP,
 };
 use super::config::Config;
-use crate::sessions::testutil::TempDir;
+use notchling_engine::sessions::testutil::TempDir;
 
 #[test]
 fn levels_parse_and_order_from_ask_to_full() {

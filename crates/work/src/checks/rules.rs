@@ -1,5 +1,5 @@
 use crate::checks::repo::{is_repo_key, main_root, repo_of};
-use crate::contract::{Capability, Registry, Tool};
+use notchling_engine::contract::{Capability, Registry, Tool};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

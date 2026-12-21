@@ -255,7 +255,7 @@ fn the_given_store_is_used_and_no_database_opens_under_data() {
     let (_, mut st) = super::load(&held, &data, "personal", "assistant").expect("load");
     set_paused(&held, &home, &mut st, true).expect("pause");
     assert_eq!(super::list(&held, &data).expect("list").bots.len(), 1);
-    assert!(!data.join(crate::store::DB_NAME).exists());
+    assert!(!data.join(notchling_engine::store::DB_NAME).exists());
 }
 
 #[test]

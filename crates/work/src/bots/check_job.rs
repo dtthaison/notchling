@@ -1,5 +1,5 @@
-use crate::cluster::blob::safe_name;
-use crate::control::plan::Command;
+use notchling_engine::cluster::blob::safe_name;
+use notchling_engine::control::plan::Command;
 
 use super::proof::{CheckKind, CheckResult, CheckV1, ResultV1};
 

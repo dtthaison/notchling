@@ -1,7 +1,7 @@
 use super::history::{
     ejected, held, landed, load, note_ready, resumed, summary, Event, Kind, DAY, KEEP,
 };
-use crate::sessions::testutil::TempDir;
+use notchling_engine::sessions::testutil::TempDir;
 
 const NOW: u64 = 100 * DAY;
 

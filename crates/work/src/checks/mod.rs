@@ -32,7 +32,7 @@ pub mod write_under;
 
 use std::path::Path;
 
-use crate::tools::acp::process::{Spawned, Spawner};
+use notchling_engine::tools::acp::process::{Spawned, Spawner};
 
 use catalogue::{ItemDef, CATALOGUE};
 use detect::{evaluate, is_ci, package_scope, repo_scope};

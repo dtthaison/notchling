@@ -33,7 +33,9 @@ impl BotHome {
         if !valid_slug(bot, MAX_NAME) {
             return Err(HomeError::Name);
         }
-        if organization.chars().count() > MAX_ORG || !crate::organizations::valid_id(organization) {
+        if organization.chars().count() > MAX_ORG
+            || !notchling_engine::organizations::valid_id(organization)
+        {
             return Err(HomeError::Organization);
         }
         Ok(BotHome {

@@ -190,7 +190,7 @@ fn read_converted(reply: &mut Value) -> Result<Converted, Error> {
     };
     let slug = reply["slug"]
         .as_str()
-        .filter(|s| crate::organizations::github_app::valid_slug(s))
+        .filter(|s| notchling_engine::organizations::github_app::valid_slug(s))
         .ok_or(Error::Unreadable("manifest conversion slug"))?
         .to_string();
     let owner = reply["owner"]["login"]
@@ -202,7 +202,7 @@ fn read_converted(reply: &mut Value) -> Result<Converted, Error> {
         .as_str()
         .and_then(OwnerKind::parse)
         .ok_or(Error::Unreadable("manifest conversion owner"))?;
-    if !crate::organizations::github_app::valid_app_id(&id) {
+    if !notchling_engine::organizations::github_app::valid_app_id(&id) {
         return Err(Error::Unreadable("manifest conversion id"));
     }
     let permissions = match reply.get_mut("permissions").map(Value::take) {
@@ -248,7 +248,7 @@ pub fn app_info(transport: &dyn WriteTransport, jwt: &str) -> Result<AppInfo, Er
         serde_json::from_slice(&response.body).map_err(|_| Error::Unreadable("GitHub App"))?;
     let slug = app["slug"]
         .as_str()
-        .filter(|s| crate::organizations::github_app::valid_slug(s))
+        .filter(|s| notchling_engine::organizations::github_app::valid_slug(s))
         .ok_or(Error::Unreadable("GitHub App slug"))?;
     let owner = app["owner"]["login"]
         .as_str()

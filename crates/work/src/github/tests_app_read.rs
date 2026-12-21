@@ -77,7 +77,7 @@ fn no_tokens_reads_as_the_user() {
 
 #[test]
 fn gh_gets_the_installation_token_only_in_its_environment() {
-    use crate::machines::runner::{CommandResult, ScriptedRunner};
+    use notchling_engine::machines::runner::{CommandResult, ScriptedRunner};
     use std::time::Duration;
     let runner = Arc::new(ScriptedRunner::new());
     runner.on(

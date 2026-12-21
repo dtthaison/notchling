@@ -3,7 +3,7 @@ use super::config::Config;
 use super::evidence::{judge, Blocker, Facts, Item};
 use super::sources::Sources;
 use super::tier::Tier;
-use crate::store;
+use notchling_engine::store;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 

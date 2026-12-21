@@ -6,11 +6,11 @@ use super::{
     types::{Error, Repo},
     Backoff,
 };
-use crate::providers::{
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use notchling_engine::providers::{
     http::{HttpClient, HttpRequest, Trust},
     http_real::TlsHttp,
 };
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
