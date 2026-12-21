@@ -7,7 +7,7 @@ use notchling_locale as t;
 
 use super::browse::{self, Entry, Filter};
 use super::limits::{LimitGroup, LimitLine};
-use super::model::{title_of, RowContent};
+use super::model::{login_control, title_of, RowContent};
 use super::view::AccountsView;
 use super::view_list::Shown;
 use super::view_rows::{bar, RowEvent};
@@ -235,6 +235,11 @@ impl AccountsView {
             ));
         }
         if let Some(control) = row.login {
+            let acting = cx
+                .try_global::<crate::mac::shell::AppActions>()
+                .map(|g| g.0.acting(self.switches().attached))
+                .unwrap_or(crate::acting::Acting::On);
+            let control = login_control(control, acting);
             buttons = buttons.child(act(
                 "log-in",
                 t::accounts::log_in(),

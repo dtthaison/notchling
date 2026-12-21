@@ -139,3 +139,24 @@ fn open_session_picks_the_accounts_own_place() {
     assert_eq!(pick(&s, "y"), Pick::Claude(None));
     assert_eq!(pick(&s, "z"), Pick::ClaudeSaved("z".into()));
 }
+
+#[test]
+fn log_in_needs_both_accounts_and_acting() {
+    use crate::acting::{Acting, Control};
+    let on = Control {
+        enabled: true,
+        tooltip: None,
+    };
+    assert!(crate::accounts::model::login_control(on, Acting::On).enabled);
+    let off = crate::accounts::model::login_control(on, Acting::Off);
+    assert!(!off.enabled);
+    assert_eq!(off.tooltip, Acting::Off.message());
+    let detached = crate::accounts::model::login_control(on, Acting::Detached);
+    assert_eq!(detached.tooltip, Acting::Detached.message());
+    let accounts_off = Control {
+        enabled: false,
+        tooltip: Some("Accounts is off."),
+    };
+    let both = crate::accounts::model::login_control(accounts_off, Acting::Off);
+    assert_eq!(both.tooltip, Some("Accounts is off."));
+}

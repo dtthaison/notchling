@@ -86,6 +86,9 @@ pub(crate) fn bad(text: &str) -> ApiError {
     ApiError::bad_request(text)
 }
 
+pub(crate) const LOGIN_NOT_IN_USE: &str =
+    "No lane and not the main login uses that account, so there is nowhere to sign in. Add it to a lane or switch to it first.";
+
 pub(crate) fn bad_why(text: &str, reason: &str) -> ApiError {
     ApiError::bad_request(text).with_reason(reason)
 }

@@ -3,6 +3,7 @@ use crate::limits_ops::SYNC_EVERY;
 use crate::switches::SwitchFlag;
 use notchling_engine::accounts::claude::{ClaudeAccounts, SwitchWhy};
 use notchling_engine::accounts::http::{HttpRequest, USAGE_URL};
+use notchling_engine::accounts::Secret;
 use notchling_engine::control::job_state_path;
 use notchling_engine::limits::paused::Paused;
 use notchling_engine::limits::renew::{self, LoginRenewer, RenewState, Seat};
@@ -39,6 +40,7 @@ pub struct ClaudeLimits {
     errors: Mutex<HashMap<String, String>>,
     expired: Mutex<BTreeSet<String>>,
     renewal: Mutex<HashMap<String, RenewState>>,
+    rechecks: Mutex<HashMap<String, Recheck>>,
     renewer: Option<Arc<dyn LoginRenewer>>,
     jobs: Option<(
         PathBuf,
@@ -50,6 +52,24 @@ pub struct ClaudeLimits {
 struct Failure {
     why: String,
     expired_in_use: bool,
+    transient: bool,
+    token: Option<u64>,
+}
+
+struct Recheck {
+    hash: u64,
+    wait: f64,
+    next: f64,
+}
+
+const RECHECK_MIN: f64 = 10.0;
+const RECHECK_MAX: f64 = 300.0;
+
+fn token_hash(token: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    token.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Failure {
@@ -57,6 +77,8 @@ impl Failure {
         Failure {
             why: why.into(),
             expired_in_use: false,
+            transient: false,
+            token: None,
         }
     }
 }
@@ -70,6 +92,7 @@ impl ClaudeLimits {
             errors: Mutex::new(HashMap::new()),
             expired: Mutex::new(BTreeSet::new()),
             renewal: Mutex::new(HashMap::new()),
+            rechecks: Mutex::new(HashMap::new()),
             renewer: None,
             jobs: None,
             now: Arc::new(now_secs),
@@ -100,60 +123,107 @@ impl ClaudeLimits {
             || self.store.lanes().iter().any(|l| l.account_id == id)
     }
 
-    fn fetch(&self, id: &str, now: f64) -> Result<AccountUsage, Failure> {
-        let in_use = self.in_use(id);
-        let expired = || {
-            if in_use {
-                Failure {
-                    why: "Its login has expired. Claude Code renews it the next time it runs."
-                        .into(),
-                    expired_in_use: true,
-                }
-            } else {
-                Failure::new("The saved login has expired. Add the account again to sign in.")
+    fn expired_failure(&self, id: &str) -> Failure {
+        if self.in_use(id) {
+            Failure {
+                why: "Its login has expired. Claude Code renews it the next time it runs.".into(),
+                expired_in_use: true,
+                transient: false,
+                token: None,
             }
-        };
+        } else {
+            Failure::new("The saved login has expired. Add the account again to sign in.")
+        }
+    }
+
+    fn fetch(&self, id: &str, now: f64) -> Result<AccountUsage, Failure> {
         let token = match self.store.usage_token(id) {
             Ok(Some(token)) => token,
-            Ok(None) => return Err(expired()),
+            Ok(None) => return Err(self.expired_failure(id)),
             Err(_) => return Err(Failure::new("The login couldn't be read.")),
         };
+        self.call(id, &token, now)
+    }
+
+    fn call(&self, id: &str, token: &Secret, now: f64) -> Result<AccountUsage, Failure> {
         let reply = self
             .store
             .env()
             .http
-            .send(&HttpRequest::get(USAGE_URL, &token));
+            .send(&HttpRequest::get(USAGE_URL, token));
         match reply.json_ok() {
             Some(json) => Ok(parse_usage(&Value::Object(json), now)),
-            None if reply.status == 0 => {
-                Err(Failure::new("No answer from Anthropic. Try Refresh again."))
-            }
-            None if matches!(reply.status, 401 | 403) => Err(expired()),
+            None if reply.status == 0 => Err(Failure {
+                transient: true,
+                ..Failure::new("No answer from Anthropic. Try Refresh again.")
+            }),
+            None if matches!(reply.status, 401 | 403) => Err(Failure {
+                token: Some(token_hash(token.expose())),
+                ..self.expired_failure(id)
+            }),
             None => Err(Failure {
                 why: format!("Anthropic answered with an error ({}).", reply.status),
                 expired_in_use: false,
+                transient: reply.status == 429 || reply.status >= 500,
+                token: None,
             }),
         }
     }
 
     fn read(&self, id: &str, now: f64) {
-        match self.fetch(id, now) {
+        let result = self.fetch(id, now);
+        self.settle(id, now, result);
+    }
+
+    fn settle(&self, id: &str, now: f64, result: Result<AccountUsage, Failure>) {
+        match result {
             Ok(usage) => {
                 lock(&self.usage).insert(id.to_string(), usage);
                 lock(&self.errors).remove(id);
                 lock(&self.expired).remove(id);
                 lock(&self.renewal).remove(id);
+                lock(&self.rechecks).remove(id);
             }
             Err(failure) => {
                 lock(&self.errors).insert(id.to_string(), failure.why);
                 let mut expired = lock(&self.expired);
                 if failure.expired_in_use {
                     expired.insert(id.to_string());
-                } else {
+                } else if !failure.transient {
                     expired.remove(id);
+                }
+                drop(expired);
+                match failure.token {
+                    Some(hash) => self.back_off(id, hash, now),
+                    None if !failure.transient => {
+                        lock(&self.rechecks).remove(id);
+                    }
+                    None => {}
                 }
             }
         }
+    }
+
+    fn back_off(&self, id: &str, hash: u64, now: f64) {
+        let mut rechecks = lock(&self.rechecks);
+        let wait = match rechecks.get(id) {
+            Some(last) if last.hash == hash => (last.wait * 2.0).min(RECHECK_MAX),
+            _ => RECHECK_MIN,
+        };
+        rechecks.insert(
+            id.to_string(),
+            Recheck {
+                hash,
+                wait,
+                next: now + wait,
+            },
+        );
+    }
+
+    fn due(&self, id: &str, hash: u64, now: f64) -> bool {
+        lock(&self.rechecks)
+            .get(id)
+            .is_none_or(|last| last.hash != hash || now >= last.next)
     }
 
     fn seats(&self) -> Vec<Seat> {
@@ -208,7 +278,15 @@ impl ClaudeLimits {
         }
         let expired = lock(&self.expired).clone();
         for id in expired {
-            self.read(&id, (self.now)());
+            let Ok(Some(token)) = self.store.usage_token(&id) else {
+                continue;
+            };
+            let now = (self.now)();
+            if !self.due(&id, token_hash(token.expose()), now) {
+                continue;
+            }
+            let result = self.call(&id, &token, now);
+            self.settle(&id, now, result);
         }
     }
 

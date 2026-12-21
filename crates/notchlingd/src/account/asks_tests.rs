@@ -153,6 +153,7 @@ fn another_organizations_account_is_refused_with_never_before_a_card_for_every_a
     let asks = vec![
         ("switch", json!({"account": other})),
         ("remove", json!({"account": other})),
+        ("login", json!({"account": other})),
         ("move_all", json!({"to": other})),
         ("lane_create", json!({"account": other})),
         (

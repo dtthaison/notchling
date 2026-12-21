@@ -17,7 +17,7 @@ use notchling_engine::outbox::Via;
 use notchling_engine::reply::plan as keys_plan;
 use notchling_engine::sessions::history::{self, Item};
 use notchling_engine::sessions::lanes::{lane_at_path, read_lanes};
-use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
+use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget, Lane};
 use notchling_engine::tools::notchling_agent::remove::{self as agent_remove, Refusal};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
@@ -42,6 +42,9 @@ const _: () = assert!(
             + FIRST_MESSAGE_TRIES as u64 * FIRST_MESSAGE_GAP_MS
 );
 
+const LOGIN_FOLDER: &str = "login-sessions";
+const LOGIN_NEXT: &str = "The session is open. /login opens a menu, which a background session cannot show: open the session in a terminal and run /login there.";
+const LOGIN_NO_FOLDER: &str = "There is no folder to sign in from.";
 const FIRST_MESSAGE_LOST: &str =
     "The session started but its first message wasn't queued. Send it with notchling session reply.";
 
@@ -249,25 +252,58 @@ impl ActingOps {
         let lane = read_lanes(&self.roots.lanes_file)
             .into_iter()
             .find(|lane| lane.account_id == account);
-        let mut start = json!({"folder": home_of(&self.roots)});
-        if let Some(lane) = &lane {
-            start["config_dir"] = json!(lane.path);
+        if lane.is_none() && !self.main_holds(account) {
+            return Err(bad(crate::account_asks::LOGIN_NOT_IN_USE).with_reason("not_in_use"));
         }
-        let mut reply = self.new_session(caller, &start)?;
-        let Some(job) = reply
-            .get("jobId")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-        else {
-            return Ok(reply);
+        let config_dir = lane.as_ref().map(|lane| lane.path.clone());
+        let folder = self.login_folder(lane.as_ref(), config_dir.as_deref())?;
+        let start = match &config_dir {
+            Some(dir) => json!({"folder": folder, "config_dir": dir}),
+            None => json!({"folder": folder}),
         };
-        let queued = self.queue_first_message(&job, "/login");
-        reply["messageQueued"] = json!(queued);
+        let trust = self.needs_trust(&folder, config_dir.as_deref());
+        let mut reply = self.start_claude(caller, &start, trust)?;
         reply["lane"] = json!(lane.map(|l| l.name));
-        if !queued {
-            reply["warning"] = json!(FIRST_MESSAGE_LOST);
-        }
+        reply["folder"] = json!(folder);
+        reply["next"] = json!(LOGIN_NEXT);
         Ok(reply)
+    }
+
+    fn login_folder(
+        &self,
+        lane: Option<&Lane>,
+        config_dir: Option<&str>,
+    ) -> Result<String, ApiError> {
+        let usable = |folder: &str| {
+            std::fs::canonicalize(folder)
+                .map(|real| real.is_dir() && !self.never_trusted(&real))
+                .unwrap_or(false)
+        };
+        if let Some(folder) = lane.and_then(|lane| lane.folder.as_deref()) {
+            if usable(folder) {
+                return Ok(folder.to_string());
+            }
+        }
+        let json =
+            std::fs::read_to_string(claude_json_for(&self.roots, config_dir)).unwrap_or_default();
+        let trusted = serde_json::from_str::<Value>(&json)
+            .ok()
+            .and_then(|root| root.get("projects").and_then(Value::as_object).cloned())
+            .unwrap_or_default();
+        for (folder, entry) in &trusted {
+            if entry["hasTrustDialogAccepted"] == json!(true) && usable(folder) {
+                return Ok(folder.clone());
+            }
+        }
+        let data = self
+            .agent_data
+            .clone()
+            .or_else(|| self.roots.lanes_file.parent().map(Path::to_path_buf))
+            .ok_or_else(|| bad(LOGIN_NO_FOLDER))?;
+        let name = lane.map(|lane| lane.name.as_str()).unwrap_or("main");
+        let own = data.join(LOGIN_FOLDER).join(name);
+        std::fs::create_dir_all(&own).map_err(|_| bad(LOGIN_NO_FOLDER))?;
+        Ok(own.to_string_lossy().into_owned())
     }
 
     fn restart_lane_service(&self, args: &Value) -> Result<Value, ApiError> {
@@ -447,6 +483,10 @@ impl ActingOps {
         ) {
             return self.new_agent_session(args);
         }
+        self.start_claude(caller, args, false)
+    }
+
+    fn start_claude(&self, caller: &Caller, args: &Value, trust: bool) -> Result<Value, ApiError> {
         let folder = folder_arg(args)?;
         let dir = self.config_dir_arg(args, "config_dir")?;
         self.onboard_lane(dir.as_deref());
@@ -455,7 +495,7 @@ impl ActingOps {
             folder,
             config_dir: dir.as_deref(),
             flags: &flags,
-            trust: false,
+            trust,
         })
         .map_err(refused)?;
         let (plan, token) = self.with_login(caller, plan);

@@ -128,6 +128,14 @@ fn gate(switches: &Switches, busy: bool) -> Control {
     }
 }
 
+pub fn login_control(accounts: Control, acting: crate::acting::Acting) -> Control {
+    if accounts.enabled {
+        acting.control()
+    } else {
+        accounts
+    }
+}
+
 fn cost_line(s: &Snapshot, account: &str) -> Option<String> {
     let summary = s.cost.as_ref()?.by_account.get(account)?;
     (summary.month > 0.0).then(|| {
