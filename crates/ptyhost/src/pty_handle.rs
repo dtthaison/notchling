@@ -2,7 +2,7 @@ use crate::host::{ExitHandler, Handle, Listener, Spawner};
 use crate::system;
 use crate::wire::SessionId;
 use crate::HostError;
-use notchling_engine::terminal::{Pty, PtyCommand, ReadOutcome};
+use notchling_term::{Pty, PtyCommand, ReadOutcome};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

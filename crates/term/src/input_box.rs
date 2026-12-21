@@ -1,6 +1,6 @@
 use super::screen::Shade;
-use crate::transcript::message::is_picture_name;
-use crate::transcript::stored::{as_stored, is_dropped};
+use crate::picture::is_picture_name;
+use crate::stored::{as_stored, is_dropped};
 
 pub const RULE: char = '─';
 pub const RULE_MIN: usize = 16;

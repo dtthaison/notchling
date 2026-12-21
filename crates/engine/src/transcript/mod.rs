@@ -28,7 +28,7 @@ pub mod shells_progress;
 pub mod shells_stop;
 pub mod shells_stuck;
 pub mod snapshot;
-pub mod stored;
+pub use notchling_term::stored;
 pub mod strict;
 pub mod subagents;
 pub mod tail;

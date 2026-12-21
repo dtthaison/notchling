@@ -1,5 +1,5 @@
 use crate::HostError;
-use notchling_engine::sessions::jobs::parse_object;
+use notchling_term::json::parse_object;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

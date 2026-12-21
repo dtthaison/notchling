@@ -4497,6 +4497,7 @@ dependencies = [
  "notchling-locale",
  "notchling-platform",
  "notchling-protocol",
+ "notchling-term",
  "p12",
  "rcgen",
  "regex",
@@ -4511,7 +4512,6 @@ dependencies = [
  "sha2 0.10.9",
  "toml 0.8.23",
  "tungstenite",
- "unicode-properties",
  "windows-sys 0.61.2",
  "zeroize",
 ]
@@ -4608,9 +4608,18 @@ name = "notchling-ptyhost"
 version = "2.10.0"
 dependencies = [
  "libc",
- "notchling-engine",
+ "notchling-term",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "notchling-term"
+version = "2.10.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "unicode-properties",
 ]
 
 [[package]]

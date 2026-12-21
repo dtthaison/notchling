@@ -18,8 +18,8 @@ pub const DROPPED_VARIABLE: &str = "NO_COLOR";
 #[derive(Clone, Debug)]
 pub struct PtyCommand {
     pub(crate) program: PathBuf,
-    pub(crate) args: Vec<OsString>,
-    pub(crate) cwd: Option<PathBuf>,
+    pub args: Vec<OsString>,
+    pub cwd: Option<PathBuf>,
     pub(crate) env: BTreeMap<OsString, OsString>,
     pub(crate) rows: u16,
     pub(crate) cols: u16,
