@@ -27,8 +27,13 @@ impl DiskOps {
     }
 
     pub fn status(&self) -> Value {
-        let thresholds = Thresholds::read(&self.data_dir.join("settings.json"));
-        disk::status(&self.data_dir, self.probe.space(&self.data_dir), thresholds)
+        let settings = self.data_dir.join("settings.json");
+        disk::status(
+            &self.data_dir,
+            self.probe.space(&self.data_dir),
+            Thresholds::read(&settings),
+            disk::max_build_folders(&settings),
+        )
     }
 }
 

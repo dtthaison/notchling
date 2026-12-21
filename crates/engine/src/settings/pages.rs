@@ -69,6 +69,7 @@ pub const PAGES: &[(&str, &[&str])] = &[
             "diskMinFreeForWriteGb",
             "diskWarnFreeGb",
             "diskPauseFreeGb",
+            "diskMaxBuildFolders",
             "cargoJobsAtOnce",
         ],
     ),

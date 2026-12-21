@@ -224,3 +224,30 @@ fn status_can_pick_one_job_or_only_those_that_need_a_person() {
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0]["session"], "s-stuck");
 }
+
+#[test]
+fn status_lists_a_job_waiting_for_disk_with_the_free_and_needed_gb() {
+    use crate::disk::queue::{post, Blocker, Waiting, STATE};
+    let (group, _inbox, tmp) = rig("status-waiting-disk");
+    let data = tmp.path("records").parent().unwrap().to_path_buf();
+    let blocker = Blocker::Space {
+        free_gb: 12,
+        need_gb: 40,
+    };
+    assert!(post(
+        &data,
+        &Waiting::of(std::process::id(), "codex", "/work", &blocker)
+    ));
+    let all = call(&group, ops::DELEGATE_STATUS, json!({})).unwrap();
+    let jobs = all["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["state"], STATE);
+    assert_eq!(jobs[0]["freeGb"], 12);
+    assert_eq!(jobs[0]["needGb"], 40);
+    assert_eq!(jobs[0]["folder"], "/work");
+    assert!(jobs[0]["description"].as_str().unwrap().contains("12 GB"));
+    let one = call(&group, ops::DELEGATE_STATUS, json!({"job": "abc"})).unwrap();
+    assert!(one["jobs"].as_array().unwrap().is_empty());
+    let person = call(&group, ops::DELEGATE_STATUS, json!({"needsPerson": true})).unwrap();
+    assert!(person["jobs"].as_array().unwrap().is_empty());
+}

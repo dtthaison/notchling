@@ -352,3 +352,23 @@ fn no_running_jobs_means_no_paused_card() {
         .iter()
         .all(|i| !i.id.starts_with("disk-paused:")));
 }
+
+#[test]
+fn the_watch_keeps_the_reserve_by_the_free_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = Arc::new(Book::default());
+    let reserve = Reserve::sized(dir.path(), 1024);
+    let file = reserve.path().to_path_buf();
+    let watch =
+        DiskWatch::new(dir.path().to_path_buf(), Arc::new(Fake), book).with_reserve(reserve);
+    watch.check(space(80), Thresholds::default(), 1000);
+    assert!(file.is_file());
+    watch.check(space(20), Thresholds::default(), 2000);
+    assert!(file.is_file());
+    watch.check(space(9), Thresholds::default(), 3000);
+    assert!(!file.exists());
+    watch.check(space(30), Thresholds::default(), 4000);
+    assert!(!file.exists());
+    watch.check(space(60), Thresholds::default(), 5000);
+    assert!(file.is_file());
+}

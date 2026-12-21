@@ -184,13 +184,9 @@ pub fn run(args: &[String]) -> i32 {
     let Ok(cwd) = std::env::current_dir() else {
         return Failure::failed("Can't tell which folder this runs in.").report(json);
     };
-    if let Some(refused) = crate::disk::write_refusal(
-        args,
-        &cwd,
-        &folders.home,
-        &layout.data_dir.join("settings.json"),
-        &crate::disk::Statvfs,
-    ) {
+    if let Some(refused) =
+        crate::disk::queue::hold_in_daemon_data(args, &cwd, &folders.home, &layout.data_dir)
+    {
         return refused.report(json);
     }
     crate::disk::note_write_job(args, &cwd, &folders.home, &layout.data_dir);
