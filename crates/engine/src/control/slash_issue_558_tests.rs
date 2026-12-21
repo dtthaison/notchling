@@ -66,7 +66,34 @@ fn a_project_command_found_on_disk_is_known() {
 fn a_tool_without_a_command_list_gives_none() {
     for tool in [Tool::Codex, Tool::Antigravity, Tool::Notchling] {
         assert!(tool
-            .slash_commands(std::path::Path::new("/nope"), "")
+            .slash_commands(std::path::Path::new("nope"), "")
             .is_none());
     }
+}
+
+#[test]
+fn an_mcp_prompt_word_is_always_known() {
+    assert_eq!(unknown_word("/mcp__github__review 12", &list()), None);
+    assert_eq!(unknown_word("/MCP__x__y", &list()), None);
+}
+
+#[test]
+fn a_skill_in_a_nested_folder_counts_by_its_name_or_its_folder() {
+    let dir = TempDir::new("slash-558-nested");
+    let home = dir.path("home");
+    let named = home.join(".claude/skills/synced/abc123/ship-it");
+    let bare = home.join(".claude/skills/synced/abc123/deploy-now");
+    std::fs::create_dir_all(&named).expect("dir");
+    std::fs::create_dir_all(&bare).expect("dir");
+    std::fs::write(
+        named.join("SKILL.md"),
+        "---\nname: shipper\ndescription: Ship it.\n---\nbody",
+    )
+    .expect("file");
+    std::fs::write(bare.join("SKILL.md"), "no front matter").expect("file");
+    let all = all(&home, "");
+    assert_eq!(unknown_word("/shipper", &all), None);
+    assert_eq!(unknown_word("/deploy-now", &all), None);
+    assert_eq!(unknown_word("/ship-it", &all), Some("ship-it".into()));
+    assert_eq!(unknown_word("/abc123", &all), Some("abc123".into()));
 }

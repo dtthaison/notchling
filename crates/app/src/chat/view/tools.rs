@@ -76,7 +76,7 @@ pub struct ChatTools {
     pub drafts: HashMap<String, String>,
     pub sending: bool,
     pub error: Option<String>,
-    pub unknown_slash: Option<(String, String)>,
+    pub unknown_slash: Option<(String, String, bool)>,
     pub agy_channel: String,
     pub agy_remote_in: String,
     pub agy_note: Option<(String, &'static str)>,

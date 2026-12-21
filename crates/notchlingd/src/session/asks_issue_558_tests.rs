@@ -6,6 +6,7 @@ use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use notchling_engine::consent::ConsentStore;
 use notchling_engine::control::slash::{self, SlashCommand};
+use notchling_locale as t;
 use std::sync::Mutex;
 
 struct Dir;
@@ -140,7 +141,7 @@ fn as_text_sends_the_words_as_plain_text() {
         .unwrap();
     assert_eq!(
         r.sent(),
-        [json!({"id": "kid", "text": format!("{}/approve c320237", slash::PLAIN_TEXT_LEAD)})]
+        [json!({"id": "kid", "text": format!("{} /approve c320237", t::chat::slash_text_lead())})]
     );
 }
 
@@ -157,4 +158,25 @@ fn a_known_command_and_plain_words_go_through_unchanged() {
             json!({"id": "kid", "text": "post /approve c1"})
         ]
     );
+}
+
+#[test]
+fn as_command_sends_an_unknown_word_as_it_is_and_both_flags_are_refused() {
+    let r = rig();
+    r.say(json!({"id": "kid", "text": "/approve c320237", "asCommand": true}))
+        .unwrap();
+    assert_eq!(r.sent(), [json!({"id": "kid", "text": "/approve c320237"})]);
+    let both = r
+        .say(json!({"id": "kid", "text": "/approve c1", "asCommand": true, "asText": true}))
+        .unwrap_err();
+    assert_eq!(both.code, ErrorCode::BadRequest);
+    assert_eq!(r.sent().len(), 1);
+}
+
+#[test]
+fn an_mcp_prompt_is_never_refused() {
+    let r = rig();
+    r.say(json!({"id": "kid", "text": "/mcp__github__review 12"}))
+        .unwrap();
+    assert_eq!(r.sent().len(), 1);
 }

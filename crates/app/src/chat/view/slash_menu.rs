@@ -4,6 +4,7 @@ use notchling_kit::labels::Corner;
 use notchling_kit::metric::{MENU_GAP, SIDE_PADDING};
 use notchling_kit::ui::{label, menu_panel, menu_row, KitPart, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
+use notchling_locale as t;
 
 use super::ChatView;
 use crate::chat::chrome;
@@ -42,6 +43,15 @@ impl ChatView {
         text: &str,
         cx: &mut Context<Self>,
     ) -> bool {
+        let forced = self
+            .tools
+            .unknown_slash
+            .as_ref()
+            .is_some_and(|(row, _, anyway)| *anyway && *row == session.agent.id);
+        if forced {
+            self.tools.unknown_slash = None;
+            return false;
+        }
         let Some(word) = crate::chat::slash_menu::unknown_for(
             session.tool.contract(),
             &self.root.home,
@@ -50,15 +60,25 @@ impl ChatView {
         ) else {
             return false;
         };
-        self.tools.unknown_slash = Some((session.agent.id.clone(), word));
+        self.tools.unknown_slash = Some((session.agent.id.clone(), word, false));
         cx.notify();
         true
     }
 
     pub(super) fn send_as_text(&mut self, cx: &mut Context<Self>) {
-        let text = slash::as_plain_text(self.tools.editor.read(cx).text());
+        let text = slash::as_plain_text(
+            self.tools.editor.read(cx).text(),
+            t::chat::slash_text_lead(),
+        );
         self.tools.editor.update(cx, |e, cx| e.set_text(&text, cx));
         self.tools.unknown_slash = None;
+        self.send_text(cx);
+    }
+
+    pub(super) fn send_anyway(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, _, anyway)) = self.tools.unknown_slash.as_mut() {
+            *anyway = true;
+        }
         self.send_text(cx);
     }
 
@@ -160,3 +180,7 @@ pub fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Opt
             .part_at("Command List", Corner::TopTrailing, a, cx),
     )
 }
+
+#[cfg(test)]
+#[path = "slash_unknown_view_tests.rs"]
+mod unknown_view_tests;

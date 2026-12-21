@@ -223,16 +223,26 @@ fn scan(dir: &Path, prefix: Option<&str>) -> Vec<SlashCommand> {
         }
     }
     let skills_dir = dir.join("skills");
-    for sub in names_in(&skills_dir) {
-        let file = skills_dir.join(&sub).join("SKILL.md");
-        if !file.is_file() {
-            continue;
-        }
-        let meta = front_matter(&file);
-        let name = meta.get("name").cloned().unwrap_or_else(|| sub.clone());
-        result.push(make(&name, &meta, prefix));
-    }
+    skills_in(&skills_dir, 0, prefix, &mut result);
     result
+}
+
+const SKILL_DEPTH: usize = 5;
+
+fn skills_in(dir: &Path, depth: usize, prefix: Option<&str>, result: &mut Vec<SlashCommand>) {
+    let mut subs = names_in(dir);
+    subs.sort();
+    for sub in subs {
+        let folder = dir.join(&sub);
+        let file = folder.join("SKILL.md");
+        if file.is_file() {
+            let meta = front_matter(&file);
+            let name = meta.get("name").cloned().unwrap_or_else(|| sub.clone());
+            result.push(make(&name, &meta, prefix));
+        } else if depth + 1 < SKILL_DEPTH && !sub.starts_with('.') && folder.is_dir() {
+            skills_in(&folder, depth + 1, prefix, result);
+        }
+    }
 }
 
 fn names_in(dir: &Path) -> Vec<String> {
@@ -361,11 +371,9 @@ pub fn word_of(text: &str) -> Option<&str> {
         .then_some(word)
 }
 
-pub const PLAIN_TEXT_LEAD: &str = "Plain text, not a slash command: ";
-
-pub fn as_plain_text(text: &str) -> String {
+pub fn as_plain_text(text: &str, lead: &str) -> String {
     if word_of(text).is_some() {
-        format!("{PLAIN_TEXT_LEAD}{}", text.trim_start())
+        format!("{lead} {}", text.trim_start())
     } else {
         text.to_string()
     }
@@ -374,6 +382,9 @@ pub fn as_plain_text(text: &str) -> String {
 pub fn unknown_word(text: &str, commands: &[SlashCommand]) -> Option<String> {
     let word = word_of(text)?;
     let low = word.to_lowercase();
+    if low.starts_with("mcp__") {
+        return None;
+    }
     let known = commands.iter().any(|c| {
         let name = c.name.to_lowercase();
         name == low || name.rsplit(':').next() == Some(low.as_str())

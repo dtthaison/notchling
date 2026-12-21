@@ -2,6 +2,7 @@ use super::{Action, SessionAsks, Target};
 use crate::acting_ops::bad;
 use notchling_engine::control::slash;
 use notchling_local_api::ApiError;
+use notchling_locale as t;
 use serde_json::{json, Value};
 
 impl SessionAsks {
@@ -22,8 +23,15 @@ impl SessionAsks {
         let Some(word) = slash::word_of(&text) else {
             return Ok(text);
         };
-        if args.get("asText").and_then(Value::as_bool) == Some(true) {
-            return Ok(slash::as_plain_text(&text));
+        let flag = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
+        if flag("asText") && flag("asCommand") {
+            return Err(bad("--as-text and --as-command can't go together."));
+        }
+        if flag("asText") {
+            return Ok(slash::as_plain_text(&text, t::chat::slash_text_lead()));
+        }
+        if flag("asCommand") {
+            return Ok(text);
         }
         let Some(commands) = self.dir.slash_commands(target) else {
             return Ok(text);
@@ -34,7 +42,9 @@ impl SessionAsks {
         let title = notchling_engine::contract::Tool::parse(target.tool)
             .map_or(target.tool, |tool| tool.title());
         Err(bad(format!(
-            "/{word} is not a command of {title}. Send it as plain text with --as-text."
+            "{} {}",
+            t::chat::slash_unknown(word, title),
+            t::chat::slash_unknown_agent()
         ))
         .with_reason("unknown_command"))
     }
