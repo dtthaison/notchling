@@ -225,10 +225,7 @@ pub fn limit_item(tool: &str, day: i64, resets_at: i64, created_ms: i64) -> Item
 }
 
 pub fn budget_item(project: &str, resets_at: u64, created_ms: i64) -> Item {
-    let resets = format!(
-        "{} 00:00 UTC",
-        notchling_work::delivery::date::ymd(resets_at)
-    );
+    let resets = t::inbox::budget_resets_at(&notchling_work::delivery::date::ymd(resets_at));
     Item {
         id: format!("{BUDGET_PREFIX}{project}:{resets_at}"),
         kind: Kind::Notice,

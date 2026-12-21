@@ -105,7 +105,7 @@ settings-evidence-blocker-phase = The project's .notchling/delivery.json is belo
 # A condition before merge is switched on, missing so far: the required delivery-gate check is not yet pinned to the user's own GitHub App.
 settings-autonomy-condition-gate-pinned = The delivery-gate check is not pinned to your GitHub App yet.
 
-# A condition before merge is switched on, missing so far: the App's merge switch in Settings > GitHub is off.
+# A condition before merge is switched on, missing so far: the App's merge switch in Settings > Autonomy is off.
 settings-autonomy-condition-merge-switch-on = The merge switch is off.
 
 # A condition before merge is switched on, missing so far: the week or two of "would have merged" logging has not been compared with what the maintainer did.
@@ -132,8 +132,8 @@ settings-evidence-no-record = missing: no record
 # Why a change still waits for a person: T2 changes always do.
 settings-evidence-blocker-t2 = T2 changes always wait for a person.
 
-# Why a change still waits for a person: the project's token budget is spent or could not be read.
-settings-evidence-blocker-budget = The project's token budget is spent.
+# Why a change still waits for a person: the project's token budget is spent or what it spent could not be read.
+settings-evidence-blocker-budget = The project's token budget is spent, or what it spent couldn't be read.
 
 # Why a change still waits for a person: part of the evidence pack is missing.
 settings-evidence-blocker-missing = The evidence pack is not complete.

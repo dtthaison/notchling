@@ -101,9 +101,9 @@ fn a_recorded_off_survives_a_new_train_over_the_same_folder() {
         )
         .expect("off");
     let again = crate::delivery_train::permission_record::load(rig.train.data_dir(), PROJECT);
-    assert_eq!(again[&Permission::Push], false);
-    assert_eq!(again[&Permission::Release], false);
-    assert_eq!(again[&Permission::Issues], true);
+    assert!(!again[&Permission::Push]);
+    assert!(!again[&Permission::Release]);
+    assert!(again[&Permission::Issues]);
 }
 
 #[test]

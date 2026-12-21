@@ -22,7 +22,6 @@ const KEY_REUSED: &str = "That key was used for a different request. Use a new k
 const NEEDS_REASON: &str = "Say why with --reason: the card shows it to the user.";
 const NOTHING: &str = "The train is on and nothing is held, so there is nothing to ask.";
 const MERGE_ON: &str = "The merge switch is on already.";
-const SWITCH_ON: &str = "That switch is on already.";
 const MAX_LISTED: usize = 20;
 const SEVERAL: &str = "More than one project is held. Say which with --project owner/repo.";
 
@@ -315,7 +314,9 @@ impl DeliveryTrainAsks {
             .ok_or_else(|| bad(&format!("{project} is not one of your projects")))?;
         let project = repo.full();
         if train.permission_switch(&project, permission).is_on() {
-            return Err(bad(SWITCH_ON).with_reason("already_on"));
+            return Err(
+                bad(notchling_locale::delivery::switch_already_on()).with_reason("already_on")
+            );
         }
         let inner = json!({"project": project, "name": permission.key()});
         let digest = sha256_hex(inner.to_string().as_bytes());
@@ -367,10 +368,10 @@ impl DeliveryTrainAsks {
                 let project = row.change["project"].as_str().unwrap_or_default();
                 match row.change["name"].as_str().and_then(Permission::parse) {
                     Some(p) if train.permission_switch(project, p).is_on() => {
-                        Err("the switch is on already".to_string())
+                        Err(notchling_locale::delivery::still_switch_on().to_string())
                     }
                     Some(_) => Ok(()),
-                    None => Err("that switch does not exist".to_string()),
+                    None => Err(notchling_locale::delivery::still_switch_unknown().to_string()),
                 }
             }
             Some("merge")

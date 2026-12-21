@@ -6170,7 +6170,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Download updates automatically"),
             Body::Plain("Auto-revert of a merge that turns main red"),
             Body::Plain("Beta is ahead of Stable"),
-            Body::Plain("The project's token budget is spent."),
+            Body::Plain("The project's token budget is spent, or what it spent couldn't be read."),
             Body::Plain("The evidence pack is not complete."),
             Body::Plain("The project's .notchling/delivery.json is below phase 3."),
             Body::Plain("T2 changes always wait for a person."),

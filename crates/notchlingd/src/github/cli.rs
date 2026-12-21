@@ -20,8 +20,6 @@ const FLAGS: [&str; 1] = ["--off"];
 
 const DONE: &str = "Done: the user finished the GitHub bot request.";
 const ENABLED: &str = "Done: the user said yes and the bot is changed.";
-const SWITCHED_ON: &str = "Done: the user said yes and the switch is on.";
-const ALREADY_ON: &str = "Nothing to change: the switch is on already.";
 const ALREADY: &str = "Nothing to change: the bot is already that way.";
 
 pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
@@ -110,7 +108,12 @@ pub fn run(raw: &[String]) -> i32 {
         Ok(Plan::Call(op, args)) => crate::machines_cli::read(&scanned, op, args),
         Ok(Plan::Card(op, body)) => through_card(op, body, &scanned, USAGE, |_, free| {
             if op == ops::DELIVERY_PERMISSION_ASK {
-                return if free { ALREADY_ON } else { SWITCHED_ON }.to_string();
+                return if free {
+                    notchling_locale::delivery::switch_nothing_to_change()
+                } else {
+                    notchling_locale::delivery::switch_done()
+                }
+                .to_string();
             }
             match (op == ops::GITHUB_ENABLE, free) {
                 (true, true) => ALREADY,

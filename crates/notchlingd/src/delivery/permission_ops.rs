@@ -51,7 +51,7 @@ impl DeliveryPermissionOps {
             let missing = self.merge.missing(&project)?;
             if !missing.is_empty() {
                 return Err(forbidden(
-                    &format!("The merge switch can't be turned on yet. {}", why(&missing)),
+                    &notchling_locale::delivery::merge_switch_not_yet(&why(&missing)),
                     "conditions_missing",
                 ));
             }

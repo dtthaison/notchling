@@ -504,49 +504,46 @@ pub fn gate_status(reply: &Value) -> String {
 }
 
 pub fn budget(reply: &Value) -> String {
+    use notchling_locale::delivery as w;
     let project = str_at(reply, "/project");
     if reply.get("limited").and_then(Value::as_bool) != Some(true) {
-        return format!("{project} has no token budget set.");
+        return w::budget_none(project);
     }
-    let mut lines = vec![format!(
-        "Token budget for {project} (UTC days, weeks from Monday):"
-    )];
+    let mut lines = vec![w::budget_head(project)];
     for (key, label) in [
-        ("dailyTokens", "daily tokens"),
-        ("weeklyTokens", "weekly tokens"),
-        ("dailyDollars", "daily dollars"),
-        ("weeklyDollars", "weekly dollars"),
+        ("dailyTokens", w::budget_label_daily_tokens()),
+        ("weeklyTokens", w::budget_label_weekly_tokens()),
+        ("dailyDollars", w::budget_label_daily_dollars()),
+        ("weeklyDollars", w::budget_label_weekly_dollars()),
     ] {
         let cap = reply.pointer(&format!("/budget/{key}"));
         if cap.and_then(Value::as_f64).is_some_and(|n| n > 0.0) {
-            lines.push(format!(
-                "  {label}: {}",
-                compact(cap.unwrap_or(&Value::Null))
-            ));
+            lines.push(w::budget_cap(label, &compact(cap.unwrap_or(&Value::Null))));
         }
     }
-    lines.push(format!(
-        "Spent today: {} tokens, ${:.2}. This week: {} tokens, ${:.2}.",
-        u64_at(reply, "/totals/dayTokens"),
-        reply
-            .pointer("/totals/dayDollars")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0),
-        u64_at(reply, "/totals/weekTokens"),
-        reply
-            .pointer("/totals/weekDollars")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0),
+    let dollars = |pointer: &str| {
+        format!(
+            "{:.2}",
+            reply
+                .pointer(pointer)
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+        )
+    };
+    lines.push(w::budget_spent_line(
+        &u64_at(reply, "/totals/dayTokens").to_string(),
+        &dollars("/totals/dayDollars"),
+        &u64_at(reply, "/totals/weekTokens").to_string(),
+        &dollars("/totals/weekDollars"),
     ));
     if reply.get("readable").and_then(Value::as_bool) != Some(true) {
-        lines.push("The spend can't be read yet: merges are held as budget.".to_string());
+        lines.push(w::budget_unreadable().to_string());
     } else if reply.get("held").and_then(Value::as_bool) == Some(true) {
-        lines.push(format!(
-            "The budget is spent; it resets at {} (unix time). New work started by bots or the merge train waits and merges are held as budget; work you start by hand only warns.",
-            u64_at(reply, "/spent/resetsAt")
+        lines.push(w::budget_held(
+            &u64_at(reply, "/spent/resetsAt").to_string(),
         ));
     } else {
-        lines.push("The budget is not spent.".to_string());
+        lines.push(w::budget_not_spent().to_string());
     }
     lines.join("\n")
 }

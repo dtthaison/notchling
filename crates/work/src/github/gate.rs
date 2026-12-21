@@ -161,10 +161,12 @@ fn mutation_fields(query: &str) -> Option<Vec<String>> {
             Token::Punct('(' | '[') => depth += 1,
             Token::Punct('}' | ')' | ']') => depth = depth.checked_sub(1)?,
             Token::Punct('.' | '@') if selections == 1 && depth == 1 => return None,
-            Token::Name(name) if selections == 1 && depth == 1 => {
-                if tokens.get(index + 1) != Some(&Token::Punct(':')) {
-                    fields.push(name.clone());
-                }
+            Token::Name(name)
+                if selections == 1
+                    && depth == 1
+                    && tokens.get(index + 1) != Some(&Token::Punct(':')) =>
+            {
+                fields.push(name.clone());
             }
             _ => {}
         }

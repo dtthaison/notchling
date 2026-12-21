@@ -30,7 +30,7 @@ pub const ROWS: &[Row] = &[
     row(
         "github permissions",
         "notchling github permissions [<owner/repo>] [--org <organization>] [--json] [--socket <path>]",
-        "without a project: the permissions the turned-on bot features need against what each installation of the organization's GitHub App granted; with a project: its six GitHub switches (issues, comment, push, pr, merge, release), each one's name, what it allows and whether it is on; every switch is off at every daemon start",
+        "without a project: the permissions the turned-on bot features need against what each installation of the organization's GitHub App granted; with a project: its six GitHub switches (issues, comment, push, pr, merge, release), each one's name, what it allows and whether it is on; the choices are kept in the daemon's data folder: issues, comment, push, pr and release start on, merge starts off, and a file that can't be read counts as all off",
         &[read("github.permissions"), read("delivery.permission.list")],
         "none",
         true,

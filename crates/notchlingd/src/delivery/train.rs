@@ -32,8 +32,6 @@ pub const OFF: &str =
 pub const MERGE_NAME: &str = "merge";
 pub const MERGE_OFF: &str =
     "the merge switch is off: no pull request merges without the maintainer until the user turns it on";
-pub const PERMISSION_OFF: &str =
-    "the switch is off: Notchling does nothing on the forge for it until the user turns it on in Settings > GitHub";
 pub const NOT_ALLOWED: &str =
     "Autonomy for this project is Ask: no pull request merges without the maintainer";
 pub const EVERY_MS: i64 = 60_000;
@@ -215,7 +213,11 @@ impl Train {
             for (p, on) in permission_record::load(&self.data_dir, &key) {
                 held.insert(
                     (key.clone(), p),
-                    SwitchFlag::in_memory(p.key(), PERMISSION_OFF, on),
+                    SwitchFlag::in_memory(
+                        p.key(),
+                        notchling_locale::delivery::permission_off(),
+                        on,
+                    ),
                 );
             }
         }

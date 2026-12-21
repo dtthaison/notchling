@@ -391,3 +391,6 @@ inbox-delegate-stuck-title = A delegated job needs you
 
 # Detail of the Inbox card for a delegated job that a person has to take over. { $folder } is the folder it worked in, { $rounds } a number of rounds, like 3, and { $findings } what still fails.
 inbox-delegate-stuck-detail = The job in { $folder } still fails after { $rounds } rounds and a stronger model. What fails: { $findings }
+
+# When a spent token budget resets: the day it ends, at midnight UTC. $date is year-month-day.
+inbox-budget-resets-at = { $date } 00:00 UTC
