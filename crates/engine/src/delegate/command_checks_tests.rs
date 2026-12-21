@@ -53,7 +53,7 @@ fn the_text_of_a_job_that_needs_checks_ends_with_the_words_for_it() {
         .contains("Checks failed: unit failed\nCode: checks_failed"));
     assert!(ran.out.trim_end().ends_with(&format!(
         "Looks fine.\n\n{}",
-        notchling_locale::delegate::needs_checks()
+        crate::words::delegate::needs_checks()
     )));
 }
 

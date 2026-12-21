@@ -355,7 +355,8 @@ pub fn layer_title(layer: Layer) -> &'static str {
 }
 
 pub fn item_title(id: &str) -> Option<&'static str> {
-    notchling_engine::checks::catalogue::item_title(id)
+    notchling_engine::checks::catalogue::item_def(id)?;
+    t::lookup(&format!("settings-checks-item-{id}")).map(|text| text.get())
 }
 
 pub fn layer_dot(state: LayerState) -> Dot {

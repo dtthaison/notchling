@@ -2,6 +2,7 @@ use notchling_engine::vault::runner;
 use std::collections::BTreeMap;
 
 fn main() {
+    notchling_agent::words::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(at) = args.iter().position(|a| a == "--") else {
         std::process::exit(2);

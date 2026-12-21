@@ -64,56 +64,54 @@ impl Refusal {
     pub fn ask(&self) -> String {
         match self {
             Refusal::NoneOn | Refusal::NoneOnMore | Refusal::Unknown(_) => {
-                notchling_locale::delegate::claude_none_on_ask().to_string()
+                crate::words::delegate::claude_none_on_ask().to_string()
             }
             Refusal::AllOut { .. } | Refusal::Busy { .. } => {
-                notchling_locale::delegate::claude_all_out_ask().to_string()
+                crate::words::delegate::claude_all_out_ask().to_string()
             }
-            Refusal::Off(a) => notchling_locale::delegate::claude_account_ask(&a.email),
+            Refusal::Off(a) => crate::words::delegate::claude_account_ask(&a.email),
             Refusal::SignedOut(a) => {
-                notchling_locale::delegate::claude_account_signed_out_ask(&a.email)
+                crate::words::delegate::claude_account_signed_out_ask(&a.email)
             }
         }
     }
 
     pub fn message(&self) -> String {
         match self {
-            Refusal::NoneOn => notchling_locale::delegate::claude_none_on().to_string(),
+            Refusal::NoneOn => crate::words::delegate::claude_none_on().to_string(),
             Refusal::NoneOnMore => format!(
                 "{} {}",
-                notchling_locale::delegate::claude_none_on(),
-                notchling_locale::delegate::claude_more()
+                crate::words::delegate::claude_none_on(),
+                crate::words::delegate::claude_more()
             ),
             Refusal::AllOut { earliest, more } => {
                 let base = match earliest {
                     Some(at) => {
-                        notchling_locale::delegate::claude_all_out_at(&crate::limits::text::clock(
+                        crate::words::delegate::claude_all_out_at(&crate::limits::text::clock(
                             *at,
                             crate::transcript::util::now_secs(),
                             crate::limits::text::Zone::LOCAL,
                         ))
                     }
-                    None => notchling_locale::delegate::claude_all_out().to_string(),
+                    None => crate::words::delegate::claude_all_out().to_string(),
                 };
                 if *more {
-                    format!("{base} {}", notchling_locale::delegate::claude_more())
+                    format!("{base} {}", crate::words::delegate::claude_more())
                 } else {
                     base
                 }
             }
             Refusal::Busy { more } => {
-                let base = notchling_locale::delegate::pool_all_busy().to_string();
+                let base = crate::words::delegate::pool_all_busy().to_string();
                 if *more {
-                    format!("{base} {}", notchling_locale::delegate::claude_more())
+                    format!("{base} {}", crate::words::delegate::claude_more())
                 } else {
                     base
                 }
             }
-            Refusal::Off(a) => notchling_locale::delegate::claude_account_off(&a.email),
-            Refusal::Unknown(name) => notchling_locale::delegate::claude_account_unknown(name),
-            Refusal::SignedOut(a) => {
-                notchling_locale::delegate::claude_account_signed_out(&a.email)
-            }
+            Refusal::Off(a) => crate::words::delegate::claude_account_off(&a.email),
+            Refusal::Unknown(name) => crate::words::delegate::claude_account_unknown(name),
+            Refusal::SignedOut(a) => crate::words::delegate::claude_account_signed_out(&a.email),
         }
     }
 }

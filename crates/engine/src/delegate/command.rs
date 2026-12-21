@@ -134,7 +134,7 @@ pub fn run_with(
             let _ = writeln!(
                 err,
                 "{}",
-                notchling_locale::delegate::map_saved(&path.to_string_lossy())
+                crate::words::delegate::map_saved(&path.to_string_lossy())
             );
         }
     }
@@ -192,7 +192,7 @@ pub fn run_with(
         && outcome.error.is_none()
         && !outcome.timed_out
     {
-        outcome.error = Some(notchling_locale::delegate::declined_no_edits().into());
+        outcome.error = Some(crate::words::delegate::declined_no_edits().into());
         outcome.code = Some("declined_no_edits".into());
         outcome.wrapped_up = false;
     }
@@ -344,7 +344,7 @@ fn gate_and_fix(
     {
         outcome
             .warnings
-            .push(notchling_locale::delegate::review_not_fixed_seat(account));
+            .push(crate::words::delegate::review_not_fixed_seat(account));
     }
     if let (Some(note), Some(seen)) = (&looped.note, &deps.escalated) {
         if note.escalated_to.is_some() || note.needs_person {

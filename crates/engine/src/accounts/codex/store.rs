@@ -707,7 +707,7 @@ impl CodexStore {
             match e {
                 delegate::SeatError::Busy => AccountError::busy("A delegated run is using this account's login, so the account wasn't changed. Try again when it ends."),
                 delegate::SeatError::Lock => AccountError::new("Couldn't check whether a delegated run is using this account's login, so the account wasn't changed."),
-                delegate::SeatError::Unsupported => AccountError::new(notchling_locale::delegate::codex_seat_unsupported()),
+                delegate::SeatError::Unsupported => AccountError::new(crate::words::delegate::codex_seat_unsupported()),
                 delegate::SeatError::Unsaved => AccountError::new("The login a delegated run renewed for this account couldn't be saved in the Keychain, so the account wasn't changed. Unlock the Keychain and try again."),
                 delegate::SeatError::Files => AccountError::new("The private login files a delegated run left for this account couldn't be read or removed, so the account wasn't changed."),
             }

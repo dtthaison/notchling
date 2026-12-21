@@ -1,6 +1,7 @@
 use notchling_app::machines::cli::{self, Command};
 
 fn main() {
+    notchling_agent::words::install();
     let command = match cli::parse(std::env::args().skip(1)) {
         Ok(command) => command,
         Err(message) => {

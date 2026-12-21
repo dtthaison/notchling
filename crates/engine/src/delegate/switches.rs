@@ -16,9 +16,9 @@ pub fn key_of(tool: Tool) -> &'static str {
 
 pub fn name_of(tool: Tool) -> &'static str {
     match tool {
-        Tool::Codex => notchling_locale::delegate::tool_codex(),
-        Tool::Agy => notchling_locale::delegate::tool_agy(),
-        Tool::Claude => notchling_locale::delegate::tool_claude(),
+        Tool::Codex => crate::words::delegate::tool_codex(),
+        Tool::Agy => crate::words::delegate::tool_agy(),
+        Tool::Claude => crate::words::delegate::tool_claude(),
     }
 }
 
@@ -37,7 +37,7 @@ pub fn agent_is_off(file: Option<&Path>) -> bool {
 }
 
 pub fn agent_refusal() -> String {
-    notchling_locale::delegate::tool_off(notchling_locale::delegate::agent_title())
+    crate::words::delegate::tool_off(crate::words::delegate::agent_title())
 }
 
 pub fn off_tools(deps: &Deps) -> Vec<Tool> {
@@ -49,11 +49,11 @@ pub fn off_tools(deps: &Deps) -> Vec<Tool> {
 }
 
 pub fn refusal(tool: Tool) -> String {
-    notchling_locale::delegate::tool_off(name_of(tool))
+    crate::words::delegate::tool_off(name_of(tool))
 }
 
 pub fn note(tool: Tool) -> String {
-    notchling_locale::delegate::tool_off_note(name_of(tool))
+    crate::words::delegate::tool_off_note(name_of(tool))
 }
 
 pub fn turn_on_command(tool: Tool) -> String {
@@ -61,7 +61,7 @@ pub fn turn_on_command(tool: Tool) -> String {
 }
 
 pub fn turn_on_hint(tool: Tool) -> String {
-    notchling_locale::delegate::tool_off_ask(name_of(tool), &turn_on_command(tool))
+    crate::words::delegate::tool_off_ask(name_of(tool), &turn_on_command(tool))
 }
 
 #[cfg(test)]

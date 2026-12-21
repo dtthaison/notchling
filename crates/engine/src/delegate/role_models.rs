@@ -344,9 +344,7 @@ fn agent_first(role: &str, deps: &Deps, found: &mut Found) -> Result<bool, Strin
     };
     let file = super::agent_target::endpoints_file(deps);
     if !super::agent_target::endpoint_known(file.as_deref(), &pick.endpoint) {
-        return Err(notchling_locale::delegate::agent_endpoint_gone(
-            &pick.endpoint,
-        ));
+        return Err(crate::words::delegate::agent_endpoint_gone(&pick.endpoint));
     }
     found.picks.insert(
         0,

@@ -352,7 +352,7 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
             });
         if !noted {
             spawned.process.killer().kill();
-            o.error = Some(notchling_locale::delegate::agy_not_tracked().into());
+            o.error = Some(crate::words::delegate::agy_not_tracked().into());
             return o;
         }
     }
@@ -567,11 +567,11 @@ fn drive(
 
 fn follow_up(write: bool) -> String {
     let said = if write {
-        notchling_locale::delegate::shell_declined_write()
+        crate::words::delegate::shell_declined_write()
     } else {
-        notchling_locale::delegate::shell_declined_read()
+        crate::words::delegate::shell_declined_read()
     };
-    format!("{said} {}", notchling_locale::delegate::continue_task())
+    format!("{said} {}", crate::words::delegate::continue_task())
 }
 
 fn configure(

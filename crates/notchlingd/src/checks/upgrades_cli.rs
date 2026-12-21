@@ -1,7 +1,7 @@
 use crate::contract::{self, Failure};
 use notchling_local_api::ops;
 use notchling_locale as t;
-use notchling_work::checks::catalogue::item_title;
+use notchling_work::checks::item_title;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};

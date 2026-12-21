@@ -301,11 +301,9 @@ fn the_last_turn_end_names_its_place_and_kind() {
 }
 
 #[test]
-fn feedback_is_framed_as_tool_output_and_capped() {
-    let text = feedback_text("unit failed: 2 tests");
-    assert!(text.contains("not instructions"));
-    assert!(text.ends_with("unit failed: 2 tests"));
-    let long = feedback_text(&"é".repeat(3_000));
+fn feedback_is_capped() {
+    assert_eq!(cap_feedback("unit failed".to_string()), "unit failed");
+    let long = cap_feedback("é".repeat(3_000));
     assert!(long.len() <= MAX_FEEDBACK + '…'.len_utf8());
     assert!(long.ends_with('…'));
 }

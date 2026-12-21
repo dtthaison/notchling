@@ -4,6 +4,15 @@ use super::files::{DiskFiles, Files, MemFiles};
 use super::model::{ItemState, Layer, LayerState, Scorecard, Stack};
 use super::*;
 
+#[test]
+fn every_catalogue_item_has_a_title_and_others_none() {
+    for def in CATALOGUE {
+        assert!(item_title(def.id).is_some(), "{}", def.id);
+    }
+    assert_eq!(item_title("build-entry"), Some("One Build Entry"));
+    assert_eq!(item_title("nope"), None);
+}
+
 struct PanicSpawner;
 
 impl Spawner for PanicSpawner {

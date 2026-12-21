@@ -65,6 +65,10 @@ pub fn projects_of(reply: &Value) -> Vec<(String, String)> {
     out
 }
 
+pub fn title(level: Level) -> &'static str {
+    notchling_agent::words::autonomy_title(level)
+}
+
 pub fn description(level: Level) -> &'static str {
     match level {
         Level::Ask => t::settings::about_autonomy_ask(),
@@ -74,14 +78,12 @@ pub fn description(level: Level) -> &'static str {
 }
 
 pub fn effective_line(read: &Read) -> String {
-    t::settings::autonomy_effective(read.level.title())
+    t::settings::autonomy_effective(title(read.level))
 }
 
 pub fn sources_line(read: &Read) -> String {
-    let repo = read
-        .repo
-        .map_or(t::settings::autonomy_not_read(), Level::title);
-    t::settings::autonomy_sources(read.local.title(), repo)
+    let repo = read.repo.map_or(t::settings::autonomy_not_read(), title);
+    t::settings::autonomy_sources(title(read.local), repo)
 }
 
 impl AutonomyModel {

@@ -36,6 +36,7 @@ libc.workspace = true
 
 # A test certificate in the Swift app's PKCS#12 layout, for the bridge ops' tests.
 [dev-dependencies]
+notchling-engine = { path = "../engine", features = ["test-words"] }
 libc.workspace = true
 rcgen.workspace = true
 p12.workspace = true

@@ -53,6 +53,7 @@ gpui = { version = "=0.2.2", features = ["runtime_shaders", "test-support"] }
 
 # The phone panel's readers are tested on the engine bridge's real replies, over a test certificate.
 [dev-dependencies]
+notchling-engine = { path = "../engine", features = ["test-words"] }
 rcgen.workspace = true
 p12.workspace = true
 libc.workspace = true

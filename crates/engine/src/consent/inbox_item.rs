@@ -167,13 +167,13 @@ fn bot_title(row: &Consent, who: &str) -> String {
         Some("skill_remove") => format!("{who} asks to remove a skill from your bot"),
         Some("routine_on") => format!("{who} asks to turn on a routine of your bot"),
         Some("forget_episode") => format!("{who} asks your bot to forget a conversation"),
-        Some("forget_about") => notchling_locale::consent::bots_title_forget_about(who),
-        Some("forget_all") => notchling_locale::consent::bots_title_forget_all(who),
-        Some("notes") => notchling_locale::consent::bots_title_notes(who),
-        Some("media_remove") => notchling_locale::consent::bots_title_media_remove(who),
-        Some("media_pin") => notchling_locale::consent::bots_title_media_pin(who),
-        Some("machine_pin") => notchling_locale::consent::bots_title_machine_pin(who),
-        Some("bot_settings") => notchling_locale::consent::bots_title_bot_settings(who),
+        Some("forget_about") => crate::words::consent::bots_title_forget_about(who),
+        Some("forget_all") => crate::words::consent::bots_title_forget_all(who),
+        Some("notes") => crate::words::consent::bots_title_notes(who),
+        Some("media_remove") => crate::words::consent::bots_title_media_remove(who),
+        Some("media_pin") => crate::words::consent::bots_title_media_pin(who),
+        Some("machine_pin") => crate::words::consent::bots_title_machine_pin(who),
+        Some("bot_settings") => crate::words::consent::bots_title_bot_settings(who),
         _ => format!("{who} asks to set up a bot"),
     }
 }
@@ -245,7 +245,7 @@ pub fn title_of(row: &Consent) -> String {
         OUTBOX => outbox_title(row, who),
         APP_UPDATE => app_update_title(row, who),
         AUTONOMY => autonomy_title(row, who),
-        DISK_CLEAN => notchling_locale::disk::clean_title(who),
+        DISK_CLEAN => crate::words::disk::clean_title(who),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
@@ -260,7 +260,7 @@ fn model_title(row: &Consent, who: &str) -> String {
 }
 
 fn outbox_title(row: &Consent, who: &str) -> String {
-    use notchling_locale::consent as words;
+    use crate::words::consent as words;
     let name = session_name(row);
     match row.change.get("action").and_then(Value::as_str) {
         Some("edit") => words::outbox_title_edit(who, &name),
@@ -281,7 +281,7 @@ fn app_update_title(row: &Consent, who: &str) -> String {
         .get("to")
         .and_then(Value::as_str)
         .unwrap_or(&row.target);
-    notchling_locale::consent::update_app_title(who, from, to)
+    crate::words::consent::update_app_title(who, from, to)
 }
 
 fn autonomy_title(row: &Consent, who: &str) -> String {
@@ -296,7 +296,12 @@ fn autonomy_title(row: &Consent, who: &str) -> String {
         .and_then(Value::as_str)
         .and_then(crate::delivery::autonomy_level::Level::parse)
         .unwrap_or_default();
-    notchling_locale::consent::autonomy_title(who, project, level.title())
+    let level = match level {
+        crate::delivery::autonomy_level::Level::Ask => crate::words::settings::autonomy_ask(),
+        crate::delivery::autonomy_level::Level::Tiered => crate::words::settings::autonomy_tiered(),
+        crate::delivery::autonomy_level::Level::Full => crate::words::settings::autonomy_full(),
+    };
+    crate::words::consent::autonomy_title(who, project, level)
 }
 
 fn github_title(row: &Consent, who: &str) -> String {
@@ -328,7 +333,7 @@ pub fn detail_of(row: &Consent) -> String {
             "Open the form on your Mac to add it. Its value never reaches the agent.".to_string()
         }
         FILE_EDIT => file_edit_detail(row),
-        APP_UPDATE => notchling_locale::consent::update_app_detail().to_string(),
+        APP_UPDATE => crate::words::consent::update_app_detail().to_string(),
         SESSION | SESSION_STOP => session_detail(row),
         DISPATCH | JOB | JOB_STOP => job_detail(row),
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE

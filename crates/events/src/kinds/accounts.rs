@@ -93,9 +93,9 @@ kinds! {
         }
     }
     LimitsNoTarget = "limits.no_target", kv 1 {
-        title: notchling_locale::usage::NO_TARGET_TITLE.english(),
-        records: notchling_locale::usage::NO_TARGET_RECORDS.english(),
-        why: notchling_locale::usage::NO_TARGET_WHY.english(),
+        title: "No Account Available for Limit Switch",
+        records: "An account reached its switch threshold or hit a usage limit, and no saved account was available. The event counts why each alternative was skipped.",
+        why: "Shows why Notchling stayed on the account in use.",
         default: On,
         lock: Lock::Toggle,
         sinks: ACTIVITY,

@@ -110,9 +110,7 @@ fn the_project_checks_are_named_in_the_prompt_only_when_there_are_some() {
     let commands = vec!["cargo fmt".to_string(), "cargo test".to_string()];
     let text = with_checks("go", &commands);
     assert!(text.starts_with("go\n\n"));
-    assert!(
-        text.ends_with(&notchling_locale::delegate::run_these_checks(
-            "cargo fmt, cargo test"
-        ))
-    );
+    assert!(text.ends_with(&crate::words::delegate::run_these_checks(
+        "cargo fmt, cargo test"
+    )));
 }
