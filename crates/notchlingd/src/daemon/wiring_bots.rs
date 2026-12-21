@@ -45,6 +45,7 @@ use crate::delivery_ops::{DeliveryOps, Projects};
 use crate::delivery_propose::{BotProposer, DeliveryPropose, Proposer};
 use crate::delivery_quarantine::DeliveryQuarantine;
 use crate::delivery_train::asks::DeliveryTrainAsks;
+use crate::delivery_train::budget_ops::DeliveryBudgetOps;
 use crate::delivery_train::merge_ops::DeliveryMergeOps;
 use crate::delivery_train::notes::{self, TrainNotes};
 use crate::delivery_train::ops::DeliveryTrainOps;
@@ -679,7 +680,14 @@ pub fn wire(
             )),
         ),
         Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
-    ));
+    )
+    .with_spend(Arc::new(crate::delivery_budget_spend::BotSpend::new(
+        store.clone(),
+        Arc::new(LedgerSource::new(
+            wired.limits.cost().clone(),
+            Arc::new(|| crate::acting_ops::now_ms() as f64 / 1000.0),
+        )),
+    ))));
     let host = Arc::new(
         crate::delivery_host::ConfiguredHost::new(
             gh.clone(),
@@ -734,6 +742,7 @@ pub fn wire(
         .with_group(release)
         .with_group(DeliveryShadowOps::new(train.clone()))
         .with_group(DeliveryMergeOps::new(train.clone()))
+        .with_group(DeliveryBudgetOps::new(train.clone()))
         .with_group(train_ops)
         .with_group(train_asks.clone())
         .with_cited(train_asks);

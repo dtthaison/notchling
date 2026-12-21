@@ -1,3 +1,5 @@
+#[path = "budget_spend.rs"]
+pub mod delivery_budget_spend;
 #[path = "checks.rs"]
 pub(crate) mod delivery_checks;
 #[path = "cli.rs"]

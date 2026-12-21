@@ -3,6 +3,7 @@ use notchling_local_api::ops;
 
 pub const FAMILY: Family = Family {
     homes: &[
+        (ops::DELIVERY_BUDGET_GET, Home::Quiet),
         (ops::DELIVERY_CONFIG_GET, Home::Quiet),
         (ops::DELIVERY_CONFIG_PREVIEW, Home::Quiet),
         (ops::DELIVERY_CONFIG_PROPOSE, Home::Called),
@@ -25,6 +26,7 @@ pub const FAMILY: Family = Family {
         (ops::DELIVERY_TRAIN_STATUS, Home::Quiet),
     ],
     reads_by_agents: &[
+        ops::DELIVERY_BUDGET_GET,
         ops::DELIVERY_CONFIG_GET,
         ops::DELIVERY_CONFIG_PREVIEW,
         ops::DELIVERY_GATE_STATUS,
@@ -37,6 +39,7 @@ pub const FAMILY: Family = Family {
         ops::DELIVERY_TRAIN_STATUS,
     ],
     own_quiet: &[
+        ops::DELIVERY_BUDGET_GET,
         ops::DELIVERY_CONFIG_GET,
         ops::DELIVERY_CONFIG_PREVIEW,
         ops::DELIVERY_GATE_STATUS,
@@ -61,6 +64,7 @@ pub const FAMILY: Family = Family {
         ops::DELIVERY_TRAIN_RUN,
     ],
     reads: &[
+        ops::DELIVERY_BUDGET_GET,
         ops::DELIVERY_CONFIG_GET,
         ops::DELIVERY_CONFIG_PREVIEW,
         ops::DELIVERY_GATE_STATUS,

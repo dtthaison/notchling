@@ -503,6 +503,43 @@ pub fn gate_status(reply: &Value) -> String {
     lines.join("\n")
 }
 
+pub fn budget(reply: &Value) -> String {
+    let project = str_at(reply, "/project");
+    if reply.get("limited").and_then(Value::as_bool) != Some(true) {
+        return format!("{project} has no token budget set.");
+    }
+    let mut lines = vec![format!("Token budget for {project} (UTC days, weeks from Monday):")];
+    for (key, label) in [
+        ("dailyTokens", "daily tokens"),
+        ("weeklyTokens", "weekly tokens"),
+        ("dailyDollars", "daily dollars"),
+        ("weeklyDollars", "weekly dollars"),
+    ] {
+        let cap = reply.pointer(&format!("/budget/{key}"));
+        if cap.and_then(Value::as_f64).is_some_and(|n| n > 0.0) {
+            lines.push(format!("  {label}: {}", compact(cap.unwrap_or(&Value::Null))));
+        }
+    }
+    lines.push(format!(
+        "Spent today: {} tokens, ${:.2}. This week: {} tokens, ${:.2}.",
+        u64_at(reply, "/totals/dayTokens"),
+        reply.pointer("/totals/dayDollars").and_then(Value::as_f64).unwrap_or(0.0),
+        u64_at(reply, "/totals/weekTokens"),
+        reply.pointer("/totals/weekDollars").and_then(Value::as_f64).unwrap_or(0.0),
+    ));
+    if reply.get("readable").and_then(Value::as_bool) != Some(true) {
+        lines.push("The spend can't be read yet: merges are held as budget.".to_string());
+    } else if reply.get("held").and_then(Value::as_bool) == Some(true) {
+        lines.push(format!(
+            "The budget is spent; it resets at {} (unix time). New work started by bots or the merge train waits and merges are held as budget; work you start by hand only warns.",
+            u64_at(reply, "/spent/resetsAt")
+        ));
+    } else {
+        lines.push("The budget is not spent.".to_string());
+    }
+    lines.join("\n")
+}
+
 pub fn merge_status(reply: &Value) -> String {
     let on = reply.get("on").and_then(Value::as_bool) == Some(true);
     let mut lines = vec![format!(

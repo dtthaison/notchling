@@ -1,3 +1,4 @@
+pub const DELIVERY_BUDGET_GET: &str = "delivery.budget.get";
 pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";
 pub const DELIVERY_CONFIG_PREVIEW: &str = "delivery.config.preview";
 pub const DELIVERY_CONFIG_PROPOSE: &str = "delivery.config.propose";

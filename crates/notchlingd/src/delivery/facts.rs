@@ -1,6 +1,8 @@
 use notchling_engine::app_update::feed;
 use notchling_engine::delegate::record::{self, Delegation};
 use notchling_engine::machines::release_download::ReleaseDownloads;
+use crate::delivery_budget_spend::Spend;
+use notchling_work::delivery::budget::{self, Use};
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::evidence::{self, Facts};
 use notchling_work::delivery::sources::{self, review_of};
@@ -24,6 +26,9 @@ pub trait Stores: Send + Sync {
     fn reverts_armed(&self, project: &str, events: &[Event]) -> bool;
     fn beta_ahead(&self, feed: &str) -> Option<bool>;
     fn issues_verified(&self, repo: &Repo, pull: u64, config: &Config) -> bool;
+    fn spend(&self, _project: &str, _now: u64) -> Option<Vec<Use>> {
+        None
+    }
 }
 
 pub struct LiveStores {
@@ -32,6 +37,7 @@ pub struct LiveStores {
     downloads: Arc<dyn ReleaseDownloads>,
     now: Arc<dyn Fn() -> u64 + Send + Sync>,
     feed: Mutex<std::collections::BTreeMap<String, (u64, Option<bool>)>>,
+    spend: Option<Arc<dyn Spend>>,
 }
 
 impl LiveStores {
@@ -47,7 +53,13 @@ impl LiveStores {
             downloads,
             now,
             feed: Mutex::new(std::collections::BTreeMap::new()),
+            spend: None,
         }
+    }
+
+    pub fn with_spend(mut self, spend: Arc<dyn Spend>) -> LiveStores {
+        self.spend = Some(spend);
+        self
     }
 
     fn read_feed(&self, url: &str) -> Option<bool> {
@@ -68,6 +80,10 @@ impl LiveStores {
 impl Stores for LiveStores {
     fn now(&self) -> u64 {
         (self.now)()
+    }
+
+    fn spend(&self, project: &str, now: u64) -> Option<Vec<Use>> {
+        self.spend.as_ref()?.uses(project, now)
     }
 
     fn records(&self) -> Vec<Delegation> {
@@ -218,6 +234,7 @@ pub fn gate_facts(
         facts.caps_ok = sources::caps_ok(&config.caps, &events, now, lines, runs.reserved);
         facts.auto_revert = stores.reverts_armed(&project, &events);
     }
+    facts.budget_held = budget::held(&config.budget, stores.spend(&project, now).as_deref(), now);
     facts.queued = config.train.batch >= 1;
     facts
 }

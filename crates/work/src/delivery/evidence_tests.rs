@@ -20,6 +20,7 @@ fn complete() -> Facts {
         trusted_author: true,
         beta_first: true,
         caps_ok: true,
+        budget_held: false,
     }
 }
 
@@ -222,4 +223,16 @@ fn every_item_and_blocker_has_words() {
 #[test]
 fn facts_with_no_store_behind_them_treat_the_author_as_outside() {
     assert!(!wired(&["src/a.rs"]).trusted_author);
+}
+
+#[test]
+fn a_spent_budget_holds_a_merge_with_the_reason_budget() {
+    let mut facts = complete();
+    facts.budget_held = true;
+    let verdict = judge(&ready(), &MET, Tier::T0, &facts);
+    assert!(!verdict.alone);
+    assert_eq!(verdict.blockers, vec![Blocker::Budget]);
+    assert_eq!(Blocker::Budget.key(), "budget");
+    let free = judge(&ready(), &MET, Tier::T0, &complete());
+    assert!(free.alone);
 }
