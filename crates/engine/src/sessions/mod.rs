@@ -5,7 +5,7 @@ pub mod continue_on;
 pub mod exited_store;
 pub mod fresh;
 pub mod history;
-pub mod iso;
+pub use notchling_term::iso;
 pub mod job_fan;
 pub mod jobs;
 pub mod lanes;

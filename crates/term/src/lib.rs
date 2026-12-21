@@ -15,13 +15,17 @@ mod input_box_hint_tests;
 mod input_box_invisible_tests;
 #[cfg(test)]
 mod input_box_picture_tests;
+pub mod iso;
+pub mod json;
 pub mod keys;
 mod live;
 pub mod permission_dialog;
+pub mod picture;
 pub mod pty;
 mod screen;
 pub mod screen_dialog;
 pub mod shell_output;
+pub mod stored;
 mod width;
 
 pub use ask_dialog::dialog_open;

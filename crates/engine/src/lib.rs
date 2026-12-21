@@ -44,7 +44,7 @@ pub mod settings;
 pub mod sql_error;
 pub mod store;
 pub mod store_class;
-pub mod terminal;
+pub use notchling_term as terminal;
 #[cfg(test)]
 mod test_golden;
 #[cfg(any(test, feature = "testkit"))]
