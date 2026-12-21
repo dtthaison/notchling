@@ -173,6 +173,11 @@ impl CostProfileOps {
             return Err(bad("There is nothing to change.").with_reason("nothing_to_do"));
         }
         let now = self.service.part_hash(id).map_err(super::failed)?;
+        let after = self
+            .service
+            .restore_after(id)
+            .map_err(super::failed)?
+            .map(|text| notchling_engine::install::text_hash(&text));
         Ok(json!({
             "id": row.id,
             "path": row.path.to_string_lossy(),
@@ -182,7 +187,7 @@ impl CostProfileOps {
             "added": 0,
             "removed": 0,
             "before": now,
-            "after": Value::Null,
+            "after": after,
             "notes": [],
         }))
     }

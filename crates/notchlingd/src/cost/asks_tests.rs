@@ -443,7 +443,7 @@ fn keep_a_v1_rule(r: &Rig) -> PathBuf {
     let v1 = std::fs::read_to_string(&path)
         .unwrap()
         .replace("notchling-cost v2", "notchling-cost v1");
-    std::fs::write(&path, v1).unwrap();
+    std::fs::write(&path, format!("{v1}\n- Always say hello first.\n")).unwrap();
     r.cost
         .call(
             &app_caller(),
@@ -483,6 +483,7 @@ fn restore_asks_on_a_card_naming_the_file_and_rewrites_a_kept_rule_file_on_yes()
     let now = std::fs::read_to_string(&path).unwrap();
     assert!(now.contains("notchling-cost v2"));
     assert!(!now.contains("notchling-cost v1"));
+    assert!(now.contains("- Always say hello first."));
 }
 
 #[test]
@@ -512,4 +513,84 @@ fn restore_of_a_file_in_step_or_unknown_or_with_the_switch_off_is_refused() {
     r.switch.set(false);
     let e = r.ask("restore", json!({"part": "rule"})).unwrap_err();
     assert_eq!(reason_of(&e), "switch_off");
+}
+
+#[test]
+fn a_missing_file_that_came_back_after_the_card_is_stale_and_not_overwritten() {
+    let r = rig("restore-missing", true);
+    r.cost
+        .call(&app_caller(), ops::COST_SETUP_APPLY, &json!({}))
+        .unwrap();
+    let path = r.claude("rules/notchling-cost.md");
+    std::fs::remove_file(&path).unwrap();
+    let (id, parts) = r.card("restore", json!({"part": "rule"}));
+    assert!(parts[0]["before"].is_null());
+    std::fs::write(&path, "made after the card\n").unwrap();
+    let e = r.apply(&id, &["claude.rule"]).unwrap_err();
+    assert_eq!(reason_of(&e), "stale");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "made after the card\n"
+    );
+}
+
+#[test]
+fn a_profile_that_changed_after_the_restore_card_makes_it_stale() {
+    let r = rig("restore-profile", true);
+    let path = keep_a_v1_rule(&r);
+    let (id, parts) = r.card("restore", json!({"part": "rule"}));
+    assert!(parts[0]["after"].is_string());
+    let before = std::fs::read_to_string(&path).unwrap();
+    r.cost
+        .call(
+            &app_caller(),
+            ops::COST_PROFILE_SET,
+            &json!({"preset": "saver"}),
+        )
+        .unwrap();
+    let e = r.apply(&id, &["claude.rule"]).unwrap_err();
+    assert_eq!(reason_of(&e), "stale");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+}
+
+#[test]
+fn restore_names_itself_in_the_usage_an_agent_gets_back() {
+    let r = rig("restore-usage", true);
+    let e = r.ask("nope", json!({})).unwrap_err();
+    assert!(e.message.contains("restore"));
+}
+
+#[test]
+fn restore_of_a_kept_codex_config_puts_the_managed_keys_back() {
+    let r = rig("restore-keys", true);
+    let path = r.dir.join(".codex/config.toml");
+    std::fs::write(&path, "").unwrap();
+    r.cost
+        .call(
+            &app_caller(),
+            ops::COST_SETUP_APPLY,
+            &json!({"consent": ["codex_config"]}),
+        )
+        .unwrap();
+    let written = std::fs::read_to_string(&path).unwrap();
+    let managed = written
+        .lines()
+        .find(|l| l.starts_with("max_threads"))
+        .unwrap()
+        .to_string();
+    std::fs::write(&path, written.replace(&managed, "max_threads = 99")).unwrap();
+    r.cost
+        .call(
+            &app_caller(),
+            ops::COST_SETUP_CHECK,
+            &json!({"resolve": {"id": "codex.config", "choice": "keep"}}),
+        )
+        .unwrap();
+    let (id, parts) = r.card("restore", json!({"part": "codex.config"}));
+    assert_eq!(parts[0]["tool"], "codex");
+    let out = r.apply(&id, &["codex.config"]).unwrap();
+    assert_eq!(state_of(&out, "codex.config"), "written", "{out}");
+    let now = std::fs::read_to_string(&path).unwrap();
+    assert!(now.contains(&managed), "{now}");
+    assert!(!now.contains("max_threads = 99"));
 }

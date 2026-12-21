@@ -188,7 +188,7 @@ fn keep_on_an_edited_v1_file_still_imports_its_old_picks() {
 
 #[test]
 fn a_kept_v1_file_reads_kept_and_update_writes_the_current_version() {
-    let (rig, manifest, _) = v1_world("v1-kept-update", "");
+    let (rig, manifest, _) = v1_world("v1-kept-update", "\n- Always say hello first.\n");
     let profile = Profile::default();
     let (have, probe) = (avail(), Fake::all());
     let kept = resolve(
@@ -212,6 +212,8 @@ fn a_kept_v1_file_reads_kept_and_update_writes_the_current_version() {
     let text = rig.read(&rig.rule("notchling-cost.md"));
     assert!(text.contains(VERSION_TAG));
     assert!(!text.contains(V1_TAG));
+    assert!(text
+        .contains("## Your own rules, kept from notchling-cost.md\n\n- Always say hello first.\n"));
     assert_eq!(
         rule_row(
             &rig,

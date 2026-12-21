@@ -11,7 +11,7 @@ use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Map, Value};
 use std::sync::{Arc, Weak};
 
-const USAGE: &str = "cost.request takes {\"action\": \"apply\"|\"undo\"|\"profile\", \"args\": {...}, \"reason\": text?, \"expiresInMs\": number?, \"key\": text?, \"dryRun\": bool?}";
+const USAGE: &str = "cost.request takes {\"action\": \"apply\"|\"undo\"|\"profile\"|\"restore\", \"args\": {...} (restore takes {\"part\": \"rule\" or a file id}), \"reason\": text?, \"expiresInMs\": number?, \"key\": text?, \"dryRun\": bool?}";
 const NOTHING: &str = "There is nothing to change.";
 const PROFILE_KEYS: [&str; 5] = ["preset", "tools", "picks", "habits", "reset"];
 
@@ -263,7 +263,11 @@ impl Cited for CostAsks {
                 return Err(forbidden(INSTALL_OFF, "switch_off"));
             }
             if op == ops::COST_SETUP_CHECK {
-                let id = given["resolve"]["id"].as_str().unwrap_or_default();
+                let id = given["resolve"]["id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                let id = id.as_str();
                 let Some(before) = taken.only.get(id) else {
                     self.consent.withdraw_use(&taken.row);
                     return Err(forbidden(
@@ -272,6 +276,10 @@ impl Cited for CostAsks {
                     ));
                 };
                 given.insert("expect".into(), before.clone());
+                given.insert(
+                    EXPECT_AFTER.into(),
+                    json!({id: taken.after.get(id).cloned().unwrap_or(Value::Null)}),
+                );
             } else {
                 given.insert("parts".into(), Value::Object(taken.only.clone()));
             }

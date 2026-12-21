@@ -561,12 +561,24 @@ impl CostProfileOps {
             if let Some(off) = self.off() {
                 return Ok(off);
             }
-            if let Some(expect) = args.get("expect").and_then(Value::as_str) {
+            let stale = || ApiError::new(ErrorCode::Forbidden, STALE_PART).with_reason("stale");
+            if let Some(expect) = args.get("expect") {
                 let now = self.service.part_hash(id).map_err(failed)?;
-                if now.as_deref() != Some(expect) {
-                    return Err(
-                        ApiError::new(ErrorCode::Forbidden, STALE_PART).with_reason("stale")
-                    );
+                if json!(now) != *expect {
+                    return Err(stale());
+                }
+            }
+            if let Some(want) = crate::install_ops::parts::after_of(args)?
+                .as_ref()
+                .and_then(|shown| shown.get(id))
+            {
+                let fresh = self
+                    .service
+                    .restore_after(id)
+                    .map_err(failed)?
+                    .map(|text| notchling_engine::install::text_hash(&text));
+                if fresh != *want {
+                    return Err(stale());
                 }
             }
             let done = self

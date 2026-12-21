@@ -138,16 +138,7 @@ pub fn resolve(
         .ok_or_else(|| format!("nothing of Notchling's is recorded as {id}"))?;
     match choice {
         Choice::Restore => {
-            let mut profile = profile.clone();
-            if id == ID_RULE && entry.part == Part::File {
-                if let Ok(Some(text)) = read_in(env.roots, &entry.path) {
-                    let edited = entry.hash.as_deref().is_some_and(|h| h != hash(&text));
-                    if edited {
-                        let regenerated = claude_rule(&profile, env.avail, Features::default());
-                        import_extras(&mut profile, &text, &regenerated);
-                    }
-                }
-            }
+            let profile = restore_profile(env, profile, id, &entry);
             rewrite_one(env, &profile, id, stamp)
         }
         Choice::Keep => {
@@ -192,6 +183,33 @@ pub fn resolve(
             })
         }
     }
+}
+
+fn restore_profile(env: &Env, profile: &Profile, id: &str, entry: &Entry) -> Profile {
+    let mut profile = profile.clone();
+    if id == ID_RULE && entry.part == Part::File {
+        if let Ok(Some(text)) = read_in(env.roots, &entry.path) {
+            let edited = entry.hash.as_deref().is_some_and(|h| h != hash(&text));
+            if edited || entry.released {
+                let regenerated = claude_rule(&profile, env.avail, Features::default());
+                import_extras(&mut profile, &text, &regenerated);
+            }
+        }
+    }
+    profile
+}
+
+pub fn restore_after(env: &Env, profile: &Profile, id: &str) -> Result<Option<String>, String> {
+    let entry = env
+        .manifest
+        .get(id)
+        .ok_or_else(|| format!("nothing of Notchling's is recorded as {id}"))?;
+    let profile = restore_profile(env, profile, id, entry);
+    let mut opts = everything();
+    opts.force.insert(id.to_string());
+    Ok(plan(env, &profile, &opts)
+        .get(id)
+        .and_then(|a| a.after.clone()))
 }
 
 fn rewrite_one(env: &Env, profile: &Profile, id: &str, stamp: u64) -> Result<Resolved, String> {
