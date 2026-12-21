@@ -206,10 +206,7 @@ fn a_graphql_mutation_is_refused_when_only_another_repo_is_allowed() {
         .expect("token");
     let result = client.ready(&token, &Repo::parse("o/other").unwrap(), "PR_node");
     assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
-    assert_eq!(
-        gate.asked(),
-        vec!["o/other".to_string(), "o/n".to_string()]
-    );
+    assert_eq!(gate.asked(), vec!["o/other".to_string(), "o/n".to_string()]);
 }
 
 #[test]
