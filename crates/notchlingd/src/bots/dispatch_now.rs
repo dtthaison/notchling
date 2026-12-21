@@ -55,7 +55,7 @@ impl Dispatcher {
         }
         let item = recipe.item(&trigger);
         let items: Vec<String> = item.iter().cloned().collect();
-        self.admit(&instance, &recipe.tool(), &items, now)
+        self.admit_from(false, &instance, &recipe.tool(), &items, now)
             .map_err(NowRefusal::Skipped)?;
         if !self.permitted(&instance, generation) {
             return Err(NowRefusal::Off);

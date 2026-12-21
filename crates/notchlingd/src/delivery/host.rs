@@ -187,14 +187,17 @@ impl ConfiguredHost {
             .and_then(|entry| entry.host.clone());
         let host = match (&named, kept) {
             (_, Some(kept)) => Some(kept),
-            (Some((app, entry)), None) => Some(Arc::new(GithubHost::new(
-                self.transport.clone(),
-                Arc::new(VaultJwt {
-                    keys: self.keys.clone(),
-                    app: app.clone(),
-                    entry: entry.clone(),
-                }),
-            ))),
+            (Some((app, entry)), None) => Some(Arc::new(
+                GithubHost::new(
+                    self.transport.clone(),
+                    Arc::new(VaultJwt {
+                        keys: self.keys.clone(),
+                        app: app.clone(),
+                        entry: entry.clone(),
+                    }),
+                )
+                .with_gate(crate::delivery_train::permission_ops::forge_gate()),
+            )),
             (None, None) => None,
         };
         entries.insert(

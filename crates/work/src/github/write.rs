@@ -1,3 +1,4 @@
+use super::gate::{classify, Class};
 use super::{
     api::system_clock,
     app_jwt,
@@ -7,6 +8,7 @@ use super::{
     Backoff,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use notchling_engine::forge::permission::{Gate, Permission};
 use notchling_engine::providers::{
     http::{HttpClient, HttpRequest, Trust},
     http_real::TlsHttp,
@@ -131,6 +133,7 @@ pub struct AppClient {
     transport: Arc<dyn WriteTransport>,
     cache: Cache,
     permissions: Value,
+    gate: Option<Arc<dyn Gate>>,
 }
 
 fn locked(cache: &Cache) -> std::sync::MutexGuard<'_, Option<Cached>> {
@@ -165,7 +168,13 @@ impl AppClient {
             transport,
             cache: Mutex::default(),
             permissions: json!({"contents": "write", "pull_requests": "write", "issues": "write"}),
+            gate: None,
         }
+    }
+
+    pub fn with_gate(mut self, gate: Arc<dyn Gate>) -> Self {
+        self.gate = Some(gate);
+        self
     }
 
     pub fn with_permissions(mut self, permissions: Value) -> Self {
@@ -277,6 +286,21 @@ impl AppClient {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, Error> {
+        match classify(method, path, body) {
+            Class::Free => {}
+            Class::Refused => {
+                return Err(Error::Refused(
+                    notchling_locale::github::permissions_off_unmapped(),
+                ))
+            }
+            Class::Needs(Some(project), permission) => self.allow(&project, permission)?,
+            Class::Needs(None, permission) => {
+                let project = self.project_of(token).ok_or(Error::Refused(
+                    notchling_locale::github::permissions_off_unmapped(),
+                ))?;
+                self.allow(&project, permission)?;
+            }
+        }
         let response = self
             .transport
             .send(method, path, body, &token.0)
@@ -296,7 +320,28 @@ impl AppClient {
         Ok(info["default_branch"].as_str().map(str::to_owned))
     }
 
-    pub(crate) fn ready(&self, token: &Arc<Token>, node: &str) -> Result<(), Error> {
+    fn project_of(&self, token: &Arc<Token>) -> Option<String> {
+        locked(&self.cache)
+            .as_ref()
+            .filter(|entry| Arc::ptr_eq(&entry.token, token))
+            .map(|entry| entry.repo.to_string())
+    }
+
+    pub fn permits(&self, repo: &Repo, permission: Permission) -> Result<(), Error> {
+        self.allow(&repo.to_string(), permission)
+    }
+
+    fn allow(&self, project: &str, permission: Permission) -> Result<(), Error> {
+        match &self.gate {
+            Some(gate) if !gate.allows(project, permission) => {
+                Err(Error::Refused(permission.off_text()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn ready(&self, token: &Arc<Token>, repo: &Repo, node: &str) -> Result<(), Error> {
+        self.allow(&repo.to_string(), Permission::Pr)?;
         let response = self.request(
             token,
             "POST",

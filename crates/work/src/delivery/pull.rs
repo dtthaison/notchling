@@ -53,6 +53,7 @@ pub(super) fn failed(error: Error) -> Failure {
         Error::Forbidden | Error::Status(403) => "github_forbidden",
         Error::RateLimited(_) | Error::Status(429) => "github_rate",
         Error::Unreadable(_) => "github_response",
+        Error::Refused(why) => why,
         _ => "github_write",
     })
 }

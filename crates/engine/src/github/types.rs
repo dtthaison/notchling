@@ -122,6 +122,7 @@ pub enum Error {
     Timeout,
     Unavailable(&'static str),
     Unreadable(&'static str),
+    Refused(&'static str),
 }
 
 impl fmt::Display for Error {
@@ -136,6 +137,7 @@ impl fmt::Display for Error {
             Error::Timeout => write!(f, "gh timed out"),
             Error::Unavailable(why) => write!(f, "gh unavailable: {why}"),
             Error::Unreadable(why) => write!(f, "GitHub reply unreadable: {why}"),
+            Error::Refused(why) => write!(f, "{why}"),
         }
     }
 }

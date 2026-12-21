@@ -19,7 +19,7 @@ use crate::accounts::menu::targets;
 use crate::accounts::renders::{snapshot, Shown as AccountsShown};
 use crate::cluster::model::ClusterModel;
 
-pub const VIEWS: [ViewSpec; 41] = [
+pub const VIEWS: [ViewSpec; 42] = [
     ViewSpec {
         name: "banner",
         size: (620.0, 260.0),
@@ -146,6 +146,11 @@ pub const VIEWS: [ViewSpec; 41] = [
         about: "the Settings sheet with \"notch\" typed in the Sidebar's search box: every matching row from every page, under its page's name (defaults)",
     },
     ViewSpec {
+        name: "settings-github-switches",
+        size: (760.0, 1000.0),
+        about: "the Settings sheet's Autonomy page with the GitHub Switches card: issues, comment, push and pr on, merge and release off, each with its description and its Ask or Turn Off button (made-up data)",
+    },
+    ViewSpec {
         name: "settings-changed",
         size: (960.0, 900.0),
         about: "the Settings sheet's Changed page: the rows moved off their defaults (Animate pet off, Notch width large, Codex limit Notify and Switch), with the count in the Sidebar (made-up values)",
@@ -238,6 +243,7 @@ pub enum Shown {
     TrustFolder,
     Settings,
     SettingsCluster,
+    SettingsGithubSwitches,
     SettingsSemanticOff,
     SettingsSemanticModels,
     SettingsSemanticStandard,
@@ -283,6 +289,7 @@ pub fn shown(name: &str) -> Option<Shown> {
         "trust-folder" => Shown::TrustFolder,
         "settings" => Shown::Settings,
         "settings-cluster" => Shown::SettingsCluster,
+        "settings-github-switches" => Shown::SettingsGithubSwitches,
         "settings-semantic-off" => Shown::SettingsSemanticOff,
         "settings-semantic-models" => Shown::SettingsSemanticModels,
         "settings-semantic-standard" => Shown::SettingsSemanticStandard,
@@ -330,6 +337,7 @@ pub fn acting(shown: Shown) -> Acting {
         | Shown::NewSession
         | Shown::Settings
         | Shown::SettingsCluster
+        | Shown::SettingsGithubSwitches
         | Shown::SettingsSemanticOff
         | Shown::SettingsSemanticModels
         | Shown::SettingsSemanticStandard
@@ -527,6 +535,7 @@ pub fn page(shown: Shown) -> Page {
         Shown::SettingsSkills => Page::Costs,
         Shown::SettingsChanged => Page::Changed,
         Shown::SettingsCluster => Page::Permissions,
+        Shown::SettingsGithubSwitches => Page::Autonomy,
         Shown::SettingsSemanticOff
         | Shown::SettingsSemanticModels
         | Shown::SettingsSemanticStandard

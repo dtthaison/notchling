@@ -1,6 +1,7 @@
 use crate::bots_loop::Sweep;
 use crate::delivery_ops::{Clock, Projects};
 use crate::switches::SwitchFlag;
+use notchling_engine::forge::permission::{Gate, Permission};
 use notchling_work::delivery::autonomy::{self, Conditions};
 use notchling_work::delivery::config::{self, Config, State as ConfigState};
 use notchling_work::delivery::revert;
@@ -75,18 +76,35 @@ pub struct Train {
     now: Clock,
     switch: Arc<SwitchFlag>,
     merge: Mutex<BTreeMap<String, Arc<SwitchFlag>>>,
+    permissions: Mutex<BTreeMap<(String, Permission), Arc<SwitchFlag>>>,
     gate_pinned: Mutex<BTreeSet<String>>,
     #[cfg(test)]
     sourced: std::sync::atomic::AtomicBool,
     busy: Mutex<BTreeSet<String>>,
     shadowed: Mutex<BTreeMap<String, u64>>,
     notices: OnceLock<Arc<dyn Notices>>,
+    record_told: std::sync::atomic::AtomicBool,
     upgrades: OnceLock<std::sync::Weak<crate::checks_ops::ChecksOps>>,
     stores: OnceLock<Arc<dyn crate::delivery_facts::Stores>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Gate for Train {
+    fn allows(&self, project: &str, permission: Permission) -> bool {
+        self.permission_switch(project, permission).is_on()
+            && (permission != Permission::Merge
+                || permission_record::merge_allowed(&self.data_dir, &shadow::key(project)))
+    }
+
+    fn allows_user(&self, project: &str, permission: Permission) -> bool {
+        if permission == Permission::Merge {
+            return permission_record::merge_allowed(&self.data_dir, &shadow::key(project));
+        }
+        self.allows(project, permission)
+    }
 }
 
 struct Release<'a> {
@@ -137,12 +155,14 @@ impl Train {
             now,
             switch: SwitchFlag::off(NAME, OFF),
             merge: Mutex::new(BTreeMap::new()),
+            permissions: Mutex::new(BTreeMap::new()),
             gate_pinned: Mutex::new(BTreeSet::new()),
             #[cfg(test)]
             sourced: std::sync::atomic::AtomicBool::new(false),
             busy: Mutex::new(BTreeSet::new()),
             shadowed: Mutex::new(BTreeMap::new()),
             notices: OnceLock::new(),
+            record_told: std::sync::atomic::AtomicBool::new(false),
             upgrades: OnceLock::new(),
             stores: OnceLock::new(),
         })
@@ -171,6 +191,43 @@ impl Train {
             .entry(shadow::key(project))
             .or_insert_with(|| SwitchFlag::off(MERGE_NAME, MERGE_OFF))
             .clone()
+    }
+
+    pub fn permission_switch(&self, project: &str, permission: Permission) -> Arc<SwitchFlag> {
+        if permission == Permission::Merge {
+            return self.merge_switch(project);
+        }
+        let key = shadow::key(project);
+        let mut held = lock(&self.permissions);
+        if !held.contains_key(&(key.clone(), permission)) {
+            if permission_record::unreadable(&self.data_dir)
+                && !self
+                    .record_told
+                    .swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                let reason = notchling_locale::delivery::permissions_file_unreadable(
+                    permission_record::FILE_NAME,
+                );
+                self.tell(|notices| notices.held(project, &reason));
+            }
+            for (p, on) in permission_record::load(&self.data_dir, &key) {
+                held.insert(
+                    (key.clone(), p),
+                    SwitchFlag::in_memory(
+                        p.key(),
+                        notchling_locale::delivery::permission_off(),
+                        on,
+                    ),
+                );
+            }
+        }
+        held[&(key, permission)].clone()
+    }
+
+    pub fn set_permission(&self, project: &str, permission: Permission, on: bool) -> bool {
+        let changed = self.permission_switch(project, permission).set(on);
+        permission_record::save(&self.data_dir, &shadow::key(project), permission, on);
+        changed
     }
 
     pub fn gate_pinned(&self, project: &str) -> bool {
@@ -202,6 +259,10 @@ impl Train {
             missing
         };
         Ok((report, missing))
+    }
+
+    pub fn spend(&self, project: &str) -> Option<Vec<notchling_work::delivery::budget::Use>> {
+        self.stores.get()?.spend(project, self.now())
     }
 
     pub fn link_stores(&self, stores: Arc<dyn crate::delivery_facts::Stores>) {
@@ -310,6 +371,24 @@ impl Train {
     pub fn config(&self, repo: &Repo) -> Result<Config, String> {
         self.config_text(repo)
             .map(|(config, _)| crate::delivery_checks::applied(&self.data_dir, repo, config).0)
+    }
+
+    pub fn budget_of(
+        &self,
+        repo: &Repo,
+    ) -> Result<notchling_work::delivery::budget::Budget, String> {
+        let branch = self
+            .source
+            .default_branch(repo)
+            .map_err(|e| format!("the default branch can't be read: {e}"))?;
+        let text = self
+            .source
+            .config_text(repo, &branch)
+            .map_err(|e| format!("{} can't be read: {e}", config::FILE))?;
+        if text.is_none() {
+            return Ok(Default::default());
+        }
+        self.config(repo).map(|config| config.budget)
     }
 
     pub fn config_text(&self, repo: &Repo) -> Result<(Config, Option<String>), String> {
@@ -672,12 +751,18 @@ impl Sweep for TrainSweep {
 
 #[path = "train_asks.rs"]
 pub mod asks;
+#[path = "budget_ops.rs"]
+pub mod budget_ops;
 #[path = "merge_ops.rs"]
 pub mod merge_ops;
 #[path = "train_notes.rs"]
 pub mod notes;
 #[path = "train_ops.rs"]
 pub mod ops;
+#[path = "permission_ops.rs"]
+pub mod permission_ops;
+#[path = "permission_record.rs"]
+pub mod permission_record;
 #[path = "shadow_ops.rs"]
 pub mod shadow_ops;
 #[path = "train_shadow.rs"]
@@ -686,6 +771,9 @@ pub mod shadow_pass;
 #[cfg(test)]
 #[path = "merge_ops_tests.rs"]
 mod merge_ops_tests;
+#[cfg(test)]
+#[path = "permission_ops_tests.rs"]
+mod permission_ops_tests;
 #[cfg(test)]
 #[path = "shadow_ops_tests.rs"]
 mod shadow_ops_tests;

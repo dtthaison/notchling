@@ -393,3 +393,24 @@ fn a_merge_answer_without_a_commit_id_removes_the_train_branch_before_failing() 
         "/git/refs/heads/train/main/3".to_string()
     )));
 }
+
+struct Shut;
+
+impl notchling_engine::forge::permission::Gate for Shut {
+    fn allows(&self, _: &str, _: notchling_engine::forge::permission::Permission) -> bool {
+        false
+    }
+}
+
+#[test]
+fn the_train_moves_no_ref_while_the_push_switch_is_off() {
+    let script = Script::new();
+    landing(&script);
+    script.on("PATCH", "/git/refs/heads/main", 200, ref_body(C));
+    let err = host(&script)
+        .with_gate(std::sync::Arc::new(Shut))
+        .fast_forward(&repo(), "main", A, C)
+        .unwrap_err();
+    assert!(format!("{err:?}").contains("push"), "{err:?}");
+    assert!(script.bodies("PATCH", "/git/refs/heads/main").is_empty());
+}

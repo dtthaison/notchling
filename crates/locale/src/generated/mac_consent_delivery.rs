@@ -17,18 +17,22 @@ pub mod words {
             crate::format(Text(32835, 2), &[Arg::Str(seen), Arg::Str(days), Arg::Str(agree), Arg::Str(disagree), Arg::Str(open)])
         }
 
-        pub fn delivery_train_on(project: &str) -> String {
-            crate::format(Text(32835, 3), &[Arg::Str(project)])
+        pub fn delivery_permission_on(permission: &str, project: &str, detail: &str) -> String {
+            crate::format(Text(32835, 3), &[Arg::Str(permission), Arg::Str(project), Arg::Str(detail)])
         }
 
-        pub const DELIVERY_TRAIN_ON_ALL: Text = Text(32835, 4);
+        pub fn delivery_train_on(project: &str) -> String {
+            crate::format(Text(32835, 4), &[Arg::Str(project)])
+        }
+
+        pub const DELIVERY_TRAIN_ON_ALL: Text = Text(32835, 5);
 
         pub fn delivery_train_on_all() -> &'static str {
             DELIVERY_TRAIN_ON_ALL.get()
         }
 
         pub fn delivery_train_resume(project: &str, held: &str) -> String {
-            crate::format(Text(32835, 5), &[Arg::Str(project), Arg::Str(held)])
+            crate::format(Text(32835, 6), &[Arg::Str(project), Arg::Str(held)])
         }
     }
 }
@@ -39,6 +43,7 @@ pub(super) const MODULE: Module = Module {
         "consent-delivery-merge-disagreement",
         "consent-delivery-merge-more",
         "consent-delivery-merge-on",
+        "consent-delivery-permission-on",
         "consent-delivery-train-on",
         "consent-delivery-train-on-all",
         "consent-delivery-train-resume",
@@ -48,6 +53,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Disagreement: "), Part::Str(0), Part::Lit(" #"), Part::Str(1), Part::Lit(". Would have merged: "), Part::Str(2), Part::Lit(". Missing: "), Part::Str(3), Part::Lit(". You: "), Part::Str(4), Part::Lit(".")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" more disagreements are not shown. See notchling delivery shadow.")]),
             Body::Parts(&[Part::Lit("Turn on the merge switch. Pull requests with full evidence merge without you until you turn it off. In the shadow comparison, "), Part::Str(0), Part::Lit(" pull requests were seen over "), Part::Str(1), Part::Lit(" days: "), Part::Str(2), Part::Lit(" agree with what you did, "), Part::Str(3), Part::Lit(" disagree, "), Part::Str(4), Part::Lit(" are still open.")]),
+            Body::Parts(&[Part::Lit("Turn on the "), Part::Str(0), Part::Lit(" switch for "), Part::Str(1), Part::Lit(". "), Part::Str(2), Part::Lit(" It stays on until you turn it off.")]),
             Body::Parts(&[Part::Lit("Turn on the delivery train for "), Part::Str(0), Part::Lit(". It lands approved pull requests on main until you turn it off.")]),
             Body::Plain("Turn on the delivery train for every project. It lands approved pull requests on main until you turn it off."),
             Body::Parts(&[Part::Lit("Resume the delivery train for "), Part::Str(0), Part::Lit(". It was held: "), Part::Str(1), Part::Lit(".")]),

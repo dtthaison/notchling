@@ -98,3 +98,26 @@ fn enable_is_a_card_with_the_repo_the_bot_and_off() {
     assert!(flagged(&["enable", "octo/hello", "--bot", "builder"]).is_err());
     assert!(flagged(&["enable", "--bot", "reviewer"]).is_err());
 }
+
+#[test]
+fn the_six_switches_read_set_off_and_ask_for_on() {
+    assert_eq!(
+        call(&["permissions", "octo/hello"]).unwrap(),
+        (
+            ops::DELIVERY_PERMISSION_LIST,
+            json!({"project": "octo/hello"})
+        )
+    );
+    assert_eq!(
+        call(&["permission", "octo/hello", "pr", "off"]).unwrap(),
+        (
+            ops::DELIVERY_PERMISSION_OFF,
+            json!({"project": "octo/hello", "name": "pr"})
+        )
+    );
+    let (op, body) = call(&["permission", "octo/hello", "merge", "on", "--reason", "go"]).unwrap();
+    assert_eq!(op, ops::DELIVERY_PERMISSION_ASK);
+    assert_eq!(body["name"], "merge");
+    assert_eq!(body["project"], "octo/hello");
+    assert!(call(&["permission", "octo/hello", "pr", "maybe"]).is_err());
+}

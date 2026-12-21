@@ -16,6 +16,7 @@ pub const LIMIT_PREFIX: &str = "bot-limit:";
 pub const UNREADABLE_PREFIX: &str = "bot-unreadable:";
 pub const SETUP_PREFIX: &str = "bot-setup:";
 pub const GRANT_PREFIX: &str = "bot-grant:";
+pub const BUDGET_PREFIX: &str = "bot-budget:";
 
 pub struct RealLimits {
     limits: Arc<LimitsOps>,
@@ -223,6 +224,34 @@ pub fn limit_item(tool: &str, day: i64, resets_at: i64, created_ms: i64) -> Item
     }
 }
 
+pub fn budget_item(project: &str, resets_at: u64, created_ms: i64) -> Item {
+    let resets = t::inbox::budget_resets_at(&notchling_work::delivery::date::ymd(resets_at));
+    Item {
+        id: format!("{BUDGET_PREFIX}{project}:{resets_at}"),
+        kind: Kind::Notice,
+        title: t::inbox::budget_spent_title(project),
+        detail: t::inbox::budget_spent_detail(&resets),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some(
+            i64::try_from(resets_at)
+                .unwrap_or(i64::MAX / 2000)
+                .saturating_mul(1000),
+        ),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
 pub fn grant_item(bot: &str, project: &str, card: &str, today: bool, created_ms: i64) -> Item {
     let stage = if today { "today" } else { "soon" };
     Item {
@@ -282,6 +311,11 @@ impl Notices for InboxNotices {
     fn grant_ending(&self, bot: &str, project: &str, card: &str, today: bool) {
         self.inbox
             .raise(grant_item(bot, project, card, today, now_ms()), None);
+    }
+
+    fn budget_spent(&self, project: &str, resets_at: u64) {
+        self.inbox
+            .raise(budget_item(project, resets_at, now_ms()), None);
     }
 
     fn limit_reached(&self, tool: &str, day: i64, resets_at: i64, _parked: usize) {
