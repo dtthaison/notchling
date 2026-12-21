@@ -189,7 +189,7 @@ fn the_unreadable_notice_memory_drops_past_days() {
     let r = rig(UNKNOWN);
     let day = 86_400_000;
     for now in [day, day, 2 * day, day] {
-        assert_eq!(r.dispatcher.check_budget("o/r", now), Err(Why::Budget));
+        assert_eq!(r.dispatcher.check_budget("p", now), Err(Why::Budget));
     }
     let days: Vec<i64> = unknowns(&r).into_iter().map(|(_, d)| d).collect();
     assert_eq!(days, vec![1, 2, 1]);
