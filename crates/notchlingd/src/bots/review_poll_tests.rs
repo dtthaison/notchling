@@ -5,14 +5,14 @@ use crate::bots_ports::{FakeClock, FixedJitter, LimitsGate, NoCards, NoNotices, 
 use crate::bots_recipe::Recipes;
 use crate::bots_review_ports::{FakeReviewer, ReviewError, Reviewed};
 use crate::switches::Switches;
-use notchling_engine::bots::outputs::OutputStore;
-use notchling_engine::bots::review::{Findings, Verdict};
-use notchling_engine::bots::review_post::ReviewSettings;
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::bots::{
+use notchling_work::bots::outputs::OutputStore;
+use notchling_work::bots::review::{Findings, Verdict};
+use notchling_work::bots::review_post::ReviewSettings;
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::{
     CatchUp, Follow, Grant, Instance, Overlap, TemplateRef, Trigger, TriggerKind,
 };
-use notchling_engine::github::{FakeGitHub, GitHub};
+use notchling_work::github::{FakeGitHub, GitHub};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -249,7 +249,7 @@ fn a_run_already_going_counts_as_the_poll() {
     r.github
         .transport()
         .ok(PULLS, &pulls(SHA_A), Some("W/\"e1\""));
-    let open = notchling_engine::bots::Run {
+    let open = notchling_work::bots::Run {
         id: "r-open".into(),
         item: None,
         trigger: Some("heads".into()),

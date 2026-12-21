@@ -1,6 +1,6 @@
 use super::tests::*;
 use super::*;
-use notchling_engine::bots::personal::turns::{BrainEvent, FakeSpawner};
+use notchling_work::bots::personal::turns::{BrainEvent, FakeSpawner};
 
 type Reported = Arc<Mutex<Vec<(String, Option<i64>)>>>;
 
@@ -59,7 +59,7 @@ fn new_chat_starts_a_new_session_and_a_lost_one_is_rebuilt() {
 
 #[test]
 fn the_brain_is_picked_from_the_pool_before_the_turn_and_a_full_hold_waits() {
-    use notchling_engine::bots::personal::brain::{Choice, Hold};
+    use notchling_work::bots::personal::brain::{Choice, Hold};
     let r = root();
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);
@@ -170,7 +170,7 @@ fn stop_kills_the_running_brain_of_that_conversation() {
 
 #[test]
 fn the_pool_is_read_without_holding_the_conversation() {
-    use notchling_engine::bots::personal::brain::Choice;
+    use notchling_work::bots::personal::brain::Choice;
     let r = root();
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);

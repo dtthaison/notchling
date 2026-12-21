@@ -1,8 +1,8 @@
 use crate::checks_gate::project_of;
 use crate::checks_gate::saved::Turn;
 use crate::checks_ops::ChecksOps;
-use notchling_engine::checks::gate::Outcome;
-use notchling_engine::checks::turn_gate::{TurnEnd, TurnGate, TurnVerdict};
+use notchling_work::checks::gate::Outcome;
+use notchling_work::checks::turn_gate::{TurnEnd, TurnGate, TurnVerdict};
 use serde_json::json;
 use std::path::Path;
 use std::sync::Weak;
@@ -65,7 +65,7 @@ impl ChecksOps {
         else {
             return TurnVerdict::Pass;
         };
-        let verdict = TurnVerdict::of(&outcome, max);
+        let verdict = notchling_work::checks::turn_gate_judge::verdict_of(&outcome, max);
         self.answer(&session, &project, &event, outcome);
         verdict
     }

@@ -7,13 +7,13 @@ use crate::bots_build_notices::{FakeBuildNotices, Told};
 use crate::bots_build_ports::*;
 use crate::bots_ports::FakeClock;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
-use notchling_engine::bots::build_state::build_run_key;
-use notchling_engine::bots::outputs::{sha_of, OutputStore};
-use notchling_engine::bots::preflight::Reason;
-use notchling_engine::bots::proof::{CommitRole, FindingCounts, ProofCommit, Repro, ReviewVerdict};
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::bots::templates;
-use notchling_engine::bots::{
+use notchling_work::bots::build_state::build_run_key;
+use notchling_work::bots::outputs::{sha_of, OutputStore};
+use notchling_work::bots::preflight::Reason;
+use notchling_work::bots::proof::{CommitRole, FindingCounts, ProofCommit, Repro, ReviewVerdict};
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::templates;
+use notchling_work::bots::{
     Ask, BotStore, CatchUp, Detail, ItemEvent, Overlap, Resume, Run, State, Trigger, TriggerKind,
     WorkItem,
 };
@@ -656,7 +656,7 @@ fn feedback_and_the_writer_test_survive_a_restart_mid_fix() {
     r.run(Flavor::Feature);
     let rows = r
         .store
-        .outputs(&notchling_engine::bots::outputs::OutputQuery {
+        .outputs(&notchling_work::bots::outputs::OutputQuery {
             item: Some(ITEM.into()),
             kinds: vec![super::RESUME_KIND.into()],
             limit: 50,

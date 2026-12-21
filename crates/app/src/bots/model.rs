@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use notchling_engine::bots::issue_policy::Policy;
+use notchling_engine::bots::policy::Policy;
 use notchling_kit::Ink;
 use notchling_locale as t;
 use serde_json::Value;

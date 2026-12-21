@@ -4,8 +4,8 @@ use crate::bots_plan_card_port::{FakePlanCards, NoPlanCards};
 use crate::bots_ports::{Clock, FakeClock, FixedJitter, LimitsGate, NoCards, NoNotices, Reading};
 use crate::bots_recipe::{FakeRecipe, RecipeOutcome, Recipes, Script};
 use crate::switches::Switches;
-use notchling_engine::bots::templates;
-use notchling_engine::bots::{
+use notchling_work::bots::templates;
+use notchling_work::bots::{
     BotStore, Follow, Grant, Instance, ItemEvent, Level, Resume, State, TemplateRef, Trigger,
     TriggerKind, WorkItem,
 };
@@ -142,7 +142,7 @@ fn a_planning_item_fires_too_and_a_waiting_one_does_not() {
     r.store
         .insert_item(&item(
             "w-2",
-            State::WaitingForYou(notchling_engine::bots::Ask::Plan),
+            State::WaitingForYou(notchling_work::bots::Ask::Plan),
             "personal",
         ))
         .unwrap();
@@ -283,7 +283,7 @@ fn rereview_resumed_plans_count_toward_the_cap_and_failure_total() {
     assert_eq!(tick(&r).resumed, 1);
     assert_eq!(r.store.plan_runs_since("p", 0).unwrap(), 1);
     for n in 0..PLAN_DAILY_CAP - 1 {
-        let run = notchling_engine::bots::Run {
+        let run = notchling_work::bots::Run {
             id: format!("seed-{n}"),
             item: None,
             trigger: Some(triggers()[0].id.clone()),
@@ -297,7 +297,7 @@ fn rereview_resumed_plans_count_toward_the_cap_and_failure_total() {
         };
         r.store.start_run(&run).unwrap();
         r.store
-            .end_run(&run.id, run.started, notchling_engine::bots::Outcome::Pass)
+            .end_run(&run.id, run.started, notchling_work::bots::Outcome::Pass)
             .unwrap();
     }
     r.clock.set(13 * HOUR);
@@ -344,7 +344,7 @@ fn a_plan_run_needs_the_recipe_to_be_registered() {
 fn waiting_plan(id: &str, org: &str) -> WorkItem {
     let mut waiting = item(
         id,
-        State::WaitingForYou(notchling_engine::bots::Ask::Plan),
+        State::WaitingForYou(notchling_work::bots::Ask::Plan),
         org,
     );
     waiting.spec = Some(r#"{"v":1,"goal":"g","outside":false}"#.to_string());

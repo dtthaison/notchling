@@ -1,13 +1,5 @@
 use crate::github_app_receiver::{code_from_address, Outcome, Receiver};
 use crate::op_group::OpGroup;
-use notchling_engine::github::installs::{self, Row};
-use notchling_engine::github::manifest::{
-    self, app_info, convert, install_url, installations, new_app_url, new_state, permissions_url,
-    AppInfo, OwnerKind,
-};
-use notchling_engine::github::needs::{self, Feature, ManifestInput, Missing, STARTING};
-use notchling_engine::github::write::WriteTransport;
-use notchling_engine::github::Error as GhError;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
 use notchling_engine::organizations::github_app::{
     valid_app_id, valid_key_entry, MADE_BY_MANIFEST,
@@ -15,6 +7,14 @@ use notchling_engine::organizations::github_app::{
 use notchling_engine::organizations::{GithubApp, Organizations, PERSONAL_ID};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use notchling_locale as t;
+use notchling_work::github::installs::{self, Row};
+use notchling_work::github::manifest::{
+    self, app_info, convert, install_url, installations, new_app_url, new_state, permissions_url,
+    AppInfo, OwnerKind,
+};
+use notchling_work::github::needs::{self, Feature, ManifestInput, Missing, STARTING};
+use notchling_work::github::write::WriteTransport;
+use notchling_work::github::Error as GhError;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

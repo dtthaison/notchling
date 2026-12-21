@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 #[test]
 fn only_a_claude_brain_gets_the_gateway_and_every_turn_is_reported() {
-    use notchling_engine::bots::personal::gateway::MCP_FILE;
+    use notchling_work::bots::personal::gateway::MCP_FILE;
     let dir = temp("gateway-brain");
     let home = dir.join("Personal").join("assistant");
     std::fs::create_dir_all(&home).expect("home");
@@ -36,8 +36,8 @@ fn only_a_claude_brain_gets_the_gateway_and_every_turn_is_reported() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-use notchling_engine::bots::personal::brain::Choice;
-use notchling_engine::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
+use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
 use serde_json::json;
 
 use crate::bots_personal_brain::{

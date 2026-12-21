@@ -2,8 +2,8 @@ use crate::bots_bind::Binding;
 use crate::bots_ops::tests::{reason, rig, Rig};
 use crate::op_group::OpGroup;
 use crate::work_ops::{AGENT_NOTES_PER_ITEM, NOTES_PER_DAY};
-use notchling_engine::bots::{State, WorkItem};
 use notchling_local_api::{ops, ErrorCode};
+use notchling_work::bots::{State, WorkItem};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
@@ -188,7 +188,7 @@ fn a_reported_spec_is_kept_as_an_output_and_named_by_the_report() {
     let r = rig("keep-spec", true);
     let dir = std::env::temp_dir().join(format!("nl-keep-spec-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let outputs = std::sync::Arc::new(notchling_engine::bots::outputs::OutputStore::new(&dir));
+    let outputs = std::sync::Arc::new(notchling_work::bots::outputs::OutputStore::new(&dir));
     r.ops.bind_outputs(outputs.clone());
     r.install("maintainer", "p");
     let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
@@ -480,21 +480,21 @@ fn with_no_dispatcher_bound_every_holder_check_refuses() {
 
 fn bot_run(r: &Rig, id: &str, item: &str, started: i64) {
     let trigger = "t-builder".to_string();
-    let _ = r.store.add_trigger(&notchling_engine::bots::Trigger {
+    let _ = r.store.add_trigger(&notchling_work::bots::Trigger {
         id: trigger.clone(),
         bot: "builder".to_string(),
         project: "p".to_string(),
-        kind: notchling_engine::bots::TriggerKind::Manual,
+        kind: notchling_work::bots::TriggerKind::Manual,
         recipe: "build".to_string(),
         active_hours: None,
-        overlap: notchling_engine::bots::Overlap::Skip,
-        catch_up: notchling_engine::bots::CatchUp::Merge,
+        overlap: notchling_work::bots::Overlap::Skip,
+        catch_up: notchling_work::bots::CatchUp::Merge,
         budget_share: 0,
         on: true,
         since: 1,
     });
     r.store
-        .start_run(&notchling_engine::bots::Run {
+        .start_run(&notchling_work::bots::Run {
             id: id.to_string(),
             item: Some(item.to_string()),
             trigger: Some(trigger),

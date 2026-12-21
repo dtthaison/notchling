@@ -1,6 +1,6 @@
 use crate::bots_build_ports::BuildFailure;
 use crate::bots_recipe::CancelToken;
-use notchling_engine::github::{GitHub, Page, Repo};
+use notchling_work::github::{GitHub, Page, Repo};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

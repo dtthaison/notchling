@@ -8,7 +8,7 @@ use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::limits_ops::LimitsOps;
 use crate::switches::Switches;
-use notchling_engine::bots::BotStore;
+use notchling_work::bots::BotStore;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;

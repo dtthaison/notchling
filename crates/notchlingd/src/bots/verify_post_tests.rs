@@ -1,11 +1,11 @@
 use super::*;
 use crate::bots_verify::tests::{rig, Rig, NOW_MS, PROJECT, REPO};
-use notchling_engine::bots::publish_ledger::Query;
-use notchling_engine::bots::verify_settings::Post;
-use notchling_engine::github::issues::{ISSUE_STATUS, PLANNING_STATUSES};
-use notchling_engine::github::write::{WriteResponse, WriteTransport};
-use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
-use notchling_engine::github::Error;
+use notchling_work::bots::publish_ledger::Query;
+use notchling_work::bots::verify_settings::Post;
+use notchling_work::github::issues::{ISSUE_STATUS, PLANNING_STATUSES};
+use notchling_work::github::write::{WriteResponse, WriteTransport};
+use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT};
+use notchling_work::github::Error;
 use serde_json::Value;
 use std::sync::atomic::Ordering;
 use zeroize::Zeroizing;

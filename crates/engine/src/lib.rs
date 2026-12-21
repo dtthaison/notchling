@@ -36,7 +36,6 @@ pub mod organizations;
 pub mod outbox;
 pub mod pages;
 pub mod providers;
-pub mod release;
 pub mod reload;
 pub mod reply;
 pub mod search;
@@ -48,7 +47,7 @@ pub mod store_class;
 pub mod terminal;
 #[cfg(test)]
 mod test_golden;
-#[cfg(test)]
+#[cfg(any(test, feature = "testkit"))]
 mod test_tmp;
 pub mod tools;
 pub mod transcript;

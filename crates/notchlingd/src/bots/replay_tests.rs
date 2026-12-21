@@ -14,12 +14,12 @@ use crate::bots_replay_host::FileHost;
 use crate::cited::Cited;
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::switches::SwitchFlag;
-use notchling_engine::bots::proof::{CommitRole, FindingCounts, ProofCommit, Repro, ReviewVerdict};
-use notchling_engine::bots::publish::Failure;
-use notchling_engine::bots::replay::Gate;
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::github::write::{AppClient, WriteTransport};
-use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
+use notchling_work::bots::proof::{CommitRole, FindingCounts, ProofCommit, Repro, ReviewVerdict};
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::replay::Gate;
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::github::write::{AppClient, WriteTransport};
+use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT};
 use std::sync::Mutex;
 use std::time::Duration;
 use zeroize::Zeroizing;
@@ -555,7 +555,7 @@ fn the_file_host_reads_a_set_from_the_data_folder_and_never_escapes_it() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bots/replay")).unwrap();
     std::fs::write(dir.join("bots/replay/mine.json"), "{}").unwrap();
-    let store = Arc::new(notchling_engine::bots::BotStore::in_memory_for_tests());
+    let store = Arc::new(notchling_work::bots::BotStore::in_memory_for_tests());
     let host = crate::bots_replay_host::FileHost::new(store, dir.clone());
     assert_eq!(host.set_text("mine").as_deref(), Some("{}"));
     assert!(host.set_text("none").is_none());
@@ -807,7 +807,7 @@ fn the_file_host_takes_the_root_of_the_sets_own_project() {
     let dir = std::env::temp_dir().join(format!("nl-replay-project-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let store = Arc::new(notchling_engine::bots::BotStore::in_memory_for_tests());
+    let store = Arc::new(notchling_work::bots::BotStore::in_memory_for_tests());
     for (project, root) in [("a", "root-a"), ("b", "root-b")] {
         store
             .set_project_repo(&ProjectRepo {

@@ -1,5 +1,5 @@
 use crate::delivery_train::rig_tests::{landing_rig as rig, pull, Rig, MAIN};
-use notchling_engine::delivery::train::store;
+use notchling_work::delivery::train::store;
 
 fn tested(tag: &str, numbers: &[u64]) -> Rig {
     let ready: Vec<_> = numbers.iter().map(|n| pull(*n)).collect();
@@ -9,7 +9,7 @@ fn tested(tag: &str, numbers: &[u64]) -> Rig {
     rig
 }
 
-fn kept(rig: &Rig) -> notchling_engine::delivery::train::machine::State {
+fn kept(rig: &Rig) -> notchling_work::delivery::train::machine::State {
     store::load(rig.tmp.path(), "octo/hello")
         .expect("load")
         .expect("state")

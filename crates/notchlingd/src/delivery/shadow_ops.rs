@@ -1,9 +1,9 @@
 use crate::delivery_ops::{bad_value, project_arg};
 use crate::delivery_train::Train;
 use crate::op_group::OpGroup;
-use notchling_engine::delivery::shadow;
-use notchling_engine::github::Repo;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_work::delivery::shadow;
+use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::sync::Arc;
 

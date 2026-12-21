@@ -1,4 +1,4 @@
-use notchling_engine::github::manifest::{valid_code, valid_state, DONE_PATH, START_PATH};
+use notchling_work::github::manifest::{valid_code, valid_state, DONE_PATH, START_PATH};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU32, Ordering};

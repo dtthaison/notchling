@@ -43,7 +43,7 @@ pub struct Diff {
     pub untracked: bool,
 }
 
-pub(crate) fn command(cwd: &str, drivers: &[String], args: &[&str]) -> Command {
+pub fn command(cwd: &str, drivers: &[String], args: &[&str]) -> Command {
     let mut argv: Vec<String> = [
         "--no-optional-locks",
         "-c",

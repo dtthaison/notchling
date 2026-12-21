@@ -1,7 +1,7 @@
 use super::*;
 use crate::bots_verify::tests::{rig, Rig, NOW_MS, PROJECT, REPO};
-use notchling_engine::github::watch::DAY_MS;
-use notchling_engine::github::Error;
+use notchling_work::github::watch::DAY_MS;
+use notchling_work::github::Error;
 use serde_json::{json, Value};
 use std::sync::{Mutex, MutexGuard};
 
@@ -114,7 +114,7 @@ fn a_poll_now_waits_out_a_rate_limit_and_a_refusal() {
     let (w, _) = watch(&r);
     r.github.transport().fail(
         LIST,
-        Error::RateLimited(notchling_engine::github::rate::Backoff {
+        Error::RateLimited(notchling_work::github::rate::Backoff {
             not_before: ((NOW_MS + 3_600_000) / 1000) as u64,
         }),
     );
@@ -329,7 +329,7 @@ fn a_run_that_left_no_verdict_is_started_again_after_a_restart() {
     let events = state.fresh(REPO, &[], None, 0, 1);
     assert!(events.is_empty());
     state.queue(
-        &notchling_engine::github::watch::Event {
+        &notchling_work::github::watch::Event {
             kind: EventKind::IssueNew,
             repo: REPO.into(),
             number: 5,
@@ -620,7 +620,7 @@ fn a_poll_now_reads_the_clock_again_for_each_repo() {
     r.ops.install("maintainer", "elsewhere");
     r.ops
         .store
-        .set_project_repo(&notchling_engine::bots::review_state::ProjectRepo {
+        .set_project_repo(&notchling_work::bots::review_state::ProjectRepo {
             project: "elsewhere".into(),
             repo: "octo/world".into(),
             root: other,

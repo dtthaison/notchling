@@ -5,9 +5,9 @@ use crate::op_group::OpGroup;
 use crate::setup_cards::{fact, finish, forbidden, session_of, shown, Taken};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{State, GITHUB_APP};
-use notchling_engine::github::needs;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_work::github::needs;
 use serde_json::{json, Map, Value};
 use std::sync::{Arc, Mutex, Weak};
 

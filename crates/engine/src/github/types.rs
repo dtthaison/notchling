@@ -44,7 +44,7 @@ impl Repo {
         format!("{}/{}", self.owner, self.name)
     }
 
-    pub(crate) fn path(&self, rest: &str) -> String {
+    pub fn path(&self, rest: &str) -> String {
         format!("repos/{}/{}/{rest}", self.owner, self.name)
     }
 }

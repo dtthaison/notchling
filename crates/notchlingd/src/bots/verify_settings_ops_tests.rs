@@ -12,7 +12,7 @@ fn group(r: &Rig) -> Arc<VerifyOps> {
 
 fn cluster(r: &Rig, members: &[(&str, bool)], marked: &[&str]) {
     use crate::bots_checks::tests::{FakeBundler, FakeFleet};
-    use notchling_engine::bots::marks::{Mark, MarkKind};
+    use notchling_work::bots::marks::{Mark, MarkKind};
     let store = r.ops.store.clone();
     let org = crate::bots_verify_repro::remote::project_organization(&store, PROJECT);
     for node in marked {
@@ -27,7 +27,7 @@ fn cluster(r: &Rig, members: &[(&str, bool)], marked: &[&str]) {
     let checks = crate::bots_checks::NodeChecks::new(
         store,
         FakeFleet::new(members),
-        Arc::new(notchling_engine::bots::outputs::OutputStore::new(&dir)),
+        Arc::new(notchling_work::bots::outputs::OutputStore::new(&dir)),
         Arc::new(FakeBundler),
         dir.join("bundles"),
         Arc::new(|| 1_000),

@@ -1,6 +1,6 @@
 use super::*;
 
-const ZONES: &str = include_str!("../../../engine/tests/fixtures/bots/zones.json");
+const ZONES: &str = include_str!("../../../work/tests/fixtures/bots/zones.json");
 
 fn shortcut_run(tag: &str, on: bool, author: &'static str, spec: Value) -> Rig {
     let r = rig(
@@ -15,7 +15,7 @@ fn shortcut_run(tag: &str, on: bool, author: &'static str, spec: Value) -> Rig {
         ._dir
         .0
         .join("project")
-        .join(notchling_engine::bots::zone::ZONES_FILE);
+        .join(notchling_work::bots::zone::ZONES_FILE);
     std::fs::create_dir_all(zones.parent().unwrap()).unwrap();
     std::fs::write(zones, ZONES).unwrap();
     r.store.set_plan_shortcut("p", on).unwrap();

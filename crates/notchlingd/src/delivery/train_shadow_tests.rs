@@ -2,7 +2,7 @@ use crate::bots_loop::Sweep;
 use crate::delivery_train::rig_tests::{landing_rig as rig, pull, NOW};
 use crate::delivery_train::shadow_pass::EVERY_SECS;
 use crate::delivery_train::TrainSweep;
-use notchling_engine::delivery::shadow::{self, End};
+use notchling_work::delivery::shadow::{self, End};
 use std::sync::atomic::Ordering;
 
 #[test]

@@ -3,15 +3,15 @@ use crate::bots_ports::{Clock, FakeClock};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_ports::{FakeReviewer, Reviewed, Reviewer};
-use notchling_engine::bots::outputs::OutputStore;
-use notchling_engine::bots::review::{Finding, Severity, Verdict};
-use notchling_engine::bots::review_post::ReviewSettings;
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::bots::{
+use notchling_work::bots::outputs::OutputStore;
+use notchling_work::bots::review::{Finding, Severity, Verdict};
+use notchling_work::bots::review_post::ReviewSettings;
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::{
     CatchUp, Follow, Instance, Level, Overlap, Run, TemplateRef, Trigger, TriggerKind,
 };
-use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
-use notchling_engine::github::{FakeGitHub, GitHub, DIFF_ROUTE};
+use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT};
+use notchling_work::github::{FakeGitHub, GitHub, DIFF_ROUTE};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -310,8 +310,8 @@ fn a_pull_request_that_edits_the_rules_is_judged_by_the_base_rules() {
     let rules = requests[0].rules.clone().unwrap();
     assert_eq!(rules, "BASE RULES: tests first");
     assert!(!rules.contains("HEAD RULES"));
-    let prompt = notchling_engine::bots::review::prompt_ruled(
-        &notchling_engine::bots::review::Meta {
+    let prompt = notchling_work::bots::review::prompt_ruled(
+        &notchling_work::bots::review::Meta {
             repo: "octo/hello",
             number: 7,
             head_sha: SHA_A,

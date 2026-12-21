@@ -2,13 +2,13 @@ use super::{
     gate_facts, is_trusted, repro_of, trusted_of, verified_by, Runs, Stores, VERIFIED_LABEL,
 };
 use notchling_engine::delegate::record::Delegation;
-use notchling_engine::delivery::config::{Caps, Config};
-use notchling_engine::delivery::evidence::Facts;
-use notchling_engine::delivery::model::FileChange;
-use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
-use notchling_engine::delivery::train::gates::{Changes, GatePull, Reserved};
-use notchling_engine::delivery::train::history::{Event, Kind};
-use notchling_engine::github::{Repo, TimelineEvent};
+use notchling_work::delivery::config::{Caps, Config};
+use notchling_work::delivery::evidence::Facts;
+use notchling_work::delivery::model::FileChange;
+use notchling_work::delivery::train::checks::{CheckRun, CheckState};
+use notchling_work::delivery::train::gates::{Changes, GatePull, Reserved};
+use notchling_work::delivery::train::history::{Event, Kind};
+use notchling_work::github::{Repo, TimelineEvent};
 
 const NOW: u64 = 1_000_000;
 
@@ -299,7 +299,7 @@ fn the_live_store_reads_each_projects_own_feed_and_keeps_it_a_while() {
     });
     let stores = super::LiveStores::new(
         tmp.path("data"),
-        std::sync::Arc::new(notchling_engine::github::FakeGitHub::fake()),
+        std::sync::Arc::new(notchling_work::github::FakeGitHub::fake()),
         feeds.clone(),
         std::sync::Arc::new(|| NOW),
     );

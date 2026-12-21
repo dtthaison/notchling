@@ -98,7 +98,7 @@ impl Router {
             let named = message
                 .get("text")
                 .and_then(Value::as_str)
-                .map(crate::bots::personal::media::markers)
+                .map(crate::bots::personal::media_text::markers)
                 .unwrap_or_default();
             if named.is_empty() {
                 continue;

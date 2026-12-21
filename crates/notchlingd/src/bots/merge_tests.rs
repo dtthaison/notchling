@@ -1,9 +1,9 @@
 use super::*;
 use crate::bots_ops::tests::{rig as ops_rig, Rig as OpsRig};
 use crate::inbox_ops_tests::{rig as inbox_rig, Rig as InboxRig};
-use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::forge::{FakeForge as FakeWrites, ForgeCall};
-use notchling_engine::github::Untrusted;
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::github::Untrusted;
 
 pub(crate) const APP: &str = "notchling-agents[bot]";
 pub(crate) const REPO: &str = "acme/app";

@@ -4,8 +4,8 @@ use crate::bots_loop::Sweep;
 use crate::bots_ops::tests::{reason, rig, Rig};
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::bots::outputs::{id_of, Extra, NewOutput, Trust};
 use notchling_local_api::ErrorCode;
+use notchling_work::bots::outputs::{id_of, Extra, NewOutput, Trust};
 use std::sync::atomic::Ordering;
 
 struct Out {
@@ -16,11 +16,7 @@ struct Out {
 }
 
 fn out(tag: &str, on: bool) -> Out {
-    out_with(
-        tag,
-        on,
-        Arc::new(notchling_engine::bots::outputs_media::Sips),
-    )
+    out_with(tag, on, Arc::new(notchling_work::bots::outputs_media::Sips))
 }
 
 fn out_with(tag: &str, on: bool, thumbs: Arc<dyn Thumbnailer>) -> Out {
@@ -96,7 +92,7 @@ impl Out {
     }
 }
 
-use notchling_engine::bots::outputs_scan::class_of_kind;
+use notchling_work::bots::outputs_scan::class_of_kind;
 
 #[test]
 fn every_op_has_the_tier_the_plan_names() {
@@ -599,7 +595,7 @@ fn the_sweep_removes_old_outputs_of_closed_items_and_keeps_the_pinned() {
     let sweep = OutputSweep::new(o.r.store.clone(), o.ops.outputs.clone());
     sweep.sweep(10_000);
     assert!(!o.r.store.output(old).unwrap().unwrap().removed());
-    let later = 5 + notchling_engine::bots::outputs_keep::RETENTION_MS + 1;
+    let later = 5 + notchling_work::bots::outputs_keep::RETENTION_MS + 1;
     sweep.sweep(later);
     assert!(o.r.store.output(old).unwrap().unwrap().removed());
     assert!(!o.r.store.output(pinned).unwrap().unwrap().removed());
@@ -611,11 +607,11 @@ fn an_added_output_keeps_the_file_name_and_the_step_and_the_removal_card_shows_t
     let o = out("o-name", true);
     let item = o.item("p", "k");
     o.r.store
-        .add_task(&notchling_engine::bots::Task {
+        .add_task(&notchling_work::bots::Task {
             item: item.clone(),
             id: "1".to_string(),
             title: "Check the retry".to_string(),
-            status: notchling_engine::bots::TaskStatus::Doing,
+            status: notchling_work::bots::TaskStatus::Doing,
             order: 1,
         })
         .unwrap();
@@ -789,7 +785,7 @@ fn outputs_media_the_sweep_uses_the_shorter_life_of_pictures_and_clips() {
     let shot = shot.unwrap().n;
     let report = o.direct("p", None, "report", "text", "r2");
     let sweep = OutputSweep::new(o.r.store.clone(), o.ops.outputs.clone());
-    sweep.sweep(5 + notchling_engine::bots::outputs_keep::IMAGE_RETENTION_MS + 1);
+    sweep.sweep(5 + notchling_work::bots::outputs_keep::IMAGE_RETENTION_MS + 1);
     assert!(o.r.store.output(shot).unwrap().unwrap().removed());
     assert!(!o.r.store.output(report).unwrap().unwrap().removed());
 }

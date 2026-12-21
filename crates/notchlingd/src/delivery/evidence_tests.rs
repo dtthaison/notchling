@@ -1,6 +1,6 @@
 use super::evidence_view::{autonomy, autonomy_reply, lines};
-use notchling_engine::delivery::autonomy::Conditions;
-use notchling_engine::delivery::config::{self, Config};
+use notchling_work::delivery::autonomy::Conditions;
+use notchling_work::delivery::config::{self, Config};
 use serde_json::{json, Value};
 
 fn committed() -> Config {

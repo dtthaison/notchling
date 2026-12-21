@@ -6,13 +6,13 @@ use crate::bots_review_ports::{
     FakeReviewer, FakeSetupNotices, ReviewError, ReviewRequest, Reviewed, Reviewer, Setup,
 };
 use crate::bots_review_real::resets_at_of;
-use notchling_engine::bots::outputs::{sha_of, OutputStore};
-use notchling_engine::bots::review::{parse, Finding, Findings, Severity, Verdict};
-use notchling_engine::bots::review_state::{Poll, ProjectRepo, ReviewRow};
-use notchling_engine::bots::{
+use notchling_work::bots::outputs::{sha_of, OutputStore};
+use notchling_work::bots::review::{parse, Finding, Findings, Severity, Verdict};
+use notchling_work::bots::review_state::{Poll, ProjectRepo, ReviewRow};
+use notchling_work::bots::{
     BotStore, CatchUp, Follow, Instance, Level, Overlap, Run, TemplateRef, Trigger, TriggerKind,
 };
-use notchling_engine::github::{
+use notchling_work::github::{
     Error, FakeGitHub, GitHub, PollState, Pull, Repo, GH_NOT_FOUND, GH_SIGNED_OUT,
 };
 use std::path::PathBuf;

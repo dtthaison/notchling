@@ -9,9 +9,9 @@ use crate::delivery_train::Notices;
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::delivery::train::history::{self, Kind as Logged};
 use notchling_engine::inbox::{ActionId, Kind};
 use notchling_local_api::ops;
+use notchling_work::delivery::train::history::{self, Kind as Logged};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
@@ -157,7 +157,7 @@ fn a_landing_a_person_approved_is_not_unattended_and_arms_no_revert() {
     let landed = events.iter().find(|e| e.kind == Logged::Landed).unwrap();
     assert!(!landed.unattended);
     let ready =
-        notchling_engine::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
+        notchling_work::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
     assert!(ready.is_empty(), "{ready:?}");
 }
 
@@ -170,7 +170,7 @@ fn a_landing_no_person_approved_is_unattended_and_arms_a_revert() {
     let landed = events.iter().find(|e| e.kind == Logged::Landed).unwrap();
     assert!(landed.unattended);
     let ready =
-        notchling_engine::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
+        notchling_work::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
     assert_eq!(ready.len(), 1, "{ready:?}");
 }
 
@@ -181,7 +181,7 @@ fn a_landing_arms_a_revert_record_for_the_landed_commit() {
     let events = history::load(rig.tmp.path(), Some("octo/hello")).expect("load");
     let landed = events.iter().find(|e| e.kind == Logged::Landed).unwrap();
     let ready =
-        notchling_engine::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
+        notchling_work::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
     assert_eq!(ready.len(), 1, "{ready:?}");
     assert_eq!(Some(ready[0].sha.clone()), landed.sha);
     assert_eq!(ready[0].prs, landed.prs);
@@ -242,13 +242,13 @@ impl crate::delivery_facts::Stores for PerPull {
     fn records(&self) -> Vec<notchling_engine::delegate::record::Delegation> {
         Vec::new()
     }
-    fn events(&self, _: &str) -> Option<Vec<notchling_engine::delivery::train::history::Event>> {
+    fn events(&self, _: &str) -> Option<Vec<notchling_work::delivery::train::history::Event>> {
         Some(Vec::new())
     }
     fn reverts_armed(
         &self,
         _: &str,
-        _: &[notchling_engine::delivery::train::history::Event],
+        _: &[notchling_work::delivery::train::history::Event],
     ) -> bool {
         false
     }
@@ -257,9 +257,9 @@ impl crate::delivery_facts::Stores for PerPull {
     }
     fn issues_verified(
         &self,
-        _: &notchling_engine::github::Repo,
+        _: &notchling_work::github::Repo,
         pull: u64,
-        _: &notchling_engine::delivery::config::Config,
+        _: &notchling_work::delivery::config::Config,
     ) -> bool {
         self.verified.contains(&pull)
     }
@@ -267,7 +267,7 @@ impl crate::delivery_facts::Stores for PerPull {
 
 #[test]
 fn verified_issue_and_beta_first_are_checked_per_pull_request_not_by_the_stores_being_there() {
-    use notchling_engine::delivery::shadow::Need;
+    use notchling_work::delivery::shadow::Need;
     let ok = rig("merge-per-pull-ok", vec![pull(1), pull(2)], 3);
     ok.train.link_stores(Arc::new(PerPull {
         verified: vec![1, 2],

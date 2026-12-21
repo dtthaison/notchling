@@ -138,9 +138,9 @@ fn app_get_permissions_and_check_stay_inside_the_callers_organization() {
     assert!(own["app"].is_object());
 }
 
-fn many(count: u64) -> Vec<notchling_engine::github::manifest::Installation> {
+fn many(count: u64) -> Vec<notchling_work::github::manifest::Installation> {
     (0..count)
-        .map(|id| notchling_engine::github::manifest::Installation {
+        .map(|id| notchling_work::github::manifest::Installation {
             id: 1000 + id,
             account: format!("account-with-a-long-name-{id}"),
             account_kind: None,
@@ -155,11 +155,11 @@ fn many(count: u64) -> Vec<notchling_engine::github::manifest::Installation> {
 fn a_five_hundred_installation_grants_reply_pages_and_every_page_fits() {
     let r = rig("gh-grants-big");
     linked(&r);
-    notchling_engine::github::installs::refresh(
+    notchling_work::github::installs::refresh(
         &r.ops.data_dir,
         PERSONAL_ID,
         &many(500),
-        &notchling_engine::github::needs::ALL,
+        &notchling_work::github::needs::ALL,
         1,
     )
     .unwrap();
@@ -236,11 +236,11 @@ fn the_cursor_is_the_last_installation_seen_so_a_changed_list_does_not_skip_or_r
     let r = rig("gh-cursor");
     linked(&r);
     let refresh = |found: &[_]| {
-        notchling_engine::github::installs::refresh(
+        notchling_work::github::installs::refresh(
             &r.ops.data_dir,
             PERSONAL_ID,
             found,
-            &notchling_engine::github::needs::ALL,
+            &notchling_work::github::needs::ALL,
             1,
         )
         .unwrap();

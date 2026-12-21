@@ -502,7 +502,7 @@ impl ClusterParts {
         let blobs = Blobs::new(layout.cluster_dir());
         let workspace = Workspace::new(layout.cluster_dir(), launcher.clone(), blobs.clone());
         let checks = crate::bots_checks_node::CheckNode::new(
-            notchling_engine::bots::check_job::DROP_ROOT.into(),
+            notchling_work::bots::check_job::DROP_ROOT.into(),
             launcher.clone(),
             blobs.clone(),
         );

@@ -264,8 +264,8 @@ fn a_paused_session_passes() {
 #[test]
 fn the_card_names_the_project_and_pauses_the_session() {
     use crate::inbox_ops::Responder;
-    use notchling_engine::checks::gate::{GateBook, PassReason};
     use notchling_engine::inbox::ActionId;
+    use notchling_work::checks::gate::{GateBook, PassReason};
     let item = super::card_item("checks-gate:s1:7", "s1", "/work/app", "Checks failed: x", 7);
     assert!(item.title.contains("app"), "{}", item.title);
     assert_eq!(item.detail, "Checks failed: x");

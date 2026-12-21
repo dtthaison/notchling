@@ -1,6 +1,6 @@
 use super::*;
-use notchling_engine::bots::proof::{CheckKind, CheckLock};
 use notchling_engine::control::{Command, LaunchError, LaunchOutput, PtyScript};
+use notchling_work::bots::proof::{CheckKind, CheckLock};
 use std::time::Instant;
 
 struct Runner {

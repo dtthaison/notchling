@@ -4,13 +4,13 @@ use crate::ask_testkit::until;
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::bots::outputs::{NewOutput, OutputQuery, OutputStore};
-use notchling_engine::bots::preflight::{text_sha256, QUEUED};
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::bots::Resume;
 use notchling_engine::consent::ConsentStore;
-use notchling_engine::github::FakeGitHub;
 use notchling_events::{MemorySink, Salt};
+use notchling_work::bots::outputs::{NewOutput, OutputQuery, OutputStore};
+use notchling_work::bots::preflight::{text_sha256, QUEUED};
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::Resume;
+use notchling_work::github::FakeGitHub;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 const TITLE: &str = "Fix the thing";

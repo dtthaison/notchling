@@ -1,6 +1,6 @@
 use crate::bots_bind::{note_binding, Binding, Bindings};
 use crate::bots_ports::Clock;
-use notchling_engine::bots::{BotStore, Instance, LeaseError, Run, Trigger};
+use notchling_work::bots::{BotStore, Instance, LeaseError, Run, Trigger};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};

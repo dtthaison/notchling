@@ -312,3 +312,27 @@ fn a_stopped_daemon_holds_no_file_under_its_data_folder() {
     }
     assert!(left.is_empty(), "{left:?}");
 }
+
+#[test]
+fn a_daemon_started_through_the_library_records_a_stalled_jobs_mistake() {
+    use notchling_engine::delegate::{miss_hook, options::Tool, outcome::Outcome, watchdog};
+    use notchling_work::checks::ledger::{Ledger, Source};
+    let daemon = Running::start("miss", DaemonOptions::default(), false);
+    assert!(daemon.answers_within(Duration::from_secs(10)));
+    let folder = daemon.root.join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = folder.to_string_lossy().into_owned();
+    let mut outcome = Outcome::new(Tool::Codex);
+    outcome.model = Some("gpt-6".into());
+    outcome.account = Some("first".into());
+    watchdog::mark(&mut outcome, Duration::from_secs(600));
+    let data = &daemon.layout.data_dir;
+    assert!(miss_hook::note(data, &outcome, &folder, "job-1", 1_000));
+    let rows = Ledger::new(data).rows(None);
+    let row = rows
+        .iter()
+        .find(|r| r.fingerprint == "delegate:stalled:codex")
+        .unwrap_or_else(|| panic!("{rows:?}"));
+    assert_eq!(row.hits[0].source, Source::Delegate);
+    assert_eq!(row.hits[0].example.file.as_deref(), Some(folder.as_str()));
+}

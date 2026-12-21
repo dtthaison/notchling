@@ -1,6 +1,6 @@
 use crate::checks_ops::MAX_KEPT;
-use notchling_engine::checks::model::Scorecard;
-use notchling_engine::checks::repo::main_root;
+use notchling_work::checks::model::Scorecard;
+use notchling_work::checks::repo::main_root;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

@@ -315,6 +315,7 @@ pub fn run(
     options: DaemonOptions,
     stop: &dyn Fn() -> bool,
 ) -> Result<(), DaemonError> {
+    crate::link_work();
     open_files::raise_limit();
     if !layout.socket_given {
         notchling_platform::files::ensure_private_dir(&layout.state_dir())
@@ -378,11 +379,11 @@ pub fn run(
     let shortage_dir = layout.data_dir.clone();
     notchling_local_api::on_descriptor_shortage(move || {
         let project = shortage_dir.display().to_string();
-        notchling_engine::delegate::own_failures::record(
+        notchling_work::delegate_ledger::own_failures::record(
             &shortage_dir,
             &project,
-            notchling_engine::delegate::own_failures::FD_EXHAUSTED,
-            notchling_engine::delegate::own_failures::DAEMON,
+            notchling_work::delegate_ledger::own_failures::FD_EXHAUSTED,
+            notchling_work::delegate_ledger::own_failures::DAEMON,
             ("daemon", now_ms()),
         );
     });

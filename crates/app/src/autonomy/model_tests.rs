@@ -2,7 +2,7 @@ use super::model::{
     description, effective_line, parse_read, projects_of, sources_line, AutonomyModel, Load, Read,
 };
 use super::wire;
-use notchling_engine::delivery::autonomy::Level;
+use notchling_engine::delivery::autonomy_level::Level;
 use notchling_local_api::ops;
 use serde_json::json;
 

@@ -14,7 +14,7 @@ fn gate_set_and_pause_are_agent_acts_and_only_a_card_claims_pause() {
 
 #[test]
 fn a_stricter_gate_change_from_an_agent_applies_with_no_card() {
-    use notchling_engine::checks::gate::OnTimeout;
+    use notchling_work::checks::gate::OnTimeout;
     let r = rig("gate-set-strict");
     r.gate_on_at_two();
     let _me = r.me();
@@ -33,7 +33,7 @@ fn a_stricter_gate_change_from_an_agent_applies_with_no_card() {
 
 #[test]
 fn feedback_on_and_warm_start_on_ask_on_a_card() {
-    use notchling_engine::checks::turn_end::TurnTool;
+    use notchling_work::checks::turn_end::TurnTool;
     let r = rig("gate-set-neutral");
     r.gate_on_at_two();
     let _me = r.me();
@@ -168,7 +168,7 @@ fn no_to_a_looser_gate_change_leaves_the_gate() {
     assert!(r.cite(&id, ops::CHECKS_GATE_SET).is_err());
     assert_eq!(
         r.gate().on_timeout,
-        notchling_engine::checks::gate::OnTimeout::Block
+        notchling_work::checks::gate::OnTimeout::Block
     );
 }
 

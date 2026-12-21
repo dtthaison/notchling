@@ -5,15 +5,15 @@ use crate::outputs_ops::{
 };
 use crate::outputs_path::read_inside;
 use crate::setup_cards::{dry_run, fact, session_of, shown};
-use notchling_engine::bots::outputs::{
-    parse_id, Extra, NewOutput, OutputError, OutputStore, Trust, MAX_OUTPUT,
-};
-use notchling_engine::bots::outputs_scan::{class_of_kind, sniff};
-use notchling_engine::bots::{BotStore, TaskStatus};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::Consent;
 use notchling_events::kinds::choices::Answerer;
 use notchling_local_api::{ops, ApiError, Caller, Tier};
+use notchling_work::bots::outputs::{
+    parse_id, Extra, NewOutput, OutputError, OutputStore, Trust, MAX_OUTPUT,
+};
+use notchling_work::bots::outputs_scan::{class_of_kind, sniff};
+use notchling_work::bots::{BotStore, TaskStatus};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;

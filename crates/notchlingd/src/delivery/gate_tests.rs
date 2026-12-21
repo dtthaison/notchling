@@ -2,14 +2,14 @@ use super::{Board, DeliveryGateOps, GateSweep};
 use crate::bots_loop::Sweep;
 use crate::delivery_train::rig_tests::{config_text_at, rig, Rig};
 use crate::op_group::OpGroup;
-use notchling_engine::delivery::config::Config;
-use notchling_engine::delivery::model::FileChange;
-use notchling_engine::delivery::train::gates::{
+use notchling_local_api::{ops, Tier};
+use notchling_work::delivery::config::Config;
+use notchling_work::delivery::model::FileChange;
+use notchling_work::delivery::train::gates::{
     Changes, GatePost, GatePull, Gates, Open, Reserved, Seen, Standings,
 };
-use notchling_engine::delivery::train::host::HostError;
-use notchling_engine::github::Repo;
-use notchling_local_api::{ops, Tier};
+use notchling_work::delivery::train::host::HostError;
+use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -97,11 +97,11 @@ impl Gates for FakeGates {
         _: &str,
         changes: &Changes,
         _: Reserved,
-    ) -> notchling_engine::delivery::evidence::Facts {
+    ) -> notchling_work::delivery::evidence::Facts {
         let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
-        notchling_engine::delivery::evidence::Facts {
+        notchling_work::delivery::evidence::Facts {
             trusted_author: true,
-            ..notchling_engine::delivery::evidence::wired(&paths)
+            ..notchling_work::delivery::evidence::wired(&paths)
         }
     }
 
@@ -239,10 +239,7 @@ fn the_merge_switch_shows_in_the_policy_and_phase_one_stays_at_ask() {
     let (config, _) = s.rig.train.config_text(&repo).expect("config");
     let policy = s.rig.train.gate_policy(&repo, &config);
     assert!(policy.conditions.merge_switch_on);
-    assert_eq!(
-        policy.level,
-        notchling_engine::delivery::autonomy::Level::Ask
-    );
+    assert_eq!(policy.level, notchling_work::delivery::autonomy::Level::Ask);
 }
 
 #[test]

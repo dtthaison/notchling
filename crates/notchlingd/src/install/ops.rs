@@ -344,7 +344,7 @@ impl InstallOps {
 
     fn gate_open(&self) -> bool {
         self.setup.guard_data.as_deref().is_some_and(|data| {
-            notchling_engine::checks::gate::GateSettings::new(data)
+            notchling_work::checks::gate::GateSettings::new(data)
                 .all()
                 .values()
                 .any(|g| g.on)

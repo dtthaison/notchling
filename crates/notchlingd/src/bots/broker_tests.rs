@@ -1,10 +1,10 @@
 use crate::bots_broker::{Broker, BrokerError, Launch, Launcher, SecretSource};
 use crate::bots_fence::{BotRunFence, BOT_RUN_NO_SECRETS};
 use crate::vault_caller::Processes;
-use notchling_engine::bots::personal::connectors::Connector;
-use notchling_engine::bots::personal::secrets::{Initiator, SecretBook, ShareRequest};
-use notchling_engine::bots::personal::taint::Gate;
 use notchling_local_api::{Caller, ClientKind, Tier};
+use notchling_work::bots::personal::connectors::Connector;
+use notchling_work::bots::personal::secrets::{Initiator, SecretBook, ShareRequest};
+use notchling_work::bots::personal::taint::Gate;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

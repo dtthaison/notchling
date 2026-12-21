@@ -4,8 +4,8 @@ use crate::bots_build_ports::{BuildFailure, Publish, PublishResult};
 use crate::bots_ops::tests::{reason, rig, Rig};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_local_api::{AgentIdentity, ErrorCode};
+use notchling_work::bots::review_state::ProjectRepo;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 #[derive(Default)]
@@ -464,12 +464,12 @@ fn only_the_app_sets_the_policy_and_only_to_a_known_value() {
     assert!(w.r.agent(ops::PROJECTS_SET, both).is_err());
     assert_eq!(
         w.r.ops.store.issue_policy("p").unwrap(),
-        notchling_engine::bots::issue_policy::Policy::Ask
+        notchling_work::bots::issue_policy::Policy::Ask
     );
     w.r.app(ops::PROJECTS_SET, set).unwrap();
     assert_eq!(
         w.r.ops.store.issue_policy("p").unwrap(),
-        notchling_engine::bots::issue_policy::Policy::Small
+        notchling_work::bots::issue_policy::Policy::Small
     );
     let e =
         w.r.app(

@@ -6,13 +6,13 @@ fn the_queue_reconciles_a_completed_filing_before_considering_new_items() {
     use crate::bots_publish::RealPublish;
     use crate::bots_publish_probe::tests::FakeKeys;
     use crate::switches::SwitchFlag;
-    use notchling_engine::github::write::AppClient;
-    use notchling_engine::github::write_fake::FakeWrite;
+    use notchling_work::github::write::AppClient;
+    use notchling_work::github::write_fake::FakeWrite;
 
     let r = rig("queue-reconcile", setup());
     let mut item = WorkItem::new("w-filed", "p", "bug", TITLE, 1);
     item.organization = "personal".into();
-    item.state = State::WaitingForYou(notchling_engine::bots::Ask::Issue);
+    item.state = State::WaitingForYou(notchling_work::bots::Ask::Issue);
     r.store.insert_item(&item).unwrap();
     let publisher = RealPublish::new(
         r.store.clone(),
@@ -36,7 +36,7 @@ fn the_queue_reconciles_a_completed_filing_before_considering_new_items() {
             repo: "dtthaison/r".into(),
             state: State::Proposed,
             attempt: 0,
-            step: notchling_engine::bots::Detail::Publishing,
+            step: notchling_work::bots::Detail::Publishing,
             ordinal: None,
             action: PublishAction::Issue {
                 title: TITLE.into(),
@@ -53,7 +53,7 @@ fn the_queue_reconciles_a_completed_filing_before_considering_new_items() {
         "repos/dtthaison/r/issues?labels=notchling:queued",
         &json!([{"number": number, "state": "open", "updated_at": T3,
             "labels": [{"name": QUEUED}], "title": TITLE, "body": BODY,
-            "user": {"login": notchling_engine::bots::publish::APP_LOGIN}}])
+            "user": {"login": notchling_work::bots::publish::APP_LOGIN}}])
         .to_string(),
         None,
     );

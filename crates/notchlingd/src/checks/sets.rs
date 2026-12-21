@@ -1,9 +1,9 @@
 use crate::checks_ops::{project_path, ChecksOps};
-use notchling_engine::checks::approvals::{Approval, Approvals, SetState};
-use notchling_engine::checks::config::{self, Loaded, ResolvedSet};
-use notchling_engine::checks::last_runs::{LastRun, LastRuns};
-use notchling_engine::checks::runner::{run_set_until, sandbox_available, RunPlan};
 use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode};
+use notchling_work::checks::approvals::{Approval, Approvals, SetState};
+use notchling_work::checks::config::{self, Loaded, ResolvedSet};
+use notchling_work::checks::last_runs::{LastRun, LastRuns};
+use notchling_work::checks::runner::{run_set_until, sandbox_available, RunPlan};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -402,7 +402,7 @@ impl ChecksOps {
             }
         };
         if warm {
-            self.warm_note(&project, notchling_engine::checks::warm::Event::Started);
+            self.warm_note(&project, notchling_work::checks::warm::Event::Started);
         }
         let result = run_set_until(
             set,

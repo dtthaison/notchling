@@ -2,19 +2,19 @@ pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, Pick};
 use crate::bots_review_real::{only_agy, ROLE};
-use notchling_engine::bots::verdict_state::VerdictRow;
-use notchling_engine::bots::verify::{
+use notchling_work::bots::verdict_state::VerdictRow;
+use notchling_work::bots::verify::{
     classify_prompt, find_duplicate, fit_prompt, issue_hash, parse_classified, parse_fit, plain,
     Candidate, Class, Classified, Outcome, ParseError, BODY_CHARS, GOALS_CHARS,
 };
-use notchling_engine::bots::verify_settings::MAC;
-use notchling_engine::bots::verify_trust::{
+use notchling_work::bots::verify_settings::MAC;
+use notchling_work::bots::verify_trust::{
     confidence, duplicate_recent, failed_in_assertion, never_matched, parse_same, parse_sure,
     protected_issue, same_prompt, trust_of, Evidence, Trust,
 };
-use notchling_engine::bots::BotStore;
-use notchling_engine::github::watch::RepoWatch;
-use notchling_engine::github::{timestamp, GitHub, Issue, Repo};
+use notchling_work::bots::BotStore;
+use notchling_work::github::watch::RepoWatch;
+use notchling_work::github::{timestamp, GitHub, Issue, Repo};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -762,7 +762,7 @@ impl Verifier {
         if recheck
             && !reserved
             && next.recheck_room(number, settings.cap("rechecks"), now)
-                != notchling_engine::github::watch::RecheckRoom::Go
+                != notchling_work::github::watch::RecheckRoom::Go
         {
             return Err(Refusal::Busy);
         }

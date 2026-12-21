@@ -3,11 +3,11 @@ use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
-use notchling_engine::bots::templates;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, Consent, BOT_CHANGE};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller};
+use notchling_work::bots::templates;
 use serde_json::{json, Map, Value};
 
 pub const PROPOSALS_PER_DAY: u32 = 5;

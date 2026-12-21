@@ -1,9 +1,9 @@
 use crate::bots_build_ports::BuildFailure;
 use crate::bots_verify::post::queue::auto_queued;
-use notchling_engine::bots::build_caps::{self, Scope};
-use notchling_engine::bots::preflight::{self, Preflight, Reason};
-use notchling_engine::bots::{BotStore, Detail};
-use notchling_engine::github::{GitHub, Repo};
+use notchling_work::bots::build_caps::{self, Scope};
+use notchling_work::bots::preflight::{self, Preflight, Reason};
+use notchling_work::bots::{BotStore, Detail};
+use notchling_work::github::{GitHub, Repo};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::path::Path;
@@ -271,7 +271,7 @@ impl Diffs for GitDiffs {
                 stat.added.push(path.to_string());
             }
         }
-        let zones = notchling_engine::bots::zone::ZoneSet::load(worktree);
+        let zones = notchling_work::bots::zone::ZoneSet::load(worktree);
         let existing: Vec<&str> = stat
             .paths
             .iter()
@@ -279,7 +279,7 @@ impl Diffs for GitDiffs {
             .map(String::as_str)
             .collect();
         let adds: Vec<&str> = stat.added.iter().map(String::as_str).collect();
-        stat.protected = notchling_engine::bots::zone::protected(zones.as_ref(), &existing, &adds);
+        stat.protected = notchling_work::bots::zone::protected(zones.as_ref(), &existing, &adds);
         Ok(stat)
     }
 }

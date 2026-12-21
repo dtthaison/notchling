@@ -2,10 +2,10 @@ use crate::bots_asks::KEY_REUSED;
 use crate::bots_ops::{bad, refuse, store_error, BotsOps};
 use crate::consent_ops::{options, retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, session_of, shown};
-use notchling_engine::bots::Level;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
 use notchling_local_api::{ApiError, Caller, Tier};
+use notchling_work::bots::Level;
 use serde_json::{json, Value};
 use std::path::Path;
 

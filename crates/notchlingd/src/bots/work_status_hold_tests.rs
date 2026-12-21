@@ -258,15 +258,15 @@ fn a_rate_limited_graphql_reply_holds_the_repo() {
 fn a_board_whose_status_is_named_in_progress_settles_a_left_over_intent() {
     let w = work("ws-title-case");
     *lock(&w.board.progress) = Some("In Progress".to_string());
-    let repo = notchling_engine::github::Repo::parse(REPO).unwrap();
-    let key = notchling_engine::bots::work_status::ledger_key(&repo, 142, "In Progress");
+    let repo = notchling_work::github::Repo::parse(REPO).unwrap();
+    let key = notchling_work::bots::work_status::ledger_key(&repo, 142, "In Progress");
     let item = format!("{}#142", REPO.to_ascii_lowercase());
     let intended =
         w.r.ops
             .store
-            .work_intent(notchling_engine::bots::publish_ledger::Intent {
+            .work_intent(notchling_work::bots::publish_ledger::Intent {
                 key: &key,
-                scope: notchling_engine::bots::publish_ledger::Scope {
+                scope: notchling_work::bots::publish_ledger::Scope {
                     organization: "o",
                     project: PROJECT,
                     item: &item,

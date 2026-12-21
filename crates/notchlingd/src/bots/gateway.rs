@@ -1,9 +1,9 @@
 use crate::bots_broker::{Broker, BrokerError, RunCtx};
 use crate::contract;
-use notchling_engine::bots::personal::gateway::{self, Upstream};
-use notchling_engine::bots::personal::secrets::Initiator;
-use notchling_engine::bots::personal::taint::RunMarks;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode};
+use notchling_work::bots::personal::gateway::{self, Upstream};
+use notchling_work::bots::personal::secrets::Initiator;
+use notchling_work::bots::personal::taint::RunMarks;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex};
@@ -13,7 +13,7 @@ pub const MAX_RUNS: usize = 32;
 pub const NOT_A_BOT_RUN: &str = "not_a_bot_run";
 pub const GATEWAY_TIMEOUT: Duration = Duration::from_secs(90);
 pub const BRAIN_UNSUPPORTED: &str = "connector_brain_unsupported";
-pub use notchling_engine::bots::personal::gateway::GATEWAY_TOOL;
+pub use notchling_work::bots::personal::gateway::GATEWAY_TOOL;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TurnMark {

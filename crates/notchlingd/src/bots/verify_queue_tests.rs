@@ -1,9 +1,9 @@
 use super::*;
 use crate::bots_verify::post::queue::{auto_queued, ADDED, HELD as LABEL_HELD, TEXT_CHANGED};
-use notchling_engine::bots::preflight::QUEUED;
-use notchling_engine::bots::verify::issue_hash;
-use notchling_engine::github::types::hash_text;
-use notchling_engine::github::Repo;
+use notchling_work::bots::preflight::QUEUED;
+use notchling_work::bots::verify::issue_hash;
+use notchling_work::github::types::hash_text;
+use notchling_work::github::Repo;
 
 fn matching(mut row: VerdictRow, body: &str) -> VerdictRow {
     let title = format!("Crash {}", row.number);

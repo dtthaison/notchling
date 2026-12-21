@@ -1,4 +1,4 @@
-use notchling_engine::bots::issue_policy::Policy;
+use notchling_engine::bots::policy::Policy;
 use notchling_local_api::ops;
 use notchling_locale as t;
 use serde_json::json;

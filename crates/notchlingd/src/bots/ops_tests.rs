@@ -2,8 +2,8 @@ use super::*;
 use crate::cited::Cited;
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::setup_testkit::{cards, reason_of, Cards};
-use notchling_engine::bots::TriggerKind;
 use notchling_local_api::ErrorCode;
+use notchling_work::bots::TriggerKind;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 pub(crate) struct Rig {

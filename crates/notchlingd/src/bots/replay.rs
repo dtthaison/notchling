@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
-use notchling_engine::bots::replay::{
-    valid_name, CaseResult, ReplayCase, ReplayRun, ReplaySet, ReplayStore, RunState, SetError,
-};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_work::bots::replay::{
+    valid_name, CaseResult, ReplayCase, ReplayRun, ReplaySet, ReplayStore, RunState, SetError,
+};
 use serde_json::{json, Value};
 
 use crate::bots_build_grant::{Card, GRANTS_PER_DAY};
@@ -142,7 +142,7 @@ fn panicked(case: &ReplayCase) -> CaseResult {
         outcome: "failed".to_string(),
         state: String::new(),
         detail: Some("panic".to_string()),
-        gates: notchling_engine::bots::replay::Gates::failed(),
+        gates: notchling_work::bots::replay::Gates::failed(),
         files: 0,
         lines: 0,
         size: String::new(),

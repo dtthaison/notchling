@@ -4,10 +4,10 @@ use crate::checks_mistakes::ledger_key;
 use crate::checks_sets::required_path;
 use crate::consent_ops::{retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of};
-use notchling_engine::checks::corrections::DAILY_CAP;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_engine::contract::transcripts::unread;
 use notchling_local_api::{ops, ApiError, Caller, Tier};
+use notchling_work::checks::corrections::DAILY_CAP;
 use serde_json::{json, Value};
 use std::path::Path;
 

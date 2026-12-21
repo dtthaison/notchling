@@ -38,8 +38,9 @@ docs/notes/** docs/decisions/** docs/policies/** GOVERNANCE.md **/*token* **/*ke
 **/*secret* **/*login* crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/consent/**
 crates/app/src/accounts/** crates/notchlingd/src/accounts_* crates/notchlingd/src/accounts/** crates/notchlingd/src/vault_* crates/notchlingd/src/vault/** crates/notchlingd/src/switch* crates/notchlingd/src/switch/**
 crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
+crates/work/src/delivery/** crates/work/src/release/** crates/work/src/checks/** crates/work/src/delegate_ledger/**
 crates/engine/src/checks/** crates/engine/src/guard/** crates/notchlingd/src/delivery_* crates/notchlingd/src/delivery/** crates/notchlingd/src/checks_* crates/notchlingd/src/checks/**
-crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/notchlingd/src/bots/** crates/engine/src/bots/** tools/guard/** tools/ci/**
+crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/notchlingd/src/bots/** crates/engine/src/bots/** crates/work/src/bots/** tools/guard/** tools/ci/**
 tools/check.sh tools/strip_comments.py docs/goals.md docs/rules.md tools/flaky-tests.txt
 """)
 GOLDENS = ("**/golden/**", "**/goldens/**", "**/*_golden.json", "**/*_golden.png", "**/*_golden.txt",
@@ -56,8 +57,8 @@ crates/engine/src/consent/** crates/cluster-net/** crates/engine/src/cluster/gra
 crates/engine/src/cluster/invite* crates/notchlingd/src/accounts_* crates/notchlingd/src/accounts/** crates/notchlingd/src/vault_* crates/notchlingd/src/vault/**
 crates/notchlingd/src/hook* crates/notchlingd/src/hook/** crates/notchlingd/src/install_* crates/notchlingd/src/install/** crates/notchlingd/src/switch* crates/notchlingd/src/switch/**
 crates/notchlingd/src/cluster_logins* crates/notchlingd/src/cluster/logins* crates/notchlingd/src/cluster_join* crates/notchlingd/src/cluster/join* crates/notchlingd/src/cluster_invite* crates/notchlingd/src/cluster/invite*
-apps/flutter/lib/features/pairing/** locales/*/consent.ftl locales/languages.json crates/engine/src/bots/**
-crates/engine/src/github/** crates/engine/src/delivery/** crates/notchlingd/src/bots_* crates/notchlingd/src/bots/**
+apps/flutter/lib/features/pairing/** locales/*/consent.ftl locales/languages.json crates/engine/src/bots/** crates/work/src/bots/**
+crates/engine/src/github/** crates/engine/src/delivery/** crates/work/src/github/** crates/work/src/delivery/** crates/work/src/release/** crates/notchlingd/src/bots_* crates/notchlingd/src/bots/**
 crates/notchlingd/src/delivery_* crates/notchlingd/src/delivery/** crates/app/src/welcome/updates.rs
 """)
 

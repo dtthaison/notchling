@@ -1,6 +1,6 @@
-use notchling_engine::checks::last_runs::LastRun;
-use notchling_engine::checks::nightly::{Finding, Window};
 use notchling_engine::store::{open, sql_text};
+use notchling_work::checks::last_runs::LastRun;
+use notchling_work::checks::nightly::{Finding, Window};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

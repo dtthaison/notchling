@@ -1,9 +1,9 @@
 use super::*;
 use crate::bots_ops::tests::{reason, rig, Rig};
 use crate::op_group::OpGroup;
-use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
-use notchling_engine::bots::review::{report, Findings, ReportInput};
 use notchling_local_api::{ops, OpSpec};
+use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
+use notchling_work::bots::review::{report, Findings, ReportInput};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -32,10 +32,8 @@ fn findings(claim: &str, count: usize) -> Findings {
         serde_json::to_string(claim).unwrap()
     );
     let list = vec![one; count].join(",");
-    notchling_engine::bots::review::parse(&format!(
-        r#"{{"verdict":"changes","findings":[{list}]}}"#
-    ))
-    .unwrap()
+    notchling_work::bots::review::parse(&format!(r#"{{"verdict":"changes","findings":[{list}]}}"#))
+        .unwrap()
 }
 
 fn saved(r: &Rig, outputs: &OutputStore, pull: u64, head: &str, found: &Findings) {

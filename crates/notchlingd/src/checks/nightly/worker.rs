@@ -2,16 +2,16 @@ use crate::acting_ops::now_ms;
 use crate::checks_sets::{find, Sets};
 use crate::shell_jobs::Reporter;
 use notchling_engine::bridge::net::crypto::base64;
-use notchling_engine::checks::config::{self, sha256_hex, ResolvedSet, Step};
-use notchling_engine::checks::files::{probe_under, DiskFiles, Files, Probe};
-use notchling_engine::checks::last_runs::LastRun;
-use notchling_engine::checks::ledger::DAY_MS;
-use notchling_engine::checks::nightly::{
-    self, Conditions, Finding, Pin, Window, MAX_CRASH, MAX_CRASHES, SET,
-};
-use notchling_engine::checks::runner::{self, RunPlan, RunResult, Verdict};
 use notchling_engine::cluster::{blob, JobState};
 use notchling_local_api::ApiError;
+use notchling_work::checks::config::{self, sha256_hex, ResolvedSet, Step};
+use notchling_work::checks::files::{probe_under, DiskFiles, Files, Probe};
+use notchling_work::checks::last_runs::LastRun;
+use notchling_work::checks::ledger::DAY_MS;
+use notchling_work::checks::nightly::{
+    self, Conditions, Finding, Pin, Window, MAX_CRASH, MAX_CRASHES, SET,
+};
+use notchling_work::checks::runner::{self, RunPlan, RunResult, Verdict};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};

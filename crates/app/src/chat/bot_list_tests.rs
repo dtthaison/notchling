@@ -71,7 +71,7 @@ fn a_bot_conversation_reads_as_a_transcript_with_its_rebuilt_and_moved_lines() {
 
 #[test]
 fn after_a_day_of_quiet_the_newest_conversation_still_takes_a_message() {
-    let later = NOW_MS + 2 * notchling_engine::bots::personal::session::IDLE_MS;
+    let later = NOW_MS + 2 * notchling_engine::bots::personal::turn_log::IDLE_MS;
     let sessions = root().sessions(later);
     let bots: Vec<_> = sessions.iter().filter(|s| is_row(&s.agent.id)).collect();
     assert_eq!(bots.len(), 2);

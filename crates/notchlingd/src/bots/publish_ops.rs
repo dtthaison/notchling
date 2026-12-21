@@ -3,9 +3,9 @@ use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps};
 use crate::bots_publish_probe::PublishProbe;
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact};
-use notchling_engine::bots::publish_ledger::Query;
-use notchling_engine::bots::BotStore;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_work::bots::publish_ledger::Query;
+use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
 use std::sync::Arc;
 

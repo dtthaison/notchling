@@ -1,18 +1,18 @@
 use crate::delivery_ops::{DeliveryOps, HINT};
 use crate::op_group::OpGroup;
-use notchling_engine::delivery::source::Source;
-use notchling_engine::github::{Backoff, Error, FakeGitHub, FakeTransport};
 use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode, Tier};
+use notchling_work::delivery::source::Source;
+use notchling_work::github::{Backoff, Error, FakeGitHub, FakeTransport};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-const REPO: &str = include_str!("../../../engine/tests/fixtures/github/delivery_repo.json");
-const CONFIG: &str = include_str!("../../../engine/tests/fixtures/github/delivery_config.json");
-const PULLS: &str = include_str!("../../../engine/tests/fixtures/github/delivery_pulls.json");
-const RUNS: &str = include_str!("../../../engine/tests/fixtures/github/delivery_runs.json");
-const ISSUE: &str = include_str!("../../../engine/tests/fixtures/github/delivery_issue.json");
+const REPO: &str = include_str!("../../../work/tests/fixtures/github/delivery_repo.json");
+const CONFIG: &str = include_str!("../../../work/tests/fixtures/github/delivery_config.json");
+const PULLS: &str = include_str!("../../../work/tests/fixtures/github/delivery_pulls.json");
+const RUNS: &str = include_str!("../../../work/tests/fixtures/github/delivery_runs.json");
+const ISSUE: &str = include_str!("../../../work/tests/fixtures/github/delivery_issue.json");
 
 const NOW: u64 = 1_796_472_000;
 const WEEK: u64 = 7 * 86_400;

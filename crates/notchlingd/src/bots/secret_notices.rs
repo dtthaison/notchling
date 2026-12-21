@@ -103,7 +103,7 @@ impl Broker {
         for rule in &ending {
             if let Some(until) = rule.until_ms {
                 let mut item = ending_item(&rule.id, &rule.bot, &rule.entry, until, now);
-                if rule.connector == notchling_engine::bots::channels::telegram::ID {
+                if rule.connector == notchling_work::bots::channels::telegram::ID {
                     item.detail = t::bots::secrets_channel_ending_detail(&rule.bot, &rule.entry);
                 }
                 sink(item);

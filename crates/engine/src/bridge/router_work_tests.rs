@@ -200,8 +200,8 @@ fn a_message_naming_bot_media_gets_its_media_refs_and_keeps_its_text() {
     );
     let text = format!(
         "look {} {}",
-        crate::bots::personal::media::marker("assistant", "m1"),
-        crate::bots::personal::media::marker("assistant", "gone")
+        crate::bots::personal::media_text::marker("assistant", "m1"),
+        crate::bots::personal::media_text::marker("assistant", "gone")
     );
     let mut answer = json!({"messages": [{"id": "x", "text": text}, {"id": "y", "text": "plain"}], "hasMore": false});
     rig.router.fill_media(&mut answer);

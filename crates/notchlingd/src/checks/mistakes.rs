@@ -1,17 +1,17 @@
 use crate::checks_mistakes_build::Launcher;
 use crate::checks_ops::{project_path, ChecksOps, Clock};
 use crate::inbox_ops::Responder;
-use notchling_engine::checks::config::sha256_hex;
-use notchling_engine::checks::ledger::{
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
+use notchling_local_api::ApiError;
+use notchling_locale as t;
+use notchling_work::checks::config::sha256_hex;
+use notchling_work::checks::ledger::{
     brief, card_detail, ci_step, failing_test, from_guard, from_train, generic, guard_rule,
     prints_of_run, review_finding, row_json, tool_code, Example, Hit, Ledger, Print, Row, Source,
     State,
 };
-use notchling_engine::checks::repo::{is_repo_key, repo_of};
-use notchling_engine::checks::runner::{RunResult, Verdict};
-use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
-use notchling_local_api::ApiError;
-use notchling_locale as t;
+use notchling_work::checks::repo::{is_repo_key, repo_of};
+use notchling_work::checks::runner::{RunResult, Verdict};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,14 +28,14 @@ pub struct Mistakes {
     pub(crate) ledger: Option<Arc<Ledger>>,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) launcher: Option<Arc<Launcher>>,
-    pub(crate) rules: Option<Arc<notchling_engine::checks::rules::RulesStore>>,
+    pub(crate) rules: Option<Arc<notchling_work::checks::rules::RulesStore>>,
 }
 
 impl Mistakes {
     pub fn new(data_dir: Option<&Path>) -> Mistakes {
         let ledger = data_dir.map(|d| Arc::new(Ledger::new(d)));
         Mistakes {
-            rules: data_dir.map(notchling_engine::checks::rules::RulesStore::at),
+            rules: data_dir.map(notchling_work::checks::rules::RulesStore::at),
             launcher: Some(Arc::new(Launcher::new(data_dir, ledger.clone()))),
             ledger,
             data_dir: data_dir.map(Path::to_path_buf),
@@ -106,10 +106,10 @@ impl Answer {
 }
 
 pub fn log_off(data_dir: &Path, project: &str) -> bool {
-    !notchling_engine::checks::rules::RulesStore::at(data_dir).logs(project)
+    !notchling_work::checks::rules::RulesStore::at(data_dir).logs(project)
 }
 
-pub fn bot_place(store: &notchling_engine::bots::BotStore, project: &str) -> String {
+pub fn bot_place(store: &notchling_work::bots::BotStore, project: &str) -> String {
     let Some(linked) = store.project_repo(project).ok().flatten() else {
         return project.to_string();
     };
@@ -126,10 +126,10 @@ pub fn note_ejected(data_dir: &Path, project: &str, at: u64, pr: u64, reason: &s
     if log_off(data_dir, project) {
         return;
     }
-    let event = notchling_engine::delivery::train::history::Event {
+    let event = notchling_work::delivery::train::history::Event {
         at,
         project: project.to_string(),
-        kind: notchling_engine::delivery::train::history::Kind::Ejected,
+        kind: notchling_work::delivery::train::history::Kind::Ejected,
         prs: vec![pr],
         sha: None,
         reason: Some(reason.to_string()),
@@ -143,7 +143,7 @@ pub fn note_ejected(data_dir: &Path, project: &str, at: u64, pr: u64, reason: &s
 }
 
 pub fn root_of_cwd(cwd: &Path) -> Option<PathBuf> {
-    notchling_engine::checks::repo::main_root(cwd)
+    notchling_work::checks::repo::main_root(cwd)
 }
 
 pub fn ledger_key(project: &str) -> String {
@@ -217,7 +217,7 @@ pub fn note_review(
     session: &str,
     run: &str,
     at_ms: i64,
-    found: &notchling_engine::bots::review::Findings,
+    found: &notchling_work::bots::review::Findings,
 ) {
     note_review_at(data_dir, project, project, session, run, at_ms, found);
 }
@@ -229,7 +229,7 @@ pub fn note_review_at(
     session: &str,
     run: &str,
     at_ms: i64,
-    found: &notchling_engine::bots::review::Findings,
+    found: &notchling_work::bots::review::Findings,
 ) {
     if project.trim().is_empty() || found.findings.is_empty() || log_off(data_dir, place) {
         return;

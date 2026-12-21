@@ -6,12 +6,12 @@ use crate::bots_build_ports::{
     Budget, BuildItem, Checks, ModelPick, ProofV1, Publish, StepReview, Write,
 };
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
-use notchling_engine::bots::build_caps::BUILD_RUN_FAILURES;
-use notchling_engine::bots::build_state::BuildState;
-use notchling_engine::bots::grants;
-use notchling_engine::bots::outputs::{sha_of, NewOutput, OutputQuery, OutputStore, Trust};
-use notchling_engine::bots::proof::CheckTest;
-use notchling_engine::bots::{Actor, Detail, ItemEvent, State, WorkItem};
+use notchling_work::bots::build_caps::BUILD_RUN_FAILURES;
+use notchling_work::bots::build_state::BuildState;
+use notchling_work::bots::grants;
+use notchling_work::bots::outputs::{sha_of, NewOutput, OutputQuery, OutputStore, Trust};
+use notchling_work::bots::proof::CheckTest;
+use notchling_work::bots::{Actor, Detail, ItemEvent, State, WorkItem};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -141,7 +141,7 @@ pub(crate) struct Flow {
 }
 
 fn empty_proof(id: &str, issue: u64, spec_sha: &str) -> ProofV1 {
-    use notchling_engine::bots::proof::*;
+    use notchling_work::bots::proof::*;
     ProofV1 {
         item: id.to_string(),
         issue,

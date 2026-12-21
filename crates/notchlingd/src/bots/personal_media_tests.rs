@@ -51,7 +51,7 @@ fn a_message_carries_its_media_ids_and_the_brain_sees_markers_not_paths() {
         .expect("turn");
     assert_eq!(last["media"], json!([id]));
     assert_eq!(last["text"], "look at this");
-    let home = notchling_engine::bots::personal::load(&ops.store, &r.0, PERSONAL_ID, "assistant")
+    let home = notchling_work::bots::personal::load(&ops.store, &r.0, PERSONAL_ID, "assistant")
         .expect("load")
         .0;
     let conv = ops.conversation(&home).expect("conversation");
@@ -64,7 +64,7 @@ fn a_message_carries_its_media_ids_and_the_brain_sees_markers_not_paths() {
         .sent
         .clone();
     assert!(
-        sent.ends_with(&notchling_engine::bots::personal::media::marker(
+        sent.ends_with(&notchling_work::bots::personal::media::marker(
             "assistant",
             &id
         ))
@@ -144,7 +144,7 @@ fn the_owner_gives_a_file_an_agent_lists_it_and_cannot_read_a_private_one() {
         )
         .expect("read");
     let data =
-        notchling_engine::bots::personal::media::from_base64(part["data"].as_str().expect("data"))
+        notchling_work::bots::personal::media::from_base64(part["data"].as_str().expect("data"))
             .expect("b64");
     assert_eq!(data, b"media");
     assert_eq!(part["eof"], true);
@@ -277,7 +277,7 @@ fn the_phone_reads_media_through_the_bridge_in_parts() {
         )
         .expect("get");
         assert_eq!(part["mediaId"], id.as_str());
-        let data = notchling_engine::bots::personal::media::from_base64(
+        let data = notchling_work::bots::personal::media::from_base64(
             part["data"].as_str().expect("data"),
         )
         .expect("b64");
@@ -396,7 +396,7 @@ fn the_phone_bridge_reads_as_the_app_and_sees_private_media() {
 
 #[test]
 fn the_bots_loop_sweeps_old_media_and_keeps_what_is_pinned() {
-    use notchling_engine::bots::personal::media::{DAY_MS, KEEP_DAYS};
+    use notchling_work::bots::personal::media::{DAY_MS, KEEP_DAYS};
     let r = root();
     let ops = mine(&r.0);
     let old = give(&ops, &r.0, "old.txt", b"old file");

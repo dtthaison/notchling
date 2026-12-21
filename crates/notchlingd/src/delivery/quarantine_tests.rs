@@ -1,13 +1,13 @@
 use super::*;
 use crate::delivery_propose::FilePull;
-use notchling_engine::delivery::pull::{Failure, Opened};
-use notchling_engine::delivery::source::Source;
-use notchling_engine::delivery::train::quarantine::{Entry, MAX_BYTES};
-use notchling_engine::github::{FakeGitHub, Repo};
 use notchling_local_api::{ClientKind, Tier};
+use notchling_work::delivery::pull::{Failure, Opened};
+use notchling_work::delivery::source::Source;
+use notchling_work::delivery::train::quarantine::{Entry, MAX_BYTES};
+use notchling_work::github::{FakeGitHub, Repo};
 use std::sync::Mutex;
 
-const REPO: &str = include_str!("../../../engine/tests/fixtures/github/delivery_repo.json");
+const REPO: &str = include_str!("../../../work/tests/fixtures/github/delivery_repo.json");
 const FILE: &str = "repos/octo/hello/contents/.notchling/quarantine.json";
 
 type Seen = (Option<String>, String, String, String);
@@ -22,7 +22,7 @@ impl Proposer for Records {
         &self,
         _: Option<&str>,
         _: &Repo,
-        _: &notchling_engine::delivery::edit::Edit,
+        _: &notchling_work::delivery::edit::Edit,
     ) -> Result<Opened, Failure> {
         Err(Failure::Github("not_set_up"))
     }
@@ -56,7 +56,7 @@ fn entry(test: &str, expires: &str) -> Entry {
 }
 
 fn file_of(entries: &[Entry]) -> String {
-    notchling_engine::delivery::train::quarantine::render(entries)
+    notchling_work::delivery::train::quarantine::render(entries)
 }
 
 fn opened() -> Opened {

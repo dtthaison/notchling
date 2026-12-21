@@ -32,11 +32,8 @@ fn every_catalogue_item_has_a_title() {
 
 #[test]
 fn a_missing_core_item_is_a_red_dot() {
-    let card = notchling_engine::checks::scan(
-        "x",
-        &notchling_engine::checks::files::MemFiles::new(&[]),
-        &notchling_engine::checks::NoSpawn,
-    );
+    let card: notchling_engine::checks::model::Scorecard =
+        serde_json::from_str(include_str!("fixtures/scorecard-empty.json")).expect("fixture");
     let rows = rows(&card);
     assert_eq!(rows[0].dot, Dot::Missing);
     assert_eq!(rows[0].items[1].dot, Dot::Missing);
@@ -173,7 +170,7 @@ fn the_gate_intro_names_the_projects_own_retries() {
     model.chosen = Some("/a".into());
     assert_eq!(
         model.gate_intro(),
-        t::settings::checks_gate_intro(notchling_engine::checks::gate::MAX_RETRIES)
+        t::settings::checks_gate_intro(notchling_engine::checks::gate_limits::MAX_RETRIES)
     );
     model.set_gate(&json!({"projects": [{"project": "/a", "on": true, "maxRetries": 5}]}));
     assert_eq!(model.gate_intro(), t::settings::checks_gate_intro(5u32));

@@ -4,14 +4,12 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use notchling_engine::bots::build_state::{build_run_key, BuildState};
-use notchling_engine::bots::outputs::{OutputQuery, OutputStore};
-use notchling_engine::bots::replay::{
-    gates_of, CaseKind, CaseResult, Gates, ReplayCase, ReplaySet,
-};
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::bots::templates;
-use notchling_engine::bots::{
+use notchling_work::bots::build_state::{build_run_key, BuildState};
+use notchling_work::bots::outputs::{OutputQuery, OutputStore};
+use notchling_work::bots::replay::{gates_of, CaseKind, CaseResult, Gates, ReplayCase, ReplaySet};
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::templates;
+use notchling_work::bots::{
     BotStore, CatchUp, Overlap, Run, State, Trigger, TriggerKind, WorkItem,
 };
 
@@ -331,7 +329,7 @@ fn saved_proof(
     store: &BotStore,
     outputs: &OutputStore,
     id: &str,
-) -> Option<notchling_engine::bots::proof::ProofV1> {
+) -> Option<notchling_work::bots::proof::ProofV1> {
     let rows = store
         .outputs(&OutputQuery {
             item: Some(id.to_string()),

@@ -29,12 +29,11 @@ pub mod map;
 pub mod map_hits;
 pub mod map_project;
 pub mod media;
-pub mod mistakes;
+pub mod miss_hook;
 pub mod models_skill;
 pub mod models_update;
 pub mod options;
 pub mod outcome;
-pub mod own_failures;
 pub mod pool;
 pub mod progress;
 pub mod quota;
@@ -52,6 +51,6 @@ pub mod second_opinion_store;
 pub mod skill;
 pub mod switches;
 pub mod target;
-#[cfg(test)]
-pub(crate) mod test_support;
+#[cfg(any(test, feature = "testkit"))]
+pub mod test_support;
 pub mod watchdog;

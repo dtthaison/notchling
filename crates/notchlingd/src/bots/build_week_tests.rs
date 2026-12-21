@@ -1,7 +1,7 @@
 use super::*;
-use notchling_engine::bots::cost::Found;
-use notchling_engine::bots::{Run, RunSession, WorkItem};
 use notchling_engine::cost::ledger::Call;
+use notchling_work::bots::cost::Found;
+use notchling_work::bots::{Run, RunSession, WorkItem};
 
 struct Calls(Vec<Call>);
 

@@ -167,7 +167,3 @@ pub fn check(root: &Path, raw: &str) -> Result<PathBuf, Refusal> {
     }
     Ok(at)
 }
-
-#[cfg(test)]
-#[path = "write_fence_tests.rs"]
-mod tests;

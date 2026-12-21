@@ -1,10 +1,10 @@
 use super::*;
 use crate::bots_ops::tests::rig;
 use crate::consent_testkit::{agent_caller, app_caller};
-use notchling_engine::bots::cost::Found;
-use notchling_engine::bots::{BotStore, ItemEvent, Run, RunSession, WorkItem};
 use notchling_engine::cost::ledger::Call;
 use notchling_local_api::ErrorCode;
+use notchling_work::bots::cost::Found;
+use notchling_work::bots::{BotStore, ItemEvent, Run, RunSession, WorkItem};
 
 struct Fake(Vec<Call>);
 

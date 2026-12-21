@@ -1,6 +1,6 @@
 use crate::contract::{self, Failure};
-use notchling_engine::checks::nightly::Window;
 use notchling_local_api::ops;
+use notchling_work::checks::nightly::Window;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};

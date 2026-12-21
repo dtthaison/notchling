@@ -104,6 +104,12 @@ fn private(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+pub fn open_in_memory() -> Result<Connection, String> {
+    let db = Connection::open_in_memory().map_err(sql_text)?;
+    migrate(&db)?;
+    Ok(db)
+}
+
 pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
@@ -461,7 +467,7 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              PRIMARY KEY (caller, op, key));",
         )
     })?;
-    let finished = crate::checks::nightly::create_tables(db)
+    let finished = create_checks_tables(db)
         .and_then(|()| add_missing_columns(db))
         .and_then(|()| if version < 16 { backfill(db) } else { Ok(()) })
         .and_then(|()| repair::personal_bots(db, version))
@@ -485,6 +491,29 @@ fn backfill(db: &Connection) -> Result<(), String> {
          UPDATE work_items SET since_ms = updated_ms WHERE since_ms IS NULL;",
     )
     .map_err(|e| e.to_string())
+}
+
+#[cfg(any(test, feature = "testkit"))]
+pub mod testkit {
+    use rusqlite::Connection;
+
+    pub const SCHEMA: i64 = super::SCHEMA;
+
+    pub fn migrate(db: &Connection) -> Result<(), String> {
+        super::migrate(db)
+    }
+}
+
+fn create_checks_tables(db: &rusqlite::Connection) -> Result<(), String> {
+    db.execute_batch("
+         CREATE TABLE IF NOT EXISTS checks_windows (
+             project TEXT NOT NULL, organization TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
+             PRIMARY KEY(project, organization));
+         CREATE TABLE IF NOT EXISTS checks_runs (
+             id TEXT PRIMARY KEY, project TEXT NOT NULL, organization TEXT NOT NULL, set_name TEXT NOT NULL,
+             trigger TEXT NOT NULL, commit_sha TEXT NOT NULL, machine TEXT NOT NULL, started_ms INTEGER NOT NULL,
+             finished_ms INTEGER, digest_day INTEGER, row_json TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS checks_runs_project ON checks_runs(project, organization, started_ms);").map_err(sql_text)
 }
 
 fn add_missing_columns(db: &Connection) -> Result<(), String> {
@@ -916,12 +945,6 @@ mod store_v18_tests;
 #[cfg(test)]
 #[path = "store_v19_tests.rs"]
 mod store_v19_tests;
-#[cfg(test)]
-#[path = "store_v20_tests.rs"]
-mod store_v20_tests;
-#[cfg(test)]
-#[path = "store_v21_tests.rs"]
-mod store_v21_tests;
 #[cfg(test)]
 #[path = "store_v22_tests.rs"]
 mod store_v22_tests;

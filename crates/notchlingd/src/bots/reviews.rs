@@ -1,6 +1,6 @@
 use crate::bots_ops::{bad, need, refuse, store_error, BotsOps};
-use notchling_engine::bots::review_state::{review_key, Feedback, ReviewRow};
 use notchling_local_api::{ApiError, Caller};
+use notchling_work::bots::review_state::{review_key, Feedback, ReviewRow};
 use serde_json::{json, Value};
 
 const REVIEWS_USAGE: &str = "bots.reviews takes {\"project\": text, \"limit\": number?}";

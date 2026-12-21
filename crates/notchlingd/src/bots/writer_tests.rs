@@ -1,8 +1,8 @@
 use super::{confined_deps, fenced_start, WriterRun};
 use crate::bots_plan_session::{begin, FakePlanSession, FenceDir, Opened};
 use crate::bots_recipe::CancelToken;
-use notchling_engine::bots::plan_fence::{decide, BotFence, Verdict};
 use notchling_engine::delegate::real::{self, Folders};
+use notchling_work::bots::plan_fence::{decide, BotFence, Verdict};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

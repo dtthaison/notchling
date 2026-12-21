@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use notchling_engine::bots::personal::recall::RecallEmbed;
 use notchling_engine::search::embed::helper::HelperEmbedder;
 use notchling_engine::search::embed::Embedder;
 use notchling_engine::search::hybrid::Semantic;
+use notchling_work::bots::personal::recall::RecallEmbed;
 
 use super::{EmbedOps, Granite};
 

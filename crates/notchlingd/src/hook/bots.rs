@@ -1,7 +1,7 @@
 use crate::hook_fence::{read_fence, Seen};
 use crate::layout::Layout;
-use notchling_engine::bots::personal::taint::{fetch_verdict, FetchGate, Gate};
-use notchling_engine::bots::plan_fence::{
+use notchling_work::bots::personal::taint::{fetch_verdict, FetchGate, Gate};
+use notchling_work::bots::plan_fence::{
     decide, file_name, BotFence, Verdict, ALLOWED, BAD_INPUT, FENCE_DIR, NO_FENCE,
 };
 use serde_json::{json, Value};

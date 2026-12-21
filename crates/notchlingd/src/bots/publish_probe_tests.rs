@@ -1,8 +1,8 @@
 use super::*;
 use crate::bots_publish::{Keys, RealPublish};
-use notchling_engine::bots::publish::Failure;
-use notchling_engine::github::write::{AppClient, WriteTransport};
-use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
+use notchling_work::bots::publish::Failure;
+use notchling_work::github::write::{AppClient, WriteTransport};
+use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
 use std::sync::Mutex;
 use zeroize::Zeroizing;
 
@@ -150,7 +150,7 @@ fn a_live_run_does_every_action_once_and_a_second_run_does_nothing_more() {
     assert_eq!(r.write.issues().len(), 2);
     let rows = r
         .store
-        .publishes(notchling_engine::bots::publish_ledger::Query {
+        .publishes(notchling_work::bots::publish_ledger::Query {
             organization: Some("o"),
             item: Some("probe-9"),
             project: None,
@@ -164,7 +164,7 @@ fn a_live_run_does_every_action_once_and_a_second_run_does_nothing_more() {
 
 #[test]
 fn the_probe_publishes_localized_titles_bodies_and_comments() {
-    use notchling_engine::bots::publish_text::word;
+    use notchling_work::bots::publish_text::word;
 
     let r = rig(Ok(target()));
     r.write.fail_next("PATCH", "/issues/comments/", 500);

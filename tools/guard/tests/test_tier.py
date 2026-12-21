@@ -499,7 +499,7 @@ class ConfigTests(unittest.TestCase):
         r = parse_rules('{"tiers": {"t0": ["**"], "t1": ["**"], "t2": ["**"], "tests": ["**"]}}', "main")
         for path in ("docs/notes/x.md", "docs/decisions/0001-a.md", "protocol/agentconsole.v1.json",
                      "crates/engine/src/app_update/feed.rs", "crates/app/src/accounts/flows.rs",
-                     "crates/engine/src/checks/gate.rs", ".github/rulesets/main.json", "AGENTS.md", "CLAUDE.md",
+                     "crates/work/src/checks/gate.rs", ".github/rulesets/main.json", "AGENTS.md", "CLAUDE.md",
                      ".claude/settings.json", ".notchling/delivery.json", "crates/x/src/keychain.rs",
                      "crates/x/src/token_store.rs", "crates/notchlingd/src/delivery_gate.rs",
                      ".notchling/checks.json", "tools/guard/zones.json", "docs/goals.md", "docs/rules.md",

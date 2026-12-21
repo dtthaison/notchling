@@ -1,6 +1,6 @@
 use super::{opaque, Dispatcher, Why};
 use crate::bots_recipe::Recipe;
-use notchling_engine::bots::{Level, RunStart};
+use notchling_work::bots::{Level, RunStart};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 

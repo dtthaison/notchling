@@ -1,10 +1,10 @@
-use notchling_engine::bots::personal::digest;
-use notchling_engine::bots::personal::episodes::{Episode, Episodes};
-use notchling_engine::bots::personal::journal;
-use notchling_engine::bots::personal::reminders::{self, Reminder, ReminderError, Reminders};
-use notchling_engine::bots::personal::routines::{self, Clock};
-use notchling_engine::bots::personal::{self as personal, BotHome};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_work::bots::personal::digest;
+use notchling_work::bots::personal::episodes::{Episode, Episodes};
+use notchling_work::bots::personal::journal;
+use notchling_work::bots::personal::reminders::{self, Reminder, ReminderError, Reminders};
+use notchling_work::bots::personal::routines::{self, Clock};
+use notchling_work::bots::personal::{self as personal, BotHome};
 use serde_json::{json, Value};
 
 use super::PersonalOps;

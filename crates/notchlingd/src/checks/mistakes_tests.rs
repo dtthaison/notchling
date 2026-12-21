@@ -3,10 +3,10 @@ use crate::checks_mistakes::card_id;
 use crate::checks_ops::ChecksOps;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::ledger::{DAY_MS, DECLINE_DAYS};
-use notchling_engine::checks::runner::{RunResult, StepResult, Verdict};
 use notchling_engine::inbox::{ActionId, State};
 use notchling_local_api::{ops, Caller, ClientKind, OpSpec, Tier};
+use notchling_work::checks::ledger::{DAY_MS, DECLINE_DAYS};
+use notchling_work::checks::runner::{RunResult, StepResult, Verdict};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -522,7 +522,7 @@ fn guard_denials_feed_the_ledger_of_their_project() {
 
 #[test]
 fn review_findings_feed_the_ledger() {
-    use notchling_engine::bots::review::{Finding, Findings, Severity, Verdict};
+    use notchling_work::bots::review::{Finding, Findings, Severity, Verdict};
     let r = rig("review");
     let data = r.dir.join("data");
     let finding = |file: &str| Finding {
@@ -717,16 +717,16 @@ fn a_builder_left_running_by_a_restart_is_marked_failed() {
     let r = rig("restart");
     std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
     r.record("a");
-    let ledger = notchling_engine::checks::ledger::Ledger::new(&r.dir.join("data"));
+    let ledger = notchling_work::checks::ledger::Ledger::new(&r.dir.join("data"));
     ledger
         .accept(&r.project(), "clippy:needless_borrow")
         .unwrap();
-    let builder = notchling_engine::checks::ledger::Builder {
+    let builder = notchling_work::checks::ledger::Builder {
         tool: "agy".to_string(),
         branch: "agent/check-x".to_string(),
         folder: "/w".to_string(),
         started_ms: T0,
-        state: notchling_engine::checks::ledger::BuildState::Running,
+        state: notchling_work::checks::ledger::BuildState::Running,
         model: None,
         code: None,
         error: None,

@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use notchling_engine::bots::personal::brain::{Choice, Hold};
-use notchling_engine::bots::personal::turns::Spawner;
 use notchling_engine::catalog::Tool as CatalogTool;
 use notchling_engine::delegate::claude_account;
 use notchling_engine::delegate::options::Tool;
+use notchling_work::bots::personal::brain::{Choice, Hold};
+use notchling_work::bots::personal::turns::Spawner;
 use serde_json::Value;
 
 use crate::bots_personal_brain::{
@@ -293,9 +293,7 @@ pub fn fetched_reader(projects: PathBuf) -> crate::bots_personal_ops::runner::Fe
             &root.to_string_lossy(),
         )?;
         let text = std::fs::read_to_string(path).ok()?;
-        Some(notchling_engine::bots::personal::check_kit::fetched_in(
-            &text,
-        ))
+        Some(notchling_work::bots::personal::check_kit::fetched_in(&text))
     })
 }
 

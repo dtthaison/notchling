@@ -3,20 +3,20 @@ use crate::bots_secret_notices::leak_item;
 use crate::bots_verify::{AfterVerdict, Target, BOT};
 use crate::bots_verify_repro::remote::project_organization;
 use crate::inbox_ops::Responder;
-use notchling_engine::bots::publish::Failure;
-use notchling_engine::bots::publish_verdict::{github_failure, Move, VerdictPublisher, MISSING};
-use notchling_engine::bots::verdict_state::VerdictRow;
-use notchling_engine::bots::verify::Outcome;
-use notchling_engine::bots::verify_post::{draft, plan, Card, Draft, Plan, Posting};
-use notchling_engine::bots::verify_settings::VerifySettings;
-use notchling_engine::bots::verify_trust::{Confidence, Trust};
-use notchling_engine::bots::BotStore;
 use notchling_engine::forge::CheckRun;
-use notchling_engine::github::issues::PlanningStatus;
-use notchling_engine::github::write::{repo_path, AppClient};
-use notchling_engine::github::{GitHub, Repo};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
 use notchling_locale as t;
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::publish_verdict::{github_failure, Move, VerdictPublisher, MISSING};
+use notchling_work::bots::verdict_state::VerdictRow;
+use notchling_work::bots::verify::Outcome;
+use notchling_work::bots::verify_post::{draft, plan, Card, Draft, Plan, Posting};
+use notchling_work::bots::verify_settings::VerifySettings;
+use notchling_work::bots::verify_trust::{Confidence, Trust};
+use notchling_work::bots::BotStore;
+use notchling_work::github::issues::PlanningStatus;
+use notchling_work::github::write::{repo_path, AppClient};
+use notchling_work::github::{GitHub, Repo};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -164,8 +164,7 @@ impl Poster {
         &self,
         target: &Target,
         number: u64,
-    ) -> Result<notchling_engine::github::issues::IssueStatus, notchling_engine::github::Error>
-    {
+    ) -> Result<notchling_work::github::issues::IssueStatus, notchling_work::github::Error> {
         self.ports.reads.issue_status(&target.repo, number, false)
     }
 

@@ -1,7 +1,7 @@
 use crate::bots_worktrees::BotWorktrees;
-use notchling_engine::bots::commit_split::{CommitError, CommitRequest, Committed};
-use notchling_engine::bots::worktrees::Worktree;
-use notchling_engine::bots::BotStore;
+use notchling_work::bots::commit_split::{CommitError, CommitRequest, Committed};
+use notchling_work::bots::worktrees::Worktree;
+use notchling_work::bots::BotStore;
 use std::sync::Arc;
 
 pub trait BotCommits: Send + Sync {

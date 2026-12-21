@@ -7,13 +7,13 @@ pub(crate) mod worker;
 
 use crate::checks_ops::ChecksOps;
 use crate::checks_sets::{find, required_path};
-use notchling_engine::checks::config::{self, sha256_hex, Loaded, ResolvedSet};
-use notchling_engine::checks::nightly::{self, Conditions, Machine, Window, SET};
-use notchling_engine::checks::repo::repo_of;
 use notchling_engine::cluster::jobs::job_id;
 use notchling_engine::organizations::Organizations;
 use notchling_engine::providers::http::HttpClient;
 use notchling_local_api::{ApiError, Caller, ErrorCode, Tier};
+use notchling_work::checks::config::{self, sha256_hex, Loaded, ResolvedSet};
+use notchling_work::checks::nightly::{self, Conditions, Machine, Window, SET};
+use notchling_work::checks::repo::repo_of;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

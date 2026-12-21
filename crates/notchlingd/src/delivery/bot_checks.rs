@@ -1,6 +1,6 @@
 use super::{Config, Repo};
-use notchling_engine::bots::templates::VERIFY_HEADS_RECIPE;
-use notchling_engine::bots::Trigger;
+use notchling_work::bots::templates::VERIFY_HEADS_RECIPE;
+use notchling_work::bots::Trigger;
 use serde_json::{json, Value};
 use std::sync::Arc;
 

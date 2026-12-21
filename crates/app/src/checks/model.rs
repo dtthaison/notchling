@@ -596,7 +596,7 @@ impl ChecksModel {
             .chosen
             .as_deref()
             .and_then(|project| self.gate_retries.get(project).copied())
-            .unwrap_or(notchling_engine::checks::gate::MAX_RETRIES);
+            .unwrap_or(notchling_engine::checks::gate_limits::MAX_RETRIES);
         t::settings::checks_gate_intro(retries)
     }
 

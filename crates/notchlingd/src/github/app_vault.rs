@@ -5,11 +5,11 @@ use crate::github_app_wiring;
 use crate::inbox_ops::InboxOps;
 use crate::layout::Layout;
 use crate::vault_ops::{ReleaseFor, VaultOps};
-use notchling_engine::bots::BotStore;
-use notchling_engine::github::write::{AppClient, Https};
 use notchling_engine::inbox::Item;
 use notchling_engine::organizations::{Organizations, PERSONAL_ID};
 use notchling_engine::vault::{now_iso, Kind, VaultEntry, VaultValue};
+use notchling_work::bots::BotStore;
+use notchling_work::github::write::{AppClient, Https};
 use std::sync::Arc;
 use zeroize::Zeroizing;
 

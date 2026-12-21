@@ -12,7 +12,7 @@ fn agent() -> Caller {
 
 fn fixture(name: &str) -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../engine/tests/fixtures/checks")
+        .join("../work/tests/fixtures/checks")
         .join(name)
         .join("repo")
         .canonicalize()
@@ -125,7 +125,7 @@ fn a_project_with_a_gate_setting_is_scanned_on_its_own() {
     let path = fixture("go");
     let checks = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
     let settings = checks.gate.settings.as_ref().unwrap();
-    let gate = notchling_engine::checks::gate::ProjectGate {
+    let gate = notchling_work::checks::gate::ProjectGate {
         on: true,
         ..settings.get(&path)
     };
@@ -146,7 +146,7 @@ fn a_project_with_only_an_approved_set_is_scanned_on_its_own() {
     let checks = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
     let approvals = checks.sets.approvals_ref().expect("approvals");
     approvals
-        .put(notchling_engine::checks::approvals::Approval {
+        .put(notchling_work::checks::approvals::Approval {
             project: path.clone(),
             set: "fast".to_string(),
             hash: "0".repeat(64),

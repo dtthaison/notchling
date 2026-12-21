@@ -1,8 +1,8 @@
 use super::*;
 use crate::bots_personal_ops::tests::{app, held, installed, root};
 use crate::op_group::OpGroup;
-use notchling_engine::bots::personal::turns::FakeSpawner;
 use notchling_local_api::ops;
+use notchling_work::bots::personal::turns::FakeSpawner;
 use serde_json::json;
 use std::sync::Mutex;
 
@@ -152,7 +152,7 @@ fn a_link_the_run_did_not_read_sends_the_brief_back() {
 
 #[test]
 fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
-    use notchling_engine::bots::personal::brain::Choice;
+    use notchling_work::bots::personal::brain::Choice;
     let r = root();
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);
@@ -203,7 +203,7 @@ fn nothing_runs_while_bots_are_off() {
     let _ = installed(&r.0, spawn.clone());
     let ops = PersonalOps::new(
         r.0.clone(),
-        Arc::new(notchling_engine::bots::BotStore::open(&r.0).expect("store")),
+        Arc::new(notchling_work::bots::BotStore::open(&r.0).expect("store")),
         crate::switches::SwitchFlag::in_memory("bots", "Bots are off.", false),
         Arc::new(|| 1_000),
         spawn,
@@ -267,7 +267,7 @@ fn a_routine_that_hits_a_limit_is_retried_and_writes_no_episode() {
     job();
     assert_eq!(outcomes(&ops), vec![routines::OUTCOME_RETRY.to_string()]);
     assert!(
-        notchling_engine::bots::personal::episodes::Episodes::new(&home)
+        notchling_work::bots::personal::episodes::Episodes::new(&home)
             .list()
             .is_empty()
     );
@@ -301,7 +301,7 @@ impl Spawner for Stuck {
     fn start(
         &self,
         _req: &TurnRequest<'_>,
-    ) -> Result<Box<dyn notchling_engine::bots::personal::turns::BrainRun>, String> {
+    ) -> Result<Box<dyn notchling_work::bots::personal::turns::BrainRun>, String> {
         let (lock, cv) = &*self.stopped;
         let mut stopped = lock.lock().expect("lock");
         let until = std::time::Instant::now() + Duration::from_secs(5);
@@ -363,7 +363,7 @@ fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() 
             ..Ran::default()
         },
     );
-    let eps = notchling_engine::bots::personal::episodes::Episodes::new(&home);
+    let eps = notchling_work::bots::personal::episodes::Episodes::new(&home);
     assert!(eps.list().is_empty());
     ops.settle(
         &home,
@@ -389,7 +389,7 @@ fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() 
 
 #[test]
 fn a_search_inside_a_routine_run_marks_that_run_and_its_episode() {
-    use notchling_engine::bots::personal::episodes::{Episode, Episodes};
+    use notchling_work::bots::personal::episodes::{Episode, Episodes};
     let r = root();
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);

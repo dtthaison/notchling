@@ -134,7 +134,7 @@ fn bot_pulls_looks_up_the_configured_repository_before_opening() {
             &self,
             _: Option<&str>,
             _: &Repo,
-            _: &notchling_engine::delivery::edit::Edit,
+            _: &notchling_work::delivery::edit::Edit,
         ) -> Result<Opened, Failure> {
             panic!()
         }

@@ -1,8 +1,8 @@
 use super::*;
 use crate::acting_ops_tests::app;
 use crate::consent_testkit::agent_caller;
-use notchling_engine::bots::evals::{pick, REVIEWER, VERIFIER};
 use notchling_local_api::ErrorCode;
+use notchling_work::bots::evals::{pick, REVIEWER, VERIFIER};
 use std::sync::mpsc;
 use std::time::Duration;
 

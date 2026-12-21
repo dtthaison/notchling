@@ -1,6 +1,6 @@
 use super::*;
 use crate::bots_ports::SessionStop;
-use notchling_engine::bots::RunSession;
+use notchling_work::bots::RunSession;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 struct Stopped {

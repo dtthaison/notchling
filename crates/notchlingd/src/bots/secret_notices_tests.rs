@@ -1,6 +1,6 @@
 use super::*;
 use crate::bots_broker::{Launch, Launcher, SecretSource};
-use notchling_engine::bots::personal::connectors::Connector;
+use notchling_work::bots::personal::connectors::Connector;
 use std::collections::HashMap;
 use std::path::PathBuf;
 

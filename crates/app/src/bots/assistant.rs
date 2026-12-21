@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use notchling_engine::bots::personal::media::from_base64;
+use notchling_engine::bots::personal::media_text::from_base64;
 use notchling_local_api::ops;
 use notchling_locale as t;
 use serde_json::{json, Value};

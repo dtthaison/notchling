@@ -3,9 +3,9 @@ use crate::hook::{ancestors, headless, parent_pid_of_self, CONNECT_TIMEOUT, REPL
 use crate::hook_guard::{bounded, read_stdin, write_stdout};
 use crate::hook_output::parse_event;
 use crate::layout::Layout;
-use notchling_engine::checks::gate::block_json;
 use notchling_engine::delegate::options::READ_ONLY_VARIABLE;
 use notchling_local_api::{ops, Client, ClientKind, ConnectOptions};
+use notchling_work::checks::gate::block_json;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

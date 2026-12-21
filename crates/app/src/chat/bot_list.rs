@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use notchling_engine::bots::personal::chat_view::{self, BotChat, ROW_PREFIX};
-use notchling_engine::bots::personal::turns::Turn;
+use notchling_engine::bots::personal::turn_log::Turn;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::transcript::model::Conversation;
 use notchling_locale as t;

@@ -11,18 +11,18 @@ use crate::bots_recipe::{RecipeOutcome, RunCtx};
 use crate::bots_review_ports::FakeDelegate;
 use crate::bots_worktrees::BotWorktrees;
 use crate::switches::SwitchFlag;
-use notchling_engine::bots::build_state::{build_run_key, BuildState};
-use notchling_engine::bots::proof::Repro;
-use notchling_engine::bots::publish::Failure;
-use notchling_engine::bots::publish_ledger::Query;
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::bots::templates;
-use notchling_engine::bots::{
+use notchling_work::bots::build_state::{build_run_key, BuildState};
+use notchling_work::bots::proof::Repro;
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::publish_ledger::Query;
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::templates;
+use notchling_work::bots::{
     Ask, CatchUp, Overlap, Run, State, Task, TaskStatus, Trigger, TriggerKind, WorkItem,
 };
-use notchling_engine::github::write::{AppClient, WriteTransport};
-use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
-use notchling_engine::github::{FakeGitHub, Repo};
+use notchling_work::github::write::{AppClient, WriteTransport};
+use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT};
+use notchling_work::github::{FakeGitHub, Repo};
 use serde_json::json;
 use std::path::Path;
 use std::process::Command;
@@ -32,7 +32,7 @@ use zeroize::Zeroizing;
 const ITEM: &str = "w-1";
 const BRANCH: &str = "agent/7-fix-the-count";
 const SPEC: &str = r#"{"goal":"Fix the count","kind":"bug","where":["crates/engine/"],"adds":[],"size":"S","protected":[]}"#;
-const GREEN: &str = include_str!("../../../engine/tests/fixtures/github/check_runs_green.json");
+const GREEN: &str = include_str!("../../../work/tests/fixtures/github/check_runs_green.json");
 const MERGE: &str = r#"{"verdict":"merge","findings":[]}"#;
 
 fn git(cwd: &Path, args: &[&str]) -> String {

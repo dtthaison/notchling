@@ -3,11 +3,11 @@
 use crate::checks_gate::GateLink;
 use crate::checks_ops::ChecksOps;
 use crate::op_group::OpGroup;
-#[cfg(target_os = "macos")]
-use notchling_engine::checks::turn_end::{Ended, TurnTool};
-use notchling_engine::checks::warm::{Event, WarmStore, WarmWatch, MIN_STOPS, QUIET_MS};
 use notchling_engine::sessions::Agent;
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
+#[cfg(target_os = "macos")]
+use notchling_work::checks::turn_end::{Ended, TurnTool};
+use notchling_work::checks::warm::{Event, WarmStore, WarmWatch, MIN_STOPS, QUIET_MS};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
@@ -165,7 +165,7 @@ impl Rig {
             .unwrap()
     }
 
-    fn stats(&self) -> notchling_engine::checks::warm::WarmStats {
+    fn stats(&self) -> notchling_work::checks::warm::WarmStats {
         WarmStore::new(&self.dir.join("data"))
             .stats(&self.project())
             .unwrap_or_default()

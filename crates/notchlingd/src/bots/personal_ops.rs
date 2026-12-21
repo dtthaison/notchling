@@ -2,19 +2,19 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use notchling_engine::bots::personal::brain::{Choice, Hold};
-use notchling_engine::bots::personal::episodes::Episodes;
-use notchling_engine::bots::personal::memory::{Core, MemError, Memory, Source, Written};
-use notchling_engine::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
-use notchling_engine::bots::personal::turns::{
-    conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError,
-};
-use notchling_engine::bots::personal::{self as personal, BotHome, Install, PersonalError};
-use notchling_engine::bots::BotStore;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, Consent, BOT_CHANGE};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
+use notchling_work::bots::personal::brain::{Choice, Hold};
+use notchling_work::bots::personal::episodes::Episodes;
+use notchling_work::bots::personal::memory::{Core, MemError, Memory, Source, Written};
+use notchling_work::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
+use notchling_work::bots::personal::turns::{
+    conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError,
+};
+use notchling_work::bots::personal::{self as personal, BotHome, Install, PersonalError};
+use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
 
 use crate::bots_asks::{apply_card, KEY_REUSED};
@@ -69,7 +69,7 @@ pub struct PersonalOps {
     skill_home: OnceLock<PathBuf>,
     notify: OnceLock<runner::Notify>,
     fetched: OnceLock<runner::Fetched>,
-    sender: OnceLock<Arc<dyn notchling_engine::bots::personal::action_ledger::Sender>>,
+    sender: OnceLock<Arc<dyn notchling_work::bots::personal::action_ledger::Sender>>,
     judge: OnceLock<actions_ops::Judge>,
     broker: OnceLock<Arc<crate::bots_broker::Broker>>,
     reach: OnceLock<Arc<dyn crate::bots_reach::Reach>>,

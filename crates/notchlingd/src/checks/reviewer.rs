@@ -1,9 +1,9 @@
 use crate::checks_ops::ChecksOps;
-use notchling_engine::bots::model::Level;
-use notchling_engine::bots::BotStore;
-use notchling_engine::checks::model::Scorecard;
-use notchling_engine::checks::repo::{is_repo_key, main_root, repo_of};
-use notchling_engine::checks::reviewer::{overlay, Inputs, Reviewer};
+use notchling_work::bots::model::Level;
+use notchling_work::bots::BotStore;
+use notchling_work::checks::model::Scorecard;
+use notchling_work::checks::repo::{is_repo_key, main_root, repo_of};
+use notchling_work::checks::reviewer::{overlay, Inputs, Reviewer};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

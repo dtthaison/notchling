@@ -1,10 +1,10 @@
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::inbox_ops::InboxOps;
-use notchling_engine::bots::review_state::ReviewRow;
-use notchling_engine::bots::templates::DIGEST_RECIPE;
-use notchling_engine::bots::BotStore;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
+use notchling_work::bots::review_state::ReviewRow;
+use notchling_work::bots::templates::DIGEST_RECIPE;
+use notchling_work::bots::BotStore;
 use std::sync::Arc;
 
 pub const DIGEST_PREFIX: &str = "bot-digest:";

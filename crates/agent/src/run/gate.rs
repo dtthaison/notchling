@@ -2,7 +2,7 @@ use super::{Event, Session};
 use crate::permission::Prompter;
 use crate::provider::{Message, Role};
 use crate::transcript::Line;
-use notchling_engine::checks::gate::RETRIES_RANGE;
+use notchling_engine::checks::gate_limits::RETRIES_RANGE;
 use notchling_engine::checks::turn_end::feedback_text;
 use notchling_engine::checks::turn_gate::{GateTool, TurnEnd, TurnGate, TurnVerdict};
 use std::sync::atomic::{AtomicBool, Ordering};

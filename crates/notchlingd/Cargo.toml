@@ -24,6 +24,7 @@ notchling-events = { path = "../events" }
 notchling-local-api = { path = "../local-api" }
 notchling-locale = { path = "../locale" }
 notchling-platform = { path = "../platform" }
+notchling-work = { path = "../work" }
 hmac.workspace = true
 rusqlite.workspace = true
 sha2.workspace = true

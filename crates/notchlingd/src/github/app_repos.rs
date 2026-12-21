@@ -1,10 +1,10 @@
 use super::{failed, feature_word, features_of, gh_reason, grant_url, missing_json, GithubAppOps};
-use notchling_engine::github::installs::{self, Row};
-use notchling_engine::github::needs::{Access, Feature, ALL};
-use notchling_engine::github::repos::{self, Listing};
-use notchling_engine::github::{manifest, Repo};
 use notchling_local_api::{ApiError, Caller};
 use notchling_locale as t;
+use notchling_work::github::installs::{self, Row};
+use notchling_work::github::needs::{Access, Feature, ALL};
+use notchling_work::github::repos::{self, Listing};
+use notchling_work::github::{manifest, Repo};
 use serde_json::{json, Map, Value};
 
 fn needs_json(feature: Feature) -> Value {

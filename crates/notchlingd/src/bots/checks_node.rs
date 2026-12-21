@@ -5,13 +5,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use notchling_engine::bots::check_job::{
-    out_name, runner_command, BUNDLE_FILE, MANIFEST_FILE, MAX_FILE, RESULT_FILE, RUNNER,
-};
-use notchling_engine::bots::proof::{CheckV1, ResultV1};
 use notchling_engine::cluster::blob::safe_name;
 use notchling_engine::control::Launcher;
 use notchling_local_api::{ApiError, ErrorCode};
+use notchling_work::bots::check_job::{
+    out_name, runner_command, BUNDLE_FILE, MANIFEST_FILE, MAX_FILE, RESULT_FILE, RUNNER,
+};
+use notchling_work::bots::proof::{CheckV1, ResultV1};
 use serde_json::{json, Value};
 
 use crate::cluster_blobs::{read_job_file, Blobs};

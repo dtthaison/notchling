@@ -4,7 +4,7 @@ pub mod push_probe;
 use super::error::{ForgeError, ForgeErrorKind};
 use super::{CheckRun, Forge, RepoId, ISSUE_LIST_LIMIT};
 use crate::code_host::{self, Github, HostKind, HostRules, RemoteUrl};
-use crate::github::{Error as ApiError, GH_SIGNED_OUT};
+use crate::github::{codes::GH_SIGNED_OUT, types::Error as ApiError};
 use crate::machines::merge::tail;
 use crate::machines::morning::GhIssue;
 use crate::machines::runner::{

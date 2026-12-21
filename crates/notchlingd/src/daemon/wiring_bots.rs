@@ -56,18 +56,18 @@ use crate::github_watch_inbox::InboxWatchNotices;
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
-use notchling_engine::bots::cost::LedgerSource;
-use notchling_engine::bots::outputs::OutputStore;
-use notchling_engine::bots::publish::Failure;
-use notchling_engine::bots::BotStore;
 use notchling_engine::consent::PLAN;
 use notchling_engine::control::launcher::claude_path;
 use notchling_engine::control::RealLauncher;
-use notchling_engine::github::write::{AppClient, Https};
-use notchling_engine::github::{AppRead, GhCli, GitHub};
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::organizations::Organizations;
 use notchling_platform::paths::Os;
+use notchling_work::bots::cost::LedgerSource;
+use notchling_work::bots::outputs::OutputStore;
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::BotStore;
+use notchling_work::github::write::{AppClient, Https};
+use notchling_work::github::{AppRead, GhCli, GitHub};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -217,7 +217,7 @@ fn repro_remote(
     let rows = store.clone();
     let logs: crate::bots_verify_repro::remote::Logs = Arc::new(move |ids, name| {
         ids.iter().find_map(|id| {
-            let n = notchling_engine::bots::outputs::parse_id(id)?;
+            let n = notchling_work::bots::outputs::parse_id(id)?;
             let row = rows.output(n).ok()??;
             if row.name.as_deref() != Some(name) {
                 return None;
@@ -356,7 +356,7 @@ fn verify_poster(
         },
     );
     let broker = Arc::new(crate::bots_broker::Broker::new(
-        notchling_engine::bots::personal::secrets::book_path(&layout.data_dir),
+        notchling_work::bots::personal::secrets::book_path(&layout.data_dir),
         Arc::new(crate::bots_broker::VaultSource(wired.vault.clone())),
         Arc::new(crate::bots_broker::PinnedLauncher),
         Arc::new(crate::acting_ops::now_ms),
@@ -388,7 +388,7 @@ fn github_watch(
     verifier.set_app_state(Arc::new(move |target| {
         let organization =
             crate::bots_verify_repro::remote::project_organization(&lookup, &target.project);
-        let grants = notchling_engine::github::installs::rows(&data_dir, &organization)
+        let grants = notchling_work::github::installs::rows(&data_dir, &organization)
             .iter()
             .map(|r| format!("{}:{}:{}", r.installation_id, r.suspended, r.permissions))
             .collect::<Vec<_>>()
@@ -712,7 +712,7 @@ pub fn wire(
                 Arc::new(crate::acting_ops::now_ms),
             ),
             configs: Arc::new(move |project: &str| {
-                let repo = notchling_engine::github::Repo::parse(project).ok()?;
+                let repo = notchling_work::github::Repo::parse(project).ok()?;
                 release_train
                     .upgrade()?
                     .config_text(&repo)
@@ -861,7 +861,7 @@ pub fn wire(
             )))),
             layout.claude_dir.clone(),
         )));
-        dispatcher.bind_bot_filter(Arc::new(notchling_engine::bots::templates::bot_runs));
+        dispatcher.bind_bot_filter(Arc::new(notchling_work::bots::templates::bot_runs));
         let renewing = Arc::downgrade(&group);
         dispatcher.bind_renewal(Arc::new(move |bot, project, expires_at| {
             if let Some(group) = renewing.upgrade() {
@@ -966,7 +966,7 @@ pub fn wire(
     crate::bots_personal_wire::bind_brain(&personal, layout, wired, broker);
     personal.bind_consent(wired.consent.clone());
     crate::bots_fence::install(crate::bots_fence::BotRunFence::new(
-        notchling_engine::bots::personal::home::homes_root(&layout.data_dir),
+        notchling_work::bots::personal::home::homes_root(&layout.data_dir),
         Arc::new(crate::vault_caller::SystemProcesses),
     ));
     personal.set_skill_home(layout.claude_dir.join("skills"));

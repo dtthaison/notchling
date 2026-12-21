@@ -1,4 +1,4 @@
-use notchling_engine::bots::WorkItem;
+use notchling_work::bots::WorkItem;
 use std::sync::Mutex;
 
 #[derive(Clone, Debug, PartialEq)]

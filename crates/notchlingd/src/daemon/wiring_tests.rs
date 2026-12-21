@@ -675,7 +675,7 @@ fn each_guard_sink_resolves_rows_from_its_own_sessions() {
     let (one, every_one, sink_one) = rig("guard-sink-one", "thread-one");
     let (two, every_two, sink_two) = rig("guard-sink-two", "thread-two");
     let held = |f: &Fixture| {
-        notchling_engine::checks::ledger::Ledger::new(&f.layout.data_dir)
+        notchling_work::checks::ledger::Ledger::new(&f.layout.data_dir)
             .rows(None)
             .len()
     };
@@ -865,7 +865,7 @@ fn a_second_wiring_in_one_process_uses_its_own_member_brain_gate_and_fence() {
     assert_ne!(brain_one, brain_two);
     assert_ne!(gate_one, gate_two);
     assert_ne!(fence_one, fence_two);
-    let homes = notchling_engine::bots::personal::home::homes_root(&wires[1].0.data_dir);
+    let homes = notchling_work::bots::personal::home::homes_root(&wires[1].0.data_dir);
     assert_eq!(fence_two, Some(homes));
     assert!(wires[1].1.switches.bots.set(true));
     let first = wires.remove(0);

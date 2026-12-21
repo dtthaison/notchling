@@ -1,6 +1,6 @@
 use super::*;
-use notchling_engine::github::write::AppClient;
-use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
+use notchling_work::github::write::AppClient;
+use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
@@ -161,7 +161,7 @@ fn a_push_uses_the_app_default_branch_and_replays_after_clone_cleanup() {
     use crate::bots_publish::RealPublish;
     use crate::bots_publish_probe::{tests::FakeKeys, ProbePort};
     use crate::switches::SwitchFlag;
-    use notchling_engine::bots::{BotStore, Detail, State};
+    use notchling_work::bots::{BotStore, Detail, State};
 
     let w = world("b.txt");
     git(

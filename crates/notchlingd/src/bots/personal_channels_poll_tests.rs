@@ -5,15 +5,15 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use notchling_engine::bots::channels::telegram::{Event, Request, Update};
-use notchling_engine::bots::personal;
-use notchling_engine::bots::personal::connectors::Connector;
-use notchling_engine::bots::personal::journal;
-use notchling_engine::bots::personal::turns::{BrainEvent, FakeSpawner};
-use notchling_engine::bots::BotStore;
 use notchling_engine::inbox::{ActionId, Book, Item, State};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::ops;
+use notchling_work::bots::channels::telegram::{Event, Request, Update};
+use notchling_work::bots::personal;
+use notchling_work::bots::personal::connectors::Connector;
+use notchling_work::bots::personal::journal;
+use notchling_work::bots::personal::turns::{BrainEvent, FakeSpawner};
+use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
 
 use super::super::tests::{app, held, reason, root, Root};

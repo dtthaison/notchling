@@ -9,17 +9,17 @@ use crate::bots_ports::{FakeClock, FixedJitter, LimitsGate, NoCards, NoNotices, 
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, Recipes, RunCtx};
 use crate::bots_worktrees::PlanWorktrees;
 use crate::switches::Switches;
-use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
-use notchling_engine::bots::preflight::{text_sha256, QUEUED};
-use notchling_engine::bots::reports::Report;
-use notchling_engine::bots::review_state::ProjectRepo;
-use notchling_engine::bots::templates;
-use notchling_engine::bots::worktrees::{Worktree, WorktreeError};
-use notchling_engine::bots::{
+use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
+use notchling_work::bots::preflight::{text_sha256, QUEUED};
+use notchling_work::bots::reports::Report;
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::templates;
+use notchling_work::bots::worktrees::{Worktree, WorktreeError};
+use notchling_work::bots::{
     Ask, BotStore, Follow, Grant, Instance, Level, Resume, Run, State, TemplateRef, Trigger,
     TriggerKind, WorkItem,
 };
-use notchling_engine::github::{Error, FakeGitHub, GitHub, Repo};
+use notchling_work::github::{Error, FakeGitHub, GitHub, Repo};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::PathBuf;

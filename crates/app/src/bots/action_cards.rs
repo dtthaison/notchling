@@ -196,7 +196,7 @@ pub fn actions_request(bot: &BotRow) -> Request {
 }
 
 pub fn suggested_pattern(target: &str) -> String {
-    notchling_engine::bots::personal::actions::suggest_pattern(target)
+    notchling_engine::bots::personal::patterns::suggest_pattern(target)
 }
 
 pub fn decide_request(bot: &BotRow, card: &ActionCard, answer: Answer, edited: &str) -> Request {

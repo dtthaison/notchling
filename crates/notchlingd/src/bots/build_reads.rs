@@ -2,13 +2,13 @@ pub const PROOF_KIND: &str = "proof";
 
 use crate::bots_build_gates::SpecView;
 use crate::bots_ops::{bad, store_error, BotsOps};
-use notchling_engine::bots::machine::{Ask, State};
-use notchling_engine::bots::outputs::OutputQuery;
-use notchling_engine::bots::progress::progress_of;
-use notchling_engine::bots::proof::{ProofV1, PullRequest};
-use notchling_engine::bots::templates;
-use notchling_engine::bots::WorkItem;
 use notchling_local_api::{ApiError, Caller};
+use notchling_work::bots::machine::{Ask, State};
+use notchling_work::bots::outputs::OutputQuery;
+use notchling_work::bots::progress::progress_of;
+use notchling_work::bots::proof::{ProofV1, PullRequest};
+use notchling_work::bots::templates;
+use notchling_work::bots::WorkItem;
 use serde_json::Value;
 
 impl BotsOps {

@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use notchling_engine::bots::personal::brain::{Choice, Hold};
-use notchling_engine::bots::personal::gateway;
-use notchling_engine::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::kill_group;
+use notchling_work::bots::personal::brain::{Choice, Hold};
+use notchling_work::bots::personal::gateway;
+use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
 use serde_json::Value;
 
 pub const TURN_TIMEOUT_SECS: u64 = 1800;

@@ -1,8 +1,8 @@
 use super::*;
 use crate::bots_build_ports::BuildItem;
-use notchling_engine::bots::marks::Mark;
 use notchling_engine::bridge::net::crypto::base64;
 use notchling_engine::organizations::PERSONAL_ID;
+use notchling_work::bots::marks::Mark;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
@@ -255,8 +255,8 @@ pub(crate) fn request(kinds: Vec<CheckKind>) -> CheckRequest {
     let test = kinds
         .iter()
         .any(|k| matches!(k, CheckKind::ReproMain | CheckKind::ReproBranch))
-        .then(|| notchling_engine::bots::proof::CheckTest {
-            kind: notchling_engine::bots::proof::TestKind::Cargo,
+        .then(|| notchling_work::bots::proof::CheckTest {
+            kind: notchling_work::bots::proof::TestKind::Cargo,
             package: "notchling-engine".into(),
             filter: "marks".into(),
         });
@@ -308,7 +308,7 @@ fn a_check_runs_on_the_marked_node_and_its_logs_come_home_with_trust_bot() {
         (rows[0].state.as_str(), rows[0].node.as_deref()),
         ("passed", Some("w1"))
     );
-    let n = notchling_engine::bots::outputs::parse_id(&outputs[0]).unwrap();
+    let n = notchling_work::bots::outputs::parse_id(&outputs[0]).unwrap();
     let row = r.store.output(n).unwrap().unwrap();
     assert_eq!(row.trust, Trust::Bot.as_str());
     assert_eq!(r.outputs.read(&row.sha).unwrap(), b"log of full\n");

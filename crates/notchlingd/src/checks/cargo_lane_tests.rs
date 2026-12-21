@@ -1,8 +1,8 @@
 use crate::checks_gate::GateLink;
 use crate::checks_ops::ChecksOps;
 use crate::op_group::OpGroup;
-use notchling_engine::checks::config;
 use notchling_local_api::{ops, Caller, ClientKind, OpSpec, Tier};
+use notchling_work::checks::config;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;

@@ -1,6 +1,6 @@
 use super::*;
-use notchling_engine::bots::review_state::ReviewRow;
-use notchling_engine::bots::BotStore;
+use notchling_work::bots::review_state::ReviewRow;
+use notchling_work::bots::BotStore;
 
 fn row(head: &str, total: u32, created_ms: i64) -> ReviewRow {
     ReviewRow {
@@ -47,7 +47,7 @@ fn the_digest_notice_can_be_closed_with_done() {
 }
 
 fn posted(store: &BotStore, head: &str, url: Option<&str>) {
-    let record = notchling_engine::bots::review_post::PostRecord {
+    let record = notchling_work::bots::review_post::PostRecord {
         state: "posted".into(),
         review_url: url.map(str::to_string),
         ..Default::default()

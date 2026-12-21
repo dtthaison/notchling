@@ -494,7 +494,7 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         ),
         "consent-autonomy-raise" => {
             let level = |name: &str| {
-                notchling_engine::delivery::autonomy::Level::parse(&arg(args, name)?)
+                notchling_engine::delivery::autonomy_level::Level::parse(&arg(args, name)?)
                     .map(|l| l.title())
             };
             t::consent::autonomy_raise(

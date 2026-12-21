@@ -1,9 +1,9 @@
 use crate::acting_ops::now_ms;
 use crate::github_watch::WatchNotices;
 use crate::inbox_ops::InboxOps;
-use notchling_engine::github::watch::DAY_MS;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
+use notchling_work::github::watch::DAY_MS;
 use std::sync::Arc;
 
 pub const WATCH_PREFIX: &str = "github-watch:";

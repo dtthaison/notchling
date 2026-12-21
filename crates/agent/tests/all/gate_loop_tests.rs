@@ -136,7 +136,7 @@ fn a_gate_that_never_counts_is_capped() {
     assert_eq!(out.stop, Stop::Done);
     assert_eq!(
         out.steps,
-        notchling_engine::checks::gate::RETRIES_RANGE.1 + 1
+        notchling_engine::checks::gate_limits::RETRIES_RANGE.1 + 1
     );
 }
 

@@ -1,8 +1,8 @@
 use super::{Broker, BrokerError, Connector, Initiator, UseAsk, UseRule, THIS_MAC};
-use notchling_engine::bots::channels::telegram::{self, Request, Telegram, ID};
-use notchling_engine::bots::personal::secrets::SecretBook;
 use notchling_engine::providers::{http_real::TlsHttp, HttpClient};
 use notchling_engine::vault::redact::wipe_string;
+use notchling_work::bots::channels::telegram::{self, Request, Telegram, ID};
+use notchling_work::bots::personal::secrets::SecretBook;
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
 use std::sync::atomic::Ordering;

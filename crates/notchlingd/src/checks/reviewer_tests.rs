@@ -1,10 +1,10 @@
 use super::*;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::bots::model::{Follow, Instance, TemplateRef};
-use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
+use notchling_work::bots::model::{Follow, Instance, TemplateRef};
+use notchling_work::bots::review_state::ProjectRepo;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -195,7 +195,7 @@ fn agent() -> Caller {
 
 fn rust_fixture() -> String {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../engine/tests/fixtures/checks/rust/repo")
+        .join("../work/tests/fixtures/checks/rust/repo")
         .canonicalize()
         .map(|p| p.display().to_string())
         .unwrap_or_default()
@@ -328,8 +328,8 @@ fn the_upgrade_base_card_counts_the_reviewer() {
 
 #[test]
 fn a_card_saved_by_the_earlier_code_with_the_reviewer_in_it_reads_missing_once_it_is_off() {
-    use notchling_engine::checks::files::DiskFiles;
-    use notchling_engine::checks::{scan_with, NoSpawn};
+    use notchling_work::checks::files::DiskFiles;
+    use notchling_work::checks::{scan_with, NoSpawn};
     let tmp = TempDir::new("checks-reviewer-baked");
     let data = tmp.path("data");
     let label = rust_fixture();

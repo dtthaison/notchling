@@ -1,10 +1,10 @@
 use crate::bots_verify::{StrangerAsk, Target, Verifier};
 use crate::bots_verify_repro::remote::project_organization;
 use crate::inbox_ops::{InboxOps, Responder};
-use notchling_engine::bots::verify::issue_hash;
-use notchling_engine::github::Issue;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
 use notchling_locale as t;
+use notchling_work::bots::verify::issue_hash;
+use notchling_work::github::Issue;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
@@ -234,7 +234,7 @@ impl InboxStrangerAsk {
             let _ = verifier.store.dismiss_ask(&id, &value);
             return;
         }
-        let Ok(repo) = notchling_engine::github::Repo::parse(&t.repo) else {
+        let Ok(repo) = notchling_work::github::Repo::parse(&t.repo) else {
             return;
         };
         let grant = Approval {
@@ -307,7 +307,7 @@ impl StrangerAsk for InboxStrangerAsk {
             number: issue.number,
             revision: answer.grant.revision.clone(),
             on: on.into(),
-            title: notchling_engine::github::scrub(issue.title.expose(), 160, None),
+            title: notchling_work::github::scrub(issue.title.expose(), 160, None),
             nonce,
             asked_ms: (self.now)(),
         };

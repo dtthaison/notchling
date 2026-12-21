@@ -108,7 +108,7 @@ fn a_failing_diff_fetch_is_capped_too() {
     rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
     rig.github.transport().fail(
         &format!("{PULLS}/7"),
-        notchling_engine::github::Error::Timeout,
+        notchling_work::github::Error::Timeout,
     );
     let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
     let recipe = rig.recipe(reviewer.clone());

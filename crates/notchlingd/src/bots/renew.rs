@@ -2,12 +2,12 @@ use super::{Card, BUILDER};
 use crate::bots_acts::project_of;
 use crate::bots_ops::{bad, store_error, text_of, BotsOps};
 use crate::setup_cards::{fact, session_of};
-use notchling_engine::bots::grants::card_key;
-use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
-use notchling_engine::bots::Grant;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, Tier};
+use notchling_work::bots::grants::card_key;
+use notchling_work::bots::templates::{self, GRANT_TTL_MS};
+use notchling_work::bots::Grant;
 use serde_json::{json, Value};
 
 const RENEW_USAGE: &str = "bots.renew.request takes {\"bot\": text, \"project\": text, \"ask\": bool?, \"consent\": {...}?, \"dryRun\": bool?}";

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use notchling_engine::bots::personal::action_ledger::Sender;
-use notchling_engine::bots::personal::actions::{self, Action};
-use notchling_engine::bots::personal::secrets::Initiator;
 use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_work::bots::personal::action_ledger::Sender;
+use notchling_work::bots::personal::actions::{self, Action};
+use notchling_work::bots::personal::secrets::Initiator;
 use serde_json::Value;
 
 use crate::bots_broker::Broker;
