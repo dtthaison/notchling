@@ -16,6 +16,10 @@ fn complete() -> Facts {
         smoke_on_m1: true,
         queued: true,
         auto_revert: true,
+        verified_issue: true,
+        trusted_author: true,
+        beta_first: true,
+        caps_ok: true,
     }
 }
 
@@ -213,4 +217,9 @@ fn every_item_and_blocker_has_words() {
         assert!(!blocker.title().is_empty());
         assert!(!blocker.key().is_empty());
     }
+}
+
+#[test]
+fn facts_with_no_store_behind_them_treat_the_author_as_outside() {
+    assert!(!wired(&["src/a.rs"]).trusted_author);
 }

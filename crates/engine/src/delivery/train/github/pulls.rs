@@ -216,6 +216,15 @@ fn judged(
     Ok(pull)
 }
 
+pub(super) fn by_person(
+    api: &Api<'_>,
+    config: &Config,
+    member: &Member,
+) -> Result<bool, HostError> {
+    let review = verdict(api, config, member.number, &member.head)?;
+    Ok(review.by_approver && !review.vetoed)
+}
+
 pub(super) fn end(api: &Api<'_>, number: u64) -> Result<End, HostError> {
     match api.get(&format!("/pulls/{number}")) {
         Ok(row) => Ok(ended(&row)),

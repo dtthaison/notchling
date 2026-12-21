@@ -34,6 +34,7 @@ pub struct Reviewed {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ended {
     Green,
+    Approved(String),
     Failed(String),
     Skipped(String),
     Changes(Reviewed),

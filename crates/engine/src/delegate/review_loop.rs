@@ -42,6 +42,9 @@ pub fn screen(ended: Option<Ended>, authors: &[String]) -> Option<Ended> {
                 notchling_locale::delegate::review_by_author().into(),
             ))
         }
+        Some(Ended::Approved(by)) if authors.iter().any(|author| same_model(by, author)) => Some(
+            Ended::Skipped(notchling_locale::delegate::review_by_author().into()),
+        ),
         _ => ended,
     }
 }
@@ -135,7 +138,11 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
     let mut round = 0;
     let mut fix_failed = false;
     let mut escalated_to: Option<String> = None;
-    while let Some((_, left, kind)) = left_of(&ended) {
+    let mut last_by: Option<String> = None;
+    while let Some((by, left, kind)) = left_of(&ended) {
+        if kind == KIND_REVIEW && by.is_some() {
+            last_by = by;
+        }
         if round >= rounds {
             break;
         }
@@ -190,7 +197,7 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
                         }),
                         &not_by,
                     );
-                    needs_person = !matches!(ended, Some(Ended::Green));
+                    needs_person = !matches!(ended, Some(Ended::Green | Ended::Approved(_)));
                 }
             }
             None => needs_person = true,
@@ -206,7 +213,11 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
             needs_person,
             log,
         }),
-        _ if round > 0 => Some(ReviewNote {
+        _ if round > 0 || matches!(ended, Some(Ended::Approved(_))) => Some(ReviewNote {
+            by: match &ended {
+                Some(Ended::Approved(by)) => Some(by.clone()),
+                _ => last_by,
+            },
             rounds: round,
             needs_person,
             escalated_to,

@@ -10,7 +10,7 @@ fn a_landed_batch_keeps_the_time_each_pull_request_waited() {
     let tmp = TempDir::new("train-history-landed");
     let data = tmp.path("data");
     note_ready(&data, "octo/hello", &[(7, NOW - 600), (8, NOW - 120)]).expect("ready");
-    let event = landed(&data, "octo/hello", NOW, &[7, 8], "abc1234").expect("landed");
+    let event = landed(&data, "octo/hello", NOW, &[7, 8], "abc1234", 0, false).expect("landed");
     assert_eq!(event.waited, vec![600, 120]);
     assert_eq!(event.kind, Kind::Landed);
     let all = load(&data, None).expect("load");
@@ -22,8 +22,8 @@ fn a_pull_request_that_landed_is_not_counted_twice() {
     let tmp = TempDir::new("train-history-once");
     let data = tmp.path("data");
     note_ready(&data, "octo/hello", &[(7, NOW - 60)]).expect("ready");
-    landed(&data, "octo/hello", NOW, &[7], "aaa").expect("first");
-    let second = landed(&data, "octo/hello", NOW + 10, &[7], "bbb").expect("second");
+    landed(&data, "octo/hello", NOW, &[7], "aaa", 0, false).expect("first");
+    let second = landed(&data, "octo/hello", NOW + 10, &[7], "bbb", 0, false).expect("second");
     assert!(second.waited.is_empty());
 }
 
@@ -43,7 +43,7 @@ fn an_ejected_pull_request_waits_afresh_when_it_comes_back() {
     let data = tmp.path("data");
     note_ready(&data, "octo/hello", &[(7, NOW - 900)]).expect("ready");
     ejected(&data, "octo/hello", NOW, 7, "abc", "failed unit twice").expect("ejected");
-    let back = landed(&data, "octo/hello", NOW + 5, &[7], "ccc").expect("landed");
+    let back = landed(&data, "octo/hello", NOW + 5, &[7], "ccc", 0, false).expect("landed");
     assert!(back.waited.is_empty());
     let events = load(&data, None).expect("load");
     assert_eq!(events[0].kind, Kind::Ejected);
@@ -100,6 +100,8 @@ fn landed_at(at: u64, prs: &[u64], waited: &[u64]) -> Event {
         sha: Some("abc".into()),
         reason: None,
         waited: waited.to_vec(),
+        lines: 0,
+        unattended: false,
     }
 }
 
@@ -141,4 +143,14 @@ fn an_empty_log_has_no_median() {
 fn an_even_count_takes_the_middle_pair() {
     let events = vec![landed_at(NOW - DAY, &[1, 2], &[100, 301])];
     assert_eq!(summary(&events, NOW).median_wait_seconds, Some(200));
+}
+
+#[test]
+fn a_landing_keeps_its_changed_lines() {
+    let tmp = TempDir::new("train-history-lines");
+    let data = tmp.path("data");
+    let event = landed(&data, "octo/hello", NOW, &[7], "abc", 120, true).expect("landed");
+    assert_eq!(event.lines, 120);
+    assert!(event.unattended);
+    assert_eq!(load(&data, None).expect("load"), vec![event]);
 }

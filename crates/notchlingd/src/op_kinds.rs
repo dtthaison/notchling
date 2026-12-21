@@ -78,6 +78,7 @@ families! {
     outputs,
     projects,
     providers,
+    release,
     session,
     sessions,
     settings,

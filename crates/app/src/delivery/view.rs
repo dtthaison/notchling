@@ -185,6 +185,7 @@ impl DeliveryView {
             }
             view.read_status(cx);
             view.read_train(cx);
+            view.read_release(cx);
         });
     }
 
@@ -224,6 +225,27 @@ impl DeliveryView {
                 view.model.finish_train(&ask, reply);
             },
         );
+    }
+
+    fn read_release(&mut self, cx: &mut Context<Self>) {
+        let id = self.model.begin_release();
+        self.ask(wire::release_status(), cx, move |view, reply, _| {
+            let reply = reply.map_err(|f| f.message);
+            view.model.finish_release(id, reply);
+        });
+    }
+
+    pub(super) fn toggle_release(&mut self, cx: &mut Context<Self>) {
+        let Some(on) = self.model.release else {
+            return;
+        };
+        let id = self.model.begin_release();
+        self.ask(wire::release_switch(!on), cx, move |view, reply, cx| {
+            let reply = reply.map_err(|f| f.message);
+            if view.model.release_toggled(id, reply) {
+                view.read_release(cx);
+            }
+        });
     }
 
     pub(super) fn toggle_train(&mut self, cx: &mut Context<Self>) {

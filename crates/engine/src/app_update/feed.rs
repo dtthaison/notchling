@@ -56,6 +56,29 @@ pub fn newest(feed: &str, current: &str) -> Option<String> {
     best.filter(|b| version_key(b) > version_key(current))
 }
 
+pub fn beta_ahead(feed: &str) -> bool {
+    let mut stable: Option<String> = None;
+    let mut beta: Option<String> = None;
+    for chunk in feed.split("<item>").skip(1) {
+        let item = chunk.split("</item>").next().unwrap_or_default();
+        let Some((version, is_beta)) = item_version(item) else {
+            continue;
+        };
+        let slot = if is_beta { &mut beta } else { &mut stable };
+        if slot
+            .as_deref()
+            .is_none_or(|b| version_key(&version) > version_key(b))
+        {
+            *slot = Some(version);
+        }
+    }
+    match (beta, stable) {
+        (Some(beta), Some(stable)) => version_key(&beta) > version_key(&stable),
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
+
 pub fn check(
     downloads: &dyn ReleaseDownloads,
     updates: &Path,

@@ -134,6 +134,8 @@ pub fn note_ejected(data_dir: &Path, project: &str, at: u64, pr: u64, reason: &s
         sha: None,
         reason: Some(reason.to_string()),
         waited: Vec::new(),
+        lines: 0,
+        unattended: false,
     };
     if let Some((print, hit)) = from_train(&event) {
         let _ = Ledger::new(data_dir).record_quiet(project, &print, hit);

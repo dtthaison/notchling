@@ -1,10 +1,12 @@
+use crate::delivery_facts::{gate_facts, repro_of, Runs, Stores};
 use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
 use notchling_engine::delivery::config::{self, State};
+use notchling_engine::delivery::evidence::{self, Facts};
 use notchling_engine::delivery::shadow::End;
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::CheckRun;
 use notchling_engine::delivery::train::gates::{
-    Changes, GatePost, GatePull, Gates, Open, Standings,
+    Changes, GatePost, GatePull, Gates, Open, Reserved, Standings,
 };
 use notchling_engine::delivery::train::github::{GithubHost, Jwt};
 use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
@@ -99,6 +101,7 @@ pub struct ConfiguredHost {
     transport: Arc<dyn WriteTransport>,
     entries: Mutex<BTreeMap<Repo, Entry>>,
     again: Duration,
+    stores: Option<Arc<dyn Stores>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -124,7 +127,20 @@ impl ConfiguredHost {
             transport,
             entries: Mutex::new(BTreeMap::new()),
             again: LOOK_AGAIN,
+            stores: None,
         }
+    }
+
+    pub fn with_stores(mut self, stores: Arc<dyn Stores>) -> ConfiguredHost {
+        self.stores = Some(stores);
+        self
+    }
+
+    fn config_of(&self, repo: &Repo) -> Option<config::Config> {
+        let branch = self.source.default_branch(repo).ok()?;
+        let text = self.source.config_text(repo, &branch).ok()?;
+        let loaded = config::load(text.as_deref());
+        (loaded.state == State::Valid).then_some(loaded.config)
     }
 
     pub fn looking_again_every(mut self, again: Duration) -> ConfiguredHost {
@@ -206,6 +222,23 @@ impl Host for ConfiguredHost {
         self.pick(repo)?.pull_end(repo, number)
     }
 
+    fn check_by_app(&self, repo: &Repo, sha: &str, name: &str, app: u64) -> Option<bool> {
+        Host::check_by_app(self.pick(repo).ok()?.as_ref(), repo, sha, name, app)
+    }
+
+    fn approved_by_person(
+        &self,
+        repo: &Repo,
+        config: &config::Config,
+        member: &Member,
+    ) -> Option<bool> {
+        Host::approved_by_person(self.pick(repo).ok()?.as_ref(), repo, config, member)
+    }
+
+    fn changed_lines(&self, repo: &Repo, number: u64) -> Option<u64> {
+        Host::changed_lines(self.pick(repo).ok()?.as_ref(), repo, number)
+    }
+
     fn build(
         &self,
         repo: &Repo,
@@ -280,6 +313,42 @@ impl Gates for ConfiguredHost {
 
     fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError> {
         self.pick(repo)?.changes(repo, number)
+    }
+
+    fn facts(
+        &self,
+        repo: &Repo,
+        pull: &GatePull,
+        main: &str,
+        changes: &Changes,
+        reserved: Reserved,
+    ) -> Facts {
+        let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
+        let (Some(stores), Some(config)) = (&self.stores, self.config_of(repo)) else {
+            return evidence::wired(&paths);
+        };
+        let host = self.pick(repo);
+        let runs = host
+            .as_ref()
+            .ok()
+            .and_then(|host| host.checks(repo, &pull.head).ok())
+            .unwrap_or_default();
+        let repro = host
+            .as_ref()
+            .is_ok_and(|host| repro_of(host.as_ref(), repo, &config, &pull.head));
+        gate_facts(
+            stores.as_ref(),
+            &config,
+            repo,
+            pull,
+            main,
+            changes,
+            &Runs {
+                checks: &runs,
+                repro,
+                reserved,
+            },
+        )
     }
 
     fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError> {

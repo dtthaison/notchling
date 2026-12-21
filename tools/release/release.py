@@ -2,7 +2,7 @@
 """Starts a release of the Rust app: tools/release/release.py 2.0.0
 
     release.py <X.Y.Z> [--dry-run] [--base origin/main] [--date YYYY-MM-DD] [--push] [--open-pr]
-               [--no-fetch] [--repo .]
+               [--no-fetch] [--repo .] [--channel beta|stable] [--feed appcast.xml] [--beta N]
 
 Makes branch release/<version> from the base with `[workspace.package] version` in Cargo.toml and the
 matching version of each path package in Cargo.lock set to <version>, changes/*.md folded into CHANGELOG.md
@@ -10,6 +10,10 @@ under `## [<version>] - <date>` (the fragments are deleted), and one commit "Not
 pushes only with --push and opens the pull request only with --open-pr (which implies --push). Merging
 that pull request tags v<version> and publishes the release. --dry-run fetches nothing and writes nothing:
 it prints the version change, the Cargo.lock entries, the fragments and the new changelog section.
+
+--channel beta (the default) is all of the above. --channel stable makes no branch: it only moves an
+already published beta build of <version> (a tag v<version>-beta.N) to Stable in the feed given with
+--feed, with `appcast.py promote`, and refuses when no such beta tag exists or v<version> is tagged.
 """
 
 from __future__ import annotations
@@ -23,7 +27,9 @@ import sys
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
+import appcast
 import fragments
+import version as versions
 
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 VERSION_LINE_RE = re.compile(r'^(\s*version\s*=\s*")([^"]*)(")')
@@ -288,6 +294,49 @@ def start(args) -> int:
     return 0
 
 
+def latest_beta(repo: Path, version: str) -> Optional[Tuple[str, int, int]]:
+    out = git(repo, "tag", "--list", f"v{version}-beta.*")
+    found = []
+    for tag in out.split():
+        parsed = versions.parse_tag(tag)
+        if parsed and parsed[3] is not None and f"{parsed[0]}.{parsed[1]}.{parsed[2]}" == version:
+            found.append((parsed[3], tag, versions.build_number(parsed)))
+    if not found:
+        return None
+    number, tag, build = max(found)
+    return tag[1:], build, number
+
+
+def promote_stable(args) -> int:
+    repo = Path(args.repo).resolve()
+    version = args.version
+    parse_version(version)
+    if args.push or args.open_pr:
+        raise ReleaseError("--push and --open-pr belong to the beta channel")
+    if not args.feed:
+        raise ReleaseError("--feed <appcast.xml> is needed with --channel stable")
+    if not args.dry_run and not args.no_fetch:
+        git(repo, "fetch", "-q", "origin", "--tags")
+    if run(["git", "rev-parse", "-q", "--verify", f"refs/tags/v{version}"], repo, check=False).returncode == 0:
+        raise ReleaseError(f"v{version} is already tagged")
+    beta = latest_beta(repo, version)
+    if beta is None:
+        raise ReleaseError(f"no published beta build of {version}: stable only promotes a beta build")
+    short, build, number = beta
+    if args.beta is not None and args.beta != number:
+        raise ReleaseError(f"the newest beta of {version} is beta {number}, not beta {args.beta}")
+    argv = ["promote", "--feed", args.feed, "--version", str(build), "--short", version,
+            "--expect-short", short, "--pub-date", "now"]
+    if args.dry_run:
+        print(f"Would promote {short} (build {build}) to Stable {version} in {args.feed}.")
+        print("\nDry run: nothing was fetched or written.", file=sys.stderr)
+        return 0
+    if appcast.main(argv) != 0:
+        raise ReleaseError(f"{short} was not promoted in {args.feed}")
+    print(f"Promoted {short} to Stable {version} in {args.feed}.")
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="release.py", description=__doc__.split("\n")[0])
     ap.add_argument("version", help="X.Y.Z")
@@ -298,9 +347,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--open-pr", action="store_true", help="push, then open the pull request with gh")
     ap.add_argument("--no-fetch", action="store_true", help="do not run git fetch origin main --tags")
     ap.add_argument("--repo", default=".")
+    ap.add_argument("--channel", choices=("beta", "stable"), default="beta",
+                    help="beta makes the release branch; stable promotes a published beta build in --feed")
+    ap.add_argument("--feed", help="the appcast.xml to promote in, for --channel stable")
+    ap.add_argument("--beta", type=int, help="for --channel stable: promote only if the newest beta is this one")
     args = ap.parse_args(argv)
     try:
-        return start(args)
+        return promote_stable(args) if args.channel == "stable" else start(args)
     except (ReleaseError, fragments.FragmentError) as e:
         print(f"release.py: {e}", file=sys.stderr)
         return 1

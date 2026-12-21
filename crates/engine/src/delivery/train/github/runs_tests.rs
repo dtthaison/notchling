@@ -640,3 +640,43 @@ fn a_status_sharing_a_check_name_is_one_more_source_of_that_name() {
         Checks::Failed(vec!["build".into()])
     );
 }
+
+fn app_run(id: u64, name: &str, app: u64, conclusion: &str) -> Value {
+    let mut row = run(id, name, "completed", json!(conclusion), 10);
+    row["app"] = json!({"id": app});
+    row
+}
+
+#[test]
+fn a_check_counts_only_when_it_is_the_named_one_from_the_given_app_and_succeeded() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            app_run(1, "repro", 77, "success"),
+            app_run(2, "repro", 99, "failure"),
+            app_run(3, "other", 77, "success"),
+        ],
+    );
+    let h = host(&script);
+    assert_eq!(h.check_by_app(&repo(), C, "repro", 77), Some(true));
+    assert_eq!(h.check_by_app(&repo(), C, "repro", 99), Some(false));
+    assert_eq!(h.check_by_app(&repo(), C, "repro", 5), Some(false));
+    assert_eq!(h.check_by_app(&repo(), C, "missing", 77), Some(false));
+}
+
+#[test]
+fn the_latest_run_of_the_apps_check_decides() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            app_run(1, "repro", 77, "success"),
+            app_run(2, "repro", 77, "failure"),
+        ],
+    );
+    assert_eq!(
+        host(&script).check_by_app(&repo(), C, "repro", 77),
+        Some(false)
+    );
+}

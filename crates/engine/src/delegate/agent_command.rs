@@ -80,7 +80,7 @@ fn end_checks(agent: &AgentJob, deps: &Deps, started: Instant, ran: &mut Ran) {
             ran.code = Some(CHECKS_SKIPPED.into());
             ran.checks = Some(why);
         }
-        Some(Ended::Green) | None => {}
+        Some(Ended::Green | Ended::Approved(_)) | None => {}
     }
 }
 

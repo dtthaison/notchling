@@ -122,6 +122,35 @@ fn the_loop_stops_on_a_clean_review() {
 }
 
 #[test]
+fn a_first_round_approval_keeps_the_reviewing_model_in_a_note() {
+    let mut fake = Fake::new(vec![Some(Ended::Approved("gemini-4-carbon".into()))]);
+    let looped = fake.run(3, Some("opus"));
+    assert!(fake.prompts.is_empty());
+    let note = looped.note.unwrap();
+    assert_eq!(note.by.as_deref(), Some("gemini-4-carbon"));
+    assert_eq!(note.rounds, 0);
+    assert!(note.findings.is_empty() && !note.needs_person);
+}
+
+#[test]
+fn an_approval_by_the_model_that_wrote_the_code_is_not_kept() {
+    let mut fake = Fake::new(vec![Some(Ended::Approved("claude-opus-5-5".into()))]);
+    let looped = fake.run(3, Some("claude-opus-5-5"));
+    assert!(looped.note.is_none());
+    assert!(matches!(looped.ended, Some(Ended::Skipped(_))));
+}
+
+#[test]
+fn a_clean_review_after_a_fix_keeps_the_model_that_asked_for_it() {
+    let mut fake = Fake::new(vec![
+        changes("gemini-4-carbon", "fix x"),
+        Some(Ended::Green),
+    ]);
+    let looped = fake.run(3, Some("opus"));
+    assert_eq!(looped.note.unwrap().by.as_deref(), Some("gemini-4-carbon"));
+}
+
+#[test]
 fn the_findings_go_back_to_the_builder_in_the_followup() {
     let mut fake = Fake::new(vec![changes("gpt-6.3-astra", "- b.rs:9 unwrap on None")]);
     fake.run(3, Some("opus"));

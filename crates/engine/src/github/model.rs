@@ -89,6 +89,7 @@ pub struct TimelineEvent {
     pub label: Option<String>,
     pub actor: Option<String>,
     pub created_at: Option<String>,
+    pub app_id: Option<u64>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

@@ -129,6 +129,65 @@ fn a_landing_and_a_send_back_are_logged_and_told() {
 }
 
 #[test]
+fn a_landing_records_the_changed_lines_of_its_pull_requests() {
+    let rig = rig("notes-lines", vec![pull(1), pull(2)], 3);
+    rig.host.with(|s| {
+        s.lines.insert(1, 40);
+        s.lines.insert(2, 2);
+    });
+    rig.settle(12);
+    let events = history::load(rig.tmp.path(), Some("octo/hello")).expect("load");
+    let landed = events.iter().find(|e| e.kind == Logged::Landed).unwrap();
+    let expected: u64 = landed
+        .prs
+        .iter()
+        .map(|n| if *n == 1 { 40 } else { 2 })
+        .sum();
+    assert!(expected > 0);
+    assert_eq!(landed.lines, expected);
+}
+
+#[test]
+fn a_landing_a_person_approved_is_not_unattended_and_arms_no_revert() {
+    let rig = rig("notes-person", vec![pull(1), pull(2)], 3);
+    rig.host
+        .with(|s| s.persons = Some([1, 2].into_iter().collect()));
+    rig.settle(12);
+    let events = history::load(rig.tmp.path(), Some("octo/hello")).expect("load");
+    let landed = events.iter().find(|e| e.kind == Logged::Landed).unwrap();
+    assert!(!landed.unattended);
+    let ready =
+        notchling_engine::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
+    assert!(ready.is_empty(), "{ready:?}");
+}
+
+#[test]
+fn a_landing_no_person_approved_is_unattended_and_arms_a_revert() {
+    let rig = rig("notes-unattended", vec![pull(1), pull(2)], 3);
+    rig.host.with(|s| s.persons = Some(Default::default()));
+    rig.settle(12);
+    let events = history::load(rig.tmp.path(), Some("octo/hello")).expect("load");
+    let landed = events.iter().find(|e| e.kind == Logged::Landed).unwrap();
+    assert!(landed.unattended);
+    let ready =
+        notchling_engine::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
+    assert_eq!(ready.len(), 1, "{ready:?}");
+}
+
+#[test]
+fn a_landing_arms_a_revert_record_for_the_landed_commit() {
+    let rig = rig("notes-revert", vec![pull(1), pull(2)], 3);
+    rig.settle(12);
+    let events = history::load(rig.tmp.path(), Some("octo/hello")).expect("load");
+    let landed = events.iter().find(|e| e.kind == Logged::Landed).unwrap();
+    let ready =
+        notchling_engine::delivery::revert::ready(rig.tmp.path(), "octo/hello").expect("ready");
+    assert_eq!(ready.len(), 1, "{ready:?}");
+    assert_eq!(Some(ready[0].sha.clone()), landed.sha);
+    assert_eq!(ready[0].prs, landed.prs);
+}
+
+#[test]
 fn the_log_op_lists_newest_first_with_a_summary_and_honours_the_limit() {
     let rig = rig("notes-op", vec![pull(1), pull(2)], 3);
     rig.host.with(|s| s.conflicts.insert(1));
@@ -169,4 +228,70 @@ fn resuming_from_the_notice_clears_the_hold_and_is_logged() {
         .map(|e| e.kind)
         .collect();
     assert_eq!(kinds, vec![Logged::Held, Logged::Resumed]);
+}
+
+struct PerPull {
+    verified: Vec<u64>,
+    beta: Option<bool>,
+}
+
+impl crate::delivery_facts::Stores for PerPull {
+    fn now(&self) -> u64 {
+        0
+    }
+    fn records(&self) -> Vec<notchling_engine::delegate::record::Delegation> {
+        Vec::new()
+    }
+    fn events(&self, _: &str) -> Option<Vec<notchling_engine::delivery::train::history::Event>> {
+        Some(Vec::new())
+    }
+    fn reverts_armed(
+        &self,
+        _: &str,
+        _: &[notchling_engine::delivery::train::history::Event],
+    ) -> bool {
+        false
+    }
+    fn beta_ahead(&self, _feed: &str) -> Option<bool> {
+        self.beta
+    }
+    fn issues_verified(
+        &self,
+        _: &notchling_engine::github::Repo,
+        pull: u64,
+        _: &notchling_engine::delivery::config::Config,
+    ) -> bool {
+        self.verified.contains(&pull)
+    }
+}
+
+#[test]
+fn verified_issue_and_beta_first_are_checked_per_pull_request_not_by_the_stores_being_there() {
+    use notchling_engine::delivery::shadow::Need;
+    let ok = rig("merge-per-pull-ok", vec![pull(1), pull(2)], 3);
+    ok.train.link_stores(Arc::new(PerPull {
+        verified: vec![1, 2],
+        beta: Some(true),
+    }));
+    let (_, missing) = ok.train.merge_state("octo/hello").expect("state");
+    assert!(!missing.contains(&Need::VerifiedIssue), "{missing:?}");
+    assert!(!missing.contains(&Need::BetaFirst), "{missing:?}");
+
+    let bad = rig("merge-per-pull-bad", vec![pull(1), pull(2)], 3);
+    bad.train.link_stores(Arc::new(PerPull {
+        verified: vec![1],
+        beta: Some(false),
+    }));
+    let (_, missing) = bad.train.merge_state("octo/hello").expect("state");
+    assert!(missing.contains(&Need::VerifiedIssue), "{missing:?}");
+    assert!(missing.contains(&Need::BetaFirst), "{missing:?}");
+
+    let unreadable = rig("merge-per-pull-feed", vec![pull(1)], 3);
+    unreadable.train.link_stores(Arc::new(PerPull {
+        verified: vec![1],
+        beta: None,
+    }));
+    let (_, missing) = unreadable.train.merge_state("octo/hello").expect("state");
+    assert!(!missing.contains(&Need::VerifiedIssue), "{missing:?}");
+    assert!(missing.contains(&Need::BetaFirst), "{missing:?}");
 }

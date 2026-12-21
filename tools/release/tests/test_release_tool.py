@@ -10,6 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+import appcast
 import release
 
 CARGO_TOML = """[workspace]
@@ -274,6 +275,89 @@ class ReleaseToolTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("bad.md", err)
         self.assertEqual(self.state(), before)
+
+    def beta_feed(self, build="2010001", short="2.1.0-beta.1"):
+        feed = str(Path(self.tmp.name) / "appcast.xml")
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            code = appcast.main([
+                "add", "--feed", feed, "--version", build, "--short", short,
+                "--url", f"https://example.com/Notchling-{short}.dmg", "--length", "1234",
+                "--unsigned", "--min-system", "13.0", "--channel", "beta",
+                "--notes-url", f"https://example.com/notes/{short}"])
+        self.assertEqual(code, 0, out.getvalue())
+        return feed
+
+    def test_stable_refuses_without_a_published_beta(self):
+        feed = self.beta_feed()
+        before = Path(feed).read_text()
+        code, _, err = self.run_tool("2.1.0", "--channel", "stable", "--feed", feed, "--no-fetch")
+        self.assertEqual(code, 1)
+        self.assertIn("no published beta build of 2.1.0", err)
+        self.assertEqual(Path(feed).read_text(), before)
+
+    def test_stable_refuses_a_version_already_tagged(self):
+        sh(self.repo, "git", "tag", "v2.1.0-beta.1")
+        sh(self.repo, "git", "tag", "v2.1.0")
+        feed = self.beta_feed()
+        code, _, err = self.run_tool("2.1.0", "--channel", "stable", "--feed", feed, "--no-fetch")
+        self.assertEqual(code, 1)
+        self.assertIn("already tagged", err)
+
+    def test_stable_needs_a_feed_and_takes_no_push(self):
+        sh(self.repo, "git", "tag", "v2.1.0-beta.1")
+        code, _, err = self.run_tool("2.1.0", "--channel", "stable", "--no-fetch")
+        self.assertEqual(code, 1)
+        self.assertIn("--feed", err)
+        code, _, err = self.run_tool("2.1.0", "--channel", "stable", "--feed", "x.xml", "--push", "--no-fetch")
+        self.assertEqual(code, 1)
+        self.assertIn("beta channel", err)
+
+    def test_stable_promotes_the_newest_published_beta(self):
+        sh(self.repo, "git", "tag", "v2.1.0-beta.1")
+        feed = self.beta_feed()
+        code, out, err = self.run_tool("2.1.0", "--channel", "stable", "--feed", feed, "--no-fetch")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Promoted 2.1.0-beta.1 to Stable 2.1.0", out)
+        text = Path(feed).read_text()
+        self.assertIn("<sparkle:shortVersionString>2.1.0</sparkle:shortVersionString>", text)
+        self.assertNotIn("sparkle:channel", text)
+        self.assertEqual(sh(self.repo, "git", "branch", "--list"), "* main\n")
+
+    def test_stable_refuses_when_the_newest_beta_is_not_the_one_named(self):
+        sh(self.repo, "git", "tag", "v2.1.0-beta.1")
+        sh(self.repo, "git", "tag", "v2.1.0-beta.2")
+        feed = self.beta_feed()
+        before = Path(feed).read_text()
+        code, _, err = self.run_tool("2.1.0", "--channel", "stable", "--feed", feed, "--no-fetch", "--beta", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("not beta 1", err)
+        self.assertEqual(Path(feed).read_text(), before)
+
+    def test_stable_promotes_the_beta_named_when_it_is_the_newest(self):
+        sh(self.repo, "git", "tag", "v2.1.0-beta.1")
+        feed = self.beta_feed()
+        code, out, err = self.run_tool("2.1.0", "--channel", "stable", "--feed", feed, "--no-fetch", "--beta", "1")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Promoted 2.1.0-beta.1 to Stable 2.1.0", out)
+
+    def test_stable_refuses_a_beta_that_is_not_in_the_feed(self):
+        sh(self.repo, "git", "tag", "v2.1.0-beta.2")
+        feed = self.beta_feed()
+        before = Path(feed).read_text()
+        code, _, err = self.run_tool("2.1.0", "--channel", "stable", "--feed", feed, "--no-fetch")
+        self.assertEqual(code, 1)
+        self.assertIn("is not in the feed", err)
+        self.assertEqual(Path(feed).read_text(), before)
+
+    def test_stable_dry_run_writes_nothing(self):
+        sh(self.repo, "git", "tag", "v2.1.0-beta.1")
+        feed = self.beta_feed()
+        before = Path(feed).read_text()
+        code, out, _ = self.run_tool("2.1.0", "--channel", "stable", "--feed", feed, "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("Would promote 2.1.0-beta.1", out)
+        self.assertEqual(Path(feed).read_text(), before)
 
 
 class LockTest(unittest.TestCase):

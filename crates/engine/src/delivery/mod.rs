@@ -10,8 +10,11 @@ pub mod metrics;
 pub mod model;
 pub mod pull;
 pub mod pull_tree;
+pub mod release_config;
+pub mod revert;
 pub mod shadow;
 pub mod source;
+pub mod sources;
 pub mod store;
 pub mod tier;
 pub mod train;
@@ -38,11 +41,15 @@ mod metrics_tests;
 #[cfg(test)]
 mod pull_tests;
 #[cfg(test)]
+mod revert_tests;
+#[cfg(test)]
 mod runners_tests;
 #[cfg(test)]
 mod shadow_tests;
 #[cfg(test)]
 mod source_tests;
+#[cfg(test)]
+mod sources_tests;
 #[cfg(test)]
 mod store_tests;
 #[cfg(test)]

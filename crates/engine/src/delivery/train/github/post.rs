@@ -35,6 +35,8 @@ pub(super) fn open(api: &Api<'_>, config: &Config) -> Result<Open, HostError> {
                 number,
                 head: head.to_string(),
                 draft: row["draft"].as_bool().unwrap_or(false),
+                branch: text(&row["head"], "ref").to_string(),
+                author: text(&row["user"], "login").to_string(),
             })
         })
         .collect();
