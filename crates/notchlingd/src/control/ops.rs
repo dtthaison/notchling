@@ -188,11 +188,7 @@ impl ActingOps {
             Ok(job) => Ok(json!({"jobId": job})),
             Err(e) => {
                 if matches!(e, ControlError::Untrusted(_)) {
-                    if let Ok(real) = std::fs::canonicalize(&agent.cwd) {
-                        let mut refusals = self.refusals();
-                        refusals.retain(|_, at| at.elapsed() < TRUST_WINDOW);
-                        refusals.insert(real, Instant::now());
-                    }
+                    self.refuse_trust(&agent.cwd);
                 }
                 Err(auth_lost(
                     &self.roots,
@@ -377,6 +373,25 @@ impl ActingOps {
         execute(plan, self.launcher.as_ref(), &pause).map(|report| report.job_id)
     }
 
+    pub(crate) fn refuse_trust(&self, folder: &str) {
+        if let Ok(real) = std::fs::canonicalize(folder) {
+            let mut refusals = self.refusals();
+            refusals.retain(|_, at| at.elapsed() < TRUST_WINDOW);
+            refusals.insert(real, Instant::now());
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn forget_refusals(&self) {
+        self.refusals().clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn refused_at(&self, folder: &str) -> Option<Instant> {
+        let real = std::fs::canonicalize(folder).ok()?;
+        self.refusals().get(&real).copied()
+    }
+
     fn refusals(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<PathBuf, Instant>> {
         self.refused.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -434,11 +449,7 @@ impl ActingOps {
             }
             Err(e) => {
                 if matches!(e, ControlError::Untrusted(_)) {
-                    if let Ok(real) = std::fs::canonicalize(folder) {
-                        let mut refusals = self.refusals();
-                        refusals.retain(|_, at| at.elapsed() < TRUST_WINDOW);
-                        refusals.insert(real, Instant::now());
-                    }
+                    self.refuse_trust(folder);
                 }
                 if caller.client == ClientKind::Node
                     && token.is_none()
@@ -516,7 +527,11 @@ impl ActingOps {
             .refusals()
             .get(&real)
             .is_some_and(|at| at.elapsed() < TRUST_WINDOW);
-        if !fresh {
+        let held = || {
+            self.outbox()
+                .is_some_and(|outbox| outbox.holds_untrusted(&real))
+        };
+        if !fresh && !held() {
             return Err(bad(
                 "only a folder a new session was just refused in (\"Workspace not trusted\") can be trusted",
             ));
@@ -530,7 +545,7 @@ impl ActingOps {
         real.parent().is_none() || real == home
     }
 
-    fn needs_trust(&self, folder: &str, config_dir: Option<&str>) -> bool {
+    pub(crate) fn needs_trust(&self, folder: &str, config_dir: Option<&str>) -> bool {
         let Ok(real) = std::fs::canonicalize(folder) else {
             return false;
         };

@@ -194,6 +194,7 @@ impl Verifier for Script {
 pub(crate) struct Recorder {
     pub runs: Mutex<Vec<Vec<String>>>,
     pub refuses: AtomicBool,
+    pub says: Mutex<String>,
 }
 
 impl Launcher for Recorder {
@@ -204,7 +205,10 @@ impl Launcher for Recorder {
             code: i32::from(refused),
             output: String::new(),
             stderr: match refused {
-                true => "No job to respawn".to_string(),
+                true => match self.says.lock().unwrap().as_str() {
+                    "" => "No job to respawn".to_string(),
+                    said => said.to_string(),
+                },
                 false => String::new(),
             },
         })

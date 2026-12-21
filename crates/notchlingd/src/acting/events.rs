@@ -52,7 +52,7 @@ pub(crate) fn why_of(failure: &Failure) -> FailWhy {
         Failure::NotCleared => FailWhy::NotCleared,
         Failure::NotTaken => FailWhy::NotTaken,
         Failure::NotSent | Failure::Mixed => FailWhy::NotSent,
-        Failure::LoginNeeded | Failure::Wake(_) => FailWhy::Other,
+        Failure::LoginNeeded | Failure::Wake(_) | Failure::Untrusted(_) => FailWhy::Other,
     }
 }
 

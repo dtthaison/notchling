@@ -26,6 +26,10 @@ impl ChatView {
             self.dismiss_session_dialog(cx);
             return;
         }
+        if button == Button::TrustFolder {
+            self.trust_wake_folder(id, cx);
+            return;
+        }
         let Some(session) = self.selected_session().map(|s| s.agent.outbox_key()) else {
             return;
         };
@@ -50,6 +54,31 @@ impl ChatView {
         ) {
             self.tools.forget_outbox(id);
         }
+        self.spawn_send(
+            request,
+            |view, result, _| {
+                if let Err(message) = result {
+                    view.tools.error = Some(message);
+                }
+            },
+            cx,
+        );
+    }
+
+    fn trust_wake_folder(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(agent) = self.selected_session().map(|s| s.agent.clone()) else {
+            return;
+        };
+        let Some(folder) = self
+            .source
+            .outbox_rows(&agent)
+            .into_iter()
+            .find(|row| row.id == id)
+            .and_then(|row| row.folder)
+        else {
+            return;
+        };
+        let request = Request::trust_folder(&folder, agent.config_dir.as_deref());
         self.spawn_send(
             request,
             |view, result, _| {

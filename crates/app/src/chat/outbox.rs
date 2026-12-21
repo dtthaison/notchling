@@ -26,6 +26,7 @@ pub struct OutboxRow {
     pub why: Option<Why>,
     pub boxed: Option<String>,
     pub error: Option<String>,
+    pub folder: Option<String>,
     pub position: usize,
     pub queued_ms: i64,
     pub updated_ms: i64,
@@ -53,6 +54,7 @@ impl OutboxRow {
             why: word(value, "why").and_then(Why::parse),
             boxed: word(value, "box").map(str::to_owned),
             error: word(value, "error").map(str::to_owned),
+            folder: word(value, "folder").map(str::to_owned),
             position: value
                 .get("position")
                 .and_then(Value::as_u64)
@@ -77,6 +79,7 @@ pub enum Status {
     Queued,
     QueuedRetry,
     CantWake(Option<String>),
+    NeedsTrust(String),
     Checking,
     Unreadable,
     LoginNeeded,
@@ -108,6 +111,7 @@ pub enum Button {
     MarkAsSent,
     ClearBoxAndSend,
     ResumeAndSend,
+    TrustFolder,
     ShowTerminal,
     CopyAttach,
     Dismiss,
@@ -122,6 +126,7 @@ impl Button {
             | Button::ShowTerminal
             | Button::CopyAttach
             | Button::Dismiss
+            | Button::TrustFolder
             | Button::Steer => None,
             Button::Remove | Button::TakeBack => Some(Request::outbox_remove(id, session)),
             Button::MarkAsSent => Some(Request::outbox_mark_sent(id, session)),
@@ -162,7 +167,11 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             Status::LoginNeeded,
             vec![Button::ShowTerminal, Button::Edit, Button::Remove],
         ),
-        State::Waiting if row.why == Some(Why::Wake) => (
+        State::Waiting if row.why == Some(Why::Untrusted) && row.folder.is_some() => (
+            Status::NeedsTrust(row.folder.clone().unwrap_or_default()),
+            vec![Button::TrustFolder, Button::Edit, Button::Remove],
+        ),
+        State::Waiting if matches!(row.why, Some(Why::Wake | Why::Untrusted)) => (
             Status::CantWake(row.error.clone()),
             vec![Button::Edit, Button::Remove],
         ),
