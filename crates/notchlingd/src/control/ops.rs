@@ -382,6 +382,11 @@ impl ActingOps {
     }
 
     #[cfg(test)]
+    pub(crate) fn forget_refusals(&self) {
+        self.refusals().clear();
+    }
+
+    #[cfg(test)]
     pub(crate) fn refused_at(&self, folder: &str) -> Option<Instant> {
         let real = std::fs::canonicalize(folder).ok()?;
         self.refusals().get(&real).copied()
@@ -522,7 +527,11 @@ impl ActingOps {
             .refusals()
             .get(&real)
             .is_some_and(|at| at.elapsed() < TRUST_WINDOW);
-        if !fresh {
+        let held = || {
+            self.outbox()
+                .is_some_and(|outbox| outbox.holds_untrusted(&real))
+        };
+        if !fresh && !held() {
             return Err(bad(
                 "only a folder a new session was just refused in (\"Workspace not trusted\") can be trusted",
             ));

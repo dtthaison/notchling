@@ -437,6 +437,15 @@ impl OutboxOps {
         lock(&self.folders).get(id).cloned()
     }
 
+    pub(crate) fn holds_untrusted(&self, real: &std::path::Path) -> bool {
+        let folders = lock(&self.folders).clone();
+        let shown = lock(&self.shown);
+        folders.iter().any(|(id, folder)| {
+            shown.get(id) == Some(&Why::Untrusted)
+                && std::fs::canonicalize(folder).is_ok_and(|held| held == real)
+        })
+    }
+
     pub fn shown(&self, id: &str) -> Option<Why> {
         lock(&self.shown).get(id).copied()
     }

@@ -252,3 +252,64 @@ fn a_removed_or_joined_row_forgets_its_folder() {
         assert_eq!(r.ops.folder("m1"), None, "{why}");
     }
 }
+
+fn held_row(r: &Rig, tag: &str) -> (Folder, String, String, String) {
+    let (keep, cwd, dir) = folder(r, tag);
+    let row = r.send("job-idle", "hi");
+    let mut p = r.postmen.postman(IDLE);
+    p.pass(r.at(T0));
+    assert_eq!(listed(r, &row.id)["why"], "untrusted");
+    r.acting.forget_refusals();
+    (keep, cwd, dir, row.id)
+}
+
+fn refused_screen() -> Options {
+    Options {
+        screen: REFUSED,
+        ..Options::default()
+    }
+}
+
+#[test]
+fn trust_is_accepted_long_after_the_refusal_while_the_row_is_held() {
+    let r = rig_with(refused_screen());
+    let (_keep, cwd, _dir, _id) = held_row(&r, "hour");
+    assert!(
+        !trust_refusal(&r, &cwd).contains(NOT_REFUSED),
+        "the held row's folder can be trusted with no fresh window"
+    );
+    assert_eq!(r.acting.refused_at(&cwd), None, "the check opens no window");
+}
+
+#[test]
+fn trust_is_refused_for_another_folder_while_a_row_is_held() {
+    let r = rig_with(refused_screen());
+    let (_keep, _cwd, _dir, _id) = held_row(&r, "other-folder");
+    let elsewhere = std::env::temp_dir().join(format!("nl-untrusted-else-{}", std::process::id()));
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let said = trust_refusal(&r, elsewhere.to_str().unwrap());
+    let _ = std::fs::remove_dir_all(&elsewhere);
+    assert!(said.contains(NOT_REFUSED), "{said}");
+}
+
+#[test]
+fn trust_is_refused_once_the_held_row_is_removed_joined_or_sent() {
+    for how in ["removed", "joined", "sent"] {
+        let r = rig_with(refused_screen());
+        let (_keep, cwd, dir, id) = held_row(&r, how);
+        match how {
+            "removed" => r.ops.publish_removed(&id, IDLE, "removed"),
+            "joined" => r.ops.publish_joined(&id, IDLE, "m2"),
+            _ => {
+                trust_in(&dir, &cwd);
+                r.show(PROMPT);
+                let mut p = r.postmen.postman(IDLE);
+                p.pass(r.at(T0 + 6_000));
+                assert_eq!(r.row(&id), None, "the reply went in");
+                r.acting.forget_refusals();
+            }
+        }
+        let said = trust_refusal(&r, &cwd);
+        assert!(said.contains(NOT_REFUSED), "{how}: {said}");
+    }
+}
