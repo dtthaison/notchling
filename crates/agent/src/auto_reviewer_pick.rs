@@ -36,6 +36,7 @@ impl Pick {
 pub struct Resolved {
     pub endpoint: Option<String>,
     pub model: String,
+    pub unreached: Option<String>,
 }
 
 pub fn role_pick(socket: &Path) -> Option<AgentPick> {
@@ -43,11 +44,29 @@ pub fn role_pick(socket: &Path) -> Option<AgentPick> {
     agent_roles::for_role(Some(&file), ROLE)
 }
 
-pub fn resolve(flags: &Choice, pick: &Pick, role: Option<AgentPick>) -> Result<Resolved, String> {
+pub fn pool_read_model(socket: &Path) -> Option<String> {
+    use notchling_engine::catalog::Tool;
+    use notchling_engine::cost_profile::{Profile, Role};
+    let file = socket.parent()?.join("settings.json");
+    let profile = Profile::load(&file);
+    [Tool::Antigravity, Tool::Codex, Tool::Claude]
+        .into_iter()
+        .filter(|tool| profile.is_on(*tool))
+        .find_map(|tool| profile.cell(Role::Read, tool).and_then(|cell| cell.model))
+}
+
+pub fn resolve(
+    flags: &Choice,
+    pick: &Pick,
+    role: Option<AgentPick>,
+    pool: Option<&str>,
+    session_model: &str,
+) -> Result<Resolved, String> {
     if let Some(model) = &flags.model {
         return Ok(Resolved {
             endpoint: flags.endpoint.clone(),
             model: model.clone(),
+            unreached: None,
         });
     }
     let endpoint = flags
@@ -58,12 +77,24 @@ pub fn resolve(flags: &Choice, pick: &Pick, role: Option<AgentPick>) -> Result<R
         (Pick::Model(model), _) => Ok(Resolved {
             endpoint,
             model: model.clone(),
+            unreached: None,
         }),
         (Pick::Read, Some(role)) => Ok(Resolved {
             endpoint,
             model: role.model,
+            unreached: None,
         }),
-        (Pick::Read, None) => Err(NOTHING.to_string()),
+        (Pick::Read, None) => {
+            let own = session_model.trim();
+            if own.is_empty() {
+                return Err(NOTHING.to_string());
+            }
+            Ok(Resolved {
+                endpoint: flags.endpoint.clone(),
+                model: own.to_string(),
+                unreached: pool.map(str::to_string),
+            })
+        }
     }
 }
 

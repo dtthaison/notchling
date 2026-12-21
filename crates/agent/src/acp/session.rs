@@ -188,8 +188,9 @@ pub(super) fn prepare(
         return Err(FULL_REQUIRES_SANDBOX.to_string());
     }
     let provider = Arc::new(cli::open(&a, deps, location)?);
-    let reviewer = crate::auto_reviewer::for_run(&a, home, deps, location, provider.clone())
-        .map_err(|m| format!("The reviewer: {m}"))?;
+    let reviewer =
+        crate::auto_reviewer::for_run(&a, home, deps, location, provider.clone(), &model)
+            .map_err(|m| format!("The reviewer: {m}"))?;
     let masker = Masker::of(&provider.endpoint().secrets());
     let prompter = asker(&id, &masker);
     let trusted = a.trust || crate::trust::is_trusted(home, &cwd);

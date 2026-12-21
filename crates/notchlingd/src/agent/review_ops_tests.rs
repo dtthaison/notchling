@@ -1,5 +1,6 @@
 use super::*;
 use crate::consent_testkit::agent_caller;
+use notchling_events::field::FieldValue;
 use notchling_events::{Emit, MemorySink};
 use notchling_local_api::{bind_identity, AgentIdentity};
 use std::sync::Arc;
@@ -40,8 +41,23 @@ fn a_reviewer_decision_becomes_an_audit_event() {
     assert_eq!(reply["recorded"], true);
     assert_eq!(sink.names(), vec!["agent.auto_reviewed"]);
     let event = &sink.events()[0];
-    assert_eq!(event.fields.names().len(), 5);
+    assert_eq!(event.fields.names().len(), 6);
     assert!(event.fields.get("model").is_some());
+    assert_eq!(event.fields.get("unreached"), Some(&FieldValue::Null));
+}
+
+#[test]
+fn a_fallback_review_names_the_model_the_read_role_wanted() {
+    let (review, sink) = rig();
+    record(
+        &review,
+        json!({"session": "notchling:s1", "tool": "Bash", "verdict": "ask",
+            "model": "session-model", "unreached": "claude-sonnet-5-5"}),
+    )
+    .unwrap();
+    let event = &sink.events()[0];
+    assert_ne!(event.fields.get("unreached"), Some(&FieldValue::Null));
+    assert!(event.fields.get("unreached").is_some());
 }
 
 #[test]
