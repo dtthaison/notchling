@@ -1,0 +1,42 @@
+[
+  {
+    "id": "rust.cargo-deny",
+    "stack": "rust",
+    "item": "dependency-policy",
+    "size": "S",
+    "accept": [
+      "cargo deny check passes",
+      "CI runs cargo deny check"
+    ]
+  },
+  {
+    "id": "rust.proptest-for-parsers",
+    "stack": "rust",
+    "item": "property",
+    "size": "M",
+    "accept": [
+      "the new property tests pass",
+      "each test has a case count small enough for the fast set"
+    ]
+  },
+  {
+    "id": "rust.insta-golden",
+    "stack": "rust",
+    "item": "golden",
+    "size": "M",
+    "accept": [
+      "cargo test passes with the snapshots committed",
+      "no pending .snap.new files"
+    ]
+  },
+  {
+    "id": "rust.cargo-mutants-nightly",
+    "stack": "rust",
+    "item": "mutation",
+    "size": "M",
+    "accept": [
+      "mutants.toml is committed",
+      "the nightly step is outside the fast set"
+    ]
+  }
+]

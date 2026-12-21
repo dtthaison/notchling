@@ -1,5 +1,5 @@
 use notchling_engine::checks::files::MemFiles;
-use notchling_engine::checks::{scan, NoSpawn};
+use notchling_engine::checks::model::Scorecard;
 
 use super::model::{ChecksModel, Load};
 use super::sets::{parse, SetsModel};
@@ -30,8 +30,10 @@ pub fn files() -> MemFiles {
 }
 
 pub fn model() -> ChecksModel {
-    let mut card = scan("/Users/me/src/app", &files(), &NoSpawn);
-    card.scanned_at = Some("2026-12-09T09:00:00Z".to_owned());
+    let Ok(card) = serde_json::from_str::<Scorecard>(include_str!("fixtures/scorecard.json"))
+    else {
+        return ChecksModel::default();
+    };
     let mut model = ChecksModel {
         chosen: Some(card.project.clone()),
         cards: vec![card],
@@ -43,14 +45,8 @@ pub fn model() -> ChecksModel {
         {"project": "/Users/me/src/app", "fingerprint": "clippy:needless_borrow", "count": 5, "threshold": 3, "sessions": 4, "state": "proposed"},
         {"project": "/Users/me/src/app", "fingerprint": "cargo-test:parse::tests::bom", "count": 2, "threshold": 3, "sessions": 1, "state": "seen"}
     ]}));
-    let jobs: Vec<Value> = model
-        .card()
-        .map(notchling_engine::checks::upgrades::fitting)
-        .unwrap_or_default()
-        .into_iter()
-        .take(4)
-        .map(notchling_engine::checks::upgrades::job_json)
-        .collect();
+    let jobs: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/upgrade-jobs.json")).unwrap_or_default();
     let first = jobs
         .first()
         .and_then(|j| j.get("id").cloned())

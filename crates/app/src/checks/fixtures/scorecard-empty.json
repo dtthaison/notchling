@@ -1,0 +1,261 @@
+{
+  "project": "x",
+  "detectorVersion": 1,
+  "stacks": [],
+  "packages": [],
+  "layers": [
+    {
+      "id": "L1-shape",
+      "state": "none",
+      "items": [
+        {
+          "item": "build-entry",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "agent-index",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-map",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "file-size-limit",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L2-static",
+      "state": "optional",
+      "items": [
+        {
+          "item": "format",
+          "core": true,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "lint",
+          "core": true,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "types",
+          "core": true,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "strict-concurrency",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "import-boundaries",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "dead-code",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "dependency-policy",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L3-tests",
+      "state": "optional",
+      "items": [
+        {
+          "item": "unit",
+          "core": true,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "integration",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "golden",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "property",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "fuzz",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "mutation",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "race",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "contract",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "walkthroughs",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L4-formal",
+      "state": "optional",
+      "items": [
+        {
+          "item": "formal",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L5-runtime",
+      "state": "optional",
+      "items": [
+        {
+          "item": "assertions",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "tracing",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "record-replay",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-flags",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L6-loop",
+      "state": "none",
+      "items": [
+        {
+          "item": "ci-gate",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "lockfile",
+          "core": true,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "hermetic",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "toolchain-pin",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "fast-loop",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L7-judgment",
+      "state": "none",
+      "items": [
+        {
+          "item": "rules",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "skills",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "review",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "rules-evaluated",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "good": 0,
+    "partial": 0,
+    "of": 7
+  },
+  "gateReady": false,
+  "filesCut": false
+}
