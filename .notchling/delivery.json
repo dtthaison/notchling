@@ -39,5 +39,13 @@
     "goldenSample": "crates/engine/tests/goldens/sample.json",
     "paths": [".notchling/delivery.json", ".github/workflows/ci.yml", "tools/guard/lint.py", "crates/notchlingd/src/delivery/gate.rs", "crates/engine/src/delivery/tier.rs"],
     "testSample": "crates/engine/src/sample_tests.rs"
-  }
+  },
+  "release": {
+    "bundles": { "m1": "/Users/sondoan/notchling-beta" },
+    "checkouts": { "m1": "/Users/sondoan/go/src/pp/notchling" },
+    "python": "/opt/homebrew/bin/python3",
+    "repo": "/Users/sondoan/go/src/pp/notchling",
+    "smokeMachine": "m1"
+  },
+  "releaseFeed": "https://github.com/dtthaison/notchling/releases/download/appcast/appcast.xml"
 }
