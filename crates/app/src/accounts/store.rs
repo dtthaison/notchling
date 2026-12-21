@@ -448,6 +448,10 @@ impl Accounts {
         Ok(())
     }
 
+    pub fn login_claude(&self, switches: &Switches, id: &str) -> Result<(), String> {
+        self.send(switches, &Call::accounts_login(id)).map(|_| ())
+    }
+
     pub fn remove_claude(&self, switches: &Switches, id: &str) -> Result<(), String> {
         let v = self.send(switches, &Call::accounts_remove(id))?;
         self.update(|s| s.claude = parse_claude_list(&v));

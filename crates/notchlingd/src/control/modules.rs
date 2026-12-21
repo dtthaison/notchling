@@ -4,6 +4,9 @@ pub(crate) mod control_agent_remove_tests;
 #[cfg(test)]
 #[path = "first_message_tests.rs"]
 pub(crate) mod control_first_message_tests;
+#[cfg(test)]
+#[path = "login_tests.rs"]
+pub(crate) mod control_login_tests;
 #[path = "ops.rs"]
 pub mod control_ops;
 #[cfg(test)]

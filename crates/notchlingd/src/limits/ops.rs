@@ -79,7 +79,10 @@ impl Slot {
 
     fn check(&mut self, now: f64) {
         match self {
-            Slot::Claude { watcher, .. } => watcher.check(now),
+            Slot::Claude { source, watcher } => {
+                source.recheck_logins();
+                watcher.check(now);
+            }
             Slot::Provider { watcher, .. } => watcher.check(now),
         }
     }

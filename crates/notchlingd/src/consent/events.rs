@@ -55,6 +55,7 @@ fn account_parts(
         Some("lane_remove") => Some(ConsentAction::LaneRemove),
         Some("lane_switch") => Some(ConsentAction::LaneSwitch),
         Some("lane_restart_service") => Some(ConsentAction::LaneRestartService),
+        Some("login") => Some(ConsentAction::AccountLogin),
         _ => None,
     };
     (account, lane, action)

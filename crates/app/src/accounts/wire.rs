@@ -49,6 +49,10 @@ impl Call {
         Call::new(ops::ACCOUNTS_ADD_FINISH, args)
     }
 
+    pub fn accounts_login(id: &str) -> Call {
+        Call::new(ops::ACCOUNTS_LOGIN, json!({ "account": id }))
+    }
+
     pub fn accounts_remove(id: &str) -> Call {
         Call::new(ops::ACCOUNTS_REMOVE, json!({ "id": id }))
     }

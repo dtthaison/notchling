@@ -385,67 +385,83 @@ pub mod words {
             crate::format(Text(37848, 67), &[Arg::Num(n.into())])
         }
 
-        pub const NO_MATCH: Text = Text(37848, 68);
+        pub const LOG_IN: Text = Text(37848, 68);
+
+        pub fn log_in() -> &'static str {
+            LOG_IN.get()
+        }
+
+        pub const NO_MATCH: Text = Text(37848, 69);
 
         pub fn no_match() -> &'static str {
             NO_MATCH.get()
         }
 
-        pub const OPEN_SESSION: Text = Text(37848, 69);
+        pub const OPEN_SESSION: Text = Text(37848, 70);
 
         pub fn open_session() -> &'static str {
             OPEN_SESSION.get()
         }
 
-        pub const RENEW_FAILED: Text = Text(37848, 70);
+        pub fn paused_where_lane(lane: &str) -> String {
+            crate::format(Text(37848, 71), &[Arg::Str(lane)])
+        }
+
+        pub const PAUSED_WHERE_MAIN: Text = Text(37848, 72);
+
+        pub fn paused_where_main() -> &'static str {
+            PAUSED_WHERE_MAIN.get()
+        }
+
+        pub const RENEW_FAILED: Text = Text(37848, 73);
 
         pub fn renew_failed() -> &'static str {
             RENEW_FAILED.get()
         }
 
-        pub const RENEWING: Text = Text(37848, 71);
+        pub const RENEWING: Text = Text(37848, 74);
 
         pub fn renewing() -> &'static str {
             RENEWING.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 72);
+        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 75);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
         }
 
-        pub const SIGN_IN_AGAIN: Text = Text(37848, 73);
+        pub const SIGN_IN_AGAIN: Text = Text(37848, 76);
 
         pub fn sign_in_again() -> &'static str {
             SIGN_IN_AGAIN.get()
         }
 
-        pub const STATS_PAUSED: Text = Text(37848, 74);
+        pub const STATS_PAUSED: Text = Text(37848, 77);
 
         pub fn stats_paused() -> &'static str {
             STATS_PAUSED.get()
         }
 
         pub fn stats_paused_days(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 75), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 78), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_hours(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 76), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 79), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_minutes(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 77), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 80), &[Arg::Num(n.into())])
         }
 
-        pub const SWITCH: Text = Text(37848, 78);
+        pub const SWITCH: Text = Text(37848, 81);
 
         pub fn switch() -> &'static str {
             SWITCH.get()
         }
 
-        pub const TITLE: Text = Text(37848, 79);
+        pub const TITLE: Text = Text(37848, 82);
 
         pub fn title() -> &'static str {
             TITLE.get()
@@ -524,8 +540,11 @@ pub(super) const MODULE: Module = Module {
         "accounts-limit-read-days",
         "accounts-limit-read-hours",
         "accounts-limit-read-minutes",
+        "accounts-log-in",
         "accounts-no-match",
         "accounts-open-session",
+        "accounts-paused-where-lane",
+        "accounts-paused-where-main",
         "accounts-renew-failed",
         "accounts-renewing",
         "accounts-search-placeholder",
@@ -607,8 +626,11 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" d ago")]),
             Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" h ago")]),
             Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" min ago")]),
+            Body::Plain("Log In"),
             Body::Plain("No accounts match."),
             Body::Plain("Open Session"),
+            Body::Parts(&[Part::Lit("Sign in again in the "), Part::Str(0), Part::Lit(" lane")]),
+            Body::Plain("Sign in again in the main login"),
             Body::Plain("Claude Code couldn't renew this login. Use Add to sign in again."),
             Body::Plain("Renewing login…"),
             Body::Plain("Search accounts"),

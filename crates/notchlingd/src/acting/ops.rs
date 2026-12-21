@@ -36,7 +36,7 @@ pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 
 pub const STOPPING_FOR: Duration = Duration::from_secs(20);
 
-pub const ACTING_OPS: [&str; 17] = [
+pub const ACTING_OPS: [&str; 18] = [
     ops::SESSION_REPLY,
     ops::SESSION_ANSWER,
     ops::SESSION_PERMISSION,
@@ -54,9 +54,10 @@ pub const ACTING_OPS: [&str; 17] = [
     ops::SESSION_DIALOG_DISMISS,
     ops::AGENT_PERMISSION,
     ops::LANES_RESTART_SERVICE,
+    ops::ACCOUNTS_LOGIN,
 ];
 
-pub const CONTROL_OPS: [&str; 7] = [
+pub const CONTROL_OPS: [&str; 8] = [
     ops::SESSION_STOP,
     ops::SESSION_REMOVE,
     ops::SESSION_NEW,
@@ -64,6 +65,7 @@ pub const CONTROL_OPS: [&str; 7] = [
     ops::SESSION_MOVE,
     ops::SESSION_COMMAND,
     ops::LANES_RESTART_SERVICE,
+    ops::ACCOUNTS_LOGIN,
 ];
 
 pub const TOPICS: [&str; 2] = [topics::PROMPTS, topics::SETTINGS];
@@ -142,6 +144,8 @@ impl Launcher for NoLaunch {
 
 pub(crate) type StatusRead = Arc<dyn Fn(&Roots, &str) -> Option<String> + Send + Sync>;
 
+pub type Holds = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 pub struct ActingOps {
     pub(crate) acting: Arc<Acting>,
     pub(crate) prompts: PromptStore,
@@ -166,6 +170,7 @@ pub struct ActingOps {
     chrome: OnceLock<Arc<crate::chrome_ops::ChromeOps>>,
     reload: OnceLock<Arc<crate::reload_ops::ReloadOps>>,
     pub(crate) login: OnceLock<Arc<dyn crate::cluster_logins::LoginEnv>>,
+    main_holds: OnceLock<Holds>,
     pub(crate) agent_data: Option<PathBuf>,
     screen_file: Option<PathBuf>,
     pub(crate) agent_home: Option<(PathBuf, PathBuf)>,
@@ -207,6 +212,7 @@ impl ActingOps {
             chrome: OnceLock::new(),
             reload: OnceLock::new(),
             login: OnceLock::new(),
+            main_holds: OnceLock::new(),
             agent_data: None,
             screen_file: None,
             agent_home: None,
@@ -311,6 +317,14 @@ impl ActingOps {
 
     pub(crate) fn outbox(&self) -> Option<&Arc<OutboxOps>> {
         self.outbox.get()
+    }
+
+    pub fn attach_main_holds(&self, holds: Holds) {
+        let _ = self.main_holds.set(holds);
+    }
+
+    pub(crate) fn main_holds(&self, account: &str) -> bool {
+        self.main_holds.get().is_some_and(|holds| holds(account))
     }
 
     pub fn attach_login(&self, login: Arc<dyn crate::cluster_logins::LoginEnv>) {
