@@ -1,4 +1,4 @@
-use super::{budgets, build, now_ms, procs};
+use super::{budgets, build, now_ms, perf, procs};
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::Value;
@@ -36,7 +36,7 @@ impl DiagnosticsOps {
 impl OpGroup for DiagnosticsOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::DIAGNOSTICS_REPORT => Some(OpSpec::AGENT_READ),
+            ops::DIAGNOSTICS_REPORT | ops::PERF_CHECK => Some(OpSpec::AGENT_READ),
             _ => None,
         }
     }
@@ -44,6 +44,7 @@ impl OpGroup for DiagnosticsOps {
     fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::DIAGNOSTICS_REPORT => self.report(args),
+            ops::PERF_CHECK => perf::check(&self.data_dir, now_ms(), args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
     }

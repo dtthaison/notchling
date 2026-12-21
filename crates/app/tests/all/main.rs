@@ -7,6 +7,7 @@ mod daemon_rows;
 mod git_models;
 mod job_fan;
 mod job_fan_stale;
+mod perf_soak;
 mod phone_bridge_replies;
 mod question_multiselect_text;
 mod render;

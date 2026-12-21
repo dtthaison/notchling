@@ -11,6 +11,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling providers [--json]` | none | none | 0 1 2 |
 | `notchling whats-new [<version>] [--all] [--json]` | none | none | 0 1 2 |
 | `notchling diagnostics [--check] [--budgets <file>] [--json] [--socket <path>]` | `diagnostics.report` (agent) | none | 0 1 2 3 4 |
+| `notchling perf check [--results <file>] [--budgets <file>] [--json] [--socket <path>]` | `perf.check` (agent) | none | 0 1 2 3 4 |
 | `notchling disk status [--json] [--socket <path>]` | `disk.status` (agent) | none | 0 1 2 3 4 |
 | `notchling disk clean [--dry-run] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--json] [--socket <path>]` | `disk.clean` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling pages [words] [--json] [--socket <path>]` | `pages.list` (agent) | none | 0 1 2 3 4 |

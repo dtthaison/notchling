@@ -63,30 +63,58 @@ pub mod words {
             CHECK_WHY_NO_APP.get()
         }
 
-        pub const CHECK_WHY_UNREAD: Text = Text(51995, 12);
+        pub const CHECK_WHY_NOT_RUN: Text = Text(51995, 12);
+
+        pub fn check_why_not_run() -> &'static str {
+            CHECK_WHY_NOT_RUN.get()
+        }
+
+        pub const CHECK_WHY_UNREAD: Text = Text(51995, 13);
 
         pub fn check_why_unread() -> &'static str {
             CHECK_WHY_UNREAD.get()
         }
 
         pub fn daemon(memory: &str, cpu: &str) -> String {
-            crate::format(Text(51995, 13), &[Arg::Str(memory), Arg::Str(cpu)])
+            crate::format(Text(51995, 14), &[Arg::Str(memory), Arg::Str(cpu)])
         }
 
-        pub const DAEMON_UNKNOWN: Text = Text(51995, 14);
+        pub const DAEMON_UNKNOWN: Text = Text(51995, 15);
 
         pub fn daemon_unknown() -> &'static str {
             DAEMON_UNKNOWN.get()
         }
 
         pub fn helper(name: &str, memory: &str) -> String {
-            crate::format(Text(51995, 15), &[Arg::Str(name), Arg::Str(memory)])
+            crate::format(Text(51995, 16), &[Arg::Str(name), Arg::Str(memory)])
         }
 
-        pub const HELPERS_NONE: Text = Text(51995, 16);
+        pub const HELPERS_NONE: Text = Text(51995, 17);
 
         pub fn helpers_none() -> &'static str {
             HELPERS_NONE.get()
+        }
+
+        pub fn perf_bad(why: &str) -> String {
+            crate::format(Text(51995, 18), &[Arg::Str(why)])
+        }
+
+        pub const PERF_GROWING: Text = Text(51995, 19);
+
+        pub fn perf_growing() -> &'static str {
+            PERF_GROWING.get()
+        }
+
+        pub const PERF_LEVELED: Text = Text(51995, 20);
+
+        pub fn perf_leveled() -> &'static str {
+            PERF_LEVELED.get()
+        }
+
+        pub const PERF_NONE: Text = Text(51995, 21);
+
+        pub fn perf_none() -> &'static str {
+            PERF_NONE.get()
         }
     }
 }
@@ -106,11 +134,16 @@ pub(super) const MODULE: Module = Module {
         "diagnostics-check-why-age",
         "diagnostics-check-why-bench",
         "diagnostics-check-why-no-app",
+        "diagnostics-check-why-not-run",
         "diagnostics-check-why-unread",
         "diagnostics-daemon",
         "diagnostics-daemon-unknown",
         "diagnostics-helper",
         "diagnostics-helpers-none",
+        "diagnostics-perf-bad",
+        "diagnostics-perf-growing",
+        "diagnostics-perf-leveled",
+        "diagnostics-perf-none",
     ],
     tables: &[
         Table::Full(&[
@@ -126,11 +159,16 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("the other app memory budget applies at this age"),
             Body::Plain("measured by the benchmark"),
             Body::Plain("the app is not running"),
+            Body::Plain("no run has measured it yet"),
             Body::Plain("could not be read here"),
             Body::Parts(&[Part::Lit("Daemon: "), Part::Str(0), Part::Lit(" MB in use, "), Part::Str(1), Part::Lit("% CPU since it started")]),
             Body::Plain("Daemon: its memory can't be read on this system"),
             Body::Parts(&[Part::Lit("Helper "), Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" MB")]),
             Body::Plain("No helper programs are running"),
+            Body::Parts(&[Part::Lit("The results can't be used: "), Part::Str(0)]),
+            Body::Plain("Soak: memory kept growing."),
+            Body::Plain("Soak: memory levels off."),
+            Body::Plain("No perf results yet: run tools/perf/soak.sh to measure idle, soak and cold start."),
         ]),
     ],
 };
