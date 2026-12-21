@@ -316,6 +316,19 @@ fn home_of(plan: &RunPlan, env: &dyn Fn(&str) -> Option<String>) -> Option<PathB
     std::fs::canonicalize(home).ok()
 }
 
+fn quoted_or_bare(value: &str) -> Option<String> {
+    let value = value.trim();
+    let name = match value.find(['"', '\'']) {
+        Some(open) => {
+            let quote = value[open..].chars().next()?;
+            let rest = &value[open + 1..];
+            &rest[..rest.find(quote)?]
+        }
+        None => value.split(['#', ' ', '\t']).next()?,
+    };
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 fn toolchain_name(env: &dyn Fn(&str) -> Option<String>, project: &Path) -> Option<String> {
     if let Some(name) = env("RUSTUP_TOOLCHAIN").filter(|n| !n.is_empty()) {
         return Some(name);
@@ -323,8 +336,10 @@ fn toolchain_name(env: &dyn Fn(&str) -> Option<String>, project: &Path) -> Optio
     if let Ok(text) = std::fs::read_to_string(project.join("rust-toolchain.toml")) {
         return text.lines().find_map(|line| {
             let (key, value) = line.split_once('=')?;
-            let name = value.trim().trim_matches(|c| c == '"' || c == '\'');
-            (key.trim() == "channel" && !name.is_empty()).then(|| name.to_string())
+            if key.trim() != "channel" {
+                return None;
+            }
+            quoted_or_bare(value)
         });
     }
     let plain = std::fs::read_to_string(project.join("rust-toolchain")).ok()?;
@@ -332,20 +347,28 @@ fn toolchain_name(env: &dyn Fn(&str) -> Option<String>, project: &Path) -> Optio
     (!name.is_empty() && !name.contains('=')).then(|| name.to_string())
 }
 
+fn host_triple() -> Option<String> {
+    let arch = match std::env::consts::ARCH {
+        arch @ ("aarch64" | "x86_64") => arch,
+        _ => return None,
+    };
+    let rest = match std::env::consts::OS {
+        "macos" => "apple-darwin",
+        "linux" => "unknown-linux-gnu",
+        "windows" => "pc-windows-msvc",
+        _ => return None,
+    };
+    Some(format!("{arch}-{rest}"))
+}
+
 fn toolchain_bin(rustup_home: &Path, name: &str) -> Option<PathBuf> {
-    let prefix = format!("{name}-");
-    let mut found: Vec<PathBuf> = std::fs::read_dir(rustup_home.join("toolchains"))
-        .ok()?
-        .filter_map(Result::ok)
-        .filter(|e| {
-            let dir = e.file_name().to_string_lossy().into_owned();
-            dir == name || dir.starts_with(&prefix)
-        })
-        .map(|e| e.path().join("bin"))
-        .filter(|p| p.is_dir())
-        .collect();
-    found.sort();
-    found.into_iter().next()
+    let toolchains = rustup_home.join("toolchains");
+    let with_host = host_triple().map(|host| format!("{name}-{host}"));
+    [with_host, Some(name.to_string())]
+        .into_iter()
+        .flatten()
+        .map(|dir| toolchains.join(dir).join("bin"))
+        .find(|bin| bin.is_dir())
 }
 
 fn absolute_env(env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<PathBuf> {
@@ -640,12 +663,17 @@ pub fn run_step_until(
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
+            let verdict = if plan.sandbox {
+                Verdict::Error
+            } else {
+                Verdict::Fail
+            };
             return done(
-                Verdict::Error,
+                verdict,
                 None,
                 notchling_locale::inbox::checks_gate_spawn_failed(&e.to_string()),
                 false,
-            )
+            );
         }
     };
     let pid = child.id();

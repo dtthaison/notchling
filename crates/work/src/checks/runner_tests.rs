@@ -194,7 +194,7 @@ fn a_step_that_cannot_start_leaves_no_log_for_the_next_run() {
     std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
     let s = set(&[("x", &["./broken.sh"], None)], 5, false);
     let first = run_step(&s, 0, &plan, &[], Duration::from_secs(5), &path_only);
-    assert_eq!(first.verdict, Verdict::Error);
+    assert_eq!(first.verdict, Verdict::Fail);
     assert!(
         first.output.starts_with("couldn't run: "),
         "{}",

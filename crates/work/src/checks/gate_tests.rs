@@ -522,6 +522,19 @@ fn a_step_that_timed_out_blocks_even_beside_one_that_was_never_started() {
 }
 
 #[test]
+fn busy_stops_in_a_row_never_use_up_the_retries() {
+    let mut book = GateBook::default();
+    for _ in 0..5 {
+        assert_eq!(book.busy("s"), Outcome::Pass(PassReason::MachineBusy));
+    }
+    assert_eq!(book.chain("s").map(|c| c.attempts), Some(0));
+    assert!(matches!(
+        book.record("s", &failed("x"), 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+}
+
+#[test]
 fn any_other_error_blocks() {
     let mut book = GateBook::default();
     let refused = run(

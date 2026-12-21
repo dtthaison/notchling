@@ -373,6 +373,13 @@ impl GateBook {
         self.entry(session).tree = Some(tree.to_string());
     }
 
+    pub fn busy(&mut self, session: &str) -> Outcome {
+        let chain = self.entry(session);
+        chain.tree = None;
+        chain.fresh = false;
+        Outcome::Pass(PassReason::MachineBusy)
+    }
+
     pub fn record(&mut self, session: &str, result: &RunResult, max: u32) -> Outcome {
         let chain = self.entry(session);
         if result.verdict == Verdict::Pass || result.verdict == Verdict::Skipped {

@@ -374,11 +374,12 @@ impl ChecksOps {
                     }
                     self.warm_seen(project, tree.as_deref());
                     let mut book = self.book();
-                    let mut outcome = book.record(session, &result, max);
+                    let outcome = if busy {
+                        book.busy(session)
+                    } else {
+                        book.record(session, &result, max)
+                    };
                     drop(book);
-                    if busy && matches!(outcome, Outcome::Block { .. }) {
-                        outcome = Outcome::Pass(PassReason::MachineBusy);
-                    }
                     self.feed_gate(project, session, &result);
                     self.measure(
                         project,

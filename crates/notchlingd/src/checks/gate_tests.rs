@@ -599,7 +599,7 @@ fn a_step_that_times_out_on_a_busy_machine_is_skipped_not_blocked() {
             &json!({"session": "s1"}),
         )
         .unwrap();
-    assert_eq!(status["chain"]["attempts"], 1, "{status}");
+    assert_eq!(status["chain"]["attempts"], 0, "{status}");
 }
 
 #[cfg(target_os = "macos")]

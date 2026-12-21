@@ -344,6 +344,10 @@ fn a_program_missing_from_the_path_is_one_that_could_not_run() {
     assert!(done.output.contains("nl-no-such-tool-567"), "{done:?}");
 }
 
+fn named(channel: &str) -> String {
+    format!("{channel}-{}", host_triple().unwrap())
+}
+
 fn toolchain(dir: &Path, rustup: &str, name: &str) -> PathBuf {
     let bin = dir.join(rustup).join("toolchains").join(name).join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -362,8 +366,8 @@ fn env_with(vars: Vec<(&'static str, String)>) -> impl Fn(&str) -> Option<String
 fn the_toolchain_comes_from_the_environment_then_the_project_file() {
     let dir = temp("toolchain");
     let home = dir.join("home");
-    let first = toolchain(&dir, "home/.rustup", "1.80.0-aarch64-apple-darwin");
-    let pinned = toolchain(&dir, "home/.rustup", "1.99.1-aarch64-apple-darwin");
+    let first = toolchain(&dir, "home/.rustup", &named("1.80.0"));
+    let pinned = toolchain(&dir, "home/.rustup", &named("1.99.1"));
     let project = dir.join("project");
     std::fs::write(
         project.join("rust-toolchain.toml"),
@@ -387,7 +391,7 @@ fn the_toolchain_comes_from_the_environment_then_the_project_file() {
 fn no_toolchain_folder_is_added_when_none_is_named_or_the_named_one_is_absent() {
     let dir = temp("toolchain-none");
     let home = dir.join("home");
-    let other = toolchain(&dir, "home/.rustup", "1.80.0-aarch64-apple-darwin");
+    let other = toolchain(&dir, "home/.rustup", &named("1.80.0"));
     let project = dir.join("project");
     let env = env_with(vec![("PATH", "/usr/bin:/bin".to_string())]);
     let path = tool_path(&env, Some(&home), &project);
@@ -403,11 +407,96 @@ fn no_toolchain_folder_is_added_when_none_is_named_or_the_named_one_is_absent() 
 }
 
 #[test]
+fn the_toolchain_folder_is_picked_by_exact_name_never_by_prefix() {
+    let dir = temp("toolchain-exact");
+    let home = dir.join("home");
+    let project = dir.join("project");
+    let dated = toolchain(
+        &dir,
+        "home/.rustup",
+        "nightly-2025-01-01-aarch64-apple-darwin",
+    );
+    let other_host = toolchain(&dir, "home/.rustup", "nightly-riscv64gc-unknown-linux-gnu");
+    let env = env_with(vec![("PATH", "/usr/bin:/bin".to_string())]);
+    std::fs::write(
+        project.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"nightly\"\n",
+    )
+    .unwrap();
+    let path = tool_path(&env, Some(&home), &project);
+    assert!(!path.contains(&dated.display().to_string()), "{path}");
+    assert!(!path.contains(&other_host.display().to_string()), "{path}");
+    let right = toolchain(&dir, "home/.rustup", &named("nightly"));
+    let path = tool_path(&env, Some(&home), &project);
+    assert!(path.contains(&right.display().to_string()), "{path}");
+    let exact = toolchain(&dir, "home/.rustup", "custom");
+    let chosen = env_with(vec![
+        ("PATH", "/usr/bin:/bin".to_string()),
+        ("RUSTUP_TOOLCHAIN", "custom".to_string()),
+    ]);
+    let path = tool_path(&chosen, Some(&home), &project);
+    assert!(path.contains(&exact.display().to_string()), "{path}");
+}
+
+#[test]
+fn the_channel_is_what_sits_between_the_first_pair_of_quotes() {
+    let dir = temp("toolchain-quotes");
+    let home = dir.join("home");
+    let project = dir.join("project");
+    let pinned = toolchain(&dir, "home/.rustup", &named("1.99.1"));
+    let env = env_with(vec![("PATH", "/usr/bin:/bin".to_string())]);
+    for line in [
+        "channel = \"1.99.1\"  # pin",
+        "channel = '1.99.1' # pin",
+        "channel=\"1.99.1\"",
+        "channel = 1.99.1 # pin",
+    ] {
+        std::fs::write(
+            project.join("rust-toolchain.toml"),
+            format!("[toolchain]\n{line}\n"),
+        )
+        .unwrap();
+        let path = tool_path(&env, Some(&home), &project);
+        assert!(
+            path.contains(&pinned.display().to_string()),
+            "{line}: {path}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_script_that_fails_to_start_is_a_failure_sandboxed_or_not() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp("bad-script");
+    let project = dir.join("project");
+    let broken = project.join("broken.sh");
+    std::fs::write(&broken, "#!/no/such/interpreter-nl\n").unwrap();
+    std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let s = set("fast", &["PATH"], &[("x", &["./broken.sh"])]);
+    let env = env_of(&dir, &[]);
+    for sandbox in [false, true] {
+        if sandbox && !sandbox_available() {
+            continue;
+        }
+        let done = run_step(
+            &s,
+            0,
+            &plan(&dir, sandbox),
+            &[],
+            Duration::from_secs(10),
+            &env,
+        );
+        assert_eq!(done.verdict, Verdict::Fail, "sandbox {sandbox}: {done:?}");
+    }
+}
+
+#[test]
 fn rustup_home_and_cargo_home_are_honoured() {
     let dir = temp("toolchain-homes");
     let home = dir.join("home");
-    let elsewhere = toolchain(&dir, "elsewhere/rustup", "1.99.1-aarch64-apple-darwin");
-    let home_one = toolchain(&dir, "home/.rustup", "1.99.1-aarch64-apple-darwin");
+    let elsewhere = toolchain(&dir, "elsewhere/rustup", &named("1.99.1"));
+    let home_one = toolchain(&dir, "home/.rustup", &named("1.99.1"));
     let project = dir.join("project");
     let env = env_with(vec![
         ("PATH", "/usr/bin:/bin".to_string()),
