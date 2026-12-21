@@ -301,6 +301,10 @@ pub fn child_env(options: &Options, deps: &Deps) -> Vec<(String, String)> {
             super::claude_run::CARGO_TARGET_DIR.to_string(),
             super::build_target::dir_for(&options.folder).unwrap_or_default(),
         ));
+        env.push((
+            super::claude_run::CARGO_INCREMENTAL.to_string(),
+            "0".to_string(),
+        ));
     }
     if let Some(home) = &deps.agy_home {
         env.extend(agy_confine::real_home_env(

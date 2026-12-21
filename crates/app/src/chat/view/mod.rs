@@ -80,6 +80,7 @@ mod shell_probe;
 mod sidebar;
 mod simulator;
 mod slash_menu;
+mod slash_unknown_row;
 mod steps_view;
 mod subagent;
 mod tasks;

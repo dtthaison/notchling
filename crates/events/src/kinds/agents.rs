@@ -482,7 +482,7 @@ kinds! {
     }
     AgentAutoReviewed = "agent.auto_reviewed", kv 1 {
         title: "Auto Mode Decisions",
-        records: "A Notchling Agent session in Auto mode sent a call to its reviewer model: the tool, the verdict, the reviewer model and how long its reason was. The reason's text stays in the session's log.",
+        records: "An Auto mode call went to its reviewer model: the tool, the verdict, the model, the read role's model if it couldn't be reached, and the reason's length. The reason stays in the log.",
         why: "Shows what an agent was allowed to do while you were away, and by which model.",
         default: On,
         lock: Lock::Toggle,
@@ -497,6 +497,7 @@ kinds! {
             tool: Tool,
             verdict: ReviewState,
             model: Option<Ref<Model>>,
+            unreached: Option<Ref<Model>>,
             reason_chars: Count,
         }
     }

@@ -1,6 +1,8 @@
 use super::channel::{self, Channel};
 use super::subagents::{Subagents, UNPORTED};
 use super::{Capability, SessionAction, Support, Tool};
+use crate::control::slash::SlashCommand;
+use std::path::Path;
 
 pub trait Provider: Send + Sync {
     fn tool(&self) -> Tool;
@@ -16,6 +18,10 @@ pub trait Provider: Send + Sync {
     }
 
     fn slash_command(&self, _action: SessionAction) -> Option<&'static str> {
+        None
+    }
+
+    fn slash_commands(&self, _home: &Path, _cwd: &str) -> Option<Vec<SlashCommand>> {
         None
     }
 }

@@ -1,5 +1,6 @@
 use crate::agent_launch::Listed;
 use notchling_agent::defaults::Defaults;
+use notchling_engine::control::slash::SlashCommand;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Offered {
@@ -45,6 +46,9 @@ pub trait Directory: Send + Sync {
     }
     fn agent_defaults(&self) -> Defaults {
         Defaults::default()
+    }
+    fn slash_commands(&self, _target: &Target) -> Option<Vec<SlashCommand>> {
+        None
     }
     fn account_dir(&self, _account: &str) -> Option<Option<String>> {
         None

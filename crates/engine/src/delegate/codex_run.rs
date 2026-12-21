@@ -173,6 +173,10 @@ pub fn spec(
             super::claude_run::CARGO_TARGET_DIR.into(),
             super::build_target::dir_for(&options.folder),
         ));
+        spec.env.push((
+            super::claude_run::CARGO_INCREMENTAL.into(),
+            Some("0".into()),
+        ));
     }
     spec
 }

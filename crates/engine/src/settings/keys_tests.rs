@@ -108,6 +108,18 @@ fn agent_default_mode_takes_plan_ask_edits_or_auto_never_full_and_asks_the_user(
 }
 
 #[test]
+fn agent_auto_reviewer_is_text_defaults_to_read_and_asks_the_user() {
+    let key = spec("agentAutoReviewer").expect("the agentAutoReviewer key");
+    assert_eq!(key.kind, Kind::String);
+    assert_eq!(key.default_value(), Some(json!("read")));
+    assert!(key.accepts(&json!("read")));
+    assert!(key.accepts(&json!("gpt-5.5")));
+    assert!(!key.accepts(&json!(3)));
+    assert_eq!(key.access, Access::Ask);
+    assert_eq!(key.title, "Auto Mode Reviewer");
+}
+
+#[test]
 fn github_poll_minutes_runs_two_to_60_defaults_to_5_and_is_free_for_agents() {
     let key = spec("githubPollMinutes").expect("the githubPollMinutes key");
     assert_eq!(key.kind, Kind::Int);

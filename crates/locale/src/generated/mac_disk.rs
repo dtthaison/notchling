@@ -81,60 +81,82 @@ pub mod words {
             crate::format(Text(21706, 14), &[Arg::Str(size)])
         }
 
+        pub const FOLDERS_REFUSED: Text = Text(21706, 15);
+
+        pub fn folders_refused() -> &'static str {
+            FOLDERS_REFUSED.get()
+        }
+
+        pub fn folders_refused_detail(count: &str, cap: &str) -> String {
+            crate::format(Text(21706, 16), &[Arg::Str(count), Arg::Str(cap)])
+        }
+
         pub fn low_biggest(list: &str) -> String {
-            crate::format(Text(21706, 15), &[Arg::Str(list)])
+            crate::format(Text(21706, 17), &[Arg::Str(list)])
         }
 
         pub fn low_body(free: &str, total: &str, warn: &str) -> String {
-            crate::format(Text(21706, 16), &[Arg::Str(free), Arg::Str(total), Arg::Str(warn)])
+            crate::format(Text(21706, 18), &[Arg::Str(free), Arg::Str(total), Arg::Str(warn)])
         }
 
-        pub const LOW_TITLE: Text = Text(21706, 17);
+        pub const LOW_TITLE: Text = Text(21706, 19);
 
         pub fn low_title() -> &'static str {
             LOW_TITLE.get()
         }
 
         pub fn paused_body(free: &str, pause: &str) -> String {
-            crate::format(Text(21706, 18), &[Arg::Str(free), Arg::Str(pause)])
+            crate::format(Text(21706, 20), &[Arg::Str(free), Arg::Str(pause)])
         }
 
-        pub const PAUSED_TITLE: Text = Text(21706, 19);
+        pub const PAUSED_TITLE: Text = Text(21706, 21);
 
         pub fn paused_title() -> &'static str {
             PAUSED_TITLE.get()
         }
 
+        pub fn status_folders(cap: &str) -> String {
+            crate::format(Text(21706, 22), &[Arg::Str(cap)])
+        }
+
         pub fn status_free(free: &str, total: &str, path: &str) -> String {
-            crate::format(Text(21706, 20), &[Arg::Str(free), Arg::Str(total), Arg::Str(path)])
+            crate::format(Text(21706, 23), &[Arg::Str(free), Arg::Str(total), Arg::Str(path)])
         }
 
         pub fn status_pause(pause: &str) -> String {
-            crate::format(Text(21706, 21), &[Arg::Str(pause)])
+            crate::format(Text(21706, 24), &[Arg::Str(pause)])
         }
 
-        pub const STATUS_UNKNOWN: Text = Text(21706, 22);
+        pub const STATUS_UNKNOWN: Text = Text(21706, 25);
 
         pub fn status_unknown() -> &'static str {
             STATUS_UNKNOWN.get()
         }
 
         pub fn status_warn(warn: &str) -> String {
-            crate::format(Text(21706, 23), &[Arg::Str(warn)])
+            crate::format(Text(21706, 26), &[Arg::Str(warn)])
         }
 
         pub fn status_write(need: &str) -> String {
-            crate::format(Text(21706, 24), &[Arg::Str(need)])
+            crate::format(Text(21706, 27), &[Arg::Str(need)])
         }
 
-        pub const WRITE_REFUSED: Text = Text(21706, 25);
+        pub fn waiting_folders(count: &str, cap: &str) -> String {
+            crate::format(Text(21706, 28), &[Arg::Str(count), Arg::Str(cap)])
+        }
+
+        pub fn waiting_space(free: &str, need: &str) -> String {
+            crate::format(Text(21706, 29), &[Arg::Str(free), Arg::Str(need)])
+        }
+
+        pub const WRITE_REFUSED: Text = Text(21706, 30);
 
         pub fn write_refused() -> &'static str {
             WRITE_REFUSED.get()
         }
 
         pub fn write_refused_detail(free: &str, folder: &str, need: &str) -> String {
-            crate::format(Text(21706, 26), &[Arg::Str(free), Arg::Str(folder), Arg::Str(need)])
+            crate::format(Text(21706, 31), &[Arg::Str(free), Arg::Str(folder), Arg::Str(need)])
         }
     }
 }
@@ -157,16 +179,21 @@ pub(super) const MODULE: Module = Module {
         "disk-clean-why-running",
         "disk-clean-why-unknown",
         "disk-clean-would",
+        "disk-folders-refused",
+        "disk-folders-refused-detail",
         "disk-low-biggest",
         "disk-low-body",
         "disk-low-title",
         "disk-paused-body",
         "disk-paused-title",
+        "disk-status-folders",
         "disk-status-free",
         "disk-status-pause",
         "disk-status-unknown",
         "disk-status-warn",
         "disk-status-write",
+        "disk-waiting-folders",
+        "disk-waiting-space",
         "disk-write-refused",
         "disk-write-refused-detail",
     ],
@@ -187,16 +214,21 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("a job is using it"),
             Body::Plain("its branch is unknown"),
             Body::Parts(&[Part::Lit("Would delete build folders ("), Part::Str(0), Part::Lit(" GB).")]),
+            Body::Plain("Every build folder stayed in use, so the job didn't start."),
+            Body::Parts(&[Part::Str(0), Part::Lit(" build folders are in use and the limit is "), Part::Str(1), Part::Lit("; none belongs to a finished or merged job. Finish a job or clean the folders, then try again.")]),
             Body::Parts(&[Part::Lit("Biggest build folders: "), Part::Str(0), Part::Lit(".")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" GB free of "), Part::Str(1), Part::Lit(" GB, under "), Part::Str(2), Part::Lit(" GB. Builds and agents stop when the disk is full; free some space.")]),
             Body::Plain("Disk Almost Full"),
             Body::Parts(&[Part::Lit("Jobs that edit files wait: "), Part::Str(0), Part::Lit(" GB free, under "), Part::Str(1), Part::Lit(" GB. Clean some space and they go on by themselves, or press Resume.")]),
             Body::Plain("Jobs Paused: Disk Almost Full"),
+            Body::Parts(&[Part::Lit("At most "), Part::Str(0), Part::Lit(" build folders exist at once")]),
             Body::Parts(&[Part::Lit("Free: "), Part::Str(0), Part::Lit(" GB of "), Part::Str(1), Part::Lit(" GB on the disk of "), Part::Str(2)]),
             Body::Parts(&[Part::Lit("Running jobs that edit files pause under "), Part::Str(0), Part::Lit(" GB")]),
             Body::Plain("Free space can't be read on this system."),
             Body::Parts(&[Part::Lit("The Inbox warns under "), Part::Str(0), Part::Lit(" GB")]),
             Body::Parts(&[Part::Lit("Jobs that edit files start above "), Part::Str(0), Part::Lit(" GB")]),
+            Body::Parts(&[Part::Lit("waiting for a build folder: "), Part::Str(0), Part::Lit(" in use, at most "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("waiting for disk: "), Part::Str(0), Part::Lit(" GB free, needs "), Part::Str(1), Part::Lit(" GB")]),
             Body::Plain("The disk is almost full, so the job didn't start."),
             Body::Parts(&[Part::Lit("Only "), Part::Str(0), Part::Lit(" GB free on the disk of "), Part::Str(1), Part::Lit("; jobs that edit files need "), Part::Str(2), Part::Lit(" GB. Free some space, then try again.")]),
         ]),

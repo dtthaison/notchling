@@ -19,15 +19,12 @@ impl SettingsView {
         .detach();
     }
 
-    pub(super) fn endpoint_names(&self, cx: &Context<Self>) -> Vec<String> {
+    pub(super) fn endpoint_names(
+        &self,
+        cx: &Context<Self>,
+    ) -> Vec<crate::accounts::agent::Endpoint> {
         cx.try_global::<AppAccounts>()
-            .map(|g| {
-                g.0.snapshot()
-                    .endpoints
-                    .into_iter()
-                    .map(|e| e.name)
-                    .collect()
-            })
+            .map(|g| g.0.snapshot().endpoints)
             .unwrap_or_default()
     }
 

@@ -1,6 +1,7 @@
 use crate::disk::clean::{CleanButton, Cleaner};
 use crate::disk::folders::{size_text, Entry};
 use crate::disk::pause::{Pause, Step};
+use crate::disk::reserve::Reserve;
 use crate::disk::{whole_gb, FreeSpace, Space, Thresholds};
 use crate::inbox_ops::{InboxOps, Responder};
 use notchling_engine::inbox::{
@@ -104,6 +105,7 @@ pub(crate) struct DiskWatch {
     state: Mutex<Watching>,
     cleaner: Option<Arc<Cleaner>>,
     pause: Option<Arc<Pause>>,
+    reserve: Option<Reserve>,
 }
 
 pub(crate) fn item(id: &str, space: Space, thresholds: Thresholds, now_ms: i64) -> Item {
@@ -134,6 +136,7 @@ impl DiskWatch {
             state: Mutex::new(Watching::default()),
             cleaner: None,
             pause: None,
+            reserve: None,
         }
     }
 
@@ -147,6 +150,11 @@ impl DiskWatch {
         self
     }
 
+    pub(crate) fn with_reserve(mut self, reserve: Reserve) -> DiskWatch {
+        self.reserve = Some(reserve);
+        self
+    }
+
     pub(crate) fn tick(&self, now_ms: i64) {
         let thresholds = Thresholds::read(&self.data_dir.join("settings.json"));
         let space = self.probe.space(&self.data_dir);
@@ -157,6 +165,9 @@ impl DiskWatch {
         let Some(space) = space else {
             return;
         };
+        if let Some(reserve) = &self.reserve {
+            reserve.step(space, thresholds);
+        }
         self.pause_step(space, thresholds, now_ms);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !state.adopted {

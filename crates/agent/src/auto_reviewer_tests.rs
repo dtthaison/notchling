@@ -215,3 +215,15 @@ fn a_damaged_settings_file_chooses_nothing() {
     std::fs::write(dir.path().join("settings.json"), "{oops").unwrap();
     assert_eq!(Choice::from_home(dir.path()), Choice::default());
 }
+
+#[test]
+fn a_fallback_reviewer_reports_the_model_the_read_role_wanted() {
+    let fake = Fake::new(Script::Fail);
+    let plain = ChatReviewer::new(fake.clone(), "session-model");
+    assert_eq!(plain.model().as_deref(), Some("session-model"));
+    assert_eq!(plain.unreached(), None);
+    let fell_back = ChatReviewer::new(fake, "session-model")
+        .with_unreached(Some("claude-sonnet-5-5".to_string()));
+    assert_eq!(fell_back.model().as_deref(), Some("session-model"));
+    assert_eq!(fell_back.unreached().as_deref(), Some("claude-sonnet-5-5"));
+}

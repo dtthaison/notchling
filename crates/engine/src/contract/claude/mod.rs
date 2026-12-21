@@ -1,5 +1,7 @@
 use super::subagents::Subagents;
 use super::{Capability, Provider, SessionAction, Support, Tool};
+use crate::control::slash::{self, SlashCommand};
+use std::path::Path;
 
 pub mod chrome;
 pub mod subagents;
@@ -53,5 +55,9 @@ impl Provider for ClaudeProvider {
 
     fn slash_command(&self, action: SessionAction) -> Option<&'static str> {
         (action == SessionAction::Rename).then_some("/rename")
+    }
+
+    fn slash_commands(&self, home: &Path, cwd: &str) -> Option<Vec<SlashCommand>> {
+        Some(slash::all(home, cwd))
     }
 }

@@ -52,12 +52,14 @@ impl ReviewOps {
             _ => return Err(bad(USAGE)),
         };
         let model = text(args, "model").filter(|m| !m.is_empty());
+        let unreached = text(args, "unreached").filter(|m| !m.is_empty());
         let chars = args.get("reasonChars").and_then(Value::as_u64).unwrap_or(0);
         let event = AgentAutoReviewed {
             session: Ref::new(&session),
             tool: Tool::new(&tool),
             verdict,
             model: model.as_deref().map(Ref::new),
+            unreached: unreached.as_deref().map(Ref::new),
             reason_chars: Count(chars),
         };
         let at = SystemTime::now()

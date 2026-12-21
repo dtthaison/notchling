@@ -97,7 +97,7 @@ fn choice_labels_are_per_setting() {
     let mut seen = HashSet::new();
     let mut choices = 0;
     for row in &rows {
-        if row.key == "agentDefaultEndpoint" {
+        if row.key == "agentDefaultEndpoint" || row.key == "agentAutoReviewer" {
             continue;
         }
         let (Field::Choice { options, .. } | Field::List { options, .. }) = &row.field else {

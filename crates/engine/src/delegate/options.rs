@@ -72,9 +72,12 @@ pub struct Parsed {
     pub commands_given: bool,
     pub review_rounds: u32,
     pub stall: Option<Duration>,
+    pub disk_wait: Duration,
 }
 
 pub const MAX_REVIEW_ROUNDS: u32 = 3;
+
+pub const DEFAULT_DISK_WAIT_SECS: u64 = 600;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
@@ -93,7 +96,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--disk-wait <seconds>] [--no-wait] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -176,6 +179,10 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     }
     if parsed.clean {
         list.push("--clean".to_string());
+    }
+    if parsed.disk_wait != Duration::from_secs(DEFAULT_DISK_WAIT_SECS) {
+        list.push("--disk-wait".to_string());
+        list.push(parsed.disk_wait.as_secs_f64().to_string());
     }
     list.push("--".to_string());
     list.push(o.prompt.clone());
@@ -273,6 +280,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
     let mut account: Option<String> = None;
     let mut reason: Option<String> = None;
     let mut stall = super::watchdog::default_stall();
+    let mut disk_wait = Duration::from_secs(DEFAULT_DISK_WAIT_SECS);
     let mut words: Vec<String> = Vec::new();
     let mut i = 1;
     while i < args.len() {
@@ -287,9 +295,10 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--json" => json = true,
             "--no-checks" => no_checks = true,
             "--clean" => clean = true,
+            "--no-wait" => disk_wait = Duration::ZERO,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
             | "--prompt-file" | "--account" | "--commands" | "--reason" | "--review-rounds"
-            | "--stall" => {
+            | "--stall" | "--disk-wait" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return fail(format!("{a} needs a value."));
                 };
@@ -328,6 +337,12 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                             options.timeout = Duration::from_secs_f64(t.min(MAX_TIMEOUT_SECS));
                         }
                         _ => return fail("--timeout takes seconds."),
+                    },
+                    "--disk-wait" => match v.trim().parse::<f64>() {
+                        Ok(t) if t.is_finite() && t >= 0.0 => {
+                            disk_wait = Duration::from_secs_f64(t.min(MAX_TIMEOUT_SECS));
+                        }
+                        _ => return fail("--disk-wait takes seconds (0 refuses at once)."),
                     },
                     "--stall" => match v.trim().parse::<f64>() {
                         Ok(m) if m.is_finite() && m == 0.0 => stall = None,
@@ -374,6 +389,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         commands_given,
         review_rounds,
         stall,
+        disk_wait,
     })
 }
 

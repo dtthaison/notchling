@@ -42,9 +42,27 @@ impl SlashMenu {
     }
 }
 
+pub fn checks_here(remote: bool, config_dir: Option<&str>) -> bool {
+    !remote && config_dir.is_none()
+}
+
+pub fn unknown_for(
+    tool: notchling_engine::contract::Tool,
+    home: &std::path::Path,
+    cwd: &str,
+    text: &str,
+) -> Option<String> {
+    let commands = tool.slash_commands(home, cwd)?;
+    notchling_engine::control::slash::unknown_word(text, &commands)
+}
+
 pub fn picked(command: &SlashCommand) -> String {
     format!("/{} ", command.name)
 }
+
+#[cfg(test)]
+#[path = "slash_unknown_tests.rs"]
+mod unknown_tests;
 
 #[cfg(test)]
 mod tests {

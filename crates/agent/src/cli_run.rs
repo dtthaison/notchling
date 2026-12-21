@@ -298,7 +298,11 @@ pub(crate) fn run_prompt(
         match crate::auto_reviewer::for_run(a, home, deps, location, provider.clone(), &model) {
             Ok(reviewer) => reviewer,
             Err(m) => {
-                let _ = writeln!(err, "The reviewer's endpoint: {m}");
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    notchling_locale::delegate::agent_reviewer_error(&m)
+                );
                 return BAD_REQUEST;
             }
         };
