@@ -2357,3 +2357,45 @@ settings-rule-file-line = The rule file { $path } is { $state }.
 
 # One line about the cost rule file when its path is not known. $state says what is true of it.
 settings-rule-file-line-no-path = The rule file is { $state }.
+
+# Title of the card on the Autonomy page that holds the six GitHub switches, one per thing Notchling's App and bots may do on GitHub.
+settings-github-switches-title = GitHub Switches
+
+# Line under the title of the GitHub Switches card.
+settings-github-switches-intro = What Notchling's own App and bots may do on GitHub for this project. Anyone, agents included, can turn a switch off; only you turn one on, on a card.
+
+# A GitHub switch is on. $title is the switch's name.
+settings-github-switch-on = { $title }: on
+
+# A GitHub switch is off. $title is the switch's name.
+settings-github-switch-off = { $title }: off
+
+# Button next to a GitHub switch that is off: puts a card in the Inbox asking the user to turn it on.
+settings-github-switch-ask = Ask
+
+# Button next to a GitHub switch that is on: turns it off at once.
+settings-github-switch-turn-off = Turn Off
+
+# Reason sent with the card that asks to turn a GitHub switch on, from the Autonomy page.
+settings-github-switch-reason = Asked from Settings > Autonomy.
+
+# Shown after Ask on a GitHub switch: the card is waiting in the Inbox.
+settings-github-switch-asked = The card is in the Inbox. Nothing changes until you allow it.
+
+# Under Open Issues on the Autonomy page. Words people search for: issue, label, close.
+settings-about-github-issues = The App may open, label and close issues for this project.
+
+# Under Comment on the Autonomy page. Words people search for: comment, review, reply.
+settings-about-github-comment = The App may comment on issues and pull requests, and review them.
+
+# Under Push Branches on the Autonomy page. Words people search for: push, branch, commit.
+settings-about-github-push = The App may push agent branches.
+
+# Under Open Pull Requests on the Autonomy page. Words people search for: pull request, draft, ready.
+settings-about-github-pr = The App may open and update pull requests, and mark them ready.
+
+# Under Merge on the Autonomy page. Words people search for: merge, land, train.
+settings-about-github-merge = The App may merge pull requests that have full evidence. This is the same switch as the Merge Switch card.
+
+# Under Release on the Autonomy page. Words people search for: release, beta, stable, publish.
+settings-about-github-release = The App may cut and promote releases.

@@ -208,7 +208,29 @@ fn the_autonomy_rows_are_on_autonomy_and_search_finds_them() {
     let section = autonomy_section();
     assert_eq!(section.title, "Autonomy");
     let titles: Vec<&str> = section.rows.iter().map(|r| r.title).collect();
-    assert_eq!(titles, ["Ask", "Tiered", "Full", "Always Wait"]);
+    assert_eq!(
+        titles,
+        [
+            "Ask",
+            "Tiered",
+            "Full",
+            "Always Wait",
+            "Open Issues",
+            "Comment",
+            "Push Branches",
+            "Open Pull Requests",
+            "Merge",
+            "Release"
+        ]
+    );
+    let pushed: Vec<&str> = found(every(&none), &|page, section, row| {
+        matches(page, section, row, "branch push")
+    })
+    .into_iter()
+    .flat_map(|(_, s)| s.rows)
+    .map(|r| r.key)
+    .collect();
+    assert!(pushed.contains(&"githubPush"), "{pushed:?}");
     let hits: Vec<&str> = found(all, &|page, section, row| {
         matches(page, section, row, "autonomy")
     })

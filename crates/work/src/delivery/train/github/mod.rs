@@ -145,6 +145,12 @@ impl GithubHost {
         }
     }
 
+    pub fn with_gate(mut self, gate: Arc<dyn notchling_engine::forge::permission::Gate>) -> Self {
+        self.app = self.app.with_gate(gate.clone());
+        self.poster = self.poster.with_gate(gate);
+        self
+    }
+
     fn api<'a>(&'a self, repo: &'a Repo) -> Result<Api<'a>, HostError> {
         let token =
             self.app

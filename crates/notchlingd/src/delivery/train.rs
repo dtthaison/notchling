@@ -188,10 +188,23 @@ impl Train {
         if permission == Permission::Merge {
             return self.merge_switch(project);
         }
-        lock(&self.permissions)
-            .entry((shadow::key(project), permission))
-            .or_insert_with(|| SwitchFlag::off(permission.key(), PERMISSION_OFF))
-            .clone()
+        let key = shadow::key(project);
+        let mut held = lock(&self.permissions);
+        if !held.contains_key(&(key.clone(), permission)) {
+            for (p, on) in permission_record::load(&self.data_dir, &key) {
+                held.insert(
+                    (key.clone(), p),
+                    SwitchFlag::in_memory(p.key(), PERMISSION_OFF, on),
+                );
+            }
+        }
+        held[&(key, permission)].clone()
+    }
+
+    pub fn set_permission(&self, project: &str, permission: Permission, on: bool) -> bool {
+        let changed = self.permission_switch(project, permission).set(on);
+        permission_record::save(&self.data_dir, &shadow::key(project), permission, on);
+        changed
     }
 
     pub fn gate_pinned(&self, project: &str) -> bool {
@@ -701,6 +714,8 @@ pub mod notes;
 pub mod ops;
 #[path = "permission_ops.rs"]
 pub mod permission_ops;
+#[path = "permission_record.rs"]
+pub mod permission_record;
 #[path = "shadow_ops.rs"]
 pub mod shadow_ops;
 #[path = "train_shadow.rs"]

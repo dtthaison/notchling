@@ -498,10 +498,10 @@ impl Rig {
 fn turning_a_github_switch_on_asks_on_a_card_and_only_the_user_applies_it() {
     use notchling_engine::forge::permission::{Gate, Permission};
     let r = rig("perm-card");
-    let reply = r.ask_permission("pr", true).expect("ask");
+    let reply = r.ask_permission("release", true).expect("ask");
     assert_eq!(reply["state"], "waiting", "{reply}");
     let id = reply["request"]["id"].as_str().unwrap().to_string();
-    assert!(!r.train.train.allows("octo/hello", Permission::Pr));
+    assert!(!r.train.train.allows("octo/hello", Permission::Release));
     let row = r.consent.get_row(&id).unwrap();
     assert_eq!(row.kind, DELIVERY_TRAIN);
     assert_eq!(row.change["action"], "permission");
@@ -517,12 +517,12 @@ fn turning_a_github_switch_on_asks_on_a_card_and_only_the_user_applies_it() {
         &|_| Ok(json!({})),
     );
     assert!(refused.is_err());
-    assert!(!r.train.train.allows("octo/hello", Permission::Pr));
+    assert!(!r.train.train.allows("octo/hello", Permission::Release));
     let done = r.apply_permission(&id).expect("apply");
     assert_eq!(done["on"], true);
-    assert!(r.train.train.allows("octo/hello", Permission::Pr));
-    assert!(!r.train.train.allows("octo/hello", Permission::Push));
-    let again = r.ask_permission("pr", true).expect_err("already on");
+    assert!(r.train.train.allows("octo/hello", Permission::Release));
+    assert!(!r.train.train.allows("octo/hello", Permission::Merge));
+    let again = r.ask_permission("release", true).expect_err("already on");
     assert_eq!(reason(&again), "already_on");
 }
 

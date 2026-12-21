@@ -451,7 +451,9 @@ impl Call<'_> {
                     .filter(|s| !s.is_empty() && s.len() <= 128)
                     .ok_or(Failure::Failed("github_response"))?;
                 (self.publisher.gate)()?;
-                self.publisher.app.ready(&self.token, node)?;
+                self.publisher
+                    .app
+                    .ready(&self.token, self.publisher.repo, node)?;
             }
             _ => return Err(Failure::Refused("pull_closed")),
         }

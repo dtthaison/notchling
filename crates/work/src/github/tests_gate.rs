@@ -92,3 +92,21 @@ fn a_write_with_its_switch_off_is_refused_before_it_is_sent() {
         )
         .expect("comment on");
 }
+
+#[test]
+fn marking_a_pull_ready_needs_the_pr_switch() {
+    let (fake, client) = client(vec![Permission::Comment]);
+    let repo = Repo::parse("o/n").unwrap();
+    let token = client
+        .token(
+            &repo,
+            Duration::from_secs(0),
+            || Ok::<_, Error>(zeroize::Zeroizing::new(FAKE_JWT.to_string())),
+            || Ok(()),
+        )
+        .expect("token");
+    let before = fake.acts().len();
+    let refused = client.ready(&token, &repo, "PR_node").expect_err("pr off");
+    assert_eq!(refused, Error::Refused(Permission::Pr.off_text()));
+    assert_eq!(fake.acts().len(), before);
+}

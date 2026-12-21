@@ -155,11 +155,11 @@ impl Forge for GatedForge {
 }
 
 #[derive(Default)]
-pub struct Late(std::sync::Mutex<Option<Arc<dyn Gate>>>);
+pub struct Late(std::sync::Mutex<Option<std::sync::Weak<dyn Gate>>>);
 
 impl Late {
     pub fn link(&self, gate: Arc<dyn Gate>) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(gate);
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::downgrade(&gate));
     }
 }
 
@@ -169,6 +169,7 @@ impl Gate for Late {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
+            .and_then(|gate| gate.upgrade())
             .is_some_and(|gate| gate.allows(project, permission))
     }
 }

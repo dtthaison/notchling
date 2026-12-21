@@ -2,6 +2,7 @@ use notchling_engine::delivery::autonomy_level::Level;
 use notchling_locale as t;
 
 use super::merge::MergeState;
+use super::permissions::PermissionsState;
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +30,7 @@ pub struct AutonomyModel {
     pub busy: bool,
     pub error: Option<String>,
     pub merge: MergeState,
+    pub permissions: PermissionsState,
 }
 
 fn level_at(reply: &Value, key: &str) -> Option<Level> {

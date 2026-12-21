@@ -8,7 +8,7 @@ use super::{
     Backoff,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use notchling_engine::forge::permission::Gate;
+use notchling_engine::forge::permission::{Gate, Permission};
 use notchling_engine::providers::{
     http::{HttpClient, HttpRequest, Trust},
     http_real::TlsHttp,
@@ -286,12 +286,8 @@ impl AppClient {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, Error> {
-        if let Some(gate) = &self.gate {
-            if let Some((project, permission)) = classify(method, path) {
-                if !gate.allows(&project, permission) {
-                    return Err(Error::Refused(permission.off_text()));
-                }
-            }
+        if let Some((project, permission)) = classify(method, path) {
+            self.allow(&project, permission)?;
         }
         let response = self
             .transport
@@ -312,7 +308,17 @@ impl AppClient {
         Ok(info["default_branch"].as_str().map(str::to_owned))
     }
 
-    pub(crate) fn ready(&self, token: &Arc<Token>, node: &str) -> Result<(), Error> {
+    fn allow(&self, project: &str, permission: Permission) -> Result<(), Error> {
+        match &self.gate {
+            Some(gate) if !gate.allows(project, permission) => {
+                Err(Error::Refused(permission.off_text()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn ready(&self, token: &Arc<Token>, repo: &Repo, node: &str) -> Result<(), Error> {
+        self.allow(&repo.to_string(), Permission::Pr)?;
         let response = self.request(
             token,
             "POST",

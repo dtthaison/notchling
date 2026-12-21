@@ -41,7 +41,7 @@ fn an_agent_reads_and_turns_off_but_only_the_app_turns_on() {
 }
 
 #[test]
-fn all_six_start_off_and_the_list_names_each() {
+fn an_existing_project_keeps_working_and_the_defaults_are_recorded() {
     let (rig, group) = group("perm-list");
     let reply = group
         .call(
@@ -64,21 +64,53 @@ fn all_six_start_off_and_the_list_names_each() {
         .as_array()
         .unwrap()
         .iter()
-        .all(|p| p["on"] == false && p["detail"].is_string()));
-    for p in Permission::ALL {
-        assert!(!rig.train.allows(PROJECT, p));
+        .all(|p| p["detail"].is_string()));
+    let on: Vec<bool> = reply["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["on"].as_bool().unwrap())
+        .collect();
+    assert_eq!(on, [true, true, true, true, false, false]);
+    for p in [
+        Permission::Issues,
+        Permission::Comment,
+        Permission::Push,
+        Permission::Pr,
+    ] {
+        assert!(rig.train.allows(PROJECT, p));
     }
+    assert!(!rig.train.allows(PROJECT, Permission::Merge));
+    assert!(!rig.train.allows(PROJECT, Permission::Release));
+    let recorded =
+        std::fs::read_to_string(rig.train.data_dir().join("github-permissions.json")).unwrap();
+    assert!(recorded.contains("\"issues\": true") && recorded.contains("\"release\": false"));
+}
+
+#[test]
+fn a_recorded_off_survives_a_new_train_over_the_same_folder() {
+    let (rig, group) = group("perm-recorded");
+    group
+        .call(&agent_caller(), ops::DELIVERY_PERMISSION_OFF, &args("push"))
+        .expect("off");
+    group
+        .call(&app_caller(), ops::DELIVERY_PERMISSION_ON, &args("release"))
+        .expect("on");
+    let again = crate::delivery_train::permission_record::load(rig.train.data_dir(), PROJECT);
+    assert_eq!(again[&Permission::Push], false);
+    assert_eq!(again[&Permission::Release], true);
+    assert_eq!(again[&Permission::Issues], true);
 }
 
 #[test]
 fn turning_one_on_and_off_changes_only_that_gate() {
     let (rig, group) = group("perm-on-off");
     let on = group
-        .call(&app_caller(), ops::DELIVERY_PERMISSION_ON, &args("issues"))
+        .call(&app_caller(), ops::DELIVERY_PERMISSION_ON, &args("release"))
         .expect("on");
     assert_eq!(on["changed"], true);
-    assert!(rig.train.allows(PROJECT, Permission::Issues));
-    assert!(!rig.train.allows(PROJECT, Permission::Push));
+    assert!(rig.train.allows(PROJECT, Permission::Release));
+    assert!(!rig.train.allows(PROJECT, Permission::Merge));
     let off = group
         .call(
             &agent_caller(),
@@ -88,6 +120,7 @@ fn turning_one_on_and_off_changes_only_that_gate() {
         .expect("off");
     assert_eq!(off["changed"], true);
     assert!(!rig.train.allows(PROJECT, Permission::Issues));
+    assert!(rig.train.allows(PROJECT, Permission::Push));
 }
 
 #[test]

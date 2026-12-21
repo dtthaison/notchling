@@ -102,11 +102,17 @@ pub fn checks_section() -> Section {
     }
 }
 
-pub const AUTONOMY_ROWS: [&str; 4] = [
+pub const AUTONOMY_ROWS: [&str; 10] = [
     "autonomyAsk",
     "autonomyTiered",
     "autonomyFull",
     "autonomyAlwaysWait",
+    "githubIssues",
+    "githubComment",
+    "githubPush",
+    "githubPr",
+    "githubMerge",
+    "githubRelease",
 ];
 
 pub fn autonomy_section() -> Section {
@@ -115,6 +121,12 @@ pub fn autonomy_section() -> Section {
         t::settings::autonomy_tiered(),
         t::settings::autonomy_full(),
         t::settings::autonomy_always_wait(),
+        t::github::permissions_issues_title(),
+        t::github::permissions_comment_title(),
+        t::github::permissions_push_title(),
+        t::github::permissions_pr_title(),
+        t::github::permissions_merge_title(),
+        t::github::permissions_release_title(),
     ];
     Section {
         title: t::settings::page_autonomy(),

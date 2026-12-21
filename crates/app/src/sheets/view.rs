@@ -866,7 +866,7 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
             .new(|cx| NewSessionView::new(new_session(which), acts, None, cx))
             .into(),
         _ => cx
-            .new(|_| {
+            .new(|cx| {
                 let view = SettingsView::new(None, acts)
                     .with_hooks(hooks(which))
                     .with_page(page(which))
@@ -878,6 +878,14 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
                     view.with_cluster(Arc::new(crate::cluster::feed::ClusterFeed::fixed(
                         super::renders::cluster_model(),
                     )))
+                } else {
+                    view
+                };
+                let view = if which == Shown::SettingsGithubSwitches {
+                    let fixed = crate::autonomy::view::AutonomyView::fixed(
+                        crate::autonomy::renders::github_switches_model(),
+                    );
+                    view.with_autonomy_fixed(cx.new(|_| fixed))
                 } else {
                     view
                 };
