@@ -273,7 +273,11 @@ use cli::Command;
 use layout::{client_layout, with_env_layout, Layout};
 use std::path::Path;
 pub const LOG_NAME: &str = "notchlingd.log";
+pub fn link_work() {
+    notchling_engine::delegate::miss_hook::link(notchling_work::delegate_ledger::mistakes::note);
+}
 pub fn run(command: Command) -> i32 {
+    link_work();
     match command {
         Command::Version => {
             println!("{}", cli::version_line());

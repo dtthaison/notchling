@@ -315,6 +315,7 @@ pub fn run(
     options: DaemonOptions,
     stop: &dyn Fn() -> bool,
 ) -> Result<(), DaemonError> {
+    crate::link_work();
     open_files::raise_limit();
     if !layout.socket_given {
         notchling_platform::files::ensure_private_dir(&layout.state_dir())
