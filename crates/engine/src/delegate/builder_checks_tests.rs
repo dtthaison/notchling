@@ -205,3 +205,45 @@ fn fast_of_keeps_only_the_checks_the_list_allows() {
     );
     assert!(fast_of(&dir, &[]).is_empty());
 }
+
+const WITH_WINDOWS: &str = r#"{
+  "version": 1,
+  "sets": {
+    "fast": { "steps": [ { "id": "fmt", "run": ["cargo", "fmt", "--all", "--check"] } ] },
+    "full": {
+      "extends": "fast",
+      "steps": [
+        { "id": "clippy", "run": ["cargo", "clippy", "--workspace", "--", "-D", "warnings"] },
+        { "id": "windows", "run": ["tools/check-windows.sh", "--changed"] }
+      ]
+    }
+  },
+  "network": false
+}"#;
+
+#[test]
+fn the_windows_step_of_the_full_set_is_a_default_builder_check() {
+    let d = from_loaded(&loaded(WITH_WINDOWS));
+    assert!(d
+        .commands
+        .contains(&"tools/check-windows.sh --changed".to_string()));
+    assert_eq!(
+        d.fast,
+        words(&[
+            "cargo fmt --all --check",
+            "tools/check-windows.sh --changed"
+        ])
+    );
+    let without = from_loaded(&loaded(FIXTURE));
+    assert!(!without.fast.iter().any(|l| l.contains("check-windows")));
+}
+
+#[test]
+fn the_note_tells_a_builder_the_code_must_build_on_windows_when_it_is_checked() {
+    let d = from_loaded(&loaded(WITH_WINDOWS));
+    let text = note(&d.fast);
+    assert!(text.contains("must build and pass on Windows too"));
+    assert!(text.contains("tools/check-windows.sh --changed"));
+    assert!(!note(&words(&["cargo fmt --all --check"])).contains("Windows"));
+    assert!(!note(&[]).contains("Windows"));
+}

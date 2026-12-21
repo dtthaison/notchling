@@ -155,6 +155,9 @@ delegate-continue-task = Continue the task.
 # Sent to a delegated builder that may run commands, after the list of commands it may run. { $checks } is the project's fast checks, each a command line, joined by "; ". Keep the commands as they are.
 delegate-builder-run-checks = Before you end, run the project's fast checks and fix what fails: { $checks }.
 
+# Sent to a delegated builder that may run commands, after the checks it must run, when the project checks the Windows build. Keep std::os::unix and cfg(unix) as they are.
+delegate-builder-windows = The code must build and pass on Windows too: no std::os::unix outside cfg(unix), no absolute Unix paths in tests (use a scratch folder), and run the Windows check when you change Rust files.
+
 # Sent to a delegated builder that may run commands, at the end of its instructions. Keep git stash and CARGO_TARGET_DIR as they are.
 delegate-builder-command-rules = Run one build or test command at a time, and leave CARGO_TARGET_DIR as Notchling set it: a Cargo project builds in its own folder for this worktree. Keep every path in a command inside this folder and relative to it. Never git stash, commit or push.
 
