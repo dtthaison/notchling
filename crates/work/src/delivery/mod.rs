@@ -1,4 +1,5 @@
 pub mod autonomy;
+pub mod budget;
 pub use notchling_engine::delivery::autonomy_level;
 pub mod check_names;
 pub mod checkout_git;
@@ -23,6 +24,8 @@ mod wire;
 
 #[cfg(test)]
 mod autonomy_tests;
+#[cfg(test)]
+mod budget_tests;
 #[cfg(test)]
 mod check_names_tests;
 #[cfg(test)]

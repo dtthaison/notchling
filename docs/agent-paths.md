@@ -272,6 +272,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.set` (app, acts) | none | 0 1 2 3 4 |
 | `notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]` | `delivery.config.preview` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.propose` (agent, acts) | none | 0 1 2 3 4 |
+| `notchling delivery budget <owner/repo> [--json] [--socket <path>]` | `delivery.budget.get` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery budget set <owner/repo> [--daily-tokens <n>] [--weekly-tokens <n>] [--daily-dollars <n>] [--weekly-dollars <n>] [--json] [--socket <path>]` | none | none | 0 1 2 3 4 |
 | `notchling delivery quarantine list --project <owner/repo> [--json] [--socket <path>]` | `delivery.quarantine.list` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery quarantine remove <test> --project <owner/repo> --reason <text> [--json] [--socket <path>]` | `delivery.quarantine.propose` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]` | `delivery.train.status` (agent) | none | 0 1 2 3 4 |

@@ -95,6 +95,11 @@ pub fn render(config: &Config) -> String {
 
 pub fn get(config: &Config, key: &str) -> Result<Value, EditError> {
     let value = to_value(config);
+    let value = if key == "budget" || key.starts_with("budget.") {
+        with_budget(value)
+    } else {
+        value
+    };
     if key.is_empty() {
         return Ok(value);
     }
@@ -115,7 +120,7 @@ pub fn apply(current: Option<&str>, edits: &[(&str, &str)]) -> Result<Edit, Edit
         None => Config::defaults(),
         Some(text) => parse_raw(text).map_err(EditError::Unreadable)?,
     };
-    let before = to_value(&old);
+    let before = with_budget(to_value(&old));
     let mut after = before.clone();
     for (key, text) in edits {
         let (parts, slot) = locate(key)?;
@@ -139,13 +144,28 @@ pub fn apply(current: Option<&str>, edits: &[(&str, &str)]) -> Result<Edit, Edit
     Ok(Edit {
         path: FILE,
         content,
-        changes: changes(&before, &to_value(&config)),
+        changes: changes(&before, &with_budget(to_value(&config))),
         unknown: config.unknown_keys(),
     })
 }
 
 fn to_value(config: &Config) -> Value {
     serde_json::to_value(config).unwrap_or(Value::Null)
+}
+
+fn with_budget(mut value: Value) -> Value {
+    if let Some(map) = value.as_object_mut() {
+        let slot = map
+            .entry("budget")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Some(budget) = slot.as_object_mut() {
+            budget.entry("dailyTokens").or_insert(Value::from(0u64));
+            budget.entry("weeklyTokens").or_insert(Value::from(0u64));
+            budget.entry("dailyDollars").or_insert(Value::from(0.0));
+            budget.entry("weeklyDollars").or_insert(Value::from(0.0));
+        }
+    }
+    value
 }
 
 fn parse_value(text: &str, slot: &Value) -> Value {
@@ -170,7 +190,7 @@ fn locate(key: &str) -> Result<(Vec<&str>, Value), EditError> {
     if parts.len() > 2 {
         return Err(missing());
     }
-    let defaults = to_value(&Config::defaults());
+    let defaults = with_budget(to_value(&Config::defaults()));
     let mut node = &defaults;
     for part in &parts {
         node = node.get(*part).ok_or_else(missing)?;

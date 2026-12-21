@@ -49,6 +49,22 @@ pub(crate) fn delivery_rows() -> Vec<Example> {
         .parse_only(READS),
         ex(
             GENERAL,
+            "delivery budget <owner/repo> [--json] [--socket <path>]",
+        )
+        .sub("<owner/repo>", "octo/hello")
+        .parse_only(READS),
+        ex(
+            GENERAL,
+            "delivery budget set <owner/repo> [--daily-tokens <n>] [--weekly-tokens <n>] [--daily-dollars <n>] [--weekly-dollars <n>] [--json] [--socket <path>]",
+        )
+        .sub("<owner/repo>", "octo/hello")
+        .sub("[--daily-tokens <n>]", "--daily-tokens 2000000")
+        .sub("[--weekly-tokens <n>]", "")
+        .sub("[--daily-dollars <n>]", "")
+        .sub("[--weekly-dollars <n>]", "")
+        .parse_only(READS),
+        ex(
+            GENERAL,
             "delivery quarantine list --project <owner/repo> [--json] [--socket <path>]",
         )
         .sub("<owner/repo>", "octo/hello")

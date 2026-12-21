@@ -30,6 +30,7 @@ log_choice! {
         Held = "held",
         Overlap = "overlap",
         Capped = "capped",
+        Budget = "budget",
         NoRecipe = "no_recipe",
         Store = "store",
     }

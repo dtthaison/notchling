@@ -1,3 +1,4 @@
+use super::budget::Budget;
 use super::release_config::{self, Floor, Release};
 use crate::github::types::hash_text;
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,8 @@ pub struct Config {
     pub runners: Runners,
     #[serde(default, skip_serializing_if = "Caps::is_unset")]
     pub caps: Caps,
+    #[serde(default, skip_serializing_if = "Budget::is_unset")]
+    pub budget: Budget,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_feed: Option<String>,
     #[serde(default, skip_serializing_if = "Release::is_unset")]
@@ -315,6 +318,7 @@ impl Config {
             sampling: Sampling::default(),
             runners: Runners::default(),
             caps: Caps::default(),
+            budget: Budget::default(),
             release_feed: None,
             release: Release::default(),
             floor: Floor::default(),
@@ -334,6 +338,7 @@ impl Config {
             ("quarantine", &self.quarantine.extra),
             ("sampling", &self.sampling.extra),
             ("runners", &self.runners.extra),
+            ("budget", &self.budget.extra),
             ("release", &self.release.extra),
             ("floor", &self.floor.extra),
         ];
@@ -393,6 +398,10 @@ pub fn validate_fields(config: &Config) -> Result<(), Problem> {
     quarantine(&config.quarantine)?;
     sampling(&config.sampling)?;
     runners(&config.runners)?;
+    config
+        .budget
+        .valid()
+        .map_err(|(field, why)| Problem::Invalid { field, why })?;
     release_config::validate(
         config.release_feed.as_deref(),
         &config.release,

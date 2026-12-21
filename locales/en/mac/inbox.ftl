@@ -141,6 +141,10 @@ inbox-by-phone = Phone
 inbox-bots-limit-title = A maintainer bot reached the usage limit of { $tool }
 # The line under that title: what happens next.
 inbox-bots-limit-detail = Bot runs wait for the limit to reset, then each continues once.
+# Title of an Inbox notice: the token budget of a project is spent. $project is the project's name.
+inbox-budget-spent-title = The token budget of { $project } is spent
+# The line under that title: what waits and when the budget resets. $resets is a date and time.
+inbox-budget-spent-detail = New work from bots and the merge train waits and merges are held. Work you start yourself still runs. The budget resets { $resets }.
 # Title of an Inbox notice: you or an agent stopped a work item of the maintainer bots. $project is the project's name.
 inbox-bots-stopped-title = A work item in { $project } was stopped
 # The line under that title: what happens next.

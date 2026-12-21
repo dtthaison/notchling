@@ -45,6 +45,7 @@ use crate::delivery_ops::{DeliveryOps, Projects};
 use crate::delivery_propose::{BotProposer, DeliveryPropose, Proposer};
 use crate::delivery_quarantine::DeliveryQuarantine;
 use crate::delivery_train::asks::DeliveryTrainAsks;
+use crate::delivery_train::budget_ops::DeliveryBudgetOps;
 use crate::delivery_train::merge_ops::DeliveryMergeOps;
 use crate::delivery_train::notes::{self, TrainNotes};
 use crate::delivery_train::ops::DeliveryTrainOps;
@@ -564,16 +565,22 @@ pub fn wire(
     let proposer = bot_proposer(&store, wired, layout);
     let ops = ops.with_group(DeliveryPropose::new(delivery.clone(), proposer.clone()));
     let ops = ops.with_group(DeliveryQuarantine::new(delivery, proposer));
-    let stores = Arc::new(crate::delivery_facts::LiveStores::new(
-        layout.data_dir.clone(),
-        app_reads(&store, wired, layout),
-        Arc::new(
-            notchling_engine::machines::release_download::CurlDownloads::new(Arc::new(
-                ProcessRunner,
-            )),
-        ),
-        Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
-    ));
+    let stores = Arc::new(
+        crate::delivery_facts::LiveStores::new(
+            layout.data_dir.clone(),
+            app_reads(&store, wired, layout),
+            Arc::new(
+                notchling_engine::machines::release_download::CurlDownloads::new(Arc::new(
+                    ProcessRunner,
+                )),
+            ),
+            Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
+        )
+        .with_spend(Arc::new(crate::delivery_budget_spend::BotSpend::live(
+            store.clone(),
+            wired.limits.cost().clone(),
+        ))),
+    );
     let host = Arc::new(
         crate::delivery_host::ConfiguredHost::new(
             gh.clone(),
@@ -606,14 +613,7 @@ pub fn wire(
                 wired.cluster.dispatch.clone(),
                 Arc::new(crate::acting_ops::now_ms),
             ),
-            configs: Arc::new(move |project: &str| {
-                let repo = notchling_work::github::Repo::parse(project).ok()?;
-                release_train
-                    .upgrade()?
-                    .config_text(&repo)
-                    .ok()
-                    .map(|(config, _)| config.release)
-            }),
+            configs: crate::release_ops::train_configs(release_train),
         },
         Arc::new(crate::acting_ops::now_ms),
     );
@@ -634,6 +634,7 @@ pub fn wire(
             DeliveryMergeOps::new(train.clone()),
         ))
         .with_group(DeliveryMergeOps::new(train.clone()))
+        .with_group(DeliveryBudgetOps::new(train.clone()))
         .with_group(train_ops)
         .with_group(train_asks.clone())
         .with_cited(train_asks);
@@ -754,6 +755,9 @@ pub fn wire(
                 &real_home,
             )))),
             layout.claude_dir.clone(),
+        )));
+        dispatcher.bind_budget(crate::delivery_budget_gate::spent_gate(Arc::downgrade(
+            &train,
         )));
         dispatcher.bind_bot_filter(Arc::new(notchling_work::bots::templates::bot_runs));
         let renewing = Arc::downgrade(&group);

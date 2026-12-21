@@ -238,6 +238,10 @@ impl Train {
         Ok((report, missing))
     }
 
+    pub fn spend(&self, project: &str) -> Option<Vec<notchling_work::delivery::budget::Use>> {
+        self.stores.get()?.spend(project, self.now())
+    }
+
     pub fn link_stores(&self, stores: Arc<dyn crate::delivery_facts::Stores>) {
         let _ = self.stores.set(stores);
     }
@@ -706,6 +710,8 @@ impl Sweep for TrainSweep {
 
 #[path = "train_asks.rs"]
 pub mod asks;
+#[path = "budget_ops.rs"]
+pub mod budget_ops;
 #[path = "merge_ops.rs"]
 pub mod merge_ops;
 #[path = "train_notes.rs"]

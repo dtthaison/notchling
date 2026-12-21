@@ -173,3 +173,15 @@ fn a_bot_never_counts_on_an_estimated_window() {
     assert_eq!(reading.five_hour, Some(60.0));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_budget_card_is_one_per_project_and_window_and_names_the_reset() {
+    let a = budget_item("acme/app", 1_798_070_400, 1);
+    let b = budget_item("acme/app", 1_798_070_400, 2);
+    assert_eq!(a.id, b.id);
+    assert_ne!(a.id, budget_item("acme/app", 1_798_675_200, 1).id);
+    assert_ne!(a.id, budget_item("acme/other", 1_798_070_400, 1).id);
+    assert!(a.title.contains("acme/app"));
+    assert!(a.detail.contains("00:00 UTC"), "{}", a.detail);
+    assert_eq!(a.expires_ms, Some(1_798_070_400_000));
+}

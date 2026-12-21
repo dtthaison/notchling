@@ -132,6 +132,9 @@ settings-evidence-no-record = missing: no record
 # Why a change still waits for a person: T2 changes always do.
 settings-evidence-blocker-t2 = T2 changes always wait for a person.
 
+# Why a change still waits for a person: the project's token budget is spent or could not be read.
+settings-evidence-blocker-budget = The project's token budget is spent.
+
 # Why a change still waits for a person: part of the evidence pack is missing.
 settings-evidence-blocker-missing = The evidence pack is not complete.
 
