@@ -38,7 +38,7 @@ impl Permission {
     }
 
     pub fn title(self) -> &'static str {
-        use notchling_locale::github as w;
+        use crate::words::github as w;
         match self {
             Permission::Issues => w::permissions_issues_title(),
             Permission::Comment => w::permissions_comment_title(),
@@ -50,7 +50,7 @@ impl Permission {
     }
 
     pub fn detail(self) -> &'static str {
-        use notchling_locale::github as w;
+        use crate::words::github as w;
         match self {
             Permission::Issues => w::permissions_issues_detail(),
             Permission::Comment => w::permissions_comment_detail(),
@@ -62,7 +62,7 @@ impl Permission {
     }
 
     pub fn off_text(self) -> &'static str {
-        use notchling_locale::github as w;
+        use crate::words::github as w;
         match self {
             Permission::Issues => w::permissions_off_issues(),
             Permission::Comment => w::permissions_off_comment(),
@@ -74,7 +74,7 @@ impl Permission {
     }
 
     pub fn refusal(self, project: &str) -> String {
-        notchling_locale::github::permissions_off(self.key(), project)
+        crate::words::github::permissions_off(self.key(), project)
     }
 }
 

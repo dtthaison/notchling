@@ -515,6 +515,87 @@ pub mod disk {
     }
 }
 
+pub mod github {
+    #[allow(unused_imports)]
+    use crate::words::{say, text, Arg, Num};
+
+    pub fn permissions_comment_detail() -> &'static str {
+        text("github-permissions-comment-detail")
+    }
+
+    pub fn permissions_comment_title() -> &'static str {
+        text("github-permissions-comment-title")
+    }
+
+    pub fn permissions_issues_detail() -> &'static str {
+        text("github-permissions-issues-detail")
+    }
+
+    pub fn permissions_issues_title() -> &'static str {
+        text("github-permissions-issues-title")
+    }
+
+    pub fn permissions_merge_detail() -> &'static str {
+        text("github-permissions-merge-detail")
+    }
+
+    pub fn permissions_merge_title() -> &'static str {
+        text("github-permissions-merge-title")
+    }
+
+    pub fn permissions_off(permission: &str, project: &str) -> String {
+        say("github-permissions-off", &[Arg::Str(permission), Arg::Str(project)])
+    }
+
+    pub fn permissions_off_comment() -> &'static str {
+        text("github-permissions-off-comment")
+    }
+
+    pub fn permissions_off_issues() -> &'static str {
+        text("github-permissions-off-issues")
+    }
+
+    pub fn permissions_off_merge() -> &'static str {
+        text("github-permissions-off-merge")
+    }
+
+    pub fn permissions_off_pr() -> &'static str {
+        text("github-permissions-off-pr")
+    }
+
+    pub fn permissions_off_push() -> &'static str {
+        text("github-permissions-off-push")
+    }
+
+    pub fn permissions_off_release() -> &'static str {
+        text("github-permissions-off-release")
+    }
+
+    pub fn permissions_pr_detail() -> &'static str {
+        text("github-permissions-pr-detail")
+    }
+
+    pub fn permissions_pr_title() -> &'static str {
+        text("github-permissions-pr-title")
+    }
+
+    pub fn permissions_push_detail() -> &'static str {
+        text("github-permissions-push-detail")
+    }
+
+    pub fn permissions_push_title() -> &'static str {
+        text("github-permissions-push-title")
+    }
+
+    pub fn permissions_release_detail() -> &'static str {
+        text("github-permissions-release-detail")
+    }
+
+    pub fn permissions_release_title() -> &'static str {
+        text("github-permissions-release-title")
+    }
+}
+
 pub mod settings {
     #[allow(unused_imports)]
     use crate::words::{say, text, Arg, Num};
