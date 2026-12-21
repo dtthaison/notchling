@@ -216,7 +216,7 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
             .fill()
             .sub("<outbox>", "o1")
             .parse_only("it takes back a message queued in a Notchling Agent session; the fixture has none"),
-        ex(SESSIONS, r#"session reply <id> <text> [--steer] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+        ex(SESSIONS, r#"session reply <id> <text> [--steer] [--as-text] [--as-command] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
             .fill()
             .run(r#"session reply {other} hello --reason ok --dry-run --json"#)
             .setup(Setup::SwitchOn("acting")),
