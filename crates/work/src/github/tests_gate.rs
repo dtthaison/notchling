@@ -15,6 +15,31 @@ impl Gate for Allow {
     }
 }
 
+struct OnlyFor {
+    project: String,
+    asked: Mutex<Vec<String>>,
+}
+
+impl OnlyFor {
+    fn new(project: &str) -> OnlyFor {
+        OnlyFor {
+            project: project.to_string(),
+            asked: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl Gate for OnlyFor {
+    fn allows(&self, project: &str, permission: Permission) -> bool {
+        self.asked.lock().unwrap().push(project.to_string());
+        project == self.project && permission == Permission::Pr
+    }
+}
+
 #[test]
 fn each_write_maps_to_its_switch_and_reads_map_to_none() {
     let seen = |method, path| match classify(method, path, None) {
@@ -136,8 +161,8 @@ fn a_read_only_graphql_query_with_a_fragment_is_free() {
 #[test]
 fn a_graphql_mutation_is_checked_against_the_repo_of_its_own_token() {
     let fake = Arc::new(FakeWrite::new("o/n"));
-    let client =
-        AppClient::new(fake.clone()).with_gate(Arc::new(Allow(Mutex::new(vec![Permission::Pr]))));
+    let gate = Arc::new(OnlyFor::new("o/n"));
+    let client = AppClient::new(fake.clone()).with_gate(gate.clone());
     let jwt = || Ok::<_, Error>(zeroize::Zeroizing::new(FAKE_JWT.to_string()));
     let first = client
         .token(
@@ -161,6 +186,29 @@ fn a_graphql_mutation_is_checked_against_the_repo_of_its_own_token() {
         Err(Error::Refused(
             notchling_locale::github::permissions_off_unmapped()
         ))
+    );
+    assert_eq!(gate.asked(), vec!["o/n".to_string(), "o/n".to_string()]);
+}
+
+#[test]
+fn a_graphql_mutation_is_refused_when_only_another_repo_is_allowed() {
+    let fake = Arc::new(FakeWrite::new("o/n"));
+    let gate = Arc::new(OnlyFor::new("o/other"));
+    let client = AppClient::new(fake.clone()).with_gate(gate.clone());
+    let jwt = || Ok::<_, Error>(zeroize::Zeroizing::new(FAKE_JWT.to_string()));
+    let token = client
+        .token(
+            &Repo::parse("o/n").unwrap(),
+            Duration::from_secs(0),
+            jwt,
+            || Ok(()),
+        )
+        .expect("token");
+    let result = client.ready(&token, &Repo::parse("o/other").unwrap(), "PR_node");
+    assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
+    assert_eq!(
+        gate.asked(),
+        vec!["o/other".to_string(), "o/n".to_string()]
     );
 }
 
