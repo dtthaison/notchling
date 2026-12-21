@@ -236,6 +236,46 @@ fn a_corrupt_record_reads_as_all_off_and_is_left_as_it_is() {
 }
 
 #[test]
+fn turning_off_works_even_when_the_record_broke_after_the_flags_were_loaded() {
+    let rig = rig("perm-broke-after-load", Vec::new(), 3);
+    assert!(rig.train.allows(PROJECT, Permission::Push));
+    let file = rig.train.data_dir().join("github-permissions.json");
+    std::fs::write(&file, b"{ not json").unwrap();
+    let result = rig.train.set_permission(PROJECT, Permission::Push, false);
+    assert!(result.is_err());
+    assert!(!rig.train.allows(PROJECT, Permission::Push));
+    assert!(!rig.train.allows(PROJECT, Permission::Issues));
+}
+
+#[test]
+fn a_record_that_breaks_after_loading_reads_as_all_off() {
+    let rig = rig("perm-broke-reads-off", Vec::new(), 3);
+    assert!(rig.train.allows(PROJECT, Permission::Release));
+    let file = rig.train.data_dir().join("github-permissions.json");
+    std::fs::write(&file, b"{ not json").unwrap();
+    assert!(!rig.train.allows(PROJECT, Permission::Release));
+    std::fs::remove_file(&file).unwrap();
+    assert!(rig.train.allows(PROJECT, Permission::Release));
+}
+
+#[test]
+fn the_first_toggle_after_a_start_reports_a_real_change() {
+    let rig = rig("perm-first-toggle", Vec::new(), 3);
+    assert_eq!(
+        rig.train.set_permission(PROJECT, Permission::Push, false),
+        Ok(true)
+    );
+    assert_eq!(
+        rig.train.set_permission(PROJECT, Permission::Push, false),
+        Ok(false)
+    );
+    assert_eq!(
+        rig.train.set_permission(PROJECT, Permission::Push, true),
+        Ok(true)
+    );
+}
+
+#[test]
 fn a_fixed_record_is_read_again_without_a_restart() {
     let rig = rig("perm-fixed", Vec::new(), 3);
     let file = rig.train.data_dir().join("github-permissions.json");

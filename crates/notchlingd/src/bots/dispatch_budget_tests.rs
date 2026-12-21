@@ -185,6 +185,17 @@ fn an_unreadable_budget_waits_without_a_spent_card_and_tells_once_a_day() {
 }
 
 #[test]
+fn the_unreadable_notice_memory_drops_past_days() {
+    let r = rig(UNKNOWN);
+    let day = 86_400_000;
+    for now in [day, day, 2 * day, day] {
+        assert_eq!(r.dispatcher.check_budget("o/r", now), Err(Why::Budget));
+    }
+    let days: Vec<i64> = unknowns(&r).into_iter().map(|(_, d)| d).collect();
+    assert_eq!(days, vec![1, 2, 1]);
+}
+
+#[test]
 fn an_unreadable_budget_does_not_stop_work_started_by_hand() {
     let r = rig(UNKNOWN);
     let started = r

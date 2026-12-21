@@ -20,10 +20,11 @@ impl Dispatcher {
 
     fn notice_unknown(&self, project: &str, now: i64) {
         let day = now.div_euclid(DAY_MS);
-        let fresh = self
-            .lock()
-            .budget_unknown
-            .insert((project.to_string(), day));
+        let fresh = {
+            let mut inner = self.lock();
+            inner.budget_unknown.retain(|(_, seen)| *seen >= day);
+            inner.budget_unknown.insert((project.to_string(), day))
+        };
         if fresh {
             self.parts.notices.budget_unknown(project, day);
             self.log(BotStep::Noticed, Some(Why::Budget), 1, None);

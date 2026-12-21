@@ -198,10 +198,8 @@ impl Train {
             return self.merge_switch(project);
         }
         let key = shadow::key(project);
-        if let Some(flag) = lock(&self.permissions).get(&(key.clone(), permission)) {
-            return flag.clone();
-        }
         if permission_record::unreadable(&self.data_dir) {
+            lock(&self.permissions).retain(|(held, _), _| *held != key);
             if !self
                 .record_told
                 .swap(true, std::sync::atomic::Ordering::SeqCst)
@@ -219,6 +217,9 @@ impl Train {
         }
         self.record_told
             .store(false, std::sync::atomic::Ordering::SeqCst);
+        if let Some(flag) = lock(&self.permissions).get(&(key.clone(), permission)) {
+            return flag.clone();
+        }
         let loaded = permission_record::load(&self.data_dir, &key);
         let mut held = lock(&self.permissions);
         for (p, on) in loaded {
@@ -235,8 +236,16 @@ impl Train {
         permission: Permission,
         on: bool,
     ) -> Result<bool, String> {
-        permission_record::save(&self.data_dir, &shadow::key(project), permission, on)?;
-        Ok(self.permission_switch(project, permission).set(on))
+        let flag = self.permission_switch(project, permission);
+        match permission_record::save(&self.data_dir, &shadow::key(project), permission, on) {
+            Ok(()) => Ok(flag.set(on)),
+            Err(error) => {
+                if !on {
+                    flag.set(false);
+                }
+                Err(error)
+            }
+        }
     }
 
     pub fn gate_pinned(&self, project: &str) -> bool {
