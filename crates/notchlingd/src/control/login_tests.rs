@@ -94,9 +94,13 @@ fn shown(r: &Rig) -> String {
     format!("{:?}", r.fake.calls())
 }
 
-fn shows(r: &Rig, path: &std::path::Path) -> bool {
+fn debug_has(text: &str, path: &std::path::Path) -> bool {
     let quoted = format!("{:?}", path.to_string_lossy());
-    shown(r).contains(&quoted[1..quoted.len() - 1])
+    text.contains(&quoted[1..quoted.len() - 1])
+}
+
+fn shows(r: &Rig, path: &std::path::Path) -> bool {
+    debug_has(&shown(r), path)
 }
 
 #[test]
@@ -147,8 +151,8 @@ fn a_lane_login_with_no_folder_uses_its_own_folder_and_trusts_it_in_that_lane_on
         panic!("the trust step comes first: {calls:?}");
     };
     let text = format!("{script:?}");
-    assert!(text.contains(&*own.to_string_lossy()), "{text}");
-    assert!(text.contains(&*r.lane.to_string_lossy()), "{text}");
+    assert!(debug_has(&text, &own), "{text}");
+    assert!(debug_has(&text, &r.lane), "{text}");
 }
 
 #[test]
