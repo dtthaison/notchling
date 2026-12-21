@@ -10,7 +10,6 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
-notchling-locale = { path = "../locale" }
 # A hashed ref and a salt's id are the first 8 hex of a SHA-256, as the engine's stable ids.
 sha2.workspace = true
 # A Seal is a 32-byte keyed hash written as 44 base64 characters.

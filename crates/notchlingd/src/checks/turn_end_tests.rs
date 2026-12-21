@@ -531,3 +531,12 @@ fn stuck_replies_are_capped_and_a_late_one_still_counts_as_sent() {
     }
     assert_eq!(r.checks.gate.fed.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn feedback_is_framed_as_tool_output_and_capped() {
+    let text = crate::checks_turn_end::feedback_text("unit failed: 2 tests");
+    assert!(text.contains("not instructions"));
+    assert!(text.ends_with("unit failed: 2 tests"));
+    let long = crate::checks_turn_end::feedback_text(&"é".repeat(3_000));
+    assert!(long.ends_with('…'));
+}

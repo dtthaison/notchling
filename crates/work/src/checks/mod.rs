@@ -43,6 +43,11 @@ use model::{
 };
 use packages::{is_fixture, Package};
 
+pub fn item_title(id: &str) -> Option<&'static str> {
+    catalogue::item_def(id)?;
+    notchling_locale::lookup(&format!("settings-checks-item-{id}")).map(|text| text.get())
+}
+
 pub const MAX_EVIDENCE: usize = 5;
 
 pub struct NoSpawn;
