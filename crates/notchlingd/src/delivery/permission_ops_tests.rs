@@ -71,7 +71,7 @@ fn an_existing_project_keeps_working_and_the_defaults_are_recorded() {
         .iter()
         .map(|p| p["on"].as_bool().unwrap())
         .collect();
-    assert_eq!(on, [true, true, true, true, false, false]);
+    assert_eq!(on, [true, true, true, true, false, true]);
     for p in [
         Permission::Issues,
         Permission::Comment,
@@ -81,10 +81,10 @@ fn an_existing_project_keeps_working_and_the_defaults_are_recorded() {
         assert!(rig.train.allows(PROJECT, p));
     }
     assert!(!rig.train.allows(PROJECT, Permission::Merge));
-    assert!(!rig.train.allows(PROJECT, Permission::Release));
+    assert!(rig.train.allows(PROJECT, Permission::Release));
     let recorded =
         std::fs::read_to_string(rig.train.data_dir().join("github-permissions.json")).unwrap();
-    assert!(recorded.contains("\"issues\": true") && recorded.contains("\"release\": false"));
+    assert!(recorded.contains("\"issues\": true") && recorded.contains("\"release\": true"));
 }
 
 #[test]
@@ -94,11 +94,15 @@ fn a_recorded_off_survives_a_new_train_over_the_same_folder() {
         .call(&agent_caller(), ops::DELIVERY_PERMISSION_OFF, &args("push"))
         .expect("off");
     group
-        .call(&app_caller(), ops::DELIVERY_PERMISSION_ON, &args("release"))
-        .expect("on");
+        .call(
+            &agent_caller(),
+            ops::DELIVERY_PERMISSION_OFF,
+            &args("release"),
+        )
+        .expect("off");
     let again = crate::delivery_train::permission_record::load(rig.train.data_dir(), PROJECT);
     assert_eq!(again[&Permission::Push], false);
-    assert_eq!(again[&Permission::Release], true);
+    assert_eq!(again[&Permission::Release], false);
     assert_eq!(again[&Permission::Issues], true);
 }
 
@@ -108,7 +112,7 @@ fn turning_one_on_and_off_changes_only_that_gate() {
     let on = group
         .call(&app_caller(), ops::DELIVERY_PERMISSION_ON, &args("release"))
         .expect("on");
-    assert_eq!(on["changed"], true);
+    assert_eq!(on["changed"], false);
     assert!(rig.train.allows(PROJECT, Permission::Release));
     assert!(!rig.train.allows(PROJECT, Permission::Merge));
     let off = group
@@ -201,4 +205,29 @@ fn the_old_merge_command_still_turns_the_merge_entry_off() {
         )
         .expect("old status");
     assert_eq!(status["on"], false);
+}
+
+#[test]
+fn a_corrupt_record_reads_as_all_off_and_is_left_as_it_is() {
+    let rig = rig("perm-corrupt", Vec::new(), 3);
+    let file = rig.train.data_dir().join("github-permissions.json");
+    std::fs::create_dir_all(rig.train.data_dir()).unwrap();
+    std::fs::write(&file, b"{ not json").unwrap();
+    for p in [
+        Permission::Issues,
+        Permission::Comment,
+        Permission::Push,
+        Permission::Pr,
+    ] {
+        assert!(!rig.train.allows(PROJECT, p));
+    }
+    rig.train.set_permission(PROJECT, Permission::Issues, true);
+    assert_eq!(std::fs::read(&file).unwrap(), b"{ not json");
+}
+
+#[test]
+fn a_user_merge_needs_only_the_project_permission_not_the_train_switch() {
+    let (rig, _group) = group("perm-user-merge");
+    assert!(!rig.train.allows(PROJECT, Permission::Merge));
+    assert!(rig.train.allows_user(PROJECT, Permission::Merge));
 }

@@ -3,7 +3,7 @@
 ## Refusal
 
 # Why an action on the forge was refused. $permission is the switch's name (issues, comment, push, pr, merge or release), $project is owner/repo.
-github-permissions-off = The { $permission } switch is off for { $project }. Turn it on in Settings > GitHub.
+github-permissions-off = The { $permission } switch is off for { $project }. Turn it on in Settings > Autonomy.
 
 ## Switch names and what they allow
 
@@ -45,14 +45,17 @@ github-permissions-ask-title = Turn on a GitHub switch for { $project }
 ## Refusal without a project name (an error that has no room for one)
 
 # Why an action on the forge was refused: the issues switch is off.
-github-permissions-off-issues = The issues switch is off. Turn it on in Settings > GitHub.
+github-permissions-off-issues = The issues switch is off. Turn it on in Settings > Autonomy.
 # Why an action on the forge was refused: the comment switch is off.
-github-permissions-off-comment = The comment switch is off. Turn it on in Settings > GitHub.
+github-permissions-off-comment = The comment switch is off. Turn it on in Settings > Autonomy.
 # Why an action on the forge was refused: the push switch is off.
-github-permissions-off-push = The push switch is off. Turn it on in Settings > GitHub.
+github-permissions-off-push = The push switch is off. Turn it on in Settings > Autonomy.
 # Why an action on the forge was refused: the pr switch is off.
-github-permissions-off-pr = The pr switch is off. Turn it on in Settings > GitHub.
+github-permissions-off-pr = The pr switch is off. Turn it on in Settings > Autonomy.
 # Why an action on the forge was refused: the merge switch is off.
-github-permissions-off-merge = The merge switch is off. Turn it on in Settings > GitHub.
+github-permissions-off-merge = The merge switch is off. Turn it on in Settings > Autonomy.
 # Why an action on the forge was refused: the release switch is off.
-github-permissions-off-release = The release switch is off. Turn it on in Settings > GitHub.
+github-permissions-off-release = The release switch is off. Turn it on in Settings > Autonomy.
+
+# Why a write to the forge was refused: Notchling has no switch that covers it.
+github-permissions-off-unmapped = That write to GitHub is not one Notchling allows.

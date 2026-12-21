@@ -85,6 +85,7 @@ pub struct Train {
     busy: Mutex<BTreeSet<String>>,
     shadowed: Mutex<BTreeMap<String, u64>>,
     notices: OnceLock<Arc<dyn Notices>>,
+    record_told: std::sync::atomic::AtomicBool,
     upgrades: OnceLock<std::sync::Weak<crate::checks_ops::ChecksOps>>,
     stores: OnceLock<Arc<dyn crate::delivery_facts::Stores>>,
 }
@@ -96,6 +97,15 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Gate for Train {
     fn allows(&self, project: &str, permission: Permission) -> bool {
         self.permission_switch(project, permission).is_on()
+            && (permission != Permission::Merge
+                || permission_record::merge_allowed(&self.data_dir, &shadow::key(project)))
+    }
+
+    fn allows_user(&self, project: &str, permission: Permission) -> bool {
+        if permission == Permission::Merge {
+            return permission_record::merge_allowed(&self.data_dir, &shadow::key(project));
+        }
+        self.allows(project, permission)
     }
 }
 
@@ -154,6 +164,7 @@ impl Train {
             busy: Mutex::new(BTreeSet::new()),
             shadowed: Mutex::new(BTreeMap::new()),
             notices: OnceLock::new(),
+            record_told: std::sync::atomic::AtomicBool::new(false),
             upgrades: OnceLock::new(),
             stores: OnceLock::new(),
         })
@@ -191,6 +202,16 @@ impl Train {
         let key = shadow::key(project);
         let mut held = lock(&self.permissions);
         if !held.contains_key(&(key.clone(), permission)) {
+            if permission_record::unreadable(&self.data_dir)
+                && !self
+                    .record_told
+                    .swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                let reason = notchling_locale::delivery::permissions_file_unreadable(
+                    permission_record::FILE_NAME,
+                );
+                self.tell(|notices| notices.held(project, &reason));
+            }
             for (p, on) in permission_record::load(&self.data_dir, &key) {
                 held.insert(
                     (key.clone(), p),
@@ -348,6 +369,24 @@ impl Train {
     pub fn config(&self, repo: &Repo) -> Result<Config, String> {
         self.config_text(repo)
             .map(|(config, _)| crate::delivery_checks::applied(&self.data_dir, repo, config).0)
+    }
+
+    pub fn budget_of(
+        &self,
+        repo: &Repo,
+    ) -> Result<notchling_work::delivery::budget::Budget, String> {
+        let branch = self
+            .source
+            .default_branch(repo)
+            .map_err(|e| format!("the default branch can't be read: {e}"))?;
+        let text = self
+            .source
+            .config_text(repo, &branch)
+            .map_err(|e| format!("{} can't be read: {e}", config::FILE))?;
+        if text.is_none() {
+            return Ok(Default::default());
+        }
+        self.config(repo).map(|config| config.budget)
     }
 
     pub fn config_text(&self, repo: &Repo) -> Result<(Config, Option<String>), String> {

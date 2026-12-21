@@ -5,19 +5,35 @@ use std::path::Path;
 
 const FILE: &str = "github-permissions.json";
 
+pub const FILE_NAME: &str = FILE;
+
 pub fn default_on(permission: Permission) -> bool {
-    !matches!(permission, Permission::Merge | Permission::Release)
+    permission != Permission::Merge
 }
 
-fn read(dir: &Path) -> Map<String, Value> {
-    std::fs::read(dir.join(FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .and_then(|v| match v {
-            Value::Object(map) => Some(map),
-            _ => None,
-        })
-        .unwrap_or_default()
+fn read(dir: &Path) -> Result<Map<String, Value>, ()> {
+    match std::fs::read(dir.join(FILE)) {
+        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+            Ok(Value::Object(map)) => Ok(map),
+            _ => Err(()),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(_) => Err(()),
+    }
+}
+
+pub fn unreadable(dir: &Path) -> bool {
+    read(dir).is_err()
+}
+
+pub fn merge_allowed(dir: &Path, project: &str) -> bool {
+    match read(dir) {
+        Ok(all) => match all.get(project) {
+            Some(Value::Object(row)) => row.get("merge").and_then(Value::as_bool).unwrap_or(true),
+            _ => true,
+        },
+        Err(()) => false,
+    }
 }
 
 fn write(dir: &Path, all: Map<String, Value>) {
@@ -42,7 +58,9 @@ fn entry(row: &Map<String, Value>) -> BTreeMap<Permission, bool> {
 }
 
 pub fn load(dir: &Path, project: &str) -> BTreeMap<Permission, bool> {
-    let mut all = read(dir);
+    let Ok(mut all) = read(dir) else {
+        return entry(&Map::new()).into_keys().map(|p| (p, false)).collect();
+    };
     if let Some(Value::Object(row)) = all.get(project) {
         return entry(row);
     }
@@ -60,7 +78,9 @@ pub fn save(dir: &Path, project: &str, permission: Permission, on: bool) {
     if permission == Permission::Merge {
         return;
     }
-    let mut all = read(dir);
+    let Ok(mut all) = read(dir) else {
+        return;
+    };
     let mut row = match all.remove(project) {
         Some(Value::Object(row)) => row,
         _ => {

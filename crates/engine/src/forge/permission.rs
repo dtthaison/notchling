@@ -80,6 +80,10 @@ impl Permission {
 
 pub trait Gate: Send + Sync {
     fn allows(&self, project: &str, permission: Permission) -> bool;
+
+    fn allows_user(&self, project: &str, permission: Permission) -> bool {
+        self.allows(project, permission)
+    }
 }
 
 pub struct Open;
@@ -110,6 +114,14 @@ impl GatedForge {
 
     fn may(&self, repo: &RepoId, permission: Permission) -> Result<(), ForgeError> {
         check(self.gate.as_ref(), &repo.slug(), permission).map_err(ForgeError::denied)
+    }
+
+    fn may_by_user(&self, repo: &RepoId, permission: Permission) -> Result<(), ForgeError> {
+        if self.gate.allows_user(&repo.slug(), permission) {
+            Ok(())
+        } else {
+            Err(ForgeError::denied(permission.refusal(&repo.slug())))
+        }
     }
 }
 
@@ -145,7 +157,7 @@ impl Forge for GatedForge {
     }
 
     fn merge_pull(&self, repo: &RepoId, number: u64, auto: bool) -> Result<(), ForgeError> {
-        self.may(repo, Permission::Merge)?;
+        self.may_by_user(repo, Permission::Merge)?;
         self.inner.merge_pull(repo, number, auto)
     }
 
@@ -171,5 +183,14 @@ impl Gate for Late {
             .as_ref()
             .and_then(|gate| gate.upgrade())
             .is_some_and(|gate| gate.allows(project, permission))
+    }
+
+    fn allows_user(&self, project: &str, permission: Permission) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|gate| gate.upgrade())
+            .is_some_and(|gate| gate.allows_user(project, permission))
     }
 }

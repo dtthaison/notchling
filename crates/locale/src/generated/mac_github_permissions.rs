@@ -85,43 +85,49 @@ pub mod words {
             PERMISSIONS_OFF_RELEASE.get()
         }
 
-        pub const PERMISSIONS_PR_DETAIL: Text = Text(49865, 14);
+        pub const PERMISSIONS_OFF_UNMAPPED: Text = Text(49865, 14);
+
+        pub fn permissions_off_unmapped() -> &'static str {
+            PERMISSIONS_OFF_UNMAPPED.get()
+        }
+
+        pub const PERMISSIONS_PR_DETAIL: Text = Text(49865, 15);
 
         pub fn permissions_pr_detail() -> &'static str {
             PERMISSIONS_PR_DETAIL.get()
         }
 
-        pub const PERMISSIONS_PR_TITLE: Text = Text(49865, 15);
+        pub const PERMISSIONS_PR_TITLE: Text = Text(49865, 16);
 
         pub fn permissions_pr_title() -> &'static str {
             PERMISSIONS_PR_TITLE.get()
         }
 
-        pub const PERMISSIONS_PUSH_DETAIL: Text = Text(49865, 16);
+        pub const PERMISSIONS_PUSH_DETAIL: Text = Text(49865, 17);
 
         pub fn permissions_push_detail() -> &'static str {
             PERMISSIONS_PUSH_DETAIL.get()
         }
 
-        pub const PERMISSIONS_PUSH_TITLE: Text = Text(49865, 17);
+        pub const PERMISSIONS_PUSH_TITLE: Text = Text(49865, 18);
 
         pub fn permissions_push_title() -> &'static str {
             PERMISSIONS_PUSH_TITLE.get()
         }
 
-        pub const PERMISSIONS_RELEASE_DETAIL: Text = Text(49865, 18);
+        pub const PERMISSIONS_RELEASE_DETAIL: Text = Text(49865, 19);
 
         pub fn permissions_release_detail() -> &'static str {
             PERMISSIONS_RELEASE_DETAIL.get()
         }
 
-        pub const PERMISSIONS_RELEASE_TITLE: Text = Text(49865, 19);
+        pub const PERMISSIONS_RELEASE_TITLE: Text = Text(49865, 20);
 
         pub fn permissions_release_title() -> &'static str {
             PERMISSIONS_RELEASE_TITLE.get()
         }
 
-        pub const PERMISSIONS_SEARCH: Text = Text(49865, 20);
+        pub const PERMISSIONS_SEARCH: Text = Text(49865, 21);
 
         pub fn permissions_search() -> &'static str {
             PERMISSIONS_SEARCH.get()
@@ -146,6 +152,7 @@ pub(super) const MODULE: Module = Module {
         "github-permissions-off-pr",
         "github-permissions-off-push",
         "github-permissions-off-release",
+        "github-permissions-off-unmapped",
         "github-permissions-pr-detail",
         "github-permissions-pr-title",
         "github-permissions-push-detail",
@@ -163,13 +170,14 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Open Issues"),
             Body::Plain("The App may merge pull requests that have full evidence."),
             Body::Plain("Merge"),
-            Body::Parts(&[Part::Lit("The "), Part::Str(0), Part::Lit(" switch is off for "), Part::Str(1), Part::Lit(". Turn it on in Settings > GitHub.")]),
-            Body::Plain("The comment switch is off. Turn it on in Settings > GitHub."),
-            Body::Plain("The issues switch is off. Turn it on in Settings > GitHub."),
-            Body::Plain("The merge switch is off. Turn it on in Settings > GitHub."),
-            Body::Plain("The pr switch is off. Turn it on in Settings > GitHub."),
-            Body::Plain("The push switch is off. Turn it on in Settings > GitHub."),
-            Body::Plain("The release switch is off. Turn it on in Settings > GitHub."),
+            Body::Parts(&[Part::Lit("The "), Part::Str(0), Part::Lit(" switch is off for "), Part::Str(1), Part::Lit(". Turn it on in Settings > Autonomy.")]),
+            Body::Plain("The comment switch is off. Turn it on in Settings > Autonomy."),
+            Body::Plain("The issues switch is off. Turn it on in Settings > Autonomy."),
+            Body::Plain("The merge switch is off. Turn it on in Settings > Autonomy."),
+            Body::Plain("The pr switch is off. Turn it on in Settings > Autonomy."),
+            Body::Plain("The push switch is off. Turn it on in Settings > Autonomy."),
+            Body::Plain("The release switch is off. Turn it on in Settings > Autonomy."),
+            Body::Plain("That write to GitHub is not one Notchling allows."),
             Body::Plain("The App may open and update pull requests."),
             Body::Plain("Open Pull Requests"),
             Body::Plain("The App may push agent branches."),

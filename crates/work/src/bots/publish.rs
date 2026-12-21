@@ -8,6 +8,7 @@ use crate::github::{
     Error, Repo,
 };
 use notchling_engine::forge::github::{repo_api_url, web_url};
+use notchling_engine::forge::permission::Permission;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -284,6 +285,9 @@ impl Publisher<'_> {
 
     fn push(&self, head: &Head<'_>, token: &Token) -> Result<ResultRef, Failure> {
         (self.gate)()?;
+        self.app
+            .permits(self.repo, Permission::Push)
+            .map_err(|_| Failure::Refused("permission_off_push"))?;
         self.git.push(head, token, self.gate)?;
         Ok(ResultRef::default())
     }

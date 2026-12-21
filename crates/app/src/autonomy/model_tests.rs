@@ -113,3 +113,14 @@ fn the_requests_carry_the_project_the_level_and_the_level_before() {
         json!({"project": "octo/hello", "level": "tiered", "was": "ask"})
     );
 }
+
+#[test]
+fn choosing_another_project_clears_the_old_projects_switches() {
+    let mut model = AutonomyModel::default();
+    model.permissions.loaded(Ok(json!({"permissions": [
+        {"name": "issues", "on": true, "title": "Open Issues", "detail": "d"}
+    ]})));
+    assert!(!model.permissions.switches.is_empty());
+    assert!(model.choose("octo/b"));
+    assert!(model.permissions.switches.is_empty());
+}

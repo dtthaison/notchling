@@ -42,6 +42,10 @@ fn a_spent_week_waits_until_monday() {
 }
 
 #[test]
-fn spend_that_cannot_be_read_does_not_stop_new_work() {
-    assert_eq!(waits(&budget(1_000, 5_000), None, NOW), None);
+fn spend_that_cannot_be_read_holds_new_work_for_the_ttl() {
+    assert_eq!(
+        waits(&budget(1_000, 5_000), None, NOW),
+        Some(NOW + CONFIG_TTL_SECS)
+    );
+    assert_eq!(waits(&Budget::default(), None, NOW), None);
 }

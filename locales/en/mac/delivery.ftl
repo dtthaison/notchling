@@ -141,3 +141,6 @@ delivery-release-promote-detail = The smoke run passed on the Beta build. Promot
 delivery-release-promote = Promote to Stable
 # The error an agent gets when it tries to record a passing smoke run by hand.
 delivery-release-pass-needs-person = Only the user or a smoke run Notchling started records a pass. Run notchling release smoke run instead.
+
+# Shown when the file that keeps the per-project GitHub switches can't be read, so every switch counts as off. $file is the file's name.
+delivery-permissions-file-unreadable = The file { $file } can't be read, so every GitHub switch counts as off. Fix or remove the file to turn them on again.

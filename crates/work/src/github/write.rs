@@ -1,4 +1,4 @@
-use super::gate::classify;
+use super::gate::{classify, Class};
 use super::{
     api::system_clock,
     app_jwt,
@@ -286,8 +286,20 @@ impl AppClient {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, Error> {
-        if let Some((project, permission)) = classify(method, path) {
-            self.allow(&project, permission)?;
+        match classify(method, path, body) {
+            Class::Free => {}
+            Class::Refused => {
+                return Err(Error::Refused(
+                    notchling_locale::github::permissions_off_unmapped(),
+                ))
+            }
+            Class::Needs(Some(project), permission) => self.allow(&project, permission)?,
+            Class::Needs(None, permission) => {
+                let project = self.project_of(token).ok_or(Error::Refused(
+                    notchling_locale::github::permissions_off_unmapped(),
+                ))?;
+                self.allow(&project, permission)?;
+            }
         }
         let response = self
             .transport
@@ -306,6 +318,17 @@ impl AppClient {
     ) -> Result<Option<String>, Error> {
         let info = self.request(token, "GET", &repo_path(repo, ""), None)?;
         Ok(info["default_branch"].as_str().map(str::to_owned))
+    }
+
+    fn project_of(&self, token: &Arc<Token>) -> Option<String> {
+        locked(&self.cache)
+            .as_ref()
+            .filter(|entry| Arc::ptr_eq(&entry.token, token))
+            .map(|entry| entry.repo.to_string())
+    }
+
+    pub fn permits(&self, repo: &Repo, permission: Permission) -> Result<(), Error> {
+        self.allow(&repo.to_string(), permission)
     }
 
     fn allow(&self, project: &str, permission: Permission) -> Result<(), Error> {

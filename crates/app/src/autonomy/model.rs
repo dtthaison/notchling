@@ -105,6 +105,9 @@ impl AutonomyModel {
         self.project = Some(repo.to_string());
         self.load = Load::Idle;
         self.error = None;
+        self.permissions.switches.clear();
+        self.permissions.error = None;
+        self.permissions.note = None;
         true
     }
 
