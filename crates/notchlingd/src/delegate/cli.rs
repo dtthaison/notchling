@@ -626,7 +626,6 @@ mod tests {
 
     #[test]
     fn a_tool_that_is_off_is_refused_with_the_setting_to_turn_on() {
-        notchling_agent::words::install();
         let file = settings_with("refuse", &[("delegateCodex", false)]);
         let failure = off_refusal(&words(&["codex", "--json", "--", "hi"]), &file).unwrap();
         assert_eq!(failure.exit, contract::REFUSED);

@@ -13,7 +13,6 @@ const DEADLINE: Duration = Duration::from_secs(5);
 
 #[test]
 fn a_timed_out_machine_does_not_hold_up_the_rest_or_the_next_update() {
-    notchling_agent::words::install();
     let (started, did_start) = mpsc::channel();
     let (release, blocked) = mpsc::channel::<()>();
     let blocked = Mutex::new(blocked);

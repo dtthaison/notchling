@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 fn gone_folder(tag: &str) -> String {
-    crate::common::install_words();
     std::env::temp_dir()
         .join(format!("nl-issue-305-{}-{tag}", std::process::id()))
         .join("deleted-project")

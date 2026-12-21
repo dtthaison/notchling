@@ -5,9 +5,7 @@ use notchling_engine::sessions::Agent;
 use notchling_local_api::ApiError;
 use notchling_work::checks::gate::{Outcome, ProjectGate};
 use notchling_work::checks::saved::Kind;
-use notchling_work::checks::turn_end::{
-    cap_feedback, last_turn_end, Ended, Mark, TurnTool, TurnWatch,
-};
+use notchling_work::checks::turn_end::{last_turn_end, Ended, Mark, TurnTool, TurnWatch};
 use notchling_work::checks::warm::WarmWatch;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -21,14 +19,15 @@ pub const MAX_TURN_RUNS: usize = 8;
 pub const MAX_FED: usize = 512;
 pub const MAX_PENDING: usize = 64;
 
-pub(crate) fn feedback_text(reason: &str) -> String {
-    cap_feedback(notchling_locale::inbox::checks_gate_feedback(reason))
-}
 pub const MAX_MARKS: usize = notchling_work::checks::turn_end::MAX_WATCHED;
 pub const MAX_FEEDING: usize = 4;
 pub const FEED_WAIT: Duration = Duration::from_secs(10);
 pub const TAIL_BYTES: u64 = 262_144;
 const FEEDBACK_ERROR: &str = "feedback is {\"codex\" or \"antigravity\": true or false}";
+
+pub(crate) fn feedback_text(reason: &str) -> String {
+    notchling_agent::words::gate_feedback(reason)
+}
 
 pub type Feed = Arc<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
 pub type TurnTokens = Arc<dyn Fn(&str, Kind, i64) -> Option<u64> + Send + Sync>;

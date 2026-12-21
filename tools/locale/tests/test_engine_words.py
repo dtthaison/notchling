@@ -65,6 +65,27 @@ class EngineWordsTests(unittest.TestCase):
         self.assertEqual(self.run_gen()[0], 0)
         self.assertIn('text("consent-deny")', self.mirror.read_text(encoding="utf-8"))
 
+    def test_brace_imports_are_mirrored(self):
+        self.src.joinpath("lib.rs").write_text(
+            "use crate::words::{chat::{moved_to as moved}, consent::{deny as no, allow_once}};\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self.run_gen()[0], 0)
+        mirror = self.mirror.read_text(encoding="utf-8")
+        self.assertIn("pub fn moved_to(", mirror)
+        self.assertIn('text("consent-deny")', mirror)
+        self.assertIn('text("consent-allow-once")', mirror)
+        self.assertNotIn("pub fn secret_approval(", mirror)
+
+    def test_a_glob_import_mirrors_the_whole_module(self):
+        self.src.joinpath("lib.rs").write_text("use crate::words::consent::*;\n", encoding="utf-8")
+        self.assertEqual(self.run_gen()[0], 0)
+        mirror = self.mirror.read_text(encoding="utf-8")
+        self.assertIn('text("consent-deny")', mirror)
+        self.assertIn('text("consent-allow-once")', mirror)
+        self.assertIn("pub fn secret_approval(", mirror)
+        self.assertNotIn("pub mod chat {", mirror)
+
     def test_a_word_locales_lack_is_refused(self):
         self.uses("crate::words::chat::no_such_word();")
         code, _, err = self.run_gen("--check")

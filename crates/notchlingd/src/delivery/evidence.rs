@@ -52,11 +52,7 @@ fn level_at(value: Option<&Value>) -> &'static str {
         .and_then(Value::as_str)
         .and_then(Level::parse)
         .unwrap_or_default();
-    match level {
-        Level::Ask => notchling_locale::settings::autonomy_ask(),
-        Level::Tiered => notchling_locale::settings::autonomy_tiered(),
-        Level::Full => notchling_locale::settings::autonomy_full(),
-    }
+    notchling_agent::words::autonomy_title(level)
 }
 
 pub fn autonomy_reply(reply: &Value) -> String {

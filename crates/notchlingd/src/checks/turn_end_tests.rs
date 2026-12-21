@@ -538,5 +538,6 @@ fn feedback_is_framed_as_tool_output_and_capped() {
     assert!(text.contains("not instructions"));
     assert!(text.ends_with("unit failed: 2 tests"));
     let long = crate::checks_turn_end::feedback_text(&"é".repeat(3_000));
+    assert!(long.len() <= notchling_engine::checks::turn_end::MAX_FEEDBACK + '…'.len_utf8());
     assert!(long.ends_with('…'));
 }

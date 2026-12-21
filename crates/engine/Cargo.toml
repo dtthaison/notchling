@@ -11,6 +11,7 @@ doctest = false
 
 [features]
 testkit = ["dep:libc"]
+test-words = ["dep:notchling-locale"]
 
 [dependencies]
 serde.workspace = true
@@ -43,10 +44,11 @@ rusqlite.workspace = true
 kitoken.workspace = true
 memmap2.workspace = true
 libc = { workspace = true, optional = true }
+notchling-locale = { path = "../locale", optional = true }
 
 [dev-dependencies]
 libc.workspace = true
-notchling-locale = { path = "../locale" }
+notchling-engine = { path = ".", features = ["test-words"] }
 # Test certificates only, and an independent WebSocket client to talk to the bridge.
 rcgen.workspace = true
 tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }

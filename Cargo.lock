@@ -4492,6 +4492,7 @@ dependencies = [
  "kitoken",
  "libc",
  "memmap2",
+ "notchling-engine",
  "notchling-events",
  "notchling-locale",
  "notchling-platform",

@@ -60,12 +60,12 @@ pub fn installed() -> bool {
     resolver().is_some()
 }
 
-#[cfg(not(test))]
+#[cfg(not(feature = "test-words"))]
 fn resolver() -> Option<&'static Resolver> {
     RESOLVER.get()
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-words")]
 fn resolver() -> Option<&'static Resolver> {
     Some(RESOLVER.get_or_init(testing::locale))
 }
@@ -80,7 +80,7 @@ pub fn say(key: &'static str, args: &[Arg<'_>]) -> String {
         .unwrap_or_else(|| key.to_owned())
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-words")]
 mod testing {
     use super::{Arg, Resolver};
 

@@ -123,6 +123,7 @@ impl Server {
 }
 
 fn main() {
+    notchling_agent::words::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| args.iter().any(|a| a == name);
     let number = |name: &str| {

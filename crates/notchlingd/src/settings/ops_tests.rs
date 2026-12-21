@@ -733,7 +733,6 @@ fn commit_failure_leaves_store_unchanged() {
 
 #[test]
 fn ask_allowed_commits_with_answered_by() {
-    notchling_agent::words::install();
     let r = rig("ask-by");
     r.app_follows_the_inbox();
     let id = ask(&r, "limitMode", json!("notify"));

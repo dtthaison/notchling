@@ -156,7 +156,6 @@ fn an_antigravity_job_reads_its_log_once_it_exists() {
 #[cfg(unix)]
 #[test]
 fn a_claude_job_is_titled_with_the_account_it_runs_on() {
-    notchling_agent::words::install();
     let s = Scratch::new("deleg-claude");
     let (codex, agy) = places(&s);
     let projects = vec![ClaudeProjects::new(

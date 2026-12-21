@@ -58,3 +58,4 @@ mod transcript_snapshot;
 mod transcript_subagents;
 mod transcript_subagents_chain;
 mod transcript_tick_cost;
+mod words_install;

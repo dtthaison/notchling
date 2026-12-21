@@ -66,11 +66,7 @@ pub fn projects_of(reply: &Value) -> Vec<(String, String)> {
 }
 
 pub fn title(level: Level) -> &'static str {
-    match level {
-        Level::Ask => t::settings::autonomy_ask(),
-        Level::Tiered => t::settings::autonomy_tiered(),
-        Level::Full => t::settings::autonomy_full(),
-    }
+    notchling_agent::words::autonomy_title(level)
 }
 
 pub fn description(level: Level) -> &'static str {

@@ -328,7 +328,6 @@ impl Drop for Setup {
 
 #[test]
 fn the_op_replies_with_the_account_the_job_or_the_refusal() {
-    notchling_agent::words::install();
     let dir = std::env::temp_dir().join(format!("nl-delegate-claude-op-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -367,7 +366,6 @@ fn the_op_replies_with_the_account_the_job_or_the_refusal() {
 
 #[test]
 fn a_signed_out_account_asks_for_a_new_sign_in_and_has_no_command() {
-    notchling_agent::words::install();
     let s = setup("signed-out", vec![], &["c"]);
     let reply = s.account(json!({"account": "c"}), T0);
     assert_eq!(reply["refused"]["code"], "signed_out");
@@ -950,7 +948,6 @@ fn an_error_without_a_limit_stores_nothing() {
 
 #[test]
 fn every_account_out_refuses_with_limit_reached() {
-    notchling_agent::words::install();
     let s = limited("all-out");
     let second = s.account(json!({}), T0 + 10.0);
     assert_eq!(second["id"], "a");

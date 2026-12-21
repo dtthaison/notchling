@@ -5,23 +5,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub fn install_words() {
-    use notchling_engine::words::{Arg, Resolver};
-    notchling_engine::words::install(Resolver {
-        text: |key| notchling_locale::lookup(key).map(|t| t.get()),
-        say: |key, args| {
-            let args: Vec<notchling_locale::Arg<'_>> = args
-                .iter()
-                .map(|arg| match arg {
-                    Arg::Str(s) => notchling_locale::Arg::Str(s),
-                    Arg::Num(n) => notchling_locale::Arg::Num(n.0.into()),
-                })
-                .collect();
-            notchling_locale::format_key(key, &args)
-        },
-    });
-}
-
 pub fn notchling_fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/notchling")

@@ -38,6 +38,35 @@ def messages(rust_files: Dict[str, str]) -> Dict[str, Dict[str, Tuple[str, str, 
     return modules
 
 
+def split_top(text: str) -> list:
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(text):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    parts.append(text[start:])
+    return [part.strip() for part in parts if part.strip()]
+
+
+def use_leaves(tree: str, prefix: Tuple[str, ...] = ()) -> Iterable[Tuple[Tuple[str, ...], str]]:
+    tree = re.sub(r"\s+", " ", tree).strip()
+    head, brace, rest = tree.partition("{")
+    if brace:
+        path = prefix + tuple(seg for seg in head.rstrip(":").split("::") if seg.strip())
+        for part in split_top(rest[: rest.rindex("}")]):
+            yield from use_leaves(part, path)
+        return
+    name, _, alias = tree.partition(" as ")
+    segs = prefix + tuple(seg.strip() for seg in name.split("::") if seg.strip())
+    if segs and segs[-1] == "self":
+        segs = segs[:-1]
+    yield segs, (alias.strip() or (segs[-1] if segs else ""))
+
+
 def used(engine_src: Path) -> Set[Tuple[str, str]]:
     out: Set[Tuple[str, str]] = set()
     for path in sorted(engine_src.rglob("*.rs")):
@@ -47,9 +76,27 @@ def used(engine_src: Path) -> Set[Tuple[str, str]]:
         out.update(re.findall(r"crate::words::(\w+)::(\w+)", text))
         for alias in re.findall(r"use crate::words as (\w+);", text):
             out.update(re.findall(rf"(?<!::)\b{alias}::(\w+)::(\w+)", text))
-        for module, alias in re.findall(r"use crate::words::(\w+) as (\w+);", text):
-            out.update((module, fn) for fn in re.findall(rf"(?<!::)\b{alias}::(\w+)", text))
+        for tree in re.findall(r"use crate::words::([^;]*);", text, re.S):
+            for segs, alias in use_leaves(tree):
+                if len(segs) == 2:
+                    out.add(segs)
+                elif len(segs) == 1 and alias == "*":
+                    continue
+                elif len(segs) == 1:
+                    out.update((segs[0], fn) for fn in re.findall(rf"(?<!::)\b{alias}::(\w+)", text))
     return out
+
+
+def glob_modules(engine_src: Path) -> Set[str]:
+    found: Set[str] = set()
+    for path in sorted(engine_src.rglob("*.rs")):
+        if path.relative_to(engine_src).parts[0] == "words":
+            continue
+        for tree in re.findall(r"use crate::words::([^;]*);", path.read_text(encoding="utf-8"), re.S):
+            for segs, alias in use_leaves(tree):
+                if len(segs) == 2 and segs[1] == "*":
+                    found.add(segs[0])
+    return found
 
 
 def lines_for(module: str, names: Iterable[str], fns: Dict[str, Tuple[str, str, str, str, str]]) -> list:
@@ -70,7 +117,9 @@ def lines_for(module: str, names: Iterable[str], fns: Dict[str, Tuple[str, str, 
 
 def render(rust_files: Dict[str, str], engine_src: Path) -> str:
     modules = messages(rust_files)
-    wanted = used(engine_src)
+    wanted = {(m, f) for m, f in used(engine_src) if f != "*"}
+    for module in glob_modules(engine_src):
+        wanted.update((module, fn) for fn in modules.get(module, {}))
     missing = sorted(f"{m}::{f}" for m, f in wanted if m in modules and f not in modules[m])
     if missing:
         raise ValueError("the engine uses words that locales/ lacks: " + ", ".join(missing))
