@@ -12,7 +12,7 @@ fn agent() -> Caller {
 
 fn fixture(name: &str) -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../engine/tests/fixtures/checks")
+        .join("../work/tests/fixtures/checks")
         .join(name)
         .join("repo")
         .canonicalize()
