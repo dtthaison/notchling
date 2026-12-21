@@ -28,7 +28,7 @@ pub fn verdict_of(outcome: &Outcome, max: u32) -> TurnVerdict {
             attempt: *attempt,
             max,
         },
-        Outcome::Pass(_) | Outcome::GaveUp { .. } => TurnVerdict::Pass,
+        Outcome::Pass(_) | Outcome::GaveUp { .. } | Outcome::NotRun { .. } => TurnVerdict::Pass,
     }
 }
 

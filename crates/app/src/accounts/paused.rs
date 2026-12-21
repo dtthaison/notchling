@@ -22,6 +22,14 @@ pub fn text(paused: &Paused, now: f64) -> String {
     }
 }
 
+pub fn text_in(paused: &Paused, now: f64, lane: Option<&str>) -> String {
+    let where_to = match lane {
+        Some(lane) => t::accounts::paused_where_lane(lane),
+        None => t::accounts::paused_where_main().to_owned(),
+    };
+    format!("{} · {where_to}", text(paused, now))
+}
+
 pub fn with_note(content: RowContent, paused: Option<&str>) -> RowContent {
     match (content, paused) {
         (RowContent::Limits(mut groups), Some(text)) => {

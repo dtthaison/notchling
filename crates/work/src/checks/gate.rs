@@ -262,6 +262,7 @@ pub enum PassReason {
     Queued,
     Green,
     GaveUp,
+    CouldNotRun,
 }
 
 impl PassReason {
@@ -282,6 +283,7 @@ impl PassReason {
             PassReason::Queued => "queued",
             PassReason::Green => "green",
             PassReason::GaveUp => "gave_up",
+            PassReason::CouldNotRun => "could_not_run",
         }
     }
 }
@@ -298,6 +300,9 @@ pub enum Outcome {
         summary: String,
         attempts: u32,
         card: bool,
+    },
+    NotRun {
+        note: String,
     },
 }
 
@@ -368,6 +373,13 @@ impl GateBook {
         self.entry(session).tree = Some(tree.to_string());
     }
 
+    pub fn busy(&mut self, session: &str) -> Outcome {
+        let chain = self.entry(session);
+        chain.tree = None;
+        chain.fresh = false;
+        Outcome::Pass(PassReason::MachineBusy)
+    }
+
     pub fn record(&mut self, session: &str, result: &RunResult, max: u32) -> Outcome {
         let chain = self.entry(session);
         if result.verdict == Verdict::Pass || result.verdict == Verdict::Skipped {
@@ -381,6 +393,10 @@ impl GateBook {
             return Outcome::Pass(PassReason::Green);
         }
         chain.tree = None;
+        if let Some(note) = not_run_note(result) {
+            chain.fresh = false;
+            return Outcome::NotRun { note };
+        }
         let summary = summary(result);
         let print = fingerprint(result);
         if chain.fresh && chain.last_fingerprint.as_deref() != Some(print.as_str()) {
@@ -480,6 +496,30 @@ fn was_not_started(step: &StepResult) -> bool {
 pub fn only_timed_out(result: &RunResult) -> bool {
     let mut steps = failing(result).peekable();
     steps.peek().is_some() && steps.all(|s| s.verdict == Verdict::Timeout)
+}
+
+pub fn not_run_note(result: &RunResult) -> Option<String> {
+    let steps: Vec<&StepResult> = failing(result).collect();
+    if steps.is_empty() || !steps.iter().all(|s| was_not_started(s)) {
+        return None;
+    }
+    let parts: Vec<String> = steps
+        .iter()
+        .map(|step| match last_line(&step.output) {
+            Some(line) => format!("{}: {line}", step.id),
+            None => t::inbox::checks_gate_step(&step.id, verdict_word(step.verdict)),
+        })
+        .collect();
+    let mut text = t::inbox::checks_gate_not_run(&parts.join("; "));
+    if text.len() > MAX_REASON {
+        let mut cut = MAX_REASON;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
+        text.push('…');
+    }
+    Some(text)
 }
 
 pub fn could_not_run(result: &RunResult) -> Option<String> {

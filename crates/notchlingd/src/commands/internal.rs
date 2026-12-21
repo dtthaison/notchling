@@ -110,6 +110,7 @@ pub const INTERNAL: &[Internal] = &[
     covered("accounts.switch", "accounts.request"),
     covered("accounts.add.begin", "accounts.request"),
     covered("accounts.remove", "accounts.request"),
+    covered("accounts.login", "accounts.request"),
     covered("accounts.move_all", "accounts.request"),
     internal("lanes.list", "app_ui"),
     covered("lanes.create", "accounts.request"),

@@ -136,6 +136,7 @@ pub enum RowEvent {
     SignIn,
     Remove,
     OpenSession,
+    LogIn,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

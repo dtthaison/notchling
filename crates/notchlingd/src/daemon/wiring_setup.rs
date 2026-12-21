@@ -185,8 +185,13 @@ pub(crate) fn account_asks(
     wired: &crate::daemon_wiring::Wired,
     layout: &Layout,
 ) -> Arc<crate::account_asks::AccountAsks> {
+    let claude = wired.accounts.store();
+    let held = claude.clone();
+    wired.acting.attach_main_holds(Arc::new(move |raw| {
+        held.snapshot().active.as_deref() == Some(raw)
+    }));
     let book = crate::account_asks_live::LiveBook::new(
-        wired.accounts.store(),
+        claude,
         wired.providers.clone(),
         wired.acting.clone(),
         notchling_engine::organizations::Organizations::new(&layout.data_dir)

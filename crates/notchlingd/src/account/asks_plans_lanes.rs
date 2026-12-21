@@ -340,6 +340,43 @@ impl AccountAsks {
         })
     }
 
+    pub(super) fn plan_login(
+        &self,
+        seen: &Seen,
+        id: &str,
+        base: impl Fn(&str) -> Value,
+        mine: &str,
+    ) -> Result<Plan, ApiError> {
+        let acct = self.found(seen, id)?;
+        self.owners(&[Owned::Account(acct.kind, acct.raw.clone())], mine)?;
+        self.gate(true)?;
+        let in_lane = seen.lanes.iter().any(|l| l.account_id == acct.raw);
+        let in_main = self
+            .main_account(seen)
+            .is_some_and(|main| main.raw == acct.raw);
+        if !in_lane && !in_main {
+            return Err(bad_why(LOGIN_NOT_IN_USE, "not_in_use"));
+        }
+        let shown = masked(&acct.email, &acct.id);
+        let mut change = base(acct.tool);
+        change["account"] = json!(acct.id);
+        change["apply"] = json!({"op": ops::ACCOUNTS_LOGIN, "args": {"account": acct.id}});
+        Ok(Plan {
+            target: format!("login:{}", acct.id),
+            change,
+            facts: json!([
+                fact(
+                    "consent-account",
+                    json!({"tool": acct.tool, "account": shown, "organization": mine})
+                ),
+                fact(
+                    "consent-account-login",
+                    json!({"tool": acct.tool, "account": shown})
+                ),
+            ]),
+        })
+    }
+
     pub(super) fn plan_lane_switch(
         &self,
         seen: &Seen,

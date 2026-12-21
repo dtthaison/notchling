@@ -183,6 +183,41 @@ fn an_expired_lane_login_pauses_its_stats_keeps_the_last_read_and_a_fresh_one_cl
 }
 
 #[test]
+fn a_changed_lane_login_clears_paused_without_waiting_for_the_next_sync() {
+    let (w, chain, http) = expired_world("lim-recheck");
+    let lane = service_for(LANE).unwrap();
+    chain.put(&lane, "me", FRESH);
+    http.answer(USAGE_URL, 200, USAGE);
+    let source =
+        ClaudeLimits::new(w.flag.clone(), w.ops.store()).with_clock(Arc::new(|| 1_800_000_000.0));
+    source.sync_usage_now();
+    chain.put(&lane, "me", EXPIRED);
+    source.sync_usage_now();
+    assert!(source.paused(ID2).is_some());
+    let reads = || {
+        http.seen()
+            .iter()
+            .filter(|(url, _)| url == USAGE_URL)
+            .count()
+    };
+    let before = reads();
+
+    source.recheck_logins();
+    assert!(
+        source.paused(ID2).is_some(),
+        "an unchanged login stays paused"
+    );
+    assert_eq!(reads(), before, "an expired login is not sent anywhere");
+
+    chain.put(&lane, "me", FRESH);
+    http.answer(USAGE_URL, 200, USAGE);
+    source.recheck_logins();
+    assert_eq!(source.paused(ID2), None);
+    assert_eq!(reads(), before + 1);
+    assert_eq!(source.usage_error(ID2), None);
+}
+
+#[test]
 fn nothing_is_renewed_while_accounts_is_off() {
     let (w, _chain, _http) = expired_world("lim-renew-off");
     let renewer = FakeRenewer::new(|_| {});
@@ -190,4 +225,105 @@ fn nothing_is_renewed_while_accounts_is_off() {
     w.flag.set(false);
     source.sync_usage_now();
     assert!(renewer.calls().is_empty());
+}
+
+const FRESH_TWO: &str =
+    r#"{"claudeAiOauth":{"accessToken":"fresh-two","expiresAt":4000000000000}}"#;
+
+fn ticking(clock: &Arc<std::sync::atomic::AtomicU64>) -> Arc<dyn Fn() -> f64 + Send + Sync> {
+    let clock = clock.clone();
+    Arc::new(move || clock.load(std::sync::atomic::Ordering::SeqCst) as f64)
+}
+
+fn usage_reads(http: &ScriptedHttp) -> usize {
+    http.seen()
+        .iter()
+        .filter(|(url, _)| url == USAGE_URL)
+        .count()
+}
+
+#[test]
+fn a_rejected_login_is_reread_only_when_it_changes_or_after_a_backoff() {
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    let (w, chain, http) = expired_world("lim-backoff");
+    let lane = service_for(LANE).unwrap();
+    chain.put(&lane, "me", FRESH);
+    for _ in 0..40 {
+        http.answer(USAGE_URL, 401, "{}");
+    }
+    let clock = Arc::new(AtomicU64::new(1_800_000_000));
+    let source = ClaudeLimits::new(w.flag.clone(), w.ops.store()).with_clock(ticking(&clock));
+    source.sync_usage_now();
+    assert!(source.paused(ID2).is_some());
+    let first = usage_reads(&http);
+
+    source.recheck_logins();
+    assert_eq!(
+        usage_reads(&http),
+        first,
+        "the same token is not sent again at once"
+    );
+
+    clock.fetch_add(11, SeqCst);
+    source.recheck_logins();
+    assert_eq!(
+        usage_reads(&http),
+        first + 1,
+        "after the first wait it is tried once"
+    );
+    assert!(source.paused(ID2).is_some());
+
+    clock.fetch_add(11, SeqCst);
+    source.recheck_logins();
+    assert_eq!(
+        usage_reads(&http),
+        first + 1,
+        "the wait doubled to 20 seconds"
+    );
+
+    clock.fetch_add(10, SeqCst);
+    source.recheck_logins();
+    assert_eq!(usage_reads(&http), first + 2);
+
+    for _ in 0..10 {
+        clock.fetch_add(300, SeqCst);
+        source.recheck_logins();
+    }
+    let last = usage_reads(&http);
+    clock.fetch_add(299, SeqCst);
+    source.recheck_logins();
+    assert_eq!(usage_reads(&http), last, "the wait stops at five minutes");
+    clock.fetch_add(1, SeqCst);
+    source.recheck_logins();
+    assert_eq!(usage_reads(&http), last + 1);
+
+    chain.put(&lane, "me", FRESH_TWO);
+    source.recheck_logins();
+    assert_eq!(
+        usage_reads(&http),
+        last + 2,
+        "a changed token is tried at once"
+    );
+}
+
+#[test]
+fn a_throttled_or_failing_reread_keeps_the_login_paused() {
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    for status in [429, 500, 503, 0] {
+        let (w, chain, http) = expired_world(&format!("lim-keep-{status}"));
+        let lane = service_for(LANE).unwrap();
+        chain.put(&lane, "me", FRESH);
+        http.answer(USAGE_URL, 401, "{}");
+        let clock = Arc::new(AtomicU64::new(1_800_000_000));
+        let source = ClaudeLimits::new(w.flag.clone(), w.ops.store()).with_clock(ticking(&clock));
+        source.sync_usage_now();
+        assert!(source.paused(ID2).is_some());
+
+        http.answer(USAGE_URL, status, "{}");
+        clock.fetch_add(11, SeqCst);
+        let before = usage_reads(&http);
+        source.recheck_logins();
+        assert_eq!(usage_reads(&http), before + 1, "{status}");
+        assert!(source.paused(ID2).is_some(), "{status} keeps it paused");
+    }
 }

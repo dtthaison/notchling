@@ -37,6 +37,7 @@ pub trait ClaudeSource: Send + Sync {
     fn sync_usage_now(&self) {
         self.sync_usage();
     }
+    fn recheck_logins(&self) {}
     fn accounts(&self) -> Vec<AccountInfo>;
     fn active_id(&self) -> Option<String>;
     fn usage(&self, id: &str) -> Option<AccountUsage>;

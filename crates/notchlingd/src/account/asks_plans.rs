@@ -120,7 +120,7 @@ fn session_id(text: &str) -> Result<(), ApiError> {
 
 pub(super) fn shape(action: &str, args: &Value) -> Result<(), ApiError> {
     match action {
-        "switch" | "remove" | "refresh" | "lane_create" => {
+        "switch" | "remove" | "refresh" | "lane_create" | "login" => {
             account_id(exact(args, &["account"])?[0])
         }
         "add" => tool_of_word(exact(args, &["tool"])?[0])
@@ -139,14 +139,9 @@ pub(super) fn shape(action: &str, args: &Value) -> Result<(), ApiError> {
             session_id(given[0])?;
             lane_or_main(given[1])
         }
-        "lane_remove" | "lane_restart_service" => {
-            let lane = exact(args, &["lane"])?[0];
-            if is_hex_id(lane, "lane-") {
-                Ok(())
-            } else {
-                Err(value_error(NOT_LANE_ID))
-            }
-        }
+        "lane_remove" | "lane_restart_service" => is_hex_id(exact(args, &["lane"])?[0], "lane-")
+            .then_some(())
+            .ok_or_else(|| value_error(NOT_LANE_ID)),
         "lane_switch" => {
             let given = exact(args, &["lane", "account"])?;
             if !is_hex_id(given[0], "lane-") {
@@ -428,6 +423,7 @@ impl AccountAsks {
             "lane_create" => self.plan_lane_create(&seen, &text("account"), base, mine),
             "lane_remove" => self.plan_lane_remove(&seen, &text("lane"), base, mine),
             "lane_restart_service" => self.plan_lane_service(&seen, &text("lane"), base, mine),
+            "login" => self.plan_login(&seen, &text("account"), base, mine),
             "lane_switch" => {
                 self.plan_lane_switch(&seen, &text("lane"), &text("account"), base, mine)
             }

@@ -453,6 +453,100 @@ fn holding_the_agent_longer_is_stricter_and_letting_it_go_is_looser() {
     );
 }
 
+fn not_started(id: &str, reason: &str) -> StepResult {
+    step(
+        id,
+        Verdict::Error,
+        &notchling_locale::inbox::checks_gate_spawn_failed(reason),
+    )
+}
+
+#[test]
+fn steps_that_were_never_started_do_not_block() {
+    let mut book = GateBook::default();
+    let missing = run(
+        Verdict::Error,
+        vec![
+            not_started("fmt", "cargo is not on the PATH"),
+            not_started("clippy", "cargo is not on the PATH"),
+        ],
+    );
+    let outcome = book.record("s", &missing, 3);
+    let Outcome::NotRun { note } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(note.contains("fmt"), "{note}");
+    assert!(note.contains("clippy"), "{note}");
+    assert!(note.contains("cargo is not on the PATH"), "{note}");
+    assert_eq!(book.chain("s").map(|c| c.attempts), Some(0));
+}
+
+#[test]
+fn a_real_failure_still_blocks_beside_steps_that_were_never_started() {
+    let mut book = GateBook::default();
+    let mixed = run(
+        Verdict::Error,
+        vec![
+            not_started("fmt", "cargo is not on the PATH"),
+            step("test", Verdict::Fail, "boom"),
+        ],
+    );
+    assert!(matches!(
+        book.record("s", &mixed, 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+}
+
+#[test]
+fn a_step_that_timed_out_blocks_even_beside_one_that_was_never_started() {
+    let mut book = GateBook::default();
+    let slow = run(
+        Verdict::Timeout,
+        vec![step("guard-lint", Verdict::Timeout, "")],
+    );
+    assert!(matches!(
+        book.record("s", &slow, 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+    let mixed = run(
+        Verdict::Error,
+        vec![
+            not_started("fmt", "cargo is not on the PATH"),
+            step("guard-lint", Verdict::Timeout, ""),
+        ],
+    );
+    assert!(matches!(
+        GateBook::default().record("t", &mixed, 3),
+        Outcome::Block { .. }
+    ));
+}
+
+#[test]
+fn busy_stops_in_a_row_never_use_up_the_retries() {
+    let mut book = GateBook::default();
+    for _ in 0..5 {
+        assert_eq!(book.busy("s"), Outcome::Pass(PassReason::MachineBusy));
+    }
+    assert_eq!(book.chain("s").map(|c| c.attempts), Some(0));
+    assert!(matches!(
+        book.record("s", &failed("x"), 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+}
+
+#[test]
+fn any_other_error_blocks() {
+    let mut book = GateBook::default();
+    let refused = run(
+        Verdict::Error,
+        vec![step("fmt", Verdict::Error, "writes can't name ../x")],
+    );
+    assert!(matches!(
+        book.record("s", &refused, 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+}
+
 #[test]
 fn resuming_an_unknown_session_makes_no_chain() {
     let mut book = GateBook::default();

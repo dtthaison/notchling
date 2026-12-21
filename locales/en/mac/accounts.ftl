@@ -26,6 +26,15 @@ accounts-stats-paused-days = Stats paused: login expired · read { NUMBER($n) } 
 # Button beside "Stats paused": opens New Session on that account (in its lane), so Claude Code runs and renews the login. Nothing starts until the person starts it there.
 accounts-open-session = Open Session
 
+# Button in the details of a Claude Code account whose login ran out. Starts a { -brand-claude-code } session in that account's lane (or the main login) that runs /login, so the person signs in there.
+accounts-log-in = Log In
+
+# Added to the "Stats paused" line of an account that lives in a lane. $lane is the lane's name.
+accounts-paused-where-lane = Sign in again in the { $lane } lane
+
+# Added to the "Stats paused" line of the account the main login uses.
+accounts-paused-where-main = Sign in again in the main login
+
 ## Notchling Agent endpoints
 
 # Title of the tab in the Accounts window that lists the model endpoints Notchling Agent runs on. Notchling Agent is a product name.

@@ -9,6 +9,7 @@ use super::config::{real_program, secret_env_name, writes_ok, ResolvedSet};
 pub const OUTPUT_TAIL: usize = 64 * 1024;
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const POLL: Duration = Duration::from_millis(20);
+const SYSTEM_PATH: &str = "/usr/bin:/bin";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -315,6 +316,136 @@ fn home_of(plan: &RunPlan, env: &dyn Fn(&str) -> Option<String>) -> Option<PathB
     std::fs::canonicalize(home).ok()
 }
 
+fn quoted_or_bare(value: &str) -> Option<String> {
+    let value = value.trim();
+    let name = match value.find(['"', '\'']) {
+        Some(open) => {
+            let quote = value[open..].chars().next()?;
+            let rest = &value[open + 1..];
+            &rest[..rest.find(quote)?]
+        }
+        None => value.split(['#', ' ', '\t']).next()?,
+    };
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+fn toolchain_name(env: &dyn Fn(&str) -> Option<String>, project: &Path) -> Option<String> {
+    if let Some(name) = env("RUSTUP_TOOLCHAIN").filter(|n| !n.is_empty()) {
+        return Some(name);
+    }
+    if let Ok(text) = std::fs::read_to_string(project.join("rust-toolchain.toml")) {
+        return text.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            if key.trim() != "channel" {
+                return None;
+            }
+            quoted_or_bare(value)
+        });
+    }
+    let plain = std::fs::read_to_string(project.join("rust-toolchain")).ok()?;
+    let name = plain.lines().next()?.trim();
+    (!name.is_empty() && !name.contains('=')).then(|| name.to_string())
+}
+
+fn host_triple() -> Option<String> {
+    let arch = match std::env::consts::ARCH {
+        arch @ ("aarch64" | "x86_64") => arch,
+        _ => return None,
+    };
+    let rest = match std::env::consts::OS {
+        "macos" => "apple-darwin",
+        "linux" => "unknown-linux-gnu",
+        "windows" => "pc-windows-msvc",
+        _ => return None,
+    };
+    Some(format!("{arch}-{rest}"))
+}
+
+fn toolchain_bin(rustup_home: &Path, name: &str) -> Option<PathBuf> {
+    let toolchains = rustup_home.join("toolchains");
+    let with_host = host_triple().map(|host| format!("{name}-{host}"));
+    [with_host, Some(name.to_string())]
+        .into_iter()
+        .flatten()
+        .map(|dir| toolchains.join(dir).join("bin"))
+        .find(|bin| bin.is_dir())
+}
+
+fn absolute_env(env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<PathBuf> {
+    env(name).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+pub fn tool_path(
+    env: &dyn Fn(&str) -> Option<String>,
+    home: Option<&Path>,
+    project: &Path,
+) -> String {
+    let mut dirs: Vec<String> = Vec::new();
+    let mut add = |dir: String| {
+        if Path::new(&dir).is_absolute() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+    for dir in env("PATH").unwrap_or_default().split(':') {
+        add(dir.to_string());
+    }
+    let cargo_home = absolute_env(env, "CARGO_HOME").or_else(|| home.map(|h| h.join(".cargo")));
+    if let Some(cargo_home) = cargo_home {
+        add(cargo_home.join("bin").display().to_string());
+    }
+    let rustup_home = absolute_env(env, "RUSTUP_HOME").or_else(|| home.map(|h| h.join(".rustup")));
+    if let (Some(rustup_home), Some(name)) = (rustup_home, toolchain_name(env, project)) {
+        if let Some(bin) = toolchain_bin(&rustup_home, &name) {
+            add(bin.display().to_string());
+        }
+    }
+    for dir in SYSTEM_PATH.split(':') {
+        add(dir.to_string());
+    }
+    dirs.join(":")
+}
+
+fn runnable(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
+    }
+}
+
+enum Missing {
+    NotOnPath(String),
+    NotThere(String),
+}
+
+fn missing_program(argv: &[String], path: &str, project: &Path) -> Option<Missing> {
+    let program = argv.get(real_program(argv).ok()?)?;
+    if program.contains('/') {
+        return (!runnable(&project.join(program))).then(|| Missing::NotThere(program.clone()));
+    }
+    let found = path
+        .split(':')
+        .filter(|dir| Path::new(dir).is_absolute())
+        .any(|dir| runnable(&Path::new(dir).join(program)));
+    (!found).then(|| Missing::NotOnPath(program.clone()))
+}
+
+fn path_of(cmd: &Command) -> String {
+    cmd.get_envs()
+        .find(|(key, _)| *key == "PATH")
+        .and_then(|(_, value)| value)
+        .and_then(|value| value.to_str())
+        .unwrap_or(SYSTEM_PATH)
+        .to_string()
+}
+
 pub fn command(
     set: &ResolvedSet,
     argv: &[String],
@@ -379,6 +510,12 @@ pub fn command(
             cmd.env("RUSTUP_HOME", Path::new(&home).join(".rustup"));
             cmd.env("PATH", format!("{home}/.cargo/bin:/usr/bin:/bin"));
         }
+    }
+    if !is_repro(&set.name) {
+        cmd.env(
+            "PATH",
+            tool_path(env, home_of(plan, env).as_deref(), &project),
+        );
     }
     cmd.env("TMPDIR", &temp);
     cmd.current_dir(&project);
@@ -466,6 +603,26 @@ pub fn run_step_until(
         return done(Verdict::Error, None, String::new(), false);
     };
     let mut cmd = command(set, &step.run, plan, writes, env);
+    match missing_program(&step.run, &path_of(&cmd), &plan.project) {
+        Some(Missing::NotOnPath(program)) => {
+            let why = notchling_locale::inbox::checks_gate_not_on_path(&program);
+            return done(
+                Verdict::Error,
+                None,
+                notchling_locale::inbox::checks_gate_spawn_failed(&why),
+                false,
+            );
+        }
+        Some(Missing::NotThere(program)) => {
+            return done(
+                Verdict::Fail,
+                None,
+                notchling_locale::inbox::checks_gate_program_gone(&program),
+                false,
+            );
+        }
+        None => {}
+    }
     cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
     #[cfg(unix)]
     {
@@ -506,12 +663,17 @@ pub fn run_step_until(
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
+            let verdict = if plan.sandbox {
+                Verdict::Error
+            } else {
+                Verdict::Fail
+            };
             return done(
-                Verdict::Error,
+                verdict,
                 None,
                 notchling_locale::inbox::checks_gate_spawn_failed(&e.to_string()),
                 false,
-            )
+            );
         }
     };
     let pid = child.id();

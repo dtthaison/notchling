@@ -216,14 +216,18 @@ fn network_loopback_is_read_per_set_and_hashed_only_when_used() {
 }
 
 #[test]
-fn a_step_whose_program_cannot_start_could_not_run() {
+fn a_step_whose_program_given_by_path_is_gone_fails() {
     let dir = temp("spawn");
     let s = set("fast", &["PATH"], &[("x", &["/no/such/program-nl"])]);
     let env = env_of(&dir, &[]);
     let step = run_step(&s, 0, &plan(&dir, false), &[], Duration::from_secs(5), &env);
-    assert_eq!(step.verdict, Verdict::Error);
+    assert_eq!(step.verdict, Verdict::Fail);
     assert_eq!(step.exit, None);
-    assert!(step.output.starts_with("couldn't run: "), "{}", step.output);
+    assert!(
+        step.output.contains("/no/such/program-nl"),
+        "{}",
+        step.output
+    );
 }
 
 #[cfg(unix)]
@@ -322,4 +326,253 @@ fn a_configured_folder_in_library_caches_is_granted_but_a_file_is_not() {
     std::fs::write(&file, "x").unwrap();
     configure(&dir, &file.display().to_string());
     assert!(writable(&s, &["cargo", "test"], &p, &env).is_empty());
+}
+
+#[test]
+fn a_program_missing_from_the_path_is_one_that_could_not_run() {
+    let dir = temp("missing");
+    let s = set(
+        "fast",
+        &["PATH", "HOME"],
+        &[("fmt", &["nl-no-such-tool-567", "--check"])],
+    );
+    let env = env_of(&dir, &[]);
+    let done = run_step(&s, 0, &plan(&dir, true), &[], Duration::from_secs(5), &env);
+    assert_eq!(done.verdict, Verdict::Error, "{done:?}");
+    assert_eq!(done.exit, None);
+    assert!(done.output.starts_with("couldn't run:"), "{done:?}");
+    assert!(done.output.contains("nl-no-such-tool-567"), "{done:?}");
+}
+
+fn named(channel: &str) -> String {
+    format!("{channel}-{}", host_triple().unwrap())
+}
+
+fn toolchain(dir: &Path, rustup: &str, name: &str) -> PathBuf {
+    let bin = dir.join(rustup).join("toolchains").join(name).join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    bin
+}
+
+fn env_with(vars: Vec<(&'static str, String)>) -> impl Fn(&str) -> Option<String> {
+    move |name: &str| {
+        vars.iter()
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v.clone())
+    }
+}
+
+#[test]
+fn the_toolchain_comes_from_the_environment_then_the_project_file() {
+    let dir = temp("toolchain");
+    let home = dir.join("home");
+    let first = toolchain(&dir, "home/.rustup", &named("1.80.0"));
+    let pinned = toolchain(&dir, "home/.rustup", &named("1.99.1"));
+    let project = dir.join("project");
+    std::fs::write(
+        project.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"clippy\"]\n",
+    )
+    .unwrap();
+    let plain = env_with(vec![("PATH", "/usr/bin:/bin".to_string())]);
+    let path = tool_path(&plain, Some(&home), &project);
+    assert!(path.contains(&pinned.display().to_string()), "{path}");
+    assert!(!path.contains(&first.display().to_string()), "{path}");
+    let chosen = env_with(vec![
+        ("PATH", "/usr/bin:/bin".to_string()),
+        ("RUSTUP_TOOLCHAIN", "1.80.0".to_string()),
+    ]);
+    let path = tool_path(&chosen, Some(&home), &project);
+    assert!(path.contains(&first.display().to_string()), "{path}");
+    assert!(!path.contains(&pinned.display().to_string()), "{path}");
+}
+
+#[test]
+fn no_toolchain_folder_is_added_when_none_is_named_or_the_named_one_is_absent() {
+    let dir = temp("toolchain-none");
+    let home = dir.join("home");
+    let other = toolchain(&dir, "home/.rustup", &named("1.80.0"));
+    let project = dir.join("project");
+    let env = env_with(vec![("PATH", "/usr/bin:/bin".to_string())]);
+    let path = tool_path(&env, Some(&home), &project);
+    assert!(!path.contains(&other.display().to_string()), "{path}");
+    std::fs::write(
+        project.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.99.1\"\n",
+    )
+    .unwrap();
+    let path = tool_path(&env, Some(&home), &project);
+    assert!(!path.contains(&other.display().to_string()), "{path}");
+    assert!(!path.contains("toolchains"), "{path}");
+}
+
+#[test]
+fn the_toolchain_folder_is_picked_by_exact_name_never_by_prefix() {
+    let dir = temp("toolchain-exact");
+    let home = dir.join("home");
+    let project = dir.join("project");
+    let dated = toolchain(
+        &dir,
+        "home/.rustup",
+        "nightly-2025-01-01-aarch64-apple-darwin",
+    );
+    let other_host = toolchain(&dir, "home/.rustup", "nightly-riscv64gc-unknown-linux-gnu");
+    let env = env_with(vec![("PATH", "/usr/bin:/bin".to_string())]);
+    std::fs::write(
+        project.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"nightly\"\n",
+    )
+    .unwrap();
+    let path = tool_path(&env, Some(&home), &project);
+    assert!(!path.contains(&dated.display().to_string()), "{path}");
+    assert!(!path.contains(&other_host.display().to_string()), "{path}");
+    let right = toolchain(&dir, "home/.rustup", &named("nightly"));
+    let path = tool_path(&env, Some(&home), &project);
+    assert!(path.contains(&right.display().to_string()), "{path}");
+    let exact = toolchain(&dir, "home/.rustup", "custom");
+    let chosen = env_with(vec![
+        ("PATH", "/usr/bin:/bin".to_string()),
+        ("RUSTUP_TOOLCHAIN", "custom".to_string()),
+    ]);
+    let path = tool_path(&chosen, Some(&home), &project);
+    assert!(path.contains(&exact.display().to_string()), "{path}");
+}
+
+#[test]
+fn the_channel_is_what_sits_between_the_first_pair_of_quotes() {
+    let dir = temp("toolchain-quotes");
+    let home = dir.join("home");
+    let project = dir.join("project");
+    let pinned = toolchain(&dir, "home/.rustup", &named("1.99.1"));
+    let env = env_with(vec![("PATH", "/usr/bin:/bin".to_string())]);
+    for line in [
+        "channel = \"1.99.1\"  # pin",
+        "channel = '1.99.1' # pin",
+        "channel=\"1.99.1\"",
+        "channel = 1.99.1 # pin",
+    ] {
+        std::fs::write(
+            project.join("rust-toolchain.toml"),
+            format!("[toolchain]\n{line}\n"),
+        )
+        .unwrap();
+        let path = tool_path(&env, Some(&home), &project);
+        assert!(
+            path.contains(&pinned.display().to_string()),
+            "{line}: {path}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_script_that_fails_to_start_is_a_failure_sandboxed_or_not() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp("bad-script");
+    let project = dir.join("project");
+    let broken = project.join("broken.sh");
+    std::fs::write(&broken, "#!/no/such/interpreter-nl\n").unwrap();
+    std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let s = set("fast", &["PATH"], &[("x", &["./broken.sh"])]);
+    let env = env_of(&dir, &[]);
+    for sandbox in [false, true] {
+        if sandbox && !sandbox_available() {
+            continue;
+        }
+        let done = run_step(
+            &s,
+            0,
+            &plan(&dir, sandbox),
+            &[],
+            Duration::from_secs(10),
+            &env,
+        );
+        assert_eq!(done.verdict, Verdict::Fail, "sandbox {sandbox}: {done:?}");
+    }
+}
+
+#[test]
+fn rustup_home_and_cargo_home_are_honoured() {
+    let dir = temp("toolchain-homes");
+    let home = dir.join("home");
+    let elsewhere = toolchain(&dir, "elsewhere/rustup", &named("1.99.1"));
+    let home_one = toolchain(&dir, "home/.rustup", &named("1.99.1"));
+    let project = dir.join("project");
+    let env = env_with(vec![
+        ("PATH", "/usr/bin:/bin".to_string()),
+        ("RUSTUP_TOOLCHAIN", "1.99.1".to_string()),
+        (
+            "RUSTUP_HOME",
+            dir.join("elsewhere/rustup").display().to_string(),
+        ),
+        (
+            "CARGO_HOME",
+            dir.join("elsewhere/cargo").display().to_string(),
+        ),
+    ]);
+    let path = tool_path(&env, Some(&home), &project);
+    assert!(path.contains(&elsewhere.display().to_string()), "{path}");
+    assert!(!path.contains(&home_one.display().to_string()), "{path}");
+    let cargo_bin = dir.join("elsewhere/cargo/bin").display().to_string();
+    assert!(path.contains(&cargo_bin), "{path}");
+    assert!(
+        !path.contains(&home.join(".cargo/bin").display().to_string()),
+        "{path}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn only_absolute_path_entries_are_kept_and_a_planted_tool_is_not_found() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp("relative-path");
+    let project = dir.join("project");
+    let planted = project.join("nl-planted-567");
+    std::fs::write(&planted, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let env = env_with(vec![("PATH", ".:bin:/usr/bin:/bin".to_string())]);
+    let path = tool_path(&env, None, &project);
+    assert_eq!(path, "/usr/bin:/bin");
+    let s = set("fast", &["PATH"], &[("x", &["nl-planted-567"])]);
+    let done = run_step(&s, 0, &plan(&dir, false), &[], Duration::from_secs(5), &env);
+    assert_eq!(done.verdict, Verdict::Error, "{done:?}");
+    assert!(done.output.starts_with("couldn't run:"), "{done:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tool_in_the_cargo_bin_folder_is_found_though_the_daemon_path_lacks_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp("cargo-bin");
+    let bin = dir.join("home/.cargo/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let tool = bin.join("nl-fake-cargo-567");
+    std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let s = set(
+        "fast",
+        &["PATH", "HOME"],
+        &[("fmt", &["nl-fake-cargo-567"])],
+    );
+    let env = env_of(&dir, &[]);
+    let done = run_step(
+        &s,
+        0,
+        &plan(&dir, false),
+        &[],
+        Duration::from_secs(10),
+        &env,
+    );
+    assert_eq!(done.verdict, Verdict::Pass, "{done:?}");
+    let argv = vec!["nl-fake-cargo-567".to_string()];
+    let cmd = command(&s, &argv, &plan(&dir, true), &[], &env);
+    let path = cmd
+        .get_envs()
+        .find(|(k, _)| *k == "PATH")
+        .and_then(|(_, v)| v)
+        .and_then(|v| v.to_str())
+        .unwrap_or_default()
+        .to_string();
+    assert!(path.contains(&bin.display().to_string()), "{path}");
+    assert!(path.starts_with("/usr/bin:/bin"), "{path}");
 }
