@@ -5,9 +5,38 @@ PATH="$PATH:$HOME/.cargo/bin"
 target=x86_64-pc-windows-msvc
 limit="${CHECK_WINDOWS_TIMEOUT:-1200}"
 dir="${CARGO_TARGET_DIR:-/tmp/nl-target-windows}"
+mode=all
+base=""
+case "${1:-}" in
+    "") ;;
+    --changed) mode=changed; base="${2:-}" ;;
+    *) echo "usage: tools/check-windows.sh [--changed [<base>]]" >&2; exit 2 ;;
+esac
+if [ "$mode" = changed ] && git rev-parse --git-dir >/dev/null 2>&1; then
+    if [ -z "$base" ]; then
+        for candidate in origin/main main; do
+            if git rev-parse --verify --quiet "$candidate" >/dev/null 2>&1; then
+                base="$candidate"
+                break
+            fi
+        done
+    fi
+    if [ -n "$base" ]; then
+        files=$({
+            git diff --name-only "$base"...HEAD
+            git diff --name-only
+            git diff --name-only --cached
+            git ls-files --others --exclude-standard
+        } 2>/dev/null)
+        if ! printf '%s\n' "$files" | grep -qE '(\.rs$|(^|/)Cargo\.(toml|lock)$)'; then
+            echo "check-windows: SKIP, the diff against $base touches no Rust files"
+            exit 0
+        fi
+    fi
+fi
 if ! rustup target list --installed 2>/dev/null | grep -qx "$target"; then
-    echo "check-windows: FAIL, $target is not installed (rustup target add $target)"
-    exit 2
+    echo "check-windows: SKIP, $target is not installed (rustup target add $target)"
+    exit 0
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/nl-check-windows.XXXXXX") || exit 2
 trap 'rm -rf "$work"' EXIT

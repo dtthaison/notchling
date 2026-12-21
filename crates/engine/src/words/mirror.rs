@@ -209,6 +209,10 @@ pub mod delegate {
         say("delegate-builder-run-checks", &[Arg::Str(checks)])
     }
 
+    pub fn builder_windows() -> &'static str {
+        text("delegate-builder-windows")
+    }
+
     pub fn checks_fix(round: &str, rounds: &str) -> String {
         say("delegate-checks-fix", &[Arg::Str(round), Arg::Str(rounds)])
     }
