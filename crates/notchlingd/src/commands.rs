@@ -492,8 +492,8 @@ const BASE_REST: &[Row] = &[
     )),
     waits(row(
         "session reply",
-        "notchling session reply <id> <text> [--steer] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "send a message to a session; free to one you started (30 an hour), a card for any other; --steer hands it to a working Notchling Agent turn at once, not after the turn",
+        "notchling session reply <id> <text> [--steer] [--as-text] [--as-command] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "send a message to a session; free to one you started (30 an hour), a card for any other; --steer hands it to a working Notchling Agent turn at once, not after the turn; a message that starts with a slash word the session's tool does not know is refused (exit 2) unless --as-text sends it as plain text or --as-command sends it as a command anyway",
         &[with_switch(acts("session.say"), "acting")],
         "own_free",
         true,

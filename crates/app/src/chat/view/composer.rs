@@ -905,7 +905,8 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
                             super::conversation::activity_row(&activity, stalled, shell, a, cx),
                         )
                     }))
-                    .children(editing_row(view, a, cx)),
+                    .children(editing_row(view, a, cx))
+                    .children(super::slash_unknown_row::unknown_slash_row(view, a, cx)),
             );
     div()
         .relative()

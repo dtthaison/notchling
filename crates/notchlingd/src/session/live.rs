@@ -10,6 +10,7 @@ use crate::outbox_ops::OutboxOps;
 use crate::reads_ops::ReadsOps;
 use crate::session_asks::{Directory, Offered, Runner, Target, TargetState};
 use notchling_agent::defaults::Defaults;
+use notchling_engine::control::slash::SlashCommand;
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::continue_on::{self, Gist, Tool};
 use notchling_engine::sessions::history::{self, History};
@@ -278,6 +279,11 @@ impl Directory for LiveDirectory {
 
     fn agent_defaults(&self) -> Defaults {
         defaults_beside(self.endpoints.as_deref())
+    }
+
+    fn slash_commands(&self, target: &Target) -> Option<Vec<SlashCommand>> {
+        let home = self.roots.main_dir.parent()?;
+        notchling_engine::contract::Tool::parse(target.tool)?.slash_commands(home, &target.folder)
     }
 
     fn account_dir(&self, account: &str) -> Option<Option<String>> {

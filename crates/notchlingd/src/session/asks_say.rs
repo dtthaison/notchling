@@ -1,6 +1,8 @@
 use super::{Action, SessionAsks, Target};
 use crate::acting_ops::bad;
+use notchling_engine::control::slash;
 use notchling_local_api::ApiError;
+use notchling_locale as t;
 use serde_json::{json, Value};
 
 impl SessionAsks {
@@ -10,6 +12,41 @@ impl SessionAsks {
                 change[key] = value.clone();
             }
         }
+    }
+
+    pub(super) fn slash_checked(
+        &self,
+        args: &Value,
+        target: &Target,
+        text: String,
+    ) -> Result<String, ApiError> {
+        let Some(word) = slash::word_of(&text) else {
+            return Ok(text);
+        };
+        let flag = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
+        if flag("asText") && flag("asCommand") {
+            return Err(bad("--as-text and --as-command can't go together."));
+        }
+        if flag("asText") {
+            return Ok(slash::as_plain_text(&text, t::chat::slash_text_lead()));
+        }
+        if flag("asCommand") {
+            return Ok(text);
+        }
+        let Some(commands) = self.dir.slash_commands(target) else {
+            return Ok(text);
+        };
+        if slash::unknown_word(&text, &commands).is_none() {
+            return Ok(text);
+        }
+        let title = notchling_engine::contract::Tool::parse(target.tool)
+            .map_or(target.tool, |tool| tool.title());
+        Err(bad(format!(
+            "{} {}",
+            t::chat::slash_unknown(word, title),
+            t::chat::slash_unknown_agent()
+        ))
+        .with_reason("unknown_command"))
     }
 
     pub(super) fn say_args_of(
