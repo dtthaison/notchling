@@ -94,6 +94,11 @@ fn shown(r: &Rig) -> String {
     format!("{:?}", r.fake.calls())
 }
 
+fn shows(r: &Rig, path: &std::path::Path) -> bool {
+    let quoted = format!("{:?}", path.to_string_lossy());
+    shown(r).contains(&quoted[1..quoted.len() - 1])
+}
+
 #[test]
 fn a_lane_login_starts_in_the_lanes_last_folder_and_queues_slash_login() {
     let work = TempDir::new("login-work");
@@ -113,8 +118,8 @@ fn a_lane_login_starts_in_the_lanes_last_folder_and_queues_slash_login() {
         queued(&r).is_empty(),
         "a menu command is never queued for a background session"
     );
-    assert!(shown(&r).contains(&*folder.to_string_lossy()));
-    assert!(shown(&r).contains(&*r.lane.to_string_lossy()));
+    assert!(shows(&r, &folder));
+    assert!(shows(&r, &r.lane));
 }
 
 #[test]
@@ -132,7 +137,7 @@ fn a_lane_login_without_a_last_folder_uses_a_trusted_project_of_that_lane() {
 fn a_lane_login_with_no_folder_uses_its_own_folder_and_trusts_it_in_that_lane_only() {
     let r = rig("login-own", true, None);
     let reply = login(&r, "acc-w").unwrap();
-    let own = r.dir.path("data/login-sessions/work");
+    let own = r.dir.path("data").join("login-sessions").join("work");
     assert_eq!(reply["folder"], json!(own));
     assert!(own.is_dir());
     assert_ne!(own, r.dir.root());
@@ -159,7 +164,7 @@ fn a_lane_folder_that_is_the_home_folder_is_not_used() {
     let reply = login(&r, "acc-w").unwrap();
     assert_eq!(
         reply["folder"],
-        json!(r.dir.path("data/login-sessions/work"))
+        json!(r.dir.path("data").join("login-sessions").join("work"))
     );
 }
 
@@ -168,10 +173,10 @@ fn the_main_login_signs_in_from_a_trusted_project_or_its_own_folder() {
     let r = rig("login-main", true, None);
     r.s.ops.attach_main_holds(Arc::new(|id| id == "acc-main"));
     let reply = login(&r, "acc-main").unwrap();
-    let own = r.dir.path("data/login-sessions/main");
+    let own = r.dir.path("data").join("login-sessions").join("main");
     assert_eq!(reply["folder"], json!(own));
     assert_eq!(reply["lane"], Value::Null);
-    assert!(!shown(&r).contains(&*r.lane.to_string_lossy()));
+    assert!(!shows(&r, &r.lane));
     assert!(queued(&r).is_empty());
 }
 
