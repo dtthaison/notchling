@@ -54,7 +54,7 @@ log="$work/log"
 printf '#!/bin/sh\nfor a in "$@"; do case "$a" in -out:*) : > "${a#-out:}";; esac; done\nexit 0\n' >"$work/ar"
 chmod 755 "$work/ar"
 start=$(date +%s)
-perl -e '$limit = shift; setpgrp(0, 0); $pid = fork; if (!$pid) { exec @ARGV; exit 127 } $SIG{ALRM} = sub { $SIG{TERM} = "IGNORE"; kill "TERM", -$$; select(undef, undef, undef, 2); kill "KILL", -$$; exit 142 }; alarm $limit; waitpid($pid, 0); $s = $?; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)' "$limit" \
+perl -e '$limit = shift; $pid = fork; if (!$pid) { setpgrp(0, 0); exec @ARGV; exit 127 } setpgrp($pid, $pid); for $n (qw(TERM INT HUP)) { $SIG{$n} = sub { kill $_[0], -$pid } } $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 2); kill "KILL", -$pid; exit 142 }; alarm $limit; 1 while waitpid($pid, 0) < 0 && $!{EINTR}; $s = $?; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)' "$limit" \
     cargo check --workspace --tests --locked --target "$target" --target-dir "$dir" \
     --config build.incremental=false \
     --config 'env.CC_x86_64_pc_windows_msvc="/usr/bin/true"' \
