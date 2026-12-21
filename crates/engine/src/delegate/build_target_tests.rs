@@ -91,6 +91,9 @@ fn a_writing_claude_job_in_a_cargo_worktree_builds_in_its_own_folder() {
     let want = dir_in(&shared_root(), &rig.folder).map(|d| d.to_string_lossy().into_owned());
     assert!(want.is_some());
     assert!(spec.env.contains(&("CARGO_TARGET_DIR".to_string(), want)));
+    assert!(spec
+        .env
+        .contains(&("CARGO_INCREMENTAL".to_string(), Some("0".to_string()))));
     options.write = false;
     let read = crate::delegate::claude_run::spec_with(
         &options,
@@ -98,7 +101,10 @@ fn a_writing_claude_job_in_a_cargo_worktree_builds_in_its_own_folder() {
         PathBuf::from("/bin/claude"),
         Vec::new(),
     );
-    assert!(read.env.iter().all(|(k, _)| k != "CARGO_TARGET_DIR"));
+    assert!(read
+        .env
+        .iter()
+        .all(|(k, _)| k != "CARGO_TARGET_DIR" && k != "CARGO_INCREMENTAL"));
 }
 
 #[test]
@@ -116,6 +122,9 @@ fn a_writing_codex_job_in_a_cargo_worktree_builds_in_its_own_folder() {
     let want = dir_in(&shared_root(), &rig.folder).map(|d| d.to_string_lossy().into_owned());
     assert!(want.is_some());
     assert!(spec.env.contains(&("CARGO_TARGET_DIR".to_string(), want)));
+    assert!(spec
+        .env
+        .contains(&("CARGO_INCREMENTAL".to_string(), Some("0".to_string()))));
 }
 
 #[test]
@@ -129,6 +138,7 @@ fn a_writing_agy_job_in_a_cargo_worktree_builds_in_its_own_folder() {
         .unwrap();
     let env = crate::delegate::agy_run::child_env(&options, &rig.deps);
     assert!(env.contains(&("CARGO_TARGET_DIR".to_string(), want)));
+    assert!(env.contains(&("CARGO_INCREMENTAL".to_string(), "0".to_string())));
 }
 
 #[cfg(unix)]

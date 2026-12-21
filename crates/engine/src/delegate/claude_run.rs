@@ -29,6 +29,7 @@ pub const NOTE_READ_ONLY: &str =
 pub const REFUSED_PREFIX: &str = "Needs a command it may not run: ";
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 pub const CARGO_TARGET_DIR: &str = "CARGO_TARGET_DIR";
+pub const CARGO_INCREMENTAL: &str = "CARGO_INCREMENTAL";
 const PLAN: &str = "plan";
 const ACCEPT_EDITS: &str = "acceptEdits";
 const MAX_ASKED: usize = 256;
@@ -214,6 +215,7 @@ pub fn spec_with(
             CARGO_TARGET_DIR.into(),
             super::build_target::dir_for(&options.folder),
         ));
+        env.push((CARGO_INCREMENTAL.into(), Some("0".into())));
     }
     let mut args = arguments(options);
     if deps.clean {

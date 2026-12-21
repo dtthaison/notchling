@@ -78,3 +78,18 @@ disk-paused-body = Jobs that edit files wait: { $free } GB free, under { $pause 
 
 # Printed by notchling disk status: the free space under which running jobs that edit files are paused. { $pause } is a number of gigabytes.
 disk-status-pause = Running jobs that edit files pause under { $pause } GB
+
+# Shown for a delegated job that may edit files and waits in line because the disk is too full. { $free } and { $need } are numbers of gigabytes, like 12 and 40.
+disk-waiting-space = waiting for disk: { $free } GB free, needs { $need } GB
+
+# Shown for a delegated job that waits in line because every build folder is in use. { $count } and { $cap } are numbers, like 5.
+disk-waiting-folders = waiting for a build folder: { $count } in use, at most { $cap }
+
+# Refusal of a delegated job that waited for a build folder until its deadline. Fixed text with no values.
+disk-folders-refused = Every build folder stayed in use, so the job didn't start.
+
+# Printed with the refusal above. { $count } and { $cap } are numbers, like 5.
+disk-folders-refused-detail = { $count } build folders are in use and the limit is { $cap }; none belongs to a finished or merged job. Finish a job or clean the folders, then try again.
+
+# Printed by notchling disk status: how many build folders may exist at once. { $cap } is a number.
+disk-status-folders = At most { $cap } build folders exist at once
