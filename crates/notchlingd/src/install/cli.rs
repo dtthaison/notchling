@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use std::io::Write;
 
 pub const INSTALL_USAGE: &str = "Usage: notchling install plan [--what <a,b>] [--json] [--socket <path>]\n       notchling install request [--part <id>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       plan only reads and changes nothing; a part is hooks, sidecar, a skill's name or skill:<tool>:<name>; left out it is every file Set Up would write; the user says yes on a card and may keep only some";
-pub const COST_USAGE: &str = "Usage: notchling cost profile [--json]\n       notchling cost profile status [--json]\n       notchling cost profile set [--preset <name>] [--tool <claude|codex|agy>=on|off]... [--pick <role.tool>=<model effort>]... [--habit <name>=<number>]... [--delegation-order <agy,codex|default>] [--reset]\n       notchling cost profile setup [--consent <a,b>]\n       notchling cost profile undo <claude|codex|agy>\n       each change takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card and may keep only some of the files";
+pub const COST_USAGE: &str = "Usage: notchling cost profile [--json]\n       notchling cost profile status [--json]\n       notchling cost profile set [--preset <name>] [--tool <claude|codex|agy>=on|off]... [--pick <role.tool>=<model effort>]... [--habit <name>=<number>]... [--delegation-order <agy,codex|default>] [--reset]\n       notchling cost profile setup [--consent <a,b>]\n       notchling cost profile restore <part>\n       notchling cost profile undo <claude|codex|agy>\n       each change takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card and may keep only some of the files";
 
 fn names_of(part: &str) -> Vec<String> {
     match part {
@@ -137,6 +137,7 @@ pub fn cost_body(scanned: &Scanned, reset: bool) -> Result<Value, String> {
             ("apply", args)
         }
         ["undo", tool] => ("undo", json!({"tool": tool})),
+        ["restore", part] => ("restore", json!({"part": part})),
         _ => return Err(COST_USAGE.to_string()),
     };
     let mut body = json!({"action": action, "args": args, "consent": consent_of(scanned)});

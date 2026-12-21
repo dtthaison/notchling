@@ -13,8 +13,12 @@ pub mod words {
             crate::format(Text(1287, 1), &[Arg::Num(count.into())])
         }
 
+        pub fn cost_restore(file: &str) -> String {
+            crate::format(Text(1287, 2), &[Arg::Str(file)])
+        }
+
         pub fn cost_undo(count: impl Into<Num>, tool: &str) -> String {
-            crate::format(Text(1287, 2), &[Arg::Num(count.into()), Arg::Str(tool)])
+            crate::format(Text(1287, 3), &[Arg::Num(count.into()), Arg::Str(tool)])
         }
     }
 }
@@ -24,12 +28,14 @@ pub(super) const MODULE: Module = Module {
     keys: &[
         "consent-cost-apply",
         "consent-cost-profile",
+        "consent-cost-restore",
         "consent-cost-undo",
     ],
     tables: &[
         Table::Full(&[
             Body::Plural(0, &[(Cat::One, &[Part::Lit("The Cost Profile writes "), Part::Int(0), Part::Lit(" file")]), (Cat::Other, &[Part::Lit("The Cost Profile writes "), Part::Int(0), Part::Lit(" files")])]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Change "), Part::Int(0), Part::Lit(" field of the Cost Profile")]), (Cat::Other, &[Part::Lit("Change "), Part::Int(0), Part::Lit(" fields of the Cost Profile")])]),
+            Body::Parts(&[Part::Lit("Update "), Part::Str(0), Part::Lit(" from the Cost Profile, keeping your own lines")]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("Put back "), Part::Int(0), Part::Lit(" file the Cost Profile changed for "), Part::Str(1)]), (Cat::Other, &[Part::Lit("Put back "), Part::Int(0), Part::Lit(" files the Cost Profile changed for "), Part::Str(1)])]),
         ]),
     ],

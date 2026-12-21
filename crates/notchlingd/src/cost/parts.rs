@@ -2,6 +2,7 @@ use super::{bad, CostProfileOps};
 use notchling_engine::catalog::Tool;
 use notchling_engine::cost_profile::diff::counts;
 use notchling_engine::cost_profile::model::{tool_key, HABIT_KEYS};
+use notchling_engine::cost_profile::plan::ID_RULE;
 use notchling_engine::cost_profile::{
     ActionResult, Only, Options, Outcome, Plan, Profile, Service, UndoResult,
 };
@@ -151,6 +152,39 @@ impl CostProfileOps {
                 })
             })
             .collect())
+    }
+
+    pub(crate) fn restore_id(args: &Value) -> Result<String, ApiError> {
+        let name = args
+            .get("part")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
+            .ok_or_else(|| bad("restore takes {part: rule or a file id}"))?;
+        Ok(if name == "rule" { ID_RULE } else { name }.to_string())
+    }
+
+    pub(crate) fn restore_part(&self, id: &str) -> Result<Value, ApiError> {
+        let rows = self.service.check().map_err(super::failed)?;
+        let row = rows
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| bad(format!("nothing of Notchling's is recorded as {id}")))?;
+        if row.state == "in_step" {
+            return Err(bad("There is nothing to change.").with_reason("nothing_to_do"));
+        }
+        let now = self.service.part_hash(id).map_err(super::failed)?;
+        Ok(json!({
+            "id": row.id,
+            "path": row.path.to_string_lossy(),
+            "tool": tool_key(row.tool),
+            "change": "restore",
+            "needs": Value::Null,
+            "added": 0,
+            "removed": 0,
+            "before": now,
+            "after": Value::Null,
+            "notes": [],
+        }))
     }
 
     pub(crate) fn tool_of(args: &Value) -> Result<Tool, ApiError> {

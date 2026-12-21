@@ -179,6 +179,10 @@ impl Service {
         })
     }
 
+    pub fn part_hash(&self, id: &str) -> Result<Option<String>, String> {
+        self.with_env(|env, _| env.manifest.get(id).and_then(|e| current_hash(env, e)))
+    }
+
     pub fn check(&self) -> Result<Vec<Row>, String> {
         self.with_env(check)
     }

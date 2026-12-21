@@ -31,6 +31,7 @@ pub const COST_PROFILE_OPS: [&str; 6] = [
     ops::COST_SETUP_CHECK,
 ];
 
+const STALE_PART: &str = "The file changed after you said yes; nothing was changed.";
 const STALE_PROFILE: &str = "The Cost Profile changed after you said yes; nothing was changed.";
 
 pub struct CostProfileOps {
@@ -539,6 +540,7 @@ impl CostProfileOps {
     }
 
     fn check(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let mut restored = None;
         if let Some(pick) = args.get("resolve").filter(|v| !v.is_null()) {
             if caller.tier != Tier::App {
                 return Err(ApiError::new(
@@ -559,19 +561,45 @@ impl CostProfileOps {
             if let Some(off) = self.off() {
                 return Ok(off);
             }
-            self.service
+            if let Some(expect) = args.get("expect").and_then(Value::as_str) {
+                let now = self.service.part_hash(id).map_err(failed)?;
+                if now.as_deref() != Some(expect) {
+                    return Err(
+                        ApiError::new(ErrorCode::Forbidden, STALE_PART).with_reason("stale")
+                    );
+                }
+            }
+            let done = self
+                .service
                 .resolve(id, choice, (self.clock)())
                 .map_err(failed)?;
+            if choice == Choice::Restore {
+                restored = done.applied.map(|applied| {
+                    let found = applied.results.iter().find(|r| r.id == id);
+                    let state = match found {
+                        Some(r) if r.stale => "stale",
+                        Some(r) if r.done => "written",
+                        Some(_) => "failed",
+                        None => "unchanged",
+                    };
+                    json!([{"id": id, "state": state,
+                        "error": found.and_then(|r| r.error.clone()).filter(|_| state == "failed")}])
+                });
+            }
         }
         let rows = self.service.check().map_err(failed)?;
         let drift = rows
             .iter()
             .any(|r| !matches!(r.state, "in_step" | "skipped"));
-        Ok(json!({
+        let mut out = json!({
             "on": self.switch.is_on(),
             "rows": rows.iter().map(view::row).collect::<Vec<_>>(),
             "drift": drift,
-        }))
+        });
+        if let Some(parts) = restored {
+            out["parts"] = parts;
+        }
+        Ok(out)
     }
 }
 

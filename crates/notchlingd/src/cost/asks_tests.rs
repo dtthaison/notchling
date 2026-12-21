@@ -434,3 +434,82 @@ fn a_file_rendered_from_a_profile_that_changed_since_the_card_is_stale_and_not_w
     assert_eq!(state_of(&out, &rule), "stale");
     assert!(!r.claude("rules/notchling-cost.md").exists());
 }
+
+fn keep_a_v1_rule(r: &Rig) -> PathBuf {
+    r.cost
+        .call(&app_caller(), ops::COST_SETUP_APPLY, &json!({}))
+        .unwrap();
+    let path = r.claude("rules/notchling-cost.md");
+    let v1 = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("notchling-cost v2", "notchling-cost v1");
+    std::fs::write(&path, v1).unwrap();
+    r.cost
+        .call(
+            &app_caller(),
+            ops::COST_SETUP_CHECK,
+            &json!({"resolve": {"id": "claude.rule", "choice": "keep"}}),
+        )
+        .unwrap();
+    path
+}
+
+#[test]
+fn restore_asks_on_a_card_naming_the_file_and_rewrites_a_kept_rule_file_on_yes() {
+    let r = rig("restore-yes", true);
+    let path = keep_a_v1_rule(&r);
+    let kept = r
+        .cost
+        .call(&app_caller(), ops::COST_SETUP_CHECK, &json!({}))
+        .unwrap();
+    assert!(kept["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["id"] == "claude.rule" && row["detail"] == "kept"));
+    let before = std::fs::read_to_string(&path).unwrap();
+    let (id, parts) = r.card("restore", json!({"part": "rule"}));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    assert_eq!(parts.len(), 1);
+    assert!(parts[0]["path"]
+        .as_str()
+        .unwrap()
+        .ends_with("notchling-cost.md"));
+    let row = r.c.consent.get_row(&id).unwrap();
+    assert_eq!(row.facts[0]["line"], "consent-cost-restore");
+    assert_eq!(row.facts[0]["args"]["file"], "notchling-cost.md");
+    let out = r.apply(&id, &["claude.rule"]).unwrap();
+    assert_eq!(state_of(&out, "claude.rule"), "written", "{out}");
+    let now = std::fs::read_to_string(&path).unwrap();
+    assert!(now.contains("notchling-cost v2"));
+    assert!(!now.contains("notchling-cost v1"));
+}
+
+#[test]
+fn restore_writes_nothing_until_yes_and_a_changed_file_is_stale() {
+    let r = rig("restore-stale", true);
+    let path = keep_a_v1_rule(&r);
+    let (id, _) = r.card("restore", json!({"part": "rule"}));
+    std::fs::write(&path, "changed after the card\n").unwrap();
+    let e = r.apply(&id, &["claude.rule"]).unwrap_err();
+    assert_eq!(reason_of(&e), "stale");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "changed after the card\n"
+    );
+}
+
+#[test]
+fn restore_of_a_file_in_step_or_unknown_or_with_the_switch_off_is_refused() {
+    let r = rig("restore-no", true);
+    r.cost
+        .call(&app_caller(), ops::COST_SETUP_APPLY, &json!({}))
+        .unwrap();
+    let e = r.ask("restore", json!({"part": "rule"})).unwrap_err();
+    assert_eq!(reason_of(&e), "nothing_to_do");
+    assert!(r.ask("restore", json!({"part": "nope"})).is_err());
+    assert!(r.ask("restore", json!({})).is_err());
+    r.switch.set(false);
+    let e = r.ask("restore", json!({"part": "rule"})).unwrap_err();
+    assert_eq!(reason_of(&e), "switch_off");
+}

@@ -187,6 +187,42 @@ fn keep_on_an_edited_v1_file_still_imports_its_old_picks() {
 }
 
 #[test]
+fn a_kept_v1_file_reads_kept_and_update_writes_the_current_version() {
+    let (rig, manifest, _) = v1_world("v1-kept-update", "");
+    let profile = Profile::default();
+    let (have, probe) = (avail(), Fake::all());
+    let kept = resolve(
+        &env(&rig, &have, &probe, &manifest),
+        &profile,
+        ID_RULE,
+        Choice::Keep,
+        8,
+    )
+    .expect("keep");
+    assert_eq!(rule_row(&rig, &kept.manifest, &kept.profile), "kept");
+    let out = resolve(
+        &env(&rig, &have, &probe, &kept.manifest),
+        &kept.profile,
+        ID_RULE,
+        Choice::Restore,
+        9,
+    )
+    .expect("update");
+    assert!(out.applied.as_ref().is_some_and(|a| !a.failed()));
+    let text = rig.read(&rig.rule("notchling-cost.md"));
+    assert!(text.contains(VERSION_TAG));
+    assert!(!text.contains(V1_TAG));
+    assert_eq!(
+        rule_row(
+            &rig,
+            &out.applied.as_ref().expect("applied").manifest,
+            &out.profile
+        ),
+        "up_to_date"
+    );
+}
+
+#[test]
 fn the_status_names_each_state_of_the_rule_file() {
     let rig = Rig::new("status").claude();
     let (have, probe, empty) = (avail(), Fake::all(), Manifest::default());
