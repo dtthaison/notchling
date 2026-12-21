@@ -316,33 +316,63 @@ fn home_of(plan: &RunPlan, env: &dyn Fn(&str) -> Option<String>) -> Option<PathB
     std::fs::canonicalize(home).ok()
 }
 
-fn toolchain_bins(home: &Path) -> Vec<PathBuf> {
-    let mut bins: Vec<PathBuf> = std::fs::read_dir(home.join(".rustup/toolchains"))
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .map(|e| e.path().join("bin"))
-                .filter(|p| p.is_dir())
-                .collect()
-        })
-        .unwrap_or_default();
-    bins.sort();
-    bins
+fn toolchain_name(env: &dyn Fn(&str) -> Option<String>, project: &Path) -> Option<String> {
+    if let Some(name) = env("RUSTUP_TOOLCHAIN").filter(|n| !n.is_empty()) {
+        return Some(name);
+    }
+    if let Ok(text) = std::fs::read_to_string(project.join("rust-toolchain.toml")) {
+        return text.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            let name = value.trim().trim_matches(|c| c == '"' || c == '\'');
+            (key.trim() == "channel" && !name.is_empty()).then(|| name.to_string())
+        });
+    }
+    let plain = std::fs::read_to_string(project.join("rust-toolchain")).ok()?;
+    let name = plain.lines().next()?.trim();
+    (!name.is_empty() && !name.contains('=')).then(|| name.to_string())
 }
 
-pub fn tool_path(env: &dyn Fn(&str) -> Option<String>, home: Option<&Path>) -> String {
+fn toolchain_bin(rustup_home: &Path, name: &str) -> Option<PathBuf> {
+    let prefix = format!("{name}-");
+    let mut found: Vec<PathBuf> = std::fs::read_dir(rustup_home.join("toolchains"))
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let dir = e.file_name().to_string_lossy().into_owned();
+            dir == name || dir.starts_with(&prefix)
+        })
+        .map(|e| e.path().join("bin"))
+        .filter(|p| p.is_dir())
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+fn absolute_env(env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<PathBuf> {
+    env(name).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+pub fn tool_path(
+    env: &dyn Fn(&str) -> Option<String>,
+    home: Option<&Path>,
+    project: &Path,
+) -> String {
     let mut dirs: Vec<String> = Vec::new();
     let mut add = |dir: String| {
-        if !dir.is_empty() && !dirs.contains(&dir) {
+        if Path::new(&dir).is_absolute() && !dirs.contains(&dir) {
             dirs.push(dir);
         }
     };
     for dir in env("PATH").unwrap_or_default().split(':') {
         add(dir.to_string());
     }
-    if let Some(home) = home {
-        add(home.join(".cargo/bin").display().to_string());
-        for bin in toolchain_bins(home) {
+    let cargo_home = absolute_env(env, "CARGO_HOME").or_else(|| home.map(|h| h.join(".cargo")));
+    if let Some(cargo_home) = cargo_home {
+        add(cargo_home.join("bin").display().to_string());
+    }
+    let rustup_home = absolute_env(env, "RUSTUP_HOME").or_else(|| home.map(|h| h.join(".rustup")));
+    if let (Some(rustup_home), Some(name)) = (rustup_home, toolchain_name(env, project)) {
+        if let Some(bin) = toolchain_bin(&rustup_home, &name) {
             add(bin.display().to_string());
         }
     }
@@ -367,17 +397,21 @@ fn runnable(path: &Path) -> bool {
     }
 }
 
-fn missing_program(argv: &[String], path: &str, project: &Path) -> Option<String> {
+enum Missing {
+    NotOnPath(String),
+    NotThere(String),
+}
+
+fn missing_program(argv: &[String], path: &str, project: &Path) -> Option<Missing> {
     let program = argv.get(real_program(argv).ok()?)?;
     if program.contains('/') {
-        let at = project.join(program);
-        return (!runnable(&at)).then(|| format!("{program} is not there"));
+        return (!runnable(&project.join(program))).then(|| Missing::NotThere(program.clone()));
     }
     let found = path
         .split(':')
-        .filter(|dir| !dir.is_empty())
+        .filter(|dir| Path::new(dir).is_absolute())
         .any(|dir| runnable(&Path::new(dir).join(program)));
-    (!found).then(|| format!("{program} is not on the PATH"))
+    (!found).then(|| Missing::NotOnPath(program.clone()))
 }
 
 fn path_of(cmd: &Command) -> String {
@@ -455,7 +489,10 @@ pub fn command(
         }
     }
     if !is_repro(&set.name) {
-        cmd.env("PATH", tool_path(env, home_of(plan, env).as_deref()));
+        cmd.env(
+            "PATH",
+            tool_path(env, home_of(plan, env).as_deref(), &project),
+        );
     }
     cmd.env("TMPDIR", &temp);
     cmd.current_dir(&project);
@@ -543,13 +580,25 @@ pub fn run_step_until(
         return done(Verdict::Error, None, String::new(), false);
     };
     let mut cmd = command(set, &step.run, plan, writes, env);
-    if let Some(why) = missing_program(&step.run, &path_of(&cmd), &plan.project) {
-        return done(
-            Verdict::Error,
-            None,
-            notchling_locale::inbox::checks_gate_spawn_failed(&why),
-            false,
-        );
+    match missing_program(&step.run, &path_of(&cmd), &plan.project) {
+        Some(Missing::NotOnPath(program)) => {
+            let why = notchling_locale::inbox::checks_gate_not_on_path(&program);
+            return done(
+                Verdict::Error,
+                None,
+                notchling_locale::inbox::checks_gate_spawn_failed(&why),
+                false,
+            );
+        }
+        Some(Missing::NotThere(program)) => {
+            return done(
+                Verdict::Fail,
+                None,
+                notchling_locale::inbox::checks_gate_program_gone(&program),
+                false,
+            );
+        }
+        None => {}
     }
     cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
     #[cfg(unix)]

@@ -493,17 +493,15 @@ pub fn only_timed_out(result: &RunResult) -> bool {
 
 pub fn not_run_note(result: &RunResult) -> Option<String> {
     let steps: Vec<&StepResult> = failing(result).collect();
-    if steps.is_empty() || steps.iter().any(|s| s.verdict == Verdict::Fail) {
+    if steps.is_empty() || !steps.iter().all(|s| was_not_started(s)) {
         return None;
     }
     let parts: Vec<String> = steps
         .iter()
-        .map(
-            |step| match last_line(&step.output).filter(|_| step.verdict == Verdict::Error) {
-                Some(line) => format!("{}: {line}", step.id),
-                None => t::inbox::checks_gate_step(&step.id, verdict_word(step.verdict)),
-            },
-        )
+        .map(|step| match last_line(&step.output) {
+            Some(line) => format!("{}: {line}", step.id),
+            None => t::inbox::checks_gate_step(&step.id, verdict_word(step.verdict)),
+        })
         .collect();
     let mut text = t::inbox::checks_gate_not_run(&parts.join("; "));
     if text.len() > MAX_REASON {

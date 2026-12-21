@@ -599,7 +599,7 @@ fn a_step_that_times_out_on_a_busy_machine_is_skipped_not_blocked() {
             &json!({"session": "s1"}),
         )
         .unwrap();
-    assert_eq!(status["chain"]["attempts"], 0, "{status}");
+    assert_eq!(status["chain"]["attempts"], 1, "{status}");
 }
 
 #[cfg(target_os = "macos")]
@@ -641,20 +641,33 @@ fn load_sampled_after_the_run_does_not_excuse_a_timeout() {
     r.turn_on();
     approve(&r);
     let reply = r.stop(false);
-    assert_eq!(why(&reply), "could_not_run", "{reply}");
+    assert_eq!(reply["gate"]["verdict"], "block", "{reply}");
 }
 
 #[cfg(target_os = "macos")]
 #[test]
-fn a_step_that_times_out_on_an_idle_machine_is_not_run_and_does_not_block() {
+fn a_step_that_times_out_on_an_idle_machine_still_blocks() {
     let r = rig("busy-idle", STEP_TIMES_OUT);
     r.checks.link_busy(Arc::new(|| false));
     r.turn_on();
     approve(&r);
     let reply = r.stop(false);
-    assert_eq!(why(&reply), "could_not_run", "{reply}");
-    let note = reply["gate"]["note"].as_str().unwrap_or_default();
-    assert!(note.contains("guard-lint timed out"), "{note}");
+    assert_eq!(reply["gate"]["verdict"], "block", "{reply}");
+    let reason = reply["gate"]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("guard-lint timed out"), "{reason}");
+}
+
+#[cfg(target_os = "macos")]
+const PATH_PROGRAM_MISSING: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"fmt","run":["./nl-no-such-script-567.sh"]}]}},"env":{"pass":["PATH"]}}"#;
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_given_by_path_that_is_missing_blocks() {
+    let r = rig("missing-path-program", PATH_PROGRAM_MISSING);
+    r.turn_on();
+    approve(&r);
+    let reply = r.stop(false);
+    assert_eq!(reply["gate"]["verdict"], "block", "{reply}");
 }
 
 #[cfg(target_os = "macos")]

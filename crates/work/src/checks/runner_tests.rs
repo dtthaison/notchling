@@ -77,9 +77,20 @@ fn pass_fail_and_output_are_reported() {
 #[test]
 fn the_environment_is_scrubbed_to_the_passed_names() {
     let dir = temp("env");
-    std::env::set_var("NL_CHECKS_SECRET_PROBE", "leak");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let vars = [
+        ("PATH", "/usr/bin:/bin".to_string()),
+        ("HOME", home.display().to_string()),
+        ("NL_CHECKS_SECRET_PROBE", "leak".to_string()),
+    ];
     let s = set(&[("env", &["/usr/bin/env"], None)], 20, false);
-    let result = run_set(&s, &plan(&dir, false), &|n| std::env::var(n).ok(), &ok);
+    let result = run_set(
+        &s,
+        &plan(&dir, false),
+        &|n| vars.iter().find(|(k, _)| *k == n).map(|(_, v)| v.clone()),
+        &ok,
+    );
     let out = &result.steps[0].output;
     assert!(!out.contains("NL_CHECKS_SECRET_PROBE"));
     assert!(out.contains("PATH="));
@@ -158,20 +169,32 @@ fn the_budget_caps_a_step_without_its_own_timeout() {
 }
 
 #[test]
-fn a_missing_program_is_an_error() {
+fn a_program_given_by_path_that_is_not_there_fails() {
     let dir = temp("missing");
     let s = set(&[("x", &["/no/such/program-nl"], None)], 5, false);
     let result = run_set(&s, &plan(&dir, false), &path_only, &ok);
-    assert_eq!(result.verdict, Verdict::Error);
+    assert_eq!(result.verdict, Verdict::Fail);
+    assert_eq!(result.steps[0].exit, None);
+    assert!(
+        result.steps[0].output.contains("/no/such/program-nl"),
+        "{:?}",
+        result.steps[0]
+    );
+    assert!(!result.steps[0].output.starts_with("couldn't run"));
 }
 
 #[cfg(unix)]
 #[test]
 fn a_step_that_cannot_start_leaves_no_log_for_the_next_run() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = temp("missing-reuse");
     let plan = plan(&dir, false);
-    let s = set(&[("x", &["/no/such/program-nl"], None)], 5, false);
+    let broken = dir.join("project/broken.sh");
+    std::fs::write(&broken, "#!/no/such/interpreter-nl\n").unwrap();
+    std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let s = set(&[("x", &["./broken.sh"], None)], 5, false);
     let first = run_step(&s, 0, &plan, &[], Duration::from_secs(5), &path_only);
+    assert_eq!(first.verdict, Verdict::Error);
     assert!(
         first.output.starts_with("couldn't run: "),
         "{}",

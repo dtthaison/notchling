@@ -462,13 +462,13 @@ fn not_started(id: &str, reason: &str) -> StepResult {
 }
 
 #[test]
-fn steps_that_could_not_run_or_ran_out_of_time_do_not_block() {
+fn steps_that_were_never_started_do_not_block() {
     let mut book = GateBook::default();
     let missing = run(
         Verdict::Error,
         vec![
             not_started("fmt", "cargo is not on the PATH"),
-            step("guard-lint", Verdict::Timeout, ""),
+            not_started("clippy", "cargo is not on the PATH"),
         ],
     );
     let outcome = book.record("s", &missing, 3);
@@ -476,13 +476,13 @@ fn steps_that_could_not_run_or_ran_out_of_time_do_not_block() {
         panic!("{outcome:?}");
     };
     assert!(note.contains("fmt"), "{note}");
+    assert!(note.contains("clippy"), "{note}");
     assert!(note.contains("cargo is not on the PATH"), "{note}");
-    assert!(note.contains("guard-lint timed out"), "{note}");
     assert_eq!(book.chain("s").map(|c| c.attempts), Some(0));
 }
 
 #[test]
-fn a_real_failure_still_blocks_beside_steps_that_could_not_run() {
+fn a_real_failure_still_blocks_beside_steps_that_were_never_started() {
     let mut book = GateBook::default();
     let mixed = run(
         Verdict::Error,
@@ -498,13 +498,40 @@ fn a_real_failure_still_blocks_beside_steps_that_could_not_run() {
 }
 
 #[test]
-fn a_step_that_timed_out_is_not_a_failure_to_fix() {
+fn a_step_that_timed_out_blocks_even_beside_one_that_was_never_started() {
     let mut book = GateBook::default();
     let slow = run(
         Verdict::Timeout,
         vec![step("guard-lint", Verdict::Timeout, "")],
     );
-    assert!(matches!(book.record("s", &slow, 3), Outcome::NotRun { .. }));
+    assert!(matches!(
+        book.record("s", &slow, 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
+    let mixed = run(
+        Verdict::Error,
+        vec![
+            not_started("fmt", "cargo is not on the PATH"),
+            step("guard-lint", Verdict::Timeout, ""),
+        ],
+    );
+    assert!(matches!(
+        GateBook::default().record("t", &mixed, 3),
+        Outcome::Block { .. }
+    ));
+}
+
+#[test]
+fn any_other_error_blocks() {
+    let mut book = GateBook::default();
+    let refused = run(
+        Verdict::Error,
+        vec![step("fmt", Verdict::Error, "writes can't name ../x")],
+    );
+    assert!(matches!(
+        book.record("s", &refused, 3),
+        Outcome::Block { attempt: 1, .. }
+    ));
 }
 
 #[test]

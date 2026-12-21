@@ -376,7 +376,7 @@ impl ChecksOps {
                     let mut book = self.book();
                     let mut outcome = book.record(session, &result, max);
                     drop(book);
-                    if busy && matches!(outcome, Outcome::Block { .. } | Outcome::NotRun { .. }) {
+                    if busy && matches!(outcome, Outcome::Block { .. }) {
                         outcome = Outcome::Pass(PassReason::MachineBusy);
                     }
                     self.feed_gate(project, session, &result);
