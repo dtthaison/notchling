@@ -53,6 +53,7 @@ pub const PAGES: &[(&str, &[&str])] = &[
             "agentShareClaudeSkills",
             "agentDefaultEndpoint",
             "agentDefaultMode",
+            "agentAutoReviewer",
             "agentIdleMinutes",
         ],
     ),

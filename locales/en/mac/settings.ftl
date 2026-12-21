@@ -1494,6 +1494,12 @@ settings-agent-default-mode-edits = Edits
 # Choice for the default mode: a reviewer model decides the calls that would otherwise ask the user.
 settings-agent-default-mode-auto = Auto
 
+# Row in the Notchling Agent section: which model reviews the calls Auto mode would otherwise ask the user about.
+settings-agent-auto-reviewer = Auto Mode Reviewer
+
+# Choice for the Auto Mode Reviewer: the model the Cost Profile and Delegation pool name for reading work.
+settings-agent-auto-reviewer-read = Read Role
+
 # Row in the General section: how often Notchling asks GitHub about new and changed issues of followed projects. A stepper shows minutes.
 settings-github-poll-minutes = Check GitHub Every
 
@@ -1715,6 +1721,9 @@ settings-about-press-manage-endpoints = Adds and changes endpoints in Accounts.
 
 # Under Default Mode.
 settings-about-agent-default-mode = Picks the mode a new { -brand-notchling } Agent session starts in.
+
+# Under Auto Mode Reviewer.
+settings-about-agent-auto-reviewer = Picks the model that reviews Auto mode calls: the read role, or one model.
 
 # Under Check GitHub Every.
 settings-about-github-poll-minutes = Sets how often Notchling looks for new and changed issues on GitHub.

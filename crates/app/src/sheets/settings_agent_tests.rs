@@ -32,6 +32,7 @@ fn the_section_has_the_four_rows_and_the_accounts_button() {
             "agentDefaultEndpoint",
             "",
             "agentDefaultMode",
+            "agentAutoReviewer",
             "agentIdleMinutes",
             "agentShareClaudeSkills"
         ]
@@ -86,6 +87,36 @@ fn the_mode_has_plan_ask_edits_and_auto_never_full_and_starts_on_ask() {
     assert_eq!(change(mode, "edits"), Some((MODE_KEY, json!("edits"))));
     assert_eq!(change(mode, "auto"), Some((MODE_KEY, json!("auto"))));
     assert_eq!(change(mode, "full"), None);
+}
+
+#[test]
+fn the_reviewer_starts_on_the_read_role_and_lists_catalog_models() {
+    let section = section(&|_| None, &[]);
+    let reviewer = row(&section, REVIEWER_KEY);
+    let Field::List { options, selected } = &reviewer.field else {
+        panic!("a list");
+    };
+    assert_eq!(selected, READ_ROLE);
+    assert_eq!(options[0], (READ_ROLE, "Read Role"));
+    assert!(options.len() > 1);
+    let model = options[1].0;
+    assert_eq!(change(reviewer, model), Some((REVIEWER_KEY, json!(model))));
+    assert_eq!(
+        change(reviewer, READ_ROLE),
+        Some((REVIEWER_KEY, json!(READ_ROLE)))
+    );
+    assert_eq!(change(reviewer, "nonsense-model"), None);
+}
+
+#[test]
+fn a_saved_reviewer_model_missing_from_the_catalog_still_shows() {
+    let read = |key: &str| (key == REVIEWER_KEY).then(|| json!("my-model"));
+    let section = section(&read, &[]);
+    let Field::List { options, selected } = &row(&section, REVIEWER_KEY).field else {
+        panic!("a list");
+    };
+    assert_eq!(selected, "my-model");
+    assert!(options.iter().any(|(value, _)| *value == "my-model"));
 }
 
 #[test]

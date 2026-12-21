@@ -166,11 +166,18 @@ pub(crate) fn for_run(
     deps: &mut crate::cli::Deps,
     location: Option<(&Path, &Path)>,
     own: Arc<dyn Provider>,
-    session_model: &str,
 ) -> Result<Arc<dyn Reviewer>, String> {
-    let choice = Choice::from_home(home).over(&a.reviewer);
+    use crate::auto_reviewer_pick::{resolve, role_pick, Pick};
+    let flags = Choice::from_home(home).over(&a.reviewer);
     let starts_in_auto = a.mode == crate::permission::Mode::Auto;
-    let provider = match choice.endpoint {
+    let pick = location.map_or(Pick::Read, |(data, _)| Pick::saved(data));
+    let role = location.and_then(|(_, socket)| role_pick(socket));
+    let chosen = match resolve(&flags, &pick, role) {
+        Ok(chosen) => chosen,
+        Err(error) if starts_in_auto => return Err(error),
+        Err(error) => return Ok(Arc::new(Unavailable(error))),
+    };
+    let provider = match chosen.endpoint {
         Some(name) => {
             let mut other = a.clone();
             if name.contains("://") {
@@ -188,8 +195,7 @@ pub(crate) fn for_run(
         }
         None => own,
     };
-    let model = choice.model.unwrap_or_else(|| session_model.to_string());
-    Ok(Arc::new(ChatReviewer::new(provider, &model)))
+    Ok(Arc::new(ChatReviewer::new(provider, &chosen.model)))
 }
 
 pub(crate) fn unavailable(error: &str) -> Arc<dyn Reviewer> {

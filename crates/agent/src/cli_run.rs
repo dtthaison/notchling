@@ -294,14 +294,13 @@ pub(crate) fn run_prompt(
             return BAD_REQUEST;
         }
     };
-    let reviewer =
-        match crate::auto_reviewer::for_run(a, home, deps, location, provider.clone(), &model) {
-            Ok(reviewer) => reviewer,
-            Err(m) => {
-                let _ = writeln!(err, "The reviewer's endpoint: {m}");
-                return BAD_REQUEST;
-            }
-        };
+    let reviewer = match crate::auto_reviewer::for_run(a, home, deps, location, provider.clone()) {
+        Ok(reviewer) => reviewer,
+        Err(m) => {
+            let _ = writeln!(err, "The reviewer: {m}");
+            return BAD_REQUEST;
+        }
+    };
     let deadline = Deadline::start(a.prompt.as_ref().map(|_| a.timeout), &deps.cancel);
     let masker = Masker::of(&provider.endpoint().secrets());
     let mut terminal = None;

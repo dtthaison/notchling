@@ -63,6 +63,7 @@ log_choice! {
         AgentShareClaudeSkills = "agentShareClaudeSkills",
         AgentDefaultEndpoint = "agentDefaultEndpoint",
         AgentDefaultMode = "agentDefaultMode",
+        AgentAutoReviewer = "agentAutoReviewer",
         AgentIdleMinutes = "agentIdleMinutes",
         GithubPollMinutes = "githubPollMinutes",
         DiskMinFreeForWriteGb = "diskMinFreeForWriteGb",
