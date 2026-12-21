@@ -234,6 +234,15 @@ impl AccountsView {
                 cx,
             ));
         }
+        if let Some(control) = row.login {
+            buttons = buttons.child(act(
+                "log-in",
+                t::accounts::log_in(),
+                control,
+                RowEvent::LogIn,
+                cx,
+            ));
+        }
         if row.paused {
             let control = Control {
                 enabled: true,

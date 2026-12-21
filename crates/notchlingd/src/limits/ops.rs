@@ -77,6 +77,13 @@ impl Slot {
         }
     }
 
+    fn claude_source(&self) -> Option<Arc<dyn ClaudeSource>> {
+        match self {
+            Slot::Claude { source, .. } => Some(source.clone()),
+            Slot::Provider { .. } => None,
+        }
+    }
+
     fn check(&mut self, now: f64) {
         match self {
             Slot::Claude { watcher, .. } => watcher.check(now),
@@ -505,9 +512,13 @@ impl LimitsOps {
             w.last_sync = Some(now);
         } else {
             let sources: Vec<_> = w.slots.iter().filter_map(Slot::follow_source).collect();
+            let claude: Vec<_> = w.slots.iter().filter_map(Slot::claude_source).collect();
             drop(w);
             for source in sources {
                 source.follow_up();
+            }
+            for source in claude {
+                source.recheck_logins();
             }
             w = lock(&self.watchers);
         }

@@ -183,6 +183,33 @@ fn an_expired_lane_login_pauses_its_stats_keeps_the_last_read_and_a_fresh_one_cl
 }
 
 #[test]
+fn a_changed_lane_login_clears_paused_without_waiting_for_the_next_sync() {
+    let (w, chain, http) = expired_world("lim-recheck");
+    let lane = service_for(LANE).unwrap();
+    chain.put(&lane, "me", FRESH);
+    http.answer(USAGE_URL, 200, USAGE);
+    let source = ClaudeLimits::new(w.flag.clone(), w.ops.store())
+        .with_clock(Arc::new(|| 1_800_000_000.0));
+    source.sync_usage_now();
+    chain.put(&lane, "me", EXPIRED);
+    source.sync_usage_now();
+    assert!(source.paused(ID2).is_some());
+    let reads = || http.seen().iter().filter(|(url, _)| url == USAGE_URL).count();
+    let before = reads();
+
+    source.recheck_logins();
+    assert!(source.paused(ID2).is_some(), "an unchanged login stays paused");
+    assert_eq!(reads(), before, "an expired login is not sent anywhere");
+
+    chain.put(&lane, "me", FRESH);
+    http.answer(USAGE_URL, 200, USAGE);
+    source.recheck_logins();
+    assert_eq!(source.paused(ID2), None);
+    assert_eq!(reads(), before + 1);
+    assert_eq!(source.usage_error(ID2), None);
+}
+
+#[test]
 fn nothing_is_renewed_while_accounts_is_off() {
     let (w, _chain, _http) = expired_world("lim-renew-off");
     let renewer = FakeRenewer::new(|_| {});

@@ -36,7 +36,7 @@ pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 
 pub const STOPPING_FOR: Duration = Duration::from_secs(20);
 
-pub const ACTING_OPS: [&str; 17] = [
+pub const ACTING_OPS: [&str; 18] = [
     ops::SESSION_REPLY,
     ops::SESSION_ANSWER,
     ops::SESSION_PERMISSION,
@@ -54,9 +54,10 @@ pub const ACTING_OPS: [&str; 17] = [
     ops::SESSION_DIALOG_DISMISS,
     ops::AGENT_PERMISSION,
     ops::LANES_RESTART_SERVICE,
+    ops::ACCOUNTS_LOGIN,
 ];
 
-pub const CONTROL_OPS: [&str; 7] = [
+pub const CONTROL_OPS: [&str; 8] = [
     ops::SESSION_STOP,
     ops::SESSION_REMOVE,
     ops::SESSION_NEW,
@@ -64,6 +65,7 @@ pub const CONTROL_OPS: [&str; 7] = [
     ops::SESSION_MOVE,
     ops::SESSION_COMMAND,
     ops::LANES_RESTART_SERVICE,
+    ops::ACCOUNTS_LOGIN,
 ];
 
 pub const TOPICS: [&str; 2] = [topics::PROMPTS, topics::SETTINGS];

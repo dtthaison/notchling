@@ -239,8 +239,31 @@ impl ActingOps {
             }
             ops::SESSION_COMMAND => self.command(args),
             ops::LANES_RESTART_SERVICE => self.restart_lane_service(args),
+            ops::ACCOUNTS_LOGIN => self.login_session(caller, args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
+    }
+
+    fn login_session(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let account = text_arg(args, "account")?;
+        let lane = read_lanes(&self.roots.lanes_file)
+            .into_iter()
+            .find(|lane| lane.account_id == account);
+        let mut start = json!({"folder": home_of(&self.roots)});
+        if let Some(lane) = &lane {
+            start["config_dir"] = json!(lane.path);
+        }
+        let mut reply = self.new_session(caller, &start)?;
+        let Some(job) = reply.get("jobId").and_then(Value::as_str).map(str::to_owned) else {
+            return Ok(reply);
+        };
+        let queued = self.queue_first_message(&job, "/login");
+        reply["messageQueued"] = json!(queued);
+        reply["lane"] = json!(lane.map(|l| l.name));
+        if !queued {
+            reply["warning"] = json!(FIRST_MESSAGE_LOST);
+        }
+        Ok(reply)
     }
 
     fn restart_lane_service(&self, args: &Value) -> Result<Value, ApiError> {

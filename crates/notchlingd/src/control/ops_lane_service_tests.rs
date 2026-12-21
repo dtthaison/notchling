@@ -236,3 +236,27 @@ fn a_symlinked_lane_folder_restarts_through_its_real_path() {
         Some(&Some(real.to_string_lossy().into_owned()))
     );
 }
+
+#[test]
+fn a_login_request_for_a_lane_account_starts_its_session_in_that_lanes_folder() {
+    let r = rig("login-lane", true);
+    let _ = call(&r, ops::ACCOUNTS_LOGIN, json!({"account": "acc-w"}));
+    let commands = r.fake.commands();
+    assert!(!commands.is_empty());
+    assert_eq!(
+        commands[0].env.get("CLAUDE_CONFIG_DIR"),
+        Some(&Some(r.lane.to_string_lossy().into_owned()))
+    );
+}
+
+#[test]
+fn a_login_request_for_the_main_account_leaves_the_config_folder_alone() {
+    let r = rig("login-main", true);
+    let _ = call(&r, ops::ACCOUNTS_LOGIN, json!({"account": "acc-main"}));
+    let commands = r.fake.commands();
+    assert!(!commands.is_empty());
+    assert!(commands[0]
+        .env
+        .get("CLAUDE_CONFIG_DIR")
+        .is_none_or(Option::is_none));
+}

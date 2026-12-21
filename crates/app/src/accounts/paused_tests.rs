@@ -25,7 +25,7 @@ fn a_paused_account_with_no_reading_says_so_in_its_row() {
     assert_eq!(
         row.content,
         RowContent::Text {
-            text: "Stats paused: login expired · read 10 min ago".into(),
+            text: "Stats paused: login expired · read 10 min ago · Sign in again in the main login".into(),
             warning: true,
         }
     );
@@ -40,7 +40,10 @@ fn a_paused_account_keeps_its_last_bars_and_adds_the_note() {
     };
     assert!(groups.iter().any(|g| !g.lines.is_empty()));
     let note = &groups.last().expect("a note").notes[0];
-    assert_eq!(note.text, "Stats paused: login expired · read 2 h ago");
+    assert_eq!(
+        note.text,
+        "Stats paused: login expired · read 2 h ago · Sign in again in the night lane"
+    );
     assert!(note.warning);
 }
 
@@ -55,6 +58,29 @@ fn a_fresh_login_has_no_paused_note() {
         .iter()
         .flat_map(|g| &g.notes)
         .all(|n| !n.text.starts_with("Stats paused")));
+}
+
+#[test]
+fn log_in_shows_only_for_a_paused_account() {
+    let paused = Paused::login_expired(Some(NOW - 600.0));
+    assert!(row("a2", Some(paused)).login.is_some());
+    assert!(row("a4", Some(paused)).login.is_some());
+    assert!(row("a2", None).login.is_none());
+    assert!(row("a1", None).login.is_none());
+}
+
+#[test]
+fn the_paused_line_names_the_lane_to_sign_in_to() {
+    let lane = text_in(&Paused::login_expired(None), NOW, Some("son-dtt"));
+    assert_eq!(
+        lane,
+        "Stats paused: login expired · Sign in again in the son-dtt lane"
+    );
+    let main = text_in(&Paused::login_expired(None), NOW, None);
+    assert_eq!(
+        main,
+        "Stats paused: login expired · Sign in again in the main login"
+    );
 }
 
 #[test]

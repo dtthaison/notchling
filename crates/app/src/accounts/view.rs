@@ -361,6 +361,10 @@ impl AccountsView {
         match event {
             RowEvent::SignIn => self.add_event(provider, AddEvent::Add, cx),
             RowEvent::OpenSession => cx.emit(NewSessionOn { account: id }),
+            RowEvent::LogIn => self.run(
+                move |s, sw| s.login_claude(sw, &id).map(|_| Done::Nothing),
+                cx,
+            ),
             RowEvent::Remove => {
                 let s = self.store.snapshot();
                 let (email, in_use) = super::view_tabs::row_identity(&s, &provider, &id);

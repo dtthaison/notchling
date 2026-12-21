@@ -6,6 +6,7 @@ pub const FAMILY: Family = Family {
         (ops::ACCOUNTS_ADD_BEGIN, Home::Called),
         (ops::ACCOUNTS_ADD_FINISH, Home::Kind("account.login")),
         (ops::ACCOUNTS_LIST, Home::Quiet),
+        (ops::ACCOUNTS_LOGIN, Home::Called),
         (ops::ACCOUNTS_MOVE_ALL, Home::Kind("account.switched")),
         (ops::ACCOUNTS_REMOVE, Home::Kind("account.login")),
         (ops::ACCOUNTS_REQUEST, Home::Kind("agent.consent")),
@@ -22,6 +23,7 @@ pub const FAMILY: Family = Family {
     never_quiet: &[
         ops::ACCOUNTS_ADD_BEGIN,
         ops::ACCOUNTS_ADD_FINISH,
+        ops::ACCOUNTS_LOGIN,
         ops::ACCOUNTS_MOVE_ALL,
         ops::ACCOUNTS_REMOVE,
         ops::ACCOUNTS_REQUEST,

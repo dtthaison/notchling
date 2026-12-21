@@ -340,6 +340,52 @@ impl AccountAsks {
         })
     }
 
+    pub(super) fn plan_login(
+        &self,
+        seen: &Seen,
+        id: &str,
+        base: impl Fn(&str) -> Value,
+        mine: &str,
+    ) -> Result<Plan, ApiError> {
+        let acct = self.found(seen, id)?;
+        if acct.kind != Kind::Claude {
+            return Err(bad_why(
+                "Only a Claude Code account signs in this way.",
+                "bad_value",
+            ));
+        }
+        self.owners(&[Owned::Account(Kind::Claude, acct.raw.clone())], mine)?;
+        self.gate(true)?;
+        let in_lane = seen.lanes.iter().any(|l| l.account_id == acct.raw);
+        let in_main = self
+            .main_account(seen)
+            .is_some_and(|main| main.raw == acct.raw);
+        if !in_lane && !in_main {
+            return Err(bad_why(
+                "That account is not in use. Switch to it first.",
+                "not_in_use",
+            ));
+        }
+        let shown = masked(&acct.email, &acct.id);
+        let mut change = base("claude");
+        change["account"] = json!(acct.id);
+        change["apply"] = json!({"op": ops::ACCOUNTS_LOGIN, "args": {"account": acct.id}});
+        Ok(Plan {
+            target: format!("login:{}", acct.id),
+            change,
+            facts: json!([
+                fact(
+                    "consent-account",
+                    json!({"tool": "claude", "account": shown, "organization": mine})
+                ),
+                fact(
+                    "consent-account-login",
+                    json!({"tool": "claude", "account": shown})
+                ),
+            ]),
+        })
+    }
+
     pub(super) fn plan_lane_switch(
         &self,
         seen: &Seen,

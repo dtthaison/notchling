@@ -101,6 +101,7 @@ pub struct AccountRow {
     pub content: RowContent,
     pub cost: Option<String>,
     pub paused: bool,
+    pub login: Option<Control>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -166,7 +167,7 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                 .paused
                 .get(&a.id)
                 .filter(|_| on && !a.needs_login)
-                .map(|p| super::paused::text(p, now));
+                .map(|p| super::paused::text_in(p, now, a.lane.as_deref()));
             let content = if a.needs_login {
                 RowContent::Text {
                     text: "Signed out. Add this account again to sign in.".into(),
@@ -231,6 +232,8 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                 content: super::paused::with_note(content, paused.as_deref()),
                 cost: cost_line(s, &a.id),
                 paused: paused.is_some(),
+                login: (paused.is_some() || (a.needs_login && a.lane.is_some()))
+                    .then(|| gate(switches, busy)),
             }
         })
         .collect::<Vec<_>>();
@@ -347,6 +350,7 @@ fn provider_page(
                 content,
                 cost: cost_line(s, &a.id),
                 paused: false,
+                login: None,
             }
         })
         .collect::<Vec<_>>();

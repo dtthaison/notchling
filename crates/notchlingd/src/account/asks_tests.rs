@@ -82,7 +82,27 @@ fn table(r: &Rig) -> Vec<(&'static str, Value, &'static str, Value)> {
             ops::LANES_SWITCH,
             json!({"name": "cat", "account": A2}),
         ),
+        (
+            "login",
+            json!({"account": r.acct(A3)}),
+            ops::ACCOUNTS_LOGIN,
+            json!({"account": A3}),
+        ),
+        (
+            "login",
+            json!({"account": r.acct(A1)}),
+            ops::ACCOUNTS_LOGIN,
+            json!({"account": A1}),
+        ),
     ]
+}
+
+#[test]
+fn a_login_request_for_an_account_in_use_nowhere_is_refused_before_a_card() {
+    let r = rig("login-idle");
+    let refused = r.ask("login", json!({"account": r.acct(A2)})).unwrap_err();
+    assert_eq!(reason(&refused), "not_in_use");
+    assert_eq!(r.open_count(), 0);
 }
 
 #[test]
@@ -97,6 +117,8 @@ fn every_action_asks_first_and_runs_only_when_the_app_allows() {
             &args
                 .to_string()
                 .replace(&base.acct(A2), &r.acct(A2))
+                .replace(&base.acct(A3), &r.acct(A3))
+                .replace(&base.acct(A1), &r.acct(A1))
                 .replace(&base.codex(C2), &r.codex(C2))
                 .replace(&base.agy(G2), &r.agy(G2))
                 .replace(&base.lane("cat"), &r.lane("cat")),

@@ -120,7 +120,7 @@ fn session_id(text: &str) -> Result<(), ApiError> {
 
 pub(super) fn shape(action: &str, args: &Value) -> Result<(), ApiError> {
     match action {
-        "switch" | "remove" | "refresh" | "lane_create" => {
+        "switch" | "remove" | "refresh" | "lane_create" | "login" => {
             account_id(exact(args, &["account"])?[0])
         }
         "add" => tool_of_word(exact(args, &["tool"])?[0])
@@ -428,6 +428,7 @@ impl AccountAsks {
             "lane_create" => self.plan_lane_create(&seen, &text("account"), base, mine),
             "lane_remove" => self.plan_lane_remove(&seen, &text("lane"), base, mine),
             "lane_restart_service" => self.plan_lane_service(&seen, &text("lane"), base, mine),
+            "login" => self.plan_login(&seen, &text("account"), base, mine),
             "lane_switch" => {
                 self.plan_lane_switch(&seen, &text("lane"), &text("account"), base, mine)
             }

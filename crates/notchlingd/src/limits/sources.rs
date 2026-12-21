@@ -202,6 +202,16 @@ impl ClaudeLimits {
         }
     }
 
+    fn recheck_expired(&self) {
+        if !self.accounts.is_on() {
+            return;
+        }
+        let expired = lock(&self.expired).clone();
+        for id in expired {
+            self.read(&id, (self.now)());
+        }
+    }
+
     fn sync_with(&self, force: bool) {
         if !self.accounts.is_on() {
             return;
@@ -247,6 +257,10 @@ impl ClaudeSource for ClaudeLimits {
 
     fn sync_usage_now(&self) {
         self.sync_with(true);
+    }
+
+    fn recheck_logins(&self) {
+        self.recheck_expired();
     }
 
     fn usage_error(&self, id: &str) -> Option<String> {
