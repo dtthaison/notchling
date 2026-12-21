@@ -42,6 +42,10 @@ impl SlashMenu {
     }
 }
 
+pub fn checks_here(remote: bool, config_dir: Option<&str>) -> bool {
+    !remote && config_dir.is_none()
+}
+
 pub fn unknown_for(
     tool: notchling_engine::contract::Tool,
     home: &std::path::Path,

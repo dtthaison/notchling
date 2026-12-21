@@ -367,3 +367,9 @@ delegate-own-killed-by-alarm = Notchling's time limit ended the job.
 
 # Added to the result of a delegated job that went quiet and had no other account with room, so it ran again on another tool. { $first } is the account it went quiet on; { $minutes } is how many minutes it was quiet; { $tool } is the tool the job ran on next.
 delegate-stalled-moved-tool = { $first } went quiet for { $minutes } min and no other account had room, so the job ran again on { $tool }.
+
+# Error when Auto mode has no model to review its calls with. { $page } is the name of a Settings page; { $pick } and { $flag } are commands or flags, keep them as they are.
+delegate-agent-reviewer-nothing = No reviewer model resolves: pick one in Settings > { $page }, give the read role a Notchling Agent pick with { $pick }, or pass { $flag }.
+
+# Printed when the Auto mode reviewer can't answer. { $error } is the reason.
+delegate-agent-reviewer-error = The reviewer: { $error }

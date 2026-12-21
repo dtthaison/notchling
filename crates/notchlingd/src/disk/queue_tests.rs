@@ -455,6 +455,88 @@ fn a_cap_wait_ends_at_the_deadline_with_the_folder_words() {
     assert!(human.contains("5 build folders"), "{human}");
 }
 
+fn hold_flags(rig: &Rig, gb: &[Option<u64>], extra: &[&str]) -> (Option<Failure>, Duration) {
+    let probe = Free::of(gb);
+    let branches = Branches(HashSet::new());
+    let alive = Alive(HashSet::new());
+    let gate = Gate {
+        data_dir: rig.data.path(),
+        settings_file: &rig.settings,
+        probe: &probe,
+        merged: &branches,
+        procs: &alive,
+        root: rig.root.path(),
+    };
+    let mut args = rig.args("30");
+    let at = args.len() - 2;
+    args.splice(at..at, extra.iter().map(|s| s.to_string()));
+    let clock = Ticks::plain();
+    let failure = hold(
+        &args,
+        rig.trees.path(),
+        rig.trees.path(),
+        rig.data.path(),
+        &gate,
+        &clock,
+    );
+    (failure, clock.spent.get())
+}
+
+#[test]
+fn the_disk_wait_has_its_own_limit_and_ignores_the_jobs_timeout() {
+    let rig = rig();
+    let (failure, spent) = hold_flags(&rig, &[Some(12)], &[]);
+    assert!(failure.is_some());
+    assert_eq!(spent, Duration::from_secs(600));
+    let (failure, spent) = hold_flags(&rig, &[Some(12)], &["--disk-wait", "45"]);
+    assert!(failure.is_some());
+    assert_eq!(spent, Duration::from_secs(45));
+}
+
+#[test]
+fn no_wait_refuses_at_once_without_posting_a_wait() {
+    let rig = rig();
+    let (failure, spent) = hold_flags(&rig, &[Some(12)], &["--no-wait"]);
+    let failure = failure.unwrap();
+    assert_eq!(failure.exit, contract::BUSY);
+    assert_eq!(failure.retry_after_ms, Some(disk::RETRY_AFTER_MS));
+    assert_eq!(spent, Duration::ZERO);
+    assert!(read_all(rig.data.path(), &|_| true).is_empty());
+    let (failure, spent) = hold_flags(&rig, &[Some(12)], &["--disk-wait", "0"]);
+    assert!(failure.is_some());
+    assert_eq!(spent, Duration::ZERO);
+}
+
+#[test]
+fn a_job_that_got_through_holds_its_folder_so_the_next_one_sees_the_cap() {
+    let rig = rig();
+    rig.set(DISK_MAX_BUILD_FOLDERS, 1);
+    let (failure, _) = hold_flags(&rig, &[Some(80)], &[]);
+    assert!(failure.is_none());
+    let own = build_target::dir_in(rig.root.path(), &rig.folder).unwrap();
+    assert!(own.is_dir());
+    assert_eq!(folders::read_all(rig.data.path()).len(), 1);
+    let other = rig.trees.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join(".git"), "gitdir: /elsewhere/.git/worktrees/o\n").unwrap();
+    std::fs::write(other.join("Cargo.toml"), "[package]\n").unwrap();
+    let probe = Free::of(&[Some(80)]);
+    let branches = Branches(HashSet::new());
+    let alive = Alive(HashSet::new());
+    let gate = Gate {
+        data_dir: rig.data.path(),
+        settings_file: &rig.settings,
+        probe: &probe,
+        merged: &branches,
+        procs: &alive,
+        root: rig.root.path(),
+    };
+    assert_eq!(
+        gate.blocker(&other),
+        Some(Blocker::Folders { count: 1, cap: 1 })
+    );
+}
+
 #[test]
 fn the_cap_defaults_to_five_and_is_the_setting() {
     let rig = rig();

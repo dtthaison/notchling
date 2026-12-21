@@ -13,6 +13,7 @@ doctest = false
 serde.workspace = true
 serde_json.workspace = true
 notchling-engine = { path = "../engine" }
+notchling-locale = { path = "../locale" }
 zeroize.workspace = true
 ignore = "0.4"
 regex.workspace = true

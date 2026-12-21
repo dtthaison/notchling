@@ -449,6 +449,8 @@ chat-slash-send-anyway = Send Anyway
 # Goes in front of a message that starts with a slash, so the tool takes it as text.
 chat-slash-text-lead = Not a command:
 chat-slash-unknown-agent = Send it as plain text with --as-text, or as a command with --as-command.
+# $text and $command are the two flags, --as-text and --as-command: keep them as they are.
+chat-slash-flags-conflict = { $text } and { $command } can't go together.
 # $command is the slash command the user typed, such as /model.
 chat-menu-opens = { $command } opens a menu: run it in this session's own terminal
 # Stands in for $command when the user typed no command.

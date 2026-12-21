@@ -109,6 +109,10 @@ impl LiveDirectory {
     }
 }
 
+pub(crate) fn commands_are_here(remote: bool, config_dir: Option<&str>) -> bool {
+    !remote && config_dir.is_none()
+}
+
 fn target_of(agent: Agent) -> Option<Target> {
     let tool = tool_of(&agent.id)?;
     let state = if agent.can_resume() {
@@ -282,6 +286,10 @@ impl Directory for LiveDirectory {
     }
 
     fn slash_commands(&self, target: &Target) -> Option<Vec<SlashCommand>> {
+        let own = self.agent(&target.id).and_then(|a| a.config_dir);
+        if !commands_are_here(target.remote, own.as_deref()) {
+            return None;
+        }
         let home = self.roots.main_dir.parent()?;
         notchling_engine::contract::Tool::parse(target.tool)?.slash_commands(home, &target.folder)
     }

@@ -3,6 +3,8 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
+use crate::accounts::agent::Endpoint;
+
 use super::settings::{agent_share_skills_row, choice, value, Field, Press, Row, Section, Unit};
 use notchling_engine::settings::spec;
 
@@ -31,11 +33,11 @@ fn interned(name: &str) -> &'static str {
     leaked
 }
 
-fn endpoint_row(read: &dyn Fn(&str) -> Option<Value>, endpoints: &[String]) -> Row {
+fn endpoint_row(read: &dyn Fn(&str) -> Option<Value>, endpoints: &[Endpoint]) -> Row {
     let selected = value(read, ENDPOINT_KEY)
         .and_then(|v| v.as_str().map(|s| s.trim().to_lowercase()))
         .unwrap_or_default();
-    let mut names: Vec<&str> = endpoints.iter().map(String::as_str).collect();
+    let mut names: Vec<&str> = endpoints.iter().map(|e| e.name.as_str()).collect();
     if !selected.is_empty() && !names.contains(&selected.as_str()) {
         names.push(&selected);
     }
@@ -51,27 +53,22 @@ fn endpoint_row(read: &dyn Fn(&str) -> Option<Value>, endpoints: &[String]) -> R
     }
 }
 
-fn catalog_models() -> Vec<String> {
-    use notchling_engine::catalog::roles::Roles;
-    use notchling_engine::catalog::{Catalog, Tool as CatalogTool};
-    let mut out = Catalog::built_in().allowed(CatalogTool::Claude, &[]);
-    let roles = Roles::built_in();
-    for tool in ["codex", "antigravity"] {
-        for pick in &roles.tool(tool).picks {
-            if !out.contains(&pick.model) {
-                out.push(pick.model.clone());
-            }
+fn served_models(endpoints: &[Endpoint]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for model in endpoints.iter().flat_map(|e| e.models.iter()) {
+        if !out.contains(model) {
+            out.push(model.clone());
         }
     }
     out
 }
 
-fn reviewer_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
+fn reviewer_row(read: &dyn Fn(&str) -> Option<Value>, endpoints: &[Endpoint]) -> Row {
     let saved = value(read, REVIEWER_KEY)
         .and_then(|v| v.as_str().map(|s| s.trim().to_string()))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| READ_ROLE.to_string());
-    let mut models = catalog_models();
+    let mut models = served_models(endpoints);
     if saved != READ_ROLE && !models.contains(&saved) {
         models.push(saved.clone());
     }
@@ -108,7 +105,7 @@ fn idle_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
     }
 }
 
-pub fn section(read: &dyn Fn(&str) -> Option<Value>, endpoints: &[String]) -> Section {
+pub fn section(read: &dyn Fn(&str) -> Option<Value>, endpoints: &[Endpoint]) -> Section {
     Section {
         title: t::settings::section_notchling_agent(),
         rows: vec![
@@ -119,7 +116,7 @@ pub fn section(read: &dyn Fn(&str) -> Option<Value>, endpoints: &[String]) -> Se
                 field: Field::Press(Press::ManageEndpoints),
             },
             choice(read, MODE_KEY, t::settings::agent_default_mode(), &MODES),
-            reviewer_row(read),
+            reviewer_row(read, endpoints),
             idle_row(read),
             agent_share_skills_row(read),
         ],

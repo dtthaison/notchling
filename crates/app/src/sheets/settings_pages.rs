@@ -19,7 +19,7 @@ pub const GENERAL_PAGES: [Page; 8] = [
 pub fn paged(
     general: Vec<Section>,
     read: &dyn Fn(&str) -> Option<Value>,
-    endpoints: &[String],
+    endpoints: &[crate::accounts::agent::Endpoint],
 ) -> Vec<(Page, Section)> {
     let mut all: Vec<(Page, Section)> = GENERAL_PAGES.into_iter().zip(general).collect();
     all.push((Page::Limits, limit_section(read)));
@@ -34,7 +34,7 @@ pub fn paged(
 pub fn index(
     general: Vec<Section>,
     read: &dyn Fn(&str) -> Option<Value>,
-    endpoints: &[String],
+    endpoints: &[crate::accounts::agent::Endpoint],
 ) -> Vec<(Page, Section)> {
     let mut all = paged(general, read, endpoints);
     all.extend(extras(read));

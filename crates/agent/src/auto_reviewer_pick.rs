@@ -8,7 +8,13 @@ pub const READ: &str = "read";
 pub const ROLE: &str = "read";
 pub const CATALOG_FILE: &str = "catalog.json";
 
-pub const NOTHING: &str = "no reviewer model resolves: pick one in Settings > Notchling Agent, give the read role a Notchling Agent pick with notchling delegate-models --pick read, or pass --reviewer-model";
+pub fn nothing() -> String {
+    notchling_locale::delegate::agent_reviewer_nothing(
+        notchling_locale::settings::section_notchling_agent(),
+        "notchling delegate-models --pick read",
+        "--reviewer-model",
+    )
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
@@ -37,6 +43,7 @@ pub struct Resolved {
     pub endpoint: Option<String>,
     pub model: String,
     pub unreached: Option<String>,
+    pub from_role: Option<String>,
 }
 
 pub fn role_pick(socket: &Path) -> Option<AgentPick> {
@@ -49,8 +56,14 @@ pub fn pool_read_model(socket: &Path) -> Option<String> {
     use notchling_engine::cost_profile::{Profile, Role};
     let file = socket.parent()?.join("settings.json");
     let profile = Profile::load(&file);
-    [Tool::Antigravity, Tool::Codex, Tool::Claude]
+    let order = profile.delegation_order();
+    let rest: Vec<Tool> = Tool::ALL
         .into_iter()
+        .filter(|tool| !order.contains(tool))
+        .collect();
+    order
+        .into_iter()
+        .chain(rest)
         .filter(|tool| profile.is_on(*tool))
         .find_map(|tool| profile.cell(Role::Read, tool).and_then(|cell| cell.model))
 }
@@ -67,35 +80,41 @@ pub fn resolve(
             endpoint: flags.endpoint.clone(),
             model: model.clone(),
             unreached: None,
+            from_role: None,
         });
     }
-    let endpoint = flags
-        .endpoint
-        .clone()
-        .or_else(|| role.as_ref().map(|r| r.endpoint.clone()));
     match (pick, role) {
         (Pick::Model(model), _) => Ok(Resolved {
-            endpoint,
+            endpoint: flags.endpoint.clone(),
             model: model.clone(),
             unreached: None,
+            from_role: None,
         }),
         (Pick::Read, Some(role)) => Ok(Resolved {
-            endpoint,
+            from_role: flags.endpoint.is_none().then(|| role.model.clone()),
+            endpoint: flags.endpoint.clone().or(Some(role.endpoint)),
             model: role.model,
             unreached: None,
         }),
-        (Pick::Read, None) => {
-            let own = session_model.trim();
-            if own.is_empty() {
-                return Err(NOTHING.to_string());
-            }
-            Ok(Resolved {
-                endpoint: flags.endpoint.clone(),
-                model: own.to_string(),
-                unreached: pool.map(str::to_string),
-            })
-        }
+        (Pick::Read, None) => fall_back(flags.endpoint.clone(), session_model, pool),
     }
+}
+
+pub fn fall_back(
+    endpoint: Option<String>,
+    session_model: &str,
+    unreached: Option<&str>,
+) -> Result<Resolved, String> {
+    let own = session_model.trim();
+    if own.is_empty() {
+        return Err(nothing());
+    }
+    Ok(Resolved {
+        endpoint,
+        model: own.to_string(),
+        unreached: unreached.map(str::to_string),
+        from_role: None,
+    })
 }
 
 #[cfg(test)]

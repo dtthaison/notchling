@@ -5,6 +5,7 @@ use notchling_engine::delegate::{build_target, options};
 use notchling_locale::disk as words;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -52,6 +53,21 @@ impl Gate<'_> {
             }
         }
         self.folders_blocker(folder)
+    }
+
+    pub fn claim(&self, folder: &Path, pid: u32) -> bool {
+        let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+        let Some(own) = build_target::dir_in(self.root, &folder) else {
+            return false;
+        };
+        if std::fs::create_dir_all(&own).is_err() {
+            return false;
+        }
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or_default();
+        folders::note_start(self.data_dir, &folder, now_ms, pid, self.root, self.procs)
     }
 
     fn folders_blocker(&self, folder: &Path) -> Option<Blocker> {
@@ -119,6 +135,9 @@ pub fn wait_for_room(
             }
             return Ok(());
         };
+        if deadline.is_zero() {
+            return Err(blocker);
+        }
         waiting(&blocker);
         was_blocked = true;
         if clock.elapsed() >= deadline {
@@ -281,18 +300,24 @@ pub fn hold(
     let result = wait_for_room(
         gate,
         Path::new(&folder),
-        parsed.options.timeout,
+        parsed.disk_wait,
         clock,
         &mut |blocker| {
             post(data_dir, &Waiting::of(pid, &tool, &folder, blocker));
             if !told {
                 told = true;
-                eprintln!("{}", blocker.text());
+                let _ = writeln!(std::io::stderr(), "{}", blocker.text());
             }
         },
         &mut || withdraw(data_dir, pid),
     );
-    result.err().map(|blocker| failure_of(&blocker, &folder))
+    match result {
+        Ok(()) => {
+            gate.claim(Path::new(&folder), pid);
+            None
+        }
+        Err(blocker) => Some(failure_of(&blocker, &folder)),
+    }
 }
 
 pub fn hold_in_daemon_data(

@@ -364,7 +364,7 @@ pub fn tool_sections(tool: Tool, read: &dyn Fn(&str) -> Option<Value>) -> Vec<Se
 pub fn tool_sections_with(
     tool: Tool,
     read: &dyn Fn(&str) -> Option<Value>,
-    endpoints: &[String],
+    endpoints: &[crate::accounts::agent::Endpoint],
 ) -> Vec<Section> {
     match tool {
         Tool::NotchlingAgent => vec![settings_agent::section(read, endpoints)],

@@ -16,7 +16,7 @@ class RegenDriverTests(unittest.TestCase):
         files = [
             f
             for f in git("ls-files").splitlines()
-            if re.search(r"/tests/golden/|/src/golden/|^crates/locale/src/generated/|/scorecard\.json$", f)
+            if re.search(r"^crates/\w+/tests/golden/|/src/golden/|^crates/locale/src/generated/|^crates/work/tests/fixtures/checks/.*/scorecard\.json$", f)
             or re.search(r"^crates/\w+/src/\w+/golden/", f)
         ]
         files += ["docs/agent-paths.md", "docs/log-kinds.md", "docs/provider-matrix.md", "crates/protocol/src/generated.rs"]
@@ -38,7 +38,7 @@ class RegenDriverTests(unittest.TestCase):
         self.assertIn("tools/git-merge-regen.sh", setup)
         self.assertTrue((ROOT / "tools/git-merge-regen.sh").is_file())
 
-    def test_the_driver_keeps_our_side_and_marks_a_regen_as_pending(self):
+    def test_the_driver_keeps_our_side_marks_a_regen_as_pending_and_leaves_the_file_conflicted(self):
         with tempfile.TemporaryDirectory() as tmp:
             git("init", "-q", cwd=tmp)
             ours = Path(tmp) / "ours.txt"
@@ -49,7 +49,8 @@ class RegenDriverTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertEqual(done.returncode, 0)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("regen-all.sh", done.stderr)
             self.assertEqual(ours.read_text(encoding="utf-8"), "ours\n")
             self.assertTrue((Path(tmp) / ".git" / "regen-pending").is_file())
 

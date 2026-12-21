@@ -64,6 +64,15 @@ fn the_reserve_comes_back_only_above_forty_gb() {
 }
 
 #[test]
+fn no_reserve_is_made_unless_the_disk_stays_over_forty_gb_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let reserve = Reserve::new(dir.path());
+    assert_eq!(reserve.step(space(41), Thresholds::default()), Moved::Kept);
+    assert_eq!(reserve.step(space(42), Thresholds::default()), Moved::Kept);
+    assert!(!reserve.present());
+}
+
+#[test]
 fn a_failed_write_leaves_no_half_file() {
     let dir = tempfile::tempdir().unwrap();
     let blocked = dir.path().join("file");

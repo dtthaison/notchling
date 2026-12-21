@@ -3,14 +3,11 @@ use crate::accounts::agent::parse_endpoints;
 use crate::sheets::settings::change;
 use serde_json::json;
 
-fn names() -> Vec<String> {
+fn names() -> Vec<Endpoint> {
     parse_endpoints(&json!({"endpoints": [
-        {"name": "gpu", "url": "http://127.0.0.1:8000/v1"},
-        {"name": "alt", "url": "http://127.0.0.1:8001/v1"},
+        {"name": "gpu", "url": "http://127.0.0.1:8000/v1", "models": ["qwen-small", "shared"]},
+        {"name": "alt", "url": "http://127.0.0.1:8001/v1", "models": ["shared", "llama-big"]},
     ]}))
-    .into_iter()
-    .map(|e| e.name)
-    .collect()
 }
 
 fn row<'a>(section: &'a Section, key: &str) -> &'a Row {
@@ -90,15 +87,16 @@ fn the_mode_has_plan_ask_edits_and_auto_never_full_and_starts_on_ask() {
 }
 
 #[test]
-fn the_reviewer_starts_on_the_read_role_and_lists_catalog_models() {
-    let section = section(&|_| None, &[]);
+fn the_reviewer_starts_on_the_read_role_and_lists_only_models_an_endpoint_serves() {
+    let section = section(&|_| None, &names());
     let reviewer = row(&section, REVIEWER_KEY);
     let Field::List { options, selected } = &reviewer.field else {
         panic!("a list");
     };
     assert_eq!(selected, READ_ROLE);
     assert_eq!(options[0], (READ_ROLE, "Read Role"));
-    assert!(options.len() > 1);
+    let listed: Vec<&str> = options.iter().skip(1).map(|(value, _)| *value).collect();
+    assert_eq!(listed, ["shared", "llama-big", "qwen-small"]);
     let model = options[1].0;
     assert_eq!(change(reviewer, model), Some((REVIEWER_KEY, json!(model))));
     assert_eq!(
@@ -106,6 +104,15 @@ fn the_reviewer_starts_on_the_read_role_and_lists_catalog_models() {
         Some((REVIEWER_KEY, json!(READ_ROLE)))
     );
     assert_eq!(change(reviewer, "nonsense-model"), None);
+}
+
+#[test]
+fn with_no_endpoint_the_reviewer_lists_only_the_read_role() {
+    let section = section(&|_| None, &[]);
+    let Field::List { options, .. } = &row(&section, REVIEWER_KEY).field else {
+        panic!("a list");
+    };
+    assert_eq!(options.len(), 1);
 }
 
 #[test]

@@ -55,9 +55,17 @@ fn a_fallback_review_names_the_model_the_read_role_wanted() {
             "model": "session-model", "unreached": "claude-sonnet-5-5"}),
     )
     .unwrap();
-    let event = &sink.events()[0];
-    assert_ne!(event.fields.get("unreached"), Some(&FieldValue::Null));
-    assert!(event.fields.get("unreached").is_some());
+    record(
+        &review,
+        json!({"session": "notchling:s1", "tool": "Bash", "verdict": "ask",
+            "model": "claude-sonnet-5-5"}),
+    )
+    .unwrap();
+    let events = sink.events();
+    let unreached = events[0].fields.get("unreached");
+    assert_ne!(unreached, Some(&FieldValue::Null));
+    assert!(unreached.is_some());
+    assert_eq!(unreached, events[1].fields.get("model"));
 }
 
 #[test]

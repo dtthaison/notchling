@@ -52,6 +52,13 @@ impl ChatView {
             self.tools.unknown_slash = None;
             return false;
         }
+        let local = crate::chat::slash_menu::checks_here(
+            session.agent.node.is_some(),
+            session.agent.config_dir.as_deref(),
+        );
+        if !local {
+            return false;
+        }
         let Some(word) = crate::chat::slash_menu::unknown_for(
             session.tool.contract(),
             &self.root.home,

@@ -46,7 +46,11 @@ impl Reserve {
                 Moved::Kept
             };
         }
-        if space.free > thresholds.write_gb.saturating_mul(GB) && !self.present() && self.fill() {
+        let needed = thresholds
+            .write_gb
+            .saturating_mul(GB)
+            .saturating_add(self.bytes);
+        if space.free > needed && !self.present() && self.fill() {
             return Moved::Created;
         }
         Moved::Kept

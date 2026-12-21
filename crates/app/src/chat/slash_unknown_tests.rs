@@ -1,4 +1,4 @@
-use super::unknown_for;
+use super::{checks_here, unknown_for};
 use notchling_engine::contract::Tool;
 use std::path::Path;
 
@@ -25,6 +25,13 @@ fn known_commands_and_plain_text_pass() {
         ),
         None
     );
+}
+
+#[test]
+fn remote_sessions_and_other_config_folders_are_never_checked_on_this_mac() {
+    assert!(checks_here(false, None));
+    assert!(!checks_here(true, None));
+    assert!(!checks_here(false, Some("/lanes/work")));
 }
 
 #[test]

@@ -25,7 +25,10 @@ impl SessionAsks {
         };
         let flag = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
         if flag("asText") && flag("asCommand") {
-            return Err(bad("--as-text and --as-command can't go together."));
+            return Err(bad(t::chat::slash_flags_conflict(
+                "--as-text",
+                "--as-command",
+            )));
         }
         if flag("asText") {
             return Ok(slash::as_plain_text(&text, t::chat::slash_text_lead()));

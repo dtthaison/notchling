@@ -73,8 +73,64 @@ fn the_pick_wins_over_the_read_role() {
     )
     .unwrap();
     assert_eq!(got.model, "picked");
-    assert_eq!(got.endpoint.as_deref(), Some("lab"));
+    assert_eq!(got.endpoint, None);
     assert_eq!(got.unreached, None);
+    assert_eq!(got.from_role, None);
+}
+
+#[test]
+fn a_pick_runs_on_the_endpoint_the_flag_names() {
+    let got = go(
+        &flags(Some("gpu"), None),
+        &Pick::Model("picked".into()),
+        role("lab", "role-model"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(got.model, "picked");
+    assert_eq!(got.endpoint.as_deref(), Some("gpu"));
+}
+
+#[test]
+fn the_read_role_remembers_its_model_unless_a_flag_moved_it() {
+    let got = go(
+        &flags(None, None),
+        &Pick::Read,
+        role("lab", "role-model"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(got.from_role.as_deref(), Some("role-model"));
+    let moved = go(
+        &flags(Some("gpu"), None),
+        &Pick::Read,
+        role("lab", "role-model"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(moved.from_role, None);
+}
+
+#[test]
+fn falling_back_uses_the_session_model_and_names_the_unreached_one() {
+    let got = fall_back(None, "session-model", Some("role-model")).unwrap();
+    assert_eq!(got.model, "session-model");
+    assert_eq!(got.endpoint, None);
+    assert_eq!(got.unreached.as_deref(), Some("role-model"));
+    assert_eq!(
+        fall_back(None, " ", Some("role-model")).unwrap_err(),
+        nothing()
+    );
+}
+
+#[test]
+fn the_pool_order_comes_from_the_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("notchling.sock");
+    let profile = notchling_engine::cost_profile::Profile::default();
+    let order = profile.delegation_order();
+    assert!(!order.is_empty());
+    assert!(pool_read_model(&socket).is_some());
 }
 
 #[test]
@@ -148,9 +204,9 @@ fn an_endpoint_flag_keeps_the_session_model_in_the_fallback() {
 #[test]
 fn nothing_resolving_fails_closed() {
     let error = resolve(&flags(None, None), &Pick::Read, None, Some("x"), "  ").unwrap_err();
-    assert_eq!(error, NOTHING);
+    assert_eq!(error, nothing());
     let error = resolve(&flags(Some("gpu"), None), &Pick::Read, None, None, "").unwrap_err();
-    assert_eq!(error, NOTHING);
+    assert_eq!(error, nothing());
 }
 
 #[test]
