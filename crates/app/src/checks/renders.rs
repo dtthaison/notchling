@@ -30,10 +30,8 @@ pub fn files() -> MemFiles {
 }
 
 pub fn model() -> ChecksModel {
-    let Ok(card) = serde_json::from_str::<Scorecard>(include_str!("fixtures/scorecard.json"))
-    else {
-        return ChecksModel::default();
-    };
+    let card = serde_json::from_str::<Scorecard>(include_str!("fixtures/scorecard.json"))
+        .expect("fixture");
     let mut model = ChecksModel {
         chosen: Some(card.project.clone()),
         cards: vec![card],
@@ -46,7 +44,7 @@ pub fn model() -> ChecksModel {
         {"project": "/Users/me/src/app", "fingerprint": "cargo-test:parse::tests::bom", "count": 2, "threshold": 3, "sessions": 1, "state": "seen"}
     ]}));
     let jobs: Vec<Value> =
-        serde_json::from_str(include_str!("fixtures/upgrade-jobs.json")).unwrap_or_default();
+        serde_json::from_str(include_str!("fixtures/upgrade-jobs.json")).expect("fixture");
     let first = jobs
         .first()
         .and_then(|j| j.get("id").cloned())
