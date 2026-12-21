@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-pub const SCHEMA: i64 = 23;
+pub(crate) const SCHEMA: i64 = 23;
 
 #[path = "store_columns.rs"]
 mod columns;
@@ -104,7 +104,13 @@ fn private(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn migrate(db: &Connection) -> Result<(), String> {
+pub fn open_in_memory() -> Result<Connection, String> {
+    let db = Connection::open_in_memory().map_err(sql_text)?;
+    migrate(&db)?;
+    Ok(db)
+}
+
+pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|e| e.to_string())?;
@@ -485,6 +491,17 @@ fn backfill(db: &Connection) -> Result<(), String> {
          UPDATE work_items SET since_ms = updated_ms WHERE since_ms IS NULL;",
     )
     .map_err(|e| e.to_string())
+}
+
+#[cfg(any(test, feature = "testkit"))]
+pub mod testkit {
+    use rusqlite::Connection;
+
+    pub const SCHEMA: i64 = super::SCHEMA;
+
+    pub fn migrate(db: &Connection) -> Result<(), String> {
+        super::migrate(db)
+    }
 }
 
 fn create_checks_tables(db: &rusqlite::Connection) -> Result<(), String> {

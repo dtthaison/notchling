@@ -1,4 +1,4 @@
-pub use notchling_engine::store::*;
+pub use notchling_engine::store::testkit::{migrate, SCHEMA};
 
 #[path = "store_shape.rs"]
 mod store_v16_tests;

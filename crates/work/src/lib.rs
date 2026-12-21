@@ -11,6 +11,8 @@ pub mod release;
 mod store_host;
 #[cfg(test)]
 mod test_golden;
+#[cfg(test)]
+mod test_tmp;
 
 pub fn crate_name() -> &'static str {
     "work"

@@ -27,7 +27,7 @@ fn remove(path: &Path) {
     }
 }
 
-pub fn sweep_at_exit(path: PathBuf) -> PathBuf {
+pub(crate) fn sweep_at_exit(path: PathBuf) -> PathBuf {
     HOOK.call_once(|| {
         unsafe { libc::atexit(sweep_all) };
     });

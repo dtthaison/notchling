@@ -196,8 +196,7 @@ impl BotStore {
     }
 
     pub fn in_memory_for_tests() -> BotStore {
-        let db = Connection::open_in_memory().expect("in-memory database");
-        store::migrate(&db).expect("migrate");
+        let db = store::open_in_memory().expect("in-memory database");
         BotStore { db: Mutex::new(db) }
     }
 

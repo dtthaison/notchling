@@ -48,7 +48,7 @@ pub mod terminal;
 #[cfg(test)]
 mod test_golden;
 #[cfg(any(test, feature = "testkit"))]
-pub mod test_tmp;
+mod test_tmp;
 pub mod tools;
 pub mod transcript;
 pub mod vault;
