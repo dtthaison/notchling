@@ -71,7 +71,7 @@ fn sync(
             }
         },
         (None, true) => {
-            let (w, h) = window_size(false, false);
+            let (w, h) = window_size(false, false, 0);
             let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
