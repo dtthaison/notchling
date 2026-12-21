@@ -442,6 +442,9 @@ chat-panel-antigravity-hint = Use password or phone sign-in; passkeys don't work
 chat-antigravity-remote-missing = Turn on Remote Control in { -brand-antigravity } Settings > Application.
 chat-codex-account-tip = The { -brand-codex } account. Click to switch or add one.
 chat-antigravity-account-tip = The { -brand-antigravity } account. Click to switch or add one.
+# $word is the word the user typed after the slash, such as approve. $tool is the tool's name, such as Claude Code.
+chat-slash-unknown = /{ $word } is not a command of { $tool }.
+chat-slash-send-text = Send as Text
 # $command is the slash command the user typed, such as /model.
 chat-menu-opens = { $command } opens a menu: run it in this session's own terminal
 # Stands in for $command when the user typed no command.

@@ -7,7 +7,7 @@ use notchling_kit::{Appearance, Ink, TypeRole};
 
 use super::ChatView;
 use crate::chat::chrome;
-use crate::chat::data::Tool;
+use crate::chat::data::{Session, Tool};
 use crate::chat::remote_control::Action;
 use crate::chat::slash_menu::{picked, query};
 
@@ -34,6 +34,32 @@ impl ChatView {
         }
         self.slash
             .rows(&text, &chrome::commands_for(session, commands))
+    }
+
+    pub(super) fn hold_unknown_slash(
+        &mut self,
+        session: &Session,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(word) = crate::chat::slash_menu::unknown_for(
+            session.tool.contract(),
+            &self.root.home,
+            &session.agent.cwd,
+            text,
+        ) else {
+            return false;
+        };
+        self.tools.unknown_slash = Some((session.agent.id.clone(), word));
+        cx.notify();
+        true
+    }
+
+    pub(super) fn send_as_text(&mut self, cx: &mut Context<Self>) {
+        let text = slash::as_plain_text(self.tools.editor.read(cx).text());
+        self.tools.editor.update(cx, |e, cx| e.set_text(&text, cx));
+        self.tools.unknown_slash = None;
+        self.send_text(cx);
     }
 
     pub(super) fn slash_typed(&mut self, text: &str) {

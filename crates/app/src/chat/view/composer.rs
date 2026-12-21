@@ -162,6 +162,43 @@ fn editing_row(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Op
     })
 }
 
+fn unknown_slash_row(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
+    let (_, word) = view
+        .tools
+        .unknown_slash
+        .as_ref()
+        .filter(|(row, _)| Some(row) == view.selected.as_ref())?;
+    let tool = view.selected_session()?.tool.name();
+    let note = t::chat::slash_unknown(word, tool);
+    Some(
+        div()
+            .mx(px(SIDE_PADDING))
+            .pb(px(6.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(label(&note, TypeRole::Meta, Ink::Needs, a).w_full().elide()),
+            )
+            .child(
+                button_with(
+                    "slash-send-text",
+                    label(t::chat::slash_send_text(), TypeRole::Label, Ink::Text, a),
+                    ButtonKind::Ghost,
+                    PartState::Rest,
+                    a,
+                )
+                .flex_shrink_0()
+                .on_click(cx.listener(|this, _, _, cx| this.send_as_text(cx)))
+                .part_at("Send As Text Button", Corner::Top, a, cx),
+            )
+            .part_at("Unknown Command Notice", Corner::Trailing, a, cx),
+    )
+}
+
 fn open_menu(view: &ChatView) -> Option<(String, bool)> {
     match &view.tools.picker {
         Some(p) => Some((p.menu.clone(), p.more)),
@@ -905,7 +942,8 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
                             super::conversation::activity_row(&activity, stalled, shell, a, cx),
                         )
                     }))
-                    .children(editing_row(view, a, cx)),
+                    .children(editing_row(view, a, cx))
+                    .children(unknown_slash_row(view, a, cx)),
             );
     div()
         .relative()

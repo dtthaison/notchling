@@ -1,0 +1,72 @@
+use super::*;
+use crate::contract::Tool;
+use crate::sessions::testutil::TempDir;
+
+fn list() -> Vec<SlashCommand> {
+    built_ins()
+}
+
+#[test]
+fn a_word_that_is_no_command_of_the_tool_is_unknown() {
+    assert_eq!(
+        unknown_word("/approve c320237", &list()),
+        Some("approve".to_string())
+    );
+    assert_eq!(unknown_word("  /Approve", &list()), Some("Approve".into()));
+}
+
+#[test]
+fn built_in_and_cased_words_are_known() {
+    assert_eq!(unknown_word("/compact", &list()), None);
+    assert_eq!(unknown_word("/COMPACT now", &list()), None);
+    assert_eq!(unknown_word("/model opus", &list()), None);
+}
+
+#[test]
+fn a_plugin_command_is_known_by_its_short_name_too() {
+    let mut commands = list();
+    commands.push(SlashCommand {
+        name: "pstack:ship".into(),
+        description: String::new(),
+        argument_hint: None,
+    });
+    assert_eq!(unknown_word("/pstack:ship now", &commands), None);
+    assert_eq!(unknown_word("/ship", &commands), None);
+}
+
+#[test]
+fn text_that_is_not_a_slash_word_is_never_checked() {
+    for text in ["hello", "/", "/Users/me/file.rs", "fix /approve", "/a;b"] {
+        assert_eq!(unknown_word(text, &list()), None, "{text}");
+    }
+}
+
+#[test]
+fn a_project_command_found_on_disk_is_known() {
+    let dir = TempDir::new("slash-558");
+    let commands = dir.path("proj/.claude/commands");
+    std::fs::create_dir_all(&commands).expect("dir");
+    std::fs::write(commands.join("approve.md"), "Approve the pull request").expect("file");
+    let cwd = dir.path("proj");
+    let home = dir.path("home");
+    let all = Tool::Claude
+        .slash_commands(&home, &cwd.to_string_lossy())
+        .expect("claude lists commands");
+    assert_eq!(unknown_word("/approve c320237", &all), None);
+    let bare = Tool::Claude
+        .slash_commands(&home, "")
+        .expect("claude lists commands");
+    assert_eq!(
+        unknown_word("/approve c320237", &bare),
+        Some("approve".into())
+    );
+}
+
+#[test]
+fn a_tool_without_a_command_list_gives_none() {
+    for tool in [Tool::Codex, Tool::Antigravity, Tool::Notchling] {
+        assert!(tool
+            .slash_commands(std::path::Path::new("/nope"), "")
+            .is_none());
+    }
+}

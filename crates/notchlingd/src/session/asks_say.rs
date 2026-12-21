@@ -1,5 +1,6 @@
 use super::{Action, SessionAsks, Target};
 use crate::acting_ops::bad;
+use notchling_engine::control::slash;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
 
@@ -10,6 +11,32 @@ impl SessionAsks {
                 change[key] = value.clone();
             }
         }
+    }
+
+    pub(super) fn slash_checked(
+        &self,
+        args: &Value,
+        target: &Target,
+        text: String,
+    ) -> Result<String, ApiError> {
+        let Some(word) = slash::word_of(&text) else {
+            return Ok(text);
+        };
+        if args.get("asText").and_then(Value::as_bool) == Some(true) {
+            return Ok(slash::as_plain_text(&text));
+        }
+        let Some(commands) = self.dir.slash_commands(target) else {
+            return Ok(text);
+        };
+        if slash::unknown_word(&text, &commands).is_none() {
+            return Ok(text);
+        }
+        let title = notchling_engine::contract::Tool::parse(target.tool)
+            .map_or(target.tool, |tool| tool.title());
+        Err(bad(format!(
+            "/{word} is not a command of {title}. Send it as plain text with --as-text."
+        ))
+        .with_reason("unknown_command"))
     }
 
     pub(super) fn say_args_of(

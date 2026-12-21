@@ -350,6 +350,41 @@ pub fn enabled_plugins(home: &Path, cwd: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+pub fn word_of(text: &str) -> Option<&str> {
+    let word = text
+        .trim_start()
+        .strip_prefix('/')?
+        .split_whitespace()
+        .next()?;
+    word.chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+        .then_some(word)
+}
+
+pub const PLAIN_TEXT_LEAD: &str = "Plain text, not a slash command: ";
+
+pub fn as_plain_text(text: &str) -> String {
+    if word_of(text).is_some() {
+        format!("{PLAIN_TEXT_LEAD}{}", text.trim_start())
+    } else {
+        text.to_string()
+    }
+}
+
+pub fn unknown_word(text: &str, commands: &[SlashCommand]) -> Option<String> {
+    let word = word_of(text)?;
+    let low = word.to_lowercase();
+    let known = commands.iter().any(|c| {
+        let name = c.name.to_lowercase();
+        name == low || name.rsplit(':').next() == Some(low.as_str())
+    });
+    (!known).then(|| word.to_string())
+}
+
 #[cfg(test)]
 #[path = "slash_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "slash_issue_558_tests.rs"]
+mod issue_558_tests;
