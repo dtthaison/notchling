@@ -107,6 +107,64 @@ fn an_unmapped_write_to_a_repo_is_refused() {
 }
 
 #[test]
+fn a_write_outside_repos_and_graphql_is_refused() {
+    for (method, path) in [
+        ("POST", "/orgs/o/repos"),
+        ("PATCH", "/user"),
+        ("DELETE", "/orgs/o/members/x"),
+        ("PUT", "/user/starred/o/n"),
+    ] {
+        assert_eq!(classify(method, path, None), Class::Refused, "{path}");
+    }
+    assert_eq!(classify("GET", "/orgs/o/repos", None), Class::Free);
+}
+
+#[test]
+fn a_read_only_graphql_query_with_a_fragment_is_free() {
+    let q = |query: &str| classify("POST", "/graphql", Some(&json!({"query": query})));
+    assert_eq!(
+        q("query { viewer { ...who } } fragment who on User { login }"),
+        Class::Free
+    );
+    assert_eq!(q("subscription { x }"), Class::Refused);
+    assert_eq!(
+        q("mutation { deleteIssue(input:{}) { y } } fragment f on Issue { id }"),
+        Class::Refused
+    );
+}
+
+#[test]
+fn a_graphql_mutation_is_checked_against_the_repo_of_its_own_token() {
+    let fake = Arc::new(FakeWrite::new("o/n"));
+    let client =
+        AppClient::new(fake.clone()).with_gate(Arc::new(Allow(Mutex::new(vec![Permission::Pr]))));
+    let jwt = || Ok::<_, Error>(zeroize::Zeroizing::new(FAKE_JWT.to_string()));
+    let first = client
+        .token(
+            &Repo::parse("o/n").unwrap(),
+            Duration::from_secs(0),
+            jwt,
+            || Ok(()),
+        )
+        .expect("token");
+    let _second = client
+        .token(
+            &Repo::parse("o/other").unwrap(),
+            Duration::from_secs(0),
+            jwt,
+            || Ok(()),
+        )
+        .ok();
+    let result = client.ready(&first, &Repo::parse("o/n").unwrap(), "PR_node");
+    assert_ne!(
+        result,
+        Err(Error::Refused(
+            notchling_locale::github::permissions_off_unmapped()
+        ))
+    );
+}
+
+#[test]
 fn a_graphql_mutation_maps_by_name_and_an_unknown_one_is_refused() {
     let q = |query: &str| classify("POST", "/graphql", Some(&json!({"query": query})));
     assert_eq!(q("query { viewer { login } }"), Class::Free);

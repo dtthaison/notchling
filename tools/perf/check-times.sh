@@ -39,31 +39,34 @@ done
 run_timed() {
     local limit="$1"
     shift
-    local start end status
-    start=$(date +%s)
+    local answer
     set +e
-    perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV' "$limit" "$@" >&2
-    status=$?
+    answer=$(python3 tools/perf/time_sets.py "$@" "$limit")
+    local code=$?
     set -e
-    end=$(date +%s)
-    RUN_SECONDS=$((end - start))
-    RUN_STATUS=$status
+    if [ "$code" -ne 0 ]; then
+        RUN_SECONDS=0
+        RUN_STATUS=$code
+        return
+    fi
+    RUN_SECONDS=${answer% *}
+    RUN_STATUS=${answer#* }
 }
 
-lane_cmd=(bash tools/check.sh --changed)
-full_cmd=(bash tools/check.sh --full)
+lane_cmd=(lane)
+full_cmd=(full)
 
 if [ "$dry" -eq 1 ]; then
     lane_seconds="${CHECK_TIMES_FAKE_LANE:-0}"
     full_seconds="${CHECK_TIMES_FAKE_FULL:-0}"
     lane_status=0
     full_status=0
-    echo "check-times: dry run, would run: ${lane_cmd[*]} (limit ${lane_limit}s), ${full_cmd[*]} (limit ${full_limit}s)" >&2
+    echo "check-times: dry run, would run the ${lane_cmd[*]} set (the fast steps and the windows step, as a builder runs them, limit ${lane_limit}s) and the ${full_cmd[*]} set of .notchling/checks.json (limit ${full_limit}s)" >&2
 else
-    run_timed "$lane_limit" "${lane_cmd[@]}"
+    run_timed "$lane_limit" "${lane_cmd[0]}"
     lane_seconds=$RUN_SECONDS
     lane_status=$RUN_STATUS
-    run_timed "$full_limit" "${full_cmd[@]}"
+    run_timed "$full_limit" "${full_cmd[0]}"
     full_seconds=$RUN_SECONDS
     full_status=$RUN_STATUS
 fi

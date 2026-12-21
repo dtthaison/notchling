@@ -48,6 +48,31 @@ fn a_call_goes_through_when_its_switch_is_on() {
     assert!(gated.close_issue(&repo(), 1, "x").is_err());
 }
 
+struct UserOnly;
+
+impl Gate for UserOnly {
+    fn allows(&self, _project: &str, permission: Permission) -> bool {
+        permission != Permission::Merge
+    }
+
+    fn allows_user(&self, _project: &str, _permission: Permission) -> bool {
+        true
+    }
+}
+
+#[test]
+fn an_automated_merge_needs_the_full_switch_and_only_a_user_merge_the_project_permission() {
+    let fake = Arc::new(FakeForge::new());
+    let gated = GatedForge::new(fake.clone(), Arc::new(UserOnly));
+    let refused = gated.merge_pull(&repo(), 2, true).expect_err("automated");
+    assert_eq!(refused.kind, ForgeErrorKind::Denied);
+    assert!(fake.calls().is_empty());
+    gated
+        .merge_pull_by_user(&repo(), 2, true)
+        .expect("pressed by the user");
+    assert_eq!(fake.calls().len(), 1);
+}
+
 #[test]
 fn names_parse_and_the_open_gate_allows_all() {
     for p in Permission::ALL {

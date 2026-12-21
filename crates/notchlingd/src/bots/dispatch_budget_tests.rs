@@ -1,4 +1,4 @@
-use crate::bots_dispatch::{Dispatcher, Parts, TickReport, Why};
+use crate::bots_dispatch::{BudgetHold, Dispatcher, Parts, TickReport, Why};
 use crate::bots_plan_card_port::FakePlanCards;
 use crate::bots_ports::{FakeClock, FixedJitter, LimitsGate, NoCards, Notices, Reading};
 use crate::bots_recipe::{FakeRecipe, RecipeOutcome, Recipes, Script};
@@ -22,11 +22,20 @@ impl LimitsGate for Room {
     }
 }
 
+const UNKNOWN: u64 = u64::MAX;
+
 #[derive(Default)]
-struct Told(Mutex<Vec<(String, u64)>>);
+struct Told(Mutex<Vec<(String, u64)>>, Mutex<Vec<(String, i64)>>);
 
 impl Notices for Told {
     fn limit_reached(&self, _tool: &str, _day: i64, _resets_at: i64, _parked: usize) {}
+
+    fn budget_unknown(&self, project: &str, day: i64) {
+        self.1
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((project.to_string(), day));
+    }
 
     fn budget_spent(&self, project: &str, resets_at: u64) {
         self.0
@@ -108,7 +117,8 @@ fn rig(spent_until: u64) -> Rig {
         assert_eq!(project, "p");
         match gate.load(Ordering::SeqCst) {
             0 => None,
-            at => Some(at),
+            UNKNOWN => Some(BudgetHold::Unknown),
+            at => Some(BudgetHold::Spent(at)),
         }
     }));
     dispatcher.listen();
@@ -150,6 +160,50 @@ fn a_spent_budget_makes_new_autonomous_work_wait_and_raises_one_card() {
     let second = tick(&r);
     assert_eq!(second.skipped(Why::Budget), 1);
     assert_eq!(cards(&r).len(), 1);
+}
+
+fn unknowns(r: &Rig) -> Vec<(String, i64)> {
+    r.told.1.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+#[test]
+fn an_unreadable_budget_waits_without_a_spent_card_and_tells_once_a_day() {
+    let r = rig(UNKNOWN);
+    queue(&r, "w-1");
+    let first = tick(&r);
+    assert_eq!(first.fired, 0);
+    assert_eq!(first.skipped(Why::Budget), 1);
+    assert!(r.recipe.runs().is_empty());
+    assert!(cards(&r).is_empty());
+    assert_eq!(unknowns(&r).len(), 1);
+    tick(&r);
+    tick(&r);
+    assert_eq!(unknowns(&r).len(), 1);
+    assert!(cards(&r).is_empty());
+    r.resets.store(0, Ordering::SeqCst);
+    assert_eq!(tick(&r).fired, 1);
+}
+
+#[test]
+fn an_unreadable_budget_does_not_stop_work_started_by_hand() {
+    let r = rig(UNKNOWN);
+    let started = r
+        .dispatcher
+        .run_now("planner", "p", templates::PLAN_RECIPE, None);
+    assert!(started.is_ok(), "{started:?}");
+    assert!(r.dispatcher.wait_idle(Duration::from_secs(10)));
+    assert!(cards(&r).is_empty());
+}
+
+#[test]
+fn the_unreadable_card_has_a_stable_id_for_the_day() {
+    let first = crate::bots_real::budget_unknown_item("o/r", 20_000, 1);
+    let later = crate::bots_real::budget_unknown_item("o/r", 20_000, 999);
+    assert_eq!(first.id, later.id);
+    assert_ne!(
+        first.id,
+        crate::bots_real::budget_unknown_item("o/r", 20_001, 1).id
+    );
 }
 
 #[test]

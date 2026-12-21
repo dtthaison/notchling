@@ -239,6 +239,19 @@ fn the_windows_step_of_the_full_set_is_a_default_builder_check() {
 }
 
 #[test]
+fn a_builder_runs_the_windows_step_in_its_changed_mode_when_the_full_set_runs_it_whole() {
+    let text = WITH_WINDOWS.replace(r#", "--changed""#, "");
+    let d = from_loaded(&loaded(&text));
+    assert_eq!(
+        d.fast,
+        words(&[
+            "cargo fmt --all --check",
+            "tools/check-windows.sh --changed"
+        ])
+    );
+}
+
+#[test]
 fn the_note_tells_a_builder_the_code_must_build_on_windows_when_it_is_checked() {
     let d = from_loaded(&loaded(WITH_WINDOWS));
     let text = note(&d.fast);

@@ -99,7 +99,14 @@ pub fn from_loaded(loaded: &Loaded) -> Defaults {
         .iter()
         .chain(windows)
         .filter(|step| prefix(&step.run).is_some())
-        .map(|step| step.run.join(" "))
+        .map(|step| {
+            let line = step.run.join(" ");
+            if step.id == WINDOWS_STEP && !step.run.iter().any(|word| word == "--changed") {
+                format!("{line} --changed")
+            } else {
+                line
+            }
+        })
         .fold(Vec::new(), |mut lines: Vec<String>, line| {
             if !lines.contains(&line) {
                 lines.push(line);

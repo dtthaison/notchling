@@ -113,6 +113,13 @@ fn turning_one_on_and_off_changes_only_that_gate() {
         .call(&app_caller(), ops::DELIVERY_PERMISSION_ON, &args("release"))
         .expect("on");
     assert_eq!(on["changed"], false);
+    group
+        .call(&agent_caller(), ops::DELIVERY_PERMISSION_OFF, &args("push"))
+        .expect("off");
+    let back = group
+        .call(&app_caller(), ops::DELIVERY_PERMISSION_ON, &args("push"))
+        .expect("on");
+    assert_eq!(back["changed"], true);
     assert!(rig.train.allows(PROJECT, Permission::Release));
     assert!(!rig.train.allows(PROJECT, Permission::Merge));
     let off = group
@@ -218,11 +225,40 @@ fn a_corrupt_record_reads_as_all_off_and_is_left_as_it_is() {
         Permission::Comment,
         Permission::Push,
         Permission::Pr,
+        Permission::Release,
     ] {
         assert!(!rig.train.allows(PROJECT, p));
     }
-    rig.train.set_permission(PROJECT, Permission::Issues, true);
+    let refused = rig.train.set_permission(PROJECT, Permission::Issues, true);
+    assert!(refused.is_err());
+    assert!(!rig.train.allows(PROJECT, Permission::Issues));
     assert_eq!(std::fs::read(&file).unwrap(), b"{ not json");
+}
+
+#[test]
+fn a_fixed_record_is_read_again_without_a_restart() {
+    let rig = rig("perm-fixed", Vec::new(), 3);
+    let file = rig.train.data_dir().join("github-permissions.json");
+    std::fs::create_dir_all(rig.train.data_dir()).unwrap();
+    std::fs::write(&file, b"{ not json").unwrap();
+    assert!(!rig.train.allows(PROJECT, Permission::Push));
+    std::fs::remove_file(&file).unwrap();
+    assert!(rig.train.allows(PROJECT, Permission::Push));
+    assert!(rig.train.allows(PROJECT, Permission::Release));
+}
+
+#[test]
+fn a_recorded_on_survives_a_new_train_over_the_same_folder() {
+    let (rig, group) = group("perm-recorded-on");
+    group
+        .call(&agent_caller(), ops::DELIVERY_PERMISSION_OFF, &args("push"))
+        .expect("off");
+    let on = group
+        .call(&app_caller(), ops::DELIVERY_PERMISSION_ON, &args("push"))
+        .expect("on");
+    assert_eq!(on["changed"], true);
+    let again = crate::delivery_train::permission_record::load(rig.train.data_dir(), PROJECT);
+    assert!(again[&Permission::Push]);
 }
 
 #[test]

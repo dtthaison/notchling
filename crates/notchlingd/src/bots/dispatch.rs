@@ -121,6 +121,7 @@ struct Inner {
     lineage: HashMap<String, (String, u32)>,
     granted: HashSet<(String, String, String, bool)>,
     budgeted: HashSet<(String, u64)>,
+    budget_unknown: HashSet<(String, i64)>,
     workers: Vec<JoinHandle<()>>,
     served: HashMap<String, i64>,
     last_skips: Vec<(Why, u32)>,
@@ -170,7 +171,13 @@ pub struct Dispatcher {
 }
 
 pub type BotFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
-pub type BudgetGate = Arc<dyn Fn(&str, i64) -> Option<u64> + Send + Sync>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetHold {
+    Spent(u64),
+    Unknown,
+}
+
+pub type BudgetGate = Arc<dyn Fn(&str, i64) -> Option<BudgetHold> + Send + Sync>;
 pub type Renewal = Arc<dyn Fn(&str, &str, i64) + Send + Sync>;
 
 fn fire_key(trigger: &str, fire_at: i64) -> String {

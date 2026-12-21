@@ -16,9 +16,26 @@ pub(crate) fn github_rows() -> Vec<Example> {
         .parse_only("it signs in as the organization's GitHub App"),
         ex(
             GENERAL,
-            "github permissions [--org <organization>] [--json] [--socket <path>]",
+            "github permissions [<owner/repo>] [--org <organization>] [--json] [--socket <path>]",
         )
+        .sub("[<owner/repo>]", "")
         .sub("[--org <organization>]", ""),
+        ex(
+            GENERAL,
+            "github permission <owner/repo> <issues|comment|push|pr|merge|release> on|off [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        )
+        .sub("<owner/repo>", "o/r")
+        .sub("<issues|comment|push|pr|merge|release>", "pr")
+        .sub("on|off", "off")
+        .acting("because a check failed")
+        .parse_only("it turns a permission off or asks the user on an Inbox card"),
+        ex(
+            GENERAL,
+            "perf check [--results <file>] [--budgets <file>] [--json] [--socket <path>]",
+        )
+        .sub("[--results <file>]", "")
+        .sub("[--budgets <file>]", "")
+        .parse_only("it reads the perf results this Mac kept"),
         ex(
             GENERAL,
             "github repos [--org <organization>] [--limit <n>] [--cursor <n>] [--json] [--socket <path>]",

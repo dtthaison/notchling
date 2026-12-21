@@ -36,11 +36,10 @@ pub fn merge_allowed(dir: &Path, project: &str) -> bool {
     }
 }
 
-fn write(dir: &Path, all: Map<String, Value>) {
-    if let Ok(bytes) = serde_json::to_vec_pretty(&Value::Object(all)) {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(dir.join(FILE), bytes);
-    }
+fn write(dir: &Path, all: Map<String, Value>) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(&Value::Object(all)).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(FILE), bytes).map_err(|e| e.to_string())
 }
 
 fn entry(row: &Map<String, Value>) -> BTreeMap<Permission, bool> {
@@ -70,16 +69,18 @@ pub fn load(dir: &Path, project: &str) -> BTreeMap<Permission, bool> {
         .map(|(p, on)| (p.key().to_string(), Value::Bool(*on)))
         .collect();
     all.insert(project.to_string(), Value::Object(recorded));
-    write(dir, all);
+    let _ = write(dir, all);
     row
 }
 
-pub fn save(dir: &Path, project: &str, permission: Permission, on: bool) {
+pub fn save(dir: &Path, project: &str, permission: Permission, on: bool) -> Result<(), String> {
     if permission == Permission::Merge {
-        return;
+        return Ok(());
     }
     let Ok(mut all) = read(dir) else {
-        return;
+        return Err(notchling_locale::delivery::permissions_file_unreadable(
+            FILE,
+        ));
     };
     let mut row = match all.remove(project) {
         Some(Value::Object(row)) => row,
@@ -93,5 +94,5 @@ pub fn save(dir: &Path, project: &str, permission: Permission, on: bool) {
     };
     row.insert(permission.key().to_string(), Value::Bool(on));
     all.insert(project.to_string(), Value::Object(row));
-    write(dir, all);
+    write(dir, all)
 }

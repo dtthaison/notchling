@@ -1,10 +1,21 @@
 #!/bin/sh
 set -eu
-if [ "$#" -ne 1 ]; then
-    echo "usage: tools/perf/soak.sh <results.json>" >&2
+usage() {
+    echo "usage: tools/perf/soak.sh <results.json> | --data <data root>" >&2
     exit 2
-fi
-out="$1"
+}
+case "${1:-}" in
+--data)
+    [ "$#" -eq 2 ] || usage
+    mkdir -p "$2/perf"
+    out="$2/perf/results.json"
+    ;;
+"") usage ;;
+*)
+    [ "$#" -eq 1 ] || usage
+    out="$1"
+    ;;
+esac
 case "$out" in
 /*) ;;
 *) out="$PWD/$out" ;;

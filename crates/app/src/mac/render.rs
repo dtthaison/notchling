@@ -39,6 +39,34 @@ static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::n
 
 static FIRST_FRAME_MS: AtomicU64 = AtomicU64::new(0);
 
+static LAUNCH_LAG_MS: AtomicU64 = AtomicU64::new(0);
+
+fn launch_lag_ms() -> u64 {
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let got = unsafe {
+        libc::proc_pidinfo(
+            std::process::id() as i32,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
+    if got != size {
+        return 0;
+    }
+    let started = Duration::new(
+        info.pbi_start_tvsec,
+        (info.pbi_start_tvusec as u32).saturating_mul(1000),
+    );
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|now| now.checked_sub(started))
+        .map_or(0, |lag| lag.as_millis() as u64)
+}
+
 pub(super) fn first_frame_ms() -> Option<u64> {
     match FIRST_FRAME_MS.load(Ordering::Relaxed) {
         0 => None,
@@ -93,7 +121,11 @@ impl Render for Root {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
         if FRAMES.fetch_add(1, Ordering::Relaxed) == 0 {
             if let Some(started) = STARTED.get() {
-                FIRST_FRAME_MS.store(started.elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
+                let lag = LAUNCH_LAG_MS.load(Ordering::Relaxed);
+                FIRST_FRAME_MS.store(
+                    started.elapsed().as_millis() as u64 + lag + 1,
+                    Ordering::Relaxed,
+                );
             }
         }
         crate::chat::view::scroll_probe::draw_started();
@@ -102,7 +134,10 @@ impl Render for Root {
 }
 
 pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
-    STARTED.get_or_init(std::time::Instant::now);
+    STARTED.get_or_init(|| {
+        LAUNCH_LAG_MS.store(launch_lag_ms(), Ordering::Relaxed);
+        std::time::Instant::now()
+    });
     crate::language::start_for_render();
     let Some(spec) = crate::views::spec(view) else {
         eprintln!("unknown view {view}");

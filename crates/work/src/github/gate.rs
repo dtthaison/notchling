@@ -13,6 +13,8 @@ const MUTATIONS: [(&str, Permission); 2] = [
     ("setIssueStatus", Permission::Issues),
 ];
 
+const FREE_WRITES: [&str; 0] = [];
+
 pub fn classify(method: &str, path: &str, body: Option<&Value>) -> Class {
     if method == "GET" || method == "HEAD" {
         return Class::Free;
@@ -21,7 +23,11 @@ pub fn classify(method: &str, path: &str, body: Option<&Value>) -> Class {
         return graphql(body);
     }
     let Some(rest) = path.strip_prefix("/repos/") else {
-        return Class::Free;
+        return if FREE_WRITES.contains(&path) {
+            Class::Free
+        } else {
+            Class::Refused
+        };
     };
     let mut parts = rest.splitn(3, '/');
     let (Some(owner), Some(name)) = (
@@ -75,7 +81,7 @@ fn graphql(body: Option<&Value>) -> Class {
             .filter(|w| !w.is_empty())
     };
     if !words().any(|w| w == "mutation") {
-        let other = words().any(|w| matches!(w, "subscription" | "fragment"));
+        let other = words().any(|w| w == "subscription");
         return if other { Class::Refused } else { Class::Free };
     }
     let Some(fields) = mutation_fields(query) else {

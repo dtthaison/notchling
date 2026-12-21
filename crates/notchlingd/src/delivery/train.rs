@@ -198,36 +198,45 @@ impl Train {
             return self.merge_switch(project);
         }
         let key = shadow::key(project);
-        let mut held = lock(&self.permissions);
-        if !held.contains_key(&(key.clone(), permission)) {
-            if permission_record::unreadable(&self.data_dir)
-                && !self
-                    .record_told
-                    .swap(true, std::sync::atomic::Ordering::SeqCst)
+        if let Some(flag) = lock(&self.permissions).get(&(key.clone(), permission)) {
+            return flag.clone();
+        }
+        if permission_record::unreadable(&self.data_dir) {
+            if !self
+                .record_told
+                .swap(true, std::sync::atomic::Ordering::SeqCst)
             {
                 let reason = notchling_locale::delivery::permissions_file_unreadable(
                     permission_record::FILE_NAME,
                 );
                 self.tell(|notices| notices.held(project, &reason));
             }
-            for (p, on) in permission_record::load(&self.data_dir, &key) {
-                held.insert(
-                    (key.clone(), p),
-                    SwitchFlag::in_memory(
-                        p.key(),
-                        notchling_locale::delivery::permission_off(),
-                        on,
-                    ),
-                );
-            }
+            return SwitchFlag::in_memory(
+                permission.key(),
+                notchling_locale::delivery::permission_off(),
+                false,
+            );
+        }
+        self.record_told
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let loaded = permission_record::load(&self.data_dir, &key);
+        let mut held = lock(&self.permissions);
+        for (p, on) in loaded {
+            held.entry((key.clone(), p)).or_insert_with(|| {
+                SwitchFlag::in_memory(p.key(), notchling_locale::delivery::permission_off(), on)
+            });
         }
         held[&(key, permission)].clone()
     }
 
-    pub fn set_permission(&self, project: &str, permission: Permission, on: bool) -> bool {
-        let changed = self.permission_switch(project, permission).set(on);
-        permission_record::save(&self.data_dir, &shadow::key(project), permission, on);
-        changed
+    pub fn set_permission(
+        &self,
+        project: &str,
+        permission: Permission,
+        on: bool,
+    ) -> Result<bool, String> {
+        permission_record::save(&self.data_dir, &shadow::key(project), permission, on)?;
+        Ok(self.permission_switch(project, permission).set(on))
     }
 
     pub fn gate_pinned(&self, project: &str) -> bool {
@@ -388,7 +397,12 @@ impl Train {
         if text.is_none() {
             return Ok(Default::default());
         }
-        self.config(repo).map(|config| config.budget)
+        let (config, _) = Self::parse_config(text)?;
+        Ok(
+            crate::delivery_checks::applied(&self.data_dir, repo, config)
+                .0
+                .budget,
+        )
     }
 
     pub fn config_text(&self, repo: &Repo) -> Result<(Config, Option<String>), String> {
@@ -400,6 +414,10 @@ impl Train {
             .source
             .config_text(repo, &branch)
             .map_err(|e| format!("{} can't be read: {e}", config::FILE))?;
+        Self::parse_config(text)
+    }
+
+    fn parse_config(text: Option<String>) -> Result<(Config, Option<String>), String> {
         let loaded = config::load(text.as_deref());
         match loaded.state {
             ConfigState::Valid => Ok((loaded.config, text)),

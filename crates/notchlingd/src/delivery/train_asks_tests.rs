@@ -500,7 +500,8 @@ fn turning_a_github_switch_on_asks_on_a_card_and_only_the_user_applies_it() {
     let r = rig("perm-card");
     r.train
         .train
-        .set_permission("octo/hello", Permission::Release, false);
+        .set_permission("octo/hello", Permission::Release, false)
+        .unwrap();
     let reply = r.ask_permission("release", true).expect("ask");
     assert_eq!(reply["state"], "waiting", "{reply}");
     let id = reply["request"]["id"].as_str().unwrap().to_string();

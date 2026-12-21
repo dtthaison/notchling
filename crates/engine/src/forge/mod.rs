@@ -42,6 +42,9 @@ pub trait Forge: Send + Sync {
     fn close_issue(&self, repo: &RepoId, number: i64, comment: &str) -> Result<(), ForgeError>;
     fn approve_pull(&self, repo: &RepoId, number: u64) -> Result<(), ForgeError>;
     fn merge_pull(&self, repo: &RepoId, number: u64, auto: bool) -> Result<(), ForgeError>;
+    fn merge_pull_by_user(&self, repo: &RepoId, number: u64, auto: bool) -> Result<(), ForgeError> {
+        self.merge_pull(repo, number, auto)
+    }
     fn post_check_run(&self, repo: &RepoId, run: &CheckRun) -> Result<(), ForgeError>;
 }
 

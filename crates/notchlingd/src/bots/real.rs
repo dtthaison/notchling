@@ -17,6 +17,8 @@ pub const UNREADABLE_PREFIX: &str = "bot-unreadable:";
 pub const SETUP_PREFIX: &str = "bot-setup:";
 pub const GRANT_PREFIX: &str = "bot-grant:";
 pub const BUDGET_PREFIX: &str = "bot-budget:";
+pub const BUDGET_UNKNOWN_PREFIX: &str = "bot-budget-unknown:";
+const DAY_MS: i64 = 86_400_000;
 
 pub struct RealLimits {
     limits: Arc<LimitsOps>,
@@ -252,6 +254,29 @@ pub fn budget_item(project: &str, resets_at: u64, created_ms: i64) -> Item {
     }
 }
 
+pub fn budget_unknown_item(project: &str, day: i64, created_ms: i64) -> Item {
+    Item {
+        id: format!("{BUDGET_UNKNOWN_PREFIX}{project}:{day}"),
+        kind: Kind::Notice,
+        title: notchling_locale::delivery::budget_unreadable().to_string(),
+        detail: project.to_string(),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some(day.saturating_add(1).saturating_mul(DAY_MS)),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
 pub fn grant_item(bot: &str, project: &str, card: &str, today: bool, created_ms: i64) -> Item {
     let stage = if today { "today" } else { "soon" };
     Item {
@@ -316,6 +341,11 @@ impl Notices for InboxNotices {
     fn budget_spent(&self, project: &str, resets_at: u64) {
         self.inbox
             .raise(budget_item(project, resets_at, now_ms()), None);
+    }
+
+    fn budget_unknown(&self, project: &str, day: i64) {
+        self.inbox
+            .raise(budget_unknown_item(project, day, now_ms()), None);
     }
 
     fn limit_reached(&self, tool: &str, day: i64, resets_at: i64, _parked: usize) {

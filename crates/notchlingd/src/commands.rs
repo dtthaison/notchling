@@ -846,8 +846,10 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_checks::ROWS.iter())
 }
 
-pub const SHARED_OPS: &[(&str, &str)] =
-    &[("projects.autonomy.request_set", "delivery autonomy revert")];
+pub const SHARED_OPS: &[(&str, &str)] = &[
+    ("projects.autonomy.request_set", "delivery autonomy revert"),
+    ("delivery.config.propose", "delivery budget set"),
+];
 
 fn owns(row: &Row, op: &str) -> bool {
     !SHARED_OPS

@@ -1,7 +1,9 @@
+import importlib.util
 import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -102,6 +104,57 @@ class CheckTimesTests(unittest.TestCase):
             r = run("--dry-run", Path(tmp) / "a.json", env={"CHECK_TIMES_LANE_LIMIT": "5m"})
             self.assertEqual(r.returncode, 2)
             self.assertIn("whole seconds", r.stderr)
+
+
+class TimeSetsTests(unittest.TestCase):
+    def load(self):
+        spec = importlib.util.spec_from_file_location("time_sets", ROOT / "tools/perf/time_sets.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def config(self):
+        return {
+            "sets": {
+                "fast": {"steps": [{"id": "fmt", "run": ["a"]}]},
+                "full": {
+                    "extends": "fast",
+                    "steps": [
+                        {"id": "tests", "run": ["b"]},
+                        {"id": "windows", "run": ["tools/check-windows.sh"]},
+                    ],
+                },
+            }
+        }
+
+    def test_the_lane_set_is_the_fast_steps_plus_the_windows_step_in_its_changed_mode(self):
+        steps = self.load().plan(self.config(), "lane")
+        self.assertEqual([s["id"] for s in steps], ["fmt", "windows"])
+        self.assertEqual(steps[1]["run"], ["tools/check-windows.sh", "--changed"])
+
+    def test_the_full_set_runs_every_step_whole(self):
+        steps = self.load().plan(self.config(), "full")
+        self.assertEqual([s["id"] for s in steps], ["fmt", "tests", "windows"])
+        self.assertEqual(steps[2]["run"], ["tools/check-windows.sh"])
+
+    def test_the_repo_sets_plan_without_error(self):
+        module = self.load()
+        config = json.loads((ROOT / ".notchling/checks.json").read_text())
+        self.assertTrue(module.plan(config, "lane"))
+        self.assertTrue(module.plan(config, "full"))
+
+    def test_a_step_over_its_limit_is_killed_with_its_children(self):
+        module = self.load()
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "child-alive"
+            script = f"sleep 30 & echo $! > {marker}; wait"
+            code = module.run_step(["bash", "-c", script], 1)
+            self.assertEqual(code, module.TIMEOUT_STATUS)
+            pid = int(marker.read_text())
+            with self.assertRaises(ProcessLookupError):
+                for _ in range(20):
+                    os.kill(pid, 0)
+                    time.sleep(0.1)
 
 
 if __name__ == "__main__":

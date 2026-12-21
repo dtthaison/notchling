@@ -23,16 +23,16 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_AGE: Duration = Duration::from_secs(50 * 60);
 const READY: &str = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id isDraft}}}";
 
-pub struct Token(Zeroizing<String>);
+pub struct Token(Zeroizing<String>, String);
 
 impl Token {
-    fn new(text: &str) -> Result<Self, Error> {
+    fn new(text: &str, project: &str) -> Result<Self, Error> {
         if !(1..=4096).contains(&text.len())
             || !text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
             return Err(Error::Unreadable("installation token"));
         }
-        Ok(Self(Zeroizing::new(text.to_string())))
+        Ok(Self(Zeroizing::new(text.to_string()), project.to_string()))
     }
 
     pub fn basic(&self) -> Zeroizing<String> {
@@ -256,7 +256,7 @@ impl AppClient {
             Value::String(text) => Zeroizing::new(text),
             _ => return Err(Error::Unreadable("installation token").into()),
         };
-        let token = Arc::new(Token::new(&token_text)?);
+        let token = Arc::new(Token::new(&token_text, &repo.to_string())?);
         let expires = timestamp(response["expires_at"].as_str().unwrap_or_default())?;
         let until = (started + MAX_AGE).min(
             Instant::now()
@@ -321,10 +321,7 @@ impl AppClient {
     }
 
     fn project_of(&self, token: &Arc<Token>) -> Option<String> {
-        locked(&self.cache)
-            .as_ref()
-            .filter(|entry| Arc::ptr_eq(&entry.token, token))
-            .map(|entry| entry.repo.to_string())
+        Some(token.1.clone()).filter(|project| !project.is_empty())
     }
 
     pub fn permits(&self, repo: &Repo, permission: Permission) -> Result<(), Error> {

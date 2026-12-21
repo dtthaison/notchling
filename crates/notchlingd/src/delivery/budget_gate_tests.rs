@@ -30,22 +30,27 @@ fn under_the_budget_goes() {
 
 #[test]
 fn a_spent_day_waits_until_midnight_utc() {
-    let resets = waits(&budget(1_000, 5_000), Some(&used(1_000)), NOW).unwrap();
+    let Some(BudgetHold::Spent(resets)) = waits(&budget(1_000, 5_000), Some(&used(1_000)), NOW)
+    else {
+        panic!("not spent");
+    };
     assert_eq!(resets, budget::day_start(NOW) + budget::DAY_SECS);
 }
 
 #[test]
 fn a_spent_week_waits_until_monday() {
-    let resets = waits(&budget(0, 1_000), Some(&used(2_000)), NOW).unwrap();
+    let Some(BudgetHold::Spent(resets)) = waits(&budget(0, 1_000), Some(&used(2_000)), NOW) else {
+        panic!("not spent");
+    };
     assert!(resets > budget::day_start(NOW) + budget::DAY_SECS - 1);
     assert_eq!(resets % budget::DAY_SECS, 0);
 }
 
 #[test]
-fn spend_that_cannot_be_read_holds_new_work_for_the_ttl() {
+fn spend_that_cannot_be_read_is_unknown_not_spent() {
     assert_eq!(
         waits(&budget(1_000, 5_000), None, NOW),
-        Some(NOW + CONFIG_TTL_SECS)
+        Some(BudgetHold::Unknown)
     );
     assert_eq!(waits(&Budget::default(), None, NOW), None);
 }

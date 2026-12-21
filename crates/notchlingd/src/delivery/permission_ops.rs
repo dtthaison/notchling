@@ -56,14 +56,20 @@ impl DeliveryPermissionOps {
                 ));
             }
         }
-        let changed = self.train.set_permission(&project, permission, true);
+        let changed = self
+            .train
+            .set_permission(&project, permission, true)
+            .map_err(|e| forbidden(&e, "permissions_unreadable"))?;
         Ok(json!({"project": project, "name": permission.key(), "on": true, "changed": changed}))
     }
 
     fn off(&self, args: &Value) -> Result<Value, ApiError> {
         let project = self.merge.project_of(args)?;
         let permission = name_of(args)?;
-        let changed = self.train.set_permission(&project, permission, false);
+        let changed = self
+            .train
+            .set_permission(&project, permission, false)
+            .map_err(|e| forbidden(&e, "permissions_unreadable"))?;
         Ok(json!({"project": project, "name": permission.key(), "on": false, "changed": changed}))
     }
 }

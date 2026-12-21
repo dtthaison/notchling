@@ -1,7 +1,9 @@
 use super::*;
 
+const DAY_MS: i64 = 86_400_000;
+
 impl Dispatcher {
-    fn spent_until(&self, project: &str, now: i64) -> Option<u64> {
+    fn budget_hold(&self, project: &str, now: i64) -> Option<BudgetHold> {
         self.budget.get().and_then(|gate| gate(project, now))
     }
 
@@ -16,10 +18,26 @@ impl Dispatcher {
         }
     }
 
+    fn notice_unknown(&self, project: &str, now: i64) {
+        let day = now.div_euclid(DAY_MS);
+        let fresh = self
+            .lock()
+            .budget_unknown
+            .insert((project.to_string(), day));
+        if fresh {
+            self.parts.notices.budget_unknown(project, day);
+            self.log(BotStep::Noticed, Some(Why::Budget), 1, None);
+        }
+    }
+
     pub(super) fn check_budget(&self, project: &str, now: i64) -> Result<(), Why> {
-        match self.spent_until(project, now) {
-            Some(resets_at) => {
+        match self.budget_hold(project, now) {
+            Some(BudgetHold::Spent(resets_at)) => {
                 self.notice_budget(project, resets_at);
+                Err(Why::Budget)
+            }
+            Some(BudgetHold::Unknown) => {
+                self.notice_unknown(project, now);
                 Err(Why::Budget)
             }
             None => Ok(()),
@@ -27,7 +45,7 @@ impl Dispatcher {
     }
 
     pub(super) fn warn_budget(&self, project: &str, now: i64) {
-        if let Some(resets_at) = self.spent_until(project, now) {
+        if let Some(BudgetHold::Spent(resets_at)) = self.budget_hold(project, now) {
             self.notice_budget(project, resets_at);
         }
     }
