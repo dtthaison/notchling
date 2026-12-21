@@ -465,6 +465,10 @@ impl SessionAsks {
             None
         };
         let target = self.target_of(id, Some(action))?;
+        let text = match text {
+            Some(text) => Some(self.slash_checked(args, &target, text)?),
+            None => None,
+        };
         if action == Action::Remove
             && target.tool == "notchling"
             && target.state == TargetState::Running
@@ -906,3 +910,7 @@ pub mod names;
 #[cfg(test)]
 #[path = "asks_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "asks_issue_558_tests.rs"]
+mod issue_558_tests;

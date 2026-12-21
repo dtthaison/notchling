@@ -3,14 +3,11 @@ use crate::accounts::agent::parse_endpoints;
 use crate::sheets::settings::change;
 use serde_json::json;
 
-fn names() -> Vec<String> {
+fn names() -> Vec<Endpoint> {
     parse_endpoints(&json!({"endpoints": [
-        {"name": "gpu", "url": "http://127.0.0.1:8000/v1"},
-        {"name": "alt", "url": "http://127.0.0.1:8001/v1"},
+        {"name": "gpu", "url": "http://127.0.0.1:8000/v1", "models": ["qwen-small", "shared"]},
+        {"name": "alt", "url": "http://127.0.0.1:8001/v1", "models": ["shared", "llama-big"]},
     ]}))
-    .into_iter()
-    .map(|e| e.name)
-    .collect()
 }
 
 fn row<'a>(section: &'a Section, key: &str) -> &'a Row {
@@ -32,6 +29,7 @@ fn the_section_has_the_four_rows_and_the_accounts_button() {
             "agentDefaultEndpoint",
             "",
             "agentDefaultMode",
+            "agentAutoReviewer",
             "agentIdleMinutes",
             "agentShareClaudeSkills"
         ]
@@ -86,6 +84,46 @@ fn the_mode_has_plan_ask_edits_and_auto_never_full_and_starts_on_ask() {
     assert_eq!(change(mode, "edits"), Some((MODE_KEY, json!("edits"))));
     assert_eq!(change(mode, "auto"), Some((MODE_KEY, json!("auto"))));
     assert_eq!(change(mode, "full"), None);
+}
+
+#[test]
+fn the_reviewer_starts_on_the_read_role_and_lists_only_models_an_endpoint_serves() {
+    let section = section(&|_| None, &names());
+    let reviewer = row(&section, REVIEWER_KEY);
+    let Field::List { options, selected } = &reviewer.field else {
+        panic!("a list");
+    };
+    assert_eq!(selected, READ_ROLE);
+    assert_eq!(options[0], (READ_ROLE, "Read Role"));
+    let listed: Vec<&str> = options.iter().skip(1).map(|(value, _)| *value).collect();
+    assert_eq!(listed, ["shared", "llama-big", "qwen-small"]);
+    let model = options[1].0;
+    assert_eq!(change(reviewer, model), Some((REVIEWER_KEY, json!(model))));
+    assert_eq!(
+        change(reviewer, READ_ROLE),
+        Some((REVIEWER_KEY, json!(READ_ROLE)))
+    );
+    assert_eq!(change(reviewer, "nonsense-model"), None);
+}
+
+#[test]
+fn with_no_endpoint_the_reviewer_lists_only_the_read_role() {
+    let section = section(&|_| None, &[]);
+    let Field::List { options, .. } = &row(&section, REVIEWER_KEY).field else {
+        panic!("a list");
+    };
+    assert_eq!(options.len(), 1);
+}
+
+#[test]
+fn a_saved_reviewer_model_missing_from_the_catalog_still_shows() {
+    let read = |key: &str| (key == REVIEWER_KEY).then(|| json!("my-model"));
+    let section = section(&read, &[]);
+    let Field::List { options, selected } = &row(&section, REVIEWER_KEY).field else {
+        panic!("a list");
+    };
+    assert_eq!(selected, "my-model");
+    assert!(options.iter().any(|(value, _)| *value == "my-model"));
 }
 
 #[test]

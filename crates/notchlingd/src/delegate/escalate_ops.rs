@@ -103,13 +103,22 @@ impl DelegateEscalate {
             .get("needsPerson")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let jobs: Vec<Value> = record::read_all(&self.records)
+        let mut jobs: Vec<Value> = record::read_all(&self.records)
             .iter()
             .filter(|d| job.is_none_or(|j| d.session.as_deref() == Some(j)))
             .filter(|d| !only_person || d.review.as_ref().is_some_and(|r| r.needs_person))
             .take(LISTED)
             .map(job_row)
             .collect();
+        if job.is_none() && !only_person {
+            if let Some(data_dir) = self.records.parent() {
+                jobs.extend(
+                    crate::disk::queue::read_all(data_dir, &record::pid_alive)
+                        .iter()
+                        .map(crate::disk::queue::Waiting::row),
+                );
+            }
+        }
         Ok(json!({ "jobs": jobs }))
     }
 }

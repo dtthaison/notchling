@@ -93,6 +93,7 @@ fn the_wire_args_carry_the_verdict_and_only_the_reason_length() {
         tool: "Bash",
         state: "deny",
         model: Some("judge-1"),
+        unreached: Some("claude-sonnet-5-5"),
         reason: "writes outside the folder",
     };
     let args = review_args("s1", &decided);
@@ -100,6 +101,7 @@ fn the_wire_args_carry_the_verdict_and_only_the_reason_length() {
     assert_eq!(args["tool"], "Bash");
     assert_eq!(args["verdict"], "deny");
     assert_eq!(args["model"], "judge-1");
+    assert_eq!(args["unreached"], "claude-sonnet-5-5");
     assert_eq!(args["reasonChars"], 25);
     assert!(!args.to_string().contains("outside"));
     let bare = review_args(
@@ -108,8 +110,10 @@ fn the_wire_args_carry_the_verdict_and_only_the_reason_length() {
             tool: "Bash",
             state: "ask",
             model: None,
+            unreached: None,
             reason: "",
         },
     );
     assert!(bare.get("model").is_none());
+    assert!(bare.get("unreached").is_none());
 }

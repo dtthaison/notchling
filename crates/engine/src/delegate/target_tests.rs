@@ -179,6 +179,7 @@ fn claude_builds_the_same_argv_as_today() {
     }
     if options.write {
         expected.push(env("CARGO_TARGET_DIR", None));
+        expected.push(env("CARGO_INCREMENTAL", Some("0")));
     }
     assert_eq!(pinned(&spec.env, options.timeout), expected);
     assert!(spec.own_group);

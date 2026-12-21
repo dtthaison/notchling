@@ -78,6 +78,12 @@ fn job_line(job: &Value) -> String {
         text("state"),
         text("folder")
     );
+    if job["state"] == crate::disk::queue::STATE {
+        line.push_str(&format!(
+            " {}",
+            job["description"].as_str().unwrap_or_default()
+        ));
+    }
     let review = &job["review"];
     if review.is_object() {
         line.push_str(&format!(

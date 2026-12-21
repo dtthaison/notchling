@@ -76,6 +76,7 @@ pub struct ChatTools {
     pub drafts: HashMap<String, String>,
     pub sending: bool,
     pub error: Option<String>,
+    pub unknown_slash: Option<(String, String, bool)>,
     pub agy_channel: String,
     pub agy_remote_in: String,
     pub agy_note: Option<(String, &'static str)>,
@@ -130,6 +131,7 @@ impl ChatTools {
                 .unwrap_or_default(),
             sending: false,
             error: None,
+            unknown_slash: None,
             agy_channel: String::new(),
             agy_remote_in: String::new(),
             agy_note: None,
@@ -316,6 +318,7 @@ impl ChatView {
         };
         let text = self.tools.editor.read(cx).text().to_owned();
         self.tools.agy_note = None;
+        self.tools.unknown_slash = None;
         self.slash_typed(&text);
         self.save_draft(&id, &text, cx);
         if text.is_empty() {
@@ -528,6 +531,9 @@ impl ChatView {
             return;
         }
         if text.trim_start().starts_with('/') && self.refuse_selected(Action::Slash, cx) {
+            return;
+        }
+        if from_box && self.hold_unknown_slash(&session, &text, cx) {
             return;
         }
         let tool = super::tool::adapter(&session);

@@ -71,6 +71,7 @@ pub struct Decided<'a> {
     pub tool: &'a str,
     pub state: &'a str,
     pub model: Option<&'a str>,
+    pub unreached: Option<&'a str>,
     pub reason: &'a str,
 }
 
@@ -88,6 +89,9 @@ pub fn review_args(session: &str, decided: &Decided) -> Value {
     if let Some(model) = decided.model {
         args["model"] = Value::String(model.to_string());
     }
+    if let Some(unreached) = decided.unreached {
+        args["unreached"] = Value::String(unreached.to_string());
+    }
     args
 }
 
@@ -95,6 +99,10 @@ pub trait Reviewer: Send + Sync {
     fn review(&self, review: &Review) -> Result<Ruling, String>;
 
     fn model(&self) -> Option<String> {
+        None
+    }
+
+    fn unreached(&self) -> Option<String> {
         None
     }
 
@@ -217,6 +225,10 @@ impl Auto {
         self.reviewer.as_ref().and_then(|r| r.model())
     }
 
+    pub fn unreached(&self) -> Option<String> {
+        self.reviewer.as_ref().and_then(|r| r.unreached())
+    }
+
     pub fn tally(&self) -> Tally {
         self.tally
     }
@@ -229,10 +241,12 @@ impl Auto {
         }
         if let Some(log) = &self.log {
             let model = self.model();
+            let unreached = self.unreached();
             log.decided(&Decided {
                 tool,
                 state,
                 model: model.as_deref(),
+                unreached: unreached.as_deref(),
                 reason,
             });
         }

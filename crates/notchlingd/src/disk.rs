@@ -1,6 +1,7 @@
-use crate::contract::{self, Failure};
 use notchling_engine::delegate::options;
-use notchling_engine::settings::keys::{DISK_MIN_FREE_FOR_WRITE, DISK_PAUSE_FREE, DISK_WARN_FREE};
+use notchling_engine::settings::keys::{
+    DISK_MAX_BUILD_FOLDERS, DISK_MIN_FREE_FOR_WRITE, DISK_PAUSE_FREE, DISK_WARN_FREE,
+};
 use notchling_engine::settings::Settings;
 use notchling_locale::disk as words;
 use serde_json::{json, Value};
@@ -10,6 +11,7 @@ pub const GB: u64 = 1_000_000_000;
 pub const DEFAULT_WRITE_GB: u64 = 40;
 pub const DEFAULT_WARN_GB: u64 = 30;
 pub const DEFAULT_PAUSE_GB: u64 = 10;
+pub const DEFAULT_BUILD_FOLDERS: usize = 5;
 pub const RETRY_AFTER_MS: u64 = 600_000;
 pub const WATCH_ENV: &str = "NOTCHLING_DISK_WATCH";
 
@@ -104,12 +106,27 @@ impl Thresholds {
     }
 }
 
+pub fn max_build_folders(settings_file: &Path) -> usize {
+    Settings::open(settings_file)
+        .ok()
+        .and_then(|s| s.get_i64(DISK_MAX_BUILD_FOLDERS))
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(DEFAULT_BUILD_FOLDERS)
+}
+
 pub fn whole_gb(bytes: u64) -> u64 {
     bytes / GB
 }
 
-pub fn status(path: &Path, space: Option<Space>, thresholds: Thresholds) -> Value {
+pub fn status(
+    path: &Path,
+    space: Option<Space>,
+    thresholds: Thresholds,
+    max_folders: usize,
+) -> Value {
     json!({
+        "maxBuildFolders": max_folders,
         "path": path.to_string_lossy(),
         "free": space.map(|s| s.free),
         "total": space.map(|s| s.total),
@@ -143,34 +160,10 @@ pub fn status_lines(status: &Value) -> Vec<String> {
     if let Some(pause) = number("pauseFreeGb") {
         lines.push(words::status_pause(&pause));
     }
+    if let Some(cap) = number("maxBuildFolders") {
+        lines.push(words::status_folders(&cap));
+    }
     lines
-}
-
-pub fn write_refusal(
-    args: &[String],
-    cwd: &Path,
-    home: &Path,
-    settings_file: &Path,
-    probe: &dyn FreeSpace,
-) -> Option<Failure> {
-    let parsed = options::parse(args, cwd, Some(home)).ok()?;
-    if !parsed.options.write {
-        return None;
-    }
-    let folder = Path::new(&parsed.options.folder);
-    let space = probe.space(folder)?;
-    let thresholds = Thresholds::read(settings_file);
-    if !thresholds.blocks_write(space) {
-        return None;
-    }
-    let mut failure = Failure::new(contract::BUSY, "busy", words::write_refused());
-    failure.retry_after_ms = Some(RETRY_AFTER_MS);
-    failure.human = Some(words::write_refused_detail(
-        &whole_gb(space.free).to_string(),
-        &parsed.options.folder,
-        &thresholds.write_gb.to_string(),
-    ));
-    Some(failure)
 }
 
 pub fn note_write_job(args: &[String], cwd: &Path, home: &Path, data_dir: &Path) -> bool {
@@ -202,6 +195,10 @@ pub mod cli;
 pub mod folders;
 #[path = "disk/pause.rs"]
 pub(crate) mod pause;
+#[path = "disk/queue.rs"]
+pub mod queue;
+#[path = "disk/reserve.rs"]
+pub mod reserve;
 #[path = "disk/ops.rs"]
 pub mod serve;
 #[path = "disk/watch.rs"]

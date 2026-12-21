@@ -885,6 +885,7 @@ fn the_agent_defaults_ask_but_the_idle_minutes_apply_at_once() {
     for (key, value) in [
         ("agentDefaultEndpoint", "gpu"),
         ("agentDefaultMode", "edits"),
+        ("agentAutoReviewer", "qwen-small"),
     ] {
         let id = ask(&r, key, json!(value));
         assert_eq!(r.item(&id)["kind"], "setting_change", "{key}");

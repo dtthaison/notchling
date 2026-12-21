@@ -424,7 +424,8 @@ pub fn run(
                 .with_pause(crate::disk::pause::Pause::new(
                     layout.data_dir.clone(),
                     Arc::new(crate::disk::pause::SystemJobs::new(layout.data_dir.clone())),
-                )),
+                ))
+                .with_reserve(crate::disk::reserve::Reserve::new(&layout.data_dir)),
         )
         .spawn(Arc::new(wall_ms));
     }

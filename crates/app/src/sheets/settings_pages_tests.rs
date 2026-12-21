@@ -12,7 +12,9 @@ fn every(read: &dyn Fn(&str) -> Option<Value>) -> Vec<(Page, Section)> {
     index(
         sections(read, &Daemon::detached()),
         read,
-        &["work".to_owned()],
+        &crate::accounts::agent::parse_endpoints(
+            &json!({"endpoints": [{"name": "work", "url": "http://127.0.0.1:8000/v1", "models": []}]}),
+        ),
     )
 }
 

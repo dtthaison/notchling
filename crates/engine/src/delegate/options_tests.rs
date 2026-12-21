@@ -427,3 +427,24 @@ fn a_reason_is_kept_and_cut_to_its_limit() {
     assert_eq!(p.reason.unwrap().chars().count(), MAX_REASON_CHARS);
     assert_eq!(parse_in(&["codex", "--", "go"]).unwrap().reason, None);
 }
+
+#[test]
+fn the_disk_wait_defaults_to_ten_minutes_and_is_not_the_timeout() {
+    let p = parse_in(&["codex", "--write", "--timeout", "90", "--", "go"]).unwrap();
+    assert_eq!(p.disk_wait, Duration::from_secs(600));
+    assert!(!to_args(&p).iter().any(|a| a == "--disk-wait"));
+}
+
+#[test]
+fn a_disk_wait_flag_and_no_wait_set_the_limit_and_travel_with_the_job() {
+    let p = parse_in(&["codex", "--disk-wait", "45", "--", "go"]).unwrap();
+    assert_eq!(p.disk_wait, Duration::from_secs(45));
+    let again = parse_in(&to_args(&p).iter().map(String::as_str).collect::<Vec<_>>()).unwrap();
+    assert_eq!(again.disk_wait, Duration::from_secs(45));
+    let none = parse_in(&["codex", "--no-wait", "--", "go"]).unwrap();
+    assert_eq!(none.disk_wait, Duration::ZERO);
+    let zero = parse_in(&["codex", "--disk-wait", "0", "--", "go"]).unwrap();
+    assert_eq!(zero.disk_wait, Duration::ZERO);
+    let err = parse_in(&["codex", "--disk-wait", "soon", "--", "go"]).unwrap_err();
+    assert!(err.message.contains("--disk-wait"), "{}", err.message);
+}

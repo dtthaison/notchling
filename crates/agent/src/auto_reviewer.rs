@@ -14,6 +14,7 @@ pub const SYSTEM: &str = "You review one tool call that an AI coding agent wants
 pub struct ChatReviewer {
     provider: Arc<dyn Provider>,
     model: String,
+    unreached: Option<String>,
     timeout: Duration,
 }
 
@@ -22,8 +23,14 @@ impl ChatReviewer {
         ChatReviewer {
             provider,
             model: model.to_string(),
+            unreached: None,
             timeout: TIMEOUT,
         }
+    }
+
+    pub fn with_unreached(mut self, unreached: Option<String>) -> ChatReviewer {
+        self.unreached = unreached;
+        self
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> ChatReviewer {
@@ -77,6 +84,10 @@ impl Reviewer for ChatReviewer {
 
     fn model(&self) -> Option<String> {
         Some(self.model.clone())
+    }
+
+    fn unreached(&self) -> Option<String> {
+        self.unreached.clone()
     }
 
     fn review_spending(&self, review: &Review) -> (Result<Ruling, String>, u64) {
@@ -168,9 +179,19 @@ pub(crate) fn for_run(
     own: Arc<dyn Provider>,
     session_model: &str,
 ) -> Result<Arc<dyn Reviewer>, String> {
-    let choice = Choice::from_home(home).over(&a.reviewer);
+    use crate::auto_reviewer_pick::{fall_back, pool_read_model, resolve, role_pick, Pick};
+    let flags = Choice::from_home(home).over(&a.reviewer);
     let starts_in_auto = a.mode == crate::permission::Mode::Auto;
-    let provider = match choice.endpoint {
+    let pick = location.map_or(Pick::Read, |(data, _)| Pick::saved(data));
+    let role = location.and_then(|(_, socket)| role_pick(socket));
+    let pool = location.and_then(|(_, socket)| pool_read_model(socket));
+    let chosen = match resolve(&flags, &pick, role, pool.as_deref(), session_model) {
+        Ok(chosen) => chosen,
+        Err(error) if starts_in_auto => return Err(error),
+        Err(error) => return Ok(Arc::new(Unavailable(error))),
+    };
+    let mut chosen = chosen;
+    let provider = match chosen.endpoint.clone() {
         Some(name) => {
             let mut other = a.clone();
             if name.contains("://") {
@@ -182,14 +203,25 @@ pub(crate) fn for_run(
             }
             match crate::cli::open(&other, deps, location) {
                 Ok(opened) => Arc::new(opened) as Arc<dyn Provider>,
+                Err(_) if chosen.from_role.is_some() => {
+                    match fall_back(None, session_model, chosen.from_role.as_deref()) {
+                        Ok(own_choice) => {
+                            chosen = own_choice;
+                            own
+                        }
+                        Err(error) if starts_in_auto => return Err(error),
+                        Err(error) => return Ok(Arc::new(Unavailable(error))),
+                    }
+                }
                 Err(error) if starts_in_auto => return Err(error),
                 Err(error) => return Ok(unavailable(&error)),
             }
         }
         None => own,
     };
-    let model = choice.model.unwrap_or_else(|| session_model.to_string());
-    Ok(Arc::new(ChatReviewer::new(provider, &model)))
+    Ok(Arc::new(
+        ChatReviewer::new(provider, &chosen.model).with_unreached(chosen.unreached),
+    ))
 }
 
 pub(crate) fn unavailable(error: &str) -> Arc<dyn Reviewer> {

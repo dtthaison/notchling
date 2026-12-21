@@ -69,6 +69,7 @@ fn each_tab_shows_only_its_providers_rows() {
             "agentDefaultEndpoint",
             "",
             "agentDefaultMode",
+            "agentAutoReviewer",
             "agentIdleMinutes",
             "agentShareClaudeSkills"
         ]
@@ -194,8 +195,8 @@ fn every_row_there_was_is_in_exactly_one_place() {
         .sum();
     assert_eq!(
         all,
-        before.len() - 1 + 7 + 1 + 5,
-        "the seven daemon rows and the sound row have no key, and the Notchling Agent tab adds five"
+        before.len() - 1 + 7 + 1 + 6,
+        "the seven daemon rows and the sound row have no key, and the Notchling Agent tab adds six"
     );
 }
 

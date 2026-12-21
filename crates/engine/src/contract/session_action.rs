@@ -1,4 +1,5 @@
 use super::{Capability, Registry, Tool};
+use crate::control::slash::SlashCommand;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionAction {
@@ -60,6 +61,12 @@ impl SessionAction {
 
     pub fn slash_command(self, tool: Tool) -> Option<&'static str> {
         Registry::standard().of(tool).slash_command(self)
+    }
+}
+
+impl Tool {
+    pub fn slash_commands(self, home: &std::path::Path, cwd: &str) -> Option<Vec<SlashCommand>> {
+        Registry::standard().of(self).slash_commands(home, cwd)
     }
 }
 
