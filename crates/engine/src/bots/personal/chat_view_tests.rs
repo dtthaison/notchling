@@ -2,9 +2,17 @@ use super::chat_view::{
     cached, chats, conversation_file, parse_row, read, read_file, segments, transcript,
     transcript_of,
 };
-use super::home_tests::temp_dir;
-use super::session::IDLE_MS;
+use super::turn_log::IDLE_MS;
 use crate::transcript::model::ItemKind;
+
+fn temp_dir() -> std::path::PathBuf {
+    static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("nl-chat-view-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
 
 fn line(id: &str, text: &str, state: &str, started: i64, reply: &str) -> String {
     serde_json::json!({
@@ -70,7 +78,7 @@ fn a_conversation_reads_as_chat_items_with_its_notes() {
     ]
     .join("\n");
     let (turns, _) = read(&text);
-    let notes = |t: &super::turns::Turn| -> Vec<String> {
+    let notes = |t: &super::turn_log::Turn| -> Vec<String> {
         t.note.iter().map(|n| format!("note {n}")).collect()
     };
     let got = transcript(&turns, &notes);

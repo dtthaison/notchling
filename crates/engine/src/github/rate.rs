@@ -1,5 +1,3 @@
-use super::http::header;
-
 pub const MAX_WAIT: u64 = 3600;
 pub const DEFAULT_WAIT: u64 = 60;
 pub const LOW_REMAINING: u64 = 100;
@@ -36,6 +34,13 @@ impl Backoff {
             not_before: self.not_before.max(other.not_before),
         }
     }
+}
+
+pub fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.as_str())
 }
 
 fn number(headers: &[(String, String)], name: &str) -> Option<u64> {

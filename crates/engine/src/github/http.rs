@@ -1,3 +1,4 @@
+pub use super::rate::header;
 use super::rate::RateLimit;
 use super::types::{Error, Etag};
 
@@ -47,13 +48,6 @@ pub struct Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: String,
-}
-
-pub fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    headers
-        .iter()
-        .find(|(k, _)| k == name)
-        .map(|(_, v)| v.as_str())
 }
 
 impl Response {

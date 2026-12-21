@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::session::{CutLine, IDLE_MS};
-use super::turns::{Turn, TurnState};
+use super::turn_log::{CutLine, Turn, TurnState, IDLE_MS};
 use crate::transcript::model::{ChatItem, Conversation as Transcript, ItemKind};
 
 #[cfg(test)]
