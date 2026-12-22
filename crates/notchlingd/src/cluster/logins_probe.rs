@@ -89,6 +89,27 @@ pub struct LoginProbe {
     inner: Mutex<Inner>,
 }
 
+struct Asked {
+    codex: Option<String>,
+    agy: bool,
+    home: PathBuf,
+    os: String,
+    runner: Arc<dyn StatusRunner>,
+    files: Files,
+}
+
+impl Asked {
+    fn answer(&self) -> BTreeMap<Tool, bool> {
+        let src = Sources {
+            codex: self.codex.as_deref(),
+            agy_installed: self.agy,
+            os: &self.os,
+            home: &self.home,
+        };
+        probe(&src, self.runner.as_ref(), self.files.as_ref())
+    }
+}
+
 fn safe(name: &str) -> String {
     name.chars()
         .map(|c| {
@@ -173,8 +194,14 @@ impl LoginProbe {
                 return;
             };
             if probe.installs.scanned() || Instant::now() >= until {
-                if !probe.refresh() {
+                let Some(asked) = probe.asked() else {
                     lock(&probe.inner).running = None;
+                    return;
+                };
+                drop(probe);
+                let found = asked.answer();
+                if let Some(probe) = me.upgrade() {
+                    probe.keep(asked, found);
                 }
                 return;
             }
@@ -183,35 +210,42 @@ impl LoginProbe {
         }
     }
 
+    #[cfg(test)]
     pub fn refresh(&self) -> bool {
-        if !self.installs.scanned() {
+        let Some(asked) = self.asked() else {
             return false;
-        }
-        let codex = self.installs.codex();
-        let home = self.installs.home();
-        let agy = self.installs.agy();
-        let src = Sources {
-            codex: codex.as_deref(),
-            agy_installed: agy,
-            os: &self.os,
-            home: &home,
         };
-        let found = probe(&src, self.runner.as_ref(), self.files.as_ref());
-        let own = self.own_check.get().is_some_and(|check| check(&home));
+        let found = asked.answer();
+        self.keep(asked, found);
+        true
+    }
+
+    fn asked(&self) -> Option<Asked> {
+        self.installs.scanned().then(|| Asked {
+            codex: self.installs.codex(),
+            agy: self.installs.agy(),
+            home: self.installs.home(),
+            os: self.os.clone(),
+            runner: self.runner.clone(),
+            files: self.files.clone(),
+        })
+    }
+
+    fn keep(&self, asked: Asked, found: BTreeMap<Tool, bool>) {
+        let own = self.own_check.get().is_some_and(|check| check(&asked.home));
         let flips = {
             let mut inner = lock(&self.inner);
             let flips = inner.tracker.update(&found);
             inner.result = found;
             inner.own = own;
             inner.at = Some((self.clock)());
-            inner.key = Some((codex, agy));
+            inner.key = Some((asked.codex, asked.agy));
             inner.running = None;
             flips
         };
         for flip in flips {
             self.apply(flip);
         }
-        true
     }
 
     fn base(&self, tool: Tool) -> String {
