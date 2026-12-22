@@ -3,7 +3,7 @@ use crate::inbox_events::events_of;
 use crate::inbox_mirrors::{localize, name_machines, Home, InboxLink, Mirrors, Refusal, Tap};
 use crate::late_emit::Events;
 use crate::op_group::OpGroup;
-use notchling_engine::bridge::inbox::InboxOutcome;
+use notchling_bridge::inbox::InboxOutcome;
 use notchling_engine::cluster::persist::{self as cluster_persist, CLUSTER_DB};
 use notchling_engine::cluster::{NodeId, Qualified};
 use notchling_engine::inbox::{

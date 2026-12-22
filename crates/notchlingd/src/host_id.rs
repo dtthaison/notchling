@@ -1,4 +1,4 @@
-use notchling_engine::bridge::net::identity::BridgeIdentity;
+use notchling_bridge::net::identity::BridgeIdentity;
 use notchling_events::ids::new_op_id;
 use notchling_events::Hex;
 use std::fs;

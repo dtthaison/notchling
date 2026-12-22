@@ -7,15 +7,15 @@ use crate::every_session::EverySession;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
 use crate::prompts::{Kind, Prompt};
-use notchling_engine::bridge::agents;
+use notchling_bridge::agents;
+use notchling_bridge::inbox::InboxOutcome;
+use notchling_bridge::live::{Acting, ForeignLive, Sources};
+use notchling_bridge::relay::Relay;
 use notchling_engine::bridge::foreign::ForeignRow;
-use notchling_engine::bridge::inbox::InboxOutcome;
-use notchling_engine::bridge::live::{Acting, ForeignLive, Sources};
 use notchling_engine::bridge::model::{
     ClusterMachine, Control, ModelChoice, PendingPrompt, PromptKind, PromptQuestion,
     PromptResponse, Session, TakeoverOutcome,
 };
-use notchling_engine::bridge::relay::Relay;
 use notchling_engine::bridge::BridgeFailure;
 use notchling_engine::catalog::{Tier as ModelTier, Tool};
 use notchling_engine::cluster::Qualified;

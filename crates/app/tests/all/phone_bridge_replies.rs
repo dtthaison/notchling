@@ -1,12 +1,12 @@
 use notchling_app::phone::wire::{self, BridgeState, TunnelState};
-use notchling_engine::bridge::live::{ActingOff, LiveBackend, Sources};
+use notchling_bridge::live::{ActingOff, LiveBackend, Sources};
+use notchling_bridge::net::{Bridge, BridgeConfig};
 use notchling_engine::bridge::model::Session;
-use notchling_engine::bridge::net::{Bridge, BridgeConfig};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const DEVICES: &str = include_str!("../../../engine/src/bridge/net/testdata/devices.swift.json");
+const DEVICES: &str = include_str!("../../../bridge/src/net/testdata/devices.swift.json");
 
 struct Scratch(PathBuf);
 

@@ -3,7 +3,7 @@ use crate::inbox_mirrors::{display, offered};
 use crate::inbox_ops::NO_SUCH_ITEM;
 use crate::inbox_ops_tests::{app, caller, item};
 use crate::op_group::OpGroup;
-use notchling_engine::bridge::inbox::wire_item;
+use notchling_bridge::inbox::wire_item;
 use notchling_engine::inbox::{Action, ActionId, Change, Item, Kind, SHELL_STUCK_ID_PREFIX};
 use notchling_local_api::{ops, ClientKind, Tier};
 use serde_json::json;

@@ -11,7 +11,7 @@ fn write_certificate(bridge: &Path, name: &str) -> String {
         .unwrap();
     std::fs::write(bridge.join("cert.pem"), cert.pem()).unwrap();
     std::fs::write(bridge.join("key.pem"), key.serialize_pem()).unwrap();
-    let identity = notchling_engine::bridge::net::identity::BridgeIdentity::load(bridge).unwrap();
+    let identity = notchling_bridge::net::identity::BridgeIdentity::load(bridge).unwrap();
     identity.fingerprint
 }
 
