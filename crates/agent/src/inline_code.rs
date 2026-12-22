@@ -40,13 +40,44 @@ const CHANGES_SHELL: &[&str] = &[
     "command",
     "wait",
 ];
+const WRAPPERS: &[&str] = &[
+    "env",
+    "nice",
+    "nohup",
+    "xargs",
+    "find",
+    "sudo",
+    "caffeinate",
+    "stdbuf",
+    "timeout",
+];
 const STARTS_A_BLOCK: &[&str] = &[
-    "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac",
-    "select", "time", "coproc", "in",
+    "nocorrect",
+    "noglob",
+    "repeat",
+    "foreach",
+    "-",
+    "if",
+    "then",
+    "elif",
+    "else",
+    "fi",
+    "for",
+    "while",
+    "until",
+    "do",
+    "done",
+    "case",
+    "esac",
+    "select",
+    "time",
+    "coproc",
+    "in",
 ];
 const PLACES_FILES: &[&str] = &[
-    "cp", "mv", "ln", "tar", "unzip", "gunzip", "rsync", "install", "ditto", "tee", "curl", "wget",
-    "scp", "sftp", "cpio", "patch", "dd", "make", "git",
+    "gzip", "bzip2", "bunzip2", "xz", "unxz", "7z", "cp", "mv", "ln", "tar", "unzip", "gunzip",
+    "rsync", "install", "ditto", "tee", "curl", "wget", "scp", "sftp", "cpio", "patch", "dd",
+    "make", "git",
 ];
 const READS_GIT: &[&str] = &[
     "status",
@@ -107,6 +138,7 @@ const PYTHON_CODE: &[&str] = &[
     r"\bsys\s*\.\s*(modules|path\w*|meta_path|settrace|setprofile)\b",
     r"\b(rmtree|unlink|rmdir|removedirs|send2trash|symlink_to|hardlink_to|expanduser|expandvars|f?chdir|pardir)\b",
     r"\.\s*home\s*\(",
+    r"\bsep\s*[+}]",
     r"\b(getattr|setattr|delattr|globals|locals|vars|breakpoint|attrgetter|methodcaller)\b",
     r"(^|[^.\w])compile\s*\(",
     r"\bcoding[:=]",
@@ -114,7 +146,7 @@ const PYTHON_CODE: &[&str] = &[
 
 const NODE_CODE: &[&str] = &[
     r"\b(child_process|worker_threads|cluster|dgram|inspector|repl|createRequire|WebAssembly|Reflect|globalThis|global|Function|chdir)\b",
-    r#"\.\s*constructor\b|\[\s*['"`]constructor|\bconstructor\s*[:=,}\]]"#,
+    r#"\.\s*constructor\b|\[\s*['"`]constructor|\bconstructor['"`]?\s*[:=,}\]]"#,
     r#"['"`](node:)?(net|tls|http|https|http2|dns|vm|module|process|v8|wasi|axios|got|undici|execa|shelljs|zx|ws|node-fetch|puppeteer|playwright|mocha|jest|vitest|rimraf|del|simple-git|fs-extra|graceful-fs|trash)(/[^'"`]*)?['"`]"#,
     r"\bfetch\b",
     r"\bprocess\s*(\[|[;,)\]}]|\?\.\s*\[|\??\.\s*(env|kill|binding|dlopen|_\w+|mainModule|getBuiltinModule|setuid|setgid)\b)",
@@ -463,7 +495,10 @@ fn climbs_from_here(code: &str) -> bool {
     found(
         &HERE,
         r"\b(cwd|getcwdb?|absolute|resolve|abspath|realpath)\b",
-    ) && found(&UP, r"\b(parents?|dirname)\b|\bpath\s*\.\s*split\b")
+    ) && found(
+        &UP,
+        r"\b(parents?|dirname)\b|\bpath\s*\.\s*split\b|\bos\.path\s+import\b|\b(?:get)?cwdb?\s*\(\s*\)\s*\.\s*r?split\b",
+    )
 }
 
 fn without_slash_marks(code: &str) -> String {
@@ -475,7 +510,8 @@ fn without_slash_marks(code: &str) -> String {
         )
         .ok()
     });
-    let rooted = ROOTED.get_or_init(|| Regex::new(r#"[\[(,]\s*(?:''|"")\s*,"#).ok());
+    let rooted =
+        ROOTED.get_or_init(|| Regex::new(r#"\[\s*(?:''|"")\s*[,\]]|[(,]\s*(?:''|"")\s*,"#).ok());
     match (marks, rooted) {
         (Some(marks), Some(rooted)) if !rooted.is_match(code) => {
             marks.replace_all(code, "${1}''${2}").into_owned()
@@ -490,13 +526,28 @@ fn starts_like_a_path(text: &str) -> bool {
     })
 }
 
-fn key_like_id(text: &str) -> bool {
-    const KEYS: &[&str] = &["rsa", "dsa", "ecdsa", "ed25519", "xmss"];
-    text.strip_prefix("id_").is_some_and(|rest| {
-        let rest = rest.to_lowercase();
-        !KEYS.iter().any(|key| rest.starts_with(key))
-            && rest.chars().all(|c| c.is_alphanumeric() || c == '_')
+fn without_id_keys(code: &str) -> String {
+    static KEYS: OnceLock<Option<Regex>> = OnceLock::new();
+    const FILES: &[&str] = &["rsa", "dsa", "ecdsa", "ed25519", "xmss"];
+    let re = KEYS.get_or_init(|| {
+        Regex::new(
+            r#"([\w)\]]\[\s*|\.\s*get\(\s*)(?:'id_(\w+)'|"id_(\w+)")|(?:'id_(\w+)'|"id_(\w+)")(\s*:)"#,
+        )
+        .ok()
+    });
+    let Some(re) = re else {
+        return code.to_string();
+    };
+    re.replace_all(code, |found: &regex::Captures| {
+        let name = (2..=5).find_map(|at| found.get(at));
+        let name = name.map_or(String::new(), |name| name.as_str().to_lowercase());
+        if FILES.iter().any(|file| name.starts_with(file)) {
+            return found[0].to_string();
+        }
+        let around = |at| found.get(at).map_or("", |m| m.as_str());
+        format!("{}''{}", around(1), around(6))
     })
+    .into_owned()
 }
 
 fn literals(code: &str) -> Vec<&str> {
@@ -542,9 +593,6 @@ impl Reach<'_> {
             return !text.starts_with(['/', '~']);
         }
         let exists = dir.join(text).symlink_metadata().is_ok();
-        if !exists && key_like_id(text) {
-            return true;
-        }
         let climbs = text.split('/').any(|part| part == "..");
         if text.starts_with('~') || secret_path(Some(dir), text) {
             return false;
@@ -592,7 +640,7 @@ impl Reach<'_> {
         {
             return false;
         }
-        let shown = without_slash_marks(code);
+        let shown = without_id_keys(&without_slash_marks(code));
         let texts = literals(&shown);
         texts.len() <= MAX_LITERALS
             && texts.iter().all(|text| self.text_ok(dir, text))
@@ -665,12 +713,17 @@ fn enter(reach: &Reach, dirs: &mut Vec<PathBuf>, words: &[Word]) -> Option<()> {
 }
 
 fn places_files(words: &[Word]) -> bool {
-    let name = words[0].text.rsplit('/').next().unwrap_or("");
-    let reads = name == "git"
+    let name = |word: &Word| word.text.rsplit('/').next().unwrap_or("").to_string();
+    let places = |word: &Word| PLACES_FILES.contains(&&name(word)[..]);
+    let head = name(&words[0]);
+    if WRAPPERS.contains(&&head[..]) {
+        return words.iter().any(places);
+    }
+    let reads = head == "git"
         && words
             .get(1)
             .is_some_and(|word| READS_GIT.contains(&&word.text[..]));
-    PLACES_FILES.contains(&name) && !reads
+    places(&words[0]) && !reads
 }
 
 pub(crate) fn lift(command: &str, reach: &Reach) -> Option<String> {
