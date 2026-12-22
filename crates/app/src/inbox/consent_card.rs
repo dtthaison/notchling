@@ -435,10 +435,12 @@ fn details(view: &Value, env: &Env) -> Vec<Detail> {
         t::consent::card_label_organization(),
         organization.map(str::to_owned),
     );
-    add(
-        t::consent::card_label_scope(),
-        Some(t::consent::card_scope_once().to_owned()),
-    );
+    let covers = if windows(view).is_empty() {
+        t::consent::card_scope_once()
+    } else {
+        t::consent::card_scope_message()
+    };
+    add(t::consent::card_label_scope(), Some(covers.to_owned()));
     out
 }
 

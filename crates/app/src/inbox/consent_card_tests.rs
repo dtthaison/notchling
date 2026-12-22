@@ -37,6 +37,27 @@ fn secret() -> Value {
 }
 
 #[test]
+fn a_card_with_duration_buttons_never_says_one_time_only() {
+    let covers = |windows: Value| {
+        let mut view = setting();
+        view["windows"] = windows;
+        let card = ConsentCard::build(&view, &env()).expect("card");
+        card.details
+            .into_iter()
+            .find(|d| d.label == t::consent::card_label_scope())
+            .map(|d| d.value)
+    };
+    assert_eq!(
+        covers(Value::Null).as_deref(),
+        Some(t::consent::card_scope_once())
+    );
+    assert_eq!(
+        covers(json!(["8h", "7d"])).as_deref(),
+        Some(t::consent::card_scope_message())
+    );
+}
+
+#[test]
 fn the_two_duration_buttons_show_only_when_the_daemon_offers_them() {
     let offered = |windows: Value| {
         let mut view = setting();

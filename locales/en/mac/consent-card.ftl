@@ -54,6 +54,8 @@ consent-card-label-organization = Organization
 consent-card-label-scope = Covers
 # What the yes covers: one use of this request, then it is used up.
 consent-card-scope-once = One time only; used up when it is applied
+# What the yes covers when the card also offers Allow for 8 Hours and Allow for 7 Days: Allow is for this message; the longer choices let this sender message this one session without asking until the time ends.
+consent-card-scope-message = Allow: this message. For 8 Hours or 7 Days: any message from this sender to this session
 
 ## The agent's words
 

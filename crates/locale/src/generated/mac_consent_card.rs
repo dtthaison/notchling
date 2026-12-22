@@ -425,271 +425,277 @@ pub mod words {
             CARD_OPTION_LABEL.get()
         }
 
-        pub const CARD_SCOPE_ONCE: Text = Text(61557, 91);
+        pub const CARD_SCOPE_MESSAGE: Text = Text(61557, 91);
+
+        pub fn card_scope_message() -> &'static str {
+            CARD_SCOPE_MESSAGE.get()
+        }
+
+        pub const CARD_SCOPE_ONCE: Text = Text(61557, 92);
 
         pub fn card_scope_once() -> &'static str {
             CARD_SCOPE_ONCE.get()
         }
 
-        pub const CARD_SWITCH_ACCOUNTS: Text = Text(61557, 92);
+        pub const CARD_SWITCH_ACCOUNTS: Text = Text(61557, 93);
 
         pub fn card_switch_accounts() -> &'static str {
             CARD_SWITCH_ACCOUNTS.get()
         }
 
-        pub const CARD_SWITCH_ACCOUNTS_UNLOCKS: Text = Text(61557, 93);
+        pub const CARD_SWITCH_ACCOUNTS_UNLOCKS: Text = Text(61557, 94);
 
         pub fn card_switch_accounts_unlocks() -> &'static str {
             CARD_SWITCH_ACCOUNTS_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_ACTING: Text = Text(61557, 94);
+        pub const CARD_SWITCH_ACTING: Text = Text(61557, 95);
 
         pub fn card_switch_acting() -> &'static str {
             CARD_SWITCH_ACTING.get()
         }
 
-        pub const CARD_SWITCH_ACTING_UNLOCKS: Text = Text(61557, 95);
+        pub const CARD_SWITCH_ACTING_UNLOCKS: Text = Text(61557, 96);
 
         pub fn card_switch_acting_unlocks() -> &'static str {
             CARD_SWITCH_ACTING_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_BOTS: Text = Text(61557, 96);
+        pub const CARD_SWITCH_BOTS: Text = Text(61557, 97);
 
         pub fn card_switch_bots() -> &'static str {
             CARD_SWITCH_BOTS.get()
         }
 
-        pub const CARD_SWITCH_BOTS_UNLOCKS: Text = Text(61557, 97);
+        pub const CARD_SWITCH_BOTS_UNLOCKS: Text = Text(61557, 98);
 
         pub fn card_switch_bots_unlocks() -> &'static str {
             CARD_SWITCH_BOTS_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_BRIDGE: Text = Text(61557, 98);
+        pub const CARD_SWITCH_BRIDGE: Text = Text(61557, 99);
 
         pub fn card_switch_bridge() -> &'static str {
             CARD_SWITCH_BRIDGE.get()
         }
 
-        pub const CARD_SWITCH_BRIDGE_UNLOCKS: Text = Text(61557, 99);
+        pub const CARD_SWITCH_BRIDGE_UNLOCKS: Text = Text(61557, 100);
 
         pub fn card_switch_bridge_unlocks() -> &'static str {
             CARD_SWITCH_BRIDGE_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_CLUSTER: Text = Text(61557, 100);
+        pub const CARD_SWITCH_CLUSTER: Text = Text(61557, 101);
 
         pub fn card_switch_cluster() -> &'static str {
             CARD_SWITCH_CLUSTER.get()
         }
 
-        pub const CARD_SWITCH_CLUSTER_UNLOCKS: Text = Text(61557, 101);
+        pub const CARD_SWITCH_CLUSTER_UNLOCKS: Text = Text(61557, 102);
 
         pub fn card_switch_cluster_unlocks() -> &'static str {
             CARD_SWITCH_CLUSTER_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_INSTALL: Text = Text(61557, 102);
+        pub const CARD_SWITCH_INSTALL: Text = Text(61557, 103);
 
         pub fn card_switch_install() -> &'static str {
             CARD_SWITCH_INSTALL.get()
         }
 
-        pub const CARD_SWITCH_INSTALL_UNLOCKS: Text = Text(61557, 103);
+        pub const CARD_SWITCH_INSTALL_UNLOCKS: Text = Text(61557, 104);
 
         pub fn card_switch_install_unlocks() -> &'static str {
             CARD_SWITCH_INSTALL_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_MACHINES: Text = Text(61557, 104);
+        pub const CARD_SWITCH_MACHINES: Text = Text(61557, 105);
 
         pub fn card_switch_machines() -> &'static str {
             CARD_SWITCH_MACHINES.get()
         }
 
-        pub const CARD_SWITCH_MACHINES_UNLOCKS: Text = Text(61557, 105);
+        pub const CARD_SWITCH_MACHINES_UNLOCKS: Text = Text(61557, 106);
 
         pub fn card_switch_machines_unlocks() -> &'static str {
             CARD_SWITCH_MACHINES_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_UNTIL_RESTART: Text = Text(61557, 106);
+        pub const CARD_SWITCH_UNTIL_RESTART: Text = Text(61557, 107);
 
         pub fn card_switch_until_restart() -> &'static str {
             CARD_SWITCH_UNTIL_RESTART.get()
         }
 
-        pub const CARD_SWITCH_VAULT: Text = Text(61557, 107);
+        pub const CARD_SWITCH_VAULT: Text = Text(61557, 108);
 
         pub fn card_switch_vault() -> &'static str {
             CARD_SWITCH_VAULT.get()
         }
 
-        pub const CARD_SWITCH_VAULT_UNLOCKS: Text = Text(61557, 108);
+        pub const CARD_SWITCH_VAULT_UNLOCKS: Text = Text(61557, 109);
 
         pub fn card_switch_vault_unlocks() -> &'static str {
             CARD_SWITCH_VAULT_UNLOCKS.get()
         }
 
-        pub const CARD_TOOL_ANTIGRAVITY: Text = Text(61557, 109);
+        pub const CARD_TOOL_ANTIGRAVITY: Text = Text(61557, 110);
 
         pub fn card_tool_antigravity() -> &'static str {
             CARD_TOOL_ANTIGRAVITY.get()
         }
 
-        pub const CARD_TOOL_CLAUDE: Text = Text(61557, 110);
+        pub const CARD_TOOL_CLAUDE: Text = Text(61557, 111);
 
         pub fn card_tool_claude() -> &'static str {
             CARD_TOOL_CLAUDE.get()
         }
 
-        pub const CARD_TOOL_CODEX: Text = Text(61557, 111);
+        pub const CARD_TOOL_CODEX: Text = Text(61557, 112);
 
         pub fn card_tool_codex() -> &'static str {
             CARD_TOOL_CODEX.get()
         }
 
-        pub const CARD_TOOL_NOTCHLING: Text = Text(61557, 112);
+        pub const CARD_TOOL_NOTCHLING: Text = Text(61557, 113);
 
         pub fn card_tool_notchling() -> &'static str {
             CARD_TOOL_NOTCHLING.get()
         }
 
-        pub const CARD_TOOL_OTHER: Text = Text(61557, 113);
+        pub const CARD_TOOL_OTHER: Text = Text(61557, 114);
 
         pub fn card_tool_other() -> &'static str {
             CARD_TOOL_OTHER.get()
         }
 
-        pub const CARD_UNSET: Text = Text(61557, 114);
+        pub const CARD_UNSET: Text = Text(61557, 115);
 
         pub fn card_unset() -> &'static str {
             CARD_UNSET.get()
         }
 
-        pub const CARD_UNTRUSTED_LABEL: Text = Text(61557, 115);
+        pub const CARD_UNTRUSTED_LABEL: Text = Text(61557, 116);
 
         pub fn card_untrusted_label() -> &'static str {
             CARD_UNTRUSTED_LABEL.get()
         }
 
-        pub const CARD_UNTRUSTED_NOTE: Text = Text(61557, 116);
+        pub const CARD_UNTRUSTED_NOTE: Text = Text(61557, 117);
 
         pub fn card_untrusted_note() -> &'static str {
             CARD_UNTRUSTED_NOTE.get()
         }
 
-        pub const CARD_VAULT_CHANGED: Text = Text(61557, 117);
+        pub const CARD_VAULT_CHANGED: Text = Text(61557, 118);
 
         pub fn card_vault_changed() -> &'static str {
             CARD_VAULT_CHANGED.get()
         }
 
-        pub const CARD_VAULT_COPY_FAILED: Text = Text(61557, 118);
+        pub const CARD_VAULT_COPY_FAILED: Text = Text(61557, 119);
 
         pub fn card_vault_copy_failed() -> &'static str {
             CARD_VAULT_COPY_FAILED.get()
         }
 
-        pub const CARD_VAULT_COPY_PASSWORD: Text = Text(61557, 119);
+        pub const CARD_VAULT_COPY_PASSWORD: Text = Text(61557, 120);
 
         pub fn card_vault_copy_password() -> &'static str {
             CARD_VAULT_COPY_PASSWORD.get()
         }
 
-        pub const CARD_VAULT_COPY_TOKEN: Text = Text(61557, 120);
+        pub const CARD_VAULT_COPY_TOKEN: Text = Text(61557, 121);
 
         pub fn card_vault_copy_token() -> &'static str {
             CARD_VAULT_COPY_TOKEN.get()
         }
 
-        pub const CARD_VAULT_COPY_USERNAME: Text = Text(61557, 121);
+        pub const CARD_VAULT_COPY_USERNAME: Text = Text(61557, 122);
 
         pub fn card_vault_copy_username() -> &'static str {
             CARD_VAULT_COPY_USERNAME.get()
         }
 
-        pub const CARD_VAULT_HIDE: Text = Text(61557, 122);
+        pub const CARD_VAULT_HIDE: Text = Text(61557, 123);
 
         pub fn card_vault_hide() -> &'static str {
             CARD_VAULT_HIDE.get()
         }
 
-        pub const CARD_VAULT_LABEL_PASSWORD: Text = Text(61557, 123);
+        pub const CARD_VAULT_LABEL_PASSWORD: Text = Text(61557, 124);
 
         pub fn card_vault_label_password() -> &'static str {
             CARD_VAULT_LABEL_PASSWORD.get()
         }
 
-        pub const CARD_VAULT_LABEL_TOKEN: Text = Text(61557, 124);
+        pub const CARD_VAULT_LABEL_TOKEN: Text = Text(61557, 125);
 
         pub fn card_vault_label_token() -> &'static str {
             CARD_VAULT_LABEL_TOKEN.get()
         }
 
-        pub const CARD_VAULT_LABEL_USERNAME: Text = Text(61557, 125);
+        pub const CARD_VAULT_LABEL_USERNAME: Text = Text(61557, 126);
 
         pub fn card_vault_label_username() -> &'static str {
             CARD_VAULT_LABEL_USERNAME.get()
         }
 
-        pub const CARD_VAULT_OFF: Text = Text(61557, 126);
+        pub const CARD_VAULT_OFF: Text = Text(61557, 127);
 
         pub fn card_vault_off() -> &'static str {
             CARD_VAULT_OFF.get()
         }
 
-        pub const CARD_VAULT_SHOW: Text = Text(61557, 127);
+        pub const CARD_VAULT_SHOW: Text = Text(61557, 128);
 
         pub fn card_vault_show() -> &'static str {
             CARD_VAULT_SHOW.get()
         }
 
-        pub const CARD_VAULT_UNREADABLE: Text = Text(61557, 128);
+        pub const CARD_VAULT_UNREADABLE: Text = Text(61557, 129);
 
         pub fn card_vault_unreadable() -> &'static str {
             CARD_VAULT_UNREADABLE.get()
         }
 
-        pub const CARD_WHO_OUTSIDE: Text = Text(61557, 129);
+        pub const CARD_WHO_OUTSIDE: Text = Text(61557, 130);
 
         pub fn card_who_outside() -> &'static str {
             CARD_WHO_OUTSIDE.get()
         }
 
         pub fn card_who_outside_app(app: &str) -> String {
-            crate::format(Text(61557, 130), &[Arg::Str(app)])
+            crate::format(Text(61557, 131), &[Arg::Str(app)])
         }
 
         pub fn card_who_unverified(tool: &str, session: &str) -> String {
-            crate::format(Text(61557, 131), &[Arg::Str(tool), Arg::Str(session)])
-        }
-
-        pub fn card_who_verified(tool: &str, session: &str) -> String {
             crate::format(Text(61557, 132), &[Arg::Str(tool), Arg::Str(session)])
         }
 
-        pub const CARD_WORD_MASTER: Text = Text(61557, 133);
+        pub fn card_who_verified(tool: &str, session: &str) -> String {
+            crate::format(Text(61557, 133), &[Arg::Str(tool), Arg::Str(session)])
+        }
+
+        pub const CARD_WORD_MASTER: Text = Text(61557, 134);
 
         pub fn card_word_master() -> &'static str {
             CARD_WORD_MASTER.get()
         }
 
-        pub const CARD_WORD_OFF: Text = Text(61557, 134);
+        pub const CARD_WORD_OFF: Text = Text(61557, 135);
 
         pub fn card_word_off() -> &'static str {
             CARD_WORD_OFF.get()
         }
 
-        pub const CARD_WORD_ON: Text = Text(61557, 135);
+        pub const CARD_WORD_ON: Text = Text(61557, 136);
 
         pub fn card_word_on() -> &'static str {
             CARD_WORD_ON.get()
         }
 
-        pub const CARD_WORD_WORKER: Text = Text(61557, 136);
+        pub const CARD_WORD_WORKER: Text = Text(61557, 137);
 
         pub fn card_word_worker() -> &'static str {
             CARD_WORD_WORKER.get()
@@ -791,6 +797,7 @@ pub(super) const MODULE: Module = Module {
         "consent-card-message-label",
         "consent-card-new-value-label",
         "consent-card-option-label",
+        "consent-card-scope-message",
         "consent-card-scope-once",
         "consent-card-switch-accounts",
         "consent-card-switch-accounts-unlocks",
@@ -931,6 +938,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("The message, as the agent wrote it"),
             Body::Plain("The new value, as the agent wrote it"),
             Body::Plain("The option, as the agent chose it"),
+            Body::Plain("Allow: this message. For 8 Hours or 7 Days: any message from this sender to this session"),
             Body::Plain("One time only; used up when it is applied"),
             Body::Plain("Turn on Accounts"),
             Body::Plain("Notchling may sign in and switch your accounts."),
