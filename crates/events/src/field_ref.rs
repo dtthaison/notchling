@@ -38,6 +38,7 @@ ref_kinds! {
     Consent = "consent", ALWAYS_HASHED;
     Organization = "organization";
     Job = "job";
+    Grant = "grant";
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

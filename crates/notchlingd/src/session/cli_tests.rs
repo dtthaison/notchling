@@ -403,3 +403,13 @@ fn options_refuse_two_options_a_flag_with_words_and_flags_on_other_verbs() {
         assert!(parse(&words(bad)).is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn an_unverified_caller_is_told_why_it_sees_no_grants() {
+    let untold = grant_lines(&json!({"grants": [], "verified": false}));
+    assert!(untold.contains("can't tell which session"), "{untold}");
+    assert_eq!(
+        grant_lines(&json!({"grants": [], "verified": true})),
+        "No grants."
+    );
+}

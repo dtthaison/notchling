@@ -114,14 +114,19 @@ fn word_ok(text: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '/' | '['))
 }
 
-fn message_of(args: &Value, key: &str, usage: &str) -> Result<String, ApiError> {
-    let text = text_of(args, key, usage)?;
+fn message_fits(text: &str) -> Result<(), ApiError> {
     if text.len() > MESSAGE_BYTES {
         return Err(bad(&format!(
             "The message is over {} KB.",
             MESSAGE_BYTES / 1000
         )));
     }
+    Ok(())
+}
+
+fn message_of(args: &Value, key: &str, usage: &str) -> Result<String, ApiError> {
+    let text = text_of(args, key, usage)?;
+    message_fits(text)?;
     Ok(text.to_string())
 }
 
@@ -155,6 +160,8 @@ impl SessionAsks {
         });
         consent.register(SESSION, Arc::new(Apply(asks.me.clone())));
         consent.register(SESSION_STOP, Arc::new(Apply(asks.me.clone())));
+        let says: Weak<SessionAsks> = asks.me.clone();
+        consent.watch_says(says);
         asks
     }
 
@@ -166,7 +173,11 @@ impl SessionAsks {
         let Some(session) = who.session.as_deref().filter(|_| who.verified) else {
             return Relation::Other;
         };
-        if target.id == session || target.also.iter().any(|a| a == session) {
+        let own_row = target
+            .id
+            .split_once(':')
+            .is_some_and(|(_, bare)| bare == session && target.tool == who.tool.name());
+        if own_row || target.id == session || target.also.iter().any(|a| a == session) {
             return Relation::Own;
         }
         if self.children.owned_by(session, &target.id).is_some()
@@ -484,25 +495,6 @@ impl SessionAsks {
             (Action::Say | Action::Remove, Relation::Own) => {
                 Err(bad("A session can't do that to itself.").with_reason("usage"))
             }
-            (Action::Say, Relation::Child) => {
-                let parent = parent.unwrap_or_default();
-                let now = (self.clock)();
-                let room = if dry_run(args) {
-                    self.children.has_free(&parent, now)
-                } else {
-                    self.children.take_free(&parent, now)
-                };
-                if !room {
-                    let wait = self.children.retry_after_ms(&parent, now);
-                    return Err(ApiError::new(
-                        ErrorCode::Failed,
-                        "That is 30 messages this hour to your sessions. Try again later.",
-                    )
-                    .with_reason("busy")
-                    .with_field("retryAfterMs", json!(wait)));
-                }
-                self.free(args, &target, action, text.as_deref(), organization)
-            }
             (Action::Stop | Action::Interrupt, Relation::Own | Relation::Child) => {
                 self.free(args, &target, action, None, organization)
             }
@@ -515,6 +507,9 @@ impl SessionAsks {
                     return Err(bad("Stop that session first.").with_reason("usage"));
                 }
                 self.free(args, &target, action, None, organization)
+            }
+            (Action::Say, _) => {
+                self.say_to(caller, args, &target, text.as_deref(), &who, organization)
             }
             _ => self.card(caller, args, &target, action, text.as_deref(), organization),
         }
@@ -626,6 +621,9 @@ impl SessionAsks {
         }
         if action == Action::Remove {
             self.children.forget(&target.id);
+            for id in std::iter::once(&target.id).chain(&target.also) {
+                self.consent.end_say_grants_of(id);
+            }
         }
         if action == Action::Resume {
             let prev = self
@@ -869,8 +867,10 @@ impl OpGroup for SessionAsks {
                 | ops::SESSION_PICK
                 | ops::SESSION_BROWSE
                 | ops::SESSION_TUNE
+                | ops::SESSION_GRANTS_END
         )
         .then_some(OpSpec::AGENT_ACTS)
+        .or_else(|| (op == ops::SESSION_GRANTS).then_some(OpSpec::AGENT_READ))
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
@@ -886,8 +886,20 @@ impl OpGroup for SessionAsks {
             ops::SESSION_PICK => self.pick(caller, args),
             ops::SESSION_BROWSE => self.browse(caller, args),
             ops::SESSION_TUNE => self.tune(caller, args),
+            ops::SESSION_GRANTS => self.grants(caller),
+            ops::SESSION_GRANTS_END => self.end_grant(caller, args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
+    }
+
+    fn session_ids(&self, row: &str) -> Vec<String> {
+        self.dir.find_removable(row).map_or_else(Vec::new, |found| {
+            std::iter::once(found.id).chain(found.also).collect()
+        })
+    }
+
+    fn session_removed(&self, row: &str) {
+        self.consent.end_say_grants_of(row);
     }
 }
 
@@ -903,6 +915,9 @@ mod continuing;
 
 #[path = "asks_say.rs"]
 mod say;
+
+#[path = "asks_grants.rs"]
+mod granted;
 
 #[path = "names.rs"]
 pub mod names;

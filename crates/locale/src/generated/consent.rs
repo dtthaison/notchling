@@ -11,239 +11,251 @@ pub mod words {
             ALLOW.get()
         }
 
-        pub fn asked_again(note: &str) -> String {
-            crate::format(Text(37257, 1), &[Arg::Str(note)])
+        pub const ALLOW_FOR_EIGHT_HOURS: Text = Text(37257, 1);
+
+        pub fn allow_for_eight_hours() -> &'static str {
+            ALLOW_FOR_EIGHT_HOURS.get()
         }
 
-        pub const BANNER_ALLOW: Text = Text(37257, 2);
+        pub const ALLOW_FOR_SEVEN_DAYS: Text = Text(37257, 2);
+
+        pub fn allow_for_seven_days() -> &'static str {
+            ALLOW_FOR_SEVEN_DAYS.get()
+        }
+
+        pub fn asked_again(note: &str) -> String {
+            crate::format(Text(37257, 3), &[Arg::Str(note)])
+        }
+
+        pub const BANNER_ALLOW: Text = Text(37257, 4);
 
         pub fn banner_allow() -> &'static str {
             BANNER_ALLOW.get()
         }
 
-        pub const BANNER_CANCEL: Text = Text(37257, 3);
+        pub const BANNER_CANCEL: Text = Text(37257, 5);
 
         pub fn banner_cancel() -> &'static str {
             BANNER_CANCEL.get()
         }
 
-        pub const BANNER_CHANGE: Text = Text(37257, 4);
+        pub const BANNER_CHANGE: Text = Text(37257, 6);
 
         pub fn banner_change() -> &'static str {
             BANNER_CHANGE.get()
         }
 
-        pub const BANNER_DENY: Text = Text(37257, 5);
+        pub const BANNER_DENY: Text = Text(37257, 7);
 
         pub fn banner_deny() -> &'static str {
             BANNER_DENY.get()
         }
 
-        pub const BANNER_DISMISS: Text = Text(37257, 6);
+        pub const BANNER_DISMISS: Text = Text(37257, 8);
 
         pub fn banner_dismiss() -> &'static str {
             BANNER_DISMISS.get()
         }
 
-        pub const BANNER_LATER: Text = Text(37257, 7);
+        pub const BANNER_LATER: Text = Text(37257, 9);
 
         pub fn banner_later() -> &'static str {
             BANNER_LATER.get()
         }
 
-        pub const BANNER_OPEN: Text = Text(37257, 8);
+        pub const BANNER_OPEN: Text = Text(37257, 10);
 
         pub fn banner_open() -> &'static str {
             BANNER_OPEN.get()
         }
 
-        pub const BANNER_OPEN_FORM: Text = Text(37257, 9);
+        pub const BANNER_OPEN_FORM: Text = Text(37257, 11);
 
         pub fn banner_open_form() -> &'static str {
             BANNER_OPEN_FORM.get()
         }
 
-        pub const BANNER_REPLY: Text = Text(37257, 10);
+        pub const BANNER_REPLY: Text = Text(37257, 12);
 
         pub fn banner_reply() -> &'static str {
             BANNER_REPLY.get()
         }
 
-        pub const CHANGE: Text = Text(37257, 11);
+        pub const CHANGE: Text = Text(37257, 13);
 
         pub fn change() -> &'static str {
             CHANGE.get()
         }
 
-        pub const CHANGE_CANCEL: Text = Text(37257, 12);
+        pub const CHANGE_CANCEL: Text = Text(37257, 14);
 
         pub fn change_cancel() -> &'static str {
             CHANGE_CANCEL.get()
         }
 
-        pub const CHANGE_PLACEHOLDER: Text = Text(37257, 13);
+        pub const CHANGE_PLACEHOLDER: Text = Text(37257, 15);
 
         pub fn change_placeholder() -> &'static str {
             CHANGE_PLACEHOLDER.get()
         }
 
-        pub const CHANGE_SEND: Text = Text(37257, 14);
+        pub const CHANGE_SEND: Text = Text(37257, 16);
 
         pub fn change_send() -> &'static str {
             CHANGE_SEND.get()
         }
 
-        pub const DECIDED_ALLOWED: Text = Text(37257, 15);
+        pub const DECIDED_ALLOWED: Text = Text(37257, 17);
 
         pub fn decided_allowed() -> &'static str {
             DECIDED_ALLOWED.get()
         }
 
-        pub const DECIDED_ALLOWED_ALWAYS: Text = Text(37257, 16);
+        pub const DECIDED_ALLOWED_ALWAYS: Text = Text(37257, 18);
 
         pub fn decided_allowed_always() -> &'static str {
             DECIDED_ALLOWED_ALWAYS.get()
         }
 
-        pub const DECIDED_ALLOWED_ONCE: Text = Text(37257, 17);
+        pub const DECIDED_ALLOWED_ONCE: Text = Text(37257, 19);
 
         pub fn decided_allowed_once() -> &'static str {
             DECIDED_ALLOWED_ONCE.get()
         }
 
-        pub const DECIDED_DENIED: Text = Text(37257, 18);
+        pub const DECIDED_DENIED: Text = Text(37257, 20);
 
         pub fn decided_denied() -> &'static str {
             DECIDED_DENIED.get()
         }
 
-        pub const DENY: Text = Text(37257, 19);
+        pub const DENY: Text = Text(37257, 21);
 
         pub fn deny() -> &'static str {
             DENY.get()
         }
 
-        pub const NOTCH_ALLOW: Text = Text(37257, 20);
+        pub const NOTCH_ALLOW: Text = Text(37257, 22);
 
         pub fn notch_allow() -> &'static str {
             NOTCH_ALLOW.get()
         }
 
-        pub const NOTCH_ALLOW_DETAIL: Text = Text(37257, 21);
+        pub const NOTCH_ALLOW_DETAIL: Text = Text(37257, 23);
 
         pub fn notch_allow_detail() -> &'static str {
             NOTCH_ALLOW_DETAIL.get()
         }
 
-        pub const NOTCH_ALLOW_ONCE: Text = Text(37257, 22);
+        pub const NOTCH_ALLOW_ONCE: Text = Text(37257, 24);
 
         pub fn notch_allow_once() -> &'static str {
             NOTCH_ALLOW_ONCE.get()
         }
 
-        pub const NOTCH_ALLOWED: Text = Text(37257, 23);
+        pub const NOTCH_ALLOWED: Text = Text(37257, 25);
 
         pub fn notch_allowed() -> &'static str {
             NOTCH_ALLOWED.get()
         }
 
-        pub const NOTCH_ALWAYS: Text = Text(37257, 24);
+        pub const NOTCH_ALWAYS: Text = Text(37257, 26);
 
         pub fn notch_always() -> &'static str {
             NOTCH_ALWAYS.get()
         }
 
-        pub const NOTCH_ALWAYS_DETAIL: Text = Text(37257, 25);
+        pub const NOTCH_ALWAYS_DETAIL: Text = Text(37257, 27);
 
         pub fn notch_always_detail() -> &'static str {
             NOTCH_ALWAYS_DETAIL.get()
         }
 
-        pub const NOTCH_CHANGE: Text = Text(37257, 26);
+        pub const NOTCH_CHANGE: Text = Text(37257, 28);
 
         pub fn notch_change() -> &'static str {
             NOTCH_CHANGE.get()
         }
 
-        pub const NOTCH_CHANGED: Text = Text(37257, 27);
+        pub const NOTCH_CHANGED: Text = Text(37257, 29);
 
         pub fn notch_changed() -> &'static str {
             NOTCH_CHANGED.get()
         }
 
-        pub const NOTCH_DENIED: Text = Text(37257, 28);
+        pub const NOTCH_DENIED: Text = Text(37257, 30);
 
         pub fn notch_denied() -> &'static str {
             NOTCH_DENIED.get()
         }
 
-        pub const NOTCH_DENY: Text = Text(37257, 29);
+        pub const NOTCH_DENY: Text = Text(37257, 31);
 
         pub fn notch_deny() -> &'static str {
             NOTCH_DENY.get()
         }
 
-        pub const NOTCH_DENY_DETAIL: Text = Text(37257, 30);
+        pub const NOTCH_DENY_DETAIL: Text = Text(37257, 32);
 
         pub fn notch_deny_detail() -> &'static str {
             NOTCH_DENY_DETAIL.get()
         }
 
-        pub const NOTCH_LATER: Text = Text(37257, 31);
+        pub const NOTCH_LATER: Text = Text(37257, 33);
 
         pub fn notch_later() -> &'static str {
             NOTCH_LATER.get()
         }
 
-        pub const NOTCH_OPEN: Text = Text(37257, 32);
+        pub const NOTCH_OPEN: Text = Text(37257, 34);
 
         pub fn notch_open() -> &'static str {
             NOTCH_OPEN.get()
         }
 
-        pub const NOTCH_OPEN_FORM: Text = Text(37257, 33);
+        pub const NOTCH_OPEN_FORM: Text = Text(37257, 35);
 
         pub fn notch_open_form() -> &'static str {
             NOTCH_OPEN_FORM.get()
         }
 
-        pub const NOTCH_PERMISSION_NEEDED: Text = Text(37257, 34);
+        pub const NOTCH_PERMISSION_NEEDED: Text = Text(37257, 36);
 
         pub fn notch_permission_needed() -> &'static str {
             NOTCH_PERMISSION_NEEDED.get()
         }
 
         pub fn notch_wants_to_use(tool: &str) -> String {
-            crate::format(Text(37257, 35), &[Arg::Str(tool)])
+            crate::format(Text(37257, 37), &[Arg::Str(tool)])
         }
 
-        pub const PAIR: Text = Text(37257, 36);
+        pub const PAIR: Text = Text(37257, 38);
 
         pub fn pair() -> &'static str {
             PAIR.get()
         }
 
         pub fn secret_request(name: &str) -> String {
-            crate::format(Text(37257, 37), &[Arg::Str(name)])
+            crate::format(Text(37257, 39), &[Arg::Str(name)])
         }
 
         pub fn setting_change(title: &str) -> String {
-            crate::format(Text(37257, 38), &[Arg::Str(title)])
+            crate::format(Text(37257, 40), &[Arg::Str(title)])
         }
 
-        pub const STOP_AND_TAKE_OVER: Text = Text(37257, 39);
+        pub const STOP_AND_TAKE_OVER: Text = Text(37257, 41);
 
         pub fn stop_and_take_over() -> &'static str {
             STOP_AND_TAKE_OVER.get()
         }
 
-        pub const STOP_ANYWAY: Text = Text(37257, 40);
+        pub const STOP_ANYWAY: Text = Text(37257, 42);
 
         pub fn stop_anyway() -> &'static str {
             STOP_ANYWAY.get()
         }
 
-        pub const TRAY_CHANGE: Text = Text(37257, 41);
+        pub const TRAY_CHANGE: Text = Text(37257, 43);
 
         pub fn tray_change() -> &'static str {
             TRAY_CHANGE.get()
@@ -255,6 +267,8 @@ pub(super) const MODULE: Module = Module {
     id: 37257,
     keys: &[
         "consent-allow",
+        "consent-allow-for-eight-hours",
+        "consent-allow-for-seven-days",
         "consent-asked-again",
         "consent-banner-allow",
         "consent-banner-cancel",
@@ -300,6 +314,8 @@ pub(super) const MODULE: Module = Module {
     tables: &[
         Table::Full(&[
             Body::Plain("Allow"),
+            Body::Plain("Allow for 8 Hours"),
+            Body::Plain("Allow for 7 Days"),
             Body::Parts(&[Part::Lit("Asked again after your note: "), Part::Str(0)]),
             Body::Plain("Allow"),
             Body::Plain("Cancel"),

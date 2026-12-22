@@ -492,6 +492,10 @@ pub fn answer_args(id: &str, action: ActionId) -> Value {
     json!({"id": id, "action": action})
 }
 
+pub fn consent_allow_for_args(id: &str, window: &str) -> Value {
+    json!({"consentId": id, "decision": "allow", "for": window})
+}
+
 pub fn consent_answer_args(id: &str, allow: bool) -> Value {
     json!({"consentId": id, "decision": if allow { "allow" } else { "deny" }})
 }

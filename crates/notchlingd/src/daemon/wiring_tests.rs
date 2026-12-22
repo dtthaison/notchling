@@ -875,3 +875,46 @@ fn a_second_wiring_in_one_process_uses_its_own_member_brain_gate_and_fence() {
     assert_ne!(gate.check("personal", "nobody"), Err("bots_off"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[cfg(unix)]
+#[test]
+fn removing_a_session_ends_its_message_grants() {
+    const ID: &str = "5a1b0001-0000-4000-8000-000000000001";
+    let (_root, layout, w) = wired("grant-removed");
+    let day = layout.agent_dir().join("sessions/2026/12/05");
+    std::fs::create_dir_all(&day).unwrap();
+    let path = day.join(format!("{ID}.jsonl"));
+    std::fs::write(
+        &path,
+        include_str!(
+            "../../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl"
+        ),
+    )
+    .unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(3_600);
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(old).unwrap();
+    let ops = w.ops(
+        &layout,
+        Arc::new(Mutex::new(json!([]))),
+        FirstScan::open(),
+        Duration::ZERO,
+    );
+    w.acting.acting_switch().set(true);
+    let row = format!("notchling:{ID}");
+    let grant = notchling_engine::consent::SayGrant {
+        id: "g1".to_string(),
+        tool: "claude".to_string(),
+        sender: "sender".to_string(),
+        receiver: row.clone(),
+        receiver_name: "agent".to_string(),
+        organization: "Personal".to_string(),
+        made_ms: 1,
+        expires_ms: i64::MAX,
+    };
+    w.consent.store().add_say_grant(&grant).unwrap();
+    let removed = ops.call(&app(), ops::SESSION_REMOVE, &json!({"id": row}));
+    assert_eq!(removed.unwrap(), json!({"removed": true}));
+    assert!(w.consent.store().say_grants(2).unwrap().is_empty());
+    w.close();
+}

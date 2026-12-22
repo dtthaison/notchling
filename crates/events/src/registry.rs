@@ -33,6 +33,7 @@ pub const COMMIT_KINDS: &[&str] = &[
     "session.control",
     "agent.called",
     "agent.consent",
+    "agent.say_grant",
     "agent.named",
 ];
 

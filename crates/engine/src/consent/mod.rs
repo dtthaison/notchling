@@ -4,6 +4,7 @@ pub mod kinds;
 mod model;
 pub mod retry;
 pub mod rules;
+mod say_grants;
 mod store;
 mod worker_switch;
 
@@ -25,6 +26,7 @@ pub use model::{
     OPENED_MIN_MS, OPENED_PER_HOUR, REASON_CHARS, ROOT_MAX_EXPIRY_MS, ROOT_PER_HOUR, ROOT_WAITING,
     UNVERIFIED_BUCKET, WAITING_ALL, WAITING_PER_SESSION,
 };
+pub use say_grants::{offers_windows, plain_message, say_window, SayGrant, SayPass, SAY_WINDOWS};
 pub use store::{ConsentStore, Opened, Restart, Taken};
 pub use worker_switch::{member_set_args, worker_switch, WorkerSwitch};
 
@@ -43,6 +45,9 @@ mod retry_tests;
 #[cfg(test)]
 #[path = "rules_tests.rs"]
 mod rules_tests;
+#[cfg(test)]
+#[path = "say_grants_tests.rs"]
+mod say_grants_tests;
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod store_tests;

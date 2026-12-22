@@ -5,7 +5,7 @@ use notchling_kit::ui::{compact_button, hsla, label, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
-use super::consent_card::{ConsentCard, Untrusted};
+use super::consent_card::{window_title, ConsentCard, Untrusted};
 use super::model::Row;
 use super::rows::{chips, head};
 
@@ -99,6 +99,7 @@ fn expiry(card: &ConsentCard, a: Appearance) -> Div {
 
 pub struct Buttons {
     pub allow: Stateful<Div>,
+    pub windows: Vec<(String, Stateful<Div>)>,
     pub deny: Stateful<Div>,
 }
 
@@ -115,7 +116,18 @@ pub fn buttons(card: &ConsentCard, busy: bool, a: Appearance) -> Buttons {
     } else {
         PartState::Disabled
     };
+    let windows = card
+        .windows
+        .iter()
+        .filter_map(|window| {
+            let title = window_title(window)?;
+            let id = key(&format!("allow-{window}"));
+            let one = compact_button(id, title, ButtonKind::Secondary, allow_state, a);
+            Some((window.clone(), one))
+        })
+        .collect();
     Buttons {
+        windows,
         allow: compact_button(
             key("allow"),
             card.labels.allow.unwrap_or(t::consent::allow()),

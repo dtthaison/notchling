@@ -171,7 +171,7 @@ impl ConsentStore {
         ConsentStore { db: Mutex::new(db) }
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -344,6 +344,18 @@ impl ConsentStore {
         note: Option<&str>,
         now: i64,
     ) -> Result<Taken, String> {
+        self.answer_for(id, to, by, parts_allowed, (note, None), now)
+    }
+
+    pub fn answer_for(
+        &self,
+        id: &str,
+        to: State,
+        by: &str,
+        parts_allowed: Option<&Value>,
+        (note, allow_for): (Option<&str>, Option<&str>),
+        now: i64,
+    ) -> Result<Taken, String> {
         let db = self.lock();
         let closed = to.closed();
         let note = note.filter(|_| to == State::Denied);
@@ -364,6 +376,7 @@ impl ConsentStore {
                      change = CASE WHEN ?6 THEN
                          CASE WHEN ?8 IS NULL THEN json_remove(change, '$.message', '$.question')
                          ELSE json_set(json_remove(change, '$.message', '$.question'), '$.sentHash', ?8) END
+                     WHEN ?9 IS NOT NULL THEN json_set(change, '$.allowFor', ?9)
                      ELSE change END
                  WHERE id = ?1 AND state IN ('waiting', 'opened') AND expires_ms > ?4",
                 params![
@@ -374,7 +387,8 @@ impl ConsentStore {
                     parts_allowed.map(text_of),
                     i64::from(closed),
                     note,
-                    sent
+                    sent,
+                    allow_for
                 ],
             )
             .map_err(db_err)?;
@@ -562,7 +576,6 @@ impl ConsentStore {
         })
     }
 
-    #[cfg(test)]
     pub fn run_sql_for_tests(&self, sql: &str) {
         self.lock().execute_batch(sql).expect("sql");
     }

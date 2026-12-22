@@ -94,7 +94,11 @@ struct Rig {
     remove_says: Arc<Mutex<Option<ApiError>>>,
     dialog: Arc<Mutex<Value>>,
     question: Arc<Mutex<Value>>,
+    who: Arc<Mutex<AgentIdentity>>,
+    during: During,
 }
+
+type During = Arc<Mutex<Option<Box<dyn FnMut(&str) -> Option<ApiError> + Send>>>>;
 
 impl Drop for Rig {
     fn drop(&mut self) {
@@ -143,7 +147,7 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
     let mut me = verified("parent");
     me.organization = Some("Personal".to_string());
     let who = Arc::new(Mutex::new(me));
-    let seen = who.clone();
+    let (seen, held) = (who.clone(), who);
     consent.bind_identity(Arc::new(move |_| seen.lock().unwrap().clone()));
     consent.start();
     let dir = Arc::new(FakeDir::default());
@@ -170,8 +174,13 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
     let dialog = Arc::new(Mutex::new(Value::Null));
     let question = Arc::new(Mutex::new(json!({"items": []})));
     let (seen_dialog, seen_question) = (dialog.clone(), question.clone());
+    let during: During = Arc::new(Mutex::new(None));
+    let hooked = during.clone();
     let run: Runner = Arc::new(move |op: &str, args: &Value| {
         log.lock().unwrap().push((op.to_string(), args.clone()));
+        if let Some(error) = hooked.lock().unwrap().as_mut().and_then(|h| h(op)) {
+            return Err(error);
+        }
         if op == ops::SESSION_NEW && fail.swap(false, Ordering::SeqCst) {
             return Err(ApiError::new(ErrorCode::Failed, "not trusted"));
         }
@@ -214,6 +223,8 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
         remove_says,
         dialog,
         question,
+        who: held,
+        during,
     }
 }
 
@@ -934,3 +945,6 @@ mod notchling;
 
 #[path = "acts_chrome_tests.rs"]
 mod acts_chrome;
+
+#[path = "asks_grants_tests.rs"]
+mod grants;

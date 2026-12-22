@@ -118,6 +118,7 @@ impl ChatView {
             return;
         }
         self.mcp_ask(cx);
+        self.access_ask(cx);
         let folder = self.selected_folder();
         if self.repo.other.is_some() && self.repo.folder.is_some() && self.repo.folder != folder {
             changes_target::on_folder_change(

@@ -8,6 +8,7 @@ use super::view::InboxPanelView;
 #[derive(Clone)]
 pub(super) enum Run {
     Plain,
+    For(String),
     Switch(String),
     Cluster(ClusterApply),
     Account(AccountApply),

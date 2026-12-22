@@ -25,6 +25,15 @@ pub trait Processes: Send + Sync {
     fn exe(&self, _pid: u32) -> Option<PathBuf> {
         None
     }
+    fn written_files(&self, _pid: u32) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    fn env_var(&self, _pid: u32, _name: &str) -> Option<String> {
+        None
+    }
+    fn signed_by(&self, _pid: u32, _team: &str, _identifier: &str) -> bool {
+        false
+    }
 }
 
 pub struct SystemProcesses;
@@ -59,6 +68,18 @@ impl Processes for SystemProcesses {
     }
     fn exe(&self, pid: u32) -> Option<PathBuf> {
         crate::process_facts::exe(pid)
+    }
+    fn signed_by(&self, pid: u32, team: &str, identifier: &str) -> bool {
+        notchling_engine::app_update::sign::runs_signed_by(pid, team, identifier)
+    }
+    fn written_files(&self, pid: u32) -> Vec<PathBuf> {
+        crate::process_facts::written_files(pid)
+    }
+    fn env_var(&self, pid: u32, name: &str) -> Option<String> {
+        crate::process_facts::env_of(pid)?.iter().find_map(|pair| {
+            let (key, value) = pair.split_once('=')?;
+            (key == name).then(|| value.to_owned())
+        })
     }
 }
 

@@ -7,6 +7,18 @@ const FD_VNODE_PATH_INFO: libc::c_int = 2;
 const FD_VNODE_PATH_INFO_SIZE: usize = 1200;
 #[cfg(target_os = "macos")]
 const FD_VNODE_PATH_OFFSET: usize = 176;
+#[cfg(target_os = "macos")]
+const PROC_PIDLISTFDS: libc::c_int = 1;
+#[cfg(target_os = "macos")]
+const PROX_FDTYPE_VNODE: u32 = 1;
+#[cfg(target_os = "macos")]
+const FD_WRITE: u32 = 2;
+#[cfg(target_os = "macos")]
+const FD_LIST_MAX: usize = 4096;
+#[cfg(target_os = "macos")]
+const FD_STATUS_OFFSET: usize = 4;
+#[cfg(target_os = "macos")]
+const FD_CLOSE_ON_EXEC: u32 = 2;
 
 #[cfg(target_os = "macos")]
 fn bsdinfo(pid: u32) -> Option<libc::proc_bsdinfo> {
@@ -266,15 +278,14 @@ pub fn own_pids(cap: usize) -> Option<Vec<u32>> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn stdout_path(pid: u32) -> Option<PathBuf> {
+fn vnode_of(pid: libc::c_int, fd: libc::c_int) -> Option<(u32, u32, PathBuf)> {
     use std::os::unix::ffi::OsStrExt;
-    let pid = libc::c_int::try_from(pid).ok()?;
     let mut buf = [0u8; FD_VNODE_PATH_INFO_SIZE];
     // SAFETY: the buffer is writable and its size is passed.
     let n = unsafe {
         libc::proc_pidfdinfo(
             pid,
-            1,
+            fd,
             FD_VNODE_PATH_INFO,
             buf.as_mut_ptr().cast(),
             buf.len() as libc::c_int,
@@ -283,12 +294,78 @@ pub fn stdout_path(pid: u32) -> Option<PathBuf> {
     if n != FD_VNODE_PATH_INFO_SIZE as libc::c_int {
         return None;
     }
+    let word = |at: usize| Some(u32::from_ne_bytes(buf.get(at..at + 4)?.try_into().ok()?));
+    let flags = word(0)?;
+    let status = word(FD_STATUS_OFFSET)?;
     let raw: Vec<u8> = buf[FD_VNODE_PATH_OFFSET..]
         .iter()
         .copied()
         .take_while(|b| *b != 0)
         .collect();
-    (!raw.is_empty()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(&raw)))
+    (!raw.is_empty()).then(|| {
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(&raw));
+        (flags, status, path)
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub fn stdout_path(pid: u32) -> Option<PathBuf> {
+    let pid = libc::c_int::try_from(pid).ok()?;
+    vnode_of(pid, 1).map(|(_, _, path)| path)
+}
+
+#[cfg(target_os = "macos")]
+pub fn written_files(pid: u32) -> Vec<PathBuf> {
+    let Ok(pid) = libc::c_int::try_from(pid) else {
+        return Vec::new();
+    };
+    let mut fds = vec![[0i32; 2]; FD_LIST_MAX];
+    let size = std::mem::size_of_val(fds.as_slice()) as libc::c_int;
+    // SAFETY: the buffer holds `size` writable bytes of (fd, type) pairs.
+    let n = unsafe { libc::proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds.as_mut_ptr().cast(), size) };
+    let Some(n) = usize::try_from(n).ok().filter(|n| *n < size as usize) else {
+        return Vec::new();
+    };
+    fds.iter()
+        .take(n / std::mem::size_of::<[i32; 2]>())
+        .filter(|[_, kind]| *kind as u32 == PROX_FDTYPE_VNODE)
+        .filter_map(|[fd, _]| vnode_of(pid, *fd))
+        .filter(|(flags, status, _)| flags & FD_WRITE != 0 && status & FD_CLOSE_ON_EXEC != 0)
+        .map(|(_, _, path)| path)
+        .collect()
+}
+
+#[cfg(any(target_os = "linux", test))]
+const LINUX_CLOSE_ON_EXEC: u32 = 0o2_000_000;
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn held_for_writing(fdinfo: &str) -> bool {
+    fdinfo
+        .lines()
+        .find_map(|line| line.strip_prefix("flags:"))
+        .and_then(|flags| u32::from_str_radix(flags.trim(), 8).ok())
+        .is_some_and(|flags| flags & 3 != 0 && flags & LINUX_CLOSE_ON_EXEC != 0)
+}
+
+#[cfg(target_os = "linux")]
+pub fn written_files(pid: u32) -> Vec<PathBuf> {
+    let Ok(dir) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        return Vec::new();
+    };
+    dir.flatten()
+        .filter(|entry| {
+            let fd = entry.file_name();
+            let info = format!("/proc/{pid}/fdinfo/{}", fd.to_string_lossy());
+            std::fs::read_to_string(info).is_ok_and(|text| held_for_writing(&text))
+        })
+        .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+        .filter(|path| path.is_absolute())
+        .collect()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn written_files(_pid: u32) -> Vec<PathBuf> {
+    Vec::new()
 }
 
 #[cfg(target_os = "linux")]

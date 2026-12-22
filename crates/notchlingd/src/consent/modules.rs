@@ -20,6 +20,8 @@ pub mod consent_parts;
 pub(crate) mod consent_reads;
 #[path = "retry.rs"]
 pub(crate) mod consent_retry;
+#[path = "say_grants.rs"]
+pub(crate) mod consent_say_grants;
 #[cfg(test)]
 #[path = "testkit.rs"]
 pub(crate) mod consent_testkit;

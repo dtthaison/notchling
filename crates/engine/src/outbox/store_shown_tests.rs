@@ -83,6 +83,19 @@ fn forget_by_drops_only_the_sender() {
 }
 
 #[test]
+fn a_row_whose_owner_changed_counts_as_moved() {
+    let store = OutboxStore::in_memory_for_tests();
+    let row = store.insert(&new("idle0001", "hi"), 1_000).unwrap();
+    store.set_grant(&row.id, "g1").unwrap();
+    let tagged = store.get(&row.id).unwrap().unwrap();
+    assert_eq!(tagged.options, Some(serde_json::json!({"grant": "g1"})));
+    assert_eq!(store.remove_unmoved(&row).unwrap(), Change::Stale);
+    store.forget_by(&row.id).unwrap();
+    assert_eq!(store.remove_unmoved(&tagged).unwrap(), Change::Stale);
+    assert_eq!(store.remove_unmoved(&row).unwrap(), Change::Done);
+}
+
+#[test]
 fn discard_shown_drops_nothing_when_the_queue_moved() {
     let store = OutboxStore::in_memory_for_tests();
     let first = store.insert(&new("idle0001", "one"), 1_000).unwrap();

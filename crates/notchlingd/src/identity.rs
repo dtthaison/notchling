@@ -16,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+mod codex;
+
 const ROOT_DEPTH: usize = 4096;
 const UNROOTED: &str = "unrooted";
 
@@ -81,6 +83,7 @@ pub struct Identifier {
     launches: Launches,
     own_exe: PathBuf,
     agent_home: Option<PathBuf>,
+    codex_home: Option<PathBuf>,
 }
 
 struct AgentRun {
@@ -108,6 +111,7 @@ impl Identifier {
             launches,
             own_exe: std::env::current_exe().unwrap_or_default(),
             agent_home: None,
+            codex_home: None,
         }
     }
 
@@ -123,6 +127,11 @@ impl Identifier {
 
     pub fn with_agent_home(mut self, home: PathBuf) -> Identifier {
         self.agent_home = Some(home);
+        self
+    }
+
+    pub fn with_codex_home(mut self, home: PathBuf) -> Identifier {
+        self.codex_home = Some(home);
         self
     }
 
@@ -145,7 +154,19 @@ impl Identifier {
             })
         });
         let hit = hit.filter(|_| agent.is_none());
-        match (self.launched(&chain), self.delegated(&chain), hit, agent) {
+        let launched = self.launched(&chain);
+        let delegated = self.delegated(&chain);
+        let codex = self
+            .codex_thread(&chain, hit.as_ref().map(|h| h.claude_pid))
+            .filter(|_| launched.is_none() && delegated.is_none() && agent.is_none());
+        let hit = hit.filter(|_| codex.is_none());
+        if let Some(run) = &codex {
+            who.tool = AgentTool::Codex;
+            who.session = Some(run.session.clone());
+            who.verified = true;
+            who.folder = run.folder.clone();
+        }
+        match (launched, delegated, hit, agent) {
             (Some(launch), delegated, _, _) => {
                 who.tool = delegated.unwrap_or(launch.tool);
                 who.session = Some(launch.session);
@@ -170,6 +191,7 @@ impl Identifier {
                 who.session = Some(hit.session_id);
                 who.verified = true;
             }
+            (None, None, None, None) if codex.is_some() => {}
             (None, None, None, None) => who.tool = self.tool_by_name(&chain),
         }
         if who.verified {
@@ -196,7 +218,12 @@ impl Identifier {
                 .find(*p, self.procs.start_time(*p))
                 .is_some_and(|(_, launched)| launched == session)
         });
-        launched.or_else(|| {
+        let codex = || {
+            self.codex_thread(&self.chain(pid), None)
+                .filter(|run| run.session == session)
+                .map(|run| run.pid)
+        };
+        launched.or_else(codex).or_else(|| {
             find_session_where(&self.roots, &|p| self.procs.parent(p), pid, &|p| {
                 is_claude_binary(self.procs.as_ref(), p, &self.home)
             })
@@ -447,7 +474,8 @@ pub fn for_daemon(
         launches.clone(),
     )
     .with_organizations(Organizations::new(&layout.data_dir).with_home(&home))
-    .with_agent_home(layout.agent_dir());
+    .with_agent_home(layout.agent_dir())
+    .with_codex_home(layout.codex_dir());
     (Arc::new(identity), names)
 }
 
@@ -470,3 +498,7 @@ mod launch_tests;
 #[cfg(test)]
 #[path = "identity/agent_tests.rs"]
 mod agent_tests;
+
+#[cfg(test)]
+#[path = "identity/codex_tests.rs"]
+mod codex_tests;

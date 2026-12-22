@@ -826,17 +826,11 @@ impl Postman {
             return rest;
         }
         let store = self.inner.ops.store();
-        let mut taken = match store.take_unmoved(row, now) {
+        let (mut taken, joined) = match self.inner.ops.take(row, now) {
             Ok(Some(taken)) => taken,
             Ok(None) => return None,
             Err(_) => return Some(now + TICK_MS),
         };
-        let joined = store.join_behind(&taken.id, now).unwrap_or_default();
-        if !joined.is_empty() {
-            if let Ok(Some(carrier)) = store.get(&taken.id) {
-                taken = carrier;
-            }
-        }
         self.inner.ops.publish_changed(&taken);
         for row in &joined {
             self.inner

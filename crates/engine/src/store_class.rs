@@ -18,6 +18,7 @@ pub fn table_class(name: &str) -> Option<Class> {
         | "checks_windows"
         | "asks"
         | "consents"
+        | "say_grants"
         | "bot_instances"
         | "bot_personal"
         | "bot_souls"

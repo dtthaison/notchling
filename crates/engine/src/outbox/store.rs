@@ -665,7 +665,7 @@ impl OutboxStore {
         let Some(row) = fetch(&tx, &seen.id)? else {
             return Ok(Change::Missing);
         };
-        if !unmoved(&row, seen) || row.text != seen.text {
+        if !unmoved(&row, seen) || row.text != seen.text || row.options != seen.options {
             return Ok(Change::Stale);
         }
         tx.execute("DELETE FROM outbox WHERE id = ?1", [&seen.id])

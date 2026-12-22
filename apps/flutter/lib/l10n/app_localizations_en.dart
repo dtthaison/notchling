@@ -586,6 +586,12 @@ class AppL10nEn extends AppL10n {
   String get consentAllow => 'Allow';
 
   @override
+  String get consentAllowForEightHours => 'Allow for 8 Hours';
+
+  @override
+  String get consentAllowForSevenDays => 'Allow for 7 Days';
+
+  @override
   String consentAskedAgain(String note) {
     return 'Asked again after your note: $note';
   }

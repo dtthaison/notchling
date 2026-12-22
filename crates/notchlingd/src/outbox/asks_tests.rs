@@ -503,3 +503,6 @@ fn a_user_edit_that_fails_leaves_the_message_mine() {
     assert_eq!(out["free"], json!(true), "{out}");
     assert_eq!(r.text(&id).as_deref(), Some("mine again"));
 }
+
+#[path = "grants_tests.rs"]
+mod grants_tests;

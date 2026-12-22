@@ -56,6 +56,10 @@ pub fn of_payload(payload: &Value) -> Option<Lineage> {
     })
 }
 
+pub fn started_in(path: &str) -> Option<String> {
+    named(first_meta(path).as_ref(), "cwd")
+}
+
 pub fn lineage(path: &str) -> Option<Lineage> {
     static KEPT: Stamped<Option<Lineage>> = Stamped::new();
     let stamp = Stamp::of(Path::new(path))?;

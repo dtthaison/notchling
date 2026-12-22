@@ -17,7 +17,7 @@ use notchling_kit::{Appearance, Icon, Ink, Status, TypeRole};
 
 use super::paged_rows::{group_more_row, more_row, subagent_row, More};
 use super::select::{self, Scope};
-use super::{mcp_section, repo_section, worktrees_ask, ChatView};
+use super::{grants, mcp_section, repo_section, worktrees_ask, ChatView};
 use crate::chat::data::Tool;
 use crate::chat::format::short_path;
 use crate::chat::gate_feed::GateRow;
@@ -28,6 +28,7 @@ use crate::chat::inspector::{
 use crate::chat::mcp_servers::Section;
 use crate::chat::paging::Counts;
 use crate::chat::remote_control::Action;
+use crate::chat::say_grants::Row as AccessRow;
 use crate::chat::shell_list::Listing;
 use crate::chat::shell_rows;
 use crate::chat::worktrees::GitSection;
@@ -67,6 +68,7 @@ pub struct DetailsModel {
     pub git: Option<Arc<GitSection>>,
     pub mcp: Option<Section>,
     pub gate: Option<GateRow>,
+    pub access: Vec<AccessRow>,
 }
 
 #[cfg(test)]
@@ -116,6 +118,7 @@ fn model_with_fan(
         git,
         mcp: None,
         gate: None,
+        access: Vec::new(),
     }
 }
 
@@ -136,6 +139,7 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
     );
     model.reveal = !view.selected_refused(Action::Files);
     model.mcp = view.mcp_section();
+    model.access = view.access_rows();
     model.gate = view.gate_preview.clone().or_else(|| {
         view.selected_session()
             .and_then(|s| view.source.gate(&s.agent))
@@ -188,6 +192,7 @@ pub fn render(m: &DetailsModel, a: Appearance, cx: &mut Context<ChatView>) -> An
         git: m.git.clone(),
         mcp: m.mcp.clone(),
         gate: m.gate.clone(),
+        access: m.access.clone(),
     }
     .into_any_element()
 }
@@ -202,6 +207,7 @@ struct Panel {
     git: Option<Arc<GitSection>>,
     mcp: Option<Section>,
     gate: Option<GateRow>,
+    access: Vec<AccessRow>,
 }
 
 impl RenderOnce for Panel {
@@ -296,6 +302,14 @@ impl RenderOnce for Panel {
             ("Subagents", "Subagents", i.subagents_title(), subagents),
             ("Shells", "Background Shells", i.shells_title(), shells),
         ];
+        if !self.access.is_empty() {
+            sections.push((
+                "Access",
+                "Message Access",
+                t::chat::access_title().to_owned(),
+                grants::content(&self.access, &self.chat, a),
+            ));
+        }
         if let Some(git) = &self.git {
             sections.push((
                 "Git",

@@ -108,11 +108,13 @@ impl OutboxStore {
         let Some(row) = fetch(&tx, id)? else {
             return Ok(());
         };
-        let Some(mut options) = row.options.filter(|o| o.get("by").is_some()) else {
+        let marked = |o: &serde_json::Value| o.get("by").is_some() || o.get("grant").is_some();
+        let Some(mut options) = row.options.filter(marked) else {
             return Ok(());
         };
         if let Some(map) = options.as_object_mut() {
             map.remove("by");
+            map.remove("grant");
         }
         let kept = options
             .as_object()
@@ -125,6 +127,17 @@ impl OutboxStore {
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
+    }
+
+    pub fn set_grant(&self, id: &str, grant: &str) -> Result<(), String> {
+        self.lock()
+            .execute(
+                "UPDATE outbox SET options = json_set(COALESCE(options, '{}'), '$.grant', ?2)
+                 WHERE id = ?1",
+                params![id, grant],
+            )
+            .map(|_| ())
+            .map_err(db_err)
     }
 
     pub fn discard_shown(

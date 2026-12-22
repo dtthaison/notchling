@@ -123,3 +123,24 @@ fn a_caller_with_no_verified_session_gets_nothing_and_the_reason() {
         }
     }
 }
+
+#[test]
+fn a_codex_session_reads_its_own_messages_by_its_bare_id() {
+    const CODEX: &str = "0199e0c5-7a31-7c52-9d4e-5b8a1f2c3d01";
+    let ops = planted();
+    let new = notchling_engine::outbox::New {
+        session: format!("codex:{CODEX}"),
+        tool: Tool::Codex,
+        text: "for codex".to_string(),
+        options: None,
+        via: Via::Chat,
+        clear_box: false,
+    };
+    ops.store.insert(&new, 1).unwrap();
+    let mut me = verified(CODEX);
+    me.tool = notchling_events::kinds::choices::AgentTool::Codex;
+    let _who = bind_identity(Some(me));
+    let reply = mine(&ops, json!({}));
+    assert_eq!(reply["rows"][0]["text"], "for codex", "{reply}");
+    assert_eq!(reply["others"]["messages"], json!(3));
+}
