@@ -1,9 +1,9 @@
 name: perf
 
-# Chat's render bench (idle and scroll modes: ROOT_RENDERS and ms per frame) on the maintainer's own
+# Chat's render bench (idle and scroll modes: ROOT_RENDERS and CPU instructions per frame) on the maintainer's own
 # Mac (label m1-macos) for a pull request from this repository that changes crates/app or
 # crates/kit. It fails when a mode is more than 10% worse than main's last result, or the scroll
-# frame is over chat_scroll_frame_ms in perf-budgets.toml (tools/perf/bench_compare.py). A push to
+# frame is over chat_scroll_frame_minstructions in perf-budgets.toml (tools/perf/bench_compare.py). A push to
 # main runs the same bench and keeps its result as the next baseline, in a cache folder on that Mac.
 # Not a required check: the rulesets are the maintainer's.
 on:

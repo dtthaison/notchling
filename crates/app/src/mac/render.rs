@@ -80,6 +80,25 @@ pub(super) fn first_frame_ms() -> Option<u64> {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct Work {
+    pub cycles: u64,
+    pub instructions: u64,
+}
+
+pub(super) fn cpu_work() -> Work {
+    let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+    let into = &mut info as *mut libc::rusage_info_v4 as *mut libc::rusage_info_t;
+    let pid = std::process::id() as libc::c_int;
+    if unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, into) } != 0 {
+        return Work::default();
+    }
+    Work {
+        cycles: info.ri_cycles,
+        instructions: info.ri_instructions,
+    }
+}
+
 pub(super) fn cpu_ms() -> f64 {
     #[repr(C)]
     struct TimeVal {
