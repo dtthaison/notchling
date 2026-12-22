@@ -2,7 +2,6 @@ use crate::pictures::{read_regular, Format, Picture, NO_IMAGES};
 use crate::secrets::Masker;
 use crate::tools::read::PAGE_BYTES;
 use crate::transcript::Block;
-use notchling_engine::transcript::message::image_spans;
 use regex::Regex;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -72,29 +71,87 @@ fn resolve(cwd: &Path, private: &[PathBuf], mention: &str) -> Result<PathBuf, St
     Ok(path)
 }
 
-fn chat_attachments(prompt: &str) -> Vec<PathBuf> {
-    let tail = prompt.trim_end().rsplit("\n\n").next().unwrap_or("").trim();
-    if !tail.starts_with('/') && !tail.starts_with("'/") {
-        return Vec::new();
+fn path_words(paragraph: &str) -> Option<Vec<PathBuf>> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut started = false;
+    let mut chars = paragraph.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                started = true;
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        inner => word.push(inner),
+                    }
+                }
+            }
+            '\\' => {
+                started = true;
+                word.push(chars.next()?);
+            }
+            c if c.is_whitespace() => {
+                if std::mem::take(&mut started) {
+                    words.push(std::mem::take(&mut word));
+                }
+            }
+            c => {
+                started = true;
+                word.push(c);
+            }
+        }
     }
+    if started {
+        words.push(word);
+    }
+    words
+        .iter()
+        .all(|word| word.starts_with('/'))
+        .then(|| words.into_iter().map(PathBuf::from).collect())
+}
+
+fn chat_attachments(prompt: &str) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
-    for (_, path) in image_spans(tail) {
-        if !out.contains(&path) {
+    for path in prompt.split("\n\n").filter_map(path_words).flatten() {
+        if Format::of(&path).is_some() && !out.contains(&path) {
             out.push(path);
         }
     }
     out
 }
 
-fn dropped(root: &Path, path: &Path) -> bool {
-    let Ok(rest) = path.strip_prefix(root.join("drops")) else {
-        return false;
-    };
-    let parts: Vec<_> = rest.iter().map(|part| part.to_string_lossy()).collect();
-    matches!(&parts[..], [stamp, _] if stamp.bytes().all(|b| b.is_ascii_digit()))
+#[cfg(unix)]
+fn same_folder(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (a.metadata(), b.metadata()) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => a == b,
+    }
 }
 
-fn attached(private: &[PathBuf], given: &Path) -> Result<PathBuf, String> {
+#[cfg(not(unix))]
+fn same_folder(a: &Path, b: &Path) -> bool {
+    a == b
+}
+
+fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a Path> {
+    path.ancestors()
+        .find(|dir| same_folder(dir, root))
+        .and_then(|dir| path.strip_prefix(dir).ok())
+}
+
+fn dropped(rest: &Path) -> bool {
+    let parts: Vec<_> = rest.iter().map(|part| part.to_string_lossy()).collect();
+    matches!(&parts[..], [drops, stamp, _]
+        if drops == "drops" && stamp.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn attached(
+    private: &[PathBuf],
+    denies: &dyn Fn(&Path) -> bool,
+    given: &Path,
+) -> Result<PathBuf, String> {
     let shown = plain_name(given);
     let blocked = || format!("Access to {shown} is denied.");
     let path = given
@@ -102,8 +159,9 @@ fn attached(private: &[PathBuf], given: &Path) -> Result<PathBuf, String> {
         .map_err(|e| format!("Couldn't read {shown}: {e}."))?;
     let hidden = private
         .iter()
-        .any(|root| path.starts_with(root) && !dropped(root, &path));
-    if protected(given) || protected(&path) || hidden {
+        .filter_map(|root| below(root, &path))
+        .any(|rest| !dropped(rest));
+    if protected(given) || protected(&path) || hidden || denies(given) || denies(&path) {
         return Err(blocked());
     }
     Ok(path)
@@ -131,7 +189,7 @@ impl PromptFiles {
         private: &[PathBuf],
         image_dir: Option<&Path>,
         images: bool,
-        masker: &Masker,
+        (masker, denies): (&Masker, &dyn Fn(&Path) -> bool),
     ) -> Self {
         let mut files = Self::default();
         let Ok(cwd) = cwd.canonicalize() else {
@@ -184,29 +242,31 @@ impl PromptFiles {
                 Err(e) => files.refuse(mention, &e, masker),
             }
         }
-        for given in chat_attachments(prompt).iter().take(MAX_FILES) {
-            files.attach(given, private, image_dir, images, masker);
+        let attachments = chat_attachments(prompt);
+        for given in attachments.iter().take(MAX_FILES) {
+            let picture = attached(private, denies, given).and_then(|path| {
+                let format = Format::of(&path).ok_or("It isn't a picture.")?;
+                if !images {
+                    return Err(NO_IMAGES.into());
+                }
+                Picture::read(&path, format)
+                    .map_err(|e| e.replace(&path.display().to_string(), "The picture"))
+            });
+            files.attach(&plain_name(given), picture, image_dir, masker);
+        }
+        if attachments.len() > MAX_FILES {
+            files.note("Only the first 8 attached pictures were read. Tell the user.");
         }
         files
     }
 
     fn attach(
         &mut self,
-        given: &Path,
-        private: &[PathBuf],
+        name: &str,
+        picture: Result<Picture, String>,
         image_dir: Option<&Path>,
-        images: bool,
         masker: &Masker,
     ) {
-        let name = plain_name(given);
-        let picture = attached(private, given).and_then(|path| {
-            let format = Format::of(&path).ok_or("It isn't a PNG, JPEG, GIF or WebP picture.")?;
-            if images {
-                Picture::read(&path, format)
-            } else {
-                Err(format!("{NO_IMAGES} Tell the user."))
-            }
-        });
         match picture {
             Ok(picture) => {
                 if let Some(block) = image_dir.and_then(|dir| picture.save(dir).ok()) {
@@ -217,7 +277,7 @@ impl PromptFiles {
                     "[The picture {name} is attached to this message, so look at it here. Commands may not be able to open its file. If you need the file itself, ask the user to copy it into the project folder.]"
                 )));
             }
-            Err(e) => self.refuse(&name, &e, masker),
+            Err(e) => self.refuse(name, &format!("{e} Tell the user."), masker),
         }
     }
 
