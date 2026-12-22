@@ -112,7 +112,7 @@ pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
         .unwrap_or_default();
     app.run(move |cx: &mut App| {
         crate::appearance::apply(preference);
-        crate::mac::app_icons::install();
+        crate::mac::app_icons::install(cx);
         super::images::install(cx);
         dock::register(cx);
         let show_in_dock = root

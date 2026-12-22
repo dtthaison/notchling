@@ -1,7 +1,7 @@
 use std::ptr;
 use std::sync::{Arc, Once};
 
-use gpui::{Image, ImageFormat};
+use gpui::{App, Image, ImageFormat};
 use notchling_kit::metric::TOOL_ICON;
 use notchling_kit::ui::{first_installed, set_tool_image, ToolMark};
 use objc2::rc::Retained;
@@ -58,14 +58,36 @@ fn icon_png(bundle_id: &str, pixels: usize) -> Option<Vec<u8>> {
     Some(data.to_vec())
 }
 
-pub fn install() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        for tool in [ToolMark::Claude, ToolMark::Codex, ToolMark::Antigravity] {
+fn load() -> Vec<(ToolMark, Vec<u8>)> {
+    [ToolMark::Claude, ToolMark::Codex, ToolMark::Antigravity]
+        .into_iter()
+        .filter_map(|tool| {
             let png = first_installed(tool.bundle_ids(), |id| icon_png(id, PIXELS));
-            if let Some(bytes) = png {
-                set_tool_image(tool, Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
-            }
-        }
-    });
+            png.map(|bytes| (tool, bytes))
+        })
+        .collect()
 }
+
+pub fn install(cx: &mut App) {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| install_with(load, cx));
+}
+
+fn install_with(load: impl FnOnce() -> Vec<(ToolMark, Vec<u8>)> + Send + 'static, cx: &mut App) {
+    let loading = cx.background_executor().spawn(async move { load() });
+    cx.spawn(async move |cx| {
+        let icons = loading.await;
+        if icons.is_empty() {
+            return;
+        }
+        for (tool, bytes) in icons {
+            set_tool_image(tool, Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
+        }
+        cx.update(|cx| cx.refresh_windows()).ok();
+    })
+    .detach();
+}
+
+#[cfg(test)]
+#[path = "app_icons_tests.rs"]
+mod tests;

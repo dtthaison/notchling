@@ -13,7 +13,7 @@ use objc2_app_kit::{
 };
 
 use super::bench::{self, Mode};
-use super::{capture, dock, views};
+use super::{capture, dock, startup, views};
 use crate::dock::Policy;
 
 const SETTLE: Duration = Duration::from_millis(900);
@@ -41,7 +41,7 @@ static FIRST_FRAME_MS: AtomicU64 = AtomicU64::new(0);
 
 static LAUNCH_LAG_MS: AtomicU64 = AtomicU64::new(0);
 
-fn launch_lag_ms() -> u64 {
+pub(super) fn launch_lag_ms() -> u64 {
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let got = unsafe {
@@ -120,6 +120,7 @@ struct Root {
 impl Render for Root {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
         if FRAMES.fetch_add(1, Ordering::Relaxed) == 0 {
+            startup::mark("first-render");
             if let Some(started) = STARTED.get() {
                 let lag = LAUNCH_LAG_MS.load(Ordering::Relaxed);
                 FIRST_FRAME_MS.store(
@@ -138,7 +139,9 @@ pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
         LAUNCH_LAG_MS.store(launch_lag_ms(), Ordering::Relaxed);
         std::time::Instant::now()
     });
+    startup::mark("run");
     crate::language::start_for_render();
+    startup::mark("language");
     let Some(spec) = crate::views::spec(view) else {
         eprintln!("unknown view {view}");
         return 2;
@@ -165,8 +168,11 @@ pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
         Err(_) => Mode::Idle,
     };
     let app = Application::new().with_assets(notchling_kit::ui::KitAssets);
+    startup::mark("application");
     app.run(move |cx: &mut App| {
-        crate::mac::app_icons::install();
+        startup::mark("launched");
+        crate::mac::app_icons::install(cx);
+        startup::mark("app-icons");
         dock::apply(Policy::Accessory);
         dock::bind_keys(cx);
         if std::env::var_os(SCROLLBARS_ENV).is_some_and(|v| v == "1") {
@@ -206,7 +212,9 @@ pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
             window_background: WindowBackgroundAppearance::Opaque,
             ..Default::default()
         };
+        startup::mark("setup");
         let opened = cx.open_window(options, |window, cx| {
+            startup::mark("window");
             let ns = capture::ns_window(window);
             if let Some(ns) = &ns {
                 ns.setStyleMask(
@@ -216,6 +224,7 @@ pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
                 ns.setIgnoresMouseEvents(true);
             }
             let view = views::build(&name, data_root.as_deref(), window, cx);
+            startup::mark("view");
             let target = bench::Target {
                 injector: super::bench_events::Injector::new(window),
                 chat: view
@@ -281,6 +290,7 @@ pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
                 }
             })
         });
+        startup::mark("opened");
         if let Err(e) = opened {
             eprintln!("render failed: {e}");
             std::process::exit(1);
