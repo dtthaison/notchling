@@ -41,6 +41,7 @@ pub const FAMILY: Family = Family {
     ],
     reads: &[ops::SESSION_GRANTS],
     own_quiet: &[ops::SESSION_GRANTS],
+    reads_by_agents: &[ops::SESSION_GRANTS],
     never_quiet: &[
         ops::SESSION_ANSWER,
         ops::SESSION_BROWSE,
