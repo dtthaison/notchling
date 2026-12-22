@@ -139,8 +139,8 @@ const PYTHON_CODE: &[&str] = &[
     r"\bsys\s*\.\s*(modules|path\w*|meta_path|settrace|setprofile)\b",
     r"\b(rmtree|unlink|rmdir|removedirs|send2trash|symlink_to|hardlink_to|expanduser|expandvars|f?chdir|pardir)\b",
     r"\.\s*home\s*\(",
-    r"\.\s*sep\s*[+}.,]",
-    r"\bos\.path\s+import\b(\s*[(*]|[^\n;]*\b(split|sep)\b)",
+    r"\.\s*sep\b\s*([^)\s]|$)",
+    r"\bos\s*\.\s*path\s+import\b(\s*[(*]|[^\n;]*\b(split|sep)\b)",
     r"\b(getattr|setattr|delattr|globals|locals|vars|breakpoint|attrgetter|methodcaller)\b",
     r"(^|[^.\w])compile\s*\(",
     r"\bcoding[:=]",
@@ -528,9 +528,14 @@ fn starts_like_a_path(text: &str) -> bool {
     })
 }
 
+fn joined_lines(code: &str) -> String {
+    code.replace("\\\n", " ")
+}
+
 fn without_id_names(dir: &Path, code: &str) -> String {
     static COLUMNS: OnceLock<Option<Regex>> = OnceLock::new();
     static NAMES: OnceLock<Option<Regex>> = OnceLock::new();
+    static JOINED: OnceLock<Option<Regex>> = OnceLock::new();
     const FILES: &[&str] = &["rsa", "dsa", "ecdsa", "ed25519", "xmss"];
     let columns = COLUMNS.get_or_init(|| {
         Regex::new(
@@ -539,9 +544,21 @@ fn without_id_names(dir: &Path, code: &str) -> String {
         .ok()
     });
     let names = NAMES.get_or_init(|| Regex::new(r#"'(id_\w+)'|"(id_\w+)""#).ok());
-    let (Some(columns), Some(names)) = (columns, names) else {
+    let joined = JOINED.get_or_init(|| {
+        Regex::new(
+            r#"\bpath\s*\.\s*join\b|\bjoinpath\b|\bimport\b[^\n]*\bjoin\b|\bPath\s*\([^)\n]*[,*]|[/+]\s*[\[('"]|\*\s*[\[({]"#,
+        )
+        .ok()
+    });
+    let (Some(columns), Some(names), Some(joined)) = (columns, names, joined) else {
         return code.to_string();
     };
+    let slash_join = ["'/'.join", "\"/\".join"]
+        .iter()
+        .any(|join| code.contains(join));
+    if slash_join || joined.is_match(&without_slash_marks(code)) {
+        return code.to_string();
+    }
     let without = |found: &regex::Captures| {
         let name = found.get(1).or_else(|| found.get(2));
         let name = name.map_or("", |name| name.as_str());
@@ -641,7 +658,7 @@ impl Reach<'_> {
     }
 
     fn code_ok(&self, dir: &Path, piece: &Piece, places_files: bool) -> bool {
-        let code = &piece.code;
+        let code = &joined_lines(&piece.code);
         if code.contains('\r')
             || code.contains('\0')
             || code.chars().any(looks_like_ascii)
