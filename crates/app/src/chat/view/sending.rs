@@ -1,19 +1,13 @@
-use gpui::{App, Context};
+use gpui::Context;
 use serde_json::Value;
 
 use super::ChatView;
-use crate::acting::Request;
+use crate::acting::{Control, Request};
 use crate::actions::SendFailure;
 use crate::chat::data::Session;
-use crate::chat::outgoing::Outgoing;
+use crate::chat::remote_control::Action;
 use crate::chat::send_gate::Job;
-use crate::phone::bridge::now_ms;
-
-pub struct HeldReply {
-    session: Session,
-    text: String,
-    shown: Outgoing,
-}
+use notchling_locale as t;
 
 impl ChatView {
     pub(super) fn sending_here(&self) -> bool {
@@ -22,6 +16,12 @@ impl ChatView {
                 .selected
                 .as_deref()
                 .is_some_and(|row| self.tools.gate.busy(row))
+    }
+
+    pub(super) fn is_open_row(&self, row: &str) -> bool {
+        self.selected
+            .as_deref()
+            .is_some_and(|open| self.tools.resolved(open) == row)
     }
 
     pub(super) fn spawn_send(
@@ -50,11 +50,12 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         let actions = self.acts(cx).actions;
+        if job == Job::Stop {
+            self.tools.gate.unmark(row);
+        }
         let ticket = self.tools.gate.start(row, job);
         self.tools.error = None;
-        let outlives_the_window = job.goes_first().then(|| cx.entity());
         cx.spawn(async move |this, cx| {
-            let _view = outlives_the_window;
             let result = cx
                 .background_executor()
                 .spawn(async move { actions.send_full(&request) })
@@ -63,7 +64,7 @@ impl ChatView {
                 view.tools.gate.end(ticket);
                 done(view, result, cx);
                 if job.goes_first() {
-                    view.send_waiting(cx);
+                    view.send_marked(cx);
                 }
                 cx.notify();
             })
@@ -73,10 +74,142 @@ impl ChatView {
         cx.notify();
     }
 
+    pub(super) fn composer_control(&self, cx: &mut Context<Self>) -> Control {
+        match self.selected_session() {
+            Some(session) => self.control_for(session, cx),
+            None => Control {
+                enabled: false,
+                tooltip: None,
+            },
+        }
+    }
+
+    pub(super) fn control_for(&self, session: &Session, cx: &mut Context<Self>) -> Control {
+        let gate = self.acting(cx).control();
+        if let Some(control) = self.remote_control(&session.agent.id, Action::Reply) {
+            return control;
+        }
+        if super::tool::adapter(session).hand_off(self).is_some() {
+            return Control {
+                enabled: true,
+                tooltip: None,
+            };
+        }
+        match super::tool::adapter(session).refusal(self, session) {
+            Some(why) if why == t::chat::agy_busy() && !gate.enabled => gate,
+            Some(why) => Control {
+                enabled: false,
+                tooltip: Some(why),
+            },
+            None => gate,
+        }
+    }
+
+    pub(super) fn send_text(&mut self, cx: &mut Context<Self>) {
+        if !self.composer_control(cx).enabled {
+            return;
+        }
+        let Some(session) = self.selected_session().cloned() else {
+            return;
+        };
+        let id = session.agent.id.clone();
+        let files = self.reply_files(&id);
+        let text = crate::chat::drops::with_attachments(self.tools.editor.read(cx).text(), &files);
+        if text.is_empty() {
+            return;
+        }
+        if self.tools.gate.flying(&id, &[Job::Remove]) {
+            self.keep_in_box(&id, t::chat::session_action_busy(), cx);
+            return;
+        }
+        if self.tools.starting.contains_key(&id) {
+            self.mark_reply(&id, cx);
+            return;
+        }
+        self.dispatch(session, text, true, cx);
+    }
+
     pub(super) fn keep_in_box(&mut self, row: &str, why: &'static str, cx: &mut Context<Self>) {
         self.tools.error = None;
         self.tools.agy_note = Some((row.to_owned(), why));
         cx.notify();
+    }
+
+    pub(super) fn mark_reply(&mut self, row: &str, cx: &mut Context<Self>) {
+        let typed = self.tools.editor.read(cx).text().to_owned();
+        self.put_draft(row, typed, cx);
+        self.tools.error = None;
+        self.tools.agy_note = None;
+        self.tools.gate.mark(row);
+        cx.notify();
+    }
+
+    pub(super) fn send_marked(&mut self, cx: &mut Context<Self>) {
+        for row in self.tools.gate.free() {
+            if !self.tools.starting.contains_key(&row) {
+                self.send_marked_row(&row, cx);
+            }
+        }
+    }
+
+    fn send_marked_row(&mut self, row: &str, cx: &mut Context<Self>) {
+        self.tools.gate.unmark(row);
+        let found = self
+            .sessions
+            .iter()
+            .find(|s| s.agent.id == row)
+            .or_else(|| {
+                self.sessions
+                    .iter()
+                    .find(|s| self.tools.resolved(&s.agent.id) == row)
+            });
+        let Some(mut session) = found.cloned() else {
+            return;
+        };
+        session.agent.id = row.to_owned();
+        let text =
+            crate::chat::drops::with_attachments(self.tools.draft(row), &self.reply_files(row));
+        if text.is_empty() {
+            return;
+        }
+        if let Some(why) = self.refusal_for(&session, &text, cx) {
+            self.tools.agy_note = why.map(|why| (row.to_owned(), why));
+            return;
+        }
+        if !self.is_open_row(row) && self.handled_by_the_app(&session, &text) {
+            return;
+        }
+        let said = self.tools.error.take();
+        self.dispatch(session, text, true, cx);
+        if self.tools.error.is_none() {
+            self.tools.error = said;
+        }
+    }
+
+    fn refusal_for(
+        &self,
+        session: &Session,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Option<&'static str>> {
+        if self.tools.gate.flying(&session.agent.id, &[Job::Remove]) {
+            return Some(Some(notchling_locale::chat::session_action_busy()));
+        }
+        let control = self.control_for(session, cx);
+        if !control.enabled {
+            return Some(control.tooltip);
+        }
+        if !text.trim_start().starts_with('/') {
+            return None;
+        }
+        self.remote_control(&session.agent.id, Action::Slash)
+            .filter(|c| !c.enabled)
+            .map(|c| c.tooltip)
+    }
+
+    fn handled_by_the_app(&self, session: &Session, text: &str) -> bool {
+        super::tool::adapter(session).handles_here(self, session, text)
+            || self.unknown_slash_word(session, text).is_some()
     }
 
     pub(super) fn reply_request(&self, session: &Session, text: &str) -> Request {
@@ -86,121 +219,6 @@ impl ChatView {
         }
         super::tool::adapter(session).send(self, &target, text)
     }
-
-    pub(super) fn hold_reply(&mut self, session: Session, text: String, cx: &mut Context<Self>) {
-        let id = session.agent.id.clone();
-        let mut shown = Outgoing::new(&text, &self.conversation, now_ms());
-        shown.seen += self
-            .tools
-            .outgoing
-            .get(&id)
-            .map_or(0, |list| list.iter().filter(|out| out.text == text).count());
-        self.tools.error = None;
-        self.put_draft(&id, String::new(), cx);
-        self.set_attached(&id, &[], cx);
-        self.tools.gate.hold(
-            &id,
-            HeldReply {
-                session,
-                text,
-                shown,
-            },
-        );
-        cx.notify();
-    }
-
-    fn send_waiting(&mut self, cx: &mut Context<Self>) {
-        for row in self.tools.gate.waiting_rows() {
-            self.send_held(&row, cx);
-        }
-    }
-
-    pub(super) fn return_to_box(
-        &mut self,
-        row: &str,
-        sent: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let waiting = self.tools.gate.take_held(row);
-        if sent.is_none() && waiting.is_empty() {
-            return;
-        }
-        let typed = self.tools.drafts.remove(row);
-        self.put_draft(row, joined(sent, waiting, typed), cx);
-    }
-
-    pub(super) fn keep_waiting_in_drafts(&mut self, cx: &mut App) {
-        let rows = self.tools.gate.waiting_rows();
-        if rows.is_empty() {
-            return;
-        }
-        for row in rows {
-            let waiting = self.tools.gate.take_held(&row);
-            let typed = self.tools.drafts.remove(&row);
-            let back = joined(None, waiting, typed);
-            self.save_draft(&row, &back);
-            self.tools.drafts.insert(row, back);
-        }
-        self.share_drafts(cx);
-    }
-
-    pub(super) fn send_held(&mut self, row: &str, cx: &mut Context<Self>) {
-        if self.tools.starting.contains_key(row) {
-            return;
-        }
-        let Some(mut held) = self.tools.gate.release(row) else {
-            return;
-        };
-        let mut session = self
-            .sessions
-            .iter()
-            .find(|s| s.agent.id == row)
-            .cloned()
-            .unwrap_or(held.session);
-        session.agent.id = row.to_owned();
-        let request = self.reply_request(&session, &held.text);
-        held.shown.sent_at = now_ms();
-        let said = self.tools.error.take();
-        self.post(&session, request, held.shown, true, cx);
-        self.tools.error = said;
-    }
-
-    pub(super) fn post(
-        &mut self,
-        session: &Session,
-        request: Request,
-        shown: Outgoing,
-        from_box: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let id = session.agent.id.clone();
-        let text = shown.text.clone();
-        let queues = super::tool::adapter(session).queues();
-        self.tools
-            .outgoing
-            .entry(id.clone())
-            .or_default()
-            .push(shown);
-        if self.selected.as_deref() == Some(id.as_str()) {
-            self.follow_sent_now(cx);
-        }
-        self.spawn_send_full(
-            &id.clone(),
-            Job::Reply,
-            request,
-            move |view, result, cx| view.finish_send(id, text, from_box, queues, result, cx),
-            cx,
-        );
-    }
-}
-
-fn joined(sent: Option<String>, waiting: Vec<HeldReply>, typed: Option<String>) -> String {
-    sent.into_iter()
-        .chain(waiting.into_iter().map(|held| held.text))
-        .chain(typed)
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n")
 }
 
 #[cfg(test)]

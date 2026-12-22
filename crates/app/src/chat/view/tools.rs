@@ -16,9 +16,8 @@ use notchling_engine::transcript::model::Conversation;
 use serde_json::Value;
 
 use super::outbox_rows::{begin, Editing};
-use super::sending::HeldReply;
 use super::ChatView;
-use crate::acting::{Acting, Control, Request};
+use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
 use crate::chat::claude_picker::{self, Hint, Kind};
 use crate::chat::data::{Session, Tool};
@@ -77,7 +76,7 @@ pub struct ChatTools {
     pub live: ToolLive,
     pub drafts: HashMap<String, String>,
     pub preview_sending: bool,
-    pub gate: SendGate<HeldReply>,
+    pub gate: SendGate,
     pub error: Option<String>,
     pub unknown_slash: Option<(String, String, bool)>,
     pub agy_channel: String,
@@ -323,8 +322,9 @@ impl ChatView {
         let text = self.tools.editor.read(cx).text().to_owned();
         self.tools.agy_note = None;
         self.tools.unknown_slash = None;
+        self.tools.gate.unmark(&id);
         self.slash_typed(&text);
-        self.save_draft(&id, &text);
+        self.save_draft(&id, &text, cx);
         if text.is_empty() {
             self.tools.drafts.remove(&id);
         } else {
@@ -335,7 +335,10 @@ impl ChatView {
     }
 
     pub(super) fn put_draft(&mut self, id: &str, text: String, cx: &mut Context<Self>) {
-        self.save_draft(id, &text);
+        if text != self.tools.draft(id) {
+            self.tools.gate.unmark(id);
+        }
+        self.save_draft(id, &text, cx);
         if text.is_empty() {
             self.tools.drafts.remove(id);
         } else {
@@ -347,11 +350,11 @@ impl ChatView {
         }
     }
 
-    pub(super) fn share_drafts(&self, cx: &mut App) {
+    pub(super) fn share_drafts(&self, cx: &mut Context<Self>) {
         cx.set_global(SavedDrafts(self.tools.drafts.clone()));
     }
 
-    pub(super) fn save_draft(&self, id: &str, text: &str) {
+    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) {
         if let Some(dir) = self.drafts_dir() {
             let _ = crate::chat::drafts::put(&dir, id, text);
         }
@@ -386,33 +389,6 @@ impl ChatView {
             .update(cx, |editor, cx| editor.set_text(&text, cx));
     }
 
-    pub(super) fn composer_control(&self, cx: &mut Context<Self>) -> Control {
-        let gate = self.acting(cx).control();
-        let Some(session) = self.selected_session() else {
-            return Control {
-                enabled: false,
-                tooltip: None,
-            };
-        };
-        if let Some(control) = self.remote_control(&session.agent.id, Action::Reply) {
-            return control;
-        }
-        if super::tool::adapter(session).hand_off(self).is_some() {
-            return Control {
-                enabled: true,
-                tooltip: None,
-            };
-        }
-        match super::tool::adapter(session).refusal(self, session) {
-            Some(why) if why == t::chat::agy_busy() && !gate.enabled => gate,
-            Some(why) => Control {
-                enabled: false,
-                tooltip: Some(why),
-            },
-            None => gate,
-        }
-    }
-
     pub(super) fn selected_working(&self) -> bool {
         self.selected_session().is_some_and(|s| {
             self.tools.live.is_working(&s.agent.id) || super::tool::adapter(s).working(s)
@@ -431,24 +407,6 @@ impl ChatView {
         };
         self.selected.as_deref() == Some(row.as_str())
             && crate::chat::activity::is_stopping(Some(*at), self.selected_working(), now_ms())
-    }
-
-    pub(super) fn send_text(&mut self, cx: &mut Context<Self>) {
-        if !self.composer_control(cx).enabled {
-            return;
-        }
-        let Some(session) = self.selected_session().cloned() else {
-            return;
-        };
-        let files = self.reply_files(&session.agent.id);
-        let text = crate::chat::drops::with_attachments(self.tools.editor.read(cx).text(), &files);
-        if self.tools.starting.contains_key(&session.agent.id) {
-            if !text.is_empty() {
-                self.keep_in_box(&session.agent.id, t::chat::reply_session_starting(), cx);
-            }
-            return;
-        }
-        self.dispatch(session, text, true, cx);
     }
 
     pub(super) fn run_available(&self, cx: &App) -> bool {
@@ -493,31 +451,33 @@ impl ChatView {
         );
     }
 
-    fn dispatch(&mut self, session: Session, text: String, from_box: bool, cx: &mut Context<Self>) {
+    pub(super) fn dispatch(
+        &mut self,
+        session: Session,
+        text: String,
+        from_box: bool,
+        cx: &mut Context<Self>,
+    ) {
         let id = session.agent.id.clone();
         if text.is_empty() {
             return;
         }
-        if text.trim_start().starts_with('/') && self.refuse_selected(Action::Slash, cx) {
+        if text.trim_start().starts_with('/') && self.refuse_row(&id, Action::Slash, cx) {
             return;
         }
-        if from_box && self.hold_unknown_slash(&session, &text, cx) {
-            return;
-        }
-        let tool = super::tool::adapter(&session);
         let editing = self
             .tools
             .editing
             .clone()
             .filter(|e| from_box && e.chat_row == id);
         if from_box && editing.is_none() && self.tools.gate.blocked(&id) {
-            if tool.handles_here(&session, &text) {
-                self.keep_in_box(&id, t::chat::session_action_busy(), cx);
-            } else {
-                self.hold_reply(session, text, cx);
-            }
+            self.mark_reply(&id, cx);
             return;
         }
+        if from_box && self.hold_unknown_slash(&session, &text, cx) {
+            return;
+        }
+        let tool = super::tool::adapter(&session);
         if tool.intercept(self, &session, &text, cx) {
             return;
         }
@@ -535,8 +495,28 @@ impl ChatView {
             self.put_draft(&id, begun.draft_after.unwrap_or_default(), cx);
             self.set_attached(&id, &[], cx);
         }
-        let shown = Outgoing::new(&text, &self.conversation, now_ms());
-        self.post(&session, begun.request, shown, from_box, cx);
+        let open = self.is_open_row(&id);
+        let shown = if open {
+            Outgoing::new(&text, &self.conversation, now_ms())
+        } else {
+            Outgoing::new(&text, &Conversation::default(), now_ms())
+        };
+        let queues = tool.queues();
+        self.tools
+            .outgoing
+            .entry(id.clone())
+            .or_default()
+            .push(shown);
+        if open {
+            self.follow_sent_now(cx);
+        }
+        self.spawn_send_full(
+            &id.clone(),
+            Job::Reply,
+            begun.request,
+            move |view, result, cx| view.finish_send(id, text, from_box, queues, result, cx),
+            cx,
+        );
     }
 
     pub(super) fn finish_send(
@@ -554,6 +534,7 @@ impl ChatView {
                 let held = self.tools.resolved(&id);
                 let keyed = self.effective_id(&id);
                 self.tools.delivered(&held, &sent_text, now_ms(), boxed);
+                self.tools.agy_note.take_if(|(row, _)| *row == held);
                 if reply.get("outboxId").is_none() && queues {
                     match sent_state(&reply) {
                         Sent::Queued(_) => {
@@ -595,7 +576,16 @@ impl ChatView {
             Err(failure) => {
                 let held = self.tools.resolved(&id);
                 self.tools.take_outgoing(&held, &sent_text);
-                self.return_to_box(&held, from_box.then_some(sent_text), cx);
+                self.tools.gate.unmark(&held);
+                if from_box {
+                    let typed = self.tools.drafts.remove(&held).unwrap_or_default();
+                    let back = if typed.is_empty() {
+                        sent_text.clone()
+                    } else {
+                        format!("{sent_text}\n\n{typed}")
+                    };
+                    self.put_draft(&held, back, cx);
+                }
                 let asking = is_dialog(&failure.message);
                 self.tools.error = Some(failure.message);
                 if asking {
@@ -612,13 +602,17 @@ impl ChatView {
         if self.refuse_selected(Action::Stop, cx) {
             return;
         }
+        let Some(id) = self.selected_session().map(|s| s.agent.id.clone()) else {
+            return;
+        };
+        self.tools.gate.unmark(&id);
+        if self.stopping() || self.tools.gate.flying(&id, &[Job::Stop]) {
+            cx.notify();
+            return;
+        }
         let Some(session) = self.selected_session() else {
             return;
         };
-        let id = session.agent.id.clone();
-        if self.stopping() || self.tools.gate.flying(&id, &[Job::Stop]) {
-            return;
-        }
         let request =
             super::tool::adapter(session).stop(&self.pending_action_id(&id).unwrap_or(id.clone()));
         self.tools.stopping = Some((id.clone(), now_ms()));
@@ -662,9 +656,7 @@ impl ChatView {
                     return;
                 }
                 let pause = view.tools.gate.start(&id, Job::Retry);
-                let outlives_the_window = cx.entity();
                 cx.spawn(async move |this, cx| {
-                    let _view = outlives_the_window;
                     cx.background_executor()
                         .timer(std::time::Duration::from_millis(RETRY_AFTER_STOP_MS))
                         .await;
@@ -684,8 +676,15 @@ impl ChatView {
                                         view.reload_now(cx);
                                     }
                                     Err(message) => {
-                                        let empty = view.tools.draft(&row).is_empty();
-                                        view.return_to_box(&row, empty.then(|| sent.clone()), cx);
+                                        let marked = view.tools.gate.marked(&row);
+                                        view.tools.gate.unmark(&row);
+                                        let typed = view.tools.draft(&row).to_owned();
+                                        if typed.is_empty() {
+                                            view.put_draft(&row, sent.clone(), cx);
+                                        } else if marked {
+                                            let back = format!("{sent}\n\n{typed}");
+                                            view.put_draft(&row, back, cx);
+                                        }
                                         view.tools.error = Some(message);
                                     }
                                 }
@@ -830,7 +829,12 @@ impl ChatView {
             return;
         };
         let id = session.agent.id.clone();
-        if self.tools.gate.flying(&id, &[Job::Reply, Job::Pick]) || self.tools.gate.held(&id) > 0 {
+        if self
+            .tools
+            .gate
+            .flying(&id, &[Job::Reply, Job::Pick, Job::Stop, Job::Retry])
+            || self.tools.gate.marked(&id)
+        {
             cx.notify();
             return;
         }
@@ -950,15 +954,20 @@ impl ChatView {
                     }
                     self.follow_draft_row(&draft, &row, cx);
                     self.reload_now(cx);
-                    let next = self.tools.resolved(&draft);
-                    self.send_held(&next, cx);
+                    self.send_marked(cx);
                 }
                 Follow::NotStarted(why) => {
                     let Some(sent) = self.tools.starting.remove(&draft) else {
                         continue;
                     };
-                    self.return_to_box(&draft, Some(sent), cx);
-                    self.tools.agy_note.take_if(|(row, _)| *row == draft);
+                    self.tools.gate.unmark(&draft);
+                    let typed = self.tools.drafts.remove(&draft).unwrap_or_default();
+                    let back = if typed.is_empty() {
+                        sent
+                    } else {
+                        format!("{sent}\n\n{typed}")
+                    };
+                    self.put_draft(&draft, back, cx);
                     if self.selected.as_deref() == Some(draft.as_str()) {
                         self.tools.error = Some(why);
                     }

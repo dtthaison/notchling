@@ -79,6 +79,10 @@ impl ChatTool for Antigravity {
         agy_hand_off::words(view.tools.agy_channel())
     }
 
+    fn handles_here(&self, view: &ChatView, _session: &Session, _text: &str) -> bool {
+        self.hand_off(view).is_some()
+    }
+
     fn intercept(
         &self,
         view: &mut ChatView,

@@ -508,7 +508,12 @@ impl ChatView {
                 }
                 Escape::CloseSubagent => this.close_subagent(cx),
                 Escape::Stop => this.stop(cx),
-                Escape::Nothing => {}
+                Escape::Nothing => {
+                    if let Some(row) = this.selected.clone() {
+                        this.tools.gate.unmark(&row);
+                        cx.notify();
+                    }
+                }
             }
         });
         let (accounts, switches) = crate::accounts::window::app_stores(cx);
@@ -631,7 +636,6 @@ impl ChatView {
         })
         .detach();
         cx.on_release(|this, cx| {
-            this.keep_waiting_in_drafts(cx);
             this.file_window_closed(cx);
             this.save_panels_now();
         })

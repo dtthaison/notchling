@@ -9,6 +9,7 @@ pub enum Job {
     Resume,
     Remove,
     Return,
+    NewChat,
     Other,
 }
 
@@ -16,7 +17,7 @@ impl Job {
     pub fn goes_first(self) -> bool {
         matches!(
             self,
-            Job::Reply | Job::Pick | Job::Stop | Job::Retry | Job::Resume | Job::Return
+            Job::Reply | Job::Pick | Job::Stop | Job::Retry | Job::Resume | Job::NewChat
         )
     }
 }
@@ -24,24 +25,14 @@ impl Job {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket(u64);
 
-#[derive(Debug)]
-pub struct SendGate<T> {
+#[derive(Debug, Default)]
+pub struct SendGate {
     issued: u64,
     flying: Vec<(Ticket, String, Job)>,
-    held: Vec<(String, T)>,
+    marked: Vec<String>,
 }
 
-impl<T> Default for SendGate<T> {
-    fn default() -> SendGate<T> {
-        SendGate {
-            issued: 0,
-            flying: Vec::new(),
-            held: Vec::new(),
-        }
-    }
-}
-
-impl<T> SendGate<T> {
+impl SendGate {
     pub fn start(&mut self, row: &str, job: Job) -> Ticket {
         self.issued += 1;
         let ticket = Ticket(self.issued);
@@ -69,43 +60,33 @@ impl<T> SendGate<T> {
             .any(|(_, of, job)| of == row && job.goes_first())
     }
 
-    pub fn hold(&mut self, row: &str, item: T) {
-        self.held.push((row.to_owned(), item));
-    }
-
-    pub fn held(&self, row: &str) -> usize {
-        self.held.iter().filter(|(of, _)| of == row).count()
-    }
-
-    pub fn release(&mut self, row: &str) -> Option<T> {
-        if self.blocked(row) {
-            return None;
+    pub fn mark(&mut self, row: &str) {
+        if !self.marked(row) {
+            self.marked.push(row.to_owned());
         }
-        let at = self.held.iter().position(|(of, _)| of == row)?;
-        Some(self.held.remove(at).1)
+    }
+
+    pub fn unmark(&mut self, row: &str) {
+        self.marked.retain(|of| of != row);
+    }
+
+    pub fn marked(&self, row: &str) -> bool {
+        self.marked.iter().any(|of| of == row)
+    }
+
+    pub fn free(&self) -> Vec<String> {
+        self.marked
+            .iter()
+            .filter(|row| !self.blocked(row))
+            .cloned()
+            .collect()
     }
 
     pub fn rekey(&mut self, from: &str, to: &str) {
         let flying = self.flying.iter_mut().map(|(_, row, _)| row);
-        let held = self.held.iter_mut().map(|(row, _)| row);
-        for row in flying.chain(held).filter(|row| *row == from) {
+        for row in flying.chain(&mut self.marked).filter(|row| *row == from) {
             to.clone_into(row);
         }
-    }
-
-    pub fn waiting_rows(&self) -> Vec<String> {
-        let mut rows: Vec<String> = self.held.iter().map(|(row, _)| row.clone()).collect();
-        rows.sort();
-        rows.dedup();
-        rows
-    }
-
-    pub fn take_held(&mut self, row: &str) -> Vec<T> {
-        let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
-            .into_iter()
-            .partition(|(of, _)| of == row);
-        self.held = kept;
-        taken.into_iter().map(|(_, item)| item).collect()
     }
 }
 
@@ -113,13 +94,9 @@ impl<T> SendGate<T> {
 mod tests {
     use super::*;
 
-    fn gate() -> SendGate<&'static str> {
-        SendGate::default()
-    }
-
     #[test]
     fn a_request_concerns_only_its_own_session_and_job() {
-        let mut gate = gate();
+        let mut gate = SendGate::default();
         gate.start("a", Job::Reply);
         assert!(gate.flying("a", &[Job::Reply]));
         assert!(!gate.flying("a", &[Job::Stop]));
@@ -130,7 +107,7 @@ mod tests {
 
     #[test]
     fn ending_one_request_leaves_the_others_flying() {
-        let mut gate = gate();
+        let mut gate = SendGate::default();
         let reply = gate.start("a", Job::Reply);
         let stop = gate.start("a", Job::Stop);
         gate.end(stop);
@@ -141,101 +118,77 @@ mod tests {
     }
 
     #[test]
-    fn held_messages_leave_in_the_order_typed_one_reply_at_a_time() {
-        let mut gate = gate();
-        let first = gate.start("a", Job::Reply);
-        gate.hold("a", "two");
-        gate.hold("b", "elsewhere");
-        gate.hold("a", "three");
-        assert_eq!(gate.held("a"), 2);
-        assert_eq!(gate.release("a"), None);
-        gate.end(first);
-        assert_eq!(gate.release("a"), Some("two"));
-        let second = gate.start("a", Job::Reply);
-        assert_eq!(gate.release("a"), None);
-        gate.end(second);
-        assert_eq!(gate.release("a"), Some("three"));
-        assert_eq!(gate.release("a"), None);
-        assert_eq!(gate.held("b"), 1);
-    }
-
-    #[test]
-    fn a_message_waits_for_each_request_that_changes_what_it_would_meet() {
+    fn a_marked_session_is_free_after_each_request_that_goes_first() {
         for job in [
             Job::Reply,
             Job::Pick,
             Job::Stop,
             Job::Retry,
             Job::Resume,
-            Job::Return,
+            Job::NewChat,
         ] {
-            let mut gate = gate();
+            let mut gate = SendGate::default();
             let ticket = gate.start("a", job);
-            gate.hold("a", "two");
+            gate.mark("a");
             assert!(gate.blocked("a"), "{job:?}");
-            assert_eq!(gate.release("a"), None, "{job:?}");
+            assert!(gate.free().is_empty(), "{job:?}");
             gate.end(ticket);
-            assert_eq!(gate.release("a"), Some("two"), "{job:?}");
-            assert_eq!(gate.release("a"), None, "{job:?}");
+            assert_eq!(gate.free(), ["a"], "{job:?}");
         }
     }
 
     #[test]
-    fn a_message_does_not_wait_for_other_requests() {
-        for job in [Job::Outbox, Job::Rename, Job::Remove, Job::Other] {
-            let mut gate = gate();
+    fn other_requests_and_other_sessions_hold_nothing() {
+        let mut gate = SendGate::default();
+        for job in [
+            Job::Outbox,
+            Job::Rename,
+            Job::Remove,
+            Job::Return,
+            Job::Other,
+        ] {
             gate.start("a", job);
-            gate.hold("a", "two");
-            assert!(!gate.blocked("a"), "{job:?}");
-            assert_eq!(gate.release("a"), Some("two"), "{job:?}");
         }
-    }
-
-    #[test]
-    fn another_sessions_requests_never_hold_a_message() {
-        let mut gate = gate();
-        for job in [Job::Reply, Job::Pick, Job::Stop] {
-            gate.start("b", job);
-        }
-        gate.hold("a", "two");
+        gate.start("b", Job::Reply);
+        gate.mark("a");
         assert!(!gate.blocked("a"));
-        assert_eq!(gate.release("a"), Some("two"));
+        assert_eq!(gate.free(), ["a"]);
     }
 
     #[test]
-    fn a_message_waits_for_the_last_of_the_requests_ahead_of_it() {
-        let mut gate = gate();
+    fn a_session_is_free_after_the_last_request_ahead_of_it() {
+        let mut gate = SendGate::default();
         let stop = gate.start("a", Job::Stop);
         let pick = gate.start("a", Job::Pick);
-        gate.hold("a", "two");
+        gate.mark("a");
         gate.end(stop);
-        assert_eq!(gate.release("a"), None);
+        assert!(gate.free().is_empty());
         gate.end(pick);
-        assert_eq!(gate.release("a"), Some("two"));
+        assert_eq!(gate.free(), ["a"]);
     }
 
     #[test]
-    fn a_renamed_session_keeps_its_requests_and_held_messages() {
-        let mut gate = gate();
+    fn a_session_is_marked_once() {
+        let mut gate = SendGate::default();
+        gate.mark("a");
+        gate.mark("a");
+        gate.mark("b");
+        assert_eq!(gate.free(), ["a", "b"]);
+        gate.unmark("a");
+        assert!(!gate.marked("a"));
+        assert!(gate.marked("b"));
+    }
+
+    #[test]
+    fn a_renamed_session_keeps_its_requests_and_its_mark() {
+        let mut gate = SendGate::default();
         let first = gate.start("draft", Job::Reply);
-        gate.hold("draft", "two");
+        gate.mark("draft");
         gate.rekey("draft", "real");
         assert!(gate.flying("real", &[Job::Reply]));
-        assert_eq!(gate.held("real"), 1);
-        assert_eq!(gate.held("draft"), 0);
+        assert!(gate.marked("real"));
+        assert!(!gate.marked("draft"));
         gate.end(first);
-        assert_eq!(gate.release("real"), Some("two"));
-    }
-
-    #[test]
-    fn taking_back_a_sessions_messages_keeps_their_order_and_leaves_the_rest() {
-        let mut gate = gate();
-        gate.hold("b", "other");
-        gate.hold("a", "two");
-        gate.hold("a", "three");
-        assert_eq!(gate.waiting_rows(), ["a", "b"]);
-        assert_eq!(gate.take_held("a"), ["two", "three"]);
-        assert_eq!(gate.held("a"), 0);
-        assert_eq!(gate.held("b"), 1);
+        assert_eq!(gate.free(), ["real"]);
     }
 }

@@ -109,7 +109,7 @@ impl ChatTool for Bot {
         };
         view.spawn_send(
             &id,
-            Job::Other,
+            Job::NewChat,
             new_chat_request(&bot_row(&id)),
             |view, result, cx| match result {
                 Ok(_) => view.reload_now(cx),

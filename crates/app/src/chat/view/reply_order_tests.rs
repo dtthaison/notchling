@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -13,8 +13,9 @@ use serde_json::{json, Value};
 use super::super::ChatView;
 use crate::actions::{Actions, Transport};
 use crate::chat::claude_picker::Kind;
-use crate::chat::data::DataRoot;
+use crate::chat::data::{DataRoot, Tool};
 use crate::chat::run_command::RunHow;
+use crate::chat::send_gate::Job;
 use crate::mac::shell::AppActions;
 use crate::session_source::SessionSource;
 
@@ -104,7 +105,7 @@ fn open(cx: &mut TestAppContext) -> Chat {
                         && view.composer_control(cx).enabled
                         && view
                             .selected_session()
-                            .is_some_and(|s| s.tool == crate::chat::data::Tool::Claude)
+                            .is_some_and(|s| s.tool == Tool::Claude)
                 })
                 .collect::<Vec<_>>()
         })
@@ -120,6 +121,7 @@ fn open(cx: &mut TestAppContext) -> Chat {
         failing,
     };
     chat.go(0);
+    chat.window.run_until_parked();
     chat
 }
 
@@ -163,6 +165,14 @@ impl Chat {
         });
     }
 
+    fn type_more(&mut self, text: &str) {
+        self.act(|view, cx| {
+            view.tools
+                .editor
+                .update(cx, |editor, cx| editor.insert(text, cx))
+        });
+    }
+
     fn answer(&mut self, answers: &[Result<&str, &str>]) {
         for answer in answers {
             self.answers
@@ -173,6 +183,25 @@ impl Chat {
                 .unwrap();
         }
         self.pass(500);
+    }
+
+    fn settle(&mut self, outboxes: &[&str]) {
+        for outbox in outboxes {
+            self.answers
+                .send(Ok(json!({"outboxId": outbox, "state": "queued"})))
+                .unwrap();
+        }
+        self.window.run_until_parked();
+    }
+
+    fn asked_the_bot(&self) -> Vec<String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(op, _)| op.clone())
+            .filter(|op| op == "bots.chat.new" || op == "bots.say")
+            .collect()
     }
 
     fn pass(&mut self, ms: u64) {
@@ -204,17 +233,20 @@ impl Chat {
         self.act(|view, cx| view.tools.editor.read(cx).text().to_owned())
     }
 
-    fn waiting(&mut self, row: usize) -> usize {
-        let id = self.rows[row].clone();
-        self.act(|view, _| view.tools.gate.held(&id))
-    }
-
     fn error(&mut self) -> Option<String> {
         self.act(|view, _| view.tools.error.clone())
     }
 
+    fn note(&mut self) -> Option<(String, &'static str)> {
+        self.act(|view, _| view.tools.agy_note.clone())
+    }
+
+    fn row(&self, at: usize) -> String {
+        self.rows[at].clone()
+    }
+
     fn mark_starting(&mut self, first: &str) {
-        let id = self.rows[0].clone();
+        let id = self.row(0);
         self.act(|view, _| view.tools.starting.insert(id, first.to_owned()));
     }
 
@@ -255,89 +287,265 @@ fn a_reply_in_one_session_does_not_block_another(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_second_enter_takes_the_text_and_follows_the_first(cx: &mut TestAppContext) {
+fn enter_during_a_reply_keeps_the_text_and_sends_it_once_after(cx: &mut TestAppContext) {
     let mut chat = open(cx);
     chat.enter("one");
     chat.enter("two");
-    assert_eq!(chat.box_text(), "");
-    chat.enter("three");
+    chat.act(|view, cx| view.send_text(cx));
+    assert_eq!(chat.box_text(), "two");
     chat.answer(&[Ok("o1"), Ok("o2"), Ok("o3")]);
-    assert_eq!(chat.texts(), ["one", "two", "three"]);
+    assert_eq!(chat.texts(), ["one", "two"]);
+    assert_eq!(chat.box_text(), "");
 }
 
 #[gpui::test]
-fn a_waiting_reply_goes_to_its_own_session_after_the_user_moved(cx: &mut TestAppContext) {
-    let mut chat = open(cx);
-    chat.enter("one");
-    chat.enter("two");
-    chat.go(1);
-    chat.answer(&[Ok("o1"), Ok("o2")]);
-    let sent = chat.sent();
-    assert_eq!(sent.len(), 2, "{sent:?}");
-    assert_eq!(sent[0].0, sent[1].0);
-    assert_eq!(sent[1].1, "two");
-    let second = chat.rows[1].clone();
-    chat.act(|view, _| assert_eq!(view.selected.as_deref(), Some(second.as_str())));
-}
-
-#[gpui::test]
-fn a_model_change_goes_before_the_message_typed_after_it(cx: &mut TestAppContext) {
+fn enter_during_a_model_change_sends_after_it(cx: &mut TestAppContext) {
     let mut chat = open(cx);
     chat.act(|view, cx| view.pick_claude(Kind::Model, "opus", cx));
     chat.enter("two");
-    assert_eq!(chat.box_text(), "");
-    assert_eq!(chat.waiting(0), 1);
+    assert_eq!(chat.box_text(), "two");
     chat.answer(&[Ok("o1"), Ok("o2")]);
     let texts = chat.texts();
     assert_eq!(texts.len(), 2, "{texts:?}");
     assert!(texts[0].starts_with("/model"), "{texts:?}");
     assert_eq!(texts[1], "two");
-    assert_eq!(chat.waiting(0), 0);
-}
-
-#[gpui::test]
-fn a_model_cannot_be_picked_past_a_waiting_message(cx: &mut TestAppContext) {
-    let mut chat = open(cx);
-    chat.act(|view, cx| view.stop(cx));
-    chat.enter("two");
-    chat.act(|view, cx| view.pick_claude(Kind::Model, "opus", cx));
-    chat.answer(&[Ok("o1")]);
-    assert_eq!(chat.texts(), ["two"]);
-}
-
-#[gpui::test]
-fn a_message_typed_after_stop_follows_the_stop(cx: &mut TestAppContext) {
-    let mut chat = open(cx);
-    chat.act(|view, cx| view.stop(cx));
-    chat.enter("two");
     assert_eq!(chat.box_text(), "");
-    assert_eq!(chat.waiting(0), 1);
+}
+
+#[gpui::test]
+fn enter_during_a_stop_sends_after_it(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.act(|view, cx| view.stop(cx));
+    chat.enter("two");
+    assert_eq!(chat.box_text(), "two");
     chat.answer(&[Ok("o1")]);
     assert_eq!(chat.ops(), ["session.interrupt", "session.send"]);
-    assert_eq!(chat.waiting(0), 0);
+    assert_eq!(chat.box_text(), "");
 }
 
 #[gpui::test]
-fn a_stop_in_one_session_does_not_hold_another(cx: &mut TestAppContext) {
+fn a_model_cannot_be_picked_past_a_stop(cx: &mut TestAppContext) {
     let mut chat = open(cx);
     chat.act(|view, cx| view.stop(cx));
-    chat.go(1);
-    chat.enter("for the second");
-    assert_eq!(chat.waiting(1), 0);
+    chat.act(|view, cx| view.pick_claude(Kind::Model, "opus", cx));
     chat.answer(&[Ok("o1")]);
-    assert_eq!(chat.texts(), ["for the second"]);
+    assert_eq!(chat.texts(), Vec::<String>::new());
 }
 
 #[gpui::test]
-fn a_failed_stop_lets_the_message_go_and_still_says_why(cx: &mut TestAppContext) {
+fn editing_the_text_after_enter_keeps_it_from_going(cx: &mut TestAppContext) {
     let mut chat = open(cx);
-    chat.failing.lock().unwrap().push("session.interrupt");
+    chat.enter("one");
+    chat.enter("two");
+    chat.type_more("!");
+    chat.answer(&[Ok("o1"), Ok("o2")]);
+    assert_eq!(chat.texts(), ["one"]);
+    assert_eq!(chat.box_text(), "two!");
+}
+
+#[gpui::test]
+fn changing_the_attachments_after_enter_keeps_it_from_going(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.enter("one");
+    chat.enter("two");
+    let row = chat.row(0);
+    chat.act(|view, cx| view.set_attached(&row, &[PathBuf::from("/work/a.png")], cx));
+    chat.answer(&[Ok("o1"), Ok("o2")]);
+    assert_eq!(chat.texts(), ["one"]);
+    assert_eq!(chat.box_text(), "two");
+}
+
+#[gpui::test]
+fn a_failed_reply_goes_in_front_of_the_box_and_nothing_follows(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.enter("one");
+    chat.enter("two");
+    chat.answer(&[Err("The session is stopped.")]);
+    assert_eq!(chat.texts(), ["one"]);
+    assert_eq!(chat.box_text(), "one\n\ntwo");
+}
+
+#[gpui::test]
+fn a_failed_reply_fills_the_box_of_its_own_session(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.enter("one");
+    chat.enter("two");
+    chat.go(1);
+    chat.answer(&[Err("The session is stopped.")]);
+    assert_eq!(chat.box_text(), "");
+    chat.go(0);
+    assert_eq!(chat.box_text(), "one\n\ntwo");
+    assert_eq!(chat.texts(), ["one"]);
+}
+
+#[gpui::test]
+fn a_failed_run_command_leaves_the_text_and_sends_nothing(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.act(|view, cx| view.run_command("ls", RunHow::Send, cx));
+    chat.enter("two");
+    chat.answer(&[Err("The session is stopped.")]);
+    assert_eq!(chat.texts().len(), 1);
+    assert_eq!(chat.box_text(), "two");
+}
+
+#[gpui::test]
+fn a_stop_after_enter_keeps_the_text_from_going(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.enter("one");
+    chat.enter("two");
+    chat.act(|view, cx| view.stop(cx));
+    chat.answer(&[Ok("o1"), Ok("o2")]);
+    assert_eq!(chat.texts(), ["one"]);
+    assert_eq!(chat.box_text(), "two");
+}
+
+#[gpui::test]
+fn a_stop_from_the_session_menu_keeps_the_text_from_going(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.enter("one");
+    chat.enter("two");
+    let row = chat.row(0);
+    chat.act(|view, cx| view.stop_session(&row, cx));
+    chat.answer(&[Ok("o1"), Ok("o2")]);
+    assert_eq!(chat.texts(), ["one"]);
+    assert_eq!(chat.box_text(), "two");
+}
+
+#[gpui::test]
+fn a_second_stop_keeps_the_text_from_going(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
     chat.act(|view, cx| view.stop(cx));
     chat.enter("two");
-    assert_eq!(chat.waiting(0), 1);
+    chat.act(|view, cx| view.stop(cx));
     chat.answer(&[Ok("o1")]);
-    assert_eq!(chat.texts(), ["two"]);
-    assert_eq!(chat.error().as_deref(), Some("That failed."));
+    assert_eq!(chat.texts(), Vec::<String>::new());
+    assert_eq!(chat.box_text(), "two");
+}
+
+#[gpui::test]
+fn another_sessions_marked_text_goes_to_it_with_its_attachments(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.enter("one");
+    let row = chat.row(0);
+    chat.act(|view, cx| view.set_attached(&row, &[PathBuf::from("/work/a.png")], cx));
+    chat.enter("two");
+    chat.go(1);
+    chat.type_more("mine");
+    chat.answer(&[Ok("o1"), Ok("o2")]);
+    let sent = chat.sent();
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[1].0, sent[0].0);
+    assert!(sent[1].1.contains("two"), "{sent:?}");
+    assert!(sent[1].1.contains("/work/a.png"), "{sent:?}");
+    assert_eq!(chat.box_text(), "mine");
+    chat.go(0);
+    assert_eq!(chat.box_text(), "");
+    chat.act(|view, _| assert!(view.attached(&row).is_empty()));
+}
+
+#[gpui::test]
+fn text_the_app_handles_stays_when_another_session_is_open(cx: &mut TestAppContext) {
+    for text in ["/nosuchcommand", "/chrome", "/help"] {
+        let mut chat = open(cx);
+        chat.act(|view, cx| view.stop(cx));
+        chat.enter(text);
+        chat.go(1);
+        chat.answer(&[]);
+        assert_eq!(chat.ops(), ["session.interrupt"], "{text}");
+        assert_eq!(chat.error(), None, "{text}");
+        chat.go(0);
+        assert_eq!(chat.box_text(), text);
+        chat.act(|view, cx| view.stop(cx));
+    }
+}
+
+#[gpui::test]
+fn an_unknown_command_is_asked_about_when_the_session_is_free(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.act(|view, cx| view.stop(cx));
+    chat.enter("/nosuchcommand");
+    chat.answer(&[]);
+    assert_eq!(chat.ops(), ["session.interrupt"]);
+    assert_eq!(chat.box_text(), "/nosuchcommand");
+    chat.act(|view, _| assert!(view.tools.unknown_slash.is_some()));
+}
+
+#[gpui::test]
+fn send_anyway_while_busy_still_sends_when_free(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.enter("/nosuchcommand");
+    chat.act(|view, cx| view.stop(cx));
+    chat.act(|view, cx| view.send_anyway(cx));
+    chat.answer(&[Ok("o1")]);
+    assert_eq!(chat.texts(), ["/nosuchcommand"]);
+}
+
+fn hand_off_to_antigravity(chat: &mut Chat, name: &str) -> PathBuf {
+    let base = std::env::temp_dir().join(format!("nl-handoff-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(base.join("antigravity")).unwrap();
+    std::fs::write(
+        base.join("antigravity/antigravity_state.pbtxt"),
+        "installation_uuid: \"00000000-0000-0000-0000-000000000000\"\n",
+    )
+    .unwrap();
+    let (row, dir) = (chat.row(0), base.join("antigravity-cli"));
+    chat.act(|view, _| {
+        view.root.antigravity_dir = dir;
+        view.tools.agy_channel = "remote".to_owned();
+        view.tools.agy_remote_in = "browser".to_owned();
+        for session in view.sessions.iter_mut().filter(|s| s.agent.id == row) {
+            session.tool = Tool::Antigravity;
+        }
+    });
+    base
+}
+
+#[gpui::test]
+fn a_marked_antigravity_text_is_handed_over_and_not_sent(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    let base = hand_off_to_antigravity(&mut chat, "open");
+    chat.act(|view, cx| view.stop(cx));
+    chat.enter("two");
+    chat.settle(&[]);
+    std::fs::remove_dir_all(base).unwrap();
+    assert_eq!(chat.texts(), Vec::<String>::new());
+    let copied = chat.window.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some("two"));
+}
+
+#[gpui::test]
+fn a_marked_antigravity_text_stays_when_another_session_is_open(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    let base = hand_off_to_antigravity(&mut chat, "other");
+    chat.act(|view, cx| view.stop(cx));
+    chat.enter("two");
+    chat.go(1);
+    chat.settle(&[]);
+    std::fs::remove_dir_all(base).unwrap();
+    assert_eq!(chat.texts(), Vec::<String>::new());
+    assert!(chat.window.read_from_clipboard().is_none());
+    chat.go(0);
+    assert_eq!(chat.box_text(), "two");
+}
+
+#[gpui::test]
+fn a_refusal_at_send_time_keeps_the_text_and_says_why(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.enter("one");
+    chat.enter("two");
+    let row = chat.row(0);
+    chat.act(|view, _| {
+        for session in view.sessions.iter_mut().filter(|s| s.agent.id == row) {
+            session.agent.label = crate::chat::markers::EXITED.to_owned();
+        }
+    });
+    chat.settle(&["o1", "o2"]);
+    assert_eq!(chat.texts(), ["one"]);
+    assert_eq!(chat.box_text(), "two");
+    assert_eq!(
+        chat.note(),
+        Some((row, notchling_locale::chat::session_exited()))
+    );
 }
 
 fn stall(chat: &mut Chat) {
@@ -365,13 +573,13 @@ fn stall(chat: &mut Chat) {
 }
 
 #[gpui::test]
-fn a_message_typed_during_a_retry_follows_the_retried_one(cx: &mut TestAppContext) {
+fn a_message_entered_during_a_retry_follows_the_retried_one(cx: &mut TestAppContext) {
     let mut chat = open(cx);
     stall(&mut chat);
     chat.enter("two");
     chat.answer(&[]);
     assert_eq!(chat.ops(), ["session.interrupt"]);
-    assert_eq!(chat.waiting(0), 1);
+    assert_eq!(chat.box_text(), "two");
     for outbox in ["o1", "o2"] {
         chat.answers.send(Ok(json!({"outboxId": outbox}))).unwrap();
     }
@@ -380,7 +588,7 @@ fn a_message_typed_during_a_retry_follows_the_retried_one(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn a_failed_retry_gives_back_the_prompt_and_what_waited(cx: &mut TestAppContext) {
+fn a_failed_retry_puts_the_prompt_in_front_of_a_marked_text(cx: &mut TestAppContext) {
     let mut chat = open(cx);
     stall(&mut chat);
     chat.enter("two");
@@ -389,94 +597,95 @@ fn a_failed_retry_gives_back_the_prompt_and_what_waited(cx: &mut TestAppContext)
     chat.pass(1500);
     assert_eq!(chat.texts(), ["stalled"]);
     assert_eq!(chat.box_text(), "stalled\n\ntwo");
-    assert_eq!(chat.waiting(0), 0);
 }
 
 #[gpui::test]
-fn a_failed_reply_gives_everything_back_in_the_order_typed(cx: &mut TestAppContext) {
+fn a_failed_stop_lets_the_message_go_and_still_says_why(cx: &mut TestAppContext) {
     let mut chat = open(cx);
-    chat.enter("one");
+    chat.failing.lock().unwrap().push("session.interrupt");
+    chat.act(|view, cx| view.stop(cx));
     chat.enter("two");
-    chat.enter("three");
-    chat.act(|view, cx| {
-        view.tools
-            .editor
-            .update(cx, |editor, cx| editor.insert("new", cx))
-    });
-    chat.answer(&[Err("The session is stopped.")]);
-    assert_eq!(chat.texts(), ["one"]);
-    assert_eq!(chat.box_text(), "one\n\ntwo\n\nthree\n\nnew");
-    assert_eq!(chat.waiting(0), 0);
-}
-
-#[gpui::test]
-fn a_failed_reply_fills_the_box_of_its_own_session(cx: &mut TestAppContext) {
-    let mut chat = open(cx);
-    chat.enter("one");
-    chat.enter("two");
-    chat.go(1);
-    chat.answer(&[Err("The session is stopped.")]);
-    assert_eq!(chat.box_text(), "");
-    chat.go(0);
-    assert_eq!(chat.box_text(), "one\n\ntwo");
-    assert_eq!(chat.waiting(0), 0);
-    assert_eq!(chat.texts(), ["one"]);
-}
-
-#[gpui::test]
-fn a_failed_run_command_gives_back_only_what_was_typed(cx: &mut TestAppContext) {
-    let mut chat = open(cx);
-    chat.act(|view, cx| view.run_command("ls", RunHow::Send, cx));
-    chat.enter("two");
-    chat.answer(&[Err("The session is stopped.")]);
-    assert_eq!(chat.texts().len(), 1);
-    assert_eq!(chat.box_text(), "two");
-    assert_eq!(chat.waiting(0), 0);
-}
-
-#[gpui::test]
-fn a_session_that_never_started_gives_back_what_waited(cx: &mut TestAppContext) {
-    let mut chat = open(cx);
-    chat.enter("first");
-    chat.enter("two");
-    chat.mark_starting("first");
     chat.answer(&[Ok("o1")]);
-    assert_eq!(chat.waiting(0), 1);
-    let row = chat.rows[0].clone();
+    assert_eq!(chat.texts(), ["two"]);
+    assert_eq!(chat.error().as_deref(), Some("That failed."));
+}
+
+#[gpui::test]
+fn a_session_that_never_started_keeps_the_text_and_sends_nothing(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    chat.mark_starting("first");
+    chat.enter("two");
+    assert_eq!(chat.box_text(), "two");
+    let row = chat.row(0);
     chat.act(|view, cx| {
         view.tools.live.unstarted.insert(row, "No.".to_owned());
         view.follow_starting_drafts(cx);
     });
+    chat.answer(&[]);
     assert_eq!(chat.box_text(), "first\n\ntwo");
-    assert_eq!(chat.waiting(0), 0);
+    assert_eq!(chat.sent(), Vec::new());
 }
 
 #[gpui::test]
-fn a_waiting_reply_still_goes_after_chat_is_closed(cx: &mut TestAppContext) {
+fn enter_while_a_session_is_removed_keeps_the_text_and_says_why(cx: &mut TestAppContext) {
     let mut chat = open(cx);
-    chat.enter("one");
+    let row = chat.row(0);
+    let removing = chat.act(|view, _| view.tools.gate.start(&row, Job::Remove));
     chat.enter("two");
-    let (_, texts) = chat.close();
-    assert_eq!(texts, ["one", "two"]);
+    assert_eq!(chat.box_text(), "two");
+    assert_eq!(
+        chat.note(),
+        Some((row, notchling_locale::chat::session_action_busy()))
+    );
+    chat.act(|view, _| view.tools.gate.end(removing));
+    chat.answer(&[]);
+    assert_eq!(chat.sent(), Vec::new());
+    chat.act(|view, cx| view.send_text(cx));
+    chat.answer(&[Ok("o1")]);
+    assert_eq!(chat.texts(), ["two"]);
+    assert_eq!(chat.note(), None);
 }
 
 #[gpui::test]
-fn a_message_waiting_behind_a_stop_still_goes_after_chat_is_closed(cx: &mut TestAppContext) {
+fn a_marked_text_stays_when_the_session_is_being_removed(cx: &mut TestAppContext) {
     let mut chat = open(cx);
+    let row = chat.row(0);
     chat.act(|view, cx| view.stop(cx));
     chat.enter("two");
-    assert_eq!(chat.waiting(0), 1);
-    let (_, texts) = chat.close();
-    assert_eq!(texts, ["two"]);
+    chat.act(|view, _| view.tools.gate.start(&row, Job::Remove));
+    chat.settle(&[]);
+    assert_eq!(chat.sent(), Vec::new());
+    assert_eq!(chat.box_text(), "two");
+    assert_eq!(
+        chat.note(),
+        Some((row, notchling_locale::chat::session_action_busy()))
+    );
 }
 
 #[gpui::test]
-fn closing_chat_keeps_a_message_waiting_for_a_start_in_its_draft(cx: &mut TestAppContext) {
+fn a_bots_new_chat_goes_before_the_message(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    let row = "bot:personal/helper/0".to_owned();
+    chat.act(|view, cx| {
+        let mut session = view.selected_session().unwrap().clone();
+        session.agent.id = row.clone();
+        session.agent.at_prompt = true;
+        view.sessions.insert(0, session.clone());
+        view.selected = Some(row.clone());
+        crate::chat::view::tool::adapter(&session).pick(view, "bot-conversation", "new-chat", cx);
+    });
+    chat.enter("two");
+    assert_eq!(chat.box_text(), "two");
+    chat.settle(&[]);
+    assert_eq!(chat.asked_the_bot(), ["bots.chat.new", "bots.say"]);
+}
+
+#[gpui::test]
+fn closing_chat_keeps_a_marked_text_in_its_draft_and_sends_nothing(cx: &mut TestAppContext) {
     let mut chat = open(cx);
     chat.enter("one");
     chat.enter("two");
-    chat.mark_starting("one");
-    let row = chat.rows[0].clone();
+    let row = chat.row(0);
     let (mut window, texts) = chat.close();
     assert_eq!(texts, ["one"]);
     let view = new_view(&mut window);
@@ -490,25 +699,16 @@ fn closing_chat_keeps_a_message_waiting_for_a_start_in_its_draft(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn stop_works_while_a_reply_is_on_its_way(cx: &mut TestAppContext) {
+fn stop_goes_out_while_a_reply_is_unanswered(cx: &mut TestAppContext) {
     let mut chat = open(cx);
     chat.enter("one");
     chat.act(|view, cx| view.stop(cx));
+    let row = chat.row(0);
+    chat.act(|view, _| {
+        assert!(view.tools.gate.flying(&row, &[Job::Reply]));
+        assert!(view.tools.gate.flying(&row, &[Job::Stop]));
+    });
     chat.answer(&[Ok("o1")]);
     let ops = chat.ops();
     assert!(ops.iter().any(|op| op == "session.interrupt"), "{ops:?}");
-}
-
-#[gpui::test]
-fn enter_on_a_starting_session_keeps_the_text_and_says_why(cx: &mut TestAppContext) {
-    let mut chat = open(cx);
-    chat.mark_starting("first");
-    chat.enter("second");
-    assert_eq!(chat.box_text(), "second");
-    assert_eq!(chat.sent(), Vec::new());
-    let row = chat.rows[0].clone();
-    assert_eq!(
-        chat.act(|view, _| view.tools.agy_note.clone()),
-        Some((row, notchling_locale::chat::reply_session_starting()))
-    );
 }

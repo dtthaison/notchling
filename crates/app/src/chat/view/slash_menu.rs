@@ -52,24 +52,28 @@ impl ChatView {
             self.tools.unknown_slash = None;
             return false;
         }
-        let local = crate::chat::slash_menu::checks_here(
-            session.agent.node.is_some(),
-            session.agent.config_dir.as_deref(),
-        );
-        if !local {
-            return false;
-        }
-        let Some(word) = crate::chat::slash_menu::unknown_for(
-            session.tool.contract(),
-            &self.root.home,
-            &session.agent.cwd,
-            text,
-        ) else {
+        let Some(word) = self.unknown_slash_word(session, text) else {
             return false;
         };
         self.tools.unknown_slash = Some((session.agent.id.clone(), word, false));
         cx.notify();
         true
+    }
+
+    pub(super) fn unknown_slash_word(&self, session: &Session, text: &str) -> Option<String> {
+        let local = crate::chat::slash_menu::checks_here(
+            session.agent.node.is_some(),
+            session.agent.config_dir.as_deref(),
+        );
+        if !local {
+            return None;
+        }
+        crate::chat::slash_menu::unknown_for(
+            session.tool.contract(),
+            &self.root.home,
+            &session.agent.cwd,
+            text,
+        )
     }
 
     pub(super) fn send_as_text(&mut self, cx: &mut Context<Self>) {

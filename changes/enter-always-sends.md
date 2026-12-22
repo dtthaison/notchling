@@ -1,4 +1,4 @@
 ---
 kind: fix
 ---
-Enter in Chat's reply box no longer does nothing while another request is on its way. A request in one session never holds up another. A message typed while an earlier one is being sent, or right after a model change or Stop, waits and goes next. If a reply fails, it and the messages waiting behind it go back to the box. Stop works while a reply is being sent.
+Enter in Chat's reply box no longer does nothing while a session is busy or starting: the text stays in the box and is sent by itself when that ends, unless you change it or press Stop. A request in one session never holds up another, and Stop works while a reply is being sent.

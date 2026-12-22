@@ -94,9 +94,9 @@ fn status(
         (sentence(&state.text()), ink)
     } else if let Some(error) = &view.tools.error {
         let mut said = sentence(&error_text(error, view.prompt.is_shown()));
-        if let Some(n) = held_replies(view) {
+        if marked_here(view) {
             said.push(' ');
-            said.push_str(&sentence(&t::chat::reply_held(n)));
+            said.push_str(&sentence(t::chat::reply_held()));
         }
         (said, Ink::Needs)
     } else if let Some(note) = view
@@ -111,8 +111,8 @@ fn status(
         (note, Ink::TextMuted)
     } else if let Some(note) = view.offline_note() {
         (note, Ink::TextMuted)
-    } else if let Some(n) = held_replies(view) {
-        (sentence(&t::chat::reply_held(n)), Ink::TextMuted)
+    } else if marked_here(view) {
+        (sentence(t::chat::reply_held()), Ink::TextMuted)
     } else if view.sending_here() && control.enabled {
         return None;
     } else if view.shown_suggestion(control.enabled).is_some() {
@@ -135,11 +135,10 @@ fn status(
     )
 }
 
-fn held_replies(view: &ChatView) -> Option<usize> {
+fn marked_here(view: &ChatView) -> bool {
     view.selected
         .as_deref()
-        .map(|row| view.tools.gate.held(row))
-        .filter(|n| *n > 0)
+        .is_some_and(|row| view.tools.gate.marked(row))
 }
 
 fn editing_row(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {

@@ -109,7 +109,7 @@ pub(super) trait ChatTool: Sync {
         false
     }
 
-    fn handles_here(&self, _session: &Session, _text: &str) -> bool {
+    fn handles_here(&self, _view: &ChatView, _session: &Session, _text: &str) -> bool {
         false
     }
 

@@ -55,7 +55,7 @@ impl ChatTools {
         self.outgoing.remove(id);
         self.queued.remove(id);
         self.starting.remove(id);
-        self.gate.take_held(id);
+        self.gate.unmark(id);
         self.model_hints.remove(id);
         self.effort_hints.remove(id);
         if self.stopping.as_ref().is_some_and(|(row, _)| row == id) {
@@ -87,15 +87,11 @@ impl ChatView {
         ];
         for (from, to) in keys {
             if let Some(text) = self.tools.drafts.remove(&from) {
-                self.save_draft(&from, "");
+                self.save_draft(&from, "", cx);
                 self.put_draft(&to, text, cx);
             }
         }
-        let was_starting = self.tools.starting.contains_key(draft);
         self.tools.rekey(draft, real);
-        if was_starting {
-            self.send_held(real, cx);
-        }
     }
 
     pub(super) fn forget_draft(&mut self, draft: &str, cx: &mut Context<Self>) {
@@ -103,7 +99,7 @@ impl ChatView {
         for id in [draft.to_owned(), held] {
             for key in [id.clone(), crate::chat::drops::attachments_key(&id)] {
                 if self.tools.drafts.remove(&key).is_some() {
-                    self.save_draft(&key, "");
+                    self.save_draft(&key, "", cx);
                 }
             }
             self.tools.forget(&id);

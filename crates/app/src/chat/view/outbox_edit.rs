@@ -184,7 +184,6 @@ impl ChatView {
             .tools
             .gate
             .flying(&session.id, &[Job::Outbox, Job::Reply])
-            || self.tools.gate.held(&session.id) > 0
         {
             return;
         }
