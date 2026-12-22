@@ -90,7 +90,7 @@ fn a_soak_that_kept_growing_fails_even_within_budgets() {
 #[test]
 fn results_and_budgets_can_be_given_in_the_call() {
     let dir = Dir::new("given");
-    let limits = "[budgets]\ncold_start_ms = 10\napp_memory_start_mb = 1\napp_memory_day_mb = 1\nidle_cpu_chat_percent = 1\ndaemon_memory_mb = 1\nchat_scroll_frame_ms = 1\napp_binary_mb = 1\ndaemon_binary_mb = 1\n";
+    let limits = "[budgets]\ncold_start_ms = 10\napp_memory_start_mb = 1\napp_memory_day_mb = 1\nidle_cpu_chat_percent = 1\ndaemon_memory_mb = 1\nchat_scroll_frame_minstructions = 1\napp_binary_mb = 1\ndaemon_binary_mb = 1\n";
     let report = check(
         &dir.0,
         0,

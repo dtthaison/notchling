@@ -218,7 +218,7 @@ fn the_built_in_budgets_are_the_agreed_numbers() {
         ("app_memory_day_mb", 400.0),
         ("idle_cpu_chat_percent", 2.0),
         ("daemon_memory_mb", 150.0),
-        ("chat_scroll_frame_ms", 8.0),
+        ("chat_scroll_frame_minstructions", 24.0),
         ("app_binary_mb", 30.0),
         ("daemon_binary_mb", 40.0),
     ];
@@ -320,7 +320,7 @@ fn check_lists_over_ok_and_skipped() {
     assert_eq!(find(&check, "ok", "idle_cpu_chat_percent")["measured"], 0.8);
     assert_eq!(find(&check, "skipped", "cold_start_ms")["why"], "bench");
     assert_eq!(
-        find(&check, "skipped", "chat_scroll_frame_ms")["why"],
+        find(&check, "skipped", "chat_scroll_frame_minstructions")["why"],
         "bench"
     );
     let tight = budgets::evaluate(&report, &limits(0.5));

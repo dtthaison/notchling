@@ -30,7 +30,7 @@ class PerfTests(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertEqual(budgets, {
             "cold_start_ms": 300, "app_memory_start_mb": 150, "app_memory_day_mb": 400,
-            "idle_cpu_chat_percent": 2, "daemon_memory_mb": 150, "chat_scroll_frame_ms": 8,
+            "idle_cpu_chat_percent": 2, "daemon_memory_mb": 150, "chat_scroll_frame_minstructions": 24,
             "app_binary_mb": 30, "daemon_binary_mb": 40,
         })
 

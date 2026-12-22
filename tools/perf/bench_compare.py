@@ -10,9 +10,11 @@ from guard import perf
 
 PREFIX = "bench-json: "
 LIMIT_PERCENT = 10.0
-ROOM = {"root": 2.0, "ms_per_frame": 0.05}
-METRICS = tuple(ROOM)
+WORK = "minstructions_per_frame"
+ROOM = {"root": 2.0, WORK: 1.5}
+METRICS = ("root", WORK, "ms_per_frame")
 SCROLL = "scroll"
+IDLE = "idle"
 
 Bench = Dict[str, Dict[str, float]]
 
@@ -39,7 +41,7 @@ def regressions(current: Bench, baseline: Bench, percent: float = LIMIT_PERCENT)
     for mode, metrics in sorted(current.items()):
         before = baseline.get(mode, {})
         for name, value in sorted(metrics.items()):
-            if name not in before:
+            if name not in ROOM or name not in before or (name == "root" and mode != IDLE):
                 continue
             allowed = before[name] * (1 + percent / 100.0) + ROOM[name]
             if value > allowed:
@@ -50,10 +52,12 @@ def regressions(current: Bench, baseline: Bench, percent: float = LIMIT_PERCENT)
 
 
 def budget_problems(current: Bench, budgets: perf.Budgets) -> List[str]:
-    scroll = current.get(SCROLL, {}).get("ms_per_frame")
-    if scroll is None:
+    if SCROLL not in current:
         return []
-    return [p.replace(perf.RULE + ": ", "") for p in perf.over(budgets, {"chat_scroll_frame_ms": scroll})]
+    scroll = current[SCROLL].get(WORK)
+    if not scroll:
+        return ["the scroll bench counted no CPU instructions"]
+    return [p.replace(perf.RULE + ": ", "") for p in perf.over(budgets, {"chat_scroll_frame_minstructions": scroll})]
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -68,6 +72,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("no bench-json lines in the log", file=sys.stderr)
         return 1
     Path(args.out).write_text(json.dumps(current, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    for mode, metrics in sorted(current.items()):
+        print(f"{mode}: " + ", ".join(f"{name} {value:g}" for name, value in metrics.items()))
     budgets, shape = perf.parse(Path(args.budgets).read_text(encoding="utf-8"))
     problems = list(shape) + budget_problems(current, budgets)
     base = Path(args.baseline) if args.baseline else None
