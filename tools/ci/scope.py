@@ -46,7 +46,7 @@ OWNERS = {
 
 READERS = {
     "crates/app/fixtures/": ["notchling-engine"],
-    "crates/engine/src/settings/keys.rs": ["notchling-events"],
+    "crates/engine/src/settings/keys/": ["notchling-events"],
 }
 
 
