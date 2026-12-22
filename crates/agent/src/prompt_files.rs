@@ -2,6 +2,7 @@ use crate::pictures::{read_regular, Format, Picture, NO_IMAGES};
 use crate::secrets::Masker;
 use crate::tools::read::PAGE_BYTES;
 use crate::transcript::Block;
+use notchling_engine::transcript::message::image_spans;
 use regex::Regex;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -71,6 +72,52 @@ fn resolve(cwd: &Path, private: &[PathBuf], mention: &str) -> Result<PathBuf, St
     Ok(path)
 }
 
+fn chat_attachments(prompt: &str) -> Vec<PathBuf> {
+    let tail = prompt.trim_end().rsplit("\n\n").next().unwrap_or("").trim();
+    if !tail.starts_with('/') && !tail.starts_with("'/") {
+        return Vec::new();
+    }
+    let mut out: Vec<PathBuf> = Vec::new();
+    for (_, path) in image_spans(tail) {
+        if !out.contains(&path) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn dropped(root: &Path, path: &Path) -> bool {
+    let Ok(rest) = path.strip_prefix(root.join("drops")) else {
+        return false;
+    };
+    let parts: Vec<_> = rest.iter().map(|part| part.to_string_lossy()).collect();
+    matches!(&parts[..], [stamp, _] if stamp.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn attached(private: &[PathBuf], given: &Path) -> Result<PathBuf, String> {
+    let shown = plain_name(given);
+    let blocked = || format!("Access to {shown} is denied.");
+    let path = given
+        .canonicalize()
+        .map_err(|e| format!("Couldn't read {shown}: {e}."))?;
+    let hidden = private
+        .iter()
+        .any(|root| path.starts_with(root) && !dropped(root, &path));
+    if protected(given) || protected(&path) || hidden {
+        return Err(blocked());
+    }
+    Ok(path)
+}
+
+fn plain_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .collect()
+}
+
 #[derive(Default)]
 pub(crate) struct PromptFiles {
     pub(crate) blocks: Vec<Block>,
@@ -137,7 +184,41 @@ impl PromptFiles {
                 Err(e) => files.refuse(mention, &e, masker),
             }
         }
+        for given in chat_attachments(prompt).iter().take(MAX_FILES) {
+            files.attach(given, private, image_dir, images, masker);
+        }
         files
+    }
+
+    fn attach(
+        &mut self,
+        given: &Path,
+        private: &[PathBuf],
+        image_dir: Option<&Path>,
+        images: bool,
+        masker: &Masker,
+    ) {
+        let name = plain_name(given);
+        let picture = attached(private, given).and_then(|path| {
+            let format = Format::of(&path).ok_or("It isn't a PNG, JPEG, GIF or WebP picture.")?;
+            if images {
+                Picture::read(&path, format)
+            } else {
+                Err(format!("{NO_IMAGES} Tell the user."))
+            }
+        });
+        match picture {
+            Ok(picture) => {
+                if let Some(block) = image_dir.and_then(|dir| picture.save(dir).ok()) {
+                    self.blocks.push(block);
+                }
+                self.images.push(picture);
+                self.note(&masker.mask(&format!(
+                    "[The picture {name} is attached to this message, so look at it here. Commands may not be able to open its file. If you need the file itself, ask the user to copy it into the project folder.]"
+                )));
+            }
+            Err(e) => self.refuse(&name, &e, masker),
+        }
     }
 
     fn refuse(&mut self, path: &str, reason: &str, masker: &Masker) {

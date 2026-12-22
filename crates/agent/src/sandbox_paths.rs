@@ -38,7 +38,8 @@ const SHELL_RC: &[&str] = &[
     ".config/fish/conf.d",
 ];
 
-pub(crate) const DENIED_PATH: &str = "This path is on the agent's deny list.";
+pub(crate) const DENIED_PATH: &str =
+    "This path is on the agent's deny list. Don't look for another way to reach it: tell the user.";
 
 #[derive(Default)]
 pub(crate) struct FilePolicy {
