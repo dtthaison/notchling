@@ -1,4 +1,13 @@
 log_choice! {
+    pub enum SayGrantThen {
+        Made = "made",
+        Used = "used",
+        Ended = "ended",
+        Expired = "expired",
+    }
+}
+
+log_choice! {
     pub enum Answerer {
         Mac = "mac",
         Phone = "phone",

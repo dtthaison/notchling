@@ -1,12 +1,12 @@
 use super::choices::{
     AgentResult, AgentTool, Answerer, AskMode, AskThen, AskerKind, ConsentAction, ConsentAnswerOn,
-    ConsentKind, ConsentThen, DoneOrFailed, FailWhy, SwitchName, ToolName,
+    ConsentKind, ConsentThen, DoneOrFailed, FailWhy, SayGrantThen, SwitchName, ToolName,
 };
 use super::settings::SettingKey;
 use crate::field::{Count, ErrorCode, Hex, Millis, Op, Tokens, Tool, Version};
 use crate::field_ref::{
-    Account, Agent, Consent, Device, Folder, Job, Lane, Machine, Model, Organization, Page, Ref,
-    Secret, Session,
+    Account, Agent, Consent, Device, Folder, Grant, Job, Lane, Machine, Model, Organization, Page,
+    Ref, Secret, Session,
 };
 use crate::spec::{AgentsRead, Durability, Group, Level, Lock, Proc};
 
@@ -461,6 +461,27 @@ kinds! {
             parts_allowed: Count,
             waited: Millis,
             noted: Option<bool>,
+        }
+    }
+    AgentSayGrant = "agent.say_grant", kv 1 {
+        title: "Messages Allowed for a While",
+        records: "A yes that lets one session message another for a while: made, used, ended or expired. The message is never recorded.",
+        why: "Shows which messages went without their own card, and under which yes.",
+        default: On,
+        lock: Lock::Always("Requests for the user's yes are part of the audit trail."),
+        sinks: AUDIT | ACTIVITY,
+        durability: Durability::CommitFromAgent,
+        level: Level::Info,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::Own,
+        keep_days: 0,
+        fields {
+            grant: Ref<Grant>,
+            then: SayGrantThen,
+            session: Option<Ref<Session>>,
+            target: Option<Ref<Session>>,
+            tool: AgentTool,
+            organization: Option<Ref<Organization>>,
         }
     }
     AgentNamed = "agent.named", kv 1 {

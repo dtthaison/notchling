@@ -123,7 +123,7 @@ pub struct ConsentOps {
     pub(crate) store: Arc<ConsentStore>,
     room: Arc<dyn Room>,
     pub(crate) inbox: Option<Arc<InboxOps>>,
-    events: Option<Events>,
+    pub(crate) events: Option<Events>,
     #[cfg(test)]
     identify: OnceLock<Identify>,
     handlers: Mutex<HashMap<&'static str, Arc<dyn Handler>>>,
@@ -790,7 +790,7 @@ impl ConsentOps {
     fn answer(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         Self::app_only(caller)?;
         let usage =
-            "consent.answer takes {consentId, decision: \"allow\" | \"deny\", parts?, note?}";
+            "consent.answer takes {consentId, decision: \"allow\" | \"deny\", for?: \"8h\" | \"7d\", parts?, note?}";
         let id = args
             .get("consentId")
             .and_then(Value::as_str)
@@ -808,7 +808,15 @@ impl ConsentOps {
             ),
             Some(_) => return Err(ApiError::bad_request(usage)),
         };
-        self.decide_noted(id, allow, (args.get("parts"), note.as_deref()), "mac", None)
+        let grant = self.grant_asked(id, allow, args.get("for"))?;
+        let answered =
+            self.decide_noted(id, allow, (args.get("parts"), note.as_deref()), "mac", None)?;
+        if let Some(grant) = grant.filter(|_| {
+            answered["answered"] == json!(true) && answered["state"] != json!("withdrawn")
+        }) {
+            self.make_say_grant(grant)?;
+        }
+        Ok(answered)
     }
 
     fn opened(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -857,6 +865,7 @@ impl ConsentOps {
 
     pub fn tick(&self) {
         self.sweep_live();
+        self.expire_say_grants();
         if let Ok(due) = self.store.expire_due(self.now()) {
             for row in &due {
                 self.closed(row, ConsentThen::Expired);

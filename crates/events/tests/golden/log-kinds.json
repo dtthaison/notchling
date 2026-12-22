@@ -231,6 +231,14 @@
     {"name":"waited","type":"millis","optional":false,"list":false,"choices":[]},
     {"name":"noted","type":"flag","optional":true,"list":false,"choices":[]}
   ]},
+  {"name":"agent.say_grant","kv":1,"group":"agents","lock":"always","sinks":["audit","activity"],"default":"on","durability":"commit_from_agent","emitters":["daemon"],"retired":false,"fields":[
+    {"name":"grant","type":"ref:grant","optional":false,"list":false,"choices":[]},
+    {"name":"then","type":"choice","optional":false,"list":false,"choices":["made","used","ended","expired","other"]},
+    {"name":"session","type":"ref:session","optional":true,"list":false,"choices":[]},
+    {"name":"target","type":"ref:session","optional":true,"list":false,"choices":[]},
+    {"name":"tool","type":"choice","optional":false,"list":false,"choices":["claude","codex","antigravity","notchling","shell","unknown","other"]},
+    {"name":"organization","type":"ref:organization","optional":true,"list":false,"choices":[]}
+  ]},
   {"name":"agent.named","kv":1,"group":"agents","lock":"always","sinks":["audit","activity"],"default":"on","durability":"commit_from_agent","emitters":["daemon"],"retired":false,"fields":[
     {"name":"asker","type":"choice","optional":false,"list":false,"choices":["main","subagent","codex","antigravity","unknown","other"]},
     {"name":"agent","type":"ref:agent","optional":true,"list":false,"choices":[]}

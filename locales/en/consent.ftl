@@ -7,6 +7,12 @@ consent-allow = Allow
 # Shown in the Chat screen.
 consent-deny = Deny
 
+# Button on the Mac's card for one session's message to another: allow this one and every message from the same session to the same session for the next 8 hours.
+consent-allow-for-eight-hours = Allow for 8 Hours
+
+# Button on the Mac's card for one session's message to another: the same as Allow for 8 Hours, for the next 7 days.
+consent-allow-for-seven-days = Allow for 7 Days
+
 # Item in a Blocking row's submenu in the menu bar menu: send the agent a note instead of allowing or denying.
 consent-tray-change = Change…
 

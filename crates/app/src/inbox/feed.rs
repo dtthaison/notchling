@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 
 use super::consent_card::{AccountApply, ClusterApply};
 use super::model::{
-    answer_args, cluster_apply_args, consent_answer_args, consent_deny_with_args, consent_of,
-    seen_args, switch_apply, InboxModel,
+    answer_args, cluster_apply_args, consent_allow_for_args, consent_answer_args,
+    consent_deny_with_args, consent_of, seen_args, switch_apply, InboxModel,
 };
 use super::triage::{blocking_for, Strip};
 use crate::actions::{Socket, Transport};
@@ -205,6 +205,11 @@ impl InboxFeed {
 
     pub fn consent_answer(&self, id: &str, allow: bool) -> Result<bool, String> {
         let reply = self.call(ops::CONSENT_ANSWER, consent_answer_args(id, allow))?;
+        Ok(reply.get("answered").and_then(Value::as_bool) == Some(true))
+    }
+
+    pub fn consent_allow_for(&self, id: &str, window: &str) -> Result<bool, String> {
+        let reply = self.call(ops::CONSENT_ANSWER, consent_allow_for_args(id, window))?;
         Ok(reply.get("answered").and_then(Value::as_bool) == Some(true))
     }
 

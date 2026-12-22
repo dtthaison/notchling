@@ -8,7 +8,7 @@ use std::time::Duration;
 const CALL_WAIT: Duration = Duration::from_secs(15);
 const POLL_MS: u64 = 25_000;
 
-pub const USAGE: &str = "Usage: notchling session new <folder> [--tool claude|agent|notchling] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reply <id> <text> [--steer] [--as-text] [--as-command] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session unsay <id> <outbox> [--json] [--socket <path>]\n       notchling session rename <id> <name> [--json] [--socket <path>]\n       notchling session stop <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session interrupt <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session remove <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session resume <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session answer <id> --answers <json> [--question <json>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session command <id> <command> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session dialog <id> --pick <1-9>|--dismiss [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session chrome <id> on|off [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session options <id> (<option> <value> | --model <name> | --mode <mode> | --effort <level>) [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reload <id|self> [--after-turn] [--json]";
+pub const USAGE: &str = "Usage: notchling session new <folder> [--tool claude|agent|notchling] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reply <id> <text> [--steer] [--as-text] [--as-command] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session unsay <id> <outbox> [--json] [--socket <path>]\n       notchling session rename <id> <name> [--json] [--socket <path>]\n       notchling session stop <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session interrupt <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session remove <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session resume <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session answer <id> --answers <json> [--question <json>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session command <id> <command> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session dialog <id> --pick <1-9>|--dismiss [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session chrome <id> on|off [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session options <id> (<option> <value> | --model <name> | --mode <mode> | --effort <level>) [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reload <id|self> [--after-turn] [--json]\n       notchling session grants [end <id>] [--json] [--socket <path>]";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {
@@ -424,6 +424,9 @@ pub fn done_line(verb: Verb, free: bool, session: &str) -> String {
 
 pub fn run(raw: &[String]) -> i32 {
     let json = contract::wants_json(raw);
+    if raw.first().map(String::as_str) == Some("grants") {
+        return grants(&raw[1..], json);
+    }
     let args = match parse(raw) {
         Ok(a) => a,
         Err(message) if message == USAGE && raw.iter().any(|a| a == "--help" || a == "-h") => {
@@ -509,6 +512,73 @@ pub fn run(raw: &[String]) -> i32 {
         println!("{}", done_line(args.verb, false, session));
     }
     contract::OK
+}
+
+fn grants(rest: &[String], json: bool) -> i32 {
+    let (mut words, mut socket) = (Vec::new(), None);
+    let mut rest = rest.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--json" => {}
+            "--socket" => match rest.next() {
+                Some(path) => socket = Some(PathBuf::from(path)),
+                None => return Failure::usage(USAGE.to_string()).report(json),
+            },
+            word => words.push(word),
+        }
+    }
+    let (op, body) = match words.as_slice() {
+        [] => (ops::SESSION_GRANTS, json!({})),
+        ["end", id] => (ops::SESSION_GRANTS_END, json!({"id": id})),
+        _ => return Failure::usage(USAGE.to_string()).report(json),
+    };
+    let mut client = match contract::connect(socket.as_deref()) {
+        Ok(c) => c,
+        Err(failure) => return failure.report(json),
+    };
+    client.set_timeout(CALL_WAIT);
+    match contract::call(&mut client, op, body) {
+        Ok(reply) if json => println!("{}", contract::pretty(&reply)),
+        Ok(reply) if op == ops::SESSION_GRANTS => println!("{}", grant_lines(&reply)),
+        Ok(reply) => println!("Ended {}", reply["id"].as_str().unwrap_or_default()),
+        Err(failure) => return failure.report(json),
+    }
+    contract::OK
+}
+
+fn left(ms: i64) -> String {
+    let minutes = ms.max(0) / 60_000;
+    let (days, hours, minutes) = (minutes / 1_440, minutes / 60 % 24, minutes % 60);
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else {
+        format!("{hours}h {minutes}m")
+    }
+}
+
+fn grant_lines(reply: &Value) -> String {
+    let rows: Vec<String> = reply["grants"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|g| {
+            let text = |key: &str| g[key].as_str().unwrap_or_default();
+            format!(
+                "{}  {} {} -> {} ({})  ends in {}",
+                text("id"),
+                text("tool"),
+                text("from"),
+                text("to"),
+                text("toName"),
+                left(g["untilMs"].as_i64().unwrap_or_default() - crate::acting_ops::now_ms()),
+            )
+        })
+        .collect();
+    if rows.is_empty() {
+        "No grants.".to_string()
+    } else {
+        rows.join("\n")
+    }
 }
 
 #[cfg(test)]

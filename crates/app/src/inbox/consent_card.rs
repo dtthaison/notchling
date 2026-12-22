@@ -77,6 +77,7 @@ pub struct ConsentCard {
     pub owner_only: Option<bool>,
     pub asked_again: Option<String>,
     pub labels: Labels,
+    pub windows: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +99,25 @@ pub(super) fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
         .get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
+}
+
+fn windows(view: &Value) -> Vec<String> {
+    view.get("windows")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|w| window_title(w).is_some())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub(super) fn window_title(window: &str) -> Option<&'static str> {
+    match window {
+        "8h" => Some(t::consent::allow_for_eight_hours()),
+        "7d" => Some(t::consent::allow_for_seven_days()),
+        _ => None,
+    }
 }
 
 fn shown(value: Option<&Value>) -> String {
@@ -545,6 +565,7 @@ impl ConsentCard {
                 .and_then(|change| text(change, "priorNote"))
                 .map(str::to_owned),
             labels: consent_work::labels(view),
+            windows: windows(view),
         })
     }
 }

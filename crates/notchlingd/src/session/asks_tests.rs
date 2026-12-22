@@ -94,6 +94,7 @@ struct Rig {
     remove_says: Arc<Mutex<Option<ApiError>>>,
     dialog: Arc<Mutex<Value>>,
     question: Arc<Mutex<Value>>,
+    who: Arc<Mutex<AgentIdentity>>,
 }
 
 impl Drop for Rig {
@@ -143,7 +144,7 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
     let mut me = verified("parent");
     me.organization = Some("Personal".to_string());
     let who = Arc::new(Mutex::new(me));
-    let seen = who.clone();
+    let (seen, held) = (who.clone(), who);
     consent.bind_identity(Arc::new(move |_| seen.lock().unwrap().clone()));
     consent.start();
     let dir = Arc::new(FakeDir::default());
@@ -214,6 +215,7 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
         remove_says,
         dialog,
         question,
+        who: held,
     }
 }
 
@@ -934,3 +936,6 @@ mod notchling;
 
 #[path = "acts_chrome_tests.rs"]
 mod acts_chrome;
+
+#[path = "asks_grants_tests.rs"]
+mod grants;

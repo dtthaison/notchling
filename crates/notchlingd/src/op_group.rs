@@ -10,4 +10,5 @@ pub trait OpGroup: Send + Sync {
     fn topic_tier(&self, _topic: &str) -> Option<Tier> {
         None
     }
+    fn session_removed(&self, _row: &str) {}
 }

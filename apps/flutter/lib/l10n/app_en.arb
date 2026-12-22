@@ -779,6 +779,14 @@
   "@consentAllow": {
     "description": "Shown in the Chat screen."
   },
+  "consentAllowForEightHours": "Allow for 8 Hours",
+  "@consentAllowForEightHours": {
+    "description": "Button on the Mac's card for one session's message to another: allow this one and every message from the same session to the same session for the next 8 hours."
+  },
+  "consentAllowForSevenDays": "Allow for 7 Days",
+  "@consentAllowForSevenDays": {
+    "description": "Button on the Mac's card for one session's message to another: the same as Allow for 8 Hours, for the next 7 days."
+  },
   "consentAskedAgain": "Asked again after your note: {note}",
   "@consentAskedAgain": {
     "description": "Shown on a card the agent asked again after a note. $note is what the user wrote.",

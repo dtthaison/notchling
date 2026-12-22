@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-pub(crate) const SCHEMA: i64 = 23;
+pub(crate) const SCHEMA: i64 = 24;
 
 #[path = "store_columns.rs"]
 mod columns;
@@ -458,6 +458,10 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              organization TEXT NOT NULL, node TEXT NOT NULL, kind TEXT NOT NULL,
              at_once INTEGER NOT NULL DEFAULT 1, set_ms INTEGER NOT NULL,
              PRIMARY KEY (organization, node, kind));
+         CREATE TABLE IF NOT EXISTS say_grants (
+             id TEXT PRIMARY KEY, tool TEXT NOT NULL, sender TEXT NOT NULL,
+             receiver TEXT NOT NULL, receiver_name TEXT NOT NULL, organization TEXT NOT NULL,
+             made_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, ended_ms INTEGER);
          CREATE TABLE IF NOT EXISTS work_requests (caller TEXT NOT NULL,
              op TEXT NOT NULL,
              key TEXT NOT NULL,

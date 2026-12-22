@@ -404,6 +404,9 @@ impl InboxPanelView {
                         Run::Family(apply, parts, admin) => feed
                             .allow_family(&sent, apply, parts, admin.as_ref())
                             .map(Done::Note),
+                        Run::For(window) => {
+                            feed.consent_allow_for(&sent, window).map(|_| Done::Plain)
+                        }
                         Run::Plain if open_form => feed.consent_opened(&sent).map(|_| Done::Form),
                         Run::Plain => feed.consent_answer(&sent, allow).map(|_| Done::Plain),
                     }
@@ -619,6 +622,20 @@ impl InboxPanelView {
                 );
             }));
         }
+        let windows: Vec<_> = bar
+            .windows
+            .into_iter()
+            .map(|(window, mut button)| {
+                if card.allow.enabled() && !busy {
+                    let (id, row_id) = (card.id.clone(), row_id.clone());
+                    button = button.on_click(cx.listener(move |this, _, _, cx| {
+                        let run = Run::For(window.clone());
+                        this.consent_act(row_id.clone(), id.clone(), true, false, run, cx);
+                    }));
+                }
+                button
+            })
+            .collect();
         let change = self.change_button(row, card.answerable && !busy, card.labels.change, a, cx);
         div()
             .px(px(SPACE[2]))
@@ -637,6 +654,7 @@ impl InboxPanelView {
                     .flex_wrap()
                     .gap(px(SPACE[1]))
                     .child(allow)
+                    .children(windows)
                     .child(deny)
                     .children(change),
             )

@@ -22,6 +22,16 @@ pub const ROWS: &[Row] = &[
         "notchling-sessions",
     ),
     row(
+        "session grants",
+        "notchling session grants [end <id>] [--json] [--socket <path>]",
+        "the yeses that let one session message another for a while, and end one; a session sees and ends only those where it is the sender or the receiver; only the user makes one, on a card",
+        &[read("session.grants"), acts("session.grants.end")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling-sessions",
+    ),
+    row(
         "session rename",
         "notchling session rename <id> <name> [--json] [--socket <path>]",
         "give any session a name Chat, the notch, search and the phone show, for every tool; an empty name goes back to the tool's own title",

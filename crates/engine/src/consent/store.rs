@@ -171,7 +171,7 @@ impl ConsentStore {
         ConsentStore { db: Mutex::new(db) }
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
     }
 

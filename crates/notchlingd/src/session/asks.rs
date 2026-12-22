@@ -516,6 +516,9 @@ impl SessionAsks {
                 }
                 self.free(args, &target, action, None, organization)
             }
+            (Action::Say, _) => {
+                self.say_other(caller, args, &target, text.as_deref(), &who, organization)
+            }
             _ => self.card(caller, args, &target, action, text.as_deref(), organization),
         }
     }
@@ -626,6 +629,7 @@ impl SessionAsks {
         }
         if action == Action::Remove {
             self.children.forget(&target.id);
+            self.consent.end_say_grants_of(&target.id);
         }
         if action == Action::Resume {
             let prev = self
@@ -869,8 +873,10 @@ impl OpGroup for SessionAsks {
                 | ops::SESSION_PICK
                 | ops::SESSION_BROWSE
                 | ops::SESSION_TUNE
+                | ops::SESSION_GRANTS_END
         )
         .then_some(OpSpec::AGENT_ACTS)
+        .or_else(|| (op == ops::SESSION_GRANTS).then_some(OpSpec::AGENT_READ))
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
@@ -886,8 +892,14 @@ impl OpGroup for SessionAsks {
             ops::SESSION_PICK => self.pick(caller, args),
             ops::SESSION_BROWSE => self.browse(caller, args),
             ops::SESSION_TUNE => self.tune(caller, args),
+            ops::SESSION_GRANTS => self.grants(caller),
+            ops::SESSION_GRANTS_END => self.end_grant(caller, args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
+    }
+
+    fn session_removed(&self, row: &str) {
+        self.consent.end_say_grants_of(row);
     }
 }
 
@@ -903,6 +915,9 @@ mod continuing;
 
 #[path = "asks_say.rs"]
 mod say;
+
+#[path = "asks_grants.rs"]
+mod granted;
 
 #[path = "names.rs"]
 pub mod names;

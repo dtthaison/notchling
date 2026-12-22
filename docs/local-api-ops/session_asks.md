@@ -41,3 +41,15 @@ The five ops after `session.discard` never run free, on a child, on the caller's
 A command, an answer, an option or a dialog option that loosens permissions or skips prompts is `forbidden` reason `never`, before any card: the commands `/permissions`, `/permission-mode`, `/allowed-tools` and `/permission` (a command with a space or tab after its `/` is `bad_request`, not a command); text that holds `bypassPermissions`, `skip-permissions`, `skipPermissions`, `skip_permissions` or `dangerously`; for an answer's chosen option, a dialog option or an Antigravity option, also `permission`, `bypass` or `yolo`. `session.permission` and `agy.permission` stay user-only.
 
 The `notchling` commands (`session_cli.rs`): `notchling session new <folder> [--tool claude|agent|notchling] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--terminal] [--message <text>]`, `session reply <id> <text> [--steer]` (a text that starts with `! ` runs as a shell command in the session, the same as the Run button on a Chat code block; no separate op), `session unsay <id> <outbox>` (a free `session.unsay`), `session stop <id>` (or `session interrupt <id>`, the same row), `session remove <id>`, `session resume <id>`, `session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy]`, `session answer <id> --answers <json> [--question <json>]`, `session command <id> <command>`, `session dialog <id> --pick <1-9>|--dismiss`, `session chrome <id> on|off` and `session options <id> <option> <value>`, with the common flags (`--reason`, `--wait` or `--no-wait`, `--timeout`, `--expires-in`, `--key`, `--dry-run`, `--json`). A free action prints a sentence and exits 0; one that needs a card waits for it and exits by the request's state as `notchling consent` does. Reading a session's shell output or dialog, `session show`, and starting a Codex or Antigravity session, have no agent op yet.
+
+## Grants
+
+A grant is one user yes for one sender session, one receiving session and messages only (`session.say`; slash commands still ask). It is checked at each send: sender verified, same organization, not expired, acting on. It counts toward the sender's 30 messages an hour and ends by itself, when either session is removed through Notchling, or by `session.grants.end`. A send under it replies `{free: true, ..., grant: {id, untilMs}}` and is audited as `agent.say_grant` with the grant's id, never the text.
+
+| Op | Tier | Args | Result |
+|---|---|---|---|
+| `session.grants` | agent, read | `{}` | `{grants: [{id, tool, from, to, toName, organization, madeMs, untilMs}]}` |
+| `session.grants.end` | agent, acts | `{id, dryRun?}` | `{ended, id}` |
+
+An agent sees and ends only grants where its verified session is the sender or the receiver; the app sees all. No agent op makes or extends one. Errors: `bad_request` or `forbidden` with reason `no_grant`.
+
