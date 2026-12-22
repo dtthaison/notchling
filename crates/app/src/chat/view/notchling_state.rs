@@ -7,6 +7,7 @@ use notchling_locale as t;
 
 use super::ChatView;
 use crate::acting::Request;
+use crate::chat::send_gate::Job;
 use crate::tools::agent_state::{self, HostState};
 use crate::tools::requests::{agent_set_option, agent_state, NOTCHLING_PREFIX};
 
@@ -31,12 +32,14 @@ impl ChatView {
             cx.notify();
             return;
         }
-        if self.tools.sending {
+        if self.tools.gate.flying(&id, &[Job::Pick]) {
             cx.notify();
             return;
         }
         let asked = id.clone();
         self.spawn_send(
+            &id,
+            Job::Pick,
             agent_set_option(&id, option, value),
             move |view, result, cx| {
                 if let Err(message) = result {
@@ -73,12 +76,14 @@ impl ChatView {
 
     pub(super) fn stop_host_session(&mut self, id: &str, cx: &mut Context<Self>) {
         self.row_menu = None;
-        if self.tools.sending || !self.acting(cx).control().enabled {
+        if self.tools.gate.flying(id, &[Job::Stop]) || !self.acting(cx).control().enabled {
             cx.notify();
             return;
         }
         let id = id.to_owned();
         self.spawn_send(
+            &id.clone(),
+            Job::Stop,
             Request::stop(&id),
             move |view, result, cx| {
                 match result {

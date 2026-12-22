@@ -13,6 +13,7 @@ use crate::acting::{Control, Request};
 use crate::chat::dialog_card::{asked_by_outbox, is_busy, read_key, DialogCard, KEY_PREFIX};
 use crate::chat::prompt_flow::{Sending, Told};
 use crate::chat::prompts::Prompt;
+use crate::chat::send_gate::Job;
 use crate::mac::gate;
 use crate::phone::bridge::now_ms;
 
@@ -49,6 +50,8 @@ impl ChatView {
             return;
         };
         self.spawn_send(
+            &id,
+            Job::Other,
             Request::dialog_dismiss(&id),
             |view, result, _| {
                 if let Err(message) = result {

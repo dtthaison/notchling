@@ -46,6 +46,7 @@ impl ChatTools {
                 editing.chat_row = real.to_owned();
             }
         }
+        self.gate.rekey(draft, real);
         self.adopted.insert(draft.to_owned(), real.to_owned());
     }
 
@@ -54,6 +55,7 @@ impl ChatTools {
         self.outgoing.remove(id);
         self.queued.remove(id);
         self.starting.remove(id);
+        self.gate.drop_held(id);
         self.model_hints.remove(id);
         self.effort_hints.remove(id);
         if self.stopping.as_ref().is_some_and(|(row, _)| row == id) {
@@ -89,7 +91,11 @@ impl ChatView {
                 self.put_draft(&to, text, cx);
             }
         }
+        let was_starting = self.tools.starting.contains_key(draft);
         self.tools.rekey(draft, real);
+        if was_starting {
+            self.send_held(real, cx);
+        }
     }
 
     pub(super) fn forget_draft(&mut self, draft: &str, cx: &mut Context<Self>) {

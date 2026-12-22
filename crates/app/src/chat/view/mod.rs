@@ -74,6 +74,7 @@ mod row_menu;
 mod row_select;
 pub mod scroll_probe;
 mod select;
+mod sending;
 mod session_actions;
 mod sheets;
 mod shell_live;
@@ -317,7 +318,7 @@ impl ChatView {
         if let Ok(kind) = std::env::var(vault_cards::VAULT_ENV) {
             view.vault = vault_cards::State::preview(&kind, cx);
         }
-        view.tools.sending = switch(SENDING_ENV);
+        view.tools.preview_sending = switch(SENDING_ENV);
         view.outbox_preview = std::env::var(OUTBOX_ENV)
             .ok()
             .and_then(|how| crate::chat::renders::outbox_preview(&how));
@@ -663,7 +664,7 @@ impl ChatView {
             return false;
         };
         self.select(&id, cx);
-        self.tools.sending = true;
+        self.tools.preview_sending = true;
         cx.notify();
         true
     }

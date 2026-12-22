@@ -93,10 +93,12 @@ fn status(
         };
         (sentence(&state.text()), ink)
     } else if let Some(error) = &view.tools.error {
-        (
-            sentence(&error_text(error, view.prompt.is_shown())),
-            Ink::Needs,
-        )
+        let mut said = sentence(&error_text(error, view.prompt.is_shown()));
+        if let Some(n) = held_replies(view) {
+            said.push(' ');
+            said.push_str(&sentence(&t::chat::reply_held(n)));
+        }
+        (said, Ink::Needs)
     } else if let Some(note) = view
         .tools
         .agy_note
@@ -109,7 +111,9 @@ fn status(
         (note, Ink::TextMuted)
     } else if let Some(note) = view.offline_note() {
         (note, Ink::TextMuted)
-    } else if view.tools.sending {
+    } else if let Some(n) = held_replies(view) {
+        (sentence(&t::chat::reply_held(n)), Ink::TextMuted)
+    } else if view.sending_here() && control.enabled {
         return None;
     } else if view.shown_suggestion(control.enabled).is_some() {
         (sentence(t::chat::suggestion_hint()), Ink::TextFaint)
@@ -129,6 +133,13 @@ fn status(
             .elide()
             .part_at("Composer Hint", Corner::Trailing, a, cx),
     )
+}
+
+fn held_replies(view: &ChatView) -> Option<usize> {
+    view.selected
+        .as_deref()
+        .map(|row| view.tools.gate.held(row))
+        .filter(|n| *n > 0)
 }
 
 fn editing_row(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
@@ -787,7 +798,7 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
         .child(view.tools.editor.clone())
         .part("Reply Box", a, cx);
     let working = view.selected_working() || view.composer.preview.working;
-    let act = action(!empty, working, view.stopping(), view.tools.sending);
+    let act = action(!empty, working, view.stopping(), view.sending_here());
     let send_tip = view
         .selected_session()
         .and_then(|s| super::tool::adapter(s).hand_off(view))

@@ -73,6 +73,11 @@ impl ChatTool for Claude {
         session.agent.group == AgentGroup::Working
     }
 
+    fn handles_here(&self, session: &Session, text: &str) -> bool {
+        notchling_engine::chrome::command::parse(text).is_some()
+            || !matches!(menu_route(text, &session.agent.target), MenuRoute::Reply)
+    }
+
     fn intercept(
         &self,
         view: &mut ChatView,

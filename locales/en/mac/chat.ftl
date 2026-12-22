@@ -469,6 +469,13 @@ chat-messages-wait = { $count ->
     [one] { $count } message waits for this turn to end.
    *[other] { $count } messages wait for this turn to end.
 }
+# Under the reply box. The user pressed Enter again while an earlier message was still being sent, or after it failed. $count is how many messages Notchling holds and sends after the earlier one goes through.
+chat-reply-held = { $count ->
+    [one] { $count } message waits for your last one to send.
+   *[other] { $count } messages wait for your last one to send.
+}
+# Under the reply box. The user pressed Enter on a session that is not ready yet, so the text stayed in the box.
+chat-reply-session-starting = The session is still starting. Your message stays in the box.
 # The status lines under a message Notchling keeps until the session takes it.
 chat-outbox-queued = Queued
 chat-codex-open-elsewhere = This session is open in another { -brand-codex } app.

@@ -23,7 +23,9 @@ impl ChatView {
     pub(super) fn message_in_flight(&self, agent: &Agent) -> bool {
         let id = agent.id.as_str();
         let now = now_ms();
-        self.tools.sending
+        self.tools.preview_sending
+            || self.tools.gate.busy(id)
+            || self.tools.gate.held(id) > 0
             || self.tools.starting.contains_key(id)
             || self.tools.live.waiting(id) > 0
             || !self.conversation.queued.is_empty()

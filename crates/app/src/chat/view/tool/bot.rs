@@ -7,6 +7,7 @@ use crate::bots::assistant::{new_chat_request, say_request, stop_request, BotRow
 use crate::chat::bot_list::bot_of;
 use crate::chat::data::Session;
 use crate::chat::pickers::{Glyph, Menu, Row};
+use crate::chat::send_gate::Job;
 use crate::chat::view::limit_ring::Shown;
 use crate::chat::view::ChatView;
 
@@ -60,6 +61,8 @@ impl ChatTool for Bot {
 
     fn stop_session(&self, view: &mut ChatView, id: &str, cx: &mut Context<ChatView>) {
         view.spawn_send(
+            id,
+            Job::Stop,
             stop_request(&bot_row(id)),
             |view, result, cx| match result {
                 Ok(_) => view.reload_now(cx),
@@ -105,6 +108,8 @@ impl ChatTool for Bot {
             return;
         };
         view.spawn_send(
+            &id,
+            Job::Other,
             new_chat_request(&bot_row(&id)),
             |view, result, cx| match result {
                 Ok(_) => view.reload_now(cx),

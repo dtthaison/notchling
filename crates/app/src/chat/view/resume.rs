@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::ChatView;
 use crate::acting::Request;
 use crate::chat::composer::can_resume_session;
+use crate::chat::send_gate::Job;
 use crate::mac::gate;
 
 pub(super) fn footer_status(
@@ -32,7 +33,7 @@ pub(super) fn footer_status(
         && view.chrome_note().is_none()
         && view.reload_note().is_none()
         && view.offline_note().is_none()
-        && !view.tools.sending
+        && !view.sending_here()
         && view
             .selected
             .as_deref()
@@ -53,7 +54,7 @@ pub(super) fn footer_status(
         fallback(cx)
     };
     let acting = view.acting_in(cx).control();
-    let live = acting.enabled && !view.tools.sending;
+    let live = acting.enabled && !view.sending_here();
     let b = button(
         "session-resume",
         t::chat::resume(),
@@ -112,6 +113,8 @@ impl ChatView {
     pub(super) fn resume_via_daemon(&mut self, id: &str, cx: &mut Context<Self>) {
         let id = id.to_owned();
         self.spawn_send(
+            &id.clone(),
+            Job::Resume,
             Request::resume(&id),
             move |view, result, cx| match result {
                 Ok(reply) => {
