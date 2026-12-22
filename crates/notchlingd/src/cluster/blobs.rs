@@ -1,5 +1,6 @@
+use notchling_cluster::blob::{Incoming, CHUNK, MAX_BLOB};
 use notchling_engine::bridge::net::crypto::base64_decode;
-use notchling_engine::cluster::blob::{safe_name, Incoming, CHUNK, MAX_BLOB};
+use notchling_engine::text::safe_name;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -321,7 +322,7 @@ impl Blobs {
     }
 
     pub(crate) fn publish_job_file(&self, job: &str, bytes: &[u8]) -> Result<String, ApiError> {
-        use notchling_engine::cluster::blob::sha256_of;
+        use notchling_cluster::blob::sha256_of;
         let dir = self.job_files(job)?;
         real_dir(&dir).map_err(|e| failed(e.to_string()))?;
         let sha = sha256_of(bytes);

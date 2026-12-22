@@ -4,14 +4,14 @@ use crate::cluster_move::{Link, MoveGate, MoveParts, Mover, Restorer, Snaps};
 use crate::cluster_move_tests::{Log, Rows};
 use crate::cluster_returns::{Repo, Returns, ReturnsParts};
 use crate::cluster_returns_waiting::Waiting;
-use notchling_engine::cluster::core::Takeover;
-use notchling_engine::cluster::main_sessions::MainSession;
-use notchling_engine::cluster::persist;
-use notchling_engine::cluster::snapshot::repo_state::RepoFacts;
-use notchling_engine::cluster::snapshot::Manifest;
-use notchling_engine::cluster::state::{apply, Command};
-use notchling_engine::cluster::wire::{OriginTier, WireError};
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::core::Takeover;
+use notchling_cluster::main_sessions::MainSession;
+use notchling_cluster::persist;
+use notchling_cluster::snapshot::repo_state::RepoFacts;
+use notchling_cluster::snapshot::Manifest;
+use notchling_cluster::state::{apply, Command};
+use notchling_cluster::wire::{OriginTier, WireError};
+use notchling_cluster::NodeId;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -288,7 +288,7 @@ impl Kit {
         path
     }
 
-    pub(crate) fn state(&self) -> notchling_engine::cluster::state::ClusterState {
+    pub(crate) fn state(&self) -> notchling_cluster::state::ClusterState {
         persist::load(&self.w.cluster).unwrap().unwrap()
     }
 
@@ -310,7 +310,7 @@ impl Kit {
 pub(crate) fn seed_after_promote(claims: &[(&str, u64)]) -> Seed {
     Seed {
         home: "m1",
-        main: vec![(S1.to_string(), notchling_engine::cluster::Tool::Claude)],
+        main: vec![(S1.to_string(), notchling_cluster::Tool::Claude)],
         claims: claims
             .iter()
             .map(|(s, n)| crate::cluster_fence_keeper_kit::claim(s, "m1", *n))
@@ -361,7 +361,7 @@ impl Kit {
     }
 
     pub(crate) fn side_copy(&self, session: &str, path: &Path) {
-        use notchling_engine::cluster::claims::SideCopy;
+        use notchling_cluster::claims::SideCopy;
         let copy = SideCopy {
             session: session.to_string(),
             node: node("m5"),

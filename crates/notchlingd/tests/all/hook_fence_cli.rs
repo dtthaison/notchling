@@ -3,9 +3,9 @@
 use crate::common;
 
 use common::SpawnRetrying;
-use notchling_engine::cluster::fence::{FenceFile, Gate, FENCE_VERSION, WAIT_MAX_MS};
-use notchling_engine::cluster::id::{fingerprint, NodeId};
-use notchling_engine::cluster::members::Term;
+use notchling_cluster::fence::{FenceFile, Gate, FENCE_VERSION, WAIT_MAX_MS};
+use notchling_cluster::id::{fingerprint, NodeId};
+use notchling_cluster::members::Term;
 use notchling_notchlingd::hook_fence::{STDIN_WAIT, TOTAL_BUDGET};
 use notchling_platform::clock::{boot_id, boot_ms};
 use serde_json::{json, Value};

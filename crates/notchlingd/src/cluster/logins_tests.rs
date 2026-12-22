@@ -3,7 +3,7 @@ use crate::acting_ops::now_ms;
 use crate::cluster_redact::{mask_tail, MAX_STANDING};
 use crate::cluster_testkit::{Dir, FakeCalls};
 use crate::grant_use::tests::{cluster, id, Fake};
-use notchling_engine::cluster::login_files::LoginStore;
+use notchling_cluster::login_files::LoginStore;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 const MARKER: &str = "NL-MARKER-810";
@@ -89,7 +89,7 @@ fn the_login_file_is_private_and_where_snapshots_skip() {
     let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&file), 0o600);
     assert_eq!(mode(&rig.dir.path().join("logins")), 0o700);
-    assert!(notchling_engine::cluster::grant_files::EXCLUDED_DIRS.contains(&"cluster/logins"));
+    assert!(notchling_cluster::grant_files::EXCLUDED_DIRS.contains(&"cluster/logins"));
 }
 
 #[test]
@@ -503,7 +503,7 @@ fn standing_and_token_agree_once_the_masks_are_full() {
             .unwrap();
     }
     LoginStore::new(rig.dir.path())
-        .put(&notchling_engine::cluster::login_files::LoginFile {
+        .put(&notchling_cluster::login_files::LoginFile {
             tool: "claude".to_string(),
             expires_ms: now_ms() + 30 * MINUTE,
             value: GrantValue::new("NL-MARKER-899".to_string()),

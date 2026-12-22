@@ -1,13 +1,14 @@
 use crate::cluster_move::{failed, lock, Mover, Started, MOVE_OPS};
 use crate::cluster_node::{api_error, refused, LocalCalls};
 use crate::snap_restore_fs::staged_db;
-use notchling_engine::cluster::core::{eligible, Takeover};
-use notchling_engine::cluster::move_home::{
+use notchling_cluster::core::{eligible, Takeover};
+use notchling_cluster::move_home::{
     resume_call_ms, IN_PROGRESS, MOVE_FREEZE, MOVE_RESUME, MOVE_STOP, MOVE_SWITCH, MOVE_UNDO,
 };
-use notchling_engine::cluster::persist::{self, CLUSTER_DB};
-use notchling_engine::cluster::wire::Origin;
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::persist;
+use notchling_cluster::wire::Origin;
+use notchling_cluster::NodeId;
+use notchling_engine::cluster_db::CLUSTER_DB;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;

@@ -1,6 +1,6 @@
 use crate::snap_repo::read_repo;
 use crate::snap_repo_tests::{add_submodule, bump_mtime, launcher, plain_git, unsandboxed, Rig};
-use notchling_engine::cluster::snapshot::RepoFacts;
+use notchling_cluster::snapshot::RepoFacts;
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};

@@ -514,7 +514,7 @@ impl crate::cluster_switches::SwitchPanel for Panel {
 struct Follows(Arc<crate::cluster_switches::HeadlessSwitches>);
 
 impl crate::cluster_node::Hooks for Follows {
-    fn desired(&self, desired: notchling_engine::cluster::Desired) {
+    fn desired(&self, desired: notchling_cluster::Desired) {
         self.0.follow(desired);
     }
 }
@@ -538,7 +538,7 @@ fn a_mac_allow_on_a_workers_card_turns_the_switch_on_and_applies_the_row_body() 
     use crate::cluster_ops::{follow_switch, ClusterOps};
     use crate::cluster_testkit::{eventually, pair as joined, test_log, Opts};
     use crate::switches::{SwitchFlag, CLUSTER, CLUSTER_OFF};
-    use notchling_engine::consent::member_set_args;
+    use notchling_cluster::worker_switch::member_set_args;
 
     let board: Board = Arc::default();
     let switches = Arc::new(crate::cluster_switches::HeadlessSwitches::new(

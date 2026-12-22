@@ -1,7 +1,7 @@
 use super::tests::{app, seed, setup, Setup};
 use super::*;
 use crate::event_assert::results;
-use notchling_engine::cluster::grants::decode_env;
+use notchling_cluster::grants::decode_env;
 use std::sync::atomic::Ordering;
 
 const TOKEN: &str = "fake-token-value-0001";

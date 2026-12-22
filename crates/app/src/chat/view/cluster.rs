@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use gpui::{AppContext, Context};
-use notchling_engine::cluster::Qualified;
+use notchling_cluster::Qualified;
 use notchling_engine::sessions::AgentGroup;
 use notchling_locale as t;
 

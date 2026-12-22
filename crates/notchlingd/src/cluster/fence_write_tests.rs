@@ -1,7 +1,7 @@
 use crate::cluster_fence::{clear_moved, fence_path, mark_moved, read_fence};
-use notchling_engine::cluster::fence::{FenceFile, Gate, FENCE_VERSION};
-use notchling_engine::cluster::id::{fingerprint, NodeId};
-use notchling_engine::cluster::members::Term;
+use notchling_cluster::fence::{FenceFile, Gate, FENCE_VERSION};
+use notchling_cluster::id::{fingerprint, NodeId};
+use notchling_cluster::members::Term;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

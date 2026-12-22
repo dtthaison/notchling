@@ -1,6 +1,6 @@
 use super::{git_locked, main_ids, modified_ms, observe, Known, Probes};
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::cluster::snapshot::SessionState;
+use notchling_cluster::snapshot::SessionState;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,7 +41,7 @@ fn seen(
     main: &[&str],
     known: &mut BTreeMap<String, Known>,
     locked: &[&str],
-) -> notchling_engine::cluster::snapshot::Observed {
+) -> notchling_cluster::snapshot::Observed {
     let locked: Vec<String> = locked.iter().map(|l| l.to_string()).collect();
     let probes = Probes {
         locked: &|path: &Path| locked.iter().any(|l| path == Path::new(l)),

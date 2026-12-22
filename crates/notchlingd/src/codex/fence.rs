@@ -2,7 +2,7 @@ use crate::cluster_fence::fence_path;
 use crate::cluster_fence_keeper::CodexTurns;
 use crate::codex_ops::CodexOps;
 use crate::hook_fence::{real_now, real_sleep, settle};
-use notchling_engine::cluster::fence::WAIT_MAX_MS;
+use notchling_cluster::fence::WAIT_MAX_MS;
 use std::path::{Path, PathBuf};
 
 pub type Now = Box<dyn Fn() -> u64 + Send + Sync>;

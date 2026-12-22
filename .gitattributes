@@ -25,6 +25,6 @@ crates/notchlingd/tests/golden/notchlingd.xml merge=regen
 docs/agent-paths.md merge=regen
 docs/provider-matrix.md merge=regen
 crates/engine/tests/golden/github/*.json merge=regen
-crates/engine/src/cluster/golden/workspace_calls.txt merge=regen
+crates/cluster/src/golden/workspace_calls.txt merge=regen
 crates/engine/src/machines/golden/repo_steps.txt merge=regen
 crates/work/tests/fixtures/checks/*/scorecard.json merge=regen

@@ -2,7 +2,7 @@
 
 use super::{Reporter, ShellJobs};
 use crate::cluster_testkit::Dir;
-use notchling_engine::cluster::JobState;
+use notchling_cluster::JobState;
 use notchling_local_api::ErrorCode;
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;

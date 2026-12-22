@@ -3,8 +3,8 @@ use crate::cluster_inbox_follow::Follow;
 use crate::cluster_inbox_testkit::{cluster, node, Fabric, Spec, Wire};
 use crate::cluster_node::LocalCalls;
 use crate::inbox_ops_tests::{item, rig, NOW};
-use notchling_engine::cluster::wire::{Origin, OriginTier};
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::NodeId;
 use notchling_engine::inbox::{ActionId, Change, State};
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
@@ -399,7 +399,7 @@ fn a_consent_item_reaches_a_peer_that_knows_the_kind_as_consent() {
 
 #[test]
 fn a_member_knows_the_consent_kind_only_when_its_versions_say_so() {
-    use notchling_engine::cluster::versions::FEATURE_INBOX_CONSENT;
+    use notchling_cluster::versions::FEATURE_INBOX_CONSENT;
     let knows = json!({"versions": {"features": ["dispatch", FEATURE_INBOX_CONSENT]}});
     assert!(crate::cluster_inbox::knows_consent(&knows));
     for older in [

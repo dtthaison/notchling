@@ -2,9 +2,9 @@ use crate::acting::Acting;
 use crate::cluster_move::raise_notice;
 use crate::cluster_promote::{PromoteParts, Replier};
 use crate::inbox_ops::{InboxOps, Responder};
-use notchling_engine::cluster::outward::CutStep;
-use notchling_engine::cluster::text::{plain, NAME_MAX};
+use notchling_cluster::outward::CutStep;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
+use notchling_engine::text::{plain, NAME_MAX};
 use std::sync::Arc;
 
 pub const CONTINUE_TEXT: &str = "Continue";

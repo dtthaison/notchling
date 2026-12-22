@@ -1,6 +1,6 @@
 use super::*;
 use crate::cluster_invite::parse_invite;
-use notchling_engine::cluster::main_sessions::valid_id;
+use notchling_cluster::main_sessions::valid_id;
 use notchling_engine::naming;
 
 struct Owner {

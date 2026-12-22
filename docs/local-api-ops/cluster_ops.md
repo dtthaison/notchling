@@ -216,7 +216,7 @@ key, so a repeat sends it again; the prepare finds the job's worktree and reuses
   needs `acceptsDelegation` (`cluster.member.set`), else "`<name>` doesn't take delegated jobs". The call waits
   for the job (up to 36 minutes) and adds `{exit, out, err}` (each output at most 256 KB) to the body; the job
   is `done` on exit 0 and `failed` otherwise.
-- `warning` is `null` or the one text `cluster::versions::compat` gives when the node's Notchling or tool
+- `warning` is `null` or the one text `notchling_cluster::versions::compat` gives when the node's Notchling or tool
   version differs from the reference's; it never blocks. Refusals come back as errors with a text for the user:
   `forbidden` (not the primary, the app-only rule above), `bad_request` (arguments) and `failed` for the rest:
   "`<name>` is not a member", "was removed", "is not approved yet", "is offline", "hasn't reported its
@@ -237,7 +237,7 @@ key, so a repeat sends it again; the prepare finds the job's worktree and reuses
 ### Node-only ops
 
 These travel between nodes as calls and have no local API name: `ops::*` has no constant for them and the socket
-answers them as an unknown op. The receiver checks the sender against `engine::cluster::policy::RULES` (the
+answers them as an unknown op. The receiver checks the sender against `notchling_cluster::policy::RULES` (the
 sender's role, the origin's tier, the origin node equal to the sender; a pending or removed sender is refused)
 and answers them before `Ops` (`cluster_switches`, `cluster_sessions`, `cluster_dispatch`, `cluster_blobs`,
 `cluster_workspace`). A forwarded session op (above) is the same kind of call with the bare id.

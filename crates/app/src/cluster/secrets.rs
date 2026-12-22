@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use notchling_engine::cluster::grants::{SecretAllow, MAX_ALLOWED_NAMES};
+use notchling_cluster::grants::{SecretAllow, MAX_ALLOWED_NAMES};
 use notchling_engine::vault::entry::valid_name;
 use notchling_locale as t;
 use serde_json::{json, Value};

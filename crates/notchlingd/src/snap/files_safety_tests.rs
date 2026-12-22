@@ -1,7 +1,7 @@
 use crate::snap_files::{copy_listed, stage_set};
 use crate::snap_files_stage_tests::{facts, read_manifest, session, walk, Rig};
 use crate::snap_files_tests::{age, hex, meta, plan, put, staged};
-use notchling_engine::cluster::snapshot::{dir_digest, Movable, PartKind, MAX_FILE};
+use notchling_cluster::snapshot::{dir_digest, Movable, PartKind, MAX_FILE};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};

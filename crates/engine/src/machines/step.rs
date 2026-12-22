@@ -398,7 +398,7 @@ pub trait ClusterTokens: Send + Sync {
             .map(|(name, node)| (name.clone(), self.can_be_master_of(name, node.as_deref())))
             .collect()
     }
-    fn master_checks(&self, node: Option<&str>) -> Option<crate::cluster::ready::Checks> {
+    fn master_checks(&self, node: Option<&str>) -> Option<crate::machines::master_checks::Checks> {
         let _ = node;
         None
     }

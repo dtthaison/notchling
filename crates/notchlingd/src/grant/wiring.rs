@@ -1,7 +1,7 @@
 use crate::cluster_redact::TailMasks;
 use crate::grant_roots::{GrantMarks, JobRoots};
 use crate::shell_jobs::ShellGrants;
-use notchling_engine::cluster::grant_files::GrantStore;
+use notchling_cluster::grant_files::GrantStore;
 use std::path::Path;
 use std::sync::Arc;
 

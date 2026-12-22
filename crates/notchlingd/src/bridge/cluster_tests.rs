@@ -8,10 +8,10 @@ use crate::cluster_switches::LateHandler;
 use crate::every_session_tests::sources;
 use crate::limits_ops_tests::TempDir;
 use notchling_bridge::live::{Acting, Sources};
+use notchling_cluster::NodeId;
 use notchling_engine::bridge::model::{
     Control, PendingPrompt, PromptKind, PromptResponse, Session,
 };
-use notchling_engine::cluster::NodeId;
 use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode, Handler, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};

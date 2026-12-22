@@ -1,8 +1,8 @@
 use super::fence_of;
 use crate::cluster_fence::fence_keys;
-use notchling_engine::cluster::adapters::Fence;
-use notchling_engine::cluster::main_sessions::MainSession;
-use notchling_engine::cluster::Tool;
+use notchling_cluster::adapters::Fence;
+use notchling_cluster::main_sessions::MainSession;
+use notchling_cluster::Tool;
 use std::collections::BTreeMap;
 
 #[test]

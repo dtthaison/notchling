@@ -1,7 +1,7 @@
 use crate::cluster_fence_keeper_kit::{claim, node, S1};
 use crate::cluster_returns_kit::{kit, seed_after_promote, Kit};
-use notchling_engine::cluster::state::Command;
-use notchling_engine::cluster::wire::OriginTier;
+use notchling_cluster::state::Command;
+use notchling_cluster::wire::OriginTier;
 use notchling_engine::inbox::{ActionId, Kind, State};
 use serde_json::json;
 use std::path::PathBuf;
@@ -78,7 +78,7 @@ fn take_back_never_overwrites_a_copy() {
 #[test]
 fn take_back_stops_when_the_handover_is_refused() {
     let (k, path) = with_copy("tb-refused");
-    *k.link.app_answer.lock().unwrap() = Err(notchling_engine::cluster::wire::WireError::new(
+    *k.link.app_answer.lock().unwrap() = Err(notchling_cluster::wire::WireError::new(
         "failed",
         "m1 can't move now",
     ));

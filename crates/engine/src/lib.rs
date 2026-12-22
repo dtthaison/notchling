@@ -9,13 +9,14 @@ pub mod catalog;
 pub mod checks;
 pub mod chrome;
 pub mod claude_mcp;
-pub mod cluster;
+pub mod cluster_db;
 pub mod code_host;
 pub mod consent;
 pub mod contract;
 pub mod control;
 pub mod cost;
 pub mod cost_profile;
+pub mod db_gate;
 pub mod delegate;
 pub mod delivery;
 pub mod docfile;
@@ -23,6 +24,7 @@ pub mod file_edit;
 pub mod forge;
 pub mod git;
 pub mod github;
+pub mod grant_files_sys;
 pub mod guard;
 pub mod inbox;
 pub mod install;
@@ -45,10 +47,13 @@ pub mod sql_error;
 pub mod store;
 pub mod store_class;
 pub use notchling_term as terminal;
-#[cfg(test)]
-mod test_golden;
+#[cfg(any(test, feature = "testkit"))]
+pub mod test_golden;
 #[cfg(any(test, feature = "testkit"))]
 mod test_tmp;
+pub mod text;
+#[cfg(test)]
+mod text_tests;
 pub mod tools;
 pub mod transcript;
 pub mod vault;

@@ -9,7 +9,7 @@ use super::memory::history_dir;
 use super::state::BotState;
 use super::PersonalError;
 use crate::bots::store::BotStore;
-use notchling_engine::cluster::grant_files_sys::{
+use notchling_engine::grant_files_sys::{
     file_refused, is_not_a_folder, Dir, EntryKind, FileRefused,
 };
 

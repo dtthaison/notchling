@@ -2,11 +2,11 @@ use crate::snap_files::stage_set;
 use crate::snap_files_tests::{meta, node, put};
 use crate::snap_repo_tests::{launcher, read_in, unsandboxed, Rig};
 use crate::snap_restore::{restore, run_step, DbHooks, Report, Request};
-use notchling_engine::cluster::restore::{plan_restore, PathState, RestoreCtx, RestoreStep};
-use notchling_engine::cluster::snapshot::{movable, staged_path, Manifest, SessionEntry};
-use notchling_engine::cluster::snapshot::{SetPlan, Trigger};
-use notchling_engine::cluster::standby_store::StandbyStore;
-use notchling_engine::cluster::Tool;
+use notchling_cluster::restore::{plan_restore, PathState, RestoreCtx, RestoreStep};
+use notchling_cluster::snapshot::{movable, staged_path, Manifest, SessionEntry};
+use notchling_cluster::snapshot::{SetPlan, Trigger};
+use notchling_cluster::standby_store::StandbyStore;
+use notchling_cluster::Tool;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 

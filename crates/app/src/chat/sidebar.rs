@@ -31,7 +31,7 @@ pub struct RowAccount {
 }
 
 pub fn shows_account(id: &str, tool: Tool) -> bool {
-    tool == Tool::Claude || notchling_engine::cluster::Qualified::parse(id).is_none()
+    tool == Tool::Claude || notchling_cluster::Qualified::parse(id).is_none()
 }
 
 pub fn row_account(tool: Tool, config_dir: Option<&str>, s: &Snapshot) -> Option<RowAccount> {
@@ -377,11 +377,7 @@ pub fn copyable_id(row_id: &str) -> Option<&str> {
         id.starts_with("codex:") || id.starts_with("agy:") || id.starts_with("notchling:")
     };
     let named = match row_id.split_once('/') {
-        Some((node, id))
-            if notchling_engine::cluster::NodeId::parse(node).is_some() && foreign(id) =>
-        {
-            id
-        }
+        Some((node, id)) if notchling_cluster::NodeId::parse(node).is_some() && foreign(id) => id,
         _ => row_id,
     };
     let id = named

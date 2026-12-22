@@ -4,10 +4,10 @@ use crate::cluster_node::ClusterNode;
 use crate::cluster_returns_waiting::Waiting;
 use crate::snap_ready::LastSet;
 use crate::snap_send::SnapSender;
-use notchling_engine::cluster::fence_gates::SetView;
-use notchling_engine::cluster::ready::assess;
-use notchling_engine::cluster::snapshot::Movable;
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::fence_gates::SetView;
+use notchling_cluster::ready::assess;
+use notchling_cluster::snapshot::Movable;
+use notchling_cluster::NodeId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 

@@ -1,5 +1,5 @@
 use crate::snap_repo::read_repo;
-use notchling_engine::cluster::snapshot::{movable, Movable, RepoFacts};
+use notchling_cluster::snapshot::{movable, Movable, RepoFacts};
 use notchling_engine::control::{
     Command, LaunchError, LaunchOutput, Launcher, PtyScript, RealLauncher,
 };

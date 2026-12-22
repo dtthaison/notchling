@@ -1,9 +1,9 @@
 use crate::cluster_relay::{NOTICES_PER_DEVICE, STAY_CAP_MS, STAY_FIRST_MS};
 use crate::cluster_relay_testkit::*;
 use notchling_bridge::relay::{Relay, Routed};
-use notchling_engine::cluster::held::HeldQueue;
-use notchling_engine::cluster::persist;
-use notchling_engine::cluster::wire::WireError;
+use notchling_cluster::held::HeldQueue;
+use notchling_cluster::persist;
+use notchling_cluster::wire::WireError;
 use serde_json::json;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Barrier};

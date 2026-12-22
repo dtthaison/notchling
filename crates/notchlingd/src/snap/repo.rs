@@ -1,4 +1,4 @@
-use notchling_engine::cluster::snapshot::repo_state::{
+use notchling_cluster::snapshot::repo_state::{
     filter_probe, parse, read_plan, without_filters, GitCall, GitOutput, RepoFacts,
 };
 use notchling_engine::control::Launcher;

@@ -1,10 +1,10 @@
 use crate::snap_testkit::{id_of, Fixture};
+use notchling_cluster::blob::sha256_of;
+use notchling_cluster::wire::{Origin, OriginTier};
 use notchling_engine::bridge::net::crypto::base64;
-use notchling_engine::cluster::blob::sha256_of;
-use notchling_engine::cluster::wire::{Origin, OriginTier};
 use serde_json::json;
 
-fn node_origin(from: &notchling_engine::cluster::NodeId) -> Origin {
+fn node_origin(from: &notchling_cluster::NodeId) -> Origin {
     Origin {
         node: from.clone(),
         tier: OriginTier::Node,
@@ -122,7 +122,7 @@ fn a_folder_part_refuses_paths_that_climb_out() {
     let dir = manifest
         .parts
         .iter()
-        .find(|p| matches!(p.kind, notchling_engine::cluster::snapshot::PartKind::Dir))
+        .find(|p| matches!(p.kind, notchling_cluster::snapshot::PartKind::Dir))
         .unwrap()
         .clone();
     standby

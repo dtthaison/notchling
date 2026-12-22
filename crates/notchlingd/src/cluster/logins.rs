@@ -2,11 +2,10 @@ use crate::cluster_logins_jobs::{hash_of, lost_name, LoginJobs, OVERFLOW_LOST, R
 use crate::cluster_node::LocalCalls;
 use crate::cluster_redact::TailMasks;
 use crate::grant_broker::{Clock, View};
-use notchling_engine::cluster::grant_files::GrantValue;
-use notchling_engine::cluster::login_files::{
-    valid_token, LoginFile, LoginStore, CLAUDE, CLUSTER_LOGIN_ENTRY,
-};
-use notchling_engine::cluster::wire::{Origin, OriginTier};
+use notchling_cluster::login_files::{valid_token, LoginFile, LoginStore, CLAUDE};
+use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_engine::control::grant_value::GrantValue;
+use notchling_engine::machines::logins::CLUSTER_LOGIN_ENTRY;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -16,7 +15,7 @@ pub const LOGIN_DELIVER: &str = "login.deliver";
 pub const LOGIN_REVOKE: &str = "login.revoke";
 pub const NODE_OPS: [&str; 2] = [LOGIN_DELIVER, LOGIN_REVOKE];
 pub const LOGIN_ENTRY: &str = CLUSTER_LOGIN_ENTRY;
-pub use notchling_engine::cluster::login_files::CLUSTER_LOGIN_ON;
+pub use notchling_engine::machines::logins::CLUSTER_LOGIN_ON;
 pub const OFF_MESSAGE: &str =
     "this build doesn't take a cluster login: Claude Code's background host would inherit it";
 
@@ -54,9 +53,7 @@ impl LoginHold {
             masks: parts.1,
             view: parts.2,
             clock,
-            jobs: LoginJobs::load(
-                &cluster_dir.join(notchling_engine::cluster::login_files::LOGINS_DIR),
-            ),
+            jobs: LoginJobs::load(&cluster_dir.join(notchling_cluster::login_files::LOGINS_DIR)),
             enabled,
         });
         if !enabled {

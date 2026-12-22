@@ -3,7 +3,7 @@ use crate::cluster_node::ClusterNode;
 use crate::cluster_sessions::LocalRows;
 use crate::snap_ready::{watch_step, ReadyWatch};
 use crate::snap_send::SnapSender;
-use notchling_engine::cluster::snapshot::{Observed, SessionState};
+use notchling_cluster::snapshot::{Observed, SessionState};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};

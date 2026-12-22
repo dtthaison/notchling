@@ -4,8 +4,8 @@ use crate::cluster_promote_kit::{rig, Rig};
 use crate::cluster_testkit::{eventually, node, online, pair, Opts, TestNode};
 use crate::cluster_wiring::{checked, node_caller};
 use crate::switches::{SwitchFlag, CLUSTER, CLUSTER_OFF};
+use notchling_cluster::wire::{Origin, OriginTier};
 use notchling_cluster_net::MemNet;
-use notchling_engine::cluster::wire::{Origin, OriginTier};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode, Handler, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -177,7 +177,7 @@ fn standby_pair(net: &Arc<MemNet>) -> (TestNode, TestNode) {
         .to_string();
     b.node.join(&token, false).unwrap();
     a.node
-        .local(notchling_engine::cluster::LocalCmd::Approve {
+        .local(notchling_cluster::LocalCmd::Approve {
             node: b.id(),
             client: false,
             can_be_master: true,

@@ -1,8 +1,8 @@
 use super::*;
-use notchling_engine::cluster::grant_files::GrantValue;
-use notchling_engine::cluster::grants::{encode_env, SecretAllow};
-use notchling_engine::cluster::wire::OriginTier;
-use notchling_engine::cluster::{fingerprint, Desired, JobState, MemberState, Term};
+use notchling_cluster::grants::{encode_env, SecretAllow};
+use notchling_cluster::wire::OriginTier;
+use notchling_cluster::{fingerprint, Desired, JobState, MemberState, Term};
+use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::vault::{Kind, VaultEntry};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -244,7 +244,7 @@ fn job_on(member: &Member, secrets: &[&str], state: JobState) -> Job {
     Job {
         id: "j-1".to_string(),
         key: "k".to_string(),
-        spec: notchling_engine::cluster::JobSpec {
+        spec: notchling_cluster::JobSpec {
             node: member.id.clone(),
             tool: Tool::Shell,
             cwd: "/work".to_string(),
@@ -529,7 +529,7 @@ fn cluster(home: &Member, vault: &Member, worker: &Member, job: Job) -> ClusterS
         main: BTreeMap::new(),
         kept: std::collections::BTreeSet::new(),
         ended: BTreeMap::new(),
-        failover: notchling_engine::cluster::failover::Failover::default(),
+        failover: notchling_cluster::failover::Failover::default(),
         armed: None,
         holders: BTreeMap::new(),
         claims: BTreeMap::new(),

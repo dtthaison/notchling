@@ -1,8 +1,8 @@
 use crate::cluster_fence_keeper_kit::{claim, mains, node, S1, S2};
 use crate::cluster_move::Link;
 use crate::cluster_returns_kit::{kit, seed_after_promote, Kit};
-use notchling_engine::cluster::state::Command;
-use notchling_engine::cluster::Tool;
+use notchling_cluster::state::Command;
+use notchling_cluster::Tool;
 use notchling_engine::inbox::{ActionId, Kind, State};
 
 fn copies(k: &Kit) -> Vec<Command> {
@@ -136,7 +136,7 @@ fn claims_arriving_after_step_down_still_record_side_copies() {
             Command::Claim {
                 claim: claim(S1, "m1", 1),
             },
-            notchling_engine::cluster::wire::OriginTier::Node,
+            notchling_cluster::wire::OriginTier::Node,
             std::time::Duration::ZERO,
         )
         .unwrap();

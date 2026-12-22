@@ -59,8 +59,8 @@ impl ClusterFleet {
         }
     }
 
-    fn id(node: &str) -> Result<notchling_engine::cluster::id::NodeId, ApiError> {
-        notchling_engine::cluster::id::NodeId::parse(node)
+    fn id(node: &str) -> Result<notchling_cluster::id::NodeId, ApiError> {
+        notchling_cluster::id::NodeId::parse(node)
             .ok_or_else(|| ApiError::bad_request("bad node").with_reason("bad_node"))
     }
 }
@@ -258,7 +258,7 @@ impl GitBundler {
         let name = file.trim_end();
         if !name
             .strip_prefix(".merge_file_")
-            .is_some_and(notchling_engine::cluster::blob::safe_name)
+            .is_some_and(notchling_engine::text::safe_name)
         {
             return Err("bundle_failed");
         }

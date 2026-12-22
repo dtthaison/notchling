@@ -1,7 +1,7 @@
 use crate::cluster_testkit::{pair, Opts};
+use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::{LocalCmd, NodeId};
 use notchling_cluster_net::MemNet;
-use notchling_engine::cluster::wire::{Origin, OriginTier};
-use notchling_engine::cluster::{LocalCmd, NodeId};
 use serde_json::{json, Value};
 use std::time::Duration;
 

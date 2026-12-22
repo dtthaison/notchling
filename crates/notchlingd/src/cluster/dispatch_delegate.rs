@@ -3,7 +3,7 @@ use crate::cluster_node::DELEGATE_WAIT;
 use crate::contract::{self, Failure};
 use crate::delegate_cli;
 use crate::layout::Layout;
-use notchling_engine::cluster::shell_job::CODEX_DELEGATE;
+use notchling_cluster::shell_job::CODEX_DELEGATE;
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{

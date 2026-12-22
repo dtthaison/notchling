@@ -1,8 +1,8 @@
 use crate::cluster_fence_keeper_kit::{claim, node, S1};
 use crate::cluster_returns_kit::{kit, seed_after_promote};
-use notchling_engine::cluster::fence::Gate;
-use notchling_engine::cluster::state::Command;
-use notchling_engine::cluster::wire::OriginTier;
+use notchling_cluster::fence::Gate;
+use notchling_cluster::state::Command;
+use notchling_cluster::wire::OriginTier;
 
 #[test]
 fn handover_target_claims_a_claimed_session_before_starting_it() {
@@ -100,9 +100,7 @@ fn take_back_after_a_promote_leaves_no_moved_gate() {
 fn an_unreadable_cluster_record_claims_nothing_and_says_so() {
     let k = kit("claim-unreadable", seed_after_promote(&[(S1, 1)]));
     let main = k.state().main;
-    let db =
-        k.w.cluster
-            .join(notchling_engine::cluster::persist::CLUSTER_DB);
+    let db = k.w.cluster.join(notchling_engine::cluster_db::CLUSTER_DB);
     std::fs::write(&db, b"not a database").unwrap();
     let why = k.mover.claim_here(S1, &main).unwrap_err();
     assert!(why.contains("can't be read"), "{why}");

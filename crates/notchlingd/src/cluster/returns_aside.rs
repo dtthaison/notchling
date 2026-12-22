@@ -1,4 +1,4 @@
-use notchling_engine::cluster::snapshot::repo_state::RepoFacts;
+use notchling_cluster::snapshot::repo_state::RepoFacts;
 use notchling_engine::control::Launcher;
 use std::path::Path;
 use std::sync::Arc;

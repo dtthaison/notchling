@@ -18,6 +18,7 @@ path = "src/bin/machines.rs"
 
 [dependencies]
 notchling-agent = { path = "../agent" }
+notchling-cluster = { path = "../cluster" }
 notchling-engine = { path = "../engine" }
 notchling-kit = { path = "../kit" }
 notchling-locale = { path = "../locale" }

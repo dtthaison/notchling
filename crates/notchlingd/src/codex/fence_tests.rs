@@ -2,12 +2,12 @@ use super::tests::{setup, Setup, SESSION};
 use super::*;
 use crate::cluster_fence::write_fence;
 use crate::codex_fence::CodexFence;
-use notchling_engine::cluster::fence::{
+use notchling_cluster::fence::{
     after_wait, Fence, FenceFile, Gate, FENCE_VERSION, POLL_MS, WAIT_MAX_MS,
 };
-use notchling_engine::cluster::id::fingerprint;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::id::fingerprint;
+use notchling_cluster::members::Term;
+use notchling_cluster::NodeId;
 use notchling_engine::tools::codex::fake::FakeRun;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;

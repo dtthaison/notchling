@@ -1,6 +1,6 @@
 use crate::grant_roots::valid_key;
-use notchling_engine::cluster::blob::sha256_of;
-use notchling_engine::cluster::grant_files::GrantValue;
+use notchling_cluster::blob::sha256_of;
+use notchling_engine::control::grant_value::GrantValue;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

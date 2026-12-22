@@ -1,4 +1,4 @@
-use notchling_engine::cluster::{qualify, NodeId, Qualified};
+use notchling_cluster::{qualify, NodeId, Qualified};
 use notchling_engine::inbox::{
     clean_label, clean_note, clean_place, peer_alert_actions, ActionId, Change, Item, Kind, Place,
     State, DONE_KEEP_MS, NOTE_MAX, TITLE_MAX,
@@ -151,7 +151,7 @@ fn sanitize(owner: &NodeId, mut item: Item, machine_name: Option<String>) -> Ite
     let allowed = offered(item.kind);
     item.actions.retain(|action| allowed.contains(&action.id));
     item.switch = item.switch.filter(|name| {
-        item.kind == Kind::Consent && notchling_engine::cluster::policy::cluster_may_set(name)
+        item.kind == Kind::Consent && notchling_cluster::policy::cluster_may_set(name)
     });
     item.title = cut(item.title, TITLE_MAX);
     let detail_limit = item.detail_limit();

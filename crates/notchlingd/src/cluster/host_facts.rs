@@ -1,4 +1,4 @@
-use notchling_engine::cluster::ready::HostFacts;
+use notchling_cluster::ready::HostFacts;
 use notchling_engine::control::{Command, Launcher};
 use serde_json::Value;
 use std::path::{Path, PathBuf};

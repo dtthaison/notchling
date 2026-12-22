@@ -1,5 +1,5 @@
-use notchling_engine::cluster::text::{plain, NAME_MAX};
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::NodeId;
+use notchling_engine::text::{plain, NAME_MAX};
 use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;

@@ -1,7 +1,7 @@
 use super::{wipe, Blobs, MAX_OPEN, STALE};
 use crate::cluster_testkit::Dir;
+use notchling_cluster::blob::sha256_of;
 use notchling_engine::bridge::net::crypto::base64;
-use notchling_engine::cluster::blob::sha256_of;
 use notchling_local_api::ErrorCode;
 use serde_json::{json, Value};
 use std::time::SystemTime;

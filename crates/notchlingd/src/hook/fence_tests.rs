@@ -3,12 +3,12 @@ use crate::hook_fence::read_fd_within;
 use crate::hook_fence::{
     answer, answer_within, bounded, budgeted, deny_output, read_fence, spawn_real, Seen,
 };
-use notchling_engine::cluster::fence::{
+use notchling_cluster::fence::{
     after_wait, Fence, FenceFile, Gate, FENCE_FILE, FENCE_VERSION, MAX_FENCE_BYTES, POLL_MS,
     WAIT_MAX_MS,
 };
-use notchling_engine::cluster::id::{fingerprint, NodeId};
-use notchling_engine::cluster::members::Term;
+use notchling_cluster::id::{fingerprint, NodeId};
+use notchling_cluster::members::Term;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

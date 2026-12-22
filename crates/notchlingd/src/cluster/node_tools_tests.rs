@@ -4,9 +4,9 @@ use crate::cluster_logins_probe::{has_claude_profile, Files, LoginProbe};
 use crate::cluster_versions::{with_own, with_probed, with_tools};
 use crate::limits_ops_tests::TempDir;
 use crate::versions_ops::{Clock, VersionsOps};
-use notchling_engine::cluster::logins::{StatusRunner, AGY_LOGIN_FILE};
 use notchling_engine::control::launcher::{FakeLauncher, LaunchOutput};
 use notchling_engine::inbox::{Item, State};
+use notchling_engine::machines::logins::{StatusRunner, AGY_LOGIN_FILE};
 use notchling_engine::versions::mac::Roots;
 use notchling_engine::versions::record::MemoryRecorder;
 use notchling_engine::versions::{Tool, Version};
@@ -35,7 +35,7 @@ struct NoCommands;
 
 impl StatusRunner for NoCommands {
     fn run(&self, argv: &[String], _timeout: Duration) -> Option<(i32, String)> {
-        if argv == notchling_engine::cluster::logins::keychain_argv() {
+        if argv == notchling_engine::machines::logins::keychain_argv() {
             return None;
         }
         panic!("a status command ran: {argv:?}");
