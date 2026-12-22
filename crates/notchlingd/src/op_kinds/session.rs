@@ -92,5 +92,4 @@ pub const FAMILY: Family = Family {
         ops::SESSION_TUNE,
         ops::SESSION_UNSAY,
     ],
-    ..Family::NONE
 };

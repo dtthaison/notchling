@@ -95,29 +95,19 @@ pub fn ends(now_ms: i64, until_ms: i64) -> String {
     }
 }
 
-fn wire(tool: Tool) -> &'static str {
-    match tool {
-        Tool::Claude => "claude",
-        Tool::Codex => "codex",
-        Tool::Antigravity => "antigravity",
-        Tool::Notchling => "notchling",
-    }
-}
-
 fn bare(id: &str) -> &str {
     id.split_once(':').map_or(id, |(_, rest)| rest)
 }
 
 fn is(session: &Session, id: &str) -> bool {
     session.agent.id == id
-        || session
-            .agent
-            .session_id()
-            .is_some_and(|sid| id == sid || id == format!("{}:{sid}", wire(session.tool)))
+        || session.agent.session_id().is_some_and(|sid| {
+            id == sid || id == format!("{}:{sid}", session.tool.contract().name())
+        })
 }
 
 fn sends(grant: &Grant, open: &Session) -> bool {
-    grant.tool == wire(open.tool)
+    grant.tool == open.tool.contract().name()
         && (grant.from == bare(&open.agent.id)
             || open.agent.session_id().is_some_and(|sid| grant.from == sid))
 }
@@ -143,7 +133,7 @@ fn receiver_name(grant: &Grant, sessions: &[Session]) -> String {
 
 fn sender_name(grant: &Grant, sessions: &[Session]) -> String {
     let found = sessions.iter().find(|s| {
-        wire(s.tool) == grant.tool
+        s.tool.contract().name() == grant.tool
             && (bare(&s.agent.id) == grant.from
                 || s.agent.session_id().is_some_and(|sid| sid == grant.from))
     });
