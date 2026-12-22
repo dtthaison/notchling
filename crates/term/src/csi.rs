@@ -70,9 +70,16 @@ impl TerminalScreen {
             b'D' => self.move_to(row, col.saturating_sub(n)),
             b'E' => self.move_to(row.saturating_add(n), 0),
             b'F' => self.move_to(row.saturating_sub(n), 0),
-            b'G' | b'`' => self.move_to(row, n - 1),
+            b'G' | b'`' => {
+                self.note_column(n);
+                self.move_to(row, n - 1);
+            }
             b'd' => self.move_to(n - 1, col),
-            b'H' | b'f' => self.move_to(arg(&numbers, 0, 1) - 1, arg(&numbers, 1, 1) - 1),
+            b'H' | b'f' => {
+                let column = arg(&numbers, 1, 1);
+                self.note_column(column);
+                self.move_to(n - 1, column - 1);
+            }
             b'J' => self.erase_display(first),
             b'K' => self.erase_line(first),
             b'X' => {
@@ -153,6 +160,9 @@ impl TerminalScreen {
     }
 
     fn erase_display(&mut self, mode: i64) {
+        if mode == 2 {
+            self.frame_starts();
+        }
         match mode {
             0 => {
                 self.erase_line(0);
@@ -191,7 +201,12 @@ impl TerminalScreen {
         for &mode in modes {
             match mode {
                 1 => self.app_cursor_keys = on,
-                25 => self.cursor_visible = on,
+                25 => {
+                    self.cursor_visible = on;
+                    if on {
+                        self.frame_shows_cursor();
+                    }
+                }
                 2004 => self.bracketed_paste = on,
                 1000 | 1002 | 1003 => self.mouse_tracking = on,
                 1006 => self.sgr_mouse = on,
@@ -205,6 +220,7 @@ impl TerminalScreen {
                     } else if !on {
                         if let Some(main) = self.saved_main.take() {
                             self.cells = main;
+                            self.release_frame();
                             if mode == 1049 {
                                 self.restore_cursor();
                             }
