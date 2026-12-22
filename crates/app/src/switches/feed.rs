@@ -26,7 +26,13 @@ pub trait SwitchChoice: Send + Sync {
     fn ask(&self) -> Option<Ask> {
         None
     }
-    fn answered(&self) {}
+    fn answered(&self, _on: &[Area]) {}
+    fn keep(&self, _area: Area, _on: bool) -> Result<(), String> {
+        Ok(())
+    }
+    fn unsaved(&self) -> bool {
+        false
+    }
 }
 
 pub struct NoChoice;
@@ -147,17 +153,11 @@ impl Shared {
             }
             topics::SWITCH_CHANGED => {
                 let before = s.switches;
-                if let Some(switch) = event
-                    .data
-                    .get("switch")
-                    .and_then(Value::as_str)
-                    .and_then(Switch::parse)
-                {
-                    let on = event.data.get("on").and_then(Value::as_bool) == Some(true);
-                    if on {
-                        self.restart.observe(Area::of(switch), Said::On, true);
+                if let Some(area) = area_in(&event.data) {
+                    if event.data.get("on").and_then(Value::as_bool) == Some(true) {
+                        self.restart.observe(area, Said::On, true);
                     } else {
-                        self.restart.chose(Area::of(switch), false);
+                        self.restart.chose(area, false);
                     }
                 }
                 if s.switches.apply(&event.data) {
@@ -416,8 +416,12 @@ impl SwitchFeed {
         self.choice.ask()
     }
 
-    pub fn answered(&self) {
-        self.choice.answered();
+    pub fn unsaved(&self) -> bool {
+        self.choice.unsaved()
+    }
+
+    pub fn answered(&self, on: &[Area]) {
+        self.choice.answered(on);
     }
 
     pub fn reached(&self) -> bool {
@@ -449,8 +453,10 @@ impl SwitchFeed {
         match transport.call(op, args) {
             Ok(reply) => {
                 self.shared.restart.chose(Area::of(switch), on);
-                if let Err(e) = self.choice.set(switch, on) {
-                    eprintln!("{}: the choice isn't kept ({e})", switch.wire());
+                if !restored {
+                    if let Err(e) = self.choice.set(switch, on) {
+                        eprintln!("{}: the choice isn't kept ({e})", switch.wire());
+                    }
                 }
                 let mut s = self.shared.state();
                 s.switches.apply(&reply);
@@ -500,12 +506,6 @@ fn run(config: &FeedConfig, shared: &Shared, choice: &dyn SwitchChoice) {
                 if let Some(pending) = pending {
                     shared.load_pending(&pending);
                 }
-                for switch in Switch::ALL {
-                    let said = Said::from_bool(switches.is_on(switch));
-                    shared
-                        .restart
-                        .observe(Area::of(switch), said, choice.get(switch));
-                }
                 {
                     let mut s = shared.state();
                     s.following = true;
@@ -517,7 +517,12 @@ fn run(config: &FeedConfig, shared: &Shared, choice: &dyn SwitchChoice) {
                     s.changes.vault += 1;
                     s.settings = shown_keys();
                 }
-                follow(client, shared);
+                for switch in Switch::ALL {
+                    let remembered = choice.get(switch);
+                    let said = Said::from_bool(shared.state().switches.is_on(switch));
+                    shared.restart.observe(Area::of(switch), said, remembered);
+                }
+                follow(client, shared, choice);
             }
             Err(_) => failures = failures.saturating_add(1),
         }
@@ -559,13 +564,35 @@ fn connect(config: &FeedConfig) -> Result<Connected, ClientError> {
     Ok((client, switches, pending, held))
 }
 
-fn follow(mut client: Client, shared: &Shared) {
+fn follow(mut client: Client, shared: &Shared, choice: &dyn SwitchChoice) {
     while !shared.stopped() {
         match client.next_event(Duration::from_millis(250)) {
-            Ok(Some(event)) => shared.apply(&event),
+            Ok(Some(event)) => heard(shared, choice, &event),
             Ok(None) => {}
             Err(_) => return,
         }
+    }
+}
+
+fn area_in(data: &Value) -> Option<Area> {
+    data.get("switch")
+        .and_then(Value::as_str)
+        .and_then(Area::named)
+}
+
+fn chosen_in(event: &Event) -> Option<(Area, bool)> {
+    let restored = event.data.get("restored").and_then(Value::as_bool) == Some(true);
+    if event.event != topics::SWITCH_CHANGED || restored {
+        return None;
+    }
+    let on = event.data.get("on").and_then(Value::as_bool)?;
+    area_in(&event.data).map(|area| (area, on))
+}
+
+fn heard(shared: &Shared, choice: &dyn SwitchChoice, event: &Event) {
+    shared.apply(event);
+    if let Some((area, on)) = chosen_in(event) {
+        let _ = choice.keep(area, on);
     }
 }
 

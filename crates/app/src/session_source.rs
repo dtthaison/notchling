@@ -617,12 +617,22 @@ impl Drop for SessionSource {
 fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) {
     let mut tried_start = false;
     let mut tried_replace = false;
+    let mut late = None;
     let mut failures = 0u32;
     while !shared.stopped() {
         let mut link = Link::Down;
+        if let Some(replacement) = &replacement {
+            succeed_a_late_stop(&config.socket, replacement, &mut late);
+        }
         let mut made = connect(&config, &mut tried_start);
         if let (Err(ClientError::UntrustedServer(_)), Some(replacement)) = (&made, &replacement) {
-            if replace_holder(&config.socket, replacement, &mut tried_replace, shared) {
+            if replace_holder(
+                &config.socket,
+                replacement,
+                &mut tried_replace,
+                &mut late,
+                shared,
+            ) {
                 made = connect(&config, &mut tried_start);
             }
         }
@@ -657,6 +667,7 @@ fn replace_holder(
     socket: &Path,
     replacement: &Replacement,
     tried: &mut bool,
+    late: &mut Option<u32>,
     shared: &Shared,
 ) -> bool {
     match (replacement.stop)(socket, !*tried) {
@@ -668,6 +679,7 @@ fn replace_holder(
         }
         Replaced::Stuck(holder) => {
             *tried = true;
+            *late = Some(holder.pid());
             shared.set_holder(Some(holder));
             false
         }
@@ -676,6 +688,16 @@ fn replace_holder(
             false
         }
         Replaced::Nobody => false,
+    }
+}
+
+fn succeed_a_late_stop(socket: &Path, replacement: &Replacement, late: &mut Option<u32>) {
+    let Some(pid) = *late else {
+        return;
+    };
+    if matches!((replacement.stop)(socket, false), Replaced::Nobody) {
+        *late = None;
+        let _ = (replacement.start)(socket, pid);
     }
 }
 

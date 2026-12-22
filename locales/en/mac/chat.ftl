@@ -1413,3 +1413,6 @@ chat-mcp-state-pending = Pending approval
 chat-mcp-state-failed = Failed
 # State of an MCP server: not checked yet.
 chat-mcp-state-unknown = Not checked
+
+# Shown where a reply, an answer or a new session is refused because the Sessions switch is off. "Sessions" is the switch's name, "Settings > Daemon" the place of it in this app.
+chat-acting-off = Sessions are off. Turn Sessions on in Settings > Daemon.

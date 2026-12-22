@@ -500,6 +500,11 @@ impl ActingOps {
         let data = json!({"acting": on});
         self.room
             .publish(topics::SETTINGS, topics::ACTING_CHANGED, &data);
+        self.room.publish(
+            topics::SETTINGS,
+            topics::SWITCH_CHANGED,
+            &crate::switches::changed("acting", on, args),
+        );
         Ok(data)
     }
 

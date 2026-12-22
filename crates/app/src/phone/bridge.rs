@@ -176,14 +176,11 @@ impl Bridge {
             });
             return;
         };
-        if let Some(notice) = &self.restart {
-            let said = match status.state {
-                BridgeState::Off => Said::Off,
-                BridgeState::On(_) | BridgeState::Starting => Said::On,
-                BridgeState::Failed(_) => Said::Detached,
-            };
-            notice.observe(Area::Bridge, said, self.choice.get());
-        }
+        let said = match status.state {
+            BridgeState::Off => Said::Off,
+            BridgeState::On(_) | BridgeState::Starting => Said::On,
+            BridgeState::Failed(_) => Said::Detached,
+        };
         let mut error = None;
         let on = status.state.is_on();
         let devices = self.call(&Call::devices());
@@ -217,6 +214,9 @@ impl Bridge {
             }
             s.error = error;
         });
+        if let Some(notice) = &self.restart {
+            notice.observe(Area::Bridge, said, self.choice.get());
+        }
     }
 
     pub fn choose(&self, on: bool) -> Result<(), String> {
@@ -237,8 +237,10 @@ impl Bridge {
                 if let Some(notice) = &self.restart {
                     notice.chose(Area::Bridge, on);
                 }
-                if let Err(e) = self.choice.set(on) {
-                    eprintln!("bridge: the choice isn't kept ({e})");
+                if !restored {
+                    if let Err(e) = self.choice.set(on) {
+                        eprintln!("bridge: the choice isn't kept ({e})");
+                    }
                 }
                 let status = parse_status(&v);
                 self.update(|s| {

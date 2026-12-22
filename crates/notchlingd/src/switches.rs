@@ -33,6 +33,14 @@ pub const MACHINES_OFF: &str =
 pub const BOTS_OFF: &str =
     "bots are off: no maintainer bot runs or opens a pull request until the maintainer turns this on";
 
+pub fn changed(name: &str, on: bool, args: &Value) -> Value {
+    let mut data = json!({"switch": name, "on": on});
+    if args.get("restored").and_then(Value::as_bool) == Some(true) {
+        data["restored"] = json!(true);
+    }
+    data
+}
+
 pub fn cause_of(args: &Value) -> SwitchCause {
     if args.get("restored").and_then(Value::as_bool) == Some(true) {
         SwitchCause::RestoredAtLaunch
@@ -239,8 +247,11 @@ impl SwitchOps {
             scope::mark_recorded();
         }
         let data = json!({"switch": flag.name(), "on": on});
-        self.room
-            .publish(topics::SETTINGS, topics::SWITCH_CHANGED, &data);
+        self.room.publish(
+            topics::SETTINGS,
+            topics::SWITCH_CHANGED,
+            &changed(flag.name(), on, args),
+        );
         Ok(data)
     }
 }
@@ -394,6 +405,25 @@ mod tests {
         assert_eq!(text("switch").as_deref(), Some("accounts"));
         assert_eq!(text("on").as_deref(), Some("true"));
         assert_eq!(text("cause").as_deref(), Some("user"));
+    }
+
+    #[test]
+    fn a_restore_says_so_to_the_app_and_a_choice_does_not() {
+        let room = Arc::new(FakeRoom::default());
+        let ops = SwitchOps::new(Arc::new(Switches::off()), room.clone());
+        for args in [
+            json!({"switch": "vault", "on": true, "restored": true}),
+            json!({"switch": "vault", "on": false, "agentOff": true}),
+        ] {
+            ops.call(&app(), ops::SETTINGS_SET_SWITCH, &args).unwrap();
+        }
+        assert_eq!(
+            room.named("settings.switch"),
+            vec![
+                json!({"switch": "vault", "on": true, "restored": true}),
+                json!({"switch": "vault", "on": false})
+            ]
+        );
     }
 
     #[test]

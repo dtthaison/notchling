@@ -6,7 +6,7 @@ use notchling_engine::machines::runner::Runner;
 use notchling_local_api::leftover::{leftover, Seen};
 use notchling_locale as t;
 
-pub const STOP_WAIT: Duration = Duration::from_secs(5);
+pub const STOP_WAIT: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Holder {

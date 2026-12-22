@@ -217,12 +217,14 @@ pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
             let polled = actions.clone();
             cx.spawn(async move |cx| loop {
                 let (asked, acting) = (bridge.clone(), polled.clone());
-                cx.background_executor()
-                    .spawn(async move {
-                        asked.refresh();
-                        acting.refresh();
-                    })
-                    .await;
+                let phones = cx
+                    .background_executor()
+                    .spawn(async move { asked.refresh() });
+                let sessions = cx.background_executor().spawn(async move {
+                    acting.refresh();
+                });
+                phones.await;
+                sessions.await;
                 cx.background_executor().timer(BRIDGE_POLL).await;
             })
             .detach();

@@ -7,8 +7,8 @@ use notchling_kit::ui::{button, hsla, icon, label, window_appearance, KitStyled}
 use notchling_kit::{Icon, Ink, TypeRole};
 
 use super::restart::{
-    turn_back_on, turn_on_picked, Area, Restart, RestartNotice, Said, TurnOn, CONFIRM_SIZE,
-    CONFIRM_TITLE, NOTICE_BUTTON, NOTICE_SIZE,
+    turn_back_on, turn_on_picked, Area, Restart, RestartNotice, Said, TurnOn, APPLY_WAIT,
+    CONFIRM_SIZE, CONFIRM_TITLE, NOTICE_BUTTON, NOTICE_SIZE,
 };
 use crate::remembered::Ask;
 use notchling_locale as t;
@@ -34,7 +34,11 @@ pub fn window_size(confirming: bool, has_note: bool, areas: usize) -> (f32, f32)
 
 pub fn size_for(state: &Restart, confirming: bool, has_note: bool) -> (f32, f32) {
     if state.asking().is_some() {
-        return (CONFIRM_SIZE.0, confirm_height(state.choosing().len()));
+        let note = if state.stalled() { NOTE_HEIGHT } else { 0.0 };
+        return (
+            CONFIRM_SIZE.0,
+            confirm_height(state.choosing().len()) + note,
+        );
     }
     let (width, height) = window_size(confirming, has_note, state.offer().len());
     if confirming {
@@ -125,7 +129,7 @@ impl RestartNoticeView {
         let notice = self.notice.clone();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
-                .spawn(async move { turn_on_picked(&picked, turn_on.as_ref(), &notice) })
+                .spawn(async move { turn_on_picked(&picked, turn_on, &notice, APPLY_WAIT) })
                 .await;
             this.update_in(cx, |view, window, cx| {
                 view.busy = false;
@@ -243,6 +247,14 @@ impl Render for RestartNoticeView {
                         .gap(px(8.0))
                         .children(rows),
                 )
+                .children(state.stalled().then(|| {
+                    label(
+                        t::settings::switches_ask_no_daemon(),
+                        TypeRole::Meta,
+                        Ink::Needs,
+                        a,
+                    )
+                }))
                 .child(
                     div()
                         .flex()

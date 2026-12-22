@@ -225,6 +225,43 @@ fn a_restored_choice_says_so_and_a_users_does_not() {
     let _ = daemon.1.join();
 }
 
+struct Waiting(Mutex<std::sync::mpsc::Receiver<()>>);
+
+impl SwitchChoice for Waiting {
+    fn get(&self, _: Switch) -> bool {
+        let _ = self.0.lock().unwrap().recv_timeout(Duration::from_secs(20));
+        false
+    }
+    fn set(&self, _: Switch, _: bool) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_keychain_that_waits_on_the_user_does_not_look_like_no_daemon() {
+    let scratch = Scratch::new("sf-wait");
+    let socket = scratch.path().join(SOCKET_NAME);
+    let daemon = serve(&socket, &Arc::default());
+    let (release, wait) = std::sync::mpsc::channel();
+    let feed = SwitchFeed::start(
+        FeedConfig {
+            socket: socket.clone(),
+            version: "test".into(),
+            check_server: false,
+            backoff: Backoff::default(),
+        },
+        Arc::new(Direct { socket }),
+        Arc::new(Waiting(Mutex::new(wait))),
+        Arc::default(),
+    );
+    wait_until("the follow", || {
+        feed.following() && feed.switches().attached
+    });
+    drop(release);
+    daemon.0.shutdown();
+    let _ = daemon.1.join();
+}
+
 struct FeedOnly<'a>(&'a SwitchFeed);
 
 impl TurnOn for FeedOnly<'_> {

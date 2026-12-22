@@ -676,7 +676,7 @@ pub fn trust_text(folder: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acting::OFF_MESSAGE;
+    use crate::acting::off_message;
     use notchling_engine::sessions::{AgentGroup, AgentTarget};
     use serde_json::json;
 
@@ -906,7 +906,7 @@ mod tests {
     #[test]
     fn start_waits_for_acting_and_a_choice() {
         let mut s = sheet();
-        assert_eq!(s.start_control(Acting::Off).tooltip, Some(OFF_MESSAGE));
+        assert_eq!(s.start_control(Acting::Off).tooltip, Some(off_message()));
         assert!(!s.start_control(Acting::Detached).enabled);
         assert!(s.start_control(Acting::On).enabled);
         let empty = NewSession::new(vec![], vec![], "/h");
@@ -969,8 +969,8 @@ mod tests {
         s.pick_folder(2);
         assert_eq!(s.stage, Stage::Choosing);
         s.start();
-        s.started(Err(OFF_MESSAGE.into()));
-        assert_eq!(s.footer(), OFF_MESSAGE);
+        s.started(Err(off_message().into()));
+        assert_eq!(s.footer(), off_message());
         s.stage = Stage::Untrusted;
         s.trust();
         assert_eq!(s.trusted(Err("no tty".into())), None);

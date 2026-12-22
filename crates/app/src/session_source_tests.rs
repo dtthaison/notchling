@@ -371,6 +371,49 @@ mod over_a_socket {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn a_daemon_that_stops_late_is_still_handed_to_its_successor() {
+        use crate::leftover::{Holder, Replaced};
+        use crate::session_source::Replacement;
+
+        let scratch = Scratch::new("ss-late");
+        let socket = scratch.path().join(SOCKET_NAME);
+        let running = serve(&socket, &list_of(&["from-a-stranger"]));
+        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let successors = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let (seen_gone, started) = (gone.clone(), successors.clone());
+        let replacement = Replacement {
+            stop: Arc::new(
+                move |_, may_signal| match seen_gone.load(Ordering::SeqCst) {
+                    true => Replaced::Nobody,
+                    false if may_signal => Replaced::Stuck(Holder::Stuck { pid: 7 }),
+                    false => Replaced::Left(Holder::Unnamed { pid: 7 }),
+                },
+            ),
+            start: Arc::new(move |_, pid| {
+                started.lock().unwrap().push(pid);
+                Ok(notchling_local_api::Started::Spawned)
+            }),
+        };
+        let source = SessionSource::start_replacing(
+            SourceConfig {
+                check_server: true,
+                ..config(&socket, None)
+            },
+            Some(replacement),
+        );
+        wait_for(&source, "the stuck daemon", |v| v.holder_words().is_some());
+        assert_eq!(*successors.lock().unwrap(), [0u32; 0]);
+        gone.store(true, Ordering::SeqCst);
+        wait_for(&source, "its successor", |_| {
+            !successors.lock().unwrap().is_empty()
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(*successors.lock().unwrap(), [7]);
+        stop(running);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn a_socket_served_by_something_else_is_not_talked_to_and_says_so() {
         let scratch = Scratch::new("ss-untrusted");
         let socket = scratch.path().join(SOCKET_NAME);

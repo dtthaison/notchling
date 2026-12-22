@@ -31,6 +31,9 @@ pub mod organizations;
 pub mod pages;
 pub mod phone;
 pub mod remembered;
+#[cfg(target_os = "macos")]
+mod remembered_access;
+mod remembered_trust;
 pub mod search;
 pub mod session_source;
 pub mod sheets;

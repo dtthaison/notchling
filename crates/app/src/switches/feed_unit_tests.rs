@@ -304,3 +304,58 @@ fn the_public_calls_allow_dismiss_and_resolve_a_form() {
     feed.shared.lost();
     assert!(feed.shared.state().allowed.is_empty());
 }
+#[derive(Default)]
+struct Saved(Mutex<Vec<(Area, bool)>>);
+
+impl SwitchChoice for Saved {
+    fn get(&self, _: Switch) -> bool {
+        false
+    }
+    fn set(&self, _: Switch, _: bool) -> Result<(), String> {
+        Ok(())
+    }
+    fn keep(&self, area: Area, on: bool) -> Result<(), String> {
+        self.0.lock().unwrap().push((area, on));
+        Ok(())
+    }
+}
+
+#[test]
+fn a_switch_changed_by_any_path_is_saved_and_a_restore_is_not() {
+    let s = shared();
+    let saved = Saved::default();
+    for data in [
+        json!({"switch": "vault", "on": true}),
+        json!({"switch": "acting", "on": false}),
+        json!({"switch": "bridge", "on": true}),
+        json!({"switch": "accounts", "on": true, "restored": true}),
+        json!({"switch": "cluster", "on": true}),
+        json!({"switch": "vault"}),
+    ] {
+        heard(&s, &saved, &event(topics::SWITCH_CHANGED, data));
+    }
+    assert_eq!(
+        *saved.0.lock().unwrap(),
+        [
+            (Area::Vault, true),
+            (Area::Acting, false),
+            (Area::Bridge, true)
+        ]
+    );
+}
+
+#[test]
+fn an_off_from_elsewhere_is_not_turned_back_on() {
+    let s = shared();
+    for area in [Area::Acting, Area::Bridge] {
+        s.restart.observe(area, Said::On, true);
+    }
+    for name in ["acting", "bridge"] {
+        let off = json!({"switch": name, "on": false});
+        heard(&s, &Saved::default(), &event(topics::SWITCH_CHANGED, off));
+    }
+    for area in [Area::Acting, Area::Bridge] {
+        s.restart.observe(area, Said::Off, true);
+    }
+    assert_eq!(s.restart.state().due(), []);
+}

@@ -289,3 +289,69 @@ fn a_fixed_bridge_never_calls_and_refuses() {
     assert_eq!(bridge.revoke("d1"), Err(DETACHED_MESSAGE.to_owned()));
     assert_eq!(bridge.snapshot(), Snapshot::detached());
 }
+#[test]
+fn a_restore_is_not_saved_as_a_new_choice() {
+    let (bridge, _, chosen) = fake(daemon("running"));
+    bridge.choose_as(true, true).unwrap();
+    assert!(!*lock(&chosen));
+    bridge.choose_as(true, false).unwrap();
+    assert!(*lock(&chosen));
+}
+
+struct Waiting(Mutex<std::sync::mpsc::Receiver<()>>);
+
+impl Choice for Waiting {
+    fn get(&self) -> bool {
+        let _ = lock(&self.0).recv_timeout(std::time::Duration::from_secs(20));
+        false
+    }
+    fn set(&self, _: bool) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn seen_while_the_keychain_waits(seen: impl Fn() -> bool) -> bool {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < end {
+        if seen() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    false
+}
+
+#[test]
+fn the_bridge_shows_its_state_before_the_keychain_is_read() {
+    let (release, wait) = std::sync::mpsc::channel();
+    let bridge = Bridge::over(Box::new(Fake {
+        calls: Arc::default(),
+        answer: Box::new(daemon("running")),
+    }))
+    .with_choice(Box::new(Waiting(Mutex::new(wait))))
+    .with_restart(Arc::default());
+    std::thread::scope(|threads| {
+        threads.spawn(|| bridge.refresh());
+        let shown = seen_while_the_keychain_waits(|| bridge.snapshot().attached);
+        drop(release);
+        assert!(shown);
+    });
+}
+
+#[test]
+fn sessions_shows_its_state_before_the_keychain_is_read() {
+    let (release, wait) = std::sync::mpsc::channel();
+    let actions = crate::actions::Actions::over(Box::new(Fake {
+        calls: Arc::default(),
+        answer: Box::new(|_, _| Ok(json!({"acting": true}))),
+    }))
+    .with_choice(Box::new(Waiting(Mutex::new(wait))))
+    .with_restart(Arc::default());
+    std::thread::scope(|threads| {
+        threads.spawn(|| actions.refresh());
+        let shown =
+            seen_while_the_keychain_waits(|| actions.acting(true) == crate::acting::Acting::On);
+        drop(release);
+        assert!(shown);
+    });
+}

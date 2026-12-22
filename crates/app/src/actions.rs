@@ -229,15 +229,16 @@ impl Actions {
             Ok(status) => acting::from_status(&status),
             Err(e) => acting::after_error(&e).unwrap_or_else(|| self.said()),
         };
+        self.set(now);
         if let Some(notice) = &self.restart {
             let said = match now {
                 Acting::On => Said::On,
                 Acting::Off => Said::Off,
                 Acting::Detached => Said::Detached,
             };
-            notice.observe(Area::Acting, said, self.choice.get());
+            let remembered = self.choice.get();
+            notice.observe(Area::Acting, said, remembered);
         }
-        self.set(now);
         now
     }
 
@@ -261,8 +262,10 @@ impl Actions {
                 if let Some(notice) = &self.restart {
                     notice.chose(Area::Acting, on);
                 }
-                if let Err(e) = self.choice.set(on) {
-                    eprintln!("acting: the choice isn't kept ({e})");
+                if !restored {
+                    if let Err(e) = self.choice.set(on) {
+                        eprintln!("acting: the choice isn't kept ({e})");
+                    }
                 }
                 Ok(now)
             }
@@ -353,7 +356,7 @@ impl Actions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acting::{Decision, OFF_MESSAGE};
+    use crate::acting::{off_message, Decision};
     use crate::switches::restart::{Area, RestartNotice};
     use notchling_local_api::{ApiError, ErrorCode};
     use std::sync::Arc;
@@ -599,7 +602,7 @@ mod tests {
         let err = actions
             .send(&Request::permission("s1", Decision::Allow))
             .unwrap_err();
-        assert_eq!(err, OFF_MESSAGE);
+        assert_eq!(err, off_message());
         assert!(calls.lock().unwrap().is_empty());
         assert_eq!(actions.refresh(), Acting::Off);
         assert_eq!(calls.lock().unwrap().len(), 1);
@@ -616,9 +619,9 @@ mod tests {
         });
         assert_eq!(
             actions.ask_answer("q1", AskAnswer::Choice(1)).unwrap_err(),
-            OFF_MESSAGE
+            off_message()
         );
-        assert_eq!(actions.ask_dismiss("q1").unwrap_err(), OFF_MESSAGE);
+        assert_eq!(actions.ask_dismiss("q1").unwrap_err(), off_message());
         assert!(calls.lock().unwrap().is_empty());
         assert_eq!(actions.refresh(), Acting::On);
         assert_eq!(
@@ -647,14 +650,14 @@ mod tests {
             "daemon.status" => Ok(json!({"acting": true})),
             _ => Err(ClientError::Api(ApiError::new(
                 ErrorCode::Forbidden,
-                OFF_MESSAGE,
+                "acting is off: turn Sessions on in Settings > Daemon",
             ))),
         });
         assert_eq!(actions.refresh(), Acting::On);
         assert_eq!(actions.acting(true), Acting::On);
         assert_eq!(actions.acting(false), Acting::Detached);
         let err = actions.send(&Request::reply("s1", "hi")).unwrap_err();
-        assert_eq!(err, OFF_MESSAGE);
+        assert_eq!(err, "acting is off: turn Sessions on in Settings > Daemon");
         assert_eq!(actions.acting(true), Acting::Off);
         let sent: Vec<String> = calls.lock().unwrap().iter().map(|c| c.0.clone()).collect();
         assert_eq!(sent, ["daemon.status", "session.reply"]);

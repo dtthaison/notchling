@@ -62,6 +62,11 @@ fn run(seen: Seen, runner: &ScriptedRunner, may_signal: bool) -> Replaced {
 }
 
 #[test]
+fn a_stop_is_waited_for_as_long_as_the_updater_waits() {
+    assert_eq!(STOP_WAIT, Duration::from_secs(15));
+}
+
+#[test]
 fn a_leftover_gets_one_term_and_is_reported_stopped() {
     let runner = machine(&[STARTED], true);
     assert_eq!(run(left(), &runner, true), Replaced::Stopped(4242));

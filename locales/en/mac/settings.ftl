@@ -2420,3 +2420,8 @@ settings-about-github-merge = The App may merge pull requests that have full evi
 
 # Under Release on the Autonomy page. Words people search for: release, beta, stable, publish.
 settings-about-github-release = The App may cut and promote releases.
+
+# Under the list in the notice that asks which switches to turn on, when the background service didn't take the picks. The picks stay.
+settings-switches-ask-no-daemon = The daemon isn't answering. Nothing was saved. Try again.
+# In Settings, Daemon, when a switch choice couldn't be written to the Keychain.
+settings-switches-unsaved = { -brand-notchling } couldn't save your switches in the Keychain, so they won't be remembered after a restart.

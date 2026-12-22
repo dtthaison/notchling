@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use notchling_engine::settings::Settings;
@@ -22,13 +23,20 @@ pub enum Ask {
     Unreadable(String),
 }
 
+pub trait ChoiceItem: VaultKeychain {
+    fn delete(&self) -> Result<(), KeychainError>;
+}
+
 pub trait SwitchStore: Send + Sync {
     fn get(&self, area: Area) -> bool;
     fn set(&self, area: Area, on: bool) -> Result<(), String>;
     fn ask(&self) -> Option<Ask> {
         None
     }
-    fn answered(&self) {}
+    fn answered(&self, _on: &[Area]) {}
+    fn unsaved(&self) -> bool {
+        false
+    }
 }
 
 fn key(area: Area) -> &'static str {
@@ -107,8 +115,16 @@ impl SwitchChoice for Arc<dyn SwitchStore> {
         SwitchStore::ask(self.as_ref())
     }
 
-    fn answered(&self) {
-        SwitchStore::answered(self.as_ref())
+    fn answered(&self, on: &[Area]) {
+        SwitchStore::answered(self.as_ref(), on)
+    }
+
+    fn keep(&self, area: Area, on: bool) -> Result<(), String> {
+        SwitchStore::set(self.as_ref(), area, on)
+    }
+
+    fn unsaved(&self) -> bool {
+        SwitchStore::unsaved(self.as_ref())
     }
 }
 
@@ -120,30 +136,43 @@ enum Loaded {
     Refused(String),
 }
 
+struct State {
+    loaded: Loaded,
+    chosen: BTreeSet<String>,
+}
+
 pub struct ItemStore {
-    item: Box<dyn VaultKeychain>,
+    item: Box<dyn ChoiceItem>,
     file: PathBuf,
     set_up: bool,
-    loaded: Mutex<Loaded>,
+    state: Mutex<State>,
+    unsaved: AtomicBool,
 }
 
 impl ItemStore {
-    pub fn new(item: Box<dyn VaultKeychain>, file: PathBuf) -> ItemStore {
+    pub fn new(item: Box<dyn ChoiceItem>, file: PathBuf) -> ItemStore {
         let set_up = Flags { file: file.clone() }.get(FIRST_RUN_KEY);
         ItemStore {
             item,
             file,
             set_up,
-            loaded: Mutex::new(Loaded::Unread),
+            state: Mutex::new(State {
+                loaded: Loaded::Unread,
+                chosen: BTreeSet::new(),
+            }),
+            unsaved: AtomicBool::new(false),
         }
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut Loaded) -> T) -> T {
-        let mut loaded = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
-        if matches!(*loaded, Loaded::Unread) {
-            *loaded = self.read();
+    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(state.loaded, Loaded::Unread) {
+            state.loaded = self.read();
+            if matches!(state.loaded, Loaded::Absent) && !self.set_up {
+                let _ = self.save(&mut state, BTreeSet::new());
+            }
         }
-        f(&mut loaded)
+        f(&mut state)
     }
 
     fn read(&self) -> Loaded {
@@ -157,20 +186,28 @@ impl ItemStore {
         }
     }
 
-    fn save(&self, loaded: &mut Loaded, on: BTreeSet<String>) -> Result<(), String> {
+    fn save(&self, state: &mut State, on: BTreeSet<String>) -> Result<(), String> {
         let list: Vec<&String> = on.iter().collect();
         let data = serde_json::to_vec(&list).map_err(|e| e.to_string())?;
-        match self.item.write(&data) {
+        match self.item.delete().and_then(|()| self.item.write(&data)) {
             Ok(()) => {
-                *loaded = Loaded::Kept(on);
+                state.loaded = Loaded::Kept(on);
+                self.unsaved.store(false, Ordering::SeqCst);
                 self.drop_file_keys();
                 Ok(())
             }
             Err(e) => {
                 let why = why(&e);
-                *loaded = Loaded::Refused(why.clone());
+                state.loaded = Loaded::Refused(why.clone());
                 Err(why)
             }
+        }
+    }
+
+    fn give_up(&self, on: bool) {
+        let gone = self.item.delete().is_ok();
+        if on || !gone {
+            self.unsaved.store(true, Ordering::SeqCst);
         }
     }
 
@@ -196,71 +233,83 @@ fn why(error: &KeychainError) -> String {
 
 impl SwitchStore for ItemStore {
     fn get(&self, area: Area) -> bool {
-        self.with(|loaded| matches!(loaded, Loaded::Kept(on) if on.contains(key(area))))
+        self.with(|state| matches!(&state.loaded, Loaded::Kept(on) if on.contains(key(area))))
     }
 
     fn set(&self, area: Area, on: bool) -> Result<(), String> {
-        self.with(|loaded| {
-            let mut next = match loaded {
-                Loaded::Refused(why) => return Err(why.clone()),
-                Loaded::Kept(kept) if kept.contains(key(area)) == on => return Ok(()),
+        self.with(|state| {
+            let name = key(area).to_owned();
+            if on {
+                state.chosen.insert(name.clone());
+            } else {
+                state.chosen.remove(&name);
+            }
+            let mut next = match &state.loaded {
+                Loaded::Refused(why) => {
+                    let why = why.clone();
+                    self.give_up(on);
+                    return Err(why);
+                }
+                Loaded::Kept(kept) if kept.contains(&name) == on => return Ok(()),
                 Loaded::Kept(kept) => kept.clone(),
                 Loaded::Absent if !on => return Ok(()),
                 _ => BTreeSet::new(),
             };
             if on {
-                next.insert(key(area).to_owned());
+                next.insert(name);
             } else {
-                next.remove(key(area));
+                next.remove(&name);
             }
-            self.save(loaded, next)
+            self.save(state, next).inspect_err(|_| self.give_up(on))
         })
     }
 
     fn ask(&self) -> Option<Ask> {
-        self.with(|loaded| match loaded {
-            Loaded::Absent => self.set_up.then_some(Ask::Moved),
+        self.with(|state| match &state.loaded {
+            _ if !self.set_up => None,
+            Loaded::Absent => Some(Ask::Moved),
             Loaded::Garbled(why) | Loaded::Refused(why) => Some(Ask::Unreadable(why.clone())),
             Loaded::Unread | Loaded::Kept(_) => None,
         })
     }
 
-    fn answered(&self) {
-        self.with(|loaded| {
-            if matches!(loaded, Loaded::Absent | Loaded::Garbled(_)) {
-                let _ = self.save(loaded, BTreeSet::new());
+    fn answered(&self, on: &[Area]) {
+        self.with(|state| {
+            let mut next = match &state.loaded {
+                Loaded::Kept(kept) => kept.clone(),
+                _ => BTreeSet::new(),
+            };
+            next.extend(state.chosen.iter().cloned());
+            next.extend(on.iter().map(|area| key(*area).to_owned()));
+            if self.save(state, next).is_err() {
+                self.unsaved.store(true, Ordering::SeqCst);
             }
         })
     }
-}
 
-#[cfg(all(target_os = "macos", not(test)))]
-struct SecurityItem;
-
-#[cfg(all(target_os = "macos", not(test)))]
-impl VaultKeychain for SecurityItem {
-    fn read(&self) -> Result<Option<Vec<u8>>, KeychainError> {
-        match security_framework::passwords::get_generic_password(SERVICE, ACCOUNT) {
-            Ok(data) => Ok(Some(data)),
-            Err(e) if e.code() == -25300 => Ok(None),
-            Err(e) => Err(keychain_error(e)),
-        }
-    }
-
-    fn write(&self, data: &[u8]) -> Result<(), KeychainError> {
-        security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, data)
-            .map_err(keychain_error)
+    fn unsaved(&self) -> bool {
+        self.unsaved.load(Ordering::SeqCst)
     }
 }
 
-#[cfg(all(target_os = "macos", not(test)))]
-fn keychain_error(e: security_framework::base::Error) -> KeychainError {
-    match e.code() {
-        -128 | -25293 | -25308 => KeychainError::Denied,
-        code => KeychainError::Other(code, e.message().unwrap_or_else(|| "error".into())),
-    }
+#[cfg(any(target_os = "macos", test))]
+pub fn real_item_allowed(root: &DataRoot, home: Option<&Path>, exe: Option<&Path>) -> bool {
+    let (Some(home), Some(exe)) = (home, exe) else {
+        return false;
+    };
+    let mut above = exe.ancestors().skip(1);
+    let bundled = ["MacOS", "Contents", "Notchling.app"].iter().all(|name| {
+        above
+            .next()
+            .and_then(Path::file_name)
+            .is_some_and(|n| n == *name)
+    });
+    bundled
+        && root.fixture.is_none()
+        && root.data_dir == home.join("Library/Application Support/Notchling")
 }
 
+#[cfg(not(target_os = "macos"))]
 fn is_the_real_folder(root: &DataRoot) -> bool {
     root.fixture.is_none()
         && notchling_platform::paths::data_dir().as_deref() == Some(root.data_dir.as_path())
@@ -269,19 +318,21 @@ fn is_the_real_folder(root: &DataRoot) -> bool {
 #[cfg(all(target_os = "macos", not(test)))]
 pub fn for_run(root: &DataRoot) -> Arc<dyn SwitchStore> {
     static ONE: std::sync::OnceLock<Arc<ItemStore>> = std::sync::OnceLock::new();
-    if !is_the_real_folder(root) {
+    let home = crate::remembered_access::account_home();
+    let exe = std::env::current_exe().and_then(std::fs::canonicalize).ok();
+    if !real_item_allowed(root, home.as_deref(), exe.as_deref()) {
         return Arc::new(NoStore);
     }
     ONE.get_or_init(|| {
         let file = root.data_dir.join("settings.json");
-        Arc::new(ItemStore::new(Box::new(SecurityItem), file))
+        let item = crate::remembered_access::SecurityItem::new(SERVICE, ACCOUNT);
+        Arc::new(ItemStore::new(Box::new(item), file))
     })
     .clone()
 }
 
 #[cfg(all(target_os = "macos", test))]
-pub fn for_run(root: &DataRoot) -> Arc<dyn SwitchStore> {
-    let _ = is_the_real_folder(root);
+pub fn for_run(_: &DataRoot) -> Arc<dyn SwitchStore> {
     Arc::new(NoStore)
 }
 
@@ -298,3 +349,7 @@ pub fn for_run(root: &DataRoot) -> Arc<dyn SwitchStore> {
 #[cfg(test)]
 #[path = "remembered_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "remembered_fail_tests.rs"]
+mod fail_tests;

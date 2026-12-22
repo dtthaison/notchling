@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::feed::SwitchFeed;
 use super::Switch;
+use crate::acting::Acting;
 use crate::actions::Actions;
 use crate::phone::bridge::Bridge;
 use crate::remembered::Ask;
@@ -52,6 +55,14 @@ impl Area {
             Area::Install => "Install: this app may write hooks and skills.",
             Area::Machines => "Machines: agents may ask to reach and change your machines.",
             Area::Bots => "Bots: maintainer bots may run and open pull requests.",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Area> {
+        match name {
+            "acting" => Some(Area::Acting),
+            "bridge" => Some(Area::Bridge),
+            other => Switch::parse(other).map(Area::of),
         }
     }
 
@@ -125,6 +136,7 @@ pub struct Restart {
     asked: bool,
     ask: Option<Ask>,
     picked: BTreeSet<Area>,
+    stalled: bool,
 }
 
 impl Restart {
@@ -168,6 +180,7 @@ impl Restart {
         self.failed.clear();
         self.ask = None;
         self.picked.clear();
+        self.stalled = false;
     }
 
     pub fn fail(&mut self, area: Area, why: String) {
@@ -182,7 +195,9 @@ impl Restart {
     pub fn lost(&mut self) {
         self.offered.clear();
         self.failed.clear();
-        self.off.clear();
+        if self.ask.is_none() {
+            self.off.clear();
+        }
     }
 
     pub fn due(&self) -> Vec<Area> {
@@ -215,6 +230,10 @@ impl Restart {
         }
     }
 
+    pub fn stalled(&self) -> bool {
+        self.stalled
+    }
+
     pub fn picked(&self) -> Vec<Area> {
         self.picked.iter().copied().collect()
     }
@@ -222,6 +241,7 @@ impl Restart {
     pub fn answer(&mut self) {
         self.ask = None;
         self.picked.clear();
+        self.stalled = false;
     }
 
     pub fn shows(&self) -> bool {
@@ -314,6 +334,14 @@ impl RestartNotice {
         self.with(Restart::answer);
     }
 
+    pub fn applying(&self) {
+        self.with(|r| r.stalled = false);
+    }
+
+    pub fn stall(&self) {
+        self.with(|r| r.stalled = true);
+    }
+
     pub fn state(&self) -> Restart {
         self.with(|r| r.clone())
     }
@@ -380,7 +408,19 @@ impl TurnOn for LiveTurnOn {
     }
 
     fn answered(&self) {
-        self.feed.answered();
+        let switches = self.feed.switches();
+        let mut on: Vec<Area> = Switch::ALL
+            .into_iter()
+            .filter(|s| switches.is_on(*s))
+            .map(Area::of)
+            .collect();
+        if self.actions.acting(true) == Acting::On {
+            on.push(Area::Acting);
+        }
+        if self.bridge.snapshot().state.is_on() {
+            on.push(Area::Bridge);
+        }
+        self.feed.answered(&on);
     }
 }
 
@@ -404,16 +444,55 @@ pub fn restore(areas: &[Area], with: &dyn TurnOn, notice: &RestartNotice) -> Vec
         .collect()
 }
 
-pub fn turn_on_picked(areas: &[Area], with: &dyn TurnOn, notice: &RestartNotice) {
-    for area in areas {
-        match with.turn_on(*area) {
-            Ok(()) => notice.chose(*area, true),
-            Err(e) if with.reached() => notice.fail(*area, e),
-            Err(_) => notice.unreached(*area),
+pub const APPLY_WAIT: Duration = Duration::from_secs(15);
+
+pub fn turn_on_picked(
+    areas: &[Area],
+    with: Arc<dyn TurnOn>,
+    notice: &RestartNotice,
+    wait: Duration,
+) {
+    notice.applying();
+    let Some(tried) = attempt(areas, &with, wait) else {
+        notice.stall();
+        return;
+    };
+    for (area, result) in tried {
+        match result {
+            Ok(()) => notice.chose(area, true),
+            Err(e) => notice.fail(area, e),
         }
     }
-    with.answered();
     notice.answer();
+    with.answered();
+}
+
+type Tried = Vec<(Area, Result<(), String>)>;
+
+fn attempt(areas: &[Area], with: &Arc<dyn TurnOn>, wait: Duration) -> Option<Tried> {
+    let (done, heard) = std::sync::mpsc::channel();
+    let given_up = Arc::new(AtomicBool::new(false));
+    let (areas, with, stop) = (areas.to_vec(), with.clone(), given_up.clone());
+    std::thread::Builder::new()
+        .name("notchling-switch-picks".into())
+        .spawn(move || {
+            let mut tried = Vec::new();
+            for area in areas {
+                if stop.load(Ordering::SeqCst) {
+                    return;
+                }
+                let result = with.turn_on(area);
+                if result.is_err() && !with.reached() {
+                    return;
+                }
+                tried.push((area, result));
+            }
+            let _ = done.send(tried);
+        })
+        .ok()?;
+    let tried = heard.recv_timeout(wait).ok();
+    given_up.store(true, Ordering::SeqCst);
+    tried
 }
 
 pub fn turn_back_on(areas: &[Area], with: &dyn TurnOn) -> Vec<String> {

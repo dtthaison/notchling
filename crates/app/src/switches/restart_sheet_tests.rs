@@ -96,11 +96,16 @@ fn the_one_question_waits_for_a_daemon_and_turns_on_only_what_was_picked() {
     assert_eq!(notice.state().due(), []);
     assert_eq!(notice.state().picked(), []);
     notice.pick(Area::Vault);
-    let daemon = Daemon {
+    let daemon = Arc::new(Daemon {
         trusted: true,
         ..Daemon::default()
-    };
-    turn_on_picked(&notice.state().picked(), &daemon, &notice);
+    });
+    turn_on_picked(
+        &notice.state().picked(),
+        daemon.clone(),
+        &notice,
+        APPLY_WAIT,
+    );
     assert_eq!(*daemon.turned.lock().unwrap(), [Area::Vault]);
     assert_eq!(daemon.answers.load(Ordering::SeqCst), 1);
     assert!(!notice.state().shows());
@@ -116,4 +121,66 @@ fn not_now_ends_the_question() {
     notice.observe(Area::Vault, Said::Off, false);
     assert!(!notice.state().wants_ask());
     assert!(!notice.state().shows());
+}
+fn asking_with(areas: &[Area]) -> RestartNotice {
+    let notice = RestartNotice::default();
+    for area in areas {
+        notice.observe(*area, Said::Off, false);
+    }
+    notice.set_ask(Some(Ask::Moved));
+    for area in areas {
+        notice.pick(*area);
+    }
+    notice
+}
+
+#[test]
+fn a_pick_the_daemon_never_got_keeps_the_sheet_and_saves_nothing() {
+    let notice = asking_with(&[Area::Vault, Area::Bots]);
+    let daemon = Arc::new(Daemon::default());
+    turn_on_picked(
+        &notice.state().picked(),
+        daemon.clone(),
+        &notice,
+        APPLY_WAIT,
+    );
+    let state = notice.state();
+    assert!(state.shows() && state.stalled());
+    assert_eq!(state.picked(), [Area::Vault, Area::Bots]);
+    assert_eq!(daemon.answers.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn losing_the_daemon_keeps_an_open_question_and_its_picks() {
+    let notice = asking_with(&[Area::Vault]);
+    notice.lost();
+    assert!(notice.state().shows());
+    assert_eq!(notice.state().picked(), [Area::Vault]);
+}
+
+struct Silent(Mutex<std::sync::mpsc::Receiver<()>>);
+
+impl TurnOn for Silent {
+    fn turn_on(&self, _: Area) -> Result<(), String> {
+        let _ = self.0.lock().unwrap().recv_timeout(Duration::from_secs(20));
+        Ok(())
+    }
+}
+
+#[test]
+fn a_daemon_that_never_answers_gives_the_sheet_back() {
+    let notice = asking_with(&[Area::Vault]);
+    let (release, wait) = std::sync::mpsc::channel();
+    let started = std::time::Instant::now();
+    turn_on_picked(
+        &notice.state().picked(),
+        Arc::new(Silent(Mutex::new(wait))),
+        &notice,
+        Duration::from_millis(50),
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
+    drop(release);
+    let state = notice.state();
+    assert!(state.shows() && state.stalled());
+    assert_eq!(state.picked(), [Area::Vault]);
 }

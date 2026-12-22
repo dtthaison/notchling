@@ -16,6 +16,13 @@ struct Fake {
 #[derive(Clone, Default)]
 struct Shared(Arc<Fake>);
 
+impl ChoiceItem for Shared {
+    fn delete(&self) -> Result<(), KeychainError> {
+        *self.0.data.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
 impl VaultKeychain for Shared {
     fn read(&self) -> Result<Option<Vec<u8>>, KeychainError> {
         self.0.calls.fetch_add(1, Ordering::SeqCst);
@@ -94,7 +101,6 @@ fn a_refused_item_is_asked_for_once_and_says_why() {
         assert!(!kept.get(area));
     }
     assert!(kept.set(Area::Vault, true).is_err());
-    kept.answered();
     assert!(matches!(kept.ask(), Some(Ask::Unreadable(why)) if !why.is_empty()));
     assert_eq!(item.0.calls.load(Ordering::SeqCst), 1);
 }
@@ -105,7 +111,7 @@ fn an_answer_of_no_is_kept_so_it_asks_only_once() {
     let file = set_up_file(&scratch);
     let item = Shared::default();
     let kept = store(&item, &file);
-    kept.answered();
+    kept.answered(&[]);
     assert_eq!(store(&item, &file).ask(), None);
 }
 
@@ -114,18 +120,6 @@ fn a_new_install_is_not_asked() {
     let scratch = Scratch::new("kept-new");
     let file = scratch.path().join("settings.json");
     assert_eq!(store(&Shared::default(), &file).ask(), None);
-}
-
-#[test]
-fn another_folder_never_gets_the_item() {
-    let scratch = Scratch::new("kept-elsewhere");
-    let fixture = DataRoot::fixture(scratch.path());
-    assert!(!is_the_real_folder(&fixture));
-    let elsewhere = DataRoot {
-        fixture: None,
-        ..fixture
-    };
-    assert!(!is_the_real_folder(&elsewhere));
 }
 
 #[test]
