@@ -278,7 +278,6 @@ fn runs_cargo(argv: &[String]) -> bool {
 
 fn job_target(
     set: &ResolvedSet,
-    argv: &[String],
     plan: &RunPlan,
     project: &Path,
     env: &dyn Fn(&str) -> Option<String>,
@@ -286,7 +285,7 @@ fn job_target(
     let chosen = ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"]
         .iter()
         .any(|name| passed(set, env, name).is_some());
-    if chosen || is_repro(&set.name) || !runs_cargo(argv) {
+    if chosen {
         return None;
     }
     usable_target(
@@ -486,14 +485,15 @@ pub fn command(
 ) -> Command {
     let project = real(&plan.project);
     let temp = real(&plan.temp);
-    let own = job_target(set, argv, plan, &project, env);
-    let cargo = if own.is_some() {
-        own.clone()
-    } else if plan.sandbox && !is_repro(&set.name) {
-        cargo_target(set, argv, &project, home_of(plan, env).as_deref(), env)
-    } else {
+    let shared = if is_repro(&set.name) {
         None
+    } else {
+        cargo_target(set, argv, &project, home_of(plan, env).as_deref(), env)
     };
+    let own = shared
+        .as_ref()
+        .and_then(|_| job_target(set, plan, &project, env));
+    let cargo = own.clone().or(shared).filter(|_| plan.sandbox);
     let writes: Vec<PathBuf> = writes.iter().cloned().chain(cargo).collect();
     let mut cmd = if plan.sandbox {
         let mut cmd = Command::new(SANDBOX_EXEC);

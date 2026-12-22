@@ -391,7 +391,11 @@ impl ChecksOps {
             home: std::env::var_os("HOME").map(PathBuf::from),
             sandbox: true,
             deny: self.sets.deny.clone(),
-            build: job_build(&root),
+            build: job_build(
+                &build_target::shared_root(),
+                &root,
+                args.get("jobFolder").and_then(Value::as_str),
+            ),
         };
         let at = self.now_iso();
         let still_approved = || -> Result<(), String> {
@@ -461,9 +465,28 @@ pub(crate) fn worktree_of(args: &Value, main: &Path) -> Result<PathBuf, ApiError
     Ok(path)
 }
 
-pub(crate) fn job_build(root: &Path) -> Option<PathBuf> {
-    let shared = std::fs::canonicalize(build_target::shared_root()).ok()?;
-    build_target::dir_in(&shared, root).filter(|dir| dir.is_dir())
+pub(crate) fn job_build(shared: &Path, root: &Path, given: Option<&str>) -> Option<PathBuf> {
+    let folder = std::fs::canonicalize(given?).ok()?;
+    let root = std::fs::canonicalize(root).ok()?;
+    if !folder.starts_with(&root) || !own_folder(shared) {
+        return None;
+    }
+    let shared = std::fs::canonicalize(shared).ok()?;
+    build_target::dir_in(&shared, &folder).filter(|dir| own_folder(dir))
+}
+
+#[cfg(unix)]
+fn own_folder(dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let mine = std::env::var_os("HOME")
+        .and_then(|home| std::fs::metadata(home).ok())
+        .map(|home| home.uid());
+    std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && Some(m.uid()) == mine)
+}
+
+#[cfg(not(unix))]
+fn own_folder(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
 }
 
 #[cfg(test)]

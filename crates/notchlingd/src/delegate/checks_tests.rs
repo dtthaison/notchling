@@ -157,6 +157,13 @@ fn the_gate_asks_the_checks_for_the_fix_since_the_last_review_and_not_by_the_aut
     let first = gate_args(&root, &GateAsk::default());
     assert!(first.get("since").is_none());
     assert!(first.get("notBy").is_none());
+    assert!(first.get("jobFolder").is_none());
+    let job = job_args(&root, &root.join("backend"), &ask);
+    assert_eq!(
+        job["jobFolder"],
+        root.join("backend").display().to_string().as_str()
+    );
+    assert_eq!(job["since"], "0123abcd");
 }
 
 #[test]

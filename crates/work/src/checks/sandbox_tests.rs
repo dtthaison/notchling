@@ -618,8 +618,12 @@ fn checks_after_a_job_build_in_the_jobs_own_folder() {
     let env = env_of(&dir, &[("CARGO_TARGET_DIR", chosen.clone())]);
     let kept = run(&passing, &p, &["cargo", "test"], &env);
     assert_eq!(env_set(&kept, "CARGO_TARGET_DIR"), Some(chosen));
-    p.build = Some(dir.join("missing"));
     let env = env_of(&dir, &[]);
+    std::fs::remove_file(dir.join("home/.cargo/config.toml")).unwrap();
+    let unshared = run(&s, &p, &["cargo", "test"], &env);
+    assert_eq!(env_set(&unshared, "CARGO_TARGET_DIR"), None);
+    configure(&dir, &configured.display().to_string());
+    p.build = Some(dir.join("missing"));
     let gone = run(&s, &p, &["cargo", "test"], &env);
     assert_eq!(env_set(&gone, "CARGO_TARGET_DIR"), None);
 }

@@ -518,3 +518,35 @@ fn a_run_reply_names_a_failed_save() {
 fn sandboxed() -> bool {
     notchling_work::checks::runner::sandbox_available()
 }
+
+#[cfg(unix)]
+#[test]
+fn only_a_jobs_own_folder_is_its_build_folder() {
+    use crate::checks_sets::job_build;
+    use notchling_engine::delegate::build_target::dir_in;
+    use std::path::Path;
+    let base = tempfile::tempdir().unwrap();
+    let base = base.path().canonicalize().unwrap();
+    let (shared, repo, other) = (base.join("shared"), base.join("repo"), base.join("other"));
+    let nested = repo.join("backend");
+    for dir in [&shared, &repo.join(".git"), &nested, &other.join(".git")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(nested.join("Cargo.toml"), "").unwrap();
+    std::fs::write(other.join("Cargo.toml"), "").unwrap();
+    let text = |dir: &Path| dir.display().to_string();
+    let job = text(&nested);
+    assert_eq!(job_build(&shared, &repo, Some(&job)), None);
+    let own = dir_in(&shared, &nested).unwrap();
+    std::fs::create_dir(&own).unwrap();
+    std::fs::create_dir(dir_in(&shared, &other).unwrap()).unwrap();
+    assert_eq!(job_build(&shared, &repo, Some(&job)), Some(own.clone()));
+    assert_eq!(job_build(&shared, &repo, None), None);
+    assert_eq!(job_build(&shared, &repo, Some(&text(&other))), None);
+    let linked = base.join("linked");
+    std::os::unix::fs::symlink(&shared, &linked).unwrap();
+    assert_eq!(job_build(&linked, &repo, Some(&job)), None);
+    std::fs::remove_dir(&own).unwrap();
+    std::os::unix::fs::symlink(&other, &own).unwrap();
+    assert_eq!(job_build(&shared, &repo, Some(&job)), None);
+}
