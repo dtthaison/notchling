@@ -139,7 +139,7 @@ const PYTHON_CODE: &[&str] = &[
     r"\bsys\s*\.\s*(modules|path\w*|meta_path|settrace|setprofile)\b",
     r"\b(rmtree|unlink|rmdir|removedirs|send2trash|symlink_to|hardlink_to|expanduser|expandvars|f?chdir|pardir)\b",
     r"\.\s*home\s*\(",
-    r"\.\s*sep\b\s*([^)\s]|$)",
+    r"\.\s*sep\b",
     r"\bos\s*\.\s*path\s+import\b(\s*[(*]|[^\n;]*\b(split|sep)\b)",
     r"\b(getattr|setattr|delattr|globals|locals|vars|breakpoint|attrgetter|methodcaller)\b",
     r"(^|[^.\w])compile\s*\(",
@@ -528,8 +528,15 @@ fn starts_like_a_path(text: &str) -> bool {
     })
 }
 
-fn joined_lines(code: &str) -> String {
-    code.replace("\\\n", " ")
+fn readings(code: &str) -> Vec<String> {
+    let code = code
+        .replace("split(os.sep)", "split()")
+        .replace("split(os.path.sep)", "split()");
+    if !code.contains("\\\n") {
+        return vec![code];
+    }
+    let (tight, spaced) = (code.replace("\\\n", ""), code.replace("\\\n", " "));
+    vec![code, tight, spaced]
 }
 
 fn without_id_names(dir: &Path, code: &str) -> String {
@@ -658,11 +665,16 @@ impl Reach<'_> {
     }
 
     fn code_ok(&self, dir: &Path, piece: &Piece, places_files: bool) -> bool {
-        let code = &joined_lines(&piece.code);
+        readings(&piece.code)
+            .iter()
+            .all(|code| self.reading_ok(dir, piece.lang, code, places_files))
+    }
+
+    fn reading_ok(&self, dir: &Path, lang: Lang, code: &str, places_files: bool) -> bool {
         if code.contains('\r')
             || code.contains('\0')
             || code.chars().any(looks_like_ascii)
-            || reaches_out(piece.lang, code)
+            || reaches_out(lang, code)
             || climbs_from_here(code)
         {
             return false;
@@ -671,7 +683,7 @@ impl Reach<'_> {
         let texts = literals(&shown);
         texts.len() <= MAX_LITERALS
             && texts.iter().all(|text| self.text_ok(dir, text))
-            && !(piece.lang == Lang::Python && imports_from(dir, code, places_files))
+            && !(lang == Lang::Python && imports_from(dir, code, places_files))
     }
 }
 

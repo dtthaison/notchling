@@ -244,6 +244,11 @@ fn python_that_reaches_out_or_deletes_is_not_lifted() {
         "from os.path import \\\n    sep\nopen(sep + 'etc/passwd')",
         "from os . path import sep",
         "s = os.sep\nopen(s + 'etc/passwd')",
+        "s = (os.sep); open(s + 'etc/passwd')",
+        "open('/\\\netc/passwd')",
+        "open(\"\"\"\\\n/etc/passwd\"\"\")",
+        "open('.e\\\nnv')",
+        "os.sys\\\ntem('ls')",
         "import \\\n    subprocess",
         "from os.path import sep; open(sep + 'etc/passwd')",
         "import os.path as p; open(p.sep + 'etc/passwd')",
@@ -296,6 +301,7 @@ fn node_that_reaches_out_or_deletes_is_not_lifted() {
         "require('rimraf')",
         "fs.readFileSync(1 ? \"id_work\" : 'x')",
         "require('fs-extra').remove('src')",
+        "fs.readFileSync('/\\\netc/passwd')",
         "process?.env",
         "process?.['env']",
         "const {constructor: F} = () => 0",
@@ -357,6 +363,7 @@ fn a_module_file_in_the_folder_is_not_imported_unseen() {
     std::fs::create_dir(folder.path().join("tools")).unwrap();
     std::fs::create_dir(folder.path().join("sub")).unwrap();
     for code in [
+        "# x \\\nimport json",
         "import json",
         "import os, json",
         "from json import loads",
