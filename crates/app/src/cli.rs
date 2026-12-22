@@ -13,6 +13,9 @@ pub enum Command {
         out: PathBuf,
         data_root: Option<PathBuf>,
     },
+    ProbeChoices {
+        read: bool,
+    },
     Version,
     Help,
 }
@@ -34,6 +37,8 @@ where
             "--data-root" => {
                 data_root = Some(PathBuf::from(value(&mut args, "--data-root", "a folder")?))
             }
+            "--probe-switch-choices" => return Ok(Command::ProbeChoices { read: false }),
+            "--probe-switch-choices-read" => return Ok(Command::ProbeChoices { read: true }),
             "--version" | "-V" => return Ok(Command::Version),
             "--help" | "-h" => return Ok(Command::Help),
             other => return Err(format!("unknown argument: {other}")),
@@ -90,7 +95,10 @@ pub fn usage() -> String {
     let mut text = String::from(
         "usage: notchling-app [--data-root <dir>] [--open-chat]       the menu bar app (--open-chat: open Chat at launch)\n       \
          notchling-app --render <view> --out <file.png> [--data-root <dir>]\n       \
-         notchling-app --version | --help\n\n--data-root <dir> (or NOTCHLING_DATA_ROOT) reads \
+         notchling-app --probe-switch-choices\n       \
+         notchling-app --version | --help\n\n--probe-switch-choices makes a Keychain item of \
+         its own, reads it in a second process, says whether this build trusts it and deletes \
+         it; it exits 0 only when the second read is accepted.\n\n--data-root <dir> (or NOTCHLING_DATA_ROOT) reads \
          sessions from a fixture root laid out as <dir>/claude, <dir>/notchling and <dir>/codex, \
          never the real folders. A render without one reads the fixture this build carries. \
          NOTCHLING_RENDER_APPEARANCE=light|dark renders in that appearance instead of the \
@@ -182,6 +190,14 @@ mod tests {
     fn version_help_and_unknown() {
         assert_eq!(parse_str("--version"), Ok(Command::Version));
         assert_eq!(parse_str("-h"), Ok(Command::Help));
+        assert_eq!(
+            parse_str("--probe-switch-choices"),
+            Ok(Command::ProbeChoices { read: false })
+        );
+        assert_eq!(
+            parse_str("--probe-switch-choices-read"),
+            Ok(Command::ProbeChoices { read: true })
+        );
         assert_eq!(
             parse_str("--frobnicate"),
             Err("unknown argument: --frobnicate".to_owned())

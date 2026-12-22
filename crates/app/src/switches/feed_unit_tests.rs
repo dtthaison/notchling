@@ -1,4 +1,5 @@
 use super::*;
+use crate::testutil::Noted;
 
 fn event(name: &str, data: Value) -> Event {
     Event {
@@ -137,7 +138,6 @@ fn a_feed_with_no_daemon_shows_its_fixed_switches_and_cannot_choose() {
     assert!(!feed.is_live() && !feed.following());
     assert!(feed.switches().is_on(Switch::Vault));
     assert!(feed.approvals().is_empty() && feed.requests().is_empty());
-    assert!(!feed.chosen(Switch::Vault));
     assert!(feed.choose(Switch::Vault, true).is_err());
     let none = SwitchFeed::none();
     assert_eq!(none.switches(), Switches::detached());
@@ -228,7 +228,6 @@ fn a_settings_change_queues_its_key_once_until_it_is_taken() {
     let feed = SwitchFeed {
         shared: Arc::new(s),
         transport: None,
-        choice: Arc::new(NoChoice),
     };
     for (key, value) in [
         ("chatHistory", json!("8mb")),
@@ -304,58 +303,48 @@ fn the_public_calls_allow_dismiss_and_resolve_a_form() {
     feed.shared.lost();
     assert!(feed.shared.state().allowed.is_empty());
 }
-#[derive(Default)]
-struct Saved(Mutex<Vec<(Area, bool)>>);
 
-impl SwitchChoice for Saved {
-    fn get(&self, _: Switch) -> bool {
-        false
-    }
-    fn set(&self, _: Switch, _: bool) -> Result<(), String> {
-        Ok(())
-    }
-    fn keep(&self, area: Area, on: bool) -> Result<(), String> {
-        self.0.lock().unwrap().push((area, on));
-        Ok(())
+fn shared_over(restart: Arc<RestartNotice>) -> Shared {
+    Shared {
+        restart,
+        ..shared()
     }
 }
 
 #[test]
 fn a_switch_changed_by_any_path_is_saved_and_a_restore_is_not() {
-    let s = shared();
-    let saved = Saved::default();
+    let kept = Noted::with(&[Area::Acting]);
+    let notice = kept.notice();
+    let s = shared_over(notice.clone());
     for data in [
         json!({"switch": "vault", "on": true}),
         json!({"switch": "acting", "on": false}),
         json!({"switch": "bridge", "on": true}),
         json!({"switch": "accounts", "on": true, "restored": true}),
         json!({"switch": "cluster", "on": true}),
-        json!({"switch": "vault"}),
+        json!({"switch": "bots"}),
     ] {
-        heard(&s, &saved, &event(topics::SWITCH_CHANGED, data));
+        s.apply(&event(topics::SWITCH_CHANGED, data));
     }
-    assert_eq!(
-        *saved.0.lock().unwrap(),
-        [
-            (Area::Vault, true),
-            (Area::Acting, false),
-            (Area::Bridge, true)
-        ]
-    );
+    assert!(notice.flush(Duration::from_secs(10)));
+    assert_eq!(kept.on(), [Area::Bridge, Area::Vault]);
 }
 
 #[test]
 fn an_off_from_elsewhere_is_not_turned_back_on() {
     let s = shared();
+    s.restart.hears(&[]);
     for area in [Area::Acting, Area::Bridge] {
-        s.restart.observe(area, Said::On, true);
+        s.restart.observe(area, Said::On);
     }
     for name in ["acting", "bridge"] {
         let off = json!({"switch": name, "on": false});
-        heard(&s, &Saved::default(), &event(topics::SWITCH_CHANGED, off));
+        s.apply(&event(topics::SWITCH_CHANGED, off));
     }
-    for area in [Area::Acting, Area::Bridge] {
-        s.restart.observe(area, Said::Off, true);
+    for said in [Said::On, Said::Off] {
+        for area in [Area::Acting, Area::Bridge] {
+            s.restart.observe(area, said);
+        }
     }
-    assert_eq!(s.restart.state().due(), []);
+    assert_eq!(s.restart.state().due(), [], "an old answer changes nothing");
 }

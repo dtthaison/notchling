@@ -120,7 +120,7 @@ pub trait Acting: Send + Sync {
 }
 
 pub const ACTING_OFF: &str =
-    "The Mac isn't allowed to control sessions yet. Turn Sessions on in Settings > Daemon on the Mac.";
+    "The Mac isn't allowed to control sessions yet. Turn Sessions on in Settings > Permissions on the Mac.";
 
 pub struct ActingOff;
 

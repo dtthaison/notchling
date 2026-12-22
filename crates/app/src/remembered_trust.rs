@@ -15,10 +15,18 @@ pub struct Acl {
     pub description: String,
 }
 
+impl Acl {
+    fn names(&self, wanted: &[&str]) -> bool {
+        self.authorizations
+            .iter()
+            .any(|a| wanted.contains(&a.as_str()))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Me {
     pub paths: Vec<String>,
-    pub partitions: Vec<String>,
+    pub team: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,44 +34,52 @@ pub enum Foreign {
     Unknown,
     AnyProgram,
     OtherProgram,
+    NoPartition,
     OtherPartition,
 }
 
 pub fn refusal(acls: &[Acl], me: &Me) -> Option<Foreign> {
     let mut readers = 0;
     for acl in acls {
-        let names = |wanted: &[&str]| {
-            acl.authorizations
-                .iter()
-                .any(|a| wanted.contains(&a.as_str()))
-        };
-        if names(&READS) {
-            readers += 1;
-            let Some(apps) = &acl.apps else {
-                return Some(Foreign::AnyProgram);
-            };
-            let mine = |app: &String| me.paths.iter().any(|p| same_path(p, app));
-            if !apps.iter().all(mine) {
-                return Some(Foreign::OtherProgram);
-            }
+        if !acl.names(&READS) {
+            continue;
         }
-        if names(&[PARTITIONS]) && !me.partitions.is_empty() {
-            let only_mine = partitions(&acl.description).is_some_and(|all| {
-                !all.is_empty() && all.iter().all(|p| me.partitions.contains(p))
-            });
-            if !only_mine {
-                return Some(Foreign::OtherPartition);
-            }
+        readers += 1;
+        let Some(apps) = &acl.apps else {
+            return Some(Foreign::AnyProgram);
+        };
+        let mine = |app: &String| me.paths.iter().any(|p| same_path(p, app));
+        if !apps.iter().all(mine) {
+            return Some(Foreign::OtherProgram);
         }
     }
-    (readers == 0).then_some(Foreign::Unknown)
+    if readers == 0 {
+        return Some(Foreign::Unknown);
+    }
+    let marked = partitions_in(acls);
+    if marked.is_empty() {
+        return Some(Foreign::NoPartition);
+    }
+    let mine = me.team.as_ref().map(|team| format!("teamid:{team}"));
+    let only_mine = marked.iter().all(|p| p.is_some() && *p == mine);
+    (!only_mine).then_some(Foreign::OtherPartition)
+}
+
+pub fn partitions_in(acls: &[Acl]) -> Vec<Option<String>> {
+    acls.iter()
+        .filter(|acl| acl.names(&[PARTITIONS]))
+        .flat_map(|acl| match partitions(&acl.description) {
+            Some(all) if !all.is_empty() => all.into_iter().map(Some).collect(),
+            _ => vec![None],
+        })
+        .collect()
 }
 
 fn same_path(a: &str, b: &str) -> bool {
     a.trim_end_matches('/') == b.trim_end_matches('/')
 }
 
-pub fn partitions(description: &str) -> Option<Vec<String>> {
+fn partitions(description: &str) -> Option<Vec<String>> {
     let text = description.trim();
     if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;

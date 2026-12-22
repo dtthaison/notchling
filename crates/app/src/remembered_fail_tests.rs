@@ -1,141 +1,128 @@
+use super::tests::{set_up_file, started, Shared};
 use super::*;
-
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use serde_json::json;
 
 use crate::testutil::Scratch;
 
 const DATA: &str = "Library/Application Support/Notchling";
 
-#[derive(Default)]
-struct Fake {
-    data: Mutex<Option<Vec<u8>>>,
-    writes_fail: AtomicBool,
-    deletes_fail: AtomicBool,
-    reads_denied: AtomicBool,
-}
-
-#[derive(Clone, Default)]
-struct Shared(Arc<Fake>);
-
-impl Shared {
-    fn text(&self) -> Option<String> {
-        let data = self.0.data.lock().unwrap().clone();
-        data.map(|d| String::from_utf8(d).unwrap())
-    }
-}
-
-impl VaultKeychain for Shared {
-    fn read(&self) -> Result<Option<Vec<u8>>, KeychainError> {
-        if self.0.reads_denied.load(Ordering::SeqCst) {
-            return Err(KeychainError::Denied);
-        }
-        Ok(self.0.data.lock().unwrap().clone())
-    }
-
-    fn write(&self, data: &[u8]) -> Result<(), KeychainError> {
-        let mut held = self.0.data.lock().unwrap();
-        if self.0.writes_fail.load(Ordering::SeqCst) {
-            return Err(KeychainError::Denied);
-        }
-        if held.is_some() {
-            return Err(KeychainError::Unsupported("updated in place"));
-        }
-        *held = Some(data.to_vec());
-        Ok(())
-    }
-}
-
-impl ChoiceItem for Shared {
-    fn delete(&self) -> Result<(), KeychainError> {
-        if self.0.deletes_fail.load(Ordering::SeqCst) {
-            return Err(KeychainError::Denied);
-        }
-        *self.0.data.lock().unwrap() = None;
-        Ok(())
-    }
-}
-
-fn store(item: &Shared, scratch: &Scratch, set_up: bool) -> ItemStore {
-    let file = scratch.path().join("settings.json");
-    if set_up {
-        let mut settings = Settings::open(&file).unwrap();
-        settings.set_unchecked(FIRST_RUN_KEY, json!(true)).unwrap();
-    }
-    ItemStore::new(Box::new(item.clone()), file)
+fn fails(flag: &std::sync::Mutex<bool>, on: bool) {
+    *flag.lock().unwrap() = on;
 }
 
 #[test]
-fn an_off_that_cannot_be_saved_deletes_the_item() {
+fn an_off_that_cannot_be_written_leaves_no_item_that_says_on() {
     let scratch = Scratch::new("fail-off");
-    let item = Shared::default();
-    let kept = store(&item, &scratch, true);
-    kept.set(Area::Vault, true).unwrap();
-    item.0.writes_fail.store(true, Ordering::SeqCst);
-    assert!(kept.set(Area::Vault, false).is_err());
+    let item = Shared::holding(r#"["vault"]"#);
+    let (mut store, _) = started(&item, &set_up_file(&scratch));
+    fails(&item.0.writes_fail, true);
+    store.set(Area::Vault, false);
     assert_eq!(item.text(), None);
-    assert!(!kept.unsaved());
+    assert_eq!(store.memory(), Memory::Kept, "nothing is on to forget");
 }
 
 #[test]
-fn an_off_that_cannot_be_saved_or_deleted_is_said() {
+fn an_off_the_keychain_refuses_says_the_switch_may_come_back() {
     let scratch = Scratch::new("fail-off-both");
-    let item = Shared::default();
-    let kept = store(&item, &scratch, true);
-    kept.set(Area::Vault, true).unwrap();
-    item.0.writes_fail.store(true, Ordering::SeqCst);
-    item.0.deletes_fail.store(true, Ordering::SeqCst);
-    assert!(kept.set(Area::Vault, false).is_err());
-    assert!(kept.unsaved());
+    let item = Shared::holding(r#"["bots","vault"]"#);
+    let (mut store, _) = started(&item, &set_up_file(&scratch));
+    fails(&item.0.deletes_fail, true);
+    store.set(Area::Vault, false);
+    assert_eq!(store.memory(), Memory::OffMayReturn);
+    store.set(Area::Machines, true);
+    assert_eq!(store.memory(), Memory::OffMayReturn, "it still says vault");
+    fails(&item.0.deletes_fail, false);
+    store.set(Area::Accounts, true);
+    assert_eq!(store.memory(), Memory::Kept);
+    assert_eq!(
+        item.text().as_deref(),
+        Some(r#"["accounts","machines","bots"]"#)
+    );
 }
 
 #[test]
-fn an_off_while_the_item_is_refused_deletes_it() {
-    let scratch = Scratch::new("fail-off-denied");
-    let item = Shared::default();
-    store(&item, &scratch, true).set(Area::Vault, true).unwrap();
-    item.0.reads_denied.store(true, Ordering::SeqCst);
-    let kept = store(&item, &scratch, true);
-    assert!(!kept.get(Area::Vault));
-    let _ = kept.set(Area::Vault, false);
-    assert_eq!(item.text(), None);
+fn an_off_over_an_item_this_copy_refuses_deletes_it() {
+    for denied in [false, true] {
+        let scratch = Scratch::new("fail-off-refused");
+        let item = Shared::holding(r#"["vault"]"#);
+        fails(&item.0.foreign, true);
+        fails(&item.0.reads_denied, denied);
+        let (mut store, loaded) = started(&item, &set_up_file(&scratch));
+        assert!(loaded.on.is_empty());
+        store.set(Area::Vault, false);
+        assert_eq!(item.text(), None, "denied: {denied}");
+    }
 }
 
 #[test]
-fn an_on_that_cannot_be_saved_is_said() {
+fn one_failed_write_costs_no_choice_once_writes_work_again() {
     let scratch = Scratch::new("fail-on");
-    let item = Shared::default();
-    let kept = store(&item, &scratch, true);
-    item.0.writes_fail.store(true, Ordering::SeqCst);
-    assert!(kept.set(Area::Vault, true).is_err());
-    assert!(kept.unsaved());
+    let item = Shared::holding(r#"["bots"]"#);
+    let (mut store, _) = started(&item, &set_up_file(&scratch));
+    fails(&item.0.writes_fail, true);
+    store.set(Area::Vault, true);
+    assert_eq!(store.memory(), Memory::NotKept);
+    fails(&item.0.writes_fail, false);
+    store.set(Area::Accounts, true);
+    assert_eq!(store.memory(), Memory::Kept);
+    assert_eq!(
+        item.text().as_deref(),
+        Some(r#"["accounts","vault","bots"]"#)
+    );
 }
 
 #[test]
-fn the_answer_replaces_a_denied_item_so_it_is_not_asked_again() {
-    let scratch = Scratch::new("fail-denied-answer");
-    let item = Shared::default();
-    *item.0.data.lock().unwrap() = Some(br#"["bots"]"#.to_vec());
-    item.0.reads_denied.store(true, Ordering::SeqCst);
-    let kept = store(&item, &scratch, true);
-    assert!(matches!(kept.ask(), Some(Ask::Unreadable(_))));
-    let _ = kept.set(Area::Vault, true);
-    kept.answered(&[Area::Accounts]);
-    assert_eq!(item.text().as_deref(), Some(r#"["accounts","vault"]"#));
-    item.0.reads_denied.store(false, Ordering::SeqCst);
-    assert_eq!(store(&item, &scratch, true).ask(), None);
+fn a_question_whose_item_is_refused_again_is_not_asked_a_third_time() {
+    let scratch = Scratch::new("fail-loop");
+    let file = set_up_file(&scratch);
+    let item = Shared::holding(r#"["bots"]"#);
+    fails(&item.0.foreign, true);
+    let (mut store, loaded) = started(&item, &file);
+    assert!(matches!(loaded.ask, Some(Ask::Unreadable(why)) if !why.is_empty()));
+    store.answered(&[Area::Accounts]);
+    for start in 0..3 {
+        let (store, loaded) = started(&item, &file);
+        assert_eq!(loaded, Loaded::default(), "start {start}");
+        assert_eq!(store.memory(), Memory::NotKept, "start {start}");
+    }
 }
 
 #[test]
-fn a_first_run_saves_an_empty_list_so_a_new_user_is_never_asked() {
-    let scratch = Scratch::new("fail-first-run");
+fn an_answer_that_cannot_be_saved_is_not_asked_for_at_every_start() {
+    let scratch = Scratch::new("fail-answer");
+    let file = set_up_file(&scratch);
     let item = Shared::default();
-    let first = store(&item, &scratch, false);
-    assert!(!first.get(Area::Vault));
-    assert_eq!(first.ask(), None);
-    assert_eq!(item.text().as_deref(), Some("[]"));
-    assert_eq!(store(&item, &scratch, true).ask(), None);
+    let (mut store, loaded) = started(&item, &file);
+    assert_eq!(loaded.ask, Some(Ask::Moved));
+    fails(&item.0.writes_fail, true);
+    store.answered(&[Area::Vault]);
+    assert_eq!(store.memory(), Memory::NotKept);
+    let (store, loaded) = started(&item, &file);
+    assert_eq!(loaded, Loaded::default());
+    assert_eq!(store.memory(), Memory::NotKept);
+}
+
+#[test]
+fn a_build_no_team_signed_asks_nothing_keeps_nothing_and_still_deletes_on_an_off() {
+    let scratch = Scratch::new("fail-ad-hoc");
+    let item = Shared::holding(r#"["vault"]"#);
+    let file = set_up_file(&scratch);
+    let mut store = ItemStore::new(Box::new(item.clone()), file, false);
+    assert_eq!(store.load(), Loaded::default());
+    store.set(Area::Bots, true);
+    store.answered(&[Area::Bots]);
+    assert!(item.0.calls.lock().unwrap().is_empty());
+    store.set(Area::Vault, false);
+    store.set(Area::Bots, true);
+    assert_eq!(*item.0.calls.lock().unwrap(), ["delete"]);
+    assert_eq!(store.memory(), Memory::NotKept);
+}
+
+#[test]
+fn with_no_store_at_all_settings_is_told() {
+    let mut store = NoStore;
+    store.set(Area::Vault, true);
+    assert_eq!(store.load(), Loaded::default());
+    assert_eq!(store.memory(), Memory::NotKept);
 }
 
 #[test]

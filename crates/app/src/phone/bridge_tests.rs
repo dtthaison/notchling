@@ -1,5 +1,6 @@
 use super::*;
-use crate::switches::restart::{Area, RestartNotice};
+use crate::switches::restart::Area;
+use crate::testutil::Noted;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::json;
 use std::io;
@@ -21,29 +22,17 @@ impl Transport for Fake {
     }
 }
 
-struct Memory(Arc<Mutex<bool>>);
-
-impl Choice for Memory {
-    fn get(&self) -> bool {
-        *lock(&self.0)
-    }
-    fn set(&self, on: bool) -> Result<(), String> {
-        *lock(&self.0) = on;
-        Ok(())
-    }
-}
-
 fn fake(
     answer: impl Fn(&str, &Value) -> Result<Value, ClientError> + Send + Sync + 'static,
-) -> (Bridge, Calls, Arc<Mutex<bool>>) {
+) -> (Bridge, Calls, Noted) {
     let calls = Arc::new(Mutex::new(Vec::new()));
-    let chosen = Arc::new(Mutex::new(false));
+    let kept = Noted::default();
     let bridge = Bridge::over(Box::new(Fake {
         calls: calls.clone(),
         answer: Box::new(answer),
     }))
-    .with_choice(Box::new(Memory(chosen.clone())));
-    (bridge, calls, chosen)
+    .with_restart(kept.notice());
+    (bridge, calls, kept)
 }
 
 fn ops_of(calls: &Calls) -> Vec<String> {
@@ -94,16 +83,13 @@ fn refresh_reads_status_phones_and_tunnel() {
 
 #[test]
 fn a_remembered_choice_never_turns_the_bridge_on_it_only_offers_the_notice() {
-    let (bridge, calls, chosen) = fake(|op, _| match op {
+    let (bridge, calls, _) = fake(|op, _| match op {
         "bridge.status" => Ok(json!({"state": "off"})),
         "bridge.set" => Ok(json!({"state": "running", "port": 47821})),
         _ => Ok(json!({"devices": []})),
     });
-    let notice = Arc::new(RestartNotice::default());
+    let notice = Noted::with(&[Area::Bridge]).notice();
     let bridge = bridge.with_restart(notice.clone());
-    bridge.refresh();
-    assert_eq!(notice.state().offer(), []);
-    *lock(&chosen) = true;
     bridge.refresh();
     bridge.refresh();
     assert_eq!(bridge.snapshot().state, BridgeState::Off);
@@ -111,29 +97,6 @@ fn a_remembered_choice_never_turns_the_bridge_on_it_only_offers_the_notice() {
     assert_eq!(notice.state().offer(), [Area::Bridge]);
     assert_eq!(bridge.choose(true), Ok(()));
     assert_eq!(notice.state().offer(), []);
-}
-
-#[test]
-fn off_reaches_the_daemon_even_when_the_choice_cant_be_kept() {
-    let calls: Calls = Arc::default();
-    let bridge = Bridge::over(Box::new(Fake {
-        calls: calls.clone(),
-        answer: Box::new(daemon("off")),
-    }))
-    .with_choice(Box::new(Broken));
-    assert_eq!(bridge.choose(false), Ok(()));
-    assert_eq!(ops_of(&calls), ["bridge.set"]);
-}
-
-struct Broken;
-
-impl Choice for Broken {
-    fn get(&self) -> bool {
-        true
-    }
-    fn set(&self, _: bool) -> Result<(), String> {
-        Err("settings file can't be read".into())
-    }
 }
 
 #[test]
@@ -172,18 +135,19 @@ fn a_daemon_without_the_bridge_is_attached_with_a_reason() {
 
 #[test]
 fn choosing_keeps_the_choice_and_tells_the_daemon() {
-    let (bridge, calls, chosen) = fake(daemon("running"));
+    let (bridge, calls, kept) = fake(daemon("running"));
     assert_eq!(bridge.choose(true), Ok(()));
-    assert!(*lock(&chosen));
+    assert_eq!(saved(&bridge, &kept), [Area::Bridge]);
     assert!(bridge.snapshot().state.is_on());
     assert_eq!(
         lock(&calls).first().cloned(),
         Some(("bridge.set".to_owned(), json!({"on": true})))
     );
-    let (bridge, _, chosen) = fake(daemon("off"));
-    *lock(&chosen) = true;
+    let (bridge, _, _) = fake(daemon("off"));
+    let kept = Noted::with(&[Area::Bridge]);
+    let bridge = bridge.with_restart(kept.notice());
     assert_eq!(bridge.choose(false), Ok(()));
-    assert!(!*lock(&chosen));
+    assert_eq!(saved(&bridge, &kept), []);
     assert_eq!(bridge.snapshot().state, BridgeState::Off);
 }
 
@@ -289,69 +253,18 @@ fn a_fixed_bridge_never_calls_and_refuses() {
     assert_eq!(bridge.revoke("d1"), Err(DETACHED_MESSAGE.to_owned()));
     assert_eq!(bridge.snapshot(), Snapshot::detached());
 }
+
+fn saved(bridge: &Bridge, kept: &Noted) -> Vec<Area> {
+    let notice = bridge.restart.as_ref().unwrap();
+    assert!(notice.flush(std::time::Duration::from_secs(10)));
+    kept.on()
+}
+
 #[test]
 fn a_restore_is_not_saved_as_a_new_choice() {
-    let (bridge, _, chosen) = fake(daemon("running"));
+    let (bridge, _, kept) = fake(daemon("running"));
     bridge.choose_as(true, true).unwrap();
-    assert!(!*lock(&chosen));
+    assert_eq!(saved(&bridge, &kept), []);
     bridge.choose_as(true, false).unwrap();
-    assert!(*lock(&chosen));
-}
-
-struct Waiting(Mutex<std::sync::mpsc::Receiver<()>>);
-
-impl Choice for Waiting {
-    fn get(&self) -> bool {
-        let _ = lock(&self.0).recv_timeout(std::time::Duration::from_secs(20));
-        false
-    }
-    fn set(&self, _: bool) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-fn seen_while_the_keychain_waits(seen: impl Fn() -> bool) -> bool {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while std::time::Instant::now() < end {
-        if seen() {
-            return true;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    false
-}
-
-#[test]
-fn the_bridge_shows_its_state_before_the_keychain_is_read() {
-    let (release, wait) = std::sync::mpsc::channel();
-    let bridge = Bridge::over(Box::new(Fake {
-        calls: Arc::default(),
-        answer: Box::new(daemon("running")),
-    }))
-    .with_choice(Box::new(Waiting(Mutex::new(wait))))
-    .with_restart(Arc::default());
-    std::thread::scope(|threads| {
-        threads.spawn(|| bridge.refresh());
-        let shown = seen_while_the_keychain_waits(|| bridge.snapshot().attached);
-        drop(release);
-        assert!(shown);
-    });
-}
-
-#[test]
-fn sessions_shows_its_state_before_the_keychain_is_read() {
-    let (release, wait) = std::sync::mpsc::channel();
-    let actions = crate::actions::Actions::over(Box::new(Fake {
-        calls: Arc::default(),
-        answer: Box::new(|_, _| Ok(json!({"acting": true}))),
-    }))
-    .with_choice(Box::new(Waiting(Mutex::new(wait))))
-    .with_restart(Arc::default());
-    std::thread::scope(|threads| {
-        threads.spawn(|| actions.refresh());
-        let shown =
-            seen_while_the_keychain_waits(|| actions.acting(true) == crate::acting::Acting::On);
-        drop(release);
-        assert!(shown);
-    });
+    assert_eq!(saved(&bridge, &kept), [Area::Bridge]);
 }

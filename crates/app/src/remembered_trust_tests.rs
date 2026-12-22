@@ -6,7 +6,7 @@ const OTHER: &str = "usr/bin/security";
 fn me() -> Me {
     Me {
         paths: vec![APP.to_owned()],
-        partitions: vec!["teamid:TEAM".to_owned(), "cdhash:ab".to_owned()],
+        team: Some("TEAM".to_owned()),
     }
 }
 
@@ -43,10 +43,19 @@ fn the_item_this_app_made_is_used() {
 }
 
 #[test]
-fn an_item_marked_with_this_very_build_is_used() {
+fn an_item_with_no_partition_entry_is_refused() {
     let mut acls = ours();
-    acls[2] = acl(PARTITIONS, None, &hex(&["cdhash:ab"]));
-    assert_eq!(refusal(&acls, &me()), None);
+    acls.truncate(2);
+    assert_eq!(refusal(&acls, &me()), Some(Foreign::NoPartition));
+}
+
+#[test]
+fn a_build_no_team_signed_accepts_no_item() {
+    let nobody = Me { team: None, ..me() };
+    assert_eq!(refusal(&ours(), &nobody), Some(Foreign::OtherPartition));
+    let mut acls = ours();
+    acls[2] = acl(PARTITIONS, None, "not hex");
+    assert_eq!(refusal(&acls, &nobody), Some(Foreign::OtherPartition));
 }
 
 #[test]
@@ -71,6 +80,7 @@ fn an_item_naming_this_app_but_made_by_another_tool_is_refused() {
         &["apple-tool:"][..],
         &["teamid:TEAM", "apple-tool:"],
         &["teamid:OTHER"],
+        &["cdhash:ab"],
         &[],
     ] {
         let mut acls = ours();

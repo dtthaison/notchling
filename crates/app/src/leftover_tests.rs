@@ -62,8 +62,19 @@ fn run(seen: Seen, runner: &ScriptedRunner, may_signal: bool) -> Replaced {
 }
 
 #[test]
-fn a_stop_is_waited_for_as_long_as_the_updater_waits() {
-    assert_eq!(STOP_WAIT, Duration::from_secs(15));
+fn one_that_quits_a_moment_after_the_signal_is_waited_for() {
+    let runner = ScriptedRunner::new();
+    let polls = Arc::new(AtomicUsize::new(0));
+    let asked = polls.clone();
+    runner
+        .on_call(
+            |argv| argv[1] == "-0",
+            move |_: &Call| said(i32::from(asked.fetch_add(1, Ordering::SeqCst) > 0), ""),
+        )
+        .on(|argv| argv[0].ends_with("ps"), said(0, STARTED));
+    let stopped = replace(&|| Some(left()), &runner, ME, Duration::from_secs(20), true);
+    assert_eq!(stopped, Replaced::Stopped(4242));
+    assert_eq!(polls.load(Ordering::SeqCst), 2);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use gpui::{
     WindowKind, WindowOptions,
 };
 
-use crate::switches::restart::{restore, RestartNotice, TurnOn};
+use crate::switches::restart::{restore, undo_late, RestartNotice, TurnOn};
 use crate::switches::restart_view::{size_for, RestartNoticeView};
 
 const TICK: Duration = Duration::from_secs(1);
@@ -16,10 +16,11 @@ pub fn watch(cx: &mut App, notice: Arc<RestartNotice>, turn_on: Arc<dyn TurnOn>)
         let mut window: Option<WindowHandle<RestartNoticeView>> = None;
         loop {
             cx.background_executor().timer(TICK).await;
-            if notice.state().wants_ask() {
-                let t = turn_on.clone();
-                let ask = cx.background_executor().spawn(async move { t.ask() }).await;
-                notice.set_ask(ask);
+            if !notice.state().undo().is_empty() {
+                let (n, t) = (notice.clone(), turn_on.clone());
+                cx.background_executor()
+                    .spawn(async move { undo_late(t.as_ref(), &n) })
+                    .await;
             }
             let fresh = notice.state().due();
             if !fresh.is_empty() {
@@ -31,7 +32,6 @@ pub fn watch(cx: &mut App, notice: Arc<RestartNotice>, turn_on: Arc<dyn TurnOn>)
                 if !failed.is_empty() {
                     eprintln!("restart: not turned back on: {}", failed.join("; "));
                 }
-                continue;
             }
             let offered = notice.state().shows();
             let (n, t) = (notice.clone(), turn_on.clone());

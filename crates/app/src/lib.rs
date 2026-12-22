@@ -33,6 +33,9 @@ pub mod phone;
 pub mod remembered;
 #[cfg(target_os = "macos")]
 mod remembered_access;
+#[cfg(target_os = "macos")]
+pub mod remembered_probe;
+#[cfg(any(target_os = "macos", test))]
 mod remembered_trust;
 pub mod search;
 pub mod session_source;

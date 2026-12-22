@@ -67,7 +67,6 @@ fn start(socket: &Path) -> SwitchFeed {
         Arc::new(Direct {
             socket: socket.to_path_buf(),
         }),
-        Arc::new(NoChoice),
         Arc::default(),
     )
 }

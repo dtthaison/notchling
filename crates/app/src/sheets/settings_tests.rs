@@ -3,15 +3,22 @@ use std::collections::HashMap;
 
 #[test]
 fn a_choice_that_could_not_be_saved_is_said_under_the_switches() {
-    let footer = |unsaved| {
+    let footer = |memory| {
         let daemon = Daemon {
-            unsaved,
+            memory,
             ..Daemon::detached()
         };
         sections(&|_| None, &daemon).remove(2).footer
     };
-    assert_eq!(footer(false), Some(t::settings::footer_daemon()));
-    assert_eq!(footer(true), Some(t::settings::switches_unsaved()));
+    assert_eq!(footer(Memory::Kept), Some(t::settings::footer_daemon()));
+    assert_eq!(
+        footer(Memory::NotKept),
+        Some(t::settings::switches_unsaved())
+    );
+    assert_eq!(
+        footer(Memory::OffMayReturn),
+        Some(t::settings::switches_off_may_return())
+    );
 }
 
 fn with(acting: Acting) -> Daemon {
@@ -183,7 +190,7 @@ fn the_daemons_switches_follow_the_app_wide_sections_with_what_it_said() {
         install: Some(false),
         machines: Some(true),
         bots: Some(false),
-        unsaved: false,
+        memory: Memory::Kept,
     };
     let first = sections(&|_| None, &daemon).remove(2);
     assert_eq!(first.title, "Permissions");

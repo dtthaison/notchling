@@ -5967,7 +5967,7 @@ pub(super) const MODULE: Module = Module {
         Table::Full(&[
             Body::Parts(&[Part::Str(0), Part::Lit(" · lane")]),
             Body::Plain("Accounts: add, switch and sign out"),
-            Body::Plain("Sessions are off. Turn Sessions on in Settings > Daemon."),
+            Body::Plain("Sessions are off. Turn Sessions on in Settings > Permissions."),
             Body::Parts(&[Part::Lit("· "), Part::Str(0)]),
             Body::Plain("Add Account…"),
             Body::Plain("Add files or photos"),

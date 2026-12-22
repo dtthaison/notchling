@@ -8,24 +8,13 @@ use super::wire::{
     Tunnel,
 };
 use crate::acting::{self, Acting};
-use crate::actions::{Choice, Socket, Transport};
+use crate::actions::{Socket, Transport};
 use crate::chat::data::DataRoot;
 use crate::switches::restart::{Area, RestartNotice, Said};
 
 pub const DETACHED_MESSAGE: &str =
     "Notchling's daemon isn't attached, so the phone bridge can't be reached";
 pub const OFF_MESSAGE: &str = "The phone bridge is off. Turn on Let phones connect first";
-
-struct NoChoice;
-
-impl Choice for NoChoice {
-    fn get(&self) -> bool {
-        false
-    }
-    fn set(&self, _on: bool) -> Result<(), String> {
-        Err("there is nowhere to keep the choice".into())
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
@@ -55,7 +44,6 @@ impl Snapshot {
 pub struct Bridge {
     transport: Option<Box<dyn Transport>>,
     snapshot: Mutex<Snapshot>,
-    choice: Box<dyn Choice>,
     restart: Option<Arc<RestartNotice>>,
 }
 
@@ -86,14 +74,8 @@ impl Bridge {
         Bridge {
             transport: Some(transport),
             snapshot: Mutex::new(Snapshot::detached()),
-            choice: Box::new(NoChoice),
             restart: None,
         }
-    }
-
-    pub fn with_choice(mut self, choice: Box<dyn Choice>) -> Bridge {
-        self.choice = choice;
-        self
     }
 
     pub fn with_restart(mut self, notice: Arc<RestartNotice>) -> Bridge {
@@ -105,7 +87,6 @@ impl Bridge {
         Bridge {
             transport: None,
             snapshot: Mutex::new(snapshot),
-            choice: Box::new(NoChoice),
             restart: None,
         }
     }
@@ -115,10 +96,6 @@ impl Bridge {
             Some(root) => Bridge::over(Box::new(Socket {
                 socket: root.data_dir.join(SOCKET_NAME),
                 version: env!("CARGO_PKG_VERSION").to_string(),
-            }))
-            .with_choice(Box::new(crate::remembered::Kept {
-                store: crate::remembered::for_run(root),
-                area: Area::Bridge,
             })),
             None => Bridge::fixed(Snapshot::detached()),
         }
@@ -130,10 +107,6 @@ impl Bridge {
 
     pub fn snapshot(&self) -> Snapshot {
         lock(&self.snapshot).clone()
-    }
-
-    pub fn chosen(&self) -> bool {
-        self.choice.get()
     }
 
     fn update(&self, f: impl FnOnce(&mut Snapshot)) {
@@ -215,7 +188,7 @@ impl Bridge {
             s.error = error;
         });
         if let Some(notice) = &self.restart {
-            notice.observe(Area::Bridge, said, self.choice.get());
+            notice.observe(Area::Bridge, said);
         }
     }
 
@@ -234,14 +207,6 @@ impl Bridge {
         };
         match self.call(&call) {
             Ok(v) => {
-                if let Some(notice) = &self.restart {
-                    notice.chose(Area::Bridge, on);
-                }
-                if !restored {
-                    if let Err(e) = self.choice.set(on) {
-                        eprintln!("bridge: the choice isn't kept ({e})");
-                    }
-                }
                 let status = parse_status(&v);
                 self.update(|s| {
                     s.attached = true;
@@ -260,6 +225,9 @@ impl Bridge {
                         s.pairing = None;
                     }
                 });
+                if let Some(notice) = &self.restart {
+                    notice.changed(Area::Bridge, on, restored);
+                }
                 Ok(())
             }
             Err(e) => {

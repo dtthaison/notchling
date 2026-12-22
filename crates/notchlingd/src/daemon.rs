@@ -101,7 +101,11 @@ impl FirstScan {
 }
 
 #[derive(Default)]
-pub struct LateRoom(Mutex<Option<ServerHandle>>, PromptFollowers);
+pub struct LateRoom(
+    Mutex<Option<ServerHandle>>,
+    PromptFollowers,
+    crate::switches::TurnedOff,
+);
 
 impl LateRoom {
     pub fn set(&self, handle: ServerHandle) {
@@ -124,6 +128,7 @@ impl LateRoom {
 
 impl Room for LateRoom {
     fn publish(&self, topic: &str, event: &str, data: &Value) {
+        self.2.note(event, data);
         if let Some(handle) = self.handle() {
             handle.publish(topic, event, data);
         }
@@ -134,6 +139,10 @@ impl Room for LateRoom {
         if let Some(handle) = self.handle() {
             handle.publish_to(owner, topic, event, data);
         }
+    }
+
+    fn turned_off(&self) -> Vec<String> {
+        self.2.names()
     }
 
     fn can_answer(&self) -> bool {

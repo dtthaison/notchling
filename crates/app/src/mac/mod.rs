@@ -40,6 +40,8 @@ pub fn run(command: Command) -> i32 {
             out,
             data_root,
         } => render::run(&view, &out, data_root.as_deref()),
+        Command::ProbeChoices { read: false } => crate::remembered_probe::run(),
+        Command::ProbeChoices { read: true } => crate::remembered_probe::read(),
         Command::Version | Command::Help => 0,
     }
 }

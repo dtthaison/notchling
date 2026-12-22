@@ -424,7 +424,7 @@ impl SettingsView {
         }
         if let Some(feed) = cx.try_global::<AppSwitchFeed>() {
             let s = feed.0.switches();
-            daemon.unsaved = feed.0.unsaved();
+            daemon.memory = feed.0.restart().memory();
             if s.attached {
                 daemon.accounts = Some(s.is_on(Switch::Accounts));
                 daemon.vault = Some(s.is_on(Switch::Vault));

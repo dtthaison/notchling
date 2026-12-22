@@ -1,13 +1,13 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use std::ffi::{c_char, c_void, CStr, CString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
-use notchling_engine::vault::store::{KeychainError, VaultKeychain};
+use notchling_engine::vault::store::KeychainError;
 
-use crate::remembered::ChoiceItem;
-use crate::remembered_trust::{self as trust, Acl, Me};
+use crate::remembered::{ChoiceItem, Found};
+use crate::remembered_trust::{self as trust, Acl, Foreign, Me};
 
 type Ref = *const c_void;
 type Status = i32;
@@ -32,11 +32,11 @@ extern "C" {
 #[link(name = "Security", kind = "framework")]
 extern "C" {
     static kSecCodeInfoTeamIdentifier: Ref;
-    static kSecCodeInfoUnique: Ref;
     fn SecCodeCopySelf(flags: u32, code: *mut Ref) -> Status;
     fn SecCodeCopySigningInformation(code: Ref, flags: u32, information: *mut Ref) -> Status;
     fn SecTrustedApplicationCreateFromPath(path: *const c_char, app: *mut Ref) -> Status;
     fn SecTrustedApplicationCopyData(app: Ref, data: *mut Ref) -> Status;
+    fn SecKeychainOpen(path: *const c_char, keychain: *mut Ref) -> Status;
     fn SecKeychainFindGenericPassword(
         keychain: Ref,
         service_length: u32,
@@ -183,25 +183,17 @@ fn trusted_app(path: Option<&CStr>) -> Result<Owned, KeychainError> {
     copy(|out| unsafe { SecTrustedApplicationCreateFromPath(path, out) })
 }
 
-fn partitions_of_self() -> Vec<String> {
-    let Ok(code) = copy(|out| unsafe { SecCodeCopySelf(0, out) }) else {
-        return Vec::new();
-    };
-    let Ok(info) =
+fn own_team() -> Option<String> {
+    let code = copy(|out| unsafe { SecCodeCopySelf(0, out) }).ok()?;
+    let info =
         copy(|out| unsafe { SecCodeCopySigningInformation(code.0, SIGNING_INFORMATION, out) })
-    else {
-        return Vec::new();
-    };
-    let team = unsafe { CFDictionaryGetValue(info.0, kSecCodeInfoTeamIdentifier) };
-    let hash = bytes(unsafe { CFDictionaryGetValue(info.0, kSecCodeInfoUnique) });
-    let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-    [
-        (!team.is_null()).then(|| format!("teamid:{}", text(team))),
-        (!hex.is_empty()).then(|| format!("cdhash:{hex}")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+            .ok()?;
+    let team = text(unsafe { CFDictionaryGetValue(info.0, kSecCodeInfoTeamIdentifier) });
+    (!team.is_empty()).then_some(team)
+}
+
+pub fn signed_by_a_team() -> bool {
+    own_team().is_some()
 }
 
 fn me() -> Me {
@@ -217,7 +209,7 @@ fn me() -> Me {
     }
     Me {
         paths,
-        partitions: partitions_of_self(),
+        team: own_team(),
     }
 }
 
@@ -242,25 +234,43 @@ pub fn account_home() -> Option<PathBuf> {
     home.is_absolute().then_some(home)
 }
 
+pub fn login_keychain(home: &Path) -> PathBuf {
+    home.join("Library/Keychains/login.keychain-db")
+}
+
 pub struct SecurityItem {
+    keychain: PathBuf,
     service: CString,
     account: CString,
 }
 
+pub struct Verdict {
+    pub refused: Option<Foreign>,
+    pub partitions: Vec<Option<String>>,
+}
+
 impl SecurityItem {
-    pub fn new(service: &str, account: &str) -> SecurityItem {
+    pub fn new(home: &Path, service: &str, account: &str) -> SecurityItem {
         SecurityItem {
+            keychain: login_keychain(home),
             service: CString::new(service).unwrap_or_default(),
             account: CString::new(account).unwrap_or_default(),
         }
     }
 
+    fn open(&self) -> Result<Owned, KeychainError> {
+        let path = CString::new(self.keychain.as_os_str().as_encoded_bytes())
+            .map_err(|_| error(NOT_FOUND))?;
+        copy(|out| unsafe { SecKeychainOpen(path.as_ptr(), out) })
+    }
+
     fn find(&self) -> Result<Option<Owned>, KeychainError> {
+        let keychain = self.open()?;
         let (service, account) = (self.service.as_bytes(), self.account.as_bytes());
         let mut item: Ref = null();
         let status = unsafe {
             SecKeychainFindGenericPassword(
-                null(),
+                keychain.0,
                 service.len() as u32,
                 service.as_ptr(),
                 account.len() as u32,
@@ -276,35 +286,51 @@ impl SecurityItem {
             status => check(status).map(|()| Some(item)),
         }
     }
-}
 
-impl VaultKeychain for SecurityItem {
-    fn read(&self) -> Result<Option<Vec<u8>>, KeychainError> {
+    pub fn verdict(&self) -> Result<Option<Verdict>, KeychainError> {
         let Some(item) = self.find()? else {
             return Ok(None);
         };
-        let access = copy(|out| unsafe { SecKeychainItemCopyAccess(item.0, out) })?;
-        if trust::refusal(&acls_of(access.0)?, &me()).is_some() {
-            return Ok(None);
+        verdict_of(&item).map(Some)
+    }
+}
+
+fn verdict_of(item: &Owned) -> Result<Verdict, KeychainError> {
+    let access = copy(|out| unsafe { SecKeychainItemCopyAccess(item.0, out) })?;
+    let acls = acls_of(access.0)?;
+    Ok(Verdict {
+        refused: trust::refusal(&acls, &me()),
+        partitions: trust::partitions_in(&acls),
+    })
+}
+
+impl ChoiceItem for SecurityItem {
+    fn read(&self) -> Result<Found, KeychainError> {
+        let Some(item) = self.find()? else {
+            return Ok(Found::Absent);
+        };
+        if verdict_of(&item)?.refused.is_some() {
+            return Ok(Found::Foreign);
         }
         let (mut length, mut data): (u32, *mut c_void) = (0, null_mut());
         check(unsafe {
             SecKeychainItemCopyContent(item.0, null_mut(), null_mut(), &mut length, &mut data)
         })?;
         if data.is_null() {
-            return Ok(Some(Vec::new()));
+            return Ok(Found::Data(Vec::new()));
         }
         let copied =
             unsafe { std::slice::from_raw_parts(data.cast::<u8>(), length as usize) }.to_vec();
         unsafe { SecKeychainItemFreeContent(null_mut(), data) };
-        Ok(Some(copied))
+        Ok(Found::Data(copied))
     }
 
     fn write(&self, data: &[u8]) -> Result<(), KeychainError> {
+        let keychain = self.open()?;
         let (service, account) = (self.service.as_bytes(), self.account.as_bytes());
         check(unsafe {
             SecKeychainAddGenericPassword(
-                null(),
+                keychain.0,
                 service.len() as u32,
                 service.as_ptr(),
                 account.len() as u32,
@@ -315,9 +341,7 @@ impl VaultKeychain for SecurityItem {
             )
         })
     }
-}
 
-impl ChoiceItem for SecurityItem {
     fn delete(&self) -> Result<(), KeychainError> {
         match self.find()? {
             None => Ok(()),

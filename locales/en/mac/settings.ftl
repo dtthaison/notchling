@@ -224,9 +224,11 @@ settings-footer-search = The Search Shortcut opens Search from any app, so no ot
 settings-switches-keychain-denied = macOS didn't allow access to the Keychain item.
 # The same notice, when the Keychain or the item failed another way. $error is the system's own error text.
 settings-switches-keychain-failed = The Keychain item couldn't be used: { $error }
+# The same notice, when another program made or changed the Keychain item, so Notchling doesn't trust it.
+settings-switches-keychain-foreign = The Keychain item isn't one this app made.
 # Heading line of that notice the first time after switches moved from a settings file to the Keychain.
 settings-switches-ask-moved = { -brand-notchling } now remembers your switches in your Keychain. Pick the ones you want on.
-# The same line when the Keychain item couldn't be read. $why is one of the two sentences above.
+# The same line when the Keychain item couldn't be read. $why is one of the three sentences above.
 settings-switches-ask-unreadable = { -brand-notchling } couldn't read which switches you had on. { $why } Pick the ones you want on.
 
 # Note under the Daemon section.
@@ -2421,7 +2423,9 @@ settings-about-github-merge = The App may merge pull requests that have full evi
 # Under Release on the Autonomy page. Words people search for: release, beta, stable, publish.
 settings-about-github-release = The App may cut and promote releases.
 
-# Under the list in the notice that asks which switches to turn on, when the background service didn't take the picks. The picks stay.
-settings-switches-ask-no-daemon = The daemon isn't answering. Nothing was saved. Try again.
-# In Settings, Daemon, when a switch choice couldn't be written to the Keychain.
-settings-switches-unsaved = { -brand-notchling } couldn't save your switches in the Keychain, so they won't be remembered after a restart.
+# Under the list in the notice that asks which switches to turn on, when the background service didn't take the picks. The picks stay. "Not Now" is the button beside it.
+settings-switches-ask-no-daemon = The daemon isn't answering. Try again, or choose Not Now to leave these off.
+# In Settings, Permissions, under the switches, when a switch choice couldn't be written to the Keychain.
+settings-switches-unsaved = { -brand-notchling } can't keep your switches in the Keychain, so it won't turn them back on after a restart.
+# The same place, when a switch was turned off but the Keychain item that says it was on couldn't be changed or deleted. "Notchling Switch Choices" is the item's name in Keychain Access; don't translate it.
+settings-switches-off-may-return = { -brand-notchling } couldn't change the Keychain, so a switch you turned off may come back on after a restart. Delete "Notchling Switch Choices" in Keychain Access to stop that.

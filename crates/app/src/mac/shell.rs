@@ -88,6 +88,7 @@ impl Global for AppOpinions {}
 
 const OPINION_STOP_GRACE: Duration = Duration::from_secs(2);
 
+const CHOICES_QUIT_WAIT: Duration = Duration::from_millis(500);
 const BRIDGE_POLL: Duration = Duration::from_secs(5);
 
 const DOCK_RETRY: Duration = Duration::from_millis(500);
@@ -141,7 +142,15 @@ pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
         let sessions = Arc::new(SessionSource::for_run(root.as_ref(), exe.as_deref()));
         let for_notch = sessions.clone();
         let for_tray = sessions.clone();
-        let restart = Arc::new(RestartNotice::default());
+        let restart = RestartNotice::for_run(root.as_ref());
+        let saving = restart.clone();
+        cx.on_app_quit(move |_| {
+            let saving = saving.clone();
+            async move {
+                saving.flush(CHOICES_QUIT_WAIT);
+            }
+        })
+        .detach();
         let actions = Arc::new(Actions::for_run(root.as_ref()).with_restart(restart.clone()));
         cx.set_global(AppActions(actions.clone()));
         let bridge = Arc::new(Bridge::for_run(root.as_ref()).with_restart(restart.clone()));
@@ -217,14 +226,12 @@ pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
             let polled = actions.clone();
             cx.spawn(async move |cx| loop {
                 let (asked, acting) = (bridge.clone(), polled.clone());
-                let phones = cx
-                    .background_executor()
-                    .spawn(async move { asked.refresh() });
-                let sessions = cx.background_executor().spawn(async move {
-                    acting.refresh();
-                });
-                phones.await;
-                sessions.await;
+                cx.background_executor()
+                    .spawn(async move {
+                        asked.refresh();
+                        acting.refresh();
+                    })
+                    .await;
                 cx.background_executor().timer(BRIDGE_POLL).await;
             })
             .detach();

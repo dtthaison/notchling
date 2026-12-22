@@ -70,7 +70,8 @@ impl RestartNoticeView {
     pub fn fixed(areas: &[Area], confirming: bool) -> Self {
         let notice = Arc::new(RestartNotice::default());
         for area in areas {
-            notice.observe(*area, Said::Off, true);
+            notice.chose(*area, true);
+            notice.observe(*area, Said::Off);
         }
         RestartNoticeView {
             notice,

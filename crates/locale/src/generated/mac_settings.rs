@@ -4781,37 +4781,49 @@ pub mod words {
             crate::format(Text(63484, 835), &[Arg::Str(error)])
         }
 
-        pub const SWITCHES_UNSAVED: Text = Text(63484, 836);
+        pub const SWITCHES_KEYCHAIN_FOREIGN: Text = Text(63484, 836);
+
+        pub fn switches_keychain_foreign() -> &'static str {
+            SWITCHES_KEYCHAIN_FOREIGN.get()
+        }
+
+        pub const SWITCHES_OFF_MAY_RETURN: Text = Text(63484, 837);
+
+        pub fn switches_off_may_return() -> &'static str {
+            SWITCHES_OFF_MAY_RETURN.get()
+        }
+
+        pub const SWITCHES_UNSAVED: Text = Text(63484, 838);
 
         pub fn switches_unsaved() -> &'static str {
             SWITCHES_UNSAVED.get()
         }
 
-        pub const TITLE: Text = Text(63484, 837);
+        pub const TITLE: Text = Text(63484, 839);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 838);
+        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 840);
 
         pub fn tool_antigravity() -> &'static str {
             TOOL_ANTIGRAVITY.get()
         }
 
-        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 839);
+        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 841);
 
         pub fn tool_claude_code() -> &'static str {
             TOOL_CLAUDE_CODE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(63484, 840);
+        pub const TOOL_CODEX: Text = Text(63484, 842);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
-        pub const TOOL_NOTCHLING_AGENT: Text = Text(63484, 841);
+        pub const TOOL_NOTCHLING_AGENT: Text = Text(63484, 843);
 
         pub fn tool_notchling_agent() -> &'static str {
             TOOL_NOTCHLING_AGENT.get()
@@ -5658,6 +5670,8 @@ pub(super) const MODULE: Module = Module {
         "settings-switches-ask-unreadable",
         "settings-switches-keychain-denied",
         "settings-switches-keychain-failed",
+        "settings-switches-keychain-foreign",
+        "settings-switches-off-may-return",
         "settings-switches-unsaved",
         "settings-title",
         "settings-tool-antigravity",
@@ -6499,11 +6513,13 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Int(0), Part::Lit(" min")]),
             Body::Parts(&[Part::Int(0), Part::Lit("%")]),
             Body::Plain("Notchling now remembers your switches in your Keychain. Pick the ones you want on."),
-            Body::Plain("The daemon isn't answering. Nothing was saved. Try again."),
+            Body::Plain("The daemon isn't answering. Try again, or choose Not Now to leave these off."),
             Body::Parts(&[Part::Lit("Notchling couldn't read which switches you had on. "), Part::Str(0), Part::Lit(" Pick the ones you want on.")]),
             Body::Plain("macOS didn't allow access to the Keychain item."),
             Body::Parts(&[Part::Lit("The Keychain item couldn't be used: "), Part::Str(0)]),
-            Body::Plain("Notchling couldn't save your switches in the Keychain, so they won't be remembered after a restart."),
+            Body::Plain("The Keychain item isn't one this app made."),
+            Body::Plain("Notchling couldn't change the Keychain, so a switch you turned off may come back on after a restart. Delete \"Notchling Switch Choices\" in Keychain Access to stop that."),
+            Body::Plain("Notchling can't keep your switches in the Keychain, so it won't turn them back on after a restart."),
             Body::Plain("Settings"),
             Body::Plain("Antigravity"),
             Body::Plain("Claude Code"),

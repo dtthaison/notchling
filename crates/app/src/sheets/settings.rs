@@ -15,6 +15,7 @@ use crate::acting::Acting;
 use crate::appearance;
 use crate::chat::{history, keep_finished};
 use crate::dock;
+use crate::remembered::Memory;
 use crate::search::shortcut;
 use crate::switches::restart::Area;
 use crate::welcome::updates;
@@ -79,7 +80,7 @@ pub struct Daemon {
     pub install: Option<bool>,
     pub machines: Option<bool>,
     pub bots: Option<bool>,
-    pub unsaved: bool,
+    pub memory: Memory,
 }
 
 impl Daemon {
@@ -92,7 +93,7 @@ impl Daemon {
             install: None,
             machines: None,
             bots: None,
-            unsaved: false,
+            memory: Memory::Kept,
         }
     }
 
@@ -482,10 +483,10 @@ pub fn sections(read: &dyn Fn(&str) -> Option<Value>, daemon: &Daemon) -> Vec<Se
                     },
                 })
                 .collect(),
-            footer: Some(if daemon.unsaved {
-                t::settings::switches_unsaved()
-            } else {
-                t::settings::footer_daemon()
+            footer: Some(match daemon.memory {
+                Memory::Kept => t::settings::footer_daemon(),
+                Memory::NotKept => t::settings::switches_unsaved(),
+                Memory::OffMayReturn => t::settings::switches_off_may_return(),
             }),
         },
         delegation_section(read),

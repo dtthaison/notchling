@@ -680,6 +680,40 @@ mod over_a_socket {
         stop(second);
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_good_connection_forgets_the_daemon_that_did_not_stop() {
+        use crate::leftover::{Holder, Replaced};
+        use crate::session_source::{Replacement, Takeover};
+        for connected in [false, true] {
+            let successors = Arc::new(Mutex::new(Vec::new()));
+            let started = successors.clone();
+            let mut successor = Takeover {
+                replacement: Some(Replacement {
+                    stop: Arc::new(|_, may_signal| match may_signal {
+                        true => Replaced::Stuck(Holder::Stuck { pid: 7 }),
+                        false => Replaced::Nobody,
+                    }),
+                    start: Arc::new(move |_, pid| {
+                        started.lock().unwrap().push(pid);
+                        Ok(notchling_local_api::Started::Spawned)
+                    }),
+                }),
+                tried: false,
+                late: None,
+            };
+            let source = SessionSource::files();
+            let socket = std::path::Path::new("/nowhere");
+            assert!(!successor.untrusted(socket, &source.shared));
+            if connected {
+                successor.connected();
+            }
+            successor.before_connect(socket);
+            let expected: &[u32] = if connected { &[] } else { &[7] };
+            assert_eq!(*successors.lock().unwrap(), expected);
+        }
+    }
+
     #[test]
     fn a_missing_daemon_is_started_once_and_then_used() {
         let scratch = Scratch::new("ss-spawn");

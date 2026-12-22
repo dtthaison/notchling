@@ -1,14 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::feed::SwitchFeed;
 use super::Switch;
 use crate::acting::Acting;
 use crate::actions::Actions;
+use crate::chat::data::DataRoot;
 use crate::phone::bridge::Bridge;
-use crate::remembered::Ask;
+use crate::remembered::{Ask, Loaded, Memory, SwitchStore};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Area {
@@ -126,73 +128,133 @@ pub const VIEWS: [crate::views::ViewSpec; 3] = [
 ];
 pub const CONFIRM_TITLE: &str = "Turn These Back On?";
 
+const LATE_FOR: Duration = Duration::from_secs(300);
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Restart {
+    heard: bool,
+    remembered: BTreeSet<Area>,
     seen_on: BTreeSet<Area>,
     offered: BTreeSet<Area>,
     quiet: BTreeSet<Area>,
     off: BTreeSet<Area>,
     failed: BTreeMap<Area, String>,
-    asked: bool,
     ask: Option<Ask>,
     picked: BTreeSet<Area>,
+    sent: BTreeMap<Area, Instant>,
+    undo: BTreeSet<Area>,
     stalled: bool,
 }
 
 impl Restart {
-    pub fn observe(&mut self, area: Area, said: Said, remembered: bool) {
+    pub fn remember(&mut self, loaded: Loaded) {
+        self.ask = loaded.ask;
+        self.remembered = loaded.on;
+        for area in self.choosing() {
+            self.offer_off(area);
+        }
+    }
+
+    pub fn hears(&mut self) {
+        self.heard = true;
+    }
+
+    fn offer_off(&mut self, area: Area) {
+        let was_on = self.seen_on.contains(&area) || self.remembered.contains(&area);
+        if was_on && !self.quiet.contains(&area) {
+            self.offered.insert(area);
+        }
+    }
+
+    fn still_picked(&self, area: Area) -> bool {
+        self.ask.is_some() && self.picked.contains(&area)
+    }
+
+    fn is_on(&mut self, area: Area) {
+        if self.still_picked(area) {
+            self.sent.remove(&area);
+        }
+        self.off.remove(&area);
+        self.failed.remove(&area);
+        self.picked.remove(&area);
+        self.offered.remove(&area);
+    }
+
+    pub fn observe(&mut self, area: Area, said: Said) {
         match said {
             Said::Detached => {}
             Said::On => {
-                self.off.remove(&area);
-                self.failed.remove(&area);
-                self.picked.remove(&area);
-                self.seen_on.insert(area);
-                self.offered.remove(&area);
-                self.quiet.remove(&area);
+                self.is_on(area);
+                if !self.quiet.contains(&area) {
+                    self.seen_on.insert(area);
+                }
             }
             Said::Off => {
                 self.off.insert(area);
-                if (self.seen_on.contains(&area) || remembered) && !self.quiet.contains(&area) {
-                    self.offered.insert(area);
-                }
+                self.offer_off(area);
             }
         }
     }
 
-    pub fn chose(&mut self, area: Area, on: bool) {
+    pub fn came_on(&mut self, area: Area, restored: bool) -> bool {
+        let late = !self.still_picked(area)
+            && self
+                .sent
+                .remove(&area)
+                .is_some_and(|at| at.elapsed() < LATE_FOR);
+        let unwanted =
+            late || self.undo.contains(&area) || (restored && self.quiet.contains(&area));
+        self.is_on(area);
+        if unwanted {
+            self.undo.insert(area);
+            self.quiet.insert(area);
+        } else {
+            self.seen_on.insert(area);
+            self.quiet.remove(&area);
+        }
+        !unwanted
+    }
+
+    pub fn went_off(&mut self, area: Area) {
         self.offered.remove(&area);
         self.failed.remove(&area);
         self.picked.remove(&area);
-        if on {
-            self.off.remove(&area);
-            self.seen_on.insert(area);
-            self.quiet.remove(&area);
-        } else {
-            self.seen_on.remove(&area);
-            self.quiet.insert(area);
-        }
+        self.undo.remove(&area);
+        self.seen_on.remove(&area);
+        self.remembered.remove(&area);
+        self.quiet.insert(area);
+    }
+
+    pub fn wants(&mut self, area: Area) {
+        self.sent.remove(&area);
+        self.undo.remove(&area);
+    }
+
+    pub fn undo(&self) -> Vec<Area> {
+        self.undo.iter().copied().collect()
+    }
+
+    pub fn applying(&mut self, areas: &[Area]) {
+        self.stalled = false;
+        let now = Instant::now();
+        self.sent.extend(areas.iter().map(|area| (*area, now)));
     }
 
     pub fn dismiss(&mut self) {
         let offered = std::mem::take(&mut self.offered);
         self.quiet.extend(offered);
         self.failed.clear();
-        self.ask = None;
-        self.picked.clear();
-        self.stalled = false;
+        self.answer();
     }
 
     pub fn fail(&mut self, area: Area, why: String) {
+        self.sent.remove(&area);
         self.offered.insert(area);
         self.failed.insert(area, why);
     }
 
-    pub fn unreached(&mut self, area: Area) {
-        self.offered.remove(&area);
-    }
-
     pub fn lost(&mut self) {
+        self.heard = false;
         self.offered.clear();
         self.failed.clear();
         if self.ask.is_none() {
@@ -202,16 +264,7 @@ impl Restart {
 
     pub fn due(&self) -> Vec<Area> {
         let fresh = self.offered.iter().filter(|a| !self.failed.contains_key(a));
-        fresh.copied().collect()
-    }
-
-    pub fn wants_ask(&self) -> bool {
-        !self.asked && !self.off.is_empty()
-    }
-
-    pub fn set_ask(&mut self, ask: Option<Ask>) {
-        self.asked = true;
-        self.ask = ask;
+        fresh.filter(|_| self.heard).copied().collect()
     }
 
     pub fn asking(&self) -> Option<&Ask> {
@@ -290,20 +343,123 @@ impl Restart {
     }
 }
 
+enum Save {
+    Set(Area, bool),
+    Answered(Vec<Area>),
+    Flush(Sender<()>),
+}
+
 #[derive(Default)]
-pub struct RestartNotice(Mutex<Restart>);
+pub struct RestartNotice {
+    state: Mutex<Restart>,
+    memory: Mutex<Memory>,
+    saver: Option<Sender<Save>>,
+}
 
 impl RestartNotice {
-    fn with<T>(&self, f: impl FnOnce(&mut Restart) -> T) -> T {
-        f(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    pub fn for_run(root: Option<&DataRoot>) -> Arc<RestartNotice> {
+        match root.filter(|r| r.fixture.is_none()) {
+            Some(root) => RestartNotice::keeping(crate::remembered::for_run(root)),
+            None => Arc::default(),
+        }
     }
 
-    pub fn observe(&self, area: Area, said: Said, remembered: bool) {
-        self.with(|r| r.observe(area, said, remembered));
+    pub fn keeping(mut store: Box<dyn SwitchStore>) -> Arc<RestartNotice> {
+        let (saver, saves) = channel();
+        let notice = Arc::new(RestartNotice {
+            saver: Some(saver),
+            ..RestartNotice::default()
+        });
+        let kept = Arc::downgrade(&notice);
+        let spawned = std::thread::Builder::new()
+            .name("notchling-switch-choices".into())
+            .spawn(move || {
+                let loaded = store.load();
+                if let Some(notice) = kept.upgrade() {
+                    notice.set_memory(store.memory());
+                    notice.with(|r| r.remember(loaded));
+                }
+                for save in saves {
+                    match save {
+                        Save::Set(area, on) => store.set(area, on),
+                        Save::Answered(on) => store.answered(&on),
+                        Save::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                    if let Some(notice) = kept.upgrade() {
+                        notice.set_memory(store.memory());
+                    }
+                }
+            });
+        if spawned.is_err() {
+            notice.set_memory(Memory::NotKept);
+        }
+        notice
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Restart) -> T) -> T {
+        f(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    fn set_memory(&self, memory: Memory) {
+        *self.memory.lock().unwrap_or_else(|e| e.into_inner()) = memory;
+    }
+
+    pub fn memory(&self) -> Memory {
+        *self.memory.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn save(&self, save: Save) {
+        if let Some(saver) = &self.saver {
+            let _ = saver.send(save);
+        }
+    }
+
+    pub fn flush(&self, within: Duration) -> bool {
+        let (done, heard) = channel();
+        self.save(Save::Flush(done));
+        heard.recv_timeout(within).is_ok()
+    }
+
+    pub fn hears(&self, turned_off: &[Area]) {
+        for area in turned_off {
+            self.chose(*area, false);
+        }
+        self.with(Restart::hears);
+    }
+
+    pub fn observe(&self, area: Area, said: Said) {
+        self.with(|r| r.observe(area, said));
     }
 
     pub fn chose(&self, area: Area, on: bool) {
-        self.with(|r| r.chose(area, on));
+        let wanted = self.with(|r| {
+            if on {
+                return r.came_on(area, false);
+            }
+            r.went_off(area);
+            true
+        });
+        if wanted {
+            self.save(Save::Set(area, on));
+        }
+    }
+
+    pub fn restored(&self, area: Area) {
+        self.with(|r| r.came_on(area, true));
+    }
+
+    pub fn changed(&self, area: Area, on: bool, restored: bool) {
+        if on && restored {
+            self.restored(area);
+        } else {
+            self.chose(area, on);
+        }
+    }
+
+    pub fn wants(&self, area: Area) {
+        self.with(|r| r.wants(area));
     }
 
     pub fn dismiss(&self) {
@@ -314,16 +470,8 @@ impl RestartNotice {
         self.with(|r| r.fail(area, why));
     }
 
-    pub fn unreached(&self, area: Area) {
-        self.with(|r| r.unreached(area));
-    }
-
     pub fn lost(&self) {
         self.with(Restart::lost);
-    }
-
-    pub fn set_ask(&self, ask: Option<Ask>) {
-        self.with(|r| r.set_ask(ask));
     }
 
     pub fn pick(&self, area: Area) {
@@ -334,12 +482,21 @@ impl RestartNotice {
         self.with(Restart::answer);
     }
 
-    pub fn applying(&self) {
-        self.with(|r| r.stalled = false);
+    pub fn answered(&self, on: &[Area]) {
+        self.save(Save::Answered(on.to_vec()));
+    }
+
+    pub fn applying(&self, areas: &[Area]) {
+        self.with(|r| r.applying(areas));
     }
 
     pub fn stall(&self) {
         self.with(|r| r.stalled = true);
+    }
+
+    #[cfg(test)]
+    pub fn remember(&self, loaded: Loaded) {
+        self.with(|r| r.remember(loaded));
     }
 
     pub fn state(&self) -> Restart {
@@ -354,12 +511,12 @@ pub trait TurnOn: Send + Sync {
         self.turn_on(area)
     }
 
-    fn reached(&self) -> bool {
-        true
+    fn turn_off(&self, _: Area) -> Result<(), String> {
+        Ok(())
     }
 
-    fn ask(&self) -> Option<Ask> {
-        None
+    fn reached(&self) -> bool {
+        true
     }
 
     fn answered(&self) {}
@@ -373,6 +530,9 @@ pub struct LiveTurnOn {
 
 impl LiveTurnOn {
     pub fn set(&self, area: Area, on: bool) -> Result<(), String> {
+        if on {
+            self.feed.restart().wants(area);
+        }
         self.put(area, on, false)
     }
 
@@ -399,12 +559,12 @@ impl TurnOn for LiveTurnOn {
         self.put(area, true, true)
     }
 
-    fn reached(&self) -> bool {
-        self.feed.reached()
+    fn turn_off(&self, area: Area) -> Result<(), String> {
+        self.put(area, false, false)
     }
 
-    fn ask(&self) -> Option<Ask> {
-        self.feed.ask()
+    fn reached(&self) -> bool {
+        self.feed.reached()
     }
 
     fn answered(&self) {
@@ -420,7 +580,7 @@ impl TurnOn for LiveTurnOn {
         if self.bridge.snapshot().state.is_on() {
             on.push(Area::Bridge);
         }
-        self.feed.answered(&on);
+        self.feed.restart().answered(&on);
     }
 }
 
@@ -429,19 +589,25 @@ pub fn restore(areas: &[Area], with: &dyn TurnOn, notice: &RestartNotice) -> Vec
         .iter()
         .filter_map(|a| match with.restore(*a) {
             Ok(()) => {
-                notice.chose(*a, true);
+                notice.restored(*a);
                 None
             }
             Err(e) => {
                 if with.reached() {
                     notice.fail(*a, e.clone());
-                } else {
-                    notice.unreached(*a);
                 }
                 Some(format!("{}: {e}", a.title()))
             }
         })
         .collect()
+}
+
+pub fn undo_late(with: &dyn TurnOn, notice: &RestartNotice) {
+    for area in notice.state().undo() {
+        if with.turn_off(area).is_ok() {
+            notice.chose(area, false);
+        }
+    }
 }
 
 pub const APPLY_WAIT: Duration = Duration::from_secs(15);
@@ -452,7 +618,7 @@ pub fn turn_on_picked(
     notice: &RestartNotice,
     wait: Duration,
 ) {
-    notice.applying();
+    notice.applying(areas);
     let Some(tried) = attempt(areas, &with, wait) else {
         notice.stall();
         return;
@@ -470,7 +636,7 @@ pub fn turn_on_picked(
 type Tried = Vec<(Area, Result<(), String>)>;
 
 fn attempt(areas: &[Area], with: &Arc<dyn TurnOn>, wait: Duration) -> Option<Tried> {
-    let (done, heard) = std::sync::mpsc::channel();
+    let (done, heard) = channel();
     let given_up = Arc::new(AtomicBool::new(false));
     let (areas, with, stop) = (areas.to_vec(), with.clone(), given_up.clone());
     std::thread::Builder::new()
@@ -514,6 +680,13 @@ mod sheet_tests;
 mod tests {
     use super::*;
 
+    fn all_on() -> Loaded {
+        Loaded {
+            on: Area::ALL.into(),
+            ask: None,
+        }
+    }
+
     struct Recorder(Mutex<Vec<Area>>);
 
     impl TurnOn for Recorder {
@@ -530,8 +703,9 @@ mod tests {
     #[test]
     fn a_remembered_choice_only_offers_and_the_confirm_turns_on_exactly_those() {
         let mut r = Restart::default();
+        r.remember(all_on());
         for area in Area::ALL {
-            r.observe(area, Said::Off, true);
+            r.observe(area, Said::Off);
         }
         assert_eq!(r.offer(), Area::ALL.to_vec());
         assert_eq!(
@@ -551,8 +725,9 @@ mod tests {
     #[test]
     fn a_restart_turns_back_on_what_was_on_and_offers_only_what_failed() {
         let notice = RestartNotice::default();
+        notice.remember(all_on());
         for area in Area::ALL {
-            notice.observe(area, Said::Off, true);
+            notice.observe(area, Said::Off);
         }
         let recorder = Recorder(Mutex::new(Vec::new()));
         let failed = restore(&notice.state().offer(), &recorder, &notice);
@@ -560,45 +735,45 @@ mod tests {
         assert_eq!(failed, ["Install: app tier only"]);
         assert_eq!(notice.state().offer(), [Area::Install]);
         notice.chose(Area::Vault, false);
-        notice.observe(Area::Vault, Said::Off, false);
+        notice.observe(Area::Vault, Said::Off);
         assert!(!notice.state().offer().contains(&Area::Vault));
     }
 
     #[test]
     fn on_in_memory_then_off_is_a_restart_and_nothing_known_is_not() {
         let mut r = Restart::default();
-        r.observe(Area::Vault, Said::On, false);
-        r.observe(Area::Acting, Said::Off, false);
-        r.observe(Area::Bridge, Said::Detached, true);
+        r.observe(Area::Vault, Said::On);
+        r.observe(Area::Acting, Said::Off);
+        r.observe(Area::Bridge, Said::Detached);
         assert_eq!(r.banner(), None, "never on, never chosen: nothing to offer");
-        r.observe(Area::Vault, Said::Detached, false);
+        r.observe(Area::Vault, Said::Detached);
         assert_eq!(r.offer(), []);
-        r.observe(Area::Vault, Said::Off, false);
+        r.observe(Area::Vault, Said::Off);
         assert_eq!(r.offer(), [Area::Vault]);
         assert_eq!(
             r.banner().as_deref(),
             Some("Notchling restarted: Vault is off")
         );
-        r.observe(Area::Vault, Said::On, false);
+        r.observe(Area::Vault, Said::On);
         assert_eq!(r.offer(), []);
     }
 
     #[test]
     fn the_users_off_and_a_dismissal_quiet_it_until_seen_on_again() {
         let mut r = Restart::default();
-        r.observe(Area::Accounts, Said::On, true);
-        r.chose(Area::Accounts, false);
-        r.observe(Area::Accounts, Said::Off, true);
+        r.observe(Area::Accounts, Said::On);
+        r.went_off(Area::Accounts);
+        r.observe(Area::Accounts, Said::Off);
         assert_eq!(r.offer(), [], "the user turned it off here");
-        r.chose(Area::Accounts, true);
-        r.observe(Area::Accounts, Said::Off, false);
+        assert!(r.came_on(Area::Accounts, false));
+        r.observe(Area::Accounts, Said::Off);
         assert_eq!(r.offer(), [Area::Accounts]);
         r.dismiss();
         assert_eq!(r.offer(), []);
-        r.observe(Area::Accounts, Said::Off, true);
+        r.observe(Area::Accounts, Said::Off);
         assert_eq!(r.offer(), [], "dismissed");
-        r.observe(Area::Accounts, Said::On, true);
-        r.observe(Area::Accounts, Said::Off, true);
+        assert!(r.came_on(Area::Accounts, false));
+        r.observe(Area::Accounts, Said::Off);
         assert_eq!(r.offer(), [Area::Accounts], "on again, then a restart");
         assert_eq!(Restart::default().confirm(), None);
     }

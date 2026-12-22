@@ -521,7 +521,7 @@ impl Request {
 
 #[cfg(test)]
 mod tests {
-    const DAEMON_OFF: &str = "acting is off: turn Sessions on in Settings > Daemon";
+    const DAEMON_OFF: &str = "acting is off: turn Sessions on in Settings > Permissions";
     use super::*;
     use notchling_local_api::ApiError;
     use std::io;
@@ -664,7 +664,7 @@ mod tests {
         assert!(is_off(&format!("forbidden: {DAEMON_OFF}")));
         for said in [off_message(), notchling_engine::bridge::live::ACTING_OFF] {
             assert!(
-                said.contains("Turn Sessions on in Settings > Daemon"),
+                said.contains("Turn Sessions on in Settings > Permissions"),
                 "{said}"
             );
             assert!(!said.contains("Swift") && !said.contains("older"), "{said}");

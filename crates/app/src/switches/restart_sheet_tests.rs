@@ -9,6 +9,7 @@ struct Daemon {
     broken: Option<Area>,
     turned: Mutex<Vec<Area>>,
     answers: AtomicUsize,
+    turned_off: Mutex<Vec<Area>>,
 }
 
 impl TurnOn for Daemon {
@@ -19,6 +20,11 @@ impl TurnOn for Daemon {
         } else {
             Ok(())
         }
+    }
+
+    fn turn_off(&self, area: Area) -> Result<(), String> {
+        self.turned_off.lock().unwrap().push(area);
+        Ok(())
     }
 
     fn reached(&self) -> bool {
@@ -32,10 +38,22 @@ impl TurnOn for Daemon {
 
 fn remembered(areas: &[Area]) -> RestartNotice {
     let notice = RestartNotice::default();
+    notice.hears(&[]);
+    notice.remember(Loaded {
+        on: areas.iter().copied().collect(),
+        ask: None,
+    });
     for area in areas {
-        notice.observe(*area, Said::Off, true);
+        notice.observe(*area, Said::Off);
     }
     notice
+}
+
+fn asks(notice: &RestartNotice, ask: Ask) {
+    notice.remember(Loaded {
+        ask: Some(ask),
+        ..Loaded::default()
+    });
 }
 
 #[test]
@@ -51,8 +69,6 @@ fn a_restore_no_trusted_daemon_answered_stays_hidden_and_is_tried_again_later() 
     let daemon = Daemon::default();
     restore(&notice.state().due(), &daemon, &notice);
     assert!(!notice.state().shows());
-    assert_eq!(notice.state().due(), []);
-    notice.observe(Area::Vault, Said::Off, true);
     assert_eq!(notice.state().due(), [Area::Vault]);
 }
 
@@ -70,7 +86,7 @@ fn a_restore_a_trusted_daemon_refused_shows_with_the_reason_and_is_not_retried()
     assert_eq!(state.offer(), [Area::Vault]);
     assert_eq!(state.reasons(), ["Vault: it said no"]);
     assert_eq!(state.due(), []);
-    notice.observe(Area::Vault, Said::Off, true);
+    notice.observe(Area::Vault, Said::Off);
     assert_eq!(notice.state().due(), []);
 }
 
@@ -86,12 +102,11 @@ fn losing_the_daemon_hides_the_sheet() {
 #[test]
 fn the_one_question_waits_for_a_daemon_and_turns_on_only_what_was_picked() {
     let notice = RestartNotice::default();
-    assert!(!notice.state().wants_ask());
-    notice.observe(Area::Vault, Said::Off, false);
-    notice.observe(Area::Machines, Said::Off, false);
-    assert!(notice.state().wants_ask());
-    notice.set_ask(Some(Ask::Moved));
-    assert!(!notice.state().wants_ask());
+    notice.hears(&[]);
+    asks(&notice, Ask::Moved);
+    assert!(!notice.state().shows(), "no daemon yet");
+    notice.observe(Area::Vault, Said::Off);
+    notice.observe(Area::Machines, Said::Off);
     assert!(notice.state().shows());
     assert_eq!(notice.state().due(), []);
     assert_eq!(notice.state().picked(), []);
@@ -114,20 +129,19 @@ fn the_one_question_waits_for_a_daemon_and_turns_on_only_what_was_picked() {
 #[test]
 fn not_now_ends_the_question() {
     let notice = RestartNotice::default();
-    notice.observe(Area::Vault, Said::Off, false);
-    notice.set_ask(Some(Ask::Unreadable("why".into())));
+    notice.observe(Area::Vault, Said::Off);
+    asks(&notice, Ask::Unreadable("why".into()));
     notice.dismiss();
     assert!(!notice.state().shows());
-    notice.observe(Area::Vault, Said::Off, false);
-    assert!(!notice.state().wants_ask());
+    notice.observe(Area::Vault, Said::Off);
     assert!(!notice.state().shows());
 }
 fn asking_with(areas: &[Area]) -> RestartNotice {
     let notice = RestartNotice::default();
     for area in areas {
-        notice.observe(*area, Said::Off, false);
+        notice.observe(*area, Said::Off);
     }
-    notice.set_ask(Some(Ask::Moved));
+    asks(&notice, Ask::Moved);
     for area in areas {
         notice.pick(*area);
     }
@@ -183,4 +197,57 @@ fn a_daemon_that_never_answers_gives_the_sheet_back() {
     let state = notice.state();
     assert!(state.shows() && state.stalled());
     assert_eq!(state.picked(), [Area::Vault]);
+}
+
+#[test]
+fn a_pick_that_lands_after_not_now_is_turned_off_again() {
+    let notice = asking_with(&[Area::Vault, Area::Bots]);
+    let daemon = Arc::new(Daemon::default());
+    turn_on_picked(
+        &notice.state().picked(),
+        daemon.clone(),
+        &notice,
+        APPLY_WAIT,
+    );
+    notice.chose(Area::Bots, true);
+    assert_eq!(notice.state().undo(), [], "the yes still stands");
+    notice.dismiss();
+    for heard in ["the reply", "the event"] {
+        notice.chose(Area::Vault, true);
+        assert_eq!(notice.state().undo(), [Area::Vault], "{heard}");
+    }
+    undo_late(daemon.as_ref(), &notice);
+    assert_eq!(*daemon.turned_off.lock().unwrap(), [Area::Vault]);
+    assert_eq!(notice.state().undo(), []);
+    notice.hears(&[]);
+    notice.observe(Area::Vault, Said::Off);
+    assert_eq!(notice.state().due(), []);
+}
+
+#[test]
+fn a_new_yes_after_not_now_stays_on() {
+    let notice = asking_with(&[Area::Vault]);
+    notice.applying(&[Area::Vault]);
+    notice.stall();
+    notice.dismiss();
+    notice.wants(Area::Vault);
+    notice.chose(Area::Vault, true);
+    assert_eq!(notice.state().undo(), []);
+}
+
+#[test]
+fn a_restore_that_lands_after_an_off_is_turned_off_again() {
+    let notice = remembered(&[Area::Vault]);
+    notice.chose(Area::Vault, false);
+    notice.restored(Area::Vault);
+    assert_eq!(notice.state().undo(), [Area::Vault]);
+}
+
+#[test]
+fn a_pick_seen_on_before_its_reply_stays_on() {
+    let notice = asking_with(&[Area::Acting]);
+    notice.applying(&[Area::Acting]);
+    notice.observe(Area::Acting, Said::On);
+    notice.chose(Area::Acting, true);
+    assert_eq!(notice.state().undo(), []);
 }

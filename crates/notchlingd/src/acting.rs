@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 pub type Watcher = Arc<dyn Fn(bool) + Send + Sync>;
 
-pub const ACTING_OFF: &str = "acting is off: turn Sessions on in Settings > Daemon";
+pub const ACTING_OFF: &str = "acting is off: turn Sessions on in Settings > Permissions";
 
 pub const SETTINGS_NAME: &str = "notchlingd-settings.json";
 
@@ -120,7 +120,7 @@ mod tests {
     fn the_message_is_the_plans() {
         assert_eq!(
             ACTING_OFF,
-            "acting is off: turn Sessions on in Settings > Daemon"
+            "acting is off: turn Sessions on in Settings > Permissions"
         );
     }
 }

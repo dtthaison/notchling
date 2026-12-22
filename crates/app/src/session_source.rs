@@ -616,28 +616,24 @@ impl Drop for SessionSource {
 
 fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) {
     let mut tried_start = false;
-    let mut tried_replace = false;
-    let mut late = None;
+    let mut successor = Takeover {
+        replacement,
+        tried: false,
+        late: None,
+    };
     let mut failures = 0u32;
     while !shared.stopped() {
         let mut link = Link::Down;
-        if let Some(replacement) = &replacement {
-            succeed_a_late_stop(&config.socket, replacement, &mut late);
-        }
+        successor.before_connect(&config.socket);
         let mut made = connect(&config, &mut tried_start);
-        if let (Err(ClientError::UntrustedServer(_)), Some(replacement)) = (&made, &replacement) {
-            if replace_holder(
-                &config.socket,
-                replacement,
-                &mut tried_replace,
-                &mut late,
-                shared,
-            ) {
-                made = connect(&config, &mut tried_start);
-            }
+        if matches!(made, Err(ClientError::UntrustedServer(_)))
+            && successor.untrusted(&config.socket, shared)
+        {
+            made = connect(&config, &mut tried_start);
         }
         match made {
             Ok((client, agents, shells, codex, prompts, outbox, asks, reloads)) => {
+                successor.connected();
                 shared.set_holder(None);
                 shared.set_prompts(prompts);
                 shared.reseed_reloads(reloads);
@@ -663,41 +659,50 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
     }
 }
 
-fn replace_holder(
-    socket: &Path,
-    replacement: &Replacement,
-    tried: &mut bool,
-    late: &mut Option<u32>,
-    shared: &Shared,
-) -> bool {
-    match (replacement.stop)(socket, !*tried) {
-        Replaced::Stopped(pid) => {
-            *tried = true;
-            shared.set_holder(None);
-            let _ = (replacement.start)(socket, pid);
-            true
-        }
-        Replaced::Stuck(holder) => {
-            *tried = true;
-            *late = Some(holder.pid());
-            shared.set_holder(Some(holder));
-            false
-        }
-        Replaced::Left(holder) => {
-            shared.set_holder(Some(holder));
-            false
-        }
-        Replaced::Nobody => false,
-    }
+struct Takeover {
+    replacement: Option<Replacement>,
+    tried: bool,
+    late: Option<u32>,
 }
 
-fn succeed_a_late_stop(socket: &Path, replacement: &Replacement, late: &mut Option<u32>) {
-    let Some(pid) = *late else {
-        return;
-    };
-    if matches!((replacement.stop)(socket, false), Replaced::Nobody) {
-        *late = None;
-        let _ = (replacement.start)(socket, pid);
+impl Takeover {
+    fn before_connect(&mut self, socket: &Path) {
+        let (Some(replacement), Some(pid)) = (&self.replacement, self.late) else {
+            return;
+        };
+        if matches!((replacement.stop)(socket, false), Replaced::Nobody) {
+            self.late = None;
+            let _ = (replacement.start)(socket, pid);
+        }
+    }
+
+    fn connected(&mut self) {
+        self.late = None;
+    }
+
+    fn untrusted(&mut self, socket: &Path, shared: &Shared) -> bool {
+        let Some(replacement) = &self.replacement else {
+            return false;
+        };
+        match (replacement.stop)(socket, !self.tried) {
+            Replaced::Stopped(pid) => {
+                self.tried = true;
+                shared.set_holder(None);
+                let _ = (replacement.start)(socket, pid);
+                true
+            }
+            Replaced::Stuck(holder) => {
+                self.tried = true;
+                self.late = Some(holder.pid());
+                shared.set_holder(Some(holder));
+                false
+            }
+            Replaced::Left(holder) => {
+                shared.set_holder(Some(holder));
+                false
+            }
+            Replaced::Nobody => false,
+        }
     }
 }
 
