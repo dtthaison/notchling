@@ -647,7 +647,7 @@ impl OutboxOps {
             session: target.key,
             tool: target.tool,
             text: args.text.clone(),
-            options: args.options.clone(),
+            options: crate::consent_say_grants::tagged(args.options.clone()),
             via: args.via,
             clear_box: args.clear_box,
         };
@@ -724,7 +724,7 @@ impl OutboxOps {
     fn mine(&self, args: &Value) -> Result<Value, ApiError> {
         let Some(session) = bound_identity()
             .filter(|who| who.verified)
-            .and_then(|who| who.session)
+            .and_then(asks::grants::row_session)
         else {
             return Ok(
                 json!({"rows": [], "others": {"messages": 0, "sessions": 0}, "reason": "no_session"}),

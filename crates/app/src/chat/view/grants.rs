@@ -94,10 +94,10 @@ impl ChatView {
         result: Result<Value, String>,
         cx: &mut Context<Self>,
     ) {
-        if self
+        let listed = self
             .access
-            .loaded(&asked_for, self.selected.as_deref(), result)
-        {
+            .loaded(&asked_for, self.selected.as_deref(), result);
+        if self.access.relabelled(now_ms()) || listed {
             self.redraw_details(cx);
         }
         self.access_ask(cx);

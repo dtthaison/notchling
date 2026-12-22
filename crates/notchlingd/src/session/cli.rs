@@ -556,6 +556,9 @@ fn left(ms: i64) -> String {
     }
 }
 
+const UNTOLD: &str = "Notchling can't tell which session this is, so it lists none. \
+                      Chat's Details Panel shows them.";
+
 fn grant_lines(reply: &Value) -> String {
     let rows: Vec<String> = reply["grants"]
         .as_array()
@@ -574,7 +577,9 @@ fn grant_lines(reply: &Value) -> String {
             )
         })
         .collect();
-    if rows.is_empty() {
+    if rows.is_empty() && reply["verified"] == json!(false) {
+        UNTOLD.to_string()
+    } else if rows.is_empty() {
         "No grants.".to_string()
     } else {
         rows.join("\n")

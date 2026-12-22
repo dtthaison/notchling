@@ -2,7 +2,9 @@ use crate::consent_ops::{
     failed, forbidden, lock, ConsentOps, NO_SUCH, OTHER_SESSION, SLICE, WAIT_MAX_MS,
 };
 use crate::consent_wire::view;
-use notchling_engine::consent::{daemon_only, Consent, SayGrant, State, BOT_CHANGE, SAY_WINDOWS};
+use notchling_engine::consent::{
+    daemon_only, offers_windows, Consent, State, BOT_CHANGE, SAY_WINDOWS,
+};
 use notchling_local_api::{ApiError, Caller};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -127,7 +129,7 @@ impl ConsentOps {
         if let Some(handler) = self.handler(&row.kind) {
             handler.shape(row, &mut out, agent);
         }
-        if !agent && row.state.open() && SayGrant::from_card(row, 0, row.created_ms).is_some() {
+        if !agent && row.state.open() && offers_windows(row) {
             out["windows"] = json!(SAY_WINDOWS.map(|(word, _)| word));
         }
         if agent && row.kind == BOT_CHANGE && row.change["private"] == json!(true) {

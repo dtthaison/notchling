@@ -35,4 +35,4 @@ Every `consent.cancel` is an `agent.called` event, and each step of a request (`
 
 ## Allow for a while
 
-`for` goes with `decision: "allow"` on a `session.say` card whose sender is verified, and makes a grant: the same sender session may message the same receiving session, without a card, until the time is over ([session_asks.md](session_asks.md)). Such a waiting card carries `windows: ["8h", "7d"]` in `consent.list`. Any other card refuses `for` with `forbidden`, reason `no_grant`, and stays waiting.
+`for` goes with `decision: "allow"` on a `session.say` card whose sender is verified, and makes a grant: the same sender session may message the same receiving session, without a card, until the time is over ([session_asks.md](session_asks.md)). Such a waiting card carries `windows: ["8h", "7d"]` in `consent.list`; a card whose message is not plain text carries none ([session_asks.md](session_asks.md)). The choice is kept on the row (`change.allowFor`) and the grant is made only when the row reaches `applied`, so a message that is never sent allows nothing. Any other card refuses `for` with `forbidden`, reason `no_grant`, and stays waiting.

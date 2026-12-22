@@ -166,7 +166,11 @@ impl SessionAsks {
         let Some(session) = who.session.as_deref().filter(|_| who.verified) else {
             return Relation::Other;
         };
-        if target.id == session || target.also.iter().any(|a| a == session) {
+        let own_row = target
+            .id
+            .split_once(':')
+            .is_some_and(|(_, bare)| bare == session && target.tool == who.tool.name());
+        if own_row || target.id == session || target.also.iter().any(|a| a == session) {
             return Relation::Own;
         }
         if self.children.owned_by(session, &target.id).is_some()
@@ -629,7 +633,9 @@ impl SessionAsks {
         }
         if action == Action::Remove {
             self.children.forget(&target.id);
-            self.consent.end_say_grants_of(&target.id);
+            for id in std::iter::once(&target.id).chain(&target.also) {
+                self.consent.end_say_grants_of(id);
+            }
         }
         if action == Action::Resume {
             let prev = self
@@ -896,6 +902,12 @@ impl OpGroup for SessionAsks {
             ops::SESSION_GRANTS_END => self.end_grant(caller, args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
+    }
+
+    fn session_ids(&self, row: &str) -> Vec<String> {
+        self.dir.find_removable(row).map_or_else(Vec::new, |found| {
+            std::iter::once(found.id).chain(found.also).collect()
+        })
     }
 
     fn session_removed(&self, row: &str) {

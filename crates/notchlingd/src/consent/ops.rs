@@ -4,6 +4,7 @@ use crate::consent_apart::Applies;
 use crate::consent_events::{commit, emit};
 use crate::consent_failure::failure_reason;
 pub use crate::consent_failure::Failure;
+use crate::consent_say_grants::Grants;
 use crate::inbox_ops::{Closing, InboxOps};
 use crate::late_emit::Events;
 use crate::op_group::OpGroup;
@@ -137,6 +138,7 @@ pub struct ConsentOps {
     devices: Mutex<HashMap<String, String>>,
     pub(crate) presence: Arc<Presence>,
     pub(crate) restored: Mutex<HashSet<String>>,
+    pub(crate) grants: Grants,
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -211,6 +213,7 @@ impl ConsentOps {
             devices: Mutex::new(HashMap::new()),
             presence,
             restored: Mutex::new(HashSet::new()),
+            grants: Grants::default(),
         })
     }
 
@@ -494,8 +497,19 @@ impl ConsentOps {
         &self,
         id: &str,
         allow: bool,
-        (parts, note): (Option<&Value>, Option<&str>),
+        said: (Option<&Value>, Option<&str>),
         by: &str,
+        device: Option<String>,
+    ) -> Result<Value, ApiError> {
+        self.decide_for(id, allow, said, (by, None), device)
+    }
+
+    pub(crate) fn decide_for(
+        &self,
+        id: &str,
+        allow: bool,
+        (parts, note): (Option<&Value>, Option<&str>),
+        (by, allow_for): (&str, Option<&str>),
         device: Option<String>,
     ) -> Result<Value, ApiError> {
         if allow && note.is_some() {
@@ -535,7 +549,7 @@ impl ConsentOps {
         };
         let taken = self
             .store
-            .answer_noted(id, to, by, kept.as_ref(), note, self.now())
+            .answer_for(id, to, by, kept.as_ref(), (note, allow_for), self.now())
             .map_err(failed)?;
         match taken {
             notchling_engine::consent::Taken::Won(row) if row.state == State::Withdrawn => {
@@ -663,6 +677,9 @@ impl ConsentOps {
     }
 
     fn end(&self, row: &Consent, to: State, result: Option<&Value>, then: ConsentThen) {
+        if to == State::Applied {
+            self.grant_applied(row);
+        }
         let done = self
             .store
             .finish(&row.id, to, result, self.now())
@@ -785,38 +802,6 @@ impl ConsentOps {
             }
             None => Ok(json!({"cancelled": false, "state": row.state.as_str()})),
         }
-    }
-
-    fn answer(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        Self::app_only(caller)?;
-        let usage =
-            "consent.answer takes {consentId, decision: \"allow\" | \"deny\", for?: \"8h\" | \"7d\", parts?, note?}";
-        let id = args
-            .get("consentId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| ApiError::bad_request(usage))?;
-        let allow = match args.get("decision").and_then(Value::as_str) {
-            Some("allow") => true,
-            Some("deny") => false,
-            _ => return Err(ApiError::bad_request(usage)),
-        };
-        let note = match args.get("note") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(text)) => Some(
-                notchling_engine::consent::clean_note(text)
-                    .ok_or_else(|| ApiError::bad_request("The note is empty."))?,
-            ),
-            Some(_) => return Err(ApiError::bad_request(usage)),
-        };
-        let grant = self.grant_asked(id, allow, args.get("for"))?;
-        let answered =
-            self.decide_noted(id, allow, (args.get("parts"), note.as_deref()), "mac", None)?;
-        if let Some(grant) = grant.filter(|_| {
-            answered["answered"] == json!(true) && answered["state"] != json!("withdrawn")
-        }) {
-            self.make_say_grant(grant)?;
-        }
-        Ok(answered)
     }
 
     fn opened(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

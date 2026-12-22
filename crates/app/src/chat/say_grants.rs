@@ -108,7 +108,7 @@ fn is(session: &Session, id: &str) -> bool {
 
 fn sends(grant: &Grant, open: &Session) -> bool {
     grant.tool == open.tool.contract().name()
-        && (grant.from == bare(&open.agent.id)
+        && (bare(&grant.from) == bare(&open.agent.id)
             || open.agent.session_id().is_some_and(|sid| grant.from == sid))
 }
 
@@ -134,7 +134,7 @@ fn receiver_name(grant: &Grant, sessions: &[Session]) -> String {
 fn sender_name(grant: &Grant, sessions: &[Session]) -> String {
     let found = sessions.iter().find(|s| {
         s.tool.contract().name() == grant.tool
-            && (bare(&s.agent.id) == grant.from
+            && (bare(&s.agent.id) == bare(&grant.from)
                 || s.agent.session_id().is_some_and(|sid| sid == grant.from))
     });
     named(found).unwrap_or_else(|| {
@@ -155,6 +155,7 @@ pub struct Access {
     inflight: bool,
     stale: bool,
     preview: Option<Vec<Row>>,
+    labels: Vec<String>,
 }
 
 impl Access {
@@ -198,6 +199,17 @@ impl Access {
             .retain(|id, _| grants.iter().any(|g| &g.id == id));
         let changed = self.grants != grants;
         self.grants = grants;
+        changed
+    }
+
+    pub fn relabelled(&mut self, now_ms: i64) -> bool {
+        let labels: Vec<String> = self
+            .grants
+            .iter()
+            .map(|g| ends(now_ms, g.until_ms))
+            .collect();
+        let changed = self.labels != labels;
+        self.labels = labels;
         changed
     }
 

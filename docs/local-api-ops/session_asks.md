@@ -44,12 +44,16 @@ The `notchling` commands (`session_cli.rs`): `notchling session new <folder> [--
 
 ## Grants
 
-A grant is one user yes for one sender session, one receiving session and messages only (`session.say`; slash commands still ask). It is checked at each send: sender verified, same organization, not expired, acting on. It counts toward the sender's 30 messages an hour and ends by itself, when either session is removed through Notchling, or by `session.grants.end`. A send under it replies `{free: true, ..., grant: {id, untilMs}}` and is audited as `agent.say_grant` with the grant's id, never the text.
+A grant is one user yes for one sender session, one receiving session and messages only (`session.say`). It is checked at each send: sender verified, same organization, not expired (and the clock not set back before it was made), acting on. It counts toward the sender's 30 messages an hour and ends by itself, when either session is removed through Notchling (under any id it has), or by `session.grants.end`. A second yes for the same pair keeps the later end.
+
+Only plain text goes under a grant. These open a card instead, and their cards offer no window: text whose trimmed start is `/` or `!`, control characters other than tabs and line breaks, a line holding an image path, and `delivery: "steer"`.
+
+The Audit record is written first: with no record there is no send (`failed`, reason `not_logged`) and no grant. A send under a grant replies `{free: true, ..., grant: {id, untilMs}}` and is audited as `agent.say_grant` with the grant's id, never the text. The queued message keeps the grant's id (`options.grant`): it is checked again before delivery, and `outbox.edit`, releasing a hold and `outbox.resend` by the sender need the grant live and the text plain, or open a card. A change the user approves, or makes in Notchling, turns the message into the user's own. Ending or expiry drops the messages still waiting under the grant; one already being sent, or already in the tool's own queue, cannot be taken back.
 
 | Op | Tier | Args | Result |
 |---|---|---|---|
-| `session.grants` | agent, read | `{}` | `{grants: [{id, tool, from, to, toName, organization, madeMs, untilMs}]}` |
+| `session.grants` | agent, read | `{}` | `{grants: [{id, tool, from, to, toName, organization, madeMs, untilMs}], verified}` |
 | `session.grants.end` | agent, acts | `{id, dryRun?}` | `{ended, id}` |
 
-An agent sees and ends only grants where its verified session is the sender or the receiver; the app sees all. No agent op makes or extends one. Errors: `bad_request` or `forbidden` with reason `no_grant`.
+An agent sees and ends only grants where its verified session is the sender or the receiver; the app sees all. `verified: false` means the caller can't be told apart, so the list is empty. No agent op makes or extends one. Errors: `bad_request` or `forbidden` with reason `no_grant`.
 

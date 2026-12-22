@@ -95,7 +95,10 @@ struct Rig {
     dialog: Arc<Mutex<Value>>,
     question: Arc<Mutex<Value>>,
     who: Arc<Mutex<AgentIdentity>>,
+    during: During,
 }
+
+type During = Arc<Mutex<Option<Box<dyn FnMut(&str) -> Option<ApiError> + Send>>>>;
 
 impl Drop for Rig {
     fn drop(&mut self) {
@@ -171,8 +174,13 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
     let dialog = Arc::new(Mutex::new(Value::Null));
     let question = Arc::new(Mutex::new(json!({"items": []})));
     let (seen_dialog, seen_question) = (dialog.clone(), question.clone());
+    let during: During = Arc::new(Mutex::new(None));
+    let hooked = during.clone();
     let run: Runner = Arc::new(move |op: &str, args: &Value| {
         log.lock().unwrap().push((op.to_string(), args.clone()));
+        if let Some(error) = hooked.lock().unwrap().as_mut().and_then(|h| h(op)) {
+            return Err(error);
+        }
         if op == ops::SESSION_NEW && fail.swap(false, Ordering::SeqCst) {
             return Err(ApiError::new(ErrorCode::Failed, "not trusted"));
         }
@@ -216,6 +224,7 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
         dialog,
         question,
         who: held,
+        during,
     }
 }
 

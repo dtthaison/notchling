@@ -1,4 +1,5 @@
 use super::{Consent, ConsentStore, HOUR_MS, SESSION};
+use crate::transcript::chat::images::ALLOWED_EXTENSIONS;
 use rusqlite::{params, Connection, Row};
 
 pub const SAY_WINDOWS: [(&str, i64); 2] = [("8h", 8 * HOUR_MS), ("7d", 7 * 24 * HOUR_MS)];
@@ -25,7 +26,47 @@ pub fn say_window(word: &str) -> Option<i64> {
         .map(|(_, ms)| *ms)
 }
 
+const BLANKS: [char; 5] = ['\u{ad}', '\u{180e}', '\u{200b}', '\u{2060}', '\u{feff}'];
+
+fn blank(c: char) -> bool {
+    c.is_whitespace()
+        || BLANKS.contains(&c)
+        || matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2061}'..='\u{2069}')
+}
+
+fn image_file(word: &str) -> bool {
+    let word = word
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_ascii_lowercase();
+    word.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty() && ALLOWED_EXTENSIONS.contains(&extension)
+    })
+}
+
+fn image_path(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    let pathed = line.contains(['/', '\\']) || words.clone().count() == 1;
+    pathed && words.any(image_file)
+}
+
+pub fn plain_message(text: &str) -> bool {
+    !text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        && !text.trim_start_matches(blank).starts_with(['/', '!'])
+        && !text.split(['\n', '\r']).any(image_path)
+}
+
+pub fn offers_windows(row: &Consent) -> bool {
+    row.change["message"].as_str().is_some_and(plain_message)
+        && SayGrant::from_card(row, 0, row.created_ms).is_some()
+}
+
 impl SayGrant {
+    pub fn holds(&self, now: i64) -> bool {
+        self.made_ms <= now && now < self.expires_ms
+    }
+
     pub fn is_sender(&self, tool: &str, session: &str) -> bool {
         self.tool == tool && self.sender == session
     }
@@ -52,10 +93,10 @@ impl SayGrant {
         let sender = row.session.clone().filter(|s| !s.is_empty())?;
         let receiver = row.change["session"].as_str().filter(|s| !s.is_empty())?;
         let organization = row.change["organization"].as_str()?;
-        if row.organization.as_deref() != Some(organization) || sender == receiver {
+        if row.organization.as_deref() != Some(organization) {
             return None;
         }
-        Some(SayGrant {
+        let grant = SayGrant {
             id: row.id.clone(),
             tool: row.tool.clone(),
             sender,
@@ -64,7 +105,8 @@ impl SayGrant {
             organization: organization.to_owned(),
             made_ms: now,
             expires_ms: now.saturating_add(window_ms),
-        })
+        };
+        (!grant.is_receiver(&grant.tool, &grant.sender)).then_some(grant)
     }
 }
 
@@ -101,12 +143,14 @@ impl ConsentStore {
     pub fn add_say_grant(&self, grant: &SayGrant) -> Result<Vec<SayGrant>, String> {
         let db = self.lock();
         let mut replaced = Vec::new();
+        let mut expires_ms = grant.expires_ms;
         for old in open_rows(&db)? {
             let same = old.tool == grant.tool
                 && old.sender == grant.sender
                 && old.receiver == grant.receiver
                 && old.organization == grant.organization;
             if same && close(&db, &old.id, grant.made_ms)? {
+                expires_ms = expires_ms.max(old.expires_ms);
                 replaced.push(old);
             }
         }
@@ -121,7 +165,7 @@ impl ConsentStore {
                 grant.receiver_name,
                 grant.organization,
                 grant.made_ms,
-                grant.expires_ms
+                expires_ms
             ],
         )
         .map_err(|e| e.to_string())?;

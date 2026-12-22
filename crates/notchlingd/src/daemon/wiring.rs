@@ -319,15 +319,9 @@ impl Handler for Ops {
         {
             return asks.apply(caller, op, args, &|a| self.dispatch(caller, op, a));
         }
-        let done = self.dispatch(caller, op, args);
-        if done.is_ok() && matches!(op, ops::SESSION_REMOVE | ops::CODEX_DELETE) {
-            if let Some(row) = args.get("id").and_then(Value::as_str) {
-                for group in &self.groups {
-                    group.session_removed(row);
-                }
-            }
-        }
-        done
+        let gone = matches!(op, ops::SESSION_REMOVE | ops::CODEX_DELETE);
+        let row = args.get("id").and_then(Value::as_str).filter(|_| gone);
+        crate::op_group::removing(&self.groups, row, || self.dispatch(caller, op, args))
     }
 
     fn topics(&self) -> &[&str] {

@@ -184,3 +184,27 @@ fn the_end_is_said_in_minutes_hours_then_days() {
     assert_eq!(ends(NOW, NOW + 47 * HOUR), "Ends in 47 hours");
     assert_eq!(ends(NOW, NOW + 168 * HOUR), "Ends in 7 days");
 }
+
+#[test]
+fn a_notchling_agent_sees_whom_it_may_message() {
+    let open = session("notchling:abc", "abc", "agent");
+    let access = loaded(&[grant(
+        "g1",
+        "notchling",
+        "notchling:abc",
+        "other",
+        "build-fix",
+        8,
+    )]);
+    let rows = access.rows(Some(&open), std::slice::from_ref(&open), NOW);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].direction, Direction::Sends);
+}
+
+#[test]
+fn an_unchanged_list_is_drawn_again_when_the_time_left_changes() {
+    let mut access = loaded(&[grant("g1", "claude", "a", "b", "build-fix", 8)]);
+    assert!(access.relabelled(NOW));
+    assert!(!access.relabelled(NOW + 1));
+    assert!(access.relabelled(NOW + 2 * HOUR));
+}

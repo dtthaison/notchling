@@ -186,6 +186,8 @@ impl OutboxOps {
     pub fn set_consent(self: &Arc<Self>, consent: &Arc<ConsentOps>) {
         if self.consent.set(Arc::downgrade(consent)).is_ok() {
             consent.register(OUTBOX, Arc::new(Apply(Arc::downgrade(self))));
+            let rows: Weak<OutboxOps> = Arc::downgrade(self);
+            consent.watch_grant_rows(rows);
         }
     }
 
@@ -226,7 +228,13 @@ impl OutboxOps {
         }
         let row = self.row(&inner).map_err(|_| not_yours())?;
         if queued_by(&row, &me) {
-            return Self::free(op, args, || self.run_app(op, &inner));
+            let gate = self.grant_gate_for(&row);
+            let _held = gate.as_deref().map(crate::consent_ops::lock);
+            let mut asked = inner.clone();
+            asked["dryRun"] = json!(dry_run(args));
+            if self.grant_covers(op, &row, &asked)? {
+                return Self::free(op, args, || self.run_app(op, &inner));
+            }
         }
         if consent.is_none() {
             return Err(not_yours());
@@ -432,7 +440,7 @@ impl OutboxOps {
         }
         let row = self.shown_row(change)?;
         let shown = change["row"]["text"].as_str().unwrap_or_default();
-        match op {
+        let done = match op {
             ops::OUTBOX_EDIT => {
                 let args = json!({
                     "id": row.id,
@@ -446,7 +454,12 @@ impl OutboxOps {
             ops::OUTBOX_HOLD => self.hold_shown(&row, shown, flag(&change["apply"]["args"], "on")),
             ops::OUTBOX_RESEND => self.resend_shown(&row, shown),
             other => Err(ApiError::internal(format!("{other} has no card"))),
+        }?;
+        let holds = op == ops::OUTBOX_HOLD && flag(&change["apply"]["args"], "on");
+        if !holds && op != ops::OUTBOX_REMOVE {
+            self.approved_by_user(&row)?;
         }
+        Ok(done)
     }
 
     fn remove_shown(&self, row: &Row, shown: &str) -> Result<Value, ApiError> {
@@ -530,3 +543,6 @@ impl OutboxOps {
         Ok(json!({"discarded": rows.len()}))
     }
 }
+
+#[path = "grants.rs"]
+pub(crate) mod grants;

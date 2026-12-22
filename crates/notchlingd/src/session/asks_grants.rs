@@ -1,6 +1,7 @@
 use super::{bad, dry_run, forbidden, text_of, Action, SessionAsks, Target};
-use notchling_engine::consent::SayGrant;
-use notchling_engine::control::slash;
+use crate::consent_ops::lock;
+use crate::consent_say_grants::{sending_under, NOT_LOGGED};
+use notchling_engine::consent::{plain_message, SayGrant};
 use notchling_events::kinds::choices::SayGrantThen;
 use notchling_local_api::{AgentIdentity, ApiError, Caller, ClientKind, ErrorCode, Tier};
 use serde_json::{json, Value};
@@ -11,13 +12,6 @@ const OVER: &str = "That is 30 messages this hour to other sessions. Try again l
 
 fn from_app(caller: &Caller) -> bool {
     caller.tier == Tier::App && caller.client == ClientKind::App
-}
-
-fn mine(grant: &SayGrant, who: &AgentIdentity) -> bool {
-    let Some(session) = who.session.as_deref().filter(|_| who.verified) else {
-        return false;
-    };
-    grant.is_sender(who.tool.name(), session) || grant.is_receiver(who.tool.name(), session)
 }
 
 fn shown(grant: &SayGrant) -> Value {
@@ -38,10 +32,32 @@ impl SessionAsks {
         who: &AgentIdentity,
         organization: String,
     ) -> Result<Value, ApiError> {
-        match self.grant_for(who, target, &organization, text)? {
-            Some(grant) => self.under_grant(args, target, text, organization, &grant),
-            None => self.card(caller, args, target, Action::Say, text, organization),
+        let plain = text.is_some_and(plain_message)
+            && args["delivery"].as_str().unwrap_or("queue") == "queue";
+        let found = match plain {
+            true => self.grant_for(who, target, &organization)?,
+            false => None,
+        };
+        if let Some(grant) = found {
+            let gate = self.consent.grant_gate();
+            let _held = lock(&gate);
+            if let Some(grant) = self.consent.live_grant(&grant.id)? {
+                return self.under_grant(args, target, text, organization, &grant);
+            }
         }
+        self.card(caller, args, target, Action::Say, text, organization)
+    }
+
+    fn mine(&self, grant: &SayGrant, who: &AgentIdentity) -> bool {
+        let Some(session) = who.session.as_deref().filter(|_| who.verified) else {
+            return false;
+        };
+        let tool = who.tool.name();
+        grant.is_sender(tool, session)
+            || grant.is_receiver(tool, session)
+            || self.dir.find(&grant.receiver).is_some_and(|row| {
+                row.tool == tool && row.also.iter().any(|other| other == session)
+            })
     }
 
     fn grant_for(
@@ -49,11 +65,8 @@ impl SessionAsks {
         who: &AgentIdentity,
         target: &Target,
         organization: &str,
-        text: Option<&str>,
     ) -> Result<Option<SayGrant>, ApiError> {
-        if text.and_then(slash::word_of).is_some()
-            || who.organization.as_deref() != Some(organization)
-        {
+        if who.organization.as_deref() != Some(organization) {
             return Ok(None);
         }
         let Some(session) = who.session.as_deref().filter(|_| who.verified) else {
@@ -63,6 +76,7 @@ impl SessionAsks {
             g.is_sender(who.tool.name(), session)
                 && g.receiver == target.id
                 && g.organization == organization
+                && g.holds(self.consent.now())
         }))
     }
 
@@ -86,11 +100,12 @@ impl SessionAsks {
                 .with_reason("busy")
                 .with_field("retryAfterMs", json!(wait)));
         }
+        if !dry_run(args) && !self.consent.note_say_grant(SayGrantThen::Used, grant) {
+            return Err(ApiError::new(ErrorCode::Failed, NOT_LOGGED).with_reason("not_logged"));
+        }
+        let _tag = sending_under(&grant.id);
         let mut out = self.free(args, target, Action::Say, text, organization)?;
         out["grant"] = json!({"id": grant.id, "untilMs": grant.expires_ms});
-        if !dry_run(args) {
-            self.consent.note_say_grant(SayGrantThen::Used, grant);
-        }
         Ok(out)
     }
 
@@ -101,10 +116,11 @@ impl SessionAsks {
             .consent
             .say_grants()?
             .iter()
-            .filter(|g| all || mine(g, &who))
+            .filter(|g| all || self.mine(g, &who))
             .map(shown)
             .collect();
-        Ok(json!({"grants": rows}))
+        let verified = who.verified && who.session.is_some();
+        Ok(json!({"grants": rows, "verified": all || verified}))
     }
 
     pub(super) fn end_grant(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -117,7 +133,7 @@ impl SessionAsks {
             .into_iter()
             .find(|g| g.id == id)
             .ok_or_else(|| bad(NO_GRANT).with_reason("no_grant"))?;
-        if !all && !mine(&grant, &who) {
+        if !all && !self.mine(&grant, &who) {
             return Err(forbidden(NO_GRANT, "no_grant"));
         }
         if dry_run(args) {
