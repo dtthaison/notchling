@@ -326,6 +326,51 @@ mod over_a_socket {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn a_leftover_daemon_gets_one_try_per_app_start_and_then_a_successor() {
+        use crate::leftover::{Holder, Replaced};
+        use crate::session_source::Replacement;
+
+        let scratch = Scratch::new("ss-leftover");
+        let socket = scratch.path().join(SOCKET_NAME);
+        let running = serve(&socket, &list_of(&["from-a-stranger"]));
+        let asked = Arc::new(Mutex::new(Vec::<bool>::new()));
+        let successors = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let stop_asked = asked.clone();
+        let started = successors.clone();
+        let replacement = Replacement {
+            stop: Arc::new(move |_, may_signal| {
+                stop_asked.lock().unwrap().push(may_signal);
+                if may_signal {
+                    Replaced::Stopped(7)
+                } else {
+                    Replaced::Left(Holder::Unnamed { pid: 7 })
+                }
+            }),
+            start: Arc::new(move |_, pid| {
+                started.lock().unwrap().push(pid);
+                Ok(notchling_local_api::Started::Spawned)
+            }),
+        };
+        let source = SessionSource::start_replacing(
+            SourceConfig {
+                check_server: true,
+                ..config(&socket, None)
+            },
+            Some(replacement),
+        );
+        let view = wait_for(&source, "who holds the socket", |v| {
+            v.holder_words().is_some() && asked.lock().unwrap().len() >= 3
+        });
+        assert_eq!(view.link, Link::Untrusted);
+        assert!(view.holder_words().unwrap().contains('7'));
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(asked.iter().filter(|may| **may).count(), 1, "{asked:?}");
+        assert_eq!(*successors.lock().unwrap(), [7]);
+        stop(running);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn a_socket_served_by_something_else_is_not_talked_to_and_says_so() {
         let scratch = Scratch::new("ss-untrusted");
         let socket = scratch.path().join(SOCKET_NAME);

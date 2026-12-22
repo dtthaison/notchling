@@ -289,22 +289,3 @@ fn a_fixed_bridge_never_calls_and_refuses() {
     assert_eq!(bridge.revoke("d1"), Err(DETACHED_MESSAGE.to_owned()));
     assert_eq!(bridge.snapshot(), Snapshot::detached());
 }
-
-#[test]
-fn the_choice_is_kept_in_the_apps_settings_file() {
-    let dir = std::env::temp_dir().join(format!("notchling-bridge-choice-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let choice = SettingsChoice {
-        file: dir.join("settings.json"),
-    };
-    assert!(!choice.get());
-    choice.set(true).unwrap();
-    assert!(choice.get());
-    assert!(SettingsChoice {
-        file: dir.join("settings.json")
-    }
-    .get());
-    choice.set(false).unwrap();
-    assert!(!choice.get());
-    std::fs::remove_dir_all(&dir).ok();
-}

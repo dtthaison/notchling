@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use notchling_local_api::{ClientError, SOCKET_NAME};
@@ -13,31 +12,9 @@ use crate::actions::{Choice, Socket, Transport};
 use crate::chat::data::DataRoot;
 use crate::switches::restart::{Area, RestartNotice, Said};
 
-pub const BRIDGE_CHOICE_KEY: &str = "bridgeOn";
-
 pub const DETACHED_MESSAGE: &str =
     "Notchling's daemon isn't attached, so the phone bridge can't be reached";
 pub const OFF_MESSAGE: &str = "The phone bridge is off. Turn on Let phones connect first";
-
-pub struct SettingsChoice {
-    pub file: PathBuf,
-}
-
-impl Choice for SettingsChoice {
-    fn get(&self) -> bool {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .get(BRIDGE_CHOICE_KEY)
-    }
-
-    fn set(&self, on: bool) -> Result<(), String> {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .set_choice(BRIDGE_CHOICE_KEY, on)
-    }
-}
 
 struct NoChoice;
 
@@ -139,8 +116,9 @@ impl Bridge {
                 socket: root.data_dir.join(SOCKET_NAME),
                 version: env!("CARGO_PKG_VERSION").to_string(),
             }))
-            .with_choice(Box::new(SettingsChoice {
-                file: root.data_dir.join("settings.json"),
+            .with_choice(Box::new(crate::remembered::Kept {
+                store: crate::remembered::for_run(root),
+                area: Area::Bridge,
             })),
             None => Bridge::fixed(Snapshot::detached()),
         }

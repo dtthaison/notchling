@@ -1,10 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use super::feed::SwitchFeed;
 use super::Switch;
 use crate::actions::Actions;
 use crate::phone::bridge::Bridge;
+use crate::remembered::Ask;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Area {
@@ -114,6 +115,11 @@ pub struct Restart {
     seen_on: BTreeSet<Area>,
     offered: BTreeSet<Area>,
     quiet: BTreeSet<Area>,
+    off: BTreeSet<Area>,
+    failed: BTreeMap<Area, String>,
+    asked: bool,
+    ask: Option<Ask>,
+    picked: BTreeSet<Area>,
 }
 
 impl Restart {
@@ -121,11 +127,15 @@ impl Restart {
         match said {
             Said::Detached => {}
             Said::On => {
+                self.off.remove(&area);
+                self.failed.remove(&area);
+                self.picked.remove(&area);
                 self.seen_on.insert(area);
                 self.offered.remove(&area);
                 self.quiet.remove(&area);
             }
             Said::Off => {
+                self.off.insert(area);
                 if (self.seen_on.contains(&area) || remembered) && !self.quiet.contains(&area) {
                     self.offered.insert(area);
                 }
@@ -135,7 +145,10 @@ impl Restart {
 
     pub fn chose(&mut self, area: Area, on: bool) {
         self.offered.remove(&area);
+        self.failed.remove(&area);
+        self.picked.remove(&area);
         if on {
+            self.off.remove(&area);
             self.seen_on.insert(area);
             self.quiet.remove(&area);
         } else {
@@ -147,6 +160,74 @@ impl Restart {
     pub fn dismiss(&mut self) {
         let offered = std::mem::take(&mut self.offered);
         self.quiet.extend(offered);
+        self.failed.clear();
+        self.ask = None;
+        self.picked.clear();
+    }
+
+    pub fn fail(&mut self, area: Area, why: String) {
+        self.offered.insert(area);
+        self.failed.insert(area, why);
+    }
+
+    pub fn unreached(&mut self, area: Area) {
+        self.offered.remove(&area);
+    }
+
+    pub fn lost(&mut self) {
+        self.offered.clear();
+        self.failed.clear();
+        self.off.clear();
+    }
+
+    pub fn due(&self) -> Vec<Area> {
+        let fresh = self.offered.iter().filter(|a| !self.failed.contains_key(a));
+        fresh.copied().collect()
+    }
+
+    pub fn wants_ask(&self) -> bool {
+        !self.asked && !self.off.is_empty()
+    }
+
+    pub fn set_ask(&mut self, ask: Option<Ask>) {
+        self.asked = true;
+        self.ask = ask;
+    }
+
+    pub fn asking(&self) -> Option<&Ask> {
+        self.ask
+            .as_ref()
+            .filter(|_| self.failed.is_empty() && !self.off.is_empty())
+    }
+
+    pub fn choosing(&self) -> Vec<Area> {
+        self.off.iter().copied().collect()
+    }
+
+    pub fn pick(&mut self, area: Area) {
+        if !self.picked.remove(&area) {
+            self.picked.insert(area);
+        }
+    }
+
+    pub fn picked(&self) -> Vec<Area> {
+        self.picked.iter().copied().collect()
+    }
+
+    pub fn answer(&mut self) {
+        self.ask = None;
+        self.picked.clear();
+    }
+
+    pub fn shows(&self) -> bool {
+        !self.failed.is_empty() || self.asking().is_some()
+    }
+
+    pub fn reasons(&self) -> Vec<String> {
+        self.failed
+            .iter()
+            .map(|(a, why)| format!("{}: {why}", a.title()))
+            .collect()
     }
 
     pub fn offer(&self) -> Vec<Area> {
@@ -204,6 +285,30 @@ impl RestartNotice {
         self.with(Restart::dismiss);
     }
 
+    pub fn fail(&self, area: Area, why: String) {
+        self.with(|r| r.fail(area, why));
+    }
+
+    pub fn unreached(&self, area: Area) {
+        self.with(|r| r.unreached(area));
+    }
+
+    pub fn lost(&self) {
+        self.with(Restart::lost);
+    }
+
+    pub fn set_ask(&self, ask: Option<Ask>) {
+        self.with(|r| r.set_ask(ask));
+    }
+
+    pub fn pick(&self, area: Area) {
+        self.with(|r| r.pick(area));
+    }
+
+    pub fn answer(&self) {
+        self.with(Restart::answer);
+    }
+
     pub fn state(&self) -> Restart {
         self.with(|r| r.clone())
     }
@@ -215,6 +320,16 @@ pub trait TurnOn: Send + Sync {
     fn restore(&self, area: Area) -> Result<(), String> {
         self.turn_on(area)
     }
+
+    fn reached(&self) -> bool {
+        true
+    }
+
+    fn ask(&self) -> Option<Ask> {
+        None
+    }
+
+    fn answered(&self) {}
 }
 
 pub struct LiveTurnOn {
@@ -250,6 +365,18 @@ impl TurnOn for LiveTurnOn {
     fn restore(&self, area: Area) -> Result<(), String> {
         self.put(area, true, true)
     }
+
+    fn reached(&self) -> bool {
+        self.feed.reached()
+    }
+
+    fn ask(&self) -> Option<Ask> {
+        self.feed.ask()
+    }
+
+    fn answered(&self) {
+        self.feed.answered();
+    }
 }
 
 pub fn restore(areas: &[Area], with: &dyn TurnOn, notice: &RestartNotice) -> Vec<String> {
@@ -260,9 +387,28 @@ pub fn restore(areas: &[Area], with: &dyn TurnOn, notice: &RestartNotice) -> Vec
                 notice.chose(*a, true);
                 None
             }
-            Err(e) => Some(format!("{}: {e}", a.title())),
+            Err(e) => {
+                if with.reached() {
+                    notice.fail(*a, e.clone());
+                } else {
+                    notice.unreached(*a);
+                }
+                Some(format!("{}: {e}", a.title()))
+            }
         })
         .collect()
+}
+
+pub fn turn_on_picked(areas: &[Area], with: &dyn TurnOn, notice: &RestartNotice) {
+    for area in areas {
+        match with.turn_on(*area) {
+            Ok(()) => notice.chose(*area, true),
+            Err(e) if with.reached() => notice.fail(*area, e),
+            Err(_) => notice.unreached(*area),
+        }
+    }
+    with.answered();
+    notice.answer();
 }
 
 pub fn turn_back_on(areas: &[Area], with: &dyn TurnOn) -> Vec<String> {
@@ -275,6 +421,10 @@ pub fn turn_back_on(areas: &[Area], with: &dyn TurnOn) -> Vec<String> {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "restart_sheet_tests.rs"]
+mod sheet_tests;
 
 #[cfg(test)]
 mod tests {

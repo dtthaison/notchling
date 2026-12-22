@@ -8,8 +8,8 @@ use notchling_engine::catalog::{ModelInfo, Tool as CatalogTool};
 use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::model::Conversation;
 use notchling_local_api::{
-    ensure_daemon, ops, topics, Client, ClientError, ClientKind, ConnectOptions, Event, Started,
-    SOCKET_NAME,
+    ensure_daemon, ensure_daemon_after, ops, topics, Client, ClientError, ClientKind,
+    ConnectOptions, Event, Started, SOCKET_NAME,
 };
 use serde_json::Value;
 
@@ -18,9 +18,28 @@ use crate::chat::data::DataRoot;
 use crate::chat::gate_feed::GateFeed;
 use crate::chat::outbox::{Bubble, OutboxFeed, OutboxRow};
 use crate::chat::reload_feed::ReloadFeed;
+use crate::leftover::{replace_at, Holder, Replaced};
 use crate::tools::live::ToolLive;
 
 pub type Starter = Arc<dyn Fn(&Path) -> Result<Started, ClientError> + Send + Sync>;
+
+pub type Stopper = Arc<dyn Fn(&Path, bool) -> Replaced + Send + Sync>;
+
+pub type Successor = Arc<dyn Fn(&Path, u32) -> Result<Started, ClientError> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct Replacement {
+    pub stop: Stopper,
+    pub start: Successor,
+}
+
+pub fn replacement_for(exe: &Path) -> Option<Replacement> {
+    let binary = notchling_binary(exe)?;
+    Some(Replacement {
+        stop: Arc::new(replace_at),
+        start: Arc::new(move |socket, pid| ensure_daemon_after(&binary, socket, pid)),
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Backoff {
@@ -99,12 +118,21 @@ pub struct View {
     pub gates: GateFeed,
     pub answered: HashSet<String>,
     pub link: Link,
+    pub holder: Option<Holder>,
     pub generation: u64,
 }
 
 impl View {
     pub fn daemon_down(&self) -> bool {
         self.link == Link::Down
+    }
+
+    pub fn holder_words(&self) -> Option<String> {
+        let held = self
+            .holder
+            .as_ref()
+            .filter(|_| self.link == Link::Untrusted);
+        held.map(Holder::words)
     }
 
     pub fn note(&self) -> Option<&'static str> {
@@ -136,6 +164,7 @@ struct State {
     catalog_generation: u64,
     answered: HashSet<String>,
     link: Link,
+    holder: Option<Holder>,
     generation: u64,
 }
 
@@ -274,7 +303,19 @@ impl Shared {
         }
     }
 
+    fn set_holder(&self, holder: Option<Holder>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let stuck = matches!(&state.holder, Some(Holder::Stuck { pid }) if holder.as_ref().is_some_and(|h| h.pid() == *pid));
+        if state.holder != holder && !stuck {
+            state.holder = holder;
+            state.generation += 1;
+        }
+    }
+
     fn lose_link(&self, link: Link) {
+        if link != Link::Untrusted {
+            self.set_holder(None);
+        }
         self.set_prompts(None);
         self.set_shells(Vec::new());
         self.set_remote_codex(Vec::new());
@@ -368,6 +409,7 @@ impl SessionSource {
                     catalog_generation: 0,
                     answered: HashSet::new(),
                     link,
+                    holder: None,
                     generation: 0,
                 }),
                 stop: AtomicBool::new(false),
@@ -377,11 +419,18 @@ impl SessionSource {
     }
 
     pub fn start(config: SourceConfig) -> SessionSource {
+        SessionSource::start_replacing(config, None)
+    }
+
+    pub fn start_replacing(
+        config: SourceConfig,
+        replacement: Option<Replacement>,
+    ) -> SessionSource {
         let source = SessionSource::with_link(Link::Connecting);
         let shared = source.shared.clone();
         let spawned = std::thread::Builder::new()
             .name("notchling-sessions".into())
-            .spawn(move || run(config, &shared));
+            .spawn(move || run(config, replacement, &shared));
         if spawned.is_err() {
             source.shared.set(Link::Down, None);
         }
@@ -390,7 +439,7 @@ impl SessionSource {
 
     pub fn for_run(root: Option<&DataRoot>, exe: Option<&Path>) -> SessionSource {
         match root.and_then(|root| config_for(root, exe)) {
-            Some(config) => SessionSource::start(config),
+            Some(config) => SessionSource::start_replacing(config, exe.and_then(replacement_for)),
             None => SessionSource::files(),
         }
     }
@@ -418,6 +467,7 @@ impl SessionSource {
             gates: state.gates.clone(),
             answered: state.answered.clone(),
             link: state.link,
+            holder: state.holder.clone(),
             generation: state.generation,
         }
     }
@@ -564,13 +614,21 @@ impl Drop for SessionSource {
     }
 }
 
-fn run(config: SourceConfig, shared: &Shared) {
+fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) {
     let mut tried_start = false;
+    let mut tried_replace = false;
     let mut failures = 0u32;
     while !shared.stopped() {
         let mut link = Link::Down;
-        match connect(&config, &mut tried_start) {
+        let mut made = connect(&config, &mut tried_start);
+        if let (Err(ClientError::UntrustedServer(_)), Some(replacement)) = (&made, &replacement) {
+            if replace_holder(&config.socket, replacement, &mut tried_replace, shared) {
+                made = connect(&config, &mut tried_start);
+            }
+        }
+        match made {
             Ok((client, agents, shells, codex, prompts, outbox, asks, reloads)) => {
+                shared.set_holder(None);
                 shared.set_prompts(prompts);
                 shared.reseed_reloads(reloads);
                 shared.set_shells(shells);
@@ -592,6 +650,32 @@ fn run(config: SourceConfig, shared: &Shared) {
         }
         shared.lose_link(link);
         sleep(config.backoff.delay(failures.saturating_sub(1)), shared);
+    }
+}
+
+fn replace_holder(
+    socket: &Path,
+    replacement: &Replacement,
+    tried: &mut bool,
+    shared: &Shared,
+) -> bool {
+    match (replacement.stop)(socket, !*tried) {
+        Replaced::Stopped(pid) => {
+            *tried = true;
+            shared.set_holder(None);
+            let _ = (replacement.start)(socket, pid);
+            true
+        }
+        Replaced::Stuck(holder) => {
+            *tried = true;
+            shared.set_holder(Some(holder));
+            false
+        }
+        Replaced::Left(holder) => {
+            shared.set_holder(Some(holder));
+            false
+        }
+        Replaced::Nobody => false,
     }
 }
 

@@ -220,6 +220,15 @@ settings-section-delegation = Delegation
 # Note under the Search section. The shortcut is a keyboard shortcut; keep ⌘⇧P as it is.
 settings-footer-search = The Search Shortcut opens Search from any app, so no other app can use this key. Inside { -brand-notchling }, ⌘⇧P always opens Search.
 
+# In the notice that asks which switches to turn on, when macOS refused access to the Keychain item that remembers them.
+settings-switches-keychain-denied = macOS didn't allow access to the Keychain item.
+# The same notice, when the Keychain or the item failed another way. $error is the system's own error text.
+settings-switches-keychain-failed = The Keychain item couldn't be used: { $error }
+# Heading line of that notice the first time after switches moved from a settings file to the Keychain.
+settings-switches-ask-moved = { -brand-notchling } now remembers your switches in your Keychain. Pick the ones you want on.
+# The same line when the Keychain item couldn't be read. $why is one of the two sentences above.
+settings-switches-ask-unreadable = { -brand-notchling } couldn't read which switches you had on. { $why } Pick the ones you want on.
+
 # Note under the Daemon section.
 settings-footer-daemon = Each is off whenever the daemon starts. After a restart a notice offers to turn back on the ones you had on.
 

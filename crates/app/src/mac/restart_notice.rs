@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,26 +6,23 @@ use gpui::{
     WindowKind, WindowOptions,
 };
 
-use crate::switches::restart::{restore, Area, RestartNotice, TurnOn};
-use crate::switches::restart_view::{window_size, RestartNoticeView};
+use crate::switches::restart::{restore, RestartNotice, TurnOn};
+use crate::switches::restart_view::{size_for, RestartNoticeView};
 
 const TICK: Duration = Duration::from_secs(1);
 
 pub fn watch(cx: &mut App, notice: Arc<RestartNotice>, turn_on: Arc<dyn TurnOn>) {
     cx.spawn(async move |cx| {
         let mut window: Option<WindowHandle<RestartNoticeView>> = None;
-        let mut tried: BTreeSet<Area> = BTreeSet::new();
         loop {
             cx.background_executor().timer(TICK).await;
-            let offer = notice.state().offer();
-            tried.retain(|a| offer.contains(a));
-            let fresh: Vec<Area> = offer
-                .iter()
-                .filter(|a| !tried.contains(a))
-                .copied()
-                .collect();
+            if notice.state().wants_ask() {
+                let t = turn_on.clone();
+                let ask = cx.background_executor().spawn(async move { t.ask() }).await;
+                notice.set_ask(ask);
+            }
+            let fresh = notice.state().due();
             if !fresh.is_empty() {
-                tried.extend(fresh.iter().copied());
                 let (n, t) = (notice.clone(), turn_on.clone());
                 let failed = cx
                     .background_executor()
@@ -37,7 +33,7 @@ pub fn watch(cx: &mut App, notice: Arc<RestartNotice>, turn_on: Arc<dyn TurnOn>)
                 }
                 continue;
             }
-            let offered = !offer.is_empty();
+            let offered = notice.state().shows();
             let (n, t) = (notice.clone(), turn_on.clone());
             let gone = window.take();
             match cx.update(move |cx| sync(cx, gone, offered, n, t)) {
@@ -71,7 +67,7 @@ fn sync(
             }
         },
         (None, true) => {
-            let (w, h) = window_size(false, false, 0);
+            let (w, h) = size_for(&notice.state(), false, false);
             let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

@@ -13,6 +13,7 @@ use super::restart::{Area, RestartNotice, Said};
 use super::{Switch, Switches};
 use crate::actions::{Socket, Transport};
 use crate::chat::data::DataRoot;
+use crate::remembered::Ask;
 use crate::session_source::Backoff;
 use crate::vault::wire::PendingRequest;
 
@@ -22,6 +23,10 @@ const SETTINGS_KEPT: usize = 64;
 pub trait SwitchChoice: Send + Sync {
     fn get(&self, switch: Switch) -> bool;
     fn set(&self, switch: Switch, on: bool) -> Result<(), String>;
+    fn ask(&self) -> Option<Ask> {
+        None
+    }
+    fn answered(&self) {}
 }
 
 pub struct NoChoice;
@@ -32,26 +37,6 @@ impl SwitchChoice for NoChoice {
     }
     fn set(&self, _: Switch, _: bool) -> Result<(), String> {
         Err("there is nowhere to keep the choice".into())
-    }
-}
-
-pub struct SettingsChoice {
-    pub file: std::path::PathBuf,
-}
-
-impl SwitchChoice for SettingsChoice {
-    fn get(&self, switch: Switch) -> bool {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .get(switch.choice_key())
-    }
-
-    fn set(&self, switch: Switch, on: bool) -> Result<(), String> {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .set_choice(switch.choice_key(), on)
     }
 }
 
@@ -259,6 +244,7 @@ impl Shared {
     }
 
     fn lost(&self) {
+        self.restart.lost();
         let mut s = self.state();
         s.following = false;
         s.held = false;
@@ -304,15 +290,13 @@ impl SwitchFeed {
     }
 
     pub fn for_run(root: Option<&DataRoot>, restart: Arc<RestartNotice>) -> SwitchFeed {
-        match root.and_then(config_for) {
-            Some(config) => {
+        match root.and_then(|root| Some((root, config_for(root)?))) {
+            Some((root, config)) => {
                 let transport = Socket {
                     socket: config.socket.clone(),
                     version: config.version.clone(),
                 };
-                let choice = SettingsChoice {
-                    file: config.socket.with_file_name("settings.json"),
-                };
+                let choice = crate::remembered::for_run(root);
                 SwitchFeed::start(config, Arc::new(transport), Arc::new(choice), restart)
             }
             None => SwitchFeed::none(),
@@ -426,6 +410,28 @@ impl SwitchFeed {
 
     pub fn chosen(&self, switch: Switch) -> bool {
         self.choice.get(switch)
+    }
+
+    pub fn ask(&self) -> Option<Ask> {
+        self.choice.ask()
+    }
+
+    pub fn answered(&self) {
+        self.choice.answered();
+    }
+
+    pub fn reached(&self) -> bool {
+        let Some(transport) = &self.transport else {
+            return false;
+        };
+        matches!(
+            transport.call(ops::DAEMON_STATUS, json!({})),
+            Ok(_)
+                | Err(ClientError::Api(_)
+                    | ClientError::Timeout
+                    | ClientError::Closed
+                    | ClientError::Protocol(_))
+        )
     }
 
     pub fn choose(&self, switch: Switch, on: bool) -> Result<Switches, String> {

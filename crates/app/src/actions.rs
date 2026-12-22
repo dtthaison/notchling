@@ -125,8 +125,6 @@ impl Transport for Socket {
     }
 }
 
-pub const ACTING_CHOICE_KEY: &str = "actingOn";
-
 pub trait Choice: Send + Sync {
     fn get(&self) -> bool;
     fn set(&self, on: bool) -> Result<(), String>;
@@ -140,26 +138,6 @@ impl Choice for NoChoice {
     }
     fn set(&self, _on: bool) -> Result<(), String> {
         Err("there is nowhere to keep the choice".into())
-    }
-}
-
-pub struct SettingsChoice {
-    pub file: PathBuf,
-}
-
-impl Choice for SettingsChoice {
-    fn get(&self) -> bool {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .get(ACTING_CHOICE_KEY)
-    }
-
-    fn set(&self, on: bool) -> Result<(), String> {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .set_choice(ACTING_CHOICE_KEY, on)
     }
 }
 
@@ -220,8 +198,9 @@ impl Actions {
                 socket: root.data_dir.join(SOCKET_NAME),
                 version: env!("CARGO_PKG_VERSION").to_string(),
             }))
-            .with_choice(Box::new(SettingsChoice {
-                file: root.data_dir.join("settings.json"),
+            .with_choice(Box::new(crate::remembered::Kept {
+                store: crate::remembered::for_run(root),
+                area: Area::Acting,
             })),
             None => Actions::fixed(Acting::Detached),
         }
@@ -784,24 +763,6 @@ mod tests {
         fn set(&self, on: bool) -> Result<(), String> {
             self.0.set(on)
         }
-    }
-
-    #[test]
-    fn the_choice_is_kept_in_the_apps_own_settings() {
-        let dir = std::env::temp_dir().join(format!("nl-app-choice-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("settings.json");
-        let choice = SettingsChoice { file: file.clone() };
-        assert!(!choice.get(), "off until chosen");
-        choice.set(true).unwrap();
-        assert!(SettingsChoice { file: file.clone() }.get());
-        let kept = notchling_engine::settings::Settings::open(&file).unwrap();
-        assert_eq!(kept.raw(ACTING_CHOICE_KEY), Some(&json!(true)));
-        assert!(!file.exists(), "kept in notchling.db, not in the old file");
-        choice.set(false).unwrap();
-        assert!(!choice.get());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

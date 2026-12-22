@@ -324,7 +324,15 @@ pub struct SidebarModel {
     pub accounts: Vec<Option<RowAccount>>,
     pub selected: Option<String>,
     pub daemon_note: Option<&'static str>,
+    pub daemon_held: Option<String>,
     pub completed: super::sidebar_completed::Completed,
+}
+
+impl SidebarModel {
+    pub fn with_daemon_held(mut self, held: Option<String>) -> SidebarModel {
+        self.daemon_held = held;
+        self
+    }
 }
 
 pub fn sidebar_model(
@@ -356,6 +364,7 @@ pub fn sidebar_model(
         accounts,
         selected: selected.map(str::to_owned),
         daemon_note,
+        daemon_held: None,
         completed: Default::default(),
     }
 }

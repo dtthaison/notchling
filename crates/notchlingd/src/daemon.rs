@@ -18,7 +18,9 @@ use notchling_engine::sessions::{config_dirs, names, ExitedStore, Monitor, Probe
 use notchling_engine::settings::KeepFinished;
 use notchling_events::kinds::choices::SwitchName;
 use notchling_events::kinds::diagnostics::OrganizationsChecked;
-use notchling_events::kinds::security::{DaemonStopped, StopCause, SwitchCause, SwitchChanged};
+use notchling_events::kinds::security::{
+    DaemonReplaced, DaemonStopped, StopCause, SwitchCause, SwitchChanged,
+};
 use notchling_events::spec::Outcome;
 use notchling_events::{Count, Emit, Event, Millis};
 use notchling_local_api::descriptors;
@@ -42,6 +44,10 @@ mod open_files;
 pub const RESCAN_EVERY: Duration = Duration::from_secs(5);
 
 pub const FIRST_LIST_WAIT: Duration = Duration::from_secs(4);
+
+pub fn replaced_pid(said: Option<std::ffi::OsString>) -> Option<u32> {
+    said?.to_str()?.parse().ok().filter(|pid| *pid > 1)
+}
 
 #[derive(Debug)]
 pub enum DaemonError {
@@ -251,6 +257,7 @@ pub struct DaemonOptions {
     pub bridge_ports: (u16, u16),
     pub keys: Option<Arc<dyn KeyStore>>,
     pub disk: Option<Arc<dyn crate::disk::FreeSpace>>,
+    pub replaced: Option<u32>,
 }
 
 impl Default for DaemonOptions {
@@ -263,6 +270,7 @@ impl Default for DaemonOptions {
             bridge_ports: (bridge_ports::LAN, bridge_ports::TUNNEL),
             keys: None,
             disk: None,
+            replaced: None,
         }
     }
 }
@@ -417,6 +425,15 @@ pub fn run(
     let (handle, thread) = server.spawn().map_err(DaemonError::Io)?;
     room.set(handle.clone());
     wired.start();
+    if let Some(pid) = options.replaced {
+        logs.bus.push(Event::new(
+            &DaemonReplaced {
+                pid: Count(u64::from(pid)),
+            },
+            Outcome::Info,
+            wall_ms(),
+        ));
+    }
     if let Some(probe) = options.disk.clone() {
         Arc::new(
             crate::disk::watch::DiskWatch::new(layout.data_dir.clone(), probe, wired.inbox.clone())

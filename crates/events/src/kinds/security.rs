@@ -164,6 +164,22 @@ kinds! {
             sealing: Sealing,
         }
     }
+    DaemonReplaced = "daemon.replaced", kv 1 {
+        title: "Leftover Daemon Replaced",
+        records: "The app stopped a daemon left over from a deleted copy of Notchling and started this one in its place, with the stopped process id.",
+        why: "Shows that the app signalled a process, and which one.",
+        default: On,
+        lock: Lock::Always("Stopping a process is part of the audit trail."),
+        sinks: AUDIT | ACTIVITY | DIAG,
+        durability: Durability::Push,
+        level: Level::Warn,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 0,
+        fields {
+            pid: Count,
+        }
+    }
     DaemonStopped = "daemon.stopped", kv 1 {
         title: "Daemon Stopped",
         records: "The daemon stopped, why, and how long it had been running.",

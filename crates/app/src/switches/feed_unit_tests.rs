@@ -144,19 +144,6 @@ fn a_feed_with_no_daemon_shows_its_fixed_switches_and_cannot_choose() {
 }
 
 #[test]
-fn the_choice_is_kept_in_the_apps_own_settings() {
-    let scratch = crate::testutil::Scratch::new("switch-choice");
-    let file = scratch.path().join("settings.json");
-    let choice = SettingsChoice { file: file.clone() };
-    assert!(!choice.get(Switch::Vault));
-    choice.set(Switch::Vault, true).unwrap();
-    assert!(SettingsChoice { file: file.clone() }.get(Switch::Vault));
-    assert!(!choice.get(Switch::Accounts));
-    let kept = notchling_engine::settings::Settings::open(&file).unwrap();
-    assert_eq!(kept.raw("vaultOn"), Some(&json!(true)));
-}
-
-#[test]
 fn the_pending_list_read_on_connect_replaces_what_was_held_and_events_still_dedupe() {
     let s = shared();
     s.apply(&event(

@@ -7,6 +7,7 @@ pub mod footprint;
 mod footprint_tests;
 pub mod framing;
 mod hub;
+pub mod leftover;
 pub mod lock;
 pub mod peer;
 mod presence;
@@ -51,7 +52,10 @@ pub use server::{
     on_descriptor_shortage, AgentCall, AgentIdentity, Caller, Handler, Limits, OpHome, OpSpec,
     Server, ServerConfig, ServerHandle,
 };
-pub use spawn::{ensure_daemon, ensure_daemon_with, spawn_allowed, SpawnOptions, Started};
+pub use spawn::{
+    ensure_daemon, ensure_daemon_after, ensure_daemon_with, spawn_allowed, SpawnOptions, Started,
+    REPLACED_ENV,
+};
 pub use still_there::{caller_still_there, watch as watch_caller, Watched};
 pub use tier::{Allowlist, APP_TIER_PATHS_ENV};
 pub use wire::{

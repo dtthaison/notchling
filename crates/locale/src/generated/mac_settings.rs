@@ -4755,31 +4755,51 @@ pub mod words {
             crate::format(Text(63484, 830), &[Arg::Num(value.into())])
         }
 
-        pub const TITLE: Text = Text(63484, 831);
+        pub const SWITCHES_ASK_MOVED: Text = Text(63484, 831);
+
+        pub fn switches_ask_moved() -> &'static str {
+            SWITCHES_ASK_MOVED.get()
+        }
+
+        pub fn switches_ask_unreadable(why: &str) -> String {
+            crate::format(Text(63484, 832), &[Arg::Str(why)])
+        }
+
+        pub const SWITCHES_KEYCHAIN_DENIED: Text = Text(63484, 833);
+
+        pub fn switches_keychain_denied() -> &'static str {
+            SWITCHES_KEYCHAIN_DENIED.get()
+        }
+
+        pub fn switches_keychain_failed(error: &str) -> String {
+            crate::format(Text(63484, 834), &[Arg::Str(error)])
+        }
+
+        pub const TITLE: Text = Text(63484, 835);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 832);
+        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 836);
 
         pub fn tool_antigravity() -> &'static str {
             TOOL_ANTIGRAVITY.get()
         }
 
-        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 833);
+        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 837);
 
         pub fn tool_claude_code() -> &'static str {
             TOOL_CLAUDE_CODE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(63484, 834);
+        pub const TOOL_CODEX: Text = Text(63484, 838);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
-        pub const TOOL_NOTCHLING_AGENT: Text = Text(63484, 835);
+        pub const TOOL_NOTCHLING_AGENT: Text = Text(63484, 839);
 
         pub fn tool_notchling_agent() -> &'static str {
             TOOL_NOTCHLING_AGENT.get()
@@ -5621,6 +5641,10 @@ pub(super) const MODULE: Module = Module {
         "settings-stepper-gigabytes",
         "settings-stepper-minutes",
         "settings-stepper-percent",
+        "settings-switches-ask-moved",
+        "settings-switches-ask-unreadable",
+        "settings-switches-keychain-denied",
+        "settings-switches-keychain-failed",
         "settings-title",
         "settings-tool-antigravity",
         "settings-tool-claude-code",
@@ -6460,6 +6484,10 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Int(0), Part::Lit(" GB")]),
             Body::Parts(&[Part::Int(0), Part::Lit(" min")]),
             Body::Parts(&[Part::Int(0), Part::Lit("%")]),
+            Body::Plain("Notchling now remembers your switches in your Keychain. Pick the ones you want on."),
+            Body::Parts(&[Part::Lit("Notchling couldn't read which switches you had on. "), Part::Str(0), Part::Lit(" Pick the ones you want on.")]),
+            Body::Plain("macOS didn't allow access to the Keychain item."),
+            Body::Parts(&[Part::Lit("The Keychain item couldn't be used: "), Part::Str(0)]),
             Body::Plain("Settings"),
             Body::Plain("Antigravity"),
             Body::Plain("Claude Code"),

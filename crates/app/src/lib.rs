@@ -21,6 +21,7 @@ pub mod dock;
 pub mod inbox;
 pub mod keep_awake;
 pub mod language;
+pub mod leftover;
 #[cfg(target_os = "macos")]
 pub mod mac;
 pub mod machines;
@@ -29,6 +30,7 @@ pub mod notch;
 pub mod organizations;
 pub mod pages;
 pub mod phone;
+pub mod remembered;
 pub mod search;
 pub mod session_source;
 pub mod sheets;
