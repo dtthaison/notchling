@@ -22,7 +22,8 @@ fn quiet_redirects_go_and_everything_else_stays() {
         ("ls 2>/dev/null", "ls  "),
         ("ls 2>&1 | head", "ls   | head"),
         ("ls > /dev/null 2>&1", "ls    "),
-        ("ls &>/dev/null; pwd", "ls  ; pwd"),
+        ("ls 1>/dev/null; pwd", "ls  ; pwd"),
+        ("true &>/dev/null chmod x", "true &>/dev/null chmod x"),
         ("ls > out.txt", "ls > out.txt"),
         ("ls 2>/dev/null.txt", "ls 2>/dev/null.txt"),
         ("ls 2>/dev/null&& x", "ls 2>/dev/null&& x"),
@@ -109,6 +110,17 @@ fn only_plain_python_and_node_are_lifted() {
         "cd ~ && python3 -c 'print(1)'",
         "cd /etc && python3 -c 'print(1)'",
         "cd && python3 -c 'print(1)'",
+        "node -e '1' -r ./x.js",
+        "node -e '1' --require=./x.js",
+        "python3 -c 'print(1)' .claude/settings.json",
+        "python3 -c 'print(1)' .git/hooks/pre-commit",
+        "python3 -c 'print(1)' --out=/etc/hosts",
+        "python3 -c 'print(1)' /etc/hosts",
+        "python3 -c 'print(1)' ../../a.txt",
+        "python3 -c 'print(1)' *.txt",
+        "python3 -c 'print(1)' .env",
+        "printf -v PATH .; python3 -c 'print(1)'",
+        "read PATH; python3 -c 'print(1)'",
     ] {
         assert_eq!(lifted(folder.path(), command), None, "{command}");
     }
@@ -163,7 +175,6 @@ fn python_that_reaches_out_or_deletes_is_not_lifted() {
         "Path.home()",
         "open(os.path.expanduser('x'))",
         "open('/etc/passwd')",
-        "open('/')",
         "open('../../other/a.txt')",
         "open('~/a.txt')",
         "open('.env')",
@@ -178,6 +189,19 @@ fn python_that_reaches_out_or_deletes_is_not_lifted() {
         "o\u{17f}.x",
         "connect('notchlingd.sock')",
         "from . import x",
+        "import os; os.chdir('tools')",
+        "print(list(Path.cwd().parent.rglob('*.md')))",
+        "os.listdir(os.path.dirname(os.getcwd()))",
+        "Path('.').resolve().parents[1]",
+        "open(os.pardir)",
+        "import http.client",
+        "requests.get('x')",
+        "import unittest",
+        "import pytest",
+        "import git",
+        "open('/')",
+        "open('/' + name)",
+        "x = f'/{name}'",
         "from os.path import join; print(1)\rimport os",
     ] {
         let command = heredoc("python3", code);
@@ -215,6 +239,11 @@ fn node_that_reaches_out_or_deletes_is_not_lifted() {
         "fs.readFileSync(`/etc/passwd`)",
         "require('os').homedir()",
         "globalThis.x",
+        "f(process)",
+        "require('fs-extra').removeSync('src')",
+        "require('rimraf')",
+        "fs.link('a', 'b')",
+        "fs.readdirSync(path.dirname(process.cwd()))",
     ] {
         let command = heredoc("node", code);
         assert_eq!(lifted(folder.path(), &command), None, "{code}");
@@ -232,6 +261,11 @@ fn ordinary_code_is_lifted() {
         "import shutil\nshutil.copy('notes.txt', '/tmp/notes.txt')".to_string(),
         "# half the width\nw = 10 / 2\nprint(f\"{w}x{w // 2}\", '\\u202f', '\\x1b[0m')".to_string(),
         "if __name__ == '__main__':\n    print('Áo len')".to_string(),
+        "parts = 'a/b'.split('/')\nprint('/'.join(parts), '/' in 'a/b')".to_string(),
+        "svg = '<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"10\"/></svg>'".to_string(),
+        "class Row:\n    def __init__(self):\n        self.key = row[\"id_product\"]".to_string(),
+        "print('（完了）', '№ 3', 'Notchling™')".to_string(),
+        "from pathlib import Path\nprint(Path('a/notes.txt').parent)".to_string(),
     ];
     for code in codes {
         let command = heredoc("python3", &code);
@@ -239,6 +273,10 @@ fn ordinary_code_is_lifted() {
     }
     let node = "const fs = require('fs');\nconst path = require('node:path');\n// sizes\nconsole.log(path.basename('notes.txt'), fs.statSync('notes.txt').size, process.argv.length)";
     assert!(lifted(folder.path(), &heredoc("node", node)).is_some());
+    let node = "const links = [];\n// process each row\nclass Row { constructor() { this.links = links; } }";
+    assert!(lifted(folder.path(), &heredoc("node", node)).is_some());
+    let named = "python3 -c 'import sys; print(sys.argv)' notes.txt --size=10";
+    assert!(lifted(folder.path(), named).is_some());
 }
 
 #[test]
@@ -260,7 +298,16 @@ fn a_module_file_in_the_folder_is_not_imported_unseen() {
         );
     }
     assert!(lifted(folder.path(), "python3 -c 'import math'").is_some());
-    assert!(lifted(folder.path(), "cd sub && python3 -c 'import json'").is_some());
+    assert!(lifted(folder.path(), "cd sub && python3 -c 'import math'").is_some());
+    std::fs::write(folder.path().join("sub/helper.py"), "x").unwrap();
+    for command in [
+        "cd sub && python3 -c 'import helper'",
+        "false && cd sub; python3 -c 'import json'",
+        "cd sub | python3 -c 'import json'",
+        "cd sub; cd ../tools; python3 -c 'import helper'",
+    ] {
+        assert_eq!(lifted(folder.path(), command), None, "{command}");
+    }
 }
 
 #[cfg(unix)]

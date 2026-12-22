@@ -130,3 +130,14 @@ fn another_reason_to_ask_on_the_same_line_still_asks() {
     }
     assert_eq!(run.reviewer.inline(), [false; 0]);
 }
+
+#[test]
+fn inline_code_asks_in_a_session_too_full_to_track() {
+    let mut run = Run::new(&[]);
+    run.offline();
+    let words: String = (0..1_000_100).map(|n| format!("{n:012} ")).collect();
+    run.permissions.observe(&words);
+    assert!(run.permissions.saturated_news());
+    assert!(run.shell(true, "python3 -c 'print(1)'").is_some());
+    assert_eq!(run.reviewer.inline(), [false; 0]);
+}

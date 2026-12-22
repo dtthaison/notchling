@@ -10,12 +10,62 @@ const INPUT: &str = "notchling-inline-input";
 const BIN_FOLDERS: &[&str] = &["/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/"];
 const PYTHON_FLAGS: &[&str] = &["-u", "-I", "-B", "-s", "-E"];
 const CHANGES_SHELL: &[&str] = &[
-    "export", "declare", "typeset", "local", "readonly", "alias", "unalias", "unset", "set",
-    "shopt", "setopt", "source", ".", "function", "trap", "hash", "enable", "pushd", "popd",
+    "export",
+    "declare",
+    "typeset",
+    "local",
+    "readonly",
+    "alias",
+    "unalias",
+    "unset",
+    "set",
+    "shopt",
+    "setopt",
+    "source",
+    ".",
+    "function",
+    "trap",
+    "hash",
+    "enable",
+    "pushd",
+    "popd",
+    "read",
+    "mapfile",
+    "readarray",
+    "getopts",
+    "let",
+    "eval",
+    "exec",
+    "builtin",
+    "command",
+    "wait",
 ];
+const MAX_FOLDERS: usize = 16;
 const MAX_LITERALS: usize = 400;
 const LITERAL_MAX: usize = 1024;
-const SAFE_DUNDERS: &[&str] = &["__name__", "__main__", "__file__", "__doc__", "__version__"];
+const SAFE_DUNDERS: &[&str] = &[
+    "__name__",
+    "__main__",
+    "__file__",
+    "__doc__",
+    "__version__",
+    "__future__",
+    "__all__",
+    "__init__",
+    "__post_init__",
+    "__repr__",
+    "__str__",
+    "__len__",
+    "__iter__",
+    "__next__",
+    "__enter__",
+    "__exit__",
+    "__eq__",
+    "__lt__",
+    "__hash__",
+    "__contains__",
+    "__getitem__",
+];
 
 const ANY_CODE: &[&str] = &[
     r"notchlingd|Application Support/Notchling|\.sock\b",
@@ -27,16 +77,16 @@ const ANY_CODE: &[&str] = &[
 const PYTHON_CODE: &[&str] = &[
     r"\b(subprocess|popen\w*|posix\w*|pty|ctypes|cffi|socket\w*|ssl)\b",
     r"(?i)\bpopen\w*",
-    r"\b(urllib\w*|http|httplib\w*|httpx|aiohttp|requests|ftplib|smtplib|imaplib|poplib|telnetlib|nntplib|xmlrpc|paramiko|fabric|webbrowser|antigravity)\b",
-    r"\b(importlib|imp|runpy|pkgutil|zipimport|builtins|marshal|c?[pP]ickle|shelve|dill|joblib|multiprocessing|concurrent|asyncio|signal|code|codeop|timeit|cProfile|profile|pdb|bdb|doctest|trace|venv|ensurepip|pip|sh|pexpect|psutil)\s*\.",
-    r"\b(import|from)\b[^\n]*\b(importlib|imp|runpy|pkgutil|zipimport|builtins|marshal|c?[pP]ickle|shelve|dill|joblib|multiprocessing|concurrent|asyncio|signal|code|codeop|timeit|cProfile|profile|pdb|bdb|doctest|trace|venv|ensurepip|pip|sh|pexpect|psutil)\b",
+    r"\b(urllib\w*|httplib\w*|httpx|aiohttp|ftplib|smtplib|imaplib|poplib|telnetlib|nntplib|xmlrpc|paramiko|fabric|webbrowser|antigravity)\b",
+    r"\b(importlib|imp|runpy|pkgutil|zipimport|builtins|marshal|c?[pP]ickle|shelve|dill|joblib|multiprocessing|concurrent|asyncio|signal|code|codeop|timeit|cProfile|profile|pdb|bdb|doctest|trace|venv|ensurepip|pip|sh|pexpect|psutil|http|requests|unittest|pytest|nose|git|dulwich|plumbum|invoke)\s*\.",
+    r"\b(import|from)\b[^\n]*\b(importlib|imp|runpy|pkgutil|zipimport|builtins|marshal|c?[pP]ickle|shelve|dill|joblib|multiprocessing|concurrent|asyncio|signal|code|codeop|timeit|cProfile|profile|pdb|bdb|doctest|trace|venv|ensurepip|pip|sh|pexpect|psutil|http|requests|unittest|pytest|nose|git|dulwich|plumbum|invoke)\b",
     r"\bimport\b[^\n]*\b(os|sys|shutil|pathlib)\s+as\b",
     r"\bfrom\s+(os|sys|shutil)\s+import\b",
     r"\bos\s*\.\s*(system|exec\w*|spawn\w*|startfile|fork\w*|kill\w*|remove\w*|unlink|rmdir|truncate|chmod|lchmod|chown|lchown|chflags|symlink|link|mkfifo|mknod|chroot|environ\w*|getenv\w*|putenv|unsetenv|open|dup2?)\b",
     r"[(\[=:]\s*(os|sys|shutil)\s*([,;)\]}]|$)",
     r"\b(os|sys|shutil)\s*[)\]}\[]",
     r"\bsys\s*\.\s*(modules|path\w*|meta_path|settrace|setprofile)\b",
-    r"\b(rmtree|unlink|rmdir|removedirs|send2trash|symlink_to|hardlink_to|expanduser|expandvars)\b",
+    r"\b(rmtree|unlink|rmdir|removedirs|send2trash|symlink_to|hardlink_to|expanduser|expandvars|f?chdir|pardir)\b",
     r"\.\s*home\s*\(",
     r"\b(getattr|setattr|delattr|globals|locals|vars|breakpoint|attrgetter|methodcaller)\b",
     r"(^|[^.\w])compile\s*\(",
@@ -44,13 +94,16 @@ const PYTHON_CODE: &[&str] = &[
 ];
 
 const NODE_CODE: &[&str] = &[
-    r"\b(child_process|worker_threads|cluster|dgram|inspector|repl|createRequire|WebAssembly|Reflect|globalThis|global|constructor|Function)\b",
-    r#"['"`](node:)?(net|tls|http|https|http2|dns|vm|module|process|v8|wasi|axios|got|undici|execa|shelljs|zx|ws|node-fetch|puppeteer|playwright)(/[^'"`]*)?['"`]"#,
+    r"\b(child_process|worker_threads|cluster|dgram|inspector|repl|createRequire|WebAssembly|Reflect|globalThis|global|Function|chdir)\b",
+    r#"\.\s*constructor\b|\[\s*['"`]constructor"#,
+    r#"['"`](node:)?(net|tls|http|https|http2|dns|vm|module|process|v8|wasi|axios|got|undici|execa|shelljs|zx|ws|node-fetch|puppeteer|playwright|mocha|jest|vitest|rimraf|del|simple-git)(/[^'"`]*)?['"`]"#,
     r"\bfetch\b",
-    r"\bprocess\s*([^.\s]|\.\s*(env|kill|binding|dlopen|_\w+|mainModule|getBuiltinModule|chdir|setuid|setgid)\b|$)",
-    r"\b(unlink\w*|rmdir\w*|rm|rmSync|truncate\w*|ftruncate\w*|symlink\w*|link\w*|chmod\w*|chown\w*|lchown\w*|homedir)\b",
+    r"\bprocess\s*(\[|[;,)\]}]|\.\s*(env|kill|binding|dlopen|_\w+|mainModule|getBuiltinModule|setuid|setgid)\b)",
+    r"=\s*process\s*$",
+    r"\b(unlink\w*|rmdir\w*|rm|rmSync|truncate\w*|ftruncate\w*|symlink\w*|linkSync|removeSync|emptyDir\w*|chmod\w*|chown\w*|lchown\w*|homedir)\b",
     r#"\b(require|import)\s*\(\s*([^'"\s]|['"][./])"#,
     r#"\brequire\s*([^(\s]|$)"#,
+    r"\.\s*link\s*\(",
     r#"\b(from|import)\s*['"][./]"#,
     r"\[\s*['`\x22]\w*['`\x22]\s*\+",
 ];
@@ -112,7 +165,7 @@ fn quiet_redirect(text: &str) -> Option<usize> {
     let re = QUIET
         .get_or_init(|| {
             Regex::new(
-                r"^((?:[12&]?>{1,2}[ \t]?/dev/null|[12]?>&[12]|<[ \t]?/dev/null))(?:$|[ \t\n;|])",
+                r"^((?:[12]?>{1,2}[ \t]?/dev/null|[12]?>&[12]|<[ \t]?/dev/null))(?:$|[ \t\n;|])",
             )
             .ok()
         })
@@ -368,12 +421,54 @@ fn reaches_out(lang: Lang, code: &str) -> bool {
 }
 
 fn looks_like_ascii(c: char) -> bool {
-    matches!(c as u32,
-        0xAA | 0xBA | 0x17F | 0x1D2C..=0x1DBF | 0x2070..=0x209F | 0x2100..=0x214F
-        | 0x2160..=0x2188 | 0x2460..=0x24FF | 0x2C7C..=0x2C7D | 0xA770 | 0xFB00..=0xFB06
-        | 0xFF00..=0xFFEF | 0x1D400..=0x1D7FF | 0x1F100..=0x1F1FF)
-        || matches!(c as u32, 0xB2 | 0xB3 | 0xB9)
-        || matches!(c as u32, 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2069 | 0xFEFF)
+    let turns = matches!(c as u32, 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069);
+    let same_letter = matches!(c as u32,
+        0xAA | 0xB2 | 0xB3 | 0xB9 | 0xBA | 0x17F | 0x1D2C..=0x1DBF | 0x2070..=0x209F
+        | 0x2100..=0x214F | 0x2160..=0x2188 | 0x2460..=0x24FF | 0x2C7C..=0x2C7D | 0xA770
+        | 0xFB00..=0xFB06 | 0xFF10..=0xFF5A | 0x1D400..=0x1D7FF);
+    turns || same_letter && c.is_alphanumeric() || c == '\u{ff3f}'
+}
+
+fn climbs_from_here(code: &str) -> bool {
+    static HERE: OnceLock<Option<Regex>> = OnceLock::new();
+    static UP: OnceLock<Option<Regex>> = OnceLock::new();
+    let found = |cell: &'static OnceLock<Option<Regex>>, pattern: &str| {
+        cell.get_or_init(|| Regex::new(pattern).ok())
+            .as_ref()
+            .is_none_or(|re| re.is_match(code))
+    };
+    found(
+        &HERE,
+        r"\b(cwd|getcwdb?|absolute|resolve|abspath|realpath)\b",
+    ) && found(&UP, r"\b(parents?|dirname)\b")
+}
+
+fn without_slash_marks(code: &str) -> String {
+    static MARKS: OnceLock<Option<Regex>> = OnceLock::new();
+    let re = MARKS.get_or_init(|| {
+        Regex::new(
+            r#"(\.\s*(?:r?split|join|[lr]?strip|replace|count|r?find|index|r?partition|startswith|endswith|startsWith|endsWith|indexOf|includes)\s*\(\s*)(?:'/'|"/")|(?:'/'|"/")(\.join\b| in\b)"#,
+        )
+        .ok()
+    });
+    match re {
+        Some(re) => re.replace_all(code, "${1}''${2}").into_owned(),
+        None => code.to_string(),
+    }
+}
+
+fn starts_like_a_path(text: &str) -> bool {
+    text.strip_prefix('/').is_some_and(|rest| {
+        !rest.starts_with(|c: char| c.is_whitespace() || ">),;:+\"'".contains(c))
+    })
+}
+
+fn key_like_id(text: &str) -> bool {
+    const KEYS: &[&str] = &["rsa", "dsa", "ecdsa", "ed25519", "xmss"];
+    text.strip_prefix("id_").is_some_and(|rest| {
+        !KEYS.iter().any(|key| rest.starts_with(key))
+            && rest.chars().all(|c| c.is_alphanumeric() || c == '_')
+    })
 }
 
 fn literals(code: &str) -> Vec<&str> {
@@ -418,12 +513,15 @@ impl Reach<'_> {
         if text.len() > LITERAL_MAX {
             return !text.starts_with(['/', '~']);
         }
+        if key_like_id(text) {
+            return true;
+        }
         if text.starts_with('~') || secret_path(Some(dir), text) {
             return false;
         }
         let climbs = text.split('/').any(|part| part == "..");
         let exists = dir.join(text).symlink_metadata().is_ok();
-        if (text.starts_with('/') || climbs || exists) && !self.inside(dir, text) {
+        if (starts_like_a_path(text) || climbs || exists) && !self.inside(dir, text) {
             return false;
         }
         let path = paths::lexical(&dir.join(text));
@@ -442,16 +540,32 @@ impl Reach<'_> {
         short.unwrap_or(path).to_string_lossy().into_owned()
     }
 
+    fn arguments_ok(&self, dir: &Path, piece: &Piece, words: &[Word]) -> bool {
+        words
+            .iter()
+            .filter(|word| word.from >= piece.to)
+            .all(|word| {
+                let option = word.text.starts_with('-');
+                let value = word.text.split_once('=').map_or("", |(_, value)| value);
+                !(option && piece.lang == Lang::Node)
+                    && !word.text.contains(['$', '`', '\\', '*', '?', '[', '~'])
+                    && self.text_ok(dir, &word.text)
+                    && (value.is_empty() || self.text_ok(dir, value))
+            })
+    }
+
     fn code_ok(&self, dir: &Path, piece: &Piece) -> bool {
         let code = &piece.code;
         if code.contains('\r')
             || code.contains('\0')
             || code.chars().any(looks_like_ascii)
             || reaches_out(piece.lang, code)
+            || climbs_from_here(code)
         {
             return false;
         }
-        let texts = literals(code);
+        let shown = without_slash_marks(code);
+        let texts = literals(&shown);
         texts.len() <= MAX_LITERALS
             && texts.iter().all(|text| self.text_ok(dir, text))
             && !(piece.lang == Lang::Python && imports_from(dir, code))
@@ -493,6 +607,25 @@ fn imports_from(dir: &Path, code: &str) -> bool {
     })
 }
 
+fn enter(reach: &Reach, dirs: &mut Vec<PathBuf>, words: &[Word]) -> Option<()> {
+    let [_, to] = words else {
+        return None;
+    };
+    if to.text.starts_with(['-', '~']) || to.text.contains(['$', '`', '\\', '*', '?', '[']) {
+        return None;
+    }
+    for dir in dirs.clone() {
+        if !reach.inside(&dir, &to.text) {
+            return None;
+        }
+        let next = paths::lexical(&dir.join(&to.text));
+        if next.is_dir() && !dirs.contains(&next) {
+            dirs.push(next);
+        }
+    }
+    (dirs.len() <= MAX_FOLDERS).then_some(())
+}
+
 pub(crate) fn lift(command: &str, reach: &Reach) -> Option<String> {
     if command.contains(INPUT) || command.contains(['\r', '\0']) {
         return None;
@@ -503,28 +636,27 @@ pub(crate) fn lift(command: &str, reach: &Reach) -> Option<String> {
         None => (command, None),
     };
     let text = without_quiet_redirects(text);
-    let mut dir = reach.folder.to_path_buf();
+    let mut dirs = vec![reach.folder.to_path_buf()];
     let (mut rest, mut done, mut lifted) = (String::new(), 0, false);
     for words in commands(&text)? {
         let head = &words[0];
-        if CHANGES_SHELL.contains(&&head.text[..]) || head.text.contains(['=', '$']) {
+        let sets_variable = head.text == "printf" && words.iter().any(|w| w.text.starts_with("-v"));
+        if CHANGES_SHELL.contains(&&head.text[..])
+            || head.text.contains(['=', '$'])
+            || sets_variable
+        {
             return None;
         }
         if head.text == "cd" {
-            let [_, to] = &words[..] else {
-                return None;
-            };
-            let plain = !to.text.starts_with(['-', '~'])
-                && !to.text.contains(['$', '`', '\\', '*', '?', '[']);
-            if !plain || !reach.inside(&dir, &to.text) {
-                return None;
-            }
-            dir = paths::lexical(&dir.join(&to.text));
+            enter(reach, &mut dirs, &words)?;
         }
         let Some(piece) = piece(&words, body)? else {
             continue;
         };
-        if !reach.code_ok(&dir, &piece) {
+        let safe = dirs
+            .iter()
+            .all(|dir| reach.code_ok(dir, &piece) && reach.arguments_ok(dir, &piece, &words));
+        if !safe {
             return None;
         }
         rest.push_str(&text[done..piece.from]);
