@@ -10,7 +10,7 @@ How the Mac and the phone talk. This folder is the written spec; the code on bot
 
 Generated from the schema by `python3 tools/protocol/gen.py`: `crates/protocol/src/generated.rs` (serde structs) and `apps/flutter/lib/core/protocol/generated.dart` (plain classes with `fromJson` and `toJson`). The phone app still reads the wire with its hand-written `apps/flutter/lib/core/protocol/models.dart`; a test pins the two to the same wire, and switching the app to the generated types is a separate change.
 
-The protocol's name is `agentconsole.v1` because it began as the Agent Console app. Its Mac side is the engine's bridge (`crates/engine/src/bridge/`: `router.rs`, `hub.rs`, `wire.rs`), and its phone side is `apps/flutter/lib/core/net/bridge_client.dart`.
+The protocol's name is `agentconsole.v1` because it began as the Agent Console app. Its Mac side is the bridge crate (`crates/bridge/src/`: `router.rs`, `hub.rs`; `wire.rs` is in `crates/engine/src/bridge/`), and its phone side is `apps/flutter/lib/core/net/bridge_client.dart`.
 
 ## Transport
 
