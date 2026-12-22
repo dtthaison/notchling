@@ -117,7 +117,7 @@ fn identify(r: &Rig, procs: Vec<Proc>) -> AgentIdentity {
         salt,
         Launches::default(),
     )
-    .with_own_exe(PathBuf::from("/Applications/Notchling.app/notchling"))
+    .with_own_exe(home.join("Notchling.app/notchling"))
     .with_codex_home(home.join(".codex"))
     .with_organizations(Organizations::new(&home.join("data")).with_home(home))
     .identify(900)

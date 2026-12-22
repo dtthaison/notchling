@@ -40,6 +40,7 @@ pub const FAMILY: Family = Family {
         (ops::SESSION_UNSAY, Home::Kind("session.outbox")),
     ],
     reads: &[ops::SESSION_GRANTS],
+    own_quiet: &[ops::SESSION_GRANTS],
     never_quiet: &[
         ops::SESSION_ANSWER,
         ops::SESSION_BROWSE,
@@ -50,7 +51,6 @@ pub const FAMILY: Family = Family {
         ops::SESSION_DIALOG_PICK,
         ops::SESSION_DISCARD,
         ops::SESSION_GRANTS_END,
-        ops::SESSION_GRANTS,
         ops::SESSION_HALT,
         ops::SESSION_HELD_DISCARD,
         ops::SESSION_INTERRUPT,

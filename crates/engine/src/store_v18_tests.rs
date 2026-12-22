@@ -58,6 +58,7 @@ const TABLES: &[&str] = &[
     "inbox",
     "meta",
     "outbox",
+    "say_grants",
     "settings",
     "work_events",
     "work_items",

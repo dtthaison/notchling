@@ -264,6 +264,8 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
         ex(SESSIONS, r#"sessions [--json] [--socket <path>]"#),
         ex(SESSIONS, r#"shells [--stuck] [--json] [--socket <path>]"#)
             .run(r#"shells --stuck --json"#),
+        ex(SESSIONS, r#"session grants [end <id>] [--json] [--socket <path>]"#)
+            .run(r#"session grants --json"#),
         ex(SESSIONS, r#"shells stop <id> [--json] [--socket <path>]"#)
             .run(r#"shells stop sh-none --json"#)
             .exit(4),
