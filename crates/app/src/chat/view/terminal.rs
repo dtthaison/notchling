@@ -13,7 +13,7 @@ use gpui::{
 };
 use notchling_engine::sessions::AgentTarget;
 use notchling_engine::terminal::pty::Signal;
-use notchling_engine::terminal::{Pty, PtyCommand, ReadOutcome, TermCell, TerminalScreen};
+use notchling_engine::terminal::{Pty, PtyCommand, TermCell, TerminalScreen};
 use notchling_kit::labels::Corner;
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
@@ -27,10 +27,11 @@ use crate::chat::format::short_path;
 use crate::chat::page_panel::panel_width;
 use crate::chat::remote_control::Action;
 use crate::chat::terminal::{
-    boundary_at, bytes, grid, paste, resize_to, rgb as cell_rgb, selected_text, settle, shown_rows,
+    boundary_at, bytes, grid, paste, resize_to, rgb as cell_rgb, selected_text, shown_rows,
     start_size, word_at, Selection, Tabs, CELL, LINE,
 };
 use crate::chat::terminal_paint as paint;
+use crate::chat::terminal_reader as reader;
 use crate::chat::terminal_sample::sample;
 use crate::mac::gate;
 
@@ -130,38 +131,13 @@ fn start_program(
     let stop = Arc::new(AtomicBool::new(false));
     let ended = Arc::new(AtomicBool::new(false));
     let dirty = Arc::new(AtomicBool::new(true));
-    {
-        let (pty, screen, stop, ended, dirty) = (
-            pty.clone(),
-            screen.clone(),
-            stop.clone(),
-            ended.clone(),
-            dirty.clone(),
-        );
-        std::thread::spawn(move || {
-            let mut buf = vec![0u8; 16 * 1024];
-            while !stop.load(Ordering::Relaxed) {
-                settle(&screen, &dirty);
-                match pty.read_timeout(&mut buf, Duration::from_millis(200)) {
-                    Ok(ReadOutcome::Data(n)) => {
-                        let replies = {
-                            let mut screen = screen.lock().unwrap_or_else(|e| e.into_inner());
-                            screen.feed(&buf[..n]);
-                            screen.take_replies()
-                        };
-                        if !replies.is_empty() {
-                            let _ = pty.write_all_timeout(&replies, Duration::from_secs(1));
-                        }
-                        dirty.store(true, Ordering::Relaxed);
-                    }
-                    Ok(ReadOutcome::Timeout) => {}
-                    Ok(ReadOutcome::Closed) | Err(_) => break,
-                }
-            }
-            ended.store(true, Ordering::Relaxed);
-            dirty.store(true, Ordering::Relaxed);
-        });
-    }
+    reader::spawn(
+        pty.clone(),
+        screen.clone(),
+        stop.clone(),
+        ended.clone(),
+        dirty.clone(),
+    );
     let short = short_path(&folder, home);
     let name = Path::new(&folder)
         .file_name()
@@ -774,7 +750,7 @@ fn screen(
     .top_0()
     .left_0()
     .size_full();
-    let (pty, screen) = (shell.pty.clone(), shell.screen.clone());
+    let (pty, screen, dirty) = (shell.pty.clone(), shell.screen.clone(), shell.dirty.clone());
     let focus = shell.focus.clone();
     let press = {
         let (screen, origin, dragging, picked, back) = (
@@ -896,7 +872,9 @@ fn screen(
                 if picked.take().is_some() || back.replace(0) != 0 {
                     chat.update(cx, |v, cx| v.redraw_chrome(cx)).ok();
                 }
-                let _ = pty.write_all_timeout(out.as_bytes(), Duration::from_millis(500));
+                if !reader::key_shows_live(&screen, &dirty) {
+                    let _ = pty.write_all_timeout(out.as_bytes(), Duration::from_millis(500));
+                }
                 cx.stop_propagation();
             }
         })

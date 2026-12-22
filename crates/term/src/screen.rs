@@ -206,6 +206,7 @@ impl TerminalScreen {
         if new_rows == self.rows && new_cols == self.cols {
             return;
         }
+        self.keep_own_frame();
         let fit = |grid: &mut Vec<Vec<TermCell>>| {
             grid.truncate(new_rows);
             for row in grid.iter_mut() {

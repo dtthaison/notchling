@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use super::screen::{TermCell, TerminalScreen};
 
 const JUDGE_WITHIN: Duration = Duration::from_millis(200);
+const HOLD_AT_MOST: Duration = Duration::from_secs(20);
 
 pub(super) const RULE: char = '\u{2500}';
 
@@ -20,6 +21,24 @@ pub(super) struct Frames {
     pub(super) kept_cursor: Option<(usize, usize)>,
     pub(super) shown_cursor: Option<(usize, usize)>,
     unjudged_since: Option<Instant>,
+    foreign_since: Option<Instant>,
+    wide: bool,
+    show_wide: bool,
+}
+
+impl Frames {
+    fn show(&mut self) {
+        self.frame = Frame::Own;
+        self.unjudged_since = None;
+        self.foreign_since = None;
+    }
+
+    fn owned(&mut self) {
+        self.show();
+        if !self.wide {
+            self.show_wide = false;
+        }
+    }
 }
 
 impl TerminalScreen {
@@ -30,24 +49,56 @@ impl TerminalScreen {
             kept_cursor: None,
             shown_cursor: None,
             unjudged_since: None,
+            foreign_since: None,
+            wide: false,
+            show_wide: false,
         });
     }
 
-    pub fn settle(&mut self, now: Instant) -> bool {
+    pub fn settle(&mut self, now: Instant, quiet: bool) -> bool {
         let Some(frames) = self.frames.as_mut() else {
             return false;
         };
-        if frames.frame != Frame::Unjudged {
-            frames.unjudged_since = None;
-            return false;
+        match frames.frame {
+            Frame::Own => false,
+            Frame::Unjudged => {
+                let since = *frames.unjudged_since.get_or_insert(now);
+                let judged = quiet || now.saturating_duration_since(since) >= JUDGE_WITHIN;
+                if judged {
+                    frames.owned();
+                }
+                judged
+            }
+            Frame::Foreign => {
+                let since = *frames.foreign_since.get_or_insert(now);
+                now.saturating_duration_since(since) >= HOLD_AT_MOST && self.show_live()
+            }
         }
-        let since = *frames.unjudged_since.get_or_insert(now);
-        if now.saturating_duration_since(since) < JUDGE_WITHIN {
-            return false;
+    }
+
+    pub fn unjudged(&self) -> bool {
+        self.held().is_some_and(|f| f.frame == Frame::Unjudged)
+    }
+
+    pub fn show_live(&mut self) -> bool {
+        match self.frames.as_mut() {
+            Some(frames) if frames.frame == Frame::Foreign => {
+                frames.show_wide = true;
+                frames.show();
+                true
+            }
+            _ => false,
         }
-        frames.frame = Frame::Own;
-        frames.unjudged_since = None;
-        true
+    }
+
+    pub(super) fn keep_own_frame(&mut self) {
+        let cursor = (self.cursor_row, self.cursor_col);
+        if let Some(frames) = self.frames.as_mut() {
+            if frames.frame == Frame::Own {
+                frames.kept.clone_from(&self.cells);
+                frames.kept_cursor = self.cursor_visible.then_some(cursor);
+            }
+        }
     }
 
     pub(super) fn held(&self) -> Option<&Frames> {
@@ -59,14 +110,16 @@ impl TerminalScreen {
         let Some(frames) = self.frames.as_mut() else {
             return;
         };
+        let shown = frames.shown_cursor.take();
         if frames.frame == Frame::Own {
             frames.kept.clone_from(&self.cells);
             frames.kept_cursor = if self.cursor_visible {
                 Some(cursor)
             } else {
-                frames.shown_cursor
+                shown
             };
         }
+        frames.wide = false;
         frames.frame = if self.cursor_visible {
             Frame::Own
         } else {
@@ -76,23 +129,31 @@ impl TerminalScreen {
 
     pub(super) fn frame_shows_cursor(&mut self) {
         let cursor = (self.cursor_row, self.cursor_col);
-        if let Some(frames) = self.frames.as_mut() {
-            frames.shown_cursor = Some(cursor);
-            if frames.frame == Frame::Unjudged {
-                frames.frame = Frame::Own;
-            }
+        let Some(frames) = self.frames.as_mut() else {
+            return;
+        };
+        if frames.frame == Frame::Foreign {
+            return;
+        }
+        frames.shown_cursor = Some(cursor);
+        if frames.frame == Frame::Unjudged {
+            frames.owned();
         }
     }
 
     pub(super) fn frame_is_foreign(&mut self) {
         if let Some(frames) = self.frames.as_mut() {
-            frames.frame = Frame::Foreign;
+            frames.wide = true;
+            if !frames.show_wide {
+                frames.frame = Frame::Foreign;
+                frames.unjudged_since = None;
+            }
         }
     }
 
     pub(super) fn release_frame(&mut self) {
         if let Some(frames) = self.frames.as_mut() {
-            frames.frame = Frame::Own;
+            frames.show();
         }
     }
 
@@ -197,23 +258,76 @@ mod tests {
         screen.feed(first().as_bytes());
         screen.feed(b"\x1b[?25l\x1b[2J\x1b[Hpick one");
         let start = Instant::now();
-        assert!(!screen.settle(start));
+        assert!(!screen.settle(start, false));
         assert_eq!(screen.lines(), after(&first()));
         screen.feed(b"\r\nmore");
-        assert!(screen.settle(start + JUDGE_WITHIN));
+        assert!(screen.settle(start + JUDGE_WITHIN, false));
         assert_eq!(screen.lines()[..2], ["pick one", "more"]);
-        assert!(!screen.settle(start + JUDGE_WITHIN * 2));
+        assert!(!screen.settle(start + JUDGE_WITHIN * 2, false));
     }
 
     #[test]
-    fn a_foreign_frame_never_settles() {
+    fn a_menu_appears_at_once_when_the_bytes_stop() {
         let mut screen = attached();
         screen.feed(first().as_bytes());
-        screen.feed(b"\x1b[?25l\x1b[2J\x1b[H\x1b[30Gfar");
+        screen.feed(b"\x1b[?25l\x1b[2J\x1b[Hpick one");
+        assert!(screen.unjudged());
+        assert!(screen.settle(Instant::now(), true));
+        assert_eq!(screen.lines()[0], "pick one");
+    }
+
+    #[test]
+    fn a_foreign_frame_is_held_for_a_while_and_then_shown_until_an_own_one_comes() {
+        let mut screen = attached();
+        screen.feed(first().as_bytes());
+        screen.feed(wider().as_bytes());
         let start = Instant::now();
-        assert!(!screen.settle(start));
-        assert!(!screen.settle(start + JUDGE_WITHIN * 9));
+        assert!(!screen.settle(start, true));
+        assert!(!screen.settle(start + HOLD_AT_MOST / 2, true));
         assert_eq!(screen.lines(), after(&first()));
+        assert!(screen.settle(start + HOLD_AT_MOST, true));
+        assert_ne!(screen.lines(), after(&first()));
+        screen.feed(wider().as_bytes());
+        assert!(
+            screen.held().is_none(),
+            "it stays live while frames are wide"
+        );
+        screen.feed(second().as_bytes());
+        assert_eq!(screen.lines(), after(&second()));
+        screen.feed(wider().as_bytes());
+        assert_eq!(screen.lines(), after(&second()), "holding starts again");
+    }
+
+    #[test]
+    fn a_key_shows_what_is_behind_a_held_frame() {
+        let mut screen = attached();
+        screen.feed(first().as_bytes());
+        assert!(!screen.show_live(), "nothing is hidden");
+        screen.feed(wider().as_bytes());
+        assert!(screen.show_live());
+        assert!(!screen.show_live());
+        assert_ne!(screen.lines(), after(&first()));
+    }
+
+    #[test]
+    fn narrowing_keeps_what_was_drawn_since_the_last_clear() {
+        let mut screen = attached();
+        screen.feed(first().as_bytes());
+        screen.feed(b"\x1b[Hlater");
+        screen.resize(ROWS, COLS - 5);
+        screen.feed(b"\x1b[18Gx");
+        assert_eq!(screen.lines()[0], "later");
+    }
+
+    #[test]
+    fn a_menu_without_a_cursor_has_none_while_the_next_frame_is_judged() {
+        let mut screen = attached();
+        screen.feed(first().as_bytes());
+        screen.feed(b"\x1b[?25l\x1b[2J\x1b[Hmenu");
+        screen.settle(Instant::now(), true);
+        screen.feed(b"\x1b[2J\x1b[Hmenu two");
+        assert_eq!(screen.lines()[0], "menu");
+        assert!(!screen.cursor_visible());
     }
 
     #[test]

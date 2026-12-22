@@ -1,7 +1,7 @@
 use notchling_engine::control::slash;
 use notchling_engine::sessions::AgentTarget;
 use notchling_engine::terminal::keys::{self, Press};
-use notchling_engine::terminal::{TermCell, TermColor, TermStyle, TerminalScreen};
+use notchling_engine::terminal::{TermCell, TermColor, TermStyle};
 use notchling_locale as t;
 
 pub const FONT: f32 = 12.0;
@@ -64,13 +64,6 @@ const BASIC: [u32; 16] = [
 
 pub fn start_size(panel: Option<(u16, u16)>) -> (u16, u16) {
     panel.unwrap_or((24, 80))
-}
-
-pub fn settle(screen: &std::sync::Mutex<TerminalScreen>, dirty: &std::sync::atomic::AtomicBool) {
-    let mut screen = screen.lock().unwrap_or_else(|e| e.into_inner());
-    if screen.settle(std::time::Instant::now()) {
-        dirty.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
 }
 
 pub fn resize_to(current: (u16, u16), panel: (u16, u16)) -> Option<(u16, u16)> {
