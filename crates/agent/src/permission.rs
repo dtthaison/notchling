@@ -480,10 +480,20 @@ impl Permissions {
         let quoted = !matches!(req.class, Class::Read | Class::Free) && self.auto.quotes(input);
         let confined =
             matches!(access, Access::Shell { sandboxed: true }) && self.auto.reviews_quoted_shell();
-        let quoted_shell = quoted && confined;
+        let lifted = confined.then(|| self.auto.lifts(input)).flatten();
+        let inline = lifted.is_some();
+        let must_review = (quoted && confined) || inline;
         let quote_stops = quoted && !folder_edit && !confined;
         let grant = prompt_grant(&req.grant, &gate);
-        if let Some(reason) = self.auto.held(req, input, named, secret_read, quote_stops) {
+        let held = self.auto.held(
+            req,
+            input,
+            named,
+            secret_read,
+            quote_stops,
+            lifted.as_deref(),
+        );
+        if let Some(reason) = held {
             self.auto.decided(req.tool, "ask", &reason);
             note("ask", BY, Some(&reason));
             return self.gated(
@@ -496,11 +506,11 @@ impl Permissions {
                 None,
             );
         }
-        if rule_allows && !quoted_shell {
+        if rule_allows && !must_review {
             note("allow", "rule", None);
             return Verdict::Run;
         }
-        let forced = forced || quoted_shell;
+        let forced = forced || must_review;
         if !forced && self.granted.contains(&grant) {
             note("allow", "rule", Some("allowed for this session"));
             return Verdict::Run;
@@ -518,7 +528,8 @@ impl Permissions {
                 }
                 note(state, by, reason);
             };
-            self.auto.review(req, input, quoted, masker, &mut keep)
+            self.auto
+                .review(req, input, (quoted, inline), masker, &mut keep)
         };
         if let Some(verdict) = reviewed {
             return verdict;
@@ -530,7 +541,7 @@ impl Permissions {
             (masker, why.as_deref().map(Why::Reviewer)),
             note,
             forced,
-            always.filter(|_| !quoted_shell),
+            always.filter(|_| !must_review),
         )
     }
 

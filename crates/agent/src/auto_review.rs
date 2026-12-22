@@ -1,5 +1,6 @@
-use crate::auto_hard_ask::{hard_ask, RULE_ASKS};
+use crate::auto_hard_ask::{hard_ask, raw_command_ask, user_decides, RULE_ASKS};
 use crate::git_index::{runs_unclean, GitIndex, Tracked};
+use crate::inline_code::{lift, without_quiet_redirects, Reach};
 use crate::permission::{Request, Verdict};
 use crate::provenance::Provenance;
 use crate::secrets::Masker;
@@ -42,6 +43,7 @@ pub struct Review<'a> {
     pub goal: &'a str,
     pub recent: &'a str,
     pub quoted: bool,
+    pub inline: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -321,6 +323,14 @@ impl Auto {
             .quotes_beyond_paths(input, self.folder.as_deref(), self.temp.as_deref())
     }
 
+    pub fn lifts(&self, input: &Value) -> Option<String> {
+        let reach = Reach {
+            folder: self.folder.as_deref()?,
+            temp: self.temp.as_deref(),
+        };
+        lift(text_of(input, "command")?, &reach)
+    }
+
     pub fn held(
         &self,
         req: &Request,
@@ -328,6 +338,7 @@ impl Auto {
         named_rule: bool,
         secret_read: bool,
         quote_stops: bool,
+        lifted: Option<&str>,
     ) -> Option<String> {
         if named_rule {
             return Some(RULE_ASKS.to_string());
@@ -336,9 +347,19 @@ impl Auto {
         if quote_stops {
             return Some(QUOTES.to_string());
         }
-        let command = text_of(input, "command").filter(|_| req.class == Class::Shell);
+        let given = text_of(input, "command").filter(|_| req.class == Class::Shell);
+        let checked = given.map(|c| match lifted {
+            Some(rest) => rest.to_string(),
+            None => without_quiet_redirects(c),
+        });
+        let command = checked.as_deref();
+        let plain = command.map(|c| serde_json::json!({ "command": c }));
+        let input = plain.as_ref().unwrap_or(input);
         if command.is_some_and(|c| self.seen.runs_written(c, folder)) {
             return Some(RUNS_WRITTEN.to_string());
+        }
+        if let Some(why) = given.and_then(raw_command_ask) {
+            return Some(user_decides(req.tool, why));
         }
         hard_ask(req.class, req.tool, input, secret_read, folder).or_else(|| {
             command
@@ -351,7 +372,7 @@ impl Auto {
         &mut self,
         req: &Request,
         input: &Value,
-        quoted: bool,
+        (quoted, inline): (bool, bool),
         masker: &Masker,
         note: &mut dyn FnMut(&str, &str, Option<&str>),
     ) -> Option<Verdict> {
@@ -386,6 +407,7 @@ impl Auto {
             goal: &goal,
             recent: &recent,
             quoted,
+            inline,
         };
         let (ruling, tokens) = reviewer.review_spending(&review);
         self.tokens = self.tokens.saturating_add(tokens);

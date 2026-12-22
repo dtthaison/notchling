@@ -7,7 +7,8 @@ pub(crate) const WINDOW: usize = 12;
 const MAX_MARKS: usize = 1_000_000;
 const MAX_PATH_CHECKS: usize = 256;
 const PATH_MAX: usize = 1024;
-const SHELL_ACTS: &str = "$`;|&<>(){}[]*?!\\\"'";
+const SHELL_ACTS: &str = "$`;|&<>*?\\\"";
+const BARE_ACTS: &str = "(){}[]!'";
 
 #[derive(Default)]
 pub(crate) struct Provenance {
@@ -48,33 +49,33 @@ fn hash(bytes: &[u8]) -> u64 {
     h
 }
 
-fn path_spans(text: &str) -> Vec<(usize, usize)> {
+fn path_spans(text: &str) -> Vec<(usize, usize, bool)> {
     let mut spans = Vec::new();
     let mut at = 0;
     for line in text.split_inclusive(['\n', '\r']) {
         for quote in ['"', '\''] {
             let marks: Vec<usize> = line.match_indices(quote).map(|(i, _)| i).collect();
-            spans.extend(marks.windows(2).map(|w| (at + w[0] + 1, at + w[1])));
+            spans.extend(marks.windows(2).map(|w| (at + w[0] + 1, at + w[1], true)));
         }
         let mut start = 0;
         for (i, c) in line.char_indices() {
             if c.is_whitespace() || "\"';|&<>()".contains(c) {
-                spans.push((at + start, at + i));
+                spans.push((at + start, at + i, false));
                 start = i + c.len_utf8();
             }
         }
-        spans.push((at + start, at + line.len()));
+        spans.push((at + start, at + line.len(), false));
         at += line.len();
     }
-    spans.retain(|(from, to)| from < to && to - from <= PATH_MAX);
+    spans.retain(|(from, to, _)| from < to && to - from <= PATH_MAX);
     spans
 }
 
-fn plain_path(text: &str) -> bool {
+fn plain_path(text: &str, quoted: bool) -> bool {
     !text.starts_with(['~', '#'])
         && !text
             .chars()
-            .any(|c| c.is_control() || SHELL_ACTS.contains(c))
+            .any(|c| c.is_control() || SHELL_ACTS.contains(c) || !quoted && BARE_ACTS.contains(c))
 }
 
 fn named(parts: &[&str], hit: &[bool], folder: &Path, temp: Option<&Path>) -> Vec<bool> {
@@ -92,10 +93,10 @@ fn named(parts: &[&str], hit: &[bool], folder: &Path, temp: Option<&Path>) -> Ve
     let mut checked: HashMap<&str, bool> = HashMap::new();
     let mut base = 0;
     for part in parts {
-        for (from, to) in path_spans(part) {
+        for (from, to, quoted) in path_spans(part) {
             let name = &part[from..to];
             let span = base + from..base + to;
-            if !hit[span.clone()].contains(&true) || !plain_path(name) {
+            if !hit[span.clone()].contains(&true) || !plain_path(name, quoted) {
                 continue;
             }
             let room = checked.len() < MAX_PATH_CHECKS;

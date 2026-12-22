@@ -9,17 +9,21 @@ const FIRST: &str = "LA001 - Len milk cotton 1.jpg";
 const SECOND: &str = "LA002 - Áo len sợi 2.jpg";
 
 #[derive(Default)]
-struct Allowing(Mutex<Vec<bool>>);
+struct Allowing(Mutex<Vec<(bool, bool)>>);
 
 impl Allowing {
     fn quoted(&self) -> Vec<bool> {
-        self.0.lock().unwrap().clone()
+        self.0.lock().unwrap().iter().map(|seen| seen.0).collect()
+    }
+
+    fn inline(&self) -> Vec<bool> {
+        self.0.lock().unwrap().iter().map(|seen| seen.1).collect()
     }
 }
 
 impl Reviewer for Allowing {
     fn review(&self, review: &Review) -> Result<Ruling, String> {
-        self.0.lock().unwrap().push(review.quoted);
+        self.0.lock().unwrap().push((review.quoted, review.inline));
         Ok(Ruling::Allow("Ordinary work.".into()))
     }
 }
@@ -121,6 +125,9 @@ fn naming_a_file_ls_printed_does_not_ask() {
         format!("python3 - <<'EOF'\nfrom PIL import Image\nImage.open(\"{FIRST}\").verify()\nEOF");
     let held = run.shell(true, &heredoc).unwrap();
     assert!(held.contains("isn't plain enough to check"), "{held}");
+    run.offline();
+    assert_eq!(run.shell(true, &heredoc), None);
+    assert_eq!(run.reviewer.quoted(), [false, false, false]);
 }
 
 fn quotes(folder: &Path, temp: Option<&Path>, listed: &str, command: &str) -> bool {
@@ -340,3 +347,17 @@ fn a_session_too_full_to_track_keeps_asking() {
     assert_eq!(run.reviewer.quoted(), [false; 0]);
     assert_eq!(run.asked.count(), 1);
 }
+
+#[test]
+fn a_quoted_name_may_hold_brackets_but_a_bare_one_may_not() {
+    let name = "Screenshot (final) [2], don't crop!.png";
+    let folder = folder_with(&[name]);
+    let command = format!("sips -g pixelWidth \"{name}\"");
+    assert!(!quotes(folder.path(), None, name, &command));
+    let bare = "(make-everything-now)";
+    let folder = folder_with(&[bare]);
+    assert!(quotes(folder.path(), None, bare, bare));
+}
+
+#[path = "auto_inline_tests.rs"]
+mod inline;
