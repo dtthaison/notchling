@@ -389,6 +389,16 @@ impl SwitchFeed {
         )
     }
 
+    pub fn gone(&self) -> bool {
+        let Some(transport) = &self.transport else {
+            return true;
+        };
+        matches!(
+            transport.call(ops::DAEMON_STATUS, json!({})),
+            Err(ClientError::NotRunning(_) | ClientError::UntrustedServer(_))
+        )
+    }
+
     pub fn choose(&self, switch: Switch, on: bool) -> Result<Switches, String> {
         self.choose_as(switch, on, false)
     }

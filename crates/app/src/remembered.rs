@@ -231,7 +231,9 @@ impl SwitchStore for ItemStore {
         }
         let _ = self.flags.set_choice(ASKED_KEY, true);
         self.wanted.extend(on);
-        self.memory = if self.delete() && self.save() {
+        self.memory = if !self.delete() {
+            Memory::OffMayReturn
+        } else if self.save() {
             Memory::Kept
         } else {
             Memory::NotKept

@@ -434,16 +434,14 @@ impl RestartNotice {
     }
 
     pub fn chose(&self, area: Area, on: bool) {
-        let wanted = self.with(|r| {
-            if on {
-                return r.came_on(area, false);
+        self.with(|r| {
+            if !on {
+                r.went_off(area);
+            } else if !r.came_on(area, false) {
+                return;
             }
-            r.went_off(area);
-            true
-        });
-        if wanted {
             self.save(Save::Set(area, on));
-        }
+        });
     }
 
     pub fn restored(&self, area: Area) {
@@ -494,6 +492,10 @@ impl RestartNotice {
         self.with(|r| r.stalled = true);
     }
 
+    pub fn never_landed(&self, areas: &[Area]) {
+        self.with(|r| r.sent.retain(|area, _| !areas.contains(area)));
+    }
+
     #[cfg(test)]
     pub fn remember(&self, loaded: Loaded) {
         self.with(|r| r.remember(loaded));
@@ -517,6 +519,10 @@ pub trait TurnOn: Send + Sync {
 
     fn reached(&self) -> bool {
         true
+    }
+
+    fn gone(&self) -> bool {
+        false
     }
 
     fn answered(&self) {}
@@ -565,6 +571,10 @@ impl TurnOn for LiveTurnOn {
 
     fn reached(&self) -> bool {
         self.feed.reached()
+    }
+
+    fn gone(&self) -> bool {
+        self.feed.gone()
     }
 
     fn answered(&self) {
@@ -621,12 +631,14 @@ pub fn turn_on_picked(
     notice.applying(areas);
     let Some(tried) = attempt(areas, &with, wait) else {
         notice.stall();
+        if with.gone() {
+            notice.never_landed(areas);
+        }
         return;
     };
     for (area, result) in tried {
-        match result {
-            Ok(()) => notice.chose(area, true),
-            Err(e) => notice.fail(area, e),
+        if let Err(e) = result {
+            notice.fail(area, e);
         }
     }
     notice.answer();

@@ -151,3 +151,15 @@ fn only_the_bundled_app_over_the_accounts_own_folder_gets_the_item() {
     assert!(!allowed(&fixture, &bundled));
     assert!(!real_item_allowed(&root, None, Some(&bundled)));
 }
+
+#[test]
+fn a_not_now_that_leaves_the_old_list_says_a_switch_may_come_back() {
+    let scratch = Scratch::new("fail-not-now");
+    let item = Shared::holding(r#"["vault"]"#);
+    fails(&item.0.reads_denied, true);
+    let (mut store, loaded) = started(&item, &set_up_file(&scratch));
+    assert!(matches!(loaded.ask, Some(Ask::Unreadable(_))));
+    fails(&item.0.deletes_fail, true);
+    store.answered(&[]);
+    assert_eq!(store.memory(), Memory::OffMayReturn);
+}

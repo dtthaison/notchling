@@ -251,3 +251,60 @@ fn a_pick_seen_on_before_its_reply_stays_on() {
     notice.chose(Area::Acting, true);
     assert_eq!(notice.state().undo(), []);
 }
+
+struct OffMeanwhile(Arc<RestartNotice>);
+
+impl TurnOn for OffMeanwhile {
+    fn turn_on(&self, area: Area) -> Result<(), String> {
+        self.0.changed(area, true, false);
+        if area == Area::Bots {
+            self.0.chose(Area::Vault, false);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn an_off_while_the_other_picks_are_applied_stays_off() {
+    let notice = Arc::new(asking_with(&[Area::Vault, Area::Bots]));
+    turn_on_picked(
+        &notice.state().picked(),
+        Arc::new(OffMeanwhile(notice.clone())),
+        &notice,
+        APPLY_WAIT,
+    );
+    notice.hears(&[]);
+    notice.observe(Area::Vault, Said::Off);
+    notice.observe(Area::Bots, Said::Off);
+    assert_eq!(notice.state().due(), [Area::Bots]);
+}
+
+struct Gone;
+
+impl TurnOn for Gone {
+    fn turn_on(&self, _: Area) -> Result<(), String> {
+        Err("not running".into())
+    }
+
+    fn reached(&self) -> bool {
+        false
+    }
+
+    fn gone(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_later_yes_is_not_undone_when_the_pick_could_not_have_landed() {
+    let notice = asking_with(&[Area::Vault]);
+    turn_on_picked(
+        &notice.state().picked(),
+        Arc::new(Gone),
+        &notice,
+        APPLY_WAIT,
+    );
+    notice.dismiss();
+    notice.chose(Area::Vault, true);
+    assert_eq!(notice.state().undo(), []);
+}
