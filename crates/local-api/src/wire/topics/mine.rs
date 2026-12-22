@@ -1,0 +1,9 @@
+pub const MINE_CONSENTS: &str = "mine.consents";
+pub const MINE_ASKS: &str = "mine.asks";
+pub const MINE_INBOX: &str = "mine.inbox";
+pub const MINE_WORK: &str = "mine.work";
+pub const MINE_JOBS: &str = "mine.jobs";
+pub const MINE_SESSIONS: &str = "mine.sessions";
+pub const CONSENT_CHANGED: &str = "consent.changed";
+pub const MINE_PREFIX: &str = "mine.";
+pub const SCOPED: [&str; 4] = [MINE_CONSENTS, MINE_ASKS, MINE_INBOX, MINE_WORK];

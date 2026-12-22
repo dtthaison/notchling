@@ -153,7 +153,8 @@ fn an_unknown_word_gives_the_usage() {
 fn the_command_parses_to_the_work_command() {
     assert_eq!(
         crate::cli::parse(["work".to_string(), "show".to_string(), "w-1".to_string()]),
-        Ok(crate::cli::Command::Work {
+        Ok(crate::cli::Command::Run {
+            name: "work",
             args: vec!["show".to_string(), "w-1".to_string()]
         })
     );

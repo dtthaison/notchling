@@ -95,7 +95,7 @@ pub const NOTICE_SIZE: (f32, f32) = (460.0, 168.0);
 pub const CONFIRM_SIZE: (f32, f32) = (460.0, 300.0);
 pub const NOTICE_BUTTON: &str = "Turn Back On";
 
-pub const VIEWS: [crate::views::ViewSpec; 2] = [
+pub const VIEWS: [crate::views::ViewSpec; 3] = [
     crate::views::ViewSpec {
         name: "restart-notice",
         size: NOTICE_SIZE,
@@ -106,6 +106,11 @@ pub const VIEWS: [crate::views::ViewSpec; 2] = [
         name: "restart-notice-confirm",
         size: CONFIRM_SIZE,
         about: "the restart notice's one confirmation, naming each switch (made-up state)",
+    },
+    crate::views::ViewSpec {
+        name: "restart-notice-confirm-all",
+        size: (CONFIRM_SIZE.0, 532.0),
+        about: "the confirmation with all seven switches: the list scrolls, the buttons stay (made-up state)",
     },
 ];
 pub const CONFIRM_TITLE: &str = "Turn These Back On?";

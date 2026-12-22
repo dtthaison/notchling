@@ -422,7 +422,8 @@ fn the_usage_names_every_subcommand() {
 fn the_command_parses_to_the_bot_command() {
     assert_eq!(
         crate::cli::parse(["bot".to_string(), "list".to_string()]),
-        Ok(crate::cli::Command::Bot {
+        Ok(crate::cli::Command::Run {
+            name: "bot",
             args: vec!["list".to_string()]
         })
     );

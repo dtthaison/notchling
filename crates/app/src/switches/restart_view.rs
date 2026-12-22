@@ -179,7 +179,8 @@ impl Render for RestartNoticeView {
             .rounded(px(RADIUS_CARD))
             .border(px(1.0))
             .border_color(hsla(Ink::Hairline.color(a)))
-            .fill(Ink::Window, a);
+            .fill(Ink::Window, a)
+            .overflow_hidden();
         let rest = if self.busy {
             PartState::Disabled
         } else {
@@ -260,6 +261,7 @@ impl Render for RestartNoticeView {
                     });
                 div()
                     .flex_1()
+                    .min_h_0()
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
@@ -282,6 +284,7 @@ impl Render for RestartNoticeView {
                     )
                     .child(
                         div()
+                            .flex_none()
                             .flex()
                             .justify_end()
                             .gap(px(8.0))
@@ -359,14 +362,15 @@ impl Render for RestartNoticeView {
 }
 
 pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
-    let confirming = match name {
-        "restart-notice" => false,
-        "restart-notice-confirm" => true,
+    let three = [Area::Acting, Area::Vault, Area::Accounts];
+    let (areas, confirming): (&[Area], bool) = match name {
+        "restart-notice" => (&three, false),
+        "restart-notice-confirm" => (&three, true),
+        "restart-notice-confirm-all" => (&Area::ALL, true),
         _ => return None,
     };
-    let areas = [Area::Acting, Area::Vault, Area::Accounts];
     Some(
-        cx.new(|_| RestartNoticeView::fixed(&areas, confirming))
+        cx.new(|_| RestartNoticeView::fixed(areas, confirming))
             .into(),
     )
 }
@@ -383,6 +387,10 @@ mod tests {
         assert!(seven >= CONFIRM_SIZE.1 + 4.0 * AREA_HEIGHT);
         assert!(window_size(true, false, 8).1 <= CONFIRM_MAX_HEIGHT);
         assert_eq!(window_size(true, false, 50).1, CONFIRM_MAX_HEIGHT);
+        assert_eq!(
+            window_size(true, false, Area::ALL.len()).1,
+            crate::switches::restart::VIEWS[2].size.1
+        );
     }
 
     #[test]

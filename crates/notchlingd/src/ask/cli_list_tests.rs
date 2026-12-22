@@ -111,11 +111,7 @@ fn the_command_line_passes_the_words_through() {
     for word in ["ask", "asks", "answer"] {
         let parsed = parse(words(&[word, "--wait", "--", "x"]));
         let args = words(&["--wait", "--", "x"]);
-        let want = match word {
-            "ask" => Command::Ask { args },
-            "asks" => Command::Asks { args },
-            _ => Command::Answer { args },
-        };
+        let want = Command::Run { name: word, args };
         assert_eq!(parsed, Ok(want));
     }
     let usage = crate::cli::usage();

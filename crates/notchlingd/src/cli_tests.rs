@@ -30,7 +30,8 @@ fn accounts_change_words_and_lanes_route_to_accounts_cli() {
     );
     assert_eq!(
         p(&["lanes", "list", "--json"]),
-        Ok(Command::Lanes {
+        Ok(Command::Run {
+            name: "lanes",
             args: vec!["list".into(), "--json".into()]
         })
     );
@@ -41,7 +42,8 @@ fn accounts_change_words_and_lanes_route_to_accounts_cli() {
             "lane-4444444444444444",
             "acct-2222222222222222"
         ]),
-        Ok(Command::Lanes {
+        Ok(Command::Run {
+            name: "lanes",
             args: vec![
                 "switch".into(),
                 "lane-4444444444444444".into(),
@@ -55,52 +57,77 @@ fn accounts_change_words_and_lanes_route_to_accounts_cli() {
 fn agent_takes_everything_after_it_as_it_is() {
     assert_eq!(
         p(&["agent", "-p", "hi", "--json", "--help"]),
-        Ok(Command::Agent {
+        Ok(Command::Run {
+            name: "agent",
             args: vec!["-p".into(), "hi".into(), "--json".into(), "--help".into()]
         })
     );
-    assert_eq!(p(&["agent"]), Ok(Command::Agent { args: vec![] }));
+    assert_eq!(
+        p(&["agent"]),
+        Ok(Command::Run {
+            name: "agent",
+            args: vec![]
+        })
+    );
 }
 
 #[test]
 fn delegate_takes_everything_after_it_as_it_is() {
     assert_eq!(
         p(&["delegate", "codex", "--json", "--", "--help", "-x", "--socket"]),
-        Ok(Command::Delegate {
+        Ok(Command::Run {
+            name: "delegate",
             args: ["codex", "--json", "--", "--help", "-x", "--socket"]
                 .map(String::from)
                 .to_vec()
         })
     );
-    assert_eq!(p(&["delegate"]), Ok(Command::Delegate { args: vec![] }));
+    assert_eq!(
+        p(&["delegate"]),
+        Ok(Command::Run {
+            name: "delegate",
+            args: vec![]
+        })
+    );
     assert_eq!(
         p(&["delegate-models", "agy"]),
-        Ok(Command::DelegateModels {
+        Ok(Command::Run {
+            name: "delegate-models",
             args: vec!["agy".into()]
         })
     );
     assert_eq!(
         p(&["delegate-models", "--json"]),
-        Ok(Command::DelegateModels {
+        Ok(Command::Run {
+            name: "delegate-models",
             args: vec!["--json".into()]
         })
     );
     assert_eq!(
         p(&["models", "update", "--json"]),
-        Ok(Command::Models {
+        Ok(Command::Run {
+            name: "models",
             args: vec!["update".into(), "--json".into()]
         })
     );
     assert_eq!(
         p(&["whats-new", "v2.4.0", "--all", "--json"]),
-        Ok(Command::WhatsNew {
+        Ok(Command::Run {
+            name: "whats-new",
             args: ["v2.4.0", "--all", "--json"].map(String::from).to_vec()
         })
     );
-    assert_eq!(p(&["whats-new"]), Ok(Command::WhatsNew { args: vec![] }));
+    assert_eq!(
+        p(&["whats-new"]),
+        Ok(Command::Run {
+            name: "whats-new",
+            args: vec![]
+        })
+    );
     assert_eq!(
         p(&["cost", "setup", "--apply"]),
-        Ok(Command::Cost {
+        Ok(Command::Run {
+            name: "cost",
             args: vec!["setup".into(), "--apply".into()]
         })
     );
@@ -114,7 +141,8 @@ fn delegate_takes_everything_after_it_as_it_is() {
 fn the_vault_commands_take_everything_after_them() {
     assert_eq!(
         p(&["secret", "gh,npm", "--", "curl", "--socket", "x"]),
-        Ok(Command::Secret {
+        Ok(Command::Run {
+            name: "secret",
             args: ["gh,npm", "--", "curl", "--socket", "x"]
                 .map(String::from)
                 .to_vec()
@@ -122,19 +150,22 @@ fn the_vault_commands_take_everything_after_them() {
     );
     assert_eq!(
         p(&["secrets", "api.github.com"]),
-        Ok(Command::Secrets {
+        Ok(Command::Run {
+            name: "secrets",
             args: vec!["api.github.com".into()]
         })
     );
     assert_eq!(
         p(&["secret-request", "gh", "--note", "--odd"]),
-        Ok(Command::SecretRequest {
+        Ok(Command::Run {
+            name: "secret-request",
             args: ["gh", "--note", "--odd"].map(String::from).to_vec()
         })
     );
     assert_eq!(
         p(&["secrets", "--json", "github"]),
-        Ok(Command::Secrets {
+        Ok(Command::Run {
+            name: "secrets",
             args: ["--json", "github"].map(String::from).to_vec()
         })
     );
@@ -201,7 +232,8 @@ fn version_line_names_build_when_set() {
 fn release_takes_everything_after_it_as_it_is() {
     assert_eq!(
         p(&["release", "switch", "on", "--json"]),
-        Ok(Command::Release {
+        Ok(Command::Run {
+            name: "release",
             args: vec!["switch".into(), "on".into(), "--json".into()]
         })
     );

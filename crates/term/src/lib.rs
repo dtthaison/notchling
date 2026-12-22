@@ -1,5 +1,6 @@
 pub mod ask_dialog;
 mod csi;
+mod frames;
 pub mod input_box;
 #[cfg(test)]
 mod input_box_blank_tests;

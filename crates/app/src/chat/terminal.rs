@@ -62,6 +62,14 @@ const BASIC: [u32; 16] = [
     0xfc391f, 0x31e722, 0xeaec23, 0x5833ff, 0xf935f8, 0x14f0f0, 0xe9ebeb,
 ];
 
+pub fn start_size(panel: Option<(u16, u16)>) -> (u16, u16) {
+    panel.unwrap_or((24, 80))
+}
+
+pub fn resize_to(current: (u16, u16), panel: (u16, u16)) -> Option<(u16, u16)> {
+    (current != panel).then_some(panel)
+}
+
 pub fn rgb(color: TermColor) -> u32 {
     match color {
         TermColor::Rgb(r, g, b) => (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
@@ -484,6 +492,15 @@ mod tests {
     fn the_grid_fits_the_panel() {
         assert_eq!(grid(CELL * 80.0 + 3.0, LINE * 24.0 + 5.0), (24, 80));
         assert_eq!(grid(1.0, 1.0), (2, 10));
+    }
+
+    #[test]
+    fn a_new_tab_starts_at_the_panels_size_once_it_is_known() {
+        assert_eq!(start_size(None), (24, 80));
+        assert_eq!(start_size(Some((40, 64))), (40, 64));
+        assert_eq!(resize_to(start_size(Some((40, 64))), (40, 64)), None);
+        assert_eq!(resize_to(start_size(None), (40, 64)), Some((40, 64)));
+        assert_eq!(resize_to((40, 64), (40, 90)), Some((40, 90)));
     }
 
     #[test]

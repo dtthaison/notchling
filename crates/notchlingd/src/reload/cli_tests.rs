@@ -11,7 +11,8 @@ fn words(list: &[&str]) -> Vec<String> {
 fn session_goes_to_its_own_command() {
     assert_eq!(
         parse(words(&["session", "reload", "abc", "--after-turn"])),
-        Ok(Command::Session {
+        Ok(Command::Run {
+            name: "session",
             args: words(&["reload", "abc", "--after-turn"])
         })
     );
