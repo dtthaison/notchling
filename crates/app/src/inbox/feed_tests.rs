@@ -260,6 +260,16 @@ fn it_follows_the_consent_requests_and_answers_them_by_the_consent_ops() {
             ("consent.opened".to_owned(), json!({"consentId": "c1"})),
         ]
     );
+    for window in ["8h", "7d"] {
+        assert!(feed.consent_allow_for("c1", window).is_ok());
+        assert_eq!(
+            calls.lock().unwrap().last(),
+            Some(&(
+                "consent.answer".to_owned(),
+                json!({"consentId": "c1", "decision": "allow", "for": window})
+            ))
+        );
+    }
     daemon.0.shutdown();
     let _ = daemon.1.join();
 }

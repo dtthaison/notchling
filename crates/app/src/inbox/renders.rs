@@ -344,6 +344,7 @@ pub fn consent_model(which: usize) -> InboxModel {
             "tool": "claude", "verified": true, "session": "0b1c2d3e4f5a", "organization": "Personal",
             "folder": "/Users/maker/work/notchling",
             "reason": "The build session is stuck on a question.",
+            "windows": ["8h", "7d"],
             "appliedBy": "daemon", "answerOn": "mac",
             "createdMs": NOW_MS - 4 * 60_000, "expiresMs": NOW_MS + 11 * 60_000
         },

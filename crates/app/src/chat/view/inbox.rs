@@ -56,6 +56,8 @@ impl ChatView {
         let generation = self.inbox.generation();
         if generation != self.seen_inbox {
             self.seen_inbox = generation;
+            self.access.changed();
+            self.access_ask(cx);
             self.redraw_chrome(cx);
         }
     }

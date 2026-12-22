@@ -714,6 +714,30 @@ chat-details-subagents = Subagents
 chat-details-shells = Shells
 chat-details-git = Git
 chat-details-checks = Checks
+
+# The Details Panel section listing the permissions for one session to message another without asking each time.
+chat-access-title = Message Access
+# Under another session's name in that section: the open session may send messages to it.
+chat-access-sends = This session can message it
+# Under another session's name in that section: it may send messages to the open session.
+chat-access-receives = It can message this session
+# When that permission ends, under an hour away. $count is whole minutes.
+chat-access-ends-minutes = { $count ->
+    [one] Ends in { $count } minute
+   *[other] Ends in { $count } minutes
+}
+# When that permission ends, under two days away. $count is whole hours.
+chat-access-ends-hours = { $count ->
+    [one] Ends in { $count } hour
+   *[other] Ends in { $count } hours
+}
+# When that permission ends, two days or more away. $count is whole days.
+chat-access-ends-days = { $count ->
+    [one] Ends in { $count } day
+   *[other] Ends in { $count } days
+}
+# Button beside one permission in that section: stop it now, so the next message asks again.
+chat-access-end = End
 # The last answer of Gate on Stop for this session: the project's fast checks run when the agent ends its turn.
 chat-gate-passed = Checks passed
 chat-gate-unchanged = No files changed, checks not run

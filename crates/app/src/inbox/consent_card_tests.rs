@@ -37,6 +37,27 @@ fn secret() -> Value {
 }
 
 #[test]
+fn the_two_duration_buttons_show_only_when_the_daemon_offers_them() {
+    let offered = |windows: Value| {
+        let mut view = setting();
+        view["windows"] = windows;
+        let card = ConsentCard::build(&view, &env()).expect("card");
+        let drawn: Vec<String> =
+            crate::inbox::consent_view::buttons(&card, false, notchling_kit::Appearance::Light)
+                .windows
+                .into_iter()
+                .map(|(window, _)| window)
+                .collect();
+        assert_eq!(drawn, card.windows);
+        drawn
+    };
+    assert_eq!(offered(Value::Null), Vec::<String>::new());
+    assert_eq!(offered(json!([])), Vec::<String>::new());
+    assert_eq!(offered(json!(["8h", "7d"])), ["8h", "7d"]);
+    assert_eq!(offered(json!(["1y"])), Vec::<String>::new());
+}
+
+#[test]
 fn a_setting_shows_the_daemons_facts_and_the_two_values() {
     let card = ConsentCard::build(&setting(), &env()).expect("card");
     assert_eq!(

@@ -30,6 +30,7 @@ mod folder_strip;
 #[cfg(test)]
 mod folder_strip_tests;
 mod gate_line;
+mod grants;
 mod header;
 mod html_panel;
 #[cfg(test)]
@@ -254,6 +255,7 @@ pub struct ChatView {
     page: page_panel::State,
     repo: repo::State,
     mcp: crate::chat::mcp_servers::State,
+    access: crate::chat::say_grants::Access,
     terminal: terminal::State,
     simulator: simulator::State,
     slash: crate::chat::slash_menu::SlashMenu,
@@ -281,6 +283,10 @@ impl ChatView {
             v.s.run_preview = switch(RUN_ENV);
         });
         view.tasks_open_preview = switch(TASKS_OPEN_ENV);
+        if switch(grants::ACCESS_ENV) {
+            view.access
+                .show_preview(crate::chat::say_grants::preview(now_ms()));
+        }
         if let Some(mode) = std::env::var_os(COMPLETED_ENV) {
             view.preview_completed(mode == "more", cx);
         }
@@ -576,6 +582,7 @@ impl ChatView {
             page: page_panel::State::default(),
             repo: repo::State::default(),
             mcp: crate::chat::mcp_servers::State::default(),
+            access: Default::default(),
             terminal: terminal::State::default(),
             simulator: simulator::State::default(),
             slash: Default::default(),
