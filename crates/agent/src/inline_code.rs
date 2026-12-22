@@ -42,6 +42,7 @@ const CHANGES_SHELL: &[&str] = &[
 ];
 const WRAPPERS: &[&str] = &[
     "env",
+    "arch",
     "nice",
     "nohup",
     "xargs",
@@ -138,7 +139,7 @@ const PYTHON_CODE: &[&str] = &[
     r"\bsys\s*\.\s*(modules|path\w*|meta_path|settrace|setprofile)\b",
     r"\b(rmtree|unlink|rmdir|removedirs|send2trash|symlink_to|hardlink_to|expanduser|expandvars|f?chdir|pardir)\b",
     r"\.\s*home\s*\(",
-    r"\bsep\s*[+}]",
+    r"\b(os|path)\s*\.\s*sep\s*[+}.,]",
     r"\b(getattr|setattr|delattr|globals|locals|vars|breakpoint|attrgetter|methodcaller)\b",
     r"(^|[^.\w])compile\s*\(",
     r"\bcoding[:=]",
@@ -497,7 +498,7 @@ fn climbs_from_here(code: &str) -> bool {
         r"\b(cwd|getcwdb?|absolute|resolve|abspath|realpath)\b",
     ) && found(
         &UP,
-        r"\b(parents?|dirname)\b|\bpath\s*\.\s*split\b|\bos\.path\s+import\b|\b(?:get)?cwdb?\s*\(\s*\)\s*\.\s*r?split\b",
+        r"\b(parents?|dirname)\b|\bpath\s*\.\s*split\b|\bos\.path\s+import\b[^\n]*\bsplit\b|\b(?:get)?cwdb?\s*\(\s*\)\s*\.\s*r?split\b",
     )
 }
 
@@ -526,28 +527,36 @@ fn starts_like_a_path(text: &str) -> bool {
     })
 }
 
-fn without_id_keys(code: &str) -> String {
-    static KEYS: OnceLock<Option<Regex>> = OnceLock::new();
+fn without_id_names(dir: &Path, code: &str) -> String {
+    static NAMES: OnceLock<Option<Regex>> = OnceLock::new();
+    static JOINED: OnceLock<Option<Regex>> = OnceLock::new();
     const FILES: &[&str] = &["rsa", "dsa", "ecdsa", "ed25519", "xmss"];
-    let re = KEYS.get_or_init(|| {
+    let names = NAMES.get_or_init(|| Regex::new(r#"'(id_\w+)'|"(id_\w+)""#).ok());
+    let joined = JOINED.get_or_init(|| {
         Regex::new(
-            r#"([\w)\]]\[\s*|\.\s*get\(\s*)(?:'id_(\w+)'|"id_(\w+)")|(?:'id_(\w+)'|"id_(\w+)")(\s*:)"#,
+            r#"\bpath\s*\.\s*join\b|\bjoinpath\b|\bimport\b[^\n]*\bjoin\b|[/+]\s*['"]id_|['"]/['"]\s*\.\s*join\b"#,
         )
         .ok()
     });
-    let Some(re) = re else {
+    let (Some(names), Some(joined)) = (names, joined) else {
         return code.to_string();
     };
-    re.replace_all(code, |found: &regex::Captures| {
-        let name = (2..=5).find_map(|at| found.get(at));
-        let name = name.map_or(String::new(), |name| name.as_str().to_lowercase());
-        if FILES.iter().any(|file| name.starts_with(file)) {
-            return found[0].to_string();
-        }
-        let around = |at| found.get(at).map_or("", |m| m.as_str());
-        format!("{}''{}", around(1), around(6))
-    })
-    .into_owned()
+    if joined.is_match(code) {
+        return code.to_string();
+    }
+    names
+        .replace_all(code, |found: &regex::Captures| {
+            let name = found.get(1).or_else(|| found.get(2));
+            let name = name.map_or("", |name| name.as_str());
+            let lower = name.to_lowercase();
+            let key = FILES.iter().any(|file| lower[3..].starts_with(file));
+            if key || dir.join(name).symlink_metadata().is_ok() {
+                found[0].to_string()
+            } else {
+                "'x'".to_string()
+            }
+        })
+        .into_owned()
 }
 
 fn literals(code: &str) -> Vec<&str> {
@@ -640,7 +649,7 @@ impl Reach<'_> {
         {
             return false;
         }
-        let shown = without_id_keys(&without_slash_marks(code));
+        let shown = without_slash_marks(&without_id_names(dir, code));
         let texts = literals(&shown);
         texts.len() <= MAX_LITERALS
             && texts.iter().all(|text| self.text_ok(dir, text))
@@ -714,16 +723,18 @@ fn enter(reach: &Reach, dirs: &mut Vec<PathBuf>, words: &[Word]) -> Option<()> {
 
 fn places_files(words: &[Word]) -> bool {
     let name = |word: &Word| word.text.rsplit('/').next().unwrap_or("").to_string();
-    let places = |word: &Word| PLACES_FILES.contains(&&name(word)[..]);
-    let head = name(&words[0]);
-    if WRAPPERS.contains(&&head[..]) {
-        return words.iter().any(places);
+    let places = |at: usize| {
+        let program = name(&words[at]);
+        let reads = program == "git"
+            && words
+                .get(at + 1)
+                .is_some_and(|word| READS_GIT.contains(&&word.text[..]));
+        PLACES_FILES.contains(&&program[..]) && !reads
+    };
+    if WRAPPERS.contains(&&name(&words[0])[..]) {
+        return (0..words.len()).any(places);
     }
-    let reads = head == "git"
-        && words
-            .get(1)
-            .is_some_and(|word| READS_GIT.contains(&&word.text[..]));
-    places(&words[0]) && !reads
+    places(0)
 }
 
 pub(crate) fn lift(command: &str, reach: &Reach) -> Option<String> {

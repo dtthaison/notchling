@@ -129,6 +129,7 @@ fn only_plain_python_and_node_are_lifted() {
         "\"export\" PATH; python3 -c 'print(1)'",
         "cp -R tools w && cd w && python3 -c 'print(1)'",
         "cp tools/helper.py . && python3 -c 'import helper'",
+        "arch -arm64 cp tools/helper.py . && python3 -c 'import helper'",
         "env cp tools/helper.py . && python3 -c 'import helper'",
         "gzip -dk helper.py.gz && python3 -c 'import helper'",
         "nocorrect cd sub; python3 -c 'print(1)'",
@@ -228,6 +229,10 @@ fn python_that_reaches_out_or_deletes_is_not_lifted() {
         "open(row['id_rsa'])",
         "open('/'.join([''] + ['etc', 'passwd']))",
         "open(os.sep + 'etc/passwd')",
+        "open(os.sep.join(['', 'etc', 'passwd']))",
+        "open(os.path.join(os.sep, 'etc', 'passwd'))",
+        "open('keys/' + 'id_other')",
+        "open(Path('keys') / 'id_other')",
         "from os.path import split; print(split(os.getcwd())[0])",
         "os.listdir(os.getcwd().rsplit('/', 1)[0])",
         "open('.ENV')",
@@ -242,7 +247,7 @@ fn python_that_reaches_out_or_deletes_is_not_lifted() {
 
 #[test]
 fn node_that_reaches_out_or_deletes_is_not_lifted() {
-    let folder = folder_with(&[]);
+    let folder = folder_with(&["id_work"]);
     for code in [
         "require('child_process').execSync('ls')",
         "require(\"node:net\")",
@@ -273,6 +278,7 @@ fn node_that_reaches_out_or_deletes_is_not_lifted() {
         "f(process)",
         "require('fs-extra').removeSync('src')",
         "require('rimraf')",
+        "fs.readFileSync(1 ? \"id_work\" : 'x')",
         "require('fs-extra').remove('src')",
         "process?.env",
         "process?.['env']",
@@ -318,6 +324,10 @@ fn ordinary_code_is_lifted() {
     for command in [
         "git diff --stat | python3 -c 'import sys, json; print(len(sys.stdin.read()))'",
         "cp notes.txt b.txt && python3 -c 'print(1)'",
+        "timeout 9 git log; python3 -c 'import json'",
+        "python3 -c \"print(df[['id_product','qty']], df.groupby('id_x'))\"",
+        "python3 -c \"from os.path import abspath; print(abspath('notes.txt'))\"",
+        "python3 -c \"sep='='*40; print(sep+'x')\"",
         "grep -c x notes.txt; python3 -c 'import json'",
     ] {
         assert!(lifted(folder.path(), command).is_some(), "{command}");
