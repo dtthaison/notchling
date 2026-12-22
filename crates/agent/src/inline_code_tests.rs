@@ -121,6 +121,16 @@ fn only_plain_python_and_node_are_lifted() {
         "python3 -c 'print(1)' .env",
         "printf -v PATH .; python3 -c 'print(1)'",
         "read PATH; python3 -c 'print(1)'",
+        "if true; then export PYTHONPATH=x; fi; python3 -c 'print(1)'",
+        "true; then printf -v PATH .; python3 -c 'print(1)'",
+        "time cd sub; python3 -c 'print(1)'",
+        "\\cd sub; python3 -c 'print(1)'",
+        "ex\\port PATH; python3 -c 'print(1)'",
+        "\"export\" PATH; python3 -c 'print(1)'",
+        "cp -R tools w && cd w && python3 -c 'print(1)'",
+        "cp tools/helper.py . && python3 -c 'import helper'",
+        "/bin/mv tools/json.py .; python3 -c 'import json'",
+        "git checkout old -- helper.py; python3 -c 'import helper'",
     ] {
         assert_eq!(lifted(folder.path(), command), None, "{command}");
     }
@@ -128,7 +138,7 @@ fn only_plain_python_and_node_are_lifted() {
 
 #[test]
 fn python_that_reaches_out_or_deletes_is_not_lifted() {
-    let folder = folder_with(&[]);
+    let folder = folder_with(&["id_work"]);
     for code in [
         "import subprocess\nsubprocess.run(['ls'])",
         "import os; os.system('ls')",
@@ -202,6 +212,17 @@ fn python_that_reaches_out_or_deletes_is_not_lifted() {
         "open('/')",
         "open('/' + name)",
         "x = f'/{name}'",
+        "open(os.path.join('/', 'etc', 'passwd'))",
+        "open(os.path.join('/') + 'etc/passwd')",
+        "open('/'.join(['', 'etc', 'passwd']))",
+        "open('a/b'.partition('/')[1] + 'etc/passwd')",
+        "os.listdir(os.path.split(os.getcwd())[0])",
+        "open('id_RSA')",
+        "open('ID_ed25519')",
+        "open('id_work')",
+        "open('.ENV')",
+        "import \u{2e2}ubprocess",
+        "x\u{fe33}\u{fe33}y",
         "from os.path import join; print(1)\rimport os",
     ] {
         let command = heredoc("python3", code);
@@ -242,6 +263,12 @@ fn node_that_reaches_out_or_deletes_is_not_lifted() {
         "f(process)",
         "require('fs-extra').removeSync('src')",
         "require('rimraf')",
+        "require('fs-extra').remove('src')",
+        "process?.env",
+        "process?.['env']",
+        "const {constructor: F} = () => 0",
+        "const {constructor} = () => 0",
+        "fs.readFileSync(path.join('/', 'etc', 'passwd'))",
         "fs.link('a', 'b')",
         "fs.readdirSync(path.dirname(process.cwd()))",
     ] {
@@ -277,6 +304,13 @@ fn ordinary_code_is_lifted() {
     assert!(lifted(folder.path(), &heredoc("node", node)).is_some());
     let named = "python3 -c 'import sys; print(sys.argv)' notes.txt --size=10";
     assert!(lifted(folder.path(), named).is_some());
+    for command in [
+        "git diff --stat | python3 -c 'import sys, json; print(len(sys.stdin.read()))'",
+        "cp notes.txt b.txt && python3 -c 'print(1)'",
+        "grep -c x notes.txt; python3 -c 'import json'",
+    ] {
+        assert!(lifted(folder.path(), command).is_some(), "{command}");
+    }
 }
 
 #[test]
