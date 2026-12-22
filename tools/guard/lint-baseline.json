@@ -57,6 +57,7 @@
   "GUARD-FORGE|crates/engine/src/machines/token_scope.rs|direct GitHub call",
   "GUARD-FORGE|crates/engine/src/machines/token_scope_net.rs|direct GitHub call",
   "GUARD-FORGE|crates/engine/src/machines/token_scope_net.rs|direct GitHub call",
+  "GUARD-FORGE|crates/engine/src/settings/keys/updates.rs|direct GitHub call",
   "GUARD-FORGE|crates/engine/src/vault/url.rs|direct GitHub call",
   "GUARD-FORGE|crates/engine/src/vault/url.rs|direct GitHub call",
   "GUARD-FORGE|crates/notchlingd/src/bots/build_reads.rs|direct GitHub call",
