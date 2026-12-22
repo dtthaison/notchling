@@ -64,14 +64,14 @@ use crate::switches::SwitchFlag;
 use crate::vault_caller::SystemProcesses;
 use crate::vault_ops::VaultOps;
 use crate::versions_ops::VersionsOps;
+use notchling_cluster::core::{SnapAsk, VERSIONS_GAP_MS};
+use notchling_cluster::failover::Failover;
+use notchling_cluster::login_files::LoginStore;
+use notchling_cluster::versions::BridgeFacts;
+use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::{Desired, NodeId};
 use notchling_cluster_net::{load_or_make, Pins, TcpTls, PORT};
 use notchling_engine::bridge::net::host_name;
-use notchling_engine::cluster::core::{SnapAsk, VERSIONS_GAP_MS};
-use notchling_engine::cluster::failover::Failover;
-use notchling_engine::cluster::login_files::LoginStore;
-use notchling_engine::cluster::versions::BridgeFacts;
-use notchling_engine::cluster::wire::{Origin, OriginTier};
-use notchling_engine::cluster::{Desired, NodeId};
 use notchling_engine::control::{Launcher, RealLauncher};
 use notchling_engine::git::SandboxedLauncher;
 use notchling_events::kinds::security::{ClusterStep, SwitchCause};
@@ -327,7 +327,7 @@ fn clock() -> crate::cluster_mirror::Clock {
 }
 
 pub(crate) fn on_disk(cluster_dir: &Path) -> OnDisk {
-    let state = match notchling_engine::cluster::persist::load(cluster_dir) {
+    let state = match notchling_cluster::persist::load(cluster_dir) {
         Ok(Some(state)) => state,
         Ok(None) => return OnDisk::Nothing,
         Err(_) => return OnDisk::Unreadable,
@@ -638,7 +638,7 @@ impl ClusterParts {
             ready: {
                 let last = last_set.clone();
                 Arc::new(move |status, to| {
-                    notchling_engine::cluster::ready::assess(status, last.mb())
+                    notchling_cluster::ready::assess(status, last.mb())
                         .get(to)
                         .map_or(Err("it isn't a standby".to_string()), |a| a.ready.clone())
                 })

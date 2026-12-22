@@ -142,10 +142,10 @@ fn a_producer_answer_records_who_answered() {
 }
 
 fn in_cluster(cluster_dir: &std::path::Path) {
-    use notchling_engine::cluster::grants::SecretAllow;
-    use notchling_engine::cluster::id::fingerprint;
-    use notchling_engine::cluster::state::{start, Command};
-    use notchling_engine::cluster::{Desired, Member, MemberState, NodeId};
+    use notchling_cluster::grants::SecretAllow;
+    use notchling_cluster::id::fingerprint;
+    use notchling_cluster::state::{start, Command};
+    use notchling_cluster::{Desired, Member, MemberState, NodeId};
     let fp = fingerprint(b"m5");
     let home = Member {
         id: NodeId::from_fingerprint(&fp).unwrap(),
@@ -173,7 +173,7 @@ fn in_cluster(cluster_dir: &std::path::Path) {
         1,
     )
     .unwrap();
-    notchling_engine::cluster::persist::save(cluster_dir, &entry, &changes).unwrap();
+    notchling_cluster::persist::save(cluster_dir, &entry, &changes).unwrap();
 }
 
 fn stored(db: &std::path::Path) -> Vec<String> {
@@ -318,7 +318,7 @@ fn a_failed_move_back_keeps_the_rows_and_the_store_ends_on_notchling_db() {
     ops.raise(item("c"), None);
     ops.flush();
     assert_eq!(stored(&r.dir.join("notchling.db")), ["c"]);
-    notchling_engine::cluster::persist::keep_aside(&cluster_dir, 5).unwrap();
+    notchling_cluster::persist::keep_aside(&cluster_dir, 5).unwrap();
     assert!(!cluster_db.exists());
     assert_eq!(
         stored(&cluster_dir.join("cluster.db.inbox-left-5")),
@@ -358,7 +358,7 @@ fn an_unreadable_cluster_state_still_shows_the_inbox_kept_in_cluster_db() {
         .unwrap()
         .execute("UPDATE state SET value = 'x' WHERE key = 'term'", [])
         .unwrap();
-    assert!(notchling_engine::cluster::persist::load(&cluster_dir).is_err());
+    assert!(notchling_cluster::persist::load(&cluster_dir).is_err());
     let reopened = InboxOps::with_clock(
         r.dir.clone(),
         Arc::new(FakeRoom::default()),

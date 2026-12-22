@@ -2,9 +2,9 @@ use crate::cluster_move::raise_notice;
 use crate::cluster_promote_items::{action, open_item};
 use crate::cluster_returns::Returns;
 use crate::inbox_ops::Responder;
-use notchling_engine::cluster::text::{plain, NAME_MAX};
-use notchling_engine::cluster::Member;
+use notchling_cluster::Member;
 use notchling_engine::inbox::{ActionId, Item, Kind, Live, State, Waiter};
+use notchling_engine::text::{plain, NAME_MAX};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 

@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use notchling_engine::cluster::grants::{SecretAllow, MAX_ALLOWED_NAMES};
+use notchling_cluster::grants::{SecretAllow, MAX_ALLOWED_NAMES};
 use notchling_engine::vault::entry::{Kind, VaultEntry, VaultValue};
 use notchling_local_api::{ops, ApiError, ClientError, ErrorCode};
 use serde_json::{json, Value};

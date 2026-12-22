@@ -4,18 +4,19 @@ use crate::cluster_blobs::{
 use crate::cluster_node::{ClusterNode, LOCAL_WAIT};
 use crate::cluster_workspace::{bad, failed, run_calls, NODE_PREPARE, NODE_RETURN};
 use crate::op_group::OpGroup;
-use notchling_engine::bridge::net::crypto::{base64, base64_decode};
-use notchling_engine::cluster::blob::{chunks, safe_name, Digest, Incoming, MAX_BLOB};
-use notchling_engine::cluster::core::{LocalCmd, WORKSPACE_CALL_MS};
-use notchling_engine::cluster::jobs::job_id;
-use notchling_engine::cluster::wire::{Origin, OriginTier};
-use notchling_engine::cluster::workspace::{
+use notchling_cluster::blob::{chunks, Digest, Incoming, MAX_BLOB};
+use notchling_cluster::core::{LocalCmd, WORKSPACE_CALL_MS};
+use notchling_cluster::jobs::job_id;
+use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::workspace::{
     back_branch, facts_calls, parse_facts, plan_fetch_back, plan_send, remote_url_call,
     tracked_remote_call, FactsOut, GitCall, RepoFacts, DEFAULT_REMOTE,
 };
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::NodeId;
+use notchling_engine::bridge::net::crypto::{base64, base64_decode};
 use notchling_engine::code_host::{detect, Detection, HostRules, Seen};
 use notchling_engine::control::Launcher;
+use notchling_engine::text::safe_name;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -352,7 +353,7 @@ impl Sender {
         let mut incoming = Incoming::default();
         let mut from = 0u64;
         let mut nonce = Value::Null;
-        let limit = MAX_BLOB / notchling_engine::cluster::blob::CHUNK as u64 + 4;
+        let limit = MAX_BLOB / notchling_cluster::blob::CHUNK as u64 + 4;
         for _ in 0..limit {
             let args = json!({"job": job, "from": from, "nonce": nonce});
             let reply = self.peers.call(node, NODE_RETURN, args)?;

@@ -1,8 +1,8 @@
 use crate::cluster_fence::read_fence;
 use crate::cluster_fence_keeper_kit::{claim, mains, node, world, FakeCodex, Seed, World, S1, S2};
-use notchling_engine::cluster::failover::Failover;
-use notchling_engine::cluster::fence::Gate;
-use notchling_engine::cluster::Tool;
+use notchling_cluster::failover::Failover;
+use notchling_cluster::fence::Gate;
+use notchling_cluster::Tool;
 use std::sync::{Arc, Mutex};
 
 fn claimed_away() -> Seed {

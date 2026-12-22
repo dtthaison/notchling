@@ -1,6 +1,6 @@
 use super::registry::Machine;
 use super::step::{Cadence, CheckResult, ClusterTokens, Probe, SetupStep, StepFix, StepId};
-use crate::cluster::ready::CheckKind;
+use crate::machines::master_checks::CheckKind;
 
 const IDS: [(CheckKind, StepId); 4] = [
     (CheckKind::Encrypted, StepId::MASTER_ENCRYPTED),

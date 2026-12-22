@@ -1,6 +1,6 @@
 use crate::cluster_testkit::{node, Dir, Opts, TestNode};
+use notchling_cluster::persist;
 use notchling_cluster_net::MemNet;
-use notchling_engine::cluster::persist;
 use serde_json::Value;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -12,7 +12,7 @@ fn blocked_node(dir: &Dir) -> TestNode {
     let cluster = dir.path().join("cluster");
     std::fs::create_dir_all(&cluster).unwrap();
     persist::save_held(&cluster, &Default::default()).unwrap();
-    rusqlite::Connection::open(cluster.join(persist::CLUSTER_DB))
+    rusqlite::Connection::open(cluster.join(notchling_engine::cluster_db::CLUSTER_DB))
         .unwrap()
         .execute_batch(BLOCK)
         .unwrap();
@@ -22,7 +22,7 @@ fn blocked_node(dir: &Dir) -> TestNode {
 }
 
 fn unblock(cluster: &Path) {
-    rusqlite::Connection::open(cluster.join(persist::CLUSTER_DB))
+    rusqlite::Connection::open(cluster.join(notchling_engine::cluster_db::CLUSTER_DB))
         .unwrap()
         .execute_batch("DROP TRIGGER no_saves")
         .unwrap();

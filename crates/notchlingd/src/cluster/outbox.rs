@@ -2,7 +2,7 @@ use crate::acting_ops::Room;
 use crate::cluster_node::ClusterNode;
 use crate::cluster_sessions::{peers_of, Gate, NodeSource, Peer};
 use crate::outbox_ops::RemoteRows;
-use notchling_engine::cluster::{qualify, NodeId};
+use notchling_cluster::{qualify, NodeId};
 use notchling_local_api::{topics, ApiError};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};

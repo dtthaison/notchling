@@ -3,11 +3,11 @@ use crate::cluster_fence_keeper::write_at_start;
 use crate::cluster_fence_keeper_kit::{
     claim, conversation, mains, node, world, Seed, World, BOOT, S1, S2,
 };
-use notchling_engine::cluster::failover::{Failover, FENCE_LEAD_MS};
-use notchling_engine::cluster::fence::{decide, Fence, Gate};
-use notchling_engine::cluster::fence_gates::SetView;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::Tool;
+use notchling_cluster::failover::{Failover, FENCE_LEAD_MS};
+use notchling_cluster::fence::{decide, Fence, Gate};
+use notchling_cluster::fence_gates::SetView;
+use notchling_cluster::members::Term;
+use notchling_cluster::Tool;
 use std::collections::BTreeMap;
 
 fn two() -> Seed {
@@ -110,7 +110,7 @@ fn a_fed_lease_sets_the_expiry() {
     {
         let mut lease = w.keeper.lease();
         let seq = lease.ask(&node("m1"), 5_000);
-        let seen = notchling_engine::cluster::persist::load(&w.cluster)
+        let seen = notchling_cluster::persist::load(&w.cluster)
             .unwrap()
             .unwrap()
             .holders

@@ -1,4 +1,4 @@
-use notchling_engine::cluster::logins::{argv_read_only, StatusRunner};
+use notchling_engine::machines::logins::{argv_read_only, StatusRunner};
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, Sender};

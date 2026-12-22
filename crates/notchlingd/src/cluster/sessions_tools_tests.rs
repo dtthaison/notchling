@@ -1,7 +1,7 @@
 use super::tests::Rows;
 use super::{agent_row, Peer, RemoteSessions};
 use crate::cluster_testkit::Dir;
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::NodeId;
 use serde_json::{json, Value};
 
 fn node(n: u8) -> NodeId {

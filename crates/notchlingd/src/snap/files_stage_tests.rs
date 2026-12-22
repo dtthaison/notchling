@@ -1,9 +1,9 @@
 use crate::limits_ops_tests::TempDir;
 use crate::snap_files::stage_set;
 use crate::snap_files_tests::{age, hex, make_db, meta, node, plan, put, staged};
-use notchling_engine::cluster::id::Tool;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::snapshot::{
+use notchling_cluster::id::Tool;
+use notchling_cluster::members::Term;
+use notchling_cluster::snapshot::{
     dir_digest, Manifest, Movable, PartKind, RepoFacts, SessionEntry, MAX_FILE,
 };
 use std::fs;

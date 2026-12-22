@@ -188,14 +188,14 @@ fn the_wired_daemon_lists_every_tool_on_request_and_claude_code_by_default() {
 struct Rows(Value);
 
 impl crate::cluster_sessions::RowSource for Rows {
-    fn rows(&self, _node: &notchling_engine::cluster::NodeId) -> Result<Value, ApiError> {
+    fn rows(&self, _node: &notchling_cluster::NodeId) -> Result<Value, ApiError> {
         Ok(self.0.clone())
     }
 }
 
 fn peer(online: bool) -> crate::cluster_sessions::Peer {
     crate::cluster_sessions::Peer {
-        id: notchling_engine::cluster::NodeId::parse("00000000000000a1").unwrap(),
+        id: notchling_cluster::NodeId::parse("00000000000000a1").unwrap(),
         name: "w1".into(),
         online,
     }
@@ -216,7 +216,7 @@ struct Forwarded;
 
 impl crate::cluster_forward::Forward for Forwarded {
     fn forward(&self, caller: &Caller, op: &str, args: &Value) -> Option<Result<Value, ApiError>> {
-        let me = notchling_engine::cluster::NodeId::parse("0123456789abcdef").unwrap();
+        let me = notchling_cluster::NodeId::parse("0123456789abcdef").unwrap();
         let (node, bare) = crate::cluster_forward::route(op, args, &me)?;
         Some(Ok(
             json!({"to": node, "args": bare, "tier": format!("{:?}", caller.tier)}),
@@ -363,7 +363,7 @@ fn remote_codex_rows_stay_out_of_the_claude_list_and_the_change_event() {
 struct Counted(std::sync::atomic::AtomicUsize);
 
 impl crate::cluster_sessions::RowSource for Counted {
-    fn rows(&self, _node: &notchling_engine::cluster::NodeId) -> Result<Value, ApiError> {
+    fn rows(&self, _node: &notchling_cluster::NodeId) -> Result<Value, ApiError> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(json!([crate::cluster_sessions::agent_row("s1")]))
     }
@@ -569,13 +569,13 @@ fn a_change_in_remote_shell_rows_is_announced_apart_from_sessions_changed() {
 
 #[test]
 fn a_move_is_recovered_only_when_the_daemon_asks_after_it_has_started() {
-    use notchling_engine::cluster::move_home::{MoveSaga, MoveStep};
+    use notchling_cluster::move_home::{MoveSaga, MoveStep};
     let root = std::env::temp_dir().join(format!("nl-wiring-recover-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
     let _cleanup = Root(root.clone());
-    let a = notchling_engine::cluster::NodeId::parse(&"a".repeat(16)).unwrap();
-    let b = notchling_engine::cluster::NodeId::parse(&"b".repeat(16)).unwrap();
+    let a = notchling_cluster::NodeId::parse(&"a".repeat(16)).unwrap();
+    let b = notchling_cluster::NodeId::parse(&"b".repeat(16)).unwrap();
     let mut saga = MoveSaga::new(a, b, 1, false);
     saga.step = MoveStep::StopOld;
     saga.moving = vec!["job-1".to_string()];

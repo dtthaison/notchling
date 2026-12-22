@@ -1,6 +1,6 @@
 use crate::cluster_prompts_clean::{clean_pending, Finder};
 use crate::prompts::row_bytes;
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::NodeId;
 use notchling_local_api::topics;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

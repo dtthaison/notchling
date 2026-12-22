@@ -4,7 +4,7 @@ use super::runner::{Call, CommandResult, Runner};
 use super::shell;
 use super::step::{CheckState, StepFix, StepId};
 use super::tests_node_steps::{node_linux, node_mac, probe, step};
-use crate::cluster::logins::argv_read_only;
+use crate::machines::logins::argv_read_only;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -259,7 +259,7 @@ mod on_this_machine {
         let state = probe(&rig, &CODEX, &text, 0);
         assert!(matches!(state, CheckState::CantTell(_)), "{state:?}");
         const { assert!(WAIT_TENTHS <= 50) };
-        assert!(crate::cluster::logins::read_only(&codex_script(
+        assert!(crate::machines::logins::read_only(&codex_script(
             WAIT_TENTHS
         )));
     }

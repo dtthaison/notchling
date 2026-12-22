@@ -246,7 +246,7 @@ fn the_real_free_space_reader_reports_something_for_a_real_folder() {
 
 #[test]
 fn versions_carry_the_facts_and_old_peers_without_them_still_parse() {
-    use notchling_engine::cluster::versions::Versions;
+    use notchling_cluster::versions::Versions;
     let fake = Arc::new(FakeLauncher::new());
     fake.push_output(Ok(LaunchOutput::ok("FileVault is On.")));
     let mut v = crate::cluster_versions::own();

@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use notchling_engine::cluster::blob::safe_name;
 use notchling_engine::control::Launcher;
+use notchling_engine::text::safe_name;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_work::bots::check_job::{
     out_name, runner_command, BUNDLE_FILE, MANIFEST_FILE, MAX_FILE, RESULT_FILE, RUNNER,

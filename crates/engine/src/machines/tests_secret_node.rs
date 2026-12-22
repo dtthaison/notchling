@@ -54,7 +54,7 @@ fn with_the_cluster_login_on_the_step_fails_until_the_node_reports_a_standing_lo
 
 #[test]
 fn while_the_cluster_login_is_off_a_missing_login_cannot_be_told_and_is_no_failure() {
-    const { assert!(!crate::cluster::login_files::CLUSTER_LOGIN_ON) };
+    const { assert!(!crate::machines::logins::CLUSTER_LOGIN_ON) };
     let rig = Rig::new(node_only());
     for logins in [r#"{"claude":false}"#, r#"{}"#] {
         let state = result(&rig, logins, false);

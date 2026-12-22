@@ -5,14 +5,14 @@ use crate::snap_restore_fs::{
     append_tail, make_dirs, merge_devices, merge_index, move_aside, put_dir, put_file, real_folder,
     repo_place, restore_db, stage_db,
 };
-use notchling_engine::cluster::restore::{
+use notchling_cluster::restore::{
     blank_filters, drivers_probe, git_calls, origin_key, plan_restore, PathState, RestoreCtx,
     RestoreStep,
 };
-use notchling_engine::cluster::snapshot::Manifest;
-use notchling_engine::cluster::standby_store::StandbyStore;
-use notchling_engine::cluster::workspace::GitCall;
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::snapshot::Manifest;
+use notchling_cluster::standby_store::StandbyStore;
+use notchling_cluster::workspace::GitCall;
+use notchling_cluster::NodeId;
 use notchling_engine::control::{Command, LaunchOutput, Launcher};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

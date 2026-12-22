@@ -4,7 +4,7 @@ use crate::cluster_node::ClusterNode;
 use crate::cluster_prompts_book::{Book, Ticket};
 use crate::cluster_prompts_clean::{clean_pending, clean_resolved, Found};
 use crate::cluster_sessions::{is_client, peers_of, NodeSource, Peer, RemoteSessions};
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::NodeId;
 use notchling_local_api::{ops, topics, ApiError, Caller, ClientKind};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;

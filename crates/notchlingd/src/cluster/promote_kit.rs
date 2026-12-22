@@ -3,12 +3,12 @@ use crate::cluster_fence_keeper::Boot;
 use crate::cluster_move::{Link, MoveGate, MoveParts, Mover, Restorer};
 use crate::cluster_move_tests::{member, one, pair, Log, Pair, Spec, WorldRestorer};
 use crate::cluster_promote::{Cluster, PromoteParts, Promoter, Replier};
-use notchling_engine::cluster::failover::Failover;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::persist;
-use notchling_engine::cluster::state::{ClusterState, Command};
-use notchling_engine::cluster::wire::WireError;
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::failover::Failover;
+use notchling_cluster::members::Term;
+use notchling_cluster::persist;
+use notchling_cluster::state::{ClusterState, Command};
+use notchling_cluster::wire::WireError;
+use notchling_cluster::NodeId;
 use notchling_engine::inbox::{Item, Kind, State};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) const CUT_PUSH: &str =
-    include_str!("../../../engine/tests/fixtures/cluster/cut-push.jsonl");
+    include_str!("../../../cluster/tests/fixtures/cluster/cut-push.jsonl");
 pub(crate) const BOOT_MS: u64 = 5_000_000;
 
 pub(crate) type Answers = BTreeMap<(NodeId, String), Result<Value, WireError>>;

@@ -380,13 +380,13 @@ struct Stuck {
 }
 
 impl InboxLink for Stuck {
-    fn me(&self) -> Option<notchling_engine::cluster::NodeId> {
+    fn me(&self) -> Option<notchling_cluster::NodeId> {
         Some(node(1))
     }
 
     fn answer(
         &self,
-        _owner: &notchling_engine::cluster::NodeId,
+        _owner: &notchling_cluster::NodeId,
         _id: &str,
         _action: ActionId,
         _by: &str,
@@ -436,11 +436,11 @@ struct Recording {
 }
 
 impl crate::cluster_inbox::Net for Recording {
-    fn me(&self) -> Option<notchling_engine::cluster::NodeId> {
+    fn me(&self) -> Option<notchling_cluster::NodeId> {
         Some(node(1))
     }
 
-    fn home(&self) -> Option<notchling_engine::cluster::NodeId> {
+    fn home(&self) -> Option<notchling_cluster::NodeId> {
         None
     }
 
@@ -464,10 +464,10 @@ impl crate::cluster_inbox::Net for Recording {
 
     fn call(
         &self,
-        _to: &notchling_engine::cluster::NodeId,
+        _to: &notchling_cluster::NodeId,
         _op: &str,
         args: serde_json::Value,
-        _tier: notchling_engine::cluster::wire::OriginTier,
+        _tier: notchling_cluster::wire::OriginTier,
         _within: std::time::Duration,
     ) -> Result<serde_json::Value, notchling_local_api::ApiError> {
         self.calls.lock().unwrap().push(args);

@@ -1,5 +1,5 @@
 use super::{localize, lock, InboxLink, InboxOps, Inner, Refusal, Tap};
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::NodeId;
 use notchling_engine::inbox::{Change, Item, State};
 use std::collections::HashSet;
 use std::sync::Arc;

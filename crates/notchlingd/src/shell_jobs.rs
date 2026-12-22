@@ -1,8 +1,8 @@
 use crate::acting_ops::now_ms;
 use crate::cluster_redact::{MaskedLog, TailMasks};
 use crate::grant_roots::JobRoots;
-use notchling_engine::cluster::shell_job::{scrub, shell_plan, ShellPlan};
-use notchling_engine::cluster::JobState;
+use notchling_cluster::shell_job::{scrub, shell_plan, ShellPlan};
+use notchling_cluster::JobState;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};

@@ -11,8 +11,8 @@ use crate::snap_files_tests::{now_ms, put};
 use crate::snap_restore_fs::staged_db;
 use crate::snap_restore_testkit::S1;
 use crate::snap_testkit::id_of;
-use notchling_engine::cluster::move_home::{resume_call_ms, MoveSaga, MoveStep, IN_PROGRESS};
-use notchling_engine::cluster::wire::WireError;
+use notchling_cluster::move_home::{resume_call_ms, MoveSaga, MoveStep, IN_PROGRESS};
+use notchling_cluster::wire::WireError;
 use notchling_engine::inbox::Kind;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_local_api::{ops, ErrorCode};
@@ -534,7 +534,7 @@ impl crate::cluster_relay::Wire for Quiet {
 
     fn call(
         &self,
-        _: &notchling_engine::cluster::NodeId,
+        _: &notchling_cluster::NodeId,
         _: &str,
         _: Value,
         _: Duration,
@@ -574,8 +574,8 @@ fn held_relay(dir: &std::path::Path) -> Arc<crate::cluster_relay::HeldRelay> {
 
 #[test]
 fn r122_a_held_entry_survives_the_database_the_takeover_swaps_in() {
-    use notchling_engine::cluster::held::{Held, HeldQueue, HeldTarget};
-    use notchling_engine::cluster::persist;
+    use notchling_cluster::held::{Held, HeldQueue, HeldTarget};
+    use notchling_cluster::persist;
     let p = pair(&one(), &|_| {});
     let mut queue = HeldQueue::default();
     queue.hold(Held {
@@ -600,8 +600,8 @@ fn r122_a_held_entry_survives_the_database_the_takeover_swaps_in() {
 
 #[test]
 fn r122_a_refused_takeover_leaves_them_where_they_were() {
-    use notchling_engine::cluster::held::{Held, HeldQueue, HeldTarget};
-    use notchling_engine::cluster::persist;
+    use notchling_cluster::held::{Held, HeldQueue, HeldTarget};
+    use notchling_cluster::persist;
     let p = pair(&one(), &|_| {});
     let mut queue = HeldQueue::default();
     queue.hold(Held {

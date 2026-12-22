@@ -1,10 +1,10 @@
 use crate::cluster_node::Hooks;
 use crate::cluster_testkit::{eventually, member, node, online, pair, Dir, Opts};
+use notchling_cluster::core::{SnapAsk, PEER_STALE_TERM};
+use notchling_cluster::snapshot::{Observed, Trigger};
+use notchling_cluster::wire::{encode, Msg, Origin, OriginTier, WireError};
+use notchling_cluster::{LocalCmd, NodeId, Term};
 use notchling_cluster_net::{Conn, LinkEvents, MemNet, MemTransport, Pins, Transport};
-use notchling_engine::cluster::core::{SnapAsk, PEER_STALE_TERM};
-use notchling_engine::cluster::snapshot::{Observed, Trigger};
-use notchling_engine::cluster::wire::{encode, Msg, Origin, OriginTier, WireError};
-use notchling_engine::cluster::{LocalCmd, NodeId, Term};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -98,7 +98,7 @@ fn a_restart_keeps_the_cluster() {
     let (a, b) = pair(&net, Opts::named("home2"), Opts::named("worker2"));
     let id = a.node.status()["cluster"]["id"].clone();
     a.node.close();
-    let state = notchling_engine::cluster::persist::load(&a.cluster_dir())
+    let state = notchling_cluster::persist::load(&a.cluster_dir())
         .unwrap()
         .unwrap();
     assert_eq!(json!(state.id), id);

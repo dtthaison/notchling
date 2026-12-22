@@ -3,10 +3,10 @@ use crate::acting_ops_tests::FakeRoom;
 use crate::cluster_node::{Hooks, JoinAsk, Submit};
 use crate::cluster_testkit::{eventually, member, node, online, Dir, Opts, TestNode};
 use crate::inbox_ops::InboxOps;
+use notchling_cluster::join::decode_token;
+use notchling_cluster::wire::OriginTier;
+use notchling_cluster::NodeId;
 use notchling_cluster_net::MemNet;
-use notchling_engine::cluster::join::decode_token;
-use notchling_engine::cluster::wire::OriginTier;
-use notchling_engine::cluster::NodeId;
 use notchling_engine::inbox::{ActionId, Item, Kind, State};
 use notchling_local_api::ErrorCode;
 use serde_json::{json, Value};
@@ -227,7 +227,7 @@ fn join_token_from_client_node_is_minted_by_home() {
     eventually("active", || online(&w.node.status(), &h.node.id()));
     h.node
         .node
-        .local(notchling_engine::cluster::LocalCmd::SetMember {
+        .local(notchling_cluster::LocalCmd::SetMember {
             node: w.id(),
             can_be_master: None,
             client: Some(true),
@@ -323,7 +323,7 @@ fn a_wipe_that_could_not_save_the_inbox_keeps_cluster_db_aside() {
     let dir = b.cluster_dir();
     assert!(dir.join("cluster.db").exists());
     a.node
-        .local(notchling_engine::cluster::LocalCmd::Remove { node: b.id() })
+        .local(notchling_cluster::LocalCmd::Remove { node: b.id() })
         .unwrap();
     eventually("cluster.db is moved aside", || {
         !dir.join("cluster.db").exists()

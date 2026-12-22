@@ -1,9 +1,9 @@
 use crate::cluster_logins_notes::{base_of, notice, raise_once, Notes, VARIANTS};
-use notchling_engine::cluster::logins::{
+use notchling_engine::inbox::{Kind, State};
+use notchling_engine::machines::logins::{
     claude_profile_signed_in, needed_text, probe, Flip, Sources, StatusRunner, Tracker,
     CLAUDE_PROFILE_FILE, EVERY,
 };
-use notchling_engine::inbox::{Kind, State};
 use notchling_engine::versions::Tool;
 use std::collections::BTreeMap;
 use std::io::Read;

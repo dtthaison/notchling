@@ -1,6 +1,6 @@
 use crate::cluster_fence_keeper_kit::{node, world, Seed, S1};
 use crate::cluster_returns_waiting::{Waiting, WAITING_FILE};
-use notchling_engine::cluster::fence::Gate;
+use notchling_cluster::fence::Gate;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 

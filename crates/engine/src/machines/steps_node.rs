@@ -13,7 +13,7 @@ use super::steps_node_reach::{is_tailscale_ip, reach};
 use super::steps_node_service::service;
 use super::steps_sd::first_line_300;
 use super::steps_tailscale_linux::tagged;
-use crate::cluster::persist::CLUSTER_DIR;
+use crate::cluster_db::CLUSTER_DIR;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 

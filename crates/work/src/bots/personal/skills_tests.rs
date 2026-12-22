@@ -513,7 +513,7 @@ fn a_folder_is_read_through_the_handle_opened_not_a_path_swapped_after() {
     let src = data.join("orig");
     write(&src, SKILL_FILE, &skill("orig", "x"));
     write(&src, "references/a.md", "mine");
-    let root = notchling_engine::cluster::grant_files_sys::Dir::open_root(&src).expect("open");
+    let root = notchling_engine::grant_files_sys::Dir::open_root(&src).expect("open");
     std::fs::rename(&src, data.join("moved")).expect("move away");
     write(&data.join("evil"), SKILL_FILE, &skill("evil", "x"));
     write(&data.join("evil"), "references/a.md", "theirs");
@@ -651,7 +651,7 @@ fn file_text_is_a_part_of_its_own_so_a_view_can_rule_it_off() {
 #[test]
 fn a_refused_file_is_told_apart_by_its_type_not_its_words() {
     use super::skills::refused_mark;
-    use notchling_engine::cluster::grant_files_sys::FileRefused;
+    use notchling_engine::grant_files_sys::FileRefused;
     assert_eq!(refused_mark(FileRefused::Link.into()).ok(), Some('@'));
     assert_eq!(refused_mark(FileRefused::NotRegular.into()).ok(), Some('?'));
     assert!(refused_mark(std::io::Error::other("a link went missing")).is_err());
@@ -661,7 +661,7 @@ fn a_refused_file_is_told_apart_by_its_type_not_its_words() {
 #[cfg(unix)]
 #[test]
 fn a_link_swapped_in_after_the_check_is_refused_as_a_link() {
-    use notchling_engine::cluster::grant_files_sys::{file_refused, Dir, FileRefused};
+    use notchling_engine::grant_files_sys::{file_refused, Dir, FileRefused};
     let data = temp_dir();
     let src = data.join("swap");
     write(&src, SKILL_FILE, &skill("swap", "x"));

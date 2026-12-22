@@ -1,8 +1,8 @@
 use super::{agents_of, first_line, is_home, originator, tick, MainFollower, Originators};
 use crate::cluster_sessions::LocalRows;
 use crate::cluster_testkit::{eventually, node, pair, Dir, Opts};
+use notchling_cluster::LocalCmd;
 use notchling_cluster_net::MemNet;
-use notchling_engine::cluster::LocalCmd;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};

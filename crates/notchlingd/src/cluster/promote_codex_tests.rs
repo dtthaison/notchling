@@ -1,9 +1,9 @@
 use crate::cluster_fence::{mark_moved, read_fence};
 use crate::cluster_move_tests::{logged, Spec, CODEX1};
 use crate::cluster_promote_kit::{rig_with, Rig};
-use notchling_engine::cluster::fence::Gate;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::wire::WireError;
+use notchling_cluster::fence::Gate;
+use notchling_cluster::members::Term;
+use notchling_cluster::wire::WireError;
 use notchling_engine::inbox::Kind;
 
 fn gate(r: &Rig) -> Option<Gate> {

@@ -98,7 +98,7 @@ impl InstallOps {
             if let (true, Some(install)) = (on, install.upgrade()) {
                 install.auto_update(
                     &settings,
-                    notchling_engine::cluster::build_id::build_id(),
+                    notchling_engine::machines::build_id::build_id(),
                     &inbox,
                 );
             }

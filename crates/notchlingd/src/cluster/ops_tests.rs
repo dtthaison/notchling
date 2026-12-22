@@ -294,7 +294,7 @@ fn main_set_from_a_client_reaches_the_home() {
     let net = MemNet::new();
     let (home, client) = pair(&net, Opts::named("home10"), Opts::named("client10"));
     home.node
-        .local(notchling_engine::cluster::LocalCmd::SetMember {
+        .local(notchling_cluster::LocalCmd::SetMember {
             node: client.id(),
             can_be_master: None,
             client: Some(true),

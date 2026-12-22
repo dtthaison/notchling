@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-use notchling_engine::cluster::text::unseen;
+use notchling_engine::text::unseen;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_work::bots::marks::MarkKind;
 use notchling_work::bots::personal::brain::Choice;

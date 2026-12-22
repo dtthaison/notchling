@@ -2,7 +2,7 @@ use crate::cluster_blobs::Blobs;
 use crate::cluster_testkit::Dir;
 use crate::cluster_workspace::Workspace;
 use crate::cluster_workspace_send::{Peers, Sender};
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::NodeId;
 use notchling_engine::control::plan::PtyScript;
 use notchling_engine::control::{Command, LaunchError, LaunchOutput, Launcher, RealLauncher};
 use notchling_local_api::ApiError;

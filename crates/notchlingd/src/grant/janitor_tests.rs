@@ -4,7 +4,7 @@ use crate::grant_use::tests::{
     cluster, deliver_args, from_vault, job, put, real_now, rig, rig_running_both, Rig, JOB,
     OTHER_JOB,
 };
-use notchling_engine::cluster::Tool;
+use notchling_cluster::Tool;
 use std::sync::atomic::AtomicI64;
 
 fn janitor_at(rig: &Rig, clock: Clock) -> Arc<GrantJanitor> {

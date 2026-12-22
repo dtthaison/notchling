@@ -35,7 +35,7 @@ FLOOR = _words("""
 **/Gemfile* **/build.rs **/Dockerfile* **/docker-compose* **/migrations/** deny.toml rust-toolchain.toml
 .notchling/delivery.json .github/workflows/** .github/rulesets/** tools/github/** protocol/** crates/protocol/**
 docs/notes/** docs/decisions/** docs/policies/** GOVERNANCE.md **/*token* **/*keychain* **/*oauth* **/*credential*
-**/*secret* **/*login* crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/consent/**
+**/*secret* **/*login* crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/consent/** crates/cluster/src/worker_switch*
 crates/app/src/accounts/** crates/notchlingd/src/accounts_* crates/notchlingd/src/accounts/** crates/notchlingd/src/vault_* crates/notchlingd/src/vault/** crates/notchlingd/src/switch* crates/notchlingd/src/switch/**
 crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
 crates/work/src/delivery/** crates/work/src/release/** crates/work/src/checks/** crates/work/src/delegate_ledger/**
@@ -53,8 +53,8 @@ tools/agents/** tools/release/** tools/github/** tools/bots/** tools/protocol/**
 tools/test-python.sh tools/lane.sh tools/gh-bot*.sh tools/bundle-next.sh tools/build-node.sh
 tools/strip_comments.py tools/flaky-tests.txt changes/README.md protocol/** vendor/**
 crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/install/**
-crates/engine/src/consent/** crates/cluster-net/** crates/engine/src/cluster/grant*
-crates/engine/src/cluster/invite* crates/notchlingd/src/accounts_* crates/notchlingd/src/accounts/** crates/notchlingd/src/vault_* crates/notchlingd/src/vault/**
+crates/engine/src/consent/** crates/cluster-net/** crates/cluster/src/grant* crates/cluster/src/worker_switch*
+crates/cluster/src/invite* crates/engine/src/grant_files_sys.rs crates/engine/src/control/grant_value.rs crates/notchlingd/src/accounts_* crates/notchlingd/src/accounts/** crates/notchlingd/src/vault_* crates/notchlingd/src/vault/**
 crates/notchlingd/src/hook* crates/notchlingd/src/hook/** crates/notchlingd/src/install_* crates/notchlingd/src/install/** crates/notchlingd/src/switch* crates/notchlingd/src/switch/**
 crates/notchlingd/src/cluster_logins* crates/notchlingd/src/cluster/logins* crates/notchlingd/src/cluster_join* crates/notchlingd/src/cluster/join* crates/notchlingd/src/cluster_invite* crates/notchlingd/src/cluster/invite*
 apps/flutter/lib/features/pairing/** locales/*/consent.ftl locales/languages.json crates/engine/src/bots/** crates/work/src/bots/**

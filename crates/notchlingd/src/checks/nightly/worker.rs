@@ -1,8 +1,8 @@
 use crate::acting_ops::now_ms;
 use crate::checks_sets::{find, Sets};
 use crate::shell_jobs::Reporter;
+use notchling_cluster::{blob, JobState};
 use notchling_engine::bridge::net::crypto::base64;
-use notchling_engine::cluster::{blob, JobState};
 use notchling_local_api::ApiError;
 use notchling_work::checks::config::{self, sha256_hex, ResolvedSet, Step};
 use notchling_work::checks::files::{probe_under, DiskFiles, Files, Probe};
@@ -120,7 +120,7 @@ impl Worker {
     ) -> Result<Value, ApiError> {
         let job = args["job"]
             .as_str()
-            .filter(|s| blob::safe_name(s))
+            .filter(|s| notchling_engine::text::safe_name(s))
             .ok_or_else(refused)?
             .to_owned();
         let task: Task = serde_json::from_value(args["nightly"].clone()).map_err(|_| refused())?;

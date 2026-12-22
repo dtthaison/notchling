@@ -79,6 +79,15 @@ class RegenScriptTests(unittest.TestCase):
                 f"{crate}: no module {module}",
             )
 
+    def test_every_lib_test_it_names_is_in_that_crate(self):
+        text = (ROOT / "tools/regen-all.sh").read_text(encoding="utf-8")
+        found = [(crate, name) for crate, names in re.findall(r"-p notchling-(\w+) --lib -- ([^\n]+)", text)
+                 for name in names.split() if "::" not in name]
+        self.assertTrue(found)
+        for crate, name in found:
+            sources = (ROOT / "crates" / crate / "src").rglob("*.rs")
+            self.assertTrue(any(f"fn {name}(" in f.read_text(encoding="utf-8") for f in sources), f"{crate}: no test {name}")
+
 
 class ReleaseProfileTests(unittest.TestCase):
     def test_release_builds_keep_function_names_for_crash_logs(self):

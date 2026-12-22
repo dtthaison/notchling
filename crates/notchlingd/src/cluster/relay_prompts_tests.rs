@@ -1,6 +1,6 @@
 use crate::cluster_relay_testkit::*;
 use notchling_bridge::relay::{Call, HeldAct, Relay, Routed};
-use notchling_engine::cluster::wire::WireError;
+use notchling_cluster::wire::WireError;
 use serde_json::json;
 
 #[test]

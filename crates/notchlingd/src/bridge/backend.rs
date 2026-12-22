@@ -11,6 +11,7 @@ use notchling_bridge::agents;
 use notchling_bridge::inbox::InboxOutcome;
 use notchling_bridge::live::{Acting, ForeignLive, Sources};
 use notchling_bridge::relay::Relay;
+use notchling_cluster::Qualified;
 use notchling_engine::bridge::foreign::ForeignRow;
 use notchling_engine::bridge::model::{
     ClusterMachine, Control, ModelChoice, PendingPrompt, PromptKind, PromptQuestion,
@@ -18,7 +19,6 @@ use notchling_engine::bridge::model::{
 };
 use notchling_engine::bridge::BridgeFailure;
 use notchling_engine::catalog::{Tier as ModelTier, Tool};
-use notchling_engine::cluster::Qualified;
 use notchling_engine::inbox::{ActionId, Item};
 use notchling_engine::sessions::{Agent, AgentTarget};
 use notchling_local_api::{ops, topics, ApiError, Caller, ClientKind, ErrorCode, Tier};

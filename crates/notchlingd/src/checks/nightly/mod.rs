@@ -7,7 +7,7 @@ pub(crate) mod worker;
 
 use crate::checks_ops::ChecksOps;
 use crate::checks_sets::{find, required_path};
-use notchling_engine::cluster::jobs::job_id;
+use notchling_cluster::jobs::job_id;
 use notchling_engine::organizations::Organizations;
 use notchling_engine::providers::http::HttpClient;
 use notchling_local_api::{ApiError, Caller, ErrorCode, Tier};

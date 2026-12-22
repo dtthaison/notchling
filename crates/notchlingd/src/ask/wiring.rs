@@ -5,9 +5,9 @@ use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::vault_caller::SystemProcesses;
+use notchling_cluster::state::role_of;
+use notchling_cluster::{ClusterState, NodeId, Role};
 use notchling_engine::ask::AskStore;
-use notchling_engine::cluster::state::role_of;
-use notchling_engine::cluster::{ClusterState, NodeId, Role};
 use serde_json::Value;
 use std::sync::{Arc, Mutex, OnceLock};
 

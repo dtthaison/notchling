@@ -4434,6 +4434,7 @@ dependencies = [
  "libc",
  "notchling-agent",
  "notchling-bridge",
+ "notchling-cluster",
  "notchling-engine",
  "notchling-kit",
  "notchling-local-api",
@@ -4473,6 +4474,20 @@ dependencies = [
  "serde",
  "serde_json",
  "tungstenite",
+]
+
+[[package]]
+name = "notchling-cluster"
+version = "2.10.0"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "notchling-engine",
+ "notchling-platform",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -4588,6 +4603,7 @@ dependencies = [
  "libc",
  "notchling-agent",
  "notchling-bridge",
+ "notchling-cluster",
  "notchling-cluster-net",
  "notchling-engine",
  "notchling-events",

@@ -1,7 +1,7 @@
 use super::dist_manifest::{self, DistFile, DistManifest};
 use super::runner::{Call, Runner, NOT_FOUND};
 use super::steps_node_binary::hash_file;
-use crate::cluster::build_id;
+use crate::machines::build_id;
 use std::path::Path;
 use std::sync::Arc;
 

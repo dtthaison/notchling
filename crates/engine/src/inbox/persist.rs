@@ -1,7 +1,7 @@
 use super::book::cut;
 use super::{Book, Change, Item, State, TITLE_MAX};
-use crate::cluster::db_gate::ClusterDb;
-use crate::cluster::persist::{self as cluster_persist, CLUSTER_DB};
+use crate::cluster_db::{self, CLUSTER_DB};
+use crate::db_gate::ClusterDb;
 use crate::store;
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::ops::{Deref, DerefMut};
@@ -44,7 +44,7 @@ impl Store {
             Store::Node(dir) if create => store::open(dir).map(|db| Some(Db::Node(db))),
             Store::Node(dir) => store::open_existing(dir).map(|db| db.map(Db::Node)),
             Store::Cluster(dir) => {
-                cluster_persist::open_inbox(dir, create).map(|db| db.map(Db::Cluster))
+                cluster_db::open_inbox(dir, create).map(|db| db.map(Db::Cluster))
             }
         }
     }

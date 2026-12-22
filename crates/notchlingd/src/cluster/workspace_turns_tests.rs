@@ -4,9 +4,9 @@ use crate::cluster_blobs::Blobs;
 use crate::cluster_workspace_testkit::{node_id, noise};
 use crate::cluster_workspace_testkit::{Fixture, Gated};
 #[cfg(unix)]
-use notchling_engine::bridge::net::crypto::{base64_decode, sha256_hex};
+use notchling_cluster::jobs::job_id;
 #[cfg(unix)]
-use notchling_engine::cluster::jobs::job_id;
+use notchling_engine::bridge::net::crypto::{base64_decode, sha256_hex};
 use serde_json::json;
 #[cfg(unix)]
 use std::path::Path;

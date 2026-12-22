@@ -21,7 +21,7 @@ pub(super) struct SessionKeys {
 pub(super) fn session_keys(session: &Session) -> SessionKeys {
     let id = session.agent.id.as_str();
     let (node, local) = match id.split_once('/') {
-        Some((node, rest)) if notchling_engine::cluster::NodeId::parse(node).is_some() => {
+        Some((node, rest)) if notchling_cluster::NodeId::parse(node).is_some() => {
             (Some(node.to_owned()), rest)
         }
         _ => (None, id),

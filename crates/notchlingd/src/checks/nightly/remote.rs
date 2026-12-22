@@ -2,7 +2,7 @@ use super::worker::{Task, WORKER};
 use crate::cluster_asks::Admin;
 use crate::cluster_dispatch::DispatchOps;
 use crate::cluster_workspace_send::{NodePeers, Peers};
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::NodeId;
 use notchling_engine::providers::http::{HttpClient, HttpRequest, Trust};
 use notchling_work::checks::nightly::{default_branch, valid_repo, Machine, Pin};
 use serde_json::{json, Value};

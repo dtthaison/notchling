@@ -5,7 +5,7 @@ use crate::inbox_mirrors::{localize, Mirrors};
 use crate::inbox_ops::{InboxOps, NO_SUCH_ITEM};
 use crate::inbox_ops_tests::{app, caller, item, rig, NOW};
 use crate::op_group::OpGroup;
-use notchling_engine::cluster::wire::{Origin, OriginTier};
+use notchling_cluster::wire::{Origin, OriginTier};
 use notchling_engine::inbox::{self, ActionId, Change, Item, Kind, State};
 use notchling_local_api::{ops, ClientKind, Tier};
 use serde_json::json;

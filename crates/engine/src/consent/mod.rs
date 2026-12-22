@@ -6,7 +6,6 @@ pub mod retry;
 pub mod rules;
 mod say_grants;
 mod store;
-mod worker_switch;
 
 pub use alerts::alert_actions;
 pub use inbox_item::{consent_of, detail_of, item, item_id, title_of, DETAIL_CHARS, TITLE_CHARS};
@@ -28,7 +27,6 @@ pub use model::{
 };
 pub use say_grants::{offers_windows, plain_message, say_window, SayGrant, SayPass, SAY_WINDOWS};
 pub use store::{ConsentStore, Opened, Restart, Taken};
-pub use worker_switch::{member_set_args, worker_switch, WorkerSwitch};
 
 #[cfg(test)]
 #[path = "alerts_tests.rs"]

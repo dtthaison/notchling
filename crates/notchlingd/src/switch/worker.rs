@@ -1,5 +1,5 @@
 use crate::ask_wiring::{worker_name, Slot};
-use notchling_engine::cluster::policy::cluster_may_set;
+use notchling_cluster::policy::cluster_may_set;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::Value;
 use std::sync::Arc;

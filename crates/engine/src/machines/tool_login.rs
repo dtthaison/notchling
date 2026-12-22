@@ -10,7 +10,7 @@ use super::steps_node_logins::{
     SIGNED_IN, WAIT_TENTHS,
 };
 use super::tool_guard::{guard, verify_node};
-use crate::cluster::logins::{how_to, CODEX_COMMAND};
+use crate::machines::logins::{how_to, CODEX_COMMAND};
 use crate::versions::Tool;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

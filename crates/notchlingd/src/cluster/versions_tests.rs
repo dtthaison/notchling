@@ -1,7 +1,6 @@
 use super::*;
-use notchling_engine::cluster::versions::{
-    CLUSTER_SCHEMA, FEATURE_AGENT_RUN, FEATURE_DISPATCH, NODE_PROTO,
-};
+use notchling_cluster::versions::{FEATURE_AGENT_RUN, FEATURE_DISPATCH, NODE_PROTO};
+use notchling_engine::cluster_db::CLUSTER_SCHEMA;
 use std::path::{Path, PathBuf};
 
 struct Home(PathBuf);

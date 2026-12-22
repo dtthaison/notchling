@@ -1,7 +1,7 @@
 use crate::acting_ops::Room;
 use crate::cluster_node::ClusterNode;
-use notchling_engine::cluster::failover::Failover;
-use notchling_engine::cluster::LocalCmd;
+use notchling_cluster::failover::Failover;
+use notchling_cluster::LocalCmd;
 use notchling_engine::settings::Settings;
 use notchling_local_api::topics;
 use serde_json::{json, Value};

@@ -7,10 +7,10 @@ use crate::acting_ops_tests::FakeRoom;
 use crate::cluster_mirror::mirror_path;
 use crate::cluster_node::{Hooks, LocalCalls};
 use crate::cluster_testkit::{eventually, pair, Dir, Opts};
+use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::NodeId;
 use notchling_cluster_net::MemNet;
 use notchling_engine::bridge::net::crypto::base64_decode;
-use notchling_engine::cluster::wire::{Origin, OriginTier};
-use notchling_engine::cluster::NodeId;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -317,7 +317,7 @@ fn tail_is_capped_at_512k() {
     assert_eq!(decoded(&rest).len(), 100_000);
     assert_eq!(rest["next"], rest["size"]);
     let line = serde_json::to_vec(&out).unwrap().len();
-    assert!(line < notchling_engine::cluster::wire::MAX_LINE, "{line}");
+    assert!(line < notchling_cluster::wire::MAX_LINE, "{line}");
 }
 
 #[cfg(unix)]

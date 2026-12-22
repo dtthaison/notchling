@@ -1,6 +1,6 @@
 use crate::snap_testkit::{id_of, Fixture};
-use notchling_engine::cluster::ack_book::AckBook;
-use notchling_engine::cluster::snapshot::PartKind;
+use notchling_cluster::ack_book::AckBook;
+use notchling_cluster::snapshot::PartKind;
 use std::time::Duration;
 
 const WAIT: Duration = Duration::from_secs(20);

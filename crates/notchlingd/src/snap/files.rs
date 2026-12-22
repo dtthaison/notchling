@@ -1,8 +1,8 @@
 use crate::snap_copy::{copy_quiet, copy_tail, hash_file, Copied};
 use crate::snap_db::backup_db;
-use notchling_engine::cluster::id::NodeId;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::snapshot::{
+use notchling_cluster::id::NodeId;
+use notchling_cluster::members::Term;
+use notchling_cluster::snapshot::{
     dir_digest, excluded, staged_path, Manifest, Part, PartKind, SetPlan, EXCLUDED_DIRS, MAX_FILE,
 };
 use std::fs;
