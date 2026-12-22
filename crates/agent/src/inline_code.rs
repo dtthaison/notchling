@@ -119,7 +119,7 @@ const SAFE_DUNDERS: &[&str] = &[
 ];
 
 const ANY_CODE: &[&str] = &[
-    r"notchlingd|Application Support/Notchling|\.sock\b",
+    r"\bnotchlingd\.(sock|lock)|Application Support/Notchling|\.sock\b",
     r"\\(x[2-7]|u00[2-7]|u\{0*[2-7][0-9a-fA-F]\}|U000000[2-7]|N\{|0?[4-7][0-7]|1[0-7]{2})",
     r"\b(eval|exec|execfile)\b",
     r"\b(WebSocket|XMLHttpRequest|EventSource)\b",
@@ -522,10 +522,18 @@ fn without_slash_marks(code: &str) -> String {
     }
 }
 
+fn comment_mark(text: &str) -> bool {
+    let rest = text.trim_start_matches(['/', '*']);
+    rest.len() < text.len()
+        && rest.starts_with([' ', '\t'])
+        && rest.trim_start().starts_with(|c: char| c != '/')
+}
+
 fn starts_like_a_path(text: &str) -> bool {
-    text.strip_prefix('/').is_some_and(|rest| {
-        !rest.starts_with(|c: char| c.is_whitespace() || ">),;:+\"'".contains(c))
-    })
+    !comment_mark(text)
+        && text.strip_prefix('/').is_some_and(|rest| {
+            !rest.starts_with(|c: char| c.is_whitespace() || ">),;:+\"'".contains(c))
+        })
 }
 
 fn readings(code: &str) -> Vec<String> {
@@ -553,7 +561,7 @@ fn without_id_names(dir: &Path, code: &str) -> String {
     let names = NAMES.get_or_init(|| Regex::new(r#"'(id_\w+)'|"(id_\w+)""#).ok());
     let joined = JOINED.get_or_init(|| {
         Regex::new(
-            r#"\bpath\s*\.\s*join\b|\bjoinpath\b|\bimport\b[^\n]*\bjoin\b|\bPath\s*\([^)\n]*[,*]|[/+]\s*[\[('"]|\*\s*[\[({]"#,
+            r#"\bpath\s*\.\s*join\b|\bjoinpath\b|\bimport\b[^\n]*\bjoin\b|\bPath\s*\([^)\n]*[,*]|/['"]\s*\+|[/+]\s*[\[(]+\s*['"]|/\s*['"]|\*\s*[\[{]|\*\(\s*\["#,
         )
         .ok()
     });
