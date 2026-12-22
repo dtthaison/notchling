@@ -1,5 +1,6 @@
 use crate::checks_gate::project_of;
 use crate::checks_gate_run::git_lines;
+use notchling_engine::delegate::build_target;
 use notchling_engine::delegate::deps::{EndChecks, Ended, GateAsk, ReviewLoop, Reviewed};
 use notchling_engine::delegate::review_loop::{changes_in, REVIEW_LINE};
 use notchling_local_api::{ops, ApiError, Client, ClientKind};
@@ -253,6 +254,9 @@ pub fn run_gate(
 
 pub fn end_checks(socket: PathBuf) -> EndChecks {
     Arc::new(move |folder: &Path, left: Duration, stop: &AtomicBool| {
+        if let Some(dir) = build_target::dir_for(&folder.to_string_lossy()) {
+            let _ = std::fs::create_dir_all(dir);
+        }
         run_full(&socket, folder, left, stop)
     })
 }

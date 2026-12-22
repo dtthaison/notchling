@@ -43,6 +43,7 @@ fn plan(dir: &Path, sandbox: bool) -> RunPlan {
         home: None,
         sandbox,
         deny: Vec::new(),
+        build: None,
     }
 }
 
@@ -575,4 +576,50 @@ fn a_tool_in_the_cargo_bin_folder_is_found_though_the_daemon_path_lacks_it() {
         .to_string();
     assert!(path.contains(&bin.display().to_string()), "{path}");
     assert!(path.starts_with("/usr/bin:/bin"), "{path}");
+}
+
+fn env_set(cmd: &Command, name: &str) -> Option<String> {
+    cmd.get_envs()
+        .find(|(key, _)| *key == name)
+        .and_then(|(_, value)| value)
+        .map(|value| value.to_string_lossy().into_owned())
+}
+
+#[test]
+fn checks_after_a_job_build_in_the_jobs_own_folder() {
+    let dir = temp("job-build");
+    let configured = dir.join("cache/configured");
+    let own = dir.join("cache/own");
+    std::fs::create_dir_all(&configured).unwrap();
+    std::fs::create_dir_all(&own).unwrap();
+    configure(&dir, &configured.display().to_string());
+    let env = env_of(&dir, &[]);
+    let s = set("full", &["PATH", "HOME"], &[]);
+    let mut p = plan(&dir, true);
+    let run =
+        |set: &ResolvedSet, p: &RunPlan, argv: &[&str], env: &dyn Fn(&str) -> Option<String>| {
+            let argv: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
+            command(set, &argv, p, &[], env)
+        };
+    let plain = run(&s, &p, &["cargo", "test"], &env);
+    assert_eq!(env_set(&plain, "CARGO_INCREMENTAL").as_deref(), Some("0"));
+    assert_eq!(env_set(&plain, "CARGO_TARGET_DIR"), None);
+    p.build = Some(own.clone());
+    let built = run(&s, &p, &["cargo", "test"], &env);
+    let shown = own.display().to_string();
+    assert_eq!(env_set(&built, "CARGO_TARGET_DIR"), Some(shown.clone()));
+    assert_eq!(env_set(&built, "CARGO_INCREMENTAL").as_deref(), Some("0"));
+    assert_eq!(writable(&s, &["cargo", "test"], &p, &env), vec![shown]);
+    let script = run(&s, &p, &["python3", "tools/x.py"], &env);
+    assert_eq!(env_set(&script, "CARGO_TARGET_DIR"), None);
+    assert_eq!(env_set(&script, "CARGO_INCREMENTAL"), None);
+    let passing = set("full", &["PATH", "HOME", "CARGO_TARGET_DIR"], &[]);
+    let chosen = configured.display().to_string();
+    let env = env_of(&dir, &[("CARGO_TARGET_DIR", chosen.clone())]);
+    let kept = run(&passing, &p, &["cargo", "test"], &env);
+    assert_eq!(env_set(&kept, "CARGO_TARGET_DIR"), Some(chosen));
+    p.build = Some(dir.join("missing"));
+    let env = env_of(&dir, &[]);
+    let gone = run(&s, &p, &["cargo", "test"], &env);
+    assert_eq!(env_set(&gone, "CARGO_TARGET_DIR"), None);
 }

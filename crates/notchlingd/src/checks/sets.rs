@@ -1,4 +1,5 @@
 use crate::checks_ops::{project_path, ChecksOps};
+use notchling_engine::delegate::build_target;
 use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode};
 use notchling_work::checks::approvals::{Approval, Approvals, SetState};
 use notchling_work::checks::config::{self, Loaded, ResolvedSet};
@@ -390,6 +391,7 @@ impl ChecksOps {
             home: std::env::var_os("HOME").map(PathBuf::from),
             sandbox: true,
             deny: self.sets.deny.clone(),
+            build: job_build(&root),
         };
         let at = self.now_iso();
         let still_approved = || -> Result<(), String> {
@@ -457,6 +459,11 @@ pub(crate) fn worktree_of(args: &Value, main: &Path) -> Result<PathBuf, ApiError
         ));
     }
     Ok(path)
+}
+
+pub(crate) fn job_build(root: &Path) -> Option<PathBuf> {
+    let shared = std::fs::canonicalize(build_target::shared_root()).ok()?;
+    build_target::dir_in(&shared, root).filter(|dir| dir.is_dir())
 }
 
 #[cfg(test)]
