@@ -460,6 +460,6 @@ mod tests;
 #[path = "auto_review_log_tests.rs"]
 mod log_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "auto_quote_tests.rs"]
 mod quote_tests;

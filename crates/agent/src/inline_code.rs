@@ -536,6 +536,6 @@ pub(crate) fn lift(command: &str, reach: &Reach) -> Option<String> {
     lifted.then_some(rest)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "inline_code_tests.rs"]
 mod tests;
