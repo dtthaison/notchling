@@ -64,7 +64,7 @@ Checked against the tree on 2026-11-25. When you add, move or delete a file, upd
 | Area | Folders and files | Tests | Zone | Parts |
 | --- | --- | --- | --- | --- |
 | Phone bridge reads for agents | Rust: `crates/notchlingd/src/bridge/reads.rs` (the masked copy an agent gets of `bridge.status`, `bridge.devices` and `bridge.tunnel.status`), `commands/bridge.rs` (the `notchling bridge status`, `devices` and `tunnel` rows), `reads/cli.rs` (the command) | Rust: `bridge/reads_tests.rs`, `bridge/reads_ops_tests.rs`, `capabilities_ops_tests.rs`, `notchlingd/tests/bridge_reads_e2e.rs` | protected | E5 |
-| Phone bridge and pairing | Rust (E5a): `crates/bridge/src/` (router, hub, `live.rs` backend), `crates/engine/src/bridge/` (`model.rs`, `wire.rs`, `foreign.rs`) | Rust: `bridge/src/fixtures_tests.rs` (every fixture through the router and hub), `router_tests.rs`, `wire_tests.rs`, `hub_tests.rs`, `engine/src/bridge/foreign_tests.rs`, `bridge/src/live_tests.rs` | protected | E5, U6 |
+| Phone bridge and pairing | Rust (E5a): `crates/bridge/src/` (router, hub, `live.rs` backend), `crates/bridge/src/net/` (the LAN and tunnel servers, TLS identity, pairing, devices, Access), `crates/engine/src/bridge/` (`model.rs`, `wire.rs`, `foreign.rs`) | Rust: `bridge/src/fixtures_tests.rs` (every fixture through the router and hub), `router_tests.rs`, `wire_tests.rs`, `hub_tests.rs`, `engine/src/bridge/foreign_tests.rs`, `bridge/src/live_tests.rs` | protected | E5, U6 |
 
 ## Phone app (`apps/flutter/`)
 

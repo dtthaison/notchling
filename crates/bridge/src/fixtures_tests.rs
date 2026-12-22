@@ -4,9 +4,7 @@ use super::test_support::{
     inbox_item, is_ok, scripted_cluster, Plan, RecordingIo, Rig, ScriptedRelay, NOW_MS,
 };
 use super::wire::{self, BridgeFailure};
-use notchling_engine::inbox::{
-    ActionId, AlertAction, Kind, Outcome, OutcomeState, Place, State, Waiter,
-};
+use notchling_engine::inbox::*;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -717,12 +715,12 @@ fn inbox(run: &mut Run) {
     grant.title = "Claude Code asks to set up a bot".into();
     grant.detail = "Open the card on your Mac to read what it would do.".into();
     grant.actions = vec![
-        notchling_engine::inbox::Action {
+        Action {
             id: ActionId::Deny,
             label: "Deny".into(),
             primary: false,
         },
-        notchling_engine::inbox::Action {
+        Action {
             id: ActionId::Open,
             label: "Open on Mac".into(),
             primary: true,
