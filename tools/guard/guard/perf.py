@@ -14,7 +14,7 @@ NAMES = (
     "app_memory_day_mb",
     "idle_cpu_chat_percent",
     "daemon_memory_mb",
-    "chat_scroll_frame_ms",
+    "chat_scroll_frame_minstructions",
     "app_binary_mb",
     "daemon_binary_mb",
 )

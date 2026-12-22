@@ -8,7 +8,7 @@ use notchling_engine::transcript::tail::PARSED_BYTES;
 
 use super::bench_events::Injector;
 use super::bench_scroll::Scenario;
-use super::render::{cpu_ms, first_frame_ms, FRAMES};
+use super::render::{cpu_ms, cpu_work, first_frame_ms, FRAMES};
 use crate::chat::scroll_trace;
 use crate::chat::view::pane::{DETAILS_RENDERS, RENDERS, ROOT_RENDERS, ROWS, SIDEBAR_RENDERS};
 use crate::chat::view::{bench_point, scroll_probe, ChatView};
@@ -297,7 +297,7 @@ pub async fn bench(seconds: f64, mode: Mode, mut target: Target, cx: &mut AsyncA
         scroll_probe::enable(|| FRAMES.load(Ordering::Relaxed));
     }
     let (frames, before) = (FRAMES.load(Ordering::Relaxed), drawn());
-    let (cpu, at) = (cpu_ms(), Instant::now());
+    let (work, cpu, at) = (cpu_work(), cpu_ms(), Instant::now());
     let until = at + Duration::from_secs_f64(seconds);
     match mode.rate() {
         None => {
@@ -352,6 +352,11 @@ pub async fn bench(seconds: f64, mode: Mode, mut target: Target, cx: &mut AsyncA
     let [conversations, sidebars, details, roots, rows, parsed] =
         [0, 1, 2, 3, 4, 5].map(|i| after[i] - before[i]);
     let (cpu, wall) = (cpu_ms() - cpu, at.elapsed().as_secs_f64());
+    let done = cpu_work();
+    let mega = |to: u64, from: u64| {
+        let each = to.saturating_sub(from) as f64 / frames.max(1) as f64;
+        (each / 10_000.0).round() / 100.0
+    };
     println!(
         "bench: {frames} frames in {wall:.1} s ({conversations} drew the conversation, {sidebars} the sidebar, {details} the details), {cpu:.0} ms CPU ({:.2} ms/frame, {:.1} fps, {:.1}% of a core)",
         cpu / frames.max(1) as f64,
@@ -372,6 +377,8 @@ pub async fn bench(seconds: f64, mode: Mode, mut target: Target, cx: &mut AsyncA
         "frames": frames,
         "cpu_ms": cpu.round(),
         "ms_per_frame": (cpu / frames.max(1) as f64 * 100.0).round() / 100.0,
+        "mcycles_per_frame": mega(done.cycles, work.cycles),
+        "minstructions_per_frame": mega(done.instructions, work.instructions),
         "root": roots,
         "conversation": conversations,
         "sidebar": sidebars,
