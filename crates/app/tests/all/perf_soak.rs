@@ -61,6 +61,15 @@ struct Outcome {
     rss: Vec<f64>,
 }
 
+fn run_once_so_macos_has_checked_the_new_file() {
+    let ran = Command::new(env!("CARGO_BIN_EXE_notchling-app"))
+        .arg("--version")
+        .stdout(Stdio::null())
+        .status()
+        .expect("run notchling-app once");
+    assert!(ran.success(), "notchling-app --version: {ran}");
+}
+
 fn run(mode: &str, seconds: u64, root: &Root) -> Outcome {
     let out = root.0.join(format!("{mode}.png"));
     let child = Command::new(env!("CARGO_BIN_EXE_notchling-app"))
@@ -142,6 +151,7 @@ fn idle_and_soak_stay_within_budgets() {
     let out = PathBuf::from(
         std::env::var("NOTCHLING_PERF_OUT").expect("NOTCHLING_PERF_OUT names the results file"),
     );
+    run_once_so_macos_has_checked_the_new_file();
     let root = Root::new();
     let idle = run("idle", IDLE_SECONDS, &root);
     let soak = run("soak", SOAK_SECONDS, &root);

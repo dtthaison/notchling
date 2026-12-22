@@ -171,7 +171,7 @@ pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
     startup::mark("application");
     app.run(move |cx: &mut App| {
         startup::mark("launched");
-        crate::mac::app_icons::install(cx);
+        crate::mac::app_icons::install();
         startup::mark("app-icons");
         dock::apply(Policy::Accessory);
         dock::bind_keys(cx);
