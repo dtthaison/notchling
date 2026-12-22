@@ -139,7 +139,8 @@ const PYTHON_CODE: &[&str] = &[
     r"\bsys\s*\.\s*(modules|path\w*|meta_path|settrace|setprofile)\b",
     r"\b(rmtree|unlink|rmdir|removedirs|send2trash|symlink_to|hardlink_to|expanduser|expandvars|f?chdir|pardir)\b",
     r"\.\s*home\s*\(",
-    r"\b(os|path)\s*\.\s*sep\s*[+}.,]",
+    r"\.\s*sep\s*[+}.,]",
+    r"\bos\.path\s+import\b(\s*[(*]|[^\n;]*\b(split|sep)\b)",
     r"\b(getattr|setattr|delattr|globals|locals|vars|breakpoint|attrgetter|methodcaller)\b",
     r"(^|[^.\w])compile\s*\(",
     r"\bcoding[:=]",
@@ -498,7 +499,7 @@ fn climbs_from_here(code: &str) -> bool {
         r"\b(cwd|getcwdb?|absolute|resolve|abspath|realpath)\b",
     ) && found(
         &UP,
-        r"\b(parents?|dirname)\b|\bpath\s*\.\s*split\b|\bos\.path\s+import\b[^\n]*\bsplit\b|\b(?:get)?cwdb?\s*\(\s*\)\s*\.\s*r?split\b",
+        r"\b(parents?|dirname)\b|\bpath\s*\.\s*split\b|\b(?:get)?cwdb?\s*\(\s*\)\s*\.\s*r?split\b",
     )
 }
 
@@ -528,33 +529,33 @@ fn starts_like_a_path(text: &str) -> bool {
 }
 
 fn without_id_names(dir: &Path, code: &str) -> String {
+    static COLUMNS: OnceLock<Option<Regex>> = OnceLock::new();
     static NAMES: OnceLock<Option<Regex>> = OnceLock::new();
-    static JOINED: OnceLock<Option<Regex>> = OnceLock::new();
     const FILES: &[&str] = &["rsa", "dsa", "ecdsa", "ed25519", "xmss"];
-    let names = NAMES.get_or_init(|| Regex::new(r#"'(id_\w+)'|"(id_\w+)""#).ok());
-    let joined = JOINED.get_or_init(|| {
+    let columns = COLUMNS.get_or_init(|| {
         Regex::new(
-            r#"\bpath\s*\.\s*join\b|\bjoinpath\b|\bimport\b[^\n]*\bjoin\b|[/+]\s*['"]id_|['"]/['"]\s*\.\s*join\b"#,
+            r#"(?:^|[^*\s])\s*\[\s*(?:'\w+'|"\w+")(?:\s*,\s*(?:'\w+'|"\w+"))*\s*\]|\.\s*(?:get|groupby|sort_values|set_index)\(\s*(?:'\w+'|"\w+")|[{,]\s*(?:'\w+'|"\w+")\s*:"#,
         )
         .ok()
     });
-    let (Some(names), Some(joined)) = (names, joined) else {
+    let names = NAMES.get_or_init(|| Regex::new(r#"'(id_\w+)'|"(id_\w+)""#).ok());
+    let (Some(columns), Some(names)) = (columns, names) else {
         return code.to_string();
     };
-    if joined.is_match(code) {
-        return code.to_string();
-    }
-    names
+    let without = |found: &regex::Captures| {
+        let name = found.get(1).or_else(|| found.get(2));
+        let name = name.map_or("", |name| name.as_str());
+        let lower = name.to_lowercase();
+        let key = FILES.iter().any(|file| lower[3..].starts_with(file));
+        if key || dir.join(name).symlink_metadata().is_ok() {
+            found[0].to_string()
+        } else {
+            "'x'".to_string()
+        }
+    };
+    columns
         .replace_all(code, |found: &regex::Captures| {
-            let name = found.get(1).or_else(|| found.get(2));
-            let name = name.map_or("", |name| name.as_str());
-            let lower = name.to_lowercase();
-            let key = FILES.iter().any(|file| lower[3..].starts_with(file));
-            if key || dir.join(name).symlink_metadata().is_ok() {
-                found[0].to_string()
-            } else {
-                "'x'".to_string()
-            }
+            names.replace_all(&found[0], without).into_owned()
         })
         .into_owned()
 }
