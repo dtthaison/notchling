@@ -185,7 +185,7 @@ fn a_real_daemon_with_acting_off_lets_the_hook_pass_and_refuses_every_acting_op(
                 assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
                 assert_eq!(
                     e.message,
-                    "acting is off: the Swift app owns sessions until the maintainer turns this on"
+                    "acting is off: turn Sessions on in Settings > Permissions"
                 );
             }
             other => panic!("{op}: {other:?}"),

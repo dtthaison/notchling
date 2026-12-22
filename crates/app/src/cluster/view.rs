@@ -105,7 +105,7 @@ pub(crate) fn field_box(editor: &Entity<TextEditor>, focused: bool, a: Appearanc
 }
 
 fn this_mac() -> String {
-    notchling_engine::bridge::net::bridge::host_name()
+    notchling_engine::bridge::net::host_name()
         .map(|name| name.trim_end_matches(".local").to_owned())
         .unwrap_or_default()
 }

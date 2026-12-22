@@ -1,7 +1,7 @@
 use super::exclude::{excluded, excluded_dir, MAX_FILE};
 use super::repo_state::{movable, Movable, RepoFacts};
 use super::resume_set::{resume_set, ResumeSet};
-use crate::bridge::net::devices::FILE_NAME as DEVICES;
+use crate::bridge::DEVICES_FILE as DEVICES;
 use crate::cluster::id::{NodeId, Tool};
 use crate::cluster::main_sessions::MainSession;
 use crate::cluster::persist::{CLUSTER_DB, CLUSTER_DIR};

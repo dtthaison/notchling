@@ -65,7 +65,7 @@ use crate::vault_caller::SystemProcesses;
 use crate::vault_ops::VaultOps;
 use crate::versions_ops::VersionsOps;
 use notchling_cluster_net::{load_or_make, Pins, TcpTls, PORT};
-use notchling_engine::bridge::net::bridge::host_name;
+use notchling_engine::bridge::net::host_name;
 use notchling_engine::cluster::core::{SnapAsk, VERSIONS_GAP_MS};
 use notchling_engine::cluster::failover::Failover;
 use notchling_engine::cluster::login_files::LoginStore;

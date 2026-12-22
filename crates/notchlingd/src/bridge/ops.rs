@@ -4,10 +4,10 @@ use crate::bridge_cluster::PhoneCluster;
 use crate::every_session::EverySession;
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
-use notchling_engine::bridge::events_audit::EventsAudit;
-use notchling_engine::bridge::live::LiveBackend;
-use notchling_engine::bridge::net::devices::Replica;
-use notchling_engine::bridge::net::{fetch, files, Bridge, BridgeConfig};
+use notchling_bridge::events_audit::EventsAudit;
+use notchling_bridge::live::LiveBackend;
+use notchling_bridge::net::devices::Replica;
+use notchling_bridge::net::{fetch, files, Bridge, BridgeConfig};
 use notchling_events::kinds::choices::SwitchName;
 use notchling_events::kinds::security::SwitchChanged;
 use notchling_events::spec::Outcome;
@@ -213,6 +213,11 @@ impl BridgeOps {
                 }
                 self.room
                     .publish(topics::BRIDGE, topics::BRIDGE_CHANGED, &status);
+                self.room.publish(
+                    topics::SETTINGS,
+                    topics::SWITCH_CHANGED,
+                    &crate::switches::changed("bridge", on, args),
+                );
                 Ok(status)
             }
             ops::BRIDGE_PAIR_BEGIN => self.bridge.pair_begin().map_err(ApiError::bad_request),

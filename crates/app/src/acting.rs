@@ -4,8 +4,10 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 use std::io;
 
-pub const OFF_MESSAGE: &str =
-    "acting is off: the Swift app owns sessions until the maintainer turns this on";
+pub fn off_message() -> &'static str {
+    t::chat::acting_off()
+}
+
 pub const DETACHED_MESSAGE: &str = "Notchling's daemon isn't attached, so nothing can be sent";
 
 pub mod ops {
@@ -78,7 +80,7 @@ impl Acting {
     pub fn message(self) -> Option<&'static str> {
         match self {
             Acting::On => None,
-            Acting::Off => Some(OFF_MESSAGE),
+            Acting::Off => Some(off_message()),
             Acting::Detached => Some(DETACHED_MESSAGE),
         }
     }
@@ -519,6 +521,7 @@ impl Request {
 
 #[cfg(test)]
 mod tests {
+    const DAEMON_OFF: &str = "acting is off: turn Sessions on in Settings > Permissions";
     use super::*;
     use notchling_local_api::ApiError;
     use std::io;
@@ -607,7 +610,7 @@ mod tests {
         );
         let off = Acting::Off.control();
         assert!(!off.enabled);
-        assert_eq!(off.tooltip, Some(OFF_MESSAGE));
+        assert_eq!(off.tooltip, Some(off_message()));
         let detached = Acting::Detached.control();
         assert!(!detached.enabled);
         assert_eq!(detached.tooltip, Some(DETACHED_MESSAGE));
@@ -632,7 +635,7 @@ mod tests {
 
     #[test]
     fn the_off_refusal_turns_acting_off() {
-        let off = ClientError::Api(ApiError::new(ErrorCode::Forbidden, OFF_MESSAGE));
+        let off = ClientError::Api(ApiError::new(ErrorCode::Forbidden, DAEMON_OFF));
         assert_eq!(after_error(&off), Some(Acting::Off));
         let tier = ClientError::Api(ApiError::new(ErrorCode::Forbidden, "app tier only"));
         assert_eq!(after_error(&tier), None);
@@ -658,7 +661,14 @@ mod tests {
     fn untrusted_is_read_from_the_refusal() {
         assert!(is_untrusted("Workspace not trusted: /w/new"));
         assert!(!is_untrusted("acting is off"));
-        assert!(is_off(&format!("forbidden: {OFF_MESSAGE}")));
+        assert!(is_off(&format!("forbidden: {DAEMON_OFF}")));
+        for said in [off_message(), notchling_bridge::live::ACTING_OFF] {
+            assert!(
+                said.contains("Turn Sessions on in Settings > Permissions"),
+                "{said}"
+            );
+            assert!(!said.contains("Swift") && !said.contains("older"), "{said}");
+        }
     }
 
     #[test]

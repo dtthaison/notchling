@@ -160,7 +160,7 @@ impl Layout {
 
     pub fn remote_log_path(&self) -> PathBuf {
         self.bridge_dir()
-            .join(notchling_engine::bridge::net::audit::FILE_NAME)
+            .join(notchling_bridge::net::audit::FILE_NAME)
     }
 
     pub fn key_store(&self) -> Arc<dyn KeyStore> {

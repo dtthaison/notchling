@@ -88,10 +88,27 @@ pub fn ensure_daemon(binary: &Path, socket: &Path) -> Result<Started, ClientErro
     ensure_daemon_with(binary, socket, &SpawnOptions::default())
 }
 
+pub fn ensure_daemon_after(
+    binary: &Path,
+    socket: &Path,
+    replaced: u32,
+) -> Result<Started, ClientError> {
+    start(binary, socket, &SpawnOptions::default(), Some(replaced))
+}
+
 pub fn ensure_daemon_with(
     binary: &Path,
     socket: &Path,
     options: &SpawnOptions,
+) -> Result<Started, ClientError> {
+    start(binary, socket, options, None)
+}
+
+fn start(
+    binary: &Path,
+    socket: &Path,
+    options: &SpawnOptions,
+    replaced: Option<u32>,
 ) -> Result<Started, ClientError> {
     match connect_raw(socket) {
         Ok(_) => return Ok(Started::Running),
@@ -104,6 +121,9 @@ pub fn ensure_daemon_with(
         options,
         std::env::vars_os().map(|(name, _)| name),
     )?;
+    if let Some(pid) = replaced {
+        command.env(REPLACED_ENV, pid.to_string());
+    }
     if let Some(parent) = socket.parent().filter(|p| !p.as_os_str().is_empty()) {
         if !parent.exists() {
             notchling_platform::files::ensure_private_dir(parent)
@@ -144,6 +164,7 @@ fn reap(mut child: Child) {
 }
 
 const KNOB_PREFIX: &str = "NOTCHLING_";
+pub const REPLACED_ENV: &str = "NOTCHLING_REPLACED_PID";
 
 fn daemon_command(
     binary: &Path,

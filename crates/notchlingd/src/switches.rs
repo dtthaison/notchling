@@ -7,6 +7,7 @@ use notchling_events::spec::Outcome;
 use notchling_events::{scope, Event};
 use notchling_local_api::{ops, topics, ApiError, Caller, OpSpec};
 use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -33,6 +34,14 @@ pub const MACHINES_OFF: &str =
 pub const BOTS_OFF: &str =
     "bots are off: no maintainer bot runs or opens a pull request until the maintainer turns this on";
 
+pub fn changed(name: &str, on: bool, args: &Value) -> Value {
+    let mut data = json!({"switch": name, "on": on});
+    if args.get("restored").and_then(Value::as_bool) == Some(true) {
+        data["restored"] = json!(true);
+    }
+    data
+}
+
 pub fn cause_of(args: &Value) -> SwitchCause {
     if args.get("restored").and_then(Value::as_bool) == Some(true) {
         SwitchCause::RestoredAtLaunch
@@ -42,6 +51,30 @@ pub fn cause_of(args: &Value) -> SwitchCause {
         SwitchCause::AgentRequest
     } else {
         SwitchCause::User
+    }
+}
+
+#[derive(Default)]
+pub struct TurnedOff(Mutex<BTreeSet<String>>);
+
+impl TurnedOff {
+    pub fn note(&self, event: &str, data: &Value) {
+        let name = data.get("switch").and_then(Value::as_str);
+        let on = data.get("on").and_then(Value::as_bool);
+        let (topics::SWITCH_CHANGED, Some(name), Some(on)) = (event, name, on) else {
+            return;
+        };
+        let mut off = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if on {
+            off.remove(name);
+        } else {
+            off.insert(name.to_owned());
+        }
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        let off = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        off.iter().cloned().collect()
     }
 }
 
@@ -239,8 +272,11 @@ impl SwitchOps {
             scope::mark_recorded();
         }
         let data = json!({"switch": flag.name(), "on": on});
-        self.room
-            .publish(topics::SETTINGS, topics::SWITCH_CHANGED, &data);
+        self.room.publish(
+            topics::SETTINGS,
+            topics::SWITCH_CHANGED,
+            &changed(flag.name(), on, args),
+        );
         Ok(data)
     }
 }
@@ -257,7 +293,14 @@ impl OpGroup for SwitchOps {
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::SETTINGS_SET_SWITCH => self.set(caller, args),
-            _ => Ok(self.switches.to_json()),
+            _ => {
+                let mut all = self.switches.to_json();
+                let off = self.room.turned_off();
+                if !off.is_empty() {
+                    all["turnedOff"] = json!(off);
+                }
+                Ok(all)
+            }
         }
     }
 
@@ -394,6 +437,51 @@ mod tests {
         assert_eq!(text("switch").as_deref(), Some("accounts"));
         assert_eq!(text("on").as_deref(), Some("true"));
         assert_eq!(text("cause").as_deref(), Some("user"));
+    }
+
+    #[test]
+    fn a_restore_says_so_to_the_app_and_a_choice_does_not() {
+        let room = Arc::new(FakeRoom::default());
+        let ops = SwitchOps::new(Arc::new(Switches::off()), room.clone());
+        for args in [
+            json!({"switch": "vault", "on": true, "restored": true}),
+            json!({"switch": "vault", "on": false, "agentOff": true}),
+        ] {
+            ops.call(&app(), ops::SETTINGS_SET_SWITCH, &args).unwrap();
+        }
+        assert_eq!(
+            room.named("settings.switch"),
+            vec![
+                json!({"switch": "vault", "on": true, "restored": true}),
+                json!({"switch": "vault", "on": false})
+            ]
+        );
+    }
+
+    #[test]
+    fn the_switches_turned_off_since_the_start_are_named() {
+        let room = Arc::new(crate::daemon::LateRoom::default());
+        let ops = SwitchOps::new(Arc::new(Switches::off()), room.clone());
+        let read = || {
+            ops.call(&app(), ops::SETTINGS_SWITCHES, &json!({}))
+                .unwrap()
+        };
+        assert_eq!(read().get("turnedOff"), None, "off since the start is not");
+        for (name, on) in [("vault", true), ("vault", false), ("bots", false)] {
+            let args = json!({"switch": name, "on": on});
+            ops.call(&app(), ops::SETTINGS_SET_SWITCH, &args).unwrap();
+        }
+        for name in ["acting", "bridge"] {
+            let off = changed(name, false, &json!({}));
+            room.publish(topics::SETTINGS, topics::SWITCH_CHANGED, &off);
+        }
+        assert_eq!(
+            read()["turnedOff"],
+            json!(["acting", "bots", "bridge", "vault"])
+        );
+        let args = json!({"switch": "vault", "on": true});
+        ops.call(&app(), ops::SETTINGS_SET_SWITCH, &args).unwrap();
+        assert_eq!(read()["turnedOff"], json!(["acting", "bots", "bridge"]));
     }
 
     #[test]

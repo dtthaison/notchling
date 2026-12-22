@@ -801,7 +801,7 @@ fn a_closed_wiring_still_answers_the_way_it_did_until_it_is_released() {
 #[test]
 fn a_second_release_returns_at_once_while_a_flush_still_hangs() {
     use crate::cluster_relay_testkit::{go, message, rig, M1, M5};
-    use notchling_engine::bridge::relay::Relay;
+    use notchling_bridge::relay::Relay;
     let (_root, _layout, w) = wired("release-once");
     let rig = rig(M1, M5, false);
     message(&rig, "1", &format!("{M5}/job-7"), "one");

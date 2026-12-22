@@ -1,7 +1,7 @@
 use crate::snap_files_tests::{count, make_db, put};
 use crate::snap_restore::DbHooks;
 use crate::snap_restore_testkit::{World, CODEX, S1};
-use notchling_engine::bridge::net::devices::{decode, encode, read_devices, PairedDevice};
+use notchling_bridge::net::devices::{decode, encode, read_devices, PairedDevice};
 use notchling_engine::cluster::snapshot::SessionEntry;
 use notchling_engine::cluster::Tool;
 use rusqlite::Connection;

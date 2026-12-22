@@ -299,7 +299,7 @@ mod tests {
         let mut s = sheet();
         assert_eq!(
             s.run_control(Acting::Off, true).tooltip,
-            Some(crate::acting::OFF_MESSAGE)
+            Some(crate::acting::off_message())
         );
         assert_eq!(s.run_control(Acting::On, false).tooltip, Some(NO_STORE));
         assert!(s.run_control(Acting::On, true).enabled);

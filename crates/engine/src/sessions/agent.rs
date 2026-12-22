@@ -102,8 +102,8 @@ impl Agent {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn sample(target: AgentTarget, transcript: Option<&str>) -> Agent {
+#[cfg(any(test, feature = "testkit"))]
+pub fn sample(target: AgentTarget, transcript: Option<&str>) -> Agent {
     Agent {
         id: "x".into(),
         name: "n".into(),

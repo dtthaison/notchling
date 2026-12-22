@@ -4,7 +4,7 @@ use crate::acting_ops::NoTerminal;
 use crate::acting_ops_tests::{row, FakeRoom};
 use crate::bridge_backend::{Approvals, DaemonActing};
 use crate::inbox_ops::InboxOps;
-use notchling_engine::bridge::live::Acting as _;
+use notchling_bridge::live::Acting as _;
 use notchling_engine::bridge::model::{Control, Session, SessionState};
 use notchling_engine::sessions::Roots;
 use std::net::TcpStream;
@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
-const DEVICES: &str = include_str!("../../../engine/src/bridge/net/testdata/devices.swift.json");
+const DEVICES: &str = include_str!("../../../bridge/src/net/testdata/devices.swift.json");
 
 struct Scratch(PathBuf);
 
@@ -202,6 +202,10 @@ fn on_listens_on_both_ports_pairs_and_off_closes_them() {
     assert!(lan != 0 && tunnel != 0 && lan != tunnel);
     assert_eq!(status["fingerprint"].as_str().map(str::len), Some(64));
     assert_eq!(room.named(topics::BRIDGE_CHANGED).len(), 1);
+    assert_eq!(
+        room.named(topics::SWITCH_CHANGED),
+        vec![json!({"switch": "bridge", "on": true})]
+    );
     assert_eq!(ops.open_listeners(), 2);
     assert!(listening(lan) && listening(tunnel));
     let pairing = ops.call(ops::BRIDGE_PAIR_BEGIN, &json!({})).unwrap();

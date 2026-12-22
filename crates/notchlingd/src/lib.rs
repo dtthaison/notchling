@@ -352,11 +352,11 @@ fn run_daemon(socket: Option<&Path>) -> i32 {
         return 1;
     };
     signals::install();
-    match daemon::run(
-        layout,
-        crate::disk::daemon_options(),
-        &signals::stop_requested,
-    ) {
+    let options = daemon::DaemonOptions {
+        replaced: daemon::replaced_pid(std::env::var_os(notchling_local_api::REPLACED_ENV)),
+        ..crate::disk::daemon_options()
+    };
+    match daemon::run(layout, options, &signals::stop_requested) {
         Ok(()) => 0,
         Err(e @ daemon::DaemonError::AlreadyRunning(_)) => {
             eprintln!("notchling: {e}");

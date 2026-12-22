@@ -30,6 +30,7 @@ libc.workspace = true
 # GPUI and AppKit are macOS only for now (LINT-GPUI-MACOS-ONLY); elsewhere `main` says so and exits 0.
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui = { version = "=0.2.2", features = ["runtime_shaders"] }
+security-framework = "3.7.0"
 objc2.workspace = true
 # The block a window-close notification calls (a page window telling its owner it was closed); the
 # version objc2-foundation already locks, so no second copy.
@@ -54,6 +55,7 @@ gpui = { version = "=0.2.2", features = ["runtime_shaders", "test-support"] }
 
 # The phone panel's readers are tested on the engine bridge's real replies, over a test certificate.
 [dev-dependencies]
+notchling-bridge = { path = "../bridge" }
 notchling-engine = { path = "../engine", features = ["test-words"] }
 rcgen.workspace = true
 p12.workspace = true

@@ -1,4 +1,5 @@
 use super::*;
+use crate::testutil::Noted;
 
 fn event(name: &str, data: Value) -> Event {
     Event {
@@ -137,23 +138,9 @@ fn a_feed_with_no_daemon_shows_its_fixed_switches_and_cannot_choose() {
     assert!(!feed.is_live() && !feed.following());
     assert!(feed.switches().is_on(Switch::Vault));
     assert!(feed.approvals().is_empty() && feed.requests().is_empty());
-    assert!(!feed.chosen(Switch::Vault));
     assert!(feed.choose(Switch::Vault, true).is_err());
     let none = SwitchFeed::none();
     assert_eq!(none.switches(), Switches::detached());
-}
-
-#[test]
-fn the_choice_is_kept_in_the_apps_own_settings() {
-    let scratch = crate::testutil::Scratch::new("switch-choice");
-    let file = scratch.path().join("settings.json");
-    let choice = SettingsChoice { file: file.clone() };
-    assert!(!choice.get(Switch::Vault));
-    choice.set(Switch::Vault, true).unwrap();
-    assert!(SettingsChoice { file: file.clone() }.get(Switch::Vault));
-    assert!(!choice.get(Switch::Accounts));
-    let kept = notchling_engine::settings::Settings::open(&file).unwrap();
-    assert_eq!(kept.raw("vaultOn"), Some(&json!(true)));
 }
 
 #[test]
@@ -241,7 +228,6 @@ fn a_settings_change_queues_its_key_once_until_it_is_taken() {
     let feed = SwitchFeed {
         shared: Arc::new(s),
         transport: None,
-        choice: Arc::new(NoChoice),
     };
     for (key, value) in [
         ("chatHistory", json!("8mb")),
@@ -316,4 +302,49 @@ fn the_public_calls_allow_dismiss_and_resolve_a_form() {
     assert!(feed.requests().is_empty(), "asking again needs a new yes");
     feed.shared.lost();
     assert!(feed.shared.state().allowed.is_empty());
+}
+
+fn shared_over(restart: Arc<RestartNotice>) -> Shared {
+    Shared {
+        restart,
+        ..shared()
+    }
+}
+
+#[test]
+fn a_switch_changed_by_any_path_is_saved_and_a_restore_is_not() {
+    let kept = Noted::with(&[Area::Acting]);
+    let notice = kept.notice();
+    let s = shared_over(notice.clone());
+    for data in [
+        json!({"switch": "vault", "on": true}),
+        json!({"switch": "acting", "on": false}),
+        json!({"switch": "bridge", "on": true}),
+        json!({"switch": "accounts", "on": true, "restored": true}),
+        json!({"switch": "cluster", "on": true}),
+        json!({"switch": "bots"}),
+    ] {
+        s.apply(&event(topics::SWITCH_CHANGED, data));
+    }
+    assert!(notice.flush(Duration::from_secs(10)));
+    assert_eq!(kept.on(), [Area::Bridge, Area::Vault]);
+}
+
+#[test]
+fn an_off_from_elsewhere_is_not_turned_back_on() {
+    let s = shared();
+    s.restart.hears(&[]);
+    for area in [Area::Acting, Area::Bridge] {
+        s.restart.observe(area, Said::On);
+    }
+    for name in ["acting", "bridge"] {
+        let off = json!({"switch": name, "on": false});
+        s.apply(&event(topics::SWITCH_CHANGED, off));
+    }
+    for said in [Said::On, Said::Off] {
+        for area in [Area::Acting, Area::Bridge] {
+            s.restart.observe(area, said);
+        }
+    }
+    assert_eq!(s.restart.state().due(), [], "an old answer changes nothing");
 }

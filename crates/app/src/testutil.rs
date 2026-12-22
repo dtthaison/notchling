@@ -52,3 +52,52 @@ impl Drop for Scratch {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+#[derive(Clone, Default)]
+pub struct Noted(
+    pub std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<crate::switches::restart::Area>>>,
+);
+
+impl Noted {
+    pub fn with(areas: &[crate::switches::restart::Area]) -> Noted {
+        Noted(std::sync::Arc::new(std::sync::Mutex::new(
+            areas.iter().copied().collect(),
+        )))
+    }
+
+    pub fn on(&self) -> Vec<crate::switches::restart::Area> {
+        self.0.lock().unwrap().iter().copied().collect()
+    }
+
+    pub fn notice(&self) -> std::sync::Arc<crate::switches::restart::RestartNotice> {
+        let notice = crate::switches::restart::RestartNotice::keeping(Box::new(self.clone()));
+        assert!(notice.flush(std::time::Duration::from_secs(10)));
+        notice
+    }
+}
+
+impl crate::remembered::SwitchStore for Noted {
+    fn load(&mut self) -> crate::remembered::Loaded {
+        crate::remembered::Loaded {
+            on: self.0.lock().unwrap().clone(),
+            ask: None,
+        }
+    }
+
+    fn set(&mut self, area: crate::switches::restart::Area, on: bool) {
+        let mut held = self.0.lock().unwrap();
+        if on {
+            held.insert(area);
+        } else {
+            held.remove(&area);
+        }
+    }
+
+    fn answered(&mut self, on: &[crate::switches::restart::Area]) {
+        self.0.lock().unwrap().extend(on);
+    }
+
+    fn memory(&self) -> crate::remembered::Memory {
+        crate::remembered::Memory::Kept
+    }
+}

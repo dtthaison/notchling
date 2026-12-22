@@ -11,8 +11,8 @@ from schema_validate import validate
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_FILE = ROOT / "protocol/agentconsole.v1.schema.json"
 FIXTURES = ROOT / "protocol/fixtures"
-RUST_ROUTER = ROOT / "crates/engine/src/bridge/router.rs"
-RUST_HUB = ROOT / "crates/engine/src/bridge/hub.rs"
+RUST_ROUTER = ROOT / "crates/bridge/src/router.rs"
+RUST_HUB = ROOT / "crates/bridge/src/hub.rs"
 
 SCHEMA = json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))
 DEFS = SCHEMA["$defs"]
