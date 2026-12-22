@@ -81,9 +81,11 @@ const VISION: &[&str] = &[
     "qwen3-vl",
     "qwen3.5",
     "qwen3.6",
+    "qwen4",
     "llava",
     "gemini-2",
     "gemini-3",
+    "gemini-4",
 ];
 
 fn model_name(id: &str) -> String {

@@ -407,6 +407,54 @@ fn a_waiting_probe_lets_go_of_its_owner_when_the_owner_is_dropped() {
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 
+struct Slow {
+    asked: Mutex<std::sync::mpsc::Sender<()>>,
+    answer: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl StatusRunner for Slow {
+    fn run(&self, _argv: &[String], _timeout: Duration) -> Option<(i32, String)> {
+        lock(&self.asked).send(()).unwrap();
+        let _ = lock(&self.answer).recv_timeout(Duration::from_secs(20));
+        Some((1, "Not logged in".to_string()))
+    }
+}
+
+#[test]
+fn a_slow_status_command_holds_nothing_of_the_daemon() {
+    let r = rig(&[ON], false, no_files());
+    let (asked, asks) = std::sync::mpsc::channel();
+    let (answers, answer) = std::sync::mpsc::channel();
+    let slow = Slow {
+        asked: Mutex::new(asked),
+        answer: Mutex::new(answer),
+    };
+    let probe = LoginProbe::new(
+        (r.installed.clone(), Arc::new(slow), no_files()),
+        (r.notes.clone(), Arc::new(|| 1_000)),
+        ("w1".to_string(), "linux".to_string()),
+    );
+    let weak = Arc::downgrade(&probe);
+    let running = std::thread::spawn(move || {
+        LoginProbe::wait_then_refresh(weak, Duration::from_secs(5), Duration::from_millis(5));
+    });
+    asks.recv_timeout(Duration::from_secs(10)).unwrap();
+    let held = (
+        Arc::downgrade(&probe),
+        Arc::downgrade(&r.installed),
+        Arc::downgrade(&r.notes),
+    );
+    drop((probe, r));
+    let held = [
+        held.0.strong_count(),
+        held.1.strong_count(),
+        held.2.strong_count(),
+    ];
+    let _ = answers.send(());
+    running.join().unwrap();
+    assert_eq!(held, [0, 0, 0]);
+}
+
 #[test]
 fn a_changed_install_is_probed_again_before_ten_minutes() {
     let r = rig(&[ON, OFF], false, no_files());

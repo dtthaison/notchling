@@ -370,6 +370,157 @@ fn prompt_files_are_bounded_and_refuse_secrets_aliases_and_outside_paths() {
     assert!(!text.contains("SSH DATA"));
 }
 
+fn drop_picture(rig: &Rig, folder: &str, name: &str) -> String {
+    let dir = rig.home.path().join("drops").join(folder);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(name), base64_decode(PNG64).unwrap()).unwrap();
+    dir.join(name).display().to_string()
+}
+
+fn sent(rig: &Rig, model: &str, prompt: &str) -> Value {
+    let before = rig.posts().len();
+    rig.http.push(Ok(text_answer("ok")));
+    rig.prompt(model, &["-p", prompt, "--tools", "off", "--json"]);
+    rig.posts()[before]["messages"][1]["content"].clone()
+}
+
+#[test]
+fn a_picture_attached_in_chat_reaches_the_model_as_a_picture() {
+    let rig = Rig::new();
+    let shot = drop_picture(
+        &rig,
+        "1782139267000",
+        "Screenshot 2026-12-22 at 9.41.07\u{202f}PM.png",
+    );
+    let outside = tempfile::tempdir().unwrap();
+    let photo = outside.path().join("photo.png");
+    fs::write(&photo, base64_decode(PNG64).unwrap()).unwrap();
+    let url = json!({"url": format!("data:image/png;base64,{PNG64}")});
+    for model in ["qwen4-35b-a3b", "Qwen/Qwen4-35B-A3B", "gemini-4-carbon"] {
+        let content = sent(&rig, model, &format!("what's wrong here?\n\n'{shot}'"));
+        assert_eq!(content[1]["image_url"], url, "{model}");
+        let text = content[0]["text"].as_str().unwrap();
+        assert!(text.contains("Screenshot 2026-12-22 at 9.41.07 PM.png is attached"));
+    }
+    let both = format!("'{shot}' {}", photo.display());
+    let content = sent(&rig, "qwen4-35b-a3b", &both);
+    assert_eq!(content.as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn a_model_without_pictures_is_told_to_say_so() {
+    let rig = Rig::new();
+    let shot = drop_picture(&rig, "1782139267000", "shot.png");
+    let content = sent(&rig, "local", &format!("look\n\n{shot}"));
+    let text = content.as_str().unwrap();
+    assert!(text.contains("This model can't see images."), "{text}");
+    assert!(text.contains("Tell the user"), "{text}");
+}
+
+#[test]
+fn only_the_pictures_attached_to_the_message_leave_the_data_folder() {
+    let rig = Rig::new();
+    drop_picture(&rig, "1782139267000", "other-session.png");
+    let picture = base64_decode(PNG64).unwrap();
+    fs::write(rig.home.path().join("private.png"), &picture).unwrap();
+    fs::create_dir_all(rig.home.path().join("drops/notes")).unwrap();
+    fs::write(rig.home.path().join("drops/notes/a.png"), &picture).unwrap();
+    fs::create_dir_all(rig.home.path().join("drops/17/deeper")).unwrap();
+    fs::write(rig.home.path().join("drops/17/deeper/a.png"), &picture).unwrap();
+    std::os::unix::fs::symlink(
+        rig.home.path().join("private.png"),
+        rig.home.path().join("drops/17/link.png"),
+    )
+    .unwrap();
+    for path in [
+        "private.png",
+        "drops/notes/a.png",
+        "drops/17/deeper/a.png",
+        "drops/17/link.png",
+        "drops/17/../../private.png",
+    ] {
+        let full = rig.home.path().join(path).display().to_string();
+        let content = sent(&rig, "qwen4-35b-a3b", &format!("look\n\n{full}"));
+        let text = content.as_str().unwrap_or_else(|| panic!("{path}"));
+        assert!(text.contains("is denied."), "{path}: {text}");
+    }
+    let content = sent(&rig, "qwen4-35b-a3b", "look at my last screenshot");
+    assert!(content.is_string());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn another_spelling_of_the_data_folder_is_still_the_data_folder() {
+    let rig = Rig::new();
+    let picture = base64_decode(PNG64).unwrap();
+    fs::write(rig.home.path().join("private.png"), picture).unwrap();
+    let real = rig.home.path().canonicalize().unwrap();
+    let other = format!("/System/Volumes/Data{}/private.png", real.display());
+    assert!(Path::new(&other).is_file());
+    let content = sent(&rig, "qwen4-35b-a3b", &other);
+    let text = content.as_str().unwrap();
+    assert!(text.contains("is denied."), "{text}");
+}
+
+#[test]
+fn queued_messages_joined_into_one_keep_their_pictures() {
+    let rig = Rig::new();
+    let first = drop_picture(&rig, "1782139267000", "it's one.png").replace('\'', "'\\''");
+    let second = drop_picture(&rig, "1782139268000", "two.png");
+    let prompt = format!("look\n\n'{first}'\n\nand this\n\n{second}\n\nthanks");
+    let content = sent(&rig, "qwen4-35b-a3b", &prompt);
+    assert_eq!(content.as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn a_sentence_that_names_a_picture_attaches_nothing() {
+    let rig = Rig::new();
+    let shot = drop_picture(&rig, "1782139267000", "shot.png");
+    let prompt = format!("{shot} returns 404, why?");
+    let content = sent(&rig, "qwen4-35b-a3b", &prompt);
+    assert_eq!(content.as_str().unwrap().matches("shot.png").count(), 1);
+}
+
+#[test]
+fn a_ninth_picture_a_large_one_and_a_denied_one_are_reported() {
+    let rig = Rig::new();
+    let all: Vec<String> = (0..9)
+        .map(|n| drop_picture(&rig, &format!("178213926700{n}"), "shot.png"))
+        .collect();
+    let content = sent(&rig, "qwen4-35b-a3b", &all.join(" "));
+    assert_eq!(content.as_array().unwrap().len(), 9);
+    let text = content[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("Only the first 8 attached pictures"),
+        "{text}"
+    );
+    let large = rig.home.path().join("drops/1/large.png");
+    fs::create_dir_all(large.parent().unwrap()).unwrap();
+    fs::write(&large, vec![0u8; 5 * 1024 * 1024 + 1]).unwrap();
+    let content = sent(&rig, "qwen4-35b-a3b", &large.display().to_string());
+    let text = content.as_str().unwrap();
+    assert!(
+        text.contains("The picture is larger than 5 MiB. Tell the user."),
+        "{text}"
+    );
+    let outside = tempfile::tempdir().unwrap();
+    let photo = outside.path().canonicalize().unwrap().join("photo.png");
+    fs::write(&photo, base64_decode(PNG64).unwrap()).unwrap();
+    rig.http.push(Ok(text_answer("ok")));
+    let before = rig.posts().len();
+    let deny = format!("Read(/{})", photo.display());
+    let path = photo.display().to_string();
+    rig.prompt(
+        "qwen4-35b-a3b",
+        &["-p", &path, "--deny", &deny, "--tools", "off", "--json"],
+    );
+    let content = rig.posts()[before]["messages"][1]["content"].clone();
+    assert!(
+        content.as_str().unwrap().contains("is denied."),
+        "{content}"
+    );
+}
+
 #[test]
 fn prompt_images_use_the_override_and_resume_from_a_verified_snapshot() {
     let rig = Rig::new();

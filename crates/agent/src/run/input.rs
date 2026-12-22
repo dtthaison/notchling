@@ -86,7 +86,9 @@ impl<'a> Session<'a> {
             &self.input.private,
             self.attachment_dir().as_deref(),
             self.input.images,
-            &self.masker,
+            (&self.masker, &|path| {
+                self.permissions.denies_read(path, &self.masker)
+            }),
         )
     }
 
