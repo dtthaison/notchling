@@ -19,7 +19,6 @@ pub mod rich_clip;
 pub mod settings_live;
 pub mod shell;
 pub mod sound;
-pub mod startup;
 pub mod tray;
 mod tray_draw;
 mod tray_view;
