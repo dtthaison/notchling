@@ -2,22 +2,20 @@ use crate::cluster_fence::{clear_moved, fence_keys, mark_moved_in};
 use crate::cluster_node::ClusterNode;
 use crate::cluster_sessions::LocalRows;
 use crate::inbox_ops::InboxOps;
-use notchling_engine::cluster::core::Takeover;
-use notchling_engine::cluster::main_sessions::MainSession;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::move_home::{
+use notchling_cluster::core::Takeover;
+use notchling_cluster::main_sessions::MainSession;
+use notchling_cluster::members::Term;
+use notchling_cluster::move_home::{
     left_behind, moving_text, resume_call_ms, unfenced_notice, FinalSet, MoveFacts, StopResult,
     SwitchResult, ToFacts,
 };
-use notchling_engine::cluster::move_home::{
-    MOVE_FREEZE, MOVE_RESUME, MOVE_STOP, MOVE_SWITCH, MOVE_UNDO,
-};
-use notchling_engine::cluster::persist;
-use notchling_engine::cluster::snapshot::{Manifest, Movable};
-use notchling_engine::cluster::state::Command;
-use notchling_engine::cluster::versions::{compat, Compat, Purpose, Versions};
-use notchling_engine::cluster::wire::{Origin, OriginTier, WireError};
-use notchling_engine::cluster::{LocalCmd, NodeId, Tool};
+use notchling_cluster::move_home::{MOVE_FREEZE, MOVE_RESUME, MOVE_STOP, MOVE_SWITCH, MOVE_UNDO};
+use notchling_cluster::persist;
+use notchling_cluster::snapshot::{Manifest, Movable};
+use notchling_cluster::state::Command;
+use notchling_cluster::versions::{compat, Compat, Purpose, Versions};
+use notchling_cluster::wire::{Origin, OriginTier, WireError};
+use notchling_cluster::{LocalCmd, NodeId, Tool};
 use notchling_engine::control::session::{conversation_of, resume_plan_step};
 use notchling_engine::control::{execute, Outcome as PlanOutcome, Plan, Step};
 use notchling_engine::delegate::agy_trust::claude_trusts;

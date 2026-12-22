@@ -93,10 +93,12 @@ fn status(
         };
         (sentence(&state.text()), ink)
     } else if let Some(error) = &view.tools.error {
-        (
-            sentence(&error_text(error, view.prompt.is_shown())),
-            Ink::Needs,
-        )
+        let mut said = sentence(&error_text(error, view.prompt.is_shown()));
+        if marked_here(view) {
+            said.push(' ');
+            said.push_str(&sentence(t::chat::reply_held()));
+        }
+        (said, Ink::Needs)
     } else if let Some(note) = view
         .tools
         .agy_note
@@ -109,7 +111,9 @@ fn status(
         (note, Ink::TextMuted)
     } else if let Some(note) = view.offline_note() {
         (note, Ink::TextMuted)
-    } else if view.tools.sending {
+    } else if marked_here(view) {
+        (sentence(t::chat::reply_held()), Ink::TextMuted)
+    } else if view.sending_here() && control.enabled {
         return None;
     } else if view.shown_suggestion(control.enabled).is_some() {
         (sentence(t::chat::suggestion_hint()), Ink::TextFaint)
@@ -129,6 +133,12 @@ fn status(
             .elide()
             .part_at("Composer Hint", Corner::Trailing, a, cx),
     )
+}
+
+fn marked_here(view: &ChatView) -> bool {
+    view.selected
+        .as_deref()
+        .is_some_and(|row| view.tools.gate.marked(row))
 }
 
 fn editing_row(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
@@ -419,7 +429,7 @@ impl ChatView {
         .detach();
     }
 
-    fn pick_add(&mut self, add: Add, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_add(&mut self, add: Add, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.add_menu = false;
         if !add_allowed(add, self.editing_here()) || (add != Add::Slash && self.attach_refused()) {
             cx.notify();
@@ -428,12 +438,14 @@ impl ChatView {
         match add {
             Add::Files => self.pick_paths(false, window, cx),
             Add::Folder => self.pick_paths(true, window, cx),
-            Add::Slash => self.tools.editor.update(cx, |editor, cx| {
-                let text = with_slash(editor.text());
-                editor.set_text(&text, cx);
-                editor.select(1, 1, cx);
-                editor.focus(window);
-            }),
+            Add::Slash => {
+                let text = with_slash(self.tools.editor.read(cx).text());
+                self.replace_box(text, cx);
+                self.tools.editor.update(cx, |editor, cx| {
+                    editor.select(1, 1, cx);
+                    editor.focus(window);
+                });
+            }
         }
         cx.notify();
     }
@@ -787,7 +799,7 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
         .child(view.tools.editor.clone())
         .part("Reply Box", a, cx);
     let working = view.selected_working() || view.composer.preview.working;
-    let act = action(!empty, working, view.stopping(), view.tools.sending);
+    let act = action(!empty, working, view.stopping(), view.sending_here());
     let send_tip = view
         .selected_session()
         .and_then(|s| super::tool::adapter(s).hand_off(view))

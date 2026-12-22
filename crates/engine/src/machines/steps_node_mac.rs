@@ -14,7 +14,7 @@ use super::steps_node::{
 };
 use super::steps_node_binary::file_hash;
 use super::steps_node_service::stops_work;
-use crate::cluster::build_id;
+use crate::machines::build_id;
 use std::path::{Path, PathBuf};
 
 pub(super) const MAC_BINARY: &str =

@@ -5,7 +5,7 @@ use crate::acting_ops_tests::FakeRoom;
 use crate::cluster_sessions::RemoteSessions;
 use crate::cluster_testkit::Dir;
 use crate::prompts::{fit_list, push_row, row_bytes, LIST_BYTES, ROW_BYTES};
-use notchling_engine::cluster::{qualify, NodeId};
+use notchling_cluster::{qualify, NodeId};
 use notchling_local_api::ApiError;
 use notchling_local_api::{Caller, ClientKind, Tier};
 use serde_json::{json, Value};

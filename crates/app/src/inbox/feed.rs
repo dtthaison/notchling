@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use notchling_engine::consent::{member_set_args, worker_switch};
+use notchling_cluster::worker_switch::{member_set_args, worker_switch};
 use notchling_engine::inbox::ActionId;
 use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ConnectOptions, Event};
 use notchling_locale as t;

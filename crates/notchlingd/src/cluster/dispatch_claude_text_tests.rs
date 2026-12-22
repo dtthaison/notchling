@@ -1,5 +1,5 @@
 use super::build;
-use notchling_engine::cluster::wire::OriginTier;
+use notchling_cluster::wire::OriginTier;
 use notchling_local_api::ErrorCode;
 use serde_json::{json, Value};
 

@@ -7,6 +7,7 @@ use super::ChatView;
 use crate::acting::Request;
 use crate::chat::data::Session;
 use crate::chat::rename::native_command;
+use crate::chat::send_gate::Job;
 use crate::sheets::rename_view::{RenameView, Renamed, WIDTH};
 
 impl ChatView {
@@ -30,11 +31,15 @@ impl ChatView {
             .and_then(|s| native_command(s.tool.contract(), name));
         let row = id.to_owned();
         self.spawn_send(
+            id,
+            Job::Rename,
             Request::rename(id, name),
             move |view, result, cx| match result {
                 Ok(_) => {
                     if let Some(command) = native {
                         view.spawn_send(
+                            &row,
+                            Job::Rename,
                             send_request(&row, &command, None),
                             |view, _, cx| view.reload_now(cx),
                             cx,

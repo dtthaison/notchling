@@ -5,14 +5,15 @@ use crate::cluster_blobs::{
     is_real_file, private_dir, remove_plain, sweep_old, Blobs, NODE_PUT, NODE_PUT_END, OUTGOING_DIR,
 };
 use crate::cluster_node::LocalCalls;
-use notchling_engine::bridge::net::crypto::{base64, hex, random_bytes};
-use notchling_engine::cluster::blob::{safe_name, Digest, CHUNK};
-use notchling_engine::cluster::wire::{Origin, OriginTier};
-use notchling_engine::cluster::workspace::{
+use notchling_cluster::blob::{Digest, CHUNK};
+use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::workspace::{
     plan_cleanup, plan_prepare, plan_return, repo_dir, scrubbed, worktree_dir, GitCall, RepoFacts,
     ENV,
 };
+use notchling_engine::bridge::net::crypto::{base64, hex, random_bytes};
 use notchling_engine::control::{Command, LaunchOutput, Launcher};
+use notchling_engine::text::safe_name;
 use notchling_local_api::{ops, ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;

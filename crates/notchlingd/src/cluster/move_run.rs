@@ -1,11 +1,11 @@
 use crate::cluster_move::{failed, lock, Mover, Started};
 use crate::cluster_move_calls::write_durably;
-use notchling_engine::cluster::move_home::{
+use notchling_cluster::move_home::{
     announce_notice, next, prepare, step_name, unfenced_notice, unsaved, MoveAction, MoveEvent,
     MoveSaga, MoveStep, StopResult, RESUME_TRIES,
 };
-use notchling_engine::cluster::versions::RESUME_PROOF_RECORDED;
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::versions::RESUME_PROOF_RECORDED;
+use notchling_cluster::NodeId;
 use notchling_engine::inbox::Kind;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};

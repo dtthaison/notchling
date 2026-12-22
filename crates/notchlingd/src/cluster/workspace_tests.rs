@@ -3,10 +3,10 @@ use super::command_for;
 use crate::cluster_workspace_testkit::noise;
 use crate::cluster_workspace_testkit::{node_id, Fixture};
 #[cfg(unix)]
-use notchling_engine::cluster::jobs::job_id;
-use notchling_engine::cluster::workspace::GitCall;
+use notchling_cluster::jobs::job_id;
+use notchling_cluster::workspace::GitCall;
 #[cfg(unix)]
-use notchling_engine::cluster::workspace::NO_NEW_COMMITS;
+use notchling_cluster::workspace::NO_NEW_COMMITS;
 #[cfg(unix)]
 use notchling_engine::code_host::{Flow, HostKind};
 use serde_json::json;
@@ -701,7 +701,7 @@ fn workspace_remove_leaves_another_jobs_worktree_alone() {
 fn only_a_cluster_node_may_call_the_check_and_remove_ops() {
     use crate::cluster_node::LocalCalls;
     use crate::cluster_workspace::WorkspaceCalls;
-    use notchling_engine::cluster::wire::{Origin, OriginTier};
+    use notchling_cluster::wire::{Origin, OriginTier};
     use notchling_local_api::{ops, ApiError};
     use serde_json::Value;
     use std::sync::Arc;

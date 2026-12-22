@@ -1,9 +1,9 @@
 use crate::cluster_fence::{fence_path, mark_moved, read_fence};
 use crate::cluster_move_tests::{one, pair, run, Pair, Spec, S2};
 use crate::snap_restore_testkit::S1;
-use notchling_engine::cluster::fence::Gate;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::move_home::SwitchResult;
+use notchling_cluster::fence::Gate;
+use notchling_cluster::members::Term;
+use notchling_cluster::move_home::SwitchResult;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

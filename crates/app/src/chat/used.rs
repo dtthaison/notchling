@@ -28,7 +28,7 @@ pub fn is_delegated_job(
 }
 
 pub fn mark(used: &mut HashMap<String, f64>, id: &str, now_s: f64) -> bool {
-    let bare = notchling_engine::cluster::Qualified::parse(id).map(|q| q.id);
+    let bare = notchling_cluster::Qualified::parse(id).map(|q| q.id);
     let bare = bare.as_deref().unwrap_or(id);
     let foreign = bare.starts_with("codex:") || bare.starts_with("agy:");
     if !foreign {

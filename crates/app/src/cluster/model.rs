@@ -1,5 +1,5 @@
-use notchling_engine::cluster::grants::SecretAllow;
-use notchling_engine::cluster::{compat, Compat, Desired, Purpose, Tool as ClusterTool, Versions};
+use notchling_cluster::grants::SecretAllow;
+use notchling_cluster::{compat, Compat, Desired, Purpose, Tool as ClusterTool, Versions};
 use notchling_engine::versions::{mismatch_between, Tool as VersionTool, Version};
 use notchling_locale as t;
 use serde_json::Value;
@@ -10,7 +10,7 @@ use super::replication::ReplicationRow;
 use super::secrets::SecretsModel;
 use super::wire::{self, Request};
 use crate::tools::requests::RowTool;
-use notchling_engine::cluster::Qualified;
+use notchling_cluster::Qualified;
 use std::collections::{BTreeMap, BTreeSet};
 
 const TOOLS: [(VersionTool, ClusterTool); 3] = [

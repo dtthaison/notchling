@@ -1,8 +1,9 @@
-use notchling_engine::cluster::build_id::build_id;
-use notchling_engine::cluster::versions::{
-    CLUSTER_SCHEMA, FEATURE_AGENT_RUN, FEATURE_DISPATCH, FEATURE_INBOX_CONSENT, NODE_PROTO,
+use notchling_cluster::versions::{
+    FEATURE_AGENT_RUN, FEATURE_DISPATCH, FEATURE_INBOX_CONSENT, NODE_PROTO,
 };
-use notchling_engine::cluster::Versions;
+use notchling_cluster::Versions;
+use notchling_engine::cluster_db::CLUSTER_SCHEMA;
+use notchling_engine::machines::build_id::build_id;
 use notchling_engine::versions::mac::{detect, Roots};
 use notchling_engine::versions::{IdentityCache, Tool, Version};
 use std::collections::BTreeMap;

@@ -3,13 +3,13 @@ use crate::cluster_fence::{
 };
 use crate::cluster_testkit::{eventually, pair, Dir, Opts};
 use crate::grant_use::tests::member;
+use notchling_cluster::fence::{parse, Gate};
+use notchling_cluster::id::{fingerprint, NodeId};
+use notchling_cluster::members::Term;
+use notchling_cluster::persist::save;
+use notchling_cluster::state::{start, Command};
+use notchling_cluster::LocalCmd;
 use notchling_cluster_net::MemNet;
-use notchling_engine::cluster::fence::{parse, Gate};
-use notchling_engine::cluster::id::{fingerprint, NodeId};
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::persist::save;
-use notchling_engine::cluster::state::{start, Command};
-use notchling_engine::cluster::LocalCmd;
 
 fn node(name: &str) -> NodeId {
     NodeId::from_fingerprint(&fingerprint(name.as_bytes())).unwrap()

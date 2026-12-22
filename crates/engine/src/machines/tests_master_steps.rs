@@ -4,7 +4,7 @@ use super::fakes_b::*;
 use super::step::{CheckState, ClusterTokens, Probe, SetupStep, StepFix, StepId};
 use super::steps_master::only_masters;
 use super::tests_node_steps::{node_linux, node_mac};
-use crate::cluster::ready::{CheckKind, Checks};
+use crate::machines::master_checks::{CheckKind, Checks};
 use std::sync::Arc;
 
 const MASTERS: [StepId; 4] = [

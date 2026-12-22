@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
-use notchling_engine::cluster::build_id::build_id;
+use notchling_engine::machines::build_id::build_id;
 use notchling_engine::machines::dist_manifest;
 use notchling_engine::machines::node_updates::UpdateRow;
 use notchling_engine::machines::reach::Pick;

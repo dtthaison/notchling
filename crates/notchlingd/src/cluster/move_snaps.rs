@@ -1,9 +1,9 @@
 use crate::cluster_move::{LateLink, Snaps, SNAP_WAIT};
 use crate::snap_run::{Outcome, SnapRunner};
 use crate::snap_send::SnapSender;
-use notchling_engine::cluster::snapshot::{Manifest, Trigger};
-use notchling_engine::cluster::wire::WireError;
-use notchling_engine::cluster::{LocalCmd, NodeId};
+use notchling_cluster::snapshot::{Manifest, Trigger};
+use notchling_cluster::wire::WireError;
+use notchling_cluster::{LocalCmd, NodeId};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;

@@ -1,5 +1,5 @@
 use crate::layout::Layout;
-use notchling_engine::cluster::fence::{
+use notchling_cluster::fence::{
     after_wait, decide_bytes, Fence, FENCE_FILE, MAX_FENCE_BYTES, POLL_MS, WAIT_MAX_MS,
 };
 use serde_json::{json, Value};

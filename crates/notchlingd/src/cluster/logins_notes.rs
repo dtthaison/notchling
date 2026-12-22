@@ -1,5 +1,5 @@
 use crate::inbox_ops::InboxOps;
-use notchling_engine::cluster::{Member, NodeId};
+use notchling_cluster::{Member, NodeId};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_engine::vault::VaultEntry;
 use std::collections::BTreeMap;

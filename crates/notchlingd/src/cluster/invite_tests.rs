@@ -6,10 +6,10 @@ use crate::cluster_testkit::{eventually, node, online, pair, Dir, Opts, TestNode
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
 use crate::switches::{SwitchFlag, CLUSTER, CLUSTER_OFF};
+use notchling_cluster::join::decode_token;
+use notchling_cluster::wire::OriginTier;
+use notchling_cluster::{LocalCmd, NodeId};
 use notchling_cluster_net::MemNet;
-use notchling_engine::cluster::join::decode_token;
-use notchling_engine::cluster::wire::OriginTier;
-use notchling_engine::cluster::{LocalCmd, NodeId};
 use notchling_engine::inbox::{Item, Kind};
 use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};

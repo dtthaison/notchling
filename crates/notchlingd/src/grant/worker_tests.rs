@@ -7,7 +7,7 @@ use crate::grant_roots::{StartTool, PENDING_MS};
 use crate::grant_wiring::GrantParts;
 use crate::shell_jobs::{Reporter, ShellJobs};
 use crate::vault_ops::{Looked, ReleaseFor, Released, Still};
-use notchling_engine::cluster::core::{ATTACH_CALL_MS, CALL_MS};
+use notchling_cluster::core::{ATTACH_CALL_MS, CALL_MS};
 use notchling_engine::vault::{Kind, VaultEntry};
 use notchling_local_api::ops;
 use std::sync::atomic::{AtomicI64, Ordering};

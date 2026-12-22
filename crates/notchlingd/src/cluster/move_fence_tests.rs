@@ -2,7 +2,7 @@ use crate::cluster_fence::{fence_path, read_fence};
 use crate::cluster_move_tests::{one, pair, run, Fault, Pair, WAIT};
 use crate::hook_fence::answer;
 use crate::snap_restore_testkit::S1;
-use notchling_engine::cluster::fence::{Gate, FENCE_FILE};
+use notchling_cluster::fence::{Gate, FENCE_FILE};
 use serde_json::{json, Value};
 use std::cell::Cell;
 

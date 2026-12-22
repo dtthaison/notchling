@@ -231,7 +231,7 @@ fn place_chips(item: &Item) -> (Option<String>, Option<String>) {
 }
 
 pub(crate) fn words_of(item: &Item) -> (String, String) {
-    let trusted = notchling_engine::consent::worker_switch(item).and_then(|asked| {
+    let trusted = notchling_cluster::worker_switch::worker_switch(item).and_then(|asked| {
         let (title, unlocks) = super::consent_card::switch_words(&asked.switch)?;
         let machine = item
             .place

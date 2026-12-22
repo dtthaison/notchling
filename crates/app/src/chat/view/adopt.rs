@@ -46,6 +46,7 @@ impl ChatTools {
                 editing.chat_row = real.to_owned();
             }
         }
+        self.gate.rekey(draft, real);
         self.adopted.insert(draft.to_owned(), real.to_owned());
     }
 
@@ -54,6 +55,7 @@ impl ChatTools {
         self.outgoing.remove(id);
         self.queued.remove(id);
         self.starting.remove(id);
+        self.gate.unmark(id);
         self.model_hints.remove(id);
         self.effort_hints.remove(id);
         if self.stopping.as_ref().is_some_and(|(row, _)| row == id) {

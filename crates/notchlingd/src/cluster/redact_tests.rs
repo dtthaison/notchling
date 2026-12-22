@@ -1,5 +1,5 @@
 use crate::cluster_redact::{gone_message, mask_for, mask_tail, JobMasks, MaskedLog, TailMasks};
-use notchling_engine::cluster::grant_files::GrantValue;
+use notchling_engine::control::grant_value::GrantValue;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 

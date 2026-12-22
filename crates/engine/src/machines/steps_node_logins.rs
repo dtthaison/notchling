@@ -2,7 +2,7 @@ use super::registry::Machine;
 use super::step::{
     Cadence, CheckResult, Probe, RemoteOutput, SetupStep, StepContext, StepFix, StepId,
 };
-use crate::cluster::logins::{agy_state, how_to, keychain_command, AGY_LOGIN_FILE};
+use crate::machines::logins::{agy_state, how_to, keychain_command, AGY_LOGIN_FILE};
 use crate::versions::Tool;
 use std::path::Path;
 

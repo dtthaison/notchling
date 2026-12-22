@@ -1,9 +1,9 @@
 use crate::limits_ops_tests::TempDir;
 use crate::snap_db::{backup_db, backup_db_limited, backup_db_report, BackupLimits, BackupPath};
 use crate::snap_files::StageMeta;
-use notchling_engine::cluster::id::NodeId;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::snapshot::{SetPlan, Trigger};
+use notchling_cluster::id::NodeId;
+use notchling_cluster::members::Term;
+use notchling_cluster::snapshot::{SetPlan, Trigger};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::fs;

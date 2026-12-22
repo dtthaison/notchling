@@ -10,9 +10,9 @@ use crate::consent_testkit::verified;
 use crate::job_asks::tests::{member as org_member, rig_as, Rig};
 use crate::op_group::OpGroup;
 use crate::shell_jobs::{Reporter, ShellJobs};
+use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::LocalCmd;
 use notchling_cluster_net::MemNet;
-use notchling_engine::cluster::wire::{Origin, OriginTier};
-use notchling_engine::cluster::LocalCmd;
 use notchling_engine::versions::Tool as VTool;
 use notchling_local_api::{
     AgentIdentity, ApiError, Caller, ClientKind, ErrorCode, Handler, OpSpec, Tier,
@@ -486,7 +486,7 @@ fn a_delegate_spec_carries_its_arguments_and_folder() {
     let (_, spec) = build(&args, OriginTier::Agent).unwrap();
     assert!(spec.is_delegate());
     assert_eq!(spec.cwd, "/srv/x");
-    assert_eq!(spec.tool, notchling_engine::cluster::Tool::Agy);
+    assert_eq!(spec.tool, notchling_cluster::Tool::Agy);
 }
 
 struct Runs(Mutex<Vec<Vec<String>>>);
@@ -619,7 +619,7 @@ fn delegate_run_refuses_a_followup_it_cannot_resolve_or_must_not_run() {
 
 pub(super) fn from_home() -> Origin {
     Origin {
-        node: notchling_engine::cluster::NodeId::parse("0123456789abcdef").unwrap(),
+        node: notchling_cluster::NodeId::parse("0123456789abcdef").unwrap(),
         tier: OriginTier::Agent,
     }
 }
@@ -737,7 +737,7 @@ fn shell_stop_with_an_id_of_this_node_stops_the_local_job() {
 #[test]
 fn the_reporter_says_nothing_until_it_has_a_node() {
     let lonely = NodeReporter::default();
-    lonely.report("j-1", notchling_engine::cluster::JobState::Done, None);
+    lonely.report("j-1", notchling_cluster::JobState::Done, None);
 }
 
 struct Starts(Mutex<Vec<(String, Tier, ClientKind)>>);

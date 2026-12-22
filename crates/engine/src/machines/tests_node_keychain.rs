@@ -3,7 +3,7 @@ use super::runner::Call;
 use super::shell;
 use super::step::{CheckState, StepId};
 use super::tests_node_steps::{node_linux, node_mac, probe, step};
-use crate::cluster::logins::{argv_read_only, keychain_command};
+use crate::machines::logins::{argv_read_only, keychain_command};
 
 const AGY: StepId = StepId::NODE_AGY_LOGIN;
 

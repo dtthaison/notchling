@@ -478,6 +478,7 @@ def _unlisted_module(path: str, root: str, repo: Path) -> Found:
 UNSAFE_CRATES = {
     "app": "AppKit, CoreGraphics and LocalAuthentication calls",
     "bridge": "getifaddrs for the addresses the phone bridge listens on",
+    "cluster": "a FIFO in the tests of hostile grant files",
     "embed": "memory maps and the GPU calls of the embedding model",
     "engine": "process, socket, file lock and clock system calls",
     "local-api": "the peer's user id, inherited descriptors and spawning",
@@ -558,7 +559,8 @@ RULES: List[Rule] = [
          exclude=LOG_WRITER_EXCLUDE),
     Rule("LINT-NO-UNBOUNDED-WAIT", "A wait in the daemon or engine has a deadline: use recv_timeout, wait_timeout and a read timeout; "
          "a join, recv or wait without one hung a build 13 hours",
-         ("crates/notchlingd/src/**/*.rs", "crates/engine/src/**/*.rs", "crates/bridge/src/**/*.rs"), _unbounded_wait,
+         ("crates/notchlingd/src/**/*.rs", "crates/engine/src/**/*.rs", "crates/bridge/src/**/*.rs",
+          "crates/cluster/src/**/*.rs"), _unbounded_wait,
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv(); }\n"),
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv_timeout(d); }\n"),
          exclude=TEST_FILES),
@@ -566,7 +568,7 @@ RULES: List[Rule] = [
          "unwrap_or_else(|e| e.into_inner()); no .unwrap(), .unwrap_err(), .expect(, .expect_err(, those four passed as "
          "an Option or Result function, panic!, unreachable!, todo! or unimplemented!; a method of your own named "
          "expect or unwrap is flagged too: rename it",
-         tuple(f"crates/{c}/src/**/*.rs" for c in ("notchlingd", "engine", "work", "local-api")), panic_lint.no_panic,
+         tuple(f"crates/{c}/src/**/*.rs" for c in ("notchlingd", "engine", "cluster", "work", "local-api")), panic_lint.no_panic,
          ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap(); }\n"),
          ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap_or_else(|e| e.into_inner()); }\n"),
          exclude=TEST_FILES),

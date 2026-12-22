@@ -43,12 +43,12 @@ pub const COST_APPLY_CALL_TIMEOUT: Duration =
     Duration::from_secs(CALL_TIMEOUT.as_secs() + 2 * probe::PLAN_WAIT.as_secs());
 
 pub fn call_timeout_for(op: &str, args: &Value) -> Duration {
-    let forwarded = notchling_engine::cluster::policy::RULES
+    let forwarded = notchling_cluster::policy::RULES
         .iter()
         .filter(|rule| rule.op == op)
         .find_map(|rule| rule.id_field)
         .and_then(|field| args.get(field)?.as_str())
-        .is_some_and(|id| notchling_engine::cluster::Qualified::parse(id).is_some());
+        .is_some_and(|id| notchling_cluster::Qualified::parse(id).is_some());
     let own = call_timeout(op);
     if op == api_ops::AGY_SEND && args.get("id").is_none() {
         return own.max(START_CALL_WITHIN);

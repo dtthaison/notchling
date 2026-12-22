@@ -1,4 +1,4 @@
-use notchling_engine::cluster::Desired;
+use notchling_cluster::Desired;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::fmt;

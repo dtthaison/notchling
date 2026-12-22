@@ -1,8 +1,8 @@
 use crate::acting_ops::Room;
 use crate::cluster_node::{ClusterLog, LocalCalls};
-use notchling_engine::cluster::policy::cluster_may_set;
-use notchling_engine::cluster::wire::Origin;
-use notchling_engine::cluster::Desired;
+use notchling_cluster::policy::cluster_may_set;
+use notchling_cluster::wire::Origin;
+use notchling_cluster::Desired;
 use notchling_events::kinds::security::SwitchCause;
 use notchling_events::spec::Outcome;
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode, Handler, Tier};

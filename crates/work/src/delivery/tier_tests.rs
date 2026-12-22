@@ -266,7 +266,7 @@ fn a_preview_of_no_change_moves_nothing() {
 
 const OVERRIDE: &str = r#"{"version":1,"approvers":["a"],"tiers":{"t0":["**"],"t1":["**"],"t2":["**"],"tests":["**"],"t0NewOnly":["**"],"generated":["**"]}}"#;
 
-const FLOOR_PATHS: [&str; 21] = [
+const FLOOR_PATHS: [&str; 23] = [
     "docs/notes/x.md",
     "docs/decisions/0001-a.md",
     "protocol/agentconsole.v1.json",
@@ -288,6 +288,8 @@ const FLOOR_PATHS: [&str; 21] = [
     "docs/goals.md",
     "docs/rules.md",
     "tools/flaky-tests.txt",
+    "crates/cluster/src/worker_switch.rs",
+    "crates/cluster/src/worker_switch_tests.rs",
 ];
 
 #[test]

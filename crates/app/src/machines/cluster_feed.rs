@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use notchling_engine::cluster::ready::{checks_in, Checks};
+use notchling_cluster::ready::checks_in;
+use notchling_engine::machines::master_checks::Checks;
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::runner::{Call, Runner};
 use notchling_engine::machines::step::ClusterTokens;

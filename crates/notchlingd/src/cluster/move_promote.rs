@@ -1,8 +1,8 @@
 use crate::cluster_move::{failed, Mover};
 use crate::cluster_node::{api_error, refused};
 use crate::snap_restore_fs::staged_db;
-use notchling_engine::cluster::core::{eligible, Takeover};
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::core::{eligible, Takeover};
+use notchling_cluster::NodeId;
 use notchling_local_api::ApiError;
 use serde_json::Value;
 use std::collections::BTreeSet;

@@ -1,8 +1,8 @@
 use crate::vault_ops::{Looked, ReleaseFor, Released, Still};
-use notchling_engine::cluster::grants::{decide, expires_ms, GrantAsk, GrantDecision};
-use notchling_engine::cluster::wire::Origin;
-use notchling_engine::cluster::{ClusterState, Job, Member, NodeId, Tool};
-use notchling_engine::cluster::{JobState, MemberState};
+use notchling_cluster::grants::{decide, expires_ms, GrantAsk, GrantDecision};
+use notchling_cluster::wire::Origin;
+use notchling_cluster::{ClusterState, Job, Member, NodeId, Tool};
+use notchling_cluster::{JobState, MemberState};
 use notchling_engine::vault::valid_name;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
@@ -11,8 +11,8 @@ use std::sync::Arc;
 pub const GRANT_DELIVER: &str = "grant.deliver";
 pub const GRANT_REVOKE: &str = "grant.revoke";
 pub const GRANT_REQUEST: &str = "grant.request";
-pub const GRANT_ATTACH: &str = notchling_engine::cluster::core::GRANT_ATTACH;
-pub const GRANT_REVOKE_JOB: &str = notchling_engine::cluster::core::GRANT_REVOKE_JOB;
+pub const GRANT_ATTACH: &str = notchling_cluster::core::GRANT_ATTACH;
+pub const GRANT_REVOKE_JOB: &str = notchling_cluster::core::GRANT_REVOKE_JOB;
 pub const NODE_OPS: [&str; 5] = [
     GRANT_DELIVER,
     GRANT_REVOKE,

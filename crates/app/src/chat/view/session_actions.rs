@@ -13,6 +13,7 @@ use crate::acting::{Control, Request};
 use crate::chat::data::{Session, Tool};
 use crate::chat::remote;
 use crate::chat::remote_control::Action;
+use crate::chat::send_gate::Job;
 use crate::chat::sidebar::copyable_id;
 use crate::chat::worktrees::session_folder;
 
@@ -153,7 +154,11 @@ impl ChatView {
             if !acting.enabled {
                 return acting;
             }
-            if self.tools.sending {
+            let busy = match item.action {
+                Stop | Interrupt => self.tools.gate.flying(id, &[Job::Stop]),
+                _ => self.tools.gate.busy(id),
+            };
+            if busy {
                 return disabled(t::chat::session_action_busy());
             }
         }
@@ -242,6 +247,8 @@ impl ChatView {
 
     pub(super) fn stop_session(&mut self, id: &str, cx: &mut Context<Self>) {
         self.spawn_send(
+            id,
+            Job::Stop,
             Request::stop(id),
             |view, result, cx| match result {
                 Ok(_) => view.reload_now(cx),

@@ -1,5 +1,5 @@
 use crate::cluster_logins_jobs::{OVERFLOW_LOST, RECORD_LOST};
-use notchling_engine::cluster::grant_files::GrantValue;
+use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::vault::{hide_forms, wipe, wipe_forms, Redactor};
 use std::collections::BTreeMap;
 use std::fmt;

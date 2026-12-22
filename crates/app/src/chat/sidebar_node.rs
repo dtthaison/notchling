@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use notchling_engine::cluster::Qualified;
+use notchling_cluster::Qualified;
 use notchling_locale as t;
 
 use super::sidebar::SidebarModel;

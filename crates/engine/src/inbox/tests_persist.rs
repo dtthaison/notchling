@@ -139,7 +139,7 @@ fn paths(tmp: &TempDir) -> (std::path::PathBuf, std::path::PathBuf, std::path::P
     let cluster = tmp.path("cluster");
     (
         data.join(store::DB_NAME),
-        cluster.join(crate::cluster::persist::CLUSTER_DB),
+        cluster.join(crate::cluster_db::CLUSTER_DB),
         cluster,
     )
 }

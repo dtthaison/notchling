@@ -12,6 +12,7 @@ use crate::chat::data::DataRoot;
 use crate::chat::loader::Loader;
 use crate::chat::outgoing::Outgoing;
 use crate::chat::prompts::Preview;
+use crate::chat::send_gate::Job;
 use crate::mac::shell::AppActions;
 
 fn allow_acting(cx: &mut TestAppContext) {
@@ -74,9 +75,9 @@ fn the_suggestion_hides_while_a_message_is_sending_or_waiting(cx: &mut TestAppCo
         let id = with_suggestion(view);
         assert!(shown(view).is_some());
 
-        view.tools.sending = true;
+        let ticket = view.tools.gate.start(&id, Job::Reply);
         assert_eq!(shown(view), None, "sending");
-        view.tools.sending = false;
+        view.tools.gate.end(ticket);
         assert!(shown(view).is_some());
 
         view.tools.starting.insert(id.clone(), "first".into());
@@ -120,7 +121,7 @@ fn tab_does_nothing_while_a_message_is_sending(cx: &mut TestAppContext) {
     let chat = open(cx);
     chat.update(cx, |view, cx| {
         let id = with_suggestion(view);
-        view.tools.sending = true;
+        view.tools.gate.start(&id, Job::Reply);
         assert!(!view.take_suggestion_when(true, cx));
         assert_eq!(view.tools.draft(&id), "");
     });

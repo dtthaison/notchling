@@ -1,4 +1,4 @@
-use crate::cluster::grant_files::GrantValue;
+use crate::control::grant_value::GrantValue;
 use std::collections::BTreeMap;
 
 pub const CONFIG_DIR_VAR: &str = "CLAUDE_CONFIG_DIR";

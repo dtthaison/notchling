@@ -1,7 +1,7 @@
 use crate::cluster_relay::Limits;
 use crate::cluster_relay_testkit::*;
 use notchling_bridge::relay::{Cancelled, Relay, Routed};
-use notchling_engine::cluster::persist;
+use notchling_cluster::persist;
 use serde_json::json;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::channel;
@@ -46,7 +46,7 @@ fn confirm_answers_false_for_an_entry_that_is_not_waiting() {
 fn a_held_entry_survives_a_handover_on_the_holding_machine() {
     let rig = rig(M1, M5, false);
     message(&rig, "1", &format!("{M5}/job-7"), "still here");
-    let db = rig.dir.join(persist::CLUSTER_DB);
+    let db = rig.dir.join(notchling_engine::cluster_db::CLUSTER_DB);
     assert!(db.exists());
     for name in ["cluster.db", "cluster.db-wal", "cluster.db-shm"] {
         let _ = std::fs::remove_file(rig.dir.join(name));

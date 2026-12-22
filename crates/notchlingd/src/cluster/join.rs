@@ -1,8 +1,9 @@
 use crate::cluster_node::{JoinAsk, Submit};
 use crate::inbox_ops::{InboxOps, Responder};
-use notchling_engine::cluster::text::{self, NAME_MAX};
-use notchling_engine::cluster::LocalCmd;
+use notchling_cluster::LocalCmd;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
+use notchling_engine::text;
+use notchling_engine::text::NAME_MAX;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;

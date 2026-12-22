@@ -4,8 +4,9 @@ use crate::inbox_mirrors::{localize, name_machines, Home, InboxLink, Mirrors, Re
 use crate::late_emit::Events;
 use crate::op_group::OpGroup;
 use notchling_bridge::inbox::InboxOutcome;
-use notchling_engine::cluster::persist::{self as cluster_persist, CLUSTER_DB};
-use notchling_engine::cluster::{NodeId, Qualified};
+use notchling_cluster::persist as cluster_persist;
+use notchling_cluster::{NodeId, Qualified};
+use notchling_engine::cluster_db::CLUSTER_DB;
 use notchling_engine::inbox::{
     self, ActionId, Book, Change, Item, Kind, Live, Outcome, State, Store,
 };

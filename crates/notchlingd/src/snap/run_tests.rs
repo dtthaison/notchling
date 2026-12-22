@@ -1,11 +1,11 @@
 use super::{prune, take, Context, Outcome, SnapRunner};
 use crate::snap_files_tests::{make_db, put};
 use crate::snap_testkit::{id_of, Fixture};
-use notchling_engine::cluster::core::SnapAsk;
-use notchling_engine::cluster::id::Tool;
-use notchling_engine::cluster::main_sessions::MainSession;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::snapshot::{Manifest, Movable, PartKind, Trigger};
+use notchling_cluster::core::SnapAsk;
+use notchling_cluster::id::Tool;
+use notchling_cluster::main_sessions::MainSession;
+use notchling_cluster::members::Term;
+use notchling_cluster::snapshot::{Manifest, Movable, PartKind, Trigger};
 use notchling_engine::control::{
     Command, FakeLauncher, LaunchError, LaunchOutput, Launcher, PtyScript, RealLauncher,
 };

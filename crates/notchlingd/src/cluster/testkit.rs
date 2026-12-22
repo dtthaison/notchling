@@ -5,11 +5,11 @@ use crate::cluster_node::{
 use crate::cluster_versions::own;
 use crate::event_assert::text;
 use crate::late_emit::Events;
+use notchling_cluster::wire::Origin;
+use notchling_cluster::NodeId;
 use notchling_cluster_net::{
     fingerprint, Conn, Error, LinkEvents, Listener, MemNet, MemTransport, Pins, Transport,
 };
-use notchling_engine::cluster::wire::Origin;
-use notchling_engine::cluster::NodeId;
 use notchling_events::{MemorySink, Salt};
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
@@ -344,7 +344,7 @@ pub(crate) fn pair(net: &Arc<MemNet>, home: Opts, worker: Opts) -> (TestNode, Te
     let joined = b.node.join(&token, headless).unwrap();
     assert_eq!(joined["state"], "pending", "{joined}");
     a.node
-        .local(notchling_engine::cluster::LocalCmd::Approve {
+        .local(notchling_cluster::LocalCmd::Approve {
             node: b.id(),
             client: false,
             can_be_master: false,

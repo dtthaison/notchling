@@ -1,6 +1,6 @@
 use crate::shell_jobs::SESSION_PREFIX;
 use crate::vault_caller::Processes;
-use notchling_engine::cluster::core::{ATTACH_CALL_MS, CALL_MS};
+use notchling_cluster::core::{ATTACH_CALL_MS, CALL_MS};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

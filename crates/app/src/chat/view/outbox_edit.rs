@@ -7,6 +7,7 @@ use super::outbox_rows::{hold_due, settle_edit, EditEnd, Editing};
 use super::ChatView;
 use crate::acting::{Acting, Request};
 use crate::chat::outbox::Button;
+use crate::chat::send_gate::Job;
 
 impl ChatView {
     pub(super) fn outbox_press(&mut self, id: &str, button: Button, cx: &mut Context<Self>) {
@@ -54,7 +55,10 @@ impl ChatView {
         ) {
             self.tools.forget_outbox(id);
         }
+        let row = self.selected.clone().unwrap_or_default();
         self.spawn_send(
+            &row,
+            Job::Outbox,
             request,
             |view, result, _| {
                 if let Err(message) = result {
@@ -80,6 +84,8 @@ impl ChatView {
         };
         let request = Request::trust_folder(&folder, agent.config_dir.as_deref());
         self.spawn_send(
+            &agent.id,
+            Job::Other,
             request,
             |view, result, _| {
                 if let Err(message) = result {
@@ -113,7 +119,7 @@ impl ChatView {
         text: String,
         cx: &mut Context<Self>,
     ) {
-        if self.tools.sending {
+        if self.tools.gate.flying(chat_row, &[Job::Outbox]) || self.tools.gate.removing(chat_row) {
             return;
         }
         if self
@@ -129,11 +135,15 @@ impl ChatView {
         let chat_row = chat_row.to_owned();
         self.tools.forget_outbox(id);
         self.spawn_send(
+            &chat_row.clone(),
+            Job::Outbox,
             Request::outbox_remove(id, session),
             move |view, result, cx| match result {
                 Ok(_) => {
                     let steer = Request::send(&chat_row, &text).with_delivery("steer");
                     view.spawn_send(
+                        &chat_row.clone(),
+                        Job::Outbox,
                         steer,
                         move |view, result, cx| {
                             if let Err(message) = result {
@@ -167,12 +177,17 @@ impl ChatView {
     }
 
     fn begin_edit(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.tools.sending {
-            return;
-        }
         let Some(session) = self.selected_session().map(|s| s.agent.clone()) else {
             return;
         };
+        if self
+            .tools
+            .gate
+            .flying(&session.id, &[Job::Outbox, Job::Reply])
+            || self.tools.gate.removing(&session.id)
+        {
+            return;
+        }
         let Some(row) = self
             .source
             .outbox_rows(&session)
@@ -200,6 +215,7 @@ impl ChatView {
             sending: false,
         };
         self.tools.editing = Some(editing.clone());
+        self.tools.gate.unmark(&chat_row);
         self.hold_open(editing, cx);
         self.put_draft(&chat_row, row.text, cx);
         cx.notify();
@@ -288,6 +304,8 @@ impl ChatView {
             open.sending = true;
         }
         self.spawn_send(
+            &editing.chat_row.clone(),
+            Job::Outbox,
             request,
             move |view, result, cx| {
                 let end =

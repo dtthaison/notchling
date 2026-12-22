@@ -3,7 +3,7 @@ use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps, NoLog};
 use crate::catalog_ops::CatalogService;
 use crate::outbox_ops::{SendArgs, NO_SESSION};
 use notchling_engine::catalog::Tool;
-use notchling_engine::cluster::grant_files::GrantValue;
+use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::control::session::home_of;
 use notchling_engine::control::slash::{route, Route};
 use notchling_engine::control::{
@@ -36,7 +36,7 @@ const FIRST_MESSAGE_GAP_MS: u64 = 250;
 
 #[cfg(test)]
 const _: () = assert!(
-    notchling_engine::cluster::core::START_CALL_MS
+    notchling_cluster::core::START_CALL_MS
         > notchling_engine::control::session::START_STOP_TIMEOUT_SECS * 1000
             + STATUS_WAIT.as_millis() as u64
             + FIRST_MESSAGE_TRIES as u64 * FIRST_MESSAGE_GAP_MS

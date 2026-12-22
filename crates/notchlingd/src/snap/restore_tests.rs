@@ -1,5 +1,5 @@
 use crate::snap_restore_testkit::{World, S1};
-use notchling_engine::cluster::restore::{PathState, RestoreStep};
+use notchling_cluster::restore::{PathState, RestoreStep};
 use std::fs;
 
 fn head(w: &World, dir: &std::path::Path) -> String {

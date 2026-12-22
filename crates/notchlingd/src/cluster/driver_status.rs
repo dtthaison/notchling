@@ -1,8 +1,8 @@
 use super::{Driver, Reply};
 use crate::cluster_node::lock;
-use notchling_engine::cluster::core::GRANT_REVOKE_JOB;
-use notchling_engine::cluster::wire::{encode, Msg, WireError};
-use notchling_engine::cluster::{Effect, MemberState, NodeId};
+use notchling_cluster::core::GRANT_REVOKE_JOB;
+use notchling_cluster::wire::{encode, Msg, WireError};
+use notchling_cluster::{Effect, MemberState, NodeId};
 use notchling_events::kinds::security::ClusterStep;
 use notchling_events::spec::Outcome;
 use notchling_local_api::topics;

@@ -47,10 +47,16 @@ impl ChatTool for Notchling {
         t::chat::message_notchling_placeholder()
     }
 
-    fn refusal(&self, view: &ChatView, _session: &Session) -> Option<&'static str> {
-        view.notchling_host()
-            .is_some_and(|host| host.terminal)
+    fn refusal(&self, view: &ChatView, session: &Session) -> Option<&'static str> {
+        view.tools
+            .notchling
+            .as_ref()
+            .is_some_and(|(row, host)| *row == session.agent.id && host.terminal)
             .then_some(t::chat::notchling_in_terminal())
+    }
+
+    fn state_known(&self, view: &ChatView, session: &Session) -> bool {
+        is_draft(&session.agent.id) || view.is_open_row(&session.agent.id)
     }
 
     fn send(&self, _view: &ChatView, session: &Session, text: &str) -> Request {

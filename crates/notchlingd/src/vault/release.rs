@@ -1,7 +1,7 @@
 use super::vault_events::Trail;
 use super::*;
-use notchling_engine::cluster::grant_files::GrantValue;
-use notchling_engine::cluster::grants::encode_env;
+use notchling_cluster::grants::encode_env;
+use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::vault::VaultValue;
 use notchling_events::kinds::choices::Answerer;
 use std::collections::{BTreeMap, BTreeSet};

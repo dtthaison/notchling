@@ -1,4 +1,4 @@
-use notchling_engine::cluster::Tool as ClusterTool;
+use notchling_cluster::Tool as ClusterTool;
 use serde_json::{json, Value};
 
 use super::new_session::{NewSession, Plan, Stage};

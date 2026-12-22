@@ -4,6 +4,7 @@ pub mod address;
 pub mod addresses;
 pub mod admin_secret;
 pub mod agent_plan;
+pub mod build_id;
 pub mod catalog;
 pub mod claims;
 pub mod device_login;
@@ -16,8 +17,10 @@ mod engine_update;
 pub mod forms;
 pub mod github;
 pub mod host_trust;
+pub mod logins;
 pub mod mac_facts;
 pub mod masks;
+pub mod master_checks;
 pub mod merge;
 pub mod merge_ops;
 pub mod morning;
@@ -76,6 +79,8 @@ pub mod usage;
 pub mod versions_facts;
 pub mod worker_json;
 
+#[cfg(test)]
+mod build_id_tests;
 #[cfg(test)]
 pub mod fakes;
 #[cfg(test)]

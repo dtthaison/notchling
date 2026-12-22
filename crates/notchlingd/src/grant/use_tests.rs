@@ -1,8 +1,8 @@
 use super::*;
 use crate::cluster_testkit::Dir;
-use notchling_engine::cluster::grants::{encode_env, SecretAllow};
-use notchling_engine::cluster::state::{apply, start};
-use notchling_engine::cluster::{
+use notchling_cluster::grants::{encode_env, SecretAllow};
+use notchling_cluster::state::{apply, start};
+use notchling_cluster::{
     fingerprint, Command, Desired, Job, JobSpec, Member, MemberState, Term, Tool,
 };
 use notchling_local_api::{ClientKind, Tier};
@@ -80,7 +80,7 @@ pub(crate) fn cluster(home: &str, jobs: &[Job]) -> ClusterState {
         main: BTreeMap::new(),
         kept: std::collections::BTreeSet::new(),
         ended: BTreeMap::new(),
-        failover: notchling_engine::cluster::failover::Failover::default(),
+        failover: notchling_cluster::failover::Failover::default(),
         armed: None,
         holders: BTreeMap::new(),
         claims: BTreeMap::new(),

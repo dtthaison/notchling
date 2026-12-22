@@ -2,8 +2,8 @@ use crate::snap_files_tests::{count, make_db, put};
 use crate::snap_restore::DbHooks;
 use crate::snap_restore_testkit::{World, CODEX, S1};
 use notchling_bridge::net::devices::{decode, encode, read_devices, PairedDevice};
-use notchling_engine::cluster::snapshot::SessionEntry;
-use notchling_engine::cluster::Tool;
+use notchling_cluster::snapshot::SessionEntry;
+use notchling_cluster::Tool;
 use rusqlite::Connection;
 use std::cell::RefCell;
 use std::fs;
@@ -381,7 +381,7 @@ fn a_damaged_stored_database_leaves_the_live_one_alone() {
     let db = cluster_db(&w);
     let live = make_db(&db, 20);
     let manifest = w.stage(vec![], &[], &[&db]);
-    let stored = notchling_engine::cluster::standby_store::StandbyStore::new(
+    let stored = notchling_cluster::standby_store::StandbyStore::new(
         &w.cluster,
         &crate::snap_files_tests::node(),
     )

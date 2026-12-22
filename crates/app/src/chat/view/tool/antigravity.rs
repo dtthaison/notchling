@@ -79,6 +79,10 @@ impl ChatTool for Antigravity {
         agy_hand_off::words(view.tools.agy_channel())
     }
 
+    fn handles_here(&self, view: &ChatView, _session: &Session, _text: &str) -> bool {
+        self.hand_off(view).is_some()
+    }
+
     fn intercept(
         &self,
         view: &mut ChatView,
@@ -116,13 +120,23 @@ impl ChatTool for Antigravity {
         if self.hand_off(view).is_some() || view.tools.agy_channel().id() == SIDECAR {
             return None;
         }
-        if let Some(note) = view.tools.agy.as_ref().and_then(|a| a.elsewhere.as_deref()) {
+        let id = session.agent.id.as_str();
+        let open = view.selected.as_deref() == Some(id) || view.is_open_row(id);
+        let read = view.tools.agy.as_ref().filter(|_| open);
+        if let Some(note) = read.and_then(|a| a.elsewhere.as_deref()) {
             return Some(elsewhere_note(note));
         }
         view.tools
             .live
             .is_working(&session.agent.id)
             .then_some(t::chat::agy_busy())
+    }
+
+    fn state_known(&self, view: &ChatView, session: &Session) -> bool {
+        self.hand_off(view).is_some()
+            || view.tools.agy_channel().id() == SIDECAR
+            || is_draft(&session.agent.id)
+            || view.is_open_row(&session.agent.id)
     }
 
     fn send(&self, _view: &ChatView, session: &Session, text: &str) -> Request {

@@ -8,7 +8,7 @@ use notchling_locale as t;
 use super::model::{Login, NodeRow};
 use super::secrets::{summary, SecretsModel, SecretsPicker, MAX_ATTACHED};
 use crate::accounts::view_rows::Handler;
-use notchling_engine::cluster::grants::MAX_ALLOWED_NAMES;
+use notchling_cluster::grants::MAX_ALLOWED_NAMES;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SecretsEvent {

@@ -1,4 +1,4 @@
-use crate::cluster::build_id;
+use crate::machines::build_id;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;

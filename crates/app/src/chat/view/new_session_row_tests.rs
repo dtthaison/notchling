@@ -350,6 +350,33 @@ fn a_new_session_keeps_its_row_and_becomes_the_real_one_in_place(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn a_text_entered_while_a_draft_starts_goes_once_to_the_real_row(cx: &mut TestAppContext) {
+    for real in ["codex:019a-new", "be50d36a-4348-4ba6-ab58-96959399a893"] {
+        let (chat, mut window, calls) = open(cx, real);
+        let draft = start(&chat, &mut window, &CASES[0]);
+        window.update(|_, cx| {
+            chat.update(cx, |view, _| {
+                view.tools.starting.insert(draft.clone(), FIRST.to_owned())
+            })
+        });
+        send(&chat, &mut window, SECOND);
+        assert_eq!(sent_ids(&calls), Vec::<String>::new(), "{real}");
+        window.update(|_, cx| {
+            chat.update(cx, |view, cx| {
+                assert_eq!(view.tools.editor.read(cx).text(), SECOND, "{real}");
+                view.tools.live.named.insert(draft.clone(), real.to_owned());
+                view.follow_starting_drafts(cx);
+            })
+        });
+        window.run_until_parked();
+        assert_eq!(sent_ids(&calls), [real], "{real}");
+        window.update(|_, cx| {
+            assert_eq!(chat.read(cx).tools.editor.read(cx).text(), "", "{real}");
+        });
+    }
+}
+
+#[gpui::test]
 fn stop_and_close_work_during_and_after_adoption(cx: &mut TestAppContext) {
     for case in &CASES {
         for adopted in [false, true] {

@@ -2,7 +2,7 @@ use super::{mirror_path, wipe, Clock, FollowOps, Mirror, TailSource, FOLLOW_MS, 
 use crate::cluster_sessions::{tail, Peer, RemoteSessions, RowSource, TAIL_MAX};
 use crate::cluster_testkit::Dir;
 use crate::op_group::OpGroup;
-use notchling_engine::cluster::NodeId;
+use notchling_cluster::NodeId;
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -579,8 +579,8 @@ fn wipe_removes_the_mirror_folder_and_never_follows_a_link() {
 #[test]
 fn a_removed_node_loses_its_mirror_with_the_rest_of_its_cluster_state() {
     use crate::cluster_testkit::{eventually, pair, Opts};
+    use notchling_cluster::LocalCmd;
     use notchling_cluster_net::MemNet;
-    use notchling_engine::cluster::LocalCmd;
     let net = MemNet::new();
     let mut home = Opts::named("home");
     home.client = true;
@@ -612,7 +612,7 @@ impl crate::cluster_node::LocalCalls for Nothing {
         &self,
         op: &str,
         _args: &Value,
-        _origin: &notchling_engine::cluster::wire::Origin,
+        _origin: &notchling_cluster::wire::Origin,
     ) -> Result<Value, ApiError> {
         Err(ApiError::new(
             ErrorCode::Failed,

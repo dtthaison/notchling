@@ -3,12 +3,12 @@ use crate::cluster_promote_kit::{rig, rig_with, Rig, BOOT_MS, CUT_PUSH};
 use crate::cluster_testkit::eventually;
 use crate::inbox_ops_tests::item;
 use crate::snap_restore_testkit::S1;
-use notchling_engine::cluster::claims::Claim;
-use notchling_engine::cluster::members::Term;
-use notchling_engine::cluster::move_home::NO_PROOF;
-use notchling_engine::cluster::outward::CutStep;
-use notchling_engine::cluster::state::Command;
-use notchling_engine::cluster::wire::WireError;
+use notchling_cluster::claims::Claim;
+use notchling_cluster::members::Term;
+use notchling_cluster::move_home::NO_PROOF;
+use notchling_cluster::outward::CutStep;
+use notchling_cluster::state::Command;
+use notchling_cluster::wire::WireError;
 use notchling_engine::inbox::{ActionId, Kind, State};
 use serde_json::{json, Value};
 

@@ -1,4 +1,4 @@
-use notchling_engine::cluster::{qualify, NodeId};
+use notchling_cluster::{qualify, NodeId};
 use serde_json::{json, Map, Value};
 
 pub const ID_MAX: usize = 128;

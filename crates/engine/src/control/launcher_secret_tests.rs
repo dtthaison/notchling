@@ -1,5 +1,5 @@
 use super::*;
-use crate::cluster::grant_files::GrantValue;
+use crate::control::grant_value::GrantValue;
 use std::time::Duration;
 
 const MARKER: &str = "NL-MARKER-701";

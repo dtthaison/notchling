@@ -11,9 +11,10 @@ DEPENDENCY = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*(?:=|\.)")
 
 FORBIDDEN = {
     "ptyhost": ["notchling-engine"],
-    "engine": ["notchling-bridge", "p12"],
+    "engine": ["notchling-bridge", "notchling-cluster", "p12"],
     "app": ["notchling-bridge", "p12"],
-    "agent": ["notchling-bridge"],
+    "agent": ["notchling-bridge", "notchling-cluster"],
+    "work": ["notchling-cluster"],
     "term": ["notchling-engine", "notchling-locale", "notchling-events", "notchling-work"],
 }
 

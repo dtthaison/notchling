@@ -2,9 +2,9 @@ use super::{HeadlessSwitches, NodeCalls, SwitchPanel, NODE_SWITCH_SET};
 use crate::acting_ops_tests::FakeRoom;
 use crate::cluster_node::{Hooks, LocalCalls};
 use crate::cluster_testkit::{eventually, pair, Dir, FakeCalls, Opts};
+use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::{Desired, LocalCmd};
 use notchling_cluster_net::MemNet;
-use notchling_engine::cluster::wire::{Origin, OriginTier};
-use notchling_engine::cluster::{Desired, LocalCmd};
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -206,7 +206,7 @@ fn other_ops_pass_through() {
         switches: k.switches.clone(),
     };
     let origin = Origin {
-        node: notchling_engine::cluster::NodeId::parse("0123456789abcdef").unwrap(),
+        node: notchling_cluster::NodeId::parse("0123456789abcdef").unwrap(),
         tier: OriginTier::Node,
     };
     calls.call("shell.run", &json!({}), &origin).unwrap();

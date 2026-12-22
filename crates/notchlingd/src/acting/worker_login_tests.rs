@@ -1,6 +1,6 @@
 use crate::acting_ops_tests::{caller, sessions, setup_in, Setup, PROMPT};
 use crate::cluster_logins::LoginEnv;
-use notchling_engine::cluster::grant_files::GrantValue;
+use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::control::{FakeLauncher, LaunchOutput, Launcher};
 use notchling_engine::sessions::Roots;
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, Tier};

@@ -1,4 +1,4 @@
-use notchling_engine::cluster::build_id::build_id;
+use notchling_engine::machines::build_id::build_id;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

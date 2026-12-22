@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use notchling_engine::cluster::build_id::build_id;
+use notchling_engine::machines::build_id::build_id;
 use notchling_engine::machines::registry::Machine;
 use notchling_engine::machines::release_download::this_release;
 use notchling_engine::machines::step::{ClusterTokens, StepId};

@@ -1,6 +1,6 @@
 use super::*;
-use notchling_engine::cluster::logins::argv_read_only;
 use notchling_engine::inbox::{ActionId, Item};
+use notchling_engine::machines::logins::argv_read_only;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 #[derive(Default)]
@@ -300,7 +300,7 @@ fn the_keychain_check_is_one_exact_argv_that_never_reads_the_secret() {
     let r = rig_on("macos", &[ON, Some((0, ""))], true, no_files());
     r.probe.refresh();
     let calls = keychain_calls(&r);
-    assert_eq!(calls, [notchling_engine::cluster::logins::keychain_argv()]);
+    assert_eq!(calls, [notchling_engine::machines::logins::keychain_argv()]);
     for argv in &calls {
         assert!(argv.iter().all(|w| w != "-w" && w != "-g"), "{argv:?}");
         assert_eq!(argv[1], "find-generic-password");
