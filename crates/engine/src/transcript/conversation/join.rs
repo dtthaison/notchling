@@ -47,7 +47,7 @@ fn has_messages(conversation: &Conversation) -> bool {
         .any(|i| matches!(i.kind, ItemKind::User { .. } | ItemKind::Assistant { .. }))
 }
 
-pub(crate) fn earlier_message_paths(path: &str) -> Vec<String> {
+pub fn earlier_message_paths(path: &str) -> Vec<String> {
     let own = session_cursors().read(path).unwrap_or_else(empty);
     earlier_sources(path, &own).0
 }

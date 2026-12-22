@@ -10,7 +10,7 @@ use crate::log_ops::LogOps;
 use crate::log_rotate::{StderrLog, CHECK_EVERY};
 use crate::log_start;
 use crate::signals;
-use notchling_engine::bridge::net::ports as bridge_ports;
+use notchling_bridge::net::ports as bridge_ports;
 use notchling_engine::logs::KeyStore;
 use notchling_engine::machines::roots::MachineRoots;
 use notchling_engine::organizations::Organizations;

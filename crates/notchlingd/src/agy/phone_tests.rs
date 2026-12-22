@@ -1,7 +1,7 @@
 use crate::bridge_backend::DaemonSources;
 use crate::every_session_tests::{claude_list, every, every_with_agy, sources, Fixture, AGY_ID};
-use notchling_engine::bridge::backend::BridgeBackend;
-use notchling_engine::bridge::live::{ActingOff, LiveBackend};
+use notchling_bridge::backend::BridgeBackend;
+use notchling_bridge::live::{ActingOff, LiveBackend};
 use notchling_engine::bridge::model::{Session, SessionState};
 use serde_json::{json, Value};
 

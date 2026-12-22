@@ -219,7 +219,7 @@ pub fn parse_response(data: &[u8]) -> Result<HttpResponse, String> {
     });
     let body = &data[end + 4..];
     let body = if chunked {
-        crate::bridge::net::fetch::parse_response(
+        crate::bridge::net::http_response::parse_response(
             &[
                 b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
                 body,

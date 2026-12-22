@@ -4433,6 +4433,7 @@ dependencies = [
  "gpui",
  "libc",
  "notchling-agent",
+ "notchling-bridge",
  "notchling-engine",
  "notchling-kit",
  "notchling-local-api",
@@ -4450,6 +4451,28 @@ dependencies = [
  "security-framework",
  "serde_json",
  "wry",
+]
+
+[[package]]
+name = "notchling-bridge"
+version = "2.10.0"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "libc",
+ "notchling-engine",
+ "notchling-events",
+ "notchling-platform",
+ "notchling-protocol",
+ "p12",
+ "rcgen",
+ "ring",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "tungstenite",
 ]
 
 [[package]]
@@ -4499,7 +4522,6 @@ dependencies = [
  "notchling-platform",
  "notchling-protocol",
  "notchling-term",
- "p12",
  "rcgen",
  "regex",
  "ring",
@@ -4512,9 +4534,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "toml 0.8.23",
- "tungstenite",
  "windows-sys 0.61.2",
- "zeroize",
 ]
 
 [[package]]
@@ -4567,6 +4587,7 @@ dependencies = [
  "hmac",
  "libc",
  "notchling-agent",
+ "notchling-bridge",
  "notchling-cluster-net",
  "notchling-engine",
  "notchling-events",

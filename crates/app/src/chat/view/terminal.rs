@@ -900,7 +900,7 @@ fn who() -> &'static str {
     static WHO: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     WHO.get_or_init(|| {
         let user = std::env::var("USER").unwrap_or_default();
-        let host = notchling_engine::bridge::net::bridge::host_name().unwrap_or_default();
+        let host = notchling_engine::bridge::net::host_name().unwrap_or_default();
         let host = host.split('.').next().unwrap_or_default();
         format!("{user}@{host}")
     })

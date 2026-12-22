@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const DEVICES: &str = include_str!("../../../engine/src/bridge/net/testdata/devices.swift.json");
+const DEVICES: &str = include_str!("../../../bridge/src/net/testdata/devices.swift.json");
 const HOSTNAME: &str = "planted-tunnel.example";
 const CLIENT_SECRET: &str = "planted-client-secret";
 

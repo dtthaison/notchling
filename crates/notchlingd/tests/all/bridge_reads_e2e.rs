@@ -6,7 +6,7 @@ use common::{home, notchling, scratch, Daemon};
 use serde_json::{json, Value};
 use std::path::Path;
 
-const DEVICES: &str = include_str!("../../../engine/src/bridge/net/testdata/devices.swift.json");
+const DEVICES: &str = include_str!("../../../bridge/src/net/testdata/devices.swift.json");
 const HOSTNAME: &str = "planted-tunnel.example";
 const CLIENT_SECRET: &str = "planted-client-secret";
 

@@ -19,6 +19,7 @@ serde.workspace = true
 serde_json.workspace = true
 notchling-agent = { path = "../agent" }
 notchling-cluster-net = { path = "../cluster-net" }
+notchling-bridge = { path = "../bridge" }
 notchling-engine = { path = "../engine" }
 notchling-events = { path = "../events" }
 notchling-local-api = { path = "../local-api" }

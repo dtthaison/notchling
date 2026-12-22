@@ -1,8 +1,8 @@
 use crate::bridge_backend::answer_json;
-use notchling_engine::bridge::model::{PendingPrompt, PromptKind, Session};
-use notchling_engine::bridge::relay::{
+use notchling_bridge::relay::{
     Call, Cancelled, HeldAct, HeldList, HeldNoticeView, HeldRef, HeldView, Relay, Routed,
 };
+use notchling_engine::bridge::model::{PendingPrompt, PromptKind, Session};
 use notchling_engine::bridge::BridgeFailure;
 use notchling_engine::cluster::held::{Found, Held, HeldQueue, HeldTarget};
 use notchling_engine::cluster::persist;

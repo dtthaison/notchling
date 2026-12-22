@@ -1,7 +1,7 @@
 use super::facts::{self, TranscriptFacts};
 use super::suggest::{git_branch, VizSignals};
 use super::web_url;
-use crate::bridge::connection::lock;
+use crate::bridge::lock;
 use crate::bridge::model::Session;
 use notchling_protocol::generated as wire;
 use std::collections::HashMap;

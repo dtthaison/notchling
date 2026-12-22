@@ -4,7 +4,7 @@ use crate::acting_ops::NoTerminal;
 use crate::acting_ops_tests::{row, FakeRoom};
 use crate::bridge_backend::{Approvals, DaemonActing};
 use crate::inbox_ops::InboxOps;
-use notchling_engine::bridge::live::Acting as _;
+use notchling_bridge::live::Acting as _;
 use notchling_engine::bridge::model::{Control, Session, SessionState};
 use notchling_engine::sessions::Roots;
 use std::net::TcpStream;
@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
-const DEVICES: &str = include_str!("../../../engine/src/bridge/net/testdata/devices.swift.json");
+const DEVICES: &str = include_str!("../../../bridge/src/net/testdata/devices.swift.json");
 
 struct Scratch(PathBuf);
 

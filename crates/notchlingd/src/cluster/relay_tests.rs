@@ -1,5 +1,5 @@
 use crate::cluster_relay_testkit::*;
-use notchling_engine::bridge::relay::{Cancelled, Relay, Routed};
+use notchling_bridge::relay::{Cancelled, Relay, Routed};
 use notchling_engine::bridge::BridgeFailure;
 use notchling_engine::cluster::wire::WireError;
 use serde_json::json;
