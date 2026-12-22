@@ -7,7 +7,7 @@ use crate::cluster_sessions::{agent_row, Peer, RemoteSessions, RowSource};
 use crate::cluster_switches::LateHandler;
 use crate::every_session_tests::sources;
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::bridge::live::{Acting, Sources};
+use notchling_bridge::live::{Acting, Sources};
 use notchling_engine::bridge::model::{
     Control, PendingPrompt, PromptKind, PromptResponse, Session,
 };

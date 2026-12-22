@@ -12,17 +12,17 @@
    "reason": "A reader thread ends when the child's pipe closes; the child runs under its own deadline or is killed first."
   },
   {
-   "path": "crates/engine/src/bridge/net/bridge.rs",
+   "path": "crates/bridge/src/net/bridge.rs",
    "text": "let _ = ticker.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/engine/src/bridge/net/server.rs",
+   "path": "crates/bridge/src/net/server.rs",
    "text": "let _ = thread.join();",
    "reason": "A worker owned by this struct is told to stop (flag or dropped sender) and then joined at shutdown, when it is between ticks."
   },
   {
-   "path": "crates/engine/src/bridge/net/server.rs",
+   "path": "crates/bridge/src/net/server.rs",
    "text": "running = self.done.wait(running).unwrap_or_else(|e| e.into_inner());",
    "reason": "Back-pressure wait: a handler slot frees when a running handler ends, and each handler ends on its own socket deadline."
   },

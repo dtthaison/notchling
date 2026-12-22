@@ -5,7 +5,7 @@ use crate::catalog_ops_tests::seeded;
 use crate::every_session::EverySession;
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::bridge::live::{Acting as _, Sources as _};
+use notchling_bridge::live::{Acting as _, Sources as _};
 use notchling_engine::catalog::{LiveModel, Tier, Tool};
 use notchling_engine::control::{Command, FakeLauncher, LaunchOutput, Launcher};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};

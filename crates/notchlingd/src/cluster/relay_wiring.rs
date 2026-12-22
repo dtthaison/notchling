@@ -5,7 +5,7 @@ use crate::bridge_ops::BridgeOps;
 use crate::cluster_move::{Acts, LateLink, Link};
 use crate::cluster_node::wire_error;
 use crate::cluster_relay::{HeldRelay, Limits, Parts, SetView, Wire};
-use notchling_engine::bridge::net::devices::Replica;
+use notchling_bridge::net::devices::Replica;
 use notchling_engine::cluster::main_sessions::MainSession;
 use notchling_engine::cluster::snapshot::plan::bridge_devices;
 use notchling_engine::cluster::standby_store::StandbyStore;

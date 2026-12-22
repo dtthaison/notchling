@@ -532,7 +532,7 @@ RULES: List[Rule] = [
          exclude=LOG_WRITER_EXCLUDE),
     Rule("LINT-NO-UNBOUNDED-WAIT", "A wait in the daemon or engine has a deadline: use recv_timeout, wait_timeout and a read timeout; "
          "a join, recv or wait without one hung a build 13 hours",
-         ("crates/notchlingd/src/**/*.rs", "crates/engine/src/**/*.rs"), _unbounded_wait,
+         ("crates/notchlingd/src/**/*.rs", "crates/engine/src/**/*.rs", "crates/bridge/src/**/*.rs"), _unbounded_wait,
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv(); }\n"),
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv_timeout(d); }\n"),
          exclude=TEST_FILES),

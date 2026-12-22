@@ -1,6 +1,6 @@
 use crate::cluster_relay::{NOTICES_PER_DEVICE, STAY_CAP_MS, STAY_FIRST_MS};
 use crate::cluster_relay_testkit::*;
-use notchling_engine::bridge::relay::{Relay, Routed};
+use notchling_bridge::relay::{Relay, Routed};
 use notchling_engine::cluster::held::HeldQueue;
 use notchling_engine::cluster::persist;
 use notchling_engine::cluster::wire::WireError;
@@ -208,12 +208,12 @@ fn a_command_relayed_straight_is_not_sent_again_after_a_restart() {
         Routed::Done(_)
     ));
     let reborn = reborn(&rig);
-    let act = notchling_engine::bridge::relay::HeldAct::Message {
+    let act = notchling_bridge::relay::HeldAct::Message {
         session_id: session.clone(),
         text: "straight".to_string(),
     };
     let found = crate::cluster_relay_testkit::session(&session);
-    let again = reborn.route(&notchling_engine::bridge::relay::Call {
+    let again = reborn.route(&notchling_bridge::relay::Call {
         device: DEV,
         request: "7",
         key: Some("k-1"),
@@ -235,12 +235,12 @@ fn a_straight_send_that_is_refused_leaves_no_record_after_a_restart() {
     ));
     let reborn = reborn(&rig);
     *rig.net.reply.lock().unwrap() = Ok(json!({}));
-    let act = notchling_engine::bridge::relay::HeldAct::Message {
+    let act = notchling_bridge::relay::HeldAct::Message {
         session_id: session.clone(),
         text: "straight".to_string(),
     };
     let found = crate::cluster_relay_testkit::session(&session);
-    reborn.route(&notchling_engine::bridge::relay::Call {
+    reborn.route(&notchling_bridge::relay::Call {
         device: DEV,
         request: "7",
         key: Some("k-1"),

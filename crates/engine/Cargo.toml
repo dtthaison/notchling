@@ -18,7 +18,7 @@ serde.workspace = true
 serde_json.workspace = true
 notchling-term = { path = "../term" }
 notchling-platform = { path = "../platform" }
-# The bridge (E5a) answers in the generated `agentconsole.v1` types.
+# The session model speaks the generated `agentconsole.v1` types.
 notchling-protocol = { path = "../protocol" }
 # The typed events, the Audit's seal and its check (decision XXXX).
 notchling-events = { path = "../events" }
@@ -26,14 +26,11 @@ notchling-events = { path = "../events" }
 sha2.workspace = true
 toml.workspace = true
 base64.workspace = true
-# The phone bridge's transport (bridge::net): TLS with ring's provider (not aws-lc-rs), the Swift
-# app's PKCS#12 identity, and RS256 for Cloudflare Access tokens.
+# TLS with ring's provider (not aws-lc-rs), for the engine's own HTTPS requests.
 rustls.workspace = true
 rustls-pki-types.workspace = true
 ring.workspace = true
-zeroize.workspace = true
-p12.workspace = true
-# The OS's root certificates, for the one HTTPS GET the bridge makes (Cloudflare Access's keys).
+# The OS's root certificates, for those requests.
 rustls-native-certs = "0.8.5"
 # Visualize (E15) finds mermaid blocks, local URLs and device names in transcripts; the Swift app used NSRegularExpression.
 regex.workspace = true
@@ -48,9 +45,8 @@ notchling-locale = { path = "../locale", optional = true }
 [dev-dependencies]
 libc.workspace = true
 notchling-engine = { path = ".", features = ["test-words"] }
-# Test certificates only, and an independent WebSocket client to talk to the bridge.
+# Test certificates only.
 rcgen.workspace = true
-tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
