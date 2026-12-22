@@ -326,6 +326,10 @@ impl Permissions {
         self.auto.set_folder(folder);
     }
 
+    pub(crate) fn set_sandbox_reach(&mut self, offline: bool, temp: std::path::PathBuf) {
+        self.auto.set_sandbox_reach(offline, temp);
+    }
+
     pub(crate) fn set_review_context(&mut self, goal: String, recent: String) {
         self.auto.set_context(goal, recent);
     }
@@ -473,14 +477,13 @@ impl Permissions {
         );
         let folder_edit =
             req.class == Class::Edit && matches!(access, Access::Edit { outside: false });
-        let check_quotes = match req.class {
-            Class::Shell => true,
-            Class::Read | Class::Free => false,
-            Class::Edit => !folder_edit,
-            _ => true,
-        };
+        let quoted = !matches!(req.class, Class::Read | Class::Free) && self.auto.quotes(input);
+        let confined =
+            matches!(access, Access::Shell { sandboxed: true }) && self.auto.reviews_quoted_shell();
+        let quoted_shell = quoted && confined;
+        let quote_stops = quoted && !folder_edit && !confined;
         let grant = prompt_grant(&req.grant, &gate);
-        if let Some(reason) = self.auto.held(req, input, named, secret_read, check_quotes) {
+        if let Some(reason) = self.auto.held(req, input, named, secret_read, quote_stops) {
             self.auto.decided(req.tool, "ask", &reason);
             note("ask", BY, Some(&reason));
             return self.gated(
@@ -493,10 +496,11 @@ impl Permissions {
                 None,
             );
         }
-        if rule_allows {
+        if rule_allows && !quoted_shell {
             note("allow", "rule", None);
             return Verdict::Run;
         }
+        let forced = forced || quoted_shell;
         if !forced && self.granted.contains(&grant) {
             note("allow", "rule", Some("allowed for this session"));
             return Verdict::Run;
@@ -506,7 +510,6 @@ impl Permissions {
         if !reviewed {
             return Verdict::Run;
         }
-        let quoted = folder_edit && self.auto.quotes(input);
         let mut why: Option<String> = None;
         let reviewed = {
             let mut keep = |state: &str, by: &str, reason: Option<&str>| {
@@ -527,7 +530,7 @@ impl Permissions {
             (masker, why.as_deref().map(Why::Reviewer)),
             note,
             forced,
-            always,
+            always.filter(|_| !quoted_shell),
         )
     }
 

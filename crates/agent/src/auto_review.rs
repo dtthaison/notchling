@@ -120,6 +120,8 @@ pub(crate) struct Auto {
     seen: Provenance,
     tracked: Arc<dyn Tracked>,
     folder: Option<PathBuf>,
+    temp: Option<PathBuf>,
+    offline: bool,
     goal: String,
     recent: String,
     tally: Tally,
@@ -137,6 +139,8 @@ impl Default for Auto {
             seen: Provenance::default(),
             tracked: Arc::new(GitIndex),
             folder: None,
+            temp: None,
+            offline: false,
             goal: String::new(),
             recent: String::new(),
             tally: Tally::default(),
@@ -289,6 +293,15 @@ impl Auto {
         self.folder = Some(folder);
     }
 
+    pub fn set_sandbox_reach(&mut self, offline: bool, temp: PathBuf) {
+        self.offline = offline;
+        self.temp = Some(temp);
+    }
+
+    pub fn reviews_quoted_shell(&self) -> bool {
+        self.offline && !self.seen.saturated()
+    }
+
     pub fn set_context(&mut self, goal: String, recent: String) {
         self.goal = goal;
         self.recent = recent;
@@ -304,7 +317,8 @@ impl Auto {
     }
 
     pub fn quotes(&self, input: &Value) -> bool {
-        self.seen.quotes(input)
+        self.seen
+            .quotes_beyond_paths(input, self.folder.as_deref(), self.temp.as_deref())
     }
 
     pub fn held(
@@ -313,13 +327,13 @@ impl Auto {
         input: &Value,
         named_rule: bool,
         secret_read: bool,
-        check_quotes: bool,
+        quote_stops: bool,
     ) -> Option<String> {
         if named_rule {
             return Some(RULE_ASKS.to_string());
         }
         let folder = self.folder.as_deref();
-        if check_quotes && self.seen.quotes(input) {
+        if quote_stops {
             return Some(QUOTES.to_string());
         }
         let command = text_of(input, "command").filter(|_| req.class == Class::Shell);
@@ -423,3 +437,7 @@ mod tests;
 #[cfg(test)]
 #[path = "auto_review_log_tests.rs"]
 mod log_tests;
+
+#[cfg(test)]
+#[path = "auto_quote_tests.rs"]
+mod quote_tests;

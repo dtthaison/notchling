@@ -51,6 +51,7 @@ pub(crate) struct Sandbox {
     pub files: Arc<FilePolicy>,
     pub profile: Option<Arc<str>>,
     pub read_only_profile: Option<Arc<str>>,
+    pub network: bool,
 }
 
 pub(crate) struct Settings<'a> {
@@ -187,6 +188,10 @@ fn protect_project(protected: &mut Vec<PathBuf>, root: &Path) {
 }
 
 impl Sandbox {
+    pub fn offline(&self) -> bool {
+        self.profile.is_some() && !self.network
+    }
+
     pub fn new(
         cwd: &Path,
         agent_home: &Path,
@@ -210,6 +215,7 @@ impl Sandbox {
             files: Arc::new(files),
             profile: None,
             read_only_profile: None,
+            network: settings.network,
         };
         if settings.disabled || !settings.probe || !sandbox::available() {
             return Ok(ready);

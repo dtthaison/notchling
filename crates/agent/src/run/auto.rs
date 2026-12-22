@@ -65,6 +65,8 @@ impl Session<'_> {
         if self.permissions.mode() != Mode::Auto {
             return;
         }
+        let (offline, spill) = (self.sandbox.offline(), self.spill_dir());
+        self.permissions.set_sandbox_reach(offline, spill);
         let (goal, recent) = review_context(&self.history.messages());
         self.permissions
             .set_review_context(self.masker.mask(&goal), self.masker.mask(&recent));
