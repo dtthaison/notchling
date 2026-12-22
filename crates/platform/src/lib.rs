@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod app_procs;
 pub mod apps;
