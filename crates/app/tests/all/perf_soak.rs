@@ -98,6 +98,9 @@ fn run(mode: &str, seconds: u64, root: &Root) -> Outcome {
         assert!(Instant::now() < deadline, "the run took too long: {seen:?}");
         while let Ok(line) = heard.try_recv() {
             ready |= line == "bench: ready";
+            if line.starts_with("startup: ") {
+                println!("{line}");
+            }
             if let Some(text) = line.strip_prefix("bench-json: ") {
                 json_line = Some(text.to_owned());
             }
