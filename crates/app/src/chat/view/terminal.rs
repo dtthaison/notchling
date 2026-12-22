@@ -27,8 +27,8 @@ use crate::chat::format::short_path;
 use crate::chat::page_panel::panel_width;
 use crate::chat::remote_control::Action;
 use crate::chat::terminal::{
-    boundary_at, bytes, grid, paste, rgb as cell_rgb, selected_text, shown_rows, word_at,
-    Selection, Tabs, CELL, LINE,
+    boundary_at, bytes, grid, paste, resize_to, rgb as cell_rgb, selected_text, settle, shown_rows,
+    start_size, word_at, Selection, Tabs, CELL, LINE,
 };
 use crate::chat::terminal_paint as paint;
 use crate::chat::terminal_sample::sample;
@@ -73,6 +73,7 @@ pub struct State {
     ticking: bool,
     pub focus_next: bool,
     pub looks_focused: bool,
+    panel: Rc<Cell<Option<(u16, u16)>>>,
 }
 
 impl State {
@@ -81,12 +82,12 @@ impl State {
     }
 }
 
-fn start(cwd: &str, home: &Path, cx: &mut Context<ChatView>) -> Result<Shell, String> {
+fn start(cwd: &str, view: &ChatView, cx: &mut Context<ChatView>) -> Result<Shell, String> {
     let program = std::env::var("SHELL")
         .ok()
         .filter(|s| s.starts_with('/'))
         .unwrap_or_else(|| "/bin/zsh".to_owned());
-    start_program(&program, &["-l"], &[], cwd, home, cx)
+    start_program(&program, &["-l"], &[], cwd, view, cx)
 }
 
 fn start_program(
@@ -94,16 +95,17 @@ fn start_program(
     args: &[&str],
     env: &[(&str, &str)],
     cwd: &str,
-    home: &Path,
+    view: &ChatView,
     cx: &mut Context<ChatView>,
 ) -> Result<Shell, String> {
+    let home = view.root.home.as_path();
     let folder = if Path::new(cwd).is_dir() {
         cwd.to_owned()
     } else {
         home.to_string_lossy().into_owned()
     };
     let note = super::folder_strip::gone_note(cwd);
-    let (rows, cols) = (24, 80);
+    let (rows, cols) = start_size(view.terminal.panel.get());
     let mut command = PtyCommand::new(program);
     command
         .args(args)
@@ -118,6 +120,9 @@ fn start_program(
             .map_err(|e| t::chat::terminal_start_failed(program, &e.to_string()))?,
     );
     let mut first = TerminalScreen::new(usize::from(rows), usize::from(cols));
+    if args.first() == Some(&"attach") {
+        first.hold_foreign_frames();
+    }
     if let Some(note) = note {
         first.feed(note.as_bytes());
     }
@@ -136,6 +141,7 @@ fn start_program(
         std::thread::spawn(move || {
             let mut buf = vec![0u8; 16 * 1024];
             while !stop.load(Ordering::Relaxed) {
+                settle(&screen, &dirty);
                 match pty.read_timeout(&mut buf, Duration::from_millis(200)) {
                     Ok(ReadOutcome::Data(n)) => {
                         let replies = {
@@ -202,7 +208,7 @@ impl ChatView {
         let home = self.root.home.clone();
         let cwd = home.to_string_lossy().into_owned();
         for _ in 0..2 {
-            if let Ok(shell) = start_program("/bin/cat", &[], &[], &cwd, &home, cx) {
+            if let Ok(shell) = start_program("/bin/cat", &[], &[], &cwd, self, cx) {
                 shell
                     .screen
                     .lock()
@@ -233,7 +239,7 @@ impl ChatView {
         let env: Vec<(&str, &str)> = config_dir
             .map(|dir| vec![("CLAUDE_CONFIG_DIR", dir)])
             .unwrap_or_default();
-        let mut shell = start_program(&claude, &["attach", job], &env, cwd, &home, cx)?;
+        let mut shell = start_program(&claude, &["attach", job], &env, cwd, self, cx)?;
         shell.name = command.trim().to_owned();
         let pty = shell.pty.clone();
         let stop = shell.stop.clone();
@@ -281,7 +287,7 @@ impl ChatView {
             .as_deref()
             .map(|dir| vec![("CLAUDE_CONFIG_DIR", dir)])
             .unwrap_or_default();
-        match start_program(&claude, &["attach", job], &env, &agent.cwd, &home, cx) {
+        match start_program(&claude, &["attach", job], &env, &agent.cwd, self, cx) {
             Ok(mut shell) => {
                 shell.name = agent.name.trim().to_owned();
                 if self.page.is_open() {
@@ -302,7 +308,6 @@ impl ChatView {
         if self.refuse_selected(Action::Terminal, cx) {
             return;
         }
-        let home = self.root.home.clone();
         let cwd = self
             .selected_session()
             .map(|s| s.agent.cwd.clone())
@@ -312,7 +317,7 @@ impl ChatView {
             &["-n", "+1", "-f", path],
             &[],
             &cwd,
-            &home,
+            self,
             cx,
         ) {
             Ok(mut shell) => {
@@ -335,12 +340,11 @@ impl ChatView {
         if self.refuse_selected(Action::Terminal, cx) {
             return;
         }
-        let home = self.root.home.clone();
         let cwd = self
             .selected_session()
             .map(|s| s.agent.cwd.clone())
             .unwrap_or_default();
-        match start_program("/bin/zsh", &["-ilc", command], &[], &cwd, &home, cx) {
+        match start_program("/bin/zsh", &["-ilc", command], &[], &cwd, self, cx) {
             Ok(mut shell) => {
                 shell.name = command.trim().to_owned();
                 if self.page.is_open() {
@@ -397,8 +401,7 @@ impl ChatView {
             .selected_session()
             .map(|s| s.agent.cwd.clone())
             .unwrap_or_default();
-        let home = self.root.home.clone();
-        match start(&cwd, &home, cx) {
+        match start(&cwd, self, cx) {
             Ok(shell) => {
                 self.terminal.tabs.add(shell);
                 self.terminal.open = true;
@@ -610,6 +613,7 @@ fn header(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Div {
 fn screen(
     shell: &Shell,
     looks_focused: bool,
+    panel: Rc<Cell<Option<(u16, u16)>>>,
     a: Appearance,
     window: &Window,
     chat: WeakEntity<ChatView>,
@@ -755,13 +759,14 @@ fn screen(
                 f32::from(bounds.size.width) - 2.0 * PAD_X,
                 f32::from(bounds.size.height) - 2.0 * PAD_Y,
             );
-            if wanted != size.get() {
-                size.set(wanted);
+            panel.set(Some(wanted));
+            if let Some((rows, cols)) = resize_to(size.get(), wanted) {
+                size.set((rows, cols));
                 screen
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .resize(usize::from(wanted.0), usize::from(wanted.1));
-                let _ = pty.resize(wanted.0, wanted.1);
+                    .resize(usize::from(rows), usize::from(cols));
+                let _ = pty.resize(rows, cols);
             }
         },
     )
@@ -955,6 +960,7 @@ pub fn render(
         .child(screen(
             shell,
             view.terminal.looks_focused,
+            view.terminal.panel.clone(),
             a,
             window,
             cx.entity().downgrade(),

@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 
+use super::frames::{Frames, RULE};
 use super::width;
 
 pub const SCROLLBACK: usize = 5000;
@@ -83,6 +84,7 @@ pub struct TerminalScreen {
     pub(super) app_cursor_keys: bool,
     pub(super) bracketed_paste: bool,
     pub(super) mouse_tracking: bool,
+    pub(super) frames: Option<Frames>,
     pub(super) sgr_mouse: bool,
     pub(super) replies: Vec<u8>,
     pub(super) style: TermStyle,
@@ -113,6 +115,7 @@ impl TerminalScreen {
             app_cursor_keys: false,
             bracketed_paste: false,
             mouse_tracking: false,
+            frames: None,
             sgr_mouse: false,
             replies: Vec::new(),
             style: TermStyle::default(),
@@ -137,13 +140,19 @@ impl TerminalScreen {
         self.cols
     }
     pub fn cells(&self) -> &[Vec<TermCell>] {
-        &self.cells
+        self.held().map_or(&self.cells, |f| &f.kept)
     }
     pub fn cursor(&self) -> (usize, usize) {
-        (self.cursor_row, self.cursor_col)
+        match self.held() {
+            Some(f) => f.kept_cursor.unwrap_or_default(),
+            None => (self.cursor_row, self.cursor_col),
+        }
     }
     pub fn cursor_visible(&self) -> bool {
-        self.cursor_visible
+        match self.held() {
+            Some(f) => f.kept_cursor.is_some(),
+            None => self.cursor_visible,
+        }
     }
     pub fn app_cursor_keys(&self) -> bool {
         self.app_cursor_keys
@@ -169,7 +178,7 @@ impl TerminalScreen {
     }
 
     pub fn lines(&self) -> Vec<String> {
-        self.cells
+        self.cells()
             .iter()
             .map(|row| {
                 let mut s: String = row.iter().map(|c| c.text.as_str()).collect();
@@ -181,7 +190,7 @@ impl TerminalScreen {
     }
 
     pub fn shades(&self) -> Vec<Vec<Shade>> {
-        self.cells
+        self.cells()
             .iter()
             .map(|row| {
                 row.iter()
@@ -207,6 +216,12 @@ impl TerminalScreen {
         fit(&mut self.cells);
         if let Some(main) = self.saved_main.as_mut() {
             fit(main);
+        }
+        if let Some(frames) = self.frames.as_mut() {
+            fit(&mut frames.kept);
+            for cursor in [&mut frames.kept_cursor, &mut frames.shown_cursor] {
+                *cursor = cursor.map(|(r, c)| (r.min(new_rows - 1), c.min(new_cols - 1)));
+            }
         }
         self.rows = new_rows;
         self.cols = new_cols;
@@ -331,6 +346,10 @@ impl TerminalScreen {
         }
         let wide = width::is_wide(c);
         if self.wrap_pending {
+            let last = &self.cells[self.cursor_row][self.cols - 1];
+            if c == RULE && last.text.starts_with(RULE) {
+                self.frame_is_foreign();
+            }
             self.wrap_pending = false;
             self.cursor_col = 0;
             self.line_feed();
@@ -462,6 +481,7 @@ impl TerminalScreen {
         self.style = TermStyle::default();
         self.cells = vec![vec![TermCell::default(); self.cols]; self.rows];
         self.saved_main = None;
+        self.release_frame();
         self.cursor_row = 0;
         self.cursor_col = 0;
         self.top = 0;
