@@ -64,6 +64,13 @@ class UnixOnlyTests(unittest.TestCase):
                 "    let b = std::os::unix::fs::symlink(x, y);\n}\n")
         self.assertEqual([n for n, _ in unix(text)], [4])
 
+    def test_cfg_on_a_closure_field_outlasts_the_commas_between_its_bars(self):
+        for closure in ["|a, b|", "move |a, b|", "&|a, b|"]:
+            text = ("fn f() -> S {\n    S {\n        #[cfg(unix)]\n"
+                    f"        hook: {closure} std::os::unix::fs::symlink(a, b),\n"
+                    "        other: std::os::unix::fs::symlink(x, y),\n    }\n}\n")
+            self.assertEqual([n for n, _ in unix(text)], [5], closure)
+
     def test_test_cfg_alone_does_not_gate(self):
         text = "#[cfg(test)]\nmod tests {\n    use std::os::unix::fs::PermissionsExt;\n}\n"
         self.assertEqual([n for n, _ in unix(text)], [3])

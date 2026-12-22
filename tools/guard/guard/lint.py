@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from guard import apponly, locale_lint, mistakes, platform_lint, protocol_additive, quarantine
+from guard import apponly, locale_lint, mistakes, panic_lint, platform_lint, protocol_additive, quarantine
 from guard.source import strip_code, strip_comments
 from guard.tomldeps import lines_naming_outside_macos
 from guard.zones import glob_regex
@@ -274,6 +274,9 @@ def _quarantine_parses(path: str, lines: List[str], repo: Path) -> Found:
 NEUTRAL_TEST_FILES = TEST_ONLY_FILES + ("**/*_tests*.rs", "**/fake*.rs", "**/*_testkit.rs", "**/testkit.rs", "**/*_fake.rs",
                                         "**/benches/**", "**/examples/**")
 PER_FILE_RULES = ("GUARD-TOOL-BRANCH", "GUARD-FORGE")
+NO_FREE_SLOT_RULES = PER_FILE_RULES + ("LINT-NO-PANIC",)
+GUARD_SOURCE = "tools/guard/guard/lint.py"
+BASE_REF = "origin/main"
 TOOL_KEYS = {"claude": "claude", "codex": "codex", "antigravity": "antigravity", "agy": "antigravity",
              "notchling": "notchling"}
 TOOL_VARIANT = re.compile(r"\b[A-Z]\w*::(Claude|Codex|Antigravity|Agy|Notchling)\w*")
@@ -472,6 +475,29 @@ def _unlisted_module(path: str, root: str, repo: Path) -> Found:
     return [(1, f"{path} is not named in a mod line of {candidates[0]}: it is never compiled")]
 
 
+UNSAFE_CRATES = {
+    "app": "AppKit, CoreGraphics and LocalAuthentication calls",
+    "bridge": "getifaddrs for the addresses the phone bridge listens on",
+    "embed": "memory maps and the GPU calls of the embedding model",
+    "engine": "process, socket, file lock and clock system calls",
+    "local-api": "the peer's user id, inherited descriptors and spawning",
+    "notchlingd": "process facts, signals and disk calls",
+    "platform": "the operating system layer: FSEvents, power, notifications, sysctl",
+    "ptyhost": "the pseudo terminal and its socket",
+    "term": "the unix pseudo terminal",
+    "work": "process groups and file permissions of check runs",
+}
+UNSAFE_WORD = re.compile(r"(?<![\w#])unsafe(?!\w)")
+
+
+def _unsafe_crates(path: str, lines: List[str], repo: Path) -> Found:
+    parts = path.split("/")
+    if len(parts) < 3 or parts[1] in UNSAFE_CRATES or not any(UNSAFE_WORD.search(l) for l in lines):
+        return []
+    code, _ = mistakes.code_lines(path, lines)
+    return [(i + 1, lines[i].strip()) for i, c in enumerate(code) if UNSAFE_WORD.search(c)]
+
+
 def _one_test_binary(path: str, lines: List[str], repo: Path) -> Found:
     parts = path.split("/")
     root = _test_bin_root(parts)
@@ -536,6 +562,20 @@ RULES: List[Rule] = [
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv(); }\n"),
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv_timeout(d); }\n"),
          exclude=TEST_FILES),
+    Rule("LINT-NO-PANIC", "The daemon's code cannot panic: return an error, use a default, or for a poisoned lock "
+         "unwrap_or_else(|e| e.into_inner()); no .unwrap(), .unwrap_err(), .expect(, .expect_err(, those four passed as "
+         "an Option or Result function, panic!, unreachable!, todo! or unimplemented!; a method of your own named "
+         "expect or unwrap is flagged too: rename it",
+         tuple(f"crates/{c}/src/**/*.rs" for c in ("notchlingd", "engine", "work", "local-api")), panic_lint.no_panic,
+         ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap(); }\n"),
+         ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap_or_else(|e| e.into_inner()); }\n"),
+         exclude=TEST_FILES),
+    Rule("LINT-UNSAFE-CRATES", "unsafe stays in the crates that need it: write it in one of those, or add the crate and "
+         "its reason to UNSAFE_CRATES in tools/guard/guard/lint.py",
+         ("crates/**/*.rs",), _unsafe_crates,
+         ("crates/events/src/x.rs", "fn f() { unsafe { g() } }\n"),
+         ("crates/platform/src/x.rs", "fn f() { unsafe { g() } }\n"),
+         exclude=EXCLUDE),
     Rule("LINT-CLAUDE-FILE-PARSE", "A file Claude Code rewrites in place (sessions/<pid>.json, jobs/<id>/state.json) is read with "
          "parse_object or parse_leading, never a strict serde_json parse: a shorter rewrite leaves stray closing braces; "
          "a file that names one has no strict parse at all",
@@ -671,11 +711,11 @@ def report_new(new: List[Violation], found: List[Violation]) -> None:
 
 
 def stale_counts(found: List[Violation], baseline: List[str]) -> List[str]:
-    now = Counter(fingerprint(v) for v in found if v.rule in PER_FILE_RULES)
+    now = Counter(fingerprint(v) for v in found if v.rule in NO_FREE_SLOT_RULES)
     out = []
     for fp, n in sorted(Counter(baseline).items()):
         parts = fp.split("|")
-        if parts[0] in PER_FILE_RULES and len(parts) > 2 and now[fp] < n:
+        if parts[0] in NO_FREE_SLOT_RULES and len(parts) > 2 and now[fp] < n:
             out.append(f"GUARD-BASELINE: {parts[1]} has {now[fp]} {parts[0]} now and {n} in the baseline; "
                        "run python3 -m guard lint --update-baseline to shrink it")
     return out
@@ -686,15 +726,54 @@ def read_baseline(path: Path) -> List[str]:
 
 
 def write_baseline(path: Path, entries: List[str]) -> None:
+    _save_baseline(path, sorted(entries))
+
+
+def _save_baseline(path: Path, entries: List[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
         "_comment": "Generated by python3 -m guard lint. Existing violations; it may only shrink "
                     "(python3 -m guard lint --update-baseline). Changing it is a protected change.",
-        "entries": sorted(entries),
+        "entries": entries,
     }, indent=1, ensure_ascii=False) + "\n")
 
 
-def main(repo: Path, write_new: bool = False, update: bool = False, show_warnings: bool = False) -> int:
+def _rule_at_base(repo: Path, rule_id: str) -> Optional[bool]:
+    shown = subprocess.run(["git", "-C", str(repo), "show", f"{BASE_REF}:{GUARD_SOURCE}"], capture_output=True)
+    if shown.returncode != 0:
+        return None
+    source = shown.stdout.decode("utf-8", errors="replace")
+    return re.search(rf'\bRule\(\s*"{re.escape(rule_id)}"', source) is not None
+
+
+def add_rule_entries(repo: Path, rule_id: str, errors: List[Violation]) -> int:
+    path = Path(repo) / BASELINE
+    if not any(r.id == rule_id and not r.warn for r in ALL_RULES):
+        print(f"GUARD-BASELINE: {rule_id} is not a lint rule that fails")
+        return 1
+    if not path.exists():
+        print(f"GUARD-BASELINE: there is no {BASELINE} yet (--write-baseline)")
+        return 1
+    baseline = read_baseline(path)
+    if any(e.split("|", 1)[0] == rule_id for e in baseline):
+        print(f"GUARD-BASELINE: {rule_id} already has entries; they can only shrink (--update-baseline)")
+        return 1
+    known = _rule_at_base(repo, rule_id)
+    if known is None:
+        print(f"GUARD-BASELINE: cannot read {GUARD_SOURCE} on {BASE_REF} to see that {rule_id} is new (git fetch)")
+        return 1
+    if known:
+        print(f"GUARD-BASELINE: {rule_id} is already on {BASE_REF}; its entries can only shrink (--update-baseline)")
+        return 1
+    added = sorted(fingerprint(v) for v in errors if v.rule == rule_id)
+    at = next((i for i, e in enumerate(baseline) if e.split("|", 1)[0] > rule_id), len(baseline))
+    _save_baseline(path, baseline[:at] + added + baseline[at:])
+    print(f"baseline: added {len(added)} {rule_id}")
+    return 0
+
+
+def main(repo: Path, write_new: bool = False, update: bool = False, show_warnings: bool = False,
+         add_rule: Optional[str] = None) -> int:
     found = run(repo)
     errors = [v for v in found if not v.warn]
     warnings = [v for v in found if v.warn]
@@ -707,6 +786,8 @@ def main(repo: Path, write_new: bool = False, update: bool = False, show_warning
         counts = Counter(v.rule for v in errors)
         print(f"wrote {BASELINE}: " + ", ".join(f"{k} {n}" for k, n in sorted(counts.items())))
         return 0
+    if add_rule:
+        return add_rule_entries(Path(repo), add_rule, errors)
     baseline = read_baseline(path)
     new = new_violations(errors, baseline)
     if update:
