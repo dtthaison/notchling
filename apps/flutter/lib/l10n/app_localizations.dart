@@ -1113,6 +1113,18 @@ abstract class AppL10n {
   /// **'Allow'**
   String get consentAllow;
 
+  /// Button on the Mac's card for one session's message to another: allow this one and every message from the same session to the same session for the next 8 hours.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow for 8 Hours'**
+  String get consentAllowForEightHours;
+
+  /// Button on the Mac's card for one session's message to another: the same as Allow for 8 Hours, for the next 7 days.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow for 7 Days'**
+  String get consentAllowForSevenDays;
+
   /// Shown on a card the agent asked again after a note. $note is what the user wrote.
   ///
   /// In en, this message translates to:
