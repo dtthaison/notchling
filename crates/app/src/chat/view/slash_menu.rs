@@ -81,8 +81,7 @@ impl ChatView {
             self.tools.editor.read(cx).text(),
             t::chat::slash_text_lead(),
         );
-        self.tools.editor.update(cx, |e, cx| e.set_text(&text, cx));
-        self.tools.unknown_slash = None;
+        self.replace_box(text, cx);
         self.send_text(cx);
     }
 

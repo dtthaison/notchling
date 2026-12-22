@@ -320,7 +320,7 @@ impl ChatView {
             return;
         };
         let text = self.tools.editor.read(cx).text().to_owned();
-        self.tools.agy_note = None;
+        self.tools.agy_note.take_if(|(row, _)| *row == id);
         self.tools.unknown_slash = None;
         self.tools.gate.unmark(&id);
         self.slash_typed(&text);
@@ -439,6 +439,7 @@ impl ChatView {
             return;
         };
         if self.tools.gate.blocked(&session.agent.id)
+            || self.tools.gate.removing(&session.agent.id)
             || self.tools.starting.contains_key(&session.agent.id)
         {
             return;
@@ -446,6 +447,7 @@ impl ChatView {
         self.dispatch(
             session,
             crate::chat::run_command::message(command),
+            false,
             false,
             cx,
         );
@@ -456,6 +458,7 @@ impl ChatView {
         session: Session,
         text: String,
         from_box: bool,
+        anyway: bool,
         cx: &mut Context<Self>,
     ) {
         let id = session.agent.id.clone();
@@ -474,7 +477,9 @@ impl ChatView {
             self.mark_reply(&id, cx);
             return;
         }
-        if from_box && self.hold_unknown_slash(&session, &text, cx) {
+        if anyway {
+            self.tools.unknown_slash.take_if(|(row, _, _)| *row == id);
+        } else if from_box && self.hold_unknown_slash(&session, &text, cx) {
             return;
         }
         let tool = super::tool::adapter(&session);
@@ -557,13 +562,8 @@ impl ChatView {
                 if let (Some(row), true) = (&adopted, is_draft(&held)) {
                     self.follow_draft_row(&held, row, cx);
                 } else if let Some(row) = adopted {
-                    if let Some(pick) = self.tools.picks.remove(&held) {
-                        self.tools.picks.insert(row.clone(), pick);
-                    }
-                    if let Some(out) = self.tools.outgoing.remove(&held) {
-                        self.tools.outgoing.insert(row.clone(), out);
-                    }
-                    self.tools.gate.rekey(&held, &row);
+                    self.rekey_draft(&held, &row, cx);
+                    self.tools.adopted.remove(&held);
                     self.mark_used(&row);
                     if self.selected.as_deref() == Some(held.as_str()) {
                         self.selected = Some(row);
@@ -605,6 +605,9 @@ impl ChatView {
         let Some(id) = self.selected_session().map(|s| s.agent.id.clone()) else {
             return;
         };
+        if self.tools.gate.removing(&id) {
+            return;
+        }
         self.tools.gate.unmark(&id);
         if self.stopping() || self.tools.gate.flying(&id, &[Job::Stop]) {
             cx.notify();
@@ -617,12 +620,13 @@ impl ChatView {
             super::tool::adapter(session).stop(&self.pending_action_id(&id).unwrap_or(id.clone()));
         self.tools.stopping = Some((id.clone(), now_ms()));
         self.spawn_send(
-            &id,
+            &id.clone(),
             Job::Stop,
             request,
-            |view, result, _| {
+            move |view, result, _| {
                 if let Err(message) = result {
-                    view.tools.stopping = None;
+                    let held = view.tools.resolved(&id);
+                    view.tools.stopping.take_if(|(row, _)| *row == held);
                     view.tools.error = Some(message);
                 }
             },
@@ -641,6 +645,7 @@ impl ChatView {
             .tools
             .gate
             .flying(&id, &[Job::Reply, Job::Retry, Job::Stop])
+            || self.tools.gate.removing(&id)
         {
             return;
         }
@@ -833,6 +838,7 @@ impl ChatView {
             .tools
             .gate
             .flying(&id, &[Job::Reply, Job::Pick, Job::Stop, Job::Retry])
+            || self.tools.gate.removing(&id)
             || self.tools.gate.marked(&id)
         {
             cx.notify();

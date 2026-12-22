@@ -53,6 +53,7 @@ impl ChatView {
         if job == Job::Stop {
             self.tools.gate.unmark(row);
         }
+        let asked = row.to_owned();
         let ticket = self.tools.gate.start(row, job);
         self.tools.error = None;
         cx.spawn(async move |this, cx| {
@@ -62,6 +63,11 @@ impl ChatView {
                 .await;
             this.update(cx, |view, cx| {
                 view.tools.gate.end(ticket);
+                let changes = matches!(job, Job::Pick | Job::Stop | Job::Resume | Job::NewChat);
+                if changes && result.is_err() {
+                    let held = view.tools.resolved(&asked);
+                    view.tools.gate.unmark(&held);
+                }
                 done(view, result, cx);
                 if job.goes_first() {
                     view.send_marked(cx);
@@ -118,7 +124,7 @@ impl ChatView {
         if text.is_empty() {
             return;
         }
-        if self.tools.gate.flying(&id, &[Job::Remove]) {
+        if self.tools.gate.removing(&id) {
             self.keep_in_box(&id, t::chat::session_action_busy(), cx);
             return;
         }
@@ -126,7 +132,20 @@ impl ChatView {
             self.mark_reply(&id, cx);
             return;
         }
-        self.dispatch(session, text, true, cx);
+        self.dispatch(session, text, true, false, cx);
+    }
+
+    pub(super) fn replace_box(&mut self, text: String, cx: &mut Context<Self>) {
+        let Some(id) = self.selected.clone() else {
+            self.tools
+                .editor
+                .update(cx, |editor, cx| editor.set_text(&text, cx));
+            return;
+        };
+        self.tools.unknown_slash = None;
+        self.slash_typed(&text);
+        self.put_draft(&id, text, cx);
+        self.redraw_chrome(cx);
     }
 
     pub(super) fn keep_in_box(&mut self, row: &str, why: &'static str, cx: &mut Context<Self>) {
@@ -139,8 +158,17 @@ impl ChatView {
         let typed = self.tools.editor.read(cx).text().to_owned();
         self.put_draft(row, typed, cx);
         self.tools.error = None;
-        self.tools.agy_note = None;
-        self.tools.gate.mark(row);
+        self.tools.agy_note.take_if(|(of, _)| of == row);
+        let chosen = self
+            .tools
+            .unknown_slash
+            .as_ref()
+            .is_some_and(|(of, _, anyway)| *anyway && of == row);
+        if chosen {
+            self.tools.gate.mark_anyway(row);
+        } else {
+            self.tools.gate.mark(row);
+        }
         cx.notify();
     }
 
@@ -153,6 +181,7 @@ impl ChatView {
     }
 
     fn send_marked_row(&mut self, row: &str, cx: &mut Context<Self>) {
+        let anyway = self.tools.gate.anyway(row);
         self.tools.gate.unmark(row);
         let found = self
             .sessions
@@ -176,11 +205,15 @@ impl ChatView {
             self.tools.agy_note = why.map(|why| (row.to_owned(), why));
             return;
         }
-        if !self.is_open_row(row) && self.handled_by_the_app(&session, &text) {
+        if !super::tool::adapter(&session).state_known(self, &session) {
+            self.tools.agy_note = Some((row.to_owned(), t::chat::reply_not_sent()));
+            return;
+        }
+        if !self.is_open_row(row) && self.handled_by_the_app(&session, &text, anyway) {
             return;
         }
         let said = self.tools.error.take();
-        self.dispatch(session, text, true, cx);
+        self.dispatch(session, text, true, anyway, cx);
         if self.tools.error.is_none() {
             self.tools.error = said;
         }
@@ -192,7 +225,7 @@ impl ChatView {
         text: &str,
         cx: &mut Context<Self>,
     ) -> Option<Option<&'static str>> {
-        if self.tools.gate.flying(&session.agent.id, &[Job::Remove]) {
+        if self.tools.gate.removing(&session.agent.id) {
             return Some(Some(notchling_locale::chat::session_action_busy()));
         }
         let control = self.control_for(session, cx);
@@ -207,9 +240,9 @@ impl ChatView {
             .map(|c| c.tooltip)
     }
 
-    fn handled_by_the_app(&self, session: &Session, text: &str) -> bool {
+    fn handled_by_the_app(&self, session: &Session, text: &str, anyway: bool) -> bool {
         super::tool::adapter(session).handles_here(self, session, text)
-            || self.unknown_slash_word(session, text).is_some()
+            || (!anyway && self.unknown_slash_word(session, text).is_some())
     }
 
     pub(super) fn reply_request(&self, session: &Session, text: &str) -> Request {

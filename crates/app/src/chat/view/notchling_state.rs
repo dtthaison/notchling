@@ -32,7 +32,7 @@ impl ChatView {
             cx.notify();
             return;
         }
-        if self.tools.gate.flying(&id, &[Job::Pick]) {
+        if self.tools.gate.flying(&id, &[Job::Pick]) || self.tools.gate.removing(&id) {
             cx.notify();
             return;
         }

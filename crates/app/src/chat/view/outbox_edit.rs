@@ -119,7 +119,7 @@ impl ChatView {
         text: String,
         cx: &mut Context<Self>,
     ) {
-        if self.tools.gate.flying(chat_row, &[Job::Outbox]) {
+        if self.tools.gate.flying(chat_row, &[Job::Outbox]) || self.tools.gate.removing(chat_row) {
             return;
         }
         if self
@@ -184,6 +184,7 @@ impl ChatView {
             .tools
             .gate
             .flying(&session.id, &[Job::Outbox, Job::Reply])
+            || self.tools.gate.removing(&session.id)
         {
             return;
         }
@@ -214,6 +215,7 @@ impl ChatView {
             sending: false,
         };
         self.tools.editing = Some(editing.clone());
+        self.tools.gate.unmark(&chat_row);
         self.hold_open(editing, cx);
         self.put_draft(&chat_row, row.text, cx);
         cx.notify();

@@ -549,7 +549,12 @@ fn a_refusal_at_send_time_keeps_the_text_and_says_why(cx: &mut TestAppContext) {
 }
 
 fn stall(chat: &mut Chat) {
-    chat.act(|view, cx| {
+    stalled(chat);
+    chat.act(|view, cx| view.retry_stalled(cx));
+}
+
+fn stalled(chat: &mut Chat) {
+    chat.act(|view, _| {
         let row = view.selected.clone().unwrap_or_default();
         view.tools.live.codex_running.insert(row);
         view.loading = false;
@@ -568,7 +573,6 @@ fn stall(chat: &mut Chat) {
             ..Conversation::default()
         });
         assert_eq!(view.stalled_prompt().as_deref(), Some("stalled"));
-        view.retry_stalled(cx);
     });
 }
 
@@ -600,13 +604,14 @@ fn a_failed_retry_puts_the_prompt_in_front_of_a_marked_text(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn a_failed_stop_lets_the_message_go_and_still_says_why(cx: &mut TestAppContext) {
+fn a_failed_stop_keeps_the_text_and_says_why(cx: &mut TestAppContext) {
     let mut chat = open(cx);
     chat.failing.lock().unwrap().push("session.interrupt");
     chat.act(|view, cx| view.stop(cx));
     chat.enter("two");
     chat.answer(&[Ok("o1")]);
-    assert_eq!(chat.texts(), ["two"]);
+    assert_eq!(chat.texts(), Vec::<String>::new());
+    assert_eq!(chat.box_text(), "two");
     assert_eq!(chat.error().as_deref(), Some("That failed."));
 }
 
@@ -712,3 +717,6 @@ fn stop_goes_out_while_a_reply_is_unanswered(cx: &mut TestAppContext) {
     let ops = chat.ops();
     assert!(ops.iter().any(|op| op == "session.interrupt"), "{ops:?}");
 }
+
+#[path = "reply_order_review_tests.rs"]
+mod review;

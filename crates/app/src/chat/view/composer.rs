@@ -429,7 +429,7 @@ impl ChatView {
         .detach();
     }
 
-    fn pick_add(&mut self, add: Add, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_add(&mut self, add: Add, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.add_menu = false;
         if !add_allowed(add, self.editing_here()) || (add != Add::Slash && self.attach_refused()) {
             cx.notify();
@@ -438,12 +438,14 @@ impl ChatView {
         match add {
             Add::Files => self.pick_paths(false, window, cx),
             Add::Folder => self.pick_paths(true, window, cx),
-            Add::Slash => self.tools.editor.update(cx, |editor, cx| {
-                let text = with_slash(editor.text());
-                editor.set_text(&text, cx);
-                editor.select(1, 1, cx);
-                editor.focus(window);
-            }),
+            Add::Slash => {
+                let text = with_slash(self.tools.editor.read(cx).text());
+                self.replace_box(text, cx);
+                self.tools.editor.update(cx, |editor, cx| {
+                    editor.select(1, 1, cx);
+                    editor.focus(window);
+                });
+            }
         }
         cx.notify();
     }

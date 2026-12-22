@@ -107,6 +107,11 @@ impl ChatTool for Bot {
         let Some(id) = view.selected.clone() else {
             return;
         };
+        if view.tools.gate.flying(&id, &[Job::Reply, Job::NewChat]) {
+            view.keep_in_box(&id, t::chat::session_action_busy(), cx);
+            return;
+        }
+        view.tools.gate.unmark(&id);
         view.spawn_send(
             &id,
             Job::NewChat,

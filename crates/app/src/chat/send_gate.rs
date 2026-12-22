@@ -30,6 +30,7 @@ pub struct SendGate {
     issued: u64,
     flying: Vec<(Ticket, String, Job)>,
     marked: Vec<String>,
+    anyway: Vec<String>,
 }
 
 impl SendGate {
@@ -54,6 +55,10 @@ impl SendGate {
         self.flying.iter().any(|(_, of, _)| of == row)
     }
 
+    pub fn removing(&self, row: &str) -> bool {
+        self.flying(row, &[Job::Remove])
+    }
+
     pub fn blocked(&self, row: &str) -> bool {
         self.flying
             .iter()
@@ -68,6 +73,18 @@ impl SendGate {
 
     pub fn unmark(&mut self, row: &str) {
         self.marked.retain(|of| of != row);
+        self.anyway.retain(|of| of != row);
+    }
+
+    pub fn mark_anyway(&mut self, row: &str) {
+        self.mark(row);
+        if !self.anyway(row) {
+            self.anyway.push(row.to_owned());
+        }
+    }
+
+    pub fn anyway(&self, row: &str) -> bool {
+        self.anyway.iter().any(|of| of == row)
     }
 
     pub fn marked(&self, row: &str) -> bool {
@@ -84,7 +101,8 @@ impl SendGate {
 
     pub fn rekey(&mut self, from: &str, to: &str) {
         let flying = self.flying.iter_mut().map(|(_, row, _)| row);
-        for row in flying.chain(&mut self.marked).filter(|row| *row == from) {
+        let waiting = self.marked.iter_mut().chain(&mut self.anyway);
+        for row in flying.chain(waiting).filter(|row| *row == from) {
             to.clone_into(row);
         }
     }
@@ -177,6 +195,18 @@ mod tests {
         gate.unmark("a");
         assert!(!gate.marked("a"));
         assert!(gate.marked("b"));
+    }
+
+    #[test]
+    fn sending_anyway_lasts_as_long_as_the_mark() {
+        let mut gate = SendGate::default();
+        gate.mark_anyway("draft");
+        gate.rekey("draft", "real");
+        assert!(gate.marked("real"));
+        assert!(gate.anyway("real"));
+        assert!(!gate.anyway("draft"));
+        gate.unmark("real");
+        assert!(!gate.anyway("real"));
     }
 
     #[test]

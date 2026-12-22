@@ -471,6 +471,8 @@ chat-messages-wait = { $count ->
 }
 # Under the reply box. The user pressed Enter while the session was busy or still starting. The message stays in the box and is sent by itself when that ends, unless the user changes it.
 chat-reply-held = Sends when the last action is done.
+# Under the reply box. A message was waiting to be sent, but the user had opened another session and Notchling can't tell whether this one can take it. The message stays in the box.
+chat-reply-not-sent = Not sent. Press Return to send it.
 # The status lines under a message Notchling keeps until the session takes it.
 chat-outbox-queued = Queued
 chat-codex-open-elsewhere = This session is open in another { -brand-codex } app.
