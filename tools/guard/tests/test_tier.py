@@ -148,7 +148,8 @@ class PathTierTests(unittest.TestCase):
         for path in (".github/workflows/x.yml", "Cargo.lock", "crates/x/Cargo.toml", "build.rs",
                      ".notchling/delivery.json", ".notchling/quarantine.json", "AGENTS.md",
                      "crates/engine/AGENTS.md", "apps/flutter/CLAUDE.md", "vendor/gpui/x.rs", "protocol/x.json",
-                     "crates/engine/src/vault/a.rs", "crates/cluster-net/src/lib.rs", "tools/guard/guard/x.py",
+                     "crates/engine/src/vault/a.rs", "crates/cluster/src/worker_switch_tests.rs",
+                     "crates/cluster-net/src/lib.rs", "tools/guard/guard/x.py",
                      "apps/flutter/pubspec.yaml", "apps/flutter/package-lock.json", "locales/en/consent.ftl",
                      "crates/notchlingd/src/hook_cmd.rs", "docs/decisions/0001.md", "crates/x/migrations/1.sql"):
             with self.subTest(path=path):

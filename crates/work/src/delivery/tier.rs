@@ -12,7 +12,7 @@ const FLOOR: &str = "
 .notchling/delivery.json .github/workflows/** .github/rulesets/** tools/github/** protocol/** crates/protocol/**
 docs/notes/** docs/decisions/** docs/policies/** GOVERNANCE.md **/*token* **/*keychain* **/*oauth* **/*credential*
 **/*secret* **/*login* crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/consent/**
-crates/app/src/accounts/** crates/notchlingd/src/accounts_* crates/notchlingd/src/accounts/** crates/notchlingd/src/vault_* crates/notchlingd/src/vault/** crates/notchlingd/src/switch* crates/notchlingd/src/switch/**
+crates/cluster/src/worker_switch* crates/app/src/accounts/** crates/notchlingd/src/accounts_* crates/notchlingd/src/accounts/** crates/notchlingd/src/vault_* crates/notchlingd/src/vault/** crates/notchlingd/src/switch* crates/notchlingd/src/switch/**
 crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
 crates/engine/src/checks/** crates/engine/src/guard/** crates/notchlingd/src/delivery_* crates/notchlingd/src/delivery/** crates/notchlingd/src/checks_* crates/notchlingd/src/checks/**
 crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/notchlingd/src/bots/** crates/engine/src/bots/** tools/guard/** tools/ci/**
