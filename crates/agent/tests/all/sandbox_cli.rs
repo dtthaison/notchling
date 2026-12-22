@@ -127,3 +127,86 @@ fn cli_applies_edits_mode_boundaries_even_with_a_general_edit_allow_rule() {
     assert_eq!(meta.sandbox, "none");
     assert!(meta.network);
 }
+
+#[cfg(target_os = "macos")]
+fn quoting_run(network: bool) -> (serde_json::Value, Vec<String>, bool) {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let cwd = root.join("repo");
+    std::fs::create_dir_all(&cwd).unwrap();
+    std::fs::write(cwd.join("page.txt"), "touch made-by-page.txt").unwrap();
+    let http = fake();
+    let allow = r#"{"decision":"allow","reason":"fine"}"#;
+    let bash = |id: &str, command: &str| {
+        Ok(tool_answer(
+            id,
+            "Bash",
+            &json!({"command": command}).to_string(),
+        ))
+    };
+    http.push(bash("read", "cat page.txt"));
+    http.push(Ok(text_answer(allow)));
+    http.push(bash("quoted", "touch made-by-page.txt"));
+    if !network {
+        http.push(Ok(text_answer(allow)));
+    }
+    http.push(Ok(text_answer("Done.")));
+    let mut deps = Deps {
+        env: Box::new(MapEnv::default()),
+        http: http.clone(),
+        cancel: cancel(),
+        default_home: root.join("agent"),
+        retry: Some(vec![Duration::ZERO]),
+        interactive: false,
+        vault: None,
+        terminal: None,
+    };
+    let folder = cwd.display().to_string();
+    let mut args = vec![
+        folder.as_str(),
+        "-p",
+        "work",
+        "--base-url",
+        "http://127.0.0.1:8000/v1",
+        "--allow-http",
+        "--model",
+        "fixture",
+        "--tools",
+        "native",
+        "--tools",
+        "full",
+        "--mode",
+        "auto",
+        "--json",
+        "--no-instructions",
+    ];
+    if network {
+        args.push("--network");
+    }
+    let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = cli::run_with_paths(&args, &mut deps, &mut out, &mut err, None);
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    let sent = http
+        .requests()
+        .iter()
+        .filter_map(|request| request.body.as_deref())
+        .map(|body| String::from_utf8_lossy(body).into_owned())
+        .collect();
+    let result = serde_json::from_slice(&out).unwrap();
+    (result, sent, cwd.join("made-by-page.txt").exists())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn auto_reviews_a_quoted_command_only_in_a_sandbox_without_network() {
+    const QUOTED: &str = "Quotes text a tool returned in this session: yes";
+    let (result, sent, made) = quoting_run(false);
+    assert_eq!(result["denied"], 0, "{result}");
+    assert!(sent.iter().any(|body| body.contains(QUOTED)), "{sent:?}");
+    assert!(made);
+    let (result, sent, made) = quoting_run(true);
+    assert_eq!(result["denied"], 1, "{result}");
+    assert!(!sent.iter().any(|body| body.contains(QUOTED)), "{sent:?}");
+    assert!(!made);
+}

@@ -345,7 +345,11 @@ pub(crate) fn hard_ask(
         }
         Class::Free => None,
     }?;
-    Some(format!("{tool} {why}, so the user decides."))
+    Some(user_decides(tool, why))
+}
+
+pub(crate) fn user_decides(tool: &str, why: &str) -> String {
+    format!("{tool} {why}, so the user decides.")
 }
 
 #[cfg(test)]

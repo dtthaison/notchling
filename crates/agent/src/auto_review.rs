@@ -1,5 +1,6 @@
-use crate::auto_hard_ask::{hard_ask, RULE_ASKS};
+use crate::auto_hard_ask::{hard_ask, raw_command_ask, user_decides, RULE_ASKS};
 use crate::git_index::{runs_unclean, GitIndex, Tracked};
+use crate::inline_code::{lift, without_quiet_redirects, Reach};
 use crate::permission::{Request, Verdict};
 use crate::provenance::Provenance;
 use crate::secrets::Masker;
@@ -42,6 +43,7 @@ pub struct Review<'a> {
     pub goal: &'a str,
     pub recent: &'a str,
     pub quoted: bool,
+    pub inline: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,6 +122,8 @@ pub(crate) struct Auto {
     seen: Provenance,
     tracked: Arc<dyn Tracked>,
     folder: Option<PathBuf>,
+    temp: Option<PathBuf>,
+    offline: bool,
     goal: String,
     recent: String,
     tally: Tally,
@@ -137,6 +141,8 @@ impl Default for Auto {
             seen: Provenance::default(),
             tracked: Arc::new(GitIndex),
             folder: None,
+            temp: None,
+            offline: false,
             goal: String::new(),
             recent: String::new(),
             tally: Tally::default(),
@@ -289,6 +295,15 @@ impl Auto {
         self.folder = Some(folder);
     }
 
+    pub fn set_sandbox_reach(&mut self, offline: bool, temp: PathBuf) {
+        self.offline = offline;
+        self.temp = Some(temp);
+    }
+
+    pub fn reviews_quoted_shell(&self) -> bool {
+        self.offline && !self.seen.saturated()
+    }
+
     pub fn set_context(&mut self, goal: String, recent: String) {
         self.goal = goal;
         self.recent = recent;
@@ -304,7 +319,16 @@ impl Auto {
     }
 
     pub fn quotes(&self, input: &Value) -> bool {
-        self.seen.quotes(input)
+        self.seen
+            .quotes_beyond_paths(input, self.folder.as_deref(), self.temp.as_deref())
+    }
+
+    pub fn lifts(&self, input: &Value) -> Option<String> {
+        let reach = Reach {
+            folder: self.folder.as_deref()?,
+            temp: self.temp.as_deref(),
+        };
+        lift(text_of(input, "command")?, &reach)
     }
 
     pub fn held(
@@ -313,18 +337,29 @@ impl Auto {
         input: &Value,
         named_rule: bool,
         secret_read: bool,
-        check_quotes: bool,
+        quote_stops: bool,
+        lifted: Option<&str>,
     ) -> Option<String> {
         if named_rule {
             return Some(RULE_ASKS.to_string());
         }
         let folder = self.folder.as_deref();
-        if check_quotes && self.seen.quotes(input) {
+        if quote_stops {
             return Some(QUOTES.to_string());
         }
-        let command = text_of(input, "command").filter(|_| req.class == Class::Shell);
+        let given = text_of(input, "command").filter(|_| req.class == Class::Shell);
+        let checked = given.map(|c| match lifted {
+            Some(rest) => rest.to_string(),
+            None => without_quiet_redirects(c),
+        });
+        let command = checked.as_deref();
+        let plain = command.map(|c| serde_json::json!({ "command": c }));
+        let input = plain.as_ref().unwrap_or(input);
         if command.is_some_and(|c| self.seen.runs_written(c, folder)) {
             return Some(RUNS_WRITTEN.to_string());
+        }
+        if let Some(why) = given.and_then(raw_command_ask) {
+            return Some(user_decides(req.tool, why));
         }
         hard_ask(req.class, req.tool, input, secret_read, folder).or_else(|| {
             command
@@ -337,7 +372,7 @@ impl Auto {
         &mut self,
         req: &Request,
         input: &Value,
-        quoted: bool,
+        (quoted, inline): (bool, bool),
         masker: &Masker,
         note: &mut dyn FnMut(&str, &str, Option<&str>),
     ) -> Option<Verdict> {
@@ -372,6 +407,7 @@ impl Auto {
             goal: &goal,
             recent: &recent,
             quoted,
+            inline,
         };
         let (ruling, tokens) = reviewer.review_spending(&review);
         self.tokens = self.tokens.saturating_add(tokens);
@@ -423,3 +459,7 @@ mod tests;
 #[cfg(test)]
 #[path = "auto_review_log_tests.rs"]
 mod log_tests;
+
+#[cfg(all(test, unix))]
+#[path = "auto_quote_tests.rs"]
+mod quote_tests;

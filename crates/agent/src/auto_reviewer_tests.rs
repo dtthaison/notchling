@@ -60,6 +60,7 @@ fn review_of(input: &str) -> Review<'_> {
         goal: "Add the parser tests.",
         recent: "assistant: running the install",
         quoted: false,
+        inline: false,
     }
 }
 
@@ -153,6 +154,7 @@ fn the_call_and_its_context_sit_in_tagged_data_blocks() {
     ChatReviewer::new(fake.clone(), "m")
         .review(&Review {
             quoted: true,
+            inline: true,
             ..review_of(planted)
         })
         .unwrap();
