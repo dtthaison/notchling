@@ -326,6 +326,94 @@ mod over_a_socket {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn a_leftover_daemon_gets_one_try_per_app_start_and_then_a_successor() {
+        use crate::leftover::{Holder, Replaced};
+        use crate::session_source::Replacement;
+
+        let scratch = Scratch::new("ss-leftover");
+        let socket = scratch.path().join(SOCKET_NAME);
+        let running = serve(&socket, &list_of(&["from-a-stranger"]));
+        let asked = Arc::new(Mutex::new(Vec::<bool>::new()));
+        let successors = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let stop_asked = asked.clone();
+        let started = successors.clone();
+        let replacement = Replacement {
+            stop: Arc::new(move |_, may_signal| {
+                stop_asked.lock().unwrap().push(may_signal);
+                if may_signal {
+                    Replaced::Stopped(7)
+                } else {
+                    Replaced::Left(Holder::Unnamed { pid: 7 })
+                }
+            }),
+            start: Arc::new(move |_, pid| {
+                started.lock().unwrap().push(pid);
+                Ok(notchling_local_api::Started::Spawned)
+            }),
+        };
+        let source = SessionSource::start_replacing(
+            SourceConfig {
+                check_server: true,
+                ..config(&socket, None)
+            },
+            Some(replacement),
+        );
+        let view = wait_for(&source, "who holds the socket", |v| {
+            v.holder_words().is_some() && asked.lock().unwrap().len() >= 3
+        });
+        assert_eq!(view.link, Link::Untrusted);
+        assert!(view.holder_words().unwrap().contains('7'));
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(asked.iter().filter(|may| **may).count(), 1, "{asked:?}");
+        assert_eq!(*successors.lock().unwrap(), [7]);
+        stop(running);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_daemon_that_stops_late_is_still_handed_to_its_successor() {
+        use crate::leftover::{Holder, Replaced};
+        use crate::session_source::Replacement;
+
+        let scratch = Scratch::new("ss-late");
+        let socket = scratch.path().join(SOCKET_NAME);
+        let running = serve(&socket, &list_of(&["from-a-stranger"]));
+        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let successors = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let (seen_gone, started) = (gone.clone(), successors.clone());
+        let replacement = Replacement {
+            stop: Arc::new(
+                move |_, may_signal| match seen_gone.load(Ordering::SeqCst) {
+                    true => Replaced::Nobody,
+                    false if may_signal => Replaced::Stuck(Holder::Stuck { pid: 7 }),
+                    false => Replaced::Left(Holder::Unnamed { pid: 7 }),
+                },
+            ),
+            start: Arc::new(move |_, pid| {
+                started.lock().unwrap().push(pid);
+                Ok(notchling_local_api::Started::Spawned)
+            }),
+        };
+        let source = SessionSource::start_replacing(
+            SourceConfig {
+                check_server: true,
+                ..config(&socket, None)
+            },
+            Some(replacement),
+        );
+        wait_for(&source, "the stuck daemon", |v| v.holder_words().is_some());
+        assert_eq!(*successors.lock().unwrap(), [0u32; 0]);
+        gone.store(true, Ordering::SeqCst);
+        wait_for(&source, "its successor", |_| {
+            !successors.lock().unwrap().is_empty()
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(*successors.lock().unwrap(), [7]);
+        stop(running);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn a_socket_served_by_something_else_is_not_talked_to_and_says_so() {
         let scratch = Scratch::new("ss-untrusted");
         let socket = scratch.path().join(SOCKET_NAME);
@@ -590,6 +678,40 @@ mod over_a_socket {
         let up = wait_for(&source, "the new daemon", |v| v.link == Link::Daemon);
         assert_eq!(ids(&up), ["b", "c"]);
         stop(second);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_good_connection_forgets_the_daemon_that_did_not_stop() {
+        use crate::leftover::{Holder, Replaced};
+        use crate::session_source::{Replacement, Takeover};
+        for connected in [false, true] {
+            let successors = Arc::new(Mutex::new(Vec::new()));
+            let started = successors.clone();
+            let mut successor = Takeover {
+                replacement: Some(Replacement {
+                    stop: Arc::new(|_, may_signal| match may_signal {
+                        true => Replaced::Stuck(Holder::Stuck { pid: 7 }),
+                        false => Replaced::Nobody,
+                    }),
+                    start: Arc::new(move |_, pid| {
+                        started.lock().unwrap().push(pid);
+                        Ok(notchling_local_api::Started::Spawned)
+                    }),
+                }),
+                tried: false,
+                late: None,
+            };
+            let source = SessionSource::files();
+            let socket = std::path::Path::new("/nowhere");
+            assert!(!successor.untrusted(socket, &source.shared));
+            if connected {
+                successor.connected();
+            }
+            successor.before_connect(socket);
+            let expected: &[u32] = if connected { &[] } else { &[7] };
+            assert_eq!(*successors.lock().unwrap(), expected);
+        }
     }
 
     #[test]

@@ -28,7 +28,12 @@ fn footer_button(
 
 pub(super) const FOOTER_HEIGHT: f32 = 44.0;
 
-fn footer(a: Appearance, note: Option<&'static str>, cx: &mut Context<ChatView>) -> Div {
+fn footer(
+    a: Appearance,
+    note: Option<&'static str>,
+    held: Option<String>,
+    cx: &mut Context<ChatView>,
+) -> Div {
     div()
         .min_h(px(FOOTER_HEIGHT))
         .flex_shrink_0()
@@ -63,9 +68,15 @@ fn footer(a: Appearance, note: Option<&'static str>, cx: &mut Context<ChatView>)
                 .part_at("Bots Button", Corner::TopLeading, a, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.open_bots_sheet(cx))),
         )
-        .children(note.map(|note| {
+        .children(note.filter(|_| held.is_none()).map(|note| {
             let line = label(note, TypeRole::Meta, Ink::TextFaint, a);
             line.part_at("Daemon Note", Corner::TopLeading, a, cx)
+        }))
+        .children(held.map(|words| {
+            let line = label(&words, TypeRole::Meta, Ink::TextFaint, a);
+            div()
+                .w_full()
+                .child(line.part_at("Daemon Note", Corner::TopLeading, a, cx))
         }))
 }
 
@@ -153,6 +164,7 @@ pub(super) fn model(view: &ChatView, _: &App) -> SidebarModel {
     .with_vault(view.vault.waiting())
     .with_reload(&view.reload)
     .with_completed(view.completed_open, &view.sessions, &view.past, view.now_ms)
+    .with_daemon_held(view.daemon_held.clone())
 }
 
 fn completed(
@@ -305,7 +317,7 @@ pub(super) fn render(m: &SidebarModel, a: Appearance, cx: &mut Context<ChatView>
         .flex_col()
         .child(div().h(px(TITLE_BAR)).flex_shrink_0())
         .child(scrollable(list))
-        .child(footer(a, m.daemon_note, cx))
+        .child(footer(a, m.daemon_note, m.daemon_held.clone(), cx))
         .part_inside("Sidebar", Corner::Trailing, a, cx)
         .into_any_element()
 }

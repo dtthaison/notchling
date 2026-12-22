@@ -136,6 +136,38 @@ impl Drop for Running {
     }
 }
 
+#[test]
+fn a_start_that_replaced_a_leftover_daemon_is_in_the_audit() {
+    let options = DaemonOptions {
+        replaced: Some(4242),
+        ..DaemonOptions::default()
+    };
+    let mut daemon = Running::start("replaced", options, false);
+    assert!(daemon.answers_within(Duration::from_secs(20)));
+    daemon.client().status().unwrap();
+    let audit = daemon.layout.audit_dir();
+    daemon.stop();
+    let lines: String = std::fs::read_dir(audit)
+        .unwrap()
+        .filter_map(|entry| std::fs::read_to_string(entry.unwrap().path()).ok())
+        .collect();
+    assert!(
+        lines
+            .lines()
+            .any(|l| l.contains("daemon.replaced") && l.contains("4242")),
+        "{lines}"
+    );
+}
+
+#[test]
+fn only_a_real_process_id_counts_as_replaced() {
+    let said = |s: &str| crate::daemon::replaced_pid(Some(s.into()));
+    assert_eq!(said("4242"), Some(4242));
+    assert_eq!(said("1"), None);
+    assert_eq!(said("x"), None);
+    assert_eq!(crate::daemon::replaced_pid(None), None);
+}
+
 fn ids(list: &Value) -> Vec<String> {
     list.as_array()
         .unwrap()

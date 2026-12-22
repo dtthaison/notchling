@@ -2,6 +2,7 @@ pub mod download;
 pub mod feed;
 pub mod phase;
 pub mod sign;
+pub mod stop;
 pub mod sums;
 pub mod swap;
 pub mod unpack;

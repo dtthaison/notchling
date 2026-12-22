@@ -22,6 +22,9 @@
     {"name":"after","type":"choice","optional":false,"list":false,"choices":["clean_stop","unknown","other"]},
     {"name":"sealing","type":"choice","optional":false,"list":false,"choices":["sealed","unsealed","waiting","other"]}
   ]},
+  {"name":"daemon.replaced","kv":1,"group":"security","lock":"always","sinks":["audit","activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
+    {"name":"pid","type":"count","optional":false,"list":false,"choices":[]}
+  ]},
   {"name":"daemon.stopped","kv":1,"group":"security","lock":"always","sinks":["audit","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"cause","type":"choice","optional":false,"list":false,"choices":["quit","signal","replaced","update","other"]},
     {"name":"uptime_ms","type":"millis","optional":false,"list":false,"choices":[]}

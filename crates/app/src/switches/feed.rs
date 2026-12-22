@@ -19,42 +19,6 @@ use crate::vault::wire::PendingRequest;
 const NOTICES_KEPT: usize = 20;
 const SETTINGS_KEPT: usize = 64;
 
-pub trait SwitchChoice: Send + Sync {
-    fn get(&self, switch: Switch) -> bool;
-    fn set(&self, switch: Switch, on: bool) -> Result<(), String>;
-}
-
-pub struct NoChoice;
-
-impl SwitchChoice for NoChoice {
-    fn get(&self, _: Switch) -> bool {
-        false
-    }
-    fn set(&self, _: Switch, _: bool) -> Result<(), String> {
-        Err("there is nowhere to keep the choice".into())
-    }
-}
-
-pub struct SettingsChoice {
-    pub file: std::path::PathBuf,
-}
-
-impl SwitchChoice for SettingsChoice {
-    fn get(&self, switch: Switch) -> bool {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .get(switch.choice_key())
-    }
-
-    fn set(&self, switch: Switch, on: bool) -> Result<(), String> {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .set_choice(switch.choice_key(), on)
-    }
-}
-
 #[derive(Clone)]
 pub struct FeedConfig {
     pub socket: std::path::PathBuf,
@@ -162,17 +126,10 @@ impl Shared {
             }
             topics::SWITCH_CHANGED => {
                 let before = s.switches;
-                if let Some(switch) = event
-                    .data
-                    .get("switch")
-                    .and_then(Value::as_str)
-                    .and_then(Switch::parse)
-                {
-                    let on = event.data.get("on").and_then(Value::as_bool) == Some(true);
-                    if on {
-                        self.restart.observe(Area::of(switch), Said::On, true);
-                    } else {
-                        self.restart.chose(Area::of(switch), false);
+                if let Some(area) = area_in(&event.data) {
+                    let is = |key: &str| event.data.get(key).and_then(Value::as_bool);
+                    if let Some(on) = is("on") {
+                        self.restart.changed(area, on, is("restored") == Some(true));
                     }
                 }
                 if s.switches.apply(&event.data) {
@@ -259,6 +216,7 @@ impl Shared {
     }
 
     fn lost(&self) {
+        self.restart.lost();
         let mut s = self.state();
         s.following = false;
         s.held = false;
@@ -280,7 +238,6 @@ impl Shared {
 pub struct SwitchFeed {
     shared: Arc<Shared>,
     transport: Option<Arc<dyn Transport>>,
-    choice: Arc<dyn SwitchChoice>,
 }
 
 impl SwitchFeed {
@@ -295,7 +252,6 @@ impl SwitchFeed {
                 restart: Arc::default(),
             }),
             transport: None,
-            choice: Arc::new(NoChoice),
         }
     }
 
@@ -310,10 +266,7 @@ impl SwitchFeed {
                     socket: config.socket.clone(),
                     version: config.version.clone(),
                 };
-                let choice = SettingsChoice {
-                    file: config.socket.with_file_name("settings.json"),
-                };
-                SwitchFeed::start(config, Arc::new(transport), Arc::new(choice), restart)
+                SwitchFeed::start(config, Arc::new(transport), restart)
             }
             None => SwitchFeed::none(),
         }
@@ -322,19 +275,17 @@ impl SwitchFeed {
     pub fn start(
         config: FeedConfig,
         transport: Arc<dyn Transport>,
-        choice: Arc<dyn SwitchChoice>,
         restart: Arc<RestartNotice>,
     ) -> SwitchFeed {
         let mut feed = SwitchFeed::none();
         feed.transport = Some(transport);
-        feed.choice = choice.clone();
         if let Some(shared) = Arc::get_mut(&mut feed.shared) {
             shared.restart = restart;
         }
         let shared = feed.shared.clone();
         let spawned = std::thread::Builder::new()
             .name("notchling-switches".into())
-            .spawn(move || run(&config, &shared, choice.as_ref()));
+            .spawn(move || run(&config, &shared));
         if let Err(e) = spawned {
             eprintln!("follow the daemon's switches: {e}");
         }
@@ -424,8 +375,28 @@ impl SwitchFeed {
         std::mem::take(&mut self.shared.state().settings)
     }
 
-    pub fn chosen(&self, switch: Switch) -> bool {
-        self.choice.get(switch)
+    pub fn restart(&self) -> &RestartNotice {
+        &self.shared.restart
+    }
+
+    pub fn reached(&self) -> bool {
+        let Some(transport) = &self.transport else {
+            return false;
+        };
+        matches!(
+            transport.call(ops::DAEMON_STATUS, json!({})),
+            Ok(_) | Err(ClientError::Api(_))
+        )
+    }
+
+    pub fn gone(&self) -> bool {
+        let Some(transport) = &self.transport else {
+            return true;
+        };
+        matches!(
+            transport.call(ops::DAEMON_STATUS, json!({})),
+            Err(ClientError::NotRunning(_) | ClientError::UntrustedServer(_))
+        )
     }
 
     pub fn choose(&self, switch: Switch, on: bool) -> Result<Switches, String> {
@@ -442,13 +413,13 @@ impl SwitchFeed {
         }
         match transport.call(op, args) {
             Ok(reply) => {
-                self.shared.restart.chose(Area::of(switch), on);
-                if let Err(e) = self.choice.set(switch, on) {
-                    eprintln!("{}: the choice isn't kept ({e})", switch.wire());
-                }
-                let mut s = self.shared.state();
-                s.switches.apply(&reply);
-                Ok(s.switches)
+                let now = {
+                    let mut s = self.shared.state();
+                    s.switches.apply(&reply);
+                    s.switches
+                };
+                self.shared.restart.changed(Area::of(switch), on, restored);
+                Ok(now)
             }
             Err(e) => {
                 if super::detaches(&e) {
@@ -485,20 +456,14 @@ const TOPICS: [&str; 5] = [
     topics::VAULT,
 ];
 
-fn run(config: &FeedConfig, shared: &Shared, choice: &dyn SwitchChoice) {
+fn run(config: &FeedConfig, shared: &Shared) {
     let mut failures = 0u32;
     while !shared.stopped() {
         match connect(config) {
-            Ok((client, switches, pending, held)) => {
+            Ok((client, switches, turned_off, pending, held)) => {
                 failures = 0;
                 if let Some(pending) = pending {
                     shared.load_pending(&pending);
-                }
-                for switch in Switch::ALL {
-                    let said = Said::from_bool(switches.is_on(switch));
-                    shared
-                        .restart
-                        .observe(Area::of(switch), said, choice.get(switch));
                 }
                 {
                     let mut s = shared.state();
@@ -511,6 +476,11 @@ fn run(config: &FeedConfig, shared: &Shared, choice: &dyn SwitchChoice) {
                     s.changes.vault += 1;
                     s.settings = shown_keys();
                 }
+                shared.restart.hears(&turned_off);
+                for switch in Switch::ALL {
+                    let said = Said::from_bool(switches.is_on(switch));
+                    shared.restart.observe(Area::of(switch), said);
+                }
                 follow(client, shared);
             }
             Err(_) => failures = failures.saturating_add(1),
@@ -520,7 +490,7 @@ fn run(config: &FeedConfig, shared: &Shared, choice: &dyn SwitchChoice) {
     }
 }
 
-type Connected = (Client, Switches, Option<Value>, bool);
+type Connected = (Client, Switches, Vec<Area>, Option<Value>, bool);
 
 fn connect(config: &FeedConfig) -> Result<Connected, ClientError> {
     let options = ConnectOptions {
@@ -535,9 +505,9 @@ fn connect(config: &FeedConfig) -> Result<Connected, ClientError> {
             Err(e) => return Err(e),
         }
     }
-    let switches = match client.call(ops::SETTINGS_SWITCHES, json!({})) {
-        Ok(reply) => Switches::from_reply(&reply),
-        Err(ClientError::Api(_)) => Switches::all_off(),
+    let (switches, turned_off) = match client.call(ops::SETTINGS_SWITCHES, json!({})) {
+        Ok(reply) => (Switches::from_reply(&reply), turned_off_in(&reply)),
+        Err(ClientError::Api(_)) => (Switches::all_off(), Vec::new()),
         Err(e) => return Err(e),
     };
     let pending = match client.call(ops::VAULT_PENDING, json!({})) {
@@ -550,7 +520,16 @@ fn connect(config: &FeedConfig) -> Result<Connected, ClientError> {
         Err(ClientError::Api(_)) => false,
         Err(e) => return Err(e),
     };
-    Ok((client, switches, pending, held))
+    Ok((client, switches, turned_off, pending, held))
+}
+
+fn turned_off_in(reply: &Value) -> Vec<Area> {
+    let names = reply.get("turnedOff").and_then(Value::as_array);
+    names
+        .into_iter()
+        .flatten()
+        .filter_map(|name| Area::named(name.as_str()?))
+        .collect()
 }
 
 fn follow(mut client: Client, shared: &Shared) {
@@ -561,6 +540,12 @@ fn follow(mut client: Client, shared: &Shared) {
             Err(_) => return,
         }
     }
+}
+
+fn area_in(data: &Value) -> Option<Area> {
+    data.get("switch")
+        .and_then(Value::as_str)
+        .and_then(Area::named)
 }
 
 fn sleep(total: Duration, shared: &Shared) {

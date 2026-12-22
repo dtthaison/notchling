@@ -193,6 +193,7 @@ pub struct ChatView {
     seen_generation: u64,
     seen_catalog: u64,
     daemon_note: Option<&'static str>,
+    daemon_held: Option<String>,
     catalog: HashMap<CatalogTool, Vec<ModelInfo>>,
     watch: Option<(Watcher, Receiver<Batch>)>,
     parts: pane::Parts,
@@ -550,6 +551,7 @@ impl ChatView {
             seen_generation: source.generation(),
             seen_catalog: source.catalog_generation(),
             daemon_note: source.view().note(),
+            daemon_held: source.view().holder_words(),
             catalog: CatalogTool::PROVIDERS
                 .into_iter()
                 .map(|tool| (tool, source.catalog(tool)))

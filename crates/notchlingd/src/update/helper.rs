@@ -1,3 +1,5 @@
+use notchling_engine::app_update::stop::{self, RUN_SECS};
+pub use notchling_engine::app_update::stop::{kill_argv, started_argv, started_of, KILL};
 use notchling_engine::app_update::{sign, swap, updates_dir, SwapHost, SwapPlan};
 use notchling_engine::machines::dist_manifest::plain_team;
 use notchling_engine::machines::process::ProcessRunner;
@@ -11,9 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const HELPER_NAME: &str = "notchling-updater";
-const KILL: &str = "/bin/kill";
 const PS: &str = "/bin/ps";
-const RUN_SECS: u64 = 120;
 const STOP_WAIT: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_millis(200);
 pub const OUTCOME: &str = "outcome.json";
@@ -56,25 +56,8 @@ pub fn stop_list(plan: &SwapPlan) -> Vec<u32> {
         .collect()
 }
 
-pub fn kill_argv(signal: &str, pid: u32) -> Vec<String> {
-    vec![KILL.to_string(), signal.to_string(), pid.to_string()]
-}
-
 pub fn ps_argv() -> Vec<String> {
     [PS, "-axo", "pid=,comm="].map(str::to_string).to_vec()
-}
-
-pub fn started_argv(pid: u32) -> Vec<String> {
-    let pid = pid.to_string();
-    [PS, "-o", "lstart=", "-p", pid.as_str()]
-        .map(str::to_string)
-        .to_vec()
-}
-
-pub fn started_of(runner: &dyn Runner, pid: u32) -> Option<String> {
-    let done = runner.run(&Call::secs(started_argv(pid), RUN_SECS));
-    let text = done.out.trim();
-    (done.code == 0 && !text.is_empty()).then(|| text.to_string())
 }
 
 pub fn owned(listing: &str, installed: &Path) -> Vec<u32> {
@@ -153,11 +136,6 @@ impl LiveHost {
         pids.into_iter().filter(|p| *p != me).collect()
     }
 
-    fn alive(&self, pid: u32) -> bool {
-        let probe = self.runner.run(&Call::secs(kill_argv("-0", pid), RUN_SECS));
-        probe.code == 0
-    }
-
     fn stop(&self, pid: Option<u32>, started: Option<&str>) -> Result<(), String> {
         let Some(pid) = pid else {
             return Ok(());
@@ -177,23 +155,7 @@ impl LiveHost {
     }
 
     fn end(&self, pid: u32) -> Result<(), String> {
-        let sent = self
-            .runner
-            .run(&Call::secs(kill_argv("-TERM", pid), RUN_SECS));
-        if sent.code != 0 {
-            if self.alive(pid) {
-                return Err(format!("process {pid} couldn't be stopped"));
-            }
-            return Ok(());
-        }
-        let deadline = Instant::now() + STOP_WAIT;
-        while Instant::now() < deadline {
-            if !self.alive(pid) {
-                return Ok(());
-            }
-            std::thread::sleep(POLL);
-        }
-        Err(format!("process {pid} did not stop"))
+        stop::term(self.runner.as_ref(), pid, STOP_WAIT)
     }
 
     fn ask(&self, op: &str, args: Value) -> Result<Value, String> {

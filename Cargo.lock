@@ -4448,6 +4448,7 @@ dependencies = [
  "qrcode",
  "raw-window-handle",
  "rcgen",
+ "security-framework",
  "serde_json",
  "wry",
 ]

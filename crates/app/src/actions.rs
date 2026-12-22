@@ -125,44 +125,6 @@ impl Transport for Socket {
     }
 }
 
-pub const ACTING_CHOICE_KEY: &str = "actingOn";
-
-pub trait Choice: Send + Sync {
-    fn get(&self) -> bool;
-    fn set(&self, on: bool) -> Result<(), String>;
-}
-
-struct NoChoice;
-
-impl Choice for NoChoice {
-    fn get(&self) -> bool {
-        false
-    }
-    fn set(&self, _on: bool) -> Result<(), String> {
-        Err("there is nowhere to keep the choice".into())
-    }
-}
-
-pub struct SettingsChoice {
-    pub file: PathBuf,
-}
-
-impl Choice for SettingsChoice {
-    fn get(&self) -> bool {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .get(ACTING_CHOICE_KEY)
-    }
-
-    fn set(&self, on: bool) -> Result<(), String> {
-        crate::welcome::own::Flags {
-            file: self.file.clone(),
-        }
-        .set_choice(ACTING_CHOICE_KEY, on)
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct SendFailure {
     pub message: String,
@@ -181,7 +143,6 @@ impl SendFailure {
 pub struct Actions {
     transport: Option<Box<dyn Transport>>,
     said: Mutex<Acting>,
-    choice: Box<dyn Choice>,
     restart: Option<Arc<RestartNotice>>,
 }
 
@@ -190,14 +151,8 @@ impl Actions {
         Actions {
             transport: Some(transport),
             said: Mutex::new(Acting::Off),
-            choice: Box::new(NoChoice),
             restart: None,
         }
-    }
-
-    pub fn with_choice(mut self, choice: Box<dyn Choice>) -> Actions {
-        self.choice = choice;
-        self
     }
 
     pub fn with_restart(mut self, notice: Arc<RestartNotice>) -> Actions {
@@ -209,7 +164,6 @@ impl Actions {
         Actions {
             transport: None,
             said: Mutex::new(acting),
-            choice: Box::new(NoChoice),
             restart: None,
         }
     }
@@ -219,9 +173,6 @@ impl Actions {
             Some(root) => Actions::over(Box::new(Socket {
                 socket: root.data_dir.join(SOCKET_NAME),
                 version: env!("CARGO_PKG_VERSION").to_string(),
-            }))
-            .with_choice(Box::new(SettingsChoice {
-                file: root.data_dir.join("settings.json"),
             })),
             None => Actions::fixed(Acting::Detached),
         }
@@ -250,15 +201,15 @@ impl Actions {
             Ok(status) => acting::from_status(&status),
             Err(e) => acting::after_error(&e).unwrap_or_else(|| self.said()),
         };
+        self.set(now);
         if let Some(notice) = &self.restart {
             let said = match now {
                 Acting::On => Said::On,
                 Acting::Off => Said::Off,
                 Acting::Detached => Said::Detached,
             };
-            notice.observe(Area::Acting, said, self.choice.get());
+            notice.observe(Area::Acting, said);
         }
-        self.set(now);
         now
     }
 
@@ -280,10 +231,7 @@ impl Actions {
                 let now = acting::from_status(&reply);
                 self.set(now);
                 if let Some(notice) = &self.restart {
-                    notice.chose(Area::Acting, on);
-                }
-                if let Err(e) = self.choice.set(on) {
-                    eprintln!("acting: the choice isn't kept ({e})");
+                    notice.changed(Area::Acting, on, restored);
                 }
                 Ok(now)
             }
@@ -374,8 +322,9 @@ impl Actions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acting::{Decision, OFF_MESSAGE};
-    use crate::switches::restart::{Area, RestartNotice};
+    use crate::acting::{off_message, Decision};
+    use crate::switches::restart::Area;
+    use crate::testutil::Noted;
     use notchling_local_api::{ApiError, ErrorCode};
     use std::sync::Arc;
 
@@ -620,7 +569,7 @@ mod tests {
         let err = actions
             .send(&Request::permission("s1", Decision::Allow))
             .unwrap_err();
-        assert_eq!(err, OFF_MESSAGE);
+        assert_eq!(err, off_message());
         assert!(calls.lock().unwrap().is_empty());
         assert_eq!(actions.refresh(), Acting::Off);
         assert_eq!(calls.lock().unwrap().len(), 1);
@@ -637,9 +586,9 @@ mod tests {
         });
         assert_eq!(
             actions.ask_answer("q1", AskAnswer::Choice(1)).unwrap_err(),
-            OFF_MESSAGE
+            off_message()
         );
-        assert_eq!(actions.ask_dismiss("q1").unwrap_err(), OFF_MESSAGE);
+        assert_eq!(actions.ask_dismiss("q1").unwrap_err(), off_message());
         assert!(calls.lock().unwrap().is_empty());
         assert_eq!(actions.refresh(), Acting::On);
         assert_eq!(
@@ -668,14 +617,17 @@ mod tests {
             "daemon.status" => Ok(json!({"acting": true})),
             _ => Err(ClientError::Api(ApiError::new(
                 ErrorCode::Forbidden,
-                OFF_MESSAGE,
+                "acting is off: turn Sessions on in Settings > Permissions",
             ))),
         });
         assert_eq!(actions.refresh(), Acting::On);
         assert_eq!(actions.acting(true), Acting::On);
         assert_eq!(actions.acting(false), Acting::Detached);
         let err = actions.send(&Request::reply("s1", "hi")).unwrap_err();
-        assert_eq!(err, OFF_MESSAGE);
+        assert_eq!(
+            err,
+            "acting is off: turn Sessions on in Settings > Permissions"
+        );
         assert_eq!(actions.acting(true), Acting::Off);
         let sent: Vec<String> = calls.lock().unwrap().iter().map(|c| c.0.clone()).collect();
         assert_eq!(sent, ["daemon.status", "session.reply"]);
@@ -706,28 +658,15 @@ mod tests {
         assert_eq!(calls[2].1.get("clear_box"), None);
     }
 
-    struct Chosen(Mutex<bool>);
-
-    impl Choice for Chosen {
-        fn get(&self) -> bool {
-            *self.0.lock().unwrap()
-        }
-        fn set(&self, on: bool) -> Result<(), String> {
-            *self.0.lock().unwrap() = on;
-            Ok(())
-        }
-    }
-
     #[test]
     fn a_remembered_choice_never_turns_acting_on_it_only_offers_the_notice() {
         let (actions, calls) = fake(|op| match op {
             "daemon.status" => Ok(json!({"acting": false})),
             _ => Ok(json!({"acting": true})),
         });
-        let notice = Arc::new(RestartNotice::default());
-        let actions = actions
-            .with_choice(Box::new(Chosen(Mutex::new(true))))
-            .with_restart(notice.clone());
+        let kept = Noted::with(&[Area::Acting]);
+        let notice = kept.notice();
+        let actions = actions.with_restart(notice.clone());
         assert_eq!(actions.refresh(), Acting::Off);
         assert_eq!(actions.refresh(), Acting::Off);
         assert_eq!(
@@ -738,14 +677,7 @@ mod tests {
             ]
         );
         assert_eq!(notice.state().offer(), [Area::Acting]);
-
-        let (actions, calls) = fake(|_| Ok(json!({"acting": true})));
-        let chosen = Arc::new(Chosen(Mutex::new(false)));
-        let actions = actions
-            .with_choice(Box::new(SharedChoice(chosen.clone())))
-            .with_restart(notice.clone());
         assert_eq!(actions.choose(true), Ok(Acting::On));
-        assert!(chosen.get());
         assert_eq!(notice.state().offer(), []);
         assert_eq!(
             calls.lock().unwrap().last().cloned(),
@@ -753,55 +685,21 @@ mod tests {
         );
     }
 
-    struct Broken;
-
-    impl Choice for Broken {
-        fn get(&self) -> bool {
-            true
-        }
-        fn set(&self, _: bool) -> Result<(), String> {
-            Err("settings file can't be read".into())
-        }
-    }
-
     #[test]
-    fn off_reaches_the_daemon_even_when_the_choice_cant_be_kept() {
-        let (actions, calls) = fake(|_| Ok(json!({"acting": false})));
-        let actions = actions.with_choice(Box::new(Broken));
-        assert_eq!(actions.choose(false), Ok(Acting::Off));
-        assert_eq!(
-            calls.lock().unwrap().clone(),
-            vec![("settings.set_acting".to_owned(), json!({"on": false}))]
-        );
-    }
-
-    struct SharedChoice(Arc<Chosen>);
-
-    impl Choice for SharedChoice {
-        fn get(&self) -> bool {
-            self.0.get()
-        }
-        fn set(&self, on: bool) -> Result<(), String> {
-            self.0.set(on)
-        }
-    }
-
-    #[test]
-    fn the_choice_is_kept_in_the_apps_own_settings() {
-        let dir = std::env::temp_dir().join(format!("nl-app-choice-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("settings.json");
-        let choice = SettingsChoice { file: file.clone() };
-        assert!(!choice.get(), "off until chosen");
-        choice.set(true).unwrap();
-        assert!(SettingsChoice { file: file.clone() }.get());
-        let kept = notchling_engine::settings::Settings::open(&file).unwrap();
-        assert_eq!(kept.raw(ACTING_CHOICE_KEY), Some(&json!(true)));
-        assert!(!file.exists(), "kept in notchling.db, not in the old file");
-        choice.set(false).unwrap();
-        assert!(!choice.get());
-        let _ = std::fs::remove_dir_all(&dir);
+    fn a_choice_is_kept_and_a_restore_is_not_a_choice() {
+        let (actions, _) = fake(|_| Ok(json!({"acting": true})));
+        let kept = Noted::default();
+        let notice = kept.notice();
+        let actions = actions.with_restart(notice.clone());
+        actions.choose_as(true, true).unwrap();
+        assert!(notice.flush(Duration::from_secs(10)));
+        assert_eq!(kept.on(), []);
+        actions.choose(true).unwrap();
+        assert!(notice.flush(Duration::from_secs(10)));
+        assert_eq!(kept.on(), [Area::Acting]);
+        actions.choose(false).unwrap();
+        assert!(notice.flush(Duration::from_secs(10)));
+        assert_eq!(kept.on(), []);
     }
 
     #[test]

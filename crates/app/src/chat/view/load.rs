@@ -494,10 +494,9 @@ impl ChatView {
         if generation != self.seen_generation {
             self.seen_generation = generation;
             self.gate.changed();
-            let note = self.source.view().note();
-            if note != self.daemon_note {
-                self.daemon_note = note;
-            }
+            let live = self.source.view();
+            self.daemon_note = live.note();
+            self.daemon_held = live.holder_words();
             self.sync_tools(cx);
             cx.notify();
         }

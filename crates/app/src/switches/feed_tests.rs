@@ -1,6 +1,12 @@
 use super::*;
-use crate::switches::restart::{turn_back_on, Area, RestartNotice, TurnOn};
-use crate::testutil::Scratch;
+use crate::acting::Acting;
+use crate::actions::Actions;
+use crate::phone::bridge::Bridge;
+use crate::remembered::{Loaded, Memory, SwitchStore};
+use crate::switches::restart::{
+    turn_back_on, turn_on_picked, Area, LiveTurnOn, RestartNotice, TurnOn,
+};
+use crate::testutil::{Noted, Scratch};
 use notchling_local_api::{
     Allowlist, ApiError, Caller, Handler, Limits, OpSpec, Server, ServerConfig, ServerHandle, Tier,
 };
@@ -13,6 +19,7 @@ type Calls = Arc<Mutex<Vec<(String, Value)>>>;
 struct Daemon {
     calls: Calls,
     on: Mutex<Switches>,
+    turned_off: Vec<&'static str>,
 }
 
 impl Handler for Daemon {
@@ -33,7 +40,8 @@ impl Handler for Daemon {
         match op {
             ops::SETTINGS_SWITCHES => Ok(json!({
                 "accounts": on.accounts, "vault": on.vault, "install": on.install,
-                "machines": on.machines, "bots": on.bots
+                "machines": on.machines, "bots": on.bots,
+                "turnedOff": self.turned_off
             })),
             ops::VAULT_PENDING => Ok(json!({
                 "approvals": [{"id": "ap-early", "names": ["github"], "command": "gh api /user"}],
@@ -56,6 +64,10 @@ impl Handler for Daemon {
 }
 
 fn serve(socket: &Path, calls: &Calls) -> Running {
+    serve_after(socket, calls, Vec::new())
+}
+
+fn serve_after(socket: &Path, calls: &Calls, turned_off: Vec<&'static str>) -> Running {
     Server::bind(
         ServerConfig {
             socket: socket.to_path_buf(),
@@ -67,6 +79,7 @@ fn serve(socket: &Path, calls: &Calls) -> Running {
         Arc::new(Daemon {
             calls: calls.clone(),
             on: Mutex::new(Switches::all_off()),
+            turned_off,
         }),
     )
     .expect("bind")
@@ -88,27 +101,11 @@ impl Transport for Direct {
     }
 }
 
-struct Chosen(Mutex<Vec<Switch>>);
-
-impl SwitchChoice for Chosen {
-    fn get(&self, switch: Switch) -> bool {
-        self.0.lock().unwrap().contains(&switch)
-    }
-    fn set(&self, switch: Switch, on: bool) -> Result<(), String> {
-        let mut c = self.0.lock().unwrap();
-        c.retain(|s| *s != switch);
-        if on {
-            c.push(switch);
-        }
-        Ok(())
-    }
+fn start(socket: &Path) -> SwitchFeed {
+    start_with(socket, Arc::default())
 }
 
-fn start(socket: &Path, chosen: Vec<Switch>) -> SwitchFeed {
-    start_with(socket, chosen, Arc::default())
-}
-
-fn start_with(socket: &Path, chosen: Vec<Switch>, restart: Arc<RestartNotice>) -> SwitchFeed {
+fn start_with(socket: &Path, restart: Arc<RestartNotice>) -> SwitchFeed {
     let config = FeedConfig {
         socket: socket.to_path_buf(),
         version: "test".into(),
@@ -123,7 +120,6 @@ fn start_with(socket: &Path, chosen: Vec<Switch>, restart: Arc<RestartNotice>) -
         Arc::new(Direct {
             socket: socket.to_path_buf(),
         }),
-        Arc::new(Chosen(Mutex::new(chosen))),
         restart,
     )
 }
@@ -142,10 +138,10 @@ fn a_remembered_choice_sends_nothing_and_only_the_confirmed_notice_turns_them_on
     let socket = scratch.path().join(SOCKET_NAME);
     let calls: Calls = Arc::default();
     let daemon = serve(&socket, &calls);
-    let notice = Arc::new(RestartNotice::default());
-    let feed = start_with(&socket, Switch::ALL.to_vec(), notice.clone());
+    let notice = Noted::with(&Area::ALL).notice();
+    let feed = start_with(&socket, notice.clone());
     wait_until("the follow", || {
-        feed.following() && !notice.state().offer().is_empty()
+        feed.following() && notice.state().due().len() == Switch::ALL.len()
     });
     let sent: Vec<String> = calls.lock().unwrap().iter().map(|c| c.0.clone()).collect();
     assert_eq!(
@@ -203,7 +199,7 @@ fn a_restored_choice_says_so_and_a_users_does_not() {
     let calls: Calls = Arc::default();
     let daemon = serve(&socket, &calls);
     let notice = Arc::new(RestartNotice::default());
-    let feed = start_with(&socket, Vec::new(), notice);
+    let feed = start_with(&socket, notice);
     wait_until("the follow", || feed.following());
     feed.choose_as(Switch::Vault, true, true).unwrap();
     feed.choose(Switch::Accounts, true).unwrap();
@@ -223,6 +219,135 @@ fn a_restored_choice_says_so_and_a_users_does_not() {
     );
     daemon.0.shutdown();
     let _ = daemon.1.join();
+}
+
+struct Locked(Mutex<std::sync::mpsc::Receiver<()>>);
+
+impl SwitchStore for Locked {
+    fn load(&mut self) -> Loaded {
+        let _ = self.0.lock().unwrap().recv_timeout(Duration::from_secs(60));
+        Loaded {
+            on: [Area::Vault, Area::Acting].into(),
+            ask: None,
+        }
+    }
+    fn set(&mut self, _: Area, _: bool) {}
+    fn answered(&mut self, _: &[Area]) {}
+    fn memory(&self) -> Memory {
+        Memory::Kept
+    }
+}
+
+#[test]
+fn a_locked_keychain_holds_up_no_switch_no_chat_and_no_phone() {
+    let scratch = Scratch::new("sf-wait");
+    let socket = scratch.path().join(SOCKET_NAME);
+    let daemon = serve(&socket, &Arc::default());
+    let (release, wait) = std::sync::mpsc::channel();
+    let notice = RestartNotice::keeping(Box::new(Locked(Mutex::new(wait))));
+    let feed = start_with(&socket, notice.clone());
+    let up = Arc::new(AtomicBool::new(false));
+    let actions = Actions::over(Box::new(Up(up.clone()))).with_restart(notice.clone());
+    let bridge = Bridge::over(Box::new(Up(up.clone()))).with_restart(notice.clone());
+    let started = Instant::now();
+    assert_eq!(actions.refresh(), Acting::Detached);
+    bridge.refresh();
+    up.store(true, Ordering::SeqCst);
+    assert_eq!(actions.refresh(), Acting::On);
+    bridge.refresh();
+    assert!(bridge.snapshot().attached);
+    actions.send(&crate::acting::Request::stop("s1")).unwrap();
+    wait_until("the follow", || feed.switches().attached);
+    feed.choose(Switch::Vault, true).unwrap();
+    feed.choose(Switch::Vault, false).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert!(!notice.flush(Duration::from_millis(50)), "still locked");
+    drop(release);
+    assert!(notice.flush(Duration::from_secs(10)));
+    assert_eq!(notice.state().due(), [], "vault was turned off meanwhile");
+    daemon.0.shutdown();
+    let _ = daemon.1.join();
+}
+
+struct Up(Arc<AtomicBool>);
+
+impl Transport for Up {
+    fn call(&self, op: &str, _: Value) -> Result<Value, ClientError> {
+        if !self.0.load(Ordering::SeqCst) {
+            return Err(ClientError::Closed);
+        }
+        Ok(match op {
+            "daemon.status" => json!({"acting": true}),
+            "bridge.status" => json!({"state": "off"}),
+            _ => json!({}),
+        })
+    }
+}
+
+#[test]
+fn a_switch_turned_off_while_the_app_was_closed_stays_off_and_is_forgotten() {
+    let scratch = Scratch::new("sf-off");
+    let socket = scratch.path().join(SOCKET_NAME);
+    let daemon = serve_after(&socket, &Arc::default(), vec!["vault", "acting", "cluster"]);
+    let kept = Noted::with(&[Area::Acting, Area::Vault, Area::Bots]);
+    let notice = kept.notice();
+    notice.observe(Area::Acting, Said::Off);
+    assert_eq!(notice.state().due(), [], "not before the daemon was heard");
+    let _feed = start_with(&socket, notice.clone());
+    wait_until("what to restore", || !notice.state().due().is_empty());
+    notice.observe(Area::Acting, Said::Off);
+    assert_eq!(notice.state().due(), [Area::Bots]);
+    assert!(notice.flush(Duration::from_secs(10)));
+    assert_eq!(kept.on(), [Area::Bots]);
+    daemon.0.shutdown();
+    let _ = daemon.1.join();
+}
+
+struct Hung;
+
+impl Transport for Hung {
+    fn call(&self, _: &str, _: Value) -> Result<Value, ClientError> {
+        Err(ClientError::Timeout)
+    }
+}
+
+#[test]
+fn a_yes_to_a_daemon_that_hangs_is_not_lost() {
+    let scratch = Scratch::new("sf-hung");
+    let kept = Noted::default();
+    let notice = kept.notice();
+    notice.observe(Area::Vault, Said::Off);
+    notice.remember(Loaded {
+        ask: Some(crate::remembered::Ask::Moved),
+        ..Loaded::default()
+    });
+    notice.pick(Area::Vault);
+    let live = LiveTurnOn {
+        actions: Arc::new(Actions::over(Box::new(Hung))),
+        bridge: Arc::new(Bridge::over(Box::new(Hung))),
+        feed: Arc::new(SwitchFeed::start(
+            FeedConfig {
+                socket: scratch.path().join(SOCKET_NAME),
+                version: "test".into(),
+                check_server: false,
+                backoff: Backoff::default(),
+            },
+            Arc::new(Hung),
+            notice.clone(),
+        )),
+    };
+    turn_on_picked(
+        &[Area::Vault],
+        Arc::new(live),
+        &notice,
+        Duration::from_secs(20),
+    );
+    let state = notice.state();
+    assert!(state.shows() && state.stalled());
+    assert_eq!(state.reasons(), Vec::<String>::new());
+    assert_eq!(state.picked(), [Area::Vault]);
+    assert!(notice.flush(Duration::from_secs(10)));
+    assert_eq!(kept.on(), []);
 }
 
 struct FeedOnly<'a>(&'a SwitchFeed);
@@ -247,7 +372,7 @@ fn the_app_reads_the_switches_and_follows_the_events() {
     let socket = scratch.path().join(SOCKET_NAME);
     let calls: Calls = Arc::default();
     let daemon = serve(&socket, &calls);
-    let feed = start(&socket, vec![]);
+    let feed = start(&socket);
     wait_until("the follow", || {
         feed.following() && daemon.0.app_following("vault")
     });
@@ -291,7 +416,6 @@ fn the_app_reads_the_switches_and_follows_the_events() {
 
     let after = feed.choose(Switch::Install, true).unwrap();
     assert!(after.install);
-    assert!(feed.chosen(Switch::Install));
     assert_eq!(
         calls.lock().unwrap().last().unwrap().1,
         json!({"switch": "install", "on": true})

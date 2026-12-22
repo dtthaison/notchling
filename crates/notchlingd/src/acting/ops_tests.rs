@@ -349,6 +349,11 @@ fn the_switch_is_read_set_and_announced() {
         vec![json!({"acting": true})]
     );
     assert_eq!(
+        s.room.named("settings.switch"),
+        vec![json!({"switch": "acting", "on": true})],
+        "the app keeps the choice, whoever made it"
+    );
+    assert_eq!(
         code(
             s.ops
                 .call(&app(), ops::SETTINGS_SET_ACTING, &json!({"on": "yes"}))
