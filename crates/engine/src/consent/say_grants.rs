@@ -1,6 +1,7 @@
 use super::{Consent, ConsentStore, HOUR_MS, SESSION};
 use crate::transcript::chat::images::ALLOWED_EXTENSIONS;
-use rusqlite::{params, Connection, Row};
+use crate::transcript::stored::as_stored;
+use rusqlite::{params, Connection, OptionalExtension, Row};
 
 pub const SAY_WINDOWS: [(&str, i64); 2] = [("8h", 8 * HOUR_MS), ("7d", 7 * 24 * HOUR_MS)];
 
@@ -19,19 +20,18 @@ pub struct SayGrant {
     pub expires_ms: i64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SayPass {
+    Live,
+    Paused,
+    Over,
+}
+
 pub fn say_window(word: &str) -> Option<i64> {
     SAY_WINDOWS
         .iter()
         .find(|(name, _)| *name == word)
         .map(|(_, ms)| *ms)
-}
-
-const BLANKS: [char; 5] = ['\u{ad}', '\u{180e}', '\u{200b}', '\u{2060}', '\u{feff}'];
-
-fn blank(c: char) -> bool {
-    c.is_whitespace()
-        || BLANKS.contains(&c)
-        || matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2061}'..='\u{2069}')
 }
 
 fn image_file(word: &str) -> bool {
@@ -45,16 +45,17 @@ fn image_file(word: &str) -> bool {
 
 fn image_path(line: &str) -> bool {
     let mut words = line.split_whitespace();
-    let pathed = line.contains(['/', '\\']) || words.clone().count() == 1;
+    let pathed = line.contains(['/', '\\', '@']) || words.clone().count() == 1;
     pathed && words.any(image_file)
 }
 
 pub fn plain_message(text: &str) -> bool {
+    let kept = as_stored(text);
     !text
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-        && !text.trim_start_matches(blank).starts_with(['/', '!'])
-        && !text.split(['\n', '\r']).any(image_path)
+        && !kept.trim_start().starts_with(['/', '!'])
+        && !kept.split('\n').any(image_path)
 }
 
 pub fn offers_windows(row: &Consent) -> bool {
@@ -65,6 +66,13 @@ pub fn offers_windows(row: &Consent) -> bool {
 impl SayGrant {
     pub fn holds(&self, now: i64) -> bool {
         self.made_ms <= now && now < self.expires_ms
+    }
+
+    fn same_pair(&self, other: &SayGrant) -> bool {
+        self.tool == other.tool
+            && self.sender == other.sender
+            && self.receiver == other.receiver
+            && self.organization == other.organization
     }
 
     pub fn is_sender(&self, tool: &str, session: &str) -> bool {
@@ -145,11 +153,7 @@ impl ConsentStore {
         let mut replaced = Vec::new();
         let mut expires_ms = grant.expires_ms;
         for old in open_rows(&db)? {
-            let same = old.tool == grant.tool
-                && old.sender == grant.sender
-                && old.receiver == grant.receiver
-                && old.organization == grant.organization;
-            if same && close(&db, &old.id, grant.made_ms)? {
+            if old.same_pair(grant) && close(&db, &old.id, grant.made_ms)? {
                 expires_ms = expires_ms.max(old.expires_ms);
                 replaced.push(old);
             }
@@ -176,6 +180,25 @@ impl ConsentStore {
         let mut rows = open_rows(&self.lock())?;
         rows.retain(|g| g.expires_ms > now);
         Ok(rows)
+    }
+
+    pub fn say_pass(&self, id: &str, now: i64) -> Result<SayPass, String> {
+        let db = self.lock();
+        let sql = format!("SELECT {COLUMNS} FROM say_grants WHERE id = ?1");
+        let given = db
+            .query_row(&sql, [id], row_of)
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some(given) = given else {
+            return Ok(SayPass::Over);
+        };
+        let mut open = open_rows(&db)?;
+        open.retain(|g| g.same_pair(&given) && now < g.expires_ms);
+        Ok(match open.iter().any(|g| g.holds(now)) {
+            true => SayPass::Live,
+            false if open.is_empty() => SayPass::Over,
+            false => SayPass::Paused,
+        })
     }
 
     pub fn end_say_grant(&self, id: &str, now: i64) -> Result<bool, String> {

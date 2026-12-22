@@ -306,10 +306,9 @@ fn a_steer_still_asks_under_a_grant() {
 }
 
 fn grant_marks(sink: &MemorySink) -> Vec<String> {
-    sink.events()
+    crate::event_assert::of(sink, "agent.say_grant")
         .iter()
-        .map(|e| format!("{e:?}"))
-        .filter(|line| line.contains("agent.say_grant"))
+        .filter_map(|e| crate::event_assert::text(e, "then"))
         .collect()
 }
 
@@ -387,11 +386,7 @@ fn the_use_is_audited_before_the_send_and_no_record_means_no_send() {
     }));
     say(&r, "other");
     assert_eq!(*seen.lock().unwrap(), [2], "made and used, then sent");
-    let marks = grant_marks(&r.sink);
-    assert!(
-        marks[0].contains("made") && marks[1].contains("used"),
-        "{marks:?}"
-    );
+    assert_eq!(grant_marks(&r.sink), ["made", "used"]);
     r.sink.fail_commits(true);
     let refused = r
         .call(ops::SESSION_SAY, json!({"id": "other", "text": TEXT}))
@@ -410,9 +405,15 @@ fn a_grant_that_cannot_be_audited_is_not_made() {
         }
         None
     }));
-    granted(&r);
+    let card = granted(&r);
     assert_eq!(sent(&r), 1);
     assert_eq!(grants_open(&r), 0);
+    let row = r.consent.store().get(&card).expect("read").expect("card");
+    assert_eq!(row.state.as_str(), "applied");
+    let result = row.result.expect("a result");
+    assert_eq!(result["ok"], json!(true), "{result}");
+    assert_eq!(result["grant"]["made"], json!(false), "{result}");
+    assert!(result["grant"]["message"].is_string(), "{result}");
 }
 
 #[test]
@@ -444,30 +445,43 @@ fn acting_turned_off_stops_a_live_grant() {
 }
 
 #[test]
-fn end_waits_for_a_send_already_under_way() {
+fn end_never_waits_for_a_send_already_under_way() {
     let r = rig("grant-end-race");
     granted(&r);
     let grant = r.consent.store().say_grants(0).expect("grants").remove(0);
-    let (done, ended) = std::sync::mpsc::channel();
-    let ended = Arc::new(Mutex::new(ended));
-    let (consent, waiting) = (r.consent.clone(), ended.clone());
+    let consent = r.consent.clone();
     *r.during.lock().unwrap() = Some(Box::new(move |op: &str| {
         if op != ops::SESSION_SEND {
             return None;
         }
-        let (consent, grant, done) = (consent.clone(), grant.clone(), done.clone());
+        let (consent, grant) = (consent.clone(), grant.clone());
+        let (done, ended) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = done.send(consent.end_say_grant(&grant).is_ok());
         });
-        let early = waiting
-            .lock()
-            .unwrap()
-            .recv_timeout(Duration::from_millis(300));
-        assert!(early.is_err(), "ended during the send");
+        let ended = ended.recv_timeout(Duration::from_secs(5));
+        assert_eq!(ended, Ok(true), "End waited for the send");
         None
     }));
     assert_eq!(say(&r, "other")["free"], json!(true));
-    let after = ended.lock().unwrap().recv_timeout(Duration::from_secs(5));
-    assert_eq!(after, Ok(true));
+    *r.during.lock().unwrap() = None;
     r.card_of(&say(&r, "other"));
+}
+
+#[test]
+fn a_message_sent_under_a_grant_is_tagged_with_it_and_a_card_message_is_not() {
+    let r = rig("grant-tagged");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    *r.during.lock().unwrap() = Some(Box::new(move |op: &str| {
+        if op == ops::SESSION_SEND {
+            let options = crate::consent_say_grants::tagged(None);
+            kept.lock().unwrap().push(options);
+        }
+        None
+    }));
+    let grant = granted(&r);
+    say(&r, "other");
+    assert_eq!(*seen.lock().unwrap(), [None, Some(json!({"grant": grant}))]);
+    assert_eq!(crate::consent_say_grants::tagged(None), None);
 }

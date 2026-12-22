@@ -447,3 +447,6 @@ mod claim_tests;
 #[cfg(test)]
 #[path = "hosted_more_tests.rs"]
 mod more;
+
+#[path = "granted_tests.rs"]
+mod granted_tests;

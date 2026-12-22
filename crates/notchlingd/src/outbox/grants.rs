@@ -1,11 +1,18 @@
 use super::*;
-use crate::consent_say_grants::{grant_of, GrantRows};
-use notchling_engine::consent::plain_message;
-use notchling_events::kinds::choices::SayGrantThen;
+use crate::consent_ops::lock as hold_gate;
+use crate::consent_say_grants::{grant_of, GrantRows, May, Say};
+use notchling_engine::consent::SayPass;
 use notchling_local_api::AgentIdentity;
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex};
 
-const NOT_LOGGED: &str = crate::consent_say_grants::NOT_LOGGED;
+const NO_LONGER: &str = "That session can't be messaged without asking any more. Ask again.";
+const NOT_YET: &str = "The clock is behind the time this was allowed.";
+
+pub(crate) enum Whose {
+    Same,
+    User,
+    Grant(String),
+}
 
 pub(crate) fn row_session(who: AgentIdentity) -> Option<String> {
     let prefix = notchling_engine::contract::Tool::parse(who.tool.name())
@@ -17,86 +24,111 @@ pub(crate) fn row_session(who: AgentIdentity) -> Option<String> {
 }
 
 impl OutboxOps {
-    pub(crate) fn grant_gate_for(&self, row: &Row) -> Option<Arc<Mutex<()>>> {
-        grant_of(row.options.as_ref())?;
+    fn grant_gate(&self) -> Option<Arc<Mutex<()>>> {
         self.cards().ok().map(|consent| consent.grant_gate())
     }
 
-    pub(crate) fn still_granted(&self, row: &Row) -> bool {
-        grant_of(row.options.as_ref()).is_none_or(|grant| {
-            self.cards()
-                .is_ok_and(|consent| matches!(consent.live_grant(grant), Ok(Some(_))))
-        })
+    pub(crate) fn pass(&self, row: &Row) -> Result<SayPass, ApiError> {
+        match grant_of(row.options.as_ref()) {
+            None => Ok(SayPass::Live),
+            Some(grant) => self.cards()?.say_pass(grant),
+        }
     }
 
-    pub(crate) fn hold_grant<'g>(
+    pub(crate) fn take(&self, row: &Row, now: i64) -> Result<Option<(Row, Vec<Row>)>, ApiError> {
+        let gate = self.grant_gate();
+        let held = gate.as_deref().map(hold_gate);
+        match self.pass(row)? {
+            SayPass::Live => {}
+            SayPass::Paused => return Err(failed(NOT_YET)),
+            SayPass::Over => {
+                drop(held);
+                self.drop_claimed(row)?;
+                return Ok(None);
+            }
+        }
+        let taken = self.store.take_unmoved(row, now);
+        let Some(taken) = taken.map_err(|_| save_failed())? else {
+            return Ok(None);
+        };
+        let joined = self.store.join_behind(&taken.id, now).unwrap_or_default();
+        let carrier = match joined.is_empty() {
+            true => None,
+            false => self.store.get(&taken.id).ok().flatten(),
+        };
+        Ok(Some((carrier.unwrap_or(taken), joined)))
+    }
+
+    pub(crate) fn change(
         &self,
+        id: &str,
+        whose: &Whose,
+        change: impl FnOnce() -> Result<Change, String>,
+    ) -> Result<Change, ApiError> {
+        let gate = self.grant_gate();
+        let _held = gate.as_deref().map(hold_gate);
+        if let Whose::Grant(grant) = whose {
+            if self.cards()?.say_pass(grant)? != SayPass::Live {
+                return Err(failed(NO_LONGER).with_reason("no_grant"));
+            }
+        }
+        let done = change().map_err(|_| save_failed())?;
+        if done == Change::Done {
+            match whose {
+                Whose::Same => Ok(()),
+                Whose::User => self.store.forget_by(id),
+                Whose::Grant(grant) => self.store.set_grant(id, grant),
+            }
+            .map_err(|_| save_failed())?;
+        }
+        Ok(done)
+    }
+
+    pub(super) fn own_change(
+        &self,
+        op: &str,
         row: &Row,
-        gate: Option<&'g Mutex<()>>,
-    ) -> Result<Option<MutexGuard<'g, ()>>, bool> {
-        let held = match gate.map(Mutex::try_lock) {
-            None => None,
-            Some(Ok(held)) => Some(held),
-            Some(Err(TryLockError::Poisoned(held))) => Some(held.into_inner()),
-            Some(Err(TryLockError::WouldBlock)) => return Err(false),
+        who: &AgentIdentity,
+        inner: &Value,
+        dry: bool,
+    ) -> Result<Option<Whose>, ApiError> {
+        let text = match op {
+            ops::OUTBOX_EDIT => text_arg(inner, "text")?,
+            ops::OUTBOX_RESEND if resendable(row) => &row.text,
+            ops::OUTBOX_HOLD if !flag(inner, "on") => {
+                let over = self.pass(row)? == SayPass::Over;
+                return Ok((!over).then_some(Whose::Same));
+            }
+            _ => return Ok(Some(Whose::Same)),
         };
-        if !self.still_granted(row) {
-            self.give_back(row);
-            return Err(true);
+        let mine = row_session(who.clone()).is_some_and(|me| self.key_of(&me) == row.session);
+        if mine {
+            return Ok(Some(Whose::Same));
         }
-        Ok(held)
-    }
-
-    pub(super) fn grant_covers(&self, op: &str, row: &Row, args: &Value) -> Result<bool, ApiError> {
-        let Some(grant) = grant_of(row.options.as_ref()) else {
-            return Ok(true);
+        let options = row.options.as_ref();
+        let say = Say {
+            who,
+            session: &row.session,
+            text,
+            steer: options.is_some_and(|o| o["delivery"] == json!("steer")),
+            dry,
         };
-        let holding = op == ops::OUTBOX_HOLD && args["on"] == json!(true);
-        if op == ops::OUTBOX_REMOVE || holding {
-            return Ok(true);
-        }
-        let consent = self.cards()?;
-        let Some(grant) = consent.live_grant(grant)? else {
-            return Ok(false);
-        };
-        let text = args["text"]
-            .as_str()
-            .filter(|_| op == ops::OUTBOX_EDIT)
-            .unwrap_or(&row.text);
-        if !plain_message(text) {
-            return Ok(false);
-        }
-        let edits = op == ops::OUTBOX_EDIT && args["dryRun"] != json!(true);
-        if edits && !consent.note_say_grant(SayGrantThen::Used, &grant) {
-            return Err(failed(NOT_LOGGED));
-        }
-        Ok(true)
-    }
-
-    pub(super) fn approved_by_user(&self, row: &Row) -> Result<(), ApiError> {
-        if grant_of(row.options.as_ref()).is_none() {
-            return Ok(());
-        }
-        self.store.forget_by(&row.id).map_err(|_| save_failed())
+        let consent = self.cards().map_err(|_| not_yours())?;
+        Ok(match consent.may_say(&say)? {
+            May::Ask => None,
+            May::Free => Some(Whose::Same),
+            May::Under(grant) => Some(Whose::Grant(grant.id)),
+        })
     }
 }
 
 impl GrantRows for OutboxOps {
-    fn dropped(&self, grant: &str) {
-        let Ok(rows) = self.store.list(None) else {
-            return;
-        };
-        let under = rows
-            .iter()
-            .filter(|row| grant_of(row.options.as_ref()) == Some(grant));
-        for row in under.filter(|row| row.state != State::Sending) {
-            if self.remove_row(row, None, false).is_err() {
+    fn drop_ended(&self) {
+        for row in self.store.list(None).unwrap_or_default() {
+            let over = matches!(self.pass(&row), Ok(SayPass::Over));
+            if over && row.state != State::Sending && self.drop_granted(&row).is_err() {
                 self.wake_session(&row.session);
             }
         }
-    }
-
-    fn moved(&self, from: &str, to: &str) {
-        let _ = self.store.regrant(from, to);
     }
 }

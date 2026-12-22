@@ -576,7 +576,6 @@ impl ConsentStore {
         })
     }
 
-    #[cfg(test)]
     pub fn run_sql_for_tests(&self, sql: &str) {
         self.lock().execute_batch(sql).expect("sql");
     }

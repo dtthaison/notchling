@@ -588,7 +588,8 @@ impl OutboxOps {
     }
 
     pub(crate) fn resend_row(&self, id: &str) -> Result<Value, ApiError> {
-        self.resend(&json!({"id": id, "clear_box": true, "resume": true}))
+        let args = json!({"id": id, "clear_box": true, "resume": true});
+        self.resend(&args, &Whose::User)
     }
 
     fn key_of(&self, id: &str) -> String {
@@ -787,18 +788,17 @@ impl OutboxOps {
         }
     }
 
-    fn edit(&self, args: &Value) -> Result<Value, ApiError> {
+    fn edit(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
         let text = text_arg(args, "text")?;
         check_text(text)?;
         let row = self.row(args)?;
         refuse_menu(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
         let (_claim, fresh) = self.claim_to_edit(&row, from)?;
-        let edited = match fresh {
+        match self.change(&row.id, whose, || match fresh {
             true => self.store.edit_fresh(&row.id, text, from, now_ms()),
             false => self.store.edit_from(&row.id, text, from, now_ms()),
-        };
-        match edited.map_err(|_| save_failed())? {
+        })? {
             Change::Done => {}
             Change::Busy => return Err(self.busy_refusal(&row.id)),
             Change::Missing => return Err(bad(NO_MESSAGE)),
@@ -812,16 +812,13 @@ impl OutboxOps {
         Ok(json!({"edited": true}))
     }
 
-    fn hold(&self, args: &Value) -> Result<Value, ApiError> {
+    fn hold(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
         let row = self.row(args)?;
         let on = flag(args, "on");
         let now = self.now();
         let until = on.then_some(now + HOLD_LEASE_MS);
-        match self
-            .store
-            .hold(&row.id, until, now)
-            .map_err(|_| save_failed())?
-        {
+        let whose = if on { &Whose::Same } else { whose };
+        match self.change(&row.id, whose, || self.store.hold(&row.id, until, now))? {
             Change::Done => {}
             Change::Busy => return Err(self.busy_refusal(&row.id)),
             Change::Missing => return Err(bad(NO_MESSAGE)),
@@ -843,7 +840,7 @@ impl OutboxOps {
         self.remove_row(&row, marked.then_some(State::Unsure), marked)
     }
 
-    fn resend(&self, args: &Value) -> Result<Value, ApiError> {
+    fn resend(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
         let row = self.row(args)?;
         let (from, clear_box) = match (row.state, row.why) {
             (State::Unsure, _) => (State::Unsure, false),
@@ -867,11 +864,10 @@ impl OutboxOps {
             _ => return Err(bad("There's nothing to send again.")),
         };
         let now = now_ms();
-        let requeued = match from {
+        match self.change(&row.id, whose, || match from {
             State::Stopped => self.store.restart(&row.id, &[from], clear_box, now),
             _ => self.store.requeue(&row.id, &[from], clear_box, now),
-        };
-        match requeued.map_err(|_| save_failed())? {
+        })? {
             Change::Done => {}
             Change::Busy | Change::Stale => return Err(failed("The message changed; try again.")),
             Change::Missing => return Err(bad(NO_MESSAGE)),
@@ -963,10 +959,10 @@ impl OpGroup for OutboxOps {
         match op {
             ops::SESSION_SEND => self.send_op(caller, args),
             ops::SESSION_UNSAY => self.unsay(args),
-            ops::OUTBOX_EDIT => self.user_edit(args),
+            ops::OUTBOX_EDIT => self.edit(args, &Whose::User),
             ops::OUTBOX_REMOVE => self.remove(args),
-            ops::OUTBOX_HOLD => self.hold(args),
-            ops::OUTBOX_RESEND => self.resend(args),
+            ops::OUTBOX_HOLD => self.hold(args, &Whose::User),
+            ops::OUTBOX_RESEND => self.resend(args, &Whose::User),
             ops::OUTBOX_DISCARD => self.discard(args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
@@ -983,6 +979,7 @@ impl OpGroup for OutboxOps {
 
 #[path = "asks.rs"]
 mod asks;
+use asks::grants::Whose;
 #[cfg(test)]
 #[path = "asks_tests.rs"]
 mod asks_tests;

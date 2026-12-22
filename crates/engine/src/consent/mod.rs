@@ -26,7 +26,7 @@ pub use model::{
     OPENED_MIN_MS, OPENED_PER_HOUR, REASON_CHARS, ROOT_MAX_EXPIRY_MS, ROOT_PER_HOUR, ROOT_WAITING,
     UNVERIFIED_BUCKET, WAITING_ALL, WAITING_PER_SESSION,
 };
-pub use say_grants::{offers_windows, plain_message, say_window, SayGrant, SAY_WINDOWS};
+pub use say_grants::{offers_windows, plain_message, say_window, SayGrant, SayPass, SAY_WINDOWS};
 pub use store::{ConsentStore, Opened, Restart, Taken};
 pub use worker_switch::{member_set_args, worker_switch, WorkerSwitch};
 

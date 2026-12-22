@@ -22,6 +22,7 @@ impl Identifier {
             .take_while(|pid| Some(**pid) != other)
             .copied()
             .find(|pid| self.is_codex(*pid))?;
+        let started = self.procs.start_time(pid)?;
         if !self
             .procs
             .signed_by(pid, codex::SIGNING_TEAM, codex::SIGNING_IDENTIFIER)
@@ -29,6 +30,9 @@ impl Identifier {
             return None;
         }
         let written = self.procs.written_files(pid);
+        if self.procs.start_time(pid) != Some(started) {
+            return None;
+        }
         let proven = codex::proven(&written, &sessions, claimed.trim())?;
         Some(CodexRun {
             pid,

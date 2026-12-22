@@ -114,14 +114,19 @@ fn word_ok(text: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '/' | '['))
 }
 
-fn message_of(args: &Value, key: &str, usage: &str) -> Result<String, ApiError> {
-    let text = text_of(args, key, usage)?;
+fn message_fits(text: &str) -> Result<(), ApiError> {
     if text.len() > MESSAGE_BYTES {
         return Err(bad(&format!(
             "The message is over {} KB.",
             MESSAGE_BYTES / 1000
         )));
     }
+    Ok(())
+}
+
+fn message_of(args: &Value, key: &str, usage: &str) -> Result<String, ApiError> {
+    let text = text_of(args, key, usage)?;
+    message_fits(text)?;
     Ok(text.to_string())
 }
 
@@ -155,6 +160,8 @@ impl SessionAsks {
         });
         consent.register(SESSION, Arc::new(Apply(asks.me.clone())));
         consent.register(SESSION_STOP, Arc::new(Apply(asks.me.clone())));
+        let says: Weak<SessionAsks> = asks.me.clone();
+        consent.watch_says(says);
         asks
     }
 
@@ -488,25 +495,6 @@ impl SessionAsks {
             (Action::Say | Action::Remove, Relation::Own) => {
                 Err(bad("A session can't do that to itself.").with_reason("usage"))
             }
-            (Action::Say, Relation::Child) => {
-                let parent = parent.unwrap_or_default();
-                let now = (self.clock)();
-                let room = if dry_run(args) {
-                    self.children.has_free(&parent, now)
-                } else {
-                    self.children.take_free(&parent, now)
-                };
-                if !room {
-                    let wait = self.children.retry_after_ms(&parent, now);
-                    return Err(ApiError::new(
-                        ErrorCode::Failed,
-                        "That is 30 messages this hour to your sessions. Try again later.",
-                    )
-                    .with_reason("busy")
-                    .with_field("retryAfterMs", json!(wait)));
-                }
-                self.free(args, &target, action, text.as_deref(), organization)
-            }
             (Action::Stop | Action::Interrupt, Relation::Own | Relation::Child) => {
                 self.free(args, &target, action, None, organization)
             }
@@ -521,7 +509,7 @@ impl SessionAsks {
                 self.free(args, &target, action, None, organization)
             }
             (Action::Say, _) => {
-                self.say_other(caller, args, &target, text.as_deref(), &who, organization)
+                self.say_to(caller, args, &target, text.as_deref(), &who, organization)
             }
             _ => self.card(caller, args, &target, action, text.as_deref(), organization),
         }

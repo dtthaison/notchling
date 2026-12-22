@@ -1,5 +1,6 @@
 use super::*;
 use crate::outbox_runners::Back;
+use notchling_engine::consent::SayPass;
 use std::time::{Duration, Instant};
 
 const ROUNDS: usize = 8;
@@ -49,6 +50,7 @@ enum Reach {
     Queue,
     Row,
     Said,
+    Granted,
 }
 
 enum Tried {
@@ -159,6 +161,15 @@ impl OutboxOps {
         let Some(_claim) = self.claim_to_take_back(id)? else {
             return Ok(Tried::Missing);
         };
+        self.retract_claimed(id, reach, shown)
+    }
+
+    fn retract_claimed(
+        &self,
+        id: &str,
+        reach: Reach,
+        shown: Option<&str>,
+    ) -> Result<Tried, ApiError> {
         let Some(row) = self.store.get(id).map_err(|_| save_failed())? else {
             return Ok(Tried::Missing);
         };
@@ -167,15 +178,21 @@ impl OutboxOps {
         if shown.is_some_and(|shown| shown != digest(&row)) {
             return Err(failed(CHANGED));
         }
+        let granted = reach == Reach::Granted;
+        if granted && self.pass(&row)? != SayPass::Over {
+            return Ok(Tried::Parked);
+        }
+        let hosted = is_notchling_row(&row.session) && row.state != State::Unsure;
         let queued = matches!(row.state, State::Queued | State::Waiting | State::InQueue);
         match row.state {
             State::Sending => return Err(failed(BEING_SENT)),
             State::Unsure if reach == Reach::Said => return Err(failed(MAY_BE_IN)),
-            State::Unsure => return Ok(Tried::Parked),
+            State::Unsure if !granted => return Ok(Tried::Parked),
+            State::InQueue if !hosted => return Err(failed(IN_QUEUE)),
             _ if !queued && reach == Reach::Queue => return Ok(Tried::Parked),
             _ => {}
         }
-        if row.handed || row.state == State::InQueue {
+        if hosted && (row.handed || row.state == State::InQueue) {
             let strict = queued || reach == Reach::Said;
             if self.host_back(&row)? == Back::Delivered && strict {
                 return Err(failed(DELIVERED));
@@ -214,6 +231,17 @@ impl OutboxOps {
             }
         }
         Err(failed(CHANGED))
+    }
+
+    pub(super) fn drop_granted(&self, row: &Row) -> Result<bool, ApiError> {
+        self.take_back_row(row, Reach::Granted)
+    }
+
+    pub(super) fn drop_claimed(&self, row: &Row) -> Result<(), ApiError> {
+        match self.retract_claimed(&row.id, Reach::Granted, None)? {
+            Tried::Stale => Err(failed(CHANGED)),
+            _ => Ok(()),
+        }
     }
 
     fn take_back_row(&self, row: &Row, reach: Reach) -> Result<bool, ApiError> {

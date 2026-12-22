@@ -677,12 +677,13 @@ impl ConsentOps {
     }
 
     fn end(&self, row: &Consent, to: State, result: Option<&Value>, then: ConsentThen) {
-        if to == State::Applied {
-            self.grant_applied(row);
-        }
+        let result = match to {
+            State::Applied => self.applied_result(row, result),
+            _ => result.cloned(),
+        };
         let done = self
             .store
-            .finish(&row.id, to, result, self.now())
+            .finish(&row.id, to, result.as_ref(), self.now())
             .ok()
             .flatten()
             .unwrap_or_else(|| row.clone());

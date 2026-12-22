@@ -335,6 +335,18 @@ pub fn written_files(pid: u32) -> Vec<PathBuf> {
         .collect()
 }
 
+#[cfg(any(target_os = "linux", test))]
+const LINUX_CLOSE_ON_EXEC: u32 = 0o2_000_000;
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn held_for_writing(fdinfo: &str) -> bool {
+    fdinfo
+        .lines()
+        .find_map(|line| line.strip_prefix("flags:"))
+        .and_then(|flags| u32::from_str_radix(flags.trim(), 8).ok())
+        .is_some_and(|flags| flags & 3 != 0 && flags & LINUX_CLOSE_ON_EXEC != 0)
+}
+
 #[cfg(target_os = "linux")]
 pub fn written_files(pid: u32) -> Vec<PathBuf> {
     let Ok(dir) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
@@ -344,12 +356,7 @@ pub fn written_files(pid: u32) -> Vec<PathBuf> {
         .filter(|entry| {
             let fd = entry.file_name();
             let info = format!("/proc/{pid}/fdinfo/{}", fd.to_string_lossy());
-            std::fs::read_to_string(info).is_ok_and(|text| {
-                text.lines()
-                    .find_map(|line| line.strip_prefix("flags:"))
-                    .and_then(|flags| u32::from_str_radix(flags.trim(), 8).ok())
-                    .is_some_and(|flags| flags & 3 != 0)
-            })
+            std::fs::read_to_string(info).is_ok_and(|text| held_for_writing(&text))
         })
         .filter_map(|entry| std::fs::read_link(entry.path()).ok())
         .filter(|path| path.is_absolute())

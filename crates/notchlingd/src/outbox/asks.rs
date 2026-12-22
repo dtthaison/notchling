@@ -191,15 +191,6 @@ impl OutboxOps {
         }
     }
 
-    pub(super) fn user_edit(&self, args: &Value) -> Result<Value, ApiError> {
-        let row = self.row(args).ok();
-        let out = self.edit(args)?;
-        if let Some(row) = row {
-            self.store.forget_by(&row.id).map_err(|_| save_failed())?;
-        }
-        Ok(out)
-    }
-
     fn cards(&self) -> Result<Arc<ConsentOps>, ApiError> {
         self.consent
             .get()
@@ -228,12 +219,8 @@ impl OutboxOps {
         }
         let row = self.row(&inner).map_err(|_| not_yours())?;
         if queued_by(&row, &me) {
-            let gate = self.grant_gate_for(&row);
-            let _held = gate.as_deref().map(crate::consent_ops::lock);
-            let mut asked = inner.clone();
-            asked["dryRun"] = json!(dry_run(args));
-            if self.grant_covers(op, &row, &asked)? {
-                return Self::free(op, args, || self.run_app(op, &inner));
+            if let Some(whose) = self.own_change(op, &row, &who, &inner, dry_run(args))? {
+                return Self::free(op, args, || self.run_app(op, &inner, &whose));
             }
         }
         if consent.is_none() {
@@ -352,12 +339,12 @@ impl OutboxOps {
         Ok(freed(run()?, "applied"))
     }
 
-    fn run_app(&self, op: &str, args: &Value) -> Result<Value, ApiError> {
+    fn run_app(&self, op: &str, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
         match op {
-            ops::OUTBOX_EDIT => self.edit(args),
+            ops::OUTBOX_EDIT => self.edit(args, whose),
             ops::OUTBOX_REMOVE => self.remove(args),
-            ops::OUTBOX_HOLD => self.hold(args),
-            _ => self.resend(args),
+            ops::OUTBOX_HOLD => self.hold(args, whose),
+            _ => self.resend(args, whose),
         }
     }
 
@@ -440,26 +427,26 @@ impl OutboxOps {
         }
         let row = self.shown_row(change)?;
         let shown = change["row"]["text"].as_str().unwrap_or_default();
-        let done = match op {
+        match op {
             ops::OUTBOX_EDIT => {
                 let args = json!({
                     "id": row.id,
                     "text": change["apply"]["args"]["text"],
                     "from": change["old"],
                 });
-                self.edit(&args)
-                    .map_err(|e| if e.message == CHANGED { moved() } else { e })
+                self.edit(&args, &Whose::User).map_err(|e| {
+                    if e.message == CHANGED {
+                        moved()
+                    } else {
+                        e
+                    }
+                })
             }
             ops::OUTBOX_REMOVE => self.remove_shown(&row, shown),
             ops::OUTBOX_HOLD => self.hold_shown(&row, shown, flag(&change["apply"]["args"], "on")),
             ops::OUTBOX_RESEND => self.resend_shown(&row, shown),
             other => Err(ApiError::internal(format!("{other} has no card"))),
-        }?;
-        let holds = op == ops::OUTBOX_HOLD && flag(&change["apply"]["args"], "on");
-        if !holds && op != ops::OUTBOX_REMOVE {
-            self.approved_by_user(&row)?;
         }
-        Ok(done)
     }
 
     fn remove_shown(&self, row: &Row, shown: &str) -> Result<Value, ApiError> {
@@ -492,11 +479,10 @@ impl OutboxOps {
     fn hold_shown(&self, row: &Row, shown: &str, on: bool) -> Result<Value, ApiError> {
         let now = self.now();
         let until = on.then_some(now + HOLD_LEASE_MS);
-        match self
-            .store
-            .hold_shown(&row.id, shown, until, now)
-            .map_err(|_| save_failed())?
-        {
+        let whose = if on { Whose::Same } else { Whose::User };
+        match self.change(&row.id, &whose, || {
+            self.store.hold_shown(&row.id, shown, until, now)
+        })? {
             Change::Done => {}
             Change::Busy => return Err(self.busy_refusal(&row.id)),
             _ => return Err(moved()),
@@ -513,11 +499,10 @@ impl OutboxOps {
             return Err(moved());
         }
         let clear_box = row.state == State::Waiting && row.clear_box;
-        match self
-            .store
-            .requeue_shown(&row.id, shown, row.state, clear_box, now_ms())
-            .map_err(|_| save_failed())?
-        {
+        match self.change(&row.id, &Whose::User, || {
+            self.store
+                .requeue_shown(&row.id, shown, row.state, clear_box, now_ms())
+        })? {
             Change::Done => {}
             _ => return Err(moved()),
         }
@@ -546,3 +531,4 @@ impl OutboxOps {
 
 #[path = "grants.rs"]
 pub(crate) mod grants;
+use grants::Whose;

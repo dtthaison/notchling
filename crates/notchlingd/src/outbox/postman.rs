@@ -826,22 +826,11 @@ impl Postman {
             return rest;
         }
         let store = self.inner.ops.store();
-        let gate = self.inner.ops.grant_gate_for(row);
-        let held = match self.inner.ops.hold_grant(row, gate.as_deref()) {
-            Ok(held) => held,
-            Err(gone) => return (!gone).then_some(now + TICK_MS),
-        };
-        let mut taken = match store.take_unmoved(row, now) {
+        let (mut taken, joined) = match self.inner.ops.take(row, now) {
             Ok(Some(taken)) => taken,
             Ok(None) => return None,
             Err(_) => return Some(now + TICK_MS),
         };
-        let joined = store.join_behind(&taken.id, now).unwrap_or_default();
-        if !joined.is_empty() {
-            if let Ok(Some(carrier)) = store.get(&taken.id) {
-                taken = carrier;
-            }
-        }
         self.inner.ops.publish_changed(&taken);
         for row in &joined {
             self.inner
@@ -849,7 +838,6 @@ impl Postman {
                 .publish_joined(&row.id, &row.session, &taken.id);
             self.inner.ops.emit_then(row, OutboxThen::Joined);
         }
-        drop(held);
         let courier = self.courier();
         let verifies = courier.verifies();
         let before = if verifies {

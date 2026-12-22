@@ -129,12 +129,12 @@ impl OutboxStore {
         Ok(())
     }
 
-    pub fn regrant(&self, from: &str, to: &str) -> Result<(), String> {
+    pub fn set_grant(&self, id: &str, grant: &str) -> Result<(), String> {
         self.lock()
             .execute(
-                "UPDATE outbox SET options = json_set(options, '$.grant', ?2)
-                 WHERE json_extract(options, '$.grant') = ?1",
-                params![from, to],
+                "UPDATE outbox SET options = json_set(COALESCE(options, '{}'), '$.grant', ?2)
+                 WHERE id = ?1",
+                params![id, grant],
             )
             .map(|_| ())
             .map_err(db_err)

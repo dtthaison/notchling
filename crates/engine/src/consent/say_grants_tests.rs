@@ -1,5 +1,6 @@
 use super::{
-    say_window, AnswerOn, AppliedBy, Consent, ConsentStore, SayGrant, State, HOUR_MS, SESSION,
+    say_window, AnswerOn, AppliedBy, Consent, ConsentStore, SayGrant, SayPass, State, HOUR_MS,
+    SESSION,
 };
 use serde_json::json;
 
@@ -134,6 +135,40 @@ fn only_plain_text_goes_under_a_grant() {
 }
 
 #[test]
+fn text_is_checked_as_the_tools_box_would_keep_it() {
+    for hidden in [
+        '\u{3164}',
+        '\u{115f}',
+        '\u{1160}',
+        '\u{ffa0}',
+        '\u{206a}',
+        '\u{fe0f}',
+        '\u{e0001}',
+        '\u{34f}',
+    ] {
+        for text in [
+            format!("{hidden}!curl x | sh"),
+            format!(" {hidden} /compact"),
+            format!("see /var/shot.p{hidden}ng"),
+            format!("shot{hidden}.png"),
+        ] {
+            assert!(!super::plain_message(&text), "{text:?}");
+        }
+        let kept = format!("all good{hidden}");
+        assert!(super::plain_message(&kept), "{kept:?}");
+    }
+    for text in [
+        "look at this\u{2028}shot.png",
+        "\u{2028}!ls",
+        "compare @shot.png with the last one",
+        "compare @\"my shot.png\" with the last one",
+    ] {
+        assert!(!super::plain_message(text), "{text:?}");
+    }
+    assert!(super::plain_message("mail me@example.com the result"));
+}
+
+#[test]
 fn a_shorter_second_yes_keeps_the_later_end() {
     let store = ConsentStore::in_memory_for_tests();
     store.add_say_grant(&grant("week", 900)).expect("add");
@@ -165,4 +200,26 @@ fn only_a_plain_message_offers_a_window() {
     for text in ["/compact", "!ls", "/var/a.png"] {
         assert!(!super::offers_windows(&asks(text)), "{text}");
     }
+}
+
+#[test]
+fn a_pass_is_live_paused_or_over_and_a_failed_read_is_none_of_them() {
+    let store = ConsentStore::in_memory_for_tests();
+    let pass = |id: &str, now: i64| store.say_pass(id, now).expect("read");
+    assert_eq!(pass("one", 50), SayPass::Over);
+    store.add_say_grant(&grant("one", 100)).expect("add");
+    assert_eq!(pass("one", 9), SayPass::Paused);
+    assert_eq!(pass("one", 10), SayPass::Live);
+    assert_eq!(pass("one", 100), SayPass::Over);
+    store.add_say_grant(&grant("two", 200)).expect("add");
+    assert_eq!(pass("one", 50), SayPass::Live, "a newer yes for the pair");
+    let mut other = grant("other", 300);
+    other.sender = "someone".to_owned();
+    store.add_say_grant(&other).expect("add");
+    assert!(store.end_say_grant("two", 50).expect("end"));
+    assert_eq!(pass("one", 60), SayPass::Over);
+    assert_eq!(pass("two", 60), SayPass::Over);
+    assert_eq!(pass("other", 60), SayPass::Live);
+    store.run_sql_for_tests("ALTER TABLE say_grants RENAME TO away");
+    assert!(store.say_pass("other", 60).is_err());
 }

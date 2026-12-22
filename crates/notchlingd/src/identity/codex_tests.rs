@@ -22,9 +22,10 @@ struct Proc {
     writes: Vec<PathBuf>,
     thread: Option<String>,
     unsigned: bool,
+    reused: bool,
 }
 
-struct Tree(Vec<Proc>);
+struct Tree(Vec<Proc>, std::sync::atomic::AtomicBool);
 
 impl Tree {
     fn get(&self, pid: u32) -> Option<&Proc> {
@@ -48,7 +49,12 @@ impl Processes for Tree {
     fn exe(&self, pid: u32) -> Option<PathBuf> {
         self.get(pid)?.exe.clone()
     }
+    fn start_time(&self, pid: u32) -> Option<u64> {
+        let read = self.1.load(std::sync::atomic::Ordering::SeqCst);
+        self.get(pid).map(|p| u64::from(p.reused && read))
+    }
     fn written_files(&self, pid: u32) -> Vec<PathBuf> {
+        self.1.store(true, std::sync::atomic::Ordering::SeqCst);
         self.get(pid).map(|p| p.writes.clone()).unwrap_or_default()
     }
     fn signed_by(&self, pid: u32, team: &str, identifier: &str) -> bool {
@@ -116,7 +122,7 @@ fn identify(r: &Rig, procs: Vec<Proc>) -> AgentIdentity {
     let _ = salt.set(Salt([7; 32]));
     Identifier::new(
         Roots::new(home, &home.join("data")),
-        Arc::new(Tree(procs)),
+        Arc::new(Tree(procs, Default::default())),
         Arc::new(Mutex::new(json!([]))),
         salt,
         Launches::default(),
@@ -226,6 +232,29 @@ fn an_unsigned_program_in_codexs_folder_proves_nothing() {
     procs[1].writes = vec![held];
     procs[1].unsigned = true;
     unverified(&identify(&r, procs));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pid_taken_by_another_process_during_the_check_proves_nothing() {
+    let r = rig("codex-reused", json!({}));
+    let held = rollout(&r, A, None);
+    let mut procs = tree(codex_exe(&r), vec![held], Some(A));
+    procs[2].reused = true;
+    unverified(&identify(&r, procs));
+}
+
+#[test]
+fn fdinfo_flags_name_a_descriptor_held_for_writing_that_no_child_inherits() {
+    let held = |flags: &str| {
+        crate::process_facts::held_for_writing(&format!("pos:\t0\nflags:\t{flags}\nmnt_id:\t9\n"))
+    };
+    assert!(held("02100001"), "write only, append, close on exec");
+    assert!(held("02100002"), "read and write, close on exec");
+    assert!(!held("0100001"), "a child inherits it");
+    assert!(!held("02100000"), "read only");
+    assert!(!held("nine"));
+    assert!(!crate::process_facts::held_for_writing("pos:\t0\n"));
 }
 
 #[cfg(unix)]
