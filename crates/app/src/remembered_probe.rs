@@ -1,3 +1,4 @@
+use std::io::{self, Write};
 use std::process::Command;
 
 use crate::remembered::{ChoiceItem, Found};
@@ -22,10 +23,10 @@ pub fn kind(partition: Option<&str>) -> &'static str {
     }
 }
 
-pub fn read() -> i32 {
+pub fn read(out: &mut dyn Write) -> io::Result<i32> {
     let Some(item) = item() else {
-        eprintln!("probe: this account has no home folder");
-        return 1;
+        writeln!(out, "probe: this account has no home folder")?;
+        return Ok(1);
     };
     match item.verdict() {
         Ok(Some(verdict)) => {
@@ -34,41 +35,45 @@ pub fn read() -> i32 {
                 .iter()
                 .map(|p| kind(p.as_deref()))
                 .collect();
-            println!("partitions: {}", kinds.join(", "));
+            writeln!(out, "partitions: {}", kinds.join(", "))?;
             match verdict.refused {
-                None => println!("access list: accepted"),
-                Some(why) => println!("access list: refused ({why:?})"),
+                None => writeln!(out, "access list: accepted")?,
+                Some(why) => writeln!(out, "access list: refused ({why:?})")?,
             }
         }
-        Ok(None) => println!("access list: no item"),
-        Err(e) => println!("access list: unreadable ({e})"),
+        Ok(None) => writeln!(out, "access list: no item")?,
+        Err(e) => writeln!(out, "access list: unreadable ({e})")?,
     }
     let accepted = matches!(item.read(), Ok(Found::Data(data)) if data == DATA);
-    println!(
+    writeln!(
+        out,
         "second read: {}",
         if accepted { "accepted" } else { "refused" }
-    );
-    i32::from(!accepted)
+    )?;
+    Ok(i32::from(!accepted))
 }
 
-pub fn run() -> i32 {
+pub fn run(out: &mut dyn Write) -> io::Result<i32> {
     let (Some(item), Ok(exe)) = (item(), std::env::current_exe()) else {
-        eprintln!("probe: this account's home or this program can't be found");
-        return 1;
+        writeln!(
+            out,
+            "probe: this account's home or this program can't be found"
+        )?;
+        return Ok(1);
     };
     if let Err(e) = item.delete().and_then(|()| item.write(DATA)) {
-        eprintln!("probe: the item couldn't be made ({e})");
-        return 1;
+        writeln!(out, "probe: the item couldn't be made ({e})")?;
+        return Ok(1);
     }
-    println!("made: {SERVICE}");
+    let _ = writeln!(out, "made: {SERVICE}");
     let read = Command::new(exe).arg(READ_FLAG).status();
     let deleted = item.delete();
     match &deleted {
-        Ok(()) => println!("deleted: {SERVICE}"),
-        Err(e) => eprintln!("probe: the item couldn't be deleted ({e})"),
+        Ok(()) => writeln!(out, "deleted: {SERVICE}")?,
+        Err(e) => writeln!(out, "probe: the item couldn't be deleted ({e})")?,
     }
     let accepted = read.is_ok_and(|status| status.success());
-    i32::from(!accepted || deleted.is_err())
+    Ok(i32::from(!accepted || deleted.is_err()))
 }
 
 #[cfg(test)]

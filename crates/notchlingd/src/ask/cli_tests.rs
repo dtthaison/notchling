@@ -315,7 +315,7 @@ fn a_refusal_exits_by_its_kind_with_the_reason() {
         ),
         (
             ErrorCode::Forbidden,
-            "acting is off: the Swift app owns sessions until the maintainer turns this on",
+            "acting is off: turn Sessions on in Settings > Permissions",
         ),
         (
             ErrorCode::Failed,

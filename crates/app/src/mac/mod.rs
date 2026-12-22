@@ -27,6 +27,8 @@ pub mod vault_prompts;
 pub mod views;
 pub mod window;
 
+use std::io::Write;
+
 use crate::cli::Command;
 
 pub fn run(command: Command) -> i32 {
@@ -40,8 +42,12 @@ pub fn run(command: Command) -> i32 {
             out,
             data_root,
         } => render::run(&view, &out, data_root.as_deref()),
-        Command::ProbeChoices { read: false } => crate::remembered_probe::run(),
-        Command::ProbeChoices { read: true } => crate::remembered_probe::read(),
+        Command::ProbeChoices { read: false } => probe(crate::remembered_probe::run),
+        Command::ProbeChoices { read: true } => probe(crate::remembered_probe::read),
         Command::Version | Command::Help => 0,
     }
+}
+
+fn probe(run: fn(&mut dyn Write) -> std::io::Result<i32>) -> i32 {
+    run(&mut std::io::stdout()).unwrap_or(1)
 }
