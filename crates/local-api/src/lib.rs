@@ -34,6 +34,8 @@ mod server_scoped_tests;
 mod still_there_tests;
 #[cfg(test)]
 mod wire_ops_tests;
+#[cfg(test)]
+mod wire_topics_tests;
 
 #[cfg(test)]
 mod agent_called_tests;

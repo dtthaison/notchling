@@ -2,14 +2,12 @@ use crate::account_history::DbSwitches;
 use crate::accounts_ops::AccountsOps;
 use crate::acting::{Acting, ACTING_OFF};
 use crate::acting_ops::{ActingOps, Room};
-use crate::activity_ops::{self, ActivityOps};
 use crate::agent_named::AgentNames;
 use crate::agy_ops::AgyOps;
 use crate::agy_sidecar_ops::AgySidecarOps;
 use crate::ask_ops::AskOps;
 use crate::attach::{ClaudeAttacher, LiveLauncher};
 use crate::awake_loop::{power_for, AwakeLoop};
-use crate::awake_ops::AwakeOps;
 use crate::bridge_ops::BridgeOps;
 use crate::catalog_ops::CatalogService;
 use crate::cluster_forward::{acting_gated, Forward};
@@ -22,11 +20,9 @@ use crate::codex_children::CodexChildren;
 use crate::codex_ops::CodexOps;
 use crate::consent_ops::ConsentOps;
 use crate::daemon::{FirstScan, FIRST_LIST_WAIT};
-use crate::daemon_wiring_setup::{
-    bridge_setup, job_asks, outbox_ops, session_asks, shells_ops, shells_watch,
-};
+use crate::daemon_wiring_setup::{bridge_setup, outbox_ops, shells_watch};
 use crate::every_session::{EverySession, CLAUDE};
-use crate::git_ops::{listed_folders, live_folders, GitOps};
+use crate::git_ops::{listed_folders, live_folders};
 use crate::identity::{Identifier, Launches};
 use crate::inbox_ops::InboxOps;
 use crate::install_ops::InstallOps;
@@ -37,7 +33,6 @@ use crate::limits_sources::{ClaudeLimits, ProviderLimits, SessionJobs};
 use crate::log_ops::LogOps;
 use crate::models_ops::ModelsOps;
 use crate::op_group::OpGroup;
-use crate::organizations_ops::OrganizationsOps;
 use crate::outbox_inbox::OutboxNotice;
 use crate::outbox_ops::OutboxOps;
 use crate::outbox_postman::Postmen;
@@ -50,11 +45,10 @@ use crate::settings_ops::{SettingsOps, SwitchStates};
 use crate::shell_jobs::ShellJobs;
 use crate::shells_watch::ShellsWatch;
 use crate::switches::{SwitchOps, Switches};
-use crate::tailscale_ops::TailscaleOps;
 use crate::vault_ops::VaultOps;
 use crate::versions_ops::{AuditRecorder, VersionsOps};
 use crate::wake_loop::{wakes_for, WakeLoop, Wakes};
-use crate::{capabilities_ops, op_kinds, quiet_ops};
+use crate::{op_kinds, quiet_ops};
 use notchling_engine::accounts::codex::login::idle_for_auto_switch;
 use notchling_engine::accounts::desktop::ClaudeName;
 use notchling_engine::activity::EventsDb;
@@ -63,7 +57,6 @@ use notchling_engine::cluster::versions::BridgeFacts;
 use notchling_engine::control::launcher::claude_path;
 use notchling_engine::control::session::home_of;
 use notchling_engine::control::RealLauncher;
-use notchling_engine::git::SandboxedLauncher;
 use notchling_engine::limits::renew::ClaudeRenewer;
 use notchling_engine::versions::mac::Roots as VersionRoots;
 use notchling_engine::versions::Version;
@@ -847,14 +840,7 @@ impl Wired {
             ),
             self.every.clone(),
         );
-        let claude = claude_path(Path::new(&home_of(&layout.roots())));
         let pages = crate::daemon_wiring_search::pages(self, layout);
-        let git = GitOps::new(
-            Arc::new(SandboxedLauncher::new(Arc::new(RealLauncher::with_claude(
-                claude,
-            )))),
-            folders.clone(),
-        );
         let listed = sessions.clone();
         self.versions.checks().set_self_test(Arc::new(move || {
             listed
@@ -879,66 +865,18 @@ impl Wired {
             .with_every(self.every.clone())
             .with_pages(pages)
             .with_switch_asks(self.switch_asks.clone())
-            .with_group(Arc::new(
-                SwitchOps::new(self.switches.clone(), self.acting.room.clone())
-                    .with_events(Events::new(self.events.clone(), self.salt.clone())),
-            ))
-            .with_group(Arc::new(capabilities_ops::CapabilitiesOps::wired(self)))
-            .with_group(shells_ops(layout, identity, self.shells_watch.progress()))
-            .with_group(self.accounts.clone())
-            .with_group(self.install.clone())
-            .with_group(self.models.clone())
-            .with_group(self.cost_profile.clone())
-            .with_group(self.sidecar.clone())
-            .with_group(self.providers.clone())
-            .with_group(self.limits.clone())
-            .with_group(crate::cost_report_ops::shared(
-                self.limits.cost(),
-                &layout.data_dir,
-            ))
-            .with_group(self.catalog.clone())
-            .with_group(self.inbox.clone())
-            .with_group(Arc::new(crate::chat_ops::ChatOps::new(
-                self.acting.room.clone(),
-            )))
-            .with_group(self.outbox.clone())
-            .with_group(self.ask.clone())
-            .with_group(self.vault.clone())
-            .with_group(self.consent.clone())
-            .with_group(self.settings.clone())
-            .with_group(self.versions.clone())
-            .with_group(self.cluster.ops.clone())
-            .with_group(self.cluster.follow.clone())
-            .with_group(self.cluster.dispatch.clone())
-            .with_group(self.cluster.returns.clone())
-            .with_shells(self.cluster.shells.clone())
-            .with_cluster(self.cluster.forward(), self.cluster.remote.clone())
-            .with_move_gate(self.cluster.gate.clone())
-            .with_remote_prompts(self.cluster.prompts.clone())
-            .with_group(Arc::new(git))
-            .with_reads(reads.clone())
-            .with_session_asks(
-                self.session_asks
-                    .get_or_init(|| session_asks(self, layout, &sessions, reads))
-                    .clone(),
-            )
-            .with_group(job_asks(self, layout, &sessions))
-            .with_group(crate::session_asks::names::ops(layout))
-            .with_cluster_asks(self.cluster_asks_for(layout))
-            .with_account_asks(self.account_asks_for(layout))
-            .with_group(Arc::new(AwakeOps::new(self.awake.clone())))
-            .with_group(crate::chrome_ops::chrome_status::ops(&layout.data_dir))
-            .with_group(Arc::new(OrganizationsOps::for_daemon(layout, folders)))
-            .with_group(Arc::new(TailscaleOps::for_layout(layout)))
-            .with_group(self.codex_children.clone())
             .with_first_scan(first_scan, first_wait);
-        let ops = crate::daemon_wiring_phase8::wire(ops, self, layout);
-        match self.log.get() {
-            Some((db, log)) => ops
-                .with_group(Arc::new(activity_ops::for_log(db, &sessions, &self.salt)))
-                .with_group(log.clone()),
-            None => ops.with_group(Arc::new(ActivityOps::for_daemon(layout))),
-        }
+        groups::wire(
+            ops,
+            &groups::Parts {
+                wired: self,
+                layout,
+                sessions: &sessions,
+                identity: &identity,
+                reads: &reads,
+                folders: &folders,
+            },
+        )
     }
 
     pub fn start(&self) {
@@ -998,3 +936,6 @@ mod accounts;
 
 #[path = "wiring_with.rs"]
 mod with;
+
+#[path = "groups/mod.rs"]
+mod groups;
