@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+
 use notchling_embed::{bench, convert, granite, serve, tokens::Tokens};
 use std::path::PathBuf;
 use std::process::ExitCode;

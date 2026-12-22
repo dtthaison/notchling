@@ -5,7 +5,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Pattern, Tuple
+from typing import Callable, Dict, List, Optional, Pattern, Tuple
 
 from guard.mistakes import code_lines
 
@@ -23,6 +23,7 @@ ABS_PATH = re.compile(
     r"\b(?:Path\s*::\s*new|PathBuf\s*::\s*from|Path\s*::\s*from|OsStr\s*::\s*new)\s*\(\s*&?\s*r?#*\"/"
     r"|\.join\(\s*&?\s*r?#*\"/[\w.~-]"
     r"|\"/tmp(?:/|\")")
+FIELD = re.compile(r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:r#)?\w+\s*:(?!:)")
 MOD_DECL = re.compile(r"\bmod\s+(r#)?(\w+)\s*;")
 PATH_ATTR = re.compile(r"\A\s*path\s*=\s*\"([^\"]+)\"\s*\Z")
 CFG_ATTR = re.compile(r"\A\s*cfg\s*\((.*)\)\s*\Z", re.S)
@@ -102,7 +103,7 @@ def implies_unix(node: Optional[tuple]) -> bool:
     return False
 
 
-def cfg_implies_unix(attr: str) -> bool:
+def cfg_implies(attr: str, holds: Callable[[Optional[tuple]], bool]) -> bool:
     m = CFG_ATTR.match(attr)
     if m is None:
         return False
@@ -110,10 +111,17 @@ def cfg_implies_unix(attr: str) -> bool:
     if not tokens:
         return False
     node, end = _cfg_node(tokens, 0)
-    return end == len(tokens) and implies_unix(node)
+    return end == len(tokens) and holds(node)
 
 
-def scan(path: str, lines: List[str], wanted: Pattern[str]) -> Scan:
+def cfg_implies_unix(attr: str) -> bool:
+    return cfg_implies(attr, implies_unix)
+
+
+Gate = Callable[[str], bool]
+
+
+def scan(path: str, lines: List[str], wanted: Pattern[str], gates: Gate = cfg_implies_unix) -> Scan:
     code, kept = code_lines(path, lines)
     out = Scan()
     depth = 0
@@ -135,13 +143,13 @@ def scan(path: str, lines: List[str], wanted: Pattern[str]) -> Scan:
                     attr[1] -= 1
                     if attr[1] == 0:
                         text = attr[2]
-                        if cfg_implies_unix(text):
+                        if gates(text):
                             if not attr[0]:
                                 pending = True
                             elif depth == 0 and not regions:
                                 out.file_gated = True
                             else:
-                                regions.append([depth - 1, True])
+                                regions.append([depth - 1, True, None])
                         pm = PATH_ATTR.match(text)
                         if pm and not attr[0]:
                             pending_path = pm.group(1)
@@ -162,7 +170,7 @@ def scan(path: str, lines: List[str], wanted: Pattern[str]) -> Scan:
             if pending_path is not None:
                 item_path, pending_path = pending_path, None
             if pending:
-                regions.append([depth, False])
+                regions.append([depth, False, 0 if FIELD.match(c, j) else None])
                 pending = False
             gated = out.file_gated or bool(regions)
             if j in hits:
@@ -179,6 +187,10 @@ def scan(path: str, lines: List[str], wanted: Pattern[str]) -> Scan:
                 depth -= 1
                 while regions and (regions[-1][0] > depth or (regions[-1][0] == depth and regions[-1][1] and ch == "}")):
                     regions.pop()
+            elif ch in "<>" and regions and regions[-1][2] is not None and c[j - 1:j] not in ("-", "="):
+                regions[-1][2] += 1 if ch == "<" else -1
+            elif ch == "," and regions and regions[-1][0] == depth and regions[-1][2] is not None and regions[-1][2] <= 0:
+                regions.pop()
             elif ch == ";":
                 item_path = None
                 while regions and regions[-1][0] == depth and not regions[-1][1]:
@@ -187,8 +199,8 @@ def scan(path: str, lines: List[str], wanted: Pattern[str]) -> Scan:
     return out
 
 
-_SCANS: Dict[Tuple[str, str], Scan] = {}
-_GATED: Dict[Tuple[str, str], bool] = {}
+_SCANS: Dict[Tuple[str, str, Gate], Scan] = {}
+_GATED: Dict[Tuple[str, str, Gate], bool] = {}
 
 
 def _read(repo: Path, path: str) -> Optional[List[str]]:
@@ -198,13 +210,13 @@ def _read(repo: Path, path: str) -> Optional[List[str]]:
         return None
 
 
-def _decls(repo: Path, path: str) -> Optional[Scan]:
-    key = (str(repo), path)
+def _decls(repo: Path, path: str, gates: Gate) -> Optional[Scan]:
+    key = (str(repo), path, gates)
     if key not in _SCANS:
         lines = _read(repo, path)
         if lines is None:
             return None
-        _SCANS[key] = scan(path, lines, MOD_DECL)
+        _SCANS[key] = scan(path, lines, MOD_DECL, gates)
     return _SCANS[key]
 
 
@@ -238,32 +250,64 @@ def _candidates(repo: Path, path: str) -> List[str]:
     return out
 
 
-def file_gated(repo: Path, path: str, own: Optional[Scan] = None, depth: int = 0) -> bool:
-    key = (str(repo), path)
+_SOURCES: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
+
+
+def _far_candidates(repo: Path, path: str) -> List[str]:
+    parts = path.split("/")
+    if len(parts) < 4 or parts[0] != "crates":
+        return []
+    crate = posixpath.join(*parts[:2])
+    key = (str(repo), crate)
+    if key not in _SOURCES:
+        found = []
+        for folder, _, names in os.walk(Path(repo) / crate / "src"):
+            for n in names:
+                if n.endswith(".rs"):
+                    file = Path(folder) / n
+                    lines = _read(repo, file.relative_to(repo).as_posix()) or []
+                    text = "\n".join(l for l in lines if "path" in l)
+                    if text:
+                        found.append((file.relative_to(repo).as_posix(), text))
+        _SOURCES[key] = sorted(found)
+    named = "/" + parts[-1] + "\""
+    near = set(_candidates(repo, path))
+    return [p for p, text in _SOURCES[key] if named in text and p != path and p not in near]
+
+
+def _declarations(repo: Path, path: str, candidates: List[str], depth: int, gates: Gate) -> List[bool]:
+    found = []
+    for cand in candidates:
+        decls = _decls(repo, cand, gates)
+        if decls is None:
+            continue
+        for name, path_attr, gated in decls.mods:
+            if path in _resolves(cand, name, path_attr):
+                found.append(gated or file_gated(repo, cand, decls, depth + 1, gates))
+    return found
+
+
+def file_gated(repo: Path, path: str, own: Optional[Scan] = None, depth: int = 0,
+               gates: Gate = cfg_implies_unix) -> bool:
+    key = (str(repo), path, gates)
     if key in _GATED:
         return _GATED[key]
-    own = own if own is not None else _decls(repo, path)
+    own = own if own is not None else _decls(repo, path, gates)
     result = bool(own and own.file_gated)
     if not result and not _is_root(path) and depth < SEARCH_DEPTH:
-        found = []
-        for cand in _candidates(repo, path):
-            decls = _decls(repo, cand)
-            if decls is None:
-                continue
-            for name, path_attr, gated in decls.mods:
-                if path in _resolves(cand, name, path_attr):
-                    found.append(gated or file_gated(repo, cand, decls, depth + 1))
+        found = (_declarations(repo, path, _candidates(repo, path), depth, gates)
+                 or _declarations(repo, path, _far_candidates(repo, path), depth, gates))
         result = bool(found) and all(found)
     _GATED[key] = result
     return result
 
 
-def _ungated(path: str, lines: List[str], repo: Path, wanted: Pattern[str]) -> Found:
-    s = scan(path, lines, wanted)
+def ungated(path: str, lines: List[str], repo: Path, wanted: Pattern[str], gates: Gate = cfg_implies_unix) -> Found:
+    s = scan(path, lines, wanted, gates)
     if s.file_gated:
         return []
     open_hits = [(i, j) for i, gated, j in s.hits if not gated]
-    if not open_hits or file_gated(repo, path, s):
+    if not open_hits or file_gated(repo, path, s, gates=gates):
         return []
     return [(i + 1, lines[i].strip()) for i in dict.fromkeys(i for i, _ in open_hits)]
 
@@ -271,10 +315,10 @@ def _ungated(path: str, lines: List[str], repo: Path, wanted: Pattern[str]) -> F
 def unix_only(path: str, lines: List[str], repo: Path) -> Found:
     if not path.endswith(".rs") or not any(UNIX_ONLY.search(l) for l in lines):
         return []
-    return _ungated(path, lines, repo, UNIX_ONLY)
+    return ungated(path, lines, repo, UNIX_ONLY)
 
 
 def test_abs_path(path: str, lines: List[str], repo: Path) -> Found:
     if not path.endswith(".rs") or not any(ABS_PATH.search(l) for l in lines):
         return []
-    return _ungated(path, lines, repo, ABS_PATH)
+    return ungated(path, lines, repo, ABS_PATH)
