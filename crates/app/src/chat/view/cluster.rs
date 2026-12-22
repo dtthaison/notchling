@@ -157,13 +157,17 @@ impl ChatView {
         let Some(id) = self.selected.clone() else {
             return false;
         };
-        let Some(control) = self.remote_control(&id, action).filter(|c| !c.enabled) else {
+        self.refuse_row(&id, action, cx)
+    }
+
+    pub(super) fn refuse_row(&mut self, id: &str, action: Action, cx: &mut Context<Self>) -> bool {
+        let Some(control) = self.remote_control(id, action).filter(|c| !c.enabled) else {
             return false;
         };
         self.tools.error = control
             .tooltip
             .map(str::to_owned)
-            .or_else(|| reply_note(&id, &self.nodes()));
+            .or_else(|| reply_note(id, &self.nodes()));
         cx.notify();
         true
     }

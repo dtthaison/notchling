@@ -109,6 +109,14 @@ pub(super) trait ChatTool: Sync {
         false
     }
 
+    fn state_known(&self, _view: &ChatView, _session: &Session) -> bool {
+        true
+    }
+
+    fn handles_here(&self, _view: &ChatView, _session: &Session, _text: &str) -> bool {
+        false
+    }
+
     fn stop(&self, id: &str) -> Request;
 
     fn menus(&self, view: &ChatView, session: &Session, cx: &App) -> Vec<Menu>;

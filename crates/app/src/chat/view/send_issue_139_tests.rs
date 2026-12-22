@@ -77,7 +77,7 @@ fn type_and_send(chat: &Entity<ChatView>, window: &mut VisualTestContext) {
         chat.update(cx, |view, cx| {
             let session = view.selected_session().unwrap().clone();
             view.tools.editor.update(cx, |e, cx| e.set_text(SENT, cx));
-            view.dispatch(session, SENT.to_owned(), true, cx);
+            view.dispatch(session, SENT.to_owned(), true, false, cx);
         })
     });
 }

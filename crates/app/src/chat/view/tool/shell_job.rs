@@ -94,7 +94,10 @@ pub(in crate::chat::view) fn bar(
     };
     let live = running
         && !stopping
-        && !view.tools.sending
+        && !view
+            .tools
+            .gate
+            .flying(&session.agent.id, &[crate::chat::send_gate::Job::Stop])
         && !crate::chat::remote_control::refused(
             view.remote_control(&session.agent.id, crate::chat::remote_control::Action::Stop),
         );

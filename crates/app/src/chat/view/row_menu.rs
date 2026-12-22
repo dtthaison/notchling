@@ -17,6 +17,7 @@ use crate::chat::closed;
 use crate::chat::data::Session;
 use crate::chat::remote::{self, bring_back_job};
 use crate::chat::remote_control::Action;
+use crate::chat::send_gate::Job;
 use crate::chat::used;
 use crate::phone::bridge::now_ms;
 
@@ -267,7 +268,7 @@ impl ChatView {
     pub(super) fn remove_row(&mut self, id: String, cx: &mut Context<Self>) {
         let pending = used::is_draft(&id) || self.tools.adopted.contains_key(&id);
         let allowed = if pending {
-            !self.tools.sending
+            !self.tools.gate.busy(&id)
                 && !self.remote_refused(&id, Action::Remove)
                 && self.acting_control(cx).enabled
         } else {
@@ -279,6 +280,8 @@ impl ChatView {
         }
         let target = self.effective_id(&id);
         self.spawn_send(
+            &id.clone(),
+            Job::Remove,
             Request::remove(&target),
             move |view, result, cx| match result {
                 Ok(reply) if reply["removed"] != false => {

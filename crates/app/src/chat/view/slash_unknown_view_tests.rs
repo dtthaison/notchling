@@ -95,7 +95,7 @@ fn an_unknown_command_is_held_with_its_text_in_the_box_and_nothing_is_sent(
     window.update(|_, cx| {
         let view = chat.read(cx);
         assert_eq!(view.tools.editor.read(cx).text(), "/approve c320237");
-        assert!(!view.tools.sending);
+        assert!(!view.sending_here());
         assert_eq!(
             view.tools.unknown_slash,
             Some((row.clone(), "approve".to_owned(), false))

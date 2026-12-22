@@ -89,6 +89,9 @@ impl ChatView {
 
     pub(super) fn set_attached(&mut self, row: &str, files: &[PathBuf], cx: &mut Context<Self>) {
         let key = drops::attachments_key(row);
+        if files != self.attached(row) {
+            self.tools.gate.unmark(row);
+        }
         self.put_draft(&key, drops::attachments_text(files), cx);
         cx.notify();
     }
