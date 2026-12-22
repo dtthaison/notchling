@@ -16,13 +16,19 @@ impl Identifier {
         let claimed = self
             .procs
             .env_var(*chain.first()?, caller::variable(Tool::Codex)?)?;
-        let (pid, written) = chain
+        let pid = chain
             .iter()
             .skip(1)
             .take_while(|pid| Some(**pid) != other)
-            .filter(|pid| self.is_codex(**pid))
-            .map(|pid| (*pid, self.procs.written_files(*pid)))
-            .find(|(_, written)| codex::holds_a_thread(written, &sessions))?;
+            .copied()
+            .find(|pid| self.is_codex(*pid))?;
+        if !self
+            .procs
+            .signed_by(pid, codex::SIGNING_TEAM, codex::SIGNING_IDENTIFIER)
+        {
+            return None;
+        }
+        let written = self.procs.written_files(pid);
         let proven = codex::proven(&written, &sessions, claimed.trim())?;
         Some(CodexRun {
             pid,

@@ -21,6 +21,7 @@ struct Proc {
     exe: Option<PathBuf>,
     writes: Vec<PathBuf>,
     thread: Option<String>,
+    unsigned: bool,
 }
 
 struct Tree(Vec<Proc>);
@@ -49,6 +50,9 @@ impl Processes for Tree {
     }
     fn written_files(&self, pid: u32) -> Vec<PathBuf> {
         self.get(pid).map(|p| p.writes.clone()).unwrap_or_default()
+    }
+    fn signed_by(&self, pid: u32, team: &str, identifier: &str) -> bool {
+        team == "2DC432GLL2" && identifier == "codex" && self.get(pid).is_some_and(|p| !p.unsigned)
     }
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
         self.get(pid)?
@@ -199,13 +203,29 @@ fn a_subagent_thread_counts_as_its_session() {
 
 #[cfg(unix)]
 #[test]
-fn a_codex_helper_between_the_call_and_the_session_is_walked_past() {
-    let r = rig("codex-helper", json!({}));
+fn only_the_nearest_codex_process_can_prove_the_call() {
+    let r = rig("codex-nearest", json!({}));
     let held = rollout(&r, A, None);
     let mut procs = tree(codex_exe(&r), vec![held], Some(A));
     procs[1].exe = Some(codex_exe(&r));
-    let who = identify(&r, procs);
-    assert_eq!(who.session.as_deref(), Some(A));
+    unverified(&identify(&r, procs));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unsigned_program_in_codexs_folder_proves_nothing() {
+    let r = rig("codex-unsigned", json!({}));
+    let held = rollout(&r, A, None);
+    let planted = r.home.0.join(".codex/packages/codex-x");
+    let mut procs = tree(planted, vec![held.clone()], Some(A));
+    procs[2].unsigned = true;
+    unverified(&identify(&r, procs));
+
+    let mut procs = tree(codex_exe(&r), vec![held.clone()], Some(A));
+    procs[1].exe = Some(r.home.0.join(".codex/packages/codex-x"));
+    procs[1].writes = vec![held];
+    procs[1].unsigned = true;
+    unverified(&identify(&r, procs));
 }
 
 #[cfg(unix)]
@@ -257,4 +277,22 @@ fn only_files_open_for_writing_are_reported() {
     assert!(has(&written));
     assert!(!has(&read));
     drop((reading, writing));
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_descriptor_a_child_would_inherit_is_not_reported() {
+    use std::os::fd::AsRawFd;
+    let r = rig("codex-inherited", json!({}));
+    std::fs::create_dir_all(r.work.join("app")).expect("app");
+    let path = r.work.join("app/inherited.txt");
+    let file = std::fs::File::create(&path).expect("create");
+    let real = std::fs::canonicalize(&path).expect("real");
+    let reported = || crate::process_facts::written_files(std::process::id()).contains(&real);
+    assert!(reported());
+    // SAFETY: the descriptor is open for the whole test; F_SETFD only changes its flags.
+    let cleared = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFD, 0) };
+    assert_eq!(cleared, 0);
+    assert!(!reported());
+    drop(file);
 }

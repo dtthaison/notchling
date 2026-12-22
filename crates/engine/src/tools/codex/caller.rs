@@ -3,6 +3,8 @@ use crate::transcript::codex::{lineage, started_in};
 use std::path::{Path, PathBuf};
 
 const PARENTS_MAX: usize = 16;
+pub const SIGNING_TEAM: &str = "2DC432GLL2";
+pub const SIGNING_IDENTIFIER: &str = "codex";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Proven {
@@ -37,12 +39,6 @@ pub fn is_program(exe: &Path, home: &Path, resolve: &dyn Fn(&Path) -> Option<Pat
         && exe
             .components()
             .any(|c| c.as_os_str().to_str() == Some("@openai"))
-}
-
-pub fn holds_a_thread(written: &[PathBuf], sessions: &Path) -> bool {
-    written
-        .iter()
-        .any(|path| thread_in(path, sessions).is_some())
 }
 
 fn thread_in<'a>(path: &'a Path, sessions: &Path) -> Option<&'a str> {

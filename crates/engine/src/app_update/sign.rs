@@ -38,6 +38,60 @@ pub fn same_team(release: Option<&str>, staged: Option<&str>) -> Result<(), Stri
     }
 }
 
+#[cfg(target_os = "macos")]
+fn satisfies(pid: u32, requirement: &str) -> bool {
+    use security_framework::os::macos::code_signing::{
+        Flags, GuestAttributes, SecCode, SecRequirement,
+    };
+    let (Ok(pid), Ok(requirement)) = (i32::try_from(pid), requirement.parse::<SecRequirement>())
+    else {
+        return false;
+    };
+    let mut guest = GuestAttributes::new();
+    guest.set_pid(pid);
+    SecCode::copy_guest_with_attribues(None, &guest, Flags::NONE)
+        .and_then(|code| code.check_validity(Flags::NONE, &requirement))
+        .is_ok()
+}
+
+#[cfg(target_os = "macos")]
+pub fn runs_signed_by(pid: u32, team: &str, identifier: &str) -> bool {
+    let requirement = format!(
+        "anchor apple generic and certificate leaf[subject.OU] = \"{team}\" \
+         and identifier \"{identifier}\""
+    );
+    satisfies(pid, &requirement)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn runs_signed_by(_pid: u32, _team: &str, _identifier: &str) -> bool {
+    true
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod running_tests {
+    use super::{runs_signed_by, satisfies};
+
+    #[test]
+    fn a_running_process_is_checked_against_its_signature() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .expect("sleep");
+        let apple = satisfies(
+            child.id(),
+            "anchor apple and identifier \"com.apple.sleep\"",
+        );
+        let other = runs_signed_by(child.id(), "2DC432GLL2", "codex");
+        let unsigned_by_them = runs_signed_by(std::process::id(), "2DC432GLL2", "codex");
+        child.kill().expect("kill");
+        child.wait().expect("wait");
+        assert!(apple);
+        assert!(!other);
+        assert!(!unsigned_by_them);
+    }
+}
+
 pub fn identities_argv() -> Vec<String> {
     [SECURITY, "find-identity", "-v", "-p", "codesigning"]
         .map(str::to_string)

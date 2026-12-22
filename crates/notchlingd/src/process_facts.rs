@@ -15,6 +15,10 @@ const PROX_FDTYPE_VNODE: u32 = 1;
 const FD_WRITE: u32 = 2;
 #[cfg(target_os = "macos")]
 const FD_LIST_MAX: usize = 4096;
+#[cfg(target_os = "macos")]
+const FD_STATUS_OFFSET: usize = 4;
+#[cfg(target_os = "macos")]
+const FD_CLOSE_ON_EXEC: u32 = 2;
 
 #[cfg(target_os = "macos")]
 fn bsdinfo(pid: u32) -> Option<libc::proc_bsdinfo> {
@@ -274,7 +278,7 @@ pub fn own_pids(cap: usize) -> Option<Vec<u32>> {
 }
 
 #[cfg(target_os = "macos")]
-fn vnode_of(pid: libc::c_int, fd: libc::c_int) -> Option<(u32, PathBuf)> {
+fn vnode_of(pid: libc::c_int, fd: libc::c_int) -> Option<(u32, u32, PathBuf)> {
     use std::os::unix::ffi::OsStrExt;
     let mut buf = [0u8; FD_VNODE_PATH_INFO_SIZE];
     // SAFETY: the buffer is writable and its size is passed.
@@ -290,19 +294,24 @@ fn vnode_of(pid: libc::c_int, fd: libc::c_int) -> Option<(u32, PathBuf)> {
     if n != FD_VNODE_PATH_INFO_SIZE as libc::c_int {
         return None;
     }
-    let flags = u32::from_ne_bytes(buf.get(..4)?.try_into().ok()?);
+    let word = |at: usize| Some(u32::from_ne_bytes(buf.get(at..at + 4)?.try_into().ok()?));
+    let flags = word(0)?;
+    let status = word(FD_STATUS_OFFSET)?;
     let raw: Vec<u8> = buf[FD_VNODE_PATH_OFFSET..]
         .iter()
         .copied()
         .take_while(|b| *b != 0)
         .collect();
-    (!raw.is_empty()).then(|| (flags, PathBuf::from(std::ffi::OsStr::from_bytes(&raw))))
+    (!raw.is_empty()).then(|| {
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(&raw));
+        (flags, status, path)
+    })
 }
 
 #[cfg(target_os = "macos")]
 pub fn stdout_path(pid: u32) -> Option<PathBuf> {
     let pid = libc::c_int::try_from(pid).ok()?;
-    vnode_of(pid, 1).map(|(_, path)| path)
+    vnode_of(pid, 1).map(|(_, _, path)| path)
 }
 
 #[cfg(target_os = "macos")]
@@ -321,8 +330,8 @@ pub fn written_files(pid: u32) -> Vec<PathBuf> {
         .take(n / std::mem::size_of::<[i32; 2]>())
         .filter(|[_, kind]| *kind as u32 == PROX_FDTYPE_VNODE)
         .filter_map(|[fd, _]| vnode_of(pid, *fd))
-        .filter(|(flags, _)| flags & FD_WRITE != 0)
-        .map(|(_, path)| path)
+        .filter(|(flags, status, _)| flags & FD_WRITE != 0 && status & FD_CLOSE_ON_EXEC != 0)
+        .map(|(_, _, path)| path)
         .collect()
 }
 
