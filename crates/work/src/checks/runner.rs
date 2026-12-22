@@ -53,6 +53,7 @@ pub struct RunPlan {
     pub home: Option<PathBuf>,
     pub sandbox: bool,
     pub deny: Vec<PathBuf>,
+    pub build: Option<PathBuf>,
 }
 
 pub fn sandbox_available() -> bool {
@@ -268,6 +269,32 @@ fn guarded_in_home(home: &Path, target: &Path) -> bool {
     })
 }
 
+fn runs_cargo(argv: &[String]) -> bool {
+    real_program(argv)
+        .ok()
+        .and_then(|at| argv.get(at))
+        .is_some_and(|program| program == "cargo")
+}
+
+fn job_target(
+    set: &ResolvedSet,
+    plan: &RunPlan,
+    project: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<PathBuf> {
+    let chosen = ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"]
+        .iter()
+        .any(|name| passed(set, env, name).is_some());
+    if chosen {
+        return None;
+    }
+    usable_target(
+        plan.build.as_deref()?,
+        project,
+        home_of(plan, env).as_deref(),
+    )
+}
+
 pub fn cargo_target(
     set: &ResolvedSet,
     argv: &[String],
@@ -275,8 +302,7 @@ pub fn cargo_target(
     home: Option<&Path>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Option<PathBuf> {
-    let program = argv.get(real_program(argv).ok()?)?;
-    if program != "cargo" {
+    if !runs_cargo(argv) {
         return None;
     }
     let wanted = match passed(set, env, "CARGO_TARGET_DIR")
@@ -292,7 +318,11 @@ pub fn cargo_target(
             configured_target(&cargo_home)?
         }
     };
-    let target = std::fs::canonicalize(&wanted).ok()?;
+    usable_target(&wanted, project, home)
+}
+
+fn usable_target(wanted: &Path, project: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let target = std::fs::canonicalize(wanted).ok()?;
     if target != wanted || target.parent().is_none() || !target.is_dir() {
         return None;
     }
@@ -455,11 +485,15 @@ pub fn command(
 ) -> Command {
     let project = real(&plan.project);
     let temp = real(&plan.temp);
-    let cargo = if plan.sandbox && !is_repro(&set.name) {
-        cargo_target(set, argv, &project, home_of(plan, env).as_deref(), env)
-    } else {
+    let shared = if is_repro(&set.name) {
         None
+    } else {
+        cargo_target(set, argv, &project, home_of(plan, env).as_deref(), env)
     };
+    let own = shared
+        .as_ref()
+        .and_then(|_| job_target(set, plan, &project, env));
+    let cargo = own.clone().or(shared).filter(|_| plan.sandbox);
     let writes: Vec<PathBuf> = writes.iter().cloned().chain(cargo).collect();
     let mut cmd = if plan.sandbox {
         let mut cmd = Command::new(SANDBOX_EXEC);
@@ -516,6 +550,12 @@ pub fn command(
             "PATH",
             tool_path(env, home_of(plan, env).as_deref(), &project),
         );
+        if runs_cargo(argv) && passed(set, env, "CARGO_INCREMENTAL").is_none() {
+            cmd.env("CARGO_INCREMENTAL", "0");
+        }
+        if let Some(own) = own {
+            cmd.env("CARGO_TARGET_DIR", own);
+        }
     }
     cmd.env("TMPDIR", &temp);
     cmd.current_dir(&project);

@@ -272,6 +272,7 @@ fn execute(task: &Task, data: &Path) -> Result<Finished, &'static str> {
         home: std::env::var_os("HOME").map(PathBuf::from),
         sandbox: false,
         deny: vec![],
+        build: None,
     };
     for path in [&plan.project, &plan.temp] {
         std::fs::create_dir(path).map_err(|_| "scratch")?;

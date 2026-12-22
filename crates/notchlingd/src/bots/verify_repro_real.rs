@@ -417,6 +417,7 @@ impl GitRun {
             home: Some(home),
             sandbox: self.sandbox,
             deny: self.deny.clone(),
+            build: None,
         }
     }
 }
