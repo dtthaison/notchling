@@ -662,7 +662,7 @@ mod tests {
         assert!(is_untrusted("Workspace not trusted: /w/new"));
         assert!(!is_untrusted("acting is off"));
         assert!(is_off(&format!("forbidden: {DAEMON_OFF}")));
-        for said in [off_message(), notchling_engine::bridge::live::ACTING_OFF] {
+        for said in [off_message(), notchling_bridge::live::ACTING_OFF] {
             assert!(
                 said.contains("Turn Sessions on in Settings > Permissions"),
                 "{said}"
