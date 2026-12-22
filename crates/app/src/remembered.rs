@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "macos", test))]
+use std::path::Path;
+use std::path::PathBuf;
 
 use notchling_engine::settings::Settings;
 use notchling_engine::vault::store::KeychainError;
