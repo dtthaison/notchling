@@ -631,6 +631,7 @@ impl ChatView {
         })
         .detach();
         cx.on_release(|this, cx| {
+            this.keep_waiting_in_drafts(cx);
             this.file_window_closed(cx);
             this.save_panels_now();
         })

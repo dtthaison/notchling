@@ -12,6 +12,15 @@ pub enum Job {
     Other,
 }
 
+impl Job {
+    pub fn goes_first(self) -> bool {
+        matches!(
+            self,
+            Job::Reply | Job::Pick | Job::Stop | Job::Retry | Job::Resume | Job::Return
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket(u64);
 
@@ -54,6 +63,12 @@ impl<T> SendGate<T> {
         self.flying.iter().any(|(_, of, _)| of == row)
     }
 
+    pub fn blocked(&self, row: &str) -> bool {
+        self.flying
+            .iter()
+            .any(|(_, of, job)| of == row && job.goes_first())
+    }
+
     pub fn hold(&mut self, row: &str, item: T) {
         self.held.push((row.to_owned(), item));
     }
@@ -63,7 +78,7 @@ impl<T> SendGate<T> {
     }
 
     pub fn release(&mut self, row: &str) -> Option<T> {
-        if self.flying(row, &[Job::Reply]) {
+        if self.blocked(row) {
             return None;
         }
         let at = self.held.iter().position(|(of, _)| of == row)?;
@@ -78,8 +93,19 @@ impl<T> SendGate<T> {
         }
     }
 
-    pub fn drop_held(&mut self, row: &str) {
-        self.held.retain(|(of, _)| of != row);
+    pub fn waiting_rows(&self) -> Vec<String> {
+        let mut rows: Vec<String> = self.held.iter().map(|(row, _)| row.clone()).collect();
+        rows.sort();
+        rows.dedup();
+        rows
+    }
+
+    pub fn take_held(&mut self, row: &str) -> Vec<T> {
+        let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
+            .into_iter()
+            .partition(|(of, _)| of == row);
+        self.held = kept;
+        taken.into_iter().map(|(_, item)| item).collect()
     }
 }
 
@@ -134,10 +160,57 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_on_its_way_does_not_hold_the_next_message_back() {
+    fn a_message_waits_for_each_request_that_changes_what_it_would_meet() {
+        for job in [
+            Job::Reply,
+            Job::Pick,
+            Job::Stop,
+            Job::Retry,
+            Job::Resume,
+            Job::Return,
+        ] {
+            let mut gate = gate();
+            let ticket = gate.start("a", job);
+            gate.hold("a", "two");
+            assert!(gate.blocked("a"), "{job:?}");
+            assert_eq!(gate.release("a"), None, "{job:?}");
+            gate.end(ticket);
+            assert_eq!(gate.release("a"), Some("two"), "{job:?}");
+            assert_eq!(gate.release("a"), None, "{job:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_does_not_wait_for_other_requests() {
+        for job in [Job::Outbox, Job::Rename, Job::Remove, Job::Other] {
+            let mut gate = gate();
+            gate.start("a", job);
+            gate.hold("a", "two");
+            assert!(!gate.blocked("a"), "{job:?}");
+            assert_eq!(gate.release("a"), Some("two"), "{job:?}");
+        }
+    }
+
+    #[test]
+    fn another_sessions_requests_never_hold_a_message() {
         let mut gate = gate();
-        gate.start("a", Job::Stop);
+        for job in [Job::Reply, Job::Pick, Job::Stop] {
+            gate.start("b", job);
+        }
         gate.hold("a", "two");
+        assert!(!gate.blocked("a"));
+        assert_eq!(gate.release("a"), Some("two"));
+    }
+
+    #[test]
+    fn a_message_waits_for_the_last_of_the_requests_ahead_of_it() {
+        let mut gate = gate();
+        let stop = gate.start("a", Job::Stop);
+        let pick = gate.start("a", Job::Pick);
+        gate.hold("a", "two");
+        gate.end(stop);
+        assert_eq!(gate.release("a"), None);
+        gate.end(pick);
         assert_eq!(gate.release("a"), Some("two"));
     }
 
@@ -155,11 +228,13 @@ mod tests {
     }
 
     #[test]
-    fn a_removed_session_drops_what_it_held() {
+    fn taking_back_a_sessions_messages_keeps_their_order_and_leaves_the_rest() {
         let mut gate = gate();
-        gate.hold("a", "two");
         gate.hold("b", "other");
-        gate.drop_held("a");
+        gate.hold("a", "two");
+        gate.hold("a", "three");
+        assert_eq!(gate.waiting_rows(), ["a", "b"]);
+        assert_eq!(gate.take_held("a"), ["two", "three"]);
         assert_eq!(gate.held("a"), 0);
         assert_eq!(gate.held("b"), 1);
     }

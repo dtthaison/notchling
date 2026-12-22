@@ -324,7 +324,7 @@ impl ChatView {
         self.tools.agy_note = None;
         self.tools.unknown_slash = None;
         self.slash_typed(&text);
-        self.save_draft(&id, &text, cx);
+        self.save_draft(&id, &text);
         if text.is_empty() {
             self.tools.drafts.remove(&id);
         } else {
@@ -335,7 +335,7 @@ impl ChatView {
     }
 
     pub(super) fn put_draft(&mut self, id: &str, text: String, cx: &mut Context<Self>) {
-        self.save_draft(id, &text, cx);
+        self.save_draft(id, &text);
         if text.is_empty() {
             self.tools.drafts.remove(id);
         } else {
@@ -347,11 +347,11 @@ impl ChatView {
         }
     }
 
-    pub(super) fn share_drafts(&self, cx: &mut Context<Self>) {
+    pub(super) fn share_drafts(&self, cx: &mut App) {
         cx.set_global(SavedDrafts(self.tools.drafts.clone()));
     }
 
-    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) {
+    pub(super) fn save_draft(&self, id: &str, text: &str) {
         if let Some(dir) = self.drafts_dir() {
             let _ = crate::chat::drafts::put(&dir, id, text);
         }
@@ -480,7 +480,7 @@ impl ChatView {
         let Some(session) = self.selected_session().cloned() else {
             return;
         };
-        if self.tools.gate.flying(&session.agent.id, &[Job::Reply])
+        if self.tools.gate.blocked(&session.agent.id)
             || self.tools.starting.contains_key(&session.agent.id)
         {
             return;
@@ -510,7 +510,7 @@ impl ChatView {
             .editing
             .clone()
             .filter(|e| from_box && e.chat_row == id);
-        if from_box && editing.is_none() && self.tools.gate.flying(&id, &[Job::Reply]) {
+        if from_box && editing.is_none() && self.tools.gate.blocked(&id) {
             if tool.handles_here(&session, &text) {
                 self.keep_in_box(&id, t::chat::session_action_busy(), cx);
             } else {
@@ -573,7 +573,6 @@ impl ChatView {
                     }
                 }
                 let adopted = sent_row(&reply).filter(|row| *row != held);
-                let mut moved = None;
                 if let (Some(row), true) = (&adopted, is_draft(&held)) {
                     self.follow_draft_row(&held, row, cx);
                 } else if let Some(row) = adopted {
@@ -586,28 +585,17 @@ impl ChatView {
                     self.tools.gate.rekey(&held, &row);
                     self.mark_used(&row);
                     if self.selected.as_deref() == Some(held.as_str()) {
-                        self.selected = Some(row.clone());
+                        self.selected = Some(row);
                         self.loading = true;
                         self.show_draft(cx);
                     }
-                    moved = Some(row);
                 }
                 self.reload_now(cx);
-                let next = moved.unwrap_or_else(|| self.tools.resolved(&id));
-                self.send_held(&next, cx);
             }
             Err(failure) => {
                 let held = self.tools.resolved(&id);
                 self.tools.take_outgoing(&held, &sent_text);
-                if from_box {
-                    let typed = self.tools.drafts.remove(&held).unwrap_or_default();
-                    let back = if typed.is_empty() {
-                        sent_text.clone()
-                    } else {
-                        format!("{sent_text}\n\n{typed}")
-                    };
-                    self.put_draft(&held, back, cx);
-                }
+                self.return_to_box(&held, from_box.then_some(sent_text), cx);
                 let asking = is_dialog(&failure.message);
                 self.tools.error = Some(failure.message);
                 if asking {
@@ -673,11 +661,15 @@ impl ChatView {
                     view.tools.error = Some(message);
                     return;
                 }
+                let pause = view.tools.gate.start(&id, Job::Retry);
+                let outlives_the_window = cx.entity();
                 cx.spawn(async move |this, cx| {
+                    let _view = outlives_the_window;
                     cx.background_executor()
                         .timer(std::time::Duration::from_millis(RETRY_AFTER_STOP_MS))
                         .await;
                     this.update(cx, |view, cx| {
+                        view.tools.gate.end(pause);
                         let (row, sent) = (id.clone(), text.clone());
                         view.spawn_send(
                             &row.clone(),
@@ -690,13 +682,10 @@ impl ChatView {
                                         view.tools.delivered(&row, &sent, now_ms(), None);
                                         view.conversation_state(cx, |s| s.follow_sent = true);
                                         view.reload_now(cx);
-                                        view.send_held(&row, cx);
                                     }
                                     Err(message) => {
-                                        if view.tools.drafts.get(&row).is_none_or(String::is_empty)
-                                        {
-                                            view.put_draft(&row, sent.clone(), cx);
-                                        }
+                                        let empty = view.tools.draft(&row).is_empty();
+                                        view.return_to_box(&row, empty.then(|| sent.clone()), cx);
                                         view.tools.error = Some(message);
                                     }
                                 }
@@ -841,7 +830,7 @@ impl ChatView {
             return;
         };
         let id = session.agent.id.clone();
-        if self.tools.gate.flying(&id, &[Job::Reply, Job::Pick]) {
+        if self.tools.gate.flying(&id, &[Job::Reply, Job::Pick]) || self.tools.gate.held(&id) > 0 {
             cx.notify();
             return;
         }
@@ -946,7 +935,7 @@ impl ChatView {
         }
     }
 
-    fn follow_starting_drafts(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn follow_starting_drafts(&mut self, cx: &mut Context<Self>) {
         if self.tools.starting.is_empty() {
             return;
         }
@@ -968,13 +957,7 @@ impl ChatView {
                     let Some(sent) = self.tools.starting.remove(&draft) else {
                         continue;
                     };
-                    let typed = self.tools.drafts.remove(&draft).unwrap_or_default();
-                    let back = if typed.is_empty() {
-                        sent
-                    } else {
-                        format!("{sent}\n\n{typed}")
-                    };
-                    self.put_draft(&draft, back, cx);
+                    self.return_to_box(&draft, Some(sent), cx);
                     self.tools.agy_note.take_if(|(row, _)| *row == draft);
                     if self.selected.as_deref() == Some(draft.as_str()) {
                         self.tools.error = Some(why);

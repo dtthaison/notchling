@@ -55,7 +55,7 @@ impl ChatTools {
         self.outgoing.remove(id);
         self.queued.remove(id);
         self.starting.remove(id);
-        self.gate.drop_held(id);
+        self.gate.take_held(id);
         self.model_hints.remove(id);
         self.effort_hints.remove(id);
         if self.stopping.as_ref().is_some_and(|(row, _)| row == id) {
@@ -87,7 +87,7 @@ impl ChatView {
         ];
         for (from, to) in keys {
             if let Some(text) = self.tools.drafts.remove(&from) {
-                self.save_draft(&from, "", cx);
+                self.save_draft(&from, "");
                 self.put_draft(&to, text, cx);
             }
         }
@@ -103,7 +103,7 @@ impl ChatView {
         for id in [draft.to_owned(), held] {
             for key in [id.clone(), crate::chat::drops::attachments_key(&id)] {
                 if self.tools.drafts.remove(&key).is_some() {
-                    self.save_draft(&key, "", cx);
+                    self.save_draft(&key, "");
                 }
             }
             self.tools.forget(&id);

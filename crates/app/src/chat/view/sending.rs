@@ -1,4 +1,4 @@
-use gpui::Context;
+use gpui::{App, Context};
 use serde_json::Value;
 
 use super::ChatView;
@@ -52,7 +52,7 @@ impl ChatView {
         let actions = self.acts(cx).actions;
         let ticket = self.tools.gate.start(row, job);
         self.tools.error = None;
-        let outlives_the_window = (job == Job::Reply).then(|| cx.entity());
+        let outlives_the_window = job.goes_first().then(|| cx.entity());
         cx.spawn(async move |this, cx| {
             let _view = outlives_the_window;
             let result = cx
@@ -62,6 +62,9 @@ impl ChatView {
             this.update(cx, |view, cx| {
                 view.tools.gate.end(ticket);
                 done(view, result, cx);
+                if job.goes_first() {
+                    view.send_waiting(cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -92,6 +95,7 @@ impl ChatView {
             .outgoing
             .get(&id)
             .map_or(0, |list| list.iter().filter(|out| out.text == text).count());
+        self.tools.error = None;
         self.put_draft(&id, String::new(), cx);
         self.set_attached(&id, &[], cx);
         self.tools.gate.hold(
@@ -103,6 +107,41 @@ impl ChatView {
             },
         );
         cx.notify();
+    }
+
+    fn send_waiting(&mut self, cx: &mut Context<Self>) {
+        for row in self.tools.gate.waiting_rows() {
+            self.send_held(&row, cx);
+        }
+    }
+
+    pub(super) fn return_to_box(
+        &mut self,
+        row: &str,
+        sent: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let waiting = self.tools.gate.take_held(row);
+        if sent.is_none() && waiting.is_empty() {
+            return;
+        }
+        let typed = self.tools.drafts.remove(row);
+        self.put_draft(row, joined(sent, waiting, typed), cx);
+    }
+
+    pub(super) fn keep_waiting_in_drafts(&mut self, cx: &mut App) {
+        let rows = self.tools.gate.waiting_rows();
+        if rows.is_empty() {
+            return;
+        }
+        for row in rows {
+            let waiting = self.tools.gate.take_held(&row);
+            let typed = self.tools.drafts.remove(&row);
+            let back = joined(None, waiting, typed);
+            self.save_draft(&row, &back);
+            self.tools.drafts.insert(row, back);
+        }
+        self.share_drafts(cx);
     }
 
     pub(super) fn send_held(&mut self, row: &str, cx: &mut Context<Self>) {
@@ -121,7 +160,9 @@ impl ChatView {
         session.agent.id = row.to_owned();
         let request = self.reply_request(&session, &held.text);
         held.shown.sent_at = now_ms();
+        let said = self.tools.error.take();
         self.post(&session, request, held.shown, true, cx);
+        self.tools.error = said;
     }
 
     pub(super) fn post(
@@ -151,6 +192,15 @@ impl ChatView {
             cx,
         );
     }
+}
+
+fn joined(sent: Option<String>, waiting: Vec<HeldReply>, typed: Option<String>) -> String {
+    sent.into_iter()
+        .chain(waiting.into_iter().map(|held| held.text))
+        .chain(typed)
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 #[cfg(test)]
