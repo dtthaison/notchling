@@ -274,6 +274,9 @@ def _quarantine_parses(path: str, lines: List[str], repo: Path) -> Found:
 NEUTRAL_TEST_FILES = TEST_ONLY_FILES + ("**/*_tests*.rs", "**/fake*.rs", "**/*_testkit.rs", "**/testkit.rs", "**/*_fake.rs",
                                         "**/benches/**", "**/examples/**")
 PER_FILE_RULES = ("GUARD-TOOL-BRANCH", "GUARD-FORGE")
+NO_FREE_SLOT_RULES = PER_FILE_RULES + ("LINT-NO-PANIC",)
+GUARD_SOURCE = "tools/guard/guard/lint.py"
+BASE_REF = "origin/main"
 TOOL_KEYS = {"claude": "claude", "codex": "codex", "antigravity": "antigravity", "agy": "antigravity",
              "notchling": "notchling"}
 TOOL_VARIANT = re.compile(r"\b[A-Z]\w*::(Claude|Codex|Antigravity|Agy|Notchling)\w*")
@@ -560,7 +563,9 @@ RULES: List[Rule] = [
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv_timeout(d); }\n"),
          exclude=TEST_FILES),
     Rule("LINT-NO-PANIC", "The daemon's code cannot panic: return an error, use a default, or for a poisoned lock "
-         "unwrap_or_else(|e| e.into_inner()); no .unwrap(), .expect(, panic!, unreachable!, todo! or unimplemented!",
+         "unwrap_or_else(|e| e.into_inner()); no .unwrap(), .unwrap_err(), .expect(, .expect_err(, those four passed as "
+         "an Option or Result function, panic!, unreachable!, todo! or unimplemented!; a method of your own named "
+         "expect or unwrap is flagged too: rename it",
          tuple(f"crates/{c}/src/**/*.rs" for c in ("notchlingd", "engine", "work", "local-api")), panic_lint.no_panic,
          ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap(); }\n"),
          ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap_or_else(|e| e.into_inner()); }\n"),
@@ -706,11 +711,11 @@ def report_new(new: List[Violation], found: List[Violation]) -> None:
 
 
 def stale_counts(found: List[Violation], baseline: List[str]) -> List[str]:
-    now = Counter(fingerprint(v) for v in found if v.rule in PER_FILE_RULES)
+    now = Counter(fingerprint(v) for v in found if v.rule in NO_FREE_SLOT_RULES)
     out = []
     for fp, n in sorted(Counter(baseline).items()):
         parts = fp.split("|")
-        if parts[0] in PER_FILE_RULES and len(parts) > 2 and now[fp] < n:
+        if parts[0] in NO_FREE_SLOT_RULES and len(parts) > 2 and now[fp] < n:
             out.append(f"GUARD-BASELINE: {parts[1]} has {now[fp]} {parts[0]} now and {n} in the baseline; "
                        "run python3 -m guard lint --update-baseline to shrink it")
     return out
@@ -733,7 +738,16 @@ def _save_baseline(path: Path, entries: List[str]) -> None:
     }, indent=1, ensure_ascii=False) + "\n")
 
 
-def add_rule_entries(path: Path, rule_id: str, errors: List[Violation]) -> int:
+def _rule_at_base(repo: Path, rule_id: str) -> Optional[bool]:
+    shown = subprocess.run(["git", "-C", str(repo), "show", f"{BASE_REF}:{GUARD_SOURCE}"], capture_output=True)
+    if shown.returncode != 0:
+        return None
+    source = shown.stdout.decode("utf-8", errors="replace")
+    return re.search(rf'\bRule\(\s*"{re.escape(rule_id)}"', source) is not None
+
+
+def add_rule_entries(repo: Path, rule_id: str, errors: List[Violation]) -> int:
+    path = Path(repo) / BASELINE
     if not any(r.id == rule_id and not r.warn for r in ALL_RULES):
         print(f"GUARD-BASELINE: {rule_id} is not a lint rule that fails")
         return 1
@@ -743,6 +757,13 @@ def add_rule_entries(path: Path, rule_id: str, errors: List[Violation]) -> int:
     baseline = read_baseline(path)
     if any(e.split("|", 1)[0] == rule_id for e in baseline):
         print(f"GUARD-BASELINE: {rule_id} already has entries; they can only shrink (--update-baseline)")
+        return 1
+    known = _rule_at_base(repo, rule_id)
+    if known is None:
+        print(f"GUARD-BASELINE: cannot read {GUARD_SOURCE} on {BASE_REF} to see that {rule_id} is new (git fetch)")
+        return 1
+    if known:
+        print(f"GUARD-BASELINE: {rule_id} is already on {BASE_REF}; its entries can only shrink (--update-baseline)")
         return 1
     added = sorted(fingerprint(v) for v in errors if v.rule == rule_id)
     at = next((i for i, e in enumerate(baseline) if e.split("|", 1)[0] > rule_id), len(baseline))
@@ -766,7 +787,7 @@ def main(repo: Path, write_new: bool = False, update: bool = False, show_warning
         print(f"wrote {BASELINE}: " + ", ".join(f"{k} {n}" for k, n in sorted(counts.items())))
         return 0
     if add_rule:
-        return add_rule_entries(path, add_rule, errors)
+        return add_rule_entries(Path(repo), add_rule, errors)
     baseline = read_baseline(path)
     new = new_violations(errors, baseline)
     if update:

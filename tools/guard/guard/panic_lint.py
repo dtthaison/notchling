@@ -6,7 +6,10 @@ from typing import List, Optional
 
 from guard import platform_lint
 
-PANIC = re.compile(r"\.\s*unwrap\s*\(\s*\)|\.\s*expect\s*\(|(?<!\w)(?:panic|unreachable|todo|unimplemented)\s*!(?!=)")
+PANIC = re.compile(r"\.\s*unwrap(?:_err)?\s*\(\s*\)"
+                   r"|\.\s*expect(?:_err)?\s*(?:\(|\Z)"
+                   r"|(?<!\w)(?:Option|Result)\s*(?:::\s*<[^()]*>\s*)?::\s*(?:unwrap|expect)(?:_err)?\b"
+                   r"|(?<!\w)(?:panic|unreachable|todo|unimplemented)\s*!(?!=)")
 TEST_ATTR = re.compile(r"\A\s*(?:tokio\s*::\s*)?test\s*(?:\(|\Z)")
 TEST_FEATURES = frozenset({"testkit"})
 

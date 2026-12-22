@@ -23,7 +23,11 @@ ABS_PATH = re.compile(
     r"\b(?:Path\s*::\s*new|PathBuf\s*::\s*from|Path\s*::\s*from|OsStr\s*::\s*new)\s*\(\s*&?\s*r?#*\"/"
     r"|\.join\(\s*&?\s*r?#*\"/[\w.~-]"
     r"|\"/tmp(?:/|\")")
-FIELD = re.compile(r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:r#)?\w+\s*:(?!:)")
+ITEM = re.compile(r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:async|const|unsafe|default|extern(?:\s*\"[^\"]*\")?)\s+)*"
+                  r"(?:(?:fn|struct|enum|trait|impl|mod|use|type|const|static|let|extern)\b(?!\s*(?::(?!:)|[,=.)\]}]|\Z))"
+                  r"|union\s+\w|macro_rules\s*!)")
+CLOSURE_OPEN = re.compile(r"(?:[(\[{,=:>&]|\bmove|\breturn)\Z")
+INCLUDE = re.compile(r"(?<!\w)include\s*!\s*[(\[{]\s*\"([^\"]+)\"")
 MOD_DECL = re.compile(r"\bmod\s+(r#)?(\w+)\s*;")
 PATH_ATTR = re.compile(r"\A\s*path\s*=\s*\"([^\"]+)\"\s*\Z")
 CFG_ATTR = re.compile(r"\A\s*cfg\s*\((.*)\)\s*\Z", re.S)
@@ -40,6 +44,21 @@ class Scan:
     file_gated: bool = False
     hits: List[Tuple[int, bool, int]] = field(default_factory=list)
     mods: List[Tuple[str, Optional[str], bool]] = field(default_factory=list)
+    includes: List[Tuple[str, bool]] = field(default_factory=list)
+
+
+@dataclass
+class Region:
+    depth: int
+    braced: bool = False
+    angles: Optional[int] = None
+    in_bars: bool = False
+
+
+def _opens_generic(c: str, j: int, angles: int) -> bool:
+    before, after = c[j - 1:j], c[j + 1:j + 2]
+    named = before.isalnum() or before in ("_", ":") or (before == "<" and angles > 0)
+    return named and not (after.isspace() or after == "=")
 
 
 def _cfg_tokens(text: str) -> Optional[List[str]]:
@@ -121,11 +140,24 @@ def cfg_implies_unix(attr: str) -> bool:
 Gate = Callable[[str], bool]
 
 
+def _include_sites(code: List[str], kept: List[str]) -> Dict[Tuple[int, int], str]:
+    text = "\n".join(kept)
+    out = {}
+    for m in INCLUDE.finditer(text):
+        line = text.count("\n", 0, m.start())
+        col = m.start() - text.rfind("\n", 0, m.start()) - 1
+        if code[line][col:col + 1] == "i":
+            out[(line, col)] = m.group(1)
+    return out
+
+
 def scan(path: str, lines: List[str], wanted: Pattern[str], gates: Gate = cfg_implies_unix) -> Scan:
     code, kept = code_lines(path, lines)
     out = Scan()
     depth = 0
-    regions: List[List] = []
+    regions: List[Region] = []
+    last_code = ""
+    includes = _include_sites(code, kept)
     pending = False
     pending_path: Optional[str] = None
     item_path: Optional[str] = None
@@ -149,7 +181,7 @@ def scan(path: str, lines: List[str], wanted: Pattern[str], gates: Gate = cfg_im
                             elif depth == 0 and not regions:
                                 out.file_gated = True
                             else:
-                                regions.append([depth - 1, True, None])
+                                regions.append(Region(depth - 1, braced=True))
                         pm = PATH_ATTR.match(text)
                         if pm and not attr[0]:
                             pending_path = pm.group(1)
@@ -169,33 +201,47 @@ def scan(path: str, lines: List[str], wanted: Pattern[str], gates: Gate = cfg_im
                 continue
             if pending_path is not None:
                 item_path, pending_path = pending_path, None
+            started = pending
             if pending:
-                regions.append([depth, False, 0 if FIELD.match(c, j) else None])
+                regions.append(Region(depth, angles=None if ITEM.match(c, j) else 0))
                 pending = False
             gated = out.file_gated or bool(regions)
             if j in hits:
                 out.hits.append((i, gated, j))
             if j in mods:
                 out.mods.append((mods[j], item_path, gated))
+            if (i, j) in includes:
+                out.includes.append((includes[(i, j)], gated))
+            top = regions[-1] if regions else None
             if ch in "([{":
-                if ch == "{" and regions and regions[-1][0] == depth:
-                    regions[-1][1] = True
+                if ch == "{" and top and top.depth == depth:
+                    top.braced = True
                 if ch == "{":
                     item_path = None
                 depth += 1
             elif ch in ")]}":
                 depth -= 1
-                while regions and (regions[-1][0] > depth or (regions[-1][0] == depth and regions[-1][1] and ch == "}")):
+                while regions and (regions[-1].depth > depth
+                                   or (regions[-1].depth == depth and regions[-1].braced and ch == "}")):
                     regions.pop()
-            elif ch in "<>" and regions and regions[-1][2] is not None and c[j - 1:j] not in ("-", "="):
-                regions[-1][2] += 1 if ch == "<" else -1
-            elif ch == "," and regions and regions[-1][0] == depth and regions[-1][2] is not None and regions[-1][2] <= 0:
-                regions.pop()
             elif ch == ";":
                 item_path = None
-                while regions and regions[-1][0] == depth and not regions[-1][1]:
+                while regions and regions[-1].depth == depth and not regions[-1].braced:
+                    regions.pop()
+            elif top and top.angles is not None:
+                if ch == "<" and _opens_generic(c, j, top.angles):
+                    top.angles += 1
+                elif ch == ">" and c[j - 1:j] == "=":
+                    top.in_bars = False
+                elif ch == ">" and c[j - 1:j] != "-" and top.angles > 0:
+                    top.angles -= 1
+                elif ch == "|" and top.depth == depth:
+                    before = c[:j].rstrip() or last_code
+                    top.in_bars = not top.in_bars and (started or CLOSURE_OPEN.search(before) is not None)
+                elif ch == "," and top.depth == depth and not top.angles and not top.in_bars:
                     regions.pop()
             j += 1
+        last_code = c.rstrip() or last_code
     return out
 
 
@@ -275,6 +321,35 @@ def _far_candidates(repo: Path, path: str) -> List[str]:
     return [p for p, text in _SOURCES[key] if named in text and p != path and p not in near]
 
 
+_INCLUDERS: Dict[str, Dict[str, List[str]]] = {}
+
+
+def _includers(repo: Path, path: str) -> List[str]:
+    key = str(repo)
+    if key not in _INCLUDERS:
+        found: Dict[str, List[str]] = {}
+        for file in sorted(Path(repo).glob("crates/*/src/**/*.rs")):
+            name = file.relative_to(repo).as_posix()
+            text = "\n".join(_read(repo, name) or [])
+            for target in INCLUDE.findall(text):
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(name), target))
+                found.setdefault(target, []).append(name)
+        _INCLUDERS[key] = found
+    return _INCLUDERS[key].get(path, [])
+
+
+def _included_by_shipped_code(repo: Path, path: str, depth: int, gates: Gate) -> bool:
+    for includer in _includers(repo, path):
+        decls = _decls(repo, includer, gates)
+        if decls is None:
+            continue
+        for target, gated in decls.includes:
+            if (posixpath.normpath(posixpath.join(posixpath.dirname(includer), target)) == path
+                    and not gated and not file_gated(repo, includer, decls, depth + 1, gates)):
+                return True
+    return False
+
+
 def _declarations(repo: Path, path: str, candidates: List[str], depth: int, gates: Gate) -> List[bool]:
     found = []
     for cand in candidates:
@@ -295,9 +370,9 @@ def file_gated(repo: Path, path: str, own: Optional[Scan] = None, depth: int = 0
     own = own if own is not None else _decls(repo, path, gates)
     result = bool(own and own.file_gated)
     if not result and not _is_root(path) and depth < SEARCH_DEPTH:
-        found = (_declarations(repo, path, _candidates(repo, path), depth, gates)
-                 or _declarations(repo, path, _far_candidates(repo, path), depth, gates))
-        result = bool(found) and all(found)
+        candidates = _candidates(repo, path) + _far_candidates(repo, path)
+        found = _declarations(repo, path, candidates, depth, gates)
+        result = bool(found) and all(found) and not _included_by_shipped_code(repo, path, depth, gates)
     _GATED[key] = result
     return result
 

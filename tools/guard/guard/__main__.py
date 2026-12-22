@@ -160,7 +160,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--write-baseline", action="store_true", help="first run only: record what exists")
     mode.add_argument("--update-baseline", action="store_true", help="shrink the baseline to what's left")
-    mode.add_argument("--add-rule", metavar="ID", help="record a new rule's violations; refused once it has entries")
+    mode.add_argument("--add-rule", metavar="ID", help="record a new rule's violations; refused once it has entries or is on origin/main")
     p.add_argument("--warnings", action="store_true")
     p.set_defaults(func=cmd_lint)
     p = sub.add_parser("codeowners", help="render or check .github/CODEOWNERS")
