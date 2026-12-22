@@ -335,6 +335,20 @@ fn a_resend_under_a_grant_is_counted_and_audited_and_after_the_end_it_asks() {
 }
 
 #[test]
+fn a_resend_of_a_row_that_is_not_waiting_for_one_is_refused_before_it_can_change() {
+    let (f, mut p) = flow("resend-early");
+    f.granted(&mut p);
+    let row = f.under("on its way");
+    let used = f.used();
+    let early = f.agent(ops::OUTBOX_RESEND, json!({"id": row.id}));
+    assert_eq!(
+        early.expect_err("refused").message,
+        "There's nothing to send again."
+    );
+    assert_eq!(f.used(), used);
+}
+
+#[test]
 fn delivery_refuses_a_row_whose_grant_ended() {
     let (f, mut p) = flow("delivery");
     let grant = f.granted(&mut p);

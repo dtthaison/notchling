@@ -49,13 +49,24 @@ fn image_path(line: &str) -> bool {
     pathed && words.any(image_file)
 }
 
+fn mentions(line: &str) -> bool {
+    let mut before = None;
+    line.chars().any(|c| {
+        let opens = c == '@' && !before.is_some_and(char::is_alphanumeric);
+        before = Some(c);
+        opens
+    })
+}
+
 pub fn plain_message(text: &str) -> bool {
     let kept = as_stored(text);
     !text
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
         && !kept.trim_start().starts_with(['/', '!'])
-        && !kept.split('\n').any(image_path)
+        && !kept
+            .split('\n')
+            .any(|line| mentions(line) || image_path(line))
 }
 
 pub fn offers_windows(row: &Consent) -> bool {

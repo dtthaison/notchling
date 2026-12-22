@@ -42,6 +42,7 @@ pub trait RemoteRows: Send + Sync {
     fn rows(&self, session: Option<&str>) -> Vec<Value>;
 }
 
+const NOTHING_TO_RESEND: &str = "There's nothing to send again.";
 const SAVE_FAILED: &str = "Couldn't save the message.";
 const EMPTY: &str = "Type a message first.";
 const TOO_LONG: &str = "That message is over 100 KB.";
@@ -861,7 +862,7 @@ impl OutboxOps {
                 (State::Stopped, row.clear_box)
             }
             (State::Waiting, Some(Why::Retry)) => (State::Waiting, row.clear_box),
-            _ => return Err(bad("There's nothing to send again.")),
+            _ => return Err(bad(NOTHING_TO_RESEND)),
         };
         let now = now_ms();
         match self.change(&row.id, whose, || match from {

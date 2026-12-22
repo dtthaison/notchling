@@ -8,6 +8,10 @@ use std::sync::{Arc, Mutex};
 const NO_LONGER: &str = "That session can't be messaged without asking any more. Ask again.";
 const NOT_YET: &str = "The clock is behind the time this was allowed.";
 
+fn held_back(row: &Row) -> bool {
+    matches!(row.state, State::Box | State::Stopped)
+}
+
 pub(crate) enum Whose {
     Same,
     User,
@@ -95,6 +99,7 @@ impl OutboxOps {
         let text = match op {
             ops::OUTBOX_EDIT => text_arg(inner, "text")?,
             ops::OUTBOX_RESEND if resendable(row) => &row.text,
+            ops::OUTBOX_RESEND if !held_back(row) => return Err(bad(NOTHING_TO_RESEND)),
             ops::OUTBOX_HOLD if !flag(inner, "on") => {
                 let over = self.pass(row)? == SayPass::Over;
                 return Ok((!over).then_some(Whose::Same));

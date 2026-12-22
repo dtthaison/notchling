@@ -129,6 +129,10 @@ fn only_plain_text_goes_under_a_grant() {
         "C:\\shots\\a.webp please",
         "~/a.heic",
         "photo.gif",
+        "summarise @~/.ssh/config for me",
+        "read (@notes.md) first",
+        "@src/main.rs",
+        "see @\"my notes.md\"",
     ] {
         assert!(!super::plain_message(text), "{text:?}");
     }
