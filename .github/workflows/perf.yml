@@ -46,9 +46,9 @@ jobs:
         run: |
           mkdir -p "$HOME/.cache/nl-perf"
           tools/perf/bench.sh "$RUNNER_TEMP/bench.json" "$HOME/.cache/nl-perf/main-bench.json"
-      - name: Idle and soak against the budgets
-        run: tools/perf/soak.sh --data "$RUNNER_TEMP/nl-perf-data"
       - name: Keep main's result as the baseline
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           if [ -f "$RUNNER_TEMP/bench.json" ]; then cp "$RUNNER_TEMP/bench.json" "$HOME/.cache/nl-perf/main-bench.json"; fi
+      - name: Idle and soak against the budgets
+        run: tools/perf/soak.sh --data "$RUNNER_TEMP/nl-perf-data"
