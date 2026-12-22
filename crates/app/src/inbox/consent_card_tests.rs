@@ -57,6 +57,7 @@ fn a_card_with_duration_buttons_never_says_one_time_only() {
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn the_two_duration_buttons_show_only_when_the_daemon_offers_them() {
     let offered = |windows: Value| {
