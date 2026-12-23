@@ -247,6 +247,7 @@ struct Assembly {
     calls: BTreeMap<u64, Partial>,
     usage: Option<Usage>,
     finish: String,
+    marks_end: bool,
     tool_events: usize,
 }
 
@@ -260,6 +261,7 @@ impl Assembly {
             calls: BTreeMap::new(),
             usage: None,
             finish: String::new(),
+            marks_end: false,
             tool_events: 0,
         }
     }
@@ -290,8 +292,11 @@ impl Assembly {
         let Some(choice) = chunk.pointer("/choices/0") else {
             return Ok(());
         };
-        if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
-            self.finish = reason.to_string();
+        if let Some(reason) = choice.get("finish_reason") {
+            self.marks_end = true;
+            if let Some(reason) = reason.as_str() {
+                self.finish = reason.to_string();
+            }
         }
         let Some(delta) = choice.get("delta") else {
             return Ok(());
@@ -396,6 +401,7 @@ impl Assembly {
             tool_calls,
             usage: self.usage,
             finish: self.finish,
+            marks_end: self.marks_end,
             tool_delta_events: self.tool_events,
         }
     }

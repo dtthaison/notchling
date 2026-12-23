@@ -377,6 +377,26 @@ fn repl_compact_sends_the_focus_and_uses_the_summary_in_the_next_turn() {
 }
 
 #[test]
+fn compaction_takes_a_summary_without_an_end_mark_only_from_a_server_that_never_sends_one() {
+    let closed = |text: &str| ScriptedAnswer::new(200, &format!("data: {}\n\n", text_chunk(text)));
+    for (first, compacted) in [
+        (closed("First answer."), true),
+        (text_answer("First answer."), false),
+    ] {
+        let f = fake();
+        f.push(Ok(models(131_072)));
+        f.push(Ok(first));
+        f.push(Ok(closed("Short summary.")));
+        let screen = terminal(f, "first question\n/compact\n/exit\n", false);
+        assert_eq!(
+            screen.contains("Conversation compacted."),
+            compacted,
+            "{screen}"
+        );
+    }
+}
+
+#[test]
 fn the_interactive_meter_prints_one_dim_line_after_a_turn() {
     let f = fake();
     f.push(Ok(models(131_072)));

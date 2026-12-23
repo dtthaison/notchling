@@ -14,7 +14,7 @@ mod mailbox;
 mod network;
 
 pub use mailbox::{Delivery, Mailbox, Pending};
-pub use network::{NetworkWaits, NETWORK_NOTE, NETWORK_SOURCE};
+pub use network::{NetworkWaits, NETWORK_NOTE, NETWORK_SOURCE, NO_END_NOTE};
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -150,6 +150,8 @@ pub struct Session<'a> {
     gate: Option<Arc<dyn notchling_engine::checks::turn_gate::TurnGate>>,
     network: NetworkWaits,
     reached: bool,
+    marks_end: bool,
+    told_no_end: bool,
 }
 
 #[derive(Default)]
@@ -242,6 +244,8 @@ impl<'a> Session<'a> {
             gate: None,
             network: NetworkWaits::default(),
             reached: false,
+            marks_end: false,
+            told_no_end: false,
         }
     }
 
@@ -451,6 +455,10 @@ impl<'a> Session<'a> {
                 .input
                 .images_set
                 .unwrap_or_else(|| crate::model_options::supports_images(&model));
+            if self.config.model != model {
+                self.marks_end = false;
+                self.told_no_end = false;
+            }
             self.config.model = model;
         }
         if let Some(mode) = change.mode {
@@ -549,7 +557,8 @@ impl<'a> Session<'a> {
                 shown.push_str(&tail);
                 on(Event::Text(&tail));
             }
-            let completion = match result {
+            let whole = result.and_then(|c| self.whole_answer(c, turn, &mut out, on));
+            let completion = match whole {
                 Ok(c) => {
                     self.reached = true;
                     if going_on {
@@ -598,12 +607,24 @@ impl<'a> Session<'a> {
                     break;
                 }
             };
-            if self.step(turn, &mut out, completion, cancel, &mut doom, on) {
+            let no_end = completion.finish == CUT
+                && completion.tool_calls.is_empty()
+                && !self.input.isolated;
+            let ended = self.step(turn, &mut out, completion, cancel, &mut doom, on);
+            out.text.insert_str(0, &outage.take_kept());
+            if no_end {
+                self.say_no_end(on);
+            }
+            if ended {
                 if out.stop == Stop::Done && self.gate_again(turn, &mut gated, cancel, on) {
                     continue;
                 }
                 break;
             }
+        }
+        let kept = outage.take_kept();
+        if !kept.is_empty() {
+            out.text = kept;
         }
         self.log(Line::TurnEnd {
             turn,
@@ -628,7 +649,7 @@ impl<'a> Session<'a> {
         if going_on {
             self.keep_go_on(turn, outage);
         }
-        outage.cut_mid_answer();
+        outage.cut_mid_answer(shown);
         let id = format!("a{turn}-{step}");
         self.log(Line::Assistant {
             id: id.clone(),
@@ -644,6 +665,27 @@ impl<'a> Session<'a> {
         self.config
             .max_budget_tokens
             .is_some_and(|budget| usage.input.saturating_add(usage.output) >= budget)
+    }
+
+    fn count_usage(
+        &mut self,
+        turn: u32,
+        usage: &Usage,
+        out: &mut Outcome,
+        on: &mut dyn FnMut(Event),
+    ) {
+        out.usage.add(usage);
+        on(Event::Usage(usage));
+        self.log(Line::Usage {
+            turn,
+            model: self.config.model.clone(),
+            input: usage.input,
+            cached: usage.cached,
+            output: usage.output,
+            reasoning: usage.reasoning,
+            cost: usage.cost,
+            window: self.config.window,
+        });
     }
 
     fn unique_ids(&mut self, calls: &mut [ToolCall]) {
@@ -698,18 +740,7 @@ impl<'a> Session<'a> {
             interrupted: None,
         });
         if let Some(usage) = &completion.usage {
-            out.usage.add(usage);
-            on(Event::Usage(usage));
-            self.log(Line::Usage {
-                turn,
-                model: self.config.model.clone(),
-                input: usage.input,
-                cached: usage.cached,
-                output: usage.output,
-                reasoning: usage.reasoning,
-                cost: usage.cost,
-                window: self.config.window,
-            });
+            self.count_usage(turn, usage, out, on);
         }
         let mut message = Message::new(Role::Assistant, &text);
         message.tool_calls = completion.tool_calls.clone();

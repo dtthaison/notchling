@@ -1,7 +1,7 @@
 use super::{Event, Outcome, Session};
 use crate::provider::ollama::DEFAULT_CONTEXT as OLLAMA_DEFAULT;
 use crate::provider::openai::message_json;
-use crate::provider::{ChatRequest, Message, OllamaContext, Role, Usage, CUT};
+use crate::provider::{ChatRequest, Message, OllamaContext, Role, Usage};
 use crate::tools::spill::save;
 use crate::transcript::Line;
 use notchling_engine::bridge::net::crypto::sha256_hex;
@@ -278,7 +278,8 @@ impl Session<'_> {
                     .mask(&format!("Couldn't compact the conversation: {e}"))
             })?;
         let summary = self.masker.mask(completion.text.trim());
-        if summary.is_empty() || matches!(completion.finish.as_str(), CUT | "length") {
+        let cut = completion.finish == "length" || self.cut_short(&completion);
+        if summary.is_empty() || cut {
             return Err(
                 "Couldn't compact the conversation: the summary was empty or cut off.".into(),
             );

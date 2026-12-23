@@ -14,7 +14,7 @@ Every line has `v` (1), `t` (the kind) and `ts` (milliseconds since 1970). A rea
 | --- | --- |
 | `meta` | `id`, `cwd`, `endpoint`, `api`, `model`, `mode`, `network`, `sandbox`, `toolCalls`, `profile`, `parent?`, `agent` (version), `instructions?` (the files read into the system prompt). The first line. |
 | `queued` | `id`, `text`, `delivery` (`steer`, `queue`), `source`, `outbox?`. A message that arrived while a turn ran. |
-| `user` | `id`, `text`, `attachments?`, `source` (`terminal`, `notchling`, `phone`, `acp`, `oneshot`), `outbox?`. A message entering the context. |
+| `user` | `id`, `text`, `attachments?`, `source` (`terminal`, `notchling`, `phone`, `acp`, `oneshot`, `network`), `outbox?`. A message entering the context. |
 | `dropped` | `id`, `reason` (`taken_back`, `stopped`) |
 | `turn_start` | `turn`, `model` |
 | `assistant` | `id`, `turn`, `blocks`, `interrupted?` (`thinking` blocks are for display only) |
@@ -24,7 +24,7 @@ Every line has `v` (1), `t` (the kind) and `ts` (milliseconds since 1970). A rea
 | `turn_end` | `turn`, `reason` (`done`, `interrupted`, `error`, `max_steps`, `loop`, `budget`, `ask`), `error?` |
 | `compaction` | `summary`, `upTo`, `upto?`, `before?`, `after?` |
 | `title` | `text` |
-| `note` | `kind` (`tools_off`, `no_sandbox`, `retry`, `cut`, `repair`), `text` |
+| `note` | `kind` (`tools_off`, `no_sandbox`, `retry`, `cut`, `repair`, `network`, `no_end_mark`), `text` |
 | `config` | `model?`, `mode?`, `network?`, `effort?` (a change in the middle of a session) |
 
 Content blocks are Anthropic's: `text`, `thinking`, `tool_use` (`id`, `name`, `input`) and `image` (`path`, `hash`: pictures are files under `<home>/attachments/<id>/`, never inline). The `content` field of a `tool_result` and the `attachments` field of a `user` line hold lists of blocks.

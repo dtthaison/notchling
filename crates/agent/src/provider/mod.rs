@@ -123,6 +123,7 @@ pub struct Completion {
     pub tool_calls: Vec<ToolCall>,
     pub usage: Option<Usage>,
     pub finish: String,
+    pub marks_end: bool,
     pub tool_delta_events: usize,
     pub text_calls: bool,
 }
