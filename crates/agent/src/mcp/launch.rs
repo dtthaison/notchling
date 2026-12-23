@@ -1,6 +1,6 @@
 use super::config::{Server, Wire};
 use super::mask;
-use super::stdio::Launch;
+use super::stdio::{Launch, STARTED_MARK};
 use super::vault::{self, Used, Vault};
 use super::vault_refs::{self, Part};
 use notchling_engine::vault::redact::MIN_HIDDEN;
@@ -77,7 +77,7 @@ pub fn stdio_launch(
     let found = vault::lookup(vault, &entries)
         .map_err(|e| format!("MCP server {} couldn't start: {e}", server.shown_name()))?;
     collisions(server, &plain, &secret, &found)?;
-    let mut script = String::new();
+    let mut script = format!("printf '%s\\n' {STARTED_MARK} >&2; ");
     let mut allowed: Vec<String> = plain.keys().cloned().collect();
     allowed.extend(SHELL_NAMES.iter().map(|n| n.to_string()));
     for (key, parts) in &secret {

@@ -1,5 +1,5 @@
 use super::exec::{self, Ended, Run, STOPPED_RUN};
-use super::runner::{pump_marked, COULD_NOT_RUN};
+use super::runner::{pump_marked, Verdict, COULD_NOT_RUN};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
@@ -208,7 +208,7 @@ fn started(
         Ok(child) => child,
         Err(e) => return failed(format!("Couldn't run {}: {e}\n", request.argv[0])),
     };
-    let _kept = exec::RUNNING.keep(child.id());
+    let kept = exec::RUNNING.keep(child.id());
     let (Some(stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
@@ -220,12 +220,20 @@ fn started(
     let (out_cut, err_cut) = (AtomicBool::new(false), AtomicBool::new(false));
     let out_from = Draining::new(stdout, &over, &out_cut, ending.drain);
     let err_from = Draining::new(stderr, &over, &err_cut, ending.drain);
+    let verdict = Verdict::default();
     std::thread::scope(|scope| {
         scope.spawn(|| feed(&streams.io, stdin, &over));
-        let out = scope.spawn(|| pump_marked(out_from, hide, &mut &streams.io, &out_cut));
-        let err = scope.spawn(|| pump_marked(err_from, hide, &mut &streams.err, &err_cut));
-        let Ended { exit, mut revoked } =
-            exec::wait(&mut child, None, still, (&|| stop(streams, ending), true));
+        let out_marks = (&out_cut, &verdict);
+        let err_marks = (&err_cut, &verdict);
+        let out = scope.spawn(move || pump_marked(out_from, hide, &mut &streams.io, out_marks));
+        let err = scope.spawn(move || pump_marked(err_from, hide, &mut &streams.err, err_marks));
+        let Ended {
+            exit,
+            mut revoked,
+            whole,
+        } = exec::wait(&mut child, None, still, (&|| stop(streams, ending), true));
+        drop(kept);
+        verdict.set(whole);
         let _ = over.set(Instant::now());
         while !(out.is_finished() && err.is_finished()) {
             if !revoked && !still() {

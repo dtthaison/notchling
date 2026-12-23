@@ -36,6 +36,7 @@ const CAP: Duration = Duration::from_secs(20);
 const APPROVAL_TAKES: Duration = Duration::from_secs(3);
 
 const SERVER: &str = r#"#!/bin/sh
+[ -e hang ] && exec sleep 30
 n=0
 while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -311,6 +312,22 @@ fn the_wait_for_a_yes_does_not_count_against_the_servers_start_limit() {
     let notes = host.take_notes();
     assert!(notes.is_empty(), "the server didn't start: {notes:?}");
     assert!(!proof(&host, &mac.folder).is_error);
+    host.shutdown();
+}
+
+#[test]
+fn a_hung_server_is_given_up_after_its_start_limit_under_the_real_live_run() {
+    let mac = mac("live-mcp-hung");
+    std::fs::write(mac.folder.join("hang"), "").unwrap();
+    let started = Instant::now();
+    let host = mac.host_with(2, &[("KEYV", "${vault:gh}")]);
+    let notes = host.take_notes().join("\n");
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "waited {:?}",
+        started.elapsed()
+    );
+    assert!(notes.contains("didn't start"), "{notes}");
     host.shutdown();
 }
 

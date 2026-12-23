@@ -95,6 +95,7 @@ impl Keys for VaultKeys {
             command: format!("publish {action}"),
             folder: repo.to_string(),
             live: false,
+            quiet: false,
         };
         let key = self
             .vault

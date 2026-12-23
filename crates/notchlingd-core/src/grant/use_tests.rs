@@ -139,11 +139,12 @@ impl Asker for Fake {
         if let Some(then) = self.then.lock().unwrap().as_ref() {
             then();
         }
+        let live = self.asked.lock().unwrap().last().unwrap().1["live"] == json!(true);
         self.reply
             .lock()
             .unwrap()
             .clone()
-            .unwrap_or_else(|| Ok(json!({"delivered": []})))
+            .unwrap_or_else(|| Ok(json!({"delivered": [], "live": live})))
     }
 }
 
@@ -275,6 +276,8 @@ pub(crate) fn put(rig: &Rig, job: &str, name: &str, var: &str, value: &str) {
             job: job.to_string(),
             name: name.to_string(),
             expires_ms: real_now() + 3_600_000,
+            live_ms: None,
+            normal_ms: None,
             value: GrantValue::new(env_json(var, value)),
         })
         .expect("stored");
@@ -383,6 +386,8 @@ fn missing_name_requests_from_home_once() {
                 job: JOB.to_string(),
                 name: "fresh".to_string(),
                 expires_ms: real_now() + 3_600_000,
+                live_ms: None,
+                normal_ms: None,
                 value: GrantValue::new(env_json("FRESH", "NL-MARKER-2")),
             })
             .expect("stored");

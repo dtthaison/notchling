@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+use std::time::Duration;
 
 pub const COULD_NOT_RUN: i32 = 127;
 
@@ -50,32 +52,62 @@ pub fn run(
         let _ = child.wait();
         return COULD_NOT_RUN;
     };
-    std::thread::scope(|scope| {
-        scope.spawn(move || pump(stdout, hide, out));
-        scope.spawn(move || pump(stderr, hide, err));
+    let verdict = Verdict::default();
+    let status = std::thread::scope(|scope| {
+        let verdict = &verdict;
+        scope.spawn(move || pump(stdout, hide, out, verdict));
+        scope.spawn(move || pump(stderr, hide, err, verdict));
+        let status = child.wait();
+        verdict.set(status.as_ref().is_ok_and(|status| !signalled(*status)));
+        status
     });
-    match child.wait() {
+    match status {
         Ok(status) => exit_code(status),
         Err(_) => COULD_NOT_RUN,
     }
 }
 
-pub(super) fn pump(from: impl Read, hide: &BTreeMap<String, String>, to: &mut (dyn Write + Send)) {
-    pump_marked(from, hide, to, &AtomicBool::new(false));
+const VERDICT_TICK: Duration = Duration::from_millis(5);
+
+#[derive(Default)]
+pub(super) struct Verdict(OnceLock<bool>);
+
+impl Verdict {
+    pub(super) fn set(&self, whole: bool) {
+        let _ = self.0.set(whole);
+    }
+
+    fn whole(&self) -> bool {
+        loop {
+            if let Some(whole) = self.0.get() {
+                return *whole;
+            }
+            std::thread::sleep(VERDICT_TICK);
+        }
+    }
+}
+
+pub(super) fn pump(
+    from: impl Read,
+    hide: &BTreeMap<String, String>,
+    to: &mut (dyn Write + Send),
+    verdict: &Verdict,
+) {
+    pump_marked(from, hide, to, (&AtomicBool::new(false), verdict));
 }
 
 pub(super) fn pump_marked(
     mut from: impl Read,
     hide: &BTreeMap<String, String>,
     to: &mut (dyn Write + Send),
-    cut: &AtomicBool,
+    (cut, verdict): (&AtomicBool, &Verdict),
 ) {
     let mut redactor = Redactor::new(hide);
     let mut buf = vec![0u8; 64 * 1024];
     let mut writable = true;
     let ended = loop {
         let n = match from.read(&mut buf) {
-            Ok(0) => break !cut.load(Ordering::SeqCst),
+            Ok(0) => break !cut.load(Ordering::SeqCst) && verdict.whole(),
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break false,
@@ -94,6 +126,17 @@ pub(super) fn pump_marked(
         let _ = to.write_all(&rest);
         let _ = to.flush();
     }
+}
+
+#[cfg(unix)]
+pub(super) fn signalled(status: std::process::ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal().is_some()
+}
+
+#[cfg(not(unix))]
+pub(super) fn signalled(_: std::process::ExitStatus) -> bool {
+    false
 }
 
 #[cfg(unix)]

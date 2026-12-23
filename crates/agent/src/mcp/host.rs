@@ -108,13 +108,13 @@ impl Slot {
                     &self.opts.secret_program,
                     self.opts.vault.as_deref(),
                 )?;
+                let mut wire = StdioWire::spawn(&launch, &self.opts.cwd)?
+                    .with_log(Arc::clone(&self.notes), &self.server.name);
                 if launch::uses_vault(env) {
+                    wire = wire.start_within(limit);
                     limit += notchling_engine::vault::USE_TIMEOUT;
                 }
-                Box::new(
-                    StdioWire::spawn(&launch, &self.opts.cwd)?
-                        .with_log(Arc::clone(&self.notes), &self.server.name),
-                )
+                Box::new(wire)
             }
             Wire::Http { url, .. } => {
                 if launch::plain_url(url) && !launch::loopback(url) && !self.server.allow_http {

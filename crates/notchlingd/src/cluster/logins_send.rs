@@ -259,6 +259,7 @@ impl LoginDeliverer {
             command: COMMAND.to_string(),
             folder: String::new(),
             live: false,
+            quiet: false,
         };
         let names = vec![LOGIN_ENTRY.to_string()];
         let still = || self.still(&member.id);

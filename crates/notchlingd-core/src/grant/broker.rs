@@ -186,6 +186,16 @@ impl GrantBroker {
         names: &[String],
         who: &ReleaseFor,
     ) -> Result<Grant, ApiError> {
+        self.grant_holding(job, facts, names, (who, &[]))
+    }
+
+    fn grant_holding(
+        &self,
+        job: &Job,
+        facts: &Facts,
+        names: &[String],
+        (who, held): (&ReleaseFor, &[String]),
+    ) -> Result<Grant, ApiError> {
         let names = canonical(names)?;
         let ask = |name: &str, looked: Option<&Looked>| {
             decide(&GrantAsk {
@@ -247,25 +257,36 @@ impl GrantBroker {
                 .map_err(|_| failed(LOG_DOWN))?;
         }
         let mut delivered: Vec<String> = Vec::new();
+        let take_back = |sent: &[String]| {
+            let new: Vec<String> = sent
+                .iter()
+                .filter(|name| !held.contains(name))
+                .cloned()
+                .collect();
+            if !new.is_empty() {
+                let _ = self.revoke_names(&job.id, &job.spec.node, Some(&new));
+            }
+        };
         for (entry, value) in &released.values {
             let name = entry.id();
             if let Err(why) = still() {
-                if !delivered.is_empty() {
-                    let _ = self.revoke_names(&job.id, &job.spec.node, Some(&delivered));
-                }
+                take_back(&delivered);
                 let unsent = &names[delivered.len().min(names.len())..];
                 return Err(changed(why, unsent));
             }
-            let args = json!({
+            let mut args = json!({
                 "job": job.id,
                 "name": name,
                 "value": value.expose(),
                 "expiresMs": expires,
             });
+            if who.live {
+                args["live"] = json!(true);
+            }
             if let Err(e) = self.link.call(&job.spec.node, GRANT_DELIVER, args) {
                 let mut sent = delivered.clone();
                 sent.push(name);
-                let _ = self.revoke_names(&job.id, &job.spec.node, Some(&sent));
+                take_back(&sent);
                 return Err(e);
             }
             delivered.push(name);
@@ -307,6 +328,7 @@ impl GrantBroker {
             command: command_of(&a.job),
             folder: a.job.spec.cwd.clone(),
             live: false,
+            quiet: false,
         };
         match self.grant(&a.job, &facts, &a.job.spec.secrets, &who)? {
             Grant::Delivered(names) => {
@@ -374,8 +396,18 @@ impl GrantBroker {
             command: text("command").chars().take(COMMAND_CUT).collect(),
             folder: text("folder"),
             live: args.get("live").and_then(Value::as_bool) == Some(true),
+            quiet: args.get("quiet").and_then(Value::as_bool) == Some(true),
         };
-        match self.grant(job, &facts, &names, &who)? {
+        let held: Vec<String> = args
+            .get("held")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_lowercase)
+            .collect();
+        match self.grant_holding(job, &facts, &names, (&who, &held))? {
+            Grant::Delivered(names) if who.live => Ok(json!({"delivered": names, "live": true})),
             Grant::Delivered(names) => Ok(json!({"delivered": names})),
             Grant::Waiting(why) => Ok(json!({"waiting": why})),
         }

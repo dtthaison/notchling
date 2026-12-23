@@ -1,5 +1,7 @@
 use self::release::Who;
-pub use self::release::{was_denied, Looked, ReleaseFor, Released, Still, DENIED};
+pub use self::release::{
+    reason_of, was_denied, Looked, ReleaseFor, Released, Still, DENIED, WOULD_ASK,
+};
 use self::vault_events::{Trail, LOG_DOWN};
 use crate::acting_ops::Room;
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};

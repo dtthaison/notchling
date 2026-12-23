@@ -44,6 +44,7 @@ struct Inner {
     seen: BTreeMap<String, (bool, bool)>,
     release_err: Option<ApiError>,
     released_live: Vec<bool>,
+    released_quiet: Vec<bool>,
     audit_down: bool,
     fail_op: Option<&'static str>,
     fail_after: Option<(&'static str, usize)>,
@@ -127,6 +128,7 @@ impl Vault for Fake {
     ) -> Result<Released, ApiError> {
         let hook = self.with(|i| {
             i.released_live.push(who.live);
+            i.released_quiet.push(who.quiet);
             i.releases += 1;
             i.log.push("release".to_string());
             i.during_approval.take()
@@ -281,6 +283,7 @@ fn who() -> ReleaseFor {
         command: "make deploy".to_string(),
         folder: "/work".to_string(),
         live: false,
+        quiet: false,
     }
 }
 

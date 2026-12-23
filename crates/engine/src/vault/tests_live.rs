@@ -131,6 +131,121 @@ fn a_slow_reader_gets_everything_the_command_wrote_before_it_ended() {
     assert_eq!(run.join().unwrap(), 0);
 }
 
+const HALF: &str = "s3cr3t-Value-Of-";
+
+fn captured(folder: &Path, command: &str) -> exec::Ran {
+    let secrets = [("K".to_string(), SECRET.to_string())].into();
+    let hide = [(SECRET.to_string(), MASK.to_string())].into();
+    exec::run(&request(folder, command), &secrets, &hide, CAP, &|| true)
+}
+
+fn ends_in_the_middle_of_a_value(tag: &str, ending: &str) {
+    let folder = Folder::new(tag);
+    let command = format!("printf {HALF}; printf {HALF} >&2; {ending}");
+    let (io, err, run) = start(&folder.0, &command, live::DRAIN_LIMIT);
+    let (out, err) = (all_of(io), all_of(err));
+    run.join().unwrap();
+    let ran = captured(&folder.0, &command);
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    for said in [out, err, text(&ran.stdout), text(&ran.stderr)] {
+        assert_eq!(said, MASK, "{ending}");
+    }
+}
+
+#[test]
+fn a_killed_command_never_shows_the_half_of_a_value_it_was_writing() {
+    ends_in_the_middle_of_a_value("killed", "kill -KILL $$");
+}
+
+#[test]
+fn a_command_that_leaves_members_behind_never_shows_the_half_of_a_value() {
+    ends_in_the_middle_of_a_value("left", "sleep 30 >/dev/null 2>&1 </dev/null & exit 0");
+}
+
+#[test]
+fn nothing_ran_to_its_end_once_the_daemon_is_closing() {
+    let mut done = Command::new("/usr/bin/true")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = done.id();
+    let status = done.wait().unwrap();
+    let groups = Groups::new();
+    assert!(exec::ran_to_its_end(status, pid, &groups));
+    groups.end_all();
+    assert!(!exec::ran_to_its_end(status, pid, &groups));
+}
+
+#[test]
+fn a_command_that_ran_to_its_end_shows_the_whole_of_its_last_words() {
+    let folder = Folder::new("whole");
+    let ran = captured(&folder.0, &format!("printf {HALF}"));
+    assert_eq!(ran.stdout, HALF.as_bytes());
+}
+
+#[test]
+fn a_command_that_ended_is_off_the_list_while_its_output_drains() {
+    let folder = Folder::new("drains");
+    let command = "echo $$ > pid; head -c 200000 /dev/zero; : > finished";
+    let (mut io, err, run) = start(&folder.0, command, live::DRAIN_LIMIT);
+    let pid = folder.number("pid");
+    let mut buf = [0u8; 1024];
+    while !folder.0.join("finished").exists() {
+        assert!(io.read(&mut buf).unwrap() > 0);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    wait_until("an ended command stayed listed", || !RUNNING.holds(pid));
+    assert!(!run.is_finished());
+    all_of(io);
+    all_of(err);
+    assert_eq!(run.join().unwrap(), 0);
+}
+
+#[test]
+fn a_group_taken_off_the_list_while_closing_is_not_killed() {
+    let folder = Folder::new("taken-off");
+    let groups = Groups::new();
+    let mut deaf = Command::new("/bin/sh")
+        .args(["-c", "trap '' TERM; echo $$ > deaf; sleep 30"])
+        .current_dir(&folder.0)
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    folder.number("deaf");
+    let kept = groups.keep(deaf.id());
+    std::thread::scope(|scope| {
+        let ending = scope.spawn(|| groups.end_all());
+        std::thread::sleep(Duration::from_millis(200));
+        drop(kept);
+        wait_until("closing never ended", || ending.is_finished());
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let went_on = deaf.try_wait().unwrap().is_none();
+    let group = libc::pid_t::try_from(deaf.id()).unwrap();
+    unsafe { libc::kill(-group, libc::SIGKILL) };
+    deaf.wait().unwrap();
+    assert!(went_on, "a number that isn't listed was killed");
+}
+
+#[test]
+fn a_captured_run_keeps_its_quick_tick_however_long_it_runs() {
+    let folder = Folder::new("quick");
+    let looked = std::sync::Mutex::new(Vec::new());
+    let started = Instant::now();
+    let still = || {
+        looked.lock().unwrap().push(started.elapsed());
+        true
+    };
+    let none = BTreeMap::new();
+    let ran = exec::run(&request(&folder.0, "sleep 11"), &none, &none, CAP, &still);
+    assert_eq!(ran.exit, 0);
+    let from = Duration::from_millis(10_200);
+    let to = from + Duration::from_millis(600);
+    let looks = looked.lock().unwrap();
+    let late = looks.iter().filter(|at| **at >= from && **at < to).count();
+    assert!(late >= 6, "{late} looks in 600 ms");
+}
+
 #[test]
 fn a_running_command_is_listed_until_it_ends() {
     let folder = Folder::new("listed");

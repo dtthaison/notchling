@@ -13,15 +13,21 @@ pub struct ReleaseFor {
     pub command: String,
     pub folder: String,
     pub live: bool,
+    pub quiet: bool,
 }
 
 pub const DENIED: &str = "denied";
+pub const WOULD_ASK: &str = "would_ask";
 
 pub(super) fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
         .unwrap_or(0)
+}
+
+pub fn reason_of(error: &ApiError) -> Option<&str> {
+    error.data.as_ref().and_then(|data| data["reason"].as_str())
 }
 
 pub fn was_denied(error: &ApiError) -> bool {
@@ -94,6 +100,10 @@ impl VaultOps {
             .cloned()
             .collect();
         let mut grant = None;
+        if !asking.is_empty() && matches!(who, Who::Grant(release) if release.quiet) {
+            let e = said_no("This would ask the user first.").with_reason(WOULD_ASK);
+            return Err((e, SecretResult::Cancelled));
+        }
         if !asking.is_empty() {
             let asked = self
                 .approve(who, &asking, (command, folder), live)
@@ -256,7 +266,7 @@ impl VaultOps {
                 })
             }
             Err((e, result)) => {
-                if !trail.names.is_empty() {
+                if !trail.names.is_empty() && reason_of(&e) != Some(WOULD_ASK) {
                     self.note_used(&trail, result, false);
                 }
                 Err(e)
@@ -285,6 +295,7 @@ impl VaultOps {
             command: command.to_string(),
             folder: folder.to_string(),
             live: false,
+            quiet: false,
         };
         self.release_one_with(&Who::Host, &who, name, &|| Ok(()), false)
     }

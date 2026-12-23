@@ -13,6 +13,7 @@ fn who() -> ReleaseFor {
         command: "make deploy".to_string(),
         folder: "/w/app".to_string(),
         live: false,
+        quiet: false,
     }
 }
 
@@ -213,6 +214,34 @@ fn digest_without_and_with_live(event: &Value) -> (String, String) {
     let plain = super::asks::digest_of(&bound);
     bound["live"] = json!(true);
     (plain, super::asks::digest_of(&bound))
+}
+
+#[test]
+fn a_quiet_release_shows_no_card_and_writes_no_log_line() {
+    let s = setup("rel-quiet", true);
+    seed(&s, true);
+    s.room.follows.store(true, Ordering::SeqCst);
+    let logged = format!("{:?}", s.sink.events());
+    let ops = s.ops.clone();
+    let user = std::thread::spawn(move || {
+        let who = ReleaseFor {
+            live: true,
+            quiet: true,
+            ..who()
+        };
+        ops.release(&who, &names(&["gh"]), &ok)
+    });
+    for _ in 0..1000 {
+        if user.is_finished() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(user.is_finished(), "a card is waiting");
+    let refused = user.join().unwrap().err().expect("nothing is released");
+    assert_eq!(reason_of(&refused), Some(WOULD_ASK));
+    assert!(s.room.pending(topics::VAULT_APPROVAL_PENDING).is_none());
+    assert_eq!(format!("{:?}", s.sink.events()), logged);
 }
 
 #[test]

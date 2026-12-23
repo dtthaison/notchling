@@ -1,10 +1,8 @@
 use super::tests::{agent, app, seed, setup, Setup};
 use super::*;
+use crate::grant_use::ran_out_note;
 use crate::grant_use::tests::{self as grants, Rig, JOB};
-use crate::grant_use::GRANT_RAN_OUT;
-use notchling_cluster::grant_files::GrantFile;
 use notchling_cluster::grants::GRANT_TTL_MS;
-use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::vault::exec::STOPPED_RUN;
 use std::io::Read;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -155,15 +153,8 @@ fn worker() -> Rig {
 }
 
 fn put_for(rig: &Rig, life_ms: i64) {
-    let env = grants::env_json("API_TOKEN", "NL-MARKER-1");
-    rig.store
-        .put(&GrantFile {
-            job: JOB.to_string(),
-            name: "api-key".to_string(),
-            expires_ms: grants::real_now() + life_ms,
-            value: GrantValue::new(env),
-        })
-        .unwrap();
+    deliver_yes(rig, false, life_ms);
+    deliver_yes(rig, true, life_ms);
 }
 
 fn open_on_worker(rig: &Rig, cli: &Cli, command: &str) -> Answered {
@@ -255,7 +246,7 @@ fn a_run_stopped_because_the_grant_ran_out_says_so_on_stderr() {
     skew.store(GRANT_TTL_MS * 2, Ordering::SeqCst);
     let mut said = String::new();
     err.read_to_string(&mut said).unwrap();
-    assert_eq!(said, GRANT_RAN_OUT);
+    assert_eq!(said, ran_out_note());
     let reply = user.join().unwrap().unwrap();
     assert_eq!(reply, json!({"exit": STOPPED_RUN}));
 }
@@ -265,22 +256,21 @@ fn an_open_run_fetches_a_new_grant_once_half_of_its_life_is_gone() {
     let rig = worker();
     put_for(&rig, GRANT_TTL_MS);
     ran_live(&rig).unwrap();
+    assert_eq!(asks(&rig), [] as [bool; 0]);
+    put_for(&rig, GRANT_TTL_MS / 2 - MINUTE);
+    ran_plain(&rig).unwrap();
+    assert_eq!(asks(&rig), [] as [bool; 0]);
     ran_live(&rig).unwrap();
     assert_eq!(asks(&rig), [true]);
-    put_for(&rig, GRANT_TTL_MS / 2 - 60_000);
-    ran_plain(&rig).unwrap();
-    assert_eq!(asks(&rig), [true]);
+    answers(&rig, says(ErrorCode::Failed, "unreachable"));
     ran_live(&rig).unwrap();
     assert_eq!(asks(&rig), [true, true]);
-    refuse_requests(&rig, "The vault machine can't be reached.");
-    ran_live(&rig).unwrap();
-    assert_eq!(asks(&rig), [true, true, true]);
 }
 
 #[test]
 fn a_yes_on_a_worker_for_one_kind_of_run_does_not_count_for_the_other() {
     let rig = worker();
-    put_for(&rig, GRANT_TTL_MS);
+    deliver_yes(&rig, false, GRANT_TTL_MS);
     ran_plain(&rig).unwrap();
     assert_eq!(asks(&rig), [] as [bool; 0]);
     refuse_requests(&rig, "The user didn't allow it.");
@@ -288,20 +278,7 @@ fn a_yes_on_a_worker_for_one_kind_of_run_does_not_count_for_the_other() {
     assert_eq!(asks(&rig), [true]);
 
     let rig = worker();
-    let (store, value) = (
-        rig.store.clone(),
-        grants::env_json("API_TOKEN", "NL-MARKER-1"),
-    );
-    *rig.fake.then.lock().unwrap() = Some(Box::new(move || {
-        store
-            .put(&GrantFile {
-                job: JOB.to_string(),
-                name: "api-key".to_string(),
-                expires_ms: grants::real_now() + GRANT_TTL_MS,
-                value: GrantValue::new(value.clone()),
-            })
-            .unwrap();
-    }));
+    vault_says_yes(&rig, GRANT_TTL_MS);
     ran_live(&rig).unwrap();
     assert_eq!(asks(&rig), [true]);
     ran_plain(&rig).unwrap();
@@ -309,4 +286,168 @@ fn a_yes_on_a_worker_for_one_kind_of_run_does_not_count_for_the_other() {
     ran_plain(&rig).unwrap();
     ran_live(&rig).unwrap();
     assert_eq!(asks(&rig), [true, false]);
+}
+
+const MINUTE: i64 = 60_000;
+
+fn skewed_worker() -> (Rig, Arc<AtomicI64>) {
+    let skew = Arc::new(AtomicI64::new(0));
+    let ahead = skew.clone();
+    let rig = grants::rig_at(
+        Arc::new(move || grants::real_now() + ahead.load(Ordering::SeqCst)),
+        "worker",
+    );
+    rig.roots.set(JOB, std::process::id());
+    (rig, skew)
+}
+
+fn yes_args(live: bool, life_ms: i64) -> Value {
+    let mut args = grants::deliver_args(JOB, "api-key", "API_TOKEN", "NL-MARKER-1");
+    args["expiresMs"] = json!(grants::real_now() + life_ms);
+    if live {
+        args["live"] = json!(true);
+    }
+    args
+}
+
+fn deliver_yes(rig: &Rig, live: bool, life_ms: i64) {
+    rig.uses
+        .deliver(&grants::from_vault(), &yes_args(live, life_ms))
+        .unwrap();
+}
+
+fn vault_says_yes(rig: &Rig, live_life_ms: i64) {
+    let (uses, fake) = (rig.uses.clone(), rig.fake.clone());
+    *rig.fake.then.lock().unwrap() = Some(Box::new(move || {
+        let live = fake.asked.lock().unwrap().last().unwrap().1["live"] == json!(true);
+        uses.deliver(&grants::from_vault(), &yes_args(live, live_life_ms))
+            .unwrap();
+    }));
+}
+
+fn answers(rig: &Rig, reply: Result<Value, ApiError>) {
+    *rig.fake.then.lock().unwrap() = None;
+    *rig.fake.reply.lock().unwrap() = Some(reply);
+}
+
+fn says(code: ErrorCode, reason: &'static str) -> Result<Value, ApiError> {
+    Err(ApiError::new(code, "The user didn't allow it.").with_reason(reason))
+}
+
+#[test]
+fn a_normal_yes_on_a_worker_never_makes_a_live_one_last_longer() {
+    let (rig, skew) = skewed_worker();
+    vault_says_yes(&rig, 10 * MINUTE);
+    ran_live(&rig).unwrap();
+    assert_eq!(asks(&rig), [true]);
+    *rig.fake.then.lock().unwrap() = None;
+    deliver_yes(&rig, false, GRANT_TTL_MS);
+    skew.store(11 * MINUTE, Ordering::SeqCst);
+    answers(&rig, says(ErrorCode::Forbidden, "denied"));
+    assert!(ran_live(&rig).is_err(), "the live yes had ended");
+    assert_eq!(asks(&rig), [true, true]);
+    ran_plain(&rig).unwrap();
+    assert_eq!(asks(&rig), [true, true]);
+}
+
+#[test]
+fn a_live_yes_on_a_worker_never_makes_a_normal_one_last_longer() {
+    let (rig, skew) = skewed_worker();
+    deliver_yes(&rig, false, 10 * MINUTE);
+    deliver_yes(&rig, true, GRANT_TTL_MS);
+    skew.store(11 * MINUTE, Ordering::SeqCst);
+    answers(&rig, says(ErrorCode::Forbidden, "denied"));
+    assert!(ran_plain(&rig).is_err(), "the normal yes had ended");
+    assert_eq!(asks(&rig), [false]);
+}
+
+#[test]
+fn a_live_run_ends_with_its_live_yes_however_long_a_normal_one_lasts() {
+    let (rig, skew) = skewed_worker();
+    vault_says_yes(&rig, 40 * MINUTE);
+    let cli = cli();
+    let user = open_on_worker(&rig, &cli, "echo up; sleep 8");
+    let (mut io, mut err) = cli.streams();
+    up(&mut io);
+    *rig.fake.then.lock().unwrap() = None;
+    deliver_yes(&rig, false, GRANT_TTL_MS);
+    skew.store(41 * MINUTE, Ordering::SeqCst);
+    let mut said = String::new();
+    err.read_to_string(&mut said).unwrap();
+    assert_eq!(said, ran_out_note());
+    let reply = user.join().unwrap().unwrap();
+    assert_eq!(reply, json!({"exit": STOPPED_RUN}));
+}
+
+#[test]
+fn a_delivered_grant_says_what_its_yes_was_for_without_the_reply() {
+    let rig = worker();
+    deliver_yes(&rig, true, GRANT_TTL_MS);
+    answers(&rig, says(ErrorCode::Failed, "unreachable"));
+    assert!(
+        ran_plain(&rig).is_err(),
+        "a live yes counted as a normal one"
+    );
+    assert_eq!(asks(&rig), [false]);
+    ran_live(&rig).unwrap();
+    assert_eq!(asks(&rig), [false]);
+}
+
+#[test]
+fn a_refresh_that_is_refused_stops_the_run() {
+    let off = Err(ApiError::new(ErrorCode::Forbidden, VAULT_OFF));
+    let refusals = [
+        says(ErrorCode::NeedsApproval, "denied"),
+        says(ErrorCode::NeedsApproval, "expired"),
+        says(ErrorCode::NeedsApproval, "cancelled"),
+        off,
+    ];
+    for refusal in refusals {
+        let rig = worker();
+        deliver_yes(&rig, true, GRANT_TTL_MS / 2 - MINUTE);
+        let told = format!("{refusal:?}");
+        answers(&rig, refusal);
+        assert!(ran_live(&rig).is_err(), "{told}");
+        assert_eq!(asks(&rig), [true]);
+    }
+    for reason in ["would_ask", "unreachable"] {
+        let rig = worker();
+        deliver_yes(&rig, true, GRANT_TTL_MS / 2 - MINUTE);
+        answers(&rig, says(ErrorCode::Failed, reason));
+        ran_live(&rig).unwrap();
+        let asked = rig.fake.asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].1["quiet"], json!(true), "a refresh shows no card");
+    }
+}
+
+#[test]
+fn a_deny_takes_the_yes_of_its_kind_away_and_leaves_the_other() {
+    let rig = worker();
+    deliver_yes(&rig, false, GRANT_TTL_MS);
+    deliver_yes(&rig, true, GRANT_TTL_MS / 2 - MINUTE);
+    answers(&rig, says(ErrorCode::NeedsApproval, "denied"));
+    assert!(ran_live(&rig).is_err());
+    answers(&rig, says(ErrorCode::Failed, "unreachable"));
+    assert!(ran_live(&rig).is_err(), "the denied yes was still used");
+    ran_plain(&rig).unwrap();
+    assert_eq!(asks(&rig), [true, true]);
+}
+
+#[test]
+fn a_yes_from_a_vault_that_does_not_know_live_runs_is_refused() {
+    let rig = worker();
+    let uses = rig.uses.clone();
+    *rig.fake.then.lock().unwrap() = Some(Box::new(move || {
+        uses.deliver(&grants::from_vault(), &yes_args(false, GRANT_TTL_MS))
+            .unwrap();
+    }));
+    *rig.fake.reply.lock().unwrap() = Some(Ok(json!({"delivered": ["api-key"]})));
+    let refused = ran_live(&rig).unwrap_err();
+    assert!(
+        refused.message.contains("newer Notchling"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(asks(&rig), [true]);
 }

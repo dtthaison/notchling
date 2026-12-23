@@ -24,10 +24,7 @@ impl Seat {
             .map_err(|running| {
                 ApiError::new(
                     notchling_local_api::ErrorCode::Forbidden,
-                    format!(
-                        "{running} live Vault commands are already running. \
-                         One of them must end before another can start."
-                    ),
+                    notchling_locale::vault::live_full(&running.to_string()),
                 )
             })
     }

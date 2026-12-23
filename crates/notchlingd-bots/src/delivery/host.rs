@@ -69,6 +69,7 @@ impl Keys for VaultKeys {
             command: "train step".to_string(),
             folder: repo.full(),
             live: false,
+            quiet: false,
         };
         self.vault
             .release_key(&who, entry, &|| Ok(()))

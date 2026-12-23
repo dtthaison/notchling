@@ -50,6 +50,67 @@ fn a_request_for_a_live_run_reaches_the_approval_as_live() {
     args["live"] = json!(true);
     broker(&fake).request(&origin(&w), &args).expect("granted");
     assert_eq!(fake.with(|i| i.released_live.clone()), [false, true]);
+    args["quiet"] = json!(true);
+    broker(&fake).request(&origin(&w), &args).expect("granted");
+    assert_eq!(
+        fake.with(|i| i.released_quiet.clone()),
+        [false, false, true]
+    );
+}
+
+fn sent(fake: &Arc<Fake>, op: &str) -> Vec<Value> {
+    fake.with(|i| i.sends.clone())
+        .iter()
+        .filter(|send| send.0.ends_with(op))
+        .map(|send| serde_json::from_str(&send.1).expect("sent args"))
+        .collect()
+}
+
+#[test]
+fn a_live_request_says_so_in_every_delivery_and_in_the_reply() {
+    let (fake, w, job) = request_rig(true);
+    let mut args = request_args(&job);
+    let plain = broker(&fake).request(&origin(&w), &args).expect("granted");
+    args["live"] = json!(true);
+    let live = broker(&fake).request(&origin(&w), &args).expect("granted");
+    assert!(plain.get("live").is_none(), "{plain}");
+    assert_eq!(live["live"], true);
+    let delivered = sent(&fake, GRANT_DELIVER);
+    assert!(delivered[0].get("live").is_none());
+    assert_eq!(delivered[1]["live"], true);
+}
+
+fn two_names(held: &[&str]) -> (Arc<Fake>, ErrorCode) {
+    let fake = Arc::new(Fake::default());
+    fake.expect("api-key", false);
+    fake.expect("db-pass", false);
+    fake.with(|i| i.fail_after = Some((GRANT_DELIVER, 1)));
+    let vault = member("vault-mac");
+    let w = worker(&["api-key", "db-pass"]);
+    let job = job_on(&w, &["api-key", "db-pass"], JobState::Running);
+    let state = cluster(&vault, &vault, &w, job.clone());
+    fake.with(|i| {
+        i.state = Some(state);
+        i.me = Some(vault.id.clone());
+    });
+    let mut args = request_args(&job);
+    args["names"] = json!(["api-key", "db-pass"]);
+    args["held"] = json!(held);
+    let failed = broker(&fake)
+        .request(&origin(&w), &args)
+        .expect_err("the second delivery is lost");
+    (fake, failed.code)
+}
+
+#[test]
+fn a_failed_refresh_leaves_what_the_machine_already_held() {
+    let (fake, code) = two_names(&["api-key"]);
+    assert_eq!(code, ErrorCode::Failed);
+    let revoked = sent(&fake, GRANT_REVOKE);
+    assert_eq!(revoked.len(), 1);
+    assert_eq!(revoked[0]["names"], json!(["db-pass"]));
+    let (fake, _) = two_names(&["api-key", "db-pass"]);
+    assert_eq!(sent(&fake, GRANT_REVOKE), Vec::<Value>::new());
 }
 
 #[test]

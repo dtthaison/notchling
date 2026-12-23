@@ -496,6 +496,7 @@ fn an_approval_names_the_session_and_the_worker_it_comes_from() {
         command: "make".to_string(),
         folder: "/w/app".to_string(),
         live: false,
+        quiet: false,
     };
     let what = ("make", "/w/app", false);
     let held =

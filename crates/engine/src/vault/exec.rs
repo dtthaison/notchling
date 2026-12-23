@@ -1,11 +1,11 @@
-use super::runner::{command_for, exit_code, pump, COULD_NOT_RUN};
+use super::runner::{command_for, exit_code, pump, signalled, Verdict, COULD_NOT_RUN};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -67,6 +67,10 @@ impl Groups {
         self.listed().ids.contains(&pid)
     }
 
+    pub fn closing(&self) -> bool {
+        self.listed().closing
+    }
+
     pub fn end_all(&self) {
         let ids: Vec<u32> = {
             let mut listed = self.listed();
@@ -75,10 +79,12 @@ impl Groups {
         };
         ids.iter().for_each(|pid| ask_group(*pid));
         let by = Instant::now() + QUIT_GRACE;
-        while Instant::now() < by && ids.iter().any(|pid| group_left(*pid)) {
+        while Instant::now() < by && ids.iter().any(|pid| self.holds(*pid) && group_left(*pid)) {
             std::thread::sleep(QUIT_TICK);
         }
-        ids.iter().for_each(|pid| end_group(*pid));
+        ids.iter()
+            .filter(|pid| self.holds(**pid))
+            .for_each(|pid| end_group(*pid));
     }
 }
 
@@ -193,6 +199,11 @@ pub(super) fn tick(age: Duration, long: bool) -> Duration {
 pub(super) struct Ended {
     pub exit: i32,
     pub revoked: bool,
+    pub whole: bool,
+}
+
+pub(super) fn ran_to_its_end(status: ExitStatus, pid: u32, groups: &Groups) -> bool {
+    !signalled(status) && !group_left(pid) && !groups.closing()
 }
 
 pub(super) fn wait(
@@ -204,6 +215,7 @@ pub(super) fn wait(
     let pid = child.id();
     let started = Instant::now();
     let mut withheld = false;
+    let mut whole = false;
     let exit = loop {
         let revoked = !still();
         if revoked || limit.is_some_and(|limit| started.elapsed() >= limit) {
@@ -222,7 +234,10 @@ pub(super) fn wait(
             break STOPPED_RUN;
         }
         match child.try_wait() {
-            Ok(Some(status)) => break exit_code(status),
+            Ok(Some(status)) => {
+                whole = ran_to_its_end(status, pid, &RUNNING);
+                break exit_code(status);
+            }
             Ok(None) => {}
             Err(_) => break COULD_NOT_RUN,
         }
@@ -232,6 +247,7 @@ pub(super) fn wait(
     Ended {
         exit,
         revoked: withheld,
+        whole,
     }
 }
 
@@ -254,7 +270,7 @@ pub fn run(
         Err(e) => return Ran::failed(format!("Couldn't run {}: {e}\n", request.argv[0])),
     };
     let pid = child.id();
-    let _kept = RUNNING.keep(pid);
+    let kept = RUNNING.keep(pid);
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         end_group(pid);
         let _ = child.kill();
@@ -263,11 +279,15 @@ pub fn run(
     };
     let mut out = Capped::new(MAX_OUTPUT);
     let mut err = Capped::new(MAX_OUTPUT);
-    let Ended { exit, revoked } = std::thread::scope(|scope| {
-        let (o, e) = (&mut out, &mut err);
-        scope.spawn(move || pump(stdout, hide, o));
-        scope.spawn(move || pump(stderr, hide, e));
-        wait(&mut child, Some(limit), still, (&|| {}, false))
+    let verdict = Verdict::default();
+    let Ended { exit, revoked, .. } = std::thread::scope(|scope| {
+        let (o, e, verdict) = (&mut out, &mut err, &verdict);
+        scope.spawn(move || pump(stdout, hide, o, verdict));
+        scope.spawn(move || pump(stderr, hide, e, verdict));
+        let ended = wait(&mut child, Some(limit), still, (&|| {}, false));
+        drop(kept);
+        verdict.set(ended.whole);
+        ended
     });
     if revoked || (exit != STOPPED_RUN && !still()) {
         return Ran::stopped();
