@@ -375,11 +375,12 @@ impl GrantUse {
         &self,
         caller: &Caller,
         args: &Value,
-        (state, me): (&ClusterState, &NodeId),
+        (state, me, streamed): (&ClusterState, &NodeId, bool),
         seen: &mut String,
     ) -> Result<Value, ApiError> {
         let bad = || ApiError::bad_request("vault.use takes {names: [name, …], argv, folder}");
         let run = crate::vault_ops::vault_exec::run_of(args)?;
+        let output = crate::vault_ops::vault_open::Output::of(streamed, caller, args)?;
         let names = canonical(
             args.get("names")
                 .and_then(Value::as_array)
@@ -418,19 +419,9 @@ impl GrantUse {
                 }
             }
         };
-        let ran = notchling_engine::vault::exec::run(
-            &run,
-            &env,
-            &hide,
-            notchling_engine::vault::exec::RUN_LIMIT,
-            &still,
-        );
-        let ended = ran.exit != notchling_engine::vault::exec::STOPPED_RUN
-            && !(notchling_local_api::caller_still_there() && self.still_live(me, &job, &names));
-        if ended {
-            return Ok(notchling_engine::vault::exec::Ran::stopped().to_json());
-        }
-        Ok(ran.to_json())
+        let stands =
+            || notchling_local_api::caller_still_there() && self.still_live(me, &job, &names);
+        Ok(output.run(&run, &env, &hide, &still, &stands))
     }
 
     fn still_live(&self, me: &NodeId, job: &str, names: &[String]) -> bool {
@@ -445,6 +436,16 @@ impl GrantUse {
 
 impl WorkerUse for GrantUse {
     fn use_secrets(&self, caller: &Caller, args: &Value) -> Option<Result<Value, ApiError>> {
+        self.answer(caller, args, false)
+    }
+
+    fn open(&self, caller: &Caller, args: &Value) -> Option<Result<Value, ApiError>> {
+        self.answer(caller, args, true)
+    }
+}
+
+impl GrantUse {
+    fn answer(&self, caller: &Caller, args: &Value, live: bool) -> Option<Result<Value, ApiError>> {
         let (Some(state), Some(me)) = (self.view.state(), self.view.me()) else {
             return match (self.disk)() {
                 OnDisk::Nothing => None,
@@ -460,7 +461,7 @@ impl WorkerUse for GrantUse {
             return None;
         }
         let mut job = String::new();
-        let result = self.use_for(caller, args, (&state, &me), &mut job);
+        let result = self.use_for(caller, args, (&state, &me, live), &mut job);
         self.asks.1.used(&state.vault, &job, result.is_ok());
         Some(result)
     }

@@ -30,7 +30,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling cost check [--json]` | `cost.setup.check` (agent) | none | 0 1 2 3 4 |
 | `notchling cost undo <claude|codex|agy> [--json]` | `cost.setup.undo` (app, acts) | none | 0 1 2 3 4 |
 | `notchling secrets [words] [--json] [--socket <path>]` | `vault.find` (agent) | none | 0 1 2 3 4 |
-| `notchling secret [--json] <name>[,<name>…] -- <command> [args…]` | `vault.use` (agent, acts) | by_entry | 0 125 126 127 |
+| `notchling secret [--json] [--live] <name>[,<name>…] -- <command> [args…]` | `vault.use` (agent, acts), `vault.open` (agent, acts) | by_entry | 0 125 126 127 |
 | `notchling secret-request <name> [--kind token|login --url --note --how --expires YYYY-MM-DD] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `vault.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling settings list [--find <words>] [--json]` | `settings.list` (agent) | none | 0 1 2 3 4 |
 | `notchling settings get <key> [--json]` | `settings.get` (agent) | none | 0 1 2 3 4 |

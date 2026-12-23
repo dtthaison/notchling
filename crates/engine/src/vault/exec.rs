@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub const MAX_OUTPUT: usize = 300 * 1024;
@@ -13,6 +13,8 @@ pub const RUN_LIMIT: Duration = Duration::from_secs(30 * 60);
 pub const STOPPED_RUN: i32 = 125;
 const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 const TICK: Duration = Duration::from_millis(50);
+const CALM_TICK: Duration = Duration::from_millis(250);
+const CALM_AFTER: Duration = Duration::from_secs(10);
 const GRACE: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -100,16 +102,8 @@ impl Write for Capped {
     }
 }
 
-pub fn run(
-    request: &Run,
-    secrets: &BTreeMap<String, String>,
-    hide: &BTreeMap<String, String>,
-    limit: Duration,
-    still: &(dyn Fn() -> bool + Sync),
-) -> Ran {
-    let Some(mut command) = command_for(&request.argv) else {
-        return Ran::failed("No command to run.\n".to_string());
-    };
+pub(super) fn prepared(request: &Run, secrets: &BTreeMap<String, String>) -> Option<Command> {
+    let mut command = command_for(&request.argv)?;
     command.env_clear().envs(&request.env);
     if !request.env.contains_key("PATH") {
         command.env("PATH", DEFAULT_PATH);
@@ -118,11 +112,68 @@ pub fn run(
     if let Some(cwd) = &request.cwd {
         command.current_dir(cwd);
     }
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
     own_group(&mut command);
+    Some(command)
+}
+
+pub(super) struct Ended {
+    pub exit: i32,
+    pub revoked: bool,
+}
+
+pub(super) fn wait(
+    child: &mut Child,
+    limit: Option<Duration>,
+    still: &(dyn Fn() -> bool + Sync),
+    on_revoke: &dyn Fn(),
+) -> Ended {
+    let pid = child.id();
+    let started = Instant::now();
+    let mut withheld = false;
+    let exit = loop {
+        let revoked = !still();
+        if revoked || limit.is_some_and(|limit| started.elapsed() >= limit) {
+            if revoked {
+                on_revoke();
+            }
+            ask_group(pid);
+            let by = Instant::now() + GRACE;
+            while Instant::now() < by && (matches!(child.try_wait(), Ok(None)) || group_left(pid)) {
+                std::thread::sleep(TICK);
+            }
+            end_group(pid);
+            let _ = child.kill();
+            let _ = child.wait();
+            withheld = revoked;
+            break STOPPED_RUN;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break exit_code(status),
+            Ok(None) => {}
+            Err(_) => break COULD_NOT_RUN,
+        }
+        let calm = started.elapsed() > CALM_AFTER;
+        std::thread::sleep(if calm { CALM_TICK } else { TICK });
+    };
+    end_group(pid);
+    Ended {
+        exit,
+        revoked: withheld,
+    }
+}
+
+pub fn run(
+    request: &Run,
+    secrets: &BTreeMap<String, String>,
+    hide: &BTreeMap<String, String>,
+    limit: Duration,
+    still: &(dyn Fn() -> bool + Sync),
+) -> Ran {
+    let Some(mut command) = prepared(request, secrets) else {
+        return Ran::failed("No command to run.\n".to_string());
+    };
+    command.stdin(Stdio::null());
     if !still() {
         return Ran::stopped();
     }
@@ -139,39 +190,13 @@ pub fn run(
     };
     let mut out = Capped::new(MAX_OUTPUT);
     let mut err = Capped::new(MAX_OUTPUT);
-    let started = Instant::now();
-    let mut withheld = false;
-    let exit = std::thread::scope(|scope| {
+    let Ended { exit, revoked } = std::thread::scope(|scope| {
         let (o, e) = (&mut out, &mut err);
         scope.spawn(move || pump(stdout, hide, o));
         scope.spawn(move || pump(stderr, hide, e));
-        let exit = loop {
-            let revoked = !still();
-            if revoked || started.elapsed() >= limit {
-                ask_group(pid);
-                let by = Instant::now() + GRACE;
-                while Instant::now() < by
-                    && (matches!(child.try_wait(), Ok(None)) || group_left(pid))
-                {
-                    std::thread::sleep(TICK);
-                }
-                end_group(pid);
-                let _ = child.kill();
-                let _ = child.wait();
-                withheld = revoked;
-                break STOPPED_RUN;
-            }
-            match child.try_wait() {
-                Ok(Some(status)) => break exit_code(status),
-                Ok(None) => {}
-                Err(_) => break COULD_NOT_RUN,
-            }
-            std::thread::sleep(TICK);
-        };
-        end_group(pid);
-        exit
+        wait(&mut child, Some(limit), still, &|| {})
     });
-    if withheld || (exit != STOPPED_RUN && !still()) {
+    if revoked || (exit != STOPPED_RUN && !still()) {
         return Ran::stopped();
     }
     let cut = out.cut || err.cut;

@@ -81,7 +81,7 @@ pub fn stdio_launch(
     }
     script.push_str(&sweep(&allowed));
     script.push_str("exec \"$@\"");
-    let mut all = vec!["secret".to_string()];
+    let mut all = vec!["secret".to_string(), "--live".to_string()];
     all.extend(entries);
     all.extend([
         "--".into(),

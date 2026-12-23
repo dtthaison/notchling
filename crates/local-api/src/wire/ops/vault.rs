@@ -2,6 +2,7 @@ pub const VAULT_ADMIN: &str = "vault.admin";
 pub const VAULT_APPROVAL_ANSWER: &str = "vault.approval.answer";
 pub const VAULT_FIND: &str = "vault.find";
 pub const VAULT_LIST: &str = "vault.list";
+pub const VAULT_OPEN: &str = "vault.open";
 pub const VAULT_PENDING: &str = "vault.pending";
 pub const VAULT_REMOVE: &str = "vault.remove";
 pub const VAULT_REQUEST: &str = "vault.request";

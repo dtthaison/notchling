@@ -5,6 +5,8 @@ mod forms;
 #[cfg(target_os = "macos")]
 mod keychain_mac;
 pub mod list;
+#[cfg(unix)]
+pub mod live;
 pub mod naming;
 pub mod redact;
 pub mod reminders;

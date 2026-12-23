@@ -15,7 +15,7 @@ use notchling_engine::consent::SECRET_REQUEST;
 use notchling_engine::inbox::State;
 use notchling_engine::vault::list::{self, label};
 use notchling_engine::vault::{
-    exec, now_iso, system_keychain, valid_name, Kind, PrefillChanges, Unsupported, VaultEntry,
+    now_iso, system_keychain, valid_name, Kind, PrefillChanges, Unsupported, VaultEntry,
     VaultKeychain, VaultRequest, VaultStore, VaultValue,
 };
 use notchling_events::kinds::choices::Answerer;
@@ -34,9 +34,10 @@ const MAX_NAMES: usize = 16;
 const MAX_TEXT: usize = 8 * 1024;
 const MAX_SHORT: usize = 2 * 1024;
 
-pub const VAULT_OPS: [&str; 10] = [
+pub const VAULT_OPS: [&str; 11] = [
     ops::VAULT_FIND,
     ops::VAULT_USE,
+    ops::VAULT_OPEN,
     ops::VAULT_REQUEST,
     ops::VAULT_LIST,
     ops::VAULT_SAVE,
@@ -64,6 +65,7 @@ impl Default for VaultTiming {
 
 pub trait WorkerUse: Send + Sync {
     fn use_secrets(&self, caller: &Caller, args: &Value) -> Option<Result<Value, ApiError>>;
+    fn open(&self, caller: &Caller, args: &Value) -> Option<Result<Value, ApiError>>;
 }
 
 pub struct VaultOps {
@@ -271,15 +273,20 @@ impl VaultOps {
     pub fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
             ops::VAULT_FIND => Some(OpSpec::AGENT_READ),
-            ops::VAULT_USE | ops::VAULT_REQUEST => Some(OpSpec::AGENT_ACTS),
+            ops::VAULT_USE | ops::VAULT_OPEN | ops::VAULT_REQUEST => Some(OpSpec::AGENT_ACTS),
             op if VAULT_OPS.contains(&op) => Some(OpSpec::APP),
             _ => None,
         }
     }
 
     pub fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
-        if op == ops::VAULT_USE {
-            if let Some(answer) = self.worker.get().and_then(|w| w.use_secrets(caller, args)) {
+        if let Some(worker) = self.worker.get() {
+            let answer = match op {
+                ops::VAULT_USE => worker.use_secrets(caller, args),
+                ops::VAULT_OPEN => worker.open(caller, args),
+                _ => None,
+            };
+            if let Some(answer) = answer {
                 return answer;
             }
         }
@@ -294,7 +301,8 @@ impl VaultOps {
         }
         match op {
             ops::VAULT_FIND => self.find(args),
-            ops::VAULT_USE => self.use_secrets(caller, args),
+            ops::VAULT_USE => self.use_secrets(caller, args, false),
+            ops::VAULT_OPEN => self.use_secrets(caller, args, true),
             ops::VAULT_LIST => self.entries().map(|e| json!({"entries": e})),
             ops::VAULT_SAVE => self.save(caller, args),
             ops::VAULT_REMOVE => self.remove(args),
@@ -335,8 +343,9 @@ impl VaultOps {
         }
     }
 
-    fn use_secrets(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    fn use_secrets(&self, caller: &Caller, args: &Value, live: bool) -> Result<Value, ApiError> {
         let run = vault_exec::run_of(args)?;
+        let output = vault_open::Output::of(live, caller, args)?;
         let folder = vault_exec::folder_of(&run);
         let command = crate::vault_cli::shown(&run.argv);
         let mut trail = Trail::new(folder.clone(), command.clone());
@@ -350,8 +359,7 @@ impl VaultOps {
                 drop(pairs);
                 let switch = self.switch.clone();
                 let still = move || switch.is_on() && notchling_local_api::caller_still_there();
-                let ran = exec::run(&run, &env, &hide, exec::RUN_LIMIT, &still);
-                Ok(ran.to_json())
+                Ok(output.run(&run, &env, &hide, &still, &|| true))
             }
             Err((e, result)) => {
                 if !trail.names.is_empty() {
@@ -659,6 +667,8 @@ pub mod vault_exec;
 #[cfg(test)]
 #[path = "exec_tests.rs"]
 mod vault_exec_tests;
+#[path = "open.rs"]
+pub mod vault_open;
 
 #[cfg(test)]
 #[path = "ops_admin_tests.rs"]
