@@ -317,6 +317,19 @@ impl AgyOps {
         self.runner.reap();
     }
 
+    pub fn working(&self) -> Vec<String> {
+        self.runner
+            .working()
+            .iter()
+            .map(|id| format!("agy:{}", id.strip_prefix("agy:").unwrap_or(id)))
+            .collect()
+    }
+
+    pub fn busy_turn(&self, row: &str) -> bool {
+        row.strip_prefix("agy:")
+            .is_some_and(|id| self.runner.is_working(id) || self.elsewhere.check(id).is_some())
+    }
+
     pub fn working_count(&self) -> usize {
         self.runner.working().len()
     }

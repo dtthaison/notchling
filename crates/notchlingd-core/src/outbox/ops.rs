@@ -989,7 +989,7 @@ mod asks_tests;
 mod blank_tests;
 #[path = "ops_hosted.rs"]
 mod hosted;
-pub use hosted::{Claim, Claims, Owner};
+pub use hosted::{Ahead, Claim, Claims, Owner};
 #[cfg(test)]
 #[path = "mine_tests.rs"]
 mod mine_tests;

@@ -193,10 +193,19 @@ fn make_id() -> String {
 
 const PROMPT_DIR: &str = "notchling-second-opinion";
 
+fn prompt_dir() -> PathBuf {
+    let name = if cfg!(test) {
+        format!("{PROMPT_DIR}-{}", std::process::id())
+    } else {
+        PROMPT_DIR.to_owned()
+    };
+    std::env::temp_dir().join(name)
+}
+
 pub fn store_for_run(root: Option<&DataRoot>, exe: Option<&Path>) -> Option<SecondOpinionStore> {
     let root = root.filter(|r| r.fixture.is_none())?;
     let program: PathBuf = notchling_binary(exe?)?;
-    let prompts = std::env::temp_dir().join(PROMPT_DIR);
+    let prompts = prompt_dir();
     #[cfg(test)]
     crate::test_tmp::sweep_at_exit(prompts.clone());
     Some(SecondOpinionStore::new(
@@ -411,6 +420,11 @@ mod tests {
         .request();
         request.prompt = "look".into();
         request
+    }
+
+    #[test]
+    fn tests_never_share_the_apps_own_prompt_folder() {
+        assert_ne!(prompt_dir(), std::env::temp_dir().join(PROMPT_DIR));
     }
 
     #[test]

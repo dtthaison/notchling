@@ -11,6 +11,8 @@ pub const KEYS: &[KeySpec] = &[
         .ask("Continue agents after sleep", "When the Mac wakes, tell background agents whose reply sleep cut off to continue", "it types into sessions, so it changes what runs"),
     key("continueAfterNetworkLoss", K::Bool, D::Bool(true), false, "Resume background sessions once the network is back (NetworkResumer)")
         .ask("Continue agents after a network drop", "When the network is back, tell background agents whose reply it cut off to continue", "it types into sessions, so it changes what runs"),
+    key("continueAfterRestart", K::Bool, D::Bool(true), false, "Resume the turns a restart of Notchling cut off (RestartTurns)")
+        .ask("Continue agents after a restart", "When Notchling starts again, tell the agents whose turn it cut off to continue", "it types into sessions, so it changes what runs"),
     key("hideNotch", K::Bool, D::Bool(false), true, "Hide the notch (the menu's Show Notch is its inverse)")
         .free("Hide the notch", "Hide the agents in the notch (Settings shows it as Show agents in the notch)", "a display preference"),
     key("answerFromNotch", K::Bool, D::Bool(true), true, "Answer questions and permissions from the notch; first launch turns it on")

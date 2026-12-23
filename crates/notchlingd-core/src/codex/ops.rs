@@ -167,6 +167,19 @@ impl CodexOps {
         &self.runs
     }
 
+    pub fn working(&self) -> Vec<String> {
+        self.runs
+            .running()
+            .iter()
+            .map(|id| format!("codex:{id}"))
+            .collect()
+    }
+
+    pub fn busy_turn(&self, row: &str) -> bool {
+        row.strip_prefix("codex:")
+            .is_some_and(|id| self.is_busy(id))
+    }
+
     pub fn spec(&self, op: &str) -> Option<OpSpec> {
         CODEX_OPS.contains(&op).then_some(OpSpec::APP)
     }

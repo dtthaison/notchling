@@ -180,6 +180,7 @@ mod organizations_ops_tests;
 mod process_facts_tests;
 #[cfg(test)]
 mod prompts_mine_tests;
+pub mod restart_turns;
 #[cfg(any(test, feature = "testkit"))]
 #[cfg_attr(
     not(test),

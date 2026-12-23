@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use crate::delegate_claude_late::{self as claude_late, Late};
 use notchling_engine::delegate::deps::ClaudeTarget;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::outcome::Outcome;
@@ -7,16 +8,19 @@ use notchling_engine::delegate::switches;
 use notchling_local_api::wire::ops::{
     DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE, DELEGATE_CLAUDE_STARTED,
 };
-use notchling_local_api::{Client, ClientKind};
+use notchling_local_api::{Client, ClientError, ClientKind};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const KEY: &str = "delegateClaudeAccounts";
 pub const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 
 const CALL: Duration = Duration::from_secs(60);
 const DONE_CALL: Duration = Duration::from_secs(5);
+const STARTED_WITHIN: Duration = Duration::from_secs(30);
+const TRY_AGAIN: Duration = Duration::from_millis(500);
 const MAX_ERROR: usize = 2000;
 pub(crate) const MAX_TRIES: usize = 3;
 pub(crate) const MIN_RETRY_SECS: u64 = 5;
@@ -122,34 +126,71 @@ pub(crate) fn done_args(target: &ClaudeTarget, outcome: &Outcome) -> Value {
     args
 }
 
-pub(crate) fn report_done(socket: &Path, target: &ClaudeTarget, outcome: &Outcome) {
-    let Ok(mut client) = Client::connect_with_timeout(
+fn told(socket: &Path, op: &str, args: Value) -> Result<(), ClientError> {
+    Client::connect_with_timeout(
         socket,
         ClientKind::Cli,
         env!("CARGO_PKG_VERSION"),
         DONE_CALL,
-    ) else {
-        return;
-    };
-    let _ = client.call(DELEGATE_CLAUDE_DONE, done_args(target, outcome));
+    )?
+    .call(op, args)
+    .map(|_| ())
+}
+
+pub(crate) fn report_done(
+    socket: &Path,
+    data_dir: &Path,
+    target: &ClaudeTarget,
+    outcome: &Outcome,
+) {
+    let args = done_args(target, outcome);
+    match told(socket, DELEGATE_CLAUDE_DONE, args.clone()) {
+        Ok(()) | Err(ClientError::Api(_)) => {}
+        Err(_) => {
+            let late = Late {
+                at: seconds_now(),
+                args,
+            };
+            let _ = claude_late::save(data_dir, &late);
+        }
+    }
+}
+
+fn seconds_now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64())
 }
 
 pub(crate) fn started_args(target: &ClaudeTarget, pid: u32) -> Value {
     json!({"job": target.job, "pid": pid})
 }
 
-pub(crate) fn report_started(socket: &Path, target: &ClaudeTarget, pid: u32) -> bool {
-    let Ok(mut client) = Client::connect_with_timeout(
-        socket,
-        ClientKind::Cli,
-        env!("CARGO_PKG_VERSION"),
-        DONE_CALL,
-    ) else {
-        return false;
-    };
-    client
-        .call(DELEGATE_CLAUDE_STARTED, started_args(target, pid))
-        .is_ok()
+pub(crate) fn report_started(
+    socket: &Path,
+    target: &ClaudeTarget,
+    pid: u32,
+    stop: &AtomicBool,
+) -> bool {
+    until_heard(STARTED_WITHIN, stop, || {
+        told(socket, DELEGATE_CLAUDE_STARTED, started_args(target, pid))
+    })
+}
+
+fn until_heard(
+    within: Duration,
+    stop: &AtomicBool,
+    mut tell: impl FnMut() -> Result<(), ClientError>,
+) -> bool {
+    let end = Instant::now() + within;
+    loop {
+        match tell() {
+            Ok(()) => return true,
+            Err(ClientError::Api(_)) => return false,
+            Err(_) if stop.load(Ordering::SeqCst) || Instant::now() >= end => return false,
+            Err(_) => std::thread::sleep(TRY_AGAIN),
+        }
+    }
 }
 
 pub(crate) fn choose(
