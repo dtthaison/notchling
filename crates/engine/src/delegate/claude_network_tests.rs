@@ -10,6 +10,7 @@ use std::time::Duration;
 const INIT: &str =
     r#"{"type":"system","subtype":"init","session_id":"s-1","model":"claude-opus-9"}"#;
 const LOST_LINE: &str = r#"{"type":"result","subtype":"success","is_error":true,"session_id":"s-1","result":"API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)","total_cost_usd":0.5}"#;
+const DROPPED: &str = r#"{"type":"result","subtype":"success","is_error":true,"session_id":"s-1","terminal_reason":"api_error","api_error_status":null,"api_error":"connection_failed","result":"API Error: Connection dropped (ECONNRESET). Check the proxy set in HTTPS_PROXY, then try again.","total_cost_usd":0}"#;
 const DONE: &str = r#"{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","result":"All done.","total_cost_usd":0.75}"#;
 const LIMIT: &str = r#"{"type":"result","subtype":"success","is_error":true,"session_id":"s-1","result":"You've hit your weekly limit"}"#;
 
@@ -60,6 +61,36 @@ fn a_job_the_network_cut_off_goes_on_in_the_same_conversation() {
 }
 
 #[test]
+fn what_claude_code_calls_a_lost_connection_counts_whatever_the_words_are() {
+    let reworded = DROPPED.replace(
+        "Connection dropped (ECONNRESET)",
+        "Words of a later version",
+    );
+    let idle = reworded.replace("connection_failed", "stream_idle_timeout");
+    let slow = reworded.replace("connection_failed", "request_timeout");
+    let slept = reworded.replace("connection_failed", "computer_slept");
+    for line in [DROPPED, &reworded, &idle, &slow, &slept] {
+        let (rig, _) = claude_rig();
+        rig.claude.push(FakeRun::ok(&[INIT, line]));
+        rig.claude.push(FakeRun::ok(&[INIT, DONE]));
+        let (outcome, _) = go(&rig, &[Duration::ZERO]);
+        assert_eq!(
+            (outcome.error, outcome.reply.as_str()),
+            (None, "All done."),
+            "{line}"
+        );
+    }
+    let certificate = reworded.replace("connection_failed", "tls_cert_invalid");
+    let unknown = reworded.replace("connection_failed", "a_kind_of_a_later_version");
+    for line in [&certificate, &unknown] {
+        let (rig, _) = claude_rig();
+        rig.claude.push(FakeRun::ok(&[INIT, line]));
+        assert!(!lost(&go(&rig, &[Duration::ZERO]).0), "{line}");
+        assert_eq!(rig.claude.specs().len(), 1, "{line}");
+    }
+}
+
+#[test]
 fn a_network_that_stays_away_ends_the_job_with_the_reason() {
     let (rig, reports) = claude_rig();
     for _ in 0..3 {
@@ -103,6 +134,7 @@ fn only_errors_that_waiting_can_mend_are_waited_for() {
             true,
         ),
         ("API Error: Unable to connect to API (ECONNRESET)", true),
+        ("API Error: Connection dropped (ECONNRESET).", true),
         (
             "API Error: Unable to connect to API. Check your internet connection",
             true,

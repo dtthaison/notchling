@@ -235,6 +235,7 @@ pub struct Seen {
     pub tokens: Option<u64>,
     pub cost_usd: Option<f64>,
     pub failed: Option<String>,
+    pub api_error: Option<String>,
     pub asked: HashMap<String, String>,
     pub asked_order: VecDeque<String>,
     pub refused: Option<String>,
@@ -432,6 +433,7 @@ pub fn read_event(line: &str, seen: &mut Seen) {
             let failed = root.get("is_error").and_then(Value::as_bool) == Some(true)
                 || text(&root, "subtype").is_some_and(|s| s.starts_with("error"));
             let result = text(&root, "result").filter(|r| !r.is_empty());
+            seen.api_error = text(&root, "api_error").filter(|_| failed);
             if failed {
                 seen.failed = Some(
                     result
@@ -589,6 +591,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         o.error = Some(format!("{REFUSED_PREFIX}{refused}"));
     } else if let Some(error) = seen.failed {
         o.error = Some(error);
+        o.api_error = seen.api_error;
     } else if code != Some(0) {
         o.error = Some(stderr_line.unwrap_or_else(|| match code {
             Some(code) => format!("Claude Code exited with code {code}."),

@@ -3,11 +3,13 @@ use super::deps::{ClaudeDone, Deps};
 use super::network_again;
 use super::options::Options;
 use super::outcome::Outcome;
+use crate::transcript::errors::{NETWORK_KINDS, SLEPT_KIND};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-const LOST: [&str; 8] = [
+const LOST: [&str; 9] = [
+    "Connection dropped",
     "Connection lost",
     "The response stopped arriving",
     "Can't reach the API server",
@@ -19,10 +21,14 @@ const LOST: [&str; 8] = [
 ];
 
 pub(super) fn lost(outcome: &Outcome) -> bool {
-    !outcome.timed_out
-        && outcome.error.as_deref().is_some_and(|error| {
-            error.starts_with("API Error:") && LOST.iter().any(|sign| error.contains(sign))
-        })
+    let named = outcome
+        .api_error
+        .as_deref()
+        .is_some_and(|kind| kind == SLEPT_KIND || NETWORK_KINDS.contains(&kind));
+    let said = |error: &str| {
+        error.starts_with("API Error:") && LOST.iter().any(|sign| error.contains(sign))
+    };
+    !outcome.timed_out && outcome.error.as_deref().is_some_and(|e| named || said(e))
 }
 
 pub(super) fn run(options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {
