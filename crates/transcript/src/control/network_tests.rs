@@ -86,17 +86,20 @@ fn ten_minutes_of_work_in_between_start_the_waits_over() {
 fn a_turn_that_times_out_again_and_again_is_not_told_to_go_on_for_ever() {
     let mut r = NetworkResumer::default();
     let agents = [job("a", AgentGroup::Completed)];
-    let (mut now, mut told) = (0, 0);
-    for n in 0..40 {
-        let at = now;
+    let (mut at, mut told) = (0, 0);
+    while told < 40 {
         let mut lost = |_: &Agent| {
-            cut(&format!("c{n}"), at).map(|cut| Cut {
+            cut(&format!("c{told}"), at).map(|cut| Cut {
                 worked: false,
                 ..cut
             })
         };
-        told += r.check(&agents, at + WAITS_MS[6], true, &mut lost).len();
-        now = at + WAITS_MS[6] + WORKED_MS + 60_000;
+        let now = at + WAITS_MS[6];
+        if r.check(&agents, now, true, &mut lost).is_empty() {
+            break;
+        }
+        told += 1;
+        at = now + WORKED_MS + 60_000;
     }
     assert_eq!(told, WAITS_MS.len());
 }
