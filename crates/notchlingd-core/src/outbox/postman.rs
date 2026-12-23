@@ -897,12 +897,13 @@ impl Postman {
                 self.moved(&taken, State::Sending, State::Unsure, Some(why), None, then)
             }
             After::Box(why) => {
+                self.never_entered(row, why, tried);
                 self.inner.ops.set_note(&taken.id, note);
                 let then = Some(OutboxThen::Box);
                 self.moved(&taken, State::Sending, State::Box, Some(why), None, then)
             }
             After::Wait { why, next_ms } => {
-                self.never_entered(row, why);
+                self.never_entered(row, why, tried);
                 if why == Why::Retry && forgiven(&end, tried) {
                     let _ = self.inner.ops.store().forgive_wake(&taken.id);
                 }

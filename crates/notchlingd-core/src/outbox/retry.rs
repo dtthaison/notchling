@@ -1,6 +1,6 @@
 use super::{baseline, Again, Owed, Postman, TICK_MS};
 use notchling_engine::outbox::{
-    backoff_ms, typed_command, Row, State, TryEnd, Verdict, Why, NOT_SENT_RETRIES,
+    backoff_ms, typed_command, Row, State, Tried, TryEnd, Verdict, Why, NOT_SENT_RETRIES,
     UNREADABLE_AFTER_MS,
 };
 use notchling_engine::reply::exec::Failure;
@@ -20,8 +20,10 @@ impl Postman {
             && matches!(self.look_again(row, now), Again::Landed)
     }
 
-    pub(super) fn never_entered(&self, row: &Row, why: Why) {
-        if why != Why::Answer && typed_command(row.tool, &row.text) {
+    pub(super) fn never_entered(&self, row: &Row, why: Why, tried: Tried) {
+        let left_in_the_box = tried.pasted && row.attempt_ms.is_none();
+        let undo = why != Why::Answer && !left_in_the_box;
+        if undo && typed_command(row.tool, &row.text) {
             let _ = self.inner.ops.store().undo_try(row);
         }
     }

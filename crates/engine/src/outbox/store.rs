@@ -608,6 +608,8 @@ impl OutboxStore {
             "UPDATE outbox SET text = ?2, kind = ?3, tries = 0, next_ms = NULL, clear_box = 0,
                  why = NULL, state = 'queued', updated_ms = ?4, hold_ms = NULL, joined = 0,
                  aside_at_ms = NULL, aside_ms = NULL, done_from = NULL, woke = 0, unsent = 0,
+                 attempt_ms = NULL, seen_before = NULL, queued_before = NULL,
+                 anchor_file = NULL, anchor_slack_ms = NULL,
                  handed = CASE WHEN ?5 THEN 0 ELSE handed END
              WHERE id = ?1 AND state IN ({})",
             states(EDITABLE)

@@ -121,6 +121,25 @@ fn a_try_that_never_went_in_leaves_the_record_of_the_one_that_may_have() {
     assert_eq!(read(&store, &first.id), queued, "only while it is sent");
 }
 
+#[test]
+fn an_edited_message_has_no_record_of_the_words_before() {
+    let store = OutboxStore::in_memory_for_tests();
+    let tried = retry(&store, "!make test");
+    assert!(tried.attempt_ms.is_some() && tried.seen_before.is_some());
+    assert_eq!(store.edit(&tried.id, "!make lint", 9), Ok(Change::Done));
+    let edited = read(&store, &tried.id);
+    assert_eq!((edited.text.as_str(), edited.tries), ("!make lint", 0));
+    let record = |row: &Row| {
+        (
+            row.attempt_ms,
+            row.seen_before,
+            row.queued_before,
+            row.anchor.clone(),
+        )
+    };
+    assert_eq!(record(&edited), (None, None, None, None));
+}
+
 fn untried_of(row: &Row) -> Row {
     Row {
         attempt_ms: None,

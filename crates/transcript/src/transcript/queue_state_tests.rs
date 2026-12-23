@@ -441,7 +441,7 @@ fn listing(lines: &[String], text: &str) -> Listing {
 }
 
 #[test]
-fn a_listing_says_when_the_entry_left() {
+fn a_listing_says_when_the_entry_was_taken_to_run() {
     let at = |second: u32| parse_iso_ms(&format!("2026-11-15T10:00:{second:02}.000Z"));
     let lines = [
         enqueue(1, "make all"),
@@ -463,6 +463,14 @@ fn a_listing_says_when_the_entry_left() {
     assert_eq!(listing(&lines, command), left(30), "its own leaving");
     assert_eq!(listing(&lines, "and then push"), left(40));
     assert_eq!(listing(&lines, "something else"), Listing::default());
-    let again = [lines.to_vec(), vec![enqueue(50, "make all")]].concat();
+    let mut again = [lines.to_vec(), vec![enqueue(50, "make all")]].concat();
     assert!(listing(&again, command).waits, "queued once more");
+    again.push(operation(55, "popAll"));
+    assert_eq!(
+        listing(&again, command),
+        left(30),
+        "the first may still run"
+    );
+    let back_in_the_box = [enqueue(1, "make all"), operation(5, "popAll")];
+    assert_eq!(listing(&back_in_the_box, command), Listing::default());
 }

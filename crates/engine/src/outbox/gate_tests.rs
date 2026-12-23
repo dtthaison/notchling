@@ -365,7 +365,7 @@ fn a_command_sent_again_waits_for_turn_end_so_the_first_try_can_show() {
         ("untried", changed(|r| r.tries = 0), &go),
         ("never typed", changed(|r| r.attempt_ms = None), &go),
         ("still in the box", changed(|r| r.unsent = true), &go),
-        ("box to be cleared", changed(|r| r.clear_box = true), &go),
+        ("box to be cleared", changed(|r| r.clear_box = true), &turn),
         (
             "no command",
             Row {

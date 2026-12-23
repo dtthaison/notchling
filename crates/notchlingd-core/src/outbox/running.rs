@@ -12,7 +12,7 @@ pub(crate) fn still_runs(
     left_queue: impl FnOnce() -> Option<i64>,
     now_ms: i64,
 ) -> bool {
-    let within = |at: i64| now_ms - at < COMMAND_RUNS_MS;
+    let within = |at: i64| (now_ms - at).abs() < COMMAND_RUNS_MS;
     typed_command(row.tool, &row.text)
         && !row.unsent
         && files.status(&row.session).as_deref() == Some("busy")

@@ -2,7 +2,10 @@ use super::*;
 use crate::acting_ops_tests::app;
 use crate::op_group::OpGroup;
 use crate::outbox_running::COMMAND_RUNS_MS;
-use notchling_engine::outbox::{QUEUE_LINE_MS, TURN_SETTLE_MS, UNSURE_HOLD_MS, VERIFY_LOOK_MS};
+use crate::outbox_testkit::DRAFT;
+use notchling_engine::outbox::{
+    Change, QUEUE_LINE_MS, TURN_SETTLE_MS, UNSURE_HOLD_MS, VERIFY_LOOK_MS,
+};
 use notchling_engine::sessions::AgentGroup;
 
 const TYPED: &str = "! sleep 110 && echo done";
@@ -354,6 +357,53 @@ fn a_command_the_session_left_in_its_box_does_not_count_as_running() {
     busy_from_enter(&e);
     e.postmen.postman(IDLE).pass(e.r.at(T0));
     assert_eq!(e.state(&row.id), Some((State::Box, Some(Why::NotCleared))));
+}
+
+#[test]
+fn clear_box_and_send_waits_while_a_command_you_entered_by_hand_may_run() {
+    let e = env(true);
+    background_work(&e);
+    e.r.deaf.store(true, Ordering::SeqCst);
+    let row = e.r.send("job-idle", TYPED);
+    let mut postman = e.postmen.postman(IDLE);
+    postman.pass(e.r.at(T0));
+    assert_eq!(e.state(&row.id), Some((State::Box, Some(Why::NotCleared))));
+    e.r.deaf.store(false, Ordering::SeqCst);
+    let entered = e.r.returns();
+    let store = e.r.ops.store();
+    let cleared = store.requeue(&row.id, &[State::Box], true, T0 + 20_000);
+    assert_eq!(cleared, Ok(Change::Done));
+    for ms in (21..113).step_by(4) {
+        postman.pass(e.r.at(T0 + ms * 1_000));
+        assert_eq!(e.r.returns(), entered, "it may run since you entered it");
+    }
+    append(&e.path, &[ran(10_000, COMMAND)]);
+    postman.pass(e.r.at(T0 + 117_000));
+    was_sent(&e, &row.id);
+    assert_eq!(e.r.returns(), entered);
+}
+
+#[test]
+fn a_try_that_stops_at_other_text_in_the_box_keeps_the_record_of_the_first() {
+    let e = env(true);
+    let (id, mut postman) = e.unsure(TYPED);
+    let first = e.r.row(&id).unwrap();
+    e.r.at(T0 + 149_000);
+    resend(&e, &id);
+    e.r.show(DRAFT);
+    postman.pass(e.r.at(T0 + 150_000));
+    postman.pass(e.r.at(T0 + 150_000 + TURN_SETTLE_MS));
+    let row = e.r.row(&id).unwrap();
+    assert_eq!((row.state, row.why), (State::Box, Some(Why::NotCleared)));
+    assert_eq!((row.tries, row.attempt_ms), (2, Some(T0)));
+    assert_eq!(row.seen_before, first.seen_before);
+    append(&e.path, &[ran(200, COMMAND)]);
+    let store = e.r.ops.store();
+    let cleared = store.requeue(&id, &[State::Box], true, T0 + 160_000);
+    assert_eq!(cleared, Ok(Change::Done));
+    postman.pass(e.r.at(T0 + 161_000));
+    was_sent(&e, &id);
+    assert_eq!(e.r.returns(), 1, "the first try ran it");
 }
 
 #[test]

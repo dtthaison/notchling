@@ -134,9 +134,9 @@ pub struct Listing {
 pub fn queue_lists(path: &str, message: &Message) -> Option<Listing> {
     let mut listing = Listing::default();
     replay(path, |queue, line| {
-        let mut entries = queue.waiting.iter();
-        let waits = entries.any(|entry| entry_matches(message, entry));
-        if listing.waits && !waits {
+        let ours = |entries: &[String]| entries.iter().any(|entry| entry_matches(message, entry));
+        let waits = ours(&queue.waiting);
+        if listing.waits && !waits && ours(&queue.batch) {
             listing.left_ms = str_of(line, "timestamp").and_then(parse_iso_ms);
         }
         listing.waits = waits;
