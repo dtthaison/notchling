@@ -50,7 +50,11 @@ impl<R: Read + AsRawFd> Read for Draining<'_, R> {
             if late || self.after > exec::MAX_OUTPUT {
                 return Ok(0);
             }
-            let wait = if over.is_some() { POLL_MS } else { CALM_POLL_MS };
+            let wait = if over.is_some() {
+                POLL_MS
+            } else {
+                CALM_POLL_MS
+            };
             if ready(self.from.as_raw_fd(), libc::POLLIN, wait) {
                 let n = self.from.read(buf)?;
                 if over.is_some() {

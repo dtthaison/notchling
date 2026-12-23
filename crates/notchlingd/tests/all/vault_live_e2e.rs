@@ -148,7 +148,10 @@ fn mac(tag: &str) -> Mac {
     let binary = built.join("debug").join("notchling");
     std::fs::create_dir_all(built.join("debug")).unwrap();
     std::fs::write(built.join("CACHEDIR.TAG"), "").unwrap();
-    std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
+    let me = std::env::current_exe().unwrap();
+    if cfg!(target_os = "macos") || std::fs::hard_link(&me, &binary).is_err() {
+        std::fs::copy(&me, &binary).unwrap();
+    }
     let socket = common::socket(&root);
     let daemon = Command::new(&binary)
         .args([

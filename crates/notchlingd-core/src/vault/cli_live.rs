@@ -15,7 +15,7 @@ const TICK: Duration = Duration::from_millis(5);
 const SOCKET_PATH_MAX: usize = 100;
 
 enum News {
-    Answered(Result<Value, Failure>),
+    Answered(Box<Result<Value, Failure>>),
     Unread,
 }
 
@@ -71,7 +71,7 @@ pub fn open(socket: Option<PathBuf>, mut args: Value, json: bool) -> i32 {
     let answered = news.clone();
     std::thread::spawn(move || {
         let reply = ask(socket.as_deref(), ops::VAULT_OPEN, args, NO_LIMIT);
-        let _ = answered.send(News::Answered(reply));
+        let _ = answered.send(News::Answered(Box::new(reply)));
     });
     let mut streams = Vec::new();
     let mut reply = None;
@@ -80,7 +80,7 @@ pub fn open(socket: Option<PathBuf>, mut args: Value, json: bool) -> i32 {
             Ok((stream, _)) => streams.push(stream),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock && reply.is_none() => {
                 match heard.recv_timeout(TICK) {
-                    Ok(News::Answered(answer)) => reply = Some(answer),
+                    Ok(News::Answered(answer)) => reply = Some(*answer),
                     Ok(News::Unread) | Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
@@ -135,7 +135,7 @@ pub fn open(socket: Option<PathBuf>, mut args: Value, json: bool) -> i32 {
 
 fn answer(heard: &mpsc::Receiver<News>) -> Option<Result<Value, Failure>> {
     match heard.recv() {
-        Ok(News::Answered(reply)) => Some(reply),
+        Ok(News::Answered(reply)) => Some(*reply),
         Ok(News::Unread) | Err(_) => None,
     }
 }
