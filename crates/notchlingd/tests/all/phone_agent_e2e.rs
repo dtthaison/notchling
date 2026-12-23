@@ -143,18 +143,6 @@ fn wait<T>(what: &str, probe: impl FnMut() -> Option<T>) -> T {
     until(what, probe).unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn plant_certificate(root: &Path) {
-    let bridge = root.join("AgentConsole/bridge");
-    std::fs::create_dir_all(&bridge).unwrap();
-    let key = rcgen::KeyPair::generate().unwrap();
-    let cert = rcgen::CertificateParams::new(vec!["Agent Console (test)".to_string()])
-        .unwrap()
-        .self_signed(&key)
-        .unwrap();
-    std::fs::write(bridge.join("cert.pem"), cert.pem()).unwrap();
-    std::fs::write(bridge.join("key.pem"), key.serialize_pem()).unwrap();
-}
-
 fn register_model(root: &Path, url: &str) {
     let mut endpoints = Registry::default();
     let mut saved = Saved::new("fake", "custom", url);
@@ -416,7 +404,6 @@ fn a_paired_phone_works_a_notchling_agent_session() {
     std::fs::create_dir_all(root.join("notchling")).unwrap();
     let fake = Fake::start(&folder);
     register_model(&root, &fake.url);
-    plant_certificate(&root);
     let _daemon = Daemon::start_for_phone(&root, &home);
     let mut app = connect(&root, ClientKind::App);
     app.set_timeout(Duration::from_secs(30));
