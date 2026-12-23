@@ -1,7 +1,7 @@
 use super::event::{Event, Kind};
 use super::rules::{Action, Rule, Would};
 use super::spool::{append, logged, take, DIR, EXT, MAX_FILES};
-use crate::sessions::testutil::TempDir;
+use crate::testutil::TempDir;
 use serde_json::json;
 
 fn event() -> Event {

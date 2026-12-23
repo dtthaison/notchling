@@ -27,7 +27,7 @@ mod monitor_exited_tests;
 #[cfg(test)]
 mod monitor_tests;
 #[cfg(any(test, feature = "testkit"))]
-pub mod testutil;
+pub use notchling_core::testutil;
 
 pub use agent::{Agent, AgentGroup, AgentTarget, NodeRef};
 pub use blocker::{Blocker, BlockerKind};

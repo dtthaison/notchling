@@ -1,5 +1,5 @@
 use super::{has_legacy, move_legacy, AuditDir};
-use crate::sessions::testutil::TempDir;
+use crate::testutil::TempDir;
 use sha2::{Digest, Sha256};
 use std::fs;
 

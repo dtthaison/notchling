@@ -2,7 +2,7 @@ use super::decide::{decide, record, Env};
 use super::event::{parse, Event, Kind};
 use super::policy;
 use super::rules::{Action, Limits, Rule};
-use crate::sessions::testutil::TempDir;
+use crate::testutil::TempDir;
 use serde_json::{json, Value};
 use std::path::Path;
 

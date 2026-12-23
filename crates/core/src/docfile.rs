@@ -1,6 +1,9 @@
 use crate::store;
 use std::path::{Path, PathBuf};
 
+pub const DELEGATE_QUOTA_CODEX: &str = "daemon/delegate-quota-codex";
+pub const DELEGATE_QUOTA_AGY: &str = "daemon/delegate-quota-agy";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocFile {
     pub data_dir: PathBuf,
@@ -68,7 +71,7 @@ pub const UNREADABLE: &str = "the old file can't be read, so it was left as it i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sessions::testutil::TempDir;
+    use crate::testutil::TempDir;
 
     fn is_object(text: &str) -> bool {
         text.trim_start().starts_with('{')

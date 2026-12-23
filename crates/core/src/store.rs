@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-pub(crate) const SCHEMA: i64 = 24;
+pub const SCHEMA: i64 = 24;
 
 #[path = "store_columns.rs"]
 mod columns;
@@ -110,7 +110,7 @@ pub fn open_in_memory() -> Result<Connection, String> {
     Ok(db)
 }
 
-pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
+pub fn migrate(db: &Connection) -> Result<(), String> {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|e| e.to_string())?;
@@ -760,7 +760,7 @@ mod store_v17_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sessions::testutil::TempDir;
+    use crate::testutil::TempDir;
 
     #[test]
     fn drafts_are_kept_one_row_each_and_reading_makes_nothing() {

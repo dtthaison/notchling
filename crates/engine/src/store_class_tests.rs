@@ -1,4 +1,3 @@
-use super::{doc_class, table_class, Class};
 use crate::accounts::antigravity::store::USAGE_DOC;
 use crate::accounts::book::{ANTIGRAVITY_DOC, CODEX_DOC, IDS_DOC};
 use crate::accounts::claude::LIST_DOC;
@@ -9,6 +8,7 @@ use crate::machines::offers::OFFERS_DOC;
 use crate::machines::registry::REGISTRY_DOC;
 use crate::sessions::testutil::TempDir;
 use crate::store;
+use crate::store_class::{doc_class, table_class, Class};
 use crate::vault::list::INDEX_DOC;
 
 #[test]

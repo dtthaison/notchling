@@ -2,7 +2,7 @@ use super::{
     account_for, Checkpoint, FileKeyStore, KeyRead, KeyStore, MemoryKeyStore, UserDeleted,
     HEAD_FILE, KEY_FILE,
 };
-use crate::sessions::testutil::TempDir;
+use crate::testutil::TempDir;
 use std::time::{Duration, Instant};
 
 fn checkpoint(n: u64) -> Checkpoint {

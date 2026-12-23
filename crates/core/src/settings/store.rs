@@ -187,8 +187,8 @@ fn from_rows(rows: impl IntoIterator<Item = (String, String)>) -> Map<String, Va
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::sessions::testutil::TempDir;
     use super::*;
+    use crate::testutil::TempDir;
     use serde_json::json;
 
     fn open(tmp: &TempDir) -> Settings {

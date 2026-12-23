@@ -96,3 +96,12 @@ pub fn generic_in(name: &str, words: &[&str]) -> bool {
 #[cfg(test)]
 #[path = "naming_tests.rs"]
 mod tests;
+
+pub fn valid_slug(text: &str, max: usize) -> bool {
+    !text.is_empty()
+        && text.len() <= max
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !text.starts_with('-')
+}

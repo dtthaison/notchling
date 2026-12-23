@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn import_saves_and_keeps_what_the_new_app_already_has() {
-        use super::super::super::sessions::testutil::TempDir;
+        use crate::testutil::TempDir;
         let tmp = TempDir::new("import");
         tmp.write(
             "s.json",

@@ -56,8 +56,8 @@ pub fn table_class(name: &str) -> Option<Class> {
 pub fn doc_class(name: &str) -> Option<Class> {
     match name {
         "daemon/limits"
-        | crate::limits::delegate_quota::CODEX_DOC
-        | crate::limits::delegate_quota::AGY_DOC
+        | crate::docfile::DELEGATE_QUOTA_CODEX
+        | crate::docfile::DELEGATE_QUOTA_AGY
         | "daemon/cost-cache"
         | "accounts/codex"
         | "accounts/antigravity"
@@ -74,7 +74,3 @@ pub fn doc_class(name: &str) -> Option<Class> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-#[path = "store_class_tests.rs"]
-mod store_class_tests;

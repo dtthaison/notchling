@@ -1,5 +1,5 @@
 use super::state::{with_session, Session, MAX_AGENTS, MAX_RESERVED, PENDING_TTL, TTL};
-use crate::sessions::testutil::TempDir;
+use crate::testutil::TempDir;
 
 const NOW: f64 = 1_800_000_000.0;
 
