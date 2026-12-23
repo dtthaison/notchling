@@ -1,6 +1,6 @@
 use super::*;
 use notchling_local_api::topics;
-use std::sync::atomic::AtomicI64;
+use std::sync::atomic::{AtomicBool, AtomicI64};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Instant;
 
@@ -13,7 +13,13 @@ struct Sent {
     data: Value,
 }
 
-struct Events(Mutex<Sender<Sent>>);
+struct Events(Mutex<Sender<Sent>>, Arc<AtomicBool>);
+
+impl Events {
+    fn new(sender: Sender<Sent>) -> Arc<Events> {
+        Arc::new(Events(Mutex::new(sender), Arc::new(AtomicBool::new(true))))
+    }
+}
 
 impl Room for Events {
     fn publish(&self, topic: &str, event: &str, data: &Value) {
@@ -30,6 +36,10 @@ impl Room for Events {
 
     fn can_follow(&self, _topic: &str) -> bool {
         false
+    }
+
+    fn followed(&self, topic: &str) -> bool {
+        topic == topics::SESSIONS && self.1.load(Ordering::SeqCst)
     }
 }
 
@@ -70,6 +80,7 @@ struct Running {
     watch: Arc<FakeWatch>,
     events: Receiver<Sent>,
     now: Arc<AtomicI64>,
+    followed: Arc<AtomicBool>,
 }
 
 fn clock(now: &Arc<AtomicI64>) -> Clock {
@@ -90,11 +101,9 @@ impl Running {
         let watch = Arc::new(watch);
         let (sender, events) = mpsc::channel();
         let now = Arc::new(AtomicI64::new(AT));
-        rig.every.keep_watching(
-            Arc::new(Events(Mutex::new(sender))),
-            clock(&now),
-            watch.watch(),
-        );
+        let room = Events::new(sender);
+        let followed = room.1.clone();
+        rig.every.keep_watching(room, clock(&now), watch.watch());
         until("the first read", || {
             rig.first.reads() >= 1 && rig.second.reads() >= 1
         });
@@ -103,6 +112,7 @@ impl Running {
             watch,
             events,
             now,
+            followed,
         }
     }
 
@@ -156,6 +166,27 @@ fn what_an_asker_read_is_still_sent() {
 }
 
 #[test]
+fn nothing_is_read_while_nobody_follows_and_an_asker_still_gets_the_newest() {
+    let kept = Running::start(Rig::new(), FakeWatch::default());
+    kept.next();
+    kept.followed.store(false, Ordering::SeqCst);
+    let reads = kept.rig.reads();
+    kept.rig.first.give(vec![done("agy:a"), done("agy:c")]);
+    kept.pass(2 * SAFETY_MS);
+    assert!(kept.watch.send(kept.rig.batch("one/file")));
+    kept.quiet();
+    assert_eq!(kept.rig.reads(), reads);
+    let now = kept.now.load(Ordering::SeqCst);
+    assert_eq!(kept.rig.ids(now), ["agy:a", "agy:c", "agy:b"]);
+    kept.quiet();
+    kept.followed.store(true, Ordering::SeqCst);
+    kept.quiet();
+    kept.rig.first.give(Vec::new());
+    kept.pass(SAFETY_MS);
+    assert_eq!(kept.next(), ["agy:b"]);
+}
+
+#[test]
 fn an_empty_list_is_not_sent_until_a_row_was() {
     let rig = Rig::new();
     rig.first.give(Vec::new());
@@ -199,14 +230,13 @@ fn a_folder_that_appears_or_is_replaced_is_read_and_watched_within_two_seconds()
     let two = kept.rig.dir.path().join("two");
     assert!(!lock(&kept.watch.opened)[0].contains(&two));
     kept.pass(SAFETY_MS);
-    until("the safety read", || kept.rig.first.reads() == 2);
+    until("the safety read", || kept.rig.reads() == (2, 2));
     assert_eq!(kept.watch.opened(), 1, "nothing changed");
     std::fs::create_dir_all(&two).unwrap();
-    let reads = kept.rig.second.reads();
     kept.pass(CACHE_MS);
     until("the new folder", || kept.watch.opened() == 2);
     assert!(lock(&kept.watch.opened)[1].contains(&two));
-    until("its rows", || kept.rig.second.reads() > reads);
+    until("its rows", || kept.rig.second.reads() == 3);
     std::fs::rename(&two, kept.rig.dir.path().join("old")).unwrap();
     std::fs::create_dir_all(&two).unwrap();
     kept.pass(CACHE_MS);
@@ -253,11 +283,11 @@ fn a_watch_that_dies_is_replaced_at_the_safety_check() {
 fn the_system_watcher_sees_a_write_under_a_tool_folder() {
     let rig = Rig::new();
     let (sender, events) = mpsc::channel();
-    rig.every.keep(
-        Arc::new(Events(Mutex::new(sender))),
-        Arc::new(crate::acting_ops::now_ms),
-    );
+    rig.every
+        .keep(Events::new(sender), Arc::new(crate::acting_ops::now_ms));
     events.recv_timeout(WAIT).expect("the first list");
+    let by_events = rig.every.kept.caller_rule() == Rule::Events;
+    assert_eq!(by_events, cfg!(target_os = "macos"));
     rig.first.give(vec![done("agy:written")]);
     let deadline = Instant::now() + WAIT;
     let mut turn = 0;

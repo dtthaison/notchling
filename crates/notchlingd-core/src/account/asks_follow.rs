@@ -364,6 +364,10 @@ impl Room for AccountTap {
         self.inner.can_follow(topic)
     }
 
+    fn followed(&self, topic: &str) -> bool {
+        self.inner.followed(topic)
+    }
+
     fn can_answer_prompts(&self) -> bool {
         self.inner.can_answer_prompts()
     }

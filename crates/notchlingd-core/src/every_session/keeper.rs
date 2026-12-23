@@ -156,8 +156,11 @@ fn keep(kept: &Kept, room: &dyn Room, clock: &Clock, watch: &Watch, stop: &Atomi
             looked = now;
             eyes.look(kept, watch, now);
         }
-        kept.refresh(now, kept.keeper_rule(), None);
-        for rows in kept.take_out() {
+        let followed = room.followed(topics::SESSIONS);
+        if followed {
+            kept.refresh(now, kept.keeper_rule(), None);
+        }
+        for rows in kept.take_out().into_iter().filter(|_| followed) {
             let data = json!({ "rows": super::as_values(&rows) });
             room.publish(topics::SESSIONS, topics::SESSIONS_OTHERS, &data);
         }

@@ -78,6 +78,9 @@ pub trait Room: Send + Sync {
     }
     fn can_answer(&self) -> bool;
     fn can_follow(&self, topic: &str) -> bool;
+    fn followed(&self, topic: &str) -> bool {
+        self.can_follow(topic)
+    }
     fn can_answer_prompts(&self) -> bool {
         self.can_answer()
     }

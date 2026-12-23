@@ -57,6 +57,16 @@ impl Door {
 struct Failed {
     since: i64,
     tried: i64,
+    seen: u64,
+}
+
+impl Failed {
+    fn due(&self, ask: &Ask) -> bool {
+        let hopeful = self.tried - self.since < SAFETY_MS;
+        let news = ask.rule == Rule::OnDemand || self.seen != ask.changes;
+        let wait = if hopeful || news { CACHE_MS } else { SAFETY_MS };
+        ask.now < self.tried || ask.now - self.tried >= wait
+    }
 }
 
 struct Slot<T> {
@@ -91,11 +101,10 @@ impl<T: Default> Slot<T> {
         if self.value.is_none() {
             return true;
         }
-        let now = ask.now;
         if let Some(failed) = self.failed {
-            return now < failed.tried || now - failed.tried >= CACHE_MS;
+            return failed.due(&ask);
         }
-        let age = now - self.read_at;
+        let age = ask.now - self.read_at;
         if age < 0 || ask.moved || (self.seen != ask.changes && age >= ask.gap) {
             return true;
         }
@@ -117,7 +126,11 @@ impl<T: Default> Slot<T> {
             }
             None => {
                 let since = self.failed.map_or(now, |f| f.since.min(now));
-                self.failed = Some(Failed { since, tried: now });
+                self.failed = Some(Failed {
+                    since,
+                    tried: now,
+                    seen,
+                });
                 if self.value.is_none() || now - since >= SAFETY_MS {
                     self.value = Some(T::default());
                     self.read_at = now;
@@ -321,12 +334,13 @@ impl Kept {
     }
 
     fn composed(&self, state: &State, only: Option<&str>) -> Vec<Agent> {
+        let mut listed: HashSet<&str> = HashSet::new();
         self.sources
             .iter()
             .zip(&state.tools)
             .filter(|((source, _), _)| only.is_none_or(|tool| tool == source.tool))
             .flat_map(|(_, tool)| tool.rows.value.iter().flatten())
-            .filter(|agent| !state.hidden.contains(&agent.id))
+            .filter(|agent| !state.hidden.contains(&agent.id) && listed.insert(&agent.id))
             .cloned()
             .collect()
     }

@@ -268,7 +268,41 @@ fn a_failed_read_keeps_the_last_rows_and_gives_them_up_at_the_safety_check() {
     assert_eq!(rig.first.reads(), 3);
     assert_eq!(rig.ids(failed + SAFETY_MS), ["agy:b"]);
     rig.first.give(vec![done("agy:a")]);
+    rig.mark("one/file");
     assert_eq!(rig.ids(failed + SAFETY_MS + CACHE_MS), ["agy:a", "agy:b"]);
+}
+
+#[test]
+fn a_tool_that_stays_unreadable_is_tried_every_half_minute_until_something_changes() {
+    let rig = Rig::watched();
+    rig.first.fail();
+    rig.every.agents(AT);
+    let given_up = AT + SAFETY_MS;
+    rig.every.agents(given_up);
+    assert_eq!(rig.first.reads(), 2);
+    rig.every.agents(given_up + SAFETY_MS - 1);
+    assert_eq!(rig.first.reads(), 2, "nothing changed");
+    rig.every.agents(given_up + SAFETY_MS);
+    assert_eq!(rig.first.reads(), 3);
+    rig.mark("one/file");
+    rig.every.agents(given_up + SAFETY_MS + CACHE_MS - 1);
+    assert_eq!(rig.first.reads(), 3);
+    rig.every.agents(given_up + SAFETY_MS + CACHE_MS);
+    assert_eq!(rig.first.reads(), 4, "a change is read as soon as before");
+    rig.every
+        .agents_now(CODEX, given_up + SAFETY_MS + 2 * CACHE_MS);
+    assert_eq!(rig.first.reads(), 5, "somebody who needs it now");
+}
+
+#[test]
+fn a_row_two_stores_have_is_listed_once() {
+    let rig = Rig::watched();
+    let mut twin = done("agy:a");
+    twin.name = "The other store's".to_owned();
+    rig.second.give(vec![twin, done("agy:b")]);
+    let rows = rig.every.agents(AT);
+    let names: Vec<&str> = rows.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["agy:a", "agy:b"]);
 }
 
 #[test]

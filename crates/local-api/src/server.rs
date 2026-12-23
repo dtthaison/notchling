@@ -276,6 +276,10 @@ impl ServerHandle {
         self.shared.hub.app_client_following(topic)
     }
 
+    pub fn followed(&self, topic: &str) -> bool {
+        self.shared.hub.followed(topic)
+    }
+
     pub fn connections(&self) -> usize {
         self.shared.hub.len()
     }

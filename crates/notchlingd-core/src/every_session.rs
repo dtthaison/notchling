@@ -8,7 +8,7 @@ use notchling_engine::contract::flows::delegate_jobs;
 use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::app_store;
-use notchling_engine::tools::agy::summaries::Row;
+use notchling_engine::tools::agy::summaries::{self, Row};
 use notchling_engine::tools::codex::list as codex_list;
 use notchling_engine::tools::notchling_agent::list as notchling_list;
 use notchling_local_api::ApiError;
@@ -87,7 +87,8 @@ impl EverySession {
         };
         let sources = vec![
             codex_source(&roots),
-            antigravity_source(&roots),
+            antigravity_cli_source(&roots),
+            antigravity_app_source(&roots),
             notchling_source(&roots),
         ];
         EverySession::of(agent_home, Kept::new(jobs, sources))
@@ -230,15 +231,26 @@ fn codex_source(roots: &Roots) -> Source {
     }
 }
 
-fn antigravity_source(roots: &Roots) -> Source {
+type ReadStore = fn(&Path, &Path, f64, Duration) -> Option<Vec<Row>>;
+
+fn antigravity_cli_source(roots: &Roots) -> Source {
+    antigravity_source(roots, roots.agy_root.clone(), summaries::rows_checked)
+}
+
+fn antigravity_app_source(roots: &Roots) -> Source {
+    let folder = app_store::root_beside(&roots.agy_root);
+    antigravity_source(roots, folder, app_store::rows_checked)
+}
+
+fn antigravity_source(roots: &Roots, folder: PathBuf, read: ReadStore) -> Source {
     let root = roots.agy_root.clone();
     let copy_dir = roots.agy_copy_dir.clone();
     Source {
         tool: ANTIGRAVITY,
-        folders: vec![root.clone(), app_store::root_beside(&root)],
+        folders: vec![folder],
         read: Box::new(move |_, now_ms| {
             let now_secs = now_ms as f64 / 1000.0;
-            app_store::all_rows_checked(&root, &copy_dir, now_secs, Duration::ZERO)
+            read(&root, &copy_dir, now_secs, Duration::ZERO)
                 .map(|rows| rows.iter().map(agy_agent).collect())
         }),
     }
