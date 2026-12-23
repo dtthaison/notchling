@@ -66,6 +66,9 @@ pub mod image_fit;
 #[cfg(test)]
 mod image_fit_tests;
 pub mod image_size;
+pub mod image_sweep;
+#[cfg(test)]
+mod image_sweep_tests;
 pub mod inspector;
 pub mod job_fan;
 pub mod json_view;

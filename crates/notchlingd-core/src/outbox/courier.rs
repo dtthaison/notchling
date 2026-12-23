@@ -18,7 +18,9 @@ use notchling_engine::sessions::AgentTarget;
 use notchling_engine::sessions::{config_dirs, fresh, Agent, AgentGroup, Probes, Roots};
 use notchling_engine::terminal::input_box;
 use notchling_engine::terminal::screen_dialog;
-use notchling_engine::transcript::locate::{find_in_folders, find_transcript, project_folders};
+use notchling_engine::transcript::locate::{
+    find_in_folders, find_transcript, project_folders, successor_pending,
+};
 use notchling_engine::transcript::queue_state::{queue_state, QueueState};
 use notchling_engine::transcript::restart;
 use notchling_events::kinds::choices::FailWhy;
@@ -126,6 +128,9 @@ pub(crate) trait JobFiles: Send + Sync {
     }
     fn shares_name(&self, _agent: &Agent, _path: &str) -> bool {
         false
+    }
+    fn successor_pending(&self, agent: &Agent, path: &str) -> bool {
+        successor_pending(path, &agent.name)
     }
 }
 

@@ -176,6 +176,54 @@ fn a_record_that_cannot_be_statted_keeps_the_last_list_and_is_looked_at_again() 
     assert!(read_cached(&cache, &dir).is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn an_unopenable_change_still_leaves_a_list_for_a_failed_listing() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("cache-held");
+    write(&dir, &job(1)).unwrap();
+    write(&dir, &job(2)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached(&cache, &dir).len(), 2);
+    let mut done = job(1);
+    done.ended = Some(2_000.0);
+    write(&dir, &done).unwrap();
+    let path = dir.join(done.file_name());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(read_cached_at(&cache, &dir, later()).len(), 2);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let denied = std::fs::read_dir(&dir).is_err();
+    let unlisted = read_cached_at(&cache, &dir, later());
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(unlisted.len(), 2, "denied: {denied}");
+    let now = read_cached_at(&cache, &dir, later());
+    assert!(now.iter().any(|r| r.ended == Some(2_000.0)));
+}
+
+#[cfg(unix)]
+#[test]
+fn one_record_that_cannot_be_statted_does_not_freeze_the_others() {
+    let dir = scratch("cache-one-stuck");
+    write(&dir, &job(1)).unwrap();
+    write(&dir, &job(2)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached(&cache, &dir).len(), 2);
+    let path = dir.join(job(1).file_name());
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(&path, &path).unwrap();
+    let mut done = job(2);
+    done.ended = Some(2_000.0);
+    write(&dir, &done).unwrap();
+    write(&dir, &job(3)).unwrap();
+    let now = read_cached_at(&cache, &dir, later());
+    assert_eq!(now.len(), 3, "the stuck one keeps its last entry");
+    assert!(now.iter().any(|r| r.session == job(1).session));
+    assert!(now.iter().any(|r| r.ended == Some(2_000.0)));
+    std::fs::remove_file(dir.join(job(3).file_name())).unwrap();
+    assert_eq!(read_cached_at(&cache, &dir, later()).len(), 2);
+}
+
 #[test]
 fn a_missing_folder_is_empty() {
     let dir = scratch("cache-missing").join("none");

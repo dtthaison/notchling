@@ -6,6 +6,20 @@ use notchling_kit::metric::SPACE;
 use notchling_kit::ui::hsla;
 use notchling_kit::Appearance;
 
+impl ChatView {
+    fn release_pictures(&mut self, cx: &mut Context<Self>) {
+        let subagent = self
+            .open_subagent
+            .as_ref()
+            .map(|open| open.agent.path.as_str());
+        if self.pictures_of.0 == self.selected && self.pictures_of.1.as_deref() == subagent {
+            return;
+        }
+        self.pictures_of = (self.selected.clone(), subagent.map(str::to_owned));
+        crate::mac::images::released(cx);
+    }
+}
+
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         super::pane::ROOT_RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -30,6 +44,7 @@ impl Render for ChatView {
                 self.redraw_chrome(cx);
             }
         }
+        self.release_pictures(cx);
         self.sync_prompt(cx);
         self.read_busy(cx);
         self.sync_asks(window, cx);

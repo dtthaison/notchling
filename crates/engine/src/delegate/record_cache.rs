@@ -61,6 +61,7 @@ fn locked(cache: &Mutex<RecordCache>) -> std::sync::MutexGuard<'_, RecordCache> 
 
 struct Listing {
     files: Vec<(PathBuf, Stamp)>,
+    stuck: Vec<PathBuf>,
     linked: bool,
     whole: bool,
 }
@@ -68,6 +69,7 @@ struct Listing {
 fn listing(dir: &Path) -> Listing {
     let mut listed = Listing {
         files: Vec::new(),
+        stuck: Vec::new(),
         linked: false,
         whole: true,
     };
@@ -97,7 +99,8 @@ fn listing(dir: &Path) -> Listing {
                 };
                 listed.files.push((path, stamp));
             }
-            Err(error) => listed.whole &= error.kind() == ErrorKind::NotFound,
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(_) => listed.stuck.push(path),
         }
     }
     listed
@@ -137,6 +140,7 @@ fn read_cached_at(cache: &Mutex<RecordCache>, dir: &Path, now: SystemTime) -> Ar
         }
     }
     let found = listed.files;
+    let stuck = listed.stuck;
     let settled = folder.filter(|folder| whole && !listed.linked && folder.settled(now));
     let stamps: HashMap<&PathBuf, Stamp> = found.iter().map(|(p, s)| (p, *s)).collect();
     let mut local: HashMap<PathBuf, Option<Delegation>> = HashMap::new();
@@ -191,22 +195,29 @@ fn read_cached_at(cache: &Mutex<RecordCache>, dir: &Path, now: SystemTime) -> Ar
             continue;
         }
         let before = state.files.len();
-        state
-            .files
-            .retain(|path, _| !whole || path.parent() != Some(dir) || stamps.contains_key(path));
+        state.files.retain(|path, _| {
+            !whole
+                || path.parent() != Some(dir)
+                || stamps.contains_key(path)
+                || stuck.contains(path)
+        });
         let removed = state.files.len() != before;
-        if whole && complete && unreadable.is_empty() && !changed && !removed {
+        let clean = complete && unreadable.is_empty() && stuck.is_empty();
+        let stamp = settled.filter(|_| clean);
+        if whole && !changed && !removed {
             if let Some(list) = state.lists.get_mut(dir) {
-                list.folder = settled;
+                list.folder = stamp;
                 return list.records.clone();
             }
         }
         let records: Vec<Delegation> = found
             .iter()
-            .filter_map(|(path, _)| state.files.get(path).and_then(|e| e.record.clone()))
+            .map(|(path, _)| path)
+            .chain(&stuck)
+            .filter_map(|path| state.files.get(path).and_then(|e| e.record.clone()))
             .collect();
         let records = Arc::new(sorted(records));
-        if whole && complete && unreadable.is_empty() {
+        if whole {
             if state.lists.len() >= FOLDER_LIMIT {
                 state.lists.clear();
                 state.parsed.clear();
@@ -214,11 +225,9 @@ fn read_cached_at(cache: &Mutex<RecordCache>, dir: &Path, now: SystemTime) -> Ar
             }
             let list = List {
                 records: records.clone(),
-                folder: settled,
+                folder: stamp,
             };
             state.lists.insert(dir.to_path_buf(), list);
-        } else {
-            state.lists.remove(dir);
         }
         if state.files.len() > FILE_LIMIT {
             state.files.clear();

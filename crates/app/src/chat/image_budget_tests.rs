@@ -14,20 +14,26 @@ fn pictures_past_the_byte_budget_go_oldest_first() {
 }
 
 #[test]
-fn pictures_past_the_count_go_and_a_single_big_one_stays() {
+fn pictures_past_the_count_go() {
     let mut budget = Budget::new(u64::MAX, 2);
     for key in [1, 2, 3] {
         budget.finished(&key, 1);
     }
     let mark = budget.mark();
     assert_eq!(budget.sweep(mark, &[]), vec![1]);
-    let mut big = Budget::new(10, 5);
-    big.finished(&"huge", 1_000);
-    assert!(!big.over());
-    big.finished(&"next", 1);
-    let mark = big.mark();
-    assert_eq!(big.sweep(mark, &[]), vec!["huge"]);
-    assert_eq!(big.held(), (1, 1));
+}
+
+#[test]
+fn a_lone_picture_over_the_limit_stays_while_drawn_and_goes_after() {
+    let mut budget = Budget::new(10, 5);
+    budget.finished(&"huge", 1_000);
+    assert!(budget.over());
+    let mark = budget.mark();
+    budget.touch(&"huge");
+    assert!(budget.sweep(mark, &[]).is_empty());
+    let mark = budget.mark();
+    assert_eq!(budget.sweep(mark, &[]), vec!["huge"]);
+    assert_eq!(budget.held(), (0, 0));
 }
 
 #[test]
@@ -71,8 +77,8 @@ fn a_picture_still_loading_is_never_dropped() {
     budget.finished(&"a", 40);
     budget.finished(&"b", 40);
     let mark = budget.mark();
-    assert_eq!(budget.sweep(mark, &["loading"]), vec!["a"]);
-    assert_eq!(budget.held(), (1, 40));
+    assert_eq!(budget.sweep(mark, &["loading"]), vec!["a", "b"]);
+    assert_eq!(budget.held(), (0, 0));
 }
 
 #[test]

@@ -9,9 +9,16 @@ struct Elsewhere {
     found: Mutex<Option<String>>,
     asked: Mutex<Vec<String>>,
     born: AtomicUsize,
+    finishes: Mutex<Option<(PathBuf, String)>>,
 }
 
 impl JobFiles for Elsewhere {
+    fn successor_pending(&self, agent: &Agent, path: &str) -> bool {
+        if let Some((next, line)) = self.finishes.lock().unwrap().take() {
+            append(&next, &[line]);
+        }
+        notchling_engine::transcript::locate::successor_pending(path, &agent.name)
+    }
     fn row(&self, job: &str) -> Option<Agent> {
         self.inner.row(job)
     }
@@ -52,7 +59,37 @@ fn elsewhere(r: &Rig, found: Option<String>) -> Arc<Elsewhere> {
         found: Mutex::new(found),
         asked: Mutex::new(Vec::new()),
         born: AtomicUsize::new(0),
+        finishes: Mutex::new(None),
     })
+}
+
+#[test]
+fn a_new_transcript_finished_during_the_pending_check_is_still_read() {
+    let r = rig();
+    let dir = Folder::new("late-head");
+    let path = started_at(&r, &dir, "project", "idle.jsonl");
+    let files = elsewhere(&r, None);
+    let e = env_over(files.clone(), r, dir, path);
+    let row = e.r.send("job-idle", "/clear");
+    e.pass(0);
+    e.later(4_000, vec![enqueue(4_000, "/clear")]);
+    e.pass(3_000);
+    assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
+    let row = e.r.row(&row.id).unwrap();
+    let next = e.path.with_file_name("next.jsonl");
+    let line = |content: &str| {
+        json!({"type": "system", "agentName": "worker", "content": content,
+            "timestamp": stamp(5_000)})
+        .to_string()
+    };
+    append(&next, &[line("starting")]);
+    *files.finishes.lock().unwrap() = Some((next, line("SessionStart:clear")));
+    let base = before(&row);
+    e.verifier.watch(&row, base, T0 + 6_000);
+    assert_eq!(
+        e.verifier.watch(&row, base, T0 + 7_000),
+        QueuedVerdict::Sent
+    );
 }
 
 fn started_at(r: &Rig, dir: &Folder, folder: &str, file: &str) -> PathBuf {

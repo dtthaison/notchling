@@ -57,7 +57,7 @@ impl<K: Clone + Eq + Hash> Budget<K> {
     }
 
     pub fn over(&self) -> bool {
-        self.held.len() > 1 && (self.bytes > self.max_bytes || self.held.len() > self.max_count)
+        self.bytes > self.max_bytes || self.held.len() > self.max_count
     }
 
     pub fn sweep(&mut self, mark: u64, replaced: &[K]) -> Vec<K> {

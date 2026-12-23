@@ -72,7 +72,7 @@ impl FileState {
     pub(super) fn read(path: &Path) -> FileState {
         let loaded = file_panel::load(path);
         let image = match &loaded.body {
-            Body::Image { format, bytes } => Some(Arc::new(gpui::Image::from_bytes(
+            Body::Image { format, bytes, .. } => Some(Arc::new(gpui::Image::from_bytes(
                 match format {
                     Pic::Png => ImageFormat::Png,
                     Pic::Jpeg => ImageFormat::Jpeg,
@@ -483,6 +483,7 @@ impl ChatView {
         super::select::clear();
         self.details_hidden = false;
         self.git_ask(crate::chat::git::Why::Opened, cx);
+        crate::mac::images::released(cx);
         cx.notify();
     }
 
@@ -636,9 +637,9 @@ fn file_body(
                     .into_any_element()
             }
         }
-        Body::Image { bytes, .. } => match &file.image {
+        Body::Image { size, .. } => match &file.image {
             Some(image) => {
-                let (w, h) = crate::chat::image_fit::dimensions(bytes).unwrap_or((4, 3));
+                let (w, h) = size.unwrap_or((4, 3));
                 let room = (width - 2.0 * FILE_PAD).max(40.0);
                 let shown_w = room.min(w.max(1) as f32);
                 let shown_h = shown_w * h as f32 / w.max(1) as f32;

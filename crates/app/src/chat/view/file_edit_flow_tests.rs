@@ -69,6 +69,40 @@ fn shown_path(view: &ChatView) -> Option<PathBuf> {
 }
 
 #[gpui::test]
+fn closing_the_panel_or_changing_conversation_sweeps_pictures(cx: &mut TestAppContext) {
+    use crate::mac::images::tests::{held, hold, install_hidden};
+
+    let _installed = cx.update(install_hidden);
+    let (chat, view) = chat(cx);
+    view.run_until_parked();
+    let settle = |view: &mut VisualTestContext| {
+        view.run_until_parked();
+        view.executor()
+            .advance_clock(std::time::Duration::from_secs(2));
+        view.run_until_parked();
+    };
+    settle(view);
+
+    view.update(|_, cx| hold(cx, 1));
+    settle(view);
+    assert_eq!(view.update(|_, cx| held(cx)), 1, "nothing closed");
+
+    view.update(|_, cx| chat.update(cx, |v, cx| v.close_page(cx)));
+    settle(view);
+    assert_eq!(view.update(|_, cx| held(cx)), 0);
+
+    view.update(|_, cx| hold(cx, 2));
+    view.update(|_, cx| {
+        chat.update(cx, |v, cx| {
+            v.selected = Some("another".into());
+            cx.notify();
+        })
+    });
+    settle(view);
+    assert_eq!(view.update(|_, cx| held(cx)), 0);
+}
+
+#[gpui::test]
 fn unsaved_text_stops_switching_closing_and_done_until_the_user_chooses(cx: &mut TestAppContext) {
     let f = files("leave");
     let (chat, view) = chat(cx);

@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
-use super::image_fit::{decode, dimensions, raster, read, FileStamp, Fit, Looks, Room, MAX_FILE};
+use super::image_fit::{
+    decode, dimensions, raster, read, vector, FileStamp, Fit, Looks, Room, MAX_FILE,
+};
 
 fn encoded(picture: RgbaImage, format: ImageFormat) -> Vec<u8> {
     let mut bytes = Cursor::new(Vec::new());
@@ -33,15 +35,43 @@ fn a_file_is_looked_at_once_a_second_and_its_shape_follows_it() {
     let mut looks = Looks::default();
     let start = Instant::now();
     assert_eq!(looks.shape(&path, start), Some((2, 1)));
-    let first = looks.stamp(&path, start);
+    let (first, cached_until) = looks.stamp(&path, start);
+    assert_eq!(cached_until, None, "just looked");
     std::fs::write(&path, png(RgbaImage::new(1, 9))).expect("written");
     let soon = start + Duration::from_millis(900);
-    assert_eq!(looks.stamp(&path, soon), first);
+    let until = Some(start + Duration::from_secs(1));
+    assert_eq!(looks.stamp(&path, soon), (first.clone(), until));
     assert_eq!(looks.shape(&path, soon), Some((2, 1)));
     let later = start + Duration::from_secs(1);
-    assert_ne!(looks.stamp(&path, later), first);
+    assert_ne!(looks.stamp(&path, later).0, first);
     assert_eq!(looks.shape(&path, later), Some((1, 9)));
     std::fs::remove_dir_all(&folder).ok();
+}
+
+fn svg(width: &str, height: &str) -> Vec<u8> {
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}'>\
+         <rect width='100%' height='100%' fill='#ff0000'/></svg>"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn an_svg_is_drawn_at_twice_its_size_in_the_order_the_screen_takes() {
+    let shown = vector(&svg("12", "8")).expect("drawn");
+    assert_eq!(shown.dimensions(), (24, 16));
+    assert_eq!(shown.get_pixel(0, 0).0, [0, 0, 255, 255]);
+}
+
+#[test]
+fn an_svg_too_big_to_draw_is_refused_however_its_size_is_written() {
+    for (width, height) in [("6000", "6000"), ("2000mm", "2000mm"), ("41000", "8")] {
+        assert_eq!(
+            vector(&svg(width, height)).err().as_deref(),
+            Some("the picture is too big"),
+            "{width} by {height}"
+        );
+    }
 }
 
 #[test]

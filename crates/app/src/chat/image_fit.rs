@@ -2,10 +2,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use image::imageops::FilterType;
 use image::{ImageFormat, ImageReader, Limits, RgbaImage};
+use resvg::{tiny_skia, usvg};
 
 pub const MAX_FILE: u64 = 32 * 1024 * 1024;
 
@@ -22,6 +24,14 @@ const KNOWN: usize = 1024;
 const SMALLEST_SIDE: f32 = 8.0;
 
 const ROUNDING: f32 = 0.001;
+
+const VECTOR_SCALE: f32 = 2.0;
+
+static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
+    let mut fonts = usvg::fontdb::Database::new();
+    fonts.load_system_fonts();
+    Arc::new(fonts)
+});
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Fit {
@@ -102,7 +112,7 @@ struct Look {
 pub struct Looks(HashMap<PathBuf, Look>);
 
 impl Looks {
-    fn look(&mut self, path: &Path, now: Instant) -> &mut Look {
+    fn look(&mut self, path: &Path, now: Instant, keep: Duration) -> &mut Look {
         if self.0.len() >= KNOWN && !self.0.contains_key(path) {
             self.0.clear();
         }
@@ -111,7 +121,7 @@ impl Looks {
             stamp: FileStamp::of(path),
             shape: None,
         });
-        if now.saturating_duration_since(look.at) >= LOOK_AGAIN {
+        if now.saturating_duration_since(look.at) >= keep {
             let stamp = FileStamp::of(path);
             if stamp != look.stamp {
                 look.stamp = stamp;
@@ -122,19 +132,28 @@ impl Looks {
         look
     }
 
-    pub fn stamp(&mut self, path: &Path, now: Instant) -> FileStamp {
-        self.look(path, now).stamp.clone()
+    pub fn stamp(&mut self, path: &Path, now: Instant) -> (FileStamp, Option<Instant>) {
+        let look = self.look(path, now, LOOK_AGAIN);
+        let cached_until = (look.at != now).then(|| look.at + LOOK_AGAIN);
+        (look.stamp.clone(), cached_until)
+    }
+
+    pub fn stamp_now(&mut self, path: &Path, now: Instant) -> FileStamp {
+        self.look(path, now, Duration::ZERO).stamp.clone()
     }
 
     pub fn shape(&mut self, path: &Path, now: Instant) -> Option<(u32, u32)> {
-        *self.look(path, now).shape.get_or_insert_with(|| {
-            let mut head = Vec::with_capacity(HEAD);
-            crate::chat::file_panel::open_regular(path)?
-                .take(HEAD as u64)
-                .read_to_end(&mut head)
-                .ok()?;
-            crate::chat::image_size::size(&head)
-        })
+        *self
+            .look(path, now, LOOK_AGAIN)
+            .shape
+            .get_or_insert_with(|| {
+                let mut head = Vec::with_capacity(HEAD);
+                crate::chat::file_panel::open_regular(path)?
+                    .take(HEAD as u64)
+                    .read_to_end(&mut head)
+                    .ok()?;
+                crate::chat::image_size::size(&head)
+            })
     }
 }
 
@@ -142,8 +161,12 @@ thread_local! {
     static LOOKS: RefCell<Looks> = RefCell::default();
 }
 
-pub fn stamp_of(path: &Path) -> FileStamp {
+pub fn stamp_of(path: &Path) -> (FileStamp, Option<Instant>) {
     LOOKS.with(|looks| looks.borrow_mut().stamp(path, Instant::now()))
+}
+
+pub fn stamp_now(path: &Path) -> FileStamp {
+    LOOKS.with(|looks| looks.borrow_mut().stamp_now(path, Instant::now()))
 }
 
 pub fn shape_of(path: &Path) -> Option<(u32, u32)> {
@@ -184,6 +207,30 @@ pub fn decode(bytes: &[u8], format: ImageFormat, room: Room) -> Result<RgbaImage
     reader.limits(limits);
     let full = reader.decode().map_err(|e| e.to_string())?.into_rgba8();
     let mut shown = shrink(full, room);
+    for pixel in shown.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Ok(shown)
+}
+
+pub fn vector(bytes: &[u8]) -> Result<RgbaImage, String> {
+    let options = usvg::Options {
+        fontdb: FONTS.clone(),
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_data(bytes, &options).map_err(|e| e.to_string())?;
+    let size = tree.size();
+    let width = (size.width() * VECTOR_SCALE) as u32;
+    let height = (size.height() * VECTOR_SCALE) as u32;
+    let wanted = u64::from(width) * u64::from(height) * 4;
+    if width > MAX_SIDE || height > MAX_SIDE || wanted > MAX_ALLOC {
+        return Err("the picture is too big".to_owned());
+    }
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("an empty picture")?;
+    let scale = tiny_skia::Transform::from_scale(VECTOR_SCALE, VECTOR_SCALE);
+    resvg::render(&tree, scale, &mut pixmap.as_mut());
+    let mut shown = RgbaImage::from_raw(width, height, pixmap.take()).ok_or("an empty picture")?;
+    unpremultiply(&mut shown);
     for pixel in shown.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
