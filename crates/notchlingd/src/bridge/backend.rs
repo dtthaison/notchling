@@ -137,7 +137,7 @@ impl Sources for DaemonSources {
     }
 
     fn foreign_rows(&self) -> Vec<ForeignRow> {
-        self.every.rows(self.now_ms() as i64)
+        self.every.rows_now(self.now_ms() as i64)
     }
 
     fn foreign_live(&self, rows: &[ForeignRow]) -> ForeignLive {

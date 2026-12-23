@@ -230,6 +230,22 @@ fn a_missing_or_unreadable_app_store_lists_nothing() {
 }
 
 #[test]
+fn a_store_that_cannot_be_read_is_told_apart_from_no_store() {
+    let base = scratch("checked");
+    let cli = base.join("antigravity-cli");
+    let checked = || all_rows_checked(&cli, &base.join("copy"), NOW, Duration::ZERO);
+    assert_eq!(checked(), Some(Vec::new()));
+    let root = app_root(&base);
+    std::fs::write(root.join(DB_NAME), "not a database").unwrap();
+    assert_eq!(checked(), None);
+    std::fs::remove_file(root.join(DB_NAME)).unwrap();
+    std::fs::create_dir_all(&cli).unwrap();
+    std::fs::write(cli.join(DB_NAME), "not a database").unwrap();
+    assert_eq!(checked(), None);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn cli_rows_are_listed_as_before_and_app_rows_follow_them_once() {
     let (base, cli, _root) = world("merge");
     let cli_db = Connection::open(cli.join(DB_NAME)).unwrap();
@@ -250,6 +266,10 @@ fn cli_rows_are_listed_as_before_and_app_rows_follow_them_once() {
     let cli_only = summaries::rows_cached(&cli, &copies, NOW, Duration::ZERO);
     assert_eq!(cli_only.len(), 2);
     let all = all_rows_cached(&cli, &copies, NOW, Duration::ZERO);
+    assert_eq!(
+        all_rows_checked(&cli, &copies, NOW, Duration::ZERO),
+        Some(all.clone())
+    );
     let ids: Vec<&str> = all.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(
         &ids[..2],

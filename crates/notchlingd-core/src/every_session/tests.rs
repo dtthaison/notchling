@@ -1,0 +1,366 @@
+use super::kept::{same, ReadRows};
+use super::*;
+use notchling_engine::tools::agy::summaries::Row;
+use notchling_platform::watch::Batch;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use tempfile::TempDir;
+
+const WAIT: Duration = Duration::from_secs(15);
+const AT: i64 = 1_000_000;
+
+fn agent(id: &str, group: AgentGroup, since_ms: i64) -> Agent {
+    let mut agent = agy_agent(&Row {
+        id: id.to_owned(),
+        title: id.to_owned(),
+        folder: "/work/app".to_owned(),
+        modified: 0.0,
+        running: false,
+    });
+    agent.id = id.to_owned();
+    agent.group = group;
+    agent.since_ms = since_ms;
+    agent
+}
+
+fn done(id: &str) -> Agent {
+    agent(id, AgentGroup::Completed, 1)
+}
+
+fn working(id: &str) -> Agent {
+    agent(id, AgentGroup::Working, 1)
+}
+
+type Hook = Box<dyn Fn() + Send>;
+
+#[derive(Default)]
+struct Counted {
+    reads: AtomicUsize,
+    rows: Mutex<Option<Vec<Agent>>>,
+    during: Mutex<Option<Hook>>,
+}
+
+impl Counted {
+    fn reads(&self) -> usize {
+        self.reads.load(Ordering::SeqCst)
+    }
+
+    fn give(&self, rows: Vec<Agent>) {
+        *lock(&self.rows) = Some(rows);
+    }
+
+    fn fail(&self) {
+        *lock(&self.rows) = None;
+    }
+
+    fn reader(self: &Arc<Counted>) -> ReadRows {
+        let counted = self.clone();
+        Box::new(move |hidden, _| {
+            if let Some(during) = lock(&counted.during).as_ref() {
+                during();
+            }
+            let rows = lock(&counted.rows).clone();
+            counted.reads.fetch_add(1, Ordering::SeqCst);
+            rows.map(|rows| {
+                rows.into_iter()
+                    .filter(|a| !hidden.contains(&a.id))
+                    .collect()
+            })
+        })
+    }
+}
+
+struct Rig {
+    dir: TempDir,
+    first: Arc<Counted>,
+    second: Arc<Counted>,
+    hidden: Arc<Mutex<HashSet<String>>>,
+    jobs: Arc<AtomicUsize>,
+    every: Arc<EverySession>,
+}
+
+impl Rig {
+    fn new() -> Rig {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["one", "one-more", "jobs"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        let first = Arc::new(Counted::default());
+        let second = Arc::new(Counted::default());
+        first.give(vec![done("agy:a")]);
+        second.give(vec![done("agy:b")]);
+        let hidden: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let jobs: Arc<AtomicUsize> = Arc::default();
+        let (read_hidden, read_jobs) = (hidden.clone(), jobs.clone());
+        let every = EverySession::of(
+            PathBuf::new(),
+            Kept::new(
+                Jobs {
+                    folder: dir.path().join("jobs"),
+                    read: Box::new(move || {
+                        read_jobs.fetch_add(1, Ordering::SeqCst);
+                        lock(&read_hidden).clone()
+                    }),
+                },
+                vec![
+                    Source {
+                        tool: CODEX,
+                        folders: vec![dir.path().join("one")],
+                        read: first.reader(),
+                    },
+                    Source {
+                        tool: ANTIGRAVITY,
+                        folders: vec![dir.path().join("two")],
+                        read: second.reader(),
+                    },
+                ],
+            ),
+        );
+        Rig {
+            dir,
+            first,
+            second,
+            hidden,
+            jobs,
+            every: Arc::new(every),
+        }
+    }
+
+    fn watched() -> Rig {
+        let rig = Rig::new();
+        rig.every.kept.watched(true);
+        rig
+    }
+
+    fn batch(&self, file: &str) -> Batch {
+        Batch {
+            paths: [self.dir.path().join(file)].into(),
+            rescan: false,
+        }
+    }
+
+    fn mark(&self, file: &str) {
+        self.every.kept.mark(&self.batch(file));
+    }
+
+    fn reads(&self) -> (usize, usize) {
+        (self.first.reads(), self.second.reads())
+    }
+
+    fn ids(&self, now: i64) -> Vec<String> {
+        self.every.agents(now).into_iter().map(|a| a.id).collect()
+    }
+}
+
+#[test]
+fn nothing_is_read_between_two_safety_checks_while_nothing_changes() {
+    let rig = Rig::watched();
+    for step in 0..300 {
+        assert_eq!(rig.ids(AT + step * 99), ["agy:a", "agy:b"]);
+        rig.every.values(AT + step * 99);
+        rig.every.folders(AT + step * 99);
+        rig.every.rows(AT + step * 99);
+    }
+    assert_eq!(rig.reads(), (1, 1));
+    assert_eq!(rig.jobs.load(Ordering::SeqCst), 1);
+    rig.every.agents(AT + SAFETY_MS - 1);
+    assert_eq!(rig.reads(), (1, 1));
+    rig.every.agents(AT + SAFETY_MS);
+    assert_eq!(rig.reads(), (2, 2));
+}
+
+#[test]
+fn a_write_under_one_folder_reads_that_tool_once_and_no_other() {
+    let rig = Rig::watched();
+    rig.every.agents(AT);
+    rig.mark("one/2026/rollout.jsonl");
+    rig.every.agents(AT + CACHE_MS - 1);
+    assert_eq!(rig.reads(), (1, 1), "no sooner than a cached list was");
+    rig.every.agents(AT + CACHE_MS);
+    rig.every.agents(AT + CACHE_MS + 1);
+    assert_eq!(rig.reads(), (2, 1));
+    rig.mark("two/db");
+    rig.every.agents(AT + 3 * CACHE_MS);
+    assert_eq!(rig.reads(), (2, 2));
+    rig.mark("one-more/file");
+    rig.mark("elsewhere");
+    rig.every.agents(AT + 5 * CACHE_MS);
+    assert_eq!(rig.reads(), (2, 2), "a folder beside one is not under it");
+    rig.every.kept.mark(&Batch {
+        paths: Default::default(),
+        rescan: true,
+    });
+    rig.every.agents(AT + 7 * CACHE_MS);
+    assert_eq!(rig.reads(), (3, 3), "lost events mark every tool");
+}
+
+#[test]
+fn a_change_made_while_a_tool_is_read_is_not_lost() {
+    let rig = Rig::watched();
+    let kept = Arc::downgrade(&rig.every.kept);
+    let batch = rig.batch("one/file");
+    *lock(&rig.first.during) = Some(Box::new(move || {
+        if let Some(kept) = kept.upgrade() {
+            kept.mark(&batch);
+        }
+    }));
+    rig.every.agents(AT);
+    *lock(&rig.first.during) = None;
+    rig.every.agents(AT + CACHE_MS);
+    assert_eq!(rig.reads(), (2, 1));
+    rig.every.agents(AT + 2 * CACHE_MS);
+    assert_eq!(rig.reads(), (2, 1));
+}
+
+#[test]
+fn a_row_that_is_working_or_asking_is_read_again_after_five_seconds() {
+    for group in [AgentGroup::Working, AgentGroup::NeedsInput] {
+        let rig = Rig::watched();
+        rig.first.give(vec![agent("agy:a", group, 1)]);
+        rig.every.agents(AT);
+        rig.first.give(vec![done("agy:a")]);
+        assert_eq!(rig.every.agents(AT + LIVE_MS - 1)[0].group, group);
+        assert_eq!(
+            rig.every.agents(AT + LIVE_MS)[0].group,
+            AgentGroup::Completed
+        );
+        rig.every.agents(AT + 3 * LIVE_MS);
+        assert_eq!(rig.reads(), (2, 1), "only the tool with the working row");
+    }
+}
+
+#[test]
+fn without_a_keeper_a_list_is_two_seconds_old_at_most() {
+    let rig = Rig::new();
+    rig.every.agents(AT);
+    rig.every.agents(AT + CACHE_MS - 1);
+    assert_eq!(rig.reads(), (1, 1));
+    rig.every.agents(AT + CACHE_MS);
+    assert_eq!(rig.reads(), (2, 2));
+    rig.every.agents(AT - 3_600_000);
+    assert_eq!(rig.reads(), (3, 3), "a clock that went back");
+}
+
+#[test]
+fn a_fresh_read_of_one_tool_is_as_new_as_without_a_keeper() {
+    let rig = Rig::watched();
+    rig.every.agents(AT);
+    rig.first.give(vec![done("agy:a"), done("agy:new")]);
+    let rows = rig.every.agents_now(CODEX, AT + CACHE_MS);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rig.reads(), (2, 1));
+    rig.every.rows_now(AT + 2 * CACHE_MS);
+    assert_eq!(rig.reads(), (3, 2));
+}
+
+#[test]
+fn a_failed_read_keeps_the_last_rows_and_gives_them_up_at_the_safety_check() {
+    let rig = Rig::watched();
+    rig.every.agents(AT);
+    rig.first.fail();
+    rig.mark("one/file");
+    let failed = AT + CACHE_MS;
+    assert_eq!(rig.ids(failed), ["agy:a", "agy:b"]);
+    assert_eq!(rig.reads(), (2, 1));
+    rig.every.agents(failed + CACHE_MS - 1);
+    assert_eq!(rig.reads(), (2, 1), "not tried again at once");
+    assert_eq!(rig.ids(failed + CACHE_MS), ["agy:a", "agy:b"]);
+    assert_eq!(rig.first.reads(), 3);
+    assert_eq!(rig.ids(failed + SAFETY_MS), ["agy:b"]);
+    rig.first.give(vec![done("agy:a")]);
+    assert_eq!(rig.ids(failed + SAFETY_MS + CACHE_MS), ["agy:a", "agy:b"]);
+}
+
+#[test]
+fn a_reader_that_panics_is_a_failed_read() {
+    let rig = Rig::watched();
+    rig.every.agents(AT);
+    *lock(&rig.first.during) = Some(Box::new(|| panic!("a broken file")));
+    rig.mark("one/file");
+    assert_eq!(rig.ids(AT + CACHE_MS), ["agy:a", "agy:b"]);
+    *lock(&rig.first.during) = None;
+    rig.first.give(vec![done("agy:c")]);
+    assert_eq!(rig.ids(AT + 2 * CACHE_MS), ["agy:c", "agy:b"]);
+}
+
+#[test]
+fn a_first_read_that_fails_is_tried_again() {
+    let rig = Rig::watched();
+    rig.first.fail();
+    assert_eq!(rig.ids(AT), ["agy:b"]);
+    rig.first.give(vec![done("agy:a")]);
+    assert_eq!(rig.ids(AT + CACHE_MS), ["agy:a", "agy:b"]);
+}
+
+#[test]
+fn a_job_hides_its_row_at_once_and_its_end_brings_the_row_back() {
+    let rig = Rig::watched();
+    rig.every.agents(AT);
+    lock(&rig.hidden).insert("agy:a".to_owned());
+    rig.mark("jobs/one.json");
+    assert_eq!(rig.ids(AT + 1), ["agy:b"]);
+    assert_eq!(
+        rig.reads(),
+        (2, 2),
+        "the tools read with the new hidden list"
+    );
+    lock(&rig.hidden).clear();
+    rig.mark("jobs/one.json");
+    assert_eq!(rig.ids(AT + 2), ["agy:a", "agy:b"]);
+    rig.mark("jobs/one.json");
+    rig.every.agents(AT + 3);
+    assert_eq!(rig.reads(), (3, 3), "the same hidden list reads no tool");
+}
+
+#[test]
+fn two_askers_share_one_read_and_the_list_is_not_locked_while_it_runs() {
+    let rig = Rig::watched();
+    let (started, reading) = mpsc::channel();
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    *lock(&rig.first.during) = Some(Box::new(move || {
+        let _ = started.send(());
+        let _ = lock(&held).recv_timeout(WAIT);
+    }));
+    let ask = |every: Arc<EverySession>| {
+        let (answer, answered) = mpsc::channel();
+        std::thread::spawn(move || answer.send(every.agents(AT).len()));
+        answered
+    };
+    let one = ask(rig.every.clone());
+    reading.recv_timeout(WAIT).expect("a read");
+    let two = ask(rig.every.clone());
+    let (answer, answered) = mpsc::channel();
+    let every = rig.every.clone();
+    std::thread::spawn(move || answer.send(every.agents_now(ANTIGRAVITY, AT).len()));
+    assert_eq!(answered.recv_timeout(WAIT), Ok(1), "another tool is read");
+    std::thread::sleep(Duration::from_millis(100));
+    release.send(()).unwrap();
+    assert_eq!(one.recv_timeout(WAIT), Ok(2));
+    assert_eq!(two.recv_timeout(WAIT), Ok(2));
+    assert_eq!(rig.reads(), (1, 1));
+}
+
+#[test]
+fn only_what_the_app_shows_differently_counts_as_a_change() {
+    let base = vec![working("agy:a"), done("agy:b")];
+    assert!(same(&base, &[done("agy:b"), working("agy:a")]), "order");
+    let mut wrote = base.clone();
+    wrote[0].since_ms += SINCE_SLACK_MS - 1;
+    assert!(same(&base, &wrote));
+    wrote[0].since_ms += 1;
+    assert!(!same(&base, &wrote));
+    let mut touched = base.clone();
+    touched[1].since_ms += 1;
+    assert!(!same(&base, &touched), "a row that isn't working");
+    let mut renamed = base.clone();
+    renamed[0].name = "Other".to_owned();
+    assert!(!same(&base, &renamed));
+    let mut finished = base.clone();
+    finished[0].group = AgentGroup::Completed;
+    assert!(!same(&base, &finished));
+    assert!(!same(&base, &base[..1]));
+}
+
+#[path = "tests_keeper.rs"]
+mod keeper_thread;

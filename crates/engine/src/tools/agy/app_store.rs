@@ -98,8 +98,32 @@ pub fn all_rows_cached(
     now_secs: f64,
     reuse: Duration,
 ) -> Vec<Row> {
-    let mut rows = summaries::rows_cached(cli_root, copy_dir, now_secs, reuse);
-    for row in rows_cached(cli_root, copy_dir, now_secs, reuse) {
+    merged(
+        summaries::rows_cached(cli_root, copy_dir, now_secs, reuse),
+        rows_cached(cli_root, copy_dir, now_secs, reuse),
+    )
+}
+
+pub fn all_rows_checked(
+    cli_root: &Path,
+    copy_dir: &Path,
+    now_secs: f64,
+    reuse: Duration,
+) -> Option<Vec<Row>> {
+    let cli = summaries::rows_checked(cli_root, copy_dir, now_secs, reuse)?;
+    let root = root_beside(cli_root);
+    let app = if root.join(DB_NAME).is_file() {
+        summaries::with_copy(&root, &copy_dir_in(copy_dir), reuse, |copy| {
+            read_copy(copy, now_secs).ok()
+        })??
+    } else {
+        Vec::new()
+    };
+    Some(merged(cli, app))
+}
+
+fn merged(mut rows: Vec<Row>, more: Vec<Row>) -> Vec<Row> {
+    for row in more {
         if !rows.iter().any(|r| r.id == row.id) {
             rows.push(row);
         }

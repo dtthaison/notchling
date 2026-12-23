@@ -368,3 +368,49 @@ fn a_daemon_started_through_the_library_records_a_stalled_jobs_mistake() {
     assert_eq!(row.hits[0].source, Source::Delegate);
     assert_eq!(row.hits[0].example.file.as_deref(), Some(folder.as_str()));
 }
+
+#[test]
+fn the_other_tools_list_comes_as_an_event_and_a_later_client_lists_it() {
+    const DAY: &str = "sessions/2026/11/08";
+    const ID: &str = "019aaaaa-0000-7000-8000-00000000000e";
+    let daemon = Running::start_prepared("others", DaemonOptions::default(), false, &|layout| {
+        std::fs::create_dir_all(layout.codex_dir().join(DAY)).unwrap();
+    });
+    assert!(daemon.answers_within(Duration::from_secs(10)));
+    let mut client = daemon.client();
+    client.subscribe(&["sessions"]).unwrap();
+    let meta = json!({"type": "session_meta", "payload": {"id": ID, "cwd": "/work/app"}});
+    let rollout = daemon
+        .layout
+        .codex_dir()
+        .join(DAY)
+        .join(format!("rollout-2026-11-08T08-00-00-{ID}.jsonl"));
+    std::fs::write(rollout, format!("{meta}\n")).unwrap();
+
+    let codex = |rows: &Value| -> Vec<String> {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["tool"] == "codex")
+            .map(|row| row["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let wanted = vec![format!("codex:{ID}")];
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "no sessions.others with the new session");
+        let Some(event) = client.next_event(left).unwrap() else {
+            continue;
+        };
+        if event.event == "sessions.others" && codex(&event.data["rows"]) == wanted {
+            break;
+        }
+    }
+    let mut late = daemon.client();
+    late.subscribe(&["sessions"]).unwrap();
+    let all = late
+        .call(ops::SESSIONS_LIST, json!({"tools": "all"}))
+        .unwrap();
+    assert_eq!(codex(&all), wanted);
+}

@@ -905,10 +905,15 @@ impl Wired {
         self.consent.start();
         self.embed.get().inspect(|embed| embed.start());
         self.bots.get().inspect(|bots| bots.spawn_loop());
+        self.every.keep(
+            self.acting.room.clone(),
+            Arc::new(crate::acting_ops::now_ms),
+        );
     }
 
     pub fn close(&self) {
         self.turns.stopping(wall_ms());
+        self.every.close();
         if let Some(names) = self.names.get() {
             names.close();
         }
