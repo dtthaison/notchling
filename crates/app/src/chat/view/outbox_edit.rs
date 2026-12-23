@@ -281,7 +281,8 @@ impl ChatView {
         let holding = self
             .selected_session()
             .and_then(|session| self.source.outbox_holding_until(&session.agent));
-        let second = holding.map(|_| super::now_ms().div_euclid(1000));
+        let ticks = holding.is_some() || self.running_command().is_some();
+        let second = ticks.then(|| super::now_ms().div_euclid(1000));
         if second != self.outbox_second {
             self.outbox_second = second;
             if second.is_some() {

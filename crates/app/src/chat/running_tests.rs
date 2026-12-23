@@ -19,15 +19,37 @@ fn row(id: &str, state: &str, text: &str, attempt_ms: Option<i64>) -> OutboxRow 
     OutboxRow::from_wire(&wire).expect("a row")
 }
 
-fn said_at(seconds: f64) -> Conversation {
+fn item(kind: ItemKind, seconds: f64) -> ChatItem {
+    ChatItem {
+        id: format!("i{seconds}"),
+        kind,
+        date: Some(seconds),
+    }
+}
+
+fn ended() -> ItemKind {
+    ItemKind::TurnEnd {
+        seconds: 3.0,
+        model: None,
+    }
+}
+
+fn after(kinds: Vec<ItemKind>) -> Conversation {
     Conversation {
-        items: vec![ChatItem {
-            id: "i0".into(),
-            kind: ItemKind::user("before"),
-            date: Some(seconds),
-        }],
+        items: kinds.into_iter().map(|kind| item(kind, 900.0)).collect(),
         ..Conversation::default()
     }
+}
+
+fn ended_at(seconds: f64) -> Conversation {
+    Conversation {
+        items: vec![item(ended(), seconds)],
+        ..Conversation::default()
+    }
+}
+
+fn seen(rows: &[OutboxRow], conversation: &Conversation) -> Option<String> {
+    command(rows, conversation, false, SENT_MS + 5_000).map(|running| running.row)
 }
 
 fn shown(rows: &[OutboxRow]) -> Vec<Bubble> {
@@ -38,17 +60,17 @@ fn shown(rows: &[OutboxRow]) -> Vec<Bubble> {
 fn a_sent_command_the_transcript_does_not_have_yet_is_running() {
     for state in ["sending", "unsure"] {
         let rows = [row("o1", state, "! sleep 600", Some(SENT_MS))];
-        let running = command(&rows, &said_at(900.0)).expect(state);
+        let running = command(&rows, &ended_at(900.0), false, SENT_MS + 5_000).expect(state);
         assert_eq!(running.command, "sleep 600");
         assert_eq!(running.since_ms, SENT_MS);
-        assert!(command(&rows, &Conversation::default()).is_some());
+        assert!(seen(&rows, &Conversation::default()).is_some());
     }
 }
 
 #[test]
 fn a_command_is_not_running_once_the_transcript_went_on() {
     let rows = [row("o1", "unsure", "!sleep 600", Some(SENT_MS))];
-    assert_eq!(command(&rows, &said_at(1_001.0)), None);
+    assert_eq!(seen(&rows, &ended_at(1_001.0)), None);
 }
 
 #[test]
@@ -58,7 +80,7 @@ fn a_plain_message_and_a_command_that_still_waits_are_not_running() {
         row("o2", "queued", "!ls", None),
         row("o3", "waiting", "!ls", Some(SENT_MS)),
     ];
-    assert_eq!(command(&rows, &said_at(900.0)), None);
+    assert_eq!(seen(&rows, &ended_at(900.0)), None);
 }
 
 #[test]
@@ -69,7 +91,7 @@ fn the_running_command_offers_only_a_stop_and_the_rest_wait_for_it() {
         row("o3", "queued", "and then push", None),
         row("o4", "box", "half typed", None),
     ];
-    let running = command(&rows, &said_at(900.0));
+    let running = command(&rows, &ended_at(900.0), false, SENT_MS + 5_000);
     let mut bubbles = shown(&rows);
     let boxed = bubbles[3].clone();
     explain(&mut bubbles, running.as_ref());
@@ -89,4 +111,59 @@ fn nothing_changes_while_no_command_runs() {
     let before = bubbles.clone();
     explain(&mut bubbles, None);
     assert_eq!(bubbles, before);
+}
+
+#[test]
+fn a_command_typed_during_a_turn_is_not_running_yet() {
+    let rows = [row("o1", "sending", "!ls", Some(SENT_MS))];
+    let said = || ItemKind::Assistant {
+        text: "Looking".into(),
+    };
+    for open in [
+        vec![ItemKind::user("fix it")],
+        vec![ItemKind::user("fix it"), said()],
+        vec![ItemKind::Tools(Vec::new())],
+    ] {
+        assert_eq!(seen(&rows, &after(open)), None);
+    }
+    let away = ItemKind::notice("You were away", "clock");
+    let stopped = ItemKind::notice("Interrupted", "stop.circle");
+    let output = ItemKind::CommandOutput { text: "ok".into() };
+    for over in [
+        vec![said(), ended(), away],
+        vec![ItemKind::user("fix it"), stopped],
+        vec![ItemKind::user("! ls"), output],
+        vec![ItemKind::user("! true")],
+    ] {
+        assert!(seen(&rows, &after(over)).is_some());
+    }
+}
+
+#[test]
+fn the_first_command_runs_and_the_one_typed_after_it_waits() {
+    let rows = [
+        row("o1", "unsure", "!sleep 600", Some(SENT_MS)),
+        row("o2", "sending", "!cargo test", Some(SENT_MS + 3_000)),
+    ];
+    assert_eq!(seen(&rows, &ended_at(900.0)).as_deref(), Some("o1"));
+}
+
+#[test]
+fn a_command_that_was_lost_gives_way_to_the_next_one() {
+    let rows = [
+        row("o1", "unsure", "!sleep 600", Some(SENT_MS)),
+        row("o2", "sending", "!cargo test", Some(SENT_MS + 300_000)),
+    ];
+    let now = SENT_MS + 301_000;
+    let running = command(&rows, &ended_at(900.0), false, now);
+    assert_eq!(running.map(|r| r.row).as_deref(), Some("o2"));
+}
+
+#[test]
+fn beside_background_work_a_command_runs_no_longer_than_claude_code_lets_it() {
+    let rows = [row("o1", "unsure", "!sleep 600", Some(SENT_MS))];
+    let at = |ms: i64, at_prompt| command(&rows, &ended_at(900.0), at_prompt, SENT_MS + ms);
+    assert!(at(119_000, true).is_some());
+    assert_eq!(at(131_000, true), None);
+    assert!(at(131_000, false).is_some());
 }

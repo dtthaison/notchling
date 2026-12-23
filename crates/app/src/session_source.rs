@@ -501,7 +501,8 @@ impl SessionSource {
 
     pub fn running_command(&self, agent: &Agent, conversation: &Conversation) -> Option<Running> {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        running::command(state.outbox.rows_for(agent), conversation)
+        let rows = state.outbox.rows_for(agent);
+        running::command(rows, conversation, agent.at_prompt, now_ms())
     }
 
     pub fn ask_rows(&self, agent: &Agent) -> Vec<asks::AskRow> {
