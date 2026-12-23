@@ -151,6 +151,25 @@ fn the_first_command_runs_and_the_one_typed_after_it_waits() {
 }
 
 #[test]
+fn a_command_the_session_holds_is_running_once_the_turn_is_over() {
+    let rows = [
+        row("o1", "in_queue", "!sleep 600", Some(SENT_MS)),
+        row("o2", "queued", "and then push", None),
+    ];
+    let running = command(&rows, &ended_at(900.0), true, SENT_MS + 125_000).expect("it runs");
+    assert_eq!((running.row.as_str(), running.since_ms), ("o1", SENT_MS));
+    let mut bubbles = shown(&rows);
+    explain(&mut bubbles, Some(&running));
+    assert_eq!(bubbles[0].buttons, vec![Button::StopCommand]);
+    assert_eq!(bubbles[1].status, Status::Busy(Busy::Command));
+
+    let open = after(vec![ItemKind::user("fix it")]);
+    assert_eq!(seen(&rows, &open), None, "it waits for the turn to end");
+    let words = [row("o1", "in_queue", "run the suite", Some(SENT_MS))];
+    assert_eq!(seen(&words, &ended_at(900.0)), None);
+}
+
+#[test]
 fn a_command_that_was_lost_gives_way_to_the_next_one() {
     let rows = [
         row("o1", "unsure", "!sleep 600", Some(SENT_MS)),

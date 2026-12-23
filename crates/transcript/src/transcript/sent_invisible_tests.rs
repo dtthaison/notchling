@@ -200,9 +200,12 @@ fn a_picture_message_still_needs_its_image_blocks() {
 fn a_waiting_entry_is_listed_for_its_message_through_zero_width_spaces() {
     let sent = words().join(&ZWSP.to_string());
     let (_dir, path) = write(&[enqueue(&words().concat(), 45)]);
-    assert_eq!(queue_lists(&path, &plain(&sent)), Some(true));
     assert_eq!(
-        queue_lists(&path, &plain("carry the blue lamp")),
+        queue_lists(&path, &plain(&sent)).map(|l| l.waits),
+        Some(true)
+    );
+    assert_eq!(
+        queue_lists(&path, &plain("carry the blue lamp")).map(|l| l.waits),
         Some(false)
     );
 }

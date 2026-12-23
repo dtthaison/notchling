@@ -97,7 +97,7 @@ fn the_streak_survives_a_restart() {
 fn a_late_proof_or_a_removal_of_the_unsure_row_ends_the_streak_too() {
     let store = OutboxStore::in_memory_for_tests();
     let one = make_unsure(&store, "s", "one", 1_000);
-    assert_eq!(store.delete_unsure(&one.id, 1_000), Ok(true));
+    assert_eq!(store.delete_unmoved(&one), Ok(true));
     let two = make_unsure(&store, "s", "two", 2_000);
     assert!(two.aside_at_ms.is_some());
     store.remove(&two.id).unwrap();
@@ -146,7 +146,7 @@ fn a_late_proof_of_an_unsure_row_ends_the_streak_for_the_others() {
     let one = make_unsure(&store, "s", "one", 1_000);
     let two = make_unsure(&store, "s", "two", 2_000);
     assert_eq!(two.aside_at_ms, None);
-    assert_eq!(store.delete_unsure(&one.id, 1_000), Ok(true));
+    assert_eq!(store.delete_unmoved(&one), Ok(true));
     store
         .requeue(&two.id, &[State::Unsure], false, 3_000)
         .unwrap();

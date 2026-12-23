@@ -2,7 +2,6 @@ use crate::acting::ACTING_OFF;
 use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps, NoLog};
 use crate::catalog_ops::CatalogService;
 use crate::outbox_ops::{SendArgs, NO_SESSION};
-use notchling_engine::catalog::Tool;
 use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::control::session::home_of;
 use notchling_engine::control::slash::{route, Route};
@@ -689,7 +688,7 @@ fn flags_arg(args: &Value, catalog: &CatalogService) -> Result<Vec<String>, ApiE
         [flag, model, rest @ ..] if flag == "--model" => (Some(model), rest),
         rest => (None, rest),
     };
-    let model_ok = model.is_none_or(|m| catalog.is_allowed(Tool::Claude, m));
+    let model_ok = model.is_none_or(|m| catalog.starts(m));
     let rest_ok =
         matches!(rest, [] | [_]) && rest.iter().all(|f| CHROME_FLAGS.contains(&f.as_str()));
     if model_ok && rest_ok {
@@ -697,7 +696,7 @@ fn flags_arg(args: &Value, catalog: &CatalogService) -> Result<Vec<String>, ApiE
     }
     Err(bad(format!(
         "flags may only be --model with one of {}, then --chrome or --no-chrome",
-        catalog.allowed(Tool::Claude).join(", ")
+        catalog.start_names().join(", ")
     )))
 }
 

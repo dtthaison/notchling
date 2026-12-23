@@ -79,6 +79,17 @@ fn the_acting_ops_check_models_against_the_daemons_own_catalog() {
 }
 
 #[test]
+fn a_start_an_agent_asks_for_checks_its_model_against_the_daemons_own_catalog() {
+    use crate::session_directory::Directory as _;
+    let (_root, layout, w) = wired("start-model");
+    let sessions = Arc::new(Mutex::new(json!([])));
+    let reads = crate::daemon_wiring_setup::reads(&w, &layout, &sessions);
+    let directory = crate::daemon_wiring_setup::directory(&w, &layout, &sessions, reads);
+    assert!(directory.offered_instead("nobodys-model").is_some());
+    assert_eq!(directory.offered_instead("sonnet"), None);
+}
+
+#[test]
 fn with_accounts_on_a_round_runs_over_the_fixture_stores_and_reaches_no_login() {
     let (_root, _layout, w) = wired("on");
     assert_eq!(w.accounts_switch().name(), ACCOUNTS);

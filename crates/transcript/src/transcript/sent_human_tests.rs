@@ -125,8 +125,14 @@ fn a_command_line_is_still_taken_through_its_command_name() {
 fn a_waiting_tagged_entry_is_listed_for_its_own_message() {
     let lines = [lead(), enqueue(MARKUP, 20)];
     let (_dir, path) = write(&lines);
-    assert_eq!(queue_lists(&path, &message(MARKUP)), Some(true));
-    assert_eq!(queue_lists(&path, &message("another")), Some(false));
+    assert_eq!(
+        queue_lists(&path, &message(MARKUP)).map(|l| l.waits),
+        Some(true)
+    );
+    assert_eq!(
+        queue_lists(&path, &message("another")).map(|l| l.waits),
+        Some(false)
+    );
     let state = crate::transcript::queue_state::queue_state(&path).unwrap();
     assert_eq!(
         state.waiting,
@@ -139,7 +145,10 @@ fn a_waiting_tagged_entry_is_listed_for_its_own_message() {
 fn a_waiting_entry_leaves_the_list_on_a_human_tagged_take() {
     let lines = [lead(), enqueue(MARKUP, 20), attachment(MARKUP, "human", 21)];
     let (_dir, path) = write(&lines);
-    assert_eq!(queue_lists(&path, &message(MARKUP)), Some(false));
+    assert_eq!(
+        queue_lists(&path, &message(MARKUP)).map(|l| l.waits),
+        Some(false)
+    );
 }
 
 #[test]
