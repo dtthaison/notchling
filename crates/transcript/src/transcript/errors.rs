@@ -60,34 +60,53 @@ pub fn limit_hit_in_file(path: &str) -> Option<LimitHit> {
     None
 }
 
-pub fn network_cut_in_file(path: &str) -> Option<(String, Option<i64>)> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkCut {
+    pub id: String,
+    pub at_ms: Option<i64>,
+    pub worked: bool,
+}
+
+fn is_api_error(obj: &Value) -> bool {
+    obj.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true)
+}
+
+fn cut_by_sleep(line: &str, obj: &Value) -> bool {
+    is_api_error(obj)
+        && (str_of(obj, "streamCutCause") == Some("stream_suspended")
+            || str_of(obj, "apiError") == Some(SLEPT_KIND)
+            || line.contains("went to sleep mid-response"))
+}
+
+pub fn network_cut_in_file(path: &str) -> Option<NetworkCut> {
     let lines = read_lines(path, 200_000).ok()?;
-    let last = lines.iter().rev().find_map(|l| user_or_assistant(l))?;
-    let errored = last.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true);
+    let mut said = lines
+        .iter()
+        .rev()
+        .filter_map(|line| Some((line, user_or_assistant(line)?)));
+    let (line, last) = said.next()?;
     let network = str_of(&last, "apiError").is_some_and(|kind| NETWORK_KINDS.contains(&kind));
-    if !errored || !network {
+    if !network || !is_api_error(&last) || cut_by_sleep(line, &last) {
         return None;
     }
-    let at = date_field(&last).map(|at| (at * 1000.0) as i64);
-    Some((str_of(&last, "uuid")?.to_string(), at))
+    let before = said.find(|(_, obj)| str_of(obj, "type") == Some("assistant"));
+    Some(NetworkCut {
+        id: str_of(&last, "uuid")?.to_string(),
+        at_ms: date_field(&last).map(|at| (at * 1000.0) as i64),
+        worked: before.is_none_or(|(_, obj)| !is_api_error(&obj)),
+    })
 }
 
 pub fn sleep_cut_in_file(path: &str) -> Option<String> {
     let lines = read_lines(path, 200_000).ok()?;
-    for line in lines.iter().rev() {
-        let Some(obj) = user_or_assistant(line) else {
-            continue;
-        };
-        let errored = obj.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true);
-        let cut = str_of(&obj, "streamCutCause") == Some("stream_suspended")
-            || str_of(&obj, "apiError") == Some(SLEPT_KIND)
-            || line.contains("went to sleep mid-response");
-        if !(errored && cut) {
-            return None;
-        }
-        return str_of(&obj, "uuid").map(String::from);
+    let (line, last) = lines
+        .iter()
+        .rev()
+        .find_map(|line| Some((line, user_or_assistant(line)?)))?;
+    if !cut_by_sleep(line, &last) {
+        return None;
     }
-    None
+    str_of(&last, "uuid").map(String::from)
 }
 
 pub fn tool_finished(tool: &str, input: &Value, path: &str) -> bool {

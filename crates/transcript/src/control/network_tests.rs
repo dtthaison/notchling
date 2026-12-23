@@ -13,6 +13,7 @@ fn cut(id: &str, at_ms: i64) -> Option<Cut> {
     Some(Cut {
         id: id.into(),
         at_ms,
+        worked: true,
     })
 }
 
@@ -82,6 +83,25 @@ fn ten_minutes_of_work_in_between_start_the_waits_over() {
 }
 
 #[test]
+fn a_turn_that_times_out_again_and_again_is_not_told_to_go_on_for_ever() {
+    let mut r = NetworkResumer::default();
+    let agents = [job("a", AgentGroup::Completed)];
+    let (mut now, mut told) = (0, 0);
+    for n in 0..40 {
+        let at = now;
+        let mut lost = |_: &Agent| {
+            cut(&format!("c{n}"), at).map(|cut| Cut {
+                worked: false,
+                ..cut
+            })
+        };
+        told += r.check(&agents, at + WAITS_MS[6], true, &mut lost).len();
+        now = at + WAITS_MS[6] + WORKED_MS + 60_000;
+    }
+    assert_eq!(told, WAITS_MS.len());
+}
+
+#[test]
 fn a_job_that_could_not_be_told_is_tried_again_later() {
     let mut r = NetworkResumer::default();
     let agents = [job("a", AgentGroup::Completed)];
@@ -144,6 +164,10 @@ fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
     let tmp = TempDir::new("network-cut");
     let slept = LOST.replace("connection_failed", "computer_slept");
     let idle = LOST.replace("connection_failed", "stream_idle_timeout");
+    let suspended = LOST.replace(
+        r#""error":"server_error""#,
+        r#""streamCutCause":"stream_suspended""#,
+    );
     let limit = LOST.replace("connection_failed", "rate_limited");
     let now = i64::try_from(UNIX_EPOCH.elapsed().unwrap().as_millis()).unwrap();
     let mut reader = CutReader::default();
@@ -152,6 +176,7 @@ fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
         ("idle", format!("{FINE}\n{idle}\n"), true),
         ("later", format!("{LOST}\n{FINE}\n"), false),
         ("slept", format!("{FINE}\n{slept}\n"), false),
+        ("suspended", format!("{FINE}\n{suspended}\n"), false),
         ("limit", format!("{FINE}\n{limit}\n"), false),
     ] {
         let file = tmp.write(&format!("{name}.jsonl"), &text);
@@ -162,12 +187,39 @@ fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
         if let Some(got) = got {
             assert_eq!(got.id, "u-lost");
             assert_eq!(got.at_ms, 1_797_998_400_000);
+            assert!(got.worked);
         }
         assert_eq!(
             reader.cut_of(&a, now + WINDOW_MS + 60_000),
             None,
             "{name} is old"
         );
+    }
+}
+
+#[test]
+fn a_cut_right_after_another_one_did_no_work() {
+    let tmp = TempDir::new("network-again");
+    let now = i64::try_from(UNIX_EPOCH.elapsed().unwrap().as_millis()).unwrap();
+    let asked = r#"{"type":"user","uuid":"u-2","message":{"content":"Continue"}}"#;
+    let again = LOST.replace("u-lost", "u-again");
+    for (name, text, worked) in [
+        (
+            "again",
+            format!("{FINE}\n{LOST}\n{asked}\n{again}\n"),
+            false,
+        ),
+        (
+            "worked",
+            format!("{LOST}\n{asked}\n{FINE}\n{again}\n"),
+            true,
+        ),
+    ] {
+        let file = tmp.write(&format!("{name}.jsonl"), &text);
+        let mut a = job("a", AgentGroup::Completed);
+        a.transcript_path = Some(file.to_string_lossy().into_owned());
+        let got = CutReader::default().cut_of(&a, now).unwrap();
+        assert_eq!((got.id.as_str(), got.worked), ("u-again", worked), "{name}");
     }
 }
 

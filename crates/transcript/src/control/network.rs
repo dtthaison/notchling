@@ -24,6 +24,7 @@ pub fn enabled(settings: &Settings) -> bool {
 pub struct Cut {
     pub id: String,
     pub at_ms: i64,
+    pub worked: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,9 +63,10 @@ impl CutReader {
         if let Some(seen) = known.filter(|s| s.stamp == stamp && s.file == file) {
             return seen.cut.clone();
         }
-        let cut = crate::transcript::errors::network_cut_in_file(&file).map(|(id, at)| Cut {
-            id,
-            at_ms: at.unwrap_or(stamp.modified_ms),
+        let cut = crate::transcript::errors::network_cut_in_file(&file).map(|cut| Cut {
+            id: cut.id,
+            at_ms: cut.at_ms.unwrap_or(stamp.modified_ms),
+            worked: cut.worked,
         });
         let seen = Seen {
             file,
@@ -129,7 +131,7 @@ impl NetworkResumer {
                 continue;
             }
             let times = last
-                .filter(|told| cut.at_ms - told.at_ms < WORKED_MS)
+                .filter(|told| !cut.worked || cut.at_ms - told.at_ms < WORKED_MS)
                 .map_or(0, |told| told.times);
             let Some(wait) = WAITS_MS.get(times) else {
                 continue;

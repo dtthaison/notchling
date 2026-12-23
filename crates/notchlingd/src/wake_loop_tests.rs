@@ -493,6 +493,7 @@ fn a_job_the_network_cut_off_goes_on_when_it_is_back_and_the_setting_is_on() {
                 Some(notchling_engine::control::network::Cut {
                     id: "lost".into(),
                     at_ms: 0,
+                    worked: true,
                 })
             }),
         });
