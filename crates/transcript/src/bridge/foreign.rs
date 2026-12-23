@@ -7,6 +7,7 @@ use std::collections::HashMap;
 pub const MAX_AGE_MS: f64 = 7.0 * 86_400_000.0;
 pub const PER_TOOL: usize = 30;
 pub const PROMPT_PREFIX: &str = "agy-perm:";
+pub const AGENT_PROMPT_PREFIX: &str = "notchling-perm:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tool {
@@ -117,10 +118,7 @@ pub fn session(row: &ForeignRow, working: bool, pending: Option<PendingPrompt>) 
     } else {
         SessionState::Done
     };
-    let control = match tool {
-        Tool::Notchling => Control::ViewOnly,
-        Tool::Codex | Tool::Agy => Control::Job(row.id.clone()),
-    };
+    let control = Control::Job(row.id.clone());
     let mut session = Session::new(&row.id, &row.name, &row.cwd, control, state);
     session.project = row.project.clone();
     session.status_updated_ms = row.since_ms;
@@ -313,8 +311,12 @@ pub fn prompt(permission: &AcpPermission, row_id: &str, created_ms: f64) -> Pend
         .lines()
         .find(|l| !l.is_empty())
         .unwrap_or(&call.title);
+    let prefix = parse(row_id).map_or_else(
+        || PROMPT_PREFIX.to_string(),
+        |(tool, _)| format!("{}-perm:", tool.name()),
+    );
     PendingPrompt {
-        id: format!("{PROMPT_PREFIX}{row_id}:{}", permission.rpc_id),
+        id: format!("{prefix}{row_id}:{}", permission.rpc_id),
         session_id: row_id.to_string(),
         kind: PromptKind::Permission,
         tool_name: call.name.clone(),
@@ -327,7 +329,9 @@ pub fn prompt(permission: &AcpPermission, row_id: &str, created_ms: f64) -> Pend
 }
 
 pub fn parse_prompt(id: &str) -> Option<(String, String)> {
-    let rest = id.strip_prefix(PROMPT_PREFIX)?;
+    let rest = id
+        .strip_prefix(PROMPT_PREFIX)
+        .or_else(|| id.strip_prefix(AGENT_PROMPT_PREFIX))?;
     let mut pieces = rest.splitn(3, ':');
     let (tool, row, rpc) = (pieces.next()?, pieces.next()?, pieces.next()?);
     (!rpc.is_empty()).then(|| (format!("{tool}:{row}"), rpc.to_string()))

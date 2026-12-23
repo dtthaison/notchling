@@ -122,6 +122,10 @@ pub trait Channel: Sync {
     fn gap_notes(&self) -> &'static [(Ability, &'static str)] {
         &[]
     }
+
+    fn attaches_paragraph(&self) -> bool {
+        false
+    }
 }
 
 pub trait Opener {

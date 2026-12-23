@@ -1,6 +1,7 @@
 use crate::acting_events::who;
 use crate::acting_ops::{answer_of, bad, now_ms, text_arg, ActingOps};
 use crate::agent_runner::AgentHosts;
+use notchling_engine::bridge::foreign::{AcpPermission, AGENT_PROMPT_PREFIX};
 use notchling_engine::tools::acp::Permission;
 use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
 use notchling_engine::tools::notchling_agent::RunError;
@@ -11,7 +12,7 @@ use notchling_local_api::{ApiError, Caller, ErrorCode};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub const PROMPT_PREFIX: &str = "notchling-perm:";
+pub const PROMPT_PREFIX: &str = AGENT_PROMPT_PREFIX;
 pub const ALREADY: &str = "Already answered";
 const REASON_CHARS: usize = 500;
 
@@ -230,6 +231,19 @@ pub(crate) fn pick(
 }
 
 impl ActingOps {
+    pub fn agent_waiting(&self, row: &str) -> Option<AcpPermission> {
+        if !crate::outbox_ops::is_hosted_row(row) {
+            return None;
+        }
+        let hosts = self.hosts().ok()?;
+        let waiting = hosts.runner.permission(crate::agent_runner::bare(row))?;
+        Some(AcpPermission {
+            rpc_id: waiting.rpc_text(),
+            call: waiting.call,
+            options: waiting.options,
+        })
+    }
+
     pub(crate) fn agent_permission(
         &self,
         caller: &Caller,

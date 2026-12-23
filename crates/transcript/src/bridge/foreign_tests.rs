@@ -60,10 +60,10 @@ fn parse_row_ids() {
 }
 
 #[test]
-fn a_notchling_agent_row_is_view_only() {
+fn a_notchling_agent_row_is_a_job_under_its_own_entrypoint() {
     let done = session(&row("notchling:abc", SINCE), false, None).expect("notchling");
     assert_eq!(done.tool, "notchling");
-    assert_eq!(done.control, Control::ViewOnly);
+    assert_eq!(done.control, Control::Job("notchling:abc".into()));
     assert_eq!(done.state, SessionState::Done);
     assert_eq!(done.entrypoint, "notchling");
     let mut waiting_row = row("notchling:abc", SINCE);
@@ -95,8 +95,8 @@ fn session_mapping() {
 }
 
 #[test]
-fn the_phone_can_message_codex_and_antigravity_rows() {
-    for id in ["codex:abc", "agy:9"] {
+fn the_phone_can_message_every_tool_row() {
+    for id in ["codex:abc", "agy:9", "notchling:abc"] {
         let mapped = session(&row(id, SINCE), false, None).expect(id);
         assert_eq!(mapped.control, Control::Job(id.into()));
         assert_eq!(
@@ -105,11 +105,6 @@ fn the_phone_can_message_codex_and_antigravity_rows() {
             "{id}"
         );
     }
-    let agent = session(&row("notchling:abc", SINCE), false, None).expect("notchling");
-    assert_eq!(
-        agent.to_wire().control,
-        notchling_protocol::generated::SessionControl::ViewOnly
-    );
 }
 
 fn options(list: &[(&str, &str)]) -> Vec<PermissionOption> {

@@ -13,7 +13,7 @@ use notchling_bridge::inbox::InboxOutcome;
 use notchling_bridge::live::{Acting, ForeignLive, Sources};
 use notchling_bridge::relay::Relay;
 use notchling_cluster::Qualified;
-use notchling_engine::bridge::foreign::ForeignRow;
+use notchling_engine::bridge::foreign::{self, ForeignRow};
 use notchling_engine::bridge::model::{
     ClusterMachine, Control, ModelChoice, PendingPrompt, PromptKind, PromptQuestion,
     PromptResponse, Session, TakeoverOutcome,
@@ -141,7 +141,13 @@ impl Sources for DaemonSources {
     }
 
     fn foreign_live(&self, rows: &[ForeignRow]) -> ForeignLive {
-        self.every.live(rows, self.now_ms() as i64)
+        let mut live = self.every.live(rows, self.now_ms() as i64);
+        for row in rows {
+            if let Some(waiting) = self.acting.agent_waiting(&row.id) {
+                live.permissions.insert(row.id.clone(), waiting);
+            }
+        }
+        live
     }
 
     fn projects_dir(&self) -> Option<PathBuf> {
@@ -298,7 +304,7 @@ impl DaemonActing {
         let Control::Job(job) = &session.control else {
             return Err(BridgeFailure::view_only("This session is view only."));
         };
-        if job.starts_with("codex:") || job.starts_with("agy:") {
+        if foreign::parse(job).is_some() {
             return Ok(job.clone());
         }
         agents_of(&lock(&self.sessions))

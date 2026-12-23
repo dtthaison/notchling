@@ -35,6 +35,7 @@ impl NotchlingProvider {
         Capability::CatalogModels,
         Capability::SearchText,
         Capability::DelegateTarget,
+        Capability::PhoneReply,
     ];
 }
 

@@ -32,7 +32,6 @@
   "codex version.update",
   "notchling command.slash",
   "notchling conversation.visualize",
-  "notchling phone.reply",
   "notchling session.history",
   "notchling session.new.app",
   "notchling turn.suggested_reply"
