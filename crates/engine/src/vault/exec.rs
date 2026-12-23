@@ -13,6 +13,7 @@ pub const RUN_LIMIT: Duration = Duration::from_secs(30 * 60);
 pub const STOPPED_RUN: i32 = 125;
 const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 const TICK: Duration = Duration::from_millis(50);
+const GRACE: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Run {
@@ -147,6 +148,13 @@ pub fn run(
         let exit = loop {
             let revoked = !still();
             if revoked || started.elapsed() >= limit {
+                ask_group(pid);
+                let by = Instant::now() + GRACE;
+                while Instant::now() < by
+                    && (matches!(child.try_wait(), Ok(None)) || group_left(pid))
+                {
+                    std::thread::sleep(TICK);
+                }
                 end_group(pid);
                 let _ = child.kill();
                 let _ = child.wait();
@@ -185,15 +193,35 @@ fn own_group(command: &mut std::process::Command) {
 fn own_group(_: &mut std::process::Command) {}
 
 #[cfg(unix)]
-fn end_group(pid: u32) {
-    if let Ok(pid) = libc::pid_t::try_from(pid) {
-        if pid > 0 {
-            unsafe {
-                libc::kill(-pid, libc::SIGKILL);
-            }
-        }
+fn signal_group(pid: u32, signal: libc::c_int) -> bool {
+    match libc::pid_t::try_from(pid) {
+        Ok(pid) if pid > 0 => unsafe { libc::kill(-pid, signal) == 0 },
+        _ => false,
     }
 }
+
+#[cfg(unix)]
+fn group_left(pid: u32) -> bool {
+    signal_group(pid, 0)
+}
+
+#[cfg(not(unix))]
+fn group_left(_: u32) -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn ask_group(pid: u32) {
+    signal_group(pid, libc::SIGTERM);
+}
+
+#[cfg(unix)]
+fn end_group(pid: u32) {
+    signal_group(pid, libc::SIGKILL);
+}
+
+#[cfg(not(unix))]
+fn ask_group(_: u32) {}
 
 #[cfg(not(unix))]
 fn end_group(_: u32) {}

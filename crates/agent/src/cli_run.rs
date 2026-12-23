@@ -11,7 +11,7 @@ use crate::rules::{self, Rules};
 use crate::run::{now_ms, Config, Session, Stop};
 use crate::sandbox::{self, FULL_REQUIRES_SANDBOX, NO_SANDBOX};
 use crate::sandbox_paths::{Sandbox, Settings};
-use crate::secrets::{Env, Masker};
+use crate::secrets::Env;
 use crate::skills;
 use crate::store;
 use crate::tool_profile::ToolProfile;
@@ -158,20 +158,26 @@ const HELD: &str = "That session is running somewhere else, so it can't be used 
 
 type Resumed = (store::Info, Vec<transcript::Record>, Lease);
 
+pub(crate) fn resumed(a: &Args, home: &std::path::Path) -> Result<Option<store::Info>, String> {
+    if let Some(id) = &a.resume {
+        return store::find(home, id).map(Some);
+    }
+    if !a.continue_last {
+        return Ok(None);
+    }
+    let folder = match &a.folder {
+        Some(f) => f.clone(),
+        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
+    store::latest(home, &folder).map(Some)
+}
+
 pub(crate) fn resolve_resume(
     a: &mut Args,
     home: &std::path::Path,
 ) -> Result<Option<Resumed>, (i32, String)> {
     let bad = |m: String| (BAD_REQUEST, m);
-    let found = if let Some(id) = &a.resume {
-        store::find(home, id).map_err(bad)?
-    } else if a.continue_last {
-        let folder = match &a.folder {
-            Some(f) => f.clone(),
-            None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-        };
-        store::latest(home, &folder).map_err(bad)?
-    } else {
+    let Some(found) = resumed(a, home).map_err(bad)? else {
         return Ok(None);
     };
     let again = || store::find(home, &found.id);
@@ -179,6 +185,11 @@ pub(crate) fn resolve_resume(
     let (lease, info) = held.map_err(bad)?;
     let records = transcript::read(&info.path)
         .map_err(|e| bad(format!("The session {} can't be read: {e}", info.id)))?;
+    take_up(a, &info);
+    Ok(Some((info, records, lease)))
+}
+
+pub(crate) fn take_up(a: &mut Args, info: &store::Info) {
     if a.model.is_none() {
         a.model = Some(info.meta.model.clone());
     }
@@ -195,7 +206,6 @@ pub(crate) fn resolve_resume(
     {
         a.endpoint = Some(named.clone());
     }
-    Ok(Some((info, records, lease)))
 }
 
 pub(crate) fn run_prompt(
@@ -307,7 +317,7 @@ pub(crate) fn run_prompt(
             }
         };
     let deadline = Deadline::start(a.prompt.as_ref().map(|_| a.timeout), &deps.cancel);
-    let masker = Masker::of(&provider.endpoint().secrets());
+    let masker = crate::endpoint_open::masker(&provider, deps.vault.as_deref());
     let mut terminal = None;
     let mut prompter: Option<Arc<TerminalPrompter>> = None;
     if a.prompt.is_none() {

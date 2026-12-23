@@ -36,7 +36,9 @@ pub fn run(args: &[String]) -> i32 {
     let cancel = Arc::new(AtomicBool::new(false));
     crate::delegate_cli::stop_on_signals(cancel.clone());
     let socket = layout.as_ref().map(|l| l.socket.clone());
-    let vault: Arc<dyn Vault> = match crate::agent_vault::HeldKey::take(socket.clone()) {
+    let held = crate::agent_vault::HeldKeys::take(socket.clone());
+    let has_key = held.is_some();
+    let vault: Arc<dyn Vault> = match held {
         Some(held) => Arc::new(held),
         None => Arc::new(crate::agent_vault::DaemonVault { socket }),
     };
@@ -54,13 +56,15 @@ pub fn run(args: &[String]) -> i32 {
         )),
         vault: Some(vault),
     };
-    cli::run_with_paths(
-        args,
-        &mut deps,
-        &mut std::io::stdout(),
-        &mut std::io::stderr(),
-        layout
-            .as_ref()
-            .map(|l| (l.data_dir.as_path(), l.socket.as_path())),
-    )
+    let location = layout
+        .as_ref()
+        .map(|l| (l.data_dir.as_path(), l.socket.as_path()));
+    let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+    if !has_key {
+        let ran = crate::agent_with_key::run(args, &deps, location, &mut out, &mut err);
+        if let Some(code) = ran {
+            return code;
+        }
+    }
+    cli::run_with_paths(args, &mut deps, &mut out, &mut err, location)
 }

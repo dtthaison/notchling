@@ -28,6 +28,10 @@ pub trait Vault: Send + Sync {
         None
     }
 
+    fn held(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     fn cards(&self) -> Option<Arc<dyn crate::ask_card::Cards>> {
         None
     }

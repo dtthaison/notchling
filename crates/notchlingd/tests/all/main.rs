@@ -1,5 +1,6 @@
 mod accounts_e2e;
 mod agent_e2e;
+mod agent_key_e2e;
 mod ask_e2e;
 mod bench_search;
 mod bots_personal_e2e;
