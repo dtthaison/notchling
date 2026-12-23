@@ -1,6 +1,7 @@
 use crate::acting::{file_says_on, SETTINGS_NAME};
 use crate::acting_ops::Room;
 pub use crate::daemon_wiring::{Ops, Wired};
+use crate::daemon_wiring_setup::{bridge_listen, BRIDGE_PORTS_ENV};
 pub use crate::late_room::LateRoom;
 use crate::layout::Layout;
 use crate::log_activity::Publish;
@@ -25,6 +26,7 @@ use notchling_events::spec::Outcome;
 use notchling_events::{Count, Emit, Event, Millis};
 use notchling_local_api::descriptors;
 use notchling_local_api::lock::InstanceLock;
+use notchling_local_api::spawn::in_cargo_target;
 use notchling_local_api::tier::installed_app_paths;
 use notchling_local_api::{Allowlist, Handler, Limits, Server, ServerConfig, APP_TIER_PATHS_ENV};
 use notchling_platform::watch::{Batch, WatchConfig, Watcher};
@@ -45,6 +47,23 @@ pub const FIRST_LIST_WAIT: Duration = Duration::from_secs(4);
 
 pub fn replaced_pid(said: Option<std::ffi::OsString>) -> Option<u32> {
     said?.to_str()?.parse().ok().filter(|pid| *pid > 1)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BridgeListen {
+    pub lan: u16,
+    pub tunnel: u16,
+    pub loopback_only: bool,
+}
+
+impl From<(u16, u16)> for BridgeListen {
+    fn from((lan, tunnel): (u16, u16)) -> BridgeListen {
+        BridgeListen {
+            lan,
+            tunnel,
+            loopback_only: false,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -278,10 +297,17 @@ pub fn run(
         }
         None => None,
     };
+    let own_exe = std::env::current_exe().ok();
     let allowlist = Allowlist::for_daemon(
         &installed_app_paths(),
         std::env::var_os(APP_TIER_PATHS_ENV).as_deref(),
-        std::env::current_exe().ok().as_deref(),
+        own_exe.as_deref(),
+    );
+    let listen = bridge_listen(
+        std::env::var_os(BRIDGE_PORTS_ENV).as_deref(),
+        own_exe.as_deref().is_some_and(in_cargo_target),
+        layout.fixture,
+        options.bridge_ports,
     );
     let mut lister = Lister::new(layout.clone());
     let sessions = Arc::new(Mutex::new(Value::Array(Vec::new())));
@@ -296,12 +322,7 @@ pub fn run(
     let began = Instant::now();
     logs.bus
         .push(organizations_event(&migrate_organizations(&layout)));
-    let wired = Wired::build(
-        &layout,
-        sessions.clone(),
-        room.clone(),
-        options.bridge_ports,
-    );
+    let wired = Wired::build(&layout, sessions.clone(), room.clone(), listen);
     wired.set_events(logs.bus.clone(), logs.salt);
     let rescan = Arc::new(AtomicBool::new(false));
     wired.settings.bind_sessions_poke({

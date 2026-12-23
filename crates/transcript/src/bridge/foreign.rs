@@ -162,6 +162,50 @@ pub fn enrich(session: &mut Session, conversation: &Conversation) {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Waiting {
+    pub id: String,
+    pub text: String,
+    pub queued_ms: f64,
+}
+
+pub fn append_waiting(messages: &mut Vec<ChatMessage>, session_id: &str, waiting: &[Waiting]) {
+    let mut landed = vec![false; messages.len()];
+    let mut held = Vec::new();
+    for row in waiting {
+        let found = messages.iter().zip(&mut landed).find(|(m, taken)| {
+            !**taken
+                && m.role == wire::ChatRole::User
+                && m.text == row.text
+                && m.time + CLOCK_SLACK_MS >= row.queued_ms
+        });
+        match found {
+            Some((_, taken)) => *taken = true,
+            None => held.push(queued_message(session_id, row)),
+        }
+    }
+    messages.extend(held);
+}
+
+const CLOCK_SLACK_MS: f64 = 1000.0;
+
+fn queued_message(session_id: &str, waiting: &Waiting) -> ChatMessage {
+    ChatMessage {
+        id: stable_uuid(&format!("{session_id}|outbox|{}", waiting.id)),
+        role: wire::ChatRole::User,
+        text: waiting.text.clone(),
+        time: waiting.queued_ms,
+        tool_summary: None,
+        queued: true,
+        images: Vec::new(),
+        kind: None,
+        steps: None,
+        output: None,
+        pastes: None,
+        media: None,
+    }
+}
+
 pub fn messages(
     conversation: &Conversation,
     session_id: &str,

@@ -147,6 +147,9 @@ impl Sources for DaemonSources {
                 live.permissions.insert(row.id.clone(), waiting);
             }
         }
+        if !rows.is_empty() {
+            live.waiting = waiting_messages(&self.acting);
+        }
         live
     }
 
@@ -271,6 +274,42 @@ pub struct DaemonActing {
     pub ops: Arc<ActingOps>,
     pub sessions: Arc<Mutex<Value>>,
     pub cluster: Arc<PhoneCluster>,
+}
+
+fn waiting_messages(acting: &ActingOps) -> HashMap<String, Vec<foreign::Waiting>> {
+    let mut by_session: HashMap<String, Vec<foreign::Waiting>> = HashMap::new();
+    let listed = acting
+        .outbox()
+        .and_then(|outbox| {
+            outbox
+                .call(&bridge_caller(), ops::OUTBOX_LIST, &json!({}))
+                .ok()
+        })
+        .unwrap_or_default();
+    for row in listed.as_array().into_iter().flatten() {
+        let held = matches!(
+            row["state"].as_str(),
+            Some("queued" | "waiting" | "in_queue")
+        );
+        let (Some(session), Some(id), Some(text)) = (
+            row["session"].as_str(),
+            row["id"].as_str(),
+            row["text"].as_str(),
+        ) else {
+            continue;
+        };
+        if held {
+            by_session
+                .entry(session.to_string())
+                .or_default()
+                .push(foreign::Waiting {
+                    id: id.to_string(),
+                    text: text.to_string(),
+                    queued_ms: row["queuedMs"].as_f64().unwrap_or_default(),
+                });
+        }
+    }
+    by_session
 }
 
 impl DaemonActing {

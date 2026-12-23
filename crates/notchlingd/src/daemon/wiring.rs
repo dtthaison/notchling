@@ -405,7 +405,7 @@ impl Wired {
         layout: &Layout,
         sessions: Arc<Mutex<Value>>,
         room: Arc<dyn Room>,
-        bridge_ports: (u16, u16),
+        bridge_ports: impl Into<crate::daemon::BridgeListen>,
     ) -> Wired {
         Wired::build_with_power(layout, sessions, room, bridge_ports, power_for(layout))
     }
@@ -414,7 +414,7 @@ impl Wired {
         layout: &Layout,
         sessions: Arc<Mutex<Value>>,
         room: Arc<dyn Room>,
-        bridge_ports: (u16, u16),
+        bridge_ports: impl Into<crate::daemon::BridgeListen>,
         power: Box<dyn Power>,
     ) -> Wired {
         let wakes = wakes_for(layout);
@@ -425,7 +425,7 @@ impl Wired {
         layout: &Layout,
         sessions: Arc<Mutex<Value>>,
         room: Arc<dyn Room>,
-        bridge_ports: (u16, u16),
+        bridge_ports: impl Into<crate::daemon::BridgeListen>,
         power: Box<dyn Power>,
         wakes: Box<dyn Wakes>,
     ) -> Wired {
@@ -510,7 +510,7 @@ impl Wired {
         let every = Arc::new(EverySession::new(layout));
         let bridge = Arc::new(
             BridgeOps::new(
-                bridge_setup(layout, bridge_ports),
+                bridge_setup(layout, bridge_ports.into()),
                 sessions.clone(),
                 acting.clone(),
                 room.clone(),
