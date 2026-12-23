@@ -136,3 +136,24 @@ fn a_notification_and_a_stop_land_in_the_same_map() {
     assert_eq!(status(&c, "bg7"), Some("completed"));
     assert_eq!(status(&c, "bg8"), Some("stopped"));
 }
+
+fn typed(text: &str) -> String {
+    let text = serde_json::to_string(text).unwrap();
+    format!(r#"{{"type":"user","message":{{"role":"user","content":{text}}}}}"#) + "\n"
+}
+
+#[test]
+fn a_typed_command_runs_until_its_output_is_there() {
+    let input = typed("<bash-input>sleep 60</bash-input>");
+    assert_eq!(parse(&input).shell_command.as_deref(), Some("sleep 60"));
+    for output in [
+        "<bash-stdout>done</bash-stdout><bash-stderr></bash-stderr>",
+        "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>",
+        "[Request interrupted by user]",
+    ] {
+        let ended = input.clone() + &typed(output);
+        assert_eq!(parse(&ended).shell_command, None, "{output}");
+    }
+    let answered = input + &call("t1", "Bash", r#"{"command":"ls"}"#);
+    assert_eq!(parse(&answered).shell_command, None);
+}

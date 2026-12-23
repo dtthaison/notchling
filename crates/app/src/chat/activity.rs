@@ -62,6 +62,11 @@ fn present(call: &ToolCall) -> String {
 }
 
 pub fn doing(conversation: &Conversation) -> String {
+    if let Some(command) = &conversation.shell_command {
+        let first = command.lines().next().unwrap_or_default().trim_end();
+        let running = t::chat::doing_ran(first);
+        return format!("{}…", running.trim_end_matches('…'));
+    }
     match newest_step(conversation).map(|(_, kind)| kind) {
         Some(ItemKind::Tools(calls)) => match calls.iter().rev().find(|call| !call.finished) {
             Some(call) => format!("{}…", present(call).trim_end_matches('…')),
@@ -138,7 +143,7 @@ pub fn live_group(conversation: &Conversation, working: bool) -> Option<usize> {
 pub const STALL_S: f64 = 45.0;
 
 pub fn stalled(conversation: &Conversation, working: bool, now_s: f64) -> Option<String> {
-    if !working || conversation.turn_tokens > 0 {
+    if !working || conversation.turn_tokens > 0 || conversation.shell_command.is_some() {
         return None;
     }
     let start = conversation.turn_start?;
@@ -293,6 +298,19 @@ mod tests {
             line(&described, true, 0.0).unwrap().text,
             "Run the test suite…"
         );
+    }
+
+    #[test]
+    fn a_typed_command_is_named_while_it_runs_and_is_never_offered_again() {
+        let mut c = conversation(vec![ItemKind::user("! sleep 600")]);
+        c.turn_start = Some(0.0);
+        c.shell_command = Some("sleep 600\necho done".into());
+        let shown = line(&c, true, 90.0).unwrap();
+        assert_eq!(shown.text, "Running sleep 600…");
+        assert!(shown.stats.is_some(), "it says how long it has run");
+        assert_eq!(stalled(&c, true, 90.0), None);
+        c.shell_command = None;
+        assert_eq!(line(&c, true, 90.0).unwrap().text, "Thinking…");
     }
 
     #[test]

@@ -18,6 +18,7 @@ impl ChatView {
         };
         let flight = self.busy.of(&session.agent);
         busy::explain(bubbles, &busy::facts(&session.agent, flight));
+        busy::explain_command(bubbles, self.conversation.shell_command.as_deref());
     }
 
     pub(super) fn read_busy(&mut self, cx: &mut Context<Self>) {

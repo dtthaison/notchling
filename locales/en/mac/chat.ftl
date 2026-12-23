@@ -518,6 +518,10 @@ chat-outbox-busy-commands = { $count ->
    *[other] Waiting: { $count } background commands running
 }
 chat-outbox-busy-replying = Waiting: the session is replying
+# A command the user typed with ! still runs in the session, so the message waits.
+chat-outbox-busy-command = Waiting: your ! command is still running
+# The waiting message is the very command that already runs.
+chat-outbox-busy-same-command = Waiting: this command is already running
 chat-outbox-busy-unconfirmed = Waiting: an earlier message is unconfirmed
 # $tool is the tool's name (Claude Code, Codex or Antigravity).
 chat-outbox-wait-queue = Waiting for { $tool } to read the message before
@@ -550,6 +554,8 @@ chat-outbox-gone = Session not found
 # The buttons on those messages.
 chat-outbox-edit = Edit
 chat-outbox-remove = Remove
+# Stops the ! command that holds the message back; the message goes in after that.
+chat-outbox-stop-command = Stop Command
 # The buttons on a message waiting in a Notchling Agent's queue: Steer puts it into the turn that runs, Take Back removes it.
 chat-outbox-steer = Steer
 chat-outbox-take-back = Take Back

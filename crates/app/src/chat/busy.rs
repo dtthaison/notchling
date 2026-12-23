@@ -1,8 +1,9 @@
+use notchling_engine::reply::shell;
 use notchling_engine::sessions::jobs::parse_object;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use serde_json::Value;
 
-use super::outbox::{Bubble, Status};
+use super::outbox::{Bubble, Button, Status};
 
 pub const COMMAND_KIND: &str = "local_bash";
 pub const READ_AGAIN_MS: i64 = 5_000;
@@ -11,6 +12,8 @@ pub const READ_AGAIN_MS: i64 = 5_000;
 pub enum Busy {
     Tasks { count: u64, commands: bool },
     Replying,
+    Command,
+    SameCommand,
     Unconfirmed,
 }
 
@@ -101,6 +104,26 @@ pub fn explain(bubbles: &mut [Bubble], facts: &BusyFacts) {
         if let Some(why) = why {
             bubble.status = Status::Busy(why);
         }
+    }
+}
+
+pub fn explain_command(bubbles: &mut [Bubble], command: Option<&str>) {
+    let Some(command) = command else {
+        return;
+    };
+    for bubble in bubbles {
+        if bubble.status != Status::Busy(Busy::Replying) {
+            continue;
+        }
+        let same = shell::is_command(&bubble.text)
+            && shell::normalize(&bubble.text)
+                .strip_prefix('!')
+                .is_some_and(|typed| typed.trim() == command.trim());
+        bubble.status = Status::Busy(match same {
+            true => Busy::SameCommand,
+            false => Busy::Command,
+        });
+        bubble.buttons.insert(0, Button::StopCommand);
     }
 }
 

@@ -91,6 +91,8 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
             commands: false,
         }) => t::chat::outbox_busy_tasks(*count),
         Status::Busy(Busy::Replying) => t::chat::outbox_busy_replying().to_owned(),
+        Status::Busy(Busy::Command) => t::chat::outbox_busy_command().to_owned(),
+        Status::Busy(Busy::SameCommand) => t::chat::outbox_busy_same_command().to_owned(),
         Status::Busy(Busy::Unconfirmed) => t::chat::outbox_busy_unconfirmed().to_owned(),
         Status::WaitsForTurn => t::chat::outbox_turn().to_owned(),
         Status::WaitsForQueue(tool) => t::chat::outbox_wait_queue(tool_name(*tool)),
@@ -139,6 +141,7 @@ pub fn button_label(button: Button) -> &'static str {
         Button::Dismiss => t::chat::dialog_dismiss(),
         Button::Steer => t::chat::outbox_steer(),
         Button::TakeBack => t::chat::outbox_take_back(),
+        Button::StopCommand => t::chat::outbox_stop_command(),
     }
 }
 
@@ -156,6 +159,7 @@ pub fn button_id(button: Button) -> &'static str {
         Button::Dismiss => "outbox-dismiss",
         Button::Steer => "outbox-steer",
         Button::TakeBack => "outbox-take-back",
+        Button::StopCommand => "outbox-stop-command",
     }
 }
 

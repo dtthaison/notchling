@@ -15,6 +15,10 @@ impl ChatView {
             self.begin_edit(id, cx);
             return;
         }
+        if button == Button::StopCommand {
+            self.stop(cx);
+            return;
+        }
         if button == Button::ShowTerminal {
             self.open_session_terminal(cx);
             return;

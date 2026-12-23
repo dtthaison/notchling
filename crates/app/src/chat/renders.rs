@@ -15,7 +15,7 @@ pub const VIEWS: [ViewSpec; 2] = [
     },
 ];
 
-pub const OUTBOX_STATES: [&str; 28] = [
+pub const OUTBOX_STATES: [&str; 30] = [
     "queued",
     "retry",
     "checking",
@@ -25,6 +25,8 @@ pub const OUTBOX_STATES: [&str; 28] = [
     "busy_tasks",
     "busy_commands",
     "busy_replying",
+    "busy_command",
+    "busy_same_command",
     "busy_unconfirmed",
     "turn",
     "sending",
@@ -124,6 +126,15 @@ pub fn outbox_preview(how: &str) -> Option<Vec<Bubble>> {
             text,
         ),
         "busy_replying" => busy_row(Busy::Replying, text),
+        "busy_command" | "busy_same_command" => {
+            let (typed, command) = match how {
+                "busy_command" => (text, "cargo test"),
+                _ => ("!cargo test", "cargo test"),
+            };
+            let mut shown = busy_row(Busy::Replying, typed);
+            crate::chat::busy::explain_command(&mut shown, Some(command));
+            shown
+        }
         "busy_unconfirmed" => {
             let mut shown: Vec<Bubble> = preview_row("unsure", Some("restart"), text)
                 .into_iter()
