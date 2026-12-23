@@ -420,3 +420,22 @@ fn a_renamed_session_gets_its_marked_text(cx: &mut TestAppContext) {
     chat.answer(&[Ok("o1")]);
     assert_eq!(chat.sent(), [("renamed".to_owned(), "two".to_owned())]);
 }
+
+#[gpui::test]
+fn the_clock_under_a_message_is_taken_away_when_it_stops(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    let second = |chat: &mut Chat| {
+        chat.act(|view, cx| {
+            let shown = view.parts.conversation.read(cx);
+            shown.input.as_ref().and_then(|input| input.second)
+        })
+    };
+    chat.act(|view, cx| {
+        view.outbox_second = Some(5);
+        view.refresh_conversation(cx);
+    });
+    assert_eq!(second(&mut chat), Some(5));
+    chat.act(|view, cx| view.outbox_clock(cx));
+    chat.window.run_until_parked();
+    assert_eq!(second(&mut chat), None);
+}

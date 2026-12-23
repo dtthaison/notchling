@@ -65,6 +65,7 @@ fn input() -> ConversationInput {
         selected: Some("s1".into()),
         can_run: false,
         can_reveal: true,
+        second: None,
         chat: WeakEntity::new_invalid(),
     }
 }
@@ -78,6 +79,15 @@ fn the_input_is_equal_when_only_a_draft_or_a_menu_changed() {
     let mut c = input();
     c.shown = Arc::new(Conversation::default());
     assert!(a == c);
+}
+
+#[test]
+fn a_clock_under_a_message_changes_the_input_every_second() {
+    let mut a = input();
+    a.second = Some(10);
+    let mut b = input();
+    b.second = Some(11);
+    assert!(a != b);
 }
 
 #[test]

@@ -15,6 +15,10 @@ impl ChatView {
             self.begin_edit(id, cx);
             return;
         }
+        if button == Button::StopCommand {
+            self.stop(cx);
+            return;
+        }
         if button == Button::ShowTerminal {
             self.open_session_terminal(cx);
             return;
@@ -277,12 +281,11 @@ impl ChatView {
         let holding = self
             .selected_session()
             .and_then(|session| self.source.outbox_holding_until(&session.agent));
-        let second = holding.map(|_| super::now_ms().div_euclid(1000));
+        let ticks = holding.is_some() || self.running_command().is_some();
+        let second = ticks.then(|| super::now_ms().div_euclid(1000));
         if second != self.outbox_second {
             self.outbox_second = second;
-            if second.is_some() {
-                cx.notify();
-            }
+            cx.notify();
         }
     }
 

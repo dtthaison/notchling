@@ -223,6 +223,7 @@ fn every_status_has_words_and_every_button_a_label_and_an_id() {
         (Button::ResumeAndSend, "Resume and Send"),
         (Button::Steer, "Steer"),
         (Button::TakeBack, "Take Back"),
+        (Button::StopCommand, "Stop Command"),
     ];
     let mut ids = std::collections::HashSet::new();
     for (button, want) in labels {
