@@ -974,3 +974,6 @@ fn a_later_usage_reading_with_room_clears_the_hit() {
     assert_eq!(reply["id"], "b");
     assert!(s.ops.quota.hits(T0 + 111.0).is_empty());
 }
+
+#[path = "claude_late_tests.rs"]
+mod late;

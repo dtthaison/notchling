@@ -1,3 +1,4 @@
+use crate::delegate_claude_late as claude_late;
 use crate::delegate_claude_pids::RealPids;
 use crate::delegate_pool_ops::{account as pool_account, Row};
 use notchling_engine::delegate::claude_account::{self, Account, Refusal, Request};
@@ -611,12 +612,45 @@ impl ClaudeDelegate {
     }
 
     pub fn done(&self, args: &Value, caller: Option<u32>, now: f64) -> Result<Done, ApiError> {
-        let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
         let id = job_of(args, "delegate.claude_done")?;
         let file = self.jobs_file().ok_or_else(unknown_job)?;
         let _flow = self.flow();
         let job = self.running_job(&file, &id, caller)?;
-        claude_jobs::change(&file, &id, |j| j.finished = true)
+        self.finish(&file, job, args, now)
+    }
+
+    pub fn late(&self, now: f64) -> Vec<Done> {
+        let (Some(dir), Some(file)) = (&self.data_dir, self.jobs_file()) else {
+            return Vec::new();
+        };
+        let mut finished = Vec::new();
+        for (path, late) in claude_late::waiting(dir) {
+            let _flow = self.flow();
+            let known = late.and_then(|late| {
+                let job = claude_jobs::load(&file)
+                    .into_iter()
+                    .find(|job| !job.finished && late.job() == Some(job.id.as_str()))?;
+                Some((job, late))
+            });
+            if let Some((job, late)) = known {
+                if job.cli.is_some_and(|cli| cli.alive(self.pids.as_ref())) {
+                    continue;
+                }
+                let at = late.at.min(now).max(job.started.min(now));
+                match self.finish(&file, job, &late.args, at) {
+                    Ok(done) => finished.push(done),
+                    Err(_) => continue,
+                }
+            }
+            let _ = std::fs::remove_file(&path);
+        }
+        finished
+    }
+
+    fn finish(&self, file: &Path, job: Job, args: &Value, now: f64) -> Result<Done, ApiError> {
+        let id = job.id.clone();
+        let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
+        claude_jobs::change(file, &id, |j| j.finished = true)
             .map_err(read_failed)?
             .ok_or_else(unknown_job)?;
         if let Some(hit) = text("error").and_then(|error| quota::detect_at(&error, now)) {
@@ -632,7 +666,7 @@ impl ClaudeDelegate {
             self.quota.finish(entry.id, Progress::Ignored);
         }
         if let Some(source) = self.source() {
-            self.sweep_locked(source.as_ref(), &file, now);
+            self.sweep_locked(source.as_ref(), file, now);
             let kept = job.lane.as_ref().is_some_and(|lane| {
                 source
                     .lanes()

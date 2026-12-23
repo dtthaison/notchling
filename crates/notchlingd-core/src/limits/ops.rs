@@ -1,6 +1,6 @@
 use crate::acting_ops::Room;
 use crate::cost_ops;
-use crate::delegate_claude_ops::ClaudeDelegate;
+use crate::delegate_claude_ops::{ClaudeDelegate, Done};
 use crate::delegate_pool_ops as pool_ops;
 use crate::delegate_quota_ops::QuotaOps;
 use crate::inbox_ops::InboxOps;
@@ -488,6 +488,7 @@ impl LimitsOps {
         if !self.accounts.is_on() {
             return false;
         }
+        self.late_claude_jobs(now);
         self.delegate_claude.sweep(now);
         let mut w = lock(&self.watchers);
         if self.resync.swap(false, Ordering::SeqCst) {
@@ -627,8 +628,18 @@ impl LimitsOps {
     fn claude_done(&self, caller: Option<u32>, args: &Value) -> Result<Value, ApiError> {
         let now = (self.now)();
         let done = self.delegate_claude.done(args, caller, now)?;
+        Ok(json!({"notice": self.say_delegated(&done, now)}))
+    }
+
+    fn late_claude_jobs(&self, now: f64) {
+        for done in self.delegate_claude.late(now) {
+            self.say_delegated(&done, now);
+        }
+    }
+
+    fn say_delegated(&self, done: &Done, now: f64) -> bool {
         let account = done.account.as_str();
-        let raised = match (&done.notice, &self.inbox) {
+        match (&done.notice, &self.inbox) {
             (Some(text), Some(inbox)) => {
                 let created_ms = (now * 1000.0) as i64;
                 let day = notchling_engine::delegate::claude_log::day_of(now);
@@ -639,8 +650,7 @@ impl LimitsOps {
                 true
             }
             _ => false,
-        };
-        Ok(json!({"notice": raised}))
+        }
     }
 
     fn status(&self) -> Value {
