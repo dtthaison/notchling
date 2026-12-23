@@ -106,9 +106,10 @@ impl ReadsOps {
             ));
         };
         let now = (self.now)();
+        let placed = self.placed();
         let reach = Reach {
             org: &org,
-            placing: self,
+            placing: &placed,
             now,
         };
         let store = &self.claude.env().lanes;

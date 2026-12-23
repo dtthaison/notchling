@@ -680,13 +680,8 @@ impl ReadsOps {
         self.org_of_folder(folder)
     }
 
-    pub fn folder_claim(&self, path: &str) -> Option<String> {
-        let found = self.orgs.view().folder_here(Path::new(path), &self.home);
-        found.folder.map(|_| found.organization)
-    }
-
-    pub fn view_only_personal(&self) -> bool {
-        self.orgs.view().only_personal()
+    pub fn placed(&self) -> crate::search_scope::Placed {
+        crate::search_scope::Placed::new(self.orgs.view(), &self.home)
     }
 }
 

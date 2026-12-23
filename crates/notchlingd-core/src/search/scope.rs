@@ -1,10 +1,12 @@
 use crate::pages_ops::PagesOps;
 use crate::reads_ops::{no_session_search, ReadsOps};
-use notchling_engine::organizations::PERSONAL_ID;
+use notchling_engine::organizations::{View, PERSONAL_ID};
 use notchling_engine::search::PageEntry;
 use notchling_local_api::{ops, ApiError, Caller};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 pub const AGENT_WINDOW_DAYS: u64 = 14;
 pub const AGENT_WINDOW_SECS: f64 = AGENT_WINDOW_DAYS as f64 * 86_400.0;
@@ -44,17 +46,44 @@ impl Reach<'_> {
     }
 }
 
-impl Placing for ReadsOps {
+pub struct Placed {
+    view: View,
+    home: PathBuf,
+    known: RefCell<HashMap<String, String>>,
+}
+
+impl Placed {
+    pub fn new(view: View, home: &Path) -> Placed {
+        Placed {
+            view,
+            home: home.to_path_buf(),
+            known: RefCell::default(),
+        }
+    }
+}
+
+impl Placing for Placed {
     fn org_of_folder(&self, folder: &str) -> String {
-        self.folder_org(folder)
+        if let Some(org) = self.known.borrow().get(folder) {
+            return org.clone();
+        }
+        let org = self
+            .view
+            .folder_here(Path::new(folder), &self.home)
+            .organization;
+        self.known
+            .borrow_mut()
+            .insert(folder.to_string(), org.clone());
+        org
     }
 
     fn claimed_by(&self, path: &str) -> Option<String> {
-        self.folder_claim(path)
+        let found = self.view.folder_here(Path::new(path), &self.home);
+        found.folder.map(|_| found.organization)
     }
 
     fn only_personal(&self) -> bool {
-        self.view_only_personal()
+        self.view.only_personal()
     }
 }
 
@@ -78,7 +107,7 @@ pub fn call(
     let Some((reads, org)) = reads.and_then(|r| r.search_org(caller).map(|org| (r, org))) else {
         return Ok(no_session(op, args));
     };
-    pages.call_scoped(op, args, &org, reads)
+    pages.call_scoped(op, args, &org, &reads.placed())
 }
 
 #[cfg(test)]
