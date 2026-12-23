@@ -259,3 +259,21 @@ fn dates_folders_and_titles() {
     assert_eq!(title(&"x".repeat(80)).chars().count(), 58);
     assert!(title(&"x".repeat(80)).ends_with('…'));
 }
+
+#[test]
+fn the_steps_of_a_session_are_read_when_the_table_counts_them() {
+    let root = scratch("steps");
+    let copies = scratch("steps-copy");
+    let db = antigravity_db(&root);
+    insert(&db, "one", "", "", "[]", "IDLE", "", 0);
+    let read = |id: &str| steps(&root, &copies, Duration::ZERO, id);
+    assert_eq!(read("one"), None, "a table without the column");
+    db.execute_batch(
+        "ALTER TABLE conversation_summaries ADD COLUMN step_count INTEGER; \
+         UPDATE conversation_summaries SET step_count = 7;",
+    )
+    .unwrap();
+    assert_eq!((read("one"), read("two")), (Some(7), None));
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&copies);
+}

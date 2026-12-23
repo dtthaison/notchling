@@ -1,13 +1,19 @@
 use super::codex_run;
 use super::deps::Deps;
+use super::network_again;
 use super::options::{Options, Tool};
 use super::outcome::Outcome;
 use super::target::{Availability, DelegateTarget, Job, Reply, ToolTarget};
 use crate::catalog::Tool as CatalogTool;
+use crate::tools::codex::events;
 use crate::tools::codex::plan::TurnSpec;
 use std::io::Write;
 
 pub struct CodexCli;
+
+pub(super) fn lost(outcome: &Outcome) -> bool {
+    !outcome.timed_out && outcome.error.as_deref().is_some_and(events::lost_network)
+}
 
 impl DelegateTarget for CodexCli {
     fn name(&self) -> &'static str {
@@ -52,7 +58,8 @@ impl ToolTarget for CodexCli {
         true
     }
 
-    fn run(&self, options: &Options, deps: &Deps, _err: &mut dyn Write) -> Outcome {
-        codex_run::run(options, deps)
+    fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {
+        let once = |options: &Options, _: &mut dyn Write| codex_run::run(options, deps);
+        network_again::go_on(options, deps, lost, &once, err)
     }
 }

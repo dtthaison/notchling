@@ -1,4 +1,4 @@
-use super::super::agy_run;
+use super::super::agy_target;
 use super::super::deps::Deps;
 use super::super::options::{Options, Tool};
 use super::super::outcome::Outcome;
@@ -202,7 +202,7 @@ pub(super) fn run_private(
             failure()
         } else {
             super::trust_folder(&next.folder, &scoped, err);
-            agy_run::run(&next, &scoped, err)
+            agy_target::run_through(&next, &scoped, err)
         };
         if !finish(&mut out, err) {
             out.error = Some(words::agy_save_failed().into());
@@ -216,7 +216,7 @@ pub(super) fn run_private(
         account,
         (&dir, &seat),
         deadline,
-        restart,
+        (restart, err),
         failure,
     )
 }

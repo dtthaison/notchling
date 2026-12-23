@@ -918,3 +918,23 @@ fn removing_a_session_ends_its_message_grants() {
     assert!(w.consent.store().say_grants(2).unwrap().is_empty());
     w.close();
 }
+
+#[test]
+fn a_session_stopped_while_it_waits_for_the_network_is_not_told_to_go_on() {
+    let (_root, layout, w) = wired("netstop");
+    w.acting.acting_switch().set(true);
+    let scan = FirstScan::open();
+    let rows = Arc::new(Mutex::new(json!([])));
+    let ops = w.ops(&layout, rows, scan, Duration::ZERO);
+    for (op, row) in [
+        (ops::CODEX_STOP, "codex:one"),
+        (ops::SESSION_STOP, "agy:two"),
+        (crate::agy_ops::CANCEL, "agy:three"),
+    ] {
+        let cut = crate::network_turns::Turn::CutOff;
+        w.network_turns.heard(row, cut, wall_ms());
+        assert_eq!(w.network_turns.waiting(), [row]);
+        let _ = ops.call(&app(), op, &json!({"id": row}));
+        assert!(w.network_turns.waiting().is_empty(), "{row}");
+    }
+}

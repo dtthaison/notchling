@@ -1,9 +1,11 @@
 use super::agy_run;
 use super::deps::Deps;
+use super::network_again;
 use super::options::{Options, Tool};
 use super::outcome::Outcome;
 use super::target::{Availability, DelegateTarget, Job, Reply, ToolTarget};
 use crate::catalog::Tool as CatalogTool;
+use crate::tools::agy::lost_network;
 use crate::tools::agy::runner::NO_BINARY;
 use crate::tools::codex::plan::TurnSpec;
 use serde_json::Value;
@@ -11,6 +13,15 @@ use std::io::Write;
 use std::path::PathBuf;
 
 pub struct AgyCli;
+
+fn lost(outcome: &Outcome) -> bool {
+    !outcome.timed_out && outcome.error.as_deref().is_some_and(lost_network)
+}
+
+pub(super) fn run_through(options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {
+    let once = |options: &Options, err: &mut dyn Write| agy_run::run(options, deps, err);
+    network_again::go_on(options, deps, lost, &once, err)
+}
 
 impl DelegateTarget for AgyCli {
     fn name(&self) -> &'static str {
@@ -99,6 +110,6 @@ impl ToolTarget for AgyCli {
 
     fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {
         super::command::trust_folder(&options.folder, deps, err);
-        agy_run::run(options, deps, err)
+        run_through(options, deps, err)
     }
 }

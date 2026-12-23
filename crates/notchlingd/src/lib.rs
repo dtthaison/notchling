@@ -121,6 +121,7 @@ pub use snap_modules::*;
 mod switch_modules;
 pub use switch_modules::*;
 pub mod tailscale_ops;
+pub mod turns_wiring;
 #[path = "update/modules.rs"]
 mod update_modules;
 pub use update_modules::*;

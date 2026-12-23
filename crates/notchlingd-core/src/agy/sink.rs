@@ -1,8 +1,9 @@
 use crate::acting_ops::{now_ms, Room};
 use crate::catalog_ops::CatalogService;
+use crate::network_turns::{Follow, Turn};
 use notchling_engine::bridge::foreign::PROMPT_PREFIX;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
-use notchling_engine::tools::agy::{Change, Permission, Runner, Sink};
+use notchling_engine::tools::agy::{lost_network, Change, Permission, Runner, Sink};
 use notchling_local_api::topics;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -25,6 +26,7 @@ pub(crate) struct Shared {
     pub started: Mutex<HashMap<String, Started>>,
     pub runner: OnceLock<Runner>,
     pub catalog: OnceLock<Arc<CatalogService>>,
+    pub follow: OnceLock<Follow>,
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -54,6 +56,13 @@ impl Shared {
             started: Mutex::new(HashMap::new()),
             runner: OnceLock::new(),
             catalog: OnceLock::new(),
+            follow: OnceLock::new(),
+        }
+    }
+
+    pub fn told(&self, session: &str, turn: Turn) {
+        if let Some(follow) = self.follow.get() {
+            follow(&row_id(session), turn);
         }
     }
 
@@ -184,8 +193,18 @@ impl Sink for DaemonSink {
                 shared.session_changed(session, "loaded", None);
             }
             Change::LoadFailed(e) => shared.session_changed(session, "load_failed", Some(e)),
-            Change::TurnStarted => shared.session_changed(session, "turn_started", None),
-            Change::TurnEnded(error) => shared.session_changed(session, "turn_ended", error),
+            Change::TurnStarted => {
+                shared.session_changed(session, "turn_started", None);
+                shared.told(session, Turn::Started);
+            }
+            Change::TurnEnded(error) => {
+                let turn = match error.as_deref() {
+                    Some(why) if lost_network(why) => Turn::CutOff,
+                    _ => Turn::Ended,
+                };
+                shared.session_changed(session, "turn_ended", error);
+                shared.told(session, turn);
+            }
             Change::Options => {
                 shared.options_seen(session);
                 shared.session_changed(session, "options", None);

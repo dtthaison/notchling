@@ -4,10 +4,12 @@ use crate::codex_fence::CodexFence;
 use crate::identity::Launches;
 use crate::launch_spawn::CodexLaunches;
 use crate::layout::Layout;
+use crate::network_turns::{Follow, Turn};
 use crate::outbox_ops::OutboxOps;
 use notchling_engine::control::{Command, Launcher, RealLauncher};
 use notchling_engine::sessions::AgentGroup;
 use notchling_engine::tools::codex::chrome_store::{self, ChromeStore};
+use notchling_engine::tools::codex::events::lost_network;
 use notchling_engine::tools::codex::list::{find_rollout, session as row_of};
 use notchling_engine::tools::codex::models;
 use notchling_engine::tools::codex::plan::{
@@ -66,6 +68,7 @@ pub struct CodexOps {
     outbox: OnceLock<Arc<OutboxOps>>,
     fence: OnceLock<CodexFence>,
     job_link: OnceLock<Arc<dyn JobLink>>,
+    follow: Arc<OnceLock<Follow>>,
 }
 
 impl CodexOps {
@@ -76,9 +79,11 @@ impl CodexOps {
         launcher: Arc<dyn Launcher>,
         room: Arc<dyn Room>,
     ) -> CodexOps {
+        let follow = Arc::new(OnceLock::new());
         let sink = Arc::new(RoomSink {
             room: room.clone(),
             sessions_dir: setup.codex_home.join("sessions"),
+            follow: follow.clone(),
         });
         let found = setup.clone();
         let runs = CodexRuns::new(spawner, PathBuf::new(), None, sink);
@@ -97,7 +102,24 @@ impl CodexOps {
             outbox: OnceLock::new(),
             fence: OnceLock::new(),
             job_link: OnceLock::new(),
+            follow,
         }
+    }
+
+    fn leave_alone(&self, session: &str) {
+        if let Some(follow) = self.follow.get() {
+            follow(&row_id(session), Turn::Ended);
+        }
+    }
+
+    pub fn mark(&self, row: &str) -> Option<u64> {
+        let session = row.strip_prefix("codex:")?;
+        let rollout = find_rollout(&self.sessions_dir(), session)?;
+        std::fs::metadata(rollout).ok().map(|file| file.len())
+    }
+
+    pub fn follow_turns(&self, follow: Follow) {
+        let _ = self.follow.set(follow);
     }
 
     pub fn for_daemon(
@@ -300,6 +322,7 @@ impl CodexOps {
 
     fn stop(&self, args: &Value) -> Result<Value, ApiError> {
         let session = Self::session_arg(args)?;
+        self.leave_alone(&session);
         Ok(json!({"stopped": self.runs.stop(&session)}))
     }
 
@@ -326,6 +349,7 @@ impl CodexOps {
         }
         let (codex, path) = (self.resolve)()
             .ok_or_else(|| ApiError::new(ErrorCode::Failed, "Couldn't find the codex command."))?;
+        self.leave_alone(&session);
         self.delete_session(session, codex, path)
     }
 
@@ -428,9 +452,16 @@ fn locate(
 struct RoomSink {
     room: Arc<dyn Room>,
     sessions_dir: PathBuf,
+    follow: Arc<OnceLock<Follow>>,
 }
 
 impl RoomSink {
+    fn told(&self, session: &str, turn: Turn) {
+        if let Some(follow) = self.follow.get() {
+            follow(&row_id(session), turn);
+        }
+    }
+
     fn row(&self, session: &str, working: bool) -> Value {
         let Some(mut agent) = find_rollout(&self.sessions_dir, session).and_then(|p| row_of(&p))
         else {
@@ -463,6 +494,7 @@ impl TurnSink for RoomSink {
             TurnEvent::Started { session } => {
                 self.turn(&json!({"id": row_id(&session), "session": session, "state": "started"}));
                 self.changed(&session, true);
+                self.told(&session, Turn::Started);
             }
             TurnEvent::Queued { session, waiting } => {
                 self.turn(&json!({
@@ -471,6 +503,10 @@ impl TurnSink for RoomSink {
             }
             TurnEvent::Ended { session, failure } => {
                 let state = if failure.is_some() { "failed" } else { "ended" };
+                let turn = match failure.as_deref() {
+                    Some(why) if lost_network(why) => Turn::CutOff,
+                    _ => Turn::Ended,
+                };
                 let mut data = json!({
                     "id": session.as_deref().map(row_id), "session": session, "state": state
                 });
@@ -480,6 +516,7 @@ impl TurnSink for RoomSink {
                 self.turn(&data);
                 if let Some(session) = session {
                     self.changed(&session, false);
+                    self.told(&session, turn);
                 }
             }
         }

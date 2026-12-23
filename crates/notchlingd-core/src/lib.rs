@@ -174,6 +174,7 @@ mod chrome_ops_tests;
     allow(dead_code, unused_imports, unused_macros, unused_variables)
 )]
 pub mod event_assert;
+pub mod network_turns;
 #[cfg(test)]
 mod organizations_ops_tests;
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
