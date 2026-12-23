@@ -255,6 +255,7 @@ fn a_job_that_ended_well_during_a_slow_start_report_is_not_timed_out() {
     assert_eq!(outcome.error, None);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_child_the_daemon_could_not_record_is_stopped_and_reported_done() {
     use std::sync::atomic::AtomicUsize;
