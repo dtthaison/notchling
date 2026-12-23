@@ -11,8 +11,10 @@ pub use gate::PrompterGate;
 pub use shell::ShellRun;
 mod input;
 mod mailbox;
+mod network;
 
 pub use mailbox::{Delivery, Mailbox, Pending};
+pub use network::{NetworkWaits, NETWORK_NOTE, NETWORK_SOURCE};
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -146,6 +148,8 @@ pub struct Session<'a> {
     spills: u32,
     shells: u32,
     gate: Option<Arc<dyn notchling_engine::checks::turn_gate::TurnGate>>,
+    network: NetworkWaits,
+    reached: bool,
 }
 
 #[derive(Default)]
@@ -236,6 +240,8 @@ impl<'a> Session<'a> {
             spills: 0,
             shells: 0,
             gate: None,
+            network: NetworkWaits::default(),
+            reached: false,
         }
     }
 
@@ -496,6 +502,7 @@ impl<'a> Session<'a> {
         };
         let mut doom = DoomLoop::default();
         let mut gated = 0;
+        let mut outage = network::Outage::default();
         self.bad_streak = 0;
         loop {
             if cancel.load(Ordering::SeqCst) {
@@ -543,6 +550,8 @@ impl<'a> Session<'a> {
             }
             let completion = match result {
                 Ok(c) => {
+                    self.reached = true;
+                    outage.over();
                     if let Some(usage) = &c.usage {
                         self.history
                             .observe(compact::estimate(&request), usage.input);
@@ -569,21 +578,22 @@ impl<'a> Session<'a> {
                 }
                 Err(ProviderError::Cancelled) => {
                     if !shown.is_empty() {
-                        let blocks = text_blocks(&shown);
-                        let id = format!("a{turn}-{}", out.steps);
-                        self.log(Line::Assistant {
-                            id: id.clone(),
-                            turn,
-                            blocks,
-                            interrupted: Some(true),
-                        });
-                        self.history
-                            .push(Message::new(Role::Assistant, &shown), Some(id), turn);
+                        self.keep_partial(turn, out.steps, &shown);
                     }
                     out.stop = Stop::Interrupted;
                     break;
                 }
                 Err(e) => {
+                    if self.wait_for_network(&mut outage, &e, cancel, on) {
+                        match shown.is_empty() {
+                            true => out.steps -= 1,
+                            false => self.go_on_after_cut(turn, out.steps, &shown, &mut outage),
+                        }
+                        continue;
+                    }
+                    if !shown.is_empty() {
+                        self.keep_partial(turn, out.steps, &shown);
+                    }
                     out.stop = Stop::Error;
                     out.error = Some(self.masker.mask(&e.to_string()));
                     break;
@@ -603,6 +613,18 @@ impl<'a> Session<'a> {
         });
         out.context = self.context_usage(&self.request());
         out
+    }
+
+    fn keep_partial(&mut self, turn: u32, step: u32, shown: &str) {
+        let id = format!("a{turn}-{step}");
+        self.log(Line::Assistant {
+            id: id.clone(),
+            turn,
+            blocks: text_blocks(shown),
+            interrupted: Some(true),
+        });
+        self.history
+            .push(Message::new(Role::Assistant, shown), Some(id), turn);
     }
 
     fn budget_reached(&self, usage: &Usage) -> bool {

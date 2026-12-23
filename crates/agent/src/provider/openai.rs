@@ -11,7 +11,7 @@ use crate::endpoint::Endpoint;
 use crate::secrets::Masker;
 use notchling_engine::providers::http::Trust;
 use notchling_engine::providers::http_stream::{
-    is_cancelled, HttpStream, StreamRequest, StreamResponse,
+    is_cancelled, is_unreachable, HttpStream, StreamRequest, StreamResponse,
 };
 use notchling_engine::providers::sse::SseReader;
 use serde_json::{json, Value};
@@ -101,6 +101,9 @@ impl OpenAi {
             let response = match self.http.open(&request, cancel.clone()) {
                 Ok(r) => r,
                 Err(m) if m == "cancelled" => return Err(ProviderError::Cancelled),
+                Err(m) if is_unreachable(&m) && !self.endpoint.is_loopback() => {
+                    return Err(ProviderError::Unreachable(self.masker.mask(&m)))
+                }
                 Err(m) => return Err(ProviderError::Network(self.masker.mask(&m))),
             };
             let retryable = response.status == 429 || response.status >= 500;
@@ -466,9 +469,11 @@ impl Provider for OpenAi {
                     Ok(None) => break Ok(()),
                     Err(e) if is_cancelled(&e) => break Err(ProviderError::Cancelled),
                     Err(e) => {
-                        break Err(ProviderError::Network(
-                            self.masker.mask(&format!("The answer was cut: {e}")),
-                        ))
+                        let text = self.masker.mask(&format!("The answer was cut: {e}"));
+                        break Err(match self.endpoint.is_loopback() {
+                            true => ProviderError::Network(text),
+                            false => ProviderError::Cut(text),
+                        });
                     }
                 }
             };
@@ -479,7 +484,11 @@ impl Provider for OpenAi {
                     }
                     return Ok(assembly.finish(on_delta));
                 }
-                Err(ProviderError::Network(_)) if !shown && !retried_cut => retried_cut = true,
+                Err(ProviderError::Network(_) | ProviderError::Cut(_))
+                    if !shown && !retried_cut =>
+                {
+                    retried_cut = true
+                }
                 Err(e) => return Err(e),
             }
         }

@@ -1447,3 +1447,7 @@ chat-mcp-state-unknown = Not checked
 
 # Shown where a reply, an answer or a new session is refused because the Sessions switch is off. "Sessions" is the switch's name, "Settings > Permissions" the place of it in this app.
 chat-acting-off = Sessions are off. Turn Sessions on in Settings > Permissions.
+# A line in Chat and in the terminal while Notchling Agent can't reach the model. It goes on by itself once the network is back.
+chat-network-waiting = No connection. Trying again until the network is back.
+# The message Notchling sends to the model in the user's place after the connection dropped in the middle of its answer.
+chat-network-continue = The connection dropped and cut off your last answer. Continue exactly where you stopped, without repeating what you already wrote.

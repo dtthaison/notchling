@@ -206,6 +206,10 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
     }
 }
 
+pub(super) const LOOKUP_FAILED: &str = "the name lookup failed";
+pub(super) const LOOKUP_SLOW: &str = "the name lookup took too long";
+pub(super) const NOT_CONNECTED: &str = "couldn't connect";
+
 pub(super) fn resolve_within(
     host: String,
     port: u16,
@@ -218,12 +222,12 @@ pub(super) fn resolve_within(
             let found = (host.as_str(), port)
                 .to_socket_addrs()
                 .map(Iterator::collect)
-                .map_err(|_| "the name lookup failed".to_string());
+                .map_err(|_| LOOKUP_FAILED.to_string());
             let _ = tx.send(found);
         })
         .map_err(|_| "the name lookup couldn't start".to_string())?;
     rx.recv_timeout(within)
-        .map_err(|_| "the name lookup took too long".to_string())?
+        .map_err(|_| LOOKUP_SLOW.to_string())?
 }
 
 pub(super) fn connect_within(addrs: &[SocketAddr], within: Duration) -> Result<TcpStream, String> {
@@ -237,7 +241,7 @@ pub(super) fn connect_within(addrs: &[SocketAddr], within: Duration) -> Result<T
             return Ok(sock);
         }
     }
-    Err("couldn't connect".into())
+    Err(NOT_CONNECTED.into())
 }
 
 pub fn parse_response(data: &[u8]) -> Result<HttpResponse, String> {

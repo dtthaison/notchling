@@ -170,6 +170,10 @@ impl Endpoint {
         self.base.starts_with("https://")
     }
 
+    pub fn is_loopback(&self) -> bool {
+        Url::parse(&self.base).is_ok_and(|u| classify(&u.host) == HostClass::Loopback)
+    }
+
     pub fn is_local(&self) -> bool {
         Url::parse(&self.base).is_ok_and(|u| classify(&u.host) != HostClass::Public)
     }

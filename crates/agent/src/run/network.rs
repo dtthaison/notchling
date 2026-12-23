@@ -1,0 +1,127 @@
+use super::{Event, Session};
+use crate::provider::{Message, ProviderError, Role};
+use crate::transcript::Line;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+pub const NETWORK_SOURCE: &str = "network";
+pub const NETWORK_NOTE: &str = "network";
+const LOOK: Duration = Duration::from_millis(100);
+
+#[derive(Clone, Debug)]
+pub struct NetworkWaits {
+    pub delays: Vec<Duration>,
+    pub first_answer: Duration,
+    pub later: Duration,
+    pub cuts: u32,
+}
+
+impl Default for NetworkWaits {
+    fn default() -> NetworkWaits {
+        NetworkWaits {
+            delays: [1, 2, 4, 8, 15, 30].map(Duration::from_secs).to_vec(),
+            first_answer: Duration::from_secs(2 * 60),
+            later: Duration::from_secs(30 * 60),
+            cuts: 3,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Outage {
+    since: Option<Instant>,
+    tries: usize,
+    cuts: u32,
+    continued: u32,
+}
+
+impl Outage {
+    pub(super) fn over(&mut self) {
+        self.since = None;
+        self.tries = 0;
+        self.cuts = 0;
+    }
+}
+
+impl<'a> Session<'a> {
+    pub fn with_network_waits(mut self, waits: NetworkWaits) -> Session<'a> {
+        self.network = waits;
+        self
+    }
+
+    pub(super) fn wait_for_network(
+        &mut self,
+        outage: &mut Outage,
+        error: &ProviderError,
+        cancel: &AtomicBool,
+        on: &mut dyn FnMut(Event),
+    ) -> bool {
+        match error {
+            ProviderError::Unreachable(_) => {}
+            ProviderError::Cut(_) => {
+                outage.cuts += 1;
+                if outage.cuts > self.network.cuts {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        let limit = match self.reached {
+            true => self.network.later,
+            false => self.network.first_answer,
+        };
+        let since = *outage.since.get_or_insert_with(Instant::now);
+        let last = self.network.delays.len().saturating_sub(1);
+        let delay = self.network.delays.get(outage.tries.min(last));
+        let delay = delay.copied().unwrap_or(LOOK);
+        if since.elapsed() + delay > limit {
+            return false;
+        }
+        if outage.tries == 0 {
+            let text = crate::words::network_waiting();
+            self.log(Line::Note {
+                kind: NETWORK_NOTE.into(),
+                text: text.into(),
+            });
+            on(Event::Note {
+                kind: NETWORK_NOTE,
+                text,
+            });
+        }
+        outage.tries += 1;
+        let end = Instant::now() + delay;
+        while !cancel.load(Ordering::SeqCst) {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            std::thread::sleep(left.min(LOOK));
+        }
+        true
+    }
+
+    pub(super) fn go_on_after_cut(
+        &mut self,
+        turn: u32,
+        step: u32,
+        shown: &str,
+        outage: &mut Outage,
+    ) {
+        if shown.is_empty() {
+            return;
+        }
+        outage.continued += 1;
+        self.keep_partial(turn, step, shown);
+        let text = crate::words::network_continue();
+        let id = format!("u{turn}-network{}", outage.continued);
+        self.log(Line::User {
+            id: id.clone(),
+            text: text.to_string(),
+            attachments: Vec::new(),
+            source: NETWORK_SOURCE.to_string(),
+            outbox: None,
+        });
+        self.history
+            .push(Message::new(Role::User, text), Some(id), turn);
+    }
+}
