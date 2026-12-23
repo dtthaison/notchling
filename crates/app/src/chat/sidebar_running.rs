@@ -29,7 +29,7 @@ pub fn job_parents(
             let last = changed(r).map_or(r.began(), |t| t.max(r.began()));
             now - last <= QUIET_CUTOFF_SECS
         })
-        .map(|r| r.parent_session)
+        .map(|r| r.parent_session.clone())
         .filter(|parent| !parent.is_empty())
         .collect()
 }

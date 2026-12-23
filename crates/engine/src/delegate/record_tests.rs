@@ -299,7 +299,8 @@ fn a_resume_under_a_new_session_folds_into_the_first_job() {
     stray.session = Some("e".into());
     stray.followup_of = Some("never-seen".into());
 
-    let folded = fold_followups(&[first, resume, other.clone(), again, stray.clone()]);
+    let records = [first, resume, other.clone(), again, stray.clone()];
+    let folded = fold_followups(&records);
     assert_eq!(folded.len(), 3);
     let root = &folded[0];
     assert_eq!(root.description, "First");
@@ -310,8 +311,9 @@ fn a_resume_under_a_new_session_folds_into_the_first_job() {
     assert_eq!(root.model.as_deref(), Some("gpt-5.5"));
     assert_eq!(root.effort.as_deref(), Some("high"));
     assert_eq!(root.followups, 3);
-    assert_eq!(folded[1], other);
-    assert_eq!(folded[2], stray);
+    assert_eq!(*folded[1], other);
+    assert_eq!(*folded[2], stray);
+    assert!(matches!(folded[1], Cow::Borrowed(_)), "nothing was copied");
 }
 
 #[test]
@@ -324,7 +326,8 @@ fn a_followup_takes_the_latest_status_and_model() {
     resume.session = Some("b".into());
     resume.followup_of = Some("a".into());
     resume.model = Some("m2".into());
-    let folded = fold_followups(&[first, resume]);
+    let records = [first, resume];
+    let folded = fold_followups(&records);
     assert_eq!(folded.len(), 1);
     assert_eq!(folded[0].model.as_deref(), Some("m2"));
     assert_eq!(folded[0].ended, None);
@@ -348,11 +351,12 @@ fn a_followup_brings_its_checks_review_and_quiet_time_into_the_fold() {
     let mut follow = started(Tool::Codex, 5.0, 2);
     follow.session = Some("a".into());
     follow.followup_of = Some("a".into());
-    let folded = fold_followups(&[first, follow.clone()]);
+    let records = [first, follow.clone()];
+    let folded = fold_followups(&records);
     assert!(!folded[0].needs_checks);
     assert_eq!(folded[0].review, None);
     assert_eq!(folded[0].quiet_secs, None);
-    let mut first = folded[0].clone();
+    let mut first = folded[0].clone().into_owned();
     first.followups = 0;
     follow.needs_checks = true;
     follow.quiet_secs = Some(300);
@@ -363,7 +367,8 @@ fn a_followup_brings_its_checks_review_and_quiet_time_into_the_fold() {
         exhausted: true,
         ..KeptReview::default()
     });
-    let folded = fold_followups(&[first, follow.clone()]);
+    let records = [first, follow.clone()];
+    let folded = fold_followups(&records);
     assert!(folded[0].needs_checks);
     assert_eq!(folded[0].quiet_secs, Some(300));
     assert_eq!(folded[0].review, follow.review);
@@ -416,7 +421,8 @@ fn a_resume_brings_its_own_account_and_folder_into_the_fold() {
     resume.followup_of = Some("a".into());
     resume.account = Some("other@b.c".into());
     resume.parent_cwd = "/repo-b".into();
-    let folded = fold_followups(&[first, resume]);
+    let records = [first, resume];
+    let folded = fold_followups(&records);
     assert_eq!(folded[0].account.as_deref(), Some("other@b.c"));
     assert_eq!(folded[0].parent_cwd, "/repo-b");
     assert_eq!(folded[0].began(), 5.0);
@@ -449,7 +455,8 @@ fn the_reason_is_stored_and_a_followup_keeps_the_newest() {
     follow.followup_of = Some("s1".into());
     follow.session = Some("s2".into());
     follow.reason = Some("b: 5h 1%".into());
-    let folded = fold_followups(&[first, follow]);
+    let records = [first, follow];
+    let folded = fold_followups(&records);
     assert_eq!(folded[0].reason.as_deref(), Some("b: 5h 1%"));
 }
 

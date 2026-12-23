@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -167,31 +168,74 @@ pub fn parents_of(parent: &SessionRef) -> Vec<String> {
     }
 }
 
+pub struct Jobs<'a> {
+    folded: Vec<Cow<'a, Delegation>>,
+    under: HashMap<String, Vec<usize>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub static LISTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl<'a> Jobs<'a> {
+    pub fn of(records: &'a [Delegation]) -> Jobs<'a> {
+        #[cfg(test)]
+        LISTED.with(|listed| listed.set(listed.get() + 1));
+        let folded = record::fold_followups(records);
+        let mut under: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, job) in folded.iter().enumerate() {
+            match under.get_mut(&job.parent_session) {
+                Some(jobs) => jobs.push(i),
+                None => {
+                    under.insert(job.parent_session.clone(), vec![i]);
+                }
+            }
+        }
+        Jobs { folded, under }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.folded.is_empty()
+    }
+
+    pub fn under(&self, parents: &[String]) -> Vec<&Delegation> {
+        let mut found: Vec<usize> = parents
+            .iter()
+            .filter_map(|parent| self.under.get(parent))
+            .flatten()
+            .copied()
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found.into_iter().map(|i| &*self.folded[i]).collect()
+    }
+}
+
 pub fn subagents(
-    records: &[Delegation],
+    jobs: &Jobs<'_>,
     parent: &SessionRef,
     roots: &Roots,
     now: Timestamp,
     alive: &dyn Fn(u32) -> bool,
 ) -> Vec<Subagent> {
-    if records.is_empty() {
+    if jobs.is_empty() {
         return Vec::new();
     }
-    select(records, &parents_of(parent), parent, roots, now, alive)
+    select(jobs, &parents_of(parent), parent, roots, now, alive)
 }
 
 pub fn select(
-    records: &[Delegation],
+    jobs: &Jobs<'_>,
     parents: &[String],
     parent: &SessionRef,
     roots: &Roots,
     now: Timestamp,
     alive: &dyn Fn(u32) -> bool,
 ) -> Vec<Subagent> {
-    record::fold_followups(records)
-        .iter()
-        .filter(|r| parents.contains(&r.parent_session))
-        .map(|r| subagent(r, parent, roots, now, alive))
+    jobs.under(parents)
+        .into_iter()
+        .map(|job| subagent(job, parent, roots, now, alive))
         .collect()
 }
 
