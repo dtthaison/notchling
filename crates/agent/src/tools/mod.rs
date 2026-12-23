@@ -20,6 +20,8 @@ mod bash_tests;
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]
+mod grant_tests;
+#[cfg(test)]
 mod paths_tests;
 #[cfg(test)]
 mod read_write_tests;
@@ -41,15 +43,17 @@ use std::sync::{Arc, Mutex};
 
 pub const ONCE: &str = "once:";
 
-fn clean_path(path: &str) -> Vec<String> {
+type Separator = fn(char) -> bool;
+
+fn clean_path(path: &str, separator: Separator) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
-    for part in path.split('/') {
+    for part in path.split(separator) {
         match part {
             "" | "." => {}
             ".." => {
                 if parts.last().is_some_and(|p| p != "..") {
                     parts.pop();
-                } else if !path.starts_with('/') {
+                } else if !path.starts_with(separator) {
                     parts.push("..".to_string());
                 }
             }
@@ -60,11 +64,15 @@ fn clean_path(path: &str) -> Vec<String> {
 }
 
 pub fn edit_grant(tool: &str, path: &str) -> String {
-    let parts = clean_path(path);
+    grant_below(tool, path, std::path::is_separator)
+}
+
+fn grant_below(tool: &str, path: &str, separator: Separator) -> String {
+    let parts = clean_path(path, separator);
     if parts.iter().any(|p| p.starts_with('.') && p != "..") {
         return format!("{ONCE}{tool}:{path}");
     }
-    let lead = if path.starts_with('/') { "/" } else { "" };
+    let lead = if path.starts_with(separator) { "/" } else { "" };
     let dir = match parts.split_last() {
         Some((_, rest)) if !rest.is_empty() => format!("{lead}{}", rest.join("/")),
         _ if !lead.is_empty() => lead.to_string(),
