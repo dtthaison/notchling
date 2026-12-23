@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use gpui::{
-    deferred, div, img, point, prelude::*, px, relative, BoxShadow, Context, Div, ExternalPaths,
-    KeyDownEvent, ObjectFit, PathPromptOptions, SharedString, Stateful, Window,
+    deferred, div, img, point, prelude::*, px, relative, App, BoxShadow, Context, Div,
+    ExternalPaths, KeyDownEvent, ObjectFit, PathPromptOptions, SharedString, Stateful, Window,
 };
 use notchling_kit::labels::Corner;
 use notchling_kit::metric::{
@@ -614,19 +616,23 @@ fn add_button(
 const THUMB_HEIGHT: f32 = 64.0;
 const FILE_TILE: f32 = 180.0;
 
-fn thumbnails(view: &ChatView, id: &str, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
+pub(super) fn reply_box_files(view: &ChatView, id: &str, cx: &App) -> Vec<(PathBuf, bool)> {
     if view.attach_refused() {
-        return None;
+        return Vec::new();
     }
     let attached = view.reply_files(id);
-    let mut tiles: Vec<(std::path::PathBuf, bool)> =
-        attached.iter().map(|p| (p.clone(), true)).collect();
+    let mut tiles: Vec<(PathBuf, bool)> = attached.iter().map(|p| (p.clone(), true)).collect();
     for path in crate::chat::drops::image_words(view.tools.editor.read(cx).text()) {
         if !attached.contains(&path) {
             tiles.push((path, false));
         }
     }
     tiles.retain(|(p, _)| p.exists());
+    tiles
+}
+
+fn thumbnails(view: &ChatView, id: &str, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
+    let tiles = reply_box_files(view, id, cx);
     if tiles.is_empty() {
         return None;
     }
@@ -918,7 +924,8 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
                         )
                     }))
                     .children(editing_row(view, a, cx))
-                    .children(super::slash_unknown_row::unknown_slash_row(view, a, cx)),
+                    .children(super::slash_unknown_row::unknown_slash_row(view, a, cx))
+                    .children(super::picture_note::row(view, a, cx)),
             );
     div()
         .relative()

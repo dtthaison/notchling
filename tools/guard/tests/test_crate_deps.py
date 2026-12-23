@@ -10,6 +10,8 @@ ANY_TABLE = re.compile(r"^\[")
 DEPENDENCY = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*(?:=|\.)")
 
 FORBIDDEN = {
+    "core": ["notchling-engine", "notchling-transcript", "rustls", "image", "regex"],
+    "transcript": ["notchling-engine", "notchling-bridge", "notchling-cluster", "p12"],
     "ptyhost": ["notchling-engine"],
     "engine": ["notchling-bridge", "notchling-cluster", "p12"],
     "app": ["notchling-bridge", "p12"],

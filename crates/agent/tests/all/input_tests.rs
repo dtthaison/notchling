@@ -370,6 +370,74 @@ fn prompt_files_are_bounded_and_refuse_secrets_aliases_and_outside_paths() {
     assert!(!text.contains("SSH DATA"));
 }
 
+fn refused_mention(rig: &Rig, mention: &str, rule: &str) -> Value {
+    let before = rig.posts().len();
+    rig.http.push(Ok(text_answer("ok")));
+    let prompt = format!("read @{mention}");
+    rig.prompt(
+        "qwen4-35b-a3b",
+        &["-p", &prompt, "--deny", rule, "--tools", "off", "--json"],
+    );
+    let content = rig.posts()[before]["messages"][1]["content"].clone();
+    let refusal = format!("Access to {mention} is denied.");
+    assert!(content.to_string().contains(&refusal), "{content}");
+    content
+}
+
+#[test]
+fn a_mentioned_text_file_follows_read_deny_rules() {
+    let rig = Rig::new();
+    rig.write("secret.txt", "HIDDEN DATA");
+    let content = refused_mention(&rig, "secret.txt", "Read(secret.txt)");
+    assert!(!content.to_string().contains("HIDDEN DATA"));
+}
+
+#[test]
+fn a_mentioned_picture_follows_read_deny_rules() {
+    let rig = Rig::new();
+    rig.write("secret.png", base64_decode(PNG64).unwrap());
+    let content = refused_mention(&rig, "secret.png", "Read(secret.png)");
+    assert!(!content.to_string().contains(PNG64));
+    assert!(!rig.home.path().join("attachments").exists());
+}
+
+#[test]
+fn a_mentioned_link_follows_read_deny_rules_for_both_of_its_names() {
+    let rig = Rig::new();
+    rig.write("secret.txt", "HIDDEN DATA");
+    std::os::unix::fs::symlink(
+        rig.folder.path().join("secret.txt"),
+        rig.folder.path().join("link.txt"),
+    )
+    .unwrap();
+    for rule in ["Read(secret.txt)", "Read(link.txt)"] {
+        let content = refused_mention(&rig, "link.txt", rule);
+        assert!(!content.to_string().contains("HIDDEN DATA"), "{rule}");
+    }
+}
+
+#[test]
+fn a_mentioned_file_no_rule_denies_is_still_attached() {
+    let rig = Rig::new();
+    rig.write("open.txt", "OPEN DATA");
+    let before = rig.posts().len();
+    rig.http.push(Ok(text_answer("ok")));
+    rig.prompt(
+        "local",
+        &[
+            "-p",
+            "read @open.txt",
+            "--deny",
+            "Read(secret.txt)",
+            "--tools",
+            "off",
+            "--json",
+        ],
+    );
+    let content = rig.posts()[before]["messages"][1]["content"].clone();
+    assert!(content.to_string().contains("OPEN DATA"), "{content}");
+}
+
 fn drop_picture(rig: &Rig, folder: &str, name: &str) -> String {
     let dir = rig.home.path().join("drops").join(folder);
     fs::create_dir_all(&dir).unwrap();

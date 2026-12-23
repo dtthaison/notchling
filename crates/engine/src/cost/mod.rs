@@ -1,4 +1,4 @@
-pub mod account_log;
+pub use notchling_transcript::account_log;
 pub mod cache;
 pub mod check;
 pub mod compare;

@@ -11,8 +11,8 @@
 /apps/flutter/lib/l10n/
 /crates/app/
 /crates/kit/
-/crates/engine/src/transcript/
-/crates/engine/src/search/
+/crates/transcript/src/transcript/
+/crates/transcript/src/search/
 /locales/
 /crates/locale/src/generated/
 

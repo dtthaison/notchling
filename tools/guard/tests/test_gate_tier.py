@@ -14,8 +14,8 @@ from tests.helpers import commit, head_of, make_repo
 H = "a" * 40
 SHADOW = " · tier T1 (shadow)"
 GAPS = "crates/engine/src/contract/gaps.json"
-STORE = "crates/engine/src/store.rs"
-ZONES = json.dumps({"auto": ["crates/engine/src/search/**"], "new_files_only": []})
+STORE = "crates/core/src/store.rs"
+ZONES = json.dumps({"auto": ["crates/transcript/src/search/**"], "new_files_only": []})
 
 
 def verdict(tier=T1, reasons=("T1 CODE: build.sh",)):
@@ -71,7 +71,7 @@ class GateTierCliTests(unittest.TestCase):
 
     def repo_with(self, change, extra=None):
         files = {"tools/guard/zones.json": ZONES, "build.sh": "echo 1\n",
-                 "crates/engine/src/search/S.swift": "let a = 1\n"}
+                 "crates/transcript/src/search/S.swift": "let a = 1\n"}
         files.update(extra or {})
         repo = make_repo(files)
         base = head_of(repo)
@@ -90,7 +90,7 @@ class GateTierCliTests(unittest.TestCase):
                                  "FAIL Needs the maintainer: ZONE: build.sh" + SHADOW])
 
     def test_an_allowed_change_still_passes_and_shows_the_tier(self):
-        repo, base, head = self.repo_with({"crates/engine/src/search/S.swift": "let a = 2\n"})
+        repo, base, head = self.repo_with({"crates/transcript/src/search/S.swift": "let a = 2\n"})
         code, out = self.gate(repo, base, head)
         self.assertEqual(code, 0)
         self.assertEqual(out.splitlines()[-1], "PASS Nothing protected" + SHADOW)
@@ -112,7 +112,7 @@ class GateTierCliTests(unittest.TestCase):
                                             "FAIL Needs the maintainer: ZONE: build.sh"])
 
     def test_a_shadow_error_on_a_passing_change_still_passes(self):
-        repo, base, head = self.repo_with({"crates/engine/src/search/S.swift": "let a = 2\n"})
+        repo, base, head = self.repo_with({"crates/transcript/src/search/S.swift": "let a = 2\n"})
         with mock.patch("guard.gate.tier.assess", side_effect=ValueError("boom")):
             code, out = self.gate(repo, base, head)
         self.assertEqual(code, 0)

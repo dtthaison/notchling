@@ -14,6 +14,16 @@ use notchling_engine::transcript::agent;
 
 pub(super) struct Notchling;
 
+fn kept(view: &ChatView, session: &Session) -> agent_state::Kept {
+    session
+        .transcript
+        .as_deref()
+        .and_then(|path| path.to_str())
+        .and_then(|path| Some((path, agent::meta(path)?)))
+        .map(|(path, meta)| agent_state::in_force(path, &meta, Some(&view.conversation.facts)))
+        .unwrap_or_default()
+}
+
 use super::{SessionAction, SessionState};
 impl ChatTool for Notchling {
     fn session_availability(
@@ -47,6 +57,18 @@ impl ChatTool for Notchling {
         t::chat::message_notchling_placeholder()
     }
 
+    fn sends_pictures(&self, view: &ChatView, session: &Session) -> Option<bool> {
+        if self.refusal(view, session).is_some() {
+            return None;
+        }
+        let chosen = view
+            .notchling_host()
+            .and_then(|host| host.options.iter().find(|option| option.id == "model"))
+            .map(|option| option.current.clone());
+        let model = chosen.or_else(|| kept(view, session).model)?;
+        Some(notchling_agent::model_options::supports_images(&model))
+    }
+
     fn refusal(&self, view: &ChatView, session: &Session) -> Option<&'static str> {
         view.tools
             .notchling
@@ -71,14 +93,7 @@ impl ChatTool for Notchling {
         if is_draft(&session.agent.id) {
             return Vec::new();
         }
-        let kept = session
-            .transcript
-            .as_deref()
-            .and_then(|path| path.to_str())
-            .and_then(|path| Some((path, agent::meta(path)?)))
-            .map(|(path, meta)| agent_state::in_force(path, &meta, Some(&view.conversation.facts)))
-            .unwrap_or_default();
-        pickers::notchling(view.notchling_host(), &kept)
+        pickers::notchling(view.notchling_host(), &kept(view, session))
     }
 
     fn menu_opening(&self, view: &mut ChatView, cx: &mut Context<ChatView>) {

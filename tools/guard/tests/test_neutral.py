@@ -59,7 +59,7 @@ class GuardRuleTests(unittest.TestCase):
             r = rule(rule_id)
             for path in ("crates/app/src/chat/x_tests.rs", "crates/app/src/chat/x_tests_more.rs", "crates/app/src/tests_x.rs",
                          "crates/engine/src/fake_runner.rs", "crates/engine/src/fakes_git.rs",
-                         "crates/engine/src/codex_testkit.rs", "crates/engine/src/git_fake.rs",
+                         "crates/engine/src/codex_testkit.rs", "crates/transcript/src/git_fake.rs",
                          "crates/engine/benches/a.rs", "crates/engine/examples/a.rs", "crates/engine/tests/a.rs"):
                 self.assertFalse(r.applies(path), f"{rule_id} {path}")
             self.assertTrue(r.applies("crates/engine/src/accounts/mod.rs"), rule_id)
@@ -110,7 +110,7 @@ class ToolBranchTests(unittest.TestCase):
         self.assertEqual(hits("GUARD-TOOL-BRANCH", FEATURE, text), [])
 
     def test_contract_is_allowed(self):
-        self.assertFalse(rule("GUARD-TOOL-BRANCH").applies("crates/engine/src/contract/tool.rs"))
+        self.assertFalse(rule("GUARD-TOOL-BRANCH").applies("crates/transcript/src/tool.rs"))
 
     def test_a_tools_own_place_is_exempt_only_for_that_tool(self):
         line = 'fn f(t: Tool) -> u8 { match t { Tool::Codex => 1, Tool::Claude => 2, _ => 0 } }\n'

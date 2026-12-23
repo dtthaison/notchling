@@ -17,7 +17,7 @@ class ZoneTests(unittest.TestCase):
         self.assertTrue(Z.in_zone("crates/app/src/chat/view/row.rs"))
 
     def test_model_protected(self):
-        self.assertFalse(Z.in_zone("crates/engine/src/reply/plan.rs"))
+        self.assertFalse(Z.in_zone("crates/transcript/src/reply/plan.rs"))
 
     def test_notch_controller_protected(self):
         self.assertFalse(Z.in_zone("crates/notchlingd/src/main.rs"))
@@ -28,11 +28,11 @@ class ZoneTests(unittest.TestCase):
         self.assertTrue(Z.in_zone("crates/kit/src/button.rs"))
 
     def test_transcript_readers_in_zone(self):
-        for p in ["crates/engine/src/transcript/reader.rs", "crates/engine/src/search/rank.rs"]:
+        for p in ["crates/transcript/src/transcript/reader.rs", "crates/transcript/src/search/rank.rs"]:
             self.assertTrue(Z.in_zone(p), p)
 
     def test_reply_sender_protected(self):
-        self.assertFalse(Z.in_zone("crates/engine/src/reply/plan.rs"))
+        self.assertFalse(Z.in_zone("crates/transcript/src/reply/plan.rs"))
 
     def test_docs_in_zone_but_manual_protected(self):
         self.assertTrue(Z.in_zone("docs/chat-design.md"))
@@ -45,8 +45,8 @@ class ZoneTests(unittest.TestCase):
         self.assertFalse(Z.in_zone("apps/flutter/lib/core/pairing/keys.dart"))
 
     def test_crate_sources_in_zone_but_manifests_and_build_scripts_not(self):
-        for p in ["crates/app/src/view.rs", "crates/kit/src/button.rs", "crates/engine/src/transcript/reader.rs",
-                  "crates/engine/src/search/rank.rs"]:
+        for p in ["crates/app/src/view.rs", "crates/kit/src/button.rs", "crates/transcript/src/transcript/reader.rs",
+                  "crates/transcript/src/search/rank.rs"]:
             self.assertTrue(Z.in_zone(p), p)
         for p in ["crates/app/Cargo.toml", "crates/kit/Cargo.toml", "crates/kit/build.rs", "crates/app/build.rs",
                   "crates/app/src/build.rs", "crates/kit/src/nested/Cargo.toml", "crates/engine/Cargo.toml"]:
@@ -83,17 +83,17 @@ class ZoneTests(unittest.TestCase):
                 self.assertEqual(protected_paths([chg(path, status)], Z), [path])
 
     def test_rename_out_of_protected_is_protected(self):
-        self.assertEqual(protected_paths([chg("crates/engine/src/search/x.rs", "R",
-                                              old="crates/engine/src/reply/x.rs")], Z),
-                         ["crates/engine/src/reply/x.rs"])
+        self.assertEqual(protected_paths([chg("crates/transcript/src/search/x.rs", "R",
+                                              old="crates/transcript/src/reply/x.rs")], Z),
+                         ["crates/transcript/src/reply/x.rs"])
 
     def test_rename_into_protected_is_protected(self):
-        self.assertEqual(protected_paths([chg("crates/engine/src/reply/x.rs", "R",
-                                              old="crates/engine/src/search/x.rs")], Z),
-                         ["crates/engine/src/reply/x.rs"])
+        self.assertEqual(protected_paths([chg("crates/transcript/src/reply/x.rs", "R",
+                                              old="crates/transcript/src/search/x.rs")], Z),
+                         ["crates/transcript/src/reply/x.rs"])
 
     def test_deleting_zone_file_ok(self):
-        self.assertEqual(protected_paths([chg("crates/engine/src/search/old.rs", "D")], Z), [])
+        self.assertEqual(protected_paths([chg("crates/transcript/src/search/old.rs", "D")], Z), [])
 
     def test_spec_protected_files_in_zone_folders_are_protected(self):
         for p in ["docs/AGENTS.md", "docs/CLAUDE.md", "crates/app/src/CLAUDE.md",
@@ -156,7 +156,7 @@ class ZoneTests(unittest.TestCase):
 
     def test_case_shadowed_skips_what_is_protected_anyway(self):
         self.assertEqual(case_shadowed([chg("docs/rules.md", "M")], Z), [])
-        self.assertEqual(case_shadowed([chg("crates/engine/src/reply/x.rs", "M")], Z), [])
+        self.assertEqual(case_shadowed([chg("crates/transcript/src/reply/x.rs", "M")], Z), [])
 
     def test_case_shadowed_checks_rename_origin(self):
         self.assertEqual(case_shadowed([chg("docs/ok.md", "R", old="docs/Decisions/a.md")], Z),

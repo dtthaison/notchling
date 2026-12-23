@@ -162,10 +162,10 @@ fn an_untrusted_folder_loads_no_project_instructions_but_keeps_the_home_file() {
     let rig = Rig::new();
     rig.project();
     fs::write(rig.home.join("AGENTS.md"), "HOME RULES").unwrap();
-    let trusted = instructions::load_for(&rig.folder, &rig.home, true);
+    let trusted = instructions::load_for(&rig.folder, &rig.home, true, &|_| false);
     assert!(trusted.text.contains("PROJECT RULES"));
     assert!(trusted.text.contains("HOME RULES"));
-    let untrusted = instructions::load_for(&rig.folder, &rig.home, false);
+    let untrusted = instructions::load_for(&rig.folder, &rig.home, false, &|_| false);
     assert!(!untrusted.text.contains("PROJECT RULES"));
     assert!(untrusted.text.contains("HOME RULES"));
     assert_eq!(untrusted.files.len(), 1);

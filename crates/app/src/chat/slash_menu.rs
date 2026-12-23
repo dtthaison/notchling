@@ -52,6 +52,7 @@ pub fn unknown_for(
     cwd: &str,
     text: &str,
 ) -> Option<String> {
+    use notchling_engine::contract::ToolCommands;
     let commands = tool.slash_commands(home, cwd)?;
     notchling_engine::control::slash::unknown_word(text, &commands)
 }

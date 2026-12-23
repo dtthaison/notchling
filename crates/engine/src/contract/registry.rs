@@ -7,7 +7,7 @@ use super::claude::ClaudeProvider;
 use super::codex::CodexProvider;
 use super::flows::delegate_jobs;
 use super::notchling::NotchlingProvider;
-use super::subagents::{Glance, Roots, SessionRef};
+use super::subagents::{as_parent, Glance, Roots, SessionRef};
 use super::{Capability, Kind, Provider, Support, Tool};
 use crate::delegate::record;
 use crate::tools::codex::children::{ChildSource, DayFolders};
@@ -132,7 +132,7 @@ impl Registry {
             row.session = parent.session.clone();
             row.parent = parent.id.clone();
             row.depth = depth + 1;
-            let child = row.as_parent();
+            let child = as_parent(&row);
             out.push(row);
             self.walk(&child, depth + 1, records, roots, now, seen, out);
         }

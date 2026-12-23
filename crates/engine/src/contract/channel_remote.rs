@@ -1,3 +1,4 @@
+pub use crate::text::is_uuid;
 use std::path::Path;
 
 use super::channel::Opener;
@@ -8,16 +9,6 @@ pub const STATE_FILE: &str = "antigravity_state.pbtxt";
 const HOST: &str = "https://antigravity.google.com/r/";
 
 const CHOOSER: &str = "https://accounts.google.com/AccountChooser";
-
-pub fn is_uuid(text: &str) -> bool {
-    let parts: Vec<&str> = text.split('-').collect();
-    let sizes = [8, 4, 4, 4, 12];
-    parts.len() == sizes.len()
-        && parts
-            .iter()
-            .zip(sizes)
-            .all(|(part, size)| part.len() == size && part.bytes().all(|b| b.is_ascii_hexdigit()))
-}
 
 pub fn installation_uuid(state: &str) -> Option<String> {
     state.lines().find_map(|line| {

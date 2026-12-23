@@ -117,26 +117,24 @@ fn rollout_thread(path: &Path) -> Option<String> {
     (chars.len() >= 36).then(|| chars[chars.len() - 36..].iter().collect())
 }
 
-impl Subagent {
-    pub fn as_parent(&self) -> SessionRef {
-        let tool = self.origin.tool;
-        let path = (!self.path.is_empty()).then(|| PathBuf::from(&self.path));
-        let id = match (self.origin.via, &path) {
-            (Via::Delegated, Some(p)) => match tool {
-                Tool::Codex => rollout_thread(p).map(|t| format!("codex:{t}")),
-                Tool::Antigravity => brain_session(p).map(|c| format!("antigravity:{c}")),
-                Tool::Claude | Tool::Notchling => None,
-            },
-            _ => None,
-        }
-        .unwrap_or_else(|| self.id.clone());
-        SessionRef {
-            id,
-            tool,
-            transcript: path,
-            name: self.description.clone(),
-            finished: Arc::default(),
-            session: self.session.clone(),
-        }
+pub fn as_parent(row: &Subagent) -> SessionRef {
+    let tool = row.origin.tool;
+    let path = (!row.path.is_empty()).then(|| PathBuf::from(&row.path));
+    let id = match (row.origin.via, &path) {
+        (Via::Delegated, Some(p)) => match tool {
+            Tool::Codex => rollout_thread(p).map(|t| format!("codex:{t}")),
+            Tool::Antigravity => brain_session(p).map(|c| format!("antigravity:{c}")),
+            Tool::Claude | Tool::Notchling => None,
+        },
+        _ => None,
+    }
+    .unwrap_or_else(|| row.id.clone());
+    SessionRef {
+        id,
+        tool,
+        transcript: path,
+        name: row.description.clone(),
+        finished: Arc::default(),
+        session: row.session.clone(),
     }
 }

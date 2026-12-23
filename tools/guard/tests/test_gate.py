@@ -19,7 +19,7 @@ from tests.helpers import ENV, commit, git, head_of, make_repo, move, write
 
 H = "a" * 40
 R = ["ZONE: build.sh"]
-Z = Zones(("crates/engine/src/search/**",), ("apps/flutter/test/**",))
+Z = Zones(("crates/transcript/src/search/**",), ("apps/flutter/test/**",))
 
 
 def rev(login, state, commit_id, t=1):
@@ -105,9 +105,9 @@ class DecideTests(unittest.TestCase):
 
 class NeedsMaintainerTests(unittest.TestCase):
     def test_needs_maintainer_combines(self):
-        repo = make_repo({"build.sh": "echo 1\n", "crates/engine/src/search/S.swift": "let a = 1\n"})
+        repo = make_repo({"build.sh": "echo 1\n", "crates/transcript/src/search/S.swift": "let a = 1\n"})
         base = head_of(repo)
-        commit(repo, {"build.sh": "echo 2\n", "crates/engine/src/search/S.swift": "let p = Process()\n"})
+        commit(repo, {"build.sh": "echo 2\n", "crates/transcript/src/search/S.swift": "let p = Process()\n"})
         changes = diff(repo, base, head_of(repo))
         self.assertEqual(sorted(r.split(":")[0] for r in needs_maintainer(changes, Z)), ["CAP-PROCESS", "ZONE"])
 
@@ -119,9 +119,9 @@ class NeedsMaintainerTests(unittest.TestCase):
         self.assertIn("WEAK-TEST-EDIT", [r.split(":")[0] for r in reasons])
 
     def test_zone_only_change_is_clean(self):
-        repo = make_repo({"crates/engine/src/search/S.swift": "let a = 1\n"})
+        repo = make_repo({"crates/transcript/src/search/S.swift": "let a = 1\n"})
         base = head_of(repo)
-        commit(repo, {"crates/engine/src/search/S.swift": "let a = 2\n"})
+        commit(repo, {"crates/transcript/src/search/S.swift": "let a = 2\n"})
         self.assertEqual(needs_maintainer(diff(repo, base, head_of(repo)), Z), [])
 
 
@@ -271,9 +271,9 @@ class GateCliTests(unittest.TestCase):
         return code, out.getvalue()
 
     def repo_with_zones(self, change):
-        zones = json.dumps({"auto": ["crates/engine/src/search/**"], "new_files_only": []})
+        zones = json.dumps({"auto": ["crates/transcript/src/search/**"], "new_files_only": []})
         repo = make_repo({"tools/guard/zones.json": zones, "build.sh": "echo 1\n",
-                          "crates/engine/src/search/S.swift": "let a = 1\n"})
+                          "crates/transcript/src/search/S.swift": "let a = 1\n"})
         base = head_of(repo)
         commit(repo, change)
         return repo, base, head_of(repo)
@@ -339,7 +339,7 @@ class GateCliTests(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_cli_passes_zone_only(self):
-        repo, base, head = self.repo_with_zones({"crates/engine/src/search/S.swift": "let a = 2\n"})
+        repo, base, head = self.repo_with_zones({"crates/transcript/src/search/S.swift": "let a = 2\n"})
         self.assertEqual(self.run_cli(["gate", "--repo", str(repo), "--base", base, "--head", head])[0], 0)
 
 

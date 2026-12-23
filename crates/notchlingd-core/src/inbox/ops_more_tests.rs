@@ -395,7 +395,7 @@ fn an_inbox_left_in_a_cluster_db_without_cluster_state_comes_back_to_notchling_d
 
 #[test]
 fn a_database_that_cannot_be_read_says_why_and_starts_empty() {
-    let tmp = Tmp::new("inbox-broken");
+    let tmp = TempDir::new("inbox-broken");
     let dir = tmp.path("data");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("notchling.db"), vec![b'x'; 4096]).unwrap();

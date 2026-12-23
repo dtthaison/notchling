@@ -4503,6 +4503,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "notchling-core"
+version = "2.10.0"
+dependencies = [
+ "libc",
+ "notchling-events",
+ "notchling-locale",
+ "notchling-platform",
+ "rusqlite",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "notchling-embed"
 version = "2.10.0"
 dependencies = [
@@ -4531,12 +4546,12 @@ dependencies = [
  "kitoken",
  "libc",
  "memmap2",
- "notchling-engine",
+ "notchling-core",
  "notchling-events",
- "notchling-locale",
  "notchling-platform",
  "notchling-protocol",
  "notchling-term",
+ "notchling-transcript",
  "rcgen",
  "regex",
  "ring",
@@ -4705,6 +4720,32 @@ dependencies = [
  "libc",
  "serde_json",
  "unicode-properties",
+]
+
+[[package]]
+name = "notchling-transcript"
+version = "2.10.0"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "kitoken",
+ "libc",
+ "memmap2",
+ "notchling-core",
+ "notchling-events",
+ "notchling-platform",
+ "notchling-protocol",
+ "notchling-term",
+ "regex",
+ "ring",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

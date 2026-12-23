@@ -291,6 +291,7 @@ impl Directory for LiveDirectory {
             return None;
         }
         let home = self.roots.main_dir.parent()?;
+        use notchling_engine::contract::ToolCommands;
         notchling_engine::contract::Tool::parse(target.tool)?.slash_commands(home, &target.folder)
     }
 

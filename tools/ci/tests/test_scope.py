@@ -20,6 +20,7 @@ CRATES = {
     "notchling-app": ["notchling-engine", "notchling-kit", "serde"],
     "notchling-notchlingd": ["notchling-engine", "notchling-app"],
     "notchling-embed": ["notchling-engine"],
+    "notchling-transcript": [],
 }
 DIRS = {name: "crates/" + name.split("-", 1)[1] for name in CRATES}
 
@@ -94,6 +95,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.plan("assets/brand/menubarTemplate.png"), (True, ["notchling-app", "notchling-kit", "notchling-notchlingd"]))
         self.assertIn("notchling-locale", self.plan("tools/locale/tests/fixtures/tree/a.ftl")[1])
         self.assertIn("notchling-embed", self.plan("tools/embed-eval/data/x.json")[1])
+        self.assertIn("notchling-transcript", self.plan("crates/engine/tests/fixtures/queue/x.jsonl")[1])
 
     def test_a_reader_missing_from_the_workspace_runs_everything(self):
         self.assertEqual(self.plan("docs/agent-paths.md"), (True, ["notchling-notchlingd"]))

@@ -82,7 +82,7 @@ class CodeownersTests(unittest.TestCase):
                  "crates/app/src/.claude/skills/x/SKILL.md", "crates/app/src/.gitattributes",
                  "apps/flutter/test/chat/.gitattributes", "docs/CODEOWNERS", "docs/rules.md",
                  "apps/flutter/lib/features/pairing/pair.dart", "apps/flutter/test/flutter_test_config.dart",
-                 "apps/flutter/test/chat/dart_test.yaml", "crates/engine/src/reply/plan.rs"]
+                 "apps/flutter/test/chat/dart_test.yaml", "crates/transcript/src/reply/plan.rs"]
         for p in owned:
             self.assertEqual(owner_of(text, p), "@dtthaison", p)
         free = ["changes/foo.md", "crates/app/src/search/panel.rs", "docs/chat-design.md", "crates/kit/src/button.rs",

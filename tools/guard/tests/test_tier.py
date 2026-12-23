@@ -544,7 +544,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_a_golden_outside_a_golden_folder_is_t2_when_rewritten(self):
         r = parse_rules('{"tiers": {"t1": ["crates/**"]}}', "main")
-        for path in ("crates/engine/src/search/hybrid_golden.json", "crates/x/tests/shots_golden.png",
+        for path in ("crates/transcript/src/search/hybrid_golden.json", "crates/x/tests/shots_golden.png",
                      "crates/x/src/parse.golden"):
             with self.subTest(path=path):
                 self.assertIn(f"T2 GOLDEN-REWRITE: {path}", judge(chg(path), rules=r).reasons)

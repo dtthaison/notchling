@@ -10,12 +10,14 @@ publish.workspace = true
 doctest = false
 
 [features]
-testkit = ["dep:libc"]
-test-words = ["dep:notchling-locale"]
+testkit = ["notchling-core/testkit", "notchling-transcript/testkit"]
+test-words = ["notchling-core/test-words", "notchling-transcript/test-words"]
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+notchling-core = { path = "../core" }
+notchling-transcript = { path = "../transcript" }
 notchling-term = { path = "../term" }
 notchling-platform = { path = "../platform" }
 # The session model speaks the generated `agentconsole.v1` types.
@@ -39,12 +41,11 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rusqlite.workspace = true
 kitoken.workspace = true
 memmap2.workspace = true
-libc = { workspace = true, optional = true }
-notchling-locale = { path = "../locale", optional = true }
 
 [dev-dependencies]
 libc.workspace = true
-notchling-engine = { path = ".", features = ["test-words"] }
+notchling-core = { path = "../core", features = ["testkit", "test-words"] }
+notchling-transcript = { path = "../transcript", features = ["testkit", "test-words"] }
 # Test certificates only.
 rcgen.workspace = true
 

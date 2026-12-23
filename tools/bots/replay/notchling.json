@@ -74,7 +74,7 @@
         "kind": "bug",
         "size": "S",
         "where": [
-          "crates/engine/src/transcript/",
+          "crates/transcript/src/transcript/",
           "crates/notchlingd/src/"
         ],
         "adds": [],
@@ -251,7 +251,7 @@
         "kind": "feature",
         "size": "S",
         "where": [
-          "crates/engine/src/bridge/",
+          "crates/transcript/src/bridge/",
           "crates/notchlingd/src/"
         ],
         "adds": [],

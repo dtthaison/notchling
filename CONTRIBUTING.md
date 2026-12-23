@@ -66,7 +66,7 @@ A pull request may also get a `review-agent` status from the review agent. It is
 - `docs/`, except the manual's layers (`docs/goals.md`, `docs/rules.md`, `docs/decisions/`, `docs/policies/`), `docs/dev-profile.md`, `docs/feature-map.md`, `docs/architecture.md`, `docs/agents/`, `docs/notes/` and `docs/superpowers/`.
 - The phone's `apps/flutter/lib/features/`, except `pairing/`.
 - New files under `apps/flutter/test/`. Changing an existing test or golden is protected.
-- In the Rust tree: `crates/app/` and `crates/kit/` (except their `Cargo.toml` and `build.rs`), and the engine's transcript and search modules (`crates/engine/src/transcript/`, `crates/engine/src/search/`).
+- In the Rust tree: `crates/app/` and `crates/kit/` (except their `Cargo.toml` and `build.rs`), and the engine's transcript and search modules (`crates/transcript/src/transcript/`, `crates/transcript/src/search/`).
 
 Everything else waits for the maintainer: logins, Keychain, the vault, lanes, Machines, the hook, replies and terminals, the phone bridge and pairing, `.github/`, `tools/`, the build and release scripts, `protocol/` and the generated types, the rest of `crates/` and the Cargo files, every `AGENTS.md` and `CLAUDE.md`, `docs/notes/`, and `.claude/`.
 
