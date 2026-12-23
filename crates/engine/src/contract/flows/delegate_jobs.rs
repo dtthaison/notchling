@@ -120,13 +120,11 @@ pub fn claude_transcript(
 
 fn codex_rollout(
     cache: &Mutex<TranscriptCache>,
-    record: &Delegation,
-    session: &str,
+    (session, ended): (&str, bool),
     sessions: &Path,
     now: Timestamp,
 ) -> Option<String> {
     let key = (sessions.to_path_buf(), session.to_owned(), String::new());
-    let ended = record.ended.is_some();
     if ended && matches!(locked(cache).seen(&key, now), Seen::Waiting) {
         return None;
     }
@@ -270,6 +268,8 @@ pub fn subagent(
         "claude" => (Tool::Claude, claude_title(record.account.as_deref())),
         _ => (Tool::Codex, "Codex".to_owned()),
     };
+    let state = record.state(now, alive);
+    let over = matches!(state, State::Ended(_));
     let path = record
         .session
         .as_deref()
@@ -279,10 +279,10 @@ pub fn subagent(
                 log.is_file().then_some(log.to_string_lossy().into_owned())
             }
             Tool::Claude => claude_transcript(shared_cache(), record, session, roots, now),
-            _ => codex_rollout(shared_cache(), record, session, &roots.codex_sessions, now),
+            _ => codex_rollout(shared_cache(), (session, over), &roots.codex_sessions, now),
         })
         .unwrap_or_default();
-    let status = match record.state(now, alive) {
+    let status = match state {
         State::Running => Status::Running,
         State::Ended(End::Ok) if record.needs_checks => Status::NeedsChecks,
         State::Ended(End::Ok) => Status::Completed,

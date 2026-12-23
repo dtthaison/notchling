@@ -151,6 +151,22 @@ fn a_session_that_works_is_looked_at_every_five_seconds_again() {
 }
 
 #[test]
+fn an_answer_from_before_the_turn_ended_does_not_slow_the_next_look() {
+    let mut gate = Gate::default();
+    assert!(gate.ask(Why::Tick, Some("/w"), true, 0));
+    gate.wake();
+    assert!(
+        !gate.ask(Why::TurnEnded, Some("/w"), true, 1_500),
+        "a read is out"
+    );
+    gate.done();
+    gate.answered(true);
+    assert_eq!(tick_after(&mut gate, 0), 5);
+    gate.answered(true);
+    assert_eq!(tick_after(&mut gate, 5_000), 10, "a quiet answer again");
+}
+
+#[test]
 fn opening_a_panel_or_a_turn_ending_asks_sooner_but_not_in_a_burst() {
     let mut gate = Gate::default();
     assert!(gate.ask(Why::Folder, Some("/w"), true, 1_000));

@@ -130,6 +130,7 @@ pub struct Gate {
     last_ms: Option<i64>,
     folder: Option<String>,
     inflight: bool,
+    woken: bool,
     same_answers: i64,
 }
 
@@ -152,6 +153,7 @@ impl Gate {
             self.last_ms = Some(now_ms);
             self.folder = Some(folder.to_owned());
             self.inflight = true;
+            self.woken = false;
         }
         go
     }
@@ -162,10 +164,12 @@ impl Gate {
 
     pub fn wake(&mut self) {
         self.same_answers = 0;
+        self.woken = self.inflight;
     }
 
     pub fn answered(&mut self, same: bool) {
-        self.same_answers = match same {
+        let woken = std::mem::take(&mut self.woken);
+        self.same_answers = match same && !woken {
             true => (self.same_answers + 1).min(QUIET_EVERY_MS / EVERY_MS),
             false => 0,
         };

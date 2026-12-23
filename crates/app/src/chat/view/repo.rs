@@ -140,7 +140,7 @@ impl ChatView {
         self.worktrees_ask(why, cx);
         self.branches_ask(why, cx);
         let visible = self.details_visible() || self.changes_visible();
-        if why != Why::Tick || self.selected_works() {
+        if why != Why::Tick || self.selected_works() || self.terminal.shown() {
             self.repo.gate.wake();
         }
         if !self

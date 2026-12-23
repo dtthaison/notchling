@@ -6,6 +6,7 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 fn agent(id: &str, group: AgentGroup) -> Agent {
     Agent {
@@ -175,31 +176,109 @@ fn refs_that_did_not_change_are_not_walked_again_and_a_new_lock_is_still_seen() 
     let deep = root.join(".git/refs/remotes/origin/agent");
     fs::create_dir_all(&deep).unwrap();
     let mut looks = GitLooks::default();
+    let later = SystemTime::now() + Duration::from_secs(10);
     for _ in 0..5 {
-        assert!(!looks.locked(&root));
-        assert!(!looks.locked(&root.join("src/deep")));
+        assert!(!looks.locked(&root, later));
+        assert!(!looks.locked(&root.join("src/deep"), later));
     }
     assert_eq!(
         looks.walks, 1,
         "nothing changed, so nothing is walked again"
     );
-    let pause = || std::thread::sleep(std::time::Duration::from_millis(20));
     pause();
     fs::write(deep.join("topic.lock"), "").unwrap();
-    assert!(looks.locked(&root), "a lock deep in a known folder");
-    assert!(looks.locked(&root), "and as long as it is there");
+    assert!(looks.locked(&root, later), "a lock deep in a known folder");
+    assert!(looks.locked(&root, later), "and as long as it is there");
     fs::remove_file(deep.join("topic.lock")).unwrap();
-    assert!(!looks.locked(&root));
+    assert!(!looks.locked(&root, later));
     let walked = looks.walks;
-    assert!(!looks.locked(&root));
+    assert!(!looks.locked(&root, later));
     assert_eq!(looks.walks, walked);
     pause();
     fs::create_dir_all(root.join(".git/refs/tags/new")).unwrap();
     fs::write(root.join(".git/refs/tags/new/v1.lock"), "").unwrap();
-    assert!(looks.locked(&root), "a lock in a folder that is new");
+    assert!(looks.locked(&root, later), "a lock in a folder that is new");
     fs::remove_dir_all(root.join(".git/refs/tags/new")).unwrap();
     fs::write(root.join(".git/index.lock"), "").unwrap();
-    assert!(looks.locked(&root), "the index is always looked at");
+    assert!(looks.locked(&root, later), "the index is always looked at");
+}
+
+fn pause() {
+    std::thread::sleep(Duration::from_millis(20));
+}
+
+#[test]
+fn a_look_is_kept_only_when_a_new_lock_must_change_a_folders_time() {
+    let t = TempDir::new("snap-observe-settled");
+    let root = repo(&t);
+    let start = SystemTime::now();
+    let mut looks = GitLooks::default();
+    let mut walks = |secs: u64| {
+        let before = looks.walks;
+        assert!(!looks.locked(&root, start + Duration::from_secs(secs)));
+        looks.walks - before
+    };
+    assert_eq!(walks(0), 1);
+    assert_eq!(walks(1), 1, "the folders changed a moment ago");
+    assert_eq!(walks(10), 1);
+    assert_eq!(walks(39), 0, "nothing changed since");
+    assert_eq!(walks(5), 1, "the clock went back");
+    assert_eq!(walks(34), 0);
+    assert_eq!(walks(35), 1, "half a minute is over");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_refs_folder_that_is_a_link_shows_a_new_lock_too() {
+    let t = TempDir::new("snap-observe-link");
+    let root = repo(&t);
+    let elsewhere = t.path("elsewhere");
+    fs::rename(root.join(".git/refs"), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, root.join(".git/refs")).unwrap();
+    let mut looks = GitLooks::default();
+    let later = SystemTime::now() + Duration::from_secs(10);
+    assert!(!looks.locked(&root, later));
+    pause();
+    fs::write(elsewhere.join("stash.lock"), "").unwrap();
+    assert!(looks.locked(&root, later));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_look_that_could_not_list_a_folder_is_not_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = TempDir::new("snap-observe-unlisted");
+    let root = repo(&t);
+    let heads = root.join(".git/refs/heads");
+    let allow = |mode: u32| {
+        fs::set_permissions(&heads, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let mut looks = GitLooks::default();
+    let later = SystemTime::now() + Duration::from_secs(10);
+    allow(0o000);
+    assert!(!looks.locked(&root, later));
+    assert!(!looks.locked(&root, later));
+    let blind = looks.walks;
+    allow(0o755);
+    assert_eq!(blind, 2, "a look that saw only a part is taken again");
+    assert!(!looks.locked(&root, later));
+    assert!(!looks.locked(&root, later));
+    assert_eq!(looks.walks, 3);
+}
+
+#[test]
+fn a_repository_nobody_asks_about_any_more_is_forgotten() {
+    let t = TempDir::new("snap-observe-forget");
+    let root = repo(&t);
+    let mut looks = GitLooks::default();
+    let later = SystemTime::now() + Duration::from_secs(10);
+    assert!(!looks.locked(&root, later));
+    looks.forget_unasked();
+    assert!(!looks.locked(&root, later));
+    looks.forget_unasked();
+    assert_eq!((looks.walks, looks.unlocked.len()), (1, 1));
+    looks.forget_unasked();
+    assert_eq!(looks.unlocked.len(), 0);
 }
 
 fn listing(dir: &Path) -> Vec<(String, u64, std::time::SystemTime)> {

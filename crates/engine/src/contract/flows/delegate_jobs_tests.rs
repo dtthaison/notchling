@@ -290,18 +290,33 @@ fn a_missing_rollout_of_an_ended_job_waits_before_the_folders_are_read_again() {
     let dir = TempDir::new("jobs-codex-miss");
     let sessions = dir.path("codex/sessions");
     let cache = std::sync::Mutex::new(TranscriptCache::default());
-    let running = job(DelegateTool::Codex, "m", Some("c7"), 100.0, 1);
-    let over = finished(running.clone(), End::Ok);
-    let at = |d: &Delegation, now: f64| codex_rollout(&cache, d, "c7", &sessions, now);
-    assert_eq!(at(&over, 110.0), None);
+    let at = |over: bool, now: f64| codex_rollout(&cache, ("c7", over), &sessions, now);
+    let (running, over) = (false, true);
+    assert_eq!(at(over, 110.0), None);
     let file = dir.write(
         "codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-c7.jsonl",
         "{}\n",
     );
     let text = file.to_string_lossy().into_owned();
-    assert_eq!(at(&over, 120.0), None);
-    assert_eq!(at(&running, 120.0), Some(text.clone()));
-    assert_eq!(at(&over, 141.0), Some(text));
+    assert_eq!(at(over, 120.0), None);
+    assert_eq!(at(running, 120.0), Some(text.clone()));
+    assert_eq!(at(over, 141.0), Some(text));
+}
+
+#[test]
+fn a_codex_job_whose_process_is_gone_counts_as_over_for_its_missing_file() {
+    let dir = TempDir::new("jobs-codex-gone");
+    let record = job(DelegateTool::Codex, "m", Some("c8-gone"), 100.0, 1);
+    let at = |now: f64, alive: bool| {
+        subagent(&record, &parent("m"), &roots(&dir), now, &move |_| alive).path
+    };
+    assert_eq!(at(110.0, false), "");
+    let file = dir.write(
+        "codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-c8-gone.jsonl",
+        "{}\n",
+    );
+    assert_eq!(at(120.0, false), "", "looked for half a minute ago at most");
+    assert_eq!(at(120.0, true), file.to_string_lossy(), "a running one is");
 }
 
 #[test]

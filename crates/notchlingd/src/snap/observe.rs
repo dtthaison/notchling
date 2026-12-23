@@ -17,6 +17,8 @@ pub const EVERY: Duration = Duration::from_secs(2);
 const MAX_UP: usize = 64;
 const MAX_REFS: usize = 4_000;
 const MAX_DEPTH: usize = 8;
+const SETTLED: Duration = Duration::from_secs(2);
+const WALK_LASTS: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, Default)]
 pub struct Known {
@@ -44,17 +46,19 @@ struct Walk {
 }
 
 fn changed_at(dir: &Path) -> Option<SystemTime> {
-    std::fs::symlink_metadata(dir).ok()?.modified().ok()
+    std::fs::metadata(dir).ok()?.modified().ok()
 }
 
 fn ref_lock(dir: &Path, depth: usize, walk: &mut Walk) -> bool {
     if depth > MAX_DEPTH {
         return false;
     }
-    walk.dirs.push((dir.to_path_buf(), changed_at(dir)));
+    let changed = changed_at(dir);
     let Ok(entries) = std::fs::read_dir(dir) else {
+        walk.dirs.push((dir.to_path_buf(), None));
         return false;
     };
+    walk.dirs.push((dir.to_path_buf(), changed));
     for entry in entries.filter_map(Result::ok) {
         walk.seen += 1;
         if walk.seen > MAX_REFS {
@@ -114,14 +118,42 @@ fn git_dirs(folder: &Path) -> Option<(PathBuf, PathBuf)> {
     None
 }
 
+struct Unlocked {
+    dirs: Vec<(PathBuf, Option<SystemTime>)>,
+    walked: SystemTime,
+    asked: bool,
+}
+
+impl Unlocked {
+    fn of(dirs: Vec<(PathBuf, Option<SystemTime>)>, walked: SystemTime) -> Option<Unlocked> {
+        let settled = |at: &SystemTime| {
+            walked
+                .duration_since(*at)
+                .is_ok_and(|since| since >= SETTLED)
+        };
+        let whole = dirs.iter().all(|(_, at)| at.as_ref().is_some_and(settled));
+        whole.then_some(Unlocked {
+            dirs,
+            walked,
+            asked: true,
+        })
+    }
+
+    fn holds(&self, now: SystemTime) -> bool {
+        now.duration_since(self.walked)
+            .is_ok_and(|since| since < WALK_LASTS)
+            && self.dirs.iter().all(|(dir, at)| changed_at(dir) == *at)
+    }
+}
+
 #[derive(Default)]
 pub struct GitLooks {
-    unlocked: HashMap<PathBuf, Vec<(PathBuf, Option<SystemTime>)>>,
+    unlocked: HashMap<PathBuf, Unlocked>,
     walks: usize,
 }
 
 impl GitLooks {
-    pub fn locked(&mut self, folder: &Path) -> bool {
+    pub fn locked(&mut self, folder: &Path, now: SystemTime) -> bool {
         let Some((git_dir, common)) = git_dirs(folder) else {
             return false;
         };
@@ -129,27 +161,29 @@ impl GitLooks {
             return true;
         }
         let refs = common.join("refs");
-        let same = |dirs: &Vec<(PathBuf, Option<SystemTime>)>| {
-            dirs.iter()
-                .all(|(dir, at)| at.is_some() && changed_at(dir) == *at)
-        };
-        if self.unlocked.get(&refs).is_some_and(same) {
+        if let Some(known) = self.unlocked.get_mut(&refs).filter(|k| k.holds(now)) {
+            known.asked = true;
             return false;
         }
         self.walks += 1;
         let mut walk = Walk::default();
         let locked = ref_lock(&refs, 0, &mut walk);
-        match locked {
-            true => self.unlocked.remove(&refs),
-            false => self.unlocked.insert(refs, walk.dirs),
+        match Unlocked::of(walk.dirs, now).filter(|_| !locked) {
+            Some(known) => self.unlocked.insert(refs, known),
+            None => self.unlocked.remove(&refs),
         };
         locked
+    }
+
+    pub fn forget_unasked(&mut self) {
+        self.unlocked
+            .retain(|_, known| std::mem::take(&mut known.asked));
     }
 }
 
 #[cfg(test)]
 pub fn git_locked(folder: &Path) -> bool {
-    GitLooks::default().locked(folder)
+    GitLooks::default().locked(folder, SystemTime::now())
 }
 
 pub fn modified_ms(path: &Path) -> Option<i64> {
@@ -247,7 +281,7 @@ pub fn tick(
         return None;
     };
     let probes = Probes {
-        locked: &|folder| looks.borrow_mut().locked(folder),
+        locked: &|folder| looks.borrow_mut().locked(folder, SystemTime::now()),
         written: &modified_ms,
     };
     let observed = observe(
@@ -257,6 +291,7 @@ pub fn tick(
         now_ms(),
         &probes,
     );
+    looks.borrow_mut().forget_unasked();
     node.observe(observed.clone());
     Some(observed)
 }
