@@ -15,6 +15,8 @@ FORBIDDEN = {
     "app": ["notchling-bridge", "p12"],
     "agent": ["notchling-bridge", "notchling-cluster"],
     "work": ["notchling-cluster"],
+    "notchlingd-core": ["notchling-notchlingd-bots", "notchling-notchlingd"],
+    "notchlingd-bots": ["notchling-notchlingd"],
     "term": ["notchling-engine", "notchling-locale", "notchling-events", "notchling-work"],
 }
 

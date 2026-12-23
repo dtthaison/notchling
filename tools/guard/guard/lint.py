@@ -99,7 +99,8 @@ def _log_no_text(path: str, lines: List[str], repo: Path) -> Found:
 
 
 LOG_OUTPUT_FILES = tuple(f"crates/notchlingd/src/{n}.rs" for n in (
-    "clients", "pages/cli", "vault/cli", "delegate/cli", "settings/cli", "consent/cli", "models_cli", "shells/cli", "switch/cli", "session/cli", "jobs_cli", "cluster/admin_cli", "accounts/cli", "machines_cli", "agent/endpoint_cli", "agent/mcp_cli", "claude_mcp_cli", "service", "lib", "main")) + (
+    "clients", "pages/cli", "models_cli", "shells/cli", "switch/cli", "session/cli", "cluster/admin_cli", "accounts/cli", "agent/endpoint_cli", "agent/mcp_cli", "claude_mcp_cli", "service", "lib", "main")) + tuple(f"crates/notchlingd-core/src/{n}.rs" for n in (
+    "vault/cli", "delegate/cli", "settings/cli", "consent/cli", "jobs_cli", "machines_cli")) + (
     "crates/app/src/mac/render.rs", "crates/app/src/mac/bench.rs", "crates/app/src/chat/view/list_probe_run.rs", "crates/embed/src/main.rs")
 LOG_WRITER_EXCLUDE = EXCLUDE + ("crates/events/**", "**/*_tests.rs", "**/tests_*.rs", "**/tests.rs",
                                 "**/testutil.rs", "**/test_support.rs") + LOG_OUTPUT_FILES
@@ -483,6 +484,8 @@ UNSAFE_CRATES = {
     "engine": "process, socket, file lock and clock system calls",
     "local-api": "the peer's user id, inherited descriptors and spawning",
     "notchlingd": "process facts, signals and disk calls",
+    "notchlingd-bots": "process groups and owner checks of bot and check runs",
+    "notchlingd-core": "process facts, file locks, owner checks and disk calls",
     "platform": "the operating system layer: FSEvents, power, notifications, sysctl",
     "ptyhost": "the pseudo terminal and its socket",
     "term": "the unix pseudo terminal",
@@ -559,7 +562,7 @@ RULES: List[Rule] = [
          exclude=LOG_WRITER_EXCLUDE),
     Rule("LINT-NO-UNBOUNDED-WAIT", "A wait in the daemon or engine has a deadline: use recv_timeout, wait_timeout and a read timeout; "
          "a join, recv or wait without one hung a build 13 hours",
-         ("crates/notchlingd/src/**/*.rs", "crates/engine/src/**/*.rs", "crates/bridge/src/**/*.rs",
+         ("crates/notchlingd*/src/**/*.rs", "crates/engine/src/**/*.rs", "crates/bridge/src/**/*.rs",
           "crates/cluster/src/**/*.rs"), _unbounded_wait,
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv(); }\n"),
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv_timeout(d); }\n"),
@@ -568,7 +571,7 @@ RULES: List[Rule] = [
          "unwrap_or_else(|e| e.into_inner()); no .unwrap(), .unwrap_err(), .expect(, .expect_err(, those four passed as "
          "an Option or Result function, panic!, unreachable!, todo! or unimplemented!; a method of your own named "
          "expect or unwrap is flagged too: rename it",
-         tuple(f"crates/{c}/src/**/*.rs" for c in ("notchlingd", "engine", "cluster", "work", "local-api")), panic_lint.no_panic,
+         tuple(f"crates/{c}/src/**/*.rs" for c in ("notchlingd*", "engine", "cluster", "work", "local-api")), panic_lint.no_panic,
          ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap(); }\n"),
          ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap_or_else(|e| e.into_inner()); }\n"),
          exclude=TEST_FILES),

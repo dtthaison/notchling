@@ -124,14 +124,14 @@ class ToolBranchTests(unittest.TestCase):
         self.assertEqual(len(hits("GUARD-TOOL-BRANCH", "crates/app/src/agy/x.rs", agy)), 1)
 
     def test_a_folded_daemon_area_keeps_its_flat_name_for_the_owner(self):
-        repo = make_repo({"crates/notchlingd/src/delegate/modules.rs": "", "crates/notchlingd/src/agy/modules.rs": ""})
+        repo = make_repo({"crates/notchlingd-core/src/delegate/modules.rs": "", "crates/notchlingd-core/src/agy/modules.rs": ""})
         line = 'fn f(t: Tool) -> u8 { match t { Tool::Agy => 1, Tool::Claude => 2, _ => 0 } }\n'
-        self.assertEqual(len(hits("GUARD-TOOL-BRANCH", "crates/notchlingd/src/delegate/agy_cli.rs", line, repo)), 2)
-        self.assertEqual(len(hits("GUARD-TOOL-BRANCH", "crates/notchlingd/src/agy/ops.rs", line, repo)), 1)
-        self.assertEqual(len(hits("GUARD-TOOL-BRANCH", "crates/notchlingd/src/delegate/agy_cli.rs", line)), 1)
+        self.assertEqual(len(hits("GUARD-TOOL-BRANCH", "crates/notchlingd-core/src/delegate/agy_cli.rs", line, repo)), 2)
+        self.assertEqual(len(hits("GUARD-TOOL-BRANCH", "crates/notchlingd-core/src/agy/ops.rs", line, repo)), 1)
+        self.assertEqual(len(hits("GUARD-TOOL-BRANCH", "crates/notchlingd-core/src/delegate/agy_cli.rs", line)), 1)
 
     def test_a_testkit_in_a_folder_is_a_test_file(self):
-        for path in ("crates/notchlingd/src/git/testkit.rs", "crates/notchlingd/src/git_testkit.rs"):
+        for path in ("crates/notchlingd-core/src/git/testkit.rs", "crates/notchlingd/src/git_testkit.rs"):
             self.assertFalse(rule("GUARD-FORGE").applies(path), path)
             self.assertFalse(rule("GUARD-TOOL-BRANCH").applies(path), path)
 

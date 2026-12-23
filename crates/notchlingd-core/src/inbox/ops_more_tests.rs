@@ -392,3 +392,17 @@ fn an_inbox_left_in_a_cluster_db_without_cluster_state_comes_back_to_notchling_d
     assert!(stored(&cluster_dir.join("cluster.db")).is_empty());
     reopened.close();
 }
+
+#[test]
+fn a_database_that_cannot_be_read_says_why_and_starts_empty() {
+    let tmp = Tmp::new("inbox-broken");
+    let dir = tmp.path("data");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("notchling.db"), vec![b'x'; 4096]).unwrap();
+    let ops = InboxOps::with_clock(dir, Arc::new(FakeRoom::default()), Arc::new(|| NOW));
+    let failed = ops.load().unwrap();
+    assert!(failed.starts_with("reading the inbox failed ("), "{failed}");
+    assert!(failed.ends_with("); starting it empty"), "{failed}");
+    assert!(ops.items().is_empty());
+    ops.close();
+}

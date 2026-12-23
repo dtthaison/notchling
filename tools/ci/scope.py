@@ -37,14 +37,15 @@ OWNERS = {
     "docs/agent-paths.md": ["notchling-notchlingd"],
     "perf-budgets.toml": ["notchling-notchlingd"],
     ".notchling/delivery.json": ["notchling-engine"],
-    "tools/guard/zones.json": ["notchling-engine", "notchling-notchlingd"],
-    "tools/bots/replay/": ["notchling-notchlingd"],
+    "tools/guard/zones.json": ["notchling-engine", "notchling-notchlingd-bots", "notchling-notchlingd"],
+    "tools/bots/replay/": ["notchling-notchlingd-bots"],
     "tools/locale/tests/": ["notchling-locale"],
     "tools/embed-eval/data/": ["notchling-embed", "notchling-engine"],
 }
 
 
 READERS = {
+    "crates/notchlingd/tests/fixtures/": ["notchling-notchlingd-core"],
     "crates/app/fixtures/": ["notchling-bridge", "notchling-engine"],
     "crates/engine/src/settings/keys/": ["notchling-events"],
 }

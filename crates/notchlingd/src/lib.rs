@@ -224,6 +224,10 @@ pub fn run(command: Command) -> i32 {
     }
 }
 
+pub(crate) fn say(line: &str) {
+    eprintln!("notchling: {line}");
+}
+
 fn layout_for(socket: Option<&Path>) -> Option<Layout> {
     let layout = Layout::from_env(socket);
     if layout.is_none() {

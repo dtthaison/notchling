@@ -289,8 +289,8 @@ class MacosTests(unittest.TestCase):
 
     def test_system_specific_code_runs_macos(self):
         for text in ('#[cfg(target_os = "macos")]', "#[cfg(unix)]", "#[cfg(windows)]", "use gpui::App;"):
-            self.assertEqual(scope.macos_reason(["crates/notchlingd/src/hook.rs"], lambda p: [text]),
-                             "crates/notchlingd/src/hook.rs", text)
+            self.assertEqual(scope.macos_reason(["crates/notchlingd-core/src/hook.rs"], lambda p: [text]),
+                             "crates/notchlingd-core/src/hook.rs", text)
         self.assertIsNone(scope.macos_reason(["docs/a.md"], lambda p: ["gpui"]))
 
     def test_portable_code_stays_on_linux(self):
@@ -388,8 +388,8 @@ class RealTreeTests(unittest.TestCase):
     def test_files_with_system_conditions_in_every_form_match(self):
         for path in ("crates/agent/src/mcp/launch.rs", "crates/agent/src/rules.rs",
                      "crates/cluster/src/grant_files.rs", "crates/cluster/src/login_files.rs",
-                     "crates/local-api/src/testutil.rs", "crates/notchlingd/src/install/ops.rs",
-                     "crates/notchlingd/src/bots/ops_tests.rs", "crates/app/src/checks/view.rs",
+                     "crates/local-api/src/testutil.rs", "crates/notchlingd-core/src/install/ops.rs",
+                     "crates/notchlingd-bots/src/bots/ops_tests.rs", "crates/app/src/checks/view.rs",
                      "crates/engine/src/organizations/folders.rs"):
             text = (ROOT / path).read_text()
             self.assertTrue(scope.windows_text(text), path)

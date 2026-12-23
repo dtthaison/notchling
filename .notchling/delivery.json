@@ -13,7 +13,7 @@
     "t0": ["crates/*/tests/**", "crates/**/*_tests.rs", "crates/**/*_test.rs", "crates/**/tests.rs", "**/*_test.dart", "docs/**", "!docs/notes/**", "!docs/decisions/**", "!docs/local/**", "locales/**", "crates/locale/src/generated/**", "changes/**", "tools/*/tests/**", "apps/flutter/test/**"],
     "t0NewOnly": [],
     "t1": ["crates/app/src/**", "crates/kit/**"],
-    "tests": ["crates/*/tests/**", "crates/**/*_tests.rs", "crates/notchlingd/src/op_kinds/**", "apps/flutter/test/**", "tools/*/tests/**"],
+    "tests": ["crates/*/tests/**", "crates/**/*_tests.rs", "crates/notchlingd*/src/op_kinds/**", "apps/flutter/test/**", "tools/*/tests/**"],
     "generated": ["Cargo.lock", "crates/locale/src/generated/**", "**/fixtures/**"]
   },
   "capabilities": {
@@ -37,7 +37,7 @@
   },
   "floor": {
     "goldenSample": "crates/engine/tests/goldens/sample.json",
-    "paths": [".notchling/delivery.json", ".github/workflows/ci.yml", "tools/guard/lint.py", "crates/notchlingd/src/delivery/gate.rs", "crates/work/src/delivery/tier.rs"],
+    "paths": [".notchling/delivery.json", ".github/workflows/ci.yml", "tools/guard/lint.py", "crates/notchlingd-bots/src/delivery/gate.rs", "crates/work/src/delivery/tier.rs"],
     "testSample": "crates/engine/src/sample_tests.rs"
   },
   "release": {

@@ -416,14 +416,19 @@ impl InboxOps {
         }
     }
 
-    pub fn load(&self) {
+    pub fn load(&self) -> Option<String> {
         let now = (self.clock)();
         self.settle_store(now);
         let at = lock(&self.store).clone();
-        let saved = inbox::load_from(&at, now).unwrap_or_else(|why| {
-            eprintln!("notchling: reading the inbox failed ({why}); starting it empty");
-            Book::new()
-        });
+        let (saved, failed) = match inbox::load_from(&at, now) {
+            Ok(book) => (book, None),
+            Err(why) => (
+                Book::new(),
+                Some(format!(
+                    "reading the inbox failed ({why}); starting it empty"
+                )),
+            ),
+        };
         let withdrawn: Vec<Change> = saved
             .items()
             .into_iter()
@@ -436,6 +441,7 @@ impl InboxOps {
         inner.responders.clear();
         inner.note(&withdrawn);
         inner.send(withdrawn);
+        failed
     }
 
     pub fn raise(&self, item: Item, responder: Option<Arc<dyn Responder>>) -> String {

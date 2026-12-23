@@ -36,11 +36,11 @@ FLOOR = _words("""
 .notchling/delivery.json .github/workflows/** .github/rulesets/** tools/github/** protocol/** crates/protocol/**
 docs/notes/** docs/decisions/** docs/policies/** GOVERNANCE.md **/*token* **/*keychain* **/*oauth* **/*credential*
 **/*secret* **/*login* crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/consent/** crates/cluster/src/worker_switch*
-crates/app/src/accounts/** crates/notchlingd/src/accounts_* crates/notchlingd/src/accounts/** crates/notchlingd/src/vault_* crates/notchlingd/src/vault/** crates/notchlingd/src/switch* crates/notchlingd/src/switch/**
+crates/app/src/accounts/** crates/notchlingd*/src/accounts_* crates/notchlingd*/src/accounts/** crates/notchlingd*/src/vault_* crates/notchlingd*/src/vault/** crates/notchlingd*/src/switch* crates/notchlingd*/src/switch/**
 crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
 crates/work/src/delivery/** crates/work/src/release/** crates/work/src/checks/** crates/work/src/delegate_ledger/**
-crates/engine/src/checks/** crates/engine/src/guard/** crates/notchlingd/src/delivery_* crates/notchlingd/src/delivery/** crates/notchlingd/src/checks_* crates/notchlingd/src/checks/**
-crates/notchlingd/src/autonomy_* crates/notchlingd/src/bots_* crates/notchlingd/src/bots/** crates/engine/src/bots/** crates/work/src/bots/** tools/guard/** tools/ci/**
+crates/engine/src/checks/** crates/engine/src/guard/** crates/notchlingd*/src/delivery_* crates/notchlingd*/src/delivery/** crates/notchlingd*/src/checks_* crates/notchlingd*/src/checks/**
+crates/notchlingd*/src/autonomy_* crates/notchlingd*/src/bots_* crates/notchlingd*/src/bots/** crates/engine/src/bots/** crates/work/src/bots/** tools/guard/** tools/ci/**
 tools/check.sh tools/strip_comments.py docs/goals.md docs/rules.md tools/flaky-tests.txt
 """)
 GOLDENS = ("**/golden/**", "**/goldens/**", "**/*_golden.json", "**/*_golden.png", "**/*_golden.txt",
@@ -54,18 +54,18 @@ tools/test-python.sh tools/lane.sh tools/gh-bot*.sh tools/bundle-next.sh tools/b
 tools/strip_comments.py tools/flaky-tests.txt changes/README.md protocol/** vendor/**
 crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/install/**
 crates/engine/src/consent/** crates/cluster-net/** crates/cluster/src/grant* crates/cluster/src/worker_switch*
-crates/cluster/src/invite* crates/engine/src/grant_files_sys.rs crates/engine/src/control/grant_value.rs crates/notchlingd/src/accounts_* crates/notchlingd/src/accounts/** crates/notchlingd/src/vault_* crates/notchlingd/src/vault/**
-crates/notchlingd/src/hook* crates/notchlingd/src/hook/** crates/notchlingd/src/install_* crates/notchlingd/src/install/** crates/notchlingd/src/switch* crates/notchlingd/src/switch/**
-crates/notchlingd/src/cluster_logins* crates/notchlingd/src/cluster/logins* crates/notchlingd/src/cluster_join* crates/notchlingd/src/cluster/join* crates/notchlingd/src/cluster_invite* crates/notchlingd/src/cluster/invite*
+crates/cluster/src/invite* crates/engine/src/grant_files_sys.rs crates/engine/src/control/grant_value.rs crates/notchlingd*/src/accounts_* crates/notchlingd*/src/accounts/** crates/notchlingd*/src/vault_* crates/notchlingd*/src/vault/**
+crates/notchlingd*/src/hook* crates/notchlingd*/src/hook/** crates/notchlingd*/src/install_* crates/notchlingd*/src/install/** crates/notchlingd*/src/switch* crates/notchlingd*/src/switch/**
+crates/notchlingd*/src/cluster_logins* crates/notchlingd*/src/cluster/logins* crates/notchlingd*/src/cluster_join* crates/notchlingd*/src/cluster/join* crates/notchlingd*/src/cluster_invite* crates/notchlingd*/src/cluster/invite*
 apps/flutter/lib/features/pairing/** locales/*/consent.ftl locales/languages.json crates/engine/src/bots/** crates/work/src/bots/**
-crates/engine/src/github/** crates/engine/src/delivery/** crates/work/src/github/** crates/work/src/delivery/** crates/work/src/release/** crates/notchlingd/src/bots_* crates/notchlingd/src/bots/**
-crates/notchlingd/src/delivery_* crates/notchlingd/src/delivery/** crates/app/src/welcome/updates.rs
+crates/engine/src/github/** crates/engine/src/delivery/** crates/work/src/github/** crates/work/src/delivery/** crates/work/src/release/** crates/notchlingd*/src/bots_* crates/notchlingd*/src/bots/**
+crates/notchlingd*/src/delivery_* crates/notchlingd*/src/delivery/** crates/app/src/welcome/updates.rs
 """)
 
 DEFAULT_T0 = ("docs/**", "!docs/local/**", "README.md", "locales/**", "crates/locale/src/generated/**")
 DEFAULT_T0_NEW_ONLY = ("changes/*.md", "!changes/README.md")
 DEFAULT_TESTS = _words("""
-crates/*/tests/** crates/**/tests/** crates/**/*_tests.rs crates/**/*_test.rs crates/**/tests.rs crates/notchlingd/src/op_kinds/**
+crates/*/tests/** crates/**/tests/** crates/**/*_tests.rs crates/**/*_test.rs crates/**/tests.rs crates/notchlingd*/src/op_kinds/**
 apps/flutter/test/** **/*_test.dart tools/*/tests/**
 """)
 DEFAULT_GENERATED = ("Cargo.lock", "crates/locale/src/generated/**", "**/fixtures/**", "**/goldens/**")
