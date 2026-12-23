@@ -488,6 +488,7 @@ fn bad_arguments_are_refused_before_anything_is_read() {
 mod deliver;
 #[path = "fix_tests.rs"]
 mod fixes;
+#[cfg(unix)]
 #[path = "refresh_tests.rs"]
 mod refresh;
 #[path = "worker_tests.rs"]
