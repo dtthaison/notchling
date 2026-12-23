@@ -53,10 +53,15 @@ pub fn folders(
     path: String,
     codex_home: Option<&std::ffi::OsStr>,
 ) -> Folders {
-    let network = Settings::open(&layout.data_dir.join("settings.json"))
-        .ok()
-        .and_then(|s| s.get_bool("codexNetwork"))
-        .unwrap_or(true);
+    let settings = Settings::open(&layout.data_dir.join("settings.json")).ok();
+    let on = |key: &str| {
+        settings
+            .as_ref()
+            .and_then(|s| s.get_bool(key))
+            .unwrap_or(true)
+    };
+    let network = on("codexNetwork");
+    let continue_after_network = on(notchling_engine::control::network::KEY);
     Folders {
         home: real_home.to_path_buf(),
         codex_home: layout.codex_dir_with(codex_home),
@@ -64,6 +69,7 @@ pub fn folders(
         claude_json: layout.home().join(".claude.json"),
         path,
         network,
+        continue_after_network,
         catalog_file: layout.state_dir().join("catalog.json"),
         quota_dir: Some(layout.data_dir.join("daemon").join("accounts")),
     }
@@ -685,6 +691,7 @@ mod tests {
         assert_eq!(f.antigravity, Path::new("/home/me/.gemini/antigravity-cli"));
         assert_eq!(f.claude_json, Path::new("/home/me/.claude.json"));
         assert!(f.network, "on unless the settings say off");
+        assert!(f.continue_after_network);
         let custom = folders(
             &layout(None),
             Path::new("/home/me"),
@@ -744,18 +751,19 @@ mod tests {
     }
 
     #[test]
-    fn the_network_follows_the_codex_network_setting() {
+    fn the_network_switches_follow_their_settings() {
         let dir = std::env::temp_dir().join(format!("nl-delegate-cli-{}", std::process::id()));
         let data = dir.join("notchling");
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(
             data.join("settings.json"),
-            r#"{"version":1,"values":{"codexNetwork":false}}"#,
+            r#"{"version":1,"values":{"codexNetwork":false,"continueAfterNetworkLoss":false}}"#,
         )
         .unwrap();
         let root = dir.to_string_lossy().into_owned();
         let f = folders(&layout(Some(&root)), Path::new("/h"), String::new(), None);
         assert!(!f.network);
+        assert!(!f.continue_after_network);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

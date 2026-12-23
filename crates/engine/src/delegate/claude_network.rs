@@ -68,7 +68,7 @@ pub(super) fn run(
     let mut outcome = claude_run::run(options, &quiet);
     for length in waits {
         let left = options.timeout.saturating_sub(started.elapsed());
-        if !lost(&outcome) || left < *length + LEFT_AT_LEAST {
+        if !deps.continue_after_network || !lost(&outcome) || left < *length + LEFT_AT_LEAST {
             break;
         }
         let Some(session) = outcome.session.clone().filter(|s| !s.is_empty()) else {

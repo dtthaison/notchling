@@ -19,6 +19,7 @@ fn folders(root: &Path) -> Folders {
         claude_json: root.join("claude.json"),
         path: String::new(),
         network: false,
+        continue_after_network: true,
         catalog_file: root.join("catalog.json"),
         quota_dir: Some(root.join("quota")),
     }

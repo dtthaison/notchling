@@ -1,6 +1,9 @@
 use super::{Event, Session};
 use crate::provider::{Message, ProviderError, Role};
 use crate::transcript::Line;
+use notchling_engine::control::network;
+use notchling_engine::settings::Settings;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -23,6 +26,27 @@ impl Default for NetworkWaits {
             first_answer: Duration::from_secs(2 * 60),
             later: Duration::from_secs(30 * 60),
             cuts: 3,
+        }
+    }
+}
+
+impl NetworkWaits {
+    pub fn none() -> NetworkWaits {
+        NetworkWaits {
+            delays: Vec::new(),
+            first_answer: Duration::ZERO,
+            later: Duration::ZERO,
+            cuts: 0,
+        }
+    }
+
+    pub fn from_settings(data: Option<&Path>) -> NetworkWaits {
+        let off = data
+            .and_then(|data| Settings::open(&data.join("settings.json")).ok())
+            .is_some_and(|settings| !network::enabled(&settings));
+        match off {
+            true => NetworkWaits::none(),
+            false => NetworkWaits::default(),
         }
     }
 }

@@ -533,7 +533,10 @@ pub(crate) fn run_prompt(
     .with_id(&id)
     .with_input(a.effort, profile, a.images, home, &deps.default_home)
     .with_skills(&skill_set.active)
-    .with_isolated(a.isolated);
+    .with_isolated(a.isolated)
+    .with_network_waits(crate::run::NetworkWaits::from_settings(
+        location.map(|(data, _)| data),
+    ));
     if let Some((_, records)) = &resumed {
         session.resume(records);
     }

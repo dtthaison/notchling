@@ -82,6 +82,7 @@ pub fn rig(agy: AcpFake) -> Rig {
         codex_media_root: root.join("codex-home/generated_images"),
         path: "/fake/bin".into(),
         network: true,
+        continue_after_network: true,
         catalog_file: Some(root.join("catalog.json")),
         notchling_binary: PathBuf::from("/fake/notchling"),
         agy_binary: Some("/fake/agy".into()),

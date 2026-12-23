@@ -14,5 +14,5 @@ app, and for the first tick (2 s at most) after one attaches. Each change of the
 (taken, swapped between `system` and `display`, let go), sent only when the hold changes and never for a refused one. `engine::awake::state_json` and `holding_in` are the one
 form of the reply and the event.
 
-`wake_loop.rs` (continue agents after sleep, setting `continueAfterSleep`) has no op: it types into a cut-off
-job through the same path as `session.reply` and so only while `acting` is on and an app is attached.
+`wake_loop.rs` (continue agents after sleep, setting `continueAfterSleep`, and after a network drop, setting
+`continueAfterNetworkLoss`) has no op: it types into a cut-off job through the same path as `session.reply` and so only while `acting` is on and an app is attached.

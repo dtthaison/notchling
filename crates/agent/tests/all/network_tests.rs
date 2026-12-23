@@ -184,3 +184,22 @@ fn stop_ends_the_wait_at_once() {
     assert_eq!((out.stop, out.error), (Stop::Interrupted, None));
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn the_setting_turns_the_wait_off() {
+    let data = std::env::temp_dir().join(format!("nl-agent-net-{}", std::process::id()));
+    std::fs::create_dir_all(&data).unwrap();
+    assert_eq!(NetworkWaits::from_settings(None).cuts, 3);
+    assert_eq!(NetworkWaits::from_settings(Some(&data)).cuts, 3);
+    std::fs::write(
+        data.join("settings.json"),
+        r#"{"version":1,"values":{"continueAfterNetworkLoss":false}}"#,
+    )
+    .unwrap();
+    let off = NetworkWaits::from_settings(Some(&data));
+    let _ = std::fs::remove_dir_all(&data);
+    let f = fake();
+    f.push(Err(OFFLINE.into()));
+    let (out, notes, _) = run(&mut session(&f, false, off));
+    assert_eq!((out.stop, notes, f.requests().len()), (Stop::Error, 0, 1));
+}

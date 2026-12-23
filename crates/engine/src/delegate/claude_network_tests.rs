@@ -72,6 +72,12 @@ fn a_limit_a_stop_and_a_short_deadline_do_not_wait() {
     assert!(!lost(&go(&rig, &[Duration::ZERO]).0));
     assert_eq!(rig.claude.specs().len(), 1);
 
+    let (mut rig, _) = claude_rig();
+    rig.deps.continue_after_network = false;
+    rig.claude.push(FakeRun::ok(&[INIT, LOST_LINE]));
+    go(&rig, &[Duration::ZERO]);
+    assert_eq!(rig.claude.specs().len(), 1, "the setting is off");
+
     let (rig, _) = claude_rig();
     rig.claude.push(FakeRun::ok(&[INIT, LOST_LINE]));
     go(&rig, &[Duration::from_secs(1_000_000)]);
