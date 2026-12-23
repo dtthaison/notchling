@@ -113,7 +113,13 @@ fn a_failed_refresh_leaves_what_the_machine_already_held() {
     assert_eq!(sent(&fake, GRANT_REVOKE), Vec::<Value>::new());
 }
 
-fn taken_back(held: &[&str], then: fn(&mut ClusterState, &NodeId)) -> Vec<Value> {
+type Then = fn(&mut ClusterState, &NodeId);
+
+fn taken_back(held: &[&str], then: Then) -> Vec<Value> {
+    taken_back_after(None, held, then)
+}
+
+fn taken_back_after(lost: Option<usize>, held: &[&str], then: Then) -> Vec<Value> {
     let fake = Arc::new(Fake::default());
     fake.expect("api-key", false);
     fake.expect("db-pass", false);
@@ -125,6 +131,7 @@ fn taken_back(held: &[&str], then: fn(&mut ClusterState, &NodeId)) -> Vec<Value>
     fake.with(|i| {
         i.state = Some(state);
         i.me = Some(vault.id.clone());
+        i.fail_after = lost.map(|sent| (GRANT_DELIVER, sent));
         i.after_send = Some(Box::new(move |f| {
             f.with(|i| {
                 if let Some(state) = i.state.as_mut() {
@@ -154,18 +161,22 @@ fn allow_only(state: &mut ClusterState, node: &NodeId, names: &[&str]) {
 const BOTH: [&str; 2] = ["api-key", "db-pass"];
 
 #[test]
-fn permission_lost_midway_takes_back_what_was_delivered_held_or_not() {
-    for held in [&BOTH[..], &[]] {
-        let gone = taken_back(held, |state, node| allow_only(state, node, &[]));
-        assert_eq!(gone, [json!(["api-key"])], "{held:?}");
-    }
+fn permission_lost_midway_takes_back_what_was_delivered_and_what_was_held() {
+    let lost = |state: &mut ClusterState, node: &NodeId| allow_only(state, node, &[]);
+    assert_eq!(taken_back(&[], lost), [json!(["api-key"])]);
+    assert_eq!(taken_back(&BOTH, lost), [json!(BOTH)]);
 }
 
 #[test]
 fn permission_lost_for_one_secret_leaves_the_held_yes_of_the_other() {
     let lost = |state: &mut ClusterState, node: &NodeId| allow_only(state, node, &["api-key"]);
-    assert_eq!(taken_back(&BOTH, lost), Vec::<Value>::new());
-    assert_eq!(taken_back(&["db-pass"], lost), [json!(["api-key"])]);
+    assert_eq!(taken_back(&BOTH, lost), [json!(["db-pass"])]);
+    assert_eq!(taken_back(&["db-pass"], lost), [json!(BOTH)]);
+    assert_eq!(
+        taken_back_after(Some(0), &BOTH, lost),
+        [json!(["db-pass"])],
+        "the delivery itself failed"
+    );
 }
 
 #[test]
@@ -176,13 +187,44 @@ fn a_primary_that_moves_midway_leaves_every_held_yes() {
 }
 
 #[test]
-fn a_job_or_a_machine_that_ends_midway_takes_back_what_was_delivered() {
+fn only_names_of_the_request_are_taken_back() {
     let ended = |state: &mut ClusterState, _: &NodeId| state.jobs.clear();
-    assert_eq!(taken_back(&BOTH, ended), [json!(["api-key"])]);
+    let held = ["api-key", "never-asked-for"];
+    assert_eq!(taken_back(&held, ended), [json!(["api-key"])]);
+}
+
+#[test]
+fn a_refused_refresh_takes_back_the_yes_for_a_secret_the_machine_lost() {
+    let fake = Arc::new(Fake::default());
+    fake.expect("api-key", false);
+    fake.expect("db-pass", false);
+    let vault = member("vault-mac");
+    let w = worker(&BOTH);
+    let job = job_on(&w, &BOTH, JobState::Running);
+    let mut args = request_args(&job);
+    args["names"] = json!(BOTH);
+    args["held"] = json!(BOTH);
+    fake.with(|i| {
+        i.state = Some(cluster(&vault, &vault, &w, job.clone()));
+        i.me = Some(vault.id.clone());
+    });
+    fake.with(|i| allow_only(i.state.as_mut().expect("a state"), &w.id, &["api-key"]));
+    let refused = broker(&fake).request(&origin(&w), &args);
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Forbidden);
+    assert_eq!(sent(&fake, GRANT_DELIVER), Vec::<Value>::new());
+    let gone = sent(&fake, GRANT_REVOKE);
+    assert_eq!(gone.len(), 1);
+    assert_eq!(gone[0]["names"], json!(["db-pass"]));
+}
+
+#[test]
+fn a_job_or_a_machine_that_ends_midway_takes_back_every_yes() {
+    let ended = |state: &mut ClusterState, _: &NodeId| state.jobs.clear();
+    assert_eq!(taken_back(&BOTH, ended), [json!(BOTH)]);
     let removed = |state: &mut ClusterState, node: &NodeId| {
         state.members.remove(node);
     };
-    assert_eq!(taken_back(&BOTH, removed), [json!(["api-key"])]);
+    assert_eq!(taken_back(&BOTH, removed), [json!(BOTH)]);
 }
 
 #[test]

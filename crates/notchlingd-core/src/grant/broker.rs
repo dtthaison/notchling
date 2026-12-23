@@ -147,6 +147,29 @@ fn canonical(names: &[String]) -> Result<Vec<String>, ApiError> {
     Ok(seen)
 }
 
+fn primary_vault(state: &ClusterState, me: &NodeId) -> bool {
+    state.vault == *me && state.home == *me
+}
+
+fn still_in(state: &ClusterState, me: &NodeId, job: &str, names: &[String]) -> Result<(), String> {
+    if !primary_vault(state, me) {
+        return Err("this machine isn't the primary vault node now".to_string());
+    }
+    let found = state.jobs.get(job).ok_or("the job is gone")?;
+    if !matches!(found.state, JobState::Running | JobState::Dispatching) {
+        return Err(format!("job {job} isn't running"));
+    }
+    let member = state
+        .members
+        .get(&found.spec.node)
+        .filter(|m| m.state == MemberState::Active)
+        .ok_or("that machine isn't an active member")?;
+    match names.iter().find(|n| !member.secrets.allows(n)) {
+        Some(_) => Err(format!("a secret isn't allowed on {} now", member.name)),
+        None => Ok(()),
+    }
+}
+
 fn audited(name: &str) -> &str {
     if valid_name(name) {
         name
@@ -206,6 +229,43 @@ impl GrantBroker {
         (who, held): (&ReleaseFor, &[String]),
     ) -> Result<Grant, ApiError> {
         let names = canonical(names)?;
+        let mut sent: Vec<String> = Vec::new();
+        let granted = self.grant_names(job, facts, &names, who, &mut sent);
+        if granted.is_err() {
+            self.take_back(job, &names, (&sent, held));
+        }
+        granted
+    }
+
+    fn take_back(&self, job: &Job, names: &[String], (sent, held): (&[String], &[String])) {
+        let (state, me) = (self.view.state(), self.view.me());
+        let lost = |name: &String| match (&state, &me) {
+            (Some(state), Some(me)) if primary_vault(state, me) => {
+                still_in(state, me, &job.id, std::slice::from_ref(name)).is_err()
+            }
+            _ => false,
+        };
+        let gone: Vec<String> = names
+            .iter()
+            .filter(|name| match held.contains(name) {
+                true => lost(name),
+                false => sent.contains(name),
+            })
+            .cloned()
+            .collect();
+        if !gone.is_empty() {
+            let _ = self.revoke_names(&job.id, &job.spec.node, Some(&gone));
+        }
+    }
+
+    fn grant_names(
+        &self,
+        job: &Job,
+        facts: &Facts,
+        names: &[String],
+        who: &ReleaseFor,
+        sent: &mut Vec<String>,
+    ) -> Result<Grant, ApiError> {
         let ask = |name: &str, looked: Option<&Looked>| {
             decide(&GrantAsk {
                 node: &facts.member,
@@ -222,7 +282,7 @@ impl GrantBroker {
             refused(why)
         };
         let mut wait: Option<String> = None;
-        for name in &names {
+        for name in names {
             match ask(name, None) {
                 GrantDecision::Refuse(why) => return Err(no(name, why)),
                 GrantDecision::Wait(why) => wait = wait.or(Some(why)),
@@ -232,7 +292,7 @@ impl GrantBroker {
         if let Some(why) = wait {
             return Ok(Grant::Waiting(why));
         }
-        let looked = self.vault.lookup(&names)?;
+        let looked = self.vault.lookup(names)?;
         if looked.len() != names.len() {
             return Err(failed("the vault answered for the wrong names"));
         }
@@ -243,14 +303,14 @@ impl GrantBroker {
                 GrantDecision::Release | GrantDecision::Ask => {}
             }
         }
-        let still = || self.still(&job.id, &names);
-        let released =
-            self.vault
-                .release(who, &names, &still)
-                .map_err(|e| match reason_of(&e) {
-                    None if !self.is_primary_vault() => missed(who.quiet, e),
-                    _ => e,
-                })?;
+        let still = || self.still(&job.id, names);
+        let released = self
+            .vault
+            .release(who, names, &still)
+            .map_err(|e| match reason_of(&e) {
+                None if !self.is_primary_vault() => missed(who.quiet, e),
+                _ => e,
+            })?;
         let expires = expires_ms((self.clock)());
         let changed = |why: String, unsent: &[String]| {
             for name in unsent {
@@ -262,7 +322,7 @@ impl GrantBroker {
                 missed(who.quiet, refused(why))
             }
         };
-        still().map_err(|why| changed(why, &names))?;
+        still().map_err(|why| changed(why, names))?;
         for (entry, _) in &released.values {
             let name = entry.id();
             let release = Release {
@@ -275,24 +335,9 @@ impl GrantBroker {
                 .released(&release)
                 .map_err(|_| failed(LOG_DOWN))?;
         }
-        let mut delivered: Vec<String> = Vec::new();
-        let take_back = |sent: &[String], kept: &[String]| {
-            let gone: Vec<String> = sent
-                .iter()
-                .filter(|name| !kept.contains(name))
-                .cloned()
-                .collect();
-            if !gone.is_empty() {
-                let _ = self.revoke_names(&job.id, &job.spec.node, Some(&gone));
-            }
-        };
         for (entry, value) in &released.values {
             let name = entry.id();
-            if let Err(why) = still() {
-                take_back(&delivered, &self.still_allowed(&job.id, held));
-                let unsent = &names[delivered.len().min(names.len())..];
-                return Err(changed(why, unsent));
-            }
+            still().map_err(|why| changed(why, &names[sent.len().min(names.len())..]))?;
             let mut args = json!({
                 "job": job.id,
                 "name": name,
@@ -302,53 +347,25 @@ impl GrantBroker {
             if who.live {
                 args["live"] = json!(true);
             }
-            if let Err(e) = self.link.call(&job.spec.node, GRANT_DELIVER, args) {
-                let mut sent = delivered.clone();
-                sent.push(name);
-                take_back(&sent, held);
-                return Err(missed(who.quiet, e));
-            }
-            delivered.push(name);
+            sent.push(name);
+            self.link
+                .call(&job.spec.node, GRANT_DELIVER, args)
+                .map_err(|e| missed(who.quiet, e))?;
         }
-        Ok(Grant::Delivered(delivered))
+        Ok(Grant::Delivered(sent.clone()))
     }
 
     fn is_primary_vault(&self) -> bool {
         match (self.view.state(), self.view.me()) {
-            (Some(state), Some(me)) => state.vault == me && state.home == me,
+            (Some(state), Some(me)) => primary_vault(&state, &me),
             _ => false,
         }
-    }
-
-    fn still_allowed(&self, job: &str, held: &[String]) -> Vec<String> {
-        if !self.is_primary_vault() {
-            return held.to_vec();
-        }
-        held.iter()
-            .filter(|name| self.still(job, std::slice::from_ref(name)).is_ok())
-            .cloned()
-            .collect()
     }
 
     fn still(&self, job: &str, names: &[String]) -> Result<(), String> {
         let state = self.view.state().ok_or("this node is in no cluster")?;
         let me = self.view.me().ok_or("this node is in no cluster")?;
-        if state.vault != me || state.home != me {
-            return Err("this machine isn't the primary vault node now".to_string());
-        }
-        let found = state.jobs.get(job).ok_or("the job is gone")?;
-        if !matches!(found.state, JobState::Running | JobState::Dispatching) {
-            return Err(format!("job {job} isn't running"));
-        }
-        let member = state
-            .members
-            .get(&found.spec.node)
-            .filter(|m| m.state == MemberState::Active)
-            .ok_or("that machine isn't an active member")?;
-        match names.iter().find(|n| !member.secrets.allows(n)) {
-            Some(_) => Err(format!("a secret isn't allowed on {} now", member.name)),
-            None => Ok(()),
-        }
+        still_in(&state, &me, job, names)
     }
 
     pub fn attach(&self, args: &Value) -> Result<Value, ApiError> {
