@@ -16,13 +16,15 @@ pub(super) const WAITS: [Duration; 6] = [
     Duration::from_secs(600),
 ];
 const LOOK: Duration = Duration::from_millis(100);
-const LEFT_AT_LEAST: Duration = Duration::from_secs(5);
-const LOST: [&str; 5] = [
+const LEFT_AT_LEAST: Duration = Duration::from_secs(60);
+const LOST: [&str; 7] = [
     "Connection lost",
     "The response stopped arriving",
     "Can't reach the API server",
     "No internet route",
     "went to sleep mid-response",
+    "Connection refused",
+    "Unable to connect to API",
 ];
 
 pub(super) fn lost(outcome: &Outcome) -> bool {
@@ -32,9 +34,12 @@ pub(super) fn lost(outcome: &Outcome) -> bool {
         })
 }
 
-fn wait(length: Duration, stop: &AtomicBool) -> bool {
+fn wait(length: Duration, deps: &Deps) -> bool {
     let end = Instant::now() + length;
-    while !stop.load(Ordering::SeqCst) {
+    while !deps.stop.load(Ordering::SeqCst) {
+        if let Some(heard) = &deps.heard {
+            heard();
+        }
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return true;
@@ -75,7 +80,7 @@ pub(super) fn run(
             break;
         };
         let _ = writeln!(err, "{}", crate::words::delegate::network_waiting());
-        if !wait(*length, &deps.stop) {
+        if !wait(*length, deps) {
             break;
         }
         let mut next = options.clone();
@@ -85,7 +90,7 @@ pub(super) fn run(
         let before = outcome;
         outcome = claude_run::run(&next, &quiet);
         outcome.tokens = sum(before.tokens, outcome.tokens);
-        outcome.cost_usd = sum(before.cost_usd, outcome.cost_usd);
+        outcome.cost_usd = outcome.cost_usd.or(before.cost_usd);
         outcome.session = outcome.session.or(before.session);
         outcome.seconds = started.elapsed().as_secs_f64();
     }

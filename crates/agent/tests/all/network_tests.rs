@@ -203,3 +203,55 @@ fn the_setting_turns_the_wait_off() {
     let (out, notes, _) = run(&mut session(&f, false, off));
     assert_eq!((out.stop, notes, f.requests().len()), (Stop::Error, 0, 1));
 }
+
+#[test]
+fn stop_after_a_cut_leaves_no_order_to_continue_behind() {
+    let f = fake();
+    f.push(Ok(cut_after("half ")));
+    f.push(Ok(text_answer("fine")));
+    let long = NetworkWaits {
+        delays: vec![Duration::from_secs(15)],
+        ..waits()
+    };
+    let mut s = session(&f, false, long);
+    let stop = cancel();
+    let asked = stop.clone();
+    let out = s.run("go", &stop, &mut |e| {
+        if matches!(e, Event::Note { .. }) {
+            asked.store(true, Ordering::SeqCst);
+        }
+    });
+    assert_eq!(out.stop, Stop::Interrupted);
+    let (out, _, _) = run(&mut s);
+    assert_eq!(out.stop, Stop::Done);
+    let sent = messages(&f, 1);
+    let texts: Vec<&str> = sent.iter().filter_map(|m| m["content"].as_str()).collect();
+    assert!(texts.contains(&"half "), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.contains("Continue exactly")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn a_network_that_never_returns_after_a_cut_leaves_no_order_to_continue_behind() {
+    let f = fake();
+    f.push(Ok(cut_after("half ")));
+    f.push(Err(OFFLINE.into()));
+    f.push(Ok(text_answer("fine")));
+    let short = NetworkWaits {
+        delays: vec![Duration::from_millis(60)],
+        first_answer: Duration::from_millis(100),
+        later: Duration::from_millis(100),
+        ..waits()
+    };
+    let mut s = session(&f, false, short);
+    assert_eq!(run(&mut s).0.stop, Stop::Error);
+    assert_eq!(run(&mut s).0.stop, Stop::Done);
+    let sent = messages(&f, 2);
+    let texts: Vec<&str> = sent.iter().filter_map(|m| m["content"].as_str()).collect();
+    assert!(
+        !texts.iter().any(|t| t.contains("Continue exactly")),
+        "{texts:?}"
+    );
+}

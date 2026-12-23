@@ -73,16 +73,15 @@ pub trait HttpStream: Send + Sync {
     }
 }
 
-const UNREACHABLE: [&str; 8] = [
+const UNREACHABLE: [&str; 6] = [
     LOOKUP_FAILED,
     LOOKUP_SLOW,
     NOT_CONNECTED,
     HANDSHAKE_SLOW,
     HANDSHAKE_LOST,
     NOT_SENT,
-    CLOSED,
-    HEAD_LOST,
 ];
+const LOST_ON_THE_WAY: [&str; 2] = [CLOSED, HEAD_LOST];
 const HANDSHAKE_SLOW: &str = "the secure connection timed out";
 const HANDSHAKE_LOST: &str = "the secure connection was lost";
 const NOT_SENT: &str = "the request couldn't be sent";
@@ -91,6 +90,10 @@ const HEAD_LOST: &str = "the answer couldn't be read";
 
 pub fn is_unreachable(message: &str) -> bool {
     UNREACHABLE.contains(&message)
+}
+
+pub fn is_cut(message: &str) -> bool {
+    LOST_ON_THE_WAY.contains(&message)
 }
 
 pub fn cancelled_error() -> std::io::Error {
@@ -308,7 +311,9 @@ impl TlsStream {
                 Ok(0) => return Err(CLOSED.into()),
                 Ok(n) => head.extend_from_slice(&chunk[..n]),
                 Err(e) if is_cancelled(&e) => return Err("cancelled".into()),
-                Err(e) if deadline.is_some() && e.kind() == std::io::ErrorKind::TimedOut => {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::TimedOut && e.raw_os_error().is_none() =>
+                {
                     return Err("the answer timed out".into())
                 }
                 Err(_) => return Err(HEAD_LOST.into()),

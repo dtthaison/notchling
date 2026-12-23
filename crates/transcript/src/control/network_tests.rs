@@ -60,7 +60,7 @@ fn each_new_cut_waits_longer_and_it_gives_up_in_the_end() {
 }
 
 #[test]
-fn an_answer_in_between_starts_the_waits_over() {
+fn ten_minutes_of_work_in_between_start_the_waits_over() {
     let mut r = NetworkResumer::default();
     let agents = [job("a", AgentGroup::Completed)];
     assert_eq!(
@@ -68,13 +68,43 @@ fn an_answer_in_between_starts_the_waits_over() {
             .len(),
         1
     );
-    assert!(r.check(&agents, 30_000, true, &mut |_| None).is_empty());
-    let at = 40_000;
+    let soon = WAITS_MS[0] + 5_000;
+    assert!(r
+        .check(&agents, soon + WAITS_MS[0], true, &mut |_| cut("c2", soon))
+        .is_empty());
+    assert!(r.check(&agents, soon, true, &mut |_| None).is_empty());
+    let at = WAITS_MS[0] + WORKED_MS;
     assert_eq!(
-        r.check(&agents, at + WAITS_MS[0], true, &mut |_| cut("c2", at))
+        r.check(&agents, at + WAITS_MS[0], true, &mut |_| cut("c3", at))
             .len(),
         1
     );
+}
+
+#[test]
+fn a_job_that_could_not_be_told_is_tried_again_later() {
+    let mut r = NetworkResumer::default();
+    let agents = [job("a", AgentGroup::Completed)];
+    let mut lost = |_: &Agent| cut("c1", 0);
+    assert_eq!(r.check(&agents, WAITS_MS[0], true, &mut lost).len(), 1);
+    r.not_told("a");
+    assert!(r
+        .check(&agents, WAITS_MS[1] - 1, true, &mut lost)
+        .is_empty());
+    assert_eq!(r.check(&agents, WAITS_MS[1], true, &mut lost).len(), 1);
+    assert!(r.check(&agents, WAITS_MS[2], true, &mut lost).is_empty());
+}
+
+#[test]
+fn a_job_the_user_stopped_stays_stopped() {
+    let state = serde_json::json!({"state": "stopped", "sessionId": "s"});
+    let mut stopped = crate::sessions::jobs::agent_from_job(&state, "a", None, &|_| None);
+    assert_eq!(stopped.label, STOPPED);
+    stopped.group = AgentGroup::Completed;
+    let mut r = NetworkResumer::default();
+    assert!(r
+        .check(&[stopped], 60_000, true, &mut |_| cut("c", 0))
+        .is_empty());
 }
 
 #[test]
@@ -120,4 +150,19 @@ fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
             "{name} is old"
         );
     }
+}
+
+#[test]
+fn after_clear_the_new_conversation_is_the_one_that_is_read() {
+    let tmp = TempDir::new("network-cut-cleared");
+    let old = tmp.write("old.jsonl", &format!("{LOST}\n"));
+    let mut a = job("a", AgentGroup::Completed);
+    a.name = "build".into();
+    a.transcript_path = Some(old.to_string_lossy().into_owned());
+    let now = i64::try_from(UNIX_EPOCH.elapsed().unwrap().as_millis()).unwrap();
+    assert!(CutReader::default().cut_of(&a, now).is_some());
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    let head = r#"{"type":"agent-name","agentName":"build","hookName":"SessionStart:clear"}"#;
+    tmp.write("new.jsonl", &format!("{head}\n{FINE}\n"));
+    assert_eq!(CutReader::default().cut_of(&a, now), None);
 }

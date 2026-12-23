@@ -231,7 +231,12 @@ impl WakeLoop {
             .resumer
             .check(&agents, now, connected, &mut |a| cut_of(&agents, a, now));
         drop(held);
-        self.tell(&agents, &nudges, "the network dropped");
+        let missed = self.tell(&agents, &nudges, "the network dropped");
+        if let Some(watch) = lock(&self.network).as_mut() {
+            for id in &missed {
+                watch.resumer.not_told(id);
+            }
+        }
         nudges
     }
 
@@ -253,12 +258,17 @@ impl WakeLoop {
         nudges
     }
 
-    fn tell(&self, agents: &[Agent], nudges: &[Nudge], after: &str) {
+    fn tell(&self, agents: &[Agent], nudges: &[Nudge], after: &str) -> Vec<String> {
+        let mut missed = Vec::new();
         for nudge in nudges {
             let Some(agent) = agents.iter().find(|a| a.id == nudge.agent_id) else {
                 continue;
             };
-            match (self.sources.nudge)(agent, &nudge.text) {
+            let told = (self.sources.nudge)(agent, &nudge.text);
+            if told.is_err() {
+                missed.push(nudge.agent_id.clone());
+            }
+            match told {
                 Ok(()) => eprintln!(
                     "notchling: told job {} to continue after {after}",
                     nudge.job_id
@@ -269,6 +279,7 @@ impl WakeLoop {
                 ),
             }
         }
+        missed
     }
 
     pub fn spawn_loop(self: &Arc<Self>) {

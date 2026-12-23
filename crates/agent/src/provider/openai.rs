@@ -11,7 +11,7 @@ use crate::endpoint::Endpoint;
 use crate::secrets::Masker;
 use notchling_engine::providers::http::Trust;
 use notchling_engine::providers::http_stream::{
-    is_cancelled, is_unreachable, HttpStream, StreamRequest, StreamResponse,
+    is_cancelled, is_cut, is_unreachable, HttpStream, StreamRequest, StreamResponse,
 };
 use notchling_engine::providers::sse::SseReader;
 use serde_json::{json, Value};
@@ -103,6 +103,9 @@ impl OpenAi {
                 Err(m) if m == "cancelled" => return Err(ProviderError::Cancelled),
                 Err(m) if is_unreachable(&m) && !self.endpoint.is_loopback() => {
                     return Err(ProviderError::Unreachable(self.masker.mask(&m)))
+                }
+                Err(m) if is_cut(&m) && !self.endpoint.is_loopback() => {
+                    return Err(ProviderError::Cut(self.masker.mask(&m)))
                 }
                 Err(m) => return Err(ProviderError::Network(self.masker.mask(&m))),
             };

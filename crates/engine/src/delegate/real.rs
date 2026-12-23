@@ -45,6 +45,7 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         path,
         network: folders.network,
         continue_after_network: folders.continue_after_network,
+        heard: None,
         catalog_file: Some(folders.catalog_file.clone()),
         notchling_binary: std::env::current_exe().unwrap_or_default(),
         agy_binary: crate::tools::agy::find_binary(&folders.home)

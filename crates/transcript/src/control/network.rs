@@ -1,6 +1,7 @@
 use super::wake::Nudge;
 use crate::sessions::{Agent, AgentGroup, AgentTarget};
 use crate::settings::Settings;
+use crate::transcript::locate::successor;
 use std::collections::{HashMap, HashSet};
 use std::time::UNIX_EPOCH;
 
@@ -11,6 +12,9 @@ pub const WINDOW_MS: i64 = 2 * 60 * 60 * 1000;
 pub const WAITS_MS: [i64; 7] = [
     20_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000,
 ];
+
+const WORKED_MS: i64 = 10 * 60 * 1000;
+const STOPPED: &str = "Stopped";
 
 pub fn enabled(settings: &Settings) -> bool {
     settings.get_bool(KEY).unwrap_or(true)
@@ -28,15 +32,23 @@ struct Stamp {
     len: u64,
 }
 
+#[derive(Debug)]
+struct Seen {
+    file: String,
+    stamp: Stamp,
+    cut: Option<Cut>,
+}
+
 #[derive(Debug, Default)]
 pub struct CutReader {
-    read: HashMap<String, (Stamp, Option<Cut>)>,
+    read: HashMap<String, Seen>,
 }
 
 impl CutReader {
     pub fn cut_of(&mut self, agent: &Agent, now_ms: i64) -> Option<Cut> {
         let path = agent.transcript_path.as_deref()?;
-        let meta = std::fs::metadata(path).ok()?;
+        let file = successor(path, &agent.name).unwrap_or_else(|| path.to_string());
+        let meta = std::fs::metadata(&file).ok()?;
         let since = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
         let stamp = Stamp {
             modified_ms: i64::try_from(since.as_millis()).ok()?,
@@ -46,14 +58,20 @@ impl CutReader {
             self.read.remove(path);
             return None;
         }
-        if let Some((_, cut)) = self.read.get(path).filter(|(at, _)| *at == stamp) {
-            return cut.clone();
+        let known = self.read.get(path);
+        if let Some(seen) = known.filter(|s| s.stamp == stamp && s.file == file) {
+            return seen.cut.clone();
         }
-        let cut = crate::transcript::errors::network_cut_in_file(path).map(|(id, at)| Cut {
+        let cut = crate::transcript::errors::network_cut_in_file(&file).map(|(id, at)| Cut {
             id,
             at_ms: at.unwrap_or(stamp.modified_ms),
         });
-        self.read.insert(path.to_string(), (stamp, cut.clone()));
+        let seen = Seen {
+            file,
+            stamp,
+            cut: cut.clone(),
+        };
+        self.read.insert(path.to_string(), seen);
         cut
     }
 
@@ -66,12 +84,18 @@ impl CutReader {
     }
 }
 
+#[derive(Clone, Debug)]
+struct Told {
+    cut: Option<String>,
+    at_ms: i64,
+    times: usize,
+}
+
 #[derive(Debug, Default)]
 pub struct NetworkResumer {
     down: bool,
     back_at_ms: i64,
-    handled: HashSet<String>,
-    tries: HashMap<String, usize>,
+    told: HashMap<String, Told>,
 }
 
 impl NetworkResumer {
@@ -89,29 +113,36 @@ impl NetworkResumer {
         if std::mem::take(&mut self.down) {
             self.back_at_ms = now_ms;
         }
-        self.tries
-            .retain(|id, _| agents.iter().any(|a| a.id == *id));
+        self.told.retain(|id, told| {
+            now_ms - told.at_ms <= 2 * WINDOW_MS && agents.iter().any(|a| a.id == *id)
+        });
         let mut nudges = Vec::new();
-        for agent in agents.iter().filter(|a| a.group != AgentGroup::Working) {
+        for agent in agents.iter().filter(|a| may_go_on(a)) {
             let AgentTarget::Job(job_id) = &agent.target else {
                 continue;
             };
-            let Some(cut) = cut_of(agent) else {
-                self.tries.remove(&agent.id);
+            let Some(cut) = cut_of(agent).filter(|cut| now_ms - cut.at_ms <= WINDOW_MS) else {
                 continue;
             };
-            if self.handled.contains(&cut.id) || now_ms - cut.at_ms > WINDOW_MS {
+            let last = self.told.get(&agent.id);
+            if last.is_some_and(|told| told.cut.as_ref() == Some(&cut.id)) {
                 continue;
             }
-            let tried = self.tries.get(&agent.id).copied().unwrap_or(0);
-            let Some(wait) = WAITS_MS.get(tried) else {
+            let times = last
+                .filter(|told| cut.at_ms - told.at_ms < WORKED_MS)
+                .map_or(0, |told| told.times);
+            let Some(wait) = WAITS_MS.get(times) else {
                 continue;
             };
             if now_ms - cut.at_ms.max(self.back_at_ms) < *wait {
                 continue;
             }
-            self.handled.insert(cut.id);
-            self.tries.insert(agent.id.clone(), tried + 1);
+            let told = Told {
+                cut: Some(cut.id),
+                at_ms: now_ms,
+                times: times + 1,
+            };
+            self.told.insert(agent.id.clone(), told);
             nudges.push(Nudge {
                 agent_id: agent.id.clone(),
                 job_id: job_id.clone(),
@@ -120,6 +151,16 @@ impl NetworkResumer {
         }
         nudges
     }
+
+    pub fn not_told(&mut self, agent_id: &str) {
+        if let Some(told) = self.told.get_mut(agent_id) {
+            told.cut = None;
+        }
+    }
+}
+
+fn may_go_on(agent: &Agent) -> bool {
+    agent.group != AgentGroup::Working && agent.label != STOPPED
 }
 
 #[cfg(test)]

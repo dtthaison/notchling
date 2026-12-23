@@ -125,6 +125,9 @@ impl Session<'_> {
             }
             None => (0, 0),
         };
+        self.reached |= records
+            .iter()
+            .any(|record| matches!(record.line, Line::Assistant { .. }));
         let mut read_receipts = HashMap::new();
         let mut pending = Vec::new();
         let mut replay_turn = 0u32;

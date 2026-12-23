@@ -6516,7 +6516,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Couldn't move it: "), Part::Str(0)]),
             Body::Plain("Needs input"),
             Body::Plain("The connection dropped and cut off your last answer. Continue exactly where you stopped, without repeating what you already wrote."),
-            Body::Plain("No connection. Trying again until the network is back."),
+            Body::Plain("No connection. Trying again for a while; you can stop it at any time."),
             Body::Plain("New Session"),
             Body::Plain("Next"),
             Body::Plain("This model has no effort levels"),

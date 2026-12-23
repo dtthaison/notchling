@@ -57,6 +57,7 @@ pub(super) struct Outage {
     tries: usize,
     cuts: u32,
     continued: u32,
+    mid_answer: bool,
 }
 
 impl Outage {
@@ -64,6 +65,22 @@ impl Outage {
         self.since = None;
         self.tries = 0;
         self.cuts = 0;
+        self.mid_answer = false;
+    }
+
+    pub(super) fn cut_mid_answer(&mut self) {
+        self.mid_answer = true;
+    }
+
+    pub(super) fn ask_to_go_on(&self, messages: &mut Vec<Message>) -> bool {
+        let asks = self.mid_answer
+            && messages
+                .last()
+                .is_some_and(|last| last.role == Role::Assistant);
+        if asks {
+            messages.push(Message::new(Role::User, crate::words::network_continue()));
+        }
+        asks
     }
 }
 
@@ -124,18 +141,8 @@ impl<'a> Session<'a> {
         true
     }
 
-    pub(super) fn go_on_after_cut(
-        &mut self,
-        turn: u32,
-        step: u32,
-        shown: &str,
-        outage: &mut Outage,
-    ) {
-        if shown.is_empty() {
-            return;
-        }
+    pub(super) fn keep_go_on(&mut self, turn: u32, outage: &mut Outage) {
         outage.continued += 1;
-        self.keep_partial(turn, step, shown);
         let text = crate::words::network_continue();
         let id = format!("u{turn}-network{}", outage.continued);
         self.log(Line::User {

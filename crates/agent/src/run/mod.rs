@@ -519,7 +519,8 @@ impl<'a> Session<'a> {
             }
             self.apply_changes();
             self.deliver_steers(turn);
-            let request = self.prepare_request(&mut out, cancel, on);
+            let mut request = self.prepare_request(&mut out, cancel, on);
+            let going_on = outage.ask_to_go_on(&mut request.messages);
             if cancel.load(Ordering::SeqCst) {
                 out.stop = Stop::Interrupted;
                 break;
@@ -551,6 +552,9 @@ impl<'a> Session<'a> {
             let completion = match result {
                 Ok(c) => {
                     self.reached = true;
+                    if going_on {
+                        self.keep_go_on(turn, &mut outage);
+                    }
                     outage.over();
                     if let Some(usage) = &c.usage {
                         self.history
@@ -577,22 +581,17 @@ impl<'a> Session<'a> {
                     continue;
                 }
                 Err(ProviderError::Cancelled) => {
-                    if !shown.is_empty() {
-                        self.keep_partial(turn, out.steps, &shown);
-                    }
+                    self.keep_shown(turn, out.steps, &shown, going_on, &mut outage);
                     out.stop = Stop::Interrupted;
                     break;
                 }
                 Err(e) => {
+                    self.keep_shown(turn, out.steps, &shown, going_on, &mut outage);
                     if self.wait_for_network(&mut outage, &e, cancel, on) {
-                        match shown.is_empty() {
-                            true => out.steps -= 1,
-                            false => self.go_on_after_cut(turn, out.steps, &shown, &mut outage),
+                        if shown.is_empty() {
+                            out.steps -= 1;
                         }
                         continue;
-                    }
-                    if !shown.is_empty() {
-                        self.keep_partial(turn, out.steps, &shown);
                     }
                     out.stop = Stop::Error;
                     out.error = Some(self.masker.mask(&e.to_string()));
@@ -615,7 +614,21 @@ impl<'a> Session<'a> {
         out
     }
 
-    fn keep_partial(&mut self, turn: u32, step: u32, shown: &str) {
+    fn keep_shown(
+        &mut self,
+        turn: u32,
+        step: u32,
+        shown: &str,
+        going_on: bool,
+        outage: &mut network::Outage,
+    ) {
+        if shown.is_empty() {
+            return;
+        }
+        if going_on {
+            self.keep_go_on(turn, outage);
+        }
+        outage.cut_mid_answer();
         let id = format!("a{turn}-{step}");
         self.log(Line::Assistant {
             id: id.clone(),
