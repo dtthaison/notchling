@@ -117,6 +117,7 @@ pub enum Button {
     Dismiss,
     Steer,
     TakeBack,
+    StopCommand,
 }
 
 impl Button {
@@ -127,7 +128,8 @@ impl Button {
             | Button::CopyAttach
             | Button::Dismiss
             | Button::TrustFolder
-            | Button::Steer => None,
+            | Button::Steer
+            | Button::StopCommand => None,
             Button::Remove | Button::TakeBack => Some(Request::outbox_remove(id, session)),
             Button::MarkAsSent => Some(Request::outbox_mark_sent(id, session)),
             Button::Retry => Some(Request::outbox_resend(id, session, false, false)),

@@ -11,6 +11,9 @@ pub const READ_AGAIN_MS: i64 = 5_000;
 pub enum Busy {
     Tasks { count: u64, commands: bool },
     Replying,
+    Running { since_ms: i64 },
+    Command,
+    SameCommand,
     Unconfirmed,
 }
 

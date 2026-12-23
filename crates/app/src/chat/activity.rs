@@ -1,3 +1,4 @@
+use super::running::Running;
 use notchling_engine::transcript::model::{Conversation, ItemKind, ToolCall, ToolKind};
 use notchling_locale as t;
 
@@ -88,6 +89,16 @@ pub fn newest_unfinished_shell(conversation: &Conversation) -> Option<(String, S
         })
 }
 
+pub fn command(running: &Running, now_ms: i64) -> Activity {
+    let first = running.command.lines().next().unwrap_or_default();
+    let text = t::chat::doing_ran(first.trim_end());
+    Activity {
+        text: format!("{}…", text.trim_end_matches('…')),
+        stats: Some(work_stats((now_ms - running.since_ms) / 1000, 0)),
+        shells: None,
+    }
+}
+
 pub fn line(conversation: &Conversation, working: bool, now_s: f64) -> Option<Activity> {
     if !working {
         return None;
@@ -146,7 +157,9 @@ pub fn stalled(conversation: &Conversation, working: bool, now_s: f64) -> Option
         return None;
     }
     match conversation.items.last().map(|item| &item.kind) {
-        Some(ItemKind::User { text, .. }) if !text.trim().is_empty() => Some(text.clone()),
+        Some(ItemKind::User { text, .. }) if !text.trim().is_empty() && !text.starts_with("! ") => {
+            Some(text.clone())
+        }
         _ => None,
     }
 }
@@ -293,6 +306,25 @@ mod tests {
             line(&described, true, 0.0).unwrap().text,
             "Run the test suite…"
         );
+    }
+
+    #[test]
+    fn a_running_command_is_named_with_how_long_it_has_run() {
+        let running = Running {
+            row: "o1".into(),
+            command: "sleep 600\necho done".into(),
+            since_ms: 10_000,
+        };
+        let shown = command(&running, 100_000);
+        assert_eq!(shown.text, "Running sleep 600…");
+        assert_eq!(shown.stats.as_deref(), Some("1m 30s"));
+    }
+
+    #[test]
+    fn a_command_that_ended_is_never_offered_again() {
+        let mut c = conversation(vec![ItemKind::user("! sleep 600")]);
+        c.turn_start = Some(0.0);
+        assert_eq!(stalled(&c, true, 90.0), None);
     }
 
     #[test]

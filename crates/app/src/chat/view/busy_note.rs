@@ -6,6 +6,7 @@ use notchling_engine::sessions::AgentGroup;
 use super::ChatView;
 use crate::chat::busy::{self, read_in_flight, Reading};
 use crate::chat::outbox::Bubble;
+use crate::chat::running::{self, Running};
 use crate::phone::bridge::now_ms;
 
 impl ChatView {
@@ -18,6 +19,16 @@ impl ChatView {
         };
         let flight = self.busy.of(&session.agent);
         busy::explain(bubbles, &busy::facts(&session.agent, flight));
+        running::explain(bubbles, self.running_command().as_ref());
+    }
+
+    pub(super) fn running_command(&self) -> Option<Running> {
+        let agent = &self.selected_session()?.agent;
+        if self.loading || agent.group != AgentGroup::Working {
+            return None;
+        }
+        busy::job_of(agent)?;
+        self.source.running_command(agent, &self.conversation)
     }
 
     pub(super) fn read_busy(&mut self, cx: &mut Context<Self>) {

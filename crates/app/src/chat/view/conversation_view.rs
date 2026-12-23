@@ -143,6 +143,7 @@ pub(super) struct ConversationInput {
     pub selected: Option<String>,
     pub can_run: bool,
     pub can_reveal: bool,
+    pub second: Option<i64>,
     pub chat: WeakEntity<ChatView>,
 }
 
@@ -160,6 +161,7 @@ impl PartialEq for ConversationInput {
             && self.selected == other.selected
             && self.can_run == other.can_run
             && self.can_reveal == other.can_reveal
+            && self.second == other.second
     }
 }
 
@@ -432,6 +434,7 @@ impl ChatView {
             selected: self.selected.clone(),
             can_run: self.run_available(cx),
             can_reveal: !self.selected_refused(Action::Files),
+            second: self.outbox_second,
             chat: WeakEntity::new_invalid(),
         }
     }
