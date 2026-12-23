@@ -1,9 +1,19 @@
+experimental = ["setup-scripts"]
+
+[scripts.setup.temp-folder]
+command = "sh tools/test-temp.sh"
+
 [test-groups]
 daemon-e2e = { max-threads = 4 }
 app-shared-scratch = { max-threads = 1 }
 
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 5 }
+
+[[profile.default.scripts]]
+platform = { host = "cfg(unix)" }
+filter = "all()"
+setup = "temp-folder"
 
 [[profile.default.overrides]]
 filter = "package(notchling-app) & kind(lib) & (test(/^cluster::/) | test(/^machines::/))"
@@ -19,6 +29,11 @@ fail-fast = false
 retries = 1
 slow-timeout = { period = "60s", terminate-after = 10 }
 failure-output = "immediate-final"
+
+[[profile.ci.scripts]]
+platform = { host = "cfg(unix)" }
+filter = "all()"
+setup = "temp-folder"
 
 [[profile.ci.overrides]]
 filter = "package(notchling-notchlingd) & kind(test)"
