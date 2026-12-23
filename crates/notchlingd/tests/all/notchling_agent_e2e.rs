@@ -397,6 +397,40 @@ impl Env {
     }
 }
 
+fn app_of(root: &Path) -> Client {
+    let mut app = connect(root, ClientKind::App);
+    app.set_timeout(Duration::from_secs(30));
+    app.call("settings.set_acting", json!({"on": true}))
+        .unwrap();
+    app
+}
+
+fn open_world(dir: &Path) -> (Daemon, Env) {
+    let root = dir.join("root");
+    let home = common::home(dir);
+    let folder = dir.join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("seed.txt"), "seed\n").unwrap();
+    std::fs::create_dir_all(root.join("notchling")).unwrap();
+    let fake = Fake::start(&folder);
+    let mut endpoints = Registry::default();
+    let mut saved = Saved::new("fake", "custom", &fake.url);
+    saved.models = vec!["fake-a".into(), "fake-b".into()];
+    endpoints.upsert(saved);
+    endpoints.save(&root.join("notchling").join(FILE)).unwrap();
+    let daemon = Daemon::start_for_app(&root, &home);
+    let app = app_of(&root);
+    let id = String::new();
+    let env = Env {
+        app,
+        root,
+        folder,
+        fake,
+        id,
+    };
+    (daemon, env)
+}
+
 type Step = fn(&mut Env) -> Result<String, String>;
 
 fn start(env: &mut Env) -> Result<String, String> {
@@ -713,32 +747,9 @@ fn a_notchling_agent_session_walks_every_journey() {
         std::process::exit(3);
     });
     let dir = scratch("agent-e2e");
-    let root = dir.0.join("root");
-    let home = common::home(&dir.0);
-    let folder = dir.0.join("project");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("seed.txt"), "seed\n").unwrap();
-    std::fs::create_dir_all(root.join("notchling")).unwrap();
-    let fake = Fake::start(&folder);
-    let mut endpoints = Registry::default();
-    let mut saved = Saved::new("fake", "custom", &fake.url);
-    saved.models = vec!["fake-a".into(), "fake-b".into()];
-    endpoints.upsert(saved);
-    endpoints.save(&root.join("notchling").join(FILE)).unwrap();
     let _ = SCRATCH.set(dir.0.clone());
-    let _daemon = Daemon::start_for_app(&root, &home);
+    let (_daemon, mut env) = open_world(&dir.0);
     DAEMON_PID.store(_daemon.pid().unwrap_or(0), Ordering::SeqCst);
-    let mut app = connect(&root, ClientKind::App);
-    app.set_timeout(Duration::from_secs(30));
-    app.call("settings.set_acting", json!({"on": true}))
-        .unwrap();
-    let mut env = Env {
-        app,
-        root: root.clone(),
-        folder,
-        fake,
-        id: String::new(),
-    };
     let steps: Vec<(&str, Step)> = vec![
         ("1 start (session.new)", start),
         ("2 reply", reply),
@@ -775,4 +786,47 @@ fn a_notchling_agent_session_walks_every_journey() {
         }
     }
     assert_eq!(failed, 0, "journeys with gaps:\n{}", table.join("\n"));
+}
+
+#[test]
+fn a_turn_goes_on_after_the_daemon_crashed_and_after_it_was_stopped() {
+    const TOLD: &str = "Notchling restarted while you worked";
+    let dir = scratch("agent-again");
+    let (mut daemon, mut env) = open_world(&dir.0);
+    let home = common::home(&dir.0);
+    start(&mut env).unwrap();
+    let told = |env: &Env| {
+        let last = |body: &Value| body["messages"].as_array().and_then(|m| m.last().cloned());
+        let requests = env.fake.requests();
+        let asked = requests.iter().filter_map(last);
+        asked.filter(|m| m.to_string().contains(TOLD)).count()
+    };
+    for (times, crash) in [(1, true), (2, false)] {
+        env.send(&format!("HOLDME {times}"), None).unwrap();
+        env.working_on_hold().unwrap();
+        let list = env.root.join("notchling/turns-running.json");
+        let id = env.id.clone();
+        until("the running turn to be written down", || {
+            let kept = std::fs::read_to_string(&list).ok()?;
+            kept.contains(&id).then_some(())
+        })
+        .unwrap();
+        if crash {
+            let pid = daemon.pid().unwrap() as libc::pid_t;
+            // SAFETY: signalling our own daemon by its pid.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        daemon.stop();
+        env.fake.release();
+        daemon = Daemon::start_for_app(&env.root, &home);
+        env.app = app_of(&env.root);
+        until("the session to be told to go on", || {
+            (told(&env) == times).then_some(())
+        })
+        .unwrap();
+        env.idle().unwrap();
+        env.said(&format!("ok: {TOLD}")).unwrap();
+    }
+    std::thread::sleep(Duration::from_secs(7));
+    assert_eq!(told(&env), 2, "a finished turn was told to go on again");
 }
