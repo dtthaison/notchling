@@ -28,7 +28,7 @@ fn input(name: &str) -> Vec<u8> {
     std::fs::read(fixtures().join(name)).unwrap()
 }
 
-struct Dir(PathBuf);
+struct Dir(pub PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {

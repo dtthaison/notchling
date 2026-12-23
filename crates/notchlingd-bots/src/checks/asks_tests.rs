@@ -1,0 +1,678 @@
+use crate::acting_ops_tests::FakeRoom;
+use crate::checks_asks::{step_lines, ChecksAsks};
+use crate::checks_ops::ChecksOps;
+use crate::cited::Cited;
+use crate::consent_ops::ConsentOps;
+use crate::consent_testkit::{agent_caller, app_caller, consent};
+use crate::inbox_ops::InboxOps;
+use crate::limits_ops_tests::TempDir;
+use crate::op_group::OpGroup;
+use notchling_engine::consent::CHECKS_APPROVE;
+use notchling_events::MemorySink;
+use notchling_local_api::{ops, ApiError, OpSpec};
+use notchling_work::checks::config::Step;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+pub const FILE: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","hi"]}]}},"env":{"pass":["PATH"]}}"#;
+pub const CHANGED: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","bye"]}]}},"env":{"pass":["PATH"]}}"#;
+
+pub struct Rig {
+    pub consent: Arc<ConsentOps>,
+    pub checks: Arc<ChecksOps>,
+    pub asks: Arc<ChecksAsks>,
+    pub project: PathBuf,
+    pub tmp: TempDir,
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        self.consent.close();
+    }
+}
+
+pub fn rig(tag: &str) -> Rig {
+    let tmp = TempDir::new(&format!("checks-asks-{tag}"));
+    let project = tmp.path("project");
+    std::fs::create_dir_all(project.join(".notchling")).ok();
+    std::fs::write(project.join(".notchling/checks.json"), FILE).ok();
+    let project = std::fs::canonicalize(&project).unwrap_or(project);
+    let data = tmp.path("data");
+    std::fs::create_dir_all(&data).ok();
+    let room = Arc::new(FakeRoom::default());
+    let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
+    let consent = consent(room, inbox, Arc::new(MemorySink::new()));
+    let checks = ChecksOps::with_data(Arc::new(|| 0), Some(&data), None);
+    let asks = ChecksAsks::new(consent.clone(), checks.clone());
+    Rig {
+        consent,
+        checks,
+        asks,
+        project,
+        tmp,
+    }
+}
+
+pub fn reason(error: &ApiError) -> String {
+    error
+        .data
+        .as_ref()
+        .and_then(|data| data.get("reason"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+impl Rig {
+    pub fn path(&self) -> String {
+        self.project.display().to_string()
+    }
+
+    pub fn ask(&self, args: Value) -> Result<Value, ApiError> {
+        self.asks
+            .call(&agent_caller(), ops::CHECKS_APPROVAL_REQUEST, &args)
+    }
+
+    pub fn card(&self) -> String {
+        let reply = self
+            .ask(json!({"path": self.path(), "set": "fast", "reason": "the gate needs it"}))
+            .expect("ask");
+        assert_eq!(reply["state"], "waiting", "{reply}");
+        reply["request"]["id"].as_str().unwrap().to_string()
+    }
+
+    pub fn state(&self) -> Value {
+        let config = self
+            .checks
+            .call(
+                &agent_caller(),
+                ops::CHECKS_CONFIG_GET,
+                &json!({"path": self.path()}),
+            )
+            .expect("config");
+        config["sets"][0].clone()
+    }
+
+    pub fn apply_with(&self, id: &str, args: Value) -> Result<Value, ApiError> {
+        let mut args = args;
+        args["consentId"] = json!(id);
+        let checks = self.checks.clone();
+        Cited::apply(
+            &*self.asks,
+            &app_caller(),
+            ops::CHECKS_CONFIG_APPROVE,
+            &args,
+            &move |given| checks.call(&app_caller(), ops::CHECKS_CONFIG_APPROVE, given),
+        )
+    }
+
+    pub fn apply(&self, id: &str) -> Result<Value, ApiError> {
+        let row = self.consent.get_row(id).unwrap();
+        self.apply_with(id, row.change["apply"]["args"].clone())
+    }
+}
+
+#[test]
+fn the_request_is_an_agent_act_and_only_a_card_claims_approve() {
+    let r = rig("tiers");
+    assert_eq!(
+        r.asks.spec(ops::CHECKS_APPROVAL_REQUEST),
+        Some(OpSpec::AGENT_ACTS)
+    );
+    assert!(r.asks.spec(ops::CHECKS_CONFIG_APPROVE).is_none());
+    let cited: &dyn Cited = &*r.asks;
+    assert!(cited.claims(ops::CHECKS_CONFIG_APPROVE, &json!({"consentId": "c1"})));
+    assert!(!cited.claims(ops::CHECKS_CONFIG_APPROVE, &json!({"set": "fast"})));
+    assert!(!cited.claims(ops::CHECKS_RUN, &json!({"consentId": "c1"})));
+}
+
+#[test]
+fn the_card_shows_the_set_its_steps_and_the_files_hashed_and_approves_nothing() {
+    let r = rig("card");
+    let id = r.card();
+    let row = r.consent.get_row(&id).unwrap();
+    let hash = r.state()["hash"].as_str().unwrap().to_string();
+    assert_eq!(row.kind, CHECKS_APPROVE);
+    assert_eq!(row.change["set"], "fast");
+    assert_eq!(row.change["hash"], json!(hash));
+    assert_eq!(row.change["state"], "not_approved");
+    assert_eq!(row.change["steps"][0]["run"], json!(["/bin/echo", "hi"]));
+    assert_eq!(row.change["files"][0]["path"], ".notchling/checks.json");
+    assert_eq!(row.change["apply"]["op"], ops::CHECKS_CONFIG_APPROVE);
+    assert_eq!(
+        row.change["apply"]["args"],
+        json!({"path": r.path(), "set": "fast", "hash": hash})
+    );
+    assert_eq!(row.facts[0]["line"], "consent-checks-approve");
+    assert_eq!(r.state()["state"], "not_approved");
+}
+
+#[test]
+fn approving_on_the_card_approves_the_hash_shown_once() {
+    let r = rig("allow");
+    let id = r.card();
+    let done = r.apply(&id).expect("apply");
+    assert_eq!(done["approved"]["set"], "fast");
+    assert_eq!(r.state()["state"], "approved");
+    let again = r.apply(&id).expect_err("spent");
+    assert!(!reason(&again).is_empty());
+}
+
+#[test]
+fn a_set_changed_after_the_card_was_shown_is_not_approved() {
+    let r = rig("stale");
+    let id = r.card();
+    std::fs::write(r.project.join(".notchling/checks.json"), CHANGED).unwrap();
+    let err = r.apply(&id).expect_err("stale");
+    assert_eq!(reason(&err), "stale");
+    assert_eq!(r.state()["state"], "not_approved");
+}
+
+#[test]
+fn a_card_cannot_approve_another_hash_than_it_shows() {
+    let r = rig("other");
+    let id = r.card();
+    let args = json!({"path": r.path(), "set": "fast", "hash": "0".repeat(64)});
+    let err = r.apply_with(&id, args).expect_err("other hash");
+    assert_eq!(reason(&err), "needs_consent");
+    assert_eq!(r.state()["state"], "not_approved");
+}
+
+#[test]
+fn an_approved_set_is_not_asked_again_and_an_agent_cannot_approve() {
+    let r = rig("again");
+    let id = r.card();
+    r.apply(&id).expect("apply");
+    let err = r
+        .ask(json!({"path": r.path(), "set": "fast"}))
+        .expect_err("approved");
+    assert_eq!(reason(&err), "already_approved");
+    let unknown = r
+        .ask(json!({"path": r.path(), "set": "nope"}))
+        .expect_err("no set");
+    assert_eq!(reason(&unknown), "no_set");
+    let hash = r.state()["hash"].as_str().unwrap().to_string();
+    let direct = Cited::apply(
+        &*r.asks,
+        &agent_caller(),
+        ops::CHECKS_CONFIG_APPROVE,
+        &json!({"path": r.path(), "set": "fast", "hash": hash, "consentId": id}),
+        &|_| Ok(json!({})),
+    );
+    assert!(direct.is_err());
+}
+
+pub fn steps(count: usize) -> Vec<Step> {
+    (0..count)
+        .map(|i| Step {
+            id: format!("s{i}"),
+            run: vec!["make".to_string(), format!("t{i}")],
+            machines: None,
+            layer: None,
+            timeout_seconds: None,
+        })
+        .collect()
+}
+
+#[test]
+fn step_lines_show_every_step() {
+    let text = step_lines(&steps(20));
+    assert!(text.starts_with("s0: make t0; s1: make t1"));
+    assert!(text.ends_with("s19: make t19"));
+    assert_eq!(text.split("; ").count(), 20);
+    assert!(!text.contains('+'));
+}
+
+pub fn write_set(r: &Rig, set: Value, top: Value) {
+    let mut file = json!({"version": 1, "sets": {"fast": set}, "env": {"pass": ["PATH", "HOME"]}});
+    if let (Some(map), Some(extra)) = (file.as_object_mut(), top.as_object()) {
+        map.extend(extra.clone());
+    }
+    std::fs::write(r.project.join(".notchling/checks.json"), file.to_string()).unwrap();
+}
+
+#[test]
+fn the_card_fact_names_network_writes_env_and_each_file_with_its_hash() {
+    let r = rig("fact");
+    std::fs::create_dir_all(r.project.join("scripts")).unwrap();
+    std::fs::write(r.project.join("scripts/check.sh"), b"echo ok\n").unwrap();
+    write_set(
+        &r,
+        json!({"budgetSeconds": 20,
+            "steps": [{"id": "ok", "run": ["/bin/sh", "scripts/check.sh"]}]}),
+        json!({"network": true, "writes": ["target"]}),
+    );
+    let id = r.card();
+    let row = r.consent.get_row(&id).unwrap();
+    let args = &row.facts[0]["args"];
+    let sha = notchling_work::checks::config::sha256_hex(b"echo ok\n");
+    assert_eq!(args["network"], true);
+    assert_eq!(args["writes"], "target");
+    assert_eq!(args["env"], "PATH, HOME");
+    assert_eq!(
+        args["files"],
+        json!(format!(".notchling/checks.json, scripts/check.sh {sha}"))
+    );
+    assert_eq!(args["hash"], row.change["hash"]);
+    assert_eq!(args["hash"].as_str().map(str::len), Some(64));
+}
+
+#[test]
+fn the_card_names_the_ci_checks_the_set_gives_delivery() {
+    let r = rig("ci");
+    write_set(
+        &r,
+        json!({"budgetSeconds": 20, "steps": [{"id": "ok", "run": ["/bin/echo", "ok"]}]}),
+        json!({"ci": {"pr": {"fast": ["guard", "rust-affected"]}, "train": {"fast": ["rust-test"]}}}),
+    );
+    let id = r.card();
+    let row = r.consent.get_row(&id).unwrap();
+    let args = &row.facts[0]["args"];
+    assert_eq!(args["ci"], "pr: guard, rust-affected; train: rust-test");
+    assert_eq!(row.change["ci"]["pr"], json!(["guard", "rust-affected"]));
+    assert_eq!(row.change["ci"]["train"], json!(["rust-test"]));
+}
+
+#[test]
+fn a_set_without_ci_shows_no_ci_on_its_card() {
+    let r = rig("noci");
+    write_set(
+        &r,
+        json!({"budgetSeconds": 20, "steps": [{"id": "ok", "run": ["/bin/echo", "ok"]}]}),
+        json!({}),
+    );
+    let id = r.card();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.facts[0]["args"]["ci"], "");
+    assert_eq!(row.change["ci"], json!({}));
+}
+
+#[test]
+fn a_set_too_long_for_a_card_is_refused_not_cut() {
+    let r = rig("long");
+    let many: Vec<Value> = (0..60)
+        .map(|i| json!({"id": format!("step{i}"), "run": ["/bin/echo", "x".repeat(60)]}))
+        .collect();
+    write_set(&r, json!({"budgetSeconds": 20, "steps": many}), json!({}));
+    let err = r
+        .ask(json!({"path": r.path(), "set": "fast"}))
+        .expect_err("too long");
+    assert_eq!(reason(&err), "too_long");
+    assert_eq!(err.data.as_ref().unwrap()["field"], "steps");
+}
+
+#[test]
+fn the_same_key_returns_the_same_card() {
+    let r = rig("replay");
+    let args = json!({"path": r.path(), "set": "fast", "consent": {"key": "k1"}});
+    let first = r.ask(args.clone()).expect("first");
+    let again = r.ask(args).expect("again");
+    assert_eq!(first["request"]["id"], again["request"]["id"]);
+    assert_eq!(again["state"], "waiting");
+}
+
+#[test]
+fn a_key_used_for_another_request_is_refused() {
+    let r = rig("reused");
+    r.ask(json!({"path": r.path(), "set": "fast", "consent": {"key": "k1"}}))
+        .expect("first");
+    std::fs::write(r.project.join(".notchling/checks.json"), CHANGED).unwrap();
+    let err = r
+        .ask(json!({"path": r.path(), "set": "fast", "consent": {"key": "k1"}}))
+        .expect_err("reused");
+    assert_eq!(reason(&err), "key_reused");
+}
+
+#[test]
+fn a_dry_run_shows_the_card_and_opens_none() {
+    let r = rig("dry");
+    let reply = r
+        .ask(json!({"path": r.path(), "set": "fast", "dryRun": true, "consent": {"key": "k1"}}))
+        .expect("dry run");
+    assert_eq!(reply["dryRun"], true);
+    assert_eq!(reply["would"], "ask");
+    assert_eq!(reply["change"]["set"], "fast");
+    assert_eq!(reply["change"]["apply"]["op"], ops::CHECKS_CONFIG_APPROVE);
+    let real = r
+        .ask(json!({"path": r.path(), "set": "fast", "consent": {"key": "k1"}}))
+        .expect("real ask after a dry run");
+    assert_eq!(real["state"], "waiting");
+    let row = r
+        .consent
+        .get_row(real["request"]["id"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(row.kind, CHECKS_APPROVE);
+}
+
+pub fn hooked(r: &Rig) -> Arc<std::sync::atomic::AtomicUsize> {
+    let settings = r.project.parent().unwrap().join("settings.json");
+    std::fs::write(&settings, "{}").unwrap();
+    r.checks.link_claude_settings(settings);
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    r.checks.link_install_hook(Arc::new(move || {
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(json!({"installed": true}))
+    }));
+    calls
+}
+
+impl Rig {
+    pub fn setup_card(&self) -> String {
+        let reply = self
+            .asks
+            .call(
+                &agent_caller(),
+                ops::CHECKS_SETUP_REQUEST,
+                &json!({"path": self.path(), "retries": 2, "reason": "keep main green"}),
+            )
+            .expect("setup");
+        assert_eq!(reply["state"], "waiting", "{reply}");
+        reply["request"]["id"].as_str().unwrap().to_string()
+    }
+
+    pub fn cite(&self, id: &str, op: &'static str) -> Result<Value, ApiError> {
+        let row = self.consent.get_row(id).unwrap();
+        assert_eq!(row.change["apply"]["op"], op);
+        let mut args = row.change["apply"]["args"].clone();
+        args["consentId"] = json!(id);
+        let asks = self.asks.clone();
+        let checks = self.checks.clone();
+        Cited::apply(
+            &*self.asks,
+            &app_caller(),
+            op,
+            &args,
+            &move |given| match op {
+                ops::CHECKS_SETUP_APPLY => asks.call(&app_caller(), op, given),
+                _ => checks.call(&app_caller(), op, given),
+            },
+        )
+    }
+
+    pub fn gate_on(&self) -> bool {
+        self.checks.gate_settings_of(&self.path()).unwrap().on
+    }
+}
+
+#[test]
+fn setup_and_request_off_are_agent_acts_and_only_a_card_claims_their_apply() {
+    let r = rig("setup-tiers");
+    for op in [ops::CHECKS_SETUP_REQUEST, ops::CHECKS_GATE_REQUEST_OFF] {
+        assert_eq!(r.asks.spec(op), Some(OpSpec::AGENT_ACTS));
+    }
+    assert_eq!(r.asks.spec(ops::CHECKS_SETUP_APPLY), Some(OpSpec::APP));
+    assert_eq!(r.checks.spec(ops::CHECKS_GATE_SET), Some(OpSpec::APP));
+    let cited: &dyn Cited = &*r.asks;
+    assert!(cited.claims(ops::CHECKS_SETUP_APPLY, &json!({"consentId": "c1"})));
+    assert!(cited.claims(ops::CHECKS_GATE_SET, &json!({"consentId": "c1"})));
+    assert!(!cited.claims(ops::CHECKS_GATE_SET, &json!({"on": false})));
+}
+
+#[test]
+fn the_setup_card_lists_every_missing_step() {
+    let r = rig("setup-all");
+    hooked(&r);
+    let id = r.setup_card();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["action"], "setup");
+    assert_eq!(row.change["sets"][0]["set"], "fast");
+    assert_eq!(row.change["gate"]["maxRetries"], 2);
+    assert_eq!(row.change["hook"], true);
+    let lines: Vec<&str> = row
+        .facts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["line"].as_str())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "consent-checks-approve",
+            "consent-checks-setup-gate",
+            "consent-checks-setup-hook"
+        ]
+    );
+    assert!(!r.gate_on());
+    assert_eq!(r.state()["state"], "not_approved");
+}
+
+#[test]
+fn the_setup_card_lists_only_what_is_missing() {
+    let r = rig("setup-some");
+    let id = r.card();
+    r.apply(&id).expect("approve");
+    let id = r.setup_card();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["sets"], json!([]));
+    assert_eq!(row.change["hook"], false);
+    assert_eq!(row.facts.as_array().map(Vec::len), Some(1));
+    assert_eq!(row.facts[0]["line"], "consent-checks-setup-gate");
+    r.cite(&id, ops::CHECKS_SETUP_APPLY).expect("apply");
+    let again = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_SETUP_REQUEST,
+            &json!({"path": r.path(), "reason": "again"}),
+        )
+        .expect_err("nothing to ask");
+    assert_eq!(reason(&again), "already_set_up");
+}
+
+#[test]
+fn allow_does_every_step_in_order() {
+    let r = rig("setup-allow");
+    let calls = hooked(&r);
+    let id = r.setup_card();
+    let done = r.cite(&id, ops::CHECKS_SETUP_APPLY).expect("apply");
+    assert_eq!(done["done"], true, "{done}");
+    let steps: Vec<&str> = done["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["step"].as_str())
+        .collect();
+    assert_eq!(steps, ["approve", "gate", "hook"]);
+    assert_eq!(r.state()["state"], "approved");
+    assert!(r.gate_on());
+    assert_eq!(r.checks.gate_settings_of(&r.path()).unwrap().retries(), 2);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(r.cite(&id, ops::CHECKS_SETUP_APPLY).is_err());
+}
+
+#[test]
+fn deny_changes_nothing() {
+    let r = rig("setup-deny");
+    let calls = hooked(&r);
+    let id = r.setup_card();
+    assert!(r.consent.deny_by_app(&id));
+    assert!(r.cite(&id, ops::CHECKS_SETUP_APPLY).is_err());
+    assert_eq!(r.state()["state"], "not_approved");
+    assert!(!r.gate_on());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_set_changed_after_the_setup_card_changes_nothing() {
+    let r = rig("setup-stale");
+    let id = r.setup_card();
+    std::fs::write(r.project.join(".notchling/checks.json"), CHANGED).unwrap();
+    let err = r.cite(&id, ops::CHECKS_SETUP_APPLY).expect_err("stale");
+    assert_eq!(reason(&err), "stale");
+    assert!(!r.gate_on());
+}
+
+#[test]
+fn turning_the_gate_off_needs_the_card() {
+    let r = rig("gate-off");
+    let id = r.setup_card();
+    r.cite(&id, ops::CHECKS_SETUP_APPLY).expect("set up");
+    assert!(r.gate_on());
+    let reply = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_GATE_REQUEST_OFF,
+            &json!({"path": r.path(), "reason": "too slow today"}),
+        )
+        .expect("request off");
+    assert_eq!(reply["state"], "waiting");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.facts[0]["line"], "consent-checks-gate-off");
+    assert!(r.gate_on());
+    r.cite(&id, ops::CHECKS_GATE_SET).expect("off");
+    assert!(!r.gate_on());
+    let again = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::CHECKS_GATE_REQUEST_OFF,
+            &json!({"path": r.path(), "reason": "again"}),
+        )
+        .expect_err("off already");
+    assert_eq!(reason(&again), "already_off");
+}
+
+impl Rig {
+    pub fn gate_on_at_two(&self) {
+        let id = self.setup_card();
+        self.cite(&id, ops::CHECKS_SETUP_APPLY).expect("set up");
+        assert_eq!(self.gate().retries(), 2);
+    }
+
+    pub fn gate(&self) -> notchling_work::checks::gate::ProjectGate {
+        self.checks.gate_settings_of(&self.path()).unwrap()
+    }
+
+    pub fn open_cards(&self, mark: &str) -> usize {
+        self.consent
+            .store()
+            .open_rows()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| r.kind == CHECKS_APPROVE && r.target.contains(mark) && r.state.open())
+            .count()
+    }
+
+    pub fn set_gate(&self, mut args: Value) -> Result<Value, ApiError> {
+        args["path"] = json!(self.path());
+        args["reason"] = json!("tune the gate");
+        self.asks
+            .call(&agent_caller(), ops::CHECKS_GATE_REQUEST_SET, &args)
+    }
+
+    pub fn pause_gate(&self, mut args: Value) -> Result<Value, ApiError> {
+        args["reason"] = json!("flaky test");
+        self.asks
+            .call(&agent_caller(), ops::CHECKS_GATE_REQUEST_PAUSE, &args)
+    }
+
+    pub fn me(&self) -> notchling_local_api::Bound {
+        self.as_root(&self.path())
+    }
+
+    pub fn as_root(&self, root: &str) -> notchling_local_api::Bound {
+        notchling_local_api::bind_identity(Some(notchling_local_api::AgentIdentity {
+            root: Some("/usr/bin/claude:1734000000".to_string()),
+            folder: Some(root.to_string()),
+            ..crate::consent_testkit::verified("s-test")
+        }))
+    }
+
+    pub fn chain_of(&self, session: &str) -> Option<Value> {
+        let status = self
+            .checks
+            .call(
+                &agent_caller(),
+                ops::CHECKS_GATE_STATUS,
+                &json!({"session": session}),
+            )
+            .expect("status");
+        status.get("chain").cloned()
+    }
+}
+
+pub fn wire_install_off(r: &Rig) {
+    use crate::install_ops::{InstallOps, InstallSetup};
+    use crate::switches::{SwitchFlag, INSTALL, INSTALL_OFF};
+    let claude = r.tmp.path("claude");
+    std::fs::create_dir_all(&claude).unwrap();
+    let settings = claude.join("settings.json");
+    std::fs::write(&settings, "{}").unwrap();
+    r.checks.link_claude_settings(settings.clone());
+    let setup = InstallSetup {
+        settings,
+        tools: notchling_engine::install::ToolRoots {
+            claude,
+            codex: r.tmp.path("codex"),
+            antigravity: r.tmp.path("gemini"),
+        },
+        binary: Some(PathBuf::from("/opt/notchling/bin/notchling")),
+        os: notchling_platform::paths::Os::Mac,
+        skills: Vec::new(),
+        guard_data: Some(r.tmp.path("data")),
+    };
+    let switch = SwitchFlag::off(INSTALL, INSTALL_OFF);
+    let install = Arc::new(InstallOps::new(setup, switch));
+    r.checks.link_install_hook(Arc::new(move || {
+        install.run(
+            ops::INSTALL_APPLY,
+            &json!({"what": [notchling_engine::install::GATE_HOOKS]}),
+        )
+    }));
+}
+
+#[test]
+fn install_switch_off_fails_the_card_and_restores_the_gate() {
+    let r = rig("setup-switch-off");
+    wire_install_off(&r);
+    let id = r.setup_card();
+    let err = r.cite(&id, ops::CHECKS_SETUP_APPLY).expect_err("off");
+    assert_eq!(reason(&err), "switch_off");
+    assert!(err.message.contains("hook"), "{}", err.message);
+    let steps = err.data.as_ref().unwrap()["steps"].as_array().unwrap();
+    let hook = steps.iter().find(|s| s["step"] == "hook").expect("hook");
+    assert_eq!(hook["ok"], false);
+    assert_eq!(hook["reason"], "switch_off");
+    assert_eq!(hook["error"], crate::switches::INSTALL_OFF);
+    assert_eq!(r.consent.get_row(&id).unwrap().state.as_str(), "failed");
+    assert!(!r.gate_on());
+    assert_eq!(r.checks.gate_settings_of(&r.path()).unwrap().retries(), 3);
+    assert_eq!(r.checks.gate_slot(), Some(false));
+}
+
+#[test]
+fn a_hook_install_error_restores_the_gate_and_fails_the_card() {
+    let r = rig("setup-hook-error");
+    r.checks
+        .call(
+            &app_caller(),
+            ops::CHECKS_GATE_SET,
+            &json!({"path": r.path(), "on": false, "maxRetries": 4, "warmStart": true}),
+        )
+        .expect("prior gate");
+    let settings = r.tmp.path("settings.json");
+    std::fs::write(&settings, "{}").unwrap();
+    r.checks.link_claude_settings(settings);
+    r.checks.link_install_hook(Arc::new(|| {
+        Err(ApiError::new(
+            notchling_local_api::ErrorCode::Failed,
+            "settings.json is read-only",
+        ))
+    }));
+    let id = r.setup_card();
+    let err = r.cite(&id, ops::CHECKS_SETUP_APPLY).expect_err("hook");
+    assert!(err.message.contains("hook"), "{}", err.message);
+    assert_eq!(r.consent.get_row(&id).unwrap().state.as_str(), "failed");
+    let gate = r.checks.gate_settings_of(&r.path()).unwrap();
+    assert!(!gate.on);
+    assert_eq!(gate.retries(), 4);
+    assert!(gate.warm);
+}
+
+#[path = "gate_asks_tests.rs"]
+mod checks_gate_asks_tests;

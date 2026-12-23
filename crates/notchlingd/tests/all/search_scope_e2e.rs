@@ -111,7 +111,7 @@ fn now() -> f64 {
 struct World {
     _dir: Dir,
     root: PathBuf,
-    home: PathBuf,
+    pub home: PathBuf,
     work: PathBuf,
     other: PathBuf,
     misc: PathBuf,

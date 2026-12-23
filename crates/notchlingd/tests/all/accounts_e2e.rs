@@ -98,7 +98,7 @@ fn code(step: &Value) -> i64 {
 struct World {
     _dir: common::Dir,
     root: PathBuf,
-    home: PathBuf,
+    pub home: PathBuf,
 }
 
 fn world(tag: &str) -> World {

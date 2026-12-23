@@ -28,7 +28,7 @@ struct Rig {
     runs: Arc<AtomicUsize>,
     broken: Arc<AtomicBool>,
     script: Script,
-    clock: Arc<AtomicI64>,
+    pub clock: Arc<AtomicI64>,
 }
 
 impl Drop for Rig {

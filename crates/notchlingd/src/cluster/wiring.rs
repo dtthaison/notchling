@@ -1,6 +1,7 @@
 use crate::acting::Acting;
 use crate::acting_ops::Room;
 use crate::cluster_blobs::Blobs;
+use crate::cluster_callers::DaemonCalls;
 use crate::cluster_dispatch::{DispatchCalls, DispatchOps, NodeReporter};
 use crate::cluster_dispatch_delegate::RealDelegate;
 use crate::cluster_failover_setting::{FailoverSink, KeyMirror, NodeSink};
@@ -68,7 +69,6 @@ use notchling_cluster::core::{SnapAsk, VERSIONS_GAP_MS};
 use notchling_cluster::failover::Failover;
 use notchling_cluster::login_files::LoginStore;
 use notchling_cluster::versions::BridgeFacts;
-use notchling_cluster::wire::{Origin, OriginTier};
 use notchling_cluster::{Desired, NodeId};
 use notchling_cluster_net::{load_or_make, Pins, TcpTls, PORT};
 use notchling_engine::bridge::net::host_name;
@@ -77,7 +77,7 @@ use notchling_engine::git::SandboxedLauncher;
 use notchling_events::kinds::security::{ClusterStep, SwitchCause};
 use notchling_events::spec::Outcome;
 use notchling_local_api::spawn::in_cargo_target;
-use notchling_local_api::{topics, ApiError, Caller, ClientKind, ErrorCode, Handler, Tier};
+use notchling_local_api::{topics, ApiError, ErrorCode, Handler};
 use serde_json::{json, Value};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -110,70 +110,6 @@ pub fn accepts_delegation(status: &Value) -> bool {
         .find(|m| m.get("id").and_then(Value::as_str) == me)
         .and_then(|m| m.get("acceptsDelegation").and_then(Value::as_bool))
         .unwrap_or(false)
-}
-
-pub fn node_caller(origin: &Origin) -> Caller {
-    Caller {
-        tier: match origin.tier {
-            OriginTier::App => Tier::App,
-            OriginTier::Agent | OriginTier::Node => Tier::Agent,
-        },
-        client: ClientKind::Node,
-        peer: None,
-        pid: None,
-    }
-}
-
-pub fn checked(
-    handler: &dyn Handler,
-    room: &dyn Room,
-    caller: &Caller,
-    op: &str,
-    args: &Value,
-) -> Result<Value, ApiError> {
-    let Some(spec) = handler.spec(op) else {
-        return Err(ApiError::new(
-            ErrorCode::UnknownOp,
-            format!("no op named {op}"),
-        ));
-    };
-    if spec.tier == Tier::App && caller.tier != Tier::App {
-        return Err(ApiError::new(
-            ErrorCode::Forbidden,
-            "only the Notchling app may do this",
-        ));
-    }
-    if spec.approval && !room.can_answer() {
-        return Err(ApiError::new(
-            ErrorCode::NeedsApproval,
-            "this needs approval in the Notchling app, and the app isn't attached",
-        ));
-    }
-    handler.call(caller, op, args)
-}
-
-pub struct DaemonCalls {
-    handler: Arc<LateHandler>,
-    room: Arc<dyn Room>,
-}
-
-impl DaemonCalls {
-    pub fn new(handler: Arc<LateHandler>, room: Arc<dyn Room>) -> Arc<DaemonCalls> {
-        Arc::new(DaemonCalls { handler, room })
-    }
-}
-
-impl LocalCalls for DaemonCalls {
-    fn call(&self, op: &str, args: &Value, origin: &Origin) -> Result<Value, ApiError> {
-        let handler = self.handler.get()?;
-        checked(
-            handler.as_ref(),
-            self.room.as_ref(),
-            &node_caller(origin),
-            op,
-            args,
-        )
-    }
 }
 
 pub struct ClusterHooks {
@@ -475,8 +411,9 @@ impl ClusterParts {
             (&layout.cluster_dir(), CLUSTER_LOGIN_ON),
             clock_ms(),
         );
-        let shells =
-            ShellJobs::new(layout.data_dir.clone(), reporter.clone()).with_grants(grants.shell());
+        let shells = ShellJobs::new(layout.data_dir.clone(), reporter.clone())
+            .with_grants(grants.shell())
+            .with_nightly(Arc::new(crate::checks_nightly::worker::Worker::default()));
         let delegate = Arc::new(RealDelegate::new(layout));
         let asks = holder.clone();
         let takes: crate::cluster_dispatch::Takes = Arc::new(move || {
@@ -552,9 +489,9 @@ impl ClusterParts {
             Arc::new(
                 WorkspaceCalls::new(sessions_calls, workspace)
                     .with_checks(checks, check_worker, shells.clone())
-                    .with_bot_runs(crate::bots_reach::MemberRuns::real(
+                    .with_bot_runs(Arc::new(crate::bots_reach::MemberRuns::real(
                         layout.cluster_dir().join("bot-runs"),
-                    )),
+                    ))),
             ),
             snap.node.clone(),
         ));

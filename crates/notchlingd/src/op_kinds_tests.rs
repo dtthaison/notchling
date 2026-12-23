@@ -248,7 +248,8 @@ fn the_registry_and_the_tiers_agree() {
 
 #[test]
 fn every_family_file_is_registered() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/op_kinds");
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../notchlingd-core/src/op_kinds");
     let mut files: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())

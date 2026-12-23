@@ -174,7 +174,9 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
 
 impl Wired {
     pub fn load(&self) {
-        self.inbox.load();
+        if let Some(failed) = self.inbox.load() {
+            crate::say(&failed);
+        }
         self.ask.load(crate::acting_ops::now_ms());
         self.consent.load();
         self.outbox.load(crate::acting_ops::now_ms());

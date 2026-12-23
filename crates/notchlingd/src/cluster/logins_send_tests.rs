@@ -252,7 +252,7 @@ fn versions(with_claude: bool, logged_in: bool) -> Versions {
 struct Rig {
     fake: Arc<Fake>,
     deliverer: Arc<LoginDeliverer>,
-    clock: Arc<AtomicI64>,
+    pub clock: Arc<AtomicI64>,
 }
 
 fn state_with_workers() -> ClusterState {

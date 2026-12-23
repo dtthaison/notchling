@@ -541,7 +541,8 @@ pub fn wire(
         Arc::new(|| crate::acting_ops::now_ms() as u64),
     );
     let ops = ops.with_group(autonomy.clone()).with_cited(autonomy);
-    let github_app = crate::github_app_vault::wire(&store, wired, layout);
+    let github_app =
+        crate::github_app_vault::wire(&store, (wired.vault.clone(), wired.inbox.clone()), layout);
     {
         let consent = wired.consent.clone();
         github_app.bind_scope(Arc::new(move |caller| {
@@ -861,14 +862,28 @@ pub fn wire(
             polled = personal.poll_channels();
         }
     });
-    crate::bots_personal_wire::bind_brain(&personal, layout, wired, broker);
+    crate::bots_personal_wire::bind_brain(
+        &personal,
+        layout,
+        (wired.catalog.clone(), wired.limits.clone()),
+        broker,
+    );
     personal.bind_consent(wired.consent.clone());
     crate::bots_fence::install(crate::bots_fence::BotRunFence::new(
         notchling_work::bots::personal::home::homes_root(&layout.data_dir),
         Arc::new(crate::vault_caller::SystemProcesses),
     ));
     personal.set_skill_home(layout.claude_dir.join("skills"));
-    crate::bots_personal_wire::bind_routines(&personal, layout, wired);
+    crate::bots_personal_wire::bind_routines(
+        &personal,
+        layout,
+        crate::bots_personal_wire::RoutineParts {
+            embed: wired.embed.get(),
+            inbox: wired.inbox.clone(),
+            awake: &wired.awake,
+            bots: wired.bots.get(),
+        },
+    );
     wired.bridge.work().bind_personal(personal.clone());
     let _ = personal.reconcile();
     ops.with_group(merge_ops)

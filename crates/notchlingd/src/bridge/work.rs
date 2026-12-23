@@ -164,7 +164,7 @@ impl WorkBridge {
 
     fn run(&self, group: &dyn OpGroup, op: &str, args: Value) -> Result<Value, BridgeFailure> {
         group
-            .call(&crate::bridge_backend::bridge_caller(), op, &args)
+            .call(&crate::cluster_callers::bridge_caller(), op, &args)
             .map_err(fail)
     }
 
@@ -373,7 +373,7 @@ impl WorkBridge {
         copy(args, &mut ask, &[("key", "key")]);
         let reply = bots
             .work(
-                &crate::bridge_backend::bridge_caller(),
+                &crate::cluster_callers::bridge_caller(),
                 op,
                 &ask,
                 text(args, "device"),

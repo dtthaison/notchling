@@ -64,7 +64,7 @@ impl AskLink for Fake {
 }
 
 pub(crate) struct Rig {
-    pub(crate) clock: Rc<Cell<i64>>,
+    pub clock: Rc<Cell<i64>>,
     pub(crate) sleeps: Rc<RefCell<Vec<u64>>>,
     pub(crate) out: Vec<u8>,
     pub(crate) err: Vec<u8>,

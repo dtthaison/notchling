@@ -1,8 +1,9 @@
 use crate::acting_ops_tests::FakeRoom;
+use crate::cluster_callers::checked;
+use crate::cluster_callers::node_caller;
 use crate::cluster_ops::ClusterOps;
 use crate::cluster_promote_kit::{rig, Rig};
 use crate::cluster_testkit::{eventually, node, online, pair, Opts, TestNode};
-use crate::cluster_wiring::{checked, node_caller};
 use crate::switches::{SwitchFlag, CLUSTER, CLUSTER_OFF};
 use notchling_cluster::wire::{Origin, OriginTier};
 use notchling_cluster_net::MemNet;

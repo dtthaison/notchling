@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 const OFF: &str = "the vault is off: the Swift app owns it until the maintainer turns this on";
 
-struct Dir(PathBuf);
+struct Dir(pub PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {

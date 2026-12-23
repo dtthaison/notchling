@@ -17,8 +17,8 @@ use std::time::Duration;
 
 struct Rig {
     tmp: TempDir,
-    ops: Arc<VersionsOps>,
-    room: Arc<FakeRoom>,
+    pub ops: Arc<VersionsOps>,
+    pub room: Arc<FakeRoom>,
     launcher: Arc<FakeLauncher>,
     recorder: Arc<MemoryRecorder>,
     now: Arc<AtomicI64>,

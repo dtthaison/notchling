@@ -17,7 +17,7 @@ class LaneArgsTests(unittest.TestCase):
     def test_a_crate_edit_checks_that_crate_and_its_users(self):
         self.assertEqual(
             self.args("crates/engine/src/lib.rs"),
-            "-p notchling-app -p notchling-embed -p notchling-engine -p notchling-notchlingd",
+            "-p notchling-app -p notchling-embed -p notchling-engine -p notchling-notchlingd -p notchling-notchlingd-bots -p notchling-notchlingd-core",
         )
 
     def test_a_crate_nothing_uses_checks_that_crate_only(self):
@@ -26,13 +26,13 @@ class LaneArgsTests(unittest.TestCase):
     def test_two_crates_are_both_checked_with_their_users(self):
         self.assertEqual(
             self.args("crates/kit/src/lib.rs", "crates/locale/src/lib.rs"),
-            "-p notchling-app -p notchling-embed -p notchling-engine -p notchling-kit -p notchling-locale -p notchling-notchlingd",
+            "-p notchling-app -p notchling-embed -p notchling-engine -p notchling-kit -p notchling-locale -p notchling-notchlingd -p notchling-notchlingd-bots -p notchling-notchlingd-core",
         )
 
     def test_owned_files_check_their_owners_and_users(self):
         self.assertEqual(
             self.args("docs/log-kinds.md"),
-            "-p notchling-app -p notchling-embed -p notchling-engine -p notchling-events -p notchling-notchlingd",
+            "-p notchling-app -p notchling-embed -p notchling-engine -p notchling-events -p notchling-notchlingd -p notchling-notchlingd-bots -p notchling-notchlingd-core",
         )
 
     def test_build_files_check_the_workspace(self):

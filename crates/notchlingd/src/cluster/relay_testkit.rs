@@ -104,10 +104,10 @@ pub(crate) fn status(me: &str, home: &str, online: bool) -> Value {
 
 pub(crate) struct Rig {
     pub(crate) _dir: TempDir,
-    pub(crate) dir: PathBuf,
+    pub dir: PathBuf,
     pub(crate) net: Arc<Net>,
     pub(crate) set: Arc<Set>,
-    pub(crate) clock: Arc<AtomicI64>,
+    pub clock: Arc<AtomicI64>,
     pub(crate) rows: Arc<Mutex<Vec<String>>>,
     pub(crate) limits: Limits,
     pub(crate) relay: Arc<HeldRelay>,

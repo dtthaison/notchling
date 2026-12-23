@@ -1,0 +1,39 @@
+[package]
+name = "notchling-notchlingd-core"
+description = "The lower layer of the Notchling daemon: ops, stores and clients that bots and wiring build on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+testkit = ["notchling-engine/test-words"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+notchling-agent = { path = "../agent" }
+notchling-cluster = { path = "../cluster" }
+notchling-cluster-net = { path = "../cluster-net" }
+notchling-bridge = { path = "../bridge" }
+notchling-engine = { path = "../engine" }
+notchling-events = { path = "../events" }
+notchling-local-api = { path = "../local-api" }
+notchling-locale = { path = "../locale" }
+notchling-platform = { path = "../platform" }
+notchling-work = { path = "../work" }
+hmac.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+notchling-engine = { path = "../engine", features = ["test-words"] }
+libc.workspace = true

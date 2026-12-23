@@ -1,0 +1,12 @@
+#[path = "app.rs"]
+pub mod agy_app;
+#[path = "elsewhere.rs"]
+pub mod agy_elsewhere;
+#[path = "ops.rs"]
+pub mod agy_ops;
+#[path = "phone.rs"]
+pub mod agy_phone;
+#[path = "sidecar_ops.rs"]
+pub mod agy_sidecar_ops;
+#[path = "sink.rs"]
+pub mod agy_sink;

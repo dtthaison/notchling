@@ -23,7 +23,7 @@ pub(crate) const S1: &str = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 pub(crate) const S2: &str = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
 pub(crate) const BOOT: &str = "boot-kit";
 
-pub(crate) struct Dir(pub(crate) PathBuf);
+pub(crate) struct Dir(pub PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {

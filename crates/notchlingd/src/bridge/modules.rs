@@ -1,7 +1,5 @@
 #[path = "backend.rs"]
 pub mod bridge_backend;
-#[path = "bots.rs"]
-pub mod bridge_bots;
 #[path = "cluster.rs"]
 pub mod bridge_cluster;
 #[path = "machines.rs"]

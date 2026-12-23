@@ -61,14 +61,17 @@ class OneWriterTests(unittest.TestCase):
         self.assertEqual(len(one_writer("crates/app/src/x.rs", text)), 1)
 
     def test_one_writer_skips_cli_output_files(self):
-        for name in ["clients", "pages/cli", "vault/cli", "delegate/cli", "settings/cli", "service", "lib", "main"]:
-            self.assertFalse(rule("LINT-LOG-ONE-WRITER").applies(f"crates/notchlingd/src/{name}.rs"), name)
+        for name in ["notchlingd/src/clients", "notchlingd/src/pages/cli", "notchlingd-core/src/vault/cli",
+                     "notchlingd-core/src/delegate/cli", "notchlingd-core/src/settings/cli",
+                     "notchlingd/src/service", "notchlingd/src/lib", "notchlingd/src/main"]:
+            self.assertFalse(rule("LINT-LOG-ONE-WRITER").applies(f"crates/{name}.rs"), name)
         for path in ["crates/app/src/mac/render.rs", "crates/app/src/mac/bench.rs", "crates/app/src/chat/view/list_probe_run.rs"]:
             self.assertFalse(rule("LINT-LOG-ONE-WRITER").applies(path), path)
 
     def test_one_writer_applies_to_other_sources_and_skips_tests_and_events(self):
         r = rule("LINT-LOG-ONE-WRITER")
-        for path in ["crates/app/src/x.rs", "crates/engine/src/a/b.rs", "crates/ptyhost/src/main.rs", "crates/notchlingd/src/hook.rs"]:
+        for path in ["crates/app/src/x.rs", "crates/engine/src/a/b.rs", "crates/ptyhost/src/main.rs", "crates/notchlingd-core/src/hook.rs",
+                     "crates/notchlingd-bots/src/bots/ops.rs"]:
             self.assertTrue(r.applies(path), path)
         for path in ["crates/events/src/doc.rs", "crates/app/src/x_tests.rs", "crates/app/src/tests_chat.rs",
                      "crates/app/src/tests.rs", "crates/engine/src/testutil.rs", "crates/engine/src/test_support.rs",
