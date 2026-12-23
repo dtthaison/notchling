@@ -43,7 +43,7 @@ pub fn stop_on_signals(stop: Arc<AtomicBool>) {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn stop_on_signals(_stop: Arc<AtomicBool>) {
+pub fn stop_on_signals(_stop: Arc<AtomicBool>) {
     let _ = &SIGNALLED;
 }
 

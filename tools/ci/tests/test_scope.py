@@ -18,10 +18,13 @@ CRATES = {
     "notchling-events": [],
     "notchling-engine": ["notchling-locale", "notchling-events"],
     "notchling-app": ["notchling-engine", "notchling-kit", "serde"],
-    "notchling-notchlingd": ["notchling-engine", "notchling-app"],
+    "notchling-notchlingd-core": ["notchling-engine"],
+    "notchling-notchlingd-bots": ["notchling-notchlingd-core"],
+    "notchling-notchlingd": ["notchling-notchlingd-bots", "notchling-app"],
     "notchling-embed": ["notchling-engine"],
     "notchling-transcript": [],
 }
+DAEMON = ["notchling-notchlingd", "notchling-notchlingd-bots", "notchling-notchlingd-core"]
 DIRS = {name: "crates/" + name.split("-", 1)[1] for name in CRATES}
 
 
@@ -64,7 +67,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.plan("crates/notchlingd/src/a.rs"), (True, ["notchling-notchlingd"]))
         self.assertEqual(
             self.plan("crates/locale/src/a.rs"),
-            (True, ["notchling-app", "notchling-embed", "notchling-engine", "notchling-locale", "notchling-notchlingd"]),
+            (True, ["notchling-app", "notchling-embed", "notchling-engine", "notchling-locale", *DAEMON]),
         )
 
     def test_crates_are_unioned_and_docs_beside_them_do_not_matter(self):
@@ -99,7 +102,9 @@ class PlanTests(unittest.TestCase):
 
     def test_a_reader_missing_from_the_workspace_runs_everything(self):
         self.assertEqual(self.plan("docs/agent-paths.md"), (True, ["notchling-notchlingd"]))
-        self.assertEqual(self.plan("tools/guard/zones.json"), (True, ["notchling-app", "notchling-embed", "notchling-engine", "notchling-notchlingd"]))
+        self.assertEqual(self.plan("tools/guard/zones.json"), (True, ["notchling-app", "notchling-embed", "notchling-engine", *DAEMON]))
+        self.assertEqual(self.plan("tools/bots/replay/notchling.json"), (True, ["notchling-notchlingd", "notchling-notchlingd-bots"]))
+        self.assertEqual(self.plan("crates/notchlingd/tests/fixtures/hook/a.json"), (True, DAEMON))
         meta = metadata()
         meta["packages"] = [p for p in meta["packages"] if p["name"] != "notchling-events"]
         meta["workspace_members"] = [m for m in meta["workspace_members"] if m != "notchling-events 0.1.0"]

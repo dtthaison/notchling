@@ -2,8 +2,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once};
 
 static PATHS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+#[cfg_attr(not(unix), allow(dead_code))]
 static HOOK: Once = Once::new();
 
+#[cfg_attr(not(unix), allow(dead_code))]
 extern "C" fn sweep_all() {
     let paths = match PATHS.lock() {
         Ok(mut paths) => std::mem::take(&mut *paths),
@@ -14,6 +16,7 @@ extern "C" fn sweep_all() {
     }
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 fn remove(path: &Path) {
     if std::fs::remove_dir_all(path).is_err() {
         #[cfg(unix)]
@@ -28,6 +31,7 @@ fn remove(path: &Path) {
 }
 
 pub fn sweep_at_exit(path: PathBuf) -> PathBuf {
+    #[cfg(unix)]
     HOOK.call_once(|| {
         unsafe { libc::atexit(sweep_all) };
     });

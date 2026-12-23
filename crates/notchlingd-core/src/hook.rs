@@ -154,7 +154,7 @@ pub fn parent_pid_of_self() -> Option<u32> {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn parent_pid_of_self() -> Option<u32> {
+pub fn parent_pid_of_self() -> Option<u32> {
     None
 }
 
