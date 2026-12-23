@@ -1,5 +1,6 @@
 use super::*;
 use crate::pages_ops::{PagesOps, PagesSetup};
+use notchling_engine::organizations::Organizations;
 use notchling_engine::pages::{PageLibrary, RecordContext};
 use notchling_engine::sessions::Roots;
 use notchling_local_api::{ClientKind, Tier};
@@ -168,6 +169,34 @@ fn three_pages(dir: &Dir) {
     save_page(dir, "work", "Alpha Report", A, now());
     save_page(dir, "other", "Beta Report", B, now());
     save_page(dir, "misc", "Gamma Report", C, now());
+}
+
+#[test]
+fn a_search_keeps_the_organizations_it_started_with() {
+    let dir = Dir::new("placed");
+    let (home, work, other) = (dir.path("home"), dir.path("work"), dir.path("other"));
+    let app = work.join("app");
+    for folder in [&home, &app, &other] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let text = |folder: &Path| folder.to_string_lossy().into_owned();
+    let book = Organizations::new(&dir.path("data")).with_home(&home);
+    let id = book.create("Work", None, None).unwrap();
+    book.set_folders(&id, &[text(&work)]).unwrap();
+
+    let placed = Placed::new(book.view(), &home);
+    assert_eq!(placed.org_of_folder(&text(&app)), id);
+    book.set_folders(&id, &[text(&other)]).unwrap();
+    assert_eq!(placed.org_of_folder(&text(&app)), id);
+    assert_eq!(placed.org_of_folder(&text(&other)), PERSONAL_ID);
+    assert_eq!(placed.claimed_by(&text(&app)), Some(id.clone()));
+    assert_eq!(placed.claimed_by(&text(&other)), None);
+    assert!(!placed.only_personal());
+
+    let next = Placed::new(book.view(), &home);
+    assert_eq!(next.org_of_folder(&text(&app)), PERSONAL_ID);
+    assert_eq!(next.org_of_folder(&text(&other)), id);
+    assert_eq!(next.claimed_by(&text(&app)), None);
 }
 
 #[test]

@@ -23,6 +23,9 @@ with `reason: "no_session"` and are never taken for Personal. Never in a reply: 
 | `pages.find` | `{query}` | the pages of the caller's organization that match, placed as for `search.query`; a page of another organization is never found by its link or id |
 
 - `projected: true` marks an Antigravity window whose reset time has passed since the reading: it counts as 0% used until the next read, and `resetsAt` is null. It is absent for a measured window. A stale Antigravity reading (`reason: stale`) lists only its projected windows. `ageSecs` is how old the reading is. Bots never count a projected window: a reading with only projected windows is not usable for a bot.
+- When the organizations can't be read, `sessions.history`, `search.query`, `search.facets`, `pages.list` and
+  `pages.find` fail with `failed`, reason `organizations_unreadable`, and show nothing: a folder is never taken for
+  Personal because its organization is unknown.
 - `usable` follows the delegate fail-fast rule: a pool at `FULL_AT` (95) percent or more is full, and a reading
   older than `MAX_AGE_SECS` (3 hours) is `stale`. `reason` is `credits_out` (Codex credits spent),
   `limit_reached`, `pool_full`, `signed_out` or `stale`; Antigravity is unusable only when every pool is full.

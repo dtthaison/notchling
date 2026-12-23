@@ -37,6 +37,11 @@ fn text(bytes: &Bytes) -> String {
     String::from_utf8_lossy(&bytes.lock().expect("lock")).into_owned()
 }
 
+fn ends_with(bytes: &Bytes, word: &str) -> bool {
+    let got = bytes.lock().expect("lock");
+    got.trim_ascii_end().ends_with(word.as_bytes())
+}
+
 fn collector() -> (Listener, Bytes) {
     let got: Bytes = Arc::default();
     let sink = got.clone();
@@ -134,7 +139,7 @@ fn a_client_that_falls_far_behind_is_dropped_and_the_others_get_everything() {
     session.0.add_listener(stuck.listener.clone());
     session.0.add_listener(reader);
     session.0.write(b"go\n");
-    wait_until(|| text(&got).contains("END"));
+    wait_until(|| ends_with(&got, "END"));
     assert!(got.lock().expect("lock").len() > total, "all of it");
 
     stuck.release();
