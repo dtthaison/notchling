@@ -2,8 +2,8 @@ use crate::outbox_anchor::{count_anchored, count_row, is_clear, message_of};
 use crate::outbox_courier::{live_files, real_clock, Clock, JobFiles};
 use crate::outbox_postman::{Baseline, Verifier};
 use notchling_engine::outbox::{
-    line_within, queued_verdict, verdict, Anchor, QueuedVerdict, Row, Verdict, GONE_AFTER_MS,
-    QUEUE_LINE_MS, VERIFY_LOOK_MS, VERIFY_WATCH_MS,
+    line_within, queued_verdict, typed_command, verdict, Anchor, QueuedVerdict, Row, Verdict, Why,
+    GONE_AFTER_MS, QUEUE_LINE_MS, VERIFY_LOOK_MS, VERIFY_WATCH_MS,
 };
 use notchling_engine::sessions::{Agent, Roots};
 use notchling_engine::transcript::message::Message;
@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 pub const SINCE_BEFORE_MS: i64 = 2_000;
+pub const COMMAND_RUNS_MS: i64 = 130_000;
 const SLICE_MS: i64 = 250;
 const WATCH: WatchConfig = WatchConfig {
     poll: Duration::from_secs(1),
@@ -214,6 +215,15 @@ impl TranscriptVerifier {
         lock(&self.watches).remove(id)
     }
 
+    fn runs(&self, row: &Row, now_ms: i64) -> bool {
+        typed_command(row.tool, &row.text)
+            && !row.unsent
+            && row
+                .attempt_ms
+                .is_some_and(|at| now_ms - at < COMMAND_RUNS_MS)
+            && self.files.status(&row.session).as_deref() == Some("busy")
+    }
+
     fn refresh(&self, row: &Row, watch: &mut Watch, before: Seen, now_ms: i64) -> bool {
         let agent = self.files.row(&row.session);
         let state = self.files.state(&row.session);
@@ -254,11 +264,12 @@ impl TranscriptVerifier {
                 watch.read = read;
             }
         }
-        let still = watch.listed && !stopped && !changed && vanished_at.is_none();
+        let held = watch.listed || self.runs(row, now_ms);
+        let still = held && !stopped && !changed && vanished_at.is_none();
         if still {
             watch.gone_since = None;
         } else if watch.gone_since.is_none() {
-            let only_vanished = watch.listed && !stopped && !changed;
+            let only_vanished = held && !stopped && !changed;
             watch.gone_since = Some(match (only_vanished, vanished_at) {
                 (true, Some(at)) => at,
                 _ => now_ms,
@@ -313,11 +324,19 @@ impl Verifier for TranscriptVerifier {
                 count_anchored(self.files.as_ref(), agent, path, row, &message, before)
             });
             let within = line_within(seen, before);
-            if !noted && (within || now - entered_ms >= QUEUE_LINE_MS) {
-                self.safe.note(&row.session, within);
+            let due = now - entered_ms >= QUEUE_LINE_MS;
+            let runs = !within && due && self.runs(row, now);
+            if !noted && (within || due) {
+                if !runs {
+                    self.safe.note(&row.session, within);
+                }
                 noted = true;
             }
-            match verdict(seen, before, now - entered_ms) {
+            let judged = match runs {
+                true => Verdict::InQueue,
+                false => verdict(seen, before, now - entered_ms),
+            };
+            match judged {
                 Verdict::Pending => {}
                 Verdict::InQueue => {
                     let watch = Watch {
@@ -378,6 +397,13 @@ impl Verifier for TranscriptVerifier {
             count_anchored(self.files.as_ref(), &agent, &path, row, &message, before)
         });
         verdict(seen, before, 0) == Verdict::Sent
+    }
+
+    fn unsure_why(&self, row: &Row) -> Why {
+        match typed_command(row.tool, &row.text) {
+            true => Why::NotFound,
+            false => Why::Dropped,
+        }
     }
 
     fn forget(&self, id: &str) {

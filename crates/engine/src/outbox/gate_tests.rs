@@ -342,6 +342,36 @@ fn command_waits_for_turn_end() {
 }
 
 #[test]
+fn a_command_sent_again_waits_for_turn_end_so_the_first_try_can_show() {
+    let turn = Gate::Wait {
+        why: Why::Turn,
+        until_ms: 11_000,
+    };
+    let go = Gate::Go { guarded: false };
+    for (text, tries, expected) in [
+        ("!sleep 600", 0, &go),
+        ("!sleep 600", 1, &turn),
+        ("run the suite", 1, &go),
+    ] {
+        let tried = Row {
+            text: text.into(),
+            tries,
+            ..row(Kind::Prompt)
+        };
+        assert_eq!(&gate(&tried, &facts(10_000)), expected, "{text} {tries}");
+        assert_eq!(waits_for_idle(&tried), expected == &turn);
+    }
+    let again = Row {
+        text: "!sleep 600".into(),
+        tries: 1,
+        ..row(Kind::Prompt)
+    };
+    let mut over = facts(10_000);
+    over.turn_over_since_ms = Some(10_000 - TURN_SETTLE_MS);
+    assert_eq!(gate(&again, &over), Gate::Go { guarded: true });
+}
+
+#[test]
 fn safe_mode_waits_for_turn_end() {
     let mut f = facts(1_000);
     f.safe = true;

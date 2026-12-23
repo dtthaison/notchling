@@ -1,4 +1,4 @@
-use super::{baseline, Postman, TICK_MS};
+use super::{baseline, Again, Owed, Postman, TICK_MS};
 use notchling_engine::outbox::{
     backoff_ms, typed_command, Row, State, TryEnd, Verdict, Why, NOT_SENT_RETRIES,
     UNREADABLE_AFTER_MS,
@@ -13,6 +13,12 @@ pub(super) fn ignored_command(taken: &Row, end: &TryEnd, note: &Option<String>) 
 }
 
 impl Postman {
+    pub(super) fn landed_while_waiting(&mut self, row: &Row, now: i64) -> bool {
+        row.tries > 0
+            && self.courier().verifies()
+            && matches!(self.look_again(row, now), Again::Landed)
+    }
+
     pub(super) fn landed_before_retry(&mut self, row: &Row, now: i64) -> Option<Option<i64>> {
         let courier = self.courier();
         if row.tries > 0 && courier.verifies() && self.inner.verifier.queued_late(row) {
@@ -43,7 +49,7 @@ impl Postman {
         };
         let at = |moved: bool| Some((!moved).then_some(now + TICK_MS));
         match settled {
-            Verdict::Sent => at(self.sent(row)),
+            Verdict::Sent => at(self.settle(Owed::Found(row.clone()))),
             Verdict::InQueue => {
                 let then = Some(OutboxThen::InQueue);
                 at(self.moved(row, row.state, State::InQueue, None, None, then))

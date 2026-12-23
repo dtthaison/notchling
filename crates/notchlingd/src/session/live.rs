@@ -2,6 +2,7 @@ use crate::acting_ops::{now_ms, ActingOps};
 use crate::agent_launch::Listed;
 use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
+use crate::catalog_ops::CatalogService;
 use crate::codex_ops::CodexOps;
 use crate::control_ops::agent_from_history;
 use crate::every_session::{tool_of, EverySession};
@@ -29,6 +30,7 @@ pub struct LiveDirectory {
     reads: Arc<ReadsOps>,
     roots: Roots,
     history: History,
+    catalog: Option<Arc<CatalogService>>,
     endpoints: Option<std::path::PathBuf>,
     hosts: Option<Arc<AgentHosts>>,
     agent_home: Option<std::path::PathBuf>,
@@ -47,10 +49,16 @@ impl LiveDirectory {
             reads,
             roots,
             history: History::new(),
+            catalog: None,
             endpoints: None,
             hosts: None,
             agent_home: None,
         }
+    }
+
+    pub fn with_catalog(mut self, catalog: Arc<CatalogService>) -> LiveDirectory {
+        self.catalog = Some(catalog);
+        self
     }
 
     pub fn with_endpoints(mut self, file: std::path::PathBuf) -> LiveDirectory {
@@ -283,6 +291,10 @@ impl Directory for LiveDirectory {
 
     fn agent_defaults(&self) -> Defaults {
         defaults_beside(self.endpoints.as_deref())
+    }
+
+    fn offered_instead(&self, model: &str) -> Option<Vec<String>> {
+        self.catalog.as_ref()?.instead_of(model)
     }
 
     fn slash_commands(&self, target: &Target) -> Option<Vec<SlashCommand>> {

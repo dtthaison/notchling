@@ -119,6 +119,7 @@ pub(crate) fn session_asks(
         reads,
         layout.roots(),
     )
+    .with_catalog(wired.catalog.clone())
     .with_endpoints(layout.data_dir.join(notchling_agent::endpoints::FILE))
     .with_hosts(wired.hosts.clone())
     .with_agent_home(layout.agent_dir());

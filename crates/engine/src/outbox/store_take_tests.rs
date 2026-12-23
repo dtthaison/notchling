@@ -76,7 +76,7 @@ fn a_resend_after_the_read_is_not_taken_over() {
     let moved = left_alone(&store, &seen, "a resend");
     assert_eq!(
         (moved.state, moved.tries, moved.unsent, moved.seen_before),
-        (State::Queued, seen.tries, false, None),
+        (State::Queued, seen.tries, false, seen.seen_before),
         "{moved:?}"
     );
     let taken = store.take_unmoved(&moved, 51).unwrap().unwrap();

@@ -814,9 +814,13 @@ impl OutboxStore {
             return Ok(Change::Missing);
         }
         let sql = format!(
-            "UPDATE outbox SET state = 'queued', clear_box = ?2, why = NULL, attempt_ms = NULL,
-                 seen_before = NULL, queued_before = NULL, anchor_file = NULL,
-                 anchor_slack_ms = NULL, next_ms = NULL, updated_ms = ?3,
+            "UPDATE outbox SET state = 'queued', clear_box = ?2, why = NULL,
+                 attempt_ms = CASE WHEN ?4 IS NULL THEN attempt_ms END,
+                 seen_before = CASE WHEN ?4 IS NULL THEN seen_before END,
+                 queued_before = CASE WHEN ?4 IS NULL THEN queued_before END,
+                 anchor_file = CASE WHEN ?4 IS NULL THEN anchor_file END,
+                 anchor_slack_ms = CASE WHEN ?4 IS NULL THEN anchor_slack_ms END,
+                 next_ms = NULL, updated_ms = ?3,
                  tries = COALESCE(?4, tries), aside_at_ms = NULL, aside_ms = NULL, hold_ms = NULL,
                  done_from = CASE WHEN ?5 THEN NULL ELSE done_from END,
                  woke = CASE WHEN ?5 THEN 0 ELSE woke END,
@@ -868,23 +872,20 @@ impl OutboxStore {
         Ok(changed > 0)
     }
 
-    pub fn delete_unsure(&self, id: &str, updated_ms: i64) -> Result<bool, String> {
+    pub fn delete_unmoved(&self, seen: &Row) -> Result<bool, String> {
         let mut db = self.lock();
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_err)?;
-        let session = fetch(&tx, id)?.map(|row| row.session);
-        let changed = tx
-            .execute(
-                "DELETE FROM outbox WHERE id = ?1 AND state = 'unsure' AND updated_ms = ?2",
-                params![id, updated_ms],
-            )
-            .map_err(db_err)?;
-        if let Some(session) = session.filter(|_| changed > 0) {
-            calm(&tx, &session)?;
+        let now = fetch(&tx, &seen.id)?;
+        if !now.is_some_and(|now| now.unmoved_since(seen)) {
+            return Ok(false);
         }
+        tx.execute("DELETE FROM outbox WHERE id = ?1", [&seen.id])
+            .map_err(db_err)?;
+        calm(&tx, &seen.session)?;
         tx.commit().map_err(db_err)?;
-        Ok(changed > 0)
+        Ok(true)
     }
 
     pub fn discard_session(&self, session: &str) -> Result<Vec<Row>, String> {

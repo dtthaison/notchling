@@ -34,7 +34,7 @@ pub const HOLD_LEASE_MS: i64 = 600_000;
 
 pub use answer::{AnswerWatch, Seen};
 pub use command::{holds_command, typed_command, BOX_SHOWN_MAX};
-pub use gate::{gate, idle_at_prompt, recount, Facts, Gate, Job};
+pub use gate::{gate, idle_at_prompt, recount, waits_for_idle, Facts, Gate, Job};
 pub use model::{
     new_id, Anchor, Change, InsertError, Kind, New, Row, State, Tool, Via, Why, MAX_ROWS, MAX_TEXT,
 };
