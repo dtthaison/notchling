@@ -124,6 +124,7 @@ fn options(socket: &Path, claude_dir: &Path, wait_ms: u64) -> HookOptions {
     HookOptions {
         socket: socket.to_path_buf(),
         claude_dir: claude_dir.to_path_buf(),
+        config_dir: None,
         ancestors: vec![4242],
         wait: Duration::from_millis(wait_ms),
         slack: Duration::from_millis(500),
@@ -211,7 +212,7 @@ fn passes_for_a_claude_p_session_without_asking() {
         json!({"decision": "allow"}),
     );
     let sdk = fixtures().join("sdk-cli/claude");
-    assert!(headless(&sdk.join("sessions"), &[4242]));
+    assert!(headless(&[sdk.join("sessions")], &[4242]));
     let out = decide(
         &input("permission-request.json"),
         &options(&d.socket, &sdk, 10_000),
@@ -222,12 +223,43 @@ fn passes_for_a_claude_p_session_without_asking() {
         "the daemon never heard of it"
     );
     let cli = fixtures().join("cli/claude");
-    assert!(!headless(&cli.join("sessions"), &[4242]));
+    assert!(!headless(&[cli.join("sessions")], &[4242]));
     let out = decide(
         &input("permission-request.json"),
         &options(&d.socket, &cli, 10_000),
     );
     assert_eq!(out, Some(fixture("out-allow.json")));
+    app.join().unwrap();
+}
+
+#[test]
+fn passes_for_a_claude_p_job_on_another_account_started_by_a_session_someone_watches() {
+    let d = daemon(true, true);
+    claim_session(&d);
+    let app = answering_app(
+        &d.socket,
+        ops::SESSION_PERMISSION,
+        json!({"decision": "allow"}),
+    );
+    let lane = d.dir.0.join("lane");
+    let watched = d.dir.0.join("claude");
+    for (home, pid, entrypoint) in [(&lane, 5151, "sdk-cli"), (&watched, 4242, "cli")] {
+        let sessions = home.join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        let file = json!({"pid": pid, "entrypoint": entrypoint}).to_string();
+        std::fs::write(sessions.join(format!("{pid}.json")), file).unwrap();
+    }
+    let event = input("permission-request.json");
+    let mut job = options(&d.socket, &watched, 10_000);
+    job.config_dir = Some(lane.clone());
+    job.ancestors = vec![5151, 4242];
+    assert_eq!(decide(&event, &job), None);
+    assert!(
+        d.ops.prompts().list().is_empty(),
+        "the daemon never heard of it"
+    );
+    job.ancestors = vec![4242];
+    assert_eq!(decide(&event, &job), Some(fixture("out-allow.json")));
     app.join().unwrap();
 }
 

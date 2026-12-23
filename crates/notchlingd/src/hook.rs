@@ -2,10 +2,12 @@ use crate::acting_ops::HOOK_WAIT;
 use crate::hook_output::{is_prompt_event, output, parse_event};
 use crate::hook_pages::{self, PagesEnv};
 use crate::layout::Layout;
+use notchling_engine::control::plan::CONFIG_DIR_VAR;
 use notchling_engine::pages;
 use notchling_engine::sessions::jobs::parse_object;
 use notchling_local_api::{ops, Client, ClientKind, ConnectOptions};
 use serde_json::{json, Value};
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -19,6 +21,7 @@ const MAX_INPUT: u64 = 16 * 1024 * 1024;
 pub struct HookOptions {
     pub socket: PathBuf,
     pub claude_dir: PathBuf,
+    pub config_dir: Option<PathBuf>,
     pub ancestors: Vec<u32>,
     pub wait: Duration,
     pub slack: Duration,
@@ -31,6 +34,7 @@ impl HookOptions {
         HookOptions {
             socket,
             claude_dir,
+            config_dir: config_dir(std::env::var_os(CONFIG_DIR_VAR)),
             ancestors: ancestors(parent_pid_of_self(), ANCESTORS),
             wait: HOOK_WAIT,
             slack: REPLY_SLACK,
@@ -46,7 +50,11 @@ pub fn decide(input: &[u8], options: &HookOptions) -> Option<Value> {
 }
 
 fn decide_event(event: &Value, options: &HookOptions) -> Option<Value> {
-    if !is_prompt_event(event) || headless(&options.claude_dir.join("sessions"), &options.ancestors)
+    if !is_prompt_event(event)
+        || headless(
+            &session_dirs(&options.claude_dir, options.config_dir.as_deref()),
+            &options.ancestors,
+        )
     {
         return None;
     }
@@ -98,10 +106,26 @@ pub fn run(layout: &Layout) -> i32 {
     0
 }
 
-pub fn headless(sessions: &Path, ancestors: &[u32]) -> bool {
+pub(crate) fn config_dir(value: Option<OsString>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|dir| dir.is_absolute())
+}
+
+pub(crate) fn session_dirs(claude_dir: &Path, config_dir: Option<&Path>) -> Vec<PathBuf> {
+    config_dir
+        .into_iter()
+        .filter(|dir| *dir != claude_dir)
+        .chain([claude_dir])
+        .map(|dir| dir.join("sessions"))
+        .collect()
+}
+
+pub fn headless(sessions: &[PathBuf], ancestors: &[u32]) -> bool {
     for pid in ancestors {
-        let path = sessions.join(format!("{pid}.json"));
-        let Ok(data) = std::fs::read(&path) else {
+        let name = format!("{pid}.json");
+        let Some(data) = sessions
+            .iter()
+            .find_map(|dir| std::fs::read(dir.join(&name)).ok())
+        else {
             continue;
         };
         let session = parse_object(&data).unwrap_or(Value::Null);

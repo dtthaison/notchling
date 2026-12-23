@@ -67,6 +67,7 @@ fn hook_args(dir: &Path, args: &[&str], stdin: &[u8]) -> (Output, Duration) {
         .args(args)
         .env("NOTCHLING_DATA_ROOT", dir.join("root"))
         .env("HOME", dir)
+        .env_remove("CLAUDE_CONFIG_DIR")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
