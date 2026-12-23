@@ -44,6 +44,31 @@ fn the_other_update_lines_read_plainly() {
     );
 }
 
+#[test]
+fn an_update_of_notchling_says_what_it_cuts_off() {
+    let line = |name: &str, count: u64| fact_line_of(name, &json!({"count": count}));
+    assert_eq!(
+        fact_line_of("consent-update-app-detail", &json!({})),
+        "Notchling quits and opens again on the new version, after queued messages are sent."
+    );
+    assert_eq!(
+        line("consent-update-app-pauses", 1),
+        "1 agent is working. The restart cuts off its turn."
+    );
+    assert_eq!(
+        line("consent-update-app-pauses", 3),
+        "3 agents are working. The restart cuts off their turns."
+    );
+    assert_eq!(
+        line("consent-update-app-jobs", 1),
+        "1 delegated job keeps running."
+    );
+    assert_eq!(
+        line("consent-update-app-jobs", 2),
+        "2 delegated jobs keep running."
+    );
+}
+
 fn fact_line_of(name: &str, args: &Value) -> String {
     super::consent_family::fact_line(name, args).expect("a fact")
 }

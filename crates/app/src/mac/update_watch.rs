@@ -121,12 +121,21 @@ fn show(cx: &mut App, next: Button, why: Option<String>) {
     show_with(cx, next, why, pauses);
 }
 
-fn show_with(cx: &mut App, next: Button, why: Option<String>, pauses: usize) {
-    let shown = Shown {
-        button: Some(next.clone()),
+fn shown_of(button: Button, why: Option<String>, pauses: usize) -> Shown {
+    let told = matches!(button, Button::Update { .. }) && why.is_none();
+    Shown {
+        pauses: if told { pauses } else { 0 },
+        button: Some(button),
         why,
-        pauses,
-    };
+    }
+}
+
+fn kept_why(new: Option<String>, same_button: bool, old: Option<String>) -> Option<String> {
+    new.or(old.filter(|_| same_button))
+}
+
+fn show_with(cx: &mut App, next: Button, why: Option<String>, pauses: usize) {
+    let shown = shown_of(next.clone(), why, pauses);
     if cx.try_global::<Shown>() == Some(&shown) {
         return;
     }
@@ -218,7 +227,9 @@ struct DaemonState {
 
 impl DaemonState {
     fn show(self, cx: &mut App) {
-        show_with(cx, self.button, self.why, self.pauses);
+        let same = button(cx) == self.button;
+        let why = kept_why(self.why, same, failure(cx));
+        show_with(cx, self.button, why, self.pauses);
     }
 
     fn tick(&self) -> u64 {
