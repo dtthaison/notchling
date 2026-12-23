@@ -902,6 +902,7 @@ impl Postman {
                 self.moved(&taken, State::Sending, State::Box, Some(why), None, then)
             }
             After::Wait { why, next_ms } => {
+                self.never_entered(row, why);
                 if why == Why::Retry && forgiven(&end, tried) {
                     let _ = self.inner.ops.store().forgive_wake(&taken.id);
                 }

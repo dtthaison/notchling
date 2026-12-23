@@ -84,6 +84,54 @@ fn a_resend_after_the_read_is_not_taken_over() {
 }
 
 #[test]
+fn a_try_that_never_went_in_leaves_the_record_of_the_one_that_may_have() {
+    let store = OutboxStore::in_memory_for_tests();
+    let id = store.insert(&new("!make all"), 1).unwrap().id;
+    let untried = read(&store, &id);
+    let taken = store.take(&id, 2).unwrap().unwrap();
+    let count = Seen {
+        taken: 1,
+        enqueued: 0,
+    };
+    store.set_seen(&id, count).unwrap();
+    store.undo_try(&untried).unwrap();
+    let left = read(&store, &id);
+    assert_eq!((left.attempt_ms, left.seen_before), (None, None));
+    assert_eq!((left.state, left.tries), (State::Sending, taken.tries));
+
+    let first = retry(&store, "!make test");
+    assert!(first.attempt_ms.is_some() && first.seen_before.is_some());
+    let second = store.take(&first.id, 9).unwrap().unwrap();
+    assert_eq!((second.attempt_ms, second.seen_before), (Some(9), None));
+    store.undo_try(&first).unwrap();
+    let left = read(&store, &first.id);
+    assert_eq!(
+        (left.attempt_ms, left.seen_before, left.queued_before),
+        (first.attempt_ms, first.seen_before, first.queued_before)
+    );
+    assert_eq!(left.anchor, first.anchor);
+
+    let waits = waiting_untried(&store, "!make lint");
+    store.undo_try(&first).unwrap();
+    assert_eq!(read(&store, &waits.id), waits, "only the row it names");
+    let settled = store.requeue(&first.id, &[State::Sending], false, 10);
+    assert_eq!(settled, Ok(Change::Done));
+    let queued = read(&store, &first.id);
+    store.undo_try(&untried_of(&first)).unwrap();
+    assert_eq!(read(&store, &first.id), queued, "only while it is sent");
+}
+
+fn untried_of(row: &Row) -> Row {
+    Row {
+        attempt_ms: None,
+        seen_before: None,
+        queued_before: None,
+        anchor: None,
+        ..row.clone()
+    }
+}
+
+#[test]
 fn a_same_text_edit_of_an_untried_row_is_not_taken_over() {
     let store = OutboxStore::in_memory_for_tests();
     let seen = waiting_untried(&store, "hi");

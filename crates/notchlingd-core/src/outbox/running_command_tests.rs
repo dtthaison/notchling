@@ -1,7 +1,8 @@
 use super::*;
 use crate::acting_ops_tests::app;
 use crate::op_group::OpGroup;
-use notchling_engine::outbox::{QUEUE_LINE_MS, UNSURE_HOLD_MS, VERIFY_LOOK_MS};
+use crate::outbox_running::COMMAND_RUNS_MS;
+use notchling_engine::outbox::{QUEUE_LINE_MS, TURN_SETTLE_MS, UNSURE_HOLD_MS, VERIFY_LOOK_MS};
 use notchling_engine::sessions::AgentGroup;
 
 const TYPED: &str = "! sleep 110 && echo done";
@@ -23,6 +24,29 @@ fn works(e: &Env, working: bool) {
     e.r.files.put(IDLE, agent);
     e.r.files
         .set_status(IDLE, if working { "busy" } else { "idle" });
+}
+
+fn background_work(e: &Env) {
+    works(e, true);
+    let mut agent = e.r.files.row(IDLE).unwrap();
+    agent.at_prompt = true;
+    e.r.files.put(IDLE, agent);
+}
+
+fn queued(ms: i64, operation: &str, content: Option<&str>) -> String {
+    let mut line = json!({"type": "queue-operation", "operation": operation,
+        "timestamp": stamp(ms), "sessionId": "s-1"});
+    if let Some(content) = content {
+        line["content"] = json!(content);
+    }
+    line.to_string()
+}
+
+fn cut_by_a_restart(e: &Env, id: &str) {
+    let (from, why) = ([State::InQueue], Some(Why::Restart));
+    let store = e.r.ops.store();
+    let cut = store.set_state(id, &from, State::Unsure, why, None, T0 + 6_000);
+    assert_eq!(cut, Ok(true));
 }
 
 fn busy_from_enter(e: &Env) {
@@ -90,6 +114,183 @@ fn a_retry_of_a_command_that_went_in_never_runs_it_again() {
         postman.pass(e.r.at(T0 + ms * 1_000));
     }
     assert_eq!(e.r.returns(), 1, "the command ran once");
+}
+
+#[test]
+fn a_retry_waits_for_the_first_run_in_a_session_kept_busy_by_background_work() {
+    let e = env(true);
+    background_work(&e);
+    let row = e.r.send("job-idle", TYPED);
+    let mut postman = e.postmen.postman(IDLE);
+    postman.pass(e.r.at(T0));
+    cut_by_a_restart(&e, &row.id);
+    e.r.at(T0 + 7_000);
+    resend(&e, &row.id);
+    for ms in (8..108).step_by(4) {
+        postman.pass(e.r.at(T0 + ms * 1_000));
+        assert_eq!(e.r.returns(), 1, "the first run may still go: {ms} s");
+    }
+    append(&e.path, &[ran(200, COMMAND)]);
+    postman.pass(e.r.at(T0 + 112_000));
+    was_sent(&e, &row.id);
+    assert_eq!(e.r.returns(), 1, "the command ran once");
+}
+
+#[test]
+fn a_lost_command_is_typed_again_as_soon_as_it_cant_still_be_running() {
+    let e = env(true);
+    background_work(&e);
+    let row = e.r.send("job-idle", TYPED);
+    let mut postman = e.postmen.postman(IDLE);
+    postman.pass(e.r.at(T0));
+    cut_by_a_restart(&e, &row.id);
+    e.r.at(T0 + 7_000);
+    resend(&e, &row.id);
+    let mut typed_at = None;
+    for ms in 8..200 {
+        postman.pass(e.r.at(T0 + ms * 1_000));
+        if e.r.returns() == 2 {
+            typed_at = Some(ms * 1_000);
+            break;
+        }
+    }
+    let settled = COMMAND_RUNS_MS + TURN_SETTLE_MS;
+    let within = settled..=settled + 1_000;
+    assert!(
+        typed_at.is_some_and(|at| within.contains(&at)),
+        "{typed_at:?}"
+    );
+}
+
+#[test]
+fn a_command_that_waited_for_the_turn_has_its_time_from_when_it_left_the_queue() {
+    let e = env(true);
+    background_work(&e);
+    let path = e.path.clone();
+    e.at(200, move || {
+        append(&path, &[queued(200, "enqueue", Some(COMMAND))])
+    });
+    let row = e.r.send("job-idle", TYPED);
+    let mut postman = e.postmen.postman(IDLE);
+    postman.pass(e.r.at(T0));
+    postman.pass(e.r.at(T0 + 99_000));
+    append(&e.path, &[queued(100_000, "dequeue", None)]);
+    for ms in (100..205).step_by(3) {
+        postman.pass(e.r.at(T0 + ms * 1_000));
+        let state = e.state(&row.id);
+        assert_eq!(state, Some((State::InQueue, None)), "{ms} s");
+    }
+    append(&e.path, &[ran(100_007, COMMAND)]);
+    postman.pass(e.r.at(T0 + 206_000));
+    was_sent(&e, &row.id);
+    assert_eq!(e.r.returns(), 1);
+}
+
+#[test]
+fn a_retry_counts_the_first_run_from_when_it_left_the_queue() {
+    let e = env(true);
+    background_work(&e);
+    let path = e.path.clone();
+    e.at(200, move || {
+        append(&path, &[queued(200, "enqueue", Some(COMMAND))])
+    });
+    let row = e.r.send("job-idle", TYPED);
+    let mut postman = e.postmen.postman(IDLE);
+    postman.pass(e.r.at(T0));
+    append(&e.path, &[queued(100_000, "dequeue", None)]);
+    cut_by_a_restart(&e, &row.id);
+    e.r.at(T0 + 140_000);
+    resend(&e, &row.id);
+    for ms in (141..205).step_by(3) {
+        postman.pass(e.r.at(T0 + ms * 1_000));
+        assert_eq!(e.r.returns(), 1, "it runs since 100 s, now {ms} s");
+    }
+    append(&e.path, &[ran(100_007, COMMAND)]);
+    postman.pass(e.r.at(T0 + 210_000));
+    was_sent(&e, &row.id);
+    assert_eq!(e.r.returns(), 1, "the command ran once");
+}
+
+#[test]
+fn a_command_that_waits_for_your_choice_is_not_done_because_its_line_is_there() {
+    let e = env(true);
+    let row = e.r.send("job-idle", "/model claude-opus-5-5");
+    let mut postman = e.postmen.postman(IDLE);
+    postman.pass(e.r.at(T0));
+    postman.pass(e.r.at(T0 + TURN_SETTLE_MS));
+    let store = e.r.ops.store();
+    let (from, why) = ([State::Unsure], Some(Why::Answer));
+    let asks = store.set_state(&row.id, &from, State::Waiting, why, None, T0 + 34_000);
+    assert_eq!(asks, Ok(true));
+    e.r.files.set_status(IDLE, "waiting");
+    let named = "<command-name>/model</command-name>\n<command-args>claude-opus-5-5</command-args>";
+    append(&e.path, &[user(TURN_SETTLE_MS + 200, named)]);
+    for ms in [40_000, 50_000, 60_000] {
+        postman.pass(e.r.at(T0 + ms));
+        let state = e.state(&row.id);
+        assert_eq!(state, Some((State::Waiting, Some(Why::Answer))), "{ms}");
+    }
+}
+
+#[test]
+fn the_same_words_an_hour_later_are_not_taken_for_a_lost_message() {
+    let e = env(true);
+    let (id, mut postman) = e.unsure("continue");
+    append(&e.path, &[user(3_600_000, "continue")]);
+    e.r.at(T0 + 7_200_000);
+    resend(&e, &id);
+    let path = e.path.clone();
+    e.at(7_205_000, move || {
+        append(&path, &[user(7_204_500, "continue")])
+    });
+    for ms in [7_201_000, 7_202_000, 7_203_000, 7_204_000] {
+        postman.pass(e.r.at(T0 + ms));
+    }
+    was_sent(&e, &id);
+    assert_eq!(e.r.returns(), 2, "you asked for it again, so it is typed");
+}
+
+#[test]
+fn a_message_that_was_queued_and_taken_an_hour_later_is_not_typed_again() {
+    let e = env(true);
+    let path = e.path.clone();
+    e.at(200, move || {
+        append(&path, &[queued(200, "enqueue", Some("continue"))])
+    });
+    let row = e.r.send("job-idle", "continue");
+    let mut postman = e.postmen.postman(IDLE);
+    postman.pass(e.r.at(T0));
+    cut_by_a_restart(&e, &row.id);
+    let taken = [
+        queued(3_600_000, "dequeue", None),
+        user(3_600_010, "continue"),
+    ];
+    append(&e.path, &taken);
+    e.r.at(T0 + 7_200_000);
+    resend(&e, &row.id);
+    postman.pass(e.r.at(T0 + 7_201_000));
+    was_sent(&e, &row.id);
+    assert_eq!(e.r.returns(), 1);
+}
+
+#[test]
+fn a_command_whose_first_try_never_reached_the_box_is_not_held_back() {
+    let e = env(true);
+    background_work(&e);
+    let away = e.r.files.vanish(IDLE).unwrap();
+    let files = e.r.files.clone();
+    let row = e.r.send("job-idle", TYPED);
+    let mut postman = e.postmen.postman(IDLE);
+    e.r.files.set_state(IDLE, "working");
+    postman.pass(e.r.at(T0));
+    let tried = e.r.row(&row.id).unwrap();
+    assert_eq!((tried.why, tried.tries), (Some(Why::Retry), 1));
+    assert_eq!((tried.attempt_ms, tried.seen_before), (None, None));
+    files.put(IDLE, away);
+    let next = tried.next_ms.expect("it is tried again by itself");
+    postman.pass(e.r.at(next));
+    assert_eq!(e.r.returns(), 1, "typed at the first look");
+    assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
 }
 
 #[test]

@@ -348,24 +348,36 @@ fn a_command_sent_again_waits_for_turn_end_so_the_first_try_can_show() {
         until_ms: 11_000,
     };
     let go = Gate::Go { guarded: false };
-    for (text, tries, expected) in [
-        ("!sleep 600", 0, &go),
-        ("!sleep 600", 1, &turn),
-        ("run the suite", 1, &go),
-    ] {
-        let tried = Row {
-            text: text.into(),
-            tries,
-            ..row(Kind::Prompt)
-        };
-        assert_eq!(&gate(&tried, &facts(10_000)), expected, "{text} {tries}");
-        assert_eq!(waits_for_idle(&tried), expected == &turn);
-    }
     let again = Row {
         text: "!sleep 600".into(),
         tries: 1,
+        attempt_ms: Some(4_000),
         ..row(Kind::Prompt)
     };
+    let text = "run the suite".to_string();
+    let changed = |change: fn(&mut Row)| {
+        let mut row = again.clone();
+        change(&mut row);
+        row
+    };
+    for (case, tried, expected) in [
+        ("may still run", again.clone(), &turn),
+        ("untried", changed(|r| r.tries = 0), &go),
+        ("never typed", changed(|r| r.attempt_ms = None), &go),
+        ("still in the box", changed(|r| r.unsent = true), &go),
+        ("box to be cleared", changed(|r| r.clear_box = true), &go),
+        (
+            "no command",
+            Row {
+                text,
+                ..again.clone()
+            },
+            &go,
+        ),
+    ] {
+        assert_eq!(&gate(&tried, &facts(10_000)), expected, "{case}");
+        assert_eq!(waits_for_idle(&tried), expected == &turn, "{case}");
+    }
     let mut over = facts(10_000);
     over.turn_over_since_ms = Some(10_000 - TURN_SETTLE_MS);
     assert_eq!(gate(&again, &over), Gate::Go { guarded: true });

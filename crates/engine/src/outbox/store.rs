@@ -747,6 +747,26 @@ impl OutboxStore {
         })
     }
 
+    pub fn undo_try(&self, seen: &Row) -> Result<(), String> {
+        let anchor = seen.anchor.as_ref();
+        self.lock()
+            .execute(
+                "UPDATE outbox SET attempt_ms = ?2, seen_before = ?3, queued_before = ?4,
+                     anchor_file = ?5, anchor_slack_ms = ?6
+                 WHERE id = ?1 AND state = 'sending'",
+                params![
+                    seen.id,
+                    seen.attempt_ms,
+                    seen.seen_before,
+                    seen.queued_before,
+                    anchor.and_then(|a| a.file.as_deref()),
+                    anchor.map(|a| a.slack_ms)
+                ],
+            )
+            .map(|_| ())
+            .map_err(db_err)
+    }
+
     pub fn set_unsent(&self, id: &str, unsent: bool) -> Result<bool, String> {
         let changed = self
             .lock()

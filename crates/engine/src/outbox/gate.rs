@@ -97,7 +97,15 @@ pub fn gate(row: &Row, facts: &Facts) -> Gate {
 }
 
 pub fn waits_for_idle(row: &Row) -> bool {
-    row.kind == Kind::Command || (row.tries > 0 && typed_command(row.tool, &row.text))
+    row.kind == Kind::Command || may_run(row)
+}
+
+pub fn may_run(row: &Row) -> bool {
+    row.tries > 0
+        && row.attempt_ms.is_some()
+        && !row.unsent
+        && !row.clear_box
+        && typed_command(row.tool, &row.text)
 }
 
 fn unknown_since(row: &Row, now_ms: i64) -> i64 {

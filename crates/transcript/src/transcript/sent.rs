@@ -361,6 +361,15 @@ pub(super) fn attachment_text(obj: &Value) -> Option<(String, usize)> {
 }
 
 pub fn count_since(path: &str, message: &Message, since_ms: i64) -> Option<Seen> {
+    count_between(path, message, since_ms, None)
+}
+
+pub fn count_between(
+    path: &str,
+    message: &Message,
+    since_ms: i64,
+    until_ms: Option<i64>,
+) -> Option<Seen> {
     let window = read_window(path).ok()?;
     let mut reaches_back = window.whole;
     let mut seen = Seen::default();
@@ -373,10 +382,10 @@ pub fn count_since(path: &str, message: &Message, since_ms: i64) -> Option<Seen>
         let Some(at) = str_of(&obj, "timestamp").and_then(parse_iso_ms) else {
             continue;
         };
-        let counting = at >= since_ms;
-        if !counting {
+        if at < since_ms {
             reaches_back = true;
         }
+        let counting = at >= since_ms && until_ms.is_none_or(|until| at <= until);
         if flag(&obj, "isSidechain") || flag(&obj, "isMeta") || flag(&obj, "isCompactSummary") {
             continue;
         }

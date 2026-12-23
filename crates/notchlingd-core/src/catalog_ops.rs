@@ -8,7 +8,7 @@ use notchling_engine::catalog::live_cache::{refresh_due, LiveCache};
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::catalog::{acp_options, claude_code, claude_live};
 use notchling_engine::catalog::{
-    model_key, override_file, Catalog, LiveModel, ModelInfo, Tier as ModelTier, Tool,
+    family_of, model_key, override_file, Catalog, LiveModel, ModelInfo, Tier as ModelTier, Tool,
 };
 use notchling_engine::delegate::role_models::{codex_hints_with, Live};
 use notchling_engine::delegate::role_view;
@@ -181,10 +181,6 @@ pub struct CatalogService {
     claude_code_list: Held,
     override_file: Option<PathBuf>,
     spawner: Spawner,
-}
-
-fn family_of(id: &str) -> Option<&str> {
-    id.strip_prefix("claude-")?.split('-').next()
 }
 
 impl CatalogService {
@@ -376,7 +372,7 @@ impl CatalogService {
 
     pub fn newest_of(&self, family: &str) -> Option<String> {
         let mut current = self.current().into_iter();
-        current.find(|id| family_of(id) == Some(family))
+        current.find(|id| family_of(id).as_deref() == Some(family))
     }
 
     pub fn starts(&self, model: &str) -> bool {
@@ -387,8 +383,7 @@ impl CatalogService {
         let current = self.current();
         let mut names: Vec<String> = Vec::new();
         for id in &current {
-            let family = family_of(id).map(str::to_string);
-            names.extend(family.filter(|family| !names.contains(family)));
+            names.extend(family_of(id).filter(|family| !names.contains(family)));
         }
         names.extend(current);
         names

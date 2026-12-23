@@ -2,6 +2,7 @@ use crate::acting_events::{attach_why, session_ref, why_of};
 use crate::acting_ops::{shown_box, ActingOps, NoLog};
 use crate::outbox_postman::Couriers;
 use crate::outbox_rows::reply_via;
+use crate::outbox_running::holds_retry;
 use crate::outbox_verify::SafeModes;
 use crate::turn_gate::{Guarded, Stopping};
 use notchling_engine::control::run::{is_untrusted, ControlError};
@@ -606,9 +607,10 @@ impl Courier for ClaudeCourier {
             .unwrap_or_default();
         let safe = self.safe.is_safe(&row.session, &queue);
         let reading = (waits_for_idle(row) || safe || !queue.waiting.is_empty()).then(|| {
-            fresh
-                .as_ref()
-                .is_some_and(|agent| calm(self.files.as_ref(), agent, now_ms))
+            let files = self.files.as_ref();
+            fresh.as_ref().is_some_and(|agent| {
+                calm(files, agent, now_ms) && !holds_retry(files, agent, row, now_ms)
+            })
         });
         let mut memos = lock(&self.memos);
         let memo = memos.entry(row.session.clone()).or_default();

@@ -429,3 +429,40 @@ fn a_lost_queue_clear_forgets_the_credits() {
     ];
     assert!(waiting(&lines).is_empty());
 }
+
+fn operation(second: u32, operation: &str) -> String {
+    json!({"type":"queue-operation","operation":operation,"timestamp":format!("2026-11-15T10:00:{second:02}.000Z"),"sessionId":"s"}).to_string()
+}
+
+fn listing(lines: &[String], text: &str) -> Listing {
+    let dir = TempDir::new("queue-lists");
+    let path = dir.write("t.jsonl", &lines.join("\n"));
+    queue_lists(&path.to_string_lossy(), &message(text)).unwrap()
+}
+
+#[test]
+fn a_listing_says_when_the_entry_left() {
+    let at = |second: u32| parse_iso_ms(&format!("2026-11-15T10:00:{second:02}.000Z"));
+    let lines = [
+        enqueue(1, "make all"),
+        enqueue(2, "and then push"),
+        operation(30, "dequeue"),
+        operation(40, "dequeue"),
+    ];
+    let command = "!make all";
+    let waits = Listing {
+        waits: true,
+        left_ms: None,
+    };
+    assert_eq!(listing(&lines[..2], command), waits);
+    let left = |second| Listing {
+        waits: false,
+        left_ms: at(second),
+    };
+    assert_eq!(listing(&lines[..3], command), left(30));
+    assert_eq!(listing(&lines, command), left(30), "its own leaving");
+    assert_eq!(listing(&lines, "and then push"), left(40));
+    assert_eq!(listing(&lines, "something else"), Listing::default());
+    let again = [lines.to_vec(), vec![enqueue(50, "make all")]].concat();
+    assert!(listing(&again, command).waits, "queued once more");
+}

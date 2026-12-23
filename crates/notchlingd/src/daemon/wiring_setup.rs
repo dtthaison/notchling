@@ -106,14 +106,13 @@ pub(crate) fn reads(
     ))
 }
 
-pub(crate) fn session_asks(
+pub(crate) fn directory(
     wired: &crate::daemon_wiring::Wired,
     layout: &Layout,
     sessions: &Arc<Mutex<Value>>,
     reads: Arc<crate::reads_ops::ReadsOps>,
-) -> Arc<crate::session_asks::SessionAsks> {
-    wired.outbox.set_consent(&wired.consent);
-    let directory = crate::session_live::LiveDirectory::new(
+) -> crate::session_live::LiveDirectory {
+    crate::session_live::LiveDirectory::new(
         sessions.clone(),
         wired.every.clone(),
         reads,
@@ -122,7 +121,17 @@ pub(crate) fn session_asks(
     .with_catalog(wired.catalog.clone())
     .with_endpoints(layout.data_dir.join(notchling_agent::endpoints::FILE))
     .with_hosts(wired.hosts.clone())
-    .with_agent_home(layout.agent_dir());
+    .with_agent_home(layout.agent_dir())
+}
+
+pub(crate) fn session_asks(
+    wired: &crate::daemon_wiring::Wired,
+    layout: &Layout,
+    sessions: &Arc<Mutex<Value>>,
+    reads: Arc<crate::reads_ops::ReadsOps>,
+) -> Arc<crate::session_asks::SessionAsks> {
+    wired.outbox.set_consent(&wired.consent);
+    let directory = directory(wired, layout, sessions, reads);
     let acting = wired.acting.clone();
     crate::session_asks::SessionAsks::new(
         wired.consent.clone(),

@@ -15,8 +15,15 @@ pub(super) fn ignored_command(taken: &Row, end: &TryEnd, note: &Option<String>) 
 impl Postman {
     pub(super) fn landed_while_waiting(&mut self, row: &Row, now: i64) -> bool {
         row.tries > 0
+            && row.why != Some(Why::Answer)
             && self.courier().verifies()
             && matches!(self.look_again(row, now), Again::Landed)
+    }
+
+    pub(super) fn never_entered(&self, row: &Row, why: Why) {
+        if why != Why::Answer && typed_command(row.tool, &row.text) {
+            let _ = self.inner.ops.store().undo_try(row);
+        }
     }
 
     pub(super) fn landed_before_retry(&mut self, row: &Row, now: i64) -> Option<Option<i64>> {
