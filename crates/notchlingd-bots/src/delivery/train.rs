@@ -4,7 +4,7 @@ use crate::switches::SwitchFlag;
 use notchling_engine::forge::permission::{Gate, Permission};
 use notchling_work::delivery::autonomy::{self, Conditions};
 use notchling_work::delivery::config::{self, Config, State as ConfigState};
-use notchling_work::delivery::revert;
+use notchling_work::delivery::revert::{self, Revert, Seen};
 use notchling_work::delivery::shadow;
 use notchling_work::delivery::source::Source;
 use notchling_work::delivery::sources::{self, Sources};
@@ -66,6 +66,12 @@ pub trait Notices: Send + Sync {
     fn landed(&self, project: &str, prs: &[u64], sha: &str);
     fn ejected(&self, project: &str, pr: u64, reason: &str);
     fn held(&self, project: &str, reason: &str);
+    fn broken(&self, project: &str, reason: &str, _lowered: bool) {
+        self.held(project, reason);
+    }
+    fn reverted(&self, project: &str, pr: u64, _prs: &[u64], sha: &str) {
+        self.landed(project, &[pr], sha);
+    }
 }
 
 pub struct Train {
@@ -469,17 +475,21 @@ impl Train {
         let project = repo.full();
         let mut state = store::load(&self.data_dir, &project)?
             .unwrap_or_else(|| TrainState::new(&config.train));
+        let mut pass = self.take_back(repo, &config, &mut state, report);
         report.position = state.position().to_string();
         for _ in 0..STEPS {
             if let Some(kept) = store::load(&self.data_dir, &project)? {
                 state.holds = kept.holds;
             }
             let now = (self.now)();
-            let observed = self.observe(repo, &config, &state, now)?;
+            let observed = self.observe(repo, &config, &state, pass.as_ref(), now)?;
             if let Observation::Ready { main, pulls, .. } = &observed {
                 let seen: Vec<(u64, u64)> = pulls.iter().map(|p| (p.number, p.ready_at)).collect();
                 let _ = history::note_ready(&self.data_dir, &project, &seen);
-                let _ = self.shadow_with(repo, main, pulls);
+                let _ = match &pass {
+                    Some(pass) => self.shadow_with(repo, main, &pass.others(pulls)),
+                    None => self.shadow_with(repo, main, pulls),
+                };
             }
             let landing = match (&state.phase, &observed) {
                 (Phase::Landing(landing), Observation::Landed) => Some((
@@ -513,8 +523,20 @@ impl Train {
                 });
                 let _ =
                     history::landed(&self.data_dir, &project, now, &prs, &sha, lines, unattended);
+                let landed: Vec<Member> = members
+                    .iter()
+                    .map(|(number, head)| Member {
+                        number: *number,
+                        head: head.clone(),
+                    })
+                    .collect();
+                let undoes = self.undoes(repo, &landed);
                 if unattended {
-                    let _ = revert::arm(&self.data_dir, &project, &sha, &base, &prs, now);
+                    let mut job = Revert::new(&project, &sha, &base, &members, now);
+                    if undoes.is_some() {
+                        job.seen = Seen::Left;
+                    }
+                    let _ = revert::arm(&self.data_dir, job);
                 }
                 crate::checks_mistakes::note_landed(&self.data_dir, &project, &members);
                 let upgrades = crate::checks_upgrades::note_landed(
@@ -528,7 +550,13 @@ impl Train {
                         checks.upgrade_landed(&row);
                     }
                 }
-                self.tell(|notices| notices.landed(&project, &prs, &sha));
+                match &undoes {
+                    Some(record) => {
+                        self.taken_back(repo, &mut state, record, &sha);
+                        pass = None;
+                    }
+                    None => self.tell(|notices| notices.landed(&project, &prs, &sha)),
+                }
             }
             if let (false, Some(reason)) = (was_held, state.holds.project.clone()) {
                 let _ = history::held(&self.data_dir, &project, now, Vec::new(), &reason);
@@ -571,6 +599,7 @@ impl Train {
                             &eject.reason,
                         );
                         self.tell(|notices| notices.ejected(&project, eject.number, &eject.reason));
+                        self.revert_ejected(repo, eject.number, &eject.reason);
                         if let Err(error) = self.host.eject(repo, &eject) {
                             report
                                 .notes
@@ -617,6 +646,7 @@ impl Train {
         repo: &Repo,
         config: &Config,
         state: &TrainState,
+        pass: Option<&revert_pass::Pass>,
         now: u64,
     ) -> Result<Observation, String> {
         let host = |e: notchling_work::delivery::train::host::HostError| e.to_string();
@@ -624,11 +654,18 @@ impl Train {
         match &state.phase {
             Phase::Idle => {
                 let main = self.host.main_tip(repo, branch).map_err(host)?;
-                let pulls = if self.may_land(repo).is_ok() {
+                let may = self.may_land(repo).is_ok();
+                let mut pulls = if may || pass.is_some_and(|p| p.opens()) {
                     self.host.ready(repo, config).map_err(host)?
                 } else {
                     Vec::new()
                 };
+                if let Some(pass) = pass {
+                    if !may {
+                        pass.keep_only(&mut pulls);
+                    }
+                    pass.mark_ready(&mut pulls);
+                }
                 Ok(Observation::Ready { main, pulls, now })
             }
             Phase::Building { n, base, members } => {
@@ -649,6 +686,12 @@ impl Train {
                 Probe::Testing { run, .. } => self.checks(repo, config, run, now),
             },
             Phase::Landing(landing) => {
+                if let Some(seen) = self
+                    .revert_landing(repo, branch, landing, pass)
+                    .map_err(host)?
+                {
+                    return Ok(seen);
+                }
                 let mut held = state.clone();
                 if let Some(kept) = store::load(&self.data_dir, &repo.full())? {
                     held.holds = kept.holds;
@@ -657,13 +700,18 @@ impl Train {
                     return Ok(Observation::MainMoved);
                 }
                 if let Err(reason) = self.may_land(repo) {
-                    return Ok(Observation::NotAllowed { reason });
+                    if !pass.is_some_and(|p| p.lands(&landing.members)) {
+                        return Ok(Observation::NotAllowed { reason });
+                    }
                 }
                 if self.host.main_tip(repo, branch).map_err(host)? != landing.sha {
-                    let seen = self
+                    let mut seen = self
                         .host
                         .recheck(repo, config, &landing.members)
                         .map_err(host)?;
+                    if let Some(pass) = pass {
+                        pass.mark_standing(&mut seen);
+                    }
                     let refusals = recheck::judge(&landing.members, &seen);
                     if !refusals.is_empty() {
                         return Ok(Observation::Refused { refusals });
@@ -790,6 +838,12 @@ pub mod ops;
 pub mod permission_ops;
 #[path = "permission_record.rs"]
 pub mod permission_record;
+#[path = "revert_pass.rs"]
+mod revert_pass;
+#[path = "revert_runner.rs"]
+mod revert_runner;
+#[path = "revert_watch.rs"]
+mod revert_watch;
 #[path = "shadow_ops.rs"]
 pub mod shadow_ops;
 #[path = "train_shadow.rs"]
@@ -820,6 +874,9 @@ mod notes_tests;
 #[cfg(test)]
 #[path = "train_recheck_tests.rs"]
 mod recheck_tests;
+#[cfg(test)]
+#[path = "train_revert_tests.rs"]
+mod revert_tests;
 #[cfg(test)]
 #[path = "train_rig_tests.rs"]
 pub(crate) mod rig_tests;

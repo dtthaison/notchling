@@ -274,7 +274,8 @@ impl State {
     }
 
     pub fn blocked(&self, members: &[Member]) -> bool {
-        self.holds.project.is_some()
+        let through = matches!(members, [only] if self.holds.passes(only.number));
+        (self.holds.project.is_some() && !through)
             || members
                 .iter()
                 .any(|m| self.holds.prs.contains_key(&m.number))
@@ -317,11 +318,13 @@ impl State {
     }
 
     fn on_ready(&mut self, cfg: &Train, main: String, pulls: &[ReadyPull]) -> Vec<Command> {
-        if let Some(reason) = &self.holds.project {
-            return idle(&format!("held: {reason}"));
-        }
         let line = queue(pulls, &self.holds, &self.ejected, &self.priority);
         let members = select(&line, self.sizing.effective(cfg));
+        if let Some(reason) = &self.holds.project {
+            if members.is_empty() {
+                return idle(&format!("held: {reason}"));
+            }
+        }
         if members.is_empty() {
             return idle("nothing ready");
         }

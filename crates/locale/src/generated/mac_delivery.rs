@@ -307,113 +307,129 @@ pub mod words {
             SWITCH_NOTHING_TO_CHANGE.get()
         }
 
-        pub fn train_ejected_detail(reason: &str) -> String {
+        pub fn train_broken_detail(reason: &str) -> String {
             crate::format(Text(907, 59), &[Arg::Str(reason)])
         }
 
-        pub fn train_ejected_title(pr: &str, project: &str) -> String {
-            crate::format(Text(907, 60), &[Arg::Str(pr), Arg::Str(project)])
+        pub fn train_broken_lowered_detail(reason: &str) -> String {
+            crate::format(Text(907, 60), &[Arg::Str(reason)])
         }
 
-        pub fn train_held_detail(reason: &str) -> String {
+        pub fn train_ejected_detail(reason: &str) -> String {
             crate::format(Text(907, 61), &[Arg::Str(reason)])
         }
 
+        pub fn train_ejected_title(pr: &str, project: &str) -> String {
+            crate::format(Text(907, 62), &[Arg::Str(pr), Arg::Str(project)])
+        }
+
+        pub fn train_held_detail(reason: &str) -> String {
+            crate::format(Text(907, 63), &[Arg::Str(reason)])
+        }
+
         pub fn train_held_title(project: &str) -> String {
-            crate::format(Text(907, 62), &[Arg::Str(project)])
+            crate::format(Text(907, 64), &[Arg::Str(project)])
         }
 
         pub fn train_landed_detail(sha: &str, list: &str) -> String {
-            crate::format(Text(907, 63), &[Arg::Str(sha), Arg::Str(list)])
+            crate::format(Text(907, 65), &[Arg::Str(sha), Arg::Str(list)])
         }
 
         pub fn train_landed_title(count: impl Into<Num>, project: &str) -> String {
-            crate::format(Text(907, 64), &[Arg::Num(count.into()), Arg::Str(project)])
+            crate::format(Text(907, 66), &[Arg::Num(count.into()), Arg::Str(project)])
         }
 
-        pub const TRAIN_RESUME: Text = Text(907, 65);
+        pub const TRAIN_RESUME: Text = Text(907, 67);
 
         pub fn train_resume() -> &'static str {
             TRAIN_RESUME.get()
         }
 
-        pub const UNKNOWN_CHECKS_HEADING: Text = Text(907, 66);
+        pub fn train_reverted_detail(pr: &str, list: &str, sha: &str) -> String {
+            crate::format(Text(907, 68), &[Arg::Str(pr), Arg::Str(list), Arg::Str(sha)])
+        }
+
+        pub fn train_reverted_title(project: &str) -> String {
+            crate::format(Text(907, 69), &[Arg::Str(project)])
+        }
+
+        pub const UNKNOWN_CHECKS_HEADING: Text = Text(907, 70);
 
         pub fn unknown_checks_heading() -> &'static str {
             UNKNOWN_CHECKS_HEADING.get()
         }
 
         pub fn unknown_checks_refused(names: &str) -> String {
-            crate::format(Text(907, 67), &[Arg::Str(names)])
+            crate::format(Text(907, 71), &[Arg::Str(names)])
         }
 
         pub fn unknown_checks_refused_checks(names: &str) -> String {
-            crate::format(Text(907, 68), &[Arg::Str(names)])
+            crate::format(Text(907, 72), &[Arg::Str(names)])
         }
 
         pub fn unknown_checks_row(name: &str, field: &str) -> String {
-            crate::format(Text(907, 69), &[Arg::Str(name), Arg::Str(field)])
+            crate::format(Text(907, 73), &[Arg::Str(name), Arg::Str(field)])
         }
 
         pub fn unknown_checks_row_checks(name: &str, field: &str) -> String {
-            crate::format(Text(907, 70), &[Arg::Str(name), Arg::Str(field)])
+            crate::format(Text(907, 74), &[Arg::Str(name), Arg::Str(field)])
         }
 
         pub fn unsure_check_row(name: &str, field: &str, why: &str) -> String {
-            crate::format(Text(907, 71), &[Arg::Str(name), Arg::Str(field), Arg::Str(why)])
+            crate::format(Text(907, 75), &[Arg::Str(name), Arg::Str(field), Arg::Str(why)])
         }
 
-        pub const UNVERIFIABLE_CONFIG_UNREADABLE: Text = Text(907, 72);
+        pub const UNVERIFIABLE_CONFIG_UNREADABLE: Text = Text(907, 76);
 
         pub fn unverifiable_config_unreadable() -> &'static str {
             UNVERIFIABLE_CONFIG_UNREADABLE.get()
         }
 
         pub fn unverifiable_filtered_trigger(file: &str, filter: &str) -> String {
-            crate::format(Text(907, 73), &[Arg::Str(file), Arg::Str(filter)])
+            crate::format(Text(907, 77), &[Arg::Str(file), Arg::Str(filter)])
         }
 
-        pub const UNVERIFIABLE_GIT_FAILED: Text = Text(907, 74);
+        pub const UNVERIFIABLE_GIT_FAILED: Text = Text(907, 78);
 
         pub fn unverifiable_git_failed() -> &'static str {
             UNVERIFIABLE_GIT_FAILED.get()
         }
 
         pub fn unverifiable_local_changes(file: &str) -> String {
-            crate::format(Text(907, 75), &[Arg::Str(file)])
+            crate::format(Text(907, 79), &[Arg::Str(file)])
         }
 
-        pub const UNVERIFIABLE_NO_CHECKOUT: Text = Text(907, 76);
+        pub const UNVERIFIABLE_NO_CHECKOUT: Text = Text(907, 80);
 
         pub fn unverifiable_no_checkout() -> &'static str {
             UNVERIFIABLE_NO_CHECKOUT.get()
         }
 
         pub fn unverifiable_no_remote_branch(default: &str) -> String {
-            crate::format(Text(907, 77), &[Arg::Str(default)])
+            crate::format(Text(907, 81), &[Arg::Str(default)])
         }
 
         pub fn unverifiable_not_default_branch(branch: &str, default: &str) -> String {
-            crate::format(Text(907, 78), &[Arg::Str(branch), Arg::Str(default)])
+            crate::format(Text(907, 82), &[Arg::Str(branch), Arg::Str(default)])
         }
 
         pub fn unverifiable_not_pushed(default: &str) -> String {
-            crate::format(Text(907, 79), &[Arg::Str(default)])
+            crate::format(Text(907, 83), &[Arg::Str(default)])
         }
 
         pub fn unverifiable_refused(why: &str) -> String {
-            crate::format(Text(907, 80), &[Arg::Str(why)])
+            crate::format(Text(907, 84), &[Arg::Str(why)])
         }
 
         pub fn unverifiable_status(why: &str) -> String {
-            crate::format(Text(907, 81), &[Arg::Str(why)])
+            crate::format(Text(907, 85), &[Arg::Str(why)])
         }
 
         pub fn unverifiable_workflow_unparsable(file: &str) -> String {
-            crate::format(Text(907, 82), &[Arg::Str(file)])
+            crate::format(Text(907, 86), &[Arg::Str(file)])
         }
 
-        pub const UNVERIFIABLE_WORKFLOWS_UNREADABLE: Text = Text(907, 83);
+        pub const UNVERIFIABLE_WORKFLOWS_UNREADABLE: Text = Text(907, 87);
 
         pub fn unverifiable_workflows_unreadable() -> &'static str {
             UNVERIFIABLE_WORKFLOWS_UNREADABLE.get()
@@ -483,6 +499,8 @@ pub(super) const MODULE: Module = Module {
         "delivery-switch-already-on",
         "delivery-switch-done",
         "delivery-switch-nothing-to-change",
+        "delivery-train-broken-detail",
+        "delivery-train-broken-lowered-detail",
         "delivery-train-ejected-detail",
         "delivery-train-ejected-title",
         "delivery-train-held-detail",
@@ -490,6 +508,8 @@ pub(super) const MODULE: Module = Module {
         "delivery-train-landed-detail",
         "delivery-train-landed-title",
         "delivery-train-resume",
+        "delivery-train-reverted-detail",
+        "delivery-train-reverted-title",
         "delivery-unknown-checks-heading",
         "delivery-unknown-checks-refused",
         "delivery-unknown-checks-refused-checks",
@@ -570,6 +590,8 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("That switch is on already."),
             Body::Plain("Done: the user said yes and the switch is on."),
             Body::Plain("Nothing to change: the switch is on already."),
+            Body::Parts(&[Part::Str(0), Part::Lit(". The train takes it back and then goes on by itself.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(". The train takes it back and then goes on by itself. Autonomy went down one level: raise it again in Settings > Autonomy.")]),
             Body::Parts(&[Part::Str(0)]),
             Body::Parts(&[Part::Lit("The train sent #"), Part::Str(0), Part::Lit(" back in "), Part::Str(1)]),
             Body::Parts(&[Part::Str(0), Part::Lit(". It stays held until you resume it.")]),
@@ -577,6 +599,8 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Now on main at "), Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(".")]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("The train landed 1 pull request in "), Part::Str(1)]), (Cat::Other, &[Part::Lit("The train landed "), Part::Int(0), Part::Lit(" pull requests in "), Part::Str(1)])]),
             Body::Plain("Resume"),
+            Body::Parts(&[Part::Lit("Taken back by #"), Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(". Now on main at "), Part::Str(2), Part::Lit(".")]),
+            Body::Parts(&[Part::Lit("The train took a landing back in "), Part::Str(0)]),
             Body::Plain("Required checks no workflow reports:"),
             Body::Parts(&[Part::Lit("With a phase above 0, pull requests would wait forever for checks no workflow reports: "), Part::Str(0), Part::Lit(". Fix these names in .notchling/delivery.json, or keep the phase at 0.")]),
             Body::Parts(&[Part::Lit("With a phase above 0, pull requests would wait forever for checks no workflow reports: "), Part::Str(0), Part::Lit(". They come from an approved Checks set: fix them in the ci part of .notchling/checks.json.")]),

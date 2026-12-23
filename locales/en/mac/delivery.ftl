@@ -19,6 +19,16 @@ delivery-train-held-title = The train is held in { $project }
 # The line under that title. $reason is why it stopped, like "three builds failed in a row".
 delivery-train-held-detail = { $reason }. It stays held until you resume it.
 
+# Body of the notice when a check on main failed twice after the train landed pull requests. $reason names the check and the pull requests, like "main failed rust-test after #12 landed". The title is delivery-train-held-title.
+delivery-train-broken-detail = { $reason }. The train takes it back and then goes on by itself.
+# The same notice when the project's Autonomy level also went down by one.
+delivery-train-broken-lowered-detail = { $reason }. The train takes it back and then goes on by itself. Autonomy went down one level: raise it again in Settings > Autonomy.
+
+# Title of the Inbox notice when the train took a landing back. $project is owner/repo.
+delivery-train-reverted-title = The train took a landing back in { $project }
+# The line under that title. $list is the pull requests taken back, like "#12, #13"; $pr is the number of the revert pull request; $sha is the short commit main is at now.
+delivery-train-reverted-detail = Taken back by #{ $pr }: { $list }. Now on main at { $sha }.
+
 # Label of the button on the held notice that lets the train go on.
 delivery-train-resume = Resume
 

@@ -5,7 +5,9 @@ use notchling_work::delivery::model::{MergedPull, Run};
 use notchling_work::delivery::shadow::End;
 use notchling_work::delivery::source::Source;
 use notchling_work::delivery::train::checks::{CheckRun, CheckState};
-use notchling_work::delivery::train::host::{Built, Host, HostError, Moved, Reran};
+use notchling_work::delivery::train::host::{
+    Branched, Built, Host, HostError, Moved, Reran, RevertPull, RevertPullAsk,
+};
 use notchling_work::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use notchling_work::github::{Error, Repo};
 use std::collections::{BTreeMap, BTreeSet};
@@ -117,6 +119,16 @@ pub(crate) struct Script {
     pub(crate) lines: BTreeMap<u64, u64>,
     pub(crate) repro: Option<(String, u64)>,
     pub(crate) persons: Option<std::collections::BTreeSet<u64>>,
+    pub(crate) red: BTreeSet<String>,
+    pub(crate) running: BTreeSet<String>,
+    pub(crate) cancelled: BTreeSet<String>,
+    pub(crate) refused: BTreeSet<&'static str>,
+    pub(crate) down: BTreeSet<&'static str>,
+    pub(crate) undos: Vec<(String, String)>,
+    pub(crate) branches: Vec<(String, String, String)>,
+    pub(crate) revert_conflict: bool,
+    pub(crate) revert_paths: Vec<String>,
+    pub(crate) revert_pulls: Vec<(u64, String, String)>,
 }
 
 pub(crate) struct FakeHost {
@@ -136,6 +148,16 @@ impl FakeHost {
 
     pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Script) -> R) -> R {
         f(&mut self.script.lock().expect("lock"))
+    }
+
+    fn up(&self, what: &'static str) -> Result<(), HostError> {
+        if self.with(|s| s.down.contains(what)) {
+            return Err(HostError::Unavailable("GitHub is rate limiting".into()));
+        }
+        if self.with(|s| s.refused.contains(what)) {
+            return Err(HostError::Refused("The pr switch is off.".into()));
+        }
+        Ok(())
     }
 }
 
@@ -157,7 +179,71 @@ pub(crate) fn pull(number: u64) -> ReadyPull {
 }
 
 impl Host for FakeHost {
+    fn on_main(&self, _: &Repo, _: &str, sha: &str) -> Result<bool, HostError> {
+        self.up("on_main")?;
+        Ok(self.with(|s| s.main == sha || s.landed.iter().any(|(_, to)| to == sha)))
+    }
+
+    fn revert_commit(&self, _: &Repo, sha: &str, base: &str) -> Result<String, HostError> {
+        self.up("commit")?;
+        Ok(self.with(|s| {
+            s.undos.push((sha.to_string(), base.to_string()));
+            format!("undo-{sha}")
+        }))
+    }
+
+    fn revert_branch(
+        &self,
+        _: &Repo,
+        name: &str,
+        sha: &str,
+        start: &str,
+        undo: &str,
+    ) -> Result<Branched, HostError> {
+        self.up("branch")?;
+        Ok(self.with(|s| {
+            s.branches
+                .push((name.to_string(), start.to_string(), undo.to_string()));
+            if start == sha {
+                Branched::Head(undo.to_string())
+            } else if s.revert_conflict {
+                Branched::Conflict
+            } else {
+                Branched::Head(format!("merge-{start}-{undo}"))
+            }
+        }))
+    }
+
+    fn revert_pull(&self, _: &Repo, ask: &RevertPullAsk<'_>) -> Result<RevertPull, HostError> {
+        self.up("pull")?;
+        Ok(self.with(|s| {
+            let found = s
+                .revert_pulls
+                .iter()
+                .find(|(_, name, head)| name == ask.name && head == ask.head)
+                .map(|(number, _, _)| *number);
+            let number = found.unwrap_or_else(|| {
+                let number = 900 + s.revert_pulls.len() as u64;
+                s.revert_pulls
+                    .push((number, ask.name.to_string(), ask.head.to_string()));
+                s.ready.push(ReadyPull {
+                    head: ask.head.to_string(),
+                    approved_at_head: false,
+                    gate_ok: false,
+                    ..pull(number)
+                });
+                number
+            });
+            RevertPull {
+                number,
+                paths: s.revert_paths.clone(),
+                cut: false,
+            }
+        }))
+    }
+
     fn main_tip(&self, _: &Repo, _: &str) -> Result<String, HostError> {
+        self.up("tip")?;
         Ok(self.with(|s| {
             s.calls += 1;
             s.main.clone()
@@ -172,6 +258,7 @@ impl Host for FakeHost {
     }
 
     fn pull_end(&self, _: &Repo, number: u64) -> Result<End, HostError> {
+        self.up("pull_end")?;
         Ok(self.with(|s| s.ends.get(&number).copied().unwrap_or(End::Open)))
     }
 
@@ -260,13 +347,18 @@ impl Host for FakeHost {
     }
 
     fn checks(&self, _: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError> {
+        self.up("checks")?;
         Ok(self.with(|s| {
             s.calls += 1;
             let attempt = *s.attempts.entry(sha.to_string()).or_insert(1);
             let members = s.built.get(sha).cloned().unwrap_or_default();
             let broken = members.iter().any(|m| s.culprits.contains(m));
             let flaky = s.flaky.contains(sha) && attempt < 2;
-            let test = if broken || flaky {
+            let test = if s.cancelled.contains(sha) {
+                CheckState::Cancelled
+            } else if s.running.contains(sha) {
+                CheckState::Running
+            } else if broken || flaky || s.red.contains(sha) {
                 CheckState::Failure
             } else {
                 CheckState::Success
@@ -287,6 +379,7 @@ impl Host for FakeHost {
     }
 
     fn rerun(&self, _: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError> {
+        self.up("rerun")?;
         self.with(|s| {
             if s.fail_rerun {
                 return Err(HostError::Unavailable("gh is down".into()));
