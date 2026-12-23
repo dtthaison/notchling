@@ -77,6 +77,19 @@ fn use_parsing() {
 }
 
 #[test]
+fn live_stands_before_the_names() {
+    let parsed = parse_use(&args(&["--live", "gh", "--", "server", "--live"])).unwrap();
+    assert!(parsed.live);
+    assert_eq!(parsed.names, ["gh"]);
+    assert_eq!(parsed.command, ["server", "--live"]);
+    assert!(!parse_use(&args(&["gh", "--", "make"])).unwrap().live);
+    assert_eq!(
+        parse_use(&args(&["gh", "--live", "--", "make"])),
+        Err(usage())
+    );
+}
+
+#[test]
 fn the_shown_command_is_quoted_like_a_shell() {
     assert_eq!(shown(&args(&["echo $X | wc"])), "echo $X | wc");
     assert_eq!(

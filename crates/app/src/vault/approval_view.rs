@@ -396,6 +396,11 @@ impl Render for VaultApprovalView {
             }))
             .child(label(prompt.explanation, TypeRole::Meta, Ink::TextMuted, a))
             .children(
+                prompt
+                    .live_note
+                    .map(|line| label(line, TypeRole::Meta, Ink::Needs, a)),
+            )
+            .children(
                 self.model
                     .note
                     .as_deref()

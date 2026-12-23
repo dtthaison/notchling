@@ -7,6 +7,7 @@ pub const FAMILY: Family = Family {
         (ops::VAULT_APPROVAL_ANSWER, Home::Kind("inbox.closed")),
         (ops::VAULT_FIND, Home::Quiet),
         (ops::VAULT_LIST, Home::Quiet),
+        (ops::VAULT_OPEN, Home::Kind("vault.secret_used")),
         (ops::VAULT_PENDING, Home::Quiet),
         (ops::VAULT_REMOVE, Home::Kind("vault.entry_changed")),
         (ops::VAULT_REQUEST, Home::Kind("vault.secret_requested")),
@@ -26,6 +27,7 @@ pub const FAMILY: Family = Family {
         ops::VAULT_APPROVAL_ANSWER,
         ops::VAULT_FIND,
         ops::VAULT_LIST,
+        ops::VAULT_OPEN,
         ops::VAULT_PENDING,
         ops::VAULT_REMOVE,
         ops::VAULT_REQUEST,
@@ -38,6 +40,7 @@ pub const FAMILY: Family = Family {
         ops::VAULT_USES,
     ],
     acts: &[
+        ops::VAULT_OPEN,
         ops::VAULT_REQUEST,
         ops::VAULT_USE,
     ],

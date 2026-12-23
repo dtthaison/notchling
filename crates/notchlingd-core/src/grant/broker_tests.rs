@@ -43,6 +43,8 @@ struct Inner {
     releases: usize,
     seen: BTreeMap<String, (bool, bool)>,
     release_err: Option<ApiError>,
+    released_live: Vec<bool>,
+    released_quiet: Vec<bool>,
     audit_down: bool,
     fail_op: Option<&'static str>,
     fail_after: Option<(&'static str, usize)>,
@@ -87,6 +89,8 @@ fn entry(name: &str, asks: bool) -> VaultEntry {
         ask: Some(asks),
         allow_rev: None,
         allow_until: None,
+        live_rev: None,
+        live_until: None,
         expires: None,
         how_to: None,
         kind: Kind::Token,
@@ -118,11 +122,13 @@ impl Vault for Fake {
 
     fn release(
         &self,
-        _who: &ReleaseFor,
+        who: &ReleaseFor,
         names: &[String],
         still: &Still<'_>,
     ) -> Result<Released, ApiError> {
         let hook = self.with(|i| {
+            i.released_live.push(who.live);
+            i.released_quiet.push(who.quiet);
             i.releases += 1;
             i.log.push("release".to_string());
             i.during_approval.take()
@@ -276,6 +282,8 @@ fn who() -> ReleaseFor {
         job: "j-1".to_string(),
         command: "make deploy".to_string(),
         folder: "/work".to_string(),
+        live: false,
+        quiet: false,
     }
 }
 

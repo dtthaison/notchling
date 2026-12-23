@@ -99,13 +99,35 @@ pub mod words {
             FILTER_TOKENS.get()
         }
 
-        pub const NO_MATCH: Text = Text(64028, 17);
+        pub const GRANT_RAN_OUT: Text = Text(64028, 17);
+
+        pub fn grant_ran_out() -> &'static str {
+            GRANT_RAN_OUT.get()
+        }
+
+        pub const INPUT_STAYS_OPEN: Text = Text(64028, 18);
+
+        pub fn input_stays_open() -> &'static str {
+            INPUT_STAYS_OPEN.get()
+        }
+
+        pub fn live_full(count: &str) -> String {
+            crate::format(Text(64028, 19), &[Arg::Str(count)])
+        }
+
+        pub const NEEDS_NEWER: Text = Text(64028, 20);
+
+        pub fn needs_newer() -> &'static str {
+            NEEDS_NEWER.get()
+        }
+
+        pub const NO_MATCH: Text = Text(64028, 21);
 
         pub fn no_match() -> &'static str {
             NO_MATCH.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(64028, 18);
+        pub const SEARCH_PLACEHOLDER: Text = Text(64028, 22);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
@@ -133,6 +155,10 @@ pub(super) const MODULE: Module = Module {
         "vault-filter-organizations",
         "vault-filter-renew-soon",
         "vault-filter-tokens",
+        "vault-grant-ran-out",
+        "vault-input-stays-open",
+        "vault-live-full",
+        "vault-needs-newer",
         "vault-no-match",
         "vault-search-placeholder",
     ],
@@ -155,6 +181,10 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Organizations"),
             Body::Plain("Renew Soon"),
             Body::Plain("Tokens"),
+            Body::Plain("notchling: the grant for this secret ran out, so the command was stopped."),
+            Body::Plain("The agent can keep sending input to this command while it runs, with no time limit."),
+            Body::Parts(&[Part::Str(0), Part::Lit(" live Vault commands are already running. One of them must end before another can start.")]),
+            Body::Plain("The machine with the Vault needs a newer Notchling for this. Update Notchling there, then run the command again."),
             Body::Plain("No secrets match."),
             Body::Plain("Search secrets"),
         ]),

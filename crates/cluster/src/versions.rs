@@ -12,6 +12,7 @@ pub const LINUX_CLAUDE_PROVEN: bool = false;
 pub const RESUME_PROOF_RECORDED: bool = false;
 pub const FEATURE_DISPATCH: &str = "dispatch";
 pub const FEATURE_INBOX_CONSENT: &str = "inbox-consent";
+pub const FEATURE_VAULT_LIVE: &str = "vault-live";
 pub const FEATURE_AGENT_RUN: &str = AGENT_RUN;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

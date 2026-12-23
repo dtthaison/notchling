@@ -196,6 +196,7 @@ pub struct DaemonOptions {
     pub keys: Option<Arc<dyn KeyStore>>,
     pub disk: Option<Arc<dyn crate::disk::FreeSpace>>,
     pub replaced: Option<u32>,
+    pub running: Option<&'static notchling_engine::vault::exec::Groups>,
 }
 
 impl Default for DaemonOptions {
@@ -209,6 +210,7 @@ impl Default for DaemonOptions {
             keys: None,
             disk: None,
             replaced: None,
+            running: None,
         }
     }
 }
@@ -438,6 +440,9 @@ pub fn run(
             watch = start_watch(&now, options.watch);
             watched = now;
         }
+    }
+    if let Some(running) = options.running {
+        running.end_all();
     }
     first_scan.finish();
     wired.close();

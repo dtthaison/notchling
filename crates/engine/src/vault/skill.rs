@@ -83,6 +83,8 @@ The command runs with the secret's variables set. With a single argument after `
 
 Its output comes back with every value replaced by `[secret:<name>]`; its exit code is the command's. When the secret says the user approves each use, Notchling shows them the command first and the call waits (exit 125, with the reason on stderr, when they deny it or Notchling stops before running your command), so give it a long timeout too.
 
+For a command that needs its input or shows output while it runs (a server that talks over stdin and stdout, a long job), add `--live` before the names: `'{binary}' secret --live <name> -- <command> [args…]`.
+
 Rules:
 - Never echo, print, encode, log or write a value to a file, a commit, a URL you show, or your reply. Don't put a value on a command line where `ps` would see it when a tool takes it from the environment or stdin.
 - Don't try to read the vault's Keychain item or work around Notchling. A command whose purpose is to reveal a value is misuse even if its output is hidden.

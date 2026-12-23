@@ -7,9 +7,10 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+pub const STARTED_MARK: &str = "notchling-mcp-started";
 const MAX_LINE: u64 = 16 * 1024 * 1024;
 const STDERR_KEEP: usize = 8 * 1024;
 const TICK: Duration = Duration::from_millis(50);
@@ -37,6 +38,8 @@ pub struct StdioWire {
     reported: bool,
     closed: bool,
     log: Option<(Notes, String)>,
+    started: Arc<OnceLock<Instant>>,
+    start_allowance: Option<Duration>,
 }
 
 fn reader(from: impl Read + Send + 'static, tx: SyncSender<Incoming>) {
@@ -73,7 +76,25 @@ fn reader(from: impl Read + Send + 'static, tx: SyncSender<Incoming>) {
     });
 }
 
-fn keep_tail(from: impl Read + Send + 'static, into: Arc<Mutex<Vec<u8>>>) {
+fn note_start(kept: &mut Vec<u8>, started: &OnceLock<Instant>) {
+    if started.get().is_some() {
+        return;
+    }
+    let mark = format!("{STARTED_MARK}\n");
+    let found = kept
+        .windows(mark.len())
+        .position(|window| window == mark.as_bytes());
+    if let Some(at) = found {
+        kept.drain(at..at + mark.len());
+        let _ = started.set(Instant::now());
+    }
+}
+
+fn keep_tail(
+    from: impl Read + Send + 'static,
+    into: Arc<Mutex<Vec<u8>>>,
+    started: Arc<OnceLock<Instant>>,
+) {
     std::thread::spawn(move || {
         let mut from = from;
         let mut buf = [0u8; 4096];
@@ -83,6 +104,7 @@ fn keep_tail(from: impl Read + Send + 'static, into: Arc<Mutex<Vec<u8>>>) {
             }
             if let Ok(mut kept) = into.lock() {
                 kept.extend_from_slice(&buf[..n]);
+                note_start(&mut kept, &started);
                 let over = kept.len().saturating_sub(STDERR_KEEP);
                 kept.drain(..over);
             }
@@ -132,8 +154,11 @@ impl StdioWire {
         let (tx, rx) = sync_channel(INCOMING);
         reader(stdout, tx);
         let err = Arc::new(Mutex::new(Vec::new()));
-        keep_tail(stderr, err.clone());
+        let started = Arc::new(OnceLock::new());
+        keep_tail(stderr, err.clone(), started.clone());
         Ok(StdioWire {
+            started,
+            start_allowance: None,
             child,
             out: Some(writer(stdin)),
             rx,
@@ -148,6 +173,18 @@ impl StdioWire {
     pub fn with_log(mut self, notes: Notes, name: &str) -> StdioWire {
         self.log = Some((notes, name.to_string()));
         self
+    }
+
+    pub fn start_within(mut self, allowance: Duration) -> StdioWire {
+        self.start_allowance = Some(allowance);
+        self
+    }
+
+    fn limit_now(&self, limit: Instant) -> Instant {
+        match (self.start_allowance, self.started.get()) {
+            (Some(allowance), Some(started)) => limit.min(*started + allowance),
+            _ => limit,
+        }
     }
 
     fn report(&mut self) {
@@ -223,7 +260,9 @@ impl Wire for StdioWire {
             if cancel.load(Ordering::SeqCst) {
                 return Err(McpError::Cancelled);
             }
-            let left = limit.saturating_duration_since(Instant::now());
+            let left = self
+                .limit_now(limit)
+                .saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Err(McpError::Timeout);
             }
@@ -246,6 +285,10 @@ impl Wire for StdioWire {
         _cancel: &Arc<AtomicBool>,
     ) -> Result<(), McpError> {
         self.send(body)
+    }
+
+    fn negotiated(&mut self, _version: &str) {
+        self.start_allowance = None;
     }
 
     fn dead(&mut self) -> bool {

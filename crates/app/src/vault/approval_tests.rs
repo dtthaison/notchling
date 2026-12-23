@@ -181,6 +181,21 @@ fn the_model_is_bound_to_its_approval_and_resolves_only_when_the_daemon_takes_it
 }
 
 #[test]
+fn the_card_of_a_live_run_has_the_line_about_input() {
+    let mut event = json!({"id": "ap-4", "names": ["gh"], "command": "npx server",
+        "folder": "/w", "live": true});
+    let shown = Prompt::new(&Approval::from_event(&event).unwrap());
+    assert_eq!(
+        shown.live_note,
+        Some("The agent can keep sending input to this command while it runs, with no time limit.")
+    );
+    event["machine"] = json!("m1");
+    let machine = Prompt::new(&Approval::from_event(&event).unwrap());
+    assert!(machine.live_note.is_some());
+    assert_eq!(Prompt::new(&approval("ap-5")).live_note, None);
+}
+
+#[test]
 fn the_prompt_for_a_machine_names_notchling_and_the_machine_and_has_no_folder() {
     let a = Approval::from_event(
         &json!({"id": "ap-2", "names": ["m1-admin"], "command": "sudo on m1",

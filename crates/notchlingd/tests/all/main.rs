@@ -34,4 +34,5 @@ mod settings_e2e;
 mod shells_e2e;
 mod skills_e2e;
 mod vault_e2e;
+mod vault_live_e2e;
 mod watch_e2e;
