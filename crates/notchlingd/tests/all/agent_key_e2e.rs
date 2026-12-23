@@ -12,7 +12,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,10 +26,6 @@ const PLAIN: &str = "local-llm";
 const REFUSED: &str = "agent-refused";
 const HOLD: &str = "wait-for-ever";
 const WORK: &str = "run-the-loop";
-const LOOP: &str = "#!/bin/sh
-i=0
-while [ $i -lt 600 ]; do i=$((i+1)); echo $i > beat.txt; sleep 0.1; done
-";
 const CAP: Duration = Duration::from_secs(60);
 
 struct FakeVault {
@@ -373,10 +368,6 @@ impl Mac {
             .stderr(Stdio::null())
             .spawn_retrying()
     }
-
-    fn beat(&self) -> String {
-        std::fs::read_to_string(self.folder.join("beat.txt")).unwrap_or_default()
-    }
 }
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
@@ -405,18 +396,25 @@ fn ctrl_c_ends_the_run_while_it_waits_for_the_model() {
     wait_until("the run went on without its command", || held() == 0);
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn ctrl_c_ends_the_commands_the_run_started() {
+    use std::os::unix::fs::PermissionsExt;
+    const LOOP: &str = "#!/bin/sh
+i=0
+while [ $i -lt 600 ]; do i=$((i+1)); echo $i > beat.txt; sleep 0.1; done
+";
     let mac = mac("key-tool");
+    let beat = || std::fs::read_to_string(mac.folder.join("beat.txt")).unwrap_or_default();
     let script = mac.folder.join("beat.sh");
     std::fs::write(&script, LOOP).unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut command = mac.start(WORK);
-    wait_until("the agent never ran its command", || !mac.beat().is_empty());
+    wait_until("the agent never ran its command", || !beat().is_empty());
     interrupt(&mut command);
-    let (mut last, mut since) = (mac.beat(), Instant::now());
+    let (mut last, mut since) = (beat(), Instant::now());
     wait_until("the agent's command went on after Ctrl-C", || {
-        let now = mac.beat();
+        let now = beat();
         if now != last {
             (last, since) = (now, Instant::now());
         }
