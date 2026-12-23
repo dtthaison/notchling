@@ -20,3 +20,5 @@ pub mod agent_skills;
 #[cfg(test)]
 #[path = "skills_tests.rs"]
 pub(crate) mod agent_skills_tests;
+#[path = "with_key.rs"]
+pub mod agent_with_key;

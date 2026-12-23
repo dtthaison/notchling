@@ -2,6 +2,7 @@ use crate::contract::{self, Failure};
 use ask_card::DaemonCards;
 use notchling_agent::ask_card::Cards;
 use notchling_agent::auto_review::{review_args, Decided, ReviewLog};
+use notchling_agent::endpoint_keys::{same, KeyAt};
 use notchling_agent::mcp::vault::{wait_cancellable, Used, Vault};
 use notchling_engine::vault::{Kind, VaultEntry};
 use notchling_local_api::ops;
@@ -90,55 +91,90 @@ impl ReviewLog for SocketReviewLog {
     }
 }
 
-pub struct HeldKey {
-    pub entry: String,
-    pub value: Zeroizing<String>,
-    pub inner: DaemonVault,
+pub const KEYS_VAR: &str = "NOTCHLING_AGENT_KEYS";
+
+struct Held {
+    entry: String,
+    value: Zeroizing<String>,
+    url: Option<String>,
 }
 
-impl HeldKey {
-    pub fn take(socket: Option<PathBuf>) -> Option<HeldKey> {
-        let value = std::env::var(crate::agent_runner::KEY_VAR).ok();
-        let entry = std::env::var(crate::agent_runner::KEY_ENTRY_VAR).ok();
-        std::env::remove_var(crate::agent_runner::KEY_VAR);
-        std::env::remove_var(crate::agent_runner::KEY_ENTRY_VAR);
-        let (value, entry) = (value?, entry?);
-        if value.is_empty() || entry.is_empty() {
-            return None;
-        }
-        Some(HeldKey {
+pub struct HeldKeys {
+    keys: Vec<Held>,
+    inner: DaemonVault,
+}
+
+fn taken(name: &str) -> Option<String> {
+    let value = std::env::var(name).ok();
+    std::env::remove_var(name);
+    value.filter(|v| !v.is_empty())
+}
+
+impl HeldKeys {
+    pub fn take(socket: Option<PathBuf>) -> Option<HeldKeys> {
+        let value = taken(crate::agent_runner::KEY_VAR);
+        let entry = taken(crate::agent_runner::KEY_ENTRY_VAR);
+        let listed = taken(KEYS_VAR);
+        let host = value.zip(entry).map(|(value, entry)| Held {
             entry,
             value: Zeroizing::new(value),
+            url: None,
+        });
+        if host.is_none() && listed.is_none() {
+            return None;
+        }
+        let listed: Vec<KeyAt> = listed
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        let listed = listed.into_iter().filter_map(|key| {
+            Some(Held {
+                value: Zeroizing::new(taken(&key.var)?),
+                entry: key.entry,
+                url: key.url,
+            })
+        });
+        Some(HeldKeys {
+            keys: host.into_iter().chain(listed).collect(),
             inner: DaemonVault { socket },
         })
     }
 
-    fn is_mine(&self, names: &[String]) -> bool {
-        names.len() == 1 && names[0].to_lowercase() == self.entry.to_lowercase()
+    fn named(&self, names: &[String]) -> Option<Vec<(String, &Held)>> {
+        let one = |name: &String| {
+            let at = self.keys.iter().position(|k| same(&k.entry, name))?;
+            let var = match at {
+                0 => crate::agent_runner::KEY_VAR.to_string(),
+                n => format!("{}_{n}", crate::agent_runner::KEY_VAR),
+            };
+            Some((var, &self.keys[at]))
+        };
+        let held: Option<Vec<_>> = names.iter().map(one).collect();
+        held.filter(|found| !found.is_empty())
     }
 }
 
-impl Vault for HeldKey {
+impl Vault for HeldKeys {
     fn entries(&self, names: &[String]) -> Result<Vec<VaultEntry>, String> {
-        if !self.is_mine(names) {
+        let Some(held) = self.named(names) else {
             return self.inner.entries(names);
-        }
-        Ok(vec![VaultEntry {
+        };
+        let entry = |(var, key): (String, &Held)| VaultEntry {
             ask: None,
             allow_rev: None,
             allow_until: None,
             expires: None,
             how_to: None,
             kind: Kind::Token,
-            name: self.entry.clone(),
+            name: key.entry.clone(),
             note: String::new(),
             organization: None,
             rev: 0,
-            secret_var: crate::agent_runner::KEY_VAR.to_string(),
+            secret_var: var,
             updated: String::new(),
-            url: None,
+            url: key.url.clone(),
             user_var: String::new(),
-        }])
+        };
+        Ok(held.into_iter().map(entry).collect())
     }
 
     fn values(
@@ -149,18 +185,21 @@ impl Vault for HeldKey {
         limit: Duration,
         cancel: &AtomicBool,
     ) -> Result<Used, String> {
-        if !self.is_mine(names) {
+        let Some(held) = self.named(names) else {
             return self.inner.values(names, command, folder, limit, cancel);
-        }
-        let mut env = BTreeMap::new();
-        env.insert(
-            crate::agent_runner::KEY_VAR.to_string(),
-            self.value.to_string(),
-        );
+        };
+        let env = held
+            .into_iter()
+            .map(|(var, key)| (var, key.value.to_string()))
+            .collect();
         Ok(Used {
             env,
             hide: Vec::new(),
         })
+    }
+
+    fn held(&self) -> Vec<String> {
+        self.keys.iter().map(|key| key.value.to_string()).collect()
     }
 
     fn for_mcp(&self) -> Option<Arc<dyn Vault>> {

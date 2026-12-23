@@ -43,6 +43,7 @@ fn input_for(session: &str, shown: Arc<Conversation>) -> ConversationInput {
         selected: Some(session.into()),
         can_run: false,
         can_reveal: true,
+        second: None,
         chat: gpui::WeakEntity::new_invalid(),
     }
 }

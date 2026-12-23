@@ -1,7 +1,9 @@
 use crate::endpoint::Endpoint;
 use crate::endpoints::{entry_var, Registry, FILE};
 use crate::mcp::vault::Vault;
-use crate::secrets::Secret;
+use crate::provider::openai::OpenAi;
+use crate::secrets::{Masker, Secret};
+use notchling_engine::vault::VaultEntry;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -58,6 +60,20 @@ pub fn from_entry(
     Endpoint::from_entry(name, &url, Secret::new(token), allow_http).map(Some)
 }
 
+pub(crate) fn masker(provider: &OpenAi, vault: Option<&dyn Vault>) -> Masker {
+    let held = vault.map(Vault::held).unwrap_or_default();
+    let mut secrets = provider.endpoint().secrets();
+    secrets.extend(held.iter().map(String::as_str));
+    Masker::of(&secrets)
+}
+
+pub(crate) fn variable(item: &VaultEntry) -> String {
+    if item.secret_var.is_empty() {
+        return entry_var(&item.name);
+    }
+    item.secret_var.clone()
+}
+
 fn key_of(
     name: &str,
     entry: &str,
@@ -81,11 +97,7 @@ fn key_of(
             "The Vault entry {entry} for endpoint {name} is gone: add the key again in Accounts."
         ));
     };
-    let var = if item.secret_var.is_empty() {
-        entry_var(&item.name)
-    } else {
-        item.secret_var.clone()
-    };
+    let var = variable(&item);
     let command = format!("notchling agent --endpoint {name}");
     let used = vault
         .values(&names, &command, folder, VAULT_WAIT, cancel)
@@ -106,7 +118,7 @@ mod tests {
     use super::*;
     use crate::endpoints::{entry_name, Saved};
     use crate::mcp::vault::Used;
-    use notchling_engine::vault::{Kind, VaultEntry};
+    use notchling_engine::vault::Kind;
     use std::collections::BTreeMap;
 
     struct FakeVault {

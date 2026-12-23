@@ -51,13 +51,13 @@ static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
 fn the_held_key_is_taken_from_the_environment_once_and_served_for_its_entry_only() {
-    use super::HeldKey;
+    use super::HeldKeys;
     use crate::agent_runner::{KEY_ENTRY_VAR, KEY_VAR};
     let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
     std::env::set_var(KEY_VAR, "fake-key-value-0001");
     std::env::set_var(KEY_ENTRY_VAR, "Agent-Local");
     let dir = tempfile::tempdir().unwrap();
-    let held = HeldKey::take(Some(dir.path().join("none.sock"))).unwrap();
+    let held = HeldKeys::take(Some(dir.path().join("none.sock"))).unwrap();
     assert!(std::env::var(KEY_VAR).is_err());
     assert!(std::env::var(KEY_ENTRY_VAR).is_err());
     let mine = ["agent-local".to_string()];
@@ -79,27 +79,77 @@ fn the_held_key_is_taken_from_the_environment_once_and_served_for_its_entry_only
         Some("fake-key-value-0001")
     );
     assert!(held.entries(&["other".to_string()]).is_err());
-    assert!(HeldKey::take(None).is_none());
+    assert!(HeldKeys::take(None).is_none());
 }
 
 #[test]
 fn a_held_key_needs_both_the_value_and_the_entry() {
-    use super::HeldKey;
+    use super::HeldKeys;
     use crate::agent_runner::{KEY_ENTRY_VAR, KEY_VAR};
     let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
     std::env::set_var(KEY_VAR, "fake-key-value-0001");
     std::env::remove_var(KEY_ENTRY_VAR);
-    assert!(HeldKey::take(None).is_none());
+    assert!(HeldKeys::take(None).is_none());
     assert!(std::env::var(KEY_VAR).is_err());
     std::env::set_var(KEY_VAR, "");
     std::env::set_var(KEY_ENTRY_VAR, "agent-local");
-    assert!(HeldKey::take(None).is_none());
+    assert!(HeldKeys::take(None).is_none());
+}
+
+#[test]
+fn a_run_the_vault_started_takes_every_key_it_was_given_out_of_the_environment() {
+    use super::{HeldKeys, KEYS_VAR};
+    let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let listed = serde_json::json!([
+        {"entry": "agent-main", "var": "NL_TEST_MAIN_TOKEN"},
+        {"entry": "hosted", "var": "NL_TEST_HOSTED_TOKEN", "url": "https://models.example/v1"},
+        {"entry": "missing", "var": "NL_TEST_MISSING_TOKEN"},
+    ]);
+    std::env::set_var(KEYS_VAR, listed.to_string());
+    std::env::set_var("NL_TEST_MAIN_TOKEN", "fake-key-value-0001");
+    std::env::set_var("NL_TEST_HOSTED_TOKEN", "fake-key-value-0002");
+    let dir = tempfile::tempdir().unwrap();
+    let held = HeldKeys::take(Some(dir.path().join("none.sock"))).unwrap();
+    for name in [KEYS_VAR, "NL_TEST_MAIN_TOKEN", "NL_TEST_HOSTED_TOKEN"] {
+        assert!(std::env::var(name).is_err(), "{name}");
+    }
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    for (name, value, url) in [
+        ("Agent-Main", "fake-key-value-0001", None),
+        (
+            "hosted",
+            "fake-key-value-0002",
+            Some("https://models.example/v1"),
+        ),
+    ] {
+        let names = [name.to_string()];
+        let entry = held.entries(&names).unwrap().remove(0);
+        assert_eq!(entry.url.as_deref(), url);
+        let wait = std::time::Duration::from_secs(5);
+        let used = held
+            .values(&names, "x", std::path::Path::new("w"), wait, &cancel)
+            .unwrap();
+        assert_eq!(
+            used.env.get(&entry.secret_var).map(String::as_str),
+            Some(value)
+        );
+    }
+    assert!(held.entries(&["missing".to_string()]).is_err());
+}
+
+#[test]
+fn a_run_the_vault_started_without_a_key_is_still_known_as_one() {
+    use super::{HeldKeys, KEYS_VAR};
+    let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var(KEYS_VAR, "not json");
+    assert!(HeldKeys::take(None).is_some());
+    assert!(HeldKeys::take(None).is_none());
 }
 
 #[cfg(unix)]
 #[test]
 fn the_held_key_is_never_sent_to_an_mcp_server_even_when_its_config_names_the_entry() {
-    use super::HeldKey;
+    use super::HeldKeys;
     use notchling_agent::cli::{self, Deps};
     use notchling_agent::secrets::MapEnv;
     use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
@@ -122,9 +172,12 @@ fn the_held_key_is_never_sent_to_an_mcp_server_even_when_its_config_names_the_en
     for _ in 0..4 {
         script.push(Ok(ScriptedAnswer::new(500, "no")));
     }
-    let held = HeldKey {
-        entry: "agent-local".to_string(),
-        value: zeroize::Zeroizing::new(KEY.to_string()),
+    let held = HeldKeys {
+        keys: vec![super::Held {
+            entry: "agent-local".to_string(),
+            value: zeroize::Zeroizing::new(KEY.to_string()),
+            url: None,
+        }],
         inner: super::DaemonVault {
             socket: Some(dir.path().join("none.sock")),
         },
