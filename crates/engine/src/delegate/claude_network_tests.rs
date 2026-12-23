@@ -104,3 +104,42 @@ fn the_stall_watchdog_hears_a_job_that_waits_for_the_network() {
     assert_eq!(dog.stalled(), None);
     drop(guard);
 }
+
+#[test]
+fn only_errors_that_waiting_can_mend_are_waited_for() {
+    let mut outcome = Outcome::new(Tool::Claude);
+    for (error, waits) in [
+        (
+            "API Error: Connection lost mid-response. The response above may be incomplete.",
+            true,
+        ),
+        (
+            "API Error: No internet route — check your connection or VPN (EHOSTUNREACH)",
+            true,
+        ),
+        ("API Error: Unable to connect to API (ECONNRESET)", true),
+        (
+            "API Error: Unable to connect to API. Check your internet connection",
+            true,
+        ),
+        (
+            "API Error: Unable to connect to API: SSL certificate verification failed",
+            false,
+        ),
+        (
+            "API Error: Unable to connect to API: Self-signed certificate detected",
+            false,
+        ),
+        ("The tests failed: Connection refused", false),
+    ] {
+        outcome.error = Some(error.into());
+        assert_eq!(lost(&outcome), waits, "{error}");
+    }
+}
+
+#[test]
+fn a_cost_that_already_holds_the_earlier_run_is_not_added_twice() {
+    assert_eq!(whole_cost(Some(0.5), Some(0.75)), Some(0.75));
+    assert_eq!(whole_cost(Some(0.5), Some(0.25)), Some(0.75));
+    assert_eq!(whole_cost(Some(0.5), None), Some(0.5));
+}

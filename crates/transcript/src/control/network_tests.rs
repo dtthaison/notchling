@@ -88,11 +88,28 @@ fn a_job_that_could_not_be_told_is_tried_again_later() {
     let mut lost = |_: &Agent| cut("c1", 0);
     assert_eq!(r.check(&agents, WAITS_MS[0], true, &mut lost).len(), 1);
     r.not_told("a");
+    let again = WAITS_MS[0] + WAITS_MS[1];
+    assert!(r.check(&agents, again - 1, true, &mut lost).is_empty());
+    assert_eq!(r.check(&agents, again, true, &mut lost).len(), 1);
     assert!(r
-        .check(&agents, WAITS_MS[1] - 1, true, &mut lost)
+        .check(&agents, again + WAITS_MS[2], true, &mut lost)
         .is_empty());
-    assert_eq!(r.check(&agents, WAITS_MS[1], true, &mut lost).len(), 1);
-    assert!(r.check(&agents, WAITS_MS[2], true, &mut lost).is_empty());
+}
+
+#[test]
+fn an_old_cut_that_cannot_be_told_does_not_use_up_its_tries_at_once() {
+    let mut r = NetworkResumer::default();
+    let agents = [job("a", AgentGroup::Completed)];
+    let mut lost = |_: &Agent| cut("c1", 0);
+    let start = 40 * 60 * 1000;
+    let mut tries = 0;
+    for tick in 0..13 {
+        tries += r
+            .check(&agents, start + tick * 15_000, true, &mut lost)
+            .len();
+        r.not_told("a");
+    }
+    assert_eq!(tries, 3, "at once, after one minute and after two more");
 }
 
 #[test]

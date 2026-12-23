@@ -134,7 +134,11 @@ impl NetworkResumer {
             let Some(wait) = WAITS_MS.get(times) else {
                 continue;
             };
-            if now_ms - cut.at_ms.max(self.back_at_ms) < *wait {
+            let missed_at = last
+                .filter(|told| told.cut.is_none())
+                .map(|told| told.at_ms);
+            let since = cut.at_ms.max(self.back_at_ms);
+            if now_ms - missed_at.map_or(since, |at| since.max(at)) < *wait {
                 continue;
             }
             let told = Told {

@@ -17,14 +17,15 @@ pub(super) const WAITS: [Duration; 6] = [
 ];
 const LOOK: Duration = Duration::from_millis(100);
 const LEFT_AT_LEAST: Duration = Duration::from_secs(60);
-const LOST: [&str; 7] = [
+const LOST: [&str; 8] = [
     "Connection lost",
     "The response stopped arriving",
     "Can't reach the API server",
     "No internet route",
     "went to sleep mid-response",
     "Connection refused",
-    "Unable to connect to API",
+    "Unable to connect to API (",
+    "Unable to connect to API. Check your internet",
 ];
 
 pub(super) fn lost(outcome: &Outcome) -> bool {
@@ -47,6 +48,13 @@ fn wait(length: Duration, deps: &Deps) -> bool {
         std::thread::sleep(left.min(LOOK));
     }
     false
+}
+
+fn whole_cost(before: Option<f64>, after: Option<f64>) -> Option<f64> {
+    match (before, after) {
+        (Some(before), Some(after)) if after >= before => Some(after),
+        (before, after) => sum(before, after),
+    }
 }
 
 fn sum<T: std::ops::Add<Output = T>>(a: Option<T>, b: Option<T>) -> Option<T> {
@@ -90,7 +98,7 @@ pub(super) fn run(
         let before = outcome;
         outcome = claude_run::run(&next, &quiet);
         outcome.tokens = sum(before.tokens, outcome.tokens);
-        outcome.cost_usd = outcome.cost_usd.or(before.cost_usd);
+        outcome.cost_usd = whole_cost(before.cost_usd, outcome.cost_usd);
         outcome.session = outcome.session.or(before.session);
         outcome.seconds = started.elapsed().as_secs_f64();
     }
