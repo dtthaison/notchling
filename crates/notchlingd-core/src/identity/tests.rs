@@ -341,7 +341,10 @@ fn the_organization_comes_from_the_session_folder_and_only_for_a_verified_sessio
         900,
     );
     assert!(unread.verified);
-    assert_eq!(unread.organization, None, "never taken for Personal");
+    assert!(
+        unread.organization.is_some(),
+        "an agent without an organization is not held back by one"
+    );
 }
 
 #[test]

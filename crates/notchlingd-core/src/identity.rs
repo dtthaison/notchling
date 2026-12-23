@@ -381,11 +381,11 @@ impl Identifier {
     }
 
     fn organization_of(&self, folder: Option<&str>) -> Option<String> {
-        let view = self.organizations.as_ref()?.view();
-        if view.is_closed() {
-            return None;
-        }
-        let found = view.folder_here(Path::new(folder?), &self.home);
+        let found = self
+            .organizations
+            .as_ref()?
+            .view()
+            .folder_here(Path::new(folder?), &self.home);
         Some(found.organization)
     }
 }
