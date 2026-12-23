@@ -1,9 +1,12 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
+const TRIES: usize = 10;
+
 #[derive(Debug)]
 struct Round<W> {
     mark: u64,
+    tries: usize,
     asked: HashSet<W>,
     drawn: HashSet<W>,
 }
@@ -34,6 +37,7 @@ impl<W: Copy + Eq + Hash> Sweeper<W> {
         }
         self.round = Some(Round {
             mark,
+            tries: 0,
             asked: HashSet::new(),
             drawn: HashSet::new(),
         });
@@ -55,6 +59,19 @@ impl<W: Copy + Eq + Hash> Sweeper<W> {
         if let Some(round) = self.round.as_mut().filter(|round| round.mark == mark) {
             round.drawn.insert(window);
         }
+    }
+
+    pub fn gave_up(&mut self) -> bool {
+        let Some(round) = self.round.as_mut() else {
+            return true;
+        };
+        round.tries += 1;
+        if round.tries < TRIES {
+            return false;
+        }
+        self.round = None;
+        self.changed = true;
+        true
     }
 
     pub fn due(&mut self, visible: &[W]) -> Option<u64> {

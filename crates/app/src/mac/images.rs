@@ -176,7 +176,7 @@ async fn produce(data: Data, room: Room) -> Shown {
     };
     match image_fit::raster(bytes) {
         Some(format) => image_fit::decode(bytes, format, room),
-        None => image_fit::vector(bytes),
+        None => image_fit::vector(bytes, room),
     }
     .map(|pixels| Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
     .map_err(failed)
@@ -340,7 +340,7 @@ impl BoundedImages {
         let visible = self.visible(cx);
         if self.sweeper.due(&visible).is_none() {
             self.ask(&visible, mark, cx);
-            return false;
+            return self.sweeper.gave_up();
         }
         self.sweep(mark, cx);
         self.start_sweep(cx);

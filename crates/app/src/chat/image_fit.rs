@@ -15,6 +15,10 @@ const MAX_SIDE: u32 = 40_000;
 
 const MAX_ALLOC: u64 = 384 * 1024 * 1024;
 
+const MAX_CANVAS: u64 = 64 * 1024 * 1024;
+
+const GZIP: [u8; 2] = [0x1f, 0x8b];
+
 const HEAD: usize = 64 * 1024;
 
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
@@ -213,21 +217,56 @@ pub fn decode(bytes: &[u8], format: ImageFormat, room: Room) -> Result<RgbaImage
     Ok(shown)
 }
 
-pub fn vector(bytes: &[u8]) -> Result<RgbaImage, String> {
-    let options = usvg::Options {
-        fontdb: FONTS.clone(),
+fn embedded(mime: &str, data: Arc<Vec<u8>>, options: &usvg::Options) -> Option<usvg::ImageKind> {
+    if data.starts_with(&GZIP) {
+        return None;
+    }
+    if let Some((width, height)) = raster(&data).and_then(|_| dimensions(&data)) {
+        if pixels(width, height) > MAX_CANVAS {
+            return None;
+        }
+    }
+    usvg::ImageHrefResolver::default_data_resolver()(mime, data, options)
+}
+
+fn vector_options() -> usvg::Options<'static> {
+    let named = usvg::FontResolver::default_font_selector();
+    usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(embedded),
+            resolve_string: Box::new(|_, _| None),
+        },
+        font_resolver: usvg::FontResolver {
+            select_font: Box::new(move |font, fonts| {
+                if fonts.is_empty() {
+                    *fonts = FONTS.clone();
+                }
+                named(font, fonts)
+            }),
+            select_fallback: usvg::FontResolver::default_fallback_selector(),
+        },
         ..usvg::Options::default()
-    };
-    let tree = usvg::Tree::from_data(bytes, &options).map_err(|e| e.to_string())?;
+    }
+}
+
+fn pixels(width: u32, height: u32) -> u64 {
+    u64::from(width) * u64::from(height) * 4
+}
+
+pub fn vector(bytes: &[u8], room: Room) -> Result<RgbaImage, String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "not a picture")?;
+    let tree = usvg::Tree::from_str(text, &vector_options()).map_err(|e| e.to_string())?;
     let size = tree.size();
-    let width = (size.width() * VECTOR_SCALE) as u32;
-    let height = (size.height() * VECTOR_SCALE) as u32;
-    let wanted = u64::from(width) * u64::from(height) * 4;
-    if width > MAX_SIDE || height > MAX_SIDE || wanted > MAX_ALLOC {
+    let whole = |side: f32| ((side * VECTOR_SCALE) as u32).max(1);
+    let (width, height) = room.target((whole(size.width()), whole(size.height())));
+    if width > MAX_SIDE || height > MAX_SIDE || pixels(width, height) > MAX_CANVAS {
         return Err("the picture is too big".to_owned());
     }
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("an empty picture")?;
-    let scale = tiny_skia::Transform::from_scale(VECTOR_SCALE, VECTOR_SCALE);
+    let scale = tiny_skia::Transform::from_scale(
+        width as f32 / size.width(),
+        height as f32 / size.height(),
+    );
     resvg::render(&tree, scale, &mut pixmap.as_mut());
     let mut shown = RgbaImage::from_raw(width, height, pixmap.take()).ok_or("an empty picture")?;
     unpremultiply(&mut shown);

@@ -56,22 +56,87 @@ fn svg(width: &str, height: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+fn wide() -> Room {
+    Room::new(20_000.0, 20_000.0, 2.0, Fit::Contain)
+}
+
 #[test]
 fn an_svg_is_drawn_at_twice_its_size_in_the_order_the_screen_takes() {
-    let shown = vector(&svg("12", "8")).expect("drawn");
+    let shown = vector(&svg("12", "8"), wide()).expect("drawn");
     assert_eq!(shown.dimensions(), (24, 16));
     assert_eq!(shown.get_pixel(0, 0).0, [0, 0, 255, 255]);
+}
+
+#[test]
+fn a_big_svg_is_drawn_only_as_big_as_its_room() {
+    let room = Room::new(100.0, 100.0, 2.0, Fit::Contain);
+    let shown = vector(&svg("6000", "3000"), room).expect("drawn");
+    assert_eq!(shown.dimensions(), (200, 100));
+    assert_eq!(shown.get_pixel(199, 99).0, [0, 0, 255, 255]);
 }
 
 #[test]
 fn an_svg_too_big_to_draw_is_refused_however_its_size_is_written() {
     for (width, height) in [("6000", "6000"), ("2000mm", "2000mm"), ("41000", "8")] {
         assert_eq!(
-            vector(&svg(width, height)).err().as_deref(),
+            vector(&svg(width, height), wide()).err().as_deref(),
             Some("the picture is too big"),
             "{width} by {height}"
         );
     }
+}
+
+fn holding(link: &str) -> Vec<u8> {
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'>\
+         <image width='4' height='4' href='{link}'/></svg>"
+    )
+    .into_bytes()
+}
+
+fn inline(mime: &str, bytes: &[u8]) -> String {
+    let text: String = bytes.iter().map(|byte| format!("%{byte:02X}")).collect();
+    format!("data:{mime},{text}")
+}
+
+fn corner(svg: &[u8]) -> [u8; 4] {
+    vector(svg, wide()).expect("drawn").get_pixel(4, 4).0
+}
+
+#[test]
+fn an_svg_reads_no_other_file_and_shows_only_what_it_holds() {
+    let folder = scratch("linked");
+    let other = folder.join("other.svg");
+    std::fs::write(&other, svg("4", "4")).expect("written");
+    let nothing = [0, 0, 0, 0];
+    assert_eq!(corner(&holding(&other.to_string_lossy())), nothing);
+    assert_eq!(
+        corner(&holding(&format!("file://{}", other.display()))),
+        nothing
+    );
+    let held = inline("image/svg+xml", &svg("4", "4"));
+    assert_eq!(corner(&holding(&held)), [0, 0, 255, 255]);
+    std::fs::remove_dir_all(&folder).ok();
+}
+
+const PACKED: [u8; 100] = [
+    0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x6d, 0x8c, 0xbb, 0x0e, 0x80, 0x20,
+    0x0c, 0x00, 0x7f, 0xa5, 0x5b, 0x37, 0x4b, 0xd4, 0xc9, 0x00, 0x3f, 0x23, 0x48, 0x49, 0xf0, 0x11,
+    0x68, 0xac, 0x9f, 0xaf, 0xec, 0x6e, 0x97, 0xdc, 0xe5, 0x6c, 0xbb, 0x13, 0x3c, 0x7b, 0x39, 0x9a,
+    0x43, 0x16, 0xb9, 0x16, 0x22, 0x55, 0x1d, 0x74, 0x1a, 0xce, 0x9a, 0x68, 0x34, 0xc6, 0xd0, 0x57,
+    0x20, 0x68, 0x0e, 0xc2, 0x0e, 0x67, 0x04, 0x8e, 0x39, 0xb1, 0x74, 0xf4, 0xb6, 0xc6, 0x55, 0x7e,
+    0x15, 0x6c, 0xb9, 0x14, 0x87, 0x35, 0x06, 0x24, 0x6f, 0xfb, 0xc2, 0xbf, 0x28, 0x76, 0xb5, 0x4d,
+    0x6a, 0x00, 0x00, 0x00,
+];
+
+#[test]
+fn a_packed_svg_is_refused_alone_and_inside_another() {
+    assert_eq!(
+        vector(&PACKED, wide()).err().as_deref(),
+        Some("not a picture")
+    );
+    let held = inline("image/svg+xml", &PACKED);
+    assert_eq!(corner(&holding(&held)), [0, 0, 0, 0]);
 }
 
 #[test]

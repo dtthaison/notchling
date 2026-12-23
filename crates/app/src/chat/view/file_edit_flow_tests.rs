@@ -91,6 +91,16 @@ fn closing_the_panel_or_changing_conversation_sweeps_pictures(cx: &mut TestAppCo
     settle(view);
     assert_eq!(view.update(|_, cx| held(cx)), 0);
 
+    let f = files("replaces-a-picture");
+    view.update(|_, cx| hold(cx, 3));
+    view.update(|window, cx| {
+        chat.update(cx, |v, cx| {
+            v.show_page(Opens::File(f.a.clone()), "", window, cx);
+        })
+    });
+    settle(view);
+    assert_eq!(view.update(|_, cx| held(cx)), 0, "another file took over");
+
     view.update(|_, cx| hold(cx, 2));
     view.update(|_, cx| {
         chat.update(cx, |v, cx| {

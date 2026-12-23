@@ -51,3 +51,15 @@ fn a_hidden_window_is_not_waited_for_and_one_shown_meanwhile_is() {
     assert_eq!(sweeps.ask(&[1, 3]), vec![3]);
     assert_eq!(sweeps.due(&[1]), Some(7));
 }
+
+#[test]
+fn a_window_that_never_draws_ends_the_sweep_and_the_next_event_tries_again() {
+    let mut sweeps = Sweeper::default();
+    sweeps.changed();
+    assert!(sweeps.start(7, true));
+    sweeps.ask(&[1]);
+    let tries = (1..100).find(|_| sweeps.gave_up());
+    assert_eq!(tries, Some(10));
+    assert_eq!(sweeps.due(&[1]), None, "nothing is dropped");
+    assert!(sweeps.start(8, true));
+}

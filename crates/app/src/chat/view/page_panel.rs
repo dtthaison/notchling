@@ -390,6 +390,7 @@ impl ChatView {
             .filter(|f| f.loading)
             .map(|f| f.path.clone());
         self.page.shown = Some(page);
+        crate::mac::images::released(cx);
         if let Some(path) = loads {
             self.load_file(path, cx);
         }

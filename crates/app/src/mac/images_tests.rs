@@ -142,6 +142,23 @@ fn a_visible_window_has_to_draw_before_the_sweep(cx: &mut TestAppContext) {
     assert_eq!(cx.update(held), 0);
 }
 
+#[gpui::test]
+fn a_visible_window_that_never_draws_does_not_stop_later_sweeps(cx: &mut TestAppContext) {
+    let _installed = cx.update(install_visible);
+    let window = cx.add_window(|_, _| Blank);
+    cx.run_until_parked();
+    cx.update(|cx| finish(cx, 1));
+    wait(cx, 12);
+    assert_eq!(cx.update(held), 1, "it gave up and dropped nothing");
+    assert!(cx.update(|cx| cache().read(cx).sweeper.gave_up()));
+    window
+        .update(cx, |_, window, _| window.remove_window())
+        .expect("open");
+    cx.run_until_parked();
+    wait(cx, 1);
+    assert_eq!(cx.update(held), 0);
+}
+
 struct Shows {
     path: PathBuf,
     renders: Arc<AtomicUsize>,
