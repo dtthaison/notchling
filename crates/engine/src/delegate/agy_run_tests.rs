@@ -955,3 +955,28 @@ fn a_run_on_another_login_whose_process_cannot_be_noted_is_stopped() {
     );
     assert!(rig.agy.spawned().remove(0).killed());
 }
+
+#[test]
+fn a_job_the_network_cut_off_goes_on_in_the_same_session() {
+    let cut: OnPrompt = Arc::new(|h, m| {
+        chunk(h, "Half of it.");
+        h.push(
+            &json!({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32603,
+            "message": "dial tcp: lookup example.test: no such host"}}),
+        );
+    });
+    let rig = rig_with(agent(first_turn_only(cut)));
+    let mut options = rig.options(Tool::Agy, "read it all");
+    options.timeout = Duration::from_secs(600);
+    let mut err = Vec::new();
+    let outcome = crate::delegate::agy_target::run_through(&options, &rig.deps, &mut err);
+    let said = String::from_utf8(err).unwrap();
+    assert_eq!(outcome.error, None, "{said}");
+    assert!(said.contains("connection dropped"), "{said}");
+    let again = &rig.agy.spawned()[1];
+    assert_eq!(
+        again.requests("session/load")[0]["params"]["sessionId"],
+        "sess-1"
+    );
+    assert_eq!(again.requests("session/new").len(), 0);
+}

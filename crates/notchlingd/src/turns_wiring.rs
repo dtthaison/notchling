@@ -1,0 +1,97 @@
+use crate::acting_ops::{ActingOps, Room};
+use crate::agent_runner::AgentHosts;
+use crate::agy_ops::AgyOps;
+use crate::codex_ops::CodexOps;
+use crate::layout::Layout;
+use crate::log_bus::wall_ms;
+use crate::network_turns::{Follow, NetworkSources, NetworkTurns};
+use crate::outbox_ops::{OutboxOps, SendArgs};
+use crate::restart_turns::{self, RestartTurns, Tell, TurnSources};
+use std::sync::Arc;
+
+fn turn_sources(
+    layout: &Layout,
+    codex: &Arc<CodexOps>,
+    agy: &Arc<AgyOps>,
+    hosts: &Arc<AgentHosts>,
+    outbox: &Arc<OutboxOps>,
+    acting: &Arc<ActingOps>,
+    room: &Arc<dyn Room>,
+) -> TurnSources {
+    let (codex, agy, all) = (codex.clone(), agy.clone(), hosts.clone());
+    let (hosted, open_hosts, outbox) = (hosts.clone(), hosts.clone(), outbox.clone());
+    let (busy_codex, busy_agy, busy_hosts) = (codex.clone(), agy.clone(), hosts.clone());
+    let (acting, room) = (acting.clone(), room.clone());
+    TurnSources {
+        enabled: restart_turns::setting(layout),
+        can_act: Box::new(move || acting.is_on() && room.can_answer()),
+        ended_with_us: Box::new(move || hosted.working()),
+        working: Box::new(move || {
+            let mut turns = all.working();
+            turns.extend(agy.working());
+            turns.extend(codex.working());
+            turns
+        }),
+        busy: Box::new(move |row| {
+            busy_hosts.busy_turn(row) || busy_agy.busy_turn(row) || busy_codex.busy_turn(row)
+        }),
+        send: Box::new(move |session, text| {
+            let open = open_hosts.is_open(session);
+            let options = match restart_turns::tell(outbox.ahead(session), session, open) {
+                Tell::Now => None,
+                Tell::PastTheQueue => Some(serde_json::json!({"delivery": "steer"})),
+                Tell::NotNeeded => return Ok(()),
+                Tell::Later => return Err("A message before it waits for the user.".into()),
+            };
+            let message = SendArgs {
+                id: session.to_string(),
+                text: text.to_string(),
+                clear_box: false,
+                options,
+                via: notchling_engine::outbox::Via::Agent,
+            };
+            outbox.send(&message).map(|_| ()).map_err(|e| e.message)
+        }),
+    }
+}
+
+fn after_network(
+    layout: &Layout,
+    codex: &Arc<CodexOps>,
+    agy: &Arc<AgyOps>,
+    turns: TurnSources,
+) -> Arc<NetworkTurns> {
+    let (codex, agy) = (codex.clone(), agy.clone());
+    let enabled = crate::wake_loop::network_enabled(layout.data_dir.join("settings.json"));
+    Arc::new(NetworkTurns::new(NetworkSources {
+        connected: Box::new(crate::wake_loop::has_route),
+        mark: Box::new(move |row| codex.mark(row).or_else(|| agy.mark(row))),
+        turns: TurnSources {
+            enabled: Box::new(enabled),
+            ..turns
+        },
+    }))
+}
+
+pub fn build(
+    layout: &Layout,
+    codex: &Arc<CodexOps>,
+    agy: &Arc<AgyOps>,
+    hosts: &Arc<AgentHosts>,
+    outbox: &Arc<OutboxOps>,
+    acting: &Arc<ActingOps>,
+    room: &Arc<dyn Room>,
+) -> (Arc<RestartTurns>, Arc<NetworkTurns>) {
+    let sources = || turn_sources(layout, codex, agy, hosts, outbox, acting, room);
+    let after_restart = Arc::new(RestartTurns::open(&layout.data_dir, sources()));
+    let after_network = after_network(layout, codex, agy, sources());
+    let heard = Arc::downgrade(&after_network);
+    let follow: Follow = Arc::new(move |row, turn| {
+        if let Some(heard) = heard.upgrade() {
+            heard.heard(row, turn, wall_ms());
+        }
+    });
+    codex.follow_turns(follow.clone());
+    agy.follow_turns(follow);
+    (after_restart, after_network)
+}

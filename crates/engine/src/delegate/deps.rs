@@ -70,6 +70,7 @@ pub struct Deps {
     pub path: String,
     pub network: bool,
     pub continue_after_network: bool,
+    pub network_waits: &'static [Duration],
     pub heard: Option<Arc<dyn Fn() + Send + Sync>>,
     pub catalog_file: Option<PathBuf>,
 

@@ -9,6 +9,7 @@ use crate::catalog_ops::CatalogService;
 use crate::identity::Launches;
 use crate::launch_spawn::AcpLaunches;
 use crate::layout::Layout;
+use crate::network_turns::{Follow, Turn};
 use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::outbox_runners::Delivery;
 use crate::pages_ops::Titles;
@@ -250,6 +251,7 @@ impl AgyOps {
             SEND => self.send(args),
             CANCEL => {
                 let session = self.session_arg(args)?;
+                self.shared.told(&session, Turn::Ended);
                 if self.sidecar_chosen() {
                     if let Some(refused) = channel::refusal(self.channel(), Ability::SoftStop) {
                         return Err(bad(refused).with_data(json!({"why": CHANNEL_WHY})));
@@ -315,6 +317,15 @@ impl AgyOps {
 
     pub fn reap(&self) {
         self.runner.reap();
+    }
+
+    pub fn mark(&self, row: &str) -> Option<u64> {
+        let session = row.strip_prefix("agy:")?;
+        summaries::steps(&self.setup.root, &self.setup.copy_dir, COPY_REUSE, session)
+    }
+
+    pub fn follow_turns(&self, follow: Follow) {
+        let _ = self.shared.follow.set(follow);
     }
 
     pub fn working(&self) -> Vec<String> {
@@ -502,6 +513,7 @@ impl AgyOps {
         if let Some(holder) = self.elsewhere.check(&session) {
             return Err(failed(holder.note()));
         }
+        self.shared.told(&session, Turn::Ended);
         self.folder_for(&session)?;
         let stopped = self.runner.is_open(&session);
         self.runner.close(&session);
@@ -531,6 +543,7 @@ impl AgyOps {
                 agy::session_actions::remove_command(binary, &self.setup.home, &session)
             })
             .ok_or_else(|| failed(agy::runner::NO_BINARY))?;
+        self.shared.told(&session, Turn::Ended);
         self.runner.close(&session);
         let done = launcher
             .run(&command, Duration::from_secs(3))

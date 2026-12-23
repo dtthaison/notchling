@@ -87,3 +87,25 @@ fn a_line_over_the_cap_is_not_parsed() {
     );
     assert_eq!(parse_line(&long), Event::Other);
 }
+
+#[test]
+fn a_lost_connection_is_told_from_a_limit_and_from_other_failures() {
+    for lost in [
+        "stream disconnected before completion: error sending request for url",
+        "Connection failed: error sending request",
+        "stream disconnected before completion: stream closed before response.completed",
+        "stream disconnected before completion: IO error: Broken pipe (os error 32)",
+        "Error while reading the server response: connection closed",
+    ] {
+        assert!(lost_network(lost), "{lost}");
+    }
+    for other in [
+        "stream disconnected before completion: Rate limit reached for the model",
+        "stream disconnected before completion: Incomplete response returned, reason: content_filter",
+        "You've hit your usage limit.",
+        "exceeded retry limit, last status: 401 Unauthorized",
+        "couldn't start the next message: Codex isn't installed",
+    ] {
+        assert!(!lost_network(other), "{other}");
+    }
+}

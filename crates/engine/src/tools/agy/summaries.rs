@@ -67,6 +67,15 @@ pub fn children_cached(
     with_copy(root, copy_dir, reuse, |copy| children(copy, parent)).unwrap_or_default()
 }
 
+pub fn steps(root: &Path, copy_dir: &Path, reuse: Duration, id: &str) -> Option<u64> {
+    let query = "SELECT step_count FROM conversation_summaries WHERE conversation_id = ?1";
+    with_copy(root, copy_dir, reuse, |copy| {
+        let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE).ok()?;
+        let steps = db.query_row(query, [id], |row| row.get::<_, i64>(0)).ok()?;
+        u64::try_from(steps).ok()
+    })?
+}
+
 pub fn copy_file(copy_dir: &Path) -> PathBuf {
     copy_dir.join(COPY_NAME)
 }

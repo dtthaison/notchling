@@ -2,10 +2,10 @@ use super::*;
 use crate::delegate::deps::ClaudeTarget;
 use crate::delegate::options::Tool;
 use crate::delegate::test_support::{rig, Rig};
-use crate::delegate::watchdog::{watched, RealClock, Watchdog};
 use crate::tools::acp::fake::FakeSpawner as AcpFake;
 use crate::tools::codex::fake::FakeRun;
 use std::sync::Mutex;
+use std::time::Duration;
 
 const INIT: &str =
     r#"{"type":"system","subtype":"init","session_id":"s-1","model":"claude-opus-9"}"#;
@@ -30,11 +30,15 @@ fn claude_rig() -> (Rig, Arc<Mutex<Vec<Option<String>>>>) {
     (rig, reports)
 }
 
-fn go(rig: &Rig, waits: &[Duration]) -> (Outcome, String) {
+const FOR_EVER: [Duration; 1] = [Duration::from_secs(1_000_000)];
+
+fn go(rig: &Rig, waits: &'static [Duration]) -> (Outcome, String) {
+    let mut deps = rig.deps.clone();
+    deps.network_waits = waits;
     let mut err = Vec::new();
     let mut options = rig.options(Tool::Claude, "review this");
     options.timeout = Duration::from_secs(600);
-    let outcome = run(&options, &rig.deps, waits, &mut err);
+    let outcome = run(&options, &deps, &mut err);
     (outcome, String::from_utf8(err).unwrap())
 }
 
@@ -82,27 +86,8 @@ fn a_limit_a_stop_and_a_short_deadline_do_not_wait() {
 
     let (rig, _) = claude_rig();
     rig.claude.push(FakeRun::ok(&[INIT, LOST_LINE]));
-    go(&rig, &[Duration::from_secs(1_000_000)]);
+    go(&rig, &FOR_EVER);
     assert_eq!(rig.claude.specs().len(), 1);
-
-    rig.deps.stop.store(true, Ordering::SeqCst);
-    let began = Instant::now();
-    assert!(!wait(Duration::from_secs(30), &rig.deps));
-    assert!(began.elapsed() < Duration::from_secs(5));
-}
-
-#[test]
-fn the_stall_watchdog_hears_a_job_that_waits_for_the_network() {
-    let (rig, _) = claude_rig();
-    let dog = Arc::new(Watchdog::new(
-        Duration::from_millis(400),
-        Arc::new(RealClock::new()),
-    ));
-    let (scoped, guard) = watched(&rig.deps, &dog, Duration::from_millis(20));
-    dog.heard();
-    assert!(wait(Duration::from_millis(1500), &scoped));
-    assert_eq!(dog.stalled(), None);
-    drop(guard);
 }
 
 #[test]
@@ -135,11 +120,4 @@ fn only_errors_that_waiting_can_mend_are_waited_for() {
         outcome.error = Some(error.into());
         assert_eq!(lost(&outcome), waits, "{error}");
     }
-}
-
-#[test]
-fn a_cost_that_already_holds_the_earlier_run_is_not_added_twice() {
-    assert_eq!(whole_cost(Some(0.5), Some(0.75)), Some(0.75));
-    assert_eq!(whole_cost(Some(0.5), Some(0.25)), Some(0.75));
-    assert_eq!(whole_cost(Some(0.5), None), Some(0.5));
 }
