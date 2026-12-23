@@ -1,4 +1,6 @@
 use crate::checks_ops::ChecksOps;
+use crate::delegate_checks::delegate_checks_tests::{git_ok, project, temp as scratch};
+use crate::delegate_checks::full_args;
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
@@ -567,4 +569,60 @@ fn a_check_step_sees_the_review_scope_only_in_a_safe_form() {
     assert_eq!(review_env(&odd, REVIEW_SINCE_ENV), None);
     assert_eq!(review_env(&odd, REVIEW_NOT_BY_ENV), None);
     assert_eq!(review_env(&json!({}), REVIEW_SINCE_ENV), None);
+}
+
+#[test]
+fn a_worktree_of_the_main_project_runs_in_place() {
+    let dir = scratch("worktree");
+    let main = dir.join("main");
+    std::fs::create_dir_all(&main).unwrap();
+    if !git_ok(&main, &["init", "-q"]) {
+        return;
+    }
+    project(&main.join("app"));
+    assert!(git_ok(&main, &["add", "."]));
+    assert!(git_ok(&main, &["commit", "-q", "-m", "one"]));
+    let tree = dir.join("tree");
+    assert!(git_ok(
+        &main,
+        &["worktree", "add", "-q", &tree.display().to_string()]
+    ));
+    let inside = tree.join("app");
+    let args = full_args(&inside);
+    let ran = crate::checks_sets::worktree_of(&args, &main.join("app")).unwrap();
+    assert_eq!(ran, inside);
+    let elsewhere = json!({"in": dir.join("other").display().to_string()});
+    assert!(crate::checks_sets::worktree_of(&elsewhere, &main.join("app")).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_sibling_worktree_runs_the_checks_of_a_linked_worktree_project() {
+    let dir = scratch("sibling");
+    let main = dir.join("main");
+    std::fs::create_dir_all(&main).unwrap();
+    if !git_ok(&main, &["init", "-q"]) {
+        return;
+    }
+    project(&main.join("app"));
+    assert!(git_ok(&main, &["add", "."]));
+    assert!(git_ok(&main, &["commit", "-q", "-m", "one"]));
+    let linked = dir.join("linked");
+    let eval = dir.join("eval");
+    for tree in [&linked, &eval] {
+        assert!(git_ok(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                &tree.display().to_string()
+            ]
+        ));
+    }
+    let args = json!({"in": eval.join("app").display().to_string()});
+    let ran = crate::checks_sets::worktree_of(&args, &linked.join("app")).unwrap();
+    assert_eq!(ran, eval.join("app"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

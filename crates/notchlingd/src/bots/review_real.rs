@@ -256,7 +256,7 @@ impl Drop for RunDir {
 #[cfg(unix)]
 fn owned(meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    meta.uid() == crate::current_uid()
+    meta.uid() == crate::layout::current_uid()
 }
 
 #[cfg(not(unix))]
@@ -310,7 +310,7 @@ fn ensure_base(base: &Path) -> Option<()> {
         Err(_) => return None,
     }
     let meta = std::fs::symlink_metadata(base).ok()?;
-    if !meta.is_dir() || meta.uid() != crate::current_uid() {
+    if !meta.is_dir() || meta.uid() != crate::layout::current_uid() {
         return None;
     }
     if meta.permissions().mode() & 0o077 != 0 {

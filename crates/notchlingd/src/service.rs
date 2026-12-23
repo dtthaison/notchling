@@ -1,6 +1,6 @@
 use crate::cli::ServiceAction;
+use crate::layout::{current_uid, LOG_NAME};
 use crate::layout_for;
-use crate::LOG_NAME;
 use notchling_platform::paths::{home_in, process_env, Env, Os};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -210,17 +210,6 @@ pub fn uninstall(os: Os, dir: &Path) -> io::Result<Option<PathBuf>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
-}
-
-#[cfg(unix)]
-pub(crate) fn current_uid() -> u32 {
-    // SAFETY: getuid takes nothing and can't fail.
-    unsafe { libc::getuid() }
-}
-
-#[cfg(not(unix))]
-pub(crate) fn current_uid() -> u32 {
-    0
 }
 
 pub(crate) fn run_service(action: ServiceAction, dir: Option<&Path>) -> i32 {

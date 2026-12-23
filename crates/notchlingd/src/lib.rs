@@ -175,7 +175,6 @@ mod search_modules;
 pub use search_modules::*;
 pub mod semantic_cli;
 pub mod service;
-pub(crate) use service::current_uid;
 #[path = "session/modules.rs"]
 mod session_modules;
 pub use session_modules::*;
@@ -280,9 +279,9 @@ mod watch_cli_tests;
 #[cfg(test)]
 mod whats_new_cli_tests;
 use cli::Command;
+pub use layout::LOG_NAME;
 use layout::{client_layout, with_env_layout, Layout};
 use std::path::Path;
-pub const LOG_NAME: &str = "notchlingd.log";
 pub fn link_work() {
     notchling_engine::delegate::miss_hook::link(notchling_work::delegate_ledger::mistakes::note);
 }

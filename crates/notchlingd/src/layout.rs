@@ -10,6 +10,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub const LOG_NAME: &str = "notchlingd.log";
+
 pub const DATA_ROOT_ENV: &str = "NOTCHLING_DATA_ROOT";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,7 +178,7 @@ impl Layout {
     }
 
     pub fn log_path(&self) -> PathBuf {
-        self.state_dir().join(crate::LOG_NAME)
+        self.state_dir().join(LOG_NAME)
     }
 
     pub fn vault_index(&self) -> VaultIndex {
@@ -198,6 +200,17 @@ pub fn client_layout(socket: Option<&Path>, json: bool) -> Result<Layout, i32> {
 
 pub fn with_env_layout(socket: Option<&Path>, run: impl FnOnce(&Layout) -> i32) -> i32 {
     Layout::from_env(socket).map_or(0, |l| run(&l))
+}
+
+#[cfg(unix)]
+pub fn current_uid() -> u32 {
+    // SAFETY: getuid takes nothing and can't fail.
+    unsafe { libc::getuid() }
+}
+
+#[cfg(not(unix))]
+pub fn current_uid() -> u32 {
+    0
 }
 
 #[cfg(test)]

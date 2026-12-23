@@ -33,6 +33,7 @@ use std::time::Duration;
 pub const LIMITS_STATUS: &str = "limits.status";
 pub const LIMITS_SET_MODE: &str = "limits.set_mode";
 pub const COST_SUMMARY: &str = "cost.summary";
+pub const COST_REPORT: &str = "cost.report";
 pub const TOPIC_LIMITS: &str = "limits";
 pub const EVENT_NOTICE: &str = "limits.notice";
 

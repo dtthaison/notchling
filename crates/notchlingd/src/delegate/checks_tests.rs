@@ -93,7 +93,7 @@ fn no_result_or_no_checks_file_is_no_answer() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn temp(name: &str) -> PathBuf {
+pub fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "nl-delegate-checks-{}-{}",
         name,
@@ -104,7 +104,7 @@ fn temp(name: &str) -> PathBuf {
     plain(dir.canonicalize().unwrap())
 }
 
-fn project(dir: &Path) -> PathBuf {
+pub fn project(dir: &Path) -> PathBuf {
     let checks = dir.join(".notchling");
     std::fs::create_dir_all(&checks).unwrap();
     std::fs::write(checks.join("checks.json"), "{}").unwrap();
@@ -177,7 +177,7 @@ fn a_verbatim_drive_path_is_made_plain_for_git_and_approvals() {
     assert_eq!(plain(other.clone()), other);
 }
 
-fn git_ok(dir: &Path, args: &[&str]) -> bool {
+pub fn git_ok(dir: &Path, args: &[&str]) -> bool {
     std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -192,7 +192,7 @@ fn git_ok(dir: &Path, args: &[&str]) -> bool {
 }
 
 #[test]
-fn a_worktree_is_approved_as_its_main_project_and_runs_in_place() {
+fn a_worktree_is_approved_as_its_main_project() {
     let dir = temp("worktree");
     let main = dir.join("main");
     std::fs::create_dir_all(&main).unwrap();
@@ -213,41 +213,6 @@ fn a_worktree_is_approved_as_its_main_project_and_runs_in_place() {
     let args = full_args(&inside);
     assert_eq!(args["path"], main.join("app").display().to_string());
     assert_eq!(args["in"], inside.display().to_string());
-    let ran = crate::checks_sets::worktree_of(&args, &main.join("app")).unwrap();
-    assert_eq!(ran, inside);
-    let elsewhere = json!({"in": dir.join("other").display().to_string()});
-    assert!(crate::checks_sets::worktree_of(&elsewhere, &main.join("app")).is_err());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_sibling_worktree_runs_the_checks_of_a_linked_worktree_project() {
-    let dir = temp("sibling");
-    let main = dir.join("main");
-    std::fs::create_dir_all(&main).unwrap();
-    if !git_ok(&main, &["init", "-q"]) {
-        return;
-    }
-    project(&main.join("app"));
-    assert!(git_ok(&main, &["add", "."]));
-    assert!(git_ok(&main, &["commit", "-q", "-m", "one"]));
-    let linked = dir.join("linked");
-    let eval = dir.join("eval");
-    for tree in [&linked, &eval] {
-        assert!(git_ok(
-            &main,
-            &[
-                "worktree",
-                "add",
-                "-q",
-                "--detach",
-                &tree.display().to_string()
-            ]
-        ));
-    }
-    let args = json!({"in": eval.join("app").display().to_string()});
-    let ran = crate::checks_sets::worktree_of(&args, &linked.join("app")).unwrap();
-    assert_eq!(ran, eval.join("app"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
