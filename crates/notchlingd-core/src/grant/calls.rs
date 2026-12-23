@@ -1,14 +1,14 @@
 use crate::acting_ops::now_ms;
-use crate::cluster_node::{ClusterLog, ClusterNode, LocalCalls, LOCAL_WAIT};
+use crate::cluster_node::{api_error, ClusterLog, ClusterNode, LocalCalls, LOCAL_WAIT};
 use crate::grant_broker::{
     Audit, GrantBroker, Link, Notices, Release, Vault, View, GRANT_ATTACH, GRANT_REQUEST,
     GRANT_REVOKE_JOB, LOG_DOWN,
 };
-use crate::grant_use::{Asker, UseAudit};
+use crate::grant_use::{Asker, UseAudit, UNREACHABLE};
 use crate::inbox_ops::InboxOps;
 use crate::vault_ops::{Looked, ReleaseFor, Released, Still, VaultOps};
-use notchling_cluster::core::ATTACH_CALL_MS;
-use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::core::{ATTACH_CALL_MS, PEER_NOT_VAULT, PEER_STALE_TERM};
+use notchling_cluster::wire::{Origin, OriginTier, WireError};
 use notchling_cluster::{ClusterState, Job, LocalCmd, NodeId};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_events::kinds::security::ClusterStep;
@@ -87,7 +87,7 @@ impl Asker for NodeAsker {
             node: this.me().clone(),
             tier: OriginTier::Agent,
         };
-        this.local_within(
+        this.local_wire(
             LocalCmd::Forward {
                 node: vault.clone(),
                 op: GRANT_REQUEST.to_string(),
@@ -96,8 +96,33 @@ impl Asker for NodeAsker {
             },
             LOCAL_WAIT + Duration::from_millis(ATTACH_CALL_MS),
         )
+        .map_err(asked_error)
     }
 }
+
+const NOT_REACHED: [&str; 6] = [
+    "offline",
+    "no_cluster",
+    "not_sent",
+    "timeout",
+    "stale_term",
+    PEER_STALE_TERM,
+];
+
+fn asked_error(e: WireError) -> ApiError {
+    let not_reached =
+        NOT_REACHED.contains(&e.code.as_str()) || e.reason.as_deref() == Some(PEER_NOT_VAULT);
+    let error = api_error(e);
+    if not_reached {
+        error.with_reason(UNREACHABLE)
+    } else {
+        error
+    }
+}
+
+#[cfg(test)]
+#[path = "asked_tests.rs"]
+mod asked_tests;
 
 pub struct ClusterUseAudit {
     log: ClusterLog,

@@ -51,6 +51,8 @@ pub fn release_for(org: &str) -> ReleaseFor {
         job: "github-app".into(),
         command: format!("github app installations --org {org}"),
         folder: String::new(),
+        live: false,
+        quiet: false,
     }
 }
 

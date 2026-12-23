@@ -17,7 +17,7 @@ pub const REQUEST_USAGE: &str = "Usage: notchling secret-request <name> [--kind 
 
 pub fn usage() -> String {
     format!(
-        "Usage: notchling secret <name>[,<name>…] -- <command> [args…]   (one argument runs through sh -c)\n       notchling secrets [url | host | words]\n       {}",
+        "Usage: notchling secret <name>[,<name>…] -- <command> [args…]   (one argument runs through sh -c)\n       notchling secret --live <name>[,<name>…] -- <command> [args…]   (passes your input in and shows output as it comes)\n       notchling secrets [url | host | words]\n       {}",
         REQUEST_USAGE.trim_start_matches("Usage: ")
     )
 }
@@ -27,16 +27,19 @@ pub struct UseArgs {
     pub names: Vec<String>,
     pub command: Vec<String>,
     pub socket: Option<PathBuf>,
+    pub live: bool,
 }
 
 pub fn parse_use(args: &[String]) -> Result<UseArgs, String> {
     let mut first: Option<String> = None;
     let mut socket = None;
+    let mut live = false;
     let mut rest = args.iter();
     loop {
         match rest.next().map(String::as_str) {
             Some("--") => break,
             Some("--json") => {}
+            Some("--live") if first.is_none() => live = true,
             Some("--socket") => socket = rest.next().map(PathBuf::from),
             Some(word) if !word.starts_with("--") && first.is_none() => {
                 first = Some(word.to_string());
@@ -60,6 +63,7 @@ pub fn parse_use(args: &[String]) -> Result<UseArgs, String> {
         names,
         command,
         socket,
+        live,
     })
 }
 
@@ -346,6 +350,9 @@ pub fn secret(args: &[String]) -> i32 {
         .collect();
     let args = json!({"names": parsed.names, "command": shown(&parsed.command), "argv": parsed.command,
                       "folder": folder, "env": env});
+    if parsed.live {
+        return secret_live(parsed.socket, args, json);
+    }
     let reply = match ask(
         parsed.socket.as_deref(),
         ops::VAULT_USE,
@@ -362,6 +369,19 @@ pub fn secret(args: &[String]) -> i32 {
         );
     };
     write_ran(&ran, &mut std::io::stdout(), &mut std::io::stderr())
+}
+
+#[cfg(unix)]
+fn secret_live(socket: Option<PathBuf>, args: Value, json: bool) -> i32 {
+    live::open(socket, args, json)
+}
+
+#[cfg(not(unix))]
+fn secret_live(_: Option<PathBuf>, _: Value, json: bool) -> i32 {
+    stopped(
+        Failure::usage("notchling secret --live needs macOS or Linux for now.".to_string()),
+        json,
+    )
 }
 
 pub fn write_ran(ran: &exec::Ran, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
@@ -501,6 +521,10 @@ fn state_of(request: &Value) -> &str {
         .and_then(Value::as_str)
         .unwrap_or("failed")
 }
+
+#[cfg(unix)]
+#[path = "cli_live.rs"]
+mod live;
 
 #[cfg(test)]
 #[path = "cli_tests.rs"]

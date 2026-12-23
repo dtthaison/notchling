@@ -3,20 +3,7 @@ use std::path::{Path, PathBuf};
 use notchling_engine::transcript::message::{image_spans, split_pictures};
 use notchling_kit::text_edit::TextEdit;
 
-pub use notchling_engine::transcript::message::is_image;
-
-pub fn quoted(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    let plain = !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_alphanumeric() || "/._-+:@%,=~".contains(c));
-    if plain {
-        text.into_owned()
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
-    }
-}
+pub use notchling_engine::transcript::message::{is_image, paths_text, quoted, with_attachments};
 
 pub const KEEP_FOR_MS: i64 = 7 * 24 * 3600 * 1000;
 
@@ -73,14 +60,6 @@ fn prune(store: &Path, now_ms: i64) {
     }
 }
 
-pub fn paths_text(paths: &[impl AsRef<Path>]) -> String {
-    paths
-        .iter()
-        .map(|p| quoted(p.as_ref()))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 pub fn image_words(text: &str) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     for (_, path) in image_spans(text) {
@@ -93,16 +72,6 @@ pub fn image_words(text: &str) -> Vec<PathBuf> {
 
 pub fn split_images(text: &str, exists: impl Fn(&Path) -> bool) -> (String, Vec<PathBuf>) {
     split_pictures(text, exists)
-}
-
-pub fn with_attachments(text: &str, files: &[PathBuf]) -> String {
-    let text = text.trim();
-    let paths = paths_text(files);
-    match (text.is_empty(), paths.is_empty()) {
-        (_, true) => text.to_owned(),
-        (true, false) => paths,
-        (false, false) => format!("{text}\n\n{paths}"),
-    }
 }
 
 pub fn file_url(path: &Path) -> String {

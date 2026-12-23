@@ -511,7 +511,7 @@ fn notchling_world(dir: &TempDir, working: bool) -> FakeSources {
 }
 
 #[test]
-fn a_notchling_agent_session_is_listed_view_only_with_its_last_reply() {
+fn a_notchling_agent_session_is_listed_with_its_last_reply() {
     let dir = TempDir::new("bridge-notchling-list");
     let backend = LiveBackend::new(notchling_world(&dir, false), RecordingActing::default());
     let sessions = backend.sessions();
@@ -519,7 +519,7 @@ fn a_notchling_agent_session_is_listed_view_only_with_its_last_reply() {
     let session = &sessions[0];
     assert_eq!(session.id, "notchling:5a1b0001");
     assert_eq!(session.tool, "notchling");
-    assert_eq!(session.control, Control::ViewOnly);
+    assert_eq!(session.control, Control::Job("notchling:5a1b0001".into()));
     assert_eq!(session.state, SessionState::Done);
     assert_eq!(
         session.last_message.as_ref().map(|m| m.text.as_str()),
@@ -615,4 +615,82 @@ fn a_session_whose_folder_is_missing_says_so_on_the_wire_and_the_others_do_not()
         .expect("json")
         .get("folderGone")
         .is_none());
+}
+
+#[test]
+fn a_phone_message_a_picture_and_a_permission_reach_a_notchling_session() {
+    let mut world = agy_world();
+    let permission = world.live.permissions["agy:A1"].clone();
+    let row = ForeignRow {
+        id: "notchling:N1".into(),
+        ..world.rows[0].clone()
+    };
+    world.rows.push(row);
+    world
+        .live
+        .permissions
+        .insert("notchling:N1".into(), permission);
+    let backend = Arc::new(LiveBackend::new(world, RecordingActing::default()));
+    let devices = Arc::new(MemoryDevices::default());
+    let hub = Arc::new(super::hub::Hub::new());
+    let dir = TempDir::new("bridge-agent");
+    let router = Router::new(RouterParts {
+        backend: backend.clone(),
+        devices: devices.clone(),
+        codes: Arc::new(MemoryCodes::default()),
+        limiter: Arc::new(MemoryLimiter::default()),
+        audit: Arc::new(MemoryAudit::default()),
+        hub: Arc::clone(&hub),
+        home: dir.root().to_path_buf(),
+        images_dir: dir.path("phone images"),
+        now_ms: Arc::new(|| NOW_MS),
+    });
+    let (_, token) =
+        super::backend::Devices::register(devices.as_ref(), "phone", "ios").expect("register");
+    let io = Arc::new(RecordingIo::default());
+    let connection = hub.connect("192.168.1.20", false, io.clone());
+    let ask = |request: serde_json::Value| {
+        router.handle(&connection, &request.to_string());
+        io.last_json()
+    };
+    ask(serde_json::json!({"id": 1, "op": "hello", "token": token}));
+
+    let reply = ask(serde_json::json!(
+        {"id": 2, "op": "session.message", "sessionId": "notchling:N1", "text": "go on"}));
+    assert_eq!(error_code(&reply), None, "{reply}");
+    let reply = ask(serde_json::json!(
+        {"id": 3, "op": "session.message", "sessionId": "viewer", "text": "no"}));
+    assert_eq!(error_code(&reply), Some("view_only"), "{reply}");
+
+    let shown = backend
+        .sessions()
+        .into_iter()
+        .find(|s| s.id == "notchling:N1")
+        .and_then(|s| s.pending)
+        .expect("the permission is on the row");
+    assert_eq!(shown.id, "notchling-perm:notchling:N1:7");
+    let reply = ask(serde_json::json!(
+        {"id": 4, "op": "prompt.answer", "requestId": shown.id, "allow": false}));
+    assert_eq!(error_code(&reply), None, "{reply}");
+    assert_eq!(
+        *backend.acting.answered.lock().expect("answered"),
+        [(shown.id.clone(), PromptResponse::Deny)]
+    );
+
+    let begun = ask(serde_json::json!(
+        {"id": 5, "op": "session.image.begin", "sessionId": "notchling:N1", "bytes": 4, "caption": "look"}));
+    let upload = begun["data"]["uploadId"].clone();
+    ask(serde_json::json!(
+        {"id": 6, "op": "session.image.chunk", "uploadId": upload, "seq": 0, "data": "/9j/4A=="}));
+    let reply = ask(serde_json::json!({"id": 7, "op": "session.image.end", "uploadId": upload}));
+    assert_eq!(error_code(&reply), None, "{reply}");
+
+    let sent = backend.acting.sent.lock().expect("sent").clone();
+    assert_eq!(sent[0], ("notchling:N1".to_string(), "go on".to_string()));
+    let (caption, path) = sent[1].1.split_once("\n\n").expect("its own paragraph");
+    assert_eq!(caption, "look");
+    assert!(
+        path.starts_with('\'') && path.ends_with(".jpg'"),
+        "quoted as Chat quotes it: {path}"
+    );
 }

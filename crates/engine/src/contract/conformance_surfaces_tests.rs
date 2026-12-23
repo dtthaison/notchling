@@ -21,20 +21,19 @@ fn a_native_phone_reply_has_a_channel_that_replies_and_reaches_the_phone() {
 }
 
 #[test]
-fn a_tool_without_a_channel_fails_the_check() {
+fn a_notchling_session_takes_phone_replies() {
     let registry = Registry::standard();
-    let result = std::panic::catch_unwind(|| phone_reply(&Registry::standard(), Tool::Notchling));
-    assert!(result.is_err());
+    assert_eq!(phone_reply(&registry, Tool::Notchling), Checked::Passed);
     assert_eq!(
         registry
             .support(Tool::Notchling, Capability::PhoneReply)
             .kind(),
-        Kind::Gap
+        Kind::Native
     );
 }
 
 #[test]
-fn the_bridge_gives_a_codex_or_agy_row_a_job_and_a_notchling_row_none() {
+fn the_bridge_gives_every_tool_row_a_job() {
     let row = |tool: foreign::Tool| ForeignRow {
         id: format!("{}x", tool.id_prefix()),
         name: "x".into(),
@@ -45,18 +44,17 @@ fn the_bridge_gives_a_codex_or_agy_row_a_job_and_a_notchling_row_none() {
         needs_input: false,
         transcript_path: None,
     };
-    for tool in [foreign::Tool::Codex, foreign::Tool::Agy] {
+    for tool in [
+        foreign::Tool::Codex,
+        foreign::Tool::Agy,
+        foreign::Tool::Notchling,
+    ] {
         let r = row(tool);
         assert_eq!(
             foreign::session(&r, false, None).unwrap().control,
             Control::Job(r.id.clone())
         );
     }
-    let r = row(foreign::Tool::Notchling);
-    assert_eq!(
-        foreign::session(&r, false, None).unwrap().control,
-        Control::ViewOnly
-    );
 }
 
 #[test]

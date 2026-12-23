@@ -26,6 +26,7 @@ pub struct ForeignLive {
     pub agy_working: HashSet<String>,
     pub permissions: HashMap<String, AcpPermission>,
     pub conversations: HashMap<String, Conversation>,
+    pub waiting: HashMap<String, Vec<foreign::Waiting>>,
 }
 
 pub trait Sources: Send + Sync {
@@ -255,12 +256,11 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
                 (agent::read(path), row.working)
             }
         };
-        Ok(foreign::messages(
-            &conversation,
-            row_id,
-            row.since_ms,
-            running,
-        ))
+        let mut messages = foreign::messages(&conversation, row_id, row.since_ms, running);
+        if let Some(waiting) = live.waiting.get(row_id) {
+            foreign::append_waiting(&mut messages, row_id, waiting);
+        }
+        Ok(messages)
     }
 
     pub(super) fn find(&self, id: &str) -> Result<Session, BridgeFailure> {

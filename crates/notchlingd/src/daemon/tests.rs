@@ -239,6 +239,32 @@ fn a_list_that_runs_out_of_patience_gets_what_there_is_and_the_read_follows_as_a
 }
 
 #[test]
+fn a_stopping_daemon_ends_the_vault_commands_that_still_run() {
+    use notchling_engine::vault::exec::Groups;
+    use std::os::unix::process::CommandExt;
+    static LISTED: Groups = Groups::new();
+    let mut command = std::process::Command::new("/bin/sh")
+        .args(["-c", "sleep 30"])
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let _kept = LISTED.keep(command.id());
+    let options = DaemonOptions {
+        running: Some(&LISTED),
+        ..DaemonOptions::default()
+    };
+    let mut daemon = Running::start("quit", options, false);
+    assert!(daemon.answers_within(Duration::from_secs(10)));
+    assert!(command.try_wait().unwrap().is_none());
+    daemon.stop();
+    let end = Instant::now() + Duration::from_secs(5);
+    while command.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < end, "the command outlived the daemon");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
 fn a_second_daemon_is_refused_before_it_reads_the_list() {
     let first = Running::start("lock", DaemonOptions::default(), false);
     assert!(first.answers_within(Duration::from_secs(10)));

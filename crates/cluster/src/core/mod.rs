@@ -47,6 +47,7 @@ pub const DEDUPE_MS: u64 = 300_000;
 pub const MAX_TERM_STEP: u64 = 64;
 pub const REASON_MAX: usize = 200;
 pub const PEER_STALE_TERM: &str = "peer_stale_term";
+pub const PEER_NOT_VAULT: &str = "not_vault";
 pub const VERSIONS_GAP_MS: u64 = 10_000;
 pub const ATTACH_CALL_MS: u64 = 8 * 60_000;
 pub const GRANT_ATTACH: &str = "grant.attach";
