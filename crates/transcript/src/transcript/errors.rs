@@ -4,6 +4,13 @@ use super::util::{date_field, json_sorted, parse_object, str_of};
 use serde_json::Value;
 use std::collections::HashSet;
 
+pub const NETWORK_KINDS: [&str; 3] = [
+    "connection_failed",
+    "request_timeout",
+    "stream_idle_timeout",
+];
+pub const SLEPT_KIND: &str = "computer_slept";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitHit {
     pub id: String,
@@ -57,7 +64,8 @@ pub fn network_cut_in_file(path: &str) -> Option<(String, Option<i64>)> {
     let lines = read_lines(path, 200_000).ok()?;
     let last = lines.iter().rev().find_map(|l| user_or_assistant(l))?;
     let errored = last.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true);
-    if !errored || str_of(&last, "apiError") != Some("connection_failed") {
+    let network = str_of(&last, "apiError").is_some_and(|kind| NETWORK_KINDS.contains(&kind));
+    if !errored || !network {
         return None;
     }
     let at = date_field(&last).map(|at| (at * 1000.0) as i64);
@@ -72,6 +80,7 @@ pub fn sleep_cut_in_file(path: &str) -> Option<String> {
         };
         let errored = obj.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true);
         let cut = str_of(&obj, "streamCutCause") == Some("stream_suspended")
+            || str_of(&obj, "apiError") == Some(SLEPT_KIND)
             || line.contains("went to sleep mid-response");
         if !(errored && cut) {
             return None;

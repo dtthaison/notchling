@@ -116,11 +116,15 @@ fn the_default_check_reads_the_transcripts_last_message() {
     let tmp = TempDir::new("wake-cut");
     let cut = r#"{"type":"assistant","uuid":"u-cut","isApiErrorMessage":true,"streamCutCause":"stream_suspended","message":{"content":[{"type":"text","text":"API Error: Your computer went to sleep mid-response"}]}}"#;
     let fine = r#"{"type":"assistant","uuid":"u-ok","message":{"content":[{"type":"text","text":"done"}]}}"#;
+    let early = r#"{"type":"assistant","uuid":"u-early","isApiErrorMessage":true,"apiError":"computer_slept","message":{"content":[{"type":"text","text":"API Error: Your computer went to sleep before a response was produced. Try again."}]}}"#;
     let cut_file = tmp.write("cut.jsonl", &format!("{fine}\n{cut}\n"));
+    let early_file = tmp.write("early.jsonl", &format!("{fine}\n{early}\n"));
     let ok_file = tmp.write("ok.jsonl", &format!("{cut}\n{fine}\n"));
     let mut a = job("a", AgentGroup::Completed);
     a.transcript_path = Some(cut_file.to_string_lossy().into_owned());
     assert_eq!(sleep_cut(&a).as_deref(), Some("u-cut"));
+    a.transcript_path = Some(early_file.to_string_lossy().into_owned());
+    assert_eq!(sleep_cut(&a).as_deref(), Some("u-early"));
     a.transcript_path = Some(ok_file.to_string_lossy().into_owned());
     assert_eq!(sleep_cut(&a), None, "something happened after the cut-off");
     a.transcript_path = None;

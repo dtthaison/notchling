@@ -143,11 +143,13 @@ fn working_sessions_terminals_and_old_cuts_are_left_alone() {
 fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
     let tmp = TempDir::new("network-cut");
     let slept = LOST.replace("connection_failed", "computer_slept");
+    let idle = LOST.replace("connection_failed", "stream_idle_timeout");
     let limit = LOST.replace("connection_failed", "rate_limited");
     let now = i64::try_from(UNIX_EPOCH.elapsed().unwrap().as_millis()).unwrap();
     let mut reader = CutReader::default();
     for (name, text, found) in [
         ("lost", format!("{FINE}\n{LOST}\n"), true),
+        ("idle", format!("{FINE}\n{idle}\n"), true),
         ("later", format!("{LOST}\n{FINE}\n"), false),
         ("slept", format!("{FINE}\n{slept}\n"), false),
         ("limit", format!("{FINE}\n{limit}\n"), false),
