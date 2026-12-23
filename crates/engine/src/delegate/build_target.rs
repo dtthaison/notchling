@@ -75,14 +75,21 @@ pub fn dir_in(root: &Path, folder: &Path) -> Option<PathBuf> {
 
 pub fn create(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let tag = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(dir.join(TAG));
-    if let Ok(mut file) = tag {
-        let _ = file.write_all(TAG_TEXT.as_bytes());
+    if std::fs::symlink_metadata(dir)?.is_dir() {
+        tag(&dir.join(TAG));
     }
     Ok(())
+}
+
+fn tag(path: &Path) {
+    let made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path);
+    let cut_short = made.is_ok_and(|mut file| file.write_all(TAG_TEXT.as_bytes()).is_err());
+    if cut_short {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 pub fn dir_for(folder: &str) -> Option<String> {

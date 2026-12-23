@@ -158,6 +158,17 @@ fn a_build_folder_is_tagged_as_cargo_tags_its_own() {
 
 #[cfg(unix)]
 #[test]
+fn a_link_in_place_of_the_build_folder_gets_no_tag() {
+    let base = scratch("build-target-link");
+    let (elsewhere, link) = (base.join("elsewhere"), base.join("own"));
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+    create(&link).unwrap();
+    assert!(!elsewhere.join(TAG).exists());
+}
+
+#[cfg(unix)]
+#[test]
 fn the_shared_root_is_under_tmp_so_sandboxed_tools_can_write_it() {
     assert_eq!(shared_root(), PathBuf::from("/tmp/nl-target-delegate"));
 }
