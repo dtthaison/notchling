@@ -103,6 +103,18 @@ fn a_relay_that_ended_is_known_though_a_child_holds_its_pipes() {
 }
 
 #[test]
+fn a_relay_that_can_answer_no_more_is_started_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = format!("echo x >> starts; {READY}; read line; exec >&-; {HANG}");
+    let stream = stand_in(dir.path(), &script, CAP);
+    let started = Instant::now();
+    assert_eq!(refusal(&stream), closed_message());
+    assert_eq!(refusal(&stream), closed_message());
+    assert_eq!(starts(dir.path()), 2);
+    assert!(started.elapsed() < Duration::from_secs(15));
+}
+
+#[test]
 fn a_request_can_be_cancelled_while_the_relay_reads_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let script = format!("{READY}; {HANG}");

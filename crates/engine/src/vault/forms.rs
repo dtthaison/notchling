@@ -2,6 +2,16 @@ use super::redact::{wipe_string, MIN_HIDDEN};
 use std::collections::BTreeMap;
 
 const HTML_UNSAFE: [char; 5] = ['<', '>', '&', '\u{2028}', '\u{2029}'];
+const GSON_ONLY: [(char, &str); 2] = [('=', "\\u003d"), ('\'', "\\u0027")];
+const DOTNET: [(char, &str); 7] = [
+    ('<', "\\u003C"),
+    ('>', "\\u003E"),
+    ('&', "\\u0026"),
+    ('\'', "\\u0027"),
+    ('+', "\\u002B"),
+    ('`', "\\u0060"),
+    ('\u{7f}', "\\u007F"),
+];
 
 fn json_inner(text: &str) -> String {
     let quoted = serde_json::to_string(text).unwrap_or_default();
@@ -58,6 +68,21 @@ fn html_escaped(json: &str) -> String {
         .replace('\u{2029}', "\\u2029")
 }
 
+fn replaced(json: String, escapes: &[(char, &str)]) -> String {
+    escapes
+        .iter()
+        .fold(json, |json, (ch, escaped)| json.replace(*ch, escaped))
+}
+
+fn gson_escaped(json: &str) -> String {
+    replaced(html_escaped(json), &GSON_ONLY)
+}
+
+fn dotnet_escaped(json: &str) -> String {
+    let quotes = ascii_escaped(json, true).replace("\\\"", "\\u0022");
+    replaced(quotes, &DOTNET)
+}
+
 fn forms_of(text: &str, into: &mut Vec<String>) {
     into.push(text.to_string());
     let mut bases = vec![json_inner(text)];
@@ -73,6 +98,8 @@ fn forms_of(text: &str, into: &mut Vec<String>) {
         if text.contains(HTML_UNSAFE) {
             levels.push(html_escaped(&base));
         }
+        levels.push(gson_escaped(&base));
+        levels.push(dotnet_escaped(&base));
         levels.push(base);
     }
     let slashed: Vec<String> = levels

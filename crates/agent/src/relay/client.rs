@@ -190,15 +190,24 @@ fn watch(
     errors: &Mutex<Vec<u8>>,
     shared: &Mutex<Shared>,
 ) {
-    let mut heard = true;
+    let mut over: Option<Instant> = None;
     while matches!(lock(child).try_wait(), Ok(None)) {
-        if heard {
-            heard = rest.recv_timeout(REST_TICK) != Err(RecvTimeoutError::Disconnected);
-        } else {
-            std::thread::sleep(TICK);
+        match over {
+            None if rest.recv_timeout(REST_TICK) == Err(RecvTimeoutError::Timeout) => {}
+            None => over = Some(Instant::now() + REST_WAIT),
+            Some(end) => {
+                if Instant::now() >= end {
+                    let _ = lock(child).kill();
+                }
+                std::thread::sleep(TICK);
+            }
         }
     }
-    let _ = rest.recv_timeout(REST_WAIT);
+    let end = Instant::now() + REST_WAIT;
+    while rest
+        .recv_timeout(end.saturating_duration_since(Instant::now()))
+        .is_ok()
+    {}
     let said = String::from_utf8_lossy(&lock(errors)).trim().to_string();
     let mut shared = lock(shared);
     if shared.ended.is_none() {
@@ -242,7 +251,7 @@ fn attach(mut child: Child) -> Result<Link, String> {
     let (heard, killed) = (link.shared.clone(), link.child.clone());
     spawned("relay-answers", move || {
         hear(output, &heard, &killed);
-        drop(ended);
+        let _ = ended.send(());
     })?;
     let (shared, watched) = (link.shared.clone(), link.child.clone());
     spawned("relay-watch", move || watch(&watched, rest, &text, &shared))?;
