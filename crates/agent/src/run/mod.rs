@@ -622,6 +622,10 @@ impl<'a> Session<'a> {
                 break;
             }
         }
+        let kept = outage.take_kept();
+        if !kept.is_empty() {
+            out.text = kept;
+        }
         self.log(Line::TurnEnd {
             turn,
             reason: out.stop.name().into(),

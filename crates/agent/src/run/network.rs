@@ -150,7 +150,10 @@ impl<'a> Session<'a> {
     }
 
     pub(super) fn cut_short(&self, completion: &Completion) -> bool {
-        completion.finish == CUT && (completion.marks_end || self.marks_end)
+        let nothing = completion.text.is_empty()
+            && completion.reasoning.is_empty()
+            && completion.tool_calls.is_empty();
+        completion.finish == CUT && (nothing || completion.marks_end || self.marks_end)
     }
 
     pub(super) fn whole_answer(

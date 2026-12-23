@@ -14,7 +14,7 @@ Every line has `v` (1), `t` (the kind) and `ts` (milliseconds since 1970). A rea
 | --- | --- |
 | `meta` | `id`, `cwd`, `endpoint`, `api`, `model`, `mode`, `network`, `sandbox`, `toolCalls`, `profile`, `parent?`, `agent` (version), `instructions?` (the files read into the system prompt). The first line. |
 | `queued` | `id`, `text`, `delivery` (`steer`, `queue`), `source`, `outbox?`. A message that arrived while a turn ran. |
-| `user` | `id`, `text`, `attachments?`, `source` (`terminal`, `notchling`, `phone`, `acp`, `oneshot`), `outbox?`. A message entering the context. |
+| `user` | `id`, `text`, `attachments?`, `source` (`terminal`, `notchling`, `phone`, `acp`, `oneshot`, `network`), `outbox?`. A message entering the context. |
 | `dropped` | `id`, `reason` (`taken_back`, `stopped`) |
 | `turn_start` | `turn`, `model` |
 | `assistant` | `id`, `turn`, `blocks`, `interrupted?` (`thinking` blocks are for display only) |

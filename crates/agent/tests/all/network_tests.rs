@@ -158,6 +158,16 @@ fn a_server_that_never_marks_the_end_is_never_asked_again_and_said_once() {
 }
 
 #[test]
+fn a_stream_that_ends_before_the_first_word_is_asked_again() {
+    let f = fake();
+    f.push(Ok(ScriptedAnswer::new(200, "")));
+    f.push(Ok(text_answer("here")));
+    let (out, notes, text) = no_end_notes(&mut session(&f, false, waits()));
+    assert_eq!((out.stop, notes, text.as_str()), (Stop::Done, 0, "here"));
+    assert_eq!((out.text.as_str(), out.steps), ("here", 1));
+}
+
+#[test]
 fn a_server_that_keeps_closing_early_ends_the_turn() {
     let f = fake();
     for _ in 0..3 {
@@ -196,6 +206,7 @@ fn with_the_wait_off_a_half_answer_ends_the_turn_with_the_reason() {
     f.push(Ok(closed_early("half")));
     let (out, _, text) = no_end_notes(&mut session(&f, false, NetworkWaits::none()));
     assert_eq!((out.stop, text.as_str()), (Stop::Error, "half"));
+    assert_eq!(out.text, "half");
     assert!(out.error.unwrap().starts_with("The answer was cut"));
 }
 
