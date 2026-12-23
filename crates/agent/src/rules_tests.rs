@@ -431,6 +431,7 @@ fn a_deny_rule_written_through_a_link_covers_the_real_file() {
         rules.extend([
             format!(r"Read({}\secret.txt)", short(&link)),
             format!(r"Read({}\*.txt)", link.display()),
+            r"Read(~\work\secret.txt:key)".to_string(),
             r"Read(~\work\*.txt)".to_string(),
         ]);
     }

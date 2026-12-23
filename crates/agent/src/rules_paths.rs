@@ -22,7 +22,7 @@ pub(super) fn plain(path: &str) -> String {
     }
 }
 
-fn without_streams(path: &str) -> String {
+pub(super) fn without_streams(path: &str) -> String {
     let (root, rest) = path.split_at(root_len(path));
     let names: Vec<&str> = rest
         .split('/')
@@ -43,14 +43,14 @@ pub(super) fn windows_file(path: &str) -> String {
     without_streams(&plain(path))
 }
 
-pub(super) fn windows_spec(spec: &str) -> String {
-    let spec = plain(spec);
+pub(super) fn windows_spec(written: &str) -> String {
+    let spec = plain(written);
     let named = spec.trim_start_matches('/');
     if drive(named).is_some() {
         return plain(named);
     }
     let mut parts = named.splitn(2, '/');
-    match (spec.starts_with("//"), parts.next().map(str::as_bytes)) {
+    match (written.starts_with("//"), parts.next().map(str::as_bytes)) {
         (true, Some([letter])) if letter.is_ascii_alphabetic() => {
             let letter = char::from(letter.to_ascii_uppercase());
             format!("{letter}:/{}", parts.next().unwrap_or(""))
@@ -84,7 +84,7 @@ fn root_len(path: &str) -> usize {
 }
 
 pub(super) fn windows_glob(base: &str, spec: &str) -> String {
-    let (base, spec) = (plain(base), windows_spec(spec));
+    let (base, spec) = (plain(base), spec.replace('\\', "/"));
     let (base_root, base_rest) = base.split_at(root_len(&base));
     let (own_root, rest) = spec.split_at(root_len(&spec));
     let below_base = own_root.is_empty() && !rest.starts_with('/');

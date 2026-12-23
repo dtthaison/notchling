@@ -10,7 +10,7 @@ use crate::tools::{edit_grant, paths, text_of, ONCE};
 use globset::{GlobBuilder, GlobMatcher};
 use notchling_engine::providers::http_stream::Url;
 use regex::Regex;
-use rule_paths::{comparable, escape, windows_glob, windows_spec};
+use rule_paths::{comparable, escape, windows_glob, windows_spec, without_streams};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
@@ -619,6 +619,11 @@ fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Patter
     let exact = path_glob(&absolute, false)?;
     let mut guard = Vec::new();
     for start in std::iter::once(absolute).chain(real_start(base, tail)) {
+        let start = if cfg!(windows) {
+            without_streams(&start)
+        } else {
+            start
+        };
         let start = start.trim_end_matches('/').to_string();
         let below = (!start.ends_with("/*")).then(|| format!("{start}/**"));
         for pattern in std::iter::once(start).chain(below) {

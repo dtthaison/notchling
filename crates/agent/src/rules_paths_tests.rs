@@ -3,8 +3,12 @@ use super::*;
 
 const WORK: &str = r"\\?\C:\work\app[1]";
 
+fn below(base: &str, written: &str) -> String {
+    windows_glob(base, &windows_spec(written))
+}
+
 fn covers(spec: &str, path: &str) -> bool {
-    let glob = path_glob(&windows_glob(WORK, spec), false).expect("a readable pattern");
+    let glob = path_glob(&below(WORK, spec), false).expect("a readable pattern");
     glob.is_match(windows_file(path))
 }
 
@@ -59,13 +63,14 @@ fn a_rule_with_a_root_of_its_own_forgets_the_folder() {
         ("/secret/**", "C:/secret/**"),
         ("//files/team/**", "//files/team/**"),
         (r"\\files\team\x", "//files/team/x"),
+        (r"\\d\share\**", "//d/share/**"),
     ] {
-        assert_eq!(windows_glob(WORK, spec), text, "{spec}");
+        assert_eq!(below(WORK, spec), text, "{spec}");
     }
-    assert_eq!(windows_glob(r"\\files\team\app", "/x"), "//files/team/x");
-    assert_eq!(windows_glob(r"\\files\team\app", "x"), "//files/team/app/x");
-    assert_eq!(windows_glob(r"C:\Users\ann", ""), "C:/Users/ann");
-    assert_eq!(windows_glob(r"\\?\C:\", "x"), "C:/x");
+    assert_eq!(below(r"\\files\team\app", "/x"), "//files/team/x");
+    assert_eq!(below(r"\\files\team\app", "x"), "//files/team/app/x");
+    assert_eq!(below(r"C:\Users\ann", ""), "C:/Users/ann");
+    assert_eq!(below(r"\\?\C:\", "x"), "C:/x");
     assert_eq!(windows_spec(r"~\.ssh\**"), "~/.ssh/**");
 }
 
@@ -75,6 +80,13 @@ fn a_stream_of_a_file_counts_as_the_file() {
     assert!(covers("a.txt", r"\\?\C:\work\app[1]\a.txt:hidden"));
     assert!(covers("d/**", r"c:\work\app[1]\d:s:$INDEX_ALLOCATION\a"));
     assert!(!covers("a.txt", r"C:\work\app[1]\b.txt:a.txt"));
+    for (named, file) in [
+        ("C:/work/a.txt:key", "C:/work/a.txt"),
+        ("//files/team/d:s/*.txt", "//files/team/d/*.txt"),
+        ("C:/", "C:/"),
+    ] {
+        assert_eq!(without_streams(named), file);
+    }
 }
 
 #[test]
