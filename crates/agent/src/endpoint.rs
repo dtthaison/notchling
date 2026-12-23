@@ -31,6 +31,14 @@ pub fn classify(host: &str) -> HostClass {
     HostClass::Public
 }
 
+pub struct Via(pub std::sync::Arc<dyn notchling_engine::providers::http_stream::HttpStream>);
+
+impl std::fmt::Debug for Via {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Via(..)")
+    }
+}
+
 #[derive(Debug)]
 pub struct Endpoint {
     pub name: String,
@@ -38,6 +46,7 @@ pub struct Endpoint {
     pub key: Option<Secret>,
     pub key_host: Option<String>,
     pub allow_http: bool,
+    pub via: Option<Via>,
 }
 
 impl Endpoint {
@@ -74,6 +83,7 @@ impl Endpoint {
             key: Some(key),
             key_host: None,
             allow_http,
+            via: None,
         };
         endpoint.set_base(url)?;
         endpoint.key_host = Some(Url::parse(&endpoint.base)?.host);
@@ -92,6 +102,7 @@ impl Endpoint {
             key: None,
             key_host: None,
             allow_http: true,
+            via: None,
         };
         endpoint.set_base(url)?;
         endpoint.check_policy()?;
@@ -105,6 +116,7 @@ impl Endpoint {
             key,
             key_host: None,
             allow_http: true,
+            via: None,
         };
         endpoint.set_base(url)?;
         endpoint.key_host = Some(Url::parse(&endpoint.base)?.host);

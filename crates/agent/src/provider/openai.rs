@@ -35,6 +35,7 @@ pub struct OpenAi {
 impl OpenAi {
     pub fn new(endpoint: Endpoint, http: Arc<dyn HttpStream>) -> OpenAi {
         let masker = Masker::of(&endpoint.secrets());
+        let http = endpoint.via.as_ref().map_or(http, |via| via.0.clone());
         OpenAi {
             endpoint,
             http,
@@ -58,8 +59,16 @@ impl OpenAi {
         self
     }
 
+    fn can_be_cut(&self) -> bool {
+        self.endpoint.via.is_some() || !self.endpoint.is_loopback()
+    }
+
     pub fn endpoint(&self) -> &Endpoint {
         &self.endpoint
+    }
+
+    pub(crate) fn failed_exit(&self) -> i32 {
+        self.http.refused_exit().unwrap_or(crate::cli::FAILED)
     }
 
     fn open(
@@ -104,7 +113,7 @@ impl OpenAi {
                 Err(m) if is_unreachable(&m) && !self.endpoint.is_loopback() => {
                     return Err(ProviderError::Unreachable(self.masker.mask(&m)))
                 }
-                Err(m) if is_cut(&m) && !self.endpoint.is_loopback() => {
+                Err(m) if is_cut(&m) && self.can_be_cut() => {
                     return Err(ProviderError::Cut(self.masker.mask(&m)))
                 }
                 Err(m) => return Err(ProviderError::Network(self.masker.mask(&m))),
@@ -479,9 +488,9 @@ impl Provider for OpenAi {
                     Err(e) if is_cancelled(&e) => break Err(ProviderError::Cancelled),
                     Err(e) => {
                         let text = self.masker.mask(&format!("The answer was cut: {e}"));
-                        break Err(match self.endpoint.is_loopback() {
-                            true => ProviderError::Network(text),
-                            false => ProviderError::Cut(text),
+                        break Err(match self.can_be_cut() {
+                            false => ProviderError::Network(text),
+                            true => ProviderError::Cut(text),
                         });
                     }
                 }
@@ -532,5 +541,38 @@ impl Provider for OpenAi {
                 Some(ModelEntry { id, context })
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::endpoint::Via;
+    use notchling_engine::providers::http_stream::{
+        closed_message, not_connected_message, ScriptedStream,
+    };
+
+    struct Says(&'static str);
+
+    impl HttpStream for Says {
+        fn open(&self, _: &StreamRequest, _: Arc<AtomicBool>) -> Result<StreamResponse, String> {
+            Err(self.0.into())
+        }
+    }
+
+    fn failure(said: &'static str) -> ProviderError {
+        let mut endpoint = Endpoint::keyless("http://127.0.0.1:9/v1").unwrap();
+        endpoint.via = Some(Via(Arc::new(Says(said))));
+        let provider = OpenAi::new(endpoint, Arc::new(ScriptedStream::new()));
+        let cancel = Arc::default();
+        provider.open("GET", "models", None, &cancel).err().unwrap()
+    }
+
+    #[test]
+    fn a_local_server_that_is_not_running_is_not_waited_for_behind_a_relay() {
+        let down = failure(not_connected_message());
+        assert!(matches!(down, ProviderError::Network(_)), "{down}");
+        let cut = failure(closed_message());
+        assert!(matches!(cut, ProviderError::Cut(_)), "{cut}");
     }
 }

@@ -31,6 +31,10 @@ impl Vault for VaultOps {
         VaultOps::lookup(self, names)
     }
 
+    fn holds_any(&self) -> bool {
+        VaultOps::holds_any(self)
+    }
+
     fn release(
         &self,
         who: &ReleaseFor,
