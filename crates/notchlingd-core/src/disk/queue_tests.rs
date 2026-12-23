@@ -538,6 +538,18 @@ fn a_job_that_got_through_holds_its_folder_so_the_next_one_sees_the_cap() {
 }
 
 #[test]
+fn what_a_job_builds_in_its_folder_counts_as_built_by_cargo() {
+    let rig = rig();
+    let (failure, _) = hold_flags(&rig, &[Some(80)], &[]);
+    assert!(failure.is_none());
+    let own = build_target::dir_in(rig.root.path(), &rig.folder).unwrap();
+    let built = own.join("debug").join("notchling");
+    std::fs::create_dir_all(own.join("debug")).unwrap();
+    std::fs::write(&built, "").unwrap();
+    assert!(notchling_local_api::spawn::in_cargo_target(&built));
+}
+
+#[test]
 fn the_cap_defaults_to_five_and_is_the_setting() {
     let rig = rig();
     assert_eq!(disk::max_build_folders(&rig.settings), 5);

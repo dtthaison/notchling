@@ -60,7 +60,7 @@ impl Gate<'_> {
         let Some(own) = build_target::dir_in(self.root, &folder) else {
             return false;
         };
-        if std::fs::create_dir_all(&own).is_err() {
+        if build_target::create(&own).is_err() {
             return false;
         }
         let now_ms = std::time::SystemTime::now()

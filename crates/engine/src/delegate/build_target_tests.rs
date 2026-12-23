@@ -141,6 +141,21 @@ fn a_writing_agy_job_in_a_cargo_worktree_builds_in_its_own_folder() {
     assert!(env.contains(&("CARGO_INCREMENTAL".to_string(), "0".to_string())));
 }
 
+#[test]
+fn a_build_folder_is_tagged_as_cargo_tags_its_own() {
+    let base = scratch("build-target-tag");
+    let tag = base.join("shared/one/CACHEDIR.TAG");
+    create(&base.join("shared/one")).unwrap();
+    let text = std::fs::read_to_string(&tag).unwrap();
+    assert!(text.starts_with("Signature: 8a477f597d28d172789f06886806bc55\n"));
+    std::fs::write(&tag, "cargo's own").unwrap();
+    create(&base.join("shared/one")).unwrap();
+    assert_eq!(std::fs::read_to_string(&tag).unwrap(), "cargo's own");
+    std::fs::remove_file(&tag).unwrap();
+    create(&base.join("shared/one")).unwrap();
+    assert_eq!(std::fs::read_to_string(&tag).unwrap(), text);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_shared_root_is_under_tmp_so_sandboxed_tools_can_write_it() {
