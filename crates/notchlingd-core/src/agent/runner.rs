@@ -525,6 +525,10 @@ impl AgentHosts {
         self.runner.hosts()
     }
 
+    pub fn busy_turn(&self, row: &str) -> bool {
+        row.starts_with(ROW_PREFIX) && self.is_working(row)
+    }
+
     pub fn working(&self) -> Vec<String> {
         self.hosts()
             .iter()

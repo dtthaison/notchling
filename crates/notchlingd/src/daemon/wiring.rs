@@ -35,7 +35,7 @@ use crate::log_ops::LogOps;
 use crate::models_ops::ModelsOps;
 use crate::op_group::OpGroup;
 use crate::outbox_inbox::OutboxNotice;
-use crate::outbox_ops::{OutboxOps, SendArgs};
+use crate::outbox_ops::{Ahead, OutboxOps, SendArgs};
 use crate::outbox_postman::Postmen;
 use crate::pages_ops::PagesOps;
 use crate::postmen_wiring::postmen_for;
@@ -408,6 +408,7 @@ fn turn_sources(
 ) -> TurnSources {
     let (codex, agy, all) = (codex.clone(), agy.clone(), hosts.clone());
     let (hosted, outbox) = (hosts.clone(), outbox.clone());
+    let (busy_codex, busy_agy, busy_hosts) = (codex.clone(), agy.clone(), hosts.clone());
     let (acting, room) = (acting.clone(), room.clone());
     TurnSources {
         enabled: restart_turns::setting(layout),
@@ -416,13 +417,18 @@ fn turn_sources(
         working: Box::new(move || {
             let mut turns = all.working();
             turns.extend(agy.working());
-            turns.extend(codex.runs().running().iter().map(|id| {
-                let id = id.strip_prefix("codex:").unwrap_or(id);
-                format!("codex:{id}")
-            }));
+            turns.extend(codex.working());
             turns
         }),
+        busy: Box::new(move |row| {
+            busy_hosts.busy_turn(row) || busy_agy.busy_turn(row) || busy_codex.busy_turn(row)
+        }),
         send: Box::new(move |session, text| {
+            match outbox.ahead(session) {
+                Ahead::Nothing => {}
+                Ahead::Message => return Ok(()),
+                Ahead::Stuck => return Err("A message before it waits for the user.".into()),
+            }
             let message = SendArgs {
                 id: session.to_string(),
                 text: text.to_string(),

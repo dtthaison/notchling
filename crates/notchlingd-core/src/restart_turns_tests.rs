@@ -31,7 +31,8 @@ impl Rig {
 
     fn daemon(&self) -> RestartTurns {
         let (on, acting, refuses) = (self.on.clone(), self.acting.clone(), self.refuses.clone());
-        let (all, hosted, sent) = (
+        let (all, hosted, busy, sent) = (
+            self.working.clone(),
             self.working.clone(),
             self.working.clone(),
             self.sent.clone(),
@@ -42,6 +43,7 @@ impl Rig {
                 enabled: Box::new(move || on.load(Ordering::SeqCst)),
                 can_act: Box::new(move || acting.load(Ordering::SeqCst)),
                 working: Box::new(move || all.lock().unwrap().clone()),
+                busy: Box::new(move |row| busy.lock().unwrap().iter().any(|id| id == row)),
                 ended_with_us: Box::new(move || {
                     let mut ids = hosted.lock().unwrap().clone();
                     ids.retain(|id| id.starts_with("notchling:"));
@@ -162,4 +164,19 @@ fn an_unchanged_list_is_written_once_a_minute() {
     assert_eq!(read(), first);
     daemon.tick(T0 + BEAT_MS);
     assert_ne!(read(), first);
+}
+
+#[test]
+fn a_turn_that_ended_just_before_the_stop_is_not_told_to_go_on() {
+    let rig = Rig::new("ended");
+    let old = rig.daemon();
+    rig.works(&["notchling:n1"]);
+    old.tick(T0);
+    rig.works(&[]);
+    old.stopping(T0 + 1_000);
+    assert!(!rig.dir.join(FILE).exists());
+    let new = rig.daemon();
+    new.tick(T0 + 2_000);
+    new.tick(T0 + 2_000 + SETTLE_MS);
+    assert!(rig.sent().is_empty());
 }

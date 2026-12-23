@@ -17,12 +17,16 @@ struct Kept {
     turns: BTreeMap<String, i64>,
 }
 
+type Turns = Box<dyn Fn() -> Vec<String> + Send + Sync>;
+type Sender = Box<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
+
 pub struct TurnSources {
     pub enabled: Box<dyn Fn() -> bool + Send + Sync>,
-    pub ended_with_us: Box<dyn Fn() -> Vec<String> + Send + Sync>,
-    pub working: Box<dyn Fn() -> Vec<String> + Send + Sync>,
+    pub ended_with_us: Turns,
+    pub working: Turns,
+    pub busy: Box<dyn Fn(&str) -> bool + Send + Sync>,
     pub can_act: Box<dyn Fn() -> bool + Send + Sync>,
-    pub send: Box<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>,
+    pub send: Sender,
 }
 
 struct State {
@@ -88,9 +92,8 @@ impl RestartTurns {
         if !(self.sources.can_act)() {
             return;
         }
-        let working = (self.sources.working)();
         state.left.retain(|session, _| {
-            !working.contains(session) && (self.sources.send)(session, PROMPT).is_err()
+            !(self.sources.busy)(session) && (self.sources.send)(session, PROMPT).is_err()
         });
     }
 
@@ -100,8 +103,9 @@ impl RestartTurns {
             return;
         }
         let running = (self.sources.working)();
-        state.written = Kept::default();
-        self.keep(&mut state, running, now_ms);
+        let mut turns = state.left.clone();
+        turns.extend(running.into_iter().map(|session| (session, now_ms)));
+        let _ = self.write(&Kept { turns });
         state.stopped = true;
     }
 

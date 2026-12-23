@@ -345,3 +345,24 @@ impl OutboxOps {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ahead {
+    Nothing,
+    Message,
+    Stuck,
+}
+
+impl OutboxOps {
+    pub fn ahead(&self, id: &str) -> Ahead {
+        let head = foreign_key(id).map(|key| self.store.head(&key));
+        match head {
+            Some(Ok(None)) => Ahead::Nothing,
+            Some(Ok(Some(row))) => match row.state {
+                State::Queued | State::Waiting | State::Sending | State::InQueue => Ahead::Message,
+                _ => Ahead::Stuck,
+            },
+            _ => Ahead::Stuck,
+        }
+    }
+}
