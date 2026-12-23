@@ -33,11 +33,16 @@ fn pick(dir: &Path, boundary: &Path) -> Option<PathBuf> {
 }
 
 pub fn load(cwd: &Path, home: &Path) -> Instructions {
-    load_for(cwd, home, true)
+    load_for(cwd, home, true, &|_| false)
 }
 
-pub fn load_for(cwd: &Path, home: &Path, trusted: bool) -> Instructions {
-    let mut loader = Loader::default();
+pub fn load_for(
+    cwd: &Path,
+    home: &Path,
+    trusted: bool,
+    denies: &dyn Fn(&Path) -> bool,
+) -> Instructions {
+    let mut loader = Loader::new(denies);
     if trusted {
         add_project(&mut loader, cwd);
     }
@@ -45,7 +50,7 @@ pub fn load_for(cwd: &Path, home: &Path, trusted: bool) -> Instructions {
     loader.finish()
 }
 
-fn add_project(loader: &mut Loader, cwd: &Path) {
+fn add_project(loader: &mut Loader<'_>, cwd: &Path) {
     let root = root_of(cwd);
     let boundary = root.canonicalize().unwrap_or_else(|_| root.clone());
     let mut dirs: Vec<&Path> = cwd.ancestors().take_while(|d| *d != root).collect();
@@ -59,7 +64,7 @@ fn add_project(loader: &mut Loader, cwd: &Path) {
     }
 }
 
-fn add_home(loader: &mut Loader, home: &Path) {
+fn add_home(loader: &mut Loader<'_>, home: &Path) {
     if let Ok(boundary) = home.canonicalize() {
         loader.add(
             &home.join("AGENTS.md"),

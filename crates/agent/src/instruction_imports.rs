@@ -8,13 +8,21 @@ use std::path::{Path, PathBuf};
 const MAX_DEPTH: u8 = 5;
 const CUT: &str = "\n[Instructions cut at 32 KB.]\n";
 
-#[derive(Default)]
-pub(crate) struct Loader {
+pub(crate) struct Loader<'a> {
+    denies: &'a dyn Fn(&Path) -> bool,
     found: Instructions,
     seen: HashSet<PathBuf>,
 }
 
-impl Loader {
+impl<'a> Loader<'a> {
+    pub(crate) fn new(denies: &'a dyn Fn(&Path) -> bool) -> Loader<'a> {
+        Loader {
+            denies,
+            found: Instructions::default(),
+            seen: HashSet::new(),
+        }
+    }
+
     pub(crate) fn add(&mut self, path: &Path, boundary: &Path, label: &str) {
         self.file(path, boundary, Some(label), 0);
     }
@@ -43,7 +51,8 @@ impl Loader {
         let Some(real) = resolve_inside(path, boundary) else {
             return;
         };
-        if (depth > 0 && (protected(path) || protected(&real))) || !self.seen.insert(real.clone()) {
+        let hidden = |path: &Path| protected(path) || (self.denies)(path);
+        if (depth > 0 && (hidden(path) || hidden(&real))) || !self.seen.insert(real.clone()) {
             return;
         }
         let mut bytes = Vec::new();
