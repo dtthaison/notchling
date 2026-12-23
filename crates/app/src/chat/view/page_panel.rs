@@ -640,7 +640,7 @@ fn file_body(
         }
         Body::Image { size, .. } => match &file.image {
             Some(image) => {
-                let (w, h) = size.unwrap_or((4, 3));
+                let (w, h) = size.unwrap_or((320, 240));
                 let room = (width - 2.0 * FILE_PAD).max(40.0);
                 let shown_w = room.min(w.max(1) as f32);
                 let shown_h = shown_w * h as f32 / w.max(1) as f32;

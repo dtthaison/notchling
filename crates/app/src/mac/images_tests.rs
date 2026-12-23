@@ -4,13 +4,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, App, Context, Entity, EntityId, Task, TestAppContext, VisualTestContext,
+    div, prelude::*, px, App, Context, Entity, EntityId, Task, TestAppContext, VisualTestContext,
     Window,
 };
 use image::{Frame, RgbaImage};
+use notchling_kit::ui::hsla;
+use notchling_kit::{Appearance, Ink};
 
 use super::{install_with, shared, BoundedImages, Data, Item, Key, Origin, RenderImage, SHARED};
 use crate::chat::image_fit::{self, Fit, Room};
+use crate::chat::svg_helper::Helper;
 
 pub(crate) struct Installed;
 
@@ -21,13 +24,18 @@ impl Drop for Installed {
 }
 
 pub(crate) fn install_hidden(cx: &mut App) -> Installed {
-    install_with(cx, 10, |_| false);
+    install_with(cx, 10, |_| false, stand_in("exit 1"), &[]);
     Installed
 }
 
 fn install_visible(cx: &mut App) -> Installed {
-    install_with(cx, 10, |_| true);
+    install_with(cx, 10, |_| true, stand_in("exit 1"), &[]);
     Installed
+}
+
+fn stand_in(script: &str) -> Helper {
+    let args = vec!["-c".into(), script.into()];
+    Helper::new("/bin/sh".into(), args, Duration::from_secs(60))
 }
 
 fn cache() -> Entity<BoundedImages> {
@@ -62,10 +70,11 @@ fn finish(cx: &mut App, id: u64) {
     cache().update(cx, |cache, cx| {
         let loading = Item::Loading {
             waiting: Default::default(),
+            failed: None,
             _task: Task::ready(()),
         };
         cache.items.insert(key(id), loading);
-        cache.finished(key(id), Ok(picture()), cx);
+        cache.finished(key(id), Ok(picture()), true, cx);
     });
 }
 
@@ -213,10 +222,141 @@ fn a_picture_drawn_from_an_old_stamp_is_drawn_again_when_the_second_ends(cx: &mu
     std::fs::remove_dir_all(&folder).ok();
 }
 
+const WHOLE: &str = "printf '\\010\\0\\0\\0\\010\\0\\0\\0'; head -c 256 /dev/zero";
+
+const WAITS: [Duration; 3] = [
+    Duration::from_millis(2),
+    Duration::from_millis(10),
+    Duration::from_millis(60),
+];
+
+struct Wide {
+    path: PathBuf,
+    side: f32,
+}
+
+impl Render for Wide {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let picture = super::file(&self.path, self.side, self.side, Fit::Contain);
+        div().size_full().child(picture.size(px(self.side)))
+    }
+}
+
+struct Failing {
+    folder: PathBuf,
+    runs: PathBuf,
+}
+
+impl Failing {
+    fn new(cx: &mut TestAppContext, name: &str, then: &str) -> (Failing, Installed) {
+        let folder = scratch(name);
+        std::fs::write(folder.join("drawing.svg"), "<svg width='4' height='4'/>").expect("written");
+        let runs = folder.join("runs");
+        let script = format!("echo x >> '{}'; {then}", runs.display());
+        let installed = cx.update(|cx| {
+            install_with(cx, u64::MAX, |_| false, stand_in(&script), &WAITS);
+            Installed
+        });
+        (Failing { folder, runs }, installed)
+    }
+
+    fn show<'a>(&self, cx: &'a mut TestAppContext, side: f32) -> &'a mut VisualTestContext {
+        let shows = Wide {
+            path: self.folder.join("drawing.svg"),
+            side,
+        };
+        let (_, window) = cx.add_window_view(|_, _| shows);
+        window.run_until_parked();
+        window
+    }
+
+    fn runs(&self) -> usize {
+        std::fs::read_to_string(&self.runs).map_or(0, |runs| runs.lines().count())
+    }
+}
+
+fn pass(cx: &mut VisualTestContext) {
+    for wait in WAITS {
+        cx.executor().advance_clock(wait);
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn a_picture_whose_helper_dies_halfway_says_so_and_is_not_drawn_again(cx: &mut TestAppContext) {
+    let halfway = "printf '\\010\\0\\0\\0\\010\\0\\0\\0half'; exit 9";
+    let (failing, _installed) = Failing::new(cx, "halfway", halfway);
+    let window = failing.show(cx, 200.0);
+    assert!(window.debug_bounds(super::UNSHOWN).is_some());
+    pass(window);
+    assert_eq!(failing.runs(), 1);
+    std::fs::remove_dir_all(&failing.folder).ok();
+}
+
+#[gpui::test]
+fn a_small_picture_shows_a_sign_instead_of_the_words(cx: &mut TestAppContext) {
+    let (failing, _installed) = Failing::new(cx, "small", "exit 9");
+    let window = failing.show(cx, 40.0);
+    assert!(window.debug_bounds(super::SIGN).is_some());
+    assert!(window.debug_bounds(super::UNSHOWN).is_none());
+    std::fs::remove_dir_all(&failing.folder).ok();
+}
+
+#[gpui::test]
+fn a_drawing_cut_off_every_time_is_given_up_after_three_more_tries(cx: &mut TestAppContext) {
+    let (failing, _installed) = Failing::new(cx, "cut", "kill -9 $$");
+    let window = failing.show(cx, 200.0);
+    assert!(window.debug_bounds(super::UNSHOWN).is_some());
+    assert_eq!(failing.runs(), 1);
+    pass(window);
+    pass(window);
+    assert_eq!(failing.runs(), 4);
+    assert!(window.debug_bounds(super::UNSHOWN).is_some());
+    std::fs::remove_dir_all(&failing.folder).ok();
+}
+
+#[gpui::test]
+fn a_picture_that_comes_out_later_replaces_the_words_in_every_view(cx: &mut TestAppContext) {
+    let marker = std::env::temp_dir().join(format!("nl-images-later-{}.ok", std::process::id()));
+    std::fs::remove_file(&marker).ok();
+    let then = format!("test -f '{}' || kill -9 $$; {WHOLE}", marker.display());
+    let (failing, _installed) = Failing::new(cx, "later", &then);
+    let mut other = cx.clone();
+    let first = failing.show(cx, 200.0);
+    let second = failing.show(&mut other, 200.0);
+    assert!(first.debug_bounds(super::UNSHOWN).is_some());
+    assert!(second.debug_bounds(super::UNSHOWN).is_some());
+    std::fs::write(&marker, "").expect("written");
+    pass(first);
+    assert!(first.debug_bounds(super::UNSHOWN).is_none());
+    assert!(second.debug_bounds(super::UNSHOWN).is_none());
+    assert_eq!(failing.runs(), 2);
+    std::fs::remove_file(&marker).ok();
+    std::fs::remove_dir_all(&failing.folder).ok();
+}
+
+#[test]
+fn the_words_and_the_sign_are_muted_in_both_appearances() {
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        for sign in [false, true] {
+            let mut face = super::face(sign, appearance);
+            let muted = hsla(Ink::TextMuted.color(appearance));
+            let ink = face.style().text.as_ref().and_then(|text| text.color);
+            assert_eq!(ink, Some(muted), "{sign}");
+        }
+    }
+}
+
 #[gpui::test]
 fn an_svg_from_memory_is_drawn_from_those_bytes_not_from_its_file(cx: &mut TestAppContext) {
-    let _installed = cx.update(install_hidden);
     let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>";
+    let script = format!(
+        "dd bs=1 count=8 of=/dev/null 2>/dev/null; test \"$(cat)\" = \"{svg}\" || exit 1; {WHOLE}"
+    );
+    let _installed = cx.update(|cx| {
+        install_with(cx, 10, |_| false, stand_in(&script), &[]);
+        Installed
+    });
     let image = gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.as_bytes().to_vec());
     let origin = Origin::Memory {
         id: image.id(),
@@ -227,7 +367,7 @@ fn an_svg_from_memory_is_drawn_from_those_bytes_not_from_its_file(cx: &mut TestA
     cx.update(|cx| {
         cache().update(cx, |cache, cx| {
             let data = Data::Memory(Arc::new(image));
-            let item = BoundedImages::start(key.clone(), data, view, cx);
+            let item = cache.start(key.clone(), data, view, cx);
             cache.items.insert(key.clone(), item);
             cache.budget = crate::chat::image_budget::Budget::new(u64::MAX, 8);
         })

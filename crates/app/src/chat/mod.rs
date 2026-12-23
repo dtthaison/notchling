@@ -192,6 +192,7 @@ pub mod slash_menu;
 pub mod steps;
 pub mod subagent_rows;
 pub mod subagent_view;
+pub mod svg_helper;
 pub mod tasks_bar;
 pub mod terminal;
 pub mod terminal_paint;
