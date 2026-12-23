@@ -48,7 +48,7 @@ fn a_clear_is_counted_once() {
         &path,
         &row,
         &message_of(&row),
-        0,
+        (0, None),
     )
     .unwrap();
     assert_eq!(

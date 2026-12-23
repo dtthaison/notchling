@@ -706,3 +706,30 @@ fn agent_sessions_on_different_endpoints_add_up_and_never_overwrite_each_other()
     assert_eq!(widened["fetchedAt"], NOW + 50.0);
     assert_eq!(r.room.named("catalog.changed").len(), 3);
 }
+
+#[test]
+fn a_family_name_starts_the_newest_model_and_the_rest_is_answered_with_what_is_offered() {
+    let newer = LiveModel {
+        id: "claude-fable-5-3".into(),
+        ..LiveModel::default()
+    };
+    let (_tmp, service) = seeded("family-names", &[newer], None);
+    assert_eq!(
+        service.newest_of("fable").as_deref(),
+        Some("claude-fable-5-3")
+    );
+    for name in ["opus", "sonnet", "haiku", "fable", "claude-fable-5-3"] {
+        assert!(service.starts(name), "{name}");
+        assert_eq!(service.instead_of(name), None, "{name}");
+    }
+    for name in [
+        "", "claude", "claude-", "gpt-6", "opus-5", "Opus", "default",
+    ] {
+        let offered = service.instead_of(name).unwrap_or_default();
+        let families = offered.iter().take_while(|n| !n.starts_with("claude-"));
+        let mut families: Vec<&str> = families.map(String::as_str).collect();
+        families.sort_unstable();
+        assert_eq!(families, ["fable", "haiku", "opus", "sonnet"], "{name:?}");
+        assert!(offered.contains(&"claude-fable-5-3".to_string()));
+    }
+}

@@ -324,6 +324,24 @@ fn session_new_takes_a_built_in_model_with_a_suffix_or_an_older_one() {
 }
 
 #[test]
+fn session_new_takes_a_family_name_and_leaves_it_to_claude_code() {
+    let (_d, s, fake) = control("newfamily", true);
+    for name in ["opus", "sonnet", "haiku", "fable"] {
+        fake.push_output(Ok(LaunchOutput::ok("backgrounded · 6ce4c19c (idle)\n")));
+        let args = json!({"folder": "/w/api", "flags": ["--model", name]});
+        assert_eq!(
+            call(&s, ops::SESSION_NEW, args),
+            Ok(json!({"jobId": "6ce4c19c"})),
+            "{name}"
+        );
+        assert_eq!(
+            fake.commands().last(),
+            Some(&main_login(&["claude", "--model", name, "--bg"]).in_dir("/w/api"))
+        );
+    }
+}
+
+#[test]
 fn session_new_refuses_a_model_only_the_override_names() {
     let (_d, s, fake) = control("newoverride", true);
     let (_tmp, service) = seeded(
@@ -342,7 +360,12 @@ fn session_new_refuses_a_model_only_the_override_names() {
     .unwrap_err();
     assert_eq!(code, ErrorCode::BadRequest);
     assert!(message.contains("claude-opus-5-5"), "{message}");
-    assert!(!message.contains("claude-evil-1,"), "{message}");
+    assert!(!message.contains("evil"), "{message}");
+    let family = json!({"folder": "/w", "flags": ["--model", "evil"]});
+    assert_eq!(
+        call(&s, ops::SESSION_NEW, family).unwrap_err().0,
+        ErrorCode::BadRequest
+    );
     assert!(fake.calls().is_empty());
 }
 
@@ -355,7 +378,9 @@ fn new_session_refuses_a_folder_it_cannot_use() {
         json!({"folder": "/w", "flags": "--bg"}),
         json!({"folder": "/w", "config_dir": "/somewhere/else"}),
         json!({"folder": "/w", "flags": ["--dangerously-skip-permissions"]}),
-        json!({"folder": "/w", "flags": ["--model", "opus"]}),
+        json!({"folder": "/w", "flags": ["--model", "gpt-6"]}),
+        json!({"folder": "/w", "flags": ["--model", "claude"]}),
+        json!({"folder": "/w", "flags": ["--model", "opus --dangerously-skip-permissions"]}),
         json!({"folder": "/w", "flags": ["--model"]}),
         json!({"folder": "/w", "flags": ["--model=claude-opus-5-5"]}),
         json!({"folder": "/w", "flags": ["--model", "claude-opus-5-5", "--settings", "/x"]}),

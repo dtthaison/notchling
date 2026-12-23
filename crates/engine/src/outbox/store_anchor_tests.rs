@@ -109,7 +109,7 @@ fn migrate_from_v5_adds_the_anchor_and_old_rows_load_without_one() {
 }
 
 #[test]
-fn the_anchor_is_stored_with_the_baseline_and_a_take_or_a_requeue_clears_it() {
+fn the_anchor_is_stored_with_the_baseline_until_the_next_try_or_a_fresh_start() {
     let store = OutboxStore::in_memory_for_tests();
     let row = store.insert(&new("s", "a"), 1).unwrap();
     assert_eq!(row.anchor, None);
@@ -162,6 +162,11 @@ fn the_anchor_is_stored_with_the_baseline_and_a_take_or_a_requeue_clears_it() {
         )
         .unwrap();
     store.requeue(&row.id, &[State::Unsure], false, 4).unwrap();
+    assert!(
+        store.get(&row.id).unwrap().unwrap().anchor.is_some(),
+        "sending again first looks for the earlier try"
+    );
+    store.restart(&row.id, &[State::Queued], false, 4).unwrap();
     assert_eq!(store.get(&row.id).unwrap().unwrap().anchor, None);
 
     store.take(&row.id, 5).unwrap().unwrap();

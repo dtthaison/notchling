@@ -76,7 +76,9 @@ file and the daemon's own cache, and the one thing it writes is that cache.
   command line's `note:` line. `override.state` is `unreadable` for a file the loaders skip (not
   JSON, or not an object).
 - The same catalog is read elsewhere in the daemon: `cost.summary`'s prices (`cost_ops`), the
-  `session.new --model` check (`control_ops`, through [`CatalogService::is_allowed`]: the
+  `session.new --model` check (`control_ops`, through [`CatalogService::starts`]: the
   built-in models plus the live lists, a Claude id in the shape `[a-z][a-z0-9.-]*` with an
-  optional `[1m]`), and the phone's `models` list and `modelId` (`bridge_backend`). A `/model`
+  optional `[1m]`, or a current model's family name such as `sonnet`), the same check before
+  the card of `session.start` and of a `session.continue` handoff, and the phone's `models`
+  list and `modelId` (`bridge_backend`). A `/model`
   sent through `session.command` isn't checked against it yet.

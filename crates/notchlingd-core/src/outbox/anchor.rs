@@ -3,7 +3,7 @@ use notchling_engine::outbox::Row;
 use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::locate::{begins_with_clear, successor};
 use notchling_engine::transcript::message::Message;
-use notchling_engine::transcript::sent::{count_since, Seen};
+use notchling_engine::transcript::sent::{count_between, Seen};
 use std::path::Path;
 
 pub(crate) fn message_of(row: &Row) -> Message {
@@ -39,10 +39,10 @@ pub(crate) fn count_row(
     path: &str,
     row: &Row,
     message: &Message,
-    slack_ms: i64,
+    (slack_ms, until_ms): (i64, Option<i64>),
 ) -> Option<Seen> {
     let attempt = row.attempt_ms?;
-    let mut seen = count_since(path, message, attempt - slack_ms);
+    let mut seen = count_between(path, message, attempt - slack_ms, until_ms);
     if is_clear(message) {
         let now = seen.get_or_insert_with(Seen::default);
         match clear_proof(files, agent, path, attempt) {
@@ -61,7 +61,7 @@ pub(crate) fn count_anchored(
     path: &str,
     row: &Row,
     message: &Message,
-    before: Seen,
+    (before, until_ms): (Seen, Option<i64>),
 ) -> Option<Seen> {
     let attempt = row.attempt_ms?;
     let tied = row
@@ -69,12 +69,13 @@ pub(crate) fn count_anchored(
         .as_ref()
         .filter(|anchor| anchor.file.as_deref() == Some(path));
     if let Some(anchor) = tied {
-        return count_row(files, agent, path, row, message, anchor.slack_ms);
+        let span = (anchor.slack_ms, until_ms);
+        return count_row(files, agent, path, row, message, span);
     }
     if !files.born_ms(path).is_some_and(|born| born >= attempt) {
         return None;
     }
-    let now = count_row(files, agent, path, row, message, 0)?;
+    let now = count_row(files, agent, path, row, message, (0, until_ms))?;
     Some(match row.anchor {
         Some(_) => Seen {
             taken: now.taken + before.taken,
