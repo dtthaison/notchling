@@ -1,8 +1,11 @@
 use crate::checks_gate::GATE_WAIT;
-use crate::hook::{ancestors, headless, parent_pid_of_self, CONNECT_TIMEOUT, REPLY_SLACK};
+use crate::hook::{
+    ancestors, config_dir, headless, parent_pid_of_self, session_dirs, CONNECT_TIMEOUT, REPLY_SLACK,
+};
 use crate::hook_guard::{bounded, read_stdin, write_stdout};
 use crate::hook_output::parse_event;
 use crate::layout::Layout;
+use notchling_engine::control::plan::CONFIG_DIR_VAR;
 use notchling_engine::delegate::options::READ_ONLY_VARIABLE;
 use notchling_local_api::{ops, Client, ClientKind, ConnectOptions};
 use notchling_work::checks::gate::block_json;
@@ -16,6 +19,7 @@ pub const READ_LIMIT: Duration = Duration::from_secs(2);
 pub struct GateOptions {
     pub socket: PathBuf,
     pub claude_dir: PathBuf,
+    pub config_dir: Option<PathBuf>,
     pub ancestors: Vec<u32>,
     pub wait: Duration,
     pub slack: Duration,
@@ -33,6 +37,7 @@ impl GateOptions {
         GateOptions {
             socket: layout.socket.clone(),
             claude_dir: layout.claude_dir.clone(),
+            config_dir: config_dir(std::env::var_os(CONFIG_DIR_VAR)),
             ancestors: ancestors(parent_pid_of_self(), crate::hook::ANCESTORS),
             wait: GATE_WAIT,
             slack: REPLY_SLACK,
@@ -54,7 +59,10 @@ pub fn is_stop(event: &Value) -> bool {
 pub fn ask(event: Value, options: &GateOptions) -> Option<Value> {
     if options.read_only
         || !is_stop(&event)
-        || headless(&options.claude_dir.join("sessions"), &options.ancestors)
+        || headless(
+            &session_dirs(&options.claude_dir, options.config_dir.as_deref()),
+            &options.ancestors,
+        )
     {
         return None;
     }
