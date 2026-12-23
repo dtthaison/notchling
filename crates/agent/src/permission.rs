@@ -347,11 +347,9 @@ impl Permissions {
     }
 
     pub(crate) fn denies_read(&self, path: &std::path::Path, masker: &Masker) -> bool {
-        let input = serde_json::json!({"file_path": path.display().to_string()});
-        self.rules.as_ref().is_some_and(|rules| {
-            let check = rules.check("Read", &input, false, masker);
-            matches!(check.decision, Decision::Deny(_))
-        })
+        self.rules
+            .as_ref()
+            .is_some_and(|rules| rules.denies_read(path, masker))
     }
 
     pub(crate) fn with_rules(mut self, rules: Rules) -> Permissions {

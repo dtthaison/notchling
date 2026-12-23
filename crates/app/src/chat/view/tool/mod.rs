@@ -83,6 +83,10 @@ pub(super) trait ChatTool: Sync {
 
     fn placeholder(&self) -> &'static str;
 
+    fn sends_pictures(&self, _view: &ChatView, _session: &Session) -> Option<bool> {
+        None
+    }
+
     fn refusal(&self, view: &ChatView, session: &Session) -> Option<&'static str>;
 
     fn working(&self, _session: &Session) -> bool {

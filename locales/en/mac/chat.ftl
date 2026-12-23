@@ -1032,6 +1032,9 @@ chat-folder-gone = This session's folder is gone: { $path }
 # The session row's second line when its folder is gone.
 chat-folder-missing-row = Folder missing
 
+# One line above the reply box while a picture is in it: Notchling Agent sends pictures only to models it knows can read them, and the chosen one isn't one of them. It doesn't block sending.
+chat-pictures-not-sent = Pictures aren't sent to this model.
+
 # The first line of a terminal that opened in the home folder because the session's folder is gone. $path is the folder.
 chat-terminal-folder-gone = This session's folder is gone: { $path }. This terminal opened in your home folder.
 

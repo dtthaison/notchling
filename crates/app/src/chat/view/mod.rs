@@ -61,6 +61,7 @@ mod paged_rows;
 pub mod pane;
 mod panels;
 mod phone;
+mod picture_note;
 mod prompts;
 mod reload;
 mod rename;

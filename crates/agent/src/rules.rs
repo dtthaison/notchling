@@ -10,7 +10,7 @@ use notchling_engine::providers::http_stream::Url;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use store::Settings;
 
 pub use store::Lists;
@@ -27,7 +27,10 @@ enum Pattern {
     Any,
     BashExact(String),
     BashGlob(Regex),
-    Path(GlobMatcher),
+    Path {
+        exact: GlobMatcher,
+        guard: Vec<GlobMatcher>,
+    },
     Domain(String),
 }
 
@@ -147,6 +150,12 @@ impl Rules {
         flags: &Lists,
     ) -> Result<Self, String> {
         Self::load_for(agent_home, folder, home, flags, true)
+    }
+
+    pub(crate) fn denies_read(&self, path: &Path, masker: &Masker) -> bool {
+        let input = serde_json::json!({"file_path": path.display().to_string()});
+        let check = self.check("Read", &input, false, masker);
+        matches!(check.decision, Decision::Deny(_))
     }
 
     pub(crate) fn load_for(
@@ -453,7 +462,7 @@ impl Rule {
             (_, None) => Pattern::Any,
             ("bash", Some(s)) if !s.trim().is_empty() => bash_pattern(s).ok_or_else(invalid)?,
             ("edit" | "write" | "read" | "glob" | "grep", Some(s)) if !s.is_empty() => {
-                Pattern::Path(path_pattern(s, folder, home).ok_or_else(invalid)?)
+                path_pattern(s, folder, home).ok_or_else(invalid)?
             }
             ("webfetch", Some(s)) => {
                 let host = s
@@ -526,12 +535,15 @@ impl Rule {
                     || split.parts.iter().any(|part| self.bash(part))
                     || split.veto.iter().any(|part| self.bash(part))
             }
-            (Pattern::Path(pattern), Target::Path { lexical, resolved }) => {
-                let real = resolved.as_ref().is_some_and(|path| pattern.is_match(path));
+            (Pattern::Path { exact, guard }, Target::Path { lexical, resolved }) => {
                 if allow {
-                    real && pattern.is_match(lexical)
+                    exact.is_match(lexical)
+                        && resolved.as_ref().is_some_and(|path| exact.is_match(path))
                 } else {
-                    real || pattern.is_match(lexical)
+                    guard.iter().any(|pattern| {
+                        pattern.is_match(lexical)
+                            || resolved.as_ref().is_some_and(|path| pattern.is_match(path))
+                    })
                 }
             }
             (Pattern::Domain(domain), Target::Domain(host)) => domain == host,
@@ -551,7 +563,41 @@ fn escape_path(path: &str) -> String {
     escaped
 }
 
-fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<GlobMatcher> {
+const ANY_CASE: bool = cfg!(any(target_os = "macos", windows));
+
+fn path_glob(pattern: &str, any_case: bool) -> Option<GlobMatcher> {
+    GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .backslash_escape(true)
+        .case_insensitive(any_case)
+        .build()
+        .ok()
+        .map(|glob| glob.compile_matcher())
+}
+
+fn real_start(base: &Path, tail: &str) -> Option<PathBuf> {
+    let whole = paths::lexical(&base.join(tail));
+    let parts: Vec<_> = whole.components().collect();
+    let shared = whole
+        .components()
+        .zip(base.components())
+        .take_while(|(a, b)| a == b);
+    let fixed = shared.count().max(1);
+    let wild = |part: &Component<'_>| {
+        part.as_os_str()
+            .to_string_lossy()
+            .contains(['*', '?', '[', ']', '{', '}', '\\'])
+    };
+    let literal = fixed + parts.iter().skip(fixed).take_while(|p| !wild(p)).count();
+    (fixed..=literal).rev().find_map(|n| {
+        let start: PathBuf = parts[..n].iter().collect();
+        let real = start.canonicalize().ok()?;
+        let rest: PathBuf = parts[n..].iter().collect();
+        Some(Path::new(&escape_path(&real.to_string_lossy())).join(rest))
+    })
+}
+
+fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Pattern> {
     let (base, tail) = if spec == "~" {
         (home?, "")
     } else if let Some(tail) = spec.strip_prefix("~/") {
@@ -561,12 +607,19 @@ fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<GlobMa
     };
     let escaped = escape_path(base.to_str()?);
     let absolute = paths::lexical(&Path::new(&escaped).join(tail));
-    GlobBuilder::new(absolute.to_str()?)
-        .literal_separator(true)
-        .backslash_escape(true)
-        .build()
-        .ok()
-        .map(|glob| glob.compile_matcher())
+    let exact = path_glob(absolute.to_str()?, false)?;
+    let mut guard = Vec::new();
+    for start in std::iter::once(absolute).chain(real_start(base, tail)) {
+        let start = start.to_str()?.trim_end_matches('/').to_string();
+        let below = (!start.ends_with("/*")).then(|| format!("{start}/**"));
+        for pattern in std::iter::once(start).chain(below) {
+            guard.push(path_glob(&pattern, false)?);
+            if ANY_CASE {
+                guard.push(path_glob(&pattern, true)?);
+            }
+        }
+    }
+    Some(Pattern::Path { exact, guard })
 }
 
 fn bash_pattern(spec: &str) -> Option<Pattern> {
