@@ -106,7 +106,7 @@ impl ReadsOps {
             ));
         };
         let now = (self.now)();
-        let placed = self.placed();
+        let placed = self.placed()?;
         let reach = Reach {
             org: &org,
             placing: &placed,

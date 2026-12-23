@@ -10,7 +10,9 @@ use notchling_engine::inbox::Item;
 use notchling_engine::limits::logic::IN_USE_FRESH_FOR;
 use notchling_engine::organizations::{Kind, Organizations, PERSONAL_ID};
 use notchling_engine::providers::ProviderId;
-use notchling_local_api::{bound_identity, ops, AgentIdentity, ApiError, Caller, OpSpec, Tier};
+use notchling_local_api::{
+    bound_identity, ops, AgentIdentity, ApiError, Caller, ErrorCode, OpSpec, Tier,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -680,8 +682,16 @@ impl ReadsOps {
         self.org_of_folder(folder)
     }
 
-    pub fn placed(&self) -> crate::search_scope::Placed {
-        crate::search_scope::Placed::new(self.orgs.view(), &self.home)
+    pub fn placed(&self) -> Result<crate::search_scope::Placed, ApiError> {
+        let view = self.orgs.view();
+        if view.is_closed() {
+            return Err(ApiError::new(
+                ErrorCode::Failed,
+                "The organizations can't be read right now, so nothing is shown. Try again.",
+            )
+            .with_reason("organizations_unreadable"));
+        }
+        Ok(crate::search_scope::Placed::new(view, &self.home))
     }
 }
 

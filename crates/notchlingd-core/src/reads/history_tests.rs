@@ -33,6 +33,25 @@ fn ids(reply: &Value) -> Vec<String> {
         .collect()
 }
 
+#[cfg(unix)]
+#[test]
+fn when_the_organizations_cannot_be_read_nothing_is_listed_as_personal() {
+    let rig = rigged("history-closed");
+    let _bound = bind_identity(Some(who(true, "s1", Some(PERSONAL_ID))));
+    assert_eq!(ids(&history(&rig, json!({}))), ["gone-far", "theirs"]);
+    let doc = notchling_engine::organizations::DOC;
+    notchling_engine::store::put_doc(&rig.data, doc, "not json").unwrap();
+    let refused = rig
+        .ops
+        .call(&caller(), ops::SESSIONS_HISTORY, &json!({}))
+        .unwrap_err();
+    assert_eq!(
+        refused.data.unwrap()["reason"],
+        json!("organizations_unreadable")
+    );
+    assert!(rig.ops.placed().is_err());
+}
+
 fn rigged(tag: &str) -> Rig {
     let rig = rig(tag);
     let (work, other) = (

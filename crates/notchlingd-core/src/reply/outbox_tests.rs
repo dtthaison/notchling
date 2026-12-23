@@ -266,6 +266,7 @@ fn reply_to_a_vanished_session_fails_and_removes_the_row() {
     r.threaded();
     let out = reply_in_thread(&r, "anyone there");
     assert!(until(|| retrying(&r)));
+    let id = rows(&r).remove(0).id;
     r.at(T0 + 41_000);
     r.postmen.waker()(IDLE);
     let err = out
@@ -275,9 +276,10 @@ fn reply_to_a_vanished_session_fails_and_removes_the_row() {
     assert_eq!(err.code, ErrorCode::Failed);
     assert_eq!(err.message, "No such session.");
     assert!(rows(&r).is_empty());
+    let removed = r.room.named("outbox.removed").pop().unwrap();
     assert_eq!(
-        r.room.named("outbox.removed").last().unwrap()["why"],
-        "removed"
+        (&removed["id"], &removed["why"]),
+        (&json!(id), &json!("removed"))
     );
     r.postmen.stop();
 }

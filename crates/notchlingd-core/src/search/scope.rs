@@ -107,7 +107,7 @@ pub fn call(
     let Some((reads, org)) = reads.and_then(|r| r.search_org(caller).map(|org| (r, org))) else {
         return Ok(no_session(op, args));
     };
-    pages.call_scoped(op, args, &org, &reads.placed())
+    pages.call_scoped(op, args, &org, &reads.placed()?)
 }
 
 #[cfg(test)]
