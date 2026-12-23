@@ -12,6 +12,7 @@ pub struct Nudge {
     pub agent_id: String,
     pub job_id: String,
     pub text: String,
+    pub cut: String,
 }
 
 #[derive(Debug, Default)]
@@ -32,6 +33,10 @@ impl WakeResumer {
 
     pub fn waiting(&self) -> bool {
         self.woke_at_ms.is_some()
+    }
+
+    pub fn told_after_network(&mut self, cut: &str) {
+        self.handled.insert(cut.to_string());
     }
 
     pub fn finished(&mut self, agent_id: &str) {
@@ -67,7 +72,7 @@ impl WakeResumer {
             let Some(cut) = cut_off(agent) else {
                 continue;
             };
-            if !self.handled.insert(cut) {
+            if !self.handled.insert(cut.clone()) {
                 continue;
             }
             self.sending.insert(agent.id.clone());
@@ -75,6 +80,7 @@ impl WakeResumer {
                 agent_id: agent.id.clone(),
                 job_id: job_id.clone(),
                 text: PROMPT.to_string(),
+                cut,
             });
         }
         nudges

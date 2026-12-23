@@ -13,7 +13,7 @@ fn cut(id: &str, at_ms: i64) -> Option<Cut> {
     Some(Cut {
         id: id.into(),
         at_ms,
-        worked: true,
+        worked_at_ms: Some(at_ms),
     })
 }
 
@@ -90,7 +90,7 @@ fn a_turn_that_times_out_again_and_again_is_not_told_to_go_on_for_ever() {
     while told < 40 {
         let mut lost = |_: &Agent| {
             cut(&format!("c{told}"), at).map(|cut| Cut {
-                worked: false,
+                worked_at_ms: Some(0),
                 ..cut
             })
         };
@@ -179,7 +179,7 @@ fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
         ("idle", format!("{FINE}\n{idle}\n"), true),
         ("later", format!("{LOST}\n{FINE}\n"), false),
         ("slept", format!("{FINE}\n{slept}\n"), false),
-        ("suspended", format!("{FINE}\n{suspended}\n"), false),
+        ("suspended", format!("{FINE}\n{suspended}\n"), true),
         ("limit", format!("{FINE}\n{limit}\n"), false),
     ] {
         let file = tmp.write(&format!("{name}.jsonl"), &text);
@@ -190,7 +190,6 @@ fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
         if let Some(got) = got {
             assert_eq!(got.id, "u-lost");
             assert_eq!(got.at_ms, 1_797_998_400_000);
-            assert!(got.worked);
         }
         assert_eq!(
             reader.cut_of(&a, now + WINDOW_MS + 60_000),
@@ -201,29 +200,82 @@ fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
 }
 
 #[test]
-fn a_cut_right_after_another_one_did_no_work() {
-    let tmp = TempDir::new("network-again");
+fn only_a_tool_that_ran_or_a_finished_reply_counts_as_work() {
+    let tmp = TempDir::new("network-work");
     let now = i64::try_from(UNIX_EPOCH.elapsed().unwrap().as_millis()).unwrap();
-    let asked = r#"{"type":"user","uuid":"u-2","message":{"content":"Continue"}}"#;
-    let again = LOST.replace("u-lost", "u-again");
-    for (name, text, worked) in [
+    let said = |kind: &str, more: &str, second: u32| {
+        format!(
+            r#"{{"type":"{kind}","uuid":"u-{second}","timestamp":"2026-12-23T03:00:{second:02}.000Z",{more}}}"#
+        )
+    };
+    let at = |second: i64| Some(1_797_994_800_000 + second * 1000);
+    let asked = |second| said("user", r#""message":{"content":"Continue"}"#, second);
+    let reply = |second| {
+        said(
+            "assistant",
+            r#""message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Half"}]}"#,
+            second,
+        )
+    };
+    let result = |error: bool, second| {
+        let content = format!(
+            r#""message":{{"content":[{{"type":"tool_result","tool_use_id":"t","is_error":{error}}}]}}"#
+        );
+        said("user", &content, second)
+    };
+    let quiet = said(
+        "assistant",
+        r#""message":{"model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]}"#,
+        5,
+    );
+    let helper = said(
+        "assistant",
+        r#""isSidechain":true,"message":{"content":[{"type":"text","text":"Done"}]}"#,
+        5,
+    );
+    for (name, before, worked_at) in [
+        ("nothing", vec![asked(1)], None),
+        ("a tool ran", vec![asked(1), result(false, 2)], at(2)),
+        ("a tool failed", vec![asked(1), result(true, 2)], None),
+        ("half a reply", vec![asked(1), reply(2), reply(3)], None),
+        ("a whole reply", vec![asked(1), reply(2), asked(3)], at(2)),
         (
-            "again",
-            format!("{FINE}\n{LOST}\n{asked}\n{again}\n"),
-            false,
+            "half a reply, cut twice",
+            vec![asked(1), reply(2), LOST.to_string(), asked(4)],
+            None,
         ),
         (
-            "worked",
-            format!("{LOST}\n{asked}\n{FINE}\n{again}\n"),
-            true,
+            "work before two cuts",
+            vec![result(false, 1), LOST.to_string(), asked(4)],
+            at(1),
         ),
+        ("not a real reply", vec![asked(1), quiet, asked(6)], None),
+        ("a subagent's reply", vec![asked(1), helper, asked(6)], None),
     ] {
-        let file = tmp.write(&format!("{name}.jsonl"), &text);
+        let last = LOST.replace("u-lost", "u-again");
+        let text = format!("{}\n{last}\n", before.join("\n"));
+        let file = tmp.write(&format!("{}.jsonl", name.replace(' ', "-")), &text);
         let mut a = job("a", AgentGroup::Completed);
         a.transcript_path = Some(file.to_string_lossy().into_owned());
         let got = CutReader::default().cut_of(&a, now).unwrap();
-        assert_eq!((got.id.as_str(), got.worked), ("u-again", worked), "{name}");
+        assert_eq!(
+            (got.id.as_str(), got.worked_at_ms),
+            ("u-again", worked_at),
+            "{name}"
+        );
     }
+}
+
+#[test]
+fn a_cut_the_sleep_loop_told_is_not_told_again() {
+    let mut r = NetworkResumer::default();
+    let agents = [job("a", AgentGroup::Completed)];
+    r.told_after_sleep("c1");
+    let late = WAITS_MS[6];
+    assert!(r
+        .check(&agents, late, true, &mut |_| cut("c1", 0))
+        .is_empty());
+    assert_eq!(r.check(&agents, late, true, &mut |_| cut("c2", 0)).len(), 1);
 }
 
 #[test]

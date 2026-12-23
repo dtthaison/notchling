@@ -493,7 +493,7 @@ fn a_job_the_network_cut_off_goes_on_when_it_is_back_and_the_setting_is_on() {
                 Some(notchling_engine::control::network::Cut {
                     id: "lost".into(),
                     at_ms: 0,
-                    worked: true,
+                    worked_at_ms: None,
                 })
             }),
         });
@@ -517,4 +517,69 @@ fn a_job_the_network_cut_off_goes_on_when_it_is_back_and_the_setting_is_on() {
             notchling_engine::control::network::PROMPT.to_string()
         )]
     );
+}
+
+fn both_loops(first: i64) -> (Rig, impl Fn(i64) -> usize) {
+    let mut r = rig();
+    *r.agents.lock().unwrap() = vec![job("a", AgentGroup::Completed)];
+    r.cut("a", "cut-1");
+    let wake = std::mem::replace(&mut r.wake, rig().wake);
+    let loops = Arc::try_unwrap(wake)
+        .ok()
+        .unwrap()
+        .with_network(NetworkSources {
+            enabled: Box::new(|| true),
+            connected: Box::new(|| true),
+            cut_of: Box::new(move |_, _, _| {
+                Some(notchling_engine::control::network::Cut {
+                    id: "cut-1".into(),
+                    at_ms: first,
+                    worked_at_ms: None,
+                })
+            }),
+        });
+    let now = r.now.clone();
+    let tick = move |ms: i64| {
+        now.store(ms, Ordering::SeqCst);
+        loops.tick_once().len()
+    };
+    (r, tick)
+}
+
+#[test]
+fn a_cut_by_sleep_that_is_a_network_error_too_gets_one_message() {
+    let (r, tick) = both_loops(1_000);
+    r.woke.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(tick(1_000), 0);
+    assert_eq!(tick(SETTLE_MS + 1_000), 1);
+    for minute in 1..20 {
+        assert_eq!(tick(minute * 60_000), 0, "minute {minute}");
+    }
+    assert_eq!(r.sent.lock().unwrap()[0].1, NUDGE);
+}
+
+#[test]
+fn a_cut_the_network_loop_told_is_left_alone_after_a_wake() {
+    let (r, tick) = both_loops(0);
+    assert_eq!(tick(60_000), 1);
+    r.woke.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(tick(61_000), 0);
+    assert_eq!(tick(62_000 + SETTLE_MS), 0);
+    assert_eq!(
+        r.sent.lock().unwrap()[0].1,
+        notchling_engine::control::network::PROMPT
+    );
+}
+
+#[test]
+fn when_the_sleep_loop_cannot_tell_a_job_the_network_loop_does() {
+    let (r, tick) = both_loops(5_000);
+    r.woke.fetch_add(1, Ordering::SeqCst);
+    r.refuse.store(true, Ordering::SeqCst);
+    assert_eq!(tick(1_000), 0);
+    assert_eq!(tick(SETTLE_MS + 1_000), 1, "it tried");
+    r.refuse.store(false, Ordering::SeqCst);
+    assert_eq!(tick(60_000), 1);
+    let sent = r.sent.lock().unwrap();
+    assert_eq!(sent[1].1, notchling_engine::control::network::PROMPT);
 }

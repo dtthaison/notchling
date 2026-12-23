@@ -40,7 +40,8 @@ fn waits_for_the_settle_time_then_nudges_once_per_cut() {
         [Nudge {
             agent_id: "a".into(),
             job_id: "job-a".into(),
-            text: PROMPT.into()
+            text: PROMPT.into(),
+            cut: "cut-1".into(),
         }]
     );
     resumer.finished("a");

@@ -237,6 +237,11 @@ impl WakeLoop {
                 watch.resumer.not_told(id);
             }
         }
+        let mut sleep = lock(&self.resumer);
+        for nudge in nudges.iter().filter(|n| !missed.contains(&n.agent_id)) {
+            sleep.told_after_network(&nudge.cut);
+        }
+        drop(sleep);
         nudges
     }
 
@@ -251,7 +256,12 @@ impl WakeLoop {
         let agents = (self.sources.agents)();
         let now = (self.sources.now_ms)();
         let nudges = lock(&self.resumer).check(&agents, now, true, &*self.sources.cut_off);
-        self.tell(&agents, &nudges, "sleep");
+        let missed = self.tell(&agents, &nudges, "sleep");
+        if let Some(watch) = lock(&self.network).as_mut() {
+            for nudge in nudges.iter().filter(|n| !missed.contains(&n.agent_id)) {
+                watch.resumer.told_after_sleep(&nudge.cut);
+            }
+        }
         for nudge in &nudges {
             lock(&self.resumer).finished(&nudge.agent_id);
         }

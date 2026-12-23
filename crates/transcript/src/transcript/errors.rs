@@ -64,18 +64,48 @@ pub fn limit_hit_in_file(path: &str) -> Option<LimitHit> {
 pub struct NetworkCut {
     pub id: String,
     pub at_ms: Option<i64>,
-    pub worked: bool,
+    pub worked_at_ms: Option<i64>,
 }
 
 fn is_api_error(obj: &Value) -> bool {
     obj.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true)
 }
 
-fn cut_by_sleep(line: &str, obj: &Value) -> bool {
-    is_api_error(obj)
-        && (str_of(obj, "streamCutCause") == Some("stream_suspended")
-            || str_of(obj, "apiError") == Some(SLEPT_KIND)
-            || line.contains("went to sleep mid-response"))
+fn at_ms(obj: &Value) -> Option<i64> {
+    date_field(obj).map(|at| (at * 1000.0) as i64)
+}
+
+fn tool_ran(obj: &Value) -> bool {
+    let content = obj.get("message").and_then(|m| m.get("content"));
+    content.and_then(Value::as_array).is_some_and(|items| {
+        items.iter().any(|item| {
+            str_of(item, "type") == Some("tool_result")
+                && item.get("is_error").and_then(Value::as_bool) != Some(true)
+        })
+    })
+}
+
+fn last_work_ms<'a>(newest_first: impl Iterator<Item = &'a Value>) -> Option<i64> {
+    let mut cut = true;
+    for obj in newest_first {
+        if obj.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        if str_of(obj, "type") == Some("user") {
+            if tool_ran(obj) {
+                return at_ms(obj);
+            }
+            cut = false;
+            continue;
+        }
+        let model = obj.get("message").and_then(|m| str_of(m, "model"));
+        if is_api_error(obj) {
+            cut = true;
+        } else if !cut && model != Some("<synthetic>") {
+            return at_ms(obj);
+        }
+    }
+    None
 }
 
 pub fn network_cut_in_file(path: &str) -> Option<NetworkCut> {
@@ -83,17 +113,17 @@ pub fn network_cut_in_file(path: &str) -> Option<NetworkCut> {
     let mut said = lines
         .iter()
         .rev()
-        .filter_map(|line| Some((line, user_or_assistant(line)?)));
-    let (line, last) = said.next()?;
+        .filter_map(|line| user_or_assistant(line));
+    let last = said.next()?;
     let network = str_of(&last, "apiError").is_some_and(|kind| NETWORK_KINDS.contains(&kind));
-    if !network || !is_api_error(&last) || cut_by_sleep(line, &last) {
+    if !network || !is_api_error(&last) {
         return None;
     }
-    let before = said.find(|(_, obj)| str_of(obj, "type") == Some("assistant"));
+    let before: Vec<Value> = said.collect();
     Some(NetworkCut {
         id: str_of(&last, "uuid")?.to_string(),
-        at_ms: date_field(&last).map(|at| (at * 1000.0) as i64),
-        worked: before.is_none_or(|(_, obj)| !is_api_error(&obj)),
+        at_ms: at_ms(&last),
+        worked_at_ms: last_work_ms(before.iter()),
     })
 }
 
@@ -103,7 +133,10 @@ pub fn sleep_cut_in_file(path: &str) -> Option<String> {
         .iter()
         .rev()
         .find_map(|line| Some((line, user_or_assistant(line)?)))?;
-    if !cut_by_sleep(line, &last) {
+    let slept = str_of(&last, "streamCutCause") == Some("stream_suspended")
+        || str_of(&last, "apiError") == Some(SLEPT_KIND)
+        || line.contains("went to sleep mid-response");
+    if !is_api_error(&last) || !slept {
         return None;
     }
     str_of(&last, "uuid").map(String::from)
