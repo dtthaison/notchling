@@ -75,7 +75,7 @@ fn pull_files_and_issue_parse() {
     gh.transport().ok("repos/octo/hello/issues/7", ISSUE, None);
     let files = gh.pull_files(&repo(), 12, None).unwrap().fresh().unwrap();
     assert_eq!(files.len(), 2);
-    assert_eq!(files[0].path, "crates/transcript/src/search/mod.rs");
+    assert_eq!(files[0].path, "crates/engine/src/search/mod.rs");
     assert_eq!((files[0].additions, files[0].deletions), (10, 2));
     assert_eq!(files[1].status, "added");
     let issue = gh.issue(&repo(), 7, None).unwrap().fresh().unwrap();
