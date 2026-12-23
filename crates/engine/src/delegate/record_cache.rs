@@ -1,4 +1,5 @@
 use super::record::Delegation;
+use notchling_platform::dir_stamp::{inode, DirStamp};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -21,11 +22,17 @@ struct Entry {
     record: Option<Delegation>,
 }
 
+struct List {
+    records: Arc<Vec<Delegation>>,
+    folder: Option<DirStamp>,
+}
+
 #[derive(Default)]
 pub struct RecordCache {
     files: HashMap<PathBuf, Entry>,
-    lists: HashMap<PathBuf, Arc<Vec<Delegation>>>,
+    lists: HashMap<PathBuf, List>,
     parsed: HashMap<PathBuf, u64>,
+    statted: HashMap<PathBuf, u64>,
 }
 
 impl RecordCache {
@@ -33,8 +40,17 @@ impl RecordCache {
         self.parsed.get(dir).copied().unwrap_or(0)
     }
 
+    pub fn statted_in(&self, dir: &Path) -> u64 {
+        self.statted.get(dir).copied().unwrap_or(0)
+    }
+
     fn current(&self, path: &Path, stamp: Stamp) -> bool {
         self.files.get(path).is_some_and(|e| e.stamp == stamp)
+    }
+
+    fn unchanged(&self, dir: &Path, folder: DirStamp) -> Option<Arc<Vec<Delegation>>> {
+        let list = self.lists.get(dir)?;
+        (list.folder == Some(folder)).then(|| list.records.clone())
     }
 }
 
@@ -42,24 +58,24 @@ fn locked(cache: &Mutex<RecordCache>) -> std::sync::MutexGuard<'_, RecordCache> 
     cache.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-#[cfg(unix)]
-fn inode(meta: &std::fs::Metadata) -> u64 {
-    std::os::unix::fs::MetadataExt::ino(meta)
+struct Listing {
+    files: Vec<(PathBuf, Stamp)>,
+    linked: bool,
 }
 
-#[cfg(not(unix))]
-fn inode(_: &std::fs::Metadata) -> u64 {
-    0
-}
-
-fn listing(dir: &Path) -> Vec<(PathBuf, Stamp)> {
+fn listing(dir: &Path) -> Listing {
+    let mut linked = false;
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+        return Listing {
+            files: Vec::new(),
+            linked,
+        };
     };
-    entries
+    let files = entries
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().ends_with(SUFFIX))
         .filter_map(|e| {
+            linked |= e.file_type().is_ok_and(|t| t.is_symlink());
             let path = e.path();
             let meta = std::fs::metadata(&path).ok()?;
             let stamp = Stamp {
@@ -69,7 +85,8 @@ fn listing(dir: &Path) -> Vec<(PathBuf, Stamp)> {
             };
             Some((path, stamp))
         })
-        .collect()
+        .collect();
+    Listing { files, linked }
 }
 
 fn parse(path: &Path) -> Option<Option<Delegation>> {
@@ -90,12 +107,23 @@ fn sorted(mut records: Vec<Delegation>) -> Vec<Delegation> {
 }
 
 pub fn read_cached(cache: &Mutex<RecordCache>, dir: &Path) -> Arc<Vec<Delegation>> {
-    let found = listing(dir);
+    read_cached_at(cache, dir, SystemTime::now())
+}
+
+fn read_cached_at(cache: &Mutex<RecordCache>, dir: &Path, now: SystemTime) -> Arc<Vec<Delegation>> {
+    let folder = DirStamp::of(dir);
+    if let Some(held) = folder.and_then(|folder| locked(cache).unchanged(dir, folder)) {
+        return held;
+    }
+    let listed = listing(dir);
+    let found = listed.files;
+    let settled = folder.filter(|folder| !listed.linked && folder.settled(now));
     let stamps: HashMap<&PathBuf, Stamp> = found.iter().map(|(p, s)| (p, *s)).collect();
     let mut local: HashMap<PathBuf, Option<Delegation>> = HashMap::new();
     let mut unreadable: HashSet<PathBuf> = HashSet::new();
     let mut attempts = 0;
     let mut changed = false;
+    *locked(cache).statted.entry(dir.to_path_buf()).or_default() += found.len() as u64;
     loop {
         attempts += 1;
         let todo: Vec<PathBuf> = {
@@ -147,23 +175,28 @@ pub fn read_cached(cache: &Mutex<RecordCache>, dir: &Path) -> Arc<Vec<Delegation
             .files
             .retain(|path, _| path.parent() != Some(dir) || stamps.contains_key(path));
         let removed = state.files.len() != before;
-        let held = state.lists.get(dir).cloned();
-        if let Some(held) =
-            held.filter(|_| complete && unreadable.is_empty() && !changed && !removed)
-        {
-            return held;
+        if complete && unreadable.is_empty() && !changed && !removed {
+            if let Some(list) = state.lists.get_mut(dir) {
+                list.folder = settled;
+                return list.records.clone();
+            }
         }
         let records: Vec<Delegation> = found
             .iter()
             .filter_map(|(path, _)| state.files.get(path).and_then(|e| e.record.clone()))
             .collect();
-        let list = Arc::new(sorted(records));
+        let records = Arc::new(sorted(records));
         if complete && unreadable.is_empty() {
             if state.lists.len() >= FOLDER_LIMIT {
                 state.lists.clear();
                 state.parsed.clear();
+                state.statted.clear();
             }
-            state.lists.insert(dir.to_path_buf(), list.clone());
+            let list = List {
+                records: records.clone(),
+                folder: settled,
+            };
+            state.lists.insert(dir.to_path_buf(), list);
         } else {
             state.lists.remove(dir);
         }
@@ -171,7 +204,7 @@ pub fn read_cached(cache: &Mutex<RecordCache>, dir: &Path) -> Arc<Vec<Delegation
             state.files.clear();
             state.lists.clear();
         }
-        return list;
+        return records;
     }
 }
 

@@ -5,6 +5,7 @@ mod app_procs;
 pub mod apps;
 pub mod awake;
 pub mod clock;
+pub mod dir_stamp;
 pub mod files;
 pub mod load;
 pub mod locale;

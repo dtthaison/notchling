@@ -2,7 +2,7 @@ use super::*;
 use crate::delegate::options::Tool;
 use crate::delegate::record::{write, Delegation, End};
 use crate::delegate::test_support::scratch;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 fn job(n: usize) -> Delegation {
     let options = crate::delegate::options::Options {
@@ -73,6 +73,74 @@ fn a_file_that_does_not_parse_is_left_out_and_not_parsed_again() {
     assert_eq!(read_cached(&cache, &dir).len(), 1);
     assert_eq!(read_cached(&cache, &dir).len(), 1);
     assert_eq!(locked(&cache).parsed_in(&dir), 2);
+}
+
+fn later() -> SystemTime {
+    SystemTime::now() + Duration::from_secs(5)
+}
+
+#[test]
+fn a_settled_folder_is_read_without_statting_a_file() {
+    let dir = scratch("cache-settled");
+    for n in 0..30 {
+        write(&dir, &job(n)).unwrap();
+    }
+    let cache = Mutex::new(RecordCache::default());
+    let first = read_cached_at(&cache, &dir, later());
+    assert_eq!(locked(&cache).statted_in(&dir), 30);
+    for _ in 0..3 {
+        assert!(Arc::ptr_eq(&first, &read_cached(&cache, &dir)));
+    }
+    assert_eq!(locked(&cache).statted_in(&dir), 30);
+}
+
+#[test]
+fn a_folder_changed_a_moment_ago_is_listed_again() {
+    let dir = scratch("cache-fresh");
+    write(&dir, &job(1)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    read_cached_at(&cache, &dir, SystemTime::now());
+    read_cached_at(&cache, &dir, SystemTime::now());
+    assert_eq!(locked(&cache).statted_in(&dir), 2);
+}
+
+#[test]
+fn a_new_a_replaced_and_a_removed_file_are_seen_at_once_in_a_settled_folder() {
+    let dir = scratch("cache-settled-moves");
+    write(&dir, &job(1)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached_at(&cache, &dir, later()).len(), 1);
+    std::thread::sleep(Duration::from_millis(50));
+    write(&dir, &job(2)).unwrap();
+    assert_eq!(read_cached_at(&cache, &dir, later()).len(), 2);
+    std::thread::sleep(Duration::from_millis(50));
+    let mut done = job(2);
+    done.ended = Some(2_000.0);
+    done.outcome = Some(End::Ok);
+    write(&dir, &done).unwrap();
+    assert_eq!(
+        read_cached_at(&cache, &dir, later())[1].outcome,
+        Some(End::Ok)
+    );
+    std::thread::sleep(Duration::from_millis(50));
+    std::fs::remove_file(dir.join(job(1).file_name())).unwrap();
+    assert_eq!(read_cached(&cache, &dir).len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_write_at_the_same_moment_is_seen() {
+    let dir = scratch("cache-same-moment");
+    write(&dir, &job(1)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    let moment = std::fs::metadata(&dir).unwrap().modified().unwrap();
+    assert_eq!(read_cached_at(&cache, &dir, moment).len(), 1);
+    write(&dir, &job(2)).unwrap();
+    std::fs::File::open(&dir)
+        .unwrap()
+        .set_modified(moment)
+        .unwrap();
+    assert_eq!(read_cached_at(&cache, &dir, moment).len(), 2);
 }
 
 #[test]

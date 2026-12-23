@@ -24,6 +24,7 @@ const WATCH: WatchConfig = WatchConfig {
     debounce: Duration::from_millis(100),
     max_latency: Duration::from_millis(500),
     settle: true,
+    shallow: true,
 };
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

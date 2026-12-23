@@ -4431,6 +4431,7 @@ version = "2.10.0"
 dependencies = [
  "block2",
  "gpui",
+ "image",
  "libc",
  "notchling-agent",
  "notchling-bridge",

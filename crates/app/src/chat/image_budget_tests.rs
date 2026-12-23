@@ -23,6 +23,39 @@ fn pictures_past_the_count_go_and_the_one_in_use_stays() {
 }
 
 #[test]
+fn what_the_last_two_frames_showed_is_not_dropped() {
+    let mut budget = Budget::new(50, 10);
+    budget.used(&"old", Some(20));
+    budget.frame();
+    budget.frame();
+    budget.used(&"a", Some(30));
+    budget.frame();
+    assert_eq!(budget.used(&"b", Some(30)), vec!["old"]);
+    assert_eq!(
+        budget.held(),
+        (2, 60),
+        "a was on screen: over budget for now"
+    );
+    assert!(budget.recent(&"a"));
+    budget.frame();
+    budget.touch(&"b");
+    budget.frame();
+    assert_eq!(budget.used(&"b", None), vec!["a"]);
+    assert_eq!(budget.held(), (1, 30));
+}
+
+#[test]
+fn a_replaced_picture_is_forgotten_with_its_bytes() {
+    let mut budget = Budget::new(100, 10);
+    budget.used(&"a", Some(40));
+    budget.used(&"b", Some(40));
+    budget.forget(&"a");
+    budget.forget(&"never");
+    assert_eq!(budget.held(), (1, 40));
+    assert!(budget.used(&"c", Some(60)).is_empty());
+}
+
+#[test]
 fn a_picture_still_loading_counts_once_its_size_is_known() {
     let mut budget = Budget::new(50, 10);
     assert!(budget.used(&"a", None).is_empty());

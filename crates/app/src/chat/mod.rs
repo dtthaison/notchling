@@ -62,6 +62,9 @@ mod html_preview_tests;
 pub mod image_budget;
 #[cfg(test)]
 mod image_budget_tests;
+pub mod image_fit;
+#[cfg(test)]
+mod image_fit_tests;
 pub mod image_size;
 pub mod inspector;
 pub mod job_fan;
