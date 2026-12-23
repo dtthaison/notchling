@@ -42,6 +42,7 @@ pub const PAGES: &[(&str, &[&str])] = &[
             "keepDisplayOn",
             "continueAfterSleep",
             "continueAfterNetworkLoss",
+            "continueAfterRestart",
         ],
     ),
     (

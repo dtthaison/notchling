@@ -238,6 +238,24 @@ fn the_child_pid_is_reported_before_the_job_reads_its_output() {
 
 #[cfg(unix)]
 #[test]
+fn a_job_that_ended_well_during_a_slow_start_report_is_not_timed_out() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(Some("/lanes/b")));
+    rig.deps.claude = std::sync::Arc::new(crate::delegate::test_support::ShScript {
+        script: format!("echo '{RESULT}'"),
+    });
+    rig.deps.claude_started = Some(std::sync::Arc::new(|_t: &ClaudeTarget, _pid| {
+        std::thread::sleep(Duration::from_millis(1500));
+        true
+    }));
+    let mut options = rig.options(Tool::Claude, "x");
+    options.timeout = Duration::from_secs(1);
+    let outcome = run(&options, &rig.deps);
+    assert!(!outcome.timed_out);
+    assert_eq!(outcome.error, None);
+}
+
+#[test]
 fn a_child_the_daemon_could_not_record_is_stopped_and_reported_done() {
     use std::sync::atomic::AtomicUsize;
     let mut rig = rig(AcpFake::new());

@@ -608,7 +608,8 @@ impl ClaudeDelegate {
         let job = self.running_job(&file, &id, caller)?;
         let child = Proc::of(self.pids.as_ref(), pid);
         let parent = self.pids.parent_of(pid);
-        let gone = child.start.is_none() && parent.is_none();
+        let ours = |parent| job.cli.is_none_or(|cli| parent == cli.pid);
+        let gone = child.start.is_none() && parent.is_none_or(ours);
         let child = match gone {
             true => Proc {
                 pid,

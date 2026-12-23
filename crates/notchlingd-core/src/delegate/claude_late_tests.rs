@@ -112,6 +112,10 @@ fn a_child_that_is_already_gone_still_counts_as_started() {
     s.started(&job, CHILD).unwrap();
     s.done(&job, T0 + 5.0).unwrap();
     assert_eq!(s.logged().len(), 1);
+    let waiting = s.job(json!({}), T0 + 5.5);
+    s.pids.parents.lock().unwrap().insert(CHILD + 5, CLI);
+    s.started(&waiting, CHILD + 5)
+        .expect("it ended and nobody has collected it yet");
     let other = s.job(json!({}), T0 + 6.0);
     s.pids.run(CHILD, 2, 1);
     assert!(

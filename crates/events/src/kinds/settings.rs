@@ -93,6 +93,7 @@ log_choice! {
         WhatsNewSeen = "whatsNewSeen",
         ShowWhatsNew = "showWhatsNew",
         ContinueAfterNetworkLoss = "continueAfterNetworkLoss",
+        ContinueAfterRestart = "continueAfterRestart",
         Unknown = "unknown",
     }
 }

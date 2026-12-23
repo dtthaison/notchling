@@ -509,9 +509,11 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
             let _ = watched_tx.send(());
         });
     }
+    let mut over_while_reporting = false;
     if let (Some(report), Some(target)) = (&deps.claude_started, &deps.claude_target) {
         let tracked = process.pid().is_some_and(|pid| report(target, pid));
-        let ending = deps.stop.load(Ordering::SeqCst) || timed_out.load(Ordering::SeqCst);
+        over_while_reporting = timed_out.load(Ordering::SeqCst);
+        let ending = deps.stop.load(Ordering::SeqCst) || over_while_reporting;
         if !tracked && !ending {
             stop_within(&process, STOP_WAIT);
             drop(finished_tx);
@@ -577,7 +579,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     o.timed_out = if exit.is_none() {
         timed_out_before
     } else {
-        timed_out.load(Ordering::SeqCst)
+        timed_out.load(Ordering::SeqCst) && !(over_while_reporting && code == Some(0))
     };
     if o.timed_out {
         o.error = Some(format!("Stopped after {} s.", options.timeout.as_secs()));

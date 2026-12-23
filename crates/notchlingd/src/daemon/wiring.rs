@@ -30,16 +30,18 @@ use crate::late_emit::{Events, LateEmit, LateSalt};
 use crate::layout::Layout;
 use crate::limits_ops::LimitsOps;
 use crate::limits_sources::{ClaudeLimits, ProviderLimits, SessionJobs};
+use crate::log_bus::wall_ms;
 use crate::log_ops::LogOps;
 use crate::models_ops::ModelsOps;
 use crate::op_group::OpGroup;
 use crate::outbox_inbox::OutboxNotice;
-use crate::outbox_ops::OutboxOps;
+use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::outbox_postman::Postmen;
 use crate::pages_ops::PagesOps;
 use crate::postmen_wiring::postmen_for;
 use crate::providers_daemon::ProviderStores;
 use crate::providers_ops::ProvidersOps;
+use crate::restart_turns::{self, RestartTurns, TurnSources};
 use crate::sessions_args::{every_tool, tagged, with_remote_kinds};
 use crate::settings_ops::{SettingsOps, SwitchStates};
 use crate::shell_jobs::ShellJobs;
@@ -383,6 +385,7 @@ pub struct Wired {
     history: Arc<DbSwitches>,
     log: OnceLock<(Arc<Mutex<EventsDb>>, Arc<LogOps>)>,
     pub wake: Arc<WakeLoop>,
+    pub turns: RestartTurns,
     pub codex_children: Arc<CodexChildren>,
     pub cluster: ClusterParts,
     session_asks: OnceLock<Arc<crate::session_asks::SessionAsks>>,
@@ -392,6 +395,44 @@ pub struct Wired {
     pub embed: OnceLock<Arc<crate::embed_ops::EmbedOps>>,
     pub bots: OnceLock<Arc<crate::bots_loop::BotsLoop>>,
     pub(crate) released: std::sync::atomic::AtomicBool,
+}
+
+fn turn_sources(
+    layout: &Layout,
+    codex: &Arc<CodexOps>,
+    agy: &Arc<AgyOps>,
+    hosts: &Arc<crate::agent_runner::AgentHosts>,
+    outbox: &Arc<OutboxOps>,
+    acting: &Arc<ActingOps>,
+    room: &Arc<dyn Room>,
+) -> TurnSources {
+    let (codex, agy, all) = (codex.clone(), agy.clone(), hosts.clone());
+    let (hosted, outbox) = (hosts.clone(), outbox.clone());
+    let (acting, room) = (acting.clone(), room.clone());
+    TurnSources {
+        enabled: restart_turns::setting(layout),
+        can_act: Box::new(move || acting.is_on() && room.can_answer()),
+        ended_with_us: Box::new(move || hosted.working()),
+        working: Box::new(move || {
+            let mut turns = all.working();
+            turns.extend(agy.working());
+            turns.extend(codex.runs().running().iter().map(|id| {
+                let id = id.strip_prefix("codex:").unwrap_or(id);
+                format!("codex:{id}")
+            }));
+            turns
+        }),
+        send: Box::new(move |session, text| {
+            let message = SendArgs {
+                id: session.to_string(),
+                text: text.to_string(),
+                clear_box: false,
+                options: None,
+                via: notchling_engine::outbox::Via::Agent,
+            };
+            outbox.send(&message).map(|_| ()).map_err(|e| e.message)
+        }),
+    }
 }
 
 impl Wired {
@@ -629,6 +670,10 @@ impl Wired {
         hosted.set(hosts.clone());
         ask.attach_agents(&hosts);
         hosts.attach_asks(ask.clone());
+        let turns = RestartTurns::open(
+            &layout.data_dir,
+            turn_sources(layout, &codex, &agy, &hosts, &outbox, &acting, &room),
+        );
         let binary = std::env::current_exe().and_then(std::fs::canonicalize).ok();
         let sidecar = AgySidecarOps::for_daemon(
             layout,
@@ -783,6 +828,7 @@ impl Wired {
             shells_watch,
             vault,
             hosts,
+            turns,
             consent,
             switch_asks,
             install,
@@ -898,6 +944,7 @@ impl Wired {
     }
 
     pub fn close(&self) {
+        self.turns.stopping(wall_ms());
         if let Some(names) = self.names.get() {
             names.close();
         }
