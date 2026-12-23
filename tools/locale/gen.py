@@ -26,8 +26,8 @@ RULE_MATCH = check.RULE_MATCH
 LOCALES = ROOT / "locales"
 RUST_DIR = ROOT / "crates/locale/src/generated"
 ARB_DIR = ROOT / "apps/flutter/lib/l10n"
-ENGINE_SRC = ROOT / "crates/engine/src"
-ENGINE_MIRROR = ROOT / "crates/engine/src/words/mirror.rs"
+ENGINE_SRC = [ROOT / f"crates/{name}/src" for name in ("core", "transcript", "engine")]
+ENGINE_MIRROR = ROOT / "crates/core/src/words/mirror.rs"
 
 
 def shown(path: Path) -> str:
@@ -196,9 +196,9 @@ def command_native(tree: check.Tree, ios: Optional[str], android: Optional[str])
             print(f"wrote {shown(dest)}")
 
 
-def engine_paths(args: argparse.Namespace, rust_dir: Path) -> Tuple[Optional[Path], Optional[Path]]:
+def engine_paths(args: argparse.Namespace, rust_dir: Path) -> Tuple[Optional[List[Path]], Optional[Path]]:
     if args.engine_src or args.engine_mirror:
-        return (Path(args.engine_src) if args.engine_src else None, Path(args.engine_mirror) if args.engine_mirror else None)
+        return ([Path(args.engine_src)] if args.engine_src else None, Path(args.engine_mirror) if args.engine_mirror else None)
     if rust_dir.resolve() == (ROOT / "crates/locale/src/generated").resolve():
         return ENGINE_SRC, ENGINE_MIRROR
     return None, None

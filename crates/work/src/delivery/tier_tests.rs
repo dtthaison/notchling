@@ -382,7 +382,7 @@ fn rewriting_a_golden_is_t2_and_adding_one_is_not() {
 #[test]
 fn deleting_or_weakening_a_test_is_t2_even_when_the_config_lists_tests_t0() {
     let rules = with(include_str!("../../../../.notchling/delivery.json"));
-    let path = "crates/engine/src/search/hybrid_tests.rs";
+    let path = "crates/transcript/src/search/hybrid_tests.rs";
     let removed = FileChange {
         removed: true,
         ..file(path, 40)
@@ -412,9 +412,9 @@ fn a_patch_that_ignores_a_test_or_loses_assertions_weakens() {
 fn a_golden_file_outside_a_golden_folder_is_t2_when_rewritten() {
     let rules = with(r#"{"version":1,"approvers":["a"],"tiers":{"t1":["crates/**"]}}"#);
     for path in [
-        "crates/engine/src/search/hybrid_golden.json",
-        "crates/engine/src/search/filter_golden.json",
-        "crates/engine/src/search/parse_facets_golden.json",
+        "crates/transcript/src/search/hybrid_golden.json",
+        "crates/transcript/src/search/filter_golden.json",
+        "crates/transcript/src/search/parse_facets_golden.json",
     ] {
         assert!(super::tier::rewrites_golden(path), "{path}");
         assert_eq!(rules.classify(&[file(path, 1)], 1), Tier::T2, "{path}");

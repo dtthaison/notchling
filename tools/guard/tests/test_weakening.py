@@ -48,7 +48,7 @@ class WeakeningTests(unittest.TestCase):
                          ["WEAK-SKIP"])
 
     def test_bidi_rejected(self):
-        self.assertEqual(rules(chg("crates/engine/src/search/s.rs", "M", added=["let a = 1 \u202e"])),
+        self.assertEqual(rules(chg("crates/transcript/src/search/s.rs", "M", added=["let a = 1 \u202e"])),
                          ["WEAK-UNICODE"])
 
     def test_zero_width_rejected(self):

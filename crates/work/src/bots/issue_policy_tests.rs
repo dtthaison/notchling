@@ -133,7 +133,7 @@ fn paths_the_user_guards_are_found_in_prose() {
         "edit .claude/skills/x/SKILL.md",
         "see docs/notes/chat.md",
         "crates/engine/src/accounts/store.rs leaks",
-        "crates/engine/src/settings/keys.rs",
+        "crates/core/src/settings/keys.rs",
         "fix ~/.claude/settings.json handling",
         "look at `crates/notchlingd/src/settings_ops.rs`.",
         "the repro is in crates/app/src/accounts_view.rs.",

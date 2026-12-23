@@ -479,6 +479,7 @@ UNSAFE_CRATES = {
     "app": "AppKit, CoreGraphics and LocalAuthentication calls",
     "bridge": "getifaddrs for the addresses the phone bridge listens on",
     "cluster": "a FIFO in the tests of hostile grant files",
+    "core": "file locks, the clean-up at exit of tests and owner checks",
     "embed": "memory maps and the GPU calls of the embedding model",
     "engine": "process, socket, file lock and clock system calls",
     "local-api": "the peer's user id, inherited descriptors and spawning",
@@ -486,6 +487,7 @@ UNSAFE_CRATES = {
     "platform": "the operating system layer: FSEvents, power, notifications, sysctl",
     "ptyhost": "the pseudo terminal and its socket",
     "term": "the unix pseudo terminal",
+    "transcript": "file checks and memory maps of the search index",
     "work": "process groups and file permissions of check runs",
 }
 UNSAFE_WORD = re.compile(r"(?<![\w#])unsafe(?!\w)")
@@ -560,7 +562,7 @@ RULES: List[Rule] = [
     Rule("LINT-NO-UNBOUNDED-WAIT", "A wait in the daemon or engine has a deadline: use recv_timeout, wait_timeout and a read timeout; "
          "a join, recv or wait without one hung a build 13 hours",
          ("crates/notchlingd/src/**/*.rs", "crates/engine/src/**/*.rs", "crates/bridge/src/**/*.rs",
-          "crates/cluster/src/**/*.rs"), _unbounded_wait,
+          "crates/cluster/src/**/*.rs", "crates/core/src/**/*.rs", "crates/transcript/src/**/*.rs"), _unbounded_wait,
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv(); }\n"),
          ("crates/engine/src/x.rs", "fn f() { let v = rx.recv_timeout(d); }\n"),
          exclude=TEST_FILES),
@@ -568,7 +570,7 @@ RULES: List[Rule] = [
          "unwrap_or_else(|e| e.into_inner()); no .unwrap(), .unwrap_err(), .expect(, .expect_err(, those four passed as "
          "an Option or Result function, panic!, unreachable!, todo! or unimplemented!; a method of your own named "
          "expect or unwrap is flagged too: rename it",
-         tuple(f"crates/{c}/src/**/*.rs" for c in ("notchlingd", "engine", "cluster", "work", "local-api")), panic_lint.no_panic,
+         tuple(f"crates/{c}/src/**/*.rs" for c in ("notchlingd", "engine", "cluster", "core", "transcript", "work", "local-api")), panic_lint.no_panic,
          ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap(); }\n"),
          ("crates/engine/src/x.rs", "fn f(m: &Mutex<u8>) { let g = m.lock().unwrap_or_else(|e| e.into_inner()); }\n"),
          exclude=TEST_FILES),
@@ -584,7 +586,7 @@ RULES: List[Rule] = [
          ("crates/**/*.rs",), _claude_file_parse,
          ("crates/engine/src/x.rs", 'fn f(d: &Path) { let p = d.join("sessions").join("1.json"); let v: Value = serde_json::from_slice(&read(p)).unwrap(); }\n'),
          ("crates/engine/src/x.rs", 'fn f(d: &Path) { let p = d.join("sessions").join("1.json"); let v = parse_object(&read(p)); }\n'),
-         exclude=TEST_FILES + ("crates/engine/src/guard/**",)),
+         exclude=TEST_FILES + ("crates/core/src/guard/**",)),
     Rule("LINT-TEST-REAL-STATE", "A test never touches the real Keychain, ssh, gh or the real ~/.claude, ~/.codex and ~/.gemini: "
          "no SystemSecurity, no Command::new of security, ssh or gh, and no home_dir or $HOME read next to those folders; "
          "pass a temp root and a fake runner",
@@ -635,7 +637,7 @@ GUARD_RULES: List[Rule] = [
          ("crates/**/*.rs",), _tool_branch,
          ("crates/app/src/chat/x.rs", "fn f(t: Tool) -> u8 { match t { Tool::Codex => 1, _ => 0 } }\n"),
          ("crates/app/src/chat/x.rs", "fn f(t: Tool) -> u8 { provider(t).limit() }\n"),
-         exclude=EXCLUDE + NEUTRAL_TEST_FILES + ("crates/engine/src/contract/**",)),
+         exclude=EXCLUDE + NEUTRAL_TEST_FILES + ("crates/engine/src/contract/**", "crates/transcript/src/tool.rs")),
     Rule("GUARD-FORGE", "GitHub is reached only through the GitHub forge adapter (forge/github/): no gh command, GH_ variable, "
          "api.github.com or github.com URL elsewhere. Counted per reference in each file; the count only shrinks",
          ("crates/**/*.rs",), _forge_call,

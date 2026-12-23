@@ -19,7 +19,7 @@ fn prot(existing: &[&str], adds: &[&str]) -> Vec<String> {
 fn view_in_zone_and_model_protected() {
     let z = zones();
     assert!(z.in_zone("crates/app/src/chat/view/row.rs"));
-    assert!(!z.in_zone("crates/engine/src/reply/plan.rs"));
+    assert!(!z.in_zone("crates/transcript/src/reply/plan.rs"));
     assert!(!z.in_zone("crates/notchlingd/src/main.rs"));
 }
 
@@ -33,8 +33,8 @@ fn notch_views_and_transcript_readers_are_in_zone() {
         );
     }
     assert!(z.in_zone("crates/kit/src/button.rs"));
-    assert!(z.in_zone("crates/engine/src/transcript/reader.rs"));
-    assert!(z.in_zone("crates/engine/src/search/rank.rs"));
+    assert!(z.in_zone("crates/transcript/src/transcript/reader.rs"));
+    assert!(z.in_zone("crates/transcript/src/search/rank.rs"));
 }
 
 #[test]

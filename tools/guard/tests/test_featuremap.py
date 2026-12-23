@@ -22,19 +22,19 @@ class FeatureMapTests(unittest.TestCase):
         self.assertEqual(featuremap.check(repo), [])
 
     def test_short_path_in_its_crates_row_counts(self):
-        row = "| Engine | `crates/engine/`; `src/reply/` and `src/viz/` | t | protected | E3 |\n"
-        repo = repo_with(row, "crates/engine/src/reply/plan.rs", "crates/engine/src/viz/mod.rs")
+        row = "| Transcript | `crates/transcript/`; `src/reply/` and `src/viz/` | t | protected | E3 |\n"
+        repo = repo_with(row, "crates/transcript/src/reply/plan.rs", "crates/transcript/src/viz/mod.rs")
         self.assertEqual(featuremap.check(repo), [])
 
     def test_short_path_in_another_crates_row_does_not_count(self):
         row = "| Kit | `crates/kit/`; `src/reply/` | t | auto | U0 |\n"
-        problems = featuremap.check(repo_with(row, "crates/engine/src/reply/plan.rs"))
+        problems = featuremap.check(repo_with(row, "crates/transcript/src/reply/plan.rs"))
         self.assertEqual(len(problems), 1)
-        self.assertIn("crates/engine/src/reply/", problems[0])
+        self.assertIn("crates/transcript/src/reply/", problems[0])
 
     def test_short_path_outside_a_table_does_not_count(self):
         text = "`crates/engine/` keeps `src/reply/`.\n"
-        self.assertEqual(len(featuremap.check(repo_with(text, "crates/engine/src/reply/plan.rs"))), 1)
+        self.assertEqual(len(featuremap.check(repo_with(text, "crates/transcript/src/reply/plan.rs"))), 1)
 
     def test_nested_short_path_is_not_a_crate_folder(self):
         row = "| App | `crates/app/`; `chat/src/view/` | t | auto | U1 |\n"

@@ -40,13 +40,14 @@ OWNERS = {
     "tools/guard/zones.json": ["notchling-engine", "notchling-notchlingd"],
     "tools/bots/replay/": ["notchling-notchlingd"],
     "tools/locale/tests/": ["notchling-locale"],
-    "tools/embed-eval/data/": ["notchling-embed", "notchling-engine"],
+    "tools/embed-eval/data/": ["notchling-embed", "notchling-engine", "notchling-transcript"],
 }
 
 
 READERS = {
     "crates/app/fixtures/": ["notchling-bridge", "notchling-engine"],
-    "crates/engine/src/settings/keys/": ["notchling-events"],
+    "crates/engine/tests/fixtures/": ["notchling-transcript"],
+    "crates/core/src/settings/keys/": ["notchling-events"],
 }
 
 

@@ -127,7 +127,7 @@ class ClaudeFileParseTests(unittest.TestCase):
         for path in (ENGINE, "crates/app/src/x.rs", "crates/notchlingd/src/x.rs"):
             self.assertTrue(r.applies(path), path)
         for path in ("crates/engine/src/x_tests.rs", "crates/engine/src/tests_x.rs", "crates/engine/tests/x.rs",
-                     "crates/app/src/testutil.rs", "crates/engine/src/guard/state.rs", "tools/x.rs"):
+                     "crates/app/src/testutil.rs", "crates/core/src/guard/state.rs", "tools/x.rs"):
             self.assertFalse(r.applies(path), path)
 
     def test_bad_and_good_probes_behave(self):

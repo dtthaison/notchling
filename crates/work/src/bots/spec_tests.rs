@@ -11,7 +11,7 @@ fn tracked() -> Tracked {
     Tracked::from_files([
         "crates/app/src/inbox/view.rs",
         "crates/app/src/inbox/row.rs",
-        "crates/engine/src/reply/plan.rs",
+        "crates/transcript/src/reply/plan.rs",
         "docs/notes/inbox.md",
         "docs/chat-design.md",
         "apps/flutter/test/chat/chat_test.dart",
@@ -315,9 +315,9 @@ fn protected_follows_the_zone_file() {
     let p = plan_for(&good(), "dtthaison", Some(&z));
     assert!(!p.is_protected());
     assert!(!p.outside);
-    let v = with("where", json!(["crates/engine/src/reply/plan.rs"]));
+    let v = with("where", json!(["crates/transcript/src/reply/plan.rs"]));
     let p = plan_for(&v, "dtthaison", Some(&z));
-    assert_eq!(p.protected, vec!["crates/engine/src/reply/plan.rs"]);
+    assert_eq!(p.protected, vec!["crates/transcript/src/reply/plan.rs"]);
 }
 
 #[test]
@@ -325,18 +325,18 @@ fn a_folder_in_where_is_protected_when_any_file_in_it_is() {
     let z = ZoneSet::parse(ZONES).unwrap();
     let v = with("where", json!(["crates"]));
     let p = plan_for(&v, "dtthaison", Some(&z));
-    assert_eq!(p.protected, vec!["crates/engine/src/reply/plan.rs"]);
+    assert_eq!(p.protected, vec!["crates/transcript/src/reply/plan.rs"]);
 }
 
 #[test]
 fn a_part_s_paths_count_for_protected() {
     let z = ZoneSet::parse(ZONES).unwrap();
     let mut v = big(2);
-    v["split"][1]["where"] = json!(["crates/engine/src/reply/plan.rs"]);
+    v["split"][1]["where"] = json!(["crates/transcript/src/reply/plan.rs"]);
     let p = plan_for(&v, "dtthaison", Some(&z));
     assert_eq!(
         p.protected,
-        vec!["docs/notes/inbox.md", "crates/engine/src/reply/plan.rs"]
+        vec!["docs/notes/inbox.md", "crates/transcript/src/reply/plan.rs"]
     );
 }
 
@@ -384,7 +384,7 @@ fn the_json_of_a_plan_carries_what_code_added() {
 #[test]
 fn the_markdown_has_fixed_headings_and_flags() {
     let z = ZoneSet::parse(ZONES).unwrap();
-    let v = with("where", json!(["crates/engine/src/reply/plan.rs"]));
+    let v = with("where", json!(["crates/transcript/src/reply/plan.rs"]));
     let md = plan_for(&v, "stranger", Some(&z)).markdown();
     for heading in [
         "# Plan for issue #5",
@@ -415,10 +415,10 @@ fn the_markdown_of_a_split_lists_the_parts() {
 #[test]
 fn only_so_many_protected_paths_are_shown() {
     let names: Vec<String> = (0..80)
-        .map(|i| format!("crates/engine/src/reply/f{i}.rs"))
+        .map(|i| format!("crates/transcript/src/reply/f{i}.rs"))
         .collect();
     let tracked = Tracked::from_files(names.iter().map(String::as_str));
-    let v = with("where", json!(["crates/engine/src/reply"]));
+    let v = with("where", json!(["crates/transcript/src/reply"]));
     let spec = Spec::parse(&v, &tracked).unwrap();
     let z = ZoneSet::parse(ZONES).unwrap();
     let p = Plan::build(

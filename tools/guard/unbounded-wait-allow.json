@@ -27,7 +27,7 @@
    "reason": "Back-pressure wait: a handler slot frees when a running handler ends, and each handler ends on its own socket deadline."
   },
   {
-   "path": "crates/engine/src/control/launcher.rs",
+   "path": "crates/transcript/src/control/launcher.rs",
    "text": "runner.join().expect(\"thread\").expect(\"ran\");",
    "reason": "A thread the test started to run one bounded call; the test joins it to read the result."
   },

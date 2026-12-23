@@ -2,7 +2,7 @@ use super::*;
 use crate::delegate::test_support::scratch;
 use std::time::Duration;
 
-const TABLE: &str = "# Feature map\n\nSome words about it.\n\n| Area | Folders and files | Tests | Zone | Parts |\n| --- | --- | --- | --- | --- |\n| Search | `crates/engine/src/search/` (`rank.rs` matching) | beside | auto | E1 |\n| Chat | `crates/app/src/chat/` | beside | protected | U2 |\n| Delegation | `crates/engine/src/delegate/` | beside | mixed | none |\n";
+const TABLE: &str = "# Feature map\n\nSome words about it.\n\n| Area | Folders and files | Tests | Zone | Parts |\n| --- | --- | --- | --- | --- |\n| Search | `crates/transcript/src/search/` (`rank.rs` matching) | beside | auto | E1 |\n| Chat | `crates/app/src/chat/` | beside | protected | U2 |\n| Delegation | `crates/engine/src/delegate/` | beside | mixed | none |\n";
 
 struct Fixture {
     root: PathBuf,
@@ -110,7 +110,7 @@ fn a_row_matches_the_folder_path() {
         areas(&feature_rows(
             TABLE,
             "something else",
-            "crates/engine/src/search/"
+            "crates/transcript/src/search/"
         )),
         ["Search"]
     );

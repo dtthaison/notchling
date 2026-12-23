@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Dict, Iterable, Set, Tuple
+from typing import Dict, Iterable, List, Set, Tuple
 
 FN_RE = re.compile(r"        pub fn (\w+)\(([^)]*)\) -> ([^{]+?) \{\n\s+(.*?)\n        \}")
 CONST_RE = re.compile(r"pub const (\w+): Text = Text\(\d+, (\d+)\);")
@@ -115,10 +115,10 @@ def lines_for(module: str, names: Iterable[str], fns: Dict[str, Tuple[str, str, 
     return lines
 
 
-def render(rust_files: Dict[str, str], engine_src: Path) -> str:
+def render(rust_files: Dict[str, str], engine_srcs: List[Path]) -> str:
     modules = messages(rust_files)
-    wanted = {(m, f) for m, f in used(engine_src) if f != "*"}
-    for module in glob_modules(engine_src):
+    wanted = {(m, f) for m, f in set().union(*(used(src) for src in engine_srcs)) if f != "*"}
+    for module in set().union(*(glob_modules(src) for src in engine_srcs)):
         wanted.update((module, fn) for fn in modules.get(module, {}))
     missing = sorted(f"{m}::{f}" for m, f in wanted if m in modules and f not in modules[m])
     if missing:
