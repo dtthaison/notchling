@@ -348,9 +348,9 @@ impl Link for Wire {
     }
 }
 
-struct Marker;
+pub(super) struct Marker;
 
-fn token(name: &str) -> VaultEntry {
+pub(super) fn token(name: &str) -> VaultEntry {
     VaultEntry {
         ask: Some(false),
         allow_rev: None,

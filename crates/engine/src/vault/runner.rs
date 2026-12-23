@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 pub const COULD_NOT_RUN: i32 = 127;
@@ -67,25 +67,48 @@ pub fn run(
     }
 }
 
-const VERDICT_TICK: Duration = Duration::from_millis(5);
+const VERDICT_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
-pub(super) struct Verdict(OnceLock<bool>);
+pub(super) struct Verdict {
+    whole: Mutex<Option<bool>>,
+    given: Condvar,
+    #[cfg(test)]
+    wakes: std::sync::atomic::AtomicUsize,
+}
 
 impl Verdict {
     pub(super) fn set(&self, whole: bool) {
-        let _ = self.0.set(whole);
+        let mut held = self.whole.lock().unwrap_or_else(|e| e.into_inner());
+        held.get_or_insert(whole);
+        self.given.notify_all();
     }
 
     fn whole(&self) -> bool {
+        let mut held = self.whole.lock().unwrap_or_else(|e| e.into_inner());
         loop {
-            if let Some(whole) = self.0.get() {
-                return *whole;
+            if let Some(whole) = *held {
+                return whole;
             }
-            std::thread::sleep(VERDICT_TICK);
+            held = self
+                .given
+                .wait_timeout(held, VERDICT_WAIT)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+            #[cfg(test)]
+            self.wakes.fetch_add(1, Ordering::SeqCst);
         }
     }
+
+    #[cfg(test)]
+    fn wakes(&self) -> usize {
+        self.wakes.load(Ordering::SeqCst)
+    }
 }
+
+#[cfg(test)]
+#[path = "runner_tests.rs"]
+mod tests;
 
 pub(super) fn pump(
     from: impl Read,

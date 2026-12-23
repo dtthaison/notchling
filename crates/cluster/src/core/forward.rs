@@ -351,10 +351,9 @@ impl NodeCore {
                         }
                     }
                 }
-                Err(WireError::new(
-                    &clean_reason(&e.code),
-                    clean_reason(&e.message),
-                ))
+                let mut why = WireError::new(&clean_reason(&e.code), clean_reason(&e.message));
+                why.reason = e.reason.as_deref().map(clean_reason);
+                Err(why)
             }
             None => Ok(ok.unwrap_or(Value::Null)),
         };

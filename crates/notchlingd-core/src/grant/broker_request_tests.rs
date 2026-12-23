@@ -114,6 +114,41 @@ fn a_failed_refresh_leaves_what_the_machine_already_held() {
 }
 
 #[test]
+fn permission_lost_midway_takes_back_what_was_delivered_held_or_not() {
+    let fake = Arc::new(Fake::default());
+    fake.expect("api-key", false);
+    fake.expect("db-pass", false);
+    let vault = member("vault-mac");
+    let w = worker(&["api-key", "db-pass"]);
+    let job = job_on(&w, &["api-key", "db-pass"], JobState::Running);
+    let state = cluster(&vault, &vault, &w, job.clone());
+    let lost = w.id.clone();
+    fake.with(|i| {
+        i.state = Some(state);
+        i.me = Some(vault.id.clone());
+        i.after_send = Some(Box::new(move |f| {
+            f.with(|i| {
+                if let Some(state) = i.state.as_mut() {
+                    if let Some(found) = state.members.get_mut(&lost) {
+                        found.secrets = Default::default();
+                    }
+                }
+            })
+        }));
+    });
+    let mut args = request_args(&job);
+    args["names"] = json!(["api-key", "db-pass"]);
+    args["held"] = json!(["api-key", "db-pass"]);
+    broker(&fake)
+        .request(&origin(&w), &args)
+        .expect_err("not allowed any more");
+    assert_eq!(sent(&fake, GRANT_DELIVER).len(), 1);
+    let revoked = sent(&fake, GRANT_REVOKE);
+    assert_eq!(revoked.len(), 1, "{revoked:?}");
+    assert_eq!(revoked[0]["names"], json!(["api-key"]));
+}
+
+#[test]
 fn a_request_waits_while_another_node_is_primary() {
     let (fake, w, job) = request_rig(false);
     let out = broker(&fake)

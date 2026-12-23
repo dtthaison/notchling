@@ -7,6 +7,7 @@ use crate::vault_caller::Processes;
 use crate::vault_ops::{reason_of, WorkerUse, DENIED, WOULD_ASK};
 use notchling_cluster::grant_files::{GrantFile, GrantStore};
 use notchling_cluster::grants::{decode_env, GRANT_TTL_MS};
+use notchling_cluster::versions::FEATURE_VAULT_LIVE;
 use notchling_cluster::wire::{Origin, OriginTier};
 use notchling_cluster::{ClusterState, JobState, NodeId, Tool};
 use notchling_engine::control::grant_value::GrantValue;
@@ -385,10 +386,14 @@ impl GrantUse {
                 Some(_) => {}
             }
         }
+        let too_old = live && self.predates_live(vault);
         if !absent.is_empty() {
+            if too_old {
+                return Err(failed(notchling_locale::vault::needs_newer()));
+            }
             self.ask((job, vault), &absent, &said, (live, false))?;
         }
-        if !older.is_empty() {
+        if !older.is_empty() && !too_old {
             if let Err(why) = self.ask((job, vault), &older, &said, (live, true)) {
                 if !matches!(reason_of(&why), Some(WOULD_ASK | UNREACHABLE)) {
                     return Err(why);
@@ -396,6 +401,16 @@ impl GrantUse {
             }
         }
         self.usable(job, names, live)
+    }
+
+    fn predates_live(&self, vault: &NodeId) -> bool {
+        self.view.state().is_some_and(|state| {
+            state
+                .members
+                .get(vault)
+                .and_then(|member| member.versions.as_ref())
+                .is_some_and(|told| !told.features.iter().any(|f| f == FEATURE_VAULT_LIVE))
+        })
     }
 
     fn ask(
@@ -427,9 +442,12 @@ impl GrantUse {
             }
         })?;
         if let Some(why) = reply.get("waiting").and_then(Value::as_str) {
-            return Err(failed(format!(
-                "secret isn't available yet: waiting for {why}"
-            )));
+            let waits = failed(format!("secret isn't available yet: waiting for {why}"));
+            return Err(if quiet {
+                waits.with_reason(UNREACHABLE)
+            } else {
+                waits
+            });
         }
         if live && reply.get("live").and_then(Value::as_bool) != Some(true) {
             return Err(failed(notchling_locale::vault::needs_newer()));

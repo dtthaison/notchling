@@ -1,4 +1,5 @@
-use crate::vault_ops::{Looked, ReleaseFor, Released, Still};
+use crate::grant_use::UNREACHABLE;
+use crate::vault_ops::{reason_of, Looked, ReleaseFor, Released, Still};
 use notchling_cluster::grants::{decide, expires_ms, GrantAsk, GrantDecision};
 use notchling_cluster::wire::Origin;
 use notchling_cluster::{ClusterState, Job, Member, NodeId, Tool};
@@ -122,6 +123,14 @@ fn failed(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::Failed, message)
 }
 
+fn missed(quiet: bool, why: ApiError) -> ApiError {
+    if quiet {
+        ApiError::new(ErrorCode::Unavailable, why.message).with_reason(UNREACHABLE)
+    } else {
+        why
+    }
+}
+
 fn canonical(names: &[String]) -> Result<Vec<String>, ApiError> {
     let mut seen: Vec<String> = Vec::new();
     for name in names {
@@ -235,13 +244,23 @@ impl GrantBroker {
             }
         }
         let still = || self.still(&job.id, &names);
-        let released = self.vault.release(who, &names, &still)?;
+        let released =
+            self.vault
+                .release(who, &names, &still)
+                .map_err(|e| match reason_of(&e) {
+                    None if !self.is_primary_vault() => missed(who.quiet, e),
+                    _ => e,
+                })?;
         let expires = expires_ms((self.clock)());
         let changed = |why: String, unsent: &[String]| {
             for name in unsent {
                 self.audit.refused(&job.spec.node, who, name);
             }
-            refused(why)
+            if self.is_primary_vault() {
+                refused(why)
+            } else {
+                missed(who.quiet, refused(why))
+            }
         };
         still().map_err(|why| changed(why, &names))?;
         for (entry, _) in &released.values {
@@ -257,20 +276,20 @@ impl GrantBroker {
                 .map_err(|_| failed(LOG_DOWN))?;
         }
         let mut delivered: Vec<String> = Vec::new();
-        let take_back = |sent: &[String]| {
-            let new: Vec<String> = sent
+        let take_back = |sent: &[String], kept: &[String]| {
+            let gone: Vec<String> = sent
                 .iter()
-                .filter(|name| !held.contains(name))
+                .filter(|name| !kept.contains(name))
                 .cloned()
                 .collect();
-            if !new.is_empty() {
-                let _ = self.revoke_names(&job.id, &job.spec.node, Some(&new));
+            if !gone.is_empty() {
+                let _ = self.revoke_names(&job.id, &job.spec.node, Some(&gone));
             }
         };
         for (entry, value) in &released.values {
             let name = entry.id();
             if let Err(why) = still() {
-                take_back(&delivered);
+                take_back(&delivered, &[]);
                 let unsent = &names[delivered.len().min(names.len())..];
                 return Err(changed(why, unsent));
             }
@@ -286,12 +305,19 @@ impl GrantBroker {
             if let Err(e) = self.link.call(&job.spec.node, GRANT_DELIVER, args) {
                 let mut sent = delivered.clone();
                 sent.push(name);
-                take_back(&sent);
-                return Err(e);
+                take_back(&sent, held);
+                return Err(missed(who.quiet, e));
             }
             delivered.push(name);
         }
         Ok(Grant::Delivered(delivered))
+    }
+
+    fn is_primary_vault(&self) -> bool {
+        match (self.view.state(), self.view.me()) {
+            (Some(state), Some(me)) => state.vault == me && state.home == me,
+            _ => false,
+        }
     }
 
     fn still(&self, job: &str, names: &[String]) -> Result<(), String> {
@@ -345,12 +371,13 @@ impl GrantBroker {
 
     pub fn request(&self, origin: &Origin, args: &Value) -> Result<Value, ApiError> {
         let usage = "grant.request takes {job, names, command, folder}";
+        let quiet = args.get("quiet").and_then(Value::as_bool) == Some(true);
         let state = self
             .view
             .state()
-            .ok_or_else(|| failed("this node is in no cluster"))?;
+            .ok_or_else(|| missed(quiet, failed("this node is in no cluster")))?;
         if self.view.me().as_ref() != Some(&state.vault) {
-            return Err(refused("this node doesn't hold the vault"));
+            return Err(missed(quiet, refused("this node doesn't hold the vault")));
         }
         let job_id = args
             .get("job")
@@ -396,7 +423,7 @@ impl GrantBroker {
             command: text("command").chars().take(COMMAND_CUT).collect(),
             folder: text("folder"),
             live: args.get("live").and_then(Value::as_bool) == Some(true),
-            quiet: args.get("quiet").and_then(Value::as_bool) == Some(true),
+            quiet,
         };
         let held: Vec<String> = args
             .get("held")
