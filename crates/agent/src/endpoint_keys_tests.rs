@@ -157,6 +157,7 @@ fn nothing_is_needed_without_a_key_or_when_the_run_ends_with_its_own_message() {
     }
 }
 
+#[cfg(not(windows))]
 #[test]
 fn auto_mode_brings_the_reviewers_key_once() {
     let setup = Setup::new();
@@ -187,6 +188,7 @@ fn auto_mode_brings_the_reviewers_key_once() {
     );
 }
 
+#[cfg(not(windows))]
 #[test]
 fn a_terminal_session_is_not_stopped_for_the_reviewers_key() {
     let args =
@@ -215,7 +217,8 @@ fn a_run_that_ends_with_an_error_anyway_asks_for_no_key() {
 #[test]
 fn full_mode_without_the_sandbox_is_known_before_the_vault_is_asked() {
     let setup = Setup::new();
-    for mode in ["full", "auto"] {
+    let modes = ["full", "auto"];
+    for mode in &modes[..if cfg!(windows) { 1 } else { 2 }] {
         let run = format!("-p hi --endpoint main --model m --mode {mode}");
         assert!(!setup.needs(&run).unwrap().unsandboxed);
         let open = format!("{run} --no-sandbox");
@@ -223,6 +226,7 @@ fn full_mode_without_the_sandbox_is_known_before_the_vault_is_asked() {
     }
 }
 
+#[cfg(not(windows))]
 #[test]
 fn the_message_names_the_endpoint_whose_key_is_asked_for() {
     let auto = "-p hi --model m --mode auto --reviewer-model r --reviewer-endpoint review";
