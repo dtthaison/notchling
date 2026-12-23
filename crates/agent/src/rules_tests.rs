@@ -469,3 +469,41 @@ fn an_import_in_an_instruction_file_follows_read_deny_rules() {
     assert!(found.text.contains("RULES") && found.text.contains("OPEN"));
     assert!(!found.text.contains("HIDDEN"), "{}", found.text);
 }
+
+#[test]
+fn a_deny_rule_on_a_star_covers_one_level_only() {
+    let f = Fixture::new();
+    for rule in ["Read(*)", "Read(~/*)"] {
+        let base = if rule.contains('~') {
+            &f.user
+        } else {
+            &f.folder
+        };
+        assert!(read_denied(&f, rule, &base.join("a.txt")), "{rule}");
+        assert!(!read_denied(&f, rule, &base.join("src/a.txt")), "{rule}");
+    }
+}
+
+#[test]
+fn a_negated_class_still_denies_a_capital_letter() {
+    let f = Fixture::new();
+    assert!(read_denied(
+        &f,
+        "Read(logs/[!a-z]*)",
+        &f.folder.join("logs/Secret")
+    ));
+}
+
+#[test]
+fn a_rule_beside_the_folder_takes_the_parents_name_as_written() {
+    let mut f = Fixture::new();
+    let parent = f.user.join("app[1]");
+    fs::create_dir_all(parent.join("proj")).unwrap();
+    fs::create_dir_all(f.user.join("real")).unwrap();
+    std::os::unix::fs::symlink(f.user.join("real"), parent.join("shared")).unwrap();
+    f.folder = parent.join("proj");
+    let rule = "Read(../shared/secret)";
+    assert!(read_denied(&f, rule, &parent.join("shared/secret")));
+    assert!(read_denied(&f, rule, &f.user.join("real/secret")));
+    assert!(!read_denied(&f, rule, &f.user.join("app1/shared/secret")));
+}

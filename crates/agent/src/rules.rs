@@ -578,11 +578,11 @@ fn path_glob(pattern: &str, any_case: bool) -> Option<GlobMatcher> {
 fn real_start(base: &Path, tail: &str) -> Option<PathBuf> {
     let whole = paths::lexical(&base.join(tail));
     let parts: Vec<_> = whole.components().collect();
-    let fixed = if whole.starts_with(base) {
-        base.components().count()
-    } else {
-        1
-    };
+    let shared = whole
+        .components()
+        .zip(base.components())
+        .take_while(|(a, b)| a == b);
+    let fixed = shared.count().max(1);
     let wild = |part: &Component<'_>| {
         part.as_os_str()
             .to_string_lossy()
@@ -611,8 +611,13 @@ fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Patter
     let mut guard = Vec::new();
     for start in std::iter::once(absolute).chain(real_start(base, tail)) {
         let start = start.to_str()?.trim_end_matches('/').to_string();
-        guard.push(path_glob(&start, ANY_CASE)?);
-        guard.push(path_glob(&format!("{start}/**"), ANY_CASE)?);
+        let below = (!start.ends_with("/*")).then(|| format!("{start}/**"));
+        for pattern in std::iter::once(start).chain(below) {
+            guard.push(path_glob(&pattern, false)?);
+            if ANY_CASE {
+                guard.push(path_glob(&pattern, true)?);
+            }
+        }
     }
     Some(Pattern::Path { exact, guard })
 }
