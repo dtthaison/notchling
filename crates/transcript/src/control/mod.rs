@@ -4,6 +4,7 @@ pub mod kept;
 pub mod lane_service;
 pub mod launcher;
 pub mod move_all;
+pub mod network;
 pub mod plan;
 pub mod run;
 pub mod session;

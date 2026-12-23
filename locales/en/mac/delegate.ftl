@@ -7,6 +7,9 @@ delegate-quota-tried = Tried accounts { $accounts }.
 # Printed after a delegated job picked up its own conversation on another account after a quota limit. The account is an opaque identifier.
 delegate-quota-resumed = Continued the same conversation on account { $account } after hitting a quota limit.
 
+# Sent to a delegated job whose connection dropped, when it continues in the same conversation.
+delegate-continue-network = The network dropped and cut off your last turn. Continue the same task from where you stopped. Do not start over and do not redo finished steps; check the folder for what is already done.
+
 # Sent to a delegated job that hit a quota limit and continues in its own conversation on another account.
 delegate-continue-resume = Your last turn stopped because the account hit a usage limit, and this is another account. Continue the same task from where you stopped. Do not start over and do not redo finished steps; check the folder for what is already done.
 
@@ -376,3 +379,6 @@ delegate-agent-reviewer-nothing = No reviewer model resolves: pick one in Settin
 
 # Printed when the Auto mode reviewer can't answer. { $error } is the reason.
 delegate-agent-reviewer-error = The reviewer: { $error }
+
+# In the terminal while a delegated Claude Code job waits for the network. It continues by itself.
+delegate-network-waiting = The connection dropped. Continuing the job once the network is back.

@@ -394,6 +394,9 @@ settings-keep-display-on = Keep display on
 # Row in the Keep Mac Awake section.
 settings-continue-after-sleep = Continue agents after sleep
 
+# Row in the Keep Mac Awake section.
+settings-continue-after-network-loss = Continue agents after a network drop
+
 # Row in the Notch section. It is on when the notch is shown.
 settings-hide-notch = Show agents in the notch
 
@@ -1669,6 +1672,9 @@ settings-about-keep-display-on = Keeps the screen on too while the Mac stays awa
 
 # Under Continue agents after sleep.
 settings-about-continue-after-sleep = Tells agents that sleep cut off to carry on when the Mac wakes.
+
+# Under Continue agents after a network drop.
+settings-about-continue-after-network-loss = Tells agents that a lost connection cut off to carry on once the network is back.
 
 # Under Show agents in the notch.
 settings-about-hide-notch = Shows your agents in the notch.

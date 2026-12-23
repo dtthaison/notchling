@@ -805,6 +805,7 @@ fn host(
         &prepared.default_home,
     )
     .with_skills(&prepared.skills)
+    .with_network_waits(prepared.network)
     .with_permissions(
         Permissions::new(prepared.mode, Some(prepared.prompter.clone()))
             .with_rules(prepared.rules)

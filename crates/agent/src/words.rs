@@ -19,6 +19,14 @@ pub fn gate_feedback(reason: &str) -> String {
     ))
 }
 
+pub fn network_waiting() -> &'static str {
+    notchling_locale::chat::network_waiting()
+}
+
+pub fn network_continue() -> &'static str {
+    notchling_locale::chat::network_continue()
+}
+
 pub fn resolver() -> Resolver {
     Resolver {
         text: |key| notchling_locale::lookup(key).map(|t| t.get()),

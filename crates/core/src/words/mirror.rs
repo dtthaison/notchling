@@ -289,6 +289,10 @@ pub mod delegate {
         text("delegate-continue-handoff")
     }
 
+    pub fn continue_network() -> &'static str {
+        text("delegate-continue-network")
+    }
+
     pub fn continue_restart() -> &'static str {
         text("delegate-continue-restart")
     }
@@ -323,6 +327,10 @@ pub mod delegate {
 
     pub fn needs_checks() -> &'static str {
         text("delegate-needs-checks")
+    }
+
+    pub fn network_waiting() -> &'static str {
+        text("delegate-network-waiting")
     }
 
     pub fn pool_all_busy() -> &'static str {

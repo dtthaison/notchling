@@ -279,6 +279,8 @@ pub fn watched(deps: &Deps, dog: &Arc<Watchdog>, tick: Duration) -> (Deps, Guard
     let mut scoped = deps.clone();
     let attempt = Arc::new(AtomicBool::new(deps.stop.load(Ordering::SeqCst)));
     scoped.stop = attempt.clone();
+    let waiting = dog.clone();
+    scoped.heard = Some(Arc::new(move || waiting.heard()));
     scoped.codex = Arc::new(Heard {
         inner: deps.codex.clone(),
         dog: dog.clone(),

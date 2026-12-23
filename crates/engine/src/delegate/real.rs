@@ -17,6 +17,7 @@ pub struct Folders {
     pub claude_json: PathBuf,
     pub path: String,
     pub network: bool,
+    pub continue_after_network: bool,
     pub catalog_file: PathBuf,
     pub quota_dir: Option<PathBuf>,
 }
@@ -43,6 +44,8 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         codex_media_root: folders.codex_home.join("generated_images"),
         path,
         network: folders.network,
+        continue_after_network: folders.continue_after_network,
+        heard: None,
         catalog_file: Some(folders.catalog_file.clone()),
         notchling_binary: std::env::current_exe().unwrap_or_default(),
         agy_binary: crate::tools::agy::find_binary(&folders.home)
@@ -284,6 +287,7 @@ mod tests {
             claude_json: home.join(".claude.json"),
             path: String::new(),
             network: true,
+            continue_after_network: true,
             catalog_file: home.join("catalog.json"),
             quota_dir: None,
         };

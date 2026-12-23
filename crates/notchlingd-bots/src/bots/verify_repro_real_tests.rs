@@ -369,6 +369,7 @@ fn the_writer_runs_with_tools_off_and_no_network_and_no_shell_tool_accepts_that(
         claude_json: root.path().join("claude.json"),
         path: String::new(),
         network: true,
+        continue_after_network: true,
         catalog_file: root.path().join("catalog.json"),
         quota_dir: None,
     };

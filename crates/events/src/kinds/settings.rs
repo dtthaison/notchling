@@ -92,6 +92,7 @@ log_choice! {
         DebugAccessCertsFile = "debugAccessCertsFile",
         WhatsNewSeen = "whatsNewSeen",
         ShowWhatsNew = "showWhatsNew",
+        ContinueAfterNetworkLoss = "continueAfterNetworkLoss",
         Unknown = "unknown",
     }
 }

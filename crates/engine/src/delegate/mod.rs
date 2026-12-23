@@ -13,6 +13,7 @@ pub mod builder_checks;
 pub mod claude_account;
 pub mod claude_jobs;
 pub mod claude_log;
+mod claude_network;
 pub mod claude_run;
 pub mod claude_target;
 pub mod codex_run;
