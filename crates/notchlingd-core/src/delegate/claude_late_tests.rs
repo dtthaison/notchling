@@ -11,7 +11,7 @@ impl Setup {
     }
 
     fn left(&self) -> usize {
-        claude_late::waiting(&self.dir).len()
+        claude_late::files(&self.dir).len()
     }
 
     fn logged(&self) -> Vec<Value> {
@@ -70,7 +70,7 @@ fn a_limit_a_late_report_names_is_recorded_too() {
 fn a_late_report_of_no_known_job_and_a_broken_one_are_thrown_away() {
     let s = setup("late-odd", vec![], &["b"]);
     s.leaves(json!({"job": "dj-nobody", "ok": true}), T0);
-    let odd = claude_late::waiting(&s.dir)[0].0.with_file_name("odd.json");
+    let odd = claude_late::files(&s.dir)[0].with_file_name("odd.json");
     std::fs::write(odd, "not json").unwrap();
     assert_eq!(s.left(), 2);
     assert!(s.ops.late(T0 + 1.0).is_empty());
@@ -81,4 +81,56 @@ fn a_late_report_of_no_known_job_and_a_broken_one_are_thrown_away() {
         args: json!({"job": "../settings"}),
     };
     assert!(claude_late::save(&s.dir, &outside).is_err());
+}
+
+#[test]
+fn two_jobs_that_ended_together_are_both_recorded_whatever_runs_first() {
+    let mut s = setup("late-two", vec![], &["b"]);
+    let ids = [s.job(json!({}), T0), s.job(json!({}), T0 + 1.0)];
+    for (id, child) in ids.iter().zip([CHILD, CHILD + 1]) {
+        s.pids.run(child, 2, CLI);
+        s.started(id, child).unwrap();
+        s.pids.stop(child);
+        s.leaves(json!({"job": id, "ok": true, "tokens": 5}), T0 + 9.0);
+    }
+    s.exits();
+    s.new_daemon();
+    s.ops.sweep(T0 + 20.0);
+    assert_eq!(s.jobs().len(), 2);
+    assert!(s.fake.closed().is_empty());
+    assert_eq!(s.ops.late(T0 + 21.0).len(), 2);
+    assert_eq!(s.logged().len(), 2);
+    s.ops.sweep(T0 + 22.0);
+    assert!(s.jobs().is_empty());
+    assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
+}
+
+#[test]
+fn a_child_that_is_already_gone_still_counts_as_started() {
+    let s = setup("late-start", vec![], &["b"]);
+    let job = s.job(json!({}), T0);
+    s.started(&job, CHILD).unwrap();
+    s.done(&job, T0 + 5.0).unwrap();
+    assert_eq!(s.logged().len(), 1);
+    let other = s.job(json!({}), T0 + 6.0);
+    s.pids.run(CHILD, 2, 1);
+    assert!(
+        s.started(&other, CHILD).is_err(),
+        "somebody else's process is still refused"
+    );
+}
+
+#[test]
+fn a_report_is_kept_while_the_jobs_cannot_be_read() {
+    let s = setup("late-unread", vec![], &["b"]);
+    let job = s.job(json!({}), T0);
+    s.exits();
+    s.leaves(json!({"job": job, "ok": true}), T0 + 5.0);
+    let file = claude_jobs::path(&s.dir);
+    let good = std::fs::read(&file).unwrap();
+    std::fs::write(&file, "half a fi").unwrap();
+    assert!(s.ops.late(T0 + 6.0).is_empty());
+    assert_eq!(s.left(), 1);
+    std::fs::write(&file, good).unwrap();
+    assert_eq!(s.ops.late(T0 + 7.0).len(), 1);
 }

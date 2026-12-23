@@ -236,8 +236,9 @@ pub fn run(args: &[String]) -> i32 {
                         *claimed.lock().unwrap_or_else(|e| e.into_inner()) = Some(target.clone());
                         deps.claude_target = Some(target);
                         let socket = layout.socket.clone();
+                        let stopped = stop.clone();
                         deps.claude_started = Some(Arc::new(move |target, pid| {
-                            claude_delegate::report_started(&socket, target, pid)
+                            claude_delegate::report_started(&socket, target, pid, &stopped)
                         }));
                         let socket = layout.socket.clone();
                         let data_dir = layout.data_dir.clone();
@@ -394,8 +395,9 @@ pub fn run(args: &[String]) -> i32 {
             deps.quota_switch = Some(quota_switch(&layout, &folders));
             deps.claude_target = Some(target);
             let socket = layout.socket.clone();
+            let stopped = stop.clone();
             deps.claude_started = Some(Arc::new(move |target, pid| {
-                claude_delegate::report_started(&socket, target, pid)
+                claude_delegate::report_started(&socket, target, pid, &stopped)
             }));
             let socket = layout.socket.clone();
             let data_dir = layout.data_dir.clone();

@@ -199,6 +199,7 @@ fn now_of_clock() -> f64 {
     notchling_engine::transcript::util::now_secs()
 }
 
+const ENDED: u64 = 0;
 const MAX_TOKENS: u64 = 1_000_000_000;
 const MAX_COST_USD: f64 = 100_000.0;
 const MAX_TEXT: usize = 200;
@@ -399,7 +400,14 @@ impl ClaudeDelegate {
             return;
         }
         let scan = Scan::new(self.pids.as_ref());
-        let plan = claude_jobs::plan_in(&jobs, &temporary, now, &scan);
+        let mut plan = claude_jobs::plan_in(&jobs, &temporary, now, &scan);
+        let late = self.data_dir.as_deref().map(claude_late::jobs);
+        let unread = |id: &String| {
+            late.as_ref().is_some_and(|late| late.contains(id))
+                && jobs.iter().any(|job| &job.id == id && !job.finished)
+        };
+        plan.close.retain(|(_, ids)| !ids.iter().any(unread));
+        plan.drop.retain(|id| !unread(id));
         if scan.cut() {
             for lane in &temporary {
                 self.note_kept(source, lane, Holder::Unknown, now);
@@ -547,6 +555,7 @@ impl ClaudeDelegate {
 }
 
 pub(crate) struct Done {
+    pub at: f64,
     pub notice: Option<String>,
     pub account: String,
 }
@@ -598,8 +607,17 @@ impl ClaudeDelegate {
         let _flow = self.flow();
         let job = self.running_job(&file, &id, caller)?;
         let child = Proc::of(self.pids.as_ref(), pid);
-        if let Some(cli) = job.cli {
-            if self.pids.parent_of(pid) != Some(cli.pid) || child.start.is_none() {
+        let parent = self.pids.parent_of(pid);
+        let gone = child.start.is_none() && parent.is_none();
+        let child = match gone {
+            true => Proc {
+                pid,
+                start: Some(ENDED),
+            },
+            false => child,
+        };
+        if let Some(cli) = job.cli.filter(|_| !gone) {
+            if parent != Some(cli.pid) || child.start.is_none() {
                 return Err(ApiError::bad_request(
                     "That process wasn't started by the delegated job.",
                 ));
@@ -624,10 +642,14 @@ impl ClaudeDelegate {
             return Vec::new();
         };
         let mut finished = Vec::new();
-        for (path, late) in claude_late::waiting(dir) {
+        for path in claude_late::files(dir) {
             let _flow = self.flow();
+            let (Ok(late), Ok(jobs)) = (claude_late::read(&path), claude_jobs::try_load(&file))
+            else {
+                continue;
+            };
             let known = late.and_then(|late| {
-                let job = claude_jobs::load(&file)
+                let job = jobs
                     .into_iter()
                     .find(|job| !job.finished && late.job() == Some(job.id.as_str()))?;
                 Some((job, late))
@@ -696,6 +718,7 @@ impl ClaudeDelegate {
         };
         let Some(dir) = &self.data_dir else {
             return Ok(Done {
+                at: now,
                 notice: None,
                 account: job.account,
             });
@@ -703,6 +726,7 @@ impl ClaudeDelegate {
         let first = claude_log::append(&claude_log::path(dir), &entry)
             .map_err(|e| ApiError::internal(format!("Couldn't write the delegation log: {e}")))?;
         Ok(Done {
+            at: now,
             notice: first.then(|| notchling_locale::delegate::claude_notice(&entry.email)),
             account: job.account,
         })

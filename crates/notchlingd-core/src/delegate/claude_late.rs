@@ -35,7 +35,7 @@ pub(crate) fn save(data_dir: &Path, late: &Late) -> io::Result<()> {
     std::fs::rename(&temp, &file)
 }
 
-pub(crate) fn waiting(data_dir: &Path) -> Vec<(PathBuf, Option<Late>)> {
+pub(crate) fn files(data_dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(data_dir.join(FOLDER)) else {
         return Vec::new();
     };
@@ -46,18 +46,19 @@ pub(crate) fn waiting(data_dir: &Path) -> Vec<(PathBuf, Option<Late>)> {
         .collect();
     files.sort();
     files
-        .into_iter()
-        .map(|path| {
-            let late = read(&path);
-            (path, late)
-        })
+}
+
+pub(crate) fn jobs(data_dir: &Path) -> Vec<String> {
+    files(data_dir)
+        .iter()
+        .filter_map(|path| path.file_stem()?.to_str().map(str::to_string))
         .collect()
 }
 
-fn read(path: &Path) -> Option<Late> {
-    let meta = std::fs::symlink_metadata(path).ok()?;
+pub(crate) fn read(path: &Path) -> io::Result<Option<Late>> {
+    let meta = std::fs::symlink_metadata(path)?;
     if !meta.is_file() || meta.len() > MAX_FILE {
-        return None;
+        return Ok(None);
     }
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    Ok(serde_json::from_slice(&std::fs::read(path)?).ok())
 }

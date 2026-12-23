@@ -642,7 +642,7 @@ impl LimitsOps {
         match (&done.notice, &self.inbox) {
             (Some(text), Some(inbox)) => {
                 let created_ms = (now * 1000.0) as i64;
-                let day = notchling_engine::delegate::claude_log::day_of(now);
+                let day = notchling_engine::delegate::claude_log::day_of(done.at);
                 let mut item =
                     limit_item(format!("delegate-claude:{account}:{day}"), text, created_ms);
                 item.kind = Kind::Notice;

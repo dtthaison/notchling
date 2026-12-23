@@ -169,9 +169,9 @@ fn a_report_no_daemon_takes_is_kept_for_the_next_one() {
     let mut outcome = Outcome::new(Tool::Claude);
     outcome.tokens = Some(7);
     report_done(&dir.join("none.sock"), &dir, &target, &outcome);
-    let kept = claude_late::waiting(&dir);
+    let kept = claude_late::files(&dir);
     assert_eq!(kept.len(), 1);
-    let late = kept[0].1.clone().unwrap();
+    let late = claude_late::read(&kept[0]).unwrap().unwrap();
     assert_eq!(late.args, done_args(&target, &outcome));
     assert!(late.at > 0.0);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -179,8 +179,9 @@ fn a_report_no_daemon_takes_is_kept_for_the_next_one() {
 
 #[test]
 fn a_start_is_told_again_until_the_daemon_is_back_but_a_refusal_ends_it() {
+    let going = AtomicBool::new(false);
     let mut tries = 0;
-    let heard = until_heard(Duration::from_secs(20), || {
+    let heard = until_heard(Duration::from_secs(20), &going, || {
         tries += 1;
         match tries {
             1 | 2 => Err(ClientError::Closed),
@@ -190,12 +191,20 @@ fn a_start_is_told_again_until_the_daemon_is_back_but_a_refusal_ends_it() {
     assert!(heard);
     assert_eq!(tries, 3);
     let mut asked = 0;
-    assert!(!until_heard(Duration::from_secs(20), || {
+    assert!(!until_heard(Duration::from_secs(20), &going, || {
         asked += 1;
         Err(ClientError::Api(
             notchling_local_api::ApiError::bad_request("no"),
         ))
     }));
     assert_eq!(asked, 1);
-    assert!(!until_heard(Duration::ZERO, || Err(ClientError::Timeout)));
+    assert!(!until_heard(Duration::ZERO, &going, || Err(
+        ClientError::Timeout
+    )));
+    going.store(true, Ordering::SeqCst);
+    let began = Instant::now();
+    assert!(!until_heard(Duration::from_secs(20), &going, || Err(
+        ClientError::Closed
+    )));
+    assert!(began.elapsed() < Duration::from_secs(5));
 }

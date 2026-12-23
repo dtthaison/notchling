@@ -498,18 +498,6 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
             return o;
         }
     };
-    if let (Some(report), Some(target)) = (&deps.claude_started, &deps.claude_target) {
-        let tracked = process.pid().is_some_and(|pid| report(target, pid));
-        if !tracked {
-            stop_within(&process, STOP_WAIT);
-            o.error = Some(NOT_TRACKED.into());
-            o.seconds = started.elapsed().as_secs_f64();
-            if let Some(done) = &deps.claude_done {
-                done(target, &o);
-            }
-            return o;
-        }
-    }
     let timed_out = Arc::new(AtomicBool::new(false));
     let (finished_tx, finished_rx) = channel::<()>();
     let (watched_tx, watched_rx) = channel::<()>();
@@ -520,6 +508,21 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
             watch(process, &deps, timeout, timed_out, finished_rx);
             let _ = watched_tx.send(());
         });
+    }
+    if let (Some(report), Some(target)) = (&deps.claude_started, &deps.claude_target) {
+        let tracked = process.pid().is_some_and(|pid| report(target, pid));
+        let ending = deps.stop.load(Ordering::SeqCst) || timed_out.load(Ordering::SeqCst);
+        if !tracked && !ending {
+            stop_within(&process, STOP_WAIT);
+            drop(finished_tx);
+            let _ = watched_rx.recv_timeout(WATCHER_WAIT);
+            o.error = Some(NOT_TRACKED.into());
+            o.seconds = started.elapsed().as_secs_f64();
+            if let Some(done) = &deps.claude_done {
+                done(target, &o);
+            }
+            return o;
+        }
     }
     let mut seen = Seen {
         session: options.session.clone(),

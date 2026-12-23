@@ -11,6 +11,7 @@ use notchling_local_api::wire::ops::{
 use notchling_local_api::{Client, ClientError, ClientKind};
 use serde_json::{json, Value};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const KEY: &str = "delegateClaudeAccounts";
@@ -165,19 +166,28 @@ pub(crate) fn started_args(target: &ClaudeTarget, pid: u32) -> Value {
     json!({"job": target.job, "pid": pid})
 }
 
-pub(crate) fn report_started(socket: &Path, target: &ClaudeTarget, pid: u32) -> bool {
-    until_heard(STARTED_WITHIN, || {
+pub(crate) fn report_started(
+    socket: &Path,
+    target: &ClaudeTarget,
+    pid: u32,
+    stop: &AtomicBool,
+) -> bool {
+    until_heard(STARTED_WITHIN, stop, || {
         told(socket, DELEGATE_CLAUDE_STARTED, started_args(target, pid))
     })
 }
 
-fn until_heard(within: Duration, mut tell: impl FnMut() -> Result<(), ClientError>) -> bool {
+fn until_heard(
+    within: Duration,
+    stop: &AtomicBool,
+    mut tell: impl FnMut() -> Result<(), ClientError>,
+) -> bool {
     let end = Instant::now() + within;
     loop {
         match tell() {
             Ok(()) => return true,
             Err(ClientError::Api(_)) => return false,
-            Err(_) if Instant::now() >= end => return false,
+            Err(_) if stop.load(Ordering::SeqCst) || Instant::now() >= end => return false,
             Err(_) => std::thread::sleep(TRY_AGAIN),
         }
     }
