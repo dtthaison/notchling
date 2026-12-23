@@ -7,7 +7,9 @@ use notchling_engine::accounts::http::{HttpClient, HttpRequest, HttpResponse};
 use notchling_engine::catalog::live_cache::{refresh_due, LiveCache};
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::catalog::{acp_options, claude_code, claude_live};
-use notchling_engine::catalog::{model_key, override_file, Catalog, LiveModel, ModelInfo, Tool};
+use notchling_engine::catalog::{
+    family_of, model_key, override_file, Catalog, LiveModel, ModelInfo, Tier as ModelTier, Tool,
+};
 use notchling_engine::delegate::role_models::{codex_hints_with, Live};
 use notchling_engine::delegate::role_view;
 use notchling_engine::tools::agy::ConfigOption;
@@ -358,6 +360,37 @@ impl CatalogService {
 
     pub fn is_allowed(&self, tool: Tool, id: &str) -> bool {
         self.inner.catalog.is_allowed(tool, &self.live(tool).1, id)
+    }
+
+    fn current(&self) -> Vec<String> {
+        self.models(Tool::Claude)
+            .into_iter()
+            .filter(|m| m.tier == ModelTier::Current && self.is_allowed(Tool::Claude, &m.id))
+            .map(|m| m.id)
+            .collect()
+    }
+
+    pub fn newest_of(&self, family: &str) -> Option<String> {
+        let mut current = self.current().into_iter();
+        current.find(|id| family_of(id).as_deref() == Some(family))
+    }
+
+    pub fn starts(&self, model: &str) -> bool {
+        self.is_allowed(Tool::Claude, model) || self.newest_of(model).is_some()
+    }
+
+    pub fn start_names(&self) -> Vec<String> {
+        let current = self.current();
+        let mut names: Vec<String> = Vec::new();
+        for id in &current {
+            names.extend(family_of(id).filter(|family| !names.contains(family)));
+        }
+        names.extend(current);
+        names
+    }
+
+    pub fn instead_of(&self, model: &str) -> Option<Vec<String>> {
+        (!self.starts(model)).then(|| self.start_names())
     }
 
     pub fn context_window(&self, tool: Tool, model: &str) -> Option<u64> {

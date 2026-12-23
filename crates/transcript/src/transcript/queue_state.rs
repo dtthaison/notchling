@@ -6,6 +6,7 @@ use super::sent::{
 use super::typed::typed_prompt;
 use super::util::{parse_object, str_of};
 use super::window::read_window;
+use crate::sessions::iso::parse_iso_ms;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,7 +69,7 @@ fn is_known_operation(obj: &Value) -> bool {
     )
 }
 
-fn replay(path: &str) -> Option<(Queue, u32)> {
+fn replay(path: &str, mut each: impl FnMut(&Queue, &Value)) -> Option<(Queue, u32)> {
     let window = read_window(path).ok()?;
     let mut queue = Queue::default();
     let mut unknown = 0;
@@ -109,12 +110,13 @@ fn replay(path: &str) -> Option<(Queue, u32)> {
             }
             _ => {}
         }
+        each(&queue, &obj);
     }
     Some((queue, unknown))
 }
 
 pub fn queue_state(path: &str) -> Option<QueueState> {
-    let (queue, unknown) = replay(path)?;
+    let (queue, unknown) = replay(path, |_, _| {})?;
     let waiting = queue
         .waiting
         .into_iter()
@@ -123,14 +125,23 @@ pub fn queue_state(path: &str) -> Option<QueueState> {
     Some(QueueState { waiting, unknown })
 }
 
-pub fn queue_lists(path: &str, message: &Message) -> Option<bool> {
-    let (queue, _) = replay(path)?;
-    Some(
-        queue
-            .waiting
-            .iter()
-            .any(|entry| entry_matches(message, entry)),
-    )
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub waits: bool,
+    pub left_ms: Option<i64>,
+}
+
+pub fn queue_lists(path: &str, message: &Message) -> Option<Listing> {
+    let mut listing = Listing::default();
+    replay(path, |queue, line| {
+        let ours = |entries: &[String]| entries.iter().any(|entry| entry_matches(message, entry));
+        let waits = ours(&queue.waiting);
+        if listing.waits && !waits && ours(&queue.batch) {
+            listing.left_ms = str_of(line, "timestamp").and_then(parse_iso_ms);
+        }
+        listing.waits = waits;
+    })?;
+    Some(listing)
 }
 
 #[cfg(test)]

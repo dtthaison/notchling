@@ -1,6 +1,7 @@
 use super::*;
 use crate::acting_ops_tests::FakeRoom;
 use crate::agent_launch::Listed;
+use crate::catalog_ops::CatalogService;
 use crate::consent_testkit::{agent_caller, verified};
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
@@ -25,9 +26,13 @@ struct FakeDir {
     endpoint_now: Mutex<Option<Option<Listed>>>,
     live_models: Mutex<Offered>,
     defaults: Mutex<Defaults>,
+    catalog: Mutex<Option<Arc<CatalogService>>>,
 }
 
 impl Directory for FakeDir {
+    fn offered_instead(&self, model: &str) -> Option<Vec<String>> {
+        self.catalog.lock().unwrap().as_ref()?.instead_of(model)
+    }
     fn agent_defaults(&self) -> Defaults {
         self.defaults.lock().unwrap().clone()
     }
@@ -937,6 +942,8 @@ fn resume_refuses_running_headless_remote_and_other_tools_before_any_card() {
 
 #[path = "asks_kept_tests.rs"]
 mod kept;
+#[path = "asks_model_tests.rs"]
+mod models;
 #[path = "notchling_tests.rs"]
 mod notchling_agent;
 

@@ -393,11 +393,7 @@ impl Acting for DaemonActing {
 }
 
 pub(crate) fn model_id(short: &str, catalog: &CatalogService) -> Option<String> {
-    catalog
-        .models(Tool::Claude)
-        .into_iter()
-        .find(|m| m.tier == ModelTier::Current && m.id.split('-').nth(1) == Some(short))
-        .map(|m| m.id)
+    catalog.newest_of(short)
 }
 
 pub(crate) fn answer_json(answers: &[String], items: &[PromptQuestion]) -> Value {

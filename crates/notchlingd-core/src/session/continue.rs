@@ -53,6 +53,9 @@ impl SessionAsks {
             model: model.as_deref(),
         };
         let mode = continue_on::mode(from, &wish).map_err(refusal)?;
+        if matches!(mode, Mode::Handoff(_)) {
+            check_model(self.dir.as_ref(), model.as_deref())?;
+        }
         let config_dir = match &account {
             None => None,
             Some(name) => Some(self.dir.account_dir(name).ok_or_else(|| {

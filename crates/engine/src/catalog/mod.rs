@@ -147,6 +147,10 @@ fn family_version(id: &str) -> Option<(String, Vec<u64>)> {
     Some((family.to_string(), version))
 }
 
+pub fn family_of(id: &str) -> Option<String> {
+    family_version(id).map(|(family, _)| family)
+}
+
 fn plain_release(id: &str) -> bool {
     let rest: Vec<&str> = id
         .strip_prefix("claude-")

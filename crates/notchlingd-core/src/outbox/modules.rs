@@ -21,6 +21,8 @@ pub(crate) mod outbox_restart_tests;
 pub mod outbox_rows;
 #[path = "runners.rs"]
 pub mod outbox_runners;
+#[path = "running.rs"]
+pub mod outbox_running;
 #[path = "settle.rs"]
 pub mod outbox_settle;
 #[cfg(any(test, feature = "testkit"))]
