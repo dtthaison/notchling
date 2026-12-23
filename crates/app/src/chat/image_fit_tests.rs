@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
 use super::image_fit::{
-    decode, dimensions, raster, read, vector, FileStamp, Fit, Looks, Room, MAX_FILE,
+    decode, dimensions, raster, read, vector, words_fit, FileStamp, Fit, Looks, Room, MAX_FILE,
 };
 
 fn encoded(picture: RgbaImage, format: ImageFormat) -> Vec<u8> {
@@ -259,6 +259,17 @@ fn clear_pixels_leave_no_dark_edge() {
         middle[0] > 250 && middle[3] > 100 && middle[3] < 160,
         "{middle:?}"
     );
+}
+
+#[test]
+fn the_words_show_only_where_they_fit_on_three_lines() {
+    let words = "Can't show this picture.";
+    for (width, height) in [(40.0, 64.0), (58.0, 118.0), (40.0, 40.0), (200.0, 10.0)] {
+        assert!(!words_fit(words, width, height), "{width} by {height}");
+    }
+    for (width, height) in [(64.0, 64.0), (120.0, 40.0), (200.0, 62.0), (358.0, 268.0)] {
+        assert!(words_fit(words, width, height), "{width} by {height}");
+    }
 }
 
 #[test]

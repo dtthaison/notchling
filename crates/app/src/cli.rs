@@ -1,5 +1,8 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
+use crate::chat::image_fit::Room;
+use crate::chat::svg_helper;
 use crate::views;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,6 +18,10 @@ pub enum Command {
     },
     ProbeChoices {
         read: bool,
+    },
+    DrawSvg {
+        room: Room,
+        deadline: Duration,
     },
     Version,
     Help,
@@ -39,6 +46,7 @@ where
             }
             "--probe-switch-choices" => return Ok(Command::ProbeChoices { read: false }),
             "--probe-switch-choices-read" => return Ok(Command::ProbeChoices { read: true }),
+            svg_helper::FLAG => return drawing(&mut args),
             "--version" | "-V" => return Ok(Command::Version),
             "--help" | "-h" => return Ok(Command::Help),
             other => return Err(format!("unknown argument: {other}")),
@@ -74,6 +82,15 @@ where
         (Some(_), None) => Err("--render needs --out <file.png>".to_owned()),
         (None, Some(_)) => Err("--out needs --render <view>".to_owned()),
     }
+}
+
+fn drawing(args: &mut impl Iterator<Item = String>) -> Result<Command, String> {
+    let what = "a width, a height, a fit and a deadline";
+    let mut next = || value(args, svg_helper::FLAG, what);
+    let (width, height, fit, millis) = (next()?, next()?, next()?, next()?);
+    svg_helper::order(&width, &height, &fit, &millis)
+        .map(|(room, deadline)| Command::DrawSvg { room, deadline })
+        .ok_or_else(|| format!("{} needs {what}", svg_helper::FLAG))
 }
 
 fn value(
@@ -198,6 +215,28 @@ mod tests {
             parse_str("--probe-switch-choices-read"),
             Ok(Command::ProbeChoices { read: true })
         );
+        assert_eq!(
+            parse_str("--draw-svg 20 10 cover 60000"),
+            Ok(Command::DrawSvg {
+                room: Room {
+                    width: 20,
+                    height: 10,
+                    fit: crate::chat::image_fit::Fit::Cover
+                },
+                deadline: Duration::from_secs(60)
+            })
+        );
+        for half in [
+            "--draw-svg",
+            "--draw-svg 20 10",
+            "--draw-svg 20 10 cover",
+            "--draw-svg 0 10 cover 5000",
+            "--draw-svg 20 10 cover 0",
+            "--draw-svg 20 10 cover 60001",
+        ] {
+            assert!(parse_str(half).is_err(), "{half}");
+        }
+        assert!(!usage().contains("--draw-svg"));
         assert_eq!(
             parse_str("--frobnicate"),
             Err("unknown argument: --frobnicate".to_owned())

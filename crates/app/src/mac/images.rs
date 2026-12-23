@@ -1,21 +1,40 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    img, AnyWindowHandle, App, AppContext, Context, Entity, EntityId, ImageCacheError, ImageSource,
-    Img, ObjectFit, RenderImage, StyledImage, Task, Window,
+    div, img, prelude::*, px, AnyWindowHandle, App, AppContext, Context, Div, Entity, EntityId,
+    ImageCacheError, ImageSource, Img, ObjectFit, RenderImage, SharedString, StyledImage, Task,
+    Window,
 };
-use image::Frame;
+use image::{Frame, RgbaImage};
+use notchling_kit::icon::IconSize;
+use notchling_kit::ui::{icon, window_appearance, KitStyled};
+use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_locale as t;
 use objc2_app_kit::NSWindowOcclusionState;
 
 use crate::chat::image_budget::{Budget, BYTES, COUNT};
 use crate::chat::image_fit::{self, FileStamp, Fit, Room};
 use crate::chat::image_sweep::Sweeper;
+use crate::chat::svg_helper::Helper;
+use crate::mac::gate;
 
 const REDRAWN: Duration = Duration::from_secs(1);
+
+const UNSHOWN: &str = "picture-unshown";
+
+const SIGN: &str = "picture-unshown-sign";
+
+const AGAIN: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(10),
+    Duration::from_secs(60),
+];
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Origin {
@@ -50,6 +69,7 @@ type Again = Option<(FileStamp, Instant)>;
 enum Item {
     Loading {
         waiting: HashSet<EntityId>,
+        failed: Option<Shown>,
         _task: Task<()>,
     },
     Done(Shown),
@@ -63,6 +83,8 @@ pub struct BoundedImages {
     sweeper: Sweeper<AnyWindowHandle>,
     on_screen: fn(&Window) -> bool,
     sweeping: Option<Task<()>>,
+    helper: Arc<Helper>,
+    waits: Vec<Duration>,
 }
 
 thread_local! {
@@ -83,10 +105,17 @@ fn on_screen(window: &Window) -> bool {
 }
 
 pub fn install(cx: &mut App) {
-    install_with(cx, BYTES, on_screen);
+    install_with(cx, BYTES, on_screen, Helper::own(), &AGAIN);
 }
 
-fn install_with(cx: &mut App, bytes: u64, on_screen: fn(&Window) -> bool) {
+fn install_with(
+    cx: &mut App,
+    bytes: u64,
+    on_screen: fn(&Window) -> bool,
+    helper: Helper,
+    waits: &[Duration],
+) {
+    let waits = waits.to_vec();
     let cache = cx.new(|_| BoundedImages {
         items: HashMap::new(),
         budget: Budget::new(bytes, COUNT),
@@ -95,6 +124,8 @@ fn install_with(cx: &mut App, bytes: u64, on_screen: fn(&Window) -> bool) {
         sweeper: Sweeper::default(),
         on_screen,
         sweeping: None,
+        helper: Arc::new(helper),
+        waits,
     });
     SHARED.with(|shared| *shared.borrow_mut() = Some(cache));
     cx.on_window_closed(released).detach();
@@ -130,6 +161,11 @@ pub fn memory(
 }
 
 fn shown(origin: Origin, data: Data, (width, height): (f32, f32), fit: Fit, again: Again) -> Img {
+    let words = t::chat::panel_picture_unshown();
+    let sign = !image_fit::words_fit(words, width, height);
+    let mut hasher = DefaultHasher::new();
+    (&origin, width.to_bits(), height.to_bits()).hash(&mut hasher);
+    let id = hasher.finish();
     let object_fit = match fit {
         Fit::Cover => ObjectFit::Cover,
         Fit::Contain => ObjectFit::Contain,
@@ -151,7 +187,43 @@ fn shown(origin: Origin, data: Data, (width, height): (f32, f32), fit: Fit, agai
             cache.load(key, &data, window, cx)
         })
     };
-    img(ImageSource::Custom(Arc::new(load))).object_fit(object_fit)
+    img(ImageSource::Custom(Arc::new(load)))
+        .object_fit(object_fit)
+        .with_fallback(move || Unshown { sign, id }.into_any_element())
+}
+
+#[derive(IntoElement)]
+struct Unshown {
+    sign: bool,
+    id: u64,
+}
+
+impl RenderOnce for Unshown {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        let a = window_appearance(window);
+        let words = SharedString::from(t::chat::panel_picture_unshown());
+        let face = face(self.sign, a);
+        if !self.sign {
+            return face.child(words).into_any_element();
+        }
+        let warning = icon(Icon::Warning, IconSize::Button.points(), Ink::TextMuted, a);
+        let face = face.id(("picture-unshown", self.id)).child(warning);
+        gate::tip_text(face, words, a).into_any_element()
+    }
+}
+
+fn face(sign: bool, a: Appearance) -> Div {
+    div()
+        .debug_selector(move || if sign { SIGN } else { UNSHOWN }.to_owned())
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .text_center()
+        .kit_type(TypeRole::Meta)
+        .line_height(px(image_fit::WORDS_LINE))
+        .ink(Ink::TextMuted, a)
 }
 
 fn bytes_of(image: &RenderImage) -> u64 {
@@ -165,21 +237,38 @@ fn failed(error: String) -> ImageCacheError {
     ImageCacheError::Asset(error.into())
 }
 
-async fn produce(data: Data, room: Room) -> Shown {
-    let read;
-    let bytes: &[u8] = match &data {
-        Data::File(path) => {
-            read = image_fit::read(path).map_err(failed)?;
-            &read
-        }
-        Data::Memory(image) => &image.bytes,
-    };
-    match image_fit::raster(bytes) {
-        Some(format) => image_fit::decode(bytes, format, room),
-        None => image_fit::vector(bytes, room),
+fn whole(data: &Data) -> Result<Cow<'_, [u8]>, String> {
+    match data {
+        Data::File(path) => image_fit::read(path).map(Cow::Owned),
+        Data::Memory(image) => Ok(Cow::Borrowed(&image.bytes)),
     }
-    .map(|pixels| Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
-    .map_err(failed)
+}
+
+async fn draw(data: &Data, room: Room, helper: &Helper) -> Result<RgbaImage, (String, bool)> {
+    let lasting = |why: String| (why, false);
+    let format = match data {
+        Data::File(path) => image_fit::raster(&image_fit::head(path).map_err(lasting)?),
+        Data::Memory(image) => image_fit::raster(&image.bytes),
+    };
+    if let Some(format) = format {
+        let bytes = whole(data).map_err(lasting)?;
+        return image_fit::decode(&bytes, format, room).map_err(lasting);
+    }
+    let bytes = || whole(data).ok().map(Cow::into_owned);
+    helper
+        .draw(bytes, room)
+        .await
+        .map_err(|why| (why.to_string(), why.temporary()))
+}
+
+async fn produce(data: Data, room: Room, helper: Arc<Helper>) -> (Shown, bool) {
+    match draw(&data, room, &helper).await {
+        Ok(pixels) => (
+            Ok(Arc::new(RenderImage::new(vec![Frame::new(pixels)]))),
+            false,
+        ),
+        Err((why, temporary)) => (Err(failed(why)), temporary),
+    }
 }
 
 impl BoundedImages {
@@ -194,26 +283,42 @@ impl BoundedImages {
         let view = window.current_view();
         match self.items.get_mut(&key) {
             Some(Item::Done(result)) => return Some(result.clone()),
-            Some(Item::Loading { waiting, .. }) => {
+            Some(Item::Loading {
+                waiting, failed, ..
+            }) => {
                 waiting.insert(view);
+                if failed.is_some() {
+                    return failed.clone();
+                }
             }
             None => {
-                let item = Self::start(key.clone(), data.clone(), view, cx);
+                let item = self.start(key.clone(), data.clone(), view, cx);
                 self.items.insert(key.clone(), item);
             }
         }
         self.stand_in(&key.0)
     }
 
-    fn start(key: Key, data: Data, view: EntityId, cx: &mut Context<Self>) -> Item {
+    fn start(&self, key: Key, data: Data, view: EntityId, cx: &mut Context<Self>) -> Item {
         let room = key.1;
-        let task = cx.spawn(async move |this, cx| {
-            let decoded = cx.background_executor().spawn(produce(data, room)).await;
-            this.update(cx, |cache, cx| cache.finished(key, decoded, cx))
-                .ok();
+        let helper = self.helper.clone();
+        let mut waits = self.waits.clone().into_iter();
+        let task = cx.spawn(async move |this, cx| loop {
+            let drawing = produce(data.clone(), room, helper.clone());
+            let (decoded, temporary) = cx.background_executor().spawn(drawing).await;
+            let wait = temporary.then(|| waits.next()).flatten();
+            let last = wait.is_none();
+            let told = this.update(cx, |cache, cx| {
+                cache.finished(key.clone(), decoded, last, cx)
+            });
+            let (Ok(()), Some(wait)) = (told, wait) else {
+                break;
+            };
+            cx.background_executor().timer(wait).await;
         });
         Item::Loading {
             waiting: HashSet::from([view]),
+            failed: None,
             _task: task,
         }
     }
@@ -264,10 +369,24 @@ impl BoundedImages {
         Some(Ok(image))
     }
 
-    fn finished(&mut self, key: Key, decoded: Shown, cx: &mut Context<Self>) {
-        let Some(Item::Loading { waiting, .. }) = self.items.remove(&key) else {
+    fn finished(&mut self, key: Key, decoded: Shown, last: bool, cx: &mut Context<Self>) {
+        let Some(Item::Loading { waiting, _task, .. }) = self.items.remove(&key) else {
             return;
         };
+        if !last {
+            let app: &mut App = cx;
+            for view in &waiting {
+                app.notify(*view);
+            }
+            let failed = Some(decoded);
+            let retrying = Item::Loading {
+                waiting,
+                failed,
+                _task,
+            };
+            self.items.insert(key, retrying);
+            return;
+        }
         let bytes = decoded.as_ref().map_or(0, |image| bytes_of(image));
         self.items.insert(key.clone(), Item::Done(decoded));
         self.budget.finished(&key, bytes);

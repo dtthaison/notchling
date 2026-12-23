@@ -190,6 +190,42 @@ pub fn read(path: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub fn head(path: &Path) -> Result<Vec<u8>, String> {
+    let file = crate::chat::file_panel::open_regular(path).ok_or("not a readable file")?;
+    let mut head = Vec::with_capacity(HEAD);
+    file.take(HEAD as u64)
+        .read_to_end(&mut head)
+        .map_err(|e| e.to_string())?;
+    Ok(head)
+}
+
+const SIGN_CHARACTER: f32 = 6.0;
+
+const SIGN_MARGIN: f32 = 4.0;
+
+pub const WORDS_LINE: f32 = 14.0;
+
+const WORDS_LINES: usize = 3;
+
+pub fn words_fit(words: &str, width: f32, height: f32) -> bool {
+    let across = ((width - 2.0 * SIGN_MARGIN) / SIGN_CHARACTER).max(0.0) as usize;
+    let mut lines = 0;
+    let mut left = 0;
+    for word in words.split_whitespace() {
+        let long = word.chars().count();
+        if long > across {
+            return false;
+        }
+        if long < left {
+            left -= long + 1;
+        } else {
+            lines += 1;
+            left = across - long;
+        }
+    }
+    lines <= WORDS_LINES && lines as f32 * WORDS_LINE <= height
+}
+
 pub fn raster(bytes: &[u8]) -> Option<ImageFormat> {
     image::guess_format(bytes).ok()
 }
@@ -247,8 +283,12 @@ fn vector_options() -> usvg::Options<'static> {
     }
 }
 
-fn pixels(width: u32, height: u32) -> u64 {
-    u64::from(width) * u64::from(height) * 4
+pub fn canvas(width: u32, height: u32) -> Option<usize> {
+    if width > MAX_SIDE || height > MAX_SIDE {
+        return None;
+    }
+    let pixels = u64::from(width) * u64::from(height) * 4;
+    (pixels > 0 && pixels <= MAX_CANVAS).then_some(pixels as usize)
 }
 
 pub fn vector(bytes: &[u8], room: Room) -> Result<RgbaImage, String> {
@@ -257,7 +297,7 @@ pub fn vector(bytes: &[u8], room: Room) -> Result<RgbaImage, String> {
     let size = tree.size();
     let whole = |side: f32| ((side * VECTOR_SCALE) as u32).max(1);
     let (width, height) = room.target((whole(size.width()), whole(size.height())));
-    if width > MAX_SIDE || height > MAX_SIDE || pixels(width, height) > MAX_CANVAS {
+    if canvas(width, height).is_none() {
         return Err("the picture is too big".to_owned());
     }
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("an empty picture")?;

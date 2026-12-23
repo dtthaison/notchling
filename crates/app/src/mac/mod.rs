@@ -45,6 +45,7 @@ pub fn run(command: Command) -> i32 {
         } => render::run(&view, &out, data_root.as_deref()),
         Command::ProbeChoices { read: false } => probe(crate::remembered_probe::run),
         Command::ProbeChoices { read: true } => probe(crate::remembered_probe::read),
+        Command::DrawSvg { room, deadline } => crate::chat::svg_helper::serve(room, deadline),
         Command::Version | Command::Help => 0,
     }
 }

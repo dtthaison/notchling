@@ -1,13 +1,22 @@
 use notchling_app::cli::{self, Command};
+use notchling_app::memory_cap::Capped;
 
 #[cfg(target_os = "macos")]
 #[global_allocator]
-static MEMORY: notchling_app::mac::big_blocks::BigBlocks =
-    notchling_app::mac::big_blocks::BigBlocks;
+static MEMORY: Capped<notchling_app::mac::big_blocks::BigBlocks> =
+    Capped(notchling_app::mac::big_blocks::BigBlocks);
+
+#[cfg(not(target_os = "macos"))]
+#[global_allocator]
+static MEMORY: Capped<std::alloc::System> = Capped(std::alloc::System);
 
 fn main() {
+    let parsed = cli::parse(std::env::args().skip(1));
+    if let Ok(Command::DrawSvg { room, deadline }) = parsed {
+        std::process::exit(notchling_app::chat::svg_helper::serve(room, deadline));
+    }
     notchling_agent::words::install();
-    let command = match cli::parse(std::env::args().skip(1)) {
+    let command = match parsed {
         Ok(command) => command,
         Err(message) => {
             eprintln!("{message}\n\n{}", cli::usage());
