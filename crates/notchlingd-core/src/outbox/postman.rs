@@ -638,7 +638,11 @@ impl Postman {
             .get(&row.id)
             .filter(|(updated, _)| *updated == row.updated_ms)
             .map(|(_, at)| *at);
-        let due = last.unwrap_or(row.updated_ms) + UNSURE_LOOK_EVERY_MS;
+        let first = match row.state {
+            State::Unsure => row.updated_ms + UNSURE_LOOK_EVERY_MS,
+            _ => now,
+        };
+        let due = last.map_or(first, |at| at + UNSURE_LOOK_EVERY_MS);
         if now < due {
             return Again::At(due);
         }
@@ -743,6 +747,9 @@ impl Postman {
         let row = counted.as_ref().unwrap_or(row);
         let (verdict, folder) =
             hold_for_trust(gate(row, &facts), row, self.courier().as_ref(), now);
+        if !matches!(verdict, Gate::Go { .. }) && self.landed_while_waiting(row, now) {
+            return None;
+        }
         let ops = &self.inner.ops;
         let shown = match verdict {
             Gate::Wait {
@@ -858,9 +865,13 @@ impl Postman {
                 return None;
             }
         }
+        let looked = Row {
+            unsent: ignored_command(&taken, &end, &note),
+            ..taken.clone()
+        };
         let rested = match after(&end, tried, taken.tries, ended) {
             After::Verify if !verifies => self.sent(&taken),
-            After::Verify => match self.inner.verifier.wait(&taken, before, ended) {
+            After::Verify => match self.inner.verifier.wait(&looked, before, ended) {
                 Verdict::Sent => self.sent(&taken),
                 Verdict::InQueue => {
                     let then = Some(OutboxThen::InQueue);
@@ -886,11 +897,13 @@ impl Postman {
                 self.moved(&taken, State::Sending, State::Unsure, Some(why), None, then)
             }
             After::Box(why) => {
+                self.never_entered(row, why, tried);
                 self.inner.ops.set_note(&taken.id, note);
                 let then = Some(OutboxThen::Box);
                 self.moved(&taken, State::Sending, State::Box, Some(why), None, then)
             }
             After::Wait { why, next_ms } => {
+                self.never_entered(row, why, tried);
                 if why == Why::Retry && forgiven(&end, tried) {
                     let _ = self.inner.ops.store().forgive_wake(&taken.id);
                 }

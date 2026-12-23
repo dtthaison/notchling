@@ -378,7 +378,7 @@ fn an_unsure_message_with_no_baseline_is_never_taken_for_sent() {
 }
 
 #[test]
-fn a_row_sent_again_while_the_look_runs_is_not_deleted_as_sent() {
+fn a_row_sent_again_while_the_look_runs_is_looked_for_anew_and_told_once() {
     let during: Arc<Mutex<Option<Step>>> = Arc::default();
     let hook = during.clone();
     let e = build(true, move |inner| {
@@ -406,12 +406,10 @@ fn a_row_sent_again_while_the_look_runs_is_not_deleted_as_sent() {
         assert!(moved);
     }));
     postman.pass(e.r.at(T0 + 45_000));
-    let (state, _) = e
-        .state(&id)
-        .expect("the row the person sent again is still there");
-    assert!(matches!(state, State::Queued | State::Waiting), "{state:?}");
-    assert!(e.r.room.named("outbox.removed").is_empty());
-    assert_ne!(e.told().last().map(String::as_str), Some("sent"));
+    assert_eq!(e.state(&id), None, "the session has it");
+    assert_eq!(e.r.returns(), 1, "so it is not typed again");
+    assert_eq!(e.r.room.named("outbox.removed").len(), 1);
+    assert_eq!(e.told().iter().filter(|then| *then == "sent").count(), 1);
 }
 
 #[test]
@@ -474,3 +472,6 @@ fn a_row_dropped_while_the_look_runs_is_not_announced_as_sent() {
     assert!(e.r.room.named("outbox.removed").is_empty());
     assert_ne!(e.told().last().map(String::as_str), Some("sent"));
 }
+
+#[path = "running_command_tests.rs"]
+mod running_command;

@@ -83,9 +83,8 @@ impl OutboxStore {
         }
         let changed = tx
             .execute(
-                "UPDATE outbox SET state = 'queued', clear_box = ?2, why = NULL, attempt_ms = NULL,
-                     seen_before = NULL, queued_before = NULL, anchor_file = NULL,
-                     anchor_slack_ms = NULL, next_ms = NULL, updated_ms = ?3,
+                "UPDATE outbox SET state = 'queued', clear_box = ?2, why = NULL,
+                     next_ms = NULL, updated_ms = ?3,
                      aside_at_ms = NULL, aside_ms = NULL, hold_ms = NULL,
                      done_from = NULL, woke = 0, unsent = 0
                  WHERE id = ?1 AND state = ?4",

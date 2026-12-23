@@ -107,18 +107,11 @@ impl Postman {
                 Ok(_) => self.announce_sent(row),
                 Err(_) => false,
             },
-            Owed::Found(row) => {
-                match self
-                    .inner
-                    .ops
-                    .store()
-                    .delete_unsure(&row.id, row.updated_ms)
-                {
-                    Ok(true) => self.announce_sent(row),
-                    Ok(false) => true,
-                    Err(_) => false,
-                }
-            }
+            Owed::Found(row) => match self.inner.ops.store().delete_unmoved(row) {
+                Ok(true) => self.announce_sent(row),
+                Ok(false) => true,
+                Err(_) => false,
+            },
             Owed::Moved(step) => {
                 let now = (self.inner.clock)();
                 let store = self.inner.ops.store();

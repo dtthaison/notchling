@@ -2,12 +2,13 @@ use crate::acting_events::{attach_why, session_ref, why_of};
 use crate::acting_ops::{shown_box, ActingOps, NoLog};
 use crate::outbox_postman::Couriers;
 use crate::outbox_rows::reply_via;
+use crate::outbox_running::holds_retry;
 use crate::outbox_verify::SafeModes;
 use crate::turn_gate::{Guarded, Stopping};
 use notchling_engine::control::run::{is_untrusted, ControlError};
 use notchling_engine::outbox::{
-    typed_command, AnswerWatch, Facts, Job, Kind, Row, Seen, Tried, TryEnd, Why, ANSWER_GRACE_MS,
-    DIALOG_RECHECK_MS, GONE_AFTER_MS, SLOW_READ_MS,
+    typed_command, waits_for_idle, AnswerWatch, Facts, Job, Kind, Row, Seen, Tried, TryEnd, Why,
+    ANSWER_GRACE_MS, DIALOG_RECHECK_MS, GONE_AFTER_MS, SLOW_READ_MS,
 };
 use notchling_engine::reply::exec::{execute_clearing, execute_suggesting, Clearing, Failure, Pty};
 use notchling_engine::reply::plan;
@@ -610,10 +611,11 @@ impl Courier for ClaudeCourier {
             .and_then(|path| self.files.queue(&path))
             .unwrap_or_default();
         let safe = self.safe.is_safe(&row.session, &queue);
-        let reading = (row.kind == Kind::Command || safe || !queue.waiting.is_empty()).then(|| {
-            fresh
-                .as_ref()
-                .is_some_and(|agent| calm(self.files.as_ref(), agent, now_ms))
+        let reading = (waits_for_idle(row) || safe || !queue.waiting.is_empty()).then(|| {
+            let files = self.files.as_ref();
+            fresh.as_ref().is_some_and(|agent| {
+                calm(files, agent, now_ms) && !holds_retry(files, agent, row, now_ms)
+            })
         });
         let mut memos = lock(&self.memos);
         let memo = memos.entry(row.session.clone()).or_default();

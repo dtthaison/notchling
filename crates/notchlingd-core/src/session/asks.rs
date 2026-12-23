@@ -33,6 +33,7 @@ const SKIP_KEYS: [&str; 6] = [
     "yolo",
 ];
 
+use crate::session_directory::check_model;
 pub use crate::session_directory::{Directory, Offered, Target, TargetState};
 
 pub type Runner = Arc<dyn Fn(&str, &Value) -> Result<Value, ApiError> + Send + Sync>;
@@ -111,7 +112,7 @@ fn word_ok(text: &str) -> bool {
         && text.len() <= 80
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '/' | '['))
+            .all(|c| c.is_ascii_alphanumeric() || ".-_:/[]".contains(c))
 }
 
 fn message_fits(text: &str) -> Result<(), ApiError> {
@@ -354,6 +355,7 @@ impl SessionAsks {
                 bad("Claude Code sessions take a model, not an effort.").with_reason("usage")
             );
         }
+        check_model(self.dir.as_ref(), model.as_deref())?;
         let message = match args.get("message") {
             None | Some(Value::Null) => None,
             Some(_) => Some(message_of(args, "message", START_USAGE)?),
@@ -652,7 +654,7 @@ impl SessionAsks {
         Ok(result)
     }
 
-    fn run_start(&self, row: &Consent) -> Result<Value, String> {
+    fn run_start(&self, row: &Consent) -> Result<Value, ApiError> {
         let change = &row.change;
         let folder = change["folder"].as_str().unwrap_or_default();
         let mut args = json!({"folder": folder});
@@ -664,7 +666,7 @@ impl SessionAsks {
             if change["terminal"] == json!(true) {
                 args["terminal"] = json!(true);
             }
-            let started = (self.run)(ops::SESSION_NEW, &args).map_err(|e| e.message)?;
+            let started = (self.run)(ops::SESSION_NEW, &args)?;
             return Ok(
                 json!({"session": started.get("session").cloned().unwrap_or(Value::Null),
                 "started": true, "messageQueued": true}),
@@ -675,13 +677,13 @@ impl SessionAsks {
         }
         let mut started = (self.run)(ops::SESSION_NEW, &args);
         if started.is_err() && change["trusts"] == json!(true) {
-            (self.run)(ops::FOLDER_TRUST, &json!({"folder": folder})).map_err(|e| e.message)?;
+            (self.run)(ops::FOLDER_TRUST, &json!({"folder": folder}))?;
             started = (self.run)(ops::SESSION_NEW, &args);
         }
-        let started = started.map_err(|e| e.message)?;
+        let started = started?;
         let id = started["jobId"]
             .as_str()
-            .ok_or_else(|| "the session didn't start".to_string())?
+            .ok_or_else(|| ApiError::new(ErrorCode::Failed, "the session didn't start"))?
             .to_string();
         if let Some(parent) = row.session.clone().filter(|_| row.verified) {
             self.children.record(
@@ -716,7 +718,7 @@ impl SessionAsks {
             return Err(said("Act on Sessions is off"));
         }
         if action == Action::Start {
-            return self.run_start(row).map_err(|e| said(&e));
+            return self.run_start(row);
         }
         let id = row.change["session"].as_str().unwrap_or_default();
         let target = self
@@ -831,14 +833,7 @@ impl Handler for Apply {
         _device: Option<&str>,
     ) -> Result<Value, Failure> {
         let asks = self.0.upgrade().ok_or_else(Failure::unspoken)?;
-        asks.apply_row_api(row).map_err(|e| {
-            let kept = e.data.as_ref().and_then(|d| d.get("reason")) == Some(&json!("kept"));
-            if kept {
-                Failure::of_api(&e)
-            } else {
-                Failure::unspoken()
-            }
-        })
+        asks.apply_row_api(row).map_err(|e| Failure::of_api(&e))
     }
 
     fn shape(&self, row: &Consent, view: &mut Value, agent: bool) {

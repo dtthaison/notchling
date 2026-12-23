@@ -269,7 +269,7 @@ impl OutboxOps {
                         &path,
                         row,
                         &message,
-                        before.unwrap_or_default(),
+                        (before.unwrap_or_default(), None),
                     )
                 })
             }
