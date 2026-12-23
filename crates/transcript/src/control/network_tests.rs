@@ -190,6 +190,8 @@ fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
         if let Some(got) = got {
             assert_eq!(got.id, "u-lost");
             assert_eq!(got.at_ms, 1_797_998_400_000);
+            let slept = crate::control::wake::sleep_cut(&a);
+            assert_eq!(slept, (name == "suspended").then_some(got.id), "{name}");
         }
         assert_eq!(
             reader.cut_of(&a, now + WINDOW_MS + 60_000),
@@ -223,6 +225,20 @@ fn only_a_tool_that_ran_or_a_finished_reply_counts_as_work() {
         );
         said("user", &content, second)
     };
+    let call = |second| {
+        said(
+            "assistant",
+            r#""message":{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"t","name":"Read"}]}"#,
+            second,
+        )
+    };
+    let long = |second, size: usize| {
+        let content = format!(
+            r#""message":{{"content":[{{"type":"tool_result","tool_use_id":"t","content":"{}"}}]}}"#,
+            "x".repeat(size)
+        );
+        said("user", &content, second)
+    };
     let quiet = said(
         "assistant",
         r#""message":{"model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]}"#,
@@ -236,7 +252,26 @@ fn only_a_tool_that_ran_or_a_finished_reply_counts_as_work() {
     for (name, before, worked_at) in [
         ("nothing", vec![asked(1)], None),
         ("a tool ran", vec![asked(1), result(false, 2)], at(2)),
-        ("a tool failed", vec![asked(1), result(true, 2)], None),
+        (
+            "a tool failed",
+            vec![asked(1), call(2), result(true, 3)],
+            None,
+        ),
+        (
+            "a reply after a tool failed",
+            vec![asked(1), call(2), result(true, 3), reply(4), asked(5)],
+            at(4),
+        ),
+        (
+            "a long result",
+            vec![asked(1), call(2), long(3, 150_000)],
+            at(3),
+        ),
+        (
+            "a huge result",
+            vec![asked(1), call(2), long(3, 900_000)],
+            at(3),
+        ),
         ("half a reply", vec![asked(1), reply(2), reply(3)], None),
         ("a whole reply", vec![asked(1), reply(2), asked(3)], at(2)),
         (

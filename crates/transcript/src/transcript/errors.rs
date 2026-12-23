@@ -10,6 +10,7 @@ pub const NETWORK_KINDS: [&str; 3] = [
     "stream_idle_timeout",
 ];
 pub const SLEPT_KIND: &str = "computer_slept";
+const WIDE_TAIL: u64 = 4_000_000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitHit {
@@ -22,6 +23,10 @@ fn user_or_assistant(line: &str) -> Option<Value> {
     if line.len() > MAX_LINE_BYTES {
         return None;
     }
+    said(line)
+}
+
+fn said(line: &str) -> Option<Value> {
     let obj = Value::Object(parse_object(line.as_bytes())?);
     matches!(str_of(&obj, "type"), Some("user" | "assistant")).then_some(obj)
 }
@@ -75,55 +80,58 @@ fn at_ms(obj: &Value) -> Option<i64> {
     date_field(obj).map(|at| (at * 1000.0) as i64)
 }
 
-fn tool_ran(obj: &Value) -> bool {
-    let content = obj.get("message").and_then(|m| m.get("content"));
-    content.and_then(Value::as_array).is_some_and(|items| {
-        items.iter().any(|item| {
-            str_of(item, "type") == Some("tool_result")
-                && item.get("is_error").and_then(Value::as_bool) != Some(true)
-        })
-    })
+fn failed(result: &Value) -> bool {
+    result.get("is_error").and_then(Value::as_bool) == Some(true)
 }
 
-fn last_work_ms<'a>(newest_first: impl Iterator<Item = &'a Value>) -> Option<i64> {
+fn last_work_ms(newest_first: impl Iterator<Item = Value>) -> Option<i64> {
     let mut cut = true;
     for obj in newest_first {
         if obj.get("isSidechain").and_then(Value::as_bool) == Some(true) {
             continue;
         }
-        if str_of(obj, "type") == Some("user") {
-            if tool_ran(obj) {
-                return at_ms(obj);
+        let message = obj.get("message");
+        if str_of(&obj, "type") == Some("user") {
+            let content = message.and_then(|m| m.get("content"));
+            let results: Vec<&Value> = content
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|item| str_of(item, "type") == Some("tool_result"))
+                .collect();
+            if results.iter().any(|result| !failed(result)) {
+                return at_ms(&obj);
             }
-            cut = false;
+            cut = cut && !results.is_empty();
             continue;
         }
-        let model = obj.get("message").and_then(|m| str_of(m, "model"));
-        if is_api_error(obj) {
+        if is_api_error(&obj) {
             cut = true;
-        } else if !cut && model != Some("<synthetic>") {
-            return at_ms(obj);
+        } else if !cut && message.and_then(|m| str_of(m, "model")) != Some("<synthetic>") {
+            return at_ms(&obj);
         }
     }
     None
 }
 
+fn last_and_work(path: &str, tail: u64) -> Option<(Value, Option<i64>)> {
+    let lines = read_lines(path, tail).ok()?;
+    let mut newest_first = lines.iter().rev();
+    let last = newest_first.find_map(|line| user_or_assistant(line))?;
+    let worked = last_work_ms(newest_first.filter_map(|line| said(line)));
+    Some((last, worked))
+}
+
 pub fn network_cut_in_file(path: &str) -> Option<NetworkCut> {
-    let lines = read_lines(path, 200_000).ok()?;
-    let mut said = lines
-        .iter()
-        .rev()
-        .filter_map(|line| user_or_assistant(line));
-    let last = said.next()?;
+    let (last, worked) = last_and_work(path, 200_000)?;
     let network = str_of(&last, "apiError").is_some_and(|kind| NETWORK_KINDS.contains(&kind));
     if !network || !is_api_error(&last) {
         return None;
     }
-    let before: Vec<Value> = said.collect();
     Some(NetworkCut {
         id: str_of(&last, "uuid")?.to_string(),
         at_ms: at_ms(&last),
-        worked_at_ms: last_work_ms(before.iter()),
+        worked_at_ms: worked.or_else(|| last_and_work(path, WIDE_TAIL)?.1),
     })
 }
 

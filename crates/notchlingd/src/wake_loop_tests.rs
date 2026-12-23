@@ -583,3 +583,15 @@ fn when_the_sleep_loop_cannot_tell_a_job_the_network_loop_does() {
     let sent = r.sent.lock().unwrap();
     assert_eq!(sent[1].1, notchling_engine::control::network::PROMPT);
 }
+
+#[test]
+fn when_the_network_loop_cannot_tell_a_job_the_sleep_loop_does() {
+    let (r, tick) = both_loops(0);
+    r.refuse.store(true, Ordering::SeqCst);
+    assert_eq!(tick(30_000), 1, "it tried");
+    r.refuse.store(false, Ordering::SeqCst);
+    r.woke.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(tick(31_000), 0);
+    assert_eq!(tick(32_000 + SETTLE_MS), 1);
+    assert_eq!(r.sent.lock().unwrap()[1].1, NUDGE);
+}
