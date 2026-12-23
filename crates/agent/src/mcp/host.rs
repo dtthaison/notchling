@@ -99,15 +99,18 @@ impl Slot {
     }
 
     fn connect(&self) -> Result<Client, String> {
-        let limit = Duration::from_secs(self.server.start_secs);
+        let mut limit = Duration::from_secs(self.server.start_secs);
         let wire: Box<dyn super::client::Wire> = match &self.server.wire {
-            Wire::Stdio { .. } => {
+            Wire::Stdio { env, .. } => {
                 let launch = launch::stdio_launch(
                     &self.server,
                     &self.opts.base_env,
                     &self.opts.secret_program,
                     self.opts.vault.as_deref(),
                 )?;
+                if launch::uses_vault(env) {
+                    limit += notchling_engine::vault::USE_TIMEOUT;
+                }
                 Box::new(
                     StdioWire::spawn(&launch, &self.opts.cwd)?
                         .with_log(Arc::clone(&self.notes), &self.server.name),

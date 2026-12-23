@@ -12,6 +12,7 @@ pub struct ReleaseFor {
     pub job: String,
     pub command: String,
     pub folder: String,
+    pub live: bool,
 }
 
 pub const DENIED: &str = "denied";
@@ -45,6 +46,7 @@ pub struct PendingGrant {
     span: AllowFor,
     machine: Option<String>,
     asking: Vec<VaultEntry>,
+    live: bool,
 }
 
 #[derive(Default)]
@@ -85,15 +87,16 @@ impl VaultOps {
         trail.names = picked.iter().map(|e| e.name.clone()).collect();
         let fail = |e: ApiError| (e, SecretResult::Failed);
         let now = now_secs();
+        let live = trail.live;
         let asking: Vec<VaultEntry> = picked
             .iter()
-            .filter(|e| self.asks_for(who, e, now))
+            .filter(|e| self.asks_for(who, e, live, now))
             .cloned()
             .collect();
         let mut grant = None;
         if !asking.is_empty() {
             let asked = self
-                .approve(who, &asking, command, folder)
+                .approve(who, &asking, (command, folder), live)
                 .map_err(|r| (r.err, r.result))?;
             trail.approval = Approval::Asked;
             trail.by = Some(asked.by);
@@ -123,7 +126,7 @@ impl VaultOps {
         let at = now_secs();
         let same = |e: &VaultEntry| {
             shown.get(&e.id()) == Some(&e.revision())
-                && (approved.contains(&e.id()) || !self.asks_for(who, e, at))
+                && (approved.contains(&e.id()) || !self.asks_for(who, e, live, at))
         };
         let Some(read) = self
             .store
@@ -161,15 +164,16 @@ impl VaultOps {
                 Who::Caller(_) | Who::Grant(_) | Who::Host => None,
             },
             asking,
+            live,
         });
         Ok(pairs)
     }
 
-    fn asks_for(&self, who: &Who<'_>, entry: &VaultEntry, now: i64) -> bool {
+    fn asks_for(&self, who: &Who<'_>, entry: &VaultEntry, live: bool, now: i64) -> bool {
         match who {
             Who::Host => false,
             Who::Machine(machine) => entry.asks() && !self.admin_allowed(entry, machine, now),
-            Who::Caller(_) | Who::Grant(_) => entry.asks_at(now),
+            Who::Caller(_) | Who::Grant(_) => entry.asks_for_run(live, now),
         }
     }
 
@@ -184,6 +188,7 @@ impl VaultOps {
             return;
         };
         let until = now_secs().saturating_add(grant.span.secs());
+        let live = grant.live;
         if let Some(machine) = &grant.machine {
             let mut grants = self.admin_grants();
             for entry in &grant.asking {
@@ -196,7 +201,12 @@ impl VaultOps {
             .iter()
             .map(|e| (e.id(), e.revision()))
             .collect();
-        if self.store.allow_until(&shown, until).ok() != Some(true) {
+        let kept = if live {
+            self.store.allow_live_until(&shown, until)
+        } else {
+            self.store.allow_until(&shown, until)
+        };
+        if kept.ok() != Some(true) {
             return;
         }
         let names: Vec<&str> = grant.asking.iter().map(|e| e.name.as_str()).collect();
@@ -221,7 +231,7 @@ impl VaultOps {
             self.off_hook().run();
             return Err(self.switch.refusal());
         }
-        let mut trail = Trail::new(who.folder.clone(), who.command.clone());
+        let mut trail = Trail::of(who);
         let got = self.release_picked(
             &Who::Grant(who),
             names,
@@ -274,6 +284,7 @@ impl VaultOps {
             job: String::new(),
             command: command.to_string(),
             folder: folder.to_string(),
+            live: false,
         };
         self.release_one_with(&Who::Host, &who, name, &|| Ok(()), false)
     }
@@ -311,7 +322,7 @@ impl VaultOps {
             self.off_hook().run();
             return Err(self.switch.refusal());
         }
-        let mut trail = Trail::new(who.folder.clone(), who.command.clone());
+        let mut trail = Trail::of(who);
         let got = self.release_picked(
             by,
             &[name.to_string()],
@@ -367,13 +378,13 @@ impl VaultOps {
     }
 
     pub fn note_refused(&self, who: &ReleaseFor, name: &str) {
-        let mut trail = Trail::new(who.folder.clone(), who.command.clone());
+        let mut trail = Trail::of(who);
         trail.names = vec![name.to_string()];
         self.note_used(&trail, SecretResult::Denied, false);
     }
 
     pub fn note_released(&self, who: &ReleaseFor, name: &str, released: &Released) -> bool {
-        let mut trail = Trail::new(who.folder.clone(), who.command.clone());
+        let mut trail = Trail::of(who);
         trail.names = vec![name.to_string()];
         trail.approval = if released.asked {
             Approval::Asked

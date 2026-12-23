@@ -32,6 +32,7 @@ pub struct Prompt {
     pub command: String,
     pub command_size: Option<String>,
     pub explanation: &'static str,
+    pub live_note: Option<&'static str>,
     pub always_tip: String,
     pub warning: Option<&'static str>,
     pub unchecked: Option<&'static str>,
@@ -40,6 +41,7 @@ pub struct Prompt {
 impl Prompt {
     pub fn new(a: &Approval) -> Prompt {
         let names = a.names.join(", ");
+        let live_note = a.live.then(t::vault::input_stays_open);
         if let Some(machine) = &a.machine {
             return Prompt {
                 id: a.id.clone(),
@@ -51,6 +53,7 @@ impl Prompt {
                 command: String::new(),
                 command_size: None,
                 explanation: t::cluster::vault_approve_note(),
+                live_note,
                 always_tip: t::vault::always_tip(&names),
                 warning: None,
                 unchecked: None,
@@ -78,6 +81,7 @@ impl Prompt {
             command: visible(&a.command),
             command_size: command_size(&a.command),
             explanation: EXPLANATION,
+            live_note,
             always_tip: t::vault::always_tip(&names),
             warning: mismatch.then_some(FOLDER_WARNING),
             unchecked: matches.is_none().then_some(FOLDER_UNCHECKED),

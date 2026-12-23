@@ -168,6 +168,7 @@ pub struct Approval {
     pub machine: Option<String>,
     pub session: Option<String>,
     pub digest: String,
+    pub live: bool,
 }
 
 fn session_of(data: &Value) -> Option<String> {
@@ -211,6 +212,7 @@ impl Approval {
                 .map(str::to_owned),
             session: session_of(data),
             digest: text("digest"),
+            live: data.get("live").and_then(Value::as_bool) == Some(true),
         })
     }
 }

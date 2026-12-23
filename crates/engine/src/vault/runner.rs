@@ -2,6 +2,7 @@ use super::redact::Redactor;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const COULD_NOT_RUN: i32 = 127;
 
@@ -59,28 +60,38 @@ pub fn run(
     }
 }
 
-pub(super) fn pump(
+pub(super) fn pump(from: impl Read, hide: &BTreeMap<String, String>, to: &mut (dyn Write + Send)) {
+    pump_marked(from, hide, to, &AtomicBool::new(false));
+}
+
+pub(super) fn pump_marked(
     mut from: impl Read,
     hide: &BTreeMap<String, String>,
     to: &mut (dyn Write + Send),
+    cut: &AtomicBool,
 ) {
     let mut redactor = Redactor::new(hide);
     let mut buf = vec![0u8; 64 * 1024];
     let mut writable = true;
-    loop {
+    let ended = loop {
         let n = match from.read(&mut buf) {
-            Ok(0) => break,
+            Ok(0) => break !cut.load(Ordering::SeqCst),
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
+            Err(_) => break false,
         };
         let ready = redactor.feed(&buf[..n]);
         if writable && (to.write_all(&ready).is_err() || to.flush().is_err()) {
             writable = false;
         }
-    }
+    };
     if writable {
-        let _ = to.write_all(&redactor.finish());
+        let rest = if ended {
+            redactor.finish()
+        } else {
+            redactor.finish_closed()
+        };
+        let _ = to.write_all(&rest);
         let _ = to.flush();
     }
 }

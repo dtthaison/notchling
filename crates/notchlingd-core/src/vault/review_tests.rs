@@ -168,6 +168,7 @@ fn always_allow_is_kept_only_once_the_use_went_through() {
         job: "j-1".into(),
         command: "make".into(),
         folder: "/w".into(),
+        live: false,
     };
     let (user, event) = pending(&s, move |ops| {
         let revoked = || Err("the grant was revoked".to_string());
@@ -269,6 +270,7 @@ fn always_allow_for_a_worker_is_kept_only_once_its_release_is_recorded() {
         job: "j-1".into(),
         command: "make".into(),
         folder: "/w".into(),
+        live: false,
     };
     let asking = who.clone();
     let (user, event) = pending(&s, move |ops| {

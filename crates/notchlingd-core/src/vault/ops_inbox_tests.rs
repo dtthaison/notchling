@@ -495,20 +495,16 @@ fn an_approval_names_the_session_and_the_worker_it_comes_from() {
         job: "j-1".to_string(),
         command: "make".to_string(),
         folder: "/w/app".to_string(),
+        live: false,
     };
+    let what = ("make", "/w/app", false);
     let held =
         r.s.ops
-            .raise_approval("t-grant", &["gh"], ("make", "/w/app"), Some(&grant), None);
-    let local = r.s.ops.raise_approval(
-        "t-local",
-        &["gh"],
-        ("make", "/w/app"),
-        None,
-        Some("sess-1".to_string()),
-    );
-    let bare =
+            .raise_approval("t-grant", &["gh"], what, Some(&grant), None);
+    let local =
         r.s.ops
-            .raise_approval("t-bare", &["gh"], ("make", "/w/app"), None, None);
+            .raise_approval("t-local", &["gh"], what, None, Some("sess-1".to_string()));
+    let bare = r.s.ops.raise_approval("t-bare", &["gh"], what, None, None);
     r.inbox.flush();
     assert_eq!(
         r.item("vault-approval:t-grant")["place"],
@@ -551,6 +547,29 @@ fn an_answered_approval_keeps_no_live_mark() {
     let _ = user.join();
     let closed = r.closed_item(&id);
     assert!(closed["blocking"].is_null());
+}
+
+#[test]
+fn the_card_of_a_live_run_says_the_agent_can_keep_sending_input() {
+    let r = rig("inbox-live-line", None);
+    let line = notchling_locale::vault::input_stays_open();
+    assert_eq!(
+        line,
+        "The agent can keep sending input to this command while it runs, with no time limit."
+    );
+    let live =
+        r.s.ops
+            .raise_approval("t-live", &["gh"], ("make", "/w/app", true), None, None);
+    let plain =
+        r.s.ops
+            .raise_approval("t-plain", &["gh"], ("make", "/w/app", false), None, None);
+    r.inbox.flush();
+    assert_eq!(
+        r.item("vault-approval:t-live")["detail"],
+        format!("{line}\n/w/app")
+    );
+    assert_eq!(r.item("vault-approval:t-plain")["detail"], "/w/app");
+    drop((live, plain));
 }
 
 #[test]

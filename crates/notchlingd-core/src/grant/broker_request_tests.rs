@@ -43,6 +43,16 @@ fn a_request_from_the_jobs_own_node_is_released_when_the_vault_is_primary() {
 }
 
 #[test]
+fn a_request_for_a_live_run_reaches_the_approval_as_live() {
+    let (fake, w, job) = request_rig(true);
+    let mut args = request_args(&job);
+    broker(&fake).request(&origin(&w), &args).expect("granted");
+    args["live"] = json!(true);
+    broker(&fake).request(&origin(&w), &args).expect("granted");
+    assert_eq!(fake.with(|i| i.released_live.clone()), [false, true]);
+}
+
+#[test]
 fn a_request_waits_while_another_node_is_primary() {
     let (fake, w, job) = request_rig(false);
     let out = broker(&fake)

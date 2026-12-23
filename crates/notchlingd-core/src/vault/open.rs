@@ -3,10 +3,47 @@ use notchling_local_api::{ApiError, Caller};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+#[cfg(unix)]
+pub const LIVE_LIMIT: usize = 24;
+
+#[cfg(unix)]
+static LIVE_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(unix)]
+pub struct Seat;
+
+#[cfg(unix)]
+impl Seat {
+    fn take() -> Result<Seat, ApiError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        LIVE_RUNS
+            .try_update(SeqCst, SeqCst, |running| {
+                (running < LIVE_LIMIT).then_some(running + 1)
+            })
+            .map(|_| Seat)
+            .map_err(|running| {
+                ApiError::new(
+                    notchling_local_api::ErrorCode::Forbidden,
+                    format!(
+                        "{running} live Vault commands are already running. \
+                         One of them must end before another can start."
+                    ),
+                )
+            })
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Seat {
+    fn drop(&mut self) {
+        LIVE_RUNS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 pub enum Output {
     Captured,
     #[cfg(unix)]
-    Live(notchling_engine::vault::live::Streams),
+    Live(notchling_engine::vault::live::Streams, Seat),
 }
 
 impl Output {
@@ -25,6 +62,7 @@ impl Output {
         hide: &BTreeMap<String, String>,
         still: &(dyn Fn() -> bool + Sync),
         stands: &dyn Fn() -> bool,
+        last_words: &dyn Fn() -> Option<String>,
     ) -> Value {
         match self {
             Output::Captured => {
@@ -35,8 +73,13 @@ impl Output {
                 ran.to_json()
             }
             #[cfg(unix)]
-            Output::Live(streams) => {
-                let exit = notchling_engine::vault::live::run(run, secrets, hide, &streams, still);
+            Output::Live(streams, _seat) => {
+                use notchling_engine::vault::live;
+                let ending = live::Ending {
+                    drain: live::DRAIN_LIMIT,
+                    last_words,
+                };
+                let exit = live::run(run, secrets, hide, &streams, still, &ending);
                 drop(streams);
                 let stopped = exit != STOPPED_RUN && !stands();
                 json!({"exit": if stopped { STOPPED_RUN } else { exit }})
@@ -58,6 +101,7 @@ fn connect(caller: &Caller, args: &Value) -> Result<Output, ApiError> {
                 "vault.open takes {names: [name, …], argv: [program, args…], folder: absolute path, env?: {NAME: text}, io: absolute path of your socket}",
             )
         })?;
+    let seat = Seat::take()?;
     let one = || {
         let stream = transport::connect_at_once(path)
             .map_err(|e| ApiError::bad_request(format!("Nothing answers on io: {e}")))?;
@@ -71,10 +115,11 @@ fn connect(caller: &Caller, args: &Value) -> Result<Output, ApiError> {
             )),
         }
     };
-    Ok(Output::Live(notchling_engine::vault::live::Streams {
+    let streams = notchling_engine::vault::live::Streams {
         io: one()?,
         err: one()?,
-    }))
+    };
+    Ok(Output::Live(streams, seat))
 }
 
 #[cfg(not(unix))]

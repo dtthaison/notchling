@@ -68,6 +68,7 @@ impl Keys for VaultKeys {
             job: "train".to_string(),
             command: "train step".to_string(),
             folder: repo.full(),
+            live: false,
         };
         self.vault
             .release_key(&who, entry, &|| Ok(()))

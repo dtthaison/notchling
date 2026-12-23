@@ -2,10 +2,11 @@ use super::runner::{command_for, exit_code, pump, COULD_NOT_RUN};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 pub const MAX_OUTPUT: usize = 300 * 1024;
@@ -16,6 +17,70 @@ const TICK: Duration = Duration::from_millis(50);
 const CALM_TICK: Duration = Duration::from_millis(250);
 const CALM_AFTER: Duration = Duration::from_secs(10);
 const GRACE: Duration = Duration::from_secs(3);
+const QUIT_GRACE: Duration = Duration::from_secs(1);
+const QUIT_TICK: Duration = Duration::from_millis(20);
+
+#[derive(Default)]
+struct Listed {
+    ids: BTreeSet<u32>,
+    closing: bool,
+}
+
+#[derive(Default)]
+pub struct Groups(Mutex<Listed>);
+
+pub static RUNNING: Groups = Groups::new();
+
+pub struct Kept<'a> {
+    groups: &'a Groups,
+    pid: u32,
+}
+
+impl Drop for Kept<'_> {
+    fn drop(&mut self) {
+        self.groups.listed().ids.remove(&self.pid);
+    }
+}
+
+impl Groups {
+    pub const fn new() -> Groups {
+        Groups(Mutex::new(Listed {
+            ids: BTreeSet::new(),
+            closing: false,
+        }))
+    }
+
+    fn listed(&self) -> MutexGuard<'_, Listed> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn keep(&self, pid: u32) -> Kept<'_> {
+        let mut listed = self.listed();
+        listed.ids.insert(pid);
+        if listed.closing {
+            end_group(pid);
+        }
+        Kept { groups: self, pid }
+    }
+
+    pub fn holds(&self, pid: u32) -> bool {
+        self.listed().ids.contains(&pid)
+    }
+
+    pub fn end_all(&self) {
+        let ids: Vec<u32> = {
+            let mut listed = self.listed();
+            listed.closing = true;
+            listed.ids.iter().copied().collect()
+        };
+        ids.iter().for_each(|pid| ask_group(*pid));
+        let by = Instant::now() + QUIT_GRACE;
+        while Instant::now() < by && ids.iter().any(|pid| group_left(*pid)) {
+            std::thread::sleep(QUIT_TICK);
+        }
+        ids.iter().for_each(|pid| end_group(*pid));
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Run {
@@ -117,6 +182,14 @@ pub(super) fn prepared(request: &Run, secrets: &BTreeMap<String, String>) -> Opt
     Some(command)
 }
 
+pub(super) fn tick(age: Duration, long: bool) -> Duration {
+    if long && age > CALM_AFTER {
+        CALM_TICK
+    } else {
+        TICK
+    }
+}
+
 pub(super) struct Ended {
     pub exit: i32,
     pub revoked: bool,
@@ -126,7 +199,7 @@ pub(super) fn wait(
     child: &mut Child,
     limit: Option<Duration>,
     still: &(dyn Fn() -> bool + Sync),
-    on_revoke: &dyn Fn(),
+    (on_revoke, long): (&dyn Fn(), bool),
 ) -> Ended {
     let pid = child.id();
     let started = Instant::now();
@@ -153,8 +226,7 @@ pub(super) fn wait(
             Ok(None) => {}
             Err(_) => break COULD_NOT_RUN,
         }
-        let calm = started.elapsed() > CALM_AFTER;
-        std::thread::sleep(if calm { CALM_TICK } else { TICK });
+        std::thread::sleep(tick(started.elapsed(), long));
     };
     end_group(pid);
     Ended {
@@ -182,6 +254,7 @@ pub fn run(
         Err(e) => return Ran::failed(format!("Couldn't run {}: {e}\n", request.argv[0])),
     };
     let pid = child.id();
+    let _kept = RUNNING.keep(pid);
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         end_group(pid);
         let _ = child.kill();
@@ -194,7 +267,7 @@ pub fn run(
         let (o, e) = (&mut out, &mut err);
         scope.spawn(move || pump(stdout, hide, o));
         scope.spawn(move || pump(stderr, hide, e));
-        wait(&mut child, Some(limit), still, &|| {})
+        wait(&mut child, Some(limit), still, (&|| {}, false))
     });
     if revoked || (exit != STOPPED_RUN && !still()) {
         return Ran::stopped();

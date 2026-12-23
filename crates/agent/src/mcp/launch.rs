@@ -37,6 +37,13 @@ pub fn base_env(get: &dyn Fn(&str) -> Option<String>) -> BTreeMap<String, String
         .collect()
 }
 
+pub fn uses_vault(env: &BTreeMap<String, String>) -> bool {
+    env.values().any(|value| {
+        vault_refs::parse(value)
+            .is_ok_and(|parts| parts.iter().any(|p| matches!(p, Part::Secret { .. })))
+    })
+}
+
 pub fn stdio_launch(
     server: &Server,
     base: &BTreeMap<String, String>,
@@ -82,7 +89,7 @@ pub fn stdio_launch(
     script.push_str(&sweep(&allowed));
     script.push_str("exec \"$@\"");
     let mut all = vec!["secret".to_string(), "--live".to_string()];
-    all.extend(entries);
+    all.push(entries.join(","));
     all.extend([
         "--".into(),
         "/bin/sh".into(),

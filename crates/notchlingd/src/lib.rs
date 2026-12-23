@@ -136,6 +136,8 @@ mod chat_cli_tests;
 #[cfg(test)]
 mod chat_ops_tests;
 #[cfg(test)]
+mod daemon_options_tests;
+#[cfg(test)]
 mod every_session_cap_tests;
 #[cfg(test)]
 mod every_session_notchling_tests;
@@ -236,17 +238,21 @@ fn layout_for(socket: Option<&Path>) -> Option<Layout> {
     layout
 }
 
+fn daemon_options() -> daemon::DaemonOptions {
+    daemon::DaemonOptions {
+        replaced: daemon::replaced_pid(std::env::var_os(notchling_local_api::REPLACED_ENV)),
+        disk: crate::disk::env_probe(),
+        running: Some(&notchling_engine::vault::exec::RUNNING),
+        ..daemon::DaemonOptions::default()
+    }
+}
+
 fn run_daemon(socket: Option<&Path>) -> i32 {
     let Some(layout) = layout_for(socket) else {
         return 1;
     };
     signals::install();
-    let options = daemon::DaemonOptions {
-        replaced: daemon::replaced_pid(std::env::var_os(notchling_local_api::REPLACED_ENV)),
-        disk: crate::disk::env_probe(),
-        ..daemon::DaemonOptions::default()
-    };
-    match daemon::run(layout, options, &signals::stop_requested) {
+    match daemon::run(layout, daemon_options(), &signals::stop_requested) {
         Ok(()) => 0,
         Err(e @ daemon::DaemonError::AlreadyRunning(_)) => {
             eprintln!("notchling: {e}");

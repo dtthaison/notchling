@@ -21,6 +21,8 @@ pub const USE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300 
 mod tests;
 #[cfg(test)]
 mod tests_exec;
+#[cfg(all(test, unix))]
+mod tests_live;
 #[cfg(test)]
 mod tests_redact;
 #[cfg(test)]

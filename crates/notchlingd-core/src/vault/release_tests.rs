@@ -12,6 +12,7 @@ fn who() -> ReleaseFor {
         job: "j-1".to_string(),
         command: "make deploy".to_string(),
         folder: "/w/app".to_string(),
+        live: false,
     }
 }
 
@@ -168,6 +169,100 @@ fn always_allow_stops_asking_for_that_secret() {
         .allowed_at(super::release::now_secs()));
     let again = s.ops.release(&who(), &names(&["gh"]), &ok).unwrap();
     assert!(!again.asked);
+}
+
+fn release_as(
+    s: &Setup,
+    live: bool,
+) -> (std::thread::JoinHandle<Result<Released, ApiError>>, Value) {
+    s.room.follows.store(true, Ordering::SeqCst);
+    let before = s.room.events.lock().unwrap().len();
+    let ops = s.ops.clone();
+    let user = std::thread::spawn(move || {
+        let who = ReleaseFor { live, ..who() };
+        ops.release(&who, &names(&["gh"]), &ok)
+    });
+    for _ in 0..500 {
+        let events = s.room.events.lock().unwrap();
+        let asked = events[before..]
+            .iter()
+            .any(|e| e.1 == topics::VAULT_APPROVAL_PENDING);
+        drop(events);
+        if asked || user.is_finished() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let event = s.room.pending(topics::VAULT_APPROVAL_PENDING).unwrap();
+    (user, event)
+}
+
+fn digest_without_and_with_live(event: &Value) -> (String, String) {
+    let mut bound = json!({});
+    for field in [
+        "id",
+        "names",
+        "revisions",
+        "fields",
+        "command",
+        "folder",
+        "verified",
+    ] {
+        bound[field] = event[field].clone();
+    }
+    let plain = super::asks::digest_of(&bound);
+    bound["live"] = json!(true);
+    (plain, super::asks::digest_of(&bound))
+}
+
+#[test]
+fn a_live_run_says_so_in_the_event_the_digest_the_pending_list_and_the_log() {
+    let s = setup("rel-live-said", true);
+    seed(&s, true);
+    let (user, event) = release_as(&s, true);
+    assert_eq!(event["live"], true);
+    let (plain, live) = digest_without_and_with_live(&event);
+    assert_eq!(event["digest"], live);
+    assert_ne!(event["digest"], plain);
+    let listed = s.ops.call(&app(), ops::VAULT_PENDING, &json!({})).unwrap();
+    assert!(listed.to_string().contains("\"live\":true"), "{listed}");
+    answer(&s, &event, "once");
+    let got = user.join().unwrap().unwrap();
+    let who = ReleaseFor {
+        live: true,
+        ..who()
+    };
+    assert!(s.ops.note_released(&who, "gh", &got));
+    assert!(format!("{:?}", s.sink.events()).contains("live"));
+
+    let (user, event) = release_as(&s, false);
+    assert!(event.get("live").is_none());
+    assert_eq!(event["digest"], digest_without_and_with_live(&event).0);
+    answer(&s, &event, "deny");
+    assert!(user.join().unwrap().is_err());
+}
+
+#[test]
+fn always_for_a_normal_run_and_for_a_live_run_are_two_different_yeses() {
+    for first in [false, true] {
+        let s = setup("rel-live-always", true);
+        seed(&s, true);
+        let (user, event) = release_as(&s, first);
+        answer(&s, &event, "always");
+        let got = user.join().unwrap().unwrap();
+        let same = ReleaseFor {
+            live: first,
+            ..who()
+        };
+        assert!(s.ops.note_released(&same, "gh", &got));
+        assert!(!s.ops.release(&same, &names(&["gh"]), &ok).unwrap().asked);
+
+        let (user, event) = release_as(&s, !first);
+        assert!(!user.is_finished(), "the other kind of run wasn't asked");
+        assert_eq!(event.get("live").is_some(), !first);
+        answer(&s, &event, "deny");
+        assert!(user.join().unwrap().is_err());
+    }
 }
 
 #[test]

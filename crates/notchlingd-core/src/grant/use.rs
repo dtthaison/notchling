@@ -13,9 +13,12 @@ use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::vault::{hide_forms, valid_name};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+pub const GRANT_RAN_OUT: &str =
+    "notchling: the grant for this secret ran out, so the command was stopped.\n";
 pub const NOT_A_JOB: &str = "secret isn't available here: this command isn't part of a cluster job";
 pub const NOT_LOADED: &str = "secret isn't available yet: this machine's cluster is still loading";
 const MAX_NAMES: usize = 16;
@@ -48,6 +51,7 @@ pub struct GrantUse {
     procs: Arc<dyn Processes>,
     clock: Clock,
     disk: Disk,
+    yes: std::sync::Mutex<Yes>,
 }
 
 fn refused(message: impl Into<String>) -> ApiError {
@@ -90,6 +94,49 @@ enum Standing {
     Pending,
 }
 
+fn soonest<'a>(grants: impl Iterator<Item = &'a GrantFile>) -> i64 {
+    grants.map(|g| g.expires_ms).min().unwrap_or(i64::MAX)
+}
+
+type Pairs = BTreeSet<(String, String)>;
+
+#[derive(Default)]
+struct Yes {
+    live: Pairs,
+    live_only: Pairs,
+}
+
+impl Yes {
+    fn fits(&self, job: &str, name: &str, live: bool) -> bool {
+        let pair = (job.to_string(), name.to_string());
+        if live {
+            self.live.contains(&pair)
+        } else {
+            !self.live_only.contains(&pair)
+        }
+    }
+
+    fn note(&mut self, job: &str, name: &str, live: bool, had_none: bool) {
+        let pair = (job.to_string(), name.to_string());
+        if !live {
+            self.live_only.remove(&pair);
+            return;
+        }
+        if had_none {
+            self.live_only.insert(pair.clone());
+        }
+        self.live.insert(pair);
+    }
+
+    fn forget(&mut self, job: &str, names: Option<&[String]>) {
+        let kept = |(of, name): &(String, String)| {
+            of != job || names.is_some_and(|list| !list.contains(name))
+        };
+        self.live.retain(kept);
+        self.live_only.retain(kept);
+    }
+}
+
 fn canonical(list: &[Value]) -> Result<Vec<String>, ApiError> {
     let bad = || ApiError::bad_request("vault.use takes {names: [name, …], argv, folder}");
     if list.is_empty() || list.len() > MAX_NAMES {
@@ -124,6 +171,7 @@ impl GrantUse {
             procs,
             clock,
             disk: Arc::new(|| OnDisk::Nothing),
+            yes: Default::default(),
         }
     }
 
@@ -309,6 +357,7 @@ impl GrantUse {
         };
         let _gate = self.parts.2.gate();
         self.parts.2.note_revoke(job, names.as_deref());
+        self.yes().forget(job, names.as_deref());
         let result = match &names {
             None => {
                 self.parts.2.release_pending(job);
@@ -341,30 +390,68 @@ impl GrantUse {
             .collect()
     }
 
+    fn yes(&self) -> std::sync::MutexGuard<'_, Yes> {
+        self.yes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn fetch(
         &self,
         (job, vault): (&str, &NodeId),
         names: &[String],
         (folder, command): (String, String),
+        live: bool,
     ) -> Result<Vec<GrantFile>, ApiError> {
-        let mut held = self.held(job, names)?;
-        let missing: Vec<&String> = names
-            .iter()
-            .zip(&held)
-            .filter(|(_, g)| g.is_none())
-            .map(|(n, _)| n)
-            .collect();
-        if missing.is_empty() {
+        let held = self.held(job, names)?;
+        let now = (self.clock)();
+        let mut wanted: Vec<String> = Vec::new();
+        let mut absent: Vec<String> = Vec::new();
+        let mut only_older = true;
+        for (name, grant) in names.iter().zip(&held) {
+            let fits = self.yes().fits(job, name, live);
+            let older = grant
+                .as_ref()
+                .is_some_and(|g| live && g.expires_ms.saturating_sub(now) < GRANT_TTL_MS / 2);
+            if grant.is_none() {
+                absent.push(name.clone());
+            }
+            if grant.is_none() || !fits || older {
+                wanted.push(name.clone());
+                only_older &= grant.is_some() && fits;
+            }
+        }
+        if wanted.is_empty() {
             return Ok(held.into_iter().flatten().collect());
         }
-        let args = json!({"job": job, "names": missing, "command": command, "folder": folder});
+        let mut args = json!({"job": job, "names": wanted, "command": command, "folder": folder});
+        if live {
+            args["live"] = json!(true);
+        }
+        match self.asked(vault, args, (job, names)) {
+            Ok(fresh) => {
+                let mut yes = self.yes();
+                for name in &wanted {
+                    yes.note(job, name, live, absent.contains(name));
+                }
+                Ok(fresh)
+            }
+            Err(_) if only_older => Ok(held.into_iter().flatten().collect()),
+            Err(why) => Err(why),
+        }
+    }
+
+    fn asked(
+        &self,
+        vault: &NodeId,
+        args: Value,
+        (job, names): (&str, &[String]),
+    ) -> Result<Vec<GrantFile>, ApiError> {
         let reply = self.asks.0.request(vault, args)?;
         if let Some(why) = reply.get("waiting").and_then(Value::as_str) {
             return Err(failed(format!(
                 "secret isn't available yet: waiting for {why}"
             )));
         }
-        held = self.held(job, names)?;
+        let held = self.held(job, names)?;
         match names.iter().zip(&held).find(|(_, g)| g.is_none()) {
             Some((name, _)) => Err(failed(format!("{name} wasn't delivered"))),
             None => Ok(held.into_iter().flatten().collect()),
@@ -400,8 +487,9 @@ impl GrantUse {
             crate::vault_ops::vault_exec::folder_of(&run),
             crate::vault_cli::shown(&run.argv),
         );
-        let grants = self.fetch((&job, &state.vault), &names, said)?;
+        let grants = self.fetch((&job, &state.vault), &names, said, streamed)?;
         let (env, hide) = environment(&grants)?;
+        let ends = std::sync::atomic::AtomicI64::new(soonest(grants.iter()));
         drop(grants);
         let checked: std::sync::Mutex<Option<(std::time::Instant, bool)>> =
             std::sync::Mutex::new(None);
@@ -413,24 +501,31 @@ impl GrantUse {
             match *last {
                 Some((at, live)) if at.elapsed() < RECHECK => live,
                 _ => {
-                    let live = self.still_live(me, &job, &names);
-                    *last = Some((std::time::Instant::now(), live));
-                    live
+                    let found = self.still_live(me, &job, &names);
+                    if let Some(until) = found {
+                        ends.store(until, Ordering::SeqCst);
+                    }
+                    *last = Some((std::time::Instant::now(), found.is_some()));
+                    found.is_some()
                 }
             }
         };
-        let stands =
-            || notchling_local_api::caller_still_there() && self.still_live(me, &job, &names);
-        Ok(output.run(&run, &env, &hide, &still, &stands))
+        let stands = || {
+            notchling_local_api::caller_still_there() && self.still_live(me, &job, &names).is_some()
+        };
+        let ran_out =
+            || ((self.clock)() >= ends.load(Ordering::SeqCst)).then(|| GRANT_RAN_OUT.to_string());
+        Ok(output.run(&run, &env, &hide, &still, &stands, &ran_out))
     }
 
-    fn still_live(&self, me: &NodeId, job: &str, names: &[String]) -> bool {
+    fn still_live(&self, me: &NodeId, job: &str, names: &[String]) -> Option<i64> {
         self.view
             .state()
-            .is_some_and(|state| self.live_here(&state, me, job))
-            && self
-                .held(job, names)
-                .is_ok_and(|held| held.iter().all(Option::is_some))
+            .filter(|state| self.live_here(state, me, job))?;
+        let held = self.held(job, names).ok()?;
+        held.iter()
+            .all(Option::is_some)
+            .then(|| soonest(held.iter().flatten()))
     }
 }
 

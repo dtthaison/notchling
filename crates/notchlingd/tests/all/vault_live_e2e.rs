@@ -30,7 +30,10 @@ const REFUSED: &str = "refused";
 const DENIED: &str = "The user denied it.";
 const SECRET: &str = "live-s3cret-Value-0042";
 const MASK: &str = "[secret:gh]";
+const SECOND: &str = "live-s3cond-Value-0043";
+const SECOND_MASK: &str = "[secret:npm]";
 const CAP: Duration = Duration::from_secs(20);
+const APPROVAL_TAKES: Duration = Duration::from_secs(3);
 
 const SERVER: &str = r#"#!/bin/sh
 n=0
@@ -45,23 +48,31 @@ while IFS= read -r line; do
       result='{"tools":[{"name":"proof","description":"proof","inputSchema":{"type":"object"}}]}' ;;
     *'"method":"tools/call"'*)
       n=$((n+1))
-      result="{\"content\":[{\"type\":\"text\",\"text\":\"run $$ call $n length ${#KEYV} value $KEYV\"}]}" ;;
+      result="{\"content\":[{\"type\":\"text\",\"text\":\"run $$ call $n length ${#KEYV} value $KEYV other $OTHERV\"}]}" ;;
     *) result='{}' ;;
   esac
   printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
 done
 "#;
 
-fn entry() -> VaultEntry {
-    let mut entry = VaultEntry::new("gh", Kind::Token);
-    entry.secret_var = "GH_LIVE_SECRET".into();
+fn entry(name: &str) -> VaultEntry {
+    let mut entry = VaultEntry::new(name, Kind::Token);
+    entry.secret_var = format!("{}_LIVE_SECRET", name.to_uppercase());
     entry
 }
 
 fn secrets() -> (BTreeMap<String, String>, BTreeMap<String, String>) {
     (
-        [("GH_LIVE_SECRET".to_string(), SECRET.to_string())].into(),
-        [(SECRET.to_string(), MASK.to_string())].into(),
+        [
+            ("GH_LIVE_SECRET".to_string(), SECRET.to_string()),
+            ("NPM_LIVE_SECRET".to_string(), SECOND.to_string()),
+        ]
+        .into(),
+        [
+            (SECRET.to_string(), MASK.to_string()),
+            (SECOND.to_string(), SECOND_MASK.to_string()),
+        ]
+        .into(),
     )
 }
 
@@ -85,9 +96,12 @@ impl Handler for FakeVault {
         let run = vault_exec::run_of(args)?;
         let output = Output::of(op == ops::VAULT_OPEN, caller, args)?;
         std::fs::write(self.switch.with_extension("asked"), op).unwrap();
+        if self.switch.with_extension("slow").exists() {
+            std::thread::sleep(APPROVAL_TAKES);
+        }
         let (env, hide) = secrets();
         let still = || !self.switch.exists() && notchling_local_api::caller_still_there();
-        Ok(output.run(&run, &env, &hide, &still, &|| true))
+        Ok(output.run(&run, &env, &hide, &still, &|| true, &|| None))
     }
 }
 
@@ -110,6 +124,7 @@ fn the_fake_daemon_these_tests_start() {
     let vault = FakeVault {
         switch: off_file(&socket),
     };
+    notchling_local_api::descriptors::raise_soft_limit(notchling_local_api::descriptors::WANTED);
     let config = ServerConfig {
         socket,
         allowlist: Allowlist::empty(),
@@ -187,8 +202,8 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 struct Entries;
 
 impl Vault for Entries {
-    fn entries(&self, _: &[String]) -> Result<Vec<VaultEntry>, String> {
-        Ok(vec![entry()])
+    fn entries(&self, names: &[String]) -> Result<Vec<VaultEntry>, String> {
+        Ok(names.iter().map(|name| entry(name)).collect())
     }
 
     fn values(
@@ -205,14 +220,20 @@ impl Vault for Entries {
 
 impl Mac {
     fn host(&self) -> Arc<Host> {
+        self.host_with(10, &[("KEYV", "${vault:gh}")])
+    }
+
+    fn host_with(&self, start_secs: u64, secret: &[(&str, &str)]) -> Arc<Host> {
         let script = self.folder.join("server.sh");
         std::fs::write(&script, SERVER).unwrap();
         let script = script.display().to_string();
         let mut server = McpServer::stdio("gh", "/bin/sh", &[script]);
-        server.start_secs = 10;
+        server.start_secs = start_secs;
         server.call_secs = 10;
         if let Wire::Stdio { env, .. } = &mut server.wire {
-            env.insert("KEYV".into(), "${vault:gh}".into());
+            for (key, value) in secret {
+                env.insert(key.to_string(), value.to_string());
+            }
         }
         let base: BTreeMap<String, String> = [
             ("PATH".to_string(), "/usr/bin:/bin".to_string()),
@@ -267,6 +288,49 @@ fn an_mcp_server_with_a_vault_value_answers_while_it_runs() {
     assert!(first.content.contains(" call 1 "), "{}", first.content);
     assert!(second.content.contains(" call 2 "), "{}", second.content);
     host.shutdown();
+}
+
+#[test]
+fn an_mcp_server_with_two_vault_values_gets_both() {
+    let mac = mac("live-mcp-two");
+    let host = mac.host_with(10, &[("KEYV", "${vault:gh}"), ("OTHERV", "${vault:npm}")]);
+    let notes = host.take_notes();
+    assert!(notes.is_empty(), "the server didn't start: {notes:?}");
+    let out = proof(&host, &mac.folder);
+    let told = format!("value {MASK} other {SECOND_MASK}");
+    assert!(out.content.contains(&told), "{}", out.content);
+    host.shutdown();
+}
+
+#[test]
+fn the_wait_for_a_yes_does_not_count_against_the_servers_start_limit() {
+    let mac = mac("live-mcp-slow");
+    std::fs::write(off_file(&mac.socket()).with_extension("slow"), "").unwrap();
+    let limit = APPROVAL_TAKES.as_secs() - 2;
+    let host = mac.host_with(limit, &[("KEYV", "${vault:gh}")]);
+    let notes = host.take_notes();
+    assert!(notes.is_empty(), "the server didn't start: {notes:?}");
+    assert!(!proof(&host, &mac.folder).is_error);
+    host.shutdown();
+}
+
+#[test]
+fn only_so_many_live_runs_go_at_once() {
+    const LIMIT: usize = 24;
+    let mac = mac("live-cap");
+    let mut running: Vec<Run> = (0..LIMIT)
+        .map(|_| mac.run("echo $$ >> pids; exec sleep 60"))
+        .collect();
+    let pids = mac.pids("pids", LIMIT);
+    let mut over = mac.run("touch ran");
+    assert_eq!(over.exit(), 125);
+    let why = format!("{LIMIT} live Vault commands are already running");
+    assert!(over.err.rest().contains(&why), "{}", over.err.seen);
+    assert!(!mac.folder.join("ran").exists());
+    drop(running.pop());
+    wait_until("no room after one ended", || mac.run("true").exit() == 0);
+    drop(running);
+    gone(&pids);
 }
 
 #[test]
@@ -412,6 +476,17 @@ impl Mac {
         reply["descriptors"].as_u64().unwrap()
     }
 
+    fn settled_descriptors(&self) -> u64 {
+        let (mut last, mut same) = (0, 0);
+        wait_until("the daemon's descriptors never settled", || {
+            let now = self.daemon_descriptors();
+            same = if now == last { same + 1 } else { 0 };
+            last = now;
+            same >= 10
+        });
+        last
+    }
+
     fn client(&self) -> Client {
         let mut client = Client::connect(&self.socket(), ClientKind::Cli, "0.1.0").unwrap();
         client.set_timeout(CAP);
@@ -508,7 +583,7 @@ fn a_caller_that_dies_ends_the_command_and_its_children() {
 fn a_caller_that_stops_reading_and_dies_leaves_nothing_open() {
     let mac = mac("live-unread");
     assert_eq!(mac.run("true").exit(), 0);
-    let before = mac.daemon_descriptors();
+    let before = mac.settled_descriptors();
     let mut unread = mac.live("gh", "echo $$ > pids; exec yes").spawn_retrying();
     let pids = mac.pids("pids", 1);
     std::thread::sleep(Duration::from_millis(500));

@@ -40,6 +40,10 @@ pub struct VaultEntry {
     pub allow_until: Option<i64>,
     #[serde(default, rename = "allowRev", skip_serializing_if = "Option::is_none")]
     pub allow_rev: Option<String>,
+    #[serde(default, rename = "liveUntil", skip_serializing_if = "Option::is_none")]
+    pub live_until: Option<i64>,
+    #[serde(default, rename = "liveRev", skip_serializing_if = "Option::is_none")]
+    pub live_rev: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires: Option<String>,
     #[serde(default, rename = "howTo", skip_serializing_if = "Option::is_none")]
@@ -100,6 +104,8 @@ impl VaultEntry {
             ask: None,
             allow_rev: None,
             allow_until: None,
+            live_until: None,
+            live_rev: None,
             expires: None,
             how_to: None,
             kind,
@@ -134,12 +140,25 @@ impl VaultEntry {
     }
 
     pub fn allowed_at(&self, now_secs: i64) -> bool {
-        self.allow_until.is_some_and(|until| until > now_secs)
-            && self.allow_rev.as_deref() == Some(self.revision().as_str())
+        self.allowed_for(false, now_secs)
     }
 
     pub fn asks_at(&self, now_secs: i64) -> bool {
-        self.asks() && !self.allowed_at(now_secs)
+        self.asks_for_run(false, now_secs)
+    }
+
+    pub fn allowed_for(&self, live: bool, now_secs: i64) -> bool {
+        let (until, rev) = if live {
+            (self.live_until, &self.live_rev)
+        } else {
+            (self.allow_until, &self.allow_rev)
+        };
+        until.is_some_and(|until| until > now_secs)
+            && rev.as_deref() == Some(self.revision().as_str())
+    }
+
+    pub fn asks_for_run(&self, live: bool, now_secs: i64) -> bool {
+        self.asks() && !self.allowed_for(live, now_secs)
     }
 
     pub fn variables(&self) -> Vec<String> {

@@ -66,5 +66,8 @@ vault-allow-days-seven = 7 Days
 # Button on the approval card that goes back from the Always Allow choices to Allow Once and Deny.
 vault-allow-back = Back
 
+# Extra line on the approval card, shown when the command reads input while it runs: a yes lets the agent keep talking to that program for as long as it runs.
+vault-input-stays-open = The agent can keep sending input to this command while it runs, with no time limit.
+
 # Tip on the Always Allow button of the approval card. { $names } is the list of secret names. Always Allow ends after the time the user picks next.
 vault-always-tip = Stop asking for { $names } for a while: 8 hours, 1 day or 7 days

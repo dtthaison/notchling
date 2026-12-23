@@ -99,13 +99,19 @@ pub mod words {
             FILTER_TOKENS.get()
         }
 
-        pub const NO_MATCH: Text = Text(64028, 17);
+        pub const INPUT_STAYS_OPEN: Text = Text(64028, 17);
+
+        pub fn input_stays_open() -> &'static str {
+            INPUT_STAYS_OPEN.get()
+        }
+
+        pub const NO_MATCH: Text = Text(64028, 18);
 
         pub fn no_match() -> &'static str {
             NO_MATCH.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(64028, 18);
+        pub const SEARCH_PLACEHOLDER: Text = Text(64028, 19);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
@@ -133,6 +139,7 @@ pub(super) const MODULE: Module = Module {
         "vault-filter-organizations",
         "vault-filter-renew-soon",
         "vault-filter-tokens",
+        "vault-input-stays-open",
         "vault-no-match",
         "vault-search-placeholder",
     ],
@@ -155,6 +162,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Organizations"),
             Body::Plain("Renew Soon"),
             Body::Plain("Tokens"),
+            Body::Plain("The agent can keep sending input to this command while it runs, with no time limit."),
             Body::Plain("No secrets match."),
             Body::Plain("Search secrets"),
         ]),

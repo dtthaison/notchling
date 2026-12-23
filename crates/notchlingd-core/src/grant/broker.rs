@@ -306,6 +306,7 @@ impl GrantBroker {
             job: a.job.id.clone(),
             command: command_of(&a.job),
             folder: a.job.spec.cwd.clone(),
+            live: false,
         };
         match self.grant(&a.job, &facts, &a.job.spec.secrets, &who)? {
             Grant::Delivered(names) => {
@@ -372,6 +373,7 @@ impl GrantBroker {
             job: job.id.clone(),
             command: text("command").chars().take(COMMAND_CUT).collect(),
             folder: text("folder"),
+            live: args.get("live").and_then(Value::as_bool) == Some(true),
         };
         match self.grant(job, &facts, &names, &who)? {
             Grant::Delivered(names) => Ok(json!({"delivered": names})),

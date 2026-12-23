@@ -349,6 +349,7 @@ impl VaultOps {
         let folder = vault_exec::folder_of(&run);
         let command = crate::vault_cli::shown(&run.argv);
         let mut trail = Trail::new(folder.clone(), command.clone());
+        trail.live = live;
         match self.use_inner(caller, args, (&folder, &command), &mut trail) {
             Ok(pairs) => {
                 if !self.note_used(&trail, SecretResult::Given, true) {
@@ -359,7 +360,7 @@ impl VaultOps {
                 drop(pairs);
                 let switch = self.switch.clone();
                 let still = move || switch.is_on() && notchling_local_api::caller_still_there();
-                Ok(output.run(&run, &env, &hide, &still, &|| true))
+                Ok(output.run(&run, &env, &hide, &still, &|| true, &|| None))
             }
             Err((e, result)) => {
                 if !trail.names.is_empty() {
@@ -669,6 +670,9 @@ pub mod vault_exec;
 mod vault_exec_tests;
 #[path = "open.rs"]
 pub mod vault_open;
+#[cfg(all(test, unix))]
+#[path = "open_tests.rs"]
+mod vault_open_tests;
 
 #[cfg(test)]
 #[path = "ops_admin_tests.rs"]

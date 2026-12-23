@@ -121,8 +121,9 @@ pub fn open(socket: Option<PathBuf>, mut args: Value, json: bool) -> i32 {
         let _ = io.shutdown(Shutdown::Both);
         let _ = err.shutdown(Shutdown::Both);
     }
-    let _ = out.join();
-    let _ = shown_err.join();
+    while !(out.is_finished() && shown_err.is_finished()) {
+        std::thread::sleep(TICK);
+    }
     match reply {
         Ok(reply) => reply
             .get("exit")
@@ -134,7 +135,7 @@ pub fn open(socket: Option<PathBuf>, mut args: Value, json: bool) -> i32 {
 }
 
 fn answer(heard: &mpsc::Receiver<News>) -> Option<Result<Value, Failure>> {
-    match heard.recv() {
+    match heard.recv_timeout(NO_LIMIT) {
         Ok(News::Answered(reply)) => Some(*reply),
         Ok(News::Unread) | Err(_) => None,
     }
