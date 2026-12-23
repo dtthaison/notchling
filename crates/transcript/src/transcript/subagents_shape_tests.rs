@@ -1,6 +1,6 @@
 use super::*;
-use crate::contract::Tool;
 use crate::sessions::testutil::TempDir;
+use crate::tool::Tool;
 
 fn world(tag: &str) -> (TempDir, String) {
     let dir = TempDir::new(tag);

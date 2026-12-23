@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
-const STATE: &str = include_str!("../../tests/fixtures/job-fan/state.json");
+const STATE: &str = include_str!("../../../engine/tests/fixtures/job-fan/state.json");
 
 fn scratch(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("notchling-job-fan-{}-{name}", std::process::id()));

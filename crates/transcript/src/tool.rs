@@ -49,7 +49,7 @@ impl Tool {
         }
     }
 
-    pub(crate) fn index(self) -> usize {
+    pub fn index(self) -> usize {
         self as usize
     }
 
@@ -96,6 +96,6 @@ impl Tool {
 }
 
 fn is_claude_id(row_id: &str) -> bool {
-    super::channel_remote::is_uuid(row_id)
+    crate::text::is_uuid(row_id)
         || (row_id.len() == 8 && row_id.bytes().all(|b| b.is_ascii_hexdigit()))
 }

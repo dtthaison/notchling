@@ -395,7 +395,3 @@ pub fn unknown_word(text: &str, commands: &[SlashCommand]) -> Option<String> {
 #[cfg(test)]
 #[path = "slash_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "slash_issue_558_tests.rs"]
-mod issue_558_tests;

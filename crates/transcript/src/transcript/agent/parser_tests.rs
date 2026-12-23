@@ -1,7 +1,7 @@
 use super::*;
 
 const GOLDEN: &str = include_str!(
-    "../../../tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl"
+    "../../../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl"
 );
 
 fn tools(c: &Conversation) -> Vec<&ToolCall> {

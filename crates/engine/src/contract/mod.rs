@@ -25,15 +25,14 @@ mod registry;
 mod session_action;
 pub mod subagents;
 mod support;
-mod tool;
 pub mod transcripts;
 
 pub use capability::{Capability, Group};
+pub use notchling_transcript::tool::Tool;
 pub use provider::Provider;
 pub use registry::{Cell, Registry};
-pub use session_action::SessionAction;
+pub use session_action::{SessionAction, ToolCommands};
 pub use support::{Flow, Kind, Support, Unsupported};
-pub use tool::Tool;
 
 #[cfg(test)]
 #[path = "caller_tests.rs"]
@@ -50,3 +49,6 @@ mod support_tests;
 #[cfg(test)]
 #[path = "tool_tests.rs"]
 mod tool_tests;
+
+#[cfg(test)]
+mod slash_issue_558_tests;

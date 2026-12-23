@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/versions")
+        .join("../engine/tests/fixtures/versions")
         .join(name)
 }
 

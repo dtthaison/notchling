@@ -8,7 +8,7 @@ const OURS: &str = "keep going with the tidy";
 
 fn fixture(version: &str, name: &str) -> String {
     let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/queue")
+        .join("../engine/tests/fixtures/queue")
         .join(version)
         .join(format!("{name}.jsonl"));
     path.to_string_lossy().into_owned()
@@ -93,7 +93,8 @@ fn persons_own_entry_waits() {
 
 #[test]
 fn merged_dequeue_frees_both_entries() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/outbox/merged.jsonl");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/fixtures/outbox/merged.jsonl");
     let got = queue_state(&path.to_string_lossy()).unwrap();
     assert!(got.waiting.is_empty());
 }

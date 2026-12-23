@@ -11,8 +11,8 @@ mod ending_tests;
 mod fork_tests;
 #[cfg(test)]
 mod lineage_tests;
-#[cfg(test)]
-pub(crate) mod testutil;
+#[cfg(any(test, feature = "testkit"))]
+pub mod testutil;
 
 pub use calls::{call, diff, exit_code, output_text, patch_files};
 pub use ending::{ending, Ending};

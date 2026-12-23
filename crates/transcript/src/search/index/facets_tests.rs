@@ -1,5 +1,5 @@
 use super::*;
-use crate::cost::account_log;
+use crate::account_log;
 use crate::sessions::testutil::TempDir;
 use std::fs::OpenOptions;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

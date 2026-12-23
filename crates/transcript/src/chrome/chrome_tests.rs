@@ -8,16 +8,23 @@ use crate::sessions::testutil::TempDir;
 use std::collections::VecDeque;
 use std::time::Duration;
 
-pub(super) const MENU_ON: &str = include_str!("../../tests/fixtures/chrome/menu-on.txt");
-pub(super) const MENU_OFF: &str = include_str!("../../tests/fixtures/chrome/menu-off.txt");
-const MENU_OFF_RECONNECT: &str = include_str!("../../tests/fixtures/chrome/menu-off-reconnect.txt");
-pub(super) const OFF_ATTACH: &str = include_str!("../../tests/fixtures/chrome/off-attach.txt");
-pub(super) const ON_ATTACH: &str = include_str!("../../tests/fixtures/chrome/on-attach.txt");
-pub(super) const TYPED: &str = include_str!("../../tests/fixtures/chrome/typed-slash.txt");
-pub(super) const CLOSED: &str = include_str!("../../tests/fixtures/chrome/closed-box-empty.txt");
-const BOX_TEXT: &str = include_str!("../../tests/fixtures/input-box/typed.txt");
-const WORKING: &str = include_str!("../../tests/fixtures/input-box/working-after-send.txt");
-const PERMISSION: &str = include_str!("../../tests/fixtures/permission-made-up/bash.txt");
+pub(super) const MENU_ON: &str = include_str!("../../../engine/tests/fixtures/chrome/menu-on.txt");
+pub(super) const MENU_OFF: &str =
+    include_str!("../../../engine/tests/fixtures/chrome/menu-off.txt");
+const MENU_OFF_RECONNECT: &str =
+    include_str!("../../../engine/tests/fixtures/chrome/menu-off-reconnect.txt");
+pub(super) const OFF_ATTACH: &str =
+    include_str!("../../../engine/tests/fixtures/chrome/off-attach.txt");
+pub(super) const ON_ATTACH: &str =
+    include_str!("../../../engine/tests/fixtures/chrome/on-attach.txt");
+pub(super) const TYPED: &str =
+    include_str!("../../../engine/tests/fixtures/chrome/typed-slash.txt");
+pub(super) const CLOSED: &str =
+    include_str!("../../../engine/tests/fixtures/chrome/closed-box-empty.txt");
+const BOX_TEXT: &str = include_str!("../../../engine/tests/fixtures/input-box/typed.txt");
+const WORKING: &str =
+    include_str!("../../../engine/tests/fixtures/input-box/working-after-send.txt");
+const PERMISSION: &str = include_str!("../../../engine/tests/fixtures/permission-made-up/bash.txt");
 
 struct Shot {
     lines: Vec<String>,

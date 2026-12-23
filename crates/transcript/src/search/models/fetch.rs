@@ -169,7 +169,7 @@ pub fn fetch_file(
     cancel: &AtomicBool,
     progress: &dyn Fn(Progress),
 ) -> Result<PathBuf, String> {
-    if !crate::delegate::media::safe_component(&file.save_as) {
+    if !crate::naming::safe_component(&file.save_as) {
         return Err("the file name is not allowed".into());
     }
     if fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {

@@ -50,3 +50,13 @@ pub fn safe_name(text: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
+
+pub fn is_uuid(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    let sizes = [8, 4, 4, 4, 12];
+    parts.len() == sizes.len()
+        && parts
+            .iter()
+            .zip(sizes)
+            .all(|(part, size)| part.len() == size && part.bytes().all(|b| b.is_ascii_hexdigit()))
+}

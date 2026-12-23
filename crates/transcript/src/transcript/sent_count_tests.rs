@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 fn fixture(name: &str) -> String {
     let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/outbox")
+        .join("../engine/tests/fixtures/outbox")
         .join(name);
     path.to_string_lossy().into_owned()
 }

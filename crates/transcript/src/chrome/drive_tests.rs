@@ -3,9 +3,11 @@ use super::drive::{self, Goal, Refusal};
 use super::flow::{Done, Need, Phase};
 use super::menu::{self, Extension, Link};
 
-const BOTTOM_ATTACH: &str = include_str!("../../tests/fixtures/chrome/bottom-attach.txt");
-const BOTTOM_TYPED: &str = include_str!("../../tests/fixtures/chrome/bottom-typed-slash.txt");
-const BOTTOM_CLOSED: &str = include_str!("../../tests/fixtures/chrome/bottom-closed-box-empty.txt");
+const BOTTOM_ATTACH: &str = include_str!("../../../engine/tests/fixtures/chrome/bottom-attach.txt");
+const BOTTOM_TYPED: &str =
+    include_str!("../../../engine/tests/fixtures/chrome/bottom-typed-slash.txt");
+const BOTTOM_CLOSED: &str =
+    include_str!("../../../engine/tests/fixtures/chrome/bottom-closed-box-empty.txt");
 
 fn without_command_row(text: &str) -> String {
     text.lines()

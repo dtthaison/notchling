@@ -2,7 +2,7 @@ use super::glance::{has, Peeked};
 use super::model::{Conversation, Timestamp};
 use super::tail::RAW_BYTES;
 use super::util::{file_times, modified_secs};
-use crate::contract::Tool;
+use crate::tool::Tool;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;

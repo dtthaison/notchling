@@ -1,5 +1,5 @@
-use super::*;
-use crate::contract::Tool;
+use crate::contract::{Tool, ToolCommands};
+use crate::control::slash::{all, built_ins, unknown_word, SlashCommand};
 use crate::sessions::testutil::TempDir;
 
 fn list() -> Vec<SlashCommand> {
