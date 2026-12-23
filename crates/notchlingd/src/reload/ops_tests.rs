@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-struct Dir(PathBuf);
+struct Dir(pub PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {

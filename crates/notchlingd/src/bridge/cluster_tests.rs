@@ -87,7 +87,7 @@ impl Handler for Seen {
 }
 
 struct World {
-    cluster: Arc<PhoneCluster>,
+    pub cluster: Arc<PhoneCluster>,
     seen: Arc<Seen>,
     dir: TempDir,
     _handler: Arc<dyn Handler>,

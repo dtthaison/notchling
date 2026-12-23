@@ -22,7 +22,7 @@ impl Probe for Yes {
 }
 
 struct Rig {
-    dir: Dir,
+    pub dir: Dir,
     c: Cards,
     cost: Arc<CostProfileOps>,
     asks: Arc<CostAsks>,

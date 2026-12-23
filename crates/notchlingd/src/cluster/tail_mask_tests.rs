@@ -33,7 +33,7 @@ impl LocalRows for Rows {
 }
 
 struct Rig {
-    dir: Dir,
+    pub dir: Dir,
     file: PathBuf,
     fake: Arc<Fake>,
     masks: Arc<TailMasks>,

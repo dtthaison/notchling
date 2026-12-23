@@ -28,7 +28,7 @@ impl Sidecar for FakeSidecar {
 }
 
 struct Rig {
-    dir: Dir,
+    pub dir: Dir,
     c: Cards,
     install: Arc<InstallOps>,
     asks: Arc<InstallAsks>,

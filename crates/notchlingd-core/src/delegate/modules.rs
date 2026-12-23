@@ -1,0 +1,25 @@
+#[path = "agy_cli.rs"]
+pub mod delegate_agy_cli;
+#[path = "agy_ops.rs"]
+pub mod delegate_agy_ops;
+#[path = "checks.rs"]
+pub mod delegate_checks;
+#[path = "claude_cli.rs"]
+pub mod delegate_claude_cli;
+#[path = "claude_ops.rs"]
+pub mod delegate_claude_ops;
+#[path = "claude_pids.rs"]
+pub mod delegate_claude_pids;
+#[path = "cli.rs"]
+pub mod delegate_cli;
+#[path = "pool_ops.rs"]
+pub mod delegate_pool_ops;
+#[path = "quota_cli.rs"]
+pub mod delegate_quota_cli;
+#[path = "quota_ops.rs"]
+pub mod delegate_quota_ops;
+#[cfg(test)]
+#[path = "quota_ops_tests.rs"]
+pub(crate) mod delegate_quota_ops_tests;
+#[path = "status_cli.rs"]
+pub mod delegate_status_cli;

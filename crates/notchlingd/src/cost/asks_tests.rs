@@ -22,7 +22,7 @@ const SETTINGS: &str =
     "{\n  \"env\": {\"API_TOKEN\": \"sk-ant-NEVERSHOWN\"},\n  \"hooks\": {}\n}\n";
 
 struct Rig {
-    dir: PathBuf,
+    pub dir: PathBuf,
     c: Cards,
     cost: Arc<CostProfileOps>,
     asks: Arc<CostAsks>,

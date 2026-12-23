@@ -136,7 +136,7 @@ pub(crate) struct Rig {
     pub(crate) replier: Arc<FakeReplier>,
     pub(crate) acting: Arc<Acting>,
     pub(crate) restore: Arc<Editing>,
-    pub(crate) clock: Arc<AtomicU64>,
+    pub clock: Arc<AtomicU64>,
 }
 
 impl Rig {
