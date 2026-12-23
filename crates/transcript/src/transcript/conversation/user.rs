@@ -85,6 +85,10 @@ pub fn shell_command(text: &str) -> Option<String> {
     between(text.trim(), "<bash-input>", "</bash-input>", true)
 }
 
+pub fn shell_ended(text: &str) -> bool {
+    shell_output(text.trim()).is_some()
+}
+
 pub fn user_item(raw: &str, images: usize) -> Option<ItemKind> {
     let mut text = raw.trim().to_string();
     if text.starts_with("[Request interrupted") {

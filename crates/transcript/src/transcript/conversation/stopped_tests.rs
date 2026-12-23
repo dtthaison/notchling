@@ -154,6 +154,10 @@ fn a_typed_command_runs_until_its_output_is_there() {
         let ended = input.clone() + &typed(output);
         assert_eq!(parse(&ended).shell_command, None, "{output}");
     }
+    let beside = input.clone() + &typed("<command-name>/model</command-name>");
+    assert_eq!(parse(&beside).shell_command.as_deref(), Some("sleep 60"));
+    let prompted = input.clone() + &typed("go on");
+    assert_eq!(parse(&prompted).shell_command, None);
     let answered = input + &call("t1", "Bash", r#"{"command":"ls"}"#);
     assert_eq!(parse(&answered).shell_command, None);
 }

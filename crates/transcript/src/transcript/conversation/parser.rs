@@ -1,7 +1,7 @@
 use super::queue::Queue;
 use super::repl::{self, Repl};
 use super::tools::{apply_task_result, clip, diff_lines, make_call, result_text, written_lines};
-use super::user::{model_id_in_confirmation, shell_command, user_item};
+use super::user::{model_id_in_confirmation, shell_command, shell_ended, user_item};
 use crate::transcript::browser;
 use crate::transcript::login;
 use crate::transcript::scan::HEAD_BYTES;
@@ -457,6 +457,14 @@ impl Parser {
         }
     }
 
+    fn note_shell(&mut self, text: &str) {
+        let started = shell_command(text);
+        let tagged = text.trim_start().starts_with('<');
+        if started.is_some() || !tagged || shell_ended(text) {
+            self.c.shell_command = started;
+        }
+    }
+
     fn user(&mut self, obj: &Value, date: Option<Timestamp>) {
         self.queue.user_line(obj);
         if obj.get("isMeta").and_then(Value::as_bool) == Some(true) {
@@ -476,7 +484,7 @@ impl Parser {
             if let Some(id) = model_id_in_confirmation(text) {
                 self.c.facts.model = Some(id);
             }
-            self.c.shell_command = shell_command(text);
+            self.note_shell(text);
             if let Some(kind) = user_item(text, 0) {
                 let kind = self.merged_kind(kind, text);
                 self.append_user(kind, date, true);
@@ -502,7 +510,7 @@ impl Parser {
             }
         }
         if !text.is_empty() || images > 0 {
-            self.c.shell_command = shell_command(&text);
+            self.note_shell(&text);
             if let Some(kind) = user_item(&text, images) {
                 let kind = self.merged_kind(kind, &text);
                 self.append_user(kind, date, true);

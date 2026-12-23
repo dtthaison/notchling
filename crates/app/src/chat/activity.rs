@@ -143,7 +143,7 @@ pub fn live_group(conversation: &Conversation, working: bool) -> Option<usize> {
 pub const STALL_S: f64 = 45.0;
 
 pub fn stalled(conversation: &Conversation, working: bool, now_s: f64) -> Option<String> {
-    if !working || conversation.turn_tokens > 0 || conversation.shell_command.is_some() {
+    if !working || conversation.turn_tokens > 0 {
         return None;
     }
     let start = conversation.turn_start?;
@@ -151,7 +151,9 @@ pub fn stalled(conversation: &Conversation, working: bool, now_s: f64) -> Option
         return None;
     }
     match conversation.items.last().map(|item| &item.kind) {
-        Some(ItemKind::User { text, .. }) if !text.trim().is_empty() => Some(text.clone()),
+        Some(ItemKind::User { text, .. }) if !text.trim().is_empty() && !text.starts_with("! ") => {
+            Some(text.clone())
+        }
         _ => None,
     }
 }
@@ -311,6 +313,7 @@ mod tests {
         assert_eq!(stalled(&c, true, 90.0), None);
         c.shell_command = None;
         assert_eq!(line(&c, true, 90.0).unwrap().text, "Thinking…");
+        assert_eq!(stalled(&c, true, 90.0), None, "it ended without a word");
     }
 
     #[test]

@@ -346,4 +346,8 @@ fn messages_behind_a_running_command_say_so_and_offer_to_stop_it() {
     for bubble in &shown {
         assert_eq!(bubble.buttons[0], Button::StopCommand);
     }
+    let mut beside_a_task = vec![row("queued", None)];
+    explain(&mut beside_a_task, &BusyFacts { tasks: 1, ..facts });
+    explain_command(&mut beside_a_task, Some("sleep 60"));
+    assert_eq!(beside_a_task[0].status, Status::Busy(Busy::Command));
 }

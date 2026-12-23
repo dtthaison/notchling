@@ -112,7 +112,10 @@ pub fn explain_command(bubbles: &mut [Bubble], command: Option<&str>) {
         return;
     };
     for bubble in bubbles {
-        if bubble.status != Status::Busy(Busy::Replying) {
+        if !matches!(
+            bubble.status,
+            Status::Busy(Busy::Replying | Busy::Tasks { .. })
+        ) {
             continue;
         }
         let same = shell::is_command(&bubble.text)
