@@ -9,6 +9,8 @@ pub const KEYS: &[KeySpec] = &[
         .free("Keep display on", "Keep the display on too while the Mac stays awake", "a display preference"),
     key("continueAfterSleep", K::Bool, D::Bool(true), true, "Resume background sessions after the Mac wakes (WakeResumer)")
         .ask("Continue agents after sleep", "When the Mac wakes, tell background agents whose reply sleep cut off to continue", "it types into sessions, so it changes what runs"),
+    key("continueAfterNetworkLoss", K::Bool, D::Bool(true), false, "Resume background sessions once the network is back (NetworkResumer)")
+        .ask("Continue agents after a network drop", "When the network is back, tell background agents whose reply it cut off to continue", "it types into sessions, so it changes what runs"),
     key("hideNotch", K::Bool, D::Bool(false), true, "Hide the notch (the menu's Show Notch is its inverse)")
         .free("Hide the notch", "Hide the agents in the notch (Settings shows it as Show agents in the notch)", "a display preference"),
     key("answerFromNotch", K::Bool, D::Bool(true), true, "Answer questions and permissions from the notch; first launch turns it on")

@@ -1,0 +1,123 @@
+use super::*;
+use crate::sessions::agent::sample;
+use crate::sessions::testutil::TempDir;
+
+fn job(id: &str, group: AgentGroup) -> Agent {
+    let mut a = sample(AgentTarget::Job(format!("job-{id}")), None);
+    a.id = id.into();
+    a.group = group;
+    a
+}
+
+fn cut(id: &str, at_ms: i64) -> Option<Cut> {
+    Some(Cut {
+        id: id.into(),
+        at_ms,
+    })
+}
+
+const LOST: &str = r#"{"type":"assistant","uuid":"u-lost","timestamp":"2026-12-23T04:00:00.000Z","apiError":"connection_failed","error":"server_error","isApiErrorMessage":true,"message":{"content":[{"type":"text","text":"API Error: Can't reach the API server"}]}}"#;
+const FINE: &str =
+    r#"{"type":"assistant","uuid":"u-ok","message":{"content":[{"type":"text","text":"done"}]}}"#;
+
+#[test]
+fn a_cut_off_job_goes_on_once_the_network_is_back_and_settled() {
+    let mut r = NetworkResumer::default();
+    let agents = [job("a", AgentGroup::Completed)];
+    let mut lost = |_: &Agent| cut("c1", 1_000);
+    assert!(r.check(&agents, 5_000, false, &mut lost).is_empty());
+    assert!(r.check(&agents, 900_000, false, &mut lost).is_empty());
+    assert!(r.check(&agents, 1_000_000, true, &mut lost).is_empty());
+    assert!(r.check(&agents, 1_019_999, true, &mut lost).is_empty());
+    let nudges = r.check(&agents, 1_020_000, true, &mut lost);
+    assert_eq!(nudges.len(), 1);
+    assert_eq!(
+        (nudges[0].job_id.as_str(), nudges[0].text.as_str()),
+        ("job-a", PROMPT)
+    );
+    assert!(
+        r.check(&agents, 1_900_000, true, &mut lost).is_empty(),
+        "once per cut"
+    );
+}
+
+#[test]
+fn each_new_cut_waits_longer_and_it_gives_up_in_the_end() {
+    let mut r = NetworkResumer::default();
+    let agents = [job("a", AgentGroup::Completed)];
+    let mut now = 0;
+    for (n, wait) in WAITS_MS.iter().enumerate() {
+        let at = now;
+        let mut lost = |_: &Agent| cut(&format!("c{n}"), at);
+        assert!(r.check(&agents, at + wait - 1, true, &mut lost).is_empty());
+        assert_eq!(r.check(&agents, at + wait, true, &mut lost).len(), 1);
+        now = at + wait + 1;
+    }
+    let mut lost = |_: &Agent| cut("last", now);
+    assert!(r
+        .check(&agents, now + WINDOW_MS, true, &mut lost)
+        .is_empty());
+}
+
+#[test]
+fn an_answer_in_between_starts_the_waits_over() {
+    let mut r = NetworkResumer::default();
+    let agents = [job("a", AgentGroup::Completed)];
+    assert_eq!(
+        r.check(&agents, WAITS_MS[0], true, &mut |_| cut("c1", 0))
+            .len(),
+        1
+    );
+    assert!(r.check(&agents, 30_000, true, &mut |_| None).is_empty());
+    let at = 40_000;
+    assert_eq!(
+        r.check(&agents, at + WAITS_MS[0], true, &mut |_| cut("c2", at))
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn working_sessions_terminals_and_old_cuts_are_left_alone() {
+    let mut r = NetworkResumer::default();
+    let mut terminal = job("t", AgentGroup::Completed);
+    terminal.target = AgentTarget::Process(7);
+    let agents = [job("w", AgentGroup::Working), terminal];
+    assert!(r
+        .check(&agents, 60_000, true, &mut |_| cut("c", 0))
+        .is_empty());
+    let old = [job("o", AgentGroup::Completed)];
+    assert!(r
+        .check(&old, WINDOW_MS + 1, true, &mut |_| cut("c", 0))
+        .is_empty());
+}
+
+#[test]
+fn the_reader_sees_only_a_connection_error_that_is_still_the_last_word() {
+    let tmp = TempDir::new("network-cut");
+    let slept = LOST.replace("connection_failed", "computer_slept");
+    let limit = LOST.replace("connection_failed", "rate_limited");
+    let now = i64::try_from(UNIX_EPOCH.elapsed().unwrap().as_millis()).unwrap();
+    let mut reader = CutReader::default();
+    for (name, text, found) in [
+        ("lost", format!("{FINE}\n{LOST}\n"), true),
+        ("later", format!("{LOST}\n{FINE}\n"), false),
+        ("slept", format!("{FINE}\n{slept}\n"), false),
+        ("limit", format!("{FINE}\n{limit}\n"), false),
+    ] {
+        let file = tmp.write(&format!("{name}.jsonl"), &text);
+        let mut a = job("a", AgentGroup::Completed);
+        a.transcript_path = Some(file.to_string_lossy().into_owned());
+        let got = reader.cut_of(&a, now);
+        assert_eq!(got.is_some(), found, "{name}");
+        if let Some(got) = got {
+            assert_eq!(got.id, "u-lost");
+            assert_eq!(got.at_ms, 1_797_998_400_000);
+        }
+        assert_eq!(
+            reader.cut_of(&a, now + WINDOW_MS + 60_000),
+            None,
+            "{name} is old"
+        );
+    }
+}

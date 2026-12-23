@@ -36,7 +36,13 @@ pub const PAGES: &[(&str, &[&str])] = &[
     ),
     (
         "keep-awake",
-        &["mode", "active", "keepDisplayOn", "continueAfterSleep"],
+        &[
+            "mode",
+            "active",
+            "keepDisplayOn",
+            "continueAfterSleep",
+            "continueAfterNetworkLoss",
+        ],
     ),
     (
         "claude-code",

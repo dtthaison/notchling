@@ -500,6 +500,11 @@ pub fn sections(read: &dyn Fn(&str) -> Option<Value>, daemon: &Daemon) -> Vec<Se
                     "continueAfterSleep",
                     t::settings::continue_after_sleep(),
                 ),
+                toggle(
+                    read,
+                    "continueAfterNetworkLoss",
+                    t::settings::continue_after_network_loss(),
+                ),
             ],
             footer: Some(t::settings::footer_keep_mac_awake()),
         },

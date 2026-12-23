@@ -475,3 +475,45 @@ fn the_daemon_starts_the_wake_loop_and_closing_it_stops_listening() {
         "closed: nobody is listening"
     );
 }
+
+#[test]
+fn a_job_the_network_cut_off_goes_on_when_it_is_back_and_the_setting_is_on() {
+    let r = rig();
+    *r.agents.lock().unwrap() = vec![job("a", AgentGroup::Completed)];
+    let up = Arc::new(AtomicBool::new(false));
+    let on = Arc::new(AtomicBool::new(true));
+    let (u, o) = (up.clone(), on.clone());
+    let loops = Arc::try_unwrap(r.wake)
+        .ok()
+        .unwrap()
+        .with_network(NetworkSources {
+            enabled: Box::new(move || o.load(Ordering::SeqCst)),
+            connected: Box::new(move || u.load(Ordering::SeqCst)),
+            cut_of: Box::new(|_, _, _| {
+                Some(notchling_engine::control::network::Cut {
+                    id: "lost".into(),
+                    at_ms: 0,
+                })
+            }),
+        });
+    let tick = |ms: i64| {
+        r.now.store(ms, Ordering::SeqCst);
+        loops.tick_once().len()
+    };
+    assert_eq!(tick(60_000), 0, "still offline");
+    up.store(true, Ordering::SeqCst);
+    assert_eq!(tick(75_000), 0, "just back");
+    on.store(false, Ordering::SeqCst);
+    assert_eq!(tick(100_000), 0, "turned off");
+    on.store(true, Ordering::SeqCst);
+    assert_eq!(tick(100_000), 1);
+    assert_eq!(tick(200_000), 0, "once per cut");
+    let sent = r.sent.lock().unwrap();
+    assert_eq!(
+        *sent,
+        [(
+            "a".to_string(),
+            notchling_engine::control::network::PROMPT.to_string()
+        )]
+    );
+}
