@@ -1,4 +1,4 @@
-use super::{Event, Session};
+use super::{Event, Outcome, Session};
 use crate::provider::{Completion, Message, ProviderError, Role, CUT};
 use crate::transcript::Line;
 use notchling_engine::control::network;
@@ -53,15 +53,6 @@ impl NetworkWaits {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub(super) enum EndMarks {
-    #[default]
-    Unknown,
-    Sent,
-    Missed,
-    Never,
-}
-
 #[derive(Default)]
 pub(super) struct Outage {
     since: Option<Instant>,
@@ -69,6 +60,7 @@ pub(super) struct Outage {
     cuts: u32,
     continued: u32,
     mid_answer: bool,
+    kept: String,
 }
 
 impl Outage {
@@ -79,8 +71,13 @@ impl Outage {
         self.mid_answer = false;
     }
 
-    pub(super) fn cut_mid_answer(&mut self) {
+    pub(super) fn cut_mid_answer(&mut self, shown: &str) {
         self.mid_answer = true;
+        self.kept.push_str(shown);
+    }
+
+    pub(super) fn take_kept(&mut self) -> String {
+        std::mem::take(&mut self.kept)
     }
 
     pub(super) fn ask_to_go_on(&self, messages: &mut Vec<Message>) -> bool {
@@ -152,28 +149,34 @@ impl<'a> Session<'a> {
         true
     }
 
+    pub(super) fn cut_short(&self, completion: &Completion) -> bool {
+        completion.finish == CUT && (completion.marks_end || self.marks_end)
+    }
+
     pub(super) fn whole_answer(
         &mut self,
         completion: Completion,
+        turn: u32,
+        out: &mut Outcome,
         on: &mut dyn FnMut(Event),
     ) -> Result<Completion, ProviderError> {
         if completion.finish != CUT {
-            self.end_marks = EndMarks::Sent;
+            self.marks_end = true;
+        }
+        let goes_on = completion.tool_calls.is_empty() && !self.input.isolated;
+        if !goes_on || !self.cut_short(&completion) {
             return Ok(completion);
         }
-        if !completion.tool_calls.is_empty() || self.input.isolated {
-            return Ok(completion);
+        if let Some(usage) = &completion.usage {
+            self.count_usage(turn, usage, out, on);
         }
-        match self.end_marks {
-            EndMarks::Never => return Ok(completion),
-            EndMarks::Sent => return Err(ProviderError::Cut(NO_END.into())),
-            EndMarks::Unknown if self.network.cuts > 0 => {
-                self.end_marks = EndMarks::Missed;
-                return Err(ProviderError::Cut(NO_END.into()));
-            }
-            EndMarks::Unknown | EndMarks::Missed => {}
+        Err(ProviderError::Cut(NO_END.into()))
+    }
+
+    pub(super) fn say_no_end(&mut self, on: &mut dyn FnMut(Event)) {
+        if std::mem::replace(&mut self.told_no_end, true) {
+            return;
         }
-        self.end_marks = EndMarks::Never;
         let text = crate::words::no_end_mark();
         self.log(Line::Note {
             kind: NO_END_NOTE.into(),
@@ -183,7 +186,6 @@ impl<'a> Session<'a> {
             kind: NO_END_NOTE,
             text,
         });
-        Ok(completion)
     }
 
     pub(super) fn keep_go_on(&mut self, turn: u32, outage: &mut Outage) {

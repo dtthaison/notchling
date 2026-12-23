@@ -110,6 +110,13 @@ fn closed_after(text: &str) -> ScriptedAnswer {
     ScriptedAnswer::new(200, &format!("data: {}\n\n", text_chunk(text)))
 }
 
+fn closed_early(text: &str) -> ScriptedAnswer {
+    let mut chunk = text_chunk(text);
+    chunk["choices"][0]["finish_reason"] = Value::Null;
+    let usage = usage_chunk(100, 5);
+    ScriptedAnswer::new(200, &format!("data: {chunk}\n\ndata: {usage}\n\n"))
+}
+
 fn no_end_notes(s: &mut Session) -> (Outcome, usize, String) {
     let (mut notes, mut text) = (0, String::new());
     let out = s.run("go", &cancel(), &mut |e| match e {
@@ -123,57 +130,73 @@ fn no_end_notes(s: &mut Session) -> (Outcome, usize, String) {
 #[test]
 fn an_answer_whose_stream_just_ends_goes_on_from_there() {
     let f = fake();
-    f.push(Ok(closed_after("half ")));
+    f.push(Ok(closed_early("half ")));
     f.push(Ok(text_answer("and the rest")));
     let (out, notes, text) = no_end_notes(&mut session(&f, false, waits()));
     assert_eq!((out.stop, out.error), (Stop::Done, None));
     assert_eq!((notes, text.as_str()), (0, "half and the rest"));
+    assert_eq!(out.text, "half and the rest");
+    assert_eq!((out.usage.input, out.steps), (110, 2));
     let sent = messages(&f, 1);
     let last = sent.last().unwrap()["content"].as_str().unwrap();
     assert!(last.contains("Continue exactly where you stopped"));
 }
 
 #[test]
-fn a_server_that_never_marks_the_end_is_asked_once_and_said_once() {
+fn a_server_that_never_marks_the_end_is_never_asked_again_and_said_once() {
     let f = fake();
-    for text in ["one", " more", "two", "three"] {
+    for text in ["one", "two"] {
         f.push(Ok(closed_after(text)));
     }
     let mut s = session(&f, false, waits());
-    let (out, notes, text) = no_end_notes(&mut s);
-    assert_eq!(
-        (out.stop, notes, text.as_str()),
-        (Stop::Done, 1, "one more")
-    );
-    for expected in ["two", "three"] {
+    for (expected, said) in [("one", 1), ("two", 0)] {
         let (out, notes, text) = no_end_notes(&mut s);
-        assert_eq!((out.stop, notes, text.as_str()), (Stop::Done, 0, expected));
+        assert_eq!((out.stop, notes), (Stop::Done, said));
+        assert_eq!((text.as_str(), out.text.as_str()), (expected, expected));
     }
-    assert_eq!(f.requests().len(), 4);
+    assert_eq!(f.requests().len(), 2);
 }
 
 #[test]
-fn a_server_that_marks_the_end_and_keeps_closing_early_ends_the_turn() {
+fn a_server_that_keeps_closing_early_ends_the_turn() {
     let f = fake();
-    f.push(Ok(text_answer("whole")));
     for _ in 0..3 {
-        f.push(Ok(closed_after("x")));
+        f.push(Ok(closed_early("x")));
     }
-    let mut s = session(&f, false, waits());
-    assert_eq!(no_end_notes(&mut s).0.stop, Stop::Done);
-    let (out, notes, _) = no_end_notes(&mut s);
+    let (out, notes, _) = no_end_notes(&mut session(&f, false, waits()));
     assert_eq!((out.stop, notes), (Stop::Error, 0));
     assert!(out.error.unwrap().starts_with("The answer was cut"));
-    assert_eq!(f.requests().len(), 4);
+    assert_eq!(f.requests().len(), 3);
 }
 
 #[test]
-fn with_the_wait_off_a_half_answer_is_said_and_not_asked_for_again() {
+fn a_server_that_marked_an_end_before_is_held_to_it_until_the_model_changes() {
     let f = fake();
-    f.push(Ok(closed_after("half")));
-    let (out, notes, text) = no_end_notes(&mut session(&f, false, NetworkWaits::none()));
-    assert_eq!((out.stop, notes, text.as_str()), (Stop::Done, 1, "half"));
-    assert_eq!(f.requests().len(), 1);
+    for answer in [
+        text_answer("whole"),
+        closed_after("half "),
+        text_answer("rest"),
+    ] {
+        f.push(Ok(answer));
+    }
+    f.push(Ok(closed_after("other model")));
+    let mut s = session(&f, false, waits());
+    let mailbox = s.mailbox();
+    assert_eq!(no_end_notes(&mut s).0.stop, Stop::Done);
+    assert_eq!(no_end_notes(&mut s).0.text, "half rest");
+    mailbox.set_model("another").unwrap();
+    let (out, notes, _) = no_end_notes(&mut s);
+    assert_eq!((out.stop, notes), (Stop::Done, 1));
+    assert_eq!((out.text.as_str(), f.requests().len()), ("other model", 4));
+}
+
+#[test]
+fn with_the_wait_off_a_half_answer_ends_the_turn_with_the_reason() {
+    let f = fake();
+    f.push(Ok(closed_early("half")));
+    let (out, _, text) = no_end_notes(&mut session(&f, false, NetworkWaits::none()));
+    assert_eq!((out.stop, text.as_str()), (Stop::Error, "half"));
+    assert!(out.error.unwrap().starts_with("The answer was cut"));
 }
 
 #[test]
