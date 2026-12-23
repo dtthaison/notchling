@@ -27,6 +27,10 @@ pub fn network_continue() -> &'static str {
     notchling_locale::chat::network_continue()
 }
 
+pub fn no_end_mark() -> &'static str {
+    notchling_locale::chat::no_end_mark()
+}
+
 pub fn resolver() -> Resolver {
     Resolver {
         text: |key| notchling_locale::lookup(key).map(|t| t.get()),

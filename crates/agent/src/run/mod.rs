@@ -14,7 +14,7 @@ mod mailbox;
 mod network;
 
 pub use mailbox::{Delivery, Mailbox, Pending};
-pub use network::{NetworkWaits, NETWORK_NOTE, NETWORK_SOURCE};
+pub use network::{NetworkWaits, NETWORK_NOTE, NETWORK_SOURCE, NO_END_NOTE};
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -150,6 +150,7 @@ pub struct Session<'a> {
     gate: Option<Arc<dyn notchling_engine::checks::turn_gate::TurnGate>>,
     network: NetworkWaits,
     reached: bool,
+    end_marks: network::EndMarks,
 }
 
 #[derive(Default)]
@@ -242,6 +243,7 @@ impl<'a> Session<'a> {
             gate: None,
             network: NetworkWaits::default(),
             reached: false,
+            end_marks: network::EndMarks::default(),
         }
     }
 
@@ -549,7 +551,8 @@ impl<'a> Session<'a> {
                 shown.push_str(&tail);
                 on(Event::Text(&tail));
             }
-            let completion = match result {
+            let whole = result.and_then(|c| self.whole_answer(c, on));
+            let completion = match whole {
                 Ok(c) => {
                     self.reached = true;
                     if going_on {

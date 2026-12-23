@@ -2,7 +2,9 @@ use crate::common;
 
 use common::*;
 use notchling_agent::catalog::ToolsMode;
-use notchling_agent::run::{Config, Event, NetworkWaits, Outcome, Session, Stop, NETWORK_NOTE};
+use notchling_agent::run::{
+    Config, Event, NetworkWaits, Outcome, Session, Stop, NETWORK_NOTE, NO_END_NOTE,
+};
 use notchling_agent::secrets::Masker;
 use notchling_agent::tools::Registry;
 use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
@@ -102,6 +104,76 @@ fn an_answer_cut_part_way_goes_on_from_the_text_already_shown() {
     assert_eq!(tail[0], ("assistant", "half "));
     assert_eq!(tail[1].0, "user");
     assert!(tail[1].1.contains("Continue exactly where you stopped"));
+}
+
+fn closed_after(text: &str) -> ScriptedAnswer {
+    ScriptedAnswer::new(200, &format!("data: {}\n\n", text_chunk(text)))
+}
+
+fn no_end_notes(s: &mut Session) -> (Outcome, usize, String) {
+    let (mut notes, mut text) = (0, String::new());
+    let out = s.run("go", &cancel(), &mut |e| match e {
+        Event::Note { kind, .. } if kind == NO_END_NOTE => notes += 1,
+        Event::Text(t) => text.push_str(t),
+        _ => {}
+    });
+    (out, notes, text)
+}
+
+#[test]
+fn an_answer_whose_stream_just_ends_goes_on_from_there() {
+    let f = fake();
+    f.push(Ok(closed_after("half ")));
+    f.push(Ok(text_answer("and the rest")));
+    let (out, notes, text) = no_end_notes(&mut session(&f, false, waits()));
+    assert_eq!((out.stop, out.error), (Stop::Done, None));
+    assert_eq!((notes, text.as_str()), (0, "half and the rest"));
+    let sent = messages(&f, 1);
+    let last = sent.last().unwrap()["content"].as_str().unwrap();
+    assert!(last.contains("Continue exactly where you stopped"));
+}
+
+#[test]
+fn a_server_that_never_marks_the_end_is_asked_once_and_said_once() {
+    let f = fake();
+    for text in ["one", " more", "two", "three"] {
+        f.push(Ok(closed_after(text)));
+    }
+    let mut s = session(&f, false, waits());
+    let (out, notes, text) = no_end_notes(&mut s);
+    assert_eq!(
+        (out.stop, notes, text.as_str()),
+        (Stop::Done, 1, "one more")
+    );
+    for expected in ["two", "three"] {
+        let (out, notes, text) = no_end_notes(&mut s);
+        assert_eq!((out.stop, notes, text.as_str()), (Stop::Done, 0, expected));
+    }
+    assert_eq!(f.requests().len(), 4);
+}
+
+#[test]
+fn a_server_that_marks_the_end_and_keeps_closing_early_ends_the_turn() {
+    let f = fake();
+    f.push(Ok(text_answer("whole")));
+    for _ in 0..3 {
+        f.push(Ok(closed_after("x")));
+    }
+    let mut s = session(&f, false, waits());
+    assert_eq!(no_end_notes(&mut s).0.stop, Stop::Done);
+    let (out, notes, _) = no_end_notes(&mut s);
+    assert_eq!((out.stop, notes), (Stop::Error, 0));
+    assert!(out.error.unwrap().starts_with("The answer was cut"));
+    assert_eq!(f.requests().len(), 4);
+}
+
+#[test]
+fn with_the_wait_off_a_half_answer_is_said_and_not_asked_for_again() {
+    let f = fake();
+    f.push(Ok(closed_after("half")));
+    let (out, notes, text) = no_end_notes(&mut session(&f, false, NetworkWaits::none()));
+    assert_eq!((out.stop, notes, text.as_str()), (Stop::Done, 1, "half"));
+    assert_eq!(f.requests().len(), 1);
 }
 
 #[test]

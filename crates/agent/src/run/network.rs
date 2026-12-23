@@ -1,5 +1,5 @@
 use super::{Event, Session};
-use crate::provider::{Message, ProviderError, Role};
+use crate::provider::{Completion, Message, ProviderError, Role, CUT};
 use crate::transcript::Line;
 use notchling_engine::control::network;
 use notchling_engine::settings::Settings;
@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 pub const NETWORK_SOURCE: &str = "network";
 pub const NETWORK_NOTE: &str = "network";
+pub const NO_END_NOTE: &str = "no_end_mark";
+const NO_END: &str = "The answer was cut: the server closed the connection before the end";
 const LOOK: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug)]
@@ -49,6 +51,15 @@ impl NetworkWaits {
             false => NetworkWaits::default(),
         }
     }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) enum EndMarks {
+    #[default]
+    Unknown,
+    Sent,
+    Missed,
+    Never,
 }
 
 #[derive(Default)]
@@ -139,6 +150,40 @@ impl<'a> Session<'a> {
             std::thread::sleep(left.min(LOOK));
         }
         true
+    }
+
+    pub(super) fn whole_answer(
+        &mut self,
+        completion: Completion,
+        on: &mut dyn FnMut(Event),
+    ) -> Result<Completion, ProviderError> {
+        if completion.finish != CUT {
+            self.end_marks = EndMarks::Sent;
+            return Ok(completion);
+        }
+        if !completion.tool_calls.is_empty() || self.input.isolated {
+            return Ok(completion);
+        }
+        match self.end_marks {
+            EndMarks::Never => return Ok(completion),
+            EndMarks::Sent => return Err(ProviderError::Cut(NO_END.into())),
+            EndMarks::Unknown if self.network.cuts > 0 => {
+                self.end_marks = EndMarks::Missed;
+                return Err(ProviderError::Cut(NO_END.into()));
+            }
+            EndMarks::Unknown | EndMarks::Missed => {}
+        }
+        self.end_marks = EndMarks::Never;
+        let text = crate::words::no_end_mark();
+        self.log(Line::Note {
+            kind: NO_END_NOTE.into(),
+            text: text.into(),
+        });
+        on(Event::Note {
+            kind: NO_END_NOTE,
+            text,
+        });
+        Ok(completion)
     }
 
     pub(super) fn keep_go_on(&mut self, turn: u32, outage: &mut Outage) {
