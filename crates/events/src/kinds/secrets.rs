@@ -63,6 +63,7 @@ kinds! {
             device: Option<Ref<Device>>,
             result: SecretResult,
             waited_ms: Option<Millis>,
+            live: Option<bool>,
         }
     }
     VaultSecretRequested = "vault.secret_requested", kv 1 {

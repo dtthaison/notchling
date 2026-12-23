@@ -60,10 +60,10 @@ fn parse_row_ids() {
 }
 
 #[test]
-fn a_notchling_agent_row_is_view_only() {
+fn a_notchling_agent_row_is_a_job_under_its_own_entrypoint() {
     let done = session(&row("notchling:abc", SINCE), false, None).expect("notchling");
     assert_eq!(done.tool, "notchling");
-    assert_eq!(done.control, Control::ViewOnly);
+    assert_eq!(done.control, Control::Job("notchling:abc".into()));
     assert_eq!(done.state, SessionState::Done);
     assert_eq!(done.entrypoint, "notchling");
     let mut waiting_row = row("notchling:abc", SINCE);
@@ -95,8 +95,8 @@ fn session_mapping() {
 }
 
 #[test]
-fn the_phone_can_message_codex_and_antigravity_rows() {
-    for id in ["codex:abc", "agy:9"] {
+fn the_phone_can_message_every_tool_row() {
+    for id in ["codex:abc", "agy:9", "notchling:abc"] {
         let mapped = session(&row(id, SINCE), false, None).expect(id);
         assert_eq!(mapped.control, Control::Job(id.into()));
         assert_eq!(
@@ -105,11 +105,6 @@ fn the_phone_can_message_codex_and_antigravity_rows() {
             "{id}"
         );
     }
-    let agent = session(&row("notchling:abc", SINCE), false, None).expect("notchling");
-    assert_eq!(
-        agent.to_wire().control,
-        notchling_protocol::generated::SessionControl::ViewOnly
-    );
 }
 
 fn options(list: &[(&str, &str)]) -> Vec<PermissionOption> {
@@ -372,6 +367,41 @@ fn enrich_takes_the_last_reply_and_context() {
     assert_eq!(facts.context_tokens, Some(1234));
     assert_eq!(facts.model.as_deref(), Some("gpt-6"));
     assert_eq!(facts.effort.as_deref(), Some("high"));
+}
+
+#[test]
+fn a_waiting_message_is_shown_as_queued_until_it_lands() {
+    let waiting = |id: &str| Waiting {
+        id: id.into(),
+        text: "go on".into(),
+        queued_ms: SINCE,
+    };
+    let mut chat = Vec::new();
+    append_waiting(&mut chat, "notchling:s", &[waiting("a")]);
+    assert_eq!(chat.len(), 1);
+    assert!(chat[0].queued);
+    let said = |time: f64| {
+        let mut said = chat[0].clone();
+        said.queued = false;
+        said.time = time;
+        said
+    };
+    let after = |said: ChatMessage, rows: &[Waiting]| {
+        let mut chat = vec![said];
+        append_waiting(&mut chat, "notchling:s", rows);
+        chat.iter().map(|m| m.queued).collect::<Vec<_>>()
+    };
+    assert_eq!(after(said(SINCE + 50.0), &[waiting("a")]), [false]);
+    assert_eq!(
+        after(said(SINCE + 50.0), &[waiting("a"), waiting("b")]),
+        [false, true],
+        "one landed message hides one waiting row"
+    );
+    assert_eq!(
+        after(said(SINCE - 60_000.0), &[waiting("a")]),
+        [false, true],
+        "the same words said earlier are another message"
+    );
 }
 
 #[test]

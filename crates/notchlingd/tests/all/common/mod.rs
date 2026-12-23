@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod audit;
+pub mod model;
 pub mod verified;
 
 use notchling_local_api::{Client, ClientKind};
@@ -136,17 +137,23 @@ pub fn kill_tree(pid: u32) {
 
 impl Daemon {
     pub fn start(root: &Path, home: &Path) -> Daemon {
-        Daemon::spawn(root, home, false)
+        Daemon::spawn(root, home, false, &[])
     }
 
     pub fn start_for_app(root: &Path, home: &Path) -> Daemon {
-        Daemon::spawn(root, home, true)
+        Daemon::spawn(root, home, true, &[])
     }
 
-    fn spawn(root: &Path, home: &Path, app: bool) -> Daemon {
+    pub fn start_for_phone(root: &Path, home: &Path) -> Daemon {
+        Daemon::spawn(root, home, true, &[("NOTCHLING_BRIDGE_PORTS", "any")])
+    }
+
+    fn spawn(root: &Path, home: &Path, app: bool, extra: &[(&str, &str)]) -> Daemon {
         let mut command = Command::new(env!("CARGO_BIN_EXE_notchling"));
         command
             .arg("daemon")
+            .env_remove("NOTCHLING_BRIDGE_PORTS")
+            .envs(extra.iter().copied())
             .env("NOTCHLING_DISK_WATCH", "off")
             .env("NOTCHLING_DATA_ROOT", root)
             .env("HOME", home)

@@ -211,7 +211,7 @@ pub fn wire_error(e: ApiError) -> WireError {
         .filter(|code| KEPT_CODES.contains(code))
         .map(str::to_string);
     let mut error = WireError::new(kept.as_deref().unwrap_or(e.code.as_str()), e.message);
-    if e.code == ErrorCode::Unavailable {
+    if matches!(e.code, ErrorCode::Unavailable | ErrorCode::NeedsApproval) {
         error.reason = e
             .data
             .as_ref()

@@ -102,7 +102,8 @@
     {"name":"answered_by","type":"choice","optional":true,"list":false,"choices":["mac","phone","none","main","other"]},
     {"name":"device","type":"ref:device","optional":true,"list":false,"choices":[]},
     {"name":"result","type":"choice","optional":false,"list":false,"choices":["given","denied","expired","cancelled","no_app","failed","other"]},
-    {"name":"waited_ms","type":"millis","optional":true,"list":false,"choices":[]}
+    {"name":"waited_ms","type":"millis","optional":true,"list":false,"choices":[]},
+    {"name":"live","type":"flag","optional":true,"list":false,"choices":[]}
   ]},
   {"name":"vault.secret_requested","kv":1,"group":"secrets","lock":"always","sinks":["audit","activity"],"default":"on","durability":"commit_from_agent","emitters":["daemon"],"retired":false,"fields":[
     {"name":"name","type":"ref:secret","optional":false,"list":false,"choices":[]},

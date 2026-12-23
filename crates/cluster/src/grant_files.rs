@@ -20,7 +20,27 @@ pub struct GrantFile {
     pub job: String,
     pub name: String,
     pub expires_ms: i64,
+    pub live_ms: Option<i64>,
+    pub normal_ms: Option<i64>,
     pub value: GrantValue,
+}
+
+impl GrantFile {
+    pub fn end(&self, live: bool) -> Option<i64> {
+        if live {
+            self.live_ms
+        } else {
+            self.normal_ms
+                .or_else(|| self.live_ms.is_none().then_some(self.expires_ms))
+        }
+    }
+
+    pub fn ending(mut self, live: Option<i64>, normal: Option<i64>) -> Option<GrantFile> {
+        self.expires_ms = live.max(normal)?;
+        self.live_ms = live;
+        self.normal_ms = live.and(normal);
+        Some(self)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -30,6 +50,10 @@ struct Stored {
     name: String,
     #[serde(rename = "expiresMs")]
     expires_ms: i64,
+    #[serde(rename = "liveMs", default)]
+    live_ms: Option<i64>,
+    #[serde(rename = "normalMs", default)]
+    normal_ms: Option<i64>,
     value: GrantValue,
 }
 
@@ -42,6 +66,10 @@ impl Serialize for GrantFile {
             name: &'a str,
             #[serde(rename = "expiresMs")]
             expires_ms: i64,
+            #[serde(rename = "liveMs", skip_serializing_if = "Option::is_none")]
+            live_ms: Option<i64>,
+            #[serde(rename = "normalMs", skip_serializing_if = "Option::is_none")]
+            normal_ms: Option<i64>,
             value: &'a GrantValue,
         }
         Out {
@@ -49,6 +77,8 @@ impl Serialize for GrantFile {
             job: &self.job,
             name: &self.name,
             expires_ms: self.expires_ms,
+            live_ms: self.live_ms,
+            normal_ms: self.normal_ms,
             value: &self.value,
         }
         .serialize(serializer)
@@ -65,6 +95,8 @@ impl<'de> Deserialize<'de> for GrantFile {
             job: stored.job,
             name: stored.name,
             expires_ms: stored.expires_ms,
+            live_ms: stored.live_ms,
+            normal_ms: stored.normal_ms,
             value: stored.value,
         })
     }
@@ -203,6 +235,8 @@ impl GrantStore {
             job: grant.job.clone(),
             name,
             expires_ms: grant.expires_ms,
+            live_ms: grant.live_ms,
+            normal_ms: grant.normal_ms,
             value: grant.value.clone(),
         };
         let mut bytes = Vec::with_capacity(stored.value.expose().len() * 6 + 256);

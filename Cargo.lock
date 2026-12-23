@@ -4476,6 +4476,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tungstenite",
+ "yasna 0.5.2",
 ]
 
 [[package]]
@@ -4632,10 +4633,12 @@ dependencies = [
  "p12",
  "rcgen",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tungstenite",
  "zeroize",
 ]
 

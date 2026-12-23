@@ -1,6 +1,6 @@
 use super::config::{Server, Wire};
 use super::mask;
-use super::stdio::Launch;
+use super::stdio::{Launch, STARTED_MARK};
 use super::vault::{self, Used, Vault};
 use super::vault_refs::{self, Part};
 use notchling_engine::vault::redact::MIN_HIDDEN;
@@ -37,6 +37,13 @@ pub fn base_env(get: &dyn Fn(&str) -> Option<String>) -> BTreeMap<String, String
         .collect()
 }
 
+pub fn uses_vault(env: &BTreeMap<String, String>) -> bool {
+    env.values().any(|value| {
+        vault_refs::parse(value)
+            .is_ok_and(|parts| parts.iter().any(|p| matches!(p, Part::Secret { .. })))
+    })
+}
+
 pub fn stdio_launch(
     server: &Server,
     base: &BTreeMap<String, String>,
@@ -70,7 +77,7 @@ pub fn stdio_launch(
     let found = vault::lookup(vault, &entries)
         .map_err(|e| format!("MCP server {} couldn't start: {e}", server.shown_name()))?;
     collisions(server, &plain, &secret, &found)?;
-    let mut script = String::new();
+    let mut script = format!("printf '%s\\n' {STARTED_MARK} >&2; ");
     let mut allowed: Vec<String> = plain.keys().cloned().collect();
     allowed.extend(SHELL_NAMES.iter().map(|n| n.to_string()));
     for (key, parts) in &secret {
@@ -81,8 +88,8 @@ pub fn stdio_launch(
     }
     script.push_str(&sweep(&allowed));
     script.push_str("exec \"$@\"");
-    let mut all = vec!["secret".to_string()];
-    all.extend(entries);
+    let mut all = vec!["secret".to_string(), "--live".to_string()];
+    all.push(entries.join(","));
     all.extend([
         "--".into(),
         "/bin/sh".into(),

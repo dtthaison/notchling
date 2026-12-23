@@ -87,15 +87,15 @@ fn a_command_server_reads_the_entry_s_own_variable_names() {
     let launch =
         launch::stdio_launch(&s, &base(), Path::new("/opt/notchling"), Some(&vault)).unwrap();
     assert_eq!(launch.program, "/opt/notchling");
-    assert_eq!(launch.args[..3], ["secret", "gh-token", "--"]);
-    let script = &launch.args[5];
+    assert_eq!(launch.args[..4], ["secret", "--live", "gh-token", "--"]);
+    let script = &launch.args[6];
     assert!(script.contains("GH_TOKEN=\"${GITHUB_PAT_X:?"), "{script}");
     assert!(script.contains("LC_ALL=C"), "{script}");
     assert!(
         script.contains("command unset %s 2>/dev/null || :"),
         "{script}"
     );
-    assert_eq!(launch.args[6..], ["mcp", "/usr/bin/env"]);
+    assert_eq!(launch.args[7..], ["mcp", "/usr/bin/env"]);
     assert_eq!(launch.env.get("MODE").map(String::as_str), Some("fast"));
     assert!(!launch.env.contains_key("GH_TOKEN"));
     let plain =
