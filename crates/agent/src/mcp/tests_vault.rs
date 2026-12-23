@@ -9,7 +9,7 @@ use notchling_engine::providers::http_stream::{HttpStream, StreamRequest, Stream
 use notchling_engine::vault::{Kind, VaultEntry};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
