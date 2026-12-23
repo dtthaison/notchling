@@ -1,5 +1,10 @@
 use notchling_app::cli::{self, Command};
 
+#[cfg(target_os = "macos")]
+#[global_allocator]
+static MEMORY: notchling_app::mac::big_blocks::BigBlocks =
+    notchling_app::mac::big_blocks::BigBlocks;
+
 fn main() {
     notchling_agent::words::install();
     let command = match cli::parse(std::env::args().skip(1)) {

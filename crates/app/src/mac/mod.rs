@@ -4,6 +4,7 @@ pub mod attention_watch;
 pub mod bench;
 pub mod bench_events;
 pub mod bench_scroll;
+pub mod big_blocks;
 pub mod capture;
 pub mod dock;
 mod footprint;
