@@ -14,6 +14,7 @@ fn options(socket: &Path, claude_dir: &Path, wait_ms: u64) -> GateOptions {
     GateOptions {
         socket: socket.to_path_buf(),
         claude_dir: claude_dir.to_path_buf(),
+        config_dir: None,
         ancestors: Vec::new(),
         wait: Duration::from_millis(wait_ms),
         slack: Duration::from_millis(300),
