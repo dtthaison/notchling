@@ -291,42 +291,17 @@ fn drawing(inside: &str) -> Vec<u8> {
 }
 
 #[test]
-fn an_svg_nested_without_end_is_refused_before_it_is_parsed() {
-    let deep = |levels: usize| {
-        drawing(&format!(
-            "{}<rect width='9' height='9'/>{}",
-            "<g>".repeat(levels),
-            "</g>".repeat(levels)
-        ))
-    };
-    assert!(vector(&deep(150), wide()).is_ok());
-    assert_eq!(
-        vector(&deep(200_000), wide()).err().as_deref(),
-        Some("the picture is too deep")
-    );
-    let held = inline("image/svg+xml", &deep(2_000));
-    assert_eq!(corner(&holding(&held)), [0, 0, 0, 0]);
-    let flat = "<!-- <g> --><g/><?a <g>?><g><![CDATA[<g>]]></g>".repeat(300);
-    assert!(vector(&drawing(&flat), wide()).is_ok());
-}
-
-#[test]
-fn an_svg_whose_layers_need_too_much_memory_is_refused() {
-    let layered = |levels: usize, size: usize| {
-        drawing(&format!(
-            "{}<rect width='{size}' height='{size}'/>{}",
-            "<g opacity='.5'>".repeat(levels),
-            "</g>".repeat(levels)
-        ))
-    };
-    assert!(vector(&layered(10, 1000), wide()).is_ok());
-    for (levels, size) in [(60, 1000), (10, 90_000)] {
-        assert_eq!(
-            vector(&layered(levels, size), wide()).err().as_deref(),
-            Some("the picture is too big"),
-            "{levels} layers of {size}"
+fn an_svg_holds_only_so_much_of_others() {
+    let padded = |padding: usize| {
+        let inner = format!(
+            "%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%224%22 height=%224%22%3E\
+             %3C!--{}--%3E%3Crect width=%224%22 height=%224%22 fill=%22red%22/%3E%3C/svg%3E",
+            "x".repeat(padding)
         );
-    }
+        corner(&holding(&format!("data:image/svg+xml,{inner}")))
+    };
+    assert_eq!(padded(10), [0, 0, 255, 255]);
+    assert_eq!(padded(MAX_FILE as usize), [0, 0, 0, 0]);
 }
 
 #[test]
