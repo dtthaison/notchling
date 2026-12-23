@@ -285,9 +285,7 @@ impl ChatView {
         let second = ticks.then(|| super::now_ms().div_euclid(1000));
         if second != self.outbox_second {
             self.outbox_second = second;
-            if second.is_some() {
-                cx.notify();
-            }
+            cx.notify();
         }
     }
 

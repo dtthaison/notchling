@@ -24,9 +24,10 @@ impl ChatView {
 
     pub(super) fn running_command(&self) -> Option<Running> {
         let agent = &self.selected_session()?.agent;
-        if self.loading || agent.group != AgentGroup::Working || agent.node.is_some() {
+        if self.loading || agent.group != AgentGroup::Working {
             return None;
         }
+        busy::job_of(agent)?;
         self.source.running_command(agent, &self.conversation)
     }
 

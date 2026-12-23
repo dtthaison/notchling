@@ -121,6 +121,7 @@ fn a_command_typed_during_a_turn_is_not_running_yet() {
     };
     for open in [
         vec![ItemKind::user("fix it")],
+        vec![ItemKind::user("/review")],
         vec![ItemKind::user("fix it"), said()],
         vec![ItemKind::Tools(Vec::new())],
     ] {
@@ -134,6 +135,7 @@ fn a_command_typed_during_a_turn_is_not_running_yet() {
         vec![ItemKind::user("fix it"), stopped],
         vec![ItemKind::user("! ls"), output],
         vec![ItemKind::user("! true")],
+        vec![ItemKind::user("/clear")],
     ] {
         assert!(seen(&rows, &after(over)).is_some());
     }

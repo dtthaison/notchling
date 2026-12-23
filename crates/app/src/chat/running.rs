@@ -1,4 +1,4 @@
-use notchling_engine::outbox::{State, Tool};
+use notchling_engine::outbox::State;
 use notchling_engine::reply::shell;
 use notchling_engine::transcript::model::{Conversation, ItemKind};
 
@@ -29,7 +29,7 @@ fn turn_over(conversation: &Conversation) -> bool {
             ItemKind::Notice { symbol, .. } if symbol == STOPPED => return true,
             ItemKind::Notice { .. } => {}
             ItemKind::TurnEnd { .. } | ItemKind::CommandOutput { .. } => return true,
-            ItemKind::User { text, .. } => return text.starts_with("! "),
+            ItemKind::User { text, .. } => return text.starts_with("! ") || text == "/clear",
             _ => return false,
         }
     }
@@ -53,7 +53,6 @@ pub fn command(
         .map_or(i64::MIN, |at| (at * 1000.0) as i64);
     let sent: Vec<Running> = rows
         .iter()
-        .filter(|row| row.tool == Tool::Claude)
         .filter(|row| matches!(row.state, State::Sending | State::Unsure))
         .filter_map(|row| {
             Some(Running {
