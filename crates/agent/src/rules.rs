@@ -10,7 +10,7 @@ use crate::tools::{edit_grant, paths, text_of, ONCE};
 use globset::{GlobBuilder, GlobMatcher};
 use notchling_engine::providers::http_stream::Url;
 use regex::Regex;
-use rule_paths::{comparable, escape, plain, windows_glob};
+use rule_paths::{comparable, escape, windows_glob, windows_spec};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
@@ -588,18 +588,17 @@ fn real_start(base: &Path, tail: &str) -> Option<String> {
         .take_while(|(a, b)| a == b);
     let fixed = shared.count().max(1);
     let wild = |part: &Component<'_>| {
-        part.as_os_str()
-            .to_string_lossy()
-            .contains(['*', '?', '[', ']', '{', '}', '\\'])
+        let name = part.as_os_str().to_string_lossy();
+        name.contains(['*', '?', '[', ']', '{', '}']) || (!cfg!(windows) && name.contains('\\'))
     };
     let literal = fixed + parts.iter().skip(fixed).take_while(|p| !wild(p)).count();
     (fixed..=literal).rev().find_map(|n| {
         let start: PathBuf = parts[..n].iter().collect();
         let real = start.canonicalize().ok()?;
         let rest: PathBuf = parts[n..].iter().collect();
-        let (real, rest) = (real.to_string_lossy(), rest.to_str()?);
+        let real = real.to_string_lossy();
         if cfg!(windows) {
-            return Some(format!("{}/{}", escape(&plain(&real), true), plain(rest)));
+            return Some(windows_glob(&real, rest.to_str()?));
         }
         let start = Path::new(&escape(&real, false)).join(rest);
         start.to_str().map(str::to_string)
@@ -607,6 +606,8 @@ fn real_start(base: &Path, tail: &str) -> Option<String> {
 }
 
 fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Pattern> {
+    let own = cfg!(windows).then(|| windows_spec(spec));
+    let spec = own.as_deref().unwrap_or(spec);
     let (base, tail) = if spec == "~" {
         (home?, "")
     } else if let Some(tail) = spec.strip_prefix("~/") {

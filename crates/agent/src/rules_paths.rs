@@ -4,19 +4,58 @@ use std::path::{Path, PathBuf};
 const LONG: &str = "//?/";
 const LONG_SHARE: &str = "//?/UNC/";
 
+fn drive(path: &str) -> Option<char> {
+    let mut start = path.chars();
+    let letter = start.next().filter(char::is_ascii_alphabetic)?;
+    (start.next() == Some(':')).then(|| letter.to_ascii_uppercase())
+}
+
 pub(super) fn plain(path: &str) -> String {
     let slashed = path.replace('\\', "/");
     if let Some(share) = slashed.strip_prefix(LONG_SHARE) {
         return format!("//{share}");
     }
-    slashed.strip_prefix(LONG).unwrap_or(&slashed).to_string()
+    let short = slashed.strip_prefix(LONG).unwrap_or(&slashed);
+    match drive(short) {
+        Some(letter) => format!("{letter}{}", &short[1..]),
+        None => short.to_string(),
+    }
+}
+
+fn without_streams(path: &str) -> String {
+    let (root, rest) = path.split_at(root_len(path));
+    let names: Vec<&str> = rest
+        .split('/')
+        .map(|name| name.split(':').next().unwrap_or(name))
+        .collect();
+    format!("{root}{}", names.join("/"))
 }
 
 pub(super) fn comparable(path: &Path) -> Cow<'_, Path> {
     if cfg!(windows) {
-        Cow::Owned(PathBuf::from(plain(&path.to_string_lossy())))
+        Cow::Owned(PathBuf::from(windows_file(&path.to_string_lossy())))
     } else {
         Cow::Borrowed(path)
+    }
+}
+
+pub(super) fn windows_file(path: &str) -> String {
+    without_streams(&plain(path))
+}
+
+pub(super) fn windows_spec(spec: &str) -> String {
+    let spec = plain(spec);
+    let named = spec.trim_start_matches('/');
+    if drive(named).is_some() {
+        return plain(named);
+    }
+    let mut parts = named.splitn(2, '/');
+    match (spec.starts_with("//"), parts.next().map(str::as_bytes)) {
+        (true, Some([letter])) if letter.is_ascii_alphabetic() => {
+            let letter = char::from(letter.to_ascii_uppercase());
+            format!("{letter}:/{}", parts.next().unwrap_or(""))
+        }
+        _ => spec,
     }
 }
 
@@ -41,17 +80,11 @@ fn root_len(path: &str) -> usize {
             false => 2 + named.join("/").len(),
         };
     }
-    let bytes = path.as_bytes();
-    let drive = bytes.first().is_some_and(u8::is_ascii_alphabetic) && bytes.get(1) == Some(&b':');
-    if drive {
-        2
-    } else {
-        0
-    }
+    drive(path).map_or(0, |_| 2)
 }
 
 pub(super) fn windows_glob(base: &str, spec: &str) -> String {
-    let (base, spec) = (plain(base), spec.replace('\\', "/"));
+    let (base, spec) = (plain(base), windows_spec(spec));
     let (base_root, base_rest) = base.split_at(root_len(&base));
     let (own_root, rest) = spec.split_at(root_len(&spec));
     let below_base = own_root.is_empty() && !rest.starts_with('/');

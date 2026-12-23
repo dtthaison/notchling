@@ -53,6 +53,29 @@ impl Fixture {
     }
 }
 
+fn short(path: &Path) -> String {
+    let written = path.display().to_string();
+    match written.strip_prefix(r"\\?\") {
+        Some(rest) => rest.to_string(),
+        None => written,
+    }
+}
+
+#[cfg(unix)]
+fn link_folder(real: &Path, link: &Path) {
+    std::os::unix::fs::symlink(real, link).unwrap();
+}
+
+#[cfg(windows)]
+fn link_folder(real: &Path, link: &Path) {
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J", &short(link), &short(real)])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&made.stderr).into_owned();
+    assert!(made.status.success(), "{said}");
+}
+
 fn check<'a>(rules: &'a Rules, tool: &str, input: Value) -> Decision<'a> {
     rules.check(tool, &input, true, &Masker::none()).decision
 }
@@ -391,20 +414,27 @@ fn read_denied(f: &Fixture, rule: &str, path: &Path) -> bool {
         .denies_read(path, &Masker::none())
 }
 
-#[cfg(unix)]
 #[test]
 fn a_deny_rule_written_through_a_link_covers_the_real_file() {
     let f = Fixture::new();
     fs::write(f.folder.join("secret.txt"), "x").unwrap();
     let link = f.user.join("work");
-    std::os::unix::fs::symlink(&f.folder, &link).unwrap();
+    link_folder(&f.folder, &link);
     let secret = f.folder.join("secret.txt");
-    for rule in [
-        format!("Read(/{}/secret.txt)", link.display()),
-        format!("Read(/{}/*.txt)", link.display()),
+    let mut rules = vec![
+        format!("Read(/{}/secret.txt)", short(&link)),
+        format!("Read(/{}/*.txt)", short(&link)),
         "Read(~/work/secret.txt)".to_string(),
         "Read(~/work)".to_string(),
-    ] {
+    ];
+    if cfg!(windows) {
+        rules.extend([
+            format!(r"Read({}\secret.txt)", short(&link)),
+            format!(r"Read({}\*.txt)", link.display()),
+            r"Read(~\work\*.txt)".to_string(),
+        ]);
+    }
+    for rule in rules {
         assert!(read_denied(&f, &rule, &secret), "{rule}");
         assert!(!read_denied(&f, &rule, &f.home.join("settings.json")));
     }
@@ -430,7 +460,7 @@ fn a_deny_rule_on_a_folder_covers_what_is_in_it_and_nothing_beside_it() {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_deny_rule_covers_every_letter_case_where_the_disk_ignores_it() {
     let f = Fixture::new();
@@ -494,14 +524,13 @@ fn a_negated_class_still_denies_a_capital_letter() {
     ));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_rule_beside_the_folder_takes_the_parents_name_as_written() {
     let mut f = Fixture::new();
     let parent = f.user.join("app[1]");
     fs::create_dir_all(parent.join("proj")).unwrap();
     fs::create_dir_all(f.user.join("real")).unwrap();
-    std::os::unix::fs::symlink(f.user.join("real"), parent.join("shared")).unwrap();
+    link_folder(&f.user.join("real"), &parent.join("shared"));
     f.folder = parent.join("proj");
     let rule = "Read(../shared/secret)";
     assert!(read_denied(&f, rule, &parent.join("shared/secret")));
@@ -515,13 +544,8 @@ fn a_rule_meets_an_absolute_path_and_offers_its_folder_only() {
     fs::create_dir_all(f.folder.join("src/deep")).unwrap();
     fs::create_dir_all(f.folder.join("secrets")).unwrap();
     let rules = f.rules(&["Edit(src/**)"], &[], &["Read(secrets/**)"]);
-    let written = f.folder.display().to_string();
-    let short = written
-        .strip_prefix(r"\\?\")
-        .unwrap_or(&written)
-        .to_string();
-    for folder in [&written, &short] {
-        let at = |rest: &str| json!({"file_path": Path::new(folder).join(rest)});
+    for folder in [f.folder.display().to_string(), short(&f.folder)] {
+        let at = |rest: &str| json!({"file_path": Path::new(&folder).join(rest)});
         assert_eq!(check(&rules, "Edit", at("src/deep/a.rs")), Decision::Allow);
         assert_eq!(check(&rules, "Edit", at("src2/a.rs")), Decision::Default);
         assert_eq!(

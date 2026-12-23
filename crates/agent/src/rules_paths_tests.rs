@@ -5,7 +5,7 @@ const WORK: &str = r"\\?\C:\work\app[1]";
 
 fn covers(spec: &str, path: &str) -> bool {
     let glob = path_glob(&windows_glob(WORK, spec), false).expect("a readable pattern");
-    glob.is_match(plain(path))
+    glob.is_match(windows_file(path))
 }
 
 #[test]
@@ -14,6 +14,7 @@ fn a_windows_path_reads_the_same_with_and_without_its_long_prefix() {
         (r"\\?\C:\work\src\a.rs", "C:/work/src/a.rs"),
         (r"C:\work\src\a.rs", "C:/work/src/a.rs"),
         ("C:/work/src/a.rs", "C:/work/src/a.rs"),
+        (r"c:\work\a.rs", "C:/work/a.rs"),
         (r"\\?\UNC\files\team\a.rs", "//files/team/a.rs"),
         (r"\\files\team\a.rs", "//files/team/a.rs"),
     ] {
@@ -49,7 +50,12 @@ fn a_star_covers_one_level_and_two_dots_leave_the_folder() {
 fn a_rule_with_a_root_of_its_own_forgets_the_folder() {
     for (spec, text) in [
         (r"D:\secret\**", "D:/secret/**"),
-        ("d:/secret", "d:/secret"),
+        ("d:/secret", "D:/secret"),
+        (r"\\?\D:\secret\**", "D:/secret/**"),
+        ("//D:/secret/**", "D:/secret/**"),
+        ("/d:/secret/**", "D:/secret/**"),
+        ("//d/secret/**", "D:/secret/**"),
+        ("//d", "D:/"),
         ("/secret/**", "C:/secret/**"),
         ("//files/team/**", "//files/team/**"),
         (r"\\files\team\x", "//files/team/x"),
@@ -59,6 +65,16 @@ fn a_rule_with_a_root_of_its_own_forgets_the_folder() {
     assert_eq!(windows_glob(r"\\files\team\app", "/x"), "//files/team/x");
     assert_eq!(windows_glob(r"\\files\team\app", "x"), "//files/team/app/x");
     assert_eq!(windows_glob(r"C:\Users\ann", ""), "C:/Users/ann");
+    assert_eq!(windows_glob(r"\\?\C:\", "x"), "C:/x");
+    assert_eq!(windows_spec(r"~\.ssh\**"), "~/.ssh/**");
+}
+
+#[test]
+fn a_stream_of_a_file_counts_as_the_file() {
+    assert!(covers("a.txt", r"C:\work\app[1]\a.txt::$DATA"));
+    assert!(covers("a.txt", r"\\?\C:\work\app[1]\a.txt:hidden"));
+    assert!(covers("d/**", r"c:\work\app[1]\d:s:$INDEX_ALLOCATION\a"));
+    assert!(!covers("a.txt", r"C:\work\app[1]\b.txt:a.txt"));
 }
 
 #[test]
