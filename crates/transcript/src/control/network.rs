@@ -24,6 +24,7 @@ pub fn enabled(settings: &Settings) -> bool {
 pub struct Cut {
     pub id: String,
     pub at_ms: i64,
+    pub worked_at_ms: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,9 +63,10 @@ impl CutReader {
         if let Some(seen) = known.filter(|s| s.stamp == stamp && s.file == file) {
             return seen.cut.clone();
         }
-        let cut = crate::transcript::errors::network_cut_in_file(&file).map(|(id, at)| Cut {
-            id,
-            at_ms: at.unwrap_or(stamp.modified_ms),
+        let cut = crate::transcript::errors::network_cut_in_file(&file).map(|cut| Cut {
+            id: cut.id,
+            at_ms: cut.at_ms.unwrap_or(stamp.modified_ms),
+            worked_at_ms: cut.worked_at_ms,
         });
         let seen = Seen {
             file,
@@ -96,6 +98,7 @@ pub struct NetworkResumer {
     down: bool,
     back_at_ms: i64,
     told: HashMap<String, Told>,
+    told_after_sleep: HashSet<String>,
 }
 
 impl NetworkResumer {
@@ -124,12 +127,18 @@ impl NetworkResumer {
             let Some(cut) = cut_of(agent).filter(|cut| now_ms - cut.at_ms <= WINDOW_MS) else {
                 continue;
             };
+            if self.told_after_sleep.contains(&cut.id) {
+                continue;
+            }
             let last = self.told.get(&agent.id);
             if last.is_some_and(|told| told.cut.as_ref() == Some(&cut.id)) {
                 continue;
             }
             let times = last
-                .filter(|told| cut.at_ms - told.at_ms < WORKED_MS)
+                .filter(|told| {
+                    let worked = cut.worked_at_ms.is_some_and(|at| at > told.at_ms);
+                    !worked || cut.at_ms - told.at_ms < WORKED_MS
+                })
                 .map_or(0, |told| told.times);
             let Some(wait) = WAITS_MS.get(times) else {
                 continue;
@@ -142,7 +151,7 @@ impl NetworkResumer {
                 continue;
             }
             let told = Told {
-                cut: Some(cut.id),
+                cut: Some(cut.id.clone()),
                 at_ms: now_ms,
                 times: times + 1,
             };
@@ -151,9 +160,14 @@ impl NetworkResumer {
                 agent_id: agent.id.clone(),
                 job_id: job_id.clone(),
                 text: PROMPT.to_string(),
+                cut: cut.id,
             });
         }
         nudges
+    }
+
+    pub fn told_after_sleep(&mut self, cut: &str) {
+        self.told_after_sleep.insert(cut.to_string());
     }
 
     pub fn not_told(&mut self, agent_id: &str) {
