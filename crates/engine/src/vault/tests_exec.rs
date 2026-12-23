@@ -2,6 +2,7 @@
 
 use super::exec::{run, Ran, Run, MAX_OUTPUT, STOPPED_RUN};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -212,5 +213,48 @@ fn a_command_stopped_by_the_switch_after_it_printed_gives_nothing_back() {
         String::from_utf8_lossy(&ran.stdout)
     );
     assert!(begun.elapsed() < Duration::from_secs(8));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn stopped_once_ready(tag: &str, line: &str) -> (PathBuf, Duration) {
+    let (env, hide) = secrets();
+    let dir = std::env::temp_dir().join(format!("nl-exec-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ready = dir.join("ready");
+    let still = || !ready.exists();
+    let mut request = shell(line);
+    request.cwd = Some(dir.clone());
+    let limit = Duration::from_secs(60);
+    let begun = Instant::now();
+    let ran = run(&request, &env, &hide, limit, &still);
+    assert_eq!(ran.exit, STOPPED_RUN);
+    assert!(ready.exists(), "the command never got ready");
+    (dir, begun.elapsed())
+}
+
+const TIDIES: &str =
+    "trap 'sleep 0.3; touch tidied; exit 0' TERM; touch ready; while :; do sleep 0.1; done";
+
+#[test]
+fn a_stopped_command_may_end_what_it_started_first() {
+    let (dir, _) = stopped_once_ready("tidy", TIDIES);
+    assert!(dir.join("tidied").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_command_under_a_shell_that_ends_at_once_still_gets_its_time() {
+    let line = format!("sh -c \"{TIDIES}\" & wait");
+    let (dir, _) = stopped_once_ready("under", &line);
+    assert!(dir.join("tidied").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_command_that_wont_end_is_killed_soon_after() {
+    let line = "trap '' TERM; touch ready; while :; do sleep 0.1; done";
+    let (dir, took) = stopped_once_ready("wont", line);
+    assert!(took < Duration::from_secs(30), "{took:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

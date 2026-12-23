@@ -192,7 +192,7 @@ pub(super) fn prepare(
     let reviewer =
         crate::auto_reviewer::for_run(&a, home, deps, location, provider.clone(), &model)
             .map_err(|m| notchling_locale::delegate::agent_reviewer_error(&m))?;
-    let masker = Masker::of(&provider.endpoint().secrets());
+    let masker = crate::endpoint_open::masker(&provider, deps.vault.as_deref());
     let prompter = asker(&id, &masker);
     let trusted = a.trust || crate::trust::is_trusted(home, &cwd);
     let rules = Rules::load_for(

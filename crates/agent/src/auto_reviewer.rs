@@ -172,6 +172,20 @@ impl Choice {
     }
 }
 
+pub(crate) fn chosen(
+    a: &crate::cli::Args,
+    home: &Path,
+    location: Option<(&Path, &Path)>,
+    session_model: &str,
+) -> Result<crate::auto_reviewer_pick::Resolved, String> {
+    use crate::auto_reviewer_pick::{pool_read_model, resolve, role_pick, Pick};
+    let flags = Choice::from_home(home).over(&a.reviewer);
+    let pick = location.map_or(Pick::Read, |(data, _)| Pick::saved(data));
+    let role = location.and_then(|(_, socket)| role_pick(socket));
+    let pool = location.and_then(|(_, socket)| pool_read_model(socket));
+    resolve(&flags, &pick, role, pool.as_deref(), session_model)
+}
+
 pub(crate) fn for_run(
     a: &crate::cli::Args,
     home: &Path,
@@ -180,13 +194,9 @@ pub(crate) fn for_run(
     own: Arc<dyn Provider>,
     session_model: &str,
 ) -> Result<Arc<dyn Reviewer>, String> {
-    use crate::auto_reviewer_pick::{fall_back, pool_read_model, resolve, role_pick, Pick};
-    let flags = Choice::from_home(home).over(&a.reviewer);
+    use crate::auto_reviewer_pick::fall_back;
     let starts_in_auto = a.mode == crate::permission::Mode::Auto;
-    let pick = location.map_or(Pick::Read, |(data, _)| Pick::saved(data));
-    let role = location.and_then(|(_, socket)| role_pick(socket));
-    let pool = location.and_then(|(_, socket)| pool_read_model(socket));
-    let chosen = match resolve(&flags, &pick, role, pool.as_deref(), session_model) {
+    let chosen = match chosen(a, home, location, session_model) {
         Ok(chosen) => chosen,
         Err(error) if starts_in_auto => return Err(error),
         Err(error) => return Ok(Arc::new(Unavailable(error))),

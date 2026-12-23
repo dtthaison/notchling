@@ -14,6 +14,7 @@ mod cli_run;
 pub mod defaults;
 pub mod display;
 pub mod endpoint;
+pub mod endpoint_keys;
 pub mod endpoint_open;
 pub mod endpoints;
 mod forge;
