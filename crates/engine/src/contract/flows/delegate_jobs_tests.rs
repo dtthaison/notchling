@@ -286,6 +286,25 @@ fn a_transcript_search_is_cached_and_a_miss_waits_before_trying_again() {
 }
 
 #[test]
+fn a_missing_rollout_of_an_ended_job_waits_before_the_folders_are_read_again() {
+    let dir = TempDir::new("jobs-codex-miss");
+    let sessions = dir.path("codex/sessions");
+    let cache = std::sync::Mutex::new(TranscriptCache::default());
+    let running = job(DelegateTool::Codex, "m", Some("c7"), 100.0, 1);
+    let over = finished(running.clone(), End::Ok);
+    let at = |d: &Delegation, now: f64| codex_rollout(&cache, d, "c7", &sessions, now);
+    assert_eq!(at(&over, 110.0), None);
+    let file = dir.write(
+        "codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-c7.jsonl",
+        "{}\n",
+    );
+    let text = file.to_string_lossy().into_owned();
+    assert_eq!(at(&over, 120.0), None);
+    assert_eq!(at(&running, 120.0), Some(text.clone()));
+    assert_eq!(at(&over, 141.0), Some(text));
+}
+
+#[test]
 fn a_claude_job_without_a_transcript_still_has_a_row() {
     let dir = TempDir::new("jobs-claude-none");
     let at = |d: &Delegation| subagent(d, &parent("m"), &roots(&dir), 130.0, &alive);

@@ -118,6 +118,25 @@ pub fn claude_transcript(
         .find_map(|p| lookup(cache, &p.dir, session, &record.parent_cwd, now))
 }
 
+fn codex_rollout(
+    cache: &Mutex<TranscriptCache>,
+    record: &Delegation,
+    session: &str,
+    sessions: &Path,
+    now: Timestamp,
+) -> Option<String> {
+    let key = (sessions.to_path_buf(), session.to_owned(), String::new());
+    let ended = record.ended.is_some();
+    if ended && matches!(locked(cache).seen(&key, now), Seen::Waiting) {
+        return None;
+    }
+    let found = find_rollout(sessions, session).map(|p| p.to_string_lossy().into_owned());
+    if ended && found.is_none() {
+        locked(cache).record(key, None, now);
+    }
+    found
+}
+
 fn claude_title(account: Option<&str>) -> String {
     match account.filter(|a| !a.is_empty()) {
         Some(account) => crate::words::chat::delegated_claude(account),
@@ -260,8 +279,7 @@ pub fn subagent(
                 log.is_file().then_some(log.to_string_lossy().into_owned())
             }
             Tool::Claude => claude_transcript(shared_cache(), record, session, roots, now),
-            _ => find_rollout(&roots.codex_sessions, session)
-                .map(|p| p.to_string_lossy().into_owned()),
+            _ => codex_rollout(shared_cache(), record, session, &roots.codex_sessions, now),
         })
         .unwrap_or_default();
     let status = match record.state(now, alive) {

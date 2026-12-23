@@ -6,7 +6,8 @@ use crate::snap_send::SnapSender;
 use notchling_cluster::snapshot::{Observed, SessionState};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -36,16 +37,27 @@ fn has_lock(dir: &Path) -> bool {
     })
 }
 
-fn ref_lock(dir: &Path, depth: usize, seen: &mut usize) -> bool {
+#[derive(Default)]
+struct Walk {
+    seen: usize,
+    dirs: Vec<(PathBuf, Option<SystemTime>)>,
+}
+
+fn changed_at(dir: &Path) -> Option<SystemTime> {
+    std::fs::symlink_metadata(dir).ok()?.modified().ok()
+}
+
+fn ref_lock(dir: &Path, depth: usize, walk: &mut Walk) -> bool {
     if depth > MAX_DEPTH {
         return false;
     }
+    walk.dirs.push((dir.to_path_buf(), changed_at(dir)));
     let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
     for entry in entries.filter_map(Result::ok) {
-        *seen += 1;
-        if *seen > MAX_REFS {
+        walk.seen += 1;
+        if walk.seen > MAX_REFS {
             return false;
         }
         let Ok(kind) = entry.file_type() else {
@@ -55,7 +67,7 @@ fn ref_lock(dir: &Path, depth: usize, seen: &mut usize) -> bool {
         if kind.is_file() && name.to_str().is_some_and(lock_name) {
             return true;
         }
-        if kind.is_dir() && ref_lock(&entry.path(), depth + 1, seen) {
+        if kind.is_dir() && ref_lock(&entry.path(), depth + 1, walk) {
             return true;
         }
     }
@@ -102,15 +114,42 @@ fn git_dirs(folder: &Path) -> Option<(PathBuf, PathBuf)> {
     None
 }
 
-pub fn git_locked(folder: &Path) -> bool {
-    let Some((git_dir, common)) = git_dirs(folder) else {
-        return false;
-    };
-    if has_lock(&git_dir) || has_lock(&common) {
-        return true;
+#[derive(Default)]
+pub struct GitLooks {
+    unlocked: HashMap<PathBuf, Vec<(PathBuf, Option<SystemTime>)>>,
+    walks: usize,
+}
+
+impl GitLooks {
+    pub fn locked(&mut self, folder: &Path) -> bool {
+        let Some((git_dir, common)) = git_dirs(folder) else {
+            return false;
+        };
+        if has_lock(&git_dir) || has_lock(&common) {
+            return true;
+        }
+        let refs = common.join("refs");
+        let same = |dirs: &Vec<(PathBuf, Option<SystemTime>)>| {
+            dirs.iter()
+                .all(|(dir, at)| at.is_some() && changed_at(dir) == *at)
+        };
+        if self.unlocked.get(&refs).is_some_and(same) {
+            return false;
+        }
+        self.walks += 1;
+        let mut walk = Walk::default();
+        let locked = ref_lock(&refs, 0, &mut walk);
+        match locked {
+            true => self.unlocked.remove(&refs),
+            false => self.unlocked.insert(refs, walk.dirs),
+        };
+        locked
     }
-    let mut seen = 0;
-    ref_lock(&common.join("refs"), 0, &mut seen)
+}
+
+#[cfg(test)]
+pub fn git_locked(folder: &Path) -> bool {
+    GitLooks::default().locked(folder)
 }
 
 pub fn modified_ms(path: &Path) -> Option<i64> {
@@ -196,17 +235,19 @@ pub fn tick(
     node: &ClusterNode,
     rows: &dyn LocalRows,
     known: &mut BTreeMap<String, Known>,
+    looks: &RefCell<GitLooks>,
 ) -> Option<Observed> {
     let status = node.status();
     if !is_home(&status) {
         known.clear();
+        *looks.borrow_mut() = GitLooks::default();
         return None;
     }
     let Ok(Some(rows)) = rows.complete_rows() else {
         return None;
     };
     let probes = Probes {
-        locked: &git_locked,
+        locked: &|folder| looks.borrow_mut().locked(folder),
         written: &modified_ms,
     };
     let observed = observe(
@@ -236,9 +277,10 @@ impl SnapObserver {
             .name("snap-observe".into())
             .spawn(move || {
                 let mut known = BTreeMap::new();
+                let looks = RefCell::default();
                 let mut watch = ReadyWatch::default();
                 while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(every) {
-                    if let Some(seen) = tick(&node, rows.as_ref(), &mut known) {
+                    if let Some(seen) = tick(&node, rows.as_ref(), &mut known, &looks) {
                         if seen
                             .session_state
                             .values()

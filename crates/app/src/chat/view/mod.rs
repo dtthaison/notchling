@@ -449,6 +449,7 @@ impl ChatView {
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.notchling_activated(cx);
+                this.git_ask(crate::chat::git::Why::Opened, cx);
             }
         });
         let parts_escape = cx.observe_keystrokes(|this, event, window, cx| {

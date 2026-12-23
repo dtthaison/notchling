@@ -14,7 +14,7 @@ use crate::chat::git::{self, DiffText, Gate, GitModel, Why};
 use crate::chat::git_gates::opened_wanted;
 use crate::chat::remote_control::Action;
 use crate::chat::worktrees;
-use notchling_engine::sessions::Agent;
+use notchling_engine::sessions::{Agent, AgentGroup};
 
 struct Answer {
     base: Option<String>,
@@ -109,6 +109,11 @@ impl ChatView {
             .and_then(|s| folder_of(&s.agent))
     }
 
+    fn selected_works(&self) -> bool {
+        self.selected_session()
+            .is_some_and(|s| s.agent.group == AgentGroup::Working)
+    }
+
     pub(super) fn git_for_details(&self) -> Option<Arc<GitModel>> {
         self.repo.model_for(self.selected_folder().as_deref())
     }
@@ -135,6 +140,9 @@ impl ChatView {
         self.worktrees_ask(why, cx);
         self.branches_ask(why, cx);
         let visible = self.details_visible() || self.changes_visible();
+        if why != Why::Tick || self.selected_works() {
+            self.repo.gate.wake();
+        }
         if !self
             .repo
             .gate
@@ -220,6 +228,7 @@ impl ChatView {
             && self.repo.status == model
             && self.repo.branch == wanted
             && applied != Some(Applied::Changed);
+        self.repo.gate.answered(unchanged);
         if !unchanged {
             self.repo.folder = Some(folder);
             self.repo.status = model;

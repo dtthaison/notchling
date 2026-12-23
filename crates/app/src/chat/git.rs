@@ -10,6 +10,7 @@ pub const STATUS_OP: &str = "git.status";
 pub const DIFF_OP: &str = "git.diff";
 
 pub const EVERY_MS: i64 = 5_000;
+pub const QUIET_EVERY_MS: i64 = 30_000;
 pub const EVENT_FLOOR_MS: i64 = 1_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +130,7 @@ pub struct Gate {
     last_ms: Option<i64>,
     folder: Option<String>,
     inflight: bool,
+    same_answers: i64,
 }
 
 impl Gate {
@@ -144,7 +146,7 @@ impl Gate {
         let go = match why {
             Why::Opened | Why::Folder => changed || since >= EVENT_FLOOR_MS,
             Why::TurnEnded => since >= EVENT_FLOOR_MS,
-            Why::Tick => changed || since >= EVERY_MS,
+            Why::Tick => changed || since >= self.every_ms(),
         };
         if go {
             self.last_ms = Some(now_ms);
@@ -152,6 +154,21 @@ impl Gate {
             self.inflight = true;
         }
         go
+    }
+
+    fn every_ms(&self) -> i64 {
+        (EVERY_MS * (1 + self.same_answers)).min(QUIET_EVERY_MS)
+    }
+
+    pub fn wake(&mut self) {
+        self.same_answers = 0;
+    }
+
+    pub fn answered(&mut self, same: bool) {
+        self.same_answers = match same {
+            true => (self.same_answers + 1).min(QUIET_EVERY_MS / EVERY_MS),
+            false => 0,
+        };
     }
 
     pub fn done(&mut self) {

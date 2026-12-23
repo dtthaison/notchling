@@ -1,4 +1,4 @@
-use super::{git_locked, main_ids, modified_ms, observe, Known, Probes};
+use super::{git_locked, main_ids, modified_ms, observe, GitLooks, Known, Probes};
 use crate::limits_ops_tests::TempDir;
 use notchling_cluster::snapshot::SessionState;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
@@ -166,6 +166,40 @@ fn a_linked_worktree_reads_its_own_and_the_common_folder() {
     fs::remove_file(admin.join("index.lock")).unwrap();
     fs::write(root.join(".git/refs/heads/x.lock"), "").unwrap();
     assert!(git_locked(&work));
+}
+
+#[test]
+fn refs_that_did_not_change_are_not_walked_again_and_a_new_lock_is_still_seen() {
+    let t = TempDir::new("snap-observe-again");
+    let root = repo(&t);
+    let deep = root.join(".git/refs/remotes/origin/agent");
+    fs::create_dir_all(&deep).unwrap();
+    let mut looks = GitLooks::default();
+    for _ in 0..5 {
+        assert!(!looks.locked(&root));
+        assert!(!looks.locked(&root.join("src/deep")));
+    }
+    assert_eq!(
+        looks.walks, 1,
+        "nothing changed, so nothing is walked again"
+    );
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(20));
+    pause();
+    fs::write(deep.join("topic.lock"), "").unwrap();
+    assert!(looks.locked(&root), "a lock deep in a known folder");
+    assert!(looks.locked(&root), "and as long as it is there");
+    fs::remove_file(deep.join("topic.lock")).unwrap();
+    assert!(!looks.locked(&root));
+    let walked = looks.walks;
+    assert!(!looks.locked(&root));
+    assert_eq!(looks.walks, walked);
+    pause();
+    fs::create_dir_all(root.join(".git/refs/tags/new")).unwrap();
+    fs::write(root.join(".git/refs/tags/new/v1.lock"), "").unwrap();
+    assert!(looks.locked(&root), "a lock in a folder that is new");
+    fs::remove_dir_all(root.join(".git/refs/tags/new")).unwrap();
+    fs::write(root.join(".git/index.lock"), "").unwrap();
+    assert!(looks.locked(&root), "the index is always looked at");
 }
 
 fn listing(dir: &Path) -> Vec<(String, u64, std::time::SystemTime)> {
