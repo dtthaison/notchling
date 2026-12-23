@@ -5,21 +5,18 @@ use std::path::PathBuf;
 pub(crate) const PASSPHRASE: &str = "pass-0123456789abcdefghijklmnopqrstu";
 
 pub(crate) fn make_swift_identity(bridge: &Path) -> Vec<u8> {
-    std::fs::create_dir_all(bridge).unwrap();
     let key = rcgen::KeyPair::generate().unwrap();
+    write_swift_identity(bridge, &key, &key.serialize_der())
+}
+
+fn write_swift_identity(bridge: &Path, key: &rcgen::KeyPair, written: &[u8]) -> Vec<u8> {
+    std::fs::create_dir_all(bridge).unwrap();
     let cert = rcgen::CertificateParams::new(vec!["Agent Console (test)".to_string()])
         .unwrap()
-        .self_signed(&key)
+        .self_signed(key)
         .unwrap();
     let der = cert.der().to_vec();
-    let pfx = p12::PFX::new(
-        &der,
-        &key.serialize_der(),
-        None,
-        PASSPHRASE,
-        "Agent Console",
-    )
-    .unwrap();
+    let pfx = p12::PFX::new(&der, written, None, PASSPHRASE, "Agent Console").unwrap();
     std::fs::write(bridge.join(P12), pfx.to_der()).unwrap();
     std::fs::write(bridge.join(PASS), PASSPHRASE).unwrap();
     std::fs::write(bridge.join(CERT_PEM), cert.pem()).unwrap();
@@ -106,6 +103,26 @@ fn a_wrong_passphrase_is_unreadable() {
         BridgeIdentity::load(&bridge),
         Err(IdentityError::Unreadable(_))
     ));
+}
+
+#[test]
+fn a_key_openssl_wrote_without_its_leading_zero_loads_with_the_same_fingerprint() {
+    let (key_at, lengths) = (36, [2, 28, 30, 35]);
+    let key = std::iter::repeat_with(|| rcgen::KeyPair::generate().unwrap())
+        .find(|key| key.serialize_der()[key_at] == 0)
+        .unwrap();
+    let mut short = key.serialize_der();
+    assert_eq!(short.len(), 138);
+    assert_eq!(short.remove(key_at), 0);
+    for at in lengths {
+        short[at] -= 1;
+    }
+    let dir = TempDir::new("identity-short-key");
+    let bridge = dir.path("bridge");
+    let der = write_swift_identity(&bridge, &key, &short);
+    let identity = BridgeIdentity::load(&bridge).unwrap();
+    assert_eq!(identity.fingerprint, sha256_hex(&der));
+    assert_eq!(served_fingerprint(&identity), identity.fingerprint);
 }
 
 #[cfg(target_os = "macos")]
