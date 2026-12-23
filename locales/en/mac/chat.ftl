@@ -1459,3 +1459,5 @@ chat-acting-off = Sessions are off. Turn Sessions on in Settings > Permissions.
 chat-network-waiting = No connection. Trying again for a while; you can stop it at any time.
 # The message Notchling sends to the model in the user's place after the connection dropped in the middle of its answer.
 chat-network-continue = The connection dropped and cut off your last answer. Continue exactly where you stopped, without repeating what you already wrote.
+# A line in Chat and in the terminal, once per session, when the server of a model never says that an answer is finished. Notchling Agent can't tell a whole answer from one that was cut off.
+chat-no-end-mark = This model's server doesn't say when an answer is finished, so the answer above may be incomplete.
