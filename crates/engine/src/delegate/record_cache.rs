@@ -1,6 +1,7 @@
 use super::record::Delegation;
 use notchling_platform::dir_stamp::{inode, DirStamp};
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
@@ -61,32 +62,45 @@ fn locked(cache: &Mutex<RecordCache>) -> std::sync::MutexGuard<'_, RecordCache> 
 struct Listing {
     files: Vec<(PathBuf, Stamp)>,
     linked: bool,
+    whole: bool,
 }
 
 fn listing(dir: &Path) -> Listing {
-    let mut linked = false;
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Listing {
-            files: Vec::new(),
-            linked,
-        };
+    let mut listed = Listing {
+        files: Vec::new(),
+        linked: false,
+        whole: true,
     };
-    let files = entries
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().ends_with(SUFFIX))
-        .filter_map(|e| {
-            linked |= e.file_type().is_ok_and(|t| t.is_symlink());
-            let path = e.path();
-            let meta = std::fs::metadata(&path).ok()?;
-            let stamp = Stamp {
-                size: meta.len(),
-                modified: meta.modified().ok(),
-                inode: inode(&meta),
-            };
-            Some((path, stamp))
-        })
-        .collect();
-    Listing { files, linked }
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            listed.whole = error.kind() == ErrorKind::NotFound;
+            return listed;
+        }
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            listed.whole = false;
+            continue;
+        };
+        if !entry.file_name().to_string_lossy().ends_with(SUFFIX) {
+            continue;
+        }
+        listed.linked |= entry.file_type().is_ok_and(|t| t.is_symlink());
+        let path = entry.path();
+        match std::fs::metadata(&path) {
+            Ok(meta) => {
+                let stamp = Stamp {
+                    size: meta.len(),
+                    modified: meta.modified().ok(),
+                    inode: inode(&meta),
+                };
+                listed.files.push((path, stamp));
+            }
+            Err(error) => listed.whole &= error.kind() == ErrorKind::NotFound,
+        }
+    }
+    listed
 }
 
 fn parse(path: &Path) -> Option<Option<Delegation>> {
@@ -116,8 +130,14 @@ fn read_cached_at(cache: &Mutex<RecordCache>, dir: &Path, now: SystemTime) -> Ar
         return held;
     }
     let listed = listing(dir);
+    let whole = listed.whole;
+    if !whole {
+        if let Some(list) = locked(cache).lists.get(dir) {
+            return list.records.clone();
+        }
+    }
     let found = listed.files;
-    let settled = folder.filter(|folder| !listed.linked && folder.settled(now));
+    let settled = folder.filter(|folder| whole && !listed.linked && folder.settled(now));
     let stamps: HashMap<&PathBuf, Stamp> = found.iter().map(|(p, s)| (p, *s)).collect();
     let mut local: HashMap<PathBuf, Option<Delegation>> = HashMap::new();
     let mut unreadable: HashSet<PathBuf> = HashSet::new();
@@ -173,9 +193,9 @@ fn read_cached_at(cache: &Mutex<RecordCache>, dir: &Path, now: SystemTime) -> Ar
         let before = state.files.len();
         state
             .files
-            .retain(|path, _| path.parent() != Some(dir) || stamps.contains_key(path));
+            .retain(|path, _| !whole || path.parent() != Some(dir) || stamps.contains_key(path));
         let removed = state.files.len() != before;
-        if complete && unreadable.is_empty() && !changed && !removed {
+        if whole && complete && unreadable.is_empty() && !changed && !removed {
             if let Some(list) = state.lists.get_mut(dir) {
                 list.folder = settled;
                 return list.records.clone();
@@ -186,7 +206,7 @@ fn read_cached_at(cache: &Mutex<RecordCache>, dir: &Path, now: SystemTime) -> Ar
             .filter_map(|(path, _)| state.files.get(path).and_then(|e| e.record.clone()))
             .collect();
         let records = Arc::new(sorted(records));
-        if complete && unreadable.is_empty() {
+        if whole && complete && unreadable.is_empty() {
             if state.lists.len() >= FOLDER_LIMIT {
                 state.lists.clear();
                 state.parsed.clear();

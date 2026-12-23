@@ -638,8 +638,7 @@ fn file_body(
         }
         Body::Image { bytes, .. } => match &file.image {
             Some(image) => {
-                let (w, h) = crate::chat::image_size::size(&bytes[..bytes.len().min(64 * 1024)])
-                    .unwrap_or((4, 3));
+                let (w, h) = crate::chat::image_fit::dimensions(bytes).unwrap_or((4, 3));
                 let room = (width - 2.0 * FILE_PAD).max(40.0);
                 let shown_w = room.min(w.max(1) as f32);
                 let shown_h = shown_w * h as f32 / w.max(1) as f32;

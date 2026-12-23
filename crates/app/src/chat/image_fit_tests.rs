@@ -1,15 +1,97 @@
 use std::io::Cursor;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
-use super::image_fit::{decode, raster, FileStamp, Fit, Room};
+use super::image_fit::{decode, dimensions, raster, read, FileStamp, Fit, Looks, Room, MAX_FILE};
 
-fn png(picture: RgbaImage) -> Vec<u8> {
+fn encoded(picture: RgbaImage, format: ImageFormat) -> Vec<u8> {
     let mut bytes = Cursor::new(Vec::new());
     DynamicImage::ImageRgba8(picture)
-        .write_to(&mut bytes, ImageFormat::Png)
-        .expect("a png");
+        .write_to(&mut bytes, format)
+        .expect("a picture");
     bytes.into_inner()
+}
+
+fn png(picture: RgbaImage) -> Vec<u8> {
+    encoded(picture, ImageFormat::Png)
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("nl-image-{name}-{}", std::process::id()));
+    std::fs::remove_dir_all(&folder).ok();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    folder
+}
+
+#[test]
+fn a_file_is_looked_at_once_a_second_and_its_shape_follows_it() {
+    let folder = scratch("looks");
+    let path = folder.join("shot.png");
+    std::fs::write(&path, png(RgbaImage::new(2, 1))).expect("written");
+    let mut looks = Looks::default();
+    let start = Instant::now();
+    assert_eq!(looks.shape(&path, start), Some((2, 1)));
+    let first = looks.stamp(&path, start);
+    std::fs::write(&path, png(RgbaImage::new(1, 9))).expect("written");
+    let soon = start + Duration::from_millis(900);
+    assert_eq!(looks.stamp(&path, soon), first);
+    assert_eq!(looks.shape(&path, soon), Some((2, 1)));
+    let later = start + Duration::from_secs(1);
+    assert_ne!(looks.stamp(&path, later), first);
+    assert_eq!(looks.shape(&path, later), Some((1, 9)));
+    std::fs::remove_dir_all(&folder).ok();
+}
+
+#[test]
+fn a_file_past_the_size_cap_is_not_read() {
+    let folder = scratch("big");
+    let path = folder.join("big.png");
+    let file = std::fs::File::create(&path).expect("a file");
+    file.set_len(MAX_FILE).expect("sized");
+    assert_eq!(read(&path).map(|b| b.len() as u64), Ok(MAX_FILE));
+    file.set_len(MAX_FILE + 1).expect("sized");
+    assert!(read(&path).is_err());
+    assert!(read(&folder).is_err(), "a folder is no picture");
+    std::fs::remove_dir_all(&folder).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_named_like_a_picture_cannot_hold_a_thread() {
+    use std::os::unix::ffi::OsStrExt;
+    let folder = scratch("pipe");
+    let path = folder.join("pipe.png");
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes()).expect("a name");
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    let (sent, got) = std::sync::mpsc::channel();
+    let pipe = path.clone();
+    std::thread::spawn(move || sent.send(read(&pipe).is_err()));
+    assert_eq!(got.recv_timeout(Duration::from_secs(5)), Ok(true));
+    std::fs::remove_dir_all(&folder).ok();
+}
+
+#[test]
+fn a_header_past_the_limits_is_not_decoded() {
+    let bytes = png(RgbaImage::new(40_001, 1));
+    let room = Room::new(16.0, 16.0, 1.0, Fit::Cover);
+    assert!(decode(&bytes, ImageFormat::Png, room).is_err());
+    let bytes = png(RgbaImage::new(40_000, 1));
+    assert!(decode(&bytes, ImageFormat::Png, room).is_ok());
+}
+
+#[test]
+fn bmp_tiff_and_svg_say_their_real_size() {
+    for format in [ImageFormat::Bmp, ImageFormat::Tiff] {
+        let bytes = encoded(RgbaImage::new(31, 17), format);
+        assert_eq!(dimensions(&bytes), Some((31, 17)), "{format:?}");
+    }
+    assert_eq!(
+        dimensions(br#"<svg width="64" height="20"/>"#),
+        Some((64, 20))
+    );
+    assert_eq!(dimensions(b"hello"), None);
 }
 
 #[test]

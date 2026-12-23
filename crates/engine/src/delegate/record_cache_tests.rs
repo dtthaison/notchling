@@ -143,6 +143,39 @@ fn a_second_write_at_the_same_moment_is_seen() {
     assert_eq!(read_cached_at(&cache, &dir, moment).len(), 2);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_listed_keeps_the_last_list() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("cache-unlisted");
+    write(&dir, &job(1)).unwrap();
+    write(&dir, &job(2)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached_at(&cache, &dir, SystemTime::now()).len(), 2);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let denied = std::fs::read_dir(&dir).is_err();
+    let unlisted = read_cached_at(&cache, &dir, later());
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(unlisted.len(), 2, "denied: {denied}");
+    write(&dir, &job(3)).unwrap();
+    assert_eq!(read_cached(&cache, &dir).len(), 3);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_record_that_cannot_be_statted_keeps_the_last_list_and_is_looked_at_again() {
+    let dir = scratch("cache-unstatted");
+    write(&dir, &job(1)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached(&cache, &dir).len(), 1);
+    let path = dir.join(job(1).file_name());
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(&path, &path).unwrap();
+    assert_eq!(read_cached_at(&cache, &dir, later()).len(), 1);
+    std::fs::remove_file(&path).unwrap();
+    assert!(read_cached(&cache, &dir).is_empty());
+}
+
 #[test]
 fn a_missing_folder_is_empty() {
     let dir = scratch("cache-missing").join("none");

@@ -45,8 +45,8 @@ fn later() -> SystemTime {
 fn only_the_running_files_are_looked_at_again() {
     let dir = Scratch::new("running");
     dir.write("a.jsonl", 0);
-    dir.write("b.jsonl", 600);
-    dir.write("c.jsonl", 600);
+    dir.write("b.jsonl", 900);
+    dir.write("c.jsonl", 900);
     dir.write("c.meta.json", 0);
     let mut folder = Folder::default();
     let start = now();
@@ -61,7 +61,7 @@ fn only_the_running_files_are_looked_at_again() {
 #[test]
 fn a_quiet_file_that_is_written_again_is_seen_within_the_relook() {
     let dir = Scratch::new("resumed");
-    dir.write("a.jsonl", 600);
+    dir.write("a.jsonl", 900);
     let mut folder = Folder::default();
     let start = now();
     assert_eq!(folder.active(&dir.0, start, later()), 0);
@@ -72,7 +72,7 @@ fn a_quiet_file_that_is_written_again_is_seen_within_the_relook() {
 #[test]
 fn a_new_a_replaced_and_a_removed_file_are_seen_at_once() {
     let dir = Scratch::new("moves");
-    dir.write("a.jsonl", 600);
+    dir.write("a.jsonl", 900);
     let mut folder = Folder::default();
     let start = now();
     assert_eq!(folder.active(&dir.0, start, later()), 0);
@@ -107,6 +107,36 @@ fn a_second_file_at_the_same_moment_is_seen() {
         .set_modified(moment)
         .expect("set back");
     assert_eq!(folder.active(&dir.0, now(), moment), 2);
+}
+
+#[test]
+fn a_subagent_that_writes_again_after_a_two_minute_build_counts_at_the_next_poll() {
+    let dir = Scratch::new("build");
+    dir.write("a.jsonl", 120);
+    let mut folder = Folder::default();
+    let start = now();
+    assert_eq!(folder.active(&dir.0, start, later()), 0);
+    dir.write("a.jsonl", 0);
+    assert_eq!(folder.active(&dir.0, start + 2.0, later()), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_keeps_what_it_had() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Scratch::new("denied");
+    dir.write("a.jsonl", 0);
+    let mut folder = Folder::default();
+    let start = now();
+    let unsettled = SystemTime::now();
+    assert_eq!(folder.active(&dir.0, start, unsettled), 1);
+    let mode = |mode| std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(mode));
+    mode(0o000).expect("closed");
+    let while_closed = folder.active(&dir.0, start + 1.0, later());
+    mode(0o700).expect("opened");
+    assert_eq!(while_closed, 1);
+    dir.write("b.jsonl", 0);
+    assert_eq!(folder.active(&dir.0, start + 2.0, later()), 2);
 }
 
 #[test]

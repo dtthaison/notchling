@@ -6,6 +6,7 @@ use notchling_engine::outbox::{
     QUEUE_LINE_MS, VERIFY_LOOK_MS, VERIFY_WATCH_MS,
 };
 use notchling_engine::sessions::{Agent, Roots};
+use notchling_engine::transcript::locate::successor_pending;
 use notchling_engine::transcript::message::Message;
 use notchling_engine::transcript::queue_state::{queue_lists, QueueState};
 use notchling_engine::transcript::sent::Seen;
@@ -252,7 +253,8 @@ impl TranscriptVerifier {
                 watch.seen =
                     count_anchored(self.files.as_ref(), &agent, &path, row, message, before);
                 watch.listed = queue_lists(&path, message).unwrap_or(false);
-                watch.read = read;
+                let pending = is_clear(message) && successor_pending(&path, &agent.name);
+                watch.read = read.filter(|_| !pending);
             }
         }
         let still = watch.listed && !stopped && !changed && vanished_at.is_none();

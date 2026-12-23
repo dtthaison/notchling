@@ -1,8 +1,23 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use image::imageops::FilterType;
-use image::{ImageFormat, RgbaImage};
+use image::{ImageFormat, ImageReader, Limits, RgbaImage};
+
+pub const MAX_FILE: u64 = 32 * 1024 * 1024;
+
+const MAX_SIDE: u32 = 40_000;
+
+const MAX_ALLOC: u64 = 384 * 1024 * 1024;
+
+const HEAD: usize = 64 * 1024;
+
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+
+const KNOWN: usize = 1024;
 
 const SMALLEST_SIDE: f32 = 8.0;
 
@@ -77,14 +92,97 @@ impl FileStamp {
     }
 }
 
+struct Look {
+    at: Instant,
+    stamp: FileStamp,
+    shape: Option<Option<(u32, u32)>>,
+}
+
+#[derive(Default)]
+pub struct Looks(HashMap<PathBuf, Look>);
+
+impl Looks {
+    fn look(&mut self, path: &Path, now: Instant) -> &mut Look {
+        if self.0.len() >= KNOWN && !self.0.contains_key(path) {
+            self.0.clear();
+        }
+        let look = self.0.entry(path.to_path_buf()).or_insert_with(|| Look {
+            at: now,
+            stamp: FileStamp::of(path),
+            shape: None,
+        });
+        if now.saturating_duration_since(look.at) >= LOOK_AGAIN {
+            let stamp = FileStamp::of(path);
+            if stamp != look.stamp {
+                look.stamp = stamp;
+                look.shape = None;
+            }
+            look.at = now;
+        }
+        look
+    }
+
+    pub fn stamp(&mut self, path: &Path, now: Instant) -> FileStamp {
+        self.look(path, now).stamp.clone()
+    }
+
+    pub fn shape(&mut self, path: &Path, now: Instant) -> Option<(u32, u32)> {
+        *self.look(path, now).shape.get_or_insert_with(|| {
+            let mut head = Vec::with_capacity(HEAD);
+            crate::chat::file_panel::open_regular(path)?
+                .take(HEAD as u64)
+                .read_to_end(&mut head)
+                .ok()?;
+            crate::chat::image_size::size(&head)
+        })
+    }
+}
+
+thread_local! {
+    static LOOKS: RefCell<Looks> = RefCell::default();
+}
+
+pub fn stamp_of(path: &Path) -> FileStamp {
+    LOOKS.with(|looks| looks.borrow_mut().stamp(path, Instant::now()))
+}
+
+pub fn shape_of(path: &Path) -> Option<(u32, u32)> {
+    LOOKS.with(|looks| looks.borrow_mut().shape(path, Instant::now()))
+}
+
+pub fn read(path: &Path) -> Result<Vec<u8>, String> {
+    let file = crate::chat::file_panel::open_regular(path).ok_or("not a readable file")?;
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_FILE {
+        return Err("the file is too big".to_owned());
+    }
+    Ok(bytes)
+}
+
 pub fn raster(bytes: &[u8]) -> Option<ImageFormat> {
     image::guess_format(bytes).ok()
 }
 
+pub fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    let Some(format) = raster(bytes) else {
+        return crate::chat::image_size::svg(&bytes[..bytes.len().min(HEAD)]);
+    };
+    ImageReader::with_format(Cursor::new(bytes), format)
+        .into_dimensions()
+        .ok()
+}
+
 pub fn decode(bytes: &[u8], format: ImageFormat, room: Room) -> Result<RgbaImage, String> {
-    let full = image::load_from_memory_with_format(bytes, format)
-        .map_err(|e| e.to_string())?
-        .into_rgba8();
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_ALLOC);
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(limits);
+    let full = reader.decode().map_err(|e| e.to_string())?.into_rgba8();
     let mut shown = shrink(full, room);
     for pixel in shown.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);

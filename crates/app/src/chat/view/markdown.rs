@@ -176,25 +176,10 @@ fn linked_text(
 }
 
 pub(super) fn image_shape(path: &str) -> Option<(u32, u32)> {
-    if let Some(known) = SHAPES.with(|s| s.borrow().get(path).copied()) {
-        return known;
-    }
-    let shape = (|| {
-        use std::io::Read;
-        let mut head = Vec::with_capacity(64 * 1024);
-        crate::chat::file_panel::open_regular(std::path::Path::new(path))?
-            .take(64 * 1024)
-            .read_to_end(&mut head)
-            .ok()?;
-        crate::chat::image_size::size(&head)
-    })();
-    SHAPES.with(|s| s.borrow_mut().insert(path.to_owned(), shape));
-    shape
+    crate::chat::image_fit::shape_of(std::path::Path::new(path))
 }
 
 thread_local! {
-    static SHAPES: std::cell::RefCell<std::collections::HashMap<String, Option<(u32, u32)>>> =
-        Default::default();
     static PRESS: std::cell::RefCell<LinkPress> = std::cell::RefCell::new(LinkPress::default());
 }
 

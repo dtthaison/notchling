@@ -2,15 +2,18 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{
-    img, App, AppContext, Context, Entity, EntityId, ImageCacheError, ImageSource, Img, ObjectFit,
-    RenderImage, StyledImage, Task, Window, WindowId,
+    img, App, AppContext, Asset, Context, Entity, EntityId, ImageCacheError, ImageSource, Img,
+    ImgResourceLoader, ObjectFit, RenderImage, Resource, StyledImage, Task, Window,
 };
 use image::Frame;
 
 use crate::chat::image_budget::{Budget, BYTES, COUNT};
 use crate::chat::image_fit::{self, FileStamp, Fit, Room};
+
+const REDRAWN: Duration = Duration::from_secs(1);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Origin {
@@ -26,6 +29,13 @@ impl Origin {
                 x == y && (x.is_some() || a == b)
             }
             _ => false,
+        }
+    }
+
+    fn path(&self) -> Option<&Path> {
+        match self {
+            Origin::File(stamp) => Some(&stamp.path),
+            Origin::Memory { of, .. } => of.as_deref(),
         }
     }
 }
@@ -51,7 +61,8 @@ enum Item {
 pub struct BoundedImages {
     items: HashMap<Key, Item>,
     budget: Budget<Key>,
-    frame_asked: Option<WindowId>,
+    replaced: HashSet<Key>,
+    sweeping: Option<Task<()>>,
 }
 
 thread_local! {
@@ -62,13 +73,14 @@ pub fn install(cx: &mut App) {
     let cache = cx.new(|_| BoundedImages {
         items: HashMap::new(),
         budget: Budget::new(BYTES, COUNT),
-        frame_asked: None,
+        replaced: HashSet::new(),
+        sweeping: None,
     });
     SHARED.with(|shared| *shared.borrow_mut() = Some(cache));
 }
 
 pub fn file(path: &Path, width: f32, height: f32, fit: Fit) -> Img {
-    let origin = Origin::File(FileStamp::of(path));
+    let origin = Origin::File(image_fit::stamp_of(path));
     shown(origin, Data::File(path.to_path_buf()), (width, height), fit)
 }
 
@@ -113,11 +125,20 @@ fn bytes_of(image: &RenderImage) -> u64 {
         .sum()
 }
 
-fn produce(data: Data, room: Room, vector: impl FnOnce(Vec<u8>) -> Shown) -> Shown {
+fn failed(error: String) -> ImageCacheError {
+    ImageCacheError::Asset(error.into())
+}
+
+async fn produce(
+    data: Data,
+    room: Room,
+    vector: Option<impl std::future::Future<Output = Shown>>,
+    unnamed: impl FnOnce(Vec<u8>) -> Shown,
+) -> Shown {
     let read;
     let bytes: &[u8] = match &data {
         Data::File(path) => {
-            read = std::fs::read(path)?;
+            read = image_fit::read(path).map_err(failed)?;
             &read
         }
         Data::Memory(image) => &image.bytes,
@@ -126,12 +147,11 @@ fn produce(data: Data, room: Room, vector: impl FnOnce(Vec<u8>) -> Shown) -> Sho
         Some(format) => image_fit::decode(bytes, format, room)
             .map(|pixels| Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
             .map_err(failed),
-        None => vector(bytes.to_vec()),
+        None => match vector {
+            Some(vector) => vector.await,
+            None => unnamed(bytes.to_vec()),
+        },
     }
-}
-
-fn failed(error: String) -> ImageCacheError {
-    ImageCacheError::Asset(error.into())
 }
 
 impl BoundedImages {
@@ -142,7 +162,6 @@ impl BoundedImages {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Shown> {
-        self.mark_frame(window, cx);
         self.budget.touch(&key);
         let view = window.current_view();
         match self.items.get_mut(&key) {
@@ -158,27 +177,14 @@ impl BoundedImages {
         self.stand_in(&key.0)
     }
 
-    fn mark_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let id = window.window_handle().window_id();
-        if self.frame_asked == Some(id) {
-            return;
-        }
-        self.frame_asked = Some(id);
-        let cache = cx.weak_entity();
-        window.on_next_frame(move |_, cx| {
-            cache
-                .update(cx, |cache, _| {
-                    cache.budget.frame();
-                    cache.frame_asked = None;
-                })
-                .ok();
-        });
-    }
-
     fn start(key: Key, data: Data, view: EntityId, cx: &mut Context<Self>) -> Item {
         let room = key.1;
+        let vector = key.0.path().map(|path| {
+            let resource = Resource::Path(path.into());
+            ImgResourceLoader::load(resource, cx)
+        });
         let svg = cx.svg_renderer();
-        let vector = move |bytes| {
+        let unnamed = move |bytes| {
             gpui::Image::from_bytes(gpui::ImageFormat::Svg, bytes)
                 .to_image_data(svg)
                 .map_err(|e| failed(e.to_string()))
@@ -186,7 +192,7 @@ impl BoundedImages {
         let task = cx.spawn(async move |this, cx| {
             let decoded = cx
                 .background_executor()
-                .spawn(async move { produce(data, room, vector) })
+                .spawn(produce(data, room, vector, unnamed))
                 .await;
             this.update(cx, |cache, cx| cache.finished(key, decoded, cx))
                 .ok();
@@ -218,29 +224,38 @@ impl BoundedImages {
         };
         let bytes = decoded.as_ref().map_or(0, |image| bytes_of(image));
         self.items.insert(key.clone(), Item::Done(decoded));
-        let older: Vec<Key> = self
-            .items
-            .keys()
-            .filter(|(origin, _)| origin.same_thing(&key.0) && *origin != key.0)
-            .filter(|old| !self.budget.recent(old))
-            .cloned()
-            .collect();
-        for old in &older {
-            self.budget.forget(old);
-        }
-        let mut dropped = false;
-        for gone in older.into_iter().chain(self.budget.used(&key, Some(bytes))) {
-            if let Some(Item::Done(Ok(image))) = self.items.remove(&gone) {
-                cx.drop_image(image, None);
-                dropped = true;
-            }
-        }
+        self.budget.finished(&key, bytes);
+        self.replaced.remove(&key);
+        let older = self.items.iter().filter(|((origin, _), item)| {
+            matches!(item, Item::Done(_)) && origin.same_thing(&key.0) && *origin != key.0
+        });
+        self.replaced.extend(older.map(|(old, _)| old.clone()));
         let app: &mut App = cx;
         for view in waiting {
             app.notify(view);
         }
-        if dropped {
-            app.refresh_windows();
+        if self.sweeping.is_none() && (self.budget.over() || !self.replaced.is_empty()) {
+            self.sweep_after_a_full_redraw(cx);
+        }
+    }
+
+    fn sweep_after_a_full_redraw(&mut self, cx: &mut Context<Self>) {
+        let mark = self.budget.mark();
+        cx.refresh_windows();
+        self.sweeping = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REDRAWN).await;
+            this.update(cx, |cache, cx| cache.sweep(mark, cx)).ok();
+        }));
+    }
+
+    fn sweep(&mut self, mark: u64, cx: &mut Context<Self>) {
+        self.sweeping = None;
+        let replaced: Vec<Key> = self.replaced.iter().cloned().collect();
+        for gone in self.budget.sweep(mark, &replaced) {
+            self.replaced.remove(&gone);
+            if let Some(Item::Done(Ok(image))) = self.items.remove(&gone) {
+                cx.drop_image(image, None);
+            }
         }
     }
 }
