@@ -33,7 +33,7 @@ pub(super) fn run(options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcom
         let done: ClaudeDone = Arc::new(move |_, _| ran.store(true, Ordering::SeqCst));
         done
     });
-    let once = |options: &Options| claude_run::run(options, &quiet);
+    let once = |options: &Options, _: &mut dyn Write| claude_run::run(options, &quiet);
     let outcome = network_again::go_on(options, deps, lost, &once, err);
     if let (true, Some(done), Some(target)) = (
         ran.load(Ordering::SeqCst),

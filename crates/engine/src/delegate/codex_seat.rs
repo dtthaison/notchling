@@ -143,7 +143,9 @@ pub(super) fn run(
     let mut out = if next.timeout.is_zero() || deps.stop.load(Ordering::SeqCst) {
         failure()
     } else {
-        let once = |options: &Options| codex_run::run_in(options, deps, Some(seat));
+        let once = |options: &Options, _: &mut dyn std::io::Write| {
+            codex_run::run_in(options, deps, Some(seat))
+        };
         network_again::go_on(&next, deps, lost, &once, err)
     };
     let session = out.session.clone().or_else(|| next.session.clone());

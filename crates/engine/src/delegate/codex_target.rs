@@ -59,7 +59,7 @@ impl ToolTarget for CodexCli {
     }
 
     fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {
-        let once = |options: &Options| codex_run::run(options, deps);
+        let once = |options: &Options, _: &mut dyn Write| codex_run::run(options, deps);
         network_again::go_on(options, deps, lost, &once, err)
     }
 }

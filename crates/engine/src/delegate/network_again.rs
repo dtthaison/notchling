@@ -1,3 +1,4 @@
+use super::agy_evidence::EditEvidence;
 use super::deps::Deps;
 use super::options::Options;
 use super::outcome::Outcome;
@@ -55,15 +56,23 @@ fn joined(before: Vec<String>, after: Vec<String>) -> Vec<String> {
     all
 }
 
+fn edits(before: Option<EditEvidence>, after: Option<EditEvidence>) -> Option<EditEvidence> {
+    match (before, after) {
+        (Some(EditEvidence::NoEdits), after) => after,
+        (_, Some(EditEvidence::NoEdits)) => Some(EditEvidence::Unknown),
+        (_, after) => after,
+    }
+}
+
 pub(super) fn go_on(
     options: &Options,
     deps: &Deps,
     lost: fn(&Outcome) -> bool,
-    once: &dyn Fn(&Options) -> Outcome,
+    once: &dyn Fn(&Options, &mut dyn Write) -> Outcome,
     err: &mut dyn Write,
 ) -> Outcome {
     let started = Instant::now();
-    let mut outcome = once(options);
+    let mut outcome = once(options, err);
     for length in deps.network_waits {
         let left = options.timeout.saturating_sub(started.elapsed());
         if !deps.continue_after_network || !lost(&outcome) || left < *length + LEFT_AT_LEAST {
@@ -81,9 +90,11 @@ pub(super) fn go_on(
         next.prompt = crate::words::delegate::continue_network().to_owned();
         next.timeout = options.timeout.saturating_sub(started.elapsed());
         let before = outcome;
-        outcome = once(&next);
+        outcome = once(&next, err);
         outcome.media = joined(before.media, outcome.media);
         outcome.warnings = joined(before.warnings, outcome.warnings);
+        outcome.declined = joined(before.declined, outcome.declined);
+        outcome.agy_edit_evidence = edits(before.agy_edit_evidence, outcome.agy_edit_evidence);
         outcome.tokens = sum(before.tokens, outcome.tokens);
         outcome.cost_usd = whole_cost(before.cost_usd, outcome.cost_usd);
         outcome.session = outcome.session.or(before.session);

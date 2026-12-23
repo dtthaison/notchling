@@ -89,7 +89,7 @@ fn files_and_warnings_of_the_cut_off_part_are_kept_once() {
     let rig = rig(AcpFake::new());
     let options = rig.options(Tool::Codex, "x");
     let runs = std::cell::Cell::new(0);
-    let once = |_: &Options| {
+    let once = |_: &Options, _: &mut dyn Write| {
         runs.set(runs.get() + 1);
         let mut out = Outcome::new(Tool::Codex);
         out.session = Some("s-1".into());
@@ -104,4 +104,14 @@ fn files_and_warnings_of_the_cut_off_part_are_kept_once() {
     let outcome = go_on(&long, &rig.deps, lost, &once, &mut Vec::new());
     assert_eq!(outcome.media, ["both.png", "1.png", "2.png"]);
     assert_eq!(outcome.warnings, ["careful"]);
+}
+
+#[test]
+fn a_part_that_edited_files_counts_for_the_whole_job() {
+    use EditEvidence::{Edited, NoEdits, Unknown};
+    assert_eq!(edits(None, Some(NoEdits)), Some(Unknown));
+    assert_eq!(edits(Some(Edited), Some(NoEdits)), Some(Unknown));
+    assert_eq!(edits(Some(NoEdits), Some(NoEdits)), Some(NoEdits));
+    assert_eq!(edits(Some(NoEdits), Some(Edited)), Some(Edited));
+    assert_eq!(edits(Some(Edited), None), None);
 }
