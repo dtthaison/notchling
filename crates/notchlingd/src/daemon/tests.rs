@@ -378,7 +378,7 @@ fn the_other_tools_list_comes_as_an_event_and_a_later_client_lists_it() {
     });
     assert!(daemon.answers_within(Duration::from_secs(10)));
     let mut client = daemon.client();
-    client.subscribe(&["sessions"]).unwrap();
+    client.subscribe(&["sessions.others"]).unwrap();
     let meta = json!({"type": "session_meta", "payload": {"id": ID, "cwd": "/work/app"}});
     let rollout = daemon
         .layout

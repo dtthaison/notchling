@@ -125,7 +125,11 @@ impl<T: Default> Slot<T> {
                 self.failed = None;
             }
             None => {
-                let since = self.failed.map_or(now, |f| f.since.min(now));
+                let in_a_row = |f: &Failed| now - f.tried <= 2 * SAFETY_MS;
+                let since = self
+                    .failed
+                    .filter(in_a_row)
+                    .map_or(now, |f| f.since.min(now));
                 self.failed = Some(Failed {
                     since,
                     tried: now,
@@ -248,11 +252,14 @@ impl Kept {
     }
 
     pub fn refresh(&self, now: i64, rule: Rule, only: Option<&str>) {
-        self.refresh_jobs(now, rule);
+        let mut read = self.refresh_jobs(now, rule);
         for (index, (source, _)) in self.sources.iter().enumerate() {
             if only.is_none_or(|tool| tool == source.tool) {
-                self.refresh_tool(index, now, rule);
+                read |= self.refresh_tool(index, now, rule);
             }
+        }
+        if read {
+            self.note(&mut lock(&self.state));
         }
     }
 
@@ -267,17 +274,17 @@ impl Kept {
         })
     }
 
-    fn refresh_jobs(&self, now: i64, rule: Rule) {
+    fn refresh_jobs(&self, now: i64, rule: Rule) -> bool {
         let before = {
             let state = lock(&self.state);
             if !self.jobs_due(&state, now, rule) {
-                return;
+                return false;
             }
             state.jobs.reads
         };
         let _one = lock(&self.jobs_door.reading);
         if lock(&self.state).jobs.reads != before {
-            return;
+            return false;
         }
         let seen = self.jobs_door.changes();
         let hidden = (self.jobs.read)();
@@ -286,10 +293,10 @@ impl Kept {
             state.hidden = Arc::new(hidden);
         }
         state.jobs.store(Some(()), now, seen);
-        self.note(&mut state);
+        true
     }
 
-    fn refresh_tool(&self, index: usize, now: i64, rule: Rule) {
+    fn refresh_tool(&self, index: usize, now: i64, rule: Rule) -> bool {
         let (source, door) = &self.sources[index];
         let before = {
             let state = lock(&self.state);
@@ -309,7 +316,7 @@ impl Kept {
                 moved: !Arc::ptr_eq(&tool.hidden, &state.hidden),
             });
             if !due {
-                return;
+                return false;
             }
             tool.rows.reads
         };
@@ -317,7 +324,7 @@ impl Kept {
         let hidden = {
             let state = lock(&self.state);
             if state.tools[index].rows.reads != before {
-                return;
+                return false;
             }
             state.hidden.clone()
         };
@@ -330,7 +337,7 @@ impl Kept {
             tool.hidden = hidden;
         }
         tool.rows.store(rows, now, seen);
-        self.note(&mut state);
+        true
     }
 
     fn composed(&self, state: &State, only: Option<&str>) -> Vec<Agent> {

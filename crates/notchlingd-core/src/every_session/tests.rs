@@ -273,6 +273,19 @@ fn a_failed_read_keeps_the_last_rows_and_gives_them_up_at_the_safety_check() {
 }
 
 #[test]
+fn two_failures_far_apart_are_not_half_a_minute_of_failures() {
+    let rig = Rig::watched();
+    rig.every.agents(AT);
+    rig.first.fail();
+    let failed = AT + SAFETY_MS;
+    assert_eq!(rig.ids(failed), ["agy:a", "agy:b"]);
+    let later = failed + 600_000;
+    assert_eq!(rig.ids(later), ["agy:a", "agy:b"], "one more failure");
+    assert_eq!(rig.first.reads(), 3);
+    assert_eq!(rig.ids(later + SAFETY_MS), ["agy:b"]);
+}
+
+#[test]
 fn a_tool_that_stays_unreadable_is_tried_every_half_minute_until_something_changes() {
     let rig = Rig::watched();
     rig.first.fail();

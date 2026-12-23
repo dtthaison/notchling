@@ -39,7 +39,7 @@ impl Room for Events {
     }
 
     fn followed(&self, topic: &str) -> bool {
-        topic == topics::SESSIONS && self.1.load(Ordering::SeqCst)
+        topic == topics::SESSIONS_OTHERS && self.1.load(Ordering::SeqCst)
     }
 }
 
@@ -122,7 +122,7 @@ impl Running {
 
     fn next(&self) -> Vec<String> {
         let sent = self.events.recv_timeout(WAIT).expect("an event");
-        assert_eq!(sent.topic, topics::SESSIONS);
+        assert_eq!(sent.topic, topics::SESSIONS_OTHERS);
         assert_eq!(sent.event, topics::SESSIONS_OTHERS);
         sent.data["rows"]
             .as_array()
@@ -154,6 +154,24 @@ fn an_event_is_sent_once_for_each_change() {
     kept.quiet();
     let now = kept.now.load(Ordering::SeqCst);
     assert_eq!(kept.rig.ids(now), ["agy:a", "agy:c", "agy:b"]);
+}
+
+#[test]
+fn a_session_that_moves_to_another_store_is_never_missing() {
+    let kept = Running::start(Rig::new(), FakeWatch::default());
+    kept.next();
+    kept.rig.first.give(Vec::new());
+    kept.rig.second.give(vec![done("agy:b"), done("agy:a")]);
+    kept.pass(SAFETY_MS);
+    until("both stores", || kept.rig.reads() == (2, 2));
+    kept.quiet();
+    kept.rig.first.give(vec![done("agy:a")]);
+    let mut moved = done("agy:a");
+    moved.name = "Renamed".to_owned();
+    kept.rig.second.give(vec![done("agy:b"), moved]);
+    kept.pass(SAFETY_MS);
+    until("both stores again", || kept.rig.reads() == (3, 3));
+    kept.quiet();
 }
 
 #[test]

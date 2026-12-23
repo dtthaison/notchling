@@ -155,6 +155,9 @@ impl Ops {
         if self.codex.is_some() || self.agy.is_some() {
             list.push(topics::TOOLS);
         }
+        if self.every.is_some() {
+            list.push(topics::SESSIONS_OTHERS);
+        }
         for topic in self.groups.iter().flat_map(|g| g.topics().iter().copied()) {
             if !list.contains(&topic) {
                 list.push(topic);
@@ -190,7 +193,7 @@ impl Ops {
 
     pub fn with_every(mut self, every: Arc<EverySession>) -> Ops {
         self.every = Some(every);
-        self
+        self.with_topics()
     }
 
     pub fn with_shells(mut self, shells: Arc<ShellJobs>) -> Ops {
