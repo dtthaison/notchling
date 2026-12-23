@@ -6,6 +6,8 @@ pub mod delegate_agy_ops;
 pub mod delegate_checks;
 #[path = "claude_cli.rs"]
 pub mod delegate_claude_cli;
+#[path = "claude_late.rs"]
+pub(crate) mod delegate_claude_late;
 #[path = "claude_ops.rs"]
 pub mod delegate_claude_ops;
 #[path = "claude_pids.rs"]

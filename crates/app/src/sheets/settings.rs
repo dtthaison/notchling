@@ -505,6 +505,11 @@ pub fn sections(read: &dyn Fn(&str) -> Option<Value>, daemon: &Daemon) -> Vec<Se
                     "continueAfterNetworkLoss",
                     t::settings::continue_after_network_loss(),
                 ),
+                toggle(
+                    read,
+                    "continueAfterRestart",
+                    t::settings::continue_after_restart(),
+                ),
             ],
             footer: Some(t::settings::footer_keep_mac_awake()),
         },

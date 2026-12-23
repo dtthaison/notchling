@@ -430,6 +430,7 @@ pub fn run(
         scan(&mut lister, &options, &sessions, &wired);
         wired.agy.reap();
         wired.hosts.reap();
+        wired.turns.tick(wall_ms());
         let now = lister.watched();
         if now != watched {
             drop(watch.take());

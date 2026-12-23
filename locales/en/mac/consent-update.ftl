@@ -27,3 +27,13 @@ consent-update-notchling = Copies Notchling (sha256 { $sha })
 consent-update-app-title = { $who } asks to update Notchling from { $from } to { $to }
 # Inbox card detail for a Notchling update.
 consent-update-app-detail = Notchling quits and opens again on the new version, after queued messages are sent.
+# Inbox card detail for a Notchling update: agents whose turn the restart cuts off. $count is how many.
+consent-update-app-pauses = { $count ->
+    [one] { $count } agent is working. The restart cuts off its turn.
+   *[other] { $count } agents are working. The restart cuts off their turns.
+}
+# Inbox card detail for a Notchling update: delegated jobs the restart leaves alone. $count is how many.
+consent-update-app-jobs = { $count ->
+    [one] { $count } delegated job keeps running.
+   *[other] { $count } delegated jobs keep running.
+}

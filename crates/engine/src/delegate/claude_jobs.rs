@@ -326,6 +326,14 @@ pub fn load(file: &Path) -> Vec<Job> {
         .unwrap_or_default()
 }
 
+pub fn try_load(file: &Path) -> std::io::Result<Vec<Job>> {
+    match std::fs::read(file) {
+        Ok(text) => serde_json::from_slice(&text).map_err(std::io::Error::other),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
 fn save(file: &Path, jobs: &[Job]) -> std::io::Result<()> {
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent)?;

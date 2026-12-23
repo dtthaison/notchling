@@ -34,6 +34,13 @@ const LOCK: &str = ".download.lock";
 const LOCK_STALE: Duration = Duration::from_secs(3600);
 
 pub type Held = Arc<dyn Fn() -> Result<usize, String> + Send + Sync>;
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Running {
+    pub pauses: Vec<String>,
+    pub jobs: usize,
+}
+
+pub type Runs = Arc<dyn Fn() -> Running + Send + Sync>;
 pub type Launch = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
 pub struct UpdateOps {
@@ -47,6 +54,7 @@ pub struct UpdateOps {
     held: Held,
     launch: Launch,
     consent: OnceLock<Weak<ConsentOps>>,
+    runs: OnceLock<Runs>,
     app_pid: Mutex<Option<u32>>,
     token: Mutex<Option<(String, Option<String>)>>,
 }
@@ -218,6 +226,7 @@ impl UpdateOps {
             held,
             launch,
             consent: OnceLock::new(),
+            runs: OnceLock::new(),
             app_pid: Mutex::new(None),
             token: Mutex::new(None),
         }
@@ -269,6 +278,30 @@ impl UpdateOps {
         }
     }
 
+    pub fn set_runs(&self, runs: Runs) {
+        let _ = self.runs.set(runs);
+    }
+
+    fn running(&self) -> Running {
+        self.runs.get().map(|runs| runs()).unwrap_or_default()
+    }
+
+    fn facts(&self) -> Value {
+        let running = self.running();
+        let mut facts = vec![fact("consent-update-app-detail", json!({}))];
+        if !running.pauses.is_empty() {
+            let count = running.pauses.len();
+            facts.push(fact("consent-update-app-pauses", json!({"count": count})));
+        }
+        if running.jobs > 0 {
+            facts.push(fact(
+                "consent-update-app-jobs",
+                json!({"count": running.jobs}),
+            ));
+        }
+        json!(facts)
+    }
+
     fn phase(&self) -> Phase {
         self.phase.lock().map(|p| p.clone()).unwrap_or(Phase::Idle)
     }
@@ -301,6 +334,7 @@ impl UpdateOps {
             "phase": phase,
             "held": (self.held)().ok(),
             "canInstall": self.installed.is_some(),
+            "running": self.running(),
         })
     }
 
@@ -397,7 +431,7 @@ impl UpdateOps {
             target: to.clone(),
             request: json!({"op": ops::UPDATE_INSTALL, "from": self.current, "to": to}),
             change,
-            facts: json!([fact("consent-update-app-detail", json!({}))]),
+            facts: self.facts(),
             reason,
             expires_in_ms,
             key,

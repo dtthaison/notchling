@@ -817,12 +817,15 @@ fn an_old_record_that_opened_its_lane_makes_the_lane_temporary() {
 }
 
 #[test]
-fn a_started_pid_needs_a_known_start_time() {
+fn a_started_pid_without_a_start_time_counts_as_already_gone() {
     let s = setup("no-start", vec![], &["b"]);
     let job = s.job(json!({}), T0);
     s.pids.parents.lock().unwrap().insert(CHILD, CLI);
-    assert!(s.started(&job, CHILD).is_err());
-    assert_eq!(s.jobs()[0].child, None);
+    s.started(&job, CHILD).unwrap();
+    let child = s.jobs()[0].child.unwrap();
+    assert_eq!(child.start, Some(ENDED));
+    s.pids.run(CHILD, 9, 1);
+    assert!(!child.alive(s.pids.as_ref()), "a reused pid is not ours");
 }
 
 #[test]
@@ -974,3 +977,6 @@ fn a_later_usage_reading_with_room_clears_the_hit() {
     assert_eq!(reply["id"], "b");
     assert!(s.ops.quota.hits(T0 + 111.0).is_empty());
 }
+
+#[path = "claude_late_tests.rs"]
+mod late;

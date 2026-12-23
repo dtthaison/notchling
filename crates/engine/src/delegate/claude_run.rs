@@ -498,18 +498,6 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
             return o;
         }
     };
-    if let (Some(report), Some(target)) = (&deps.claude_started, &deps.claude_target) {
-        let tracked = process.pid().is_some_and(|pid| report(target, pid));
-        if !tracked {
-            stop_within(&process, STOP_WAIT);
-            o.error = Some(NOT_TRACKED.into());
-            o.seconds = started.elapsed().as_secs_f64();
-            if let Some(done) = &deps.claude_done {
-                done(target, &o);
-            }
-            return o;
-        }
-    }
     let timed_out = Arc::new(AtomicBool::new(false));
     let (finished_tx, finished_rx) = channel::<()>();
     let (watched_tx, watched_rx) = channel::<()>();
@@ -520,6 +508,23 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
             watch(process, &deps, timeout, timed_out, finished_rx);
             let _ = watched_tx.send(());
         });
+    }
+    let mut over_while_reporting = false;
+    if let (Some(report), Some(target)) = (&deps.claude_started, &deps.claude_target) {
+        let tracked = process.pid().is_some_and(|pid| report(target, pid));
+        over_while_reporting = timed_out.load(Ordering::SeqCst);
+        let ending = deps.stop.load(Ordering::SeqCst) || over_while_reporting;
+        if !tracked && !ending {
+            stop_within(&process, STOP_WAIT);
+            drop(finished_tx);
+            let _ = watched_rx.recv_timeout(WATCHER_WAIT);
+            o.error = Some(NOT_TRACKED.into());
+            o.seconds = started.elapsed().as_secs_f64();
+            if let Some(done) = &deps.claude_done {
+                done(target, &o);
+            }
+            return o;
+        }
     }
     let mut seen = Seen {
         session: options.session.clone(),
@@ -574,7 +579,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     o.timed_out = if exit.is_none() {
         timed_out_before
     } else {
-        timed_out.load(Ordering::SeqCst)
+        timed_out.load(Ordering::SeqCst) && !(over_while_reporting && code == Some(0))
     };
     if o.timed_out {
         o.error = Some(format!("Stopped after {} s.", options.timeout.as_secs()));

@@ -397,6 +397,9 @@ settings-continue-after-sleep = Continue agents after sleep
 # Row in the Keep Mac Awake section.
 settings-continue-after-network-loss = Continue agents after a network drop
 
+# Row in the Keep Mac Awake section.
+settings-continue-after-restart = Continue agents after a restart
+
 # Row in the Notch section. It is on when the notch is shown.
 settings-hide-notch = Show agents in the notch
 
@@ -1675,6 +1678,9 @@ settings-about-continue-after-sleep = Tells agents that sleep cut off to carry o
 
 # Under Continue agents after a network drop.
 settings-about-continue-after-network-loss = Tells agents that a lost connection cut off to carry on once the network is back.
+
+# Under Continue agents after a restart.
+settings-about-continue-after-restart = Tells agents to carry on when a restart or an update of Notchling cut off their turn.
 
 # Under Show agents in the notch.
 settings-about-hide-notch = Shows your agents in the notch.

@@ -16,3 +16,7 @@ form of the reply and the event.
 
 `wake_loop.rs` (continue agents after sleep, setting `continueAfterSleep`, and after a network drop, setting
 `continueAfterNetworkLoss`) has no op: it types into a cut-off job through the same path as `session.reply` and so only while `acting` is on and an app is attached.
+
+`restart_turns.rs` (continue agents after a restart, setting `continueAfterRestart`) has no op either: the daemon keeps
+the turns it runs itself in `turns-running.json` and, once started again within 30 minutes, puts a message in the
+Outbox of each one it cut off. Off: nothing is sent and the list is dropped.

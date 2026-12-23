@@ -525,6 +525,18 @@ impl AgentHosts {
         self.runner.hosts()
     }
 
+    pub fn busy_turn(&self, row: &str) -> bool {
+        row.starts_with(ROW_PREFIX) && self.is_working(row)
+    }
+
+    pub fn working(&self) -> Vec<String> {
+        self.hosts()
+            .iter()
+            .filter(|id| self.is_working(id))
+            .map(|id| format!("{ROW_PREFIX}{}", bare(id)))
+            .collect()
+    }
+
     pub fn attach_catalog(self: &Arc<Self>, catalog: Arc<crate::catalog_ops::CatalogService>) {
         let hosts = Arc::downgrade(self);
         self.sink.on_options(Arc::new(move |session: &str| {

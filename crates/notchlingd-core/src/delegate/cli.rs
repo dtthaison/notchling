@@ -236,16 +236,18 @@ pub fn run(args: &[String]) -> i32 {
                         *claimed.lock().unwrap_or_else(|e| e.into_inner()) = Some(target.clone());
                         deps.claude_target = Some(target);
                         let socket = layout.socket.clone();
+                        let stopped = stop.clone();
                         deps.claude_started = Some(Arc::new(move |target, pid| {
-                            claude_delegate::report_started(&socket, target, pid)
+                            claude_delegate::report_started(&socket, target, pid, &stopped)
                         }));
                         let socket = layout.socket.clone();
+                        let data_dir = layout.data_dir.clone();
                         let reported = reported.clone();
                         let last = last.clone();
                         deps.claude_done = Some(Arc::new(move |target, outcome| {
                             reported.store(true, Ordering::SeqCst);
                             *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome.clone());
-                            claude_delegate::report_done(&socket, target, outcome)
+                            claude_delegate::report_done(&socket, &data_dir, target, outcome)
                         }));
                     }
                     Err(failure) => return failure.report(json),
@@ -366,7 +368,12 @@ pub fn run(args: &[String]) -> i32 {
                         notchling_engine::delegate::options::Tool::Claude,
                     );
                     unused.error = Some("The job did not run.".to_string());
-                    claude_delegate::report_done(&layout.socket, &target, &unused);
+                    claude_delegate::report_done(
+                        &layout.socket,
+                        &layout.data_dir,
+                        &target,
+                        &unused,
+                    );
                     break;
                 }
                 Err(failure) if failure.reason == "limit_reached" => {
@@ -388,16 +395,18 @@ pub fn run(args: &[String]) -> i32 {
             deps.quota_switch = Some(quota_switch(&layout, &folders));
             deps.claude_target = Some(target);
             let socket = layout.socket.clone();
+            let stopped = stop.clone();
             deps.claude_started = Some(Arc::new(move |target, pid| {
-                claude_delegate::report_started(&socket, target, pid)
+                claude_delegate::report_started(&socket, target, pid, &stopped)
             }));
             let socket = layout.socket.clone();
+            let data_dir = layout.data_dir.clone();
             let done_reported = reported.clone();
             let done_last = last.clone();
             deps.claude_done = Some(Arc::new(move |target, outcome| {
                 done_reported.store(true, Ordering::SeqCst);
                 *done_last.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome.clone());
-                claude_delegate::report_done(&socket, target, outcome)
+                claude_delegate::report_done(&socket, &data_dir, target, outcome)
             }));
             out.clear();
             err.clear();
@@ -411,7 +420,7 @@ pub fn run(args: &[String]) -> i32 {
             notchling_engine::delegate::options::Tool::Claude,
         );
         failed.error = Some("The job did not run.".to_string());
-        claude_delegate::report_done(&layout.socket, &target, &failed);
+        claude_delegate::report_done(&layout.socket, &layout.data_dir, &target, &failed);
     }
     if let Some(recorded) = recorded {
         crate::jobs_cli::delegate_end(recorded, code);

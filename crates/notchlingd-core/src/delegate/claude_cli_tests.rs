@@ -153,3 +153,58 @@ fn a_retry_gets_the_time_that_is_left() {
     let retry = retry_args(&base, Duration::from_secs(90));
     assert_eq!(retry, words(&["claude", "--timeout", "90", "--", "hi"]));
 }
+
+#[test]
+fn a_report_no_daemon_takes_is_kept_for_the_next_one() {
+    let dir = std::env::temp_dir().join(format!("nl-late-report-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = ClaudeTarget {
+        account: "a".into(),
+        email: "a@x.com".into(),
+        config_dir: None,
+        job: "dj-7".into(),
+        reason: None,
+    };
+    let mut outcome = Outcome::new(Tool::Claude);
+    outcome.tokens = Some(7);
+    report_done(&dir.join("none.sock"), &dir, &target, &outcome);
+    let kept = claude_late::files(&dir);
+    assert_eq!(kept.len(), 1);
+    let late = claude_late::read(&kept[0]).unwrap().unwrap();
+    assert_eq!(late.args, done_args(&target, &outcome));
+    assert!(late.at > 0.0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_start_is_told_again_until_the_daemon_is_back_but_a_refusal_ends_it() {
+    let going = AtomicBool::new(false);
+    let mut tries = 0;
+    let heard = until_heard(Duration::from_secs(20), &going, || {
+        tries += 1;
+        match tries {
+            1 | 2 => Err(ClientError::Closed),
+            _ => Ok(()),
+        }
+    });
+    assert!(heard);
+    assert_eq!(tries, 3);
+    let mut asked = 0;
+    assert!(!until_heard(Duration::from_secs(20), &going, || {
+        asked += 1;
+        Err(ClientError::Api(
+            notchling_local_api::ApiError::bad_request("no"),
+        ))
+    }));
+    assert_eq!(asked, 1);
+    assert!(!until_heard(Duration::ZERO, &going, || Err(
+        ClientError::Timeout
+    )));
+    going.store(true, Ordering::SeqCst);
+    let began = Instant::now();
+    assert!(!until_heard(Duration::from_secs(20), &going, || Err(
+        ClientError::Closed
+    )));
+    assert!(began.elapsed() < Duration::from_secs(5));
+}

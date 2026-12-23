@@ -3,7 +3,7 @@ use crate::acting_ops_tests::{app, code, row, sessions, FakeRoom, SESSION};
 use crate::event_assert::{of, text};
 use crate::late_emit::Events;
 use crate::op_group::OpGroup;
-use crate::outbox_ops::{OutboxOps, RemoteRows};
+use crate::outbox_ops::{Ahead, OutboxOps, RemoteRows};
 use notchling_engine::outbox::{OutboxStore, State, Why};
 use notchling_engine::sessions::Roots;
 use notchling_events::{MemorySink, Salt};
@@ -86,6 +86,21 @@ fn send_apart(r: &Rig, id: &str, text: &str) -> Value {
 
 fn id_of(sent: &Value) -> String {
     sent["outboxId"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn what_waits_ahead_of_a_message_is_told_apart() {
+    let r = rig();
+    let session = format!("codex:{UUID_ROW}");
+    assert_eq!(r.ops.ahead(&session), Ahead::Nothing);
+    let sent = send_apart(&r, &session, "stop that, do this");
+    assert_eq!(r.ops.ahead(&session), Ahead::Message);
+    let row = id_of(&sent);
+    let from = [State::Queued];
+    let moved = r.store.set_state(&row, &from, State::Unsure, None, None, 1);
+    assert_eq!(moved, Ok(true));
+    assert_eq!(r.ops.ahead(&session), Ahead::Stuck);
+    assert_eq!(r.ops.ahead("zz:1"), Ahead::Stuck);
 }
 
 #[test]

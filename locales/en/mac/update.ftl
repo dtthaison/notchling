@@ -15,6 +15,11 @@ update-menu-ready = Restart to Update { $version } →
 update-button = Restart to Update →
 # Tooltip of the Update button in the Chat header. $version is the release it installs.
 update-button-tip = Install Notchling { $version } and restart
+# Added to the button's tooltip when agents are working. $count is how many turns the restart cuts off.
+update-button-pauses = { $count ->
+    [one] { $count } agent is working; the restart cuts off its turn
+   *[other] { $count } agents are working; the restart cuts off their turns
+}
 # Tooltip of the dot in the Chat header while a newer release downloads. $version is the release.
 update-downloading-tip = Downloading Notchling { $version }…
 # Button in About when a newer release is downloaded and ready to install.
