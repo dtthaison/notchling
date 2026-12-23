@@ -1,9 +1,10 @@
 use crate::outbox_anchor::{count_anchored, count_row, is_clear, message_of};
 use crate::outbox_courier::{live_files, real_clock, Clock, JobFiles};
 use crate::outbox_postman::{Baseline, Verifier};
+use crate::outbox_running::still_runs;
 use notchling_engine::outbox::{
-    line_within, queued_verdict, verdict, Anchor, QueuedVerdict, Row, Verdict, GONE_AFTER_MS,
-    QUEUE_LINE_MS, VERIFY_LOOK_MS, VERIFY_WATCH_MS,
+    line_within, queued_verdict, typed_command, verdict, Anchor, QueuedVerdict, Row, State,
+    Verdict, Why, GONE_AFTER_MS, QUEUE_LINE_MS, VERIFY_LOOK_MS, VERIFY_WATCH_MS,
 };
 use notchling_engine::sessions::{Agent, Roots};
 use notchling_engine::transcript::message::Message;
@@ -18,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 pub const SINCE_BEFORE_MS: i64 = 2_000;
+pub const OWN_LINE_MS: i64 = 600_000;
 const SLICE_MS: i64 = 250;
 const WATCH: WatchConfig = WatchConfig {
     poll: Duration::from_secs(1),
@@ -151,6 +153,7 @@ struct Watch {
     read: Option<(String, u64, Option<SystemTime>)>,
     seen: Option<Seen>,
     listed: bool,
+    left_ms: Option<i64>,
     process: Option<(u32, Option<i64>)>,
     changed: bool,
     missing_since: Option<i64>,
@@ -248,17 +251,20 @@ impl TranscriptVerifier {
             let read = Some((path.clone(), size, folder));
             if watch.read != read {
                 let message = watch.message.get_or_insert_with(|| message_of(row));
-                watch.seen =
-                    count_anchored(self.files.as_ref(), &agent, &path, row, message, before);
-                watch.listed = queue_lists(&path, message).unwrap_or(false);
+                let (files, since) = (self.files.as_ref(), (before, None));
+                watch.seen = count_anchored(files, &agent, &path, row, message, since);
+                let listing = queue_lists(&path, message).unwrap_or_default();
+                (watch.listed, watch.left_ms) = (listing.waits, listing.left_ms);
                 watch.read = read;
             }
         }
-        let still = watch.listed && !stopped && !changed && vanished_at.is_none();
+        let runs = still_runs(self.files.as_ref(), row, || watch.left_ms, now_ms);
+        let held = watch.listed || runs;
+        let still = held && !stopped && !changed && vanished_at.is_none();
         if still {
             watch.gone_since = None;
         } else if watch.gone_since.is_none() {
-            let only_vanished = watch.listed && !stopped && !changed;
+            let only_vanished = held && !stopped && !changed;
             watch.gone_since = Some(match (only_vanished, vanished_at) {
                 (true, Some(at)) => at,
                 _ => now_ms,
@@ -285,7 +291,7 @@ impl Verifier for TranscriptVerifier {
                     &path,
                     row,
                     &message,
-                    SINCE_BEFORE_MS,
+                    (SINCE_BEFORE_MS, None),
                 )
             })
             .unwrap_or_default();
@@ -309,15 +315,24 @@ impl Verifier for TranscriptVerifier {
                 waits = Some(self.pause.watch(Path::new(&current.1), any_jsonl));
                 found = Some(current);
             }
-            let seen = found.as_ref().and_then(|(agent, path)| {
-                count_anchored(self.files.as_ref(), agent, path, row, &message, before)
-            });
+            let (files, since) = (self.files.as_ref(), (before, None));
+            let seen = found
+                .as_ref()
+                .and_then(|(agent, path)| count_anchored(files, agent, path, row, &message, since));
             let within = line_within(seen, before);
-            if !noted && (within || now - entered_ms >= QUEUE_LINE_MS) {
-                self.safe.note(&row.session, within);
+            let due = now - entered_ms >= QUEUE_LINE_MS;
+            let runs = !within && due && still_runs(files, row, || None, now);
+            if !noted && (within || due) {
+                if !runs {
+                    self.safe.note(&row.session, within);
+                }
                 noted = true;
             }
-            match verdict(seen, before, now - entered_ms) {
+            let judged = match runs {
+                true => Verdict::InQueue,
+                false => verdict(seen, before, now - entered_ms),
+            };
+            match judged {
                 Verdict::Pending => {}
                 Verdict::InQueue => {
                     let watch = Watch {
@@ -373,11 +388,24 @@ impl Verifier for TranscriptVerifier {
     }
 
     fn found_late(&self, row: &Row, before: Seen) -> bool {
-        let message = message_of(row);
-        let seen = self.transcript(row).and_then(|(agent, path)| {
-            count_anchored(self.files.as_ref(), &agent, &path, row, &message, before)
-        });
-        verdict(seen, before, 0) == Verdict::Sent
+        let Some((agent, path)) = self.transcript(row) else {
+            return false;
+        };
+        let (files, message) = (self.files.as_ref(), message_of(row));
+        let seen = |until| count_anchored(files, &agent, &path, row, &message, (before, until));
+        if verdict(seen(None), before, 0) != Verdict::Sent {
+            return false;
+        }
+        let asked_again = row.state != State::Unsure && !typed_command(row.tool, &row.text);
+        let soon = row.attempt_ms.map(|typed| typed + OWN_LINE_MS);
+        !asked_again || line_within(seen(soon), before)
+    }
+
+    fn unsure_why(&self, row: &Row) -> Why {
+        match typed_command(row.tool, &row.text) {
+            true => Why::NotFound,
+            false => Why::Dropped,
+        }
     }
 
     fn forget(&self, id: &str) {

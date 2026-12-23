@@ -289,7 +289,7 @@ fn set_seen_stores_both_baselines() {
 }
 
 #[test]
-fn requeue_clears_the_try() {
+fn requeue_keeps_what_the_try_left_to_look_for() {
     let store = OutboxStore::in_memory_for_tests();
     let row = store.insert(&new("s", "a"), 1).unwrap();
     store.take(&row.id, 2).unwrap().unwrap();
@@ -324,9 +324,8 @@ fn requeue_clears_the_try() {
     assert_eq!(now.state, State::Queued);
     assert!(now.clear_box);
     assert_eq!(now.why, None);
-    assert_eq!(now.attempt_ms, None);
-    assert_eq!(now.seen_before, None);
-    assert_eq!(now.queued_before, None);
+    assert_eq!((now.tries, now.attempt_ms), (1, Some(2)));
+    assert_eq!((now.seen_before, now.queued_before), (Some(1), Some(1)));
     assert_eq!(now.next_ms, None);
     assert_eq!(
         store.requeue("nope", &[State::Unsure], false, 4).unwrap(),

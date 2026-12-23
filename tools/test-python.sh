@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+TMPDIR=$(sh tools/test-temp.sh $$)
+export TMPDIR
+trap 'rm -rf "$TMPDIR"' EXIT
 status=0
 for suite in guard agents ci release protocol locale sound perf; do
     echo "== tools/$suite"

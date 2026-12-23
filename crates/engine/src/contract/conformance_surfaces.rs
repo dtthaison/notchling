@@ -48,7 +48,8 @@ fn bridge_tool(tool: Tool) -> Option<foreign::Tool> {
     match tool {
         Tool::Codex => Some(foreign::Tool::Codex),
         Tool::Antigravity => Some(foreign::Tool::Agy),
-        _ => None,
+        Tool::Notchling => Some(foreign::Tool::Notchling),
+        Tool::Claude => None,
     }
 }
 

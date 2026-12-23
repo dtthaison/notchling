@@ -1,6 +1,7 @@
 use crate::acting_ops::{ActingOps, Room};
 use crate::bridge_backend::APPROVAL_WAIT;
 use crate::bridge_ops::BridgeSetup;
+use crate::daemon::BridgeListen;
 use crate::identity::Identifier;
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
@@ -11,10 +12,33 @@ use crate::shells_watch::{candidates_in, ShellsWatch};
 use notchling_engine::control::session::home_of;
 use notchling_engine::outbox::OutboxStore;
 use serde_json::Value;
+use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-pub(crate) fn bridge_setup(layout: &Layout, ports: (u16, u16)) -> BridgeSetup {
+#[cfg(test)]
+#[path = "wiring_setup_tests.rs"]
+mod tests;
+
+pub(crate) const BRIDGE_PORTS_ENV: &str = "NOTCHLING_BRIDGE_PORTS";
+
+pub(crate) fn bridge_listen(
+    value: Option<&OsStr>,
+    dev_build: bool,
+    fixture: bool,
+    ports: (u16, u16),
+) -> BridgeListen {
+    if dev_build && fixture && value == Some(OsStr::new("any")) {
+        return BridgeListen {
+            lan: 0,
+            tunnel: 0,
+            loopback_only: true,
+        };
+    }
+    ports.into()
+}
+
+pub(crate) fn bridge_setup(layout: &Layout, listen: BridgeListen) -> BridgeSetup {
     let beside = |dir: &std::path::Path| dir.parent().unwrap_or(dir).join("AgentConsole");
     let data_dir = beside(&layout.data_dir);
     let images_dir = match (layout.fixture, notchling_platform::paths::cache_dir()) {
@@ -26,9 +50,9 @@ pub(crate) fn bridge_setup(layout: &Layout, ports: (u16, u16)) -> BridgeSetup {
         home: PathBuf::from(home_of(&layout.roots())),
         images_dir,
         projects_dir: layout.claude_dir.join("projects"),
-        lan_port: ports.0,
-        tunnel_port: ports.1,
-        loopback_only: false,
+        lan_port: listen.lan,
+        tunnel_port: listen.tunnel,
+        loopback_only: listen.loopback_only,
         approval_wait: APPROVAL_WAIT,
     }
 }
@@ -106,6 +130,24 @@ pub(crate) fn reads(
     ))
 }
 
+pub(crate) fn directory(
+    wired: &crate::daemon_wiring::Wired,
+    layout: &Layout,
+    sessions: &Arc<Mutex<Value>>,
+    reads: Arc<crate::reads_ops::ReadsOps>,
+) -> crate::session_live::LiveDirectory {
+    crate::session_live::LiveDirectory::new(
+        sessions.clone(),
+        wired.every.clone(),
+        reads,
+        layout.roots(),
+    )
+    .with_catalog(wired.catalog.clone())
+    .with_endpoints(layout.data_dir.join(notchling_agent::endpoints::FILE))
+    .with_hosts(wired.hosts.clone())
+    .with_agent_home(layout.agent_dir())
+}
+
 pub(crate) fn session_asks(
     wired: &crate::daemon_wiring::Wired,
     layout: &Layout,
@@ -113,15 +155,7 @@ pub(crate) fn session_asks(
     reads: Arc<crate::reads_ops::ReadsOps>,
 ) -> Arc<crate::session_asks::SessionAsks> {
     wired.outbox.set_consent(&wired.consent);
-    let directory = crate::session_live::LiveDirectory::new(
-        sessions.clone(),
-        wired.every.clone(),
-        reads,
-        layout.roots(),
-    )
-    .with_endpoints(layout.data_dir.join(notchling_agent::endpoints::FILE))
-    .with_hosts(wired.hosts.clone())
-    .with_agent_home(layout.agent_dir());
+    let directory = directory(wired, layout, sessions, reads);
     let acting = wired.acting.clone();
     crate::session_asks::SessionAsks::new(
         wired.consent.clone(),

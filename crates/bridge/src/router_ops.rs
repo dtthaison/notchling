@@ -11,6 +11,8 @@ use super::router_relay::{mark_relayed, Audited, Gate};
 use super::uploads::{ImageStore, UploadError, CHUNK_BYTES, MAX_BYTES};
 use super::wire::{self, BridgeFailure};
 use base64::Engine;
+use notchling_engine::contract::{channel, Tool as ContractTool};
+use notchling_engine::transcript::message::with_attachments;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
@@ -324,7 +326,13 @@ impl Router {
                 .images
                 .save(&upload.data, ext, self.now_ms())
                 .map_err(|_| BridgeFailure::internal("The Mac can't save the image."))?;
-            let message = ImageStore::message(&upload.caption, &file.to_string_lossy());
+            let paragraph = ContractTool::of_row(&target.id)
+                .is_some_and(|tool| channel::of(tool)[0].attaches_paragraph());
+            let message = if paragraph {
+                with_attachments(&upload.caption, &[&file])
+            } else {
+                ImageStore::message(&upload.caption, &file.to_string_lossy())
+            };
             let sent = self.backend.send_message(&message, &target);
             if sent.is_err() {
                 let _ = std::fs::remove_file(&file);

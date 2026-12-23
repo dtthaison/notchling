@@ -3,7 +3,7 @@ use crate::acting_ops_tests::PROMPT;
 use crate::outbox_postman::{Next, TICK_MS};
 use crate::outbox_testkit::{rig, Rig, IDLE, NO_BOX, T0};
 use notchling_engine::outbox::TURN_SETTLE_MS;
-use notchling_engine::outbox::{Verdict, UNREADABLE_AFTER_MS, UNSURE_HOLD_MS};
+use notchling_engine::outbox::{Change, Verdict, UNREADABLE_AFTER_MS, UNSURE_HOLD_MS};
 use notchling_engine::reply::keys;
 use notchling_engine::reply::keys::ENTER;
 use notchling_engine::terminal::input_box::holds_message;
@@ -405,4 +405,36 @@ fn an_ignored_enter_leaves_a_command_in_the_box_only_when_the_box_still_held_it(
     }
     let plain = r.send("job-idle", "is it right");
     assert!(!super::ignored_command(&plain, &end, &Some("held".into())));
+}
+
+#[test]
+fn a_try_that_pressed_no_enter_counts_only_when_its_text_may_be_in_the_box() {
+    let r = rig();
+    let store = r.ops.store();
+    let postman = r.postmen.postman(IDLE);
+    let tried = |pasted| Tried {
+        pasted,
+        entered: false,
+    };
+    let command = "!git push";
+    for (text, earlier, pasted, kept) in [
+        (command, None, false, None),
+        (command, None, true, Some(T0 + 9)),
+        (command, Some(T0), false, Some(T0)),
+        (command, Some(T0), true, Some(T0 + 9)),
+        ("is it right", Some(T0), false, Some(T0 + 9)),
+    ] {
+        let id = r.send("job-idle", text).id;
+        if let Some(at) = earlier {
+            store.take(&id, at).unwrap().unwrap();
+            let back = store.requeue(&id, &[State::Sending], false, at + 1);
+            assert_eq!(back, Ok(Change::Done));
+        }
+        let seen = r.row(&id).unwrap();
+        store.take(&id, T0 + 9).unwrap().unwrap();
+        postman.never_entered(&seen, Why::Retry, tried(pasted));
+        let left = r.row(&id).unwrap().attempt_ms;
+        assert_eq!(left, kept, "{text}, {earlier:?}, pasted: {pasted}");
+        store.delete(&id).unwrap();
+    }
 }

@@ -29,8 +29,10 @@ able to widen what a session may do:
 
 - `flags` is nothing, or exactly `--model <id>` with a model the catalog allows: the built-in
   ones plus what the tool lists live (`Catalog::is_allowed`, which sees through a `[1m]` or a
-  date suffix). The user's `catalog.json` renames and prices models but never adds one.
-  Anything else is refused, naming the allowed ids.
+  date suffix), or the family name of a current one (`opus`, `sonnet`, `haiku`, `fable`;
+  `CatalogService::starts`), which goes to Claude Code as it is. The user's `catalog.json`
+  renames and prices models but never adds one, by id or by family. Anything else is refused,
+  naming the families and the current ids.
 - `folder.trust` takes an absolute path to a folder that exists, isn't `/` or the home folder,
   and that `session.new` was refused as untrusted within the last [`TRUST_WINDOW`] (compared
   canonical). It trusts only what the user just tried to start a session in.
