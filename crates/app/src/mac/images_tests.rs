@@ -150,7 +150,7 @@ fn a_visible_window_that_never_draws_does_not_stop_later_sweeps(cx: &mut TestApp
     cx.update(|cx| finish(cx, 1));
     wait(cx, 12);
     assert_eq!(cx.update(held), 1, "it gave up and dropped nothing");
-    assert!(cx.update(|cx| cache().read(cx).sweeper.gave_up()));
+    assert!(cx.update(|cx| cache().update(cx, |cache, _| cache.sweeper.gave_up())));
     window
         .update(cx, |_, window, _| window.remove_window())
         .expect("open");

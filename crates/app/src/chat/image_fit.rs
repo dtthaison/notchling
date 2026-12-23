@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -17,7 +18,13 @@ const MAX_ALLOC: u64 = 384 * 1024 * 1024;
 
 const MAX_CANVAS: u64 = 64 * 1024 * 1024;
 
-const GZIP: [u8; 2] = [0x1f, 0x8b];
+const MAX_LAYERS: u64 = 384 * 1024 * 1024;
+
+const LAYER_TO_CANVAS: u64 = 25;
+
+const MAX_HELD: u64 = MAX_FILE;
+
+const MAX_DEPTH: usize = 200;
 
 const HEAD: usize = 64 * 1024;
 
@@ -217,23 +224,46 @@ pub fn decode(bytes: &[u8], format: ImageFormat, room: Room) -> Result<RgbaImage
     Ok(shown)
 }
 
-fn embedded(mime: &str, data: Arc<Vec<u8>>, options: &usvg::Options) -> Option<usvg::ImageKind> {
-    if data.starts_with(&GZIP) {
-        return None;
-    }
-    if let Some((width, height)) = raster(&data).and_then(|_| dimensions(&data)) {
-        if pixels(width, height) > MAX_CANVAS {
-            return None;
+fn nests_too_deep(text: &str) -> bool {
+    let mut depth = 0_usize;
+    let mut rest = text;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at + 1..];
+        let skipped = [("!--", "-->"), ("![CDATA[", "]]>"), ("?", "?>")]
+            .iter()
+            .find(|(start, _)| rest.starts_with(start));
+        if let Some((_, end)) = skipped {
+            rest = rest.find(end).map_or("", |at| &rest[at + end.len()..]);
+        } else if rest.starts_with('/') {
+            depth = depth.saturating_sub(1);
+        } else if !rest.starts_with('!') {
+            let tag = rest.split('>').next().unwrap_or(rest);
+            if !tag.ends_with('/') {
+                depth += 1;
+            }
+            if depth > MAX_DEPTH {
+                return true;
+            }
         }
     }
-    usvg::ImageHrefResolver::default_data_resolver()(mime, data, options)
+    false
 }
 
 fn vector_options() -> usvg::Options<'static> {
     let named = usvg::FontResolver::default_font_selector();
+    let inner = usvg::ImageHrefResolver::default_data_resolver();
+    let held = AtomicU64::new(0);
     usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(embedded),
+            resolve_data: Box::new(move |mime, data, options| {
+                let text = std::str::from_utf8(&data).ok()?;
+                let size = data.len() as u64;
+                if held.fetch_add(size, Ordering::Relaxed) + size > MAX_HELD || nests_too_deep(text)
+                {
+                    return None;
+                }
+                inner(mime, data, options)
+            }),
             resolve_string: Box::new(|_, _| None),
         },
         font_resolver: usvg::FontResolver {
@@ -249,17 +279,51 @@ fn vector_options() -> usvg::Options<'static> {
     }
 }
 
+fn layers(group: &usvg::Group, scale: f32, canvas: u64) -> u64 {
+    let below = group
+        .children()
+        .iter()
+        .map(|node| match node {
+            usvg::Node::Group(inner) => layers(inner, scale, canvas),
+            usvg::Node::Text(text) => layers(text.flattened(), scale, canvas),
+            usvg::Node::Image(image) => match image.kind() {
+                usvg::ImageKind::SVG(tree) => canvas + layers(tree.root(), scale, canvas),
+                _ => 0,
+            },
+            usvg::Node::Path(_) => 0,
+        })
+        .max()
+        .unwrap_or(0);
+    if !group.should_isolate() {
+        return below;
+    }
+    let room = group.abs_layer_bounding_box();
+    let own = f64::from(room.width() * scale) * f64::from(room.height() * scale) * 4.0;
+    let steps: usize = group.filters().iter().map(|f| f.primitives().len()).sum();
+    let copies = 1 + steps + usize::from(group.mask().is_some());
+    (own as u64).min(canvas * LAYER_TO_CANVAS) * copies as u64 + below
+}
+
 fn pixels(width: u32, height: u32) -> u64 {
     u64::from(width) * u64::from(height) * 4
 }
 
 pub fn vector(bytes: &[u8], room: Room) -> Result<RgbaImage, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "not a picture")?;
+    if nests_too_deep(text) {
+        return Err("the picture is too deep".to_owned());
+    }
     let tree = usvg::Tree::from_str(text, &vector_options()).map_err(|e| e.to_string())?;
     let size = tree.size();
     let whole = |side: f32| ((side * VECTOR_SCALE) as u32).max(1);
     let (width, height) = room.target((whole(size.width()), whole(size.height())));
-    if width > MAX_SIDE || height > MAX_SIDE || pixels(width, height) > MAX_CANVAS {
+    let canvas = pixels(width, height);
+    let scale = (width as f32 / size.width()).max(height as f32 / size.height());
+    if width > MAX_SIDE
+        || height > MAX_SIDE
+        || canvas > MAX_CANVAS
+        || layers(tree.root(), scale, canvas) > MAX_LAYERS
+    {
         return Err("the picture is too big".to_owned());
     }
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("an empty picture")?;
