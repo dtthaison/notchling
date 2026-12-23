@@ -1,7 +1,8 @@
+use super::super::codex_target::lost;
 use super::super::deps::Deps;
 use super::super::options::{Options, Tool};
 use super::super::outcome::Outcome;
-use super::super::{codex_run, continue_run};
+use super::super::{codex_run, continue_run, network_again};
 use crate::accounts::codex::store::delegate::request;
 use crate::tools::codex::list::find_rollout;
 use crate::words::delegate as words;
@@ -99,7 +100,7 @@ pub(super) fn run(
     account: &str,
     seat: (&Path, &fs::File),
     deadline: Instant,
-    restart: &mut Option<Options>,
+    (restart, err): (&mut Option<Options>, &mut dyn std::io::Write),
     failure: impl Fn() -> Outcome,
 ) -> Outcome {
     let dir = seat.0;
@@ -142,7 +143,8 @@ pub(super) fn run(
     let mut out = if next.timeout.is_zero() || deps.stop.load(Ordering::SeqCst) {
         failure()
     } else {
-        codex_run::run_in(&next, deps, Some(seat))
+        let once = |options: &Options| codex_run::run_in(options, deps, Some(seat));
+        network_again::go_on(&next, deps, lost, &once, err)
     };
     let session = out.session.clone().or_else(|| next.session.clone());
     if session.is_some_and(|session| !copied_back(dir, &deps.codex_home, &session)) {

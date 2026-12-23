@@ -581,3 +581,45 @@ fn closing_stops_every_running_turn() {
 mod acting_off;
 #[path = "slow_tests.rs"]
 mod late;
+
+#[test]
+fn a_turn_the_network_cut_off_is_told_apart_from_one_that_ended() {
+    let s = setup("cut-off", true);
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = heard.clone();
+    s.ops.follow_turns(Arc::new(move |row, turn| {
+        seen.lock().unwrap().push((row.to_string(), turn));
+    }));
+    let id = format!("codex:{SESSION}");
+    let failed = |why: &str| {
+        let line = json!({"type": "turn.failed", "error": {"message": why}}).to_string();
+        FakeRun::ok(&[&line]).exiting(1)
+    };
+    s.spawner.push(failed(
+        "stream disconnected before completion: error sending request for url",
+    ));
+    s.spawner.push(failed("You've hit your usage limit."));
+    s.spawner.push(FakeRun::ok(&[DONE]));
+    for n in 1..=3 {
+        s.call(ops::CODEX_SEND, json!({"id": id, "text": "hi"}))
+            .expect("sent");
+        s.wait_named("session.changed", n * 2);
+        s.idle();
+    }
+    let until = Instant::now() + Duration::from_secs(10);
+    while heard.lock().unwrap().len() < 6 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let row = |turn| (id.clone(), turn);
+    assert_eq!(
+        *heard.lock().unwrap(),
+        [
+            row(Turn::Started),
+            row(Turn::CutOff),
+            row(Turn::Started),
+            row(Turn::Ended),
+            row(Turn::Started),
+            row(Turn::Ended),
+        ]
+    );
+}

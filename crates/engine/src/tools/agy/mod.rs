@@ -12,6 +12,20 @@ pub use runner::{Change, Clock, RunError, Runner, Sink, Timing};
 
 use std::path::{Path, PathBuf};
 
+const LOST: [&str; 7] = [
+    "no such host",
+    "network is unreachable",
+    "no route to host",
+    "connection reset by peer",
+    "connection refused",
+    "i/o timeout",
+    "unexpected EOF",
+];
+
+pub fn lost_network(failure: &str) -> bool {
+    LOST.iter().any(|sign| failure.contains(sign))
+}
+
 pub fn find_binary(home: &Path) -> Option<PathBuf> {
     [
         home.join(".local/bin/agy"),

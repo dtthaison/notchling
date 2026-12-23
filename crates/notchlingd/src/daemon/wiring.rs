@@ -33,20 +33,22 @@ use crate::limits_sources::{ClaudeLimits, ProviderLimits, SessionJobs};
 use crate::log_bus::wall_ms;
 use crate::log_ops::LogOps;
 use crate::models_ops::ModelsOps;
+use crate::network_turns::NetworkTurns;
 use crate::op_group::OpGroup;
 use crate::outbox_inbox::OutboxNotice;
-use crate::outbox_ops::{OutboxOps, SendArgs};
+use crate::outbox_ops::OutboxOps;
 use crate::outbox_postman::Postmen;
 use crate::pages_ops::PagesOps;
 use crate::postmen_wiring::postmen_for;
 use crate::providers_daemon::ProviderStores;
 use crate::providers_ops::ProvidersOps;
-use crate::restart_turns::{self, RestartTurns, Tell, TurnSources};
+use crate::restart_turns::RestartTurns;
 use crate::sessions_args::{every_tool, tagged, with_remote_kinds};
 use crate::settings_ops::{SettingsOps, SwitchStates};
 use crate::shell_jobs::ShellJobs;
 use crate::shells_watch::ShellsWatch;
 use crate::switches::{SwitchOps, Switches};
+use crate::turns_wiring;
 use crate::vault_ops::VaultOps;
 use crate::versions_ops::{AuditRecorder, VersionsOps};
 use crate::wake_loop::{wakes_for, WakeLoop, Wakes};
@@ -386,6 +388,7 @@ pub struct Wired {
     log: OnceLock<(Arc<Mutex<EventsDb>>, Arc<LogOps>)>,
     pub wake: Arc<WakeLoop>,
     pub turns: Arc<RestartTurns>,
+    pub network_turns: Arc<NetworkTurns>,
     pub codex_children: Arc<CodexChildren>,
     pub cluster: ClusterParts,
     session_asks: OnceLock<Arc<crate::session_asks::SessionAsks>>,
@@ -395,52 +398,6 @@ pub struct Wired {
     pub embed: OnceLock<Arc<crate::embed_ops::EmbedOps>>,
     pub bots: OnceLock<Arc<crate::bots_loop::BotsLoop>>,
     pub(crate) released: std::sync::atomic::AtomicBool,
-}
-
-fn turn_sources(
-    layout: &Layout,
-    codex: &Arc<CodexOps>,
-    agy: &Arc<AgyOps>,
-    hosts: &Arc<crate::agent_runner::AgentHosts>,
-    outbox: &Arc<OutboxOps>,
-    acting: &Arc<ActingOps>,
-    room: &Arc<dyn Room>,
-) -> TurnSources {
-    let (codex, agy, all) = (codex.clone(), agy.clone(), hosts.clone());
-    let (hosted, open_hosts, outbox) = (hosts.clone(), hosts.clone(), outbox.clone());
-    let (busy_codex, busy_agy, busy_hosts) = (codex.clone(), agy.clone(), hosts.clone());
-    let (acting, room) = (acting.clone(), room.clone());
-    TurnSources {
-        enabled: restart_turns::setting(layout),
-        can_act: Box::new(move || acting.is_on() && room.can_answer()),
-        ended_with_us: Box::new(move || hosted.working()),
-        working: Box::new(move || {
-            let mut turns = all.working();
-            turns.extend(agy.working());
-            turns.extend(codex.working());
-            turns
-        }),
-        busy: Box::new(move |row| {
-            busy_hosts.busy_turn(row) || busy_agy.busy_turn(row) || busy_codex.busy_turn(row)
-        }),
-        send: Box::new(move |session, text| {
-            let open = open_hosts.is_open(session);
-            let options = match restart_turns::tell(outbox.ahead(session), session, open) {
-                Tell::Now => None,
-                Tell::PastTheQueue => Some(serde_json::json!({"delivery": "steer"})),
-                Tell::NotNeeded => return Ok(()),
-                Tell::Later => return Err("A message before it waits for the user.".into()),
-            };
-            let message = SendArgs {
-                id: session.to_string(),
-                text: text.to_string(),
-                clear_box: false,
-                options,
-                via: notchling_engine::outbox::Via::Agent,
-            };
-            outbox.send(&message).map(|_| ()).map_err(|e| e.message)
-        }),
-    }
 }
 
 impl Wired {
@@ -678,10 +635,8 @@ impl Wired {
         hosted.set(hosts.clone());
         ask.attach_agents(&hosts);
         hosts.attach_asks(ask.clone());
-        let turns = Arc::new(RestartTurns::open(
-            &layout.data_dir,
-            turn_sources(layout, &codex, &agy, &hosts, &outbox, &acting, &room),
-        ));
+        let (turns, network_turns) =
+            turns_wiring::build(layout, &codex, &agy, &hosts, &outbox, &acting, &room);
         let binary = std::env::current_exe().and_then(std::fs::canonicalize).ok();
         let sidecar = AgySidecarOps::for_daemon(
             layout,
@@ -837,6 +792,7 @@ impl Wired {
             vault,
             hosts,
             turns,
+            network_turns,
             consent,
             switch_asks,
             install,

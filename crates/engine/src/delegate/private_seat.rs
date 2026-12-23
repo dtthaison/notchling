@@ -216,7 +216,7 @@ pub(super) fn run_private(
         account,
         (&dir, &seat),
         deadline,
-        restart,
+        (restart, err),
         failure,
     )
 }

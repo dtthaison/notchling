@@ -72,6 +72,6 @@ impl ToolTarget for ClaudeCli {
     }
 
     fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {
-        claude_network::run(options, deps, &claude_network::WAITS, err)
+        claude_network::run(options, deps, err)
     }
 }
