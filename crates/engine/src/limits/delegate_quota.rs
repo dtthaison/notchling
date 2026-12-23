@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-pub const CODEX_DOC: &str = "daemon/delegate-quota-codex";
-pub const AGY_DOC: &str = "daemon/delegate-quota-agy";
+pub use crate::docfile::{DELEGATE_QUOTA_AGY as AGY_DOC, DELEGATE_QUOTA_CODEX as CODEX_DOC};
 pub const CLAUDE_DOC: &str = "daemon/delegate-quota-claude";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

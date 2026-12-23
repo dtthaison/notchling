@@ -4,7 +4,7 @@ from guard.capability import RULES, scan
 from guard.changes import Change, diff
 from tests.helpers import commit, head_of, make_repo
 
-ZONE = "crates/engine/src/search/x.swift"
+ZONE = "crates/transcript/src/search/x.swift"
 DART = "apps/flutter/lib/features/chat/a.dart"
 
 BAD = [
@@ -90,7 +90,7 @@ def rules_of(path, *lines):
 
 
 class BinaryCodeTests(unittest.TestCase):
-    PATH = "crates/engine/src/search/s.swift"
+    PATH = "crates/transcript/src/search/s.swift"
 
     def _changes(self, files, base_files=None):
         repo = make_repo({self.PATH: "import SwiftUI\nstruct S {}\n", **(base_files or {})})
@@ -109,13 +109,13 @@ class BinaryCodeTests(unittest.TestCase):
         self.assertEqual((trips[0].path, trips[0].line), (self.PATH, 0))
 
     def test_gitattributes_nodiff_in_head_does_not_hide_process(self):
-        changes = self._changes({"crates/engine/src/search/.gitattributes": "*.swift -diff\n",
+        changes = self._changes({"crates/transcript/src/search/.gitattributes": "*.swift -diff\n",
                                  self.PATH: "import SwiftUI\nlet p = Process()\n"})
         self.assertIn("CAP-PROCESS", {t.rule for t in scan(changes)})
 
     def test_gitattributes_nodiff_in_base_does_not_hide_process(self):
         changes = self._changes({self.PATH: "import SwiftUI\nlet p = Process()\n"},
-                                base_files={"crates/engine/src/search/.gitattributes": "*.swift -diff\n"})
+                                base_files={"crates/transcript/src/search/.gitattributes": "*.swift -diff\n"})
         self.assertIn("CAP-PROCESS", {t.rule for t in scan(changes)})
 
     def test_binary_asset_does_not_trip(self):

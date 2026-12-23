@@ -8,7 +8,7 @@ The daemon (`notchling`) keeps three generic password items through the Security
 
 | Item (service) | What | Code |
 | --- | --- | --- |
-| `dev.notchling.audit` | the audit's sealing key | `crates/engine/src/logs/keys_mac.rs` |
+| `dev.notchling.audit` | the audit's sealing key | `crates/core/src/logs/keys_mac.rs` |
 | `dev.notchling.audit.head` | the audit's checkpoint | same |
 | `Notchling Secret Vault` | the vault's values | `crates/engine/src/vault/keychain_mac.rs` (also `notchling-machines --vault`) |
 

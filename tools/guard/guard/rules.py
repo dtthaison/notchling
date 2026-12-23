@@ -61,7 +61,7 @@ def _lint_probe(rule_id: str) -> Callable[[], bool]:
     return probe
 
 
-ZONE_FILE = "crates/engine/src/search/x.rs"
+ZONE_FILE = "crates/transcript/src/search/x.rs"
 CAP_BAD: Dict[str, Tuple[str, str]] = {
     "CAP-PROCESS": (ZONE_FILE, "let p = Process()"),
     "CAP-PTY": (ZONE_FILE, "let pid = forkpty(&master, nil, nil, nil)"),

@@ -1,3 +1,4 @@
+pub use crate::naming::safe_component;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,14 +9,6 @@ pub const MEDIA_EXTENSIONS: [&str; 13] = [
 ];
 
 const SLACK: Duration = Duration::from_secs(1);
-
-pub fn safe_component(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 255
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\\', '\0'])
-}
 
 pub fn session_folder(root: &Path, session: &str) -> Option<PathBuf> {
     safe_component(session).then(|| root.join(session))

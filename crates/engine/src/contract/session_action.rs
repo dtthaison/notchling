@@ -64,8 +64,12 @@ impl SessionAction {
     }
 }
 
-impl Tool {
-    pub fn slash_commands(self, home: &std::path::Path, cwd: &str) -> Option<Vec<SlashCommand>> {
+pub trait ToolCommands {
+    fn slash_commands(self, home: &std::path::Path, cwd: &str) -> Option<Vec<SlashCommand>>;
+}
+
+impl ToolCommands for Tool {
+    fn slash_commands(self, home: &std::path::Path, cwd: &str) -> Option<Vec<SlashCommand>> {
         Registry::standard().of(self).slash_commands(home, cwd)
     }
 }

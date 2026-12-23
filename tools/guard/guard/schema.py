@@ -7,7 +7,7 @@ from typing import List, Optional
 from guard.changes import Change
 
 RULE = "GUARD-SCHEMA-BUMP"
-STORE = "crates/engine/src/store.rs"
+STORE = "crates/core/src/store.rs"
 CREATE = re.compile(
     r"\bCREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?(?:UNIQUE\s+)?(?:VIRTUAL\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\b",
     re.IGNORECASE,

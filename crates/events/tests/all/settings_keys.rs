@@ -2,7 +2,7 @@ use notchling_events::kinds::settings::{SettingKey, SettingValue};
 use std::path::PathBuf;
 
 fn keys_source() -> String {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/src/settings/keys");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../core/src/settings/keys");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|entry| entry.expect("a readable folder").path())
