@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use super::*;
 use crate::permission::{Mode, Permissions, Request, TerminalPrompter, Verdict};
 use crate::sandbox_permissions::Access;
@@ -392,6 +391,7 @@ fn read_denied(f: &Fixture, rule: &str, path: &Path) -> bool {
         .denies_read(path, &Masker::none())
 }
 
+#[cfg(unix)]
 #[test]
 fn a_deny_rule_written_through_a_link_covers_the_real_file() {
     let f = Fixture::new();
@@ -494,6 +494,7 @@ fn a_negated_class_still_denies_a_capital_letter() {
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_rule_beside_the_folder_takes_the_parents_name_as_written() {
     let mut f = Fixture::new();
@@ -506,4 +507,32 @@ fn a_rule_beside_the_folder_takes_the_parents_name_as_written() {
     assert!(read_denied(&f, rule, &parent.join("shared/secret")));
     assert!(read_denied(&f, rule, &f.user.join("real/secret")));
     assert!(!read_denied(&f, rule, &f.user.join("app1/shared/secret")));
+}
+
+#[test]
+fn a_rule_meets_an_absolute_path_and_offers_its_folder_only() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.folder.join("src/deep")).unwrap();
+    fs::create_dir_all(f.folder.join("secrets")).unwrap();
+    let rules = f.rules(&["Edit(src/**)"], &[], &["Read(secrets/**)"]);
+    let written = f.folder.display().to_string();
+    let short = written
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&written)
+        .to_string();
+    for folder in [&written, &short] {
+        let at = |rest: &str| json!({"file_path": Path::new(folder).join(rest)});
+        assert_eq!(check(&rules, "Edit", at("src/deep/a.rs")), Decision::Allow);
+        assert_eq!(check(&rules, "Edit", at("src2/a.rs")), Decision::Default);
+        assert_eq!(
+            check(&rules, "Read", at("secrets/a.txt")),
+            Decision::Deny("Read(secrets/**)")
+        );
+        let offered = |rest: &str| {
+            let input = at(rest);
+            f.load().check("Edit", &input, true, &Masker::none()).always
+        };
+        assert_eq!(offered("lib/a/b.rs").as_deref(), Some("Edit(lib/a/**)"));
+        assert_eq!(offered("lib/.git/config"), None);
+    }
 }
