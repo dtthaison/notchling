@@ -266,7 +266,7 @@ fn a_preview_of_no_change_moves_nothing() {
 
 const OVERRIDE: &str = r#"{"version":1,"approvers":["a"],"tiers":{"t0":["**"],"t1":["**"],"t2":["**"],"tests":["**"],"t0NewOnly":["**"],"generated":["**"]}}"#;
 
-const FLOOR_PATHS: [&str; 23] = [
+const FLOOR_PATHS: [&str; 27] = [
     "docs/notes/x.md",
     "docs/decisions/0001-a.md",
     "protocol/agentconsole.v1.json",
@@ -275,6 +275,10 @@ const FLOOR_PATHS: [&str; 23] = [
     "crates/app/src/accounts/flows.rs",
     "crates/engine/src/checks/gate.rs",
     "crates/notchlingd/src/delivery_gate.rs",
+    "crates/notchlingd-core/src/vault/ops.rs",
+    "crates/notchlingd-bots/src/bots/ops_tests.rs",
+    "crates/notchlingd/src/daemon/routes_tests.rs",
+    "crates/notchlingd/src/daemon/wiring_checks.rs",
     ".github/rulesets/main.json",
     ".github/workflows/ci.yml",
     ".notchling/delivery.json",

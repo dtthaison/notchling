@@ -40,7 +40,7 @@ crates/app/src/accounts/** crates/notchlingd*/src/accounts_* crates/notchlingd*/
 crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
 crates/work/src/delivery/** crates/work/src/release/** crates/work/src/checks/** crates/work/src/delegate_ledger/**
 crates/engine/src/checks/** crates/core/src/guard/** crates/notchlingd*/src/delivery_* crates/notchlingd*/src/delivery/** crates/notchlingd*/src/checks_* crates/notchlingd*/src/checks/**
-crates/notchlingd*/src/autonomy_* crates/notchlingd*/src/bots_* crates/notchlingd*/src/bots/** crates/engine/src/bots/** crates/work/src/bots/** tools/guard/** tools/ci/**
+crates/notchlingd*/src/autonomy_* crates/notchlingd/src/daemon/routes_tests.rs crates/notchlingd/src/daemon/wiring_checks.rs crates/notchlingd*/src/bots_* crates/notchlingd*/src/bots/** crates/engine/src/bots/** crates/work/src/bots/** tools/guard/** tools/ci/**
 tools/check.sh tools/strip_comments.py docs/goals.md docs/rules.md tools/flaky-tests.txt
 """)
 GOLDENS = ("**/golden/**", "**/goldens/**", "**/*_golden.json", "**/*_golden.png", "**/*_golden.txt",
