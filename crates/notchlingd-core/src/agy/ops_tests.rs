@@ -582,3 +582,57 @@ mod limits;
 
 #[path = "ops_elsewhere_tests.rs"]
 mod elsewhere;
+
+#[test]
+fn a_turn_the_network_cut_off_is_told_apart_from_one_that_ended() {
+    for (why, turn) in [
+        (
+            "read tcp: read: connection reset by peer",
+            crate::network_turns::Turn::CutOff,
+        ),
+        ("model not available", crate::network_turns::Turn::Ended),
+    ] {
+        let responder: notchling_engine::tools::acp::fake::Responder =
+            Arc::new(move |m: &Value, p: &FakeHandle| {
+                let reply = |result: Value| {
+                    p.push(&json!({"jsonrpc": "2.0", "id": m["id"], "result": result}));
+                };
+                match m["method"].as_str() {
+                    Some("initialize") => reply(json!({"protocolVersion": 1})),
+                    Some("session/new") => reply(json!({"sessionId": "fresh-1"})),
+                    Some("session/prompt") => p.push(&json!({
+                        "jsonrpc": "2.0", "id": m["id"],
+                        "error": {"code": -32000, "message": why}
+                    })),
+                    _ => {}
+                }
+            });
+        let rig = rig_with(
+            true,
+            FakeSpawner::with_responder(responder),
+            Some("/fake/agy"),
+        );
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let seen = heard.clone();
+        rig.ops.follow_turns(Arc::new(move |row, turn| {
+            seen.lock().unwrap().push((row.to_string(), turn));
+        }));
+        let folder = rig.folder.to_string_lossy().into_owned();
+        rig.call(SEND, json!({"draft_folder": folder, "text": "Build it"}))
+            .unwrap();
+        rig.change("turn_ended");
+        let until = Instant::now() + Duration::from_secs(10);
+        while heard.lock().unwrap().len() < 2 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let row = "agy:fresh-1".to_string();
+        assert_eq!(
+            *heard.lock().unwrap(),
+            [
+                (row.clone(), crate::network_turns::Turn::Started),
+                (row, turn)
+            ],
+            "{why}"
+        );
+    }
+}

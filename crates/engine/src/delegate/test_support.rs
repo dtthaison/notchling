@@ -83,6 +83,7 @@ pub fn rig(agy: AcpFake) -> Rig {
         path: "/fake/bin".into(),
         network: true,
         continue_after_network: true,
+        network_waits: &[Duration::ZERO; 3],
         heard: None,
         catalog_file: Some(root.join("catalog.json")),
         notchling_binary: PathBuf::from("/fake/notchling"),

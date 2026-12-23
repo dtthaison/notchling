@@ -433,6 +433,7 @@ pub fn run(
         wired.agy.reap();
         wired.hosts.reap();
         wired.turns.tick(wall_ms());
+        wired.network_turns.tick(wall_ms());
         let now = lister.watched();
         if now != watched {
             drop(watch.take());

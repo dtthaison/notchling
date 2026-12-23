@@ -47,6 +47,36 @@ pub fn parse_line(line: &str) -> Event {
     }
 }
 
+const STREAM: &str = "stream disconnected before completion";
+const LOST: [&str; 2] = [
+    "Connection failed: ",
+    "Error while reading the server response",
+];
+const STREAM_LOST: [&str; 15] = [
+    "error sending request",
+    "error decoding response body",
+    "stream closed before",
+    "idle timeout waiting for",
+    "Transport error",
+    "network error",
+    "websocket closed",
+    "connection closed",
+    "Connection reset",
+    "timed out",
+    "IO error",
+    "roken pipe",
+    "tls handshake",
+    "failed to lookup address",
+    "without closing handshake",
+];
+
+pub fn lost_network(failure: &str) -> bool {
+    LOST.iter().any(|sign| failure.contains(sign))
+        || failure
+            .split_once(STREAM)
+            .is_some_and(|(_, why)| STREAM_LOST.iter().any(|sign| why.contains(sign)))
+}
+
 #[cfg(test)]
 #[path = "events_tests.rs"]
 mod tests;

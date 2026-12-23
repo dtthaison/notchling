@@ -181,6 +181,14 @@ if [ -f turns ]; then
     echo '{"type":"thread.started","thread_id":"019e-s1"}'
     (n=0; while [ ! -e release ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done) >/dev/null 2>&1 &
 fi
+if [ -f drop ]; then
+    rm drop
+    mkdir -p "$CODEX_HOME/sessions/2026/12/12"
+    echo own > "$CODEX_HOME/sessions/2026/12/12/rollout-2026-12-12T01-02-03-019e-s1.jsonl"
+    echo '{"type":"thread.started","thread_id":"019e-s1"}'
+    echo '{"type":"turn.failed","error":{"message":"stream disconnected before completion: error sending request"}}'
+    exit 1
+fi
 if [ -f renew ]; then
     cp renew "$CODEX_HOME/auth.json"
 fi
@@ -303,6 +311,22 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
         assert_eq!(homes.lines().count(), 2);
         assert!(homes.lines().all(|s| s == dir.to_string_lossy()));
         assert!(flow.accounts.switches.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_private_run_the_network_cut_off_goes_on_in_the_same_home() {
+        let (rig, _flow, _keychain) = setup(100.0);
+        fs::write(rig.folder.join("drop"), b"").unwrap();
+        let args = ["codex", "--timeout", "300", "--json", "--", "review"];
+        let (ran, _dir) = super::super::super::delegate_recorded(&rig, &args);
+        assert_eq!(ran.code, 0, "{}", ran.out);
+        let out: Value = serde_json::from_str(&ran.out).unwrap();
+        assert_eq!(
+            (&out["reply"], &out["session"]),
+            (&json!("done"), &json!("019e-s1"))
+        );
+        let homes = fs::read_to_string(rig.folder.join("homes")).unwrap();
+        assert_eq!(homes.lines().count(), 2, "{homes}");
     }
 
     #[test]
