@@ -10,11 +10,11 @@ use notchling_local_api::ClientKind;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Mutex;
 
-const TOKEN: &str = "fake-token-value-0001";
-const PASSWORD: &str = "fake-password-0002";
+pub const TOKEN: &str = "fake-token-value-0001";
+pub const PASSWORD: &str = "fake-password-0002";
 
 #[derive(Default)]
-pub(crate) struct FakeRoom {
+pub struct FakeRoom {
     pub events: Mutex<Vec<(String, String, Value)>>,
     pub follows: AtomicBool,
 }
@@ -44,8 +44,8 @@ impl FakeRoom {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct FakeItem {
-    data: Arc<Mutex<Option<Vec<u8>>>>,
+pub struct FakeItem {
+    pub data: Arc<Mutex<Option<Vec<u8>>>>,
     pub(super) reads: Arc<Mutex<u32>>,
 }
 
@@ -60,15 +60,15 @@ impl VaultKeychain for FakeItem {
     }
 }
 
-pub(super) struct Setup {
-    pub(super) ops: Arc<VaultOps>,
+pub struct Setup {
+    pub ops: Arc<VaultOps>,
     pub(super) room: Arc<FakeRoom>,
     pub(super) item: FakeItem,
-    pub(super) switch: Arc<SwitchFlag>,
-    pub(super) sink: Arc<MemorySink>,
+    pub switch: Arc<SwitchFlag>,
+    pub sink: Arc<MemorySink>,
     pub(super) consent: Arc<ConsentOps>,
     pub(super) consent_sink: Arc<MemorySink>,
-    skew: Arc<AtomicI64>,
+    pub skew: Arc<AtomicI64>,
     pub(super) dir: std::path::PathBuf,
 }
 
@@ -89,26 +89,26 @@ impl Setup {
         self.skew.fetch_add(ms, Ordering::SeqCst);
     }
 
-    fn list_text(&self) -> String {
+    pub fn list_text(&self) -> String {
         notchling_engine::store::doc(&self.dir, notchling_engine::vault::list::INDEX_DOC)
             .unwrap()
             .unwrap_or_default()
     }
-    fn audit(&self) -> String {
+    pub fn audit(&self) -> String {
         format!("{:?}", self.sink.events())
     }
-    fn outside(&self) -> String {
+    pub fn outside(&self) -> String {
         let events = format!("{:?}", self.room.events.lock().unwrap());
         let list = self.list_text();
         format!("{events}\n{}\n{list}", self.audit())
     }
 }
 
-pub(super) fn setup(tag: &str, on: bool) -> Setup {
+pub fn setup(tag: &str, on: bool) -> Setup {
     setup_with(tag, on, None, None)
 }
 
-pub(super) fn setup_with(
+pub fn setup_with(
     tag: &str,
     on: bool,
     inbox: Option<Arc<crate::inbox_ops::InboxOps>>,
@@ -117,7 +117,7 @@ pub(super) fn setup_with(
     setup_full(tag, on, inbox, timing, None)
 }
 
-pub(super) fn setup_full(
+pub fn setup_full(
     tag: &str,
     on: bool,
     inbox: Option<Arc<crate::inbox_ops::InboxOps>>,
@@ -181,7 +181,7 @@ pub(super) fn setup_full(
     }
 }
 
-fn caller(tier: Tier, client: ClientKind) -> Caller {
+pub fn caller(tier: Tier, client: ClientKind) -> Caller {
     Caller {
         tier,
         client,
@@ -190,15 +190,15 @@ fn caller(tier: Tier, client: ClientKind) -> Caller {
     }
 }
 
-pub(super) fn app() -> Caller {
+pub fn app() -> Caller {
     caller(Tier::App, ClientKind::App)
 }
 
-pub(super) fn agent() -> Caller {
+pub fn agent() -> Caller {
     caller(Tier::Agent, ClientKind::Cli)
 }
 
-pub(super) fn seed(s: &Setup, ask: bool) {
+pub fn seed(s: &Setup, ask: bool) {
     let gh = json!({"name": "gh", "kind": "token", "url": "https://api.github.com", "ask": ask});
     s.ops
         .call(
@@ -218,7 +218,7 @@ pub(super) fn seed(s: &Setup, ask: bool) {
         .unwrap();
 }
 
-pub(super) fn err(result: Result<Value, ApiError>) -> ApiError {
+pub fn err(result: Result<Value, ApiError>) -> ApiError {
     result.unwrap_err()
 }
 
@@ -426,7 +426,7 @@ fn ask_first_with_no_app_is_denied_without_reading_a_value() {
     );
 }
 
-pub(super) fn pending_use(s: &Setup) -> (std::thread::JoinHandle<Result<Value, ApiError>>, Value) {
+pub fn pending_use(s: &Setup) -> (std::thread::JoinHandle<Result<Value, ApiError>>, Value) {
     s.room.follows.store(true, Ordering::SeqCst);
     let asked = || {
         let events = s.room.events.lock().unwrap();
@@ -567,7 +567,7 @@ fn the_app_leaving_or_the_switch_going_off_ends_the_wait() {
     assert!(s.ops.approvals.is_empty());
 }
 
-pub(super) fn ask(s: &Setup, args: Value) -> (Value, Value) {
+pub fn ask(s: &Setup, args: Value) -> (Value, Value) {
     let reply = s.ops.call(&agent(), ops::VAULT_REQUEST, &args).unwrap();
     let event = s
         .room
@@ -576,7 +576,7 @@ pub(super) fn ask(s: &Setup, args: Value) -> (Value, Value) {
     (reply, event)
 }
 
-pub(super) fn until<T>(mut probe: impl FnMut() -> Option<T>) -> T {
+pub fn until<T>(mut probe: impl FnMut() -> Option<T>) -> T {
     for _ in 0..500 {
         if let Some(found) = probe() {
             return found;
@@ -586,7 +586,7 @@ pub(super) fn until<T>(mut probe: impl FnMut() -> Option<T>) -> T {
     panic!("timed out");
 }
 
-pub(super) fn ended(s: &Setup, id: &str) -> Value {
+pub fn ended(s: &Setup, id: &str) -> Value {
     let row = s
         .consent
         .wait_for(id, Duration::from_secs(5))

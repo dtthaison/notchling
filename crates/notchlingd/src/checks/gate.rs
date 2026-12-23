@@ -1,13 +1,13 @@
 use crate::acting_ops::Room;
 use crate::checks_gate_run::{post, GateBoard, Runs, Tree, Waited};
 use crate::checks_ops::{project_path, ChecksOps};
+pub use crate::checks_project::project_of;
 use crate::checks_turn_end::set_feedback;
 use crate::inbox_ops::{InboxOps, Responder};
 use notchling_engine::bridge::model::SessionGate;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::{topics, ApiError, Caller, ClientKind, ErrorCode};
 use notchling_locale as t;
-use notchling_work::checks::config::CONFIG_PATH;
 use notchling_work::checks::gate::{
     only_timed_out, GateBook, GateSettings, OnTimeout, Outcome, PassReason, ProjectGate,
     RETRIES_RANGE,
@@ -157,18 +157,6 @@ pub fn card_item(id: &str, session: &str, project: &str, detail: &str, created_m
         ],
         state: State::Open,
         ..Default::default()
-    }
-}
-
-pub fn project_of(cwd: &Path) -> Option<PathBuf> {
-    let mut at = std::fs::canonicalize(cwd).ok()?;
-    loop {
-        if at.join(CONFIG_PATH).is_file() {
-            return Some(at);
-        }
-        if !at.pop() {
-            return None;
-        }
     }
 }
 

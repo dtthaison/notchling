@@ -10,19 +10,19 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-const SESSION: &str = "5a1b0001-0000-4000-8000-000000000001";
-const OWN_EXE: &str = "/Applications/Notchling.app/notchling";
+pub const SESSION: &str = "5a1b0001-0000-4000-8000-000000000001";
+pub const OWN_EXE: &str = "/Applications/Notchling.app/notchling";
 
-struct Table {
-    parents: HashMap<u32, u32>,
-    argvs: HashMap<u32, Vec<String>>,
-    exes: HashMap<u32, PathBuf>,
-    gone: HashSet<u32>,
-    starts: HashMap<u32, u64>,
+pub struct Table {
+    pub parents: HashMap<u32, u32>,
+    pub argvs: HashMap<u32, Vec<String>>,
+    pub exes: HashMap<u32, PathBuf>,
+    pub gone: HashSet<u32>,
+    pub starts: HashMap<u32, u64>,
 }
 
 impl Table {
-    fn new() -> Table {
+    pub fn new() -> Table {
         let mut table = Table {
             parents: HashMap::new(),
             argvs: HashMap::new(),
@@ -39,7 +39,7 @@ impl Table {
         table
     }
 
-    fn process(&mut self, pid: u32, argv: &[&str]) {
+    pub fn process(&mut self, pid: u32, argv: &[&str]) {
         self.argvs
             .insert(pid, argv.iter().map(|a| (*a).to_owned()).collect());
         let exe = if argv[0].ends_with("notchling") {
@@ -78,10 +78,10 @@ impl Processes for Table {
     }
 }
 
-struct Home(PathBuf);
+pub struct Home(pub PathBuf);
 
 impl Home {
-    fn new(tag: &str) -> Home {
+    pub fn new(tag: &str) -> Home {
         let dir = std::env::temp_dir().join(format!("nl-ident-agent-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".claude/sessions")).unwrap();
@@ -98,7 +98,7 @@ impl Home {
         Home(dir)
     }
 
-    fn lease(&self, text: &str) {
+    pub fn lease(&self, text: &str) {
         std::fs::write(self.0.join(format!("data/agent/run/{SESSION}.lock")), text).unwrap();
     }
 }
@@ -109,13 +109,13 @@ impl Drop for Home {
     }
 }
 
-fn salt() -> LateSalt {
+pub fn salt() -> LateSalt {
     let cell = OnceLock::new();
     let _ = cell.set(Salt([7; 32]));
     Arc::new(cell)
 }
 
-fn identify(home: &Home, table: Table, with_agent_home: bool) -> AgentIdentity {
+pub fn identify(home: &Home, table: Table, with_agent_home: bool) -> AgentIdentity {
     let root = &home.0;
     let identifier = Identifier::new(
         Roots::new(root, &root.join("data")),
@@ -133,7 +133,7 @@ fn identify(home: &Home, table: Table, with_agent_home: bool) -> AgentIdentity {
     identifier.identify(900)
 }
 
-fn assert_unverified(who: &AgentIdentity) {
+pub fn assert_unverified(who: &AgentIdentity) {
     assert!(!who.verified);
     assert_eq!(who.session, None);
     assert_eq!(who.tool, AgentTool::Shell);
@@ -152,28 +152,6 @@ fn a_command_under_a_notchling_agent_with_a_live_lease_is_that_session() {
         Some(format!("notchling:{SESSION}").as_str())
     );
     assert_eq!(who.folder.as_deref(), Some("/work/demo"));
-}
-
-#[test]
-fn a_notchling_agent_session_passes_the_checks_that_want_a_session() {
-    let home = Home::new("ops");
-    home.lease("800 5000\n");
-    let who = identify(&home, Table::new(), true);
-    let (session, organization) =
-        crate::daemon_wiring_machines::machines_ops::caller_of(&who).unwrap();
-    assert_eq!(session, format!("notchling:{SESSION}"));
-    assert!(!organization.is_empty());
-    assert!(crate::setup_cards::session_of(&who).is_ok());
-}
-
-#[test]
-fn a_session_name_in_the_environment_alone_names_no_session() {
-    let home = Home::new("forged");
-    std::env::set_var("NOTCHLING_AGENT_SESSION", SESSION);
-    let who = identify(&home, Table::new(), true);
-    std::env::remove_var("NOTCHLING_AGENT_SESSION");
-    assert_unverified(&who);
-    assert!(crate::daemon_wiring_machines::machines_ops::caller_of(&who).is_err());
 }
 
 #[test]

@@ -19,7 +19,7 @@ use std::time::Duration;
 
 pub const NODE_SHELL_RUN: &str = "shell.run";
 pub const NODE_DELEGATE_RUN: &str = "delegate.run";
-use crate::checks_nightly::worker::WORKER as NIGHTLY_WORKER;
+pub const NIGHTLY_WORKER: &str = "check.nightly";
 pub const NODE_OPS: [&str; 4] = [
     NODE_SHELL_RUN,
     NODE_DELEGATE_RUN,

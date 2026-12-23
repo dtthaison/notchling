@@ -48,7 +48,7 @@ struct Entry {
 }
 
 struct Inner {
-    nightly: Arc<crate::checks_nightly::worker::Worker>,
+    nightly: OnceLock<Arc<dyn NightlyRuns>>,
     data: PathBuf,
     reporter: Arc<dyn Reporter>,
     grants: OnceLock<ShellGrants>,
@@ -56,6 +56,17 @@ struct Inner {
     grace_ms: AtomicU64,
     jobs: Mutex<BTreeMap<String, Entry>>,
     watchers: Mutex<Vec<JoinHandle<()>>>,
+}
+
+pub trait NightlyRuns: Send + Sync {
+    fn query(&self, owner: &str, args: &Value, busy: bool) -> Result<Value, ApiError>;
+    fn start(
+        self: Arc<Self>,
+        owner: &str,
+        args: &Value,
+        data: PathBuf,
+        reporter: Arc<dyn Reporter>,
+    ) -> Result<Value, ApiError>;
 }
 
 pub struct ShellJobs {
@@ -268,7 +279,7 @@ impl ShellJobs {
     pub fn new(data: PathBuf, reporter: Arc<dyn Reporter>) -> Arc<ShellJobs> {
         Arc::new(ShellJobs {
             inner: Arc::new(Inner {
-                nightly: Arc::default(),
+                nightly: OnceLock::new(),
                 data,
                 reporter,
                 grants: OnceLock::new(),
@@ -313,11 +324,23 @@ impl ShellJobs {
         Duration::from_millis(self.inner.grace_ms.load(Ordering::SeqCst))
     }
 
+    pub fn with_nightly(self: Arc<Self>, nightly: Arc<dyn NightlyRuns>) -> Arc<ShellJobs> {
+        let _ = self.inner.nightly.set(nightly);
+        self
+    }
+
+    fn nightly(&self) -> Result<Arc<dyn NightlyRuns>, ApiError> {
+        self.inner.nightly.get().cloned().ok_or_else(|| {
+            ApiError::new(ErrorCode::Forbidden, "This machine cannot run checks.")
+                .with_reason("no_machine")
+        })
+    }
+
     pub(crate) fn nightly_query(&self, owner: &str, args: &Value) -> Result<Value, ApiError> {
         let busy = lock(&self.inner.jobs)
             .values()
             .any(|job| job.ended.is_none());
-        self.inner.nightly.query(owner, args, busy)
+        self.nightly()?.query(owner, args, busy)
     }
 
     pub(crate) fn nightly_run(&self, owner: &str, args: &Value) -> Result<Value, ApiError> {
@@ -327,7 +350,7 @@ impl ShellJobs {
         {
             return Err(failed("busy"));
         }
-        self.inner.nightly.start(
+        self.nightly()?.start(
             owner,
             args,
             self.inner.data.clone(),

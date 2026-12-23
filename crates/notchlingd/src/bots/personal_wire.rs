@@ -14,7 +14,7 @@ use crate::bots_personal_brain::{
 };
 use crate::bots_personal_ops::HoldSink;
 use crate::bots_personal_ops::PersonalOps;
-use crate::daemon_wiring::Wired;
+pub use crate::launch_spawn::own_exe;
 use crate::layout::Layout;
 
 pub fn tool_of(name: &str) -> Option<Tool> {
@@ -57,10 +57,6 @@ pub fn pool_from(
 
 pub const BRAIN_ENV: &str = "NOTCHLING_BOT_BRAIN";
 
-pub fn own_exe() -> Option<PathBuf> {
-    std::env::current_exe().and_then(std::fs::canonicalize).ok()
-}
-
 #[cfg(debug_assertions)]
 pub fn brain_exe(set: Option<std::ffi::OsString>) -> Option<PathBuf> {
     match set.filter(|v| !v.is_empty()) {
@@ -77,7 +73,10 @@ pub fn brain_exe(_set: Option<std::ffi::OsString>) -> Option<PathBuf> {
 pub fn bind_brain(
     personal: &Arc<PersonalOps>,
     layout: &Layout,
-    wired: &Wired,
+    (catalog, limits): (
+        Arc<crate::catalog_ops::CatalogService>,
+        Arc<crate::limits_ops::LimitsOps>,
+    ),
     broker: Arc<crate::bots_broker::Broker>,
 ) {
     let Some(exe) = brain_exe(std::env::var_os(BRAIN_ENV)) else {
@@ -120,7 +119,6 @@ pub fn bind_brain(
     );
     let run = process_run(exe, POOL_TIMEOUT_SECS);
     let settings: PathBuf = layout.data_dir.join("settings.json");
-    let catalog = wired.catalog.clone();
     bind_judge(
         personal,
         layout,
@@ -129,7 +127,6 @@ pub fn bind_brain(
         settings.clone(),
         catalog.clone(),
     );
-    let limits = wired.limits.clone();
     personal.bind_holds(hold_sink(
         limits.clone(),
         Arc::new(crate::cluster_invite::now_ms),
@@ -297,22 +294,29 @@ pub fn fetched_reader(projects: PathBuf) -> crate::bots_personal_ops::runner::Fe
     })
 }
 
-pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, wired: &Wired) {
-    if let Some(embed) = wired.embed.get() {
+pub struct RoutineParts<'a> {
+    pub embed: Option<&'a Arc<crate::embed_ops::EmbedOps>>,
+    pub inbox: Arc<crate::inbox_ops::InboxOps>,
+    pub awake: &'a crate::awake_loop::AwakeLoop,
+    pub bots: Option<&'a Arc<crate::bots_loop::BotsLoop>>,
+}
+
+pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, parts: RoutineParts<'_>) {
+    if let Some(embed) = parts.embed {
         let weak = Arc::downgrade(embed);
         personal.bind_recall(Arc::new(move || weak.upgrade()?.recall_embed()));
     }
     personal.bind_fetched(fetched_reader(layout.claude_dir.join("projects")));
-    let inbox = wired.inbox.clone();
+    let inbox = parts.inbox;
     personal.bind_notify(Arc::new(move |n| {
         inbox.raise(notice_item(&n), None);
     }));
     personal.recover_actions(crate::acting_ops::now_ms());
     let scheduled = personal.clone();
-    wired.awake.bind_scheduled(Box::new(move || {
+    parts.awake.bind_scheduled(Box::new(move || {
         scheduled.awake_wanted(crate::acting_ops::now_ms())
     }));
-    if let Some(bots) = wired.bots.get() {
+    if let Some(bots) = parts.bots {
         bots.add_sweep(Arc::new(crate::bots_personal_ops::runner::RoutineSweep(
             personal.clone(),
         )));

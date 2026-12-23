@@ -152,24 +152,6 @@ fn the_work_commands_map_to_their_ops() {
 }
 
 #[test]
-fn the_commands_parse_to_their_variants() {
-    assert_eq!(
-        crate::cli::parse(["outputs".to_string()]),
-        Ok(crate::cli::Command::Run {
-            name: "outputs",
-            args: vec![]
-        })
-    );
-    assert_eq!(
-        crate::cli::parse(["output".to_string(), "o-1".to_string()]),
-        Ok(crate::cli::Command::Run {
-            name: "output",
-            args: vec!["o-1".to_string()]
-        })
-    );
-}
-
-#[test]
 fn the_removed_line_names_the_output() {
     let reply = json!({"request": {"change": {"id": "o-4"}}});
     assert_eq!(

@@ -6,7 +6,7 @@ use notchling_local_api::ErrorCode;
 use notchling_work::bots::TriggerKind;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-pub(crate) struct Rig {
+pub struct Rig {
     pub c: Cards,
     pub ops: Arc<BotsOps>,
     pub store: Arc<BotStore>,

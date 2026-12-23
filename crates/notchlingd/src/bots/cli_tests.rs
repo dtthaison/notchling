@@ -419,17 +419,6 @@ fn the_usage_names_every_subcommand() {
 }
 
 #[test]
-fn the_command_parses_to_the_bot_command() {
-    assert_eq!(
-        crate::cli::parse(["bot".to_string(), "list".to_string()]),
-        Ok(crate::cli::Command::Run {
-            name: "bot",
-            args: vec!["list".to_string()]
-        })
-    );
-}
-
-#[test]
 fn phase_three_bot_commands_route_to_the_reserved_ops() {
     for (words, op) in [
         (&["publishes", "--item", "w"][..], ops::BOTS_PUBLISHES),

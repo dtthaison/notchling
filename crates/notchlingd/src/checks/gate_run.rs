@@ -1,5 +1,7 @@
 use crate::checks_gate::GATE_SET;
 use crate::checks_ops::ChecksOps;
+use crate::checks_project::git;
+pub use crate::checks_project::{git_lines, TREE_DEADLINE};
 use notchling_engine::bridge::model::SessionGate;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::ApiError;
@@ -7,15 +9,11 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-pub const TREE_DEADLINE: Duration = Duration::from_secs(5);
 pub const MAX_RUNS: usize = 64;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -324,45 +322,6 @@ impl ChecksOps {
             }
         }
     }
-}
-
-fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut out = child.stdout.take()?;
-    let (send, recv) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let read = out.read_to_end(&mut bytes).map(|_| bytes);
-        let _ = send.send(read);
-    });
-    let Ok(Ok(bytes)) = recv.recv_timeout(TREE_DEADLINE) else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
-    };
-    let status = child.wait().ok()?;
-    status.success().then_some(bytes)
-}
-
-pub fn git_lines(root: &Path, args: &[&str]) -> Option<Vec<String>> {
-    let out = git(root, args)?;
-    Some(
-        String::from_utf8_lossy(&out)
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect(),
-    )
 }
 
 pub fn git_tree(root: &Path) -> Option<TreeState> {

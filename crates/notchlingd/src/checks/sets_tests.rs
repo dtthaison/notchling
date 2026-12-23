@@ -550,3 +550,21 @@ fn only_a_jobs_own_folder_is_its_build_folder() {
     std::os::unix::fs::symlink(&other, &own).unwrap();
     assert_eq!(job_build(&shared, &repo, Some(&job)), None);
 }
+
+#[test]
+fn a_check_step_sees_the_review_scope_only_in_a_safe_form() {
+    use crate::checks_sets::{review_env, REVIEW_NOT_BY_ENV, REVIEW_SINCE_ENV};
+    let args = json!({"since": "0123abcd", "notBy": "gpt-6.3-astra"});
+    assert_eq!(
+        review_env(&args, REVIEW_SINCE_ENV).as_deref(),
+        Some("0123abcd")
+    );
+    assert_eq!(
+        review_env(&args, REVIEW_NOT_BY_ENV).as_deref(),
+        Some("gpt-6.3-astra")
+    );
+    let odd = json!({"since": "HEAD; rm -rf", "notBy": "a b"});
+    assert_eq!(review_env(&odd, REVIEW_SINCE_ENV), None);
+    assert_eq!(review_env(&odd, REVIEW_NOT_BY_ENV), None);
+    assert_eq!(review_env(&json!({}), REVIEW_SINCE_ENV), None);
+}

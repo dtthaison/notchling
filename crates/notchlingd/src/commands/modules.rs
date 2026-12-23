@@ -12,6 +12,8 @@ pub mod commands_checks;
 pub mod commands_claude_mcp;
 #[path = "cluster.rs"]
 pub mod commands_cluster;
+#[path = "delivery.rs"]
+pub mod commands_delivery;
 #[path = "github.rs"]
 pub mod commands_github;
 #[path = "inbox.rs"]
@@ -24,6 +26,8 @@ pub mod commands_jobs;
 pub mod commands_limits;
 #[path = "machines.rs"]
 pub mod commands_machines;
+#[path = "release.rs"]
+pub mod commands_release;
 #[path = "search.rs"]
 pub mod commands_search;
 #[path = "sessions.rs"]

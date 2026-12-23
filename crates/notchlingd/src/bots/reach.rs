@@ -23,15 +23,13 @@ use serde_json::{json, Value};
 use crate::bots_checks::{of_organization, organized, Fleet, NodeChecks, Unmatched};
 use crate::bots_personal_brain::ACTIVE_ACCOUNT;
 use crate::bots_personal_ops::with_media_lock;
+use crate::cluster_workspace::{
+    MemberCalls, NODE_BOT_ACK, NODE_BOT_FILE, NODE_BOT_OUTBOX, NODE_BOT_START, NODE_BOT_STATUS,
+    NODE_BOT_STOP,
+};
 use crate::switches::SwitchFlag;
 use notchling_engine::machines::registry::RegistryFiles;
 
-pub(crate) const NODE_BOT_START: &str = "bots.run.start";
-pub(crate) const NODE_BOT_STATUS: &str = "bots.run.status";
-pub(crate) const NODE_BOT_STOP: &str = "bots.run.stop";
-pub(crate) const NODE_BOT_OUTBOX: &str = "bots.run.outbox";
-pub(crate) const NODE_BOT_FILE: &str = "bots.run.file";
-pub(crate) const NODE_BOT_ACK: &str = "bots.run.ack";
 const MAX_STAGED: usize = 512;
 const LOST_AFTER: u32 = 20;
 const MAX_DROPPED: usize = 32;
@@ -56,18 +54,6 @@ pub(crate) fn set_member_gate(gate: Option<Arc<dyn MemberGate>>) {
 
 pub(crate) fn member_gate() -> Option<Arc<dyn MemberGate>> {
     lock(&MEMBER_GATE).clone()
-}
-
-pub(crate) fn is_node_op(op: &str) -> bool {
-    matches!(
-        op,
-        NODE_BOT_START
-            | NODE_BOT_STATUS
-            | NODE_BOT_STOP
-            | NODE_BOT_OUTBOX
-            | NODE_BOT_FILE
-            | NODE_BOT_ACK
-    )
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -946,6 +932,12 @@ impl MemberRuns {
             finish.ended = true;
         });
         Ok(json!({"job": job}))
+    }
+}
+
+impl MemberCalls for MemberRuns {
+    fn call(&self, op: &str, args: &Value, caller: &str) -> Result<Value, ApiError> {
+        MemberRuns::call(self, op, args, caller)
     }
 }
 

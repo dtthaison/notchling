@@ -1,5 +1,4 @@
-use crate::checks_gate::project_of;
-use crate::checks_gate_run::git_lines;
+use crate::checks_project::{git_lines, project_of};
 use notchling_engine::delegate::deps::{EndChecks, Ended, GateAsk, ReviewLoop, Reviewed};
 use notchling_engine::delegate::review_loop::{changes_in, REVIEW_LINE};
 use notchling_local_api::{ops, ApiError, Client, ClientKind};

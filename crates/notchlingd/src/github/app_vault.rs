@@ -1,5 +1,4 @@
 use crate::bots_publish::KEY_NAME;
-use crate::daemon_wiring::Wired;
 use crate::github_app_ops::{Cards, KeyVault};
 use crate::github_app_wiring;
 use crate::inbox_ops::InboxOps;
@@ -118,7 +117,7 @@ impl Cards for InboxCards {
 
 pub fn wire(
     store: &Arc<BotStore>,
-    wired: &Wired,
+    (vault, inbox): (Arc<VaultOps>, Arc<InboxOps>),
     layout: &Layout,
 ) -> Arc<crate::github_app_ops::GithubAppOps> {
     let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
@@ -129,7 +128,7 @@ pub fn wire(
         .filter_map(|row| store.project_repo(&row.project).ok().flatten())
         .map(|row| (row.root, row.repo))
         .collect();
-    let index = wired.vault.clone();
+    let index = vault.clone();
     let has_key = move |org: &str| key_in_org(&index, org, KEY_NAME);
     github_app_wiring::migrate(
         &orgs,
@@ -141,10 +140,14 @@ pub fn wire(
     crate::github_app_ops::GithubAppOps::new(
         orgs,
         layout.data_dir.clone(),
-        Arc::new(RealKeyVault::new(wired.vault.clone())),
+        Arc::new(RealKeyVault::new(vault)),
         Arc::new(Https),
-        Arc::new(InboxCards(wired.inbox.clone())),
+        Arc::new(InboxCards(inbox)),
         Arc::new(|app: &str, key: &str| AppClient::jwt(app, key)),
         Arc::new(crate::acting_ops::now_ms),
     )
 }
+
+#[cfg(test)]
+#[path = "app_vault_tests.rs"]
+mod tests;

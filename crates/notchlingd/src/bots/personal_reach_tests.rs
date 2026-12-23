@@ -94,7 +94,7 @@ fn stop_reaches_the_remote_run_and_its_outputs_stay_away() {
     assert_eq!(media_count(&ops), 0);
     let left = fleet
         .member
-        .call(crate::bots_reach::NODE_BOT_OUTBOX, &whose(), "mac")
+        .call(crate::cluster_workspace::NODE_BOT_OUTBOX, &whose(), "mac")
         .expect("outbox");
     assert_eq!(left["files"], json!([]));
 }
@@ -103,7 +103,7 @@ fn stop_reaches_the_remote_run_and_its_outputs_stay_away() {
 fn outputs_left_by_a_failed_trip_come_home_on_the_sweep() {
     let (_d, ops, fleet, _cards) = pinned_rig("machine-retry");
     pin(&ops);
-    crate::bots_reach::tests::fail(&fleet, crate::bots_reach::NODE_BOT_OUTBOX);
+    crate::bots_reach::tests::fail(&fleet, crate::cluster_workspace::NODE_BOT_OUTBOX);
     let said = within(20, {
         let ops = ops.clone();
         move || {
@@ -130,7 +130,7 @@ fn outputs_left_by_a_failed_trip_come_home_on_the_sweep() {
 fn a_member_gone_before_the_start_falls_back_here_and_the_row_says_so() {
     let (_d, ops, fleet, _cards) = pinned_rig("machine-gone");
     pin(&ops);
-    crate::bots_reach::tests::fail(&fleet, crate::bots_reach::NODE_BOT_START);
+    crate::bots_reach::tests::fail(&fleet, crate::cluster_workspace::NODE_BOT_START);
     within(20, {
         let ops = ops.clone();
         move || {
@@ -223,7 +223,7 @@ fn a_pinned_bot_runs_on_its_member_and_its_outputs_come_home() {
     assert_eq!(media["items"].as_array().map(Vec::len), Some(1), "{media}");
     let left = fleet
         .member
-        .call(crate::bots_reach::NODE_BOT_OUTBOX, &whose(), "mac")
+        .call(crate::cluster_workspace::NODE_BOT_OUTBOX, &whose(), "mac")
         .expect("outbox");
     assert_eq!(left["files"], json!([]));
     assert!(d

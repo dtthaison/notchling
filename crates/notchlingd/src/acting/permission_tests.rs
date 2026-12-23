@@ -88,7 +88,7 @@ impl Attacher for DialogAttacher {
 }
 
 struct Setup {
-    ops: ActingOps,
+    pub ops: ActingOps,
     attached: Arc<Mutex<Vec<String>>>,
     writes: Arc<Mutex<Vec<String>>>,
 }

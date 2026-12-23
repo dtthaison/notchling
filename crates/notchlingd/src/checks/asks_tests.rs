@@ -15,15 +15,15 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const FILE: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","hi"]}]}},"env":{"pass":["PATH"]}}"#;
-const CHANGED: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","bye"]}]}},"env":{"pass":["PATH"]}}"#;
+pub const FILE: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","hi"]}]}},"env":{"pass":["PATH"]}}"#;
+pub const CHANGED: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["/bin/echo","bye"]}]}},"env":{"pass":["PATH"]}}"#;
 
-struct Rig {
-    consent: Arc<ConsentOps>,
-    checks: Arc<ChecksOps>,
-    asks: Arc<ChecksAsks>,
-    project: PathBuf,
-    tmp: TempDir,
+pub struct Rig {
+    pub consent: Arc<ConsentOps>,
+    pub checks: Arc<ChecksOps>,
+    pub asks: Arc<ChecksAsks>,
+    pub project: PathBuf,
+    pub tmp: TempDir,
 }
 
 impl Drop for Rig {
@@ -32,7 +32,7 @@ impl Drop for Rig {
     }
 }
 
-fn rig(tag: &str) -> Rig {
+pub fn rig(tag: &str) -> Rig {
     let tmp = TempDir::new(&format!("checks-asks-{tag}"));
     let project = tmp.path("project");
     std::fs::create_dir_all(project.join(".notchling")).ok();
@@ -54,7 +54,7 @@ fn rig(tag: &str) -> Rig {
     }
 }
 
-fn reason(error: &ApiError) -> String {
+pub fn reason(error: &ApiError) -> String {
     error
         .data
         .as_ref()
@@ -65,16 +65,16 @@ fn reason(error: &ApiError) -> String {
 }
 
 impl Rig {
-    fn path(&self) -> String {
+    pub fn path(&self) -> String {
         self.project.display().to_string()
     }
 
-    fn ask(&self, args: Value) -> Result<Value, ApiError> {
+    pub fn ask(&self, args: Value) -> Result<Value, ApiError> {
         self.asks
             .call(&agent_caller(), ops::CHECKS_APPROVAL_REQUEST, &args)
     }
 
-    fn card(&self) -> String {
+    pub fn card(&self) -> String {
         let reply = self
             .ask(json!({"path": self.path(), "set": "fast", "reason": "the gate needs it"}))
             .expect("ask");
@@ -82,7 +82,7 @@ impl Rig {
         reply["request"]["id"].as_str().unwrap().to_string()
     }
 
-    fn state(&self) -> Value {
+    pub fn state(&self) -> Value {
         let config = self
             .checks
             .call(
@@ -94,7 +94,7 @@ impl Rig {
         config["sets"][0].clone()
     }
 
-    fn apply_with(&self, id: &str, args: Value) -> Result<Value, ApiError> {
+    pub fn apply_with(&self, id: &str, args: Value) -> Result<Value, ApiError> {
         let mut args = args;
         args["consentId"] = json!(id);
         let checks = self.checks.clone();
@@ -107,7 +107,7 @@ impl Rig {
         )
     }
 
-    fn apply(&self, id: &str) -> Result<Value, ApiError> {
+    pub fn apply(&self, id: &str) -> Result<Value, ApiError> {
         let row = self.consent.get_row(id).unwrap();
         self.apply_with(id, row.change["apply"]["args"].clone())
     }
@@ -203,7 +203,7 @@ fn an_approved_set_is_not_asked_again_and_an_agent_cannot_approve() {
     assert!(direct.is_err());
 }
 
-fn steps(count: usize) -> Vec<Step> {
+pub fn steps(count: usize) -> Vec<Step> {
     (0..count)
         .map(|i| Step {
             id: format!("s{i}"),
@@ -224,7 +224,7 @@ fn step_lines_show_every_step() {
     assert!(!text.contains('+'));
 }
 
-fn write_set(r: &Rig, set: Value, top: Value) {
+pub fn write_set(r: &Rig, set: Value, top: Value) {
     let mut file = json!({"version": 1, "sets": {"fast": set}, "env": {"pass": ["PATH", "HOME"]}});
     if let (Some(map), Some(extra)) = (file.as_object_mut(), top.as_object()) {
         map.extend(extra.clone());
@@ -345,7 +345,7 @@ fn a_dry_run_shows_the_card_and_opens_none() {
     assert_eq!(row.kind, CHECKS_APPROVE);
 }
 
-fn hooked(r: &Rig) -> Arc<std::sync::atomic::AtomicUsize> {
+pub fn hooked(r: &Rig) -> Arc<std::sync::atomic::AtomicUsize> {
     let settings = r.project.parent().unwrap().join("settings.json");
     std::fs::write(&settings, "{}").unwrap();
     r.checks.link_claude_settings(settings);
@@ -359,7 +359,7 @@ fn hooked(r: &Rig) -> Arc<std::sync::atomic::AtomicUsize> {
 }
 
 impl Rig {
-    fn setup_card(&self) -> String {
+    pub fn setup_card(&self) -> String {
         let reply = self
             .asks
             .call(
@@ -372,7 +372,7 @@ impl Rig {
         reply["request"]["id"].as_str().unwrap().to_string()
     }
 
-    fn cite(&self, id: &str, op: &'static str) -> Result<Value, ApiError> {
+    pub fn cite(&self, id: &str, op: &'static str) -> Result<Value, ApiError> {
         let row = self.consent.get_row(id).unwrap();
         assert_eq!(row.change["apply"]["op"], op);
         let mut args = row.change["apply"]["args"].clone();
@@ -391,7 +391,7 @@ impl Rig {
         )
     }
 
-    fn gate_on(&self) -> bool {
+    pub fn gate_on(&self) -> bool {
         self.checks.gate_settings_of(&self.path()).unwrap().on
     }
 }
@@ -538,17 +538,17 @@ fn turning_the_gate_off_needs_the_card() {
 }
 
 impl Rig {
-    fn gate_on_at_two(&self) {
+    pub fn gate_on_at_two(&self) {
         let id = self.setup_card();
         self.cite(&id, ops::CHECKS_SETUP_APPLY).expect("set up");
         assert_eq!(self.gate().retries(), 2);
     }
 
-    fn gate(&self) -> notchling_work::checks::gate::ProjectGate {
+    pub fn gate(&self) -> notchling_work::checks::gate::ProjectGate {
         self.checks.gate_settings_of(&self.path()).unwrap()
     }
 
-    fn open_cards(&self, mark: &str) -> usize {
+    pub fn open_cards(&self, mark: &str) -> usize {
         self.consent
             .store()
             .open_rows()
@@ -558,24 +558,24 @@ impl Rig {
             .count()
     }
 
-    fn set_gate(&self, mut args: Value) -> Result<Value, ApiError> {
+    pub fn set_gate(&self, mut args: Value) -> Result<Value, ApiError> {
         args["path"] = json!(self.path());
         args["reason"] = json!("tune the gate");
         self.asks
             .call(&agent_caller(), ops::CHECKS_GATE_REQUEST_SET, &args)
     }
 
-    fn pause_gate(&self, mut args: Value) -> Result<Value, ApiError> {
+    pub fn pause_gate(&self, mut args: Value) -> Result<Value, ApiError> {
         args["reason"] = json!("flaky test");
         self.asks
             .call(&agent_caller(), ops::CHECKS_GATE_REQUEST_PAUSE, &args)
     }
 
-    fn me(&self) -> notchling_local_api::Bound {
+    pub fn me(&self) -> notchling_local_api::Bound {
         self.as_root(&self.path())
     }
 
-    fn as_root(&self, root: &str) -> notchling_local_api::Bound {
+    pub fn as_root(&self, root: &str) -> notchling_local_api::Bound {
         notchling_local_api::bind_identity(Some(notchling_local_api::AgentIdentity {
             root: Some("/usr/bin/claude:1734000000".to_string()),
             folder: Some(root.to_string()),
@@ -583,7 +583,7 @@ impl Rig {
         }))
     }
 
-    fn chain_of(&self, session: &str) -> Option<Value> {
+    pub fn chain_of(&self, session: &str) -> Option<Value> {
         let status = self
             .checks
             .call(
@@ -596,7 +596,7 @@ impl Rig {
     }
 }
 
-fn wire_install_off(r: &Rig) {
+pub fn wire_install_off(r: &Rig) {
     use crate::install_ops::{InstallOps, InstallSetup};
     use crate::switches::{SwitchFlag, INSTALL, INSTALL_OFF};
     let claude = r.tmp.path("claude");
@@ -672,50 +672,6 @@ fn a_hook_install_error_restores_the_gate_and_fails_the_card() {
     assert!(!gate.on);
     assert_eq!(gate.retries(), 4);
     assert!(gate.warm);
-}
-
-#[test]
-fn setup_apply_without_a_consent_id_is_refused_and_changes_nothing() {
-    use notchling_local_api::Handler;
-    let r = rig("setup-no-consent");
-    let calls = hooked(&r);
-    let id = r.setup_card();
-    let row = r.consent.get_row(&id).unwrap();
-    let inner = row.change["apply"]["args"].clone();
-    let mut with_null = inner.clone();
-    with_null["consentId"] = Value::Null;
-    let cited: &dyn Cited = &*r.asks;
-    assert!(cited.claims(ops::CHECKS_SETUP_APPLY, &inner));
-    assert!(cited.claims(ops::CHECKS_SETUP_APPLY, &with_null));
-    let sessions = Arc::new(std::sync::Mutex::new(json!([])));
-    let wired = crate::checks_asks::wire(
-        crate::daemon_wiring::Ops::new(sessions),
-        r.consent.clone(),
-        r.checks.clone(),
-    );
-    for bad in [&inner, &with_null] {
-        let err = wired
-            .call(&app_caller(), ops::CHECKS_SETUP_APPLY, bad)
-            .expect_err("wired");
-        assert_eq!(reason(&err), "needs_consent");
-        let direct = r
-            .asks
-            .call(&app_caller(), ops::CHECKS_SETUP_APPLY, bad)
-            .expect_err("direct");
-        assert_eq!(reason(&direct), "needs_consent");
-    }
-    let card = r.card();
-    let mut wrong = inner;
-    wrong["consentId"] = json!(card);
-    let err = wired
-        .call(&app_caller(), ops::CHECKS_SETUP_APPLY, &wrong)
-        .expect_err("wrong card");
-    assert_eq!(reason(&err), "needs_consent");
-    assert_eq!(r.state()["state"], "not_approved");
-    assert!(!r.gate_on());
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
-    assert_eq!(r.consent.get_row(&id).unwrap().state.as_str(), "waiting");
-    assert_eq!(r.consent.get_row(&card).unwrap().state.as_str(), "waiting");
 }
 
 #[path = "gate_asks_tests.rs"]

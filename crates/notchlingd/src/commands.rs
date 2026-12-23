@@ -841,8 +841,8 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_bots::reach::ROWS.iter())
         .chain(crate::commands_bots::grants::ROWS.iter())
         .chain(crate::commands_github::ROWS.iter())
-        .chain(crate::delivery_cli::commands::ROWS.iter())
-        .chain(crate::release_cli::commands::ROWS.iter())
+        .chain(crate::commands_delivery::ROWS.iter())
+        .chain(crate::commands_release::ROWS.iter())
         .chain(crate::commands_checks::ROWS.iter())
 }
 
@@ -975,7 +975,3 @@ pub fn help_value(version: &str) -> Value {
     value["api"] = json!(notchling_local_api::API_VERSION);
     value
 }
-
-#[cfg(test)]
-#[path = "commands/tests.rs"]
-mod tests;

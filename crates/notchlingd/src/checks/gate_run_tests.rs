@@ -1,5 +1,6 @@
 use super::*;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::time::Instant;
 
 fn temp(name: &str) -> PathBuf {

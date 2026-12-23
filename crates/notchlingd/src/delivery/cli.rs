@@ -519,8 +519,7 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-#[path = "../commands/delivery.rs"]
-pub mod commands;
+pub use crate::commands_delivery as commands;
 #[path = "text.rs"]
 pub mod delivery_text;
 

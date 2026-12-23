@@ -345,11 +345,34 @@ pub fn hash_file(path: &Path) -> std::io::Result<String> {
     }
 }
 
+pub const NODE_BOT_START: &str = "bots.run.start";
+pub const NODE_BOT_STATUS: &str = "bots.run.status";
+pub const NODE_BOT_STOP: &str = "bots.run.stop";
+pub const NODE_BOT_OUTBOX: &str = "bots.run.outbox";
+pub const NODE_BOT_FILE: &str = "bots.run.file";
+pub const NODE_BOT_ACK: &str = "bots.run.ack";
+
+pub fn is_node_op(op: &str) -> bool {
+    matches!(
+        op,
+        NODE_BOT_START
+            | NODE_BOT_STATUS
+            | NODE_BOT_STOP
+            | NODE_BOT_OUTBOX
+            | NODE_BOT_FILE
+            | NODE_BOT_ACK
+    )
+}
+
+pub trait MemberCalls: Send + Sync {
+    fn call(&self, op: &str, args: &Value, caller: &str) -> Result<Value, ApiError>;
+}
+
 pub struct WorkspaceCalls {
     inner: Arc<dyn LocalCalls>,
     workspace: Arc<Workspace>,
     checks: Option<CheckNode>,
-    bot_runs: Option<crate::bots_reach::MemberRuns>,
+    bot_runs: Option<Arc<dyn MemberCalls>>,
     worker: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     shells: Option<Arc<crate::shell_jobs::ShellJobs>>,
 }
@@ -366,7 +389,7 @@ impl WorkspaceCalls {
         }
     }
 
-    pub(crate) fn with_bot_runs(mut self, runs: crate::bots_reach::MemberRuns) -> Self {
+    pub(crate) fn with_bot_runs(mut self, runs: Arc<dyn MemberCalls>) -> Self {
         self.bot_runs = Some(runs);
         self
     }
@@ -384,7 +407,7 @@ impl WorkspaceCalls {
     }
 
     fn internal(&self, op: &str, args: &Value, origin: &Origin) -> Option<Result<Value, ApiError>> {
-        if crate::bots_reach::is_node_op(op) {
+        if is_node_op(op) {
             return Some(if origin.tier != OriginTier::Node {
                 Err(
                     ApiError::new(ErrorCode::Forbidden, "Only a cluster node may call this.")

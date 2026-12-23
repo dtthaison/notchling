@@ -15,7 +15,7 @@ fn fail(e: ApiError) -> BridgeFailure {
 
 fn run(personal: &PersonalOps, op: &str, args: &Value) -> Result<Value, BridgeFailure> {
     personal
-        .call(&crate::bridge_backend::bridge_caller(), op, args)
+        .call(&crate::cluster_callers::bridge_caller(), op, args)
         .map_err(fail)
 }
 
@@ -245,4 +245,4 @@ fn stop_all(personal: &PersonalOps) -> Result<Value, BridgeFailure> {
 
 #[cfg(test)]
 #[path = "bots_tests.rs"]
-mod tests;
+pub mod tests;

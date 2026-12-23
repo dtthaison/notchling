@@ -1,7 +1,7 @@
-use super::tests::setup;
 use crate::event_assert::results;
 use crate::github_app_ops::KeyVault;
 use crate::github_app_vault::{key_in_org, release_for, same_org, RealKeyVault};
+use crate::vault_ops::tests::setup;
 use zeroize::Zeroizing;
 
 const PEM: &str =

@@ -8,23 +8,24 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-pub(crate) const PROJECT: &str = "octo/hello";
-pub(crate) const REPO: &str = "octo/hello";
-pub(crate) const NOW_MS: i64 = 1_800_000_000_000;
-const HOUR_MS: i64 = 3_600_000;
-const GOALS: &str = "# Goals\nGOAL-MARK: agents first, small steps.\nNever: post as the user.\n";
-const BUG: &str = r#"{"class":"bug","missing":[]}"#;
-const BUG_LACKS: &str = r#"{"class":"bug","missing":["version","steps"]}"#;
-const FEATURE: &str = r#"{"class":"feature","missing":[]}"#;
-const ENHANCEMENT: &str = r#"{"class":"enhancement","missing":[]}"#;
-const OTHER: &str = r#"{"class":"other","missing":[]}"#;
-const FITS: &str = r#"{"fits":true,"why":"It matches the goals."}"#;
-const NO_FIT: &str = r#"{"fits":false,"why":"The goals say never do this."}"#;
-const SAME_TITLE: &str = "Chat window crashes when pasting an image";
+pub const PROJECT: &str = "octo/hello";
+pub const REPO: &str = "octo/hello";
+pub const NOW_MS: i64 = 1_800_000_000_000;
+pub const HOUR_MS: i64 = 3_600_000;
+pub const GOALS: &str =
+    "# Goals\nGOAL-MARK: agents first, small steps.\nNever: post as the user.\n";
+pub const BUG: &str = r#"{"class":"bug","missing":[]}"#;
+pub const BUG_LACKS: &str = r#"{"class":"bug","missing":["version","steps"]}"#;
+pub const FEATURE: &str = r#"{"class":"feature","missing":[]}"#;
+pub const ENHANCEMENT: &str = r#"{"class":"enhancement","missing":[]}"#;
+pub const OTHER: &str = r#"{"class":"other","missing":[]}"#;
+pub const FITS: &str = r#"{"fits":true,"why":"It matches the goals."}"#;
+pub const NO_FIT: &str = r#"{"fits":false,"why":"The goals say never do this."}"#;
+pub const SAME_TITLE: &str = "Chat window crashes when pasting an image";
 
-type Job = Box<dyn FnOnce() + Send>;
+pub type Job = Box<dyn FnOnce() + Send>;
 
-pub(crate) struct Rig {
+pub struct Rig {
     pub ops: OpsRig,
     pub github: Arc<FakeGitHub>,
     pub judge: Arc<FakeDelegate>,
@@ -35,11 +36,11 @@ pub(crate) struct Rig {
     pub root: PathBuf,
 }
 
-pub(crate) fn rig(tag: &str) -> Rig {
+pub fn rig(tag: &str) -> Rig {
     rig_with(tag, "maintainer", false)
 }
 
-pub(crate) fn rig_with(tag: &str, template: &str, queued: bool) -> Rig {
+pub fn rig_with(tag: &str, template: &str, queued: bool) -> Rig {
     let ops = ops_rig(tag, true);
     ops.install(template, PROJECT);
     let root = std::env::temp_dir().join(format!("nl-verify-{tag}-{}", std::process::id()));
@@ -88,7 +89,7 @@ pub(crate) fn rig_with(tag: &str, template: &str, queued: bool) -> Rig {
     }
 }
 
-pub(crate) fn issue(number: u64, title: &str, body: &str) -> Issue {
+pub fn issue(number: u64, title: &str, body: &str) -> Issue {
     Issue {
         number,
         is_pull_request: false,
@@ -104,7 +105,7 @@ pub(crate) fn issue(number: u64, title: &str, body: &str) -> Issue {
     }
 }
 
-fn issue_json(number: u64, title: &str, state: &str, updated: &str, pull: bool) -> Value {
+pub fn issue_json(number: u64, title: &str, state: &str, updated: &str, pull: bool) -> Value {
     let mut value = json!({
         "number": number,
         "state": state,
@@ -220,7 +221,7 @@ impl Rig {
     }
 }
 
-fn earlier(number: u64, title: &str) -> Candidate {
+pub fn earlier(number: u64, title: &str) -> Candidate {
     Candidate {
         number,
         title: title.into(),
@@ -682,7 +683,7 @@ fn two_projects_need_a_name() {
     );
 }
 
-fn open_range(r: &Rig, numbers: &[u64]) {
+pub fn open_range(r: &Rig, numbers: &[u64]) {
     for number in numbers {
         r.put(*number, &format!("Distinct issue {number}"));
     }

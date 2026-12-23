@@ -253,8 +253,7 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-#[path = "../commands/release.rs"]
-pub mod commands;
+pub use crate::commands_release as commands;
 
 #[cfg(test)]
 #[path = "cli_tests.rs"]

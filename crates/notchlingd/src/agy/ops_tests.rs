@@ -8,12 +8,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
-pub(crate) const RECORDING: &str =
-    include_str!("../../../engine/tests/fixtures/notchling/acp-agy.jsonl");
-pub(crate) const SESSION: &str = "d67413c2-a0f3-4381-8a8e-e98b541d6d76";
-pub(crate) const ROW: &str = "agy:d67413c2-a0f3-4381-8a8e-e98b541d6d76";
+pub const RECORDING: &str = include_str!("../../../engine/tests/fixtures/notchling/acp-agy.jsonl");
+pub const SESSION: &str = "d67413c2-a0f3-4381-8a8e-e98b541d6d76";
+pub const ROW: &str = "agy:d67413c2-a0f3-4381-8a8e-e98b541d6d76";
 
-fn scratch(tag: &str) -> PathBuf {
+pub fn scratch(tag: &str) -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!(
         "nl-agyops-{tag}-{}-{}",
@@ -25,7 +24,7 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-fn antigravity_root(folder: &Path) -> PathBuf {
+pub fn antigravity_root(folder: &Path) -> PathBuf {
     let root = scratch("root");
     let db = Connection::open(root.join(summaries::DB_NAME)).unwrap();
     db.execute_batch(
@@ -53,7 +52,7 @@ fn antigravity_root(folder: &Path) -> PathBuf {
     root
 }
 
-fn civil(days: i64) -> (i64, i64, i64) {
+pub fn civil(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -66,10 +65,10 @@ fn civil(days: i64) -> (i64, i64, i64) {
 }
 
 #[derive(Default)]
-pub(crate) struct Sweep(Mutex<Vec<PathBuf>>);
+pub struct Sweep(pub Mutex<Vec<PathBuf>>);
 
 impl Sweep {
-    pub(crate) fn keep(&self, path: PathBuf) -> PathBuf {
+    pub fn keep(&self, path: PathBuf) -> PathBuf {
         self.0.lock().unwrap().push(path.clone());
         path
     }
@@ -83,22 +82,22 @@ impl Drop for Sweep {
     }
 }
 
-pub(crate) struct Rig {
-    pub(crate) sweep: Sweep,
-    pub(crate) root: PathBuf,
-    pub(crate) copies: PathBuf,
-    pub(crate) ops: Arc<AgyOps>,
-    pub(crate) room: Arc<FakeRoom>,
-    pub(crate) spawner: Arc<FakeSpawner>,
-    pub(crate) folder: PathBuf,
-    pub(crate) acting: Arc<Acting>,
+pub struct Rig {
+    pub sweep: Sweep,
+    pub root: PathBuf,
+    pub copies: PathBuf,
+    pub ops: Arc<AgyOps>,
+    pub room: Arc<FakeRoom>,
+    pub spawner: Arc<FakeSpawner>,
+    pub folder: PathBuf,
+    pub acting: Arc<Acting>,
 }
 
-pub(crate) fn rig_with(on: bool, spawner: FakeSpawner, binary: Option<&str>) -> Rig {
+pub fn rig_with(on: bool, spawner: FakeSpawner, binary: Option<&str>) -> Rig {
     rig_full(on, spawner, binary, Duration::from_secs(10))
 }
 
-pub(crate) fn rig_full(
+pub fn rig_full(
     on: bool,
     spawner: FakeSpawner,
     binary: Option<&str>,
@@ -137,16 +136,16 @@ pub(crate) fn rig_full(
     }
 }
 
-pub(crate) fn rig(on: bool) -> Rig {
+pub fn rig(on: bool) -> Rig {
     rig_with(on, FakeSpawner::replaying(RECORDING), Some("/fake/agy"))
 }
 
 impl Rig {
-    pub(crate) fn wait(&self, event: &str) -> Value {
+    pub fn wait(&self, event: &str) -> Value {
         self.wait_n(event, 1).remove(0)
     }
 
-    pub(crate) fn wait_n(&self, event: &str, n: usize) -> Vec<Value> {
+    pub fn wait_n(&self, event: &str, n: usize) -> Vec<Value> {
         let end = Instant::now() + Duration::from_secs(10);
         loop {
             let found = self.room.named(event);
@@ -158,7 +157,7 @@ impl Rig {
         }
     }
 
-    pub(crate) fn change(&self, change: &str) {
+    pub fn change(&self, change: &str) {
         let end = Instant::now() + Duration::from_secs(10);
         while !self
             .room
@@ -171,22 +170,22 @@ impl Rig {
         }
     }
 
-    pub(crate) fn call(&self, op: &str, args: Value) -> Result<Value, ApiError> {
+    pub fn call(&self, op: &str, args: Value) -> Result<Value, ApiError> {
         self.ops.call(op, &args)
     }
 
-    pub(crate) fn process(&self) -> FakeHandle {
+    pub fn process(&self) -> FakeHandle {
         self.spawner.spawned().remove(0)
     }
 
-    pub(crate) fn loaded(&self) -> FakeHandle {
+    pub fn loaded(&self) -> FakeHandle {
         self.call(OPEN, json!({"id": ROW})).unwrap();
         self.change("loaded");
         self.process()
     }
 }
 
-fn refused(result: Result<Value, ApiError>) -> (ErrorCode, String) {
+pub fn refused(result: Result<Value, ApiError>) -> (ErrorCode, String) {
     let e = result.unwrap_err();
     (e.code, e.message)
 }
@@ -283,12 +282,6 @@ fn the_conversation_read_works_with_acting_off_and_follows_the_open_runner() {
         !conversation.items.is_empty(),
         "session/load replayed the history"
     );
-    use crate::daemon::Ops;
-    use notchling_local_api::Handler;
-    let ops = Ops::new(Arc::new(Mutex::new(json!([])))).with_agy(rig.ops);
-    assert_eq!(ops.spec(CONVERSATION), Some(OpSpec::APP));
-    let read = ops.call(&app(), CONVERSATION, &json!({"id": ROW})).unwrap();
-    assert_eq!(read["open"], true);
 }
 
 #[test]
@@ -582,22 +575,6 @@ fn a_loaded_sessions_options_become_antigravitys_models_in_the_catalog() {
     let cached = LiveCache::new(state.join("live-models.json"));
     assert!(cached.get(Tool::Antigravity).is_some());
     assert!(!rig.room.named(topics::CATALOG_CHANGED).is_empty());
-}
-
-#[test]
-fn the_daemons_handler_routes_them_with_their_tiers() {
-    use crate::daemon::Ops;
-    use notchling_local_api::Handler;
-    let rig = rig(false);
-    let ops = Ops::new(Arc::new(Mutex::new(json!([])))).with_agy(rig.ops);
-    assert_eq!(ops.spec(SESSIONS), Some(OpSpec::AGENT_READ));
-    assert_eq!(ops.spec(SEND), Some(OpSpec::APP));
-    assert!(ops.call(&app(), SESSIONS, &json!({})).is_ok());
-    let off = ops.call(&app(), OPEN, &json!({"id": ROW})).unwrap_err();
-    assert_eq!(
-        (off.code, off.message.as_str()),
-        (ErrorCode::Forbidden, ACTING_OFF)
-    );
 }
 
 #[path = "ops_limits_tests.rs"]

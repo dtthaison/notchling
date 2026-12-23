@@ -217,9 +217,6 @@ pub(crate) fn cleaner_for(
     cleaner
 }
 
-pub(crate) fn daemon_options() -> crate::daemon::DaemonOptions {
-    crate::daemon::DaemonOptions {
-        disk: daemon_probe(std::env::var_os(WATCH_ENV).as_deref()),
-        ..crate::daemon::DaemonOptions::default()
-    }
+pub fn env_probe() -> Option<std::sync::Arc<dyn FreeSpace>> {
+    daemon_probe(std::env::var_os(WATCH_ENV).as_deref())
 }

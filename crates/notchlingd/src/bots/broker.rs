@@ -103,7 +103,7 @@ impl Launcher for PinnedLauncher {
     fn launch(&self, connector: &Connector) -> Launch {
         if connector.id == telegram::ID {
             return Launch {
-                program: crate::bots_personal_wire::own_exe().unwrap_or_default(),
+                program: crate::launch_spawn::own_exe().unwrap_or_default(),
                 args: vec![telegram::CHILD.into()],
                 path: String::new(),
             };

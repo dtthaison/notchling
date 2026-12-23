@@ -1,6 +1,6 @@
+use crate::cluster_callers::node_caller;
 use crate::cluster_inbox::{InboxCalls, Net, NetLink, Outbox, Peer, NODE_INBOX};
 use crate::cluster_node::LocalCalls;
-use crate::cluster_wiring::node_caller;
 use crate::inbox_ops_tests::{item, rig, Calls, Rig};
 use notchling_cluster::wire::{Origin, OriginTier};
 use notchling_cluster::NodeId;

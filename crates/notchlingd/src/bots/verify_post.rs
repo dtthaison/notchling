@@ -867,4 +867,4 @@ pub mod queue;
 
 #[cfg(test)]
 #[path = "verify_post_tests.rs"]
-mod tests;
+pub mod tests;

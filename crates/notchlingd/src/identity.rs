@@ -497,7 +497,7 @@ mod launch_tests;
 
 #[cfg(test)]
 #[path = "identity/agent_tests.rs"]
-mod agent_tests;
+pub mod agent_tests;
 
 #[cfg(test)]
 #[path = "identity/codex_tests.rs"]

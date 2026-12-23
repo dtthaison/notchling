@@ -530,17 +530,6 @@ impl Cited for ChecksAsks {
     }
 }
 
-pub fn wire(
-    ops: crate::daemon_wiring::Ops,
-    consent: Arc<ConsentOps>,
-    checks: Arc<ChecksOps>,
-) -> crate::daemon_wiring::Ops {
-    let asks = ChecksAsks::new(consent, checks.clone());
-    ops.with_group(checks)
-        .with_group(asks.clone())
-        .with_cited(asks)
-}
-
 #[cfg(test)]
 #[path = "asks_tests.rs"]
-mod checks_asks_tests;
+pub mod checks_asks_tests;

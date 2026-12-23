@@ -15,7 +15,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-pub(crate) struct Dir(pub(crate) PathBuf);
+pub struct Dir(pub(crate) PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {
@@ -23,38 +23,38 @@ impl Drop for Dir {
     }
 }
 
-fn dir(tag: &str) -> Dir {
+pub fn dir(tag: &str) -> Dir {
     let path = std::env::temp_dir().join(format!("nl-acc-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(path.join("home/.claude")).unwrap();
     Dir(path)
 }
 
-pub(crate) const ID1: &str = "a1a1:0101";
-pub(crate) const ID2: &str = "a2a2:0202";
+pub const ID1: &str = "a1a1:0101";
+pub const ID2: &str = "a2a2:0202";
 
-pub(crate) fn profile(id: &str, email: &str) -> String {
+pub fn profile(id: &str, email: &str) -> String {
     let (a, o) = id.split_once(':').unwrap();
     json!({"account": {"uuid": a, "email": email}, "organization": {"uuid": o, "organization_type": "claude_pro"}})
         .to_string()
 }
 
-pub(crate) fn slot(id: &str, email: &str, n: &str) -> String {
+pub fn slot(id: &str, email: &str, n: &str) -> String {
     let (a, o) = id.split_once(':').unwrap();
     json!({"claudeAiOauth": {"accessToken": format!("test-access-{n}"), "refreshToken": format!("test-refresh-{n}")},
            "oauthAccount": {"accountUuid": a, "organizationUuid": o, "emailAddress": email}})
     .to_string()
 }
 
-pub(crate) struct World {
-    pub(crate) d: Dir,
-    pub(crate) flag: Arc<SwitchFlag>,
-    pub(crate) room: Arc<FakeRoom>,
-    pub(crate) ops: AccountsOps,
-    pub(crate) sink: Arc<notchling_events::MemorySink>,
+pub struct World {
+    pub d: Dir,
+    pub flag: Arc<SwitchFlag>,
+    pub room: Arc<FakeRoom>,
+    pub ops: AccountsOps,
+    pub sink: Arc<notchling_events::MemorySink>,
 }
 
-pub(crate) fn world(
+pub fn world(
     tag: &str,
     on: bool,
     runner: Arc<dyn SecurityRunner>,
@@ -104,7 +104,7 @@ pub(crate) fn world(
     }
 }
 
-fn files_under(path: &std::path::Path) -> Vec<PathBuf> {
+pub fn files_under(path: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
         let p = entry.path();
@@ -267,14 +267,14 @@ fn lanes_are_made_listed_and_closed() {
     assert_eq!(w.room.named("accounts.changed").len(), 2);
 }
 
-fn state_of(url: &str) -> String {
+pub fn state_of(url: &str) -> String {
     url.split('&')
         .find_map(|p| p.strip_prefix("state="))
         .unwrap_or("")
         .to_string()
 }
 
-fn get(port: u16, path: &str) -> String {
+pub fn get(port: u16, path: &str) -> String {
     let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes())
         .unwrap();
@@ -465,44 +465,6 @@ fn move_all_needs_acting_for_sessions_and_closes_the_lane_then_switches() {
         .get(LIVE_SERVICE, "me")
         .unwrap()
         .contains("test-access-2"));
-}
-
-#[test]
-fn the_daemon_routes_the_groups_ops_and_keeps_their_topic_for_the_app() {
-    use crate::daemon::Ops;
-    use crate::switches::{SwitchOps, Switches};
-    use notchling_local_api::{Handler, Tier};
-    let w = world(
-        "routes",
-        false,
-        Arc::new(PanicKeychain),
-        Arc::new(PanicHttp),
-    );
-    let switches = Arc::new(Switches::off());
-    let daemon = Ops::new(Arc::new(std::sync::Mutex::new(json!([]))))
-        .with_group(Arc::new(SwitchOps::new(switches.clone(), w.room.clone())))
-        .with_group(Arc::new(w.ops));
-    assert_eq!(daemon.spec(ops::SETTINGS_SET_SWITCH), Some(OpSpec::APP));
-    assert_eq!(
-        daemon.spec(ops::SETTINGS_SWITCHES),
-        Some(OpSpec::AGENT_READ)
-    );
-    assert_eq!(daemon.spec(ops::LANES_SWITCH), Some(OpSpec::APP));
-    assert_eq!(daemon.topics(), &["sessions", "settings", "accounts"]);
-    assert_eq!(daemon.topic_tier("accounts"), Tier::App);
-    let e = daemon
-        .call(&app(), ops::ACCOUNTS_SWITCH, &json!({"id": ID1}))
-        .unwrap_err();
-    assert_eq!(e.message, ACCOUNTS_OFF);
-    let on = daemon
-        .call(
-            &app(),
-            ops::SETTINGS_SET_SWITCH,
-            &json!({"switch": "vault", "on": true}),
-        )
-        .unwrap();
-    assert_eq!(on, json!({"switch": "vault", "on": true}));
-    assert!(switches.vault.is_on() && !switches.accounts.is_on());
 }
 
 #[path = "ops_log_tests.rs"]

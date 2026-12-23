@@ -1,6 +1,6 @@
 use crate::acting_ops::now_ms;
 use crate::checks_sets::{find, Sets};
-use crate::shell_jobs::Reporter;
+use crate::shell_jobs::{NightlyRuns, Reporter};
 use notchling_cluster::{blob, JobState};
 use notchling_engine::bridge::net::crypto::base64;
 use notchling_local_api::ApiError;
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub(crate) const WORKER: &str = "check.nightly";
+pub(crate) use crate::cluster_dispatch::NIGHTLY_WORKER as WORKER;
 pub(super) const MAX_FINDINGS: usize = 512;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -300,6 +300,22 @@ fn execute(task: &Task, data: &Path) -> Result<Finished, &'static str> {
             .ok_or_else(|| "hash_changed".into())
     });
     Ok(collect(&plan.project, &task.hash, &result))
+}
+
+impl NightlyRuns for Worker {
+    fn query(&self, owner: &str, args: &Value, busy: bool) -> Result<Value, ApiError> {
+        Worker::query(self, owner, args, busy)
+    }
+
+    fn start(
+        self: Arc<Self>,
+        owner: &str,
+        args: &Value,
+        data: PathBuf,
+        reporter: Arc<dyn Reporter>,
+    ) -> Result<Value, ApiError> {
+        Worker::start(&self, owner, args, data, reporter)
+    }
 }
 
 pub(super) fn isolation(

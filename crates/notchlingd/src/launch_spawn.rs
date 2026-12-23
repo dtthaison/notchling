@@ -292,6 +292,10 @@ impl Drop for Tracked {
     }
 }
 
+pub fn own_exe() -> Option<std::path::PathBuf> {
+    std::env::current_exe().and_then(std::fs::canonicalize).ok()
+}
+
 #[cfg(test)]
 #[path = "launch_spawn_tests.rs"]
 mod tests;

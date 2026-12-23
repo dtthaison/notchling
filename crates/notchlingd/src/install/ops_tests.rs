@@ -1,18 +1,17 @@
-use crate::daemon::Ops;
 use crate::install_ops::*;
 use crate::op_group::OpGroup;
 use crate::switches::{SwitchFlag, INSTALL, INSTALL_OFF};
 use notchling_engine::delegate::skill::SkillTool;
 use notchling_engine::install::{hook_command, ToolRoots};
-use notchling_local_api::{ops, ErrorCode, Handler, OpSpec};
+use notchling_local_api::{ops, ErrorCode, OpSpec};
 use notchling_platform::paths::Os;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-pub(crate) const BINARY: &str = "/opt/notchling/bin/notchling";
-pub(crate) const USER_SETTINGS: &str = r#"{
+pub const BINARY: &str = "/opt/notchling/bin/notchling";
+pub const USER_SETTINGS: &str = r#"{
   "env": { "API_TOKEN": "sk-ant-api03-NEVERSHOWN" },
   "hooks": {
     "PreToolUse": [
@@ -22,7 +21,7 @@ pub(crate) const USER_SETTINGS: &str = r#"{
   "model": "opus"
 }
 "#;
-const SWIFT_HOOK: &str = r#"{
+pub const SWIFT_HOOK: &str = r#"{
   "hooks": {
     "PermissionRequest": [
       { "matcher": "*", "hooks": [{ "type": "command", "command": "'/Applications/Notchling.app/Contents/MacOS/Notchling' --hook", "timeout": 300 }] }
@@ -31,10 +30,10 @@ const SWIFT_HOOK: &str = r#"{
 }
 "#;
 
-pub(crate) struct Dir(PathBuf);
+pub struct Dir(pub PathBuf);
 
 impl Dir {
-    pub(crate) fn new(tag: &str) -> Dir {
+    pub fn new(tag: &str) -> Dir {
         let dir = crate::test_tmp::sweep_at_exit(
             std::env::temp_dir().join(format!("nl-installops-{tag}-{}", std::process::id())),
         );
@@ -43,11 +42,11 @@ impl Dir {
         Dir(dir)
     }
 
-    pub(crate) fn path(&self, rel: &str) -> PathBuf {
+    pub fn path(&self, rel: &str) -> PathBuf {
         self.0.join(rel)
     }
 
-    fn tree(&self) -> Vec<String> {
+    pub fn tree(&self) -> Vec<String> {
         fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
             let mut entries: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap()).collect();
             entries.sort_by_key(|e| e.file_name());
@@ -76,7 +75,7 @@ impl Drop for Dir {
     }
 }
 
-pub(crate) fn rig(dir: &Dir, settings: Option<&str>) -> InstallSetup {
+pub fn rig(dir: &Dir, settings: Option<&str>) -> InstallSetup {
     for tool in [".claude", ".codex", ".gemini/config"] {
         fs::create_dir_all(dir.path(&format!("home/{tool}"))).unwrap();
     }
@@ -98,7 +97,7 @@ pub(crate) fn rig(dir: &Dir, settings: Option<&str>) -> InstallSetup {
     }
 }
 
-pub(crate) fn ops_for(setup: InstallSetup, on: bool) -> (InstallOps, Arc<SwitchFlag>) {
+pub fn ops_for(setup: InstallSetup, on: bool) -> (InstallOps, Arc<SwitchFlag>) {
     let switch = SwitchFlag::in_memory(INSTALL, INSTALL_OFF, on);
     let stamp = Mutex::new(1_794_000_000_000u64);
     let ops = InstallOps::new(setup, switch.clone()).with_clock(Box::new(move || {
@@ -109,11 +108,11 @@ pub(crate) fn ops_for(setup: InstallSetup, on: bool) -> (InstallOps, Arc<SwitchF
     (ops, switch)
 }
 
-pub(crate) fn settings_text(dir: &Dir) -> String {
+pub fn settings_text(dir: &Dir) -> String {
     fs::read_to_string(dir.path("home/.claude/settings.json")).unwrap()
 }
 
-pub(crate) fn data(text: &str) -> Value {
+pub fn data(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
 }
 
@@ -127,11 +126,6 @@ fn the_switch_starts_off_and_only_the_plan_is_an_agent_read() {
         assert_eq!(ops.spec(op), Some(OpSpec::APP), "{op}");
     }
     assert_eq!(ops.spec("install.other"), None);
-    let handler = Ops::new(Arc::new(Mutex::new(json!([])))).with_group(Arc::new(InstallOps::new(
-        rig(&dir, None),
-        SwitchFlag::off(INSTALL, INSTALL_OFF),
-    )));
-    assert_eq!(handler.spec(ops::INSTALL_APPLY), Some(OpSpec::APP));
 }
 
 #[test]

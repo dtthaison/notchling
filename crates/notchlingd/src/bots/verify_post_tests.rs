@@ -10,10 +10,10 @@ use serde_json::Value;
 use std::sync::atomic::Ordering;
 use zeroize::Zeroizing;
 
-const LOGIN: &str = "notchling-agents[bot]";
-const PLANTED: &str = "planted-vault-value-0042";
+pub const LOGIN: &str = "notchling-agents[bot]";
+pub const PLANTED: &str = "planted-vault-value-0042";
 
-struct Keyed;
+pub struct Keyed;
 
 impl Keys for Keyed {
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
@@ -21,10 +21,10 @@ impl Keys for Keyed {
     }
 }
 
-struct Spy {
-    inner: Arc<FakeWrite>,
-    store: Arc<BotStore>,
-    ledger_before_write: Mutex<Vec<bool>>,
+pub struct Spy {
+    pub inner: Arc<FakeWrite>,
+    pub store: Arc<BotStore>,
+    pub ledger_before_write: Mutex<Vec<bool>>,
 }
 
 impl WriteTransport for Spy {
@@ -52,23 +52,23 @@ impl WriteTransport for Spy {
     }
 }
 
-type Raised = Arc<Mutex<Vec<(Item, Option<Arc<dyn Responder>>)>>>;
-type Withdrawn = Arc<Mutex<Vec<String>>>;
+pub type Raised = Arc<Mutex<Vec<(Item, Option<Arc<dyn Responder>>)>>>;
+pub type Withdrawn = Arc<Mutex<Vec<String>>>;
 
-struct PostRig {
-    r: Rig,
-    write: Arc<FakeWrite>,
-    spy: Arc<Spy>,
-    poster: Arc<Poster>,
-    raised: Raised,
-    withdrawn: Withdrawn,
+pub struct PostRig {
+    pub r: Rig,
+    pub write: Arc<FakeWrite>,
+    pub spy: Arc<Spy>,
+    pub poster: Arc<Poster>,
+    pub raised: Raised,
+    pub withdrawn: Withdrawn,
 }
 
-fn post_rig(tag: &str, post: Post) -> PostRig {
+pub fn post_rig(tag: &str, post: Post) -> PostRig {
     post_rig_gated(tag, post, Arc::new(|| Ok(())))
 }
 
-fn post_rig_gated(tag: &str, post: Post, gate: Gate) -> PostRig {
+pub fn post_rig_gated(tag: &str, post: Post, gate: Gate) -> PostRig {
     let r = rig(tag);
     let write = Arc::new(FakeWrite::new(REPO));
     let spy = Arc::new(Spy {
@@ -92,7 +92,7 @@ fn post_rig_gated(tag: &str, post: Post, gate: Gate) -> PostRig {
     }
 }
 
-fn unbound_poster(
+pub fn unbound_poster(
     r: &Rig,
     transport: Arc<dyn WriteTransport>,
     raised: Raised,
@@ -115,11 +115,11 @@ fn unbound_poster(
     )
 }
 
-fn poster_on(r: &Rig, transport: Arc<dyn WriteTransport>, raised: Raised) -> Arc<Poster> {
+pub fn poster_on(r: &Rig, transport: Arc<dyn WriteTransport>, raised: Raised) -> Arc<Poster> {
     poster_with(r, transport, raised, Arc::default(), Arc::new(|| Ok(())))
 }
 
-fn poster_with(
+pub fn poster_with(
     r: &Rig,
     transport: Arc<dyn WriteTransport>,
     raised: Raised,
@@ -138,7 +138,7 @@ fn poster_with(
     poster
 }
 
-fn verdict(number: u64, outcome: Outcome, trust: Trust, confidence: Confidence) -> VerdictRow {
+pub fn verdict(number: u64, outcome: Outcome, trust: Trust, confidence: Confidence) -> VerdictRow {
     VerdictRow {
         project: PROJECT.into(),
         repo: REPO.into(),
@@ -161,7 +161,7 @@ fn verdict(number: u64, outcome: Outcome, trust: Trust, confidence: Confidence) 
     }
 }
 
-fn statuses(nodes: bool) -> String {
+pub fn statuses(nodes: bool) -> String {
     let mut data = json!({"repository": {"issue": {"id": "I_1", "state": "OPEN", "status": null}}});
     if nodes {
         data["repository"]["planningStatuses"] = json!({"nodes": [
@@ -175,7 +175,7 @@ fn statuses(nodes: bool) -> String {
 }
 
 impl PostRig {
-    fn no_comments(&self, number: u64) {
+    pub fn no_comments(&self, number: u64) {
         self.r.github.transport().ok(
             &format!("repos/octo/hello/issues/{number}/comments"),
             "[]",
@@ -183,25 +183,25 @@ impl PostRig {
         );
     }
 
-    fn statuses(&self, nodes: bool) {
+    pub fn statuses(&self, nodes: bool) {
         self.r
             .github
             .transport()
             .ok("graphql", &statuses(nodes), None);
     }
 
-    fn run(&self, row: &VerdictRow) -> VerdictRow {
+    pub fn run(&self, row: &VerdictRow) -> VerdictRow {
         self.no_comments(row.number);
         self.r.ops.store.put_verdict(row).unwrap();
         self.poster.verdict(&self.r.target(), None, row);
         self.r.stored(row.number).unwrap()
     }
 
-    fn posted(&self) -> Vec<Value> {
+    pub fn posted(&self) -> Vec<Value> {
         self.write.comments()
     }
 
-    fn card(&self, number: u64) -> (Item, Arc<dyn Responder>) {
+    pub fn card(&self, number: u64) -> (Item, Arc<dyn Responder>) {
         let prefix = card_prefix(REPO, number);
         let raised = lock(&self.raised);
         let (item, answer) = raised
@@ -212,7 +212,7 @@ impl PostRig {
         (item.clone(), answer.clone().unwrap())
     }
 
-    fn notices(&self) -> Vec<String> {
+    pub fn notices(&self) -> Vec<String> {
         lock(&self.raised)
             .iter()
             .filter(|(i, _)| i.kind == Kind::Notice && !i.id.starts_with(DIGEST_PREFIX))
@@ -666,42 +666,3 @@ mod inbox;
 
 #[path = "verify_queue_tests.rs"]
 mod queue_tests;
-
-#[test]
-fn the_phone_edits_an_open_card_by_its_item_id_through_the_bridge() {
-    use crate::bridge_work::WorkBridge;
-    let p = post_rig("post-phone-edit", Post::Ask);
-    let bridge = WorkBridge::new();
-    let call = |args: Value| bridge.call("bots.verdictEdit", args);
-    let none = call(json!({"itemId": "verify-post:x", "text": "Hi"})).unwrap_err();
-    assert!(none.message.contains("not set up"), "{}", none.message);
-    bridge.bind_poster(p.poster.clone());
-    p.run(&verdict(
-        50,
-        Outcome::Fits,
-        Trust::Collaborator,
-        Confidence::High,
-    ));
-    let (item, _) = p.card(50);
-    let missing = call(json!({"itemId": "verify-post:octo/hello#9:1", "text": "Hi"})).unwrap_err();
-    assert!(
-        missing.message.contains("no open card"),
-        "{}",
-        missing.message
-    );
-    assert!(call(json!({"itemId": item.id, "text": " "})).is_err());
-    let done = call(json!({"itemId": item.id, "text": "Small and on goal"})).unwrap();
-    assert_eq!(done, json!({"ok": true}));
-    let row = p.r.stored(50).unwrap();
-    let body = row.posting.card.unwrap().draft.body;
-    assert!(body.starts_with("This fits the project's goals: Small and on goal."));
-    let (again, _) = p.card(50);
-    assert_eq!(again.id, item.id);
-    let verdict = &again.open.unwrap()["verdict"];
-    assert!(verdict["comment"]
-        .as_str()
-        .unwrap()
-        .contains("Small and on goal"));
-    assert_eq!(verdict["slot"], json!("Small and on goal"));
-    assert_eq!(verdict["editable"], json!(true));
-}

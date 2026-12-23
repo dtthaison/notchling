@@ -117,7 +117,3 @@ pub fn known_ops() -> &'static [&'static str] {
     static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
     NAMES.get_or_init(|| homes().iter().map(|(name, _)| *name).collect())
 }
-
-#[cfg(test)]
-#[path = "op_kinds_tests.rs"]
-mod tests;

@@ -3,7 +3,7 @@ use crate::switches::SwitchFlag;
 use notchling_work::bots::BotStore;
 use std::sync::Arc;
 
-struct Root(std::path::PathBuf);
+pub struct Root(pub std::path::PathBuf);
 
 impl Drop for Root {
     fn drop(&mut self) {
@@ -11,7 +11,7 @@ impl Drop for Root {
     }
 }
 
-fn installed(name: &str) -> (Root, Arc<PersonalOps>) {
+pub fn installed(name: &str) -> (Root, Arc<PersonalOps>) {
     let dir = std::env::temp_dir().join(format!("nl-bridge-bots-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("dir");
@@ -23,7 +23,7 @@ fn installed(name: &str) -> (Root, Arc<PersonalOps>) {
         Arc::new(|_job| {}),
     );
     ops.call(
-        &crate::bridge_backend::bridge_caller(),
+        &crate::cluster_callers::bridge_caller(),
         ops::BOTS_PERSONAL_INSTALL,
         &json!({}),
     )
@@ -58,7 +58,7 @@ fn the_phone_reads_memory_and_the_journal_and_stops_all() {
     assert!(matches!(unknown, BridgeFailure { .. }));
 }
 
-struct OneValue;
+pub struct OneValue;
 
 impl crate::bots_broker::SecretSource for OneValue {
     fn value(&self, entry: &str) -> Option<String> {
@@ -113,17 +113,4 @@ fn the_phone_lists_a_bots_secrets_without_values_and_revokes_one() {
     assert_eq!(revoked, json!({"revoked": 1}));
     let after = call(Some(&ops), "bots.secrets", &json!({"bot": "assistant"})).expect("list");
     assert_eq!(after["rules"], json!([]));
-}
-
-#[test]
-fn a_bot_home_gives_its_sessions_a_badge() {
-    let (_root, ops) = installed("badge");
-    let work = crate::bridge_work::WorkBridge::new();
-    assert!(work.bot_badges().is_empty());
-    work.bind_personal(ops);
-    let badges = work.bot_badges();
-    assert_eq!(badges.len(), 1);
-    assert!(badges[0].0.is_dir());
-    assert_eq!(badges[0].1["name"], "assistant");
-    assert_eq!(badges[0].1["paused"], false);
 }

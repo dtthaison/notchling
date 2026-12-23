@@ -6,6 +6,8 @@ pub mod cluster_asks;
 pub mod cluster_asks_live;
 #[path = "blobs.rs"]
 pub mod cluster_blobs;
+#[path = "callers.rs"]
+pub mod cluster_callers;
 #[path = "cli.rs"]
 pub mod cluster_cli;
 #[path = "dispatch.rs"]

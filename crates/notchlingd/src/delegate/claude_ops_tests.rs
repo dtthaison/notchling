@@ -269,7 +269,7 @@ const T0: f64 = 1_800_000_000.0;
 
 struct Setup {
     dir: PathBuf,
-    ops: ClaudeDelegate,
+    pub ops: ClaudeDelegate,
     fake: Arc<Fake>,
     pids: Arc<FakePids>,
 }

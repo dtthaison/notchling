@@ -1,7 +1,7 @@
 use super::{coalesced, InboxCalls, Net, QUEUE_MAX};
+use crate::cluster_callers::node_caller;
 use crate::cluster_inbox_testkit::{cluster, node, Fabric, Spec};
 use crate::cluster_node::LocalCalls;
-use crate::cluster_wiring::node_caller;
 use crate::inbox_ops_tests::{answer, app, item, rig, NOW};
 use crate::op_group::OpGroup;
 use notchling_cluster::wire::{Origin, OriginTier};
@@ -180,17 +180,6 @@ fn a_mirror_keeps_a_switch_only_on_a_consent_and_no_turn_on_on_a_notice() {
         let shown = crate::inbox_mirrors::display(&owner, made).unwrap();
         assert_eq!(shown.switch, None, "{kind:?}");
     }
-    let mut notice = crate::switch_asks::off_notice("acting", "claude", None, 1);
-    notice.actions.push(inbox::Action {
-        id: ActionId::Done,
-        label: "Done".to_string(),
-        primary: false,
-    });
-    let shown = crate::inbox_mirrors::display(&owner, notice).unwrap();
-    assert_eq!(
-        shown.actions.iter().map(|a| a.id).collect::<Vec<_>>(),
-        vec![ActionId::Done]
-    );
 }
 
 fn with_actions(kind: inbox::Kind, ids: &[ActionId]) -> inbox::Item {

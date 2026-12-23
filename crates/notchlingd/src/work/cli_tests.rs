@@ -150,17 +150,6 @@ fn an_unknown_word_gives_the_usage() {
 }
 
 #[test]
-fn the_command_parses_to_the_work_command() {
-    assert_eq!(
-        crate::cli::parse(["work".to_string(), "show".to_string(), "w-1".to_string()]),
-        Ok(crate::cli::Command::Run {
-            name: "work",
-            args: vec!["show".to_string(), "w-1".to_string()]
-        })
-    );
-}
-
-#[test]
 fn phase_three_work_commands_route_to_the_reserved_ops() {
     assert_eq!(call(&["proof", "w"]), (ops::WORK_PROOF, json!({"id": "w"})));
     assert_eq!(call(&["cost", "w"]), (ops::WORK_COST, json!({"id": "w"})));

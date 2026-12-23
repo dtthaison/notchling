@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn the_switches_turned_off_since_the_start_are_named() {
-        let room = Arc::new(crate::daemon::LateRoom::default());
+        let room = Arc::new(crate::late_room::LateRoom::default());
         let ops = SwitchOps::new(Arc::new(Switches::off()), room.clone());
         let read = || {
             ops.call(&app(), ops::SETTINGS_SWITCHES, &json!({}))

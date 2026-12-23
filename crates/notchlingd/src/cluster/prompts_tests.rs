@@ -3,6 +3,7 @@ use super::{
 };
 use crate::acting_ops::Room;
 use crate::acting_ops_tests::{app, caller, sessions, setup, Setup, PROMPT};
+use crate::cluster_callers::DaemonCalls;
 use crate::cluster_forward::{Forward, NodeForward, PromptFollowers, PromptPush};
 use crate::cluster_node::{Hooks, LocalCalls};
 use crate::cluster_prompts_clean::{clean_pending, Found};
@@ -11,7 +12,6 @@ use crate::cluster_sessions::{
 };
 use crate::cluster_switches::LateHandler;
 use crate::cluster_testkit::{eventually, pair, Dir, Opts, TestNode};
-use crate::cluster_wiring::DaemonCalls;
 use crate::daemon::Ops;
 use notchling_cluster::{qualify, NodeId};
 use notchling_cluster_net::MemNet;

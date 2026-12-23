@@ -3,7 +3,7 @@ use crate::acting_ops_tests::{code, FakeRoom};
 use notchling_engine::control::{FakeLauncher, LaunchOutput};
 use notchling_engine::tools::codex::fake::{FakeRun, FakeSpawner};
 
-pub(crate) struct Dir(pub(crate) PathBuf);
+pub struct Dir(pub(crate) PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {
@@ -11,22 +11,22 @@ impl Drop for Dir {
     }
 }
 
-pub(crate) struct Setup {
-    pub(crate) dir: Dir,
-    pub(crate) ops: Arc<CodexOps>,
-    pub(crate) spawner: Arc<FakeSpawner>,
-    pub(crate) launcher: Arc<FakeLauncher>,
-    pub(crate) room: Arc<FakeRoom>,
-    pub(crate) acting: Arc<Acting>,
+pub struct Setup {
+    pub dir: Dir,
+    pub ops: Arc<CodexOps>,
+    pub spawner: Arc<FakeSpawner>,
+    pub launcher: Arc<FakeLauncher>,
+    pub room: Arc<FakeRoom>,
+    pub acting: Arc<Acting>,
 }
 
-pub(crate) const SESSION: &str = "019a5c3e-aaaa-7bbb-8ccc-000000000001";
-const STARTED: &str =
+pub const SESSION: &str = "019a5c3e-aaaa-7bbb-8ccc-000000000001";
+pub const STARTED: &str =
     r#"{"type":"thread.started","thread_id":"019a5c3e-new0-7bbb-8ccc-000000000002"}"#;
-const NEW_SESSION: &str = "019a5c3e-new0-7bbb-8ccc-000000000002";
-const DONE: &str = r#"{"type":"turn.completed","usage":{}}"#;
+pub const NEW_SESSION: &str = "019a5c3e-new0-7bbb-8ccc-000000000002";
+pub const DONE: &str = r#"{"type":"turn.completed","usage":{}}"#;
 
-pub(crate) fn setup(tag: &str, on: bool) -> Setup {
+pub fn setup(tag: &str, on: bool) -> Setup {
     let dir = std::env::temp_dir().join(format!("nl-codexops-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for sub in ["home/work", "home/codex/sessions/2026/11/08", "data"] {
@@ -78,18 +78,18 @@ pub(crate) fn setup(tag: &str, on: bool) -> Setup {
 }
 
 impl Setup {
-    pub(crate) fn call(&self, op: &str, args: Value) -> Result<Value, ApiError> {
+    pub fn call(&self, op: &str, args: Value) -> Result<Value, ApiError> {
         self.ops.call(op, &args)
     }
 
-    pub(crate) fn work(&self) -> String {
+    pub fn work(&self) -> String {
         std::fs::canonicalize(self.dir.0.join("home/work"))
             .expect("work")
             .to_string_lossy()
             .into_owned()
     }
 
-    fn wait_named(&self, name: &str, n: usize) -> Vec<Value> {
+    pub fn wait_named(&self, name: &str, n: usize) -> Vec<Value> {
         let until = Instant::now() + Duration::from_secs(10);
         while Instant::now() < until {
             let got = self.room.named(name);
@@ -104,7 +104,7 @@ impl Setup {
         );
     }
 
-    pub(crate) fn idle(&self) {
+    pub fn idle(&self) {
         let until = Instant::now() + Duration::from_secs(10);
         while self.ops.runs().active() > 0 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
@@ -112,7 +112,7 @@ impl Setup {
     }
 }
 
-fn bad_request(result: Result<Value, ApiError>) -> String {
+pub fn bad_request(result: Result<Value, ApiError>) -> String {
     let (c, m) = code(result);
     assert_eq!(c, ErrorCode::BadRequest, "{m}");
     m
@@ -575,28 +575,6 @@ fn closing_stops_every_running_turn() {
     s.ops.close();
     assert_eq!(s.spawner.processes()[0].interrupts(), 1);
     s.idle();
-}
-
-#[test]
-fn the_daemon_routes_the_codex_ops_and_offers_the_tools_topic() {
-    use crate::acting_ops_tests::app;
-    use crate::daemon::Ops;
-    use notchling_local_api::Handler;
-    let s = setup("route", false);
-    let codex = s.ops.clone();
-    let daemon = Ops::new(Arc::new(std::sync::Mutex::new(json!([])))).with_codex(codex);
-    assert!(daemon.topics().contains(&topics::TOOLS));
-    assert_eq!(
-        daemon.topic_tier(topics::TOOLS),
-        notchling_local_api::Tier::Agent
-    );
-    for op in CODEX_OPS {
-        assert_eq!(daemon.spec(op), Some(OpSpec::APP), "{op}");
-        assert_eq!(
-            code(daemon.call(&app(), op, &json!({}))),
-            (ErrorCode::Forbidden, ACTING_OFF.to_string())
-        );
-    }
 }
 
 #[path = "acting_tests.rs"]

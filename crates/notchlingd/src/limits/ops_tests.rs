@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 pub(crate) const NOW: f64 = 1_800_000_000.0;
 
-pub(crate) struct TempDir(std::path::PathBuf);
+pub struct TempDir(std::path::PathBuf);
 
 impl TempDir {
     pub(crate) fn new(tag: &str) -> TempDir {

@@ -674,9 +674,6 @@ mod events_tests;
 #[path = "ops_form_cancel_tests.rs"]
 mod form_cancel_tests;
 #[cfg(test)]
-#[path = "../github/app_vault_tests.rs"]
-mod github_app_vault_tests;
-#[cfg(test)]
 #[path = "ops_naming_tests.rs"]
 mod naming_tests;
 #[cfg(test)]
@@ -693,7 +690,7 @@ mod rename_tests;
 mod snapshot_tests;
 #[cfg(test)]
 #[path = "ops_tests.rs"]
-mod tests;
+pub mod tests;
 #[cfg(test)]
 #[path = "ops_inbox_tests.rs"]
 mod vault_ops_inbox_tests;

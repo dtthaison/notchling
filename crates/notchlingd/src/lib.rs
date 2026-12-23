@@ -63,9 +63,18 @@ pub use control_modules::*;
 #[path = "cost/modules.rs"]
 mod cost_modules;
 pub use cost_modules::*;
+#[cfg(test)]
+#[path = "commands/tests.rs"]
+mod commands_tests;
 pub mod daemon;
 #[path = "daemon/modules.rs"]
 mod daemon_modules;
+#[cfg(test)]
+#[path = "daemon/routes_tests.rs"]
+mod daemon_routes_tests;
+#[cfg(test)]
+#[path = "op_kinds_tests.rs"]
+mod op_kinds_tests;
 pub use daemon_modules::*;
 #[path = "delegate/modules.rs"]
 mod delegate_modules;
@@ -112,6 +121,7 @@ pub use job_modules::*;
 pub mod jobs_cli;
 pub mod late_emit;
 pub mod late_reply;
+pub mod late_room;
 pub mod launch_spawn;
 pub mod layout;
 #[path = "limits/modules.rs"]
@@ -354,7 +364,8 @@ fn run_daemon(socket: Option<&Path>) -> i32 {
     signals::install();
     let options = daemon::DaemonOptions {
         replaced: daemon::replaced_pid(std::env::var_os(notchling_local_api::REPLACED_ENV)),
-        ..crate::disk::daemon_options()
+        disk: crate::disk::env_probe(),
+        ..daemon::DaemonOptions::default()
     };
     match daemon::run(layout, options, &signals::stop_requested) {
         Ok(()) => 0,

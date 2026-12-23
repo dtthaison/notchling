@@ -4,6 +4,8 @@ pub mod bridge_backend;
 pub mod bridge_bots;
 #[path = "cluster.rs"]
 pub mod bridge_cluster;
+#[path = "failures.rs"]
+pub mod bridge_failures;
 #[path = "machines.rs"]
 pub mod bridge_machines;
 #[cfg(test)]

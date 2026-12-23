@@ -446,7 +446,7 @@ impl PersonalOps {
         };
         let args = json!({"bot": rule.bot, "organization": rule.organization,
             "text": text, "wait": true});
-        let caller = crate::bridge_backend::bridge_caller();
+        let caller = crate::cluster_callers::bridge_caller();
         let since = (self.now)();
         let reply = self
             .call(&caller, ops::BOTS_SAY, &args)
@@ -463,7 +463,7 @@ impl PersonalOps {
 
     fn send_cards(&self, broker: &Broker, rule: &UseRule, since: i64) -> usize {
         let args = json!({"bot": rule.bot, "organization": rule.organization, "pending": true});
-        let caller = crate::bridge_backend::bridge_caller();
+        let caller = crate::cluster_callers::bridge_caller();
         let Ok(listed) = self.call(&caller, ops::BOTS_ACTIONS, &args) else {
             return 0;
         };

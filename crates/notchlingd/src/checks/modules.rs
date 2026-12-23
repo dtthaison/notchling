@@ -34,6 +34,8 @@ pub mod checks_mistakes_cli;
 pub(crate) mod checks_nightly;
 #[path = "ops.rs"]
 pub mod checks_ops;
+#[path = "project.rs"]
+pub mod checks_project;
 #[path = "projects.rs"]
 pub(crate) mod checks_projects;
 #[path = "reviewer.rs"]

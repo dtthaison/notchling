@@ -10,33 +10,33 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
-const HOME: &str = "00000000000000aa";
-const BOX: &str = "0123456789abcdef";
-const FAR: &str = "fedcba9876543210";
-const NEW: &str = "1111111111111111";
-const SPARE: &str = "2222222222222222";
-const WORKBOX: &str = "3333333333333333";
-const TOKEN: &str = "nlj1.SECRET-TOKEN-VALUE";
+pub const HOME: &str = "00000000000000aa";
+pub const BOX: &str = "0123456789abcdef";
+pub const FAR: &str = "fedcba9876543210";
+pub const NEW: &str = "1111111111111111";
+pub const SPARE: &str = "2222222222222222";
+pub const WORKBOX: &str = "3333333333333333";
+pub const TOKEN: &str = "nlj1.SECRET-TOKEN-VALUE";
 
-struct Gate {
-    entered: Mutex<Sender<()>>,
-    release: Mutex<Receiver<()>>,
+pub struct Gate {
+    pub entered: Mutex<Sender<()>>,
+    pub release: Mutex<Receiver<()>>,
 }
 
-struct FakeAdmin {
-    status: Mutex<Value>,
-    orgs: Vec<(&'static str, &'static str)>,
-    secrets: Vec<(&'static str, &'static str)>,
-    nodes: Vec<(&'static str, &'static str)>,
-    host: Mutex<Option<String>>,
-    probes: AtomicUsize,
-    probe_down: AtomicBool,
-    gate: Mutex<Option<Arc<Gate>>>,
-    on_host: Mutex<Option<Box<dyn Fn() + Send>>>,
-    moved: Mutex<Vec<(String, String)>>,
-    forgot: Mutex<Vec<String>>,
-    twice: Mutex<Vec<String>>,
-    closed: AtomicBool,
+pub struct FakeAdmin {
+    pub status: Mutex<Value>,
+    pub orgs: Vec<(&'static str, &'static str)>,
+    pub secrets: Vec<(&'static str, &'static str)>,
+    pub nodes: Vec<(&'static str, &'static str)>,
+    pub host: Mutex<Option<String>>,
+    pub probes: AtomicUsize,
+    pub probe_down: AtomicBool,
+    pub gate: Mutex<Option<Arc<Gate>>>,
+    pub on_host: Mutex<Option<Box<dyn Fn() + Send>>>,
+    pub moved: Mutex<Vec<(String, String)>>,
+    pub forgot: Mutex<Vec<String>>,
+    pub twice: Mutex<Vec<String>>,
+    pub closed: AtomicBool,
 }
 
 impl Admin for FakeAdmin {
@@ -106,7 +106,7 @@ impl Admin for FakeAdmin {
     }
 }
 
-fn status() -> Value {
+pub fn status() -> Value {
     json!({
         "cluster": {"id": "c1", "name": "Home", "home": HOME},
         "joining": null,
@@ -126,16 +126,16 @@ fn status() -> Value {
     })
 }
 
-struct Rig {
-    _tmp: TempDir,
-    sink: Arc<MemorySink>,
-    inbox: Arc<InboxOps>,
-    consent: Arc<ConsentOps>,
-    asks: Arc<ClusterAsks>,
-    admin: Arc<FakeAdmin>,
-    on: Arc<AtomicBool>,
-    who: Arc<Mutex<AgentIdentity>>,
-    ran: Arc<Mutex<Vec<(String, Value)>>>,
+pub struct Rig {
+    pub _tmp: TempDir,
+    pub sink: Arc<MemorySink>,
+    pub inbox: Arc<InboxOps>,
+    pub consent: Arc<ConsentOps>,
+    pub asks: Arc<ClusterAsks>,
+    pub admin: Arc<FakeAdmin>,
+    pub on: Arc<AtomicBool>,
+    pub who: Arc<Mutex<AgentIdentity>>,
+    pub ran: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
 impl Drop for Rig {
@@ -144,13 +144,13 @@ impl Drop for Rig {
     }
 }
 
-fn rig(tag: &str) -> Rig {
+pub fn rig(tag: &str) -> Rig {
     let mut me = verified("parent");
     me.organization = Some(PERSONAL_ID.to_string());
     rig_as(tag, me)
 }
 
-fn rig_as(tag: &str, me: AgentIdentity) -> Rig {
+pub fn rig_as(tag: &str, me: AgentIdentity) -> Rig {
     let tmp = TempDir::new(&format!("cluster-asks-{tag}"));
     let room = Arc::new(FakeRoom::default());
     let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
@@ -215,7 +215,7 @@ fn rig_as(tag: &str, me: AgentIdentity) -> Rig {
     }
 }
 
-fn reason(e: &ApiError) -> String {
+pub fn reason(e: &ApiError) -> String {
     e.data
         .as_ref()
         .and_then(|d| d["reason"].as_str())
@@ -224,7 +224,7 @@ fn reason(e: &ApiError) -> String {
 }
 
 impl Rig {
-    fn ask(&self, action: &str, args: Value) -> Result<Value, ApiError> {
+    pub fn ask(&self, action: &str, args: Value) -> Result<Value, ApiError> {
         self.asks.call(
             &agent_caller(),
             ops::CLUSTER_ADMIN_REQUEST,
@@ -232,17 +232,17 @@ impl Rig {
         )
     }
 
-    fn card(&self, action: &str, args: Value) -> String {
+    pub fn card(&self, action: &str, args: Value) -> String {
         let reply = self.ask(action, args).unwrap();
         assert_eq!(reply["state"], "waiting", "{reply}");
         reply["request"]["id"].as_str().unwrap().to_string()
     }
 
-    fn row(&self, id: &str) -> Consent {
+    pub fn row(&self, id: &str) -> Consent {
         self.consent.get_row(id).unwrap()
     }
 
-    fn apply(&self, id: &str, reply: Value) -> Result<Value, ApiError> {
+    pub fn apply(&self, id: &str, reply: Value) -> Result<Value, ApiError> {
         let row = self.row(id);
         let op = row.change["apply"]["op"].as_str().unwrap().to_string();
         let mut args = row.change["apply"]["args"].clone();
@@ -255,17 +255,17 @@ impl Rig {
             })
     }
 
-    fn as_session(&self, session: &str, organization: Option<&str>) {
+    pub fn as_session(&self, session: &str, organization: Option<&str>) {
         let mut me = verified(session);
         me.organization = organization.map(str::to_string);
         *self.who.lock().unwrap() = me;
     }
 
-    fn open_count(&self) -> usize {
+    pub fn open_count(&self) -> usize {
         self.consent.store().open_rows().unwrap().len()
     }
 
-    fn everywhere(&self) -> String {
+    pub fn everywhere(&self) -> String {
         self.inbox.flush();
         let rows = self.consent.store().open_rows().unwrap();
         let mine: Vec<Value> = (0..20)
@@ -281,7 +281,7 @@ impl Rig {
     }
 }
 
-fn table() -> Vec<(&'static str, Value, &'static str, Value)> {
+pub fn table() -> Vec<(&'static str, Value, &'static str, Value)> {
     vec![
         (
             "create",
@@ -336,7 +336,7 @@ fn table() -> Vec<(&'static str, Value, &'static str, Value)> {
     ]
 }
 
-fn fresh_cluster_less(r: &Rig) {
+pub fn fresh_cluster_less(r: &Rig) {
     *r.admin.status.lock().unwrap() = json!({"cluster": null, "joining": null, "members": []});
 }
 
@@ -684,7 +684,7 @@ fn the_card_waits_for_the_user_and_the_asker_can_wait_for_it() {
         .is_some_and(|row| !row.state.closed()));
 }
 
-fn set_status(r: &Rig, change: impl FnOnce(&mut Value)) {
+pub fn set_status(r: &Rig, change: impl FnOnce(&mut Value)) {
     change(&mut r.admin.status.lock().unwrap());
 }
 
@@ -910,7 +910,7 @@ fn a_cited_id_that_is_not_a_local_cluster_row_is_claimed_and_refused() {
 }
 
 #[path = "asks_probe_tests.rs"]
-mod probes;
+pub mod probe_tests;
 
 #[test]
 fn cluster_create_refuses_a_generic_name() {

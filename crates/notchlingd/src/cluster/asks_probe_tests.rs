@@ -1,19 +1,15 @@
 use super::*;
-use crate::cluster_forward::{Forward, NodeForward};
-use crate::cluster_testkit::{pair, Opts};
-use crate::daemon_wiring::Ops;
 use crate::op_group::OpGroup;
-use notchling_cluster_net::MemNet;
-use notchling_local_api::{Handler, OpSpec};
+use notchling_local_api::OpSpec;
 use std::sync::mpsc::channel;
 
-type Move = Box<dyn Fn(&Rig)>;
+pub type Move = Box<dyn Fn(&Rig)>;
 
-fn probed(r: &Rig) -> usize {
+pub fn probed(r: &Rig) -> usize {
     r.admin.probes.load(Ordering::SeqCst)
 }
 
-fn primary_far(r: &Rig, name: &str) {
+pub fn primary_far(r: &Rig, name: &str) {
     set_status(r, |s| {
         s["me"] = json!(BOX);
         s["cluster"]["home"] = json!(FAR);
@@ -253,7 +249,7 @@ fn this_mac_with_an_unreadable_organizations_document_is_refused_not_personal() 
     assert_eq!(r.open_count(), 0);
 }
 
-struct Record(Mutex<Vec<(String, Value)>>);
+pub struct Record(pub Mutex<Vec<(String, Value)>>);
 
 impl OpGroup for Record {
     fn spec(&self, op: &str) -> Option<OpSpec> {
@@ -266,46 +262,7 @@ impl OpGroup for Record {
     }
 }
 
-#[test]
-fn a_cited_apply_on_a_client_runs_where_the_same_call_without_an_id_would() {
-    let net = MemNet::new();
-    let mut client = Opts::named("client");
-    client.client = true;
-    let (home, client) = pair(&net, Opts::named("home"), client);
-    let forward = Arc::new(NodeForward::new(client.node.clone()));
-    for (action, args, op, _) in table() {
-        if action == "create" {
-            continue;
-        }
-        let r = rig(&format!("client-{action}"));
-        let record = Arc::new(Record(Mutex::new(Vec::new())));
-        let ops = Ops::new(Arc::new(Mutex::new(json!([]))))
-            .with_cluster_asks(r.asks.clone())
-            .with_forward(forward.clone())
-            .with_group(record.clone());
-        let id = r.card(action, args);
-        let applied = r.row(&id).change["apply"]["args"].clone();
-        let mut cited = applied.clone();
-        cited["consentId"] = json!(id);
-        assert!(forward.forward(&app_caller(), op, &applied).is_none());
-        assert!(forward.forward(&app_caller(), op, &cited).is_none());
-        let plain = ops.call(&app_caller(), op, &applied).unwrap();
-        let done = ops.call(&app_caller(), op, &cited).unwrap();
-        assert_eq!(plain, done, "{action}");
-        assert_eq!(
-            *record.0.lock().unwrap(),
-            vec![(op.to_string(), applied.clone()), (op.to_string(), applied)],
-            "{action}: the op got the same args with and without the id"
-        );
-        assert_eq!(r.row(&id).state.as_str(), "applied", "{action}");
-    }
-    assert!(
-        home.calls.calls.lock().unwrap().is_empty(),
-        "the primary was handed nothing by the forward step"
-    );
-}
-
-struct Spy(Mutex<Vec<String>>);
+pub struct Spy(pub Mutex<Vec<String>>);
 
 impl crate::cluster_forward::Forward for Spy {
     fn forward(
@@ -317,40 +274,4 @@ impl crate::cluster_forward::Forward for Spy {
         self.0.lock().unwrap().push(op.to_string());
         Some(Ok(json!({"forwarded": true})))
     }
-}
-
-#[test]
-fn a_cited_id_is_rechecked_here_before_anything_is_forwarded_to_the_primary() {
-    use notchling_local_api::Handler;
-    let r = rig("order");
-    let spy = Arc::new(Spy(Mutex::new(Vec::new())));
-    let ops = crate::daemon_wiring::Ops::new(Arc::new(Mutex::new(json!([]))))
-        .with_cluster_asks(r.asks.clone())
-        .with_forward(spy.clone());
-    let plain = ops
-        .call(&app_caller(), ops::CLUSTER_REMOVE, &json!({"node": BOX}))
-        .unwrap();
-    assert_eq!(plain["forwarded"], true, "the spy is on the path");
-    spy.0.lock().unwrap().clear();
-
-    let id = r.card("remove", json!({"node": "build"}));
-    set_status(&r, |s| s["cluster"]["id"] = json!("c2"));
-    let stale = ops
-        .call(
-            &app_caller(),
-            ops::CLUSTER_REMOVE,
-            &json!({"node": BOX, "consentId": id}),
-        )
-        .unwrap_err();
-    assert_eq!(reason(&stale), "stale");
-    let ghost = ops
-        .call(
-            &app_caller(),
-            ops::CLUSTER_REMOVE,
-            &json!({"node": BOX, "consentId": "ghost"}),
-        )
-        .unwrap_err();
-    assert_eq!(reason(&ghost), "needs_consent");
-    assert!(spy.0.lock().unwrap().is_empty(), "nothing was forwarded");
-    assert_eq!(r.row(&id).state.as_str(), "withdrawn");
 }

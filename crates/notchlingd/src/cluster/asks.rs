@@ -490,4 +490,4 @@ mod plans;
 
 #[cfg(test)]
 #[path = "asks_tests.rs"]
-mod tests;
+pub mod tests;

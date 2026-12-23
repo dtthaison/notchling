@@ -380,7 +380,7 @@ fn the_thumbnail_child_runs_under_cpu_and_memory_limits() {
 
 #[test]
 fn the_phone_bridge_reads_as_the_app_and_sees_private_media() {
-    assert_eq!(crate::bridge_backend::bridge_caller().tier, Tier::App);
+    assert_eq!(crate::cluster_callers::bridge_caller().tier, Tier::App);
     let r = root();
     let ops = mine(&r.0);
     let item = give(&ops, &r.0, "secret.txt", b"owner only");

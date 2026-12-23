@@ -1,5 +1,5 @@
 use super::*;
-use crate::bridge_backend::send_failure;
+use crate::bridge_failures::send_failure;
 use notchling_engine::bridge::wire::BridgeFailure;
 use notchling_engine::settings::Settings;
 use notchling_local_api::ApiError;

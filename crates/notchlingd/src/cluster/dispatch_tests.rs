@@ -1,11 +1,11 @@
 use super::{build, DispatchCalls, DispatchOps, NodeReporter};
 use crate::acting_ops_tests::app;
 use crate::acting_ops_tests::FakeRoom;
+use crate::cluster_callers::DaemonCalls;
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use crate::cluster_node::LocalCalls;
 use crate::cluster_switches::LateHandler;
 use crate::cluster_testkit::{eventually, member, online, pair, Dir, FakeCalls, Opts, TestNode};
-use crate::cluster_wiring::DaemonCalls;
 use crate::consent_testkit::verified;
 use crate::job_asks::tests::{member as org_member, rig_as, Rig};
 use crate::op_group::OpGroup;
