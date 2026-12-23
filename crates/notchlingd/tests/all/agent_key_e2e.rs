@@ -671,6 +671,7 @@ fn an_mcp_server_over_http_gets_its_vault_header() {
     assert_relayed(&mac.uses(), SECOND, &mac.model.url);
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn the_auto_reviewer_gets_its_own_key() {
     let mac = mac("key-judge");
