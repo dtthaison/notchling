@@ -316,8 +316,6 @@ pub struct Conversation {
     pub turn_start: Option<Timestamp>,
     pub turn_tokens: u64,
     pub queued: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shell_command: Option<String>,
     pub finished_agents: HashMap<String, String>,
     pub shells: Vec<BackgroundShell>,
     #[serde(skip_serializing_if = "Option::is_none")]

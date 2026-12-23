@@ -10,6 +10,7 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 
 use crate::acting::Request;
+use crate::chat::activity::work_stats;
 use crate::chat::busy::Busy;
 use crate::chat::outbox::{Bubble, Button, OutboxRow, Status};
 use crate::tools::requests::Pick;
@@ -91,6 +92,14 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
             commands: false,
         }) => t::chat::outbox_busy_tasks(*count),
         Status::Busy(Busy::Replying) => t::chat::outbox_busy_replying().to_owned(),
+        Status::Busy(Busy::Running { since_ms }) => match now_ms {
+            Some(now) => format!(
+                "{} · {}",
+                t::chat::outbox_running(),
+                work_stats((now - since_ms) / 1000, 0)
+            ),
+            None => t::chat::outbox_running().to_owned(),
+        },
         Status::Busy(Busy::Command) => t::chat::outbox_busy_command().to_owned(),
         Status::Busy(Busy::SameCommand) => t::chat::outbox_busy_same_command().to_owned(),
         Status::Busy(Busy::Unconfirmed) => t::chat::outbox_busy_unconfirmed().to_owned(),

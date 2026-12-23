@@ -81,14 +81,6 @@ fn shell_output(text: &str) -> Option<String> {
     Some(clip_output(strip_ansi(&joined)))
 }
 
-pub fn shell_command(text: &str) -> Option<String> {
-    between(text.trim(), "<bash-input>", "</bash-input>", true)
-}
-
-pub fn shell_ended(text: &str) -> bool {
-    shell_output(text.trim()).is_some()
-}
-
 pub fn user_item(raw: &str, images: usize) -> Option<ItemKind> {
     let mut text = raw.trim().to_string();
     if text.starts_with("[Request interrupted") {
@@ -101,7 +93,7 @@ pub fn user_item(raw: &str, images: usize) -> Option<ItemKind> {
             Some(ItemKind::CommandOutput { text: output })
         };
     }
-    if let Some(command) = shell_command(&text) {
+    if let Some(command) = between(&text, "<bash-input>", "</bash-input>", true) {
         return Some(ItemKind::User {
             text: format!("! {command}"),
             images,

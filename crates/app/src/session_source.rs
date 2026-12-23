@@ -18,6 +18,7 @@ use crate::chat::data::DataRoot;
 use crate::chat::gate_feed::GateFeed;
 use crate::chat::outbox::{Bubble, OutboxFeed, OutboxRow};
 use crate::chat::reload_feed::ReloadFeed;
+use crate::chat::running::{self, Running};
 use crate::leftover::{replace_at, Holder, Replaced};
 use crate::tools::live::ToolLive;
 
@@ -496,6 +497,11 @@ impl SessionSource {
         state
             .outbox
             .bubbles_for_in_at(agent, conversation, now_ms())
+    }
+
+    pub fn running_command(&self, agent: &Agent, conversation: &Conversation) -> Option<Running> {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        running::command(state.outbox.rows_for(agent), conversation)
     }
 
     pub fn ask_rows(&self, agent: &Agent) -> Vec<asks::AskRow> {

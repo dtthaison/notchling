@@ -1,3 +1,4 @@
+use super::running::Running;
 use notchling_engine::transcript::model::{Conversation, ItemKind, ToolCall, ToolKind};
 use notchling_locale as t;
 
@@ -62,11 +63,6 @@ fn present(call: &ToolCall) -> String {
 }
 
 pub fn doing(conversation: &Conversation) -> String {
-    if let Some(command) = &conversation.shell_command {
-        let first = command.lines().next().unwrap_or_default().trim_end();
-        let running = t::chat::doing_ran(first);
-        return format!("{}…", running.trim_end_matches('…'));
-    }
     match newest_step(conversation).map(|(_, kind)| kind) {
         Some(ItemKind::Tools(calls)) => match calls.iter().rev().find(|call| !call.finished) {
             Some(call) => format!("{}…", present(call).trim_end_matches('…')),
@@ -91,6 +87,16 @@ pub fn newest_unfinished_shell(conversation: &Conversation) -> Option<(String, S
             };
             (name, shell.output_path.clone())
         })
+}
+
+pub fn command(running: &Running, now_ms: i64) -> Activity {
+    let first = running.command.lines().next().unwrap_or_default();
+    let text = t::chat::doing_ran(first.trim_end());
+    Activity {
+        text: format!("{}…", text.trim_end_matches('…')),
+        stats: Some(work_stats((now_ms - running.since_ms) / 1000, 0)),
+        shells: None,
+    }
 }
 
 pub fn line(conversation: &Conversation, working: bool, now_s: f64) -> Option<Activity> {
@@ -303,17 +309,22 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_command_is_named_while_it_runs_and_is_never_offered_again() {
+    fn a_running_command_is_named_with_how_long_it_has_run() {
+        let running = Running {
+            row: "o1".into(),
+            command: "sleep 600\necho done".into(),
+            since_ms: 10_000,
+        };
+        let shown = command(&running, 100_000);
+        assert_eq!(shown.text, "Running sleep 600…");
+        assert_eq!(shown.stats.as_deref(), Some("1m 30s"));
+    }
+
+    #[test]
+    fn a_command_that_ended_is_never_offered_again() {
         let mut c = conversation(vec![ItemKind::user("! sleep 600")]);
         c.turn_start = Some(0.0);
-        c.shell_command = Some("sleep 600\necho done".into());
-        let shown = line(&c, true, 90.0).unwrap();
-        assert_eq!(shown.text, "Running sleep 600…");
-        assert!(shown.stats.is_some(), "it says how long it has run");
         assert_eq!(stalled(&c, true, 90.0), None);
-        c.shell_command = None;
-        assert_eq!(line(&c, true, 90.0).unwrap().text, "Thinking…");
-        assert_eq!(stalled(&c, true, 90.0), None, "it ended without a word");
     }
 
     #[test]

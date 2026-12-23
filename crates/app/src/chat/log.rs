@@ -96,7 +96,6 @@ fn other_changed(old: &Conversation, new: &Conversation) -> bool {
         || old.turn_start != new.turn_start
         || old.turn_tokens != new.turn_tokens
         || old.queued != new.queued
-        || old.shell_command != new.shell_command
         || old.finished_agents != new.finished_agents
         || old.shells != new.shells
         || old.pending_question != new.pending_question

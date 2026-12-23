@@ -327,27 +327,3 @@ fn a_job_file_with_stray_closing_braces_still_says_how_many_tasks_run() {
         InFlight::default()
     );
 }
-
-#[test]
-fn messages_behind_a_running_command_say_so_and_offer_to_stop_it() {
-    let facts = BusyFacts {
-        working: true,
-        ..BusyFacts::default()
-    };
-    let mut shown = vec![row("queued", None), row("queued", None)];
-    shown[1].text = "! sleep 60".into();
-    explain(&mut shown, &facts);
-    let before = shown.clone();
-    explain_command(&mut shown, None);
-    assert_eq!(shown, before);
-    explain_command(&mut shown, Some("sleep 60"));
-    assert_eq!(shown[0].status, Status::Busy(Busy::Command));
-    assert_eq!(shown[1].status, Status::Busy(Busy::SameCommand));
-    for bubble in &shown {
-        assert_eq!(bubble.buttons[0], Button::StopCommand);
-    }
-    let mut beside_a_task = vec![row("queued", None)];
-    explain(&mut beside_a_task, &BusyFacts { tasks: 1, ..facts });
-    explain_command(&mut beside_a_task, Some("sleep 60"));
-    assert_eq!(beside_a_task[0].status, Status::Busy(Busy::Command));
-}

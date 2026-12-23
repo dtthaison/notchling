@@ -152,6 +152,7 @@ pub mod rows;
 pub mod run_command;
 #[cfg(test)]
 mod run_command_tests;
+pub mod running;
 pub mod say_grants;
 pub mod scroll_trace;
 pub mod selection;

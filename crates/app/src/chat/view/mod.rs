@@ -707,6 +707,9 @@ impl ChatView {
         if self.loading {
             return None;
         }
+        if let Some(running) = self.running_command() {
+            return Some(activity::command(&running, now_ms()));
+        }
         activity::line(
             &self.conversation,
             self.selected_working() || self.selected_held_working(),
@@ -728,7 +731,7 @@ impl ChatView {
         let retrying = self.tools.retrying.as_ref().is_some_and(|(row, at)| {
             *row == session.agent.id && now_ms() - at < crate::chat::activity::STOPPING_MS * 3
         });
-        if retrying {
+        if retrying || self.running_command().is_some() {
             return None;
         }
         activity::stalled(
