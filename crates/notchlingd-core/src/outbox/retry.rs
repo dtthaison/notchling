@@ -21,9 +21,8 @@ impl Postman {
     }
 
     pub(super) fn never_entered(&self, row: &Row, why: Why, tried: Tried) {
-        let left_in_the_box = tried.pasted && row.attempt_ms.is_none();
-        let undo = why != Why::Answer && !left_in_the_box;
-        if undo && typed_command(row.tool, &row.text) {
+        let nothing_typed = why != Why::Answer && !tried.pasted;
+        if nothing_typed && typed_command(row.tool, &row.text) {
             let _ = self.inner.ops.store().undo_try(row);
         }
     }

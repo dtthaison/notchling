@@ -421,7 +421,7 @@ fn a_try_that_pressed_no_enter_counts_only_when_its_text_may_be_in_the_box() {
         (command, None, false, None),
         (command, None, true, Some(T0 + 9)),
         (command, Some(T0), false, Some(T0)),
-        (command, Some(T0), true, Some(T0)),
+        (command, Some(T0), true, Some(T0 + 9)),
         ("is it right", Some(T0), false, Some(T0 + 9)),
     ] {
         let id = r.send("job-idle", text).id;
