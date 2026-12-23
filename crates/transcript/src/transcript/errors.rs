@@ -53,6 +53,17 @@ pub fn limit_hit_in_file(path: &str) -> Option<LimitHit> {
     None
 }
 
+pub fn network_cut_in_file(path: &str) -> Option<(String, Option<i64>)> {
+    let lines = read_lines(path, 200_000).ok()?;
+    let last = lines.iter().rev().find_map(|l| user_or_assistant(l))?;
+    let errored = last.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true);
+    if !errored || str_of(&last, "apiError") != Some("connection_failed") {
+        return None;
+    }
+    let at = date_field(&last).map(|at| (at * 1000.0) as i64);
+    Some((str_of(&last, "uuid")?.to_string(), at))
+}
+
 pub fn sleep_cut_in_file(path: &str) -> Option<String> {
     let lines = read_lines(path, 200_000).ok()?;
     for line in lines.iter().rev() {

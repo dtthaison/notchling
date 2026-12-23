@@ -16,6 +16,7 @@ fn deps_in(root: &Path) -> Deps {
         claude_json: root.join("home/.claude.json"),
         path: String::new(),
         network: false,
+        continue_after_network: true,
         catalog_file: root.join("catalog.json"),
         quota_dir: None,
     };

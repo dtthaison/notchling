@@ -69,6 +69,8 @@ pub struct Deps {
     pub codex_media_root: PathBuf,
     pub path: String,
     pub network: bool,
+    pub continue_after_network: bool,
+    pub heard: Option<Arc<dyn Fn() + Send + Sync>>,
     pub catalog_file: Option<PathBuf>,
 
     pub notchling_binary: PathBuf,

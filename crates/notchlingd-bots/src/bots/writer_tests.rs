@@ -101,6 +101,7 @@ fn writer_deps_confine_agy_and_keep_tools_on() {
         claude_json: root.join("claude.json"),
         path: String::new(),
         network: false,
+        continue_after_network: true,
         catalog_file: root.join("catalog.json"),
         quota_dir: None,
     };

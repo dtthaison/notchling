@@ -132,6 +132,8 @@ pub enum ProviderError {
     Tools(String),
     Status { code: u16, message: String },
     Network(String),
+    Unreachable(String),
+    Cut(String),
     Cancelled,
 }
 
@@ -140,7 +142,9 @@ impl std::fmt::Display for ProviderError {
         match self {
             ProviderError::Tools(m) => write!(f, "The model can't use tools: {m}"),
             ProviderError::Status { message, .. } => f.write_str(message),
-            ProviderError::Network(m) => f.write_str(m),
+            ProviderError::Network(m) | ProviderError::Unreachable(m) | ProviderError::Cut(m) => {
+                f.write_str(m)
+            }
             ProviderError::Cancelled => f.write_str("Stopped."),
         }
     }

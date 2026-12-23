@@ -1,5 +1,7 @@
 use super::http::Trust;
-use super::http_real::{client_config, connect_within, left, resolve_within};
+use super::http_real::{
+    client_config, connect_within, left, resolve_within, LOOKUP_FAILED, LOOKUP_SLOW, NOT_CONNECTED,
+};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -69,6 +71,29 @@ pub trait HttpStream: Send + Sync {
     ) -> Result<StreamResponse, String> {
         self.open(request, cancel)
     }
+}
+
+const UNREACHABLE: [&str; 6] = [
+    LOOKUP_FAILED,
+    LOOKUP_SLOW,
+    NOT_CONNECTED,
+    HANDSHAKE_SLOW,
+    HANDSHAKE_LOST,
+    NOT_SENT,
+];
+const LOST_ON_THE_WAY: [&str; 2] = [CLOSED, HEAD_LOST];
+const HANDSHAKE_SLOW: &str = "the secure connection timed out";
+const HANDSHAKE_LOST: &str = "the secure connection was lost";
+const NOT_SENT: &str = "the request couldn't be sent";
+const CLOSED: &str = "the server closed the connection";
+const HEAD_LOST: &str = "the answer couldn't be read";
+
+pub fn is_unreachable(message: &str) -> bool {
+    UNREACHABLE.contains(&message)
+}
+
+pub fn is_cut(message: &str) -> bool {
+    LOST_ON_THE_WAY.contains(&message)
 }
 
 pub fn cancelled_error() -> std::io::Error {
@@ -265,7 +290,7 @@ impl TlsStream {
         finish_handshake(&mut conn, &cancel, request.connect_timeout)?;
         conn.write_all(&build_request(request, &url))
             .and_then(|_| conn.flush())
-            .map_err(|_| "the request couldn't be sent".to_string())?;
+            .map_err(|_| NOT_SENT.to_string())?;
         let idle = request.idle_timeout;
         let mut raw = Raw {
             conn,
@@ -283,13 +308,15 @@ impl TlsStream {
             }
             let mut chunk = [0u8; 4096];
             match raw.read_ticking(&mut chunk, &cancel) {
-                Ok(0) => return Err("the server closed the connection".into()),
+                Ok(0) => return Err(CLOSED.into()),
                 Ok(n) => head.extend_from_slice(&chunk[..n]),
                 Err(e) if is_cancelled(&e) => return Err("cancelled".into()),
-                Err(e) if deadline.is_some() && e.kind() == std::io::ErrorKind::TimedOut => {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::TimedOut && e.raw_os_error().is_none() =>
+                {
                     return Err("the answer timed out".into())
                 }
-                Err(_) => return Err("the answer couldn't be read".into()),
+                Err(_) => return Err(HEAD_LOST.into()),
             }
         };
         let (status, headers) = parse_head(&head[..end])?;
@@ -345,10 +372,13 @@ fn finish_handshake(conn: &mut Conn, cancel: &AtomicBool, limit: Duration) -> Re
                 ) =>
             {
                 if Instant::now() >= deadline {
-                    return Err("the secure connection timed out".into());
+                    return Err(HANDSHAKE_SLOW.into());
                 }
             }
-            Err(_) => return Err("the secure connection couldn't be made".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                return Err("the secure connection couldn't be made".into())
+            }
+            Err(_) => return Err(HANDSHAKE_LOST.into()),
         }
     }
     Ok(())

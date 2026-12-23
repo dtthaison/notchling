@@ -1,3 +1,4 @@
+use super::claude_network;
 use super::claude_run::{self, Seen};
 use super::deps::Deps;
 use super::options::{Options, Tool};
@@ -70,7 +71,7 @@ impl ToolTarget for ClaudeCli {
         false
     }
 
-    fn run(&self, options: &Options, deps: &Deps, _err: &mut dyn Write) -> Outcome {
-        claude_run::run(options, deps)
+    fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {
+        claude_network::run(options, deps, &claude_network::WAITS, err)
     }
 }
