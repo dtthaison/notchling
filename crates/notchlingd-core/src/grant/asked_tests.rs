@@ -11,6 +11,15 @@ fn a_call_a_change_of_term_turned_away_reads_as_unreachable() {
 }
 
 #[test]
+fn a_machine_that_no_longer_holds_the_vault_reads_as_unreachable() {
+    let mut elsewhere = WireError::new("forbidden", "m1 holds the vault");
+    elsewhere.reason = Some(PEER_NOT_VAULT.to_string());
+    let error = asked_error(elsewhere);
+    assert_eq!(reason_of(&error), Some(UNREACHABLE));
+    assert_eq!(error.message, "m1 holds the vault");
+}
+
+#[test]
 fn only_a_vault_machine_that_was_not_reached_reads_as_unreachable() {
     for code in NOT_REACHED {
         let error = asked_error(WireError::new(code, "gone"));

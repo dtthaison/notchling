@@ -289,7 +289,7 @@ impl GrantBroker {
         for (entry, value) in &released.values {
             let name = entry.id();
             if let Err(why) = still() {
-                take_back(&delivered, &[]);
+                take_back(&delivered, &self.still_allowed(&job.id, held));
                 let unsent = &names[delivered.len().min(names.len())..];
                 return Err(changed(why, unsent));
             }
@@ -318,6 +318,16 @@ impl GrantBroker {
             (Some(state), Some(me)) => state.vault == me && state.home == me,
             _ => false,
         }
+    }
+
+    fn still_allowed(&self, job: &str, held: &[String]) -> Vec<String> {
+        if !self.is_primary_vault() {
+            return held.to_vec();
+        }
+        held.iter()
+            .filter(|name| self.still(job, std::slice::from_ref(name)).is_ok())
+            .cloned()
+            .collect()
     }
 
     fn still(&self, job: &str, names: &[String]) -> Result<(), String> {

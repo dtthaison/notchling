@@ -113,8 +113,7 @@ fn a_failed_refresh_leaves_what_the_machine_already_held() {
     assert_eq!(sent(&fake, GRANT_REVOKE), Vec::<Value>::new());
 }
 
-#[test]
-fn permission_lost_midway_takes_back_what_was_delivered_held_or_not() {
+fn taken_back(held: &[&str], then: fn(&mut ClusterState, &NodeId)) -> Vec<Value> {
     let fake = Arc::new(Fake::default());
     fake.expect("api-key", false);
     fake.expect("db-pass", false);
@@ -122,30 +121,68 @@ fn permission_lost_midway_takes_back_what_was_delivered_held_or_not() {
     let w = worker(&["api-key", "db-pass"]);
     let job = job_on(&w, &["api-key", "db-pass"], JobState::Running);
     let state = cluster(&vault, &vault, &w, job.clone());
-    let lost = w.id.clone();
+    let at = w.id.clone();
     fake.with(|i| {
         i.state = Some(state);
         i.me = Some(vault.id.clone());
         i.after_send = Some(Box::new(move |f| {
             f.with(|i| {
                 if let Some(state) = i.state.as_mut() {
-                    if let Some(found) = state.members.get_mut(&lost) {
-                        found.secrets = Default::default();
-                    }
+                    then(state, &at);
                 }
             })
         }));
     });
     let mut args = request_args(&job);
     args["names"] = json!(["api-key", "db-pass"]);
-    args["held"] = json!(["api-key", "db-pass"]);
+    args["held"] = json!(held);
     broker(&fake)
         .request(&origin(&w), &args)
-        .expect_err("not allowed any more");
+        .expect_err("it stops before the second delivery");
     assert_eq!(sent(&fake, GRANT_DELIVER).len(), 1);
-    let revoked = sent(&fake, GRANT_REVOKE);
-    assert_eq!(revoked.len(), 1, "{revoked:?}");
-    assert_eq!(revoked[0]["names"], json!(["api-key"]));
+    sent(&fake, GRANT_REVOKE)
+        .iter()
+        .map(|call| call["names"].clone())
+        .collect()
+}
+
+fn allow_only(state: &mut ClusterState, node: &NodeId, names: &[&str]) {
+    let found = state.members.get_mut(node).expect("the worker");
+    found.secrets = worker(names).secrets;
+}
+
+const BOTH: [&str; 2] = ["api-key", "db-pass"];
+
+#[test]
+fn permission_lost_midway_takes_back_what_was_delivered_held_or_not() {
+    for held in [&BOTH[..], &[]] {
+        let gone = taken_back(held, |state, node| allow_only(state, node, &[]));
+        assert_eq!(gone, [json!(["api-key"])], "{held:?}");
+    }
+}
+
+#[test]
+fn permission_lost_for_one_secret_leaves_the_held_yes_of_the_other() {
+    let lost = |state: &mut ClusterState, node: &NodeId| allow_only(state, node, &["api-key"]);
+    assert_eq!(taken_back(&BOTH, lost), Vec::<Value>::new());
+    assert_eq!(taken_back(&["db-pass"], lost), [json!(["api-key"])]);
+}
+
+#[test]
+fn a_primary_that_moves_midway_leaves_every_held_yes() {
+    let moved = |state: &mut ClusterState, _: &NodeId| state.home = id("other");
+    assert_eq!(taken_back(&BOTH, moved), Vec::<Value>::new());
+    assert_eq!(taken_back(&["db-pass"], moved), [json!(["api-key"])]);
+}
+
+#[test]
+fn a_job_or_a_machine_that_ends_midway_takes_back_what_was_delivered() {
+    let ended = |state: &mut ClusterState, _: &NodeId| state.jobs.clear();
+    assert_eq!(taken_back(&BOTH, ended), [json!(["api-key"])]);
+    let removed = |state: &mut ClusterState, node: &NodeId| {
+        state.members.remove(node);
+    };
+    assert_eq!(taken_back(&BOTH, removed), [json!(["api-key"])]);
 }
 
 #[test]

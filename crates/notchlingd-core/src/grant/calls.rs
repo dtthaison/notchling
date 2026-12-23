@@ -7,7 +7,7 @@ use crate::grant_broker::{
 use crate::grant_use::{Asker, UseAudit, UNREACHABLE};
 use crate::inbox_ops::InboxOps;
 use crate::vault_ops::{Looked, ReleaseFor, Released, Still, VaultOps};
-use notchling_cluster::core::{ATTACH_CALL_MS, PEER_STALE_TERM};
+use notchling_cluster::core::{ATTACH_CALL_MS, PEER_NOT_VAULT, PEER_STALE_TERM};
 use notchling_cluster::wire::{Origin, OriginTier, WireError};
 use notchling_cluster::{ClusterState, Job, LocalCmd, NodeId};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
@@ -110,7 +110,8 @@ const NOT_REACHED: [&str; 6] = [
 ];
 
 fn asked_error(e: WireError) -> ApiError {
-    let not_reached = NOT_REACHED.contains(&e.code.as_str());
+    let not_reached =
+        NOT_REACHED.contains(&e.code.as_str()) || e.reason.as_deref() == Some(PEER_NOT_VAULT);
     let error = api_error(e);
     if not_reached {
         error.with_reason(UNREACHABLE)

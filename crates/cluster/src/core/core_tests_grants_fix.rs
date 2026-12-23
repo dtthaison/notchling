@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    Effect, Input, LocalCmd, ATTACH_CALL_MS, CALL_MS, GRANT_ATTACH, GRANT_REVOKE_JOB, PING_MS,
-    REASON_MAX,
+    Effect, Input, LocalCmd, ATTACH_CALL_MS, CALL_MS, GRANT_ATTACH, GRANT_REVOKE_JOB,
+    PEER_NOT_VAULT, PING_MS, REASON_MAX,
 };
 use crate::id::{NodeId, Tool};
 use crate::jobs::JobSpec;
@@ -51,20 +51,37 @@ fn from_vault(term: Term) -> Msg {
     }
 }
 
-fn reason_answered(reason: &str) -> WireError {
-    let (mut hub, m5, w1) = pair();
+fn request(hub: &mut Hub, from: &NodeId, to: &NodeId) {
     hub.local(
-        &w1,
+        from,
         LocalCmd::Forward {
-            node: m5.clone(),
+            node: to.clone(),
             op: "grant.request".to_string(),
             args: json!({"job": "j-1"}).into(),
             origin: Origin {
-                node: w1.clone(),
+                node: from.clone(),
                 tier: OriginTier::Agent,
             },
         },
     );
+}
+
+fn refusal_at(hub: &Hub, name: &str) -> WireError {
+    hub.effects_of(name)
+        .into_iter()
+        .rev()
+        .find_map(|e| match e {
+            Effect::Answer {
+                result: Err(why), ..
+            } => Some(why.clone()),
+            _ => None,
+        })
+        .expect("a refusal")
+}
+
+fn reason_answered(reason: &str) -> WireError {
+    let (mut hub, m5, w1) = pair();
+    request(&mut hub, &w1, &m5);
     let call = hub
         .effects_of("m5")
         .into_iter()
@@ -82,16 +99,7 @@ fn reason_answered(reason: &str) -> WireError {
             result: Err(said),
         },
     );
-    hub.effects_of("w1")
-        .into_iter()
-        .rev()
-        .find_map(|e| match e {
-            Effect::Answer {
-                result: Err(why), ..
-            } => Some(why.clone()),
-            _ => None,
-        })
-        .expect("the worker is answered")
+    refusal_at(&hub, "w1")
 }
 
 #[test]
@@ -100,6 +108,16 @@ fn another_machines_answer_keeps_the_reason_it_gave() {
     assert_eq!(answered.code, "needs_approval");
     assert_eq!(answered.message, "The user didn't allow it.");
     assert_eq!(answered.reason.as_deref(), Some("denied"));
+}
+
+#[test]
+fn a_machine_without_the_vault_says_so_in_the_reason_of_its_refusal() {
+    let (mut hub, m5, w1) = pair();
+    request(&mut hub, &m5, &w1);
+    let refused = refusal_at(&hub, "m5");
+    assert_eq!(refused.code, "forbidden");
+    assert_eq!(refused.message, "m5 holds the vault");
+    assert_eq!(refused.reason.as_deref(), Some(PEER_NOT_VAULT));
 }
 
 #[test]

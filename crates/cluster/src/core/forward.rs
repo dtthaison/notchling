@@ -4,7 +4,7 @@ use super::link::clean_reason;
 use super::record::Pushed;
 use super::{
     Effect, NodeCore, OutCall, Seen, Target, Then, ATTACH_CALL_MS, CALL_MS, DEDUPE_MS,
-    MOVE_CALL_MS, PEER_STALE_TERM, WORKSPACE_CALL_MS,
+    MOVE_CALL_MS, PEER_NOT_VAULT, PEER_STALE_TERM, WORKSPACE_CALL_MS,
 };
 use crate::id::NodeId;
 use crate::members::{MemberState, Term};
@@ -260,7 +260,7 @@ impl NodeCore {
                 Some(s) => format!("{} holds the vault", self.member_name(&s.vault)),
                 None => "not in a cluster".to_string(),
             };
-            self.refused_call(&from, id, &op, &why, out);
+            self.refused_for(&from, id, &op, (&why, Some(PEER_NOT_VAULT)), out);
             return;
         }
         if rule.home_only && !self.is_home() {
@@ -312,11 +312,24 @@ impl NodeCore {
     }
 
     fn refused_call(&mut self, from: &NodeId, id: u64, op: &str, why: &str, out: &mut Vec<Effect>) {
+        self.refused_for(from, id, op, (why, None), out);
+    }
+
+    fn refused_for(
+        &mut self,
+        from: &NodeId,
+        id: u64,
+        op: &str,
+        (why, reason): (&str, Option<&str>),
+        out: &mut Vec<Effect>,
+    ) {
         out.push(self.publish(
             "cluster.refused",
             json!({"from": from, "op": clean_reason(op), "reason": why}),
         ));
-        self.reply(from, id, Err(WireError::new("forbidden", why)), out);
+        let mut refusal = WireError::new("forbidden", why);
+        refusal.reason = reason.map(str::to_string);
+        self.reply(from, id, Err(refusal), out);
     }
 
     fn reply(&self, to: &NodeId, id: u64, result: Result<Value, WireError>, out: &mut Vec<Effect>) {
