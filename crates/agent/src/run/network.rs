@@ -1,5 +1,5 @@
-use super::{Event, Session};
-use crate::provider::{Message, ProviderError, Role};
+use super::{Event, Outcome, Session};
+use crate::provider::{Completion, Message, ProviderError, Role, CUT};
 use crate::transcript::Line;
 use notchling_engine::control::network;
 use notchling_engine::settings::Settings;
@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 pub const NETWORK_SOURCE: &str = "network";
 pub const NETWORK_NOTE: &str = "network";
+pub const NO_END_NOTE: &str = "no_end_mark";
+const NO_END: &str = "The answer was cut: the server closed the connection before the end";
 const LOOK: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug)]
@@ -58,6 +60,7 @@ pub(super) struct Outage {
     cuts: u32,
     continued: u32,
     mid_answer: bool,
+    kept: String,
 }
 
 impl Outage {
@@ -68,8 +71,13 @@ impl Outage {
         self.mid_answer = false;
     }
 
-    pub(super) fn cut_mid_answer(&mut self) {
+    pub(super) fn cut_mid_answer(&mut self, shown: &str) {
         self.mid_answer = true;
+        self.kept.push_str(shown);
+    }
+
+    pub(super) fn take_kept(&mut self) -> String {
+        std::mem::take(&mut self.kept)
     }
 
     pub(super) fn ask_to_go_on(&self, messages: &mut Vec<Message>) -> bool {
@@ -139,6 +147,48 @@ impl<'a> Session<'a> {
             std::thread::sleep(left.min(LOOK));
         }
         true
+    }
+
+    pub(super) fn cut_short(&self, completion: &Completion) -> bool {
+        let nothing = completion.text.is_empty()
+            && completion.reasoning.is_empty()
+            && completion.tool_calls.is_empty();
+        completion.finish == CUT && (nothing || completion.marks_end || self.marks_end)
+    }
+
+    pub(super) fn whole_answer(
+        &mut self,
+        completion: Completion,
+        turn: u32,
+        out: &mut Outcome,
+        on: &mut dyn FnMut(Event),
+    ) -> Result<Completion, ProviderError> {
+        if completion.finish != CUT {
+            self.marks_end = true;
+        }
+        let goes_on = completion.tool_calls.is_empty() && !self.input.isolated;
+        if !goes_on || !self.cut_short(&completion) {
+            return Ok(completion);
+        }
+        if let Some(usage) = &completion.usage {
+            self.count_usage(turn, usage, out, on);
+        }
+        Err(ProviderError::Cut(NO_END.into()))
+    }
+
+    pub(super) fn say_no_end(&mut self, on: &mut dyn FnMut(Event)) {
+        if std::mem::replace(&mut self.told_no_end, true) {
+            return;
+        }
+        let text = crate::words::no_end_mark();
+        self.log(Line::Note {
+            kind: NO_END_NOTE.into(),
+            text: text.into(),
+        });
+        on(Event::Note {
+            kind: NO_END_NOTE,
+            text,
+        });
     }
 
     pub(super) fn keep_go_on(&mut self, turn: u32, outage: &mut Outage) {
