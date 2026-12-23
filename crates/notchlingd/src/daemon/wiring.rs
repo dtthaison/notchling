@@ -35,13 +35,13 @@ use crate::log_ops::LogOps;
 use crate::models_ops::ModelsOps;
 use crate::op_group::OpGroup;
 use crate::outbox_inbox::OutboxNotice;
-use crate::outbox_ops::{Ahead, OutboxOps, SendArgs};
+use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::outbox_postman::Postmen;
 use crate::pages_ops::PagesOps;
 use crate::postmen_wiring::postmen_for;
 use crate::providers_daemon::ProviderStores;
 use crate::providers_ops::ProvidersOps;
-use crate::restart_turns::{self, RestartTurns, TurnSources};
+use crate::restart_turns::{self, RestartTurns, Tell, TurnSources};
 use crate::sessions_args::{every_tool, tagged, with_remote_kinds};
 use crate::settings_ops::{SettingsOps, SwitchStates};
 use crate::shell_jobs::ShellJobs;
@@ -385,7 +385,7 @@ pub struct Wired {
     history: Arc<DbSwitches>,
     log: OnceLock<(Arc<Mutex<EventsDb>>, Arc<LogOps>)>,
     pub wake: Arc<WakeLoop>,
-    pub turns: RestartTurns,
+    pub turns: Arc<RestartTurns>,
     pub codex_children: Arc<CodexChildren>,
     pub cluster: ClusterParts,
     session_asks: OnceLock<Arc<crate::session_asks::SessionAsks>>,
@@ -407,7 +407,7 @@ fn turn_sources(
     room: &Arc<dyn Room>,
 ) -> TurnSources {
     let (codex, agy, all) = (codex.clone(), agy.clone(), hosts.clone());
-    let (hosted, outbox) = (hosts.clone(), outbox.clone());
+    let (hosted, open_hosts, outbox) = (hosts.clone(), hosts.clone(), outbox.clone());
     let (busy_codex, busy_agy, busy_hosts) = (codex.clone(), agy.clone(), hosts.clone());
     let (acting, room) = (acting.clone(), room.clone());
     TurnSources {
@@ -424,16 +424,18 @@ fn turn_sources(
             busy_hosts.busy_turn(row) || busy_agy.busy_turn(row) || busy_codex.busy_turn(row)
         }),
         send: Box::new(move |session, text| {
-            match outbox.ahead(session) {
-                Ahead::Nothing => {}
-                Ahead::Message => return Ok(()),
-                Ahead::Stuck => return Err("A message before it waits for the user.".into()),
-            }
+            let open = open_hosts.is_open(session);
+            let options = match restart_turns::tell(outbox.ahead(session), session, open) {
+                Tell::Now => None,
+                Tell::PastTheQueue => Some(serde_json::json!({"delivery": "steer"})),
+                Tell::NotNeeded => return Ok(()),
+                Tell::Later => return Err("A message before it waits for the user.".into()),
+            };
             let message = SendArgs {
                 id: session.to_string(),
                 text: text.to_string(),
                 clear_box: false,
-                options: None,
+                options,
                 via: notchling_engine::outbox::Via::Agent,
             };
             outbox.send(&message).map(|_| ()).map_err(|e| e.message)
@@ -676,10 +678,10 @@ impl Wired {
         hosted.set(hosts.clone());
         ask.attach_agents(&hosts);
         hosts.attach_asks(ask.clone());
-        let turns = RestartTurns::open(
+        let turns = Arc::new(RestartTurns::open(
             &layout.data_dir,
             turn_sources(layout, &codex, &agy, &hosts, &outbox, &acting, &room),
-        );
+        ));
         let binary = std::env::current_exe().and_then(std::fs::canonicalize).ok();
         let sidecar = AgySidecarOps::for_daemon(
             layout,

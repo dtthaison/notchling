@@ -1,5 +1,7 @@
 use crate::layout::Layout;
+use crate::outbox_ops::Ahead;
 use notchling_engine::settings::Settings;
+use notchling_engine::tools::notchling_agent::list::ROW_PREFIX;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +21,23 @@ struct Kept {
 
 type Turns = Box<dyn Fn() -> Vec<String> + Send + Sync>;
 type Sender = Box<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tell {
+    Now,
+    PastTheQueue,
+    NotNeeded,
+    Later,
+}
+
+pub fn tell(ahead: Ahead, session: &str, open: bool) -> Tell {
+    match ahead {
+        Ahead::Nothing => Tell::Now,
+        Ahead::InQueue if session.starts_with(ROW_PREFIX) && !open => Tell::PastTheQueue,
+        Ahead::InQueue | Ahead::Message => Tell::NotNeeded,
+        Ahead::Stuck => Tell::Later,
+    }
+}
 
 pub struct TurnSources {
     pub enabled: Box<dyn Fn() -> bool + Send + Sync>,
@@ -68,6 +87,10 @@ impl RestartTurns {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn working(&self) -> Vec<String> {
+        (self.sources.working)()
     }
 
     pub fn tick(&self, now_ms: i64) {

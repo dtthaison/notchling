@@ -350,6 +350,7 @@ impl OutboxOps {
 pub enum Ahead {
     Nothing,
     Message,
+    InQueue,
     Stuck,
 }
 
@@ -359,7 +360,8 @@ impl OutboxOps {
         match head {
             Some(Ok(None)) => Ahead::Nothing,
             Some(Ok(Some(row))) => match row.state {
-                State::Queued | State::Waiting | State::Sending | State::InQueue => Ahead::Message,
+                State::Queued | State::Waiting | State::Sending => Ahead::Message,
+                State::InQueue => Ahead::InQueue,
                 _ => Ahead::Stuck,
             },
             _ => Ahead::Stuck,

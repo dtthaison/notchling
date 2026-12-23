@@ -180,3 +180,14 @@ fn a_turn_that_ended_just_before_the_stop_is_not_told_to_go_on() {
     new.tick(T0 + 2_000 + SETTLE_MS);
     assert!(rig.sent().is_empty());
 }
+
+#[test]
+fn a_message_lost_in_a_dead_hosts_queue_does_not_silence_the_restart() {
+    let hosted = "notchling:n1";
+    assert_eq!(tell(Ahead::InQueue, hosted, false), Tell::PastTheQueue);
+    assert_eq!(tell(Ahead::InQueue, hosted, true), Tell::NotNeeded);
+    assert_eq!(tell(Ahead::InQueue, "codex:c1", false), Tell::NotNeeded);
+    assert_eq!(tell(Ahead::Message, hosted, false), Tell::NotNeeded);
+    assert_eq!(tell(Ahead::Nothing, hosted, false), Tell::Now);
+    assert_eq!(tell(Ahead::Stuck, hosted, false), Tell::Later);
+}

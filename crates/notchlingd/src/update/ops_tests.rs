@@ -558,3 +558,30 @@ fn a_failed_install_left_behind_shows_its_reason_at_start() {
     assert!(!outcome.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn what_an_install_cuts_off_is_listed_before_it_starts() {
+    let root = scratch();
+    let ops = UpdateOps::new(
+        root.join("updates"),
+        FROM.to_string(),
+        None,
+        Arc::new(Release::new()),
+        Arc::new(FakeUnzip),
+        Arc::new(Unsigned),
+        Arc::new(|| Ok(0)),
+        Arc::new(|_| Ok(())),
+    );
+    assert_eq!(ops.status()["running"], json!({"pauses": [], "jobs": 0}));
+    assert_eq!(ops.facts().as_array().map(Vec::len), Some(1));
+    ops.set_runs(Arc::new(|| Running {
+        pauses: vec!["notchling:n1".into(), "codex:c1".into()],
+        jobs: 1,
+    }));
+    let shown = json!({"pauses": ["notchling:n1", "codex:c1"], "jobs": 1});
+    assert_eq!(ops.status()["running"], shown);
+    let facts = ops.facts();
+    assert_eq!(facts[1]["line"], "consent-update-app-pauses");
+    assert_eq!(facts[1]["args"], json!({"count": 2}));
+    assert_eq!(facts[2]["line"], "consent-update-app-jobs");
+}

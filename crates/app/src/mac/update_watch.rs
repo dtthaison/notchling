@@ -20,6 +20,7 @@ use crate::welcome::updates::{
 };
 
 const INSTALL_WATCH: Duration = Duration::from_secs(900);
+const READY_TICK_SECS: u64 = 15;
 const INSTALL_POLL: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
@@ -63,8 +64,12 @@ fn download_on(file: &Path) -> bool {
         .unwrap_or(true)
 }
 
-#[derive(Default)]
-struct Shown(Option<Button>, Option<String>);
+#[derive(Default, PartialEq)]
+struct Shown {
+    button: Option<Button>,
+    why: Option<String>,
+    pauses: usize,
+}
 
 impl Global for Shown {}
 
@@ -75,7 +80,7 @@ pub enum Look {
     Pill { label: String, tip: String },
 }
 
-pub fn look(button: &Button, failure: Option<&str>) -> Look {
+pub fn look(button: &Button, failure: Option<&str>, pauses: usize) -> Look {
     match button {
         Button::Hidden => Look::Hidden,
         Button::Progress { version } => Look::Dot {
@@ -85,6 +90,11 @@ pub fn look(button: &Button, failure: Option<&str>) -> Look {
             label: t::update::button().to_string(),
             tip: match failure {
                 Some(why) => t::update::failed(why),
+                None if pauses > 0 => format!(
+                    "{}. {}.",
+                    t::update::button_tip(version),
+                    t::update::button_pauses(pauses as i64)
+                ),
                 None => t::update::button_tip(version),
             },
         },
@@ -93,20 +103,36 @@ pub fn look(button: &Button, failure: Option<&str>) -> Look {
 
 pub fn button(cx: &App) -> Button {
     cx.try_global::<Shown>()
-        .and_then(|s| s.0.clone())
+        .and_then(|s| s.button.clone())
         .unwrap_or(Button::Hidden)
 }
 
 pub fn failure(cx: &App) -> Option<String> {
-    cx.try_global::<Shown>().and_then(|s| s.1.clone())
+    cx.try_global::<Shown>().and_then(|s| s.why.clone())
 }
 
 pub fn shown_look(cx: &App) -> Look {
-    look(&button(cx), failure(cx).as_deref())
+    let pauses = cx.try_global::<Shown>().map_or(0, |s| s.pauses);
+    look(&button(cx), failure(cx).as_deref(), pauses)
 }
 
 fn show(cx: &mut App, next: Button, why: Option<String>) {
-    if button(cx) == next && failure(cx) == why {
+    let pauses = cx.try_global::<Shown>().map_or(0, |s| s.pauses);
+    show_with(cx, next, why, pauses);
+}
+
+fn show_with(cx: &mut App, next: Button, why: Option<String>, pauses: usize) {
+    let shown = Shown {
+        button: Some(next.clone()),
+        why,
+        pauses,
+    };
+    if cx.try_global::<Shown>() == Some(&shown) {
+        return;
+    }
+    if button(cx) == next && failure(cx) == shown.why {
+        cx.set_global(shown);
+        cx.refresh_windows();
         return;
     }
     let ready = match &next {
@@ -116,7 +142,7 @@ fn show(cx: &mut App, next: Button, why: Option<String>) {
     if ready.is_some() {
         introduce(cx);
     }
-    cx.set_global(Shown(Some(next), why));
+    cx.set_global(shown);
     shell::on_update_ready(cx, ready);
     cx.refresh_windows();
 }
@@ -168,11 +194,11 @@ pub fn install(cx: &mut App) {
                 .background_executor()
                 .spawn(async move { daemon_state(actions, false) })
                 .await;
-            let Some((button, why)) = state else {
+            let Some(state) = state else {
                 continue;
             };
-            let settled = !matches!(button, Button::Progress { .. });
-            if cx.update(|cx| show(cx, button, why)).is_err() || settled {
+            let settled = !matches!(state.button, Button::Progress { .. });
+            if cx.update(|cx| state.show(cx)).is_err() || settled {
                 return;
             }
         }
@@ -184,7 +210,30 @@ fn wanted(file: &Path, outcome: Option<&Outcome>) -> bool {
     matches!(outcome, Some(Outcome::Available(_))) && download_on(file)
 }
 
-fn daemon_state(actions: Option<Arc<Actions>>, download: bool) -> Option<(Button, Option<String>)> {
+struct DaemonState {
+    button: Button,
+    why: Option<String>,
+    pauses: usize,
+}
+
+impl DaemonState {
+    fn show(self, cx: &mut App) {
+        show_with(cx, self.button, self.why, self.pauses);
+    }
+
+    fn tick(&self) -> u64 {
+        match self.button {
+            Button::Update { .. } => READY_TICK_SECS,
+            _ => TICK_SECS,
+        }
+    }
+}
+
+pub fn pauses_of(status: &serde_json::Value) -> usize {
+    status["running"]["pauses"].as_array().map_or(0, Vec::len)
+}
+
+fn daemon_state(actions: Option<Arc<Actions>>, download: bool) -> Option<DaemonState> {
     let actions = actions?;
     if download {
         let request = Request {
@@ -198,8 +247,11 @@ fn daemon_state(actions: Option<Arc<Actions>>, download: bool) -> Option<(Button
         args: json!({}),
     };
     let status = actions.read(&request).ok()?;
-    let why = app_update::failure_of(&status);
-    Some((app_update::button_of(&status), why))
+    Some(DaemonState {
+        button: app_update::button_of(&status),
+        why: app_update::failure_of(&status),
+        pauses: pauses_of(&status),
+    })
 }
 
 pub fn fetcher_for(root: &DataRoot) -> Arc<dyn FeedFetcher> {
@@ -243,13 +295,14 @@ pub fn watch(cx: &mut App, root: &DataRoot) {
                     return;
                 }
             }
-            if let Some((button, why)) = shown {
-                if cx.update(|cx| show(cx, button, why)).is_err() {
+            let wait = shown.as_ref().map_or(TICK_SECS, DaemonState::tick);
+            if let Some(state) = shown {
+                if cx.update(|cx| state.show(cx)).is_err() {
                     return;
                 }
             }
             cx.background_executor()
-                .timer(Duration::from_secs(TICK_SECS))
+                .timer(Duration::from_secs(wait))
                 .await;
         }
     })
