@@ -69,9 +69,11 @@ fn html_escaped(json: &str) -> String {
 }
 
 fn replaced(json: String, escapes: &[(char, &str)]) -> String {
-    escapes
-        .iter()
-        .fold(json, |json, (ch, escaped)| json.replace(*ch, escaped))
+    escapes.iter().fold(json, |json, (ch, escaped)| {
+        let next = json.replace(*ch, escaped);
+        wipe_string(json);
+        next
+    })
 }
 
 fn gson_escaped(json: &str) -> String {
@@ -79,7 +81,9 @@ fn gson_escaped(json: &str) -> String {
 }
 
 fn dotnet_escaped(json: &str) -> String {
-    let quotes = ascii_escaped(json, true).replace("\\\"", "\\u0022");
+    let ascii = ascii_escaped(json, true);
+    let quotes = ascii.replace("\\\"", "\\u0022");
+    wipe_string(ascii);
     replaced(quotes, &DOTNET)
 }
 
@@ -98,8 +102,13 @@ fn forms_of(text: &str, into: &mut Vec<String>) {
         if text.contains(HTML_UNSAFE) {
             levels.push(html_escaped(&base));
         }
-        levels.push(gson_escaped(&base));
-        levels.push(dotnet_escaped(&base));
+        if text.contains(HTML_UNSAFE) || GSON_ONLY.iter().any(|(ch, _)| text.contains(*ch)) {
+            levels.push(gson_escaped(&base));
+        }
+        let quoted = text.contains('"') || DOTNET.iter().any(|(ch, _)| text.contains(*ch));
+        if quoted || !text.is_ascii() {
+            levels.push(dotnet_escaped(&base));
+        }
         levels.push(base);
     }
     let slashed: Vec<String> = levels

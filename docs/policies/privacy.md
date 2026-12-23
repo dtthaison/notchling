@@ -327,7 +327,8 @@ ask you a question with `notchling ask`. The question is saved on the Mac that r
 
 `notchling agent` is Notchling's own agent. It sends a prompt, and the files and command output the agent reads, only to the endpoints you add: a Vault entry whose URL is a model API, or a `--base-url` you type. Nothing is sent by default, and with no endpoint it does not run.
 
-- The key of an endpoint is read from the environment that `Notchling --secret <entry> -- notchling agent ...` sets. The agent removes it from its own environment at start, never passes it to anything it runs, hides it in its output and transcripts, and sends it only to the host of that entry's URL.
+- In a terminal and with `-p`, the key of an endpoint in the Vault never reaches the agent. After your yes a small relay process, `Notchling --secret --live <entry> -- ...`, puts the key into each request, sends it only to the address on the card and hides it in the answers. It ends with the session. A Vault value in a header of an MCP server over HTTP goes the same way.
+- A session started in Chat, or by `Notchling --secret <entry> -- notchling agent ...`, gets the key in its environment. The agent removes it from there at start, never passes it to anything it runs, hides it in its output and transcripts, and sends it only to the host of that entry's URL.
 - A plain `http` address needs `--allow-http` and is refused for a public host. With a key it is allowed only for this Mac, a private network or Tailscale.
 - Transcripts stay on this Mac, in the `agent` folder of Notchling's data folder (`NOTCHLING_AGENT_HOME` moves it), readable by you only.
 - There is no telemetry, and the agent adds no other network call.
