@@ -51,16 +51,21 @@ pub(crate) fn protected(path: &Path) -> bool {
     false
 }
 
-fn resolve(cwd: &Path, private: &[PathBuf], mention: &str) -> Result<PathBuf, String> {
+fn resolve(
+    cwd: &Path,
+    private: &[PathBuf],
+    denies: &dyn Fn(&Path) -> bool,
+    mention: &str,
+) -> Result<PathBuf, String> {
     let given = cwd.join(mention);
     let blocked = || format!("Access to {mention} is denied.");
-    if protected(&given) {
+    if protected(&given) || denies(&given) {
         return Err(blocked());
     }
     let path = given
         .canonicalize()
         .map_err(|e| format!("Couldn't read {mention}: {e}."))?;
-    if protected(&path) || private.iter().any(|root| path.starts_with(root)) {
+    if protected(&path) || denies(&path) || private.iter().any(|root| path.starts_with(root)) {
         return Err(blocked());
     }
     if !path.starts_with(cwd) {
@@ -213,7 +218,7 @@ impl PromptFiles {
                 files.note("Only the first 8 file mentions were checked.");
                 break;
             }
-            match resolve(&cwd, private, mention) {
+            match resolve(&cwd, private, denies, mention) {
                 Ok(path) => {
                     let format = Format::of(Path::new(mention)).or_else(|| Format::of(&path));
                     let content = match format {
