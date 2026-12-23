@@ -45,7 +45,7 @@ fn pick(
     window: &mut VisualTestContext,
     row: &str,
     tool: Tool,
-    model: &str,
+    (model, terminal): (&str, bool),
 ) {
     window.update(|_, cx| {
         chat.update(cx, |view, cx| {
@@ -54,6 +54,7 @@ fn pick(
             }
             let state = HostState {
                 open: true,
+                terminal,
                 options: vec![ConfigOption {
                     id: "model".into(),
                     name: "Model".into(),
@@ -90,7 +91,7 @@ fn the_row_follows_the_picture_and_the_model_and_leaves_both_alone(cx: &mut Test
     std::fs::write(&text, b"words").unwrap();
     let (chat, window, row) = open(cx);
 
-    pick(&chat, window, &row, Tool::Notchling, "o1-mini");
+    pick(&chat, window, &row, Tool::Notchling, ("o1-mini", false));
     assert!(!shown(&chat, window));
     attach(&chat, window, &row, std::slice::from_ref(&text));
     assert!(!shown(&chat, window));
@@ -108,16 +109,22 @@ fn the_row_follows_the_picture_and_the_model_and_leaves_both_alone(cx: &mut Test
         ("local", true),
         ("Qwen/Qwen4-35B-A3B", false),
     ] {
-        pick(&chat, window, &row, Tool::Notchling, model);
+        pick(&chat, window, &row, Tool::Notchling, (model, false));
         assert_eq!(shown(&chat, window), line, "{model}");
     }
     for tool in [Tool::Claude, Tool::Codex, Tool::Antigravity] {
-        pick(&chat, window, &row, tool, "o1-mini");
+        pick(&chat, window, &row, tool, ("o1-mini", false));
         assert!(!shown(&chat, window));
     }
 
-    pick(&chat, window, &row, Tool::Notchling, "o1-mini");
+    pick(&chat, window, &row, Tool::Notchling, ("o1-mini", false));
     assert!(shown(&chat, window));
+    pick(&chat, window, &row, Tool::Notchling, ("o1-mini", true));
+    assert!(
+        !shown(&chat, window),
+        "a terminal may have its own --images"
+    );
+    pick(&chat, window, &row, Tool::Notchling, ("o1-mini", false));
     attach(&chat, window, &row, &[]);
     assert!(!shown(&chat, window));
 }

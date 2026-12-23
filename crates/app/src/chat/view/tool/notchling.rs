@@ -58,6 +58,9 @@ impl ChatTool for Notchling {
     }
 
     fn sends_pictures(&self, view: &ChatView, session: &Session) -> Option<bool> {
+        if self.refusal(view, session).is_some() {
+            return None;
+        }
         let chosen = view
             .notchling_host()
             .and_then(|host| host.options.iter().find(|option| option.id == "model"))

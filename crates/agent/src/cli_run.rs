@@ -408,7 +408,9 @@ pub(crate) fn run_prompt(
     let found = if a.no_instructions {
         instructions::Instructions::default()
     } else {
-        instructions::load_for(&cwd, home, trusted)
+        instructions::load_for(&cwd, home, trusted, &|path| {
+            rules.denies_read(path, &masker)
+        })
     };
     let skill_set = skills::load(
         &skills::Request {

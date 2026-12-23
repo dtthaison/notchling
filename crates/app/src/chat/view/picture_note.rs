@@ -15,13 +15,14 @@ fn note(sends_pictures: Option<bool>, picture_in_box: bool) -> Option<&'static s
 
 pub(super) fn row(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
     let session = view.selected_session()?;
+    let sends = adapter(session).sends_pictures(view, session);
+    if sends != Some(false) {
+        return None;
+    }
     let picture = reply_box_files(view, &session.agent.id, cx)
         .iter()
         .any(|(path, _)| crate::chat::drops::is_image(path));
-    if !picture {
-        return None;
-    }
-    let words = note(adapter(session).sends_pictures(view, session), picture)?;
+    let words = note(sends, picture)?;
     Some(
         div()
             .mx(px(SIDE_PADDING))

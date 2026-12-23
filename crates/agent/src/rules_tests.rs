@@ -386,3 +386,86 @@ fn loads_all_sources_and_keeps_unrelated_settings_on_save() {
     assert_eq!(saved["permissions"]["extra"], json!([1]));
     assert_eq!(saved["permissions"]["allow"], json!(["Edit(src/**)"]));
 }
+
+fn read_denied(f: &Fixture, rule: &str, path: &Path) -> bool {
+    f.rules(&[], &[], &[rule])
+        .denies_read(path, &Masker::none())
+}
+
+#[test]
+fn a_deny_rule_written_through_a_link_covers_the_real_file() {
+    let f = Fixture::new();
+    fs::write(f.folder.join("secret.txt"), "x").unwrap();
+    let link = f.user.join("work");
+    std::os::unix::fs::symlink(&f.folder, &link).unwrap();
+    let secret = f.folder.join("secret.txt");
+    for rule in [
+        format!("Read(/{}/secret.txt)", link.display()),
+        format!("Read(/{}/*.txt)", link.display()),
+        "Read(~/work/secret.txt)".to_string(),
+        "Read(~/work)".to_string(),
+    ] {
+        assert!(read_denied(&f, &rule, &secret), "{rule}");
+        assert!(!read_denied(&f, &rule, &f.home.join("settings.json")));
+    }
+}
+
+#[test]
+fn a_deny_rule_on_a_folder_covers_what_is_in_it_and_nothing_beside_it() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.folder.join("secrets/deep")).unwrap();
+    for rule in ["Read(secrets)", "Read(secrets/)", "Read(secrets/**)"] {
+        assert!(
+            read_denied(&f, rule, &f.folder.join("secrets/a.txt")),
+            "{rule}"
+        );
+        assert!(
+            read_denied(&f, rule, &f.folder.join("secrets/deep/b.txt")),
+            "{rule}"
+        );
+        assert!(
+            !read_denied(&f, rule, &f.folder.join("secrets.txt")),
+            "{rule}"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_deny_rule_covers_every_letter_case_where_the_disk_ignores_it() {
+    let f = Fixture::new();
+    fs::write(f.folder.join("Secret.txt"), "x").unwrap();
+    assert!(read_denied(
+        &f,
+        "Read(secret.txt)",
+        &f.folder.join("Secret.txt")
+    ));
+}
+
+#[test]
+fn an_allow_rule_stays_exact() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.folder.join("docs")).unwrap();
+    fs::write(f.folder.join("docs/a.txt"), "x").unwrap();
+    let input = json!({"file_path": f.folder.join("docs/a.txt").display().to_string()});
+    let rules = f.rules(&["Read(docs)"], &[], &[]);
+    assert!(!matches!(check(&rules, "Read", input), Decision::Allow));
+}
+
+#[test]
+fn an_import_in_an_instruction_file_follows_read_deny_rules() {
+    let f = Fixture::new();
+    fs::write(
+        f.folder.join("AGENTS.md"),
+        "RULES\n@secret.txt\n@open.txt\n",
+    )
+    .unwrap();
+    fs::write(f.folder.join("secret.txt"), "HIDDEN").unwrap();
+    fs::write(f.folder.join("open.txt"), "OPEN").unwrap();
+    let rules = f.rules(&[], &[], &["Read(secret.txt)"]);
+    let found = crate::instructions::load_for(&f.folder, &f.home, true, &|path| {
+        rules.denies_read(path, &Masker::none())
+    });
+    assert!(found.text.contains("RULES") && found.text.contains("OPEN"));
+    assert!(!found.text.contains("HIDDEN"), "{}", found.text);
+}
