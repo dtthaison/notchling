@@ -43,5 +43,5 @@ fn a_headless_session_file_with_a_stray_closing_brace_is_still_headless() {
         "{\"pid\":4242,\"entrypoint\":\"sdk-cli\"}}",
     )
     .unwrap();
-    assert!(headless(&s.0, &[4242]));
+    assert!(headless(std::slice::from_ref(&s.0), &[4242]));
 }

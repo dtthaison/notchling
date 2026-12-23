@@ -14,6 +14,7 @@ fn options(socket: &Path, claude_dir: &Path, wait_ms: u64) -> GateOptions {
     GateOptions {
         socket: socket.to_path_buf(),
         claude_dir: claude_dir.to_path_buf(),
+        config_dir: None,
         ancestors: Vec::new(),
         wait: Duration::from_millis(wait_ms),
         slack: Duration::from_millis(300),
@@ -100,6 +101,52 @@ fn a_read_only_delegated_job_never_asks_the_daemon() {
     assert_eq!(decide(&stop_event(), &opts), None);
     let _ = listener.set_nonblocking(true);
     assert!(listener.accept().is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_p_job_on_another_account_never_asks_the_daemon() {
+    use std::os::unix::net::UnixListener;
+    let dir = scratch("lane-job");
+    let socket = dir.join("lane-job.sock");
+    let Ok(listener) = UnixListener::bind(&socket) else {
+        return;
+    };
+    let lane = dir.join("lane");
+    std::fs::create_dir_all(lane.join("sessions")).unwrap();
+    std::fs::write(
+        lane.join("sessions/5151.json"),
+        json!({"pid": 5151, "entrypoint": "sdk-cli"}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sessions/4242.json"),
+        json!({"pid": 4242, "entrypoint": "cli"}).to_string(),
+    )
+    .unwrap();
+    let mut opts = options(&socket, &dir, 300);
+    opts.config_dir = Some(lane);
+    opts.ancestors = vec![5151, 4242];
+    assert_eq!(decide(&stop_event(), &opts), None);
+    let _ = listener.set_nonblocking(true);
+    assert!(listener.accept().is_err());
+}
+
+#[test]
+fn an_absolute_config_folder_is_looked_in_before_the_main_one() {
+    use crate::hook::{config_dir, headless, session_dirs};
+    assert_eq!(config_dir(None), None);
+    assert_eq!(config_dir(Some("lane".into())), None);
+    let dir = scratch("order");
+    let lane = dir.join("lane");
+    assert_eq!(config_dir(Some(lane.clone().into())), Some(lane.clone()));
+    std::fs::create_dir_all(lane.join("sessions")).unwrap();
+    for (home, entrypoint) in [(&lane, "cli"), (&dir, "sdk-cli")] {
+        let file = json!({"pid": 5151, "entrypoint": entrypoint}).to_string();
+        std::fs::write(home.join("sessions/5151.json"), file).unwrap();
+    }
+    assert!(!headless(&session_dirs(&dir, Some(&lane)), &[5151]));
+    assert!(headless(&session_dirs(&dir, None), &[5151]));
 }
 
 #[test]
