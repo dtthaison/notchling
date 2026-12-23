@@ -1,6 +1,6 @@
 use crate::checks_gate::GateLink;
 use crate::checks_ops::ChecksOps;
-use crate::daemon_wiring::Wired;
+use crate::daemon_wiring::{Ops, Wired};
 use crate::every_session::EverySession;
 use crate::layout::Layout;
 use notchling_engine::cost::ledger::GuardSink;
@@ -189,4 +189,11 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+pub fn wire(ops: Ops, consent: Arc<crate::consent_ops::ConsentOps>, checks: Arc<ChecksOps>) -> Ops {
+    let asks = crate::checks_asks::ChecksAsks::new(consent, checks.clone());
+    ops.with_group(checks)
+        .with_group(asks.clone())
+        .with_cited(asks)
 }

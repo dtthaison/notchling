@@ -4624,10 +4624,57 @@ dependencies = [
  "notchling-events",
  "notchling-local-api",
  "notchling-locale",
+ "notchling-notchlingd-bots",
  "notchling-platform",
  "notchling-work",
  "p12",
  "rcgen",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
+name = "notchling-notchlingd-bots"
+version = "2.10.0"
+dependencies = [
+ "libc",
+ "notchling-agent",
+ "notchling-cluster",
+ "notchling-engine",
+ "notchling-events",
+ "notchling-local-api",
+ "notchling-locale",
+ "notchling-notchlingd-core",
+ "notchling-platform",
+ "notchling-work",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
+name = "notchling-notchlingd-core"
+version = "2.10.0"
+dependencies = [
+ "hmac",
+ "libc",
+ "notchling-agent",
+ "notchling-bridge",
+ "notchling-cluster",
+ "notchling-cluster-net",
+ "notchling-engine",
+ "notchling-events",
+ "notchling-local-api",
+ "notchling-locale",
+ "notchling-platform",
+ "notchling-work",
  "rusqlite",
  "serde",
  "serde_json",

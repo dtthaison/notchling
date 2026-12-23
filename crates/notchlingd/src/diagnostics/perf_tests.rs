@@ -4,7 +4,7 @@ use super::perf_cli;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-struct Dir(PathBuf);
+struct Dir(pub PathBuf);
 
 impl Dir {
     fn new(name: &str) -> Dir {

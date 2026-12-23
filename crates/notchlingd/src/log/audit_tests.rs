@@ -27,7 +27,7 @@ pub(crate) const KEY: [u8; 32] = [9; 32];
 pub(crate) struct Rig {
     pub(crate) tmp: TempDir,
     pub(crate) keys: Arc<MemoryKeyStore>,
-    pub(crate) clock: Arc<AtomicI64>,
+    pub clock: Arc<AtomicI64>,
     pub(crate) env: EnvMaker,
 }
 

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const COST_REPORT: &str = "cost.report";
+pub use crate::limits_ops::COST_REPORT;
 pub const MAX_DAYS: u32 = 30;
 pub const BUDGET: Duration = Duration::from_secs(20);
 

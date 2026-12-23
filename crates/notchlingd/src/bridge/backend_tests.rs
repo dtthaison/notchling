@@ -2,6 +2,7 @@ use super::*;
 use crate::outbox_testkit::{rig, Rig, IDLE};
 use notchling_engine::bridge::model::SessionState;
 use notchling_engine::outbox::{State, Via};
+use notchling_local_api::ApiError;
 
 #[test]
 fn answers_become_option_numbers_or_text() {

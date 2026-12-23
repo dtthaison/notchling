@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 const ATTEMPTS: usize = 3;
 const FAST: Duration = Duration::from_secs(4);
 
-struct Dir(PathBuf);
+struct Dir(pub PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {

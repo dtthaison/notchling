@@ -54,7 +54,7 @@ fn task_scheduler_xml() {
     );
 }
 
-struct Dir(PathBuf);
+struct Dir(pub PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {

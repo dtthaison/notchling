@@ -4,7 +4,7 @@ use notchling_local_api::{ensure_daemon_with, Client, ClientKind, SpawnOptions, 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-struct Dir(PathBuf);
+struct Dir(pub PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {

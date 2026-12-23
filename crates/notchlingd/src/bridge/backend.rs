@@ -1,8 +1,9 @@
 use crate::acting::ACTING_OFF;
 use crate::acting_ops::{ActingOps, Room};
-use crate::agy_ops::CHANNEL_WHY;
 use crate::bridge_cluster::PhoneCluster;
+use crate::bridge_failures::{failure, send_failure};
 use crate::catalog_ops::CatalogService;
+use crate::cluster_callers::bridge_caller;
 use crate::every_session::EverySession;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
@@ -21,7 +22,7 @@ use notchling_engine::bridge::BridgeFailure;
 use notchling_engine::catalog::{Tier as ModelTier, Tool};
 use notchling_engine::inbox::{ActionId, Item};
 use notchling_engine::sessions::{Agent, AgentTarget};
-use notchling_local_api::{ops, topics, ApiError, Caller, ClientKind, ErrorCode, Tier};
+use notchling_local_api::{ops, topics, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -264,31 +265,6 @@ pub struct DaemonActing {
     pub ops: Arc<ActingOps>,
     pub sessions: Arc<Mutex<Value>>,
     pub cluster: Arc<PhoneCluster>,
-}
-
-pub(crate) fn bridge_caller() -> Caller {
-    Caller {
-        tier: Tier::App,
-        client: ClientKind::App,
-        peer: None,
-        pid: None,
-    }
-}
-
-fn failure(e: ApiError) -> BridgeFailure {
-    match e.code {
-        ErrorCode::Internal => BridgeFailure::internal(e.message),
-        ErrorCode::Failed => BridgeFailure::not_reachable(e.message),
-        _ => BridgeFailure::invalid(e.message),
-    }
-}
-
-pub(crate) fn send_failure(e: ApiError) -> BridgeFailure {
-    let channel = e.data.as_ref().and_then(|d| d["why"].as_str()) == Some(CHANNEL_WHY);
-    if channel {
-        return BridgeFailure::view_only(e.message);
-    }
-    failure(e)
 }
 
 impl DaemonActing {

@@ -436,7 +436,11 @@ mod tests {
         std::fs::create_dir_all(&bin).expect("a folder");
         for name in ["notchling", "notchling-app"] {
             let script = bin.join(name);
-            std::fs::write(&script, "#!/bin/sh\necho \"$1\" > \"$0.arg\"\n").expect("a script");
+            std::fs::write(
+                &script,
+                "#!/bin/sh\ncat > /dev/null\necho \"$1\" > \"$0.arg\"\n",
+            )
+            .expect("a script");
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
                 .expect("executable");
         }

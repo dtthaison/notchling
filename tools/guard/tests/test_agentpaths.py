@@ -354,7 +354,7 @@ class SpecTests(unittest.TestCase):
     def test_check_reads_the_wire_the_golden_and_the_specs(self):
         repo = make_repo({
             "crates/local-api/src/wire.rs": WIRE,
-            "crates/notchlingd/src/commands.rs": commands_rs("a"),
+            "crates/notchlingd-core/src/commands.rs": commands_rs("a"),
             GOLDEN: golden(commands=[("a", ["a.one", "a.two"])], planned=["a.three"]),
             "docs/superpowers/specs/2026-12-01-x-design.md": "# x\n",
         })
@@ -369,7 +369,7 @@ class SpecTests(unittest.TestCase):
             "crates/local-api/src/wire/ops/mod.rs": "families! {\n    a,\n}\n",
             "crates/local-api/src/wire/ops/a.rs": 'pub const A: &str = "a.one";\npub const B: &str = "a.two";\n',
             "crates/local-api/src/wire/ops/b.rs": 'pub const C: &str = "a.three";\n',
-            "crates/notchlingd/src/commands.rs": commands_rs("a"),
+            "crates/notchlingd-core/src/commands.rs": commands_rs("a"),
             GOLDEN: golden(commands=[("a", ["a.one", "a.two"])], planned=["a.three"]),
         })
         self.assertEqual(agentpaths.check(repo), [])
@@ -381,7 +381,7 @@ class SpecTests(unittest.TestCase):
     def test_check_walks_subfolders_and_flags_undated_files(self):
         repo = make_repo({
             "crates/local-api/src/wire.rs": WIRE,
-            "crates/notchlingd/src/commands.rs": commands_rs("a"),
+            "crates/notchlingd-core/src/commands.rs": commands_rs("a"),
             GOLDEN: golden(commands=[("a", ["a.one", "a.two"])], planned=["a.three"]),
             "docs/superpowers/specs/sub/2026-12-01-deep-design.md": "# x\n",
             "docs/superpowers/specs/notes.md": "# x\n",
@@ -396,7 +396,7 @@ class SpecTests(unittest.TestCase):
     def test_check_knows_the_ops_of_the_wire_and_the_planned_ones(self):
         files = {
             "crates/local-api/src/wire.rs": WIRE,
-            "crates/notchlingd/src/commands.rs": commands_rs("a"),
+            "crates/notchlingd-core/src/commands.rs": commands_rs("a"),
             GOLDEN: golden(commands=[("a", ["a.one", "a.two"])], planned=["a.three"]),
         }
         for op in ("a.two", "a.three"):
@@ -410,7 +410,7 @@ class SpecTests(unittest.TestCase):
     def test_check_fails_when_the_wire_lost_its_ops_module(self):
         repo = make_repo({
             "crates/local-api/src/wire.rs": "pub mod renamed {\n}\n",
-            "crates/notchlingd/src/commands.rs": commands_rs("a"),
+            "crates/notchlingd-core/src/commands.rs": commands_rs("a"),
             GOLDEN: golden(commands=[("a", ["a.one"])]),
         })
         problems = agentpaths.check(repo)

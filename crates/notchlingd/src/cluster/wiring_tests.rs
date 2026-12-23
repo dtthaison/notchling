@@ -1,5 +1,6 @@
-use super::{checked, forwarder, loopback_ok, node_caller, DaemonCalls};
+use super::{forwarder, loopback_ok};
 use crate::acting_ops_tests::FakeRoom;
+use crate::cluster_callers::{checked, node_caller, DaemonCalls};
 use crate::cluster_node::LocalCalls;
 use crate::cluster_switches::LateHandler;
 use crate::cluster_testkit::Dir;

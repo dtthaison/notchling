@@ -503,6 +503,8 @@ class ConfigTests(unittest.TestCase):
                      "crates/work/src/checks/gate.rs", ".github/rulesets/main.json", "AGENTS.md", "CLAUDE.md",
                      ".claude/settings.json", ".notchling/delivery.json", "crates/x/src/keychain.rs",
                      "crates/x/src/token_store.rs", "crates/notchlingd/src/delivery_gate.rs",
+                     "crates/notchlingd-core/src/vault/ops.rs", "crates/notchlingd-bots/src/bots/ops_tests.rs",
+                     "crates/notchlingd/src/daemon/routes_tests.rs", "crates/notchlingd/src/daemon/wiring_checks.rs",
                      ".notchling/checks.json", "tools/guard/zones.json", "docs/goals.md", "docs/rules.md",
                      "tools/flaky-tests.txt"):
             with self.subTest(path=path):

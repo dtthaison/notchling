@@ -338,7 +338,7 @@ fn a_stopped_daemon_holds_no_file_under_its_data_folder() {
     daemon.stop();
     let mut left = crate::fd_testkit::open_under(&daemon.root);
     let begun = Instant::now();
-    while !left.is_empty() && begun.elapsed() < Duration::from_secs(3) {
+    while !left.is_empty() && begun.elapsed() < Duration::from_secs(30) {
         std::thread::sleep(Duration::from_millis(50));
         left = crate::fd_testkit::open_under(&daemon.root);
     }

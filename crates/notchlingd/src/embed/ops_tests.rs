@@ -21,7 +21,7 @@ use std::time::Duration;
 const GRANITE: &str = "granite-fake@1/p1";
 
 #[derive(Default)]
-struct Events(Mutex<Vec<(String, String)>>, Mutex<Vec<String>>);
+pub struct Events(Mutex<Vec<(String, String)>>, Mutex<Vec<String>>);
 
 impl Room for Events {
     fn publish(&self, topic: &str, event: &str, data: &Value) {
@@ -83,12 +83,12 @@ impl Corpus for Notes {
 }
 
 pub(crate) struct Rig {
-    pub(crate) ops: Arc<EmbedOps>,
-    room: Arc<Events>,
+    pub ops: Arc<EmbedOps>,
+    pub room: Arc<Events>,
     spawn: FakeSpawn,
     pub(crate) on: Arc<Mutex<EmbedSettings>>,
     statics_opened: Arc<AtomicUsize>,
-    clock: Arc<Mutex<f64>>,
+    pub clock: Arc<Mutex<f64>>,
     opening: Arc<Mutex<Option<Hook>>>,
 }
 
