@@ -22,6 +22,7 @@ rustls-pki-types.workspace = true
 rustls-native-certs = "0.8.5"
 ring.workspace = true
 p12.workspace = true
+yasna = "0.5.2"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
