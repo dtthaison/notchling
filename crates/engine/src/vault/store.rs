@@ -426,6 +426,28 @@ impl VaultStore {
         shown: &BTreeMap<String, String>,
         until: i64,
     ) -> Result<bool, VaultError> {
+        self.allow(shown, |e, revision| {
+            e.allow_until = Some(until);
+            e.allow_rev = Some(revision);
+        })
+    }
+
+    pub fn allow_live_until(
+        &self,
+        shown: &BTreeMap<String, String>,
+        until: i64,
+    ) -> Result<bool, VaultError> {
+        self.allow(shown, |e, revision| {
+            e.live_until = Some(until);
+            e.live_rev = Some(revision);
+        })
+    }
+
+    fn allow(
+        &self,
+        shown: &BTreeMap<String, String>,
+        stamp: impl Fn(&mut VaultEntry, String),
+    ) -> Result<bool, VaultError> {
         let _held = self.lock();
         let list = self.index.read()?;
         let all_same = shown.iter().all(|(id, revision)| {
@@ -440,8 +462,7 @@ impl VaultStore {
                 .into_iter()
                 .map(|mut e| {
                     if let Some(revision) = shown.get(&e.id()) {
-                        e.allow_until = Some(until);
-                        e.allow_rev = Some(revision.clone());
+                        stamp(&mut e, revision.clone());
                     }
                     e
                 })

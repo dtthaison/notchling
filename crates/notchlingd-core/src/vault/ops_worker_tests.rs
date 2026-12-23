@@ -12,6 +12,10 @@ impl WorkerUse for Stub {
         self.asked.fetch_add(1, Ordering::SeqCst);
         self.answer.clone()
     }
+
+    fn open(&self, caller: &Caller, args: &Value) -> Option<Result<Value, ApiError>> {
+        self.use_secrets(caller, args)
+    }
 }
 
 fn stub(answer: Option<Result<Value, ApiError>>) -> Arc<Stub> {

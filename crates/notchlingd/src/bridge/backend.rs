@@ -13,7 +13,7 @@ use notchling_bridge::inbox::InboxOutcome;
 use notchling_bridge::live::{Acting, ForeignLive, Sources};
 use notchling_bridge::relay::Relay;
 use notchling_cluster::Qualified;
-use notchling_engine::bridge::foreign::ForeignRow;
+use notchling_engine::bridge::foreign::{self, ForeignRow};
 use notchling_engine::bridge::model::{
     ClusterMachine, Control, ModelChoice, PendingPrompt, PromptKind, PromptQuestion,
     PromptResponse, Session, TakeoverOutcome,
@@ -141,7 +141,16 @@ impl Sources for DaemonSources {
     }
 
     fn foreign_live(&self, rows: &[ForeignRow]) -> ForeignLive {
-        self.every.live(rows, self.now_ms() as i64)
+        let mut live = self.every.live(rows, self.now_ms() as i64);
+        for row in rows {
+            if let Some(waiting) = self.acting.agent_waiting(&row.id) {
+                live.permissions.insert(row.id.clone(), waiting);
+            }
+        }
+        if !rows.is_empty() {
+            live.waiting = waiting_messages(&self.acting);
+        }
+        live
     }
 
     fn projects_dir(&self) -> Option<PathBuf> {
@@ -267,6 +276,42 @@ pub struct DaemonActing {
     pub cluster: Arc<PhoneCluster>,
 }
 
+fn waiting_messages(acting: &ActingOps) -> HashMap<String, Vec<foreign::Waiting>> {
+    let mut by_session: HashMap<String, Vec<foreign::Waiting>> = HashMap::new();
+    let listed = acting
+        .outbox()
+        .and_then(|outbox| {
+            outbox
+                .call(&bridge_caller(), ops::OUTBOX_LIST, &json!({}))
+                .ok()
+        })
+        .unwrap_or_default();
+    for row in listed.as_array().into_iter().flatten() {
+        let held = matches!(
+            row["state"].as_str(),
+            Some("queued" | "waiting" | "in_queue")
+        );
+        let (Some(session), Some(id), Some(text)) = (
+            row["session"].as_str(),
+            row["id"].as_str(),
+            row["text"].as_str(),
+        ) else {
+            continue;
+        };
+        if held {
+            by_session
+                .entry(session.to_string())
+                .or_default()
+                .push(foreign::Waiting {
+                    id: id.to_string(),
+                    text: text.to_string(),
+                    queued_ms: row["queuedMs"].as_f64().unwrap_or_default(),
+                });
+        }
+    }
+    by_session
+}
+
 impl DaemonActing {
     fn call(&self, op: &str, args: Value) -> Result<Value, BridgeFailure> {
         self.ops.call(&bridge_caller(), op, &args).map_err(failure)
@@ -298,7 +343,7 @@ impl DaemonActing {
         let Control::Job(job) = &session.control else {
             return Err(BridgeFailure::view_only("This session is view only."));
         };
-        if job.starts_with("codex:") || job.starts_with("agy:") {
+        if foreign::parse(job).is_some() {
             return Ok(job.clone());
         }
         agents_of(&lock(&self.sessions))

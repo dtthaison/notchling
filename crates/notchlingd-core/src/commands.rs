@@ -349,9 +349,12 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "secret",
-        "notchling secret [--json] <name>[,<name>…] -- <command> [args…]",
-        "run a command with secrets, its output hidden; exits 125 when it stops before the command, else with the command's own code (126 can't run it, 127 not found)",
-        &[with_switch(acts("vault.use"), "vault")],
+        "notchling secret [--json] [--live] <name>[,<name>…] -- <command> [args…]",
+        "run a command with secrets, its output hidden; --live passes your input in and shows output as it comes; exits 125 when it stops before the command, else with the command's own code (126 can't run it, 127 not found)",
+        &[
+            with_switch(acts("vault.use"), "vault"),
+            with_switch(acts("vault.open"), "vault"),
+        ],
         "by_entry",
         true,
         &[0, 125, 126, 127],

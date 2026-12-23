@@ -73,6 +73,37 @@ pub fn is_image(path: &Path) -> bool {
     is_picture_name(&path.to_string_lossy())
 }
 
+pub fn quoted(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_alphanumeric() || "/._-+:@%,=~".contains(c));
+    if plain {
+        text.into_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+}
+
+pub fn paths_text(paths: &[impl AsRef<Path>]) -> String {
+    paths
+        .iter()
+        .map(|p| quoted(p.as_ref()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn with_attachments(text: &str, files: &[impl AsRef<Path>]) -> String {
+    let text = text.trim();
+    let paths = paths_text(files);
+    match (text.is_empty(), paths.is_empty()) {
+        (_, true) => text.to_owned(),
+        (true, false) => paths,
+        (false, false) => format!("{text}\n\n{paths}"),
+    }
+}
+
 pub fn image_spans(text: &str) -> Vec<(std::ops::Range<usize>, PathBuf)> {
     let mut out = Vec::new();
     let mut keep = |word: &mut String, from: usize, to: usize, bare_end: bool| {

@@ -17,6 +17,41 @@ pub fn connect(path: &Path) -> io::Result<Stream> {
 }
 
 #[cfg(unix)]
+pub fn connect_at_once(path: &Path) -> io::Result<Stream> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let name = path.as_os_str().as_bytes();
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if name.len() >= address.sun_path.len() || name.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a socket path",
+        ));
+    }
+    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (to, from) in address.sun_path.iter_mut().zip(name) {
+        *to = *from as libc::c_char;
+    }
+    let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let stream = Stream::from(fd);
+    stream.set_nonblocking(true)?;
+    let size = std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+    let to = std::ptr::addr_of!(address).cast::<libc::sockaddr>();
+    if unsafe { libc::connect(stream.as_raw_fd(), to, size) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
+
+#[cfg(unix)]
 pub fn is_socket(path: &Path) -> io::Result<bool> {
     use std::os::unix::fs::FileTypeExt;
     Ok(std::fs::symlink_metadata(path)?.file_type().is_socket())

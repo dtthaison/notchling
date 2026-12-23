@@ -37,10 +37,13 @@ zeroize.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-# A test certificate in the Swift app's PKCS#12 layout, for the bridge ops' tests.
+# A test certificate in the Swift app's PKCS#12 layout, for the bridge ops' tests,
+# and the phone's end of the bridge for the end-to-end tests.
 [dev-dependencies]
 notchling-notchlingd-bots = { path = "../notchlingd-bots", features = ["testkit"] }
 notchling-engine = { path = "../engine", features = ["test-words"] }
 libc.workspace = true
 rcgen.workspace = true
 p12.workspace = true
+rustls.workspace = true
+tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }

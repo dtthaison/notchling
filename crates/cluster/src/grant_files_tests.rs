@@ -22,6 +22,8 @@ pub(super) fn grant(job: &str, name: &str, expires_ms: i64, value: &str) -> Gran
         job: job.to_string(),
         name: name.to_string(),
         expires_ms,
+        live_ms: None,
+        normal_ms: None,
         value: GrantValue::new(value.to_string()),
     }
 }

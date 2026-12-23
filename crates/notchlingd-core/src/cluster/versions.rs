@@ -1,5 +1,5 @@
 use notchling_cluster::versions::{
-    FEATURE_AGENT_RUN, FEATURE_DISPATCH, FEATURE_INBOX_CONSENT, NODE_PROTO,
+    FEATURE_AGENT_RUN, FEATURE_DISPATCH, FEATURE_INBOX_CONSENT, FEATURE_VAULT_LIVE, NODE_PROTO,
 };
 use notchling_cluster::Versions;
 use notchling_engine::cluster_db::CLUSTER_SCHEMA;
@@ -16,6 +16,7 @@ pub fn own() -> Versions {
             FEATURE_DISPATCH.to_string(),
             FEATURE_INBOX_CONSENT.to_string(),
             FEATURE_AGENT_RUN.to_string(),
+            FEATURE_VAULT_LIVE.to_string(),
         ],
         schema: CLUSTER_SCHEMA,
         os: std::env::consts::OS.to_string(),

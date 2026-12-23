@@ -7,6 +7,7 @@ import '../../app/l10n_holder.dart';
 import '../../core/net/bridge_client.dart';
 import '../../l10n/app_localizations.dart';
 import '../connection/connection.dart';
+import '../sessions/sessions_notifier.dart';
 
 class SlashCommand {
   const SlashCommand({required this.name, required this.description, this.argumentHint});
@@ -47,7 +48,8 @@ class SlashCommandsNotifier extends Notifier<List<SlashCommand>> {
     final BridgeClient? client = ref.watch(bridgeClientProvider);
     ref.watch(connectedCountProvider);
     if (client != null && client.isConnected) unawaited(_load(client));
-    return builtInSlashCommands;
+    final String? tool = ref.watch(sessionsProvider.select((SessionsState s) => s.byId(sessionId)?.tool));
+    return (tool ?? 'claude') == 'claude' ? builtInSlashCommands : const <SlashCommand>[];
   }
 
   Future<void> _load(BridgeClient client) async {

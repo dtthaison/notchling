@@ -32,8 +32,8 @@ impl VaultOps {
         &self,
         who: &Who<'_>,
         asking: &[VaultEntry],
-        command: &str,
-        folder: &str,
+        (command, folder): (&str, &str),
+        live: bool,
     ) -> Result<Asked, Refusal> {
         if !self.room.can_follow(topics::VAULT) {
             return Err(refusal(
@@ -70,12 +70,15 @@ impl VaultOps {
             .map(|e| (e.name.clone(), json!(e.revision())))
             .collect();
         let fields: Vec<Vec<String>> = asking.iter().map(VaultEntry::all_variables).collect();
-        let bound = json!({"id": id, "names": names, "revisions": revisions, "fields": fields,
-                           "command": command, "folder": folder, "verified": verified});
+        let mut bound = json!({"id": id, "names": names, "revisions": revisions, "fields": fields,
+                               "command": command, "folder": folder, "verified": verified});
+        if live {
+            bound["live"] = json!(true);
+        }
         let digest = digest_of(&bound);
-        let mut event = json!({"id": id, "names": names, "entries": entries, "command": command,
-                           "folder": folder, "verified": verified, "revisions": revisions,
-                           "fields": fields, "digest": digest});
+        let mut event = bound;
+        event["entries"] = json!(entries);
+        event["digest"] = json!(digest);
         if let Who::Machine(machine) = who {
             event["machine"] = json!(machine);
         }
@@ -91,7 +94,7 @@ impl VaultOps {
             Who::Grant(grant) => Some(*grant),
             Who::Caller(_) | Who::Machine(_) | Who::Host => None,
         };
-        let raised = self.raise_approval(&id, &names, (command, folder), by, session);
+        let raised = self.raise_approval(&id, &names, (command, folder, live), by, session);
         self.room
             .publish(topics::VAULT, topics::VAULT_APPROVAL_PENDING, &event);
         let still = || {

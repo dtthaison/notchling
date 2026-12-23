@@ -475,6 +475,7 @@ fn a_line_over_four_kilobytes_is_cut_to_fit() {
             device: Some(Ref::new(&"d".repeat(256))),
             result: SecretResult::Given,
             waited_ms: None,
+            live: None,
         },
         Outcome::Ok,
         T0,

@@ -13,6 +13,8 @@ pub struct AgyRemote;
 
 pub struct AgySidecar;
 
+pub struct NotchlingHost;
+
 pub const ACP: &str = "acp";
 
 pub const APP: &str = "app";
@@ -188,7 +190,35 @@ impl Channel for AgySidecar {
     }
 }
 
+impl Channel for NotchlingHost {
+    fn id(&self) -> &'static str {
+        "host"
+    }
+
+    fn tool(&self) -> Tool {
+        Tool::Notchling
+    }
+
+    fn title(&self) -> &'static str {
+        "Notchling Agent (its hosted session)"
+    }
+
+    fn attaches_paragraph(&self) -> bool {
+        true
+    }
+
+    fn mode(&self) -> Mode {
+        Mode::Sends
+    }
+
+    fn abilities(&self) -> Abilities {
+        Abilities::ALL
+    }
+}
+
 static CLAUDE: [&dyn Channel; 1] = [&ClaudeTerminal];
+
+static NOTCHLING: [&dyn Channel; 1] = [&NotchlingHost];
 
 static CODEX: [&dyn Channel; 1] = [&CodexExec];
 
@@ -199,6 +229,6 @@ pub fn of(tool: Tool) -> &'static [&'static dyn Channel] {
         Tool::Claude => &CLAUDE,
         Tool::Codex => &CODEX,
         Tool::Antigravity => &ANTIGRAVITY,
-        Tool::Notchling => &[],
+        Tool::Notchling => &NOTCHLING,
     }
 }

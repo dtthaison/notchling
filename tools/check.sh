@@ -93,6 +93,8 @@ fi
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nl-check.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
+TEST_TEMP="$(sh "$SCRIPT_DIR/test-temp.sh" $$)"
+trap 'rm -rf "$TMP_DIR" "$TEST_TEMP"' EXIT
 
 STEP_NAMES=()
 STEP_STATUSES=()
@@ -226,7 +228,7 @@ run_cargo_test_step() {
   local t0 t1 elapsed rc
   t0="$(date +%s)"
   set +e
-  perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV' "$limit" cargo test "$@" >"$log_file" 2>&1
+  perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV' "$limit" env TMPDIR="$TEST_TEMP" cargo test "$@" >"$log_file" 2>&1
   rc=$?
   set -e
 
@@ -262,7 +264,7 @@ run_cargo_test_step() {
       for _ in 1 2; do
         set +e
         perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV' "$RETRY_TIMEOUT" \
-          cargo test --locked ${rerun_args[@]+"${rerun_args[@]}"} -- --exact "$full_name" >"$rerun_log" 2>&1
+          env TMPDIR="$TEST_TEMP" cargo test --locked ${rerun_args[@]+"${rerun_args[@]}"} -- --exact "$full_name" >"$rerun_log" 2>&1
         rrc=$?
         set -e
         if [[ $rrc -eq 0 ]] && grep -q "test result: ok\. 1 passed" "$rerun_log"; then

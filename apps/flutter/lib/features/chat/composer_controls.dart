@@ -9,13 +9,15 @@ import '../../l10n/app_localizations.dart';
 const Duration pendingPickTimeout = Duration(seconds: 30);
 
 const List<String> currentModels = <String>[
-  'claude-opus-5-5',
+  'claude-opus-5-6',
   'claude-fable-5-2',
-  'claude-sonnet-5-5',
+  'claude-sonnet-5-6',
   'claude-haiku-5-5',
 ];
 
 const List<String> olderModels = <String>[
+  'claude-opus-5-5',
+  'claude-sonnet-5-5',
   'claude-haiku-4-5',
   'claude-sonnet-5',
   'claude-opus-5',
