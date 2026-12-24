@@ -14,6 +14,7 @@ pub enum McpError {
     Timeout,
     Cancelled,
     Closed(String),
+    Exited(i32),
     Expired,
     Rpc { code: i64, message: String },
     Protocol(String),
@@ -26,11 +27,36 @@ impl std::fmt::Display for McpError {
             McpError::Cancelled => f.write_str("cancelled"),
             McpError::Closed(detail) if detail.is_empty() => f.write_str("the server stopped"),
             McpError::Closed(detail) => write!(f, "the server stopped: {detail}"),
+            McpError::Exited(_) => f.write_str("the server stopped"),
             McpError::Expired => f.write_str("the server's session ended"),
             McpError::Rpc { code, message } => write!(f, "the server answered {code}: {message}"),
             McpError::Protocol(detail) => {
                 write!(f, "the server sent something unexpected: {detail}")
             }
+        }
+    }
+}
+
+impl McpError {
+    pub(super) fn refused(&self) -> bool {
+        matches!(self, McpError::Closed(detail)
+            if detail.starts_with("HTTP 401") || detail.starts_with("HTTP 403"))
+    }
+
+    pub(super) fn cause(&self) -> Option<String> {
+        match self {
+            McpError::Timeout => Some("no answer in time".into()),
+            McpError::Exited(code) => Some(format!("exit {code}")),
+            McpError::Closed(detail) => {
+                let status: String = detail
+                    .strip_prefix("HTTP ")?
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .take(3)
+                    .collect();
+                (!status.is_empty()).then(|| format!("HTTP {status}"))
+            }
+            _ => None,
         }
     }
 }

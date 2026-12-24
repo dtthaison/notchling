@@ -133,6 +133,82 @@ fn installing_and_changing_permissions_ask() {
 }
 
 #[test]
+fn listing_installed_packages_is_not_installing() {
+    let quiet = |command: &str| asks(&crate::inline_code::without_quiet_redirects(command));
+    for command in [
+        "npm list -g x",
+        "npm ls -g --depth=0",
+        "npm ls --depth 0 -g",
+        "npm -g ls",
+        "npm la -g",
+        "npm ll --global",
+        "npm outdated -g",
+        "npm view x version --global",
+        "npm info x -g",
+        "npm show x --location=global",
+        "npm root -g",
+        "npm prefix -g",
+        "npm bin -g",
+        "npm search x -g",
+        "npm why x -g",
+        "npm explain x -g",
+        "npm help install -g",
+        "npm --location global list",
+        "npm list --prefix app",
+        "pnpm list -g",
+        "pnpm -g ls --json",
+        "yarn global list",
+        "yarn global bin",
+        "yarn global dir",
+        "bun pm ls -g",
+        "bun pm -g bin",
+        "npm --prefix app run build",
+        "npm --prefix=app install",
+        "npm install --prefix ./app x",
+        "npm list -g x 2>/dev/null",
+        "cd app && npm list -g x",
+        "npm root -g; npm ls -g",
+        "cd app && npm --prefix .. run build",
+    ] {
+        assert!(!quiet(command), "{command}");
+    }
+    for command in [
+        "npm -g install x",
+        "npm --global uninstall x",
+        "npm i -g x",
+        "npm update -g",
+        "npm rm --global=true x",
+        "npm link -g",
+        "npm --location=global install x",
+        "npm --location global install x",
+        "npm -g --loglevel info install x",
+        "npm -g --unheard-of list install x",
+        "npm -g",
+        "npm --global frobnicate",
+        "npm -g run list",
+        "pnpm -g add x",
+        "pnpm remove -g x",
+        "yarn global remove x",
+        "yarn global upgrade",
+        "yarn global",
+        "bun add -g x",
+        "bun pm -g trust x",
+        "npm install --prefix /tmp/elsewhere x",
+        "npm --prefix=/usr/local install x",
+        "npm --prefix ../other install x",
+        "npm --prefix \"$DIR\" install x",
+        "npm --prefix ~/tools install x",
+        "npm install --prefix",
+        "cd /tmp && npm --prefix . install x",
+        "npm list -g x && npm i -g y",
+        "npm ls -g; npm uninstall -g y",
+        "npm i -g x 2>/dev/null",
+    ] {
+        assert!(quiet(command), "{command}");
+    }
+}
+
+#[test]
 fn bash_writes_to_protected_paths_ask() {
     for command in [
         "cp hook .git/hooks/pre-commit",

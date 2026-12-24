@@ -6,6 +6,7 @@ use crate::rules::Rules;
 pub(crate) struct Outcome {
     pub servers: Vec<Server>,
     pub notes: Vec<String>,
+    pub waiting: Vec<String>,
 }
 
 pub(crate) fn run(
@@ -18,6 +19,7 @@ pub(crate) fn run(
     let mut out = Outcome {
         servers: Vec::new(),
         notes: Vec::new(),
+        waiting: Vec::new(),
     };
     for server in servers {
         let hash = server.hash();
@@ -36,6 +38,7 @@ pub(crate) fn run(
             } else {
                 "Approve it in a terminal session.".to_string()
             };
+            out.waiting.push(server.shown_name());
             out.notes.push(format!(
                 "MCP server {} ({}) isn't approved, so it's off. {how}",
                 server.shown_name(),
@@ -57,10 +60,13 @@ pub(crate) fn run(
                 out.servers.push(server);
             }
             Answer::Yes | Answer::Session => out.servers.push(server),
-            Answer::No => out.notes.push(format!(
-                "MCP server {} was not approved, so it's off.",
-                server.shown_name()
-            )),
+            Answer::No => {
+                out.waiting.push(server.shown_name());
+                out.notes.push(format!(
+                    "MCP server {} was not approved, so it's off.",
+                    server.shown_name()
+                ));
+            }
         }
     }
     out

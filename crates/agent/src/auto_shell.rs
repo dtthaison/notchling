@@ -3,6 +3,7 @@ pub(crate) use crate::shell_paths::runs_files;
 use crate::shell_paths::{paths_ask, runs_of, unclear, Walk};
 use crate::shell_split::{split, Command};
 use crate::shell_writes::{covers, writes_in};
+use crate::tools::paths;
 use std::path::Path;
 
 pub(crate) const NOT_PLAIN: &str = "isn't plain enough to check";
@@ -105,6 +106,44 @@ const SYSTEM_TOOLS: &[&str] = &[
     "dscl",
     "profiles",
 ];
+const PACKAGE_SWITCHES: &[&str] = &[
+    "-g",
+    "--global",
+    "--global=true",
+    "-a",
+    "--all",
+    "-l",
+    "--long",
+    "-p",
+    "--parseable",
+    "-r",
+    "--recursive",
+    "-s",
+    "--silent",
+    "-q",
+    "--quiet",
+    "--json",
+];
+const PACKAGE_OPTIONS: &[&str] = &[
+    "--prefix",
+    "--location",
+    "--depth",
+    "--loglevel",
+    "--registry",
+    "--cache",
+    "--userconfig",
+    "--globalconfig",
+    "--workspace",
+    "--filter",
+    "-F",
+    "--dir",
+    "-C",
+    "--cwd",
+];
+const PACKAGE_READS: &[&str] = &[
+    "list", "ls", "la", "ll", "outdated", "view", "info", "show", "root", "prefix", "bin",
+    "search", "why", "explain", "help",
+];
 const PACKAGERS: &[&str] = &[
     "apt",
     "apt-get",
@@ -198,7 +237,7 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
                 .iter()
                 .any(|file| written.iter().any(|w| covers(w, file)))
         };
-        let why = command_ask(&cmd, dir)
+        let why = command_ask(&cmd, dir, folder)
             .or_else(|| paths_ask(&cmd, dir))
             .or_else(|| (reads_input && after_fetch(i)).then_some(STDIN))
             .or_else(|| runs_new().then_some(RUNS_NEW));
@@ -214,7 +253,7 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
     None
 }
 
-fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
+fn command_ask(cmd: &Command, folder: Option<&Path>, root: Option<&Path>) -> Option<&'static str> {
     let (head, args) = cmd.words.split_first()?;
     let name = name_of(head);
     if name.contains('$') {
@@ -277,9 +316,7 @@ fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
                 )
             })
             .then_some(INSTALLS),
-        "npm" | "pnpm" | "yarn" | "bun" => (has(args, &["-g", "--global", "global"])
-            || has_prefix(args, &["--location=global", "--prefix"]))
-        .then_some(INSTALLS),
+        "npm" | "pnpm" | "yarn" | "bun" => package_ask(name, cmd, folder, root),
         "pip" | "pip3" | "uv" => pip_ask(args),
         "cargo" | "go" | "gem" | "rustup" => {
             (args.first().map(String::as_str) == Some("install")).then_some(INSTALLS)
@@ -293,6 +330,69 @@ fn command_ask(cmd: &Command, folder: Option<&Path>) -> Option<&'static str> {
         _ if PACKAGERS.contains(&name) => Some(INSTALLS),
         _ if SYSTEM_TOOLS.contains(&name) => Some(SYSTEM),
         _ => None,
+    }
+}
+
+fn package_ask(
+    name: &str,
+    cmd: &Command,
+    dir: Option<&Path>,
+    root: Option<&Path>,
+) -> Option<&'static str> {
+    let args = cmd.words.get(1..)?;
+    if reads_packages(name, args) {
+        return None;
+    }
+    if has(args, &["-g", "--global", "--global=true", "global"])
+        || has_prefix(args, &["--location=global"])
+    {
+        return Some(INSTALLS);
+    }
+    args.iter()
+        .enumerate()
+        .filter_map(|(i, arg)| {
+            if arg == "--prefix" {
+                Some(args.get(i + 1).map(String::as_str).unwrap_or(""))
+            } else {
+                arg.strip_prefix("--prefix=")
+            }
+        })
+        .find_map(|given| {
+            path_ask(dir, given).or_else(|| (!within(cmd, dir, root, given)).then_some(INSTALLS))
+        })
+}
+
+fn reads_packages(name: &str, args: &[String]) -> bool {
+    let mut words = Vec::new();
+    let mut rest = args.iter().map(String::as_str);
+    while let Some(arg) = rest.next() {
+        if !arg.starts_with('-') {
+            words.push(arg);
+        } else if PACKAGE_OPTIONS.contains(&arg) {
+            rest.next();
+        } else if !PACKAGE_SWITCHES.contains(&arg) && !arg.contains('=') {
+            break;
+        }
+    }
+    match (name, words.as_slice()) {
+        ("yarn", ["global", sub, ..]) => matches!(*sub, "list" | "bin" | "dir"),
+        ("bun", ["pm", sub, ..]) => matches!(*sub, "ls" | "bin"),
+        (_, [sub, ..]) => PACKAGE_READS.contains(sub),
+        _ => false,
+    }
+}
+
+fn within(cmd: &Command, dir: Option<&Path>, root: Option<&Path>, given: &str) -> bool {
+    let (Some(dir), Some(root)) = (dir, root) else {
+        return false;
+    };
+    if given.is_empty() || given.starts_with('~') || unclear(cmd, given) {
+        return false;
+    }
+    let at = paths::lexical(&dir.join(given));
+    match (paths::real(&at), paths::real(root)) {
+        (Ok(at), Ok(root)) => at.starts_with(root),
+        _ => false,
     }
 }
 

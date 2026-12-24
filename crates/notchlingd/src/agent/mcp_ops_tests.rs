@@ -370,6 +370,26 @@ fn an_http_server_is_saved_through_a_card_with_its_header_references() {
 }
 
 #[test]
+fn a_card_shows_the_command_a_server_runs_for_its_headers() {
+    let r = rig("helper");
+    let body = json!({"action": "set", "name": "web", "server": {"type": "http",
+        "url": "https://example.com/mcp", "headersHelper": "cd /srv\n./token.sh"}});
+    let id = r.card(body);
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.facts[1]["line"], "consent-endpoint-mcp-helper");
+    assert_eq!(
+        row.facts[1]["args"]["command"],
+        "cd /srv \u{21b5} ./token.sh"
+    );
+    r.apply(&id).unwrap();
+    let list = r
+        .call(&app_caller(), ops::AGENT_MCP_LIST, json!({}))
+        .unwrap();
+    assert_eq!(list["servers"][0]["headersHelper"], "cd /srv\n./token.sh");
+    assert_eq!(list["servers"][0]["approved"], true);
+}
+
+#[test]
 fn an_agent_cannot_apply_a_card_or_set_through_the_cited_path() {
     let r = rig("agent-apply");
     let mut body = stdio("docs");
