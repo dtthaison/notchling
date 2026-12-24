@@ -495,6 +495,11 @@ fn an_mcp_server_card_names_what_it_runs_and_the_vault_entries_never_a_value() {
         line("consent-endpoint-mcp-remove", json!({"name": "docs"})),
         "Remove MCP server docs."
     );
+    let long = format!("./token.sh {}--last", "word ".repeat(100));
+    assert_eq!(
+        line("consent-endpoint-mcp-helper", json!({"command": long})),
+        format!("For its headers it runs: {long}")
+    );
 }
 
 #[test]

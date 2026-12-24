@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
-pub const USAGE: &str = "agent.mcp.request takes {\"action\": \"set\" | \"remove\", \"name\": the server, \"server\"?: {\"command\", \"args\"?, \"env\"?} or {\"type\": \"http\", \"url\", \"headers\"?}, \"replace\"?}";
+pub const USAGE: &str = "agent.mcp.request takes {\"action\": \"set\" | \"remove\", \"name\": the server, \"server\"?: {\"command\", \"args\"?, \"env\"?} or {\"type\": \"http\", \"url\", \"headers\"?, \"headersHelper\"?}, \"replace\"?}";
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 
 pub struct McpOps {
@@ -62,13 +62,17 @@ fn replacing(args: &Value) -> bool {
 }
 
 fn row_of(server: &Server, approvals: &Approvals) -> Value {
-    json!({
+    let mut row = json!({
         "name": server.shown_name(),
         "kind": server.kind(),
         "summary": server.summary(),
         "secrets": server.shown_entries(),
         "approved": approvals.contains(&server.hash()),
-    })
+    });
+    if let Some(helper) = server.helper() {
+        row["headersHelper"] = json!(gate::shown_helper(helper));
+    }
+    row
 }
 
 impl McpOps {
@@ -150,7 +154,7 @@ impl McpOps {
         };
         let name = name_of(args)?;
         let before = self.find(&name);
-        let (op, inner, fact_line, vars) = if action == "remove" {
+        let (op, inner, fact_line, vars, helper) = if action == "remove" {
             if before.is_none() {
                 return Err(bad(format!("There is no MCP server named {name}.")));
             }
@@ -159,6 +163,7 @@ impl McpOps {
                 json!({"name": name}),
                 "consent-endpoint-mcp-remove",
                 json!({"name": name}),
+                None,
             )
         } else {
             let server = server_of(args)?;
@@ -179,8 +184,24 @@ impl McpOps {
                 "summary": server.summary(),
                 "secrets": if entries.is_empty() { "none".to_string() } else { entries.join(", ") },
             });
-            (ops::AGENT_MCP_SET, inner, "consent-endpoint-mcp-set", vars)
+            let helper = server
+                .helper()
+                .map(|h| gate::shown_helper(h).replace('\n', " \u{21b5} "));
+            (
+                ops::AGENT_MCP_SET,
+                inner,
+                "consent-endpoint-mcp-set",
+                vars,
+                helper,
+            )
         };
+        let mut facts = vec![fact(fact_line, vars)];
+        if let Some(command) = helper {
+            facts.push(fact(
+                "consent-endpoint-mcp-helper",
+                json!({"command": command}),
+            ));
+        }
         let (reason, expires_in_ms, key) = options(args);
         let digest = sha256_hex(inner.to_string().as_bytes());
         let request = json!({"op": ops::AGENT_MCP_REQUEST, "action": action, "digest": digest});
@@ -206,7 +227,7 @@ impl McpOps {
                 "before": before.as_ref().map(Server::hash),
                 "apply": {"op": op, "args": inner},
             }),
-            facts: json!([fact(fact_line, vars)]),
+            facts: json!(facts),
             reason,
             expires_in_ms,
             key,

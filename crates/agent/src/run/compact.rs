@@ -284,7 +284,12 @@ impl Session<'_> {
                 "Couldn't compact the conversation: the summary was empty or cut off.".into(),
             );
         }
-        let message = summary_message(&summary);
+        let mut message = summary_message(&summary);
+        let context = &self.config.context;
+        let told = |entry: &Entry| entry.message.content.starts_with(context);
+        if !context.is_empty() && !self.history.entries[start..].iter().any(told) {
+            message.content.push_str(&format!("\n\n{context}"));
+        }
         let request_before = self.request();
         let removed: u64 = request_before.messages[1..start]
             .iter()
@@ -304,6 +309,7 @@ impl Session<'_> {
         self.history.entries[1].id = None;
         self.history.entries.drain(2..start);
         self.history.measured = None;
+        self.told_context = true;
         Ok(Some(Compacted {
             usage: completion.usage,
         }))

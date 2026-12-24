@@ -6,7 +6,7 @@ fn words(list: &[&str]) -> Vec<String> {
 }
 
 fn body(action: &str, list: &[&str], command: &[&str]) -> Result<Value, String> {
-    let own: &[&str] = &["--url", "--env", "--header"];
+    let own: &[&str] = &["--url", "--env", "--header", "--headers-helper"];
     let s = scan_with_flags(&words(list), USAGE, own, &["--replace", "--allow-http"])?;
     request_body(action, &s, &words(command))
 }
@@ -91,7 +91,7 @@ fn json_after_the_double_dash_belongs_to_the_command() {
     assert_eq!(head, words(&["docs", "--reason", "x"]).as_slice());
     assert_eq!(command, words(&["npx", "--json"]));
     assert!(!contract::wants_json(head));
-    let own: &[&str] = &["--url", "--env", "--header"];
+    let own: &[&str] = &["--url", "--env", "--header", "--headers-helper"];
     let scanned = scan_with_flags(head, USAGE, own, &[]).unwrap();
     let b = request_body("set", &scanned, &command).unwrap();
     assert_eq!(b["server"]["args"], json!(["--json"]));
@@ -181,4 +181,26 @@ fn help_before_the_double_dash_prints_the_usage_and_succeeds() {
     ] {
         assert!(!asks_for_help(&args), "{args:?}");
     }
+}
+
+#[test]
+fn a_url_server_carries_its_headers_command_and_a_command_server_has_none() {
+    let b = body(
+        "set",
+        &[
+            "web",
+            "--url",
+            "https://example.com/mcp",
+            "--headers-helper",
+            "./token.sh docs",
+        ],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(b["server"]["headersHelper"], "./token.sh docs");
+    let refused = body("set", &["cmd", "--headers-helper", "x"], &["npx"]).unwrap_err();
+    assert!(
+        refused.starts_with("--headers-helper is for --url servers."),
+        "{refused}"
+    );
 }

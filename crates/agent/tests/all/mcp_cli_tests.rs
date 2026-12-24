@@ -585,3 +585,104 @@ fn removing_a_server_keeps_the_approval_of_another_with_the_same_command() {
     let approved = fs::read_to_string(home.path().join("mcp-approved.json")).unwrap();
     assert_eq!(json_of(&approved)["servers"].as_object().unwrap().len(), 1);
 }
+
+#[test]
+fn the_model_is_told_where_commands_run_and_which_servers_it_has() {
+    let home = tempfile::tempdir().unwrap();
+    let user = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let f = folder.path().to_str().unwrap();
+    let ask = |extra: &[&str]| {
+        let script = Arc::new(ScriptedStream::new());
+        script.push(Ok(text_answer("ok")));
+        let (code, _, err) = agent(
+            home.path(),
+            user.path(),
+            script.clone(),
+            &model_args(f, extra),
+        );
+        assert_eq!(code, 0, "{err}");
+        (body_text(&script.requests()[0]), err)
+    };
+
+    let (body, err) = ask(&["--tools", "full"]);
+    assert!(body.contains("No MCP servers are set up."), "{body}");
+    assert_eq!(
+        body.contains("Commands run in a sandbox"),
+        !err.contains("without a sandbox"),
+        "{err}{body}"
+    );
+    assert_eq!(
+        body.contains("have no network"),
+        body.contains("Commands run in a sandbox")
+    );
+    let (body, _) = ask(&["--tools", "small"]);
+    assert!(!body.contains("MCP server"), "{body}");
+    let (body, _) = ask(&["--tools", "full", "--no-mcp"]);
+    assert!(!body.contains("MCP server"), "{body}");
+
+    fs::write(
+        home.path().join("config.json"),
+        json!({"mcpServers": {
+            "works": {"command": FAKE},
+            "broken": {"command": FAKE, "args": ["--die"]},
+            "later": {"command": FAKE, "args": ["--extra", "1"]},
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    let (body, _) = ask(&[
+        "--tools",
+        "full",
+        "--allow",
+        "mcp__works",
+        "--allow",
+        "mcp__broken",
+    ]);
+    for line in [
+        "MCP servers: works.",
+        "MCP server broken didn't start (exit 4).",
+        "MCP server later waits for the user's approval.",
+    ] {
+        assert!(body.contains(line), "{line}: {body}");
+    }
+    assert!(!body.contains("SERVER-OWN-TEXT"), "{body}");
+    assert!(!body.contains("No MCP servers"), "{body}");
+}
+
+#[test]
+fn a_headers_command_is_added_listed_and_only_for_a_url_server() {
+    let home = tempfile::tempdir().unwrap();
+    let user = tempfile::tempdir().unwrap();
+    let url = "https://mcp.test/mcp";
+    let add = |name: &str, rest: &[&str]| {
+        let mut args = vec!["add", name];
+        args.extend_from_slice(rest);
+        mcp(home.path(), user.path(), &args)
+    };
+    let (code, out, err) = add(
+        "web",
+        &["--url", url, "--headers-helper", "./token.sh docs"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let config = fs::read_to_string(home.path().join("config.json")).unwrap();
+    let doc = json_of(&config);
+    assert_eq!(doc["mcpServers"]["web"]["headersHelper"], "./token.sh docs");
+    let (code, out, err) = mcp(home.path(), user.path(), &["list", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let row = &json_of(&out)["servers"][0];
+    assert_eq!(row["headersHelper"], "./token.sh docs");
+    assert_eq!(row["approved"], true);
+    let (_, out, _) = mcp(home.path(), user.path(), &["list"]);
+    assert!(out.contains("\n  headers from: ./token.sh docs\n"), "{out}");
+    let (code, out, err) = add("cmd", &["--headers-helper", "x", "--", "/bin/echo"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        err.contains("--headers-helper is for --url servers."),
+        "{err}"
+    );
+    let secret = "give --token hunter2hunter2";
+    let (code, out, err) = add("leak", &["--url", url, "--headers-helper", secret]);
+    assert_eq!(code, 2, "{out}");
+    assert!(!err.contains("hunter2"), "{err}");
+}
