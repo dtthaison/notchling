@@ -82,7 +82,7 @@ fn a_resume_of_a_session_another_process_holds_is_refused_and_writes_nothing() {
     );
     assert_eq!(refused, 1, "{}", String::from_utf8_lossy(&err));
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    drop(held);
+    held.unlock().unwrap();
     out.clear();
     err.clear();
     let again = cli::run(
