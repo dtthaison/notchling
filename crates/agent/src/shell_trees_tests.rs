@@ -32,7 +32,7 @@ impl Site {
         for command in commands {
             let steps = steps(command, Some(&self.folder)).unwrap();
             let printed = Printed::by(&steps, &self.place);
-            let looks = only_looks(&steps, &self.place, &printed);
+            let looks = only_looks(command, &steps, &self.place, &printed);
             assert_eq!(looks, free, "{command}");
         }
     }
@@ -46,7 +46,8 @@ fn found(site: &Site, command: &str) -> (Option<String>, bool) {
 
 const TREE: &[&str] = &[
     "grep -rn x .",
-    "grep -Rn x",
+    "grep -Rn x .",
+    "grep -rn x",
     "grep --recursive x .",
     "grep -d recurse x .",
     "rg --hidden x",
@@ -55,17 +56,17 @@ const TREE: &[&str] = &[
     "rg --no-ignore x",
     "diff -r . src",
 ];
-const LEVEL: &[&str] = &["cat .e*", "cat .en?", "head -5 .[a-z]*", "sed -n 1,5p .e*"];
+const LEVEL: &[&str] = &["cat .e*", "cat .en?", "head -5 .e[a-z]*", "sed -n 1,5p .e*"];
 const NAMED: &[&str] = &[
     "ls -la",
     "ls .e*",
     "find . -name '*.rs'",
     "grep -rn x src",
     "cat src/*.rs",
+    "cat *",
+    "cat */*",
+    "grep -n x *",
     "wc -l *",
-    "git status",
-    "git log --oneline",
-    "git diff --stat",
 ];
 
 #[test]
@@ -75,7 +76,7 @@ fn a_tree_without_secrets_may_be_printed() {
     for commands in [TREE, LEVEL, NAMED] {
         site.all(commands, true);
     }
-    site.all(&["rg x", "git diff", "git show", "git grep x"], true);
+    site.all(&["rg x"], true);
 }
 
 #[test]
@@ -85,26 +86,96 @@ fn a_file_with_a_secret_name_sends_what_would_print_it_to_the_reviewer() {
     site.all(TREE, false);
     site.all(LEVEL, false);
     site.all(NAMED, true);
-    site.all(&["rg x", "git diff", "git show", "git grep x"], true);
+    site.all(&["rg x"], true);
+    std::fs::write(site.folder.join(".rgignore"), "!.env\n").unwrap();
+    site.all(&["rg x"], false);
+    std::fs::remove_file(site.folder.join(".rgignore")).unwrap();
+    std::fs::write(site.folder.join("server.pem"), "x\n").unwrap();
+    std::fs::write(site.folder.join(".ignore"), "server.pem\n").unwrap();
+    site.all(&["rg x"], true);
+    std::fs::write(site.folder.join(".rgignore"), "!server.pem\n").unwrap();
+    site.all(&["rg x"], false);
 }
 
 #[test]
-fn a_secret_that_git_may_hold_is_never_free_to_print() {
-    let site = site(&["src/a.rs", "deploy/server.pem"]);
+fn a_search_is_judged_by_the_files_it_can_reach() {
+    let site = site(&[
+        "src/a.rs",
+        ".env",
+        ".hidden",
+        "keys/server.pem",
+        ".git/HEAD",
+    ]);
+    let free = [
+        "rg x",
+        "rg x -g '*.rs'",
+        "rg -g '!keys' x",
+        "rg --glob='*.{rs,md}' x",
+        "rg --hidden -g '*.rs' x",
+        "rg -uu -g '*.rs' x",
+        "grep -rn x . --include='*.rs'",
+        "grep -rn --include='*.rs' --include '*.md' x .",
+        "grep -rn --include='*.rs' --exclude='a*' x .",
+        "grep -rn --exclude-dir=.git --include='*.rs' x .",
+    ];
+    std::fs::write(site.folder.join(".gitignore"), "keys\n").unwrap();
+    site.all(&free, true);
+    let ignored = "rg --hidden x";
+    site.all(&[ignored], false);
+    std::fs::write(site.folder.join(".gitignore"), "keys\n.env\n").unwrap();
+    site.all(&[ignored, "rg -. x"], true);
     site.all(
         &[
-            "rg x",
-            "git diff",
-            "git show HEAD~1",
-            "git log -p",
-            "git log --patch -2",
-            "git grep x",
-            "cat */*",
-            "cat deploy/*",
+            "rg -uu x",
+            "rg -u x",
+            "rg -g '.env' x",
+            "rg -g '*' --hidden x",
+            "rg --iglob '!*.PEM' -u x",
+            "rg --glob='.*' x",
+            "rg -g '!*.rs' -uu x",
+            "grep -rn --exclude='*.o' --include='*.rs' x .",
+            "grep -rn --include='*' x .",
+            "grep -rn --include='*v' x .",
+            "grep -rn --include='s*' x keys",
+            "grep -rn --include='keys/*' x .",
+            "grep -rn --exclude='*.rs' x .",
         ],
         false,
     );
-    site.all(&["rg x src", "cat src/*", "git log --stat"], true);
+    std::fs::write(site.folder.join(".gitignore"), ".env\n").unwrap();
+    site.all(&["rg x", "rg -g '*.pem' x", "rg --iglob '*.PEM' x"], false);
+    site.all(&["rg -g '!*.pem' x", "rg -g '*.rs' -g '*.md' x"], true);
+}
+
+#[test]
+fn only_what_a_wildcard_can_name_is_looked_at() {
+    let site = site(&["a.txt", "notes.pem.md", "server.pem", ".env", "src/a.rs"]);
+    site.all(&["cat *.txt", "cat a*", "cat n*.md", "cat ?.txt"], true);
+    site.all(
+        &[
+            "cat *",
+            "cat s*",
+            "cat *.pem",
+            "cat *.PEM",
+            "cat ??????.pem",
+            "cat [a-z]*",
+            "cat *[a-z]",
+            "cat server.p[e]m",
+            "cat .*",
+            "cat .e*",
+            "cat .[a-z]nv",
+            "cat ./.e*",
+            "cat *//.e*",
+        ],
+        false,
+    );
+}
+
+#[test]
+fn a_secret_in_plain_sight_is_never_free_to_print() {
+    let site = site(&["src/a.rs", "deploy/server.pem"]);
+    site.all(&["rg x", "cat */*", "cat deploy/*", "rg x deploy"], false);
+    site.all(&["rg x src", "cat src/*", "ls deploy/*"], true);
 }
 
 #[test]
@@ -112,17 +183,15 @@ fn a_link_that_leaves_the_project_and_a_huge_tree_are_not_free() {
     let site = site(&["src/a.rs", "data/a.txt"]);
     let private = site.folder.with_file_name("private.txt");
     std::os::unix::fs::symlink(private, site.folder.join("data/link.txt")).unwrap();
-    site.all(&["cat data/*", "grep -rn x .", "grep -rn x data"], false);
+    site.all(&["cat data/*", "grep -Rn x .", "grep -RSn x data"], false);
     site.all(
-        &[
-            "cat src/*",
-            "grep -rn x src",
-            "ls data",
-            "git diff",
-            "git show",
-        ],
+        &["grep -rn x .", "grep -rn x data", "rg x", "rg x data"],
         true,
     );
+    site.all(&["cat src/*", "grep -rn x src", "ls data"], true);
+    std::os::unix::fs::symlink(site.folder.join("data"), site.folder.join("more")).unwrap();
+    site.all(&["cat src/* more/a.txt", "ls *"], true);
+    site.all(&["cat */a.txt", "grep -Rn x src more"], false);
     let many = site.folder.join("many");
     std::fs::create_dir(&many).unwrap();
     for n in 0..ENTRIES_MAX {

@@ -1,12 +1,13 @@
 use super::*;
+use crate::shell_reader::flatten;
 use std::path::Path;
 
 fn seen(line: &str, command: &str) -> Vec<String> {
-    let texts = [line.to_string()];
-    let values = Values::of(&texts);
-    let walk = Walk::new(Some(Path::new("/project")));
+    let mut flat = Flat::default();
+    flatten(line, &mut flat, 0).unwrap();
+    let values = Values::of(&flat);
     let raw = split(command).commands.remove(0);
-    let read = values.readings(&raw, &walk);
+    let read = values.readings(&raw, &Dirs::one(Some(Path::new("/project"))));
     read.into_iter().map(|cmd| cmd.words.join(" ")).collect()
 }
 
@@ -64,4 +65,36 @@ fn several_variables_are_combined_and_too_many_are_given_up() {
     let many: String = (0..30).map(|n| format!("a={n}; b={n}; ")).collect();
     assert_eq!(seen(&many, "cp $a $b"), ["cp $a $b"]);
     assert_eq!(seen("a=1", "cp $PWD/x $a"), ["cp /project/x 1"]);
+}
+
+#[test]
+fn an_unquoted_value_is_also_read_as_the_shell_splits_it() {
+    let words = |line: &str, command: &str| {
+        let mut flat = Flat::default();
+        flatten(line, &mut flat, 0).unwrap();
+        let raw = split(command).commands.remove(0);
+        let read = Values::of(&flat).readings(&raw, &Dirs::unknown());
+        read.into_iter().map(|cmd| cmd.words).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        words("d='a b'", "rm $d"),
+        [vec!["rm", "a", "b"], vec!["rm", "a b"]]
+    );
+    assert_eq!(words("d='a b'", "rm \"$d\""), [vec!["rm", "a b"]]);
+    assert_eq!(
+        words("d=", "rm $d x"),
+        [vec!["rm", "x"], vec!["rm", "", "x"]]
+    );
+    assert_eq!(words("d=", "rm \"$d\" x"), [vec!["rm", "", "x"]]);
+}
+
+#[test]
+fn a_value_that_grows_without_end_is_given_up() {
+    let mut line = String::from("a=0123456789");
+    for (name, from) in ('b'..='z').zip('a'..) {
+        line.push_str(&format!("; {name}={}", format!("${from}").repeat(50)));
+    }
+    let found = seen(&line, "rm $z");
+    assert!(found.iter().all(|one| one.contains('$')));
+    assert!(found.iter().all(|one| one.len() < 64 * 1024));
 }

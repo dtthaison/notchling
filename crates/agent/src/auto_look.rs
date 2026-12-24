@@ -10,7 +10,6 @@ use crate::shell_confined::{self, Place, Run};
 use crate::shell_loose;
 use crate::shell_paths::system_program;
 use crate::shell_reads::only_looks;
-use crate::shell_split::split;
 use crate::shell_trees::Printed;
 use crate::tools::{text_of, Class};
 use serde_json::Value;
@@ -178,8 +177,8 @@ impl Auto {
         };
         let inline = steps.iter().any(shell_confined::code_in);
         let printed = Printed::by(&steps, place);
-        let plain = raw.is_none() && split(&quiet).plain && !inline && files.is_empty();
-        let free = plain && only_looks(&steps, place, &printed);
+        let plain = raw.is_none() && !inline && files.is_empty();
+        let free = plain && only_looks(given, &steps, place, &printed);
         let quoted = !free && self.quotes(call.input);
         Look {
             free,

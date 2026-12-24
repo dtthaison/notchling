@@ -42,7 +42,7 @@ fn scan(text: &str) -> (Vec<(usize, char, At)>, bool) {
     (out, quote.is_none())
 }
 
-fn quiet_redirect(text: &str) -> Option<usize> {
+pub(crate) fn quiet_redirect(text: &str) -> Option<usize> {
     static QUIET: OnceLock<Option<Regex>> = OnceLock::new();
     let re = QUIET
         .get_or_init(|| {

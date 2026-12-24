@@ -1,11 +1,13 @@
 use crate::auto_hard_ask::{forms, path_ask, started_command_ask, DOWNLOADED, GITHUB, IMAGES};
 use crate::auto_hard_ask::{writes_by_name, LIVE, PUBLISHES, SECRET_READ, SECRET_URL};
-use crate::auto_shell::{command_ask, name_of, Check, DELETES, GIT_OPTION, INLINE, INSTALLS};
+use crate::auto_shell::tells_about_itself;
+use crate::auto_shell::{command_ask, name_of, Check, DELETES, GIT_OPTION, INSTALLS};
 use crate::auto_shell::{NOT_PLAIN, PUSHES, REMOTE, SCRIPTS, SENDS, SENDS_GIT, SHELLS, STDIN};
 use crate::inline_code::code_ask;
 use crate::sandbox_paths::{sensitive, FilePolicy, Sandbox};
 use crate::shell_loose::{Step, READS, WRITES};
-use crate::shell_paths::{paths_ask, placed, secret_path, unresolved};
+use crate::shell_paths::{paths_ask, placed, secret_path, system_program};
+use crate::shell_programs::{program, Program};
 use crate::shell_writes::{covers, writes_in};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -86,6 +88,7 @@ const REBUILT: &[&str] = &[
 pub(crate) struct Place {
     folder: Option<PathBuf>,
     temps: Vec<PathBuf>,
+    programs: Vec<PathBuf>,
     home: Option<PathBuf>,
     open: Vec<String>,
     files: Arc<FilePolicy>,
@@ -106,6 +109,7 @@ impl Place {
         Place {
             folder: Some(folder.to_path_buf()),
             temps: temps.to_vec(),
+            programs: Vec::new(),
             home: home.map(Path::to_path_buf),
             open,
             files: Arc::default(),
@@ -114,8 +118,10 @@ impl Place {
 
     pub fn of(folder: &Path, sandbox: &Sandbox) -> Place {
         let home = sandbox.home.as_deref();
+        let path = std::env::var_os("PATH").unwrap_or_default();
         Place {
             files: sandbox.files.clone(),
+            programs: std::env::split_paths(&path).collect(),
             ..Place::new(folder, &sandbox.files.added, &sandbox.temps, home)
         }
     }
@@ -144,18 +150,46 @@ impl Place {
         })
     }
 
-    pub fn holds(&self, dir: Option<&Path>, given: &str) -> bool {
+    pub fn shows(&self, dir: Option<&Path>, given: &str) -> bool {
+        let Some(folder) = self.folder() else {
+            return false;
+        };
         let given = self.at_home(given).unwrap_or_else(|| given.to_string());
-        if given.starts_with('~') || unresolved(&given) {
+        if given.is_empty() || given.starts_with('~') || given.contains(['$', '\\']) {
             return false;
         }
+        let roots = forms(None, &folder.to_string_lossy());
         let places = forms(dir, &given);
+        let inside = |place: &String| roots.iter().any(|root| Path::new(place).starts_with(root));
+        let path = dir.map_or_else(|| PathBuf::from(&given), |dir| dir.join(&given));
         places.len() > 2
-            && places.iter().skip(1).all(|place| {
-                self.open
-                    .iter()
-                    .any(|root| Path::new(place).starts_with(root))
-            })
+            && places.iter().skip(1).all(inside)
+            && !secret_path(dir, &given)
+            && self.may_show(&path)
+    }
+
+    #[cfg(test)]
+    pub fn set_programs(&mut self, programs: Vec<PathBuf>) {
+        self.programs = programs;
+    }
+
+    fn program(&self, name: &str) -> Option<PathBuf> {
+        let first = self.programs.iter().find(|folder| {
+            let folder = folder.as_path();
+            !folder.is_absolute() || folder.join(name).is_file()
+        })?;
+        Some(first.join(name))
+    }
+
+    pub fn trusts(&self, name: &str) -> bool {
+        self.program(name).is_none_or(|path| {
+            path.is_absolute() && !self.can_change(None, &path.to_string_lossy())
+        })
+    }
+
+    pub fn owns(&self, name: &str) -> bool {
+        self.program(name)
+            .is_none_or(|path| path.is_absolute() && system_program(&path))
     }
 
     pub fn may_show(&self, path: &Path) -> bool {
@@ -288,12 +322,18 @@ fn notchling_reads(args: &[String]) -> bool {
 }
 
 pub(crate) fn code_in(step: &Step) -> bool {
-    let name = step.cmd.words.first().map(|head| name_of(head));
-    name.is_some_and(|name| {
-        SCRIPTS.contains(&name.as_str())
-            && (step.input.is_some()
-                || command_ask(&step.cmd, step.dir.as_deref(), None, &Check::Loose) == Some(INLINE))
-    })
+    let Some((head, args)) = step.cmd.words.split_first() else {
+        return false;
+    };
+    let name = name_of(head);
+    let name = name.as_str();
+    SCRIPTS.contains(&name)
+        && !tells_about_itself(name, args)
+        && match program(name, args) {
+            Program::Text => true,
+            Program::Input => step.input.is_some(),
+            _ => false,
+        }
 }
 
 fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
@@ -325,7 +365,8 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
     if name == "find" && args.iter().any(|arg| arg == "-delete") && sweeps(dir, args, place) {
         return Some(DELETES);
     }
-    if SHELLS.contains(&name) && step.input.is_some() {
+    let runs_input = program(name, args) == Program::Input;
+    if SHELLS.contains(&name) && step.input.is_some() && runs_input {
         return Some(STDIN);
     }
     let check = Check::Confined(place);
@@ -333,12 +374,12 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
     let found = command_ask(cmd, dir, place.folder(), &check)
         .or_else(|| started_command_ask(&plain))
         .filter(|why| !stays_offline(name, args, why));
-    let code = found == Some(INLINE) || SCRIPTS.contains(&name) && step.input.is_some();
-    if !code {
+    if !code_in(step) {
         return found
             .or_else(|| paths_ask(cmd, dir, &check).filter(|why| !stays_offline(name, args, why)));
     }
     let given = step.input.as_ref().and_then(|input| input.body.as_deref());
+    let given = given.filter(|_| runs_input);
     code_ask(dir, &args.join("\n"), place)
         .or_else(|| given.and_then(|code| code_ask(dir, code, place)))
 }

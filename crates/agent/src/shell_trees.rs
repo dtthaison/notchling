@@ -1,16 +1,15 @@
 use crate::auto_shell::name_of;
+use crate::git_index::names_in_git;
 use crate::shell_confined::Place;
 use crate::shell_loose::Step;
-use crate::shell_paths::{secret_word, GLOBS};
+use crate::shell_options::{tool, Options};
+use crate::shell_paths::{option_values, secret_word, GLOBS, READERS};
 use crate::tools::paths::lexical;
+use ignore::overrides::OverrideBuilder;
 use ignore::WalkBuilder;
 use std::path::{Path, PathBuf};
 
 const ENTRIES_MAX: usize = if cfg!(test) { 200 } else { 20_000 };
-const PRINTS: &[&str] = &[
-    "cat", "head", "tail", "cut", "diff", "cmp", "comm", "nl", "column", "od", "hexdump", "sort",
-    "uniq", "sed", "awk", "grep", "egrep", "fgrep", "rg", "jq",
-];
 const NAMES_ONLY: &[&str] = &[
     "--stat",
     "--shortstat",
@@ -28,14 +27,102 @@ enum Reach {
     Level,
     Tree,
     Shown,
-    Tracked,
+    Hidden,
 }
 
 pub(crate) struct Printed<'a> {
     place: &'a Place,
     left: usize,
     secret: Option<PathBuf>,
+    tracked: Option<PathBuf>,
     unsure: bool,
+}
+
+#[derive(Default)]
+struct Wild {
+    start: String,
+    end: String,
+    dots: bool,
+}
+
+impl Wild {
+    fn of(names: &str) -> Wild {
+        let part = |text: Option<&str>| text.unwrap_or("").to_lowercase();
+        Wild {
+            start: part(names.split(GLOBS).next()),
+            end: part(names.rsplit(['*', '?', ']']).next()),
+            dots: names.split('/').any(|name| name.starts_with('.')),
+        }
+    }
+
+    fn may_name(&self, name: &str) -> bool {
+        name.starts_with(&self.start) && name.ends_with(&self.end)
+    }
+}
+
+struct Search {
+    reach: Reach,
+    wild: Option<Wild>,
+    ends: Vec<String>,
+    globs: Vec<String>,
+    prints: bool,
+    links: bool,
+}
+
+impl Search {
+    fn walk(&self, root: &Path, dir: &Path) -> WalkBuilder {
+        let dots = self.wild.as_ref().is_none_or(|wild| wild.dots);
+        let ignores = matches!(self.reach, Reach::Shown | Reach::Hidden);
+        let mut walk = WalkBuilder::new(root);
+        walk.standard_filters(ignores)
+            .hidden(self.reach == Reach::Shown)
+            .follow_links(false)
+            .filter_entry(move |entry| {
+                let name = entry.file_name().to_string_lossy();
+                entry.depth() == 0 || name != ".git" && (dots || !name.starts_with('.'))
+            });
+        if ignores {
+            walk.add_custom_ignore_filename(".rgignore");
+        }
+        if self.reach == Reach::Level {
+            walk.max_depth(Some(1));
+        }
+        let mut only = OverrideBuilder::new(dir);
+        let mut known = true;
+        for glob in &self.globs {
+            known &= only.case_insensitive(!glob.starts_with('!')).is_ok();
+            known &= only.add(glob).is_ok();
+        }
+        if let Some(only) = only.build().ok().filter(|_| known) {
+            walk.overrides(only);
+        }
+        walk
+    }
+
+    fn may_name(&self, name: &str, file: bool) -> bool {
+        let name = name.to_lowercase();
+        let ends = |end: &String| name.ends_with(end.as_str());
+        (self.reach != Reach::Level || self.wild.as_ref().is_none_or(|wild| wild.may_name(&name)))
+            && (!file || self.ends.is_empty() || self.ends.iter().any(ends))
+    }
+}
+
+fn included(args: &[String]) -> Vec<String> {
+    let chooses = |arg: &&String| {
+        arg.starts_with("--inc") || arg.starts_with("--exc") && !arg.starts_with("--exclude-d")
+    };
+    if !args
+        .iter()
+        .find(chooses)
+        .is_some_and(|arg| arg.starts_with("--include"))
+    {
+        return Vec::new();
+    }
+    let names = option_values(args, &[], &["--include"]);
+    if names.iter().any(|name| name.contains(['/', '\\'])) {
+        return Vec::new();
+    }
+    names.iter().map(|name| Wild::of(name).end).collect()
 }
 
 fn short(args: &[String], letters: &[char]) -> bool {
@@ -51,27 +138,44 @@ fn long(args: &[String], names: &[&str]) -> bool {
 fn recursion(name: &str, args: &[String]) -> Option<Reach> {
     let deep = match name {
         "grep" | "egrep" | "fgrep" => {
-            short(args, &['r', 'R', 'd']) || long(args, &["--recursive", "--dereference", "--dir"])
+            short(args, &['r', 'R', 'd']) || long(args, &["--rec", "--deref", "--dir"])
         }
-        "diff" => short(args, &['r']) || long(args, &["--recursive"]),
+        "diff" => short(args, &['r']) || long(args, &["--rec"]),
+        "ag" => true,
         "rg" => {
-            let all = short(args, &['u', '.']) || long(args, &["--hidden", "--no-ig", "--unre"]);
-            return Some(if all { Reach::Tree } else { Reach::Shown });
+            let all = short(args, &['u'])
+                || long(args, &["--no-ig", "--unre"])
+                || std::env::var_os("RIPGREP_CONFIG_PATH").is_some();
+            let hidden = short(args, &['.']) || long(args, &["--hid"]);
+            return Some(match (all, hidden) {
+                (true, _) => Reach::Tree,
+                (false, true) => Reach::Hidden,
+                (false, false) => Reach::Shown,
+            });
         }
         _ => false,
     };
     deep.then_some(Reach::Tree)
 }
 
+fn follows(name: &str, args: &[String]) -> bool {
+    match name {
+        "rg" => short(args, &['L']) || long(args, &["--fol"]),
+        "grep" | "egrep" | "fgrep" => short(args, &['R', 'S', 'O']) || long(args, &["--deref"]),
+        _ => true,
+    }
+}
+
 fn git_prints(args: &[String]) -> bool {
     let sub = args
         .iter()
         .find(|arg| ["diff", "show", "log", "grep", "blame", "stash"].contains(&arg.as_str()));
+    let patch = short(args, &['p', 'u', 'U']) || long(args, &["--patch"]);
     let quiet = args.iter().any(|arg| NAMES_ONLY.contains(&arg.as_str()));
     match sub.map(String::as_str) {
-        Some("diff" | "show") => !quiet,
+        Some("diff" | "show") => !quiet || patch,
         Some("grep") => true,
-        Some("log") => short(args, &['p', 'u', 'L', 'G', 'S', 'c']) || long(args, &["--patch"]),
+        Some("log" | "stash") => patch || short(args, &['L', 'c']),
         _ => false,
     }
 }
@@ -82,6 +186,7 @@ impl<'a> Printed<'a> {
             place,
             left: ENTRIES_MAX,
             secret: None,
+            tracked: None,
             unsure: false,
         };
         steps.iter().for_each(|step| printed.add(step));
@@ -93,37 +198,72 @@ impl<'a> Printed<'a> {
     }
 
     pub fn secret(&self) -> Option<String> {
-        let path = self.secret.as_deref()?;
+        let path = self.secret.as_deref().or(self.tracked.as_deref())?;
         let folder = self.place.folder();
         let inside = folder.and_then(|folder| path.strip_prefix(folder).ok());
         Some(inside.unwrap_or(path).display().to_string())
     }
 
-    fn look(&mut self, root: &Path, reach: Reach) {
-        let mut walk = WalkBuilder::new(root);
-        walk.standard_filters(matches!(reach, Reach::Shown | Reach::Tracked))
-            .hidden(reach == Reach::Shown)
-            .require_git(false)
-            .follow_links(false)
-            .filter_entry(|entry| entry.file_name() != ".git");
-        if reach == Reach::Level {
-            walk.max_depth(Some(1));
-        }
-        for entry in walk.build().filter_map(Result::ok) {
+    fn look(&mut self, root: &Path, dir: &Path, search: &Search) {
+        for entry in search.walk(root, dir).build().filter_map(Result::ok) {
             if self.left == 0 {
                 self.unsure = true;
                 return;
             }
             self.left -= 1;
             let path = entry.path();
-            if entry.depth() > 0 && secret_word(&entry.file_name().to_string_lossy()) {
+            let name = entry.file_name().to_string_lossy();
+            let link = entry.path_is_symlink();
+            let file = !link && !entry.file_type().is_some_and(|kind| kind.is_dir());
+            let named = search.may_name(&name, file);
+            if entry.depth() == 0 || !named || link && !search.links {
+                continue;
+            }
+            if search.prints && secret_word(&name.to_lowercase()) {
                 self.secret.get_or_insert_with(|| path.to_path_buf());
                 return;
             }
-            self.unsure |= reach != Reach::Tracked
-                && entry.path_is_symlink()
-                && !self.place.holds(None, &path.to_string_lossy());
+            self.unsure |= link
+                && (search.reach != Reach::Level && path.is_dir()
+                    || !self.place.shows(None, &path.to_string_lossy()));
         }
+    }
+
+    fn look_git(&mut self, dir: &Path, args: &[String]) {
+        let moved = args.iter().position(|arg| arg == "-C");
+        let moved = moved.and_then(|at| args.get(at + 1));
+        let dir = moved.map_or_else(|| dir.to_path_buf(), |to| lexical(&dir.join(to)));
+        let names = names_in_git(&dir).unwrap_or_default();
+        let secret = names.iter().find(|name| secret_word(&name.to_lowercase()));
+        if let Some(name) = secret {
+            self.tracked.get_or_insert_with(|| dir.join(name));
+        }
+    }
+
+    fn roots(&self, name: &str, args: &[String], globs: &[bool], dir: &Path) -> Vec<PathBuf> {
+        let options = tool(name).and_then(|tool| tool.read(args, globs));
+        let known = options.is_some();
+        let words: Vec<&String> = match &options {
+            Some(Options { paths, .. }) => paths.iter().map(|at| &args[*at]).collect(),
+            None => args.iter().filter(|arg| !arg.starts_with('-')).collect(),
+        };
+        let base = |word: &String| match word.find(GLOBS) {
+            Some(at) => word[..at]
+                .rfind('/')
+                .map_or(".", |end| &word[..=end])
+                .to_string(),
+            None => word.clone(),
+        };
+        let unclear = words.iter().any(|word| word.contains('$') || *word == "-");
+        let mut roots: Vec<PathBuf> = words
+            .iter()
+            .map(|word| lexical(&dir.join(base(word))))
+            .filter(|path| path.is_dir())
+            .collect();
+        if words.is_empty() || !known || unclear {
+            roots.push(dir.to_path_buf());
+        }
+        roots
     }
 
     fn add(&mut self, step: &Step) {
@@ -132,22 +272,24 @@ impl<'a> Printed<'a> {
         };
         let name = name_of(head);
         let name = name.as_str();
-        let git = name == "git" && git_prints(args);
-        if !git && !PRINTS.contains(&name) {
-            return;
-        }
-        let globs = step.cmd.glob.iter().skip(1).copied();
+        let git = name == "git";
+        let globs: Vec<bool> = (1..=args.len())
+            .map(|at| step.cmd.glob.get(at).copied().unwrap_or(false))
+            .collect();
+        let prints = READERS.contains(&name);
         let wild: Vec<(&str, usize)> = args
             .iter()
-            .zip(globs.chain(std::iter::repeat(false)))
-            .filter(|(_, glob)| *glob && !git)
+            .zip(&globs)
+            .filter(|(_, glob)| **glob)
             .filter_map(|(word, _)| word.find(GLOBS).map(|at| (word.as_str(), at)))
             .collect();
-        let deep = match (git, step.many) {
-            (true, _) => Some(Reach::Tracked),
-            (_, true) => Some(Reach::Tree),
-            _ => recursion(name, args),
+        let deep = match step.many && prints {
+            true => Some(Reach::Tree),
+            false => recursion(name, args),
         };
+        if let Some(dir) = step.dir.as_deref().filter(|_| git && git_prints(args)) {
+            self.look_git(dir, args);
+        }
         if wild.is_empty() && deep.is_none() {
             return;
         }
@@ -159,22 +301,39 @@ impl<'a> Printed<'a> {
             let base = word[..at].rfind('/').map_or("", |end| &word[..=end]);
             let below = word[at..].contains('/') || word[at..].contains("**");
             let reach = if below { Reach::Tree } else { Reach::Level };
-            self.look(&lexical(&dir.join(base)), reach);
+            let search = Search {
+                reach,
+                wild: Some(Wild::of(&word[base.len()..])),
+                ends: Vec::new(),
+                globs: Vec::new(),
+                prints,
+                links: true,
+            };
+            self.look(&lexical(&dir.join(base)), dir, &search);
         }
         let Some(reach) = deep else {
             return;
         };
-        let mut folders: Vec<PathBuf> = args
-            .iter()
-            .filter(|arg| !git && !step.many && !arg.starts_with('-'))
-            .map(|word| lexical(&dir.join(word)))
-            .filter(|path| path.is_dir())
-            .collect();
-        if folders.is_empty() {
-            folders.push(dir.to_path_buf());
-        }
-        for folder in folders {
-            self.look(&folder, reach);
+        let roots = match step.many {
+            true => vec![dir.to_path_buf()],
+            false => self.roots(name, args, &globs, dir),
+        };
+        let search = Search {
+            reach,
+            wild: None,
+            ends: match name {
+                "grep" | "egrep" | "fgrep" if !step.many => included(args),
+                _ => Vec::new(),
+            },
+            globs: match name {
+                "rg" if !step.many => option_values(args, &['g'], &["--glob", "--iglob"]),
+                _ => Vec::new(),
+            },
+            prints: true,
+            links: step.many || follows(name, args),
+        };
+        for root in roots {
+            self.look(&root, dir, &search);
         }
     }
 }

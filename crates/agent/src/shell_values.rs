@@ -1,8 +1,11 @@
 use crate::auto_shell::name_of;
-use crate::shell_loose::bare;
-use crate::shell_paths::Walk;
-use crate::shell_split::{split, Command};
+use crate::shell_dirs::Dirs;
+use crate::shell_paths::{Walk, GLOBS};
+use crate::shell_reader::Flat;
+use crate::shell_split::{part_of_name, split, Command};
+use crate::shell_wraps::bare;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 const MAX_VALUES: usize = 24;
 const ROUNDS: usize = 4;
@@ -10,10 +13,6 @@ const DECLARES: &[&str] = &["export", "declare", "typeset", "local", "readonly"]
 
 #[derive(Default)]
 pub(crate) struct Values(BTreeMap<String, Vec<String>>);
-
-fn part_of_name(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
 
 fn mentions(word: &str, name: &str) -> bool {
     word.match_indices('$').any(|(at, _)| {
@@ -52,11 +51,43 @@ fn head_name(cmd: &Command) -> Option<&str> {
     cmd.words.first()?.split("+=").next()
 }
 
+fn as_the_shell_splits(cmd: &Command, whole: &Command) -> Option<Command> {
+    let opens = |at: usize| cmd.open.get(at).copied().unwrap_or(false);
+    let splits = |(at, word): (usize, &String)| {
+        opens(at) && *word != cmd.words[at] && (word.is_empty() || word.contains([' ', '\t', '\n']))
+    };
+    if !whole.words.iter().enumerate().any(splits) {
+        return None;
+    }
+    let mut out = Command {
+        env: whole.env.clone(),
+        ..Command::default()
+    };
+    for (at, word) in whole.words.iter().enumerate() {
+        let glob = whole.glob.get(at).copied().unwrap_or(false);
+        let changed = opens(at) && *word != cmd.words[at];
+        let parts: Vec<&str> = if changed {
+            word.split_whitespace().collect()
+        } else {
+            vec![word]
+        };
+        for part in parts {
+            out.words.push(part.to_string());
+            out.glob.push(glob && part.contains(GLOBS));
+            out.open.push(opens(at));
+        }
+    }
+    Some(out)
+}
+
 impl Values {
-    pub fn of(texts: &[String]) -> Values {
+    pub fn of(flat: &Flat) -> Values {
         let mut values = Values::default();
-        for cmd in texts.iter().flat_map(|text| split(text).commands) {
+        for cmd in flat.texts.iter().flat_map(|text| split(text).commands) {
             values.learn(&bare(&cmd));
+        }
+        for (name, words) in &flat.choices {
+            words.iter().for_each(|word| values.put(name, word));
         }
         for _ in 0..ROUNDS {
             values.settle();
@@ -111,9 +142,8 @@ impl Values {
                     continue;
                 };
                 let word = Command {
-                    env: Vec::new(),
                     words: vec![value.clone()],
-                    glob: vec![false],
+                    ..Command::default()
                 };
                 for value in known {
                     let given = [(other.clone(), value.clone())];
@@ -129,11 +159,13 @@ impl Values {
         }
     }
 
-    pub fn readings(&self, cmd: &Command, walk: &Walk) -> Vec<Command> {
+    pub fn readings(&self, cmd: &Command, here: &Dirs) -> Vec<Command> {
         let mut given: Vec<Vec<(String, String)>> = vec![Vec::new()];
-        let here = walk.dir().filter(|_| uses(cmd, "PWD"));
-        if let Some(here) = here {
-            given[0].push(("PWD".to_string(), here.to_string_lossy().into_owned()));
+        let asks = uses(cmd, "PWD") && !self.0.contains_key("PWD");
+        let here: Option<Vec<_>> = here.each().iter().cloned().collect();
+        if let Some(here) = here.filter(|here| asks && !here.is_empty()) {
+            let named = |dir: &PathBuf| ("PWD".to_string(), dir.to_string_lossy().into_owned());
+            given = here.iter().map(|dir| vec![named(dir)]).collect();
         }
         for (name, known) in self.0.iter().filter(|(name, _)| uses(cmd, name)) {
             given = given
@@ -151,7 +183,14 @@ impl Values {
                 given = vec![first];
             }
         }
-        given.iter().map(|set| walk.expand_with(cmd, set)).collect()
+        let walk = Walk::new(None);
+        let mut out = Vec::new();
+        for set in &given {
+            let whole = walk.expand_with(cmd, set);
+            out.extend(as_the_shell_splits(cmd, &whole));
+            out.push(whole);
+        }
+        out
     }
 }
 

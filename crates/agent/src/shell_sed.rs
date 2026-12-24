@@ -54,8 +54,11 @@ pub(crate) fn sed_writes(args: &[String]) -> Vec<String> {
 pub(crate) fn sed_reads(args: &[String]) -> bool {
     let (flags, words): (Vec<&String>, Vec<&String>) =
         args.iter().partition(|arg| arg.starts_with('-'));
-    let line = |c: char| c.is_ascii_digit() || matches!(c, ',' | '$' | ';' | 'p' | ' ');
-    !flags.is_empty()
-        && flags.iter().all(|flag| *flag == "-n")
-        && words.first().is_some_and(|script| script.chars().all(line))
+    static PRINTS: OnceLock<Option<Regex>> = OnceLock::new();
+    let prints = PRINTS.get_or_init(|| {
+        let at = r"(?:\d+|\$|/(?:[^/\\\n]|\\[^\n])+/)";
+        Regex::new(&format!(r"^[ ;]*(?:(?:{at}(?: *, *{at})?)? *p[ ;]*)+$")).ok()
+    });
+    let shows = |script: &&String| prints.as_ref().is_some_and(|re| re.is_match(script));
+    !flags.is_empty() && flags.iter().all(|flag| *flag == "-n") && words.first().is_some_and(shows)
 }

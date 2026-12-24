@@ -1,172 +1,390 @@
 use super::*;
+use crate::shell_look_tests::site;
 use crate::shell_loose::steps;
-use std::path::PathBuf;
 
-fn look_all(commands: &[&str], looks: bool) {
-    let root = tempfile::tempdir().unwrap();
-    let base = root.path().canonicalize().unwrap();
-    let folder = base.join("project");
-    std::fs::create_dir_all(folder.join("src")).unwrap();
-    std::fs::create_dir_all(base.join("scratch")).unwrap();
-    for file in ["src/a.rs", "a.txt", "b.txt", "data.json"] {
-        std::fs::write(folder.join(file), "x").unwrap();
-    }
-    std::fs::write(base.join("private.txt"), "x").unwrap();
-    std::os::unix::fs::symlink(base.join("private.txt"), folder.join("link.txt")).unwrap();
-    let place = Place::new(&folder, &[], &[base.join("scratch")], Some(&base));
-    let inside = folder.display().to_string();
-    for command in commands {
-        let command = command
-            .replace("SCRATCH", &base.join("scratch").display().to_string())
-            .replace("PROJECT", &inside);
-        let steps = steps(&command, Some(&folder)).unwrap_or_else(|| panic!("{command}"));
-        assert_eq!(
-            only_looks(&steps, &place, &Printed::by(&steps, &place)),
-            looks,
-            "{command}"
-        );
-    }
+#[test]
+fn commands_that_only_look_at_the_project_run_at_once() {
+    site().all_free(&[
+        "ls",
+        "ls -la src",
+        "ls -la",
+        "pwd; ls",
+        "cd src && ls",
+        "cd PROJECT/src && cat a.rs",
+        "cat PROJECT/a.txt",
+        "cat a.txt | head -20",
+        "cat -n src/a.rs",
+        "head -n 5 a.txt b.txt",
+        "head -5 a.txt; tail -3 b.txt",
+        "tail -n +2 a.txt",
+        "wc -l src/*.rs",
+        "wc -l src/* docs/*",
+        "cat src/*.rs",
+        "cat *.json",
+        "grep -n x *.json",
+        "grep -rn \"fn main\" src",
+        "grep -rn 'a/b' src",
+        "grep -rln --include='*.rs' main src",
+        "grep -rn main src --include='*.rs'",
+        "grep -E '^(a|b)' a.txt | sort | uniq -c | sort -rn",
+        "grep -A3 -B 2 x a.txt",
+        "grep -c x a.txt",
+        "rg -n 'x|y' src",
+        "rg x",
+        "rg --files src",
+        "rg -n main -g '*.rs'",
+        "rg -t rust -C2 main src",
+        "rg --hidden x",
+        "rg -. -g '*.pem' x",
+        "rg -uu -g '*.rs' x",
+        "grep -rn --include='*.rs' x .",
+        "find . -name '*.rs' -type f",
+        "find . -name '.env*'",
+        "find src docs -maxdepth 1 -print",
+        "find . \\( -name '*.rs' -o -name '*.md' \\) -newer a.txt",
+        "find . -type d -not -path './.git/*' -prune",
+        "find . -type f -size +1k -mtime -1 | head -20",
+        "sed -n '1,40p' src/a.rs",
+        "sed -n '/fn/,/one/p' src/a.rs",
+        "sed -n '1p;$p' a.txt",
+        "awk '{print $1}' a.txt",
+        "awk -F, '{print $2}' a.txt | sort",
+        "awk 'NR==1, NR==5 {print FILENAME\": \"$0}' a.txt",
+        "jq .name data.json",
+        "jq -r '.name // empty' data.json",
+        "grep -e one -e two a.txt",
+        "stat a.txt; du -sh .; df -h .",
+        "diff a.txt b.txt",
+        "diff -u a.txt b.txt",
+        "test -f a.txt && echo yes || echo no",
+        "[ -d src ] && echo yes",
+        "[ 3 -gt 2 ]; echo done",
+        "cat a.txt 2>/dev/null || true",
+        "cat a.txt 2>&1 | tail -5",
+        "ls nope > /dev/null 2>&1",
+        "cat < a.txt",
+        "command -v cargo",
+        "command -v rg >/dev/null 2>&1 && echo there",
+        "which python3 git",
+        "file a.txt",
+        "date; uname -a; whoami",
+        "date +%Y-%m-%d",
+        "echo '--- one'; cat a.txt; echo; echo \"--- two\"; cat b.txt",
+        "if [ -f a.txt ]; then cat a.txt; else ls; fi",
+        "time ls",
+        "sort -u a.txt b.txt",
+        "cut -d' ' -f2 a.txt | tr a-z A-Z",
+        "basename src/a.rs .rs; dirname src/a.rs",
+        "md5 -q a.txt; shasum -a 256 a.txt",
+        "readlink -f a.txt",
+        "ls # what's here",
+        "ls \\\n  -la \\\n  src",
+        "cd src\nls\ncd ..\nls",
+        "echo 'Tiếng Việt'",
+        "sleep 0.01; exit 0",
+    ]);
 }
 
 #[test]
-fn commands_that_only_look_at_the_project_are_known() {
-    look_all(
-        &[
-            "ls",
-            "ls -la src",
-            "pwd; ls",
-            "cd src && ls",
-            "cd PROJECT/src && cat a.rs",
-            "cat a.txt | head -20",
-            "head -n 5 a.txt b.txt",
-            "wc -l src/*.rs",
-            "grep -rn \"fn main\" src",
-            "grep -rn 'a/b' src",
-            "grep -E '^(a|b)' a.txt | sort | uniq -c | sort -rn",
-            "rg -n 'x|y' src",
-            "rg --files src",
-            "find . -name '*.rs' -type f",
-            "find . \\( -name '*.rs' -o -name '*.md' \\) -newer a.txt",
-            "sed -n '1,40p' src/a.rs",
-            "awk '{print $1}' a.txt",
-            "awk -F, '{print $2}' a.txt | sort",
-            "jq .name data.json",
-            "grep -e one -e two a.txt",
-            "stat a.txt; du -sh .; df -h .",
-            "diff a.txt b.txt",
-            "test -f a.txt && echo yes || echo no",
-            "[ -d src ] && echo yes",
-            "ls SCRATCH",
-            "cat a.txt 2>/dev/null || true",
-            "cat < a.txt",
-            "which python3; python3 --version",
-            "command -v cargo",
-            "file a.txt",
-            "date; uname -a; whoami",
-            "git status",
-            "git status --short && git diff",
-            "git --no-pager log --oneline -5",
-            "git diff HEAD~1 -- src",
-            "git show HEAD:src/a.rs",
-            "git log main..HEAD --stat",
-            "git branch -a",
-            "git remote -v",
-            "git stash list",
-            "git worktree list",
-            "git tag -l",
-            "git rev-parse --abbrev-ref HEAD",
-            "git -C src status",
-            "echo '---'; git blame src/a.rs | head",
-        ],
-        true,
-    );
+fn a_command_that_can_do_more_is_never_run_at_once() {
+    let site = site();
+    site.none_free(&[
+        "",
+        "# ls",
+        "cat /etc/passwd",
+        "ls /",
+        "ls ~",
+        "ls ~/.docker",
+        "ls ..",
+        "ls src/../..",
+        "cat ../private.txt",
+        "cat link.txt",
+        "cat .env",
+        "cat ./.env",
+        "cat src/../.env",
+        "cat .E*",
+        "cat .e*",
+        "cat .en?",
+        "cat .*",
+        "ls .*",
+        "ls -d .?",
+        "ls .[.]",
+        "ls ..*",
+        "ls src/.*",
+        "ls */.*",
+        "grep -r x .*",
+        "find .* -name x",
+        "echo .*",
+        "cat *",
+        "cat *.txt",
+        "cat \"$FILE\"",
+        "cat $(ls)",
+        "ls | xargs cat",
+        "ls | xargs",
+        "grep -rn x .",
+        "grep -rn x",
+        "ls > out.txt",
+        "ls >> a.txt",
+        "ls > /tmp/x",
+        "X=1 ls",
+        "./ls",
+        "/bin/ls",
+        "$LS src",
+        "l* src",
+        "touch a.txt",
+        "mkdir x",
+        "cargo test",
+        "cargo --version",
+        "python3 job.py",
+        "less a.txt",
+        "tee a.txt",
+        "env",
+        "printenv",
+        "export",
+        "set",
+        "cat ../project/a.txt ../private.txt",
+        "cat -- -x ../private.txt",
+        "head a.txt -n ../private.txt",
+        "head -c5 ../private.txt",
+        "tail -f a.txt",
+        "cat --files-from=x a.txt",
+    ]);
+    std::fs::remove_file(site.folder.join("link.txt")).unwrap();
+    site.all_free(&["ls *", "cat ?.txt", "cat *", "wc -l *", "echo *"]);
+    std::fs::write(site.folder.join("-la"), "x").unwrap();
+    site.none_free(&["ls *", "cat ?.txt", "wc -l *"]);
+    site.all_free(&["ls ./*", "wc -l src/*"]);
 }
 
 #[test]
-fn everything_else_goes_to_the_reviewer() {
-    look_all(
-        &[
-            "cat /etc/passwd",
-            "ls /",
-            "ls ~",
-            "ls ..",
-            "cat ../private.txt",
-            "cat link.txt",
-            "cat \"$FILE\"",
-            "cat $(ls)",
-            "ls | xargs cat",
-            "cat *.txt",
-            "grep -rn x .",
-            "ls > out.txt",
-            "ls >> a.txt",
-            "X=1 ls",
-            "./ls",
-            "/tmp/ls",
-            "$LS src",
-            "touch a.txt",
-            "mkdir x",
-            "cargo test",
-            "python3 job.py",
-            "rg --pre cat x",
-            "rg --pre=cat x src",
-            "rg x /etc",
-            "grep -rn x /etc",
-            "grep -f /etc/passwd a.txt",
-            "grep --file=/etc/passwd a.txt",
-            "grep --regexp=root /etc/passwd",
-            "grep -eroot /etc/passwd",
-            "rg -neroot /etc/passwd",
-            "rg --files /etc",
-            "jq -n env",
-            "jq -n '$ENV.HOME'",
-            "jq --slurpfile a /etc/passwd . data.json",
-            "find . -exec cat {} +",
-            "find . -delete",
-            "find . -fprint out.txt",
-            "find /etc -name x",
-            "sort -o a.txt b.txt",
-            "sort --output=a.txt b.txt",
-            "uniq a.txt b.txt",
-            "file -C a.txt",
-            "sed -i '' 's/a/b/' a.txt",
-            "sed -n 'w out.txt' a.txt",
-            "sed 's/a/b/' a.txt",
-            "awk '{print > \"out.txt\"}' a.txt",
-            "awk 'BEGIN{system(\"touch x\")}'",
-            "awk 'BEGIN{while((\"ls\"|getline x)>0) print x}'",
-            "awk 'BEGIN{print ENVIRON[\"HOME\"]}'",
-            "awk -f prog.awk a.txt",
-            "git diff --ext-diff",
-            "git diff --output=out.txt",
-            "git log --output out.txt",
-            "git diff --textconv",
-            "git grep -O x",
-            "git grep --open-files-in-pager=vi x",
-            "git -C .. status",
-            "git -C /etc status",
-            "git -c core.pager=x log",
-            "git diff --no-index a.txt /etc/passwd",
-            "git show HEAD:.env",
-            "git branch new",
-            "git branch -D old",
-            "git tag v1",
-            "git stash",
-            "git stash pop",
-            "git worktree add x",
-            "git remote add x y",
-            "git commit -m x",
-            "cd .. && ls",
-            "cd \"$X\" && ls",
-        ],
-        false,
-    );
+fn options_that_run_write_or_read_other_files_are_never_free() {
+    site().none_free(&[
+        "find . {-delete,}",
+        "find . $@-delete",
+        "find . -delete",
+        "find . -exec cat {} +",
+        "find . -ok cat {} \\;",
+        "find . -execdir cat {} \\;",
+        "find . -fprint out.txt",
+        "find . -fls out.txt",
+        "find -L . -name x",
+        "find . -follow",
+        "find -f /etc .",
+        "find /etc -name x",
+        "find .. -name x",
+        "find . * -name x",
+        "find . -name *.rs",
+        "find . -newer ../private.txt",
+        "find . -samefile a.txt",
+        "rg x {--pre=sh,} src",
+        "rg --pre cat x",
+        "rg --pre=cat x src",
+        "rg --pre-glob '*' x src",
+        "rg x src --pre=sh",
+        "rg --hostname-bin sh x src",
+        "rg -z x src",
+        "rg -L x src",
+        "rg --follow x src",
+        "rg -f .env src",
+        "rg --file=.env src",
+        "rg --ignore-file .env x",
+        "rg -uu x",
+        "rg -u -. x",
+        "rg -g '.env' x",
+        "rg --glob='.*' x",
+        "rg x /etc",
+        "rg -neroot /etc/passwd",
+        "rg --files /etc",
+        "rg x ~/.docker",
+        "grep -rn x /etc",
+        "grep -f /etc/passwd a.txt",
+        "grep -f.env a.txt",
+        "grep --file=/etc/passwd a.txt",
+        "grep --fil=.env a.txt",
+        "grep --regexp=root /etc/passwd",
+        "grep -eroot /etc/passwd",
+        "grep x a.txt -e .env",
+        "grep -v src .env",
+        "cat {x,~/.docker/config.json}",
+        "cat .{env,}",
+        "jq -n env",
+        "jq -n '$ENV.HOME'",
+        "jq -n 'env.HOME'",
+        "jq 'include \"x\"; .' data.json",
+        "jq 'import \"x\" as x; .' data.json",
+        "jq -f prog.jq data.json",
+        "jq -L . x data.json",
+        "jq --slurpfile a /etc/passwd . data.json",
+        "jq --rawfile a .env . data.json",
+        "jq . data.json --rawfile a .env",
+        "sort -o a.txt b.txt",
+        "sort -oa.txt b.txt",
+        "sort b.txt -o a.txt",
+        "sort --output=a.txt b.txt",
+        "sort --out=a.txt b.txt",
+        "sort --compress-program=sh a.txt",
+        "sort --files0-from=.env",
+        "sort -T .. a.txt",
+        "uniq a.txt b.txt",
+        "uniq - src/main.rs",
+        "uniq a.txt -c",
+        "uniq src/*",
+        "file -C a.txt",
+        "file -f .env",
+        "file -f.env",
+        "file -m .env a.txt",
+        "file --files-from=.env",
+        "file --files=.env",
+        "wc --files0-from=.env",
+        "du --files0-from=.env",
+        "shasum -c .env",
+        "md5sum -c .env",
+        "hexdump -f .env a.txt",
+        "xxd a.txt b.txt",
+        "column -t .env",
+        "comm a.txt .env",
+        "diff a.txt .env",
+        "diff a.txt ../private.txt",
+        "diff -r . src",
+        "diff --to-file=.env a.txt",
+        "sed -i '' 's/a/b/' a.txt",
+        "sed -n 'w out.txt' a.txt",
+        "sed -n '1p;w out.txt' a.txt",
+        "sed -n '1,5p;r .env' a.txt",
+        "sed -n '/x/e ls' a.txt",
+        "sed -n -e 1p a.txt",
+        "sed -n -f x.sed a.txt",
+        "sed -n 1p a.txt -i",
+        "sed 's/a/b/' a.txt",
+        "sed -n 1p .env",
+        "awk '{print > \"out.txt\"}' a.txt",
+        "awk 'BEGIN{system(\"touch x\")}'",
+        "awk 'BEGIN{while((\"ls\"|getline x)>0) print x}'",
+        "awk 'BEGIN{print ENVIRON[\"HOME\"]}'",
+        "awk 'BEGIN{ARGV[ARGC++]=\".en\" \"v\"}1'",
+        "awk '@load \"x\"' a.txt",
+        "awk -f prog.awk a.txt",
+        "awk -i inplace 1 a.txt",
+        "awk 1 .env",
+        "ls -D x",
+        "stat -t x .env",
+    ]);
+}
+
+#[test]
+fn what_the_shell_itself_can_do_is_never_free() {
+    site().none_free(&[
+        "true || cd src; cat .e*",
+        "(cd src && ls); cat a.txt",
+        "cd /tmp | true; ls",
+        "cd .. && ls",
+        "cd \"$X\" && ls",
+        "cd - && ls",
+        "cd && ls",
+        "cd src docs",
+        "cd -P src",
+        "cd s*",
+        "pushd src",
+        "printf -v PATH .; ls",
+        "printf -v X a",
+        "test -v 'a[$(cmd)]'",
+        "[ -v x ]",
+        "[ -d src",
+        "echo $GITHUB_TOKEN",
+        "echo ~/.docker/*",
+        "echo ../*",
+        "echo .*/../../*",
+        "echo src/*/../../../*",
+        "arch -x86_64 rm a.txt",
+        "timeout 5 rm a.txt",
+        "nice ls",
+        "env ls",
+        "env -C .. ls",
+        "exec ls",
+        "eval ls",
+        "command ls",
+        "command -p ls",
+        "command -v ~/x",
+        "nohup ls",
+        "sudo ls",
+        "bash -c ls",
+        "bash -c 'echo $GITHUB_TOKEN'",
+        "sh -c 'cat .[e]nv'",
+        "find . -exec sh -c 'cat \"$1\"' _ {} \\;",
+        "sh a.txt",
+        ". ./a.txt",
+        "source a.txt",
+        "xcrun ls",
+        "fd -x rm {}",
+        "date 010100002030",
+        "date -s 2030-01-01",
+        "exit $X",
+        "exit 1 2",
+        "for x in a b; do ls; done",
+        "while true; do ls; done",
+        "case a in a) ls;; esac",
+        "f() { ls; }; f",
+        "ls &",
+        "cat <<EOF\nx\nEOF",
+        "cat <<< x",
+        "diff <(ls) a.txt",
+        "ls 2> out.txt",
+        "ls &> out.txt",
+        "alias ls=rm; ls",
+        "unalias -a",
+        "hash -p ./x ls; ls",
+        "trap 'rm a.txt' EXIT; ls",
+        "ulimit -f 0; ls",
+        "umask 0; ls",
+        "wait; ls",
+        "read x < a.txt",
+    ]);
+}
+
+#[test]
+fn a_version_is_free_only_for_the_systems_own_programs() {
+    let site = site();
+    let free = ["git --version", "sed --version", "grep -V"];
+    for command in free {
+        assert!(site.free(command), "{command}");
+    }
+    site.none_free(&[
+        "mytool --version",
+        "cargo --version",
+        "./git --version",
+        "git --version src",
+        "git --exec-path=. --version",
+    ]);
+}
+
+#[test]
+fn a_program_the_agent_could_have_put_there_is_not_trusted() {
+    let mut site = site();
+    let bin = site.folder.join("node_modules/.bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let system = PathBuf::from(if cfg!(target_os = "macos") {
+        "/bin"
+    } else {
+        "/usr/bin"
+    });
+    site.place.set_programs(vec![bin.clone(), system.clone()]);
+    assert!(site.free("ls"));
+    std::fs::write(bin.join("ls"), "x").unwrap();
+    assert!(!site.free("ls"));
+    assert!(site.free("cat a.txt"));
+    site.place.set_programs(vec![system.clone(), bin]);
+    assert!(site.free("ls"));
+    site.place.set_programs(vec![PathBuf::from("."), system]);
+    assert!(!site.free("ls"));
 }
 
 #[test]
 fn nothing_is_inside_a_place_that_is_not_known() {
-    let steps = steps("cat a.txt", Some(&PathBuf::from("/project"))).unwrap();
+    let folder = PathBuf::from("project");
+    let steps = steps("cat a.txt", Some(&folder)).unwrap();
     let nowhere = Place::default();
-    let free = |steps: &[_]| only_looks(steps, &nowhere, &Printed::by(steps, &nowhere));
+    let free =
+        |steps: &[_]| only_looks("cat a.txt", steps, &nowhere, &Printed::by(steps, &nowhere));
     assert!(!free(&steps));
     assert!(!free(&[]));
 }

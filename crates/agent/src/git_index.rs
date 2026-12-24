@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const REGULAR: u32 = 0o100000;
+const FOLDER: u32 = 0o040000;
 const KIND_MASK: u32 = 0o170000;
 
 pub trait Tracked: Send + Sync {
@@ -120,7 +121,14 @@ fn varint(data: &[u8]) -> Option<(usize, usize)> {
     Some((value, used))
 }
 
-pub(crate) fn entry_of(index: &[u8], want: &[u8]) -> Option<Option<(u32, [u8; 20])>> {
+struct Entry<'a> {
+    path: &'a [u8],
+    mode: u32,
+    id: [u8; 20],
+    stage: u16,
+}
+
+fn each_entry(index: &[u8], each: &mut dyn FnMut(&Entry)) -> Option<()> {
     if index.get(..4)? != b"DIRC" {
         return None;
     }
@@ -131,7 +139,6 @@ pub(crate) fn entry_of(index: &[u8], want: &[u8]) -> Option<Option<(u32, [u8; 20
     let count = be32(index, 8)? as usize;
     let mut at = 12;
     let mut previous: Vec<u8> = Vec::new();
-    let mut found = None;
     for _ in 0..count {
         let head = index.get(at..at + 62)?;
         let mode = be32(head, 24)?;
@@ -157,13 +164,12 @@ pub(crate) fn entry_of(index: &[u8], want: &[u8]) -> Option<Option<(u32, [u8; 20
             cursor = at + ((end - at + 8) & !7);
             path
         };
-        if path == want {
-            let stage = (flags >> 12) & 3;
-            if stage != 0 || found.is_some() {
-                return Some(None);
-            }
-            found = Some((mode, id));
-        }
+        each(&Entry {
+            path: &path,
+            mode,
+            id,
+            stage: (flags >> 12) & 3,
+        });
         previous = path;
         at = cursor;
     }
@@ -177,7 +183,35 @@ pub(crate) fn entry_of(index: &[u8], want: &[u8]) -> Option<Option<(u32, [u8; 20
             .checked_add(8)?
             .checked_add(be32(index, at + 4)? as usize)?;
     }
-    Some(found)
+    Some(())
+}
+
+pub(crate) fn entry_of(index: &[u8], want: &[u8]) -> Option<Option<(u32, [u8; 20])>> {
+    let (mut found, mut more) = (None, false);
+    each_entry(index, &mut |entry| {
+        if entry.path == want {
+            more |= entry.stage != 0 || found.is_some();
+            found = Some((entry.mode, entry.id));
+        }
+    })?;
+    Some(found.filter(|_| !more))
+}
+
+pub(crate) fn names_of(index: &[u8]) -> Option<Vec<String>> {
+    let (mut names, mut hidden) = (Vec::new(), false);
+    each_entry(index, &mut |entry| {
+        hidden |= entry.mode & KIND_MASK == FOLDER;
+        names.push(String::from_utf8_lossy(entry.path).into_owned());
+    })?;
+    (!hidden).then_some(names)
+}
+
+pub(crate) fn names_in_git(dir: &Path) -> Option<Vec<String>> {
+    let (_, git) = repo_of(&dir.join("x"))?;
+    match fs::read(git.join("index")) {
+        Ok(index) => names_of(&index),
+        Err(why) => (why.kind() == std::io::ErrorKind::NotFound).then(Vec::new),
+    }
 }
 
 fn clean_in_git(file: &Path) -> Option<bool> {

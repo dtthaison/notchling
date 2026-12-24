@@ -177,12 +177,13 @@ fn protect_project(protected: &mut Vec<PathBuf>, root: &Path) {
     let git = root.join(".git");
     let dir = git_dir(&git, "gitdir:").unwrap_or_else(|| git.clone());
     let common = git_dir(&dir.join("commondir"), "").unwrap_or_else(|| dir.clone());
-    if dir != git {
+    if dir != git || git.symlink_metadata().is_err() {
         add_path(protected, git);
     }
     for path in [
         dir.join("config"),
         dir.join("config.worktree"),
+        dir.join("commondir"),
         common.join("config"),
         common.join("hooks"),
     ] {

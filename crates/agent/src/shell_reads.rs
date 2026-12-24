@@ -1,247 +1,340 @@
-use crate::auto_shell::{name_of, tells_about_itself};
+use crate::auto_shell::tells_about_itself;
 use crate::shell_confined::Place;
+use crate::shell_git::git_looks;
+use crate::shell_literal::literal;
 use crate::shell_loose::{Step, READS, WRITES};
-use crate::shell_paths::{git_shows_secret, secret_path};
+use crate::shell_options::{tool, Options, Tool};
+use crate::shell_paths::GLOBS;
 use crate::shell_sed::sed_reads;
 use crate::shell_trees::Printed;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const TALKS: &[&str] = &[
-    "echo", "printf", "true", "false", "seq", "sleep", "date", "uname", "arch", "whoami", "id",
-    "sw_vers", "nproc", "tr", "basename", "dirname", "which", "type",
+    "echo", ":", "true", "false", "seq", "sleep", "tr", "basename", "dirname", "which", "type",
+    "whoami", "id", "uname", "sw_vers", "nproc",
 ];
-const LOOKS: &[&str] = &[
-    "ls",
-    "cat",
-    "head",
-    "tail",
-    "wc",
-    "cut",
-    "pwd",
-    "test",
-    "[",
-    "stat",
-    "du",
-    "df",
-    "realpath",
-    "readlink",
-    "diff",
-    "cmp",
-    "comm",
-    "nl",
-    "column",
-    "cd",
-    "md5",
-    "shasum",
-    "sha256sum",
-    "cksum",
-    "od",
-    "hexdump",
-    "file",
+const AWK_ACTS: &[&str] = &[
+    "system", "getline", "close", "ENVIRON", "ARG", "SYMTAB", "FUNCTAB", "PROCINFO", "@", "|", ">",
 ];
-const SEARCHES: &[&str] = &["grep", "egrep", "fgrep", "rg", "jq"];
-const GIT_LOOKS: &[&str] = &[
-    "status",
-    "diff",
-    "log",
-    "show",
-    "ls-files",
-    "ls-tree",
-    "rev-parse",
-    "rev-list",
-    "merge-base",
+const JQ_ACTS: &[&str] = &["env", "ENV", "import", "include", "modulemeta"];
+const TESTS: &[&str] = &[
+    "-a", "-b", "-c", "-d", "-e", "-f", "-g", "-h", "-k", "-n", "-p", "-r", "-s", "-t", "-u", "-w",
+    "-x", "-z", "-G", "-L", "-N", "-O", "-S", "-o", "-eq", "-ne", "-lt", "-le", "-gt", "-ge",
+    "-nt", "-ot", "-ef",
+];
+const FIND_ALONE: &[&str] = &[
+    "(", ")", "!", "-a", "-and", "-o", "-or", "-not", "-print", "-print0", "-ls", "-prune",
+    "-quit", "-empty", "-xdev", "-mount", "-depth", "-true", "-false",
+];
+const FIND_TEXTS: &[&str] = &[
+    "-name",
+    "-iname",
+    "-path",
+    "-ipath",
+    "-regex",
+    "-iregex",
+    "-type",
+    "-maxdepth",
+    "-mindepth",
+    "-size",
+    "-mtime",
+    "-mmin",
+    "-atime",
+    "-amin",
+    "-ctime",
+    "-cmin",
+    "-perm",
+    "-user",
+    "-group",
+    "-links",
+    "-inum",
+    "-printf",
+];
+const NAMES_UP: &[char] = &['.', '*', '?', '['];
+const VERSIONS: &[&str] = &[
+    "awk",
+    "bash",
+    "brew",
+    "cc",
+    "clang",
+    "cmake",
+    "curl",
+    "docker",
+    "gcc",
+    "gh",
+    "git",
     "grep",
-    "blame",
-    "describe",
-    "shortlog",
+    "helm",
+    "java",
+    "jq",
+    "kubectl",
+    "make",
+    "node",
+    "npm",
+    "perl",
+    "php",
+    "pip3",
+    "python3",
+    "rg",
+    "ruby",
+    "sed",
+    "sh",
+    "sqlite3",
+    "swift",
+    "tmux",
+    "xcodebuild",
+    "zsh",
 ];
-const GIT_LISTS: &[(&str, &[&str])] = &[
-    (
-        "branch",
-        &[
-            "-a",
-            "-r",
-            "-v",
-            "-vv",
-            "--all",
-            "--list",
-            "--remotes",
-            "--verbose",
-            "--show-current",
-        ],
-    ),
-    ("remote", &["-v", "--verbose"]),
-    ("tag", &["-l", "--list"]),
-    ("stash", &["list"]),
-    ("worktree", &["list", "--porcelain"]),
-];
-const GIT_STARTS: &[&str] = &["--output", "--ext-diff", "--textconv", "-O", "--open-files"];
-const FIND_ACTS: &[&str] = &[
-    "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls",
-];
+const DF: Tool = Tool::new("df", "hkmHiPlag", "tTB", "", "human-readable total");
 
-fn plain_words(args: &[String]) -> impl Iterator<Item = &String> {
-    args.iter().filter(|arg| !arg.starts_with('-'))
+pub(crate) struct Words<'a> {
+    pub dir: Option<&'a Path>,
+    pub args: &'a [String],
+    pub globs: &'a [bool],
+    pub place: &'a Place,
 }
 
-fn starts_a_program(name: &str, args: &[String]) -> bool {
-    let has = |flags: &[&str]| {
-        args.iter().any(|arg| {
-            let arg = arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag);
-            flags.contains(&arg)
-        })
-    };
-    let short = |letter: char| {
-        args.iter()
-            .any(|arg| arg.starts_with('-') && !arg.starts_with("--") && arg.contains(letter))
-    };
-    match name {
-        "rg" => has(&["--pre", "--hostname-bin"]),
-        "sort" => short('o') || has(&["--output", "--compress-program"]),
-        "file" => short('C') || has(&["--compile"]),
-        "find" => has(FIND_ACTS),
-        "uniq" => plain_words(args).count() > 1,
-        _ => false,
+impl Words<'_> {
+    pub fn glob(&self, at: usize) -> bool {
+        self.globs.get(at).copied().unwrap_or(true)
     }
-}
 
-fn held_inside(dir: Option<&Path>, args: &[String], place: &Place, skip: usize) -> bool {
-    let words = plain_words(args).skip(skip).all(|word| {
-        let word = word.trim_matches(['(', ')', '!']);
-        word.is_empty() || place.holds(dir, word)
-    });
-    words
-        && args
-            .iter()
-            .filter(|arg| arg.starts_with('-') && arg.contains(['/', '~', '$']))
-            .all(|arg| {
-                arg.split_once('=')
-                    .is_some_and(|(_, value)| place.holds(dir, value))
+    pub fn at(&self, word: &str) -> Option<PathBuf> {
+        self.dir.map(|dir| dir.join(word))
+    }
+
+    fn shown(&self, word: &str) -> bool {
+        word == "-" || self.place.shows(self.dir, word)
+    }
+
+    fn tame(&self, word: &str) -> bool {
+        let Some(at) = word.find(GLOBS) else {
+            return false;
+        };
+        let up = |part: &str| part.starts_with('.') && part[1..].starts_with(NAMES_UP);
+        if word[at..].contains("..") || word.split('/').any(up) {
+            return false;
+        }
+        let dash = |dir: PathBuf| {
+            std::fs::read_dir(dir).is_ok_and(|names| {
+                names
+                    .filter_map(Result::ok)
+                    .any(|entry| entry.file_name().to_string_lossy().starts_with('-'))
             })
+        };
+        at > 0 || self.at(".").is_some_and(|dir| !dash(dir))
+    }
+
+    pub fn operand(&self, at: usize) -> bool {
+        self.args
+            .get(at)
+            .is_some_and(|word| self.shown(word) && (!self.glob(at) || self.tame(word)))
+    }
+
+    fn globs_are_tame(&self) -> bool {
+        (0..self.args.len()).all(|at| !self.glob(at) || self.operand(at))
+    }
+
+    fn all_shown(&self, options: &Options) -> bool {
+        options.paths.iter().all(|at| self.operand(*at))
+            && options.checked.iter().all(|word| self.shown(word))
+    }
+
+    fn text<'t>(&'t self, options: &Options) -> &'t str {
+        options.text.map_or("", |at| &self.args[at])
+    }
+
+    fn has(&self, word: &str, parts: &[&str]) -> bool {
+        parts.iter().any(|part| word.contains(part))
+    }
 }
 
-fn search_looks(name: &str, dir: Option<&Path>, args: &[String], place: &Place) -> bool {
-    let named = args.iter().any(|arg| {
-        let short = arg.starts_with('-') && !arg.starts_with("--");
-        short && arg.contains(['e', 'f'])
-            || ["--files", "--regexp", "--file", "--from-file"]
-                .iter()
-                .any(|flag| arg == flag || arg.starts_with(&format!("{flag}=")))
-    });
-    let own = |arg: &String| {
-        [
-            "env",
-            "ENV",
-            "import",
-            "include",
-            "--slurpfile",
-            "--rawfile",
-            "-L",
-        ]
-        .iter()
-        .any(|part| arg.contains(part))
+fn finds(words: &Words) -> bool {
+    let options = |word: &&String| {
+        let letters = word.strip_prefix('-').unwrap_or("");
+        !letters.is_empty() && letters.chars().all(|c| "EsxdP".contains(c))
     };
-    !(name == "jq" && args.iter().any(own)) && held_inside(dir, args, place, usize::from(!named))
-}
-
-fn git_looks(dir: Option<&Path>, args: &[String], place: &Place) -> bool {
-    let mut words = args.iter();
-    let sub = loop {
-        match words.next().map(String::as_str) {
-            Some("--no-pager" | "-P") => {}
-            Some("-C") if words.next().is_some_and(|to| place.holds(dir, to)) => {}
-            Some(flag) if flag.starts_with('-') => return false,
-            Some(sub) => break sub,
-            None => return true,
+    let mut at = words.args.iter().take_while(options).count();
+    while words
+        .args
+        .get(at)
+        .is_some_and(|word| !word.starts_with(['-', '(', '!']))
+    {
+        if !words.operand(at) {
+            return false;
         }
-    };
-    let rest: Vec<&String> = words.collect();
-    let starts = rest
-        .iter()
-        .any(|arg| GIT_STARTS.iter().any(|flag| arg.starts_with(flag)));
-    if starts || git_shows_secret(dir, args) {
+        at += 1;
+    }
+    while let Some(word) = words.args.get(at) {
+        let word = word.as_str();
+        if words.glob(at) {
+            return false;
+        }
+        at += 1;
+        let digits = |word: &String| word.chars().all(|c| c.is_ascii_digit());
+        if FIND_ALONE.contains(&word) {
+            at += usize::from(word == "-depth" && words.args.get(at).is_some_and(digits));
+            continue;
+        }
+        let file = word == "-newer";
+        if !file && !FIND_TEXTS.contains(&word) || at >= words.args.len() || words.glob(at) {
+            return false;
+        }
+        if file && !words.operand(at) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+fn tests(name: &str, words: &Words) -> bool {
+    let mut args = words.args;
+    if name == "[" {
+        match args.split_last() {
+            Some((last, rest)) if last == "]" => args = rest,
+            _ => return false,
+        }
+    }
+    args.iter().enumerate().all(|(at, word)| {
+        let known = !word.starts_with('-') || TESTS.contains(&word.as_str());
+        let path = word.contains('/') || word.starts_with('~') || words.glob(at);
+        known && !word.contains(['$', '`']) && (!path || words.operand(at))
+    })
+}
+
+fn dates(words: &Words) -> bool {
+    words.globs_are_tame()
+        && words.args.iter().all(|word| {
+            word.starts_with(['+'])
+                || word.starts_with("-I")
+                || matches!(word.as_str(), "-u" | "-R")
+        })
+}
+
+fn acts_alone(name: &str, words: &Words) -> Option<bool> {
+    Some(match name {
+        "find" => finds(words),
+        "git" => git_looks(Words { ..*words }),
+        "test" | "[" => tests(name, words),
+        "date" => dates(words),
+        "arch" => words.args.is_empty(),
+        "exit" => words.args.len() < 2 && words.args.iter().all(|word| word.parse::<u8>().is_ok()),
+        "cd" => words.args.len() == 1 && !words.glob(0) && words.args[0] != "-" && words.operand(0),
+        "printf" => {
+            words
+                .args
+                .first()
+                .is_some_and(|word| !word.starts_with('-'))
+                && words.globs_are_tame()
+        }
+        "df" => DF.read(words.args, words.globs).is_some() && words.globs_are_tame(),
+        _ if TALKS.contains(&name) => words.globs_are_tame(),
+        _ => return None,
+    })
+}
+
+fn tool_looks(name: &str, tool: &Tool, words: &Words) -> bool {
+    let Some(options) = tool.read(words.args, words.globs) else {
         return false;
-    }
-    let listed = GIT_LISTS.iter().find(|(name, _)| *name == sub);
-    if let Some((_, flags)) = listed {
-        let needs_one = matches!(sub, "stash" | "worktree");
-        return rest.iter().all(|arg| flags.contains(&arg.as_str()))
-            && !(needs_one && rest.is_empty());
-    }
-    let inside = |arg: &&String| {
-        let climbs = arg.contains("../") || arg.as_str() == "..";
-        !climbs && (!arg.starts_with(['/', '~', '$']) || place.holds(dir, arg))
     };
-    GIT_LOOKS.contains(&sub) && rest.iter().filter(|arg| !arg.starts_with('-')).all(inside)
+    let text = words.text(&options);
+    let own = match name {
+        "uniq" => {
+            let only = |at: &usize| at + 1 == words.args.len() && !words.glob(*at);
+            options.paths.first().is_none_or(only)
+        }
+        "awk" => !words.has(text, AWK_ACTS),
+        "jq" => !words.has(text, JQ_ACTS),
+        "sed" => options.has("n", &[]) && sed_reads(words.args),
+        _ => true,
+    };
+    own && words.all_shown(&options)
 }
 
-fn awk_looks(dir: Option<&Path>, args: &[String], place: &Place) -> bool {
-    let mut words = args.iter();
-    let program = loop {
-        match words.next().map(String::as_str) {
-            Some("-F" | "-v") => {
-                words.next();
+fn starts_plainly(before: &[String], place: &Place) -> bool {
+    let mut words = before.iter().map(String::as_str).peekable();
+    while let Some(word) = words.next() {
+        let known = match word {
+            "if" | "then" | "elif" | "else" | "fi" | "!" => true,
+            "time" => {
+                words.next_if_eq(&"-p");
+                true
             }
-            Some(flag) if flag.starts_with("-F") => {}
-            Some(flag) if flag.starts_with('-') => return false,
-            Some(program) => break program,
-            None => return false,
+            "timeout" | "gtimeout" => {
+                let wait = words.next().unwrap_or("").trim_end_matches(['s', 'm']);
+                place.trusts(word) && !wait.is_empty() && wait.bytes().all(|b| b.is_ascii_digit())
+            }
+            _ => false,
+        };
+        if !known {
+            return false;
         }
+    }
+    true
+}
+
+fn asks_what_it_is(step: &Step) -> bool {
+    let asks = step.before.iter().rposition(|word| word == "command");
+    let own = |at: usize| {
+        let flag = step.before.get(at + 1).map(String::as_str);
+        let names = step.before.get(at + 2..).unwrap_or(&[]);
+        matches!(flag, Some("-v" | "-V"))
+            && !names
+                .iter()
+                .any(|name| name.contains(['/', '~', '*', '?', '[']))
+            && starts_plainly(&step.before[..at], &Place::default())
     };
-    let acts = ["system", "getline", "close", "ENVIRON", "@", "|", ">"];
-    let files: Vec<String> = words.cloned().collect();
-    !acts.iter().any(|act| program.contains(act)) && held_inside(dir, &files, place, 0)
+    step.cmd.words.is_empty() && asks.is_some_and(own)
 }
 
 fn looks(step: &Step, place: &Place) -> bool {
     let dir = step.dir.as_deref();
-    let Some((head, args)) = step.cmd.words.split_first() else {
-        return step.cmd.env.is_empty() && step.input.is_none();
-    };
-    if step.many && head != "find" || !step.cmd.env.is_empty() || !place.holds(dir, ".") {
+    let plain = step.cmd.env.is_empty() && step.input.is_none() && !step.nested;
+    if !plain || !place.shows(dir, ".") {
         return false;
     }
-    match head.as_str() {
-        WRITES => return args.iter().all(|to| to == "/dev/null"),
-        READS => return args.iter().all(|from| place.holds(dir, from)),
-        _ => {}
-    }
-    let name = name_of(head);
-    let name = name.as_str();
-    if head.contains(['/', '$']) || starts_a_program(name, args) {
-        return false;
-    }
-    if tells_about_itself(name, args) || TALKS.contains(&name) {
+    if asks_what_it_is(step) {
         return true;
     }
-    let inside = if SEARCHES.contains(&name) {
-        search_looks(name, dir, args, place)
-    } else {
-        looks_inside(name, dir, args, place)
+    let Some((head, args)) = step.cmd.words.split_first() else {
+        return false;
     };
-    inside && !plain_words(args).any(|word| secret_path(dir, word))
-}
-
-fn looks_inside(name: &str, dir: Option<&Path>, args: &[String], place: &Place) -> bool {
+    let name = head.as_str();
+    let words = Words {
+        dir,
+        args,
+        globs: step.cmd.glob.get(1..).unwrap_or(&[]),
+        place,
+    };
     match name {
-        "git" => git_looks(dir, args, place),
-        "sed" => sed_reads(args) && held_inside(dir, args, place, 1),
-        "awk" => awk_looks(dir, args, place),
-        "find" => {
-            let roots: Vec<String> = args
-                .iter()
-                .take_while(|arg| !arg.starts_with(['-', '(', '!']))
-                .cloned()
-                .collect();
-            held_inside(dir, &roots, place, 0)
-        }
-        "sort" | "uniq" => held_inside(dir, args, place, 0),
-        _ => LOOKS.contains(&name) && held_inside(dir, args, place, 0),
+        WRITES => return args.iter().all(|to| to == "/dev/null"),
+        READS => return (0..args.len()).all(|at| !words.glob(at) && words.operand(at)),
+        _ => {}
+    }
+    if !starts_plainly(&step.before, place)
+        || step.many && name != "find"
+        || step.cmd.glob.first().copied().unwrap_or(true) && name != "["
+        || name.contains('/')
+        || !place.trusts(name)
+    {
+        return false;
+    }
+    if tells_about_itself(name, args) {
+        return VERSIONS.contains(&name) && place.owns(name);
+    }
+    match (acts_alone(name, &words), tool(name)) {
+        (Some(looks), _) => looks,
+        (None, Some(tool)) => tool_looks(name, tool, &words),
+        _ => false,
     }
 }
 
-pub(crate) fn only_looks(steps: &[Step], place: &Place, printed: &Printed) -> bool {
-    printed.no_secret() && !steps.is_empty() && steps.iter().all(|step| looks(step, place))
+pub(crate) fn only_looks(command: &str, steps: &[Step], place: &Place, printed: &Printed) -> bool {
+    literal(command)
+        && printed.no_secret()
+        && !steps.is_empty()
+        && steps.iter().all(|step| looks(step, place))
 }
 
 #[cfg(all(test, unix))]

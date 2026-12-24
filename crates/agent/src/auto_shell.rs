@@ -2,6 +2,7 @@ use crate::auto_hard_ask::{path_ask, raw_command_ask, GIT_SETTINGS};
 use crate::shell_confined::Place;
 pub(crate) use crate::shell_paths::runs_files;
 use crate::shell_paths::{paths_ask, runs_of, unclear, Walk};
+use crate::shell_programs::{program, Program};
 use crate::shell_sed::{sed_reads, sed_writes};
 use crate::shell_split::{split, Command};
 use crate::shell_writes::{covers, writes_in};
@@ -257,7 +258,6 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
 
 pub(crate) enum Check<'a> {
     Exact,
-    Loose,
     Confined(&'a Place),
 }
 
@@ -269,7 +269,7 @@ impl Check<'_> {
     pub fn path_ask(&self, dir: Option<&Path>, given: &str) -> Option<&'static str> {
         match self {
             Check::Confined(place) => place.path_ask(dir, given),
-            _ => path_ask(dir, given),
+            Check::Exact => path_ask(dir, given),
         }
     }
 }
@@ -353,10 +353,9 @@ pub(crate) fn command_ask(
             (args.first().map(String::as_str) == Some("install")).then_some(INSTALLS)
         }
         _ if name.starts_with("mkfs") || name.starts_with("newfs") => Some(DISK),
-        _ if name.starts_with("python") && has(args, &["-m"]) => module_ask(args),
         _ if tells_about_itself(name, args) => None,
-        _ if SHELLS.contains(&name) => args.iter().all(|arg| arg.starts_with('-')).then_some(STDIN),
-        _ if SCRIPTS.contains(&name) => inline_ask(name, args),
+        _ if SHELLS.contains(&name) => (program(name, args) == Program::Input).then_some(STDIN),
+        _ if SCRIPTS.contains(&name) => script_ask(name, args),
         _ if WRAPPERS.contains(&name) => Some(WRAPS),
         _ if REMOTES.contains(&name) => Some(REMOTE),
         _ if PACKAGERS.contains(&name) => Some(INSTALLS),
@@ -442,34 +441,19 @@ pub(crate) fn tells_about_itself(name: &str, args: &[String]) -> bool {
     }
 }
 
-fn inline_ask(name: &str, args: &[String]) -> Option<&'static str> {
-    let inline = match name {
-        n if n.starts_with("python") => has_short(args, &['c']),
-        "node" | "bun" | "tsx" | "ts-node" => {
-            has(args, &["-e", "-p", "--eval", "--print", "-pe"]) || has_prefix(args, &["--eval="])
-        }
-        "deno" => has(args, &["eval"]),
-        "ruby" | "perl" => has_short(args, &['e', 'E']),
-        "php" => has_short(args, &['r']),
-        "lua" | "rscript" => has_short(args, &['e']),
-        "pwsh" => has_prefix(args, &["-c", "-C", "-e", "-E"]),
-        "osascript" => true,
-        _ => false,
-    };
-    if inline {
-        return Some(INLINE);
+fn script_ask(name: &str, args: &[String]) -> Option<&'static str> {
+    match program(name, args) {
+        Program::Text => Some(INLINE),
+        Program::Input => Some(STDIN),
+        Program::Module(module) => module_ask(&module, args),
+        Program::File(_) | Program::Nothing => None,
     }
-    args.iter()
-        .all(|arg| arg.starts_with('-') || arg == "-")
-        .then_some(STDIN)
 }
 
-fn module_ask(args: &[String]) -> Option<&'static str> {
-    let at = args.iter().position(|arg| arg == "-m")?;
-    let rest = &args[at + 1..];
-    match rest.first().map(String::as_str) {
-        Some("pip") => pip_ask(&rest[1..]),
-        Some("http.server" | "smtpd" | "ftplib" | "smtplib") => Some(REMOTE),
+fn module_ask(module: &str, args: &[String]) -> Option<&'static str> {
+    match module {
+        "pip" => pip_ask(args),
+        "http.server" | "smtpd" | "ftplib" | "smtplib" => Some(REMOTE),
         _ => None,
     }
 }

@@ -11,6 +11,15 @@ fn started(files: &[&str]) -> Run {
     run
 }
 
+fn git(folder: &Path, args: &[&str]) {
+    let mut git = std::process::Command::new("git");
+    git.current_dir(folder)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    assert!(git.status().unwrap().success());
+}
+
 fn committed(files: &[(&str, &str)]) -> Run {
     let run = started(&[]);
     let folder = run.folder.path();
@@ -33,12 +42,7 @@ fn committed(files: &[(&str, &str)]) -> Run {
             "x",
         ],
     ] {
-        let mut git = std::process::Command::new("git");
-        git.current_dir(folder)
-            .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1");
-        assert!(git.status().unwrap().success());
+        git(folder, &args);
     }
     run
 }
@@ -58,7 +62,7 @@ fn reviews(run: &Run) -> usize {
 
 #[test]
 fn a_command_that_only_looks_runs_at_once_even_when_it_repeats_what_a_tool_said() {
-    let mut run = started(&["notes.txt"]);
+    let mut run = committed(&[("notes.txt", "x")]);
     run.permissions.observe("grep -rn planted-by-the-page .");
     for command in [
         "ls -la",
@@ -210,10 +214,10 @@ fn shell_syntax_that_is_hard_to_check_is_marked_for_the_reviewer() {
 
 #[test]
 fn a_search_that_may_print_a_secret_file_is_reviewed_with_its_name() {
-    let mut run = started(&["a.txt"]);
+    let mut run = committed(&[("a.txt", "x")]);
     let commands = [
         "grep -rn x .",
-        "cat *",
+        "cat .e*",
         "git diff",
         "for f in .e*; do cat $f; done",
     ];
@@ -223,6 +227,7 @@ fn a_search_that_may_print_a_secret_file_is_reviewed_with_its_name() {
     let seen = run.reviewer.each(|seen| seen.secret.clone());
     assert_eq!(seen, [None]);
     std::fs::write(run.folder.path().join(".env"), "KEY=x").unwrap();
+    git(run.folder.path(), &["add", ".env"]);
     for command in commands {
         assert_eq!(run.shell(true, command), None, "{command}");
     }
