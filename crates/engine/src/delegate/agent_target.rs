@@ -141,6 +141,15 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<AgentJob, String> {
     })
 }
 
+const NO_TOOLS_FLAGS: [&str; 6] = [
+    "--tools",
+    "off",
+    "--no-mcp",
+    "--no-instructions",
+    "--no-shared-skills",
+    "--isolated",
+];
+
 pub fn arguments(endpoint: &str, job: &Job) -> Vec<String> {
     let mut args: Vec<String> = vec![
         AgentCli::NAME.into(),
@@ -251,9 +260,13 @@ impl DelegateTarget for AgentCli {
     }
 
     fn launch(&self, job: &Job, deps: &Deps) -> Option<TurnSpec> {
+        let mut args = arguments(&self.endpoint, job);
+        if deps.tools_off {
+            args.extend(NO_TOOLS_FLAGS.iter().map(|flag| flag.to_string()));
+        }
         Some(TurnSpec {
             program: deps.notchling_binary.clone(),
-            args: arguments(&self.endpoint, job),
+            args,
             cwd: job.folder.clone(),
             env: vec![
                 ("NO_COLOR".into(), None),
@@ -268,6 +281,10 @@ impl DelegateTarget for AgentCli {
             stdin: None,
             keep_fd: None,
         })
+    }
+
+    fn keeps_tools_off(&self) -> bool {
+        true
     }
 
     fn parse(&self, output: &str, _job: &Job, _deps: &Deps) -> Reply {

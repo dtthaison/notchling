@@ -115,13 +115,14 @@ fn no_budget_holds_nothing() {
 }
 
 fn base() -> String {
-    COMMITTED.to_string()
+    let none = [("budget.dailyDollars", "0"), ("budget.weeklyDollars", "0")];
+    apply(Some(COMMITTED), &none).unwrap().content
 }
 
 #[test]
 fn the_budget_round_trips_through_the_file() {
     let edit = apply(
-        Some(COMMITTED),
+        Some(&base()),
         &[
             ("budget.dailyTokens", "2000000"),
             ("budget.weeklyTokens", "9000000"),
@@ -152,7 +153,7 @@ fn the_budget_round_trips_through_the_file() {
 #[test]
 fn an_unset_budget_leaves_the_file_as_it_was() {
     assert!(!base().contains("budget"));
-    let set = apply(Some(COMMITTED), &[("budget.dailyTokens", "5")]).unwrap();
+    let set = apply(Some(&base()), &[("budget.dailyTokens", "5")]).unwrap();
     let clear = apply(Some(&set.content), &[("budget.dailyTokens", "0")]).unwrap();
     assert_eq!(clear.content, base());
 }

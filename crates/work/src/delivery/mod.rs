@@ -8,6 +8,7 @@ pub mod date;
 pub mod edit;
 pub mod evidence;
 pub mod from_checks;
+pub mod links;
 pub mod metrics;
 pub mod model;
 pub mod pull;
@@ -52,6 +53,8 @@ mod runners_tests;
 mod shadow_tests;
 #[cfg(test)]
 mod source_tests;
+#[cfg(test)]
+mod sources_review_tests;
 #[cfg(test)]
 mod sources_tests;
 #[cfg(test)]

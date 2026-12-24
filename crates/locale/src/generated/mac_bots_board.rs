@@ -509,230 +509,236 @@ pub mod words {
             BOARD_SCHEDULE_WHY_LEASE.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_NO_GRANT: Text = Text(9792, 93);
+        pub const BOARD_SCHEDULE_WHY_NO_ACCOUNT: Text = Text(9792, 93);
+
+        pub fn board_schedule_why_no_account() -> &'static str {
+            BOARD_SCHEDULE_WHY_NO_ACCOUNT.get()
+        }
+
+        pub const BOARD_SCHEDULE_WHY_NO_GRANT: Text = Text(9792, 94);
 
         pub fn board_schedule_why_no_grant() -> &'static str {
             BOARD_SCHEDULE_WHY_NO_GRANT.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_NO_READING: Text = Text(9792, 94);
+        pub const BOARD_SCHEDULE_WHY_NO_READING: Text = Text(9792, 95);
 
         pub fn board_schedule_why_no_reading() -> &'static str {
             BOARD_SCHEDULE_WHY_NO_READING.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_OVERLAP: Text = Text(9792, 95);
+        pub const BOARD_SCHEDULE_WHY_OVERLAP: Text = Text(9792, 96);
 
         pub fn board_schedule_why_overlap() -> &'static str {
             BOARD_SCHEDULE_WHY_OVERLAP.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_SESSIONS: Text = Text(9792, 96);
+        pub const BOARD_SCHEDULE_WHY_SESSIONS: Text = Text(9792, 97);
 
         pub fn board_schedule_why_sessions() -> &'static str {
             BOARD_SCHEDULE_WHY_SESSIONS.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_SESSIONS_IN_PROJECT: Text = Text(9792, 97);
+        pub const BOARD_SCHEDULE_WHY_SESSIONS_IN_PROJECT: Text = Text(9792, 98);
 
         pub fn board_schedule_why_sessions_in_project() -> &'static str {
             BOARD_SCHEDULE_WHY_SESSIONS_IN_PROJECT.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_STORE: Text = Text(9792, 98);
+        pub const BOARD_SCHEDULE_WHY_STORE: Text = Text(9792, 99);
 
         pub fn board_schedule_why_store() -> &'static str {
             BOARD_SCHEDULE_WHY_STORE.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_UNUSABLE: Text = Text(9792, 99);
+        pub const BOARD_SCHEDULE_WHY_UNUSABLE: Text = Text(9792, 100);
 
         pub fn board_schedule_why_unusable() -> &'static str {
             BOARD_SCHEDULE_WHY_UNUSABLE.get()
         }
 
-        pub const BOARD_SCHEDULE_WHY_WEEKLY: Text = Text(9792, 100);
+        pub const BOARD_SCHEDULE_WHY_WEEKLY: Text = Text(9792, 101);
 
         pub fn board_schedule_why_weekly() -> &'static str {
             BOARD_SCHEDULE_WHY_WEEKLY.get()
         }
 
-        pub const BOARD_SET_REPO: Text = Text(9792, 101);
+        pub const BOARD_SET_REPO: Text = Text(9792, 102);
 
         pub fn board_set_repo() -> &'static str {
             BOARD_SET_REPO.get()
         }
 
-        pub const BOARD_SET_REPO_TIP: Text = Text(9792, 102);
+        pub const BOARD_SET_REPO_TIP: Text = Text(9792, 103);
 
         pub fn board_set_repo_tip() -> &'static str {
             BOARD_SET_REPO_TIP.get()
         }
 
-        pub const BOARD_STEP_BUDGET: Text = Text(9792, 103);
+        pub const BOARD_STEP_BUDGET: Text = Text(9792, 104);
 
         pub fn board_step_budget() -> &'static str {
             BOARD_STEP_BUDGET.get()
         }
 
-        pub const BOARD_STEP_CHECKING: Text = Text(9792, 104);
+        pub const BOARD_STEP_CHECKING: Text = Text(9792, 105);
 
         pub fn board_step_checking() -> &'static str {
             BOARD_STEP_CHECKING.get()
         }
 
-        pub const BOARD_STEP_CHECKING_REPRO: Text = Text(9792, 105);
+        pub const BOARD_STEP_CHECKING_REPRO: Text = Text(9792, 106);
 
         pub fn board_step_checking_repro() -> &'static str {
             BOARD_STEP_CHECKING_REPRO.get()
         }
 
-        pub const BOARD_STEP_CI: Text = Text(9792, 106);
+        pub const BOARD_STEP_CI: Text = Text(9792, 107);
 
         pub fn board_step_ci() -> &'static str {
             BOARD_STEP_CI.get()
         }
 
-        pub const BOARD_STEP_CI_RED: Text = Text(9792, 107);
+        pub const BOARD_STEP_CI_RED: Text = Text(9792, 108);
 
         pub fn board_step_ci_red() -> &'static str {
             BOARD_STEP_CI_RED.get()
         }
 
-        pub const BOARD_STEP_FIXING: Text = Text(9792, 108);
+        pub const BOARD_STEP_FIXING: Text = Text(9792, 109);
 
         pub fn board_step_fixing() -> &'static str {
             BOARD_STEP_FIXING.get()
         }
 
-        pub const BOARD_STEP_LIMIT: Text = Text(9792, 109);
+        pub const BOARD_STEP_LIMIT: Text = Text(9792, 110);
 
         pub fn board_step_limit() -> &'static str {
             BOARD_STEP_LIMIT.get()
         }
 
-        pub const BOARD_STEP_NEEDS_NETWORK: Text = Text(9792, 110);
+        pub const BOARD_STEP_NEEDS_NETWORK: Text = Text(9792, 111);
 
         pub fn board_step_needs_network() -> &'static str {
             BOARD_STEP_NEEDS_NETWORK.get()
         }
 
-        pub const BOARD_STEP_NO_MACHINE: Text = Text(9792, 111);
+        pub const BOARD_STEP_NO_MACHINE: Text = Text(9792, 112);
 
         pub fn board_step_no_machine() -> &'static str {
             BOARD_STEP_NO_MACHINE.get()
         }
 
-        pub const BOARD_STEP_PROTECTED: Text = Text(9792, 112);
+        pub const BOARD_STEP_PROTECTED: Text = Text(9792, 113);
 
         pub fn board_step_protected() -> &'static str {
             BOARD_STEP_PROTECTED.get()
         }
 
-        pub const BOARD_STEP_PUBLISHING: Text = Text(9792, 113);
+        pub const BOARD_STEP_PUBLISHING: Text = Text(9792, 114);
 
         pub fn board_step_publishing() -> &'static str {
             BOARD_STEP_PUBLISHING.get()
         }
 
-        pub const BOARD_STEP_RE_REVIEWING: Text = Text(9792, 114);
+        pub const BOARD_STEP_RE_REVIEWING: Text = Text(9792, 115);
 
         pub fn board_step_re_reviewing() -> &'static str {
             BOARD_STEP_RE_REVIEWING.get()
         }
 
-        pub const BOARD_STEP_READY: Text = Text(9792, 115);
+        pub const BOARD_STEP_READY: Text = Text(9792, 116);
 
         pub fn board_step_ready() -> &'static str {
             BOARD_STEP_READY.get()
         }
 
-        pub const BOARD_STEP_REPRO_UNCLEAR: Text = Text(9792, 116);
+        pub const BOARD_STEP_REPRO_UNCLEAR: Text = Text(9792, 117);
 
         pub fn board_step_repro_unclear() -> &'static str {
             BOARD_STEP_REPRO_UNCLEAR.get()
         }
 
-        pub const BOARD_STEP_REVIEW_SPLIT: Text = Text(9792, 117);
+        pub const BOARD_STEP_REVIEW_SPLIT: Text = Text(9792, 118);
 
         pub fn board_step_review_split() -> &'static str {
             BOARD_STEP_REVIEW_SPLIT.get()
         }
 
-        pub const BOARD_STEP_REVIEWING: Text = Text(9792, 118);
+        pub const BOARD_STEP_REVIEWING: Text = Text(9792, 119);
 
         pub fn board_step_reviewing() -> &'static str {
             BOARD_STEP_REVIEWING.get()
         }
 
-        pub const BOARD_STEP_STEP_UP: Text = Text(9792, 119);
+        pub const BOARD_STEP_STEP_UP: Text = Text(9792, 120);
 
         pub fn board_step_step_up() -> &'static str {
             BOARD_STEP_STEP_UP.get()
         }
 
-        pub const BOARD_STEP_TOO_BIG: Text = Text(9792, 120);
+        pub const BOARD_STEP_TOO_BIG: Text = Text(9792, 121);
 
         pub fn board_step_too_big() -> &'static str {
             BOARD_STEP_TOO_BIG.get()
         }
 
-        pub const BOARD_STEP_VAULT_OFF: Text = Text(9792, 121);
+        pub const BOARD_STEP_VAULT_OFF: Text = Text(9792, 122);
 
         pub fn board_step_vault_off() -> &'static str {
             BOARD_STEP_VAULT_OFF.get()
         }
 
-        pub const BOARD_STEP_WIP: Text = Text(9792, 122);
+        pub const BOARD_STEP_WIP: Text = Text(9792, 123);
 
         pub fn board_step_wip() -> &'static str {
             BOARD_STEP_WIP.get()
         }
 
-        pub const BOARD_STEP_WRITING: Text = Text(9792, 123);
+        pub const BOARD_STEP_WRITING: Text = Text(9792, 124);
 
         pub fn board_step_writing() -> &'static str {
             BOARD_STEP_WRITING.get()
         }
 
-        pub const BOARD_STOP: Text = Text(9792, 124);
+        pub const BOARD_STOP: Text = Text(9792, 125);
 
         pub fn board_stop() -> &'static str {
             BOARD_STOP.get()
         }
 
-        pub const BOARD_STOP_ALL: Text = Text(9792, 125);
+        pub const BOARD_STOP_ALL: Text = Text(9792, 126);
 
         pub fn board_stop_all() -> &'static str {
             BOARD_STOP_ALL.get()
         }
 
-        pub const BOARD_STOP_ALL_TIP: Text = Text(9792, 126);
+        pub const BOARD_STOP_ALL_TIP: Text = Text(9792, 127);
 
         pub fn board_stop_all_tip() -> &'static str {
             BOARD_STOP_ALL_TIP.get()
         }
 
-        pub const BOARD_STOP_TIP: Text = Text(9792, 127);
+        pub const BOARD_STOP_TIP: Text = Text(9792, 128);
 
         pub fn board_stop_tip() -> &'static str {
             BOARD_STOP_TIP.get()
         }
 
-        pub const BOARD_TIP: Text = Text(9792, 128);
+        pub const BOARD_TIP: Text = Text(9792, 129);
 
         pub fn board_tip() -> &'static str {
             BOARD_TIP.get()
         }
 
-        pub const BOARD_TITLE: Text = Text(9792, 129);
+        pub const BOARD_TITLE: Text = Text(9792, 130);
 
         pub fn board_title() -> &'static str {
             BOARD_TITLE.get()
         }
 
         pub fn board_waiting(count: impl Into<Num>) -> String {
-            crate::format(Text(9792, 130), &[Arg::Num(count.into())])
+            crate::format(Text(9792, 131), &[Arg::Num(count.into())])
         }
     }
 }
@@ -833,6 +839,7 @@ pub(super) const MODULE: Module = Module {
         "bots-board-schedule-why-five-hour",
         "bots-board-schedule-why-held",
         "bots-board-schedule-why-lease",
+        "bots-board-schedule-why-no-account",
         "bots-board-schedule-why-no-grant",
         "bots-board-schedule-why-no-reading",
         "bots-board-schedule-why-overlap",
@@ -967,6 +974,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("the 5-hour limit is at or over 60%"),
             Body::Plain("the trigger is on hold"),
             Body::Plain("another run holds the item"),
+            Body::Plain("no account is switched on for delegated work"),
             Body::Plain("the bot has no current grant"),
             Body::Plain("no limit reading is available"),
             Body::Plain("a previous run is still running"),

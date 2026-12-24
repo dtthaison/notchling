@@ -9,7 +9,7 @@ use std::fmt;
 pub const FILE: &str = ".notchling/delivery.json";
 pub const VERSION: u32 = 1;
 pub const MAX_BYTES: usize = 64 * 1024;
-pub const MAX_PHASE: u8 = 3;
+pub const MAX_PHASE: u8 = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
@@ -387,7 +387,11 @@ pub fn validate_fields(config: &Config) -> Result<(), Problem> {
         return Err(Problem::Version(config.version));
     }
     identity(config)?;
-    ensure(config.phase <= MAX_PHASE, "phase", "must be 0, 1, 2 or 3")?;
+    ensure(
+        config.phase <= MAX_PHASE,
+        "phase",
+        "must be 0, 1, 2, 3 or 4",
+    )?;
     apps(config)?;
     tiers(&config.tiers)?;
     capabilities(&config.capabilities)?;
@@ -480,11 +484,6 @@ fn delivery_app(config: &Config) -> Result<(), Problem> {
             "must be a Secret Vault entry name",
         )?;
     }
-    ensure(
-        config.verifier_app_id.is_none() || config.verifier_app_id != config.delivery_app_id,
-        "verifierAppId",
-        "must not be the delivery App",
-    )?;
     ensure(
         config.delivery_app_id.is_some() == config.delivery_app_key.is_some(),
         "deliveryAppId",

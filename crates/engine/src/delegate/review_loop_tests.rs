@@ -217,6 +217,10 @@ fn same_model_matches_a_family_suffix_but_not_another_model() {
     assert!(same_model("gpt-6.3-astra", "GPT-6.3-astra"));
     assert!(same_model("gemini-4-carbon-high", "gemini-4-carbon"));
     assert!(same_model("opus", "opus-5"));
+    assert!(same_model("opus", "claude-opus-5-6"));
+    assert!(same_model("claude-sonnet-5-6", "sonnet"));
+    assert!(!same_model("opus", "claude-sonnet-5-6"));
+    assert!(!same_model("claude-opus-5-5", "claude-opus-5-6"));
     assert!(!same_model("gemini-4-carbon", "claude-opus-5-5"));
     assert!(!same_model("", "opus"));
 }
@@ -449,4 +453,23 @@ fn long_findings_are_cut_on_a_character_boundary() {
     let text = findings_of(&review);
     assert!(text.len() <= MAX_FINDINGS_BYTES);
     assert!(text.chars().all(|c| c == 'é'));
+}
+
+#[test]
+fn only_a_review_that_ends_approved_marks_the_note_approved() {
+    let approved = Some(Ended::Approved("gemini-4-carbon".into()));
+    for (next, expected) in [
+        (approved, true),
+        (Some(Ended::Skipped("by the author".into())), false),
+        (Some(Ended::Green), false),
+        (None, false),
+        (changes("gemini-4-carbon", "- still"), false),
+    ] {
+        let mut fake = Fake::new(vec![changes("gemini-4-carbon", "- fix"), next.clone()]);
+        let note = fake.run(1, Some("opus")).note.unwrap();
+        assert_eq!(note.approved, expected, "{next:?}");
+    }
+    let mut fake = Fake::new(vec![changes("gemini-4-carbon", "")]);
+    fake.fix_fails_at = Some(1);
+    assert!(!fake.run(3, Some("opus")).note.unwrap().approved);
 }

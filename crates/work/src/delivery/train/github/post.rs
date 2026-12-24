@@ -5,7 +5,7 @@ use super::{branch_checked, refs, sha_ok, Api};
 use crate::delivery::config::Config;
 use crate::delivery::model::FileChange;
 use crate::delivery::tier::weakens;
-use crate::github::Error;
+use crate::github::{timestamp, Error};
 use serde_json::{json, Value};
 
 const PULL_PAGES: u32 = 5;
@@ -37,6 +37,7 @@ pub(super) fn open(api: &Api<'_>, config: &Config) -> Result<Open, HostError> {
                 draft: row["draft"].as_bool().unwrap_or(false),
                 branch: text(&row["head"], "ref").to_string(),
                 author: text(&row["user"], "login").to_string(),
+                created: timestamp(text(row, "created_at")).ok(),
             })
         })
         .collect();
@@ -76,16 +77,26 @@ fn why_text(why: Why) -> String {
     why.as_str().to_string()
 }
 
-pub(super) fn changes(api: &Api<'_>, number: u64) -> Result<Changes, HostError> {
-    let info = api.get(&format!("/pulls/{number}"))?;
-    let commits = info.get("commits").and_then(Value::as_u64).ok_or_else(|| {
-        HostError::Unavailable("GitHub's pull request has no commit count".into())
-    })?;
+pub(super) fn changes(
+    api: &Api<'_>,
+    number: u64,
+    head: Option<&str>,
+) -> Result<Changes, HostError> {
     let (rows, more) = {
         let rows = api.pages(&format!("/pulls/{number}/files"), None, FILE_PAGES)?;
         let more = rows.len() >= FILE_PAGES as usize * PER_PAGE;
         (rows, more)
     };
+    let info = api.get(&format!("/pulls/{number}"))?;
+    let now = info.pointer("/head/sha").and_then(Value::as_str);
+    if head.is_some_and(|judged| now != Some(judged)) {
+        return Err(HostError::Unavailable(
+            notchling_locale::delivery::head_moved().to_string(),
+        ));
+    }
+    let commits = info.get("commits").and_then(Value::as_u64).ok_or_else(|| {
+        HostError::Unavailable("GitHub's pull request has no commit count".into())
+    })?;
     let files = rows
         .iter()
         .filter_map(|row| {

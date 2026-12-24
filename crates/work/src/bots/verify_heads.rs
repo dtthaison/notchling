@@ -76,6 +76,77 @@ pub fn repro_check(check: &str, head_sha: &str, rows: &[VerdictRow], run: &str) 
     }
 }
 
+pub fn no_test_check(check: &str, head_sha: &str, rows: &[VerdictRow], run: &str) -> CheckRun {
+    let title = word("repro-no-test").to_string();
+    CheckRun {
+        conclusion: Conclusion::Failure,
+        summary: format!("{title}\n{}", word("repro-run").replace("{ $run }", run)),
+        title,
+        ..repro_check(check, head_sha, rows, run)
+    }
+}
+
+pub fn cut_check(check: &str, head_sha: &str, rows: &[VerdictRow], run: &str) -> CheckRun {
+    let title = word("repro-cut").to_string();
+    CheckRun {
+        conclusion: Conclusion::Failure,
+        summary: format!("{title}\n{}", word("repro-run").replace("{ $run }", run)),
+        title,
+        ..repro_check(check, head_sha, rows, run)
+    }
+}
+
+pub fn no_verdict_check(
+    check: &str,
+    head_sha: &str,
+    repo: &str,
+    numbers: &[u64],
+    run: &str,
+) -> CheckRun {
+    let title = word("repro-no-verdict").to_string();
+    let mut lines: Vec<String> = numbers
+        .iter()
+        .map(|number| {
+            word("repro-item")
+                .replace("{ $number }", &number.to_string())
+                .replace("{ $outcome }", word("repro-unjudged"))
+        })
+        .collect();
+    lines.push(word("repro-run").replace("{ $run }", run));
+    CheckRun {
+        name: check.to_string(),
+        head_sha: head_sha.to_string(),
+        conclusion: Conclusion::Failure,
+        summary: lines.join("\n"),
+        title,
+        details_url: numbers
+            .first()
+            .map(|number| issue_link(repo, *number))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn missing_check(check: &str, head_sha: &str, numbers: &[u64], run: &str) -> CheckRun {
+    let title = word("repro-missing").to_string();
+    let mut lines: Vec<String> = numbers
+        .iter()
+        .map(|number| {
+            word("repro-item")
+                .replace("{ $number }", &number.to_string())
+                .replace("{ $outcome }", word("repro-unfound"))
+        })
+        .collect();
+    lines.push(word("repro-run").replace("{ $run }", run));
+    CheckRun {
+        name: check.to_string(),
+        head_sha: head_sha.to_string(),
+        conclusion: Conclusion::Failure,
+        summary: lines.join("\n"),
+        title,
+        details_url: String::new(),
+    }
+}
+
 pub fn too_many_check(check: &str, head_sha: &str, run: &str) -> CheckRun {
     let title = word("repro-too-many").to_string();
     CheckRun {

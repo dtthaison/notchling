@@ -26,6 +26,7 @@ pub struct GatePull {
     pub draft: bool,
     pub branch: String,
     pub author: String,
+    pub created: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,7 +72,7 @@ pub trait Gates: Send + Sync {
         pulls: &[GatePull],
     ) -> Result<Standings, HostError>;
 
-    fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError>;
+    fn changes(&self, repo: &Repo, number: u64, head: &str) -> Result<Changes, HostError>;
 
     fn facts(
         &self,
@@ -80,9 +81,9 @@ pub trait Gates: Send + Sync {
         _main: &str,
         changes: &Changes,
         _reserved: Reserved,
-    ) -> Facts {
+    ) -> Result<Facts, HostError> {
         let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
-        evidence::wired(&paths)
+        Ok(evidence::wired(&paths))
     }
 
     fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError>;
@@ -228,8 +229,21 @@ fn sentence(text: &str) -> String {
     }
 }
 
-pub fn missing(config: &Config, policy: &Policy, tier: Tier, facts: &Facts) -> Vec<String> {
-    let verdict = evidence::judge(config, &policy.conditions, tier, facts);
+pub fn missing(
+    config: &Config,
+    policy: &Policy,
+    tier: Tier,
+    always: bool,
+    facts: &Facts,
+) -> Vec<String> {
+    let verdict = evidence::judge(
+        config,
+        &policy.conditions,
+        tier,
+        policy.level,
+        always,
+        facts,
+    );
     let mut why: Vec<String> = Vec::new();
     if policy.level == Level::Ask {
         why.push(sentence(words::gate_level_ask()));
@@ -237,7 +251,7 @@ pub fn missing(config: &Config, policy: &Policy, tier: Tier, facts: &Facts) -> V
     for blocker in &verdict.blockers {
         match blocker {
             Blocker::Evidence => why.extend(verdict.missing.iter().map(|i| sentence(i.title()))),
-            other => why.push(sentence(other.title())),
+            other => why.push(sentence(other.title_at(policy.level))),
         }
     }
     why
@@ -276,25 +290,76 @@ fn lines_of(changes: &Changes) -> u64 {
         .fold(0u64, |sum, f| sum.saturating_add(f.lines))
 }
 
-fn assess(ctx: &Ctx, pull: &GatePull) -> Result<(Changes, Tier, Vec<String>), HostError> {
-    let changes = ctx.gates.changes(ctx.repo, pull.number)?;
-    let facts = ctx
+pub struct Under<'a> {
+    pub gates: &'a dyn Gates,
+    pub repo: &'a Repo,
+    pub config: &'a Config,
+    pub rules: &'a Rules,
+    pub main: &'a str,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assessed {
+    pub changes: Changes,
+    pub facts: Facts,
+    pub tier: Tier,
+    pub always: bool,
+    pub missing: Vec<String>,
+}
+
+fn has_a_test(rules: &Rules, changes: &Changes) -> bool {
+    changes
+        .files
+        .iter()
+        .any(|f| rules.is_test(&f.path) && !f.removed && f.lines > 0)
+}
+
+pub fn assess(
+    under: &Under,
+    policy: &Policy,
+    pull: &GatePull,
+    reserved: Reserved,
+) -> Result<Assessed, HostError> {
+    let changes = under.gates.changes(under.repo, pull.number, &pull.head)?;
+    let mut facts = under
         .gates
-        .facts(ctx.repo, pull, ctx.main, &changes, ctx.reserved.get());
+        .facts(under.repo, pull, under.main, &changes, reserved)?;
+    if facts.fixes_a_bug && !has_a_test(under.rules, &changes) {
+        facts.repro_checked = false;
+    }
     let tier = if !facts.trusted_author {
         Tier::T2
     } else {
-        judged(ctx.rules, &changes)
+        judged(under.rules, &changes)
     };
-    let mut why = missing(ctx.config, ctx.policy, tier, &facts);
+    let always = !facts.trusted_author || changes.cut || under.rules.always_waits(&changes.files);
+    let mut why = missing(under.config, policy, tier, always, &facts);
     if changes.cut {
         why.push(words::gate_file_list_cut().to_string());
     }
-    if why.is_empty() {
+    Ok(Assessed {
+        changes,
+        facts,
+        tier,
+        always,
+        missing: why,
+    })
+}
+
+fn assess_in_turn(ctx: &Ctx, pull: &GatePull) -> Result<Assessed, HostError> {
+    let under = Under {
+        gates: ctx.gates,
+        repo: ctx.repo,
+        config: ctx.config,
+        rules: ctx.rules,
+        main: ctx.main,
+    };
+    let found = assess(&under, ctx.policy, pull, ctx.reserved.get())?;
+    if found.missing.is_empty() {
         ctx.reserved
-            .set(ctx.reserved.get().with(lines_of(&changes)));
+            .set(ctx.reserved.get().with(lines_of(&found.changes)));
     }
-    Ok((changes, tier, why))
+    Ok(found)
 }
 
 fn post_one(ctx: &Ctx, memo: &mut Memo, pull: &GatePull) -> Result<(Tier, bool, bool), HostError> {
@@ -306,7 +371,12 @@ fn post_one(ctx: &Ctx, memo: &mut Memo, pull: &GatePull) -> Result<(Tier, bool, 
         at,
         ..
     } = *ctx;
-    let (changes, tier, why) = assess(ctx, pull)?;
+    let Assessed {
+        changes,
+        tier,
+        missing: why,
+        ..
+    } = assess_in_turn(ctx, pull)?;
     let merge = why.is_empty();
     let summary = if merge {
         summary(tier, &changes, main)
@@ -374,7 +444,7 @@ pub fn sweep(
         } else if let Some((tier, merge)) = memo.has(pull.number, &pull.head, &open.main, at) {
             if merge {
                 let lines = gates
-                    .changes(repo, pull.number)
+                    .changes(repo, pull.number, &pull.head)
                     .map_or(u64::MAX, |c| lines_of(&c));
                 reserved = reserved.with(lines);
             }
@@ -417,8 +487,8 @@ pub fn sweep(
             continue;
         }
         let post = match found {
-            Some(Ok(Seen::Posted(tier))) => match assess(&ctx, pull) {
-                Ok((_, _, why)) if why.is_empty() => {
+            Some(Ok(Seen::Posted(tier))) => match assess_in_turn(&ctx, pull) {
+                Ok(found) if found.missing.is_empty() => {
                     memo.remember(pull.number, Kept::new(pull, &open.main, tier, true, at));
                     let seen = row(pull, Some(tier), true, "posted");
                     pass.rows.push(merging(seen, true));

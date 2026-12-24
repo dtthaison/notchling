@@ -1,11 +1,11 @@
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review_ports::{
-    NoSetupNotices, ReviewError, ReviewRequest, Reviewer, Setup, SetupNotices,
+    NoSetupNotices, ReviewError, ReviewRequest, Reviewed, Reviewer, Setup, SetupNotices,
 };
 use crate::bots_review_post::{AfterReview, Done, PENDING};
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::review::{
-    changed_lines, failed_report, report, too_large_report, Findings, ReportInput, Severity,
+    changed_lines, failed_report, report, too_large_report, ReportInput, Severity,
     MAX_CHANGED_LINES, REPORT_KIND, REPORT_MIME,
 };
 use notchling_work::bots::review_post::{labeled_by, rules_text, PostRecord};
@@ -27,7 +27,6 @@ pub const REVIEW_DAILY_CAP: u32 = 40;
 pub const PULL_DAILY_CAP: u32 = 6;
 pub const QUOTA_KIND: &str = "review.model";
 pub const PULL_QUOTA_KIND: &str = "review.pull";
-pub const TOOL: &str = "agy";
 const MAX_TRACKED: usize = 2000;
 const DAY_MS: i64 = 86_400_000;
 const VERDICT_FAILED: &str = "failed";
@@ -406,7 +405,7 @@ impl Pass<'_> {
                     &done.findings,
                 );
                 self.mark_pending(&repo, pull);
-                let step = self.save(pull, &repo, &bytes, Some(&done.findings), Outcome::Reviewed);
+                let step = self.save(pull, &repo, &bytes, Some(&done), Outcome::Reviewed);
                 let (rules_missing, rules_unreadable) = read.notes(&settings.rules_file);
                 if let (Step::Saved { .. }, Some(after)) = (&step, self.recipe.after.get()) {
                     after.reviewed(&Done {
@@ -463,7 +462,7 @@ impl Pass<'_> {
         pull: &Pull,
         repo: &str,
         bytes: &[u8],
-        found: Option<&Findings>,
+        done: Option<&Reviewed>,
         outcome: Outcome,
     ) -> Step {
         let instance = self.instance();
@@ -481,6 +480,7 @@ impl Pass<'_> {
         let Ok(sha) = self.recipe.outputs.put(&self.ctx.store, &new, bytes) else {
             return Step::Skipped;
         };
+        let found = done.map(|done| &done.findings);
         let count = |severity| found.map_or(0, |f| f.count(severity));
         let (verdict, not_reviewed) = match outcome {
             Outcome::Reviewed => (found.map_or("", |f| f.verdict.as_str()), false),
@@ -501,6 +501,7 @@ impl Pass<'_> {
             low: count(Severity::Low),
             too_large: not_reviewed,
             created_ms: now,
+            model: done.map(|done| done.model.clone()),
         };
         match self.ctx.store.add_review(&row) {
             Ok(_) => {
@@ -525,7 +526,13 @@ impl Recipe for ReviewHeads {
     }
 
     fn tool(&self) -> String {
-        self.reviewer.tool().unwrap_or_else(|| TOOL.to_string())
+        self.reviewer
+            .tool()
+            .unwrap_or_else(|| crate::bots_digest::TOOL.to_string())
+    }
+
+    fn delegated(&self) -> bool {
+        true
     }
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
@@ -569,17 +576,18 @@ impl Recipe for ReviewHeads {
         };
         let mut state = PollState::from_json(&saved.state);
         state.forget_closed(&repo, &pulls);
+        let mut own = authors::OwnAuthors::new(self.github.as_ref(), &repo, &mapped.trusted);
         let eligible: Vec<Pull> = pulls
             .iter()
-            .filter(|p| wanted(p, &repo, &mapped.trusted))
+            .filter(|p| wanted(p, &repo, &own.trusted_for(p)))
             .cloned()
             .collect();
         let fresh: Vec<Pull> = state
             .new_heads(&repo, &eligible)
             .into_iter()
-            .filter(|p| self.label_ok(&project, p, &repo, &mapped.trusted))
+            .filter(|p| self.label_ok(&project, p, &repo, &own.trusted_for(p)))
             .collect();
-        let mut complete = fresh.len() <= MAX_PER_RUN;
+        let mut complete = fresh.len() <= MAX_PER_RUN && !own.unread();
         let mut found = 0u32;
         let mut saved_any = false;
         let mut skipped = false;
@@ -675,9 +683,9 @@ impl ReviewHeads {
             self.settle_closed(ctx, &repo, &pull);
             return OneReview::NotWanted;
         }
-        if !wanted(&pull, &repo, &mapped.trusted)
-            || !self.label_ok(project, &pull, &repo, &mapped.trusted)
-        {
+        let trusted = authors::OwnAuthors::new(self.github.as_ref(), &repo, &mapped.trusted)
+            .trusted_for(&pull);
+        if !wanted(&pull, &repo, &trusted) || !self.label_ok(project, &pull, &repo, &trusted) {
             return OneReview::NotWanted;
         }
         let pass = Pass {
@@ -701,6 +709,9 @@ impl ReviewHeads {
         }
     }
 }
+
+#[path = "review_authors.rs"]
+mod authors;
 
 #[path = "review_retry.rs"]
 mod retry;

@@ -118,7 +118,6 @@ pub(crate) struct Script {
     pub(crate) before_land: Option<Change>,
     pub(crate) ends: BTreeMap<u64, End>,
     pub(crate) lines: BTreeMap<u64, u64>,
-    pub(crate) repro: Option<(String, u64)>,
     pub(crate) persons: Option<std::collections::BTreeSet<u64>>,
     pub(crate) red: BTreeSet<String>,
     pub(crate) red_guard: BTreeSet<String>,
@@ -322,14 +321,6 @@ impl Host for FakeHost {
     fn pull_end(&self, _: &Repo, number: u64) -> Result<End, HostError> {
         self.up("pull_end")?;
         Ok(self.with(|s| s.ends.get(&number).copied().unwrap_or(End::Open)))
-    }
-
-    fn check_by_app(&self, _: &Repo, _: &str, name: &str, app: u64) -> Option<bool> {
-        self.with(|s| {
-            s.repro
-                .as_ref()
-                .map(|(n, a)| n.as_str() == name && *a == app)
-        })
     }
 
     fn approved_by_person(&self, _: &Repo, _: &Config, member: &Member) -> Option<bool> {
@@ -593,6 +584,25 @@ pub(crate) fn rig(tag: &str, ready: Vec<ReadyPull>, batch: u32) -> Rig {
         tmp,
         clock,
         train,
+    }
+}
+
+pub(crate) fn seed_shadow(rig: &Rig, numbers: &[u64]) {
+    for number in numbers {
+        let judgement = notchling_work::delivery::shadow::would_merge(
+            notchling_work::delivery::tier::Tier::T1,
+            false,
+            &notchling_work::delivery::evidence::Facts::default(),
+        );
+        notchling_work::delivery::shadow::observe(
+            rig.tmp.path(),
+            "octo/hello",
+            *number,
+            &format!("h{number}"),
+            &judgement,
+            NOW,
+        )
+        .expect("record");
     }
 }
 

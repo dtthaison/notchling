@@ -97,6 +97,22 @@ pub trait DelegateTarget: Sync {
 
     fn launch(&self, job: &Job, deps: &Deps) -> Option<TurnSpec>;
 
+    fn keeps_tools_off(&self) -> bool {
+        false
+    }
+
+    fn stops_at_a_tool_call(&self) -> bool {
+        false
+    }
+
+    fn claims_account(&self) -> bool {
+        false
+    }
+
+    fn model_prefix(&self) -> Option<&'static str> {
+        None
+    }
+
     fn parse(&self, output: &str, job: &Job, deps: &Deps) -> Reply;
 
     fn models(&self, catalog: &Catalog, live: &[LiveModel]) -> Vec<ModelInfo> {
@@ -124,6 +140,32 @@ pub fn of(tool: Tool) -> &'static dyn ToolTarget {
 
 pub fn is_agent(name: &str) -> bool {
     name.eq_ignore_ascii_case(AgentCli::NAME)
+}
+
+pub fn keeps_tools_off(name: &str) -> bool {
+    match Tool::from_name(name) {
+        Some(tool) => of(tool).keeps_tools_off(),
+        None => {
+            let endpoint = String::new();
+            is_agent(name) && AgentCli { endpoint }.keeps_tools_off()
+        }
+    }
+}
+
+pub fn may_answer_outside_text(name: &str) -> bool {
+    keeps_tools_off(name)
+        || Tool::from_name(name).is_some_and(|tool| of(tool).stops_at_a_tool_call())
+}
+
+pub fn claims_account(name: &str) -> bool {
+    Tool::from_name(name).is_some_and(|tool| of(tool).claims_account())
+}
+
+pub fn bare_model(model: &str) -> &str {
+    TOOLS
+        .iter()
+        .find_map(|target| model.strip_prefix(target.model_prefix()?))
+        .unwrap_or(model)
 }
 
 #[cfg(test)]

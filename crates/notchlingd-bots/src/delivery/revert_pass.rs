@@ -29,14 +29,6 @@ impl Pass {
         pulls.retain(|p| self.is(p.number, &p.head));
     }
 
-    pub(super) fn others(&self, pulls: &[ReadyPull]) -> Vec<ReadyPull> {
-        pulls
-            .iter()
-            .filter(|p| p.number != self.number)
-            .cloned()
-            .collect()
-    }
-
     pub(super) fn mark_ready(&self, pulls: &mut [ReadyPull]) {
         for pull in pulls.iter_mut().filter(|p| self.is(p.number, &p.head)) {
             pull.alone = true;

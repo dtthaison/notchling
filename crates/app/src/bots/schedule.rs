@@ -142,6 +142,7 @@ pub(super) fn skip_word(why: &str) -> &str {
         "held" => words::board_schedule_why_held(),
         "overlap" => words::board_schedule_why_overlap(),
         "no_reading" => words::board_schedule_why_no_reading(),
+        "no_account" => words::board_schedule_why_no_account(),
         "unusable" => words::board_schedule_why_unusable(),
         "no_grant" => words::board_schedule_why_no_grant(),
         "sessions" => words::board_schedule_why_sessions(),

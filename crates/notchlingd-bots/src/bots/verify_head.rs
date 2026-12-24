@@ -1,4 +1,4 @@
-use super::{Hold, Refusal, Target, Verifier};
+use super::{is_open_issue, Hold, Target, Verifier};
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{issue_hash, Outcome};
 
@@ -17,18 +17,17 @@ impl Verifier {
             .verdict(&target.repo.full(), number)
             .ok()
             .flatten();
-        let issue = match self.fetch(target, number) {
-            Ok(issue) => issue,
-            Err(Refusal::NotOpen) => {
-                return stored.map_or(HeadVerdict::Gone, |row| HeadVerdict::Row(Box::new(row)))
-            }
-            Err(_) => return HeadVerdict::Failed,
+        let Ok(issue) = self.read(target, number) else {
+            return HeadVerdict::Failed;
         };
         let hash = issue_hash(&issue.title_hash, &issue.body_hash);
         if let Some(row) = stored {
             if row.issue_hash == hash && row.outcome != Outcome::Failed.as_str() {
                 return HeadVerdict::Row(Box::new(row));
             }
+        }
+        if !is_open_issue(&issue) {
+            return HeadVerdict::Gone;
         }
         if !self.claim(target, number) {
             return HeadVerdict::Busy;

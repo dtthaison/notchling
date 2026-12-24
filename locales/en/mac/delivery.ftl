@@ -116,7 +116,7 @@ delivery-ci-none = no CI checks named in .notchling/checks.json
 delivery-ci-error = .notchling/checks.json is broken: { $error }
 # In notchling checks ci, when only its ci part has a mistake. $problem is what is wrong.
 delivery-ci-broken = the ci part is broken, so Delivery ignores it: { $problem }
-# In notchling delivery status, the Autonomy level the project's file allows. $level is Ask or Tiered; $phase is a number from 0 to 3.
+# In notchling delivery status, the Autonomy level the project's file allows. $level is Ask, Tiered or Full; $phase is a number from 0 to 4.
 delivery-autonomy-repo = Autonomy from .notchling/delivery.json: { $level } (phase { $phase })
 # In notchling delivery status, why the project's file still gives Ask. $why is one or more sentences.
 delivery-autonomy-why = Still Ask because: { $why }
@@ -193,3 +193,43 @@ delivery-budget-not-spent = The budget is not spent.
 delivery-still-switch-on = the switch is on already
 # Why a card to turn on a switch no longer fits: the switch is not one Notchling has.
 delivery-still-switch-unknown = that switch does not exist
+# In notchling delivery shadow, why a pull request's review doesn't count: no review of its newest commit that says which model made it.
+delivery-review-gap-none = no review of this head that names its model
+# Same place: the review found something that isn't fixed.
+delivery-review-gap-findings = the review has open findings
+# Same place: Notchling doesn't know which model wrote the code.
+delivery-review-gap-author = the author's model isn't known
+# Same place: one model both wrote and reviewed the code.
+delivery-review-gap-same = the reviewer's model is the author's
+# In notchling delivery shadow, one line per open pull request. $project is owner/repo; $pr is its number; $reviewer and $author are model names.
+delivery-review-line = { $project } #{ $pr }: reviewed by { $reviewer }, written by { $author }
+# The same line when the review doesn't count. $why is one of the delivery-review-gap reasons.
+delivery-review-line-missing = { $project } #{ $pr }: reviewed by { $reviewer }, written by { $author }. Not counted: { $why }
+# In those lines, in place of the reviewer's model when there is no review.
+delivery-review-nobody = nobody
+# In those lines, in place of the author's model when Notchling doesn't know it.
+delivery-review-unknown = unknown
+
+# Why a pull request was not judged, shown after its number: a new commit arrived while its files were read. It is tried again.
+delivery-head-moved = the head moved while the files were read
+
+# In notchling delivery shadow, why the last look at a project was not complete: the GitHub App lacks permissions.
+delivery-shadow-needs-checks = the App needs the Checks and Commit statuses permissions (read)
+# Same place. $why is why.
+delivery-shadow-checks-unreadable = the check runs can't be read: { $why }
+# Same place. $why is the error.
+delivery-shadow-branch-unreadable = the default branch can't be read: { $why }
+# Same place. $file is a file name; $why is the error.
+delivery-shadow-file-unreadable = { $file } can't be read: { $why }
+# Same place. $file is a file name.
+delivery-shadow-file-broken = { $file } is broken
+# Same place. $file is a file name; deliveryAppId and deliveryAppKey are keys in it and stay as they are.
+delivery-shadow-no-app = there is no GitHub App: set up your organization's App, or put deliveryAppId and deliveryAppKey in { $file }
+# Same place. $seconds is a number.
+delivery-shadow-too-long = the pass took more than { $seconds } seconds
+# Same place. $most is a number.
+delivery-shadow-too-many = more than { $most } pull requests are open: only the first { $most } were judged
+# The end of a list of errors that was cut. $more is how many are not shown.
+delivery-shadow-more = { $more } more
+# In notchling delivery shadow, shown while nothing is recorded yet. Secret Vault is a name.
+delivery-shadow-hint = Nothing is recorded yet. While the daemon runs with the bots and the Secret Vault on, it reads each project that has a delivery file and a GitHub App once every ten minutes and records its open pull requests that are not drafts.

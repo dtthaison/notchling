@@ -56,6 +56,7 @@ pub use notchling_engine::bots::trigger;
 pub mod verdict_state;
 pub mod verify;
 pub mod verify_heads;
+pub mod verify_pass;
 pub mod verify_post;
 pub mod verify_settings;
 pub mod verify_trust;

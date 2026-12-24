@@ -1,5 +1,5 @@
-use crate::delivery_facts::{gate_facts, repro_of, Runs, Stores};
-use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
+use crate::delivery_facts::{gate_facts, Runs, Stores};
+use crate::vault_ops::{reason_of, was_denied, ReleaseFor, VaultOps, WOULD_ASK};
 use notchling_local_api::ApiError;
 use notchling_work::delivery::config::{self, State};
 use notchling_work::delivery::evidence::{self, Facts};
@@ -32,15 +32,29 @@ pub trait Keys: Send + Sync {
 
 pub struct VaultKeys {
     vault: Arc<VaultOps>,
+    quiet: bool,
 }
 
 impl VaultKeys {
     pub fn new(vault: Arc<VaultOps>) -> VaultKeys {
-        VaultKeys { vault }
+        VaultKeys {
+            vault,
+            quiet: false,
+        }
+    }
+
+    pub fn quiet(vault: Arc<VaultOps>) -> VaultKeys {
+        VaultKeys { vault, quiet: true }
     }
 }
 
+pub const WOULD_ASK_TOLD: &str =
+    "the delivery App's key would ask the user first, so nothing is read";
+
 fn denied(error: &ApiError) -> HostError {
+    if reason_of(error) == Some(WOULD_ASK) {
+        return HostError::Refused(WOULD_ASK_TOLD.into());
+    }
     if was_denied(error) {
         return HostError::Refused("the user did not release the delivery App's key".into());
     }
@@ -72,7 +86,7 @@ impl Keys for VaultKeys {
             command: "train step".to_string(),
             folder: repo.full(),
             live: false,
-            quiet: false,
+            quiet: self.quiet,
         };
         self.vault
             .release_key(&who, entry, &|| Ok(()))
@@ -80,10 +94,10 @@ impl Keys for VaultKeys {
     }
 }
 
-struct VaultJwt {
-    keys: Arc<dyn Keys>,
-    app: String,
-    entry: String,
+pub(crate) struct VaultJwt {
+    pub(crate) keys: Arc<dyn Keys>,
+    pub(crate) app: String,
+    pub(crate) entry: String,
 }
 
 impl Jwt for VaultJwt {
@@ -141,11 +155,11 @@ impl ConfiguredHost {
         self
     }
 
-    fn config_of(&self, repo: &Repo) -> Option<config::Config> {
-        let branch = self.source.default_branch(repo).ok()?;
-        let text = self.source.config_text(repo, &branch).ok()?;
+    fn config_of(&self, repo: &Repo) -> Result<Option<config::Config>, HostError> {
+        let branch = self.source.default_branch(repo)?;
+        let text = self.source.config_text(repo, &branch)?;
         let loaded = config::load(text.as_deref());
-        (loaded.state == State::Valid).then_some(loaded.config)
+        Ok((loaded.state == State::Valid).then_some(loaded.config))
     }
 
     pub fn looking_again_every(mut self, again: Duration) -> ConfiguredHost {
@@ -228,10 +242,6 @@ impl Host for ConfiguredHost {
 
     fn pull_end(&self, repo: &Repo, number: u64) -> Result<End, HostError> {
         self.pick(repo)?.pull_end(repo, number)
-    }
-
-    fn check_by_app(&self, repo: &Repo, sha: &str, name: &str, app: u64) -> Option<bool> {
-        Host::check_by_app(self.pick(repo).ok()?.as_ref(), repo, sha, name, app)
     }
 
     fn approved_by_person(
@@ -356,8 +366,8 @@ impl Gates for ConfiguredHost {
         self.pick(repo)?.standing(repo, config, main, pulls)
     }
 
-    fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError> {
-        self.pick(repo)?.changes(repo, number)
+    fn changes(&self, repo: &Repo, number: u64, head: &str) -> Result<Changes, HostError> {
+        self.pick(repo)?.changes(repo, number, head)
     }
 
     fn facts(
@@ -367,20 +377,15 @@ impl Gates for ConfiguredHost {
         main: &str,
         changes: &Changes,
         reserved: Reserved,
-    ) -> Facts {
+    ) -> Result<Facts, HostError> {
         let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
-        let (Some(stores), Some(config)) = (&self.stores, self.config_of(repo)) else {
-            return evidence::wired(&paths);
+        let Some(stores) = &self.stores else {
+            return Ok(evidence::wired(&paths));
         };
-        let host = self.pick(repo);
-        let runs = host
-            .as_ref()
-            .ok()
-            .and_then(|host| host.checks(repo, &pull.head).ok())
-            .unwrap_or_default();
-        let repro = host
-            .as_ref()
-            .is_ok_and(|host| repro_of(host.as_ref(), repo, &config, &pull.head));
+        let Some(config) = self.config_of(repo)? else {
+            return Ok(evidence::wired(&paths));
+        };
+        let runs = self.pick(repo)?.checks(repo, &pull.head)?;
         gate_facts(
             stores.as_ref(),
             &config,
@@ -390,7 +395,6 @@ impl Gates for ConfiguredHost {
             changes,
             &Runs {
                 checks: &runs,
-                repro,
                 reserved,
             },
         )

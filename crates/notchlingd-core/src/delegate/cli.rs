@@ -419,7 +419,7 @@ pub fn run(args: &[String]) -> i32 {
         let mut failed = notchling_engine::delegate::outcome::Outcome::new(
             notchling_engine::delegate::options::Tool::Claude,
         );
-        failed.error = Some("The job did not run.".to_string());
+        failed.error = Some(claude_delegate::DID_NOT_RUN.to_string());
         claude_delegate::report_done(&layout.socket, &layout.data_dir, &target, &failed);
     }
     if let Some(recorded) = recorded {

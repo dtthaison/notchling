@@ -28,7 +28,8 @@ pub fn recipes(
         std::env::var_os("CODEX_HOME").as_deref(),
     );
     let work_dir = std::env::temp_dir().join("notchling-bots-review");
-    let reviewer = Arc::new(RealReviewer::new(folders, work_dir));
+    let claude = crate::delegate_claude_seat::call_of(wired.limits.clone());
+    let reviewer = Arc::new(RealReviewer::new(folders, work_dir, claude));
     let heads = ReviewHeads::new(
         reads.clone(),
         reviewer.clone(),

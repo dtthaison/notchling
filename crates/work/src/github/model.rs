@@ -9,6 +9,7 @@ pub struct Pull {
     pub number: u64,
     pub head_sha: String,
     pub head_ref: String,
+    pub head_repo: Option<String>,
     pub base_ref: String,
     pub author: String,
     pub association: String,

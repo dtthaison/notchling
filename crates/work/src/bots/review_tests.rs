@@ -243,6 +243,7 @@ fn row(pull: u64, head: &str, total: u32) -> ReviewRow {
         low: 0,
         too_large: false,
         created_ms: 1,
+        model: None,
     }
 }
 
@@ -485,6 +486,7 @@ fn review_a_pipeline_review_hides_its_head_from_the_poller_not_from_lists() {
         low: 0,
         too_large: false,
         created_ms: 5,
+        model: None,
     };
     assert!(!store.has_head_review("p1", "h1").unwrap());
     assert!(store.add_pipeline_review(&row).unwrap());

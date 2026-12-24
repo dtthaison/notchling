@@ -47,6 +47,7 @@ pub struct ReviewNote {
     pub exhausted: bool,
     pub escalated_to: Option<String>,
     pub needs_person: bool,
+    pub approved: bool,
     pub log: Vec<RoundNote>,
 }
 
@@ -96,6 +97,9 @@ impl ReviewNote {
         if let Some(by) = &self.by {
             v["by"] = json!(by);
         }
+        if self.approved {
+            v["approved"] = json!(true);
+        }
         if let Some(model) = &self.escalated_to {
             v["escalatedTo"] = json!(model);
         }
@@ -130,6 +134,10 @@ impl ReviewNote {
             needs_person: object
                 .get("needsPerson")
                 .and_then(|n| n.as_bool())
+                .unwrap_or(false),
+            approved: object
+                .get("approved")
+                .and_then(|a| a.as_bool())
                 .unwrap_or(false),
             log: object
                 .get("log")

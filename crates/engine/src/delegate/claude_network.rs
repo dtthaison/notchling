@@ -32,6 +32,9 @@ pub(super) fn lost(outcome: &Outcome) -> bool {
 }
 
 pub(super) fn run(options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {
+    if deps.tools_off {
+        return claude_run::run(options, deps);
+    }
     let ran = Arc::new(AtomicBool::new(false));
     let mut quiet = deps.clone();
     quiet.claude_done = deps.claude_done.as_ref().map(|_| {

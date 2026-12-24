@@ -11,6 +11,7 @@ pub mod agy_trust;
 pub mod build_target;
 pub mod builder_checks;
 pub mod claude_account;
+pub mod claude_bare;
 pub mod claude_jobs;
 pub mod claude_log;
 mod claude_network;

@@ -62,8 +62,15 @@ impl Reading {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoAccount;
+
 pub trait LimitsGate: Send + Sync {
     fn reading(&self, tool: &str) -> Option<Reading>;
+
+    fn job_reading(&self, tool: &str) -> Result<Option<Reading>, NoAccount> {
+        Ok(self.reading(tool))
+    }
 }
 
 pub trait Cards: Send + Sync {

@@ -1,6 +1,6 @@
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::delivery_train::merge_ops::DeliveryMergeOps;
-use crate::delivery_train::rig_tests::{pull, rig};
+use crate::delivery_train::rig_tests::{pull, rig, seed_shadow};
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, OpSpec};
 use serde_json::{json, Value};
@@ -24,7 +24,7 @@ fn the_tiers_let_an_agent_read_and_turn_off_but_not_on() {
 #[test]
 fn the_status_is_off_and_names_what_is_missing() {
     let rig = rig("merge-op-status", vec![pull(1)], 3);
-    rig.train.shadow(&rig.repo()).expect("record");
+    seed_shadow(&rig, &[1]);
     let group = DeliveryMergeOps::new(rig.train.clone());
     let reply = group
         .call(
@@ -49,7 +49,6 @@ fn the_status_is_off_and_names_what_is_missing() {
             "testChangesT2",
             "verifiedIssue",
             "shadowCompared",
-            "betaFirst",
             "caps"
         ]
     );

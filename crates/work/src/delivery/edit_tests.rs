@@ -118,8 +118,8 @@ fn one_change_with_old_and_new() {
 }
 
 #[test]
-fn phase_is_set_as_a_number_from_zero_to_three() {
-    for phase in 0..=3u8 {
+fn phase_is_set_as_a_number_from_zero_to_four() {
+    for phase in 0..=4u8 {
         let edit = set(Some(COMMITTED), "phase", &phase.to_string()).unwrap();
         assert_eq!(parse(&edit.content).unwrap().phase, phase);
     }
@@ -133,7 +133,7 @@ fn phase_is_set_as_a_number_from_zero_to_three() {
         }]
     );
     assert!(edit.content.contains("\"phase\": 1,"));
-    for bad in ["4", "-1", "1.5", "one", "300", "null"] {
+    for bad in ["5", "-1", "1.5", "one", "300", "null"] {
         assert!(set(Some(COMMITTED), "phase", bad).is_err(), "{bad}");
     }
 }

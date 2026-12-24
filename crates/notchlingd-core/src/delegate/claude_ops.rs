@@ -251,6 +251,14 @@ impl ClaudeDelegate {
         out
     }
 
+    pub fn job_pool(&self, now: f64) -> Vec<PoolAccount> {
+        let settings = self.data_dir.as_ref().map(|d| d.join(SETTINGS_FILE));
+        if switches::is_off(settings.as_deref(), Tool::Claude) {
+            return Vec::new();
+        }
+        self.pool(now)
+    }
+
     pub fn pool(&self, now: f64) -> Vec<PoolAccount> {
         let Some(source) = self.source() else {
             return Vec::new();
@@ -551,12 +559,14 @@ impl ClaudeDelegate {
         ) {
             Ok(Choice::On(picked)) => picked,
             Ok(Choice::Refused(refusal)) => {
-                return Ok(refused(
-                    refusal.code(),
-                    &refusal.message(),
-                    &refusal.ask(),
-                    None,
-                ))
+                let mut reply = refused(refusal.code(), &refusal.message(), &refusal.ask(), None);
+                if let Refusal::AllOut {
+                    earliest: Some(at), ..
+                } = refusal
+                {
+                    reply["refused"]["resetsAt"] = json!(at);
+                }
+                return Ok(reply);
             }
             Err(message) => return Err(ApiError::internal(message)),
         };

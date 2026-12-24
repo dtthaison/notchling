@@ -337,10 +337,10 @@ inbox-bots-grant-soon-title = The permission of a maintainer bot ends in two day
 inbox-bots-grant-today-title = The permission of a maintainer bot ends today
 # The line under those titles: what happens and what to do. $bot is the bot and $project is the project.
 inbox-bots-grant-detail = { $bot } in { $project } stops working when it ends. Install the bot again to renew it.
-# Title of an Inbox notice: no Antigravity model is chosen for the review role, so the Reviewer cannot run.
-inbox-bots-no-pick-title = Maintainer bots have no Antigravity model to review with
+# Title of an Inbox notice: no model that can run without tools is available, so the Reviewer cannot run.
+inbox-bots-no-pick-title = Maintainer bots have no model to review with
 # The line under that title: what to do.
-inbox-bots-no-pick-detail = Choose an Antigravity model for the review role in Models & Costs.
+inbox-bots-no-pick-detail = Turn on Claude Code or Antigravity in Settings > Delegation, and check the models in Models & Costs.
 # Title of an Inbox notice: the Planner of the maintainer bots failed twice to plan an issue, so the item is blocked. $project is the project's name.
 inbox-bots-plan-failed-title = The Planner could not plan an issue in { $project }
 # The line under that title: what to do.

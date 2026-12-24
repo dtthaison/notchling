@@ -579,6 +579,61 @@ fn the_no_fit_card_closes_as_not_planned_and_a_same_outcome_recheck_posts_nothin
 }
 
 #[test]
+fn a_yes_counts_only_for_the_issue_text_it_was_given_for() {
+    let p = post_rig("post-new-text", Post::Ask);
+    p.statuses(true);
+    let fits = |number, text: &str| {
+        let mut row = verdict(number, Outcome::Fits, Trust::Collaborator, Confidence::High);
+        row.issue_hash = text.repeat(64);
+        row
+    };
+    let recheck = |row: &VerdictRow| {
+        p.r.clock.fetch_add(1, Ordering::SeqCst);
+        let before = p.r.stored(row.number).unwrap();
+        p.r.ops.store.put_verdict(row).unwrap();
+        p.poster.verdict(&p.r.target(), Some(&before), row);
+        p.r.stored(row.number).unwrap().posting
+    };
+
+    p.run(&fits(60, "c"));
+    let (item, answer) = p.card(60);
+    assert!(answer.answered_by(&item, ActionId::Send, "mac"));
+    assert!(recheck(&fits(60, "c")).allowed);
+    let changed = recheck(&fits(60, "d"));
+    assert!(!changed.allowed);
+    assert_eq!(changed.state, CARD);
+
+    p.run(&fits(61, "c"));
+    let (old, stale) = p.card(61);
+    let pending = recheck(&fits(61, "d"));
+    assert_ne!(pending.card.unwrap().id, old.id);
+    stale.answered_by(&old, ActionId::Send, "mac");
+    let row = p.r.stored(61).unwrap().posting;
+    assert!(!row.allowed);
+    assert_eq!(row.state, CARD);
+}
+
+#[test]
+fn only_a_fits_card_says_that_a_yes_also_agrees_to_the_issue() {
+    let p = post_rig("post-fits-words", Post::Ask);
+    let note = "Send also approves this issue as written: later, a pull request for it may merge without asking you. If the text changes, you're asked again.";
+    for (number, outcome) in [(70, Outcome::Fits), (71, Outcome::NeedsDetails)] {
+        p.run(&verdict(
+            number,
+            outcome,
+            Trust::Collaborator,
+            Confidence::High,
+        ));
+    }
+    let (fits, _) = p.card(70);
+    assert!(fits.detail.starts_with(note), "{}", fits.detail);
+    assert_eq!(fits.title, "Post the comment and approve octo/hello#70?");
+    let (other, _) = p.card(71);
+    assert!(!other.detail.contains(note), "{}", other.detail);
+    assert_eq!(other.title, "Post this comment on octo/hello#71?");
+}
+
+#[test]
 fn an_edit_after_the_card_expired_does_not_revive_it() {
     let p = post_rig("post-expired-edit", Post::Ask);
     p.run(&verdict(

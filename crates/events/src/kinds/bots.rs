@@ -23,6 +23,7 @@ log_choice! {
         Weekly = "weekly",
         Unusable = "unusable",
         NoReading = "no_reading",
+        NoAccount = "no_account",
         Sessions = "sessions",
         SessionsInProject = "sessions_in_project",
         Cards = "cards",

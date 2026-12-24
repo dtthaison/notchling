@@ -17,6 +17,7 @@ fn row(head: &str, total: u32, created_ms: i64) -> ReviewRow {
         low: 0,
         too_large: false,
         created_ms,
+        model: None,
     }
 }
 

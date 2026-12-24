@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-pub const SCHEMA: i64 = 24;
+pub const SCHEMA: i64 = 26;
 
 #[path = "store_columns.rs"]
 mod columns;
@@ -448,6 +448,11 @@ pub fn migrate(db: &Connection) -> Result<(), String> {
              duplicate_of INTEGER, missing TEXT NOT NULL, test TEXT, issue_hash TEXT NOT NULL,
              created_ms INTEGER NOT NULL, PRIMARY KEY (repo, number));
          CREATE INDEX IF NOT EXISTS bot_verdicts_project ON bot_verdicts(project, created_ms);
+         CREATE TABLE IF NOT EXISTS bot_head_passes (
+             repo TEXT NOT NULL, pull INTEGER NOT NULL, head TEXT NOT NULL,
+             passed INTEGER NOT NULL, reason TEXT NOT NULL, links TEXT NOT NULL,
+             bugs TEXT NOT NULL, body TEXT NOT NULL,
+             created_ms INTEGER NOT NULL, PRIMARY KEY (repo, pull, head));
          CREATE TABLE IF NOT EXISTS bot_checks (
              id TEXT PRIMARY KEY, organization TEXT NOT NULL, project TEXT NOT NULL,
              item TEXT NOT NULL, run TEXT, sha TEXT NOT NULL, kind TEXT NOT NULL,

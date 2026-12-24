@@ -1,6 +1,10 @@
 use super::*;
+use crate::delegate::command::{run_with, Context, RecordTo};
+use crate::delegate::record;
 use crate::delegate::test_support::{rig, Rig};
-use crate::tools::acp::fake::FakeSpawner as AcpFake;
+use crate::tools::acp::fake::{FakeHandle, FakeSpawner as AcpFake, Responder};
+use crate::tools::codex::fake::FakeRun;
+use serde_json::{json, Value};
 use std::sync::Arc;
 
 const CODEX: &str = r#"{"models":[{"slug":"gpt-6-astra","priority":1,"visibility":"list","supported_reasoning_levels":[{"effort":"xhigh"}]}]}"#;
@@ -10,7 +14,11 @@ const AGY: &str = "gemini-4-hydrogen-high\tH\ngemini-4-argon-high\tA\n";
 const ROLES: &str = r#"{"codex":{"picks":[{"model":"gpt-6-astra","effort":"xhigh","roles":["code"]}]},"antigravity":{"picks":[{"model":"gemini-4-hydrogen","effort":"high","roles":["code"]}]}}"#;
 
 fn stocked() -> Rig {
-    let mut rig = rig(AcpFake::new());
+    stocked_with(AcpFake::new())
+}
+
+fn stocked_with(agy: AcpFake) -> Rig {
+    let mut rig = rig(agy);
     std::fs::create_dir_all(&rig.deps.codex_home).unwrap();
     std::fs::write(rig.deps.codex_home.join("models_cache.json"), CODEX).unwrap();
     rig.deps.capture = Arc::new(|_, _| Some(AGY.to_string()));
@@ -72,4 +80,61 @@ fn a_job_that_is_neither_a_write_nor_a_review_restarts_on_another_account_only()
     options.write = false;
     options.out = Some(rig.root.join("out").display().to_string());
     assert!(other_tool(&options, &rig.deps, deadline, true).is_none());
+}
+
+#[test]
+fn the_model_of_a_stalled_run_that_moved_to_another_tool_stays_a_writer() {
+    let responder: Responder = Arc::new(|message: &Value, handle: &FakeHandle| {
+        let id = message["id"].clone();
+        let reply =
+            |result: Value| handle.push(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+        match message.get("method").and_then(Value::as_str) {
+            Some("initialize") => reply(json!({})),
+            Some("session/new") => reply(json!({"sessionId": "s9", "configOptions": []})),
+            _ => {}
+        }
+    });
+    let rig = stocked_with(AcpFake::with_responder(responder));
+    rig.codex.push(FakeRun::ok(&[
+        r#"{"type":"thread.started","thread_id":"019e-s1"}"#,
+        r#"{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Built."}}"#,
+        r#"{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}"#,
+    ]));
+    let dir = rig.root.join("data/delegations");
+    let ctx = Context {
+        cwd: &rig.folder,
+        home: Some(&rig.root),
+        depth: None,
+        record: Some(RecordTo {
+            dir: &dir,
+            parent_session: "parent-1",
+            parent_cwd: "/work/app",
+            pid: std::process::id(),
+        }),
+    };
+    let watch = Watch {
+        tick: Duration::from_millis(10),
+        ..Watch::real(None)
+    };
+    let args: Vec<String> = [
+        "agy",
+        "--write",
+        "--no-checks",
+        "--stall",
+        "0.005",
+        "--timeout",
+        "60",
+        "--",
+        "build this",
+    ]
+    .map(String::from)
+    .to_vec();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = run_with(&args, &ctx, rig.deps.clone(), &watch, &mut out, &mut err);
+    let out = String::from_utf8_lossy(&out).into_owned();
+    assert_eq!(code, 0, "{out} {}", String::from_utf8_lossy(&err));
+    assert_eq!(rig.codex.specs().len(), 1, "the job moved: {out}");
+    let records = record::read_all(&dir);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(records[0].earlier.unknown, "{:?}", records[0]);
 }

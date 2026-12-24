@@ -1,0 +1,167 @@
+use super::*;
+use crate::delegate_claude_cli::DID_NOT_RUN;
+use notchling_engine::delegate::claude_run;
+use notchling_engine::delegate::options::Options;
+use notchling_engine::delegate::real::{self, Folders};
+use notchling_engine::tools::codex::fake::{FakeRun, FakeSpawner};
+use serde_json::json;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::Mutex;
+
+type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+
+fn answering(account: Result<Value, ApiError>) -> (ClaudeCall, Calls) {
+    let calls = Calls::default();
+    let seen = calls.clone();
+    let call: ClaudeCall = Arc::new(move |op, args| {
+        seen.lock().unwrap().push((op.to_string(), args.clone()));
+        match op {
+            DELEGATE_CLAUDE_ACCOUNT => account.clone(),
+            _ => Ok(json!({"ok": true})),
+        }
+    });
+    (call, calls)
+}
+
+fn picked() -> Value {
+    json!({"id": "acct-1", "email": "b@example.com", "configDir": "/lanes/b", "job": "job-1"})
+}
+
+fn deps(root: &Path, spawner: Arc<FakeSpawner>) -> Deps {
+    let folders = Folders {
+        home: root.join("home"),
+        codex_home: root.join("codex"),
+        antigravity: root.join("agy"),
+        claude_json: root.join("claude.json"),
+        path: String::new(),
+        network: false,
+        continue_after_network: false,
+        catalog_file: root.join("catalog.json"),
+        quota_dir: None,
+    };
+    let mut deps = real::deps(&folders, Arc::new(AtomicBool::new(false)));
+    deps.claude = spawner;
+    deps.claude_binary = Some(root.join("claude"));
+    deps.tools_off = true;
+    deps
+}
+
+fn options() -> Options {
+    Options {
+        tool: Tool::Claude,
+        prompt: "review this".into(),
+        model: None,
+        effort: None,
+        folder: "/nowhere".into(),
+        out: None,
+        write: false,
+        map: false,
+        session: None,
+        timeout: Duration::from_secs(60),
+        commands: Vec::new(),
+    }
+}
+
+fn ops(calls: &Calls) -> Vec<String> {
+    calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(op, _)| op.clone())
+        .collect()
+}
+
+#[test]
+fn a_run_that_ends_well_reports_started_and_done_once() {
+    let (call, calls) = answering(Ok(picked()));
+    let spawner = Arc::new(FakeSpawner::new());
+    let mut run = FakeRun::ok(&[
+        r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}"#,
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"Fine."}"#,
+    ]);
+    run.pid = Some(4242);
+    spawner.push(run);
+    let root = tempfile::tempdir().unwrap();
+    let mut deps = deps(root.path(), spawner);
+    let seat = claim(&call, &mut deps, Duration::from_secs(900)).expect("an account");
+    let outcome = claude_run::run(&options(), &deps);
+    drop(seat);
+    assert_eq!(outcome.error, None);
+    assert_eq!(outcome.account.as_deref(), Some("b@example.com"));
+    assert_eq!(
+        ops(&calls),
+        [
+            DELEGATE_CLAUDE_ACCOUNT,
+            DELEGATE_CLAUDE_STARTED,
+            DELEGATE_CLAUDE_DONE
+        ]
+    );
+    let seen = calls.lock().unwrap();
+    assert_eq!(seen[0].1, json!({"account": "auto", "timeout_secs": 900}));
+    assert_eq!(seen[1].1, json!({"job": "job-1", "pid": 4242}));
+    assert_eq!(seen[2].1["ok"], true);
+}
+
+#[test]
+fn a_run_that_never_starts_closes_the_claim() {
+    let (call, calls) = answering(Ok(picked()));
+    let spawner = Arc::new(FakeSpawner::new());
+    let root = tempfile::tempdir().unwrap();
+    let mut deps = deps(root.path(), spawner.clone());
+    deps.claude_binary = None;
+    let seat = claim(&call, &mut deps, Duration::from_secs(900)).expect("an account");
+    claude_run::run(&options(), &deps);
+    assert_eq!(ops(&calls), [DELEGATE_CLAUDE_ACCOUNT]);
+    drop(seat);
+    assert_eq!(ops(&calls), [DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE]);
+    let done = calls.lock().unwrap()[1].1.clone();
+    assert_eq!(done["job"], "job-1");
+    assert_eq!(done["ok"], false);
+    assert_eq!(done["error"], DID_NOT_RUN);
+    assert!(spawner.specs().is_empty());
+}
+
+#[test]
+fn a_refused_claim_keeps_its_code_and_fills_nothing() {
+    let refusal = |code: &str, resets: Option<f64>| {
+        let mut reply = json!({"refused": {"code": code, "message": "No room.", "ask": "Wait."}});
+        if let Some(at) = resets {
+            reply["refused"]["resetsAt"] = json!(at);
+        }
+        Ok(reply)
+    };
+    let cases = [
+        (
+            refusal("limit_reached", Some(1_800_000_000.0)),
+            Unseated::Limit {
+                resets_at: Some(1_800_000_000.0),
+                why: "No room.".into(),
+            },
+        ),
+        (
+            refusal("limit_reached", None),
+            Unseated::Limit {
+                resets_at: None,
+                why: "No room.".into(),
+            },
+        ),
+        (
+            refusal("switch_off", None),
+            Unseated::Refused("No room.".into()),
+        ),
+        (
+            Err(ApiError::internal("Accounts are off.")),
+            Unseated::Refused("Accounts are off.".into()),
+        ),
+    ];
+    for (reply, wanted) in cases {
+        let (call, calls) = answering(reply);
+        let root = tempfile::tempdir().unwrap();
+        let mut deps = deps(root.path(), Arc::new(FakeSpawner::new()));
+        let refused = claim(&call, &mut deps, Duration::from_secs(900)).err();
+        assert_eq!(refused, Some(wanted));
+        assert!(deps.claude_target.is_none());
+        assert_eq!(ops(&calls), [DELEGATE_CLAUDE_ACCOUNT]);
+    }
+}

@@ -53,6 +53,7 @@ fn every_account_out_refuses_with_limit_reached() {
     assert_eq!(reply["refused"]["code"], "limit_reached");
     let message = reply["refused"]["message"].as_str().unwrap();
     assert!(message.contains("at its limit"), "{message}");
+    assert!(reply["refused"]["resetsAt"].as_f64().unwrap() > T0);
 }
 
 #[test]

@@ -10,6 +10,7 @@ use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{Consent, DELIVERY_TRAIN};
 use notchling_engine::forge::permission::Permission;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
+use notchling_work::delivery::autonomy::Level;
 use notchling_work::delivery::shadow::{self, Entry};
 use notchling_work::delivery::train::store;
 use notchling_work::github::Repo;
@@ -45,14 +46,15 @@ fn bad(text: &str) -> ApiError {
     ApiError::bad_request(text.to_string())
 }
 
-fn line_of(entry: &Entry) -> Value {
+fn line_of(entry: &Entry, level: Level) -> Value {
+    let judged = entry.at(level).unwrap_or_default();
     fact(
         "consent-delivery-merge-disagreement",
         json!({
             "project": entry.project,
             "pull": entry.pull,
-            "would": if entry.would_merge { "yes" } else { "no" },
-            "because": entry.because.join(", "),
+            "would": if judged.would_merge { "yes" } else { "no" },
+            "because": judged.because.join(", "),
             "end": entry.end.key(),
         }),
     )
@@ -198,20 +200,35 @@ impl DeliveryTrainAsks {
     }
 
     fn merge_facts(&self, project: &str, report: &shadow::Report) -> Vec<Value> {
-        let count = &report.counts;
-        let mut facts = vec![fact(
-            "consent-delivery-merge-on",
-            json!({
-                "project": project,
-                "days": report.days, "seen": count.seen, "agree": count.agree,
-                "disagree": count.disagree, "open": count.open,
-            }),
-        )];
-        facts.extend(report.disagreements.iter().take(MAX_LISTED).map(line_of));
-        if report.disagreements.len() > MAX_LISTED {
+        let level = self.ops.train().level_run_at(project);
+        let compared = report.at(level);
+        let count = &compared.counts;
+        let level_line = match level {
+            Level::Full => "consent-delivery-merge-level-full",
+            Level::Ask | Level::Tiered => "consent-delivery-merge-level-tiered",
+        };
+        let mut facts = vec![
+            fact(
+                "consent-delivery-merge-on",
+                json!({
+                    "project": project,
+                    "days": report.days, "seen": count.seen, "agree": count.agree,
+                    "disagree": count.disagree, "open": count.open,
+                }),
+            ),
+            fact(level_line, json!({})),
+        ];
+        facts.extend(
+            compared
+                .disagreements
+                .iter()
+                .take(MAX_LISTED)
+                .map(|entry| line_of(entry, level)),
+        );
+        if compared.disagreements.len() > MAX_LISTED {
             facts.push(fact(
                 "consent-delivery-merge-more",
-                json!({"count": report.disagreements.len() - MAX_LISTED}),
+                json!({"count": compared.disagreements.len() - MAX_LISTED}),
             ));
         }
         facts

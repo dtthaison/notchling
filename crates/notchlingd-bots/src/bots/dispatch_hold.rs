@@ -257,7 +257,7 @@ impl Dispatcher {
         let Some(recipe) = self.parts.recipes.get(&hold.trigger.recipe) else {
             return true;
         };
-        if let Err(why) = self.admit(&hold.instance, &recipe.tool(), &hold.items, now) {
+        if let Err(why) = self.admit(&hold.instance, recipe.as_ref(), &hold.items, now) {
             report.skip(why);
             return false;
         }

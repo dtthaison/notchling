@@ -35,6 +35,10 @@ fn world() -> Arc<Script> {
     script
 }
 
+fn pull_of(commits: u64, head: &str) -> Value {
+    json!({"commits": commits, "head": {"sha": head}})
+}
+
 fn post(number: u64, head: &str) -> GatePost {
     GatePost {
         number,
@@ -87,6 +91,7 @@ fn a_pull_with_no_gate_run_on_its_head_is_missing() {
         draft: false,
         branch: String::new(),
         author: String::new(),
+        created: None,
     }];
     let got = host(&script)
         .standing(&repo(), &config(), A, &pulls)
@@ -109,6 +114,7 @@ fn a_fresh_run_on_the_head_is_posted_with_its_tier() {
         draft: false,
         branch: String::new(),
         author: String::new(),
+        created: None,
     }];
     let got = host(&script)
         .standing(&repo(), &config(), A, &pulls)
@@ -143,6 +149,7 @@ fn what_the_poster_posts_is_what_the_gate_reader_accepts() {
         draft: false,
         branch: String::new(),
         author: String::new(),
+        created: None,
     }];
     let got = host.standing(&repo(), &config(), A, &pulls).unwrap();
     assert_eq!(got[0].1.clone().unwrap(), Seen::Posted("T1".into()));
@@ -191,7 +198,7 @@ fn a_refusing_host_is_a_refusal() {
 #[test]
 fn changes_read_the_commit_count_and_files_and_say_when_the_list_was_cut() {
     let script = world();
-    script.on("GET", "/pulls/5", 200, json!({"commits": 2}));
+    script.on("GET", "/pulls/5", 200, pull_of(2, B));
     script.on(
         "GET",
         "/pulls/5/files",
@@ -201,7 +208,7 @@ fn changes_read_the_commit_count_and_files_and_say_when_the_list_was_cut() {
             {"filename": "b.rs", "additions": 1, "deletions": 0, "status": "renamed", "previous_filename": "c.rs"},
         ]),
     );
-    let got = host(&script).changes(&repo(), 5).unwrap();
+    let got = host(&script).changes(&repo(), 5, B).unwrap();
     assert_eq!(got.commits, 2);
     assert!(!got.cut);
     assert_eq!(got.files.len(), 2);
@@ -211,13 +218,13 @@ fn changes_read_the_commit_count_and_files_and_say_when_the_list_was_cut() {
         .map(|n| json!({"filename": format!("f{n}"), "additions": 1, "deletions": 0, "status": "modified"}))
         .collect();
     script.on("GET", "/pulls/5/files", 200, json!(many));
-    assert!(host(&script).changes(&repo(), 5).unwrap().cut);
+    assert!(host(&script).changes(&repo(), 5, B).unwrap().cut);
 }
 
 #[test]
 fn changes_mark_a_removed_file_and_a_patch_that_weakens_a_test() {
     let script = world();
-    script.on("GET", "/pulls/5", 200, json!({"commits": 1}));
+    script.on("GET", "/pulls/5", 200, pull_of(1, B));
     script.on(
         "GET",
         "/pulls/5/files",
@@ -228,10 +235,28 @@ fn changes_mark_a_removed_file_and_a_patch_that_weakens_a_test() {
             {"filename": "c_tests.rs", "additions": 1, "deletions": 1, "status": "modified", "patch": "@@\n-assert_eq!(1, 1);\n+assert_eq!(1, 2);\n"},
         ]),
     );
-    let got = host(&script).changes(&repo(), 5).unwrap();
+    let got = host(&script).changes(&repo(), 5, B).unwrap();
     assert!(got.files[0].removed && !got.files[0].weakened);
     assert!(got.files[1].weakened && !got.files[1].removed);
     assert!(!got.files[2].weakened);
+}
+
+#[test]
+fn files_read_after_the_head_moved_are_not_the_judged_heads_files() {
+    let script = world();
+    script.on("GET", "/pulls/5", 200, pull_of(1, C));
+    script.on(
+        "GET",
+        "/pulls/5/files",
+        200,
+        json!([{"filename": "a.rs", "additions": 1, "deletions": 0, "status": "modified"}]),
+    );
+    assert!(matches!(
+        host(&script).changes(&repo(), 5, B),
+        Err(HostError::Unavailable(_))
+    ));
+    script.on("GET", "/pulls/5", 200, json!({"commits": 1}));
+    assert!(host(&script).changes(&repo(), 5, B).is_err());
 }
 
 #[test]

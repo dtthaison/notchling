@@ -1,4 +1,5 @@
 use super::builder_checks;
+use super::claude_bare::{self, Proof};
 use super::claude_jobs::JOB_VARIABLE;
 use super::codex_run::watch;
 use super::deps::Deps;
@@ -20,7 +21,6 @@ use std::time::{Duration, Instant, SystemTime};
 pub const NO_BINARY: &str = "Couldn't find the claude command. Install Claude Code first.";
 pub const NO_ACCOUNT: &str =
     "Claude Code jobs run on an account that notchling delegate claude picks; start this one with that command.";
-pub const HAS_SHELL: &str = "Claude Code always has a shell, so it can't run without tools.";
 pub const NOT_TRACKED: &str =
     "Notchling couldn't record the Claude Code process, so it was stopped before it used the account.";
 pub const NOTE_NO_COMMANDS: &str = "Notchling note: you may read and edit files, but you can't run commands in this job. Don't try: the caller builds, tests and commits.";
@@ -212,17 +212,26 @@ pub fn spec_with(
         ));
         env.push((CARGO_INCREMENTAL.into(), Some("0".into())));
     }
-    let mut args = arguments(options);
-    if deps.clean {
-        args.extend(CLEAN_ARGS.iter().map(|a| a.to_string()));
-    }
+    let (args, stdin) = if deps.tools_off {
+        env.push((claude_bare::NO_ATTACHMENTS.into(), Some("1".into())));
+        (
+            claude_bare::arguments(options),
+            claude_bare::prompt_of(options),
+        )
+    } else {
+        let mut args = arguments(options);
+        if deps.clean {
+            args.extend(CLEAN_ARGS.iter().map(|a| a.to_string()));
+        }
+        (args, prompt_of(options))
+    };
     TurnSpec {
         program,
         args,
         cwd: options.folder.clone(),
         env,
         own_group: true,
-        stdin: Some(prompt_of(options)),
+        stdin: Some(stdin),
         keep_fd: None,
     }
 }
@@ -471,8 +480,8 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     o.model = options.model.clone();
     o.effort = options.effort.clone();
     o.account = deps.claude_target.as_ref().map(|t| t.email.clone());
-    if deps.tools_off {
-        o.error = Some(HAS_SHELL.into());
+    if deps.tools_off && claude_bare::asks_for_more(options) {
+        o.error = Some(claude_bare::NEEDS_NOTHING.into());
         return o;
     }
     if deps.claude_target.is_none() {
@@ -539,10 +548,14 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     let mut stderr_line: Option<String> = None;
     let mut quota_error: Option<String> = None;
     let mut known: Option<String> = options.session.clone();
+    let mut proof = deps.tools_off.then(Proof::default);
     let exit: Option<ExitInfo> = loop {
         match process.next() {
             Next::Line(line) => match line.stream {
                 Stream::Out => {
+                    if proof.as_mut().is_some_and(|p| !p.admits(&line.text)) {
+                        break None;
+                    }
                     read_event(&line.text, &mut seen);
                     if known != seen.session {
                         known.clone_from(&seen.session);
@@ -577,7 +590,11 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     }
     let code = exit.as_ref().and_then(|e| e.code);
 
-    o.reply = seen.kept_reply();
+    let broken = proof.as_ref().is_some_and(Proof::broken);
+    let unproven = proof.as_ref().is_some_and(Proof::missing);
+    if !broken && !unproven {
+        o.reply = seen.kept_reply();
+    }
     o.session = seen.session;
     o.model = o.model.or(seen.model);
     o.tokens = seen.tokens;
@@ -596,12 +613,16 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     } else if let Some(error) = seen.failed {
         o.error = Some(error);
         o.api_error = seen.api_error;
+    } else if broken {
+        o.error = Some(claude_bare::KEPT_TOOLS.into());
     } else if code != Some(0) {
         o.stderr_only = stderr_line.is_some();
         o.error = Some(stderr_line.unwrap_or_else(|| match code {
             Some(code) => format!("Claude Code exited with code {code}."),
             None => "Claude Code was stopped.".into(),
         }));
+    } else if unproven {
+        o.error = Some(claude_bare::KEPT_TOOLS.into());
     }
     o.seconds = started.elapsed().as_secs_f64();
     o.wrapped_up = handoff::wrapped_up(&o, options.timeout);

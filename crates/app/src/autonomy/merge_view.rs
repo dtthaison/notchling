@@ -105,16 +105,25 @@ impl AutonomyView {
     }
 
     fn merge_shadow(&self, read: &MergeRead, a: Appearance) -> Div {
+        let mut block = div().flex().flex_col().gap(px(8.0)).child(label(
+            t::settings::autonomy_shadow_title(),
+            TypeRole::Label,
+            Ink::Text,
+            a,
+        ));
+        block = block.child(self.shadow_level(t::settings::autonomy_tiered(), read, a));
+        if let Some(full) = &read.full {
+            block = block.child(self.shadow_level(t::settings::autonomy_full(), full, a));
+        }
+        block
+    }
+
+    fn shadow_level(&self, name: &str, read: &MergeRead, a: Appearance) -> Div {
         let mut block = div()
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .child(label(
-                t::settings::autonomy_shadow_title(),
-                TypeRole::Label,
-                Ink::Text,
-                a,
-            ))
+            .child(label(name, TypeRole::Label, Ink::Text, a))
             .child(label(
                 &numbers_line(read),
                 TypeRole::Meta,

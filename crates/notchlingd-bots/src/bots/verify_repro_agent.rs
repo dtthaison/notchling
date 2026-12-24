@@ -1,4 +1,4 @@
-use super::real::{enforces_tools_off, install_test};
+use super::real::install_test;
 use crate::agent_vault::DaemonVault;
 use crate::bots_recipe::CancelToken;
 use crate::bots_verify::ReproError;
@@ -7,6 +7,7 @@ use notchling_agent::cli::{self, Deps};
 use notchling_agent::defaults::Defaults;
 use notchling_agent::endpoints::{Registry, FILE};
 use notchling_agent::secrets::MapEnv;
+use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::providers::http_stream::HttpStream;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -169,7 +170,7 @@ fn unfenced(text: &str) -> &str {
 
 impl ReproWriter for AgentWriter {
     fn enforced(&self) -> bool {
-        enforces_tools_off(TOOL) && pick_of(&self.data_dir).is_some()
+        keeps_tools_off(TOOL) && pick_of(&self.data_dir).is_some()
     }
 
     fn write(

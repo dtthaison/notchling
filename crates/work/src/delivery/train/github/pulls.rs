@@ -226,9 +226,13 @@ pub(super) fn by_person(
 }
 
 pub(super) fn end(api: &Api<'_>, number: u64) -> Result<End, HostError> {
+    Ok(end_of_head(api, number)?.0)
+}
+
+pub(super) fn end_of_head(api: &Api<'_>, number: u64) -> Result<(End, String), HostError> {
     match api.get(&format!("/pulls/{number}")) {
-        Ok(row) => Ok(ended(&row)),
-        Err(Error::NotFound) => Ok(End::Closed),
+        Ok(row) => Ok((ended(&row), text(&row["head"], "sha").to_string())),
+        Err(Error::NotFound) => Ok((End::Closed, String::new())),
         Err(error) => Err(error.into()),
     }
 }

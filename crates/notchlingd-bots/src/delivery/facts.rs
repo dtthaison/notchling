@@ -1,31 +1,59 @@
 use crate::delivery_budget_spend::Spend;
-use notchling_engine::app_update::feed;
-use notchling_engine::delegate::record::{self, Delegation};
-use notchling_engine::machines::release_download::ReleaseDownloads;
+use crate::delivery_ops::bot_checks::{posts_checks, VERIFIER};
+use notchling_engine::delegate::record::{self, Delegation, Records};
+use notchling_work::bots::review_state::ReviewRow;
+use notchling_work::bots::verdict_state::VerdictRow;
+use notchling_work::bots::verify::{issue_hash, Outcome};
+use notchling_work::bots::{BotStore, Level};
 use notchling_work::delivery::budget::{self, Use};
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::evidence::{self, Facts};
+use notchling_work::delivery::links::linked_issues;
 use notchling_work::delivery::revert;
-use notchling_work::delivery::sources::{self, review_of};
+use notchling_work::delivery::sources::{self, elsewhere, reviewed};
 use notchling_work::delivery::train::checks::{self, CheckRun, Checks};
 use notchling_work::delivery::train::gates::{Changes, GatePull, Reserved};
-use notchling_work::delivery::train::github::verifier_app;
 use notchling_work::delivery::train::history::{self, Event};
-use notchling_work::delivery::train::host::Host;
-use notchling_work::github::{GitHub, Repo, TimelineEvent};
+use notchling_work::delivery::train::host::HostError;
+use notchling_work::github::{Error, GitHub, Issue, Repo};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-pub const VERIFIED_LABEL: &str = "notchling:verified";
-pub const FEED_KEEP_SECS: u64 = 600;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    pub issues_verified: bool,
+    pub passed: bool,
+    pub fixes_a_bug: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unread;
 
 pub trait Stores: Send + Sync {
     fn now(&self) -> u64;
-    fn records(&self) -> Vec<Delegation>;
+    fn records(&self) -> Records;
+    fn remotes(&self, _record: &Delegation) -> Vec<String> {
+        Vec::new()
+    }
+    fn branch_of(&self, _record: &Delegation) -> Option<String> {
+        None
+    }
     fn events(&self, project: &str) -> Option<Vec<Event>>;
     fn reverts_armed(&self, project: &str, config: &Config, events: &[Event]) -> bool;
-    fn beta_ahead(&self, feed: &str) -> Option<bool>;
-    fn issues_verified(&self, repo: &Repo, pull: u64, config: &Config) -> bool;
+    fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Result<Option<ReviewRow>, Unread>;
+    fn standing(
+        &self,
+        _repo: &Repo,
+        _pull: u64,
+        _head: &str,
+        _config: &Config,
+    ) -> Result<Standing, HostError> {
+        Ok(Standing::default())
+    }
+    fn verifier_ready(&self, _repo: &Repo) -> bool {
+        false
+    }
     fn spend(&self, _project: &str, _now: u64) -> Option<Vec<Use>> {
         None
     }
@@ -34,26 +62,23 @@ pub trait Stores: Send + Sync {
 pub struct LiveStores {
     data_dir: PathBuf,
     github: Arc<dyn GitHub>,
-    downloads: Arc<dyn ReleaseDownloads>,
     now: Arc<dyn Fn() -> u64 + Send + Sync>,
-    feed: Mutex<std::collections::BTreeMap<String, (u64, Option<bool>)>>,
     spend: Option<Arc<dyn Spend>>,
+    bots: Option<Arc<BotStore>>,
 }
 
 impl LiveStores {
     pub fn new(
         data_dir: PathBuf,
         github: Arc<dyn GitHub>,
-        downloads: Arc<dyn ReleaseDownloads>,
         now: Arc<dyn Fn() -> u64 + Send + Sync>,
     ) -> LiveStores {
         LiveStores {
             data_dir,
             github,
-            downloads,
             now,
-            feed: Mutex::new(std::collections::BTreeMap::new()),
             spend: None,
+            bots: None,
         }
     }
 
@@ -62,18 +87,51 @@ impl LiveStores {
         self
     }
 
-    fn read_feed(&self, url: &str) -> Option<bool> {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let scratch = self.data_dir.join("updates");
-        std::fs::create_dir_all(&scratch).ok()?;
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dest = scratch.join(format!(".appcast-delivery-{n}.xml"));
-        let fetched = self
-            .downloads
-            .fetch(url, &dest, feed::MAX_FEED)
-            .and_then(|()| std::fs::read_to_string(&dest).map_err(|e| e.to_string()));
-        let _ = std::fs::remove_file(&dest);
-        fetched.ok().map(|text| feed::beta_ahead(&text))
+    pub fn with_bots(mut self, bots: Arc<BotStore>) -> LiveStores {
+        self.bots = Some(bots);
+        self
+    }
+
+    fn linked(&self, repo: &Repo, pull: u64) -> Result<Option<Vec<Issue>>, Error> {
+        let links = linked_issues(self.github.as_ref(), repo, pull, None)?;
+        if links.more {
+            return Ok(None);
+        }
+        let mut issues = Vec::new();
+        for number in links.issues {
+            let issue = match self.github.issue(repo, number, None) {
+                Err(Error::NotFound) => return Ok(None),
+                read => read?.fresh().ok_or(Error::Unreadable("issue"))?,
+            };
+            if !issue.is_pull_request {
+                issues.push(issue);
+            }
+        }
+        Ok(Some(issues))
+    }
+
+    fn issue_verified(&self, repo: &Repo, issue: &Issue, config: &Config) -> bool {
+        if is_trusted(&trusted_of(config), &issue.author) {
+            return true;
+        }
+        self.verdict_now(repo, issue).is_some_and(|row| {
+            row.outcome == Outcome::Reproduced.as_str()
+                || (row.outcome == Outcome::Fits.as_str() && row.posting.allowed)
+        })
+    }
+
+    fn verdict_now(&self, repo: &Repo, issue: &Issue) -> Option<VerdictRow> {
+        let row = self
+            .bots
+            .as_ref()?
+            .verdict(&repo.full(), issue.number)
+            .ok()??;
+        (row.issue_hash == issue_hash(&issue.title_hash, &issue.body_hash)).then_some(row)
+    }
+
+    fn reproduced(&self, repo: &Repo, issue: &Issue) -> bool {
+        self.verdict_now(repo, issue)
+            .is_some_and(|row| row.outcome == Outcome::Reproduced.as_str())
     }
 }
 
@@ -86,8 +144,20 @@ impl Stores for LiveStores {
         self.spend.as_ref()?.uses(project, now)
     }
 
-    fn records(&self) -> Vec<Delegation> {
-        record::read_all(&self.data_dir.join(record::FOLDER))
+    fn records(&self) -> Records {
+        record::read_checked(&self.data_dir.join(record::FOLDER))
+    }
+
+    fn remotes(&self, record: &Delegation) -> Vec<String> {
+        record
+            .folder
+            .as_deref()
+            .map(record::git_remotes)
+            .unwrap_or_default()
+    }
+
+    fn branch_of(&self, record: &Delegation) -> Option<String> {
+        record.folder.as_deref().and_then(record::git_branch)
     }
 
     fn events(&self, project: &str) -> Option<Vec<Event>> {
@@ -98,71 +168,67 @@ impl Stores for LiveStores {
         revert::runs(config) && revert::armed(&self.data_dir, project, events, self.now())
     }
 
-    fn beta_ahead(&self, url: &str) -> Option<bool> {
-        let now = self.now();
-        let kept = self
-            .feed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(url)
-            .copied();
-        if let Some((at, ahead)) = kept {
-            if now.saturating_sub(at) < FEED_KEEP_SECS {
-                return ahead;
-            }
+    fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Result<Option<ReviewRow>, Unread> {
+        let Some(bots) = &self.bots else {
+            return Ok(None);
+        };
+        if bots.repo_owner(&repo.full()).map_err(|_| Unread)?.is_none() {
+            return Ok(None);
         }
-        let ahead = self.read_feed(url);
-        self.feed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(url.to_string(), (now, ahead));
-        ahead
+        bots.review_of_head(&repo.full(), pull, head)
+            .map_err(|_| Unread)
     }
 
-    fn issues_verified(&self, repo: &Repo, pull: u64, config: &Config) -> bool {
-        let Some(verifier) = verifier_app(config) else {
+    fn standing(
+        &self,
+        repo: &Repo,
+        pull: u64,
+        head: &str,
+        config: &Config,
+    ) -> Result<Standing, HostError> {
+        let Some(issues) = self.linked(repo, pull)? else {
+            return Ok(Standing::default());
+        };
+        let label = config.bug_repro.issue_label.trim();
+        let links: Vec<u64> = issues.iter().map(|i| i.number).collect();
+        let fixed: Vec<&Issue> = issues
+            .iter()
+            .filter(|i| !label.is_empty() && i.has_label(label))
+            .collect();
+        let bugs: Vec<u64> = fixed.iter().map(|i| i.number).collect();
+        let row = self
+            .bots
+            .as_ref()
+            .and_then(|bots| bots.head_pass(&repo.full(), pull, head).ok().flatten());
+        Ok(Standing {
+            issues_verified: !issues.is_empty()
+                && issues.iter().all(|i| self.issue_verified(repo, i, config)),
+            passed: row.is_some_and(|row| row.covers(&links, &bugs))
+                && fixed.iter().all(|i| self.reproduced(repo, i)),
+            fixes_a_bug: !bugs.is_empty(),
+        })
+    }
+
+    fn verifier_ready(&self, repo: &Repo) -> bool {
+        let Some(bots) = &self.bots else {
             return false;
         };
-        let Ok(linked) = self.github.pull_closing(repo, pull) else {
+        if !matches!(bots.repo_owner(&repo.full()), Ok(Some(_))) {
             return false;
-        };
-        !linked.is_empty()
-            && linked.into_iter().all(|number| {
-                timeline_of(self.github.as_ref(), repo, number)
-                    .is_some_and(|events| verified_by(&events, verifier, &config.author_apps))
-            })
-    }
-}
-
-const TIMELINE_PAGES: u32 = 10;
-const TIMELINE_PAGE_SIZE: usize = 100;
-
-fn timeline_of(github: &dyn GitHub, repo: &Repo, number: u64) -> Option<Vec<TimelineEvent>> {
-    let mut events = Vec::new();
-    for page in 1..=TIMELINE_PAGES {
-        let got = github.issue_timeline(repo, number, page).ok()?.fresh()?;
-        let full = got.count >= TIMELINE_PAGE_SIZE;
-        events.extend(got.events);
-        if !full {
-            return Some(events);
         }
+        let ready = |project: &String| {
+            let installed = bots.list_instances(Some(project), None).is_ok_and(|all| {
+                all.iter()
+                    .any(|i| i.bot == VERIFIER && i.level != Level::Off)
+            });
+            installed
+                && bots
+                    .list_triggers(VERIFIER, project)
+                    .is_ok_and(|triggers| posts_checks(VERIFIER, &triggers))
+        };
+        bots.projects_for_repo(&repo.full())
+            .is_ok_and(|projects| projects.iter().any(ready))
     }
-    None
-}
-
-pub fn verified_by(events: &[TimelineEvent], verifier: u64, author_apps: &[String]) -> bool {
-    let last = events.iter().rev().find(|e| {
-        (e.event == "labeled" || e.event == "unlabeled")
-            && e.label.as_deref() == Some(VERIFIED_LABEL)
-    });
-    last.is_some_and(|e| {
-        e.event == "labeled"
-            && e.app_id == Some(verifier)
-            && !e
-                .actor
-                .as_deref()
-                .is_some_and(|actor| is_trusted(author_apps, actor))
-    })
 }
 
 fn plain(login: &str) -> String {
@@ -183,24 +249,49 @@ pub fn trusted_of(config: &Config) -> Vec<String> {
         .collect()
 }
 
-pub fn beta_first(stores: &dyn Stores, config: &Config) -> bool {
-    config
-        .release_feed
-        .as_deref()
-        .is_some_and(|url| stores.beta_ahead(url) == Some(true))
+struct Here {
+    records: Vec<Delegation>,
+    unread: bool,
+    dropped_a_writer: bool,
 }
 
-pub fn repro_of(host: &dyn Host, repo: &Repo, config: &Config, sha: &str) -> bool {
-    let name = config.bug_repro.check.trim();
-    !name.is_empty()
-        && verifier_app(config)
-            .and_then(|app| host.check_by_app(repo, sha, name, app))
-            .unwrap_or(false)
+fn records_here(stores: &dyn Stores, repo: &Repo, branch: &str, head: &str) -> Here {
+    let (branch, head) = (branch.trim(), head.trim());
+    let full = repo.full();
+    let mut told: HashMap<Option<String>, bool> = HashMap::new();
+    let Records {
+        list: mut records,
+        unread,
+    } = stores.records();
+    for r in records
+        .iter_mut()
+        .filter(|r| r.wrote() && r.ended.is_none())
+    {
+        if let Some(now_on) = stores.branch_of(r) {
+            r.also_on_branch(&now_on);
+        }
+    }
+    let mut dropped_a_writer = false;
+    records.retain(|r| {
+        let same_head = !head.is_empty() && r.on_head(head);
+        let named = !branch.is_empty() && r.on_branch(branch);
+        let ours = same_head
+            || !named
+            || !*told
+                .entry(r.folder.clone())
+                .or_insert_with(|| elsewhere(&stores.remotes(r), &full));
+        dropped_a_writer |= !ours && r.wrote();
+        ours
+    });
+    Here {
+        records,
+        unread,
+        dropped_a_writer,
+    }
 }
 
 pub struct Runs<'a> {
     pub checks: &'a [CheckRun],
-    pub repro: bool,
     pub reserved: Reserved,
 }
 
@@ -212,7 +303,7 @@ pub fn gate_facts(
     main: &str,
     changes: &Changes,
     runs: &Runs<'_>,
-) -> Facts {
+) -> Result<Facts, HostError> {
     let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
     let mut facts = evidence::wired(&paths);
     let project = repo.full();
@@ -221,14 +312,27 @@ pub fn gate_facts(
     let green = checks::judge(&config.checks.pr, runs.checks, 0, 1, &[]) == Checks::Green;
     facts.ci_green = green;
     facts.ci_main = green.then(|| main.to_string());
-    facts.repro_checked = runs.repro;
-    sources::fill(
-        &mut facts,
-        &review_of(&stores.records(), &pull.branch, &pull.head),
-    );
+    let standing = stores.standing(repo, pull.number, &pull.head, config)?;
+    facts.repro_checked = standing.passed;
+    facts.fixes_a_bug = standing.fixes_a_bug;
+    facts.verified_issue = standing.issues_verified;
     facts.trusted_author = is_trusted(&trusted_of(config), &pull.author);
-    facts.verified_issue = stores.issues_verified(repo, pull.number, config);
-    facts.beta_first = beta_first(stores, config);
+    let row = stores.bot_review(repo, pull.number, &pull.head);
+    let here = records_here(stores, repo, &pull.branch, &pull.head);
+    let found = row.as_ref().ok().and_then(Option::as_ref);
+    let mut review = reviewed(&here.records, &pull.branch, &pull.head, found);
+    let age = pull.created.map(|at| now.saturating_sub(at) as f64);
+    let young = age.is_some_and(|age| age < record::KEEP_SECS / 2.0);
+    review.no_record &= facts.trusted_author && young;
+    if here.unread || here.dropped_a_writer || !young {
+        review.author_model = None;
+        review.no_record = false;
+    }
+    if row.is_err() {
+        review.reviewer_model = None;
+        review.approved = false;
+    }
+    sources::fill(&mut facts, &review);
     let lines: u64 = changes.files.iter().map(|f| f.lines).sum();
     if let Some(events) = stores.events(&project) {
         facts.caps_ok = sources::caps_ok(&config.caps, &events, now, lines, runs.reserved);
@@ -236,7 +340,7 @@ pub fn gate_facts(
     }
     facts.budget_held = budget::held(&config.budget, stores.spend(&project, now).as_deref(), now);
     facts.queued = config.train.batch >= 1;
-    facts
+    Ok(facts)
 }
 
 #[cfg(test)]
