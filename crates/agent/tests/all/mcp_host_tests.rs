@@ -4,7 +4,7 @@ use notchling_agent::mcp::cache;
 use notchling_agent::mcp::client::ToolDef;
 use notchling_agent::mcp::config::Server;
 use notchling_agent::mcp::host::{Host, Options};
-use notchling_agent::mcp::vault::{Used, Vault};
+use notchling_agent::mcp::vault::Vault;
 use notchling_agent::tools::{Class, Registry, ToolContext, ToolOutput, ToolSource};
 use notchling_engine::providers::http_stream::ScriptedStream;
 use notchling_engine::vault::{Kind, VaultEntry, VaultValue};
@@ -342,26 +342,11 @@ fn registry_serves_mcp_tools_with_their_permission_class() {
 
 struct FakeVault {
     list: Vec<VaultEntry>,
-    env: BTreeMap<String, String>,
 }
 
 impl Vault for FakeVault {
     fn entries(&self, _names: &[String]) -> Result<Vec<VaultEntry>, String> {
         Ok(self.list.clone())
-    }
-
-    fn values(
-        &self,
-        _names: &[String],
-        _command: &str,
-        _folder: &Path,
-        _limit: std::time::Duration,
-        _cancel: &std::sync::atomic::AtomicBool,
-    ) -> Result<Used, String> {
-        Ok(Used {
-            env: self.env.clone(),
-            hide: Vec::new(),
-        })
     }
 }
 
@@ -403,10 +388,7 @@ fn a_vault_launch_unsets_every_variable_the_vault_exported_and_keeps_the_configs
         ("HOME".to_string(), home.path().display().to_string()),
     ]
     .into();
-    opts.vault = Some(Arc::new(FakeVault {
-        list: vec![entry],
-        env: BTreeMap::new(),
-    }));
+    opts.vault = Some(Arc::new(FakeVault { list: vec![entry] }));
     let host = Host::open(vec![s], opts);
     let notes = host.take_notes();
     assert!(notes.is_empty(), "{notes:?}");
@@ -483,31 +465,4 @@ fn the_stderr_tail_in_the_notes_hides_credentials_by_pattern() {
     for leaked in ["hunter2", "abc123", "user:pw", "zzz", "ghp_0123"] {
         assert!(!notes.contains(leaked), "{leaked} leaked: {notes}");
     }
-}
-
-#[test]
-fn a_header_value_from_the_vault_is_masked_in_an_http_error_body() {
-    let home = tempfile::tempdir().unwrap();
-    let cwd = tempfile::tempdir().unwrap();
-    let mut s = Server::http("web", "https://m.test/x");
-    if let notchling_agent::mcp::config::Wire::Http { headers, .. } = &mut s.wire {
-        headers.insert("X-Custom".into(), "pre ${vault:web} post".into());
-    }
-    let stream = Arc::new(ScriptedStream::new());
-    stream.push(Ok(
-        notchling_engine::providers::http_stream::ScriptedAnswer::new(
-            401,
-            "no access for pre tok-from-vault-123 post or tok-from-vault-123",
-        ),
-    ));
-    let mut opts = options(home.path(), cwd.path());
-    opts.http = stream;
-    opts.vault = Some(Arc::new(FakeVault {
-        list: vec![VaultEntry::new("web", Kind::Token)],
-        env: [("WEB_TOKEN".to_string(), "tok-from-vault-123".to_string())].into(),
-    }));
-    let host = Host::open(vec![s], opts);
-    let notes = host.take_notes().join("\n");
-    assert!(notes.contains("401"), "{notes}");
-    assert!(!notes.contains("tok-from-vault-123"), "{notes}");
 }

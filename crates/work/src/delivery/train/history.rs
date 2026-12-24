@@ -158,6 +158,13 @@ pub fn landed(
     let mut made: Option<Event> = None;
     store::update_doc(data_dir, DOC, |old| {
         let mut doc = parse(old.as_deref());
+        let known = doc.events.iter().rev().find(|e| {
+            e.kind == Kind::Landed && e.project == project && e.sha.as_deref() == Some(sha)
+        });
+        if let Some(known) = known {
+            made = Some(known.clone());
+            return Ok(old);
+        }
         let waited: Vec<u64> = prs
             .iter()
             .filter_map(|pr| doc.ready.get(project).and_then(|m| m.get(pr)))

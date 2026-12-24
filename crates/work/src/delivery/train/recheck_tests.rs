@@ -132,6 +132,8 @@ fn a_refused_landing_after_a_bisect_still_sends_back_the_culprit() {
         members: vec![member(1)],
         then: vec![super::support::eject(2, "failed rust-test")],
         bisected: true,
+        waited: 0,
+        ground: None,
     });
     let mut seen = good(1);
     seen.changes_requested = true;

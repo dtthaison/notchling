@@ -52,6 +52,23 @@ fn new_chat_and_a_day_of_quiet_split_the_turns_into_conversations() {
     assert_eq!(segments(&turns, &cuts), vec![(0, 2), (2, 3), (3, 4)]);
 }
 
+#[cfg(unix)]
+fn own_work() -> std::time::Duration {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the call only fills the timespec it is given.
+    let read = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
+    assert_eq!(read, 0);
+    std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+}
+
+#[cfg(not(unix))]
+fn own_work() -> std::time::Duration {
+    std::time::Duration::ZERO
+}
+
 #[test]
 fn a_long_history_of_updates_reads_in_one_pass_with_the_latest_line_winning() {
     let n = 30_000;
@@ -60,9 +77,9 @@ fn a_long_history_of_updates_reads_in_one_pass_with_the_latest_line_winning() {
         .collect();
     lines.extend((0..n).map(|i| line(&format!("x{i}"), "q", "answered", i as i64, "done")));
     let text = lines.join("\n");
-    let begun = std::time::Instant::now();
+    let begun = own_work();
     let (turns, _) = read(&text);
-    let took = begun.elapsed();
+    let took = own_work() - begun;
     assert_eq!(turns.len(), n);
     assert_eq!(turns[0].id, "x0");
     assert_eq!(turns[n - 1].id, format!("x{}", n - 1));

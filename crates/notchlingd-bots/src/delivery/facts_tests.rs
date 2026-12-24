@@ -40,7 +40,12 @@ impl Stores for Fake {
     fn events(&self, _project: &str) -> Option<Vec<Event>> {
         self.events.clone()
     }
-    fn reverts_armed(&self, _project: &str, _events: &[Event]) -> bool {
+    fn reverts_armed(
+        &self,
+        _project: &str,
+        _: &notchling_work::delivery::config::Config,
+        _events: &[Event],
+    ) -> bool {
         self.armed
     }
     fn beta_ahead(&self, _feed: &str) -> Option<bool> {

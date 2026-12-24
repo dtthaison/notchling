@@ -379,6 +379,10 @@ impl VaultOps {
             .collect())
     }
 
+    pub fn holds_any(&self) -> bool {
+        self.switch.is_on() && self.entries().is_ok_and(|all| !all.is_empty())
+    }
+
     pub fn info(&self, name: &str) -> Result<Option<VaultEntry>, ApiError> {
         if !self.switch.is_on() {
             self.off_hook().run();

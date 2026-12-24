@@ -2,6 +2,8 @@ use super::tests::{app, seed, setup, Setup};
 use super::*;
 use crate::event_assert::results;
 use notchling_cluster::grants::decode_env;
+use notchling_engine::vault::list::VaultIndex;
+use notchling_engine::vault::KeychainError;
 use std::sync::atomic::Ordering;
 
 const TOKEN: &str = "fake-token-value-0001";
@@ -421,4 +423,49 @@ fn a_host_key_whose_host_fails_to_start_is_audited_as_given_then_failed() {
     assert!(e.message.contains("no such binary"), "{}", e.message);
     assert_eq!(results(&s.sink, "vault.secret_used"), ["given", "failed"]);
     assert!(!format!("{:?}", s.sink.events()).contains(TOKEN));
+}
+
+struct LockedItem;
+
+impl VaultKeychain for LockedItem {
+    fn read(&self) -> Result<Option<Vec<u8>>, KeychainError> {
+        Err(KeychainError::Denied)
+    }
+
+    fn write(&self, _: &[u8]) -> Result<(), KeychainError> {
+        Err(KeychainError::Denied)
+    }
+}
+
+fn seen(ops: &VaultOps) -> (Option<bool>, bool) {
+    let found = ops.lookup(&names(&["gh"])).ok();
+    (found.map(|looked| looked[0].exists), ops.holds_any())
+}
+
+#[test]
+fn a_vault_that_is_off_or_unreadable_says_nothing_is_missing() {
+    let s = setup("rel-seen-off", true);
+    seed(&s, false);
+    assert_eq!(seen(&s.ops), (Some(true), true));
+    s.switch.set(false);
+    assert_eq!(seen(&s.ops), (None, false));
+    s.switch.set(true);
+    let name = notchling_engine::vault::list::INDEX_DOC;
+    notchling_engine::store::put_doc(&s.dir, name, "not the list").unwrap();
+    assert_eq!(seen(&s.ops), (None, false));
+}
+
+#[test]
+fn a_locked_vault_still_names_what_it_holds() {
+    let s = setup("rel-seen-locked", true);
+    seed(&s, false);
+    let store = VaultStore::new(VaultIndex::in_data(&s.dir), Box::new(LockedItem));
+    let locked = VaultOps::new(s.switch.clone(), store, s.room.clone());
+    assert_eq!(seen(&locked), (Some(true), true));
+}
+
+#[test]
+fn an_empty_vault_as_on_a_machine_just_made_primary_holds_nothing() {
+    let s = setup("rel-seen-empty", true);
+    assert_eq!(seen(&s.ops), (Some(false), false));
 }

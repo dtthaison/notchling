@@ -425,3 +425,14 @@ fn a_golden_file_outside_a_golden_folder_is_t2_when_rewritten() {
         assert_eq!(rules.classify(&[added(path, 1)], 1), Tier::T1, "{path}");
     }
 }
+
+#[test]
+fn a_path_needs_a_person_when_the_floor_or_the_t2_list_names_it() {
+    let rules = Rules::from_text(None);
+    assert!(rules.needs_person("Cargo.lock"));
+    assert!(rules.needs_person("crates/app/Cargo.toml"));
+    assert!(rules.needs_person("crates/engine/src/vault/store.rs"));
+    assert!(!rules.needs_person("crates/app/src/chat/view.rs"));
+    assert!(!rules.needs_person("crates/app/src/chat/view_tests.rs"));
+    assert!(Rules::from_text(Some("not json")).needs_person("src/a.rs"));
+}

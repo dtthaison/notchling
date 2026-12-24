@@ -2,6 +2,7 @@ use crate::acting_ops_tests::{app, code};
 use crate::codex_ops::tests::{self as codex_t, SESSION as CODEX_SESSION};
 use crate::event_assert::of;
 use crate::op_group::OpGroup;
+use crate::outbox_courier::Courier;
 use crate::outbox_ops::OutboxOps;
 use crate::outbox_runners::link_codex;
 use crate::outbox_testkit::{rig, rig_with, Options, Rig, DIALOG, DRAFT, IDLE, T0};
@@ -253,20 +254,20 @@ fn reply_to_a_stopped_session_fails_and_removes_the_row() {
 
 #[test]
 fn reply_to_a_vanished_session_fails_and_removes_the_row() {
-    let r = rig_with(Options {
-        screen: DIALOG,
-        ..Options::default()
-    });
+    let r = rig();
+    r.files.vanish(IDLE);
+    r.at(T0 - 20_000);
+    let earlier = r.send("job-idle", "earlier");
+    r.courier.facts(&earlier, T0 - 20_000);
+    r.ops
+        .call(&app(), ops::OUTBOX_REMOVE, &json!({"id": earlier.id}))
+        .unwrap();
+    r.at(T0);
     r.threaded();
     let out = reply_in_thread(&r, "anyone there");
-    assert!(until(|| rows(&r)
-        .first()
-        .is_some_and(|row| row.state == State::Waiting)));
-    r.files.vanish(IDLE);
-    r.at(T0 + 1_000);
-    r.postmen.waker()(IDLE);
     assert!(until(|| retrying(&r)));
-    r.at(T0 + 61_000);
+    let id = rows(&r).remove(0).id;
+    r.at(T0 + 41_000);
     r.postmen.waker()(IDLE);
     let err = out
         .recv_timeout(Duration::from_secs(10))
@@ -275,9 +276,10 @@ fn reply_to_a_vanished_session_fails_and_removes_the_row() {
     assert_eq!(err.code, ErrorCode::Failed);
     assert_eq!(err.message, "No such session.");
     assert!(rows(&r).is_empty());
+    let removed = r.room.named("outbox.removed").pop().unwrap();
     assert_eq!(
-        r.room.named("outbox.removed").last().unwrap()["why"],
-        "removed"
+        (&removed["id"], &removed["why"]),
+        (&json!(id), &json!("removed"))
     );
     r.postmen.stop();
 }

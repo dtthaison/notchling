@@ -330,6 +330,21 @@ fn the_organization_comes_from_the_session_folder_and_only_for_a_verified_sessio
         900,
     );
     assert!(unverified.organization.is_none());
+
+    let doc = notchling_engine::organizations::DOC;
+    notchling_engine::store::put_doc(&h.0.join("data"), doc, "not json").unwrap();
+    let unread = identify(
+        &h,
+        lineage(&exe),
+        rows("sess-o", &inside),
+        Launches::default(),
+        900,
+    );
+    assert!(unread.verified);
+    assert!(
+        unread.organization.is_some(),
+        "an agent without an organization is not held back by one"
+    );
 }
 
 #[test]

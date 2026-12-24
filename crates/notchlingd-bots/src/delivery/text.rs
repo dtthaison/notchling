@@ -418,6 +418,33 @@ fn numbers_at(value: &Value, pointer: &str) -> String {
     list.join(" ")
 }
 
+fn landing_line(landing: &Value) -> Option<String> {
+    let pulls = numbers_at(landing, "/pulls");
+    let failed: Vec<&str> = array_at(landing, "/failed")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let failed = failed.join(", ");
+    let revert = u64_at(landing, "/revert");
+    let why = str_at(landing, "/why");
+    Some(match str_at(landing, "/state") {
+        "watching" => format!("  watching main after {pulls}"),
+        "rerun" if failed.is_empty() => {
+            format!("  main gave no result after {pulls}: the checks run again")
+        }
+        "rerun" => format!("  main failed {failed} after {pulls}: it runs again"),
+        "broken" if !why.is_empty() => {
+            format!("  main failed {failed} after {pulls}: a person has to look ({why})")
+        }
+        "broken" if revert != 0 => {
+            format!("  main failed {failed} after {pulls}: #{revert} takes it back")
+        }
+        "broken" => format!("  main failed {failed} after {pulls}: it is taken back"),
+        "reverted" => format!("  main failed {failed} after {pulls}: #{revert} took it back"),
+        _ => return None,
+    })
+}
+
 pub fn train_status(reply: &Value) -> String {
     let on = reply.get("on").and_then(Value::as_bool) == Some(true);
     let mut lines = vec![if on {
@@ -437,6 +464,10 @@ pub fn train_status(reply: &Value) -> String {
         if !run.is_empty() {
             lines.push(format!("  in the run: {run}"));
         }
+        if u64_at(row, "/run/waitsSince") != 0 {
+            lines.push("  waits for the checks of the last landing on main".to_string());
+        }
+        lines.extend(array_at(row, "/landings").iter().filter_map(landing_line));
         if let Some(reason) = row.pointer("/held/project").and_then(Value::as_str) {
             lines.push(format!("  held: {reason}"));
         }

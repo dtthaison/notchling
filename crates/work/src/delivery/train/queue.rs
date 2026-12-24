@@ -12,11 +12,25 @@ const GROW_BY: u32 = 2;
 pub struct Holds {
     pub project: Option<String>,
     pub prs: BTreeMap<u64, String>,
+    pub pass: Option<Pass>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pass {
+    pub number: u64,
+    pub reason: String,
 }
 
 impl Holds {
+    pub fn passes(&self, number: u64) -> bool {
+        self.pass
+            .as_ref()
+            .is_some_and(|p| p.number == number && self.project.as_ref() == Some(&p.reason))
+    }
+
     pub fn is_held(&self, number: u64) -> bool {
-        self.project.is_some() || self.prs.contains_key(&number)
+        (self.project.is_some() && !self.passes(number)) || self.prs.contains_key(&number)
     }
 }
 

@@ -660,6 +660,18 @@ impl Notices for Fan {
     fn held(&self, project: &str, reason: &str) {
         self.0.iter().for_each(|n| n.held(project, reason));
     }
+
+    fn broken(&self, project: &str, reason: &str, lowered: bool) {
+        self.0
+            .iter()
+            .for_each(|n| n.broken(project, reason, lowered));
+    }
+
+    fn reverted(&self, project: &str, pr: u64, prs: &[u64], sha: &str) {
+        self.0
+            .iter()
+            .for_each(|n| n.reverted(project, pr, prs, sha));
+    }
 }
 
 impl OpGroup for ReleaseOps {

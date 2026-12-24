@@ -68,7 +68,7 @@ fn the_queue_drops_ineligible_held_and_ejected_pulls() {
 fn a_project_hold_empties_the_queue() {
     let holds = Holds {
         project: Some("freeze".into()),
-        prs: BTreeMap::new(),
+        ..Holds::default()
     };
     let pulls = [pull(1), pull(2)];
     let out = queue(&pulls, &holds, &BTreeMap::new(), &BTreeSet::new());

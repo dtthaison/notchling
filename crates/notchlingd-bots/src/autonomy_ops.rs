@@ -222,7 +222,7 @@ impl AutonomyOps {
         let project = repo.full();
         let local = self.local(repo)?;
         let from = self.in_effect(repo, local);
-        let to = autonomy::one_down(from).min(local);
+        let to = autonomy::after_revert(from, local);
         let row = json!({"project": project, "pr": pull, "from": from, "to": to});
         if dry_run(args) {
             return Ok(

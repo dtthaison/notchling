@@ -29,6 +29,9 @@ pub const LOG_DOWN: &str = "the audit log can't be written";
 
 pub trait Vault: Send + Sync {
     fn lookup(&self, names: &[String]) -> Result<Vec<Looked>, ApiError>;
+    fn holds_any(&self) -> bool {
+        false
+    }
     fn release(
         &self,
         who: &ReleaseFor,
@@ -229,15 +232,20 @@ impl GrantBroker {
         (who, held): (&ReleaseFor, &[String]),
     ) -> Result<Grant, ApiError> {
         let names = canonical(names)?;
-        let mut sent: Vec<String> = Vec::new();
-        let granted = self.grant_names(job, facts, &names, who, &mut sent);
+        let (mut sent, mut missing) = (Vec::new(), Vec::new());
+        let granted = self.grant_names(job, facts, &names, who, (&mut sent, &mut missing));
         if granted.is_err() {
-            self.take_back(job, &names, (&sent, held));
+            self.take_back(job, &names, (&sent, held, &missing));
         }
         granted
     }
 
-    fn take_back(&self, job: &Job, names: &[String], (sent, held): (&[String], &[String])) {
+    fn take_back(
+        &self,
+        job: &Job,
+        names: &[String],
+        (sent, held, missing): (&[String], &[String], &[String]),
+    ) {
         let (state, me) = (self.view.state(), self.view.me());
         let lost = |name: &String| match (&state, &me) {
             (Some(state), Some(me)) if primary_vault(state, me) => {
@@ -247,9 +255,12 @@ impl GrantBroker {
         };
         let gone: Vec<String> = names
             .iter()
-            .filter(|name| match held.contains(name) {
-                true => lost(name),
-                false => sent.contains(name),
+            .filter(|name| {
+                missing.contains(name)
+                    || match held.contains(name) {
+                        true => lost(name),
+                        false => sent.contains(name),
+                    }
             })
             .cloned()
             .collect();
@@ -264,7 +275,7 @@ impl GrantBroker {
         facts: &Facts,
         names: &[String],
         who: &ReleaseFor,
-        sent: &mut Vec<String>,
+        (sent, missing): (&mut Vec<String>, &mut Vec<String>),
     ) -> Result<Grant, ApiError> {
         let ask = |name: &str, looked: Option<&Looked>| {
             decide(&GrantAsk {
@@ -282,12 +293,19 @@ impl GrantBroker {
             refused(why)
         };
         let mut wait: Option<String> = None;
+        let mut refusal: Option<ApiError> = None;
         for name in names {
             match ask(name, None) {
-                GrantDecision::Refuse(why) => return Err(no(name, why)),
+                GrantDecision::Refuse(why) => {
+                    let error = no(name, why);
+                    refusal = refusal.or(Some(error));
+                }
                 GrantDecision::Wait(why) => wait = wait.or(Some(why)),
                 GrantDecision::Release | GrantDecision::Ask => {}
             }
+        }
+        if let Some(error) = refusal {
+            return Err(error);
         }
         if let Some(why) = wait {
             return Ok(Grant::Waiting(why));
@@ -296,12 +314,27 @@ impl GrantBroker {
         if looked.len() != names.len() {
             return Err(failed("the vault answered for the wrong names"));
         }
+        if self.is_primary_vault() && self.vault.holds_any() {
+            let gone = names.iter().zip(&looked).filter(|(_, found)| !found.exists);
+            missing.extend(gone.map(|(name, _)| name.clone()));
+        }
+        let mut refusal: Option<ApiError> = None;
+        let mut wait: Option<String> = None;
         for (name, found) in names.iter().zip(&looked) {
             match ask(name, Some(found)) {
-                GrantDecision::Refuse(why) => return Err(no(name, why)),
-                GrantDecision::Wait(why) => return Ok(Grant::Waiting(why)),
+                GrantDecision::Refuse(why) => {
+                    let error = no(name, why);
+                    refusal = refusal.or(Some(error));
+                }
+                GrantDecision::Wait(why) => wait = wait.or(Some(why)),
                 GrantDecision::Release | GrantDecision::Ask => {}
             }
+        }
+        if let Some(error) = refusal {
+            return Err(error);
+        }
+        if let Some(why) = wait {
+            return Ok(Grant::Waiting(why));
         }
         let still = || self.still(&job.id, names);
         let released = self

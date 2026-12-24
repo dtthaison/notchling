@@ -196,6 +196,8 @@ impl State {
             members,
             then: vec![eject],
             bisected: true,
+            waited: 0,
+            ground: None,
         });
         vec![cmd]
     }
