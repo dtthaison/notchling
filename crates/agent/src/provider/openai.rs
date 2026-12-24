@@ -1,5 +1,6 @@
 use super::openai_content::{messages_json, user_content};
 use super::textform::{calls_from, Piece, Splitter};
+use super::too_long::too_long;
 use super::CUT;
 
 const ASSEMBLY_MAX: usize = 8 * 1024 * 1024;
@@ -142,6 +143,10 @@ impl OpenAi {
             .read_to_string(&mut text);
         let message = self.masker.mask(&error_message(&text));
         let code = response.status;
+        if let Some(limit) = too_long(code, &text) {
+            let message = format!("The endpoint answered {code}: {message}");
+            return ProviderError::TooLong { limit, message };
+        }
         if matches!(code, 400 | 422) {
             let lower = message.to_lowercase();
             if lower.contains("tool") || lower.contains("function") {
@@ -230,7 +235,7 @@ pub(crate) fn message_json(m: &Message) -> Value {
                     .iter()
                     .map(|c| {
                         json!({"id": c.id, "type": "function",
-                            "function": {"name": c.name, "arguments": c.raw_arguments}})
+                            "function": {"name": c.name, "arguments": c.sent_arguments()}})
                     })
                     .collect();
             }

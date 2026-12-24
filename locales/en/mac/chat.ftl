@@ -1461,3 +1461,11 @@ chat-network-waiting = No connection. Trying again for a while; you can stop it 
 chat-network-continue = The connection dropped and cut off your last answer. Continue exactly where you stopped, without repeating what you already wrote.
 # A line in Chat and in the terminal, once per session, when the server of a model never says that an answer is finished. Notchling Agent can't tell a whole answer from one that was cut off.
 chat-no-end-mark = This model's server doesn't say when an answer is finished, so the answer above may be incomplete.
+# A line in Chat and in the terminal when the model's server refuses a request because the conversation is longer than the model can read. Notchling Agent shortens earlier parts by itself and sends the request again.
+chat-agent-too-long = This conversation is longer than the model can read. Shortening earlier parts and trying again.
+# The error when that didn't help. { $reason } is what the model's server said, a whole sentence in the server's language.
+chat-agent-still-too-long = { $reason } Shortening the conversation didn't help: start a new session, or pick a model that reads more.
+# The message Notchling sends to the model in the user's place after the model sent an empty answer twice.
+chat-agent-empty-nudge = Your last answer was empty. Go on with the task: call a tool, or answer the user.
+# The error when the model keeps sending answers without any text. { $count } is how many it sent, always more than one.
+chat-agent-empty = The model sent an empty answer { $count } times. Send a message to try again, or pick another model.

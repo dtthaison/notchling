@@ -31,6 +31,22 @@ pub fn no_end_mark() -> &'static str {
     notchling_locale::chat::no_end_mark()
 }
 
+pub fn too_long_shortens() -> &'static str {
+    notchling_locale::chat::agent_too_long()
+}
+
+pub fn still_too_long(reason: &str) -> String {
+    notchling_locale::chat::agent_still_too_long(reason)
+}
+
+pub fn empty_answer_nudge() -> &'static str {
+    notchling_locale::chat::agent_empty_nudge()
+}
+
+pub fn empty_answer(count: u32) -> String {
+    notchling_locale::chat::agent_empty(&count.to_string())
+}
+
 pub fn resolver() -> Resolver {
     Resolver {
         text: |key| notchling_locale::lookup(key).map(|t| t.get()),
