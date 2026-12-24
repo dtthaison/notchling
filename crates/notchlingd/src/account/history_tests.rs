@@ -28,6 +28,19 @@ fn a_log_that_is_not_open_is_unread_and_not_empty() {
 }
 
 #[test]
+fn a_missing_file_is_an_empty_history_and_one_not_open_is_unread() {
+    let file = std::env::temp_dir().join(format!("nl-history-file-{}", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let history = DbSwitches::over(file.clone());
+    assert_eq!(history.last(Provider::Claude), Ok(None));
+    assert_eq!(history.recorded(), Some(Vec::new()));
+    std::fs::write(&file, "not open").unwrap();
+    assert_eq!(history.last(Provider::Claude), Err(Unread));
+    assert_eq!(history.recorded(), None);
+    let _ = std::fs::remove_file(&file);
+}
+
+#[test]
 fn the_rows_come_back_oldest_first_for_claude_only() {
     let mut db = EventsDb::memory().unwrap();
     db.insert(&[

@@ -17,6 +17,11 @@ fn last_event(w: &World) -> Value {
     w.room.named("accounts.changed").pop().unwrap()
 }
 
+fn lane_folder(w: &World, name: &str) -> String {
+    let lanes = w.d.0.join("home").join(".claude-lanes");
+    lanes.join(name).display().to_string()
+}
+
 #[test]
 fn the_account_replies_and_their_event_are_as_on_the_wire_today() {
     let chain = Arc::new(MemoryKeychain::new());
@@ -57,7 +62,7 @@ fn the_account_replies_and_their_event_are_as_on_the_wire_today() {
     assert_eq!(last_event(&w), event);
 
     call(&w, ops::LANES_CREATE, json!({"account": ID1}));
-    let path = w.d.0.join("home/.claude-lanes/one").display().to_string();
+    let path = lane_folder(&w, "one");
     let lanes = json!([{
         "name": "one",
         "path": path,
@@ -180,7 +185,7 @@ fn the_lane_replies_move_all_and_a_cancelled_sign_in_are_as_on_the_wire_today() 
     );
     assert_eq!(last_event(&w), with_lanes(rows(ID1, None, None), json!([])));
 
-    let path = w.d.0.join("home/.claude-lanes/two").display().to_string();
+    let path = lane_folder(&w, "two");
     let lane = |account: &str, email: &str| {
         json!({
             "name": "two",

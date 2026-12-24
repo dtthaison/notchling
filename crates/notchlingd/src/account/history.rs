@@ -2,6 +2,7 @@ use crate::providers_record::{LastSwitched, Unread};
 use notchling_engine::activity::{ActivityRow, DbQuery, EventsDb};
 use notchling_engine::cost::account_log::{AccountSwitches, Entry};
 use notchling_events::kinds::choices::Provider;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 const KIND: &str = "account.switched";
@@ -10,11 +11,20 @@ const MOST: usize = 10_000;
 #[derive(Default)]
 pub struct DbSwitches {
     db: OnceLock<Arc<Mutex<EventsDb>>>,
+    file: Option<PathBuf>,
 }
 
 impl DbSwitches {
+    #[cfg(test)]
     pub fn new() -> Arc<DbSwitches> {
         Arc::new(DbSwitches::default())
+    }
+
+    pub fn over(file: PathBuf) -> Arc<DbSwitches> {
+        Arc::new(DbSwitches {
+            file: Some(file),
+            ..DbSwitches::default()
+        })
     }
 
     pub fn set(&self, db: Arc<Mutex<EventsDb>>) {
@@ -24,7 +34,9 @@ impl DbSwitches {
 
 impl DbSwitches {
     fn rows(&self, provider: Provider) -> Option<Vec<ActivityRow>> {
-        let db = self.db.get()?;
+        let Some(db) = self.db.get() else {
+            return self.nothing_written().then(Vec::new);
+        };
         let db = db.lock().unwrap_or_else(|e| e.into_inner());
         db.list(&DbQuery {
             kinds: vec![KIND.to_owned()],
@@ -33,6 +45,12 @@ impl DbSwitches {
             ..DbQuery::default()
         })
         .ok()
+    }
+
+    fn nothing_written(&self) -> bool {
+        self.file
+            .as_ref()
+            .is_some_and(|file| matches!(file.try_exists(), Ok(false)))
     }
 }
 

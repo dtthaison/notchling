@@ -546,7 +546,7 @@ impl Wired {
         ));
         let switches = Arc::new(Switches::off());
         let on = switches.accounts.clone();
-        let history = DbSwitches::new();
+        let history = DbSwitches::over(layout.events_db_path());
         let (account_follow, tapped) = accounts::tapped(&room);
         let accounts = Arc::new(AccountsOps::recording(
             layout,
