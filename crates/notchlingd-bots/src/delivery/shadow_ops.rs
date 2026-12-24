@@ -2,13 +2,12 @@ use crate::delivery_ops::{bad_value, project_arg};
 use crate::delivery_train::Train;
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_locale::delivery as words;
 use notchling_work::delivery::shadow;
 use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-
-pub const HINT: &str = "Nothing is recorded yet. While the daemon runs with the bots and the Secret Vault on, it reads each project that has a delivery file and a GitHub App once every ten minutes and records its open pull requests that are not drafts.";
 
 pub struct DeliveryShadowOps {
     train: Arc<Train>,
@@ -59,7 +58,7 @@ impl DeliveryShadowOps {
             map.insert("pending".into(), pending(&rows));
             map.insert("reviews".into(), reviews(&rows));
             if empty {
-                map.insert("hint".into(), json!(HINT));
+                map.insert("hint".into(), json!(words::shadow_hint()));
             }
         }
         Ok(reply)

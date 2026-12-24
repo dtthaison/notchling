@@ -251,8 +251,8 @@ impl Gates for GithubHost {
         Ok(post::standing(&self.poster_api(repo)?, config, main, pulls))
     }
 
-    fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError> {
-        post::changes(&self.poster_api(repo)?, number)
+    fn changes(&self, repo: &Repo, number: u64, head: &str) -> Result<Changes, HostError> {
+        post::changes(&self.poster_api(repo)?, number, Some(head))
     }
 
     fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError> {
@@ -305,7 +305,7 @@ impl Host for GithubHost {
     }
 
     fn changed_lines(&self, repo: &Repo, number: u64) -> Option<u64> {
-        let changes = post::changes(&self.poster_api(repo).ok()?, number).ok()?;
+        let changes = post::changes(&self.poster_api(repo).ok()?, number, None).ok()?;
         Some(changes.files.iter().map(|f| f.lines).sum())
     }
 

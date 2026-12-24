@@ -485,6 +485,17 @@ pub fn git_head(folder: &str) -> GitHead {
     }
 }
 
+pub fn git_remotes(folder: &str) -> Vec<String> {
+    run_git(
+        folder,
+        &["config", "--local", "--get-regexp", r"^remote\..*\.url$"],
+    )
+    .unwrap_or_default()
+    .lines()
+    .filter_map(|line| line.split_once(' ').map(|(_, url)| url.trim().to_string()))
+    .collect()
+}
+
 fn run_git(folder: &str, args: &[&str]) -> Option<String> {
     {
         let out = std::process::Command::new("git")

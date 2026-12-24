@@ -50,16 +50,20 @@ fn as_text(numbers: &[u64]) -> Result<String, StoreError> {
     serde_json::to_string(numbers).map_err(|e| StoreError::Db(e.to_string()))
 }
 
+const HEADS_KEPT: u32 = 5;
+
 impl BotStore {
     pub fn put_head_pass(&self, row: &HeadPass) -> Result<(), StoreError> {
-        self.lock().execute(
+        let repo = row.repo.to_ascii_lowercase();
+        let db = self.lock();
+        db.execute(
             "INSERT INTO bot_head_passes
                  (repo, pull, head, passed, reason, links, bugs, body, created_ms)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(repo, pull, head) DO UPDATE SET
                  passed = ?4, reason = ?5, links = ?6, bugs = ?7, body = ?8, created_ms = ?9",
             params![
-                row.repo.to_ascii_lowercase(),
+                repo,
                 row.pull as i64,
                 row.head,
                 row.passed,
@@ -69,6 +73,22 @@ impl BotStore {
                 row.body,
                 row.created_ms
             ],
+        )?;
+        db.execute(
+            "DELETE FROM bot_head_passes
+             WHERE repo = ?1 AND pull = ?2 AND head <> ?3 AND head NOT IN (
+                 SELECT head FROM bot_head_passes WHERE repo = ?1 AND pull = ?2
+                 ORDER BY created_ms DESC, rowid DESC LIMIT ?4)",
+            params![repo, row.pull as i64, row.head, HEADS_KEPT],
+        )?;
+        Ok(())
+    }
+
+    pub fn keep_open_head_passes(&self, repo: &str, open: &[u64]) -> Result<(), StoreError> {
+        self.lock().execute(
+            "DELETE FROM bot_head_passes
+             WHERE repo = ?1 AND pull NOT IN (SELECT value FROM json_each(?2))",
+            params![repo.to_ascii_lowercase(), as_text(open)?],
         )?;
         Ok(())
     }

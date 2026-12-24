@@ -105,7 +105,7 @@ impl Gates for FakeGates {
         })
     }
 
-    fn changes(&self, _: &Repo, _: u64) -> Result<Changes, HostError> {
+    fn changes(&self, _: &Repo, _: u64, _: &str) -> Result<Changes, HostError> {
         let path = self.with(|s| s.path.clone());
         Ok(Changes {
             commits: 1,

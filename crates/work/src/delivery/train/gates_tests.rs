@@ -85,7 +85,7 @@ impl Gates for Fake {
         })
     }
 
-    fn changes(&self, _: &Repo, number: u64) -> Result<Changes, HostError> {
+    fn changes(&self, _: &Repo, number: u64, _: &str) -> Result<Changes, HostError> {
         self.with(|w| {
             w.changes_calls += 1;
             Ok(w.files.get(&number).cloned().unwrap_or_else(|| docs(1)))

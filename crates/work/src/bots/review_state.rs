@@ -1,5 +1,6 @@
 use rusqlite::{params, OptionalExtension};
 
+use super::review::Verdict;
 use super::store::{BotStore, StoreError};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -312,6 +313,28 @@ impl BotStore {
         )?;
         let rows = query.query_map(params![project, limit], review_of)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn review_of_head(
+        &self,
+        repo: &str,
+        pull: u64,
+        head_sha: &str,
+    ) -> Result<Option<ReviewRow>, StoreError> {
+        let db = self.lock();
+        Ok(db
+            .query_row(
+                "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium,
+                        low, too_large, created_ms, model
+                 FROM bot_reviews
+                 WHERE lower(repo) = lower(?1) AND pull = ?2 AND head_sha = ?3
+                 ORDER BY too_large, (verdict = ?4 AND total = 0),
+                          (trim(coalesce(model, '')) = ''), created_ms DESC, project
+                 LIMIT 1",
+                params![repo, pull as i64, head_sha, Verdict::Merge.as_str()],
+                review_of,
+            )
+            .optional()?)
     }
 
     pub fn review_at(

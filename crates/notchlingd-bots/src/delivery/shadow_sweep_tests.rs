@@ -1,4 +1,4 @@
-use super::{results_granted, ShadowApp, ShadowSweep, EVERY_SECS, MAX_PULLS, NEEDS_CHECKS};
+use super::{results_granted, ShadowApp, ShadowSweep, EVERY_SECS, MAX_PULLS};
 use crate::bots_loop::Sweep;
 use crate::delivery_facts::{LiveStores, Stores};
 use crate::delivery_host::WOULD_ASK_TOLD;
@@ -6,6 +6,7 @@ use crate::delivery_train::rig_tests::{config_text, landing_rig, pull, rig, Rig}
 use crate::delivery_train::TrainSweep;
 use crate::switches::SwitchFlag;
 use notchling_engine::delegate::record::Delegation;
+use notchling_locale::delivery as words;
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::shadow::{self, End};
 use notchling_work::delivery::train::github::Jwt;
@@ -129,7 +130,9 @@ impl WriteTransport for GitHub {
             let ended = self.ends.lock().expect("lock").get(&number).cloned();
             return reply(
                 200,
-                ended.unwrap_or_else(|| json!({"commits": 1, "state": "open"})),
+                ended.unwrap_or_else(
+                    || json!({"commits": 1, "state": "open", "head": {"sha": head(number)}}),
+                ),
             );
         }
         reply(404, json!({}))
@@ -303,7 +306,12 @@ fn without_any_app_nothing_is_read_and_the_reason_says_so() {
     assert!(made.rows().is_empty());
     assert!(made.github.calls().is_empty());
     let why = made.last().error.expect("why");
-    assert!(why.contains("there is no GitHub App"), "{why}");
+    assert!(
+        why.contains(&words::shadow_no_app(
+            notchling_work::delivery::config::FILE
+        )),
+        "{why}"
+    );
 }
 
 #[test]
@@ -390,7 +398,7 @@ fn check_runs_that_are_refused_name_the_checks_permission() {
     made.pass();
     assert!(made.rows().is_empty());
     let why = made.last().error.expect("why");
-    assert!(why.contains(NEEDS_CHECKS), "{why}");
+    assert!(why.contains(words::shadow_needs_checks()), "{why}");
     assert_eq!(made.counted(), 0);
 }
 

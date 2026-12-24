@@ -570,3 +570,36 @@ fn a_change_always_waits_for_the_paths_and_the_weakened_proof() {
     }
     assert!(with("{").always_waits(&[]));
 }
+
+const GATE_WIRING: [&str; 17] = [
+    "crates/notchlingd/src/daemon/wiring_bots.rs",
+    "crates/notchlingd-bots/src/bots/tool_free.rs",
+    "crates/notchlingd-bots/src/delivery/facts.rs",
+    "crates/notchlingd-bots/src/delivery/shadow_sweep.rs",
+    "crates/notchlingd-bots/src/delivery/host.rs",
+    "crates/notchlingd-core/src/delegate/claude_seat.rs",
+    "crates/engine/src/delegate/target.rs",
+    "crates/engine/src/delegate/agent_target.rs",
+    "crates/engine/src/delegate/agy_target.rs",
+    "crates/engine/src/delegate/build_target.rs",
+    "crates/engine/src/delegate/claude_target.rs",
+    "crates/engine/src/delegate/codex_target.rs",
+    "crates/engine/src/delegate/claude_bare.rs",
+    "crates/engine/src/delegate/claude_network.rs",
+    "crates/engine/src/delegate/claude_run.rs",
+    "crates/engine/src/delegate/agy_run.rs",
+    "crates/engine/src/delegate/codex_run.rs",
+];
+
+#[test]
+fn the_files_that_wire_the_gate_or_keep_the_bots_tool_less_exist_and_always_wait() {
+    let rules = built_in();
+    for path in GATE_WIRING {
+        assert!(
+            repository().join(path).is_file(),
+            "{path} is gone: change ALWAYS and FLOOR with it"
+        );
+        assert!(rules.always_waits(&[file(path, 1)]), "{path}");
+        assert_eq!(rules.classify(&[file(path, 1)], 1), Tier::T2, "{path}");
+    }
+}

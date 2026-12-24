@@ -67,3 +67,32 @@ fn a_pass_is_kept_for_the_exact_head() {
     let kept = store.head_pass("octo/hello", 7, &row.head).unwrap();
     assert!(!kept.unwrap().covers(&[12], &[]));
 }
+
+#[test]
+fn only_the_newest_heads_of_a_pull_are_kept() {
+    let store = BotStore::in_memory_for_tests();
+    let row = |pull: u64, n: u64| HeadPass {
+        repo: "Octo/Hello".into(),
+        pull,
+        head: format!("{n:040}"),
+        passed: true,
+        reason: "no bug linked".into(),
+        links: Vec::new(),
+        bugs: Vec::new(),
+        body: "hash".into(),
+        created_ms: n as i64,
+    };
+    store.put_head_pass(&row(8, 0)).unwrap();
+    for n in 1..=8 {
+        store.put_head_pass(&row(7, n)).unwrap();
+    }
+    let kept = |pull: u64, n: u64| {
+        store
+            .head_pass("octo/hello", pull, &format!("{n:040}"))
+            .unwrap()
+            .is_some()
+    };
+    let heads: Vec<u64> = (1..=8).filter(|n| kept(7, *n)).collect();
+    assert_eq!(heads, [4, 5, 6, 7, 8]);
+    assert!(kept(8, 0));
+}

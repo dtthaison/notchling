@@ -170,11 +170,16 @@ fn the_author_is_the_newest_write_job_on_the_branch_before_the_review() {
 fn the_job_with_this_head_is_the_author_before_a_newer_one_on_the_branch() {
     let row = bot("aaa");
     let with_head = job(Some("agent/x"), Some("aaa"), Some("opus"), (10.0, 20.0));
-    let newer = job(Some("agent/x"), None, Some("sonnet"), (30.0, 40.0));
+    let newer = job(Some("agent/x"), None, Some("gemini-4-carbon"), (30.0, 40.0));
     let after = job(Some("agent/x"), Some("aaa"), Some("haiku"), (150.0, 160.0));
-    let records = [with_head, newer, after];
+    let records = [with_head.clone(), newer, after];
     let found = reviewed(&records, "agent/x", "aaa", Some(&row));
     assert_eq!(found.author_model.as_deref(), Some("opus"));
+    let own = job(Some("agent/x"), None, Some("sonnet"), (30.0, 40.0));
+    assert_eq!(
+        gap(&[with_head, own], Some(&row)),
+        Some(ReviewGap::SameModel)
+    );
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use super::config::{Caps, Config};
-use super::evidence::{review_gap, Facts};
+use super::evidence::{model_name, review_gap, Facts};
 use super::model::FileChange;
 use super::release_config::Floor;
 use super::shadow::DAY;
@@ -8,7 +8,9 @@ use super::train::gates::Reserved;
 use super::train::history::{Event, Kind};
 use crate::bots::review::Verdict;
 use crate::bots::review_state::ReviewRow;
+use notchling_engine::code_host::RemoteUrl;
 use notchling_engine::delegate::record::{Delegation, End};
+use notchling_engine::delegate::review_loop::same_model;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Review {
@@ -42,8 +44,9 @@ pub fn review_of(records: &[Delegation], branch: &str, head: &str) -> Review {
     };
     let kept = record.review.as_ref();
     let by = kept.and_then(|k| k.by.clone());
+    let ended = record.ended.unwrap_or(f64::MAX);
     Review {
-        author_model: record.model.clone(),
+        author_model: authored(records, branch, head, ended, by.as_deref()).flatten(),
         approved: by.is_some()
             && kept
                 .is_some_and(|k| k.findings.trim().is_empty() && !k.exhausted && !k.needs_person),
@@ -52,11 +55,12 @@ pub fn review_of(records: &[Delegation], branch: &str, head: &str) -> Review {
     }
 }
 
-fn written_by(
+fn authored(
     records: &[Delegation],
     branch: &str,
     head: &str,
     reviewed_at: f64,
+    reviewer: Option<&str>,
 ) -> Option<Option<String>> {
     let on_head = |r: &Delegation| !head.is_empty() && r.head.as_deref() == Some(head);
     let on_branch = |r: &Delegation| !branch.is_empty() && r.branch.as_deref() == Some(branch);
@@ -67,16 +71,41 @@ fn written_by(
     if mine.is_empty() {
         return None;
     }
-    let newest = |keep: &dyn Fn(&Delegation, f64) -> bool| {
-        mine.iter()
-            .filter_map(|r| r.ended.map(|ended| (ended, *r)))
-            .filter(|(ended, r)| keep(r, *ended))
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, r)| r)
+    let writers: Vec<&Delegation> = mine
+        .into_iter()
+        .filter(|r| r.started <= reviewed_at)
+        .collect();
+    let reviewer = model_name(&reviewer.map(str::to_string));
+    let its_own = writers.iter().find(|r| {
+        let wrote = model_name(&r.model);
+        matches!((&reviewer, &wrote), (Some(by), Some(wrote)) if same_model(by, wrote))
+    });
+    if let Some(record) = its_own {
+        return Some(record.model.clone());
+    }
+    if writers.iter().any(|r| model_name(&r.model).is_none()) {
+        return Some(None);
+    }
+    let last = |r: &Delegation| r.ended.unwrap_or(r.started);
+    let newest = |keep: &dyn Fn(&Delegation) -> bool| {
+        writers
+            .iter()
+            .filter(|r| keep(r))
+            .max_by(|a, b| last(a).total_cmp(&last(b)))
     };
-    let found = newest(&|r, _| on_head(r) && r.started <= reviewed_at)
-        .or_else(|| newest(&|r, ended| on_branch(r) && ended <= reviewed_at));
+    let found = newest(&|r| on_head(r)).or_else(|| newest(&|_| true));
     Some(found.and_then(|r| r.model.clone()))
+}
+
+pub fn elsewhere(remotes: &[String], repository: &str) -> bool {
+    let wanted = format!("/{}", repository.trim().to_ascii_lowercase());
+    let told: Vec<String> = remotes
+        .iter()
+        .filter_map(|text| RemoteUrl::parse(text).ok())
+        .filter(RemoteUrl::reaches_over_network)
+        .map(|url| url.key())
+        .collect();
+    !told.is_empty() && !told.iter().any(|key| key.ends_with(&wanted))
 }
 
 fn counts(review: &Review) -> bool {
@@ -99,7 +128,8 @@ pub fn reviewed(
         !head.is_empty() && row.head_sha == head && !row.too_large && named
     });
     let reviewed_at = row.map_or(f64::MAX, |row| row.created_ms as f64 / 1000.0);
-    let written = written_by(records, branch, head, reviewed_at);
+    let by = row.and_then(|row| row.model.as_deref());
+    let written = authored(records, branch, head, reviewed_at, by);
     let no_record = written.is_none();
     let author_model = written.flatten();
     let Some(row) = row else {

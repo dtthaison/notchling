@@ -4,6 +4,7 @@ use crate::delivery_host::{Keys, VaultJwt, VaultKeys};
 use crate::delivery_train::{Train, EVERY_MS};
 use crate::switches::SwitchFlag;
 use crate::vault_ops::VaultOps;
+use notchling_locale::delivery as words;
 use notchling_work::delivery::config::{self, Config, State as ConfigState};
 use notchling_work::delivery::evidence::Facts;
 use notchling_work::delivery::shadow::{self, End};
@@ -24,8 +25,6 @@ pub const MAX_PULLS: usize = 40;
 pub const MAX_SECS: u64 = 90;
 const SHOWN_ERRORS: usize = 3;
 const ERROR_CHARS: usize = 600;
-
-pub const NEEDS_CHECKS: &str = "the App needs the Checks and Commit statuses permissions (read)";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShadowApp {
@@ -98,8 +97,8 @@ impl Gates for Reading<'_> {
         self.host.standing(repo, config, main, pulls)
     }
 
-    fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError> {
-        self.host.changes(repo, number)
+    fn changes(&self, repo: &Repo, number: u64, head: &str) -> Result<Changes, HostError> {
+        self.host.changes(repo, number, head)
     }
 
     fn facts(
@@ -112,10 +111,10 @@ impl Gates for Reading<'_> {
     ) -> Result<Facts, HostError> {
         let checks = Host::checks(self.host, repo, &pull.head).map_err(|error| {
             let why = match error {
-                HostError::Refused(_) => NEEDS_CHECKS.to_string(),
+                HostError::Refused(_) => words::shadow_needs_checks().to_string(),
                 other => other.to_string(),
             };
-            HostError::Unavailable(format!("the check runs can't be read: {why}"))
+            HostError::Unavailable(words::shadow_checks_unreadable(&why))
         })?;
         gate_facts(
             self.stores,
@@ -218,10 +217,10 @@ impl ShadowSweep {
         let source = self.train.source();
         let branch = source
             .default_branch(repo)
-            .map_err(|e| format!("the default branch can't be read: {e}"))?;
+            .map_err(|e| words::shadow_branch_unreadable(&e.to_string()))?;
         let text = source
             .config_text(repo, &branch)
-            .map_err(|e| format!("{} can't be read: {e}", config::FILE))?;
+            .map_err(|e| words::shadow_file_unreadable(config::FILE, &e.to_string()))?;
         let loaded = config::load(text.as_deref());
         match loaded.state {
             ConfigState::Valid => Ok(Some(Project {
@@ -230,7 +229,7 @@ impl ShadowSweep {
                 text,
             })),
             ConfigState::Missing => Ok(None),
-            ConfigState::Broken => Err(format!("{} is broken", config::FILE)),
+            ConfigState::Broken => Err(words::shadow_file_broken(config::FILE)),
         }
     }
 
@@ -255,12 +254,9 @@ impl ShadowSweep {
     }
 
     fn host(&self, project: &Project) -> Result<(Arc<GithubHost>, Arc<dyn Stores>), String> {
-        let app = self.app(project).ok_or_else(|| {
-            format!(
-                "there is no GitHub App: set up your organization's App, or put deliveryAppId and deliveryAppKey in {}",
-                config::FILE
-            )
-        })?;
+        let app = self
+            .app(project)
+            .ok_or_else(|| words::shadow_no_app(config::FILE))?;
         let key = shadow::key(&project.repo.full());
         let mut hosts = lock(&self.hosts);
         if let Some((_, host, stores)) = hosts.get(&key).filter(|(held, ..)| *held == app) {
@@ -296,13 +292,11 @@ impl ShadowSweep {
             main: &open.main,
         };
         let late = || self.train.now().saturating_sub(at) >= MAX_SECS;
-        let too_long = format!("the pass took more than {MAX_SECS} seconds");
+        let too_long = words::shadow_too_long(&MAX_SECS.to_string());
         let mut errors = Vec::new();
         let ready: Vec<&GatePull> = open.pulls.iter().filter(|p| !p.draft).collect();
         if ready.len() > MAX_PULLS {
-            errors.push(format!(
-                "more than {MAX_PULLS} pull requests are open: only the first {MAX_PULLS} were judged"
-            ));
+            errors.push(words::shadow_too_many(&MAX_PULLS.to_string()));
         }
         for pull in ready.into_iter().take(MAX_PULLS) {
             if late() {
@@ -338,7 +332,9 @@ impl ShadowSweep {
 fn told(errors: &[String]) -> String {
     let mut shown: Vec<String> = errors.iter().take(SHOWN_ERRORS).cloned().collect();
     if errors.len() > SHOWN_ERRORS {
-        shown.push(format!("{} more", errors.len() - SHOWN_ERRORS));
+        shown.push(words::shadow_more(
+            &(errors.len() - SHOWN_ERRORS).to_string(),
+        ));
     }
     shown.join("; ")
 }

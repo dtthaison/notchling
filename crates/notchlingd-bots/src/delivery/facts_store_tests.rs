@@ -334,3 +334,99 @@ fn the_reviewers_row_of_this_head_is_read_from_the_bot_store() {
     assert_eq!(stores.bot_review(&repo(), 8, "abc"), None);
     assert_eq!(live(&github, None).bot_review(&repo(), 7, "abc"), None);
 }
+
+#[test]
+fn reviews_and_the_verifier_are_found_in_every_project_of_the_repository() {
+    use notchling_work::bots::{
+        CatchUp, Follow, Instance, Level, Overlap, TemplateRef, Trigger, TriggerKind,
+    };
+    let bots = Arc::new(BotStore::in_memory_for_tests());
+    let github = github(&[], "B", &[]);
+    let stores = live(&github, Some(&bots));
+    for (project, repo) in [("a-first", "O/N"), ("b-second", "o/n")] {
+        bots.set_project_repo(&ProjectRepo {
+            project: project.into(),
+            repo: repo.into(),
+            root: "work".into(),
+            trusted: Vec::new(),
+        })
+        .unwrap();
+    }
+    let mut second = bot_row("abc");
+    second.project = "b-second".into();
+    bots.add_review(&second).unwrap();
+    let found = stores.bot_review(&repo(), 7, "abc").expect("the review");
+    assert_eq!(found.project, "b-second");
+    let mut first = bot_row("abc");
+    first.project = "a-first".into();
+    first.verdict = "fix".into();
+    first.total = 2;
+    first.created_ms = 0;
+    bots.add_review(&first).unwrap();
+    let found = stores.bot_review(&repo(), 7, "abc").expect("the review");
+    assert_eq!((found.project.as_str(), found.total), ("a-first", 2));
+    bots.upsert_instance(&Instance {
+        bot: VERIFIER.into(),
+        project: "b-second".into(),
+        organization: "personal".into(),
+        level: Level::ReviewOnly,
+        follow: Follow::Follow,
+        template: TemplateRef {
+            id: "maintainer".into(),
+            version: 1,
+            hash: "h".into(),
+        },
+    })
+    .unwrap();
+    bots.add_trigger(&Trigger {
+        id: "t2".into(),
+        bot: VERIFIER.into(),
+        project: "b-second".into(),
+        kind: TriggerKind::Manual,
+        recipe: "verify_heads".into(),
+        active_hours: None,
+        overlap: Overlap::Skip,
+        catch_up: CatchUp::Merge,
+        budget_share: 0,
+        on: true,
+        since: 0,
+    })
+    .unwrap();
+    assert!(stores.verifier_ready(&repo()));
+}
+
+#[test]
+fn the_remotes_of_a_records_folder_tell_its_repository() {
+    let folder = std::env::temp_dir().join(format!("nl-facts-remotes-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&folder)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    };
+    git(&["init", "--quiet"]);
+    git(&[
+        "config",
+        "remote.origin.url",
+        "git@github.com:octo/other.git",
+    ]);
+    git(&[
+        "config",
+        "remote.upstream.url",
+        "https://github.com/o/n.git",
+    ]);
+    let record = super::wrote(&folder.to_string_lossy(), "claude-sonnet-5-6");
+    let got = live(&github(&[], "B", &[]), None).remotes(&record);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(
+        got,
+        [
+            "git@github.com:octo/other.git",
+            "https://github.com/o/n.git"
+        ]
+    );
+}

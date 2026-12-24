@@ -71,7 +71,7 @@ pub trait Gates: Send + Sync {
         pulls: &[GatePull],
     ) -> Result<Standings, HostError>;
 
-    fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError>;
+    fn changes(&self, repo: &Repo, number: u64, head: &str) -> Result<Changes, HostError>;
 
     fn facts(
         &self,
@@ -319,7 +319,7 @@ pub fn assess(
     pull: &GatePull,
     reserved: Reserved,
 ) -> Result<Assessed, HostError> {
-    let changes = under.gates.changes(under.repo, pull.number)?;
+    let changes = under.gates.changes(under.repo, pull.number, &pull.head)?;
     let mut facts = under
         .gates
         .facts(under.repo, pull, under.main, &changes, reserved)?;
@@ -443,7 +443,7 @@ pub fn sweep(
         } else if let Some((tier, merge)) = memo.has(pull.number, &pull.head, &open.main, at) {
             if merge {
                 let lines = gates
-                    .changes(repo, pull.number)
+                    .changes(repo, pull.number, &pull.head)
                     .map_or(u64::MAX, |c| lines_of(&c));
                 reserved = reserved.with(lines);
             }

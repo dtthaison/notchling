@@ -366,8 +366,8 @@ impl Gates for ConfiguredHost {
         self.pick(repo)?.standing(repo, config, main, pulls)
     }
 
-    fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError> {
-        self.pick(repo)?.changes(repo, number)
+    fn changes(&self, repo: &Repo, number: u64, head: &str) -> Result<Changes, HostError> {
+        self.pick(repo)?.changes(repo, number, head)
     }
 
     fn facts(

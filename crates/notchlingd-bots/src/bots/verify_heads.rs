@@ -27,6 +27,7 @@ pub const POLL_KEY: &str = "verifier.heads";
 pub const WAIT_KEY: &str = "verifier.heads.wait";
 pub const MAX_PER_RUN: usize = 5;
 pub const MAX_LINKED: usize = 3;
+const LISTED_AT_MOST: usize = 100;
 pub const FIRST_WAIT_MS: i64 = 3_600_000;
 pub const MAX_WAIT_MS: i64 = 24 * 3_600_000;
 const UNSUPPORTED: &str = "the Verifier's forge only posts check runs";
@@ -318,6 +319,14 @@ impl Recipe for VerifyHeads {
         let Some(pulls) = page.fresh() else {
             return RecipeOutcome::Failed;
         };
+        if pulls.len() < LISTED_AT_MOST {
+            let open: Vec<u64> = pulls
+                .iter()
+                .filter(|p| !p.closed)
+                .map(|p| p.number)
+                .collect();
+            let _ = ctx.store.keep_open_head_passes(&repo.full(), &open);
+        }
         let mut state = PollState::from_json(&saved.state);
         state.forget_closed(&repo, &pulls);
         let open: Vec<Pull> = pulls.into_iter().filter(|p| !p.closed).collect();

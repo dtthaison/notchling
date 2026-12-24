@@ -209,3 +209,27 @@ delivery-review-line-missing = { $project } #{ $pr }: reviewed by { $reviewer },
 delivery-review-nobody = nobody
 # In those lines, in place of the author's model when Notchling doesn't know it.
 delivery-review-unknown = unknown
+
+# Why a pull request was not judged, shown after its number: a new commit arrived while its files were read. It is tried again.
+delivery-head-moved = the head moved while the files were read
+
+# In notchling delivery shadow, why the last look at a project was not complete: the GitHub App lacks permissions.
+delivery-shadow-needs-checks = the App needs the Checks and Commit statuses permissions (read)
+# Same place. $why is why.
+delivery-shadow-checks-unreadable = the check runs can't be read: { $why }
+# Same place. $why is the error.
+delivery-shadow-branch-unreadable = the default branch can't be read: { $why }
+# Same place. $file is a file name; $why is the error.
+delivery-shadow-file-unreadable = { $file } can't be read: { $why }
+# Same place. $file is a file name.
+delivery-shadow-file-broken = { $file } is broken
+# Same place. $file is a file name; deliveryAppId and deliveryAppKey are keys in it and stay as they are.
+delivery-shadow-no-app = there is no GitHub App: set up your organization's App, or put deliveryAppId and deliveryAppKey in { $file }
+# Same place. $seconds is a number.
+delivery-shadow-too-long = the pass took more than { $seconds } seconds
+# Same place. $most is a number.
+delivery-shadow-too-many = more than { $most } pull requests are open: only the first { $most } were judged
+# The end of a list of errors that was cut. $more is how many are not shown.
+delivery-shadow-more = { $more } more
+# In notchling delivery shadow, shown while nothing is recorded yet. Secret Vault is a name.
+delivery-shadow-hint = Nothing is recorded yet. While the daemon runs with the bots and the Secret Vault on, it reads each project that has a delivery file and a GitHub App once every ten minutes and records its open pull requests that are not drafts.

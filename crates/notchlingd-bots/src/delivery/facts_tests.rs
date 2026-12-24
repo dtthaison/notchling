@@ -1,4 +1,5 @@
 use super::{gate_facts, is_trusted, trusted_of, Runs, Standing, Stores};
+use notchling_engine::delegate::options::{Options, Tool};
 use notchling_engine::delegate::record::Delegation;
 use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::delivery::config::{Caps, Config};
@@ -17,6 +18,7 @@ struct Fake {
     armed: bool,
     standing: Standing,
     review: Option<ReviewRow>,
+    records: Vec<Delegation>,
 }
 
 impl Fake {
@@ -26,6 +28,7 @@ impl Fake {
             armed: false,
             standing: Standing::default(),
             review: None,
+            records: Vec::new(),
         }
     }
 }
@@ -35,7 +38,11 @@ impl Stores for Fake {
         NOW
     }
     fn records(&self) -> Vec<Delegation> {
-        Vec::new()
+        self.records.clone()
+    }
+    fn remotes(&self, record: &Delegation) -> Vec<String> {
+        let name = record.folder.as_deref().unwrap_or_default();
+        vec![format!("https://github.com/{name}.git")]
     }
     fn events(&self, _project: &str) -> Option<Vec<Event>> {
         self.events.clone()
@@ -257,4 +264,50 @@ fn the_bots_review_stands_alone_only_for_the_projects_own_authors() {
     let stranger = facts_with(&fake, &config(), "stranger", &[]);
     assert!(!stranger.no_delegate_record);
     assert!(missing(&stranger).contains(&Item::OtherReviewer));
+}
+
+fn wrote(repository: &str, model: &str) -> Delegation {
+    let options = Options {
+        tool: Tool::Claude,
+        prompt: "build it".into(),
+        model: Some(model.into()),
+        effort: None,
+        folder: repository.into(),
+        out: None,
+        write: true,
+        session: None,
+        timeout: std::time::Duration::from_secs(30),
+        commands: Vec::new(),
+        map: false,
+    };
+    let mut record = Delegation::new("parent", repository, &options, 0.0001, 1);
+    record.ended = Some(0.0002);
+    record.branch = Some("agent/x".into());
+    record
+}
+
+#[test]
+fn a_writing_job_in_another_repository_is_no_writer_of_this_branch() {
+    let theirs = Fake {
+        review: Some(bot_row("abc")),
+        records: vec![wrote("octo/other", "claude-sonnet-5-6")],
+        ..Fake::quiet()
+    };
+    let facts = facts_with(&theirs, &config(), "maint", &[]);
+    assert!(facts.no_delegate_record && facts.author_model.is_none());
+    assert!(!missing(&facts).contains(&Item::OtherReviewer));
+    let ours = Fake {
+        records: vec![wrote("o/n", "claude-sonnet-5-6")],
+        ..theirs
+    };
+    let facts = facts_with(&ours, &config(), "maint", &[]);
+    assert!(missing(&facts).contains(&Item::OtherReviewer));
+    let mut same_head = wrote("octo/other", "claude-sonnet-5-6");
+    same_head.head = Some("abc".into());
+    let moved = Fake {
+        records: vec![same_head],
+        ..ours
+    };
+    let facts = facts_with(&moved, &config(), "maint", &[]);
+    assert!(missing(&facts).contains(&Item::OtherReviewer));
 }

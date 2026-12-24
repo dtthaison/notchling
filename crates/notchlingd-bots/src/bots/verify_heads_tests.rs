@@ -481,3 +481,25 @@ fn the_verifier_is_checked_against_its_pick_as_a_delegated_job() {
         assert!(recipe.delegated());
     }
 }
+
+#[test]
+fn the_passes_of_a_closed_pull_are_removed() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    rig.store
+        .put_head_pass(&HeadPass {
+            repo: "octo/hello".into(),
+            pull: 3,
+            head: SHA_C.into(),
+            passed: true,
+            reason: "no bug linked".into(),
+            links: Vec::new(),
+            bugs: Vec::new(),
+            body: "hash".into(),
+            created_ms: 1,
+        })
+        .unwrap();
+    let recipe = rig.recipe(Some(FakeVerifier::new("reproduced")));
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
+    assert_eq!(rig.store.head_pass("octo/hello", 3, SHA_C).unwrap(), None);
+    assert!(rig.pass_of(SHA_A).is_some());
+}

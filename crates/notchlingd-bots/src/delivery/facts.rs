@@ -9,12 +9,13 @@ use notchling_work::delivery::config::Config;
 use notchling_work::delivery::evidence::{self, Facts};
 use notchling_work::delivery::links::linked_issues;
 use notchling_work::delivery::revert;
-use notchling_work::delivery::sources::{self, reviewed};
+use notchling_work::delivery::sources::{self, elsewhere, reviewed};
 use notchling_work::delivery::train::checks::{self, CheckRun, Checks};
 use notchling_work::delivery::train::gates::{Changes, GatePull, Reserved};
 use notchling_work::delivery::train::history::{self, Event};
 use notchling_work::delivery::train::host::HostError;
 use notchling_work::github::{Error, GitHub, Issue, Repo};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -28,6 +29,9 @@ pub struct Standing {
 pub trait Stores: Send + Sync {
     fn now(&self) -> u64;
     fn records(&self) -> Vec<Delegation>;
+    fn remotes(&self, _record: &Delegation) -> Vec<String> {
+        Vec::new()
+    }
     fn events(&self, project: &str) -> Option<Vec<Event>>;
     fn reverts_armed(&self, project: &str, config: &Config, events: &[Event]) -> bool;
     fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Option<ReviewRow>;
@@ -129,6 +133,14 @@ impl Stores for LiveStores {
         record::read_all(&self.data_dir.join(record::FOLDER))
     }
 
+    fn remotes(&self, record: &Delegation) -> Vec<String> {
+        record
+            .folder
+            .as_deref()
+            .map(record::git_remotes)
+            .unwrap_or_default()
+    }
+
     fn events(&self, project: &str) -> Option<Vec<Event>> {
         history::load(&self.data_dir, Some(project)).ok()
     }
@@ -139,10 +151,8 @@ impl Stores for LiveStores {
 
     fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Option<ReviewRow> {
         let bots = self.bots.as_ref()?;
-        let (project, _) = bots.repo_owner(&repo.full()).ok().flatten()?;
-        bots.review_at(&project, &repo.full(), pull, head)
-            .ok()
-            .flatten()
+        bots.repo_owner(&repo.full()).ok().flatten()?;
+        bots.review_of_head(&repo.full(), pull, head).ok().flatten()
     }
 
     fn standing(
@@ -178,17 +188,21 @@ impl Stores for LiveStores {
         let Some(bots) = &self.bots else {
             return false;
         };
-        let Ok(Some((project, _))) = bots.repo_owner(&repo.full()) else {
+        if !matches!(bots.repo_owner(&repo.full()), Ok(Some(_))) {
             return false;
+        }
+        let ready = |project: &String| {
+            let installed = bots.list_instances(Some(project), None).is_ok_and(|all| {
+                all.iter()
+                    .any(|i| i.bot == VERIFIER && i.level != Level::Off)
+            });
+            installed
+                && bots
+                    .list_triggers(VERIFIER, project)
+                    .is_ok_and(|triggers| posts_checks(VERIFIER, &triggers))
         };
-        let installed = bots.list_instances(Some(&project), None).is_ok_and(|all| {
-            all.iter()
-                .any(|i| i.bot == VERIFIER && i.level != Level::Off)
-        });
-        installed
-            && bots
-                .list_triggers(VERIFIER, &project)
-                .is_ok_and(|triggers| posts_checks(VERIFIER, &triggers))
+        bots.projects_for_repo(&repo.full())
+            .is_ok_and(|projects| projects.iter().any(ready))
     }
 }
 
@@ -208,6 +222,23 @@ pub fn trusted_of(config: &Config) -> Vec<String> {
         .chain(config.author_apps.iter())
         .cloned()
         .collect()
+}
+
+fn records_here(stores: &dyn Stores, repo: &Repo, branch: &str, head: &str) -> Vec<Delegation> {
+    let (branch, head) = (branch.trim(), head.trim());
+    let full = repo.full();
+    let mut told: HashMap<Option<String>, bool> = HashMap::new();
+    let mut records = stores.records();
+    records.retain(|r| {
+        let same_head = !head.is_empty() && r.head.as_deref() == Some(head);
+        let named = !branch.is_empty() && r.branch.as_deref() == Some(branch);
+        same_head
+            || !named
+            || !*told
+                .entry(r.folder.clone())
+                .or_insert_with(|| elsewhere(&stores.remotes(r), &full))
+    });
+    records
 }
 
 pub struct Runs<'a> {
@@ -238,7 +269,8 @@ pub fn gate_facts(
     facts.verified_issue = standing.issues_verified;
     facts.trusted_author = is_trusted(&trusted_of(config), &pull.author);
     let row = stores.bot_review(repo, pull.number, &pull.head);
-    let mut review = reviewed(&stores.records(), &pull.branch, &pull.head, row.as_ref());
+    let records = records_here(stores, repo, &pull.branch, &pull.head);
+    let mut review = reviewed(&records, &pull.branch, &pull.head, row.as_ref());
     review.no_record &= facts.trusted_author;
     sources::fill(&mut facts, &review);
     let lines: u64 = changes.files.iter().map(|f| f.lines).sum();

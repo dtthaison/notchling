@@ -113,7 +113,7 @@ pub fn review_gap(facts: &Facts) -> Option<ReviewGap> {
     }
 }
 
-fn model_name(text: &Option<String>) -> Option<String> {
+pub(super) fn model_name(text: &Option<String>) -> Option<String> {
     text.as_deref()
         .and_then(|t| t.split('[').next())
         .map(|t| t.trim().to_ascii_lowercase())

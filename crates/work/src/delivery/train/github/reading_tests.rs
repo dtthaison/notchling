@@ -11,10 +11,15 @@ fn reading(script: &Arc<Script>, results: &[&str]) -> GithubHost {
 
 fn asked(results: &[&str]) -> serde_json::Value {
     let script = Script::new();
-    script.on("GET", "/pulls/7", 200, json!({"commits": 1}));
+    script.on(
+        "GET",
+        "/pulls/7",
+        200,
+        json!({"commits": 1, "head": {"sha": A}}),
+    );
     script.on("GET", "/pulls/7/files?per_page=100&page=1", 200, json!([]));
     reading(&script, results)
-        .changes(&repo(), 7)
+        .changes(&repo(), 7, A)
         .expect("changes");
     script.minted().expect("minted")["permissions"].clone()
 }
