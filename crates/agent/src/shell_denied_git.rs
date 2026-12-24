@@ -254,7 +254,7 @@ impl Finder<'_> {
         let writes_only = (GIT_CHANGES.contains(&sub) || sub == "pull") && !shows;
         let id = !writes_only && by_id(sub, rest);
         let quiet = listed && !prints && !shows && sub != "pull" && !(sub == "show" && id);
-        let known = own_store && dir.is_some() && builtin(sub) && !id;
+        let known = own_store && dir.is_some() && builtin(sub);
         if !quiet && !known || names_a_local_store(dir.as_deref(), sub, rest) {
             self.out.store_unknown = true;
         }
@@ -262,6 +262,9 @@ impl Finder<'_> {
             self.unread();
             return;
         };
+        if id && !quiet {
+            self.stored(&dir);
+        }
         match sub {
             _ if lists && !prints => {}
             _ if PRINTS.contains(&sub) && prints => self.git_shows(&dir, sub, rest, globs),

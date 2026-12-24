@@ -380,6 +380,21 @@ fn a_refused_path_that_no_rule_covers_is_not_flagged() {
 }
 
 #[test]
+fn text_that_only_talks_of_refusals_flags_nothing_and_a_huge_line_is_read_in_part() {
+    let (_root, folder) = project();
+    let hidden = rules(&folder, &["Read(secret/**)"]).hidden();
+    let log = "+    assert!(text.contains(\"Operation not permitted\"));\n";
+    let note = hidden.rule_note(&folder, "git log -p", log);
+    assert!(!note.contains(RULE_REFUSED), "{note}");
+    assert!(!refusal("function usePermission(filePermissions) {"));
+    assert!(refusal("npm ERR! code EPERM"));
+    let far = format!("EPERM {}secret/x.txt", "a ".repeat(WORDS_MOST));
+    assert_eq!(hidden.named_in(&folder, &far), None);
+    let near = "EPERM: operation not permitted, open 'secret/x.txt'";
+    assert_eq!(hidden.named_in(&folder, near), Some("Read(secret/**)"));
+}
+
+#[test]
 fn a_git_step_that_fails_on_a_denied_file_is_not_told_to_go_on() {
     let (_root, folder) = project();
     put(&folder, ".env", "content\n");

@@ -681,6 +681,10 @@ fn everyday_git_where_no_denied_file_is_tracked_asks_nothing() {
         "git --no-optional-locks status",
         "git clone https://example.com/a/b.git ./b",
         "git checkout 1a2b3c4",
+        "git show 1a2b3c4",
+        "git diff 1a2b3c4..HEAD",
+        "git log -p --since 2024",
+        "git grep 8080",
     ] {
         let found = walled(&project, Mode::Full, command);
         assert!(found.ran_freely(), "{command}: {:?}", found.verdict);

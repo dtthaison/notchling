@@ -16,6 +16,7 @@ const WALK_MOST: usize = 200_000;
 const WALK_LONGEST: Duration = Duration::from_secs(2);
 const TEXT_MOST: usize = 256 * 1024;
 const LINES_MOST: usize = 50;
+const WORDS_MOST: usize = 2_000;
 const NOT_PERMITTED: &str = "operation not permitted";
 const ANY_CASE: bool = cfg!(any(target_os = "macos", windows));
 
@@ -93,8 +94,13 @@ impl Hidden {
     pub fn refused_a_file(&self, output: &str, failed: bool) -> bool {
         let mut before = ["", ""];
         let (mut explained, mut coded) = (false, false);
+        let mut seen = 0;
         for line in output.lines() {
             if refusal(line) {
+                seen += 1;
+                if seen > LINES_MOST {
+                    break;
+                }
                 let spoken = says_refused(line);
                 let mut named = subjects(line);
                 named.retain(|path| spoken || path.starts_with('/'));
@@ -135,7 +141,12 @@ impl Hidden {
         failed: bool,
     ) -> Option<String> {
         let refused = !self.is_empty() && self.refused_a_file(output, failed);
-        (refused && !self.only_walks(cwd, command)).then(|| {
+        if !refused || self.only_walks(cwd, command) {
+            return None;
+        }
+        Some(if !failed {
+            String::from("\n[This names a refused file. If a deny rule covers it, it stays off limits: don't ask to run without the sandbox for it.]")
+        } else {
             format!("\n{RULE_REFUSED} some files here and this refusal can't be traced, so a run without the sandbox goes to the user. If it was one of those files, it stays off limits: don't ask to run without the sandbox for it.]")
         })
     }
@@ -164,10 +175,15 @@ impl Hidden {
     }
 
     pub fn named_in(&self, cwd: &Path, output: &str) -> Option<&str> {
+        if self.is_empty() {
+            return None;
+        }
+        let mut left = WORDS_MOST;
         for line in output.lines().filter(|line| refusal(line)).take(LINES_MOST) {
             let words = line.split(['\'', '"', '`', ':', ' ', '\t', ',', '(', ')']);
             let spaced = line.split(['\'', '"', ':']).map(str::trim);
             for word in words.chain(spaced).filter(|word| !word.is_empty()) {
+                left = left.checked_sub(1)?;
                 let path = paths::lexical(&cwd.join(word));
                 let real = paths::real(&path).ok();
                 let found = self.0.iter().find(|rule| {
@@ -185,10 +201,10 @@ impl Hidden {
 }
 
 fn refusal(line: &str) -> bool {
-    let line = line.to_ascii_lowercase();
-    [NOT_PERMITTED, "eperm", " deny("]
-        .iter()
-        .any(|mark| line.contains(mark))
+    says_refused(line)
+        || line
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word.eq_ignore_ascii_case("eperm"))
 }
 
 fn says_refused(line: &str) -> bool {
