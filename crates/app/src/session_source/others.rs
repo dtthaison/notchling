@@ -1,13 +1,15 @@
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use notchling_engine::sessions::Agent;
-use notchling_local_api::{ops, topics, Client, ClientError, CALL_TIMEOUT};
+use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ConnectOptions};
 use serde_json::{json, Value};
 
-use super::Shared;
+use super::{Shared, SourceConfig};
 
-pub(super) const FIRST_LIST_WAIT: Duration = Duration::from_secs(2);
+const FIRST_LIST_WAIT: Duration = Duration::from_secs(1);
+const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Others {
@@ -41,15 +43,8 @@ impl Others {
     }
 }
 
-fn counts(row: &Value) -> bool {
-    let tool = row.get("tool").and_then(Value::as_str);
-    row.get("node").is_none_or(Value::is_null)
-        && tool.is_some_and(|tool| tool != "claude" && tool != "shell")
-}
-
 fn parsed<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Agent> {
-    rows.filter(|row| counts(row))
-        .filter_map(|row| serde_json::from_value(row.clone()).ok())
+    rows.filter_map(|row| serde_json::from_value(row.clone()).ok())
         .collect()
 }
 
@@ -61,19 +56,52 @@ pub(super) fn subscribe(client: &mut Client) -> Result<bool, ClientError> {
     }
 }
 
-pub(super) fn first(client: &mut Client) -> Result<Option<Others>, ClientError> {
-    let args = json!({"tools": "all", "delegated": true});
-    client.set_timeout(FIRST_LIST_WAIT);
-    let listed = client.call(ops::SESSIONS_LIST, args);
-    client.set_timeout(CALL_TIMEOUT);
-    match listed {
-        Ok(Value::Array(list)) => Ok(Some(Others::from_list(&list))),
-        Ok(_) | Err(ClientError::Api(_) | ClientError::Timeout) => Ok(None),
-        Err(e) => Err(e),
+pub(super) struct FirstList {
+    asked: Instant,
+    answer: Receiver<Others>,
+}
+
+impl FirstList {
+    pub fn ask(config: &SourceConfig, options: &ConnectOptions) -> FirstList {
+        let (send, answer) = channel();
+        let (socket, version) = (config.socket.clone(), config.version.clone());
+        let options = *options;
+        std::thread::spawn(move || {
+            let args = json!({"tools": "others", "delegated": true});
+            let listed = Client::connect_with(&socket, ClientKind::App, &version, &options)
+                .and_then(|mut client| {
+                    client.set_timeout(LIST_TIMEOUT);
+                    client.call(ops::SESSIONS_LIST, args)
+                });
+            if let Ok(Value::Array(list)) = listed {
+                let _ = send.send(Others::from_list(&list));
+            }
+        });
+        FirstList {
+            asked: Instant::now(),
+            answer,
+        }
+    }
+
+    pub fn soon(&self) -> Option<Others> {
+        let left = FIRST_LIST_WAIT.saturating_sub(self.asked.elapsed());
+        self.answer.recv_timeout(left).ok()
+    }
+
+    pub fn late(&self) -> Option<Others> {
+        self.answer.try_recv().ok()
     }
 }
 
 impl Shared {
+    pub(super) fn first_others(&self, list: Others) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.others.is_none() {
+            state.others = Some(list);
+            state.generation += 1;
+        }
+    }
+
     pub(super) fn set_others(&self, others: Option<Others>) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.others != others {

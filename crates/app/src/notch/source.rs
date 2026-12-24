@@ -228,7 +228,7 @@ impl Source {
             Some(others) => others
                 .rows
                 .iter()
-                .filter(|row| RowTool::of(&row.id) == Some(RowTool::Notchling))
+                .filter(|row| notchling_list::is_row(&row.id))
                 .cloned()
                 .collect(),
             None => notchling_list::rows(&self.root.data_dir, self.root.fixture.is_some(), now_ms),
@@ -240,7 +240,7 @@ impl Source {
             Some(others) => others
                 .rows
                 .iter()
-                .filter(|row| matches!(RowTool::of(&row.id), Some(RowTool::Codex | RowTool::Agy)))
+                .filter(|row| RowTool::of(&row.id).is_some() && !notchling_list::is_row(&row.id))
                 .cloned()
                 .collect(),
             None => self.read_foreign_rows(now_ms),

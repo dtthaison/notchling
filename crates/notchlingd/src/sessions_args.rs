@@ -4,13 +4,21 @@ use notchling_engine::tools::folder::FolderCache;
 use notchling_local_api::ApiError;
 use serde_json::Value;
 
-pub(crate) fn every_tool(args: &Value) -> Result<bool, ApiError> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tools {
+    Claude,
+    Others,
+    All,
+}
+
+pub(crate) fn asked_tools(args: &Value) -> Result<Tools, ApiError> {
     match args.get("tools") {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::String(tools)) if tools == "claude" => Ok(false),
-        Some(Value::String(tools)) if tools == "all" => Ok(true),
+        None | Some(Value::Null) => Ok(Tools::Claude),
+        Some(Value::String(tools)) if tools == "claude" => Ok(Tools::Claude),
+        Some(Value::String(tools)) if tools == "others" => Ok(Tools::Others),
+        Some(Value::String(tools)) if tools == "all" => Ok(Tools::All),
         Some(_) => Err(ApiError::bad_request(
-            "sessions.list takes {\"tools\": \"all\" | \"claude\"}",
+            "sessions.list takes {\"tools\": \"all\" | \"others\" | \"claude\"}",
         )),
     }
 }

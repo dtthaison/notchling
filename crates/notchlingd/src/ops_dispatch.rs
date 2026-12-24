@@ -48,14 +48,30 @@ impl Ops {
         }
     }
 
+    fn other_rows(&self, delegated: bool) -> Vec<Value> {
+        let Some(other) = &self.every else {
+            return Vec::new();
+        };
+        let now = crate::acting_ops::now_ms();
+        let mut rows = other.values(now);
+        if delegated {
+            rows.extend(other.delegated_values(now));
+        }
+        rows
+    }
+
     pub(super) fn sessions_list(
         &self,
         caller: &Caller,
         args: &Value,
     ) -> Result<(Value, bool), ApiError> {
-        let every = every_tool(args)?;
+        let tools = asked_tools(args)?;
         let delegated = with_delegated(args)?;
         let (shell, codex) = with_remote_kinds(args)?;
+        if tools == Tools::Others {
+            return Ok((Value::Array(self.other_rows(delegated)), true));
+        }
+        let every = tools == Tools::All;
         let landed = self.first.wait(self.first_wait);
         let list = self
             .sessions
@@ -64,13 +80,7 @@ impl Ops {
             .clone();
         let list = if every {
             let mut rows = tagged(list, CLAUDE);
-            if let Some(other) = &self.every {
-                let now = crate::acting_ops::now_ms();
-                rows.extend(other.values(now));
-                if delegated {
-                    rows.extend(other.delegated_values(now));
-                }
-            }
+            rows.extend(self.other_rows(delegated));
             if let Some(shells) = &self.shells {
                 rows.extend(shells.rows());
             }

@@ -437,7 +437,7 @@ fn listed_sessions(others: &Others) -> impl Iterator<Item = Session> + '_ {
         .iter()
         .chain(others.delegated.iter())
         .filter_map(|agent| {
-            let tool = Tool::of(&agent.id).filter(|tool| *tool != Tool::Claude)?;
+            let tool = Tool::of(&agent.id)?;
             Some(Session {
                 transcript: agent.transcript_path.as_ref().map(PathBuf::from),
                 agent: agent.clone(),

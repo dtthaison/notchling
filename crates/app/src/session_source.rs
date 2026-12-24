@@ -26,6 +26,7 @@ mod connect;
 mod others;
 
 use connect::{connect, Connected};
+use others::FirstList;
 pub use others::Others;
 
 pub type Starter = Arc<dyn Fn(&Path) -> Result<Started, ClientError> + Send + Sync>;
@@ -661,6 +662,7 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 shells,
                 remote_codex,
                 others,
+                first_others,
                 prompts,
                 outbox,
                 asks,
@@ -677,7 +679,7 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 shared.reseed_asks(asks);
                 shared.set(Link::Daemon, Some(agents));
                 failures = 0;
-                follow(client, shared);
+                follow(client, first_others, shared);
             }
             Err(ClientError::UntrustedServer(_)) => {
                 link = Link::Untrusted;
@@ -793,12 +795,15 @@ fn catalog_due(last: Instant, now: Instant, asked: bool) -> bool {
     asked || now.saturating_duration_since(last) >= CATALOG_EVERY
 }
 
-fn follow(mut client: Client, shared: &Shared) {
+fn follow(mut client: Client, first_others: Option<FirstList>, shared: &Shared) {
     let mut last_read = Instant::now();
     if read_catalog(&mut client, shared).is_err() {
         return;
     }
     while !shared.stopped() {
+        if let Some(list) = first_others.as_ref().and_then(FirstList::late) {
+            shared.first_others(list);
+        }
         match client.next_event(Duration::from_millis(250)) {
             Ok(Some(event)) => {
                 let changed = changed_tool(&event.event, &event.data);

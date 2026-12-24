@@ -4,7 +4,7 @@ use notchling_engine::sessions::Agent;
 use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ConnectOptions};
 use serde_json::Value;
 
-use super::others::{self, Others};
+use super::others::{self, FirstList, Others};
 use super::{held_change, now_ms, remote_codex, remote_shells, split_remote, SourceConfig};
 use crate::chat::asks::{self, AskFeed};
 use crate::chat::outbox::OutboxFeed;
@@ -16,6 +16,7 @@ pub(super) struct Connected {
     pub shells: Vec<Agent>,
     pub remote_codex: Vec<Agent>,
     pub others: Option<Others>,
+    pub first_others: Option<FirstList>,
     pub prompts: Option<Vec<Value>>,
     pub outbox: OutboxFeed,
     pub asks: AskFeed,
@@ -65,15 +66,11 @@ pub(super) fn connect(
         Err(ClientError::Api(_)) => false,
         Err(e) => return Err(e),
     };
-    let followed_others = others::subscribe(&mut client)?;
+    let first_others = others::subscribe(&mut client)?.then(|| FirstList::ask(config, &options));
     let (mut agents, mut shells, mut codex) = split_remote(client.call_as::<Vec<Agent>>(
         ops::SESSIONS_LIST,
         serde_json::json!({"remote": ["shell", "codex"]}),
     )?);
-    let mut others = match followed_others {
-        true => others::first(&mut client)?,
-        false => None,
-    };
     let mut outbox = OutboxFeed::default();
     if outboxed {
         match client.call(ops::OUTBOX_LIST, serde_json::json!({})) {
@@ -99,6 +96,7 @@ pub(super) fn connect(
         },
         false => ReloadFeed::default(),
     };
+    let mut others = first_others.as_ref().and_then(FirstList::soon);
     while let Some(event) = client.next_event(Duration::ZERO)? {
         match event.event.as_str() {
             topics::SESSIONS_CHANGED => {
@@ -143,6 +141,7 @@ pub(super) fn connect(
         shells,
         remote_codex: codex,
         others,
+        first_others,
         prompts,
         outbox,
         asks,

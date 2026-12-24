@@ -449,6 +449,17 @@ fn delegated_rows_are_listed_only_when_asked_and_are_marked() {
     assert_eq!(marked[0]["tool"], "codex");
     assert_eq!(marked[0]["delegated"], true);
     assert!(marked[0]["transcriptPath"].is_string());
+    for (asked, every) in [
+        (list(json!({"tools": "others"})), &plain),
+        (list(json!({"tools": "others", "delegated": true})), &asked),
+    ] {
+        let added: Vec<(String, String)> = ids(every)
+            .into_iter()
+            .filter(|(_, tool)| tool != "claude")
+            .collect();
+        assert!(added.len() >= 2, "{added:?}");
+        assert_eq!(ids(&asked), added);
+    }
     let claude = list(json!({"delegated": true}));
     assert_eq!(claude.as_array().unwrap().len(), 1, "{claude}");
     let wrong = json!({"tools": "all", "delegated": "yes"});

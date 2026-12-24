@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
 use notchling_local_api::{
@@ -11,12 +11,31 @@ use crate::testutil::Scratch;
 
 type Running = (ServerHandle, JoinHandle<std::io::Result<()>>);
 
+#[derive(Default)]
+struct Gate {
+    open: Mutex<bool>,
+    moved: Condvar,
+}
+
+impl Gate {
+    fn pass(&self) {
+        let open = self.open.lock().unwrap();
+        let wait = Duration::from_secs(20);
+        let _ = self.moved.wait_timeout_while(open, wait, |open| !*open);
+    }
+
+    fn open(&self) {
+        *self.open.lock().unwrap() = true;
+        self.moved.notify_all();
+    }
+}
+
 struct Fake {
     topics: &'static [&'static str],
     list: Value,
     during: Arc<OnceLock<(ServerHandle, Value)>>,
     asked: Arc<Mutex<Vec<Value>>>,
-    takes: Duration,
+    gate: Option<Arc<Gate>>,
 }
 
 impl Handler for Fake {
@@ -32,7 +51,9 @@ impl Handler for Fake {
         if args.get("tools").is_none() {
             return Ok(json!([row("claude-job", "claude")]));
         }
-        std::thread::sleep(self.takes);
+        if let Some(gate) = &self.gate {
+            gate.pass();
+        }
         if let Some((handle, event)) = self.during.get() {
             handle.publish("sessions.others", "sessions.others", event);
         }
@@ -93,11 +114,11 @@ fn serve(
     list: Value,
     during: Option<Value>,
 ) -> Daemon {
-    serve_after(Duration::ZERO, socket, topics, list, during)
+    serve_behind(None, socket, topics, list, during)
 }
 
-fn serve_after(
-    takes: Duration,
+fn serve_behind(
+    gate: Option<Arc<Gate>>,
     socket: &Path,
     topics: &'static [&'static str],
     list: Value,
@@ -118,7 +139,7 @@ fn serve_after(
             list,
             during: held.clone(),
             asked: asked.clone(),
-            takes,
+            gate,
         }),
     )
     .expect("bind");
@@ -168,31 +189,27 @@ fn shows(view: &View, rows: &[&str]) -> bool {
 }
 
 #[test]
-fn the_first_list_leaves_out_claude_code_shells_and_other_machines() {
+fn the_first_list_keeps_delegated_jobs_apart() {
     let scratch = Scratch::new("ss-others");
     let socket = scratch.path().join(SOCKET_NAME);
-    let mut far = row("00000000000000a1/codex:far", "codex");
-    far["node"] = json!({"id": "00000000000000a1", "name": "m1", "online": true});
     let list = json!([
-        row("claude-job", "claude"),
         row("codex:a", "codex"),
         row("agy:b", "antigravity"),
         row("notchling:c", "notchling"),
         marked(row("codex:job", "codex")),
-        row("shell:j1", "shell"),
-        far,
     ]);
     let daemon = serve(&socket, WITH_OTHERS, list, None);
     let source = follow(&socket);
-    let view = wait_for(&source, "the first list", |v| v.link == Link::Daemon);
+    let view = wait_for(&source, "the first list", |v| v.others.is_some());
     assert_eq!(
         listed(&view),
         Some((vec!["codex:a", "agy:b", "notchling:c"], vec!["codex:job"]))
     );
-    assert_eq!(
-        daemon.asked.lock().unwrap()[1],
-        json!({"tools": "all", "delegated": true})
-    );
+    assert!(daemon
+        .asked
+        .lock()
+        .unwrap()
+        .contains(&json!({"tools": "others", "delegated": true})));
     daemon.stop();
 }
 
@@ -231,26 +248,35 @@ fn an_event_that_arrives_before_the_first_list_is_not_lost() {
         Some(event),
     );
     let source = follow(&socket);
-    let view = wait_for(&source, "the list", |v| v.link == Link::Daemon);
-    assert_eq!(listed(&view), Some((vec!["codex:new"], Vec::new())));
+    wait_for(&source, "the event", |v| shows(v, &["codex:new"]));
     daemon.stop();
 }
 
 #[test]
-fn a_slow_first_list_does_not_hold_up_the_link_and_comes_with_the_next_event() {
+fn a_slow_first_list_does_not_hold_up_the_link_and_shows_once_it_is_there() {
     let scratch = Scratch::new("ss-others-slow");
     let socket = scratch.path().join(SOCKET_NAME);
-    let takes = others::FIRST_LIST_WAIT + Duration::from_millis(400);
-    let event = json!({"rows": [row("codex:new", "codex")], "delegated": []});
+    let gate = Arc::new(Gate::default());
     let late = json!([row("codex:late", "codex")]);
-    let daemon = serve_after(takes, &socket, WITH_OTHERS, late, Some(event));
+    let daemon = serve_behind(Some(gate.clone()), &socket, WITH_OTHERS, late, None);
     let source = follow(&socket);
     let view = wait_for(&source, "the link", |v| v.link == Link::Daemon);
     assert_eq!(view.others, None);
     assert_eq!(names(view.agents.as_deref().unwrap_or(&[])), ["claude-job"]);
-    wait_for(&source, "the event", |v| shows(v, &["codex:new"]));
-    assert_eq!(daemon.asked.lock().unwrap().len(), 2);
+    gate.open();
+    wait_for(&source, "the late list", |v| shows(v, &["codex:late"]));
     daemon.stop();
+}
+
+#[test]
+fn a_late_first_list_does_not_replace_what_an_event_brought() {
+    let source = SessionSource::attached();
+    let of = |id: &str| Others::from_event(&json!({"rows": [row(id, "codex")]})).unwrap();
+    source.shared.first_others(of("codex:first"));
+    assert!(shows(&source.view(), &["codex:first"]));
+    source.shared.set_others(Some(of("codex:event")));
+    source.shared.first_others(of("codex:first"));
+    assert!(shows(&source.view(), &["codex:event"]));
 }
 
 #[test]
