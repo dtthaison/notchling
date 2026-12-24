@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 pub const DEFAULT_MS: u64 = 120_000;
 pub const MAX_MS: u64 = 600_000;
 pub const OUTPUT_MAX: usize = 4 * 1024 * 1024;
+const DENIAL_TAIL: usize = 4 * 1024;
+const TIMED_OUT: &str = "timed out";
 const HIDDEN_SUFFIXES: [&str; 7] = [
     "_TOKEN",
     "_URL",
@@ -185,7 +187,7 @@ impl Tool for Bash {
             if ctx.cancel.load(Ordering::SeqCst) {
                 ended = Some("interrupted");
             } else if started.elapsed() >= limit {
-                ended = Some("timed out");
+                ended = Some(TIMED_OUT);
             }
             if ended.is_some() {
                 kill_group(child.id());
@@ -210,6 +212,13 @@ impl Tool for Bash {
                     "\n[{why} after {} ms; the command was stopped]",
                     started.elapsed().as_millis()
                 ));
+                if why == TIMED_OUT && profile.is_some() && ctx.offline {
+                    text.push_str(if ctx.mode == crate::permission::Mode::Plan {
+                        "\n[Commands here have no network. Leave Plan mode before asking to run unsandboxed.]"
+                    } else {
+                        "\n[Commands here have no network. If this one needs it, set unsandboxed: true to ask the user.]"
+                    });
+                }
                 ToolOutput::error(text.trim_start_matches('\n'))
             }
             (None, Some(s)) if s.success() => {
@@ -222,10 +231,9 @@ impl Tool for Bash {
             (None, Some(s)) => {
                 let code = s.code().map_or("a signal".to_string(), |c| c.to_string());
                 text.push_str(&format!("\n[exit {code}]"));
-                if stderr.is_some_and(|b| {
-                    b.lock()
-                        .is_ok_and(|bytes| sandbox::denial(&String::from_utf8_lossy(&bytes)))
-                }) {
+                let tail = &bytes[bytes.len().saturating_sub(DENIAL_TAIL)..];
+                let denied = |bytes: &[u8]| sandbox::denial(&String::from_utf8_lossy(bytes));
+                if stderr.is_some_and(|b| denied(tail) || b.lock().is_ok_and(|b| denied(&b))) {
                     if ctx.mode == crate::permission::Mode::Plan {
                         text.push_str("\n[Sandbox denied this command. Leave Plan mode before asking to run unsandboxed.]");
                     } else {

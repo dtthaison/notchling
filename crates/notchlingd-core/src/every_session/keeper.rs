@@ -160,8 +160,11 @@ fn keep(kept: &Kept, room: &dyn Room, clock: &Clock, watch: &Watch, stop: &Atomi
         if followed {
             kept.refresh(now, kept.keeper_rule(), None);
         }
-        for rows in kept.take_out().into_iter().filter(|_| followed) {
-            let data = json!({ "rows": super::as_values(&rows) });
+        for lists in kept.take_out().into_iter().filter(|_| followed) {
+            let data = json!({
+                "rows": super::as_values(&lists.rows),
+                "delegated": super::as_values(&lists.delegated),
+            });
             room.publish(topics::SESSIONS_OTHERS, topics::SESSIONS_OTHERS, &data);
         }
         eyes.listen(kept);

@@ -168,6 +168,36 @@ fn the_test_report_lists_the_models_and_any_error() {
 }
 
 #[test]
+fn a_kept_model_is_named_and_a_long_list_is_cut() {
+    let many: Vec<String> = (0..60).map(|i| format!("m{i}")).collect();
+    let mut offered = vec!["free".to_string()];
+    offered.extend(many.clone());
+    let reply = json!({"name": "or", "models": many, "endpoint": {"models": offered},
+        "probe": {"ok": true, "reachable": true, "model": "free", "tools": "native"}});
+    let lines = report_lines(&reply);
+    assert!(lines.contains(
+        &"The endpoint's list leaves out free. Notchling keeps it, so a session can start on it."
+            .to_string()
+    ));
+    let models = lines.iter().find(|l| l.starts_with("models: ")).unwrap();
+    assert!(
+        models.ends_with("m49 and 10 more (--json lists them all)"),
+        "{models}"
+    );
+
+    let mut listed = reply.clone();
+    listed["probe"]["model"] = json!("m1");
+    assert!(!report_lines(&listed)
+        .iter()
+        .any(|l| l.contains("leaves out")));
+    let mut unknown = reply;
+    unknown["probe"]["model"] = json!("typo");
+    assert!(!report_lines(&unknown)
+        .iter()
+        .any(|l| l.contains("leaves out")));
+}
+
+#[test]
 fn the_done_line_names_the_endpoint_and_the_action() {
     let request = json!({"result": {"name": "work"}});
     assert!(done_line("add", &request).contains("endpoint work is added"));

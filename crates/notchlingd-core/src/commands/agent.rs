@@ -13,7 +13,7 @@ pub const ROWS: &[Row] = &[
     )),
     waits(row(
         "agent mcp request",
-        "notchling agent mcp request set|remove <name> [--url <url>] [--env <KEY>=${vault:<entry>}] [--header <Name>=${vault:<entry>}] [--replace] [--allow-http] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [-- <command> [args]]",
+        "notchling agent mcp request set|remove <name> [--url <url>] [--env <KEY>=${vault:<entry>}] [--header <Name>=${vault:<entry>}] [--headers-helper <command>] [--replace] [--allow-http] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [-- <command> [args]]",
         "ask to add, replace or remove an MCP server for Notchling's agent; the user says yes on a card, and a secret is never a value: it lives in the Vault and the server names it with ${vault:<entry>}",
         &[acts("agent.mcp.request")],
         "request",
@@ -44,7 +44,7 @@ pub const ROWS: &[Row] = &[
     row(
         "agent endpoint test",
         "notchling agent endpoint test <name> [--model <model>] [--json] [--socket <path>]",
-        "check that an endpoint answers, lists its models and supports tools, and keep the result",
+        "check that an endpoint answers, lists its models and supports tools, and keep the result; --model tests one model by name, and a model that works but isn't in the endpoint's list can then start a session",
         &[acts("agent.endpoint.test")],
         "none",
         true,

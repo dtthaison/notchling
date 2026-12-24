@@ -63,6 +63,34 @@ fn the_pick_refuses_what_the_endpoint_does_not_offer() {
 }
 
 #[test]
+fn a_model_kept_from_a_test_starts_and_another_one_is_told_how_to_test_it() {
+    let mut row = Saved::new("gpu", "custom", "https://gpu.example/v1");
+    row.models = (0..30).map(|i| format!("m{i}")).collect();
+    row.named = vec!["free".into()];
+    let start = |model: &str| {
+        check_pick(
+            &json!({"endpoint": "gpu", "model": model}),
+            false,
+            &Defaults::default(),
+            |_| Some(Listed::of(&row)),
+        )
+    };
+    assert_eq!(start("free").unwrap().model, "free");
+    assert_eq!(start("m29").unwrap().model, "m29");
+    let refused = start("other").unwrap_err();
+    let data = refused.data.clone().unwrap();
+    assert_eq!(data["reason"], "bad_value");
+    assert_eq!(data["field"], "model");
+    for part in [
+        "gpu doesn't list the model other: free, m0,",
+        " m18 and 11 more.",
+        "notchling agent endpoint test gpu --model other",
+    ] {
+        assert!(refused.message.contains(part), "{}", refused.message);
+    }
+}
+
+#[test]
 fn full_is_for_the_app_only() {
     let args = json!({"endpoint": "gpu", "model": "qwen3", "mode": "full"});
     let refused = check_pick(&args, false, &Defaults::default(), lookup).unwrap_err();

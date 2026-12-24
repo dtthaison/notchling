@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use notchling_engine::tools::notchling_agent::trust;
 
 use super::new_session::{AccountChoice, NewSession, Pick, Section, Stage};
+use super::new_session_model::ModelField;
 use crate::accounts::agent::Endpoint;
 use crate::acting::Request;
 
@@ -67,6 +68,7 @@ impl AgentMode {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AgentOptions {
     pub model: Option<usize>,
+    pub field: ModelField,
     pub mode: AgentMode,
     pub network: bool,
     pub home: Option<PathBuf>,
@@ -158,6 +160,10 @@ impl NewSession {
         }
     }
 
+    pub fn agent_endpoint(&self) -> Option<&str> {
+        self.agent_pick().map(|(endpoint, ..)| endpoint)
+    }
+
     pub fn agent_models(&self) -> &[String] {
         self.agent_pick().map_or(&[], |(_, models, _)| models)
     }
@@ -168,10 +174,12 @@ impl NewSession {
     }
 
     pub fn agent_ready(&self) -> bool {
-        !self.agent_selected() || self.agent_model().is_some()
+        !self.agent_selected()
+            || self.agent_model().is_some() && self.agent.field.checking.is_none()
     }
 
     pub(super) fn agent_picked(&mut self) {
+        self.agent.field = ModelField::default();
         self.agent.model = self.agent_pick().and_then(|(_, models, preferred)| {
             preferred
                 .and_then(|p| models.iter().position(|m| m == p))
@@ -185,6 +193,7 @@ impl NewSession {
         }
         if i < self.agent_models().len() {
             self.agent.model = Some(i);
+            self.agent.field = ModelField::default();
             self.reset_stage();
         }
     }

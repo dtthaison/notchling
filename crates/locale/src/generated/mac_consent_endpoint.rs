@@ -31,20 +31,24 @@ pub mod words {
             crate::format(Text(23990, 5), &[Arg::Str(entry)])
         }
 
+        pub fn endpoint_mcp_helper(command: &str) -> String {
+            crate::format(Text(23990, 6), &[Arg::Str(command)])
+        }
+
         pub fn endpoint_mcp_remove(name: &str) -> String {
-            crate::format(Text(23990, 6), &[Arg::Str(name)])
+            crate::format(Text(23990, 7), &[Arg::Str(name)])
         }
 
         pub fn endpoint_mcp_set(name: &str, kind: &str, summary: &str, secrets: &str) -> String {
-            crate::format(Text(23990, 7), &[Arg::Str(name), Arg::Str(kind), Arg::Str(summary), Arg::Str(secrets)])
+            crate::format(Text(23990, 8), &[Arg::Str(name), Arg::Str(kind), Arg::Str(summary), Arg::Str(secrets)])
         }
 
         pub fn endpoint_remove(name: &str) -> String {
-            crate::format(Text(23990, 8), &[Arg::Str(name)])
+            crate::format(Text(23990, 9), &[Arg::Str(name)])
         }
 
         pub fn endpoint_update(name: &str, url: &str, key: &str) -> String {
-            crate::format(Text(23990, 9), &[Arg::Str(name), Arg::Str(url), Arg::Str(key)])
+            crate::format(Text(23990, 10), &[Arg::Str(name), Arg::Str(url), Arg::Str(key)])
         }
     }
 }
@@ -58,6 +62,7 @@ pub(super) const MODULE: Module = Module {
         "consent-endpoint-claude-mcp-remove",
         "consent-endpoint-key-none",
         "consent-endpoint-key-vault",
+        "consent-endpoint-mcp-helper",
         "consent-endpoint-mcp-remove",
         "consent-endpoint-mcp-set",
         "consent-endpoint-remove",
@@ -71,6 +76,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Remove MCP server "), Part::Str(0), Part::Lit(" from Claude Code.")]),
             Body::Plain("no key"),
             Body::Parts(&[Part::Lit("key from Vault entry "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("For its headers it runs: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Remove MCP server "), Part::Str(0), Part::Lit(".")]),
             Body::Parts(&[Part::Lit("Save MCP server "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit("): "), Part::Str(2), Part::Lit(". Vault entries: "), Part::Str(3)]),
             Body::Parts(&[Part::Lit("Remove endpoint "), Part::Str(0), Part::Lit(". A key Notchling saved for it is removed too.")]),

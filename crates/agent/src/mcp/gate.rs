@@ -104,7 +104,15 @@ pub fn server_passes(server: &Server) -> bool {
                 })
                 && pairs(env, false)
         }
-        Wire::Http { url, headers } => passes(Slot::Url, url) && pairs(headers, true),
+        Wire::Http {
+            url,
+            headers,
+            helper,
+        } => {
+            passes(Slot::Url, url)
+                && pairs(headers, true)
+                && helper.as_deref().is_none_or(helper_passes)
+        }
     };
     passes(Slot::Name, &server.name)
         && wire
@@ -132,6 +140,25 @@ pub fn shown_words(command: &str, args: &[String]) -> Vec<String> {
             }
         })
         .collect()
+}
+
+fn helper_passes(command: &str) -> bool {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    passes(Slot::Arg(None), command)
+        && words.iter().enumerate().all(|(at, word)| {
+            let before = at.checked_sub(1).map(|i| words[i]);
+            passes(Slot::Arg(before), word)
+        })
+}
+
+pub fn shown_helper(command: &str) -> String {
+    if helper_passes(command) {
+        return command.to_string();
+    }
+    let mut words = command.split_whitespace().map(str::to_string);
+    let first = words.next().unwrap_or_default();
+    let rest: Vec<String> = words.collect();
+    shown_words(&first, &rest).join(" ")
 }
 
 pub fn shown_pairs(map: &BTreeMap<String, String>, header: bool) -> BTreeMap<String, String> {

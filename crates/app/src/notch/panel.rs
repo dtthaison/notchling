@@ -220,11 +220,12 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
         let Ok((source, answer)) = taken else {
             break;
         };
-        let (claude, prompts, live, note, answered, outbox, asks, gates) = match answer {
+        let (claude, others, prompts, live, note, answered, outbox, asks, gates) = match answer {
             Some(answer) => {
                 let note = answer.note();
                 (
                     answer.agents,
+                    answer.others,
                     answer.prompts,
                     answer.tools,
                     note,
@@ -235,6 +236,7 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
                 )
             }
             None => (
+                None,
                 None,
                 None,
                 ToolLive::default(),
@@ -249,6 +251,7 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
             let (source, loaded, prefs) = cx
                 .background_executor()
                 .spawn(async move {
+                    source.others = others;
                     let loaded = source.load_live(claude, prompts, &live, now_ms());
                     let prefs = NotchPrefs::read(&source.root.data_dir);
                     (source, loaded, prefs)

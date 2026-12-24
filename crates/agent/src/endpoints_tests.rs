@@ -118,7 +118,7 @@ fn upsert_replaces_by_name_and_remove_returns_the_row() {
     let mut registry = Registry::default();
     registry.upsert(Saved::new("a", "custom", "https://a.example/v1"));
     let mut again = Saved::new("A", "custom", "https://b.example/v1");
-    again.models = (0..80).map(|i| format!("m{i}")).collect();
+    again.models = (0..MAX_MODELS + 5).map(|i| format!("m{i}")).collect();
     registry.upsert(again);
     assert_eq!(registry.endpoints.len(), 1);
     assert_eq!(registry.get("a").unwrap().url, "https://b.example/v1");
@@ -229,4 +229,146 @@ fn a_failing_probe_is_kept_in_the_report() {
     assert!(!report.probe.ok && report.probe.reachable);
     assert_eq!(report.probe.error.as_deref(), Some("bad key"));
     assert_eq!(report.probe.model.as_deref(), Some("m"));
+}
+
+fn refusing(code: u16) -> Fake {
+    Fake {
+        models: Ok(vec![entry("listed", None)]),
+        answer: Err(ProviderError::Status {
+            code,
+            message: "no".into(),
+        }),
+    }
+}
+
+fn gpu() -> Saved {
+    Saved::new("gpu", "custom", "https://gpu.example/v1")
+}
+
+#[test]
+fn a_model_that_answers_is_offered_though_the_list_leaves_it_out() {
+    let provider = Fake {
+        models: Ok(vec![entry("big", None), entry("small", None)]),
+        answer: Ok(calling()),
+    };
+    let mut row = gpu();
+    row.learn(&test(&provider, Some("free"), &cancel()));
+    assert_eq!(row.models, ["big", "small"]);
+    assert_eq!(row.offered(), ["free", "big", "small"]);
+
+    row.learn(&test(&provider, None, &cancel()));
+    assert_eq!(row.offered(), ["free", "big", "small"]);
+    row.learn(&test(&provider, Some("small"), &cancel()));
+    assert_eq!(row.offered(), ["free", "big", "small"]);
+}
+
+#[test]
+fn a_busy_or_unpaid_model_is_kept_and_an_unknown_one_is_forgotten() {
+    for code in [429, 402] {
+        let mut row = gpu();
+        row.learn(&test(&refusing(code), Some("free"), &cancel()));
+        assert_eq!(row.offered(), ["free", "listed"], "{code}");
+        assert!(!row.probe.as_ref().unwrap().ok);
+    }
+    for code in [400, 401, 403, 500, 503] {
+        let mut row = gpu();
+        row.learn(&test(&refusing(code), Some("free"), &cancel()));
+        assert_eq!(row.offered(), ["listed"], "{code}");
+        row.named = vec!["free".into()];
+        row.learn(&test(&refusing(code), Some("free"), &cancel()));
+        assert_eq!(row.offered(), ["free", "listed"], "{code}");
+    }
+    let mut row = gpu();
+    row.named = vec!["free".into(), "other".into()];
+    row.learn(&test(&refusing(404), Some("free"), &cancel()));
+    assert_eq!(row.offered(), ["other", "listed"]);
+}
+
+#[test]
+fn a_model_the_list_takes_up_later_is_offered_once() {
+    let mut row = gpu();
+    row.models = vec!["a".into(), "free".into()];
+    row.named = vec!["free".into(), "b".into()];
+    assert_eq!(row.offered(), ["b", "a", "free"]);
+}
+
+#[test]
+fn an_endpoint_without_a_list_is_tested_with_the_named_model() {
+    for code in [404, 405, 501] {
+        let provider = Fake {
+            models: Err(ProviderError::Status {
+                code,
+                message: "no such page".into(),
+            }),
+            answer: Ok(calling()),
+        };
+        let report = test(&provider, Some("only"), &cancel());
+        assert!(report.probe.ok && report.probe.reachable, "{code}");
+        let mut row = gpu();
+        row.learn(&report);
+        assert_eq!(row.offered(), ["only"]);
+        assert!(!test(&provider, None, &cancel()).probe.reachable);
+    }
+    let refused = Fake {
+        models: Err(ProviderError::Status {
+            code: 401,
+            message: "bad key".into(),
+        }),
+        answer: Ok(calling()),
+    };
+    assert!(!test(&refused, Some("only"), &cancel()).probe.reachable);
+}
+
+#[test]
+fn only_the_newest_named_models_are_kept_and_an_old_file_has_none() {
+    let mut row = gpu();
+    let provider = Fake {
+        models: Ok(vec![entry("listed", None)]),
+        answer: Ok(calling()),
+    };
+    for i in 0..MAX_NAMED + 3 {
+        row.learn(&test(&provider, Some(&format!("m{i}")), &cancel()));
+    }
+    assert_eq!(row.named.len(), MAX_NAMED);
+    assert_eq!(row.named[0], format!("m{}", MAX_NAMED + 2));
+    let old = r#"{"name":"gpu","preset":"custom","url":"https://gpu.example/v1","models":["a"]}"#;
+    let row: Saved = serde_json::from_str(old).unwrap();
+    assert_eq!(row.offered(), ["a"]);
+    assert!(!serde_json::to_string(&row).unwrap().contains("named"));
+}
+
+#[test]
+fn only_a_real_chat_reply_or_a_refusal_of_tools_shows_that_a_model_is_served() {
+    let served = |model: &str, answer: Result<Completion, ProviderError>| {
+        let fake = Fake {
+            models: Ok(vec![entry("big", None)]),
+            answer,
+        };
+        let report = test(&fake, Some(model), &cancel());
+        (report.probe.ok, report.serves)
+    };
+    let refuses = |text: &str| Err(ProviderError::Tools(text.into()));
+    assert_eq!(
+        served("free", refuses("free does not support tools")),
+        (true, Some(true))
+    );
+    assert_eq!(
+        served(
+            "functionary-typo",
+            refuses("functionary-typo is not a valid model ID")
+        ),
+        (false, None)
+    );
+    let typo = "functionary-typo is not a valid model ID";
+    let fake = Fake {
+        models: Ok(Vec::new()),
+        answer: refuses(typo),
+    };
+    let report = test(&fake, Some("functionary-typo"), &cancel());
+    assert_eq!(report.probe.error.as_deref(), Some(typo));
+    let page = Completion {
+        finish: crate::provider::CUT.into(),
+        ..Completion::default()
+    };
+    assert_eq!(served("free", Ok(page)), (false, None));
 }

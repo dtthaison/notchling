@@ -86,6 +86,8 @@ pub mod loader;
 mod loader_app_tests;
 #[cfg(test)]
 mod loader_change_tests;
+#[cfg(test)]
+mod loader_others_tests;
 pub mod log;
 #[cfg(test)]
 mod log_tests;

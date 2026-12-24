@@ -113,6 +113,7 @@ pub struct ToolContext {
     pub(crate) file_access: Option<FileAccess>,
     pub(crate) mode: Mode,
     pub(crate) shell_profile: Option<Arc<str>>,
+    pub(crate) offline: bool,
     pub images: bool,
 }
 
@@ -133,6 +134,7 @@ impl ToolContext {
             file_access: None,
             mode: Mode::Ask,
             shell_profile: None,
+            offline: false,
             images: false,
         }
     }

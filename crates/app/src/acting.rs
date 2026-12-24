@@ -442,6 +442,13 @@ impl Request {
         Request::new(ops::SESSION_NEW, args)
     }
 
+    pub fn endpoint_test(name: &str, model: &str) -> Request {
+        Request::new(
+            api_ops::AGENT_ENDPOINT_TEST,
+            json!({ "name": name, "model": model }),
+        )
+    }
+
     pub fn agent_trust(folder: &str) -> Request {
         Request::new(api_ops::AGENT_TRUST, json!({ "folder": folder }))
     }
