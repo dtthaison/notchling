@@ -210,6 +210,11 @@ impl Slot {
     }
 }
 
+#[cfg(all(test, unix))]
+const NO_THREAD: i32 = libc::EAGAIN;
+#[cfg(all(test, not(unix)))]
+const NO_THREAD: i32 = 1455;
+
 impl Drop for Slot {
     fn drop(&mut self) {
         self.shared.open.fetch_sub(1, Ordering::SeqCst);
@@ -234,7 +239,7 @@ impl Shared {
     ) -> io::Result<JoinHandle<()>> {
         #[cfg(test)]
         if *self.no_threads.lock().unwrap_or_else(|e| e.into_inner()) == Some(name) {
-            return Err(io::Error::from_raw_os_error(libc::EAGAIN));
+            return Err(io::Error::from_raw_os_error(NO_THREAD));
         }
         std::thread::Builder::new().name(name.into()).spawn(work)
     }
