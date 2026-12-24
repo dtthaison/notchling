@@ -9,6 +9,12 @@ pub(crate) const RULE_ASKS: &str = "A rule asks for this call, so the user decid
 pub(crate) const SECRET_FILE: &str = "changes a file that may hold secrets";
 pub(crate) const SECRET_READ: &str = "reads a file that may hold secrets";
 
+pub(crate) const DOWNLOADED: &str = "runs a downloaded script";
+pub(crate) const PUBLISHES: &str = "publishes a package";
+pub(crate) const IMAGES: &str = "pushes an image or logs in";
+pub(crate) const GITHUB: &str = "acts on GitHub";
+pub(crate) const LIVE: &str = "changes live infrastructure";
+
 const COMMANDS: &[(&str, &str)] = &[
     (r"\bsudo\b|\bdoas\b", "runs as another user"),
     (r"\bgit\s+push\b", "pushes to a remote"),
@@ -22,19 +28,16 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         r"\b(curl|wget)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b",
-        "runs a downloaded script",
+        DOWNLOADED,
     ),
     (
         r"\b(npm|pnpm|yarn|cargo|gem|twine|poetry|flutter|dart|swift|pod)\s+(trunk\s+)?(publish|push|upload)\b",
-        "publishes a package",
+        PUBLISHES,
     ),
-    (
-        r"\b(docker|podman)\s+(push|login)\b",
-        "pushes an image or logs in",
-    ),
+    (r"\b(docker|podman)\s+(push|login)\b", IMAGES),
     (
         r"\bgh\s+(pr|issue|release|repo|api|secret|workflow|gist|auth)\b",
-        "acts on GitHub",
+        GITHUB,
     ),
     (r"\b(ssh|scp|sftp|rsync)\b", "reaches another machine"),
     (
@@ -51,17 +54,40 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         r"\b(kubectl|helm)\s+(apply|delete|install|upgrade|rollout)\b|\bterraform\s+(apply|destroy|import)\b",
-        "changes live infrastructure",
+        LIVE,
     ),
     (r"\b(mkfs|diskutil|dd\s+if=)", "writes to a disk"),
     (r"\b(shutdown|reboot|halt)\b", "stops the machine"),
 ];
 
 pub(crate) const GIT_SETTINGS: &str = "changes Git's config or hooks";
+pub(crate) const AGENT_SETTINGS: &str = "changes an agent's or the system's own settings";
+
+const STARTS_ITSELF: &[&str] = &[
+    r"(^|/)\.(vscode|idea|zed|cursor|agents|clinerules|windsurf|roo|kiro)(/|$)",
+    r"(^|/)\.(husky|githooks|devcontainer|github|gitlab|circleci|buildkite|woodpecker|cargo|mvn|mise)(/|$)",
+    r"(^|/)(\.mcp\.json|\.gitmodules|\.gitattributes|\.lfsconfig|\.envrc|\.yarnrc(\.yml)?|\.npmrc|\.pnpmfile\.c?js|\.ripgreprc)$",
+    r"(^|/)(\.pre-commit-config\.ya?ml|\.?lefthook[^/]*\.[a-z]+|\.?simple-git-hooks\.[a-z]+|\.?mise(\.[^/]+)?\.toml)$",
+    r"(^|/)(\.gitlab-ci\.yml|\.travis\.yml|\.drone\.yml|\.cirrus\.yml|appveyor\.yml|(azure|bitbucket)-pipelines\.ya?ml|jenkinsfile)$",
+    r"(^|/)((agents|claude|gemini)(\.[^/]+)?\.md|\.cursorrules|\.windsurfrules)$",
+    r"(^|/)(\.exrc|\.nvimrc|\.nvim\.lua|\.vimrc|\.dir-locals\.el|\.devcontainer\.json|[^/]+\.code-workspace)$",
+];
+
+pub(crate) fn starts_itself(folder: Option<&Path>, input: &Value) -> bool {
+    static STARTS: OnceLock<Option<Regex>> = OnceLock::new();
+    let all = || Regex::new(&format!("(?i){}", STARTS_ITSELF.join("|"))).ok();
+    let Some(re) = STARTS.get_or_init(all).as_ref() else {
+        return true;
+    };
+    ["file_path", "path", "notebook_path"]
+        .iter()
+        .filter_map(|key| text_of(input, key))
+        .any(|path| forms(folder, path).iter().any(|form| re.is_match(form)))
+}
 
 const PATHS: &[(&str, &str)] = &[
     (
-        r"(^|/)\.git/?$|(^|/)\.git/(config|hooks)(/|$)|(^|/)\.gitconfig[^/]*/?$|(^|/)\.config/git(/|$)",
+        r"(^|/)\.git(/|$)|(^|/)\.gitconfig[^/]*/?$|(^|/)\.config/git(/|$)",
         GIT_SETTINGS,
     ),
     (
@@ -70,7 +96,7 @@ const PATHS: &[(&str, &str)] = &[
     ),
     (
         r"(^|/)\.(claude|codex|gemini|notchling)(/|$|\.json/?$)|(^|/)library/(launchagents|launchdaemons|keychains)(/|$)|^(~|/users/[^/]+|/home/[^/]+|/var/root|/root)(/library)?/?$",
-        "changes an agent's or the system's own settings",
+        AGENT_SETTINGS,
     ),
     (
         r"^/(private/?)?$|^/(private/)?(etc|usr|bin|sbin|system|library)(/|$)",
@@ -105,28 +131,54 @@ fn first_match(list: &[(Regex, &'static str)], text: &str) -> Option<&'static st
 }
 
 pub(crate) fn forms(folder: Option<&Path>, given: &str) -> Vec<String> {
-    let given = given.replace('\\', "/");
-    let path = Path::new(&given);
-    let joined = match folder {
-        Some(folder) if !path.is_absolute() => folder.join(path),
-        _ => path.to_path_buf(),
+    let slashed = given.replace('\\', "/");
+    let joined = |text: &str| {
+        let path = Path::new(text);
+        match folder {
+            Some(folder) if !path.is_absolute() => folder.join(path),
+            _ => path.to_path_buf(),
+        }
     };
-    let lexical = paths::lexical(&joined);
+    let lexical = paths::lexical(&joined(&slashed));
     let mut out = vec![
-        given.to_lowercase(),
+        slashed.to_lowercase(),
         lexical.to_string_lossy().to_lowercase(),
     ];
-    if let Some(real) = Some(&lexical)
-        .filter(|path| path.is_absolute())
-        .and_then(|path| paths::real(path).ok())
-    {
-        out.push(real.to_string_lossy().to_lowercase());
+    let followed = [joined(given), joined(&slashed), lexical];
+    let followed = followed.iter().filter(|path| path.is_absolute());
+    for real in followed.filter_map(|path| paths::walked(path)) {
+        let real = real.to_string_lossy().to_lowercase();
+        if !out[2..].contains(&real) {
+            out.push(real);
+        }
     }
     out
 }
 
+pub(crate) fn only_a_git_lock(why: &str, folder: Option<&Path>, given: &str) -> bool {
+    let lock = |form: &String| {
+        let split = below_worktree(form).rsplit_once('/');
+        split.is_some_and(|(dir, name)| {
+            name.ends_with(".lock") && (dir == ".git" || dir.ends_with("/.git"))
+        })
+    };
+    why == GIT_SETTINGS && !given.contains('$') && forms(folder, given).iter().all(lock)
+}
+
+fn below_worktree(form: &str) -> &str {
+    static WORKTREE: OnceLock<Option<Regex>> = OnceLock::new();
+    WORKTREE
+        .get_or_init(|| {
+            Regex::new(r"^(?:.*/)?\.(?:claude|codex|gemini|notchling)/worktrees/[^/]+(?:/|$)").ok()
+        })
+        .as_ref()
+        .and_then(|re| re.find(form))
+        .map_or(form, |found| &form[found.end()..])
+}
+
 pub(crate) fn path_ask(folder: Option<&Path>, given: &str) -> Option<&'static str> {
     forms(folder, given).iter().find_map(|form| {
+        let form = below_worktree(form);
         if sensitive(Path::new(form)) {
             Some(SECRET_FILE)
         } else {
@@ -137,6 +189,13 @@ pub(crate) fn path_ask(folder: Option<&Path>, given: &str) -> Option<&'static st
 
 pub(crate) fn raw_command_ask(command: &str) -> Option<&'static str> {
     first_match(commands(), command)
+}
+
+pub(crate) fn started_command_ask(command: &str) -> Option<&'static str> {
+    commands()
+        .iter()
+        .find(|(re, _)| re.find(command).is_some_and(|found| found.start() == 0))
+        .map(|(_, why)| *why)
 }
 
 pub(crate) const SECRET_URL: &str = "sends a value that looks like a secret in a URL";
@@ -167,11 +226,85 @@ const READ_VERBS: &[&str] = &[
 ];
 
 const WRITE_VERBS: &[&str] = &[
-    "create", "update", "delete", "remove", "replace", "set", "write", "send", "post", "put",
-    "patch", "add", "move", "rename", "upload", "run", "exec", "insert", "drop", "merge", "push",
-    "publish", "apply", "execute", "save", "submit", "approve", "commit", "edit", "modify",
-    "reply", "comment", "assign", "deploy", "trigger", "start", "stop", "cancel", "close",
-    "import", "sync", "copy", "clear", "reset", "invoke", "restart", "grant", "revoke", "invite",
+    "create",
+    "update",
+    "delete",
+    "remove",
+    "replace",
+    "set",
+    "write",
+    "send",
+    "post",
+    "put",
+    "patch",
+    "add",
+    "move",
+    "rename",
+    "upload",
+    "run",
+    "exec",
+    "insert",
+    "drop",
+    "merge",
+    "push",
+    "publish",
+    "apply",
+    "execute",
+    "save",
+    "submit",
+    "approve",
+    "commit",
+    "edit",
+    "modify",
+    "reply",
+    "comment",
+    "assign",
+    "deploy",
+    "trigger",
+    "start",
+    "stop",
+    "cancel",
+    "close",
+    "import",
+    "sync",
+    "copy",
+    "clear",
+    "reset",
+    "invoke",
+    "restart",
+    "grant",
+    "revoke",
+    "invite",
+    "pay",
+    "buy",
+    "withdraw",
+    "tweet",
+    "notify",
+    "install",
+    "uninstall",
+    "enable",
+    "disable",
+    "terminate",
+    "kill",
+    "destroy",
+    "purge",
+    "wipe",
+    "erase",
+    "ban",
+    "shutdown",
+    "reboot",
+    "subscribe",
+    "unsubscribe",
+    "confirm",
+    "accept",
+    "reject",
+    "eval",
+];
+
+const NOUN_VERBS: &[&str] = &[
+    "order", "call", "book", "email", "mail", "dm", "charge", "refund", "transfer", "purchase",
+    "checkout", "share", "forward", "schedule", "archive", "block", "register", "sign", "scale",
+    "delegate",
 ];
 
 const SECRET_BARE: &[&str] = &[
@@ -249,14 +382,27 @@ fn name_tokens(tool: &str) -> Vec<String> {
     tokens
 }
 
-pub(crate) fn mcp_reads(tool: &str) -> bool {
+fn names_one(tokens: &[String], list: &[&str]) -> bool {
+    tokens.iter().any(|token| list.contains(&token.as_str()))
+}
+
+pub(crate) fn mcp_writes(tool: &str) -> bool {
     let tokens = name_tokens(tool);
-    !tokens
-        .iter()
-        .any(|token| WRITE_VERBS.contains(&token.as_str()))
-        && tokens
-            .iter()
-            .any(|verb| READ_VERBS.contains(&verb.as_str()))
+    let joined = tokens.windows(2).any(|pair| {
+        matches!(pair[0].as_str(), "and" | "or" | "then") && names_one(&pair[1..], NOUN_VERBS)
+    });
+    joined
+        || names_one(&tokens, WRITE_VERBS)
+        || !names_one(&tokens, READ_VERBS) && names_one(&tokens, NOUN_VERBS)
+}
+
+pub(crate) fn writes_by_name(word: &str) -> bool {
+    let tokens = name_tokens(word);
+    names_one(&tokens, WRITE_VERBS) || names_one(&tokens, &["switch", "recheck", "use"])
+}
+
+pub(crate) fn mcp_reads(tool: &str) -> bool {
+    !mcp_writes(tool) && names_one(&name_tokens(tool), READ_VERBS)
 }
 
 fn strings_in(value: &Value, out: &mut Vec<String>) {
@@ -294,6 +440,12 @@ fn urls_in(value: &Value, out: &mut Vec<String>) {
         Value::Object(map) => map.values().for_each(|item| urls_in(item, out)),
         _ => {}
     }
+}
+
+pub(crate) fn names_url(input: &Value) -> bool {
+    let mut urls = Vec::new();
+    urls_in(input, &mut urls);
+    !urls.is_empty()
 }
 
 fn secret_url_in(input: &Value) -> bool {
@@ -335,9 +487,7 @@ pub(crate) fn hard_ask(
         }),
         Class::WebFetch => secret_url_in(input).then_some(SECRET_URL),
         Class::Mcp | Class::McpRead => {
-            if class == Class::Mcp && !mcp_reads(tool) {
-                Some(MCP_WRITES)
-            } else if secret_url_in(input) {
+            if secret_url_in(input) {
                 Some(SECRET_URL)
             } else {
                 secret_path_in(input, folder).then_some(SECRET_READ)

@@ -8,22 +8,47 @@ use std::sync::Mutex;
 const FIRST: &str = "LA001 - Len milk cotton 1.jpg";
 const SECOND: &str = "LA002 - Áo len sợi 2.jpg";
 
+type Shown = (String, Vec<&'static str>, Option<String>);
+
+struct Seen {
+    quoted: bool,
+    inline: bool,
+    unread: bool,
+    secret: Option<String>,
+    reach: String,
+    files: Vec<Shown>,
+}
+
 #[derive(Default)]
-struct Allowing(Mutex<Vec<(bool, bool)>>);
+struct Allowing(Mutex<Vec<Seen>>);
 
 impl Allowing {
     fn quoted(&self) -> Vec<bool> {
-        self.0.lock().unwrap().iter().map(|seen| seen.0).collect()
+        self.each(|seen| seen.quoted)
     }
 
     fn inline(&self) -> Vec<bool> {
-        self.0.lock().unwrap().iter().map(|seen| seen.1).collect()
+        self.each(|seen| seen.inline)
+    }
+
+    fn each<T>(&self, of: impl Fn(&Seen) -> T) -> Vec<T> {
+        self.0.lock().unwrap().iter().map(of).collect()
     }
 }
 
 impl Reviewer for Allowing {
     fn review(&self, review: &Review) -> Result<Ruling, String> {
-        self.0.lock().unwrap().push((review.quoted, review.inline));
+        let files = review.files.iter();
+        self.0.lock().unwrap().push(Seen {
+            quoted: review.quoted,
+            inline: review.inline,
+            unread: review.unread,
+            secret: review.secret.map(str::to_string),
+            reach: review.reach.to_string(),
+            files: files
+                .map(|file| (file.name.clone(), file.notes.clone(), file.text.clone()))
+                .collect(),
+        });
         Ok(Ruling::Allow("Ordinary work.".into()))
     }
 }
@@ -82,22 +107,32 @@ impl Run {
     }
 
     fn offline(&mut self) {
+        let place = Place::new(self.folder.path(), &[], &[], None);
+        self.reach(true, place);
+    }
+
+    fn reach(&mut self, offline: bool, place: Place) {
         let spill = self.folder.path().join("spill");
-        self.permissions.set_sandbox_reach(true, spill);
+        self.permissions.set_sandbox_reach(offline, spill, place);
     }
 
     fn shell(&mut self, sandboxed: bool, command: &str) -> Option<String> {
         let input = json!({"command": command, "unsandboxed": !sandboxed});
+        self.call(Access::Shell { sandboxed }, Class::Shell, "Bash", input)
+    }
+
+    fn call(&mut self, access: Access, class: Class, tool: &str, input: Value) -> Option<String> {
+        let detail = input.to_string();
         let request = Request {
-            class: Class::Shell,
-            tool: "Bash",
-            detail: command,
-            grant: format!("Bash:{command}"),
+            class,
+            tool,
+            detail: &detail,
+            grant: format!("{tool}:{detail}"),
         };
         let mut held = None;
         self.permissions.decide_access(
             &request,
-            &Access::Shell { sandboxed },
+            &access,
             &input,
             &Masker::none(),
             &mut |state, _, reason| {
@@ -323,9 +358,7 @@ fn a_quoted_command_with_another_reason_to_ask_never_reaches_the_reviewer() {
     let cases = [
         ("rm -rf build-output-directory", "deletes files"),
         ("cat .env.production.local", "secrets"),
-        ("sh written-here.sh --release", RUNS_WRITTEN),
-        ("sh never-committed.sh --release", RUNS_UNCOMMITTED),
-        ("make release-everything", RULE_ASKS),
+        ("make release-everything", crate::auto_hard_ask::RULE_ASKS),
     ];
     for (command, reason) in cases {
         run.permissions.observe(command);
@@ -334,17 +367,30 @@ fn a_quoted_command_with_another_reason_to_ask_never_reaches_the_reviewer() {
     }
     assert_eq!(run.reviewer.quoted(), [false; 0]);
     assert_eq!(run.asked.count(), cases.len());
+    for command in [
+        "sh written-here.sh --release",
+        "sh never-committed.sh --release",
+    ] {
+        run.permissions.observe(command);
+        assert_eq!(run.shell(true, command), None, "{command}");
+        let held = run.shell(false, command);
+        assert_eq!(held.as_deref(), Some(QUOTES), "{command}");
+    }
+    assert_eq!(run.reviewer.quoted(), [true, true]);
 }
 
 #[test]
-fn a_session_too_full_to_track_keeps_asking() {
+fn a_session_too_full_to_track_asks_about_what_leaves_the_sandbox() {
     let mut run = Run::new(&[]);
     run.offline();
     let words: String = (0..1_000_100).map(|n| format!("{n:012} ")).collect();
     run.permissions.observe(&words);
     assert!(run.permissions.saturated_news());
-    assert_eq!(run.shell(true, "ls").as_deref(), Some(QUOTES));
-    assert_eq!(run.reviewer.quoted(), [false; 0]);
+    assert_eq!(run.shell(false, "make").as_deref(), Some(QUOTES));
+    assert_eq!(run.asked.count(), 1);
+    assert_eq!(run.shell(true, "ls"), None);
+    assert_eq!(run.shell(true, "make"), None);
+    assert_eq!(run.reviewer.quoted(), [true]);
     assert_eq!(run.asked.count(), 1);
 }
 
@@ -361,3 +407,6 @@ fn a_quoted_name_may_hold_brackets_but_a_bare_one_may_not() {
 
 #[path = "auto_inline_tests.rs"]
 mod inline;
+
+#[path = "auto_look_tests.rs"]
+mod look;

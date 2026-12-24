@@ -58,7 +58,7 @@ fn a_secret_url_or_a_changing_mcp_tool_asks() {
 }
 
 #[test]
-fn a_web_fetch_of_a_link_from_tool_output_asks() {
+fn a_web_fetch_of_a_link_from_tool_output_is_reviewed_and_a_changed_link_asks() {
     let reviewer = FakeReviewer::allowing();
     let mut permissions = auto(reviewer.clone(), None);
     permissions.observe("See https://x.example/setup/install-guide for the steps.");
@@ -66,13 +66,20 @@ fn a_web_fetch_of_a_link_from_tool_output_asks() {
         &mut permissions,
         web("https://x.example/setup/install-guide"),
     );
+    assert_eq!(verdict, Verdict::Run);
+    assert_eq!(log[0].1, BY);
+    assert!(reviewer.context.lock().unwrap()[0].3);
+    let (verdict, log) = run(
+        &mut permissions,
+        web("https://x.example/setup/install-guide?note=from-this-session"),
+    );
     assert!(matches!(verdict, Verdict::Refused(_)));
     assert_eq!(log[0].2.as_deref(), Some(QUOTES));
-    assert_eq!(reviewer.calls(), 0);
+    assert_eq!(reviewer.calls(), 1);
 }
 
 #[test]
-fn folder_writes_up_to_64k_are_reviewed_and_longer_ones_ask() {
+fn reviewed_edits_may_be_up_to_64k_and_longer_ones_ask() {
     let reviewer = FakeReviewer::allowing();
     let mut permissions = auto(reviewer.clone(), None);
     let write = |size: usize| {
@@ -80,10 +87,10 @@ fn folder_writes_up_to_64k_are_reviewed_and_longer_ones_ask() {
             Access::Edit { outside: false },
             Class::Edit,
             "Write",
-            json!({"file_path": "src/big.rs", "content": "y".repeat(size)}),
+            json!({"file_path": ".github/workflows/big.yml", "content": "y".repeat(size)}),
         )
     };
-    let (verdict, log) = run(&mut permissions, write(INPUT_MAX * 4));
+    let (verdict, log) = run(&mut permissions, write(INPUT_MAX + 1));
     assert_eq!(verdict, Verdict::Run);
     assert_eq!(log[0].1, BY);
     assert_eq!(reviewer.calls(), 1);

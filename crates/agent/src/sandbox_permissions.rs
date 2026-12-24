@@ -56,6 +56,32 @@ impl Access {
     }
 }
 
+impl Access {
+    pub fn reach(&self, class: Class, offline: bool) -> &'static str {
+        match (self, class) {
+            (Access::Shell { sandboxed: true }, _) if offline => {
+                "in a sandbox without a network: it can change only the project and temporary folders"
+            }
+            (Access::Shell { sandboxed: true }, _) => {
+                "in a sandbox with the network on: it can change only the project and temporary folders, and it can send data out"
+            }
+            (Access::Shell { sandboxed: false }, _) => {
+                "outside the sandbox, with all the rights and logins of the user"
+            }
+            (Access::Edit { outside: false }, _) => "on a file in the project",
+            (Access::Edit { outside: true }, _) => "on a file outside the project",
+            (Access::Read { .. }, _) => "only reads, outside the project",
+            (_, Class::Mcp | Class::McpRead) => {
+                "through an MCP server, outside the sandbox: it can send its arguments out"
+            }
+            (_, Class::WebFetch) => {
+                "reads a web page: its address goes out to that site"
+            }
+            _ => "in the session",
+        }
+    }
+}
+
 pub(crate) struct FileAccess {
     pub path: PathBuf,
     pub sensitive: bool,
@@ -202,6 +228,10 @@ impl ToolContext {
     }
 
     pub(crate) fn searchable(&self, path: &Path) -> bool {
+        let checked = self.file_access.as_ref().filter(|access| access.exempt);
+        if checked.is_some_and(|access| access.path == path) {
+            return true;
+        }
         if self.file_policy.denied(path) && !self.in_skill(path) {
             return false;
         }
