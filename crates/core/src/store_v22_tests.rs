@@ -75,3 +75,5 @@ mod store_v23_tests;
 mod store_v24_tests;
 #[path = "store_v25_tests.rs"]
 mod store_v25_tests;
+#[path = "store_v26_tests.rs"]
+mod store_v26_tests;

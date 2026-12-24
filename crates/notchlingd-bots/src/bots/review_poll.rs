@@ -108,6 +108,10 @@ impl Recipe for OneHead {
         self.heads.tool()
     }
 
+    fn delegated(&self) -> bool {
+        self.heads.delegated()
+    }
+
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
         outcome_of(self.heads.review_one(&ctx, &cancel, self.number))
     }

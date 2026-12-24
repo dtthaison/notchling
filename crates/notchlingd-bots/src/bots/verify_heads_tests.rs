@@ -457,3 +457,27 @@ fn a_head_seen_before_passes_were_kept_is_checked_once() {
     rig.tick(&recipe, "r2");
     assert_eq!(verifier.calls(), vec![42]);
 }
+
+struct PickedVerifier(&'static str);
+
+impl HeadVerifier for PickedVerifier {
+    fn verify(&self, _: &Target, _: u64) -> HeadVerdict {
+        panic!("nothing is verified here")
+    }
+
+    fn tool(&self) -> Option<String> {
+        Some(self.0.to_string())
+    }
+}
+
+#[test]
+fn the_verifier_is_checked_against_its_pick_as_a_delegated_job() {
+    let rig = Rig::new(&[5], 5, &["bug"]);
+    assert_eq!(rig.recipe(None).tool(), "none");
+    for tool in ["claude", "codex"] {
+        let recipe = rig.recipe(None);
+        recipe.bind(Arc::new(PickedVerifier(tool)), rig.forge.clone());
+        assert_eq!(recipe.tool(), tool);
+        assert!(recipe.delegated());
+    }
+}

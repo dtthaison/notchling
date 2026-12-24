@@ -41,6 +41,7 @@ pub enum Why {
     Weekly,
     Unusable,
     NoReading,
+    NoAccount,
     Sessions,
     SessionsInProject,
     Cards,
@@ -60,6 +61,7 @@ impl Why {
             Why::Weekly => BotWhy::Weekly,
             Why::Unusable => BotWhy::Unusable,
             Why::NoReading => BotWhy::NoReading,
+            Why::NoAccount => BotWhy::NoAccount,
             Why::Sessions => BotWhy::Sessions,
             Why::SessionsInProject => BotWhy::SessionsInProject,
             Why::Cards => BotWhy::Cards,
@@ -481,8 +483,16 @@ impl Dispatcher {
         }
     }
 
-    fn check_limits(&self, tool: &str, now: i64) -> Result<(), Why> {
-        let Some(reading) = self.parts.limits.reading(tool) else {
+    fn check_limits(&self, tool: &str, delegated: bool, now: i64) -> Result<(), Why> {
+        let reading = if delegated {
+            self.parts
+                .limits
+                .job_reading(tool)
+                .map_err(|_| Why::NoAccount)?
+        } else {
+            self.parts.limits.reading(tool)
+        };
+        let Some(reading) = reading else {
             self.notice_unreadable(tool, now);
             return Err(Why::NoReading);
         };
@@ -502,18 +512,18 @@ impl Dispatcher {
     fn admit(
         &self,
         instance: &Instance,
-        tool: &str,
+        recipe: &dyn Recipe,
         items: &[String],
         now: i64,
     ) -> Result<(), Why> {
-        self.admit_from(true, instance, tool, items, now)
+        self.admit_from(true, instance, recipe, items, now)
     }
 
     fn admit_from(
         &self,
         autonomous: bool,
         instance: &Instance,
-        tool: &str,
+        recipe: &dyn Recipe,
         items: &[String],
         now: i64,
     ) -> Result<(), Why> {
@@ -537,8 +547,9 @@ impl Dispatcher {
         } else {
             self.warn_budget(&instance.project, now);
         }
+        let tool = recipe.tool();
         if tool != crate::bots_digest::TOOL {
-            self.check_limits(tool, now)?;
+            self.check_limits(&tool, recipe.delegated(), now)?;
         }
         {
             let inner = self.lock();
@@ -588,7 +599,7 @@ impl Dispatcher {
         }
         let item = recipe.item(trigger);
         let items: Vec<String> = item.iter().cloned().collect();
-        if let Err(why) = self.admit(instance, &recipe.tool(), &items, now) {
+        if let Err(why) = self.admit(instance, recipe.as_ref(), &items, now) {
             self.skip_fire(trigger, now, why, report);
             return;
         }

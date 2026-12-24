@@ -276,6 +276,10 @@ impl Recipe for VerifyHeads {
             .unwrap_or_else(|| crate::bots_digest::TOOL.to_string())
     }
 
+    fn delegated(&self) -> bool {
+        true
+    }
+
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
         let (Some(verifier), Some(forge)) =
             (self.verifier.get().cloned(), self.forge.get().cloned())

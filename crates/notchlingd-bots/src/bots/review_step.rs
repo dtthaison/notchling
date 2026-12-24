@@ -139,6 +139,7 @@ impl StepReviewer {
     fn record(
         &self,
         request: &StepReviewRequest,
+        pick: &Pick,
         found: &Findings,
         output: &Option<String>,
     ) -> Result<(), BuildFailure> {
@@ -156,6 +157,7 @@ impl StepReviewer {
             low: found.count(notchling_work::bots::review::Severity::Low),
             too_large: false,
             created_ms: self.clock.now_ms(),
+            model: Some(pick.1.clone()),
         };
         self.store
             .add_pipeline_review(&row)
@@ -219,7 +221,7 @@ impl StepReview for StepReviewer {
             }
         };
         let output = self.save(&request, &pick, &found);
-        self.record(&request, &found, &output)?;
+        self.record(&request, &pick, &found, &output)?;
         if let Some(data_dir) = &self.mistakes {
             crate::checks_mistakes::note_review_at(
                 data_dir,

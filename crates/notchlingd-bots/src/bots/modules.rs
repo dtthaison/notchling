@@ -66,6 +66,8 @@ pub(crate) mod bots_gate_tests;
 pub mod bots_gateway;
 #[path = "issue.rs"]
 pub mod bots_issue;
+#[path = "job_limits.rs"]
+pub mod bots_job_limits;
 #[path = "loop.rs"]
 pub mod bots_loop;
 #[path = "marks_ops.rs"]

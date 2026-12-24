@@ -210,6 +210,18 @@ fn the_claude_pool_marks_the_accounts_turned_on_for_delegated_work() {
     assert_eq!(Tool::Claude.raw(), "claude");
 }
 
+#[test]
+fn a_job_pool_is_empty_while_claude_delegation_is_switched_off() {
+    let tmp = TempDir::new("pool-job");
+    let mut store = Settings::open(&tmp.path(SETTINGS_FILE)).unwrap();
+    let delegate = ClaudeDelegate::open(tmp.root().to_owned());
+    delegate.set_source(Arc::new(Claudes));
+    assert_eq!(delegate.job_pool(NOW).len(), 3);
+    let switch = notchling_engine::delegate::switches::key_of(Tool::Claude);
+    store.set(switch, json!(false)).unwrap();
+    assert!(delegate.job_pool(NOW).is_empty());
+}
+
 fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> record::Delegation {
     record::Delegation {
         version: record::Delegation::VERSION,

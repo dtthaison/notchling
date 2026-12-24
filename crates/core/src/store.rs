@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-pub const SCHEMA: i64 = 25;
+pub const SCHEMA: i64 = 26;
 
 #[path = "store_columns.rs"]
 mod columns;

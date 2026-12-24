@@ -129,6 +129,10 @@ pub trait Recipe: Send + Sync {
         ""
     }
 
+    fn delegated(&self) -> bool {
+        false
+    }
+
     fn item(&self, _trigger: &Trigger) -> Option<String> {
         None
     }

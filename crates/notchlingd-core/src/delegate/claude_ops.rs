@@ -241,6 +241,14 @@ impl ClaudeDelegate {
         out
     }
 
+    pub fn job_pool(&self, now: f64) -> Vec<PoolAccount> {
+        let settings = self.data_dir.as_ref().map(|d| d.join(SETTINGS_FILE));
+        if switches::is_off(settings.as_deref(), Tool::Claude) {
+            return Vec::new();
+        }
+        self.pool(now)
+    }
+
     pub fn pool(&self, now: f64) -> Vec<PoolAccount> {
         let Some(source) = self.source() else {
             return Vec::new();

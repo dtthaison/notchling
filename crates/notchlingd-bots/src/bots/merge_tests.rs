@@ -13,6 +13,7 @@ pub(crate) fn pull(number: u64, author: &str, draft: bool) -> Pull {
     Pull {
         number,
         head_sha: format!("{number:040x}"),
+        head_repo: None,
         head_ref: format!("agent/{number}"),
         base_ref: "main".into(),
         author: author.into(),

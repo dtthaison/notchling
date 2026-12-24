@@ -1,5 +1,6 @@
 use crate::acting_ops::now_ms;
-use crate::bots_ports::{Cards, LimitsGate, Notices, Reading};
+use crate::bots_job_limits::job_reading_of;
+use crate::bots_ports::{Cards, LimitsGate, NoAccount, Notices, Reading};
 use crate::bots_review_ports::{Setup, SetupNotices};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
@@ -95,6 +96,14 @@ impl LimitsGate for RealLimits {
             other => return file_reading(&self.quota_dir, Tool::from_name(other)?, now),
         };
         Some(reading_of(&ready))
+    }
+
+    fn job_reading(&self, tool: &str) -> Result<Option<Reading>, NoAccount> {
+        if tool != "claude" {
+            return Ok(self.reading(tool));
+        }
+        let now = now_ms() as f64 / 1000.0;
+        job_reading_of(&self.limits.claude_job_pool(), now).map(Some)
     }
 }
 
