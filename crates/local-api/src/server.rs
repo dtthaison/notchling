@@ -255,7 +255,8 @@ impl Shared {
 
     pub(crate) fn crowded(&self) -> bool {
         let limits = self.limits;
-        self.hub.len() >= limits.max_clients.saturating_sub(limits.app_reserved)
+        let (there, gone) = self.hub.there_and_gone();
+        there + gone >= limits.max_clients.saturating_sub(limits.app_reserved) && there > gone
     }
 
     pub(crate) fn status(&self) -> DaemonStatus {
@@ -399,6 +400,7 @@ impl Server {
     pub fn run(self) -> io::Result<()> {
         let result = self.accept_loop();
         self.shared.hub.close_all();
+        self.shared.tell_all_unserved();
         let _ = std::fs::remove_file(&self.socket);
         result
     }

@@ -38,6 +38,15 @@ impl Reason {
     }
 }
 
+fn filled_by_others(os_error: Option<i32>) -> bool {
+    #[cfg(unix)]
+    if os_error == Some(libc::ENFILE) {
+        return true;
+    }
+    let _ = os_error;
+    false
+}
+
 #[derive(Clone, Copy)]
 struct Streak {
     since: Instant,
@@ -69,18 +78,22 @@ impl Unserved {
     ) -> Option<Tell> {
         let mut state = self.state();
         state.total += 1;
-        state.streak = (!crowded).then(|| match state.streak {
-            Some(streak) if now.saturating_duration_since(streak.last) <= LONGEST_GAP => Streak {
-                last: now,
-                closed: streak.closed.saturating_add(1),
-                ..streak
-            },
-            _ => Streak {
-                since: now,
-                last: now,
-                closed: 1,
-            },
-        });
+        if !filled_by_others(os_error) {
+            state.streak = (!crowded).then(|| match state.streak {
+                Some(streak) if now.saturating_duration_since(streak.last) <= LONGEST_GAP => {
+                    Streak {
+                        last: now,
+                        closed: streak.closed.saturating_add(1),
+                        ..streak
+                    }
+                }
+                _ => Streak {
+                    since: now,
+                    last: now,
+                    closed: 1,
+                },
+            });
+        }
         let at = match state.reasons.iter().position(|r| r.why == why) {
             Some(at) => at,
             None => {
@@ -109,6 +122,15 @@ impl Unserved {
             .iter_mut()
             .filter_map(|reason| reason.tell(now))
             .collect()
+    }
+
+    pub(crate) fn untold(&self, now: Instant) -> Vec<Tell> {
+        let mut state = self.state();
+        for reason in &mut state.reasons {
+            reason.told_at = None;
+        }
+        drop(state);
+        self.due(now)
     }
 
     pub(crate) fn total(&self) -> u64 {
@@ -197,6 +219,25 @@ mod tests {
             !few.serves_nobody(SERVES_NOBODY_AFTER),
             "four tries prove nothing"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_table_filled_by_others_is_counted_but_never_serving_nobody() {
+        let start = Instant::now();
+        let why = UnservedWhy::NoDescriptor;
+        let ends = |code: i32| {
+            let unserved = Unserved::default();
+            let first = unserved.closed(why, Some(code), false, start);
+            assert_eq!(first.and_then(|t| t.os_error), Some(code));
+            for n in 1..120 {
+                unserved.closed(why, Some(code), false, at(start, n));
+            }
+            assert_eq!(unserved.total(), 120);
+            unserved.serves_nobody(SERVES_NOBODY_AFTER)
+        };
+        assert!(!ends(libc::ENFILE));
+        assert!(ends(libc::EMFILE), "its own descriptors are its own doing");
     }
 
     #[test]

@@ -98,6 +98,12 @@ impl Shared {
         }
     }
 
+    pub(crate) fn tell_all_unserved(&self) {
+        for tell in self.unserved.untold(Instant::now()) {
+            self.tell_unserved(&tell);
+        }
+    }
+
     fn tell_unserved(&self, tell: &Tell) {
         let seats = self.seats();
         self.push_event(

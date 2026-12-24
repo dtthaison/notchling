@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -24,6 +25,17 @@ use crate::switches::{self, Switch, Switches};
 const SETTLE_LIMIT: Duration = Duration::from_secs(150);
 
 const USAGE: &str = "usage";
+
+fn closed_or_missing(error: &ClientError) -> bool {
+    match error {
+        ClientError::Closed | ClientError::NotRunning(_) => true,
+        ClientError::Io(e) => matches!(
+            e.kind(),
+            ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::NotConnected
+        ),
+        _ => false,
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
@@ -159,7 +171,7 @@ impl Accounts {
             if switches::detaches(e) {
                 self.update(|s| {
                     *s = Snapshot {
-                        lost: true,
+                        lost: closed_or_missing(e),
                         ..Snapshot::default()
                     }
                 });
@@ -439,7 +451,6 @@ impl Accounts {
             let cost = parse_cost(&v);
             self.update(|s| {
                 s.attached = true;
-                s.lost = false;
                 s.cost = Some(cost);
             });
         }

@@ -593,6 +593,52 @@ fn a_standing_that_goes_away_is_forgotten_at_the_next_read() {
 }
 
 #[test]
+fn a_good_cost_read_leaves_reconnecting_until_the_lists_are_read() {
+    let answers = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let up = answers.clone();
+    let answer = daemon(true);
+    let (store, _) = fake(move |op, args| {
+        match op == "cost.summary" || up.load(std::sync::atomic::Ordering::SeqCst) {
+            true => answer(op, args),
+            false => Err(ClientError::Closed),
+        }
+    });
+    let on = Switches::all_on();
+    store.refresh_at(&on, 1_000.0);
+    store.refresh_cost("7");
+    let read = store.snapshot();
+    assert!(read.cost.is_some());
+    assert!(read.lost, "no list was read yet");
+    answers.store(true, std::sync::atomic::Ordering::SeqCst);
+    store.refresh_at(&on, 1_001.0);
+    assert!(!store.snapshot().lost);
+}
+
+#[test]
+fn only_a_closed_or_missing_daemon_reads_as_reconnecting() {
+    use std::io::{Error, ErrorKind};
+    let lost = |error: fn() -> ClientError| {
+        let (store, _) = fake(move |_, _| Err(error()));
+        store.refresh_at(&Switches::all_on(), 1_000.0);
+        let read = store.snapshot();
+        assert!(!read.attached);
+        read.lost
+    };
+    assert!(lost(|| ClientError::Closed));
+    assert!(lost(|| ClientError::NotRunning(Error::from(
+        ErrorKind::NotFound
+    ))));
+    assert!(lost(|| ClientError::Io(Error::from(ErrorKind::BrokenPipe))));
+    assert!(!lost(|| ClientError::UntrustedServer(
+        "another user".into()
+    )));
+    assert!(!lost(|| ClientError::Unsupported));
+    assert!(!lost(|| ClientError::Io(Error::from(
+        ErrorKind::PermissionDenied
+    ))));
+}
+
+#[test]
 fn a_lost_daemon_reads_as_reconnecting_and_never_as_no_accounts() {
     let answers = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let up = answers.clone();

@@ -7,12 +7,13 @@ use crate::server::{
 use crate::testutil::{field_text, TempDir};
 use crate::tier::Allowlist;
 use crate::wire::{ApiError, ClientKind};
+use notchling_events::field::FieldValue;
 use notchling_events::MemorySink;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -29,11 +30,13 @@ const HALF_A_MINUTE: Duration = Duration::from_millis(600);
 #[derive(Default)]
 struct Moody {
     panics_at_hello: AtomicBool,
+    let_go: AtomicBool,
+    stuck: AtomicUsize,
 }
 
 impl Handler for Moody {
     fn spec(&self, op: &str) -> Option<OpSpec> {
-        matches!(op, "echo" | "big" | "slow" | "panic").then_some(OpSpec::AGENT_ACTS)
+        matches!(op, "echo" | "big" | "slow" | "stuck" | "panic").then_some(OpSpec::AGENT_ACTS)
     }
 
     fn call(&self, _: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
@@ -41,6 +44,14 @@ impl Handler for Moody {
             "big" => Ok(json!("x".repeat(900_000))),
             "slow" => {
                 std::thread::sleep(Duration::from_millis(30));
+                Ok(json!("done"))
+            }
+            "stuck" => {
+                self.stuck.fetch_add(1, Ordering::SeqCst);
+                let deadline = Instant::now() + Duration::from_secs(60);
+                while !self.let_go.load(Ordering::SeqCst) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
                 Ok(json!("done"))
             }
             "panic" => panic!("a handler bug"),
@@ -61,7 +72,7 @@ impl Handler for Moody {
     }
 
     fn known_ops(&self) -> &[&'static str] {
-        &["echo", "big", "slow", "panic"]
+        &["echo", "big", "slow", "stuck", "panic"]
     }
 }
 
@@ -174,6 +185,36 @@ impl Running {
             .filter(|event| event.spec.name == "api.unserved")
             .filter_map(|event| field_text(event, "why"))
             .collect()
+    }
+
+    fn told_closed(&self) -> u64 {
+        self.sink
+            .events()
+            .iter()
+            .filter(|event| event.spec.name == "api.unserved")
+            .filter_map(|event| match event.fields.get("closed") {
+                Some(FieldValue::UInt(closed)) => Some(*closed),
+                _ => None,
+            })
+            .sum()
+    }
+
+    fn in_stuck_handlers(&self, clients: usize) -> Vec<UnixStream> {
+        let held = (0..clients)
+            .map(|_| {
+                let mut stream = self.raw();
+                say(&mut stream, HELLO);
+                hear(&mut stream);
+                say(&mut stream, b"{\"id\":3,\"op\":\"stuck\",\"args\":{}}\n");
+                stream
+            })
+            .collect();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.handler.stuck.load(Ordering::SeqCst) < clients && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(self.handler.stuck.load(Ordering::SeqCst), clients);
+        held
     }
 
     fn wait_for_unserved(&self, want: u64) {
@@ -396,6 +437,49 @@ fn full_slots_are_told_and_a_daemon_full_of_live_clients_goes_on() {
     assert!(none.closed_at_once());
     none.wait_for_unserved(1);
     assert_eq!(none.told(), ["slots_full"]);
+}
+
+#[test]
+fn handlers_stuck_behind_clients_that_left_are_serving_nobody() {
+    let run = start();
+    drop(run.in_stuck_handlers(60));
+    run.close_for(HALF_A_MINUTE);
+    assert_eq!(run.told(), ["kept_for_app"]);
+    assert_eq!(run.open(), 60);
+    assert!(run.handle.serves_nobody(), "all sixty clients are gone");
+    run.handler.let_go.store(true, Ordering::SeqCst);
+    run.all_given_back("stuck handlers");
+    run.still_serves("stuck handlers");
+    assert!(!run.handle.serves_nobody());
+}
+
+#[test]
+fn handlers_whose_clients_wait_keep_the_daemon_alive_even_when_a_few_left() {
+    let run = start();
+    let mut held = run.in_stuck_handlers(60);
+    run.close_for(HALF_A_MINUTE);
+    assert!(!run.handle.serves_nobody(), "sixty clients wait");
+    held.truncate(55);
+    run.close_for(HALF_A_MINUTE);
+    assert!(!run.handle.serves_nobody(), "fifty-five still wait");
+    held.truncate(4);
+    run.close_for(HALF_A_MINUTE);
+    assert!(run.handle.serves_nobody(), "four of sixty are left");
+    run.handler.let_go.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn a_server_that_stops_tells_every_close_it_had_not_told_yet() {
+    let mut run = start();
+    run.without_threads(Some(crate::server::CONN_THREAD));
+    for _ in 0..12 {
+        assert!(run.closed_at_once());
+    }
+    run.wait_for_unserved(12);
+    assert_eq!(run.told_closed(), 1, "the rest waits a minute");
+    run.handle.shutdown();
+    run.thread.take().unwrap().join().unwrap().unwrap();
+    assert_eq!(run.told_closed(), 12);
 }
 
 #[test]
