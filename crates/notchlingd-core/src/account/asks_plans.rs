@@ -1,5 +1,6 @@
 use super::follow::{End, Watch};
 use super::*;
+use crate::account_ids::is_hex_id;
 use crate::reads_ops::mask_email;
 use crate::refresh_words;
 use notchling_engine::accounts::claude::ClaudeAccount;
@@ -43,12 +44,6 @@ pub(super) struct Seen {
 enum Owned {
     Account(Kind, String),
     Folder(String),
-}
-
-fn is_hex_id(text: &str, prefix: &str) -> bool {
-    text.strip_prefix(prefix).is_some_and(|rest| {
-        rest.len() == 16 && rest.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
-    })
 }
 
 fn tool_of_word(word: &str) -> Option<(&'static str, &'static str)> {
