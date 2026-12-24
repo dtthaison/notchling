@@ -199,7 +199,7 @@ fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
     let head = cmd.words.first().map(String::as_str).unwrap_or("");
     let mark = head.starts_with(OWN) && !matches!(head, WRITES | READS);
     if mark || HARMLESS.contains(&head) {
-        out.loops |= matches!(head, "for" | "select");
+        out.loops |= matches!(head, "for" | "select" | "in");
         return Some(());
     }
     let unknown = Dirs::unknown();

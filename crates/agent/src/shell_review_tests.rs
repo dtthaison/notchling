@@ -406,6 +406,10 @@ fn a_wildcard_hands_rg_the_folders_it_would_have_ignored() {
     put(&site, "certs/server.pem", MARK);
     site.all_free(&["rg KEY", "rg fn src/*.rs"]);
     site.none_free(&["rg BEGIN *", "rg BEGIN c*", "rg -g '!certs' BEGIN *"]);
+    std::fs::create_dir_all(site.folder.join("packages/app")).unwrap();
+    let link = site.folder.join("packages/app/certs");
+    std::os::unix::fs::symlink("../../certs", link).unwrap();
+    site.none_free(&["rg BEGIN packages/app/*", "rg BEGIN packages/app/c*"]);
 }
 
 #[test]

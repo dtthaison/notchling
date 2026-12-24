@@ -348,7 +348,8 @@ impl<'a> Printed<'a> {
         };
         for (word, at) in wild {
             let base = word[..at].rfind('/').map_or("", |end| &word[..=end]);
-            let below = word[at..].contains('/') || word[at..].contains("**");
+            let deeper = word[at..].contains('/') || word[at..].contains("**");
+            let below = named_by_shell || deeper;
             let reach = if below { Reach::Tree } else { Reach::Level };
             let search = Search {
                 reach,

@@ -267,6 +267,7 @@ fn a_loop_sets_its_variable_unseen_and_is_never_free() {
         "if true; then for PATH in bin\ndo\nls\ndone\nfi",
         "fo\\\nr PATH in bin\ndo\nls\ndone",
         "select PATH in bin\ndo\nls\ndone",
+        "in\nls",
     ];
     site.none_free(&loops);
     for command in loops {
