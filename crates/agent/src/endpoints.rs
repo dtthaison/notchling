@@ -1,5 +1,5 @@
-use crate::catalog::{probe, ToolSupport};
-use crate::provider::Provider;
+use crate::catalog::{probe, ProbeReport, ToolSupport};
+use crate::provider::{Provider, ProviderError};
 use notchling_engine::vault::entry::{default_vars, valid_name, Kind};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -10,7 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const FILE: &str = "agent-endpoints.json";
 pub const VERSION: u32 = 1;
 pub const MAX_NAME: usize = 56;
-pub const MAX_MODELS: usize = 50;
+pub const MAX_MODELS: usize = 1000;
+pub const MAX_NAMED: usize = 20;
+const MODEL_NAME_MAX: usize = 120;
 pub const ENTRY_PREFIX: &str = "agent-";
 pub const RESERVED: &str = "local";
 
@@ -129,6 +131,8 @@ pub struct Saved {
     pub owned: bool,
     #[serde(default)]
     pub models: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<String>,
     #[serde(default)]
     pub probe: Option<Probe>,
     #[serde(default)]
@@ -144,6 +148,7 @@ impl Saved {
             entry: None,
             owned: false,
             models: Vec::new(),
+            named: Vec::new(),
             probe: None,
             updated: now(),
         }
@@ -157,6 +162,30 @@ impl Saved {
         notchling_engine::providers::http_stream::Url::parse(&self.url)
             .map(|u| u.host)
             .unwrap_or_default()
+    }
+
+    pub fn offered(&self) -> Vec<String> {
+        self.named
+            .iter()
+            .filter(|model| !self.models.contains(model))
+            .chain(&self.models)
+            .cloned()
+            .collect()
+    }
+
+    pub fn learn(&mut self, report: &TestReport) {
+        if !report.models.is_empty() {
+            self.models = report.models.clone();
+        }
+        self.probe = Some(report.probe.clone());
+        let (Some(model), Some(served)) = (&report.probe.model, report.serves) else {
+            return;
+        };
+        self.named.retain(|known| known != model);
+        if served && !self.models.contains(model) {
+            self.named.insert(0, model.clone());
+            self.named.truncate(MAX_NAMED);
+        }
     }
 }
 
@@ -225,6 +254,7 @@ impl Registry {
     pub fn upsert(&mut self, mut saved: Saved) {
         saved.name = saved.name.to_lowercase();
         saved.models.truncate(MAX_MODELS);
+        saved.named.truncate(MAX_NAMED);
         match self.endpoints.iter_mut().find(|s| s.name == saved.name) {
             Some(slot) => *slot = saved,
             None => self.endpoints.push(saved),
@@ -262,12 +292,41 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub struct TestReport {
     pub probe: Probe,
     pub models: Vec<String>,
+    pub serves: Option<bool>,
+}
+
+pub fn names_a_model(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= MODEL_NAME_MAX
+        && text.chars().all(|c| !c.is_control() && !c.is_whitespace())
+}
+
+fn serves(outcome: &Result<ProbeReport, ProviderError>) -> Option<bool> {
+    match outcome {
+        Ok(_) => Some(true),
+        Err(ProviderError::Status {
+            code: 402 | 429, ..
+        }) => Some(true),
+        Err(ProviderError::Status { code: 404, .. }) => Some(false),
+        Err(_) => None,
+    }
+}
+
+fn has_no_list(error: &ProviderError) -> bool {
+    matches!(
+        error,
+        ProviderError::Status {
+            code: 404 | 405 | 501,
+            ..
+        }
+    )
 }
 
 pub fn test(provider: &dyn Provider, model: Option<&str>, cancel: &Arc<AtomicBool>) -> TestReport {
     let at = now();
     let listed = match provider.models(cancel) {
         Ok(list) => list,
+        Err(e) if model.is_some() && has_no_list(&e) => Vec::new(),
         Err(e) => {
             return TestReport {
                 probe: Probe {
@@ -280,6 +339,7 @@ pub fn test(provider: &dyn Provider, model: Option<&str>, cancel: &Arc<AtomicBoo
                     at,
                 },
                 models: Vec::new(),
+                serves: None,
             }
         }
     };
@@ -303,9 +363,12 @@ pub fn test(provider: &dyn Provider, model: Option<&str>, cancel: &Arc<AtomicBoo
                 at,
             },
             models,
+            serves: None,
         };
     };
-    let probe = match probe(provider, &chosen, cancel) {
+    let outcome = probe(provider, &chosen, cancel);
+    let serves = serves(&outcome);
+    let probe = match outcome {
         Ok(report) => Probe {
             ok: true,
             reachable: true,
@@ -327,7 +390,11 @@ pub fn test(provider: &dyn Provider, model: Option<&str>, cancel: &Arc<AtomicBoo
             at,
         },
     };
-    TestReport { probe, models }
+    TestReport {
+        probe,
+        models,
+        serves,
+    }
 }
 
 #[cfg(test)]

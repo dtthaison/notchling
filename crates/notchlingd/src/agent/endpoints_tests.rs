@@ -32,6 +32,33 @@ type Seen = Vec<(String, Vec<(String, String)>)>;
 #[derive(Default)]
 struct FakeHttp {
     seen: Mutex<Seen>,
+    served: Mutex<Option<(Vec<&'static str>, u16)>>,
+}
+
+impl FakeHttp {
+    fn answer(&self, request: &StreamRequest) -> Option<StreamResponse> {
+        let served = self.served.lock().unwrap();
+        let (listed, code) = served.as_ref()?;
+        let (status, text) = if request.url.ends_with("/models") {
+            let rows: Vec<Value> = listed.iter().map(|m| json!({"id": m})).collect();
+            (200, json!({"data": rows}).to_string())
+        } else if request.url.ends_with("/chat/completions") {
+            let answer = json!({"choices": [{"index": 0, "finish_reason": "stop",
+                "delta": {"role": "assistant", "content": "pong"}}]});
+            match code {
+                200 => (200, format!("data: {answer}\n\ndata: [DONE]\n\n")),
+                201 => (200, json!({"error": {"message": "wrong page"}}).to_string()),
+                code => (*code, json!({"error": {"message": "said no"}}).to_string()),
+            }
+        } else {
+            (404, String::new())
+        };
+        Some(StreamResponse {
+            status,
+            headers: vec![("content-type".into(), "application/json".into())],
+            body: Box::new(std::io::Cursor::new(text.into_bytes())),
+        })
+    }
 }
 
 impl HttpStream for FakeHttp {
@@ -44,6 +71,9 @@ impl HttpStream for FakeHttp {
             .lock()
             .unwrap()
             .push((request.url.clone(), request.headers.clone()));
+        if let Some(answer) = self.answer(request) {
+            return Ok(answer);
+        }
         let echo = request
             .headers
             .iter()
@@ -712,4 +742,68 @@ fn naming_a_vault_entry_while_the_vault_is_off_is_refused() {
         "{}",
         e.message
     );
+}
+
+#[test]
+fn a_model_tested_by_name_stays_in_the_list_and_goes_with_a_new_url() {
+    let r = rig("named", true);
+    r.save(json!({"name": "work", "url": "https://gpu.example/v1", "probe": false}))
+        .unwrap();
+    let test = |model: Option<&str>, code: u16| {
+        *r.http.served.lock().unwrap() = Some((vec!["big", "small"], code));
+        r.call(
+            &agent_caller(),
+            ops::AGENT_ENDPOINT_TEST,
+            json!({"name": "work", "model": model}),
+        )
+        .unwrap()
+    };
+    let reply = test(Some("free"), 429);
+    assert_eq!(reply["probe"]["ok"], false, "{reply}");
+    assert_eq!(reply["models"], json!(["big", "small"]));
+    assert_eq!(reply["endpoint"]["models"], json!(["free", "big", "small"]));
+    let list = || {
+        r.call(&agent_caller(), ops::AGENT_ENDPOINTS, json!({}))
+            .unwrap()["endpoints"][0]["models"]
+            .clone()
+    };
+    test(None, 200);
+    assert_eq!(list(), json!(["free", "big", "small"]));
+    let kept = r
+        .save(json!({"name": "work", "url": "https://gpu.example/v1", "probe": false}))
+        .unwrap();
+    assert_eq!(kept["models"], json!(["free", "big", "small"]));
+
+    test(Some("free"), 404);
+    assert_eq!(list(), json!(["big", "small"]));
+
+    test(Some("free"), 200);
+    assert_eq!(list(), json!(["free", "big", "small"]));
+    let old = r.endpoints.load().unwrap().get("work").cloned().unwrap();
+    r.save(json!({"name": "work", "url": "https://other.example/v1", "probe": false}))
+        .unwrap();
+    assert_eq!(list(), json!(["big", "small"]));
+
+    let late = r.endpoints.run_test(&old, None, Some("free"));
+    assert!(late.probe.ok);
+    r.endpoints.record(&old, &late).unwrap();
+    assert_eq!(list(), json!(["big", "small"]));
+
+    assert_eq!(test(Some("typo"), 201)["probe"]["ok"], false);
+    assert_eq!(list(), json!(["big", "small"]));
+}
+
+#[test]
+fn a_model_name_no_session_could_take_is_refused_unasked() {
+    let r = rig("bad-name", true);
+    r.save(json!({"name": "work", "url": "https://gpu.example/v1", "probe": false}))
+        .unwrap();
+    for name in ["two words", "bell\u{7}", &"m".repeat(121)] {
+        let args = json!({"name": "work", "model": name});
+        let refused = r
+            .call(&agent_caller(), ops::AGENT_ENDPOINT_TEST, args)
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BadRequest, "{name}");
+    }
+    assert!(r.http.seen.lock().unwrap().is_empty());
 }
