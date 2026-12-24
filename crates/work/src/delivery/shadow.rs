@@ -138,7 +138,7 @@ pub struct Report {
     pub counts: Counts,
     pub disagreements: Vec<Entry>,
     pub passes: u64,
-    pub last_pass: Option<u64>,
+    pub last_complete: Option<u64>,
     pub full: Compared,
 }
 
@@ -496,7 +496,7 @@ pub fn report(data_dir: &Path, project: Option<&str>, now: u64) -> Result<Report
         counts: tiered.counts,
         disagreements: tiered.disagreements,
         passes,
-        last_pass: kept.iter().map(|p| p.last).max(),
+        last_complete: kept.iter().map(|p| p.last).max(),
         full: compared(&rows, Level::Full, passes),
     })
 }

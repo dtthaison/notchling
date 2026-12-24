@@ -88,7 +88,7 @@ pub struct Train {
     #[cfg(test)]
     sourced: std::sync::atomic::AtomicBool,
     busy: Mutex<BTreeSet<String>>,
-    shadowed: Mutex<BTreeMap<String, u64>>,
+    shadowed: Mutex<BTreeMap<String, shadow_sweep::LastPass>>,
     notices: OnceLock<Arc<dyn Notices>>,
     record_told: std::sync::atomic::AtomicBool,
     upgrades: OnceLock<std::sync::Weak<crate::checks_ops::ChecksOps>>,
@@ -173,6 +173,22 @@ impl Train {
             upgrades: OnceLock::new(),
             stores: OnceLock::new(),
         })
+    }
+
+    pub fn keep_shadow_pass(&self, project: &str, pass: shadow_sweep::LastPass) {
+        lock(&self.shadowed).insert(shadow::key(project), pass);
+    }
+
+    pub fn shadow_pass_of(
+        &self,
+        project: Option<&str>,
+    ) -> Option<(String, shadow_sweep::LastPass)> {
+        let wanted = project.map(shadow::key);
+        lock(&self.shadowed)
+            .iter()
+            .filter(|(held, _)| wanted.as_ref().is_none_or(|w| w == *held))
+            .max_by_key(|(_, pass)| pass.at)
+            .map(|(held, pass)| (held.clone(), pass.clone()))
     }
 
     pub fn link_upgrades(&self, checks: &Arc<crate::checks_ops::ChecksOps>) {
@@ -500,13 +516,9 @@ impl Train {
                 report.notes.push(WAITS_FOR_MAIN.to_string());
             }
             self.revert_late(repo, &state.phase, &observed);
-            if let Observation::Ready { main, pulls, .. } = &observed {
+            if let Observation::Ready { pulls, .. } = &observed {
                 let seen: Vec<(u64, u64)> = pulls.iter().map(|p| (p.number, p.ready_at)).collect();
                 let _ = history::note_ready(&self.data_dir, &project, &seen);
-                let _ = match &pass {
-                    Some(pass) => self.shadow_with(repo, main, &pass.others(pulls)),
-                    None => self.shadow_with(repo, main, pulls),
-                };
             }
             let landing = match (&state.phase, &observed) {
                 (Phase::Landing(landing), Observation::Landed) => Some((
@@ -834,8 +846,8 @@ mod revert_runner;
 mod revert_watch;
 #[path = "shadow_ops.rs"]
 pub mod shadow_ops;
-#[path = "train_shadow.rs"]
-pub mod shadow_pass;
+#[path = "shadow_sweep.rs"]
+pub mod shadow_sweep;
 
 #[cfg(test)]
 #[path = "merge_ops_tests.rs"]
@@ -846,9 +858,6 @@ mod permission_ops_tests;
 #[cfg(test)]
 #[path = "shadow_ops_tests.rs"]
 mod shadow_ops_tests;
-#[cfg(test)]
-#[path = "train_shadow_tests.rs"]
-mod shadow_tests;
 
 #[cfg(test)]
 #[path = "train_asks_tests.rs"]

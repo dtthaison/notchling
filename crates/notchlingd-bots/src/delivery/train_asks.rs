@@ -203,14 +203,21 @@ impl DeliveryTrainAsks {
         let level = self.ops.train().level_run_at(project);
         let compared = report.at(level);
         let count = &compared.counts;
-        let mut facts = vec![fact(
-            "consent-delivery-merge-on",
-            json!({
-                "project": project,
-                "days": report.days, "seen": count.seen, "agree": count.agree,
-                "disagree": count.disagree, "open": count.open,
-            }),
-        )];
+        let level_line = match level {
+            Level::Full => "consent-delivery-merge-level-full",
+            Level::Ask | Level::Tiered => "consent-delivery-merge-level-tiered",
+        };
+        let mut facts = vec![
+            fact(
+                "consent-delivery-merge-on",
+                json!({
+                    "project": project,
+                    "days": report.days, "seen": count.seen, "agree": count.agree,
+                    "disagree": count.disagree, "open": count.open,
+                }),
+            ),
+            fact(level_line, json!({})),
+        ];
         facts.extend(
             compared
                 .disagreements

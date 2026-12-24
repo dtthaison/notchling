@@ -596,6 +596,25 @@ pub(crate) fn rig(tag: &str, ready: Vec<ReadyPull>, batch: u32) -> Rig {
     }
 }
 
+pub(crate) fn seed_shadow(rig: &Rig, numbers: &[u64]) {
+    for number in numbers {
+        let judgement = notchling_work::delivery::shadow::would_merge(
+            notchling_work::delivery::tier::Tier::T1,
+            false,
+            &notchling_work::delivery::evidence::Facts::default(),
+        );
+        notchling_work::delivery::shadow::observe(
+            rig.tmp.path(),
+            "octo/hello",
+            *number,
+            &format!("h{number}"),
+            &judgement,
+            NOW,
+        )
+        .expect("record");
+    }
+}
+
 pub(crate) fn allow_landing(train: &Train, data_dir: &Path) {
     train.merge_switch("octo/hello").set(true);
     notchling_work::delivery::autonomy::set_local(

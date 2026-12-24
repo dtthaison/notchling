@@ -9,30 +9,42 @@ pub mod words {
             crate::format(Text(32835, 0), &[Arg::Str(project), Arg::Str(pull), Arg::Str(would), Arg::Str(because), Arg::Str(end)])
         }
 
+        pub const DELIVERY_MERGE_LEVEL_FULL: Text = Text(32835, 1);
+
+        pub fn delivery_merge_level_full() -> &'static str {
+            DELIVERY_MERGE_LEVEL_FULL.get()
+        }
+
+        pub const DELIVERY_MERGE_LEVEL_TIERED: Text = Text(32835, 2);
+
+        pub fn delivery_merge_level_tiered() -> &'static str {
+            DELIVERY_MERGE_LEVEL_TIERED.get()
+        }
+
         pub fn delivery_merge_more(count: &str) -> String {
-            crate::format(Text(32835, 1), &[Arg::Str(count)])
+            crate::format(Text(32835, 3), &[Arg::Str(count)])
         }
 
         pub fn delivery_merge_on(seen: &str, days: &str, agree: &str, disagree: &str, open: &str) -> String {
-            crate::format(Text(32835, 2), &[Arg::Str(seen), Arg::Str(days), Arg::Str(agree), Arg::Str(disagree), Arg::Str(open)])
+            crate::format(Text(32835, 4), &[Arg::Str(seen), Arg::Str(days), Arg::Str(agree), Arg::Str(disagree), Arg::Str(open)])
         }
 
         pub fn delivery_permission_on(permission: &str, project: &str, detail: &str) -> String {
-            crate::format(Text(32835, 3), &[Arg::Str(permission), Arg::Str(project), Arg::Str(detail)])
+            crate::format(Text(32835, 5), &[Arg::Str(permission), Arg::Str(project), Arg::Str(detail)])
         }
 
         pub fn delivery_train_on(project: &str) -> String {
-            crate::format(Text(32835, 4), &[Arg::Str(project)])
+            crate::format(Text(32835, 6), &[Arg::Str(project)])
         }
 
-        pub const DELIVERY_TRAIN_ON_ALL: Text = Text(32835, 5);
+        pub const DELIVERY_TRAIN_ON_ALL: Text = Text(32835, 7);
 
         pub fn delivery_train_on_all() -> &'static str {
             DELIVERY_TRAIN_ON_ALL.get()
         }
 
         pub fn delivery_train_resume(project: &str, held: &str) -> String {
-            crate::format(Text(32835, 6), &[Arg::Str(project), Arg::Str(held)])
+            crate::format(Text(32835, 8), &[Arg::Str(project), Arg::Str(held)])
         }
     }
 }
@@ -41,6 +53,8 @@ pub(super) const MODULE: Module = Module {
     id: 32835,
     keys: &[
         "consent-delivery-merge-disagreement",
+        "consent-delivery-merge-level-full",
+        "consent-delivery-merge-level-tiered",
         "consent-delivery-merge-more",
         "consent-delivery-merge-on",
         "consent-delivery-permission-on",
@@ -51,6 +65,8 @@ pub(super) const MODULE: Module = Module {
     tables: &[
         Table::Full(&[
             Body::Parts(&[Part::Lit("Disagreement: "), Part::Str(0), Part::Lit(" #"), Part::Str(1), Part::Lit(". Would have merged: "), Part::Str(2), Part::Lit(". Missing: "), Part::Str(3), Part::Lit(". You: "), Part::Str(4), Part::Lit(".")]),
+            Body::Plain("These numbers are for the Full level."),
+            Body::Plain("These numbers are for the Tiered level."),
             Body::Parts(&[Part::Str(0), Part::Lit(" more disagreements are not shown. See notchling delivery shadow.")]),
             Body::Parts(&[Part::Lit("Turn on the merge switch. Pull requests with full evidence merge without you until you turn it off. In the shadow comparison, "), Part::Str(0), Part::Lit(" pull requests were seen over "), Part::Str(1), Part::Lit(" days: "), Part::Str(2), Part::Lit(" agree with what you did, "), Part::Str(3), Part::Lit(" disagree, "), Part::Str(4), Part::Lit(" are still open.")]),
             Body::Parts(&[Part::Lit("Turn on the "), Part::Str(0), Part::Lit(" switch for "), Part::Str(1), Part::Lit(". "), Part::Str(2), Part::Lit(" It stays on until you turn it off.")]),

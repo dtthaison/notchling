@@ -55,6 +55,24 @@ fn the_status_reads_into_the_switch_the_numbers_and_the_missing_conditions() {
 }
 
 #[test]
+fn both_levels_are_read_from_the_record() {
+    let mut reply = status(false, false, false);
+    reply["shadow"]["full"] = json!({
+        "compared": true,
+        "counts": {"seen": 6, "wouldMerge": 5, "wouldNot": 1, "merged": 3, "closed": 1,
+            "open": 2, "agree": 3, "disagree": 1},
+        "disagreements": [{"project": "octo/hello", "pull": 12, "wouldMerge": true,
+            "because": [], "end": "closed"}],
+    });
+    let read = parse(&reply).expect("read");
+    let full = read.full.as_deref().expect("full");
+    assert_eq!((read.would_merge, full.would_merge), (2, 5));
+    assert_eq!((full.days, full.min_days), (9, 7));
+    assert_eq!(full.disagreements.len(), 1);
+    assert!(full.compared && !read.compared);
+}
+
+#[test]
 fn the_lines_say_the_numbers_in_plain_words() {
     let read = parse(&status(false, false, false)).unwrap();
     assert_eq!(

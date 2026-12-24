@@ -608,16 +608,13 @@ pub fn merge_off(reply: &Value) -> String {
     }
 }
 
-pub fn shadow(reply: &Value) -> String {
-    let count = |key: &str| u64_at(reply, &format!("/counts/{key}"));
-    let mut lines = vec![format!(
-        "Shadow: {} seen over {} days (at least {} to compare): {} would merge, {} would not.",
-        count("seen"),
-        u64_at(reply, "/days"),
-        u64_at(reply, "/minDays"),
+fn shadow_level(name: &str, level: &Value, lines: &mut Vec<String>) {
+    let count = |key: &str| u64_at(level, &format!("/counts/{key}"));
+    lines.push(format!(
+        "{name}: {} would merge, {} would not.",
         count("wouldMerge"),
         count("wouldNot"),
-    )];
+    ));
     lines.push(format!(
         "The maintainer merged {}, closed {} and has {} open: {} agree, {} disagree.",
         count("merged"),
@@ -626,13 +623,13 @@ pub fn shadow(reply: &Value) -> String {
         count("agree"),
         count("disagree"),
     ));
-    let compared = reply.get("compared").and_then(Value::as_bool) == Some(true);
+    let compared = level.get("compared").and_then(Value::as_bool) == Some(true);
     lines.push(if compared {
         "The comparison is long enough.".to_string()
     } else {
         "The comparison is not long enough yet.".to_string()
     });
-    for row in array_at(reply, "/disagreements") {
+    for row in array_at(level, "/disagreements") {
         let would = if row.get("wouldMerge").and_then(Value::as_bool) == Some(true) {
             "would merge".to_string()
         } else {
@@ -649,6 +646,47 @@ pub fn shadow(reply: &Value) -> String {
             str_at(row, "/end"),
         ));
     }
+}
+
+fn shadow_pass(reply: &Value) -> Option<String> {
+    let last = reply.get("lastPass").filter(|last| last.is_object())?;
+    let how = if last.get("complete").and_then(Value::as_bool) == Some(true) {
+        "complete".to_string()
+    } else {
+        format!("incomplete: {}", str_at(last, "/error"))
+    };
+    Some(format!(
+        "Last pass: {}, {}, {how}",
+        str_at(last, "/project"),
+        age(u64_at(reply, "/now"), u64_at(last, "/at")),
+    ))
+}
+
+pub fn shadow(reply: &Value) -> String {
+    let needed = u64_at(reply, "/minDays");
+    let mut lines = vec![format!(
+        "Shadow: {} seen over {} days; {} of {needed} days with a complete pass.",
+        u64_at(reply, "/counts/seen"),
+        u64_at(reply, "/days"),
+        u64_at(reply, "/passes").min(needed),
+    )];
+    shadow_level("Tiered", reply, &mut lines);
+    if let Some(full) = reply.get("full") {
+        shadow_level("Full", full, &mut lines);
+    }
+    let waiting = u64_at(reply, "/pending/pulls");
+    if waiting > 0 {
+        let items: Vec<&str> = array_at(reply, "/pending/items")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        lines.push(format!(
+            "Pending on {}: {}",
+            plural(waiting, "pull request", "pull requests"),
+            items.join(", ")
+        ));
+    }
+    lines.extend(shadow_pass(reply));
     if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
         lines.push(hint.to_string());
     }

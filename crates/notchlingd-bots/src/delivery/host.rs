@@ -1,5 +1,5 @@
 use crate::delivery_facts::{gate_facts, repro_of, Runs, Stores};
-use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
+use crate::vault_ops::{reason_of, was_denied, ReleaseFor, VaultOps, WOULD_ASK};
 use notchling_local_api::ApiError;
 use notchling_work::delivery::config::{self, State};
 use notchling_work::delivery::evidence::{self, Facts};
@@ -32,15 +32,29 @@ pub trait Keys: Send + Sync {
 
 pub struct VaultKeys {
     vault: Arc<VaultOps>,
+    quiet: bool,
 }
 
 impl VaultKeys {
     pub fn new(vault: Arc<VaultOps>) -> VaultKeys {
-        VaultKeys { vault }
+        VaultKeys {
+            vault,
+            quiet: false,
+        }
+    }
+
+    pub fn quiet(vault: Arc<VaultOps>) -> VaultKeys {
+        VaultKeys { vault, quiet: true }
     }
 }
 
+pub const WOULD_ASK_TOLD: &str =
+    "the delivery App's key would ask the user first, so nothing is read";
+
 fn denied(error: &ApiError) -> HostError {
+    if reason_of(error) == Some(WOULD_ASK) {
+        return HostError::Refused(WOULD_ASK_TOLD.into());
+    }
     if was_denied(error) {
         return HostError::Refused("the user did not release the delivery App's key".into());
     }
@@ -72,7 +86,7 @@ impl Keys for VaultKeys {
             command: "train step".to_string(),
             folder: repo.full(),
             live: false,
-            quiet: false,
+            quiet: self.quiet,
         };
         self.vault
             .release_key(&who, entry, &|| Ok(()))
@@ -80,10 +94,10 @@ impl Keys for VaultKeys {
     }
 }
 
-struct VaultJwt {
-    keys: Arc<dyn Keys>,
-    app: String,
-    entry: String,
+pub(crate) struct VaultJwt {
+    pub(crate) keys: Arc<dyn Keys>,
+    pub(crate) app: String,
+    pub(crate) entry: String,
 }
 
 impl Jwt for VaultJwt {

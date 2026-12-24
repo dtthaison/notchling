@@ -361,7 +361,7 @@ fn seven_different_days_complete_the_comparison() {
     }
     let made = report(&data, Some("octo/hello"), 100 + 7 * DAY).unwrap();
     assert_eq!((made.days, made.passes), (7, 3));
-    assert_eq!(made.last_pass, Some(200 + 2 * DAY));
+    assert_eq!(made.last_complete, Some(200 + 2 * DAY));
     assert!(!made.compared && !made.full.compared);
     for day in 3..MIN_DAYS {
         passed(&data, "octo/hello", 100 + day * DAY).unwrap();
@@ -411,7 +411,7 @@ fn a_record_another_judge_made_starts_the_week_again() {
     .unwrap();
     let made = report(&data, None, 100 + 8 * DAY).unwrap();
     assert_eq!((made.counts.seen, made.passes), (0, 0));
-    assert!(made.since.is_none() && made.last_pass.is_none());
+    assert!(made.since.is_none() && made.last_complete.is_none());
     passed(&data, "octo/hello", 100).unwrap();
     assert_eq!(report(&data, None, 100).unwrap().passes, 1);
 }

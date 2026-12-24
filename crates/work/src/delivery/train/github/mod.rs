@@ -22,6 +22,8 @@ mod pulls_tests;
 #[cfg(test)]
 mod quarantine_tests;
 #[cfg(test)]
+mod reading_tests;
+#[cfg(test)]
 mod refs_tests;
 #[cfg(test)]
 mod revert_tests;
@@ -56,6 +58,27 @@ pub struct GithubHost {
     app: AppClient,
     poster: AppClient,
     jwt: Arc<dyn Jwt>,
+    reads_only: bool,
+}
+
+const READS_ONLY: &str = "this GitHub client only reads";
+
+pub const READS_OF_RESULTS: [&str; 2] = ["checks", "statuses"];
+
+fn read_only(results: &[&str]) -> Value {
+    let mut asked = json!({
+        "contents": "read",
+        "pull_requests": "read",
+        "issues": "read",
+        "metadata": "read",
+    });
+    for name in READS_OF_RESULTS
+        .iter()
+        .filter(|name| results.contains(name))
+    {
+        asked[*name] = json!("read");
+    }
+    asked
 }
 
 pub(super) struct Api<'a> {
@@ -148,6 +171,20 @@ impl GithubHost {
             app: AppClient::new(transport.clone()).with_permissions(permissions),
             poster: AppClient::new(transport).with_permissions(posting),
             jwt,
+            reads_only: false,
+        }
+    }
+
+    pub fn reading(
+        transport: Arc<dyn WriteTransport>,
+        jwt: Arc<dyn Jwt>,
+        results: &[&str],
+    ) -> GithubHost {
+        GithubHost {
+            app: AppClient::new(transport.clone()).with_permissions(read_only(results)),
+            poster: AppClient::new(transport).with_permissions(read_only(results)),
+            jwt,
+            reads_only: true,
         }
     }
 
@@ -202,6 +239,9 @@ impl Gates for GithubHost {
     }
 
     fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError> {
+        if self.reads_only {
+            return Err(HostError::Refused(READS_ONLY.into()));
+        }
         post::post(&self.poster_api(repo)?, post)
     }
 }

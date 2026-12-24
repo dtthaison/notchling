@@ -27,6 +27,7 @@ pub struct MergeRead {
     pub agree: u64,
     pub disagree: u64,
     pub disagreements: Vec<Disagreement>,
+    pub full: Option<Box<MergeRead>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -62,8 +63,27 @@ pub fn parse(reply: &Value) -> Option<MergeRead> {
         .filter_map(|row| row.get("text").and_then(Value::as_str))
         .map(str::to_string)
         .collect();
-    let disagreements = reply
-        .pointer("/shadow/disagreements")
+    let mut read = MergeRead {
+        on,
+        can_turn_on: reply.get("canTurnOn").and_then(Value::as_bool) == Some(true),
+        missing,
+        ..level(reply.pointer("/shadow"))
+    };
+    read.full = reply.pointer("/shadow/full").map(|full| {
+        Box::new(MergeRead {
+            days: read.days,
+            min_days: read.min_days,
+            ..level(Some(full))
+        })
+    });
+    Some(read)
+}
+
+fn level(shadow: Option<&Value>) -> MergeRead {
+    let none = Value::Null;
+    let shadow = shadow.unwrap_or(&none);
+    let disagreements = shadow
+        .pointer("/disagreements")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -83,23 +103,21 @@ pub fn parse(reply: &Value) -> Option<MergeRead> {
                 .to_string(),
         })
         .collect();
-    Some(MergeRead {
-        on,
-        can_turn_on: reply.get("canTurnOn").and_then(Value::as_bool) == Some(true),
-        missing,
-        days: number(reply, "/shadow/days"),
-        min_days: number(reply, "/shadow/minDays"),
-        compared: reply.pointer("/shadow/compared").and_then(Value::as_bool) == Some(true),
-        seen: number(reply, "/shadow/counts/seen"),
-        would_merge: number(reply, "/shadow/counts/wouldMerge"),
-        would_not: number(reply, "/shadow/counts/wouldNot"),
-        merged: number(reply, "/shadow/counts/merged"),
-        closed: number(reply, "/shadow/counts/closed"),
-        open: number(reply, "/shadow/counts/open"),
-        agree: number(reply, "/shadow/counts/agree"),
-        disagree: number(reply, "/shadow/counts/disagree"),
+    MergeRead {
+        days: number(shadow, "/days"),
+        min_days: number(shadow, "/minDays"),
+        compared: shadow.pointer("/compared").and_then(Value::as_bool) == Some(true),
+        seen: number(shadow, "/counts/seen"),
+        would_merge: number(shadow, "/counts/wouldMerge"),
+        would_not: number(shadow, "/counts/wouldNot"),
+        merged: number(shadow, "/counts/merged"),
+        closed: number(shadow, "/counts/closed"),
+        open: number(shadow, "/counts/open"),
+        agree: number(shadow, "/counts/agree"),
+        disagree: number(shadow, "/counts/disagree"),
         disagreements,
-    })
+        ..MergeRead::default()
+    }
 }
 
 pub fn state_line(read: &MergeRead) -> &'static str {

@@ -373,6 +373,10 @@ fn the_merge_card_shows_every_disagreement_and_the_user_alone_turns_it_on() {
     let facts = row.facts.to_string();
     assert!(facts.contains("consent-delivery-merge-on"), "{facts}");
     assert!(
+        facts.contains("consent-delivery-merge-level-tiered"),
+        "{facts}"
+    );
+    assert!(
         facts.contains("consent-delivery-merge-disagreement"),
         "{facts}"
     );
