@@ -3,6 +3,7 @@ use crate::auto_hard_ask::{writes_by_name, LIVE, PUBLISHES, SECRET_READ, SECRET_
 use crate::auto_shell::tells_about_itself;
 use crate::auto_shell::{command_ask, name_of, Check, DELETES, GIT_OPTION, INSTALLS};
 use crate::auto_shell::{NOT_PLAIN, PUSHES, REMOTE, SCRIPTS, SENDS, SENDS_GIT, SHELLS, STDIN};
+use crate::forge::github;
 use crate::inline_code::code_ask;
 use crate::sandbox_paths::{sensitive, FilePolicy, Sandbox};
 use crate::shell_loose::{Step, READS, WRITES};
@@ -282,7 +283,7 @@ fn stays_offline(name: &str, args: &[String], why: &str) -> bool {
     let sub = args.first().map(String::as_str).unwrap_or("");
     NEEDS_NETWORK.contains(&why)
         && !HOLDS_LOGINS.contains(&name)
-        && !(name == "gh" && matches!(sub, "auth" | "secret"))
+        && !(name == github::CLI && matches!(sub, "auth" | "secret"))
         && !(name == "rsync" && args.iter().any(|arg| arg.starts_with("--del")))
 }
 

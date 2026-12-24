@@ -1,4 +1,5 @@
 use crate::auto_shell::tells_about_itself;
+use crate::forge::github;
 use crate::shell_confined::Place;
 use crate::shell_git::git_looks;
 use crate::shell_literal::literal;
@@ -61,7 +62,7 @@ const VERSIONS: &[&str] = &[
     "curl",
     "docker",
     "gcc",
-    "gh",
+    github::CLI,
     "git",
     "grep",
     "helm",
