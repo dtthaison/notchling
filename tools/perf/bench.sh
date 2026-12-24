@@ -19,8 +19,11 @@ cd "$root"
 log="$out.log"
 mkdir -p "$(dirname "$out")"
 status=0
-CARGO_INCREMENTAL=0 perl -e 'alarm shift; exec @ARGV' 1500 \
-    cargo test --release --locked -p notchling-app --test all -- --ignored --nocapture --test-threads=1 --exact bench_chat::bench_idle bench_chat::bench_scroll > "$log" 2>&1 || status=1
+sh tools/perf/build.sh > "$log" 2>&1 || status=1
+if [ "$status" -eq 0 ]; then
+    CARGO_INCREMENTAL=0 perl -e 'alarm shift; exec @ARGV' 600 \
+        cargo test --release --locked -p notchling-app --test all -- --ignored --nocapture --test-threads=1 --exact bench_chat::bench_idle bench_chat::bench_scroll > "$log" 2>&1 || status=1
+fi
 if [ "$status" -ne 0 ]; then
     tail -40 "$log" >&2
     exit 1
