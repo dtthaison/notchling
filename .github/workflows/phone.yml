@@ -8,7 +8,8 @@ name: phone
 # flutter-action. phone-analyze runs on Linux; phone-test stays on macOS because the goldens under
 # test/goldens/ are drawn on a Mac and differ by about 1% on Linux. Like the Rust macOS jobs, a push to main
 # and a pull request from this repository run it on the self-hosted m1; a fork and a merge group use GitHub's
-# runner, which has run out of macOS capacity for hours at a time.
+# runner, which has run out of macOS capacity for hours at a time. A newer push cancels the older run of
+# its branch, as in rust.yml and guard.yml: several merges in a row must not fill the queue of that Mac.
 on:
   pull_request:
   merge_group:
@@ -17,6 +18,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: phone-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   FLUTTER_VERSION: "3.44.8"
