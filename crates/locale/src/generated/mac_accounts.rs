@@ -437,72 +437,72 @@ pub mod words {
             OPEN_SESSION.get()
         }
 
-        pub fn paused_where_lane(lane: &str) -> String {
-            crate::format(Text(37848, 79), &[Arg::Str(lane)])
-        }
-
-        pub const PAUSED_WHERE_MAIN: Text = Text(37848, 80);
-
-        pub fn paused_where_main() -> &'static str {
-            PAUSED_WHERE_MAIN.get()
-        }
-
         pub fn remove_failed(tool: &str, why: &str) -> String {
-            crate::format(Text(37848, 81), &[Arg::Str(tool), Arg::Str(why)])
+            crate::format(Text(37848, 79), &[Arg::Str(tool), Arg::Str(why)])
         }
 
-        pub const REMOVE_SLOW: Text = Text(37848, 82);
+        pub const REMOVE_SLOW: Text = Text(37848, 80);
 
         pub fn remove_slow() -> &'static str {
             REMOVE_SLOW.get()
         }
 
-        pub const RENEW_FAILED: Text = Text(37848, 83);
+        pub const RENEW_FAILED: Text = Text(37848, 81);
 
         pub fn renew_failed() -> &'static str {
             RENEW_FAILED.get()
         }
 
-        pub const RENEWING: Text = Text(37848, 84);
+        pub const RENEWING: Text = Text(37848, 82);
 
         pub fn renewing() -> &'static str {
             RENEWING.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 85);
+        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 83);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
         }
 
-        pub const SIGN_IN_AGAIN: Text = Text(37848, 86);
+        pub const SIGN_IN_AGAIN: Text = Text(37848, 84);
 
         pub fn sign_in_again() -> &'static str {
             SIGN_IN_AGAIN.get()
         }
 
-        pub const SIGN_IN_UNDER_WAY: Text = Text(37848, 87);
+        pub const SIGN_IN_UNDER_WAY: Text = Text(37848, 85);
 
         pub fn sign_in_under_way() -> &'static str {
             SIGN_IN_UNDER_WAY.get()
         }
 
-        pub const STATS_PAUSED: Text = Text(37848, 88);
+        pub const STATS_PAUSED: Text = Text(37848, 86);
 
         pub fn stats_paused() -> &'static str {
             STATS_PAUSED.get()
         }
 
         pub fn stats_paused_days(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 89), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 87), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_hours(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 90), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 88), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_minutes(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 91), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 89), &[Arg::Num(n.into())])
+        }
+
+        pub fn stats_paused_since(time: &str) -> String {
+            crate::format(Text(37848, 90), &[Arg::Str(time)])
+        }
+
+        pub const STATS_PAUSED_UNREAD: Text = Text(37848, 91);
+
+        pub fn stats_paused_unread() -> &'static str {
+            STATS_PAUSED_UNREAD.get()
         }
 
         pub const SWITCH: Text = Text(37848, 92);
@@ -607,8 +607,6 @@ pub(super) const MODULE: Module = Module {
         "accounts-log-in",
         "accounts-no-match",
         "accounts-open-session",
-        "accounts-paused-where-lane",
-        "accounts-paused-where-main",
         "accounts-remove-failed",
         "accounts-remove-slow",
         "accounts-renew-failed",
@@ -620,6 +618,8 @@ pub(super) const MODULE: Module = Module {
         "accounts-stats-paused-days",
         "accounts-stats-paused-hours",
         "accounts-stats-paused-minutes",
+        "accounts-stats-paused-since",
+        "accounts-stats-paused-unread",
         "accounts-switch",
         "accounts-switch-failed-claude",
         "accounts-title",
@@ -705,8 +705,6 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Log In"),
             Body::Plain("No accounts match."),
             Body::Plain("Open Session"),
-            Body::Parts(&[Part::Lit("Sign in again in the "), Part::Str(0), Part::Lit(" lane")]),
-            Body::Plain("Sign in again in the main login"),
             Body::Parts(&[Part::Lit("Couldn't remove the saved "), Part::Str(0), Part::Lit(" login, so the account is still listed. Try again. ("), Part::Str(1), Part::Lit(")")]),
             Body::Plain("Notchling is still removing the account. It stays listed if that doesn't work."),
             Body::Plain("Claude Code couldn't renew this login. Use Add to sign in again."),
@@ -718,6 +716,8 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" d ago")]),
             Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" h ago")]),
             Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" min ago")]),
+            Body::Parts(&[Part::Lit("Limits not read since "), Part::Str(0), Part::Lit(" · Claude Code renews the login the next time it runs")]),
+            Body::Plain("Limits not read yet · Claude Code renews the login the next time it runs"),
             Body::Plain("Switch"),
             Body::Plain("Couldn't switch Claude Code accounts"),
             Body::Plain("Accounts"),

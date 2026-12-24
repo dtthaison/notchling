@@ -31,17 +31,17 @@ accounts-stats-paused-hours = Stats paused: login expired · read { NUMBER($n) }
 # Same as accounts-stats-paused, with how long ago the limits were last read. $n is whole days.
 accounts-stats-paused-days = Stats paused: login expired · read { NUMBER($n) } d ago
 
-# Button beside "Stats paused": opens New Session on that account (in its lane), so Claude Code runs and renews the login. Nothing starts until the person starts it there.
+# On the row of a Claude Code account in Settings > Accounts whose login ran out in its lane or in the main login, so its limits are not read. $time is a clock time such as "3:05 PM" or "Mon 3:05 PM". { -brand-claude-code } renews such a login by itself the next time it runs on the account, so the person is not asked to do anything; a login that needs a sign-in shows accounts-renew-failed instead. A reading older than 6 days shows its date instead, such as "Jan 7".
+accounts-stats-paused-since = Limits not read since { $time } · { -brand-claude-code } renews the login the next time it runs
+
+# Same as accounts-stats-paused-since, when the limits have not been read at all.
+accounts-stats-paused-unread = Limits not read yet · { -brand-claude-code } renews the login the next time it runs
+
+# Button beside a paused account's row: opens New Session on that account (in its lane), so Claude Code runs and renews the login. Nothing starts until the person starts it there.
 accounts-open-session = Open Session
 
 # Button in the details of a Claude Code account whose login ran out. Starts a { -brand-claude-code } session in that account's lane (or the main login) that runs /login, so the person signs in there.
 accounts-log-in = Log In
-
-# Added to the "Stats paused" line of an account that lives in a lane. $lane is the lane's name.
-accounts-paused-where-lane = Sign in again in the { $lane } lane
-
-# Added to the "Stats paused" line of the account the main login uses.
-accounts-paused-where-main = Sign in again in the main login
 
 ## Notchling Agent endpoints
 

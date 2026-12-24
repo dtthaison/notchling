@@ -50,6 +50,8 @@ pub trait ClaudeSource: Send + Sync {
     fn paused(&self, _id: &str) -> Option<Paused> {
         None
     }
+    fn sign_in_failed(&self, _id: &str) {}
+    fn login_worked(&self, _id: &str) {}
     fn lanes(&self) -> Vec<LaneInfo>;
     fn switch_to(&self, id: &str) -> Result<(), String>;
     fn switch_for_limit(&self, id: &str, _why: &LimitWhy) -> Result<(), String> {

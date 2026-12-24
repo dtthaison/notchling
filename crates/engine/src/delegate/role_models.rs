@@ -5,6 +5,7 @@ use super::options::Tool;
 use super::pool::{self, PoolAccount, Seat};
 use super::quota::{self, Verdict};
 use super::quota_switch::AccountQuota;
+use super::review_loop;
 use super::switches;
 use crate::catalog::roles::{covers, Pick, Roles, ToolRoles};
 use crate::catalog::Tool as CatalogTool;
@@ -14,6 +15,10 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
+
+#[path = "role_models_claude.rs"]
+mod claude_reviews;
+use claude_reviews::{claude_review, has_agent_pick, is_review, Reviewer};
 
 pub fn catalog_name(tool: Tool) -> &'static str {
     match tool {
@@ -475,7 +480,7 @@ fn ladder_of(
     }
     let mut tools: Vec<Tool> = Vec::new();
     for (tool, _, _) in &steps {
-        if !tools.contains(tool) {
+        if [Tool::Codex, Tool::Agy].contains(tool) && !tools.contains(tool) {
             tools.push(*tool);
         }
     }
@@ -507,16 +512,19 @@ fn choose(
         if lives.off.contains(&tool) {
             continue;
         }
-        let tool_roles = roles.tool(catalog_name(tool));
+        let unlisted = ToolRoles::default();
         let named;
-        let live = if tool == Tool::Claude {
+        let (tool_roles, live) = if tool == Tool::Claude {
+            if enabled_claude(deps).is_empty() {
+                continue;
+            }
             named = Live {
                 models: vec![marked.clone()],
                 ..Live::default()
             };
-            &named
+            (&unlisted, &named)
         } else {
-            lives.of(tool, deps)
+            (roles.tool(catalog_name(tool)), lives.of(tool, deps))
         };
         let (model, effort, note) = resolve(tool, &marked, &effort, role, tool_roles, live);
         let Some(model) = model else {
@@ -666,19 +674,19 @@ fn profile_steps(role: &str, deps: &Deps) -> Vec<(Tool, String, String)> {
 }
 
 pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
-    find_with(role, roles, deps, false, None)
+    find_with(role, roles, deps, None, None)
 }
 
 pub fn find_elsewhere(role: &str, roles: &Roles, deps: &Deps, away_from: Tool) -> Found {
-    find_with(role, roles, deps, false, Some(away_from))
+    find_with(role, roles, deps, Some(away_from), None)
 }
 
 fn find_with(
     role: &str,
     roles: &Roles,
     deps: &Deps,
-    with_agent: bool,
     away_from: Option<Tool>,
+    listed_for: Option<&[String]>,
 ) -> Found {
     let role = role.to_lowercase();
     let mut found = Found {
@@ -692,6 +700,7 @@ fn find_with(
     let mut marked = false;
     let mut seats = 0;
     let mut short = false;
+    let mut usable = false;
     let mut lives = Lives {
         off: switches::off_tools(deps)
             .into_iter()
@@ -739,6 +748,7 @@ fn find_with(
                     }
                     Err(_) => continue,
                 };
+                usable |= cand.verdict == Verdict::Room;
                 taken
                     .picks
                     .push((cand.tool, cand.model.clone(), cand.stand_in));
@@ -754,7 +764,24 @@ fn find_with(
             }
         }
     }
-    let agent = if with_agent {
+    let (mut passed_over, mut why) = (Vec::new(), None);
+    let stuck = marked && !usable && is_review(&role) && !has_agent_pick(&role, deps);
+    if let Some(authors) = listed_for.filter(|_| stuck) {
+        match claude_review(&role, roles, deps, &mut lives, authors) {
+            Reviewer::Picked(cand, notes) => {
+                found.account = cand
+                    .seat
+                    .as_ref()
+                    .map(|seat| seat.id.clone())
+                    .or_else(|| enabled_claude(deps).into_iter().next());
+                found.picks = vec![(cand.tool.raw().to_string(), cand.model, cand.effort)];
+                found.seats = vec![cand.seat];
+                found.notes.extend(notes);
+            }
+            Reviewer::Passed(notes, reason) => (passed_over, why) = (notes, reason),
+        }
+    }
+    let agent = if listed_for.is_some() {
         agent_first(&role, deps, &mut found)
     } else {
         Ok(false)
@@ -773,8 +800,13 @@ fn find_with(
             "no model marked for {role}; run delegate-models (roles in the catalog: {known})"
         ));
     } else if found.picks.is_empty() {
-        found.notes.clear();
-        found.error = Some(format!("no model for {role}; run delegate-models"));
+        found.notes = passed_over;
+        let mut error = format!("no model for {role}; run delegate-models");
+        if let Some(why) = why {
+            error.push_str(". ");
+            error.push_str(why);
+        }
+        found.error = Some(error);
     }
     found.notes.extend(
         lives
@@ -813,8 +845,15 @@ fn pick_line(tool: &str, model: &str, effort: &str, account: Option<&str>) -> St
     line
 }
 
-pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut dyn Write) -> i32 {
-    let found = find_with(role, roles, deps, true, None);
+pub fn models_for(
+    role: &str,
+    json: bool,
+    roles: &Roles,
+    deps: &Deps,
+    authors: &[String],
+    out: &mut dyn Write,
+) -> i32 {
+    let found = find_with(role, roles, deps, None, Some(authors));
     let code = i32::from(found.error.is_some());
     if json {
         let mut v = json!({
@@ -915,7 +954,13 @@ pub fn run_for(args: &[String], json: bool, deps: &Deps, out: &mut dyn Write) ->
         let _ = writeln!(out, "--for takes only a role, not {extra}");
         return 2;
     }
-    models_for(&role, json, &roles, deps, out)
+    let not_by = std::env::var(review_loop::NOT_BY_ENV).unwrap_or_default();
+    let authors: Vec<String> = not_by
+        .split(',')
+        .filter(|author| !author.trim().is_empty())
+        .map(str::to_string)
+        .collect();
+    models_for(&role, json, &roles, deps, &authors, out)
 }
 
 #[cfg(test)]
@@ -937,3 +982,7 @@ mod review_tests;
 #[cfg(test)]
 #[path = "role_models_rule_tests.rs"]
 mod rule_tests;
+
+#[cfg(test)]
+#[path = "role_models_fallback_tests.rs"]
+mod fallback_tests;

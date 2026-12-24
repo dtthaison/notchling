@@ -1,3 +1,4 @@
+use crate::delegate::options::Tool;
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,7 +86,7 @@ fn steps_of(v: &Value) -> Vec<Ladder> {
                     let tool = match text(s, "tool")?.to_lowercase().as_str() {
                         "codex" => "codex",
                         "agy" | "antigravity" => "agy",
-                        _ => return None,
+                        other => Tool::from_name(other)?.raw(),
                     };
                     Some(Step {
                         tool: tool.to_string(),

@@ -214,7 +214,7 @@ pub fn suggestions(roles: &Roles, codex: &Live, agy: &Live) -> Vec<String> {
                         "codex" => (RunTool::Codex, codex),
                         _ => (RunTool::Agy, agy),
                     };
-                    if step_live.models.is_empty() {
+                    if step.tool != step_tool.raw() || step_live.models.is_empty() {
                         continue;
                     }
                     let (model, _, note) = resolve(
