@@ -49,6 +49,9 @@ pub fn run(
     let mut ran = agent_target::execute(&agent, deps, spawner);
     end_checks(&agent, deps, started, &mut ran);
     if let Some(recorder) = &recorder {
+        if agent.job.write {
+            recorder.stamp(super::record::git_head(&agent.job.folder));
+        }
         recorder.finish(
             &outcome_of(&agent, &ran),
             deps.stop.load(Ordering::SeqCst),

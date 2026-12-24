@@ -6,8 +6,8 @@
   "approvers": ["dtthaison"],
   "reviewerApp": null,
   "authorApps": ["notchling-agents[bot]"],
-  "deliveryAppId": null,
-  "deliveryAppKey": null,
+  "deliveryAppId": "5986354",
+  "deliveryAppKey": "github-notchling-agents-app-key",
   "tiers": {
     "t2": ["**"],
     "t0": ["crates/*/tests/**", "crates/**/*_tests.rs", "crates/**/*_test.rs", "crates/**/tests.rs", "**/*_test.dart", "docs/**", "!docs/notes/**", "!docs/decisions/**", "!docs/local/**", "locales/**", "crates/locale/src/generated/**", "changes/**", "tools/*/tests/**", "apps/flutter/test/**"],
@@ -35,6 +35,8 @@
     "macos": ["self-hosted", "macos"],
     "maxJobs": 2
   },
+  "budget": { "dailyDollars": 40.0, "weeklyDollars": 200.0 },
+  "caps": { "linesPerDay": 3000, "mergesPerDay": 10 },
   "floor": {
     "goldenSample": "crates/engine/tests/goldens/sample.json",
     "paths": [".notchling/delivery.json", ".github/workflows/ci.yml", "tools/guard/lint.py", "crates/notchlingd-bots/src/delivery/gate.rs", "crates/work/src/delivery/tier.rs"],

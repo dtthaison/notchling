@@ -83,6 +83,29 @@ pub struct Delegation {
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Earlier::is_empty")]
+    pub earlier: Earlier,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Earlier {
+    #[serde(skip_serializing_if = "is_false")]
+    pub wrote: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub unknown: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub heads: Vec<String>,
+}
+
+impl Earlier {
+    fn is_empty(&self) -> bool {
+        *self == Earlier::default()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +122,8 @@ pub struct KeptReview {
     pub escalated_to: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub needs_person: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub approved: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log: Vec<super::outcome::RoundNote>,
 }
@@ -112,6 +137,7 @@ impl KeptReview {
             exhausted: note.exhausted,
             escalated_to: note.escalated_to.clone(),
             needs_person: note.needs_person,
+            approved: note.approved,
             log: note.log.clone(),
         }
     }
@@ -169,6 +195,7 @@ impl Delegation {
             quiet_secs: None,
             branch: None,
             head: None,
+            earlier: Earlier::default(),
         }
     }
 
@@ -213,6 +240,76 @@ impl Delegation {
             return State::Ended(End::Stopped);
         }
         State::Running
+    }
+
+    pub fn wrote(&self) -> bool {
+        self.write || self.earlier.wrote
+    }
+
+    pub fn on_branch(&self, branch: &str) -> bool {
+        self.branch.as_deref() == Some(branch) || self.earlier.branches.iter().any(|b| b == branch)
+    }
+
+    pub fn on_head(&self, head: &str) -> bool {
+        self.head.as_deref() == Some(head) || self.earlier.heads.iter().any(|h| h == head)
+    }
+
+    pub fn writer_models(&self) -> impl Iterator<Item = &str> {
+        self.model
+            .as_deref()
+            .filter(|_| self.write)
+            .into_iter()
+            .chain(self.earlier.models.iter().rev().map(String::as_str))
+            .chain(
+                self.review
+                    .as_ref()
+                    .and_then(|kept| kept.escalated_to.as_deref()),
+            )
+    }
+
+    pub fn writer_unknown(&self) -> bool {
+        self.earlier.unknown || (self.write && self.cut_short())
+    }
+
+    fn cut_short(&self) -> bool {
+        self.ended.is_none() || self.timed_out || self.outcome == Some(End::Stopped)
+    }
+
+    pub fn also_on_branch(&mut self, branch: &str) {
+        if !self.on_branch(branch) {
+            keep(&mut self.earlier.branches, branch);
+        }
+    }
+
+    fn set_model(&mut self, model: &str) {
+        let old = self.model.replace(model.to_string());
+        if let Some(old) = old.filter(|old| self.write && old != model) {
+            keep(&mut self.earlier.models, &old);
+        }
+    }
+
+    fn inherit(&mut self, old: &Delegation) {
+        self.earlier = old.earlier.clone();
+        if old.write {
+            self.earlier.wrote = true;
+            let unnamed = old.model.as_deref().is_none_or(|m| m.trim().is_empty());
+            self.earlier.unknown |= unnamed || old.cut_short();
+        }
+        for model in old.writer_models() {
+            keep(&mut self.earlier.models, model);
+        }
+        if let Some(branch) = &old.branch {
+            keep(&mut self.earlier.branches, branch);
+        }
+        if let Some(head) = &old.head {
+            keep(&mut self.earlier.heads, head);
+        }
+    }
+}
+
+fn keep(list: &mut Vec<String>, value: &str) {
+    if !value.trim().is_empty() && !list.iter().any(|kept| kept == value) {
+        list.push(value.to_string());
     }
 }
 
@@ -305,23 +402,44 @@ pub fn fold_followups(records: &[Delegation]) -> Vec<Cow<'_, Delegation>> {
     roots
 }
 
-pub fn read_all(dir: &Path) -> Vec<Delegation> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Records {
+    pub list: Vec<Delegation>,
+    pub unread: bool,
+}
+
+pub fn read_checked(dir: &Path) -> Records {
+    let mut found = Records::default();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            found.unread = e.kind() != std::io::ErrorKind::NotFound;
+            return found;
+        }
     };
-    let mut out: Vec<Delegation> = entries
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
-        .filter_map(|e| std::fs::read(e.path()).ok())
-        .filter_map(|data| serde_json::from_slice::<Delegation>(&data).ok())
-        .filter(|d| d.version <= Delegation::VERSION)
-        .collect();
-    out.sort_by(|a, b| {
+    for entry in entries {
+        let Ok(entry) = entry else {
+            found.unread = true;
+            continue;
+        };
+        if !entry.file_name().to_string_lossy().ends_with(".json") {
+            continue;
+        }
+        match read_one(&entry.path()) {
+            Some(record) => found.list.push(record),
+            None => found.unread = true,
+        }
+    }
+    found.list.sort_by(|a, b| {
         a.started
             .total_cmp(&b.started)
             .then_with(|| a.file_name().cmp(&b.file_name()))
     });
-    out
+    found
+}
+
+pub fn read_all(dir: &Path) -> Vec<Delegation> {
+    read_checked(dir).list
 }
 
 pub fn hidden_rows(records: &[Delegation]) -> Vec<String> {
@@ -332,6 +450,27 @@ pub fn prune(dir: &Path, now: f64, alive: &dyn Fn(u32) -> bool) {
     for record in read_all(dir) {
         if now - record.began() > KEEP_SECS && record.state(now, alive) != State::Running {
             let _ = std::fs::remove_file(dir.join(record.file_name()));
+        }
+    }
+    prune_unreadable(dir, now);
+}
+
+fn prune_unreadable(dir: &Path, now: f64) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().ends_with(".json") {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|at| now - at.as_secs_f64() > KEEP_SECS);
+        if old && read_one(&entry.path()).is_none() {
+            let _ = std::fs::remove_file(entry.path());
         }
     }
 }
@@ -362,14 +501,30 @@ pub struct Recorder {
 impl Recorder {
     pub fn start(dir: &Path, mut record: Delegation, now: f64) -> Recorder {
         prune(dir, now, &pid_alive);
-        if let Some(old) = read_one(&dir.join(record.file_name())) {
-            if record.session.is_some() && old.tool == record.tool && old.session == record.session
-            {
-                record.last_started = Some(record.started);
-                record.description = old.description;
-                record.started = old.started;
-                record.followups = old.followups + 1;
+        let path = dir.join(record.file_name());
+        match read_one(&path) {
+            Some(old) => {
+                if record.session.is_some()
+                    && old.tool == record.tool
+                    && old.session == record.session
+                {
+                    record.inherit(&old);
+                    record.last_started = Some(record.started);
+                    record.description = old.description;
+                    record.started = old.started;
+                    record.followups = old.followups + 1;
+                }
             }
+            None => {
+                if record.session.is_some() && path.symlink_metadata().is_ok() {
+                    record.earlier.wrote = true;
+                    record.earlier.unknown = true;
+                    record.branch = record.folder.as_deref().and_then(git_branch);
+                }
+            }
+        }
+        if record.write && record.branch.is_none() {
+            record.branch = record.folder.as_deref().and_then(git_branch);
         }
         let recorder = Recorder {
             dir: dir.to_path_buf(),
@@ -397,7 +552,7 @@ impl Recorder {
         self.save(|r| {
             r.session = Some(session.to_string());
             if let Some(m) = model {
-                r.model = Some(m.to_string());
+                r.set_model(m);
             }
             if let Some(e) = effort {
                 r.effort = Some(e.to_string());
@@ -411,7 +566,7 @@ impl Recorder {
                 r.account = Some(account.to_string());
             }
             if let Some(model) = model.filter(|m| !m.is_empty()) {
-                r.model = Some(model.to_string());
+                r.set_model(model);
             }
             if let Some(effort) = effort.filter(|e| !e.is_empty()) {
                 r.effort = Some(effort.to_string());
@@ -419,21 +574,36 @@ impl Recorder {
         });
     }
 
-    pub fn stamp(&self, branch: &str, head: &str) {
+    pub fn stamp(&self, found: GitHead) {
         self.save(|r| {
-            r.branch = Some(branch.to_string());
-            r.head = Some(head.to_string());
+            if let Some(old) = r.branch.take().filter(|b| found.branch.as_ref() != Some(b)) {
+                keep(&mut r.earlier.branches, &old);
+            }
+            if let Some(old) = r.head.take().filter(|h| found.head.as_ref() != Some(h)) {
+                keep(&mut r.earlier.heads, &old);
+            }
+            r.branch = found.branch;
+            r.head = found.head;
+        });
+    }
+
+    pub fn also_wrote(&self, model: Option<&str>) {
+        self.save(|r| match model.filter(|m| !m.trim().is_empty()) {
+            Some(model) => keep(&mut r.earlier.models, model),
+            None => r.earlier.unknown = true,
         });
     }
 
     pub fn finish(&self, outcome: &Outcome, stopped: bool, now: f64) {
         let end = end_of(outcome, stopped);
+        let unnamed = outcome.model.as_deref().is_none_or(|m| m.trim().is_empty());
         self.save(|r| {
+            r.earlier.unknown |= r.write && unnamed;
             if let Some(session) = outcome.session.as_deref().filter(|s| plain_id(s)) {
                 r.session = Some(session.to_string());
             }
-            if outcome.model.is_some() {
-                r.model = outcome.model.clone();
+            if let Some(model) = &outcome.model {
+                r.set_model(model);
             }
             if outcome.effort.is_some() {
                 r.effort = outcome.effort.clone();
@@ -469,15 +639,35 @@ pub fn end_of(outcome: &Outcome, stopped: bool) -> End {
 #[path = "record_tests.rs"]
 mod tests;
 
-pub fn git_head(folder: &str) -> Option<(String, String)> {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GitHead {
+    pub branch: Option<String>,
+    pub head: Option<String>,
+}
+
+pub fn git_head(folder: &str) -> GitHead {
     let run =
         |args: &[&str]| -> Option<String> { run_git(folder, args).filter(|text| !text.is_empty()) };
-    if run_git(folder, &["status", "--porcelain"])?.is_empty() {
-        let branch = run(&["rev-parse", "--abbrev-ref", "HEAD"])?;
-        let head = run(&["rev-parse", "HEAD"])?;
-        return Some((branch, head));
+    let clean = run_git(folder, &["status", "--porcelain"]).is_some_and(|text| text.is_empty());
+    GitHead {
+        branch: git_branch(folder),
+        head: clean.then(|| run(&["rev-parse", "HEAD"])).flatten(),
     }
-    None
+}
+
+pub fn git_branch(folder: &str) -> Option<String> {
+    run_git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]).filter(|text| !text.is_empty())
+}
+
+pub fn git_remotes(folder: &str) -> Vec<String> {
+    run_git(
+        folder,
+        &["config", "--local", "--get-regexp", r"^remote\..*\.url$"],
+    )
+    .unwrap_or_default()
+    .lines()
+    .filter_map(|line| line.split_once(' ').map(|(_, url)| url.trim().to_string()))
+    .collect()
 }
 
 fn run_git(folder: &str, args: &[&str]) -> Option<String> {

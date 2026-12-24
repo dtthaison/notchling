@@ -1,13 +1,14 @@
 use super::gates::{
     sweep, Changes, GatePost, GatePull, Gates, Memo, Open, Pass, Policy, Reserved, Seen, Standings,
-    MAX_POSTS, RECHECK_SECS,
+    Under, MAX_POSTS, RECHECK_SECS,
 };
 use super::host::HostError;
 use crate::delivery::autonomy::{Conditions, Level};
 use crate::delivery::config::Config;
-use crate::delivery::evidence::Facts;
+use crate::delivery::evidence::{Facts, Item};
 use crate::delivery::model::FileChange;
-use crate::delivery::tier::Tier;
+use crate::delivery::shadow::{judge_pull, Judgement};
+use crate::delivery::tier::{Rules, Tier};
 use crate::github::Repo;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -84,7 +85,7 @@ impl Gates for Fake {
         })
     }
 
-    fn changes(&self, _: &Repo, number: u64) -> Result<Changes, HostError> {
+    fn changes(&self, _: &Repo, number: u64, _: &str) -> Result<Changes, HostError> {
         self.with(|w| {
             w.changes_calls += 1;
             Ok(w.files.get(&number).cloned().unwrap_or_else(|| docs(1)))
@@ -98,8 +99,8 @@ impl Gates for Fake {
         main: &str,
         changes: &Changes,
         reserved: Reserved,
-    ) -> Facts {
-        self.with(|w| {
+    ) -> Result<Facts, HostError> {
+        Ok(self.with(|w| {
             w.reserved.push(reserved);
             w.facts.clone().map_or_else(
                 || {
@@ -115,7 +116,7 @@ impl Gates for Fake {
                     ..facts
                 },
             )
-        })
+        }))
     }
 
     fn post(&self, _: &Repo, post: &GatePost) -> Result<(), HostError> {
@@ -142,6 +143,7 @@ fn pull(number: u64, head: &str) -> GatePull {
         draft: false,
         branch: String::new(),
         author: String::new(),
+        created: None,
     }
 }
 
@@ -219,7 +221,6 @@ fn full_facts() -> Facts {
         auto_revert: true,
         verified_issue: true,
         trusted_author: true,
-        beta_first: true,
         caps_ok: true,
         budget_held: false,
         ..Facts::default()
@@ -377,9 +378,12 @@ fn a_t2_change_waits_for_a_person_at_every_level() {
         let post = first_post(&fake);
         assert_eq!(post.tier, Tier::T2);
         assert!(!post.merge);
-        assert!(post
-            .summary
-            .contains("T2 changes always wait for a person."));
+        let why = if level == Level::Full {
+            "This change waits for a person at every level."
+        } else {
+            "T2 changes always wait for a person."
+        };
+        assert!(post.summary.contains(why), "{}", post.summary);
     }
 }
 
@@ -675,17 +679,12 @@ fn a_pull_from_an_outside_author_takes_the_strict_path_at_t2() {
 }
 
 #[test]
-fn a_pull_with_no_verified_issue_no_beta_ahead_or_caps_reached_is_waiting() {
-    for (which, text) in [
-        (0, "verified issue"),
-        (1, "Beta is ahead"),
-        (2, "merge caps"),
-    ] {
+fn a_pull_with_no_verified_issue_or_caps_reached_is_waiting() {
+    for (which, text) in [(0, "verified issue"), (1, "merge caps")] {
         let fake = Fake::new(vec![pull(1, &head(1))]);
         let mut facts = full_facts();
         match which {
             0 => facts.verified_issue = false,
-            1 => facts.beta_first = false,
             _ => facts.caps_ok = false,
         }
         fake.with(|w| {
@@ -697,4 +696,127 @@ fn a_pull_with_no_verified_issue_no_beta_ahead_or_caps_reached_is_waiting() {
         assert!(!post.merge, "{text}");
         assert!(post.summary.contains(text), "{text}: {}", post.summary);
     }
+}
+
+fn one_file(file: FileChange) -> Changes {
+    Changes {
+        commits: 1,
+        files: vec![file],
+        cut: false,
+    }
+}
+
+fn gate_and_shadow(changes: &Changes, facts: &Facts, level: Level) -> (GatePost, Judgement) {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| {
+        w.files.insert(1, changes.clone());
+        w.facts = Some(facts.clone());
+    });
+    let policy = Policy {
+        level,
+        conditions: met(),
+    };
+    let phase = if level == Level::Full { 4 } else { 3 };
+    judge_with(&fake, policy, phase, AT, &mut Memo::default());
+    let rules = Rules::from_text(None);
+    let repository = repo();
+    let config = config(phase);
+    let under = Under {
+        gates: &fake,
+        repo: &repository,
+        config: &config,
+        rules: &rules,
+        main: MAIN,
+    };
+    let judgement = judge_pull(&under, &pull(1, &head(1))).expect("judged");
+    (first_post(&fake), judgement)
+}
+
+#[test]
+fn a_t2_change_with_full_evidence_waits_at_tiered_and_lands_at_full() {
+    let changes = one_file(change("crates/engine/src/vault/a.rs", 3));
+    let (tiered, shadow) = gate_and_shadow(&changes, &full_facts(), Level::Tiered);
+    assert_eq!(tiered.tier, Tier::T2);
+    assert!(!tiered.merge);
+    assert!(!shadow.tiered.would_merge && shadow.tiered.waits);
+    assert!(shadow.full.would_merge && !shadow.full.waits);
+    let (full, _) = gate_and_shadow(&changes, &full_facts(), Level::Full);
+    assert!(full.merge, "{}", full.summary);
+}
+
+#[test]
+fn what_always_waits_does_so_at_full_too() {
+    let removed = FileChange {
+        removed: true,
+        ..change("crates/engine/src/a_tests.rs", 3)
+    };
+    let cut = Changes {
+        cut: true,
+        ..docs(2)
+    };
+    let outside = Facts {
+        trusted_author: false,
+        ..full_facts()
+    };
+    for (changes, facts) in [
+        (
+            one_file(change("crates/work/src/delivery/gate.rs", 3)),
+            full_facts(),
+        ),
+        (one_file(removed), full_facts()),
+        (cut, full_facts()),
+        (docs(2), outside),
+    ] {
+        for level in [Level::Tiered, Level::Full] {
+            let (post, shadow) = gate_and_shadow(&changes, &facts, level);
+            assert!(!post.merge, "{level:?} {}", post.summary);
+            assert!(shadow.tiered.waits && shadow.full.waits, "{changes:?}");
+            assert!(!shadow.tiered.would_merge && !shadow.full.would_merge);
+        }
+    }
+}
+
+#[test]
+fn a_change_with_all_but_the_smoke_run_is_pending_in_the_shadow_and_missing_at_the_gate() {
+    let facts = Facts {
+        app_change: true,
+        smoke_on_m1: false,
+        ..full_facts()
+    };
+    let (post, shadow) = gate_and_shadow(&code(3), &facts, Level::Tiered);
+    assert_eq!(post.tier, Tier::T1);
+    assert!(!post.merge);
+    assert!(
+        post.summary.contains(Item::SmokeOnM1.title()),
+        "{}",
+        post.summary
+    );
+    assert!(shadow.tiered.would_merge && shadow.full.would_merge);
+    assert_eq!(shadow.pending, vec![Item::SmokeOnM1]);
+}
+
+#[test]
+fn a_bug_fix_has_the_verifiers_pass_only_with_a_test_in_the_change() {
+    let facts = Facts {
+        fixes_a_bug: true,
+        ..full_facts()
+    };
+    let beside = |test: FileChange| Changes {
+        files: code(3).files.into_iter().chain([test]).collect(),
+        ..code(3)
+    };
+    let renamed = FileChange {
+        previous: Some("crates/app/src/old_tests.rs".into()),
+        ..change("crates/app/src/a_tests.rs", 0)
+    };
+    for changes in [code(3), beside(renamed)] {
+        let (post, shadow) = gate_and_shadow(&changes, &facts, Level::Tiered);
+        assert!(!post.merge);
+        let named = post.summary.contains(Item::VerifierRepro.title());
+        assert!(named, "{}", post.summary);
+        assert!(!shadow.tiered.would_merge && !shadow.full.would_merge);
+    }
+    let tested = beside(change("crates/app/src/a_tests.rs", 4));
+    let (post, _) = gate_and_shadow(&tested, &facts, Level::Tiered);
+    assert!(post.merge, "{}", post.summary);
 }

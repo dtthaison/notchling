@@ -352,7 +352,7 @@ impl VaultOps {
                 None => Err(failed("The key has no value saved.".to_string())),
             },
             Err((e, result)) => {
-                if !trail.names.is_empty() {
+                if !trail.names.is_empty() && reason_of(&e) != Some(WOULD_ASK) {
                     self.note_used(&trail, result, false);
                 }
                 Err(e)

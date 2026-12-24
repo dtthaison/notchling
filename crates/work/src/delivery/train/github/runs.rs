@@ -65,22 +65,6 @@ pub(super) fn check_rows(api: &Api<'_>, sha: &str) -> Result<Vec<Value>, HostErr
     Ok(rows)
 }
 
-pub(super) fn succeeded_by(
-    api: &Api<'_>,
-    sha: &str,
-    name: &str,
-    app: u64,
-) -> Result<bool, HostError> {
-    let rows = check_rows(api, sha)?;
-    let mut latest: Option<&Value> = None;
-    for row in &rows {
-        if text(row, "name") == name && row["app"]["id"].as_u64() == Some(app) {
-            latest = Some(row);
-        }
-    }
-    Ok(latest.is_some_and(|row| check_state(row) == CheckState::Success))
-}
-
 pub(super) struct Sighting {
     pub name: String,
     pub source: Option<u64>,

@@ -125,6 +125,8 @@ bots-board-schedule-why-held = the trigger is on hold
 bots-board-schedule-why-overlap = a previous run is still running
 # Why a run was skipped without a limit reading.
 bots-board-schedule-why-no-reading = no limit reading is available
+# Why a run was skipped when no account may take delegated work.
+bots-board-schedule-why-no-account = no account is switched on for delegated work
 # Why a run was skipped with an unusable limit reading.
 bots-board-schedule-why-unusable = the limit reading is unusable
 # Why a run was skipped without a current grant.

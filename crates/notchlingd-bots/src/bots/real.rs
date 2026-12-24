@@ -1,10 +1,12 @@
 use crate::acting_ops::now_ms;
-use crate::bots_ports::{Cards, LimitsGate, Notices, Reading};
+use crate::bots_job_limits::job_reading_of;
+use crate::bots_ports::{Cards, LimitsGate, NoAccount, Notices, Reading};
 use crate::bots_review_ports::{Setup, SetupNotices};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::quota::{self, Ready, Window};
+use notchling_engine::delegate::target::claims_account;
 use notchling_engine::forge::github::CLI as FORGE_CLI;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
@@ -95,6 +97,14 @@ impl LimitsGate for RealLimits {
             other => return file_reading(&self.quota_dir, Tool::from_name(other)?, now),
         };
         Some(reading_of(&ready))
+    }
+
+    fn job_reading(&self, tool: &str) -> Result<Option<Reading>, NoAccount> {
+        if !claims_account(tool) {
+            return Ok(self.reading(tool));
+        }
+        let now = now_ms() as f64 / 1000.0;
+        job_reading_of(&self.limits.claude_job_pool(), now).map(Some)
     }
 }
 

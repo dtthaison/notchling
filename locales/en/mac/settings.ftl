@@ -93,9 +93,6 @@ settings-evidence-auto-revert = Auto-revert of a merge that turns main red
 # Evidence pack item: the pull request links an issue the Verifier marked verified, or the issue came from the maintainer or the user's own bots.
 settings-evidence-verified-issue = A verified issue stands behind the change
 
-# Evidence pack item: the latest Beta release is newer than Stable, so a change lands there before it is promoted.
-settings-evidence-beta-first = Beta is ahead of Stable
-
 # Evidence pack item: the project's merge caps for the day are not reached.
 settings-evidence-caps = Today's merge caps are not reached
 
@@ -117,11 +114,11 @@ settings-autonomy-need-floor-t2 = Floor paths are not T2 at Full yet.
 # A condition before merge is switched on, missing so far: changes to tests are not T2.
 settings-autonomy-need-tests-t2 = Test changes are not T2 yet.
 
-# A condition before merge is switched on, missing so far: no verified issue stands behind the change.
-settings-autonomy-need-verified-issue = No verified issue stands behind the change yet.
+# A condition before merge is switched on, missing so far: the Verifier, the bot that checks issues and pull requests, is not set up for this project.
+settings-autonomy-need-verified-issue = The Verifier is not set up for this project yet.
 
-# A condition before merge is switched on, missing so far: the change has not shipped to Beta first.
-settings-autonomy-need-beta-first = Beta does not get the change first yet.
+# A condition before merge is switched on, missing so far: the project has no release feed, so releases cannot go to Beta and pass a smoke run before Stable.
+settings-autonomy-need-beta-first = The project has no release feed yet.
 
 # A condition before merge is switched on, missing so far: the caps on merges per day and per week are not set.
 settings-autonomy-need-caps = The merge caps are not set yet.
@@ -131,6 +128,9 @@ settings-evidence-no-record = missing: no record
 
 # Why a change still waits for a person: T2 changes always do.
 settings-evidence-blocker-t2 = T2 changes always wait for a person.
+
+# Why a change still waits for a person at the Full level: it touches a path or a test that no level merges without one.
+settings-evidence-blocker-always = This change waits for a person at every level.
 
 # Why a change still waits for a person: the project's token budget is spent or what it spent could not be read.
 settings-evidence-blocker-budget = The project's token budget is spent, or what it spent couldn't be read.
@@ -1349,18 +1349,20 @@ settings-delivery-release-failed = The release switch couldn't be changed: { $wh
 # Field title: how many changes the train tests and lands together.
 settings-delivery-batch = Batch size
 
-# Field title: how far the merge train may go on its own. The four choices follow; keep them short.
+# Field title: how far the merge train may go on its own. The five choices follow; keep them short.
 settings-delivery-phase = Phase
 settings-delivery-phase-shadow = Shadow
 settings-delivery-phase-train = Train
 settings-delivery-phase-small = Small
 settings-delivery-phase-reviewer = Reviewer
+settings-delivery-phase-full = Full
 
 # One line under the Phase choice for the phase picked.
 settings-delivery-phase-note-shadow = Shadow: the train does not run. Changes are only tiered and counted.
 settings-delivery-phase-note-train = Train: the train lands only changes you approved at their latest commit.
 settings-delivery-phase-note-small = Small: the train also lands small changes in the auto zone with no approval. Raise it only after a week at Train.
 settings-delivery-phase-note-reviewer = Reviewer: the train also lands normal changes the reviewer bot approved. Raise it only after a week at Small.
+settings-delivery-phase-note-full = Full: every change may merge on evidence, except the paths that always wait. Raise it only after a week at Reviewer.
 
 # Counts under the merge train; $landed, $held and $ejected are numbers.
 settings-delivery-train-counts = { $landed } landed · { $held } held · { $ejected } sent back

@@ -620,6 +620,10 @@ impl LimitsOps {
         Ok(json!(accounts))
     }
 
+    pub fn claude_job_pool(&self) -> Vec<notchling_engine::delegate::pool::PoolAccount> {
+        self.delegate_claude.job_pool((self.now)())
+    }
+
     pub fn claude_observed(&self) -> Option<notchling_engine::limits::claude::Observed> {
         lock(&self.board).seen.get(CLAUDE.id).cloned()
     }

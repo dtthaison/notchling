@@ -1,22 +1,25 @@
-use super::{
-    gate_facts, is_trusted, repro_of, trusted_of, verified_by, Runs, Stores, VERIFIED_LABEL,
-};
-use notchling_engine::delegate::record::Delegation;
+use super::{gate_facts, is_trusted, trusted_of, Runs, Standing, Stores, Unread};
+use notchling_engine::delegate::options::{Options, Tool};
+use notchling_engine::delegate::record::{Delegation, Records, KEEP_SECS};
+use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::delivery::config::{Caps, Config};
-use notchling_work::delivery::evidence::Facts;
+use notchling_work::delivery::evidence::{missing, Facts, Item};
 use notchling_work::delivery::model::FileChange;
 use notchling_work::delivery::train::checks::{CheckRun, CheckState};
 use notchling_work::delivery::train::gates::{Changes, GatePull, Reserved};
 use notchling_work::delivery::train::history::{Event, Kind};
-use notchling_work::github::{Repo, TimelineEvent};
+use notchling_work::delivery::train::host::HostError;
+use notchling_work::github::Repo;
 
-const NOW: u64 = 1_000_000;
+const NOW: u64 = 10_000_000;
 
 struct Fake {
     events: Option<Vec<Event>>,
     armed: bool,
-    beta: Option<bool>,
-    verified: bool,
+    standing: Standing,
+    review: Option<ReviewRow>,
+    records: Vec<Delegation>,
+    folder_on: Option<String>,
 }
 
 impl Fake {
@@ -24,8 +27,10 @@ impl Fake {
         Fake {
             events: Some(Vec::new()),
             armed: false,
-            beta: None,
-            verified: false,
+            standing: Standing::default(),
+            review: None,
+            records: Vec::new(),
+            folder_on: None,
         }
     }
 }
@@ -34,8 +39,18 @@ impl Stores for Fake {
     fn now(&self) -> u64 {
         NOW
     }
-    fn records(&self) -> Vec<Delegation> {
-        Vec::new()
+    fn records(&self) -> Records {
+        Records {
+            list: self.records.clone(),
+            unread: false,
+        }
+    }
+    fn remotes(&self, record: &Delegation) -> Vec<String> {
+        let name = record.folder.as_deref().unwrap_or_default();
+        vec![format!("https://github.com/{name}.git")]
+    }
+    fn branch_of(&self, _record: &Delegation) -> Option<String> {
+        self.folder_on.clone()
     }
     fn events(&self, _project: &str) -> Option<Vec<Event>> {
         self.events.clone()
@@ -48,11 +63,11 @@ impl Stores for Fake {
     ) -> bool {
         self.armed
     }
-    fn beta_ahead(&self, _feed: &str) -> Option<bool> {
-        self.beta
+    fn bot_review(&self, _: &Repo, _: u64, _: &str) -> Result<Option<ReviewRow>, Unread> {
+        Ok(self.review.clone())
     }
-    fn issues_verified(&self, _repo: &Repo, _pull: u64, _config: &Config) -> bool {
-        self.verified
+    fn standing(&self, _: &Repo, _: u64, _: &str, _: &Config) -> Result<Standing, HostError> {
+        Ok(self.standing)
     }
 }
 
@@ -73,6 +88,7 @@ fn pull(author: &str) -> GatePull {
         draft: false,
         branch: "agent/x".into(),
         author: author.into(),
+        created: Some(NOW - 60),
     }
 }
 
@@ -104,19 +120,23 @@ fn repo() -> Repo {
 }
 
 fn facts_with(stores: &Fake, config: &Config, who: &str, runs: &[CheckRun]) -> Facts {
+    facts_for(stores, config, &pull(who), runs)
+}
+
+fn facts_for(stores: &Fake, config: &Config, pull: &GatePull, runs: &[CheckRun]) -> Facts {
     gate_facts(
         stores,
         config,
         &repo(),
-        &pull(who),
+        pull,
         "main1",
         &changes(10),
         &Runs {
             checks: runs,
-            repro: false,
             reserved: Reserved::default(),
         },
     )
+    .expect("the facts are read")
 }
 
 #[test]
@@ -142,25 +162,6 @@ fn ci_is_green_only_when_the_required_checks_pass() {
 }
 
 #[test]
-fn the_repro_fact_is_the_hosts_answer_for_the_verifiers_app_only() {
-    use crate::delivery_train::rig_tests::FakeHost;
-    let host = FakeHost::new(Vec::new());
-    host.with(|s| s.repro = Some(("repro".into(), 77)));
-    let mut set = config();
-    set.verifier_app_id = Some("77".into());
-    assert!(repro_of(&*host, &repo(), &set, "abc"));
-    set.verifier_app_id = Some("78".into());
-    assert!(!repro_of(&*host, &repo(), &set, "abc"));
-    set.verifier_app_id = None;
-    assert!(!repro_of(&*host, &repo(), &set, "abc"));
-    set.verifier_app_id = Some("77".into());
-    set.bug_repro.check = String::new();
-    assert!(!repro_of(&*host, &repo(), &set, "abc"));
-    set.bug_repro.check = "other".into();
-    assert!(!repro_of(&*host, &repo(), &set, "abc"));
-}
-
-#[test]
 fn an_author_outside_the_approvers_and_apps_is_not_trusted() {
     assert!(!facts_with(&Fake::quiet(), &config(), "stranger", &[]).trusted_author);
     assert!(facts_with(&Fake::quiet(), &config(), "maint", &[]).trusted_author);
@@ -179,43 +180,6 @@ fn trust_ignores_case_but_never_the_bot_suffix() {
     assert!(!is_trusted(&trusted, "[bot]"));
 }
 
-fn label(event: &str, actor: &str, app: Option<u64>) -> TimelineEvent {
-    TimelineEvent {
-        event: event.into(),
-        label: Some(VERIFIED_LABEL.into()),
-        actor: Some(actor.into()),
-        created_at: None,
-        app_id: app,
-    }
-}
-
-#[test]
-fn only_the_verifier_apps_label_event_verifies_an_issue() {
-    let apps = vec!["notchling-agents[bot]".to_string()];
-    assert!(verified_by(
-        &[label("labeled", "v[bot]", Some(9))],
-        9,
-        &apps
-    ));
-    assert!(!verified_by(&[label("labeled", "maint", None)], 9, &apps));
-    assert!(!verified_by(
-        &[label("labeled", "w[bot]", Some(8))],
-        9,
-        &apps
-    ));
-    assert!(!verified_by(
-        &[label("labeled", "notchling-agents[bot]", Some(9))],
-        9,
-        &apps
-    ));
-    assert!(!verified_by(&[], 9, &apps));
-    let removed = [
-        label("labeled", "v[bot]", Some(9)),
-        label("unlabeled", "maint", None),
-    ];
-    assert!(!verified_by(&removed, 9, &apps));
-}
-
 #[test]
 fn an_unreadable_train_log_leaves_the_caps_and_the_revert_missing() {
     let mut capped = config();
@@ -229,17 +193,20 @@ fn an_unreadable_train_log_leaves_the_caps_and_the_revert_missing() {
 }
 
 #[test]
-fn the_linked_issue_the_beta_and_the_revert_come_from_the_stores() {
+fn the_linked_issue_and_the_revert_come_from_the_stores() {
     let mut stores = Fake::quiet();
     let none = facts_with(&stores, &config(), "maint", &[]);
-    assert!(!none.verified_issue && !none.beta_first && !none.auto_revert);
-    stores.verified = true;
-    stores.beta = Some(true);
+    assert!(!none.verified_issue && !none.auto_revert);
+    assert!(!none.repro_checked && !none.fixes_a_bug);
+    stores.standing = Standing {
+        issues_verified: true,
+        passed: true,
+        fixes_a_bug: true,
+    };
     stores.armed = true;
     let all = facts_with(&stores, &config(), "maint", &[]);
-    assert!(all.verified_issue && all.beta_first && all.auto_revert);
-    stores.beta = Some(false);
-    assert!(!facts_with(&stores, &config(), "maint", &[]).beta_first);
+    assert!(all.verified_issue && all.auto_revert);
+    assert!(all.repro_checked && all.fixes_a_bug);
 }
 
 #[test]
@@ -275,48 +242,173 @@ fn caps_parse_from_the_delivery_file() {
     assert!(Config::defaults().caps.is_unset());
 }
 
-#[test]
-fn beta_first_is_missing_when_the_project_names_no_release_feed() {
-    let mut stores = Fake::quiet();
-    stores.beta = Some(true);
-    let mut set = config();
-    set.release_feed = None;
-    assert!(!facts_with(&stores, &set, "maint", &[]).beta_first);
-}
+#[path = "facts_store_tests.rs"]
+mod store;
 
-struct Feeds {
-    asked: std::sync::Mutex<Vec<String>>,
-}
-
-impl notchling_engine::machines::release_download::ReleaseDownloads for Feeds {
-    fn fetch(&self, url: &str, dest: &std::path::Path, _max: u64) -> Result<(), String> {
-        self.asked.lock().unwrap().push(url.to_string());
-        let text = "<item><title>Version 2.2.0-beta.1</title><sparkle:version>2.2.0-beta.1</sparkle:version><sparkle:channel>beta</sparkle:channel></item><item><title>Version 2.1.0</title><sparkle:version>2.1.0</sparkle:version></item>";
-        std::fs::write(dest, text).map_err(|e| e.to_string())
+pub(super) fn bot_row(head: &str) -> ReviewRow {
+    ReviewRow {
+        project: "p1".into(),
+        repo: "o/n".into(),
+        pull: 7,
+        head_sha: head.into(),
+        run: "run".into(),
+        output: "out".into(),
+        verdict: "merge".into(),
+        total: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+        too_large: false,
+        created_ms: 1,
+        model: Some("claude-sonnet-5-6".into()),
     }
 }
 
 #[test]
-fn the_live_store_reads_each_projects_own_feed_and_keeps_it_a_while() {
-    let tmp = crate::limits_ops_tests::TempDir::new("facts-feed");
-    let feeds = std::sync::Arc::new(Feeds {
-        asked: std::sync::Mutex::new(Vec::new()),
-    });
-    let stores = super::LiveStores::new(
-        tmp.path("data"),
-        std::sync::Arc::new(notchling_work::github::FakeGitHub::fake()),
-        feeds.clone(),
-        std::sync::Arc::new(|| NOW),
-    );
-    let a = stores.beta_ahead("https://a.example/appcast.xml");
-    stores.beta_ahead("https://a.example/appcast.xml");
-    stores.beta_ahead("https://b.example/appcast.xml");
-    assert!(a.is_some());
-    assert_eq!(
-        *feeds.asked.lock().unwrap(),
-        vec![
-            "https://a.example/appcast.xml".to_string(),
-            "https://b.example/appcast.xml".to_string()
-        ]
-    );
+fn the_bots_review_stands_alone_only_for_the_projects_own_authors() {
+    let fake = Fake {
+        review: Some(bot_row("abc")),
+        ..Fake::quiet()
+    };
+    let own = facts_with(&fake, &config(), "maint", &[]);
+    assert_eq!(own.reviewer_model.as_deref(), Some("claude-sonnet-5-6"));
+    assert!(own.reviewer_approved && own.no_delegate_record);
+    assert!(!missing(&own).contains(&Item::OtherReviewer));
+    let stranger = facts_with(&fake, &config(), "stranger", &[]);
+    assert!(!stranger.no_delegate_record);
+    assert!(missing(&stranger).contains(&Item::OtherReviewer));
+}
+
+fn wrote(repository: &str, model: &str) -> Delegation {
+    let options = Options {
+        tool: Tool::Claude,
+        prompt: "build it".into(),
+        model: Some(model.into()),
+        effort: None,
+        folder: repository.into(),
+        out: None,
+        write: true,
+        session: None,
+        timeout: std::time::Duration::from_secs(30),
+        commands: Vec::new(),
+        map: false,
+    };
+    let mut record = Delegation::new("parent", repository, &options, 0.0001, 1);
+    record.ended = Some(0.0002);
+    record.branch = Some("agent/x".into());
+    record
+}
+
+#[test]
+fn a_writing_job_dropped_for_another_repository_leaves_the_writer_unknown() {
+    let theirs = Fake {
+        review: Some(bot_row("abc")),
+        records: vec![wrote("octo/other", "claude-opus-5-6")],
+        ..Fake::quiet()
+    };
+    let facts = facts_with(&theirs, &config(), "maint", &[]);
+    assert!(!facts.no_delegate_record && facts.author_model.is_none());
+    assert!(missing(&facts).contains(&Item::OtherReviewer));
+    let mut reading = wrote("octo/other", "claude-opus-5-6");
+    reading.write = false;
+    let read_only = Fake {
+        records: vec![reading],
+        ..theirs
+    };
+    let facts = facts_with(&read_only, &config(), "maint", &[]);
+    assert!(facts.no_delegate_record);
+    assert!(!missing(&facts).contains(&Item::OtherReviewer));
+    let ours = Fake {
+        records: vec![wrote("o/n", "claude-sonnet-5-6")],
+        ..read_only
+    };
+    let facts = facts_with(&ours, &config(), "maint", &[]);
+    assert!(missing(&facts).contains(&Item::OtherReviewer));
+    let mut same_head = wrote("octo/other", "claude-sonnet-5-6");
+    same_head.head = Some("abc".into());
+    let moved = Fake {
+        records: vec![same_head],
+        ..ours
+    };
+    let facts = facts_with(&moved, &config(), "maint", &[]);
+    assert!(missing(&facts).contains(&Item::OtherReviewer));
+}
+
+#[test]
+fn no_record_counts_only_for_a_pull_younger_than_half_of_what_is_kept() {
+    let fake = Fake {
+        review: Some(bot_row("abc")),
+        ..Fake::quiet()
+    };
+    let kept = KEEP_SECS as u64;
+    for (created, counts) in [
+        (Some(NOW - 60), true),
+        (Some(NOW - kept / 2 + 60), true),
+        (Some(NOW - kept / 2 - 60), false),
+        (Some(NOW - kept + 60), false),
+        (Some(NOW - kept - 60), false),
+        (None, false),
+    ] {
+        let one = GatePull {
+            created,
+            ..pull("maint")
+        };
+        let facts = facts_for(&fake, &config(), &one, &[]);
+        assert_eq!(facts.no_delegate_record, counts, "{created:?}");
+        assert_eq!(
+            !missing(&facts).contains(&Item::OtherReviewer),
+            counts,
+            "{created:?}"
+        );
+    }
+}
+
+#[test]
+fn a_running_job_is_found_on_the_branch_its_folder_is_on_now() {
+    let mut running = wrote("o/n", "claude-opus-5-6");
+    running.ended = None;
+    running.branch = Some("main".into());
+    let elsewhere = Fake {
+        review: Some(bot_row("abc")),
+        records: vec![running],
+        ..Fake::quiet()
+    };
+    let facts = facts_with(&elsewhere, &config(), "maint", &[]);
+    assert!(!missing(&facts).contains(&Item::OtherReviewer));
+    let moved = Fake {
+        folder_on: Some("agent/x".into()),
+        ..elsewhere
+    };
+    let facts = facts_with(&moved, &config(), "maint", &[]);
+    assert!(!facts.no_delegate_record && facts.author_model.is_none());
+    assert!(missing(&facts).contains(&Item::OtherReviewer));
+}
+
+#[test]
+fn a_newer_record_does_not_name_the_writer_of_a_pull_older_than_half_of_what_is_kept() {
+    let mut newer = wrote("o/n", "claude-sonnet-5-6");
+    newer.head = Some("abc".into());
+    let mut row = bot_row("abc");
+    row.model = Some("claude-opus-5-6".into());
+    let fake = Fake {
+        review: Some(row),
+        records: vec![newer],
+        ..Fake::quiet()
+    };
+    let young = facts_with(&fake, &config(), "maint", &[]);
+    assert_eq!(young.author_model.as_deref(), Some("claude-sonnet-5-6"));
+    assert!(!missing(&young).contains(&Item::OtherReviewer));
+    let kept = KEEP_SECS as u64;
+    for created in [Some(NOW - kept + 60), Some(NOW - kept - 60), None] {
+        let old = GatePull {
+            created,
+            ..pull("maint")
+        };
+        let facts = facts_for(&fake, &config(), &old, &[]);
+        assert_eq!(facts.author_model, None, "{created:?}");
+        assert!(
+            missing(&facts).contains(&Item::OtherReviewer),
+            "{created:?}"
+        );
+    }
 }

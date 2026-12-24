@@ -76,4 +76,5 @@ pub(crate) const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("bot_verdicts", "confidence", "TEXT"),
     ("bot_verdicts", "ran_on", "TEXT"),
     ("bot_verdicts", "posting", "TEXT"),
+    ("bot_reviews", "model", "TEXT"),
 ];

@@ -109,10 +109,6 @@ pub trait Host: Send + Sync {
         None
     }
 
-    fn check_by_app(&self, _repo: &Repo, _sha: &str, _name: &str, _app: u64) -> Option<bool> {
-        None
-    }
-
     fn approved_by_person(&self, _repo: &Repo, _config: &Config, _member: &Member) -> Option<bool> {
         None
     }

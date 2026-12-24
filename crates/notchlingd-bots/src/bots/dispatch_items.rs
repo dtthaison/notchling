@@ -199,7 +199,7 @@ impl Dispatcher {
             return;
         }
         let items = vec![item.id.clone()];
-        if let Err(why) = self.admit(instance, &recipe.tool(), &items, now) {
+        if let Err(why) = self.admit(instance, recipe.as_ref(), &items, now) {
             report.skip(why);
             return;
         }

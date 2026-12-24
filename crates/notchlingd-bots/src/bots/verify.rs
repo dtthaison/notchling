@@ -1,7 +1,8 @@
 pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, Pick};
-use crate::bots_review_real::{only_agy, ROLE};
+use crate::bots_review_real::ROLE;
+use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{
     classify_prompt, find_duplicate, fit_prompt, issue_hash, parse_classified, parse_fit, plain,
@@ -415,6 +416,13 @@ impl Verifier {
         self.row(target, issue, Class::Other, Outcome::NeedsMaintainer, "")
     }
 
+    pub(crate) fn judge_pick(&self) -> Option<Pick> {
+        self.judge
+            .picks(ROLE)
+            .into_iter()
+            .find(|(tool, _, _)| may_answer_outside_text(tool))
+    }
+
     fn verify_as(
         &self,
         target: &Target,
@@ -429,7 +437,7 @@ impl Verifier {
         if !allowed && self.trust(target, issue) == Trust::Stranger.as_str() {
             return self.outsider(target, issue);
         }
-        let Some(pick) = only_agy(&self.judge.picks(ROLE)) else {
+        let Some(pick) = self.judge_pick() else {
             return self.row(target, issue, Class::Other, Outcome::Failed, NO_PICK);
         };
         let prompt = classify_prompt(issue.title.expose(), issue.body.expose());
@@ -595,14 +603,17 @@ impl Verifier {
         }
     }
 
-    pub(crate) fn fetch(&self, target: &Target, number: u64) -> Result<Issue, Refusal> {
-        let issue = self
-            .github
+    pub(crate) fn read(&self, target: &Target, number: u64) -> Result<Issue, Refusal> {
+        self.github
             .issue(&target.repo, number, None)
             .ok()
             .and_then(|page| page.fresh())
-            .ok_or(Refusal::Github)?;
-        if issue.is_pull_request || !issue.state.eq_ignore_ascii_case("open") {
+            .ok_or(Refusal::Github)
+    }
+
+    pub(crate) fn fetch(&self, target: &Target, number: u64) -> Result<Issue, Refusal> {
+        let issue = self.read(target, number)?;
+        if !is_open_issue(&issue) {
             return Err(Refusal::NotOpen);
         }
         Ok(issue)
@@ -867,6 +878,10 @@ impl Drop for Hold {
             verifier.release(&self.repo, self.number);
         }
     }
+}
+
+fn is_open_issue(issue: &Issue) -> bool {
+    !issue.is_pull_request && issue.state.eq_ignore_ascii_case("open")
 }
 
 fn goals_of(root: &str) -> Option<String> {

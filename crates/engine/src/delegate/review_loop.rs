@@ -1,5 +1,6 @@
 use super::deps::{Ended, GateAsk, Reviewed};
 use super::outcome::{Outcome, ReviewNote, RoundNote};
+use super::target::bare_model;
 
 pub const NOT_BY_ENV: &str = "NOTCHLING_REVIEW_NOT_BY";
 pub const CHANGES_MARK: &str = "changes requested";
@@ -21,8 +22,9 @@ pub struct Looped {
 }
 
 pub fn same_model(reviewer: &str, author: &str) -> bool {
-    let reviewer = reviewer.trim().to_lowercase();
-    let author = author.trim().to_lowercase();
+    let short = |model: &str| bare_model(&model.trim().to_lowercase()).to_string();
+    let reviewer = short(reviewer);
+    let author = short(author);
     if reviewer.is_empty() || author.is_empty() {
         return false;
     }
@@ -212,6 +214,7 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
             exhausted: spent,
             escalated_to,
             needs_person,
+            approved: false,
             log,
         }),
         _ if round > 0 || matches!(ended, Some(Ended::Approved(_))) => Some(ReviewNote {
@@ -222,6 +225,7 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
             rounds: round,
             needs_person,
             escalated_to,
+            approved: matches!(ended, Some(Ended::Approved(_))),
             log,
             ..ReviewNote::default()
         }),

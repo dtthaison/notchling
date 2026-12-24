@@ -1,6 +1,6 @@
 use super::model::{FileChange, PullChanges};
 use super::source::Source;
-use super::tier::{preview, Rules, Tally, Tier};
+use super::tier::{glob_regex, preview, Rules, Tally, Tier, ALWAYS, DEFAULT_T2, FLOOR};
 use crate::github::{Error, FakeGitHub, Repo};
 
 fn file(path: &str, lines: u64) -> FileChange {
@@ -266,7 +266,7 @@ fn a_preview_of_no_change_moves_nothing() {
 
 const OVERRIDE: &str = r#"{"version":1,"approvers":["a"],"tiers":{"t0":["**"],"t1":["**"],"t2":["**"],"tests":["**"],"t0NewOnly":["**"],"generated":["**"]}}"#;
 
-const FLOOR_PATHS: [&str; 27] = [
+const FLOOR_PATHS: [&str; 28] = [
     "docs/notes/x.md",
     "docs/decisions/0001-a.md",
     "protocol/agentconsole.v1.json",
@@ -275,6 +275,7 @@ const FLOOR_PATHS: [&str; 27] = [
     "crates/app/src/accounts/flows.rs",
     "crates/engine/src/checks/gate.rs",
     "crates/notchlingd/src/delivery_gate.rs",
+    "crates/notchlingd/src/delivery/gate.rs",
     "crates/notchlingd-core/src/vault/ops.rs",
     "crates/notchlingd-bots/src/bots/ops_tests.rs",
     "crates/notchlingd/src/daemon/routes_tests.rs",
@@ -435,4 +436,175 @@ fn a_path_needs_a_person_when_the_floor_or_the_t2_list_names_it() {
     assert!(!rules.needs_person("crates/app/src/chat/view.rs"));
     assert!(!rules.needs_person("crates/app/src/chat/view_tests.rs"));
     assert!(Rules::from_text(Some("not json")).needs_person("src/a.rs"));
+}
+
+const REPOSITORY_FOLDERS: [&str; 7] = [
+    "crates/",
+    "tools/",
+    "docs/",
+    "apps/",
+    "protocol/",
+    "locales/",
+    "vendor/",
+];
+const UNWALKED: [&str; 6] = [
+    "target",
+    ".git",
+    "build",
+    ".dart_tool",
+    "node_modules",
+    ".claude",
+];
+
+fn repository() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+}
+
+fn walk(folder: &std::path::Path, prefix: &str, into: &mut Vec<String>) {
+    for entry in std::fs::read_dir(folder).expect("a folder of the repository") {
+        let entry = entry.expect("an entry");
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if UNWALKED.contains(&name.as_str()) {
+            continue;
+        }
+        if entry.file_type().expect("its type").is_dir() {
+            walk(&entry.path(), &format!("{prefix}{name}/"), into);
+        } else {
+            into.push(format!("{prefix}{name}"));
+        }
+    }
+}
+
+#[test]
+fn every_built_in_glob_of_this_repository_matches_a_file() {
+    let mut files = Vec::new();
+    walk(&repository(), "", &mut files);
+    let mut dead: Vec<&str> = FLOOR
+        .split_whitespace()
+        .chain(DEFAULT_T2.split_whitespace())
+        .filter(|glob| REPOSITORY_FOLDERS.iter().any(|f| glob.starts_with(f)))
+        .filter(|glob| {
+            let rx = glob_regex(glob).expect("a glob");
+            !files.iter().any(|file| rx.is_match(file))
+        })
+        .collect();
+    dead.sort_unstable();
+    dead.dedup();
+    assert!(dead.is_empty(), "globs that match no file: {dead:?}");
+}
+
+#[test]
+fn the_code_that_decides_merging_is_t2_under_this_repositorys_own_file() {
+    let text = std::fs::read_to_string(repository().join(".notchling").join("delivery.json"))
+        .expect("the repository's delivery.json");
+    let rules = with(&text);
+    for path in [
+        "crates/work/src/delivery/tier_tests.rs",
+        "crates/work/src/delivery/evidence.rs",
+        "crates/work/src/bots/verify.rs",
+        "crates/notchlingd-bots/src/delivery/gate.rs",
+    ] {
+        assert_eq!(rules.classify(&[file(path, 3)], 1), Tier::T2, "{path}");
+    }
+}
+
+#[test]
+fn every_path_that_always_waits_is_on_the_floor() {
+    let mut files = Vec::new();
+    walk(&repository(), "", &mut files);
+    let folded = |glob: &str| glob_regex(&glob.to_lowercase()).expect("a glob");
+    let floor: Vec<_> = FLOOR.split_whitespace().map(folded).collect();
+    let on_floor = |path: &str| {
+        let path = path.to_lowercase();
+        floor.iter().any(|rx| rx.is_match(&path))
+    };
+    for glob in ALWAYS.split_whitespace() {
+        let sample = glob
+            .replace("**/", "deep/er/")
+            .replace("**", "deep/er.rs")
+            .replace('*', "x");
+        assert!(on_floor(&sample), "{glob}: {sample}");
+        let rx = glob_regex(glob).expect("a glob");
+        for found in files.iter().filter(|file| rx.is_match(file)) {
+            assert!(on_floor(found), "{glob}: {found}");
+        }
+    }
+}
+
+#[test]
+fn a_change_always_waits_for_the_paths_and_the_weakened_proof() {
+    let rules = built_in();
+    for path in [
+        "crates/work/src/delivery/gate.rs",
+        "crates/work/src/bots/verify.rs",
+        "crates/notchlingd-bots/src/bots/review_post.rs",
+        "crates/notchlingd-bots/src/autonomy_ops.rs",
+        "crates/engine/src/delegate/record.rs",
+        "crates/engine/src/delivery/autonomy_level.rs",
+        "crates/notchlingd-core/src/switches.rs",
+        "crates/app/AGENTS.md",
+    ] {
+        assert!(rules.always_waits(&[file(path, 1)]), "{path}");
+    }
+    assert!(!rules.always_waits(&[file("crates/engine/src/vault/a.rs", 1)]));
+    assert!(!rules.always_waits(&[added("crates/x/tests/goldens/a.json", 1)]));
+    assert!(rules.always_waits(&[file("crates/x/tests/goldens/a.json", 1)]));
+    let moved = FileChange {
+        previous: Some("docs/policies/a.md".into()),
+        ..file("docs/a.md", 0)
+    };
+    assert!(rules.always_waits(&[moved]));
+    for gone in [
+        FileChange {
+            removed: true,
+            ..file("crates/x/src/a_tests.rs", 1)
+        },
+        FileChange {
+            weakened: true,
+            ..file("crates/x/src/a_tests.rs", 1)
+        },
+    ] {
+        assert!(rules.always_waits(&[gone]));
+    }
+    assert!(with("{").always_waits(&[]));
+}
+
+const GATE_WIRING: [&str; 22] = [
+    "crates/notchlingd/src/daemon/wiring_bots.rs",
+    "crates/notchlingd-bots/src/bots/tool_free.rs",
+    "crates/notchlingd-bots/src/delivery/facts.rs",
+    "crates/notchlingd-bots/src/delivery/shadow_sweep.rs",
+    "crates/notchlingd-bots/src/delivery/host.rs",
+    "crates/notchlingd-core/src/delegate/claude_seat.rs",
+    "crates/engine/src/delegate/target.rs",
+    "crates/engine/src/delegate/agent_target.rs",
+    "crates/engine/src/delegate/agy_target.rs",
+    "crates/engine/src/delegate/build_target.rs",
+    "crates/engine/src/delegate/claude_target.rs",
+    "crates/engine/src/delegate/codex_target.rs",
+    "crates/engine/src/delegate/claude_bare.rs",
+    "crates/engine/src/delegate/claude_network.rs",
+    "crates/engine/src/delegate/claude_run.rs",
+    "crates/engine/src/delegate/agy_run.rs",
+    "crates/engine/src/delegate/codex_run.rs",
+    "crates/engine/src/delegate/command.rs",
+    "crates/engine/src/delegate/command_quota.rs",
+    "crates/engine/src/delegate/escalate.rs",
+    "crates/engine/src/code_host/mod.rs",
+    "crates/engine/src/code_host/url.rs",
+];
+
+#[test]
+fn the_files_that_wire_the_gate_or_keep_the_bots_tool_less_exist_and_always_wait() {
+    let rules = built_in();
+    for path in GATE_WIRING {
+        assert!(
+            repository().join(path).is_file(),
+            "{path} is gone: change ALWAYS and FLOOR with it"
+        );
+        assert!(rules.always_waits(&[file(path, 1)]), "{path}");
+        assert_eq!(rules.classify(&[file(path, 1)], 1), Tier::T2, "{path}");
+    }
 }

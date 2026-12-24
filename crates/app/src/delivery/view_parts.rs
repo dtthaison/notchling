@@ -87,7 +87,8 @@ fn phase_title(phase: u8) -> &'static str {
         0 => t::settings::delivery_phase_shadow(),
         1 => t::settings::delivery_phase_train(),
         2 => t::settings::delivery_phase_small(),
-        _ => t::settings::delivery_phase_reviewer(),
+        3 => t::settings::delivery_phase_reviewer(),
+        _ => t::settings::delivery_phase_full(),
     }
 }
 
@@ -96,7 +97,8 @@ fn phase_note(phase: u8) -> &'static str {
         0 => t::settings::delivery_phase_note_shadow(),
         1 => t::settings::delivery_phase_note_train(),
         2 => t::settings::delivery_phase_note_small(),
-        _ => t::settings::delivery_phase_note_reviewer(),
+        3 => t::settings::delivery_phase_note_reviewer(),
+        _ => t::settings::delivery_phase_note_full(),
     }
 }
 

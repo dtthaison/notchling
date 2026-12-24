@@ -1,9 +1,11 @@
 use super::{denied, ConfiguredHost, Keys};
+use crate::delivery_facts::LiveStores;
 use crate::delivery_train::rig_tests::{config_text, FakeSource};
 use notchling_local_api::{ApiError, ErrorCode};
+use notchling_work::delivery::train::gates::{Changes, GatePull, Gates, Reserved};
 use notchling_work::delivery::train::host::{Host, HostError};
 use notchling_work::github::write::{WriteResponse, WriteTransport};
-use notchling_work::github::{Error, Repo};
+use notchling_work::github::{Error, FakeGitHub, Repo};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -95,6 +97,37 @@ fn a_config_that_names_the_app_asks_the_vault_for_that_entry_only() {
         )]
     );
     assert_eq!(*asked.sent.lock().expect("lock"), 0);
+}
+
+#[test]
+fn check_runs_that_cannot_be_read_are_not_facts_about_the_pull() {
+    let (host, _, _) = host(Some(named_config()));
+    let stores = LiveStores::new(
+        std::env::temp_dir().join("nl-host-facts-no-folder"),
+        Arc::new(FakeGitHub::fake()),
+        Arc::new(|| 0),
+    );
+    let pull = GatePull {
+        number: 7,
+        head: "1".repeat(40),
+        draft: false,
+        branch: "agent/x".into(),
+        author: "maint".into(),
+        created: None,
+    };
+    let changes = Changes {
+        commits: 1,
+        cut: false,
+        files: Vec::new(),
+    };
+    let facts = host.with_stores(Arc::new(stores)).facts(
+        &repo(),
+        &pull,
+        "main1",
+        &changes,
+        Reserved::default(),
+    );
+    assert!(matches!(facts, Err(HostError::Refused(_))), "{facts:?}");
 }
 
 #[test]

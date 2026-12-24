@@ -231,7 +231,10 @@ fn a_quiet_release_shows_no_card_and_writes_no_log_line() {
             quiet: true,
             ..who()
         };
-        ops.release(&who, &names(&["gh"]), &ok)
+        [
+            ops.release(&who, &names(&["gh"]), &ok).map(|_| ()),
+            ops.release_key(&who, "gh", &ok).map(|_| ()),
+        ]
     });
     for _ in 0..1000 {
         if user.is_finished() {
@@ -240,8 +243,10 @@ fn a_quiet_release_shows_no_card_and_writes_no_log_line() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(user.is_finished(), "a card is waiting");
-    let refused = user.join().unwrap().err().expect("nothing is released");
-    assert_eq!(reason_of(&refused), Some(WOULD_ASK));
+    for tried in user.join().unwrap() {
+        let refused = tried.expect_err("nothing is released");
+        assert_eq!(reason_of(&refused), Some(WOULD_ASK));
+    }
     assert!(s.room.pending(topics::VAULT_APPROVAL_PENDING).is_none());
     assert_eq!(format!("{:?}", s.sink.events()), logged);
 }

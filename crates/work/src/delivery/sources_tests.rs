@@ -1,10 +1,13 @@
 use super::config::{Caps, Config};
 use super::evidence::Facts;
 use super::release_config::Floor;
-use super::sources::{caps_ok, fill, floor_holds, review_of, sources_of, tests_hold};
+use super::sources::{
+    caps_ok, elsewhere, fill, floor_holds, review_of, reviewed, sources_of, tests_hold,
+};
 use super::tier::Rules;
 use super::train::gates::Reserved;
 use super::train::history::{Event, Kind};
+use crate::bots::review_state::ReviewRow;
 use notchling_engine::delegate::options::{Options, Tool};
 use notchling_engine::delegate::record::{Delegation, End, KeptReview};
 use std::time::Duration;
@@ -34,6 +37,7 @@ fn record(branch: &str, head: &str, ended: f64, by: Option<&str>) -> Delegation 
     record.review = Some(KeptReview {
         by: by.map(str::to_string),
         rounds: 1,
+        approved: true,
         ..KeptReview::default()
     });
     record
@@ -193,7 +197,7 @@ fn a_project_that_names_no_floor_or_samples_has_neither_source() {
     assert!(!floor_holds(&rules, &Floor::default()));
     assert!(!tests_hold(&rules, &Floor::default()));
     let config = Config::defaults();
-    let none = sources_of(&config, &rules, true, true);
+    let none = sources_of(&config, &rules, true);
     assert!(!none.floor_t2 && !none.tests_t2);
 }
 
@@ -202,10 +206,83 @@ fn the_sources_read_caps_from_the_file_and_keep_the_rest_as_given() {
     let rules = Rules::from_text(None);
     let mut config = Config::defaults();
     config.floor = floor();
-    let none = sources_of(&config, &rules, false, false);
+    let none = sources_of(&config, &rules, false);
     assert!(none.floor_t2 && none.tests_t2);
     assert!(!none.caps && !none.verified_issue && !none.beta_first);
     config.caps = caps(5, 0);
-    let some = sources_of(&config, &rules, true, true);
+    config.release_feed = Some("https://example.test/appcast.xml".into());
+    let some = sources_of(&config, &rules, true);
     assert!(some.caps && some.verified_issue && some.beta_first);
+}
+
+fn wrote(model: Option<&str>, head: &str, ended: f64) -> Delegation {
+    let mut one = record("agent/x", head, ended, None);
+    one.model = model.map(str::to_string);
+    one.review = None;
+    one
+}
+
+fn gap(review: &super::sources::Review) -> Option<super::evidence::ReviewGap> {
+    let mut facts = Facts::default();
+    fill(&mut facts, review);
+    super::evidence::review_gap(&facts)
+}
+
+fn bot_review(model: &str) -> ReviewRow {
+    ReviewRow {
+        project: "p".into(),
+        repo: "o/n".into(),
+        pull: 7,
+        head_sha: "aaa".into(),
+        run: "r".into(),
+        output: "o".into(),
+        verdict: "merge".into(),
+        total: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+        too_large: false,
+        created_ms: 10_000,
+        model: Some(model.into()),
+    }
+}
+
+#[test]
+fn the_reviewer_is_the_model_of_no_writer_of_the_branch_not_even_an_earlier_one() {
+    let older = wrote(Some("gemini-4-carbon"), "old", 2.0);
+    let newer = wrote(Some("claude-sonnet-5-5"), "aaa", 5.0);
+    let row = bot_review("gemini-4-carbon");
+    let found = reviewed(&[older.clone(), newer], "agent/x", "aaa", Some(&row));
+    assert_eq!(gap(&found), Some(super::evidence::ReviewGap::SameModel));
+    let kept = record("agent/x", "aaa", 5.0, Some("gemini-4-carbon"));
+    let found = reviewed(&[older, kept], "agent/x", "aaa", None);
+    assert_eq!(gap(&found), Some(super::evidence::ReviewGap::SameModel));
+}
+
+#[test]
+fn an_earlier_writer_with_no_known_model_leaves_the_author_unknown() {
+    let records = [
+        wrote(None, "old", 2.0),
+        wrote(Some("claude-sonnet-5-5"), "aaa", 5.0),
+    ];
+    let row = bot_review("gemini-4-carbon");
+    let found = reviewed(&records, "agent/x", "aaa", Some(&row));
+    assert_eq!(gap(&found), Some(super::evidence::ReviewGap::AuthorUnknown));
+}
+
+#[test]
+fn a_folder_of_another_repository_is_told_by_its_remotes() {
+    let other = "git@github.com:octo/other.git".to_string();
+    assert!(elsewhere(std::slice::from_ref(&other), "o/n"));
+    for ours in [
+        "git@github.com:o/n.git",
+        "https://github.com/O/N",
+        "ssh://git@github.com/o/n.git",
+    ] {
+        assert!(!elsewhere(&[ours.to_string()], "o/n"), "{ours}");
+    }
+    let fork = [other, "https://github.com/o/n.git".to_string()];
+    assert!(!elsewhere(&fork, "o/n"));
+    assert!(!elsewhere(&[], "o/n"));
+    assert!(!elsewhere(&["/srv/mirrors/n".to_string()], "o/n"));
 }

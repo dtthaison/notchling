@@ -12,6 +12,8 @@ pub(crate) mod delegate_claude_late;
 pub mod delegate_claude_ops;
 #[path = "claude_pids.rs"]
 pub mod delegate_claude_pids;
+#[path = "claude_seat.rs"]
+pub mod delegate_claude_seat;
 #[path = "cli.rs"]
 pub mod delegate_cli;
 #[path = "pool_ops.rs"]

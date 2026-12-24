@@ -1,6 +1,7 @@
-use super::autonomy::{Condition, Conditions, TIERED_PHASE};
+use super::autonomy::{Condition, Conditions, Level, TIERED_PHASE};
 use super::config::Config;
 use super::tier::Tier;
+use notchling_engine::delegate::review_loop::same_model;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -13,12 +14,11 @@ pub enum Item {
     MergeQueue,
     AutoRevert,
     VerifiedIssue,
-    BetaFirst,
     Caps,
 }
 
 impl Item {
-    pub const ALL: [Item; 9] = [
+    pub const ALL: [Item; 8] = [
         Item::CiGreenOnMain,
         Item::OtherReviewer,
         Item::VerifierRepro,
@@ -26,7 +26,6 @@ impl Item {
         Item::MergeQueue,
         Item::AutoRevert,
         Item::VerifiedIssue,
-        Item::BetaFirst,
         Item::Caps,
     ];
 
@@ -39,7 +38,6 @@ impl Item {
             Item::MergeQueue => "mergeQueue",
             Item::AutoRevert => "autoRevert",
             Item::VerifiedIssue => "verifiedIssue",
-            Item::BetaFirst => "betaFirst",
             Item::Caps => "caps",
         }
     }
@@ -54,7 +52,6 @@ impl Item {
             Item::MergeQueue => words::evidence_merge_queue(),
             Item::AutoRevert => words::evidence_auto_revert(),
             Item::VerifiedIssue => words::evidence_verified_issue(),
-            Item::BetaFirst => words::evidence_beta_first(),
             Item::Caps => words::evidence_caps(),
         }
     }
@@ -69,20 +66,56 @@ pub struct Facts {
     pub author_model: Option<String>,
     pub reviewer_model: Option<String>,
     pub reviewer_approved: bool,
+    pub no_delegate_record: bool,
     pub repro_checked: bool,
+    pub fixes_a_bug: bool,
     pub app_change: bool,
     pub smoke_on_m1: bool,
     pub queued: bool,
     pub auto_revert: bool,
     pub verified_issue: bool,
     pub trusted_author: bool,
-    pub beta_first: bool,
     pub caps_ok: bool,
     pub budget_held: bool,
 }
 
-fn model_name(text: &Option<String>) -> Option<String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewGap {
+    NoReview,
+    Findings,
+    AuthorUnknown,
+    SameModel,
+}
+
+impl ReviewGap {
+    pub fn title(self) -> &'static str {
+        use notchling_locale::delivery as words;
+        match self {
+            ReviewGap::NoReview => words::review_gap_none(),
+            ReviewGap::Findings => words::review_gap_findings(),
+            ReviewGap::AuthorUnknown => words::review_gap_author(),
+            ReviewGap::SameModel => words::review_gap_same(),
+        }
+    }
+}
+
+pub fn review_gap(facts: &Facts) -> Option<ReviewGap> {
+    let Some(reviewer) = model_name(&facts.reviewer_model) else {
+        return Some(ReviewGap::NoReview);
+    };
+    if !facts.reviewer_approved {
+        return Some(ReviewGap::Findings);
+    }
+    match model_name(&facts.author_model) {
+        Some(author) if same_model(&reviewer, &author) => Some(ReviewGap::SameModel),
+        None if !facts.no_delegate_record => Some(ReviewGap::AuthorUnknown),
+        Some(_) | None => None,
+    }
+}
+
+pub(super) fn model_name(text: &Option<String>) -> Option<String> {
     text.as_deref()
+        .and_then(|t| t.split('[').next())
         .map(|t| t.trim().to_ascii_lowercase())
         .filter(|t| !t.is_empty())
 }
@@ -92,21 +125,12 @@ fn has(facts: &Facts, item: Item) -> bool {
         Item::CiGreenOnMain => {
             facts.ci_green && facts.main.is_some() && facts.ci_main == facts.main
         }
-        Item::OtherReviewer => {
-            match (
-                model_name(&facts.author_model),
-                model_name(&facts.reviewer_model),
-            ) {
-                (Some(author), Some(reviewer)) => facts.reviewer_approved && author != reviewer,
-                _ => false,
-            }
-        }
+        Item::OtherReviewer => review_gap(facts).is_none(),
         Item::VerifierRepro => facts.repro_checked,
         Item::SmokeOnM1 => !facts.app_change || facts.smoke_on_m1,
         Item::MergeQueue => facts.queued,
         Item::AutoRevert => facts.auto_revert,
         Item::VerifiedIssue => facts.verified_issue,
-        Item::BetaFirst => facts.beta_first,
         Item::Caps => facts.caps_ok,
     }
 }
@@ -152,6 +176,15 @@ impl Blocker {
         }
     }
 
+    pub fn title_at(self, level: Level) -> &'static str {
+        match self {
+            Blocker::AlwaysPerson if level == Level::Full => {
+                notchling_locale::settings::evidence_blocker_always()
+            }
+            other => other.title(),
+        }
+    }
+
     pub fn title(self) -> &'static str {
         use notchling_locale::settings as words;
         match self {
@@ -182,10 +215,17 @@ pub struct Verdict {
     pub blockers: Vec<Blocker>,
 }
 
-pub fn judge(config: &Config, conditions: &Conditions, tier: Tier, facts: &Facts) -> Verdict {
+pub fn judge(
+    config: &Config,
+    conditions: &Conditions,
+    tier: Tier,
+    level: Level,
+    always: bool,
+    facts: &Facts,
+) -> Verdict {
     let missing = missing(facts);
     let mut blockers = repo_blockers(config, conditions);
-    if tier == Tier::T2 {
+    if always || (tier == Tier::T2 && level != Level::Full) {
         blockers.push(Blocker::AlwaysPerson);
     }
     if facts.budget_held {

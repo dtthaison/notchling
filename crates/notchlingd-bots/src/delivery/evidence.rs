@@ -18,11 +18,12 @@ fn sample_paths(tier: Tier) -> &'static [&'static str] {
 }
 
 pub fn autonomy(config: &Config, conditions: &Conditions) -> Value {
+    let level = autonomy::from_config(config, conditions);
     let tiers: Vec<Value> = [Tier::T0, Tier::T1, Tier::T2]
         .into_iter()
         .map(|tier| {
             let facts = evidence::wired(sample_paths(tier));
-            let verdict = evidence::judge(config, conditions, tier, &facts);
+            let verdict = evidence::judge(config, conditions, tier, level, false, &facts);
             let have: Vec<Value> = Item::ALL
                 .into_iter()
                 .filter(|item| !verdict.missing.contains(item))
@@ -41,7 +42,7 @@ pub fn autonomy(config: &Config, conditions: &Conditions) -> Value {
     json!({
         "phase": config.phase,
         "conditions": conditions,
-        "repoLevel": autonomy::from_config(config, conditions),
+        "repoLevel": level,
         "repoWhy": why_values(&evidence::repo_blockers(config, conditions)),
         "tiers": tiers,
     })
@@ -88,6 +89,29 @@ fn texts(list: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+pub fn review_lines(reply: &Value) -> Vec<String> {
+    let rows = reply.get("reviews").and_then(Value::as_array);
+    rows.map_or(&[][..], Vec::as_slice)
+        .iter()
+        .map(|row| {
+            let text = |key: &str| row.get(key).and_then(Value::as_str);
+            let pull = row
+                .get("pull")
+                .and_then(Value::as_u64)
+                .unwrap_or_default()
+                .to_string();
+            let project = text("project").unwrap_or_default();
+            let reviewer = text("reviewer").unwrap_or_else(|| words::review_nobody());
+            let author = text("author").unwrap_or_else(|| words::review_unknown());
+            let line = match text("why") {
+                Some(why) => words::review_line_missing(project, &pull, reviewer, author, why),
+                None => words::review_line(project, &pull, reviewer, author),
+            };
+            format!("  {line}")
+        })
+        .collect()
 }
 
 pub fn lines(row: &Value) -> Vec<String> {

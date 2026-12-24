@@ -2,12 +2,12 @@ use crate::delivery_ops::{bad_value, project_arg};
 use crate::delivery_train::Train;
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use notchling_locale::delivery as words;
 use notchling_work::delivery::shadow;
 use notchling_work::github::Repo;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::Arc;
-
-pub const HINT: &str = "Nothing is recorded yet. While the daemon runs with the project's GitHub App set up, it records each open pull request once every ten minutes.";
 
 pub struct DeliveryShadowOps {
     train: Arc<Train>,
@@ -37,15 +37,57 @@ impl DeliveryShadowOps {
             Some(name) => Some(self.resolve(&name)?),
             None => None,
         };
-        let report = shadow::report(self.train.data_dir(), project.as_deref(), self.train.now())
-            .map_err(|e| ApiError::internal(format!("the shadow record can't be read: {e}")))?;
+        let unread =
+            |e: String| ApiError::internal(format!("the shadow record can't be read: {e}"));
+        let now = self.train.now();
+        let report =
+            shadow::report(self.train.data_dir(), project.as_deref(), now).map_err(unread)?;
+        let rows = shadow::entries(self.train.data_dir(), project.as_deref()).map_err(unread)?;
         let empty = report.counts.seen == 0;
         let mut reply = serde_json::to_value(&report).unwrap_or(Value::Null);
-        if let (true, Some(map)) = (empty, reply.as_object_mut()) {
-            map.insert("hint".into(), json!(HINT));
+        if let Some(map) = reply.as_object_mut() {
+            let last = self.train.shadow_pass_of(project.as_deref());
+            let last = last.map(|(project, pass)| {
+                json!({
+                    "project": project, "at": pass.at,
+                    "complete": pass.complete, "error": pass.error,
+                })
+            });
+            map.insert("now".into(), json!(now));
+            map.insert("lastPass".into(), json!(last));
+            map.insert("pending".into(), pending(&rows));
+            map.insert("reviews".into(), reviews(&rows));
+            if empty {
+                map.insert("hint".into(), json!(words::shadow_hint()));
+            }
         }
         Ok(reply)
     }
+}
+
+fn pending(rows: &[shadow::Entry]) -> Value {
+    let waiting: Vec<&shadow::Entry> = rows
+        .iter()
+        .filter(|row| row.end == shadow::End::Open && !row.pending.is_empty())
+        .collect();
+    let items: BTreeSet<&str> = waiting
+        .iter()
+        .flat_map(|row| row.pending.iter().map(|item| item.title()))
+        .collect();
+    json!({"pulls": waiting.len(), "items": items})
+}
+
+fn reviews(rows: &[shadow::Entry]) -> Value {
+    rows.iter()
+        .filter(|row| row.end == shadow::End::Open)
+        .map(|row| {
+            json!({
+                "project": row.project, "pull": row.pull, "head": row.head,
+                "reviewer": row.review.reviewer, "author": row.review.author,
+                "why": row.review.why,
+            })
+        })
+        .collect()
 }
 
 impl OpGroup for DeliveryShadowOps {

@@ -45,6 +45,7 @@ pub fn table_class(name: &str) -> Option<Class> {
         | "bot_issue_policy"
         | "bot_issues"
         | "bot_verdicts"
+        | "bot_head_passes"
         | "work_links"
         | "work_reports"
         | "work_requests" => Some(Class::Node),

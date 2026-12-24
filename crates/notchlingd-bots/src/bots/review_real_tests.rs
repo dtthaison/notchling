@@ -1,5 +1,6 @@
 use super::*;
 use std::sync::atomic::AtomicU32;
+use std::time::Instant;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -79,13 +80,6 @@ fn the_session_is_confined_to_no_tools_and_no_reply_scanning() {
 }
 
 #[test]
-fn only_an_antigravity_pick_is_ever_used() {
-    let codex: Pick = ("codex".into(), "gpt-x".into(), "high".into());
-    assert_eq!(only_agy(std::slice::from_ref(&codex)), None);
-    assert_eq!(only_agy(&[codex, agy_pick()]), Some(agy_pick()));
-}
-
-#[test]
 fn the_delegate_arguments_name_an_empty_folder_a_prompt_file_and_no_write() {
     let args = delegate_args(
         &agy_pick(),
@@ -105,12 +99,25 @@ fn the_delegate_arguments_name_an_empty_folder_a_prompt_file_and_no_write() {
     assert!(args.iter().any(|a| a == "--json"));
 }
 
+fn claude_off(root: &Path) {
+    notchling_engine::settings::Settings::open(&root.join("settings.json"))
+        .expect("settings")
+        .set(
+            notchling_engine::delegate::switches::key_of(
+                notchling_engine::delegate::options::Tool::Claude,
+            ),
+            serde_json::json!(false),
+        )
+        .expect("saved");
+}
+
 #[test]
-fn the_gate_tool_is_agy_when_no_tool_is_usable_and_the_picks_are_kept() {
+fn no_usable_pick_names_no_tool_and_the_empty_list_is_kept() {
     let root = temp_dir();
+    claude_off(&root);
     let r = reviewer(&root);
-    assert_eq!(r.tool().as_deref(), Some("agy"));
-    assert!(r.picks.lock().unwrap().is_some());
+    assert_eq!(r.tool(), None);
+    assert!(r.picks.0.lock().unwrap().is_some());
     assert!(!r.ready());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -118,17 +125,19 @@ fn the_gate_tool_is_agy_when_no_tool_is_usable_and_the_picks_are_kept() {
 #[test]
 fn the_review_pick_is_kept_for_the_ttl_and_resolved_again_after() {
     let root = temp_dir();
+    claude_off(&root);
     let r = reviewer(&root);
     let stop = Arc::new(AtomicBool::new(false));
-    *r.picks.lock().unwrap() = Some((Instant::now(), vec![agy_pick()]));
+    *r.picks.0.lock().unwrap() = Some((Instant::now(), vec![agy_pick()]));
     assert_eq!(r.pick(&stop), Some(agy_pick()));
     let old = Instant::now()
         .checked_sub(PICK_TTL + Duration::from_secs(1))
         .expect("an old instant");
-    *r.picks.lock().unwrap() = Some((old, vec![agy_pick()]));
+    *r.picks.0.lock().unwrap() = Some((old, vec![agy_pick()]));
     assert_eq!(r.pick(&stop), None);
     assert!(r
         .picks
+        .0
         .lock()
         .unwrap()
         .as_ref()
@@ -215,7 +224,7 @@ fn a_base_folder_that_is_a_link_is_refused_and_one_too_open_is_closed() {
 fn a_finished_run_leaves_nothing_behind() {
     let root = temp_dir();
     let r = reviewer(&root);
-    *r.picks.lock().unwrap() = Some((Instant::now(), vec![agy_pick()]));
+    *r.picks.0.lock().unwrap() = Some((Instant::now(), vec![agy_pick()]));
     let cancel = CancelToken::new();
     assert_eq!(r.review(&request(), &cancel), Err(ReviewError::Failed));
     assert!(std::fs::read_dir(root.join("work"))
@@ -226,8 +235,9 @@ fn a_finished_run_leaves_nothing_behind() {
 }
 
 #[test]
-fn without_an_antigravity_pick_the_review_does_not_start() {
+fn without_a_usable_pick_the_review_does_not_start() {
     let root = temp_dir();
+    claude_off(&root);
     let r = reviewer(&root);
     assert_eq!(
         r.review(&request(), &CancelToken::new()),

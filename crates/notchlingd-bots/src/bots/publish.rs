@@ -48,11 +48,21 @@ pub type AppIds = Arc<dyn Fn(&str) -> Option<crate::github_app_wiring::AppRef> +
 pub struct VaultKeys {
     vault: Arc<VaultOps>,
     app_ids: AppIds,
+    quiet: bool,
 }
 
 impl VaultKeys {
     pub fn new(vault: Arc<VaultOps>, app_ids: AppIds) -> VaultKeys {
-        VaultKeys { vault, app_ids }
+        VaultKeys {
+            vault,
+            app_ids,
+            quiet: false,
+        }
+    }
+
+    pub fn quietly(mut self) -> VaultKeys {
+        self.quiet = true;
+        self
     }
 }
 
@@ -95,7 +105,7 @@ impl Keys for VaultKeys {
             command: format!("publish {action}"),
             folder: repo.to_string(),
             live: false,
-            quiet: false,
+            quiet: self.quiet,
         };
         let key = self
             .vault

@@ -4,12 +4,9 @@ use crate::delivery_budget_spend::Spend;
 use crate::delivery_facts::Stores;
 use crate::delivery_train::rig_tests::{pull, rig, NOW};
 use crate::op_group::OpGroup;
-use notchling_engine::delegate::record::Delegation;
 use notchling_local_api::{ops, OpSpec};
 use notchling_work::delivery::budget::Use;
-use notchling_work::delivery::config::Config;
 use notchling_work::delivery::train::history::Event;
-use notchling_work::github::Repo;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -27,8 +24,17 @@ impl Stores for Fixed {
     fn now(&self) -> u64 {
         NOW
     }
-    fn records(&self) -> Vec<Delegation> {
-        Vec::new()
+    fn bot_review(
+        &self,
+        _: &notchling_work::github::Repo,
+        _: u64,
+        _: &str,
+    ) -> Result<Option<notchling_work::bots::review_state::ReviewRow>, crate::delivery_facts::Unread>
+    {
+        Ok(None)
+    }
+    fn records(&self) -> notchling_engine::delegate::record::Records {
+        Default::default()
     }
     fn events(&self, _project: &str) -> Option<Vec<Event>> {
         Some(Vec::new())
@@ -39,12 +45,6 @@ impl Stores for Fixed {
         _: &notchling_work::delivery::config::Config,
         _events: &[Event],
     ) -> bool {
-        false
-    }
-    fn beta_ahead(&self, _feed: &str) -> Option<bool> {
-        None
-    }
-    fn issues_verified(&self, _repo: &Repo, _pull: u64, _config: &Config) -> bool {
         false
     }
     fn spend(&self, project: &str, now: u64) -> Option<Vec<Use>> {

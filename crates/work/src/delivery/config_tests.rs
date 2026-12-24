@@ -55,19 +55,19 @@ fn committed_file_is_valid() {
 }
 
 #[test]
-fn phase_defaults_to_zero_and_reads_zero_to_three() {
+fn phase_defaults_to_zero_and_reads_zero_to_four() {
     assert_eq!(Config::defaults().phase, 0);
     let absent = patched("phase", None);
     assert_eq!(parse(&absent).unwrap().phase, 0);
-    for phase in 0..=3u8 {
+    for phase in 0..=4u8 {
         let text = patched("phase", Some(json!(phase)));
         assert_eq!(parse(&text).unwrap().phase, phase);
     }
 }
 
 #[test]
-fn phase_outside_zero_to_three_is_invalid() {
-    for value in [json!(4), json!(255), json!(-1), json!("1"), json!(1.5)] {
+fn phase_outside_zero_to_four_is_invalid() {
+    for value in [json!(5), json!(255), json!(-1), json!("1"), json!(1.5)] {
         let text = patched("phase", Some(value.clone()));
         assert!(parse(&text).is_err(), "{value}");
     }
@@ -293,9 +293,9 @@ fn bad_values_name_their_field() {
         ("verifierAppId", json!("12ab"), "verifierAppId"),
         ("verifierAppId", json!(""), "verifierAppId"),
         ("deliveryAppId", json!("12ab"), "deliveryAppId"),
-        ("deliveryAppId", json!("12"), "deliveryAppId"),
+        ("deliveryAppId", Value::Null, "deliveryAppId"),
         ("deliveryAppKey", json!("Bad Name"), "deliveryAppKey"),
-        ("deliveryAppKey", json!("fine-name"), "deliveryAppId"),
+        ("deliveryAppKey", Value::Null, "deliveryAppId"),
         ("branch", json!("../x"), "branch"),
         ("branch", json!("-x"), "branch"),
         ("branch", json!("/x"), "branch"),
@@ -309,7 +309,7 @@ fn bad_values_name_their_field() {
         ("branch", json!("a//b"), "branch"),
         ("branch", json!("foo.lock/bar"), "branch"),
         ("branch", json!(".hidden"), "branch"),
-        ("phase", json!(4), "phase"),
+        ("phase", json!(5), "phase"),
         ("main", json!("Release"), "main"),
         ("main", json!("1st"), "main"),
         ("main", json!(""), "main"),
@@ -454,17 +454,17 @@ fn the_delivery_app_is_named_by_its_number_and_its_vault_entry_together() {
 }
 
 #[test]
-fn the_verifier_app_cannot_be_the_delivery_app() {
-    let same = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k","verifierAppId":"123456"}"#;
-    assert!(parse(same)
-        .unwrap_err()
-        .to_string()
-        .contains("verifierAppId"));
-    let apart = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k","verifierAppId":"654321"}"#;
-    assert_eq!(
-        parse(apart).unwrap().verifier_app_id.as_deref(),
-        Some("654321")
-    );
+fn one_app_may_be_both_and_the_verifier_app_is_not_needed() {
+    let base = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k""#;
+    for (extra, verifier) in [
+        (r#","verifierAppId":"123456"}"#, Some("123456")),
+        ("}", None),
+        (r#","verifierAppId":"654321"}"#, Some("654321")),
+    ] {
+        let config = parse(&format!("{base}{extra}")).unwrap();
+        assert_eq!(config.verifier_app_id.as_deref(), verifier);
+        assert_eq!(config.delivery_app_id.as_deref(), Some("123456"));
+    }
 }
 
 #[test]

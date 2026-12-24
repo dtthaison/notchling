@@ -1,11 +1,12 @@
 use crate::bots_recipe::CancelToken;
-use crate::bots_review_real::{confine, reply_text};
+use crate::bots_review_real::{confine, reply_text, MakeDeps, PICK_TTL};
+use crate::bots_tool_free::{self as tool_free, Kept, WRITER_ROLES};
 use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
-use notchling_engine::catalog::roles::Roles;
+use crate::delegate_claude_seat::ClaudeCall;
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::real::{self, Folders};
-use notchling_engine::delegate::role_models;
+use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::machines::runner::{Call, Runner};
 use notchling_work::checks::config::{ResolvedSet, Step};
 use notchling_work::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
@@ -17,7 +18,6 @@ use std::sync::Arc;
 use std::sync::{Mutex, Once};
 use std::time::Duration;
 
-pub const ROLE: &str = "code";
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const PROMPT_FILE: &str = "repro-prompt.txt";
@@ -582,11 +582,32 @@ impl ReproRun for GitRun {
 
 pub struct DelegateWriter {
     folders: Folders,
+    make: MakeDeps,
+    claude: Option<ClaudeCall>,
+    picks: Kept,
 }
 
 impl DelegateWriter {
-    pub fn new(folders: Folders) -> DelegateWriter {
-        DelegateWriter { folders }
+    pub fn new(folders: Folders, claude: ClaudeCall) -> DelegateWriter {
+        let made = folders.clone();
+        let make: MakeDeps = Arc::new(move |stop| real::deps(&made, stop));
+        DelegateWriter::with_deps(folders, make, Some(claude))
+    }
+
+    pub fn with_deps(folders: Folders, make: MakeDeps, claude: Option<ClaudeCall>) -> Self {
+        DelegateWriter {
+            folders,
+            make,
+            claude,
+            picks: Kept::default(),
+        }
+    }
+
+    fn picks(&self) -> Vec<(String, String, String)> {
+        self.picks.get(PICK_TTL, || {
+            let deps = writer_deps((self.make)(Arc::new(AtomicBool::new(false))));
+            tool_free::picks(&WRITER_ROLES, &deps, keeps_tools_off)
+        })
     }
 }
 
@@ -749,7 +770,7 @@ pub fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproErro
 
 impl ReproWriter for DelegateWriter {
     fn enforced(&self) -> bool {
-        enforces_tools_off(crate::bots_review_real::TOOL)
+        !self.picks().is_empty()
     }
 
     fn write(
@@ -760,12 +781,7 @@ impl ReproWriter for DelegateWriter {
         budget: Duration,
         cancel: &CancelToken,
     ) -> Result<(), ReproError> {
-        let probe = writer_deps(real::deps(&self.folders, Arc::new(AtomicBool::new(false))));
-        let roles = Roles::load(probe.catalog_file.as_deref());
-        let picks = writer_picks(
-            &role_models::find(ROLE, &roles, &probe).picks,
-            &role_models::find(crate::bots_review_real::ROLE, &roles, &probe).picks,
-        );
+        let picks = self.picks();
         if picks.is_empty() {
             return Err(ReproError::Unavailable);
         }
@@ -783,7 +799,10 @@ impl ReproWriter for DelegateWriter {
                 break;
             }
             let stop = Arc::new(AtomicBool::new(false));
-            let deps = writer_deps(real::deps(&self.folders, stop.clone()));
+            let mut deps = writer_deps((self.make)(stop.clone()));
+            let Ok(_seat) = tool_free::seat(self.claude.as_ref(), &pick.0, &mut deps, left) else {
+                continue;
+            };
             let args = writer_args(pick, &empty, &prompt, left);
             let ctx = Context {
                 cwd: &empty,
@@ -829,33 +848,12 @@ impl ReproWriter for DelegateWriter {
     }
 }
 
-const ENFORCING: &[&str] = &[super::agent::TOOL];
-
-pub fn enforces_tools_off(tool: &str) -> bool {
-    ENFORCING.contains(&tool)
-}
-
 pub fn writer_deps(
     deps: notchling_engine::delegate::deps::Deps,
 ) -> notchling_engine::delegate::deps::Deps {
     let mut deps = confine(deps);
     deps.network = false;
     deps
-}
-
-pub fn writer_picks(
-    code: &[(String, String, String)],
-    review: &[(String, String, String)],
-) -> Vec<(String, String, String)> {
-    let mut picks: Vec<(String, String, String)> = Vec::new();
-    for pick in code.iter().chain(review) {
-        if pick.0 == crate::bots_review_real::TOOL
-            && !picks.iter().any(|p| p.0 == pick.0 && p.1 == pick.1)
-        {
-            picks.push(pick.clone());
-        }
-    }
-    picks
 }
 
 #[cfg(test)]

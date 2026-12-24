@@ -7,7 +7,7 @@ mod refs;
 mod revert;
 mod runs;
 
-pub use gate::{gate_app, verifier_app};
+pub use gate::gate_app;
 
 #[cfg(test)]
 mod fake;
@@ -21,6 +21,8 @@ mod post_tests;
 mod pulls_tests;
 #[cfg(test)]
 mod quarantine_tests;
+#[cfg(test)]
+mod reading_tests;
 #[cfg(test)]
 mod refs_tests;
 #[cfg(test)]
@@ -38,7 +40,7 @@ use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
 use crate::delivery::shadow::End;
 use crate::github::write::{repo_path, AppClient, Token, WriteTransport};
-use crate::github::{Error, Repo};
+use crate::github::{Error, ReadTokens, Repo};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -56,6 +58,27 @@ pub struct GithubHost {
     app: AppClient,
     poster: AppClient,
     jwt: Arc<dyn Jwt>,
+    reads_only: bool,
+}
+
+const READS_ONLY: &str = "this GitHub client only reads";
+
+pub const READS_OF_RESULTS: [&str; 2] = ["checks", "statuses"];
+
+fn read_only(results: &[&str]) -> Value {
+    let mut asked = json!({
+        "contents": "read",
+        "pull_requests": "read",
+        "issues": "read",
+        "metadata": "read",
+    });
+    for name in READS_OF_RESULTS
+        .iter()
+        .filter(|name| results.contains(name))
+    {
+        asked[*name] = json!("read");
+    }
+    asked
 }
 
 pub(super) struct Api<'a> {
@@ -148,6 +171,20 @@ impl GithubHost {
             app: AppClient::new(transport.clone()).with_permissions(permissions),
             poster: AppClient::new(transport).with_permissions(posting),
             jwt,
+            reads_only: false,
+        }
+    }
+
+    pub fn reading(
+        transport: Arc<dyn WriteTransport>,
+        jwt: Arc<dyn Jwt>,
+        results: &[&str],
+    ) -> GithubHost {
+        GithubHost {
+            app: AppClient::new(transport.clone()).with_permissions(read_only(results)),
+            poster: AppClient::new(transport).with_permissions(read_only(results)),
+            jwt,
+            reads_only: true,
         }
     }
 
@@ -155,6 +192,10 @@ impl GithubHost {
         self.app = self.app.with_gate(gate.clone());
         self.poster = self.poster.with_gate(gate);
         self
+    }
+
+    pub fn pull_end_of_head(&self, repo: &Repo, number: u64) -> Result<(End, String), HostError> {
+        pulls::end_of_head(&self.api(repo)?, number)
     }
 
     fn api<'a>(&'a self, repo: &'a Repo) -> Result<Api<'a>, HostError> {
@@ -182,6 +223,19 @@ impl GithubHost {
     }
 }
 
+impl ReadTokens for GithubHost {
+    fn token(&self, repo: &Repo) -> Option<Result<Zeroizing<String>, Error>> {
+        if !self.reads_only {
+            return Some(Err(Error::Refused("only a reading client lends its token")));
+        }
+        Some(
+            self.poster_api(repo)
+                .map(|api| api.token.reveal())
+                .map_err(|_| Error::Unavailable("the App's token was not released")),
+        )
+    }
+}
+
 impl Gates for GithubHost {
     fn open(&self, repo: &Repo, config: &Config) -> Result<Open, HostError> {
         post::open(&self.poster_api(repo)?, config)
@@ -197,11 +251,14 @@ impl Gates for GithubHost {
         Ok(post::standing(&self.poster_api(repo)?, config, main, pulls))
     }
 
-    fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError> {
-        post::changes(&self.poster_api(repo)?, number)
+    fn changes(&self, repo: &Repo, number: u64, head: &str) -> Result<Changes, HostError> {
+        post::changes(&self.poster_api(repo)?, number, Some(head))
     }
 
     fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError> {
+        if self.reads_only {
+            return Err(HostError::Refused(READS_ONLY.into()));
+        }
         post::post(&self.poster_api(repo)?, post)
     }
 }
@@ -243,16 +300,12 @@ impl Host for GithubHost {
         pulls::end(&self.api(repo)?, number)
     }
 
-    fn check_by_app(&self, repo: &Repo, sha: &str, name: &str, app: u64) -> Option<bool> {
-        runs::succeeded_by(&self.api(repo).ok()?, sha, name, app).ok()
-    }
-
     fn approved_by_person(&self, repo: &Repo, config: &Config, member: &Member) -> Option<bool> {
         pulls::by_person(&self.api(repo).ok()?, config, member).ok()
     }
 
     fn changed_lines(&self, repo: &Repo, number: u64) -> Option<u64> {
-        let changes = post::changes(&self.poster_api(repo).ok()?, number).ok()?;
+        let changes = post::changes(&self.poster_api(repo).ok()?, number, None).ok()?;
         Some(changes.files.iter().map(|f| f.lines).sum())
     }
 

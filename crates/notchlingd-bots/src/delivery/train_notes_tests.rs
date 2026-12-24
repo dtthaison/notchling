@@ -231,16 +231,24 @@ fn resuming_from_the_notice_clears_the_hold_and_is_logged() {
 }
 
 struct PerPull {
-    verified: Vec<u64>,
-    beta: Option<bool>,
+    ready: bool,
 }
 
 impl crate::delivery_facts::Stores for PerPull {
     fn now(&self) -> u64 {
         0
     }
-    fn records(&self) -> Vec<notchling_engine::delegate::record::Delegation> {
-        Vec::new()
+    fn bot_review(
+        &self,
+        _: &notchling_work::github::Repo,
+        _: u64,
+        _: &str,
+    ) -> Result<Option<notchling_work::bots::review_state::ReviewRow>, crate::delivery_facts::Unread>
+    {
+        Ok(None)
+    }
+    fn records(&self) -> notchling_engine::delegate::record::Records {
+        Default::default()
     }
     fn events(&self, _: &str) -> Option<Vec<notchling_work::delivery::train::history::Event>> {
         Some(Vec::new())
@@ -253,48 +261,27 @@ impl crate::delivery_facts::Stores for PerPull {
     ) -> bool {
         false
     }
-    fn beta_ahead(&self, _feed: &str) -> Option<bool> {
-        self.beta
-    }
-    fn issues_verified(
-        &self,
-        _: &notchling_work::github::Repo,
-        pull: u64,
-        _: &notchling_work::delivery::config::Config,
-    ) -> bool {
-        self.verified.contains(&pull)
+    fn verifier_ready(&self, _: &notchling_work::github::Repo) -> bool {
+        self.ready
     }
 }
 
 #[test]
-fn verified_issue_and_beta_first_are_checked_per_pull_request_not_by_the_stores_being_there() {
+fn the_verified_issue_need_is_met_by_a_set_up_verifier_with_no_open_pull_request() {
     use notchling_work::delivery::shadow::Need;
-    let ok = rig("merge-per-pull-ok", vec![pull(1), pull(2)], 3);
-    ok.train.link_stores(Arc::new(PerPull {
-        verified: vec![1, 2],
-        beta: Some(true),
-    }));
-    let (_, missing) = ok.train.merge_state("octo/hello").expect("state");
-    assert!(!missing.contains(&Need::VerifiedIssue), "{missing:?}");
-    assert!(!missing.contains(&Need::BetaFirst), "{missing:?}");
-
-    let bad = rig("merge-per-pull-bad", vec![pull(1), pull(2)], 3);
-    bad.train.link_stores(Arc::new(PerPull {
-        verified: vec![1],
-        beta: Some(false),
-    }));
-    let (_, missing) = bad.train.merge_state("octo/hello").expect("state");
-    assert!(missing.contains(&Need::VerifiedIssue), "{missing:?}");
-    assert!(missing.contains(&Need::BetaFirst), "{missing:?}");
-
-    let unreadable = rig("merge-per-pull-feed", vec![pull(1)], 3);
-    unreadable.train.link_stores(Arc::new(PerPull {
-        verified: vec![1],
-        beta: None,
-    }));
-    let (_, missing) = unreadable.train.merge_state("octo/hello").expect("state");
-    assert!(!missing.contains(&Need::VerifiedIssue), "{missing:?}");
-    assert!(missing.contains(&Need::BetaFirst), "{missing:?}");
+    for (name, ready) in [
+        ("merge-verifier-ready", true),
+        ("merge-verifier-off", false),
+    ] {
+        let rig = rig(name, Vec::new(), 3);
+        rig.train.link_stores(Arc::new(PerPull { ready }));
+        let (_, missing) = rig.train.merge_state("octo/hello").expect("state");
+        assert_eq!(
+            missing.contains(&Need::VerifiedIssue),
+            !ready,
+            "{missing:?}"
+        );
+    }
 }
 
 #[test]

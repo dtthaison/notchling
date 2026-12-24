@@ -1,6 +1,6 @@
 use super::autonomy::{
-    direction, effective, from_config, history, local, local_level, one_down, repo_level,
-    set_local, Condition, Conditions, Direction, Level, SetError, KEEP,
+    direction, effective, from_config, from_phase, history, local, local_level, one_down,
+    repo_level, set_local, Condition, Conditions, Direction, Level, SetError, KEEP,
 };
 use super::config::Config;
 use notchling_engine::sessions::testutil::TempDir;
@@ -31,13 +31,14 @@ const MET: Conditions = Conditions {
 };
 
 #[test]
-fn the_file_gives_tiered_only_at_phase_three() {
+fn the_file_gives_tiered_at_phase_three_and_full_at_four() {
     let mut config = Config::defaults();
     for (phase, want) in [
         (0, Level::Ask),
         (1, Level::Ask),
         (2, Level::Ask),
         (3, Level::Tiered),
+        (4, Level::Full),
     ] {
         config.phase = phase;
         assert_eq!(from_config(&config, &MET), want, "phase {phase}");
@@ -168,4 +169,12 @@ fn a_revert_drops_one_level_once_and_leaves_a_level_the_user_set_to_ask() {
     set_local(dir.root(), "o/n", Level::Ask, None, "app", 5).unwrap();
     drop_once(dir.root(), "o/n", Level::Tiered, "revert #2", 6).unwrap();
     assert_eq!(local(dir.root(), "o/n").unwrap().expect("entry").by, "app");
+}
+
+#[test]
+fn phase_four_is_full_and_this_mac_still_holds_it_down() {
+    assert_eq!(from_phase(4), Level::Full);
+    assert_eq!(effective(Some(from_phase(4)), Level::Tiered), Level::Tiered);
+    assert_eq!(repo_level(4, &MET), Level::Full);
+    assert_eq!(repo_level(4, &Conditions::default()), Level::Ask);
 }

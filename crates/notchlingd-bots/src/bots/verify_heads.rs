@@ -8,31 +8,48 @@ use notchling_work::bots::publish_verdict::MISSING;
 use notchling_work::bots::review_state::Poll;
 use notchling_work::bots::templates::VERIFY_HEADS_RECIPE;
 use notchling_work::bots::verdict_state::VerdictRow;
-use notchling_work::bots::verify::Outcome;
-use notchling_work::bots::verify_heads::{no_bug_check, repro_check, too_many_check};
+use notchling_work::bots::verify::{issue_hash, Outcome};
+use notchling_work::bots::verify_heads::{
+    cut_check, missing_check, no_bug_check, no_test_check, no_verdict_check, repro_check,
+    reproduced, too_many_check,
+};
+use notchling_work::bots::verify_pass::{changes_a_test, HeadPass};
 use notchling_work::bots::BotStore;
-use notchling_work::delivery::config::BugRepro;
-use notchling_work::github::{Etag, GitHub, Page, PollState, Pull, Repo};
+use notchling_work::delivery::config::{self, BugRepro};
+use notchling_work::delivery::links::linked_issues;
+use notchling_work::delivery::tier::Rules;
+use notchling_work::github::types::hash_text;
+use notchling_work::github::{Error, Etag, GitHub, Issue, Page, PollState, Pull, Repo};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
 
 pub const POLL_KEY: &str = "verifier.heads";
 pub const WAIT_KEY: &str = "verifier.heads.wait";
-pub const TOOL: &str = "agy";
+pub const SEEN_KEY: &str = "verifier.heads.seen";
 pub const MAX_PER_RUN: usize = 5;
 pub const MAX_LINKED: usize = 3;
+const LISTED_AT_MOST: usize = 100;
 pub const FIRST_WAIT_MS: i64 = 3_600_000;
 pub const MAX_WAIT_MS: i64 = 24 * 3_600_000;
 const UNSUPPORTED: &str = "the Verifier's forge only posts check runs";
 
 pub trait HeadVerifier: Send + Sync {
     fn verify(&self, target: &Target, number: u64) -> HeadVerdict;
+
+    fn tool(&self) -> Option<String> {
+        None
+    }
 }
 
 impl HeadVerifier for Verifier {
     fn verify(&self, target: &Target, number: u64) -> HeadVerdict {
         self.verify_head(target, number)
+    }
+
+    fn tool(&self) -> Option<String> {
+        self.judge_pick().map(|(tool, _, _)| tool)
     }
 }
 
@@ -91,7 +108,7 @@ impl Wait {
 
     pub fn note(&self) -> String {
         format!(
-            "The repro check could not be posted ({}), so the Verifier waits until {} before trying again.",
+            "The repro check could not be posted ({}), so the Verifier does not post it again until {}. Its passes are still saved.",
             self.why, self.until
         )
     }
@@ -110,9 +127,97 @@ pub struct VerifyHeads {
 }
 
 enum Step {
-    Done,
-    Again,
-    Refused(String),
+    Done(String),
+    Unposted,
+    Unjudged(&'static str),
+    Refused(String, String),
+}
+
+#[derive(PartialEq, Eq)]
+enum Tested {
+    Yes,
+    No,
+    Cut,
+    Unread,
+}
+
+struct Linked {
+    links: Vec<u64>,
+    more: bool,
+    issues: Vec<(u64, Issue)>,
+    missing: Vec<u64>,
+}
+
+impl Linked {
+    fn too_many(&self) -> bool {
+        self.more || self.links.len() > MAX_LINKED
+    }
+}
+
+fn is_bug(issue: &Issue, label: &str) -> bool {
+    !label.is_empty() && issue.has_label(label)
+}
+
+fn fingerprint(store: &BotStore, repo: &str, label: &str, linked: &Linked) -> String {
+    let mut text = format!("{:?} {}", linked.links, linked.more);
+    for (number, issue) in &linked.issues {
+        let verdict = store
+            .verdict(repo, *number)
+            .ok()
+            .flatten()
+            .map(|row| (row.outcome, row.issue_hash));
+        text.push_str(&format!(
+            "\n{number} {} {} {} {verdict:?}",
+            issue.state,
+            is_bug(issue, label),
+            issue_hash(&issue.title_hash, &issue.body_hash),
+        ));
+    }
+    hash_text(&text)
+}
+
+fn read_seen(store: &BotStore, project: &str) -> BTreeMap<u64, String> {
+    store
+        .poll(SEEN_KEY, project)
+        .ok()
+        .and_then(|poll| serde_json::from_str(&poll.state).ok())
+        .unwrap_or_default()
+}
+
+fn keep_seen(store: &BotStore, project: &str, seen: &BTreeMap<u64, String>) {
+    let poll = Poll {
+        etag: None,
+        state: json!(seen).to_string(),
+    };
+    let _ = store.set_poll(SEEN_KEY, project, &poll);
+}
+
+fn tried_at(store: &BotStore, repo: &Repo, pull: &Pull) -> Option<i64> {
+    store
+        .head_pass(&repo.full(), pull.number, &pull.head_sha)
+        .ok()
+        .flatten()
+        .map(|row| row.created_ms)
+}
+
+fn keep_tried(ctx: &RunCtx, repo: &Repo, pull: &Pull, why: &str) {
+    let _ = ctx.store.put_head_pass(&HeadPass {
+        repo: repo.full(),
+        pull: pull.number,
+        head: pull.head_sha.clone(),
+        passed: false,
+        reason: why.to_string(),
+        links: Vec::new(),
+        bugs: Vec::new(),
+        body: String::new(),
+        created_ms: ctx.clock.now_ms(),
+    });
+}
+
+fn unjudged(store: &BotStore, repo: &Repo, pull: &Pull) -> bool {
+    store
+        .head_pass(&repo.full(), pull.number, &pull.head_sha)
+        .is_ok_and(|row| row.is_none_or(|row| row.body != hash_text(pull.body.expose())))
 }
 
 impl VerifyHeads {
@@ -130,60 +235,187 @@ impl VerifyHeads {
         let _ = self.forge.set(forge);
     }
 
+    fn has_test(&self, target: &Target, pull: &Pull) -> Tested {
+        let Ok(text) = self
+            .github
+            .file_at(&target.repo, config::FILE, &pull.base_ref)
+        else {
+            return Tested::Unread;
+        };
+        let rules = Rules::from_text(text.as_deref());
+        let Some(diff) = self
+            .github
+            .pull_diff(&target.repo, pull.number, None)
+            .ok()
+            .and_then(Page::fresh)
+        else {
+            return Tested::Unread;
+        };
+        let head = self.github.pull(&target.repo, pull.number, None);
+        let same = head
+            .ok()
+            .and_then(Page::fresh)
+            .is_some_and(|now| now.head_sha == pull.head_sha);
+        if !same {
+            Tested::Unread
+        } else if changes_a_test(diff.text.expose(), &rules) {
+            Tested::Yes
+        } else if diff.truncated {
+            Tested::Cut
+        } else {
+            Tested::No
+        }
+    }
+
+    fn linked(&self, target: &Target, pull: &Pull) -> Option<Linked> {
+        let body = Some(pull.body.expose());
+        let found = linked_issues(self.github.as_ref(), &target.repo, pull.number, body).ok()?;
+        let mut linked = Linked {
+            links: found.issues,
+            more: found.more,
+            issues: Vec::new(),
+            missing: Vec::new(),
+        };
+        linked.links.sort_unstable();
+        let limit = if linked.too_many() { 0 } else { MAX_LINKED };
+        for number in linked.links.iter().copied().take(limit) {
+            let issue = match self.github.issue(&target.repo, number, None) {
+                Ok(page) => page.fresh()?,
+                Err(Error::NotFound) => {
+                    linked.missing.push(number);
+                    continue;
+                }
+                Err(_) => return None,
+            };
+            if !issue.is_pull_request {
+                linked.issues.push((number, issue));
+            }
+        }
+        Some(linked)
+    }
+
+    fn moved(
+        &self,
+        store: &BotStore,
+        target: &Target,
+        bug: &BugRepro,
+        pull: &Pull,
+        seen: Option<&String>,
+    ) -> bool {
+        let Some(linked) = self.linked(target, pull) else {
+            return false;
+        };
+        let now = fingerprint(store, &target.repo.full(), bug.issue_label.trim(), &linked);
+        seen != Some(&now)
+    }
+
     fn step(
         &self,
         ctx: &RunCtx,
         target: &Target,
         bug: &BugRepro,
-        parts: (&dyn HeadVerifier, &dyn Forge),
+        parts: (&dyn HeadVerifier, Option<&dyn Forge>),
         pull: &Pull,
     ) -> Step {
         let (verifier, forge) = parts;
-        let Ok(linked) = self.github.pull_closing(&target.repo, pull.number) else {
-            return Step::Again;
+        let full = target.repo.full();
+        let Some(linked) = self.linked(target, pull) else {
+            return Step::Unjudged("the linked issues could not be read");
         };
         let label = bug.issue_label.trim();
         let check = bug.check.trim();
-        let any_linked = !linked.is_empty();
-        let too_many = linked.len() > MAX_LINKED;
+        let any_linked = !linked.links.is_empty();
+        let too_many = linked.too_many();
         let mut bugs: Vec<VerdictRow> = Vec::new();
-        let limit = if too_many { 0 } else { MAX_LINKED };
-        for number in linked.into_iter().take(limit) {
-            let Ok(page) = self.github.issue(&target.repo, number, None) else {
-                return Step::Again;
-            };
-            let Some(issue) = page.fresh() else {
-                return Step::Again;
-            };
-            let row = match verifier.verify(target, number) {
-                HeadVerdict::Row(row) if row.outcome == Outcome::Failed.as_str() => {
-                    return Step::Again;
+        let mut closed: Vec<u64> = Vec::new();
+        for (number, issue) in &linked.issues {
+            match verifier.verify(target, *number) {
+                HeadVerdict::Row(row) if row.outcome != Outcome::Failed.as_str() => {
+                    if is_bug(issue, label) {
+                        bugs.push(*row);
+                    }
                 }
-                HeadVerdict::Row(row) => *row,
-                HeadVerdict::Gone => continue,
-                HeadVerdict::Busy | HeadVerdict::Failed => return Step::Again,
-            };
-            if !label.is_empty() && issue.has_label(label) {
-                bugs.push(row);
+                HeadVerdict::Gone => {
+                    if is_bug(issue, label) {
+                        closed.push(*number);
+                    }
+                }
+                HeadVerdict::Row(_) | HeadVerdict::Busy | HeadVerdict::Failed => {
+                    return Step::Unjudged("a linked issue could not be judged");
+                }
             }
         }
-        if check.is_empty() {
-            return Step::Done;
+        let all_found = closed.is_empty() && linked.missing.is_empty();
+        let tested = if all_found && !bugs.is_empty() && reproduced(&bugs) {
+            match self.has_test(target, pull) {
+                Tested::Unread => return Step::Unjudged("the change could not be read"),
+                tested => tested,
+            }
+        } else {
+            Tested::No
+        };
+        let (passed, reason) = if too_many {
+            (false, "too many linked issues")
+        } else if !linked.missing.is_empty() {
+            (false, "a linked issue was not found")
+        } else if !closed.is_empty() {
+            (false, "a linked bug has no verdict")
+        } else if bugs.is_empty() {
+            (true, "no bug linked")
+        } else if !reproduced(&bugs) {
+            (false, "a linked bug is not reproduced")
+        } else if tested == Tested::Cut {
+            (false, "the change is too large to find a test")
+        } else if tested != Tested::Yes {
+            (false, "no test file in the change")
+        } else {
+            (true, "bug reproduced and a test is in the change")
+        };
+        let seen = fingerprint(&ctx.store, &full, label, &linked);
+        let mut linked_bugs: Vec<u64> = bugs.iter().map(|row| row.number).collect();
+        linked_bugs.extend(&closed);
+        linked_bugs.sort_unstable();
+        let kept = ctx.store.put_head_pass(&HeadPass {
+            repo: full.clone(),
+            pull: pull.number,
+            head: pull.head_sha.clone(),
+            passed,
+            reason: reason.to_string(),
+            links: linked.links,
+            bugs: linked_bugs,
+            body: hash_text(pull.body.expose()),
+            created_ms: ctx.clock.now_ms(),
+        });
+        if kept.is_err() {
+            return Step::Unjudged("the pass could not be saved");
         }
+        let Some(forge) = forge.filter(|_| !check.is_empty()) else {
+            return Step::Done(seen);
+        };
         let run = if too_many {
             too_many_check(check, &pull.head_sha, &ctx.run.id)
+        } else if !linked.missing.is_empty() {
+            missing_check(check, &pull.head_sha, &linked.missing, &ctx.run.id)
+        } else if !closed.is_empty() {
+            no_verdict_check(check, &pull.head_sha, &full, &closed, &ctx.run.id)
         } else if bugs.is_empty() {
             no_bug_check(check, &pull.head_sha, any_linked, &ctx.run.id)
+        } else if reproduced(&bugs) && tested == Tested::Cut {
+            cut_check(check, &pull.head_sha, &bugs, &ctx.run.id)
+        } else if reproduced(&bugs) && tested != Tested::Yes {
+            no_test_check(check, &pull.head_sha, &bugs, &ctx.run.id)
         } else {
             repro_check(check, &pull.head_sha, &bugs, &ctx.run.id)
         };
-        let Ok(id) = RepoId::from_slug(&target.repo.full()) else {
-            return Step::Refused("bad_repo".to_string());
+        let Ok(id) = RepoId::from_slug(&full) else {
+            return Step::Refused("bad_repo".to_string(), seen);
         };
         match forge.post_check_run(&id, &run) {
-            Ok(()) => Step::Done,
-            Err(error) if error.kind == ForgeErrorKind::Denied => Step::Refused(error.message),
-            Err(_) => Step::Again,
+            Ok(()) => Step::Done(seen),
+            Err(error) if error.kind == ForgeErrorKind::Denied => {
+                Step::Refused(error.message, seen)
+            }
+            Err(_) => Step::Unposted,
         }
     }
 }
@@ -194,7 +426,14 @@ impl Recipe for VerifyHeads {
     }
 
     fn tool(&self) -> String {
-        TOOL.to_string()
+        self.verifier
+            .get()
+            .and_then(|verifier| verifier.tool())
+            .unwrap_or_else(|| crate::bots_digest::TOOL.to_string())
+    }
+
+    fn delegated(&self) -> bool {
+        true
     }
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
@@ -206,9 +445,9 @@ impl Recipe for VerifyHeads {
         let project = ctx.instance.project.clone();
         let now = ctx.clock.now_ms();
         let wait = Wait::read(&ctx.store, &project);
-        if wait.fails > 0 && wait.until > now {
+        let held = wait.fails > 0 && wait.until > now;
+        if held {
             let _ = ctx.store.set_run_note(&ctx.run.id, &wait.note());
-            return RecipeOutcome::Blocked;
         }
         let Ok(Some(mapped)) = ctx.store.project_repo(&project) else {
             return RecipeOutcome::Blocked;
@@ -225,7 +464,12 @@ impl Recipe for VerifyHeads {
         let Ok(saved) = ctx.store.poll(POLL_KEY, &project) else {
             return RecipeOutcome::Failed;
         };
-        let sent = saved.etag.as_deref().and_then(Etag::new);
+        let mut seen = read_seen(&ctx.store, &project);
+        let sent = saved
+            .etag
+            .as_deref()
+            .filter(|_| seen.is_empty())
+            .and_then(Etag::new);
         let page = match self.github.open_pulls(&repo, sent.as_ref()) {
             Ok(Page::NotModified { .. }) => return RecipeOutcome::Pass,
             Ok(page) => page,
@@ -235,10 +479,30 @@ impl Recipe for VerifyHeads {
         let Some(pulls) = page.fresh() else {
             return RecipeOutcome::Failed;
         };
+        if pulls.len() < LISTED_AT_MOST {
+            let open: Vec<u64> = pulls
+                .iter()
+                .filter(|p| !p.closed)
+                .map(|p| p.number)
+                .collect();
+            let _ = ctx.store.keep_open_head_passes(&repo.full(), &open);
+        }
         let mut state = PollState::from_json(&saved.state);
         state.forget_closed(&repo, &pulls);
         let open: Vec<Pull> = pulls.into_iter().filter(|p| !p.closed).collect();
-        let fresh = state.new_heads(&repo, &open);
+        seen.retain(|number, _| open.iter().any(|p| p.number == *number));
+        let mut fresh = state.new_heads(&repo, &open);
+        let known: Vec<Pull> = open
+            .iter()
+            .filter(|pull| fresh.iter().all(|f| f.number != pull.number))
+            .filter(|pull| {
+                unjudged(&ctx.store, &repo, pull)
+                    || self.moved(&ctx.store, &target, &bug, pull, seen.get(&pull.number))
+            })
+            .cloned()
+            .collect();
+        fresh.extend(known);
+        fresh.sort_by_key(|pull| tried_at(&ctx.store, &repo, pull));
         let mut complete = fresh.len() <= MAX_PER_RUN;
         let mut again = false;
         let mut refused = None;
@@ -249,41 +513,45 @@ impl Recipe for VerifyHeads {
             };
             let _ = ctx.store.set_poll(POLL_KEY, &project, &poll);
         };
-        let parts = (verifier.as_ref(), forge.as_ref());
         for pull in fresh.iter().take(MAX_PER_RUN) {
             if cancel.is_cancelled() {
-                persist(&state, saved.etag.clone());
+                persist(&state, None);
+                keep_seen(&ctx.store, &project, &seen);
                 return RecipeOutcome::Failed;
             }
-            match self.step(&ctx, &target, &bug, parts, pull) {
-                Step::Done => {
-                    state.mark(&repo, pull.number, &pull.head_sha);
-                    persist(&state, saved.etag.clone());
-                }
-                Step::Again => {
+            let post = (!held && refused.is_none()).then_some(forge.as_ref());
+            match self.step(&ctx, &target, &bug, (verifier.as_ref(), post), pull) {
+                Step::Unjudged(why) => {
+                    keep_tried(&ctx, &repo, pull, why);
+                    seen.remove(&pull.number);
                     complete = false;
                     again = true;
+                    continue;
                 }
-                Step::Refused(why) => {
+                Step::Unposted => {
+                    seen.remove(&pull.number);
                     complete = false;
+                    again = true;
+                    continue;
+                }
+                Step::Done(now_seen) => {
+                    seen.insert(pull.number, now_seen);
+                }
+                Step::Refused(why, now_seen) => {
+                    seen.insert(pull.number, now_seen);
                     refused = Some(why);
-                    break;
                 }
             }
+            state.mark(&repo, pull.number, &pull.head_sha);
+            persist(&state, None);
         }
-        let etag = if complete {
-            fresh_etag
-        } else {
-            saved.etag.clone()
-        };
-        persist(&state, etag);
+        keep_seen(&ctx.store, &project, &seen);
+        persist(&state, fresh_etag.filter(|_| complete));
         if let Some(why) = refused {
             let next = wait.after_failure(&why, now);
             next.write(&ctx.store, &project);
             let _ = ctx.store.set_run_note(&ctx.run.id, &next.note());
-            return RecipeOutcome::Blocked;
-        }
-        if wait.fails > 0 {
+        } else if wait.fails > 0 && !held {
             Wait::default().write(&ctx.store, &project);
         }
         if again {

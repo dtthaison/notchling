@@ -14,6 +14,7 @@ use notchling_engine::consent::DELIVERY_TRAIN;
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, OpSpec};
 use notchling_work::delivery::shadow::{self, End};
+use notchling_work::delivery::tier::Tier;
 use notchling_work::delivery::train::history::{self, Kind as Logged};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -254,14 +255,20 @@ impl Rig {
         let now = self.train.train.now();
         for n in 1..=shadow::MIN_SETTLED {
             let would = n != shadow::MIN_SETTLED;
-            shadow::observe(&dir, "octo/hello", n, "h", would, Vec::new(), now).expect("observe");
+            let mut judgement = shadow::would_merge(Tier::T1, false, &Default::default());
+            judgement.tiered.would_merge = would;
+            judgement.tiered.because = Vec::new();
+            shadow::observe(&dir, "octo/hello", n, "h", &judgement, now).expect("observe");
+        }
+        for day in 0..shadow::MIN_DAYS {
+            shadow::passed(&dir, "octo/hello", now + day * shadow::DAY).expect("passed");
         }
         self.train
             .clock
             .fetch_add(8 * shadow::DAY, std::sync::atomic::Ordering::SeqCst);
         let later = self.train.train.now();
         for n in 1..=shadow::MIN_SETTLED {
-            shadow::settle(&dir, "octo/hello", n, End::Merged, later).expect("settle");
+            shadow::settle(&dir, "octo/hello", n, "h", End::Merged, later).expect("settle");
         }
     }
 
@@ -326,7 +333,6 @@ fn the_merge_ask_is_refused_naming_each_missing_condition() {
             "testChangesT2",
             "verifiedIssue",
             "shadowCompared",
-            "betaFirst",
             "caps"
         ]
     );
@@ -334,7 +340,7 @@ fn the_merge_ask_is_refused_naming_each_missing_condition() {
     let error = r
         .ask_merge(json!({"project": "octo/hello", "reason": "go"}))
         .expect_err("shadow");
-    assert_eq!(missing_of(&error).len(), 6);
+    assert_eq!(missing_of(&error).len(), 5);
     assert!(!missing_of(&error).contains(&"gatePinned".to_string()));
     assert!(!r.train.train.merge_switch("octo/hello").is_on());
 }
@@ -365,6 +371,10 @@ fn the_merge_card_shows_every_disagreement_and_the_user_alone_turns_it_on() {
     assert_eq!(row.change["apply"]["op"], ops::DELIVERY_MERGE_ON);
     let facts = row.facts.to_string();
     assert!(facts.contains("consent-delivery-merge-on"), "{facts}");
+    assert!(
+        facts.contains("consent-delivery-merge-level-tiered"),
+        "{facts}"
+    );
     assert!(
         facts.contains("consent-delivery-merge-disagreement"),
         "{facts}"

@@ -78,6 +78,7 @@ fn saved(r: &Rig, outputs: &OutputStore, pull: u64, head: &str, found: &Findings
             low: 0,
             too_large: false,
             created_ms: 5 + pull as i64,
+            model: None,
         })
         .unwrap();
 }
@@ -176,6 +177,7 @@ fn a_missing_report_still_lists_the_counts() {
             low: 0,
             too_large: false,
             created_ms: 1,
+            model: None,
         })
         .unwrap();
     let out = r.agent(ops::BOTS_REVIEWS, json!({"project": "p"})).unwrap();

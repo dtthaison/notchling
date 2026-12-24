@@ -541,6 +541,7 @@ fn review_row(pull: u64, high: u32, low: u32, too_large: bool) -> ReviewRow {
         low,
         too_large,
         created_ms: 1,
+        model: None,
     }
 }
 
@@ -639,13 +640,13 @@ impl Reviewer for PickedTool {
 }
 
 #[test]
-fn the_gate_tool_is_the_review_pick_and_agy_only_without_one() {
+fn the_gate_tool_is_the_review_pick_and_none_without_one() {
     let rig = Rig::new();
     assert_eq!(
         rig.recipe(Arc::new(PickedTool(Some("codex")))).tool(),
         "codex"
     );
-    assert_eq!(rig.recipe(Arc::new(PickedTool(None))).tool(), "agy");
+    assert_eq!(rig.recipe(Arc::new(PickedTool(None))).tool(), "none");
 }
 
 #[path = "review_heads_tests.rs"]
@@ -740,6 +741,7 @@ fn review_a_head_with_a_pipeline_review_is_not_reviewed_again_by_the_poller() {
         low: 0,
         too_large: false,
         created_ms: 1,
+        model: None,
     };
     assert!(rig.store.add_pipeline_review(&row).unwrap());
     let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
@@ -748,3 +750,6 @@ fn review_a_head_with_a_pipeline_review_is_not_reviewed_again_by_the_poller() {
     assert_eq!(reviewer.calls(), vec![(8, SHA_B.to_string())]);
     assert_eq!(rig.diff_requests(), 1);
 }
+
+#[path = "review_authors_tests.rs"]
+mod authors;

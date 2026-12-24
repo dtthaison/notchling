@@ -8,6 +8,7 @@ use std::path::Path;
 pub const DOC: &str = "daemon/autonomy";
 pub const KEEP: usize = 200;
 pub const TIERED_PHASE: u8 = 3;
+pub const FULL_PHASE: u8 = 4;
 const VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +108,9 @@ pub fn after_revert(effective: Level, local: Level) -> Level {
 }
 
 pub fn from_phase(phase: u8) -> Level {
-    if phase >= TIERED_PHASE {
+    if phase >= FULL_PHASE {
+        Level::Full
+    } else if phase >= TIERED_PHASE {
         Level::Tiered
     } else {
         Level::Ask

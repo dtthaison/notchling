@@ -32,6 +32,7 @@ use crate::bots_replay_host::{trees_root, FileHost, ReplayBuilder};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
+use crate::bots_tool_free::FirstWriter;
 use crate::bots_verify::post::{Ports, Poster};
 use crate::bots_verify::{thread_spawn as verify_spawn, Verifier};
 use crate::bots_verify_heads::{bug_repro_of_folder, PosterForge, VerifyHeads};
@@ -39,6 +40,7 @@ use crate::bots_verify_ops::VerifyOps;
 use crate::bots_work_status::WorkStatus;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
+use crate::delegate_claude_seat::ClaudeCall;
 use crate::delegate_cli;
 use crate::delivery_gate::{Board as GateBoard, DeliveryGateOps, GateSweep};
 use crate::delivery_ops::{DeliveryOps, Projects};
@@ -70,7 +72,7 @@ use notchling_work::bots::publish::Failure;
 use notchling_work::bots::BotStore;
 use notchling_work::github::write::{AppClient, Https};
 use notchling_work::github::{AppRead, GhCli, GitHub};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 pub struct FenceSweep {
@@ -138,6 +140,7 @@ fn build_verifier(
     layout: &Layout,
     reads: Arc<dyn GitHub>,
     checks: Option<&Arc<NodeChecks>>,
+    claude: ClaudeCall,
 ) -> Arc<Verifier> {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -153,14 +156,20 @@ fn build_verifier(
             Arc::new(ProcessRunner),
             work.join("trees"),
         )),
-        Arc::new(crate::bots_verify_repro::agent::AgentWriter::new(
-            layout.data_dir.clone(),
-            Arc::new(crate::bots_verify_repro::agent::InProcess::new(
+        Arc::new(FirstWriter::new(vec![
+            Arc::new(crate::bots_verify_repro::agent::AgentWriter::new(
                 layout.data_dir.clone(),
-                layout.socket.clone(),
-                Arc::new(notchling_engine::providers::http_stream::TlsStream),
+                Arc::new(crate::bots_verify_repro::agent::InProcess::new(
+                    layout.data_dir.clone(),
+                    layout.socket.clone(),
+                    Arc::new(notchling_engine::providers::http_stream::TlsStream),
+                )),
             )),
-        )),
+            Arc::new(crate::bots_verify_repro::real::DelegateWriter::new(
+                folders.clone(),
+                claude.clone(),
+            )),
+        ])),
         Arc::new(crate::bots_verify_repro::real::GitRun::new(
             Arc::new(ProcessRunner),
             work.join("scratch"),
@@ -176,6 +185,7 @@ fn build_verifier(
     let judge = Arc::new(RealReviewer::new(
         folders,
         std::env::temp_dir().join("notchling-bots-verify"),
+        claude,
     ));
     Verifier::new(
         store.clone(),
@@ -372,6 +382,80 @@ fn app_reads(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn G
     Arc::new(AppRead::app(Arc::new(tokens)))
 }
 
+fn live_stores(
+    store: &Arc<BotStore>,
+    data_dir: PathBuf,
+    cost: Arc<notchling_engine::cost::CostService>,
+    reads: Arc<dyn GitHub>,
+) -> Arc<crate::delivery_facts::LiveStores> {
+    Arc::new(
+        crate::delivery_facts::LiveStores::new(
+            data_dir,
+            reads,
+            Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
+        )
+        .with_bots(store.clone())
+        .with_spend(Arc::new(crate::delivery_budget_spend::BotSpend::live(
+            store.clone(),
+            cost,
+        ))),
+    )
+}
+
+fn shadow_apps(
+    store: &Arc<BotStore>,
+    layout: &Layout,
+) -> crate::delivery_train::shadow_sweep::ShadowApps {
+    let ids = app_ids(store, layout);
+    let lookup = store.clone();
+    let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
+    let home = layout.home();
+    let data_dir = layout.data_dir.clone();
+    Arc::new(move |project| {
+        let app = ids(project)?;
+        let row = lookup.project_repo(project).ok().flatten()?;
+        let org = github_app_wiring::organization_of(&orgs, &home, Path::new(&row.root));
+        let owner = row.repo.split('/').next().unwrap_or_default();
+        Some(crate::delivery_train::shadow_sweep::ShadowApp {
+            id: app.id,
+            key: app.key,
+            results: crate::delivery_train::shadow_sweep::results_granted(
+                &notchling_work::github::installs::rows(&data_dir, &org),
+                owner,
+            ),
+        })
+    })
+}
+
+fn shadow_sweep(
+    store: &Arc<BotStore>,
+    wired: &Wired,
+    layout: &Layout,
+    train: Arc<Train>,
+) -> Arc<crate::delivery_train::shadow_sweep::ShadowSweep> {
+    Arc::new(crate::delivery_train::shadow_sweep::ShadowSweep::new(
+        train,
+        shadow_apps(store, layout),
+        crate::delivery_train::shadow_sweep::vault_signers(wired.vault.clone()),
+        Arc::new(Https),
+        stores_for(store, wired, layout),
+        [wired.switches.bots.clone(), wired.switches.vault.clone()],
+    ))
+}
+
+fn stores_for(
+    store: &Arc<BotStore>,
+    wired: &Wired,
+    layout: &Layout,
+) -> crate::delivery_train::shadow_sweep::StoresFor {
+    let (store, data_dir) = (store.clone(), layout.data_dir.clone());
+    let cost = wired.limits.cost().clone();
+    Arc::new(move |tokens| {
+        let reads = Arc::new(AppRead::app(tokens));
+        live_stores(&store, data_dir.clone(), cost.clone(), reads)
+    })
+}
+
 fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn Proposer> {
     let app_ids = app_ids(store, layout);
     Arc::new(BotProposer::new(
@@ -566,22 +650,9 @@ pub fn wire(
     let proposer = bot_proposer(&store, wired, layout);
     let ops = ops.with_group(DeliveryPropose::new(delivery.clone(), proposer.clone()));
     let ops = ops.with_group(DeliveryQuarantine::new(delivery, proposer));
-    let stores = Arc::new(
-        crate::delivery_facts::LiveStores::new(
-            layout.data_dir.clone(),
-            app_reads(&store, wired, layout),
-            Arc::new(
-                notchling_engine::machines::release_download::CurlDownloads::new(Arc::new(
-                    ProcessRunner,
-                )),
-            ),
-            Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
-        )
-        .with_spend(Arc::new(crate::delivery_budget_spend::BotSpend::live(
-            store.clone(),
-            wired.limits.cost().clone(),
-        ))),
-    );
+    let reads = app_reads(&store, wired, layout);
+    let cost = wired.limits.cost().clone();
+    let stores = live_stores(&store, layout.data_dir.clone(), cost, reads);
     let host = Arc::new(
         crate::delivery_host::ConfiguredHost::new(
             gh.clone(),
@@ -693,7 +764,8 @@ pub fn wire(
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
+    let claude = crate::delegate_claude_seat::call_of(wired.limits.clone());
+    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref(), claude);
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
     verify_heads.bind(verifier.clone(), Arc::new(PosterForge::new(&poster)));
     let review_leaks = broker.clone();
@@ -705,6 +777,7 @@ pub fn wire(
         bots.dispatcher().bind_verifier(&verifier);
         bots.add_sweep(merge_cards.clone());
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
+        bots.add_sweep(shadow_sweep(&store, wired, layout, train.clone()));
         bots.add_sweep(crate::bots_review::poll::ReviewPoll::new(
             store.clone(),
             bots.dispatcher(),

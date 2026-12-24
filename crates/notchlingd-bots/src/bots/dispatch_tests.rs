@@ -846,3 +846,6 @@ mod bind;
 
 #[path = "dispatch_sweep_tests.rs"]
 mod sweep;
+
+#[path = "dispatch_job_tests.rs"]
+mod job;

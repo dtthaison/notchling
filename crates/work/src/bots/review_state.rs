@@ -1,5 +1,6 @@
 use rusqlite::{params, OptionalExtension};
 
+use super::review::Verdict;
 use super::store::{BotStore, StoreError};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +32,7 @@ pub struct ReviewRow {
     pub low: u32,
     pub too_large: bool,
     pub created_ms: i64,
+    pub model: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +71,7 @@ fn review_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewRow> {
         low: r.get(10)?,
         too_large: r.get(11)?,
         created_ms: r.get(12)?,
+        model: r.get(13)?,
     })
 }
 
@@ -228,8 +231,8 @@ impl BotStore {
         let added = db.execute(
             "INSERT OR IGNORE INTO bot_reviews
                  (project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
-                  too_large, created_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                  too_large, created_ms, model)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 r.project,
                 r.repo,
@@ -243,7 +246,8 @@ impl BotStore {
                 r.medium,
                 r.low,
                 r.too_large,
-                r.created_ms
+                r.created_ms,
+                r.model
             ],
         )?;
         Ok(added > 0)
@@ -266,8 +270,8 @@ impl BotStore {
         let added = db.execute(
             "INSERT OR IGNORE INTO bot_reviews
                  (project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
-                  too_large, created_ms, digested_ms)
-             VALUES (?1, '', 0, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10, ?10)",
+                  too_large, created_ms, digested_ms, model)
+             VALUES (?1, '', 0, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10, ?10, ?11)",
             params![
                 r.project,
                 r.head_sha,
@@ -278,7 +282,8 @@ impl BotStore {
                 r.high,
                 r.medium,
                 r.low,
-                r.created_ms
+                r.created_ms,
+                r.model
             ],
         )?;
         Ok(added > 0)
@@ -288,7 +293,7 @@ impl BotStore {
         let db = self.lock();
         let mut query = db.prepare(
             "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
-                    too_large, created_ms
+                    too_large, created_ms, model
              FROM bot_reviews WHERE project = ?1 AND digested_ms IS NULL ORDER BY n",
         )?;
         let rows = query.query_map(params![project], review_of)?;
@@ -299,7 +304,7 @@ impl BotStore {
         let db = self.lock();
         let mut query = db.prepare(
             "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
-                    too_large, created_ms
+                    too_large, created_ms, model
              FROM bot_reviews
              WHERE project = ?1 AND pull > 0 AND n IN (
                  SELECT MAX(n) FROM bot_reviews WHERE project = ?1 AND pull > 0
@@ -308,6 +313,28 @@ impl BotStore {
         )?;
         let rows = query.query_map(params![project, limit], review_of)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn review_of_head(
+        &self,
+        repo: &str,
+        pull: u64,
+        head_sha: &str,
+    ) -> Result<Option<ReviewRow>, StoreError> {
+        let db = self.lock();
+        Ok(db
+            .query_row(
+                "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium,
+                        low, too_large, created_ms, model
+                 FROM bot_reviews
+                 WHERE lower(repo) = lower(?1) AND pull = ?2 AND head_sha = ?3
+                 ORDER BY too_large, (verdict = ?4 AND total = 0),
+                          (trim(coalesce(model, '')) = ''), created_ms DESC, project
+                 LIMIT 1",
+                params![repo, pull as i64, head_sha, Verdict::Merge.as_str()],
+                review_of,
+            )
+            .optional()?)
     }
 
     pub fn review_at(
@@ -321,7 +348,7 @@ impl BotStore {
         Ok(db
             .query_row(
                 "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium,
-                        low, too_large, created_ms
+                        low, too_large, created_ms, model
                  FROM bot_reviews
                  WHERE project = ?1 AND repo = ?2 AND pull = ?3 AND head_sha = ?4",
                 params![project, repo, pull as i64, head_sha],

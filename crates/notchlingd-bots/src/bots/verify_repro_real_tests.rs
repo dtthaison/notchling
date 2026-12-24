@@ -344,23 +344,7 @@ fn writer_has_no_write_or_shell_capability() {
 }
 
 #[test]
-fn the_writer_falls_back_only_to_other_antigravity_models() {
-    let pick = |tool: &str, model: &str| (tool.to_string(), model.to_string(), "high".to_string());
-    let code = [
-        pick("codex", "gpt"),
-        pick("agy", "gemini-flash"),
-        pick("claude", "opus"),
-    ];
-    let review = [pick("agy", "gemini-flash"), pick("agy", "claude-in-agy")];
-    assert_eq!(
-        writer_picks(&code, &review),
-        vec![pick("agy", "gemini-flash"), pick("agy", "claude-in-agy")]
-    );
-    assert!(writer_picks(&[pick("codex", "gpt")], &[pick("claude", "opus")]).is_empty());
-}
-
-#[test]
-fn the_writer_runs_with_tools_off_and_no_network_and_no_shell_tool_accepts_that() {
+fn the_writer_runs_with_tools_off_and_no_network_and_codex_refuses_that() {
     let root = tempfile::tempdir().unwrap();
     let folders = Folders {
         home: root.path().join("home"),
@@ -376,33 +360,31 @@ fn the_writer_runs_with_tools_off_and_no_network_and_no_shell_tool_accepts_that(
     let deps = writer_deps(real::deps(&folders, Arc::new(AtomicBool::new(false))));
     assert!(deps.tools_off);
     assert!(!deps.network);
-    for tool in ["codex", "claude"] {
-        let mut out = Vec::new();
-        let mut err = Vec::new();
-        let ctx = Context {
-            cwd: root.path(),
-            home: Some(&folders.home),
-            depth: None,
-            record: None,
-        };
-        let prompt = root.path().join("prompt.txt");
-        std::fs::write(&prompt, "x").unwrap();
-        let args = writer_args(
-            &(tool.to_string(), "m".to_string(), String::new()),
-            root.path(),
-            &prompt,
-            Duration::from_secs(5),
-        );
-        let code = command::run(&args, &ctx, deps.clone(), &mut out, &mut err);
-        assert_ne!(code, 0, "{tool}");
-        assert!(
-            String::from_utf8_lossy(&out).contains("shell")
-                || String::from_utf8_lossy(&err).contains("shell"),
-            "{tool}: {}{}",
-            String::from_utf8_lossy(&out),
-            String::from_utf8_lossy(&err)
-        );
-    }
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let ctx = Context {
+        cwd: root.path(),
+        home: Some(&folders.home),
+        depth: None,
+        record: None,
+    };
+    let prompt = root.path().join("prompt.txt");
+    std::fs::write(&prompt, "x").unwrap();
+    let args = writer_args(
+        &("codex".to_string(), "m".to_string(), String::new()),
+        root.path(),
+        &prompt,
+        Duration::from_secs(5),
+    );
+    let code = command::run(&args, &ctx, deps.clone(), &mut out, &mut err);
+    assert_ne!(code, 0);
+    assert!(
+        String::from_utf8_lossy(&out).contains("shell")
+            || String::from_utf8_lossy(&err).contains("shell"),
+        "{}{}",
+        String::from_utf8_lossy(&out),
+        String::from_utf8_lossy(&err)
+    );
 }
 
 #[test]
@@ -418,13 +400,6 @@ fn scratch_is_private_and_per_invocation() {
             one.path().metadata().unwrap().permissions().mode() & 0o777,
             0o700
         );
-    }
-}
-
-#[test]
-fn no_delegate_tool_enforces_tools_off_today() {
-    for tool in [crate::bots_review_real::TOOL, "codex", "claude"] {
-        assert!(!enforces_tools_off(tool), "{tool}");
     }
 }
 

@@ -88,7 +88,7 @@ pub struct Train {
     #[cfg(test)]
     sourced: std::sync::atomic::AtomicBool,
     busy: Mutex<BTreeSet<String>>,
-    shadowed: Mutex<BTreeMap<String, u64>>,
+    shadowed: Mutex<BTreeMap<String, shadow_sweep::LastPass>>,
     notices: OnceLock<Arc<dyn Notices>>,
     record_told: std::sync::atomic::AtomicBool,
     upgrades: OnceLock<std::sync::Weak<crate::checks_ops::ChecksOps>>,
@@ -173,6 +173,22 @@ impl Train {
             upgrades: OnceLock::new(),
             stores: OnceLock::new(),
         })
+    }
+
+    pub fn keep_shadow_pass(&self, project: &str, pass: shadow_sweep::LastPass) {
+        lock(&self.shadowed).insert(shadow::key(project), pass);
+    }
+
+    pub fn shadow_pass_of(
+        &self,
+        project: Option<&str>,
+    ) -> Option<(String, shadow_sweep::LastPass)> {
+        let wanted = project.map(shadow::key);
+        lock(&self.shadowed)
+            .iter()
+            .filter(|(held, _)| wanted.as_ref().is_none_or(|w| w == *held))
+            .max_by_key(|(_, pass)| pass.at)
+            .map(|(held, pass)| (held.clone(), pass.clone()))
     }
 
     pub fn link_upgrades(&self, checks: &Arc<crate::checks_ops::ChecksOps>) {
@@ -266,7 +282,7 @@ impl Train {
         let report = shadow::report(&self.data_dir, Some(project), self.now())?;
         let missing = shadow::merge_missing(
             self.gate_pinned(project),
-            report.compared,
+            report.compared_at(self.level_run_at(project)),
             &self.sources_of(project),
         );
         #[cfg(test)]
@@ -294,6 +310,17 @@ impl Train {
         let _ = self.stores.set(stores);
     }
 
+    pub fn level_run_at(&self, project: &str) -> autonomy::Level {
+        let Some(config) = Repo::parse(project)
+            .ok()
+            .and_then(|repo| self.config(&repo).ok())
+        else {
+            return autonomy::Level::Ask;
+        };
+        let local = autonomy::local_level(&self.data_dir, project).unwrap_or_default();
+        autonomy::from_phase(config.phase).min(local)
+    }
+
     fn sources_of(&self, project: &str) -> Sources {
         let Ok(repo) = Repo::parse(project) else {
             return Sources::default();
@@ -302,18 +329,11 @@ impl Train {
             return Sources::default();
         };
         let rules = Rules::from_text(text.as_deref());
-        let stores = self.stores.get();
-        let verified = match (stores, self.host.ready(&repo, &config)) {
-            (Some(stores), Ok(pulls)) => {
-                !pulls.is_empty()
-                    && pulls
-                        .iter()
-                        .all(|pull| stores.issues_verified(&repo, pull.number, &config))
-            }
-            _ => false,
-        };
-        let beta = stores.is_some_and(|s| crate::delivery_facts::beta_first(s.as_ref(), &config));
-        sources::sources_of(&config, &rules, verified, beta)
+        let verified = self
+            .stores
+            .get()
+            .is_some_and(|stores| stores.verifier_ready(&repo));
+        sources::sources_of(&config, &rules, verified)
     }
 
     #[cfg(test)]
@@ -337,15 +357,16 @@ impl Train {
         } else {
             self.unpin_gate(&project);
         }
+        let local = autonomy::local_level(&self.data_dir, &project).unwrap_or_default();
+        let run_at = autonomy::from_phase(config.phase).min(local);
         let compared = shadow::report(&self.data_dir, Some(&project), self.now())
-            .map(|report| report.compared)
+            .map(|report| report.compared_at(run_at))
             .unwrap_or(false);
         let conditions = Conditions {
             gate_pinned: self.gate_pinned(&project),
             merge_switch_on: self.merge_switch(&project).is_on(),
             shadow_compared: compared,
         };
-        let local = autonomy::local_level(&self.data_dir, &project).unwrap_or_default();
         let stored = autonomy::repo_level(config.phase, &conditions);
         Policy {
             level: autonomy::effective(Some(stored), local),
@@ -488,13 +509,9 @@ impl Train {
                 report.notes.push(WAITS_FOR_MAIN.to_string());
             }
             self.revert_late(repo, &state.phase, &observed);
-            if let Observation::Ready { main, pulls, .. } = &observed {
+            if let Observation::Ready { pulls, .. } = &observed {
                 let seen: Vec<(u64, u64)> = pulls.iter().map(|p| (p.number, p.ready_at)).collect();
                 let _ = history::note_ready(&self.data_dir, &project, &seen);
-                let _ = match &pass {
-                    Some(pass) => self.shadow_with(repo, main, &pass.others(pulls)),
-                    None => self.shadow_with(repo, main, pulls),
-                };
             }
             let landing = match (&state.phase, &observed) {
                 (Phase::Landing(landing), Observation::Landed) => Some((
@@ -822,8 +839,8 @@ mod revert_runner;
 mod revert_watch;
 #[path = "shadow_ops.rs"]
 pub mod shadow_ops;
-#[path = "train_shadow.rs"]
-pub mod shadow_pass;
+#[path = "shadow_sweep.rs"]
+pub mod shadow_sweep;
 
 #[cfg(test)]
 #[path = "merge_ops_tests.rs"]
@@ -834,9 +851,6 @@ mod permission_ops_tests;
 #[cfg(test)]
 #[path = "shadow_ops_tests.rs"]
 mod shadow_ops_tests;
-#[cfg(test)]
-#[path = "train_shadow_tests.rs"]
-mod shadow_tests;
 
 #[cfg(test)]
 #[path = "train_asks_tests.rs"]

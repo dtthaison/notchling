@@ -244,7 +244,12 @@ impl Poster {
     fn planned(&self, target: &Target, before: Option<&VerdictRow>, row: &VerdictRow) -> Posting {
         let now = self.now();
         if let Some(old) = before.filter(|b| {
-            b.outcome == row.outcome && matches!(b.posting.state.as_str(), POSTED | CARD | SKIPPED)
+            let new_text = b.issue_hash != row.issue_hash;
+            let asked_again = b.posting.state == CARD
+                || (b.posting.allowed && row.outcome == Outcome::Fits.as_str());
+            b.outcome == row.outcome
+                && matches!(b.posting.state.as_str(), POSTED | CARD | SKIPPED)
+                && !(new_text && asked_again)
         }) {
             return old.posting.clone();
         }
@@ -294,7 +299,7 @@ impl Poster {
             state: CARD.into(),
             card: Some(Card {
                 id: before
-                    .filter(|b| b.posting.state == CARD)
+                    .filter(|b| b.posting.state == CARD && b.issue_hash == row.issue_hash)
                     .and_then(|b| b.posting.card.as_ref())
                     .filter(|c| c.expires_ms > now)
                     .map_or_else(|| card_id(&row.repo, row.number, now), |c| c.id.clone()),
@@ -520,8 +525,11 @@ impl Poster {
     fn card_item(&self, row: &VerdictRow, card: &Card) -> Item {
         let number = row.number.to_string();
         let close = row.outcome == Outcome::NoFit.as_str();
+        let fits = row.outcome == Outcome::Fits.as_str();
         let title = if close {
             t::bots::verify_close_title(&row.repo, &number)
+        } else if fits {
+            t::bots::verify_fits_title(&row.repo, &number)
         } else {
             t::bots::verify_post_title(&row.repo, &number)
         };
@@ -535,11 +543,15 @@ impl Poster {
             t::bots::verify_send()
         };
         let url = format!("https://github.com/{}/issues/{}", row.repo, row.number);
+        let mut detail = format!("{}\n\n{status}", card.draft.body);
+        if fits {
+            detail = format!("{}\n\n{detail}", t::bots::verify_fits_counts());
+        }
         Item {
             id: card.id.clone(),
             kind: Kind::Consent,
             title,
-            detail: format!("{}\n\n{status}", card.draft.body),
+            detail,
             created_ms: row.posting.changed_ms,
             expires_ms: Some(card.expires_ms),
             actions: vec![
@@ -668,6 +680,7 @@ impl Poster {
             }
         };
         after.base = row.posting.base.clone();
+        after.allowed = send;
         let changed = self.store.change_post(&row, &after).ok()?;
         self.digest(&row.project, &row.repo);
         changed.then_some(after)

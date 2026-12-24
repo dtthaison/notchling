@@ -23,6 +23,13 @@ struct Branch {
     sha: String,
     #[serde(rename = "ref")]
     name: String,
+    #[serde(default)]
+    repo: Option<HeadRepo>,
+}
+
+#[derive(Deserialize)]
+struct HeadRepo {
+    full_name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +128,11 @@ fn pull(raw: RawPull) -> Result<Pull, Error> {
         number: raw.number,
         head_sha: raw.head.sha,
         head_ref: cut(&raw.head.name, REF_MAX),
+        head_repo: raw
+            .head
+            .repo
+            .and_then(|repo| repo.full_name)
+            .map(|name| cut(&name, REF_MAX)),
         base_ref: cut(&raw.base.name, REF_MAX),
         author: author(raw.user),
         association: cut(raw.author_association.as_deref().unwrap_or_default(), 30),

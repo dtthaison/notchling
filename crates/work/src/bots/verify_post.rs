@@ -66,6 +66,8 @@ pub struct Posting {
     pub label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label_by: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub allowed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
