@@ -6,7 +6,7 @@ Claude Code loads this file in every session through `CLAUDE.md`, which holds on
 
 ## Agents first
 
-Every feature works for an agent too: a `notchling` command and an agent-tier op with `--json`. Where the user must agree, the agent asks on an Inbox or Ask card. A feature without its agent path isn't done (docs/goals.md, goal 6).
+Every feature works for an agent too: a `notchling` command and an agent-tier op with `--json`. Where the user must agree, the agent asks on an Inbox or Ask card. Without it a feature isn't done (docs/goals.md, goal 6).
 
 ## Build and test
 
@@ -23,8 +23,8 @@ Run the tests after a change to logic, and add a test with any new pure logic or
 
 - Tests never touch Keychain, real logins, ssh, `gh` or the real `~/.claude`, `~/.codex`, `~/.gemini`: roots are parameters; use fixtures, recordings and fakes. Test account and limit switching through a harness, never by switching.
 - Never refresh the active account's token, or any token in use: refresh tokens rotate, and the session holding the old one is signed out.
-- In the `Claude Code-credentials` item replace only `claudeAiOauth` (it also holds MCP logins); in `~/.claude.json` only `oauthAccount`. Logins go through `/usr/bin/security`, never the Security framework (ad hoc rebuilds lose access). Only Notchling's own items use the framework: the vault's, the Audit's two and `Notchling Switch Choices`.
-- `~/.claude/settings.json` is the user's real config. Change only Notchling's own hook entries (matched on the `--hook` command), keep a backup and keep their other hooks.
+- In the `Claude Code-credentials` item replace only `claudeAiOauth` (it also holds MCP logins); in `~/.claude.json` only `oauthAccount`. Logins go through `/usr/bin/security`, never the Security framework (ad hoc rebuilds lose access) except for Notchling's own items: the vault's, the Audit's two, `Notchling Switch Choices`.
+- `~/.claude/settings.json` is the user's real config. Change only Notchling's own hook entries (matched on the `--hook` command), keep a backup and their other hooks.
 - The hook must never hang Claude Code: on any error, no daemon or its deadline, `notchling hook` prints nothing and exits 0.
 - `agentconsole.v1` is shared with phones and older Macs: add optional fields and ops, never rename or remove one. Change `protocol/` first; never edit the generated types by hand (`GUARD-PROTOCOL-GEN`).
 - No `osascript` or AppleScript (`LINT-NO-APPLESCRIPT`): its notifications show Script Editor's name.
@@ -35,7 +35,7 @@ Run the tests after a change to logic, and add a test with any new pure logic or
 
 - User-facing text is short and plain. Menu titles use Title Case. Words and translator notes go in `.ftl` files under `locales/`, never in code.
 - No comments in code, doc comments included: why code is the way it is goes in the notes below. `python3 tools/strip_comments.py --check` lists any that slipped in. Match the surrounding code: `guard` early, no force-unwraps outside probes.
-- Replies are short; build rather than ask. Ask only when a decision is genuinely the user's: accounts, tokens, anything outward-facing.
+- Replies are short; build. Ask only when a decision is genuinely the user's: accounts, tokens, anything outward-facing.
 
 ## Work
 
