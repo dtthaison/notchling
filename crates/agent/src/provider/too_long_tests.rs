@@ -84,6 +84,14 @@ fn another_refusal_is_not_about_the_length() {
             422,
             r#"{"error":"Input validation error: `max_new_tokens` must be <= 512. Given: 1024"}"#,
         ),
+        (
+            400,
+            r#"{"message":"[{'type': 'string_type', 'loc': ('body', 'messages'), 'input': 'the maximum context length is 8192 tokens'}]","code":400}"#,
+        ),
+        (
+            400,
+            r#"[{"type":"string_type","input":"the maximum context length is 8192 tokens"#,
+        ),
         (400, ""),
     ] {
         assert_eq!(too_long(code, body), None, "{body}");

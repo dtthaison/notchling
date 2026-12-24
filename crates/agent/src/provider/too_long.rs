@@ -33,7 +33,13 @@ const LIMITS: &[&str] = &[
     r"`max_new_tokens` must be <= (\d[\d,]*)",
 ];
 const SENT_BACK: &[&str] = &["input", "inputs", "prompt", "messages", "request", "body"];
+const REPEATS: &[&str] = &["'input':", "\"input\":"];
 const WORDS_MAX: usize = 4000;
+
+fn before_a_repeat(text: &str) -> &str {
+    let from = REPEATS.iter().filter_map(|mark| text.find(mark)).min();
+    &text[..from.unwrap_or(text.len())]
+}
 
 fn gather(value: &Value, name: &str, out: &mut String) {
     match value {
@@ -42,7 +48,7 @@ fn gather(value: &Value, name: &str, out: &mut String) {
             .filter(|(name, _)| !SENT_BACK.contains(&name.as_str()))
             .for_each(|(name, field)| gather(field, name, out)),
         Value::Array(items) => items.iter().for_each(|item| gather(item, name, out)),
-        Value::String(text) => out.push_str(&format!("{name}: {text}\n")),
+        Value::String(text) => out.push_str(&format!("{name}: {}\n", before_a_repeat(text))),
         Value::Number(number) => out.push_str(&format!("{name}: {number}\n")),
         _ => {}
     }
@@ -51,9 +57,9 @@ fn gather(value: &Value, name: &str, out: &mut String) {
 fn own_words(body: &str) -> String {
     let mut out = String::new();
     match serde_json::from_str::<Value>(body) {
-        Ok(Value::String(text)) => out = text,
+        Ok(Value::String(text)) => out = before_a_repeat(&text).to_string(),
         Ok(value) => gather(&value, "", &mut out),
-        Err(_) => out = body.to_string(),
+        Err(_) => out = before_a_repeat(body).to_string(),
     }
     out.truncate(out.floor_char_boundary(WORDS_MAX));
     out.to_lowercase()
