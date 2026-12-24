@@ -12,6 +12,7 @@ use crate::run::{now_ms, Config};
 use crate::sandbox::{self, FULL_REQUIRES_SANDBOX};
 use crate::sandbox_paths::{Sandbox, Settings};
 use crate::secrets::Masker;
+use crate::session_facts::{self, Facts};
 use crate::skills;
 use crate::store;
 use crate::tool_profile::ToolProfile;
@@ -280,11 +281,17 @@ pub(super) fn prepare(
     let mut registry = Registry::standard_with(skill_set.active.clone());
     let mut host = None;
     let mut notes = Vec::new();
+    let mut facts = Facts {
+        sandbox: tools != ToolsMode::Off && sandbox.profile.is_some(),
+        network: !sandbox.offline(),
+        small: profile == ToolProfile::Small,
+        ..Facts::default()
+    };
     if tools != ToolsMode::Off
         && a.mcp != Some(false)
         && (profile == ToolProfile::Full || a.mcp == Some(true))
     {
-        let (opened, opened_notes) = mcp::setup::open(mcp::setup::Setup {
+        let opened = mcp::setup::open(mcp::setup::Setup {
             home,
             cwd: &cwd,
             add_dirs: &a.add_dirs,
@@ -298,8 +305,10 @@ pub(super) fn prepare(
             vault: crate::mcp::vault::for_mcp(&deps.vault),
             trusted,
         });
-        notes.extend(opened_notes.iter().map(|n| masker.mask(n)));
-        if let Some(opened) = opened {
+        notes.extend(opened.notes.iter().map(|n| masker.mask(n)));
+        facts.mcp = true;
+        facts.servers = opened.servers;
+        if let Some(opened) = opened.host {
             registry = registry.with_source(opened.clone(), a.mcp == Some(true));
             host = Some(opened);
         }
@@ -319,7 +328,7 @@ pub(super) fn prepare(
         tools,
         window,
         source: "acp".into(),
-        context: format!("Folder: {}\nDate: {}", cwd.display(), date_of(started)),
+        context: session_facts::context(&cwd, &date_of(started), &facts),
     };
     let review_log = deps.vault.as_ref().and_then(|v| v.review_log(&id));
     Ok(Prepared {

@@ -162,3 +162,79 @@ fn macos_bash_enforces_seatbelt() {
     assert!(blocked.content.contains("Leave Plan mode"));
     assert_eq!(std::fs::read_to_string(repo.join("inside")).unwrap(), "yes");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_bash_says_why_a_command_was_refused_or_hung() {
+    use crate::tools::{bash::Bash, Tool, ToolContext};
+    use serde_json::{json, Value};
+    use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
+
+    const REFUSED: &str = "[Sandbox denied this command.";
+    const NO_NETWORK: &str = "[Commands here have no network. If this one needs it, set unsandboxed: true to ask the user.]";
+    const NO_NETWORK_PLAN: &str =
+        "[Commands here have no network. Leave Plan mode before asking to run unsandboxed.]";
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let repo = root.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let policy = Policy {
+        cwd: repo.clone(),
+        writable: Vec::new(),
+        protected: Vec::new(),
+        denied: Vec::new(),
+        socket: None,
+        network: false,
+        read_only: false,
+    };
+    let mut ctx = ToolContext::new(repo, Arc::new(AtomicBool::new(false)));
+    ctx.shell_profile = Some(Arc::from(profile(&policy).unwrap()));
+    ctx.offline = true;
+    let bash = Bash::with_env(Vec::new());
+    let run = |input: Value, ctx: &ToolContext| bash.run(&input, ctx).content;
+    let probe = bash.run(&json!({"command": "exit 0"}), &ctx);
+    if probe.is_error {
+        assert!(std::env::var_os("CI").is_none(), "{}", probe.content);
+        return;
+    }
+
+    for command in [
+        "/usr/bin/touch ../outside 2>&1",
+        "/usr/bin/touch ../outside 2>&1; /usr/bin/touch ../outside",
+    ] {
+        let text = run(json!({ "command": command }), &ctx);
+        assert_eq!(text.matches(REFUSED).count(), 1, "{command}: {text}");
+    }
+    for input in [
+        json!({"command": "echo 'Operation not permitted'; exit 1", "unsandboxed": true}),
+        json!({"command": "echo 'Operation not permitted'; printf '%5000s' x; exit 1"}),
+        json!({"command": "echo 'Operation not permitted'"}),
+    ] {
+        let text = run(input.clone(), &ctx);
+        assert!(!text.contains(REFUSED), "{input}: {text}");
+    }
+
+    let hung = json!({"command": "sleep 5", "timeout": 200});
+    let text = run(hung.clone(), &ctx);
+    assert!(
+        text.contains("[timed out after") && text.ends_with(NO_NETWORK),
+        "{text}"
+    );
+    let outside = json!({"command": "sleep 5", "timeout": 200, "unsandboxed": true});
+    let text = run(outside, &ctx);
+    assert!(!text.contains("no network"), "{text}");
+    ctx.mode = Mode::Plan;
+    let text = run(hung.clone(), &ctx);
+    assert!(text.ends_with(NO_NETWORK_PLAN), "{text}");
+    ctx.offline = false;
+    let text = run(hung.clone(), &ctx);
+    assert!(!text.contains("no network"), "{text}");
+    ctx.offline = true;
+    ctx.cancel.store(true, Ordering::SeqCst);
+    let text = run(hung, &ctx);
+    assert!(
+        text.contains("[interrupted after") && !text.contains("no network"),
+        "{text}"
+    );
+}

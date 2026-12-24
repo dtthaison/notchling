@@ -120,6 +120,125 @@ fn automatic_compaction_keeps_the_tail_and_records_its_boundary() {
     ));
 }
 
+fn told(context: &str) -> Config {
+    Config {
+        context: context.into(),
+        ..config(4096)
+    }
+}
+
+fn user_texts(body: &Value) -> Vec<String> {
+    let messages = body["messages"].as_array().unwrap().iter();
+    messages
+        .filter(|m| m["role"] == "user")
+        .map(|m| m["content"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_compacted_session_still_knows_where_it_runs() {
+    let f = fake();
+    f.push(Ok(answer(&[
+        text_chunk("Old answer."),
+        finish_chunk("stop"),
+        usage_chunk(2000, 3),
+    ])));
+    f.push(Ok(text_answer("Summary from the model.")));
+    f.push(Ok(text_answer("Next answer.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let writer = writer(dir.path());
+    let path = writer.path().to_path_buf();
+    let registry = Registry::new().with(Box::new(Echo));
+    let mut session = Session::new(
+        &p,
+        &registry,
+        told("Folder: /x\nMCP servers: a."),
+        dir.path().into(),
+        Some(writer),
+        Masker::none(),
+    );
+    session.run(&"history ".repeat(750), &cancel(), &mut |_| {});
+    let recent = "recent ".repeat(120);
+    session.run(&recent, &cancel(), &mut |_| {});
+    let next = user_texts(&body(&f, 2));
+    assert_eq!(
+        next[0],
+        "Summary of the earlier conversation:\nSummary from the model.\n\nFolder: /x\nMCP servers: a."
+    );
+    assert_eq!(next[1..], [recent]);
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        !kept.contains("MCP servers: a."),
+        "only the model reads them"
+    );
+}
+
+#[test]
+fn a_reopened_session_that_compacts_at_once_is_told_once() {
+    let lines: String = [
+        json!({"v": 1, "t": "user", "ts": 1, "id": "u1", "text": "history ".repeat(750), "source": "terminal"}),
+        json!({"v": 1, "t": "assistant", "ts": 2, "id": "a1-1", "turn": 1, "blocks": [{"type": "text", "text": "Okay"}]}),
+        json!({"v": 1, "t": "usage", "ts": 3, "turn": 1, "model": "q", "input": 2000, "cached": 0, "output": 3, "reasoning": 0, "window": 4096}),
+    ]
+    .iter()
+    .map(|line| format!("{line}\n"))
+    .collect();
+    let f = fake();
+    f.push(Ok(text_answer("Summary from the model.")));
+    f.push(Ok(text_answer("Next answer.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let mut session = Session::new(
+        &p,
+        &registry,
+        told("Folder: /x\nMCP servers: a."),
+        dir.path().into(),
+        None,
+        Masker::none(),
+    );
+    session.resume(&transcript::parse_lines(&lines));
+    let recent = "recent ".repeat(120);
+    session.run(&recent, &cancel(), &mut |_| {});
+    assert_eq!(
+        user_texts(&body(&f, 1)),
+        [
+            "Summary of the earlier conversation:\nSummary from the model.".to_string(),
+            format!("Folder: /x\nMCP servers: a.\n\n{recent}"),
+        ]
+    );
+}
+
+#[test]
+fn a_reopened_session_is_told_once_where_it_runs_now() {
+    let lines = transcript::parse_lines(concat!(
+        "{\"v\":1,\"t\":\"user\",\"ts\":1,\"id\":\"u1\",\"text\":\"First\",\"source\":\"terminal\"}\n",
+        "{\"v\":1,\"t\":\"assistant\",\"ts\":2,\"id\":\"a1-1\",\"turn\":1,\"blocks\":[{\"type\":\"text\",\"text\":\"Okay\"}]}\n",
+    ));
+    let f = fake();
+    f.push(Ok(text_answer("Second answer.")));
+    f.push(Ok(text_answer("Third answer.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let mut session = Session::new(
+        &p,
+        &registry,
+        told("Folder: /x\nMCP servers: a."),
+        dir.path().into(),
+        None,
+        Masker::none(),
+    );
+    session.resume(&lines);
+    session.run("Second", &cancel(), &mut |_| {});
+    session.run("Third", &cancel(), &mut |_| {});
+    assert_eq!(
+        user_texts(&body(&f, 1)),
+        ["First", "Folder: /x\nMCP servers: a.\n\nSecond", "Third"]
+    );
+}
+
 #[test]
 fn resumes_the_golden_from_the_last_summary_and_closes_pending_calls() {
     let f = fake();
@@ -369,9 +488,10 @@ fn repl_compact_sends_the_focus_and_uses_the_summary_in_the_next_turn() {
         .unwrap()
         .ends_with("User's focus: keep the parser details"));
     let next = body(&f, 3);
-    assert_eq!(
-        next["messages"][1]["content"],
-        "Summary of the earlier conversation:\nShort summary."
+    let told = next["messages"][1]["content"].as_str().unwrap();
+    assert!(
+        told.starts_with("Summary of the earlier conversation:\nShort summary.\n\nFolder: "),
+        "{told}"
     );
     assert_eq!(next["messages"][2]["content"], "First answer.");
 }

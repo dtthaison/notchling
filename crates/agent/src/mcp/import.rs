@@ -43,6 +43,7 @@ pub struct Found {
     pub server: Server,
     pub from: String,
     pub needs: Vec<Need>,
+    pub unused: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -132,23 +133,86 @@ fn placeholders(server: &mut Server) -> Vec<Need> {
     needs
 }
 
-fn finish(mut server: Server, from: &str) -> Found {
+const JSON_NAMES: [&str; 10] = [
+    "type",
+    "command",
+    "args",
+    "env",
+    "url",
+    "serverUrl",
+    "httpUrl",
+    "startTimeoutSecs",
+    "callTimeoutSecs",
+    "allowHttp",
+];
+const WEB_NAMES: [&str; 2] = ["headers", "headersHelper"];
+const CODEX_NAMES: [&str; 6] = [
+    "command",
+    "url",
+    "args",
+    "env",
+    "http_headers",
+    "bearer_token_env_var",
+];
+
+fn unused<'a>(keys: impl Iterator<Item = &'a String>, known: &[&str]) -> Vec<String> {
+    let mut names: Vec<String> = keys
+        .filter(|key| !known.contains(&key.as_str()))
+        .map(|key| mask::text(key))
+        .collect();
+    names.sort();
+    names
+}
+
+fn finish(mut server: Server, from: &str, unused: Vec<String>) -> Found {
     let needs = placeholders(&mut server);
     Found {
         server,
         from: from.to_string(),
         needs,
+        unused,
     }
 }
 
-fn from_json(doc: &Value, label: &str, import: &mut Import) {
+fn anchored(command: &str, folder: &Path) -> Option<String> {
+    let first = command.split_whitespace().next()?;
+    let relative = first.contains('/') && !first.starts_with(['/', '~', '$', '"', '\'']);
+    relative.then(|| {
+        let folder = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+        format!("cd {} && {command}", quote(&folder.display().to_string()))
+    })
+}
+
+fn from_json(doc: &Value, label: &str, declared: Option<&Path>, import: &mut Import) {
     let loaded = config::parse_servers(doc, Origin::Home, label);
     import.warnings.extend(loaded.warnings);
     for server in loaded.servers {
         let mut server = server;
         server.allow_tools.clear();
         server.deny_tools.clear();
-        import.found.push(finish(server, label));
+        let mut known = JSON_NAMES.to_vec();
+        if matches!(server.wire, Wire::Http { .. }) {
+            known.extend(WEB_NAMES);
+        }
+        let ignored = doc
+            .get("mcpServers")
+            .and_then(|servers| servers.get(&server.name))
+            .and_then(Value::as_object)
+            .map(|entry| unused(entry.keys(), &known))
+            .unwrap_or_default();
+        if let (
+            Wire::Http {
+                helper: Some(command),
+                ..
+            },
+            Some(folder),
+        ) = (&mut server.wire, declared)
+        {
+            if let Some(rewritten) = anchored(command, folder) {
+                *command = rewritten;
+            }
+        }
+        import.found.push(finish(server, label, ignored));
     }
 }
 
@@ -213,7 +277,10 @@ fn from_codex(text: &str, label: &str, import: &mut Import) {
             object.insert("headers".into(), json!(headers));
         }
         match config::parse_server(name, &Value::Object(object), Origin::Home) {
-            Ok(server) => import.found.push(finish(server, label)),
+            Ok(server) => {
+                let ignored = unused(entry.keys(), &CODEX_NAMES);
+                import.found.push(finish(server, label, ignored));
+            }
             Err(message) => import.warnings.push(format!(
                 "{label}: MCP server {}: {message}.",
                 mask::text(name)
@@ -246,12 +313,12 @@ fn read_text(path: &Path, max: u64, import: &mut Import) -> Option<String> {
     }
 }
 
-fn json_file(path: &Path, label: &str, import: &mut Import) {
+fn json_file(path: &Path, label: &str, declared: Option<&Path>, import: &mut Import) {
     let Some(text) = read_text(path, SMALL, import) else {
         return;
     };
     match serde_json::from_str::<Value>(&text) {
-        Ok(doc) => from_json(&doc, label, import),
+        Ok(doc) => from_json(&doc, label, declared, import),
         Err(e) => import
             .warnings
             .push(format!("{} isn't valid JSON: {e}", path.display())),
@@ -306,7 +373,8 @@ pub fn read(source: Source, user_home: &Path, folder: Option<&Path>) -> Import {
                 match serde_json::from_str::<Value>(&text) {
                     Ok(doc) => {
                         if let Some(project) = folder.and_then(|f| project_servers(&doc, f)) {
-                            from_json(&json!({"mcpServers": project}), &label, &mut import);
+                            let doc = json!({"mcpServers": project});
+                            from_json(&doc, &label, folder, &mut import);
                         }
                         let only = json!({"mcpServers": doc.get("mcpServers").cloned()
                             .unwrap_or_else(|| json!({}))});
@@ -317,12 +385,16 @@ pub fn read(source: Source, user_home: &Path, folder: Option<&Path>) -> Import {
                         .push(format!("{} isn't valid JSON.", path.display())),
                 }
             }
-            _ => json_file(&path, &label, &mut import),
+            _ => {
+                let shared = path.file_name().is_some_and(|n| n == ".mcp.json");
+                json_file(&path, &label, folder.filter(|_| shared), &mut import)
+            }
         }
     }
     if let Some((doc, label)) = global {
         let mut later = Import::default();
-        from_json(&doc, &label, &mut later);
+        let own = user_home.join(".claude");
+        from_json(&doc, &label, Some(&own), &mut later);
         import.warnings.extend(later.warnings);
         for item in later.found {
             if !import
@@ -343,5 +415,12 @@ pub fn read(source: Source, user_home: &Path, folder: Option<&Path>) -> Import {
             true
         }
     });
+    for item in import.found.iter().filter(|item| !item.unused.is_empty()) {
+        import.warnings.push(format!(
+            "MCP server {}: Notchling Agent doesn't use these settings: {}.",
+            item.server.shown_name(),
+            item.unused.join(", ")
+        ));
+    }
     import
 }

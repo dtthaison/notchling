@@ -209,7 +209,10 @@ impl StdioWire {
     fn stopped(&mut self) -> McpError {
         std::thread::sleep(Duration::from_millis(30));
         self.report();
-        McpError::Closed(String::new())
+        match self.child.try_wait().ok().flatten().and_then(|s| s.code()) {
+            Some(code) => McpError::Exited(code),
+            None => McpError::Closed(String::new()),
+        }
     }
 
     pub fn stderr_tail(&self) -> String {
@@ -346,7 +349,7 @@ impl Drop for StdioWire {
 }
 
 #[cfg(unix)]
-fn kill_group(pid: u32) {
+pub(super) fn kill_group(pid: u32) {
     let _ = Command::new("/bin/kill")
         .arg("-KILL")
         .arg("--")

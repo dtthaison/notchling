@@ -289,3 +289,22 @@ fn a_canary_in_claude_code_never_reaches_the_daemon_or_the_import_words() {
     }
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn a_headers_command_after_an_address_is_the_helper_not_a_header() {
+    let args = parse_add(
+        "web https://example.com/mcp X-Team=one headersHelper=\"./token.sh a=b\" X-App=two",
+    )
+    .unwrap();
+    assert_eq!(args["server"]["headersHelper"], "./token.sh a=b");
+    assert_eq!(
+        args["server"]["headers"],
+        json!({"X-Team": "one", "X-App": "two"})
+    );
+    for text in [
+        "web https://example.com/mcp headersHelper=./token.sh docs",
+        "web https://example.com/mcp headersHelper=a headersHelper=b",
+    ] {
+        assert_eq!(parse_add(text).unwrap_err(), t::settings::mcp_bad_text());
+    }
+}

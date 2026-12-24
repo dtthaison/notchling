@@ -152,6 +152,7 @@ pub struct Session<'a> {
     reached: bool,
     marks_end: bool,
     told_no_end: bool,
+    told_context: bool,
 }
 
 #[derive(Default)]
@@ -246,6 +247,7 @@ impl<'a> Session<'a> {
             reached: false,
             marks_end: false,
             told_no_end: false,
+            told_context: false,
         }
     }
 
@@ -493,9 +495,10 @@ impl<'a> Session<'a> {
             turn,
             model: self.config.model.clone(),
         });
-        if turn == 1 && !self.config.context.is_empty() {
+        if !self.told_context && !self.config.context.is_empty() {
             message.content = format!("{}\n\n{}", self.config.context, message.content);
         }
+        self.told_context = true;
         self.history.push(message, Some(id), turn);
         let mut out = Outcome {
             stop: Stop::Done,
