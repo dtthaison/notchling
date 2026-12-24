@@ -59,8 +59,12 @@ fn review_of(input: &str) -> Review<'_> {
         input,
         goal: "Add the parser tests.",
         recent: "assistant: running the install",
+        reach: "in a sandbox",
         quoted: false,
         inline: false,
+        unread: false,
+        secret: None,
+        files: &[],
     }
 }
 

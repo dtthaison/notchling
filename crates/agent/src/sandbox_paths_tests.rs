@@ -315,6 +315,44 @@ fn read_opens_the_session_spill_under_a_denied_agent_home_but_nothing_else_there
 }
 
 #[test]
+fn a_search_in_the_session_spill_finds_its_text_and_says_when_it_cannot_look() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().canonicalize().unwrap();
+    let mut ctx = context(&repo, Mode::Ask);
+    let spill = repo.join(".agent/session/spill");
+    std::fs::create_dir_all(&spill).unwrap();
+    std::fs::write(spill.join("1-call.txt"), "DH-1;done\nDH-2;cancelled\n").unwrap();
+    std::fs::write(spill.join("2-call.txt"), "done\n".repeat(900_000)).unwrap();
+    std::fs::write(spill.join("3-call.txt"), b"done\0done").unwrap();
+    let huge = std::fs::File::create(spill.join("4-call.txt")).unwrap();
+    huge.set_len(65 * 1024 * 1024).unwrap();
+    ctx.spill_root = Some(spill.clone());
+    let mut search = |file: &str, mode: &str| {
+        let args = json!({"pattern": "cancelled|done$", "path": spill.join(file),
+            "glob": null, "output_mode": mode, "case_insensitive": null});
+        ctx.prepare(Class::Read, "Grep", &args).unwrap();
+        Grep.run(&args, &ctx)
+    };
+    assert_eq!(
+        search("1-call.txt", "content").content,
+        "1-call.txt:1:DH-1;done\n1-call.txt:2:DH-2;cancelled"
+    );
+    assert_eq!(search("1-call.txt", "count").content, "1-call.txt:2");
+    assert_eq!(search("2-call.txt", "count").content, "2-call.txt:900000");
+    for (file, why) in [
+        ("3-call.txt", "isn't text"),
+        ("4-call.txt", "larger than 64 MB"),
+    ] {
+        let found = search(file, "content");
+        assert!(
+            found.is_error && found.content.contains(why),
+            "{file}: {}",
+            found.content
+        );
+    }
+}
+
+#[test]
 fn plan_gets_the_read_only_shell_profile_and_other_modes_the_open_one() {
     let sandbox = Sandbox {
         profile: Some(Arc::from("open")),

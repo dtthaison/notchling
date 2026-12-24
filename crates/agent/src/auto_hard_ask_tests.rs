@@ -166,24 +166,20 @@ fn questions_are_the_users() {
 }
 
 #[test]
-fn reads_and_plain_fetches_have_no_hard_asks_but_unknown_mcp_tools_do() {
+fn reads_plain_fetches_and_mcp_tools_have_no_hard_asks() {
     for class in [Class::WebFetch, Class::Read] {
         assert_eq!(
             hard_ask(class, "X", &json!({"url": "https://x"}), false, None),
             None
         );
     }
-    assert_eq!(
-        hard_ask(
-            Class::Mcp,
-            "mcp__srv__get_page",
-            &json!({"url": "https://x"}),
-            false,
-            None
-        ),
-        None
-    );
-    assert!(hard_ask(Class::Mcp, "X", &json!({"url": "https://x"}), false, None).is_some());
+    for tool in ["mcp__srv__get_page", "mcp__srv__create_page", "X"] {
+        assert_eq!(
+            hard_ask(Class::Mcp, tool, &json!({"url": "https://x"}), false, None),
+            None,
+            "{tool}"
+        );
+    }
 }
 
 #[test]

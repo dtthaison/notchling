@@ -1,0 +1,267 @@
+use super::{Auto, QUOTES, RUNS_UNCOMMITTED, RUNS_WRITTEN};
+use crate::auto_hard_ask::{forms, hard_ask, raw_command_ask, starts_itself, user_decides};
+use crate::auto_hard_ask::{mcp_reads, mcp_writes, names_url, MCP_WRITES, RULE_ASKS};
+use crate::auto_shell::NOT_PLAIN;
+use crate::git_index::runs_unclean;
+use crate::inline_code::without_quiet_redirects;
+use crate::permission::Request;
+use crate::secrets::Masker;
+use crate::shell_confined::{self, Place, Run};
+use crate::shell_loose;
+use crate::shell_paths::system_program;
+use crate::shell_reads::only_looks;
+use crate::shell_split::split;
+use crate::shell_trees::Printed;
+use crate::tools::{text_of, Class};
+use serde_json::Value;
+use std::io::Read;
+use std::path::Path;
+
+pub(crate) const FILES_MAX: usize = 4;
+pub(crate) const FILES_TEXT_MAX: usize = 48_000;
+const PROGRAM_HEAD: usize = 8192;
+
+const MADE_HERE: &str = "not there yet: this command writes it before running it";
+const CHANGED_HERE: &str = "this command may change it before running it";
+const MISSING: &str = "not there now";
+const WRITTEN: &str = "written in this session";
+const UNCOMMITTED: &str = "not in Git as it is now";
+const FOLDER: &str = "a folder: what runs is one of its files";
+const PROGRAM: &str = "a program: its content can't be shown";
+
+pub struct RunFile {
+    pub name: String,
+    pub notes: Vec<&'static str>,
+    pub text: Option<String>,
+}
+
+pub(crate) struct Call<'a> {
+    pub req: &'a Request<'a>,
+    pub input: &'a Value,
+    pub masker: &'a Masker,
+    pub named: bool,
+    pub secret_read: bool,
+    pub confined: bool,
+    pub folder_edit: bool,
+    pub agreed: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Look {
+    pub held: Option<String>,
+    pub choice: Option<String>,
+    pub free: bool,
+    pub must_review: bool,
+    pub quoted: bool,
+    pub inline: bool,
+    pub unread: bool,
+    pub secret: Option<String>,
+    pub files: Vec<RunFile>,
+}
+
+impl Look {
+    fn held(reason: String) -> Look {
+        Look {
+            held: Some(reason),
+            ..Look::default()
+        }
+    }
+}
+
+enum Content {
+    Text(String),
+    Folder,
+    Program,
+}
+
+fn content(path: &Path, room: usize) -> Option<Content> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.is_dir() {
+        return Some(Content::Folder);
+    }
+    if !meta.is_file() {
+        return None;
+    }
+    let most = room.saturating_mul(4).saturating_add(1);
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(path).ok()?;
+    file.take(most.max(PROGRAM_HEAD) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.iter().take(PROGRAM_HEAD).any(|byte| *byte == 0) {
+        return Some(Content::Program);
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    (meta.len() < most as u64 && text.chars().count() <= room).then_some(Content::Text(text))
+}
+
+impl Auto {
+    fn run_files(
+        &self,
+        runs: &[Run],
+        place: &Place,
+        masker: &Masker,
+    ) -> Result<Vec<RunFile>, String> {
+        let mut files: Vec<RunFile> = Vec::new();
+        let mut room = FILES_TEXT_MAX;
+        for run in runs {
+            let exists = self.tracked.exists(&run.path);
+            if !exists && !run.sure && !run.fresh || exists && system_program(&run.path) {
+                continue;
+            }
+            let written = forms(None, &run.path.to_string_lossy())
+                .iter()
+                .any(|form| self.seen.is_written(form));
+            if !run.fresh && !written && self.tracked.clean(&run.path) {
+                continue;
+            }
+            let name = masker.mask(&run.path.display().to_string());
+            if files.iter().any(|file| file.name == name) {
+                continue;
+            }
+            let reason = if written {
+                RUNS_WRITTEN
+            } else {
+                RUNS_UNCOMMITTED
+            };
+            if files.len() >= FILES_MAX || !place.may_show(&run.path) {
+                return Err(reason.to_string());
+            }
+            let mut notes = vec![match (run.fresh, exists, written) {
+                (true, false, _) => MADE_HERE,
+                (true, true, _) => CHANGED_HERE,
+                (false, false, _) => MISSING,
+                (false, true, true) => WRITTEN,
+                (false, true, false) => UNCOMMITTED,
+            }];
+            let text = match exists.then(|| content(&run.path, room)) {
+                None => None,
+                Some(None) => return Err(reason.to_string()),
+                Some(Some(Content::Text(text))) => {
+                    room = room.saturating_sub(text.chars().count());
+                    Some(masker.mask(&text))
+                }
+                Some(Some(Content::Folder)) => {
+                    notes.push(FOLDER);
+                    None
+                }
+                Some(Some(Content::Program)) => {
+                    notes.push(PROGRAM);
+                    None
+                }
+            };
+            files.push(RunFile { name, notes, text });
+        }
+        Ok(files)
+    }
+
+    fn look_confined(&self, call: &Call) -> Look {
+        let tool = call.req.tool;
+        let folder = self.folder.as_deref();
+        let Some(given) = text_of(call.input, "command") else {
+            return Look::held(user_decides(tool, NOT_PLAIN));
+        };
+        let quiet = without_quiet_redirects(given);
+        let raw = raw_command_ask(given);
+        let exact = raw.or_else(|| crate::auto_shell::ask(&quiet, folder));
+        let Some(steps) = shell_loose::steps(given, folder) else {
+            return Look::held(user_decides(tool, exact.unwrap_or(NOT_PLAIN)));
+        };
+        let place = &self.place;
+        if let Some(why) = shell_confined::ask(&steps, place) {
+            return Look::held(user_decides(tool, why));
+        }
+        let runs = shell_confined::runs(&steps, folder);
+        let files = match self.run_files(&runs, place, call.masker) {
+            Ok(files) => files,
+            Err(reason) => return Look::held(reason),
+        };
+        let inline = steps.iter().any(shell_confined::code_in);
+        let printed = Printed::by(&steps, place);
+        let plain = raw.is_none() && split(&quiet).plain && !inline && files.is_empty();
+        let free = plain && only_looks(&steps, place, &printed);
+        let quoted = !free && self.quotes(call.input);
+        Look {
+            free,
+            must_review: quoted || inline || exact.is_some() || !files.is_empty(),
+            quoted,
+            inline,
+            unread: exact == Some(NOT_PLAIN),
+            secret: printed.secret().map(|name| call.masker.mask(&name)),
+            files,
+            ..Look::default()
+        }
+    }
+
+    fn look_server(&self, call: &Call) -> Look {
+        let (class, tool) = (call.req.class, call.req.tool);
+        let folder = self.folder.as_deref();
+        if let Some(why) = hard_ask(class, tool, call.input, false, folder) {
+            return Look::held(why);
+        }
+        let quoted =
+            self.seen
+                .quotes_from_elsewhere(tool, call.input, folder, self.temp.as_deref());
+        let looks = class == Class::McpRead || mcp_reads(tool);
+        let choice = if call.agreed {
+            None
+        } else if class == Class::Mcp && mcp_writes(tool) {
+            Some(user_decides(tool, MCP_WRITES))
+        } else if quoted && (!looks || names_url(call.input)) {
+            Some(QUOTES.to_string())
+        } else {
+            None
+        };
+        Look {
+            choice,
+            must_review: quoted,
+            quoted,
+            ..Look::default()
+        }
+    }
+
+    fn look_plain(&self, call: &Call) -> Look {
+        let (class, tool) = (call.req.class, call.req.tool);
+        let folder = self.folder.as_deref();
+        let quoted = !matches!(class, Class::Read | Class::Free) && self.quotes(call.input);
+        let known_page = class == Class::WebFetch && self.seen.returned_url(call.input);
+        if quoted && !call.folder_edit && !known_page {
+            return Look::held(QUOTES.to_string());
+        }
+        let given = text_of(call.input, "command").filter(|_| class == Class::Shell);
+        let command = given.map(without_quiet_redirects);
+        let command = command.as_deref();
+        if command.is_some_and(|c| self.seen.runs_written(c, folder)) {
+            return Look::held(RUNS_WRITTEN.to_string());
+        }
+        if let Some(why) = given.and_then(raw_command_ask) {
+            return Look::held(user_decides(tool, why));
+        }
+        let plain = command.map(|c| serde_json::json!({ "command": c }));
+        let input = plain.as_ref().unwrap_or(call.input);
+        if let Some(why) = hard_ask(class, tool, input, call.secret_read, folder) {
+            return Look::held(why);
+        }
+        if command.is_some_and(|c| runs_unclean(c, folder, self.tracked.as_ref())) {
+            return Look::held(RUNS_UNCOMMITTED.to_string());
+        }
+        let starts = call.folder_edit && starts_itself(folder, call.input);
+        Look {
+            free: call.folder_edit && !starts,
+            must_review: quoted && known_page,
+            quoted,
+            ..Look::default()
+        }
+    }
+
+    pub fn look(&self, call: &Call) -> Look {
+        if call.named {
+            return Look::held(RULE_ASKS.to_string());
+        }
+        match call.req.class {
+            Class::Shell if call.confined => self.look_confined(call),
+            Class::Mcp | Class::McpRead => self.look_server(call),
+            _ => self.look_plain(call),
+        }
+    }
+}

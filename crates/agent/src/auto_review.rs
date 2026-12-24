@@ -1,18 +1,17 @@
-use crate::auto_hard_ask::{hard_ask, raw_command_ask, user_decides, RULE_ASKS};
-use crate::git_index::{runs_unclean, GitIndex, Tracked};
-use crate::inline_code::{lift, without_quiet_redirects, Reach};
+use crate::git_index::{GitIndex, Tracked};
 use crate::permission::{Request, Verdict};
 use crate::provenance::Provenance;
 use crate::secrets::Masker;
-use crate::tools::{text_of, Class};
+use crate::shell_confined::Place;
+use crate::tools::Class;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const BY: &str = "reviewer";
-pub const DEFAULT_CAP: u32 = 100;
-pub const DEFAULT_TOKEN_CAP: u64 = 500_000;
-pub const INPUT_MAX: usize = 8000;
+pub const DEFAULT_CAP: u32 = 400;
+pub const DEFAULT_TOKEN_CAP: u64 = 2_000_000;
+pub const INPUT_MAX: usize = 32_000;
 pub const EDIT_INPUT_MAX: usize = 64 * 1024;
 
 pub(crate) fn input_max(class: Class) -> usize {
@@ -31,7 +30,7 @@ pub(crate) const RUNS_UNCOMMITTED: &str =
 pub(crate) const NO_REVIEWER: &str = "Auto mode has no reviewer here, so the user decides.";
 pub(crate) const TOO_LONG: &str =
     "The call is too long for the reviewer to read in full, so the user decides.";
-pub const SATURATED: &str = "Auto mode: this session has read more text than it can track, so every call that would go to the reviewer now asks you.";
+pub const SATURATED: &str = "Auto mode: this session has read more text than it can track, so calls that act outside the sandbox now ask you.";
 pub const SPENT_NOTE: &str = "reviewer";
 const REASON_MAX: usize = 300;
 const ANSWER_TOKENS: u64 = 64;
@@ -42,8 +41,12 @@ pub struct Review<'a> {
     pub input: &'a str,
     pub goal: &'a str,
     pub recent: &'a str,
+    pub reach: &'a str,
     pub quoted: bool,
     pub inline: bool,
+    pub unread: bool,
+    pub secret: Option<&'a str>,
+    pub files: &'a [RunFile],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +61,12 @@ pub fn estimate(review: &Review) -> u64 {
         + review.detail.len()
         + review.input.len()
         + review.goal.len()
-        + review.recent.len();
+        + review.recent.len()
+        + review
+            .files
+            .iter()
+            .map(|file| file.name.len() + file.text.as_ref().map_or(0, String::len))
+            .sum::<usize>();
     (chars as u64) / 4 + ANSWER_TOKENS
 }
 
@@ -119,10 +127,12 @@ pub(crate) struct Auto {
     cap: u32,
     tokens: u64,
     token_cap: u64,
+    before: (u32, u64),
     seen: Provenance,
     tracked: Arc<dyn Tracked>,
     folder: Option<PathBuf>,
     temp: Option<PathBuf>,
+    place: Place,
     offline: bool,
     goal: String,
     recent: String,
@@ -138,10 +148,12 @@ impl Default for Auto {
             cap: DEFAULT_CAP,
             tokens: 0,
             token_cap: DEFAULT_TOKEN_CAP,
+            before: (0, 0),
             seen: Provenance::default(),
             tracked: Arc::new(GitIndex),
             folder: None,
             temp: None,
+            place: Place::default(),
             offline: false,
             goal: String::new(),
             recent: String::new(),
@@ -164,12 +176,12 @@ pub(crate) fn call_detail(detail: &str) -> String {
 }
 
 pub(crate) fn capped(cap: u32) -> String {
-    format!("The reviewer's limit of {cap} calls for this session is used up, so the user decides.")
+    format!("The reviewer's limit of {cap} calls for this message is used up, so the user decides.")
 }
 
 pub(crate) fn over_budget(cap: u64) -> String {
     format!(
-        "The reviewer's budget of {cap} tokens for this session is used up, so the user decides."
+        "The reviewer's budget of {cap} tokens for this message is used up, so the user decides."
     )
 }
 
@@ -258,8 +270,12 @@ impl Auto {
         }
     }
 
-    pub fn observe(&mut self, text: &str) {
-        self.seen.observe(text);
+    pub fn observe(&mut self, tool: &str, text: &str) {
+        self.seen.observe_from(tool, text);
+    }
+
+    pub fn start_message(&mut self) {
+        self.before = (self.used, self.tokens);
     }
 
     pub fn wrote(&mut self, path: &Path) {
@@ -278,6 +294,7 @@ impl Auto {
         std::mem::swap(&mut self.seen, &mut before.seen);
         self.used = self.used.max(before.used);
         self.tokens = self.tokens.max(before.tokens);
+        self.before = before.before;
         self.tally = Tally {
             allowed: self.tally.allowed.max(before.tally.allowed),
             asked: self.tally.asked.max(before.tally.asked),
@@ -295,13 +312,14 @@ impl Auto {
         self.folder = Some(folder);
     }
 
-    pub fn set_sandbox_reach(&mut self, offline: bool, temp: PathBuf) {
+    pub fn set_sandbox_reach(&mut self, offline: bool, temp: PathBuf, place: Place) {
         self.offline = offline;
         self.temp = Some(temp);
+        self.place = place;
     }
 
-    pub fn reviews_quoted_shell(&self) -> bool {
-        self.offline && !self.seen.saturated()
+    pub fn offline(&self) -> bool {
+        self.offline
     }
 
     pub fn set_context(&mut self, goal: String, recent: String) {
@@ -323,56 +341,12 @@ impl Auto {
             .quotes_beyond_paths(input, self.folder.as_deref(), self.temp.as_deref())
     }
 
-    pub fn lifts(&self, input: &Value) -> Option<String> {
-        let reach = Reach {
-            folder: self.folder.as_deref()?,
-            temp: self.temp.as_deref(),
-        };
-        lift(text_of(input, "command")?, &reach)
-    }
-
-    pub fn held(
-        &self,
-        req: &Request,
-        input: &Value,
-        named_rule: bool,
-        secret_read: bool,
-        quote_stops: bool,
-        lifted: Option<&str>,
-    ) -> Option<String> {
-        if named_rule {
-            return Some(RULE_ASKS.to_string());
-        }
-        let folder = self.folder.as_deref();
-        if quote_stops {
-            return Some(QUOTES.to_string());
-        }
-        let given = text_of(input, "command").filter(|_| req.class == Class::Shell);
-        let checked = given.map(|c| match lifted {
-            Some(rest) => rest.to_string(),
-            None => without_quiet_redirects(c),
-        });
-        let command = checked.as_deref();
-        let plain = command.map(|c| serde_json::json!({ "command": c }));
-        let input = plain.as_ref().unwrap_or(input);
-        if command.is_some_and(|c| self.seen.runs_written(c, folder)) {
-            return Some(RUNS_WRITTEN.to_string());
-        }
-        if let Some(why) = given.and_then(raw_command_ask) {
-            return Some(user_decides(req.tool, why));
-        }
-        hard_ask(req.class, req.tool, input, secret_read, folder).or_else(|| {
-            command
-                .is_some_and(|c| runs_unclean(c, folder, self.tracked.as_ref()))
-                .then(|| RUNS_UNCOMMITTED.to_string())
-        })
-    }
-
     pub fn review(
         &mut self,
         req: &Request,
         input: &Value,
-        (quoted, inline): (bool, bool),
+        look: &Look,
+        reach: &str,
         masker: &Masker,
         note: &mut dyn FnMut(&str, &str, Option<&str>),
     ) -> Option<Verdict> {
@@ -380,9 +354,9 @@ impl Auto {
         let detail = masker.mask(req.detail);
         let held = if self.reviewer.is_none() {
             Some(NO_REVIEWER.to_string())
-        } else if self.used >= self.cap {
+        } else if self.used.saturating_sub(self.before.0) >= self.cap {
             Some(capped(self.cap))
-        } else if self.tokens >= self.token_cap {
+        } else if self.tokens.saturating_sub(self.before.1) >= self.token_cap {
             Some(over_budget(self.token_cap))
         } else if shown.chars().count() > input_max(req.class)
             || detail.chars().count() > input_max(req.class)
@@ -406,8 +380,12 @@ impl Auto {
             input: &shown,
             goal: &goal,
             recent: &recent,
-            quoted,
-            inline,
+            reach,
+            quoted: look.quoted,
+            inline: look.inline,
+            unread: look.unread,
+            secret: look.secret.as_deref(),
+            files: &look.files,
         };
         let (ruling, tokens) = reviewer.review_spending(&review);
         self.tokens = self.tokens.saturating_add(tokens);
@@ -451,6 +429,11 @@ impl Auto {
         }
     }
 }
+
+#[path = "auto_look.rs"]
+mod look;
+pub use look::RunFile;
+pub(crate) use look::{Call, Look};
 
 #[cfg(test)]
 #[path = "auto_review_tests.rs"]

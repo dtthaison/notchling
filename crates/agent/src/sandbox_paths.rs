@@ -53,6 +53,8 @@ pub(crate) struct Sandbox {
     pub profile: Option<Arc<str>>,
     pub read_only_profile: Option<Arc<str>>,
     pub network: bool,
+    pub temps: Vec<PathBuf>,
+    pub home: Option<PathBuf>,
 }
 
 pub(crate) struct Settings<'a> {
@@ -217,6 +219,10 @@ impl Sandbox {
             profile: None,
             read_only_profile: None,
             network: settings.network,
+            temps: std::iter::once(PathBuf::from("/tmp"))
+                .chain(env_path(env, "TMPDIR"))
+                .collect(),
+            home: env_path(env, "HOME"),
         };
         if settings.disabled || !settings.probe || !sandbox::available() {
             return Ok(ready);
@@ -234,9 +240,8 @@ impl Sandbox {
         protected.sort();
         protected.dedup();
         let mut writable = ready.files.added.clone();
-        writable.push(paths::resolve(Path::new("."), Path::new("/tmp"))?);
-        if let Some(temp) = env_path(env, "TMPDIR") {
-            writable.push(paths::resolve(Path::new("."), &temp)?);
+        for temp in &ready.temps {
+            writable.push(paths::resolve(Path::new("."), temp)?);
         }
         let build = |read_only: bool| {
             sandbox::profile(&Policy {

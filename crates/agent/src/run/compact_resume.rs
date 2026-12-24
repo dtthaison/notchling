@@ -129,6 +129,7 @@ impl Session<'_> {
             .iter()
             .any(|record| matches!(record.line, Line::Assistant { .. }));
         let mut read_receipts = HashMap::new();
+        let mut called: HashMap<&str, &str> = HashMap::new();
         let mut pending = Vec::new();
         let mut replay_turn = 0u32;
         let measurement = last_measurement(records, measured_from, &self.config.model);
@@ -158,7 +159,8 @@ impl Session<'_> {
                     self.turn = self.turn.max(*turn);
                     replay_turn = *turn;
                     for block in blocks {
-                        if let Block::ToolUse { name, input, .. } = block {
+                        if let Block::ToolUse { id, name, input } = block {
+                            called.insert(id, name);
                             self.replay_write(name, input);
                         }
                     }
@@ -168,8 +170,9 @@ impl Session<'_> {
                             _ => None,
                         }));
                 }
-                Line::ToolResult { content, .. } => {
-                    self.permissions.observe(&joined(content));
+                Line::ToolResult { call, content, .. } => {
+                    let tool = called.get(call.as_str()).copied().unwrap_or_default();
+                    self.permissions.observe_from(tool, &joined(content));
                 }
                 Line::Note { kind, text } if kind == crate::auto_review::SPENT_NOTE => {
                     if let Some((calls, tokens)) = crate::auto_review::parse_spent(text) {

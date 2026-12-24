@@ -1,6 +1,8 @@
 use crate::auto_hard_ask::{path_ask, raw_command_ask, GIT_SETTINGS};
+use crate::shell_confined::Place;
 pub(crate) use crate::shell_paths::runs_files;
 use crate::shell_paths::{paths_ask, runs_of, unclear, Walk};
+use crate::shell_sed::{sed_reads, sed_writes};
 use crate::shell_split::{split, Command};
 use crate::shell_writes::{covers, writes_in};
 use crate::tools::paths;
@@ -8,16 +10,16 @@ use std::path::Path;
 
 pub(crate) const NOT_PLAIN: &str = "isn't plain enough to check";
 const AS_USER: &str = "runs as another user";
-const PUSHES: &str = "pushes to a remote";
-const SENDS_GIT: &str = "sends Git history out";
+pub(crate) const PUSHES: &str = "pushes to a remote";
+pub(crate) const SENDS_GIT: &str = "sends Git history out";
 const THROWS: &str = "throws away Git history or work";
-const GIT_OPTION: &str = "uses a Git option that changes what runs";
-const DELETES: &str = "deletes files recursively or by force";
-const SENDS: &str = "sends data out";
-const REMOTE: &str = "reaches another machine";
-const INLINE: &str = "runs code given on the command line";
-const STDIN: &str = "runs a script from its input";
-const INSTALLS: &str = "installs software system-wide";
+pub(crate) const GIT_OPTION: &str = "uses a Git option that changes what runs";
+pub(crate) const DELETES: &str = "deletes files recursively or by force";
+pub(crate) const SENDS: &str = "sends data out";
+pub(crate) const REMOTE: &str = "reaches another machine";
+pub(crate) const INLINE: &str = "runs code given on the command line";
+pub(crate) const STDIN: &str = "runs a script from its input";
+pub(crate) const INSTALLS: &str = "installs software system-wide";
 const PERMS: &str = "changes file owners or permissions";
 const DISK: &str = "writes to a disk";
 const STOPS: &str = "stops the machine";
@@ -237,8 +239,8 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
                 .iter()
                 .any(|file| written.iter().any(|w| covers(w, file)))
         };
-        let why = command_ask(&cmd, dir, folder)
-            .or_else(|| paths_ask(&cmd, dir))
+        let why = command_ask(&cmd, dir, folder, &Check::Exact)
+            .or_else(|| paths_ask(&cmd, dir, &Check::Exact))
             .or_else(|| (reads_input && after_fetch(i)).then_some(STDIN))
             .or_else(|| runs_new().then_some(RUNS_NEW));
         if why.is_some() {
@@ -253,7 +255,31 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
     None
 }
 
-fn command_ask(cmd: &Command, folder: Option<&Path>, root: Option<&Path>) -> Option<&'static str> {
+pub(crate) enum Check<'a> {
+    Exact,
+    Loose,
+    Confined(&'a Place),
+}
+
+impl Check<'_> {
+    pub fn exact(&self) -> bool {
+        matches!(self, Check::Exact)
+    }
+
+    pub fn path_ask(&self, dir: Option<&Path>, given: &str) -> Option<&'static str> {
+        match self {
+            Check::Confined(place) => place.path_ask(dir, given),
+            _ => path_ask(dir, given),
+        }
+    }
+}
+
+pub(crate) fn command_ask(
+    cmd: &Command,
+    folder: Option<&Path>,
+    root: Option<&Path>,
+    check: &Check,
+) -> Option<&'static str> {
     let (head, args) = cmd.words.split_first()?;
     let name = name_of(head);
     if name.contains('$') {
@@ -267,14 +293,19 @@ fn command_ask(cmd: &Command, folder: Option<&Path>, root: Option<&Path>) -> Opt
     {
         return Some(GIT_OPTION);
     }
-    if WRITERS.contains(&name.as_str()) {
-        if args.iter().any(|arg| unclear(cmd, arg)) {
+    if WRITERS.contains(&name.as_str()) && !(name == "sed" && sed_reads(args)) {
+        if check.exact() && args.iter().any(|arg| unclear(cmd, arg)) {
             return Some(NOT_PLAIN);
         }
-        let target = args
-            .iter()
-            .filter(|arg| !arg.starts_with('-'))
-            .find_map(|arg| path_ask(folder, arg));
+        let target = match check {
+            Check::Confined(place) if name == "sed" => sed_writes(args)
+                .iter()
+                .find_map(|to| place.path_ask(folder, to)),
+            _ => args
+                .iter()
+                .filter(|arg| !arg.starts_with('-'))
+                .find_map(|arg| check.path_ask(folder, arg)),
+        };
         if target.is_some() {
             return target;
         }
@@ -316,13 +347,14 @@ fn command_ask(cmd: &Command, folder: Option<&Path>, root: Option<&Path>) -> Opt
                 )
             })
             .then_some(INSTALLS),
-        "npm" | "pnpm" | "yarn" | "bun" => package_ask(name, cmd, folder, root),
+        "npm" | "pnpm" | "yarn" | "bun" => package_ask(name, cmd, folder, root, check),
         "pip" | "pip3" | "uv" => pip_ask(args),
         "cargo" | "go" | "gem" | "rustup" => {
             (args.first().map(String::as_str) == Some("install")).then_some(INSTALLS)
         }
         _ if name.starts_with("mkfs") || name.starts_with("newfs") => Some(DISK),
         _ if name.starts_with("python") && has(args, &["-m"]) => module_ask(args),
+        _ if tells_about_itself(name, args) => None,
         _ if SHELLS.contains(&name) => args.iter().all(|arg| arg.starts_with('-')).then_some(STDIN),
         _ if SCRIPTS.contains(&name) => inline_ask(name, args),
         _ if WRAPPERS.contains(&name) => Some(WRAPS),
@@ -338,6 +370,7 @@ fn package_ask(
     cmd: &Command,
     dir: Option<&Path>,
     root: Option<&Path>,
+    check: &Check,
 ) -> Option<&'static str> {
     let args = cmd.words.get(1..)?;
     if reads_packages(name, args) {
@@ -358,7 +391,9 @@ fn package_ask(
             }
         })
         .find_map(|given| {
-            path_ask(dir, given).or_else(|| (!within(cmd, dir, root, given)).then_some(INSTALLS))
+            check
+                .path_ask(dir, given)
+                .or_else(|| (!within(cmd, dir, root, given)).then_some(INSTALLS))
         })
 }
 
@@ -392,6 +427,17 @@ fn within(cmd: &Command, dir: Option<&Path>, root: Option<&Path>, given: &str) -
     let at = paths::lexical(&dir.join(given));
     match (paths::real(&at), paths::real(root)) {
         (Ok(at), Ok(root)) => at.starts_with(root),
+        _ => false,
+    }
+}
+
+pub(crate) fn tells_about_itself(name: &str, args: &[String]) -> bool {
+    let [only] = args else {
+        return false;
+    };
+    match only.as_str() {
+        "--version" | "--help" | "-V" | "-VV" => true,
+        "-v" => name == "node",
         _ => false,
     }
 }

@@ -125,7 +125,7 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
     result
 }
 
-fn assignment(text: &str) -> bool {
+pub(crate) fn assignment(text: &str) -> bool {
     text.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
             && name
