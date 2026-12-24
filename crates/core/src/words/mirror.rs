@@ -261,6 +261,14 @@ pub mod delegate {
         text("delegate-claude-none-on-ask")
     }
 
+    pub fn claude_reviews() -> &'static str {
+        text("delegate-claude-reviews")
+    }
+
+    pub fn claude_reviews_or(first: &str, second: &str) -> String {
+        say("delegate-claude-reviews-or", &[Arg::Str(first), Arg::Str(second)])
+    }
+
     pub fn codex_home_failed(account: &str) -> String {
         say("delegate-codex-home-failed", &[Arg::Str(account)])
     }
@@ -431,6 +439,10 @@ pub mod delegate {
 
     pub fn review_rounds(rounds: &str) -> String {
         say("delegate-review-rounds", &[Arg::Str(rounds)])
+    }
+
+    pub fn review_switch_on() -> &'static str {
+        text("delegate-review-switch-on")
     }
 
     pub fn run_these_checks(commands: &str) -> String {

@@ -53,14 +53,21 @@ pub(crate) const FIRST_RETRY_SECS: f64 = 60.0;
 pub(crate) const LAST_RETRY_SECS: f64 = 6.0 * 3600.0;
 pub(crate) const KEPT_EVERY_SECS: f64 = 3600.0;
 
-pub(crate) fn accounts_of(source: &dyn ClaudeSource) -> Vec<Account> {
+fn reading(source: &dyn ClaudeSource, id: &str, now: f64) -> Option<UsageReport> {
+    let usage = source.usage(id)?;
+    let usage = match source.paused(id) {
+        Some(_) => usage.as_of(now),
+        None => usage,
+    };
+    Some(UsageReport::from_account(&usage))
+}
+
+pub(crate) fn accounts_of(source: &dyn ClaudeSource, now: f64) -> Vec<Account> {
     source
         .accounts()
         .into_iter()
         .map(|info| {
-            let report = source
-                .usage(&info.id)
-                .map(|usage| UsageReport::from_account(&usage));
+            let report = reading(source, &info.id, now);
             let candidate =
                 Candidate::from_report(&info.id, report.as_ref(), None, info.needs_login);
             let used = match (candidate.session, candidate.week) {
@@ -137,7 +144,7 @@ pub(crate) fn choose_in(
     pool: &[PoolAccount],
     now: f64,
 ) -> Result<Choice, String> {
-    let accounts = accounts_of(source);
+    let accounts = accounts_of(source, now);
     let caller = caller_account(source, config_dir);
     let (account, reason) = match claude_account::pick_in(
         request,
@@ -274,9 +281,7 @@ impl ClaudeDelegate {
             .accounts()
             .into_iter()
             .map(|info| {
-                let report = source
-                    .usage(&info.id)
-                    .map(|usage| UsageReport::from_account(&usage));
+                let report = reading(source, &info.id, now);
                 let mine = hits
                     .iter()
                     .filter(|entry| entry.account == info.id)

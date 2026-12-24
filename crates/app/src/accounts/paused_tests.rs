@@ -2,8 +2,9 @@ use super::*;
 use crate::accounts::limits::Zone;
 use crate::accounts::model::{page, AccountRow, CLAUDE_CODE};
 use crate::accounts::renders::{snapshot, Shown, NOW};
-use crate::accounts::wire::parse_claude_usage;
+use crate::accounts::wire::{parse_claude_usage, Renewal};
 use crate::switches::Switches;
+use notchling_engine::limits::text::{clock, Zone as TextZone};
 use serde_json::json;
 
 fn row(id: &str, paused: Option<Paused>) -> AccountRow {
@@ -25,11 +26,15 @@ fn a_paused_account_with_no_reading_says_so_in_its_row() {
     assert_eq!(
         row.content,
         RowContent::Text {
-            text: "Stats paused: login expired · read 10 min ago · Sign in again in the main login"
-                .into(),
+            text: since(NOW - 600.0),
             warning: true,
         }
     );
+}
+
+fn since(fetched: f64) -> String {
+    let at = clock(fetched, NOW, TextZone::UTC);
+    format!("Limits not read since {at} · the next job renews the login")
 }
 
 #[test]
@@ -41,10 +46,7 @@ fn a_paused_account_keeps_its_last_bars_and_adds_the_note() {
     };
     assert!(groups.iter().any(|g| !g.lines.is_empty()));
     let note = &groups.last().expect("a note").notes[0];
-    assert_eq!(
-        note.text,
-        "Stats paused: login expired · read 2 h ago · Sign in again in the night lane"
-    );
+    assert_eq!(note.text, since(NOW - 2.0 * 3600.0));
     assert!(note.warning);
 }
 
@@ -58,7 +60,7 @@ fn a_fresh_login_has_no_paused_note() {
     assert!(groups
         .iter()
         .flat_map(|g| &g.notes)
-        .all(|n| !n.text.starts_with("Stats paused")));
+        .all(|n| !n.text.starts_with("Limits not read")));
 }
 
 #[test]
@@ -71,16 +73,36 @@ fn log_in_shows_only_for_a_paused_account() {
 }
 
 #[test]
-fn the_paused_line_names_the_lane_to_sign_in_to() {
-    let lane = text_in(&Paused::login_expired(None), NOW, Some("son-dtt"));
+fn a_paused_account_never_read_says_the_next_job_renews_its_login() {
+    let row = row("a4", Some(Paused::login_expired(None)));
     assert_eq!(
-        lane,
-        "Stats paused: login expired · Sign in again in the son-dtt lane"
+        row.content,
+        RowContent::Text {
+            text: "Limits not read yet · the next job renews the login".into(),
+            warning: true,
+        }
     );
-    let main = text_in(&Paused::login_expired(None), NOW, None);
+}
+
+#[test]
+fn a_paused_account_whose_renewal_failed_still_asks_for_sign_in() {
+    let mut s = snapshot(Shown::Claude);
+    s.claude_usage
+        .paused
+        .insert("a2".into(), Paused::login_expired(Some(NOW - 600.0)));
+    s.claude_usage.renewals.insert("a2".into(), Renewal::Failed);
+    let row = page(CLAUDE_CODE, &s, &Switches::all_on(), false, NOW, Zone::UTC)
+        .rows
+        .into_iter()
+        .find(|r| r.id == "a2")
+        .expect("the account's row");
+    let RowContent::Limits(groups) = row.content else {
+        panic!("the last bars stay");
+    };
+    let note = &groups.last().expect("a note").notes[0];
     assert_eq!(
-        main,
-        "Stats paused: login expired · Sign in again in the main login"
+        note.text,
+        "Claude Code couldn't renew this login. Use Add to sign in again."
     );
 }
 

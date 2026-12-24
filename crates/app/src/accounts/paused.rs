@@ -1,7 +1,8 @@
 use notchling_engine::limits::paused::Paused;
+use notchling_engine::limits::text::{clock, Zone as TextZone};
 use notchling_locale as t;
 
-use super::limits::{LimitGroup, LimitNote};
+use super::limits::{LimitGroup, LimitNote, Zone};
 use super::model::RowContent;
 #[cfg(target_os = "macos")]
 use super::store::Snapshot;
@@ -22,12 +23,11 @@ pub fn text(paused: &Paused, now: f64) -> String {
     }
 }
 
-pub fn text_in(paused: &Paused, now: f64, lane: Option<&str>) -> String {
-    let where_to = match lane {
-        Some(lane) => t::accounts::paused_where_lane(lane),
-        None => t::accounts::paused_where_main().to_owned(),
+pub fn row_text(paused: &Paused, now: f64, zone: Zone) -> String {
+    let Some(fetched) = paused.fetched else {
+        return t::accounts::stats_paused_unread().to_owned();
     };
-    format!("{} · {where_to}", text(paused, now))
+    t::accounts::stats_paused_since(&clock(fetched, now, TextZone(zone.0)))
 }
 
 pub fn with_note(content: RowContent, paused: Option<&str>) -> RowContent {

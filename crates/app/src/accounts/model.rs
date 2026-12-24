@@ -175,7 +175,10 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                 .paused
                 .get(&a.id)
                 .filter(|_| on && !a.needs_login)
-                .map(|p| super::paused::text_in(p, now, a.lane.as_deref()));
+                .map(|p| match s.claude_usage.renewals.get(&a.id) {
+                    Some(Renewal::Failed) => t::accounts::renew_failed().to_owned(),
+                    _ => super::paused::row_text(p, now, zone),
+                });
             let content = if a.needs_login {
                 RowContent::Text {
                     text: "Signed out. Add this account again to sign in.".into(),

@@ -403,56 +403,56 @@ pub mod words {
             OPEN_SESSION.get()
         }
 
-        pub fn paused_where_lane(lane: &str) -> String {
-            crate::format(Text(37848, 71), &[Arg::Str(lane)])
-        }
-
-        pub const PAUSED_WHERE_MAIN: Text = Text(37848, 72);
-
-        pub fn paused_where_main() -> &'static str {
-            PAUSED_WHERE_MAIN.get()
-        }
-
-        pub const RENEW_FAILED: Text = Text(37848, 73);
+        pub const RENEW_FAILED: Text = Text(37848, 71);
 
         pub fn renew_failed() -> &'static str {
             RENEW_FAILED.get()
         }
 
-        pub const RENEWING: Text = Text(37848, 74);
+        pub const RENEWING: Text = Text(37848, 72);
 
         pub fn renewing() -> &'static str {
             RENEWING.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 75);
+        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 73);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
         }
 
-        pub const SIGN_IN_AGAIN: Text = Text(37848, 76);
+        pub const SIGN_IN_AGAIN: Text = Text(37848, 74);
 
         pub fn sign_in_again() -> &'static str {
             SIGN_IN_AGAIN.get()
         }
 
-        pub const STATS_PAUSED: Text = Text(37848, 77);
+        pub const STATS_PAUSED: Text = Text(37848, 75);
 
         pub fn stats_paused() -> &'static str {
             STATS_PAUSED.get()
         }
 
         pub fn stats_paused_days(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 78), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 76), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_hours(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 79), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 77), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_minutes(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 80), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 78), &[Arg::Num(n.into())])
+        }
+
+        pub fn stats_paused_since(time: &str) -> String {
+            crate::format(Text(37848, 79), &[Arg::Str(time)])
+        }
+
+        pub const STATS_PAUSED_UNREAD: Text = Text(37848, 80);
+
+        pub fn stats_paused_unread() -> &'static str {
+            STATS_PAUSED_UNREAD.get()
         }
 
         pub const SWITCH: Text = Text(37848, 81);
@@ -543,8 +543,6 @@ pub(super) const MODULE: Module = Module {
         "accounts-log-in",
         "accounts-no-match",
         "accounts-open-session",
-        "accounts-paused-where-lane",
-        "accounts-paused-where-main",
         "accounts-renew-failed",
         "accounts-renewing",
         "accounts-search-placeholder",
@@ -553,6 +551,8 @@ pub(super) const MODULE: Module = Module {
         "accounts-stats-paused-days",
         "accounts-stats-paused-hours",
         "accounts-stats-paused-minutes",
+        "accounts-stats-paused-since",
+        "accounts-stats-paused-unread",
         "accounts-switch",
         "accounts-title",
     ],
@@ -629,8 +629,6 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Log In"),
             Body::Plain("No accounts match."),
             Body::Plain("Open Session"),
-            Body::Parts(&[Part::Lit("Sign in again in the "), Part::Str(0), Part::Lit(" lane")]),
-            Body::Plain("Sign in again in the main login"),
             Body::Plain("Claude Code couldn't renew this login. Use Add to sign in again."),
             Body::Plain("Renewing login…"),
             Body::Plain("Search accounts"),
@@ -639,6 +637,8 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" d ago")]),
             Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" h ago")]),
             Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" min ago")]),
+            Body::Parts(&[Part::Lit("Limits not read since "), Part::Str(0), Part::Lit(" · the next job renews the login")]),
+            Body::Plain("Limits not read yet · the next job renews the login"),
             Body::Plain("Switch"),
             Body::Plain("Accounts"),
         ]),

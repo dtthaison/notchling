@@ -382,3 +382,12 @@ delegate-agent-reviewer-error = The reviewer: { $error }
 
 # In the terminal while a delegated Claude Code job waits for the network. It continues by itself.
 delegate-network-waiting = The connection dropped. Continuing the job once the network is back.
+
+# Note printed by `notchling delegate-models` when a review goes to Claude because Codex and Antigravity can't be used.
+delegate-claude-reviews = { -brand-claude } reviews because the other tools can't.
+
+# Same as delegate-claude-reviews, where Notchling doesn't know which model wrote the code. { $first } is the model picked, { $second } the one to use when { $first } wrote the code; both are model names.
+delegate-claude-reviews-or = { -brand-claude } reviews because the other tools can't. Code written by { $first } goes to { $second } instead.
+
+# Added to "no model for …" when a review has nobody to go to.
+delegate-review-switch-on = Turn on { -brand-codex }, { -brand-antigravity } or a { -brand-claude } account for delegated work in Settings → Delegation.
