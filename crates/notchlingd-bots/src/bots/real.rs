@@ -6,6 +6,7 @@ use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::quota::{self, Ready, Window};
+use notchling_engine::delegate::target::claims_account;
 use notchling_engine::forge::github::CLI as FORGE_CLI;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
@@ -99,7 +100,7 @@ impl LimitsGate for RealLimits {
     }
 
     fn job_reading(&self, tool: &str) -> Result<Option<Reading>, NoAccount> {
-        if tool != "claude" {
+        if !claims_account(tool) {
             return Ok(self.reading(tool));
         }
         let now = now_ms() as f64 / 1000.0;

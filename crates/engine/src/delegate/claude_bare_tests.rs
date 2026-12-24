@@ -7,7 +7,6 @@ use crate::delegate::test_support::{rig, Rig};
 use crate::tools::acp::fake::FakeSpawner as AcpFake;
 use crate::tools::codex::fake::FakeRun;
 use crate::tools::codex::plan::TurnSpec;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -96,7 +95,7 @@ fn a_run_without_tools_never_attaches_a_file_the_prompt_names() {
         set(&rig.claude.specs().remove(0)),
         std::slice::from_ref(&off)
     );
-    let program = PathBuf::from("/fake/claude");
+    let program = rig.root.join("claude");
     let present = [name.to_string()];
     let spec = spec_with(&options, &rig.deps, program.clone(), present.clone());
     assert_eq!(set(&spec), [off]);

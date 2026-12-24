@@ -109,6 +109,10 @@ pub trait DelegateTarget: Sync {
         false
     }
 
+    fn model_prefix(&self) -> Option<&'static str> {
+        None
+    }
+
     fn parse(&self, output: &str, job: &Job, deps: &Deps) -> Reply;
 
     fn models(&self, catalog: &Catalog, live: &[LiveModel]) -> Vec<ModelInfo> {
@@ -155,6 +159,13 @@ pub fn may_answer_outside_text(name: &str) -> bool {
 
 pub fn claims_account(name: &str) -> bool {
     Tool::from_name(name).is_some_and(|tool| of(tool).claims_account())
+}
+
+pub fn bare_model(model: &str) -> &str {
+    TOOLS
+        .iter()
+        .find_map(|target| model.strip_prefix(target.model_prefix()?))
+        .unwrap_or(model)
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ use notchling_engine::settings::Settings;
 use notchling_engine::tools::codex::fake::{FakeRun, FakeSpawner};
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -55,13 +55,14 @@ fn set_up(root: &Path, off: &[Tool]) {
 
 fn fakes(root: &Path, spawner: Arc<FakeSpawner>) -> MakeDeps {
     let made = folders(root);
+    let claude = root.join("claude");
     Arc::new(move |stop| {
         let mut deps = real::deps(&made, stop);
         deps.agy_binary = None;
         deps.codex_binary = None;
         deps.capture = Arc::new(|_, _| None);
         deps.claude = spawner.clone();
-        deps.claude_binary = Some(PathBuf::from("/fake/claude"));
+        deps.claude_binary = Some(claude.clone());
         deps
     })
 }

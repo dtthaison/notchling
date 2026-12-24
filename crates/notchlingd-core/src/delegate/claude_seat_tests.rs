@@ -5,7 +5,7 @@ use notchling_engine::delegate::options::Options;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::tools::codex::fake::{FakeRun, FakeSpawner};
 use serde_json::json;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
@@ -28,8 +28,7 @@ fn picked() -> Value {
     json!({"id": "acct-1", "email": "b@example.com", "configDir": "/lanes/b", "job": "job-1"})
 }
 
-fn deps(spawner: Arc<FakeSpawner>) -> Deps {
-    let root = Path::new("/nowhere");
+fn deps(root: &Path, spawner: Arc<FakeSpawner>) -> Deps {
     let folders = Folders {
         home: root.join("home"),
         codex_home: root.join("codex"),
@@ -43,7 +42,7 @@ fn deps(spawner: Arc<FakeSpawner>) -> Deps {
     };
     let mut deps = real::deps(&folders, Arc::new(AtomicBool::new(false)));
     deps.claude = spawner;
-    deps.claude_binary = Some(PathBuf::from("/fake/claude"));
+    deps.claude_binary = Some(root.join("claude"));
     deps.tools_off = true;
     deps
 }
@@ -83,7 +82,8 @@ fn a_run_that_ends_well_reports_started_and_done_once() {
     ]);
     run.pid = Some(4242);
     spawner.push(run);
-    let mut deps = deps(spawner);
+    let root = tempfile::tempdir().unwrap();
+    let mut deps = deps(root.path(), spawner);
     let seat = claim(&call, &mut deps, Duration::from_secs(900)).expect("an account");
     let outcome = claude_run::run(&options(), &deps);
     drop(seat);
@@ -107,7 +107,8 @@ fn a_run_that_ends_well_reports_started_and_done_once() {
 fn a_run_that_never_starts_closes_the_claim() {
     let (call, calls) = answering(Ok(picked()));
     let spawner = Arc::new(FakeSpawner::new());
-    let mut deps = deps(spawner.clone());
+    let root = tempfile::tempdir().unwrap();
+    let mut deps = deps(root.path(), spawner.clone());
     deps.claude_binary = None;
     let seat = claim(&call, &mut deps, Duration::from_secs(900)).expect("an account");
     claude_run::run(&options(), &deps);
@@ -156,7 +157,8 @@ fn a_refused_claim_keeps_its_code_and_fills_nothing() {
     ];
     for (reply, wanted) in cases {
         let (call, calls) = answering(reply);
-        let mut deps = deps(Arc::new(FakeSpawner::new()));
+        let root = tempfile::tempdir().unwrap();
+        let mut deps = deps(root.path(), Arc::new(FakeSpawner::new()));
         let refused = claim(&call, &mut deps, Duration::from_secs(900)).err();
         assert_eq!(refused, Some(wanted));
         assert!(deps.claude_target.is_none());

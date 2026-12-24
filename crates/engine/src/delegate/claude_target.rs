@@ -56,6 +56,10 @@ impl DelegateTarget for ClaudeCli {
         true
     }
 
+    fn model_prefix(&self) -> Option<&'static str> {
+        Some("claude-")
+    }
+
     fn parse(&self, output: &str, _job: &Job, _deps: &Deps) -> Reply {
         let mut seen = Seen::default();
         for line in output.lines() {

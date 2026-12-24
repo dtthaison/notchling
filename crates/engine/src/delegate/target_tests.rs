@@ -76,6 +76,15 @@ fn each_tool_answers_for_itself_whether_it_keeps_its_tools_off() {
 }
 
 #[test]
+fn a_model_id_loses_only_the_prefix_its_tool_names() {
+    assert_eq!(bare_model("claude-opus-5-6"), "opus-5-6");
+    assert_eq!(bare_model("claude-claude-opus"), "claude-opus");
+    for model in ["opus", "gpt-6.3-astra", "gemini-4-carbon", "claude", ""] {
+        assert_eq!(bare_model(model), model);
+    }
+}
+
+#[test]
 fn codex_builds_the_same_argv_as_today() {
     let rig = rig(AcpFake::new());
     let mut options = rig.options(Tool::Codex, "review this");

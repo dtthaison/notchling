@@ -1,5 +1,6 @@
 use super::deps::{Ended, GateAsk, Reviewed};
 use super::outcome::{Outcome, ReviewNote, RoundNote};
+use super::target::bare_model;
 
 pub const CHANGES_MARK: &str = "changes requested";
 pub const REVIEW_LINE: &str = "review:";
@@ -20,13 +21,7 @@ pub struct Looped {
 }
 
 pub fn same_model(reviewer: &str, author: &str) -> bool {
-    let short = |model: &str| {
-        let model = model.trim().to_lowercase();
-        model
-            .strip_prefix("claude-")
-            .map(str::to_string)
-            .unwrap_or(model)
-    };
+    let short = |model: &str| bare_model(&model.trim().to_lowercase()).to_string();
     let reviewer = short(reviewer);
     let author = short(author);
     if reviewer.is_empty() || author.is_empty() {
