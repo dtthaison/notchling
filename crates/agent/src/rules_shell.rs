@@ -179,6 +179,9 @@ impl Rules {
                 Held::None => {}
             }
         }
+        if touched.store_unknown {
+            holds = holds.or_else(|| self.path_rules().find(|rule| rule.applies_to("Read")));
+        }
         let unread = (too_many || touched.unread && !sealed).then_some(Doubt::Unread);
         Ok(holds.map(|rule| Doubt::Holds(&rule.text)).or(unread))
     }

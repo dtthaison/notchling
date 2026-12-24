@@ -16,6 +16,7 @@ const WALK_MOST: usize = 200_000;
 const WALK_LONGEST: Duration = Duration::from_secs(2);
 const TEXT_MOST: usize = 256 * 1024;
 const LINES_MOST: usize = 50;
+const NOT_PERMITTED: &str = "operation not permitted";
 const ANY_CASE: bool = cfg!(any(target_os = "macos", windows));
 
 pub(crate) struct HiddenRule {
@@ -71,6 +72,7 @@ impl Hidden {
     pub fn only_walks(&self, cwd: &Path, command: &str) -> bool {
         let touched = touched(command, cwd, None);
         !touched.unread
+            && !touched.git
             && touched.found.iter().all(|touch| {
                 let (Touch::Read(path)
                 | Touch::ReadTree(path, _)
@@ -88,31 +90,73 @@ impl Hidden {
             .any(|rule| rule.covers(path) || real.as_ref().is_some_and(|real| rule.covers(real)))
     }
 
-    pub fn refused_a_file(&self, output: &str) -> bool {
+    pub fn refused_a_file(&self, output: &str, failed: bool) -> bool {
         let mut before = ["", ""];
+        let (mut explained, mut coded) = (false, false);
         for line in output.lines() {
-            if refusal(line) && !of_network(line, &before) {
-                return true;
+            if refusal(line) {
+                let spoken = says_refused(line);
+                let mut named = subjects(line);
+                named.retain(|path| spoken || path.starts_with('/'));
+                if of_network(line, &before) {
+                    explained = true;
+                } else if named.is_empty() && !spoken {
+                    coded = true;
+                } else if !named.is_empty() && named.iter().all(|path| self.away(path)) {
+                    explained = true;
+                } else {
+                    return true;
+                }
             }
             before = [before[1], line];
         }
-        false
+        failed && coded && !explained
+    }
+
+    fn away(&self, path: &str) -> bool {
+        let path = Path::new(path);
+        path.is_absolute() && !self.covers_any(path) && !self.covers_any(&path.join("_"))
+    }
+
+    fn named_note(&self, cwd: &Path, command: &str, output: &str) -> Option<String> {
+        let rule = self.named_in(cwd, output)?;
+        Some(if self.only_walks(cwd, command) {
+            format!("\n[Some files here are left out because of a deny rule ({rule}). Their names can be listed, but what's in them stays off limits: don't run this without the sandbox to get at it. Go on without them.]")
+        } else {
+            format!("\n{RULE_REFUSED} what this command tried to reach ({rule}), so the sandbox refused it. It stays off limits: don't run this without the sandbox to get at it, and don't look for another way to it. Go on without it, or tell the user.]")
+        })
+    }
+
+    fn untraced_note(
+        &self,
+        cwd: &Path,
+        command: &str,
+        output: &str,
+        failed: bool,
+    ) -> Option<String> {
+        let refused = !self.is_empty() && self.refused_a_file(output, failed);
+        (refused && !self.only_walks(cwd, command)).then(|| {
+            format!("\n{RULE_REFUSED} some files here and this refusal can't be traced, so a run without the sandbox goes to the user. If it was one of those files, it stays off limits: don't ask to run without the sandbox for it.]")
+        })
+    }
+
+    pub fn rule_note(&self, cwd: &Path, command: &str, output: &str) -> String {
+        self.named_note(cwd, command, output)
+            .or_else(|| self.untraced_note(cwd, command, output, false))
+            .unwrap_or_default()
     }
 
     pub fn note(&self, cwd: &Path, command: &str, output: &str, plan: bool) -> String {
-        let walks = !self.is_empty() && self.only_walks(cwd, command);
-        match self.named_in(cwd, output) {
-            Some(rule) if walks => return format!("\n[Some files here are left out because of a deny rule ({rule}). Their names can be listed, but what's in them stays off limits: don't run this without the sandbox to get at it. Go on without them.]"),
-            Some(rule) => return format!("\n{RULE_REFUSED} what this command tried to reach ({rule}), so the sandbox refused it. It stays off limits: don't run this without the sandbox to get at it, and don't look for another way to it. Go on without it, or tell the user.]"),
-            None => {}
+        if let Some(note) = self.named_note(cwd, command, output) {
+            return note;
         }
         let mut note = String::from(if plan {
             "\n[Sandbox denied this command. Leave Plan mode before asking to run unsandboxed.]"
         } else {
             "\n[Sandbox denied this command. Set unsandboxed: true to ask the user to run it outside the sandbox.]"
         });
-        if !self.is_empty() && !walks && self.refused_a_file(output) {
-            let _ = write!(note, "\n{RULE_REFUSED} some files here and this refusal can't be traced, so a run without the sandbox goes to the user. If it was one of those files, it stays off limits: don't ask to run without the sandbox for it.]");
+        if let Some(untraced) = self.untraced_note(cwd, command, output, true) {
+            note.push_str(&untraced);
         } else if !self.is_empty() && !plan {
             note.push_str("\n[If it was a file that a deny rule covers, it stays off limits: don't ask to run without the sandbox for it.]");
         }
@@ -142,9 +186,45 @@ impl Hidden {
 
 fn refusal(line: &str) -> bool {
     let line = line.to_ascii_lowercase();
-    ["operation not permitted", "eperm", " deny("]
+    [NOT_PERMITTED, "eperm", " deny("]
         .iter()
         .any(|mark| line.contains(mark))
+}
+
+fn says_refused(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    line.contains(NOT_PERMITTED) || line.contains(" deny(")
+}
+
+fn paths_in(text: &str) -> Vec<&str> {
+    let quoted: Vec<&str> = text.split(['\'', '"', '`']).skip(1).step_by(2).collect();
+    if !quoted.is_empty() {
+        return quoted;
+    }
+    let starts = |at: usize| {
+        text[..at]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace)
+    };
+    text.match_indices('/')
+        .find(|(at, _)| starts(*at))
+        .map(|(at, _)| text[at..].trim_end_matches([' ', ':', ',', '.', ';', '(', ')', ']']))
+        .into_iter()
+        .collect()
+}
+
+fn subjects(line: &str) -> Vec<&str> {
+    let (before, after) = match line.to_ascii_lowercase().find(NOT_PERMITTED) {
+        Some(at) => (&line[..at], &line[at + NOT_PERMITTED.len()..]),
+        None => ("", line),
+    };
+    let found = paths_in(after);
+    if !found.is_empty() {
+        return found;
+    }
+    let before = before.trim_end_matches([':', ' ']);
+    paths_in(before.rsplit(": ").next().unwrap_or(before))
 }
 
 fn of_network(line: &str, before: &[&str]) -> bool {
@@ -165,7 +245,8 @@ fn of_network(line: &str, before: &[&str]) -> bool {
     let line = line.to_ascii_lowercase();
     line.split_whitespace()
         .filter(|token| !token.contains('/'))
-        .flat_map(|token| token.split(|c: char| !c.is_ascii_alphanumeric() && c != '-'))
+        .map(|token| token.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
+        .map(|token| token.split('(').next().unwrap_or(token))
         .any(|word| WORDS.contains(&word))
         || !line.contains('/')
             && before
@@ -232,7 +313,7 @@ fn class(chars: &mut Peekable<Chars>) -> Option<String> {
         }
         members.extend(start..=end);
     }
-    if ANY_CASE {
+    if ANY_CASE && !negated {
         let other: Vec<char> = members
             .iter()
             .flat_map(|c| [c.to_ascii_lowercase(), c.to_ascii_uppercase()])

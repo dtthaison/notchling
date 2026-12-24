@@ -69,6 +69,42 @@ const PATCHES: &[&str] = &[
     "--word-diff",
 ];
 const GREP_VALUES: &[&str] = &["-A", "-B", "-C", "--max-depth", "--threads"];
+const GIT_OTHERS: &[&str] = &[
+    "am",
+    "apply",
+    "archive",
+    "bisect",
+    "bundle",
+    "cat-file",
+    "cherry",
+    "checkout-index",
+    "clone",
+    "diff-files",
+    "diff-index",
+    "diff-tree",
+    "format-patch",
+    "hash-object",
+    "merge-file",
+    "merge-tree",
+    "notes",
+    "range-diff",
+    "read-tree",
+    "sparse-checkout",
+    "submodule",
+    "update-index",
+    "update-ref",
+    "whatchanged",
+    "worktree",
+    "write-tree",
+];
+const PLAIN_OPTIONS: &[&str] = &[
+    "--no-pager",
+    "-P",
+    "--no-optional-locks",
+    "--literal-pathspecs",
+];
+const OPTIONS_WITH_A_VALUE: &[&str] = &["--git-dir", "--work-tree", "--namespace"];
+const COUNTS: &[&str] = &["-n", "--max-count", "--skip"];
 
 fn blob(word: &str) -> Option<&str> {
     match word.strip_prefix(':') {
@@ -89,6 +125,8 @@ fn shows_content(sub: &str, rest: &[String]) -> bool {
         "checkout" | "reset" | "restore" | "stash" => ("p", PATCHES),
         "commit" => ("pv", &["--patch", "--verbose"]),
         "status" => ("v", &["--verbose"]),
+        "add" | "stage" => ("eip", &["--edit", "--interactive", "--patch"]),
+        "fsck" => ("", &["--lost-found"]),
         _ => return false,
     };
     rest.iter()
@@ -109,26 +147,76 @@ fn top(dir: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+fn builtin(sub: &str) -> bool {
+    [GIT_NAMES, GIT_CHANGES, PRINTS, GIT_QUIET, GIT_OTHERS]
+        .iter()
+        .any(|list| list.contains(&sub))
+        || matches!(sub, "add" | "stage")
+}
+
+fn object_id(word: &str) -> bool {
+    let word = word.split("^{").next().unwrap_or(word);
+    (4..=64).contains(&word.len()) && word.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn by_id(sub: &str, rest: &[String]) -> bool {
+    let mut before = "";
+    rest.iter().take_while(|word| *word != "--").any(|word| {
+        let counted = COUNTS.contains(&std::mem::replace(&mut before, word));
+        let unsure = matches!(sub, "show" | "cat-file") && word.contains('$');
+        !counted
+            && !word.starts_with('-')
+            && (unsure
+                || word
+                    .split("..")
+                    .any(|side| object_id(side.trim_start_matches('.'))))
+    })
+}
+
+fn remote(word: &str) -> bool {
+    !word.starts_with("file:")
+        && (word.contains("://")
+            || word
+                .split_once(':')
+                .is_some_and(|(host, _)| host.contains('@') && !host.contains('/')))
+}
+
+fn local(dir: Option<&Path>, word: &str) -> bool {
+    word.starts_with(['/', '.', '~'])
+        || word.starts_with("file:")
+        || dir.is_some_and(|dir| {
+            let there = dir.join(word);
+            there.join(".git").exists() || there.join("HEAD").is_file() || there.is_file()
+        })
+}
+
+fn names_a_local_store(dir: Option<&Path>, sub: &str, rest: &[String]) -> bool {
+    let first = rest.first().map(String::as_str);
+    let takes = matches!(sub, "clone" | "fetch" | "pull" | "push")
+        || sub == "remote" && matches!(first, Some("add" | "set-url"))
+        || sub == "config" && rest.iter().any(|word| word.starts_with("remote."));
+    takes
+        && rest
+            .iter()
+            .map(|word| word.strip_prefix("--repo=").unwrap_or(word))
+            .filter(|word| !word.starts_with('-'))
+            .take_while(|word| !remote(word))
+            .enumerate()
+            .any(|(at, word)| local(dir, word) || (at == 0 || sub == "clone") && word.contains('$'))
+}
+
 impl Finder<'_> {
     pub(super) fn git(&mut self, dir: Option<&Path>, args: &[String], globs: &[bool]) {
-        let Some(mut dir) = dir.map(Path::to_path_buf) else {
-            self.unread();
-            return;
-        };
-        if self.elsewhere {
-            self.stored(&dir);
-        }
+        self.out.git = true;
+        let mut dir = dir.map(Path::to_path_buf);
+        let mut own_store = !self.elsewhere;
         let mut at = 0;
         loop {
             match args.get(at).map(String::as_str) {
-                Some("--no-pager" | "-P") => at += 1,
+                Some(word) if PLAIN_OPTIONS.contains(&word) => at += 1,
                 Some("-C") => {
                     let to = args.get(at + 1).map(String::as_str).unwrap_or("");
-                    let Some(to) = self.paths(Some(&dir), to, false).pop() else {
-                        self.unread();
-                        return;
-                    };
-                    dir = to;
+                    dir = self.paths(dir.as_deref(), to, false).pop();
                     at += 2;
                 }
                 Some("-c") if args.len() > at + 1 => {
@@ -138,8 +226,8 @@ impl Finder<'_> {
                 Some("--version" | "--help") => return,
                 Some(word) if word.starts_with('-') => {
                     self.unread();
-                    self.stored(&dir);
-                    return;
+                    own_store = false;
+                    at += 1 + usize::from(OPTIONS_WITH_A_VALUE.contains(&word));
                 }
                 _ => break,
             }
@@ -155,11 +243,32 @@ impl Finder<'_> {
             && rest
                 .iter()
                 .any(|word| !word.starts_with('-') && word.contains(':'));
-        let prints = matches!(sub, "blame" | "annotate") || blobs || git_prints(args);
+        let prints = matches!(sub, "blame" | "annotate")
+            || blobs
+            || PRINTS.contains(&sub) && git_prints(&args[at..]);
+        let shows = shows_content(sub, rest);
+        let listed = lists
+            || matches!(sub, "add" | "stage")
+            || GIT_NAMES.contains(&sub)
+            || GIT_QUIET.contains(&sub);
+        let writes_only = (GIT_CHANGES.contains(&sub) || sub == "pull") && !shows;
+        let id = !writes_only && by_id(sub, rest);
+        let quiet = listed && !prints && !shows && sub != "pull" && !(sub == "show" && id);
+        let known = own_store && dir.is_some() && builtin(sub) && !id;
+        if !quiet && !known || names_a_local_store(dir.as_deref(), sub, rest) {
+            self.out.store_unknown = true;
+        }
+        let Some(dir) = dir else {
+            self.unread();
+            return;
+        };
         match sub {
             _ if lists && !prints => {}
             _ if PRINTS.contains(&sub) && prints => self.git_shows(&dir, sub, rest, globs),
             "add" | "stage" => {
+                if shows {
+                    self.stored(&dir);
+                }
                 self.staged = true;
                 for (at, word) in rest.iter().enumerate() {
                     if !word.starts_with('-') && !dir.join(word).is_dir() {
@@ -169,12 +278,12 @@ impl Finder<'_> {
             }
             _ if GIT_NAMES.contains(&sub) => {
                 self.git_takes(&dir, rest);
-                if shows_content(sub, rest) {
+                if shows {
                     self.stored(&dir);
                 }
             }
             _ if GIT_CHANGES.contains(&sub) => {
-                if shows_content(sub, rest) {
+                if shows {
                     self.stored(&dir);
                 }
                 self.git_changes(&dir, sub, rest, globs);
@@ -186,7 +295,7 @@ impl Finder<'_> {
                     self.reads(Some(&root), path, false);
                     self.reads(Some(&dir), path, false);
                 }
-                if !GIT_QUIET.contains(&sub) {
+                if !GIT_QUIET.contains(&sub) || shows {
                     self.stored(&dir);
                 }
             }

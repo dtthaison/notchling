@@ -617,6 +617,77 @@ fn what_git_keeps_is_asked_for_however_git_is_told_to_give_it() {
 }
 
 #[test]
+fn git_asks_when_the_folder_it_works_in_is_not_known() {
+    let project = Project::new();
+    indexed(&project, &["secret/x.txt", "src/a.rs"]);
+    for command in [
+        "cd ~/work && git show HEAD:secret/x.txt",
+        "cd ~/work && git log -p",
+        "cd \"$X\" && git diff",
+        "git -C \"$X\" show HEAD",
+        "cd ~/work && git checkout HEAD -- .",
+    ] {
+        let found = walled(&project, Mode::Full, command);
+        assert_eq!(found.asked, 1, "{command}: {:?}", found.verdict);
+    }
+    for command in ["cd ~/work && git status", "cd \"$X\" && git log --oneline"] {
+        let found = walled(&project, Mode::Full, command);
+        assert!(found.ran_freely(), "{command}: {:?}", found.verdict);
+    }
+}
+
+#[test]
+fn git_asks_when_it_may_leave_or_print_a_copy_no_rule_covers() {
+    let project = Project::new();
+    indexed(&project, &["secret/x.txt", "src/a.rs"]);
+    let clone = format!("git -C /tmp clone {} x", project.folder.display());
+    for command in [
+        "mkdir -p src/out && cd src/out && GIT_DIR=../../.git git checkout HEAD -- .",
+        "git init -q src/o && git -C src/o pull -q ../.. HEAD",
+        "git init -q src/o && git -C src/o fetch -q ../..",
+        "git remote add up ../.. && git pull up main",
+        "git clone . src/copy",
+        clone.as_str(),
+        "git ls-files -s secret && git show -s 1a2b3c4",
+        "git show --stat 1a2b3c4",
+        "git show -s \"$X\"",
+        "git show -s \"$(cat src/id)\"",
+        "git clone \"$X\" src/copy",
+    ] {
+        let found = walled(&project, Mode::Full, command);
+        assert_eq!(found.asked, 1, "{command}: {:?}", found.verdict);
+    }
+}
+
+#[test]
+fn everyday_git_where_no_denied_file_is_tracked_asks_nothing() {
+    let project = Project::new();
+    indexed(&project, &["src/a.rs"]);
+    for command in [
+        "git status",
+        "git diff",
+        "git log -p",
+        "git log -p -n 1000",
+        "git pull",
+        "git pull origin main",
+        "git push",
+        "git push -u origin main",
+        "git commit -m one",
+        "git add . && git commit -m one",
+        "git show",
+        "git show -s HEAD",
+        "git branch --show-current",
+        "git rev-parse --git-dir && git diff",
+        "git --no-optional-locks status",
+        "git clone https://example.com/a/b.git ./b",
+        "git checkout 1a2b3c4",
+    ] {
+        let found = walled(&project, Mode::Full, command);
+        assert!(found.ran_freely(), "{command}: {:?}", found.verdict);
+    }
+}
+
+#[test]
 fn an_unsandboxed_command_after_a_rule_refused_one_goes_to_the_user() {
     let project = Project::new();
     let input = json!({"command": "cargo build", "unsandboxed": true});

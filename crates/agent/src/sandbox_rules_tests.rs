@@ -145,6 +145,7 @@ fn a_glob_in_the_profile_matches_what_its_rule_matches() {
         "a/[!b]/c",
         "a[!1]*",
         "[a-c]*",
+        "[!a-z]*",
         "[]a]",
         "[-a]x",
         "a[.]env",
@@ -185,6 +186,8 @@ fn a_glob_in_the_profile_matches_what_its_rule_matches() {
         "a/c",
         "a/b/c",
         "a/x/c",
+        "a/B/c",
+        "Report.txt",
         "a/x/y/b",
         "aXb",
         "x1",
@@ -333,6 +336,11 @@ fn a_refused_file_that_cannot_be_traced_is_flagged_and_a_refused_connection_is_n
         "cat: nowhere/x: Operation not permitted",
         "cat: nowhere/socket/listen.rs: Operation not permitted",
         "PermissionError: [Errno 1] Operation not permitted",
+        "thread 'tests::connect_reads_the_key' panicked: Operation not permitted",
+        "test socket_reads_the_key ... FAILED: Operation not permitted",
+        "/bin/sh: nowhere/x: Operation not permitted",
+        "/usr/bin/python3: can't open file 'nowhere/x': [Errno 1] Operation not permitted",
+        "npm error code EPERM",
     ] {
         assert!(flagged(&hidden, output), "{output}");
         assert!(!flagged(&Hidden::default(), output), "{output}");
@@ -345,6 +353,43 @@ fn a_refused_file_that_cannot_be_traced_is_flagged_and_a_refused_connection_is_n
         "a test said to deny it",
     ] {
         assert!(!flagged(&hidden, output), "{output}");
+    }
+}
+
+#[test]
+fn a_refused_path_that_no_rule_covers_is_not_flagged() {
+    let (_root, folder) = project();
+    let hidden = rules(&folder, DENY).hidden();
+    let flagged = |output: &str| {
+        hidden
+            .note(&folder, "make", output, false)
+            .contains(RULE_REFUSED)
+    };
+    for output in [
+        "npm error code EPERM\nnpm error [Error: EPERM: operation not permitted, open '/Users/nobody/.npm/a b']",
+        "npm error [Error: EPERM: operation not permitted, rename '/Users/nobody/a' -> '/Users/nobody/b']",
+        "cp: /usr/local/made-up: Operation not permitted",
+        "/bin/sh: /Users/nobody/made-up: Operation not permitted",
+        "dd: failed to open '/Users/nobody/made-up': Operation not permitted",
+        "PermissionError: [Errno 1] Operation not permitted: '/Users/nobody/made-up'",
+        "error: could not lock config file /Users/nobody/made-up: Operation not permitted",
+        "Sandbox: tool(1) deny(1) file-write-create /Users/nobody/made-up",
+    ] {
+        assert!(!flagged(output), "{output}");
+    }
+}
+
+#[test]
+fn a_git_step_that_fails_on_a_denied_file_is_not_told_to_go_on() {
+    let (_root, folder) = project();
+    put(&folder, ".env", "content\n");
+    let hidden = rules(&folder, &["Read(.env)"]).hidden();
+    let output = "error: open(\".env\"): Operation not permitted\nfatal: adding files failed";
+    for command in ["git add .", "git add -A && git commit -m one"] {
+        assert!(!hidden.only_walks(&folder, command), "{command}");
+        let note = hidden.note(&folder, command, output, false);
+        assert!(note.contains(RULE_REFUSED), "{command}: {note}");
+        assert!(!note.contains("left out"), "{command}: {note}");
     }
 }
 
@@ -576,6 +621,24 @@ mod walled {
         }
         let copied = walled.run("cp -c src/a.txt src/b.txt && cat src/b.txt");
         assert_eq!(copied.content.trim(), "content");
+    }
+
+    #[test]
+    fn a_refusal_a_pipe_hides_is_still_told() {
+        let (_root, folder) = project();
+        put(&folder, "src/build.sh", "cat secret/x.txt\n");
+        put(&folder, "src/notes.md", "cat: x: Operation not permitted\n");
+        let Some(walled) = walled(&folder, DENY) else {
+            return;
+        };
+        let output = walled.run("sh src/build.sh 2>&1 | tail -20");
+        assert!(!output.is_error, "{}", output.content);
+        assert!(output.content.contains(RULE_REFUSED), "{}", output.content);
+        assert!(!output.content.contains("Set unsandboxed"));
+        let printed = walled.run("cat src/notes.md").content;
+        assert!(!printed.contains(RULE_REFUSED), "{printed}");
+        let plain = walled.run("sh src/build.sh 2>/dev/null; cat src/a.txt");
+        assert_eq!(plain.content.trim(), "content");
     }
 
     #[test]

@@ -194,6 +194,8 @@ pub(crate) struct Touched {
     pub found: Vec<Touch>,
     pub history: Vec<Touch>,
     pub unread: bool,
+    pub git: bool,
+    pub store_unknown: bool,
 }
 
 struct Finder<'a> {
@@ -806,7 +808,7 @@ pub(crate) fn touched(command: &str, folder: &Path, home: Option<&Path>) -> Touc
     let mut finder = Finder {
         home,
         staged: false,
-        elsewhere: ["--work-tree", "git_work_tree", "core.worktree"]
+        elsewhere: ["--work-tree", "git_work_tree", "core.worktree", "git_dir"]
             .iter()
             .any(|mark| command.to_ascii_lowercase().contains(mark)),
         out: Touched::default(),

@@ -222,6 +222,10 @@ impl Tool for Bash {
                 ToolOutput::error(text.trim_start_matches('\n'))
             }
             (None, Some(s)) if s.success() => {
+                if profile.is_some() {
+                    let note = ctx.hidden.rule_note(&ctx.cwd, command, &text);
+                    text.push_str(&note);
+                }
                 if text.is_empty() {
                     ToolOutput::ok("[no output]")
                 } else {
