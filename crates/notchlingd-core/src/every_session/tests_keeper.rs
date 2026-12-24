@@ -243,7 +243,7 @@ fn dropping_the_list_ends_the_keeper() {
 }
 
 #[test]
-fn a_folder_that_appears_or_is_replaced_is_read_and_watched_within_two_seconds() {
+fn a_folder_that_appears_is_read_and_watched_within_two_seconds() {
     let kept = Running::start(Rig::new(), FakeWatch::default());
     let two = kept.rig.dir.path().join("two");
     assert!(!lock(&kept.watch.opened)[0].contains(&two));
@@ -255,10 +255,19 @@ fn a_folder_that_appears_or_is_replaced_is_read_and_watched_within_two_seconds()
     until("the new folder", || kept.watch.opened() == 2);
     assert!(lock(&kept.watch.opened)[1].contains(&two));
     until("its rows", || kept.rig.second.reads() == 3);
-    std::fs::rename(&two, kept.rig.dir.path().join("old")).unwrap();
-    std::fs::create_dir_all(&two).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_is_replaced_is_read_and_watched_within_two_seconds() {
+    let kept = Running::start(Rig::new(), FakeWatch::default());
+    let one = kept.rig.dir.path().join("one");
+    assert!(lock(&kept.watch.opened)[0].contains(&one));
+    std::fs::rename(&one, kept.rig.dir.path().join("old")).unwrap();
+    std::fs::create_dir_all(&one).unwrap();
     kept.pass(CACHE_MS);
-    until("the other folder", || kept.watch.opened() == 3);
+    until("the other folder", || kept.watch.opened() == 2);
+    until("its rows", || kept.rig.first.reads() == 2);
 }
 
 fn polled(kept: &Running) {
