@@ -394,7 +394,7 @@ fn a_repaired_call_still_runs_after_a_normal_finish() {
 }
 
 #[test]
-fn resume_replays_a_bad_call_with_its_original_text_not_a_quoted_string() {
+fn resume_replays_a_bad_call_as_json_the_server_can_read() {
     let home = temp("resume-raw");
     let meta = Meta {
         id: "s2".into(),
@@ -440,6 +440,6 @@ fn resume_replays_a_bad_call_with_its_original_text_not_a_quoted_string() {
     let v: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(
         v["messages"][1]["tool_calls"][0]["function"]["arguments"],
-        "{oops"
+        "{}"
     );
 }
