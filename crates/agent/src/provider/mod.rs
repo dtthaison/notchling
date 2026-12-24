@@ -96,6 +96,7 @@ pub struct ChatRequest {
     pub temperature: Option<f64>,
     pub effort: Option<crate::model_options::Effort>,
     pub patient: bool,
+    pub waited: Waited,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -128,11 +129,12 @@ pub enum Delta {
     Busy {
         wait: std::time::Duration,
         say: bool,
+        so_far: Waited,
     },
 }
 
 pub const CUT: &str = "cut";
-pub use busy::BusyWaits;
+pub use busy::{BusyWaits, Waited};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Completion {

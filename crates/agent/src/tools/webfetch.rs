@@ -109,7 +109,7 @@ impl WebFetch {
         approve: &mut dyn FnMut(&Value) -> Result<Approval, String>,
         timeout: Duration,
     ) -> Result<String, String> {
-        let deadline = Instant::now() + timeout;
+        let mut deadline = Instant::now() + timeout;
         let mut approvals = HashMap::from([(target.domain().to_owned(), approval)]);
         let mut redirects = 0;
         loop {
@@ -121,7 +121,9 @@ impl WebFetch {
             let approval = if let Some(approval) = approvals.get(domain) {
                 *approval
             } else {
+                let asked = Instant::now();
                 let approval = approve(&json!({"url": target.url().as_str(), "prompt": null}))?;
+                deadline += asked.elapsed();
                 approvals.insert(domain.to_owned(), approval);
                 approval
             };

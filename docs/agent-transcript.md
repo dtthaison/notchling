@@ -24,7 +24,7 @@ Every line has `v` (1), `t` (the kind) and `ts` (milliseconds since 1970). A rea
 | `turn_end` | `turn`, `reason` (`done`, `interrupted`, `error`, `max_steps`, `loop`, `budget`, `ask`), `error?` |
 | `compaction` | `summary`, `upTo`, `upto?`, `before?`, `after?` |
 | `title` | `text` |
-| `note` | `kind` (`tools_off`, `no_sandbox`, `retry`, `cut`, `repair`, `network`, `no_end_mark`, `too_long`), `text` |
+| `note` | `kind` (`tools_off`, `no_sandbox`, `retry`, `cut`, `repair`, `network`, `no_end_mark`, `too_long`, `busy`, `reviewer`, `auto`, `ollama_context`), `text` |
 | `config` | `model?`, `mode?`, `network?`, `effort?` (a change in the middle of a session) |
 
 Content blocks are Anthropic's: `text`, `thinking`, `tool_use` (`id`, `name`, `input`) and `image` (`path`, `hash`: pictures are files under `<home>/attachments/<id>/`, never inline). The `content` field of a `tool_result` and the `attachments` field of a `user` line hold lists of blocks.

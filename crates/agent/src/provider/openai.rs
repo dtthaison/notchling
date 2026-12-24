@@ -2,8 +2,8 @@ use super::busy::gone_for_good;
 use super::openai_content::{messages_json, user_content};
 use super::textform::{calls_from, Piece, Splitter};
 use super::too_long::too_long;
-use super::BusyWaits;
 use super::CUT;
+use super::{BusyWaits, Waited};
 
 const ASSEMBLY_MAX: usize = 8 * 1024 * 1024;
 use super::{
@@ -87,7 +87,7 @@ impl OpenAi {
         path: &str,
         body: Option<Vec<u8>>,
         cancel: &Arc<AtomicBool>,
-        mut patient: Option<&mut dyn FnMut(Delta)>,
+        patient: Option<(&mut dyn FnMut(Delta), &mut Waited)>,
     ) -> Result<StreamResponse, ProviderError> {
         let url = self.endpoint.url_for(path);
         let mut headers = self
@@ -116,11 +116,15 @@ impl OpenAi {
             allow_plain: !self.endpoint.is_https(),
             trust: Trust::System,
         };
-        let (waits, most) = match patient {
-            Some(_) => (self.busy.clone(), usize::MAX),
-            None => (BusyWaits::short(&self.retry), self.retry.len()),
+        let mut own = Waited::default();
+        let (waits, most, mut tell, waited) = match patient {
+            Some((tell, waited)) => (self.busy.clone(), usize::MAX, Some(tell), waited),
+            None => {
+                let waits = BusyWaits::short(&self.retry);
+                (waits, self.retry.len(), None, &mut own)
+            }
         };
-        let (mut attempt, mut tries, mut waited, mut said) = (0, 0, Duration::ZERO, false);
+        let (mut attempt, mut tries) = (0, 0);
         loop {
             let mut response = match self.http.open(&request, cancel.clone()) {
                 Ok(r) => r,
@@ -133,9 +137,9 @@ impl OpenAi {
                 }
                 Err(m) => return Err(ProviderError::Network(self.masker.mask(&m))),
             };
-            let asked = response
-                .header("retry-after")
-                .and_then(|v| v.trim().parse::<u64>().ok());
+            let retry_after = response.header("retry-after");
+            let told_when = retry_after.is_some();
+            let asked = retry_after.and_then(|v| v.trim().parse::<u64>().ok());
             let wait = match response.status {
                 429 => {
                     let mut said_why = Vec::new();
@@ -144,20 +148,26 @@ impl OpenAi {
                         .by_ref()
                         .take(ERROR_BODY)
                         .read_to_end(&mut said_why);
-                    let again = tries < most && !gone_for_good(&String::from_utf8_lossy(&said_why));
+                    let again = tries < most
+                        && !gone_for_good(&String::from_utf8_lossy(&said_why), told_when);
                     let asked = asked.map(Duration::from_secs);
-                    let next = again.then(|| waits.next(tries, waited, asked)).flatten();
+                    let next = again.then(|| waits.next(*waited, asked)).flatten();
                     let Some(wait) = next else {
                         response.body = Box::new(Cursor::new(said_why));
                         return Ok(response);
                     };
                     tries += 1;
-                    if let Some(tell) = patient.as_mut() {
-                        let say = !said && waited + wait > waits.say_after;
-                        said |= say;
-                        tell(Delta::Busy { wait, say });
+                    let say = !waited.said && waited.total.saturating_add(wait) > waits.say_after;
+                    waited.tabled += usize::from(asked.is_none());
+                    waited.total = waited.total.saturating_add(wait);
+                    if let Some(tell) = tell.as_mut() {
+                        waited.said |= say;
+                        tell(Delta::Busy {
+                            wait,
+                            say,
+                            so_far: *waited,
+                        });
                     }
-                    waited += wait;
                     wait
                 }
                 500.. if attempt < self.retry.len() => {
@@ -502,10 +512,11 @@ impl Provider for OpenAi {
     ) -> Result<Completion, ProviderError> {
         let body = build_body(request).to_string().into_bytes();
         let mut retried_cut = false;
+        let mut waited = request.waited;
         loop {
             let patient = request
                 .patient
-                .then_some(&mut *on_delta as &mut dyn FnMut(Delta));
+                .then_some((&mut *on_delta as &mut dyn FnMut(Delta), &mut waited));
             let response = self.open(
                 "POST",
                 "/chat/completions",

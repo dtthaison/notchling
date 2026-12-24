@@ -129,6 +129,7 @@ pub fn probe_request(model: &str) -> ChatRequest {
         temperature: Some(0.0),
         effort: None,
         patient: false,
+        waited: Default::default(),
     }
 }
 

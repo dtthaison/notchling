@@ -116,6 +116,7 @@ pub fn request(model: &str, review: &Review) -> ChatRequest {
         temperature: None,
         effort: None,
         patient: true,
+        waited: Default::default(),
     }
 }
 
@@ -151,7 +152,7 @@ impl Reviewer for ChatReviewer {
         std::thread::spawn(move || {
             let told = send.clone();
             let answer = provider.complete(&request, &flag, &mut |delta| {
-                if let Delta::Busy { wait, say } = delta {
+                if let Delta::Busy { wait, say, .. } = delta {
                     let _ = told.send(Heard::Busy(wait, say));
                 }
             });

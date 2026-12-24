@@ -24,7 +24,7 @@ use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
 use crate::provider::textform::{coerce, schema_error};
 use crate::provider::{
-    ChatRequest, Completion, Message, Provider, ProviderError, Role, ToolCall, Usage, CUT,
+    ChatRequest, Completion, Message, Provider, ProviderError, Role, ToolCall, Usage, Waited, CUT,
 };
 use crate::secrets::Masker;
 use crate::tools::ledger::Ledger;
@@ -153,6 +153,7 @@ pub struct Session<'a> {
     shells: u32,
     gate: Option<Arc<dyn notchling_engine::checks::turn_gate::TurnGate>>,
     network: NetworkWaits,
+    waited: Waited,
     reached: bool,
     marks_end: bool,
     told_no_end: bool,
@@ -248,6 +249,7 @@ impl<'a> Session<'a> {
             shells: 0,
             gate: None,
             network: NetworkWaits::default(),
+            waited: Waited::default(),
             reached: false,
             marks_end: false,
             told_no_end: false,
@@ -379,6 +381,7 @@ impl<'a> Session<'a> {
             temperature: None,
             effort: self.input.effort,
             patient: true,
+            waited: self.waited,
         }
     }
 
@@ -521,6 +524,7 @@ impl<'a> Session<'a> {
         let mut outage = network::Outage::default();
         let mut slips = slips::Slips::default();
         self.bad_streak = 0;
+        self.waited = Waited::default();
         loop {
             if cancel.load(Ordering::SeqCst) {
                 out.stop = Stop::Interrupted;
@@ -555,6 +559,7 @@ impl<'a> Session<'a> {
             let completion = match whole {
                 Ok(c) => {
                     self.reached = true;
+                    self.waited = Waited::default();
                     if going_on {
                         self.keep_go_on(turn, &mut outage);
                     }
@@ -921,6 +926,9 @@ impl<'a> Session<'a> {
             if state == crate::auto_review::BUSY {
                 return answer::busy_note(writer.as_ref(), failed, on);
             }
+            if state == "deny" && cancel.load(Ordering::SeqCst) {
+                return;
+            }
             if let Some(w) = writer.as_ref() {
                 let line = Line::Permission {
                     call: call_id.clone(),
@@ -949,6 +957,9 @@ impl<'a> Session<'a> {
             .permissions
             .decide_access(&request, &access, &input, &masker, &mut note);
         self.note_spent(spent);
+        if cancel.load(Ordering::SeqCst) {
+            return Ran::failed(CANCELLED_BEFORE_RUN.to_string());
+        }
         if let Verdict::Refused(reason) = verdict {
             return Ran {
                 content: reason.clone(),
@@ -959,9 +970,6 @@ impl<'a> Session<'a> {
                 bad: false,
                 read: None,
             };
-        }
-        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
-            return Ran::failed(CANCELLED_BEFORE_RUN.to_string());
         }
         let started = Instant::now();
         let result = tool.run(&input, &ctx);

@@ -343,6 +343,7 @@ impl Session<'_> {
         cancel: &Arc<AtomicBool>,
         on: &mut dyn FnMut(Event),
     ) -> Result<bool, String> {
+        self.waited = Default::default();
         self.compact(Some(focus), cancel, on).map(|r| r.is_some())
     }
 
@@ -379,6 +380,7 @@ impl Session<'_> {
                 ],
                 max_tokens: Some(reserve(self.config.window).clamp(1, 1024) as u32),
                 patient: true,
+                waited: self.waited,
                 ..ChatRequest::default()
             };
             self.warn_ollama(estimate(&request), cancel, on);

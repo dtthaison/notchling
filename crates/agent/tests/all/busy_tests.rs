@@ -2,6 +2,7 @@
 use crate::common;
 
 use common::*;
+use notchling_agent::ask_card::{Card, CardAsk, Cards as CardStore, Reply};
 use notchling_agent::auto_reviewer::ChatReviewer;
 use notchling_agent::catalog::ToolsMode;
 use notchling_agent::permission::{Answer, Mode, Permissions, Prompter};
@@ -15,7 +16,7 @@ use notchling_agent::tools::{Class, Registry, Tool, ToolContext, ToolOutput};
 use notchling_agent::transcript::{Meta, Writer};
 use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -140,6 +141,10 @@ fn no_money_left_ends_at_once() {
         r#"{"error":{"message":"Your credit balance is too low to access the API"}}"#,
         r#"{"error":"Insufficient credits. Add more to keep going."}"#,
         r#"{"message":"Account balance is not enough"}"#,
+        r#"{"error":{"message":"Your project has exceeded its monthly spending cap."}}"#,
+        r#"{"error":{"message":"You reached your spending limit."}}"#,
+        r#"{"error":{"code":"insufficient_funds"}}"#,
+        r#"{"message":"Please recharge your account."}"#,
     ];
     for body in gone {
         for patient in [true, false] {
@@ -168,6 +173,61 @@ fn a_rate_limit_that_clears_by_itself_is_waited_for_even_when_it_names_billing()
         let p = keyless(&f).with_busy(table());
         assert_eq!(ask(&p, true).0.expect(message).text, "in");
     }
+}
+
+#[test]
+fn money_words_beside_a_time_to_wait_are_a_rate_limit() {
+    let mut told = busy_saying("Rate limit exceeded. Upgrade at /settings/billing");
+    told.headers.push(("Retry-After".into(), "0".into()));
+    let delay = ScriptedAnswer::new(
+        429,
+        r#"{"error":{"message":"Check your plan and billing details.","details":[{"retryDelay":"30s"}]}}"#,
+    );
+    for (which, answer) in [told, delay].into_iter().enumerate() {
+        let f = fake();
+        f.push(Ok(answer));
+        f.push(Ok(text_answer("in")));
+        let p = keyless(&f).with_busy(table());
+        assert!(ask(&p, true).0.is_ok(), "answer {which}");
+    }
+
+    let f = fake();
+    let mut gone = ScriptedAnswer::new(429, r#"{"error":{"code":"insufficient_quota"}}"#);
+    gone.headers.push(("Retry-After".into(), "0".into()));
+    push(&f, &gone, 8);
+    is_busy(ask(&keyless(&f).with_busy(table()), true).0);
+    assert_eq!(f.requests().len(), 1);
+}
+
+#[test]
+fn waits_the_server_asks_for_leave_the_table_for_answers_without_one() {
+    let f = fake();
+    push(&f, &busy_for("0"), 6);
+    f.push(Ok(busy()));
+    f.push(Ok(text_answer("in")));
+    let p = keyless(&f).with_busy(table());
+    assert_eq!(ask(&p, true).0.expect("waited").text, "in");
+}
+
+#[test]
+fn a_second_try_after_a_cut_stream_counts_the_wait_already_made() {
+    let f = fake();
+    push(&f, &busy(), 3);
+    let mut cut = ScriptedAnswer::new(200, "data: {\"choices\":[{\"delta\":{\"content\":\"");
+    cut.then_error = Some("reset".into());
+    f.push(Ok(cut));
+    push(&f, &busy(), 8);
+    let p = keyless(&f).with_busy(BusyWaits {
+        say_after: Duration::ZERO,
+        ..table()
+    });
+    let (result, deltas) = ask(&p, true);
+    is_busy(result);
+    assert_eq!(f.requests().len(), 8);
+    let said = deltas
+        .iter()
+        .filter(|d| matches!(d, Delta::Busy { say: true, .. }));
+    assert_eq!(said.count(), 1);
 }
 
 #[test]
@@ -227,7 +287,7 @@ fn a_wait_is_said_once_when_it_passes_the_limit() {
     let waits: Vec<(Duration, bool)> = deltas
         .iter()
         .filter_map(|d| match d {
-            Delta::Busy { wait, say } => Some((*wait, *say)),
+            Delta::Busy { wait, say, .. } => Some((*wait, *say)),
             _ => None,
         })
         .collect();
@@ -332,6 +392,7 @@ fn a_turn_waits_for_a_busy_endpoint_and_says_so_in_the_terminal_and_the_transcri
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("busy"), "{notes:?}");
     let written = std::fs::read_to_string(path).unwrap();
+    lines_match_the_schema(&written);
     let kept: Vec<&str> = written
         .lines()
         .filter(|line| line.contains(&format!("\"kind\":\"{BUSY_NOTE}\"")))
@@ -387,6 +448,121 @@ fn a_summary_of_a_long_conversation_waits_like_the_turn() {
     assert_eq!(f.requests().len(), before + 7);
 }
 
+fn lines_match_the_schema(written: &str) {
+    let schema = schema::load();
+    for line in written.lines() {
+        let value: Value = serde_json::from_str(line).unwrap();
+        let checked = schema::check(&schema, &schema, &value, "line");
+        assert_eq!(checked, Ok(()), "{line}");
+    }
+}
+
+fn long_conversation(f: &Arc<ScriptedStream>) -> Session<'static> {
+    let waits = BusyWaits {
+        say_after: Duration::ZERO,
+        ..table()
+    };
+    let mut s = session(f, waits, None, 4096);
+    for _ in 0..3 {
+        f.push(Ok(text_answer("noted")));
+        assert_eq!(run(&mut s, "a short one").0, Stop::Done);
+    }
+    s
+}
+
+#[test]
+fn a_summary_that_stayed_busy_leaves_the_turn_no_second_wait() {
+    let f = fake();
+    let mut s = long_conversation(&f);
+    let before = f.requests().len();
+    push(&f, &busy(), 8);
+    f.push(Ok(text_answer("never asked for")));
+    let (stop, error, notes) = run(&mut s, &"word ".repeat(2000));
+    assert_eq!(stop, Stop::Error);
+    assert!(error.unwrap().starts_with("The endpoint is busy (429)"));
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(f.requests().len(), before + 8);
+}
+
+#[test]
+fn the_next_turn_has_its_own_wait() {
+    let f = fake();
+    let mut s = session(&f, table(), None, 32768);
+    push(&f, &busy(), 7);
+    assert_eq!(run(&mut s, "go").0, Stop::Error);
+    for _ in 0..2 {
+        push(&f, &busy(), 6);
+        f.push(Ok(text_answer("back")));
+        assert_eq!(run(&mut s, "go on").0, Stop::Done);
+    }
+}
+
+#[test]
+fn each_step_of_a_turn_has_its_own_wait() {
+    let f = fake();
+    push(&f, &busy(), 6);
+    f.push(Ok(tool_answer("c1", "Change", "{}")));
+    push(&f, &busy(), 6);
+    f.push(Ok(text_answer("done")));
+    let mut s = changing(&f, Permissions::headless(Mode::Full), None);
+    let (stop, error, _) = run(&mut s, "change it");
+    assert_eq!((stop, error), (Stop::Done, None));
+}
+
+struct StopsAsking(Arc<AtomicBool>);
+
+impl Prompter for StopsAsking {
+    fn confirm(&self, _: &str, _: &str) -> Answer {
+        self.0.store(true, Ordering::SeqCst);
+        Answer::No
+    }
+
+    fn ask(&self, _: &str, _: &[String]) -> Option<String> {
+        None
+    }
+}
+
+impl CardStore for StopsAsking {
+    fn open(&self, _: &Card) -> Result<String, String> {
+        Ok("card".into())
+    }
+
+    fn wait(&self, _: &str, _: Duration, _: &AtomicBool) -> Result<Reply, String> {
+        self.0.store(true, Ordering::SeqCst);
+        Err("cancelled".into())
+    }
+
+    fn withdraw(&self, _: &str) {}
+}
+
+#[test]
+fn a_stop_while_an_approval_waits_is_a_cancelled_call_not_a_denial() {
+    for card in [false, true] {
+        let f = fake();
+        f.push(Ok(tool_answer("c1", "Change", "{}")));
+        let stop = cancel();
+        let asked = Arc::new(StopsAsking(stop.clone()));
+        let permissions = match card {
+            false => Permissions::new(Mode::Ask, Some(asked)),
+            true => Permissions::headless(Mode::Ask).with_cards(CardAsk {
+                cards: asked,
+                limit: Duration::from_secs(5),
+                cancel: stop.clone(),
+            }),
+        };
+        let home = temp("busy-stop");
+        let writer = Writer::create(&home, meta(&home), 1_796_380_800_000, Masker::none()).unwrap();
+        let path = writer.path().to_path_buf();
+        let out = changing(&f, permissions, Some(writer)).run("change it", &stop, &mut |_| {});
+        assert_eq!(out.stop, Stop::Interrupted);
+        assert_eq!(out.denied, 0, "card {card}: {:?}", out.denials);
+        let written = std::fs::read_to_string(path).unwrap();
+        lines_match_the_schema(&written);
+        assert!(!written.contains("\"state\":\"deny\""), "{written}");
+        assert!(written.contains("cancelled before this ran"), "{written}");
+    }
+}
+
 struct Change;
 
 impl Tool for Change {
@@ -423,6 +599,34 @@ impl Prompter for Cards {
     fn ask(&self, _: &str, _: &[String]) -> Option<String> {
         None
     }
+}
+
+fn changing(
+    f: &Arc<ScriptedStream>,
+    permissions: Permissions,
+    writer: Option<Writer>,
+) -> Session<'static> {
+    let p: &'static OpenAi = Box::leak(Box::new(keyless(f).with_busy(table())));
+    let registry: &'static Registry = Box::leak(Box::new(Registry::new().with(Box::new(Change))));
+    let config = Config {
+        model: "qwen".into(),
+        system: "system".into(),
+        max_steps: 10,
+        max_budget_tokens: None,
+        tools: ToolsMode::Auto,
+        window: 32768,
+        source: "oneshot".into(),
+        context: String::new(),
+    };
+    Session::new(
+        p,
+        registry,
+        config,
+        std::env::temp_dir(),
+        writer,
+        Masker::none(),
+    )
+    .with_permissions(permissions)
 }
 
 fn reviewed(
@@ -480,6 +684,7 @@ fn a_reviewer_waiting_for_a_busy_endpoint_is_said_and_then_decides() {
     assert_eq!(judged.requests().len(), 6);
     assert_eq!(cards.0.load(Ordering::SeqCst), 0);
     let written = std::fs::read_to_string(path).unwrap();
+    lines_match_the_schema(&written);
     assert_eq!(written.matches(&notes[0]).count(), 1, "{written}");
     assert!(written.contains("\"state\":\"allow\""), "{written}");
     assert!(!written.contains("\"state\":\"busy\""), "{written}");
@@ -514,6 +719,7 @@ fn a_stop_ends_a_reviewers_wait_without_a_card() {
     assert!(started.elapsed() < Duration::from_millis(1200));
     pressed.join().unwrap();
     assert_eq!(out.stop, Stop::Interrupted);
+    assert_eq!(out.denied, 0, "{:?}", out.denials);
     assert_eq!(cards.0.load(Ordering::SeqCst), 0);
     assert!(results.iter().all(|r| r != "changed"), "{results:?}");
     assert_eq!(f.requests().len(), 1);

@@ -250,6 +250,7 @@ impl Provider for Waits {
         on_delta(Delta::Busy {
             wait: self.wait,
             say: true,
+            so_far: Default::default(),
         });
         let end = std::time::Instant::now() + self.held;
         while std::time::Instant::now() < end {

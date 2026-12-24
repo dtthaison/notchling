@@ -23,8 +23,11 @@ pub(super) fn busy_note(writer: Option<&Shared>, failed: &mut bool, on: &mut dyn
 
 impl Session<'_> {
     pub(super) fn heed_busy(&mut self, delta: Delta, on: &mut dyn FnMut(Event)) {
-        if let Delta::Busy { say: true, .. } = delta {
-            busy_note(self.writer.as_ref(), &mut self.transcript_failed, on);
+        if let Delta::Busy { say, so_far, .. } = delta {
+            self.waited = so_far;
+            if say {
+                busy_note(self.writer.as_ref(), &mut self.transcript_failed, on);
+            }
         }
     }
 

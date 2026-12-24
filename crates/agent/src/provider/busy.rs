@@ -1,7 +1,21 @@
 use std::time::Duration;
 
-const MONEY: &[&str] = &["billing", "credit", "credits", "balance"];
-const CLEARS: &[&str] = &["per min", "per sec", "try again in", "retry in"];
+const MONEY: &[&str] = &["billing", "credit", "credits", "balance", "recharge"];
+const MONEY_PHRASES: &[&str] = &["spending cap", "spending limit", "insufficient funds"];
+const CLEARS: &[&str] = &[
+    "per min",
+    "per sec",
+    "try again in",
+    "retry in",
+    "retrydelay",
+];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Waited {
+    pub tabled: usize,
+    pub total: Duration,
+    pub said: bool,
+}
 
 #[derive(Clone, Debug)]
 pub struct BusyWaits {
@@ -35,27 +49,28 @@ impl BusyWaits {
         }
     }
 
-    pub(super) fn next(
-        &self,
-        tries: usize,
-        waited: Duration,
-        asked: Option<Duration>,
-    ) -> Option<Duration> {
+    pub(super) fn next(&self, waited: Waited, asked: Option<Duration>) -> Option<Duration> {
         let wait = match asked {
             Some(asked) => asked.min(self.longest).max(self.shortest),
-            None => *self.delays.get(tries)?,
+            None => *self.delays.get(waited.tabled)?,
         };
-        (waited.saturating_add(wait) <= self.in_all).then_some(wait)
+        (waited.total.saturating_add(wait) <= self.in_all).then_some(wait)
     }
 }
 
-pub(super) fn gone_for_good(body: &str) -> bool {
+pub(super) fn gone_for_good(body: &str, told_when: bool) -> bool {
     let said = body.to_lowercase();
     if said.contains("insufficient_quota") {
         return true;
     }
-    !CLEARS.iter().any(|sign| said.contains(sign))
-        && said
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|word| MONEY.contains(&word))
+    if told_when || CLEARS.iter().any(|sign| said.contains(sign)) {
+        return false;
+    }
+    let words: Vec<&str> = said
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let spaced = words.join(" ");
+    words.iter().any(|word| MONEY.contains(word))
+        || MONEY_PHRASES.iter().any(|phrase| spaced.contains(phrase))
 }
