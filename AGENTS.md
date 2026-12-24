@@ -23,7 +23,7 @@ Run the tests after a change to logic, and add a test with any new pure logic or
 
 - Tests never touch Keychain, real logins, ssh, `gh` or the real `~/.claude`, `~/.codex`, `~/.gemini`: roots are parameters; use fixtures, recordings and fakes. Test account and limit switching through a harness, never by switching.
 - Never refresh the active account's token, or any token in use: refresh tokens rotate, and the session holding the old one is signed out.
-- In the `Claude Code-credentials` item replace only `claudeAiOauth` (it also holds MCP logins); in `~/.claude.json` only `oauthAccount`. Logins go through `/usr/bin/security`, never the Security framework (ad hoc rebuilds lose access); exceptions: the vault's item, `Notchling Switch Choices`.
+- In the `Claude Code-credentials` item replace only `claudeAiOauth` (it also holds MCP logins); in `~/.claude.json` only `oauthAccount`. Logins go through `/usr/bin/security`, never the Security framework (ad hoc rebuilds lose access); login exceptions: the vault's item, `Notchling Switch Choices`.
 - `~/.claude/settings.json` is the user's real config. Change only Notchling's own hook entries (matched on the `--hook` command), keep a backup and keep their other hooks.
 - The hook must never hang Claude Code: on any error, no daemon or its deadline, `notchling hook` prints nothing and exits 0.
 - `agentconsole.v1` is shared with phones and older Macs: add optional fields and ops, never rename or remove one. Change `protocol/` first; never edit the generated types by hand (`GUARD-PROTOCOL-GEN`).
