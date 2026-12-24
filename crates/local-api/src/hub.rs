@@ -90,6 +90,12 @@ impl Hub {
         })
     }
 
+    pub(crate) fn followed(&self, topic: &str) -> bool {
+        self.entries()
+            .values()
+            .any(|e| e.topics.iter().any(|t| t == topic))
+    }
+
     pub(crate) fn counts(&self) -> ClientCounts {
         let mut counts = ClientCounts::default();
         for entry in self.entries().values() {

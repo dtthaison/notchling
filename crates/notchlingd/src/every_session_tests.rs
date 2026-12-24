@@ -316,6 +316,22 @@ fn all_lists_every_tool_with_the_bridge_off() {
 }
 
 #[test]
+fn an_unreadable_antigravity_app_store_leaves_the_other_store_alone() {
+    let fixture = Fixture::new("every-agy-stores");
+    fixture.antigravity(AGY_ID, "Edit the agy file", "IDLE", 60);
+    let app =
+        notchling_engine::tools::agy::app_store::root_beside(&fixture.layout.antigravity_dir());
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join(DB_NAME), "not a database").unwrap();
+    let every = every(&fixture);
+    let listed = |at: i64| -> Vec<String> { every.agents(at).into_iter().map(|a| a.id).collect() };
+    let now = now_ms();
+    assert_eq!(listed(now), vec![format!("agy:{AGY_ID}")]);
+    let later = now + 20 * CACHE_MS;
+    assert_eq!(listed(later), vec![format!("agy:{AGY_ID}")]);
+}
+
+#[test]
 fn a_codex_child_is_not_listed() {
     let fixture = Fixture::new("every-child");
     fixture.codex(CODEX_ID, None, "The parent");

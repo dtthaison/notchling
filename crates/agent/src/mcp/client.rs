@@ -38,6 +38,11 @@ impl std::fmt::Display for McpError {
 }
 
 impl McpError {
+    pub(super) fn refused(&self) -> bool {
+        matches!(self, McpError::Closed(detail)
+            if detail.starts_with("HTTP 401") || detail.starts_with("HTTP 403"))
+    }
+
     pub(super) fn cause(&self) -> Option<String> {
         match self {
             McpError::Timeout => Some("no answer in time".into()),

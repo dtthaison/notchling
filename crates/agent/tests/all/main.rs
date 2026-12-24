@@ -11,6 +11,8 @@ mod input_tests;
 mod loop_tests;
 mod mailbox_tests;
 mod mcp_cli_tests;
+#[cfg(unix)]
+mod mcp_headers_helper_tests;
 mod mcp_host_tests;
 mod mcp_http_tests;
 mod mcp_vault_headers_tests;

@@ -118,11 +118,15 @@ pub fn parse_add(text: &str) -> Result<Value, String> {
     };
     let mut server = Map::new();
     if first.starts_with("http://") || first.starts_with("https://") {
-        let headers = headers_of(rest).ok_or_else(bad)?;
+        let (helper, others) = helper_of(rest).ok_or_else(bad)?;
+        let headers = headers_of(&others).ok_or_else(bad)?;
         server.insert("type".into(), json!("http"));
         server.insert("url".into(), json!(first));
         if !headers.is_empty() {
             server.insert("headers".into(), Value::Object(headers));
+        }
+        if let Some(helper) = helper {
+            server.insert("headersHelper".into(), json!(helper));
         }
         if first.starts_with("http://") {
             server.insert("allowHttp".into(), json!(true));
@@ -155,6 +159,29 @@ pub fn parse_add(text: &str) -> Result<Value, String> {
 
 pub fn import_calls(found: &Import) -> Vec<Value> {
     found.found.iter().map(call_of).collect()
+}
+
+type Words<'a> = (Option<&'a str>, Vec<String>);
+
+fn helper_of(rest: &[String]) -> Option<Words<'_>> {
+    let mut helper = None;
+    let mut others = Vec::new();
+    let mut after = false;
+    for word in rest {
+        if let Some(command) = word.strip_prefix("headersHelper=") {
+            if helper.replace(command).is_some() {
+                return None;
+            }
+            after = true;
+            continue;
+        }
+        if after && pair(word).is_none() {
+            return None;
+        }
+        after = false;
+        others.push(word.clone());
+    }
+    Some((helper, others))
 }
 
 fn call_of(found: &import::Found) -> Value {
