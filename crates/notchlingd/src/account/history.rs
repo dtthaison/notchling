@@ -1,4 +1,4 @@
-use crate::providers_record::LastSwitched;
+use crate::providers_record::{LastSwitched, Unread};
 use notchling_engine::activity::{ActivityRow, DbQuery, EventsDb};
 use notchling_engine::cost::account_log::{AccountSwitches, Entry};
 use notchling_events::kinds::choices::Provider;
@@ -23,10 +23,8 @@ impl DbSwitches {
 }
 
 impl DbSwitches {
-    fn rows(&self, provider: Provider) -> Vec<ActivityRow> {
-        let Some(db) = self.db.get() else {
-            return Vec::new();
-        };
+    fn rows(&self, provider: Provider) -> Option<Vec<ActivityRow>> {
+        let db = self.db.get()?;
         let db = db.lock().unwrap_or_else(|e| e.into_inner());
         db.list(&DbQuery {
             kinds: vec![KIND.to_owned()],
@@ -34,7 +32,7 @@ impl DbSwitches {
             limit: MOST,
             ..DbQuery::default()
         })
-        .unwrap_or_default()
+        .ok()
     }
 }
 
@@ -47,8 +45,10 @@ fn went_to(row: &ActivityRow) -> Option<String> {
 }
 
 impl LastSwitched for DbSwitches {
-    fn last(&self, provider: Provider) -> Option<String> {
-        self.rows(provider)
+    fn last(&self, provider: Provider) -> Result<Option<String>, Unread> {
+        Ok(self
+            .rows(provider)
+            .ok_or(Unread)?
             .iter()
             .filter(|row| row.outcome == "ok")
             .filter(|row| {
@@ -57,14 +57,18 @@ impl LastSwitched for DbSwitches {
                     .and_then(serde_json::Value::as_str)
                     == Some(provider.name())
             })
-            .find_map(went_to)
+            .find_map(went_to))
     }
 }
 
 impl AccountSwitches for DbSwitches {
     fn switches(&self) -> Vec<Entry> {
+        self.recorded().unwrap_or_default()
+    }
+
+    fn recorded(&self) -> Option<Vec<Entry>> {
         let mut entries: Vec<Entry> = self
-            .rows(Provider::Claude)
+            .rows(Provider::Claude)?
             .into_iter()
             .filter(|row| row.outcome == "ok")
             .filter_map(|row| {
@@ -75,7 +79,7 @@ impl AccountSwitches for DbSwitches {
             })
             .collect();
         entries.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
-        entries
+        Some(entries)
     }
 }
 

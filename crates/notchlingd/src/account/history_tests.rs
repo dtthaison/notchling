@@ -1,5 +1,5 @@
 use super::DbSwitches;
-use crate::providers_record::LastSwitched;
+use crate::providers_record::{LastSwitched, Unread};
 use notchling_engine::activity::{ActivityRow, EventsDb};
 use notchling_engine::cost::account_log::AccountSwitches;
 use notchling_events::kinds::choices::Provider;
@@ -15,6 +15,16 @@ fn switched(seq: u64, ts: i64, provider: &str, to: &str, outcome: &str) -> Activ
 #[test]
 fn before_the_log_is_open_there_is_nothing() {
     assert!(DbSwitches::new().switches().is_empty());
+}
+
+#[test]
+fn a_log_that_is_not_open_is_unread_and_not_empty() {
+    let history = DbSwitches::new();
+    assert_eq!(history.last(Provider::Claude), Err(Unread));
+    assert_eq!(history.recorded(), None);
+    history.set(Arc::new(Mutex::new(EventsDb::memory().unwrap())));
+    assert_eq!(history.last(Provider::Claude), Ok(None));
+    assert_eq!(history.recorded(), Some(Vec::new()));
 }
 
 #[test]
@@ -75,8 +85,11 @@ fn other_tools_rows_between_claudes_change_nothing_and_each_tool_has_its_own_las
     ]);
     let history = history_of(&mixed);
     assert_eq!(seen(&history), seen(&history_of(&claude)));
-    assert_eq!(history.last(Provider::Claude).as_deref(), Some("b"));
-    assert_eq!(history.last(Provider::Codex).as_deref(), Some("y"));
-    assert_eq!(history.last(Provider::Agy).as_deref(), Some("z"));
-    assert_eq!(history.last(Provider::ClaudeDesktop), None);
+    assert_eq!(
+        history.last(Provider::Claude).unwrap().as_deref(),
+        Some("b")
+    );
+    assert_eq!(history.last(Provider::Codex).unwrap().as_deref(), Some("y"));
+    assert_eq!(history.last(Provider::Agy).unwrap().as_deref(), Some("z"));
+    assert_eq!(history.last(Provider::ClaudeDesktop), Ok(None));
 }

@@ -13,8 +13,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Unread;
+
 pub trait LastSwitched: Send + Sync {
-    fn last(&self, provider: Provider) -> Option<String>;
+    fn last(&self, provider: Provider) -> Result<Option<String>, Unread>;
 }
 
 #[derive(Default)]
@@ -112,16 +115,21 @@ impl Recorder {
         to: Option<String>,
         why: &SwitchWhy,
     ) {
-        if !entry.seeded {
-            entry.id = self.history.last(tool);
-            entry.seeded = true;
-        }
+        let switched = to.is_some();
         let Some(active) = to
             .or_else(|| provider.state().active_id)
             .and_then(|raw| self.opaque(provider, &raw))
         else {
             return;
         };
+        if !entry.seeded {
+            match self.history.last(tool) {
+                Ok(last) => entry.id = last,
+                Err(Unread) if !switched => return,
+                Err(Unread) => {}
+            }
+            entry.seeded = true;
+        }
         if entry.id.as_deref() == Some(active.as_str()) {
             return;
         }

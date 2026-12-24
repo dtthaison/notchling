@@ -18,7 +18,7 @@ use crate::accounts::{Login, Secret};
 use crate::cost::account_log::AccountSwitches;
 use crate::docfile::DocFile;
 use crate::lanes::LaneStore;
-use notchling_events::kinds::accounts::LoginAction;
+use notchling_events::kinds::accounts::{AccountCause, LoginAction};
 use notchling_events::kinds::choices::DoneOrFailed;
 use notchling_events::Emit;
 use profile::{
@@ -157,7 +157,11 @@ impl ClaudeAccounts {
             return;
         };
         if state.logged.is_none() {
-            state.logged = self.env.history.switches().pop().map(|entry| entry.id);
+            match self.env.history.recorded() {
+                Some(mut entries) => state.logged = entries.pop().map(|entry| entry.id),
+                None if why.cause == AccountCause::Other => return,
+                None => {}
+            }
         }
         if state.logged.as_deref() == Some(active.as_str()) {
             return;

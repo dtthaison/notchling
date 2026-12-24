@@ -734,6 +734,7 @@ impl AccountProvider for CodexStore {
         inner.usage.remove(id);
         inner.standing.remove(id);
         inner.notes.remove(id);
+        inner.fetched.remove(id);
         let accounts = inner.accounts.clone();
         self.save_book(&accounts);
         let _ = crate::organizations::Organizations::new(&self.paths.data_dir)

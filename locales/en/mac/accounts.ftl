@@ -283,7 +283,7 @@ accounts-remove-slow = Notchling is still removing the account. It stays listed 
 accounts-limits-error = Couldn't read limits. { $why }
 
 # Reason limits can't be read; $tool is the tool's name.
-accounts-limits-expired = The saved login is missing or has expired. Use this account once in { $tool }, or sign in again.
+accounts-limits-expired = The saved login is missing. Use this account once in { $tool }, or sign in again.
 
 # Reason limits can't be read: the server turned the login down. $tool is the tool's name.
 accounts-limits-refused = { $tool } refused the saved login. Use this account once in { $tool }, or sign in again.

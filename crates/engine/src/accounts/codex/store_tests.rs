@@ -468,6 +468,21 @@ fn removing_forgets_the_saved_login_and_the_name() {
 }
 
 #[test]
+fn a_removed_account_that_comes_back_has_its_limits_read_at_once() {
+    let rig = Rig::new("remove-reread", FakeProcs::new(), FakeApps::new());
+    rig.live(&login_at(FUTURE));
+    rig.http.ok(200, "{}");
+    rig.store.sync(false);
+    assert_eq!(rig.http.calls(), 1);
+    let id = rig.store.state().active_id.unwrap();
+    rig.store.remove(&id).unwrap();
+    rig.http.ok(200, "{}");
+    rig.store.sync(false);
+    assert_eq!(rig.store.state().active_id.as_deref(), Some(id.as_str()));
+    assert_eq!(rig.http.calls(), 2);
+}
+
+#[test]
 fn what_a_switch_would_interrupt_is_read_from_ps_and_the_app() {
     let procs = FakeProcs::new().answer(
         "/bin/ps -axo command=",

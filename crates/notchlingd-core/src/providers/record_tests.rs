@@ -3,7 +3,7 @@ use crate::event_assert::{of, text};
 use crate::limits_sources::ProviderLimits;
 use crate::providers_add_tests::{attempt_of, begin};
 use crate::providers_ops_tests::{codex_login, Rig};
-use crate::providers_record::{LastSwitched, Recorder};
+use crate::providers_record::{LastSwitched, Recorder, Unread};
 use notchling_engine::accounts::codex::{CodexDeps, CodexPaths, CodexStore};
 use notchling_engine::accounts::procs::{FakeApps, FakeProcs};
 use notchling_engine::limits::sources::{LimitWhy, ProviderSource};
@@ -12,22 +12,41 @@ use notchling_events::kinds::choices::{LimitWindow, Provider};
 use notchling_events::MemorySink;
 use notchling_local_api::ops;
 use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
 
 struct Last(Option<String>);
 
 impl LastSwitched for Last {
-    fn last(&self, _provider: Provider) -> Option<String> {
-        self.0.clone()
+    fn last(&self, _provider: Provider) -> Result<Option<String>, Unread> {
+        Ok(self.0.clone())
+    }
+}
+
+struct Late {
+    readable: Arc<AtomicBool>,
+    last: String,
+}
+
+impl LastSwitched for Late {
+    fn last(&self, _provider: Provider) -> Result<Option<String>, Unread> {
+        if !self.readable.load(Ordering::SeqCst) {
+            return Err(Unread);
+        }
+        Ok(Some(self.last.clone()))
     }
 }
 
 fn recording(rig: &Rig, last: Option<String>) -> (Arc<MemorySink>, Arc<Recorder>) {
+    recording_from(rig, Arc::new(Last(last)))
+}
+
+fn recording_from(rig: &Rig, history: Arc<dyn LastSwitched>) -> (Arc<MemorySink>, Arc<Recorder>) {
     let sink = Arc::new(MemorySink::new());
     let recorder = Arc::new(Recorder::new(
         sink.clone(),
-        Arc::new(Last(last)),
+        history,
         AccountIds::in_dir(&rig.root.join("daemon")),
         rig.room.clone(),
     ));
@@ -124,6 +143,51 @@ fn a_change_noticed_at_a_sync_and_a_switch_by_hand_are_recorded_with_their_cause
         .collect();
     assert_eq!(providers, ["codex", "codex"]);
     no_address(&sink);
+}
+
+#[test]
+fn a_history_that_could_not_be_read_is_read_again_before_anything_is_recorded() {
+    let rig = codex_rig("recunread");
+    let (a, b) = (
+        opaque(&rig, "codex", "u1:w1"),
+        opaque(&rig, "codex", "u2:w2"),
+    );
+    let readable = Arc::new(AtomicBool::new(false));
+    let (sink, _) = recording_from(
+        &rig,
+        Arc::new(Late {
+            readable: readable.clone(),
+            last: a.clone(),
+        }),
+    );
+    signed_in(&rig, "b@example.com", "u2", "w2");
+    assert!(moves(&sink).is_empty(), "{:?}", moves(&sink));
+
+    readable.store(true, Ordering::SeqCst);
+    list(&rig);
+    assert_eq!(moves(&sink), [(Some(a), b, "other".to_string())]);
+}
+
+#[test]
+fn a_switch_by_hand_is_recorded_though_the_history_cannot_be_read() {
+    let rig = codex_rig("recunreadswitch");
+    let a = opaque(&rig, "codex", "u1:w1");
+    let readable = Arc::new(AtomicBool::new(false));
+    let (sink, _) = recording_from(
+        &rig,
+        Arc::new(Late {
+            readable: readable.clone(),
+            last: a.clone(),
+        }),
+    );
+    signed_in(&rig, "a@example.com", "u1", "w1");
+    signed_in(&rig, "b@example.com", "u2", "w2");
+    assert!(moves(&sink).is_empty(), "{:?}", moves(&sink));
+
+    switch(&rig, "u1:w1").unwrap();
+    readable.store(true, Ordering::SeqCst);
+    list(&rig);
+    assert_eq!(moves(&sink), [(None, a, "user".to_string())]);
 }
 
 fn results(sink: &MemorySink) -> Vec<String> {

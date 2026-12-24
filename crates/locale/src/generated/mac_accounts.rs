@@ -695,7 +695,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" h ago")]),
             Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" min ago")]),
             Body::Parts(&[Part::Lit("Couldn't read limits. "), Part::Str(0)]),
-            Body::Parts(&[Part::Lit("The saved login is missing or has expired. Use this account once in "), Part::Str(0), Part::Lit(", or sign in again.")]),
+            Body::Parts(&[Part::Lit("The saved login is missing. Use this account once in "), Part::Str(0), Part::Lit(", or sign in again.")]),
             Body::Parts(&[Part::Lit("No answer from "), Part::Str(0), Part::Lit(". Notchling tries again later.")]),
             Body::Parts(&[Part::Lit("No answer from "), Part::Str(0), Part::Lit(". Open "), Part::Str(0), Part::Lit(" or one of its chats to read its limits.")]),
             Body::Plain("The Keychain couldn't be read. Notchling tries again later."),

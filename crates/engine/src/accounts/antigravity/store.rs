@@ -724,6 +724,11 @@ impl AccountProvider for AntigravityStore {
 
     fn remove(&self, id: &str) -> Result<(), AccountError> {
         let _op = lock(&self.op);
+        if lock(&self.inner).delegated.contains_key(id) {
+            return Err(AccountError::busy(
+                crate::words::delegate::antigravity_remove_busy(),
+            ));
+        }
         self.stop_refresh_and_wait();
         lock(&self.inner).last_saved = None;
         chunked::delete(&Checked(self.deps.keychain.as_ref()), SERVICE, id)

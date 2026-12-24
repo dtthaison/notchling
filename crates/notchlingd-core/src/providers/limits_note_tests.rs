@@ -89,6 +89,24 @@ fn a_spare_account_whose_token_ran_out_is_told_calmly_to_use_it_once() {
 }
 
 #[test]
+fn a_signed_out_login_is_not_called_expired() {
+    let mut login: Value =
+        serde_json::from_slice(&codex_login("a@example.com", "u1", "w1")).unwrap();
+    login["tokens"]
+        .as_object_mut()
+        .unwrap()
+        .remove("access_token");
+    let rig = spare_and_in_use("limits-signed-out", login.to_string().into_bytes());
+    rig.http.push(answered(200, USAGE));
+    let reply = usage(&rig);
+    let why = reply["errors"]["u1:w1"].as_str().unwrap_or_default();
+    assert!(why.contains("sign in again"), "{reply}");
+    assert!(!why.to_lowercase().contains("expired"), "{reply}");
+    assert!(reply.get("calm").is_none(), "{reply}");
+    no_secrets(&reply);
+}
+
+#[test]
 fn a_keychain_that_cannot_be_read_is_the_reason_the_row_shows() {
     let spare = codex_login("a@example.com", "u1", "w1");
     let rig = spare_and_in_use("limits-unread", spare);

@@ -281,6 +281,9 @@ delegate-codex-save-failed = Couldn’t save the renewed Codex login for { $acco
 # Error when switching the Codex account while a delegated run left a private login for it, on a system where Notchling can't read which processes use that login (it can on macOS and Linux only). Nothing changed.
 delegate-codex-seat-unsupported = Notchling can’t tell on this system whether a delegated run still uses this account’s login, so the account wasn’t changed.
 
+# Error when removing an Antigravity account while a delegated run still holds a private copy of its login. The account is still listed.
+delegate-antigravity-remove-busy = A delegated job runs on this Antigravity account, so it wasn’t removed. Try again when it ends.
+
 # Warning line of a delegated Codex run on another login in its own private Codex folder, when the small helper that keeps that login closed for exactly as long as Codex runs couldn't start. Codex then holds the login itself, so it stays closed until Codex and anything Codex started have ended. { $why } is the system's reason, in English.
 delegate-codex-seat-unsupervised = The login guard for this run couldn’t start ({ $why }), so this account’s login stays closed until Codex and everything it started have ended.
 

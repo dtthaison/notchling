@@ -197,6 +197,10 @@ pub mod delegate {
         text("delegate-agy-save-failed")
     }
 
+    pub fn antigravity_remove_busy() -> &'static str {
+        text("delegate-antigravity-remove-busy")
+    }
+
     pub fn builder_command_rules() -> &'static str {
         text("delegate-builder-command-rules")
     }
