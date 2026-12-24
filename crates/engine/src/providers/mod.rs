@@ -211,9 +211,18 @@ pub enum AddProgress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LimitsNote {
     SignedOut,
+    Expired,
     Refused,
     NoAnswer,
+    NoAnswerWhileClosed,
     Unreadable,
+    NoKeychain,
+}
+
+impl LimitsNote {
+    pub fn is_calm(self) -> bool {
+        self == LimitsNote::Expired
+    }
 }
 
 pub trait AccountProvider: Send + Sync {

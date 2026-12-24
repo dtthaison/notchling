@@ -292,6 +292,22 @@ fn a_sign_in_the_browser_fails_is_reported_as_failed() {
 }
 
 #[test]
+fn a_cancelled_sign_in_that_is_still_ending_shows_no_page() {
+    let r = signed_in("add-cancelled-slow");
+    let url = r.provider.begin_add().unwrap().sign_in_url.unwrap();
+    let held = std::net::TcpStream::connect(("127.0.0.1", port_of(&url))).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    r.provider.cancel_add();
+    let state = r.provider.state();
+    assert!(!state.adding);
+    assert_eq!(state.sign_in_url, None);
+    let again = r.provider.begin_add().unwrap().sign_in_url.unwrap();
+    assert_ne!(again, url, "a new sign-in, not the cancelled one");
+    drop(held);
+    r.provider.abandon_add();
+}
+
+#[test]
 fn a_sign_in_the_user_began_is_neither_replaced_nor_cancelled() {
     let r = signed_in("add-busy");
     let theirs = r

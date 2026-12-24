@@ -665,7 +665,7 @@ impl AccountProvider for AntigravityStore {
     fn limits_note(&self, id: &str) -> Option<LimitsNote> {
         let inner = lock(&self.inner);
         let asked = inner.active.as_deref() == Some(id) && inner.unanswered.as_deref() == Some(id);
-        asked.then_some(LimitsNote::NoAnswer)
+        asked.then_some(LimitsNote::NoAnswerWhileClosed)
     }
 
     fn logged_as(&self) -> Option<Provider> {
@@ -725,6 +725,7 @@ impl AccountProvider for AntigravityStore {
     fn remove(&self, id: &str) -> Result<(), AccountError> {
         let _op = lock(&self.op);
         self.stop_refresh_and_wait();
+        lock(&self.inner).last_saved = None;
         chunked::delete(&Checked(self.deps.keychain.as_ref()), SERVICE, id)
             .map_err(|e| AccountError::new(&e.to_string()))?;
         let mut inner = lock(&self.inner);
@@ -732,7 +733,6 @@ impl AccountProvider for AntigravityStore {
         if inner.usage.remove(id).is_some() {
             self.keep_usage(&inner.usage);
         }
-        inner.last_saved = None;
         let accounts = inner.accounts.clone();
         self.save_book(&accounts);
         let _ = crate::organizations::Organizations::new(&self.paths.data_dir)

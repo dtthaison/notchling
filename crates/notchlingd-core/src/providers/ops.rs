@@ -8,6 +8,7 @@ use notchling_engine::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation,
     ProviderRegistry, ProviderState, SwitchWhy,
 };
+use notchling_events::kinds::choices::DoneOrFailed;
 use notchling_local_api::{ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -453,6 +454,7 @@ impl ProvidersOps {
         let mut reports = serde_json::Map::new();
         let mut standing = serde_json::Map::new();
         let mut errors = serde_json::Map::new();
+        let mut calm = Vec::new();
         use notchling_engine::delegate::options::Tool;
         use notchling_engine::providers::ProviderId;
         let tool = match p.id().as_str() {
@@ -486,8 +488,11 @@ impl ProvidersOps {
                 reports.insert(account.id.clone(), json!(report));
             }
             if let Some(note) = p.limits_note(&account.id) {
-                let why = words::limits_note(note, p.id().as_str(), p.title());
+                let why = words::limits_note(note, p.title());
                 errors.insert(account.id.clone(), json!(why));
+                if note.is_calm() {
+                    calm.push(account.id.clone());
+                }
             }
             if let Some(s) = p.standing(&account.id).filter(|s| !s.is_empty()) {
                 standing.insert(account.id, s.to_json());
@@ -499,6 +504,9 @@ impl ProvidersOps {
         }
         if !errors.is_empty() {
             reply["errors"] = Value::Object(errors);
+        }
+        if !calm.is_empty() {
+            reply["calm"] = json!(calm);
         }
         if done.is_none() {
             reply["refreshing"] = json!(true);
@@ -665,8 +673,12 @@ impl ProvidersOps {
             let result = p
                 .remove(&id)
                 .map_err(|e| words::remove_failed(p.title(), e.message()));
-            if let (Ok(()), Some(recorder)) = (&result, sh.recorder.get()) {
-                recorder.removed(p.as_ref(), &id);
+            if let Some(recorder) = sh.recorder.get() {
+                let ended = match result {
+                    Ok(()) => DoneOrFailed::Done,
+                    Err(_) => DoneOrFailed::Failed,
+                };
+                recorder.removed(p.as_ref(), &id, ended);
             }
             drop(slot);
             let provider = p.id().as_str().to_string();
@@ -710,7 +722,7 @@ impl OpGroup for ProvidersOps {
     }
 }
 
-fn shown_id(id: &str) -> String {
+pub(crate) fn shown_id(id: &str) -> String {
     match id.strip_prefix(EMAIL_ID_PREFIX) {
         Some(email) => format!("{EMAIL_ID_PREFIX}{}", mask_email(email)),
         None => id.to_string(),

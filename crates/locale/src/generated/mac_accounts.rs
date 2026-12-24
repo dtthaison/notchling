@@ -397,119 +397,127 @@ pub mod words {
             crate::format(Text(37848, 70), &[Arg::Str(tool)])
         }
 
-        pub const LIMITS_NO_ANSWER_ANTIGRAVITY: Text = Text(37848, 71);
-
-        pub fn limits_no_answer_antigravity() -> &'static str {
-            LIMITS_NO_ANSWER_ANTIGRAVITY.get()
+        pub fn limits_no_answer_closed(tool: &str) -> String {
+            crate::format(Text(37848, 71), &[Arg::Str(tool)])
         }
 
-        pub fn limits_refused(tool: &str) -> String {
-            crate::format(Text(37848, 72), &[Arg::Str(tool)])
+        pub const LIMITS_NO_KEYCHAIN: Text = Text(37848, 72);
+
+        pub fn limits_no_keychain() -> &'static str {
+            LIMITS_NO_KEYCHAIN.get()
         }
 
-        pub fn limits_unreadable(tool: &str) -> String {
+        pub fn limits_ran_out(tool: &str) -> String {
             crate::format(Text(37848, 73), &[Arg::Str(tool)])
         }
 
-        pub const LOG_IN: Text = Text(37848, 74);
+        pub fn limits_refused(tool: &str) -> String {
+            crate::format(Text(37848, 74), &[Arg::Str(tool)])
+        }
+
+        pub fn limits_unreadable(tool: &str) -> String {
+            crate::format(Text(37848, 75), &[Arg::Str(tool)])
+        }
+
+        pub const LOG_IN: Text = Text(37848, 76);
 
         pub fn log_in() -> &'static str {
             LOG_IN.get()
         }
 
-        pub const NO_MATCH: Text = Text(37848, 75);
+        pub const NO_MATCH: Text = Text(37848, 77);
 
         pub fn no_match() -> &'static str {
             NO_MATCH.get()
         }
 
-        pub const OPEN_SESSION: Text = Text(37848, 76);
+        pub const OPEN_SESSION: Text = Text(37848, 78);
 
         pub fn open_session() -> &'static str {
             OPEN_SESSION.get()
         }
 
         pub fn paused_where_lane(lane: &str) -> String {
-            crate::format(Text(37848, 77), &[Arg::Str(lane)])
+            crate::format(Text(37848, 79), &[Arg::Str(lane)])
         }
 
-        pub const PAUSED_WHERE_MAIN: Text = Text(37848, 78);
+        pub const PAUSED_WHERE_MAIN: Text = Text(37848, 80);
 
         pub fn paused_where_main() -> &'static str {
             PAUSED_WHERE_MAIN.get()
         }
 
         pub fn remove_failed(tool: &str, why: &str) -> String {
-            crate::format(Text(37848, 79), &[Arg::Str(tool), Arg::Str(why)])
+            crate::format(Text(37848, 81), &[Arg::Str(tool), Arg::Str(why)])
         }
 
-        pub const REMOVE_SLOW: Text = Text(37848, 80);
+        pub const REMOVE_SLOW: Text = Text(37848, 82);
 
         pub fn remove_slow() -> &'static str {
             REMOVE_SLOW.get()
         }
 
-        pub const RENEW_FAILED: Text = Text(37848, 81);
+        pub const RENEW_FAILED: Text = Text(37848, 83);
 
         pub fn renew_failed() -> &'static str {
             RENEW_FAILED.get()
         }
 
-        pub const RENEWING: Text = Text(37848, 82);
+        pub const RENEWING: Text = Text(37848, 84);
 
         pub fn renewing() -> &'static str {
             RENEWING.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 83);
+        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 85);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
         }
 
-        pub const SIGN_IN_AGAIN: Text = Text(37848, 84);
+        pub const SIGN_IN_AGAIN: Text = Text(37848, 86);
 
         pub fn sign_in_again() -> &'static str {
             SIGN_IN_AGAIN.get()
         }
 
-        pub const SIGN_IN_UNDER_WAY: Text = Text(37848, 85);
+        pub const SIGN_IN_UNDER_WAY: Text = Text(37848, 87);
 
         pub fn sign_in_under_way() -> &'static str {
             SIGN_IN_UNDER_WAY.get()
         }
 
-        pub const STATS_PAUSED: Text = Text(37848, 86);
+        pub const STATS_PAUSED: Text = Text(37848, 88);
 
         pub fn stats_paused() -> &'static str {
             STATS_PAUSED.get()
         }
 
         pub fn stats_paused_days(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 87), &[Arg::Num(n.into())])
-        }
-
-        pub fn stats_paused_hours(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 88), &[Arg::Num(n.into())])
-        }
-
-        pub fn stats_paused_minutes(n: impl Into<Num>) -> String {
             crate::format(Text(37848, 89), &[Arg::Num(n.into())])
         }
 
-        pub const SWITCH: Text = Text(37848, 90);
+        pub fn stats_paused_hours(n: impl Into<Num>) -> String {
+            crate::format(Text(37848, 90), &[Arg::Num(n.into())])
+        }
+
+        pub fn stats_paused_minutes(n: impl Into<Num>) -> String {
+            crate::format(Text(37848, 91), &[Arg::Num(n.into())])
+        }
+
+        pub const SWITCH: Text = Text(37848, 92);
 
         pub fn switch() -> &'static str {
             SWITCH.get()
         }
 
-        pub const SWITCH_FAILED_CLAUDE: Text = Text(37848, 91);
+        pub const SWITCH_FAILED_CLAUDE: Text = Text(37848, 93);
 
         pub fn switch_failed_claude() -> &'static str {
             SWITCH_FAILED_CLAUDE.get()
         }
 
-        pub const TITLE: Text = Text(37848, 92);
+        pub const TITLE: Text = Text(37848, 94);
 
         pub fn title() -> &'static str {
             TITLE.get()
@@ -591,7 +599,9 @@ pub(super) const MODULE: Module = Module {
         "accounts-limits-error",
         "accounts-limits-expired",
         "accounts-limits-no-answer",
-        "accounts-limits-no-answer-antigravity",
+        "accounts-limits-no-answer-closed",
+        "accounts-limits-no-keychain",
+        "accounts-limits-ran-out",
         "accounts-limits-refused",
         "accounts-limits-unreadable",
         "accounts-log-in",
@@ -687,7 +697,9 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Couldn't read limits. "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("The saved login is missing or has expired. Use this account once in "), Part::Str(0), Part::Lit(", or sign in again.")]),
             Body::Parts(&[Part::Lit("No answer from "), Part::Str(0), Part::Lit(". Notchling tries again later.")]),
-            Body::Plain("No answer from Antigravity. Open Antigravity or an Antigravity chat to read its limits."),
+            Body::Parts(&[Part::Lit("No answer from "), Part::Str(0), Part::Lit(". Open "), Part::Str(0), Part::Lit(" or one of its chats to read its limits.")]),
+            Body::Plain("The Keychain couldn't be read. Notchling tries again later."),
+            Body::Parts(&[Part::Lit("This account's limits can't be read right now. Use this account once in "), Part::Str(0), Part::Lit(" and they show again.")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" refused the saved login. Use this account once in "), Part::Str(0), Part::Lit(", or sign in again.")]),
             Body::Parts(&[Part::Lit("The answer from "), Part::Str(0), Part::Lit(" couldn't be read.")]),
             Body::Plain("Log In"),

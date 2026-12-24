@@ -13,7 +13,7 @@ pub use tokens::Renewal;
 
 use crate::accounts::http::{HttpClient, HttpRequest, PROFILE_URL};
 use crate::accounts::json_splice::set_top_level;
-use crate::accounts::keychain::Keys;
+use crate::accounts::keychain::{KeychainError, Keys};
 use crate::accounts::{Login, Secret};
 use crate::cost::account_log::AccountSwitches;
 use crate::docfile::DocFile;
@@ -342,7 +342,10 @@ impl ClaudeAccounts {
                 .filter(|c| account_id_from_config(c).as_deref() == Some(id.as_str()))
                 .map(Login::into_value),
         };
-        let existing = self.saved_login(&id)?;
+        let existing = match self.env.keys.read_json(SAVED_SERVICE, &id) {
+            Err(KeychainError::Damaged) => None,
+            read => read?,
+        };
         let mut saved = existing.clone().unwrap_or_default();
         saved
             .0

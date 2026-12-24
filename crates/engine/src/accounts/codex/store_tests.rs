@@ -594,3 +594,43 @@ fn removing_an_account_forgets_its_shadow() {
     };
     assert!(!doc.shadow.accounts.contains_key("codex:user-1:ws-1"));
 }
+
+#[test]
+fn a_removal_of_the_account_in_use_that_kept_one_part_blocks_no_switch() {
+    for stuck in [0, 2, 4] {
+        let rig = Rig::new(
+            &format!("stuck-part-{stuck}"),
+            FakeProcs::new(),
+            FakeApps::new(),
+        );
+        rig.live(&login_for("b@example.com", "u2", "w1", FUTURE, "rt-b"));
+        rig.store.sync(false);
+        let long = super::testkit::big_login_for("u1", "w1", "rt-a", 2_600);
+        rig.live(&long);
+        rig.store.sync(false);
+        let part = crate::accounts::chunked::part_name("u1:w1", stuck);
+        assert!(rig.keychain.get(SERVICE, &part).is_some(), "{stuck}");
+
+        rig.keychain.fail_delete_of(Some(&part));
+        assert!(rig.store.remove("u1:w1").is_err());
+        rig.keychain.fail_delete_of(None);
+
+        assert_eq!(rig.store.switch_to("u2:w1"), Ok(()), "{stuck}");
+        assert_eq!(rig.store.switch_to("u1:w1"), Ok(()), "{stuck}");
+        assert_eq!(std::fs::read(rig.auth()).unwrap(), long, "{stuck}");
+    }
+}
+
+#[test]
+fn the_account_in_use_is_removed_and_saved_again_at_the_next_sync() {
+    let rig = Rig::new("remove-in-use", FakeProcs::new(), FakeApps::new());
+    rig.live(&login_for("b@example.com", "u2", "w1", FUTURE, "rt-b"));
+    rig.store.sync(false);
+    let mine = login_for("a@example.com", "u1", "w1", FUTURE, "rt-a");
+    rig.live(&mine);
+    rig.store.sync(false);
+    assert_eq!(rig.store.remove("u1:w1"), Ok(()));
+    rig.store.sync(false);
+    assert_eq!(rig.saved("u1:w1"), Some(mine));
+    assert_eq!(rig.store.switch_to("u2:w1"), Ok(()));
+}

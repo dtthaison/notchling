@@ -7,10 +7,12 @@ use crate::providers_record::{LastSwitched, Recorder};
 use notchling_engine::accounts::codex::{CodexDeps, CodexPaths, CodexStore};
 use notchling_engine::accounts::procs::{FakeApps, FakeProcs};
 use notchling_engine::limits::sources::{LimitWhy, ProviderSource};
+use notchling_engine::providers::{AccountProvider, SwitchWhy};
 use notchling_events::kinds::choices::{LimitWindow, Provider};
 use notchling_events::MemorySink;
 use notchling_local_api::ops;
 use serde_json::json;
+use std::sync::mpsc::channel;
 use std::sync::Arc;
 
 struct Last(Option<String>);
@@ -124,20 +126,119 @@ fn a_change_noticed_at_a_sync_and_a_switch_by_hand_are_recorded_with_their_cause
     no_address(&sink);
 }
 
+fn results(sink: &MemorySink) -> Vec<String> {
+    of(sink, "account.login")
+        .iter()
+        .map(|e| text(e, "result").unwrap())
+        .collect()
+}
+
 #[test]
-fn a_switch_or_a_removal_that_failed_is_not_recorded() {
+fn a_switch_that_failed_is_not_recorded() {
     let rig = codex_rig("recfail");
     let (sink, _) = recording(&rig, None);
     signed_in(&rig, "a@example.com", "u1", "w1");
     assert!(switch(&rig, "u9:w9").is_err());
-    rig.keychain.fail_deletes(true);
-    assert!(rig
-        .call(
-            ops::PROVIDERS_REMOVE,
-            json!({"provider": "codex", "id": "u1:w1"}),
-        )
-        .is_err());
     assert!(sink.events().is_empty(), "{:?}", sink.events());
+}
+
+#[test]
+fn a_removal_that_failed_is_recorded_as_failed_for_every_tool() {
+    let rig = codex_rig("recfailremove");
+    let (sink, _) = recording(&rig, None);
+    signed_in(&rig, "a@example.com", "u1", "w1");
+    rig.keychain.fail_deletes(true);
+    std::fs::create_dir_all(rig.root.join("state/desktop/uuid-a.cookies/held")).unwrap();
+    let tools = [
+        ("codex", "codex", "u1:w1"),
+        ("antigravity", "agy", "email:a@example.com"),
+        ("claudeDesktop", "claude_desktop", "uuid-a"),
+    ];
+    let mut expected = vec![];
+    for (provider, tool, id) in tools {
+        let args = json!({"provider": provider, "id": id});
+        assert!(rig.call(ops::PROVIDERS_REMOVE, args).is_err(), "{provider}");
+        expected.push((
+            tool.to_string(),
+            opaque(&rig, provider, id),
+            "removed".to_string(),
+        ));
+    }
+    assert_eq!(logins(&sink), expected);
+    assert_eq!(results(&sink), ["failed", "failed", "failed"]);
+    assert_eq!(sink.events().len(), 3, "{:?}", sink.events());
+    no_address(&sink);
+}
+
+#[test]
+fn a_switch_is_recorded_with_its_own_account_not_the_one_in_use_when_it_ends() {
+    let rig = codex_rig("recorder-order");
+    let sink = Arc::new(MemorySink::new());
+    let recorder = Recorder::new(
+        sink.clone(),
+        Arc::new(Last(None)),
+        AccountIds::in_dir(&rig.root.join("daemon")),
+        rig.room.clone(),
+    );
+    let store = codex_store(&rig);
+    for (email, user, workspace) in [
+        ("a@example.com", "u1", "w1"),
+        ("b@example.com", "u2", "w2"),
+        ("c@example.com", "u3", "w3"),
+    ] {
+        std::fs::write(rig.codex_auth(), codex_login(email, user, workspace)).unwrap();
+        store.sync(false);
+    }
+    std::thread::scope(|scope| {
+        let (switched, limit_switched) = channel();
+        let (hand, hand_switched) = channel::<()>();
+        let (recorder, store) = (&recorder, &store);
+        let limit = scope.spawn(move || {
+            recorder.switch(store, "u1:w1", SwitchWhy::limit(None, None), || {
+                store.switch_to("u1:w1")?;
+                switched.send(()).unwrap();
+                hand_switched.recv().unwrap();
+                Ok(())
+            })
+        });
+        limit_switched.recv().unwrap();
+        recorder
+            .switch(store, "u2:w2", SwitchWhy::USER, || {
+                store.switch_to("u2:w2")?;
+                hand.send(()).unwrap();
+                limit.join().unwrap()
+            })
+            .unwrap();
+    });
+    let (a, b, c) = (
+        opaque(&rig, "codex", "u1:w1"),
+        opaque(&rig, "codex", "u2:w2"),
+        opaque(&rig, "codex", "u3:w3"),
+    );
+    assert_eq!(
+        moves(&sink),
+        [
+            (Some(c), a.clone(), "limit_auto".to_string()),
+            (Some(a), b, "user".to_string()),
+        ]
+    );
+}
+
+fn codex_store(rig: &Rig) -> CodexStore {
+    CodexStore::new(
+        CodexDeps {
+            keychain: rig.keychain.clone(),
+            http: rig.http.clone(),
+            procs: rig.procs.clone(),
+            apps: rig.apps.clone(),
+            clock: Arc::new(|| 1_000_000.0),
+        },
+        CodexPaths {
+            home: rig.root.join("codex"),
+            state_dir: rig.root.join("state"),
+            data_dir: rig.root.clone(),
+        },
+    )
 }
 
 #[test]

@@ -36,11 +36,17 @@ pub struct Moving<'a> {
     recorder: &'a Recorder,
     provider: &'a dyn AccountProvider,
     why: SwitchWhy,
+    to: Option<String>,
 }
 
 impl Moving<'_> {
     pub fn ended(mut self, why: SwitchWhy) {
         self.why = why;
+    }
+
+    pub fn switched(mut self, why: SwitchWhy, to: &str) {
+        self.why = why;
+        self.to = Some(to.to_owned());
     }
 }
 
@@ -52,7 +58,9 @@ impl Drop for Moving<'_> {
         let mut seen = self.recorder.lock();
         let entry = seen.entry(tool.name()).or_default();
         entry.moving = entry.moving.saturating_sub(1);
-        self.recorder.note(entry, tool, self.provider, &self.why);
+        let to = self.to.take();
+        self.recorder
+            .note(entry, tool, self.provider, to, &self.why);
     }
 }
 
@@ -101,15 +109,15 @@ impl Recorder {
         entry: &mut Seen,
         tool: Provider,
         provider: &dyn AccountProvider,
+        to: Option<String>,
         why: &SwitchWhy,
     ) {
         if !entry.seeded {
             entry.id = self.history.last(tool);
             entry.seeded = true;
         }
-        let Some(active) = provider
-            .state()
-            .active_id
+        let Some(active) = to
+            .or_else(|| provider.state().active_id)
             .and_then(|raw| self.opaque(provider, &raw))
         else {
             return;
@@ -146,7 +154,7 @@ impl Recorder {
         let mut seen = self.lock();
         let entry = seen.entry(tool.name()).or_default();
         if entry.moving == 0 {
-            self.note(entry, tool, provider, &SwitchWhy::OTHER);
+            self.note(entry, tool, provider, None, &SwitchWhy::OTHER);
         }
     }
 
@@ -155,7 +163,7 @@ impl Recorder {
             let mut seen = self.lock();
             let entry = seen.entry(tool.name()).or_default();
             if entry.moving == 0 {
-                self.note(entry, tool, provider, &SwitchWhy::OTHER);
+                self.note(entry, tool, provider, None, &SwitchWhy::OTHER);
             }
             entry.moving += 1;
         }
@@ -163,6 +171,7 @@ impl Recorder {
             recorder: self,
             provider,
             why: SwitchWhy::OTHER,
+            to: None,
         }
     }
 
@@ -176,7 +185,7 @@ impl Recorder {
         let moving = self.moving(provider);
         let done = work();
         if done.is_ok() {
-            moving.ended(why);
+            moving.switched(why, id);
             if why.cause == AccountCause::LimitAuto {
                 self.room.publish(
                     topics::PROVIDERS,
@@ -191,7 +200,13 @@ impl Recorder {
         done
     }
 
-    fn login(&self, provider: &dyn AccountProvider, raw: &str, action: LoginAction) {
+    fn login(
+        &self,
+        provider: &dyn AccountProvider,
+        raw: &str,
+        action: LoginAction,
+        result: DoneOrFailed,
+    ) {
         let Some(tool) = provider.logged_as() else {
             return;
         };
@@ -203,18 +218,21 @@ impl Recorder {
                 provider: tool,
                 account: Ref::<Account>::new(&account),
                 action,
-                result: DoneOrFailed::Done,
+                result,
             },
-            Outcome::Ok,
+            match result {
+                DoneOrFailed::Done => Outcome::Ok,
+                _ => Outcome::Failed,
+            },
             now_ms(),
         ));
     }
 
     pub fn added(&self, provider: &dyn AccountProvider, raw: &str) {
-        self.login(provider, raw, LoginAction::Added);
+        self.login(provider, raw, LoginAction::Added, DoneOrFailed::Done);
     }
 
-    pub fn removed(&self, provider: &dyn AccountProvider, raw: &str) {
-        self.login(provider, raw, LoginAction::Removed);
+    pub fn removed(&self, provider: &dyn AccountProvider, raw: &str, result: DoneOrFailed) {
+        self.login(provider, raw, LoginAction::Removed, result);
     }
 }

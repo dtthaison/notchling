@@ -397,11 +397,7 @@ impl CodexStore {
             let login = if active.as_deref() == Some(account.id.as_str()) {
                 std::fs::read(auth_path(&self.paths.home)).ok()
             } else {
-                let saved = self.saved_checked(&account.id);
-                if matches!(saved, Ok(None)) {
-                    self.note_limits(&account.id, Some(LimitsNote::SignedOut));
-                }
-                saved.ok().flatten()
+                self.spare_login(&account.id)
             };
             if let Some(login) = login {
                 self.read_usage(&account.id, &login, now);
@@ -409,9 +405,24 @@ impl CodexStore {
         }
     }
 
+    fn spare_login(&self, id: &str) -> Option<Vec<u8>> {
+        let note = match self.saved_checked(id) {
+            Ok(Some(login)) => return Some(login),
+            Ok(None) | Err(KeychainError::Damaged) => LimitsNote::SignedOut,
+            Err(_) => LimitsNote::NoKeychain,
+        };
+        self.note_limits(id, Some(note));
+        None
+    }
+
     fn read_usage(&self, id: &str, login: &[u8], now: f64) {
         let Some(access) = login::access(login, now) else {
-            self.note_limits(id, Some(LimitsNote::SignedOut));
+            let note = if login::ran_out(login, now) {
+                LimitsNote::Expired
+            } else {
+                LimitsNote::SignedOut
+            };
+            self.note_limits(id, Some(note));
             return;
         };
         let data = match self.fetch_usage(&access) {
@@ -714,6 +725,7 @@ impl AccountProvider for CodexStore {
 
     fn remove(&self, id: &str) -> Result<(), AccountError> {
         let _op = lock(&self.op);
+        lock(&self.inner).last_saved = None;
         chunked::delete(&Checked(self.deps.keychain.as_ref()), SERVICE, id)
             .map_err(|e| AccountError::new(&e.to_string()))?;
         self.forget_seats(id);

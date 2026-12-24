@@ -62,3 +62,53 @@ fn an_expired_token_sends_no_request_and_says_how_to_renew_it() {
     assert_eq!(rig.http.calls(), 0);
     no_secrets(&reply);
 }
+
+const USAGE: &str = r#"{"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":12,"limit_window_seconds":18000,"reset_at":2000000}}}"#;
+
+fn spare_and_in_use(tag: &str, spare: Vec<u8>) -> Rig {
+    let rig = Rig::new(tag, true, FakeProcs::new(), FakeApps::new());
+    for login in [spare, codex_login("b@example.com", "u2", "w2")] {
+        std::fs::write(rig.codex_auth(), login).unwrap();
+        rig.call(ops::PROVIDERS_LIST, json!({})).unwrap();
+    }
+    rig
+}
+
+#[test]
+fn a_spare_account_whose_token_ran_out_is_told_calmly_to_use_it_once() {
+    let rig = spare_and_in_use("limits-spare-expired", expired_login());
+    rig.http.push(answered(200, USAGE));
+    let reply = usage(&rig);
+    let why = reply["errors"]["u1:w1"].as_str().unwrap_or_default();
+    assert!(why.contains("Use this account once in Codex"), "{reply}");
+    for word in ["sign in", "signed out", "expired"] {
+        assert!(!why.to_lowercase().contains(word), "{word}: {why}");
+    }
+    assert_eq!(reply["calm"], json!(["u1:w1"]), "{reply}");
+    no_secrets(&reply);
+}
+
+#[test]
+fn a_keychain_that_cannot_be_read_is_the_reason_the_row_shows() {
+    let spare = codex_login("a@example.com", "u1", "w1");
+    let rig = spare_and_in_use("limits-unread", spare);
+    rig.http.push(answered(401, ""));
+    rig.http.push(answered(200, USAGE));
+    let reply = usage(&rig);
+    let why = reply["errors"]["u1:w1"].as_str().unwrap_or_default();
+    assert!(why.contains("refused"), "{reply}");
+
+    rig.keychain.fail_reads(true);
+    rig.http.push(answered(200, USAGE));
+    let reply = usage(&rig);
+    let why = reply["errors"]["u1:w1"].as_str().unwrap_or_default();
+    assert!(why.contains("Keychain"), "{reply}");
+    assert!(!why.contains("refused"), "{reply}");
+    assert!(reply.get("calm").is_none(), "{reply}");
+
+    rig.keychain.fail_reads(false);
+    rig.http.push(answered(200, USAGE));
+    rig.http.push(answered(200, USAGE));
+    let reply = usage(&rig);
+    assert!(reply.get("errors").is_none(), "{reply}");
+}

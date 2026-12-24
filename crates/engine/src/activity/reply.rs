@@ -1,5 +1,6 @@
 use super::db::EventsDb;
 use super::row::{ActivityRow, DbQuery};
+use notchling_events::kinds::accounts::AccountCause;
 use notchling_events::registry;
 use notchling_events::spec::Group;
 use serde_json::{json, Map, Value};
@@ -288,8 +289,12 @@ pub fn row_json(row: &ActivityRow, names: &dyn Fn(&str, &str) -> Option<String>)
         "account.login" => &["provider", "action"],
         _ => &[],
     };
+    let first = f.get("from").is_none();
     for key in about {
         if let Some(value) = text(&f, key) {
+            if first && *key == "cause" && value == AccountCause::Other.name() {
+                continue;
+            }
             out[*key] = json!(value);
         }
     }

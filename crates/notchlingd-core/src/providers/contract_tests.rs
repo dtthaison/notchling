@@ -647,6 +647,27 @@ fn a_failed_remove_keeps_the_row() {
 }
 
 #[test]
+fn the_account_in_use_is_removed_and_comes_back_with_a_login_that_reads() {
+    for name in TOOLS {
+        let t = tool(name, "in-use");
+        let p = t.provider.as_ref();
+        p.remove(&t.active)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        p.sync(false);
+        let row = p
+            .state()
+            .accounts
+            .into_iter()
+            .find(|a| a.id == t.active)
+            .unwrap_or_else(|| panic!("{name}: the row is gone"));
+        assert!(row.switchable && !row.needs_login, "{name}");
+        assert_eq!(p.switch_to(&t.other), Ok(()), "{name}");
+        assert_eq!(p.switch_to(&t.active), Ok(()), "{name}");
+        assert_eq!(p.state().active_id, Some(t.active.clone()), "{name}");
+    }
+}
+
+#[test]
 fn no_reply_event_or_error_holds_a_token_or_a_login() {
     for name in TOOLS {
         let t = tool(name, "secrets");

@@ -125,6 +125,25 @@ fn an_account_row_says_the_tool_and_the_cause_or_what_was_done() {
 }
 
 #[test]
+fn a_first_account_with_none_before_it_says_nothing_about_a_change_outside() {
+    let switched = |seq: u64, fields: serde_json::Value| {
+        let row = row(seq, 1, "account.switched", "accounts", "ok", fields);
+        row_json(&row, &|_, _| None)
+    };
+    let first = switched(
+        1,
+        json!({"provider": "claude", "to": "acct-1", "cause": "other"}),
+    );
+    assert!(first.get("cause").is_none(), "{first}");
+    assert_eq!(first["provider"], "claude");
+    let later = switched(
+        2,
+        json!({"provider": "claude", "from": "acct-1", "to": "acct-2", "cause": "other"}),
+    );
+    assert_eq!(later["cause"], "other");
+}
+
+#[test]
 fn who_resolves_device_names() {
     let mut phone = row(1, 1, "phone.acted", "phone", "ok", json!({"op": "message"}));
     phone.actor_tier = Some("phone".into());

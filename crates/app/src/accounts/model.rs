@@ -306,6 +306,7 @@ fn provider_page(
                     .flatten()
             });
             let why = s.limit_errors.get(&p.id).and_then(|m| m.get(&a.id));
+            let calm = s.limit_calm.get(&p.id).is_some_and(|c| c.contains(&a.id));
             let codex_groups = (p.id == CODEX)
                 .then(|| {
                     limits::codex_groups(report, standing.and_then(|m| m.get(&a.id)), now, zone)
@@ -320,6 +321,10 @@ fn provider_page(
                 (None, None) => match (p.id.as_str(), in_use, why) {
                     (ANTIGRAVITY, true, _) => RowContent::Text {
                         text: "Open Antigravity or an Antigravity chat to read its limits.".into(),
+                        warning: false,
+                    },
+                    (_, _, Some(why)) if calm => RowContent::Text {
+                        text: why.clone(),
                         warning: false,
                     },
                     (_, _, Some(why)) => RowContent::Text {

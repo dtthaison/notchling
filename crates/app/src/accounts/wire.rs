@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use notchling_engine::cost::summary::Summary;
 use notchling_engine::limits::report::UsageReport;
@@ -352,6 +352,17 @@ pub fn parse_errors(v: &Value) -> BTreeMap<String, String> {
         .map(|m| {
             m.iter()
                 .filter_map(|(id, why)| Some((id.clone(), why.as_str()?.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn parse_calm(v: &Value) -> BTreeSet<String> {
+    v.get("calm")
+        .and_then(Value::as_array)
+        .map(|ids| {
+            ids.iter()
+                .filter_map(|id| Some(id.as_str()?.to_owned()))
                 .collect()
         })
         .unwrap_or_default()

@@ -109,6 +109,7 @@ pub struct FakeKeychain {
     fail_writes: Mutex<bool>,
     fail_reads: Mutex<bool>,
     fail_deletes: Mutex<bool>,
+    stuck: Mutex<Option<String>>,
 }
 
 impl FakeKeychain {
@@ -139,6 +140,10 @@ impl FakeKeychain {
 
     pub fn fail_deletes(&self, on: bool) {
         *lock(&self.fail_deletes) = on;
+    }
+
+    pub fn fail_delete_of(&self, account: Option<&str>) {
+        *lock(&self.stuck) = account.map(str::to_string);
     }
 
     pub fn get(&self, service: &str, account: &str) -> Option<String> {
@@ -181,7 +186,7 @@ impl Keychain for FakeKeychain {
 
     fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
         lock(&self.calls).push(format!("delete {service}/{account}"));
-        if *lock(&self.fail_deletes) {
+        if *lock(&self.fail_deletes) || lock(&self.stuck).as_deref() == Some(account) {
             return Err(KeychainError::Refused(1));
         }
         lock(&self.items).remove(&(service.to_string(), account.to_string()));

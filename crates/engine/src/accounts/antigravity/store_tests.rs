@@ -812,3 +812,25 @@ mod stale_limits {
         assert_eq!(fetched(&rig, "2"), Some(506.0));
     }
 }
+
+#[test]
+fn a_removal_of_the_account_in_use_that_kept_one_part_blocks_no_switch() {
+    for stuck in [0, 2, 4] {
+        let rig = Rig::new(&format!("stuck-part-{stuck}"), FakeApps::new());
+        rig.set_live(&fake_login("2222", "b@example.com", "t2"));
+        rig.store.sync(false);
+        let filler: String = "FAKE-claim-".chars().cycle().take(4_200).collect();
+        let long = fake_login("1111", "a@example.com", &filler);
+        assert_eq!(rig.keychain.delete(LIVE_SERVICE, LIVE_ACCOUNT), Ok(()));
+        std::fs::write(rig.token_file(), &long).unwrap();
+        rig.store.sync(false);
+        let part = crate::accounts::chunked::part_name("1111", stuck);
+        assert!(rig.keychain.get(SERVICE, &part).is_some(), "{stuck}");
+
+        rig.keychain.fail_delete_of(Some(&part));
+        assert!(rig.store.remove("1111").is_err());
+        rig.keychain.fail_delete_of(None);
+
+        assert_eq!(rig.store.switch_to("2222"), Ok(()), "{stuck}");
+    }
+}

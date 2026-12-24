@@ -129,6 +129,34 @@ fn a_delete_that_fails_keeps_the_header_so_a_second_try_finds_every_part() {
 }
 
 #[test]
+fn one_part_that_stays_behind_is_repaired_by_a_write_and_removed_by_a_second_try() {
+    for stuck in [0, 2, 4] {
+        let kc = FakeKeychain::new();
+        let value = fake_value(5_000);
+        write(&Plain(&kc), CODEX, "u:w", &value).unwrap();
+        let part = part_name("u:w", stuck);
+        kc.fail_delete_of(Some(&part));
+        assert!(delete(&Checked(&kc), CODEX, "u:w").is_err());
+        assert!(kc.get(CODEX, &part).is_some());
+        assert_eq!(read(&Plain(&kc), CODEX, "u:w"), Err(KeychainError::Damaged));
+
+        write(&Plain(&kc), CODEX, "u:w", &value).unwrap();
+        assert_eq!(
+            read(&Plain(&kc), CODEX, "u:w").unwrap().as_deref(),
+            Some(value.as_str())
+        );
+
+        assert!(delete(&Checked(&kc), CODEX, "u:w").is_err());
+        kc.fail_delete_of(None);
+        delete(&Checked(&kc), CODEX, "u:w").unwrap();
+        assert_eq!(kc.get(CODEX, "u:w"), None);
+        for i in 0..5 {
+            assert_eq!(kc.get(CODEX, &part_name("u:w", i)), None);
+        }
+    }
+}
+
+#[test]
 fn items_other_tools_read_are_never_split() {
     let kc = FakeKeychain::new();
     for (service, account) in [

@@ -291,8 +291,14 @@ accounts-limits-refused = { $tool } refused the saved login. Use this account on
 # Reason limits can't be read: the request got no answer. $tool is the tool's name.
 accounts-limits-no-answer = No answer from { $tool }. Notchling tries again later.
 
-# Reason limits can't be read for Antigravity, which only answers while it runs.
-accounts-limits-no-answer-antigravity = No answer from Antigravity. Open Antigravity or an Antigravity chat to read its limits.
+# Reason limits can't be read for a tool that only answers while it runs; $tool is the tool's name.
+accounts-limits-no-answer-closed = No answer from { $tool }. Open { $tool } or one of its chats to read its limits.
+
+# Note in an account's row, not a warning: its login's short-lived token ran out, and the tool renews it when the account is next used. $tool is the tool's name.
+accounts-limits-ran-out = This account's limits can't be read right now. Use this account once in { $tool } and they show again.
+
+# Reason limits can't be read: macOS wouldn't open the Keychain.
+accounts-limits-no-keychain = The Keychain couldn't be read. Notchling tries again later.
 
 # Reason limits can't be read: the answer wasn't in a form Notchling knows. $tool is the tool's name.
 accounts-limits-unreadable = The answer from { $tool } couldn't be read.

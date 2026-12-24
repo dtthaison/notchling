@@ -346,6 +346,27 @@ fn a_provider_row_says_why_its_limits_cannot_be_read() {
 }
 
 #[test]
+fn a_calm_note_about_limits_is_shown_as_it_is_and_is_no_warning() {
+    let mut s = snapshot(Shown::Claude);
+    let id = page(CODEX, &s, &on(), false, NOW, Zone::UTC).rows[1]
+        .id
+        .clone();
+    let reply = serde_json::json!({"errors": {id.clone(): "Use it once in Codex."},
+        "calm": [id.clone()]});
+    s.limit_errors
+        .insert(CODEX.into(), crate::accounts::wire::parse_errors(&reply));
+    s.limit_calm
+        .insert(CODEX.into(), crate::accounts::wire::parse_calm(&reply));
+    assert_eq!(
+        page(CODEX, &s, &on(), false, NOW, Zone::UTC).rows[1].content,
+        RowContent::Text {
+            text: "Use it once in Codex.".into(),
+            warning: false
+        }
+    );
+}
+
+#[test]
 fn a_closed_antigravity_is_a_plain_hint_and_no_warning() {
     let mut s = snapshot(Shown::Claude);
     s.usage.remove(ANTIGRAVITY);

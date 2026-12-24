@@ -1,5 +1,6 @@
 use crate::acting_ops::Room;
 use crate::consent_failure::Failure;
+use crate::providers_ops::shown_id;
 use notchling_engine::consent::Consent;
 use notchling_engine::organizations::Kind;
 use notchling_local_api::topics;
@@ -29,6 +30,7 @@ pub enum Watch {
     },
     ProviderRemove {
         provider: String,
+        id: String,
     },
     ProviderRefresh {
         provider: String,
@@ -167,12 +169,13 @@ impl Entry {
                     _ => None,
                 }
             }
-            Watch::ProviderRemove { provider } => {
-                if same(provider, "removeFailed") {
+            Watch::ProviderRemove { provider, id } => {
+                if same(provider, "removeFailed") && data["id"] == shown_id(id).as_str() {
                     let why = data["error"].as_str().unwrap_or(FAILED);
                     return Some(End::Refused(Failure::new("remove_failed", why)));
                 }
-                same(provider, "remove").then_some(End::Done(Value::Null))
+                (same(provider, "remove") && data["id"] == id.as_str())
+                    .then_some(End::Done(Value::Null))
             }
             Watch::ProviderRefresh { provider, id } => {
                 let ended = matches!(data["refresh"].as_str(), Some("done" | "failed"));

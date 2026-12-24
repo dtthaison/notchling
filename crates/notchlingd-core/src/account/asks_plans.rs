@@ -760,7 +760,7 @@ impl AccountAsks {
         &self,
         row: &Consent,
         watch: Option<Watch>,
-        reply: &Value,
+        (sent, reply): (&Value, &Value),
         started_ms: i64,
     ) {
         let state = reply["state"].as_str();
@@ -821,7 +821,10 @@ impl AccountAsks {
                 Some(Watch::ProviderSwitch { provider })
             }
             _ if op == ops::PROVIDERS_REMOVE && reply["removed"] == json!(false) => {
-                Some(Watch::ProviderRemove { provider })
+                Some(Watch::ProviderRemove {
+                    provider,
+                    id: sent["id"].as_str().unwrap_or_default().to_string(),
+                })
             }
             _ if op == ops::PROVIDERS_REFRESH && state == Some("refreshing") => {
                 Some(Watch::ProviderRefresh {

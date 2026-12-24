@@ -98,7 +98,8 @@ impl ClaudeCodeProvider {
 
     fn waiting_url(&self, add: &Add) -> Option<String> {
         let (login, url) = add.current.as_ref()?;
-        matches!(self.accounts.signins().outcome(login), Some(None)).then(|| url.clone())
+        let signins = self.accounts.signins();
+        (matches!(signins.outcome(login), Some(None)) && signins.running()).then(|| url.clone())
     }
 }
 

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -12,10 +12,10 @@ use serde_json::{json, Value};
 use super::agent::{parse_endpoints, parse_saved, Endpoint, Saved};
 use super::standing;
 use super::wire::{
-    parse_add, parse_claude_list, parse_claude_usage, parse_cost, parse_errors, parse_lanes,
-    parse_limits, parse_move_plan, parse_move_result, parse_outcome, parse_providers, parse_usage,
-    still_refreshing, working_ticket, AddProgress, Call, ClaudeList, ClaudeUsage, CostReply, Lane,
-    LimitsStatus, MovePlan, MoveResult, Outcome, ProviderList, Renewal,
+    parse_add, parse_calm, parse_claude_list, parse_claude_usage, parse_cost, parse_errors,
+    parse_lanes, parse_limits, parse_move_plan, parse_move_result, parse_outcome, parse_providers,
+    parse_usage, still_refreshing, working_ticket, AddProgress, Call, ClaudeList, ClaudeUsage,
+    CostReply, Lane, LimitsStatus, MovePlan, MoveResult, Outcome, ProviderList, Renewal,
 };
 use crate::actions::{Socket, Transport};
 use crate::chat::data::DataRoot;
@@ -34,6 +34,7 @@ pub struct Snapshot {
     pub usage: BTreeMap<String, BTreeMap<String, UsageReport>>,
     pub standing: BTreeMap<String, BTreeMap<String, Standing>>,
     pub limit_errors: BTreeMap<String, BTreeMap<String, String>>,
+    pub limit_calm: BTreeMap<String, BTreeSet<String>>,
     pub claude_usage: ClaudeUsage,
     pub limits: LimitsStatus,
     pub cost: Option<CostReply>,
@@ -60,6 +61,7 @@ struct Forced {
     standing: BTreeMap<String, BTreeMap<String, Standing>>,
     claude: Option<ClaudeUsage>,
     errors: BTreeMap<String, BTreeMap<String, String>>,
+    calm: BTreeMap<String, BTreeSet<String>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -292,6 +294,7 @@ impl Accounts {
                 forced.providers.insert(p.id.clone(), parse_usage(&v));
                 forced.standing.insert(p.id.clone(), standing::parse(&v));
                 forced.errors.insert(p.id.clone(), parse_errors(&v));
+                forced.calm.insert(p.id.clone(), parse_calm(&v));
             }
         }
         forced.claude = self
@@ -338,6 +341,7 @@ impl Accounts {
         let mut usage = BTreeMap::new();
         let mut standings = BTreeMap::new();
         let mut errors = BTreeMap::new();
+        let mut calm = BTreeMap::new();
         if let (true, Ok(list)) = (sync, &providers) {
             for p in list.providers.iter().filter(|p| p.can(USAGE)) {
                 if let Some(reports) = forced.providers.remove(&p.id) {
@@ -350,10 +354,12 @@ impl Accounts {
                         p.id.clone(),
                         forced.errors.remove(&p.id).unwrap_or_default(),
                     );
+                    calm.insert(p.id.clone(), forced.calm.remove(&p.id).unwrap_or_default());
                 } else if let Ok(v) = self.call(&Call::providers_usage(&p.id, false)) {
                     usage.insert(p.id.clone(), parse_usage(&v));
                     standings.insert(p.id.clone(), standing::parse(&v));
                     errors.insert(p.id.clone(), parse_errors(&v));
+                    calm.insert(p.id.clone(), parse_calm(&v));
                 }
             }
         }
@@ -387,6 +393,7 @@ impl Accounts {
                 s.usage = usage;
                 s.standing = standings;
                 s.limit_errors = errors;
+                s.limit_calm = calm;
             }
             if let Some(read) = claude_usage.filter(|_| on) {
                 s.claude_usage = read;
@@ -395,6 +402,7 @@ impl Accounts {
                 s.usage.clear();
                 s.standing.clear();
                 s.limit_errors.clear();
+                s.limit_calm.clear();
                 s.claude_usage = ClaudeUsage::default();
             }
             s.error = None;
@@ -621,10 +629,12 @@ impl Accounts {
         let reports = parse_usage(&v);
         let reached = standing::parse(&v);
         let errors = parse_errors(&v);
+        let calm = parse_calm(&v);
         self.update(|s| {
             s.usage.insert(provider.to_owned(), reports);
             s.standing.insert(provider.to_owned(), reached);
             s.limit_errors.insert(provider.to_owned(), errors);
+            s.limit_calm.insert(provider.to_owned(), calm);
         });
         Ok(())
     }

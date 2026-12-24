@@ -287,7 +287,7 @@ impl AccountAsks {
         let started = self.consent.now();
         match run(&raw) {
             Ok(reply) => {
-                self.after_run(&row, watch, &reply, started);
+                self.after_run(&row, watch, (&raw, &reply), started);
                 Ok(reply)
             }
             Err(e) => {
