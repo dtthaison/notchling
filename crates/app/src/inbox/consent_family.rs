@@ -472,6 +472,9 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &capped(&arg(args, "summary")?),
             &clean(args, "secrets", 200)?,
         ),
+        "consent-endpoint-mcp-helper" => {
+            t::consent::endpoint_mcp_helper(&clean(args, "command", HELPER_CHARS)?)
+        }
         "consent-endpoint-mcp-remove" => t::consent::endpoint_mcp_remove(&clean(args, "name", 56)?),
         "consent-endpoint-claude-mcp-add" => t::consent::endpoint_claude_mcp_add(
             &clean(args, "name", 56)?,
@@ -765,6 +768,7 @@ pub fn applied_note(reply: &Value, parts: &[Part]) -> Option<String> {
 }
 
 pub const PURPOSE_CHARS: usize = 200;
+const HELPER_CHARS: usize = 12 * 1024;
 
 pub fn capped(text: &str) -> String {
     let mut out: String = text.chars().take(PURPOSE_CHARS).collect();

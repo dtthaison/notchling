@@ -19,6 +19,9 @@ consent-endpoint-key-none = no key
 # What the request does: save an MCP server for Notchling's agent. $name is the server's name; $kind is "stdio" or "http"; $summary is what it runs or its address, with credentials hidden; $secrets names the Vault entries it uses, or "none". Never a secret value.
 consent-endpoint-mcp-set = Save MCP server { $name } ({ $kind }): { $summary }. Vault entries: { $secrets }
 
+# A second line under the request to save an MCP server, when the server gets its headers from a command. $command is that command, which runs on the user's computer, with credentials hidden. Never a secret value.
+consent-endpoint-mcp-helper = For its headers it runs: { $command }
+
 # What the request does: remove an MCP server from Notchling's agent. $name is the server's name.
 consent-endpoint-mcp-remove = Remove MCP server { $name }.
 

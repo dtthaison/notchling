@@ -1,0 +1,433 @@
+use notchling_engine::sessions::{Agent, AgentGroup};
+use notchling_platform::watch::Batch;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+pub const CACHE_MS: i64 = 2_000;
+pub const LIVE_MS: i64 = 5_000;
+pub const UNWATCHED_MS: i64 = 5_000;
+pub const SAFETY_MS: i64 = 30_000;
+pub const SINCE_SLACK_MS: i64 = 60_000;
+pub const DELEGATED_ROWS: usize = 30;
+
+pub(crate) type ReadRows = Box<dyn Fn(&HashSet<String>, i64) -> Option<Vec<Agent>> + Send + Sync>;
+pub(crate) type ReadHidden = Box<dyn Fn() -> HashSet<String> + Send + Sync>;
+
+pub(crate) struct Source {
+    pub tool: &'static str,
+    pub folders: Vec<PathBuf>,
+    pub read: ReadRows,
+}
+
+pub(crate) struct Jobs {
+    pub folder: PathBuf,
+    pub read: ReadHidden,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Rule {
+    OnDemand,
+    Events,
+    Polled,
+}
+
+const NOT_KEPT: u8 = 0;
+const WATCHED: u8 = 1;
+const UNWATCHED: u8 = 2;
+
+#[derive(Default)]
+struct Door {
+    changes: AtomicU64,
+    reading: Mutex<()>,
+}
+
+impl Door {
+    fn changes(&self) -> u64 {
+        self.changes.load(Ordering::SeqCst)
+    }
+
+    fn change(&self) {
+        self.changes.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Failed {
+    since: i64,
+    tried: i64,
+    seen: u64,
+}
+
+impl Failed {
+    fn due(&self, ask: &Ask) -> bool {
+        let hopeful = self.tried - self.since < SAFETY_MS;
+        let news = ask.rule == Rule::OnDemand || self.seen != ask.changes;
+        let wait = if hopeful || news { CACHE_MS } else { SAFETY_MS };
+        ask.now < self.tried || ask.now - self.tried >= wait
+    }
+}
+
+struct Slot<T> {
+    value: Option<T>,
+    read_at: i64,
+    seen: u64,
+    reads: u64,
+    failed: Option<Failed>,
+}
+
+struct Ask {
+    now: i64,
+    rule: Rule,
+    changes: u64,
+    gap: i64,
+    live: bool,
+    moved: bool,
+}
+
+impl<T: Default> Slot<T> {
+    fn new() -> Slot<T> {
+        Slot {
+            value: None,
+            read_at: 0,
+            seen: 0,
+            reads: 0,
+            failed: None,
+        }
+    }
+
+    fn due(&self, ask: Ask) -> bool {
+        if self.value.is_none() {
+            return true;
+        }
+        if let Some(failed) = self.failed {
+            return failed.due(&ask);
+        }
+        let age = ask.now - self.read_at;
+        if age < 0 || ask.moved || (self.seen != ask.changes && age >= ask.gap) {
+            return true;
+        }
+        match ask.rule {
+            Rule::OnDemand => age >= CACHE_MS,
+            Rule::Events => age >= SAFETY_MS || (ask.live && age >= LIVE_MS),
+            Rule::Polled => age >= UNWATCHED_MS,
+        }
+    }
+
+    fn store(&mut self, value: Option<T>, now: i64, seen: u64) {
+        self.reads += 1;
+        match value {
+            Some(value) => {
+                self.value = Some(value);
+                self.read_at = now;
+                self.seen = seen;
+                self.failed = None;
+            }
+            None => {
+                let in_a_row = |f: &Failed| now - f.tried <= 2 * SAFETY_MS;
+                let since = self
+                    .failed
+                    .filter(in_a_row)
+                    .map_or(now, |f| f.since.min(now));
+                self.failed = Some(Failed {
+                    since,
+                    tried: now,
+                    seen,
+                });
+                if self.value.is_none() || now - since >= SAFETY_MS {
+                    self.value = Some(T::default());
+                    self.read_at = now;
+                }
+            }
+        }
+    }
+}
+
+struct ToolSlot {
+    rows: Slot<Vec<Agent>>,
+    hidden: Arc<HashSet<String>>,
+}
+
+struct State {
+    jobs: Slot<()>,
+    hidden: Arc<HashSet<String>>,
+    tools: Vec<ToolSlot>,
+    sent: Lists,
+    out: VecDeque<Lists>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Lists {
+    pub rows: Vec<Agent>,
+    pub delegated: Vec<Agent>,
+}
+
+pub(crate) struct Kept {
+    jobs: Jobs,
+    jobs_door: Door,
+    sources: Vec<(Source, Door)>,
+    state: Mutex<State>,
+    mode: AtomicU8,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Kept {
+    pub fn new(jobs: Jobs, sources: Vec<Source>) -> Kept {
+        let hidden: Arc<HashSet<String>> = Arc::default();
+        let tools = sources
+            .iter()
+            .map(|_| ToolSlot {
+                rows: Slot::new(),
+                hidden: hidden.clone(),
+            })
+            .collect();
+        Kept {
+            jobs,
+            jobs_door: Door::default(),
+            sources: sources.into_iter().map(|s| (s, Door::default())).collect(),
+            state: Mutex::new(State {
+                jobs: Slot::new(),
+                hidden,
+                tools,
+                sent: Lists::default(),
+                out: VecDeque::new(),
+            }),
+            mode: AtomicU8::new(NOT_KEPT),
+        }
+    }
+
+    pub fn folders(&self) -> Vec<PathBuf> {
+        std::iter::once(&self.jobs.folder)
+            .chain(self.sources.iter().flat_map(|(s, _)| &s.folders))
+            .filter(|f| !f.as_os_str().is_empty())
+            .cloned()
+            .collect()
+    }
+
+    pub fn watched(&self, events: bool) {
+        let mode = if events { WATCHED } else { UNWATCHED };
+        self.mode.store(mode, Ordering::SeqCst);
+    }
+
+    pub fn not_kept(&self) {
+        self.mode.store(NOT_KEPT, Ordering::SeqCst);
+        lock(&self.state).out.clear();
+    }
+
+    pub fn caller_rule(&self) -> Rule {
+        match self.mode.load(Ordering::SeqCst) {
+            WATCHED => Rule::Events,
+            _ => Rule::OnDemand,
+        }
+    }
+
+    pub fn keeper_rule(&self) -> Rule {
+        match self.mode.load(Ordering::SeqCst) {
+            UNWATCHED => Rule::Polled,
+            _ => Rule::Events,
+        }
+    }
+
+    pub fn mark(&self, batch: &Batch) {
+        if batch.rescan {
+            self.mark_all();
+            return;
+        }
+        let under = |folder: &Path| {
+            !folder.as_os_str().is_empty() && batch.paths.iter().any(|p| p.starts_with(folder))
+        };
+        if under(&self.jobs.folder) {
+            self.jobs_door.change();
+        }
+        for (source, door) in &self.sources {
+            if source.folders.iter().any(|f| under(f)) {
+                door.change();
+            }
+        }
+    }
+
+    pub fn mark_all(&self) {
+        self.jobs_door.change();
+        for (_, door) in &self.sources {
+            door.change();
+        }
+    }
+
+    pub fn refresh(&self, now: i64, rule: Rule, only: Option<&str>) {
+        let mut read = self.refresh_jobs(now, rule);
+        for (index, (source, _)) in self.sources.iter().enumerate() {
+            if only.is_none_or(|tool| tool == source.tool) {
+                read |= self.refresh_tool(index, now, rule);
+            }
+        }
+        if read {
+            self.note(&mut lock(&self.state));
+        }
+    }
+
+    fn jobs_due(&self, state: &State, now: i64, rule: Rule) -> bool {
+        state.jobs.due(Ask {
+            now,
+            rule,
+            changes: self.jobs_door.changes(),
+            gap: 0,
+            live: false,
+            moved: false,
+        })
+    }
+
+    fn refresh_jobs(&self, now: i64, rule: Rule) -> bool {
+        let before = {
+            let state = lock(&self.state);
+            if !self.jobs_due(&state, now, rule) {
+                return false;
+            }
+            state.jobs.reads
+        };
+        let _one = lock(&self.jobs_door.reading);
+        if lock(&self.state).jobs.reads != before {
+            return false;
+        }
+        let seen = self.jobs_door.changes();
+        let hidden = (self.jobs.read)();
+        let mut state = lock(&self.state);
+        if *state.hidden != hidden {
+            state.hidden = Arc::new(hidden);
+        }
+        state.jobs.store(Some(()), now, seen);
+        true
+    }
+
+    fn refresh_tool(&self, index: usize, now: i64, rule: Rule) -> bool {
+        let (source, door) = &self.sources[index];
+        let before = {
+            let state = lock(&self.state);
+            let tool = &state.tools[index];
+            let live = tool
+                .rows
+                .value
+                .iter()
+                .flatten()
+                .any(|a| matches!(a.group, AgentGroup::Working | AgentGroup::NeedsInput));
+            let due = tool.rows.due(Ask {
+                now,
+                rule,
+                changes: door.changes(),
+                gap: CACHE_MS,
+                live,
+                moved: !Arc::ptr_eq(&tool.hidden, &state.hidden),
+            });
+            if !due {
+                return false;
+            }
+            tool.rows.reads
+        };
+        let _one = lock(&door.reading);
+        let hidden = {
+            let state = lock(&self.state);
+            if state.tools[index].rows.reads != before {
+                return false;
+            }
+            state.hidden.clone()
+        };
+        let seen = door.changes();
+        let read = AssertUnwindSafe(|| (source.read)(&hidden, now));
+        let rows = catch_unwind(read).unwrap_or_default();
+        let mut state = lock(&self.state);
+        let tool = &mut state.tools[index];
+        if rows.is_some() {
+            tool.hidden = hidden;
+        }
+        tool.rows.store(rows, now, seen);
+        true
+    }
+
+    fn composed(&self, state: &State, only: Option<&str>) -> Vec<Agent> {
+        let mut listed: HashSet<&str> = HashSet::new();
+        self.sources
+            .iter()
+            .zip(&state.tools)
+            .filter(|((source, _), _)| only.is_none_or(|tool| tool == source.tool))
+            .flat_map(|(_, tool)| tool.rows.value.iter().flatten())
+            .filter(|agent| !state.hidden.contains(&agent.id) && listed.insert(&agent.id))
+            .cloned()
+            .collect()
+    }
+
+    fn delegated_in(&self, state: &State) -> Vec<Agent> {
+        let mut listed: HashSet<&str> = HashSet::new();
+        let mut jobs: Vec<(&str, &Agent)> = self
+            .sources
+            .iter()
+            .zip(&state.tools)
+            .flat_map(|((source, _), tool)| {
+                let rows = tool.rows.value.iter().flatten();
+                rows.map(move |agent| (source.tool, agent))
+            })
+            .filter(|(_, agent)| state.hidden.contains(&agent.id) && listed.insert(&agent.id))
+            .collect();
+        jobs.sort_by(|(_, a), (_, b)| b.since_ms.cmp(&a.since_ms).then(a.id.cmp(&b.id)));
+        let mut taken: HashMap<&str, usize> = HashMap::new();
+        jobs.into_iter()
+            .filter(|(tool, _)| {
+                let count = taken.entry(tool).or_default();
+                *count += 1;
+                *count <= DELEGATED_ROWS
+            })
+            .map(|(_, agent)| agent.clone())
+            .collect()
+    }
+
+    pub fn rows(&self, only: Option<&str>) -> Vec<Agent> {
+        self.composed(&lock(&self.state), only)
+    }
+
+    pub fn delegated(&self) -> Vec<Agent> {
+        self.delegated_in(&lock(&self.state))
+    }
+
+    fn note(&self, state: &mut State) {
+        if self.mode.load(Ordering::SeqCst) == NOT_KEPT
+            || state.jobs.value.is_none()
+            || state.tools.iter().any(|t| t.rows.value.is_none())
+        {
+            return;
+        }
+        let lists = Lists {
+            rows: self.composed(state, None),
+            delegated: self.delegated_in(state),
+        };
+        if !same(&state.sent.rows, &lists.rows) || !same(&state.sent.delegated, &lists.delegated) {
+            state.sent = lists.clone();
+            state.out.push_back(lists);
+        }
+    }
+
+    pub fn take_out(&self) -> VecDeque<Lists> {
+        std::mem::take(&mut lock(&self.state).out)
+    }
+}
+
+pub(crate) fn same(sent: &[Agent], rows: &[Agent]) -> bool {
+    sent.len() == rows.len()
+        && rows
+            .iter()
+            .all(|row| sent.iter().any(|old| alike(old, row)))
+}
+
+fn alike(old: &Agent, new: &Agent) -> bool {
+    let writing = old.group == AgentGroup::Working
+        && new.group == AgentGroup::Working
+        && old.since_ms.abs_diff(new.since_ms) < SINCE_SLACK_MS.unsigned_abs();
+    if !writing {
+        return old == new;
+    }
+    let mut unmoved = new.clone();
+    unmoved.since_ms = old.since_ms;
+    *old == unmoved
+}

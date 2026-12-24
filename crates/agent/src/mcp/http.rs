@@ -1,4 +1,5 @@
 use super::client::{Handler, McpError, Wire};
+use crate::secrets::Masker;
 use notchling_engine::providers::http_stream::{HttpStream, StreamRequest, StreamResponse};
 use notchling_engine::providers::sse::SseReader;
 use notchling_engine::providers::Trust;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const MAX_BODY: u64 = 16 * 1024 * 1024;
+const MAX_REFUSAL: u64 = 16 * 1024;
 const CONNECT: Duration = Duration::from_secs(15);
 
 pub(crate) struct Bounded {
@@ -49,6 +51,7 @@ pub struct HttpWire {
     url: String,
     headers: Vec<(String, String)>,
     allow_plain: bool,
+    hide: Masker,
     session: Option<String>,
     protocol: Option<String>,
 }
@@ -65,9 +68,15 @@ impl HttpWire {
             url: url.to_string(),
             headers,
             allow_plain,
+            hide: Masker::none(),
             session: None,
             protocol: None,
         }
+    }
+
+    pub(super) fn hiding(mut self, hide: Masker) -> HttpWire {
+        self.hide = hide;
+        self
     }
 
     fn open(
@@ -127,8 +136,9 @@ impl HttpWire {
             status => {
                 let mut text = String::new();
                 let _ = bounded(response.body, limit, cancel)
-                    .take(600)
+                    .take(MAX_REFUSAL)
                     .read_to_string(&mut text);
+                let text = self.hide.mask(&text);
                 Err(McpError::Closed(format!(
                     "HTTP {status} {}",
                     text.trim().chars().take(300).collect::<String>()

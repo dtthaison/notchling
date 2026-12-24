@@ -24,6 +24,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub(crate) const CODEX_ID: &str = "019aaaaa-0000-7000-8000-000000000001";
 pub(crate) const CODEX_CHILD_ID: &str = "019aaaaa-0000-7000-8000-000000000002";
 pub(crate) const AGY_ID: &str = "c0ffee00-1111-4222-8333-444455556666";
+const CODEX_JOB_ID: &str = "019aaaaa-0000-7000-8000-000000000003";
 
 pub(crate) struct Fixture {
     pub dir: TempDir,
@@ -316,6 +317,22 @@ fn all_lists_every_tool_with_the_bridge_off() {
 }
 
 #[test]
+fn an_unreadable_antigravity_app_store_leaves_the_other_store_alone() {
+    let fixture = Fixture::new("every-agy-stores");
+    fixture.antigravity(AGY_ID, "Edit the agy file", "IDLE", 60);
+    let app =
+        notchling_engine::tools::agy::app_store::root_beside(&fixture.layout.antigravity_dir());
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join(DB_NAME), "not a database").unwrap();
+    let every = every(&fixture);
+    let listed = |at: i64| -> Vec<String> { every.agents(at).into_iter().map(|a| a.id).collect() };
+    let now = now_ms();
+    assert_eq!(listed(now), vec![format!("agy:{AGY_ID}")]);
+    let later = now + 20 * CACHE_MS;
+    assert_eq!(listed(later), vec![format!("agy:{AGY_ID}")]);
+}
+
+#[test]
 fn a_codex_child_is_not_listed() {
     let fixture = Fixture::new("every-child");
     fixture.codex(CODEX_ID, None, "The parent");
@@ -400,4 +417,52 @@ fn a_delegated_job_is_not_listed_for_the_phone() {
     assert_eq!(listed, vec![format!("codex:{CODEX_ID}")]);
     let agents: Vec<String> = every.agents(now_ms()).into_iter().map(|a| a.id).collect();
     assert_eq!(agents, listed);
+}
+
+#[test]
+fn delegated_rows_are_listed_only_when_asked_and_are_marked() {
+    let fixture = Fixture::new("every-delegated");
+    fixture.every_tool();
+    fixture.codex(CODEX_JOB_ID, None, "A handed over job");
+    handed_over(&fixture, DelegateTool::Codex, CODEX_JOB_ID);
+    let ops = ops_over(&fixture);
+    let list = |args: Value| ops.call(&cli(), ops::SESSIONS_LIST, &args).unwrap();
+    let plain = list(json!({"tools": "all"}));
+    let job = format!("codex:{CODEX_JOB_ID}");
+    assert!(!ids(&plain).iter().any(|(id, _)| *id == job), "{plain}");
+    for args in [
+        json!({"tools": "all", "delegated": false}),
+        json!({"tools": "all", "delegated": null}),
+    ] {
+        assert_eq!(list(args).to_string(), plain.to_string());
+    }
+    let asked = list(json!({"tools": "all", "delegated": true}));
+    let (marked, others): (Vec<Value>, Vec<Value>) = asked
+        .as_array()
+        .unwrap()
+        .iter()
+        .cloned()
+        .partition(|row| row.get("delegated").is_some());
+    assert_eq!(Value::Array(others).to_string(), plain.to_string());
+    assert_eq!(marked.len(), 1, "{marked:?}");
+    assert_eq!(marked[0]["id"], job);
+    assert_eq!(marked[0]["tool"], "codex");
+    assert_eq!(marked[0]["delegated"], true);
+    assert!(marked[0]["transcriptPath"].is_string());
+    for (asked, every) in [
+        (list(json!({"tools": "others"})), &plain),
+        (list(json!({"tools": "others", "delegated": true})), &asked),
+    ] {
+        let added: Vec<(String, String)> = ids(every)
+            .into_iter()
+            .filter(|(_, tool)| tool != "claude")
+            .collect();
+        assert!(added.len() >= 2, "{added:?}");
+        assert_eq!(ids(&asked), added);
+    }
+    let claude = list(json!({"delegated": true}));
+    assert_eq!(claude.as_array().unwrap().len(), 1, "{claude}");
+    let wrong = json!({"tools": "all", "delegated": "yes"});
+    let e = ops.call(&cli(), ops::SESSIONS_LIST, &wrong).unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
 }

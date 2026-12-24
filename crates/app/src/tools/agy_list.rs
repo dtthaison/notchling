@@ -68,6 +68,11 @@ impl AgyList {
         Arc::ptr_eq(&self.state, &other.state)
     }
 
+    #[cfg(test)]
+    pub fn was_listed(&self) -> bool {
+        self.state().listed_at_ms.is_some()
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }

@@ -246,7 +246,7 @@ fn an_untrusted_folder_starts_no_project_mcp_servers() {
             secret_program: None,
             vault: None,
         })
-        .1
+        .notes
     };
     let trusted_notes = open(true);
     assert!(trusted_notes.iter().any(|n| n.contains("proj")));

@@ -43,7 +43,7 @@ use crate::postmen_wiring::postmen_for;
 use crate::providers_daemon::ProviderStores;
 use crate::providers_ops::ProvidersOps;
 use crate::restart_turns::RestartTurns;
-use crate::sessions_args::{every_tool, tagged, with_remote_kinds};
+use crate::sessions_args::{asked_tools, tagged, with_delegated, with_remote_kinds, Tools};
 use crate::settings_ops::{SettingsOps, SwitchStates};
 use crate::shell_jobs::ShellJobs;
 use crate::shells_watch::ShellsWatch;
@@ -155,6 +155,9 @@ impl Ops {
         if self.codex.is_some() || self.agy.is_some() {
             list.push(topics::TOOLS);
         }
+        if self.every.is_some() {
+            list.push(topics::SESSIONS_OTHERS);
+        }
         for topic in self.groups.iter().flat_map(|g| g.topics().iter().copied()) {
             if !list.contains(&topic) {
                 list.push(topic);
@@ -190,7 +193,7 @@ impl Ops {
 
     pub fn with_every(mut self, every: Arc<EverySession>) -> Ops {
         self.every = Some(every);
-        self
+        self.with_topics()
     }
 
     pub fn with_shells(mut self, shells: Arc<ShellJobs>) -> Ops {
@@ -915,10 +918,15 @@ impl Wired {
         self.consent.start();
         self.embed.get().inspect(|embed| embed.start());
         self.bots.get().inspect(|bots| bots.spawn_loop());
+        self.every.keep(
+            self.acting.room.clone(),
+            Arc::new(crate::acting_ops::now_ms),
+        );
     }
 
     pub fn close(&self) {
         self.turns.stopping(wall_ms());
+        self.every.close();
         if let Some(names) = self.names.get() {
             names.close();
         }

@@ -145,10 +145,12 @@ pub struct NewSessionView {
     pub model: NewSession,
     pub path: Entity<TextEditor>,
     pub text: Entity<TextEditor>,
+    pub find_model: Entity<TextEditor>,
     acts: Acts,
     accounts: Option<AccountsHandle>,
     _path_events: Subscription,
     _text_events: Subscription,
+    _model_events: Subscription,
 }
 
 impl EventEmitter<Dismiss> for NewSessionView {}
@@ -203,15 +205,27 @@ impl NewSessionView {
                     TextEditorEvent::Submit => this.start(cx),
                 },
             );
+        let find_model =
+            cx.new(|cx| TextEditor::new(t::chat::sheet_agent_model_find(), 1, cx).single_line());
+        let model_events = cx.subscribe(&find_model, |this, _, event, cx| {
+            this.model_field_event(event, cx)
+        });
         NewSessionView {
             model,
             path,
             text,
+            find_model,
             acts,
             accounts,
             _path_events: path_events,
             _text_events: text_events,
+            _model_events: model_events,
         }
+    }
+
+    pub(super) fn model_deps(&self) -> (Arc<Actions>, Option<Arc<Accounts>>) {
+        let store = self.accounts.as_ref().map(|handle| handle.store.clone());
+        (self.acts.actions.clone(), store)
     }
 
     fn send(
@@ -494,6 +508,7 @@ impl NewSessionView {
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.model.pick_account(i);
+                this.show_typed_model(cx);
                 cx.notify();
             }));
             rows.push(row.into_any_element());
@@ -582,7 +597,7 @@ impl NewSessionView {
         rows
     }
 
-    fn folders(&self, a: Appearance, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn folders(&self, a: Appearance, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = self.folder_rows(a, cx);
         div()
             .id("folders")
@@ -599,7 +614,7 @@ impl NewSessionView {
             .gap(px(4.0))
             .child(column_title(t::chat::sheet_folder(), a))
             .children(rows)
-            .children(super::new_session_agent_view::options(&self.model, a, cx))
+            .children(super::new_session_agent_view::options(self, a, window, cx))
     }
 
     fn footer(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
@@ -806,7 +821,7 @@ impl Render for NewSessionView {
                     .child(scrollable(if worker {
                         code_column(self, folder_rows, a, window, cx)
                     } else {
-                        self.folders(a, cx)
+                        self.folders(a, window, cx)
                     })),
             )
             .child(self.footer(a, cx))

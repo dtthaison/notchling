@@ -44,6 +44,7 @@ pub enum Wire {
     Http {
         url: String,
         headers: BTreeMap<String, String>,
+        helper: Option<String>,
     },
 }
 
@@ -83,6 +84,7 @@ impl Server {
             Wire::Http {
                 url: url.into(),
                 headers: BTreeMap::new(),
+                helper: None,
             },
         )
     }
@@ -114,6 +116,13 @@ impl Server {
         }
     }
 
+    pub fn helper(&self) -> Option<&str> {
+        match &self.wire {
+            Wire::Http { helper, .. } => helper.as_deref(),
+            Wire::Stdio { .. } => None,
+        }
+    }
+
     pub fn describe(&self) -> String {
         let mut text = self.summary();
         match &self.wire {
@@ -126,6 +135,12 @@ impl Server {
                 text.push_str(&format!("\nheaders: {}", keys.join(", ")));
             }
             _ => {}
+        }
+        if let Some(helper) = self.helper() {
+            text.push_str(&format!(
+                "\nheaders command: {}",
+                gate::shown_helper(helper)
+            ));
         }
         let entries = self.shown_entries();
         if !entries.is_empty() {
@@ -199,13 +214,20 @@ impl Server {
                     put("value", value);
                 }
             }
-            Wire::Http { url, headers } => {
+            Wire::Http {
+                url,
+                headers,
+                helper,
+            } => {
                 put("kind", "http");
                 put("url", url);
                 put("headers", &headers.len().to_string());
                 for (key, value) in headers {
                     put("key", key);
                     put("value", value);
+                }
+                if let Some(helper) = helper {
+                    put("headersHelper", helper);
                 }
             }
         }
@@ -227,9 +249,14 @@ impl Server {
                 *args = words.collect();
                 *env = gate::shown_pairs(env, false);
             }
-            Wire::Http { url, headers } => {
+            Wire::Http {
+                url,
+                headers,
+                helper,
+            } => {
                 *url = gate::shown_url(url);
                 *headers = gate::shown_pairs(headers, true);
+                *helper = helper.as_deref().map(gate::shown_helper);
             }
         }
         shown.to_json()
@@ -247,11 +274,18 @@ impl Server {
                     out.insert("env".into(), json!(env));
                 }
             }
-            Wire::Http { url, headers } => {
+            Wire::Http {
+                url,
+                headers,
+                helper,
+            } => {
                 out.insert("type".into(), json!("http"));
                 out.insert("url".into(), json!(url));
                 if !headers.is_empty() {
                     out.insert("headers".into(), json!(headers));
+                }
+                if let Some(helper) = helper {
+                    out.insert("headersHelper".into(), json!(helper));
                 }
             }
         }
@@ -332,6 +366,28 @@ pub fn valid_header_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
+const MAX_HELPER: usize = 4096;
+const BAD_HELPER: &str = "headersHelper must be a command";
+const HELPER_REF: &str = "headersHelper can't hold a Vault reference; use headers for that";
+
+fn helper_command(value: Option<&Value>) -> Result<Option<String>, String> {
+    let text = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(text)) => text.trim(),
+        Some(_) => return Err(BAD_HELPER.into()),
+    };
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.len() > MAX_HELPER || text.contains('\0') {
+        return Err(BAD_HELPER.into());
+    }
+    if text.contains("${vault:") {
+        return Err(HELPER_REF.into());
+    }
+    Ok(Some(text.to_string()))
+}
+
 pub const BAD_NAME: &str =
     "the name isn't usable: use letters, digits, - and _ (no double underscore), up to 32";
 
@@ -368,6 +424,7 @@ pub(super) fn shape(name: &str, value: &Value, origin: Origin) -> Result<Server,
             Wire::Http {
                 url: url.to_string(),
                 headers,
+                helper: helper_command(object.get("headersHelper"))?,
             }
         }
         ("" | "stdio" | "http" | "streamable-http" | "streamableHttp", _, _) => {

@@ -1,3 +1,4 @@
+use crate::acting_ops::Room;
 use crate::agy_ops::AgyOps;
 use crate::layout::Layout;
 use notchling_bridge::live::ForeignLive;
@@ -7,23 +8,30 @@ use notchling_engine::contract::flows::delegate_jobs;
 use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::app_store;
-use notchling_engine::tools::agy::summaries::Row;
+use notchling_engine::tools::agy::summaries::{self, Row};
 use notchling_engine::tools::codex::list as codex_list;
 use notchling_engine::tools::notchling_agent::list as notchling_list;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod keeper;
+mod kept;
+
+pub use keeper::Clock;
+pub use kept::{CACHE_MS, LIVE_MS, SAFETY_MS, SINCE_SLACK_MS, UNWATCHED_MS};
+
+use keeper::{Keeper, Watch};
+use kept::{Jobs, Kept, Rule, Source};
+
 pub const LIST_WITHIN_MS: f64 = 6.0 * 3_600_000.0;
-pub const CACHE_MS: i64 = 2_000;
 pub const CODEX_ROWS: usize = 30;
 pub const CODEX_DAYS: i64 = 14;
 const CODEX_SCAN: usize = 3 * CODEX_ROWS;
-const AGY_REUSE: Duration = Duration::from_secs(3);
 const HEAD_BYTES: u64 = 65_536;
 
 pub const CLAUDE: &str = "claude";
@@ -32,40 +40,84 @@ pub const ANTIGRAVITY: &str = "antigravity";
 pub const NOTCHLING: &str = "notchling";
 
 pub struct EverySession {
+    agent_home: PathBuf,
+    kept: Arc<Kept>,
+    keeper: Mutex<Option<Keeper>>,
+    agy: OnceLock<Arc<AgyOps>>,
+}
+
+struct Roots {
     codex_sessions: PathBuf,
     agent_home: PathBuf,
     within_days: Option<i64>,
     agy_root: PathBuf,
     agy_copy_dir: PathBuf,
     data_dir: PathBuf,
-    cached: Mutex<Option<(i64, Vec<Agent>)>>,
-    agy: OnceLock<Arc<AgyOps>>,
 }
 
 impl EverySession {
     pub fn new(layout: &Layout) -> EverySession {
-        EverySession {
+        EverySession::over(Roots {
             codex_sessions: layout.codex_dir().join("sessions"),
             agent_home: layout.agent_dir(),
             within_days: (!layout.fixture).then_some(CODEX_DAYS),
             agy_root: layout.antigravity_dir(),
             agy_copy_dir: layout.antigravity_copy_dir(),
             data_dir: layout.data_dir.clone(),
-            cached: Mutex::new(None),
-            agy: OnceLock::new(),
-        }
+        })
     }
 
     pub fn none() -> EverySession {
-        EverySession {
+        EverySession::over(Roots {
             codex_sessions: PathBuf::new(),
             agent_home: PathBuf::new(),
             within_days: None,
             agy_root: PathBuf::new(),
             agy_copy_dir: PathBuf::new(),
             data_dir: PathBuf::new(),
-            cached: Mutex::new(None),
+        })
+    }
+
+    fn over(roots: Roots) -> EverySession {
+        let agent_home = roots.agent_home.clone();
+        let data_dir = roots.data_dir.clone();
+        let jobs = Jobs {
+            folder: delegate_jobs::folder(&roots.data_dir),
+            read: Box::new(move || delegate_jobs::hidden(&delegate_jobs::read(&data_dir))),
+        };
+        let sources = vec![
+            codex_source(&roots),
+            antigravity_cli_source(&roots),
+            antigravity_app_source(&roots),
+            notchling_source(&roots),
+        ];
+        EverySession::of(agent_home, Kept::new(jobs, sources))
+    }
+
+    fn of(agent_home: PathBuf, kept: Kept) -> EverySession {
+        EverySession {
+            agent_home,
+            kept: Arc::new(kept),
+            keeper: Mutex::new(None),
             agy: OnceLock::new(),
+        }
+    }
+
+    pub fn keep(&self, room: Arc<dyn Room>, clock: Clock) {
+        self.keep_watching(room, clock, keeper::native());
+    }
+
+    fn keep_watching(&self, room: Arc<dyn Room>, clock: Clock, watch: Watch) {
+        let mut keeper = lock(&self.keeper);
+        if keeper.is_none() {
+            *keeper = Keeper::start(self.kept.clone(), room, clock, watch);
+        }
+    }
+
+    pub fn close(&self) {
+        let keeper = lock(&self.keeper).take();
+        if let Some(keeper) = keeper {
+            keeper.close();
         }
     }
 
@@ -104,18 +156,22 @@ impl EverySession {
     }
 
     pub fn agents(&self, now_ms: i64) -> Vec<Agent> {
-        if let Some((at, rows)) = lock(&self.cached).as_ref() {
-            if now_ms >= *at && now_ms - *at < CACHE_MS {
-                return rows.clone();
-            }
-        }
-        let rows = self.read(now_ms);
-        *lock(&self.cached) = Some((now_ms, rows.clone()));
-        rows
+        self.kept.refresh(now_ms, self.kept.caller_rule(), None);
+        self.kept.rows(None)
+    }
+
+    pub fn agents_now(&self, tool: &str, now_ms: i64) -> Vec<Agent> {
+        self.kept.refresh(now_ms, Rule::OnDemand, Some(tool));
+        self.kept.rows(Some(tool))
     }
 
     pub fn rows(&self, now_ms: i64) -> Vec<ForeignRow> {
         self.agents(now_ms).iter().map(foreign_row).collect()
+    }
+
+    pub fn rows_now(&self, now_ms: i64) -> Vec<ForeignRow> {
+        self.kept.refresh(now_ms, Rule::OnDemand, None);
+        self.kept.rows(None).iter().map(foreign_row).collect()
     }
 
     pub fn folders(&self, now_ms: i64) -> Vec<PathBuf> {
@@ -127,64 +183,113 @@ impl EverySession {
     }
 
     pub fn values(&self, now_ms: i64) -> Vec<Value> {
-        self.agents(now_ms)
-            .iter()
-            .filter_map(|agent| {
-                let mut value = serde_json::to_value(agent).ok()?;
-                value["tool"] = json!(tool_of(&agent.id));
-                Some(value)
-            })
-            .collect()
+        as_values(&self.agents(now_ms))
     }
 
-    fn read(&self, now_ms: i64) -> Vec<Agent> {
-        let hidden = delegate_jobs::hidden(&delegate_jobs::read(&self.data_dir));
-        let mut rows = self.codex(now_ms, &hidden);
-        rows.extend(self.antigravity(now_ms));
-        rows.extend(self.notchling(now_ms));
-        rows.retain(|agent| !hidden.contains(&agent.id));
-        rows
-    }
-
-    fn codex(&self, now_ms: i64, hidden: &HashSet<String>) -> Vec<Agent> {
-        codex_list::rollouts_skipping(
-            &self.codex_sessions,
-            self.within_days,
-            now_ms,
-            CODEX_SCAN,
-            hidden,
-        )
-        .shown
-        .iter()
-        .filter(|path| !is_child(path))
-        .take(CODEX_ROWS)
-        .filter_map(|path| codex_list::session(path))
-        .collect()
-    }
-
-    fn notchling(&self, now_ms: i64) -> Vec<Agent> {
-        if self.agent_home.as_os_str().is_empty() {
-            return Vec::new();
+    pub fn delegated_values(&self, now_ms: i64) -> Vec<Value> {
+        self.kept.refresh(now_ms, self.kept.caller_rule(), None);
+        let mut values = as_values(&self.kept.delegated());
+        for value in &mut values {
+            value["delegated"] = json!(true);
         }
-        notchling_list::sessions(
-            &self.agent_home,
-            self.within_days,
-            now_ms,
-            CODEX_ROWS,
-            &pid_alive,
-        )
+        values
     }
+}
 
-    fn antigravity(&self, now_ms: i64) -> Vec<Agent> {
-        app_store::all_rows_cached(
-            &self.agy_root,
-            &self.agy_copy_dir,
-            now_ms as f64 / 1000.0,
-            AGY_REUSE,
-        )
+impl Drop for EverySession {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn as_values(agents: &[Agent]) -> Vec<Value> {
+    agents
         .iter()
-        .map(agy_agent)
+        .filter_map(|agent| {
+            let mut value = serde_json::to_value(agent).ok()?;
+            value["tool"] = json!(tool_of(&agent.id));
+            Some(value)
+        })
         .collect()
+}
+
+fn listable(dir: &Path) -> bool {
+    !matches!(std::fs::read_dir(dir), Err(error) if error.kind() != ErrorKind::NotFound)
+}
+
+fn codex_source(roots: &Roots) -> Source {
+    let sessions = roots.codex_sessions.clone();
+    let within_days = roots.within_days;
+    Source {
+        tool: CODEX,
+        folders: vec![sessions.clone()],
+        read: Box::new(move |hidden: &HashSet<String>, now_ms| {
+            if !listable(&sessions) {
+                return None;
+            }
+            let found =
+                codex_list::rollouts_skipping(&sessions, within_days, now_ms, CODEX_SCAN, hidden);
+            let rows = [found.shown, found.skipped]
+                .iter()
+                .flat_map(|paths| {
+                    paths
+                        .iter()
+                        .filter(|path| !is_child(path))
+                        .take(CODEX_ROWS)
+                        .filter_map(|path| codex_list::session(path))
+                })
+                .collect();
+            Some(rows)
+        }),
+    }
+}
+
+type ReadStore = fn(&Path, &Path, f64, Duration) -> Option<Vec<Row>>;
+
+fn antigravity_cli_source(roots: &Roots) -> Source {
+    antigravity_source(roots, roots.agy_root.clone(), summaries::rows_checked)
+}
+
+fn antigravity_app_source(roots: &Roots) -> Source {
+    let folder = app_store::root_beside(&roots.agy_root);
+    antigravity_source(roots, folder, app_store::rows_checked)
+}
+
+fn antigravity_source(roots: &Roots, folder: PathBuf, read: ReadStore) -> Source {
+    let root = roots.agy_root.clone();
+    let copy_dir = roots.agy_copy_dir.clone();
+    Source {
+        tool: ANTIGRAVITY,
+        folders: vec![folder],
+        read: Box::new(move |_, now_ms| {
+            let now_secs = now_ms as f64 / 1000.0;
+            read(&root, &copy_dir, now_secs, Duration::ZERO)
+                .map(|rows| rows.iter().map(agy_agent).collect())
+        }),
+    }
+}
+
+fn notchling_source(roots: &Roots) -> Source {
+    let home = roots.agent_home.clone();
+    let within_days = roots.within_days;
+    Source {
+        tool: NOTCHLING,
+        folders: vec![home.clone()],
+        read: Box::new(move |_, now_ms| {
+            if home.as_os_str().is_empty() {
+                return Some(Vec::new());
+            }
+            if !listable(&notchling_list::sessions_dir(&home)) {
+                return None;
+            }
+            Some(notchling_list::sessions(
+                &home,
+                within_days,
+                now_ms,
+                CODEX_ROWS,
+                &pid_alive,
+            ))
+        }),
     }
 }
 
@@ -286,3 +391,6 @@ fn is_child(path: &Path) -> bool {
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+#[cfg(test)]
+mod tests;
