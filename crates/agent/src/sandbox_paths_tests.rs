@@ -245,8 +245,14 @@ fn a_sandboxed_command_cannot_give_the_project_other_git_settings() {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1");
     assert!(init.status().unwrap().success());
+    let found = std::process::Command::new("git")
+        .arg("--exec-path")
+        .output()
+        .unwrap();
+    let programs = Path::new(String::from_utf8(found.stdout).unwrap().trim()).join("../../bin");
+    let path = std::env::var("PATH").unwrap();
     let env = [
-        ("PATH", std::env::var("PATH").unwrap()),
+        ("PATH", format!("{}:{path}", programs.display())),
         ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
         ("GIT_CONFIG_NOSYSTEM", "1".into()),
     ];
