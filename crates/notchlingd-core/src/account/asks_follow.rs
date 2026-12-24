@@ -1,4 +1,5 @@
 use crate::acting_ops::Room;
+use crate::consent_failure::Failure;
 use notchling_engine::consent::Consent;
 use notchling_engine::organizations::Kind;
 use notchling_local_api::topics;
@@ -39,7 +40,7 @@ pub enum Watch {
 pub enum End {
     Done(Value),
     Failed,
-    Refused(String),
+    Refused(Failure),
     Withdrawn,
 }
 
@@ -157,7 +158,7 @@ impl Entry {
                 })
             }
             Watch::ProviderSwitch { provider } => {
-                if !same(provider, "switch") {
+                if !same(provider, "switch") || data["cause"] == "limit_auto" {
                     return None;
                 }
                 match state {
@@ -169,7 +170,7 @@ impl Entry {
             Watch::ProviderRemove { provider } => {
                 if same(provider, "removeFailed") {
                     let why = data["error"].as_str().unwrap_or(FAILED);
-                    return Some(End::Refused(why.to_string()));
+                    return Some(End::Refused(Failure::new("remove_failed", why)));
                 }
                 same(provider, "remove").then_some(End::Done(Value::Null))
             }

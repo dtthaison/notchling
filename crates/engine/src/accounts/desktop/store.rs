@@ -1,9 +1,11 @@
 use super::files::{self, Kept, Refused, Session};
 use crate::accounts::procs::Apps;
+use crate::providers::SwitchWhy;
 use crate::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation,
     ProviderAccount, ProviderId, ProviderState,
 };
+use notchling_events::kinds::choices::Provider;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -295,7 +297,11 @@ impl AccountProvider for DesktopStore {
         }
     }
 
-    fn switch_to(&self, id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<Provider> {
+        Some(Provider::ClaudeDesktop)
+    }
+
+    fn switch_for(&self, id: &str, _why: &SwitchWhy) -> Result<(), AccountError> {
         let _op = lock(&self.op);
         if lock(&self.inner).adding {
             return Err(AccountError::new(

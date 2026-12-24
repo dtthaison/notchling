@@ -12,9 +12,10 @@ use notchling_engine::limits::mode::{LimitMode, CLAUDE};
 use notchling_engine::limits::usage::{parse_usage, AccountUsage};
 use notchling_engine::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, ProviderAccount,
-    ProviderRegistry, ProviderState,
+    ProviderRegistry, ProviderState, SwitchWhy,
 };
 use notchling_engine::sessions::Lane;
+use notchling_events::kinds::choices::Provider;
 use notchling_local_api::{bind_identity, ClientKind};
 
 fn caller() -> Caller {
@@ -53,7 +54,10 @@ impl AccountProvider for Planted {
         self.state.clone()
     }
     fn sync(&self, _force: bool) {}
-    fn switch_to(&self, _id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<Provider> {
+        None
+    }
+    fn switch_for(&self, _id: &str, _why: &SwitchWhy) -> Result<(), AccountError> {
         Ok(())
     }
     fn begin_add(&self) -> Result<AddStarted, AccountError> {
@@ -965,6 +969,12 @@ mod recheck_tests;
 
 #[test]
 fn an_estimated_window_says_projected_and_the_reading_says_its_age() {
+    let window = |projected, label: &str, percent, resets_at| Window {
+        projected,
+        label: label.into(),
+        percent,
+        resets_at,
+    };
     let ready = Ready {
         usable: true,
         reason: Some("stale"),
@@ -975,18 +985,8 @@ fn an_estimated_window_says_projected_and_the_reading_says_its_age() {
             usable: true,
             reason: Some("stale"),
             windows: vec![
-                Window {
-                    projected: true,
-                    label: "Week".into(),
-                    percent: 0.0,
-                    resets_at: None,
-                },
-                Window {
-                    projected: false,
-                    label: "5h".into(),
-                    percent: 40.0,
-                    resets_at: Some(500.0),
-                },
+                window(true, "Week", 0.0, None),
+                window(false, "5h", 40.0, Some(500.0)),
             ],
         }],
     };

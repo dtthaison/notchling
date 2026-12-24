@@ -217,6 +217,22 @@ fn a_provider_switch_and_remove_end_on_their_changed_events() {
 }
 
 #[test]
+fn a_switch_made_at_a_limit_does_not_end_a_requested_one() {
+    let r = rig("provider-switch-limit");
+    let id = r.card("switch", json!({"account": r.codex("c2c2-0002")}));
+    r.apply(&id, json!({"state": "switching"})).unwrap();
+    r.asks.follow().saw(
+        topics::PROVIDERS,
+        topics::PROVIDERS_CHANGED,
+        &json!({"provider": "codex", "reason": "switch", "state": "done",
+            "cause": "limit_auto"}),
+    );
+    assert_eq!(r.state(&id), "applying");
+    provider_changed(&r, "codex", "switch", "done");
+    assert_eq!(r.state(&id), "applied");
+}
+
+#[test]
 fn a_removal_that_fails_late_fails_the_request_with_its_reason() {
     let r = rig("provider-remove-fails");
     let id = r.card("remove", json!({"account": r.codex("c2c2-0002")}));

@@ -136,6 +136,7 @@ impl Query {
             groups: self.groups.clone(),
             session: self.session.clone(),
             involving: self.involving.clone(),
+            provider: None,
             limit: if self.kinds.is_empty() {
                 self.limit
             } else {
@@ -281,6 +282,16 @@ pub fn row_json(row: &ActivityRow, names: &dyn Fn(&str, &str) -> Option<String>)
     });
     if let Some(detail) = detail_of(row, &f) {
         out["detail"] = json!(detail);
+    }
+    let about: &[&str] = match row.kind.as_str() {
+        "account.switched" => &["provider", "cause"],
+        "account.login" => &["provider", "action"],
+        _ => &[],
+    };
+    for key in about {
+        if let Some(value) = text(&f, key) {
+            out[*key] = json!(value);
+        }
     }
     if let Some(op_id) = &row.op_id {
         out["op_id"] = json!(op_id);

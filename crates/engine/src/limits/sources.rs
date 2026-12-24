@@ -103,6 +103,9 @@ pub trait ProviderSource: Send + Sync {
             busy: false,
         })
     }
+    fn switch_for_limit(&self, id: &str, _why: &LimitWhy) -> Result<(), SwitchRefusal> {
+        self.switch_checked(id)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

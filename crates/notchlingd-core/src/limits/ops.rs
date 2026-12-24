@@ -334,17 +334,21 @@ impl LimitsOps {
         (now, self.delegate_hits(tool, now))
     }
 
+    fn claude_for(&self, tool: Tool) -> Option<&ClaudeDelegate> {
+        (tool == Tool::Claude).then_some(&self.delegate_claude)
+    }
+
     pub(crate) fn delegate_reports(
         &self,
         tool: Tool,
         scope: Option<&str>,
     ) -> Vec<crate::delegate_quota_ops::AccountReport> {
-        let (now, mut reports, hits) = match tool {
-            Tool::Claude => {
+        let (now, mut reports, hits) = match self.claude_for(tool) {
+            Some(claude) => {
                 let now = (self.now)();
-                (now, self.delegate_claude.reports(), self.claude_hits(now))
+                (now, claude.reports(), self.claude_hits(now))
             }
-            _ => {
+            None => {
                 let reports = self.delegate_quota.reports(tool, &self.config, scope);
                 let (now, hits) = self.display_hits(tool);
                 (now, reports, hits)
@@ -603,9 +607,9 @@ impl LimitsOps {
         let tool = pool_ops::tool_of(args).ok_or_else(|| {
             ApiError::bad_request(notchling_locale::delegate::QUOTA_INVALID.get())
         })?;
-        let accounts = match tool {
-            Tool::Claude => self.delegate_claude.pool(now),
-            _ => self.delegate_quota.pool(
+        let accounts = match self.claude_for(tool) {
+            Some(claude) => claude.pool(now),
+            None => self.delegate_quota.pool(
                 tool,
                 &self.accounts,
                 &self.config,

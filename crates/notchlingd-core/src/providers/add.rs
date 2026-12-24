@@ -86,6 +86,9 @@ fn end(sh: &Shared, p: &dyn AccountProvider) -> Option<String> {
 }
 
 fn keep(sh: &Shared, attempt: u64, before: &[String], p: &dyn AccountProvider) {
+    if let (Some(recorder), Some(Some(id))) = (sh.recorder.get(), p.added_account()) {
+        recorder.added(p, &id);
+    }
     let ended_on: Vec<String> = match p.added_account() {
         Some(named) => named.into_iter().collect(),
         None => p.state().accounts.into_iter().map(|a| a.id).collect(),
@@ -137,6 +140,8 @@ pub(super) fn add_flow(
         }
     }
     p.sync(false);
+    let recorder = sh.recorder.get().cloned();
+    let moving = recorder.as_ref().map(|r| r.moving(p.as_ref()));
     if let Some(refusal) = asked(&sh, &slot.run) {
         return refuse(refusal, None);
     }
@@ -183,6 +188,9 @@ pub(super) fn add_flow(
             }
             AddProgress::Done => {
                 keep(&sh, attempt, &before, p.as_ref());
+                if let Some(moving) = moving {
+                    moving.ended(SwitchWhy::USER);
+                }
                 return event("done", json!({}));
             }
             AddProgress::Cancelled | AddProgress::Idle => return event("cancelled", json!({})),

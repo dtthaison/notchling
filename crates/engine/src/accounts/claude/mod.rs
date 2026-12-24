@@ -6,7 +6,7 @@ pub mod signin;
 mod swap;
 mod tokens;
 
-pub use events::SwitchWhy;
+pub use crate::providers::SwitchWhy;
 pub use lanes_side::MoveAllAccounts;
 pub use swap::{lane_heir, LaneMove, LaneSwap, Switched};
 pub use tokens::Renewal;

@@ -8,12 +8,14 @@ use crate::accounts::procs::{Apps, LoginChild, LoginSpawn, Procs};
 use crate::delegate::quota::{self, Quota};
 use crate::docfile::DocFile;
 use crate::providers::usage::{GroupedUsage, Standing, UsageReport};
+use crate::providers::SwitchWhy;
 use crate::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation, HttpClient,
     HttpRequest, LimitsNote, ProviderAccount, ProviderId, ProviderState, Trust,
 };
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use notchling_events::kinds::choices::Provider;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -602,7 +604,11 @@ impl AccountProvider for CodexStore {
         lock(&self.inner).notes.get(id).copied()
     }
 
-    fn switch_to(&self, id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<Provider> {
+        Some(Provider::Codex)
+    }
+
+    fn switch_for(&self, id: &str, _why: &SwitchWhy) -> Result<(), AccountError> {
         let _op = lock(&self.op);
         lock(&self.inner).busy = true;
         let result = self.switch_locked(id);

@@ -587,6 +587,13 @@ impl Wired {
             );
         let limits = LimitsOps::for_daemon(layout, on.clone(), room.clone(), cost, inbox.clone());
         providers.attach_limits(&limits);
+        let recorder = crate::providers_record::Recorder::for_daemon(
+            &layout.data_dir,
+            events.emit(),
+            history.clone(),
+            tapped.clone(),
+        );
+        providers.attach_recorder(recorder.clone());
         limits.set_claude(
             Arc::new(
                 ClaudeLimits::new(on.clone(), claude_store)
@@ -605,7 +612,9 @@ impl Wired {
         limits.set_codex_store(stores.codex.clone());
         let idle_on = on.clone();
         limits.set_codex(
-            Arc::new(ProviderLimits::new(on.clone(), stores.codex.clone())),
+            Arc::new(
+                ProviderLimits::new(on.clone(), stores.codex.clone()).recording(recorder.clone()),
+            ),
             Box::new(move || idle_on.is_on() && idle_for_auto_switch(&codex_store.running_work())),
         );
         let (agy_switch, agy_idle) = (stores.antigravity.clone(), stores.antigravity.clone());
@@ -613,7 +622,8 @@ impl Wired {
         limits.set_antigravity(
             Arc::new(
                 ProviderLimits::new(on, limits.agy_store(&stores.antigravity))
-                    .with_switch(Box::new(move |id| agy_switch.switch_in_background(id))),
+                    .with_switch(Box::new(move |id| agy_switch.switch_in_background(id)))
+                    .recording(recorder),
             ),
             Box::new(move || agy_on.is_on() && agy_idle.idle_for_auto_switch()),
         );
@@ -940,6 +950,9 @@ impl Wired {
 #[path = "../ops_dispatch.rs"]
 mod ops_dispatch;
 
+#[cfg(test)]
+#[path = "wiring_record_tests.rs"]
+mod record_tests;
 #[cfg(test)]
 #[path = "wiring_tests.rs"]
 mod tests;

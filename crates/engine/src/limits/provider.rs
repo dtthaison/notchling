@@ -1,16 +1,34 @@
 use super::claude::{Announce, Observed};
 use super::delegate_quota::DelegateQuota;
 use super::logic::{
-    announcement, blocked_until, decide_switch, may_switch, pick_target, watched_windows,
-    Candidate, Mark, SwitchDecision, IN_USE_FRESH_FOR, SWITCH_GAP,
+    announcement, blocked_until, decide_switch, may_switch, pick_target, watched_bars,
+    watched_windows, Candidate, Mark, SwitchDecision, IN_USE_FRESH_FOR, SWITCH_GAP,
 };
 use super::mode::{LimitConfig, LimitMode, WatchedProvider, ANTIGRAVITY, CODEX};
-use super::sources::{ProviderAccountInfo, ProviderSource};
+use super::report::{BarKind, UsageReport};
+use super::sources::{LimitWhy, ProviderAccountInfo, ProviderSource};
 use super::text::{climb, Zone};
 use super::usage::UsageWindow;
 use crate::delegate::options::Tool;
+use notchling_events::kinds::choices::LimitWindow;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+fn limit_why(report: &UsageReport, group: Option<&str>, switch_at: f64) -> LimitWhy {
+    watched_bars(report, group)
+        .into_iter()
+        .map(|(_, bar)| bar)
+        .filter(|bar| bar.percent >= switch_at)
+        .max_by(|a, b| a.percent.total_cmp(&b.percent))
+        .map_or_else(LimitWhy::default, |bar| LimitWhy {
+            window: Some(match bar.kind {
+                BarKind::Session => LimitWindow::FiveHour,
+                BarKind::Week => LimitWindow::Weekly,
+                BarKind::Other => LimitWindow::Other,
+            }),
+            used_pct: Some(bar.percent),
+        })
+}
 
 #[path = "provider_delegate.rs"]
 mod delegate;
@@ -285,11 +303,12 @@ impl ProviderLimitWatcher {
                 let extra = recheck && !may_switch(self.last_switch, now);
                 let mut refused = self.blocked.clone();
                 let mut failure = None;
+                let limit = limit_why(&report, group, switch_at as f64);
                 loop {
                     let Some(to) = accounts.iter().find(|a| a.id == id) else {
                         return;
                     };
-                    match self.switch(&active, to, group, now) {
+                    match self.switch(&active, to, &limit, group, now) {
                         Ok(()) => {
                             self.blocked.insert(active.id.clone(), until);
                             self.out_on_check = None;
@@ -348,12 +367,13 @@ impl ProviderLimitWatcher {
         &mut self,
         from: &ProviderAccountInfo,
         to: &ProviderAccountInfo,
+        why: &LimitWhy,
         group: Option<&str>,
         now: f64,
     ) -> Result<(), (String, bool)> {
         let known = self.source.usage_report(&to.id);
         let estimate = Candidate::from_report(&to.id, known.as_ref(), group, false).projected;
-        if let Err(e) = self.source.switch_checked(&to.id) {
+        if let Err(e) = self.source.switch_for_limit(&to.id, why) {
             return Err((
                 format!("{}couldn't switch accounts: {}", self.prefix(), e.message),
                 e.busy,

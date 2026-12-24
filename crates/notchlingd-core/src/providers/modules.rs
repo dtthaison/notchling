@@ -29,6 +29,11 @@ pub mod providers_ops_tests;
 #[cfg(test)]
 #[path = "ops_wire_tests.rs"]
 pub(crate) mod providers_ops_wire_tests;
+#[path = "record.rs"]
+pub mod providers_record;
+#[cfg(test)]
+#[path = "record_tests.rs"]
+pub(crate) mod providers_record_tests;
 #[cfg(test)]
 #[path = "refresh_tests.rs"]
 pub(crate) mod providers_refresh_tests;

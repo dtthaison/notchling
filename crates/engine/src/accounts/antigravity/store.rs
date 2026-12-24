@@ -7,10 +7,12 @@ use crate::accounts::procs::{Apps, Procs};
 use crate::delegate::quota::{self as delegate_quota, Quota};
 use crate::docfile::DocFile;
 use crate::providers::usage::{GroupedUsage, UsageReport};
+use crate::providers::SwitchWhy;
 use crate::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation, HttpClient,
     LimitsNote, ProviderAccount, ProviderId, ProviderState, RefreshDone, RefreshFailure,
 };
+use notchling_events::kinds::choices::Provider;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -666,7 +668,11 @@ impl AccountProvider for AntigravityStore {
         asked.then_some(LimitsNote::NoAnswer)
     }
 
-    fn switch_to(&self, id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<Provider> {
+        Some(Provider::Agy)
+    }
+
+    fn switch_for(&self, id: &str, _why: &SwitchWhy) -> Result<(), AccountError> {
         let _op = lock(&self.op);
         lock(&self.inner).busy = true;
         let result = self.switch_locked(id, true);

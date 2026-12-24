@@ -3,6 +3,7 @@ pub mod http_real;
 pub mod http_stream;
 pub mod sse;
 pub mod usage;
+mod why;
 
 #[cfg(test)]
 mod tests;
@@ -12,7 +13,9 @@ pub use usage::{
     Bar, Credits, Group, GroupedGroup, GroupedUsage, Kind, Reached, Standing, UsageReport,
     UsageWindow,
 };
+pub use why::SwitchWhy;
 
+use notchling_events::kinds::choices::Provider;
 use std::fmt;
 use std::sync::Arc;
 
@@ -236,7 +239,11 @@ pub trait AccountProvider: Send + Sync {
         Err(RefreshFailure::of("unsupported"))
     }
     fn stop_refresh(&self) {}
-    fn switch_to(&self, id: &str) -> Result<(), AccountError>;
+    fn logged_as(&self) -> Option<Provider>;
+    fn switch_to(&self, id: &str) -> Result<(), AccountError> {
+        self.switch_for(id, &SwitchWhy::USER)
+    }
+    fn switch_for(&self, id: &str, why: &SwitchWhy) -> Result<(), AccountError>;
     fn begin_add(&self) -> Result<AddStarted, AccountError>;
     fn poll_add(&self) -> AddProgress;
     fn cancel_add(&self);

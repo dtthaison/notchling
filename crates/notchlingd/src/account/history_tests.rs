@@ -1,6 +1,8 @@
 use super::DbSwitches;
+use crate::providers_record::LastSwitched;
 use notchling_engine::activity::{ActivityRow, EventsDb};
 use notchling_engine::cost::account_log::AccountSwitches;
+use notchling_events::kinds::choices::Provider;
 use std::sync::{Arc, Mutex};
 
 fn switched(seq: u64, ts: i64, provider: &str, to: &str, outcome: &str) -> ActivityRow {
@@ -31,4 +33,50 @@ fn the_rows_come_back_oldest_first_for_claude_only() {
     let entries = history.switches();
     let seen: Vec<(f64, &str)> = entries.iter().map(|e| (e.at, e.id.as_str())).collect();
     assert_eq!(seen, [(1.0, "a"), (2.0, "b")]);
+}
+
+#[test]
+fn rows_of_another_tool_never_push_claudes_out() {
+    let mut db = EventsDb::memory().unwrap();
+    let mut rows = vec![
+        switched(1, 1_000, "claude", "a", "ok"),
+        switched(2, 2_000, "claude", "b", "ok"),
+    ];
+    rows.extend((0..10_001).map(|n| switched(3 + n, 3_000 + n as i64, "codex", "x", "ok")));
+    db.insert(&rows).unwrap();
+    let history = DbSwitches::new();
+    history.set(Arc::new(Mutex::new(db)));
+    let ids: Vec<String> = history.switches().into_iter().map(|e| e.id).collect();
+    assert_eq!(ids, ["a", "b"]);
+}
+
+#[test]
+fn other_tools_rows_between_claudes_change_nothing_and_each_tool_has_its_own_last() {
+    let claude = [
+        switched(1, 1_000, "claude", "a", "ok"),
+        switched(3, 3_000, "claude", "b", "ok"),
+    ];
+    let history_of = |rows: &[ActivityRow]| {
+        let mut db = EventsDb::memory().unwrap();
+        db.insert(rows).unwrap();
+        let history = DbSwitches::new();
+        history.set(Arc::new(Mutex::new(db)));
+        history
+    };
+    let seen = |history: &DbSwitches| -> Vec<(f64, String)> {
+        let entries = history.switches();
+        entries.into_iter().map(|e| (e.at, e.id)).collect()
+    };
+    let mut mixed = claude.to_vec();
+    mixed.extend([
+        switched(2, 2_000, "codex", "x", "ok"),
+        switched(4, 4_000, "codex", "y", "ok"),
+        switched(5, 5_000, "agy", "z", "ok"),
+    ]);
+    let history = history_of(&mixed);
+    assert_eq!(seen(&history), seen(&history_of(&claude)));
+    assert_eq!(history.last(Provider::Claude).as_deref(), Some("b"));
+    assert_eq!(history.last(Provider::Codex).as_deref(), Some("y"));
+    assert_eq!(history.last(Provider::Agy).as_deref(), Some("z"));
+    assert_eq!(history.last(Provider::ClaudeDesktop), None);
 }

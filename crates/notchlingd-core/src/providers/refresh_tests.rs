@@ -88,7 +88,15 @@ impl AccountProvider for Reader {
     fn stop_refresh(&self) {
         self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
-    fn switch_to(&self, _id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<notchling_events::kinds::choices::Provider> {
+        None
+    }
+
+    fn switch_for(
+        &self,
+        _id: &str,
+        _why: &notchling_engine::providers::SwitchWhy,
+    ) -> Result<(), AccountError> {
         Ok(())
     }
     fn begin_add(&self) -> Result<AddStarted, AccountError> {

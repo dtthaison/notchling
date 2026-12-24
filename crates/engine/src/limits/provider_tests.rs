@@ -2,7 +2,7 @@ use super::claude::Announce;
 use super::mode::{LimitConfig, LimitMode, ANTIGRAVITY, CODEX};
 use super::provider::{ProviderLimitWatcher, Setup};
 use super::report::{Bar, BarKind, Group, UsageReport};
-use super::sources::{ProviderAccountInfo, ProviderSource, SwitchRefusal};
+use super::sources::{LimitWhy, ProviderAccountInfo, ProviderSource, SwitchRefusal};
 use super::text::Zone;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -39,6 +39,7 @@ struct Fake {
     broken: Mutex<Option<String>>,
     synced: Mutex<u32>,
     active: Mutex<Option<String>>,
+    why: Mutex<Option<LimitWhy>>,
 }
 
 impl Fake {
@@ -96,6 +97,10 @@ impl ProviderSource for Fake {
         }
         self.switched.lock().unwrap().push(id.to_string());
         Ok(())
+    }
+    fn switch_for_limit(&self, id: &str, why: &LimitWhy) -> Result<(), SwitchRefusal> {
+        *self.why.lock().unwrap() = Some(*why);
+        self.switch_checked(id)
     }
 }
 
@@ -354,6 +359,23 @@ fn notify_and_switch_asks_the_provider_to_switch_when_idle() {
         .insert("me".into(), report(97.0, 10.0, NOW + 60.0));
     r.watcher.check(NOW + 60.0);
     assert_eq!(r.fake.switched.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn an_automatic_switch_names_the_window_that_was_full() {
+    let fake = Fake::new(&[
+        ("me", report(96.0, 99.0, NOW)),
+        ("other", report(10.0, 10.0, NOW)),
+    ]);
+    let mut r = codex(fake, LimitMode::NotifyAndSwitch, true);
+    r.watcher.check(NOW);
+    assert_eq!(
+        *r.fake.why.lock().unwrap(),
+        Some(LimitWhy {
+            window: Some(notchling_events::kinds::choices::LimitWindow::Weekly),
+            used_pct: Some(99.0),
+        })
+    );
 }
 
 #[test]

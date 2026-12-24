@@ -228,7 +228,15 @@ impl AccountProvider for Paced {
             hook();
         }
     }
-    fn switch_to(&self, _id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<notchling_events::kinds::choices::Provider> {
+        None
+    }
+
+    fn switch_for(
+        &self,
+        _id: &str,
+        _why: &notchling_engine::providers::SwitchWhy,
+    ) -> Result<(), AccountError> {
         Ok(())
     }
     fn begin_add(&self) -> Result<AddStarted, AccountError> {

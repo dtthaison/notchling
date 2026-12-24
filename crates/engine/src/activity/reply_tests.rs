@@ -1,4 +1,6 @@
-use super::{reply, reply_with, six_kind, ActivityRow, Lookup, Query, LAZY_MAX, MAX_BYTES};
+use super::{
+    reply, reply_with, row_json, six_kind, ActivityRow, Lookup, Query, LAZY_MAX, MAX_BYTES,
+};
 use serde_json::{json, Value};
 
 fn row(seq: u64, ts: i64, kind: &str, grp: &str, outcome: &str, f: Value) -> ActivityRow {
@@ -84,6 +86,42 @@ fn six_kind_mapping() {
     assert_eq!(kind(&acted), "acted");
     assert_eq!(kind(&legacy_inbox), "inbox");
     assert_eq!(kind(&legacy_switch), "account_switch");
+}
+
+#[test]
+fn an_account_row_says_the_tool_and_the_cause_or_what_was_done() {
+    let switched = row(
+        1,
+        1,
+        "account.switched",
+        "accounts",
+        "ok",
+        json!({"provider": "codex", "to": "acct-1", "cause": "limit_auto"}),
+    );
+    let login = row(
+        2,
+        2,
+        "account.login",
+        "accounts",
+        "ok",
+        json!({"provider": "agy", "account": "acct-1", "action": "removed", "result": "done"}),
+    );
+    let other = row(
+        3,
+        3,
+        "limits.crossed",
+        "accounts",
+        "ok",
+        json!({"provider": "codex"}),
+    );
+    let said = |r: &ActivityRow| row_json(r, &|_, _| None);
+    assert_eq!(said(&switched)["provider"], "codex");
+    assert_eq!(said(&switched)["cause"], "limit_auto");
+    assert!(said(&switched).get("action").is_none());
+    assert_eq!(said(&login)["provider"], "agy");
+    assert_eq!(said(&login)["action"], "removed");
+    assert!(said(&login).get("cause").is_none());
+    assert!(said(&other).get("provider").is_none());
 }
 
 #[test]
