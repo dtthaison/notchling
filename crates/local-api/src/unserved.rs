@@ -1,0 +1,212 @@
+use notchling_events::kinds::security::UnservedWhy;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+pub(crate) const TELL_EVERY: Duration = Duration::from_secs(60);
+pub(crate) const SERVES_NOBODY_AFTER: Duration = Duration::from_secs(30);
+const SERVES_NOBODY_CLOSED: u32 = 5;
+const LONGEST_GAP: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Tell {
+    pub why: UnservedWhy,
+    pub closed: u64,
+    pub os_error: Option<i32>,
+}
+
+struct Reason {
+    why: UnservedWhy,
+    untold: u64,
+    told_at: Option<Instant>,
+    os_error: Option<i32>,
+}
+
+impl Reason {
+    fn tell(&mut self, now: Instant) -> Option<Tell> {
+        let waits = self
+            .told_at
+            .is_some_and(|at| now.saturating_duration_since(at) < TELL_EVERY);
+        if self.untold == 0 || waits {
+            return None;
+        }
+        self.told_at = Some(now);
+        Some(Tell {
+            why: self.why,
+            closed: std::mem::take(&mut self.untold),
+            os_error: self.os_error.take(),
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Streak {
+    since: Instant,
+    last: Instant,
+    closed: u32,
+}
+
+#[derive(Default)]
+struct State {
+    total: u64,
+    reasons: Vec<Reason>,
+    streak: Option<Streak>,
+}
+
+#[derive(Default)]
+pub(crate) struct Unserved(Mutex<State>);
+
+impl Unserved {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn closed(
+        &self,
+        why: UnservedWhy,
+        os_error: Option<i32>,
+        crowded: bool,
+        now: Instant,
+    ) -> Option<Tell> {
+        let mut state = self.state();
+        state.total += 1;
+        state.streak = (!crowded).then(|| match state.streak {
+            Some(streak) if now.saturating_duration_since(streak.last) <= LONGEST_GAP => Streak {
+                last: now,
+                closed: streak.closed.saturating_add(1),
+                ..streak
+            },
+            _ => Streak {
+                since: now,
+                last: now,
+                closed: 1,
+            },
+        });
+        let at = match state.reasons.iter().position(|r| r.why == why) {
+            Some(at) => at,
+            None => {
+                state.reasons.push(Reason {
+                    why,
+                    untold: 0,
+                    told_at: None,
+                    os_error: None,
+                });
+                state.reasons.len() - 1
+            }
+        };
+        let reason = state.reasons.get_mut(at)?;
+        reason.untold += 1;
+        reason.os_error = os_error.or(reason.os_error);
+        reason.tell(now)
+    }
+
+    pub(crate) fn served(&self) {
+        self.state().streak = None;
+    }
+
+    pub(crate) fn due(&self, now: Instant) -> Vec<Tell> {
+        self.state()
+            .reasons
+            .iter_mut()
+            .filter_map(|reason| reason.tell(now))
+            .collect()
+    }
+
+    pub(crate) fn total(&self) -> u64 {
+        self.state().total
+    }
+
+    pub(crate) fn serves_nobody(&self, after: Duration) -> bool {
+        self.state().streak.is_some_and(|streak| {
+            streak.closed >= SERVES_NOBODY_CLOSED
+                && streak.last.saturating_duration_since(streak.since) >= after
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(start: Instant, secs: u64) -> Instant {
+        start + Duration::from_secs(secs)
+    }
+
+    #[test]
+    fn a_reason_is_told_at_once_and_then_once_a_minute_with_its_count() {
+        let start = Instant::now();
+        let unserved = Unserved::default();
+        let why = UnservedWhy::NoThread;
+        let first = unserved.closed(why, Some(35), false, start).unwrap();
+        assert_eq!((first.closed, first.os_error), (1, Some(35)));
+        for n in 1..40 {
+            assert_eq!(unserved.closed(why, None, false, at(start, n)), None);
+        }
+        let other = unserved.closed(UnservedWhy::SlotsFull, None, false, at(start, 41));
+        assert_eq!(other.map(|t| t.closed), Some(1), "each reason has its own");
+        assert!(unserved.due(at(start, 59)).is_empty());
+        let late = unserved.due(at(start, 60));
+        assert_eq!(late.len(), 1);
+        assert_eq!((late[0].why, late[0].closed), (why, 39));
+        assert!(unserved.due(at(start, 200)).is_empty(), "nothing left");
+        assert_eq!(unserved.total(), 41);
+    }
+
+    #[test]
+    fn closing_every_connection_for_half_a_minute_is_serving_nobody() {
+        let start = Instant::now();
+        let unserved = Unserved::default();
+        for n in 0..30 {
+            unserved.closed(UnservedWhy::NoThread, None, false, at(start, n));
+            assert!(!unserved.serves_nobody(SERVES_NOBODY_AFTER), "after {n} s");
+        }
+        unserved.closed(UnservedWhy::NoThread, None, false, at(start, 30));
+        assert!(unserved.serves_nobody(SERVES_NOBODY_AFTER));
+        unserved.served();
+        assert!(
+            !unserved.serves_nobody(SERVES_NOBODY_AFTER),
+            "one served client ends it"
+        );
+    }
+
+    #[test]
+    fn one_served_client_in_between_starts_the_half_minute_again() {
+        let start = Instant::now();
+        let unserved = Unserved::default();
+        for n in 0..50 {
+            unserved.closed(UnservedWhy::SocketError, None, false, at(start, n));
+            if n == 25 {
+                unserved.served();
+            }
+        }
+        assert!(!unserved.serves_nobody(SERVES_NOBODY_AFTER));
+    }
+
+    #[test]
+    fn a_few_closed_far_apart_are_not_serving_nobody() {
+        let start = Instant::now();
+        let unserved = Unserved::default();
+        for n in 0..20 {
+            unserved.closed(UnservedWhy::NoThread, None, false, at(start, n * 31));
+        }
+        assert!(!unserved.serves_nobody(SERVES_NOBODY_AFTER));
+        let few = Unserved::default();
+        for n in [0, 15, 30, 45] {
+            few.closed(UnservedWhy::NoThread, None, false, at(start, n));
+        }
+        assert!(
+            !few.serves_nobody(SERVES_NOBODY_AFTER),
+            "four tries prove nothing"
+        );
+    }
+
+    #[test]
+    fn a_daemon_full_of_live_clients_never_counts_as_serving_nobody() {
+        let start = Instant::now();
+        let unserved = Unserved::default();
+        for n in 0..120 {
+            unserved.closed(UnservedWhy::SlotsFull, None, true, at(start, n));
+        }
+        assert!(!unserved.serves_nobody(SERVES_NOBODY_AFTER));
+        assert_eq!(unserved.total(), 120);
+    }
+}

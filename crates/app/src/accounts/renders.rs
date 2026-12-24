@@ -424,6 +424,7 @@ pub fn snapshot(shown: Shown) -> Snapshot {
     }
     Snapshot {
         attached: true,
+        lost: false,
         claude,
         lanes: vec![Lane {
             name: "night".into(),

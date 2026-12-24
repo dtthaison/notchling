@@ -22,6 +22,17 @@ log_choice! {
 }
 
 log_choice! {
+    pub enum UnservedWhy {
+        SlotsFull = "slots_full",
+        KeptForApp = "kept_for_app",
+        NoThread = "no_thread",
+        NoDescriptor = "no_descriptor",
+        SocketError = "socket_error",
+        Failed = "failed",
+    }
+}
+
+log_choice! {
     pub enum SwitchCause {
         User = "user",
         RestoredAtLaunch = "restored_at_launch",
@@ -77,6 +88,7 @@ log_choice! {
         Signal = "signal",
         Replaced = "replaced",
         Update = "update",
+        ServedNobody = "served_nobody",
     }
 }
 
@@ -124,6 +136,26 @@ kinds! {
         fields {
             why: PeerWhy,
             exe: Option<Exe>,
+        }
+    }
+    ApiUnserved = "api.unserved", kv 1 {
+        title: "Connections Not Served",
+        records: "The daemon closed connections without answering them: why, how many since the last such entry, the system's error number, and the connections open against the limit.",
+        why: "Shows when Notchling could not answer its own app and commands, and what it ran out of.",
+        default: On,
+        lock: Lock::Always("A daemon that turns its clients away is part of the audit trail."),
+        sinks: AUDIT | ACTIVITY | DIAG,
+        durability: Durability::Push,
+        level: Level::Warn,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 0,
+        fields {
+            why: UnservedWhy,
+            closed: Count,
+            os_error: Option<Count>,
+            open: Count,
+            limit: Count,
         }
     }
     SwitchChanged = "switch.changed", kv 1 {

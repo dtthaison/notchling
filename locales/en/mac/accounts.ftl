@@ -242,6 +242,8 @@ accounts-count-total = { $total ->
 # Count beside the search box while a word is typed or a filter is picked. $shown is how many accounts match and $total how many are saved.
 accounts-count-of = { NUMBER($shown) } of { NUMBER($total) }
 
+# Shown in place of the account list while the app can't reach its daemon and keeps trying. No account is lost.
+accounts-reconnecting = Reconnecting to { -brand-notchling }. Your accounts show again in a moment.
 # Shown in the list when the search or filter matches no account.
 accounts-no-match = No accounts match.
 

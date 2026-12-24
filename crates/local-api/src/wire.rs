@@ -161,6 +161,16 @@ pub struct DaemonStatus {
     pub acting: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<OpenFiles>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<OpenConnections>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenConnections {
+    pub open: u64,
+    pub limit: u64,
+    #[serde(default)]
+    pub unserved: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

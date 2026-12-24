@@ -77,6 +77,7 @@ fn fast() -> Limits {
         write_within: Duration::from_millis(500),
         queue: 4,
         tick: Duration::from_millis(50),
+        ..Limits::default()
     }
 }
 

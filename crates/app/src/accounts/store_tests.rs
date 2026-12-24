@@ -591,3 +591,31 @@ fn a_standing_that_goes_away_is_forgotten_at_the_next_read() {
     calm.refresh_at(&on, 1_031.0);
     assert!(calm.snapshot().standing["codex"].is_empty());
 }
+
+#[test]
+fn a_lost_daemon_reads_as_reconnecting_and_never_as_no_accounts() {
+    let answers = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let up = answers.clone();
+    let answer = daemon(true);
+    let (store, _) = fake(
+        move |op, args| match up.load(std::sync::atomic::Ordering::SeqCst) {
+            true => answer(op, args),
+            false => Err(ClientError::Closed),
+        },
+    );
+    let on = Switches::all_on();
+    let said = |provider: &str| {
+        let zone = crate::accounts::limits::Zone::UTC;
+        crate::accounts::model::page(provider, &store.snapshot(), &on, false, 0.0, zone).empty
+    };
+    let waits = Some(notchling_locale::accounts::reconnecting());
+    store.refresh_at(&on, 1_000.0);
+    assert_ne!(said("claude-code"), waits);
+    answers.store(false, std::sync::atomic::Ordering::SeqCst);
+    store.refresh_at(&on, 1_001.0);
+    assert_eq!(said("claude-code"), waits);
+    assert_eq!(said("codex"), waits);
+    answers.store(true, std::sync::atomic::Ordering::SeqCst);
+    store.refresh_at(&on, 1_002.0);
+    assert_ne!(said("claude-code"), waits);
+}

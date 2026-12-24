@@ -1,12 +1,15 @@
 use crate::server::AgentIdentity;
 use crate::server::Shared;
+use crate::unserved::Tell;
 use crate::wire::{ops, ErrorCode, Tier};
 use notchling_events::kinds::agents::AgentCalled;
 use notchling_events::kinds::choices::{AgentResult, CallerTier, FailWhy, SwitchName};
 use notchling_events::kinds::diagnostics::{CallResult, OpCalled, OpFailed};
-use notchling_events::kinds::security::{ApiRefused, ApiUnknownPeer, PeerWhy, RefusedWhy};
+use notchling_events::kinds::security::{
+    ApiRefused, ApiUnknownPeer, ApiUnserved, PeerWhy, RefusedWhy, UnservedWhy,
+};
 use notchling_events::spec::Outcome;
-use notchling_events::{Event, Exe, Hex, Kind, Millis, Op, Ref};
+use notchling_events::{Count, Event, Exe, Hex, Kind, Millis, Op, Ref};
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -74,6 +77,41 @@ impl Shared {
                 exe: exe_of(peer),
             },
             Outcome::Refused,
+        );
+    }
+
+    pub(crate) fn unserved(&self, why: UnservedWhy, error: Option<&std::io::Error>) {
+        let told = self.unserved.closed(
+            why,
+            error.and_then(std::io::Error::raw_os_error),
+            self.crowded(),
+            Instant::now(),
+        );
+        if let Some(tell) = told {
+            self.tell_unserved(&tell);
+        }
+    }
+
+    pub(crate) fn tell_late_unserved(&self) {
+        for tell in self.unserved.due(Instant::now()) {
+            self.tell_unserved(&tell);
+        }
+    }
+
+    fn tell_unserved(&self, tell: &Tell) {
+        let seats = self.seats();
+        self.push_event(
+            &ApiUnserved {
+                why: tell.why,
+                closed: Count(tell.closed),
+                os_error: tell
+                    .os_error
+                    .and_then(|code| u64::try_from(code).ok())
+                    .map(Count),
+                open: Count(seats.open),
+                limit: Count(seats.limit),
+            },
+            Outcome::Failed,
         );
     }
 

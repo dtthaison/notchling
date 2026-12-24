@@ -49,6 +49,9 @@ pub fn replacement_for(exe: &Path) -> Option<Replacement> {
     })
 }
 
+const CLOSED_FOR: u32 = 15;
+const START_AGAIN_AFTER: u32 = 60;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Backoff {
     pub first: Duration,
@@ -65,6 +68,14 @@ impl Default for Backoff {
 }
 
 impl Backoff {
+    fn closed_long(&self, since: Instant) -> bool {
+        since.elapsed() >= self.first * CLOSED_FOR
+    }
+
+    fn may_start(&self, last: Option<Instant>) -> bool {
+        last.is_none_or(|at| at.elapsed() >= self.first * START_AGAIN_AFTER)
+    }
+
     pub fn delay(&self, attempt: u32) -> Duration {
         self.first
             .checked_mul(1u32.checked_shl(attempt).unwrap_or(u32::MAX))
@@ -110,6 +121,7 @@ pub enum Link {
     Connecting,
     Daemon,
     Down,
+    Reconnecting,
     Untrusted,
 }
 
@@ -147,6 +159,7 @@ impl View {
     pub fn note(&self) -> Option<&'static str> {
         match self.link {
             Link::Down => Some(DAEMON_DOWN_NOTE),
+            Link::Reconnecting => Some(notchling_locale::chat::daemon_reconnecting()),
             Link::Untrusted => Some(DAEMON_UNTRUSTED_NOTE),
             Link::Files | Link::Connecting | Link::Daemon => None,
         }
@@ -639,7 +652,8 @@ impl Drop for SessionSource {
 }
 
 fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) {
-    let mut tried_start = false;
+    let mut last_start = None;
+    let mut closed_since: Option<Instant> = None;
     let mut successor = Takeover {
         replacement,
         tried: false,
@@ -649,11 +663,14 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
     while !shared.stopped() {
         let mut link = Link::Down;
         successor.before_connect(&config.socket);
-        let mut made = connect(&config, &mut tried_start);
+        let mut made = connect(&config, &mut last_start);
         if matches!(made, Err(ClientError::UntrustedServer(_)))
             && successor.untrusted(&config.socket, shared)
         {
-            made = connect(&config, &mut tried_start);
+            made = connect(&config, &mut last_start);
+        }
+        if !matches!(made, Err(ClientError::Closed)) {
+            closed_since = None;
         }
         match made {
             Ok(Connected {
@@ -683,6 +700,13 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
             }
             Err(ClientError::UntrustedServer(_)) => {
                 link = Link::Untrusted;
+                failures = failures.saturating_add(1);
+            }
+            Err(ClientError::Closed) => {
+                let since = *closed_since.get_or_insert_with(Instant::now);
+                if config.backoff.closed_long(since) {
+                    link = Link::Reconnecting;
+                }
                 failures = failures.saturating_add(1);
             }
             Err(_) => failures = failures.saturating_add(1),
@@ -891,6 +915,10 @@ mod outbox_tests;
 #[cfg(all(test, unix))]
 #[path = "session_source_asks_tests.rs"]
 mod asks_tests;
+
+#[cfg(all(test, unix))]
+#[path = "session_source_closed_tests.rs"]
+mod closed_tests;
 
 #[cfg(all(test, unix))]
 #[path = "session_source_others_tests.rs"]

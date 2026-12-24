@@ -250,7 +250,8 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
         title: title_of(CLAUDE_CODE),
         empty: rows
             .is_empty()
-            .then_some("No accounts yet. Add one to see its limits and switch to it."),
+            .then_some("No accounts yet. Add one to see its limits and switch to it.")
+            .map(|text| unless_lost(s, text)),
         rows,
         note: None,
         add: add_panel(CLAUDE_CODE, s, switches, busy),
@@ -264,6 +265,13 @@ fn default_plan(provider: &str) -> &'static str {
         CODEX => "ChatGPT",
         ANTIGRAVITY => "Google Account",
         _ => "",
+    }
+}
+
+fn unless_lost(s: &Snapshot, text: &'static str) -> &'static str {
+    match s.lost {
+        true => notchling_locale::accounts::reconnecting(),
+        false => text,
     }
 }
 
@@ -365,7 +373,7 @@ fn provider_page(
     Page {
         provider: p.id.clone(),
         title: title_of(&p.id),
-        empty: rows.is_empty().then(|| empty_text(&p.id)),
+        empty: rows.is_empty().then(|| unless_lost(s, empty_text(&p.id))),
         rows,
         note: p
             .unlisted_active_title
@@ -394,7 +402,7 @@ pub fn page(
         None => Page {
             provider: provider.to_owned(),
             title: title_of(provider),
-            empty: Some(empty_text(provider)),
+            empty: Some(unless_lost(s, empty_text(provider))),
             rows: Vec::new(),
             note: None,
             add: add_panel(provider, s, switches, busy),

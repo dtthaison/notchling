@@ -135,19 +135,24 @@ impl Client {
     ) -> Result<Client, ClientError> {
         let timeout = options.timeout;
         let stream = connect_raw(socket)?;
+        let lost = |e: io::Error| match crate::still_there::peer_there(&stream) {
+            true => ClientError::Io(e),
+            false => ClientError::Closed,
+        };
         if options.check_server {
-            let server = transport::peer(&stream).map_err(|e| {
-                ClientError::UntrustedServer(format!("its process can't be identified ({e})"))
+            let server = transport::peer(&stream).map_err(|e| match lost(e) {
+                ClientError::Io(e) => {
+                    ClientError::UntrustedServer(format!("its process can't be identified ({e})"))
+                }
+                closed => closed,
             })?;
             server_trusted(&server, crate::peer::current_uid())
                 .map_err(ClientError::UntrustedServer)?;
         }
         stream
             .set_read_timeout(Some(Duration::from_millis(100)))
-            .map_err(ClientError::Io)?;
-        stream
-            .set_write_timeout(Some(timeout))
-            .map_err(ClientError::Io)?;
+            .map_err(lost)?;
+        stream.set_write_timeout(Some(timeout)).map_err(lost)?;
         let reader = LineReader::new(stream.try_clone().map_err(ClientError::Io)?);
         let mut client = Client {
             stream,
@@ -167,7 +172,12 @@ impl Client {
             api: API_VERSION,
         })
         .map_err(|e| ClientError::Protocol(e.to_string()))?;
-        client.hello = client.call_as(ops::HELLO, args)?;
+        client.hello = match client.call_as(ops::HELLO, args) {
+            Err(ClientError::Io(_)) if !crate::still_there::peer_there(&client.stream) => {
+                return Err(ClientError::Closed)
+            }
+            answered => answered?,
+        };
         Ok(client)
     }
 
@@ -293,6 +303,35 @@ mod tests {
             pid: 1,
             exe,
             generation: Some(1),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_closes_at_once_reads_as_closed_whatever_step_notices_it() {
+        let dir = crate::testutil::TempDir::new("closes");
+        let socket = dir.path().join("s.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                drop(stream);
+            }
+        });
+        for check_server in [false, true] {
+            for turn in 0..150 {
+                let options = ConnectOptions {
+                    check_server,
+                    ..ConnectOptions::default()
+                };
+                let made = Client::connect_with(&socket, ClientKind::Cli, "0.1.0", &options);
+                let error = made.err().expect("nobody answers");
+                let stranger = check_server
+                    && matches!(&error, ClientError::UntrustedServer(why) if why.contains("is not a notchling daemon") || why.contains("can't be named"));
+                assert!(
+                    stranger || matches!(error, ClientError::Closed),
+                    "{check_server} {turn}: {error:?}"
+                );
+            }
         }
     }
 
