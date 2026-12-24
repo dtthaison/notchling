@@ -48,7 +48,9 @@ impl AccountProvider for Stuck {
         AddProgress::Idle
     }
     fn cancel_add(&self) {}
-    fn remove(&self, _id: &str) {}
+    fn remove(&self, _id: &str) -> Result<(), AccountError> {
+        Ok(())
+    }
     fn switch_failure_title(&self) -> &'static str {
         "Couldn't switch Stuck"
     }
@@ -128,7 +130,9 @@ impl AccountProvider for Slow {
         AddProgress::Done
     }
     fn cancel_add(&self) {}
-    fn remove(&self, _id: &str) {}
+    fn remove(&self, _id: &str) -> Result<(), AccountError> {
+        Ok(())
+    }
     fn switch_failure_title(&self) -> &'static str {
         "Couldn't switch Slow"
     }

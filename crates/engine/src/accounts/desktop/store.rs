@@ -381,12 +381,18 @@ impl AccountProvider for DesktopStore {
         }
     }
 
-    fn remove(&self, id: &str) {
+    fn remove(&self, id: &str) -> Result<(), AccountError> {
         let _op = lock(&self.op);
         if files::valid_uuid(id) {
-            let _ = std::fs::remove_file(self.mine(id));
+            match std::fs::remove_file(self.mine(id)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(AccountError::new(&e.kind().to_string()));
+                }
+                _ => {}
+            }
         }
         lock(&self.inner).saved.remove(id);
+        Ok(())
     }
 
     fn switch_confirmation(&self, _id: &str) -> Option<Confirmation> {

@@ -396,7 +396,12 @@ fn removing_forgets_our_copy_and_leaves_antigravitys_item() {
     let rig = Rig::new("remove", FakeApps::new());
     rig.set_live(&fake_login("1", "a@example.com", "ta"));
     rig.store.sync(false);
-    rig.store.remove("1");
+    rig.keychain.fail_deletes(true);
+    assert!(rig.store.remove("1").is_err());
+    assert!(rig.keychain.get(SERVICE, "1").is_some());
+    assert_eq!(rig.store.state().accounts.len(), 1);
+    rig.keychain.fail_deletes(false);
+    rig.store.remove("1").unwrap();
     assert!(rig.keychain.get(SERVICE, "1").is_none());
     assert!(rig.live().is_some());
     assert!(rig.store.state().accounts.is_empty());
@@ -559,7 +564,7 @@ fn removing_an_account_forgets_its_shadow() {
     orgs.create("Acme", None, None).unwrap();
     orgs.set_organization(OrgKind::Antigravity, "1", "acme")
         .unwrap();
-    rig.store.remove("1");
+    rig.store.remove("1").unwrap();
     let State::Loaded(doc) = orgs.state() else {
         panic!("loaded");
     };

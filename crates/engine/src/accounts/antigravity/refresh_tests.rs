@@ -598,7 +598,7 @@ fn removing_the_account_during_a_refresh_stops_it() {
     while agy.runs() < 3 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
-    rig.store.remove("2");
+    rig.store.remove("2").unwrap();
     assert_eq!(refresher.join().unwrap().unwrap_err().code, "cancelled");
     assert!(saved(&rig, "2").is_none());
 }

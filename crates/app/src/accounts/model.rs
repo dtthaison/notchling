@@ -305,6 +305,7 @@ fn provider_page(
                     .then(|| desktop_limits(s, &a.id))
                     .flatten()
             });
+            let why = s.limit_errors.get(&p.id).and_then(|m| m.get(&a.id));
             let codex_groups = (p.id == CODEX)
                 .then(|| {
                     limits::codex_groups(report, standing.and_then(|m| m.get(&a.id)), now, zone)
@@ -316,13 +317,17 @@ fn provider_page(
                     RowContent::Limits(limits::antigravity_groups(report, now, zone))
                 }
                 (None, Some(report)) => RowContent::Limits(limits::groups(report, now, zone)),
-                (None, None) => match (p.id.as_str(), in_use) {
-                    (CODEX, false) => RowContent::Text {
-                        text: "Limits show again once you switch to it.".into(),
+                (None, None) => match (p.id.as_str(), in_use, why) {
+                    (ANTIGRAVITY, true, _) => RowContent::Text {
+                        text: "Open Antigravity or an Antigravity chat to read its limits.".into(),
                         warning: false,
                     },
-                    (ANTIGRAVITY, true) => RowContent::Text {
-                        text: "Open Antigravity or an Antigravity chat to read its limits.".into(),
+                    (_, _, Some(why)) => RowContent::Text {
+                        text: t::accounts::limits_error(why),
+                        warning: true,
+                    },
+                    (CODEX, false, None) => RowContent::Text {
+                        text: "Limits show again once you switch to it.".into(),
                         warning: false,
                     },
                     _ => RowContent::None,

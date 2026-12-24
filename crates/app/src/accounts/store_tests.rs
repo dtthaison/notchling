@@ -591,3 +591,15 @@ fn a_standing_that_goes_away_is_forgotten_at_the_next_read() {
     calm.refresh_at(&on, 1_031.0);
     assert!(calm.snapshot().standing["codex"].is_empty());
 }
+
+#[test]
+fn a_removal_the_daemon_has_not_finished_is_not_taken_for_done() {
+    let (store, _) = fake(|op, args| match op {
+        "providers.remove" => Ok(json!({"removed": false})),
+        other => daemon(true)(other, args),
+    });
+    let why = store
+        .remove_provider(&Switches::all_on(), "codex", "u:a")
+        .unwrap_err();
+    assert!(why.contains("still removing"), "{why}");
+}

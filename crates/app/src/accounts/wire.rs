@@ -346,6 +346,17 @@ pub fn parse_usage(v: &Value) -> BTreeMap<String, UsageReport> {
         .unwrap_or_default()
 }
 
+pub fn parse_errors(v: &Value) -> BTreeMap<String, String> {
+    v.get("errors")
+        .and_then(Value::as_object)
+        .map(|m| {
+            m.iter()
+                .filter_map(|(id, why)| Some((id.clone(), why.as_str()?.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub fn still_refreshing(v: &Value) -> bool {
     flag(v, "refreshing")
 }
@@ -367,15 +378,7 @@ pub enum Renewal {
 pub fn parse_claude_usage(v: &Value) -> ClaudeUsage {
     ClaudeUsage {
         reports: parse_usage(v),
-        errors: v
-            .get("errors")
-            .and_then(Value::as_object)
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(id, why)| Some((id.clone(), why.as_str()?.to_owned())))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        errors: parse_errors(v),
         renewals: v
             .get("renewals")
             .and_then(Value::as_object)

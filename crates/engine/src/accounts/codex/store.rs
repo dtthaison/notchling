@@ -10,7 +10,7 @@ use crate::docfile::DocFile;
 use crate::providers::usage::{GroupedUsage, Standing, UsageReport};
 use crate::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation, HttpClient,
-    HttpRequest, ProviderAccount, ProviderId, ProviderState, Trust,
+    HttpRequest, LimitsNote, ProviderAccount, ProviderId, ProviderState, Trust,
 };
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -72,6 +72,7 @@ struct Inner {
     accounts: Vec<Saved>,
     active: Option<String>,
     usage: HashMap<String, GroupedUsage>,
+    notes: HashMap<String, LimitsNote>,
     standing: HashMap<String, Standing>,
     fetched: HashMap<String, f64>,
     busy: bool,
@@ -344,7 +345,7 @@ impl CodexStore {
         Some(who)
     }
 
-    fn fetch_usage(&self, token: &login::Access) -> Option<Vec<u8>> {
+    fn fetch_usage(&self, token: &login::Access) -> Result<Vec<u8>, LimitsNote> {
         let request = HttpRequest {
             method: "GET",
             url: USAGE_URL.to_string(),
@@ -357,8 +358,24 @@ impl CodexStore {
             timeout: Duration::from_secs(10),
             trust: Trust::System,
         };
-        let reply = self.deps.http.send(&request).ok()?;
-        (reply.status == 200).then_some(reply.body)
+        let reply = self
+            .deps
+            .http
+            .send(&request)
+            .map_err(|_| LimitsNote::NoAnswer)?;
+        match reply.status {
+            200 => Ok(reply.body),
+            401 | 403 => Err(LimitsNote::Refused),
+            _ => Err(LimitsNote::NoAnswer),
+        }
+    }
+
+    fn note_limits(&self, id: &str, note: Option<LimitsNote>) {
+        let mut inner = lock(&self.inner);
+        match note {
+            Some(note) => inner.notes.insert(id.to_owned(), note),
+            None => inner.notes.remove(id),
+        };
     }
 
     fn read_limits(&self, force: bool) {
@@ -378,7 +395,11 @@ impl CodexStore {
             let login = if active.as_deref() == Some(account.id.as_str()) {
                 std::fs::read(auth_path(&self.paths.home)).ok()
             } else {
-                self.saved(&account.id)
+                let saved = self.saved_checked(&account.id);
+                if matches!(saved, Ok(None)) {
+                    self.note_limits(&account.id, Some(LimitsNote::SignedOut));
+                }
+                saved.ok().flatten()
             };
             if let Some(login) = login {
                 self.read_usage(&account.id, &login, now);
@@ -388,11 +409,19 @@ impl CodexStore {
 
     fn read_usage(&self, id: &str, login: &[u8], now: f64) {
         let Some(access) = login::access(login, now) else {
+            self.note_limits(id, Some(LimitsNote::SignedOut));
             return;
         };
-        let Some(data) = self.fetch_usage(&access) else {
-            return;
+        let data = match self.fetch_usage(&access) {
+            Ok(data) => data,
+            Err(note) => {
+                self.note_limits(id, Some(note));
+                return;
+            }
         };
+        let readable =
+            serde_json::from_slice::<serde_json::Value>(&data).is_ok_and(|v| v.is_object());
+        self.note_limits(id, (!readable).then_some(LimitsNote::Unreadable));
         let (plan, usage) = login::usage(&data, now);
         let mut inner = lock(&self.inner);
         inner.fetched.insert(id.to_owned(), now);
@@ -569,6 +598,10 @@ impl AccountProvider for CodexStore {
         lock(&self.inner).standing.get(account).cloned()
     }
 
+    fn limits_note(&self, id: &str) -> Option<LimitsNote> {
+        lock(&self.inner).notes.get(id).copied()
+    }
+
     fn switch_to(&self, id: &str) -> Result<(), AccountError> {
         let _op = lock(&self.op);
         lock(&self.inner).busy = true;
@@ -673,18 +706,21 @@ impl AccountProvider for CodexStore {
         Some(lock(&self.inner).added.clone())
     }
 
-    fn remove(&self, id: &str) {
+    fn remove(&self, id: &str) -> Result<(), AccountError> {
         let _op = lock(&self.op);
+        chunked::delete(&Checked(self.deps.keychain.as_ref()), SERVICE, id)
+            .map_err(|e| AccountError::new(&e.to_string()))?;
         self.forget_seats(id);
-        let _ = chunked::delete(&Plain(self.deps.keychain.as_ref()), SERVICE, id);
         let mut inner = lock(&self.inner);
         inner.accounts.retain(|a| a.id != id);
         inner.usage.remove(id);
         inner.standing.remove(id);
+        inner.notes.remove(id);
         let accounts = inner.accounts.clone();
         self.save_book(&accounts);
         let _ = crate::organizations::Organizations::new(&self.paths.data_dir)
             .forget(crate::organizations::Kind::Codex, id);
+        Ok(())
     }
 
     fn switch_confirmation(&self, _id: &str) -> Option<Confirmation> {

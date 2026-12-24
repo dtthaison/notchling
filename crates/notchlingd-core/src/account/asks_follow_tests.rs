@@ -217,6 +217,25 @@ fn a_provider_switch_and_remove_end_on_their_changed_events() {
 }
 
 #[test]
+fn a_removal_that_fails_late_fails_the_request_with_its_reason() {
+    let r = rig("provider-remove-fails");
+    let id = r.card("remove", json!({"account": r.codex("c2c2-0002")}));
+    r.apply(&id, json!({"removed": false})).unwrap();
+    r.asks.follow().saw(
+        topics::PROVIDERS,
+        topics::PROVIDERS_CHANGED,
+        &json!({"provider": "codex", "reason": "removeFailed", "state": "failed",
+            "error": "Couldn't remove the saved Codex login."}),
+    );
+    assert_eq!(r.state(&id), "failed");
+    let row = format!("{:?}", r.row(&id));
+    assert!(
+        row.contains("Couldn't remove the saved Codex login."),
+        "{row}"
+    );
+}
+
+#[test]
 fn a_ticket_that_ends_before_its_watch_is_registered_still_settles() {
     let r = rig("race");
     let id = r.card("move_all", json!({"to": "main"}));

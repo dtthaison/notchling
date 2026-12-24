@@ -922,8 +922,9 @@ impl AccountAsks {
             End::Failed => {
                 return self
                     .consent
-                    .finish_use(&row, Err("the account change failed".to_string()))
+                    .finish_use(&row, Err(follow::FAILED.to_string()))
             }
+            End::Refused(why) => return self.consent.finish_use(&row, Err(why)),
             End::Done(data) => data,
         };
         let mine = row.organization.clone().unwrap_or_default();

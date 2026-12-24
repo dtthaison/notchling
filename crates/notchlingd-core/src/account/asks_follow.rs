@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 pub const SIGN_IN_FOR_MS: i64 = 600_000;
 pub const GRACE_MS: i64 = 30_000;
 pub const SLOW_FOR_MS: i64 = 330_000;
+pub const FAILED: &str = "the account change failed";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Watch {
@@ -38,6 +39,7 @@ pub enum Watch {
 pub enum End {
     Done(Value),
     Failed,
+    Refused(String),
     Withdrawn,
 }
 
@@ -165,6 +167,10 @@ impl Entry {
                 }
             }
             Watch::ProviderRemove { provider } => {
+                if same(provider, "removeFailed") {
+                    let why = data["error"].as_str().unwrap_or(FAILED);
+                    return Some(End::Refused(why.to_string()));
+                }
                 same(provider, "remove").then_some(End::Done(Value::Null))
             }
             Watch::ProviderRefresh { provider, id } => {

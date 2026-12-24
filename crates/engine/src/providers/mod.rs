@@ -205,6 +205,14 @@ pub enum AddProgress {
     Failed(AccountError),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitsNote {
+    SignedOut,
+    Refused,
+    NoAnswer,
+    Unreadable,
+}
+
 pub trait AccountProvider: Send + Sync {
     fn id(&self) -> ProviderId;
     fn title(&self) -> &'static str;
@@ -238,7 +246,10 @@ pub trait AccountProvider: Send + Sync {
     fn added_account(&self) -> Option<Option<String>> {
         None
     }
-    fn remove(&self, id: &str);
+    fn remove(&self, id: &str) -> Result<(), AccountError>;
+    fn limits_note(&self, _id: &str) -> Option<LimitsNote> {
+        None
+    }
     fn switch_confirmation(&self, _id: &str) -> Option<Confirmation> {
         None
     }

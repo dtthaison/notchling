@@ -432,6 +432,7 @@ impl ProvidersOps {
         };
         let mut reports = serde_json::Map::new();
         let mut standing = serde_json::Map::new();
+        let mut errors = serde_json::Map::new();
         use notchling_engine::delegate::options::Tool;
         use notchling_engine::providers::ProviderId;
         let tool = match p.id().as_str() {
@@ -464,6 +465,10 @@ impl ProvidersOps {
             if let Some(report) = report {
                 reports.insert(account.id.clone(), json!(report));
             }
+            if let Some(note) = p.limits_note(&account.id) {
+                let why = words::limits_note(note, p.id().as_str(), p.title());
+                errors.insert(account.id.clone(), json!(why));
+            }
             if let Some(s) = p.standing(&account.id).filter(|s| !s.is_empty()) {
                 standing.insert(account.id, s.to_json());
             }
@@ -471,6 +476,9 @@ impl ProvidersOps {
         let mut reply = json!({"provider": p.id().as_str(), "reports": reports});
         if !standing.is_empty() {
             reply["standing"] = Value::Object(standing);
+        }
+        if !errors.is_empty() {
+            reply["errors"] = Value::Object(errors);
         }
         if done.is_none() {
             reply["refreshing"] = json!(true);
@@ -622,15 +630,33 @@ impl ProvidersOps {
     fn remove(&self, args: &Value) -> Result<Value, ApiError> {
         let p = self.provider(args)?;
         let id = Self::account_id(args)?;
+        let slot = self.take_slot(p.id().as_str())?;
         let sh = self.sh.clone();
         let done = self.deferred(move || {
-            p.remove(&id);
+            let result = p
+                .remove(&id)
+                .map_err(|e| words::remove_failed(p.title(), e.message()));
+            drop(slot);
+            let provider = p.id().as_str().to_string();
             Self::changed(
                 &sh,
-                json!({"provider": p.id().as_str(), "reason": "remove", "id": id}),
+                match &result {
+                    Ok(()) => json!({
+                        "provider": provider, "reason": "remove", "id": id, "state": "done",
+                    }),
+                    Err(why) => json!({
+                        "provider": provider, "reason": "removeFailed", "id": shown_id(&id),
+                        "state": "failed", "error": why,
+                    }),
+                },
             );
+            result
         });
-        Ok(json!({"removed": done.is_some()}))
+        match done {
+            Some(Ok(())) => Ok(json!({"removed": true})),
+            Some(Err(why)) => Err(ApiError::new(ErrorCode::Failed, why)),
+            None => Ok(json!({"removed": false})),
+        }
     }
 }
 
@@ -680,4 +706,6 @@ fn confirmation_json(c: &Confirmation) -> Value {
 
 #[path = "add.rs"]
 mod add;
+#[path = "words.rs"]
+mod words;
 use add::{add_flow, Run};

@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 use super::agent::{parse_endpoints, parse_saved, Endpoint, Saved};
 use super::standing;
 use super::wire::{
-    parse_add, parse_claude_list, parse_claude_usage, parse_cost, parse_lanes, parse_limits,
-    parse_move_plan, parse_move_result, parse_outcome, parse_providers, parse_usage,
+    parse_add, parse_claude_list, parse_claude_usage, parse_cost, parse_errors, parse_lanes,
+    parse_limits, parse_move_plan, parse_move_result, parse_outcome, parse_providers, parse_usage,
     still_refreshing, working_ticket, AddProgress, Call, ClaudeList, ClaudeUsage, CostReply, Lane,
     LimitsStatus, MovePlan, MoveResult, Outcome, ProviderList, Renewal,
 };
@@ -33,6 +33,7 @@ pub struct Snapshot {
     pub providers: ProviderList,
     pub usage: BTreeMap<String, BTreeMap<String, UsageReport>>,
     pub standing: BTreeMap<String, BTreeMap<String, Standing>>,
+    pub limit_errors: BTreeMap<String, BTreeMap<String, String>>,
     pub claude_usage: ClaudeUsage,
     pub limits: LimitsStatus,
     pub cost: Option<CostReply>,
@@ -58,6 +59,7 @@ struct Forced {
     providers: BTreeMap<String, BTreeMap<String, UsageReport>>,
     standing: BTreeMap<String, BTreeMap<String, Standing>>,
     claude: Option<ClaudeUsage>,
+    errors: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -289,6 +291,7 @@ impl Accounts {
             if let Some(v) = self.settled(first, Call::providers_usage(&p.id, false)) {
                 forced.providers.insert(p.id.clone(), parse_usage(&v));
                 forced.standing.insert(p.id.clone(), standing::parse(&v));
+                forced.errors.insert(p.id.clone(), parse_errors(&v));
             }
         }
         forced.claude = self
@@ -334,6 +337,7 @@ impl Accounts {
         }
         let mut usage = BTreeMap::new();
         let mut standings = BTreeMap::new();
+        let mut errors = BTreeMap::new();
         if let (true, Ok(list)) = (sync, &providers) {
             for p in list.providers.iter().filter(|p| p.can(USAGE)) {
                 if let Some(reports) = forced.providers.remove(&p.id) {
@@ -342,9 +346,14 @@ impl Accounts {
                         p.id.clone(),
                         forced.standing.remove(&p.id).unwrap_or_default(),
                     );
+                    errors.insert(
+                        p.id.clone(),
+                        forced.errors.remove(&p.id).unwrap_or_default(),
+                    );
                 } else if let Ok(v) = self.call(&Call::providers_usage(&p.id, false)) {
                     usage.insert(p.id.clone(), parse_usage(&v));
                     standings.insert(p.id.clone(), standing::parse(&v));
+                    errors.insert(p.id.clone(), parse_errors(&v));
                 }
             }
         }
@@ -377,6 +386,7 @@ impl Accounts {
             if sync {
                 s.usage = usage;
                 s.standing = standings;
+                s.limit_errors = errors;
             }
             if let Some(read) = claude_usage.filter(|_| on) {
                 s.claude_usage = read;
@@ -384,6 +394,7 @@ impl Accounts {
             if !sync && !on {
                 s.usage.clear();
                 s.standing.clear();
+                s.limit_errors.clear();
                 s.claude_usage = ClaudeUsage::default();
             }
             s.error = None;
@@ -598,17 +609,22 @@ impl Accounts {
         provider: &str,
         id: &str,
     ) -> Result<(), String> {
-        self.send(switches, &Call::providers_remove(provider, id))
-            .map(|_| ())
+        let v = self.send(switches, &Call::providers_remove(provider, id))?;
+        if v.get("removed") == Some(&Value::Bool(false)) {
+            return Err(t::accounts::remove_slow().to_owned());
+        }
+        Ok(())
     }
 
     pub fn refresh_usage(&self, switches: &Switches, provider: &str) -> Result<(), String> {
         let v = self.send(switches, &Call::providers_usage(provider, true))?;
         let reports = parse_usage(&v);
         let reached = standing::parse(&v);
+        let errors = parse_errors(&v);
         self.update(|s| {
             s.usage.insert(provider.to_owned(), reports);
             s.standing.insert(provider.to_owned(), reached);
+            s.limit_errors.insert(provider.to_owned(), errors);
         });
         Ok(())
     }

@@ -262,3 +262,29 @@ accounts-sign-in-again = Sign In Again
 
 # Tooltip of the copy button beside the email in an account's Details Panel.
 accounts-copy-email = Copy email
+
+## Removing an account, and limits that can't be read
+
+# Error when an account could not be removed; $tool is the tool's name (Codex, Antigravity, Claude Desktop), $why is a short technical reason in English.
+accounts-remove-failed = Couldn't remove the saved { $tool } login, so the account is still listed. Try again. ({ $why })
+
+# Note after asking to remove an account, when removing takes long.
+accounts-remove-slow = Notchling is still removing the account. It stays listed if that doesn't work.
+
+# Line in an account's row in place of its limits; $why is one of the sentences below.
+accounts-limits-error = Couldn't read limits. { $why }
+
+# Reason limits can't be read; $tool is the tool's name.
+accounts-limits-expired = The saved login is missing or has expired. Use this account once in { $tool }, or sign in again.
+
+# Reason limits can't be read: the server turned the login down. $tool is the tool's name.
+accounts-limits-refused = { $tool } refused the saved login. Use this account once in { $tool }, or sign in again.
+
+# Reason limits can't be read: the request got no answer. $tool is the tool's name.
+accounts-limits-no-answer = No answer from { $tool }. Notchling tries again later.
+
+# Reason limits can't be read for Antigravity, which only answers while it runs.
+accounts-limits-no-answer-antigravity = No answer from Antigravity. Open Antigravity or an Antigravity chat to read its limits.
+
+# Reason limits can't be read: the answer wasn't in a form Notchling knows. $tool is the tool's name.
+accounts-limits-unreadable = The answer from { $tool } couldn't be read.

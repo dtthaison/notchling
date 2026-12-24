@@ -14,6 +14,9 @@ pub mod providers_daemon;
 pub(crate) mod providers_daemon_sweep_tests;
 #[path = "gate.rs"]
 pub mod providers_gate;
+#[cfg(test)]
+#[path = "limits_note_tests.rs"]
+pub(crate) mod providers_limits_note_tests;
 #[path = "ops.rs"]
 pub mod providers_ops;
 #[cfg(any(test, feature = "testkit"))]
@@ -29,6 +32,9 @@ pub(crate) mod providers_ops_wire_tests;
 #[cfg(test)]
 #[path = "refresh_tests.rs"]
 pub(crate) mod providers_refresh_tests;
+#[cfg(test)]
+#[path = "remove_tests.rs"]
+pub(crate) mod providers_remove_tests;
 #[cfg(test)]
 #[path = "sync_tests.rs"]
 pub(crate) mod providers_sync_tests;

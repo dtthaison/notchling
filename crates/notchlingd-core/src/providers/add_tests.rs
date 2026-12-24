@@ -279,7 +279,9 @@ impl AccountProvider for Paced {
     fn added_account(&self) -> Option<Option<String>> {
         self.names.lock().unwrap().clone()
     }
-    fn remove(&self, _id: &str) {}
+    fn remove(&self, _id: &str) -> Result<(), AccountError> {
+        Ok(())
+    }
     fn switch_failure_title(&self) -> &'static str {
         "Couldn't switch Paced"
     }

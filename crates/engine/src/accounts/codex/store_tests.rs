@@ -453,7 +453,7 @@ fn removing_forgets_the_saved_login_and_the_name() {
     let rig = Rig::new("remove", FakeProcs::new(), FakeApps::new());
     two_accounts(&rig);
     rig.store.sync(false);
-    rig.store.remove("user-2:ws-2");
+    rig.store.remove("user-2:ws-2").unwrap();
     assert!(rig.saved("user-2:ws-2").is_none());
     assert!(rig
         .store
@@ -588,7 +588,7 @@ fn removing_an_account_forgets_its_shadow() {
     orgs.create("Acme", None, None).unwrap();
     orgs.set_organization(OrgKind::Codex, "user-1:ws-1", "acme")
         .unwrap();
-    rig.store.remove("user-1:ws-1");
+    rig.store.remove("user-1:ws-1").unwrap();
     let State::Loaded(doc) = orgs.state() else {
         panic!("loaded");
     };

@@ -319,6 +319,52 @@ fn provider_pages_show_their_reports_defaults_and_remove_words() {
 }
 
 #[test]
+fn a_provider_row_says_why_its_limits_cannot_be_read() {
+    let mut s = snapshot(Shown::Claude);
+    let ids: Vec<String> = page(CODEX, &s, &on(), false, NOW, Zone::UTC)
+        .rows
+        .iter()
+        .map(|row| row.id.clone())
+        .collect();
+    let why = ids
+        .iter()
+        .map(|id| (id.clone(), "Codex refused it.".to_string()))
+        .collect();
+    s.limit_errors.insert(CODEX.into(), why);
+    let codex = page(CODEX, &s, &on(), false, NOW, Zone::UTC);
+    assert!(
+        matches!(codex.rows[0].content, RowContent::Limits(_)),
+        "a report that was read stays"
+    );
+    assert_eq!(
+        codex.rows[1].content,
+        RowContent::Text {
+            text: "Couldn't read limits. Codex refused it.".into(),
+            warning: true
+        }
+    );
+}
+
+#[test]
+fn a_closed_antigravity_is_a_plain_hint_and_no_warning() {
+    let mut s = snapshot(Shown::Claude);
+    s.usage.remove(ANTIGRAVITY);
+    let p = s.providers.providers.iter().find(|p| p.id == ANTIGRAVITY);
+    let id = p.and_then(|p| p.active_id.clone()).unwrap();
+    let why = [(id.clone(), "No answer from Antigravity.".to_string())];
+    s.limit_errors.insert(ANTIGRAVITY.into(), why.into());
+    let shown = page(ANTIGRAVITY, &s, &on(), false, NOW, Zone::UTC);
+    let row = shown.rows.iter().find(|row| row.id == id).unwrap();
+    assert_eq!(
+        row.content,
+        RowContent::Text {
+            text: "Open Antigravity or an Antigravity chat to read its limits.".into(),
+            warning: false
+        }
+    );
+}
+
+#[test]
 fn a_claude_desktop_row_shows_the_limits_of_the_same_claude_code_account() {
     use crate::accounts::renders::claude_report;
     let mut s = snapshot(Shown::Claude);
