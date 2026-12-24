@@ -158,16 +158,30 @@ pub struct Watcher {
 
 impl Watcher {
     pub fn start(folders: Vec<PathBuf>, config: WatchConfig) -> Result<(Watcher, Receiver<Batch>)> {
-        let existing: Vec<PathBuf> = folders.into_iter().filter(|f| f.is_dir()).collect();
+        let existing = existing(folders);
         if existing.is_empty() {
             return Err(Error::System("no folder to watch exists".into()));
         }
-        #[cfg(target_os = "macos")]
         if let Some(started) = start_native(&existing, config) {
             return Ok(started);
         }
         start_polling(existing, config)
     }
+
+    pub fn start_without_polling(
+        folders: Vec<PathBuf>,
+        config: WatchConfig,
+    ) -> Option<(Watcher, Receiver<Batch>)> {
+        let existing = existing(folders);
+        if existing.is_empty() {
+            return None;
+        }
+        start_native(&existing, config)
+    }
+}
+
+fn existing(folders: Vec<PathBuf>) -> Vec<PathBuf> {
+    folders.into_iter().filter(|f| f.is_dir()).collect()
 }
 
 impl Drop for Watcher {
@@ -246,6 +260,11 @@ fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
 #[cfg(target_os = "macos")]
 fn stream_latency(config: &WatchConfig) -> Duration {
     (config.debounce / 4).clamp(Duration::from_millis(10), Duration::from_millis(500))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_native(_: &[PathBuf], _: WatchConfig) -> Option<(Watcher, Receiver<Batch>)> {
+    None
 }
 
 #[cfg(target_os = "macos")]
@@ -624,6 +643,18 @@ mod tests {
         let started = Instant::now();
         until_seen(&rx, &dir.path().join("f"));
         assert!(started.elapsed() >= Duration::from_millis(280));
+    }
+
+    #[test]
+    fn without_polling_there_is_a_watcher_only_where_the_system_sends_events() {
+        let dir = TempDir::new();
+        assert!(Watcher::start_without_polling(Vec::new(), FAST).is_none());
+        let started = Watcher::start_without_polling(vec![dir.path().to_path_buf()], FAST);
+        assert_eq!(started.is_some(), cfg!(target_os = "macos"));
+        if let Some((_watcher, rx)) = started {
+            fs::write(dir.path().join("f"), b"x").unwrap();
+            until_seen(&rx, &dir.path().join("f"));
+        }
     }
 
     #[test]

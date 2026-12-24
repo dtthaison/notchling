@@ -92,6 +92,21 @@ pub fn rows_cached(cli_root: &Path, copy_dir: &Path, now_secs: f64, reuse: Durat
     .unwrap_or_default()
 }
 
+pub fn rows_checked(
+    cli_root: &Path,
+    copy_dir: &Path,
+    now_secs: f64,
+    reuse: Duration,
+) -> Option<Vec<Row>> {
+    let root = root_beside(cli_root);
+    if !root.join(DB_NAME).is_file() {
+        return Some(Vec::new());
+    }
+    summaries::with_copy(&root, &copy_dir_in(copy_dir), reuse, |copy| {
+        read_copy(copy, now_secs).ok()
+    })?
+}
+
 pub fn all_rows_cached(
     cli_root: &Path,
     copy_dir: &Path,

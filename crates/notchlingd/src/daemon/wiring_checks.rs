@@ -130,7 +130,10 @@ impl Wired {
         }));
         let every = self.every.clone();
         checks.link_idle(Arc::new(move |row| {
-            every.agents(now_ms()).iter().any(|a| {
+            let Some(tool) = crate::every_session::tool_of(row) else {
+                return false;
+            };
+            every.agents_now(tool, now_ms()).iter().any(|a| {
                 a.id == row && a.group == notchling_engine::sessions::AgentGroup::Completed
             })
         }));

@@ -57,6 +57,10 @@ impl Room for LateRoom {
         self.handle().is_some_and(|h| h.app_following(topic))
     }
 
+    fn followed(&self, topic: &str) -> bool {
+        self.handle().is_some_and(|h| h.followed(topic))
+    }
+
     fn can_answer_prompts(&self) -> bool {
         self.can_answer() || self.1.active(now_ms())
     }
