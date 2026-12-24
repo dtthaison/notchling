@@ -40,7 +40,7 @@ pub fn scrubbed<I: IntoIterator<Item = (String, String)>>(vars: I) -> Vec<(Strin
     vars.into_iter()
         .filter(|(name, _)| {
             let upper = name.to_uppercase();
-            !HIDDEN_SUFFIXES.iter().any(|s| upper.ends_with(s))
+            upper != "CDPATH" && !HIDDEN_SUFFIXES.iter().any(|s| upper.ends_with(s))
         })
         .collect()
 }

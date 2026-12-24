@@ -106,7 +106,7 @@ const PACKED: &[(&str, &str)] = &[
     (".lz4", ""),
     (".z", ""),
 ];
-const REDIRECT: &str = r#">{1,2}\|?\s*([^\s;&|<>()]+)"#;
+const REDIRECT: &str = r#">{1,2}\|?[ \t]*([^ \t\n;&|<>()]+)"#;
 const HERE: &str = ".";
 
 fn redirects(part: &str) -> Vec<String> {

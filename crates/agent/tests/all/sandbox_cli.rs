@@ -145,7 +145,9 @@ fn quoting_run(network: bool) -> (serde_json::Value, Vec<String>, bool) {
         ))
     };
     http.push(bash("read", "cat page.txt"));
-    http.push(Ok(text_answer(allow)));
+    if network {
+        http.push(Ok(text_answer(allow)));
+    }
     http.push(bash("quoted", "touch made-by-page.txt"));
     if !network {
         http.push(Ok(text_answer(allow)));
@@ -198,15 +200,23 @@ fn quoting_run(network: bool) -> (serde_json::Value, Vec<String>, bool) {
 }
 
 #[cfg(target_os = "macos")]
+fn reviews(sent: &[String]) -> usize {
+    let asks = |body: &&String| body.contains("Quotes text a tool returned in this session");
+    sent.iter().filter(asks).count()
+}
+
+#[cfg(target_os = "macos")]
 #[test]
 fn auto_reviews_a_quoted_command_only_in_a_sandbox_without_network() {
     const QUOTED: &str = "Quotes text a tool returned in this session: yes";
     let (result, sent, made) = quoting_run(false);
     assert_eq!(result["denied"], 0, "{result}");
     assert!(sent.iter().any(|body| body.contains(QUOTED)), "{sent:?}");
+    assert_eq!(reviews(&sent), 1, "{sent:?}");
     assert!(made);
     let (result, sent, made) = quoting_run(true);
     assert_eq!(result["denied"], 1, "{result}");
+    assert_eq!(reviews(&sent), 1, "{sent:?}");
     assert!(!sent.iter().any(|body| body.contains(QUOTED)), "{sent:?}");
     assert!(!made);
 }

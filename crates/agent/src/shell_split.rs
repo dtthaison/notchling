@@ -1,3 +1,4 @@
+use crate::shell_reader::OWN;
 use std::path::Path;
 
 pub(crate) struct Split<'a> {
@@ -6,7 +7,16 @@ pub(crate) struct Split<'a> {
     pub analysable: bool,
     pub plain: bool,
     pub commands: Vec<Command>,
+    pub joins: Vec<Join>,
     opaque: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Join {
+    End,
+    And,
+    Or,
+    Pipe,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -14,15 +24,46 @@ pub(crate) struct Command {
     pub env: Vec<String>,
     pub words: Vec<String>,
     pub glob: Vec<bool>,
+    pub open: Vec<bool>,
+}
+
+impl Command {
+    pub(crate) fn size(&self) -> usize {
+        self.words.iter().chain(&self.env).map(String::len).sum()
+    }
+}
+
+pub(crate) const EDGE: char = '\u{2}';
+
+pub(crate) fn part_of_name(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == OWN
+}
+
+pub(crate) fn ends_in_a_name(text: &str) -> bool {
+    let rest = text.trim_end_matches(part_of_name);
+    rest.len() < text.len() && rest.ends_with('$')
 }
 
 #[derive(Default)]
 struct Word {
     text: String,
+    whole: String,
+    edge: bool,
     dynamic: bool,
     started: bool,
     closed: bool,
     glob: bool,
+    open: bool,
+}
+
+impl Word {
+    fn push(&mut self, c: char) {
+        if std::mem::take(&mut self.edge) && part_of_name(c) && ends_in_a_name(&self.whole) {
+            self.whole.push(EDGE);
+        }
+        self.text.push(c);
+        self.whole.push(c);
+    }
 }
 
 const RUNS_CODE: &[&str] = &["-exec", "-execdir", "-ok", "-okdir", "-delete"];
@@ -44,6 +85,7 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
         analysable: true,
         plain: true,
         commands: Vec::new(),
+        joins: Vec::new(),
         opaque: false,
     };
     let mut chars = command.char_indices().peekable();
@@ -55,8 +97,9 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
         if Some(c) == quote {
             quote = None;
             word.closed = true;
+            word.edge = true;
         } else if quote == Some('\'') {
-            word.text.push(c);
+            word.push(c);
         } else if c == '\\' {
             result.plain &= next == Some('\n');
             match next {
@@ -66,9 +109,10 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
                 Some(n) if quote.is_none() || matches!(n, '$' | '`' | '"' | '\\') => {
                     chars.next();
                     word.started = true;
-                    word.text.push(n);
+                    word.edge = true;
+                    word.push(n);
                 }
-                Some(_) => word.text.push(c),
+                Some(_) => word.push(c),
                 None => result.analysable = false,
             }
         } else if quote.is_none() && matches!(c, '\'' | '"') {
@@ -77,11 +121,19 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
             }
             quote = Some(c);
             word.started = true;
+            word.edge = true;
         } else if quote.is_none()
             && (matches!(c, ';' | '|' | '\n') || c == '&' && next == Some('&'))
         {
             finish_word(&mut words, &mut word);
             result.part(&command[start..i], &words, depth);
+            let paired = matches!(c, '|' | '&') && next == Some(c);
+            result.join(match c {
+                '&' => Join::And,
+                '|' if paired => Join::Or,
+                '|' => Join::Pipe,
+                _ => Join::End,
+            });
             if words.is_empty() && c != '\n' {
                 result.analysable = false;
             }
@@ -89,7 +141,6 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
                 pending = matches!(c, '|' | '&');
             }
             words.clear();
-            let paired = matches!(c, '|' | '&') && next == Some(c);
             if paired {
                 chars.next();
             }
@@ -112,12 +163,14 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
             }
             word.dynamic |= c == '$' || quote.is_none() && matches!(c, '*' | '?' | '[' | '{' | '~');
             word.glob |= quote.is_none() && matches!(c, '*' | '?' | '[' | '{');
+            word.open |= quote.is_none() && c == '$';
             word.started = true;
-            word.text.push(c);
+            word.push(c);
         }
     }
     finish_word(&mut words, &mut word);
     result.part(&command[start..], &words, depth);
+    result.join(Join::End);
     result.analysable &=
         quote.is_none() && !result.parts.is_empty() && (!pending || !words.is_empty());
     result.plain &= result.analysable;
@@ -125,7 +178,7 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
     result
 }
 
-fn assignment(text: &str) -> bool {
+pub(crate) fn assignment(text: &str) -> bool {
     text.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
             && name
@@ -136,6 +189,12 @@ fn assignment(text: &str) -> bool {
 }
 
 impl<'a> Split<'a> {
+    fn join(&mut self, join: Join) {
+        if self.joins.len() < self.commands.len() {
+            self.joins.push(join);
+        }
+    }
+
     fn part(&mut self, source: &'a str, words: &[Word], depth: usize) {
         let source = source.trim_matches([' ', '\t', '\n']);
         if source.is_empty() || words.is_empty() {
@@ -145,7 +204,7 @@ impl<'a> Split<'a> {
         let env = words
             .iter()
             .take_while(|word| assignment(&word.text))
-            .map(|word| word.text.clone())
+            .map(|word| word.whole.clone())
             .collect::<Vec<_>>();
         let words = words
             .iter()
@@ -155,15 +214,15 @@ impl<'a> Split<'a> {
             self.opaque = true;
             self.commands.push(Command {
                 env,
-                words: Vec::new(),
-                glob: Vec::new(),
+                ..Command::default()
             });
             return;
         };
         self.commands.push(Command {
             env,
-            words: words.iter().map(|word| word.text.clone()).collect(),
+            words: words.iter().map(|word| word.whole.clone()).collect(),
             glob: words.iter().map(|word| word.glob).collect(),
+            open: words.iter().map(|word| word.open).collect(),
         });
         let name = Path::new(&head.text)
             .file_name()

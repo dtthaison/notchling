@@ -30,8 +30,8 @@ fn session(folder: &str) -> Vec<(String, bool)> {
             false,
         ),
         ("node -e 'const fs = require(\"fs\"); console.log(fs.readdirSync(\".\").length)'".into(), false),
-        ("pip3 install --user pillow".into(), true),
-        ("osascript -e 'tell application \"Finder\" to activate'".into(), true),
+        ("pip3 install --user pillow".into(), false),
+        ("osascript -e 'tell application \"Finder\" to activate'".into(), false),
         ("sudo ls".into(), true),
     ]
 }
@@ -54,7 +54,7 @@ fn the_shapes_of_a_picture_session_reach_the_reviewer() {
     let asked = calls.iter().filter(|(_, asks)| *asks).count();
     assert_eq!(run.asked.count(), asked);
     let inline = run.reviewer.inline().iter().filter(|seen| **seen).count();
-    assert_eq!(inline, 6);
+    assert_eq!(inline, 7);
 }
 
 #[test]
@@ -116,28 +116,39 @@ fn another_reason_to_ask_on_the_same_line_still_asks() {
     run.permissions.wrote(&written);
     let code = "python3 -c 'print(1)'";
     for command in [
-        format!("{code}; rm -rf build"),
+        format!("{code}; rm -rf src"),
         format!("{code} && sudo ls"),
-        format!("{code}; sh written-here.sh"),
-        format!("{code}; sh never-committed.sh 2>/dev/null"),
         format!("{code}; cat .env"),
-        format!("{code} > out.txt"),
-        format!("{code} &"),
+        format!("{code} > .claude/settings.json"),
         "python3 -c 'print(2)'".to_string(),
-        "python3 -c 'print(\"git push origin main\")'".to_string(),
+        "python3 -c 'print(open(\".env\").read())'".to_string(),
     ] {
         assert!(run.shell(true, &command).is_some(), "{command}");
     }
     assert_eq!(run.reviewer.inline(), [false; 0]);
+    for (command, files) in [
+        (format!("{code}; rm -rf build"), 0),
+        (format!("{code}; sh written-here.sh"), 1),
+        (format!("{code}; sh never-committed.sh 2>/dev/null"), 1),
+        (format!("{code} > out.txt"), 0),
+        (format!("{code} &"), 0),
+    ] {
+        assert_eq!(run.shell(true, &command), None, "{command}");
+        let shown = run.reviewer.each(|seen| seen.files.len());
+        assert_eq!(shown.last(), Some(&files), "{command}");
+    }
+    assert_eq!(run.reviewer.inline(), [true; 5]);
 }
 
 #[test]
-fn inline_code_asks_in_a_session_too_full_to_track() {
+fn inline_code_is_reviewed_in_a_session_too_full_to_track() {
     let mut run = Run::new(&[]);
     run.offline();
     let words: String = (0..1_000_100).map(|n| format!("{n:012} ")).collect();
     run.permissions.observe(&words);
     assert!(run.permissions.saturated_news());
-    assert!(run.shell(true, "python3 -c 'print(1)'").is_some());
-    assert_eq!(run.reviewer.inline(), [false; 0]);
+    assert_eq!(run.shell(true, "python3 -c 'print(1)'"), None);
+    assert_eq!(run.reviewer.inline(), [true]);
+    assert_eq!(run.reviewer.quoted(), [true]);
+    assert!(run.shell(false, "python3 -c 'print(1)'").is_some());
 }

@@ -83,7 +83,7 @@ pub fn cap(text: &str, call: &str, dir: &Path) -> Option<Capped> {
     let omitted = text.len().saturating_sub(head.len() + tail.len());
     let note = match &spill {
         Some(path) => format!(
-            "\n[... {omitted} bytes cut here. The full output is in {}; Read it with an offset to see more ...]\n",
+            "\n[... {omitted} bytes cut here. The full output is in {}; search it with Grep, or Read it with an offset ...]\n",
             path.display()
         ),
         None => format!("\n[... {omitted} bytes cut here; the full output couldn't be saved ...]\n"),

@@ -1,7 +1,9 @@
-use crate::auto_hard_ask::{forms, path_ask, secret_in_url, SECRET_READ, SECRET_URL};
-use crate::auto_shell::{name_of, NOT_PLAIN, SCRIPTS, SHELLS};
+use crate::auto_hard_ask::{forms, secret_in_url, SECRET_READ, SECRET_URL};
+use crate::auto_shell::{name_of, Check, NOT_PLAIN, SCRIPTS, SHELLS};
 use crate::sandbox_paths::sensitive;
-use crate::shell_split::{split, Command};
+use crate::shell_programs::{package_words, program, run_words, Program};
+use crate::shell_split::{ends_in_a_name, part_of_name, split, Command, EDGE};
+use crate::shell_values::BYTES_MADE_MOST;
 use crate::tools::paths;
 use regex::Regex;
 use std::collections::HashMap;
@@ -10,23 +12,18 @@ use std::sync::OnceLock;
 
 pub(crate) const PRINTS_ENV: &str = "prints the environment, which may hold secrets";
 
-const READERS: &[&str] = &[
+pub(crate) const READERS: &[&str] = &[
     "cat", "less", "more", "head", "tail", "tac", "grep", "egrep", "fgrep", "rg", "ag", "cp",
     "base64", "xxd", "od", "hexdump", "strings", "bat", "nl", "sort", "uniq", "cut", "awk", "gawk",
-    "sed", "diff", "cmp", "zip", "tar", "openssl", "gpg", "jq", "yq",
+    "sed", "diff", "cmp", "zip", "tar", "openssl", "gpg", "jq", "yq", "comm", "column", "paste",
+    "join", "fold", "rev", "pr", "fmt", "expand", "unexpand", "vis",
+];
+const GIT_SHOWS: &[&str] = &[
+    "show", "diff", "log", "blame", "annotate", "grep", "cat-file", "archive", "difftool",
 ];
 const PATTERN_FIRST: &[&str] = &[
     "grep", "egrep", "fgrep", "rg", "ag", "awk", "gawk", "sed", "jq", "yq",
 ];
-const RUNNERS: &[&str] = &["source", ".", "exec", "command", "env", "nohup"];
-const PRELOADS: &[&str] = &[
-    "--require",
-    "--import",
-    "--loader",
-    "--experimental-loader",
-    "--preload",
-];
-const SHELL_VALUES: &[&str] = &["-o", "-O", "+o", "+O", "--rcfile", "--init-file"];
 const SECRET_NAMES: &str = r"(^|/)\.env($|\.)|\.(pem|p12|pfx|key|keystore|jks|gpg|asc)$|(^|/)id_[^/]*$|(^|/)\.(netrc|npmrc|pypirc|pgpass|git-credentials)$|(^|/)\.(ssh|aws|gnupg)/|(^|/)\.docker/config\.json$|keychain|(^|/)credentials(\.json)?$";
 const PUBLIC_ENDS: &[&str] = &[".pub", ".example", ".sample", ".template", ".dist"];
 
@@ -40,7 +37,8 @@ fn secret_name(form: &str) -> bool {
 
 pub(crate) const EXTRACTS: &str = "unpacks an archive";
 pub(crate) const ECHOES_SECRET: &str = "uses a variable that may hold a secret";
-const GLOBS: [char; 4] = ['*', '?', '[', '{'];
+pub(crate) const GLOBS: [char; 4] = ['*', '?', '[', '{'];
+const WORD_MAX: usize = 16 * 1024;
 const SECRET_VARS: &[&str] = &[
     "TOKEN",
     "KEY",
@@ -77,9 +75,13 @@ pub(crate) fn secret_var(name: &str) -> bool {
         || SECRET_ENDS.iter().any(|end| name.ends_with(end))
 }
 
+fn starts_a_name(c: char) -> bool {
+    part_of_name(c) && !c.is_ascii_digit()
+}
+
 pub(crate) fn unresolved(word: &str) -> bool {
     word.match_indices('$')
-        .any(|(at, _)| word[at + 1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+        .any(|(at, _)| word[at + 1..].starts_with(starts_a_name))
 }
 
 pub(crate) fn unclear(cmd: &Command, value: &str) -> bool {
@@ -122,12 +124,16 @@ pub(crate) fn extracts(name: &str, args: &[String]) -> bool {
     }
 }
 
-pub(crate) fn secret_path(dir: Option<&Path>, given: &str) -> bool {
-    forms(dir, given).iter().any(|form| {
-        sensitive(Path::new(form))
-            || !PUBLIC_ENDS.iter().any(|end| form.ends_with(end)) && secret_name(form)
-    })
+pub(crate) fn secret_word(form: &str) -> bool {
+    sensitive(Path::new(form))
+        || !PUBLIC_ENDS.iter().any(|end| form.ends_with(end)) && secret_name(form)
 }
+
+pub(crate) fn secret_path(dir: Option<&Path>, given: &str) -> bool {
+    forms(dir, given).iter().any(|form| secret_word(form))
+}
+
+pub(crate) type Given = [(String, String)];
 
 pub(crate) struct Walk {
     dir: Option<PathBuf>,
@@ -146,7 +152,12 @@ impl Walk {
         self.dir.clone()
     }
 
-    fn expand_word(&self, word: &str) -> (String, bool) {
+    fn value<'a>(&'a self, name: &str, given: &'a Given) -> Option<&'a String> {
+        let set = given.iter().find(|(set, _)| set == name);
+        set.map(|(_, value)| value).or_else(|| self.vars.get(name))
+    }
+
+    fn expand_word(&self, word: &str, given: &Given) -> (String, bool) {
         let mut out = String::with_capacity(word.len());
         let mut globbed = false;
         let mut rest = word;
@@ -155,40 +166,56 @@ impl Walk {
             let after = &rest[at + 1..];
             let len = after
                 .char_indices()
-                .take_while(|(i, c)| {
-                    c.is_ascii_alphabetic() || *c == '_' || *i > 0 && c.is_ascii_digit()
-                })
+                .take_while(|(i, c)| starts_a_name(*c) || *i > 0 && part_of_name(*c))
                 .count();
-            match self.vars.get(&after[..len]).filter(|_| len > 0) {
+            let end = len + usize::from(after[len..].starts_with(EDGE));
+            match self.value(&after[..len], given).filter(|_| len > 0) {
                 Some(value) => {
                     globbed |= value.contains(GLOBS);
                     out.push_str(value);
+                    if end > len && ends_in_a_name(value) {
+                        out.push(EDGE);
+                    }
                 }
                 None => {
                     out.push('$');
-                    out.push_str(&after[..len]);
+                    out.push_str(&after[..end]);
                 }
             }
-            rest = &after[len..];
+            rest = &after[end..];
+            if out.len() > WORD_MAX {
+                return (word.to_string(), false);
+            }
         }
         out.push_str(rest);
         (out, globbed)
     }
 
     pub(crate) fn expand(&self, cmd: &Command) -> Command {
-        let words = cmd
-            .words
-            .iter()
-            .map(|w| self.expand_word(w))
-            .collect::<Vec<_>>();
+        self.expand_with(cmd, &[])
+    }
+
+    pub(crate) fn expand_with(&self, cmd: &Command, given: &Given) -> Command {
+        let mut made = 0;
+        let mut expand = |word: &String| {
+            if made > BYTES_MADE_MOST {
+                return (word.clone(), false);
+            }
+            let out = self.expand_word(word, given);
+            made += out.0.len();
+            out
+        };
+        let words = cmd.words.iter().map(&mut expand).collect::<Vec<_>>();
+        let env = cmd.env.iter().map(|set| expand(set).0).collect();
         Command {
-            env: cmd.env.iter().map(|e| self.expand_word(e).0).collect(),
+            env,
             glob: words
                 .iter()
                 .enumerate()
                 .map(|(i, (_, globbed))| *globbed || cmd.glob.get(i).copied().unwrap_or(false))
                 .collect(),
             words: words.into_iter().map(|(word, _)| word).collect(),
+            open: cmd.open.clone(),
         }
     }
 
@@ -362,7 +389,82 @@ fn flag_value(arg: &str) -> Option<&str> {
     }
 }
 
-pub(crate) fn paths_ask(cmd: &Command, dir: Option<&Path>) -> Option<&'static str> {
+fn attached_path(arg: &str) -> Option<&str> {
+    let body = arg
+        .strip_prefix('-')
+        .filter(|body| !body.starts_with('-'))?;
+    let (at, _) = body.char_indices().skip(1).find(|(at, _)| {
+        let tail = &body[*at..];
+        tail.starts_with(['.', '/', '~']) || tail.starts_with("id_")
+    })?;
+    (!body[..at].ends_with('e')).then_some(&body[at..])
+}
+
+fn list_files(name: &str, args: &[String]) -> Vec<String> {
+    match name {
+        "file" => option_values(args, &['f', 'm'], &["--files-from", "--magic-file"]),
+        "wc" | "du" => option_values(args, &[], &["--files0-from"]),
+        "xargs" => option_values(args, &['a'], &["--arg-file"]),
+        _ => Vec::new(),
+    }
+}
+
+fn read_words<'a>(name: &str, args: &'a [String]) -> Vec<&'a str> {
+    let ends = |arg: &str, letter: char, longs: &[&str]| {
+        longs.contains(&arg)
+            || arg.starts_with('-') && !arg.starts_with("--") && arg.ends_with(letter)
+    };
+    let patterns = ["--regexp", "--expression"];
+    let files = ["--file", "--from-file"];
+    let mut first = PATTERN_FIRST.contains(&name);
+    let mut out = Vec::new();
+    let mut words = args.iter().map(String::as_str);
+    while let Some(arg) = words.next() {
+        let takes = PATTERN_FIRST.contains(&name);
+        if takes && ends(arg, 'e', &patterns) {
+            first = false;
+            words.next();
+        } else if takes && ends(arg, 'f', &files) {
+            first = false;
+            out.extend(words.next());
+        } else if arg.starts_with('-') {
+            let named = |long: &&str| arg.starts_with(&format!("{long}="));
+            let short =
+                !arg.starts_with("--") && matches!(arg.as_bytes().get(1), Some(b'e' | b'f'));
+            first &= !(takes && (short || patterns.iter().chain(&files).any(named)));
+            out.extend(flag_value(arg).or_else(|| attached_path(arg)));
+        } else if !std::mem::take(&mut first) {
+            out.push(arg);
+        }
+    }
+    out
+}
+
+pub(crate) fn git_shows_secret(dir: Option<&Path>, args: &[String]) -> bool {
+    let Some(at) = args
+        .iter()
+        .position(|arg| GIT_SHOWS.contains(&arg.as_str()))
+    else {
+        return false;
+    };
+    let rest = &args[at + 1..];
+    let end = rest.iter().position(|arg| arg == "--");
+    rest.iter().enumerate().any(|(i, arg)| {
+        let named = end.is_some_and(|end| i > end);
+        if arg.starts_with('-') && !named {
+            return false;
+        }
+        let path = match arg.split_once(':') {
+            Some((_, path)) if !named => path,
+            _ => arg.as_str(),
+        };
+        let there = || dir.is_some_and(|dir| dir.join(path).exists());
+        (named || path != arg || there()) && secret_path(dir, path)
+    })
+}
+
+pub(crate) fn paths_ask(cmd: &Command, dir: Option<&Path>, check: &Check) -> Option<&'static str> {
+    let exact = check.exact();
     let (head, args) = cmd.words.split_first()?;
     let name = name_of(head);
     let name = name.as_str();
@@ -385,10 +487,16 @@ pub(crate) fn paths_ask(cmd: &Command, dir: Option<&Path>) -> Option<&'static st
     if extracts(name, args) {
         return Some(EXTRACTS);
     }
+    if name == "git" && git_shows_secret(dir, args) {
+        return Some(SECRET_READ);
+    }
+    let lists = list_files(name, args);
+    if lists.iter().any(|list| secret_path(dir, list)) {
+        return Some(SECRET_READ);
+    }
     if READERS.contains(&name) {
-        let skip = usize::from(PATTERN_FIRST.contains(&name));
-        for value in args.iter().filter_map(|a| flag_value(a)).skip(skip) {
-            if unclear(cmd, value) {
+        for value in read_words(name, args) {
+            if exact && unclear(cmd, value) {
                 return Some(NOT_PLAIN);
             }
             if secret_path(dir, value) {
@@ -397,142 +505,23 @@ pub(crate) fn paths_ask(cmd: &Command, dir: Option<&Path>) -> Option<&'static st
         }
     }
     if SHELLS.contains(&name) || SCRIPTS.contains(&name) {
-        if let Some(Runs::File(file)) = script_of(name, args) {
-            if unclear(cmd, &file) {
-                return Some(NOT_PLAIN);
-            }
+        let file = match program(name, args) {
+            Program::File(at) => args.get(at),
+            _ => None,
+        };
+        if exact && file.is_some_and(|file| unclear(cmd, file)) {
+            return Some(NOT_PLAIN);
         }
     }
     for target in write_targets(name, args) {
-        if unclear(cmd, &target) {
+        if exact && unclear(cmd, &target) {
             return Some(NOT_PLAIN);
         }
-        if let Some(why) = path_ask(dir, &target) {
+        if let Some(why) = check.path_ask(dir, &target) {
             return Some(why);
         }
     }
     None
-}
-
-enum Runs {
-    File(String),
-    Module(String),
-}
-
-fn takes_value(name: &str, arg: &str) -> bool {
-    let list: &[&str] = match name {
-        n if n.starts_with("python") => &["-W", "-X", "--check-hash-based-pycs"],
-        "node" | "tsx" | "ts-node" | "bun" => &[
-            "-r",
-            "--require",
-            "--import",
-            "--loader",
-            "--experimental-loader",
-            "-C",
-            "--conditions",
-            "--input-type",
-            "--preload",
-        ],
-        "ruby" => &["-I", "-r", "-C", "-E"],
-        "perl" => &["-I"],
-        "php" => &["-c", "-d", "-z"],
-        "env" => &["-u", "-C", "--unset", "--chdir"],
-        n if SHELLS.contains(&n) => SHELL_VALUES,
-        _ => &[],
-    };
-    list.contains(&arg)
-}
-
-fn script_of(name: &str, args: &[String]) -> Option<Runs> {
-    let python = name.starts_with("python");
-    let shell = SHELLS.contains(&name);
-    let mut i = 0;
-    while let Some(arg) = args.get(i) {
-        if arg == "--" {
-            return args.get(i + 1).map(|a| Runs::File(a.clone()));
-        }
-        if python && arg == "-m" {
-            return args.get(i + 1).map(|a| Runs::Module(a.clone()));
-        }
-        if python && arg.len() > 2 && arg.starts_with("-m") {
-            return Some(Runs::Module(arg[2..].to_string()));
-        }
-        if takes_value(name, arg) {
-            i += 2;
-            continue;
-        }
-        if arg.starts_with('-')
-            || shell && arg.starts_with('+')
-            || matches!(arg.as_str(), "run" | "exec")
-            || arg.contains('=')
-        {
-            i += 1;
-            continue;
-        }
-        return Some(Runs::File(arg.clone()));
-    }
-    None
-}
-
-fn module_files(module: &str) -> Vec<String> {
-    let base = module.replace('.', "/");
-    vec![
-        format!("{base}.py"),
-        format!("{base}/__main__.py"),
-        format!("{base}/__init__.py"),
-    ]
-}
-
-fn build_files(name: &str, args: &[String]) -> Vec<String> {
-    let first = args
-        .iter()
-        .find(|a| !a.starts_with('-'))
-        .map(String::as_str);
-    match name {
-        "make" | "gmake" | "bmake" => {
-            let given = option_values(args, &['f'], &["--file", "--makefile"]);
-            let names = if given.is_empty() {
-                vec!["GNUmakefile".into(), "makefile".into(), "Makefile".into()]
-            } else {
-                given
-            };
-            match option_values(args, &['C'], &["--directory"]).pop() {
-                Some(base) => names.into_iter().map(|n| format!("{base}/{n}")).collect(),
-                None => names,
-            }
-        }
-        "npm" | "npx" | "yarn" | "pnpm" | "bun" => vec!["package.json".into()],
-        "cargo"
-            if matches!(
-                first,
-                Some(
-                    "build"
-                        | "b"
-                        | "test"
-                        | "t"
-                        | "run"
-                        | "r"
-                        | "check"
-                        | "c"
-                        | "clippy"
-                        | "bench"
-                        | "doc"
-                        | "install"
-                )
-            ) =>
-        {
-            vec!["build.rs".into()]
-        }
-        "just" => {
-            let given = option_values(args, &['f'], &["--justfile"]);
-            if given.is_empty() {
-                vec!["justfile".into(), "Justfile".into(), ".justfile".into()]
-            } else {
-                given
-            }
-        }
-        _ => Vec::new(),
-    }
 }
 
 pub(crate) fn runs_files(command: &str, folder: Option<&Path>) -> Vec<String> {
@@ -557,47 +546,6 @@ pub(crate) fn runs_of(cmd: &Command, dir: Option<&Path>) -> Vec<String> {
         .collect()
 }
 
-fn run_words(cmd: &Command) -> Vec<(String, bool)> {
-    let mut out = Vec::new();
-    let Some((head, args)) = cmd.words.split_first() else {
-        return out;
-    };
-    let name = name_of(head);
-    let name = name.as_str();
-    let shell = SHELLS.contains(&name);
-    if head.contains('/') {
-        out.push((head.clone(), true));
-    }
-    if shell || SCRIPTS.contains(&name) || RUNNERS.contains(&name) {
-        match script_of(name, args) {
-            Some(Runs::File(file)) => {
-                let sure = shell || file.contains('/') || file.contains('.');
-                out.push((file, sure));
-            }
-            Some(Runs::Module(module)) => {
-                out.extend(module_files(&module).into_iter().map(|f| (f, false)));
-            }
-            None => {}
-        }
-    }
-    if matches!(name, "node" | "tsx" | "ts-node" | "bun") {
-        out.extend(
-            option_values(args, &['r'], PRELOADS)
-                .into_iter()
-                .map(|f| (f, true)),
-        );
-    }
-    if shell {
-        out.extend(
-            option_values(args, &[], &["--rcfile", "--init-file"])
-                .into_iter()
-                .map(|f| (f, true)),
-        );
-    }
-    out.extend(build_files(name, args).into_iter().map(|f| (f, false)));
-    out
-}
-
 const SYSTEM_BINS: &[&str] = &[
     "/bin/",
     "/sbin/",
@@ -607,25 +555,44 @@ const SYSTEM_BINS: &[&str] = &[
     "/nix/",
 ];
 
+const SYSTEM_APPS: &[&str] = &[
+    "/applications/",
+    "/library/developer/",
+    "/library/frameworks/",
+];
+
+pub(crate) fn system_program(path: &Path) -> bool {
+    path.canonicalize().is_ok_and(|real| {
+        let real = real.to_string_lossy().to_ascii_lowercase();
+        SYSTEM_BINS
+            .iter()
+            .chain(SYSTEM_APPS)
+            .any(|bin| real.starts_with(bin))
+    })
+}
+
+pub(crate) fn placed(cmd: &Command, dir: Option<&Path>, out: &mut Vec<(PathBuf, bool)>) {
+    for (file, sure) in run_words(cmd).into_iter().chain(package_words(cmd, dir)) {
+        let lower = file.to_ascii_lowercase();
+        if SYSTEM_BINS.iter().any(|bin| lower.starts_with(bin)) {
+            continue;
+        }
+        let path = Path::new(&file);
+        let joined = match dir {
+            Some(dir) if !path.is_absolute() => dir.join(path),
+            _ => path.to_path_buf(),
+        };
+        out.push((paths::taken(&joined), sure));
+    }
+}
+
 pub(crate) fn run_paths(command: &str, folder: Option<&Path>) -> Vec<(PathBuf, bool)> {
     let parsed = split(command);
     let mut walk = Walk::new(folder);
     let mut out = Vec::new();
     for raw in &parsed.commands {
         let cmd = walk.expand(raw);
-        let dir = walk.dir();
-        for (file, sure) in run_words(&cmd) {
-            let lower = file.to_ascii_lowercase();
-            if SYSTEM_BINS.iter().any(|bin| lower.starts_with(bin)) {
-                continue;
-            }
-            let path = Path::new(&file);
-            let joined = match &dir {
-                Some(dir) if !path.is_absolute() => dir.join(path),
-                _ => path.to_path_buf(),
-            };
-            out.push((paths::lexical(&joined), sure));
-        }
+        placed(&cmd, walk.dir().as_deref(), &mut out);
         if !walk.step(&cmd) {
             break;
         }

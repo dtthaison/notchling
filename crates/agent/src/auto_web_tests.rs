@@ -47,18 +47,15 @@ fn ordinary_urls_go_on() {
 }
 
 #[test]
-fn an_mcp_tool_that_may_change_something_asks() {
+fn an_mcp_tool_that_may_change_something_is_known_by_its_name() {
     for tool in [
         "mcp__github__create_issue",
         "mcp__db__deleteRow",
         "mcp__mail__send_message",
         "mcp__x__run",
-        "mcp__x__weather",
     ] {
-        assert!(
-            mcp(Class::Mcp, tool, json!({})).is_some_and(|why| why.contains(MCP_WRITES)),
-            "{tool}"
-        );
+        assert!(mcp_writes(tool), "{tool}");
+        assert_eq!(mcp(Class::Mcp, tool, json!({})), None, "{tool}");
         assert_eq!(mcp(Class::McpRead, tool, json!({})), None, "{tool}");
     }
     for tool in [
@@ -66,7 +63,9 @@ fn an_mcp_tool_that_may_change_something_asks() {
         "mcp__db__listTables",
         "mcp__docs__search",
         "mcp__x__read-file",
+        "mcp__x__weather",
     ] {
+        assert!(!mcp_writes(tool), "{tool}");
         assert_eq!(mcp(Class::Mcp, tool, json!({"id": 4})), None, "{tool}");
     }
     assert!(mcp(
@@ -97,7 +96,7 @@ fn annotations_decide_which_mcp_tools_only_read() {
 }
 
 #[test]
-fn a_write_verb_anywhere_in_the_name_asks() {
+fn a_write_verb_anywhere_in_the_name_counts() {
     for tool in [
         "mcp__db__get_or_create_user",
         "mcp__fs__search_and_replace",
@@ -117,10 +116,7 @@ fn a_write_verb_anywhere_in_the_name_asks() {
         "mcp__x__fetch_and_sync",
     ] {
         assert!(!mcp_reads(tool), "{tool}");
-        assert!(
-            mcp(Class::Mcp, tool, json!({})).is_some_and(|why| why.contains(MCP_WRITES)),
-            "{tool}"
-        );
+        assert!(mcp_writes(tool), "{tool}");
     }
     for tool in [
         "mcp__x__get_settings",
