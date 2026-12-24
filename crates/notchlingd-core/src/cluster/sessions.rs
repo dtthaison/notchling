@@ -592,6 +592,10 @@ pub fn agent_row(id: &str) -> Value {
     })
 }
 
+#[path = "shared_rows.rs"]
+mod shared_rows;
+pub use shared_rows::SharedRows;
+
 #[cfg(test)]
 #[path = "sessions_tests.rs"]
 mod tests;

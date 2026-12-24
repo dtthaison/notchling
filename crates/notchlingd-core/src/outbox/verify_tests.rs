@@ -274,6 +274,34 @@ fn clear_is_sent_when_successor_appears() {
 }
 
 #[test]
+fn a_queued_clear_is_sent_when_the_new_transcripts_first_lines_come_late() {
+    let e = env();
+    let row = e.r.send("job-idle", "/clear");
+    e.pass(0);
+    e.later(4_000, vec![enqueue(4_000, "/clear")]);
+    e.pass(3_000);
+    assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
+    let row = e.r.row(&row.id).unwrap();
+    let next = e.dir.0.join("next.jsonl");
+    let line = |content: &str| {
+        json!({"type": "system", "agentName": "worker", "content": content,
+            "timestamp": stamp(5_000)})
+        .to_string()
+    };
+    append(&next, &[line("starting")]);
+    let base = before(&row);
+    assert_eq!(
+        e.verifier.watch(&row, base, T0 + 6_000),
+        QueuedVerdict::Stay
+    );
+    append(&next, &[line("SessionStart:clear")]);
+    assert_eq!(
+        e.verifier.watch(&row, base, T0 + 7_000),
+        QueuedVerdict::Sent
+    );
+}
+
+#[test]
 fn nothing_by_30s_is_unsure() {
     let e = env();
     let row = e.r.send("job-idle", "hello there");

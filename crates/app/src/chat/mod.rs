@@ -62,7 +62,13 @@ mod html_preview_tests;
 pub mod image_budget;
 #[cfg(test)]
 mod image_budget_tests;
+pub mod image_fit;
+#[cfg(test)]
+mod image_fit_tests;
 pub mod image_size;
+pub mod image_sweep;
+#[cfg(test)]
+mod image_sweep_tests;
 pub mod inspector;
 pub mod job_fan;
 pub mod json_view;
@@ -186,6 +192,7 @@ pub mod slash_menu;
 pub mod steps;
 pub mod subagent_rows;
 pub mod subagent_view;
+pub mod svg_helper;
 pub mod tasks_bar;
 pub mod terminal;
 pub mod terminal_paint;

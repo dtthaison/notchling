@@ -18,6 +18,43 @@ pub fn size(head: &[u8]) -> Option<(u32, u32)> {
     (found.0 > 0 && found.1 > 0).then_some(found)
 }
 
+pub fn svg(head: &[u8]) -> Option<(u32, u32)> {
+    let text = String::from_utf8_lossy(head);
+    let tag = text.split_once("<svg")?.1.split('>').next()?;
+    let attribute = |name: &str| {
+        tag.match_indices(name).find_map(|(at, _)| {
+            let apart = tag[..at].ends_with(char::is_whitespace);
+            let rest = tag[at + name.len()..].trim_start().strip_prefix('=')?;
+            let mut chars = rest.trim_start().chars();
+            let quote = chars.next().filter(|c| apart && matches!(c, '"' | '\''))?;
+            chars.as_str().split(quote).next()
+        })
+    };
+    let length = |name: &str| {
+        let value = attribute(name)?.trim().trim_end_matches("px");
+        value.parse::<f32>().ok().filter(|n| *n >= 1.0)
+    };
+    let view = attribute("viewBox").and_then(|value| {
+        let mut sides = value
+            .split([' ', ','])
+            .filter(|part| !part.is_empty())
+            .skip(2)
+            .map(|part| part.parse::<f32>().ok().filter(|n| *n > 0.0));
+        Some((sides.next()??, sides.next()??))
+    });
+    let (width, height) = match (length("width"), length("height"), view) {
+        (Some(width), Some(height), _) => (width, height),
+        (Some(width), None, Some((w, h))) => (width, width * h / w),
+        (None, Some(height), Some((w, h))) => (height * w / h, height),
+        (None, None, Some(view)) => view,
+        _ => return None,
+    };
+    Some((
+        width.round().max(1.0) as u32,
+        height.round().max(1.0) as u32,
+    ))
+}
+
 fn jpeg(head: &[u8]) -> Option<(u32, u32)> {
     let mut i = 2;
     while i + 9 < head.len() {
@@ -86,6 +123,17 @@ mod tests {
         jpeg.extend(400u16.to_be_bytes());
         jpeg.extend([0u8; 8]);
         assert_eq!(size(&jpeg), Some((400, 300)));
+    }
+
+    #[test]
+    fn an_svg_says_its_size_or_its_view_box() {
+        let of = |attributes: &str| svg(format!("<?xml?><svg {attributes}><rect/>").as_bytes());
+        assert_eq!(of(r#"width="120px" height="40""#), Some((120, 40)));
+        assert_eq!(of(r#"viewBox="0 0 24 12""#), Some((24, 12)));
+        assert_eq!(of(r#"width='48' viewBox='0,0,24,12'"#), Some((48, 24)));
+        assert_eq!(of(r#"width="100%" viewBox="0 0 8 8""#), Some((8, 8)));
+        assert_eq!(of(r#"stroke-width="3""#), None);
+        assert_eq!(svg(b"hello"), None);
     }
 
     #[test]

@@ -6,7 +6,8 @@ use crate::snap_send::SnapSender;
 use notchling_cluster::snapshot::{Observed, SessionState};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,8 @@ pub const EVERY: Duration = Duration::from_secs(2);
 const MAX_UP: usize = 64;
 const MAX_REFS: usize = 4_000;
 const MAX_DEPTH: usize = 8;
+const SETTLED: Duration = Duration::from_secs(2);
+const WALK_LASTS: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, Default)]
 pub struct Known {
@@ -36,16 +39,29 @@ fn has_lock(dir: &Path) -> bool {
     })
 }
 
-fn ref_lock(dir: &Path, depth: usize, seen: &mut usize) -> bool {
+#[derive(Default)]
+struct Walk {
+    seen: usize,
+    dirs: Vec<(PathBuf, Option<SystemTime>)>,
+}
+
+fn changed_at(dir: &Path) -> Option<SystemTime> {
+    std::fs::metadata(dir).ok()?.modified().ok()
+}
+
+fn ref_lock(dir: &Path, depth: usize, walk: &mut Walk) -> bool {
     if depth > MAX_DEPTH {
         return false;
     }
+    let changed = changed_at(dir);
     let Ok(entries) = std::fs::read_dir(dir) else {
+        walk.dirs.push((dir.to_path_buf(), None));
         return false;
     };
+    walk.dirs.push((dir.to_path_buf(), changed));
     for entry in entries.filter_map(Result::ok) {
-        *seen += 1;
-        if *seen > MAX_REFS {
+        walk.seen += 1;
+        if walk.seen > MAX_REFS {
             return false;
         }
         let Ok(kind) = entry.file_type() else {
@@ -55,7 +71,7 @@ fn ref_lock(dir: &Path, depth: usize, seen: &mut usize) -> bool {
         if kind.is_file() && name.to_str().is_some_and(lock_name) {
             return true;
         }
-        if kind.is_dir() && ref_lock(&entry.path(), depth + 1, seen) {
+        if kind.is_dir() && ref_lock(&entry.path(), depth + 1, walk) {
             return true;
         }
     }
@@ -102,15 +118,72 @@ fn git_dirs(folder: &Path) -> Option<(PathBuf, PathBuf)> {
     None
 }
 
-pub fn git_locked(folder: &Path) -> bool {
-    let Some((git_dir, common)) = git_dirs(folder) else {
-        return false;
-    };
-    if has_lock(&git_dir) || has_lock(&common) {
-        return true;
+struct Unlocked {
+    dirs: Vec<(PathBuf, Option<SystemTime>)>,
+    walked: SystemTime,
+    asked: bool,
+}
+
+impl Unlocked {
+    fn of(dirs: Vec<(PathBuf, Option<SystemTime>)>, walked: SystemTime) -> Option<Unlocked> {
+        let settled = |at: &SystemTime| {
+            walked
+                .duration_since(*at)
+                .is_ok_and(|since| since >= SETTLED)
+        };
+        let whole = dirs.iter().all(|(_, at)| at.as_ref().is_some_and(settled));
+        whole.then_some(Unlocked {
+            dirs,
+            walked,
+            asked: true,
+        })
     }
-    let mut seen = 0;
-    ref_lock(&common.join("refs"), 0, &mut seen)
+
+    fn holds(&self, now: SystemTime) -> bool {
+        now.duration_since(self.walked)
+            .is_ok_and(|since| since < WALK_LASTS)
+            && self.dirs.iter().all(|(dir, at)| changed_at(dir) == *at)
+    }
+}
+
+#[derive(Default)]
+pub struct GitLooks {
+    unlocked: HashMap<PathBuf, Unlocked>,
+    walks: usize,
+}
+
+impl GitLooks {
+    pub fn locked(&mut self, folder: &Path, now: SystemTime) -> bool {
+        let Some((git_dir, common)) = git_dirs(folder) else {
+            return false;
+        };
+        if has_lock(&git_dir) || has_lock(&common) {
+            return true;
+        }
+        let refs = common.join("refs");
+        if let Some(known) = self.unlocked.get_mut(&refs).filter(|k| k.holds(now)) {
+            known.asked = true;
+            return false;
+        }
+        self.walks += 1;
+        let mut walk = Walk::default();
+        let locked = ref_lock(&refs, 0, &mut walk);
+        match Unlocked::of(walk.dirs, now).filter(|_| !locked) {
+            Some(known) => self.unlocked.insert(refs, known),
+            None => self.unlocked.remove(&refs),
+        };
+        locked
+    }
+
+    pub fn forget_unasked(&mut self) {
+        self.unlocked
+            .retain(|_, known| std::mem::take(&mut known.asked));
+    }
+}
+
+#[cfg(test)]
+pub fn git_locked(folder: &Path) -> bool {
+    GitLooks::default().locked(folder, SystemTime::now())
 }
 
 pub fn modified_ms(path: &Path) -> Option<i64> {
@@ -196,17 +269,19 @@ pub fn tick(
     node: &ClusterNode,
     rows: &dyn LocalRows,
     known: &mut BTreeMap<String, Known>,
+    looks: &RefCell<GitLooks>,
 ) -> Option<Observed> {
     let status = node.status();
     if !is_home(&status) {
         known.clear();
+        *looks.borrow_mut() = GitLooks::default();
         return None;
     }
     let Ok(Some(rows)) = rows.complete_rows() else {
         return None;
     };
     let probes = Probes {
-        locked: &git_locked,
+        locked: &|folder| looks.borrow_mut().locked(folder, SystemTime::now()),
         written: &modified_ms,
     };
     let observed = observe(
@@ -216,6 +291,7 @@ pub fn tick(
         now_ms(),
         &probes,
     );
+    looks.borrow_mut().forget_unasked();
     node.observe(observed.clone());
     Some(observed)
 }
@@ -236,9 +312,10 @@ impl SnapObserver {
             .name("snap-observe".into())
             .spawn(move || {
                 let mut known = BTreeMap::new();
+                let looks = RefCell::default();
                 let mut watch = ReadyWatch::default();
                 while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(every) {
-                    if let Some(seen) = tick(&node, rows.as_ref(), &mut known) {
+                    if let Some(seen) = tick(&node, rows.as_ref(), &mut known, &looks) {
                         if seen
                             .session_state
                             .values()

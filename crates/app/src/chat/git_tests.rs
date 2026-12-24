@@ -113,6 +113,59 @@ fn the_tick_asks_at_most_every_five_seconds_for_the_same_folder() {
     assert!(!gate.ask(Why::Tick, Some("/w"), true, 6_100));
 }
 
+fn tick_after(gate: &mut Gate, last: i64) -> i64 {
+    let due = (1..=60).find(|s| gate.ask(Why::Tick, Some("/w"), true, last + s * 1_000));
+    gate.done();
+    due.expect("asked again within a minute")
+}
+
+#[test]
+fn the_same_answer_over_and_over_makes_the_tick_ask_less_often() {
+    let mut gate = Gate::default();
+    assert!(gate.ask(Why::Tick, Some("/w"), true, 0));
+    gate.done();
+    let mut now = 0;
+    let mut waits = Vec::new();
+    for _ in 0..8 {
+        gate.answered(true);
+        let wait = tick_after(&mut gate, now);
+        now += wait * 1_000;
+        waits.push(wait);
+    }
+    assert_eq!(waits, [10, 15, 20, 25, 30, 30, 30, 30]);
+    gate.answered(false);
+    assert_eq!(tick_after(&mut gate, now), 5, "something changed");
+}
+
+#[test]
+fn a_session_that_works_is_looked_at_every_five_seconds_again() {
+    let mut gate = Gate::default();
+    assert!(gate.ask(Why::Tick, Some("/w"), true, 0));
+    gate.done();
+    for _ in 0..8 {
+        gate.answered(true);
+    }
+    assert!(!gate.ask(Why::Tick, Some("/w"), true, 5_000));
+    gate.wake();
+    assert!(gate.ask(Why::Tick, Some("/w"), true, 5_000));
+}
+
+#[test]
+fn an_answer_from_before_the_turn_ended_does_not_slow_the_next_look() {
+    let mut gate = Gate::default();
+    assert!(gate.ask(Why::Tick, Some("/w"), true, 0));
+    gate.wake();
+    assert!(
+        !gate.ask(Why::TurnEnded, Some("/w"), true, 1_500),
+        "a read is out"
+    );
+    gate.done();
+    gate.answered(true);
+    assert_eq!(tick_after(&mut gate, 0), 5);
+    gate.answered(true);
+    assert_eq!(tick_after(&mut gate, 5_000), 10, "a quiet answer again");
+}
+
 #[test]
 fn opening_a_panel_or_a_turn_ending_asks_sooner_but_not_in_a_burst() {
     let mut gate = Gate::default();

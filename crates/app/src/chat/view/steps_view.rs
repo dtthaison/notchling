@@ -270,13 +270,14 @@ fn shot(slot: &Slot, a: Appearance) -> Option<Div> {
     match slot {
         Slot::Ready((source, (w, h))) => {
             let width = (SHOT_HEIGHT * *w as f32 / (*h).max(1) as f32).clamp(60.0, 320.0);
-            Some(
-                thumb_frame(width, a).child(
-                    gpui::img(source.clone())
-                        .size_full()
-                        .object_fit(gpui::ObjectFit::Cover),
-                ),
-            )
+            let picture = crate::mac::images::memory(
+                source,
+                None,
+                width - 2.0,
+                SHOT_HEIGHT - 2.0,
+                crate::chat::image_fit::Fit::Cover,
+            );
+            Some(thumb_frame(width, a).child(picture.size_full()))
         }
         Slot::Loading => Some(thumb_frame(160.0, a).fill(Ink::Hairline, a)),
         Slot::Failed => None,
