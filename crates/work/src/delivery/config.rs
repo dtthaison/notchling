@@ -485,11 +485,6 @@ fn delivery_app(config: &Config) -> Result<(), Problem> {
         )?;
     }
     ensure(
-        config.verifier_app_id.is_none() || config.verifier_app_id != config.delivery_app_id,
-        "verifierAppId",
-        "must not be the delivery App",
-    )?;
-    ensure(
         config.delivery_app_id.is_some() == config.delivery_app_key.is_some(),
         "deliveryAppId",
         "and deliveryAppKey go together",

@@ -9,10 +9,16 @@ use notchling_work::bots::review_state::Poll;
 use notchling_work::bots::templates::VERIFY_HEADS_RECIPE;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::Outcome;
-use notchling_work::bots::verify_heads::{no_bug_check, repro_check, too_many_check};
+use notchling_work::bots::verify_heads::{
+    no_bug_check, no_test_check, repro_check, reproduced, too_many_check,
+};
+use notchling_work::bots::verify_pass::{changes_a_test, HeadPass};
 use notchling_work::bots::BotStore;
-use notchling_work::delivery::config::BugRepro;
-use notchling_work::github::{Etag, GitHub, Page, PollState, Pull, Repo};
+use notchling_work::delivery::config::{self, BugRepro};
+use notchling_work::delivery::links::linked_issues;
+use notchling_work::delivery::tier::Rules;
+use notchling_work::github::types::hash_text;
+use notchling_work::github::{Error, Etag, GitHub, Page, PollState, Pull, Repo};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
@@ -91,7 +97,7 @@ impl Wait {
 
     pub fn note(&self) -> String {
         format!(
-            "The repro check could not be posted ({}), so the Verifier waits until {} before trying again.",
+            "The repro check could not be posted ({}), so the Verifier does not post it again until {}. Its passes are still saved.",
             self.why, self.until
         )
     }
@@ -115,6 +121,12 @@ enum Step {
     Refused(String),
 }
 
+fn unjudged(store: &BotStore, repo: &Repo, pull: &Pull) -> bool {
+    store
+        .head_pass(&repo.full(), pull.number, &pull.head_sha)
+        .is_ok_and(|row| row.is_none_or(|row| row.body != hash_text(pull.body.expose())))
+}
+
 impl VerifyHeads {
     pub fn new(github: Arc<dyn GitHub>, bug_repro: BugReproOf) -> Self {
         VerifyHeads {
@@ -130,31 +142,53 @@ impl VerifyHeads {
         let _ = self.forge.set(forge);
     }
 
+    fn has_test(&self, target: &Target, pull: &Pull) -> Option<bool> {
+        let text = self
+            .github
+            .file_at(&target.repo, config::FILE, &pull.base_ref)
+            .ok()?;
+        let rules = Rules::from_text(text.as_deref());
+        let diff = self
+            .github
+            .pull_diff(&target.repo, pull.number, None)
+            .ok()?
+            .fresh()?;
+        let found = changes_a_test(diff.text.expose(), &rules);
+        (found || !diff.truncated).then_some(found)
+    }
+
     fn step(
         &self,
         ctx: &RunCtx,
         target: &Target,
         bug: &BugRepro,
-        parts: (&dyn HeadVerifier, &dyn Forge),
+        parts: (&dyn HeadVerifier, Option<&dyn Forge>),
         pull: &Pull,
     ) -> Step {
         let (verifier, forge) = parts;
-        let Ok(linked) = self.github.pull_closing(&target.repo, pull.number) else {
+        let full = target.repo.full();
+        let body = Some(pull.body.expose());
+        let Ok(links) = linked_issues(self.github.as_ref(), &target.repo, pull.number, body) else {
             return Step::Again;
         };
         let label = bug.issue_label.trim();
         let check = bug.check.trim();
-        let any_linked = !linked.is_empty();
-        let too_many = linked.len() > MAX_LINKED;
+        let any_linked = !links.issues.is_empty();
+        let too_many = links.more || links.issues.len() > MAX_LINKED;
         let mut bugs: Vec<VerdictRow> = Vec::new();
         let limit = if too_many { 0 } else { MAX_LINKED };
-        for number in linked.into_iter().take(limit) {
-            let Ok(page) = self.github.issue(&target.repo, number, None) else {
-                return Step::Again;
+        for number in links.issues.iter().copied().take(limit) {
+            let page = match self.github.issue(&target.repo, number, None) {
+                Ok(page) => page,
+                Err(Error::NotFound) => continue,
+                Err(_) => return Step::Again,
             };
             let Some(issue) = page.fresh() else {
                 return Step::Again;
             };
+            if issue.is_pull_request {
+                continue;
+            }
             let row = match verifier.verify(target, number) {
                 HeadVerdict::Row(row) if row.outcome == Outcome::Failed.as_str() => {
                     return Step::Again;
@@ -167,17 +201,52 @@ impl VerifyHeads {
                 bugs.push(row);
             }
         }
-        if check.is_empty() {
-            return Step::Done;
+        let tested = if !bugs.is_empty() && reproduced(&bugs) {
+            match self.has_test(target, pull) {
+                Some(tested) => tested,
+                None => return Step::Again,
+            }
+        } else {
+            false
+        };
+        let (passed, reason) = if too_many {
+            (false, "too many linked issues")
+        } else if bugs.is_empty() {
+            (true, "no bug linked")
+        } else if !reproduced(&bugs) {
+            (false, "a linked bug is not reproduced")
+        } else if !tested {
+            (false, "no test file in the change")
+        } else {
+            (true, "bug reproduced and a test is in the change")
+        };
+        let kept = ctx.store.put_head_pass(&HeadPass {
+            repo: full.clone(),
+            pull: pull.number,
+            head: pull.head_sha.clone(),
+            passed,
+            reason: reason.to_string(),
+            links: links.issues,
+            bugs: bugs.iter().map(|row| row.number).collect(),
+            body: hash_text(pull.body.expose()),
+            created_ms: ctx.clock.now_ms(),
+        });
+        if kept.is_err() {
+            return Step::Again;
         }
+        let Some(forge) = forge.filter(|_| !check.is_empty()) else {
+            return Step::Done;
+        };
         let run = if too_many {
             too_many_check(check, &pull.head_sha, &ctx.run.id)
         } else if bugs.is_empty() {
             no_bug_check(check, &pull.head_sha, any_linked, &ctx.run.id)
+        } else if reproduced(&bugs) && !tested {
+            no_test_check(check, &pull.head_sha, &bugs, &ctx.run.id)
         } else {
             repro_check(check, &pull.head_sha, &bugs, &ctx.run.id)
         };
-        let Ok(id) = RepoId::from_slug(&target.repo.full()) else {
+        let Ok(id) = RepoId::from_slug(&full) else {
             return Step::Refused("bad_repo".to_string());
         };
         match forge.post_check_run(&id, &run) {
@@ -206,9 +275,9 @@ impl Recipe for VerifyHeads {
         let project = ctx.instance.project.clone();
         let now = ctx.clock.now_ms();
         let wait = Wait::read(&ctx.store, &project);
-        if wait.fails > 0 && wait.until > now {
+        let held = wait.fails > 0 && wait.until > now;
+        if held {
             let _ = ctx.store.set_run_note(&ctx.run.id, &wait.note());
-            return RecipeOutcome::Blocked;
         }
         let Ok(Some(mapped)) = ctx.store.project_repo(&project) else {
             return RecipeOutcome::Blocked;
@@ -238,7 +307,14 @@ impl Recipe for VerifyHeads {
         let mut state = PollState::from_json(&saved.state);
         state.forget_closed(&repo, &pulls);
         let open: Vec<Pull> = pulls.into_iter().filter(|p| !p.closed).collect();
-        let fresh = state.new_heads(&repo, &open);
+        let mut fresh = state.new_heads(&repo, &open);
+        let known: Vec<Pull> = open
+            .iter()
+            .filter(|pull| fresh.iter().all(|f| f.number != pull.number))
+            .filter(|pull| unjudged(&ctx.store, &repo, pull))
+            .cloned()
+            .collect();
+        fresh.extend(known);
         let mut complete = fresh.len() <= MAX_PER_RUN;
         let mut again = false;
         let mut refused = None;
@@ -249,27 +325,23 @@ impl Recipe for VerifyHeads {
             };
             let _ = ctx.store.set_poll(POLL_KEY, &project, &poll);
         };
-        let parts = (verifier.as_ref(), forge.as_ref());
         for pull in fresh.iter().take(MAX_PER_RUN) {
             if cancel.is_cancelled() {
                 persist(&state, saved.etag.clone());
                 return RecipeOutcome::Failed;
             }
-            match self.step(&ctx, &target, &bug, parts, pull) {
-                Step::Done => {
-                    state.mark(&repo, pull.number, &pull.head_sha);
-                    persist(&state, saved.etag.clone());
-                }
+            let post = (!held && refused.is_none()).then_some(forge.as_ref());
+            match self.step(&ctx, &target, &bug, (verifier.as_ref(), post), pull) {
                 Step::Again => {
                     complete = false;
                     again = true;
+                    continue;
                 }
-                Step::Refused(why) => {
-                    complete = false;
-                    refused = Some(why);
-                    break;
-                }
+                Step::Done => {}
+                Step::Refused(why) => refused = Some(why),
             }
+            state.mark(&repo, pull.number, &pull.head_sha);
+            persist(&state, saved.etag.clone());
         }
         let etag = if complete {
             fresh_etag
@@ -281,9 +353,7 @@ impl Recipe for VerifyHeads {
             let next = wait.after_failure(&why, now);
             next.write(&ctx.store, &project);
             let _ = ctx.store.set_run_note(&ctx.run.id, &next.note());
-            return RecipeOutcome::Blocked;
-        }
-        if wait.fails > 0 {
+        } else if wait.fails > 0 && !held {
             Wait::default().write(&ctx.store, &project);
         }
         if again {

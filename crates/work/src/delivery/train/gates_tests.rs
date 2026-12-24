@@ -220,7 +220,6 @@ fn full_facts() -> Facts {
         auto_revert: true,
         verified_issue: true,
         trusted_author: true,
-        beta_first: true,
         caps_ok: true,
         budget_held: false,
         ..Facts::default()
@@ -679,17 +678,12 @@ fn a_pull_from_an_outside_author_takes_the_strict_path_at_t2() {
 }
 
 #[test]
-fn a_pull_with_no_verified_issue_no_beta_ahead_or_caps_reached_is_waiting() {
-    for (which, text) in [
-        (0, "verified issue"),
-        (1, "Beta is ahead"),
-        (2, "merge caps"),
-    ] {
+fn a_pull_with_no_verified_issue_or_caps_reached_is_waiting() {
+    for (which, text) in [(0, "verified issue"), (1, "merge caps")] {
         let fake = Fake::new(vec![pull(1, &head(1))]);
         let mut facts = full_facts();
         match which {
             0 => facts.verified_issue = false,
-            1 => facts.beta_first = false,
             _ => facts.caps_ok = false,
         }
         fake.with(|w| {
@@ -798,4 +792,30 @@ fn a_change_with_all_but_the_smoke_run_is_pending_in_the_shadow_and_missing_at_t
     );
     assert!(shadow.tiered.would_merge && shadow.full.would_merge);
     assert_eq!(shadow.pending, vec![Item::SmokeOnM1]);
+}
+
+#[test]
+fn a_bug_fix_has_the_verifiers_pass_only_with_a_test_in_the_change() {
+    let facts = Facts {
+        fixes_a_bug: true,
+        ..full_facts()
+    };
+    let beside = |test: FileChange| Changes {
+        files: code(3).files.into_iter().chain([test]).collect(),
+        ..code(3)
+    };
+    let renamed = FileChange {
+        previous: Some("crates/app/src/old_tests.rs".into()),
+        ..change("crates/app/src/a_tests.rs", 0)
+    };
+    for changes in [code(3), beside(renamed)] {
+        let (post, shadow) = gate_and_shadow(&changes, &facts, Level::Tiered);
+        assert!(!post.merge);
+        let named = post.summary.contains(Item::VerifierRepro.title());
+        assert!(named, "{}", post.summary);
+        assert!(!shadow.tiered.would_merge && !shadow.full.would_merge);
+    }
+    let tested = beside(change("crates/app/src/a_tests.rs", 4));
+    let (post, _) = gate_and_shadow(&tested, &facts, Level::Tiered);
+    assert!(post.merge, "{}", post.summary);
 }

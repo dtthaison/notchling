@@ -1,0 +1,292 @@
+use super::{config, pull, repo, run, NOW};
+use crate::delivery_facts::{gate_facts, LiveStores, Runs, Standing, Stores};
+use crate::delivery_ops::bot_checks::VERIFIER;
+use notchling_work::bots::verdict_state::VerdictRow;
+use notchling_work::bots::verify::issue_hash;
+use notchling_work::bots::verify_pass::HeadPass;
+use notchling_work::bots::verify_post::Posting;
+use notchling_work::bots::BotStore;
+use notchling_work::delivery::train::checks::CheckState;
+use notchling_work::delivery::train::gates::{Changes, Reserved};
+use notchling_work::github::{FakeGitHub, GitHub};
+use std::sync::Arc;
+
+fn closing(numbers: &[u64]) -> String {
+    let nodes: Vec<String> = numbers
+        .iter()
+        .map(|n| format!("{{\"number\":{n},\"repository\":{{\"nameWithOwner\":\"o/n\"}}}}"))
+        .collect();
+    format!(
+        "{{\"data\":{{\"repository\":{{\"pullRequest\":{{\"closingIssuesReferences\":{{\"nodes\":[{}]}}}}}}}}}}",
+        nodes.join(",")
+    )
+}
+
+fn pull_json(body: &str) -> String {
+    format!(
+        "{{\"number\":7,\"title\":\"T\",\"body\":\"{body}\",\"draft\":false,\"updated_at\":\"2026-12-18T10:00:00Z\",\"head\":{{\"sha\":\"1111111111111111111111111111111111111111\",\"ref\":\"f\"}},\"base\":{{\"sha\":\"3333333333333333333333333333333333333333\",\"ref\":\"main\"}},\"user\":{{\"login\":\"maint\"}},\"labels\":[]}}"
+    )
+}
+
+fn issue_json(number: u64, author: &str, body: &str) -> String {
+    format!(
+        "{{\"number\":{number},\"state\":\"open\",\"title\":\"I\",\"body\":\"{body}\",\"updated_at\":\"2026-12-18T10:00:00Z\",\"author_association\":\"NONE\",\"user\":{{\"login\":\"{author}\"}},\"labels\":[]}}"
+    )
+}
+
+fn github(closed: &[u64], body: &str, issues: &[(u64, &str, &str)]) -> Arc<FakeGitHub> {
+    let github = Arc::new(FakeGitHub::fake());
+    github.transport().ok("graphql", &closing(closed), None);
+    github
+        .transport()
+        .ok("repos/o/n/pulls/7", &pull_json(body), None);
+    for (number, author, text) in issues {
+        github.transport().ok(
+            &format!("repos/o/n/issues/{number}"),
+            &issue_json(*number, author, text),
+            None,
+        );
+    }
+    github
+}
+
+fn live(github: &Arc<FakeGitHub>, bots: Option<&Arc<BotStore>>) -> LiveStores {
+    let github: Arc<dyn GitHub> = github.clone();
+    let stores = LiveStores::new(
+        std::env::temp_dir().join("nl-facts-store-no-folder"),
+        github,
+        Arc::new(|| NOW),
+    );
+    match bots {
+        Some(bots) => stores.with_bots(bots.clone()),
+        None => stores,
+    }
+}
+
+fn verified(github: &Arc<FakeGitHub>, bots: Option<&Arc<BotStore>>) -> bool {
+    standing(github, bots).issues_verified
+}
+
+fn standing(github: &Arc<FakeGitHub>, bots: Option<&Arc<BotStore>>) -> Standing {
+    live(github, bots).standing(&repo(), 7, "abc", &config())
+}
+
+fn pass(head: &str, links: &[u64], bugs: &[u64]) -> HeadPass {
+    HeadPass {
+        repo: "o/n".into(),
+        pull: 7,
+        head: head.into(),
+        passed: true,
+        reason: "why".into(),
+        links: links.to_vec(),
+        bugs: bugs.to_vec(),
+        body: String::new(),
+        created_ms: 1,
+    }
+}
+
+fn verdict(github: &Arc<FakeGitHub>, bots: &BotStore, number: u64, outcome: &str, allowed: bool) {
+    let issue = github
+        .issue(&repo(), number, None)
+        .unwrap()
+        .fresh()
+        .unwrap();
+    bots.put_verdict(&VerdictRow {
+        project: "p".into(),
+        repo: "o/n".into(),
+        number,
+        class: "bug".into(),
+        outcome: outcome.into(),
+        detail: String::new(),
+        duplicate_of: None,
+        missing: Vec::new(),
+        test: None,
+        issue_hash: issue_hash(&issue.title_hash, &issue.body_hash),
+        trust: None,
+        confidence: None,
+        posting: Posting {
+            allowed,
+            ..Default::default()
+        },
+        ran_on: None,
+        created_ms: 1,
+    })
+    .unwrap();
+}
+
+#[test]
+fn the_maintainers_issue_and_the_apps_issue_are_verified_as_opened() {
+    for author in ["maint", "notchling-agents[bot]"] {
+        let github = github(&[12], "B", &[(12, author, "B")]);
+        assert!(verified(&github, None), "{author}");
+    }
+    let linked_by_words = github(&[], "Part of issue #12", &[(12, "maint", "B")]);
+    assert!(verified(&linked_by_words, None));
+    let none = github(&[], "B", &[]);
+    assert!(!verified(&none, None));
+}
+
+#[test]
+fn a_strangers_issue_waits_for_its_verdict_on_the_current_text() {
+    let bots = Arc::new(BotStore::in_memory_for_tests());
+    let first = github(&[12], "B", &[(12, "stranger", "B")]);
+    assert!(!verified(&first, Some(&bots)));
+    verdict(&first, &bots, 12, "not_reproduced", false);
+    assert!(!verified(&first, Some(&bots)));
+    verdict(&first, &bots, 12, "reproduced", false);
+    assert!(verified(&first, Some(&bots)));
+    assert!(!verified(&first, None));
+    let changed = github(&[12], "B", &[(12, "stranger", "Other words")]);
+    assert!(!verified(&changed, Some(&bots)));
+}
+
+#[test]
+fn a_feature_that_fits_also_needs_the_maintainers_yes() {
+    let bots = Arc::new(BotStore::in_memory_for_tests());
+    let github = github(&[12], "B", &[(12, "stranger", "B")]);
+    verdict(&github, &bots, 12, "fits", false);
+    assert!(!verified(&github, Some(&bots)));
+    verdict(&github, &bots, 12, "fits", true);
+    assert!(verified(&github, Some(&bots)));
+}
+
+#[test]
+fn one_unverified_or_unreadable_issue_spoils_the_pull() {
+    let two = github(&[12, 13], "B", &[(12, "maint", "B"), (13, "stranger", "B")]);
+    assert!(!verified(&two, None));
+    let unreadable = github(&[12, 13], "B", &[(12, "maint", "B")]);
+    assert!(!verified(&unreadable, None));
+}
+
+fn facts_of(stores: &LiveStores, green_repro: bool) -> bool {
+    let runs = if green_repro {
+        vec![run("repro", CheckState::Success)]
+    } else {
+        Vec::new()
+    };
+    let changes = Changes {
+        commits: 1,
+        cut: false,
+        files: Vec::new(),
+    };
+    gate_facts(
+        stores,
+        &config(),
+        &repo(),
+        &pull("maint"),
+        "main1",
+        &changes,
+        &Runs {
+            checks: &runs,
+            reserved: Reserved::default(),
+        },
+    )
+    .repro_checked
+}
+
+#[test]
+fn only_the_kept_pass_of_this_head_is_the_verifiers_pass() {
+    let bots = Arc::new(BotStore::in_memory_for_tests());
+    let github = github(&[12], "B", &[(12, "maint", "B")]);
+    let stores = live(&github, Some(&bots));
+    assert!(!facts_of(&stores, true));
+    let mut row = pass("an-older-head", &[12], &[]);
+    bots.put_head_pass(&row).unwrap();
+    assert!(!facts_of(&stores, true));
+    row.head = "abc".into();
+    row.passed = false;
+    bots.put_head_pass(&row).unwrap();
+    assert!(!facts_of(&stores, true));
+    row.passed = true;
+    bots.put_head_pass(&row).unwrap();
+    assert!(facts_of(&stores, false));
+    row.links = Vec::new();
+    bots.put_head_pass(&row).unwrap();
+    assert!(!facts_of(&stores, false));
+}
+
+#[test]
+fn a_pass_covers_the_links_it_saw_and_no_new_one() {
+    let bots = Arc::new(BotStore::in_memory_for_tests());
+    bots.put_head_pass(&pass("abc", &[12, 13], &[])).unwrap();
+    let issues = [(12, "maint", "B"), (13, "maint", "B"), (14, "maint", "B")];
+    let one_less = github(&[12], "B", &issues);
+    assert!(standing(&one_less, Some(&bots)).passed);
+    let one_more = github(&[12, 13], "Part of #14", &issues);
+    let now = standing(&one_more, Some(&bots));
+    assert!(now.issues_verified && !now.passed);
+}
+
+#[test]
+fn an_issue_that_became_a_bug_after_the_pass_is_not_covered() {
+    let bots = Arc::new(BotStore::in_memory_for_tests());
+    bots.put_head_pass(&pass("abc", &[12], &[])).unwrap();
+    let github = github(&[12], "B", &[]);
+    let labeled =
+        issue_json(12, "maint", "B").replace("\"labels\":[]", "\"labels\":[{\"name\":\"bug\"}]");
+    github.transport().ok("repos/o/n/issues/12", &labeled, None);
+    let late = standing(&github, Some(&bots));
+    assert!(late.issues_verified && late.fixes_a_bug && !late.passed);
+    bots.put_head_pass(&pass("abc", &[12], &[12])).unwrap();
+    assert!(standing(&github, Some(&bots)).passed);
+}
+
+#[test]
+fn a_link_to_a_pull_request_is_no_issue() {
+    let as_pull = issue_json(12, "stranger", "B").replacen('{', "{\"pull_request\":{},", 1);
+    let only = github(&[], "Part of #12", &[]);
+    only.transport().ok("repos/o/n/issues/12", &as_pull, None);
+    assert!(!verified(&only, None));
+    let beside = github(&[13], "Part of #12", &[(13, "maint", "B")]);
+    beside.transport().ok("repos/o/n/issues/12", &as_pull, None);
+    assert!(verified(&beside, None));
+}
+
+#[test]
+fn the_source_of_verified_issues_is_a_verifier_that_is_set_up() {
+    use notchling_work::bots::review_state::ProjectRepo;
+    use notchling_work::bots::{
+        CatchUp, Follow, Instance, Level, Overlap, TemplateRef, Trigger, TriggerKind,
+    };
+    let bots = Arc::new(BotStore::in_memory_for_tests());
+    let github = github(&[], "B", &[]);
+    let ready = || live(&github, Some(&bots)).verifier_ready(&repo());
+    assert!(!live(&github, None).verifier_ready(&repo()));
+    assert!(!ready());
+    bots.set_project_repo(&ProjectRepo {
+        project: "p".into(),
+        repo: "o/n".into(),
+        root: "/nowhere".into(),
+        trusted: Vec::new(),
+    })
+    .unwrap();
+    bots.upsert_instance(&Instance {
+        bot: VERIFIER.into(),
+        project: "p".into(),
+        organization: "personal".into(),
+        level: Level::ReviewOnly,
+        follow: Follow::Follow,
+        template: TemplateRef {
+            id: "maintainer".into(),
+            version: 1,
+            hash: "h".into(),
+        },
+    })
+    .unwrap();
+    assert!(!ready());
+    bots.add_trigger(&Trigger {
+        id: "t1".into(),
+        bot: VERIFIER.into(),
+        project: "p".into(),
+        kind: TriggerKind::Manual,
+        recipe: "verify_heads".into(),
+        active_hours: None,
+        overlap: Overlap::Skip,
+        catch_up: CatchUp::Merge,
+        budget_share: 0,
+        on: true,
+        since: 0,
+    })
+    .unwrap();
+    assert!(ready());
+}

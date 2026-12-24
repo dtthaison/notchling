@@ -390,13 +390,9 @@ fn live_stores(
         crate::delivery_facts::LiveStores::new(
             layout.data_dir.clone(),
             reads,
-            Arc::new(
-                notchling_engine::machines::release_download::CurlDownloads::new(Arc::new(
-                    ProcessRunner,
-                )),
-            ),
             Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
         )
+        .with_bots(store.clone())
         .with_spend(Arc::new(crate::delivery_budget_spend::BotSpend::live(
             store.clone(),
             wired.limits.cost().clone(),

@@ -193,7 +193,7 @@ fn a_project_that_names_no_floor_or_samples_has_neither_source() {
     assert!(!floor_holds(&rules, &Floor::default()));
     assert!(!tests_hold(&rules, &Floor::default()));
     let config = Config::defaults();
-    let none = sources_of(&config, &rules, true, true);
+    let none = sources_of(&config, &rules, true);
     assert!(!none.floor_t2 && !none.tests_t2);
 }
 
@@ -202,10 +202,11 @@ fn the_sources_read_caps_from_the_file_and_keep_the_rest_as_given() {
     let rules = Rules::from_text(None);
     let mut config = Config::defaults();
     config.floor = floor();
-    let none = sources_of(&config, &rules, false, false);
+    let none = sources_of(&config, &rules, false);
     assert!(none.floor_t2 && none.tests_t2);
     assert!(!none.caps && !none.verified_issue && !none.beta_first);
     config.caps = caps(5, 0);
-    let some = sources_of(&config, &rules, true, true);
+    config.release_feed = Some("https://example.test/appcast.xml".into());
+    let some = sources_of(&config, &rules, true);
     assert!(some.caps && some.verified_issue && some.beta_first);
 }

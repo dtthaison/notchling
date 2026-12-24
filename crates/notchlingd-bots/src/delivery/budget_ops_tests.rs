@@ -7,9 +7,7 @@ use crate::op_group::OpGroup;
 use notchling_engine::delegate::record::Delegation;
 use notchling_local_api::{ops, OpSpec};
 use notchling_work::delivery::budget::Use;
-use notchling_work::delivery::config::Config;
 use notchling_work::delivery::train::history::Event;
-use notchling_work::github::Repo;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -39,12 +37,6 @@ impl Stores for Fixed {
         _: &notchling_work::delivery::config::Config,
         _events: &[Event],
     ) -> bool {
-        false
-    }
-    fn beta_ahead(&self, _feed: &str) -> Option<bool> {
-        None
-    }
-    fn issues_verified(&self, _repo: &Repo, _pull: u64, _config: &Config) -> bool {
         false
     }
     fn spend(&self, project: &str, now: u64) -> Option<Vec<Use>> {

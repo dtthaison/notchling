@@ -4,8 +4,9 @@ use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_verify::head::HeadVerdict;
 use crate::bots_verify::Target;
 use notchling_engine::forge::{Conclusion, FakeForge, Forge, ForgeError};
-use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::review_state::{Poll, ProjectRepo};
 use notchling_work::bots::verdict_state::VerdictRow;
+use notchling_work::bots::verify_pass::HeadPass;
 use notchling_work::bots::verify_post::Posting;
 use notchling_work::bots::{
     BotStore, CatchUp, Follow, Instance, Level, Overlap, Run, TemplateRef, Trigger, TriggerKind,
@@ -18,6 +19,38 @@ use std::sync::{Arc, Mutex};
 const SHA_A: &str = "1111111111111111111111111111111111111111";
 const SHA_C: &str = "3333333333333333333333333333333333333333";
 const PULLS: &str = "repos/octo/hello/pulls";
+const RULES: &str = "repos/octo/hello/contents/.notchling/delivery.json";
+const TEST_FILE: &str = "crates/a/src/lib_tests.rs";
+
+fn diff_of(path: &str) -> String {
+    format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n+x\n")
+}
+
+struct Seen<'a> {
+    pulls: String,
+    etag: &'a str,
+    linked: &'a [u64],
+    issues: &'a [(u64, &'a [&'a str])],
+    changed: &'a str,
+    rules: Option<&'a str>,
+}
+
+fn github_with(seen: &Seen<'_>) -> Arc<FakeGitHub> {
+    let github = Arc::new(FakeGitHub::fake());
+    let fake = github.transport();
+    fake.ok(PULLS, &seen.pulls, Some(seen.etag));
+    fake.ok("graphql", &closing_json(seen.linked), None);
+    fake.ok("repos/octo/hello/pulls/7", &diff_of(seen.changed), None);
+    match seen.rules {
+        Some(text) => fake.ok(RULES, text, None),
+        None => fake.status(RULES, 404, &[]),
+    };
+    for (number, labels) in seen.issues {
+        let route = format!("repos/octo/hello/issues/{number}");
+        fake.ok(&route, &issue_json(*number, labels), None);
+    }
+    github
+}
 
 fn pulls_json(number: u64, sha: &str) -> String {
     format!(
@@ -107,18 +140,14 @@ impl Rig {
                 trusted: Vec::new(),
             })
             .unwrap();
-        let github = Arc::new(FakeGitHub::fake());
-        github
-            .transport()
-            .ok(PULLS, &pulls_json(7, SHA_A), Some("W/\"e1\""));
-        github
-            .transport()
-            .ok("graphql", &closing_json(linked), None);
-        github.transport().ok(
-            &format!("repos/octo/hello/issues/{issue}"),
-            &issue_json(issue, labels),
-            None,
-        );
+        let github = github_with(&Seen {
+            pulls: pulls_json(7, SHA_A),
+            etag: "W/\"e1\"",
+            linked,
+            issues: &[(issue, labels)],
+            changed: TEST_FILE,
+            rules: None,
+        });
         Rig {
             store,
             github,
@@ -181,6 +210,10 @@ impl Rig {
             bound: Default::default(),
             held: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    fn pass_of(&self, head: &str) -> Option<HeadPass> {
+        self.store.head_pass("octo/hello", 7, head).unwrap()
     }
 
     fn tick(&self, recipe: &VerifyHeads, run: &str) -> RecipeOutcome {
@@ -249,15 +282,23 @@ fn a_pull_with_no_linked_issue_still_gets_a_passing_repro_check() {
 }
 
 #[test]
-fn a_refused_check_backs_off_and_says_why() {
+fn a_refused_check_keeps_the_pass_and_stops_posting_for_a_while() {
     let rig = Rig::new(&[42], 42, &["bug"]);
     rig.forge
         .fail("post_check_run", SHA_A, ForgeError::denied("no_app"));
     let verifier = FakeVerifier::new("reproduced");
     let recipe = rig.recipe(Some(verifier.clone()));
-    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);
-    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Blocked);
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
     assert_eq!(verifier.calls(), vec![42]);
+    assert!(rig.pass_of(SHA_A).is_some_and(|row| row.passed));
+    assert!(rig
+        .store
+        .poll(POLL_KEY, "p1")
+        .unwrap()
+        .state
+        .contains(SHA_A));
+    assert_eq!(rig.forge.calls().len(), 1);
     let wait = Wait::read(&rig.store, "p1");
     assert_eq!(wait.fails, 1);
     assert_eq!(wait.until, 1_000 + FIRST_WAIT_MS);
@@ -313,4 +354,106 @@ fn a_pull_closing_more_bugs_than_checked_gets_a_neutral_check() {
     let runs = rig.forge.check_runs();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].1.conclusion, Conclusion::Neutral);
+}
+
+#[test]
+fn a_bug_fix_passes_only_with_a_test_file_in_the_change() {
+    for (path, passed) in [("crates/a/src/lib.rs", false), (TEST_FILE, true)] {
+        let mut rig = Rig::new(&[42], 42, &["bug"]);
+        rig.github = github_with(&Seen {
+            pulls: pulls_json(7, SHA_A),
+            etag: "W/\"e1\"",
+            linked: &[42],
+            issues: &[(42, &["bug"])],
+            changed: path,
+            rules: None,
+        });
+        let recipe = rig.recipe(Some(FakeVerifier::new("reproduced")));
+        rig.tick(&recipe, "r1");
+        let row = rig.pass_of(SHA_A).unwrap();
+        assert_eq!(row.passed, passed, "{path}: {}", row.reason);
+        assert_eq!(row.links, vec![42]);
+        let runs = rig.forge.check_runs();
+        let wanted = if passed {
+            Conclusion::Success
+        } else {
+            Conclusion::Failure
+        };
+        assert_eq!(runs[0].1.conclusion, wanted);
+    }
+}
+
+#[test]
+fn a_change_that_links_no_bug_passes_and_says_so() {
+    let rig = Rig::new(&[], 42, &["bug"]);
+    rig.tick(&rig.recipe(Some(FakeVerifier::new("reproduced"))), "r1");
+    let row = rig.pass_of(SHA_A).unwrap();
+    assert!(row.passed);
+    assert_eq!(row.reason, "no bug linked");
+}
+
+#[test]
+fn a_reworded_description_is_checked_again_once_on_the_same_head() {
+    let mut rig = Rig::new(&[42], 42, &["bug"]);
+    let verifier = FakeVerifier::new("reproduced");
+    rig.tick(&rig.recipe(Some(verifier.clone())), "r1");
+    let before = rig.pass_of(SHA_A).unwrap();
+    assert_eq!((before.links, before.bugs), (vec![42], vec![42]));
+    for (run, etag) in [("r2", "W/\"e2\""), ("r3", "W/\"e3\"")] {
+        rig.github = github_with(&Seen {
+            pulls: pulls_json(7, SHA_A).replace("\"body\":\"B\"", "\"body\":\"Part of #43\""),
+            etag,
+            linked: &[42],
+            issues: &[(42, &["bug"]), (43, &["bug"])],
+            changed: TEST_FILE,
+            rules: None,
+        });
+        rig.tick(&rig.recipe(Some(verifier.clone())), run);
+        let after = rig.pass_of(SHA_A).unwrap();
+        assert_eq!((after.links, after.bugs), (vec![42, 43], vec![42, 43]));
+        assert_eq!(verifier.calls(), vec![42, 42, 43]);
+    }
+}
+
+#[test]
+fn the_rules_of_the_base_branch_say_what_a_test_is() {
+    let text = crate::delivery_train::rig_tests::config_text(1);
+    let mut own: serde_json::Value = serde_json::from_str(&text).unwrap();
+    own["tiers"] = serde_json::json!({"tests": ["spec/**"]});
+    let own = own.to_string();
+    for (rules, passed) in [(None, false), (Some(own.as_str()), true)] {
+        let mut rig = Rig::new(&[42], 42, &["bug"]);
+        rig.github = github_with(&Seen {
+            pulls: pulls_json(7, SHA_A),
+            etag: "W/\"e1\"",
+            linked: &[42],
+            issues: &[(42, &["bug"])],
+            changed: "spec/login.txt",
+            rules,
+        });
+        rig.tick(&rig.recipe(Some(FakeVerifier::new("reproduced"))), "r1");
+        let row = rig.pass_of(SHA_A).unwrap();
+        assert_eq!(row.passed, passed, "{}", row.reason);
+        let asked = rig.github.transport().requests();
+        let rules = asked.iter().find(|r| r.key().starts_with(RULES)).unwrap();
+        assert!(rules.key().contains("ref=main"), "{}", rules.key());
+    }
+}
+
+#[test]
+fn a_head_seen_before_passes_were_kept_is_checked_once() {
+    let old = Rig::new(&[42], 42, &["bug"]);
+    old.tick(&old.recipe(Some(FakeVerifier::new("reproduced"))), "r0");
+    let state = old.store.poll(POLL_KEY, "p1").unwrap().state;
+    assert!(state.contains(SHA_A));
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    let seen = Poll { etag: None, state };
+    rig.store.set_poll(POLL_KEY, "p1", &seen).unwrap();
+    let verifier = FakeVerifier::new("reproduced");
+    let recipe = rig.recipe(Some(verifier.clone()));
+    rig.tick(&recipe, "r1");
+    assert!(rig.pass_of(SHA_A).is_some_and(|row| row.passed));
+    rig.store.set_poll(POLL_KEY, "p1", &seen).unwrap();
+    rig.tick(&recipe, "r2");
+    assert_eq!(verifier.calls(), vec![42]);
 }

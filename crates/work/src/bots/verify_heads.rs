@@ -76,6 +76,16 @@ pub fn repro_check(check: &str, head_sha: &str, rows: &[VerdictRow], run: &str) 
     }
 }
 
+pub fn no_test_check(check: &str, head_sha: &str, rows: &[VerdictRow], run: &str) -> CheckRun {
+    let title = word("repro-no-test").to_string();
+    CheckRun {
+        conclusion: Conclusion::Failure,
+        summary: format!("{title}\n{}", word("repro-run").replace("{ $run }", run)),
+        title,
+        ..repro_check(check, head_sha, rows, run)
+    }
+}
+
 pub fn too_many_check(check: &str, head_sha: &str, run: &str) -> CheckRun {
     let title = word("repro-too-many").to_string();
     CheckRun {

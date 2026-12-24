@@ -154,14 +154,6 @@ impl Stores for Local {
     fn reverts_armed(&self, _: &str, _: &Config, _: &[Event]) -> bool {
         false
     }
-
-    fn beta_ahead(&self, _: &str) -> Option<bool> {
-        None
-    }
-
-    fn issues_verified(&self, _: &Repo, _: u64, _: &Config) -> bool {
-        false
-    }
 }
 
 struct Signer {

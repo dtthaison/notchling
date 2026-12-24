@@ -1,5 +1,5 @@
 use crate::bots_loop::Sweep;
-use crate::delivery_facts::{gate_facts, repro_of, Runs, Stores};
+use crate::delivery_facts::{gate_facts, Runs, Stores};
 use crate::delivery_host::{Keys, VaultJwt, VaultKeys};
 use crate::delivery_train::{Train, EVERY_MS};
 use crate::switches::SwitchFlag;
@@ -119,7 +119,6 @@ impl Gates for Reading<'_> {
                 Vec::new()
             }
         };
-        let repro = repro_of(self.host, repo, self.config, &pull.head);
         gate_facts(
             self.stores,
             self.config,
@@ -129,7 +128,6 @@ impl Gates for Reading<'_> {
             changes,
             &Runs {
                 checks: &checks,
-                repro,
                 reserved,
             },
         )

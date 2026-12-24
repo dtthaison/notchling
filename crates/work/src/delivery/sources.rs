@@ -114,17 +114,12 @@ pub struct Sources {
     pub caps: bool,
 }
 
-pub fn sources_of(
-    config: &Config,
-    rules: &Rules,
-    verified_issue: bool,
-    beta_first: bool,
-) -> Sources {
+pub fn sources_of(config: &Config, rules: &Rules, verified_issue: bool) -> Sources {
     Sources {
         floor_t2: floor_holds(rules, &config.floor),
         tests_t2: tests_hold(rules, &config.floor),
         verified_issue,
-        beta_first,
+        beta_first: config.release_feed.is_some(),
         caps: !config.caps.is_unset(),
     }
 }

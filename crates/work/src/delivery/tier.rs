@@ -328,7 +328,7 @@ impl Rules {
         }
     }
 
-    fn is_test(&self, path: &str) -> bool {
+    pub fn is_test(&self, path: &str) -> bool {
         ordered(&self.tests, path)
     }
 

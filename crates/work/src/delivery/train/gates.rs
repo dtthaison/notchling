@@ -306,6 +306,13 @@ pub struct Assessed {
     pub missing: Vec<String>,
 }
 
+fn has_a_test(rules: &Rules, changes: &Changes) -> bool {
+    changes
+        .files
+        .iter()
+        .any(|f| rules.is_test(&f.path) && !f.removed && f.lines > 0)
+}
+
 pub fn assess(
     under: &Under,
     policy: &Policy,
@@ -313,9 +320,12 @@ pub fn assess(
     reserved: Reserved,
 ) -> Result<Assessed, HostError> {
     let changes = under.gates.changes(under.repo, pull.number)?;
-    let facts = under
+    let mut facts = under
         .gates
         .facts(under.repo, pull, under.main, &changes, reserved);
+    if facts.fixes_a_bug && !has_a_test(under.rules, &changes) {
+        facts.repro_checked = false;
+    }
     let tier = if !facts.trusted_author {
         Tier::T2
     } else {

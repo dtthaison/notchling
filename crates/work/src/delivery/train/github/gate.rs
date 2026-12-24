@@ -139,11 +139,6 @@ pub fn gate_app(config: &Config) -> Option<u64> {
     (id > 0).then_some(id)
 }
 
-pub fn verifier_app(config: &Config) -> Option<u64> {
-    let id: u64 = config.verifier_app_id.as_deref()?.trim().parse().ok()?;
-    (id > 0).then_some(id)
-}
-
 fn bound(external_id: &str) -> Option<(u64, &str, &str)> {
     let mut parts = external_id.splitn(3, ':');
     let number: u64 = parts.next()?.parse().ok()?;

@@ -329,18 +329,11 @@ impl Train {
             return Sources::default();
         };
         let rules = Rules::from_text(text.as_deref());
-        let stores = self.stores.get();
-        let verified = match (stores, self.host.ready(&repo, &config)) {
-            (Some(stores), Ok(pulls)) => {
-                !pulls.is_empty()
-                    && pulls
-                        .iter()
-                        .all(|pull| stores.issues_verified(&repo, pull.number, &config))
-            }
-            _ => false,
-        };
-        let beta = stores.is_some_and(|s| crate::delivery_facts::beta_first(s.as_ref(), &config));
-        sources::sources_of(&config, &rules, verified, beta)
+        let verified = self
+            .stores
+            .get()
+            .is_some_and(|stores| stores.verifier_ready(&repo));
+        sources::sources_of(&config, &rules, verified)
     }
 
     #[cfg(test)]

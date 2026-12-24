@@ -333,7 +333,6 @@ fn the_merge_ask_is_refused_naming_each_missing_condition() {
             "testChangesT2",
             "verifiedIssue",
             "shadowCompared",
-            "betaFirst",
             "caps"
         ]
     );
@@ -341,7 +340,7 @@ fn the_merge_ask_is_refused_naming_each_missing_condition() {
     let error = r
         .ask_merge(json!({"project": "octo/hello", "reason": "go"}))
         .expect_err("shadow");
-    assert_eq!(missing_of(&error).len(), 6);
+    assert_eq!(missing_of(&error).len(), 5);
     assert!(!missing_of(&error).contains(&"gatePinned".to_string()));
     assert!(!r.train.train.merge_switch("octo/hello").is_on());
 }

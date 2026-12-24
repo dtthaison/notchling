@@ -454,17 +454,17 @@ fn the_delivery_app_is_named_by_its_number_and_its_vault_entry_together() {
 }
 
 #[test]
-fn the_verifier_app_cannot_be_the_delivery_app() {
-    let same = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k","verifierAppId":"123456"}"#;
-    assert!(parse(same)
-        .unwrap_err()
-        .to_string()
-        .contains("verifierAppId"));
-    let apart = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k","verifierAppId":"654321"}"#;
-    assert_eq!(
-        parse(apart).unwrap().verifier_app_id.as_deref(),
-        Some("654321")
-    );
+fn one_app_may_be_both_and_the_verifier_app_is_not_needed() {
+    let base = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"k""#;
+    for (extra, verifier) in [
+        (r#","verifierAppId":"123456"}"#, Some("123456")),
+        ("}", None),
+        (r#","verifierAppId":"654321"}"#, Some("654321")),
+    ] {
+        let config = parse(&format!("{base}{extra}")).unwrap();
+        assert_eq!(config.verifier_app_id.as_deref(), verifier);
+        assert_eq!(config.delivery_app_id.as_deref(), Some("123456"));
+    }
 }
 
 #[test]

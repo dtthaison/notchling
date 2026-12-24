@@ -64,7 +64,6 @@ fn each_tier_says_which_evidence_it_has_and_lacks() {
         "mergeQueue",
         "autoRevert",
         "verifiedIssue",
-        "betaFirst",
         "caps",
     ];
     for tier in tiers {

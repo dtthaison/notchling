@@ -7,7 +7,7 @@ mod refs;
 mod revert;
 mod runs;
 
-pub use gate::{gate_app, verifier_app};
+pub use gate::gate_app;
 
 #[cfg(test)]
 mod fake;
@@ -281,10 +281,6 @@ impl Host for GithubHost {
 
     fn pull_end(&self, repo: &Repo, number: u64) -> Result<End, HostError> {
         pulls::end(&self.api(repo)?, number)
-    }
-
-    fn check_by_app(&self, repo: &Repo, sha: &str, name: &str, app: u64) -> Option<bool> {
-        runs::succeeded_by(&self.api(repo).ok()?, sha, name, app).ok()
     }
 
     fn approved_by_person(&self, repo: &Repo, config: &Config, member: &Member) -> Option<bool> {

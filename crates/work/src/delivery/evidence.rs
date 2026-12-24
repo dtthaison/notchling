@@ -13,12 +13,11 @@ pub enum Item {
     MergeQueue,
     AutoRevert,
     VerifiedIssue,
-    BetaFirst,
     Caps,
 }
 
 impl Item {
-    pub const ALL: [Item; 9] = [
+    pub const ALL: [Item; 8] = [
         Item::CiGreenOnMain,
         Item::OtherReviewer,
         Item::VerifierRepro,
@@ -26,7 +25,6 @@ impl Item {
         Item::MergeQueue,
         Item::AutoRevert,
         Item::VerifiedIssue,
-        Item::BetaFirst,
         Item::Caps,
     ];
 
@@ -39,7 +37,6 @@ impl Item {
             Item::MergeQueue => "mergeQueue",
             Item::AutoRevert => "autoRevert",
             Item::VerifiedIssue => "verifiedIssue",
-            Item::BetaFirst => "betaFirst",
             Item::Caps => "caps",
         }
     }
@@ -54,7 +51,6 @@ impl Item {
             Item::MergeQueue => words::evidence_merge_queue(),
             Item::AutoRevert => words::evidence_auto_revert(),
             Item::VerifiedIssue => words::evidence_verified_issue(),
-            Item::BetaFirst => words::evidence_beta_first(),
             Item::Caps => words::evidence_caps(),
         }
     }
@@ -70,13 +66,13 @@ pub struct Facts {
     pub reviewer_model: Option<String>,
     pub reviewer_approved: bool,
     pub repro_checked: bool,
+    pub fixes_a_bug: bool,
     pub app_change: bool,
     pub smoke_on_m1: bool,
     pub queued: bool,
     pub auto_revert: bool,
     pub verified_issue: bool,
     pub trusted_author: bool,
-    pub beta_first: bool,
     pub caps_ok: bool,
     pub budget_held: bool,
 }
@@ -106,7 +102,6 @@ fn has(facts: &Facts, item: Item) -> bool {
         Item::MergeQueue => facts.queued,
         Item::AutoRevert => facts.auto_revert,
         Item::VerifiedIssue => facts.verified_issue,
-        Item::BetaFirst => facts.beta_first,
         Item::Caps => facts.caps_ok,
     }
 }

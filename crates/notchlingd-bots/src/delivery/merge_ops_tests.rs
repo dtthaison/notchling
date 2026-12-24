@@ -49,7 +49,6 @@ fn the_status_is_off_and_names_what_is_missing() {
             "testChangesT2",
             "verifiedIssue",
             "shadowCompared",
-            "betaFirst",
             "caps"
         ]
     );

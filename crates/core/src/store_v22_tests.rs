@@ -73,3 +73,5 @@ fn a_database_at_21_imports_the_skill_rows_kept_in_files() {
 mod store_v23_tests;
 #[path = "store_v24_tests.rs"]
 mod store_v24_tests;
+#[path = "store_v25_tests.rs"]
+mod store_v25_tests;

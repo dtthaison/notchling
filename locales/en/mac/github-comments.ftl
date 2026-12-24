@@ -62,5 +62,7 @@ github-comments-repro-none = No linked issue
 github-comments-repro-no-bug = No linked bug issue
 # Title of the check when the pull request closes more bug issues than the Verifier checks at once.
 github-comments-repro-too-many = Too many linked issues to check
+# Title of the check when the pull request fixes a bug but changes or adds no test file.
+github-comments-repro-no-test = The bug fix has no test in it
 # Last line of the check summary. $run is the Notchling run id that checked it.
 github-comments-repro-run = Checked by the Verifier in run { $run }.

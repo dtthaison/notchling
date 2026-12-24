@@ -668,6 +668,7 @@ impl Poster {
             }
         };
         after.base = row.posting.base.clone();
+        after.allowed = send;
         let changed = self.store.change_post(&row, &after).ok()?;
         self.digest(&row.project, &row.repo);
         changed.then_some(after)

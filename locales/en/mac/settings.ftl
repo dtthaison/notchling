@@ -93,9 +93,6 @@ settings-evidence-auto-revert = Auto-revert of a merge that turns main red
 # Evidence pack item: the pull request links an issue the Verifier marked verified, or the issue came from the maintainer or the user's own bots.
 settings-evidence-verified-issue = A verified issue stands behind the change
 
-# Evidence pack item: the latest Beta release is newer than Stable, so a change lands there before it is promoted.
-settings-evidence-beta-first = Beta is ahead of Stable
-
 # Evidence pack item: the project's merge caps for the day are not reached.
 settings-evidence-caps = Today's merge caps are not reached
 
@@ -117,11 +114,11 @@ settings-autonomy-need-floor-t2 = Floor paths are not T2 at Full yet.
 # A condition before merge is switched on, missing so far: changes to tests are not T2.
 settings-autonomy-need-tests-t2 = Test changes are not T2 yet.
 
-# A condition before merge is switched on, missing so far: no verified issue stands behind the change.
-settings-autonomy-need-verified-issue = No verified issue stands behind the change yet.
+# A condition before merge is switched on, missing so far: the Verifier, the bot that checks issues and pull requests, is not set up for this project.
+settings-autonomy-need-verified-issue = The Verifier is not set up for this project yet.
 
-# A condition before merge is switched on, missing so far: the change has not shipped to Beta first.
-settings-autonomy-need-beta-first = Beta does not get the change first yet.
+# A condition before merge is switched on, missing so far: the project has no release feed, so releases cannot go to Beta and pass a smoke run before Stable.
+settings-autonomy-need-beta-first = The project has no release feed yet.
 
 # A condition before merge is switched on, missing so far: the caps on merges per day and per week are not set.
 settings-autonomy-need-caps = The merge caps are not set yet.

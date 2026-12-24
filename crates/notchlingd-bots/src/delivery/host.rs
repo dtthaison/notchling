@@ -1,4 +1,4 @@
-use crate::delivery_facts::{gate_facts, repro_of, Runs, Stores};
+use crate::delivery_facts::{gate_facts, Runs, Stores};
 use crate::vault_ops::{reason_of, was_denied, ReleaseFor, VaultOps, WOULD_ASK};
 use notchling_local_api::ApiError;
 use notchling_work::delivery::config::{self, State};
@@ -244,10 +244,6 @@ impl Host for ConfiguredHost {
         self.pick(repo)?.pull_end(repo, number)
     }
 
-    fn check_by_app(&self, repo: &Repo, sha: &str, name: &str, app: u64) -> Option<bool> {
-        Host::check_by_app(self.pick(repo).ok()?.as_ref(), repo, sha, name, app)
-    }
-
     fn approved_by_person(
         &self,
         repo: &Repo,
@@ -392,9 +388,6 @@ impl Gates for ConfiguredHost {
             .ok()
             .and_then(|host| host.checks(repo, &pull.head).ok())
             .unwrap_or_default();
-        let repro = host
-            .as_ref()
-            .is_ok_and(|host| repro_of(host.as_ref(), repo, &config, &pull.head));
         gate_facts(
             stores.as_ref(),
             &config,
@@ -404,7 +397,6 @@ impl Gates for ConfiguredHost {
             changes,
             &Runs {
                 checks: &runs,
-                repro,
                 reserved,
             },
         )
