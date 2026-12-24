@@ -48,7 +48,7 @@ impl Look {
         found
     }
 
-    fn from_before(&self, name: &str, since: u64) -> bool {
+    fn posted_before(&self, name: &str, since: u64) -> bool {
         !self.again.contains(name) && self.posted.get(name).is_some_and(|at| *at < since)
     }
 
@@ -56,7 +56,7 @@ impl Look {
         let found = self.of(names);
         let quiet = now.saturating_sub(since.max(self.last_done)) >= QUIET;
         let missing =
-            !found.absent.is_empty() || names.iter().any(|name| self.from_before(name, since));
+            !found.absent.is_empty() || names.iter().any(|name| self.posted_before(name, since));
         let more_may_come = missing && (self.busy || !quiet);
         (found.moving.is_empty() && !more_may_come).then_some(found)
     }

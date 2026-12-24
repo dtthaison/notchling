@@ -1,7 +1,7 @@
 use super::revert_runner::listed;
 use super::{short, Report, Train};
 use notchling_work::delivery::config::Config;
-use notchling_work::delivery::revert::{Revert, Seen};
+use notchling_work::delivery::revert::{self, Revert, Seen};
 use notchling_work::delivery::train::host::Reran;
 use notchling_work::delivery::train::landed::{Look, Outcome};
 use notchling_work::delivery::train::machine::State as TrainState;
@@ -10,12 +10,14 @@ use notchling_work::github::Repo;
 const NO_RERUN: &str = "the check can't be run again";
 const NO_RESULT: &str = "the check was run again and gave no result";
 const UNSURE: &str = "it isn't known whether the check failed before the landing";
+const BEFORE: &str = "the check failed before the landing too";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MainNow {
     Passes,
     Moving,
     Fails { busy: bool },
+    Silent { busy: bool },
     Gone,
 }
 
@@ -158,8 +160,10 @@ impl Train {
             match self.main_now(repo, config, state, record, wanted)? {
                 MainNow::Gone => return self.let_go(repo, record, Seen::Left),
                 MainNow::Passes => return self.main_passes(repo, record, wanted, report),
-                MainNow::Moving | MainNow::Fails { busy: true } => return Ok(true),
-                MainNow::Fails { busy: false } => {}
+                MainNow::Moving
+                | MainNow::Fails { busy: true }
+                | MainNow::Silent { busy: true } => return Ok(true),
+                MainNow::Fails { busy: false } | MainNow::Silent { busy: false } => {}
             }
             let reran = self
                 .host
@@ -192,7 +196,7 @@ impl Train {
         report: &mut Report,
     ) -> Result<bool, String> {
         let own = without(&failed, &record.ground.failed);
-        if own.is_empty() {
+        if own.is_empty() && self.base_is_watched(repo, record)? {
             report.notes.push(short(&format!(
                 "revert: {} was failing before {} landed, so it is not reverted",
                 failed.join(", "),
@@ -201,7 +205,9 @@ impl Train {
             return self.let_go(repo, record, Seen::Left);
         }
         let sure = without(&own, &record.ground.unsure);
-        let (failed, blocked) = if sure.is_empty() {
+        let (failed, blocked) = if own.is_empty() {
+            (failed, Some(BEFORE))
+        } else if sure.is_empty() {
             (own, Some(blocked.unwrap_or(UNSURE)))
         } else {
             (sure, blocked)
@@ -210,9 +216,15 @@ impl Train {
             MainNow::Gone => return self.let_go(repo, record, Seen::Left),
             MainNow::Passes => return self.main_passes(repo, record, &failed, report),
             MainNow::Moving if !record.overdue(self.now(), timeout_of(config)) => return Ok(true),
-            MainNow::Moving | MainNow::Fails { .. } => {}
+            MainNow::Moving | MainNow::Fails { .. } | MainNow::Silent { .. } => {}
         }
         self.broken(repo, record, failed, blocked)
+    }
+
+    fn base_is_watched(&self, repo: &Repo, record: &Revert) -> Result<bool, String> {
+        Ok(revert::ready(self.data_dir(), &repo.full())?
+            .iter()
+            .any(|r| r.sha == record.base && !matches!(r.seen, Seen::Green | Seen::Reverted)))
     }
 
     fn broken(
@@ -227,6 +239,7 @@ impl Train {
             r.seen = Seen::Broken;
             r.failed = failed;
             r.broken_at = now;
+            r.proven = blocked.is_none();
             r.work.blocked = blocked.map(str::to_string);
         })?;
         Ok(true)
@@ -292,10 +305,12 @@ impl Train {
             (state.mark_of(&tip), self.tip_since(repo, record, &tip)?)
         };
         let look = self.look(repo, &tip, mark, names)?;
+        let busy = look.busy;
         Ok(match look.settled(names, since, self.now()) {
             None => MainNow::Moving,
             Some(found) if found.passed.len() == names.len() => MainNow::Passes,
-            Some(_) => MainNow::Fails { busy: look.busy },
+            Some(found) if found.failed.is_empty() => MainNow::Silent { busy },
+            Some(_) => MainNow::Fails { busy },
         })
     }
 }

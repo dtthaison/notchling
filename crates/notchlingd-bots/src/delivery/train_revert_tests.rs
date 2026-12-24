@@ -172,6 +172,10 @@ impl Case {
         self.rig.host.with(|s| s.revert_pulls.len())
     }
 
+    fn mistakes(&self) -> usize {
+        Ledger::new(self.rig.tmp.path()).rows(Some(REPO)).len()
+    }
+
     fn landings(&self) -> usize {
         self.rig.host.with(|s| s.landed.len())
     }
@@ -234,11 +238,7 @@ fn a_landing_that_turns_main_red_twice_is_held_dropped_a_level_and_taken_back() 
         1,
         "the revert is not told as a landing"
     );
-    assert_eq!(
-        Ledger::new(case.rig.tmp.path()).rows(Some(REPO)).len(),
-        1,
-        "one line in the mistake log"
-    );
+    assert_eq!(case.mistakes(), 1, "one line in the mistake log");
 }
 
 #[test]
@@ -333,14 +333,24 @@ fn a_record_of_an_older_version_is_left_alone() {
 }
 
 #[test]
-fn a_check_that_already_failed_before_the_landing_reverts_nothing() {
+fn a_check_that_already_failed_before_the_landing_is_handed_to_a_person_and_costs_no_level() {
     let case = case_of("revert-before", 3, true, Some(Vec::new()));
     case.redden("main0");
     case.first_lands();
     case.redden("cand1");
     case.cycles(5);
-    case.nothing_taken_back();
-    assert_eq!(case.record().seen, Seen::Left);
+    assert_eq!(case.pulls(), 0);
+    assert_eq!(case.record().seen, Seen::Broken);
+    assert!(case.hold().is_some(), "main is broken");
+    assert_eq!(case.drops(), 0, "nobody knows whose fault it is");
+    assert_eq!(case.level(), Level::Tiered);
+    assert_eq!(case.mistakes(), 0);
+    let told = case.told.lines();
+    let before = told
+        .iter()
+        .filter(|l| l.contains("failed before the landing too"));
+    assert_eq!(before.count(), 1, "{told:?}");
+    assert!(!told.iter().any(|l| l.contains("Autonomy")), "{told:?}");
 }
 
 #[test]

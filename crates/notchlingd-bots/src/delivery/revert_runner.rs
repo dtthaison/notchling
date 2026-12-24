@@ -18,6 +18,7 @@ const TRIES: u32 = 3;
 const CONFLICT: &str = "GitHub can't revert it: it conflicts with what landed since";
 const PASSES_AGAIN: &str = "main passes these checks again";
 const NOT_ON_MAIN: &str = "the landed commit is no longer on main";
+const NO_ANSWER: &str = "main's newest commit has no result for these checks";
 
 fn hashed(sha: &str) -> String {
     sha.chars().take(12).collect()
@@ -146,13 +147,13 @@ impl Train {
         if found.recent(now) {
             self.hold_broken(repo, state, found)?;
         }
-        if !found.work.dropped {
+        if found.proven && !found.work.dropped {
             let level = autonomy::from_phase(config.phase);
             autonomy::drop_once(self.data_dir(), &project, level, &dropper(found), now)
                 .map_err(|e| format!("Autonomy was not lowered: {e:?}"))?;
             self.note_revert(repo, sha, |r| r.work.dropped = true)?;
         }
-        if !found.work.logged {
+        if found.proven && !found.work.logged {
             self.note_revert(repo, sha, |r| r.work.logged = true)?;
             let line = format!("main failed {} after it landed", found.failed.join(", "));
             if let Some(pr) = found.prs.first() {
@@ -377,12 +378,40 @@ impl Train {
         let why = match self.main_now(repo, config, state, record, &record.failed)? {
             MainNow::Fails { .. } => return Ok(true),
             MainNow::Moving => return Ok(false),
+            MainNow::Silent { .. } => {
+                self.tell_person(repo, record, NO_ANSWER)?;
+                return Ok(false);
+            }
             MainNow::Passes => PASSES_AGAIN,
             MainNow::Gone => NOT_ON_MAIN,
         };
-        self.block(repo, &record.sha, why)?;
-        self.tell_person(repo, record, why)?;
+        let why = match record.work.number {
+            Some(number) => format!("{why}; close the revert #{number} if you don't need it"),
+            None => why.to_string(),
+        };
+        self.block(repo, &record.sha, &why)?;
+        self.tell_person(repo, record, &why)?;
         Ok(false)
+    }
+
+    pub(super) fn needs_a_person(
+        &self,
+        repo: &Repo,
+        config: &Config,
+        members: &[Member],
+        pass: Option<&Pass>,
+    ) -> Result<Vec<u64>, String> {
+        let records = match revert::ready(self.data_dir(), &repo.full()) {
+            Err(error) if revert::runs(config) => return Err(error),
+            found => found.unwrap_or_default(),
+        };
+        let made = |number: u64| records.iter().any(|r| r.work.number == Some(number));
+        Ok(members
+            .iter()
+            .filter(|m| made(m.number) && !pass.is_some_and(|p| p.is(m.number, &m.head)))
+            .filter(|m| self.host.approved_by_person(repo, config, m) != Some(true))
+            .map(|m| m.number)
+            .collect())
     }
 
     fn pass_for(

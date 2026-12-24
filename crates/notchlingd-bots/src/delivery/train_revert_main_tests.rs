@@ -5,6 +5,7 @@ use crate::delivery_train::rig_tests::{allow_landing, pull};
 use crate::delivery_train::WAITS_FOR_MAIN;
 use notchling_work::delivery::revert::{self, Revert, Seen};
 use notchling_work::delivery::shadow::End;
+use notchling_work::delivery::train::machine::Phase;
 use notchling_work::delivery::train::store;
 use serde_json::{json, Value};
 
@@ -350,6 +351,7 @@ fn a_second_run_that_never_ends_is_handed_to_a_person_once() {
         let told = case.told.lines();
         assert_eq!(case.said("held main failed rust-test"), 1, "{told:?}");
         assert_eq!(case.told_of("gave no result"), 1, "{told:?}");
+        assert_eq!(case.drops(), 0, "{tag}: it failed only once");
     }
 }
 
@@ -381,10 +383,149 @@ fn a_check_that_cannot_run_again_is_handed_to_a_person() {
     case.redden("cand1");
     case.cycles(6);
     assert_eq!(case.pulls(), 0);
-    assert_eq!(case.drops(), 1);
+    assert_eq!(case.drops(), 0, "it failed only once");
+    assert_eq!(case.mistakes(), 0);
     assert!(case.hold().is_some());
     assert_eq!(case.said("held main failed rust-test"), 1);
     assert_eq!(case.told_of("can't be run again"), 1);
+}
+
+#[test]
+fn a_landing_on_one_a_person_was_told_about_does_not_tell_them_again() {
+    let case = case_of("revert-chain", 3, true, Some(Vec::new()));
+    case.redden("main0");
+    case.first_lands();
+    case.redden("cand1");
+    case.cycles(5);
+    assert_eq!(case.said("held"), 1, "{:?}", case.told.lines());
+    case.a_person_resumes();
+    for (number, sha) in [(2, "cand2"), (3, "cand3")] {
+        assert_eq!(case.lands_next(number), sha);
+        assert_eq!(case.record_of(sha).ground.failed, ["rust-test"]);
+        case.redden(sha);
+        case.cycles(5);
+        assert_eq!(case.record_of(sha).seen, Seen::Left, "{sha}");
+        assert_eq!(case.hold(), None, "{sha}");
+    }
+    assert_eq!(case.said("held"), 1, "{:?}", case.told.lines());
+}
+
+#[test]
+fn a_commit_without_a_result_on_top_stops_the_revert_until_main_fails_again() {
+    for skipped in [true, false] {
+        let case = landed(&format!("revert-silent-tip-{skipped}"));
+        case.redden("cand1");
+        case.hang("cand2");
+        case.cycles(4);
+        assert_eq!(case.pulls(), 1);
+        case.settle("cand2");
+        if skipped {
+            case.rig.host.with(|s| {
+                s.silent.insert("by-hand".into());
+            });
+        } else {
+            case.cancel("by-hand");
+        }
+        case.main_moves_to("by-hand");
+        for _ in 0..4 {
+            case.wait(10 * 60);
+            case.cycles(1);
+        }
+        let told = case.told.lines();
+        assert_eq!(case.rig.main(), "by-hand", "{told:?}");
+        assert!(case.record().work.blocked.is_none(), "{told:?}");
+        assert_eq!(case.told_of("has no result for these checks"), 1);
+
+        case.settle("by-hand");
+        case.rig.host.with(|s| s.silent.clear());
+        case.redden("by-hand");
+        case.cycles(10);
+        assert_eq!(
+            case.record().seen,
+            Seen::Reverted,
+            "{:?}",
+            case.told.lines()
+        );
+        assert_eq!(case.hold(), None);
+    }
+}
+
+#[test]
+fn a_revert_that_is_not_needed_any_more_lands_only_when_a_person_approves_it() {
+    let case = landed("revert-leftover");
+    case.redden("cand1");
+    case.hang("cand2");
+    case.cycles(4);
+    assert_eq!(case.pulls(), 1);
+    case.main_moves_to("repaired");
+    case.settle("cand2");
+    case.cycles(3);
+    assert_eq!(case.told_of("close the revert #900"), 1);
+
+    case.a_person_resumes();
+    case.rig.host.with(|s| {
+        for pull in &mut s.ready {
+            pull.approved_at_head = true;
+            pull.gate_ok = true;
+        }
+    });
+    case.cycles(8);
+    assert_eq!(case.rig.main(), "repaired", "{:?}", case.told.lines());
+
+    case.rig
+        .host
+        .with(|s| s.persons = Some([900].into_iter().collect()));
+    case.cycles(4);
+    assert_ne!(case.rig.main(), "repaired", "a person wants it");
+}
+
+#[test]
+fn a_revert_that_may_not_land_yet_lets_the_train_go_on_after_one_timeout() {
+    let case = landed("revert-last-step");
+    case.redden("cand1");
+    case.hang("cand2");
+    case.cycles(4);
+    assert_eq!(case.pulls(), 1);
+    case.a_person_resumes();
+    case.hang("cand1");
+    case.settle("cand2");
+    case.cycles(3);
+    let landing = |case: &Case| matches!(case.phase(), Some(Phase::Landing(_)));
+    assert!(landing(&case), "{:?}", case.phase());
+    assert_eq!(case.rig.main(), "cand1");
+    case.wait(TIMEOUT);
+    case.cycles(1);
+    assert!(!landing(&case), "{:?}", case.phase());
+    assert_eq!(case.rig.main(), "cand1");
+}
+
+#[test]
+fn a_base_whose_checks_have_not_started_is_waited_for() {
+    let case = case_of("revert-base-new", 3, true, Some(Vec::new()));
+    case.rig.host.with(|s| {
+        s.silent.insert("main0".into());
+    });
+    case.cycles(4);
+    assert_eq!(case.rig.main(), "main0");
+    case.rig.host.with(|s| s.silent.clear());
+    case.redden("main0");
+    case.cycles(1);
+    assert_eq!(case.rig.main(), "cand1");
+    assert_eq!(case.record().ground.failed, ["rust-test"]);
+}
+
+#[test]
+fn a_base_without_checks_holds_the_landing_up_for_ten_minutes() {
+    let case = case_of("revert-base-none", 3, true, Some(Vec::new()));
+    case.rig.host.with(|s| {
+        s.silent.insert("main0".into());
+    });
+    case.cycles(3);
+    assert_eq!(case.rig.main(), "main0");
+    case.wait(10 * 60);
+    case.cycles(1);
+    assert_eq!(case.rig.main(), "cand1");
+    assert_eq!(case.record().ground.unsure, ["guard", "rust-test"]);
 }
 
 #[test]

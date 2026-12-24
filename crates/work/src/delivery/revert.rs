@@ -82,6 +82,8 @@ pub struct Revert {
     #[serde(default)]
     pub broken_at: u64,
     #[serde(default)]
+    pub proven: bool,
+    #[serde(default)]
     pub work: Work,
 }
 
@@ -99,6 +101,7 @@ impl Revert {
             watch: Watch::default(),
             failed: Vec::new(),
             broken_at: 0,
+            proven: false,
             work: Work::default(),
         }
     }

@@ -1,4 +1,4 @@
-use super::{case_of, landed, REPO};
+use super::{case_of, landed, Case, REPO};
 use crate::delivery_train::rig_tests::pull;
 use notchling_work::delivery::autonomy::{self, Level};
 use notchling_work::delivery::revert::{self, Seen};
@@ -129,7 +129,38 @@ fn a_restart_after_main_moved_to_the_revert_still_ends_the_hold() {
 
 #[test]
 fn a_landing_saved_just_before_main_moved_is_watched_after_a_restart() {
-    let mut case = case_of("revert-crash-landing", 3, true, Some(Vec::new()));
+    let case = stopped_while_landing("revert-crash-landing", false);
+    case.cycles(1);
+    assert_eq!(case.record().ground.mark, 2);
+    case.redden("cand1");
+    case.cycles(8);
+    assert_eq!(
+        case.record().seen,
+        Seen::Reverted,
+        "{:?}",
+        case.told.lines()
+    );
+}
+
+#[test]
+fn a_landing_somebody_built_on_before_the_restart_is_not_forgotten() {
+    let case = stopped_while_landing("revert-crash-moved", true);
+    case.cycles(1);
+    assert_eq!(case.record().sha, "cand1");
+    assert_eq!(case.said("landed [1]"), 1);
+    case.redden("cand1");
+    case.redden("on-top");
+    case.cycles(9);
+    assert_eq!(
+        case.record().seen,
+        Seen::Reverted,
+        "{:?}",
+        case.told.lines()
+    );
+}
+
+fn stopped_while_landing(tag: &str, moved: bool) -> Case {
+    let mut case = case_of(tag, 3, true, Some(Vec::new()));
     case.hang("cand1");
     case.cycles(1);
     let Some(Phase::Testing(run)) = case.phase() else {
@@ -137,7 +168,10 @@ fn a_landing_saved_just_before_main_moved_is_watched_after_a_restart() {
     };
     case.settle("cand1");
     case.rig.host.with(|s| {
-        s.main = run.candidate.clone();
+        s.main = match moved {
+            true => "on-top".to_string(),
+            false => run.candidate.clone(),
+        };
         s.landed.push((run.base.clone(), run.candidate.clone()));
         s.ready.clear();
     });
@@ -159,16 +193,7 @@ fn a_landing_saved_just_before_main_moved_is_watched_after_a_restart() {
     })
     .expect("modify");
     case.restart();
-    case.cycles(1);
-    assert_eq!(case.record().ground.mark, 2);
-    case.redden("cand1");
-    case.cycles(8);
-    assert_eq!(
-        case.record().seen,
-        Seen::Reverted,
-        "{:?}",
-        case.told.lines()
-    );
+    case
 }
 
 #[test]

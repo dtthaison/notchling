@@ -671,6 +671,17 @@ impl Train {
                     }
                     pass.mark_ready(&mut pulls);
                 }
+                let members: Vec<Member> = pulls
+                    .iter()
+                    .map(|p| Member {
+                        number: p.number,
+                        head: p.head.clone(),
+                    })
+                    .collect();
+                let unasked = self.needs_a_person(repo, config, &members, pass)?;
+                for pull in pulls.iter_mut().filter(|p| unasked.contains(&p.number)) {
+                    pull.approved_at_head = false;
+                }
                 Ok(Observation::Ready { main, pulls, now })
             }
             Phase::Building { n, base, members } => {

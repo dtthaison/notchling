@@ -4,7 +4,7 @@ use super::Train;
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::revert;
 use notchling_work::delivery::train::host::{HostError, Moved};
-use notchling_work::delivery::train::landed::Ground;
+use notchling_work::delivery::train::landed::{Ground, QUIET};
 use notchling_work::delivery::train::machine::{Landing, Observation, State as TrainState};
 use notchling_work::delivery::train::{recheck, store};
 use notchling_work::github::Repo;
@@ -27,10 +27,20 @@ impl Train {
             return Ok(Observation::Landed);
         }
         if tip != landing.base {
-            return Ok(Observation::MainMoved);
+            let landed = self.host.on_main(repo, &config.branch, &landing.sha);
+            return Ok(match landed {
+                Ok(true) => Observation::Landed,
+                _ => Observation::MainMoved,
+            });
         }
-        if pass.is_none() && self.revert_is_open(repo, &landing.members) {
-            return Ok(Observation::Waits { now: self.now() });
+        let now = self.now();
+        let over = landing.waited != 0 && now.saturating_sub(landing.waited) >= timeout_of(config);
+        if pass.is_none() && self.revert_is_open(repo, &landing.members) && !over {
+            return Ok(Observation::Waits { now });
+        }
+        let unasked = self.needs_a_person(repo, config, &landing.members, pass)?;
+        if !unasked.is_empty() {
+            return Ok(Observation::MainMoved);
         }
         let mut held = state.clone();
         if let Some(kept) = store::load(self.data_dir(), &repo.full())? {
@@ -45,7 +55,7 @@ impl Train {
             }
         }
         if revert::runs(config) && landing.ground.is_none() {
-            return self.clear(repo, config, state, landing);
+            return self.clear(repo, config, state, landing, over);
         }
         let mut seen = self
             .host
@@ -74,6 +84,7 @@ impl Train {
         config: &Config,
         state: &TrainState,
         landing: &Landing,
+        over: bool,
     ) -> Result<Observation, String> {
         let mark =
             |train: &Train| Ok::<u64, String>(train.look(repo, &landing.sha, 0, &[])?.last_id);
@@ -85,19 +96,19 @@ impl Train {
         }
         let now = self.now();
         let timeout = timeout_of(config);
-        let unsettled = revert::ready(self.data_dir(), &repo.full())?
-            .iter()
-            .any(|record| record.holds_up(now, timeout));
-        if unsettled {
+        let records = revert::ready(self.data_dir(), &repo.full())?;
+        if records.iter().any(|record| record.holds_up(now, timeout)) {
             return Ok(Observation::Waits { now });
         }
         let names = &config.checks.train;
         let base = self.look(repo, &landing.base, state.mark_of(&landing.base), names)?;
-        let over = landing.waited != 0 && now.saturating_sub(landing.waited) >= timeout;
-        let found = match base.settled(names, 0, now) {
-            Some(found) => found,
-            None if over => base.of(names),
-            None => return Ok(Observation::Waits { now }),
+        let came = records.iter().find(|r| r.sha == landing.base).map(|r| r.at);
+        let quiet =
+            came.is_some() || (landing.waited != 0 && now.saturating_sub(landing.waited) >= QUIET);
+        let found = match base.settled(names, came.unwrap_or(0), now) {
+            Some(found) if quiet || found.absent.is_empty() => found,
+            _ if over => base.of(names),
+            _ => return Ok(Observation::Waits { now }),
         };
         Ok(Observation::Cleared(Ground::new(mark(self)?, found)))
     }

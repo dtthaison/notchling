@@ -9,7 +9,7 @@ pub(super) struct Pass {
 }
 
 impl Pass {
-    fn is(&self, number: u64, head: &str) -> bool {
+    pub(super) fn is(&self, number: u64, head: &str) -> bool {
         self.number == number && self.head == head
     }
 
