@@ -320,7 +320,7 @@ fn hidden_env(step: &Step) -> bool {
     })
 }
 
-fn notchling_reads(args: &[String]) -> bool {
+pub(crate) fn notchling_reads(args: &[String]) -> bool {
     let own = args.iter().take_while(|arg| *arg != "--");
     if own.clone().any(|arg| arg == "--help" || arg == "-h") {
         return true;

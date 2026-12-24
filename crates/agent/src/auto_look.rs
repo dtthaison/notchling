@@ -58,6 +58,7 @@ pub(crate) struct Look {
     pub unread: bool,
     pub secret: Option<String>,
     pub files: Vec<RunFile>,
+    pub deny_rules: Vec<String>,
 }
 
 impl Look {

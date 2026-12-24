@@ -3,7 +3,7 @@ use crate::auto_shell::{name_of, SHELLS};
 use crate::shell_dirs::{Dirs, Folders};
 use crate::shell_programs::PRELOAD_VARS;
 use crate::shell_reader::{flatten, Flat, Input, INPUT, MAX_DEPTH, MAX_STEPS, OWN};
-use crate::shell_split::{split, Command};
+use crate::shell_split::{split, Command, Join};
 use crate::shell_values::{Values, BYTES_MADE_MOST, WORDS_MADE_MOST};
 use crate::shell_wraps::{strip, without, KEYWORDS};
 use std::path::{Path, PathBuf};
@@ -20,6 +20,7 @@ pub(crate) struct Step {
     pub dir: Option<PathBuf>,
     pub input: Option<Input>,
     pub many: bool,
+    pub piped: bool,
     pub nested: bool,
     pub before: Vec<String>,
 }
@@ -140,6 +141,7 @@ struct Look<'a> {
     flat: &'a Flat,
     here: &'a Dirs,
     many: bool,
+    piped: bool,
     depth: usize,
 }
 
@@ -177,6 +179,7 @@ fn preloads(
             dir: dir.clone(),
             input: None,
             many,
+            piped: false,
             nested: true,
             before: before.to_vec(),
         });
@@ -260,6 +263,7 @@ fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
             dir: dir.clone(),
             input: input.clone(),
             many,
+            piped: look.piped,
             nested: look.depth > 0,
             before: bare.before.clone(),
         });
@@ -288,10 +292,13 @@ fn collect(given: Text, from: &Dirs, out: &mut Out) -> Option<()> {
             } else {
                 folders.enter(raw)
             };
+            let mut before = parsed.commands[..at].iter().enumerate().rev();
+            let fed = before.find(|(_, cmd)| !folders.redirect(cmd));
             let look = Look {
                 flat: &flat,
                 here: &here,
                 many: given.many,
+                piped: fed.is_some_and(|(at, _)| parsed.joins[at] == Join::Pipe),
                 depth: given.depth,
             };
             let readings = values.readings(raw, &here);

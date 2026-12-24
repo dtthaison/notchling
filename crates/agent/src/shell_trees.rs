@@ -23,7 +23,7 @@ const NAMES_ONLY: &[&str] = &[
 ];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Reach {
+pub(crate) enum Reach {
     Level,
     Tree,
     Shown,
@@ -136,7 +136,7 @@ fn long(args: &[String], names: &[&str]) -> bool {
         .any(|arg| names.iter().any(|name| arg.starts_with(name)))
 }
 
-fn recursion(name: &str, args: &[String]) -> Option<Reach> {
+pub(crate) fn recursion(name: &str, args: &[String]) -> Option<Reach> {
     let deep = match name {
         "grep" | "egrep" | "fgrep" => {
             short(args, &['r', 'R', 'd']) || long(args, &["--rec", "--deref", "--dir"])
@@ -159,7 +159,7 @@ fn recursion(name: &str, args: &[String]) -> Option<Reach> {
     deep.then_some(Reach::Tree)
 }
 
-fn follows(name: &str, args: &[String]) -> bool {
+pub(crate) fn follows(name: &str, args: &[String]) -> bool {
     match name {
         "rg" => short(args, &['L']) || long(args, &["--fol"]),
         "grep" | "egrep" | "fgrep" => short(args, &['R', 'S', 'O']) || long(args, &["--deref"]),
@@ -167,7 +167,7 @@ fn follows(name: &str, args: &[String]) -> bool {
     }
 }
 
-fn git_prints(args: &[String]) -> bool {
+pub(crate) fn git_prints(args: &[String]) -> bool {
     let sub = args
         .iter()
         .find(|arg| ["diff", "show", "log", "grep", "blame", "stash"].contains(&arg.as_str()));

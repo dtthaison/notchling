@@ -1,5 +1,7 @@
 #[path = "rules_paths.rs"]
 mod rule_paths;
+#[path = "rules_shell.rs"]
+mod shell;
 #[path = "rules_store.rs"]
 mod store;
 
@@ -16,6 +18,7 @@ use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 use store::Settings;
 
+pub(crate) use shell::Doubt;
 pub use store::Lists;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +36,7 @@ enum Pattern {
     Path {
         exact: GlobMatcher,
         guard: Vec<GlobMatcher>,
+        starts: Vec<PathBuf>,
     },
     Domain(String),
 }
@@ -82,6 +86,8 @@ enum Target<'a> {
 pub(crate) struct Check<'a> {
     pub decision: Decision<'a>,
     pub always: Option<String>,
+    pub doubt: Option<Doubt<'a>>,
+    pub path_denies: Vec<String>,
 }
 
 impl Check<'_> {
@@ -262,14 +268,34 @@ impl Rules {
         let target = self.target(tool, input);
         let sandboxed =
             sandboxed && input.get("unsandboxed").and_then(Value::as_bool) != Some(true);
-        let decision = self.evaluate(tool, &target, sandboxed);
+        let mut decision = self.evaluate(tool, &target, sandboxed);
+        let mut doubt = None;
+        let mut path_denies = Vec::new();
+        if let Target::Bash { command, .. } = &target {
+            path_denies = self.path_denies();
+            if !path_denies.is_empty() && !matches!(decision, Decision::Deny(_)) {
+                match self.shell(command) {
+                    Err(rule) => decision = Decision::Deny(rule),
+                    Ok(Some(found)) => {
+                        decision = Decision::Ask;
+                        doubt = Some(found);
+                    }
+                    Ok(None) => {}
+                }
+            }
+        }
         let always = if decision == Decision::Default {
             self.always(tool, &target, masker)
                 .filter(|rule| masker.mask(rule) == *rule)
         } else {
             None
         };
-        Check { decision, always }
+        Check {
+            decision,
+            always,
+            doubt,
+            path_denies,
+        }
     }
 
     fn evaluate(&self, tool: &str, target: &Target, sandboxed: bool) -> Decision<'_> {
@@ -539,7 +565,7 @@ impl Rule {
                     || split.parts.iter().any(|part| self.bash(part))
                     || split.veto.iter().any(|part| self.bash(part))
             }
-            (Pattern::Path { exact, guard }, Target::Path { lexical, resolved }) => {
+            (Pattern::Path { exact, guard, .. }, Target::Path { lexical, resolved }) => {
                 let lexical = comparable(lexical);
                 let resolved = resolved.as_deref().map(comparable);
                 let both = |pattern: &GlobMatcher| {
@@ -605,6 +631,19 @@ fn real_start(base: &Path, tail: &str) -> Option<String> {
     })
 }
 
+fn literal_starts(base: &Path, tail: &str) -> Vec<PathBuf> {
+    let whole = paths::lexical(&base.join(tail));
+    let start: PathBuf = whole
+        .components()
+        .take_while(|part| {
+            let name = part.as_os_str().to_string_lossy();
+            !name.contains(['*', '?', '[', ']', '{', '}'])
+        })
+        .collect();
+    let real = start.canonicalize().ok().filter(|real| *real != start);
+    std::iter::once(start).chain(real).collect()
+}
+
 fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Pattern> {
     let own = cfg!(windows).then(|| windows_spec(spec));
     let spec = own.as_deref().unwrap_or(spec);
@@ -633,7 +672,12 @@ fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Patter
             }
         }
     }
-    Some(Pattern::Path { exact, guard })
+    let starts = literal_starts(base, tail);
+    Some(Pattern::Path {
+        exact,
+        guard,
+        starts,
+    })
 }
 
 fn bash_pattern(spec: &str) -> Option<Pattern> {

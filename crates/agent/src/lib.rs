@@ -39,6 +39,9 @@ pub mod run;
 pub mod secrets;
 mod shell_braces;
 mod shell_confined;
+mod shell_denied;
+#[cfg(all(test, unix))]
+mod shell_denied_tests;
 mod shell_dirs;
 mod shell_git;
 mod shell_hard;

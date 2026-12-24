@@ -65,6 +65,7 @@ fn review_of(input: &str) -> Review<'_> {
         unread: false,
         secret: None,
         files: &[],
+        deny_rules: &[],
     }
 }
 
