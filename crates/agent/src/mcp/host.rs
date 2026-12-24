@@ -9,7 +9,6 @@ use super::stdio::{Notes, StdioWire};
 use super::tool::McpTool;
 use super::vault::Vault;
 use crate::provider::ToolSpec;
-use crate::secrets::Masker;
 use crate::tools::{Tool, ToolContext, ToolOutput, ToolSource};
 use notchling_engine::providers::http_stream::HttpStream;
 use serde_json::Value;
@@ -44,7 +43,6 @@ pub struct Slot {
     pub hash: String,
     opts: Arc<Options>,
     notes: Notes,
-    hidden: Mutex<Vec<String>>,
     headers: Mutex<Option<Result<launch::Headers, String>>>,
     state: Mutex<State>,
 }
@@ -67,19 +65,9 @@ impl Slot {
             hash,
             opts,
             notes,
-            hidden: Mutex::new(Vec::new()),
             headers: Mutex::new(None),
             state: Mutex::new(state),
         })
-    }
-
-    fn hide(&self, text: String) -> String {
-        let hidden = lock(&self.hidden).clone();
-        if hidden.is_empty() {
-            return text;
-        }
-        let refs: Vec<&str> = hidden.iter().map(String::as_str).collect();
-        Masker::of(&refs).mask(&text)
     }
 
     fn resolve_headers(&self) -> Result<launch::Headers, String> {
@@ -124,15 +112,11 @@ impl Slot {
                     ));
                 }
                 let resolved = self.resolve_headers()?;
-                let mut hidden = lock(&self.hidden);
-                for secret in resolved.secrets {
-                    if !hidden.contains(&secret) {
-                        hidden.push(secret);
-                    }
+                if resolved.via.is_some() {
+                    limit += notchling_engine::vault::USE_TIMEOUT;
                 }
-                drop(hidden);
                 Box::new(HttpWire::new(
-                    Arc::clone(&self.opts.http),
+                    resolved.via.unwrap_or_else(|| Arc::clone(&self.opts.http)),
                     url,
                     resolved.list,
                     launch::plain_url(url),
@@ -140,7 +124,7 @@ impl Slot {
             }
         };
         Client::connect(wire, self.opts.roots.clone(), limit, &self.opts.cancel)
-            .map_err(|e| self.hide(format!("MCP server {} didn't start: {e}", self.server.name)))
+            .map_err(|e| format!("MCP server {} didn't start: {e}", self.server.name))
     }
 
     fn ensure(&self, state: &mut State) -> Result<(), String> {
@@ -175,10 +159,10 @@ impl Slot {
             }
             Err(e) => {
                 state.client = None;
-                Err(self.hide(format!(
+                Err(format!(
                     "MCP server {} couldn't list its tools: {e}",
                     self.server.name
-                )))
+                ))
             }
         }
     }
@@ -248,9 +232,10 @@ impl Slot {
             state.client = None;
         }
         let fail = |message: String| {
-            ToolOutput::error(
-                &self.hide(format!("[from MCP server {}]\n{message}", self.server.name)),
-            )
+            ToolOutput::error(&format!(
+                "[from MCP server {}]\n{message}",
+                self.server.name
+            ))
         };
         if let Err(message) = self.ensure(&mut state) {
             return fail(message);
@@ -263,11 +248,7 @@ impl Slot {
             }
         }
         match result {
-            Ok(done) => {
-                let mut out = convert::render(&self.server.name, &done, ctx.images);
-                out.content = self.hide(std::mem::take(&mut out.content));
-                out
-            }
+            Ok(done) => convert::render(&self.server.name, &done, ctx.images),
             Err(error @ (McpError::Timeout | McpError::Closed(_) | McpError::Expired)) => {
                 state.client = None;
                 fail(format!("The call to {name} failed: {error}."))

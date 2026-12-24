@@ -26,3 +26,4 @@ mod render_search;
 mod render_sheets;
 mod render_terminal;
 mod subagent_resumed;
+mod svg_helper;

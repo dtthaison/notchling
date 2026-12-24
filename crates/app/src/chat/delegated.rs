@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use notchling_engine::contract::flows::delegate_jobs;
+use notchling_engine::contract::flows::delegate_jobs::{self, Jobs};
 use notchling_engine::contract::subagents::{ClaudeProjects, Roots, SessionRef};
 use notchling_engine::contract::Tool;
 use notchling_engine::delegate::record::Delegation;
@@ -94,7 +94,8 @@ pub fn subagents(
     alive: &dyn Fn(u32) -> bool,
 ) -> Vec<Subagent> {
     let parent = parent_of(parents.first().map_or("", String::as_str));
-    delegate_jobs::select(records, parents, &parent, &roots(places), now, alive)
+    let jobs = Jobs::of(records);
+    delegate_jobs::select(&jobs, parents, &parent, &roots(places), now, alive)
         .into_iter()
         .map(retitled)
         .collect()

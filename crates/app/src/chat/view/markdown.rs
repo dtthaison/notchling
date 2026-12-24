@@ -2,9 +2,9 @@ use notchling_locale as t;
 use std::cell::Cell;
 
 use gpui::{
-    div, font, img, prelude::*, px, AnyElement, App, ClipboardItem, Div, FontStyle, FontWeight,
-    InteractiveText, MouseButton, ObjectFit, SharedString, StrikethroughStyle, StyledText,
-    TextLayout, TextRun, UnderlineStyle,
+    div, font, prelude::*, px, AnyElement, App, ClipboardItem, Div, FontStyle, FontWeight,
+    InteractiveText, MouseButton, SharedString, StrikethroughStyle, StyledText, TextLayout,
+    TextRun, UnderlineStyle,
 };
 use notchling_kit::metric::RADIUS_MD;
 use notchling_kit::part::{ButtonKind, PartState};
@@ -176,25 +176,10 @@ fn linked_text(
 }
 
 pub(super) fn image_shape(path: &str) -> Option<(u32, u32)> {
-    if let Some(known) = SHAPES.with(|s| s.borrow().get(path).copied()) {
-        return known;
-    }
-    let shape = (|| {
-        use std::io::Read;
-        let mut head = Vec::with_capacity(64 * 1024);
-        crate::chat::file_panel::open_regular(std::path::Path::new(path))?
-            .take(64 * 1024)
-            .read_to_end(&mut head)
-            .ok()?;
-        crate::chat::image_size::size(&head)
-    })();
-    SHAPES.with(|s| s.borrow_mut().insert(path.to_owned(), shape));
-    shape
+    crate::chat::image_fit::shape_of(std::path::Path::new(path))
 }
 
 thread_local! {
-    static SHAPES: std::cell::RefCell<std::collections::HashMap<String, Option<(u32, u32)>>> =
-        Default::default();
     static PRESS: std::cell::RefCell<LinkPress> = std::cell::RefCell::new(LinkPress::default());
 }
 
@@ -470,10 +455,14 @@ fn image(key: &str, path: &str, a: Appearance) -> impl IntoElement {
             super::page_panel::right_click_path(&copy, event.position, window, cx)
         })
         .child(
-            crate::mac::images::bounded(img(std::path::PathBuf::from(path)))
-                .size_full()
-                .rounded(px(RADIUS_MD))
-                .object_fit(ObjectFit::Contain),
+            crate::mac::images::file(
+                std::path::Path::new(path),
+                IMAGE_WIDTH - 2.0,
+                IMAGE_WIDTH * h as f32 / w as f32 - 2.0,
+                crate::chat::image_fit::Fit::Contain,
+            )
+            .size_full()
+            .rounded(px(RADIUS_MD)),
         )
 }
 

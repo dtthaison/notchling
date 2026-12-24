@@ -335,16 +335,7 @@ pub fn handed_back(path: &str) -> bool {
 }
 
 pub fn active_count(transcript_path: &str, now: Timestamp) -> usize {
-    let dir = folder(transcript_path);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().ends_with(".jsonl"))
-        .filter_map(|e| modified_secs(&e.path().to_string_lossy()))
-        .filter(|modified| now - modified < ACTIVE_WINDOW)
-        .count()
+    super::active::count(folder(transcript_path).into(), now)
 }
 
 fn tag(name: &str, text: &str) -> Option<String> {

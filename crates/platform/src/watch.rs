@@ -28,6 +28,7 @@ pub struct WatchConfig {
     pub debounce: Duration,
     pub max_latency: Duration,
     pub settle: bool,
+    pub shallow: bool,
 }
 
 impl Default for WatchConfig {
@@ -37,16 +38,14 @@ impl Default for WatchConfig {
             debounce: Duration::from_secs(2),
             max_latency: Duration::from_secs(5),
             settle: false,
+            shallow: false,
         }
     }
 }
 
 type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 
-fn scan_into(dir: &Path, depth: usize, out: &mut Snapshot) {
-    if depth > MAX_DEPTH {
-        return;
-    }
+fn scan_into(dir: &Path, deeper: usize, out: &mut Snapshot) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -55,7 +54,9 @@ fn scan_into(dir: &Path, depth: usize, out: &mut Snapshot) {
             continue;
         };
         if meta.is_dir() {
-            scan_into(&entry.path(), depth + 1, out);
+            if let Some(deeper) = deeper.checked_sub(1) {
+                scan_into(&entry.path(), deeper, out);
+            }
         } else if meta.is_file() {
             let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             out.insert(entry.path(), (modified, meta.len()));
@@ -63,12 +64,21 @@ fn scan_into(dir: &Path, depth: usize, out: &mut Snapshot) {
     }
 }
 
-fn scan(folders: &[PathBuf]) -> Snapshot {
+fn scan(folders: &[PathBuf], shallow: bool) -> Snapshot {
+    let deeper = if shallow { 0 } else { MAX_DEPTH };
     let mut out = Snapshot::new();
     for folder in folders {
-        scan_into(folder, 0, &mut out);
+        scan_into(folder, deeper, &mut out);
     }
     out
+}
+
+#[cfg(target_os = "macos")]
+fn watched(path: &Path, folders: &[PathBuf], shallow: bool) -> bool {
+    !shallow
+        || path
+            .parent()
+            .is_some_and(|parent| folders.iter().any(|folder| folder == parent))
 }
 
 fn diff(old: &Snapshot, new: &Snapshot) -> BTreeSet<PathBuf> {
@@ -175,7 +185,7 @@ impl Drop for Watcher {
 }
 
 fn start_polling(folders: Vec<PathBuf>, config: WatchConfig) -> Result<(Watcher, Receiver<Batch>)> {
-    let first = scan(&folders);
+    let first = scan(&folders, config.shallow);
     let (stop_tx, stop_rx) = mpsc::channel();
     let (batch_tx, batch_rx) = mpsc::channel();
     let thread = std::thread::Builder::new()
@@ -209,7 +219,7 @@ fn poll(
         let now_present: Vec<bool> = folders.iter().map(|f| f.is_dir()).collect();
         let roots_changed = now_present != roots_present;
         roots_present = now_present;
-        let next = scan(&folders);
+        let next = scan(&folders, config.shallow);
         let changed = diff(&last, &next);
         last = next;
         let now = Instant::now();
@@ -240,7 +250,7 @@ fn stream_latency(config: &WatchConfig) -> Duration {
 
 #[cfg(target_os = "macos")]
 fn start_native(folders: &[PathBuf], config: WatchConfig) -> Option<(Watcher, Receiver<Batch>)> {
-    let first = config.settle.then(|| scan(folders));
+    let first = config.settle.then(|| scan(folders, config.shallow));
     let (event_tx, event_rx) = mpsc::channel();
     let stream = fsevents::Stream::start(
         fsevents::real_roots(folders),
@@ -322,7 +332,10 @@ fn batch_events(
             changed
         };
         match got {
-            Ok(event) => {
+            Ok(mut event) => {
+                event
+                    .paths
+                    .retain(|path| watched(path, &folders, config.shallow));
                 if !settles.is_empty() {
                     for path in &event.paths {
                         reported.insert(path.clone(), file_stamp(path));
@@ -344,7 +357,7 @@ fn batch_events(
         }
         while settles.front().is_some_and(|at| Instant::now() >= *at) {
             settles.pop_front();
-            let next = scan(&folders);
+            let next = scan(&folders, config.shallow);
             let missed: BTreeSet<PathBuf> = diff(&last, &next)
                 .into_iter()
                 .filter(|path| reported.get(path) != Some(&next.get(path).copied()))
@@ -375,6 +388,11 @@ mod tests {
         debounce: Duration::from_millis(80),
         max_latency: Duration::from_secs(2),
         settle: true,
+        shallow: false,
+    };
+    const SHALLOW: WatchConfig = WatchConfig {
+        shallow: true,
+        ..FAST
     };
     const WAIT: Duration = Duration::from_secs(5);
 
@@ -430,6 +448,46 @@ mod tests {
         let file = dir.path().join("sub/new.txt");
         fs::write(&file, b"hi").unwrap();
         assert!(!until_seen(&rx, &file).rescan);
+    }
+
+    #[test]
+    fn a_shallow_watch_scans_only_the_files_directly_in_the_folder() {
+        let dir = TempDir::new();
+        fs::create_dir_all(dir.path().join("sub/deeper")).unwrap();
+        for file in ["here", "sub/there", "sub/deeper/far"] {
+            fs::write(dir.path().join(file), b"x").unwrap();
+        }
+        let folders = [dir.path().to_path_buf()];
+        let near: Vec<PathBuf> = scan(&folders, true).into_keys().collect();
+        assert_eq!(near, vec![dir.path().join("here")]);
+        assert_eq!(scan(&folders, false).len(), 3);
+    }
+
+    #[test]
+    fn a_shallow_watch_says_nothing_about_a_subfolders_files() {
+        for polled in [false, true] {
+            let dir = TempDir::new();
+            fs::create_dir(dir.path().join("sub")).unwrap();
+            let folders = vec![dir.path().to_path_buf()];
+            let (_watcher, rx) = if polled {
+                start_polling(folders, SHALLOW).unwrap()
+            } else {
+                Watcher::start(folders, SHALLOW).unwrap()
+            };
+            let far = dir.path().join("sub/far.jsonl");
+            fs::write(&far, b"x").unwrap();
+            let near = dir.path().join("near.jsonl");
+            fs::write(&near, b"x").unwrap();
+            let deadline = Instant::now() + WAIT;
+            let mut seen = BTreeSet::new();
+            while !seen.contains(&near) {
+                let left = deadline.saturating_duration_since(Instant::now());
+                seen.extend(rx.recv_timeout(left).expect("the near file").paths);
+            }
+            let extra = rx.recv_timeout(Duration::from_millis(500));
+            seen.extend(extra.map(|batch| batch.paths).unwrap_or_default());
+            assert!(!seen.contains(&far), "{seen:?}");
+        }
     }
 
     #[test]
@@ -526,10 +584,9 @@ mod tests {
         let file = dir.path().join("busy.log");
         fs::write(&file, b"x").unwrap();
         let config = WatchConfig {
-            poll: Duration::from_millis(20),
             debounce: Duration::from_millis(300),
             max_latency: Duration::from_millis(600),
-            settle: true,
+            ..FAST
         };
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], config).unwrap();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -558,10 +615,9 @@ mod tests {
     fn the_max_latency_does_not_cut_a_debounce_short() {
         let dir = TempDir::new();
         let config = WatchConfig {
-            poll: Duration::from_millis(20),
             debounce: Duration::from_millis(300),
             max_latency: Duration::from_secs(5),
-            settle: true,
+            ..FAST
         };
         let (_watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], config).unwrap();
         fs::write(dir.path().join("f"), b"x").unwrap();
@@ -577,7 +633,7 @@ mod tests {
             poll: Duration::from_secs(30),
             debounce: Duration::from_secs(30),
             max_latency: Duration::from_secs(30),
-            settle: true,
+            ..FAST
         };
         let (watcher, rx) = Watcher::start(vec![dir.path().to_path_buf()], slow).unwrap();
         let started = Instant::now();
@@ -664,7 +720,7 @@ mod tests {
             dir.path().join("evented"),
         );
         fs::write(&idle, b"x").unwrap();
-        let first = scan(&[dir.path().to_path_buf()]);
+        let first = scan(&[dir.path().to_path_buf()], false);
         fs::write(&gap, b"x").unwrap();
         fs::write(&evented, b"x").unwrap();
         let (event_tx, event_rx) = mpsc::channel();
@@ -751,6 +807,7 @@ mod tests {
             debounce: Duration::from_millis(100),
             max_latency: Duration::from_secs(1),
             settle: false,
+            shallow: false,
         };
         let t0 = Instant::now();
         let mut c = Collector::new();

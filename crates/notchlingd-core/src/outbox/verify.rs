@@ -26,6 +26,7 @@ const WATCH: WatchConfig = WatchConfig {
     debounce: Duration::from_millis(100),
     max_latency: Duration::from_millis(500),
     settle: true,
+    shallow: true,
 };
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -251,11 +252,12 @@ impl TranscriptVerifier {
             let read = Some((path.clone(), size, folder));
             if watch.read != read {
                 let message = watch.message.get_or_insert_with(|| message_of(row));
+                let pending = is_clear(message) && self.files.successor_pending(&agent, &path);
                 let (files, since) = (self.files.as_ref(), (before, None));
                 watch.seen = count_anchored(files, &agent, &path, row, message, since);
                 let listing = queue_lists(&path, message).unwrap_or_default();
                 (watch.listed, watch.left_ms) = (listing.waits, listing.left_ms);
-                watch.read = read;
+                watch.read = read.filter(|_| !pending);
             }
         }
         let runs = still_runs(self.files.as_ref(), row, || watch.left_ms, now_ms);

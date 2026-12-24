@@ -1,28 +1,45 @@
 use super::vault_refs::Field;
+use notchling_engine::providers::http_stream::HttpStream;
 use notchling_engine::vault::{valid_var, Kind, VaultEntry};
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Debug, Default)]
 pub struct Used {
     pub env: BTreeMap<String, String>,
-    pub hide: Vec<String>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelayAsk {
+    pub entries: Vec<String>,
+    pub vars: Vec<String>,
+    pub origin: String,
+    pub folder: PathBuf,
+    pub allow_plain: bool,
+}
+
+pub const NOT_GIVEN: &str = "A Vault value is never given to this process.";
 
 pub trait Vault: Send + Sync {
     fn entries(&self, names: &[String]) -> Result<Vec<VaultEntry>, String>;
+
     fn values(
         &self,
-        names: &[String],
-        command: &str,
-        folder: &Path,
-        limit: Duration,
-        cancel: &AtomicBool,
-    ) -> Result<Used, String>;
+        _names: &[String],
+        _command: &str,
+        _folder: &Path,
+        _limit: Duration,
+        _cancel: &AtomicBool,
+    ) -> Result<Used, String> {
+        Err(NOT_GIVEN.into())
+    }
+
+    fn relay(&self, _ask: &RelayAsk) -> Option<Arc<dyn HttpStream>> {
+        None
+    }
 
     fn for_mcp(&self) -> Option<Arc<dyn Vault>> {
         None
@@ -44,34 +61,6 @@ pub trait Vault: Send + Sync {
 pub fn for_mcp(vault: &Option<Arc<dyn Vault>>) -> Option<Arc<dyn Vault>> {
     let vault = vault.as_ref()?;
     Some(vault.for_mcp().unwrap_or_else(|| vault.clone()))
-}
-
-pub fn wait_cancellable<T: Send + 'static>(
-    cancel: &AtomicBool,
-    limit: Duration,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, String> {
-    let (send, receive) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = send.send(work());
-    });
-    let end = Instant::now() + limit;
-    loop {
-        if cancel.load(Ordering::SeqCst) {
-            return Err("The Vault request was cancelled.".into());
-        }
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err("The Vault request ran out of time.".into());
-        }
-        match receive.recv_timeout(left.min(Duration::from_millis(50))) {
-            Ok(done) => return Ok(done),
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err("The Vault request stopped without an answer.".into())
-            }
-        }
-    }
 }
 
 pub const UNREACHABLE: &str = "Notchling isn't running, so the Vault can't be read.";

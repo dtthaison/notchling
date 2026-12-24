@@ -212,7 +212,18 @@ pub(crate) fn for_run(
                 other.endpoint = Some(name);
                 other.base_url = None;
             }
-            match crate::cli::open(&other, deps, location) {
+            let waits = chosen.from_role.is_some()
+                && crate::endpoint_open::asks_each_time(
+                    other.endpoint.as_deref().unwrap_or_default(),
+                    a.endpoint.as_deref(),
+                    location.map(|(data, _)| data),
+                    deps.vault.as_deref(),
+                );
+            let opened = match waits {
+                true => Err("its Vault entry asks each time".to_string()),
+                false => crate::cli::open(&other, deps, location),
+            };
+            match opened {
                 Ok(opened) => Arc::new(opened) as Arc<dyn Provider>,
                 Err(_) if chosen.from_role.is_some() => {
                     match fall_back(None, session_model, chosen.from_role.as_deref()) {

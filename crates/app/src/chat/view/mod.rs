@@ -187,6 +187,7 @@ pub struct ChatView {
     fan_shells: Vec<notchling_engine::transcript::model::BackgroundShell>,
     shell_page: crate::chat::shell_list::ShellPage,
     open_subagent: Option<crate::chat::subagent_view::Open>,
+    pictures_of: (Option<String>, Option<String>),
     now_ms: i64,
     loader: Option<Loader>,
     load_again: bool,
@@ -448,6 +449,7 @@ impl ChatView {
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.notchling_activated(cx);
+                this.git_ask(crate::chat::git::Why::Opened, cx);
             }
         });
         let parts_escape = cx.observe_keystrokes(|this, event, window, cx| {
@@ -557,6 +559,7 @@ impl ChatView {
             fan_shells: Vec::new(),
             shell_page: Default::default(),
             open_subagent: None,
+            pictures_of: Default::default(),
             now_ms: 0,
             load_again: false,
             loading: true,

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use crate::chat::remote_control::Action;
 use crate::chat::run_command::RunHow;
 use gpui::{
-    canvas, div, img, prelude::*, px, AnyElement, App, Context, CursorStyle, DragMoveEvent,
-    EmptyView, ImageFormat, ObjectFit, SharedString, WeakEntity, Window,
+    canvas, div, prelude::*, px, AnyElement, App, Context, CursorStyle, DragMoveEvent, EmptyView,
+    ImageFormat, SharedString, WeakEntity, Window,
 };
 use notchling_kit::labels::Corner;
 use notchling_kit::metric::RADIUS_MD;
@@ -72,7 +72,7 @@ impl FileState {
     pub(super) fn read(path: &Path) -> FileState {
         let loaded = file_panel::load(path);
         let image = match &loaded.body {
-            Body::Image { format, bytes } => Some(Arc::new(gpui::Image::from_bytes(
+            Body::Image { format, bytes, .. } => Some(Arc::new(gpui::Image::from_bytes(
                 match format {
                     Pic::Png => ImageFormat::Png,
                     Pic::Jpeg => ImageFormat::Jpeg,
@@ -390,6 +390,7 @@ impl ChatView {
             .filter(|f| f.loading)
             .map(|f| f.path.clone());
         self.page.shown = Some(page);
+        crate::mac::images::released(cx);
         if let Some(path) = loads {
             self.load_file(path, cx);
         }
@@ -483,6 +484,7 @@ impl ChatView {
         super::select::clear();
         self.details_hidden = false;
         self.git_ask(crate::chat::git::Why::Opened, cx);
+        crate::mac::images::released(cx);
         cx.notify();
     }
 
@@ -567,6 +569,11 @@ fn web_page(view: &ChatView, shown: &Shown, a: Appearance) -> AnyElement {
 
 const FILE_PAD: f32 = 16.0;
 const CHUNK_LINES: usize = 80;
+const PICTURE_STEP: f32 = 64.0;
+
+fn stepped(width: f32) -> f32 {
+    (width / PICTURE_STEP).ceil() * PICTURE_STEP
+}
 
 fn file_body(
     file: &FileState,
@@ -631,10 +638,9 @@ fn file_body(
                     .into_any_element()
             }
         }
-        Body::Image { bytes, .. } => match &file.image {
+        Body::Image { size, .. } => match &file.image {
             Some(image) => {
-                let (w, h) = crate::chat::image_size::size(&bytes[..bytes.len().min(64 * 1024)])
-                    .unwrap_or((4, 3));
+                let (w, h) = size.unwrap_or((320, 240));
                 let room = (width - 2.0 * FILE_PAD).max(40.0);
                 let shown_w = room.min(w.max(1) as f32);
                 let shown_h = shown_w * h as f32 / w.max(1) as f32;
@@ -646,9 +652,14 @@ fn file_body(
                     .border_color(hsla(Ink::Hairline.color(a)))
                     .overflow_hidden()
                     .child(
-                        img(image.clone())
-                            .size_full()
-                            .object_fit(ObjectFit::Contain),
+                        crate::mac::images::memory(
+                            image,
+                            Some(&file.path),
+                            stepped(shown_w),
+                            stepped(shown_w) * h as f32 / w.max(1) as f32,
+                            crate::chat::image_fit::Fit::Contain,
+                        )
+                        .size_full(),
                     )
                     .into_any_element()
             }

@@ -25,6 +25,9 @@ pub fn run(args: &[String]) -> i32 {
     if daemon_mcp(args) {
         return crate::agent_mcp_cli::run(&args[1..]);
     }
+    if args.first().map(String::as_str) == Some(notchling_agent::relay::COMMAND) {
+        return notchling_agent::relay::serve::run(&args[1..]);
+    }
     let layout = Layout::from_env(None);
     let default_home = layout.as_ref().map_or_else(
         || std::env::temp_dir().join("notchling-agent"),
@@ -37,7 +40,6 @@ pub fn run(args: &[String]) -> i32 {
     crate::delegate_cli::stop_on_signals(cancel.clone());
     let socket = layout.as_ref().map(|l| l.socket.clone());
     let held = crate::agent_vault::HeldKeys::take(socket.clone());
-    let has_key = held.is_some();
     let vault: Arc<dyn Vault> = match held {
         Some(held) => Arc::new(held),
         None => Arc::new(crate::agent_vault::DaemonVault { socket }),
@@ -60,11 +62,5 @@ pub fn run(args: &[String]) -> i32 {
         .as_ref()
         .map(|l| (l.data_dir.as_path(), l.socket.as_path()));
     let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
-    if !has_key {
-        let ran = crate::agent_with_key::run(args, &deps, location, &mut out, &mut err);
-        if let Some(code) = ran {
-            return code;
-        }
-    }
     cli::run_with_paths(args, &mut deps, &mut out, &mut err, location)
 }

@@ -371,6 +371,19 @@ fn hide_forms_cover_html_and_double_escaped_json() {
 }
 
 #[test]
+fn hide_forms_cover_the_escapes_of_other_json_writers() {
+    let value = "NL-MARKER-22+a/b'c=";
+    let forms = super::redact::hide_forms(value, "[m]");
+    assert!(forms.contains_key("NL-MARKER-22+a/b\\u0027c\\u003d"));
+    assert!(forms.contains_key("NL-MARKER-22\\u002Ba/b\\u0027c="));
+    assert!(forms.contains_key("NL-MARKER-22\\\\u002Ba/b\\\\u0027c="));
+    let quoted = super::redact::hide_forms("NL-MARKER-23-\"q\"-`<\\>\u{e9}", "[m]");
+    assert!(quoted.contains_key("NL-MARKER-23-\\u0022q\\u0022-\\u0060\\u003C\\\\\\u003E\\u00E9"));
+    let plain = super::redact::hide_forms("NL-MARKER-24-plain", "[m]");
+    assert_eq!(plain.len(), 1);
+}
+
+#[test]
 fn finish_closed_masks_any_held_prefix() {
     let h = hide(&[("NL-MARKER-15-VALUE", "[x]")]);
     let mut r = Redactor::new(&h);

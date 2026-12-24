@@ -803,9 +803,8 @@ fn thumb(id: &str, bytes: &[u8], side: f32) -> gpui::Img {
             })
             .clone()
     });
-    gpui::img(image)
+    crate::mac::images::memory(&image, None, side, side, crate::chat::image_fit::Fit::Cover)
         .size(px(side))
         .flex_none()
         .rounded(px(4.0))
-        .object_fit(gpui::ObjectFit::Cover)
 }

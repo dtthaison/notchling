@@ -4,7 +4,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub const RECENT_SECS: f64 = 14.0 * 86_400.0;
 
@@ -14,7 +14,22 @@ pub const DB_NAME: &str = "conversation_summaries.db";
 
 const COPY_NAME: &str = "summaries.db";
 
-static COPIES: OnceLock<Mutex<HashMap<PathBuf, Instant>>> = OnceLock::new();
+const COPY_LASTS: Duration = Duration::from_secs(300);
+
+type Stamp = Option<(SystemTime, u64)>;
+
+struct Made {
+    at: Instant,
+    from: Option<[Stamp; 2]>,
+}
+
+impl Made {
+    fn serves(&self, age: Duration, reuse: Duration, source: [Stamp; 2]) -> bool {
+        age < reuse || (age < COPY_LASTS && self.from == Some(source))
+    }
+}
+
+static COPIES: OnceLock<Mutex<HashMap<PathBuf, Made>>> = OnceLock::new();
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -96,19 +111,23 @@ pub(super) fn with_copy<T>(
         .unwrap_or_else(|e| e.into_inner());
     notchling_platform::files::ensure_private_dir(copy_dir).ok()?;
     let copy = copy_file(copy_dir);
-    let young = made
+    let source_now = stamps(&source);
+    let good = made
         .get(&copy)
-        .is_some_and(|at| at.elapsed() < reuse && copy.is_file());
-    if !young {
+        .is_some_and(|made| made.serves(made.at.elapsed(), reuse, source_now));
+    if !good || !copy.is_file() {
+        let mut whole = true;
         for suffix in ["", "-wal", "-shm"] {
             let to = with_suffix(&copy, suffix);
             let _ = std::fs::remove_file(&to);
             let from = with_suffix(&source, suffix);
             if suffix != "-shm" && from.is_file() {
-                let _ = std::fs::copy(&from, &to);
+                whole &= std::fs::copy(&from, &to).is_ok();
             }
         }
-        made.insert(copy.clone(), Instant::now());
+        let from = (whole && source_now == stamps(&source)).then_some(source_now);
+        let at = Instant::now();
+        made.insert(copy.clone(), Made { at, from });
     }
     Some(read(&copy))
 }
@@ -160,6 +179,13 @@ fn read_children(copy: &Path, parent: &str) -> Result<Vec<ChildRow>, rusqlite::E
         })
     })?;
     Ok(mapped.flatten().filter(|c| !c.id.is_empty()).collect())
+}
+
+fn stamps(source: &Path) -> [Stamp; 2] {
+    ["", "-wal"].map(|suffix| {
+        let meta = std::fs::metadata(with_suffix(source, suffix)).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    })
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {

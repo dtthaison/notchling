@@ -37,7 +37,7 @@ use crate::cluster_relay_wiring::{HeldActs, HeldSlot};
 use crate::cluster_returns_step::{ReturnsThread, EVERY as RETURNS_EVERY};
 use crate::cluster_returns_wire::{returns_for, waiting_for};
 use crate::cluster_sessions::{
-    is_client, HandlerRows, NodeSource, Refresher, RemoteSessions, SessionCalls,
+    is_client, HandlerRows, NodeSource, Refresher, RemoteSessions, SessionCalls, SharedRows,
 };
 use crate::cluster_switches::{HeadlessSwitches, LateHandler, NodeCalls, OpsPanel};
 use crate::cluster_tail_mask::MaskedTails;
@@ -698,15 +698,19 @@ impl ClusterParts {
                 remote.clone(),
                 Arc::new(move || shown.publish()),
             ));
+            let ticking = Arc::new(SharedRows::new(
+                Arc::new(HandlerRows::new(handler.clone())),
+                MAIN_EVERY.mul_f32(0.9),
+            ));
             main_follower = Some(MainFollower::spawn_with(
                 node.clone(),
-                Arc::new(HandlerRows::new(handler.clone())),
+                ticking.clone(),
                 MAIN_EVERY,
                 Originators::with_roots(layout.roots()),
             ));
             snap_observer = Some(SnapObserver::spawn(
                 node.clone(),
-                Arc::new(HandlerRows::new(handler.clone())),
+                ticking,
                 snap.sender.clone(),
                 OBSERVE_EVERY,
             ));

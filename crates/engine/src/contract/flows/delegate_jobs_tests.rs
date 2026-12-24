@@ -75,7 +75,13 @@ fn only_the_jobs_a_session_handed_over_are_its_subagents() {
         job(DelegateTool::Agy, "other", Some("a1"), 110.0, 2),
         job(DelegateTool::Agy, "mine", Some("a2"), 120.0, 3),
     ];
-    let list = subagents(&records, &parent("mine"), &roots(&dir), 130.0, &alive);
+    let list = subagents(
+        &Jobs::of(&records),
+        &parent("mine"),
+        &roots(&dir),
+        130.0,
+        &alive,
+    );
     let seen: Vec<_> = list.iter().map(|a| (a.origin, a.started)).collect();
     assert_eq!(
         seen,
@@ -87,7 +93,14 @@ fn only_the_jobs_a_session_handed_over_are_its_subagents() {
     assert!(list
         .iter()
         .all(|a| a.id.starts_with("job:") && a.parent == "mine"));
-    assert!(subagents(&records, &parent("nobody"), &roots(&dir), 130.0, &alive).is_empty());
+    assert!(subagents(
+        &Jobs::of(&records),
+        &parent("nobody"),
+        &roots(&dir),
+        130.0,
+        &alive
+    )
+    .is_empty());
 }
 
 #[test]
@@ -106,7 +119,13 @@ fn a_job_and_its_followups_are_one_subagent_with_the_first_description_and_the_l
     again.followup_of = Some("c1".into());
     let other = job(DelegateTool::Agy, "mine", Some("a1"), 125.0, 3);
     let records = vec![first, again, other];
-    let list = subagents(&records, &parent("mine"), &roots(&dir), 130.0, &alive);
+    let list = subagents(
+        &Jobs::of(&records),
+        &parent("mine"),
+        &roots(&dir),
+        130.0,
+        &alive,
+    );
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].description, "The first job");
     assert_eq!(list[0].started, 100.0);
@@ -267,6 +286,40 @@ fn a_transcript_search_is_cached_and_a_miss_waits_before_trying_again() {
 }
 
 #[test]
+fn a_missing_rollout_of_an_ended_job_waits_before_the_folders_are_read_again() {
+    let dir = TempDir::new("jobs-codex-miss");
+    let sessions = dir.path("codex/sessions");
+    let cache = std::sync::Mutex::new(TranscriptCache::default());
+    let at = |over: bool, now: f64| codex_rollout(&cache, ("c7", over), &sessions, now);
+    let (running, over) = (false, true);
+    assert_eq!(at(over, 110.0), None);
+    let file = dir.write(
+        "codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-c7.jsonl",
+        "{}\n",
+    );
+    let text = file.to_string_lossy().into_owned();
+    assert_eq!(at(over, 120.0), None);
+    assert_eq!(at(running, 120.0), Some(text.clone()));
+    assert_eq!(at(over, 141.0), Some(text));
+}
+
+#[test]
+fn a_codex_job_whose_process_is_gone_counts_as_over_for_its_missing_file() {
+    let dir = TempDir::new("jobs-codex-gone");
+    let record = job(DelegateTool::Codex, "m", Some("c8-gone"), 100.0, 1);
+    let at = |now: f64, alive: bool| {
+        subagent(&record, &parent("m"), &roots(&dir), now, &move |_| alive).path
+    };
+    assert_eq!(at(110.0, false), "");
+    let file = dir.write(
+        "codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-c8-gone.jsonl",
+        "{}\n",
+    );
+    assert_eq!(at(120.0, false), "", "looked for half a minute ago at most");
+    assert_eq!(at(120.0, true), file.to_string_lossy(), "a running one is");
+}
+
+#[test]
 fn a_claude_job_without_a_transcript_still_has_a_row() {
     let dir = TempDir::new("jobs-claude-none");
     let at = |d: &Delegation| subagent(d, &parent("m"), &roots(&dir), 130.0, &alive);
@@ -285,6 +338,33 @@ fn the_job_keeps_its_id_when_its_session_gets_one() {
     let before = at(&job(DelegateTool::Codex, "m", None, 100.0, 5));
     let after = at(&job(DelegateTool::Codex, "m", Some("c9"), 100.0, 5));
     assert_eq!(before.id, after.id);
+}
+
+#[test]
+fn jobs_of_several_parents_come_once_and_in_the_order_of_the_list() {
+    let mut resumed = job(DelegateTool::Codex, "before", Some("c1"), 400.0, 4);
+    resumed.followup_of = Some("c1".into());
+    let records = [
+        job(DelegateTool::Codex, "before", Some("c1"), 100.0, 1),
+        job(DelegateTool::Agy, "other", Some("a1"), 200.0, 2),
+        job(DelegateTool::Claude, "mine", Some("s1"), 300.0, 3),
+        resumed,
+        job(DelegateTool::Codex, "before", Some("c2"), 500.0, 5),
+    ];
+    let jobs = Jobs::of(&records);
+    let found = |parents: &[&str]| -> Vec<(f64, u32)> {
+        let parents: Vec<String> = parents.iter().map(|p| (*p).to_owned()).collect();
+        let jobs = jobs.under(&parents);
+        jobs.iter().map(|d| (d.started, d.followups)).collect()
+    };
+    let both = [(100.0, 1), (300.0, 0), (500.0, 0)];
+    assert_eq!(found(&["mine", "before", "mine"]), both);
+    assert_eq!(found(&["other"]), [(200.0, 0)]);
+    assert!(found(&["nobody"]).is_empty());
+    assert!(
+        std::ptr::eq(jobs.under(&["mine".into()])[0], &records[2]),
+        "a job without a follow-up isn't copied"
+    );
 }
 
 #[test]
@@ -310,7 +390,7 @@ fn a_session_is_matched_by_its_transcripts_id_and_by_those_its_clears_ended() {
         job(DelegateTool::Codex, "unrelated", Some("c3"), 150.0, 3),
     ];
     assert_eq!(
-        subagents(&records, &top, &roots(&dir), 300.0, &alive).len(),
+        subagents(&Jobs::of(&records), &top, &roots(&dir), 300.0, &alive).len(),
         2
     );
 }

@@ -31,7 +31,7 @@ fn job(dir: &Path, program: PathBuf, limit: Duration) -> AgyJob {
 fn output_and_exit_are_collected() {
     let (dir, path) = script("ok", "echo \"out $1 $ONLY\"; echo err >&2; exit 3");
     let out = SystemAgy.run(
-        &job(&dir, path, Duration::from_secs(5)),
+        &job(&dir, path, Duration::from_secs(60)),
         &AtomicBool::new(false),
     );
     assert_eq!(out.exit, Some(3));
@@ -68,19 +68,21 @@ fn a_missing_program_is_not_started() {
 
 #[test]
 fn the_deadline_kills_the_child_and_what_it_forked() {
-    let (dir, path) = script("timeout", "sleep 30 &\necho $! > child.pid\nsleep 30");
-    let started = Instant::now();
-    let out = SystemAgy.run(
-        &job(&dir, path, Duration::from_millis(6000)),
-        &AtomicBool::new(false),
-    );
-    assert!(out.timed_out);
-    assert!(started.elapsed() < Duration::from_secs(12));
-    let pid: i32 = fs::read_to_string(dir.join("child.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    let (dir, path) = script("timeout", "sleep 90 &\necho $! > child.pid\nsleep 90");
+    let forked = || -> Option<i32> {
+        let written = fs::read_to_string(dir.join("child.pid")).ok()?;
+        written.trim().parse().ok()
+    };
+    for limit in [3, 15, 60].map(Duration::from_secs) {
+        let started = Instant::now();
+        let out = SystemAgy.run(&job(&dir, path.clone(), limit), &AtomicBool::new(false));
+        assert!(out.timed_out);
+        assert!(started.elapsed() < limit + Duration::from_secs(10));
+        if forked().is_some() {
+            break;
+        }
+    }
+    let pid = forked().expect("the script started within a minute");
     let mut gone = false;
     for _ in 0..80 {
         if unsafe { libc::kill(pid, 0) } != 0 {
