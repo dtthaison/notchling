@@ -382,18 +382,3 @@ delegate-agent-reviewer-error = The reviewer: { $error }
 
 # In the terminal while a delegated Claude Code job waits for the network. It continues by itself.
 delegate-network-waiting = The connection dropped. Continuing the job once the network is back.
-
-# Printed when a terminal session of Notchling Agent is started with an endpoint whose key is in the Vault. { $endpoint } is the endpoint's name; { $flag } is a command line flag, keep it as it is.
-delegate-agent-key-terminal = The key for { $endpoint } is in the Vault, and a session in the terminal can't use it. Start the session in Chat, or give one prompt with { $flag }.
-
-# Printed when the Vault didn't let Notchling Agent use an endpoint's key. { $endpoint } is the endpoint's name; { $error } is the reason.
-delegate-agent-key-refused = The key for { $endpoint } couldn't be used: { $error }
-
-# Printed when a run of Notchling Agent with a key from the Vault was ended before it finished.
-delegate-agent-key-stopped = Notchling stopped this run before it finished: the Vault was turned off, or the run took 30 minutes.
-
-# Printed when a prompt is too long to run with a key from the Vault. { $kb } is the most it may hold, in KB.
-delegate-agent-key-long = The prompt is too long to run with a key from the Vault: keep it under { $kb } KB, or put the text in a file and name the file.
-
-# Printed when Full or Auto mode without the sandbox is asked for together with a key from the Vault. { $flag } is a command line flag, keep it as it is.
-delegate-agent-key-unsandboxed = Full and Auto modes can't run without the sandbox when the endpoint's key is in the Vault: leave out { $flag }.

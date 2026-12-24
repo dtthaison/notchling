@@ -2,16 +2,14 @@ use notchling_agent::mcp::cache;
 use notchling_agent::mcp::client::ToolDef;
 use notchling_agent::mcp::config::{Server, Wire};
 use notchling_agent::mcp::host::{Host, Options};
-use notchling_agent::mcp::vault::{Used, Vault};
+use notchling_agent::mcp::vault::{RelayAsk, Vault};
 use notchling_agent::tools::{ToolContext, ToolSource};
-use notchling_engine::providers::http_stream::ScriptedStream;
+use notchling_engine::providers::http_stream::{HttpStream, ScriptedStream};
 use notchling_engine::vault::{Kind, VaultEntry};
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 struct Counting {
     uses: Arc<AtomicUsize>,
@@ -23,22 +21,12 @@ impl Vault for Counting {
         Ok(vec![VaultEntry::new("web", Kind::Token)])
     }
 
-    fn values(
-        &self,
-        _names: &[String],
-        _command: &str,
-        _folder: &Path,
-        _limit: Duration,
-        _cancel: &AtomicBool,
-    ) -> Result<Used, String> {
+    fn relay(&self, _ask: &RelayAsk) -> Option<Arc<dyn HttpStream>> {
         self.uses.fetch_add(1, Ordering::SeqCst);
         if self.fail {
-            return Err("the approval timed out".into());
+            return None;
         }
-        Ok(Used {
-            env: [("WEB_TOKEN".to_string(), "tok-from-vault-123".to_string())].into(),
-            hide: Vec::new(),
-        })
+        Some(Arc::new(ScriptedStream::new()))
     }
 }
 
@@ -77,11 +65,6 @@ fn run(fail: bool) -> usize {
     for _ in 0..3 {
         let out = tool.run(&json!({}), &ctx);
         assert!(out.is_error);
-        assert!(
-            !out.content.contains("tok-from-vault-123"),
-            "{}",
-            out.content
-        );
     }
     uses.load(Ordering::SeqCst)
 }

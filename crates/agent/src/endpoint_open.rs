@@ -1,7 +1,8 @@
-use crate::endpoint::Endpoint;
+use crate::endpoint::{Endpoint, Via};
 use crate::endpoints::{entry_var, Registry, FILE};
-use crate::mcp::vault::Vault;
+use crate::mcp::vault::{RelayAsk, Vault};
 use crate::provider::openai::OpenAi;
+use crate::relay;
 use crate::secrets::{Masker, Secret};
 use notchling_engine::vault::VaultEntry;
 use std::path::Path;
@@ -27,8 +28,11 @@ pub fn saved(
     match &row.entry {
         None => Endpoint::saved(&row.name, &row.url, None).map(Some),
         Some(entry) => {
-            let token = key_of(&row.name, entry, vault, folder, cancel)?;
-            Endpoint::saved(&row.name, &row.url, Some(Secret::new(token))).map(Some)
+            Endpoint::check_url(&row.name, &row.url, true)?;
+            let (token, via) = key_of((&row.name, entry), &row.url, vault, folder, cancel)?;
+            let mut endpoint = Endpoint::saved(&row.name, &row.url, Some(Secret::new(token)))?;
+            endpoint.via = via;
+            Ok(Some(endpoint))
         }
     }
 }
@@ -56,8 +60,42 @@ pub fn from_entry(
         ));
     };
     Endpoint::check_url(name, &url, allow_http)?;
-    let token = key_of(name, &item.name, Some(vault), folder, cancel)?;
-    Endpoint::from_entry(name, &url, Secret::new(token), allow_http).map(Some)
+    let (token, via) = key_of((name, &item.name), &url, Some(vault), folder, cancel)?;
+    let mut endpoint = Endpoint::from_entry(name, &url, Secret::new(token), allow_http)?;
+    endpoint.via = via;
+    Ok(Some(endpoint))
+}
+
+pub(crate) fn asks_each_time(
+    name: &str,
+    own: Option<&str>,
+    data: Option<&Path>,
+    vault: Option<&dyn Vault>,
+) -> bool {
+    let Some(vault) = vault else {
+        return false;
+    };
+    let registry = data.and_then(|data| Registry::load(&data.join(FILE)).ok());
+    let entry_of = |name: &str| match registry.as_ref().and_then(|r| r.get(name)) {
+        Some(row) => row.entry.clone(),
+        None => Some(name.to_string()),
+    };
+    let Some(entry) = entry_of(name) else {
+        return false;
+    };
+    let id = entry.to_lowercase();
+    if own
+        .and_then(entry_of)
+        .is_some_and(|o| o.to_lowercase() == id)
+    {
+        return false;
+    }
+    let since = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+    let now = i64::try_from(since.as_secs()).unwrap_or(i64::MAX);
+    let found = vault.entries(&[entry]).unwrap_or_default();
+    found
+        .iter()
+        .any(|e| e.id() == id && e.asks_for_run(true, now))
 }
 
 pub(crate) fn masker(provider: &OpenAi, vault: Option<&dyn Vault>) -> Masker {
@@ -74,13 +112,15 @@ pub(crate) fn variable(item: &VaultEntry) -> String {
     item.secret_var.clone()
 }
 
+type Key = (String, Option<Via>);
+
 fn key_of(
-    name: &str,
-    entry: &str,
+    (name, entry): (&str, &str),
+    url: &str,
     vault: Option<&dyn Vault>,
     folder: &Path,
     cancel: &AtomicBool,
-) -> Result<String, String> {
+) -> Result<Key, String> {
     let Some(vault) = vault else {
         return Err(format!(
             "The key for endpoint {name} is in the Vault entry {entry}, and Notchling isn't running to give it out."
@@ -98,6 +138,16 @@ fn key_of(
         ));
     };
     let var = variable(&item);
+    let ask = RelayAsk {
+        entries: vec![item.name.clone()],
+        vars: vec![var.clone()],
+        origin: relay::origin(url)?,
+        folder: folder.to_path_buf(),
+        allow_plain: !url.trim().starts_with("https://"),
+    };
+    if let Some(relayed) = vault.relay(&ask) {
+        return Ok((relay::placeholder(&var), Some(Via(relayed))));
+    }
     let command = format!("notchling agent --endpoint {name}");
     let used = vault
         .values(&names, &command, folder, VAULT_WAIT, cancel)
@@ -107,7 +157,7 @@ fn key_of(
     used.env
         .get(&var)
         .filter(|v| !v.is_empty())
-        .cloned()
+        .map(|value| (value.clone(), None))
         .ok_or_else(|| {
             format!("The key for endpoint {name} wasn't given out (Vault entry {entry}).")
         })
@@ -152,7 +202,6 @@ mod tests {
             }
             Ok(Used {
                 env: self.env.clone(),
-                hide: Vec::new(),
             })
         }
     }
@@ -189,6 +238,51 @@ mod tests {
             Path::new("/tmp"),
             &cancel,
         )
+    }
+
+    struct Relaying(Vec<VaultEntry>);
+
+    impl Vault for Relaying {
+        fn entries(&self, _: &[String]) -> Result<Vec<VaultEntry>, String> {
+            Ok(self.0.clone())
+        }
+
+        fn relay(
+            &self,
+            _: &RelayAsk,
+        ) -> Option<std::sync::Arc<dyn notchling_engine::providers::http_stream::HttpStream>>
+        {
+            Some(std::sync::Arc::new(
+                notchling_engine::providers::http_stream::ScriptedStream::new(),
+            ))
+        }
+    }
+
+    #[test]
+    fn a_relayed_endpoint_holds_a_placeholder_and_no_value() {
+        let (dir, fake) = fixture(true);
+        let vault = Relaying(fake.entries.clone());
+        let cancel = AtomicBool::new(false);
+        let ep = saved("gpu", Some(dir.path()), Some(&vault), dir.path(), &cancel)
+            .unwrap()
+            .unwrap();
+        let var = fake.entries[0].secret_var.clone();
+        assert!(ep.via.is_some());
+        assert_eq!(ep.secrets(), vec![relay::placeholder(&var)]);
+    }
+
+    #[test]
+    fn an_entry_that_asks_each_time_is_known_before_its_card() {
+        let (dir, fake) = fixture(true);
+        let mut entry = fake.entries[0].clone();
+        entry.ask = Some(true);
+        let vault = Relaying(vec![entry.clone()]);
+        let data = Some(dir.path());
+        assert!(asks_each_time("gpu", None, data, Some(&vault)));
+        assert!(!asks_each_time("gpu", Some("GPU"), data, Some(&vault)));
+        entry.ask = Some(false);
+        let vault = Relaying(vec![entry]);
+        assert!(!asks_each_time("gpu", None, data, Some(&vault)));
     }
 
     #[test]

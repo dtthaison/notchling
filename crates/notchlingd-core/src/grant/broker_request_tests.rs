@@ -186,6 +186,49 @@ fn a_primary_that_moves_midway_leaves_every_held_yes() {
     assert_eq!(taken_back(&["db-pass"], moved), [json!(["api-key"])]);
 }
 
+fn refused_refresh(saved: &[&str], primary: bool) -> (Arc<Fake>, Vec<Value>) {
+    let fake = Arc::new(Fake::default());
+    for name in saved {
+        fake.expect(name, false);
+    }
+    let vault = member("vault-mac");
+    let w = worker(&["api-key", "db-pass"]);
+    let job = job_on(&w, &["api-key", "db-pass"], JobState::Running);
+    let mut state = cluster(&vault, &vault, &w, job.clone());
+    if !primary {
+        state.home = id("other");
+    }
+    fake.with(|i| {
+        i.state = Some(state);
+        i.me = Some(vault.id.clone());
+    });
+    let mut args = request_args(&job);
+    args["names"] = json!(["api-key", "db-pass"]);
+    args["held"] = json!(["api-key", "db-pass"]);
+    let _ = broker(&fake).request(&origin(&w), &args);
+    let revoked = sent(&fake, GRANT_REVOKE)
+        .iter()
+        .map(|call| call["names"].clone())
+        .collect();
+    (fake, revoked)
+}
+
+#[test]
+fn deleted_secrets_are_each_logged_and_their_yes_is_taken_back() {
+    let (fake, revoked) = refused_refresh(&["kept"], true);
+    assert_eq!(revoked, [json!(["api-key", "db-pass"])]);
+    let refusals = fake.log().iter().filter(|l| l.contains("refused")).count();
+    assert_eq!(refusals, 2, "{:?}", fake.log());
+    let (_, revoked) = refused_refresh(&["kept", "db-pass"], true);
+    assert_eq!(revoked, [json!(["api-key"])]);
+}
+
+#[test]
+fn an_empty_vault_or_another_primary_takes_no_yes_back() {
+    assert_eq!(refused_refresh(&[], true).1, Vec::<Value>::new());
+    assert_eq!(refused_refresh(&["kept"], false).1, Vec::<Value>::new());
+}
+
 #[test]
 fn only_names_of_the_request_are_taken_back() {
     let ended = |state: &mut ClusterState, _: &NodeId| state.jobs.clear();

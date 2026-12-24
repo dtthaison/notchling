@@ -201,6 +201,7 @@ mod tests {
             key: None,
             key_host: None,
             allow_http: true,
+            via: None,
         };
         let spy = Spy(Mutex::new(Vec::new()));
         let before = Instant::now();

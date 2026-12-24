@@ -71,6 +71,10 @@ pub trait HttpStream: Send + Sync {
     ) -> Result<StreamResponse, String> {
         self.open(request, cancel)
     }
+
+    fn refused_exit(&self) -> Option<i32> {
+        None
+    }
 }
 
 const UNREACHABLE: [&str; 6] = [
@@ -87,6 +91,8 @@ const HANDSHAKE_LOST: &str = "the secure connection was lost";
 const NOT_SENT: &str = "the request couldn't be sent";
 const CLOSED: &str = "the server closed the connection";
 const HEAD_LOST: &str = "the answer couldn't be read";
+const HEAD_SLOW: &str = "the answer timed out";
+const STALLED: &str = "the server stopped answering";
 
 pub fn is_unreachable(message: &str) -> bool {
     UNREACHABLE.contains(&message)
@@ -94,6 +100,22 @@ pub fn is_unreachable(message: &str) -> bool {
 
 pub fn is_cut(message: &str) -> bool {
     LOST_ON_THE_WAY.contains(&message)
+}
+
+pub fn closed_message() -> &'static str {
+    CLOSED
+}
+
+pub fn not_connected_message() -> &'static str {
+    NOT_CONNECTED
+}
+
+pub fn timed_out_message() -> &'static str {
+    HEAD_SLOW
+}
+
+pub fn stalled_error() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::TimedOut, STALLED)
 }
 
 pub fn cancelled_error() -> std::io::Error {
@@ -314,7 +336,7 @@ impl TlsStream {
                 Err(e)
                     if e.kind() == std::io::ErrorKind::TimedOut && e.raw_os_error().is_none() =>
                 {
-                    return Err("the answer timed out".into())
+                    return Err(HEAD_SLOW.into())
                 }
                 Err(_) => return Err(HEAD_LOST.into()),
             }
@@ -412,10 +434,7 @@ impl Raw {
                     ) =>
                 {
                     if self.last.elapsed() > self.idle {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            "the server stopped answering",
-                        ));
+                        return Err(stalled_error());
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}

@@ -2,12 +2,12 @@ use crate::contract::{self, Failure};
 use ask_card::DaemonCards;
 use notchling_agent::ask_card::Cards;
 use notchling_agent::auto_review::{review_args, Decided, ReviewLog};
-use notchling_agent::endpoint_keys::{same, KeyAt};
-use notchling_agent::mcp::vault::{wait_cancellable, Used, Vault};
+use notchling_agent::mcp::vault::{RelayAsk, Used, Vault};
+use notchling_agent::relay::client::RelayStream;
+use notchling_engine::providers::http_stream::HttpStream;
 use notchling_engine::vault::{Kind, VaultEntry};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -44,21 +44,9 @@ impl Vault for DaemonVault {
         Ok(out)
     }
 
-    fn values(
-        &self,
-        names: &[String],
-        command: &str,
-        folder: &Path,
-        limit: Duration,
-        cancel: &AtomicBool,
-    ) -> Result<Used, String> {
-        let args =
-            json!({"names": names, "command": command, "folder": folder.display().to_string()});
-        let socket = self.socket.clone();
-        let reply = wait_cancellable(cancel, limit, move || {
-            DaemonVault { socket }.call(ops::VAULT_USE, args, limit)
-        })??;
-        Ok(used_of(&reply))
+    fn relay(&self, ask: &RelayAsk) -> Option<Arc<dyn HttpStream>> {
+        let program = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("notchling"));
+        Some(RelayStream::shared(program, ask, contract::exit_of_reason))
     }
 
     fn cards(&self) -> Option<Arc<dyn Cards>> {
@@ -91,16 +79,9 @@ impl ReviewLog for SocketReviewLog {
     }
 }
 
-pub const KEYS_VAR: &str = "NOTCHLING_AGENT_KEYS";
-
-struct Held {
+pub struct HeldKeys {
     entry: String,
     value: Zeroizing<String>,
-    url: Option<String>,
-}
-
-pub struct HeldKeys {
-    keys: Vec<Held>,
     inner: DaemonVault,
 }
 
@@ -114,51 +95,26 @@ impl HeldKeys {
     pub fn take(socket: Option<PathBuf>) -> Option<HeldKeys> {
         let value = taken(crate::agent_runner::KEY_VAR);
         let entry = taken(crate::agent_runner::KEY_ENTRY_VAR);
-        let listed = taken(KEYS_VAR);
-        let host = value.zip(entry).map(|(value, entry)| Held {
+        let (value, entry) = value.zip(entry)?;
+        Some(HeldKeys {
             entry,
             value: Zeroizing::new(value),
-            url: None,
-        });
-        if host.is_none() && listed.is_none() {
-            return None;
-        }
-        let listed: Vec<KeyAt> = listed
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
-        let listed = listed.into_iter().filter_map(|key| {
-            Some(Held {
-                value: Zeroizing::new(taken(&key.var)?),
-                entry: key.entry,
-                url: key.url,
-            })
-        });
-        Some(HeldKeys {
-            keys: host.into_iter().chain(listed).collect(),
             inner: DaemonVault { socket },
         })
     }
 
-    fn named(&self, names: &[String]) -> Option<Vec<(String, &Held)>> {
-        let one = |name: &String| {
-            let at = self.keys.iter().position(|k| same(&k.entry, name))?;
-            let var = match at {
-                0 => crate::agent_runner::KEY_VAR.to_string(),
-                n => format!("{}_{n}", crate::agent_runner::KEY_VAR),
-            };
-            Some((var, &self.keys[at]))
-        };
-        let held: Option<Vec<_>> = names.iter().map(one).collect();
-        held.filter(|found| !found.is_empty())
+    fn holds(&self, names: &[String]) -> bool {
+        let mine = self.entry.to_lowercase();
+        !names.is_empty() && names.iter().all(|name| name.to_lowercase() == mine)
     }
 }
 
 impl Vault for HeldKeys {
     fn entries(&self, names: &[String]) -> Result<Vec<VaultEntry>, String> {
-        let Some(held) = self.named(names) else {
+        if !self.holds(names) {
             return self.inner.entries(names);
-        };
-        let entry = |(var, key): (String, &Held)| VaultEntry {
+        }
+        Ok(vec![VaultEntry {
             ask: None,
             allow_rev: None,
             allow_until: None,
@@ -167,16 +123,15 @@ impl Vault for HeldKeys {
             expires: None,
             how_to: None,
             kind: Kind::Token,
-            name: key.entry.clone(),
+            name: self.entry.clone(),
             note: String::new(),
             organization: None,
             rev: 0,
-            secret_var: var,
+            secret_var: crate::agent_runner::KEY_VAR.to_string(),
             updated: String::new(),
-            url: key.url.clone(),
+            url: None,
             user_var: String::new(),
-        };
-        Ok(held.into_iter().map(entry).collect())
+        }])
     }
 
     fn values(
@@ -187,21 +142,24 @@ impl Vault for HeldKeys {
         limit: Duration,
         cancel: &AtomicBool,
     ) -> Result<Used, String> {
-        let Some(held) = self.named(names) else {
+        if !self.holds(names) {
             return self.inner.values(names, command, folder, limit, cancel);
-        };
-        let env = held
-            .into_iter()
-            .map(|(var, key)| (var, key.value.to_string()))
-            .collect();
+        }
+        let var = crate::agent_runner::KEY_VAR.to_string();
         Ok(Used {
-            env,
-            hide: Vec::new(),
+            env: [(var, self.value.to_string())].into(),
         })
     }
 
+    fn relay(&self, ask: &RelayAsk) -> Option<Arc<dyn HttpStream>> {
+        match self.holds(&ask.entries) {
+            true => None,
+            false => self.inner.relay(ask),
+        }
+    }
+
     fn held(&self) -> Vec<String> {
-        self.keys.iter().map(|key| key.value.to_string()).collect()
+        vec![self.value.to_string()]
     }
 
     fn for_mcp(&self) -> Option<Arc<dyn Vault>> {
@@ -227,28 +185,6 @@ pub fn named(reply: &Value, name: &str) -> Option<VaultEntry> {
         .iter()
         .filter_map(|v| serde_json::from_value::<VaultEntry>(v.clone()).ok())
         .find(|e| e.id() == id)
-}
-
-pub fn used_of(reply: &Value) -> Used {
-    let env = reply
-        .get("env")
-        .and_then(Value::as_object)
-        .map(|map| {
-            map.iter()
-                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
-                .collect::<BTreeMap<String, String>>()
-        })
-        .unwrap_or_default();
-    let hide = reply
-        .get("hide")
-        .and_then(Value::as_object)
-        .map(|map| {
-            let mut keys: Vec<String> = map.keys().cloned().collect();
-            keys.sort();
-            keys
-        })
-        .unwrap_or_default();
-    Used { env, hide }
 }
 
 #[cfg(test)]
