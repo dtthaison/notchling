@@ -36,7 +36,7 @@ fn said(model: &str) -> String {
 
 struct Reviewers {
     listed: Vec<(String, String)>,
-    moved_up: Option<(&'static str, String)>,
+    moved_up: Option<(String, String)>,
 }
 
 fn claude_reviewers(role: &str, deps: &Deps) -> Result<Reviewers, &'static str> {
@@ -56,22 +56,23 @@ fn claude_reviewers(role: &str, deps: &Deps) -> Result<Reviewers, &'static str> 
             .and_then(|cell| Some((cell.model?, cell.effort)))
     };
     let review = cell(ProfileRole::Review);
-    let moved_up = if OPUS_FIRST.contains(&role) {
-        Some((OPUS, words::claude_reviews_final().to_string()))
-    } else {
-        review
-            .as_ref()
-            .zip(cell(ProfileRole::Code))
-            .filter(|((reviews, _), (writes, _))| wrote(writes, reviews))
-            .map(|(_, (writes, _))| {
-                let other = if wrote(&writes, OPUS) { SONNET } else { OPUS };
-                let note = words::claude_reviews_not_writer(&said(&writes), &said(other));
-                (other, note)
-            })
-    };
-    let first = moved_up
+    let opus_first = OPUS_FIRST.contains(&role);
+    let other_than_writer = review
         .as_ref()
-        .map(|(model, _)| (model.to_string(), "high".to_string()));
+        .filter(|_| !opus_first)
+        .zip(cell(ProfileRole::Code))
+        .filter(|((reviews, _), (writes, _))| wrote(writes, reviews))
+        .map(|(_, (writes, _))| {
+            let other = if wrote(&writes, OPUS) { SONNET } else { OPUS };
+            let note = words::claude_reviews_not_writer(&said(&writes), &said(other));
+            (other.to_string(), note)
+        });
+    let first = if opus_first {
+        Some(OPUS)
+    } else {
+        other_than_writer.as_ref().map(|(model, _)| model.as_str())
+    }
+    .map(|model| (model.to_string(), "high".to_string()));
     let defaults = CLAUDE_REVIEWERS
         .iter()
         .map(|(model, effort)| (model.to_string(), effort.to_string()));
@@ -81,7 +82,35 @@ fn claude_reviewers(role: &str, deps: &Deps) -> Result<Reviewers, &'static str> 
             listed.push((model, effort));
         }
     }
+    let moved_up = if opus_first {
+        keep_off_writers(&mut listed, cell(ProfileRole::Code), cell(ProfileRole::Fix))
+    } else {
+        other_than_writer
+    };
     Ok(Reviewers { listed, moved_up })
+}
+
+fn keep_off_writers(
+    listed: &mut [(String, String)],
+    code: Option<(String, String)>,
+    fix: Option<(String, String)>,
+) -> Option<(String, String)> {
+    let writes = |cell: &Option<(String, String)>, model: &str| {
+        cell.as_ref().is_some_and(|(by, _)| wrote(by, model))
+    };
+    let writing = |model: &str| match model {
+        _ if writes(&code, model) => 2,
+        _ if writes(&fix, model) => 1,
+        _ => 0,
+    };
+    listed.sort_by_key(|(model, _)| writing(model));
+    let (first, _) = listed.first()?;
+    let note = if wrote(first, OPUS) {
+        words::claude_reviews_final().to_string()
+    } else {
+        words::claude_reviews_not_writer(&said(OPUS), &said(first))
+    };
+    Some((first.clone(), note))
 }
 
 pub(super) enum Reviewer {

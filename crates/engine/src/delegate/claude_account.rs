@@ -208,6 +208,15 @@ pub fn pick_in(
             let more = accounts
                 .iter()
                 .any(|a| !enabled.contains(&a.id) && !a.needs_login && !is_out(&a.id));
+            let earliest = || {
+                on.iter()
+                    .filter_map(|(_, a)| {
+                        out.iter()
+                            .find(|(held, _)| *held == a.id)
+                            .and_then(|(_, at)| *at)
+                    })
+                    .min_by(f64::total_cmp)
+            };
             if on.is_empty() {
                 return Err(if more {
                     Refusal::NoneOnMore
@@ -218,15 +227,10 @@ pub fn pick_in(
             let ready: Vec<(usize, &Account)> =
                 on.iter().filter(|(_, a)| !is_out(&a.id)).copied().collect();
             if ready.is_empty() {
-                let earliest = on
-                    .iter()
-                    .filter_map(|(_, a)| {
-                        out.iter()
-                            .find(|(held, _)| *held == a.id)
-                            .and_then(|(_, at)| *at)
-                    })
-                    .min_by(f64::total_cmp);
-                return Err(Refusal::AllOut { earliest, more });
+                return Err(Refusal::AllOut {
+                    earliest: earliest(),
+                    more,
+                });
             }
             let seats: Vec<PoolAccount> = ready
                 .iter()
@@ -245,7 +249,7 @@ pub fn pick_in(
                 }
                 None if ranking.capped => Err(Refusal::Busy { more }),
                 None => Err(Refusal::AllOut {
-                    earliest: None,
+                    earliest: earliest(),
                     more,
                 }),
             }

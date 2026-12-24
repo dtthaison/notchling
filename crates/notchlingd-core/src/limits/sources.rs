@@ -39,8 +39,8 @@ pub struct ClaudeLimits {
     usage: Mutex<HashMap<String, AccountUsage>>,
     errors: Mutex<HashMap<String, String>>,
     expired: Mutex<BTreeSet<String>>,
-    renewal: Mutex<HashMap<String, RenewState>>,
-    asked_sign_in: Mutex<HashSet<String>>,
+    renewal: Mutex<HashMap<String, (RenewState, f64)>>,
+    asked_sign_in: Mutex<HashMap<String, f64>>,
     rechecks: Mutex<HashMap<String, Recheck>>,
     renewer: Option<Arc<dyn LoginRenewer>>,
     jobs: Option<(
@@ -65,6 +65,7 @@ struct Recheck {
 
 const RECHECK_MIN: f64 = 10.0;
 const RECHECK_MAX: f64 = 300.0;
+const LOGIN_FAILED_FOR: f64 = 3600.0;
 
 fn token_hash(token: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -93,7 +94,7 @@ impl ClaudeLimits {
             errors: Mutex::new(HashMap::new()),
             expired: Mutex::new(BTreeSet::new()),
             renewal: Mutex::new(HashMap::new()),
-            asked_sign_in: Mutex::new(HashSet::new()),
+            asked_sign_in: Mutex::new(HashMap::new()),
             rechecks: Mutex::new(HashMap::new()),
             renewer: None,
             jobs: None,
@@ -253,7 +254,7 @@ impl ClaudeLimits {
         lock(&self.renewal).extend(
             picked
                 .iter()
-                .map(|s| (s.account.clone(), RenewState::Renewing)),
+                .map(|s| (s.account.clone(), (RenewState::Renewing, 0.0))),
         );
         std::thread::scope(|scope| {
             for seat in &picked {
@@ -265,11 +266,12 @@ impl ClaudeLimits {
     fn renew_one(&self, renewer: &dyn LoginRenewer, seat: &Seat) {
         let ran = renewer.renew(seat.config_dir.as_deref());
         self.read(&seat.account, (self.now)());
+        let at = (self.now)();
         let mut renewal = lock(&self.renewal);
         let read_failed = lock(&self.errors).contains_key(&seat.account);
         let still_expired = lock(&self.expired).contains(&seat.account);
         if read_failed && (ran.is_err() || still_expired) {
-            renewal.insert(seat.account.clone(), RenewState::Failed);
+            renewal.insert(seat.account.clone(), (RenewState::Failed, at));
         } else {
             renewal.remove(&seat.account);
         }
@@ -350,20 +352,29 @@ impl ClaudeSource for ClaudeLimits {
     }
 
     fn renewal(&self, id: &str) -> Option<RenewState> {
-        if lock(&self.asked_sign_in).contains(id) {
+        let now = (self.now)();
+        let holds = |at: f64| now - at < LOGIN_FAILED_FOR;
+        if lock(&self.asked_sign_in)
+            .get(id)
+            .is_some_and(|at| holds(*at))
+        {
             return Some(RenewState::Failed);
         }
-        lock(&self.renewal).get(id).copied()
+        lock(&self.renewal)
+            .get(id)
+            .filter(|(state, at)| *state != RenewState::Failed || holds(*at))
+            .map(|(state, _)| *state)
     }
 
     fn sign_in_failed(&self, id: &str) {
-        lock(&self.asked_sign_in).insert(id.to_string());
+        let at = (self.now)();
+        lock(&self.asked_sign_in).insert(id.to_string(), at);
     }
 
     fn login_worked(&self, id: &str) {
         lock(&self.asked_sign_in).remove(id);
         let mut renewal = lock(&self.renewal);
-        if renewal.get(id) == Some(&RenewState::Failed) {
+        if matches!(renewal.get(id), Some((RenewState::Failed, _))) {
             renewal.remove(id);
         }
     }

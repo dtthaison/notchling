@@ -134,7 +134,62 @@ fn a_paused_account_whose_renewal_failed_is_not_picked_while_another_has_room() 
     assert_eq!(s.account(json!({}), AFTER_RESET)["id"], "a");
     let only = paused_b("paused-failed-only", &["b"]);
     only.fake.failed.lock().unwrap().push("b".into());
-    assert_eq!(only.account(json!({}), AFTER_RESET)["id"], "b");
+    let reply = only.account(json!({}), AFTER_RESET);
+    assert_eq!(reply["id"], Value::Null, "{reply}");
+    assert_eq!(reply["refused"]["code"], "limit_reached", "{reply}");
+}
+
+#[test]
+fn a_failed_login_gets_no_job_when_the_others_are_at_their_limit_and_the_reply_says_until_when() {
+    let s = ended_with("dead-and-out", SIGNED_OUT[0]);
+    let second = s.account(json!({}), T0 + 10.0);
+    assert_eq!(second["id"], "a");
+    finish_with(&s, second["job"].as_str().unwrap(), LIMIT, T0 + 15.0);
+    let reply = s.account(json!({}), T0 + 20.0);
+    assert_eq!(reply["id"], Value::Null, "{reply}");
+    assert_eq!(reply["refused"]["code"], "limit_reached", "{reply}");
+    let until = Refusal::AllOut {
+        earliest: Some(1_800_086_400.0),
+        more: false,
+    };
+    assert_eq!(reply["refused"]["message"], until.message(), "{reply}");
+}
+
+#[test]
+fn an_account_with_no_reading_ranks_before_the_main_account_when_it_is_not_paused() {
+    let s = setup("unread-not-paused", vec![lane("b")], &["a", "b"]);
+    s.fake.unread_b.store(true, Ordering::SeqCst);
+    let accounts = s.ops.pool(T0);
+    let best = pool::rank(Tool::Claude, "", &accounts, None, true, T0).best;
+    assert_eq!(best.map(|seat| seat.id).as_deref(), Some("b"));
+}
+
+#[test]
+fn a_403_that_asks_for_a_sign_in_moves_the_next_pick_elsewhere() {
+    let errors = [
+        "Please run /login · API Error: 403 {\"type\":\"error\",\"error\":{\"type\":\"permission_error\"}}",
+        "Failed to authenticate. API Error: 403 OAuth token has been revoked.",
+    ];
+    for (n, error) in errors.iter().enumerate() {
+        let s = ended_with(&format!("forbidden-{n}"), error);
+        assert_eq!(s.account(json!({}), T0 + 10.0)["id"], "a", "{error}");
+    }
+}
+
+#[test]
+fn a_sign_in_line_on_stderr_alone_keeps_the_account() {
+    let s = setup("stderr-only", vec![lane("a"), lane("b")], &["a", "b"]);
+    let first = s.account(json!({}), T0);
+    assert_eq!(first["id"], "b");
+    let error = "MCP server: Error: not logged in";
+    s.ops
+        .done(
+            &json!({"job": first["job"], "ok": false, "error": error, "stderr": true}),
+            Some(CLI),
+            T0 + 5.0,
+        )
+        .unwrap();
+    assert_eq!(s.account(json!({}), T0 + 10.0)["id"], "b");
 }
 
 #[test]
@@ -152,6 +207,7 @@ fn an_error_that_is_not_about_signing_in_keeps_the_account() {
         "Needs a command it may not run: curl https://example.invalid/login",
         "Credit balance is too low",
         "Claude Code exited with code 1.",
+        "API Error: 403 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\"}}",
     ];
     for (n, error) in errors.iter().enumerate() {
         let s = ended_with(&format!("other-error-{n}"), error);

@@ -239,6 +239,47 @@ fn final_and_secrets_reviews_try_opus_then_the_profiles_review_model() {
 }
 
 #[test]
+fn final_and_secrets_reviews_keep_off_the_models_that_write_code_and_fixes() {
+    for (picks, first, rule) in [
+        (
+            "code.claude=opus high",
+            "sonnet",
+            writes_too("Opus", "Sonnet"),
+        ),
+        (
+            "code.claude=opus high; fix.claude=opus high",
+            "sonnet",
+            writes_too("Opus", "Sonnet"),
+        ),
+        (
+            "code.claude=haiku high; fix.claude=opus high",
+            "sonnet",
+            writes_too("Opus", "Sonnet"),
+        ),
+        (
+            "review.claude=haiku high; code.claude=opus high",
+            "haiku",
+            writes_too("Opus", "Haiku"),
+        ),
+        (
+            "code.claude=sonnet xhigh; fix.claude=opus high",
+            "opus",
+            FINAL_RULE.to_string(),
+        ),
+    ] {
+        for role in ["review-final", "review-secrets"] {
+            let rig = claude_on(10.0);
+            others_off(&rig);
+            store(&rig, "costPicks", json!(picks));
+            let (code, v) = found(&rig, role);
+            assert_eq!(code, 0, "{picks} {role}: {v}");
+            assert_eq!(models(&v), claude(first), "{picks} {role}: {v}");
+            assert!(notes(&v).contains(&rule.as_str()), "{picks} {role}: {v}");
+        }
+    }
+}
+
+#[test]
 fn claude_off_in_the_cost_profile_says_so_instead_of_asking_for_an_account() {
     let rig = claude_on(10.0);
     others_off(&rig);

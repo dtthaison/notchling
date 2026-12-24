@@ -196,7 +196,7 @@ pub const ALL_OUT_LABEL: &str = "accounts";
 pub fn every_seat_out(tool: Tool, pool: &str, accounts: &[PoolAccount], now: f64) -> Option<Out> {
     let mut seats = accounts
         .iter()
-        .filter(|a| a.reachable && !a.signed_out && !a.off)
+        .filter(|a| a.reachable && !a.signed_out && !a.login_failed && !a.off)
         .peekable();
     seats.peek()?;
     let mut soonest: Option<f64> = None;
@@ -312,7 +312,11 @@ pub fn rank(
             skipped.push(crate::words::delegate::pool_off(&account.label));
             continue;
         }
-        if !account.reachable || account.signed_out || (account.active && !base_room) {
+        if !account.reachable
+            || account.signed_out
+            || account.login_failed
+            || (account.active && !base_room)
+        {
             continue;
         }
         if let Some(until) = account.blocked_until(tool, model, now) {
@@ -332,13 +336,8 @@ pub fn rank(
         }
         ranked.push((order, account));
     }
-    if capped && ranked.iter().all(|(_, account)| account.login_failed) {
-        ranked.clear();
-    }
     if let Some(caller) = caller {
-        let another =
-            |(_, account): &(usize, &PoolAccount)| account.id != caller && !account.login_failed;
-        if ranked.iter().any(another) {
+        if ranked.iter().any(|(_, account)| account.id != caller) {
             ranked.retain(|(_, account)| account.id != caller);
         }
     }
@@ -346,7 +345,6 @@ pub fn rank(
         .iter()
         .any(|(_, account)| account.unread && !account.active);
     let class = |x: &PoolAccount| match x {
-        x if x.login_failed => 4,
         _ if !waiting => 0,
         x if x.active => 2,
         x if x.unread => 1,

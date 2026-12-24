@@ -348,6 +348,46 @@ fn a_sign_in_a_job_asked_for_reads_as_failed_until_a_good_reading() {
 }
 
 #[test]
+fn a_failed_renewal_or_sign_in_lapses_after_an_hour_until_it_fails_again() {
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    let (w, _chain, _http) = expired_world("lim-lapse");
+    let renewer = FakeRenewer::new(|_| {});
+    *lock(&renewer.result) = Err("couldn't start it".into());
+    let clock = Arc::new(AtomicU64::new(1_800_000_000));
+    let source = ClaudeLimits::new(w.flag.clone(), w.ops.store())
+        .with_clock(ticking(&clock))
+        .with_renewer(renewer.clone());
+
+    source.sync_usage_now();
+    assert_eq!(source.renewal(ID2), Some(RenewState::Failed));
+    clock.fetch_add(3_599, SeqCst);
+    assert_eq!(source.renewal(ID2), Some(RenewState::Failed));
+    clock.fetch_add(1, SeqCst);
+    assert_eq!(source.renewal(ID2), None, "a failed renewal lapses");
+
+    source.sync_usage_now();
+    assert_eq!(
+        source.renewal(ID2),
+        Some(RenewState::Failed),
+        "marked again"
+    );
+
+    clock.fetch_add(3_600, SeqCst);
+    source.sign_in_failed(ID2);
+    assert_eq!(source.renewal(ID2), Some(RenewState::Failed));
+    clock.fetch_add(3_599, SeqCst);
+    assert_eq!(source.renewal(ID2), Some(RenewState::Failed));
+    clock.fetch_add(1, SeqCst);
+    assert_eq!(source.renewal(ID2), None, "a failed sign-in lapses");
+    source.sign_in_failed(ID2);
+    assert_eq!(
+        source.renewal(ID2),
+        Some(RenewState::Failed),
+        "marked again"
+    );
+}
+
+#[test]
 fn a_good_job_clears_a_failed_renewal_and_a_sign_in_that_was_asked_for() {
     let (w, _chain, _http) = expired_world("lim-good-job");
     let renewer = FakeRenewer::new(|_| {});

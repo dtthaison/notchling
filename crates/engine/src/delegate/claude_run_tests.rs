@@ -281,6 +281,28 @@ fn a_child_the_daemon_could_not_record_is_stopped_and_reported_done() {
 }
 
 #[test]
+fn an_error_read_only_from_stderr_says_so() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(Some("/lanes/b")));
+    let line = "Error: not logged in";
+    rig.claude.push(FakeRun {
+        lines: vec![(Stream::Err, line.to_string())],
+        exit: ExitInfo {
+            code: Some(1),
+            signaled: false,
+        },
+        ..FakeRun::ok(&[])
+    });
+    let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);
+    assert_eq!(outcome.error.as_deref(), Some(line));
+    assert!(outcome.stderr_only);
+
+    rig.claude.push(FakeRun::ok(&[INIT, RESULT]));
+    let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);
+    assert!(!outcome.stderr_only);
+}
+
+#[test]
 fn the_child_carries_its_job_id() {
     let mut rig = rig(AcpFake::new());
     rig.deps.claude_target = Some(target(Some("/lanes/b")));

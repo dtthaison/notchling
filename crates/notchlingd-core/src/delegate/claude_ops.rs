@@ -285,7 +285,7 @@ impl ClaudeDelegate {
                     .filter(|entry| entry.account == info.id)
                     .map(|entry| entry.quota.clone())
                     .collect();
-                let unread = report.is_none() && source.paused(&info.id).is_some();
+                let unread = report.is_none();
                 let login_failed = source.renewal(&info.id) == Some(RenewState::Failed);
                 let account = pool_account(Row {
                     jobs: jobs.get(&info.id).copied().unwrap_or(0),
@@ -699,7 +699,8 @@ impl ClaudeDelegate {
             self.quota.finish(entry.id, Progress::Ignored);
         }
         if let Some(source) = self.source() {
-            if text("error").is_some_and(|error| asked_to_sign_in(&error)) {
+            let from_stderr = args.get("stderr").and_then(Value::as_bool) == Some(true);
+            if !from_stderr && text("error").is_some_and(|error| asked_to_sign_in(&error)) {
                 source.sign_in_failed(&job.account);
             } else if args.get("ok").and_then(Value::as_bool).unwrap_or(true) {
                 source.login_worked(&job.account);

@@ -597,6 +597,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         o.error = Some(error);
         o.api_error = seen.api_error;
     } else if code != Some(0) {
+        o.stderr_only = stderr_line.is_some();
         o.error = Some(stderr_line.unwrap_or_else(|| match code {
             Some(code) => format!("Claude Code exited with code {code}."),
             None => "Claude Code was stopped.".into(),

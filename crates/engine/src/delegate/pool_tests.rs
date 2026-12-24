@@ -438,7 +438,7 @@ fn picked_from(accounts: &[PoolAccount], caller: Option<&str>) -> Option<String>
 }
 
 #[test]
-fn a_failed_login_is_picked_only_when_no_other_account_has_room() {
+fn a_failed_login_gets_no_job_even_when_every_other_account_is_full() {
     let dead = PoolAccount {
         login_failed: true,
         ..account("dead", Some(0.0), Some(0.0))
@@ -450,13 +450,26 @@ fn a_failed_login_is_picked_only_when_no_other_account_has_room() {
     let unknown = [dead.clone(), account("unknown", None, None)];
     assert_eq!(picked_from(&unknown, None).as_deref(), Some("unknown"));
     let full = [dead.clone(), account("full", Some(100.0), None)];
-    assert_eq!(picked_from(&full, None).as_deref(), Some("dead"));
-    assert_eq!(
-        picked_from(std::slice::from_ref(&dead), None).as_deref(),
-        Some("dead")
-    );
+    assert_eq!(picked_from(&full, None), None);
+    assert_eq!(picked_from(std::slice::from_ref(&dead), None), None);
     let capped = [dead, busy("busy", 75.0, 1)];
     assert_eq!(picked_from(&capped, None), None);
+    assert!(rank(Tool::Claude, "", &capped, None, true, NOW).capped);
+}
+
+#[test]
+fn every_account_is_out_when_the_only_one_with_room_has_a_failed_login() {
+    let dead = PoolAccount {
+        login_failed: true,
+        ..account("dead", Some(0.0), Some(0.0))
+    };
+    let full = PoolAccount {
+        resets_at: Some(NOW + 60.0),
+        ..account("full", Some(100.0), None)
+    };
+    let out = super::every_seat_out(Tool::Claude, "pool", &[dead.clone(), full], NOW);
+    assert_eq!(out.and_then(|out| out.resets_at), Some(NOW + 60.0));
+    assert!(super::every_seat_out(Tool::Claude, "pool", &[dead], NOW).is_none());
 }
 
 #[test]

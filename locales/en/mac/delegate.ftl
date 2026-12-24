@@ -392,7 +392,7 @@ delegate-claude-reviews-or = { -brand-claude } reviews because the other tools c
 # Printed after delegate-claude-reviews when the role is a final review or a review for secrets, which Opus takes first. Opus is a model name.
 delegate-claude-reviews-final = Final and secrets reviews try Opus first.
 
-# Printed after delegate-claude-reviews when the Cost Profile names one model both for writing code and for reviewing it, so another model reviews. { $writer } is the model that writes code, { $reviewer } the one picked to review; both are model names.
+# Printed after delegate-claude-reviews when the Cost Profile writes code with the model that would have reviewed it, or fixes bugs with Opus on a final or secrets review, so another model reviews. { $writer } is the model that writes code, { $reviewer } the one picked to review; both are model names.
 delegate-claude-reviews-not-writer = The Cost Profile also writes code with { $writer }, so { $reviewer } goes first.
 
 # Added to "no model for …" when a review can't go to Claude because the Cost Profile has Claude switched off.

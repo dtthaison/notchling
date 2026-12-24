@@ -33,6 +33,9 @@ pub fn run_says_signed_out(error: &str) -> bool {
         .split_once("api error: ")
         .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next())
         .and_then(|digits| digits.parse().ok());
+    if status == Some(403) {
+        return lower.contains("run /login") || lower.contains("revoked");
+    }
     signed_out(status, || {
         lower.contains("run /login") || AUTH_WORDS.iter().any(|word| lower.contains(word))
     })
