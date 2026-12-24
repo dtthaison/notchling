@@ -126,7 +126,7 @@ fn the_phase_reads_from_the_config_and_a_pick_is_a_draft() {
     m.set_phase(0);
     assert!(m.changes().is_empty());
     m.set_phase(9);
-    assert_eq!(m.phase(), 3);
+    assert_eq!(m.phase(), 4);
 }
 
 #[test]

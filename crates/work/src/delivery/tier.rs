@@ -4,7 +4,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const FLOOR: &str = "
+pub(super) const FLOOR: &str = "
 .notchling/** .github/** **/CODEOWNERS **/AGENTS.md **/CLAUDE.md **/.claude/** **/.gitattributes .gitmodules
 **/Cargo.toml Cargo.lock **/package.json **/*lock.json **/bun.lock* **/yarn.lock **/pnpm-lock.yaml **/pubspec.*
 **/Package.swift **/Package.resolved **/Podfile* **/go.mod **/go.sum **/requirements*.txt **/pyproject.toml
@@ -12,11 +12,15 @@ const FLOOR: &str = "
 .notchling/delivery.json .github/workflows/** .github/rulesets/** tools/github/** protocol/** crates/protocol/**
 docs/notes/** docs/decisions/** docs/policies/** GOVERNANCE.md **/*token* **/*keychain* **/*oauth* **/*credential*
 **/*secret* **/*login* crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/consent/**
-crates/cluster/src/worker_switch* crates/app/src/accounts/** crates/notchlingd*/src/accounts_* crates/notchlingd*/src/accounts/** crates/notchlingd*/src/vault_* crates/notchlingd*/src/vault/** crates/notchlingd*/src/switch* crates/notchlingd*/src/switch/**
+crates/cluster/src/worker_switch* crates/app/src/accounts/** crates/notchlingd*/src/accounts** crates/notchlingd*/src/vault** crates/notchlingd*/src/switch* crates/notchlingd*/src/switch/**
 crates/engine/src/app_update/** crates/app/src/welcome/updates.rs tools/release/** crates/engine/src/delivery/**
-crates/engine/src/checks/** crates/core/src/guard/** crates/notchlingd*/src/delivery_* crates/notchlingd*/src/delivery/** crates/notchlingd*/src/checks_* crates/notchlingd*/src/checks/**
-crates/notchlingd*/src/autonomy_* crates/notchlingd/src/daemon/routes_tests.rs crates/notchlingd/src/daemon/wiring_checks.rs crates/notchlingd*/src/bots_* crates/notchlingd*/src/bots/** crates/engine/src/bots/** tools/guard/** tools/ci/**
+crates/engine/src/checks/** crates/core/src/guard/** crates/notchlingd*/src/delivery** crates/notchlingd*/src/checks**
+crates/notchlingd*/src/autonomy_* crates/notchlingd/src/daemon/routes_tests.rs crates/notchlingd/src/daemon/wiring_checks.rs crates/notchlingd*/src/bots** crates/engine/src/bots/** tools/guard/** tools/ci/**
 tools/check.sh tools/strip_comments.py docs/goals.md docs/rules.md tools/flaky-tests.txt
+crates/work/src/delivery/** crates/work/src/bots/** crates/work/src/checks/** crates/work/src/github/**
+crates/work/src/release/** crates/notchlingd*/src/github** crates/notchlingd*/src/release**
+crates/engine/src/github/** crates/engine/src/forge/** crates/engine/src/delegate/record*
+crates/engine/src/delegate/review*
 ";
 
 const GOLDENS: [&str; 6] = [
@@ -38,7 +42,7 @@ const SKIPS: [&str; 7] = [
 ];
 const ASSERTIONS: [&str; 5] = ["assert", "expect(", ".toBe", ".toEqual", "verify("];
 
-const DEFAULT_T2: &str = "
+pub(super) const DEFAULT_T2: &str = "
 GOVERNANCE.md ARCHITECTURE.md SECURITY.md LICENSE CHANGELOG.md docs/goals.md docs/rules.md docs/decisions/**
 docs/policies/** docs/notes/** docs/architecture.md docs/agents/** docs/superpowers/** tools/guard/**
 tools/agents/** tools/release/** tools/github/** tools/bots/** tools/protocol/** tools/locale/** tools/check.sh
@@ -46,12 +50,30 @@ tools/test-python.sh tools/lane.sh tools/gh-bot*.sh tools/bundle-next.sh tools/b
 tools/strip_comments.py tools/flaky-tests.txt changes/README.md protocol/** vendor/**
 crates/engine/src/vault/** crates/engine/src/accounts/** crates/engine/src/install/**
 crates/engine/src/consent/** crates/cluster-net/** crates/cluster/src/grant* crates/cluster/src/worker_switch*
-crates/cluster/src/invite* crates/engine/src/grant_files_sys.rs crates/transcript/src/control/grant_value.rs crates/notchlingd*/src/accounts_* crates/notchlingd*/src/accounts/** crates/notchlingd*/src/vault_* crates/notchlingd*/src/vault/**
-crates/notchlingd*/src/hook* crates/notchlingd*/src/hook/** crates/notchlingd*/src/install_* crates/notchlingd*/src/install/** crates/notchlingd*/src/switch* crates/notchlingd*/src/switch/**
-crates/notchlingd*/src/cluster_logins* crates/notchlingd*/src/cluster/logins* crates/notchlingd*/src/cluster_join* crates/notchlingd*/src/cluster/join* crates/notchlingd*/src/cluster_invite* crates/notchlingd*/src/cluster/invite*
+crates/cluster/src/invite* crates/engine/src/grant_files_sys.rs crates/transcript/src/control/grant_value.rs crates/notchlingd*/src/accounts** crates/notchlingd*/src/vault**
+crates/notchlingd*/src/hook* crates/notchlingd*/src/hook/** crates/notchlingd*/src/install** crates/notchlingd*/src/switch* crates/notchlingd*/src/switch/**
+crates/notchlingd*/src/cluster/logins* crates/notchlingd*/src/cluster/join* crates/notchlingd*/src/cluster/invite*
 apps/flutter/lib/features/pairing/** locales/*/consent.ftl locales/languages.json crates/engine/src/bots/**
-crates/engine/src/github/** crates/engine/src/delivery/** crates/notchlingd*/src/bots_* crates/notchlingd*/src/bots/**
-crates/notchlingd*/src/delivery_* crates/notchlingd*/src/delivery/** crates/app/src/welcome/updates.rs
+crates/engine/src/github/** crates/engine/src/delivery/** crates/notchlingd*/src/bots**
+crates/notchlingd*/src/delivery** crates/app/src/welcome/updates.rs
+crates/work/src/delivery/** crates/work/src/bots/** crates/work/src/github/** crates/notchlingd*/src/github**
+crates/engine/src/forge/** crates/engine/src/delegate/record* crates/engine/src/delegate/review*
+";
+
+pub(super) const ALWAYS: &str = "
+.notchling/** .github/** **/CODEOWNERS **/AGENTS.md **/CLAUDE.md **/.claude/** tools/guard/** tools/github/**
+tools/release/** docs/goals.md docs/rules.md docs/policies/** docs/notes/** docs/decisions/** GOVERNANCE.md
+crates/work/src/delivery/** crates/notchlingd*/src/delivery** crates/notchlingd*/src/autonomy_*
+crates/work/src/release/** crates/notchlingd*/src/release** crates/engine/src/github/**
+crates/work/src/github/** crates/notchlingd*/src/github** crates/work/src/bots/verify*
+crates/work/src/bots/verify*/** crates/work/src/bots/verdict* crates/work/src/bots/verdict*/**
+crates/work/src/bots/review* crates/work/src/bots/review*/** crates/work/src/bots/publish*
+crates/work/src/bots/publish*/** crates/notchlingd*/src/bots/verify* crates/notchlingd*/src/bots/verify*/**
+crates/notchlingd*/src/bots/verdict* crates/notchlingd*/src/bots/verdict*/** crates/notchlingd*/src/bots/review*
+crates/notchlingd*/src/bots/review*/** crates/notchlingd*/src/bots/publish*
+crates/notchlingd*/src/bots/publish*/** crates/engine/src/forge/** crates/engine/src/delegate/record*
+crates/engine/src/delegate/review* crates/notchlingd*/src/switch/**
+crates/engine/src/delivery/** crates/notchlingd*/src/switches*
 ";
 
 const DEFAULT_T0: [&str; 5] = [
@@ -138,6 +160,7 @@ struct Glob {
 #[derive(Clone, Debug)]
 pub struct Rules {
     floor: Vec<Glob>,
+    always: Vec<Glob>,
     t2: Vec<Glob>,
     t0: Vec<Glob>,
     t0_new_only: Vec<Glob>,
@@ -156,7 +179,7 @@ fn fold(text: &str) -> String {
     text.to_lowercase()
 }
 
-fn glob_regex(glob: &str) -> Option<Regex> {
+pub(super) fn glob_regex(glob: &str) -> Option<Regex> {
     let mut out = String::new();
     let mut rest = glob;
     while !rest.is_empty() {
@@ -215,6 +238,12 @@ fn ordered(list: &[Glob], path: &str) -> bool {
 fn any_folded(list: &[Glob], path: &str) -> bool {
     let path = fold(path);
     list.iter().any(|g| !g.negate && g.rx.is_match(&path))
+}
+
+fn ends(file: &FileChange) -> Vec<&str> {
+    std::iter::once(file.path.as_str())
+        .chain(file.previous.as_deref())
+        .collect()
 }
 
 fn strings(value: Option<&Value>) -> Option<Vec<String>> {
@@ -283,6 +312,7 @@ impl Rules {
     fn built_in(broken: bool) -> Rules {
         Rules {
             floor: globs(&words(FLOOR), true),
+            always: globs(&words(ALWAYS), true),
             t2: globs(&words(DEFAULT_T2), true),
             t0: globs(&DEFAULT_T0, false),
             t0_new_only: globs(&DEFAULT_T0_NEW_ONLY, false),
@@ -306,20 +336,29 @@ impl Rules {
         file.added && (ordered(&self.t0_new_only, &file.path) || self.is_test(&file.path))
     }
 
+    fn weakens_the_proof(&self, file: &FileChange) -> bool {
+        let ends = ends(file);
+        (!file.added && ends.iter().any(|e| rewrites_golden(e)))
+            || ((file.removed || file.weakened) && ends.iter().any(|e| self.is_test(e)))
+    }
+
+    pub fn always_waits(&self, files: &[FileChange]) -> bool {
+        self.broken
+            || files.iter().any(|file| {
+                ends(file).iter().any(|e| any_folded(&self.always, e))
+                    || self.weakens_the_proof(file)
+            })
+    }
+
     fn file_tier(&self, file: &FileChange) -> Tier {
-        let ends: Vec<&str> = std::iter::once(file.path.as_str())
-            .chain(file.previous.as_deref())
-            .collect();
+        let ends = ends(file);
         if ends
             .iter()
             .any(|e| any_folded(&self.floor, e) || any_folded(&self.t2, e))
         {
             return Tier::T2;
         }
-        if !file.added && ends.iter().any(|e| rewrites_golden(e)) {
-            return Tier::T2;
-        }
-        if (file.removed || file.weakened) && ends.iter().any(|e| self.is_test(e)) {
+        if self.weakens_the_proof(file) {
             return Tier::T2;
         }
         if ends.iter().all(|e| ordered(&self.t0, e)) {

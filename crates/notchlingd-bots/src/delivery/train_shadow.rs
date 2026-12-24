@@ -1,6 +1,7 @@
 use super::{lock, Train};
 use notchling_work::delivery::evidence::Facts;
 use notchling_work::delivery::shadow::{self, End};
+use notchling_work::delivery::tier::Tier;
 use notchling_work::delivery::train::types::ReadyPull;
 use notchling_work::github::Repo;
 use std::collections::BTreeSet;
@@ -45,14 +46,14 @@ impl Train {
                 main: Some(main.to_string()),
                 ..Facts::default()
             };
-            let (would, because) = shadow::would_merge(pull.alone, &facts);
+            let tier = if pull.alone { Tier::T2 } else { Tier::T1 };
+            let judgement = shadow::would_merge(tier, pull.alone, &facts);
             shadow::observe(
                 &self.data_dir,
                 &project,
                 pull.number,
                 &pull.head,
-                would,
-                because,
+                &judgement,
                 now,
             )?;
             seen.insert(pull.number);

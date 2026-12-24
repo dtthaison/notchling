@@ -18,11 +18,12 @@ fn sample_paths(tier: Tier) -> &'static [&'static str] {
 }
 
 pub fn autonomy(config: &Config, conditions: &Conditions) -> Value {
+    let level = autonomy::from_config(config, conditions);
     let tiers: Vec<Value> = [Tier::T0, Tier::T1, Tier::T2]
         .into_iter()
         .map(|tier| {
             let facts = evidence::wired(sample_paths(tier));
-            let verdict = evidence::judge(config, conditions, tier, &facts);
+            let verdict = evidence::judge(config, conditions, tier, level, false, &facts);
             let have: Vec<Value> = Item::ALL
                 .into_iter()
                 .filter(|item| !verdict.missing.contains(item))
@@ -41,7 +42,7 @@ pub fn autonomy(config: &Config, conditions: &Conditions) -> Value {
     json!({
         "phase": config.phase,
         "conditions": conditions,
-        "repoLevel": autonomy::from_config(config, conditions),
+        "repoLevel": level,
         "repoWhy": why_values(&evidence::repo_blockers(config, conditions)),
         "tiers": tiers,
     })

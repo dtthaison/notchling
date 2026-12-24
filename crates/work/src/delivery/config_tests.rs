@@ -55,19 +55,19 @@ fn committed_file_is_valid() {
 }
 
 #[test]
-fn phase_defaults_to_zero_and_reads_zero_to_three() {
+fn phase_defaults_to_zero_and_reads_zero_to_four() {
     assert_eq!(Config::defaults().phase, 0);
     let absent = patched("phase", None);
     assert_eq!(parse(&absent).unwrap().phase, 0);
-    for phase in 0..=3u8 {
+    for phase in 0..=4u8 {
         let text = patched("phase", Some(json!(phase)));
         assert_eq!(parse(&text).unwrap().phase, phase);
     }
 }
 
 #[test]
-fn phase_outside_zero_to_three_is_invalid() {
-    for value in [json!(4), json!(255), json!(-1), json!("1"), json!(1.5)] {
+fn phase_outside_zero_to_four_is_invalid() {
+    for value in [json!(5), json!(255), json!(-1), json!("1"), json!(1.5)] {
         let text = patched("phase", Some(value.clone()));
         assert!(parse(&text).is_err(), "{value}");
     }
@@ -309,7 +309,7 @@ fn bad_values_name_their_field() {
         ("branch", json!("a//b"), "branch"),
         ("branch", json!("foo.lock/bar"), "branch"),
         ("branch", json!(".hidden"), "branch"),
-        ("phase", json!(4), "phase"),
+        ("phase", json!(5), "phase"),
         ("main", json!("Release"), "main"),
         ("main", json!("1st"), "main"),
         ("main", json!(""), "main"),

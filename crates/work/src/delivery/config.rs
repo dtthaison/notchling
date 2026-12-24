@@ -9,7 +9,7 @@ use std::fmt;
 pub const FILE: &str = ".notchling/delivery.json";
 pub const VERSION: u32 = 1;
 pub const MAX_BYTES: usize = 64 * 1024;
-pub const MAX_PHASE: u8 = 3;
+pub const MAX_PHASE: u8 = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
@@ -387,7 +387,11 @@ pub fn validate_fields(config: &Config) -> Result<(), Problem> {
         return Err(Problem::Version(config.version));
     }
     identity(config)?;
-    ensure(config.phase <= MAX_PHASE, "phase", "must be 0, 1, 2 or 3")?;
+    ensure(
+        config.phase <= MAX_PHASE,
+        "phase",
+        "must be 0, 1, 2, 3 or 4",
+    )?;
     apps(config)?;
     tiers(&config.tiers)?;
     capabilities(&config.capabilities)?;

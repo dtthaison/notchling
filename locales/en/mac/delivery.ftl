@@ -116,7 +116,7 @@ delivery-ci-none = no CI checks named in .notchling/checks.json
 delivery-ci-error = .notchling/checks.json is broken: { $error }
 # In notchling checks ci, when only its ci part has a mistake. $problem is what is wrong.
 delivery-ci-broken = the ci part is broken, so Delivery ignores it: { $problem }
-# In notchling delivery status, the Autonomy level the project's file allows. $level is Ask or Tiered; $phase is a number from 0 to 3.
+# In notchling delivery status, the Autonomy level the project's file allows. $level is Ask, Tiered or Full; $phase is a number from 0 to 4.
 delivery-autonomy-repo = Autonomy from .notchling/delivery.json: { $level } (phase { $phase })
 # In notchling delivery status, why the project's file still gives Ask. $why is one or more sentences.
 delivery-autonomy-why = Still Ask because: { $why }

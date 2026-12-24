@@ -266,7 +266,7 @@ impl Train {
         let report = shadow::report(&self.data_dir, Some(project), self.now())?;
         let missing = shadow::merge_missing(
             self.gate_pinned(project),
-            report.compared,
+            report.compared_at(self.level_run_at(project)),
             &self.sources_of(project),
         );
         #[cfg(test)]
@@ -292,6 +292,17 @@ impl Train {
 
     pub fn link_stores(&self, stores: Arc<dyn crate::delivery_facts::Stores>) {
         let _ = self.stores.set(stores);
+    }
+
+    pub fn level_run_at(&self, project: &str) -> autonomy::Level {
+        let Some(config) = Repo::parse(project)
+            .ok()
+            .and_then(|repo| self.config(&repo).ok())
+        else {
+            return autonomy::Level::Ask;
+        };
+        let local = autonomy::local_level(&self.data_dir, project).unwrap_or_default();
+        autonomy::from_phase(config.phase).min(local)
     }
 
     fn sources_of(&self, project: &str) -> Sources {
@@ -337,15 +348,16 @@ impl Train {
         } else {
             self.unpin_gate(&project);
         }
+        let local = autonomy::local_level(&self.data_dir, &project).unwrap_or_default();
+        let run_at = autonomy::from_phase(config.phase).min(local);
         let compared = shadow::report(&self.data_dir, Some(&project), self.now())
-            .map(|report| report.compared)
+            .map(|report| report.compared_at(run_at))
             .unwrap_or(false);
         let conditions = Conditions {
             gate_pinned: self.gate_pinned(&project),
             merge_switch_on: self.merge_switch(&project).is_on(),
             shadow_compared: compared,
         };
-        let local = autonomy::local_level(&self.data_dir, &project).unwrap_or_default();
         let stored = autonomy::repo_level(config.phase, &conditions);
         Policy {
             level: autonomy::effective(Some(stored), local),

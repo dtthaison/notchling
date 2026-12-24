@@ -1,4 +1,4 @@
-use super::autonomy::{Condition, Conditions, TIERED_PHASE};
+use super::autonomy::{Condition, Conditions, Level, TIERED_PHASE};
 use super::config::Config;
 use super::tier::Tier;
 use serde::{Deserialize, Serialize};
@@ -152,6 +152,15 @@ impl Blocker {
         }
     }
 
+    pub fn title_at(self, level: Level) -> &'static str {
+        match self {
+            Blocker::AlwaysPerson if level == Level::Full => {
+                notchling_locale::settings::evidence_blocker_always()
+            }
+            other => other.title(),
+        }
+    }
+
     pub fn title(self) -> &'static str {
         use notchling_locale::settings as words;
         match self {
@@ -182,10 +191,17 @@ pub struct Verdict {
     pub blockers: Vec<Blocker>,
 }
 
-pub fn judge(config: &Config, conditions: &Conditions, tier: Tier, facts: &Facts) -> Verdict {
+pub fn judge(
+    config: &Config,
+    conditions: &Conditions,
+    tier: Tier,
+    level: Level,
+    always: bool,
+    facts: &Facts,
+) -> Verdict {
     let missing = missing(facts);
     let mut blockers = repo_blockers(config, conditions);
-    if tier == Tier::T2 {
+    if always || (tier == Tier::T2 && level != Level::Full) {
         blockers.push(Blocker::AlwaysPerson);
     }
     if facts.budget_held {

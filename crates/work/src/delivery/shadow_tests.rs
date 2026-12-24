@@ -1,9 +1,11 @@
-use super::evidence::Facts;
+use super::autonomy::Level;
+use super::evidence::{Facts, Item};
 use super::shadow::{
-    entries, merge_missing, observe, open_pulls, report, settle, tally, would_merge, End, Need,
-    DAY, MIN_SETTLED,
+    entries, merge_missing, observe, open_pulls, passed, report, settle, tally, would_merge, End,
+    Judged, Judgement, Need, DAY, DOC, JUDGE, KEPT_PASS_DAYS, MIN_DAYS, MIN_SETTLED,
 };
 use super::sources::Sources;
+use super::tier::Tier;
 use notchling_engine::sessions::testutil::TempDir;
 
 fn full() -> Facts {
@@ -27,16 +29,69 @@ fn full() -> Facts {
     }
 }
 
-#[test]
-fn full_evidence_off_the_floor_would_merge() {
-    assert_eq!(would_merge(false, &full()), (true, Vec::new()));
+fn yes() -> Judged {
+    Judged {
+        would_merge: true,
+        waits: false,
+        because: Vec::new(),
+    }
+}
+
+fn no() -> Judged {
+    Judged {
+        would_merge: false,
+        waits: false,
+        because: vec!["x".into()],
+    }
+}
+
+fn waits() -> Judged {
+    Judged {
+        would_merge: false,
+        waits: true,
+        because: vec!["wait".into()],
+    }
+}
+
+fn judged(tiered: Judged, full: Judged) -> Judgement {
+    Judgement {
+        tier: Tier::T1,
+        pending: Vec::new(),
+        tiered,
+        full,
+    }
+}
+
+fn both(one: Judged) -> Judgement {
+    judged(one.clone(), one)
+}
+
+fn said(would: bool) -> Judgement {
+    both(if would { yes() } else { no() })
+}
+
+fn a_week(data: &std::path::Path, project: &str) {
+    for day in 0..MIN_DAYS {
+        passed(data, project, 100 + day * DAY).unwrap();
+    }
 }
 
 #[test]
-fn the_floor_never_would_merge() {
-    let (would, because) = would_merge(true, &full());
-    assert!(!would);
-    assert_eq!(because.len(), 1);
+fn full_evidence_off_the_floor_would_merge() {
+    let found = would_merge(Tier::T1, false, &full());
+    assert_eq!((found.tiered.clone(), found.full), (yes(), yes()));
+    assert!(found.pending.is_empty());
+}
+
+#[test]
+fn a_t2_change_waits_at_tiered_and_lands_at_full_unless_it_always_waits() {
+    let found = would_merge(Tier::T2, false, &full());
+    assert!(!found.tiered.would_merge && found.tiered.waits);
+    assert_eq!(found.tiered.because.len(), 1);
+    assert_eq!(found.full, yes());
+    let found = would_merge(Tier::T2, true, &full());
+    assert!(found.full.waits && !found.full.would_merge);
+    assert_ne!(found.full.because, found.tiered.because);
 }
 
 #[test]
@@ -44,17 +99,41 @@ fn missing_evidence_is_named() {
     let mut facts = full();
     facts.repro_checked = false;
     facts.queued = false;
-    let (would, because) = would_merge(false, &facts);
-    assert!(!would);
-    assert_eq!(because.len(), 2);
+    let found = would_merge(Tier::T1, false, &facts);
+    assert!(!found.tiered.would_merge && !found.tiered.waits);
+    assert_eq!(found.tiered.because.len(), 2);
+}
+
+#[test]
+fn the_smoke_run_is_pending_and_not_missing() {
+    let facts = Facts {
+        app_change: true,
+        smoke_on_m1: false,
+        ..full()
+    };
+    let found = would_merge(Tier::T1, false, &facts);
+    assert_eq!(found.tiered, yes());
+    assert_eq!(found.full, yes());
+    assert_eq!(found.pending, vec![Item::SmokeOnM1]);
+}
+
+#[test]
+fn a_spent_budget_is_named() {
+    let facts = Facts {
+        budget_held: true,
+        ..full()
+    };
+    let found = would_merge(Tier::T1, false, &facts);
+    assert!(!found.tiered.would_merge);
+    assert_eq!(found.tiered.because.len(), 1);
 }
 
 #[test]
 fn an_observation_updates_one_open_row() {
     let tmp = TempDir::new("shadow");
     let data = tmp.path("data");
-    observe(&data, "Octo/Hello", 7, "h1", false, vec!["x".into()], 100).unwrap();
-    observe(&data, "octo/hello", 7, "h2", true, Vec::new(), 200).unwrap();
+    observe(&data, "Octo/Hello", 7, "h1", &said(false), 100).unwrap();
+    observe(&data, "octo/hello", 7, "h2", &said(true), 200).unwrap();
     let rows = entries(&data, Some("octo/hello")).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].head, "h2");
@@ -67,7 +146,7 @@ fn an_observation_updates_one_open_row() {
 fn settling_closes_the_row_once() {
     let tmp = TempDir::new("shadow");
     let data = tmp.path("data");
-    observe(&data, "octo/hello", 7, "h1", true, Vec::new(), 100).unwrap();
+    observe(&data, "octo/hello", 7, "h1", &said(true), 100).unwrap();
     settle(&data, "octo/hello", 7, End::Merged, 300).unwrap();
     settle(&data, "octo/hello", 7, End::Closed, 400).unwrap();
     let rows = entries(&data, None).unwrap();
@@ -80,7 +159,7 @@ fn settling_closes_the_row_once() {
 fn open_is_not_settled() {
     let tmp = TempDir::new("shadow");
     let data = tmp.path("data");
-    observe(&data, "octo/hello", 7, "h1", true, Vec::new(), 100).unwrap();
+    observe(&data, "octo/hello", 7, "h1", &said(true), 100).unwrap();
     settle(&data, "octo/hello", 7, End::Open, 300).unwrap();
     assert_eq!(entries(&data, None).unwrap()[0].end, End::Open);
 }
@@ -96,11 +175,11 @@ fn disagreements_are_the_ends_that_differ() {
         (4, false, End::Closed),
         (5, true, End::Open),
     ] {
-        observe(&data, "octo/hello", n, "h", would, Vec::new(), 100).unwrap();
+        observe(&data, "octo/hello", n, "h", &said(would), 100).unwrap();
         settle(&data, "octo/hello", n, end, 150).unwrap();
     }
     let rows = entries(&data, None).unwrap();
-    let counts = tally(&rows);
+    let counts = tally(&rows, Level::Tiered);
     assert_eq!((counts.seen, counts.open), (5, 1));
     assert_eq!((counts.agree, counts.disagree), (2, 2));
     assert_eq!((counts.merged, counts.closed), (2, 2));
@@ -113,9 +192,10 @@ fn disagreements_are_the_ends_that_differ() {
 
 fn settled_rows(data: &std::path::Path, project: &str, count: u64, would: bool) {
     for n in 1..=count {
-        observe(data, project, n, "h", would, Vec::new(), 100).unwrap();
+        observe(data, project, n, "h", &said(would), 100).unwrap();
         settle(data, project, n, End::Merged, 150).unwrap();
     }
+    a_week(data, project);
 }
 
 #[test]
@@ -151,7 +231,7 @@ fn one_projects_record_does_not_compare_another() {
     let tmp = TempDir::new("shadow");
     let data = tmp.path("data");
     settled_rows(&data, "octo/old", MIN_SETTLED, true);
-    observe(&data, "octo/new", 1, "h", true, Vec::new(), 100 + 8 * DAY).unwrap();
+    observe(&data, "octo/new", 1, "h", &said(true), 100 + 8 * DAY).unwrap();
     assert!(
         report(&data, Some("octo/old"), 100 + 8 * DAY)
             .unwrap()
@@ -172,8 +252,7 @@ fn evidence_with_no_record_is_named_as_missing_no_record() {
         main: Some("a".into()),
         ..Facts::default()
     };
-    let (would, because) = would_merge(false, &facts);
-    assert!(!would);
+    let because = would_merge(Tier::T1, false, &facts).tiered.because;
     assert!(!because.is_empty());
     assert!(because
         .iter()
@@ -185,7 +264,7 @@ fn evidence_with_no_record_is_named_as_missing_no_record() {
 fn under_a_week_is_not_compared() {
     let tmp = TempDir::new("shadow");
     let data = tmp.path("data");
-    observe(&data, "octo/hello", 1, "h", true, Vec::new(), 100).unwrap();
+    observe(&data, "octo/hello", 1, "h", &said(true), 100).unwrap();
     settle(&data, "octo/hello", 1, End::Merged, 150).unwrap();
     let made = report(&data, None, 100 + 6 * DAY).unwrap();
     assert!(!made.compared);
@@ -228,4 +307,111 @@ fn the_merge_switch_names_each_condition_whose_source_is_missing() {
     assert!(merge_missing(false, true, &sourced()).contains(&Need::GatePinned));
     assert!(merge_missing(true, false, &sourced()).contains(&Need::ShadowCompared));
     assert!(Need::ALL.iter().all(|need| !need.title().is_empty()));
+}
+
+fn ended(data: &std::path::Path, pull: u64, judgement: &Judgement, end: End) {
+    observe(data, "octo/hello", pull, "h", judgement, 100).unwrap();
+    settle(data, "octo/hello", pull, end, 150).unwrap();
+}
+
+#[test]
+fn agreement_is_counted_for_each_level() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    let t2 = judged(waits(), yes());
+    let t2_missing = judged(
+        Judged {
+            because: vec!["wait".into(), "x".into()],
+            ..waits()
+        },
+        no(),
+    );
+    for (pull, judgement, end) in [
+        (1, &both(waits()), End::Merged),
+        (2, &both(waits()), End::Closed),
+        (3, &both(yes()), End::Merged),
+        (4, &both(yes()), End::Closed),
+        (5, &both(no()), End::Merged),
+        (6, &both(no()), End::Closed),
+        (7, &t2, End::Merged),
+        (8, &t2_missing, End::Merged),
+    ] {
+        ended(&data, pull, judgement, end);
+    }
+    observe(&data, "octo/hello", 9, "h", &both(yes()), 100).unwrap();
+    let made = report(&data, None, 200).unwrap();
+    let numbers = |rows: &[super::shadow::Entry]| rows.iter().map(|e| e.pull).collect::<Vec<_>>();
+    assert_eq!(numbers(&made.disagreements), vec![4, 5]);
+    assert_eq!(numbers(&made.full.disagreements), vec![4, 5, 8]);
+    assert_eq!((made.counts.agree, made.counts.disagree), (6, 2));
+    assert_eq!((made.full.counts.agree, made.full.counts.disagree), (5, 3));
+    assert_eq!((made.counts.open, made.full.counts.open), (1, 1));
+}
+
+#[test]
+fn seven_different_days_complete_the_comparison() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    for n in 1..=MIN_SETTLED {
+        ended(&data, n, &said(true), End::Merged);
+    }
+    for day in 0..3 {
+        passed(&data, "octo/hello", 100 + day * DAY).unwrap();
+        passed(&data, "Octo/Hello", 200 + day * DAY).unwrap();
+    }
+    let made = report(&data, Some("octo/hello"), 100 + 7 * DAY).unwrap();
+    assert_eq!((made.days, made.passes), (7, 3));
+    assert_eq!(made.last_pass, Some(200 + 2 * DAY));
+    assert!(!made.compared && !made.full.compared);
+    for day in 3..MIN_DAYS {
+        passed(&data, "octo/hello", 100 + day * DAY).unwrap();
+    }
+    let made = report(&data, Some("octo/hello"), 100 + 7 * DAY).unwrap();
+    assert_eq!(made.passes, MIN_DAYS);
+    assert!(made.compared && made.full.compared);
+    assert!(made.compared_at(Level::Ask) && made.compared_at(Level::Full));
+}
+
+#[test]
+fn each_level_is_compared_by_what_would_merge_at_it() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    for n in 1..=MIN_SETTLED {
+        ended(&data, n, &judged(waits(), yes()), End::Merged);
+    }
+    a_week(&data, "octo/hello");
+    let made = report(&data, Some("octo/hello"), 100 + 7 * DAY).unwrap();
+    assert!(!made.compared_at(Level::Tiered));
+    assert!(!made.compared_at(Level::Ask));
+    assert!(made.compared_at(Level::Full));
+}
+
+#[test]
+fn only_the_last_days_of_passes_are_kept() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    for day in 0..KEPT_PASS_DAYS as u64 + 5 {
+        passed(&data, "octo/hello", day * DAY).unwrap();
+    }
+    let made = report(&data, None, 100 * DAY).unwrap();
+    assert_eq!(made.passes, KEPT_PASS_DAYS as u64);
+}
+
+#[test]
+fn a_record_another_judge_made_starts_the_week_again() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    ended(&data, 1, &said(true), End::Merged);
+    a_week(&data, "octo/hello");
+    notchling_engine::store::update_doc(&data, DOC, |old| {
+        let now = format!("\"judge\":{JUDGE}");
+        let other = format!("\"judge\":{}", JUDGE + 1);
+        Ok(old.map(|text| text.replace(&now, &other)))
+    })
+    .unwrap();
+    let made = report(&data, None, 100 + 8 * DAY).unwrap();
+    assert_eq!((made.counts.seen, made.passes), (0, 0));
+    assert!(made.since.is_none() && made.last_pass.is_none());
+    passed(&data, "octo/hello", 100).unwrap();
+    assert_eq!(report(&data, None, 100).unwrap().passes, 1);
 }

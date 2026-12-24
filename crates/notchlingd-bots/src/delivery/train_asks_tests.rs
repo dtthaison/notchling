@@ -14,6 +14,7 @@ use notchling_engine::consent::DELIVERY_TRAIN;
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, OpSpec};
 use notchling_work::delivery::shadow::{self, End};
+use notchling_work::delivery::tier::Tier;
 use notchling_work::delivery::train::history::{self, Kind as Logged};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -254,7 +255,13 @@ impl Rig {
         let now = self.train.train.now();
         for n in 1..=shadow::MIN_SETTLED {
             let would = n != shadow::MIN_SETTLED;
-            shadow::observe(&dir, "octo/hello", n, "h", would, Vec::new(), now).expect("observe");
+            let mut judgement = shadow::would_merge(Tier::T1, false, &Default::default());
+            judgement.tiered.would_merge = would;
+            judgement.tiered.because = Vec::new();
+            shadow::observe(&dir, "octo/hello", n, "h", &judgement, now).expect("observe");
+        }
+        for day in 0..shadow::MIN_DAYS {
+            shadow::passed(&dir, "octo/hello", now + day * shadow::DAY).expect("passed");
         }
         self.train
             .clock

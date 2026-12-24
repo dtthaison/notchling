@@ -132,6 +132,9 @@ settings-evidence-no-record = missing: no record
 # Why a change still waits for a person: T2 changes always do.
 settings-evidence-blocker-t2 = T2 changes always wait for a person.
 
+# Why a change still waits for a person at the Full level: it touches a path or a test that no level merges without one.
+settings-evidence-blocker-always = This change waits for a person at every level.
+
 # Why a change still waits for a person: the project's token budget is spent or what it spent could not be read.
 settings-evidence-blocker-budget = The project's token budget is spent, or what it spent couldn't be read.
 
@@ -1328,18 +1331,20 @@ settings-delivery-release-failed = The release switch couldn't be changed: { $wh
 # Field title: how many changes the train tests and lands together.
 settings-delivery-batch = Batch size
 
-# Field title: how far the merge train may go on its own. The four choices follow; keep them short.
+# Field title: how far the merge train may go on its own. The five choices follow; keep them short.
 settings-delivery-phase = Phase
 settings-delivery-phase-shadow = Shadow
 settings-delivery-phase-train = Train
 settings-delivery-phase-small = Small
 settings-delivery-phase-reviewer = Reviewer
+settings-delivery-phase-full = Full
 
 # One line under the Phase choice for the phase picked.
 settings-delivery-phase-note-shadow = Shadow: the train does not run. Changes are only tiered and counted.
 settings-delivery-phase-note-train = Train: the train lands only changes you approved at their latest commit.
 settings-delivery-phase-note-small = Small: the train also lands small changes in the auto zone with no approval. Raise it only after a week at Train.
 settings-delivery-phase-note-reviewer = Reviewer: the train also lands normal changes the reviewer bot approved. Raise it only after a week at Small.
+settings-delivery-phase-note-full = Full: every change may merge on evidence, except the paths that always wait. Raise it only after a week at Reviewer.
 
 # Counts under the merge train; $landed, $held and $ejected are numbers.
 settings-delivery-train-counts = { $landed } landed · { $held } held · { $ejected } sent back
