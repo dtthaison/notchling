@@ -58,6 +58,11 @@ struct Fake {
     acting: AtomicBool,
     sink: MemorySink,
     fetched: Mutex<f64>,
+    session_of_b: Mutex<f64>,
+    unread_b: AtomicBool,
+    paused: Mutex<Vec<String>>,
+    failed: Mutex<Vec<String>>,
+    unopenable: Mutex<Vec<String>>,
 }
 
 fn window(percent: f64) -> Option<UsageWindow> {
@@ -90,6 +95,11 @@ impl Fake {
             acting: AtomicBool::new(true),
             sink: MemorySink::new(),
             fetched: Mutex::new(1_800_000_000.0),
+            session_of_b: Mutex::new(30.0),
+            unread_b: AtomicBool::new(false),
+            paused: Mutex::new(Vec::new()),
+            failed: Mutex::new(Vec::new()),
+            unopenable: Mutex::new(Vec::new()),
         }
     }
 
@@ -119,7 +129,9 @@ impl ClaudeSource for Fake {
     fn usage(&self, id: &str) -> Option<AccountUsage> {
         let (session, week) = match id {
             "a" => (10.0, 70.0),
-            "b" => (30.0, 20.0),
+            "b" if !self.unread_b.load(Ordering::SeqCst) => {
+                (*self.session_of_b.lock().unwrap(), 20.0)
+            }
             _ => return None,
         };
         Some(AccountUsage {
@@ -132,6 +144,32 @@ impl ClaudeSource for Fake {
     fn lanes(&self) -> Vec<LaneInfo> {
         self.lanes.lock().unwrap().clone()
     }
+    fn paused(&self, id: &str) -> Option<notchling_engine::limits::paused::Paused> {
+        self.paused
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p == id)
+            .then(|| {
+                notchling_engine::limits::paused::Paused::login_expired(Some(
+                    *self.fetched.lock().unwrap(),
+                ))
+            })
+    }
+    fn renewal(&self, id: &str) -> Option<notchling_engine::limits::renew::RenewState> {
+        self.failed
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|failed| failed == id)
+            .then_some(notchling_engine::limits::renew::RenewState::Failed)
+    }
+    fn sign_in_failed(&self, id: &str) {
+        self.failed.lock().unwrap().push(id.to_string());
+    }
+    fn login_worked(&self, id: &str) {
+        self.failed.lock().unwrap().retain(|failed| failed != id);
+    }
     fn switch_to(&self, _: &str) -> Result<(), String> {
         panic!("a switch was made");
     }
@@ -142,6 +180,15 @@ impl ClaudeSource for Fake {
         self.acting.load(Ordering::SeqCst)
     }
     fn open_temporary_lane(&self, id: &str) -> Result<LaneInfo, String> {
+        if self
+            .unopenable
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|held| held == id)
+        {
+            return Err("No saved login for that account.".into());
+        }
         self.opened.fetch_add(1, Ordering::SeqCst);
         let mut opened = lane(id);
         opened.name = format!("new-{id}");
@@ -194,7 +241,7 @@ fn picked(choice: Result<Choice, String>) -> (String, Option<String>) {
 
 #[test]
 fn room_is_the_larger_of_session_and_week() {
-    let accounts = accounts_of(&Fake::new(vec![]));
+    let accounts = accounts_of(&Fake::new(vec![]), T0);
     let used: Vec<Option<f64>> = accounts.iter().map(|a| a.used).collect();
     assert_eq!(used, vec![Some(70.0), Some(30.0), None]);
     assert!(accounts[2].needs_login);
@@ -907,76 +954,5 @@ fn a_lane_named_by_another_spelling_of_its_folder_is_still_in_use() {
     assert!(s.fake.closed().is_empty());
 }
 
-const LIMIT: &str = "Claude AI usage limit reached|1800086400";
-
-fn finish_with(s: &Setup, job: &str, error: &str, now: f64) {
-    s.ops
-        .done(
-            &json!({"job": job, "ok": false, "error": error}),
-            Some(CLI),
-            now,
-        )
-        .unwrap();
-}
-
-fn limited(tag: &str) -> Setup {
-    let s = setup(tag, vec![lane("a"), lane("b")], &["a", "b"]);
-    let first = s.account(json!({}), T0);
-    assert_eq!(first["id"], "b");
-    finish_with(&s, first["job"].as_str().unwrap(), LIMIT, T0 + 5.0);
-    s
-}
-
-#[test]
-fn a_limit_error_is_stored_and_the_next_pick_goes_to_another_account() {
-    let s = limited("limit-hit");
-    let hits = s.ops.quota.hits(T0 + 6.0);
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].account, "b");
-    assert_eq!(hits[0].quota.out.pool, "Claude Code");
-    assert!(hits[0].quota.out.resets_at.unwrap() > T0);
-    let stored = DelegateQuota::open(&s.dir, Tool::Claude);
-    assert_eq!(stored.hits(T0 + 6.0).len(), 1);
-    let again = s.account(json!({}), T0 + 10.0);
-    assert_eq!(again["id"], "a");
-}
-
-#[test]
-fn an_error_without_a_limit_stores_nothing() {
-    let s = setup("no-limit", vec![lane("a"), lane("b")], &["a", "b"]);
-    let job = s.job(json!({}), T0);
-    finish_with(&s, &job, "The job did not run.", T0 + 5.0);
-    assert!(s.ops.quota.hits(T0 + 6.0).is_empty());
-}
-
-#[test]
-fn every_account_out_refuses_with_limit_reached() {
-    let s = limited("all-out");
-    let second = s.account(json!({}), T0 + 10.0);
-    assert_eq!(second["id"], "a");
-    finish_with(&s, second["job"].as_str().unwrap(), LIMIT, T0 + 15.0);
-    let reply = s.account(json!({}), T0 + 20.0);
-    assert_eq!(reply["refused"]["code"], "limit_reached");
-    let message = reply["refused"]["message"].as_str().unwrap();
-    assert!(message.contains("at its limit"), "{message}");
-}
-
-#[test]
-fn a_named_account_that_is_out_still_runs() {
-    let s = limited("named-out");
-    let reply = s.account(json!({"account": "b"}), T0 + 10.0);
-    assert_eq!(reply["id"], "b");
-}
-
-#[test]
-fn a_later_usage_reading_with_room_clears_the_hit() {
-    let s = limited("cleared");
-    assert_eq!(s.account(json!({}), T0 + 10.0)["id"], "a");
-    *s.fake.fetched.lock().unwrap() = T0 + 100.0;
-    let reply = s.account(json!({}), T0 + 110.0);
-    assert_eq!(reply["id"], "b");
-    assert!(s.ops.quota.hits(T0 + 111.0).is_empty());
-}
-
-#[path = "claude_late_tests.rs"]
-mod late;
+#[path = "claude_ops_room_tests.rs"]
+mod room;

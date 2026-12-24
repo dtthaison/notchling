@@ -123,6 +123,9 @@ pub(crate) fn done_args(target: &ClaudeTarget, outcome: &Outcome) -> Value {
     if let Some(error) = &outcome.error {
         args["error"] = json!(error.chars().take(MAX_ERROR).collect::<String>());
     }
+    if outcome.stderr_only {
+        args["stderr"] = json!(true);
+    }
     args
 }
 

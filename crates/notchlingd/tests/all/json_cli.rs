@@ -331,7 +331,7 @@ fn delegate_models_for_names_the_model_to_use() {
         (
             1,
             "",
-            "no model for review-final; run delegate-models (failed)\n"
+            "no model for review-final; run delegate-models. Turn on Codex, Antigravity or a Claude account for delegated work in Settings → Delegation. (failed)\n"
         )
     );
 

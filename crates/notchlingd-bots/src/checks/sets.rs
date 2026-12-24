@@ -14,7 +14,7 @@ use std::sync::Mutex;
 pub const DEFAULT_SET: &str = "fast";
 
 pub const REVIEW_SINCE_ENV: &str = "NOTCHLING_REVIEW_SINCE";
-pub const REVIEW_NOT_BY_ENV: &str = "NOTCHLING_REVIEW_NOT_BY";
+pub const REVIEW_NOT_BY_ENV: &str = notchling_engine::delegate::review_loop::NOT_BY_ENV;
 
 pub fn review_env(args: &Value, name: &str) -> Option<String> {
     let (key, long, ok): (&str, usize, fn(char) -> bool) = match name {

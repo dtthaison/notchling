@@ -33,6 +33,10 @@ pub struct PoolAccount {
     pub held: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pools: Vec<PoolUse>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub login_failed: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -192,7 +196,7 @@ pub const ALL_OUT_LABEL: &str = "accounts";
 pub fn every_seat_out(tool: Tool, pool: &str, accounts: &[PoolAccount], now: f64) -> Option<Out> {
     let mut seats = accounts
         .iter()
-        .filter(|a| a.reachable && !a.signed_out && !a.off)
+        .filter(|a| a.reachable && !a.signed_out && !a.login_failed && !a.off)
         .peekable();
     seats.peek()?;
     let mut soonest: Option<f64> = None;
@@ -308,7 +312,11 @@ pub fn rank(
             skipped.push(crate::words::delegate::pool_off(&account.label));
             continue;
         }
-        if !account.reachable || account.signed_out || (account.active && !base_room) {
+        if !account.reachable
+            || account.signed_out
+            || account.login_failed
+            || (account.active && !base_room)
+        {
             continue;
         }
         if let Some(until) = account.blocked_until(tool, model, now) {
@@ -328,19 +336,30 @@ pub fn rank(
         }
         ranked.push((order, account));
     }
-    if ranked.len() > 1 {
-        if let Some(caller) = caller {
+    if let Some(caller) = caller {
+        if ranked.iter().any(|(_, account)| account.id != caller) {
             ranked.retain(|(_, account)| account.id != caller);
         }
     }
+    let waiting = ranked
+        .iter()
+        .any(|(_, account)| account.unread && !account.active);
+    let class = |x: &PoolAccount| match x {
+        _ if !waiting => 0,
+        x if x.active => 2,
+        x if x.unread => 1,
+        x if x.used_for(tool, model).is_some() => 0,
+        _ => 3,
+    };
     let reset_of = |x: &PoolAccount| {
         x.resets_at
             .filter(|at| *at > now)
             .map_or(f64::MAX, |at| at - now)
     };
     ranked.sort_by(|(oa, a), (ob, b)| {
-        a.band(tool, model)
-            .cmp(&b.band(tool, model))
+        class(a)
+            .cmp(&class(b))
+            .then(a.band(tool, model).cmp(&b.band(tool, model)))
             .then(reset_of(a).total_cmp(&reset_of(b)))
             .then(b.active.cmp(&a.active))
             .then(oa.cmp(ob))

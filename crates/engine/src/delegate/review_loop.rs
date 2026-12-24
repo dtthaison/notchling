@@ -1,6 +1,7 @@
 use super::deps::{Ended, GateAsk, Reviewed};
 use super::outcome::{Outcome, ReviewNote, RoundNote};
 
+pub const NOT_BY_ENV: &str = "NOTCHLING_REVIEW_NOT_BY";
 pub const CHANGES_MARK: &str = "changes requested";
 pub const REVIEW_LINE: &str = "review:";
 pub const MAX_FINDINGS_BYTES: usize = 8 * 1024;

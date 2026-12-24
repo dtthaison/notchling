@@ -120,6 +120,10 @@ fn the_done_report_carries_the_error_capped() {
     assert_eq!(capped["error"].as_str().unwrap().chars().count(), MAX_ERROR);
     outcome.error = None;
     assert!(done_args(&target(), &outcome).get("error").is_none());
+    assert!(done_args(&target(), &outcome).get("stderr").is_none());
+    outcome.error = Some("Error: not logged in".into());
+    outcome.stderr_only = true;
+    assert_eq!(done_args(&target(), &outcome)["stderr"], true);
 }
 
 #[test]
