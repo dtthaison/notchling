@@ -149,3 +149,23 @@ fn the_log_keeps_only_the_newest_changes() {
     assert_eq!(log.len(), KEEP);
     assert_eq!(log[0].at, KEEP as u64 + 4);
 }
+
+#[test]
+fn a_revert_drops_one_level_once_and_leaves_a_level_the_user_set_to_ask() {
+    use super::autonomy::drop_once;
+    let dir = TempDir::new("autonomy-drop-once");
+    set_local(dir.root(), "o/n", Level::Tiered, None, "app", 1).unwrap();
+    let change = drop_once(dir.root(), "o/n", Level::Tiered, "revert #1", 2)
+        .unwrap()
+        .expect("dropped");
+    assert_eq!((change.from, change.to), (Level::Tiered, Level::Ask));
+    set_local(dir.root(), "o/n", Level::Tiered, None, "app", 3).unwrap();
+    assert!(drop_once(dir.root(), "o/n", Level::Tiered, "revert #1", 4)
+        .unwrap()
+        .is_none());
+    assert_eq!(local_level(dir.root(), "o/n"), Ok(Level::Tiered));
+
+    set_local(dir.root(), "o/n", Level::Ask, None, "app", 5).unwrap();
+    drop_once(dir.root(), "o/n", Level::Tiered, "revert #2", 6).unwrap();
+    assert_eq!(local(dir.root(), "o/n").unwrap().expect("entry").by, "app");
+}

@@ -38,6 +38,12 @@ def pr(number, state="open", base="main", sha=SHA, repo="fork/r", ref="topic"):
             "head": {"sha": sha, "ref": ref, "repo": {"full_name": repo}}}
 
 
+def job_texts(text):
+    block = text.split("\njobs:\n", 1)[1]
+    parts = re.split(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", block)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
 def step_named(text, prefix):
     for step in re.split(r"(?m)^(?=      - )", text):
         if re.match(r"      - name: " + re.escape(prefix), step):
@@ -254,6 +260,24 @@ class WorkflowTests(unittest.TestCase):
             on = read(".github/workflows/" + f).split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
             self.assertRegex(on, r"(?m)^  merge_group:\s*$", f)
             self.assertRegex(on, r"(?m)^  pull_request:\s*$", f)
+
+    def test_a_newer_push_cancels_the_checks_of_the_older_one(self):
+        for f in ("guard.yml", "phone.yml", "rust.yml"):
+            text = read(".github/workflows/" + f)
+            block = text.split("\nconcurrency:\n", 1)[1].split("\n\n", 1)[0]
+            self.assertRegex(block, r"(?m)^  group: [a-z]+-\$\{\{ github\.ref \}\}$", f)
+            self.assertRegex(block, r"(?m)^  cancel-in-progress: true$", f)
+
+    def test_no_job_of_a_push_to_main_asks_github_for_a_mac(self):
+        for f in ("guard.yml", "phone.yml", "rust.yml"):
+            for name, job in job_texts(read(".github/workflows/" + f)).items():
+                if not re.search(r"(?m)^    runs-on: .*macos", job):
+                    continue
+                runs_on = re.search(r"(?m)^    runs-on: (.*)$", job).group(1)
+                condition = re.search(r"(?m)^    if: (.*)$", job)
+                own_mac = "github.event_name == 'push' ||" in runs_on and "m1-macos" in runs_on
+                never_on_push = condition and "github.event_name == 'pull_request'" in condition.group(1)
+                self.assertTrue(own_mac or never_on_push, f"{f}: {name}")
 
     def test_rust_cache_saves_only_from_main(self):
         for f in sorted(WORKFLOWS.glob("*.yml")):

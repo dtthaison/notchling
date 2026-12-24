@@ -1,4 +1,5 @@
 use super::checks::Checks;
+use super::landed::Ground;
 use super::machine::{Command, Landing, Observation, Phase, State};
 use super::support::{
     built, cfg, eject, failed, green, lands, member, pending, pull, ready, tested, NOW,
@@ -450,6 +451,8 @@ fn main_moving_drops_the_ejects_and_lands_nothing() {
         members: vec![member(1)],
         then: vec![eject(2, "broke unit in a batch of 2")],
         bisected: true,
+        waited: 0,
+        ground: None,
     });
     let cmds = st.advance(&c, Observation::MainMoved);
     assert_eq!(
@@ -474,6 +477,8 @@ fn a_bisected_landing_ejects_after_it_lands() {
         members: vec![member(1)],
         then: vec![eject(2, "broke unit in a batch of 2")],
         bisected: true,
+        waited: 0,
+        ground: None,
     });
     let cmds = st.advance(&c, Observation::Landed);
     assert_eq!(
@@ -489,6 +494,61 @@ fn a_bisected_landing_ejects_after_it_lands() {
     assert_eq!(st.sizing.size, 2);
     assert_eq!(st.sizing.clean, 0);
     assert_eq!(st.landed, 1);
+}
+
+#[test]
+fn a_landing_that_waits_keeps_when_it_began_and_lands_on_what_it_found() {
+    let c = cfg(1, 1);
+    let mut st = State::new(&c);
+    st.advance(&c, ready(&[1]));
+    st.advance(&c, built("cand1", &[1]));
+    st.advance(&c, green());
+    for now in [NOW, NOW + 60] {
+        let cmds = st.advance(&c, Observation::Waits { now });
+        assert_eq!(cmds, vec![Command::Wait]);
+        let Phase::Landing(landing) = &st.phase else {
+            panic!("{:?}", st.phase);
+        };
+        assert_eq!(landing.waited, NOW);
+    }
+    let ground = Ground {
+        mark: 41,
+        failed: vec!["guard".into()],
+        unsure: Vec::new(),
+    };
+    let cmds = st.advance(&c, Observation::Cleared(ground.clone()));
+    assert!(lands(&cmds));
+    let Phase::Landing(landing) = &st.phase else {
+        panic!("{:?}", st.phase);
+    };
+    assert_eq!(landing.ground, Some(ground));
+    assert_eq!(st.mark_of("cand1"), 0);
+    st.advance(&c, Observation::Landed);
+    assert_eq!(st.mark_of("cand1"), 41);
+    assert_eq!(st.mark_of("m0"), 0);
+}
+
+#[test]
+fn a_landing_saved_by_an_older_version_goes_on() {
+    let c = cfg(1, 1);
+    let mut st = State::new(&c);
+    st.advance(&c, ready(&[1]));
+    st.advance(&c, built("cand1", &[1]));
+    st.advance(&c, green());
+    let mut text = serde_json::to_value(&st).unwrap();
+    text.as_object_mut().unwrap().remove("tip");
+    let saved = text.to_string();
+    let saved = saved
+        .replace("\"waited\":0,", "")
+        .replace(",\"waited\":0", "")
+        .replace("\"ground\":null,", "")
+        .replace(",\"ground\":null", "");
+    assert!(!saved.contains("ground") && !saved.contains("waited"));
+    let mut old: State = serde_json::from_str(&saved).unwrap();
+    assert_eq!(old, st);
+    old.advance(&c, Observation::Landed);
+    assert_eq!(old.landed, 1);
+    assert_eq!(old.tip, None);
 }
 
 #[test]

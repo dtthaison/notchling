@@ -248,6 +248,7 @@ impl crate::delivery_facts::Stores for PerPull {
     fn reverts_armed(
         &self,
         _: &str,
+        _: &notchling_work::delivery::config::Config,
         _: &[notchling_work::delivery::train::history::Event],
     ) -> bool {
         false
@@ -294,4 +295,35 @@ fn verified_issue_and_beta_first_are_checked_per_pull_request_not_by_the_stores_
     let (_, missing) = unreadable.train.merge_state("octo/hello").expect("state");
     assert!(!missing.contains(&Need::VerifiedIssue), "{missing:?}");
     assert!(missing.contains(&Need::BetaFirst), "{missing:?}");
+}
+
+#[test]
+fn a_broken_main_and_a_taken_back_landing_each_have_a_notice_of_their_own() {
+    let of = |lowered| {
+        super::notes::broken_item(
+            "octo/hello",
+            "main failed guard after #3 landed",
+            lowered,
+            1_000,
+        )
+    };
+    let broken = of(false);
+    assert_eq!(broken.title, "The train is held in octo/hello");
+    let says =
+        "main failed guard after #3 landed. The train takes it back and then goes on by itself.";
+    assert_eq!(broken.detail, says);
+    assert_eq!(broken.expires_ms, None);
+    assert_eq!(
+        of(true).detail,
+        format!("{says} Autonomy went down one level: raise it again in Settings > Autonomy.")
+    );
+    let reverted = super::notes::reverted_item("octo/hello", 9, &[3, 4], "0123456789", 1_000);
+    assert_eq!(
+        reverted.title,
+        "The train took a landing back in octo/hello"
+    );
+    assert_eq!(
+        reverted.detail,
+        "Taken back by #9: #3, #4. Now on main at 0123456."
+    );
 }

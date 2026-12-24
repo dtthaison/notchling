@@ -31,7 +31,10 @@ name: rust
 # matrix only when scope said nothing needed it, and fewer than three systems only on a pull
 # request. A macOS job GitHub cancelled (no machine) is run once more by rust-macos-retry, since a run
 # cannot be re-run from inside itself. Swatinem/rust-cache keeps the dependencies (not the
-# workspace's own crates) and saves only from main, so a pull request never fills the cache.
+# workspace's own crates) and saves only from main, so a pull request never fills the cache. GitHub's
+# macOS machines have no cache, since main never runs there: a fork's pull request and
+# rust-macos-retry build from nothing. No job of a push to main may ask GitHub for a Mac: when none
+# is free within 15 minutes the job is cancelled and a green main looks red.
 on:
   pull_request:
   merge_group:
@@ -174,25 +177,6 @@ jobs:
       - name: cargo nextest, failed tests retried once
         shell: bash
         run: cargo nextest run $SCOPE_ARGS --locked --profile ci
-
-  # A pull request or merge group can read the cache of main, not of another pull request, and main's
-  # macOS tests run on the maintainer's Mac, which saves nothing to GitHub. This job builds the tests on
-  # GitHub's macOS runner after each push to main so that macOS runs start with the dependencies built.
-  # It is not a required check, and a failure here fails nothing.
-  rust-cache-warm:
-    if: github.event_name == 'push'
-    runs-on: macos-latest
-    continue-on-error: true
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --workspace --locked --no-run
 
   # One required check for the whole matrix: it fails unless every system scope picked passed, and
   # scope must pick all three for anything but a pull request.

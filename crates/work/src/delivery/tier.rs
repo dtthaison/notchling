@@ -337,6 +337,16 @@ impl Rules {
         Tier::T1
     }
 
+    pub fn needs_person(&self, path: &str) -> bool {
+        self.broken
+            || any_folded(&self.floor, path)
+            || any_folded(&self.t2, path)
+            || (self.rest_t2
+                && !ordered(&self.t0, path)
+                && !ordered(&self.t1, path)
+                && !self.is_test(path))
+    }
+
     pub fn classify(&self, files: &[FileChange], commits: u64) -> Tier {
         if self.broken {
             return Tier::T2;

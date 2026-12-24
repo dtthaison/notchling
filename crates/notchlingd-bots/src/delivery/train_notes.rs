@@ -89,6 +89,28 @@ pub fn held_item(project: &str, reason: &str, now: i64) -> Item {
     item
 }
 
+pub fn broken_item(project: &str, reason: &str, lowered: bool, now: i64) -> Item {
+    let mut item = held_item(project, reason, now);
+    item.id = format!("{ID_PREFIX}broken:{project}:{now}");
+    item.detail = if lowered {
+        t::delivery::train_broken_lowered_detail(reason)
+    } else {
+        t::delivery::train_broken_detail(reason)
+    };
+    item
+}
+
+pub fn reverted_item(project: &str, pr: u64, prs: &[u64], sha: &str, now: i64) -> Item {
+    let list: Vec<String> = prs.iter().map(|n| format!("#{n}")).collect();
+    let short: String = sha.chars().take(SHA_CHARS).collect();
+    plain(
+        format!("{ID_PREFIX}reverted:{project}:{short}:{now}"),
+        t::delivery::train_reverted_title(project),
+        t::delivery::train_reverted_detail(&pr.to_string(), &list.join(", "), &short),
+        now,
+    )
+}
+
 struct Lift {
     project: String,
     resume: Resume,
@@ -110,6 +132,16 @@ impl TrainNotes {
     }
 }
 
+impl TrainNotes {
+    fn raise_held(&self, project: &str, item: Item) {
+        let lift = Lift {
+            project: project.to_string(),
+            resume: self.resume.clone(),
+        };
+        self.inbox.raise(item, Some(Arc::new(lift)));
+    }
+}
+
 impl Notices for TrainNotes {
     fn landed(&self, project: &str, prs: &[u64], sha: &str) {
         let item = landed_item(project, prs, sha, (self.now)());
@@ -122,11 +154,15 @@ impl Notices for TrainNotes {
     }
 
     fn held(&self, project: &str, reason: &str) {
-        let item = held_item(project, reason, (self.now)());
-        let lift = Lift {
-            project: project.to_string(),
-            resume: self.resume.clone(),
-        };
-        self.inbox.raise(item, Some(Arc::new(lift)));
+        self.raise_held(project, held_item(project, reason, (self.now)()));
+    }
+
+    fn broken(&self, project: &str, reason: &str, lowered: bool) {
+        self.raise_held(project, broken_item(project, reason, lowered, (self.now)()));
+    }
+
+    fn reverted(&self, project: &str, pr: u64, prs: &[u64], sha: &str) {
+        let item = reverted_item(project, pr, prs, sha, (self.now)());
+        self.inbox.raise(item, None);
     }
 }

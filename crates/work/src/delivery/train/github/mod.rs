@@ -4,6 +4,7 @@ mod post;
 mod pulls;
 mod quarantine;
 mod refs;
+mod revert;
 mod runs;
 
 pub use gate::{gate_app, verifier_app};
@@ -23,11 +24,16 @@ mod quarantine_tests;
 #[cfg(test)]
 mod refs_tests;
 #[cfg(test)]
+mod revert_tests;
+#[cfg(test)]
+mod runs_look_tests;
+#[cfg(test)]
 mod runs_tests;
 
 use super::checks::CheckRun;
 use super::gates::{Changes, GatePost, GatePull, Gates, Open, Standings};
-use super::host::{Built, Host, HostError, Moved, Reran};
+use super::host::{Branched, Built, Host, HostError, Moved, Reran, RevertPull, RevertPullAsk};
+use super::landed::Look;
 use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
 use crate::delivery::shadow::End;
@@ -250,6 +256,29 @@ impl Host for GithubHost {
         Some(changes.files.iter().map(|f| f.lines).sum())
     }
 
+    fn on_main(&self, repo: &Repo, branch: &str, sha: &str) -> Result<bool, HostError> {
+        revert::on_main(&self.api(repo)?, branch, sha)
+    }
+
+    fn revert_commit(&self, repo: &Repo, sha: &str, base: &str) -> Result<String, HostError> {
+        revert::commit(&self.api(repo)?, sha, base)
+    }
+
+    fn revert_branch(
+        &self,
+        repo: &Repo,
+        name: &str,
+        sha: &str,
+        start: &str,
+        undo: &str,
+    ) -> Result<Branched, HostError> {
+        revert::branch(&self.api(repo)?, name, sha, start, undo)
+    }
+
+    fn revert_pull(&self, repo: &Repo, ask: &RevertPullAsk<'_>) -> Result<RevertPull, HostError> {
+        revert::pull(&self.api(repo)?, ask)
+    }
+
     fn build(
         &self,
         repo: &Repo,
@@ -276,6 +305,20 @@ impl Host for GithubHost {
 
     fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError> {
         runs::rerun(&self.api(repo)?, sha, names)
+    }
+
+    fn look(&self, repo: &Repo, sha: &str, mark: u64, names: &[String]) -> Result<Look, HostError> {
+        runs::look(&self.api(repo)?, sha, mark, names)
+    }
+
+    fn rerun_since(
+        &self,
+        repo: &Repo,
+        sha: &str,
+        mark: u64,
+        names: &[String],
+    ) -> Result<Reran, HostError> {
+        runs::rerun_since(&self.api(repo)?, sha, mark, names)
     }
 
     fn diagnose(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Vec<Flaky>, HostError> {

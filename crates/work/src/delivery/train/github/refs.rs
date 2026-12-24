@@ -9,7 +9,7 @@ const CONFLICT: &str = "conflicts with main or with the pull requests ahead of i
 const GONE: &str = "its head commit is no longer on GitHub: push it again";
 const REFUSED: &str = "GitHub cannot merge it into the train branch: rebase";
 
-fn sha_of(value: &Value, path: &[&str]) -> Result<String, HostError> {
+pub(super) fn sha_of(value: &Value, path: &[&str]) -> Result<String, HostError> {
     let found = path
         .iter()
         .try_fold(value, |node, key| node.get(*key))

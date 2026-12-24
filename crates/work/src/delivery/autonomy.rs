@@ -102,6 +102,10 @@ pub fn one_down(level: Level) -> Level {
     }
 }
 
+pub fn after_revert(effective: Level, local: Level) -> Level {
+    one_down(effective).min(local)
+}
+
 pub fn from_phase(phase: u8) -> Level {
     if phase >= TIERED_PHASE {
         Level::Tiered
@@ -225,6 +229,51 @@ pub fn set_local(
         return Err(SetError::Stale(now));
     }
     made.ok_or_else(|| SetError::Store("nothing was kept".to_string()))
+}
+
+pub fn drop_once(
+    data_dir: &Path,
+    project: &str,
+    repo: Level,
+    by: &str,
+    at: u64,
+) -> Result<Option<Change>, SetError> {
+    let name = key(project);
+    let mut made: Option<Change> = None;
+    store::update_doc(data_dir, DOC, |old| {
+        let mut doc = parse(old.as_deref())?;
+        if doc.log.iter().any(|c| c.project == name && c.by == by) {
+            return Ok(old);
+        }
+        let from = doc.projects.get(&name).map(|e| e.level).unwrap_or_default();
+        let to = after_revert(effective(Some(repo), from), from);
+        if to != from {
+            doc.projects.insert(
+                name.clone(),
+                Entry {
+                    level: to,
+                    at,
+                    by: by.to_string(),
+                },
+            );
+        }
+        let change = Change {
+            project: name.clone(),
+            from,
+            to,
+            by: by.to_string(),
+            at,
+        };
+        doc.log.push(change.clone());
+        let extra = doc.log.len().saturating_sub(KEEP);
+        doc.log.drain(..extra);
+        made = Some(change);
+        serde_json::to_string(&doc)
+            .map(Some)
+            .map_err(|e| e.to_string())
+    })
+    .map_err(SetError::Store)?;
+    Ok(made)
 }
 
 pub fn history(data_dir: &Path, project: Option<&str>) -> Result<Vec<Change>, String> {

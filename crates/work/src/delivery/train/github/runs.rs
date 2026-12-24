@@ -1,5 +1,6 @@
 use super::super::checks::{rank, CheckRun, CheckState};
 use super::super::host::{HostError, Reran};
+use super::super::landed::Look;
 use super::super::types::Flaky;
 use super::{sha_ok, Api};
 use crate::github::timestamp;
@@ -52,11 +53,15 @@ fn time(row: &Value, key: &str) -> u64 {
     timestamp(text(row, key)).unwrap_or(0)
 }
 
+fn id_of(row: &Value) -> u64 {
+    row.get("id").and_then(Value::as_u64).unwrap_or(0)
+}
+
 pub(super) fn check_rows(api: &Api<'_>, sha: &str) -> Result<Vec<Value>, HostError> {
     sha_ok(sha)?;
     let tail = format!("/commits/{sha}/check-runs?filter=all");
     let mut rows = api.pages_all(&tail, Some("check_runs"), MAX_PAGES)?;
-    rows.sort_by_key(|row| row.get("id").and_then(Value::as_u64).unwrap_or(0));
+    rows.sort_by_key(id_of);
     Ok(rows)
 }
 
@@ -94,6 +99,16 @@ struct Source {
 
 fn failing(state: CheckState) -> bool {
     rank(state) == 0
+}
+
+fn still_runs(rows: &[Sighting]) -> bool {
+    let mut latest: BTreeMap<(&str, u64), CheckState> = BTreeMap::new();
+    for row in rows {
+        if let Some(run) = row.source.filter(|run| *run != 0) {
+            latest.insert((row.name.as_str(), run), row.state);
+        }
+    }
+    latest.values().any(|state| rank(*state) == 1)
 }
 
 fn merged(name: &str, sources: &[Source]) -> CheckRun {
@@ -144,58 +159,129 @@ pub(super) fn per_name(seen: &[Sighting]) -> Vec<CheckRun> {
         .collect()
 }
 
-pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
-    let rows = check_rows(api, sha)?;
-    let mut all = Vec::new();
-    let mut last_done = 0;
-    for row in &rows {
-        let done = time(row, "completed_at");
-        last_done = last_done.max(done);
-        all.push(Sighting {
-            name: text(row, "name").to_string(),
-            source: Some(run_id(text(row, "details_url"))),
-            state: check_state(row),
-            started: time(row, "started_at"),
-            done,
-        });
+fn sighting(row: &Value) -> Sighting {
+    Sighting {
+        name: text(row, "name").to_string(),
+        source: Some(run_id(text(row, "details_url"))),
+        state: check_state(row),
+        started: time(row, "started_at"),
+        done: time(row, "completed_at"),
     }
-    let statuses = api.pages_all(&format!("/commits/{sha}/statuses"), None, MAX_PAGES)?;
+}
+
+fn statuses(api: &Api<'_>, sha: &str) -> Result<Vec<Sighting>, HostError> {
     let mut named = BTreeSet::new();
-    for row in &statuses {
-        let name = text(row, "context").to_string();
+    let mut all = Vec::new();
+    for row in api.pages_all(&format!("/commits/{sha}/statuses"), None, MAX_PAGES)? {
+        let name = text(&row, "context").to_string();
         if !named.insert(name.clone()) {
             continue;
         }
-        let done = time(row, "updated_at");
-        last_done = last_done.max(done);
+        let done = time(&row, "updated_at");
         all.push(Sighting {
             name,
             source: None,
-            state: status_state(row),
+            state: status_state(&row),
             started: done,
             done,
         });
     }
+    Ok(all)
+}
+
+pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
+    let mut all: Vec<Sighting> = check_rows(api, sha)?.iter().map(sighting).collect();
+    all.extend(statuses(api, sha)?);
     Ok(Seen {
         runs: per_name(&all),
+        last_done: all.iter().map(|s| s.done).max().unwrap_or(0),
+    })
+}
+
+fn was_cancelled(api: &Api<'_>, run: u64) -> Result<bool, HostError> {
+    let row = api.get(&format!("/actions/runs/{run}"))?;
+    Ok(text(&row, "conclusion") == "cancelled")
+}
+
+pub(super) fn look(
+    api: &Api<'_>,
+    sha: &str,
+    mark: u64,
+    names: &[String],
+) -> Result<Look, HostError> {
+    let rows = check_rows(api, sha)?;
+    let mut all: Vec<Sighting> = rows
+        .iter()
+        .filter(|row| id_of(row) > mark)
+        .map(sighting)
+        .collect();
+    let again = all.iter().map(|row| row.name.clone()).collect();
+    let failed: BTreeSet<u64> = all
+        .iter()
+        .filter(|row| row.state == CheckState::Failure && names.contains(&row.name))
+        .filter_map(|row| row.source.filter(|run| *run != 0))
+        .collect();
+    for run in failed {
+        if was_cancelled(api, run)? {
+            for row in all.iter_mut().filter(|row| row.source == Some(run)) {
+                if failing(row.state) {
+                    row.state = CheckState::Cancelled;
+                }
+            }
+        }
+    }
+    let busy = still_runs(&all);
+    let last_done = all.iter().map(|row| row.done).max().unwrap_or(0);
+    let statuses = statuses(api, sha)?;
+    let posted = statuses
+        .iter()
+        .map(|row| (row.name.clone(), row.done))
+        .collect();
+    all.extend(statuses);
+    Ok(Look {
+        runs: per_name(&all),
+        again,
+        posted,
+        busy,
+        last_id: rows.last().map_or(mark, id_of).max(mark),
         last_done,
     })
 }
 
 pub(super) fn rerun(api: &Api<'_>, sha: &str, names: &[String]) -> Result<Reran, HostError> {
+    ask_again(api, sha, 0, names, 1)
+}
+
+pub(super) fn rerun_since(
+    api: &Api<'_>,
+    sha: &str,
+    mark: u64,
+    names: &[String],
+) -> Result<Reran, HostError> {
+    ask_again(api, sha, mark, names, u32::MAX)
+}
+
+fn ask_again(
+    api: &Api<'_>,
+    sha: &str,
+    mark: u64,
+    names: &[String],
+    most: u32,
+) -> Result<Reran, HostError> {
     let rows = check_rows(api, sha)?;
     let mut ids = BTreeSet::new();
     let mut nothing = Vec::new();
     for name in names {
         let mut latest: BTreeMap<u64, (CheckState, u32)> = BTreeMap::new();
-        for row in rows.iter().filter(|row| text(row, "name") == name) {
+        let mine = |row: &&Value| id_of(row) > mark && text(row, "name") == name;
+        for row in rows.iter().filter(mine) {
             let id = run_id(text(row, "details_url"));
             if id != 0 {
                 let seen = latest.entry(id).or_insert((CheckState::Queued, 0));
                 *seen = (check_state(row), seen.1 + 1);
             }
         }
-        if latest.values().any(|(_, rows)| *rows > 1) {
+        if latest.values().any(|(_, rows)| *rows > most) {
             continue;
         }
         let failed: Vec<u64> = latest
