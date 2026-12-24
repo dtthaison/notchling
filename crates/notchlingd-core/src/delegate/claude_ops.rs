@@ -1,6 +1,7 @@
 use crate::delegate_claude_late as claude_late;
 use crate::delegate_claude_pids::RealPids;
 use crate::delegate_pool_ops::{account as pool_account, Row};
+use crate::delegate_quota_ops::AccountReport;
 use notchling_engine::delegate::claude_account::{self, Account, Refusal, Request};
 use notchling_engine::delegate::claude_jobs::{self, Holder, Job, Pids, Proc, Scan};
 use notchling_engine::delegate::claude_log;
@@ -273,9 +274,39 @@ impl ClaudeDelegate {
         counts
     }
 
-    fn pool_of(&self, source: &dyn ClaudeSource, now: f64) -> Vec<PoolAccount> {
+    fn turned_on(&self) -> Vec<String> {
         let settings = self.data_dir.as_ref().map(|d| d.join(SETTINGS_FILE));
-        let enabled = claude_account::enabled(settings.as_deref());
+        claude_account::enabled(settings.as_deref())
+    }
+
+    pub(crate) fn reports(&self) -> Vec<AccountReport> {
+        let Some(source) = self.source() else {
+            return Vec::new();
+        };
+        let enabled = self.turned_on();
+        let active = source.active_id();
+        source
+            .accounts()
+            .into_iter()
+            .map(|info| {
+                let on = enabled.contains(&info.id);
+                AccountReport {
+                    active: active.as_deref() == Some(info.id.as_str()),
+                    off: !on,
+                    reachable: on,
+                    signed_out: info.needs_login,
+                    report: source
+                        .usage(&info.id)
+                        .map(|usage| UsageReport::from_account(&usage)),
+                    id: info.id,
+                    email: info.email,
+                }
+            })
+            .collect()
+    }
+
+    fn pool_of(&self, source: &dyn ClaudeSource, now: f64) -> Vec<PoolAccount> {
+        let enabled = self.turned_on();
         let jobs = self.live_jobs();
         let hits = self.quota.hits(now);
         let active = source.active_id();

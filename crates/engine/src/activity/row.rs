@@ -63,5 +63,6 @@ pub struct DbQuery {
     pub groups: Vec<String>,
     pub session: Option<String>,
     pub involving: Option<String>,
+    pub provider: Option<String>,
     pub limit: usize,
 }

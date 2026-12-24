@@ -58,6 +58,10 @@ pub fn account_at(date: f64, entries: &[Entry]) -> String {
 
 pub trait AccountSwitches: Send + Sync {
     fn switches(&self) -> Vec<Entry>;
+
+    fn recorded(&self) -> Option<Vec<Entry>> {
+        Some(self.switches())
+    }
 }
 
 pub struct NoSwitches;

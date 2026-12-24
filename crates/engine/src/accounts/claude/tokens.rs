@@ -1,6 +1,7 @@
 use super::profile::{access_token, is_expired};
 use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, State, SAVED_SERVICE};
 use crate::accounts::http::{HttpRequest, CLIENT_ID, TOKEN_URL};
+use crate::accounts::keychain::KeychainError;
 use crate::accounts::{Login, Secret};
 use notchling_events::kinds::accounts::LoginAction;
 use notchling_events::kinds::choices::DoneOrFailed;
@@ -63,7 +64,16 @@ impl ClaudeAccounts {
         if let Some(lane) = self.env.lanes.lane_for_account(id) {
             return Ok(usable(self.env.lanes.login(&self.env.keys, &lane)?));
         }
-        let Some(saved) = self.saved_login(id)? else {
+        let saved = match self.env.keys.read_json(SAVED_SERVICE, id) {
+            Err(KeychainError::Damaged) => {
+                if let Some(entry) = list.iter_mut().find(|a| a.id == id) {
+                    entry.needs_login = true;
+                }
+                return Ok(None);
+            }
+            read => read?,
+        };
+        let Some(saved) = saved else {
             return Ok(None);
         };
         let Some(oauth) = saved.object("claudeAiOauth") else {

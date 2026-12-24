@@ -591,3 +591,89 @@ fn a_standing_that_goes_away_is_forgotten_at_the_next_read() {
     calm.refresh_at(&on, 1_031.0);
     assert!(calm.snapshot().standing["codex"].is_empty());
 }
+
+#[test]
+fn a_removal_the_daemon_has_not_finished_is_not_taken_for_done() {
+    let (store, _) = fake(|op, args| match op {
+        "providers.remove" => Ok(json!({"removed": false})),
+        other => daemon(true)(other, args),
+    });
+    let why = store
+        .remove_provider(&Switches::all_on(), "codex", "u:a")
+        .unwrap_err();
+    assert!(why.contains("still removing"), "{why}");
+}
+
+#[test]
+fn a_good_cost_read_leaves_reconnecting_until_the_lists_are_read() {
+    let answers = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let up = answers.clone();
+    let answer = daemon(true);
+    let (store, _) = fake(move |op, args| {
+        match op == "cost.summary" || up.load(std::sync::atomic::Ordering::SeqCst) {
+            true => answer(op, args),
+            false => Err(ClientError::Closed),
+        }
+    });
+    let on = Switches::all_on();
+    store.refresh_at(&on, 1_000.0);
+    store.refresh_cost("7");
+    let read = store.snapshot();
+    assert!(read.cost.is_some());
+    assert!(read.lost, "no list was read yet");
+    answers.store(true, std::sync::atomic::Ordering::SeqCst);
+    store.refresh_at(&on, 1_001.0);
+    assert!(!store.snapshot().lost);
+}
+
+#[test]
+fn only_a_closed_or_missing_daemon_reads_as_reconnecting() {
+    use std::io::{Error, ErrorKind};
+    let lost = |error: fn() -> ClientError| {
+        let (store, _) = fake(move |_, _| Err(error()));
+        store.refresh_at(&Switches::all_on(), 1_000.0);
+        let read = store.snapshot();
+        assert!(!read.attached);
+        read.lost
+    };
+    assert!(lost(|| ClientError::Closed));
+    assert!(lost(|| ClientError::NotRunning(Error::from(
+        ErrorKind::NotFound
+    ))));
+    assert!(lost(|| ClientError::Io(Error::from(ErrorKind::BrokenPipe))));
+    assert!(!lost(|| ClientError::UntrustedServer(
+        "another user".into()
+    )));
+    assert!(!lost(|| ClientError::Unsupported));
+    assert!(!lost(|| ClientError::Io(Error::from(
+        ErrorKind::PermissionDenied
+    ))));
+}
+
+#[test]
+fn a_lost_daemon_reads_as_reconnecting_and_never_as_no_accounts() {
+    let answers = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let up = answers.clone();
+    let answer = daemon(true);
+    let (store, _) = fake(
+        move |op, args| match up.load(std::sync::atomic::Ordering::SeqCst) {
+            true => answer(op, args),
+            false => Err(ClientError::Closed),
+        },
+    );
+    let on = Switches::all_on();
+    let said = |provider: &str| {
+        let zone = crate::accounts::limits::Zone::UTC;
+        crate::accounts::model::page(provider, &store.snapshot(), &on, false, 0.0, zone).empty
+    };
+    let waits = Some(notchling_locale::accounts::reconnecting());
+    store.refresh_at(&on, 1_000.0);
+    assert_ne!(said("claude-code"), waits);
+    answers.store(false, std::sync::atomic::Ordering::SeqCst);
+    store.refresh_at(&on, 1_001.0);
+    assert_eq!(said("claude-code"), waits);
+    assert_eq!(said("codex"), waits);
+    answers.store(true, std::sync::atomic::Ordering::SeqCst);
+    store.refresh_at(&on, 1_002.0);
+    assert_ne!(said("claude-code"), waits);
+}

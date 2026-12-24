@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use notchling_engine::sessions::Agent;
 use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ConnectOptions};
@@ -25,7 +25,7 @@ pub(super) struct Connected {
 
 pub(super) fn connect(
     config: &SourceConfig,
-    tried_start: &mut bool,
+    last_start: &mut Option<Instant>,
 ) -> Result<Connected, ClientError> {
     let options = ConnectOptions {
         check_server: config.check_server,
@@ -33,8 +33,10 @@ pub(super) fn connect(
     };
     let open = || Client::connect_with(&config.socket, ClientKind::App, &config.version, &options);
     let mut client = match open() {
-        Err(ClientError::NotRunning(_)) if !*tried_start && config.start.is_some() => {
-            *tried_start = true;
+        Err(ClientError::NotRunning(_))
+            if config.start.is_some() && config.backoff.may_start(*last_start) =>
+        {
+            *last_start = Some(Instant::now());
             if let Some(start) = &config.start {
                 start(&config.socket)?;
             }

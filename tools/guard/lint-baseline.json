@@ -874,7 +874,6 @@
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/account/asks_plans.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/account/asks_plans.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/account/asks_plans.rs|branch on a tool name",
-  "GUARD-TOOL-BRANCH|crates/notchlingd/src/account/history.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd/src/accounts/cli.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd/src/accounts/cli.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd/src/accounts/cli.rs|branch on a tool name",

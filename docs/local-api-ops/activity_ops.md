@@ -8,7 +8,7 @@ first. The first start after the upgrade imports the old `audit.jsonl`, `remote-
 
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
-| `activity.list` | app | `{kinds?, groups?, event_kinds?, session?, before_seq?, since?, limit?}` | `{rows: [{time_ms, source, kind, op, who, result, detail?, event, group, title, outcome, refs, seq, spooled, audit_n?, op_id?}], truncated}` |
+| `activity.list` | app | `{kinds?, groups?, event_kinds?, session?, before_seq?, since?, limit?}` | `{rows: [{time_ms, source, kind, op, who, result, detail?, event, group, title, outcome, refs, seq, spooled, audit_n?, op_id?, provider?, cause?, action?}], truncated}` |
 | `log.verify` | app | `{n?}` | the Audit's state; with `n`, also `{line: {n, sealed, seal_ok, kind, outcome, ts, f}}` for that line |
 
 - `kinds` is a list of `refused`, `failed`, `acted`, `setting`, `inbox` and `account_switch` (none or
@@ -21,6 +21,7 @@ first. The first start after the upgrade imports the old `audit.jsonl`, `remote-
   event names, `seq` its place in the store and `spooled` is true for an event a client recorded while the
   daemon was down (the column is there; the app's spool arrives in Phase 5). `kind`, `op`, `who` and `result` keep the shape Activity had before, so an old app still
   reads them.
+- `provider` is on `account.switched` and `account.login` rows only (`claude`, `claude_desktop`, `codex`, `agy`), with `cause` on a switch (`user`, `limit_auto`, `move_all`, `other` for one noticed outside Notchling) and `action` on a login (`added`, `removed`, `renewed_saved`).
 - `who` is `app` for an app-tier row, else the peer's executable name (`curl`, `claude`, `unknown`), or the
   phone's name for a device id the app knows. `result` is the event's `result` or `action` field, else its
   outcome. `detail` is the secret names of a vault use, a setting's key, a switch's name or an

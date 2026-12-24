@@ -3,6 +3,7 @@ pub mod http_real;
 pub mod http_stream;
 pub mod sse;
 pub mod usage;
+mod why;
 
 #[cfg(test)]
 mod tests;
@@ -12,7 +13,9 @@ pub use usage::{
     Bar, Credits, Group, GroupedGroup, GroupedUsage, Kind, Reached, Standing, UsageReport,
     UsageWindow,
 };
+pub use why::SwitchWhy;
 
+use notchling_events::kinds::choices::Provider;
 use std::fmt;
 use std::sync::Arc;
 
@@ -205,6 +208,23 @@ pub enum AddProgress {
     Failed(AccountError),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitsNote {
+    SignedOut,
+    Expired,
+    Refused,
+    NoAnswer,
+    NoAnswerWhileClosed,
+    Unreadable,
+    NoKeychain,
+}
+
+impl LimitsNote {
+    pub fn is_calm(self) -> bool {
+        self == LimitsNote::Expired
+    }
+}
+
 pub trait AccountProvider: Send + Sync {
     fn id(&self) -> ProviderId;
     fn title(&self) -> &'static str;
@@ -228,7 +248,11 @@ pub trait AccountProvider: Send + Sync {
         Err(RefreshFailure::of("unsupported"))
     }
     fn stop_refresh(&self) {}
-    fn switch_to(&self, id: &str) -> Result<(), AccountError>;
+    fn logged_as(&self) -> Option<Provider>;
+    fn switch_to(&self, id: &str) -> Result<(), AccountError> {
+        self.switch_for(id, &SwitchWhy::USER)
+    }
+    fn switch_for(&self, id: &str, why: &SwitchWhy) -> Result<(), AccountError>;
     fn begin_add(&self) -> Result<AddStarted, AccountError>;
     fn poll_add(&self) -> AddProgress;
     fn cancel_add(&self);
@@ -238,7 +262,10 @@ pub trait AccountProvider: Send + Sync {
     fn added_account(&self) -> Option<Option<String>> {
         None
     }
-    fn remove(&self, id: &str);
+    fn remove(&self, id: &str) -> Result<(), AccountError>;
+    fn limits_note(&self, _id: &str) -> Option<LimitsNote> {
+        None
+    }
     fn switch_confirmation(&self, _id: &str) -> Option<Confirmation> {
         None
     }
@@ -251,6 +278,7 @@ pub trait AccountProvider: Send + Sync {
 #[derive(Default)]
 pub struct ProviderRegistry {
     providers: Vec<Arc<dyn AccountProvider>>,
+    unlisted: Vec<Arc<dyn AccountProvider>>,
 }
 
 impl ProviderRegistry {
@@ -259,9 +287,24 @@ impl ProviderRegistry {
     }
 
     pub fn register(&mut self, provider: Arc<dyn AccountProvider>) {
-        if self.get(provider.id().as_str()).is_none() {
+        if self.known(provider.id().as_str()).is_none() {
             self.providers.push(provider);
         }
+    }
+
+    pub fn register_unlisted(&mut self, provider: Arc<dyn AccountProvider>) {
+        if self.known(provider.id().as_str()).is_none() {
+            self.unlisted.push(provider);
+        }
+    }
+
+    pub fn known(&self, id: &str) -> Option<Arc<dyn AccountProvider>> {
+        self.get(id).or_else(|| {
+            self.unlisted
+                .iter()
+                .find(|p| p.id().as_str() == id)
+                .cloned()
+        })
     }
 
     pub fn providers(&self) -> &[Arc<dyn AccountProvider>] {

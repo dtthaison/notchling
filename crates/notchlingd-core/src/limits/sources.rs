@@ -1,5 +1,6 @@
 use crate::acting_ops::{now_ms, ActingOps, NoLog};
 use crate::limits_ops::SYNC_EVERY;
+use crate::providers_record::Recorder;
 use crate::switches::SwitchFlag;
 use notchling_engine::accounts::claude::{ClaudeAccounts, SwitchWhy};
 use notchling_engine::accounts::http::{HttpRequest, USAGE_URL};
@@ -492,6 +493,7 @@ pub struct ProviderLimits {
     accounts: Arc<SwitchFlag>,
     provider: Arc<dyn AccountProvider>,
     switch: Option<SwitchFn>,
+    recorder: Option<Arc<Recorder>>,
 }
 
 type SwitchFn = Box<dyn Fn(&str) -> Result<(), AccountError> + Send + Sync>;
@@ -502,7 +504,41 @@ impl ProviderLimits {
             accounts,
             provider,
             switch: None,
+            recorder: None,
         }
+    }
+
+    pub fn recording(mut self, recorder: Arc<Recorder>) -> ProviderLimits {
+        self.recorder = Some(recorder);
+        self
+    }
+
+    fn synced(&self) {
+        if let Some(recorder) = &self.recorder {
+            recorder.noticed(self.provider.as_ref());
+        }
+    }
+
+    fn switch_as(&self, id: &str, why: SwitchWhy) -> Result<(), AccountError> {
+        let work = || match &self.switch {
+            Some(switch) => switch(id),
+            None => self.provider.switch_for(id, &why),
+        };
+        match &self.recorder {
+            Some(recorder) => recorder.switch(self.provider.as_ref(), id, why, work),
+            None => work(),
+        }
+    }
+
+    fn switch_refused(&self, id: &str, why: SwitchWhy) -> Result<(), SwitchRefusal> {
+        self.accounts.check().map_err(|e| SwitchRefusal {
+            message: e.message,
+            busy: false,
+        })?;
+        self.switch_as(id, why).map_err(|e| SwitchRefusal {
+            message: e.message().to_string(),
+            busy: e.is_busy(),
+        })
     }
 
     pub fn with_switch(mut self, switch: SwitchFn) -> ProviderLimits {
@@ -544,12 +580,14 @@ impl ProviderSource for ProviderLimits {
     fn sync_usage(&self) {
         if self.accounts.is_on() {
             self.provider.sync(false);
+            self.synced();
         }
     }
 
     fn sync_usage_now(&self) {
         if self.accounts.is_on() {
             self.provider.sync(true);
+            self.synced();
         }
     }
 
@@ -589,28 +627,16 @@ impl ProviderSource for ProviderLimits {
 
     fn switch_to(&self, id: &str) -> Result<(), String> {
         self.accounts.check().map_err(|e| e.message)?;
-        if let Some(switch) = &self.switch {
-            return switch(id).map_err(|e| e.message().to_string());
-        }
-        self.provider
-            .switch_to(id)
+        self.switch_as(id, SwitchWhy::USER)
             .map_err(|e| e.message().to_string())
     }
 
     fn switch_checked(&self, id: &str) -> Result<(), SwitchRefusal> {
-        let plain = |message: String| SwitchRefusal {
-            message,
-            busy: false,
-        };
-        self.accounts.check().map_err(|e| plain(e.message))?;
-        let switched = match &self.switch {
-            Some(switch) => switch(id),
-            None => self.provider.switch_to(id),
-        };
-        switched.map_err(|e| SwitchRefusal {
-            message: e.message().to_string(),
-            busy: e.is_busy(),
-        })
+        self.switch_refused(id, SwitchWhy::USER)
+    }
+
+    fn switch_for_limit(&self, id: &str, why: &LimitWhy) -> Result<(), SwitchRefusal> {
+        self.switch_refused(id, SwitchWhy::limit(why.window, why.used_pct))
     }
 }
 

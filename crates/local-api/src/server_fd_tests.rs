@@ -80,6 +80,7 @@ fn start(idle: Duration) -> Running {
                 write_within: Duration::from_millis(500),
                 queue: 8,
                 tick: Duration::from_millis(50),
+                ..Limits::default()
             },
         },
         Arc::new(Waits),

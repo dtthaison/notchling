@@ -9,6 +9,14 @@ accounts-renewing = Renewing login…
 # Shown in a Claude Code account's Details Panel when Claude Code ran and could not renew its login. Add is the button in the Accounts header.
 accounts-renew-failed = { -brand-claude-code } couldn't renew this login. Use Add to sign in again.
 
+## Switching and adding, from the daemon
+
+# Title of the message shown when a switch between Claude Code accounts fails.
+accounts-switch-failed-claude = Couldn't switch { -brand-claude-code } accounts
+
+# Shown instead of starting a second sign-in while one for Claude Code is still waiting in the browser.
+accounts-sign-in-under-way = A { -brand-claude-code } sign-in is under way.
+
 ## Stats paused
 
 # On a Claude Code account whose login in use ran out, so its limits are not read any more and the bars show the last reading. Notchling never renews a login in use; a session on the account does.
@@ -242,6 +250,8 @@ accounts-count-total = { $total ->
 # Count beside the search box while a word is typed or a filter is picked. $shown is how many accounts match and $total how many are saved.
 accounts-count-of = { NUMBER($shown) } of { NUMBER($total) }
 
+# Shown in place of the account list while the app can't reach its daemon and keeps trying. No account is lost.
+accounts-reconnecting = Reconnecting to { -brand-notchling }. Your accounts show again in a moment.
 # Shown in the list when the search or filter matches no account.
 accounts-no-match = No accounts match.
 
@@ -262,3 +272,35 @@ accounts-sign-in-again = Sign In Again
 
 # Tooltip of the copy button beside the email in an account's Details Panel.
 accounts-copy-email = Copy email
+
+## Removing an account, and limits that can't be read
+
+# Error when an account could not be removed; $tool is the tool's name (Codex, Antigravity, Claude Desktop), $why is a short technical reason in English.
+accounts-remove-failed = Couldn't remove the saved { $tool } login, so the account is still listed. Try again. ({ $why })
+
+# Note after asking to remove an account, when removing takes long.
+accounts-remove-slow = Notchling is still removing the account. It stays listed if that doesn't work.
+
+# Line in an account's row in place of its limits; $why is one of the sentences below.
+accounts-limits-error = Couldn't read limits. { $why }
+
+# Reason limits can't be read; $tool is the tool's name.
+accounts-limits-expired = The saved login is missing. Use this account once in { $tool }, or sign in again.
+
+# Reason limits can't be read: the server turned the login down. $tool is the tool's name.
+accounts-limits-refused = { $tool } refused the saved login. Use this account once in { $tool }, or sign in again.
+
+# Reason limits can't be read: the request got no answer. $tool is the tool's name.
+accounts-limits-no-answer = No answer from { $tool }. Notchling tries again later.
+
+# Reason limits can't be read for a tool that only answers while it runs; $tool is the tool's name.
+accounts-limits-no-answer-closed = No answer from { $tool }. Open { $tool } or one of its chats to read its limits.
+
+# Note in an account's row, not a warning: its login's short-lived token ran out, and the tool renews it when the account is next used. $tool is the tool's name.
+accounts-limits-ran-out = This account's limits can't be read right now. Use this account once in { $tool } and they show again.
+
+# Reason limits can't be read: macOS wouldn't open the Keychain.
+accounts-limits-no-keychain = The Keychain couldn't be read. Notchling tries again later.
+
+# Reason limits can't be read: the answer wasn't in a form Notchling knows. $tool is the tool's name.
+accounts-limits-unreadable = The answer from { $tool } couldn't be read.

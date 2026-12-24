@@ -335,6 +335,45 @@ fn a_browser_sign_in_saves_the_account() {
 }
 
 #[test]
+fn the_users_own_second_sign_in_replaces_the_first() {
+    let w = world(
+        "signin-twice",
+        true,
+        Arc::new(MemoryKeychain::new()),
+        Arc::new(ScriptedHttp::new()),
+    );
+    let begin = || {
+        w.ops
+            .call(&app(), ops::ACCOUNTS_ADD_BEGIN, &json!({}))
+            .unwrap()
+    };
+    let finish = |args: serde_json::Value| w.ops.call(&app(), ops::ACCOUNTS_ADD_FINISH, &args);
+    let signins = w.ops.signins();
+    assert!(!signins.running());
+    let first = begin();
+    assert!(signins.running());
+    let second = begin();
+    assert!(signins.running());
+    let gone = finish(json!({"login": first["login"]})).unwrap_err();
+    assert_eq!(gone.code, ErrorCode::BadRequest);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while w.room.named("accounts.add.ended").is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the first never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        w.room.named("accounts.add.ended")[0],
+        json!({"login": first["login"], "state": "cancelled"})
+    );
+    let stopped = finish(json!({"login": second["login"], "cancel": true})).unwrap();
+    assert_eq!(stopped["state"], "cancelled");
+    assert!(!signins.running());
+}
+
+#[test]
 fn turning_accounts_off_stops_a_sign_in() {
     let w = world(
         "signin-off",
@@ -469,3 +508,6 @@ fn move_all_needs_acting_for_sessions_and_closes_the_lane_then_switches() {
 
 #[path = "ops_log_tests.rs"]
 mod log_tests;
+
+#[path = "ops_wire_tests.rs"]
+mod wire_tests;

@@ -7,10 +7,12 @@ use crate::accounts::procs::{Apps, Procs};
 use crate::delegate::quota::{self as delegate_quota, Quota};
 use crate::docfile::DocFile;
 use crate::providers::usage::{GroupedUsage, UsageReport};
+use crate::providers::SwitchWhy;
 use crate::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation, HttpClient,
-    ProviderAccount, ProviderId, ProviderState, RefreshDone, RefreshFailure,
+    LimitsNote, ProviderAccount, ProviderId, ProviderState, RefreshDone, RefreshFailure,
 };
+use notchling_events::kinds::choices::Provider;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -83,6 +85,7 @@ struct Inner {
     accounts: Vec<Saved>,
     active: Option<String>,
     usage: HashMap<String, GroupedUsage>,
+    unanswered: Option<String>,
     busy: bool,
     adding: bool,
     added: Option<String>,
@@ -300,7 +303,7 @@ impl AntigravityStore {
     }
 
     fn sign_out(&self) {
-        self.deps.keychain.delete(LIVE_SERVICE, LIVE_ACCOUNT);
+        let _ = self.deps.keychain.delete(LIVE_SERVICE, LIVE_ACCOUNT);
         let _ = std::fs::remove_file(&self.paths.token_file);
     }
 
@@ -414,11 +417,13 @@ impl AntigravityStore {
         let snapshot = match reading.fetch {
             quota::Fetch::Got(snapshot) => snapshot,
             quota::Fetch::Foreign => {
+                lock(&self.inner).unanswered = None;
                 self.forget_usage(&id);
                 self.write_quota(&id);
                 return Refreshed::Answered;
             }
             quota::Fetch::Unreachable => {
+                lock(&self.inner).unanswered = Some(id.clone());
                 self.write_quota(&id);
                 return Refreshed::Unreachable;
             }
@@ -428,6 +433,9 @@ impl AntigravityStore {
     }
 
     fn keep_snapshot(&self, id: &str, snapshot: quota::Snapshot) {
+        lock(&self.inner)
+            .unanswered
+            .take_if(|unanswered| unanswered.as_str() == id);
         if let Some(usage) = snapshot.usage {
             let mut inner = lock(&self.inner);
             inner.usage.insert(id.to_string(), usage);
@@ -654,7 +662,17 @@ impl AccountProvider for AntigravityStore {
         self.stop_refresh_and_wait();
     }
 
-    fn switch_to(&self, id: &str) -> Result<(), AccountError> {
+    fn limits_note(&self, id: &str) -> Option<LimitsNote> {
+        let inner = lock(&self.inner);
+        let asked = inner.active.as_deref() == Some(id) && inner.unanswered.as_deref() == Some(id);
+        asked.then_some(LimitsNote::NoAnswerWhileClosed)
+    }
+
+    fn logged_as(&self) -> Option<Provider> {
+        Some(Provider::Agy)
+    }
+
+    fn switch_for(&self, id: &str, _why: &SwitchWhy) -> Result<(), AccountError> {
         let _op = lock(&self.op);
         lock(&self.inner).busy = true;
         let result = self.switch_locked(id, true);
@@ -704,17 +722,33 @@ impl AccountProvider for AntigravityStore {
         Some(lock(&self.inner).added.clone())
     }
 
-    fn remove(&self, id: &str) {
+    fn remove(&self, id: &str) -> Result<(), AccountError> {
         let _op = lock(&self.op);
+        if lock(&self.inner).delegated.contains_key(id) {
+            return Err(AccountError::busy(
+                crate::words::delegate::antigravity_remove_busy(),
+            ));
+        }
         self.stop_refresh_and_wait();
-        let _ = chunked::delete(&Plain(self.deps.keychain.as_ref()), SERVICE, id);
+        let last_saved = lock(&self.inner).last_saved.clone();
+        if last_saved
+            .and_then(|login| self.resolve(&login))
+            .is_some_and(|account| account.id == id)
+        {
+            lock(&self.inner).last_saved = None;
+        }
+        chunked::delete(&Checked(self.deps.keychain.as_ref()), SERVICE, id)
+            .map_err(|e| AccountError::new(&e.to_string()))?;
         let mut inner = lock(&self.inner);
         inner.accounts.retain(|a| a.id != id);
-        inner.last_saved = None;
+        if inner.usage.remove(id).is_some() {
+            self.keep_usage(&inner.usage);
+        }
         let accounts = inner.accounts.clone();
         self.save_book(&accounts);
         let _ = crate::organizations::Organizations::new(&self.paths.data_dir)
             .forget(crate::organizations::Kind::Antigravity, id);
+        Ok(())
     }
 
     fn switch_confirmation(&self, _id: &str) -> Option<Confirmation> {

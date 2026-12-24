@@ -303,14 +303,14 @@ impl ReadsOps {
                 state
                     .accounts
                     .iter()
-                    .filter(|a| self.orgs.resolve(kind, &a.id).id == org)
+                    .filter(|a| self.owner_of(kind, &a.id).as_deref() == Some(org.as_str()))
                     .find(|a| self.opaque_account_id(&provider, &a.id).as_deref() == Some(opaque))
                     .map(|a| a.id.clone())
             })
     }
 
     fn active_in(&self, kind: Kind, id: Option<&str>, org: &str) -> bool {
-        id.is_some_and(|id| self.orgs.resolve(kind, id).id == org)
+        id.is_some_and(|id| self.owner_of(kind, id).as_deref() == Some(org))
     }
 
     fn limits(&self, caller: &Caller, raw: bool, scope: Option<&str>) -> Value {
@@ -338,11 +338,7 @@ impl ReadsOps {
         let claude = claude_account.map_or_else(
             || self.tool_value(None),
             |(id, needs_login)| {
-                let seen = self
-                    .limits
-                    .claude_observed()
-                    .filter(|o| o.active_id.as_deref() == Some(id.as_str()))
-                    .unwrap_or_default();
+                let seen = self.limits.claude_seen(&id, now);
                 let windows = seen
                     .windows
                     .iter()
@@ -387,6 +383,14 @@ impl ReadsOps {
         );
         if let Some(map) = claude.as_object_mut() {
             map.insert("hits".into(), hits);
+            let accounts = self.accounts_value(
+                Tool::Claude,
+                Kind::Claude,
+                ProviderId::CLAUDE_CODE,
+                &org,
+                scope,
+            );
+            map.insert("accounts".into(), accounts);
         }
         tools.insert("claude".into(), claude);
         for (tool, kind, provider) in [

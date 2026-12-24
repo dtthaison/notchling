@@ -204,7 +204,15 @@ impl AccountProvider for CountingProvider {
             fetched: 1_800_000_000.0,
         })
     }
-    fn switch_to(&self, _id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<notchling_events::kinds::choices::Provider> {
+        None
+    }
+
+    fn switch_for(
+        &self,
+        _id: &str,
+        _why: &notchling_engine::providers::SwitchWhy,
+    ) -> Result<(), AccountError> {
         self.switches.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -215,7 +223,9 @@ impl AccountProvider for CountingProvider {
         AddProgress::Idle
     }
     fn cancel_add(&self) {}
-    fn remove(&self, _id: &str) {}
+    fn remove(&self, _id: &str) -> Result<(), AccountError> {
+        Ok(())
+    }
     fn switch_failure_title(&self) -> &'static str {
         "Couldn't Switch"
     }

@@ -188,6 +188,7 @@ fn daemon_command(
         .arg(socket)
         .stdin(Stdio::null());
     command.env_remove(crate::tier::APP_TIER_PATHS_ENV);
+    command.env_remove("XPC_SERVICE_NAME");
     for name in inherited {
         if name.to_str().is_some_and(|n| n.starts_with(KNOB_PREFIX)) {
             command.env_remove(name);
@@ -328,6 +329,7 @@ mod tests {
         let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
         assert!(envs.contains(&(OsStr::new(crate::tier::APP_TIER_PATHS_ENV), None)));
         assert!(envs.contains(&(OsStr::new("NOTCHLING_DATA_ROOT"), None)));
+        assert!(envs.contains(&(OsStr::new("XPC_SERVICE_NAME"), None)));
         assert!(!envs.iter().any(|(k, _)| *k == "PATH" || *k == "HOME"));
         let options = SpawnOptions {
             data_root: Some(dir.path().join("root")),

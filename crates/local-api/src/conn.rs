@@ -1,20 +1,23 @@
 use crate::framing::{encode_line, FrameError, LineReader};
 use crate::peer::{same_user, PeerInfo};
-use crate::server::{AgentCall, AgentIdentity, Caller, Limits, OpHome, OpSpec, Shared, Slot};
+use crate::server::{
+    AgentCall, AgentIdentity, Caller, Limits, OpHome, OpSpec, Shared, Slot, WRITE_THREAD,
+};
 use crate::transport::{self, Stream};
 use crate::wire::{
     err_reply, ok_reply, ops, topics, ApiError, ClientKind, ErrorCode, Hello, HelloReply, Request,
     Subscribe, Tier, API_VERSION,
 };
 use notchling_events::kinds::choices::AgentResult;
-use notchling_events::kinds::security::{PeerWhy, RefusedWhy};
+use notchling_events::kinds::security::{PeerWhy, RefusedWhy, UnservedWhy};
 use notchling_events::scope::{self, Scope};
 use notchling_events::spec::Outcome;
 use notchling_events::{Actor, ActorTier, Exe, Ref, Via};
 use serde_json::{Map, Value};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::net::Shutdown;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,8 +27,9 @@ pub(crate) const HOOK_IDLE: Duration = Duration::from_secs(10);
 pub(crate) fn serve(stream: Stream, shared: Arc<Shared>, slot: Slot) {
     let peer = match transport::peer(&stream) {
         Ok(peer) => peer,
-        Err(_) => {
+        Err(e) => {
             shared.unknown_peer(PeerWhy::PeerUnknown, None);
+            shared.socket_failed(&stream, &e);
             return;
         }
     };
@@ -34,22 +38,34 @@ pub(crate) fn serve(stream: Stream, shared: Arc<Shared>, slot: Slot) {
         return;
     }
     if slot.reserved && shared.allowlist.tier_of(peer.exe.as_deref()) != Tier::App {
+        shared.unserved(UnservedWhy::KeptForApp, None);
         return;
     }
     let limits = shared.limits;
-    if stream.set_read_timeout(Some(limits.tick)).is_err()
-        || stream.set_write_timeout(Some(limits.write_within)).is_err()
-    {
+    let timeouts = stream
+        .set_read_timeout(Some(limits.tick))
+        .and_then(|()| stream.set_write_timeout(Some(limits.write_within)));
+    if let Err(e) = timeouts {
+        shared.socket_failed(&stream, &e);
         return;
     }
     let stream = Arc::new(stream);
     let (tx, rx) = sync_channel::<Vec<u8>>(limits.queue);
-    let write_half = stream.clone();
-    let writer = std::thread::Builder::new()
-        .name("notchling-api-write".into())
-        .spawn(move || write_loop(&write_half, rx));
-    let Ok(writer) = writer else {
-        return;
+    let answered = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let (stream, shared, answered) = (stream.clone(), shared.clone(), answered.clone());
+        move || write_loop(&stream, rx, &shared, &answered)
+    };
+    let writer = match shared.start_thread(WRITE_THREAD, writer) {
+        Ok(writer) => writer,
+        Err(e) => {
+            shared.unserved(UnservedWhy::NoThread, Some(&e));
+            return;
+        }
+    };
+    let _unanswered = Unanswered {
+        shared: &shared,
+        answered: &answered,
     };
     let id = shared.hub.add(Tier::Agent, tx.clone(), stream.clone());
     let mut session = Session {
@@ -74,6 +90,19 @@ pub(crate) fn serve(stream: Stream, shared: Arc<Shared>, slot: Slot) {
     drop(slot);
 }
 
+struct Unanswered<'a> {
+    shared: &'a Shared,
+    answered: &'a AtomicBool,
+}
+
+impl Drop for Unanswered<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() && !self.answered.load(Ordering::SeqCst) {
+            self.shared.unserved(UnservedWhy::Failed, None);
+        }
+    }
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
         self.shared.hub.forget(self.id);
@@ -85,14 +114,31 @@ impl Drop for Session {
     }
 }
 
-fn write_loop(stream: &Stream, rx: Receiver<Vec<u8>>) {
+fn write_loop(stream: &Stream, rx: Receiver<Vec<u8>>, shared: &Shared, answered: &AtomicBool) {
     let mut out = stream;
     for line in rx {
-        if out.write_all(&line).is_err() {
+        if let Err(e) = out.write_all(&line) {
+            if !answered.load(Ordering::SeqCst) && !clients_doing(&e) {
+                shared.unserved(UnservedWhy::SocketError, Some(&e));
+            }
             let _ = stream.shutdown(Shutdown::Both);
             return;
         }
+        if !answered.swap(true, Ordering::SeqCst) {
+            shared.unserved.served();
+        }
     }
+}
+
+fn clients_doing(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        ErrorKind::BrokenPipe
+            | ErrorKind::ConnectionReset
+            | ErrorKind::NotConnected
+            | ErrorKind::WouldBlock
+            | ErrorKind::TimedOut
+    )
 }
 
 struct Session {
@@ -128,7 +174,13 @@ impl Session {
                 }
                 Ok(None) => return,
                 Err(e) if e.is_timeout() => {}
-                Err(FrameError::TooLong | FrameError::PartialAtEof | FrameError::Io(_)) => return,
+                Err(FrameError::Io(e)) => {
+                    if self.kind.is_none() && !clients_doing(&e) {
+                        self.shared.socket_failed(&self.probe, &e);
+                    }
+                    return;
+                }
+                Err(FrameError::TooLong | FrameError::PartialAtEof) => return,
             }
             if self.kind.is_none() && self.accepted.elapsed() > limits.hello_within {
                 return;
@@ -278,6 +330,7 @@ impl Session {
             );
         }
         if self.reserved && self.tier != Tier::App {
+            self.shared.unserved(UnservedWhy::KeptForApp, None);
             return false;
         }
         if self.tier == Tier::Agent {

@@ -36,8 +36,8 @@ impl Keychain for Probed {
         self.inner.write(service, account, value)
     }
 
-    fn delete(&self, service: &str, account: &str) {
-        self.inner.delete(service, account);
+    fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+        self.inner.delete(service, account)
     }
 }
 
@@ -208,7 +208,7 @@ fn an_add_waits_on_a_nameless_login_even_after_a_read_saw_a_whole_one() {
     rig.store.begin_add().unwrap();
     rig.set_live(&fake_login("2", "b@example.com", "tb"));
     rig.store.sync(false);
-    rig.fake.delete(LIVE_SERVICE, LIVE_ACCOUNT);
+    rig.fake.delete(LIVE_SERVICE, LIVE_ACCOUNT).unwrap();
     std::fs::write(rig.token_file(), "{\"auth").unwrap();
 
     assert_eq!(
@@ -239,7 +239,7 @@ fn a_login_gone_while_the_poll_checks_it_never_ends_the_add_unsaved() {
     on_live_read(
         &rig.probed,
         3,
-        Box::new(move || fake.delete(LIVE_SERVICE, LIVE_ACCOUNT)),
+        Box::new(move || fake.delete(LIVE_SERVICE, LIVE_ACCOUNT).unwrap()),
     );
 
     assert_ne!(rig.store.poll_add(), AddProgress::Done);
@@ -278,7 +278,7 @@ fn a_poll_decides_from_one_read_of_the_login_whatever_changes_after_it() {
         &rig.probed,
         2,
         Box::new(move || {
-            fake.delete(LIVE_SERVICE, LIVE_ACCOUNT);
+            fake.delete(LIVE_SERVICE, LIVE_ACCOUNT).unwrap();
             std::fs::write(token, "{\"auth").unwrap();
         }),
     );
@@ -307,7 +307,7 @@ fn a_login_whose_copy_could_not_be_saved_is_never_listed_so_a_retry_adds_it() {
     assert_eq!(ids(&rig), ["1"]);
 
     *rig.probed.saves_fail.lock().unwrap() = false;
-    rig.fake.delete(LIVE_SERVICE, LIVE_ACCOUNT);
+    rig.fake.delete(LIVE_SERVICE, LIVE_ACCOUNT).unwrap();
     rig.store.begin_add().unwrap();
     rig.set_live(&b);
     assert_eq!(rig.store.poll_add(), AddProgress::Done);
@@ -322,7 +322,7 @@ fn a_cancel_after_an_add_ended_done_leaves_the_login_alone() {
     rig.store.begin_add().unwrap();
     rig.set_live(&fake_login("2", "b@example.com", "tb"));
     assert_eq!(rig.store.poll_add(), AddProgress::Done);
-    rig.fake.delete(LIVE_SERVICE, LIVE_ACCOUNT);
+    rig.fake.delete(LIVE_SERVICE, LIVE_ACCOUNT).unwrap();
 
     rig.store.cancel_add();
 
@@ -339,7 +339,7 @@ fn removing_the_account_in_use_never_lists_it_again_without_its_copy() {
     let rig = AddRig::new("removed-live");
     rig.set_live(&fake_login("1", "a@example.com", "ta"));
     rig.store.sync(false);
-    rig.store.remove("1");
+    rig.store.remove("1").unwrap();
 
     rig.store.sync(false);
 
