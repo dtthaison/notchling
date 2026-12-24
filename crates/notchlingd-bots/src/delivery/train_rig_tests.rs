@@ -5,7 +5,10 @@ use notchling_work::delivery::model::{MergedPull, Run};
 use notchling_work::delivery::shadow::End;
 use notchling_work::delivery::source::Source;
 use notchling_work::delivery::train::checks::{CheckRun, CheckState};
-use notchling_work::delivery::train::host::{Built, Host, HostError, Moved, Reran};
+use notchling_work::delivery::train::host::{
+    Branched, Built, Host, HostError, Moved, Reran, RevertPull, RevertPullAsk, GONE,
+};
+use notchling_work::delivery::train::landed::Look;
 use notchling_work::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use notchling_work::github::{Error, Repo};
 use std::collections::{BTreeMap, BTreeSet};
@@ -117,6 +120,74 @@ pub(crate) struct Script {
     pub(crate) lines: BTreeMap<u64, u64>,
     pub(crate) repro: Option<(String, u64)>,
     pub(crate) persons: Option<std::collections::BTreeSet<u64>>,
+    pub(crate) red: BTreeSet<String>,
+    pub(crate) red_guard: BTreeSet<String>,
+    pub(crate) running: BTreeSet<String>,
+    pub(crate) cancelled: BTreeSet<String>,
+    pub(crate) silent: BTreeSet<String>,
+    pub(crate) rounds: BTreeMap<String, u64>,
+    pub(crate) looks: u32,
+    pub(crate) refused: BTreeSet<&'static str>,
+    pub(crate) down: BTreeSet<&'static str>,
+    pub(crate) gone: BTreeSet<&'static str>,
+    pub(crate) undos: Vec<(String, String)>,
+    pub(crate) branches: Vec<(String, String, String)>,
+    pub(crate) revert_conflict: bool,
+    pub(crate) revert_paths: Vec<String>,
+    pub(crate) revert_pulls: Vec<(u64, String, String)>,
+}
+
+type Row = (u64, &'static str, CheckState);
+
+impl Script {
+    fn round(&self, sha: &str) -> u64 {
+        let landed = self.main == sha || self.landed.iter().any(|(_, to)| to == sha);
+        let first = u64::from(landed || !self.built.contains_key(sha));
+        self.rounds.get(sha).copied().unwrap_or(first)
+    }
+
+    fn test_state(&self, sha: &str, flaked: bool) -> CheckState {
+        let members = self.built.get(sha).cloned().unwrap_or_default();
+        let broken = members.iter().any(|m| self.culprits.contains(m));
+        if self.cancelled.contains(sha) {
+            CheckState::Cancelled
+        } else if self.running.contains(sha) {
+            CheckState::Running
+        } else if broken || self.red.contains(sha) || (flaked && self.flaky.contains(sha)) {
+            CheckState::Failure
+        } else {
+            CheckState::Success
+        }
+    }
+
+    fn rows(&self, sha: &str) -> Vec<Row> {
+        let mut rows = Vec::new();
+        if self.built.contains_key(sha) {
+            rows.push((1, "guard", CheckState::Success));
+            rows.push((2, "rust-test", CheckState::Success));
+        }
+        if self.silent.contains(sha) {
+            return rows;
+        }
+        let guard = match self.red_guard.contains(sha) {
+            true => CheckState::Failure,
+            false => CheckState::Success,
+        };
+        for round in 1..=self.round(sha) {
+            if round == 1 || guard == CheckState::Failure {
+                rows.push((10 * round + 1, "guard", guard));
+            }
+            rows.push((10 * round + 2, "rust-test", self.test_state(sha, round < 2)));
+        }
+        rows
+    }
+}
+
+fn latest(rows: &[Row], mark: u64) -> BTreeMap<&'static str, CheckState> {
+    rows.iter()
+        .filter(|(id, _, _)| *id > mark)
+        .map(|(_, name, state)| (*name, *state))
+        .collect()
 }
 
 pub(crate) struct FakeHost {
@@ -136,6 +207,19 @@ impl FakeHost {
 
     pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Script) -> R) -> R {
         f(&mut self.script.lock().expect("lock"))
+    }
+
+    fn up(&self, what: &'static str) -> Result<(), HostError> {
+        if self.with(|s| s.down.contains(what)) {
+            return Err(HostError::Unavailable("GitHub is rate limiting".into()));
+        }
+        if self.with(|s| s.gone.contains(what)) {
+            return Err(HostError::Unavailable(GONE.into()));
+        }
+        if self.with(|s| s.refused.contains(what)) {
+            return Err(HostError::Refused("The pr switch is off.".into()));
+        }
+        Ok(())
     }
 }
 
@@ -157,7 +241,71 @@ pub(crate) fn pull(number: u64) -> ReadyPull {
 }
 
 impl Host for FakeHost {
+    fn on_main(&self, _: &Repo, _: &str, sha: &str) -> Result<bool, HostError> {
+        self.up("on_main")?;
+        Ok(self.with(|s| s.main == sha || s.landed.iter().any(|(_, to)| to == sha)))
+    }
+
+    fn revert_commit(&self, _: &Repo, sha: &str, base: &str) -> Result<String, HostError> {
+        self.up("commit")?;
+        Ok(self.with(|s| {
+            s.undos.push((sha.to_string(), base.to_string()));
+            format!("undo-{sha}")
+        }))
+    }
+
+    fn revert_branch(
+        &self,
+        _: &Repo,
+        name: &str,
+        sha: &str,
+        start: &str,
+        undo: &str,
+    ) -> Result<Branched, HostError> {
+        self.up("branch")?;
+        Ok(self.with(|s| {
+            s.branches
+                .push((name.to_string(), start.to_string(), undo.to_string()));
+            if start == sha {
+                Branched::Head(undo.to_string())
+            } else if s.revert_conflict {
+                Branched::Conflict
+            } else {
+                Branched::Head(format!("merge-{start}-{undo}"))
+            }
+        }))
+    }
+
+    fn revert_pull(&self, _: &Repo, ask: &RevertPullAsk<'_>) -> Result<RevertPull, HostError> {
+        self.up("pull")?;
+        Ok(self.with(|s| {
+            let found = s
+                .revert_pulls
+                .iter()
+                .find(|(_, name, head)| name == ask.name && head == ask.head)
+                .map(|(number, _, _)| *number);
+            let number = found.unwrap_or_else(|| {
+                let number = 900 + s.revert_pulls.len() as u64;
+                s.revert_pulls
+                    .push((number, ask.name.to_string(), ask.head.to_string()));
+                s.ready.push(ReadyPull {
+                    head: ask.head.to_string(),
+                    approved_at_head: false,
+                    gate_ok: false,
+                    ..pull(number)
+                });
+                number
+            });
+            RevertPull {
+                number,
+                paths: s.revert_paths.clone(),
+                cut: false,
+            }
+        }))
+    }
+
     fn main_tip(&self, _: &Repo, _: &str) -> Result<String, HostError> {
+        self.up("tip")?;
         Ok(self.with(|s| {
             s.calls += 1;
             s.main.clone()
@@ -172,6 +320,7 @@ impl Host for FakeHost {
     }
 
     fn pull_end(&self, _: &Repo, number: u64) -> Result<End, HostError> {
+        self.up("pull_end")?;
         Ok(self.with(|s| s.ends.get(&number).copied().unwrap_or(End::Open)))
     }
 
@@ -260,17 +409,11 @@ impl Host for FakeHost {
     }
 
     fn checks(&self, _: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError> {
+        self.up("checks")?;
         Ok(self.with(|s| {
             s.calls += 1;
             let attempt = *s.attempts.entry(sha.to_string()).or_insert(1);
-            let members = s.built.get(sha).cloned().unwrap_or_default();
-            let broken = members.iter().any(|m| s.culprits.contains(m));
-            let flaky = s.flaky.contains(sha) && attempt < 2;
-            let test = if broken || flaky {
-                CheckState::Failure
-            } else {
-                CheckState::Success
-            };
+            let test = s.test_state(sha, attempt < 2);
             vec![
                 CheckRun {
                     name: "guard".into(),
@@ -287,6 +430,7 @@ impl Host for FakeHost {
     }
 
     fn rerun(&self, _: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError> {
+        self.up("rerun")?;
         self.with(|s| {
             if s.fail_rerun {
                 return Err(HostError::Unavailable("gh is down".into()));
@@ -296,6 +440,74 @@ impl Host for FakeHost {
             }
             s.reruns.push(sha.to_string());
             s.attempts.insert(sha.to_string(), 2);
+            Ok(Reran::Started)
+        })
+    }
+
+    fn look(&self, _: &Repo, sha: &str, mark: u64, _: &[String]) -> Result<Look, HostError> {
+        self.up("checks")?;
+        Ok(self.with(|s| {
+            s.looks += 1;
+            let rows = s.rows(sha);
+            let seen = latest(&rows, mark);
+            Look {
+                runs: seen
+                    .iter()
+                    .map(|(name, state)| CheckRun {
+                        name: (*name).to_string(),
+                        state: *state,
+                        attempt: 1,
+                    })
+                    .collect(),
+                again: seen.keys().map(|name| (*name).to_string()).collect(),
+                busy: seen.values().any(|state| *state == CheckState::Running),
+                last_id: rows
+                    .iter()
+                    .map(|(id, _, _)| *id)
+                    .max()
+                    .unwrap_or(0)
+                    .max(mark),
+                ..Look::default()
+            }
+        }))
+    }
+
+    fn rerun_since(
+        &self,
+        _: &Repo,
+        sha: &str,
+        mark: u64,
+        names: &[String],
+    ) -> Result<Reran, HostError> {
+        self.up("rerun")?;
+        self.with(|s| {
+            if s.fail_rerun {
+                return Err(HostError::Unavailable("gh is down".into()));
+            }
+            let seen = latest(&s.rows(sha), mark);
+            if seen.values().any(|state| *state == CheckState::Running) {
+                return Err(HostError::Refused(
+                    "This workflow is already running".into(),
+                ));
+            }
+            let failing = |name: &&String| {
+                matches!(
+                    seen.get(name.as_str()),
+                    Some(CheckState::Failure | CheckState::Cancelled)
+                )
+            };
+            let idle: Vec<String> = names.iter().filter(|n| !failing(n)).cloned().collect();
+            if s.nothing_to_rerun || !idle.is_empty() {
+                let all = if idle.is_empty() {
+                    names.to_vec()
+                } else {
+                    idle
+                };
+                return Ok(Reran::Nothing(all));
+            }
+            s.reruns.push(sha.to_string());
+            let next = s.round(sha) + 1;
+            s.rounds.insert(sha.to_string(), next);
             Ok(Reran::Started)
         })
     }

@@ -2,6 +2,7 @@ use crate::delivery_ops::{bad_value, no_project, project_arg};
 use crate::delivery_train::Train;
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
+use notchling_work::delivery::revert::{self, Revert};
 use notchling_work::delivery::train::history;
 use notchling_work::delivery::train::machine::{Phase, Probe, State};
 use notchling_work::delivery::train::store;
@@ -13,6 +14,7 @@ use std::sync::Arc;
 pub const REASON_CHARS: usize = 200;
 pub const LOG_LIMIT: u64 = 20;
 pub const LOG_MAX: u64 = 200;
+const LANDINGS_MAX: usize = 10;
 pub const LOG_HINT: &str = "Nothing is logged yet. The train logs a batch that landed, a pull request it sent back, and a hold or resume.";
 pub const HINT: &str =
     "Nothing has run yet. Turn the train on with notchling delivery train run --project owner/repo.";
@@ -97,13 +99,30 @@ fn run_of(phase: &Phase) -> Value {
                 "failed": bisect.failed,
             })
         }
-        Phase::Landing(landing) => json!({
-            "base": landing.base, "candidate": landing.sha, "pulls": numbers(&landing.members),
-        }),
+        Phase::Landing(landing) => {
+            let mut run = json!({
+                "base": landing.base, "candidate": landing.sha, "pulls": numbers(&landing.members),
+            });
+            if landing.waited != 0 && landing.ground.is_none() {
+                run["waitsSince"] = json!(landing.waited);
+            }
+            run
+        }
     }
 }
 
-fn row(project: &str, state: &State) -> Value {
+fn landing_row(record: &Revert) -> Value {
+    let failed = match record.failed.is_empty() {
+        true => &record.watch.once,
+        false => &record.failed,
+    };
+    json!({
+        "pulls": record.prs, "sha": record.sha, "at": record.at, "state": record.seen,
+        "failed": failed, "revert": record.work.number, "why": record.work.blocked,
+    })
+}
+
+fn row(project: &str, state: &State, landings: &[Value]) -> Value {
     let held: Vec<Value> = state
         .holds
         .prs
@@ -129,6 +148,7 @@ fn row(project: &str, state: &State) -> Value {
         "failuresInRow": state.failures_in_row,
         "last": state.last,
         "run": run_of(&state.phase),
+        "landings": landings,
     })
 }
 
@@ -198,21 +218,23 @@ impl DeliveryTrainOps {
         Ok(reply)
     }
 
+    fn landings(&self, project: &str) -> Result<Vec<Value>, ApiError> {
+        let now = self.train.now();
+        let records = revert::ready(self.train.data_dir(), project).map_err(kept)?;
+        let shown = records.iter().rev().filter(|record| record.shown(now));
+        Ok(shown.take(LANDINGS_MAX).map(landing_row).collect())
+    }
+
     pub fn status(&self, args: &Value) -> Result<Value, ApiError> {
         let mut all = store::all(self.train.data_dir()).map_err(kept)?;
-        let rows: Vec<Value> = match project_arg(args)? {
-            Some(name) => {
-                let project = self.resolve(&name)?.full();
-                match all.remove(&project) {
-                    Some(state) => vec![row(&project, &state)],
-                    None => Vec::new(),
-                }
-            }
-            None => all
-                .iter()
-                .map(|(project, state)| row(project, state))
-                .collect(),
-        };
+        if let Some(name) = project_arg(args)? {
+            let project = self.resolve(&name)?.full();
+            all.retain(|kept, _| *kept == project);
+        }
+        let rows = all
+            .iter()
+            .map(|(project, state)| Ok(row(project, state, &self.landings(project)?)))
+            .collect::<Result<Vec<Value>, ApiError>>()?;
         let empty = rows.is_empty();
         let mut reply = json!({"on": self.train.switch().is_on(), "projects": rows});
         if empty {

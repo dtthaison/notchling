@@ -10,7 +10,10 @@ use notchling_work::delivery::train::gates::{
     Changes, GatePost, GatePull, Gates, Open, Reserved, Standings,
 };
 use notchling_work::delivery::train::github::{GithubHost, Jwt};
-use notchling_work::delivery::train::host::{Built, Host, HostError, Moved, Reran};
+use notchling_work::delivery::train::host::{
+    Branched, Built, Host, HostError, Moved, Reran, RevertPull, RevertPullAsk,
+};
+use notchling_work::delivery::train::landed::Look;
 use notchling_work::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use notchling_work::github::write::{AppClient, WriteTransport};
 use notchling_work::github::Repo;
@@ -244,6 +247,29 @@ impl Host for ConfiguredHost {
         Host::changed_lines(self.pick(repo).ok()?.as_ref(), repo, number)
     }
 
+    fn on_main(&self, repo: &Repo, branch: &str, sha: &str) -> Result<bool, HostError> {
+        self.pick(repo)?.on_main(repo, branch, sha)
+    }
+
+    fn revert_commit(&self, repo: &Repo, sha: &str, base: &str) -> Result<String, HostError> {
+        self.pick(repo)?.revert_commit(repo, sha, base)
+    }
+
+    fn revert_branch(
+        &self,
+        repo: &Repo,
+        name: &str,
+        sha: &str,
+        start: &str,
+        undo: &str,
+    ) -> Result<Branched, HostError> {
+        self.pick(repo)?.revert_branch(repo, name, sha, start, undo)
+    }
+
+    fn revert_pull(&self, repo: &Repo, ask: &RevertPullAsk<'_>) -> Result<RevertPull, HostError> {
+        self.pick(repo)?.revert_pull(repo, ask)
+    }
+
     fn build(
         &self,
         repo: &Repo,
@@ -270,6 +296,20 @@ impl Host for ConfiguredHost {
 
     fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError> {
         self.pick(repo)?.rerun(repo, sha, names)
+    }
+
+    fn look(&self, repo: &Repo, sha: &str, mark: u64, names: &[String]) -> Result<Look, HostError> {
+        self.pick(repo)?.look(repo, sha, mark, names)
+    }
+
+    fn rerun_since(
+        &self,
+        repo: &Repo,
+        sha: &str,
+        mark: u64,
+        names: &[String],
+    ) -> Result<Reran, HostError> {
+        self.pick(repo)?.rerun_since(repo, sha, mark, names)
     }
 
     fn diagnose(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Vec<Flaky>, HostError> {

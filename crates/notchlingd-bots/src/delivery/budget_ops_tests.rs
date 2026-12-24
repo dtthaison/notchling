@@ -33,7 +33,12 @@ impl Stores for Fixed {
     fn events(&self, _project: &str) -> Option<Vec<Event>> {
         Some(Vec::new())
     }
-    fn reverts_armed(&self, _project: &str, _events: &[Event]) -> bool {
+    fn reverts_armed(
+        &self,
+        _project: &str,
+        _: &notchling_work::delivery::config::Config,
+        _events: &[Event],
+    ) -> bool {
         false
     }
     fn beta_ahead(&self, _feed: &str) -> Option<bool> {

@@ -28,6 +28,18 @@ fn a_pull_request_that_landed_is_not_counted_twice() {
 }
 
 #[test]
+fn a_landing_noted_again_after_a_restart_is_kept_once() {
+    let tmp = TempDir::new("train-history-again");
+    let data = tmp.path("data");
+    note_ready(&data, "octo/hello", &[(7, NOW - 60)]).expect("ready");
+    let first = landed(&data, "octo/hello", NOW, &[7], "aaa", 3, true).expect("first");
+    let again = landed(&data, "octo/hello", NOW + 60, &[7], "aaa", 0, false).expect("again");
+    assert_eq!(again, first);
+    let other = landed(&data, "octo/other", NOW, &[7], "aaa", 0, false).expect("other");
+    assert_eq!(load(&data, None).expect("load"), vec![first, other]);
+}
+
+#[test]
 fn a_repeated_ready_note_writes_nothing_new() {
     let tmp = TempDir::new("train-history-same");
     let data = tmp.path("data");

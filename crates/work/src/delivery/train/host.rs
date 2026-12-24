@@ -1,4 +1,5 @@
 use super::checks::CheckRun;
+use super::landed::Look;
 use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
 use crate::delivery::shadow::End;
@@ -40,6 +41,7 @@ impl From<crate::github::Error> for HostError {
             Error::RateLimited(_) => {
                 HostError::Unavailable("GitHub is rate limiting the delivery App: waiting".into())
             }
+            Error::Refused(why) => HostError::Refused(why.into()),
             Error::NotFound | Error::Status(410 | 422) => HostError::Unavailable(GONE.into()),
             other => HostError::Unavailable(other.to_string()),
         }
@@ -68,8 +70,34 @@ pub enum Moved {
     MainMoved,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Branched {
+    Head(String),
+    Conflict,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RevertPullAsk<'a> {
+    pub name: &'a str,
+    pub into: &'a str,
+    pub head: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevertPull {
+    pub number: u64,
+    pub paths: Vec<String>,
+    pub cut: bool,
+}
+
+const NO_REVERT: &str = "this train can't take a landing back";
+
 pub trait Host: Send + Sync {
     fn main_tip(&self, repo: &Repo, branch: &str) -> Result<String, HostError>;
+
+    fn on_main(&self, repo: &Repo, branch: &str, sha: &str) -> Result<bool, HostError>;
 
     fn ready(&self, repo: &Repo, config: &Config) -> Result<Vec<ReadyPull>, HostError>;
 
@@ -87,6 +115,25 @@ pub trait Host: Send + Sync {
 
     fn approved_by_person(&self, _repo: &Repo, _config: &Config, _member: &Member) -> Option<bool> {
         None
+    }
+
+    fn revert_commit(&self, _repo: &Repo, _sha: &str, _base: &str) -> Result<String, HostError> {
+        Err(HostError::NotSetUp(NO_REVERT.into()))
+    }
+
+    fn revert_branch(
+        &self,
+        _repo: &Repo,
+        _name: &str,
+        _sha: &str,
+        _start: &str,
+        _undo: &str,
+    ) -> Result<Branched, HostError> {
+        Err(HostError::NotSetUp(NO_REVERT.into()))
+    }
+
+    fn revert_pull(&self, _repo: &Repo, _ask: &RevertPullAsk<'_>) -> Result<RevertPull, HostError> {
+        Err(HostError::NotSetUp(NO_REVERT.into()))
     }
 
     fn build(
@@ -108,6 +155,16 @@ pub trait Host: Send + Sync {
     fn checks(&self, repo: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError>;
 
     fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError>;
+
+    fn look(&self, repo: &Repo, sha: &str, mark: u64, names: &[String]) -> Result<Look, HostError>;
+
+    fn rerun_since(
+        &self,
+        repo: &Repo,
+        sha: &str,
+        mark: u64,
+        names: &[String],
+    ) -> Result<Reran, HostError>;
 
     fn diagnose(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Vec<Flaky>, HostError>;
 
@@ -140,6 +197,10 @@ impl Host for NotSetUp {
         Err(HostError::NotSetUp(WHY.into()))
     }
 
+    fn on_main(&self, _: &Repo, _: &str, _: &str) -> Result<bool, HostError> {
+        Err(HostError::NotSetUp(WHY.into()))
+    }
+
     fn ready(&self, _: &Repo, _: &Config) -> Result<Vec<ReadyPull>, HostError> {
         Err(HostError::NotSetUp(WHY.into()))
     }
@@ -157,6 +218,14 @@ impl Host for NotSetUp {
     }
 
     fn rerun(&self, _: &Repo, _: &str, _: &[String]) -> Result<Reran, HostError> {
+        Err(HostError::NotSetUp(WHY.into()))
+    }
+
+    fn look(&self, _: &Repo, _: &str, _: u64, _: &[String]) -> Result<Look, HostError> {
+        Err(HostError::NotSetUp(WHY.into()))
+    }
+
+    fn rerun_since(&self, _: &Repo, _: &str, _: u64, _: &[String]) -> Result<Reran, HostError> {
         Err(HostError::NotSetUp(WHY.into()))
     }
 

@@ -5,6 +5,7 @@ use notchling_engine::machines::release_download::ReleaseDownloads;
 use notchling_work::delivery::budget::{self, Use};
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::evidence::{self, Facts};
+use notchling_work::delivery::revert;
 use notchling_work::delivery::sources::{self, review_of};
 use notchling_work::delivery::train::checks::{self, CheckRun, Checks};
 use notchling_work::delivery::train::gates::{Changes, GatePull, Reserved};
@@ -17,13 +18,12 @@ use std::sync::{Arc, Mutex};
 
 pub const VERIFIED_LABEL: &str = "notchling:verified";
 pub const FEED_KEEP_SECS: u64 = 600;
-pub const REVERT_RUNNER: bool = false;
 
 pub trait Stores: Send + Sync {
     fn now(&self) -> u64;
     fn records(&self) -> Vec<Delegation>;
     fn events(&self, project: &str) -> Option<Vec<Event>>;
-    fn reverts_armed(&self, project: &str, events: &[Event]) -> bool;
+    fn reverts_armed(&self, project: &str, config: &Config, events: &[Event]) -> bool;
     fn beta_ahead(&self, feed: &str) -> Option<bool>;
     fn issues_verified(&self, repo: &Repo, pull: u64, config: &Config) -> bool;
     fn spend(&self, _project: &str, _now: u64) -> Option<Vec<Use>> {
@@ -94,8 +94,8 @@ impl Stores for LiveStores {
         history::load(&self.data_dir, Some(project)).ok()
     }
 
-    fn reverts_armed(&self, _project: &str, _events: &[Event]) -> bool {
-        REVERT_RUNNER
+    fn reverts_armed(&self, project: &str, config: &Config, events: &[Event]) -> bool {
+        revert::runs(config) && revert::armed(&self.data_dir, project, events, self.now())
     }
 
     fn beta_ahead(&self, url: &str) -> Option<bool> {
@@ -232,7 +232,7 @@ pub fn gate_facts(
     let lines: u64 = changes.files.iter().map(|f| f.lines).sum();
     if let Some(events) = stores.events(&project) {
         facts.caps_ok = sources::caps_ok(&config.caps, &events, now, lines, runs.reserved);
-        facts.auto_revert = stores.reverts_armed(&project, &events);
+        facts.auto_revert = stores.reverts_armed(&project, config, &events);
     }
     facts.budget_held = budget::held(&config.budget, stores.spend(&project, now).as_deref(), now);
     facts.queued = config.train.batch >= 1;
