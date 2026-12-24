@@ -193,3 +193,19 @@ delivery-budget-not-spent = The budget is not spent.
 delivery-still-switch-on = the switch is on already
 # Why a card to turn on a switch no longer fits: the switch is not one Notchling has.
 delivery-still-switch-unknown = that switch does not exist
+# In notchling delivery shadow, why a pull request's review doesn't count: no review of its newest commit that says which model made it.
+delivery-review-gap-none = no review of this head that names its model
+# Same place: the review found something that isn't fixed.
+delivery-review-gap-findings = the review has open findings
+# Same place: Notchling doesn't know which model wrote the code.
+delivery-review-gap-author = the author's model isn't known
+# Same place: one model both wrote and reviewed the code.
+delivery-review-gap-same = the reviewer's model is the author's
+# In notchling delivery shadow, one line per open pull request. $project is owner/repo; $pr is its number; $reviewer and $author are model names.
+delivery-review-line = { $project } #{ $pr }: reviewed by { $reviewer }, written by { $author }
+# The same line when the review doesn't count. $why is one of the delivery-review-gap reasons.
+delivery-review-line-missing = { $project } #{ $pr }: reviewed by { $reviewer }, written by { $author }. Not counted: { $why }
+# In those lines, in place of the reviewer's model when there is no review.
+delivery-review-nobody = nobody
+# In those lines, in place of the author's model when Notchling doesn't know it.
+delivery-review-unknown = unknown

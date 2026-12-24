@@ -223,9 +223,7 @@ pub fn run_with(
     }
     if let Some(recorder) = &recorder {
         if options.write {
-            if let Some((branch, head)) = super::record::git_head(&options.folder) {
-                recorder.stamp(&branch, &head);
-            }
+            recorder.stamp(super::record::git_head(&options.folder));
         }
         recorder.finish(&outcome, stop.load(Ordering::SeqCst), now_secs());
     }

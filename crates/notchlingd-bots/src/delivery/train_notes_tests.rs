@@ -238,6 +238,14 @@ impl crate::delivery_facts::Stores for PerPull {
     fn now(&self) -> u64 {
         0
     }
+    fn bot_review(
+        &self,
+        _: &notchling_work::github::Repo,
+        _: u64,
+        _: &str,
+    ) -> Option<notchling_work::bots::review_state::ReviewRow> {
+        None
+    }
     fn records(&self) -> Vec<notchling_engine::delegate::record::Delegation> {
         Vec::new()
     }

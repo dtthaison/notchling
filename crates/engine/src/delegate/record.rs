@@ -419,10 +419,10 @@ impl Recorder {
         });
     }
 
-    pub fn stamp(&self, branch: &str, head: &str) {
+    pub fn stamp(&self, found: GitHead) {
         self.save(|r| {
-            r.branch = Some(branch.to_string());
-            r.head = Some(head.to_string());
+            r.branch = found.branch;
+            r.head = found.head;
         });
     }
 
@@ -469,15 +469,20 @@ pub fn end_of(outcome: &Outcome, stopped: bool) -> End {
 #[path = "record_tests.rs"]
 mod tests;
 
-pub fn git_head(folder: &str) -> Option<(String, String)> {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GitHead {
+    pub branch: Option<String>,
+    pub head: Option<String>,
+}
+
+pub fn git_head(folder: &str) -> GitHead {
     let run =
         |args: &[&str]| -> Option<String> { run_git(folder, args).filter(|text| !text.is_empty()) };
-    if run_git(folder, &["status", "--porcelain"])?.is_empty() {
-        let branch = run(&["rev-parse", "--abbrev-ref", "HEAD"])?;
-        let head = run(&["rev-parse", "HEAD"])?;
-        return Some((branch, head));
+    let clean = run_git(folder, &["status", "--porcelain"]).is_some_and(|text| text.is_empty());
+    GitHead {
+        branch: run(&["symbolic-ref", "--quiet", "--short", "HEAD"]),
+        head: clean.then(|| run(&["rev-parse", "HEAD"])).flatten(),
     }
-    None
 }
 
 fn run_git(folder: &str, args: &[&str]) -> Option<String> {

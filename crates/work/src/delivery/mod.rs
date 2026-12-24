@@ -54,6 +54,8 @@ mod shadow_tests;
 #[cfg(test)]
 mod source_tests;
 #[cfg(test)]
+mod sources_review_tests;
+#[cfg(test)]
 mod sources_tests;
 #[cfg(test)]
 mod store_tests;

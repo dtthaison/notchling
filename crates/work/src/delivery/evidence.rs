@@ -1,6 +1,7 @@
 use super::autonomy::{Condition, Conditions, Level, TIERED_PHASE};
 use super::config::Config;
 use super::tier::Tier;
+use notchling_engine::delegate::review_loop::same_model;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -65,6 +66,7 @@ pub struct Facts {
     pub author_model: Option<String>,
     pub reviewer_model: Option<String>,
     pub reviewer_approved: bool,
+    pub no_delegate_record: bool,
     pub repro_checked: bool,
     pub fixes_a_bug: bool,
     pub app_change: bool,
@@ -77,8 +79,43 @@ pub struct Facts {
     pub budget_held: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewGap {
+    NoReview,
+    Findings,
+    AuthorUnknown,
+    SameModel,
+}
+
+impl ReviewGap {
+    pub fn title(self) -> &'static str {
+        use notchling_locale::delivery as words;
+        match self {
+            ReviewGap::NoReview => words::review_gap_none(),
+            ReviewGap::Findings => words::review_gap_findings(),
+            ReviewGap::AuthorUnknown => words::review_gap_author(),
+            ReviewGap::SameModel => words::review_gap_same(),
+        }
+    }
+}
+
+pub fn review_gap(facts: &Facts) -> Option<ReviewGap> {
+    let Some(reviewer) = model_name(&facts.reviewer_model) else {
+        return Some(ReviewGap::NoReview);
+    };
+    if !facts.reviewer_approved {
+        return Some(ReviewGap::Findings);
+    }
+    match model_name(&facts.author_model) {
+        Some(author) if same_model(&reviewer, &author) => Some(ReviewGap::SameModel),
+        None if !facts.no_delegate_record => Some(ReviewGap::AuthorUnknown),
+        Some(_) | None => None,
+    }
+}
+
 fn model_name(text: &Option<String>) -> Option<String> {
     text.as_deref()
+        .and_then(|t| t.split('[').next())
         .map(|t| t.trim().to_ascii_lowercase())
         .filter(|t| !t.is_empty())
 }
@@ -88,15 +125,7 @@ fn has(facts: &Facts, item: Item) -> bool {
         Item::CiGreenOnMain => {
             facts.ci_green && facts.main.is_some() && facts.ci_main == facts.main
         }
-        Item::OtherReviewer => {
-            match (
-                model_name(&facts.author_model),
-                model_name(&facts.reviewer_model),
-            ) {
-                (Some(author), Some(reviewer)) => facts.reviewer_approved && author != reviewer,
-                _ => false,
-            }
-        }
+        Item::OtherReviewer => review_gap(facts).is_none(),
         Item::VerifierRepro => facts.repro_checked,
         Item::SmokeOnM1 => !facts.app_change || facts.smoke_on_m1,
         Item::MergeQueue => facts.queued,

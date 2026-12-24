@@ -1,6 +1,7 @@
-use super::{config, pull, repo, run, NOW};
+use super::{bot_row, config, pull, repo, run, NOW};
 use crate::delivery_facts::{gate_facts, LiveStores, Runs, Standing, Stores};
 use crate::delivery_ops::bot_checks::VERIFIER;
+use notchling_work::bots::review_state::ProjectRepo;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::issue_hash;
 use notchling_work::bots::verify_pass::HeadPass;
@@ -289,4 +290,25 @@ fn the_source_of_verified_issues_is_a_verifier_that_is_set_up() {
     })
     .unwrap();
     assert!(ready());
+}
+
+#[test]
+fn the_reviewers_row_of_this_head_is_read_from_the_bot_store() {
+    let bots = Arc::new(BotStore::in_memory_for_tests());
+    let github = github(&[], "B", &[]);
+    let stores = live(&github, Some(&bots));
+    assert_eq!(stores.bot_review(&repo(), 7, "abc"), None);
+    bots.set_project_repo(&ProjectRepo {
+        project: "p1".into(),
+        repo: "O/N".into(),
+        root: "work".into(),
+        trusted: Vec::new(),
+    })
+    .unwrap();
+    bots.add_review(&bot_row("older")).unwrap();
+    assert_eq!(stores.bot_review(&repo(), 7, "abc"), None);
+    bots.add_review(&bot_row("abc")).unwrap();
+    assert_eq!(stores.bot_review(&repo(), 7, "abc"), Some(bot_row("abc")));
+    assert_eq!(stores.bot_review(&repo(), 8, "abc"), None);
+    assert_eq!(live(&github, None).bot_review(&repo(), 7, "abc"), None);
 }

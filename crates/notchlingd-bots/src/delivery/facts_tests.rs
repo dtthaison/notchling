@@ -1,7 +1,8 @@
 use super::{gate_facts, is_trusted, trusted_of, Runs, Standing, Stores};
 use notchling_engine::delegate::record::Delegation;
+use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::delivery::config::{Caps, Config};
-use notchling_work::delivery::evidence::Facts;
+use notchling_work::delivery::evidence::{missing, Facts, Item};
 use notchling_work::delivery::model::FileChange;
 use notchling_work::delivery::train::checks::{CheckRun, CheckState};
 use notchling_work::delivery::train::gates::{Changes, GatePull, Reserved};
@@ -14,6 +15,7 @@ struct Fake {
     events: Option<Vec<Event>>,
     armed: bool,
     standing: Standing,
+    review: Option<ReviewRow>,
 }
 
 impl Fake {
@@ -22,6 +24,7 @@ impl Fake {
             events: Some(Vec::new()),
             armed: false,
             standing: Standing::default(),
+            review: None,
         }
     }
 }
@@ -43,6 +46,9 @@ impl Stores for Fake {
         _events: &[Event],
     ) -> bool {
         self.armed
+    }
+    fn bot_review(&self, _: &Repo, _: u64, _: &str) -> Option<ReviewRow> {
+        self.review.clone()
     }
     fn standing(&self, _: &Repo, _: u64, _: &str, _: &Config) -> Standing {
         self.standing
@@ -216,3 +222,37 @@ fn caps_parse_from_the_delivery_file() {
 
 #[path = "facts_store_tests.rs"]
 mod store;
+
+pub(super) fn bot_row(head: &str) -> ReviewRow {
+    ReviewRow {
+        project: "p1".into(),
+        repo: "o/n".into(),
+        pull: 7,
+        head_sha: head.into(),
+        run: "run".into(),
+        output: "out".into(),
+        verdict: "merge".into(),
+        total: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+        too_large: false,
+        created_ms: 1,
+        model: Some("claude-sonnet-5-6".into()),
+    }
+}
+
+#[test]
+fn the_bots_review_stands_alone_only_for_the_projects_own_authors() {
+    let fake = Fake {
+        review: Some(bot_row("abc")),
+        ..Fake::quiet()
+    };
+    let own = facts_with(&fake, &config(), "maint", &[]);
+    assert_eq!(own.reviewer_model.as_deref(), Some("claude-sonnet-5-6"));
+    assert!(own.reviewer_approved && own.no_delegate_record);
+    assert!(!missing(&own).contains(&Item::OtherReviewer));
+    let stranger = facts_with(&fake, &config(), "stranger", &[]);
+    assert!(!stranger.no_delegate_record);
+    assert!(missing(&stranger).contains(&Item::OtherReviewer));
+}

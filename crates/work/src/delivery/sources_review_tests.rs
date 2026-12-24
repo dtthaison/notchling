@@ -1,0 +1,203 @@
+use super::evidence::{missing, review_gap, Facts, Item, ReviewGap};
+use super::sources::{fill, reviewed, Review};
+use crate::bots::review_state::ReviewRow;
+use notchling_engine::delegate::options::{Options, Tool};
+use notchling_engine::delegate::record::{Delegation, End, KeptReview};
+use std::time::Duration;
+
+const REVIEWED_AT: i64 = 100_000;
+
+fn bot(head: &str) -> ReviewRow {
+    ReviewRow {
+        project: "p1".into(),
+        repo: "o/n".into(),
+        pull: 7,
+        head_sha: head.into(),
+        run: "run".into(),
+        output: "out".into(),
+        verdict: "merge".into(),
+        total: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+        too_large: false,
+        created_ms: REVIEWED_AT,
+        model: Some("claude-sonnet-5-6".into()),
+    }
+}
+
+fn job(
+    branch: Option<&str>,
+    head: Option<&str>,
+    model: Option<&str>,
+    ran: (f64, f64),
+) -> Delegation {
+    let options = Options {
+        tool: Tool::Claude,
+        prompt: "build it".into(),
+        model: model.map(str::to_string),
+        effort: None,
+        folder: "work".into(),
+        out: None,
+        write: true,
+        session: None,
+        timeout: Duration::from_secs(30),
+        commands: Vec::new(),
+        map: false,
+    };
+    let mut record = Delegation::new("parent", "work", &options, ran.0, 1);
+    record.outcome = Some(End::Ok);
+    record.ended = Some(ran.1);
+    record.branch = branch.map(str::to_string);
+    record.head = head.map(str::to_string);
+    record
+}
+
+fn by(model: &str) -> Delegation {
+    job(Some("agent/x"), None, Some(model), (10.0, 20.0))
+}
+
+fn facts(review: &Review) -> Facts {
+    let mut facts = Facts::default();
+    fill(&mut facts, review);
+    facts
+}
+
+fn holds(records: &[Delegation], row: Option<&ReviewRow>) -> bool {
+    let review = reviewed(records, "agent/x", "aaa", row);
+    !missing(&facts(&review)).contains(&Item::OtherReviewer)
+}
+
+fn gap(records: &[Delegation], row: Option<&ReviewRow>) -> Option<ReviewGap> {
+    review_gap(&facts(&reviewed(records, "agent/x", "aaa", row)))
+}
+
+#[test]
+fn a_clean_review_of_the_head_counts() {
+    let row = bot("aaa");
+    let found = reviewed(&[by("opus")], "agent/x", "aaa", Some(&row));
+    assert_eq!(found.author_model.as_deref(), Some("opus"));
+    assert_eq!(found.reviewer_model.as_deref(), Some("claude-sonnet-5-6"));
+    assert!(found.approved && !found.no_record);
+    assert!(holds(&[by("opus")], Some(&row)));
+}
+
+#[test]
+fn a_review_of_an_older_head_does_not_count() {
+    assert!(!holds(&[by("opus")], Some(&bot("older"))));
+    assert_eq!(
+        gap(&[by("opus")], Some(&bot("older"))),
+        Some(ReviewGap::NoReview)
+    );
+    assert!(!holds(&[], Some(&bot("older"))));
+}
+
+#[test]
+fn a_review_with_a_finding_or_another_verdict_does_not_count() {
+    let mut one = bot("aaa");
+    one.total = 1;
+    one.low = 1;
+    assert!(!holds(&[by("opus")], Some(&one)));
+    assert_eq!(gap(&[by("opus")], Some(&one)), Some(ReviewGap::Findings));
+    assert!(!holds(&[], Some(&one)));
+    let mut wrong = bot("aaa");
+    wrong.verdict = "not_right".into();
+    assert!(!holds(&[by("opus")], Some(&wrong)));
+}
+
+#[test]
+fn a_change_too_large_to_review_or_a_review_without_a_model_does_not_count() {
+    let mut large = bot("aaa");
+    large.too_large = true;
+    assert!(!holds(&[by("opus")], Some(&large)));
+    assert!(!holds(&[], Some(&large)));
+    for model in [None, Some(" ".to_string())] {
+        let mut unnamed = bot("aaa");
+        unnamed.model = model;
+        assert!(!holds(&[by("opus")], Some(&unnamed)));
+        assert_eq!(
+            gap(&[by("opus")], Some(&unnamed)),
+            Some(ReviewGap::NoReview)
+        );
+    }
+}
+
+#[test]
+fn an_alias_and_its_full_name_are_one_model() {
+    let row = bot("aaa");
+    for author in ["sonnet", "claude-sonnet-5-6", "claude-sonnet-5-6[1m]"] {
+        assert!(!holds(&[by(author)], Some(&row)), "{author}");
+        assert_eq!(gap(&[by(author)], Some(&row)), Some(ReviewGap::SameModel));
+    }
+    assert!(holds(&[by("opus")], Some(&row)));
+}
+
+#[test]
+fn without_a_delegate_record_the_bots_review_stands() {
+    let row = bot("aaa");
+    let found = reviewed(&[], "agent/x", "aaa", Some(&row));
+    assert!(found.no_record && found.author_model.is_none());
+    assert!(holds(&[], Some(&row)));
+    let other = job(Some("agent/y"), Some("bbb"), Some("sonnet"), (10.0, 20.0));
+    let mut reading = by("sonnet");
+    reading.write = false;
+    assert!(holds(&[other, reading], Some(&row)));
+}
+
+#[test]
+fn a_record_whose_model_is_unknown_keeps_the_review_from_counting() {
+    let row = bot("aaa");
+    let unknown = job(Some("agent/x"), None, None, (10.0, 20.0));
+    assert!(!holds(std::slice::from_ref(&unknown), Some(&row)));
+    assert_eq!(gap(&[unknown], Some(&row)), Some(ReviewGap::AuthorUnknown));
+    let later = job(Some("agent/x"), None, Some("opus"), (150.0, 160.0));
+    assert_eq!(gap(&[later], Some(&row)), Some(ReviewGap::AuthorUnknown));
+}
+
+#[test]
+fn the_author_is_the_newest_write_job_on_the_branch_before_the_review() {
+    let row = bot("aaa");
+    let older = job(Some("agent/x"), None, Some("opus"), (10.0, 20.0));
+    let newest = job(Some("agent/x"), None, Some("sonnet"), (30.0, 40.0));
+    let after = job(Some("agent/x"), None, Some("haiku"), (150.0, 160.0));
+    let records = [newest, older, after];
+    let found = reviewed(&records, "agent/x", "aaa", Some(&row));
+    assert_eq!(found.author_model.as_deref(), Some("sonnet"));
+    assert!(!holds(&records, Some(&row)));
+}
+
+#[test]
+fn the_job_with_this_head_is_the_author_before_a_newer_one_on_the_branch() {
+    let row = bot("aaa");
+    let with_head = job(Some("agent/x"), Some("aaa"), Some("opus"), (10.0, 20.0));
+    let newer = job(Some("agent/x"), None, Some("sonnet"), (30.0, 40.0));
+    let after = job(Some("agent/x"), Some("aaa"), Some("haiku"), (150.0, 160.0));
+    let records = [with_head, newer, after];
+    let found = reviewed(&records, "agent/x", "aaa", Some(&row));
+    assert_eq!(found.author_model.as_deref(), Some("opus"));
+}
+
+#[test]
+fn a_delegate_record_that_names_its_reviewer_at_the_head_still_counts() {
+    let mut own = job(Some("agent/x"), Some("aaa"), Some("opus"), (10.0, 20.0));
+    own.review = Some(KeptReview {
+        by: Some("gemini-4-carbon".into()),
+        rounds: 1,
+        ..KeptReview::default()
+    });
+    assert!(holds(std::slice::from_ref(&own), None));
+    let mut same = bot("aaa");
+    same.model = Some("claude-opus-5-6".into());
+    assert!(holds(std::slice::from_ref(&own), Some(&same)));
+    let mut found = bot("aaa");
+    found.total = 1;
+    assert!(!holds(&[own], Some(&found)));
+}
+
+#[test]
+fn without_a_review_the_author_is_still_named() {
+    let found = reviewed(&[by("opus")], "agent/x", "aaa", None);
+    assert_eq!(found.author_model.as_deref(), Some("opus"));
+    assert_eq!(found.reviewer_model, None);
+    assert_eq!(gap(&[by("opus")], None), Some(ReviewGap::NoReview));
+}

@@ -11,6 +11,7 @@ fn complete() -> Facts {
         author_model: Some("claude-sonnet-5-5".into()),
         reviewer_model: Some("gemini-4-carbon".into()),
         reviewer_approved: true,
+        no_delegate_record: false,
         repro_checked: true,
         fixes_a_bug: false,
         app_change: true,

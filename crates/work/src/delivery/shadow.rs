@@ -1,6 +1,6 @@
 use super::autonomy::{Condition, Conditions, Level, FULL_PHASE, TIERED_PHASE};
 use super::config::Config;
-use super::evidence::{judge, Blocker, Facts, Item};
+use super::evidence::{judge, review_gap, Blocker, Facts, Item};
 use super::sources::Sources;
 use super::tier::Tier;
 use super::train::gates::{assess, GatePull, Policy, Reserved, Under};
@@ -16,7 +16,7 @@ pub const MIN_DAYS: u64 = 7;
 pub const MIN_SETTLED: u64 = 10;
 pub const DAY: u64 = 86_400;
 pub const KEPT_PASS_DAYS: usize = 60;
-pub const JUDGE: u32 = 2;
+pub const JUDGE: u32 = 3;
 const VERSION: u32 = 2;
 const MADE_ONLY_BY_THE_TRAIN: [Item; 1] = [Item::SmokeOnM1];
 const AS_IF_MERGE_WERE_ON: Conditions = Conditions {
@@ -51,9 +51,18 @@ pub struct Judged {
     pub because: Vec<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Reviewed {
+    pub reviewer: Option<String>,
+    pub author: Option<String>,
+    pub why: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Judgement {
     pub tier: Tier,
+    pub review: Reviewed,
     pub pending: Vec<Item>,
     pub tiered: Judged,
     pub full: Judged,
@@ -75,6 +84,8 @@ pub struct Entry {
     pub pending: Vec<Item>,
     #[serde(default)]
     pub full: Option<Judged>,
+    #[serde(default)]
+    pub review: Reviewed,
     pub first_seen: u64,
     pub seen: u64,
     pub end: End,
@@ -292,6 +303,11 @@ pub fn would_merge(tier: Tier, always: bool, facts: &Facts) -> Judgement {
     let (full, _) = judged_at(Level::Full, tier, always, facts);
     Judgement {
         tier,
+        review: Reviewed {
+            reviewer: facts.reviewer_model.clone(),
+            author: facts.author_model.clone(),
+            why: review_gap(facts).map(|gap| gap.title().to_string()),
+        },
         pending,
         tiered,
         full,
@@ -343,6 +359,7 @@ pub fn observe(
             tier: Some(judgement.tier),
             pending: judgement.pending.clone(),
             full: Some(judgement.full.clone()),
+            review: judgement.review.clone(),
             first_seen,
             seen: now,
             end: End::Open,

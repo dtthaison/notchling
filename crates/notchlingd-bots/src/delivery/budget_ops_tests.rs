@@ -25,6 +25,14 @@ impl Stores for Fixed {
     fn now(&self) -> u64 {
         NOW
     }
+    fn bot_review(
+        &self,
+        _: &notchling_work::github::Repo,
+        _: u64,
+        _: &str,
+    ) -> Option<notchling_work::bots::review_state::ReviewRow> {
+        None
+    }
     fn records(&self) -> Vec<Delegation> {
         Vec::new()
     }

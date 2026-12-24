@@ -128,3 +128,30 @@ fn the_last_pass_comes_back_with_the_record() {
     assert_eq!(reply["lastPass"]["complete"], false);
     assert_eq!(reply["lastPass"]["error"], "why");
 }
+
+#[test]
+fn every_open_pull_says_who_reviewed_it_and_who_wrote_it() {
+    let rig = rig("shadow-op-review", Vec::new(), 3);
+    seed_shadow(&rig, &[1, 2]);
+    shadow::settle(rig.tmp.path(), "octo/hello", 1, End::Merged, NOW + 1_000).expect("settle");
+    let reply = DeliveryShadowOps::new(rig.train.clone())
+        .shadow(&json!({"project": "octo/hello"}))
+        .expect("shadow");
+    assert_eq!(reply["reviews"].as_array().map(Vec::len), Some(1));
+    assert_eq!(reply["reviews"][0]["pull"], 2);
+    let reply = json!({"reviews": [
+        {"project": "octo/hello", "pull": 4, "reviewer": "sonnet", "author": "opus", "why": null},
+        {"project": "octo/hello", "pull": 5, "reviewer": null, "author": null, "why": "no review"},
+    ]});
+    let text = crate::delivery_cli::delivery_text::shadow(&reply);
+    assert!(
+        text.contains("octo/hello #4: reviewed by sonnet, written by opus"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "octo/hello #5: reviewed by nobody, written by unknown. Not counted: no review"
+        ),
+        "{text}"
+    );
+}

@@ -686,6 +686,7 @@ pub fn shadow(reply: &Value) -> String {
             items.join(", ")
         ));
     }
+    lines.extend(crate::delivery_ops::evidence_view::review_lines(reply));
     lines.extend(shadow_pass(reply));
     if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
         lines.push(hint.to_string());

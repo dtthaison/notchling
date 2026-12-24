@@ -25,6 +25,7 @@ fn full() -> Facts {
         verified_issue: true,
         trusted_author: true,
         caps_ok: true,
+        no_delegate_record: false,
         budget_held: false,
     }
 }
@@ -56,6 +57,7 @@ fn waits() -> Judged {
 fn judged(tiered: Judged, full: Judged) -> Judgement {
     Judgement {
         tier: Tier::T1,
+        review: Default::default(),
         pending: Vec::new(),
         tiered,
         full,
@@ -414,4 +416,24 @@ fn a_record_another_judge_made_starts_the_week_again() {
     assert!(made.since.is_none() && made.last_complete.is_none());
     passed(&data, "octo/hello", 100).unwrap();
     assert_eq!(report(&data, None, 100).unwrap().passes, 1);
+}
+
+#[test]
+fn an_entry_says_who_reviewed_who_wrote_and_why_it_does_not_count() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    let mut facts = full();
+    let counted = would_merge(Tier::T1, false, &facts);
+    assert_eq!(counted.review.reviewer.as_deref(), Some("two"));
+    assert_eq!(counted.review.author.as_deref(), Some("one"));
+    assert_eq!(counted.review.why, None);
+    facts.author_model = Some("two".into());
+    let same = would_merge(Tier::T1, false, &facts);
+    observe(&data, "octo/hello", 1, "h", &same, 100).unwrap();
+    let kept = entries(&data, None).unwrap().remove(0);
+    assert_eq!(kept.review, same.review);
+    assert_eq!(
+        kept.review.why.as_deref(),
+        Some(notchling_locale::delivery::review_gap_same())
+    );
 }

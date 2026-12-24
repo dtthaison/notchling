@@ -1,11 +1,13 @@
 use super::config::{Caps, Config};
-use super::evidence::Facts;
+use super::evidence::{review_gap, Facts};
 use super::model::FileChange;
 use super::release_config::Floor;
 use super::shadow::DAY;
 use super::tier::{Rules, Tier};
 use super::train::gates::Reserved;
 use super::train::history::{Event, Kind};
+use crate::bots::review::Verdict;
+use crate::bots::review_state::ReviewRow;
 use notchling_engine::delegate::record::{Delegation, End};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -13,6 +15,7 @@ pub struct Review {
     pub author_model: Option<String>,
     pub reviewer_model: Option<String>,
     pub approved: bool,
+    pub no_record: bool,
 }
 
 pub fn review_of(records: &[Delegation], branch: &str, head: &str) -> Review {
@@ -45,6 +48,80 @@ pub fn review_of(records: &[Delegation], branch: &str, head: &str) -> Review {
             && kept
                 .is_some_and(|k| k.findings.trim().is_empty() && !k.exhausted && !k.needs_person),
         reviewer_model: by,
+        no_record: false,
+    }
+}
+
+fn written_by(
+    records: &[Delegation],
+    branch: &str,
+    head: &str,
+    reviewed_at: f64,
+) -> Option<Option<String>> {
+    let on_head = |r: &Delegation| !head.is_empty() && r.head.as_deref() == Some(head);
+    let on_branch = |r: &Delegation| !branch.is_empty() && r.branch.as_deref() == Some(branch);
+    let mine: Vec<&Delegation> = records
+        .iter()
+        .filter(|r| r.write && (on_head(r) || on_branch(r)))
+        .collect();
+    if mine.is_empty() {
+        return None;
+    }
+    let newest = |keep: &dyn Fn(&Delegation, f64) -> bool| {
+        mine.iter()
+            .filter_map(|r| r.ended.map(|ended| (ended, *r)))
+            .filter(|(ended, r)| keep(r, *ended))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, r)| r)
+    };
+    let found = newest(&|r, _| on_head(r) && r.started <= reviewed_at)
+        .or_else(|| newest(&|r, ended| on_branch(r) && ended <= reviewed_at));
+    Some(found.and_then(|r| r.model.clone()))
+}
+
+fn counts(review: &Review) -> bool {
+    let mut facts = Facts::default();
+    fill(&mut facts, review);
+    review_gap(&facts).is_none()
+}
+
+pub fn reviewed(
+    records: &[Delegation],
+    branch: &str,
+    head: &str,
+    bot: Option<&ReviewRow>,
+) -> Review {
+    let branch = branch.trim();
+    let head = head.trim();
+    let delegated = review_of(records, branch, head);
+    let row = bot.filter(|row| {
+        let named = row.model.as_deref().is_some_and(|m| !m.trim().is_empty());
+        !head.is_empty() && row.head_sha == head && !row.too_large && named
+    });
+    let reviewed_at = row.map_or(f64::MAX, |row| row.created_ms as f64 / 1000.0);
+    let written = written_by(records, branch, head, reviewed_at);
+    let no_record = written.is_none();
+    let author_model = written.flatten();
+    let Some(row) = row else {
+        if delegated.reviewer_model.is_some() {
+            return delegated;
+        }
+        return Review {
+            author_model,
+            no_record,
+            ..delegated
+        };
+    };
+    let own = Review {
+        author_model,
+        reviewer_model: row.model.clone(),
+        approved: row.verdict == Verdict::Merge.as_str() && row.total == 0,
+        no_record,
+    };
+    if own.approved && !counts(&own) && counts(&delegated) {
+        delegated
+    } else {
+        own
     }
 }
 
@@ -128,4 +205,5 @@ pub fn fill(facts: &mut Facts, review: &Review) {
     facts.author_model.clone_from(&review.author_model);
     facts.reviewer_model.clone_from(&review.reviewer_model);
     facts.reviewer_approved = review.approved;
+    facts.no_delegate_record = review.no_record;
 }

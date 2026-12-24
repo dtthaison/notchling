@@ -1,6 +1,7 @@
 use crate::delivery_budget_spend::Spend;
 use crate::delivery_ops::bot_checks::{posts_checks, VERIFIER};
 use notchling_engine::delegate::record::{self, Delegation};
+use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::bots::verify::{issue_hash, Outcome};
 use notchling_work::bots::{BotStore, Level};
 use notchling_work::delivery::budget::{self, Use};
@@ -8,7 +9,7 @@ use notchling_work::delivery::config::Config;
 use notchling_work::delivery::evidence::{self, Facts};
 use notchling_work::delivery::links::linked_issues;
 use notchling_work::delivery::revert;
-use notchling_work::delivery::sources::{self, review_of};
+use notchling_work::delivery::sources::{self, reviewed};
 use notchling_work::delivery::train::checks::{self, CheckRun, Checks};
 use notchling_work::delivery::train::gates::{Changes, GatePull, Reserved};
 use notchling_work::delivery::train::history::{self, Event};
@@ -28,6 +29,7 @@ pub trait Stores: Send + Sync {
     fn records(&self) -> Vec<Delegation>;
     fn events(&self, project: &str) -> Option<Vec<Event>>;
     fn reverts_armed(&self, project: &str, config: &Config, events: &[Event]) -> bool;
+    fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Option<ReviewRow>;
     fn standing(&self, _repo: &Repo, _pull: u64, _head: &str, _config: &Config) -> Standing {
         Standing::default()
     }
@@ -125,6 +127,14 @@ impl Stores for LiveStores {
         revert::runs(config) && revert::armed(&self.data_dir, project, events, self.now())
     }
 
+    fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Option<ReviewRow> {
+        let bots = self.bots.as_ref()?;
+        let (project, _) = bots.repo_owner(&repo.full()).ok().flatten()?;
+        bots.review_at(&project, &repo.full(), pull, head)
+            .ok()
+            .flatten()
+    }
+
     fn standing(&self, repo: &Repo, pull: u64, head: &str, config: &Config) -> Standing {
         let Some(issues) = self.linked(repo, pull) else {
             return Standing::default();
@@ -210,11 +220,11 @@ pub fn gate_facts(
     facts.repro_checked = standing.passed;
     facts.fixes_a_bug = standing.fixes_a_bug;
     facts.verified_issue = standing.issues_verified;
-    sources::fill(
-        &mut facts,
-        &review_of(&stores.records(), &pull.branch, &pull.head),
-    );
     facts.trusted_author = is_trusted(&trusted_of(config), &pull.author);
+    let row = stores.bot_review(repo, pull.number, &pull.head);
+    let mut review = reviewed(&stores.records(), &pull.branch, &pull.head, row.as_ref());
+    review.no_record &= facts.trusted_author;
+    sources::fill(&mut facts, &review);
     let lines: u64 = changes.files.iter().map(|f| f.lines).sum();
     if let Some(events) = stores.events(&project) {
         facts.caps_ok = sources::caps_ok(&config.caps, &events, now, lines, runs.reserved);

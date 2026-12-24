@@ -57,6 +57,7 @@ impl DeliveryShadowOps {
             map.insert("now".into(), json!(now));
             map.insert("lastPass".into(), json!(last));
             map.insert("pending".into(), pending(&rows));
+            map.insert("reviews".into(), reviews(&rows));
             if empty {
                 map.insert("hint".into(), json!(HINT));
             }
@@ -75,6 +76,19 @@ fn pending(rows: &[shadow::Entry]) -> Value {
         .flat_map(|row| row.pending.iter().map(|item| item.title()))
         .collect();
     json!({"pulls": waiting.len(), "items": items})
+}
+
+fn reviews(rows: &[shadow::Entry]) -> Value {
+    rows.iter()
+        .filter(|row| row.end == shadow::End::Open)
+        .map(|row| {
+            json!({
+                "project": row.project, "pull": row.pull, "head": row.head,
+                "reviewer": row.review.reviewer, "author": row.review.author,
+                "why": row.review.why,
+            })
+        })
+        .collect()
 }
 
 impl OpGroup for DeliveryShadowOps {
