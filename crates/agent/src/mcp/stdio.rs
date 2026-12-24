@@ -209,7 +209,10 @@ impl StdioWire {
     fn stopped(&mut self) -> McpError {
         std::thread::sleep(Duration::from_millis(30));
         self.report();
-        McpError::Closed(String::new())
+        match self.child.try_wait().ok().flatten().and_then(|s| s.code()) {
+            Some(code) => McpError::Exited(code),
+            None => McpError::Closed(String::new()),
+        }
     }
 
     pub fn stderr_tail(&self) -> String {

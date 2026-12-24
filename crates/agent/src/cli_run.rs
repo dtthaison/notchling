@@ -12,6 +12,7 @@ use crate::run::{now_ms, Config, Session, Stop};
 use crate::sandbox::{self, FULL_REQUIRES_SANDBOX, NO_SANDBOX};
 use crate::sandbox_paths::{Sandbox, Settings};
 use crate::secrets::Env;
+use crate::session_facts::{self, Facts};
 use crate::skills;
 use crate::store;
 use crate::tool_profile::ToolProfile;
@@ -486,11 +487,17 @@ pub(crate) fn run_prompt(
     };
     let mut registry = Registry::standard_with(skill_set.active.clone());
     let mut mcp_host = None;
+    let mut facts = Facts {
+        sandbox: tools != ToolsMode::Off && sandbox.profile.is_some(),
+        network: !sandbox.offline(),
+        small: profile == ToolProfile::Small,
+        ..Facts::default()
+    };
     if tools != ToolsMode::Off
         && a.mcp != Some(false)
         && (profile == ToolProfile::Full || a.mcp == Some(true))
     {
-        let (host, notes) = mcp::setup::open(mcp::setup::Setup {
+        let opened = mcp::setup::open(mcp::setup::Setup {
             home,
             cwd: &cwd,
             trusted,
@@ -504,10 +511,12 @@ pub(crate) fn run_prompt(
             secret_program: None,
             vault: crate::mcp::vault::for_mcp(&deps.vault),
         });
-        for note in notes {
+        for note in opened.notes {
             printer.error(&masker.mask(&note));
         }
-        if let Some(host) = host {
+        facts.mcp = true;
+        facts.servers = opened.servers;
+        if let Some(host) = opened.host {
             registry = registry.with_source(host.clone(), a.mcp == Some(true));
             mcp_host = Some(host);
         }
@@ -528,7 +537,7 @@ pub(crate) fn run_prompt(
         tools,
         window,
         source: if interactive { "terminal" } else { "oneshot" }.into(),
-        context: format!("Folder: {}\nDate: {}", cwd.display(), date_of(started)),
+        context: session_facts::context(&cwd, &date_of(started), &facts),
     };
     let mut session = Session::new(
         &*provider,

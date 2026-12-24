@@ -376,6 +376,12 @@ fn initialize_new_and_prompt_stream_to_end_turn() {
     assert_eq!(kinds.last().map(String::as_str), Some("turn_end"));
     assert_eq!(lines[0]["model"], "q");
     assert_eq!(lines[0]["mode"], "ask");
+    assert_eq!(
+        rig.chat_bodies()[0]
+            .to_string()
+            .contains("Commands run in a sandbox"),
+        lines[0]["sandbox"] == "seatbelt"
+    );
 }
 
 #[test]

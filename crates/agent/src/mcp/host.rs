@@ -9,6 +9,7 @@ use super::stdio::{Notes, StdioWire};
 use super::tool::McpTool;
 use super::vault::Vault;
 use crate::provider::ToolSpec;
+use crate::session_facts::ServerState;
 use crate::tools::{Tool, ToolContext, ToolOutput, ToolSource};
 use notchling_engine::providers::http_stream::HttpStream;
 use serde_json::Value;
@@ -36,6 +37,20 @@ struct State {
     listed: bool,
     failure: Option<String>,
     started_before: bool,
+}
+
+struct Failed {
+    message: String,
+    cause: Option<String>,
+}
+
+impl From<String> for Failed {
+    fn from(message: String) -> Failed {
+        Failed {
+            message,
+            cause: None,
+        }
+    }
 }
 
 pub struct Slot {
@@ -86,7 +101,7 @@ impl Slot {
         done
     }
 
-    fn connect(&self) -> Result<Client, String> {
+    fn connect(&self) -> Result<Client, Failed> {
         let mut limit = Duration::from_secs(self.server.start_secs);
         let wire: Box<dyn super::client::Wire> = match &self.server.wire {
             Wire::Stdio { env, .. } => {
@@ -106,10 +121,10 @@ impl Slot {
             }
             Wire::Http { url, .. } => {
                 if launch::plain_url(url) && !launch::loopback(url) && !self.server.allow_http {
-                    return Err(format!(
+                    return Err(Failed::from(format!(
                         "MCP server {} uses plain http://. Use https, or set allowHttp for it.",
                         self.server.name
-                    ));
+                    )));
                 }
                 let resolved = self.resolve_headers()?;
                 if resolved.via.is_some() {
@@ -123,11 +138,15 @@ impl Slot {
                 ))
             }
         };
-        Client::connect(wire, self.opts.roots.clone(), limit, &self.opts.cancel)
-            .map_err(|e| format!("MCP server {} didn't start: {e}", self.server.name))
+        Client::connect(wire, self.opts.roots.clone(), limit, &self.opts.cancel).map_err(|e| {
+            Failed {
+                message: format!("MCP server {} didn't start: {e}", self.server.name),
+                cause: e.cause(),
+            }
+        })
     }
 
-    fn ensure(&self, state: &mut State) -> Result<(), String> {
+    fn ensure(&self, state: &mut State) -> Result<(), Failed> {
         if state.client.is_some() {
             return Ok(());
         }
@@ -138,14 +157,14 @@ impl Slot {
                 state.failure = None;
                 Ok(())
             }
-            Err(message) => {
-                state.failure = Some(message.clone());
-                Err(message)
+            Err(failed) => {
+                state.failure = Some(failed.message.clone());
+                Err(failed)
             }
         }
     }
 
-    fn relist(&self, state: &mut State) -> Result<(), String> {
+    fn relist(&self, state: &mut State) -> Result<(), Failed> {
         let limit = Duration::from_secs(self.server.start_secs);
         let Some(client) = state.client.as_mut() else {
             return Ok(());
@@ -159,23 +178,24 @@ impl Slot {
             }
             Err(e) => {
                 state.client = None;
-                Err(format!(
-                    "MCP server {} couldn't list its tools: {e}",
-                    self.server.name
-                ))
+                Err(Failed {
+                    message: format!(
+                        "MCP server {} couldn't list its tools: {e}",
+                        self.server.name
+                    ),
+                    cause: e.cause(),
+                })
             }
         }
     }
 
-    fn start_listing(&self) -> Option<String> {
+    fn start_listing(&self) -> Result<(), Failed> {
         let mut state = lock(&self.state);
         if state.listed {
-            return None;
+            return Ok(());
         }
-        if let Err(message) = self.ensure(&mut state) {
-            return Some(message);
-        }
-        self.relist(&mut state).err()
+        self.ensure(&mut state)?;
+        self.relist(&mut state)
     }
 
     fn refresh(&self) {
@@ -237,8 +257,8 @@ impl Slot {
                 self.server.name
             ))
         };
-        if let Err(message) = self.ensure(&mut state) {
-            return fail(message);
+        if let Err(failed) = self.ensure(&mut state) {
+            return fail(failed.message);
         }
         let mut result = self.attempt(&mut state, name, args, &ctx.cancel);
         if matches!(result, Err(McpError::Expired)) {
@@ -249,7 +269,12 @@ impl Slot {
         }
         match result {
             Ok(done) => convert::render(&self.server.name, &done, ctx.images),
-            Err(error @ (McpError::Timeout | McpError::Closed(_) | McpError::Expired)) => {
+            Err(
+                error @ (McpError::Timeout
+                | McpError::Closed(_)
+                | McpError::Exited(_)
+                | McpError::Expired),
+            ) => {
                 state.client = None;
                 fail(format!("The call to {name} failed: {error}."))
             }
@@ -262,6 +287,7 @@ impl Slot {
 pub struct Host {
     slots: Vec<Arc<Slot>>,
     notes: Notes,
+    states: Vec<(String, ServerState)>,
 }
 
 impl Host {
@@ -272,12 +298,26 @@ impl Host {
             .into_iter()
             .map(|s| Slot::new(s, Arc::clone(&opts), Arc::clone(&notes)))
             .collect();
+        let mut states = Vec::new();
         for slot in &slots {
-            if let Some(message) = slot.start_listing() {
-                lock(&notes).push(message);
-            }
+            let state = match slot.start_listing() {
+                Ok(()) => ServerState::Started,
+                Err(failed) => {
+                    lock(&notes).push(failed.message);
+                    ServerState::Failed(failed.cause)
+                }
+            };
+            states.push((slot.server.shown_name(), state));
         }
-        Arc::new(Host { slots, notes })
+        Arc::new(Host {
+            slots,
+            notes,
+            states,
+        })
+    }
+
+    pub(crate) fn states(&self) -> &[(String, ServerState)] {
+        &self.states
     }
 
     pub fn take_notes(&self) -> Vec<String> {

@@ -7,6 +7,7 @@ use super::vault::Vault;
 use crate::permission::Prompter;
 use crate::rules::Rules;
 use crate::secrets::Env;
+use crate::session_facts::ServerState;
 use notchling_engine::providers::http_stream::HttpStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -27,11 +28,21 @@ pub(crate) struct Setup<'a> {
     pub vault: Option<Arc<dyn Vault>>,
 }
 
-pub(crate) fn open(setup: Setup) -> (Option<Arc<Host>>, Vec<String>) {
+pub(crate) struct Opened {
+    pub host: Option<Arc<Host>>,
+    pub notes: Vec<String>,
+    pub servers: Vec<(String, ServerState)>,
+}
+
+pub(crate) fn open(setup: Setup) -> Opened {
     let loaded = config::load(setup.home, setup.trusted.then_some(setup.cwd), setup.flag);
     let mut notes = loaded.warnings;
     if loaded.servers.is_empty() {
-        return (None, notes);
+        return Opened {
+            host: None,
+            notes,
+            servers: Vec::new(),
+        };
     }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -45,8 +56,17 @@ pub(crate) fn open(setup: Setup) -> (Option<Arc<Host>>, Vec<String>) {
         now,
     );
     notes.extend(outcome.notes);
+    let mut servers: Vec<_> = outcome
+        .waiting
+        .into_iter()
+        .map(|name| (name, ServerState::Waiting))
+        .collect();
     if outcome.servers.is_empty() {
-        return (None, notes);
+        return Opened {
+            host: None,
+            notes,
+            servers,
+        };
     }
     let program = setup
         .secret_program
@@ -68,5 +88,10 @@ pub(crate) fn open(setup: Setup) -> (Option<Arc<Host>>, Vec<String>) {
         },
     );
     notes.extend(host.take_notes());
-    (Some(host), notes)
+    servers.extend_from_slice(host.states());
+    Opened {
+        host: Some(host),
+        notes,
+        servers,
+    }
 }
