@@ -1,12 +1,14 @@
-use super::{bot_row, config, pull, repo, run, NOW};
+use super::{bot_row, config, pull, repo, run, wrote, NOW};
 use crate::delivery_facts::{gate_facts, LiveStores, Runs, Standing, Stores};
 use crate::delivery_ops::bot_checks::VERIFIER;
+use notchling_engine::delegate::record::{self, Delegation, End, KeptReview};
 use notchling_work::bots::review_state::ProjectRepo;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::issue_hash;
 use notchling_work::bots::verify_pass::HeadPass;
 use notchling_work::bots::verify_post::Posting;
 use notchling_work::bots::BotStore;
+use notchling_work::delivery::evidence::{missing, Facts, Item};
 use notchling_work::delivery::train::checks::CheckState;
 use notchling_work::delivery::train::gates::{Changes, Reserved};
 use notchling_work::github::{Error, FakeGitHub, GitHub};
@@ -350,7 +352,7 @@ fn the_reviewers_row_of_this_head_is_read_from_the_bot_store() {
     let bots = Arc::new(BotStore::in_memory_for_tests());
     let github = github(&[], "B", &[]);
     let stores = live(&github, Some(&bots));
-    assert_eq!(stores.bot_review(&repo(), 7, "abc"), None);
+    assert_eq!(stores.bot_review(&repo(), 7, "abc"), Ok(None));
     bots.set_project_repo(&ProjectRepo {
         project: "p1".into(),
         repo: "O/N".into(),
@@ -359,11 +361,14 @@ fn the_reviewers_row_of_this_head_is_read_from_the_bot_store() {
     })
     .unwrap();
     bots.add_review(&bot_row("older")).unwrap();
-    assert_eq!(stores.bot_review(&repo(), 7, "abc"), None);
+    assert_eq!(stores.bot_review(&repo(), 7, "abc"), Ok(None));
     bots.add_review(&bot_row("abc")).unwrap();
-    assert_eq!(stores.bot_review(&repo(), 7, "abc"), Some(bot_row("abc")));
-    assert_eq!(stores.bot_review(&repo(), 8, "abc"), None);
-    assert_eq!(live(&github, None).bot_review(&repo(), 7, "abc"), None);
+    assert_eq!(
+        stores.bot_review(&repo(), 7, "abc"),
+        Ok(Some(bot_row("abc")))
+    );
+    assert_eq!(stores.bot_review(&repo(), 8, "abc"), Ok(None));
+    assert_eq!(live(&github, None).bot_review(&repo(), 7, "abc"), Ok(None));
 }
 
 #[test]
@@ -386,7 +391,10 @@ fn reviews_and_the_verifier_are_found_in_every_project_of_the_repository() {
     let mut second = bot_row("abc");
     second.project = "b-second".into();
     bots.add_review(&second).unwrap();
-    let found = stores.bot_review(&repo(), 7, "abc").expect("the review");
+    let found = stores
+        .bot_review(&repo(), 7, "abc")
+        .expect("the store is read")
+        .expect("the review");
     assert_eq!(found.project, "b-second");
     let mut first = bot_row("abc");
     first.project = "a-first".into();
@@ -394,7 +402,10 @@ fn reviews_and_the_verifier_are_found_in_every_project_of_the_repository() {
     first.total = 2;
     first.created_ms = 0;
     bots.add_review(&first).unwrap();
-    let found = stores.bot_review(&repo(), 7, "abc").expect("the review");
+    let found = stores
+        .bot_review(&repo(), 7, "abc")
+        .expect("the store is read")
+        .expect("the review");
     assert_eq!((found.project.as_str(), found.total), ("a-first", 2));
     bots.upsert_instance(&Instance {
         bot: VERIFIER.into(),
@@ -460,4 +471,106 @@ fn the_remotes_of_a_records_folder_tell_its_repository() {
             "https://github.com/o/n.git"
         ]
     );
+}
+
+fn judged(data: &std::path::Path, bots: &Arc<BotStore>) -> Facts {
+    let fake = github(&[], "B", &[]);
+    let github: Arc<dyn GitHub> = fake;
+    let stores =
+        LiveStores::new(data.to_path_buf(), github, Arc::new(|| NOW)).with_bots(bots.clone());
+    gate_facts(
+        &stores,
+        &config(),
+        &repo(),
+        &pull("maint"),
+        "main1",
+        &Changes {
+            commits: 1,
+            cut: false,
+            files: Vec::new(),
+        },
+        &Runs {
+            checks: &[],
+            reserved: Reserved::default(),
+        },
+    )
+    .expect("the facts are read")
+}
+
+fn reviewing(bots: Arc<BotStore>, row: bool) -> Arc<BotStore> {
+    bots.set_project_repo(&ProjectRepo {
+        project: "p1".into(),
+        repo: "o/n".into(),
+        root: "work".into(),
+        trusted: Vec::new(),
+    })
+    .unwrap();
+    if row {
+        bots.add_review(&bot_row("abc")).unwrap();
+    }
+    bots
+}
+
+#[test]
+fn a_missing_records_folder_is_empty_and_an_unreadable_one_leaves_the_writer_unknown() {
+    let bots = reviewing(Arc::new(BotStore::in_memory_for_tests()), true);
+    let data = tempfile::tempdir().expect("a folder");
+    let facts = judged(data.path(), &bots);
+    assert!(facts.no_delegate_record);
+    assert!(!missing(&facts).contains(&Item::OtherReviewer));
+
+    let folder = data.path().join(record::FOLDER);
+    std::fs::write(&folder, "not a folder").unwrap();
+    let facts = judged(data.path(), &bots);
+    assert!(!facts.no_delegate_record && facts.author_model.is_none());
+    assert!(missing(&facts).contains(&Item::OtherReviewer));
+}
+
+#[test]
+fn an_unreadable_record_file_leaves_the_writer_unknown() {
+    let bots = reviewing(Arc::new(BotStore::in_memory_for_tests()), true);
+    let mut newer = wrote("o/n", "claude-opus-5-6");
+    newer.version = Delegation::VERSION + 1;
+    let newer = serde_json::to_vec(&newer).unwrap();
+    for bad in [b"{ cut".to_vec(), newer] {
+        let data = tempfile::tempdir().expect("a folder");
+        let folder = data.path().join(record::FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        record::write(&folder, &wrote("o/n", "claude-opus-5-6")).unwrap();
+        std::fs::write(folder.join("codex-s9.json"), bad).unwrap();
+        let facts = judged(data.path(), &bots);
+        assert!(!facts.no_delegate_record && facts.author_model.is_none());
+        assert!(missing(&facts).contains(&Item::OtherReviewer));
+    }
+}
+
+#[test]
+fn an_unreadable_reviewer_row_is_no_review_and_not_the_jobs_own_one() {
+    for table in ["bot_reviews", "bot_projects"] {
+        let data = tempfile::tempdir().expect("a folder");
+        let folder = data.path().join(record::FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut own = wrote("o/n", "claude-opus-5-6");
+        own.head = Some("abc".into());
+        own.outcome = Some(End::Ok);
+        own.review = Some(
+            serde_json::from_str::<KeptReview>(
+                r#"{"by":"gemini-4-carbon","findings":"","approved":true}"#,
+            )
+            .unwrap(),
+        );
+        record::write(&folder, &own).unwrap();
+        let bots = reviewing(Arc::new(BotStore::open(data.path()).unwrap()), false);
+        let facts = judged(data.path(), &bots);
+        assert_eq!(facts.reviewer_model.as_deref(), Some("gemini-4-carbon"));
+        assert!(!missing(&facts).contains(&Item::OtherReviewer));
+
+        rusqlite::Connection::open(data.path().join("notchling.db"))
+            .unwrap()
+            .execute_batch(&format!("ALTER TABLE {table} RENAME TO gone_{table}"))
+            .unwrap();
+        let facts = judged(data.path(), &bots);
+        assert_eq!(facts.reviewer_model, None, "{table}");
+        assert!(missing(&facts).contains(&Item::OtherReviewer), "{table}");
+    }
 }

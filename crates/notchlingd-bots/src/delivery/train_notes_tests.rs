@@ -243,11 +243,12 @@ impl crate::delivery_facts::Stores for PerPull {
         _: &notchling_work::github::Repo,
         _: u64,
         _: &str,
-    ) -> Option<notchling_work::bots::review_state::ReviewRow> {
-        None
+    ) -> Result<Option<notchling_work::bots::review_state::ReviewRow>, crate::delivery_facts::Unread>
+    {
+        Ok(None)
     }
-    fn records(&self) -> Vec<notchling_engine::delegate::record::Delegation> {
-        Vec::new()
+    fn records(&self) -> notchling_engine::delegate::record::Records {
+        Default::default()
     }
     fn events(&self, _: &str) -> Option<Vec<notchling_work::delivery::train::history::Event>> {
         Some(Vec::new())

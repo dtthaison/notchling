@@ -62,6 +62,7 @@ fn stuck() -> KeptReview {
         exhausted: true,
         escalated_to: Some("gpt-6-terra".into()),
         needs_person: true,
+        approved: false,
         log: vec![
             RoundNote {
                 round: 1,

@@ -454,3 +454,22 @@ fn long_findings_are_cut_on_a_character_boundary() {
     assert!(text.len() <= MAX_FINDINGS_BYTES);
     assert!(text.chars().all(|c| c == 'é'));
 }
+
+#[test]
+fn only_a_review_that_ends_approved_marks_the_note_approved() {
+    let approved = Some(Ended::Approved("gemini-4-carbon".into()));
+    for (next, expected) in [
+        (approved, true),
+        (Some(Ended::Skipped("by the author".into())), false),
+        (Some(Ended::Green), false),
+        (None, false),
+        (changes("gemini-4-carbon", "- still"), false),
+    ] {
+        let mut fake = Fake::new(vec![changes("gemini-4-carbon", "- fix"), next.clone()]);
+        let note = fake.run(1, Some("opus")).note.unwrap();
+        assert_eq!(note.approved, expected, "{next:?}");
+    }
+    let mut fake = Fake::new(vec![changes("gemini-4-carbon", "")]);
+    fake.fix_fails_at = Some(1);
+    assert!(!fake.run(3, Some("opus")).note.unwrap().approved);
+}

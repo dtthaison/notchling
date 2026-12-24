@@ -37,6 +37,7 @@ fn record(branch: &str, head: &str, ended: f64, by: Option<&str>) -> Delegation 
     record.review = Some(KeptReview {
         by: by.map(str::to_string),
         rounds: 1,
+        approved: true,
         ..KeptReview::default()
     });
     record

@@ -572,3 +572,64 @@ fn a_record_stored_before_earlier_writers_were_kept_still_reads() {
     let back: Delegation = serde_json::from_str(&text).unwrap();
     assert_eq!(back.earlier, record.earlier);
 }
+
+fn writing(tool: Tool, model: Option<&str>, session: Option<&str>, at: f64) -> Delegation {
+    let mut asked = options(tool, "build");
+    asked.write = true;
+    asked.model = model.map(str::to_string);
+    asked.session = session.map(str::to_string);
+    Delegation::new("parent-1", "/work", &asked, at, 61)
+}
+
+#[test]
+fn a_write_job_that_ends_without_a_known_model_has_an_unknown_writer() {
+    let dir = scratch("rec-unnamed-end");
+    let rec = Recorder::start(&dir, writing(Tool::Codex, None, None, 100.0), 100.0);
+    rec.session_known("s1", Some("gemini-4-carbon"), None);
+    rec.finish(&Outcome::new(Tool::Codex), false, 130.0);
+    assert!(read_all(&dir)[0].writer_unknown());
+
+    let dir = scratch("rec-named-end");
+    let rec = Recorder::start(&dir, writing(Tool::Codex, None, None, 100.0), 100.0);
+    let mut outcome = Outcome::new(Tool::Codex);
+    outcome.model = Some("gpt-6-astra".into());
+    rec.finish(&outcome, false, 130.0);
+    assert!(!read_all(&dir)[0].writer_unknown());
+
+    let dir = scratch("rec-unnamed-read");
+    let rec = Recorder::start(&dir, started(Tool::Codex, 100.0, 62), 100.0);
+    rec.finish(&Outcome::new(Tool::Codex), false, 130.0);
+    assert!(!read_all(&dir)[0].writer_unknown());
+}
+
+#[test]
+fn a_followup_over_an_unreadable_record_has_an_unknown_writer() {
+    let dir = scratch("rec-unreadable-followup");
+    std::fs::write(dir.join("codex-s1.json"), "{ cut").unwrap();
+    let rec = Recorder::start(
+        &dir,
+        writing(Tool::Codex, Some("gpt-6-astra"), Some("s1"), 100.0),
+        100.0,
+    );
+    let mut outcome = Outcome::new(Tool::Codex);
+    outcome.model = Some("gpt-6-astra".into());
+    rec.finish(&outcome, false, 130.0);
+    let kept = &read_all(&dir)[0];
+    assert!(kept.wrote() && kept.writer_unknown(), "{kept:?}");
+}
+
+#[test]
+fn an_unreadable_folder_or_file_is_told_apart_from_a_missing_one() {
+    let dir = scratch("rec-unread");
+    assert_eq!(read_checked(&dir.join("none")), Records::default());
+    write(&dir, &started(Tool::Codex, 1.0, 1)).unwrap();
+    assert!(!read_checked(&dir).unread);
+    std::fs::write(dir.join("half.tmp"), "{ cut").unwrap();
+    assert!(!read_checked(&dir).unread);
+    std::fs::write(dir.join("bad.json"), "{ cut").unwrap();
+    let found = read_checked(&dir);
+    assert!(found.unread);
+    assert_eq!(found.list.len(), 1);
+    std::fs::write(dir.join("file"), "x").unwrap();
+    assert!(read_checked(&dir.join("file")).unread);
+}

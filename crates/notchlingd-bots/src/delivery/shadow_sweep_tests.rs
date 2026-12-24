@@ -5,7 +5,6 @@ use crate::delivery_host::WOULD_ASK_TOLD;
 use crate::delivery_train::rig_tests::{config_text, landing_rig, pull, rig, Rig};
 use crate::delivery_train::TrainSweep;
 use crate::switches::SwitchFlag;
-use notchling_engine::delegate::record::Delegation;
 use notchling_locale::delivery as words;
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::shadow::{self, End};
@@ -151,11 +150,12 @@ impl Stores for Local {
         _: &notchling_work::github::Repo,
         _: u64,
         _: &str,
-    ) -> Option<notchling_work::bots::review_state::ReviewRow> {
-        None
+    ) -> Result<Option<notchling_work::bots::review_state::ReviewRow>, crate::delivery_facts::Unread>
+    {
+        Ok(None)
     }
-    fn records(&self) -> Vec<Delegation> {
-        Vec::new()
+    fn records(&self) -> notchling_engine::delegate::record::Records {
+        Default::default()
     }
 
     fn events(&self, _: &str) -> Option<Vec<Event>> {

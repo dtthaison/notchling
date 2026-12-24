@@ -1,6 +1,6 @@
-use super::{gate_facts, is_trusted, trusted_of, Runs, Standing, Stores};
+use super::{gate_facts, is_trusted, trusted_of, Runs, Standing, Stores, Unread};
 use notchling_engine::delegate::options::{Options, Tool};
-use notchling_engine::delegate::record::{Delegation, KEEP_SECS};
+use notchling_engine::delegate::record::{Delegation, Records, KEEP_SECS};
 use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::delivery::config::{Caps, Config};
 use notchling_work::delivery::evidence::{missing, Facts, Item};
@@ -39,8 +39,11 @@ impl Stores for Fake {
     fn now(&self) -> u64 {
         NOW
     }
-    fn records(&self) -> Vec<Delegation> {
-        self.records.clone()
+    fn records(&self) -> Records {
+        Records {
+            list: self.records.clone(),
+            unread: false,
+        }
     }
     fn remotes(&self, record: &Delegation) -> Vec<String> {
         let name = record.folder.as_deref().unwrap_or_default();
@@ -60,8 +63,8 @@ impl Stores for Fake {
     ) -> bool {
         self.armed
     }
-    fn bot_review(&self, _: &Repo, _: u64, _: &str) -> Option<ReviewRow> {
-        self.review.clone()
+    fn bot_review(&self, _: &Repo, _: u64, _: &str) -> Result<Option<ReviewRow>, Unread> {
+        Ok(self.review.clone())
     }
     fn standing(&self, _: &Repo, _: u64, _: &str, _: &Config) -> Result<Standing, HostError> {
         Ok(self.standing)
@@ -332,7 +335,7 @@ fn a_writing_job_dropped_for_another_repository_leaves_the_writer_unknown() {
 }
 
 #[test]
-fn no_record_counts_only_for_a_pull_younger_than_the_records_are_kept() {
+fn no_record_counts_only_for_a_pull_younger_than_half_of_what_is_kept() {
     let fake = Fake {
         review: Some(bot_row("abc")),
         ..Fake::quiet()
@@ -340,7 +343,9 @@ fn no_record_counts_only_for_a_pull_younger_than_the_records_are_kept() {
     let kept = KEEP_SECS as u64;
     for (created, counts) in [
         (Some(NOW - 60), true),
-        (Some(NOW - kept + 60), true),
+        (Some(NOW - kept / 2 + 60), true),
+        (Some(NOW - kept / 2 - 60), false),
+        (Some(NOW - kept + 60), false),
         (Some(NOW - kept - 60), false),
         (None, false),
     ] {
@@ -377,4 +382,32 @@ fn a_running_job_is_found_on_the_branch_its_folder_is_on_now() {
     let facts = facts_with(&moved, &config(), "maint", &[]);
     assert!(!facts.no_delegate_record && facts.author_model.is_none());
     assert!(missing(&facts).contains(&Item::OtherReviewer));
+}
+
+#[test]
+fn a_newer_record_does_not_name_the_writer_of_a_pull_older_than_what_is_kept() {
+    let mut newer = wrote("o/n", "claude-sonnet-5-6");
+    newer.head = Some("abc".into());
+    let mut row = bot_row("abc");
+    row.model = Some("claude-opus-5-6".into());
+    let fake = Fake {
+        review: Some(row),
+        records: vec![newer],
+        ..Fake::quiet()
+    };
+    let young = facts_with(&fake, &config(), "maint", &[]);
+    assert_eq!(young.author_model.as_deref(), Some("claude-sonnet-5-6"));
+    assert!(!missing(&young).contains(&Item::OtherReviewer));
+    for created in [Some(NOW - KEEP_SECS as u64 - 60), None] {
+        let old = GatePull {
+            created,
+            ..pull("maint")
+        };
+        let facts = facts_for(&fake, &config(), &old, &[]);
+        assert_eq!(facts.author_model, None, "{created:?}");
+        assert!(
+            missing(&facts).contains(&Item::OtherReviewer),
+            "{created:?}"
+        );
+    }
 }

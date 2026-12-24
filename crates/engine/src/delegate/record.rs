@@ -122,6 +122,8 @@ pub struct KeptReview {
     pub escalated_to: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub needs_person: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub approved: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log: Vec<super::outcome::RoundNote>,
 }
@@ -135,6 +137,7 @@ impl KeptReview {
             exhausted: note.exhausted,
             escalated_to: note.escalated_to.clone(),
             needs_person: note.needs_person,
+            approved: note.approved,
             log: note.log.clone(),
         }
     }
@@ -399,23 +402,44 @@ pub fn fold_followups(records: &[Delegation]) -> Vec<Cow<'_, Delegation>> {
     roots
 }
 
-pub fn read_all(dir: &Path) -> Vec<Delegation> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Records {
+    pub list: Vec<Delegation>,
+    pub unread: bool,
+}
+
+pub fn read_checked(dir: &Path) -> Records {
+    let mut found = Records::default();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            found.unread = e.kind() != std::io::ErrorKind::NotFound;
+            return found;
+        }
     };
-    let mut out: Vec<Delegation> = entries
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
-        .filter_map(|e| std::fs::read(e.path()).ok())
-        .filter_map(|data| serde_json::from_slice::<Delegation>(&data).ok())
-        .filter(|d| d.version <= Delegation::VERSION)
-        .collect();
-    out.sort_by(|a, b| {
+    for entry in entries {
+        let Ok(entry) = entry else {
+            found.unread = true;
+            continue;
+        };
+        if !entry.file_name().to_string_lossy().ends_with(".json") {
+            continue;
+        }
+        match read_one(&entry.path()) {
+            Some(record) => found.list.push(record),
+            None => found.unread = true,
+        }
+    }
+    found.list.sort_by(|a, b| {
         a.started
             .total_cmp(&b.started)
             .then_with(|| a.file_name().cmp(&b.file_name()))
     });
-    out
+    found
+}
+
+pub fn read_all(dir: &Path) -> Vec<Delegation> {
+    read_checked(dir).list
 }
 
 pub fn hidden_rows(records: &[Delegation]) -> Vec<String> {
@@ -456,14 +480,25 @@ pub struct Recorder {
 impl Recorder {
     pub fn start(dir: &Path, mut record: Delegation, now: f64) -> Recorder {
         prune(dir, now, &pid_alive);
-        if let Some(old) = read_one(&dir.join(record.file_name())) {
-            if record.session.is_some() && old.tool == record.tool && old.session == record.session
-            {
-                record.inherit(&old);
-                record.last_started = Some(record.started);
-                record.description = old.description;
-                record.started = old.started;
-                record.followups = old.followups + 1;
+        let path = dir.join(record.file_name());
+        match read_one(&path) {
+            Some(old) => {
+                if record.session.is_some()
+                    && old.tool == record.tool
+                    && old.session == record.session
+                {
+                    record.inherit(&old);
+                    record.last_started = Some(record.started);
+                    record.description = old.description;
+                    record.started = old.started;
+                    record.followups = old.followups + 1;
+                }
+            }
+            None => {
+                if record.session.is_some() && path.symlink_metadata().is_ok() {
+                    record.earlier.wrote = true;
+                    record.earlier.unknown = true;
+                }
             }
         }
         if record.write && record.branch.is_none() {
@@ -539,7 +574,9 @@ impl Recorder {
 
     pub fn finish(&self, outcome: &Outcome, stopped: bool, now: f64) {
         let end = end_of(outcome, stopped);
+        let unnamed = outcome.model.as_deref().is_none_or(|m| m.trim().is_empty());
         self.save(|r| {
+            r.earlier.unknown |= r.write && unnamed;
             if let Some(session) = outcome.session.as_deref().filter(|s| plain_id(s)) {
                 r.session = Some(session.to_string());
             }

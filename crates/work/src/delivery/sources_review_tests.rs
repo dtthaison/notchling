@@ -1,11 +1,13 @@
 use super::evidence::{missing, review_gap, Facts, Item, ReviewGap};
-use super::sources::{fill, reviewed, Review};
+use super::sources::{fill, review_of, reviewed, Review};
 use crate::bots::review_state::ReviewRow;
+use notchling_engine::delegate::deps::{Ended, Reviewed};
 use notchling_engine::delegate::options::{Options, Tool};
-use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::outcome::{Outcome, ReviewNote};
 use notchling_engine::delegate::record::{
     read_all, Delegation, End, GitHead, KeptReview, Recorder,
 };
+use notchling_engine::delegate::review_loop::{drive, Steps};
 use notchling_engine::delegate::test_support::scratch;
 use std::path::Path;
 use std::time::Duration;
@@ -193,6 +195,7 @@ fn a_delegate_record_that_names_its_reviewer_at_the_head_still_counts() {
     own.review = Some(KeptReview {
         by: Some("gemini-4-carbon".into()),
         rounds: 1,
+        approved: true,
         ..KeptReview::default()
     });
     assert!(holds(std::slice::from_ref(&own), None));
@@ -225,6 +228,7 @@ fn the_model_a_review_escalated_to_is_a_writer_too() {
         by: Some("claude-opus-5-6".into()),
         rounds: 1,
         escalated_to: Some("claude-opus-5-6".into()),
+        approved: true,
         ..KeptReview::default()
     });
     let records = std::slice::from_ref(&record);
@@ -396,4 +400,70 @@ fn a_follow_up_of_a_killed_job_stays_not_fully_known() {
         gap(&read_all(&dir), Some(&reviewer("claude-sonnet-5-6"))),
         Some(ReviewGap::AuthorUnknown)
     );
+}
+
+fn asked_for_changes() -> Option<Ended> {
+    Some(Ended::Changes(Reviewed {
+        by: Some("gemini-4-carbon".into()),
+        findings: "- a.rs:3 misses a test".into(),
+        summary: "changes requested by gemini-4-carbon".into(),
+    }))
+}
+
+fn looped(next: Option<Ended>, fix_is_killed: bool) -> ReviewNote {
+    let mut gates = vec![asked_for_changes(), next].into_iter();
+    let mut state = || None;
+    let mut gate = |_: &_| gates.next().unwrap_or(None);
+    let mut fix = |_: String| {
+        let mut outcome = Outcome::new(Tool::Claude);
+        outcome.timed_out = fix_is_killed;
+        outcome.error = fix_is_killed.then(String::new);
+        outcome
+    };
+    let mut escalate = |_: String| None;
+    drive(
+        3,
+        Some("opus"),
+        Steps {
+            state: &mut state,
+            gate: &mut gate,
+            fix: &mut fix,
+            escalate: &mut escalate,
+        },
+    )
+    .note
+    .expect("a note")
+}
+
+fn approved_after(note: &ReviewNote) -> bool {
+    let mut record = job(Some("agent/x"), Some("aaa"), Some("opus"), (10.0, 20.0));
+    record.review = Some(KeptReview::of(note));
+    review_of(&[record], "agent/x", "aaa").approved
+}
+
+#[test]
+fn a_request_for_changes_is_never_an_approval_whatever_becomes_of_the_next_round() {
+    let skipped = Some(Ended::Skipped("by the author".into()));
+    for (name, next, killed) in [
+        ("skipped", skipped, false),
+        ("stalled", None, false),
+        ("checks only", Some(Ended::Green), false),
+        ("killed", None, true),
+    ] {
+        assert!(!approved_after(&looped(next, killed)), "{name}");
+    }
+    let approved = Some(Ended::Approved("gemini-4-carbon".into()));
+    assert!(approved_after(&looped(approved, false)));
+}
+
+#[test]
+fn a_record_that_does_not_say_approved_is_not_an_approval() {
+    let mut record = job(Some("agent/x"), Some("aaa"), Some("opus"), (10.0, 20.0));
+    record.review = Some(
+        serde_json::from_str::<KeptReview>(r#"{"by":"gemini-4-carbon","findings":"","rounds":1}"#)
+            .expect("an old record reads"),
+    );
+    let found = review_of(&[record], "agent/x", "aaa");
+    assert_eq!(found.reviewer_model.as_deref(), Some("gemini-4-carbon"));
+    assert!(!found.approved);
 }

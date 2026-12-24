@@ -48,8 +48,9 @@ pub fn review_of(records: &[Delegation], branch: &str, head: &str) -> Review {
     Review {
         author_model: authored(records, branch, head, ended, by.as_deref()).flatten(),
         approved: by.is_some()
-            && kept
-                .is_some_and(|k| k.findings.trim().is_empty() && !k.exhausted && !k.needs_person),
+            && kept.is_some_and(|k| {
+                k.approved && k.findings.trim().is_empty() && !k.exhausted && !k.needs_person
+            }),
         reviewer_model: by,
         no_record: false,
     }

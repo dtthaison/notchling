@@ -213,6 +213,7 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
             exhausted: spent,
             escalated_to,
             needs_person,
+            approved: false,
             log,
         }),
         _ if round > 0 || matches!(ended, Some(Ended::Approved(_))) => Some(ReviewNote {
@@ -223,6 +224,7 @@ pub fn drive(rounds: u32, author: Option<&str>, steps: Steps<'_>) -> Looped {
             rounds: round,
             needs_person,
             escalated_to,
+            approved: matches!(ended, Some(Ended::Approved(_))),
             log,
             ..ReviewNote::default()
         }),

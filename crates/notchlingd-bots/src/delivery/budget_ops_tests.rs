@@ -4,7 +4,6 @@ use crate::delivery_budget_spend::Spend;
 use crate::delivery_facts::Stores;
 use crate::delivery_train::rig_tests::{pull, rig, NOW};
 use crate::op_group::OpGroup;
-use notchling_engine::delegate::record::Delegation;
 use notchling_local_api::{ops, OpSpec};
 use notchling_work::delivery::budget::Use;
 use notchling_work::delivery::train::history::Event;
@@ -30,11 +29,12 @@ impl Stores for Fixed {
         _: &notchling_work::github::Repo,
         _: u64,
         _: &str,
-    ) -> Option<notchling_work::bots::review_state::ReviewRow> {
-        None
+    ) -> Result<Option<notchling_work::bots::review_state::ReviewRow>, crate::delivery_facts::Unread>
+    {
+        Ok(None)
     }
-    fn records(&self) -> Vec<Delegation> {
-        Vec::new()
+    fn records(&self) -> notchling_engine::delegate::record::Records {
+        Default::default()
     }
     fn events(&self, _project: &str) -> Option<Vec<Event>> {
         Some(Vec::new())

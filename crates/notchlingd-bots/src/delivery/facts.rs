@@ -1,6 +1,6 @@
 use crate::delivery_budget_spend::Spend;
 use crate::delivery_ops::bot_checks::{posts_checks, VERIFIER};
-use notchling_engine::delegate::record::{self, Delegation};
+use notchling_engine::delegate::record::{self, Delegation, Records};
 use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{issue_hash, Outcome};
@@ -27,9 +27,12 @@ pub struct Standing {
     pub fixes_a_bug: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unread;
+
 pub trait Stores: Send + Sync {
     fn now(&self) -> u64;
-    fn records(&self) -> Vec<Delegation>;
+    fn records(&self) -> Records;
     fn remotes(&self, _record: &Delegation) -> Vec<String> {
         Vec::new()
     }
@@ -38,7 +41,7 @@ pub trait Stores: Send + Sync {
     }
     fn events(&self, project: &str) -> Option<Vec<Event>>;
     fn reverts_armed(&self, project: &str, config: &Config, events: &[Event]) -> bool;
-    fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Option<ReviewRow>;
+    fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Result<Option<ReviewRow>, Unread>;
     fn standing(
         &self,
         _repo: &Repo,
@@ -141,8 +144,8 @@ impl Stores for LiveStores {
         self.spend.as_ref()?.uses(project, now)
     }
 
-    fn records(&self) -> Vec<Delegation> {
-        record::read_all(&self.data_dir.join(record::FOLDER))
+    fn records(&self) -> Records {
+        record::read_checked(&self.data_dir.join(record::FOLDER))
     }
 
     fn remotes(&self, record: &Delegation) -> Vec<String> {
@@ -165,10 +168,15 @@ impl Stores for LiveStores {
         revert::runs(config) && revert::armed(&self.data_dir, project, events, self.now())
     }
 
-    fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Option<ReviewRow> {
-        let bots = self.bots.as_ref()?;
-        bots.repo_owner(&repo.full()).ok().flatten()?;
-        bots.review_of_head(&repo.full(), pull, head).ok().flatten()
+    fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Result<Option<ReviewRow>, Unread> {
+        let Some(bots) = &self.bots else {
+            return Ok(None);
+        };
+        if bots.repo_owner(&repo.full()).map_err(|_| Unread)?.is_none() {
+            return Ok(None);
+        }
+        bots.review_of_head(&repo.full(), pull, head)
+            .map_err(|_| Unread)
     }
 
     fn standing(
@@ -243,6 +251,7 @@ pub fn trusted_of(config: &Config) -> Vec<String> {
 
 struct Here {
     records: Vec<Delegation>,
+    unread: bool,
     dropped_a_writer: bool,
 }
 
@@ -250,7 +259,10 @@ fn records_here(stores: &dyn Stores, repo: &Repo, branch: &str, head: &str) -> H
     let (branch, head) = (branch.trim(), head.trim());
     let full = repo.full();
     let mut told: HashMap<Option<String>, bool> = HashMap::new();
-    let mut records = stores.records();
+    let Records {
+        list: mut records,
+        unread,
+    } = stores.records();
     for r in records
         .iter_mut()
         .filter(|r| r.wrote() && r.ended.is_none())
@@ -273,6 +285,7 @@ fn records_here(stores: &dyn Stores, repo: &Repo, branch: &str, head: &str) -> H
     });
     Here {
         records,
+        unread,
         dropped_a_writer,
     }
 }
@@ -306,14 +319,19 @@ pub fn gate_facts(
     facts.trusted_author = is_trusted(&trusted_of(config), &pull.author);
     let row = stores.bot_review(repo, pull.number, &pull.head);
     let here = records_here(stores, repo, &pull.branch, &pull.head);
-    let mut review = reviewed(&here.records, &pull.branch, &pull.head, row.as_ref());
-    let all_kept = pull
-        .created
-        .is_some_and(|at| (now.saturating_sub(at) as f64) < record::KEEP_SECS);
-    review.no_record &= facts.trusted_author && all_kept;
-    if here.dropped_a_writer {
+    let found = row.as_ref().ok().and_then(Option::as_ref);
+    let mut review = reviewed(&here.records, &pull.branch, &pull.head, found);
+    let age = pull.created.map(|at| now.saturating_sub(at) as f64);
+    let all_kept = age.is_some_and(|age| age < record::KEEP_SECS);
+    let young = age.is_some_and(|age| age < record::KEEP_SECS / 2.0);
+    review.no_record &= facts.trusted_author && young;
+    if here.unread || here.dropped_a_writer || !all_kept {
         review.author_model = None;
         review.no_record = false;
+    }
+    if row.is_err() {
+        review.reviewer_model = None;
+        review.approved = false;
     }
     sources::fill(&mut facts, &review);
     let lines: u64 = changes.files.iter().map(|f| f.lines).sum();
