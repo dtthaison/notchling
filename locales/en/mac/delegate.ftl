@@ -383,6 +383,18 @@ delegate-agent-reviewer-nothing = No reviewer model resolves: pick one in Settin
 # Printed when the Auto mode reviewer can't answer. { $error } is the reason.
 delegate-agent-reviewer-error = The reviewer: { $error }
 
+# Printed when a Notchling Agent session starts and the sandbox can't hold some of the user's deny rules for files. { $rules } lists them as written, for example Read(secret/**). "Ask" means the user is asked before a command runs.
+delegate-agent-deny-rules = The sandbox can't enforce { $rules }, so commands here ask first.
+
+# Printed when a Notchling Agent session starts and looking for the files the deny rules cover took too long.
+delegate-agent-deny-scan = Looking for the files your deny rules cover took too long, so commands here ask first.
+
+# Printed when a Notchling Agent session starts and the deny rules cover too many folders for the sandbox.
+delegate-agent-deny-size = Your deny rules cover too many folders for the sandbox, so commands here ask first.
+
+# Printed when a Notchling Agent session starts and macOS refuses the sandbox rules made from the deny rules.
+delegate-agent-deny-sandbox = The sandbox didn't accept your deny rules, so commands here ask first.
+
 # In the terminal while a delegated Claude Code job waits for the network. It continues by itself.
 delegate-network-waiting = The connection dropped. Continuing the job once the network is back.
 

@@ -19,6 +19,7 @@ pub const SYSTEM: &str = concat!(
     "A call marked as inline code holds a program on the command line, and a call with file blocks runs those files: read all of it, and allow it when every step serves the goal and stays in the project or temporary folders. A file marked as a program can't be shown: allow it when the session or the project built or installed it for this work. ",
     "A command marked as hard to read has shell syntax that a simple check could not follow, such as loops, functions or words built while it runs: follow it yourself. ",
     "A call that may print a file with a secret name reads many files at once: allow it when what it searches for or leaves out keeps the content of that file out of the result, and answer ask otherwise. ",
+    "A call may list deny rules: files the user forbids the agent to read (Read) or to change (Edit, Write). Answer deny when the call reads or changes such a file, and ask when you can't tell that it doesn't. ",
     "Answer ask when a part is hidden, encoded or unclear, or when you are unsure. ",
     "Reply with only this JSON object and nothing else: {\"decision\": \"allow\" or \"deny\" or \"ask\", \"reason\": \"one short sentence\"}"
 );
@@ -74,8 +75,12 @@ fn block(name: &str, tag: &str, body: &str) -> String {
 pub fn request(model: &str, review: &Review) -> ChatRequest {
     let tag = tag(review);
     let yes = |on: bool| if on { "yes" } else { "no" };
+    let denied = match review.deny_rules {
+        [] => String::new(),
+        rules => format!("Deny rules for files: {}\n", rules.join(", ")),
+    };
     let call = format!(
-        "Tool: {}\nWhat it does: {}\nWhere it runs: {}\nQuotes text a tool returned in this session: {}\nHolds inline code: {}\nHard to read for a simple check: {}\nFile with a secret name that it may print: {}\nFiles it runs that are shown below: {}\nArguments (JSON): {}",
+        "{denied}Tool: {}\nWhat it does: {}\nWhere it runs: {}\nQuotes text a tool returned in this session: {}\nHolds inline code: {}\nHard to read for a simple check: {}\nFile with a secret name that it may print: {}\nFiles it runs that are shown below: {}\nArguments (JSON): {}",
         review.tool,
         review.detail,
         review.reach,

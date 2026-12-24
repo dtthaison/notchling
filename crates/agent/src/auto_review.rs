@@ -48,6 +48,7 @@ pub struct Review<'a> {
     pub unread: bool,
     pub secret: Option<&'a str>,
     pub files: &'a [RunFile],
+    pub deny_rules: &'a [String],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,7 +68,8 @@ pub fn estimate(review: &Review) -> u64 {
             .files
             .iter()
             .map(|file| file.name.len() + file.text.as_ref().map_or(0, String::len))
-            .sum::<usize>();
+            .sum::<usize>()
+        + review.deny_rules.iter().map(String::len).sum::<usize>();
     (chars as u64) / 4 + ANSWER_TOKENS
 }
 
@@ -404,6 +406,7 @@ impl Auto {
             unread: look.unread,
             secret: look.secret.as_deref(),
             files: &look.files,
+            deny_rules: &look.deny_rules,
         };
         let waiting = Waiting {
             stop: &self.stop,

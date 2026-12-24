@@ -242,6 +242,10 @@ impl Tool for Bash {
                 ToolOutput::error(text.trim_start_matches('\n'))
             }
             (None, Some(s)) if s.success() => {
+                if profile.is_some() {
+                    let note = ctx.hidden.rule_note(&ctx.cwd, command, &text);
+                    text.push_str(&note);
+                }
                 if text.is_empty() {
                     ToolOutput::ok("[no output]")
                 } else {
@@ -254,11 +258,9 @@ impl Tool for Bash {
                 let tail = &bytes[bytes.len().saturating_sub(DENIAL_TAIL)..];
                 let denied = |bytes: &[u8]| sandbox::denial(&String::from_utf8_lossy(bytes));
                 if stderr.is_some_and(|b| denied(tail) || b.lock().is_ok_and(|b| denied(&b))) {
-                    if ctx.mode == crate::permission::Mode::Plan {
-                        text.push_str("\n[Sandbox denied this command. Leave Plan mode before asking to run unsandboxed.]");
-                    } else {
-                        text.push_str("\n[Sandbox denied this command. Set unsandboxed: true to ask the user to run it outside the sandbox.]");
-                    }
+                    let plan = ctx.mode == crate::permission::Mode::Plan;
+                    let note = ctx.hidden.note(&ctx.cwd, command, &text, plan);
+                    text.push_str(&note);
                 }
                 ToolOutput::error(text.trim_start_matches('\n'))
             }

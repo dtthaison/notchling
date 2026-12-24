@@ -113,6 +113,7 @@ pub struct ToolContext {
     pub(crate) file_access: Option<FileAccess>,
     pub(crate) mode: Mode,
     pub(crate) shell_profile: Option<Arc<str>>,
+    pub(crate) hidden: Arc<crate::sandbox_rules::Hidden>,
     pub(crate) offline: bool,
     pub images: bool,
 }
@@ -134,6 +135,7 @@ impl ToolContext {
             file_access: None,
             mode: Mode::Ask,
             shell_profile: None,
+            hidden: Arc::default(),
             offline: false,
             images: false,
         }

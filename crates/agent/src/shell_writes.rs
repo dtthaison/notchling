@@ -197,32 +197,33 @@ fn copy_values(name: &str) -> (&'static [char], &'static [&'static str]) {
     }
 }
 
-fn recursive(args: &[String]) -> bool {
+pub(crate) fn recursive(args: &[String]) -> bool {
     args.iter()
         .any(|a| matches!(a.as_str(), "--recursive" | "--archive"))
         || ['r', 'R', 'a'].iter().any(|c| short_has(args, *c))
 }
 
 #[derive(Default)]
-struct Targets {
-    files: Vec<String>,
-    dirs: Vec<String>,
+pub(crate) struct Targets {
+    pub files: Vec<String>,
+    pub dirs: Vec<String>,
 }
 
-fn copies(name: &str, args: &[String], out: &mut Targets) {
+pub(crate) fn sources(name: &str, args: &[String]) -> (Vec<String>, Option<String>) {
     let (shorts, longs) = copy_values(name);
-    let plain = plain_args(args, shorts, longs);
+    let mut plain = plain_args(args, shorts, longs);
     let given = if matches!(name, "cp" | "mv" | "ln" | "install") {
         option_values(args, &['t'], &["--target-directory"]).pop()
     } else {
         None
     };
-    let (dest, sources) = match given {
-        Some(dest) => (dest, plain.as_slice()),
-        None => match plain.split_last() {
-            Some((dest, sources)) => (dest.clone(), sources),
-            None => return,
-        },
+    let dest = given.or_else(|| plain.pop());
+    (plain, dest)
+}
+
+fn copies(name: &str, args: &[String], out: &mut Targets) {
+    let (sources, Some(dest)) = sources(name, args) else {
+        return;
     };
     let whole = matches!(name, "rsync" | "ditto")
         || sources.iter().any(|source| {
@@ -232,7 +233,7 @@ fn copies(name: &str, args: &[String], out: &mut Targets) {
         out.dirs.push(dest.clone());
     }
     out.files.push(dest.clone());
-    for source in sources {
+    for source in &sources {
         out.files.push(format!(
             "{}/{}",
             dest.trim_end_matches('/'),
@@ -388,7 +389,7 @@ fn patch(args: &[String], out: &mut Targets) {
     );
 }
 
-fn targets_of(name: &str, args: &[String]) -> Targets {
+pub(crate) fn targets_of(name: &str, args: &[String]) -> Targets {
     let mut out = Targets::default();
     if extracts(name, args) {
         out.dirs.extend(write_targets(name, args));

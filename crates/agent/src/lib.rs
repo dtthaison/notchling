@@ -39,6 +39,9 @@ pub mod run;
 pub mod secrets;
 mod shell_braces;
 mod shell_confined;
+mod shell_denied;
+#[cfg(all(test, unix))]
+mod shell_denied_tests;
 mod shell_dirs;
 mod shell_git;
 mod shell_hard;
@@ -78,6 +81,7 @@ mod permission_tests;
 mod sandbox;
 mod sandbox_paths;
 mod sandbox_permissions;
+mod sandbox_rules;
 mod session_facts;
 #[cfg(test)]
 mod trust_tests;

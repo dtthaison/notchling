@@ -96,6 +96,7 @@ impl ToolContext {
         self.file_policy = sandbox.files.clone();
         self.mode = mode;
         self.offline = sandbox.offline();
+        self.hidden = sandbox.hidden.clone();
         self.shell_profile = if mode == Mode::Plan {
             sandbox.read_only_profile.clone()
         } else {
@@ -232,7 +233,7 @@ impl ToolContext {
         if checked.is_some_and(|access| access.path == path) {
             return true;
         }
-        if self.file_policy.denied(path) && !self.in_skill(path) {
+        if self.file_policy.denied(path) && !self.in_skill(path) || self.hidden.unreadable(path) {
             return false;
         }
         let allow_sensitive = self.mode == Mode::Full

@@ -65,6 +65,7 @@ fn review_of(input: &str) -> Review<'_> {
         unread: false,
         secret: None,
         files: &[],
+        deny_rules: &[],
     }
 }
 
@@ -87,6 +88,24 @@ fn the_reviewer_sends_one_short_request_and_reads_the_verdict() {
     assert!(seen[0].tools.is_empty());
     assert_eq!(seen[0].messages[0].content, SYSTEM);
     assert!(seen[0].messages[1].content.contains("npm install"));
+}
+
+#[test]
+fn the_reviewer_is_shown_the_deny_rules() {
+    let fake = Fake::new(Script::Text(
+        "{\"decision\": \"ask\", \"reason\": \"Unclear.\"}",
+    ));
+    let reviewer = ChatReviewer::new(fake.clone(), "small-model");
+    let rules = ["Read(secret/**)".to_string()];
+    let mut review = review_of("{\"command\":\"make\"}");
+    review.deny_rules = &rules;
+    reviewer.review(&review).unwrap();
+    let seen = fake.seen.lock().unwrap();
+    let sent = &seen[0].messages[1].content;
+    assert!(
+        sent.contains("Deny rules for files: Read(secret/**)\n"),
+        "{sent}"
+    );
 }
 
 #[test]
