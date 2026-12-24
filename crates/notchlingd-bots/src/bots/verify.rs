@@ -1,7 +1,8 @@
 pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, Pick};
-use crate::bots_review_real::{only_agy, ROLE};
+use crate::bots_review_real::ROLE;
+use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{
     classify_prompt, find_duplicate, fit_prompt, issue_hash, parse_classified, parse_fit, plain,
@@ -415,6 +416,13 @@ impl Verifier {
         self.row(target, issue, Class::Other, Outcome::NeedsMaintainer, "")
     }
 
+    pub(crate) fn judge_pick(&self) -> Option<Pick> {
+        self.judge
+            .picks(ROLE)
+            .into_iter()
+            .find(|(tool, _, _)| keeps_tools_off(tool))
+    }
+
     fn verify_as(
         &self,
         target: &Target,
@@ -429,7 +437,7 @@ impl Verifier {
         if !allowed && self.trust(target, issue) == Trust::Stranger.as_str() {
             return self.outsider(target, issue);
         }
-        let Some(pick) = only_agy(&self.judge.picks(ROLE)) else {
+        let Some(pick) = self.judge_pick() else {
             return self.row(target, issue, Class::Other, Outcome::Failed, NO_PICK);
         };
         let prompt = classify_prompt(issue.title.expose(), issue.body.expose());

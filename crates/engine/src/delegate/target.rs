@@ -97,6 +97,14 @@ pub trait DelegateTarget: Sync {
 
     fn launch(&self, job: &Job, deps: &Deps) -> Option<TurnSpec>;
 
+    fn keeps_tools_off(&self) -> bool {
+        false
+    }
+
+    fn claims_account(&self) -> bool {
+        false
+    }
+
     fn parse(&self, output: &str, job: &Job, deps: &Deps) -> Reply;
 
     fn models(&self, catalog: &Catalog, live: &[LiveModel]) -> Vec<ModelInfo> {
@@ -124,6 +132,20 @@ pub fn of(tool: Tool) -> &'static dyn ToolTarget {
 
 pub fn is_agent(name: &str) -> bool {
     name.eq_ignore_ascii_case(AgentCli::NAME)
+}
+
+pub fn keeps_tools_off(name: &str) -> bool {
+    match Tool::from_name(name) {
+        Some(tool) => of(tool).keeps_tools_off(),
+        None => {
+            let endpoint = String::new();
+            is_agent(name) && AgentCli { endpoint }.keeps_tools_off()
+        }
+    }
+}
+
+pub fn claims_account(name: &str) -> bool {
+    Tool::from_name(name).is_some_and(|tool| of(tool).claims_account())
 }
 
 #[cfg(test)]

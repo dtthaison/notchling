@@ -20,8 +20,15 @@ pub struct Looped {
 }
 
 pub fn same_model(reviewer: &str, author: &str) -> bool {
-    let reviewer = reviewer.trim().to_lowercase();
-    let author = author.trim().to_lowercase();
+    let short = |model: &str| {
+        let model = model.trim().to_lowercase();
+        model
+            .strip_prefix("claude-")
+            .map(str::to_string)
+            .unwrap_or(model)
+    };
+    let reviewer = short(reviewer);
+    let author = short(author);
     if reviewer.is_empty() || author.is_empty() {
         return false;
     }

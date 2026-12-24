@@ -27,7 +27,6 @@ pub const REVIEW_DAILY_CAP: u32 = 40;
 pub const PULL_DAILY_CAP: u32 = 6;
 pub const QUOTA_KIND: &str = "review.model";
 pub const PULL_QUOTA_KIND: &str = "review.pull";
-pub const TOOL: &str = "agy";
 const MAX_TRACKED: usize = 2000;
 const DAY_MS: i64 = 86_400_000;
 const VERDICT_FAILED: &str = "failed";
@@ -525,7 +524,9 @@ impl Recipe for ReviewHeads {
     }
 
     fn tool(&self) -> String {
-        self.reviewer.tool().unwrap_or_else(|| TOOL.to_string())
+        self.reviewer
+            .tool()
+            .unwrap_or_else(|| crate::bots_digest::TOOL.to_string())
     }
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {

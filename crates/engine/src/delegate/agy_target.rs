@@ -60,6 +60,10 @@ impl DelegateTarget for AgyCli {
         })
     }
 
+    fn keeps_tools_off(&self) -> bool {
+        true
+    }
+
     fn parse(&self, output: &str, _job: &Job, _deps: &Deps) -> Reply {
         let mut reply = Reply::default();
         for line in output.lines() {

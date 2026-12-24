@@ -144,6 +144,8 @@ pub mod bots_reviews;
 pub mod bots_secret_notices;
 #[path = "session_stop.rs"]
 pub mod bots_session_stop;
+#[path = "tool_free.rs"]
+pub mod bots_tool_free;
 #[path = "verify.rs"]
 pub mod bots_verify;
 #[path = "verify_heads.rs"]

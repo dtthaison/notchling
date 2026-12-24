@@ -86,11 +86,6 @@ fn crate_dir() -> tempfile::TempDir {
 }
 
 #[test]
-fn the_agent_is_the_one_tool_that_enforces_tools_off() {
-    assert!(enforces_tools_off(TOOL));
-}
-
-#[test]
 fn the_writer_is_enforced_only_when_a_default_endpoint_with_a_model_is_saved() {
     let run = Fake::new(0, String::new());
     let writer =

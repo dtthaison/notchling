@@ -56,6 +56,20 @@ fn each_tool_has_one_target_named_after_it() {
 }
 
 #[test]
+fn each_tool_answers_for_itself_whether_it_keeps_its_tools_off() {
+    for tool in ["claude", "Claude", "agy", "antigravity", "agent"] {
+        assert!(keeps_tools_off(tool), "{tool}");
+    }
+    for tool in ["codex", "gemini", "none", ""] {
+        assert!(!keeps_tools_off(tool), "{tool}");
+    }
+    assert!(claims_account("claude"));
+    for tool in ["codex", "agy", "agent", "gemini"] {
+        assert!(!claims_account(tool), "{tool}");
+    }
+}
+
+#[test]
 fn codex_builds_the_same_argv_as_today() {
     let rig = rig(AcpFake::new());
     let mut options = rig.options(Tool::Codex, "review this");

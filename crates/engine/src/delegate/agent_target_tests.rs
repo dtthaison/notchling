@@ -184,6 +184,27 @@ fn the_launch_runs_notchling_in_the_folder() {
 }
 
 #[test]
+fn a_job_without_tools_says_so_on_the_command_line() {
+    let mut rig = rig(AcpFake::new());
+    let job = parse(
+        &args(&["--endpoint", "local", "--model", "m", "--", "x"]),
+        &rig.folder,
+    )
+    .expect("parses")
+    .job;
+    let target = AgentCli {
+        endpoint: "local".into(),
+    };
+    let flags = ["--tools", "off", "--no-mcp"].map(String::from);
+    let with_tools = target.launch(&job, &rig.deps).expect("launch").args;
+    assert!(!with_tools.contains(&flags[0]), "{with_tools:?}");
+    rig.deps.tools_off = true;
+    let without = target.launch(&job, &rig.deps).expect("launch").args;
+    assert!(without.windows(3).any(|w| w == flags), "{without:?}");
+    assert!(target.keeps_tools_off());
+}
+
+#[test]
 fn an_unknown_endpoint_is_refused_before_anything_runs() {
     let rig = rig(AcpFake::new());
     saved(&rig, &["local"]);

@@ -32,6 +32,7 @@ use crate::bots_replay_host::{trees_root, FileHost, ReplayBuilder};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
+use crate::bots_tool_free::FirstWriter;
 use crate::bots_verify::post::{Ports, Poster};
 use crate::bots_verify::{thread_spawn as verify_spawn, Verifier};
 use crate::bots_verify_heads::{bug_repro_of_folder, PosterForge, VerifyHeads};
@@ -39,6 +40,7 @@ use crate::bots_verify_ops::VerifyOps;
 use crate::bots_work_status::WorkStatus;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
+use crate::delegate_claude_seat::ClaudeCall;
 use crate::delegate_cli;
 use crate::delivery_gate::{Board as GateBoard, DeliveryGateOps, GateSweep};
 use crate::delivery_ops::{DeliveryOps, Projects};
@@ -138,6 +140,7 @@ fn build_verifier(
     layout: &Layout,
     reads: Arc<dyn GitHub>,
     checks: Option<&Arc<NodeChecks>>,
+    claude: ClaudeCall,
 ) -> Arc<Verifier> {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -153,14 +156,20 @@ fn build_verifier(
             Arc::new(ProcessRunner),
             work.join("trees"),
         )),
-        Arc::new(crate::bots_verify_repro::agent::AgentWriter::new(
-            layout.data_dir.clone(),
-            Arc::new(crate::bots_verify_repro::agent::InProcess::new(
+        Arc::new(FirstWriter::new(vec![
+            Arc::new(crate::bots_verify_repro::agent::AgentWriter::new(
                 layout.data_dir.clone(),
-                layout.socket.clone(),
-                Arc::new(notchling_engine::providers::http_stream::TlsStream),
+                Arc::new(crate::bots_verify_repro::agent::InProcess::new(
+                    layout.data_dir.clone(),
+                    layout.socket.clone(),
+                    Arc::new(notchling_engine::providers::http_stream::TlsStream),
+                )),
             )),
-        )),
+            Arc::new(crate::bots_verify_repro::real::DelegateWriter::new(
+                folders.clone(),
+                claude.clone(),
+            )),
+        ])),
         Arc::new(crate::bots_verify_repro::real::GitRun::new(
             Arc::new(ProcessRunner),
             work.join("scratch"),
@@ -176,6 +185,7 @@ fn build_verifier(
     let judge = Arc::new(RealReviewer::new(
         folders,
         std::env::temp_dir().join("notchling-bots-verify"),
+        claude,
     ));
     Verifier::new(
         store.clone(),
@@ -748,7 +758,8 @@ pub fn wire(
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref());
+    let claude = crate::delegate_claude_seat::call_of(wired.limits.clone());
+    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref(), claude);
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
     verify_heads.bind(verifier.clone(), Arc::new(PosterForge::new(&poster)));
     let review_leaks = broker.clone();

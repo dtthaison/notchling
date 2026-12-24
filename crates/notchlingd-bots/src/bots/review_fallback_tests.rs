@@ -5,33 +5,6 @@ fn pick(tool: &str, model: &str) -> Pick {
 }
 
 #[test]
-fn the_review_order_keeps_agy_first_then_only_tools_that_enforce_tools_off() {
-    let role = [
-        pick("codex", "gpt-a"),
-        pick("claude", "opus-a"),
-        pick("agent", "local-a"),
-        pick("agy", "gemini-a"),
-        pick("codex", "gpt-b"),
-        pick("agy", "gemini-b"),
-    ];
-    let order = review_order(&role);
-    let tools: Vec<&str> = order.iter().map(|(tool, _, _)| tool.as_str()).collect();
-    assert_eq!(tools, ["agy", "agent"]);
-    assert_eq!(order[0], pick("agy", "gemini-a"));
-    assert!(!tools.contains(&"codex") && !tools.contains(&"claude"));
-    assert!(review_order(&[]).is_empty());
-}
-
-#[test]
-fn a_role_of_only_codex_gives_no_review_tool_so_the_run_waits() {
-    assert!(review_order(&[pick("codex", "gpt-a")]).is_empty());
-    let mixed = [pick("claude", "opus-a"), pick("codex", "gpt-a")];
-    assert!(review_order(&mixed).is_empty());
-    assert!(keeps_tools_off("agy") && keeps_tools_off("agent"));
-    assert!(!keeps_tools_off("codex") && !keeps_tools_off("claude"));
-}
-
-#[test]
 fn a_quota_wall_then_a_plain_failure_is_still_a_limit() {
     let wall = ReviewError::Limit { resets_at: 100 };
     let first = [wall.clone(), ReviewError::Failed];

@@ -217,6 +217,10 @@ fn same_model_matches_a_family_suffix_but_not_another_model() {
     assert!(same_model("gpt-6.3-astra", "GPT-6.3-astra"));
     assert!(same_model("gemini-4-carbon-high", "gemini-4-carbon"));
     assert!(same_model("opus", "opus-5"));
+    assert!(same_model("opus", "claude-opus-5-6"));
+    assert!(same_model("claude-sonnet-5-6", "sonnet"));
+    assert!(!same_model("opus", "claude-sonnet-5-6"));
+    assert!(!same_model("claude-opus-5-5", "claude-opus-5-6"));
     assert!(!same_model("gemini-4-carbon", "claude-opus-5-5"));
     assert!(!same_model("", "opus"));
 }

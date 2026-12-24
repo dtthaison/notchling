@@ -2,26 +2,29 @@ use crate::acting_ops::now_ms;
 use crate::bots_recipe::CancelToken;
 pub use crate::bots_review_ports::Pick;
 use crate::bots_review_ports::{Delegate, ReviewError, ReviewRequest, Reviewed, Reviewer};
+use crate::bots_tool_free::{self as tool_free, Kept, REVIEWER_ROLES};
+use crate::delegate_claude_seat::ClaudeCall;
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::{self, Folders};
+use notchling_engine::delegate::review_loop::same_model;
 use notchling_engine::delegate::role_models;
 use notchling_work::bots::review::{self, Meta};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const ROLE: &str = "review";
-pub const TOOL: &str = "agy";
 pub const TIMEOUT_SECS: u64 = 900;
 pub const DEFAULT_WAIT_MS: i64 = 60 * 60_000;
 pub const MAX_WAIT_MS: i64 = 8 * 86_400_000;
 pub const PICK_TTL: Duration = Duration::from_secs(600);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const MAX_NOTE: usize = 200;
+const NOT_STARTED: &str = "it did not start";
 const EMPTY_FOLDER: &str = "empty";
 const PROMPT_FILE: &str = "prompt.txt";
 
@@ -31,16 +34,22 @@ pub struct RealReviewer {
     folders: Folders,
     make: MakeDeps,
     work_root: PathBuf,
-    picks: Mutex<Option<(Instant, Vec<Pick>)>>,
+    claude: Option<ClaudeCall>,
+    picks: Kept,
     note: Mutex<Option<String>>,
 }
 
 impl RealReviewer {
-    pub fn new(folders: Folders, work_root: PathBuf) -> RealReviewer {
+    pub fn new(folders: Folders, work_root: PathBuf, claude: ClaudeCall) -> RealReviewer {
         sweep(&work_root);
         let made = folders.clone();
         let make: MakeDeps = Arc::new(move |stop| real::deps(&made, stop));
-        RealReviewer::with_deps(folders, make, work_root)
+        RealReviewer::with_deps(folders, make, work_root).with_account(claude)
+    }
+
+    pub fn with_account(mut self, claude: ClaudeCall) -> RealReviewer {
+        self.claude = Some(claude);
+        self
     }
 
     pub fn with_deps(folders: Folders, make: MakeDeps, work_root: PathBuf) -> RealReviewer {
@@ -48,7 +57,8 @@ impl RealReviewer {
             folders,
             make,
             work_root,
-            picks: Mutex::new(None),
+            claude: None,
+            picks: Kept::default(),
             note: Mutex::new(None),
         }
     }
@@ -108,29 +118,11 @@ pub fn confine_for(_tool: &str, deps: Deps) -> Deps {
     confine(deps)
 }
 
-pub fn keeps_tools_off(tool: &str) -> bool {
-    tool == TOOL || crate::bots_verify_repro::real::enforces_tools_off(tool)
-}
-
 pub fn without_writer(picks: &[Pick], writer_model: &str) -> Option<Pick> {
     picks
         .iter()
-        .find(|(_, model, _)| !model.eq_ignore_ascii_case(writer_model))
+        .find(|(_, model, _)| !same_model(model, writer_model))
         .cloned()
-}
-
-pub fn only_agy(picks: &[Pick]) -> Option<Pick> {
-    picks.iter().find(|(tool, _, _)| tool == TOOL).cloned()
-}
-
-pub fn review_order(picks: &[Pick]) -> Vec<Pick> {
-    let mut order: Vec<Pick> = only_agy(picks).into_iter().collect();
-    for pick in picks {
-        if keeps_tools_off(&pick.0) && !order.iter().any(|(tool, _, _)| tool == &pick.0) {
-            order.push(pick.clone());
-        }
-    }
-    order
 }
 
 pub fn final_error(errors: &[ReviewError]) -> ReviewError {
@@ -192,22 +184,10 @@ pub fn delegate_args(pick: &Pick, folder: &Path, prompt_file: &Path) -> Vec<Stri
 }
 
 impl RealReviewer {
-    fn resolve(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
-        let deps = (self.make)(stop.clone());
-        let roles = Roles::load(deps.catalog_file.as_deref());
-        review_order(&role_models::find(ROLE, &roles, &deps).picks)
-    }
-
     fn picks_in_order(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
-        let mut cached = self.picks.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, picks)) = cached.as_ref() {
-            if at.elapsed() < PICK_TTL {
-                return picks.clone();
-            }
-        }
-        let picks = self.resolve(stop);
-        *cached = Some((Instant::now(), picks.clone()));
-        picks
+        self.picks.get(PICK_TTL, || {
+            tool_free::picks(&REVIEWER_ROLES, &(self.make)(stop.clone()))
+        })
     }
 
     fn pick(&self, stop: &Arc<AtomicBool>) -> Option<Pick> {
@@ -330,13 +310,14 @@ impl RealReviewer {
         pick: &Pick,
         prompt: &str,
         cancel: &CancelToken,
-    ) -> Result<String, ReviewError> {
+    ) -> Result<String, (ReviewError, String)> {
         let stop = Arc::new(AtomicBool::new(false));
+        let unstarted = || (ReviewError::Failed, NOT_STARTED.to_string());
         let Some(dir) = self.run_dir() else {
-            return Err(ReviewError::Failed);
+            return Err(unstarted());
         };
         let (empty, prompt_file) = (dir.empty(), dir.prompt());
-        std::fs::write(&prompt_file, prompt).map_err(|_| ReviewError::Failed)?;
+        std::fs::write(&prompt_file, prompt).map_err(|_| unstarted())?;
         let args = delegate_args(pick, &empty, &prompt_file);
         let ctx = Context {
             cwd: &empty,
@@ -344,7 +325,10 @@ impl RealReviewer {
             depth: None,
             record: None,
         };
-        let deps = confine_for(&pick.0, (self.make)(stop.clone()));
+        let mut deps = confine_for(&pick.0, (self.make)(stop.clone()));
+        let timeout = Duration::from_secs(TIMEOUT_SECS);
+        let _seat = tool_free::seat(self.claude.as_ref(), &pick.0, &mut deps, timeout)
+            .map_err(|unseated| tool_free::refusal(unseated, now_ms()))?;
         let done = AtomicBool::new(false);
         let (mut out, mut err) = (Vec::new(), Vec::new());
         std::thread::scope(|scope| {
@@ -361,7 +345,7 @@ impl RealReviewer {
         });
         drop(dir);
         if cancel.is_cancelled() {
-            return Err(ReviewError::Cancelled);
+            return Err((ReviewError::Cancelled, NOT_STARTED.to_string()));
         }
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
@@ -369,13 +353,16 @@ impl RealReviewer {
 
 impl Delegate for RealReviewer {
     fn picks(&self, role: &str) -> Vec<Pick> {
+        if role == ROLE {
+            return self.picks_in_order(&Arc::new(AtomicBool::new(false)));
+        }
         let deps = (self.make)(Arc::new(AtomicBool::new(false)));
         let roles = Roles::load(deps.catalog_file.as_deref());
         role_models::find(role, &roles, &deps).picks
     }
 
     fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError> {
-        let text = self.run_model(pick, prompt, cancel)?;
+        let text = self.run_model(pick, prompt, cancel).map_err(|(e, _)| e)?;
         reply_text(&text, now_ms())
     }
 }
@@ -383,7 +370,7 @@ impl Delegate for RealReviewer {
 impl Reviewer for RealReviewer {
     fn tool(&self) -> Option<String> {
         let first = self.pick(&Arc::new(AtomicBool::new(false)));
-        Some(first.map_or_else(|| TOOL.to_string(), |(tool, _, _)| tool))
+        first.map(|(tool, _, _)| tool)
     }
 
     fn ready(&self) -> bool {
@@ -423,7 +410,7 @@ impl Reviewer for RealReviewer {
                 Ok(out) => {
                     interpret(&out, pick.1.clone(), now_ms()).map_err(|e| (e, failure_of(&out)))
                 }
-                Err(e) => Err((e, "it did not start".to_string())),
+                Err(failed) => Err(failed),
             };
             match result {
                 Ok(done) => {

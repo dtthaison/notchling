@@ -1,3 +1,4 @@
+use super::claude_bare;
 use super::claude_network;
 use super::claude_run::{self, Seen};
 use super::deps::Deps;
@@ -27,9 +28,6 @@ impl DelegateTarget for ClaudeCli {
         if deps.claude_binary.is_none() {
             return Availability::NotInstalled(claude_run::NO_BINARY.into());
         }
-        if deps.tools_off {
-            return Availability::Unusable(claude_run::HAS_SHELL.into());
-        }
         if deps.claude_target.is_none() {
             return Availability::Unusable(claude_run::NO_ACCOUNT.into());
         }
@@ -38,12 +36,24 @@ impl DelegateTarget for ClaudeCli {
 
     fn launch(&self, job: &Job, deps: &Deps) -> Option<TurnSpec> {
         let claude = deps.claude_binary.clone()?;
+        let options = job.options(self.tool());
+        if deps.tools_off && claude_bare::asks_for_more(&options) {
+            return None;
+        }
         Some(claude_run::spec_with(
-            &job.options(self.tool()),
+            &options,
             deps,
             claude,
             std::iter::empty::<String>(),
         ))
+    }
+
+    fn keeps_tools_off(&self) -> bool {
+        true
+    }
+
+    fn claims_account(&self) -> bool {
+        true
     }
 
     fn parse(&self, output: &str, _job: &Job, _deps: &Deps) -> Reply {

@@ -639,13 +639,13 @@ impl Reviewer for PickedTool {
 }
 
 #[test]
-fn the_gate_tool_is_the_review_pick_and_agy_only_without_one() {
+fn the_gate_tool_is_the_review_pick_and_none_without_one() {
     let rig = Rig::new();
     assert_eq!(
         rig.recipe(Arc::new(PickedTool(Some("codex")))).tool(),
         "codex"
     );
-    assert_eq!(rig.recipe(Arc::new(PickedTool(None))).tool(), "agy");
+    assert_eq!(rig.recipe(Arc::new(PickedTool(None))).tool(), "none");
 }
 
 #[path = "review_heads_tests.rs"]

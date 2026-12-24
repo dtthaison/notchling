@@ -146,9 +146,6 @@ fn nothing_runs_without_an_account_a_binary_or_a_known_effort() {
         outcome.error.as_deref(),
         Some("--effort turbo isn't a level Claude Code takes.")
     );
-    rig.deps.tools_off = true;
-    let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);
-    assert_eq!(outcome.error.as_deref(), Some(HAS_SHELL));
     assert!(rig.claude.specs().is_empty());
 }
 

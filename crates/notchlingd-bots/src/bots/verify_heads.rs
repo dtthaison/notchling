@@ -25,7 +25,6 @@ use std::sync::{Arc, OnceLock, Weak};
 
 pub const POLL_KEY: &str = "verifier.heads";
 pub const WAIT_KEY: &str = "verifier.heads.wait";
-pub const TOOL: &str = "agy";
 pub const MAX_PER_RUN: usize = 5;
 pub const MAX_LINKED: usize = 3;
 pub const FIRST_WAIT_MS: i64 = 3_600_000;
@@ -34,11 +33,19 @@ const UNSUPPORTED: &str = "the Verifier's forge only posts check runs";
 
 pub trait HeadVerifier: Send + Sync {
     fn verify(&self, target: &Target, number: u64) -> HeadVerdict;
+
+    fn tool(&self) -> Option<String> {
+        None
+    }
 }
 
 impl HeadVerifier for Verifier {
     fn verify(&self, target: &Target, number: u64) -> HeadVerdict {
         self.verify_head(target, number)
+    }
+
+    fn tool(&self) -> Option<String> {
+        self.judge_pick().map(|(tool, _, _)| tool)
     }
 }
 
@@ -263,7 +270,10 @@ impl Recipe for VerifyHeads {
     }
 
     fn tool(&self) -> String {
-        TOOL.to_string()
+        self.verifier
+            .get()
+            .and_then(|verifier| verifier.tool())
+            .unwrap_or_else(|| crate::bots_digest::TOOL.to_string())
     }
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {

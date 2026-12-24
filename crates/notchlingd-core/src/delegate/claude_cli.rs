@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const KEY: &str = "delegateClaudeAccounts";
 pub const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 
+pub(crate) const DID_NOT_RUN: &str = "The job did not run.";
 const CALL: Duration = Duration::from_secs(60);
 const DONE_CALL: Duration = Duration::from_secs(5);
 const STARTED_WITHIN: Duration = Duration::from_secs(30);
