@@ -80,9 +80,9 @@ pub trait Gates: Send + Sync {
         _main: &str,
         changes: &Changes,
         _reserved: Reserved,
-    ) -> Facts {
+    ) -> Result<Facts, HostError> {
         let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
-        evidence::wired(&paths)
+        Ok(evidence::wired(&paths))
     }
 
     fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError>;
@@ -322,7 +322,7 @@ pub fn assess(
     let changes = under.gates.changes(under.repo, pull.number)?;
     let mut facts = under
         .gates
-        .facts(under.repo, pull, under.main, &changes, reserved);
+        .facts(under.repo, pull, under.main, &changes, reserved)?;
     if facts.fixes_a_bug && !has_a_test(under.rules, &changes) {
         facts.repro_checked = false;
     }

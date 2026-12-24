@@ -1,8 +1,8 @@
 use super::{results_granted, ShadowApp, ShadowSweep, EVERY_SECS, MAX_PULLS, NEEDS_CHECKS};
 use crate::bots_loop::Sweep;
-use crate::delivery_facts::Stores;
+use crate::delivery_facts::{LiveStores, Stores};
 use crate::delivery_host::WOULD_ASK_TOLD;
-use crate::delivery_train::rig_tests::{landing_rig, pull, rig, Rig};
+use crate::delivery_train::rig_tests::{config_text, landing_rig, pull, rig, Rig};
 use crate::delivery_train::TrainSweep;
 use crate::switches::SwitchFlag;
 use notchling_engine::delegate::record::Delegation;
@@ -12,7 +12,7 @@ use notchling_work::delivery::train::github::Jwt;
 use notchling_work::delivery::train::history::Event;
 use notchling_work::delivery::train::host::HostError;
 use notchling_work::github::write::{WriteResponse, WriteTransport};
-use notchling_work::github::{installs, Error, Repo};
+use notchling_work::github::{installs, Error, FakeGitHub, Repo};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
@@ -224,7 +224,7 @@ fn setup_with(tag: &str, app: Option<ShadowApp>, ask: bool) -> Setup {
         Arc::new(move |_| app.clone()),
         Arc::new(move |_| Arc::new(Signer { ask }) as Arc<dyn Jwt>),
         github.clone(),
-        Arc::new(Local),
+        Arc::new(|_| Arc::new(Local) as Arc<dyn Stores>),
         switches.clone(),
     );
     Setup {
@@ -323,8 +323,14 @@ fn what_was_merged_or_closed_is_settled_on_the_next_pass() {
     made.pass();
     made.github.open(vec![row(3)]);
     let mut ends = made.github.ends.lock().expect("lock");
-    ends.insert(1, json!({"state": "closed", "merged": true}));
-    ends.insert(2, json!({"state": "closed", "merged": false}));
+    ends.insert(
+        1,
+        json!({"state": "closed", "merged": true, "head": {"sha": head(1)}}),
+    );
+    ends.insert(
+        2,
+        json!({"state": "closed", "merged": false, "head": {"sha": head(2)}}),
+    );
     drop(ends);
     made.later();
     let rows = made.rows();
@@ -332,6 +338,26 @@ fn what_was_merged_or_closed_is_settled_on_the_next_pass() {
     assert_eq!(end(1), End::Merged);
     assert_eq!(end(2), End::Closed);
     assert_eq!(end(3), End::Open);
+}
+
+#[test]
+fn a_pull_that_ended_on_another_head_is_not_compared() {
+    let made = setup("sweep-other-head", &[1, 2]);
+    made.pass();
+    made.github.open(Vec::new());
+    let mut ends = made.github.ends.lock().expect("lock");
+    ends.insert(
+        1,
+        json!({"state": "closed", "merged": true, "head": {"sha": head(9)}}),
+    );
+    ends.insert(
+        2,
+        json!({"state": "closed", "merged": true, "head": {"sha": head(2)}}),
+    );
+    drop(ends);
+    made.later();
+    let ended: Vec<(u64, End)> = made.rows().iter().map(|r| (r.pull, r.end)).collect();
+    assert_eq!(ended, [(2, End::Merged)]);
 }
 
 #[test]
@@ -366,6 +392,79 @@ fn check_runs_that_are_refused_name_the_checks_permission() {
     let why = made.last().error.expect("why");
     assert!(why.contains(NEEDS_CHECKS), "{why}");
     assert_eq!(made.counted(), 0);
+}
+
+#[test]
+fn links_that_cannot_be_read_are_no_judgement_and_the_day_does_not_count() {
+    let made = setup("sweep-links", &[1]);
+    let limited = Arc::new(FakeGitHub::fake());
+    let stores: Arc<dyn Stores> = Arc::new(LiveStores::new(
+        made.rig.tmp.path().to_path_buf(),
+        limited,
+        Arc::new(|| 0),
+    ));
+    let sweep = ShadowSweep::new(
+        made.rig.train.clone(),
+        Arc::new(|_| Some(app())),
+        Arc::new(|_| Arc::new(Signer { ask: false }) as Arc<dyn Jwt>),
+        made.github.clone(),
+        Arc::new(move |_| stores.clone()),
+        made.switches.clone(),
+    );
+    sweep.pass(&made.repo());
+    assert!(made.rows().is_empty(), "{:?}", made.rows());
+    assert!(!made.last().complete);
+    assert!(made.last().error.expect("why").starts_with("#1: "));
+    assert_eq!(made.counted(), 0);
+}
+
+#[test]
+fn the_delivery_app_of_the_file_is_asked_for_the_check_results_too() {
+    let made = setup_with("sweep-file-app", None, false);
+    let mut config: Value =
+        serde_json::from_str(&config_text(3)).expect("the rig's config is JSON");
+    config["deliveryAppId"] = json!("77");
+    config["deliveryAppKey"] = json!("delivery-key");
+    *made.rig.source.config.lock().expect("lock") = Some(config.to_string());
+    made.github.open(vec![row(1)]);
+    made.pass();
+    assert!(made.last().complete, "{:?}", made.last());
+    let minted = made.github.minted.lock().expect("lock");
+    assert!(!minted.is_empty());
+    for asked in minted.iter() {
+        assert_eq!(asked["checks"], "read", "{asked}");
+        assert_eq!(asked["statuses"], "read", "{asked}");
+    }
+}
+
+#[test]
+fn the_facts_are_read_as_the_app_the_pulls_are_read_as() {
+    let made = setup("sweep-same-app", &[1]);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let lent = Arc::new(Mutex::new(Vec::new()));
+    let (seen, taken) = (asked.clone(), lent.clone());
+    let repo = made.repo();
+    let sweep = ShadowSweep::new(
+        made.rig.train.clone(),
+        Arc::new(|_| Some(app())),
+        Arc::new(move |app| {
+            seen.lock().expect("lock").push(app.id.clone());
+            Arc::new(Signer { ask: false }) as Arc<dyn Jwt>
+        }),
+        made.github.clone(),
+        Arc::new(move |tokens| {
+            let token = tokens.token(&repo).and_then(Result::ok);
+            taken
+                .lock()
+                .expect("lock")
+                .push(token.map(|t| t.to_string()));
+            Arc::new(Local) as Arc<dyn Stores>
+        }),
+        made.switches.clone(),
+    );
+    sweep.pass(&made.repo());
+    assert_eq!(*asked.lock().expect("lock"), ["1"]);
+    assert_eq!(*lent.lock().expect("lock"), [Some("ghs_fake".to_string())]);
 }
 
 #[test]

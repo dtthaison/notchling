@@ -213,6 +213,7 @@ pub fn spec_with(
         env.push((CARGO_INCREMENTAL.into(), Some("0".into())));
     }
     let (args, stdin) = if deps.tools_off {
+        env.push((claude_bare::NO_ATTACHMENTS.into(), Some("1".into())));
         (
             claude_bare::arguments(options),
             claude_bare::prompt_of(options),

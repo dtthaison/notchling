@@ -14,7 +14,7 @@ use notchling_work::delivery::train::gates::{
 use notchling_work::delivery::train::github::{GithubHost, Jwt, READS_OF_RESULTS};
 use notchling_work::delivery::train::host::{Host, HostError};
 use notchling_work::github::write::WriteTransport;
-use notchling_work::github::{installs, Repo};
+use notchling_work::github::{installs, ReadTokens, Repo};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -36,6 +36,9 @@ pub struct ShadowApp {
 
 pub type ShadowApps = Arc<dyn Fn(&str) -> Option<ShadowApp> + Send + Sync>;
 pub type Signers = Arc<dyn Fn(&ShadowApp) -> Arc<dyn Jwt> + Send + Sync>;
+pub type StoresFor = Arc<dyn Fn(Arc<dyn ReadTokens>) -> Arc<dyn Stores> + Send + Sync>;
+
+type Client = (ShadowApp, Arc<GithubHost>, Arc<dyn Stores>);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,7 +81,6 @@ struct Reading<'a> {
     host: &'a GithubHost,
     stores: &'a dyn Stores,
     config: &'a Config,
-    unread: Mutex<Option<String>>,
 }
 
 impl Gates for Reading<'_> {
@@ -107,18 +109,14 @@ impl Gates for Reading<'_> {
         main: &str,
         changes: &Changes,
         reserved: Reserved,
-    ) -> Facts {
-        let checks = match Host::checks(self.host, repo, &pull.head) {
-            Ok(runs) => runs,
-            Err(error) => {
-                let why = match error {
-                    HostError::Refused(_) => NEEDS_CHECKS.to_string(),
-                    other => other.to_string(),
-                };
-                *lock(&self.unread) = Some(format!("the check runs can't be read: {why}"));
-                Vec::new()
-            }
-        };
+    ) -> Result<Facts, HostError> {
+        let checks = Host::checks(self.host, repo, &pull.head).map_err(|error| {
+            let why = match error {
+                HostError::Refused(_) => NEEDS_CHECKS.to_string(),
+                other => other.to_string(),
+            };
+            HostError::Unavailable(format!("the check runs can't be read: {why}"))
+        })?;
         gate_facts(
             self.stores,
             self.config,
@@ -149,9 +147,9 @@ pub struct ShadowSweep {
     apps: ShadowApps,
     signers: Signers,
     transport: Arc<dyn WriteTransport>,
-    stores: Arc<dyn Stores>,
+    stores: StoresFor,
     switches: [Arc<SwitchFlag>; 2],
-    hosts: Mutex<BTreeMap<String, (ShadowApp, Arc<GithubHost>)>>,
+    hosts: Mutex<BTreeMap<String, Client>>,
     turns: Mutex<BTreeMap<String, Arc<Mutex<u64>>>>,
 }
 
@@ -161,7 +159,7 @@ impl ShadowSweep {
         apps: ShadowApps,
         signers: Signers,
         transport: Arc<dyn WriteTransport>,
-        stores: Arc<dyn Stores>,
+        stores: StoresFor,
         switches: [Arc<SwitchFlag>; 2],
     ) -> ShadowSweep {
         ShadowSweep {
@@ -251,12 +249,12 @@ impl ShadowSweep {
                     .map(|(id, key)| ShadowApp {
                         id,
                         key,
-                        results: Vec::new(),
+                        results: READS_OF_RESULTS.to_vec(),
                     })
             })
     }
 
-    fn host(&self, project: &Project) -> Result<Arc<GithubHost>, String> {
+    fn host(&self, project: &Project) -> Result<(Arc<GithubHost>, Arc<dyn Stores>), String> {
         let app = self.app(project).ok_or_else(|| {
             format!(
                 "there is no GitHub App: set up your organization's App, or put deliveryAppId and deliveryAppKey in {}",
@@ -265,28 +263,28 @@ impl ShadowSweep {
         })?;
         let key = shadow::key(&project.repo.full());
         let mut hosts = lock(&self.hosts);
-        if let Some((_, host)) = hosts.get(&key).filter(|(held, _)| *held == app) {
-            return Ok(host.clone());
+        if let Some((_, host, stores)) = hosts.get(&key).filter(|(held, ..)| *held == app) {
+            return Ok((host.clone(), stores.clone()));
         }
         let host = Arc::new(GithubHost::reading(
             self.transport.clone(),
             (self.signers)(&app),
             &app.results,
         ));
-        hosts.insert(key, (app, host.clone()));
-        Ok(host)
+        let stores = (self.stores)(host.clone());
+        hosts.insert(key, (app, host.clone(), stores.clone()));
+        Ok((host, stores))
     }
 
     fn read(&self, project: &Project, at: u64) -> Result<Vec<String>, String> {
         let (repo, config) = (project.repo, &project.config);
         let name = repo.full();
         let data_dir = self.train.data_dir();
-        let host = self.host(project)?;
+        let (host, stores) = self.host(project)?;
         let reading = Reading {
             host: &host,
-            stores: self.stores.as_ref(),
+            stores: stores.as_ref(),
             config,
-            unread: Mutex::new(None),
         };
         let open = reading.open(repo, config).map_err(|e| e.to_string())?;
         let rules = Rules::from_text(project.text.as_deref());
@@ -311,12 +309,9 @@ impl ShadowSweep {
                 errors.push(too_long);
                 return Ok(errors);
             }
-            let judged = shadow::judge_pull(&under, pull);
-            let unread = lock(&reading.unread).take();
-            match (judged, unread) {
-                (Err(error), _) => errors.push(format!("#{}: {error}", pull.number)),
-                (Ok(_), Some(why)) => errors.push(format!("#{}: {why}", pull.number)),
-                (Ok(judgement), None) => {
+            match shadow::judge_pull(&under, pull) {
+                Err(error) => errors.push(format!("#{}: {error}", pull.number)),
+                Ok(judgement) => {
                     shadow::observe(data_dir, &name, pull.number, &pull.head, &judgement, at)?
                 }
             }
@@ -330,9 +325,9 @@ impl ShadowSweep {
                 errors.push(too_long);
                 return Ok(errors);
             }
-            match Host::pull_end(host.as_ref(), repo, number) {
-                Ok(End::Open) => {}
-                Ok(end) => shadow::settle(data_dir, &name, number, end, at)?,
+            match host.pull_end_of_head(repo, number) {
+                Ok((End::Open, _)) => {}
+                Ok((end, head)) => shadow::settle(data_dir, &name, number, &head, end, at)?,
                 Err(error) => errors.push(format!("#{number}: {error}")),
             }
         }

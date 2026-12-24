@@ -8,6 +8,7 @@ pub const KEPT_TOOLS: &str =
     "Claude Code didn't confirm that it runs without tools, so it was stopped.";
 pub const NEEDS_NOTHING: &str =
     "A Claude Code job without tools can't write, run commands or resume a session.";
+pub const NO_ATTACHMENTS: &str = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
 
 const NO_TOOLS_FLAGS: [&str; 6] = [
     "--tools",

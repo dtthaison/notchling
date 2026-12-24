@@ -2,7 +2,7 @@ pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, Pick};
 use crate::bots_review_real::ROLE;
-use notchling_engine::delegate::target::keeps_tools_off;
+use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{
     classify_prompt, find_duplicate, fit_prompt, issue_hash, parse_classified, parse_fit, plain,
@@ -420,7 +420,7 @@ impl Verifier {
         self.judge
             .picks(ROLE)
             .into_iter()
-            .find(|(tool, _, _)| keeps_tools_off(tool))
+            .find(|(tool, _, _)| may_answer_outside_text(tool))
     }
 
     fn verify_as(

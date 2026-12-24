@@ -155,11 +155,11 @@ impl ConfiguredHost {
         self
     }
 
-    fn config_of(&self, repo: &Repo) -> Option<config::Config> {
-        let branch = self.source.default_branch(repo).ok()?;
-        let text = self.source.config_text(repo, &branch).ok()?;
+    fn config_of(&self, repo: &Repo) -> Result<Option<config::Config>, HostError> {
+        let branch = self.source.default_branch(repo)?;
+        let text = self.source.config_text(repo, &branch)?;
         let loaded = config::load(text.as_deref());
-        (loaded.state == State::Valid).then_some(loaded.config)
+        Ok((loaded.state == State::Valid).then_some(loaded.config))
     }
 
     pub fn looking_again_every(mut self, again: Duration) -> ConfiguredHost {
@@ -377,17 +377,15 @@ impl Gates for ConfiguredHost {
         main: &str,
         changes: &Changes,
         reserved: Reserved,
-    ) -> Facts {
+    ) -> Result<Facts, HostError> {
         let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
-        let (Some(stores), Some(config)) = (&self.stores, self.config_of(repo)) else {
-            return evidence::wired(&paths);
+        let Some(stores) = &self.stores else {
+            return Ok(evidence::wired(&paths));
         };
-        let host = self.pick(repo);
-        let runs = host
-            .as_ref()
-            .ok()
-            .and_then(|host| host.checks(repo, &pull.head).ok())
-            .unwrap_or_default();
+        let Some(config) = self.config_of(repo)? else {
+            return Ok(evidence::wired(&paths));
+        };
+        let runs = self.pick(repo)?.checks(repo, &pull.head)?;
         gate_facts(
             stores.as_ref(),
             &config,

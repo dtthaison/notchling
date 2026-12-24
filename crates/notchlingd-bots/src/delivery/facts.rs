@@ -13,7 +13,8 @@ use notchling_work::delivery::sources::{self, reviewed};
 use notchling_work::delivery::train::checks::{self, CheckRun, Checks};
 use notchling_work::delivery::train::gates::{Changes, GatePull, Reserved};
 use notchling_work::delivery::train::history::{self, Event};
-use notchling_work::github::{GitHub, Issue, Repo};
+use notchling_work::delivery::train::host::HostError;
+use notchling_work::github::{Error, GitHub, Issue, Repo};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -30,8 +31,14 @@ pub trait Stores: Send + Sync {
     fn events(&self, project: &str) -> Option<Vec<Event>>;
     fn reverts_armed(&self, project: &str, config: &Config, events: &[Event]) -> bool;
     fn bot_review(&self, repo: &Repo, pull: u64, head: &str) -> Option<ReviewRow>;
-    fn standing(&self, _repo: &Repo, _pull: u64, _head: &str, _config: &Config) -> Standing {
-        Standing::default()
+    fn standing(
+        &self,
+        _repo: &Repo,
+        _pull: u64,
+        _head: &str,
+        _config: &Config,
+    ) -> Result<Standing, HostError> {
+        Ok(Standing::default())
     }
     fn verifier_ready(&self, _repo: &Repo) -> bool {
         false
@@ -74,19 +81,22 @@ impl LiveStores {
         self
     }
 
-    fn linked(&self, repo: &Repo, pull: u64) -> Option<Vec<Issue>> {
-        let links = linked_issues(self.github.as_ref(), repo, pull, None).ok()?;
+    fn linked(&self, repo: &Repo, pull: u64) -> Result<Option<Vec<Issue>>, Error> {
+        let links = linked_issues(self.github.as_ref(), repo, pull, None)?;
         if links.more {
-            return None;
+            return Ok(None);
         }
         let mut issues = Vec::new();
         for number in links.issues {
-            let issue = self.github.issue(repo, number, None).ok()?.fresh()?;
+            let issue = match self.github.issue(repo, number, None) {
+                Err(Error::NotFound) => return Ok(None),
+                read => read?.fresh().ok_or(Error::Unreadable("issue"))?,
+            };
             if !issue.is_pull_request {
                 issues.push(issue);
             }
         }
-        Some(issues)
+        Ok(Some(issues))
     }
 
     fn issue_verified(&self, repo: &Repo, issue: &Issue, config: &Config) -> bool {
@@ -135,9 +145,15 @@ impl Stores for LiveStores {
             .flatten()
     }
 
-    fn standing(&self, repo: &Repo, pull: u64, head: &str, config: &Config) -> Standing {
-        let Some(issues) = self.linked(repo, pull) else {
-            return Standing::default();
+    fn standing(
+        &self,
+        repo: &Repo,
+        pull: u64,
+        head: &str,
+        config: &Config,
+    ) -> Result<Standing, HostError> {
+        let Some(issues) = self.linked(repo, pull)? else {
+            return Ok(Standing::default());
         };
         let label = config.bug_repro.issue_label.trim();
         let links: Vec<u64> = issues.iter().map(|i| i.number).collect();
@@ -150,12 +166,12 @@ impl Stores for LiveStores {
             .bots
             .as_ref()
             .and_then(|bots| bots.head_pass(&repo.full(), pull, head).ok().flatten());
-        Standing {
+        Ok(Standing {
             issues_verified: !issues.is_empty()
                 && issues.iter().all(|i| self.issue_verified(repo, i, config)),
             passed: row.is_some_and(|row| row.covers(&links, &bugs)),
             fixes_a_bug: !bugs.is_empty(),
-        }
+        })
     }
 
     fn verifier_ready(&self, repo: &Repo) -> bool {
@@ -207,7 +223,7 @@ pub fn gate_facts(
     main: &str,
     changes: &Changes,
     runs: &Runs<'_>,
-) -> Facts {
+) -> Result<Facts, HostError> {
     let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
     let mut facts = evidence::wired(&paths);
     let project = repo.full();
@@ -216,7 +232,7 @@ pub fn gate_facts(
     let green = checks::judge(&config.checks.pr, runs.checks, 0, 1, &[]) == Checks::Green;
     facts.ci_green = green;
     facts.ci_main = green.then(|| main.to_string());
-    let standing = stores.standing(repo, pull.number, &pull.head, config);
+    let standing = stores.standing(repo, pull.number, &pull.head, config)?;
     facts.repro_checked = standing.passed;
     facts.fixes_a_bug = standing.fixes_a_bug;
     facts.verified_issue = standing.issues_verified;
@@ -232,7 +248,7 @@ pub fn gate_facts(
     }
     facts.budget_held = budget::held(&config.budget, stores.spend(&project, now).as_deref(), now);
     facts.queued = config.train.batch >= 1;
-    facts
+    Ok(facts)
 }
 
 #[cfg(test)]

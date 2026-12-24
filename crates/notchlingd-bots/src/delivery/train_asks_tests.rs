@@ -268,7 +268,7 @@ impl Rig {
             .fetch_add(8 * shadow::DAY, std::sync::atomic::Ordering::SeqCst);
         let later = self.train.train.now();
         for n in 1..=shadow::MIN_SETTLED {
-            shadow::settle(&dir, "octo/hello", n, End::Merged, later).expect("settle");
+            shadow::settle(&dir, "octo/hello", n, "h", End::Merged, later).expect("settle");
         }
     }
 

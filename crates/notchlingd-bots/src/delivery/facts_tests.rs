@@ -7,6 +7,7 @@ use notchling_work::delivery::model::FileChange;
 use notchling_work::delivery::train::checks::{CheckRun, CheckState};
 use notchling_work::delivery::train::gates::{Changes, GatePull, Reserved};
 use notchling_work::delivery::train::history::{Event, Kind};
+use notchling_work::delivery::train::host::HostError;
 use notchling_work::github::Repo;
 
 const NOW: u64 = 1_000_000;
@@ -50,8 +51,8 @@ impl Stores for Fake {
     fn bot_review(&self, _: &Repo, _: u64, _: &str) -> Option<ReviewRow> {
         self.review.clone()
     }
-    fn standing(&self, _: &Repo, _: u64, _: &str, _: &Config) -> Standing {
-        self.standing
+    fn standing(&self, _: &Repo, _: u64, _: &str, _: &Config) -> Result<Standing, HostError> {
+        Ok(self.standing)
     }
 }
 
@@ -115,6 +116,7 @@ fn facts_with(stores: &Fake, config: &Config, who: &str, runs: &[CheckRun]) -> F
             reserved: Reserved::default(),
         },
     )
+    .expect("the facts are read")
 }
 
 #[test]

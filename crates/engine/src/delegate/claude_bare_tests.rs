@@ -1,11 +1,13 @@
 use super::*;
 use crate::delegate::claude_network;
-use crate::delegate::claude_run::run;
+use crate::delegate::claude_run::{run, spec_with};
 use crate::delegate::deps::ClaudeTarget;
 use crate::delegate::options::{Options, Tool};
 use crate::delegate::test_support::{rig, Rig};
 use crate::tools::acp::fake::FakeSpawner as AcpFake;
 use crate::tools::codex::fake::FakeRun;
+use crate::tools::codex::plan::TurnSpec;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -72,6 +74,35 @@ fn a_run_without_tools_gets_exactly_these_arguments() {
     let prompt = spec.stdin.expect("a prompt");
     assert!(prompt.starts_with("review this\n\n"));
     assert!(prompt.ends_with(NOTE_NO_TOOLS));
+}
+
+#[test]
+fn a_run_without_tools_never_attaches_a_file_the_prompt_names() {
+    let name = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
+    let off = (name.to_string(), Some("1".to_string()));
+    let set = |spec: &TurnSpec| -> Vec<(String, Option<String>)> {
+        spec.env
+            .iter()
+            .filter(|(key, _)| key == name)
+            .cloned()
+            .collect()
+    };
+    let (mut rig, _) = bare_rig();
+    rig.claude.push(FakeRun::ok(&[INIT, RESULT]));
+    let mut options = asked(&rig);
+    options.prompt = "see @note.txt and @/made/up/path".into();
+    run(&options, &rig.deps);
+    assert_eq!(
+        set(&rig.claude.specs().remove(0)),
+        std::slice::from_ref(&off)
+    );
+    let program = PathBuf::from("/fake/claude");
+    let present = [name.to_string()];
+    let spec = spec_with(&options, &rig.deps, program.clone(), present.clone());
+    assert_eq!(set(&spec), [off]);
+    rig.deps.tools_off = false;
+    let spec = spec_with(&options, &rig.deps, program, present);
+    assert!(set(&spec).is_empty());
 }
 
 #[test]

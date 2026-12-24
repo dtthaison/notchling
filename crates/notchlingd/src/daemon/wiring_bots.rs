@@ -72,7 +72,7 @@ use notchling_work::bots::publish::Failure;
 use notchling_work::bots::BotStore;
 use notchling_work::github::write::{AppClient, Https};
 use notchling_work::github::{AppRead, GhCli, GitHub};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 pub struct FenceSweep {
@@ -373,18 +373,10 @@ fn app_ids(store: &Arc<BotStore>, layout: &Layout) -> AppIds {
 }
 
 fn app_reads(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn GitHub> {
-    reads_with(
-        store,
-        layout,
-        VaultKeys::new(wired.vault.clone(), app_ids(store, layout)),
-    )
-}
-
-fn reads_with(store: &Arc<BotStore>, layout: &Layout, keys: VaultKeys) -> Arc<dyn GitHub> {
     let tokens = crate::github_watch::read::AppReadTokens::new(
         store.clone(),
         app_ids(store, layout),
-        Arc::new(keys),
+        Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
         Arc::new(Https),
     );
     Arc::new(AppRead::app(Arc::new(tokens)))
@@ -392,20 +384,20 @@ fn reads_with(store: &Arc<BotStore>, layout: &Layout, keys: VaultKeys) -> Arc<dy
 
 fn live_stores(
     store: &Arc<BotStore>,
-    wired: &Wired,
-    layout: &Layout,
+    data_dir: PathBuf,
+    cost: Arc<notchling_engine::cost::CostService>,
     reads: Arc<dyn GitHub>,
 ) -> Arc<crate::delivery_facts::LiveStores> {
     Arc::new(
         crate::delivery_facts::LiveStores::new(
-            layout.data_dir.clone(),
+            data_dir,
             reads,
             Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
         )
         .with_bots(store.clone())
         .with_spend(Arc::new(crate::delivery_budget_spend::BotSpend::live(
             store.clone(),
-            wired.limits.cost().clone(),
+            cost,
         ))),
     )
 }
@@ -441,15 +433,27 @@ fn shadow_sweep(
     layout: &Layout,
     train: Arc<Train>,
 ) -> Arc<crate::delivery_train::shadow_sweep::ShadowSweep> {
-    let quiet = VaultKeys::new(wired.vault.clone(), app_ids(store, layout)).quietly();
     Arc::new(crate::delivery_train::shadow_sweep::ShadowSweep::new(
         train,
         shadow_apps(store, layout),
         crate::delivery_train::shadow_sweep::vault_signers(wired.vault.clone()),
         Arc::new(Https),
-        live_stores(store, wired, layout, reads_with(store, layout, quiet)),
+        stores_for(store, wired, layout),
         [wired.switches.bots.clone(), wired.switches.vault.clone()],
     ))
+}
+
+fn stores_for(
+    store: &Arc<BotStore>,
+    wired: &Wired,
+    layout: &Layout,
+) -> crate::delivery_train::shadow_sweep::StoresFor {
+    let (store, data_dir) = (store.clone(), layout.data_dir.clone());
+    let cost = wired.limits.cost().clone();
+    Arc::new(move |tokens| {
+        let reads = Arc::new(AppRead::app(tokens));
+        live_stores(&store, data_dir.clone(), cost.clone(), reads)
+    })
 }
 
 fn bot_proposer(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn Proposer> {
@@ -646,7 +650,9 @@ pub fn wire(
     let proposer = bot_proposer(&store, wired, layout);
     let ops = ops.with_group(DeliveryPropose::new(delivery.clone(), proposer.clone()));
     let ops = ops.with_group(DeliveryQuarantine::new(delivery, proposer));
-    let stores = live_stores(&store, wired, layout, app_reads(&store, wired, layout));
+    let reads = app_reads(&store, wired, layout);
+    let cost = wired.limits.cost().clone();
+    let stores = live_stores(&store, layout.data_dir.clone(), cost, reads);
     let host = Arc::new(
         crate::delivery_host::ConfiguredHost::new(
             gh.clone(),

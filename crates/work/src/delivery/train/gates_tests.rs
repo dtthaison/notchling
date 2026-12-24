@@ -99,8 +99,8 @@ impl Gates for Fake {
         main: &str,
         changes: &Changes,
         reserved: Reserved,
-    ) -> Facts {
-        self.with(|w| {
+    ) -> Result<Facts, HostError> {
+        Ok(self.with(|w| {
             w.reserved.push(reserved);
             w.facts.clone().map_or_else(
                 || {
@@ -116,7 +116,7 @@ impl Gates for Fake {
                     ..facts
                 },
             )
-        })
+        }))
     }
 
     fn post(&self, _: &Repo, post: &GatePost) -> Result<(), HostError> {

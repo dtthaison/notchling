@@ -97,12 +97,12 @@ impl Gates for FakeGates {
         _: &str,
         changes: &Changes,
         _: Reserved,
-    ) -> notchling_work::delivery::evidence::Facts {
+    ) -> Result<notchling_work::delivery::evidence::Facts, HostError> {
         let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
-        notchling_work::delivery::evidence::Facts {
+        Ok(notchling_work::delivery::evidence::Facts {
             trusted_author: true,
             ..notchling_work::delivery::evidence::wired(&paths)
-        }
+        })
     }
 
     fn changes(&self, _: &Repo, _: u64) -> Result<Changes, HostError> {

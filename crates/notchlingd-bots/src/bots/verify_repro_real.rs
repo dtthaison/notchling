@@ -6,6 +6,7 @@ use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
 use crate::delegate_claude_seat::ClaudeCall;
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::real::{self, Folders};
+use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::machines::runner::{Call, Runner};
 use notchling_work::checks::config::{ResolvedSet, Step};
 use notchling_work::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
@@ -605,7 +606,7 @@ impl DelegateWriter {
     fn picks(&self) -> Vec<(String, String, String)> {
         self.picks.get(PICK_TTL, || {
             let deps = writer_deps((self.make)(Arc::new(AtomicBool::new(false))));
-            tool_free::picks(&WRITER_ROLES, &deps)
+            tool_free::picks(&WRITER_ROLES, &deps, keeps_tools_off)
         })
     }
 }

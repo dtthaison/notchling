@@ -11,6 +11,7 @@ use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::review_loop::same_model;
 use notchling_engine::delegate::role_models;
+use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_work::bots::review::{self, Meta};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -186,7 +187,11 @@ pub fn delegate_args(pick: &Pick, folder: &Path, prompt_file: &Path) -> Vec<Stri
 impl RealReviewer {
     fn picks_in_order(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
         self.picks.get(PICK_TTL, || {
-            tool_free::picks(&REVIEWER_ROLES, &(self.make)(stop.clone()))
+            tool_free::picks(
+                &REVIEWER_ROLES,
+                &(self.make)(stop.clone()),
+                may_answer_outside_text,
+            )
         })
     }
 

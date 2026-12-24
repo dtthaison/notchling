@@ -101,6 +101,10 @@ pub trait DelegateTarget: Sync {
         false
     }
 
+    fn stops_at_a_tool_call(&self) -> bool {
+        false
+    }
+
     fn claims_account(&self) -> bool {
         false
     }
@@ -142,6 +146,11 @@ pub fn keeps_tools_off(name: &str) -> bool {
             is_agent(name) && AgentCli { endpoint }.keeps_tools_off()
         }
     }
+}
+
+pub fn may_answer_outside_text(name: &str) -> bool {
+    keeps_tools_off(name)
+        || Tool::from_name(name).is_some_and(|tool| of(tool).stops_at_a_tool_call())
 }
 
 pub fn claims_account(name: &str) -> bool {

@@ -149,8 +149,8 @@ fn settling_closes_the_row_once() {
     let tmp = TempDir::new("shadow");
     let data = tmp.path("data");
     observe(&data, "octo/hello", 7, "h1", &said(true), 100).unwrap();
-    settle(&data, "octo/hello", 7, End::Merged, 300).unwrap();
-    settle(&data, "octo/hello", 7, End::Closed, 400).unwrap();
+    settle(&data, "octo/hello", 7, "h1", End::Merged, 300).unwrap();
+    settle(&data, "octo/hello", 7, "h1", End::Closed, 400).unwrap();
     let rows = entries(&data, None).unwrap();
     assert_eq!(rows[0].end, End::Merged);
     assert_eq!(rows[0].ended_at, Some(300));
@@ -162,7 +162,7 @@ fn open_is_not_settled() {
     let tmp = TempDir::new("shadow");
     let data = tmp.path("data");
     observe(&data, "octo/hello", 7, "h1", &said(true), 100).unwrap();
-    settle(&data, "octo/hello", 7, End::Open, 300).unwrap();
+    settle(&data, "octo/hello", 7, "h1", End::Open, 300).unwrap();
     assert_eq!(entries(&data, None).unwrap()[0].end, End::Open);
 }
 
@@ -178,7 +178,7 @@ fn disagreements_are_the_ends_that_differ() {
         (5, true, End::Open),
     ] {
         observe(&data, "octo/hello", n, "h", &said(would), 100).unwrap();
-        settle(&data, "octo/hello", n, end, 150).unwrap();
+        settle(&data, "octo/hello", n, "h", end, 150).unwrap();
     }
     let rows = entries(&data, None).unwrap();
     let counts = tally(&rows, Level::Tiered);
@@ -195,9 +195,21 @@ fn disagreements_are_the_ends_that_differ() {
 fn settled_rows(data: &std::path::Path, project: &str, count: u64, would: bool) {
     for n in 1..=count {
         observe(data, project, n, "h", &said(would), 100).unwrap();
-        settle(data, project, n, End::Merged, 150).unwrap();
+        settle(data, project, n, "h", End::Merged, 150).unwrap();
     }
     a_week(data, project);
+}
+
+#[test]
+fn an_open_pull_request_that_would_merge_is_not_one_that_was_compared() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    settled_rows(&data, "octo/hello", MIN_SETTLED, false);
+    observe(&data, "octo/hello", 90, "h", &said(true), 100).unwrap();
+    let made = report(&data, None, 100 + 8 * DAY).unwrap();
+    assert_eq!(made.counts.would_merge, 1);
+    assert!(!made.compared);
+    assert!(!made.full.compared);
 }
 
 #[test]
@@ -267,7 +279,7 @@ fn under_a_week_is_not_compared() {
     let tmp = TempDir::new("shadow");
     let data = tmp.path("data");
     observe(&data, "octo/hello", 1, "h", &said(true), 100).unwrap();
-    settle(&data, "octo/hello", 1, End::Merged, 150).unwrap();
+    settle(&data, "octo/hello", 1, "h", End::Merged, 150).unwrap();
     let made = report(&data, None, 100 + 6 * DAY).unwrap();
     assert!(!made.compared);
     let none = report(&data, Some("octo/other"), 100 + 30 * DAY).unwrap();
@@ -313,7 +325,7 @@ fn the_merge_switch_names_each_condition_whose_source_is_missing() {
 
 fn ended(data: &std::path::Path, pull: u64, judgement: &Judgement, end: End) {
     observe(data, "octo/hello", pull, "h", judgement, 100).unwrap();
-    settle(data, "octo/hello", pull, end, 150).unwrap();
+    settle(data, "octo/hello", pull, "h", end, 150).unwrap();
 }
 
 #[test]

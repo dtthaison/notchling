@@ -8,6 +8,7 @@ use crate::delegate_claude_cli::KEY as CLAUDE_ACCOUNTS;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::switches;
+use notchling_engine::delegate::target::{keeps_tools_off, may_answer_outside_text};
 use notchling_engine::settings::Settings;
 use notchling_engine::tools::codex::fake::{FakeRun, FakeSpawner};
 use notchling_local_api::ApiError;
@@ -124,7 +125,15 @@ fn picks_keep_their_order_and_leave_out_what_cant_run_without_tools() {
         pick("claude", "sonnet", "high"),
     ];
     assert_eq!(
-        usable(found),
+        usable(found.clone(), keeps_tools_off),
+        [
+            pick("claude", "opus", "high"),
+            pick("agent", "local-a", "high"),
+            pick("claude", "sonnet", "high"),
+        ]
+    );
+    assert_eq!(
+        usable(found, may_answer_outside_text),
         [
             pick("claude", "opus", "high"),
             pick("agy", "gemini-a", "high"),
@@ -132,6 +141,28 @@ fn picks_keep_their_order_and_leave_out_what_cant_run_without_tools() {
             pick("claude", "sonnet", "high"),
         ]
     );
+}
+
+#[test]
+fn antigravity_reviews_outside_text_but_never_writes_a_test_from_it() {
+    let root = tempfile::tempdir().unwrap();
+    set_up(root.path(), &[Tool::Codex, Tool::Claude]);
+    Settings::open(&root.path().join("settings.json"))
+        .unwrap()
+        .set("costPicks", json!("code.antigravity=gemini-4-argon high"))
+        .unwrap();
+    let fake = fakes(root.path(), Arc::new(FakeSpawner::new()));
+    let make: MakeDeps = Arc::new(move |stop| {
+        let mut deps = fake(stop);
+        deps.agy_binary = Some("/fake/agy".to_string());
+        deps.capture = Arc::new(|_, _| Some("gemini-4-argon-high\tA\n".to_string()));
+        deps
+    });
+    let reviewer =
+        RealReviewer::with_deps(folders(root.path()), make.clone(), root.path().join("work"));
+    assert_eq!(reviewer.tool().as_deref(), Some("agy"));
+    let writer = DelegateWriter::with_deps(folders(root.path()), make, None);
+    assert!(!writer.enforced());
 }
 
 #[test]

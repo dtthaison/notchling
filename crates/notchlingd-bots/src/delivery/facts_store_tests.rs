@@ -9,7 +9,7 @@ use notchling_work::bots::verify_post::Posting;
 use notchling_work::bots::BotStore;
 use notchling_work::delivery::train::checks::CheckState;
 use notchling_work::delivery::train::gates::{Changes, Reserved};
-use notchling_work::github::{FakeGitHub, GitHub};
+use notchling_work::github::{Error, FakeGitHub, GitHub};
 use std::sync::Arc;
 
 fn closing(numbers: &[u64]) -> String {
@@ -69,7 +69,9 @@ fn verified(github: &Arc<FakeGitHub>, bots: Option<&Arc<BotStore>>) -> bool {
 }
 
 fn standing(github: &Arc<FakeGitHub>, bots: Option<&Arc<BotStore>>) -> Standing {
-    live(github, bots).standing(&repo(), 7, "abc", &config())
+    live(github, bots)
+        .standing(&repo(), 7, "abc", &config())
+        .expect("GitHub was read")
 }
 
 fn pass(head: &str, links: &[u64], bugs: &[u64]) -> HeadPass {
@@ -156,7 +158,26 @@ fn one_unverified_or_unreadable_issue_spoils_the_pull() {
     let two = github(&[12, 13], "B", &[(12, "maint", "B"), (13, "stranger", "B")]);
     assert!(!verified(&two, None));
     let unreadable = github(&[12, 13], "B", &[(12, "maint", "B")]);
-    assert!(!verified(&unreadable, None));
+    let read = live(&unreadable, None).standing(&repo(), 7, "abc", &config());
+    assert!(read.is_err(), "{read:?}");
+}
+
+#[test]
+fn an_error_from_github_is_not_read_and_a_missing_issue_is_not_verified() {
+    let read = |github: &Arc<FakeGitHub>| live(github, None).standing(&repo(), 7, "abc", &config());
+    let none = Arc::new(FakeGitHub::fake());
+    assert!(read(&none).is_err());
+    for error in [Error::Forbidden, Error::Server(502), Error::Timeout] {
+        let github = github(&[12], "B", &[]);
+        github
+            .transport()
+            .fail("repos/o/n/issues/12", error.clone());
+        assert!(read(&github).is_err(), "{error}");
+    }
+    let gone = github(&[], "Part of #12", &[]);
+    gone.transport()
+        .fail("repos/o/n/issues/12", Error::NotFound);
+    assert_eq!(read(&gone).expect("answered"), Standing::default());
 }
 
 fn facts_of(stores: &LiveStores, green_repro: bool) -> bool {
@@ -182,6 +203,7 @@ fn facts_of(stores: &LiveStores, green_repro: bool) -> bool {
             reserved: Reserved::default(),
         },
     )
+    .expect("the facts are read")
     .repro_checked
 }
 

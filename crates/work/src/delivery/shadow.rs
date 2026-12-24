@@ -391,14 +391,25 @@ pub fn passed(data_dir: &Path, project: &str, now: u64) -> Result<(), String> {
     .map(|_| ())
 }
 
-pub fn settle(data_dir: &Path, project: &str, pull: u64, end: End, now: u64) -> Result<(), String> {
+pub fn settle(
+    data_dir: &Path,
+    project: &str,
+    pull: u64,
+    head: &str,
+    end: End,
+    now: u64,
+) -> Result<(), String> {
     if end == End::Open {
         return Ok(());
     }
     let name = key(project);
     store::update_doc(data_dir, DOC, |old| {
         let mut doc = parse(old.as_deref());
-        let mut changed = false;
+        let held = doc.entries.len();
+        doc.entries.retain(|e| {
+            e.project != name || e.pull != pull || e.end != End::Open || e.head == head
+        });
+        let mut changed = doc.entries.len() != held;
         for row in doc
             .entries
             .iter_mut()
@@ -470,10 +481,14 @@ pub fn tally(rows: &[Entry], level: Level) -> Counts {
 
 fn compared(rows: &[Entry], level: Level, passes: u64) -> Compared {
     let counts = tally(rows, level);
+    let ended_would_merge = rows
+        .iter()
+        .filter(|row| row.end != End::Open)
+        .any(|row| row.at(level).is_some_and(|judged| judged.would_merge));
     Compared {
         compared: passes >= MIN_DAYS
             && counts.agree + counts.disagree >= MIN_SETTLED
-            && counts.would_merge > 0,
+            && ended_would_merge,
         counts,
         disagreements: rows
             .iter()

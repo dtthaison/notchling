@@ -32,7 +32,15 @@ fn nothing_recorded_gives_a_hint() {
 fn the_counts_and_every_disagreement_come_back() {
     let rig = rig("shadow-op-rows", Vec::new(), 3);
     seed_shadow(&rig, &[1, 2]);
-    shadow::settle(rig.tmp.path(), "octo/hello", 1, End::Merged, NOW + 1_000).expect("settle");
+    shadow::settle(
+        rig.tmp.path(),
+        "octo/hello",
+        1,
+        "h1",
+        End::Merged,
+        NOW + 1_000,
+    )
+    .expect("settle");
     let group = DeliveryShadowOps::new(rig.train.clone());
     let reply = group
         .shadow(&json!({"project": "octo/hello"}))
@@ -133,7 +141,15 @@ fn the_last_pass_comes_back_with_the_record() {
 fn every_open_pull_says_who_reviewed_it_and_who_wrote_it() {
     let rig = rig("shadow-op-review", Vec::new(), 3);
     seed_shadow(&rig, &[1, 2]);
-    shadow::settle(rig.tmp.path(), "octo/hello", 1, End::Merged, NOW + 1_000).expect("settle");
+    shadow::settle(
+        rig.tmp.path(),
+        "octo/hello",
+        1,
+        "h1",
+        End::Merged,
+        NOW + 1_000,
+    )
+    .expect("settle");
     let reply = DeliveryShadowOps::new(rig.train.clone())
         .shadow(&json!({"project": "octo/hello"}))
         .expect("shadow");

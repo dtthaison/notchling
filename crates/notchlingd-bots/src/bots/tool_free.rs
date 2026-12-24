@@ -7,7 +7,7 @@ use crate::delegate_claude_seat::{claim, ClaudeCall, Seat, Unseated};
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::role_models;
-use notchling_engine::delegate::target::{claims_account, keeps_tools_off};
+use notchling_engine::delegate::target::claims_account;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -16,22 +16,23 @@ pub const REVIEWER_ROLES: [&str; 3] = ["review", "judge", "code"];
 pub const WRITER_ROLES: [&str; 2] = ["code", "review"];
 const MAX_WHY: usize = 200;
 
-pub fn usable(found: impl IntoIterator<Item = Pick>) -> Vec<Pick> {
+pub fn usable(found: impl IntoIterator<Item = Pick>, may: fn(&str) -> bool) -> Vec<Pick> {
     let mut picks: Vec<Pick> = Vec::new();
     for pick in found {
-        if keeps_tools_off(&pick.0) && !picks.iter().any(|p| p.0 == pick.0 && p.1 == pick.1) {
+        if may(&pick.0) && !picks.iter().any(|p| p.0 == pick.0 && p.1 == pick.1) {
             picks.push(pick);
         }
     }
     picks
 }
 
-pub fn picks(order: &[&str], deps: &Deps) -> Vec<Pick> {
+pub fn picks(order: &[&str], deps: &Deps, may: fn(&str) -> bool) -> Vec<Pick> {
     let roles = Roles::load(deps.catalog_file.as_deref());
     usable(
         order
             .iter()
             .flat_map(|role| role_models::find(role, &roles, deps).picks),
+        may,
     )
 }
 

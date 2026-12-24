@@ -40,7 +40,7 @@ use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
 use crate::delivery::shadow::End;
 use crate::github::write::{repo_path, AppClient, Token, WriteTransport};
-use crate::github::{Error, Repo};
+use crate::github::{Error, ReadTokens, Repo};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -194,6 +194,10 @@ impl GithubHost {
         self
     }
 
+    pub fn pull_end_of_head(&self, repo: &Repo, number: u64) -> Result<(End, String), HostError> {
+        pulls::end_of_head(&self.api(repo)?, number)
+    }
+
     fn api<'a>(&'a self, repo: &'a Repo) -> Result<Api<'a>, HostError> {
         let token =
             self.app
@@ -216,6 +220,19 @@ impl GithubHost {
             token,
             repo,
         })
+    }
+}
+
+impl ReadTokens for GithubHost {
+    fn token(&self, repo: &Repo) -> Option<Result<Zeroizing<String>, Error>> {
+        if !self.reads_only {
+            return Some(Err(Error::Refused("only a reading client lends its token")));
+        }
+        Some(
+            self.poster_api(repo)
+                .map(|api| api.token.reveal())
+                .map_err(|_| Error::Unavailable("the App's token was not released")),
+        )
     }
 }
 

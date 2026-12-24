@@ -60,7 +60,7 @@ impl DelegateTarget for AgyCli {
         })
     }
 
-    fn keeps_tools_off(&self) -> bool {
+    fn stops_at_a_tool_call(&self) -> bool {
         true
     }
 

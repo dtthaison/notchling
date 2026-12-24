@@ -57,11 +57,17 @@ fn each_tool_has_one_target_named_after_it() {
 
 #[test]
 fn each_tool_answers_for_itself_whether_it_keeps_its_tools_off() {
-    for tool in ["claude", "Claude", "agy", "antigravity", "agent"] {
+    for tool in ["claude", "Claude", "agent"] {
         assert!(keeps_tools_off(tool), "{tool}");
     }
-    for tool in ["codex", "gemini", "none", ""] {
+    for tool in ["agy", "antigravity", "codex", "gemini", "none", ""] {
         assert!(!keeps_tools_off(tool), "{tool}");
+    }
+    for tool in ["claude", "agent", "agy", "antigravity"] {
+        assert!(may_answer_outside_text(tool), "{tool}");
+    }
+    for tool in ["codex", "gemini", "none", ""] {
+        assert!(!may_answer_outside_text(tool), "{tool}");
     }
     assert!(claims_account("claude"));
     for tool in ["codex", "agy", "agent", "gemini"] {
