@@ -84,3 +84,17 @@ fn the_rows_for_the_phone_are_the_same_capped_real_ones() {
     assert_eq!(rows.len(), CODEX_ROWS);
     assert!(rows.iter().all(|r| r.id.starts_with("codex:019ccccc")));
 }
+
+#[test]
+fn the_delegated_rows_are_the_newest_jobs_up_to_the_cap() {
+    let fixture = world("every-cap-jobs");
+    let listed: HashSet<String> = every(&fixture)
+        .delegated_values(now_ms())
+        .iter()
+        .filter_map(|row| row["id"].as_str().map(str::to_owned))
+        .collect();
+    let newest: HashSet<String> = (JOBS - CODEX_ROWS..JOBS)
+        .map(|n| format!("codex:{}", thread("019bbbbb", n)))
+        .collect();
+    assert_eq!(listed, newest);
+}

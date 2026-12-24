@@ -12,6 +12,7 @@ use notchling_engine::transcript::snapshot::{self, Snapshot};
 
 use super::requests::{self, HookRequest};
 use crate::chat::{codex_list, notchling_list};
+use crate::session_source::Others;
 use crate::tools::foreign::{self, AgyList};
 use crate::tools::live::ToolLive;
 use crate::tools::requests::RowTool;
@@ -107,6 +108,7 @@ pub struct Source {
     locator: Locator,
     agy_list: AgyList,
     pub agy_reader: Option<AgyReader>,
+    pub others: Option<Others>,
 }
 
 impl Source {
@@ -121,6 +123,7 @@ impl Source {
             monitor,
             keep_everything,
             agy_reader: None,
+            others: None,
         }
     }
 
@@ -186,10 +189,12 @@ impl Source {
         self.locator.retain(&agents);
         for agent in self.foreign_rows(live, now_ms) {
             let conversation = match RowTool::of(&agent.id) {
-                Some(RowTool::Codex) => agent.transcript_path.as_deref().map(codex::read),
-                Some(RowTool::Agy) if live.is_open(&agent.id) => {
-                    self.agy_reader.as_ref().and_then(|read| read(&agent.id))
-                }
+                Some(RowTool::Codex) => agent.transcript_path.as_deref().map(codex::read_shared),
+                Some(RowTool::Agy) if live.is_open(&agent.id) => self
+                    .agy_reader
+                    .as_ref()
+                    .and_then(|read| read(&agent.id))
+                    .map(Arc::new),
                 _ => None,
             };
             if let Some(conversation) = conversation {
@@ -197,8 +202,7 @@ impl Source {
             }
             agents.push(agent);
         }
-        for agent in notchling_list::rows(&self.root.data_dir, self.root.fixture.is_some(), now_ms)
-        {
+        for agent in self.notchling_rows(now_ms) {
             if agents.iter().any(|a| a.id == agent.id) {
                 continue;
             }
@@ -219,7 +223,33 @@ impl Source {
         }
     }
 
+    fn notchling_rows(&self, now_ms: i64) -> Vec<Agent> {
+        match &self.others {
+            Some(others) => others
+                .rows
+                .iter()
+                .filter(|row| notchling_list::is_row(&row.id))
+                .cloned()
+                .collect(),
+            None => notchling_list::rows(&self.root.data_dir, self.root.fixture.is_some(), now_ms),
+        }
+    }
+
     fn foreign_rows(&mut self, live: &ToolLive, now_ms: i64) -> Vec<Agent> {
+        let mut rows = match &self.others {
+            Some(others) => others
+                .rows
+                .iter()
+                .filter(|row| RowTool::of(&row.id).is_some() && !notchling_list::is_row(&row.id))
+                .cloned()
+                .collect(),
+            None => self.read_foreign_rows(now_ms),
+        };
+        live.overlay(&mut rows);
+        foreign::visible(rows, now_ms)
+    }
+
+    fn read_foreign_rows(&mut self, now_ms: i64) -> Vec<Agent> {
         let days = self.root.fixture.is_none().then_some(14);
         let sessions = self.root.codex_dir.join("sessions");
         let delegated =
@@ -232,8 +262,7 @@ impl Source {
                 .collect();
         rows.extend(self.agy_list.rows(now_ms));
         rows.retain(|row| !delegated.contains(&row.id));
-        live.overlay(&mut rows);
-        foreign::visible(rows, now_ms)
+        rows
     }
 }
 
@@ -515,5 +544,101 @@ mod tests {
         let pruned = source.load(now);
         assert_eq!(source.completed_window_ms(), DAY_MS);
         assert!(pruned.agents.is_empty());
+    }
+
+    const NOW: i64 = 1_794_160_000_000;
+
+    fn held(tag: &str) -> crate::testutil::Scratch {
+        let s = crate::testutil::Scratch::new(tag);
+        for id in ["listed", "unlisted"] {
+            s.write(
+                &format!("codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-{id}.jsonl"),
+                &format!(
+                    "{{\"timestamp\":\"2026-11-12T10:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"cwd\":\"/w\"}}}}\n"
+                ),
+            );
+        }
+        for (file, id) in [
+            (
+                "notchling/agent/sessions/2026/12/05/dd88bb22.jsonl",
+                "dd88bb22",
+            ),
+            ("elsewhere/ee99cc33.jsonl", "ee99cc33"),
+        ] {
+            s.write(
+                file,
+                &format!(
+                    "{{\"t\":\"meta\",\"id\":\"{id}\",\"cwd\":\"/tmp/work\",\"endpoint\":\"proxy\",\"model\":\"m-1\",\"mode\":\"plan\",\"ts\":1}}\n{{\"t\":\"user\",\"text\":\"hello\"}}\n"
+                ),
+            );
+        }
+        s
+    }
+
+    fn given(id: &str, path: Option<PathBuf>) -> Agent {
+        Agent {
+            id: id.to_owned(),
+            since_ms: NOW - 1_000,
+            group: AgentGroup::Completed,
+            command: None,
+            transcript_path: path.map(|p| p.to_string_lossy().into_owned()),
+            ..loaded().agents[0].clone()
+        }
+    }
+
+    fn ids(loaded: &Loaded) -> Vec<&str> {
+        let mut ids: Vec<&str> = loaded.agents.iter().map(|a| a.id.as_str()).collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn polled(source: &mut Source) -> Loaded {
+        source.load_live(
+            Some(Vec::new()),
+            Some(Vec::new()),
+            &ToolLive::default(),
+            NOW,
+        )
+    }
+
+    #[test]
+    fn the_notch_shows_the_daemons_rows_and_reads_no_other_tool_folder() {
+        let s = held("notch-others");
+        let mut source = Source::keeping_everything(DataRoot::fixture(s.path()));
+        let rollout = s
+            .path()
+            .join("codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-listed.jsonl");
+        source.others = Some(Others::new(
+            vec![
+                given("codex:listed", Some(rollout)),
+                given("agy:daemon", None),
+                given(
+                    "notchling:ee99cc33",
+                    Some(s.path().join("elsewhere/ee99cc33.jsonl")),
+                ),
+            ],
+            vec![given("codex:job", None)],
+        ));
+        let loaded = polled(&mut source);
+        assert_eq!(
+            ids(&loaded),
+            ["agy:daemon", "codex:listed", "notchling:ee99cc33"]
+        );
+        assert!(loaded.snapshots.contains_key("codex:listed"));
+        assert!(loaded.snapshots.contains_key("notchling:ee99cc33"));
+        assert!(!source.agy_list().was_listed());
+    }
+
+    #[test]
+    fn without_the_daemons_list_the_notch_reads_folders_and_an_empty_list_shows_none() {
+        let s = held("notch-no-others");
+        let mut source = Source::keeping_everything(DataRoot::fixture(s.path()));
+        assert_eq!(
+            ids(&polled(&mut source)),
+            ["codex:listed", "codex:unlisted", "notchling:dd88bb22"]
+        );
+        assert!(source.agy_list().was_listed());
+        source.others = Some(Others::default());
+        assert!(polled(&mut source).agents.is_empty());
     }
 }

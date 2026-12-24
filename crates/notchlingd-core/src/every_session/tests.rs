@@ -55,17 +55,13 @@ impl Counted {
 
     fn reader(self: &Arc<Counted>) -> ReadRows {
         let counted = self.clone();
-        Box::new(move |hidden, _| {
+        Box::new(move |_, _| {
             if let Some(during) = lock(&counted.during).as_ref() {
                 during();
             }
             let rows = lock(&counted.rows).clone();
             counted.reads.fetch_add(1, Ordering::SeqCst);
-            rows.map(|rows| {
-                rows.into_iter()
-                    .filter(|a| !hidden.contains(&a.id))
-                    .collect()
-            })
+            rows
         })
     }
 }

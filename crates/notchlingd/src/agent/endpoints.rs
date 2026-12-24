@@ -3,7 +3,7 @@ use crate::op_group::OpGroup;
 use crate::vault_ops::VaultOps;
 use notchling_agent::endpoint::Endpoint;
 use notchling_agent::endpoints::{
-    self, check_name, entry_name, preset, Probe, Registry, Saved, TestReport, FILE,
+    self, check_name, entry_name, names_a_model, preset, Probe, Registry, Saved, TestReport, FILE,
 };
 use notchling_agent::provider::openai::OpenAi;
 use notchling_agent::secrets::Secret;
@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 const HIDDEN: &str = "[hidden]";
+const MODEL_NAME: &str = "A model's name has no spaces and at most 120 characters.";
 
 pub struct Endpoints {
     pub(crate) me: Weak<Endpoints>,
@@ -63,7 +64,7 @@ pub(crate) fn project(row: &Saved) -> Value {
         "keyless": row.keyless(),
         "entry": row.entry,
         "owned": row.owned,
-        "models": row.models,
+        "models": row.offered(),
         "probe": row.probe,
         "updated": row.updated,
     })
@@ -120,6 +121,7 @@ fn unreached(why: String) -> TestReport {
             at: endpoints::now(),
         },
         models: Vec::new(),
+        serves: None,
     }
 }
 
@@ -215,14 +217,15 @@ impl Endpoints {
         }
     }
 
-    fn record(&self, name: &str, report: &TestReport) -> Result<Saved, ApiError> {
+    fn record(&self, tested: &Saved, report: &TestReport) -> Result<Saved, ApiError> {
         let _held = self.hold();
         let mut registry = self.load()?;
+        let name = &tested.name;
         let mut row = registry.get(name).cloned().ok_or_else(|| gone(name))?;
-        row.probe = Some(report.probe.clone());
-        if !report.models.is_empty() {
-            row.models = report.models.clone();
+        if row.url != tested.url {
+            return Ok(row);
         }
+        row.learn(report);
         row.updated = endpoints::now();
         registry.upsert(row.clone());
         registry.save(&self.file).map_err(failed)?;
@@ -231,10 +234,13 @@ impl Endpoints {
 
     fn test(&self, args: &Value) -> Result<Value, ApiError> {
         let id = named(args)?;
-        let model = text(args, "model");
+        let model = text(args, "model").map(|m| m.trim().to_string());
+        if model.as_deref().is_some_and(|m| !names_a_model(m)) {
+            return Err(bad(MODEL_NAME));
+        }
         let row = self.load()?.get(&id).cloned().ok_or_else(|| gone(&id))?;
         let report = self.run_test(&row, None, model.as_deref());
-        let saved = self.record(&id, &report)?;
+        let saved = self.record(&row, &report)?;
         Ok(json!({
             "name": id,
             "endpoint": project(&saved),
@@ -334,6 +340,9 @@ impl Endpoints {
         if let Some(b) = &before {
             row.models = b.models.clone();
             row.probe = b.probe.clone();
+            if b.url == base {
+                row.named = b.named.clone();
+            }
         }
         registry.upsert(row.clone());
         if let Err(e) = registry.save(&self.file) {
@@ -354,14 +363,14 @@ impl Endpoints {
         drop(held);
         if probing {
             let report = self.run_test(&row, key.map(Secret::new), None);
-            row = self.record(&id, &report)?;
+            row = self.record(&row, &report)?;
         }
         Ok(json!({
             "saved": true,
             "created": before.is_none(),
             "endpoint": project(&row),
             "probe": row.probe,
-            "models": row.models,
+            "models": row.offered(),
         }))
     }
 

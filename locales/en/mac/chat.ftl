@@ -1164,8 +1164,28 @@ chat-sheet-agent-full-warning = Full mode edits files and runs commands without 
 # The message and the button of the second press that starts a session in Full mode.
 chat-sheet-agent-full-confirm = Full mode never asks before it edits files or runs commands. Start anyway?
 chat-sheet-agent-full-start = Start in Full Mode
-# Shown when the endpoint has listed no models yet.
-chat-sheet-agent-no-models = This endpoint lists no models yet. Test it in Accounts first.
+# Shown when the endpoint has listed no models yet, above the field that takes a model's name.
+chat-sheet-agent-no-models = This endpoint lists no models. Type the name of one.
+# The field above the model list. It finds a model in the list, or takes the name of a model that the list leaves out.
+chat-sheet-agent-model-find = Find a model or type its name
+# Under the model list when the endpoint has more models than the sheet shows. $count is how many more.
+chat-sheet-agent-model-more = { $count ->
+    [one] { $count } more model. Type to find it.
+   *[other] { $count } more models. Type to find one.
+}
+# The row that takes the typed name. $model is that name.
+chat-sheet-agent-model-use = Use “{ $model }”
+chat-sheet-agent-model-use-detail = Not in the endpoint's list. Notchling asks the endpoint first.
+# In that row while Notchling asks. $endpoint is the endpoint's name.
+chat-sheet-agent-model-checking = Asking { $endpoint }…
+# The endpoint doesn't take the typed model. $endpoint is its name and $text its own answer.
+chat-sheet-agent-model-said = { $endpoint } answered: { $text }
+# The endpoint can't run the typed model now, for example because it is busy or wants payment. $endpoint is its name and $text its own answer.
+chat-sheet-agent-model-busy = { $endpoint } can't run this model now: { $text }
+# The endpoint doesn't take the typed model and gave no reason. $endpoint is its name and $model the model.
+chat-sheet-agent-model-refused = { $endpoint } didn't take { $model }.
+# Under the model box in New Session. $endpoint is the endpoint's name, $model the model's name the user typed. The endpoint's address was edited while the model was being tried.
+chat-sheet-agent-model-changed = { $endpoint } changed while { $model } was being checked. Check it again.
 chat-sheet-agent-no-endpoints = No endpoints yet. Add one to start a session.
 chat-sheet-agent-untrusted = Notchling Agent hasn't trusted this folder yet.
 # $folder is the folder that is not trusted yet.
