@@ -283,3 +283,45 @@ fn auto_and_the_pool_pick_the_same_account() {
     );
     assert_eq!(best.unwrap().id, picked.id);
 }
+
+fn failed(id: &str) -> PoolAccount {
+    PoolAccount {
+        login_failed: true,
+        ..seat(id, 10.0, 0)
+    }
+}
+
+fn refusal_of(on: &[&str], out: &[(&str, Option<f64>)], pool: &[PoolAccount]) -> Refusal {
+    let out = gone(out);
+    pick_in(&Request::Auto, &all(), &ids(on), None, &out, pool, 1.0).unwrap_err()
+}
+
+#[test]
+fn a_failed_login_with_no_reset_to_wait_for_is_refused_as_signed_out() {
+    let signed_out = Refusal::SignedOut(account("b", Some(20.0)));
+    assert_eq!(refusal_of(&["b"], &[], &[failed("b")]), signed_out);
+    let beside_a_full_one = [failed("b"), seat("c", 90.0, 0)];
+    assert_eq!(
+        refusal_of(&["a", "b", "c"], &[("a", Some(9.0))], &beside_a_full_one),
+        signed_out
+    );
+}
+
+#[test]
+fn a_reset_time_is_given_only_when_no_ready_account_could_be_free_sooner() {
+    let hit: &[(&str, Option<f64>)] = &[("a", Some(9.0))];
+    assert_eq!(
+        refusal_of(&["a", "b"], hit, &[seat("b", 90.0, 0)]),
+        Refusal::AllOut {
+            earliest: None,
+            more: true
+        }
+    );
+    assert_eq!(
+        refusal_of(&["a", "b"], hit, &[failed("b")]),
+        Refusal::AllOut {
+            earliest: Some(9.0),
+            more: true
+        }
+    );
+}

@@ -136,7 +136,28 @@ fn a_paused_account_whose_renewal_failed_is_not_picked_while_another_has_room() 
     only.fake.failed.lock().unwrap().push("b".into());
     let reply = only.account(json!({}), AFTER_RESET);
     assert_eq!(reply["id"], Value::Null, "{reply}");
-    assert_eq!(reply["refused"]["code"], "limit_reached", "{reply}");
+    assert_eq!(reply["refused"]["code"], "signed_out", "{reply}");
+    let message = reply["refused"]["message"].as_str().unwrap();
+    assert!(message.starts_with("b@x.com is signed out"), "{message}");
+}
+
+#[test]
+fn a_helper_whose_lane_cannot_be_opened_gets_no_second_job() {
+    let s = setup("lane-unopenable", vec![], &["a", "b"]);
+    s.fake.unread_b.store(true, Ordering::SeqCst);
+    s.fake.unopenable.lock().unwrap().push("b".into());
+    assert!(s.ops.account(&json!({}), Some(CLI), T0).is_err());
+    assert_eq!(s.account(json!({}), T0 + 10.0)["id"], "a");
+}
+
+#[test]
+fn a_lane_refused_because_accounts_are_off_marks_no_account() {
+    let s = setup("lane-accounts-off", vec![], &["a", "b"]);
+    s.fake.unread_b.store(true, Ordering::SeqCst);
+    s.fake.unopenable.lock().unwrap().push("b".into());
+    s.fake.acting.store(false, Ordering::SeqCst);
+    assert!(s.ops.account(&json!({}), Some(CLI), T0).is_err());
+    assert!(s.fake.failed.lock().unwrap().is_empty());
 }
 
 #[test]

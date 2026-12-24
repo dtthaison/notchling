@@ -248,10 +248,19 @@ pub fn pick_in(
                     Ok((account, best.reason))
                 }
                 None if ranking.capped => Err(Refusal::Busy { more }),
-                None => Err(Refusal::AllOut {
-                    earliest: earliest(),
-                    more,
-                }),
+                None => {
+                    let earliest = seats
+                        .iter()
+                        .all(|seat| seat.login_failed)
+                        .then(earliest)
+                        .flatten();
+                    match seats.iter().position(|seat| seat.login_failed) {
+                        Some(at) if earliest.is_none() => {
+                            Err(Refusal::SignedOut(ready[at].1.clone()))
+                        }
+                        _ => Err(Refusal::AllOut { earliest, more }),
+                    }
+                }
             }
         }
     }

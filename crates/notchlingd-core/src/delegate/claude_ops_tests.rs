@@ -62,6 +62,7 @@ struct Fake {
     unread_b: AtomicBool,
     paused: Mutex<Vec<String>>,
     failed: Mutex<Vec<String>>,
+    unopenable: Mutex<Vec<String>>,
 }
 
 fn window(percent: f64) -> Option<UsageWindow> {
@@ -98,6 +99,7 @@ impl Fake {
             unread_b: AtomicBool::new(false),
             paused: Mutex::new(Vec::new()),
             failed: Mutex::new(Vec::new()),
+            unopenable: Mutex::new(Vec::new()),
         }
     }
 
@@ -178,6 +180,15 @@ impl ClaudeSource for Fake {
         self.acting.load(Ordering::SeqCst)
     }
     fn open_temporary_lane(&self, id: &str) -> Result<LaneInfo, String> {
+        if self
+            .unopenable
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|held| held == id)
+        {
+            return Err("No saved login for that account.".into());
+        }
         self.opened.fetch_add(1, Ordering::SeqCst);
         let mut opened = lane(id);
         opened.name = format!("new-{id}");

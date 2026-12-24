@@ -178,7 +178,11 @@ pub(crate) fn choose_in(
             temporary: false,
         },
         None => {
-            let lane = source.open_temporary_lane(&account.id)?;
+            let lane = source.open_temporary_lane(&account.id).inspect_err(|_| {
+                if source.acting() {
+                    source.sign_in_failed(&account.id);
+                }
+            })?;
             Picked {
                 account,
                 reason,
