@@ -18,6 +18,7 @@ use super::markers;
 use crate::notch::source::{
     DataRoot as NotchRoot, Source, ANTIGRAVITY_DIR, APP_DIR, DATA_ROOT_ENV,
 };
+use crate::session_source::Others;
 use crate::tools::foreign::AgyList;
 use crate::tools::requests::RowTool;
 use crate::transcripts::Locator;
@@ -249,7 +250,14 @@ impl DataRoot {
         locator: &mut Locator,
         now_ms: i64,
     ) -> Vec<Session> {
-        self.sessions_from(monitor, locator, &mut self.new_agy_list(), None, now_ms)
+        self.sessions_from(
+            monitor,
+            locator,
+            &mut self.new_agy_list(),
+            None,
+            None,
+            now_ms,
+        )
     }
 
     pub fn sessions_from(
@@ -258,6 +266,7 @@ impl DataRoot {
         locator: &mut Locator,
         agy: &mut AgyList,
         claude: Option<Vec<Agent>>,
+        others: Option<&Others>,
         now_ms: i64,
     ) -> Vec<Session> {
         let mut agents = match claude {
@@ -282,6 +291,31 @@ impl DataRoot {
             })
             .collect();
         locator.retain(&agents);
+        match others {
+            Some(others) => out.extend(listed_sessions(others)),
+            None => out.extend(self.other_tool_sessions(agy, now_ms)),
+        }
+        out.extend(
+            super::bot_list::rows(&self.data_dir, now_ms)
+                .into_iter()
+                .map(|(agent, path)| Session {
+                    agent,
+                    tool: Tool::Notchling,
+                    transcript: Some(path),
+                }),
+        );
+        out.sort_by(|a, b| {
+            a.agent
+                .group
+                .cmp(&b.agent.group)
+                .then(b.agent.since_ms.cmp(&a.agent.since_ms))
+                .then(a.agent.id.cmp(&b.agent.id))
+        });
+        out
+    }
+
+    fn other_tool_sessions(&self, agy: &mut AgyList, now_ms: i64) -> Vec<Session> {
+        let mut out = Vec::new();
         let days = self.fixture.is_none().then_some(14);
         let hidden = super::delegated::hidden(&self.delegations());
         let rollouts = codex_list::rollouts_skipping(
@@ -314,22 +348,6 @@ impl DataRoot {
                     tool: Tool::Notchling,
                 }),
         );
-        out.extend(
-            super::bot_list::rows(&self.data_dir, now_ms)
-                .into_iter()
-                .map(|(agent, path)| Session {
-                    agent,
-                    tool: Tool::Notchling,
-                    transcript: Some(path),
-                }),
-        );
-        out.sort_by(|a, b| {
-            a.agent
-                .group
-                .cmp(&b.agent.group)
-                .then(b.agent.since_ms.cmp(&a.agent.since_ms))
-                .then(a.agent.id.cmp(&b.agent.id))
-        });
         out
     }
 
@@ -411,6 +429,21 @@ impl DataRoot {
         };
         registry.subagents(&top, &self.subagent_roots(), now_secs)
     }
+}
+
+fn listed_sessions(others: &Others) -> impl Iterator<Item = Session> + '_ {
+    others
+        .rows
+        .iter()
+        .chain(others.delegated.iter())
+        .filter_map(|agent| {
+            let tool = Tool::of(&agent.id)?;
+            Some(Session {
+                transcript: agent.transcript_path.as_ref().map(PathBuf::from),
+                agent: agent.clone(),
+                tool,
+            })
+        })
 }
 
 #[cfg(test)]
@@ -534,6 +567,7 @@ mod tests {
             &mut root.new_locator(),
             &mut root.new_agy_list(),
             Some(Vec::new()),
+            None,
             1_796_000_000_000,
         );
         let row = sessions

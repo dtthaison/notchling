@@ -224,6 +224,7 @@ impl ChatView {
             agents
         });
         let live = view.tools;
+        loader.others = view.others;
         loader.files_prompts = view.prompts.is_none();
         loader.more_subagents = std::mem::take(&mut self.more_subagents);
         loader.open_groups = self.open_groups.clone();
