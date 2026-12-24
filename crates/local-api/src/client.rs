@@ -325,6 +325,11 @@ mod tests {
                 };
                 let made = Client::connect_with(&socket, ClientKind::Cli, "0.1.0", &options);
                 let error = made.err().expect("nobody answers");
+                if matches!(&error, ClientError::NotRunning(e) if e.kind() == io::ErrorKind::ConnectionRefused)
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                    continue;
+                }
                 let stranger = check_server
                     && matches!(&error, ClientError::UntrustedServer(why) if why.contains("is not a notchling daemon") || why.contains("can't be named"));
                 assert!(

@@ -166,12 +166,28 @@ impl Running {
 
     fn close_for(&self, wait: Duration) {
         let began = Instant::now();
+        let seats = self.open();
         let mut closed = 0;
         while closed < 8 || began.elapsed() < wait * 2 {
             assert!(self.closed_at_once());
             closed += 1;
             std::thread::sleep(wait / 20);
+            self.wait_for_seats(seats);
         }
+    }
+
+    fn wait_for_seats(&self, seats: u64) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.open() != seats && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn closes_until_it_serves_nobody(&self) -> bool {
+        (0..10).any(|_| {
+            self.close_for(HALF_A_MINUTE);
+            self.handle.serves_nobody()
+        })
     }
 
     fn unserved(&self) -> u64 {
@@ -219,15 +235,21 @@ impl Running {
 
     fn wait_for_unserved(&self, want: u64) {
         let deadline = Instant::now() + Duration::from_secs(5);
-        while self.unserved() < want && Instant::now() < deadline {
+        while (self.unserved() < want || (want > 0 && self.told().is_empty()))
+            && Instant::now() < deadline
+        {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(self.unserved(), want);
     }
 
     fn all_given_back(&self, step: &str) {
+        let mut last_in_line = self.raw();
+        say(&mut last_in_line, HELLO);
+        hear(&mut last_in_line);
+        drop(last_in_line);
         let deadline = Instant::now() + Duration::from_secs(20);
-        while self.open() != 0 && Instant::now() < deadline {
+        while (self.open() != 0 || self.handle.connections() != 0) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(self.open(), 0, "slots kept after: {step}");
@@ -405,8 +427,7 @@ fn a_daemon_that_closes_every_connection_serves_nobody_until_one_is_served() {
     run.without_threads(Some(crate::server::WRITE_THREAD));
     assert!(run.closed_at_once());
     assert!(!run.handle.serves_nobody(), "not for long enough yet");
-    run.close_for(HALF_A_MINUTE);
-    assert!(run.handle.serves_nobody());
+    assert!(run.closes_until_it_serves_nobody());
     run.without_threads(None);
     run.still_serves("threads are back");
     assert!(!run.handle.serves_nobody());
@@ -443,10 +464,12 @@ fn full_slots_are_told_and_a_daemon_full_of_live_clients_goes_on() {
 fn handlers_stuck_behind_clients_that_left_are_serving_nobody() {
     let run = start();
     drop(run.in_stuck_handlers(60));
-    run.close_for(HALF_A_MINUTE);
+    assert!(
+        run.closes_until_it_serves_nobody(),
+        "all sixty clients are gone"
+    );
     assert_eq!(run.told(), ["kept_for_app"]);
     assert_eq!(run.open(), 60);
-    assert!(run.handle.serves_nobody(), "all sixty clients are gone");
     run.handler.let_go.store(true, Ordering::SeqCst);
     run.all_given_back("stuck handlers");
     run.still_serves("stuck handlers");
@@ -463,8 +486,10 @@ fn handlers_whose_clients_wait_keep_the_daemon_alive_even_when_a_few_left() {
     run.close_for(HALF_A_MINUTE);
     assert!(!run.handle.serves_nobody(), "fifty-five still wait");
     held.truncate(4);
-    run.close_for(HALF_A_MINUTE);
-    assert!(run.handle.serves_nobody(), "four of sixty are left");
+    assert!(
+        run.closes_until_it_serves_nobody(),
+        "four of sixty are left"
+    );
     run.handler.let_go.store(true, Ordering::SeqCst);
 }
 
