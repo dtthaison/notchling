@@ -1,3 +1,5 @@
+#[path = "claude.rs"]
+pub mod accounts_claude;
 #[path = "late.rs"]
 pub mod accounts_late;
 #[cfg(test)]

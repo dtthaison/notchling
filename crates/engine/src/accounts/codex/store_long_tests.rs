@@ -364,7 +364,7 @@ fn a_leftover_seat_is_saved_back_then_removed_and_removing_the_account_clears_it
     assert!(!dir.join("auth.json").exists());
     assert!(!dir.join("login.sha256").exists());
     rig.store.prepare_delegate(id, "second").unwrap();
-    rig.store.remove(id);
+    rig.store.remove(id).unwrap();
     assert!(!dir.join("auth.json").exists());
 }
 

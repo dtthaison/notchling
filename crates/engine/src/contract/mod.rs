@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod antigravity;
 pub mod baseline;
 pub mod caller;

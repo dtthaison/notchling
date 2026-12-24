@@ -137,7 +137,7 @@ fn another_version_or_path_is_probed_on_its_own() {
 fn without_a_login_in_use_nothing_is_probed_or_recorded() {
     let agy = working("1.5.13");
     let rig = setup("iso-no-live", &agy);
-    rig.keychain.delete(LIVE_SERVICE, LIVE_ACCOUNT);
+    rig.keychain.delete(LIVE_SERVICE, LIVE_ACCOUNT).unwrap();
     let failure = rig.store.refresh_inactive("2").unwrap_err();
     assert_eq!(failure.code, "no_live_login");
     assert_eq!(failure.trace["isolation"], "no_live_login");
@@ -326,7 +326,7 @@ fn a_removal_waits_for_the_kill_and_the_folder_to_go() {
         std::thread::spawn(move || rig.store.refresh_inactive("2"))
     };
     wait_for_runs(&agy, 3);
-    rig.store.remove("2");
+    rig.store.remove("2").unwrap();
     assert!(rig.store.gate.try_lock().is_ok());
     assert_eq!(private_folders(&rig), 0);
     assert_eq!(refresher.join().unwrap().unwrap_err().code, "cancelled");

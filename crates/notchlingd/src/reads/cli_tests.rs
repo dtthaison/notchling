@@ -205,3 +205,26 @@ fn limits_recheck_is_its_own_command() {
     assert_eq!(name, "limits recheck");
     assert_eq!(args, words(&["--tool", "agy", "--json"]));
 }
+
+#[test]
+fn the_accounts_of_a_tool_that_is_not_usable_print_one_line_each() {
+    let rows = vec![
+        json!({"name": "a***@w***.com", "active": true, "off": true, "signedOut": false,
+        "pools": [{"name": null, "windows": [
+            {"label": "5 hours", "percent": 100.0, "resetsAt": 1.0},
+            {"label": "Week", "percent": 7.4, "resetsAt": null},
+        ]}]}),
+        json!({"name": "b***@w***.com", "active": false, "off": false, "signedOut": true,
+            "pools": []}),
+        json!({"name": "c***@w***.com", "active": false, "off": false, "signedOut": false,
+            "pools": [{"name": "Gemini", "windows": [{"label": "Week", "percent": 3.0}]}]}),
+    ];
+    let mut out = Vec::new();
+    write_accounts(&rows, &mut out).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "a***@w***.com (in use, off for delegated work): 5 hours 100%, Week 7%\n\
+         b***@w***.com (signed out): no reading\n\
+         c***@w***.com: Gemini Week 3%\n"
+    );
+}

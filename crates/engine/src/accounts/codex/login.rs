@@ -57,12 +57,23 @@ pub fn access(login: &[u8], now: f64) -> Option<Access> {
     let tokens = tokens(login)?;
     let token = tokens.get("access_token")?.as_str()?.to_string();
     let workspace = tokens.get("account_id")?.as_str()?.to_string();
-    if let Some(exp) = jwt::claims(&token).and_then(|c| c.get("exp").and_then(Value::as_f64)) {
-        if exp < now + 60.0 {
-            return None;
-        }
+    if token_ran_out(&token, now) {
+        return None;
     }
     Some(Access { token, workspace })
+}
+
+fn token_ran_out(token: &str, now: f64) -> bool {
+    jwt::claims(token)
+        .and_then(|c| c.get("exp").and_then(Value::as_f64))
+        .is_some_and(|exp| exp < now + 60.0)
+}
+
+pub fn ran_out(login: &[u8], now: f64) -> bool {
+    tokens(login)
+        .as_ref()
+        .and_then(|tokens| tokens.get("access_token")?.as_str())
+        .is_some_and(|token| token_ran_out(token, now))
 }
 
 pub fn plan_name(raw: Option<&str>) -> Option<String> {

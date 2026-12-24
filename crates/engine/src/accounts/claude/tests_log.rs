@@ -97,6 +97,75 @@ fn the_same_account_is_pushed_once_even_across_restarts() {
     assert_eq!(ids(&w), [id(1)]);
 }
 
+struct Late {
+    sink: Arc<MemorySink>,
+    readable: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl AccountSwitches for Late {
+    fn switches(&self) -> Vec<Entry> {
+        self.recorded().unwrap_or_default()
+    }
+
+    fn recorded(&self) -> Option<Vec<Entry>> {
+        self.readable
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .then(|| SinkHistory(self.sink.clone()).switches())
+    }
+}
+
+fn restarted(w: &World, readable: Arc<std::sync::atomic::AtomicBool>) -> ClaudeAccounts {
+    ClaudeAccounts::new(ClaudeEnv {
+        keys: w.store.env().keys.clone(),
+        undo_keys: w.store.env().undo_keys.clone(),
+        http: w.store.env().http.clone(),
+        now_ms: Arc::new(|| LATER),
+        config_file: w.store.env().config_file.clone(),
+        data_dir: w.store.env().data_dir.clone(),
+        list_file: w.store.env().list_file.clone(),
+        lanes: LaneStore::new(&w.tmp.path("home"), &w.tmp.path("data")),
+        events: w.sink.clone(),
+        history: Arc::new(Late {
+            sink: w.sink.clone(),
+            readable,
+        }),
+    })
+}
+
+#[test]
+fn a_history_that_could_not_be_read_is_read_again_before_anything_is_recorded() {
+    let w = World::new("log-unread");
+    w.signed_in(1, 1);
+    w.answers_profile(1);
+    w.store.sync().unwrap();
+    w.signed_in(2, 1);
+    w.answers_profile(2);
+    let readable = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let again = restarted(&w, readable.clone());
+    again.sync().unwrap();
+    assert_eq!(ids(&w), [id(1)]);
+
+    readable.store(true, std::sync::atomic::Ordering::SeqCst);
+    again.sync().unwrap();
+    assert_eq!(ids(&w), [id(1), id(2)]);
+    assert_eq!(text(&switched(&w.sink)[1], "from"), Some(id(1)));
+}
+
+#[test]
+fn a_switch_is_recorded_though_the_history_cannot_be_read() {
+    let w = World::new("log-unread-switch");
+    w.signed_in(1, 1);
+    w.answers_profile(1);
+    w.saved(2, 1, LATER);
+    let readable = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let again = restarted(&w, readable.clone());
+    again.switch_to(&id(2)).unwrap();
+    readable.store(true, std::sync::atomic::Ordering::SeqCst);
+    again.sync().unwrap();
+    assert_eq!(ids(&w), [id(2)]);
+    assert_eq!(causes(&w.sink), ["user"]);
+}
+
 #[test]
 fn a_log_the_swift_app_wrote_is_left_alone() {
     let w = World::new("log-swift");

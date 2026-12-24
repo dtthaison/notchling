@@ -3,6 +3,7 @@ use super::{Event, Session};
 use crate::auto_review::{spent_text, SATURATED, SPENT_NOTE};
 use crate::permission::Mode;
 use crate::provider::{Message, Role};
+use crate::shell_confined::Place;
 use crate::transcript::Line;
 use std::borrow::Cow;
 
@@ -82,7 +83,8 @@ impl Session<'_> {
             return;
         }
         let (offline, spill) = (self.sandbox.offline(), self.spill_dir());
-        self.permissions.set_sandbox_reach(offline, spill);
+        let place = Place::of(&self.cwd, &self.sandbox);
+        self.permissions.set_sandbox_reach(offline, spill, place);
         let (goal, recent) = review_context(&self.history.messages(), &self.config.context);
         self.permissions
             .set_review_context(self.masker.mask(&goal), self.masker.mask(&recent));

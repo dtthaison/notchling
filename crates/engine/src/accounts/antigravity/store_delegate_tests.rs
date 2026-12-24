@@ -114,6 +114,25 @@ fn an_inactive_login_is_staged_in_a_private_home_and_held_until_released() {
 }
 
 #[test]
+fn an_account_a_delegated_job_runs_on_is_not_removed_until_the_job_ends() {
+    let rig = setup("remove-claimed", true);
+    let staged = rig.store.delegate_claim("2").unwrap();
+    let error = rig.store.remove("2").unwrap_err();
+    assert!(error.is_busy(), "{}", error.message());
+    assert!(error.message().contains("delegated"), "{}", error.message());
+    assert!(rig.store.state().accounts.iter().any(|a| a.id == "2"));
+    assert_eq!(
+        rig.keychain.get(SERVICE, "2").as_deref(),
+        Some(b_login().as_str())
+    );
+    assert!(staged.root.exists());
+    rig.store.delegate_release("2", &staged.claim).unwrap();
+    assert_eq!(rig.store.remove("2"), Ok(()));
+    assert!(rig.store.state().accounts.iter().all(|a| a.id != "2"));
+    assert_eq!(rig.keychain.get(SERVICE, "2"), None);
+}
+
+#[test]
 fn the_active_login_is_never_staged() {
     let rig = setup("active", true);
     assert_eq!(rig.store.delegate_claim("1"), Err(RefreshError::Active));

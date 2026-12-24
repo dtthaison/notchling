@@ -1,4 +1,5 @@
 use crate::account_history::DbSwitches;
+use crate::accounts_claude::ClaudeCodeProvider;
 use crate::accounts_ops::AccountsOps;
 use crate::acting::{Acting, ACTING_OFF};
 use crate::acting_ops::{ActingOps, Room};
@@ -545,7 +546,7 @@ impl Wired {
         ));
         let switches = Arc::new(Switches::off());
         let on = switches.accounts.clone();
-        let history = DbSwitches::new();
+        let history = DbSwitches::over(layout.events_db_path());
         let (account_follow, tapped) = accounts::tapped(&room);
         let accounts = Arc::new(AccountsOps::recording(
             layout,
@@ -571,11 +572,23 @@ impl Wired {
                     .collect()
             }),
         );
-        let providers = Arc::new(ProvidersOps::new(
-            on.clone(),
-            stores.registry(),
-            tapped.clone(),
-        ));
+        let claude_limits = Arc::new(
+            ClaudeLimits::new(on.clone(), claude_store)
+                .with_renewer(Arc::new(ClaudeRenewer::new(
+                    Arc::new(RealLauncher::with_claude(claude.clone())),
+                    layout.roots(),
+                )))
+                .with_jobs(
+                    notchling_engine::delegate::claude_jobs::path(&layout.data_dir),
+                    Arc::new(crate::delegate_claude_pids::RealPids),
+                ),
+        );
+        let mut registry = stores.registry();
+        registry.register_unlisted(Arc::new(ClaudeCodeProvider::new(
+            accounts.clone(),
+            claude_limits.clone(),
+        )));
+        let providers = Arc::new(ProvidersOps::new(on.clone(), registry, tapped.clone()));
         let catalog = Arc::new(CatalogService::for_daemon(
             layout,
             (accounts.store(), on.clone()),
@@ -590,25 +603,21 @@ impl Wired {
             );
         let limits = LimitsOps::for_daemon(layout, on.clone(), room.clone(), cost, inbox.clone());
         providers.attach_limits(&limits);
-        limits.set_claude(
-            Arc::new(
-                ClaudeLimits::new(on.clone(), claude_store)
-                    .with_renewer(Arc::new(ClaudeRenewer::new(
-                        Arc::new(RealLauncher::with_claude(claude.clone())),
-                        layout.roots(),
-                    )))
-                    .with_jobs(
-                        notchling_engine::delegate::claude_jobs::path(&layout.data_dir),
-                        Arc::new(crate::delegate_claude_pids::RealPids),
-                    ),
-            ),
-            Arc::new(SessionJobs::new(acting.clone())),
+        let recorder = crate::providers_record::Recorder::for_daemon(
+            &layout.data_dir,
+            events.emit(),
+            history.clone(),
+            tapped.clone(),
         );
+        providers.attach_recorder(recorder.clone());
+        limits.set_claude(claude_limits, Arc::new(SessionJobs::new(acting.clone())));
         let codex_store = stores.codex.clone();
         limits.set_codex_store(stores.codex.clone());
         let idle_on = on.clone();
         limits.set_codex(
-            Arc::new(ProviderLimits::new(on.clone(), stores.codex.clone())),
+            Arc::new(
+                ProviderLimits::new(on.clone(), stores.codex.clone()).recording(recorder.clone()),
+            ),
             Box::new(move || idle_on.is_on() && idle_for_auto_switch(&codex_store.running_work())),
         );
         let (agy_switch, agy_idle) = (stores.antigravity.clone(), stores.antigravity.clone());
@@ -616,7 +625,8 @@ impl Wired {
         limits.set_antigravity(
             Arc::new(
                 ProviderLimits::new(on, limits.agy_store(&stores.antigravity))
-                    .with_switch(Box::new(move |id| agy_switch.switch_in_background(id))),
+                    .with_switch(Box::new(move |id| agy_switch.switch_in_background(id)))
+                    .recording(recorder),
             ),
             Box::new(move || agy_on.is_on() && agy_idle.idle_for_auto_switch()),
         );
@@ -948,6 +958,9 @@ impl Wired {
 #[path = "../ops_dispatch.rs"]
 mod ops_dispatch;
 
+#[cfg(test)]
+#[path = "wiring_record_tests.rs"]
+mod record_tests;
 #[cfg(test)]
 #[path = "wiring_tests.rs"]
 mod tests;

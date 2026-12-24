@@ -423,7 +423,10 @@ pub fn snapshot(shown: Shown) -> Snapshot {
         );
     }
     Snapshot {
+        limit_errors: Default::default(),
+        limit_calm: Default::default(),
         attached: true,
+        lost: false,
         claude,
         lanes: vec![Lane {
             name: "night".into(),

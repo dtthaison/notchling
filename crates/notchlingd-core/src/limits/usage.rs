@@ -1,6 +1,7 @@
 use notchling_engine::limits::paused::Paused;
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::sources::ClaudeSource;
+use notchling_engine::limits::usage::AccountUsage;
 use notchling_local_api::ApiError;
 use serde_json::{json, Map, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,12 +48,18 @@ impl ClaudeUsage {
     }
 
     pub fn paused(&self, id: &str) -> Option<Paused> {
-        let source = self
-            .source
+        self.current()?.paused(id)
+    }
+
+    pub fn held(&self, id: &str) -> Option<AccountUsage> {
+        self.current()?.usage(id)
+    }
+
+    fn current(&self) -> Option<Arc<dyn ClaudeSource>> {
+        self.source
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()?;
-        source.paused(id)
+            .clone()
     }
 
     pub fn call(&self, accounts_on: bool, args: &Value) -> Result<Value, ApiError> {

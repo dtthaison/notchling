@@ -172,6 +172,6 @@ fn a_failed_read_keeps_the_last_standing_and_removing_the_account_forgets_it() {
     rig.http.ok(500, "");
     rig.store.sync(true);
     assert!(rig.store.standing(ACCOUNT).is_some());
-    rig.store.remove(ACCOUNT);
+    rig.store.remove(ACCOUNT).unwrap();
     assert_eq!(rig.store.standing(ACCOUNT), None);
 }

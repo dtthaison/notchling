@@ -186,6 +186,8 @@ fn unknown_peer_records_api_unknown_peer() {
         stop: AtomicBool::new(false),
         my_uid: 0,
         open: AtomicUsize::new(0),
+        unserved: Default::default(),
+        no_threads: Default::default(),
     };
     shared.unknown_peer(PeerWhy::OtherUser, Some(std::path::Path::new("/bin/other")));
     shared.unknown_peer(PeerWhy::PeerUnknown, None);

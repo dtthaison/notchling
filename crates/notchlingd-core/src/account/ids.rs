@@ -9,6 +9,12 @@ use std::sync::OnceLock;
 pub const KEY_FILE: &str = "account-id.key";
 const KEY_LEN: usize = 32;
 
+pub(crate) fn is_hex_id(text: &str, prefix: &str) -> bool {
+    text.strip_prefix(prefix).is_some_and(|rest| {
+        rest.len() == 16 && rest.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    })
+}
+
 pub struct AccountIds {
     path: PathBuf,
     key: OnceLock<Option<[u8; KEY_LEN]>>,

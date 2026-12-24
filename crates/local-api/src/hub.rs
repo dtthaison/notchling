@@ -70,6 +70,15 @@ impl Hub {
         self.entries().len()
     }
 
+    pub(crate) fn there_and_gone(&self) -> (usize, usize) {
+        let entries = self.entries();
+        let there = entries
+            .values()
+            .filter(|e| crate::still_there::peer_there(&e.stream))
+            .count();
+        (there, entries.len() - there)
+    }
+
     pub(crate) fn app_attached(&self) -> bool {
         self.entries()
             .values()

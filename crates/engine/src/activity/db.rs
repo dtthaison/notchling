@@ -229,6 +229,13 @@ impl EventsDb {
                 n = args.len()
             ));
         }
+        if let Some(provider) = &q.provider {
+            args.push(Sql::Text(provider.clone()));
+            clauses.push(format!(
+                "CASE WHEN json_valid(f) THEN IFNULL(json_extract(f, '$.provider'), ?{n}) = ?{n} END",
+                n = args.len()
+            ));
+        }
         for (column, values) in [("kind", &q.kinds), ("grp", &q.groups)] {
             if values.is_empty() {
                 continue;

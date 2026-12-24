@@ -1,5 +1,6 @@
 use crate::acting_ops::{now_ms, ActingOps, NoLog};
 use crate::limits_ops::SYNC_EVERY;
+use crate::providers_record::Recorder;
 use crate::switches::SwitchFlag;
 use notchling_engine::accounts::claude::{ClaudeAccounts, SwitchWhy};
 use notchling_engine::accounts::http::{HttpRequest, USAGE_URL};
@@ -39,7 +40,8 @@ pub struct ClaudeLimits {
     usage: Mutex<HashMap<String, AccountUsage>>,
     errors: Mutex<HashMap<String, String>>,
     expired: Mutex<BTreeSet<String>>,
-    renewal: Mutex<HashMap<String, RenewState>>,
+    renewal: Mutex<HashMap<String, (RenewState, f64)>>,
+    asked_sign_in: Mutex<HashMap<String, f64>>,
     rechecks: Mutex<HashMap<String, Recheck>>,
     renewer: Option<Arc<dyn LoginRenewer>>,
     jobs: Option<(
@@ -64,6 +66,7 @@ struct Recheck {
 
 const RECHECK_MIN: f64 = 10.0;
 const RECHECK_MAX: f64 = 300.0;
+const LOGIN_FAILED_FOR: f64 = 3600.0;
 
 fn token_hash(token: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -92,6 +95,7 @@ impl ClaudeLimits {
             errors: Mutex::new(HashMap::new()),
             expired: Mutex::new(BTreeSet::new()),
             renewal: Mutex::new(HashMap::new()),
+            asked_sign_in: Mutex::new(HashMap::new()),
             rechecks: Mutex::new(HashMap::new()),
             renewer: None,
             jobs: None,
@@ -182,6 +186,7 @@ impl ClaudeLimits {
                 lock(&self.errors).remove(id);
                 lock(&self.expired).remove(id);
                 lock(&self.renewal).remove(id);
+                lock(&self.asked_sign_in).remove(id);
                 lock(&self.rechecks).remove(id);
             }
             Err(failure) => {
@@ -250,7 +255,7 @@ impl ClaudeLimits {
         lock(&self.renewal).extend(
             picked
                 .iter()
-                .map(|s| (s.account.clone(), RenewState::Renewing)),
+                .map(|s| (s.account.clone(), (RenewState::Renewing, 0.0))),
         );
         std::thread::scope(|scope| {
             for seat in &picked {
@@ -262,11 +267,12 @@ impl ClaudeLimits {
     fn renew_one(&self, renewer: &dyn LoginRenewer, seat: &Seat) {
         let ran = renewer.renew(seat.config_dir.as_deref());
         self.read(&seat.account, (self.now)());
+        let at = (self.now)();
         let mut renewal = lock(&self.renewal);
         let read_failed = lock(&self.errors).contains_key(&seat.account);
         let still_expired = lock(&self.expired).contains(&seat.account);
         if read_failed && (ran.is_err() || still_expired) {
-            renewal.insert(seat.account.clone(), RenewState::Failed);
+            renewal.insert(seat.account.clone(), (RenewState::Failed, at));
         } else {
             renewal.remove(&seat.account);
         }
@@ -308,6 +314,7 @@ impl ClaudeLimits {
                 lock(&self.errors).remove(&account.id);
                 lock(&self.expired).remove(&account.id);
                 lock(&self.renewal).remove(&account.id);
+                lock(&self.asked_sign_in).remove(&account.id);
                 continue;
             }
             let due = force
@@ -346,7 +353,31 @@ impl ClaudeSource for ClaudeLimits {
     }
 
     fn renewal(&self, id: &str) -> Option<RenewState> {
-        lock(&self.renewal).get(id).copied()
+        let now = (self.now)();
+        let holds = |at: f64| now - at < LOGIN_FAILED_FOR;
+        if lock(&self.asked_sign_in)
+            .get(id)
+            .is_some_and(|at| holds(*at))
+        {
+            return Some(RenewState::Failed);
+        }
+        lock(&self.renewal)
+            .get(id)
+            .filter(|(state, at)| *state != RenewState::Failed || holds(*at))
+            .map(|(state, _)| *state)
+    }
+
+    fn sign_in_failed(&self, id: &str) {
+        let at = (self.now)();
+        lock(&self.asked_sign_in).insert(id.to_string(), at);
+    }
+
+    fn login_worked(&self, id: &str) {
+        lock(&self.asked_sign_in).remove(id);
+        let mut renewal = lock(&self.renewal);
+        if matches!(renewal.get(id), Some((RenewState::Failed, _))) {
+            renewal.remove(id);
+        }
     }
 
     fn paused(&self, id: &str) -> Option<Paused> {
@@ -462,6 +493,7 @@ pub struct ProviderLimits {
     accounts: Arc<SwitchFlag>,
     provider: Arc<dyn AccountProvider>,
     switch: Option<SwitchFn>,
+    recorder: Option<Arc<Recorder>>,
 }
 
 type SwitchFn = Box<dyn Fn(&str) -> Result<(), AccountError> + Send + Sync>;
@@ -472,7 +504,41 @@ impl ProviderLimits {
             accounts,
             provider,
             switch: None,
+            recorder: None,
         }
+    }
+
+    pub fn recording(mut self, recorder: Arc<Recorder>) -> ProviderLimits {
+        self.recorder = Some(recorder);
+        self
+    }
+
+    fn synced(&self) {
+        if let Some(recorder) = &self.recorder {
+            recorder.noticed(self.provider.as_ref());
+        }
+    }
+
+    fn switch_as(&self, id: &str, why: SwitchWhy) -> Result<(), AccountError> {
+        let work = || match &self.switch {
+            Some(switch) => switch(id),
+            None => self.provider.switch_for(id, &why),
+        };
+        match &self.recorder {
+            Some(recorder) => recorder.switch(self.provider.as_ref(), id, why, work),
+            None => work(),
+        }
+    }
+
+    fn switch_refused(&self, id: &str, why: SwitchWhy) -> Result<(), SwitchRefusal> {
+        self.accounts.check().map_err(|e| SwitchRefusal {
+            message: e.message,
+            busy: false,
+        })?;
+        self.switch_as(id, why).map_err(|e| SwitchRefusal {
+            message: e.message().to_string(),
+            busy: e.is_busy(),
+        })
     }
 
     pub fn with_switch(mut self, switch: SwitchFn) -> ProviderLimits {
@@ -514,12 +580,14 @@ impl ProviderSource for ProviderLimits {
     fn sync_usage(&self) {
         if self.accounts.is_on() {
             self.provider.sync(false);
+            self.synced();
         }
     }
 
     fn sync_usage_now(&self) {
         if self.accounts.is_on() {
             self.provider.sync(true);
+            self.synced();
         }
     }
 
@@ -559,28 +627,16 @@ impl ProviderSource for ProviderLimits {
 
     fn switch_to(&self, id: &str) -> Result<(), String> {
         self.accounts.check().map_err(|e| e.message)?;
-        if let Some(switch) = &self.switch {
-            return switch(id).map_err(|e| e.message().to_string());
-        }
-        self.provider
-            .switch_to(id)
+        self.switch_as(id, SwitchWhy::USER)
             .map_err(|e| e.message().to_string())
     }
 
     fn switch_checked(&self, id: &str) -> Result<(), SwitchRefusal> {
-        let plain = |message: String| SwitchRefusal {
-            message,
-            busy: false,
-        };
-        self.accounts.check().map_err(|e| plain(e.message))?;
-        let switched = match &self.switch {
-            Some(switch) => switch(id),
-            None => self.provider.switch_to(id),
-        };
-        switched.map_err(|e| SwitchRefusal {
-            message: e.message().to_string(),
-            busy: e.is_busy(),
-        })
+        self.switch_refused(id, SwitchWhy::USER)
+    }
+
+    fn switch_for_limit(&self, id: &str, why: &LimitWhy) -> Result<(), SwitchRefusal> {
+        self.switch_refused(id, SwitchWhy::limit(why.window, why.used_pct))
     }
 }
 

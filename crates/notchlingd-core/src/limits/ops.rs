@@ -283,6 +283,12 @@ impl LimitsOps {
     }
 
     #[cfg(test)]
+    pub(crate) fn with_delegate_in(mut self, data: &std::path::Path) -> LimitsOps {
+        self.delegate_claude = ClaudeDelegate::open(data.to_path_buf());
+        self
+    }
+
+    #[cfg(test)]
     pub(crate) fn claude_quota(
         &self,
     ) -> Arc<notchling_engine::limits::delegate_quota::DelegateQuota> {
@@ -328,13 +334,26 @@ impl LimitsOps {
         (now, self.delegate_hits(tool, now))
     }
 
+    fn claude_for(&self, tool: Tool) -> Option<&ClaudeDelegate> {
+        (tool == Tool::Claude).then_some(&self.delegate_claude)
+    }
+
     pub(crate) fn delegate_reports(
         &self,
         tool: Tool,
         scope: Option<&str>,
     ) -> Vec<crate::delegate_quota_ops::AccountReport> {
-        let mut reports = self.delegate_quota.reports(tool, &self.config, scope);
-        let (now, hits) = self.display_hits(tool);
+        let (now, mut reports, hits) = match self.claude_for(tool) {
+            Some(claude) => {
+                let now = (self.now)();
+                (now, claude.reports(), self.claude_hits(now))
+            }
+            None => {
+                let reports = self.delegate_quota.reports(tool, &self.config, scope);
+                let (now, hits) = self.display_hits(tool);
+                (now, reports, hits)
+            }
+        };
         for row in &mut reports {
             notchling_engine::limits::delegate_quota::show_hits(
                 &mut row.report,
@@ -588,9 +607,9 @@ impl LimitsOps {
         let tool = pool_ops::tool_of(args).ok_or_else(|| {
             ApiError::bad_request(notchling_locale::delegate::QUOTA_INVALID.get())
         })?;
-        let accounts = match tool {
-            Tool::Claude => self.delegate_claude.pool(now),
-            _ => self.delegate_quota.pool(
+        let accounts = match self.claude_for(tool) {
+            Some(claude) => claude.pool(now),
+            None => self.delegate_quota.pool(
                 tool,
                 &self.accounts,
                 &self.config,
@@ -603,6 +622,30 @@ impl LimitsOps {
 
     pub fn claude_observed(&self) -> Option<notchling_engine::limits::claude::Observed> {
         lock(&self.board).seen.get(CLAUDE.id).cloned()
+    }
+
+    pub(crate) fn claude_seen(
+        &self,
+        id: &str,
+        now: f64,
+    ) -> notchling_engine::limits::claude::Observed {
+        use notchling_engine::limits::claude::{shown_windows, windows_of, Observed};
+        if self.config.mode(&CLAUDE) != LimitMode::Off {
+            return self
+                .claude_observed()
+                .filter(|o| o.active_id.as_deref() == Some(id))
+                .unwrap_or_default();
+        }
+        let Some(usage) = self.claude_usage.held(id) else {
+            return Observed::default();
+        };
+        Observed {
+            active_id: Some(id.to_string()),
+            windows: shown_windows(&windows_of(Some(&usage), now)),
+            checked: Some(now),
+            usage: Some(usage),
+            ..Observed::default()
+        }
     }
 
     pub fn claude_paused(&self, id: &str) -> Option<notchling_engine::limits::paused::Paused> {

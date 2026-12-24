@@ -756,6 +756,27 @@ settings-activity-kind-inbox = Inbox
 # Filter chip and tag on the Activity page: the account in use was switched.
 settings-activity-kind-account-switch = Account Switch
 
+# Activity row: the user switched the account. $tool is the tool's name.
+settings-activity-switch-by-hand = { $tool }, switched by hand
+
+# Activity row: the account was switched automatically at a usage limit. $tool is the tool's name.
+settings-activity-switch-by-limit = { $tool }, switched at a usage limit
+
+# Activity row: the account was switched together with every session. $tool is the tool's name.
+settings-activity-switch-by-move-all = { $tool }, switched by Move All
+
+# Activity row: the account was changed by something other than this app. $tool is the tool's name.
+settings-activity-switch-outside = { $tool }, changed outside { -brand-notchling }
+
+# Activity row about adding a login. $tool is the tool's name.
+settings-activity-login-added = { $tool }, adding a login
+
+# Activity row about removing a login. $tool is the tool's name.
+settings-activity-login-removed = { $tool }, removing a login
+
+# Activity row about renewing a saved login. $tool is the tool's name.
+settings-activity-login-renewed = { $tool }, renewing a saved login
+
 # Filter chip with a count. $label is the kind, for example Refused; $count is how many rows have it.
 settings-activity-chip = { $label } { NUMBER($count) }
 

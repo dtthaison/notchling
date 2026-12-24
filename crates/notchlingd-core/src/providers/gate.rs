@@ -45,10 +45,11 @@ impl<T: Keychain + ?Sized> Keychain for Gated<T> {
         self.inner.write(service, account, value)
     }
 
-    fn delete(&self, service: &str, account: &str) {
-        if self.on() {
-            self.inner.delete(service, account);
+    fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+        if !self.on() {
+            return Err(KeychainError::Unsupported(ACCOUNTS_OFF.into()));
         }
+        self.inner.delete(service, account)
     }
 }
 
@@ -153,7 +154,7 @@ mod tests {
             "off is not the same as absent"
         );
         assert!(k.write("s", "a", "w").is_err());
-        k.delete("s", "a");
+        assert!(k.delete("s", "a").is_err());
         assert!(h.send(&request).is_err());
         assert_eq!(p.find_binary("codex"), None);
         procs.set_start(7, 99);

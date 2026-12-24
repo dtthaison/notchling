@@ -281,6 +281,9 @@ delegate-codex-save-failed = Couldn’t save the renewed Codex login for { $acco
 # Error when switching the Codex account while a delegated run left a private login for it, on a system where Notchling can't read which processes use that login (it can on macOS and Linux only). Nothing changed.
 delegate-codex-seat-unsupported = Notchling can’t tell on this system whether a delegated run still uses this account’s login, so the account wasn’t changed.
 
+# Error when removing an Antigravity account while a delegated run still holds a private copy of its login. The account is still listed.
+delegate-antigravity-remove-busy = A delegated job runs on this Antigravity account, so it wasn’t removed. Try again when it ends.
+
 # Warning line of a delegated Codex run on another login in its own private Codex folder, when the small helper that keeps that login closed for exactly as long as Codex runs couldn't start. Codex then holds the login itself, so it stays closed until Codex and anything Codex started have ended. { $why } is the system's reason, in English.
 delegate-codex-seat-unsupervised = The login guard for this run couldn’t start ({ $why }), so this account’s login stays closed until Codex and everything it started have ended.
 
@@ -382,3 +385,24 @@ delegate-agent-reviewer-error = The reviewer: { $error }
 
 # In the terminal while a delegated Claude Code job waits for the network. It continues by itself.
 delegate-network-waiting = The connection dropped. Continuing the job once the network is back.
+
+# Note printed by `notchling delegate-models` when a review goes to Claude because Codex and Antigravity can't be used.
+delegate-claude-reviews = { -brand-claude } reviews because the other tools can't.
+
+# Same as delegate-claude-reviews, where Notchling doesn't know which model wrote the code. { $first } is the model picked, { $second } the one to use when { $first } wrote the code; both are model names.
+delegate-claude-reviews-or = { -brand-claude } reviews because the other tools can't. Code written by { $first } goes to { $second } instead.
+
+# Printed after delegate-claude-reviews when the role is a final review or a review for secrets, which Opus takes first. Opus is a model name.
+delegate-claude-reviews-final = Final and secrets reviews try Opus first.
+
+# Printed after delegate-claude-reviews when the Cost Profile writes code with the model that would have reviewed it, or fixes bugs with Opus on a final or secrets review, so another model reviews. { $writer } is the model that writes code, { $reviewer } the one picked to review; both are model names.
+delegate-claude-reviews-not-writer = The Cost Profile also writes code with { $writer }, so { $reviewer } goes first.
+
+# Added to "no model for …" when a review can't go to Claude because the Cost Profile has Claude switched off.
+delegate-review-cost-off = { -brand-claude } is off in the Cost Profile. Turn it on in Settings → Models & Costs.
+
+# Added to "no model for …" when each Claude model that could review also wrote the code.
+delegate-review-all-wrote = Every { -brand-claude } model wrote this code, so none of them can review it.
+
+# Added to "no model for …" when a review has nobody to go to.
+delegate-review-switch-on = Turn on { -brand-codex }, { -brand-antigravity } or a { -brand-claude } account for delegated work in Settings → Delegation.

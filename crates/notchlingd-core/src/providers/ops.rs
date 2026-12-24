@@ -1,18 +1,20 @@
 use crate::acting_ops::{bad, text_arg, Room};
 use crate::op_group::OpGroup;
+use crate::providers_record::Recorder;
 use crate::reads_ops::mask_email;
 use crate::refresh_words;
 use notchling_engine::accounts::antigravity::login::EMAIL_ID_PREFIX;
 use notchling_engine::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation,
-    ProviderRegistry, ProviderState,
+    ProviderRegistry, ProviderState, SwitchWhy,
 };
+use notchling_events::kinds::choices::DoneOrFailed;
 use notchling_local_api::{ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 pub use crate::switches::{SwitchFlag, ACCOUNTS_OFF};
@@ -38,6 +40,7 @@ struct Shared {
     accounts: Arc<SwitchFlag>,
     registry: ProviderRegistry,
     room: Arc<dyn Room>,
+    recorder: OnceLock<Arc<Recorder>>,
     reply_wait_ms: AtomicU64,
     poll_ms: AtomicU64,
     add_limit_ms: AtomicU64,
@@ -62,6 +65,12 @@ impl Shared {
     fn wake_all(&self) {
         let _adding = lock(&self.adding);
         self.wake.notify_all();
+    }
+
+    fn synced(&self, provider: &dyn AccountProvider) {
+        if let Some(recorder) = self.recorder.get() {
+            recorder.noticed(provider);
+        }
     }
 }
 
@@ -115,7 +124,7 @@ impl Drop for Slot {
 }
 
 pub struct ProvidersOps {
-    limits: std::sync::OnceLock<std::sync::Weak<crate::limits_ops::LimitsOps>>,
+    limits: OnceLock<std::sync::Weak<crate::limits_ops::LimitsOps>>,
     sh: Arc<Shared>,
 }
 
@@ -129,6 +138,7 @@ impl ProvidersOps {
             accounts: accounts.clone(),
             registry,
             room,
+            recorder: OnceLock::new(),
             reply_wait_ms: AtomicU64::new(REPLY_WAIT.as_millis() as u64),
             poll_ms: AtomicU64::new(POLL_EVERY.as_millis() as u64),
             add_limit_ms: AtomicU64::new(ADD_LIMIT.as_millis() as u64),
@@ -155,6 +165,10 @@ impl ProvidersOps {
 
     pub fn attach_limits(&self, limits: &Arc<crate::limits_ops::LimitsOps>) {
         let _ = self.limits.set(Arc::downgrade(limits));
+    }
+
+    pub fn attach_recorder(&self, recorder: Arc<Recorder>) {
+        let _ = self.sh.recorder.set(recorder);
     }
 
     pub fn set_reply_wait(&self, wait: Duration) {
@@ -196,6 +210,10 @@ impl ProvidersOps {
             p.capabilities()
                 .contains(notchling_engine::providers::Capabilities::ADD_ACCOUNT)
         })
+    }
+
+    pub fn known(&self, provider: &str) -> Option<Arc<dyn AccountProvider>> {
+        self.sh.registry.known(provider)
     }
 
     pub fn states(&self) -> Vec<(String, ProviderState)> {
@@ -273,10 +291,11 @@ impl ProvidersOps {
 
     fn deferred<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
         let (tx, rx) = channel();
+        let scope = notchling_events::scope::current();
         let spawned = std::thread::Builder::new()
             .name("providers-op".into())
             .spawn(move || {
-                let _ = tx.send(work());
+                let _ = tx.send(scope.run(work));
             });
         spawned.ok()?;
         rx.recv_timeout(self.wait()).ok()
@@ -386,6 +405,7 @@ impl ProvidersOps {
                     }
                     if let Some(claim) = mine {
                         p.sync(false);
+                        sh.synced(p.as_ref());
                         drop(claim);
                     }
                     available.push(p.is_available());
@@ -421,6 +441,7 @@ impl ProvidersOps {
             Some(claim) => self.deferred(move || {
                 if sh.accounts.is_on() {
                     worker.sync(refresh);
+                    sh.synced(worker.as_ref());
                 }
                 drop(claim);
                 Self::changed(
@@ -432,6 +453,8 @@ impl ProvidersOps {
         };
         let mut reports = serde_json::Map::new();
         let mut standing = serde_json::Map::new();
+        let mut errors = serde_json::Map::new();
+        let mut calm = Vec::new();
         use notchling_engine::delegate::options::Tool;
         use notchling_engine::providers::ProviderId;
         let tool = match p.id().as_str() {
@@ -464,6 +487,13 @@ impl ProvidersOps {
             if let Some(report) = report {
                 reports.insert(account.id.clone(), json!(report));
             }
+            if let Some(note) = p.limits_note(&account.id) {
+                let why = words::limits_note(note, p.title());
+                errors.insert(account.id.clone(), json!(why));
+                if note.is_calm() {
+                    calm.push(account.id.clone());
+                }
+            }
             if let Some(s) = p.standing(&account.id).filter(|s| !s.is_empty()) {
                 standing.insert(account.id, s.to_json());
             }
@@ -471,6 +501,12 @@ impl ProvidersOps {
         let mut reply = json!({"provider": p.id().as_str(), "reports": reports});
         if !standing.is_empty() {
             reply["standing"] = Value::Object(standing);
+        }
+        if !errors.is_empty() {
+            reply["errors"] = Value::Object(errors);
+        }
+        if !calm.is_empty() {
+            reply["calm"] = json!(calm);
         }
         if done.is_none() {
             reply["refreshing"] = json!(true);
@@ -493,7 +529,15 @@ impl ProvidersOps {
                 }
             }
             let provider = worker.id().as_str().to_string();
-            match worker.switch_to(&target) {
+            let switched = match sh.recorder.get() {
+                Some(recorder) => {
+                    recorder.switch(worker.as_ref(), &target, SwitchWhy::USER, || {
+                        worker.switch_to(&target)
+                    })
+                }
+                None => worker.switch_to(&target),
+            };
+            match switched {
                 Ok(()) => {
                     Self::changed(&sh, json!({"provider": provider, "reason": "switch", "id": target, "state": "done"}));
                     Outcome::Done
@@ -533,9 +577,10 @@ impl ProvidersOps {
         let wait = self.wait();
         let (tx, rx) = channel();
         let (sh, worker) = (self.sh.clone(), p.clone());
+        let scope = notchling_events::scope::current();
         let spawned = std::thread::Builder::new()
             .name("providers-add".into())
-            .spawn(move || add_flow(sh, worker, confirmed, slot, attempt, tx));
+            .spawn(move || scope.run(|| add_flow(sh, worker, confirmed, slot, attempt, tx)));
         if spawned.is_err() {
             return Err(ApiError::internal("couldn't start the sign-in"));
         }
@@ -622,15 +667,40 @@ impl ProvidersOps {
     fn remove(&self, args: &Value) -> Result<Value, ApiError> {
         let p = self.provider(args)?;
         let id = Self::account_id(args)?;
+        let slot = self.take_slot(p.id().as_str())?;
         let sh = self.sh.clone();
         let done = self.deferred(move || {
-            p.remove(&id);
+            let result = p
+                .remove(&id)
+                .map_err(|e| words::remove_failed(p.title(), e.message()));
+            if let Some(recorder) = sh.recorder.get() {
+                let ended = match result {
+                    Ok(()) => DoneOrFailed::Done,
+                    Err(_) => DoneOrFailed::Failed,
+                };
+                recorder.removed(p.as_ref(), &id, ended);
+            }
+            drop(slot);
+            let provider = p.id().as_str().to_string();
             Self::changed(
                 &sh,
-                json!({"provider": p.id().as_str(), "reason": "remove", "id": id}),
+                match &result {
+                    Ok(()) => json!({
+                        "provider": provider, "reason": "remove", "id": id, "state": "done",
+                    }),
+                    Err(why) => json!({
+                        "provider": provider, "reason": "removeFailed", "id": shown_id(&id),
+                        "state": "failed", "error": why,
+                    }),
+                },
             );
+            result
         });
-        Ok(json!({"removed": done.is_some()}))
+        match done {
+            Some(Ok(())) => Ok(json!({"removed": true})),
+            Some(Err(why)) => Err(ApiError::new(ErrorCode::Failed, why)),
+            None => Ok(json!({"removed": false})),
+        }
     }
 }
 
@@ -652,7 +722,7 @@ impl OpGroup for ProvidersOps {
     }
 }
 
-fn shown_id(id: &str) -> String {
+pub(crate) fn shown_id(id: &str) -> String {
     match id.strip_prefix(EMAIL_ID_PREFIX) {
         Some(email) => format!("{EMAIL_ID_PREFIX}{}", mask_email(email)),
         None => id.to_string(),
@@ -680,4 +750,6 @@ fn confirmation_json(c: &Confirmation) -> Value {
 
 #[path = "add.rs"]
 mod add;
+#[path = "words.rs"]
+mod words;
 use add::{add_flow, Run};

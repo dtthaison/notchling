@@ -580,6 +580,8 @@ chat-outbox-changed = It changed while you edited it. Check the text, then press
 chat-outbox-changed-shown = It changed while you edited it. Your edit was not saved; the box shows its current text.
 # Shown when the daemon did not answer in time because the Mac is busy. Nothing was lost; asking again works.
 chat-daemon-busy = Notchling is busy. Try again.
+# Shown under the Sidebar while the app keeps trying to reach its daemon, which takes every connection and closes it at once.
+chat-daemon-reconnecting = Reconnecting to { -brand-notchling }…
 # Shown under the Sidebar when a program Notchling does not trust holds its daemon's socket, so sessions can't be reached. $program is that program's full path; $pid is its process id.
 chat-daemon-held-program = { $program } (process { $pid }) is running as { -brand-notchling }'s daemon and isn't trusted. Quit that process, then open { -brand-notchling } again.
 # The same, when the program can't be named. $pid is its process id.

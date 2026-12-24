@@ -17,6 +17,7 @@ pub mod spawn;
 mod still_there;
 pub mod tier;
 pub mod transport;
+mod unserved;
 pub mod wire;
 
 #[cfg(test)]
@@ -30,7 +31,11 @@ mod server_audit_tests;
 #[cfg(test)]
 mod server_events_tests;
 #[cfg(test)]
+mod server_limits_tests;
+#[cfg(test)]
 mod server_scoped_tests;
+#[cfg(test)]
+mod server_slots_tests;
 #[cfg(test)]
 mod still_there_tests;
 #[cfg(test)]
@@ -61,8 +66,8 @@ pub use spawn::{
 pub use still_there::{caller_still_there, watch as watch_caller, Watched};
 pub use tier::{Allowlist, APP_TIER_PATHS_ENV};
 pub use wire::{
-    ops, topics, ApiError, ClientKind, DaemonStatus, ErrorCode, Event, HelloReply, OpenFiles, Tier,
-    API_VERSION,
+    ops, topics, ApiError, ClientKind, DaemonStatus, ErrorCode, Event, HelloReply, OpenConnections,
+    OpenFiles, Tier, API_VERSION,
 };
 
 pub const SOCKET_NAME: &str = "notchlingd.sock";

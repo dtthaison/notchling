@@ -1,9 +1,11 @@
 use crate::delegate_claude_late as claude_late;
 use crate::delegate_claude_pids::RealPids;
 use crate::delegate_pool_ops::{account as pool_account, Row};
+use crate::delegate_quota_ops::AccountReport;
 use notchling_engine::delegate::claude_account::{self, Account, Refusal, Request};
 use notchling_engine::delegate::claude_jobs::{self, Holder, Job, Pids, Proc, Scan};
 use notchling_engine::delegate::claude_log;
+use notchling_engine::delegate::claude_run::asked_to_sign_in;
 use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE_TIMEOUT_SECS};
 use notchling_engine::delegate::pool::PoolAccount;
 use notchling_engine::delegate::quota;
@@ -11,6 +13,7 @@ use notchling_engine::delegate::quota_switch::{Progress, Report};
 use notchling_engine::delegate::switches;
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::logic::Candidate;
+use notchling_engine::limits::renew::RenewState;
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::sources::ClaudeSource;
 use notchling_events::field::Count;
@@ -53,14 +56,17 @@ pub(crate) const FIRST_RETRY_SECS: f64 = 60.0;
 pub(crate) const LAST_RETRY_SECS: f64 = 6.0 * 3600.0;
 pub(crate) const KEPT_EVERY_SECS: f64 = 3600.0;
 
-pub(crate) fn accounts_of(source: &dyn ClaudeSource) -> Vec<Account> {
+fn reading(source: &dyn ClaudeSource, id: &str, now: f64) -> Option<UsageReport> {
+    let usage = source.usage(id)?.as_of(now);
+    Some(UsageReport::from_account(&usage))
+}
+
+pub(crate) fn accounts_of(source: &dyn ClaudeSource, now: f64) -> Vec<Account> {
     source
         .accounts()
         .into_iter()
         .map(|info| {
-            let report = source
-                .usage(&info.id)
-                .map(|usage| UsageReport::from_account(&usage));
+            let report = reading(source, &info.id, now);
             let candidate =
                 Candidate::from_report(&info.id, report.as_ref(), None, info.needs_login);
             let used = match (candidate.session, candidate.week) {
@@ -137,7 +143,7 @@ pub(crate) fn choose_in(
     pool: &[PoolAccount],
     now: f64,
 ) -> Result<Choice, String> {
-    let accounts = accounts_of(source);
+    let accounts = accounts_of(source, now);
     let caller = caller_account(source, config_dir);
     let (account, reason) = match claude_account::pick_in(
         request,
@@ -173,7 +179,11 @@ pub(crate) fn choose_in(
             temporary: false,
         },
         None => {
-            let lane = source.open_temporary_lane(&account.id)?;
+            let lane = source.open_temporary_lane(&account.id).inspect_err(|_| {
+                if source.acting() {
+                    source.sign_in_failed(&account.id);
+                }
+            })?;
             Picked {
                 account,
                 reason,
@@ -264,9 +274,39 @@ impl ClaudeDelegate {
         counts
     }
 
-    fn pool_of(&self, source: &dyn ClaudeSource, now: f64) -> Vec<PoolAccount> {
+    fn turned_on(&self) -> Vec<String> {
         let settings = self.data_dir.as_ref().map(|d| d.join(SETTINGS_FILE));
-        let enabled = claude_account::enabled(settings.as_deref());
+        claude_account::enabled(settings.as_deref())
+    }
+
+    pub(crate) fn reports(&self) -> Vec<AccountReport> {
+        let Some(source) = self.source() else {
+            return Vec::new();
+        };
+        let enabled = self.turned_on();
+        let active = source.active_id();
+        source
+            .accounts()
+            .into_iter()
+            .map(|info| {
+                let on = enabled.contains(&info.id);
+                AccountReport {
+                    active: active.as_deref() == Some(info.id.as_str()),
+                    off: !on,
+                    reachable: on,
+                    signed_out: info.needs_login,
+                    report: source
+                        .usage(&info.id)
+                        .map(|usage| UsageReport::from_account(&usage)),
+                    id: info.id,
+                    email: info.email,
+                }
+            })
+            .collect()
+    }
+
+    fn pool_of(&self, source: &dyn ClaudeSource, now: f64) -> Vec<PoolAccount> {
+        let enabled = self.turned_on();
         let jobs = self.live_jobs();
         let hits = self.quota.hits(now);
         let active = source.active_id();
@@ -274,15 +314,15 @@ impl ClaudeDelegate {
             .accounts()
             .into_iter()
             .map(|info| {
-                let report = source
-                    .usage(&info.id)
-                    .map(|usage| UsageReport::from_account(&usage));
+                let report = reading(source, &info.id, now);
                 let mine = hits
                     .iter()
                     .filter(|entry| entry.account == info.id)
                     .map(|entry| entry.quota.clone())
                     .collect();
-                pool_account(Row {
+                let unread = report.is_none();
+                let login_failed = source.renewal(&info.id) == Some(RenewState::Failed);
+                let account = pool_account(Row {
                     jobs: jobs.get(&info.id).copied().unwrap_or(0),
                     gemini_jobs: 0,
                     reachable: enabled.contains(&info.id),
@@ -292,7 +332,12 @@ impl ClaudeDelegate {
                     hits: mine,
                     label: &info.email,
                     id: info.id,
-                })
+                });
+                PoolAccount {
+                    unread,
+                    login_failed,
+                    ..account
+                }
             })
             .collect()
     }
@@ -689,6 +734,12 @@ impl ClaudeDelegate {
             self.quota.finish(entry.id, Progress::Ignored);
         }
         if let Some(source) = self.source() {
+            let from_stderr = args.get("stderr").and_then(Value::as_bool) == Some(true);
+            if !from_stderr && text("error").is_some_and(|error| asked_to_sign_in(&error)) {
+                source.sign_in_failed(&job.account);
+            } else if args.get("ok").and_then(Value::as_bool).unwrap_or(true) {
+                source.login_worked(&job.account);
+            }
             self.sweep_locked(source.as_ref(), file, now);
             let kept = job.lane.as_ref().is_some_and(|lane| {
                 source

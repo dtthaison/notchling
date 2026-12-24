@@ -20,6 +20,9 @@ struct StoreBook {
 }
 
 impl Book for StoreBook {
+    fn signing_in(&self) -> bool {
+        false
+    }
     fn claude(&self) -> Snapshot {
         self.store.snapshot()
     }

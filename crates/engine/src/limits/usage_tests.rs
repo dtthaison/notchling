@@ -211,3 +211,43 @@ fn raw_keys_drop_text_that_is_not_a_plain_name() {
     assert!(!text.contains(&long), "{text}");
     assert_eq!(raw.len(), 3, "{text}");
 }
+
+#[test]
+fn as_of_empties_the_windows_whose_reset_has_passed_and_keeps_the_rest() {
+    let window = |percent: f64, resets_at: Option<f64>| UsageWindow { percent, resets_at };
+    let named = |name: &str, percent: f64, resets_at: Option<f64>| NamedWindow {
+        name: name.to_string(),
+        window: window(percent, resets_at),
+    };
+    let usage = AccountUsage {
+        session: Some(window(100.0, Some(50.0))),
+        week: Some(window(90.0, Some(150.0))),
+        models: vec![named("Opus", 80.0, Some(100.0))],
+        other: vec![named("Extra", 70.0, None)],
+        fetched: 7.0,
+        ..AccountUsage::default()
+    };
+    let now = usage.clone().as_of(100.0);
+    assert_eq!(now.session, Some(window(0.0, None)));
+    assert_eq!(now.week, usage.week);
+    assert_eq!(now.models, [named("Opus", 0.0, None)]);
+    assert_eq!(now.other, usage.other);
+    assert_eq!(now.fetched, 7.0);
+}
+
+#[test]
+fn as_of_keeps_a_window_whose_reset_time_is_older_than_the_reading() {
+    let window = |resets_at: f64| UsageWindow {
+        percent: 100.0,
+        resets_at: Some(resets_at),
+    };
+    let usage = AccountUsage {
+        session: Some(window(50.0)),
+        week: Some(window(60.0)),
+        fetched: 60.0,
+        ..AccountUsage::default()
+    };
+    let now = usage.clone().as_of(100.0);
+    assert_eq!(now.session, usage.session);
+    assert_eq!(now.week, usage.week);
+}

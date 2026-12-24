@@ -45,6 +45,7 @@ pub(super) struct World {
     pub accounts_on: bool,
     pub acting_on: bool,
     pub can_add: bool,
+    pub signing_in: bool,
     pub placed: Vec<(Kind, String, String)>,
     pub added: Vec<(u64, Vec<String>)>,
     pub refresh: Result<(), String>,
@@ -175,6 +176,7 @@ pub(super) fn world() -> World {
         accounts_on: true,
         acting_on: true,
         can_add: true,
+        signing_in: false,
         placed: Vec::new(),
         added: Vec::new(),
         refresh: Ok(()),
@@ -196,6 +198,9 @@ impl FakeBook {
 }
 
 impl Book for FakeBook {
+    fn signing_in(&self) -> bool {
+        self.with(|w| w.signing_in)
+    }
     fn claude(&self) -> Snapshot {
         self.tick();
         let mut armed = self.armed.lock().unwrap();

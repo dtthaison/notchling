@@ -175,7 +175,10 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                 .paused
                 .get(&a.id)
                 .filter(|_| on && !a.needs_login)
-                .map(|p| super::paused::text_in(p, now, a.lane.as_deref()));
+                .map(|p| match s.claude_usage.renewals.get(&a.id) {
+                    Some(Renewal::Failed) => t::accounts::renew_failed().to_owned(),
+                    _ => super::paused::row_text(p, now, zone),
+                });
             let content = if a.needs_login {
                 RowContent::Text {
                     text: "Signed out. Add this account again to sign in.".into(),
@@ -193,6 +196,9 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                         text: "This account reports no limits.".into(),
                         warning: false,
                     }
+                } else if paused.is_some() {
+                    let report = super::paused::emptied(report, now);
+                    RowContent::Limits(limits::groups(&report, now, zone))
                 } else {
                     RowContent::Limits(limits::groups(report, now, zone))
                 }
@@ -250,7 +256,8 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
         title: title_of(CLAUDE_CODE),
         empty: rows
             .is_empty()
-            .then_some("No accounts yet. Add one to see its limits and switch to it."),
+            .then_some("No accounts yet. Add one to see its limits and switch to it.")
+            .map(|text| unless_lost(s, text)),
         rows,
         note: None,
         add: add_panel(CLAUDE_CODE, s, switches, busy),
@@ -264,6 +271,13 @@ fn default_plan(provider: &str) -> &'static str {
         CODEX => "ChatGPT",
         ANTIGRAVITY => "Google Account",
         _ => "",
+    }
+}
+
+fn unless_lost(s: &Snapshot, text: &'static str) -> &'static str {
+    match s.lost {
+        true => notchling_locale::accounts::reconnecting(),
+        false => text,
     }
 }
 
@@ -305,6 +319,8 @@ fn provider_page(
                     .then(|| desktop_limits(s, &a.id))
                     .flatten()
             });
+            let why = s.limit_errors.get(&p.id).and_then(|m| m.get(&a.id));
+            let calm = s.limit_calm.get(&p.id).is_some_and(|c| c.contains(&a.id));
             let codex_groups = (p.id == CODEX)
                 .then(|| {
                     limits::codex_groups(report, standing.and_then(|m| m.get(&a.id)), now, zone)
@@ -316,13 +332,21 @@ fn provider_page(
                     RowContent::Limits(limits::antigravity_groups(report, now, zone))
                 }
                 (None, Some(report)) => RowContent::Limits(limits::groups(report, now, zone)),
-                (None, None) => match (p.id.as_str(), in_use) {
-                    (CODEX, false) => RowContent::Text {
-                        text: "Limits show again once you switch to it.".into(),
+                (None, None) => match (p.id.as_str(), in_use, why) {
+                    (ANTIGRAVITY, true, _) => RowContent::Text {
+                        text: "Open Antigravity or an Antigravity chat to read its limits.".into(),
                         warning: false,
                     },
-                    (ANTIGRAVITY, true) => RowContent::Text {
-                        text: "Open Antigravity or an Antigravity chat to read its limits.".into(),
+                    (_, _, Some(why)) if calm => RowContent::Text {
+                        text: why.clone(),
+                        warning: false,
+                    },
+                    (_, _, Some(why)) => RowContent::Text {
+                        text: t::accounts::limits_error(why),
+                        warning: true,
+                    },
+                    (CODEX, false, None) => RowContent::Text {
+                        text: "Limits show again once you switch to it.".into(),
                         warning: false,
                     },
                     _ => RowContent::None,
@@ -365,7 +389,7 @@ fn provider_page(
     Page {
         provider: p.id.clone(),
         title: title_of(&p.id),
-        empty: rows.is_empty().then(|| empty_text(&p.id)),
+        empty: rows.is_empty().then(|| unless_lost(s, empty_text(&p.id))),
         rows,
         note: p
             .unlisted_active_title
@@ -394,7 +418,7 @@ pub fn page(
         None => Page {
             provider: provider.to_owned(),
             title: title_of(provider),
-            empty: Some(empty_text(provider)),
+            empty: Some(unless_lost(s, empty_text(provider))),
             rows: Vec::new(),
             note: None,
             add: add_panel(provider, s, switches, busy),

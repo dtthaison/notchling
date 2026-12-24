@@ -453,7 +453,7 @@ fn removing_forgets_the_saved_login_and_the_name() {
     let rig = Rig::new("remove", FakeProcs::new(), FakeApps::new());
     two_accounts(&rig);
     rig.store.sync(false);
-    rig.store.remove("user-2:ws-2");
+    rig.store.remove("user-2:ws-2").unwrap();
     assert!(rig.saved("user-2:ws-2").is_none());
     assert!(rig
         .store
@@ -465,6 +465,48 @@ fn removing_forgets_the_saved_login_and_the_name() {
         rig.saved("user-1:ws-1").is_some(),
         "the live account's copy stays"
     );
+}
+
+fn newer_saved_login(rig: &Rig) -> Vec<u8> {
+    two_accounts(rig);
+    rig.store.sync(false);
+    let newer = login_for("a@example.com", "user-1", "ws-1", FUTURE, "rt-a-newer");
+    rig.save("user-1:ws-1", &newer);
+    newer
+}
+
+#[test]
+fn removing_another_account_keeps_the_newer_saved_login() {
+    let rig = Rig::new("remove-other-newer", FakeProcs::new(), FakeApps::new());
+    let newer = newer_saved_login(&rig);
+    rig.store.remove("user-2:ws-2").unwrap();
+    rig.store.sync(false);
+    assert_eq!(rig.saved("user-1:ws-1"), Some(newer));
+}
+
+#[test]
+fn a_removal_that_fails_keeps_the_newer_saved_login() {
+    let rig = Rig::new("remove-fails-newer", FakeProcs::new(), FakeApps::new());
+    let newer = newer_saved_login(&rig);
+    rig.keychain.fail_deletes(true);
+    assert!(rig.store.remove("user-2:ws-2").is_err());
+    rig.store.sync(false);
+    assert_eq!(rig.saved("user-1:ws-1"), Some(newer));
+}
+
+#[test]
+fn a_removed_account_that_comes_back_has_its_limits_read_at_once() {
+    let rig = Rig::new("remove-reread", FakeProcs::new(), FakeApps::new());
+    rig.live(&login_at(FUTURE));
+    rig.http.ok(200, "{}");
+    rig.store.sync(false);
+    assert_eq!(rig.http.calls(), 1);
+    let id = rig.store.state().active_id.unwrap();
+    rig.store.remove(&id).unwrap();
+    rig.http.ok(200, "{}");
+    rig.store.sync(false);
+    assert_eq!(rig.store.state().active_id.as_deref(), Some(id.as_str()));
+    assert_eq!(rig.http.calls(), 2);
 }
 
 #[test]
@@ -588,9 +630,49 @@ fn removing_an_account_forgets_its_shadow() {
     orgs.create("Acme", None, None).unwrap();
     orgs.set_organization(OrgKind::Codex, "user-1:ws-1", "acme")
         .unwrap();
-    rig.store.remove("user-1:ws-1");
+    rig.store.remove("user-1:ws-1").unwrap();
     let State::Loaded(doc) = orgs.state() else {
         panic!("loaded");
     };
     assert!(!doc.shadow.accounts.contains_key("codex:user-1:ws-1"));
+}
+
+#[test]
+fn a_removal_of_the_account_in_use_that_kept_one_part_blocks_no_switch() {
+    for stuck in [0, 2, 4] {
+        let rig = Rig::new(
+            &format!("stuck-part-{stuck}"),
+            FakeProcs::new(),
+            FakeApps::new(),
+        );
+        rig.live(&login_for("b@example.com", "u2", "w1", FUTURE, "rt-b"));
+        rig.store.sync(false);
+        let long = super::testkit::big_login_for("u1", "w1", "rt-a", 2_600);
+        rig.live(&long);
+        rig.store.sync(false);
+        let part = crate::accounts::chunked::part_name("u1:w1", stuck);
+        assert!(rig.keychain.get(SERVICE, &part).is_some(), "{stuck}");
+
+        rig.keychain.fail_delete_of(Some(&part));
+        assert!(rig.store.remove("u1:w1").is_err());
+        rig.keychain.fail_delete_of(None);
+
+        assert_eq!(rig.store.switch_to("u2:w1"), Ok(()), "{stuck}");
+        assert_eq!(rig.store.switch_to("u1:w1"), Ok(()), "{stuck}");
+        assert_eq!(std::fs::read(rig.auth()).unwrap(), long, "{stuck}");
+    }
+}
+
+#[test]
+fn the_account_in_use_is_removed_and_saved_again_at_the_next_sync() {
+    let rig = Rig::new("remove-in-use", FakeProcs::new(), FakeApps::new());
+    rig.live(&login_for("b@example.com", "u2", "w1", FUTURE, "rt-b"));
+    rig.store.sync(false);
+    let mine = login_for("a@example.com", "u1", "w1", FUTURE, "rt-a");
+    rig.live(&mine);
+    rig.store.sync(false);
+    assert_eq!(rig.store.remove("u1:w1"), Ok(()));
+    rig.store.sync(false);
+    assert_eq!(rig.saved("u1:w1"), Some(mine));
+    assert_eq!(rig.store.switch_to("u2:w1"), Ok(()));
 }

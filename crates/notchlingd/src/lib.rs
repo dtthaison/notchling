@@ -139,6 +139,8 @@ mod chat_ops_tests;
 #[cfg(test)]
 mod daemon_options_tests;
 #[cfg(test)]
+mod ending_tests;
+#[cfg(test)]
 mod every_session_cap_tests;
 #[cfg(test)]
 mod every_session_notchling_tests;
@@ -160,6 +162,7 @@ mod whats_new_cli_tests;
 use cli::Command;
 pub use layout::LOG_NAME;
 use layout::{client_layout, with_env_layout, Layout};
+use std::ffi::OsStr;
 use std::path::Path;
 pub fn link_work() {
     notchling_engine::delegate::miss_hook::link(notchling_work::delegate_ledger::mistakes::note);
@@ -253,15 +256,30 @@ fn run_daemon(socket: Option<&Path>) -> i32 {
         return 1;
     };
     signals::install();
-    match daemon::run(layout, daemon_options(), &signals::stop_requested) {
-        Ok(()) => 0,
-        Err(e @ daemon::DaemonError::AlreadyRunning(_)) => {
-            eprintln!("notchling: {e}");
-            0
+    let ran = daemon::run(layout, daemon_options(), &signals::stop_requested);
+    if let Err(e) = &ran {
+        eprintln!("notchling: {e}");
+    }
+    let service = std::env::var_os("XPC_SERVICE_NAME");
+    match ending(&ran, service.as_deref(), signals::stop_requested()) {
+        Ending::Exit(code) => code,
+        Ending::Crash => std::process::abort(),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ending {
+    Exit(i32),
+    Crash,
+}
+
+fn ending(ran: &Result<(), daemon::DaemonError>, service: Option<&OsStr>, asked: bool) -> Ending {
+    match ran {
+        Ok(()) | Err(daemon::DaemonError::AlreadyRunning(_)) => Ending::Exit(0),
+        Err(daemon::DaemonError::ServedNobody) if asked => Ending::Exit(0),
+        Err(daemon::DaemonError::ServedNobody) if service == Some(OsStr::new(service::LABEL)) => {
+            Ending::Crash
         }
-        Err(e) => {
-            eprintln!("notchling: {e}");
-            1
-        }
+        Err(_) => Ending::Exit(1),
     }
 }

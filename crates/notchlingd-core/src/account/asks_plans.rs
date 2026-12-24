@@ -1,5 +1,6 @@
 use super::follow::{End, Watch};
 use super::*;
+use crate::account_ids::is_hex_id;
 use crate::reads_ops::mask_email;
 use crate::refresh_words;
 use notchling_engine::accounts::claude::ClaudeAccount;
@@ -43,12 +44,6 @@ pub(super) struct Seen {
 enum Owned {
     Account(Kind, String),
     Folder(String),
-}
-
-fn is_hex_id(text: &str, prefix: &str) -> bool {
-    text.strip_prefix(prefix).is_some_and(|rest| {
-        rest.len() == 16 && rest.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
-    })
 }
 
 fn tool_of_word(word: &str) -> Option<(&'static str, &'static str)> {
@@ -554,6 +549,8 @@ impl AccountAsks {
             if seen.state(provider).is_some_and(|s| s.adding) {
                 return Err(busy());
             }
+        } else if self.book.signing_in() {
+            return Err(busy());
         }
         if self.follow.adding(tool) {
             return Err(busy());
@@ -758,7 +755,7 @@ impl AccountAsks {
         &self,
         row: &Consent,
         watch: Option<Watch>,
-        reply: &Value,
+        (sent, reply): (&Value, &Value),
         started_ms: i64,
     ) {
         let state = reply["state"].as_str();
@@ -819,7 +816,10 @@ impl AccountAsks {
                 Some(Watch::ProviderSwitch { provider })
             }
             _ if op == ops::PROVIDERS_REMOVE && reply["removed"] == json!(false) => {
-                Some(Watch::ProviderRemove { provider })
+                Some(Watch::ProviderRemove {
+                    provider,
+                    id: sent["id"].as_str().unwrap_or_default().to_string(),
+                })
             }
             _ if op == ops::PROVIDERS_REFRESH && state == Some("refreshing") => {
                 Some(Watch::ProviderRefresh {
@@ -920,8 +920,9 @@ impl AccountAsks {
             End::Failed => {
                 return self
                     .consent
-                    .finish_use(&row, Err("the account change failed".to_string()))
+                    .finish_use(&row, Err(follow::FAILED.to_string()))
             }
+            End::Refused(failure) => return self.consent.finish_use_failing(&row, Err(failure)),
             End::Done(data) => data,
         };
         let mine = row.organization.clone().unwrap_or_default();
