@@ -72,8 +72,8 @@ impl Tool for Grep {
         let mut results: Vec<String> = Vec::new();
         let mut total = 0usize;
         let single = root.is_file();
-        let candidates = if single {
-            vec![root.clone()]
+        let (candidates, left_out) = if single {
+            (vec![root.clone()], Default::default())
         } else {
             files(&root, ctx)
         };
@@ -140,7 +140,7 @@ impl Tool for Grep {
             }
         }
         if results.is_empty() {
-            return ToolOutput::ok("[no matches]");
+            return ToolOutput::ok(&left_out.said("[no matches]".into()));
         }
         let mut out = results.join("\n");
         if total > results.len() {
@@ -149,6 +149,6 @@ impl Tool for Grep {
                 total - results.len()
             ));
         }
-        ToolOutput::ok(&out)
+        ToolOutput::ok(&left_out.said(out))
     }
 }

@@ -46,22 +46,27 @@ const GIT_CHANGES: &[&str] = &[
     "stash",
 ];
 const PRINTS: &[&str] = &["diff", "show", "log", "grep", "blame", "annotate", "stash"];
-const STORE_READS: &[&str] = &[
-    "archive",
-    "bundle",
-    "cat-file",
-    "checkout-index",
-    "clone",
-    "diff-files",
-    "diff-index",
-    "diff-tree",
-    "difftool",
-    "fast-export",
-    "format-patch",
-    "range-diff",
-    "unpack-file",
-    "whatchanged",
-    "worktree",
+const GIT_QUIET: &[&str] = &[
+    "config",
+    "fetch",
+    "fsck",
+    "gc",
+    "ls-remote",
+    "maintenance",
+    "prune",
+    "pull",
+    "push",
+];
+const PATCHES: &[&str] = &[
+    "--binary",
+    "--cc",
+    "--color-words",
+    "--dd",
+    "--diff-merges",
+    "--patch",
+    "--remerge-diff",
+    "--unified",
+    "--word-diff",
 ];
 const GREP_VALUES: &[&str] = &["-A", "-B", "-C", "--max-depth", "--threads"];
 
@@ -77,6 +82,26 @@ fn blob(word: &str) -> Option<&str> {
     }
 }
 
+fn shows_content(sub: &str, rest: &[String]) -> bool {
+    let (letters, words): (&str, &[&str]) = match sub {
+        "diff" | "show" => ("", PATCHES),
+        "log" | "reflog" => ("pucLU", PATCHES),
+        "checkout" | "reset" | "restore" | "stash" => ("p", PATCHES),
+        "commit" => ("pv", &["--patch", "--verbose"]),
+        "status" => ("v", &["--verbose"]),
+        _ => return false,
+    };
+    rest.iter()
+        .take_while(|word| *word != "--")
+        .any(|word| match word.strip_prefix('-') {
+            Some(long) if long.starts_with('-') => {
+                words.iter().any(|known| word.starts_with(known))
+            }
+            Some(short) => short.contains(|c| letters.contains(c)),
+            None => false,
+        })
+}
+
 fn top(dir: &Path) -> PathBuf {
     dir.ancestors()
         .find(|above| above.join(".git").exists())
@@ -90,6 +115,9 @@ impl Finder<'_> {
             self.unread();
             return;
         };
+        if self.elsewhere {
+            self.stored(&dir);
+        }
         let mut at = 0;
         loop {
             match args.get(at).map(String::as_str) {
@@ -103,15 +131,14 @@ impl Finder<'_> {
                     dir = to;
                     at += 2;
                 }
+                Some("-c") if args.len() > at + 1 => {
+                    self.unread();
+                    at += 2;
+                }
                 Some("--version" | "--help") => return,
                 Some(word) if word.starts_with('-') => {
                     self.unread();
-                    let reads = |word: &String| {
-                        PRINTS.contains(&word.as_str()) || STORE_READS.contains(&word.as_str())
-                    };
-                    if args.iter().any(reads) {
-                        self.stored(&dir);
-                    }
+                    self.stored(&dir);
                     return;
                 }
                 _ => break,
@@ -140,8 +167,18 @@ impl Finder<'_> {
                     }
                 }
             }
-            _ if GIT_NAMES.contains(&sub) => self.git_takes(&dir, rest),
-            _ if GIT_CHANGES.contains(&sub) => self.git_changes(&dir, sub, rest, globs),
+            _ if GIT_NAMES.contains(&sub) => {
+                self.git_takes(&dir, rest);
+                if shows_content(sub, rest) {
+                    self.stored(&dir);
+                }
+            }
+            _ if GIT_CHANGES.contains(&sub) => {
+                if shows_content(sub, rest) {
+                    self.stored(&dir);
+                }
+                self.git_changes(&dir, sub, rest, globs);
+            }
             _ => {
                 self.unknown(Some(&dir), "git", rest, globs);
                 let root = top(&dir);
@@ -149,7 +186,7 @@ impl Finder<'_> {
                     self.reads(Some(&root), path, false);
                     self.reads(Some(&dir), path, false);
                 }
-                if STORE_READS.contains(&sub) {
+                if !GIT_QUIET.contains(&sub) {
                     self.stored(&dir);
                 }
             }

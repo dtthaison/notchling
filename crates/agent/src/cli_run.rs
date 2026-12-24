@@ -371,7 +371,9 @@ pub(crate) fn run_prompt(
             return BAD_REQUEST;
         }
     };
-    sandbox.enforce(&mut rules);
+    if let Some(note) = sandbox.enforce(&mut rules, &deps.cancel) {
+        let _ = writeln!(err, "{}", masker.mask(&note));
+    }
     let local = provider.endpoint().is_local();
     let endpoint_name = provider.endpoint().name.clone();
     let endpoint_host = provider.endpoint().host();

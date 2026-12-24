@@ -1,10 +1,11 @@
 use crate::permission::Mode;
 use crate::rules::Rules;
 use crate::sandbox::{self, Policy};
-use crate::sandbox_rules::{self, Hidden};
+use crate::sandbox_rules::{self, Hidden, Short};
 use crate::secrets::Env;
 use crate::tools::paths;
 use crate::tools::{bash::Bash, Class, Tool, ToolContext};
+use notchling_locale::delegate;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -205,23 +206,29 @@ fn works(cwd: &Path, profile: &Arc<str>) -> bool {
 }
 
 impl Sandbox {
-    pub fn enforce(&mut self, rules: &mut Rules) {
+    pub fn enforce(&mut self, rules: &mut Rules, cancel: &AtomicBool) -> Option<String> {
         self.hidden = Arc::new(rules.hidden());
         let (Some(open), Some(read_only)) = (&self.profile, &self.read_only_profile) else {
-            return;
+            return None;
         };
         if self.hidden.is_empty() {
-            return;
+            return None;
         }
-        let compiled = sandbox_rules::compile(&self.hidden, &self.writable);
+        let compiled = sandbox_rules::compile(&self.hidden, &self.writable, cancel);
         let [open, read_only] =
             [open, read_only].map(|p| Arc::<str>::from(format!("{p}{}", compiled.text)));
         if !works(&self.cwd, &open) {
-            return;
+            return Some(delegate::agent_deny_sandbox().to_string());
         }
         self.profile = Some(open);
         self.read_only_profile = Some(read_only);
         rules.enforced(compiled.unexpressed.is_empty());
+        match compiled.short {
+            Some(Short::Scan) => Some(delegate::agent_deny_scan().to_string()),
+            Some(Short::Size) => Some(delegate::agent_deny_size().to_string()),
+            None => (!compiled.unexpressed.is_empty())
+                .then(|| delegate::agent_deny_rules(&compiled.unexpressed.join(", "))),
+        }
     }
 
     pub fn offline(&self) -> bool {

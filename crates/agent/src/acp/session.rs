@@ -204,7 +204,7 @@ pub(super) fn prepare(
         trusted,
     )
     .map_err(|reason| crate::display::plain(&masker.mask(&reason)))?;
-    sandbox.enforce(&mut rules);
+    let unenforced = sandbox.enforce(&mut rules, &deps.cancel);
     let listed = provider.models(&deps.cancel).ok();
     let context = start
         .meta
@@ -281,7 +281,7 @@ pub(super) fn prepare(
     let writer = writer.map_err(|e| format!("The transcript couldn't be written: {e}"))?;
     let mut registry = Registry::standard_with(skill_set.active.clone());
     let mut host = None;
-    let mut notes = Vec::new();
+    let mut notes: Vec<String> = unenforced.iter().map(|n| masker.mask(n)).collect();
     let mut facts = Facts {
         sandbox: tools != ToolsMode::Off && sandbox.profile.is_some(),
         network: !sandbox.offline(),

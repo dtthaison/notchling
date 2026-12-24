@@ -566,6 +566,56 @@ fn what_git_keeps_is_not_behind_the_wall() {
     }
 }
 
+fn indexed(project: &Project, files: &[&str]) {
+    for args in [vec!["init", "--quiet"], [&["add"][..], files].concat()] {
+        let done = std::process::Command::new("git")
+            .args(&args)
+            .current_dir(&project.folder)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &project.folder)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    }
+}
+
+#[test]
+fn what_git_keeps_is_asked_for_however_git_is_told_to_give_it() {
+    let project = Project::new();
+    indexed(&project, &["secret/x.txt", "src/a.rs"]);
+    for command in [
+        "git d HEAD~1",
+        "git -c alias.d=diff d HEAD~1",
+        "git -c core.workTree=/tmp/out checkout HEAD -- .",
+        "git --work-tree=/tmp/out checkout HEAD -- .",
+        "GIT_WORK_TREE=/tmp/out git checkout HEAD -- .",
+        "export GIT_WORK_TREE=/tmp/out && git checkout HEAD -- .",
+        "git reflog -p",
+        "git status -v",
+        "git log --word-diff",
+        "git stash show --word-diff",
+        "git reset -p HEAD~1",
+    ] {
+        let found = walled(&project, Mode::Full, command);
+        assert_eq!(found.asked, 1, "{command}: {:?}", found.verdict);
+    }
+    for command in [
+        "git status",
+        "git -c color.ui=never status",
+        "git log --oneline",
+        "git reflog",
+        "git checkout -- .",
+        "git commit -m one",
+        "git fetch",
+    ] {
+        let found = walled(&project, Mode::Full, command);
+        assert!(found.ran_freely(), "{command}: {:?}", found.verdict);
+    }
+}
+
 #[test]
 fn an_unsandboxed_command_after_a_rule_refused_one_goes_to_the_user() {
     let project = Project::new();
@@ -595,6 +645,12 @@ fn the_search_tools_follow_read_rules() {
     let found = Grep.run(&json!({"pattern": "content", "path": "."}), &ctx);
     assert!(found.content.contains("src/a.rs"), "{}", found.content);
     assert!(!found.content.contains("x.txt"), "{}", found.content);
+    let listed = crate::tools::glob::Glob.run(&json!({"pattern": "**/*.txt"}), &ctx);
+    for answer in [found, listed] {
+        let said = "left out because of a deny rule: Read(secret/**)";
+        assert!(answer.content.contains(said), "{}", answer.content);
+        assert!(!answer.content.contains("x.txt"), "{}", answer.content);
+    }
 }
 
 #[test]

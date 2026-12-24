@@ -199,6 +199,7 @@ pub(crate) struct Touched {
 struct Finder<'a> {
     home: Option<&'a Path>,
     staged: bool,
+    elsewhere: bool,
     out: Touched,
 }
 
@@ -805,6 +806,9 @@ pub(crate) fn touched(command: &str, folder: &Path, home: Option<&Path>) -> Touc
     let mut finder = Finder {
         home,
         staged: false,
+        elsewhere: ["--work-tree", "git_work_tree", "core.worktree"]
+            .iter()
+            .any(|mark| command.to_ascii_lowercase().contains(mark)),
         out: Touched::default(),
     };
     match read(command, Some(folder)) {

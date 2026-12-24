@@ -1,4 +1,6 @@
+use crate::rules::comparable;
 use crate::sandbox::quoted;
+use crate::shell_denied::{touched, Touch};
 use crate::tools::paths;
 use globset::GlobMatcher;
 use std::collections::{BTreeSet, VecDeque};
@@ -6,9 +8,13 @@ use std::fmt::Write;
 use std::iter::Peekable;
 use std::path::{Path, PathBuf};
 use std::str::Chars;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 pub(crate) const RULE_REFUSED: &str = "[A deny rule covers";
 const WALK_MOST: usize = 200_000;
+const WALK_LONGEST: Duration = Duration::from_secs(2);
+const TEXT_MOST: usize = 256 * 1024;
 const LINES_MOST: usize = 50;
 const ANY_CASE: bool = cfg!(any(target_os = "macos", windows));
 
@@ -21,7 +27,8 @@ pub(crate) struct HiddenRule {
 
 impl HiddenRule {
     fn covers(&self, path: &Path) -> bool {
-        self.matchers.iter().any(|matcher| matcher.is_match(path))
+        let path = comparable(path);
+        self.matchers.iter().any(|matcher| matcher.is_match(&path))
     }
 }
 
@@ -31,6 +38,13 @@ pub(crate) struct Hidden(pub Vec<HiddenRule>);
 pub(crate) struct Compiled {
     pub text: String,
     pub unexpressed: Vec<String>,
+    pub short: Option<Short>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Short {
+    Scan,
+    Size,
 }
 
 impl Hidden {
@@ -39,24 +53,74 @@ impl Hidden {
     }
 
     pub fn unreadable(&self, path: &Path) -> bool {
+        self.hiding(path).is_some()
+    }
+
+    pub fn hiding(&self, path: &Path) -> Option<&str> {
         if self.0.is_empty() {
-            return false;
+            return None;
         }
         let real = paths::real(path).ok();
         self.0
             .iter()
             .filter(|rule| rule.reads)
+            .find(|rule| rule.covers(path) || real.as_ref().is_some_and(|real| rule.covers(real)))
+            .map(|rule| rule.rule.as_str())
+    }
+
+    pub fn only_walks(&self, cwd: &Path, command: &str) -> bool {
+        let touched = touched(command, cwd, None);
+        !touched.unread
+            && touched.found.iter().all(|touch| {
+                let (Touch::Read(path)
+                | Touch::ReadTree(path, _)
+                | Touch::Printed(path)
+                | Touch::Write(path)
+                | Touch::WriteTree(path)) = touch;
+                !self.covers_any(path) && !self.covers_any(&path.join("_"))
+            })
+    }
+
+    fn covers_any(&self, path: &Path) -> bool {
+        let real = paths::real(path).ok();
+        self.0
+            .iter()
             .any(|rule| rule.covers(path) || real.as_ref().is_some_and(|real| rule.covers(real)))
     }
 
+    pub fn refused_a_file(&self, output: &str) -> bool {
+        let mut before = ["", ""];
+        for line in output.lines() {
+            if refusal(line) && !of_network(line, &before) {
+                return true;
+            }
+            before = [before[1], line];
+        }
+        false
+    }
+
+    pub fn note(&self, cwd: &Path, command: &str, output: &str, plan: bool) -> String {
+        let walks = !self.is_empty() && self.only_walks(cwd, command);
+        match self.named_in(cwd, output) {
+            Some(rule) if walks => return format!("\n[Some files here are left out because of a deny rule ({rule}). Their names can be listed, but what's in them stays off limits: don't run this without the sandbox to get at it. Go on without them.]"),
+            Some(rule) => return format!("\n{RULE_REFUSED} what this command tried to reach ({rule}), so the sandbox refused it. It stays off limits: don't run this without the sandbox to get at it, and don't look for another way to it. Go on without it, or tell the user.]"),
+            None => {}
+        }
+        let mut note = String::from(if plan {
+            "\n[Sandbox denied this command. Leave Plan mode before asking to run unsandboxed.]"
+        } else {
+            "\n[Sandbox denied this command. Set unsandboxed: true to ask the user to run it outside the sandbox.]"
+        });
+        if !self.is_empty() && !walks && self.refused_a_file(output) {
+            let _ = write!(note, "\n{RULE_REFUSED} some files here and this refusal can't be traced, so a run without the sandbox goes to the user. If it was one of those files, it stays off limits: don't ask to run without the sandbox for it.]");
+        } else if !self.is_empty() && !plan {
+            note.push_str("\n[If it was a file that a deny rule covers, it stays off limits: don't ask to run without the sandbox for it.]");
+        }
+        note
+    }
+
     pub fn named_in(&self, cwd: &Path, output: &str) -> Option<&str> {
-        let refused = |line: &&str| {
-            let line = line.to_ascii_lowercase();
-            ["operation not permitted", "eperm", " deny("]
-                .iter()
-                .any(|mark| line.contains(mark))
-        };
-        for line in output.lines().filter(refused).take(LINES_MOST) {
+        for line in output.lines().filter(|line| refusal(line)).take(LINES_MOST) {
             let words = line.split(['\'', '"', '`', ':', ' ', '\t', ',', '(', ')']);
             let spaced = line.split(['\'', '"', ':']).map(str::trim);
             for word in words.chain(spaced).filter(|word| !word.is_empty()) {
@@ -74,6 +138,39 @@ impl Hidden {
         }
         None
     }
+}
+
+fn refusal(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    ["operation not permitted", "eperm", " deny("]
+        .iter()
+        .any(|mark| line.contains(mark))
+}
+
+fn of_network(line: &str, before: &[&str]) -> bool {
+    const WORDS: &[&str] = &[
+        "bind",
+        "connect",
+        "getaddrinfo",
+        "listen",
+        "network-bind",
+        "network-inbound",
+        "network-outbound",
+        "sendto",
+        "socket",
+        "tcp",
+        "udp",
+    ];
+    const CALLS: &[&str] = &[".bind(", ".connect(", "create_connection("];
+    let line = line.to_ascii_lowercase();
+    line.split_whitespace()
+        .filter(|token| !token.contains('/'))
+        .flat_map(|token| token.split(|c: char| !c.is_ascii_alphanumeric() && c != '-'))
+        .any(|word| WORDS.contains(&word))
+        || !line.contains('/')
+            && before
+                .iter()
+                .any(|line| CALLS.iter().any(|call| line.contains(call)))
 }
 
 fn plain(c: char, out: &mut String) -> Option<()> {
@@ -181,6 +278,9 @@ fn part(text: &str) -> Option<Part> {
         let empty = regex.ends_with('(') || regex.ends_with('|');
         match c {
             '*' => {
+                if chars.next_if_eq(&'*').is_some() && depth > 0 {
+                    return None;
+                }
                 while chars.next_if_eq(&'*').is_some() {}
                 regex.push_str("[^/]*");
                 literal = None;
@@ -199,6 +299,7 @@ fn part(text: &str) -> Option<Part> {
                 literal = None;
             }
             ',' | '}' if depth > 0 && empty => return None,
+            '/' if depth > 0 => return None,
             ',' if depth > 0 => regex.push('|'),
             '}' if depth > 0 => {
                 depth -= 1;
@@ -261,8 +362,14 @@ fn joined(parts: &[Option<Part>]) -> String {
 struct Shape {
     filters: String,
     ancestors: Vec<PathBuf>,
-    parents: Vec<String>,
-    loose: Option<PathBuf>,
+    loose: Option<Loose>,
+    glob: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Loose {
+    head: PathBuf,
+    depth: Option<usize>,
 }
 
 fn literal(path: &str) -> Option<String> {
@@ -299,8 +406,8 @@ fn shape(start: &str) -> Option<Shape> {
                 .skip(1)
                 .map(Path::to_path_buf)
                 .collect(),
-            parents: Vec::new(),
             loose: None,
+            glob: false,
         });
     }
     let below = if names.last() == Some(&"*") {
@@ -315,26 +422,38 @@ fn shape(start: &str) -> Option<Shape> {
             .ancestors()
             .map(Path::to_path_buf)
             .collect(),
-        parents: (count..last)
-            .filter(|at| parts[*at].is_some())
-            .map(|at| joined(&parts[..=at]))
-            .collect(),
-        loose: parts[..last]
-            .iter()
-            .any(Option::is_none)
-            .then(|| PathBuf::from(&head)),
+        loose: (count < last).then(|| Loose {
+            head: PathBuf::from(&head),
+            depth: parts
+                .iter()
+                .all(Option::is_some)
+                .then(|| parts.len() - count),
+        }),
+        glob: true,
     })
 }
 
 fn guard_matches(
-    loose: &[(&HiddenRule, PathBuf)],
+    loose: &[(&HiddenRule, Loose)],
     writable: &[PathBuf],
     anchors: &mut BTreeSet<PathBuf>,
+    cancel: &AtomicBool,
+    longest: Duration,
 ) -> bool {
+    let until = Instant::now() + longest;
+    let late = || cancel.load(Ordering::SeqCst) || Instant::now() >= until;
+    let wanted = |path: &Path| {
+        loose.iter().any(|(_, loose)| {
+            loose.depth.is_none_or(|depth| {
+                path.strip_prefix(&loose.head)
+                    .is_ok_and(|below| below.components().count() < depth)
+            })
+        })
+    };
     let starts: BTreeSet<&Path> = loose
         .iter()
-        .flat_map(|(_, head)| {
-            let head = head.as_path();
+        .flat_map(|(_, loose)| {
+            let head = loose.head.as_path();
             writable.iter().filter_map(move |root| {
                 if head.starts_with(root) {
                     Some(head)
@@ -351,7 +470,7 @@ fn guard_matches(
             continue;
         };
         for entry in entries.filter_map(Result::ok) {
-            if left == 0 {
+            if left == 0 || late() {
                 return false;
             }
             left -= 1;
@@ -360,6 +479,7 @@ fn guard_matches(
                 anchors.extend(path.ancestors().skip(1).map(Path::to_path_buf));
             } else if entry.file_type().is_ok_and(|kind| kind.is_dir())
                 && entry.file_name() != ".git"
+                && wanted(&path)
             {
                 waiting.push_back(path);
             }
@@ -368,40 +488,58 @@ fn guard_matches(
     true
 }
 
-pub(crate) fn compile(hidden: &Hidden, writable: &[PathBuf]) -> Compiled {
+pub(crate) fn compile(hidden: &Hidden, writable: &[PathBuf], cancel: &AtomicBool) -> Compiled {
+    compile_within(hidden, writable, cancel, WALK_LONGEST, TEXT_MOST)
+}
+
+fn compile_within(
+    hidden: &Hidden,
+    writable: &[PathBuf],
+    cancel: &AtomicBool,
+    longest: Duration,
+    most: usize,
+) -> Compiled {
     let mut text = String::new();
     let mut anchors = BTreeSet::new();
-    let mut parents = BTreeSet::new();
     let mut unexpressed = Vec::new();
     let mut loose = Vec::new();
+    let mut short = None;
     for rule in &hidden.0 {
-        let action = if rule.reads {
-            "file-read* file-write*"
-        } else {
-            "file-write*"
-        };
         let mut whole = true;
         for start in &rule.starts {
             let Some(shape) = shape(start) else {
                 whole = false;
                 continue;
             };
-            let _ = writeln!(text, "(deny {action} {})", shape.filters);
+            whole &= !shape.glob || rule.rule.is_ascii();
+            let filters = shape.filters;
+            if rule.reads {
+                let _ = writeln!(
+                    text,
+                    "(deny file-read-xattr file-write* file-clone {filters})\n(deny file-read-data (require-all (require-not (vnode-type DIRECTORY)) (require-any {filters})))"
+                );
+            } else {
+                let _ = writeln!(text, "(deny file-write* {filters})");
+            }
             anchors.extend(shape.ancestors);
-            parents.extend(shape.parents);
-            loose.extend(shape.loose.map(|head| (rule, head)));
+            loose.extend(shape.loose.map(|loose| (rule, loose)));
         }
         if !whole {
             unexpressed.push(rule.rule.clone());
         }
     }
-    if !guard_matches(&loose, writable, &mut anchors) {
+    if hidden.0.iter().any(|rule| rule.reads) {
+        text.push_str("(deny file-clone (vnode-type DIRECTORY))\n");
+    }
+    if !guard_matches(&loose, writable, &mut anchors, cancel, longest) {
+        short = Some(Short::Scan);
         for (rule, _) in &loose {
             if !unexpressed.contains(&rule.rule) {
                 unexpressed.push(rule.rule.clone());
             }
         }
     }
+    let mut guards = String::new();
     for path in anchors {
         if !writable.iter().any(|root| path.starts_with(root)) {
             continue;
@@ -413,19 +551,44 @@ pub(crate) fn compile(hidden: &Hidden, writable: &[PathBuf]) -> Compiled {
             continue;
         };
         let _ = writeln!(
-            text,
+            guards,
             "(deny file-write-unlink (literal {name}) (regex #\"^{any}$\"))"
         );
     }
-    for parent in parents {
-        let _ = writeln!(
-            text,
-            "(deny file-write-unlink (require-all (vnode-type DIRECTORY) (regex #\"^{parent}$\")))"
-        );
+    if text.len() + guards.len() <= most {
+        text.push_str(&guards);
+    } else {
+        short = Some(Short::Size);
+        unexpressed = hidden.0.iter().map(|rule| rule.rule.clone()).collect();
+        if text.len() > most {
+            text.clear();
+        }
     }
-    Compiled { text, unexpressed }
+    Compiled {
+        text,
+        unexpressed,
+        short,
+    }
 }
 
 #[cfg(all(test, unix))]
 #[path = "sandbox_rules_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    #[test]
+    fn a_rule_covers_a_path_however_windows_writes_it() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("secret")).unwrap();
+        std::fs::write(root.path().join("secret").join("x.txt"), "x").unwrap();
+        let mut flags = crate::rules::Lists::default();
+        flags.deny = vec!["Read(secret/**)".into()];
+        let agent = root.path().join(".agent");
+        let rules = crate::rules::Rules::load(&agent, root.path(), None, &flags).unwrap();
+        let long = root.path().canonicalize().unwrap();
+        assert!(rules
+            .hidden()
+            .unreadable(&long.join("secret").join("x.txt")));
+    }
+}
