@@ -37,7 +37,15 @@ impl AccountProvider for Tool {
         ProviderState::default()
     }
     fn sync(&self, _force: bool) {}
-    fn switch_to(&self, _id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<notchling_events::kinds::choices::Provider> {
+        None
+    }
+
+    fn switch_for(
+        &self,
+        _id: &str,
+        _why: &notchling_engine::providers::SwitchWhy,
+    ) -> Result<(), AccountError> {
         Ok(())
     }
     fn begin_add(&self) -> Result<AddStarted, AccountError> {
@@ -47,7 +55,9 @@ impl AccountProvider for Tool {
         AddProgress::Idle
     }
     fn cancel_add(&self) {}
-    fn remove(&self, _id: &str) {}
+    fn remove(&self, _id: &str) -> Result<(), AccountError> {
+        Ok(())
+    }
     fn switch_failure_title(&self) -> &'static str {
         "Couldn't switch"
     }
@@ -130,7 +140,7 @@ fn live(tag: &str, registry: impl FnOnce(&Path) -> ProviderRegistry) -> Rig {
     providers.set_add_timing(Duration::from_millis(5), Duration::from_secs(30));
     let acting = Arc::new(setup(true, PROMPT, sessions()).ops);
     let book = LiveBook::new(
-        w.ops.store(),
+        &w.ops,
         providers.clone(),
         acting.clone(),
         orgs.clone(),
@@ -139,7 +149,7 @@ fn live(tag: &str, registry: impl FnOnce(&Path) -> ProviderRegistry) -> Rig {
         &home,
     );
     let live = LiveBook::new(
-        w.ops.store(),
+        &w.ops,
         providers,
         acting,
         orgs.clone(),
@@ -356,7 +366,15 @@ impl AccountProvider for Signing {
         }
     }
     fn sync(&self, _force: bool) {}
-    fn switch_to(&self, _id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<notchling_events::kinds::choices::Provider> {
+        None
+    }
+
+    fn switch_for(
+        &self,
+        _id: &str,
+        _why: &notchling_engine::providers::SwitchWhy,
+    ) -> Result<(), AccountError> {
         Ok(())
     }
     fn begin_add(&self) -> Result<AddStarted, AccountError> {
@@ -372,7 +390,9 @@ impl AccountProvider for Signing {
         }
     }
     fn cancel_add(&self) {}
-    fn remove(&self, _id: &str) {}
+    fn remove(&self, _id: &str) -> Result<(), AccountError> {
+        Ok(())
+    }
     fn switch_failure_title(&self) -> &'static str {
         "Couldn't switch"
     }

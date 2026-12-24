@@ -43,6 +43,23 @@ pub struct AccountUsage {
 }
 
 impl AccountUsage {
+    pub fn as_of(mut self, now: f64) -> AccountUsage {
+        let fetched = self.fetched;
+        let named = self.models.iter_mut().chain(self.other.iter_mut());
+        for window in self
+            .session
+            .iter_mut()
+            .chain(self.week.iter_mut())
+            .chain(named.map(|n| &mut n.window))
+        {
+            if window.resets_at.is_some_and(|at| at <= now && at > fetched) {
+                window.percent = 0.0;
+                window.resets_at = None;
+            }
+        }
+        self
+    }
+
     pub fn stopping_windows(&self) -> Vec<UsageWindow> {
         self.session
             .iter()

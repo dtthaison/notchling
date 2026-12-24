@@ -388,6 +388,10 @@ fn note_tool_result(part: &Value, seen: &mut Seen) {
     seen.refused = Some(asked.unwrap_or_else(|| "a tool".into()));
 }
 
+pub fn asked_to_sign_in(error: &str) -> bool {
+    !error.starts_with(REFUSED_PREFIX) && crate::transcript::login::run_says_signed_out(error)
+}
+
 pub fn read_event(line: &str, seen: &mut Seen) {
     let Ok(root) = serde_json::from_str::<Value>(line.trim()) else {
         return;
@@ -612,6 +616,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     } else if broken {
         o.error = Some(claude_bare::KEPT_TOOLS.into());
     } else if code != Some(0) {
+        o.stderr_only = stderr_line.is_some();
         o.error = Some(stderr_line.unwrap_or_else(|| match code {
             Some(code) => format!("Claude Code exited with code {code}."),
             None => "Claude Code was stopped.".into(),

@@ -33,7 +33,7 @@ fn a_process_whose_codex_home_is_the_seat_keeps_it_though_the_lock_is_free() {
 
     rig.procs.set_env_unread(false);
     rig.procs.set_env_values(&[dir.to_str().unwrap()]);
-    rig.store.remove(id);
+    rig.store.remove(id).unwrap();
     assert!(
         std::fs::read(&auth).unwrap() == renewed,
         "removing the account leaves a seat in use alone"

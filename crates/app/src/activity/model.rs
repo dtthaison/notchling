@@ -1,3 +1,4 @@
+use notchling_engine::contract::accounts::provider_of;
 use notchling_engine::pages::clock::civil_at;
 use notchling_locale::{self as t, Text};
 use serde_json::Value;
@@ -78,6 +79,9 @@ pub struct Entry {
     pub verified: bool,
     pub agent_as: Option<String>,
     pub session_name: Option<String>,
+    pub provider: Option<String>,
+    pub cause: Option<String>,
+    pub action: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +134,9 @@ impl Entry {
                 .filter(|a| matches!(*a, "main" | "subagent"))
                 .map(str::to_owned),
             session_name: text("session_name").filter(|n| !n.is_empty()),
+            provider: text("provider"),
+            cause: text("cause"),
+            action: text("action"),
         })
     }
 
@@ -184,24 +191,53 @@ impl Entry {
         }
     }
 
+    fn tool_name(&self) -> Option<&'static str> {
+        let id = provider_of(self.provider.as_deref()?)?;
+        Some(crate::accounts::model::title_of(id))
+    }
+
+    fn account_words(&self) -> Option<String> {
+        let tool = self.tool_name()?;
+        if let Some(action) = self.action.as_deref() {
+            return Some(match action {
+                "added" => t::settings::activity_login_added(tool),
+                "removed" => t::settings::activity_login_removed(tool),
+                "renewed_saved" => t::settings::activity_login_renewed(tool),
+                _ => tool.to_owned(),
+            });
+        }
+        Some(match self.cause.as_deref() {
+            Some("user") => t::settings::activity_switch_by_hand(tool),
+            Some("limit_auto") => t::settings::activity_switch_by_limit(tool),
+            Some("move_all") => t::settings::activity_switch_by_move_all(tool),
+            Some("other") if self.source != "legacy" => t::settings::activity_switch_outside(tool),
+            _ => tool.to_owned(),
+        })
+    }
+
+    pub fn said(&self) -> Option<String> {
+        self.detail.clone().or_else(|| self.account_words())
+    }
+
     pub fn line(&self) -> String {
         let place = match self.source.as_str() {
             "phone" => t::settings::activity_from_phone(&self.who),
             _ => self.who_text(),
         };
-        match &self.detail {
-            Some(detail) => t::settings::activity_line_detail(&place, &self.result, detail),
+        match self.said() {
+            Some(detail) => t::settings::activity_line_detail(&place, &self.result, &detail),
             None => t::settings::activity_line(&place, &self.result),
         }
     }
 
     pub fn matches(&self, needle: &str) -> bool {
         let needle = needle.to_lowercase();
-        [&self.op, &self.result, &self.who]
-            .into_iter()
-            .chain(self.detail.as_ref())
-            .chain(self.title.as_ref())
-            .any(|field| field.to_lowercase().contains(&needle))
+        let found = |field: &String| field.to_lowercase().contains(&needle);
+        self.said().as_ref().is_some_and(found)
+            || [&self.op, &self.result, &self.who]
+                .into_iter()
+                .chain(self.title.as_ref())
+                .any(found)
     }
 }
 

@@ -72,6 +72,51 @@ fn a_rows_second_line_is_one_message_with_its_parts() {
 }
 
 #[test]
+fn an_account_row_names_the_tool_and_what_happened() {
+    let row = |source: &str, extra: serde_json::Value| {
+        let mut value = json!({
+            "time_ms": 1, "source": source, "kind": "account_switch", "op": "account.switched",
+            "who": "daemon", "result": "done"
+        });
+        value
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        Entry::parse(&value).unwrap()
+    };
+    let said = |extra| row("activity", extra).line();
+    assert_eq!(
+        said(json!({"provider": "codex", "cause": "limit_auto"})),
+        "daemon · done · Codex, switched at a usage limit"
+    );
+    assert_eq!(
+        said(json!({"provider": "agy", "cause": "user"})),
+        "daemon · done · Antigravity, switched by hand"
+    );
+    assert_eq!(
+        said(json!({"provider": "claude_desktop", "cause": "other"})),
+        "daemon · done · Claude Desktop, changed outside Notchling"
+    );
+    assert_eq!(
+        said(json!({"provider": "claude", "cause": "move_all"})),
+        "daemon · done · Claude Code, switched by Move All"
+    );
+    assert_eq!(
+        said(json!({"provider": "codex", "action": "removed"})),
+        "daemon · done · Codex, removing a login"
+    );
+    assert_eq!(
+        said(json!({"provider": "a tool not known here", "cause": "user"})),
+        "daemon · done"
+    );
+    assert_eq!(
+        row("legacy", json!({"provider": "claude", "cause": "other"})).line(),
+        "daemon · done · Claude Code"
+    );
+    assert!(row("activity", json!({"provider": "codex", "cause": "user"})).matches("codex"));
+}
+
+#[test]
 fn the_times_come_from_messages_and_keep_their_english() {
     let now = 1_700_000_000_000;
     assert_eq!(time_label(now, now, 0), "10:13 PM");

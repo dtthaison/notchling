@@ -437,9 +437,13 @@ fn limits(query: Value, json: bool, ask: &mut Ask<'_>) -> i32 {
         show(&verdict);
         contract::OK
     } else {
-        not_usable(&query, &verdict)
+        let exit = not_usable(&query, &verdict)
             .with_op(ops::LIMITS_SUMMARY)
-            .report_with(json, &verdict)
+            .report_with(json, &verdict);
+        if let Some(rows) = verdict["accounts"].as_array().filter(|_| !json) {
+            let _ = write_accounts(rows, &mut std::io::stdout().lock());
+        }
+        exit
     };
     if let Some(rows) = raw.as_ref().and_then(Value::as_array) {
         let _ = write_raw_rows(rows, &mut std::io::stdout().lock());
@@ -458,6 +462,45 @@ fn write_raw_rows(rows: &[Value], out: &mut impl Write) -> std::io::Result<()> {
                 row["key"], row["kind"], row["model"], row["percent"]
             )?;
         }
+    }
+    Ok(())
+}
+
+fn write_accounts(rows: &[Value], out: &mut impl Write) -> std::io::Result<()> {
+    for row in rows {
+        let marks: Vec<&str> = [
+            ("active", "in use"),
+            ("off", "off for delegated work"),
+            ("signedOut", "signed out"),
+        ]
+        .into_iter()
+        .filter(|(key, _)| row[*key] == json!(true))
+        .map(|(_, word)| word)
+        .collect();
+        let mut windows = Vec::new();
+        for pool in row["pools"].as_array().into_iter().flatten() {
+            let pool_name = pool["name"].as_str().map(|n| format!("{n} "));
+            for window in pool["windows"].as_array().into_iter().flatten() {
+                if let (Some(label), Some(percent)) =
+                    (window["label"].as_str(), window["percent"].as_f64())
+                {
+                    let pool_name = pool_name.as_deref().unwrap_or("");
+                    windows.push(format!("{pool_name}{label} {percent:.0}%"));
+                }
+            }
+        }
+        let name = row["name"].as_str().unwrap_or("");
+        let marks = if marks.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", marks.join(", "))
+        };
+        let windows = if windows.is_empty() {
+            "no reading".to_string()
+        } else {
+            windows.join(", ")
+        };
+        writeln!(out, "{name}{marks}: {windows}")?;
     }
     Ok(())
 }

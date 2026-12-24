@@ -30,6 +30,10 @@ pub fn caller_still_there() -> bool {
     WATCHED.with(Cell::get).is_none_or(open)
 }
 
+pub(crate) fn peer_there(stream: &Stream) -> bool {
+    fd_of(stream).is_some_and(open)
+}
+
 #[cfg(unix)]
 fn fd_of(stream: &Stream) -> Option<i32> {
     use std::os::fd::AsRawFd;

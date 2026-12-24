@@ -38,7 +38,15 @@ impl AccountProvider for Stuck {
             closed = self.opened.wait(closed).unwrap();
         }
     }
-    fn switch_to(&self, _id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<notchling_events::kinds::choices::Provider> {
+        None
+    }
+
+    fn switch_for(
+        &self,
+        _id: &str,
+        _why: &notchling_engine::providers::SwitchWhy,
+    ) -> Result<(), AccountError> {
         Ok(())
     }
     fn begin_add(&self) -> Result<AddStarted, AccountError> {
@@ -48,7 +56,9 @@ impl AccountProvider for Stuck {
         AddProgress::Idle
     }
     fn cancel_add(&self) {}
-    fn remove(&self, _id: &str) {}
+    fn remove(&self, _id: &str) -> Result<(), AccountError> {
+        Ok(())
+    }
     fn switch_failure_title(&self) -> &'static str {
         "Couldn't switch Stuck"
     }
@@ -115,7 +125,15 @@ impl AccountProvider for Slow {
         ProviderState::default()
     }
     fn sync(&self, _force: bool) {}
-    fn switch_to(&self, _id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<notchling_events::kinds::choices::Provider> {
+        None
+    }
+
+    fn switch_for(
+        &self,
+        _id: &str,
+        _why: &notchling_engine::providers::SwitchWhy,
+    ) -> Result<(), AccountError> {
         std::thread::sleep(Duration::from_millis(300));
         *self.done.lock().unwrap() = true;
         Ok(())
@@ -128,7 +146,9 @@ impl AccountProvider for Slow {
         AddProgress::Done
     }
     fn cancel_add(&self) {}
-    fn remove(&self, _id: &str) {}
+    fn remove(&self, _id: &str) -> Result<(), AccountError> {
+        Ok(())
+    }
     fn switch_failure_title(&self) -> &'static str {
         "Couldn't switch Slow"
     }

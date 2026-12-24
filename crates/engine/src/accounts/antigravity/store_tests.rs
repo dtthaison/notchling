@@ -396,10 +396,43 @@ fn removing_forgets_our_copy_and_leaves_antigravitys_item() {
     let rig = Rig::new("remove", FakeApps::new());
     rig.set_live(&fake_login("1", "a@example.com", "ta"));
     rig.store.sync(false);
-    rig.store.remove("1");
+    rig.keychain.fail_deletes(true);
+    assert!(rig.store.remove("1").is_err());
+    assert!(rig.keychain.get(SERVICE, "1").is_some());
+    assert_eq!(rig.store.state().accounts.len(), 1);
+    rig.keychain.fail_deletes(false);
+    rig.store.remove("1").unwrap();
     assert!(rig.keychain.get(SERVICE, "1").is_none());
     assert!(rig.live().is_some());
     assert!(rig.store.state().accounts.is_empty());
+}
+
+fn newer_saved_login(rig: &Rig) -> String {
+    rig.save("2", &fake_login("2", "b@example.com", "tb"));
+    rig.set_live(&fake_login("1", "a@example.com", "ta"));
+    rig.store.sync(false);
+    let newer = fake_login("1", "a@example.com", "ta-newer");
+    rig.save("1", &newer);
+    newer
+}
+
+#[test]
+fn removing_another_account_keeps_the_newer_saved_login() {
+    let rig = Rig::new("remove-other-newer", FakeApps::new());
+    let newer = newer_saved_login(&rig);
+    rig.store.remove("2").unwrap();
+    rig.store.sync(false);
+    assert_eq!(rig.keychain.get(SERVICE, "1"), Some(newer));
+}
+
+#[test]
+fn a_removal_that_fails_keeps_the_newer_saved_login() {
+    let rig = Rig::new("remove-fails-newer", FakeApps::new());
+    let newer = newer_saved_login(&rig);
+    rig.keychain.fail_deletes(true);
+    assert!(rig.store.remove("2").is_err());
+    rig.store.sync(false);
+    assert_eq!(rig.keychain.get(SERVICE, "1"), Some(newer));
 }
 
 #[test]
@@ -559,7 +592,7 @@ fn removing_an_account_forgets_its_shadow() {
     orgs.create("Acme", None, None).unwrap();
     orgs.set_organization(OrgKind::Antigravity, "1", "acme")
         .unwrap();
-    rig.store.remove("1");
+    rig.store.remove("1").unwrap();
     let State::Loaded(doc) = orgs.state() else {
         panic!("loaded");
     };
@@ -805,5 +838,27 @@ mod stale_limits {
         answer(&rig, "b@example.com", HALF);
         rig.store.follow_up();
         assert_eq!(fetched(&rig, "2"), Some(506.0));
+    }
+}
+
+#[test]
+fn a_removal_of_the_account_in_use_that_kept_one_part_blocks_no_switch() {
+    for stuck in [0, 2, 4] {
+        let rig = Rig::new(&format!("stuck-part-{stuck}"), FakeApps::new());
+        rig.set_live(&fake_login("2222", "b@example.com", "t2"));
+        rig.store.sync(false);
+        let filler: String = "FAKE-claim-".chars().cycle().take(4_200).collect();
+        let long = fake_login("1111", "a@example.com", &filler);
+        assert_eq!(rig.keychain.delete(LIVE_SERVICE, LIVE_ACCOUNT), Ok(()));
+        std::fs::write(rig.token_file(), &long).unwrap();
+        rig.store.sync(false);
+        let part = crate::accounts::chunked::part_name("1111", stuck);
+        assert!(rig.keychain.get(SERVICE, &part).is_some(), "{stuck}");
+
+        rig.keychain.fail_delete_of(Some(&part));
+        assert!(rig.store.remove("1111").is_err());
+        rig.keychain.fail_delete_of(None);
+
+        assert_eq!(rig.store.switch_to("2222"), Ok(()), "{stuck}");
     }
 }

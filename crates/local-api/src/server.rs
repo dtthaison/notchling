@@ -3,8 +3,10 @@ use crate::lock::{lock_path_for, InstanceLock};
 use crate::presence::Presence;
 use crate::tier::Allowlist;
 use crate::transport::{self, Listener};
-use crate::wire::{ApiError, ClientKind, DaemonStatus, Tier};
+use crate::unserved::{Unserved, SERVES_NOBODY_AFTER};
+use crate::wire::{ApiError, ClientKind, DaemonStatus, OpenConnections, Tier};
 use notchling_events::kinds::choices::AgentTool;
+use notchling_events::kinds::security::UnservedWhy;
 use notchling_events::{Emit, Event};
 use serde_json::{Map, Value};
 use std::io;
@@ -143,6 +145,7 @@ pub struct Limits {
     pub write_within: Duration,
     pub queue: usize,
     pub tick: Duration,
+    pub serves_nobody_after: Duration,
 }
 
 impl Default for Limits {
@@ -156,6 +159,7 @@ impl Default for Limits {
             write_within: Duration::from_secs(10),
             queue: 256,
             tick: Duration::from_millis(200),
+            serves_nobody_after: SERVES_NOBODY_AFTER,
         }
     }
 }
@@ -180,6 +184,9 @@ pub(crate) struct Shared {
     pub(crate) stop: AtomicBool,
     pub(crate) my_uid: u32,
     pub(crate) open: AtomicUsize,
+    pub(crate) unserved: Unserved,
+    #[cfg(test)]
+    pub(crate) no_threads: std::sync::Mutex<Option<&'static str>>,
 }
 
 pub(crate) struct Slot {
@@ -203,6 +210,11 @@ impl Slot {
     }
 }
 
+#[cfg(all(test, unix))]
+const NO_THREAD: i32 = libc::EAGAIN;
+#[cfg(all(test, not(unix)))]
+const NO_THREAD: i32 = 1455;
+
 impl Drop for Slot {
     fn drop(&mut self) {
         self.shared.open.fetch_sub(1, Ordering::SeqCst);
@@ -220,6 +232,38 @@ impl Shared {
         self.stop.load(Ordering::SeqCst)
     }
 
+    pub(crate) fn start_thread(
+        &self,
+        name: &'static str,
+        work: impl FnOnce() + Send + 'static,
+    ) -> io::Result<JoinHandle<()>> {
+        #[cfg(test)]
+        if *self.no_threads.lock().unwrap_or_else(|e| e.into_inner()) == Some(name) {
+            return Err(io::Error::from_raw_os_error(NO_THREAD));
+        }
+        std::thread::Builder::new().name(name.into()).spawn(work)
+    }
+
+    pub(crate) fn seats(&self) -> OpenConnections {
+        OpenConnections {
+            open: self.open.load(Ordering::SeqCst) as u64,
+            limit: self.limits.max_clients as u64,
+            unserved: self.unserved.total(),
+        }
+    }
+
+    pub(crate) fn socket_failed(&self, stream: &transport::Stream, error: &io::Error) {
+        if crate::still_there::peer_there(stream) {
+            self.unserved(UnservedWhy::SocketError, Some(error));
+        }
+    }
+
+    pub(crate) fn crowded(&self) -> bool {
+        let limits = self.limits;
+        let (there, gone) = self.hub.there_and_gone();
+        there + gone >= limits.max_clients.saturating_sub(limits.app_reserved) && there > gone
+    }
+
     pub(crate) fn status(&self) -> DaemonStatus {
         DaemonStatus {
             version: self.version.clone(),
@@ -228,9 +272,13 @@ impl Shared {
             clients: self.hub.counts(),
             acting: self.handler.acting(),
             files: crate::descriptors::open_files(),
+            connections: Some(self.seats()),
         }
     }
 }
+
+pub(crate) const CONN_THREAD: &str = "notchling-api-conn";
+pub(crate) const WRITE_THREAD: &str = "notchling-api-write";
 
 pub struct Server {
     listener: Listener,
@@ -241,7 +289,7 @@ pub struct Server {
 
 #[derive(Clone)]
 pub struct ServerHandle {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
 }
 
 impl ServerHandle {
@@ -282,6 +330,11 @@ impl ServerHandle {
 
     pub fn connections(&self) -> usize {
         self.shared.hub.len()
+    }
+
+    pub fn serves_nobody(&self) -> bool {
+        let after = self.shared.limits.serves_nobody_after;
+        self.shared.unserved.serves_nobody(after)
     }
 }
 
@@ -327,6 +380,9 @@ impl Server {
             stop: AtomicBool::new(false),
             my_uid: crate::peer::current_uid(),
             open: AtomicUsize::new(0),
+            unserved: Unserved::default(),
+            #[cfg(test)]
+            no_threads: std::sync::Mutex::new(None),
         });
         Ok(Server {
             listener,
@@ -349,6 +405,7 @@ impl Server {
     pub fn run(self) -> io::Result<()> {
         let result = self.accept_loop();
         self.shared.hub.close_all();
+        self.shared.tell_all_unserved();
         let _ = std::fs::remove_file(&self.socket);
         result
     }
@@ -367,27 +424,33 @@ impl Server {
             if checked.elapsed() >= Duration::from_secs(1) {
                 checked = Instant::now();
                 self.shared.detach_dropped_apps();
+                self.shared.tell_late_unserved();
             }
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     let Some(slot) = Slot::take(&self.shared) else {
                         let _ = stream.shutdown(std::net::Shutdown::Both);
+                        self.shared.unserved(UnservedWhy::SlotsFull, None);
                         continue;
                     };
-                    if stream.set_nonblocking(false).is_err() {
+                    if let Err(e) = stream.set_nonblocking(false) {
+                        self.shared.socket_failed(&stream, &e);
                         continue;
                     }
                     let shared = self.shared.clone();
-                    let spawned = std::thread::Builder::new()
-                        .name("notchling-api-conn".into())
-                        .spawn(move || crate::conn::serve(stream, shared, slot));
-                    if spawned.is_err() {
-                        continue;
+                    let started = self.shared.start_thread(CONN_THREAD, move || {
+                        crate::conn::serve(stream, shared, slot)
+                    });
+                    if let Err(e) = started {
+                        self.shared.unserved(UnservedWhy::NoThread, Some(&e));
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock || passing(&e) => {
                     if short_of_descriptors(&e) {
                         report_shortage();
+                    }
+                    if let Some(why) = dropped_by_accept(&e) {
+                        self.shared.unserved(why, Some(&e));
                     }
                     std::thread::sleep(Duration::from_millis(25));
                 }
@@ -436,6 +499,23 @@ fn short_of_descriptors(e: &io::Error) -> bool {
     }
     let _ = e;
     false
+}
+
+fn dropped_by_accept(e: &io::Error) -> Option<UnservedWhy> {
+    let nobody = matches!(
+        e.kind(),
+        io::ErrorKind::WouldBlock
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::ConnectionReset
+    );
+    if nobody || !cfg!(target_os = "macos") {
+        return None;
+    }
+    Some(if short_of_descriptors(e) {
+        UnservedWhy::NoDescriptor
+    } else {
+        UnservedWhy::SocketError
+    })
 }
 
 fn passing(e: &io::Error) -> bool {

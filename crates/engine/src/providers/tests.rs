@@ -33,7 +33,11 @@ impl AccountProvider for Fake {
     fn sync(&self, force: bool) {
         self.syncs.lock().unwrap().push(force);
     }
-    fn switch_to(&self, _id: &str) -> Result<(), AccountError> {
+    fn logged_as(&self) -> Option<notchling_events::kinds::choices::Provider> {
+        None
+    }
+
+    fn switch_for(&self, _id: &str, _why: &super::SwitchWhy) -> Result<(), AccountError> {
         Ok(())
     }
     fn begin_add(&self) -> Result<AddStarted, AccountError> {
@@ -43,7 +47,9 @@ impl AccountProvider for Fake {
         AddProgress::Idle
     }
     fn cancel_add(&self) {}
-    fn remove(&self, _id: &str) {}
+    fn remove(&self, _id: &str) -> Result<(), AccountError> {
+        Ok(())
+    }
     fn switch_failure_title(&self) -> &'static str {
         "Couldn't switch"
     }
@@ -62,6 +68,28 @@ fn the_registry_keeps_registration_order_and_finds_by_id() {
     assert_eq!(ids, vec!["a", "b"]);
     assert_eq!(registry.get("b").unwrap().title(), "B");
     assert!(registry.get("c").is_none());
+}
+
+#[test]
+fn an_unlisted_provider_is_known_but_neither_listed_found_nor_synced_with_the_others() {
+    let mut registry = ProviderRegistry::new();
+    let unlisted = Fake::new("u", "U");
+    registry.register(Fake::new("a", "A"));
+    registry.register_unlisted(unlisted.clone());
+    registry.register(Fake::new("u", "Again"));
+    registry.register_unlisted(Fake::new("a", "Again"));
+    registry.sync_all(true);
+    let ids: Vec<_> = registry
+        .providers()
+        .iter()
+        .map(|p| p.id().as_str().to_string())
+        .collect();
+    assert_eq!(ids, vec!["a"]);
+    assert!(registry.get("u").is_none());
+    assert_eq!(registry.known("u").unwrap().title(), "U");
+    assert_eq!(registry.known("a").unwrap().title(), "A");
+    assert!(registry.known("c").is_none());
+    assert!(unlisted.syncs.lock().unwrap().is_empty());
 }
 
 #[test]

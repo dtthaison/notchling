@@ -1,5 +1,6 @@
 use super::db::EventsDb;
 use super::row::{ActivityRow, DbQuery};
+use notchling_events::kinds::accounts::AccountCause;
 use notchling_events::registry;
 use notchling_events::spec::Group;
 use serde_json::{json, Map, Value};
@@ -136,6 +137,7 @@ impl Query {
             groups: self.groups.clone(),
             session: self.session.clone(),
             involving: self.involving.clone(),
+            provider: None,
             limit: if self.kinds.is_empty() {
                 self.limit
             } else {
@@ -233,7 +235,7 @@ fn detail_of(row: &ActivityRow, f: &Value) -> Option<String> {
             (Some(why), Some(switch)) => Some(format!("{why} ({switch})")),
             (why, _) => why,
         },
-        "api.unknown_peer" => text(f, "why"),
+        "api.unknown_peer" | "api.unserved" => text(f, "why"),
         _ => None,
     };
     detail
@@ -281,6 +283,20 @@ pub fn row_json(row: &ActivityRow, names: &dyn Fn(&str, &str) -> Option<String>)
     });
     if let Some(detail) = detail_of(row, &f) {
         out["detail"] = json!(detail);
+    }
+    let about: &[&str] = match row.kind.as_str() {
+        "account.switched" => &["provider", "cause"],
+        "account.login" => &["provider", "action"],
+        _ => &[],
+    };
+    let first = f.get("from").is_none();
+    for key in about {
+        if let Some(value) = text(&f, key) {
+            if first && *key == "cause" && value == AccountCause::Other.name() {
+                continue;
+            }
+            out[*key] = json!(value);
+        }
     }
     if let Some(op_id) = &row.op_id {
         out["op_id"] = json!(op_id);

@@ -226,10 +226,11 @@ fn forgetting_deletes_only_our_copy() {
     let rig = Rig::new("forget", FakeApps::new());
     rig.sign_in("uuid-a", b"cookies-a");
     rig.store.sync(false);
-    rig.store.remove("uuid-a");
+    rig.store.remove("uuid-a").unwrap();
     assert!(!rig.ours("uuid-a").exists());
+    rig.store.remove("uuid-a").unwrap();
     assert_eq!(std::fs::read(cookies(&rig.claude())).unwrap(), b"cookies-a");
-    rig.store.remove("../Claude/Cookies");
+    rig.store.remove("../Claude/Cookies").unwrap();
     assert!(cookies(&rig.claude()).exists());
 }
 
@@ -249,4 +250,19 @@ fn confirmations_only_while_desktop_runs_and_availability_follows_the_app() {
         running.store.add_confirmation().unwrap().title,
         "Open Claude Desktop signed out?"
     );
+}
+
+#[test]
+fn a_saved_cookie_file_that_stays_on_disk_keeps_the_account() {
+    let rig = Rig::new("forget-fails", FakeApps::new());
+    rig.sign_in("uuid-a", b"cookies-a");
+    rig.store.sync(false);
+    std::fs::remove_file(rig.ours("uuid-a")).unwrap();
+    std::fs::create_dir(rig.ours("uuid-a")).unwrap();
+    assert!(rig.store.remove("uuid-a").is_err());
+    assert!(rig.ours("uuid-a").exists());
+    std::fs::remove_dir(rig.ours("uuid-a")).unwrap();
+    std::fs::write(rig.ours("uuid-a"), b"cookies-a").unwrap();
+    rig.store.remove("uuid-a").unwrap();
+    assert!(!rig.ours("uuid-a").exists());
 }

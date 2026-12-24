@@ -1,4 +1,6 @@
 use crate::acting_ops::Room;
+use crate::consent_failure::Failure;
+use crate::providers_ops::shown_id;
 use notchling_engine::consent::Consent;
 use notchling_engine::organizations::Kind;
 use notchling_local_api::topics;
@@ -8,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 pub const SIGN_IN_FOR_MS: i64 = 600_000;
 pub const GRACE_MS: i64 = 30_000;
 pub const SLOW_FOR_MS: i64 = 330_000;
+pub const FAILED: &str = "the account change failed";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Watch {
@@ -27,6 +30,7 @@ pub enum Watch {
     },
     ProviderRemove {
         provider: String,
+        id: String,
     },
     ProviderRefresh {
         provider: String,
@@ -38,6 +42,7 @@ pub enum Watch {
 pub enum End {
     Done(Value),
     Failed,
+    Refused(Failure),
     Withdrawn,
 }
 
@@ -155,7 +160,7 @@ impl Entry {
                 })
             }
             Watch::ProviderSwitch { provider } => {
-                if !same(provider, "switch") {
+                if !same(provider, "switch") || data["cause"] == "limit_auto" {
                     return None;
                 }
                 match state {
@@ -164,8 +169,13 @@ impl Entry {
                     _ => None,
                 }
             }
-            Watch::ProviderRemove { provider } => {
-                same(provider, "remove").then_some(End::Done(Value::Null))
+            Watch::ProviderRemove { provider, id } => {
+                if same(provider, "removeFailed") && data["id"] == shown_id(id).as_str() {
+                    let why = data["error"].as_str().unwrap_or(FAILED);
+                    return Some(End::Refused(Failure::new("remove_failed", why)));
+                }
+                (same(provider, "remove") && data["id"] == id.as_str())
+                    .then_some(End::Done(Value::Null))
             }
             Watch::ProviderRefresh { provider, id } => {
                 let ended = matches!(data["refresh"].as_str(), Some("done" | "failed"));

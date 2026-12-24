@@ -50,6 +50,7 @@ pub const KEY_REUSED: &str = "That key was used for a different request. Use a n
 
 pub trait Book: Send + Sync {
     fn claude(&self) -> Snapshot;
+    fn signing_in(&self) -> bool;
     fn lanes(&self) -> Vec<Lane>;
     fn providers(&self) -> Vec<(String, ProviderState)>;
     fn agents(&self) -> Vec<Agent>;
@@ -286,7 +287,7 @@ impl AccountAsks {
         let started = self.consent.now();
         match run(&raw) {
             Ok(reply) => {
-                self.after_run(&row, watch, &reply, started);
+                self.after_run(&row, watch, (&raw, &reply), started);
                 Ok(reply)
             }
             Err(e) => {

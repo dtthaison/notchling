@@ -10,6 +10,7 @@ const CODEX: &str = r#"{"models":[
   {"slug":"gpt-6-terra","priority":2,"visibility":"list"}]}"#;
 
 const AGY: &str = "gemini-4-hydrogen-high\tH\ngemini-4-argon-high\tA\ngemini-4-flash-low\tF\n";
+const NO_REVIEW: &str = "no model for review; run delegate-models. Turn on Codex, Antigravity or a Claude account for delegated work in Settings → Delegation.\n";
 
 fn with(codex: Option<&str>, agy: Option<&'static str>) -> Rig {
     let mut rig = rig(AcpFake::new());
@@ -343,10 +344,7 @@ fn for_prints_each_marked_model_that_is_listed_now() {
 #[test]
 fn nothing_live_in_the_family_gives_the_clear_message() {
     let rig = with(Some(CODEX), None);
-    assert_eq!(
-        pick(&rig, "review"),
-        (1, "no model for review; run delegate-models\n".into())
-    );
+    assert_eq!(pick(&rig, "review"), (1, NO_REVIEW.into()));
     let (code, text) = pick(&with(None, Some(AGY)), "review-secrets");
     assert_eq!(code, 0);
     assert_eq!(
@@ -618,10 +616,7 @@ fn a_model_marked_not_for_the_role_is_never_printed() {
         &rig,
         r#"{"antigravity":{"not_for":[{"match":"hydrogen","roles":["review"]}]}}"#,
     );
-    assert_eq!(
-        pick(&rig, "review"),
-        (1, "no model for review; run delegate-models\n".into())
-    );
+    assert_eq!(pick(&rig, "review"), (1, NO_REVIEW.into()));
 }
 
 #[test]
@@ -647,7 +642,7 @@ fn an_effort_or_a_hint_target_that_is_not_for_the_role_is_refused() {
     );
     assert_eq!(
         pick(&rig, "review"),
-        (1, "no model for review; run delegate-models\n".into()),
+        (1, NO_REVIEW.into()),
         "terra is not for review, even as the provider's replacement"
     );
 }
@@ -707,7 +702,7 @@ fn a_listed_variant_that_a_run_would_refuse_is_never_printed() {
     }
     let (code, text) = pick(&rig, "review");
     assert_eq!(code, 1);
-    assert_eq!(text, "no model for review; run delegate-models\n");
+    assert_eq!(text, NO_REVIEW);
 }
 
 #[test]

@@ -416,3 +416,242 @@ fn limits_for_agy_show_a_pool_out_when_every_account_has_hit_its_individual_quot
     assert_eq!(pool["usable"], json!(false), "{reply}");
     assert_eq!(pool["reason"], json!("pool_full"), "{reply}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_tool_account_whose_owner_is_not_known_is_not_counted_as_personal() {
+    let mut registry = ProviderRegistry::new();
+    registry.register(Arc::new(Planted {
+        id: ProviderId::ANTIGRAVITY,
+        state: ProviderState {
+            accounts: vec![
+                ProviderAccount::new("agy-stray", "stray@example.invalid", None),
+                ProviderAccount::new("agy-own", "own@example.invalid", None),
+            ],
+            active_id: Some("agy-stray".into()),
+            ..ProviderState::default()
+        },
+    }));
+    let rig = rig_seen("agy-stray", registry, Some(10.0));
+    notchling_engine::store::put_doc(
+        &rig.data,
+        Kind::Antigravity.doc(),
+        r#"{"accounts":[{"id":"agy-own","email":"own@example.invalid"}]}"#,
+    )
+    .unwrap();
+    let _bound = bind_identity(Some(who(true, "s2", Some(PERSONAL_ID))));
+    let found = |id: &str| {
+        let opaque = rig
+            .ops
+            .opaque_account_id(ProviderId::ANTIGRAVITY, id)
+            .unwrap();
+        rig.ops.account_for_opaque(&caller(), "agy", &opaque)
+    };
+    assert_eq!(found("agy-own").as_deref(), Some("agy-own"));
+    assert_eq!(found("agy-stray"), None);
+    let reply = read(&rig, ops::LIMITS_SUMMARY, json!({"tool": "agy"}));
+    assert_eq!(
+        reply["tool"]["reason"],
+        json!("other_organization"),
+        "{reply}"
+    );
+}
+
+#[derive(Default)]
+struct ThreeClaudes {
+    reading: std::sync::Mutex<Option<f64>>,
+    asked: std::sync::atomic::AtomicUsize,
+}
+
+impl ThreeClaudes {
+    fn ask(&self) {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn asked(&self) -> usize {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl notchling_engine::limits::sources::ClaudeSource for ThreeClaudes {
+    fn sync_usage(&self) {
+        self.ask();
+    }
+    fn recheck_logins(&self) {
+        self.ask();
+    }
+    fn accounts(&self) -> Vec<notchling_engine::limits::sources::AccountInfo> {
+        [
+            ("a1a1:0101", "ann@work-corp.com", false),
+            ("a2a2:0202", "bob@work-corp.com", true),
+            ("a3a3:0303", "cat@far-secret.com", false),
+        ]
+        .into_iter()
+        .map(
+            |(id, email, needs_login)| notchling_engine::limits::sources::AccountInfo {
+                id: id.into(),
+                email: email.into(),
+                needs_login,
+            },
+        )
+        .collect()
+    }
+    fn active_id(&self) -> Option<String> {
+        Some("a1a1:0101".into())
+    }
+    fn usage(&self, id: &str) -> Option<AccountUsage> {
+        let fetched = match id {
+            "a1a1:0101" => (*self.reading.lock().unwrap())?,
+            _ => NOW,
+        };
+        Some(parse_usage(
+            &json!({
+                "five_hour": {"utilization": 42.0},
+                "seven_day": {"utilization": 7.0},
+                "seven_day_opus": {"utilization": 3.0},
+            }),
+            fetched,
+        ))
+    }
+    fn lanes(&self) -> Vec<notchling_engine::limits::sources::LaneInfo> {
+        Vec::new()
+    }
+    fn switch_to(&self, _: &str) -> Result<(), String> {
+        self.ask();
+        Ok(())
+    }
+    fn switch_lane(&self, _: &str, _: &str) -> Result<(), String> {
+        self.ask();
+        Ok(())
+    }
+}
+
+fn three_claudes(tag: &str, reading: Option<f64>) -> (Rig, Arc<ThreeClaudes>) {
+    let rig = rig_seen(tag, ProviderRegistry::new(), Some(10.0));
+    plant_claude(&rig);
+    let claude = Arc::new(ThreeClaudes::default());
+    *claude.reading.lock().unwrap() = reading;
+    rig.ops.limits.set_claude(claude.clone(), Arc::new(NoJobs));
+    (rig, claude)
+}
+
+fn claude_tool(rig: &Rig) -> Value {
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    read(rig, ops::LIMITS_SUMMARY, json!({"tool": "claude"}))["tool"].clone()
+}
+
+#[cfg(unix)]
+#[test]
+fn limits_for_claude_list_every_account_of_the_callers_organization_and_start_nothing() {
+    let (rig, claude) = three_claudes("claude-rows", Some(NOW));
+    let before = claude.asked();
+    let tool = claude_tool(&rig);
+    let rows = tool["accounts"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{tool}");
+    assert_eq!(rows[0]["name"], json!("a***@w***.com"));
+    assert_eq!(rows[0]["active"], json!(true));
+    assert_eq!(rows[0]["signedOut"], json!(false));
+    assert_eq!(rows[0]["fetched"], json!(NOW));
+    assert_eq!(rows[0]["pools"][0]["windows"][0]["percent"], json!(42.0));
+    assert_eq!(rows[1]["name"], json!("b***@w***.com"));
+    assert_eq!(rows[1]["active"], json!(false));
+    assert_eq!(rows[1]["signedOut"], json!(true));
+    let text = tool.to_string();
+    for planted in ["a1a1", "a2a2", "a3a3", "work-corp", "far-secret"] {
+        assert!(!text.contains(planted), "{planted} leaked in {text}");
+    }
+    assert_eq!(claude.asked(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_account_is_off_unless_it_is_turned_on_for_delegated_work() {
+    let (rig, _) = three_claudes("claude-off", Some(NOW));
+    let states = |rig: &Rig| {
+        claude_tool(rig)["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| (a["off"] == json!(true), a["reachable"] == json!(true)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(states(&rig), [(true, false), (true, false)]);
+    let file = rig
+        ._limits_tmp
+        .path(crate::delegate_claude_ops::SETTINGS_FILE);
+    notchling_engine::settings::Settings::open(&file)
+        .unwrap()
+        .set("delegateClaudeAccounts", json!(["a2a2:0202"]))
+        .unwrap();
+    assert_eq!(states(&rig), [(true, false), (false, true)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stored_claude_hit_shows_in_the_one_pool_of_its_account() {
+    use notchling_engine::delegate::quota::Detected;
+    use notchling_engine::delegate::quota_switch::Report;
+    let (rig, _) = three_claudes("claude-row-hit", Some(NOW));
+    rig.ops.limits.claude_quota().record(
+        Tool::Claude,
+        Report {
+            account: "a2a2:0202".into(),
+            model: None,
+            hit: Detected {
+                label: "week".into(),
+                resets_in: Some(3_600.0),
+            },
+        },
+        NOW,
+    );
+    let tool = claude_tool(&rig);
+    let pools = tool["accounts"][1]["pools"].as_array().unwrap();
+    assert_eq!(pools.len(), 1, "{tool}");
+    let week = pools[0]["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["label"] == json!("Week"))
+        .unwrap();
+    assert_eq!(week["percent"], json!(100.0));
+    assert_eq!(week["resetsAt"], json!(NOW + 3_600.0));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_active_claude_windows_are_the_same_with_watching_on_and_off() {
+    let (rig, _) = three_claudes("claude-watch", Some(NOW));
+    let config = rig.ops.limits.config();
+    assert!(rig.ops.limits.tick_at(NOW));
+    let on = claude_tool(&rig);
+    assert_eq!(on["pools"][0]["windows"][0]["percent"], json!(42.0), "{on}");
+    config.set_mode(&CLAUDE, LimitMode::Off).unwrap();
+    assert!(rig.ops.limits.tick_at(NOW));
+    let off = claude_tool(&rig);
+    assert_eq!(off["pools"], on["pools"], "{off}");
+    assert_eq!(off["usable"], on["usable"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn with_watching_off_an_old_or_missing_claude_reading_gives_no_windows() {
+    let stale = NOW - notchling_engine::limits::logic::IN_USE_FRESH_FOR - 1.0;
+    for reading in [Some(stale), None] {
+        let (rig, claude) = three_claudes("claude-stale", reading);
+        rig.ops
+            .limits
+            .config()
+            .set_mode(&CLAUDE, LimitMode::Off)
+            .unwrap();
+        let before = claude.asked();
+        let tool = claude_tool(&rig);
+        let windows: usize = tool["pools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["windows"].as_array().map_or(0, Vec::len))
+            .sum();
+        assert_eq!(windows, 0, "{reading:?} {tool}");
+        assert_eq!(claude.asked(), before);
+    }
+}

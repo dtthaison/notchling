@@ -6,19 +6,19 @@ pub mod signin;
 mod swap;
 mod tokens;
 
-pub use events::SwitchWhy;
+pub use crate::providers::SwitchWhy;
 pub use lanes_side::MoveAllAccounts;
 pub use swap::{lane_heir, LaneMove, LaneSwap, Switched};
 pub use tokens::Renewal;
 
 use crate::accounts::http::{HttpClient, HttpRequest, PROFILE_URL};
 use crate::accounts::json_splice::set_top_level;
-use crate::accounts::keychain::Keys;
+use crate::accounts::keychain::{KeychainError, Keys};
 use crate::accounts::{Login, Secret};
 use crate::cost::account_log::AccountSwitches;
 use crate::docfile::DocFile;
 use crate::lanes::LaneStore;
-use notchling_events::kinds::accounts::LoginAction;
+use notchling_events::kinds::accounts::{AccountCause, LoginAction};
 use notchling_events::kinds::choices::DoneOrFailed;
 use notchling_events::Emit;
 use profile::{
@@ -157,7 +157,11 @@ impl ClaudeAccounts {
             return;
         };
         if state.logged.is_none() {
-            state.logged = self.env.history.switches().pop().map(|entry| entry.id);
+            match self.env.history.recorded() {
+                Some(mut entries) => state.logged = entries.pop().map(|entry| entry.id),
+                None if why.cause == AccountCause::Other => return,
+                None => {}
+            }
         }
         if state.logged.as_deref() == Some(active.as_str()) {
             return;
@@ -342,7 +346,17 @@ impl ClaudeAccounts {
                 .filter(|c| account_id_from_config(c).as_deref() == Some(id.as_str()))
                 .map(Login::into_value),
         };
-        let existing = self.saved_login(&id)?;
+        let existing = match self.env.keys.read_json(SAVED_SERVICE, &id) {
+            Err(KeychainError::Damaged) => None,
+            read => read?,
+        };
+        let account = account.or_else(|| {
+            (existing.is_none() && !is_expired(&oauth, self.now()))
+                .then(|| self.profile(&access))
+                .flatten()
+                .filter(|p| account_id_from_profile(p).as_deref() == Some(id.as_str()))
+                .map(|p| oauth_account_from_profile(&p))
+        });
         let mut saved = existing.clone().unwrap_or_default();
         saved
             .0

@@ -40,8 +40,7 @@ impl Items for Plain<'_> {
     }
 
     fn remove(&self, service: &str, account: &str) -> Result<bool, KeychainError> {
-        self.0.delete(service, account);
-        Ok(true)
+        self.0.delete(service, account).map(|()| true)
     }
 }
 
@@ -57,8 +56,7 @@ impl Items for Checked<'_> {
     }
 
     fn remove(&self, service: &str, account: &str) -> Result<bool, KeychainError> {
-        self.0.delete(service, account);
-        Ok(true)
+        self.0.delete(service, account).map(|()| true)
     }
 }
 
@@ -196,7 +194,7 @@ fn write_parts(
             }
             match parts_now(items, service, account) {
                 Ok((named, _)) if named == old => {
-                    remove_parts(items, service, account, start, 0, 0);
+                    let _ = remove_parts(items, service, account, start, 0, 0);
                     return Err(e);
                 }
                 Ok(_) => {}
@@ -204,14 +202,14 @@ fn write_parts(
             }
         }
         if start != old {
-            remove_parts(items, service, account, start, chunks.len(), 0);
+            let _ = remove_parts(items, service, account, start, chunks.len(), 0);
         }
         chunks.len()
     };
     if read(items, service, account)?.as_deref() != Some(value) {
         return Err(KeychainError::NotStored);
     }
-    remove_parts(
+    let _ = remove_parts(
         items,
         service,
         account,
@@ -227,12 +225,13 @@ pub fn delete(items: &dyn Items, service: &str, account: &str) -> Result<bool, K
         return items.remove(service, account);
     }
     let (old, before) = parts_now(items, service, account)?;
-    let existed = items.remove(service, account)?;
-    remove_parts(items, service, account, old, 0, before);
+    let mut parts = remove_parts(items, service, account, old, 0, before);
     if service == crate::accounts::codex::store::SERVICE {
-        remove_parts(items, service, account, MAX_PARTS - old, 0, 0);
+        let other = remove_parts(items, service, account, MAX_PARTS - old, 0, 0);
+        parts = parts.and(other);
     }
-    Ok(existed)
+    parts?;
+    items.remove(service, account)
 }
 
 fn remove_parts(
@@ -242,14 +241,20 @@ fn remove_parts(
     start: usize,
     from: usize,
     named: usize,
-) {
+) -> Result<(), KeychainError> {
+    let mut outcome = Ok(());
     for i in from..MAX_PARTS {
         let name = part_name(account, start + i);
-        if i >= named && !matches!(items.get(service, &name), Ok(Some(_))) {
-            break;
+        if i >= named {
+            match items.get(service, &name) {
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(e) => return outcome.and(Err(e)),
+            }
         }
-        let _ = items.remove(service, &name);
+        outcome = outcome.and(items.remove(service, &name).map(|_| ()));
     }
+    outcome
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -12,10 +13,10 @@ use serde_json::{json, Value};
 use super::agent::{parse_endpoints, parse_saved, Endpoint, Saved};
 use super::standing;
 use super::wire::{
-    parse_add, parse_claude_list, parse_claude_usage, parse_cost, parse_lanes, parse_limits,
-    parse_move_plan, parse_move_result, parse_outcome, parse_providers, parse_usage,
-    still_refreshing, working_ticket, AddProgress, Call, ClaudeList, ClaudeUsage, CostReply, Lane,
-    LimitsStatus, MovePlan, MoveResult, Outcome, ProviderList, Renewal,
+    parse_add, parse_calm, parse_claude_list, parse_claude_usage, parse_cost, parse_errors,
+    parse_lanes, parse_limits, parse_move_plan, parse_move_result, parse_outcome, parse_providers,
+    parse_usage, still_refreshing, working_ticket, AddProgress, Call, ClaudeList, ClaudeUsage,
+    CostReply, Lane, LimitsStatus, MovePlan, MoveResult, Outcome, ProviderList, Renewal,
 };
 use crate::actions::{Socket, Transport};
 use crate::chat::data::DataRoot;
@@ -25,14 +26,28 @@ const SETTLE_LIMIT: Duration = Duration::from_secs(150);
 
 const USAGE: &str = "usage";
 
+fn closed_or_missing(error: &ClientError) -> bool {
+    match error {
+        ClientError::Closed | ClientError::NotRunning(_) => true,
+        ClientError::Io(e) => matches!(
+            e.kind(),
+            ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::NotConnected
+        ),
+        _ => false,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub attached: bool,
+    pub lost: bool,
     pub claude: ClaudeList,
     pub lanes: Vec<Lane>,
     pub providers: ProviderList,
     pub usage: BTreeMap<String, BTreeMap<String, UsageReport>>,
     pub standing: BTreeMap<String, BTreeMap<String, Standing>>,
+    pub limit_errors: BTreeMap<String, BTreeMap<String, String>>,
+    pub limit_calm: BTreeMap<String, BTreeSet<String>>,
     pub claude_usage: ClaudeUsage,
     pub limits: LimitsStatus,
     pub cost: Option<CostReply>,
@@ -58,6 +73,8 @@ struct Forced {
     providers: BTreeMap<String, BTreeMap<String, UsageReport>>,
     standing: BTreeMap<String, BTreeMap<String, Standing>>,
     claude: Option<ClaudeUsage>,
+    errors: BTreeMap<String, BTreeMap<String, String>>,
+    calm: BTreeMap<String, BTreeSet<String>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -156,7 +173,12 @@ impl Accounts {
         let result = transport.call(call.op, call.args.clone());
         if let Err(e) = &result {
             if switches::detaches(e) {
-                self.update(|s| *s = Snapshot::default());
+                self.update(|s| {
+                    *s = Snapshot {
+                        lost: closed_or_missing(e),
+                        ..Snapshot::default()
+                    }
+                });
                 lock(&self.attempts).clear();
             }
         }
@@ -289,6 +311,8 @@ impl Accounts {
             if let Some(v) = self.settled(first, Call::providers_usage(&p.id, false)) {
                 forced.providers.insert(p.id.clone(), parse_usage(&v));
                 forced.standing.insert(p.id.clone(), standing::parse(&v));
+                forced.errors.insert(p.id.clone(), parse_errors(&v));
+                forced.calm.insert(p.id.clone(), parse_calm(&v));
             }
         }
         forced.claude = self
@@ -311,6 +335,7 @@ impl Accounts {
                 if !switches::detaches(&e) {
                     self.update(|s| {
                         s.attached = true;
+                        s.lost = false;
                         s.error = Some(message(&e));
                     });
                 }
@@ -334,6 +359,8 @@ impl Accounts {
         }
         let mut usage = BTreeMap::new();
         let mut standings = BTreeMap::new();
+        let mut errors = BTreeMap::new();
+        let mut calm = BTreeMap::new();
         if let (true, Ok(list)) = (sync, &providers) {
             for p in list.providers.iter().filter(|p| p.can(USAGE)) {
                 if let Some(reports) = forced.providers.remove(&p.id) {
@@ -342,9 +369,16 @@ impl Accounts {
                         p.id.clone(),
                         forced.standing.remove(&p.id).unwrap_or_default(),
                     );
+                    errors.insert(
+                        p.id.clone(),
+                        forced.errors.remove(&p.id).unwrap_or_default(),
+                    );
+                    calm.insert(p.id.clone(), forced.calm.remove(&p.id).unwrap_or_default());
                 } else if let Ok(v) = self.call(&Call::providers_usage(&p.id, false)) {
                     usage.insert(p.id.clone(), parse_usage(&v));
                     standings.insert(p.id.clone(), standing::parse(&v));
+                    errors.insert(p.id.clone(), parse_errors(&v));
+                    calm.insert(p.id.clone(), parse_calm(&v));
                 }
             }
         }
@@ -364,6 +398,7 @@ impl Accounts {
         };
         self.update(|s| {
             s.attached = true;
+            s.lost = false;
             s.claude = claude;
             if let Ok(lanes) = lanes {
                 s.lanes = lanes;
@@ -377,6 +412,8 @@ impl Accounts {
             if sync {
                 s.usage = usage;
                 s.standing = standings;
+                s.limit_errors = errors;
+                s.limit_calm = calm;
             }
             if let Some(read) = claude_usage.filter(|_| on) {
                 s.claude_usage = read;
@@ -384,6 +421,8 @@ impl Accounts {
             if !sync && !on {
                 s.usage.clear();
                 s.standing.clear();
+                s.limit_errors.clear();
+                s.limit_calm.clear();
                 s.claude_usage = ClaudeUsage::default();
             }
             s.error = None;
@@ -598,17 +637,24 @@ impl Accounts {
         provider: &str,
         id: &str,
     ) -> Result<(), String> {
-        self.send(switches, &Call::providers_remove(provider, id))
-            .map(|_| ())
+        let v = self.send(switches, &Call::providers_remove(provider, id))?;
+        if v.get("removed") == Some(&Value::Bool(false)) {
+            return Err(t::accounts::remove_slow().to_owned());
+        }
+        Ok(())
     }
 
     pub fn refresh_usage(&self, switches: &Switches, provider: &str) -> Result<(), String> {
         let v = self.send(switches, &Call::providers_usage(provider, true))?;
         let reports = parse_usage(&v);
         let reached = standing::parse(&v);
+        let errors = parse_errors(&v);
+        let calm = parse_calm(&v);
         self.update(|s| {
             s.usage.insert(provider.to_owned(), reports);
             s.standing.insert(provider.to_owned(), reached);
+            s.limit_errors.insert(provider.to_owned(), errors);
+            s.limit_calm.insert(provider.to_owned(), calm);
         });
         Ok(())
     }

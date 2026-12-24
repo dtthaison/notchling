@@ -74,7 +74,7 @@ fn a_damaged_or_missing_part_is_an_error_never_a_wrong_value() {
     let changed = format!("QUFB{}", &part[4..]);
     kc.write(CODEX, &part_name("u:w", 1), &changed).unwrap();
     assert_eq!(read(&Plain(&kc), CODEX, "u:w"), Err(KeychainError::Damaged));
-    kc.delete(CODEX, &part_name("u:w", 1));
+    kc.delete(CODEX, &part_name("u:w", 1)).unwrap();
     assert_eq!(read(&Plain(&kc), CODEX, "u:w"), Err(KeychainError::Damaged));
 }
 
@@ -103,6 +103,56 @@ fn delete_removes_the_header_and_every_part() {
     assert_eq!(kc.get(CODEX, "u:w"), None);
     for i in 0..8 {
         assert_eq!(kc.get(CODEX, &part_name("u:w", i)), None);
+    }
+}
+
+#[test]
+fn a_delete_that_fails_keeps_the_header_so_a_second_try_finds_every_part() {
+    let kc = FakeKeychain::new();
+    write(&Plain(&kc), CODEX, "u:w", &fake_value(6_000)).unwrap();
+    kc.fail_deletes(true);
+    assert!(delete(&Checked(&kc), CODEX, "u:w").is_err());
+    let tried = kc
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("delete "))
+        .count();
+    assert!(tried >= 6, "every part is tried: {tried}");
+    assert!(kc.get(CODEX, "u:w").is_some());
+    kc.fail_deletes(false);
+    delete(&Checked(&kc), CODEX, "u:w").unwrap();
+    assert_eq!(kc.get(CODEX, "u:w"), None);
+    for i in 0..8 {
+        assert_eq!(kc.get(CODEX, &part_name("u:w", i)), None);
+    }
+    delete(&Checked(&kc), CODEX, "u:w").unwrap();
+}
+
+#[test]
+fn one_part_that_stays_behind_is_repaired_by_a_write_and_removed_by_a_second_try() {
+    for stuck in [0, 2, 4] {
+        let kc = FakeKeychain::new();
+        let value = fake_value(5_000);
+        write(&Plain(&kc), CODEX, "u:w", &value).unwrap();
+        let part = part_name("u:w", stuck);
+        kc.fail_delete_of(Some(&part));
+        assert!(delete(&Checked(&kc), CODEX, "u:w").is_err());
+        assert!(kc.get(CODEX, &part).is_some());
+        assert_eq!(read(&Plain(&kc), CODEX, "u:w"), Err(KeychainError::Damaged));
+
+        write(&Plain(&kc), CODEX, "u:w", &value).unwrap();
+        assert_eq!(
+            read(&Plain(&kc), CODEX, "u:w").unwrap().as_deref(),
+            Some(value.as_str())
+        );
+
+        assert!(delete(&Checked(&kc), CODEX, "u:w").is_err());
+        kc.fail_delete_of(None);
+        delete(&Checked(&kc), CODEX, "u:w").unwrap();
+        assert_eq!(kc.get(CODEX, "u:w"), None);
+        for i in 0..5 {
+            assert_eq!(kc.get(CODEX, &part_name("u:w", i)), None);
+        }
     }
 }
 

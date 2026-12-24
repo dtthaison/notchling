@@ -32,6 +32,25 @@ pub struct Observed {
     pub usage: Option<AccountUsage>,
 }
 
+pub fn windows_of(usage: Option<&AccountUsage>, now: f64) -> Vec<(String, Option<UsageWindow>)> {
+    let fresh = usage.filter(|u| now - u.fetched <= IN_USE_FRESH_FOR);
+    let mut windows = vec![
+        ("5-hour".to_string(), fresh.and_then(|u| u.session)),
+        ("weekly".to_string(), fresh.and_then(|u| u.week)),
+    ];
+    if let Some(u) = fresh {
+        windows.extend(u.other.iter().map(|o| (o.name.clone(), Some(o.window))));
+    }
+    windows
+}
+
+pub fn shown_windows(windows: &[(String, Option<UsageWindow>)]) -> Vec<(String, f64, Option<f64>)> {
+    windows
+        .iter()
+        .filter_map(|(n, w)| w.map(|w| (n.clone(), w.percent, w.resets_at)))
+        .collect()
+}
+
 enum Outcome {
     Switched,
     Announced,
@@ -131,29 +150,11 @@ impl ClaudeWatcher {
             self.active_seen = Some((active.id.clone(), now));
         }
         let usage = self.source.usage(&active.id);
-        let fresh = usage
-            .as_ref()
-            .is_some_and(|u| now - u.fetched <= IN_USE_FRESH_FOR);
-        let mut windows: Vec<(String, Option<UsageWindow>)> = vec![
-            (
-                "5-hour".into(),
-                usage.as_ref().filter(|_| fresh).and_then(|u| u.session),
-            ),
-            (
-                "weekly".into(),
-                usage.as_ref().filter(|_| fresh).and_then(|u| u.week),
-            ),
-        ];
-        if let Some(u) = usage.as_ref().filter(|_| fresh) {
-            windows.extend(u.other.iter().map(|o| (o.name.clone(), Some(o.window))));
-        }
+        let windows = windows_of(usage.as_ref(), now);
         self.observed = Observed {
             active_id: Some(active.id.clone()),
             active_email: Some(active.email.clone()),
-            windows: windows
-                .iter()
-                .filter_map(|(n, w)| w.map(|w| (n.clone(), w.percent, w.resets_at)))
-                .collect(),
+            windows: shown_windows(&windows),
             last_switch: self.last_switch,
             checked: Some(now),
             usage: usage.clone(),

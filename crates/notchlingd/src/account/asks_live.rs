@@ -1,5 +1,7 @@
 use crate::account_asks::Book;
 use crate::account_ids::AccountIds;
+use crate::accounts_ops::AccountsOps;
+use crate::accounts_signin::SignIns;
 use crate::acting_ops::ActingOps;
 use crate::providers_ops::ProvidersOps;
 use crate::switches::SwitchFlag;
@@ -12,6 +14,7 @@ use std::sync::Arc;
 
 pub struct LiveBook {
     pub claude: Arc<ClaudeAccounts>,
+    pub signins: Arc<SignIns>,
     pub providers: Arc<ProvidersOps>,
     pub acting: Arc<ActingOps>,
     pub orgs: Organizations,
@@ -22,7 +25,7 @@ pub struct LiveBook {
 
 impl LiveBook {
     pub fn new(
-        claude: Arc<ClaudeAccounts>,
+        accounts_ops: &AccountsOps,
         providers: Arc<ProvidersOps>,
         acting: Arc<ActingOps>,
         orgs: Organizations,
@@ -31,7 +34,8 @@ impl LiveBook {
         home: &Path,
     ) -> LiveBook {
         LiveBook {
-            claude,
+            claude: accounts_ops.store(),
+            signins: accounts_ops.signins(),
             providers,
             acting,
             orgs,
@@ -45,6 +49,10 @@ impl LiveBook {
 impl Book for LiveBook {
     fn claude(&self) -> Snapshot {
         self.claude.snapshot()
+    }
+
+    fn signing_in(&self) -> bool {
+        self.signins.running()
     }
 
     fn lanes(&self) -> Vec<Lane> {

@@ -9,7 +9,7 @@ pub trait Keychain: Send + Sync {
         Ok(self.read(service, account))
     }
     fn write(&self, service: &str, account: &str, value: &str) -> Result<(), KeychainError>;
-    fn delete(&self, service: &str, account: &str);
+    fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError>;
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -65,6 +65,14 @@ pub fn read_outcome(ran: Option<(i32, String)>) -> Result<Option<String>, Keycha
     }
 }
 
+pub fn delete_outcome(ran: Option<(i32, String)>) -> Result<(), KeychainError> {
+    match ran {
+        Some((0 | NOT_FOUND, _)) => Ok(()),
+        Some((status, _)) => Err(KeychainError::Refused(status)),
+        None => Err(KeychainError::Run("security didn't finish".into())),
+    }
+}
+
 impl Keychain for SecurityTool {
     fn read(&self, service: &str, account: &str) -> Option<String> {
         self.read_checked(service, account).ok().flatten()
@@ -86,11 +94,11 @@ impl Keychain for SecurityTool {
         }
     }
 
-    fn delete(&self, service: &str, account: &str) {
+    fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
         let args = ["delete-generic-password", "-s", service, "-a", account]
             .map(String::from)
             .to_vec();
-        let _ = SecurityTool::run(&args, None);
+        delete_outcome(SecurityTool::run(&args, None))
     }
 }
 
@@ -100,6 +108,8 @@ pub struct FakeKeychain {
     calls: Mutex<Vec<String>>,
     fail_writes: Mutex<bool>,
     fail_reads: Mutex<bool>,
+    fail_deletes: Mutex<bool>,
+    stuck: Mutex<Option<String>>,
 }
 
 impl FakeKeychain {
@@ -126,6 +136,14 @@ impl FakeKeychain {
 
     pub fn fail_reads(&self, on: bool) {
         *lock(&self.fail_reads) = on;
+    }
+
+    pub fn fail_deletes(&self, on: bool) {
+        *lock(&self.fail_deletes) = on;
+    }
+
+    pub fn fail_delete_of(&self, account: Option<&str>) {
+        *lock(&self.stuck) = account.map(str::to_string);
     }
 
     pub fn get(&self, service: &str, account: &str) -> Option<String> {
@@ -166,9 +184,13 @@ impl Keychain for FakeKeychain {
         Ok(())
     }
 
-    fn delete(&self, service: &str, account: &str) {
+    fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
         lock(&self.calls).push(format!("delete {service}/{account}"));
+        if *lock(&self.fail_deletes) || lock(&self.stuck).as_deref() == Some(account) {
+            return Err(KeychainError::Refused(1));
+        }
         lock(&self.items).remove(&(service.to_string(), account.to_string()));
+        Ok(())
     }
 }
 
@@ -197,6 +219,17 @@ mod tests {
         assert!(fake.read_checked("s", "a").is_err());
         fake.fail_reads(false);
         assert_eq!(fake.read_checked("s", "a"), Ok(Some("v".into())));
+    }
+
+    #[test]
+    fn an_item_that_is_not_there_counts_as_deleted() {
+        assert_eq!(delete_outcome(Some((0, String::new()))), Ok(()));
+        assert_eq!(delete_outcome(Some((44, String::new()))), Ok(()));
+        assert_eq!(
+            delete_outcome(Some((36, String::new()))),
+            Err(KeychainError::Refused(36))
+        );
+        assert!(delete_outcome(None).is_err());
     }
 
     #[test]
@@ -257,9 +290,10 @@ mod tests {
         let fake = FakeKeychain::new().with("s", "a", "v");
         assert_eq!(fake.read("s", "a").as_deref(), Some("v"));
         assert_eq!(fake.write("s", "b", "w"), Ok(()));
-        fake.delete("s", "a");
+        assert_eq!(fake.delete("s", "a"), Ok(()));
+        assert_eq!(fake.delete("s", "a"), Ok(()), "not found is deleted");
         assert_eq!(fake.read("s", "a"), None);
-        assert_eq!(fake.calls().len(), 4);
+        assert_eq!(fake.calls().len(), 5);
         let shown = format!("{:?}", plan_write("s", "a", "secret").unwrap());
         assert!(!shown.contains("secret") && !shown.contains(&hex("secret")));
     }

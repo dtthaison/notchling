@@ -69,6 +69,7 @@ impl From<(u16, u16)> for BridgeListen {
 #[derive(Debug)]
 pub enum DaemonError {
     AlreadyRunning(PathBuf),
+    ServedNobody,
     Io(io::Error),
 }
 
@@ -77,6 +78,9 @@ impl std::fmt::Display for DaemonError {
         match self {
             DaemonError::AlreadyRunning(socket) => {
                 write!(f, "a notchling daemon already serves {}", socket.display())
+            }
+            DaemonError::ServedNobody => {
+                write!(f, "the daemon closed every connection it got, so it ends")
             }
             DaemonError::Io(e) => write!(f, "{e}"),
         }
@@ -216,6 +220,7 @@ pub struct DaemonOptions {
     pub disk: Option<Arc<dyn crate::disk::FreeSpace>>,
     pub replaced: Option<u32>,
     pub running: Option<&'static notchling_engine::vault::exec::Groups>,
+    pub limits: Limits,
 }
 
 impl Default for DaemonOptions {
@@ -230,6 +235,7 @@ impl Default for DaemonOptions {
             disk: None,
             replaced: None,
             running: None,
+            limits: Limits::default(),
         }
     }
 }
@@ -362,7 +368,7 @@ pub fn run(
             allowlist,
             events: Some(logs.bus.clone()),
             version: env!("CARGO_PKG_VERSION").to_string(),
-            limits: Limits::default(),
+            limits: options.limits,
         },
         handler.clone(),
     )
@@ -426,7 +432,12 @@ pub fn run(
     let mut last_poll = Instant::now();
     let mut gauge = open_files::Gauge::default();
     let mut last_files_check = Instant::now();
+    let mut served_nobody = false;
     while !stop() {
+        if handle.serves_nobody() {
+            served_nobody = true;
+            break;
+        }
         if let Some(log) = log
             .as_ref()
             .filter(|_| last_log_check.elapsed() >= CHECK_EVERY)
@@ -477,7 +488,9 @@ pub fn run(
     wired.release();
     logs.bus.push(Event::new(
         &DaemonStopped {
-            cause: if signals::stop_requested() {
+            cause: if served_nobody {
+                StopCause::ServedNobody
+            } else if signals::stop_requested() {
                 StopCause::Signal
             } else {
                 StopCause::Quit
@@ -490,6 +503,9 @@ pub fn run(
     logs.close(Duration::from_secs(2));
     room.release();
     drop(handle);
+    if served_nobody {
+        return Err(DaemonError::ServedNobody);
+    }
     served
 }
 

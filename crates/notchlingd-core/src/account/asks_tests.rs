@@ -899,3 +899,17 @@ fn lanes_summary_lists_only_the_callers_lanes_without_names() {
         .unwrap();
     assert_eq!(none["lanes"], json!([]));
 }
+
+#[test]
+fn an_add_never_cancels_a_sign_in_the_user_began() {
+    let r = rig("signing-in");
+    let id = r.card("add", json!({"tool": "claude"}));
+    r.book.with(|w| w.signing_in = true);
+    let busy = r.ask("add", json!({"tool": "claude"})).unwrap_err();
+    assert_eq!(reason(&busy), "busy");
+    assert!(r.ask("add", json!({"tool": "codex"})).is_ok());
+    let refused = r.apply(&id, json!({"login": "L1"})).unwrap_err();
+    assert_eq!(reason(&refused), "stale", "rechecked at Allow");
+    assert!(r.ran().is_empty());
+    assert_eq!(r.state(&id), "withdrawn");
+}
