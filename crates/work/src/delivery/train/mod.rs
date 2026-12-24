@@ -3,6 +3,7 @@ pub mod gates;
 pub mod github;
 pub mod history;
 pub mod host;
+pub mod landed;
 pub mod machine;
 pub mod machine_bisect;
 pub mod quarantine;
@@ -21,6 +22,8 @@ mod checks_tests;
 mod gates_tests;
 #[cfg(test)]
 mod history_tests;
+#[cfg(test)]
+mod landed_tests;
 #[cfg(test)]
 mod machine_bisect_tests;
 #[cfg(test)]

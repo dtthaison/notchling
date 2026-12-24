@@ -1,7 +1,8 @@
-use super::{landed, REPO};
+use super::{case_of, landed, REPO};
 use crate::delivery_train::rig_tests::pull;
 use notchling_work::delivery::autonomy::{self, Level};
 use notchling_work::delivery::revert::{self, Seen};
+use notchling_work::delivery::train::landed::Ground;
 use notchling_work::delivery::train::machine::{Landing, Phase};
 use notchling_work::delivery::train::store;
 
@@ -28,6 +29,10 @@ fn github_away_at_any_step_goes_on_where_it_stopped() {
     ] {
         let mut case = landed(&format!("revert-away-{step}"));
         case.redden("cand1");
+        if step == "on_main" {
+            case.redden("other");
+            case.rig.host.with(|s| s.main = "other".into());
+        }
         case.rig.host.with(|s| {
             s.down.insert(step);
         });
@@ -50,9 +55,7 @@ fn github_away_at_any_step_goes_on_where_it_stopped() {
 fn progress_lost_between_two_writes_opens_no_second_pull_request_or_drop() {
     let case = landed("revert-lost");
     case.redden("cand1");
-    case.rig.host.with(|s| {
-        s.running.insert("cand2".into());
-    });
+    case.hang("cand2");
     case.cycles(4);
     assert_eq!(case.pulls(), 1);
     revert::change(case.rig.tmp.path(), REPO, "cand1", |r| {
@@ -92,9 +95,7 @@ fn two_daemons_open_one_pull_request_and_drop_one_level() {
 fn a_restart_after_main_moved_to_the_revert_still_ends_the_hold() {
     let mut case = landed("revert-crash");
     case.redden("cand1");
-    case.rig.host.with(|s| {
-        s.running.insert("cand2".into());
-    });
+    case.hang("cand2");
     case.cycles(4);
     let Some(Phase::Testing(run)) = case.phase() else {
         panic!("the revert is being tested: {:?}", case.phase());
@@ -113,6 +114,8 @@ fn a_restart_after_main_moved_to_the_revert_still_ends_the_hold() {
             members: run.members.clone(),
             then: Vec::new(),
             bisected: false,
+            waited: 0,
+            ground: Some(Ground::default()),
         });
         Ok(state)
     })
@@ -125,12 +128,54 @@ fn a_restart_after_main_moved_to_the_revert_still_ends_the_hold() {
 }
 
 #[test]
+fn a_landing_saved_just_before_main_moved_is_watched_after_a_restart() {
+    let mut case = case_of("revert-crash-landing", 3, true, Some(Vec::new()));
+    case.hang("cand1");
+    case.cycles(1);
+    let Some(Phase::Testing(run)) = case.phase() else {
+        panic!("it is being tested: {:?}", case.phase());
+    };
+    case.settle("cand1");
+    case.rig.host.with(|s| {
+        s.main = run.candidate.clone();
+        s.landed.push((run.base.clone(), run.candidate.clone()));
+        s.ready.clear();
+    });
+    store::modify(case.rig.tmp.path(), REPO, |kept| {
+        let mut state = kept.expect("kept");
+        state.phase = Phase::Landing(Landing {
+            base: run.base.clone(),
+            sha: run.candidate.clone(),
+            members: run.members.clone(),
+            then: Vec::new(),
+            bisected: false,
+            waited: 0,
+            ground: Some(Ground {
+                mark: 2,
+                ..Ground::default()
+            }),
+        });
+        Ok(state)
+    })
+    .expect("modify");
+    case.restart();
+    case.cycles(1);
+    assert_eq!(case.record().ground.mark, 2);
+    case.redden("cand1");
+    case.cycles(8);
+    assert_eq!(
+        case.record().seen,
+        Seen::Reverted,
+        "{:?}",
+        case.told.lines()
+    );
+}
+
+#[test]
 fn a_look_at_main_that_fails_while_the_revert_lands_does_not_send_it_back() {
     let case = landed("revert-blip");
     case.redden("cand1");
-    case.rig.host.with(|s| {
-        s.running.insert("cand2".into());
-    });
+    case.hang("cand2");
     case.cycles(4);
     case.rig.host.with(|s| {
         s.running.clear();
@@ -182,11 +227,9 @@ fn an_old_revert_nobody_approved_does_not_hide_a_newer_broken_landing() {
     })
     .expect("resume");
     autonomy::set_local(case.rig.tmp.path(), REPO, Level::Tiered, None, "app", 2).expect("level");
-    case.rig.host.with(|s| {
-        s.red.remove("cand1");
-        s.ready.push(pull(2));
-    });
-    case.cycles(3);
+    case.settle("cand1");
+    case.rig.host.with(|s| s.ready.push(pull(2)));
+    case.cycles(2);
     assert_eq!(case.landings(), 2, "{:?}", case.told.lines());
     let second = case.rig.main();
     case.redden(&second);

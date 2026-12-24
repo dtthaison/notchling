@@ -1,4 +1,5 @@
 use super::checks::CheckRun;
+use super::landed::Look;
 use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
 use crate::delivery::shadow::End;
@@ -157,6 +158,16 @@ pub trait Host: Send + Sync {
 
     fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError>;
 
+    fn look(&self, repo: &Repo, sha: &str, mark: u64, names: &[String]) -> Result<Look, HostError>;
+
+    fn rerun_since(
+        &self,
+        repo: &Repo,
+        sha: &str,
+        mark: u64,
+        names: &[String],
+    ) -> Result<Reran, HostError>;
+
     fn diagnose(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Vec<Flaky>, HostError>;
 
     fn fast_forward(
@@ -205,6 +216,14 @@ impl Host for NotSetUp {
     }
 
     fn rerun(&self, _: &Repo, _: &str, _: &[String]) -> Result<Reran, HostError> {
+        Err(HostError::NotSetUp(WHY.into()))
+    }
+
+    fn look(&self, _: &Repo, _: &str, _: u64, _: &[String]) -> Result<Look, HostError> {
+        Err(HostError::NotSetUp(WHY.into()))
+    }
+
+    fn rerun_since(&self, _: &Repo, _: &str, _: u64, _: &[String]) -> Result<Reran, HostError> {
         Err(HostError::NotSetUp(WHY.into()))
     }
 

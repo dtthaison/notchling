@@ -71,14 +71,22 @@ fn case_of(tag: &str, phase: u8, app: bool, persons: Option<Vec<u64>>) -> Case {
     Case { rig, told }
 }
 
-fn landed(tag: &str) -> Case {
-    let case = case_of(tag, 3, true, Some(Vec::new()));
-    case.cycles(3);
-    assert_eq!(case.rig.main(), "cand1");
+fn landed_with(tag: &str, persons: Option<Vec<u64>>) -> Case {
+    let case = case_of(tag, 3, true, persons);
+    case.first_lands();
     case
 }
 
+fn landed(tag: &str) -> Case {
+    landed_with(tag, Some(Vec::new()))
+}
+
 impl Case {
+    fn first_lands(&self) {
+        self.cycles(2);
+        assert_eq!(self.rig.main(), "cand1");
+    }
+
     fn cycles(&self, count: usize) {
         for _ in 0..count {
             self.rig.tick();
@@ -108,6 +116,24 @@ impl Case {
         self.rig.host.with(|s| {
             s.red.insert(sha.to_string());
         });
+    }
+
+    fn hang(&self, sha: &str) {
+        self.rig.host.with(|s| {
+            s.running.insert(sha.to_string());
+        });
+    }
+
+    fn settle(&self, sha: &str) {
+        self.rig.host.with(|s| {
+            s.red.remove(sha);
+            s.running.remove(sha);
+            s.cancelled.remove(sha);
+        });
+    }
+
+    fn reruns(&self) -> Vec<String> {
+        self.rig.host.with(|s| s.reruns.clone())
     }
 
     fn level(&self) -> Level {
@@ -171,7 +197,7 @@ fn a_landing_that_turns_main_red_twice_is_held_dropped_a_level_and_taken_back() 
     let case = landed("revert-red");
     case.redden("cand1");
     case.cycles(1);
-    assert_eq!(case.rig.host.with(|s| s.reruns.clone()), vec!["cand1"]);
+    assert_eq!(case.reruns(), vec!["cand1"]);
     assert_eq!(case.pulls(), 0, "one failure is not yet broken");
 
     case.cycles(8);
@@ -219,9 +245,7 @@ fn a_landing_that_turns_main_red_twice_is_held_dropped_a_level_and_taken_back() 
 fn the_hold_names_the_pull_request_and_the_failed_check_until_the_revert_lands() {
     let case = landed("revert-hold");
     case.redden("cand1");
-    case.rig.host.with(|s| {
-        s.running.insert("cand2".into());
-    });
+    case.hang("cand2");
     case.cycles(6);
     assert_eq!(
         case.hold().as_deref(),
@@ -237,30 +261,29 @@ fn a_check_that_passes_when_run_again_changes_nothing() {
         s.flaky.insert("cand1".into());
     });
     case.cycles(5);
-    assert_eq!(case.rig.host.with(|s| s.reruns.len()), 1);
+    assert_eq!(case.reruns().len(), 1);
     case.nothing_taken_back();
 }
 
 #[test]
 fn a_check_that_still_runs_changes_nothing() {
     let case = landed("revert-running");
-    case.rig.host.with(|s| {
-        s.running.insert("cand1".into());
-    });
+    case.hang("cand1");
     case.cycles(5);
-    assert!(case.rig.host.with(|s| s.reruns.is_empty()));
+    assert!(case.reruns().is_empty());
     case.nothing_taken_back();
 }
 
 #[test]
-fn a_landing_that_was_green_once_is_not_looked_at_again() {
+fn a_landing_whose_checks_all_passed_is_not_looked_at_again() {
     let case = landed("revert-green");
-    case.wait(91 * 60);
     case.cycles(1);
     assert_eq!(case.record().seen, Seen::Green);
+    let looks = case.rig.host.with(|s| s.looks);
     case.redden("cand1");
     case.cycles(5);
-    assert!(case.rig.host.with(|s| s.reruns.is_empty()));
+    assert_eq!(case.rig.host.with(|s| s.looks), looks);
+    assert!(case.reruns().is_empty());
     case.nothing_taken_back();
 }
 
@@ -270,14 +293,13 @@ fn a_landing_older_than_48_hours_is_left_alone() {
     case.wait(49 * 3600);
     case.redden("cand1");
     case.cycles(5);
-    assert!(case.rig.host.with(|s| s.reruns.is_empty()));
+    assert!(case.reruns().is_empty());
     case.nothing_taken_back();
 }
 
 #[test]
 fn a_landing_a_person_approved_is_never_reverted() {
-    let case = case_of("revert-person", 3, true, Some(vec![1]));
-    case.cycles(3);
+    let case = landed_with("revert-person", Some(vec![1]));
     case.redden("cand1");
     case.cycles(8);
     case.nothing_taken_back();
@@ -285,8 +307,7 @@ fn a_landing_a_person_approved_is_never_reverted() {
 
 #[test]
 fn an_approval_github_could_not_show_at_landing_is_read_again_before_reverting() {
-    let case = case_of("revert-person-late", 3, true, None);
-    case.cycles(3);
+    let case = landed_with("revert-person-late", None);
     case.redden("cand1");
     case.cycles(3);
     assert_eq!(case.pulls(), 0, "nothing while GitHub does not say");
@@ -313,8 +334,9 @@ fn a_record_of_an_older_version_is_left_alone() {
 
 #[test]
 fn a_check_that_already_failed_before_the_landing_reverts_nothing() {
-    let case = landed("revert-before");
+    let case = case_of("revert-before", 3, true, Some(Vec::new()));
     case.redden("main0");
+    case.first_lands();
     case.redden("cand1");
     case.cycles(5);
     case.nothing_taken_back();
@@ -325,10 +347,11 @@ fn a_check_that_already_failed_before_the_landing_reverts_nothing() {
 fn without_a_delivery_app_or_below_phase_3_nothing_is_watched() {
     for (tag, phase, app) in [("revert-noapp", 3, false), ("revert-phase", 2, true)] {
         let case = case_of(tag, phase, app, Some(Vec::new()));
-        case.cycles(3);
+        case.first_lands();
         case.redden("cand1");
         case.cycles(5);
-        assert!(case.rig.host.with(|s| s.reruns.is_empty()), "{tag}");
+        assert!(case.reruns().is_empty(), "{tag}");
+        assert_eq!(case.rig.host.with(|s| s.looks), 0, "{tag}");
         assert_eq!(case.pulls(), 0, "{tag}");
         assert_eq!(case.hold(), None, "{tag}");
     }
@@ -367,9 +390,7 @@ fn a_main_that_already_passes_again_is_left_as_it_is() {
 fn a_main_a_person_repaired_meanwhile_is_not_reverted_and_they_are_told_once() {
     let case = landed("revert-repaired");
     case.redden("cand1");
-    case.rig.host.with(|s| {
-        s.running.insert("cand2".into());
-    });
+    case.hang("cand2");
     case.cycles(4);
     assert_eq!(case.pulls(), 1);
     case.rig.host.with(|s| {
@@ -385,6 +406,29 @@ fn a_main_a_person_repaired_meanwhile_is_not_reverted_and_they_are_told_once() {
         .iter()
         .filter(|l| l.contains("passes these checks again"));
     assert_eq!(again.count(), 1, "{told:?}");
+
+    case.redden("repaired");
+    case.cycles(6);
+    assert_eq!(case.rig.main(), "repaired", "that is another failure");
+    assert_eq!(case.pulls(), 1);
+    assert_eq!(case.told.lines(), told);
+}
+
+#[test]
+fn a_check_somebody_runs_again_by_hand_and_that_passes_stops_the_revert() {
+    let case = landed("revert-by-rerun");
+    case.redden("cand1");
+    case.hang("cand2");
+    case.cycles(4);
+    assert_eq!(case.pulls(), 1);
+    case.settle("cand1");
+    case.settle("cand2");
+    case.rig.host.with(|s| {
+        s.rounds.insert("cand1".into(), 3);
+    });
+    case.cycles(6);
+    assert_eq!(case.rig.main(), "cand1", "{:?}", case.told.lines());
+    assert_eq!(case.said("held main failed rust-test"), 1);
 }
 
 #[test]
@@ -434,9 +478,7 @@ fn another_pull_request_gets_no_exception_from_review() {
 fn a_revert_branch_somebody_else_pushed_to_is_an_ordinary_pull_request() {
     let case = landed("revert-pushed");
     case.redden("cand1");
-    case.rig.host.with(|s| {
-        s.running.insert("cand2".into());
-    });
+    case.hang("cand2");
     case.cycles(4);
     assert_eq!(case.pulls(), 1);
     case.rig.host.with(|s| {

@@ -1,6 +1,7 @@
-use super::revert::{arm, armed, ready, Revert};
+use super::revert::{arm, armed, ready, Revert, Seen};
 use super::shadow::DAY;
 use super::train::history::{Event, Kind};
+use super::train::landed::Ground;
 use notchling_engine::sessions::testutil::TempDir;
 
 const NOW: u64 = 10_000_000;
@@ -93,6 +94,120 @@ fn a_record_of_an_older_version_reads_and_names_no_member_to_act_on() {
     let kept = ready(dir.root(), "octo/hello").unwrap();
     assert_eq!(kept.len(), 1);
     assert!(kept[0].members().is_empty());
+}
+
+const TIMEOUT: u64 = 5_400;
+
+#[test]
+fn a_landing_holds_the_next_one_up_until_it_is_judged_or_a_timeout_is_over() {
+    let fresh = job("abc", "b", &[1], NOW);
+    assert!(fresh.holds_up(NOW + TIMEOUT - 1, TIMEOUT));
+    assert!(!fresh.holds_up(NOW + TIMEOUT, TIMEOUT));
+
+    let mut failed = fresh.clone();
+    failed.watch.once = vec!["rust-test".into()];
+    failed.watch.once_at = NOW + 60;
+    assert!(failed.holds_up(NOW + 50 * TIMEOUT, TIMEOUT), "one failure");
+
+    for seen in [Seen::Broken, Seen::Reverted, Seen::Green, Seen::Left] {
+        let judged = Revert {
+            seen,
+            ..failed.clone()
+        };
+        assert!(!judged.undecided());
+        assert!(!judged.holds_up(NOW, TIMEOUT));
+    }
+    let older = Revert {
+        heads: Vec::new(),
+        ..fresh
+    };
+    assert!(!older.holds_up(NOW, TIMEOUT));
+}
+
+#[test]
+fn a_landing_without_a_result_is_given_up_after_four_timeouts() {
+    let mut record = job("abc", "b", &[1], NOW);
+    assert!(!record.overdue(NOW + 4 * TIMEOUT - 1, TIMEOUT));
+    assert!(record.overdue(NOW + 4 * TIMEOUT, TIMEOUT));
+    record.watch.once = vec!["rust-test".into()];
+    record.watch.once_at = NOW + 3 * TIMEOUT;
+    assert!(!record.overdue(NOW + 4 * TIMEOUT, TIMEOUT));
+    assert!(record.overdue(NOW + 7 * TIMEOUT, TIMEOUT));
+}
+
+#[test]
+fn a_check_is_asked_for_again_at_most_five_times() {
+    let mut record = job("abc", "b", &[1], NOW);
+    record.watch.asks = 4;
+    assert!(record.may_ask(NOW, TIMEOUT));
+    assert!(!record.may_ask(NOW + 4 * TIMEOUT, TIMEOUT));
+    record.watch.asks = 5;
+    assert!(!record.may_ask(NOW, TIMEOUT));
+}
+
+#[test]
+fn a_revert_that_goes_nowhere_is_stuck_unless_somebody_was_told_why() {
+    let mut record = job("abc", "b", &[1], NOW);
+    record.seen = Seen::Broken;
+    record.broken_at = NOW + 60;
+    let late = NOW + 60 + 4 * TIMEOUT;
+    assert!(!record.stuck(late - 1, TIMEOUT));
+    assert!(record.stuck(late, TIMEOUT));
+    record.work.asked = vec!["the checks didn't finish in time".into()];
+    assert!(!record.stuck(late, TIMEOUT));
+    record.work.asked.clear();
+    record.work.blocked = Some("it conflicts".into());
+    assert!(!record.stuck(late, TIMEOUT));
+}
+
+#[test]
+fn an_old_landing_is_done_with_once_somebody_was_told() {
+    let mut record = job("abc", "b", &[1], NOW);
+    let late = NOW + 3 * DAY;
+    assert!(!record.wants_work(NOW), "nothing failed");
+    record.seen = Seen::Broken;
+    assert!(record.wants_work(late));
+    record.work.blocked = Some("it gave no result".into());
+    assert!(record.wants_work(late), "nobody knows yet");
+    record.work.told = true;
+    assert!(!record.wants_work(late));
+    assert!(record.wants_work(NOW + DAY));
+}
+
+#[test]
+fn a_landing_is_shown_for_two_days_and_as_long_as_its_revert_is_open() {
+    let late = NOW + 3 * DAY;
+    let kept = job("abc", "b", &[1], NOW);
+    assert!(
+        !kept.shown(NOW),
+        "nothing watches it without a delivery App"
+    );
+    let mut watched = kept.on(Ground {
+        mark: 7,
+        ..Ground::default()
+    });
+    assert!(watched.shown(NOW + DAY));
+    assert!(!watched.shown(late));
+    watched.seen = Seen::Broken;
+    assert!(watched.shown(late));
+    watched.work.blocked = Some("it conflicts".into());
+    watched.work.told = true;
+    assert!(!watched.shown(late));
+}
+
+#[test]
+fn a_landing_keeps_what_was_known_before_it() {
+    let dir = TempDir::new("revert-ground");
+    let ground = Ground {
+        mark: 7,
+        failed: vec!["guard".into()],
+        unsure: vec!["rust-test".into()],
+    };
+    arm(dir.root(), job("abc", "b", &[1], NOW).on(ground.clone())).unwrap();
+    let kept = &ready(dir.root(), "octo/hello").unwrap()[0];
+    assert_eq!(kept.ground, ground);
+    assert_eq!(kept.watch.mark, 7);
+    assert!(kept.undecided());
 }
 
 #[test]

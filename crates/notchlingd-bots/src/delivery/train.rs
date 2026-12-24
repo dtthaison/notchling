@@ -13,11 +13,10 @@ use notchling_work::delivery::train::checks::{judge, Checks};
 use notchling_work::delivery::train::gates::Policy;
 use notchling_work::delivery::train::github::gate_app;
 use notchling_work::delivery::train::history;
-use notchling_work::delivery::train::host::{Built, Host, Moved, Reran};
+use notchling_work::delivery::train::host::{Built, Host, Reran};
 use notchling_work::delivery::train::machine::{
     Command, Observation, Phase, Probe, State as TrainState,
 };
-use notchling_work::delivery::train::recheck;
 use notchling_work::delivery::train::store;
 use notchling_work::delivery::train::types::Member;
 use notchling_work::github::Repo;
@@ -34,6 +33,8 @@ pub const MERGE_OFF: &str =
     "the merge switch is off: no pull request merges without the maintainer until the user turns it on";
 pub const NOT_ALLOWED: &str =
     "Autonomy for this project is Ask: no pull request merges without the maintainer";
+pub const WAITS_FOR_MAIN: &str =
+    "nothing lands until the checks of the last landing on main are done";
 pub const EVERY_MS: i64 = 60_000;
 pub const STEPS: usize = 24;
 const NOTE_CHARS: usize = 300;
@@ -483,6 +484,10 @@ impl Train {
             }
             let now = (self.now)();
             let observed = self.observe(repo, &config, &state, pass.as_ref(), now)?;
+            if matches!(observed, Observation::Waits { .. }) {
+                report.notes.push(WAITS_FOR_MAIN.to_string());
+            }
+            self.revert_late(repo, &state.phase, &observed);
             if let Observation::Ready { main, pulls, .. } = &observed {
                 let seen: Vec<(u64, u64)> = pulls.iter().map(|p| (p.number, p.ready_at)).collect();
                 let _ = history::note_ready(&self.data_dir, &project, &seen);
@@ -500,12 +505,13 @@ impl Train {
                         .collect::<Vec<(u64, String)>>(),
                     landing.sha.clone(),
                     landing.base.clone(),
+                    landing.ground.clone().unwrap_or_default(),
                 )),
                 _ => None,
             };
             let was_held = state.holds.project.is_some();
             let first = state.advance(&config.train, observed);
-            if let Some((members, sha, base)) = landing {
+            if let Some((members, sha, base, ground)) = landing {
                 let prs: Vec<u64> = members.iter().map(|(n, _)| *n).collect();
                 let lines: u64 = prs
                     .iter()
@@ -532,7 +538,7 @@ impl Train {
                     .collect();
                 let undoes = self.undoes(repo, &landed);
                 if unattended {
-                    let mut job = Revert::new(&project, &sha, &base, &members, now);
+                    let mut job = Revert::new(&project, &sha, &base, &members, now).on(ground);
                     if undoes.is_some() {
                         job.seen = Seen::Left;
                     }
@@ -642,7 +648,6 @@ impl Train {
 
     fn observe(
         &self,
-
         repo: &Repo,
         config: &Config,
         state: &TrainState,
@@ -685,49 +690,7 @@ impl Train {
                 }
                 Probe::Testing { run, .. } => self.checks(repo, config, run, now),
             },
-            Phase::Landing(landing) => {
-                if let Some(seen) = self
-                    .revert_landing(repo, branch, landing, pass)
-                    .map_err(host)?
-                {
-                    return Ok(seen);
-                }
-                let mut held = state.clone();
-                if let Some(kept) = store::load(&self.data_dir, &repo.full())? {
-                    held.holds = kept.holds;
-                }
-                if held.blocked(&landing.members) {
-                    return Ok(Observation::MainMoved);
-                }
-                if let Err(reason) = self.may_land(repo) {
-                    if !pass.is_some_and(|p| p.lands(&landing.members)) {
-                        return Ok(Observation::NotAllowed { reason });
-                    }
-                }
-                if self.host.main_tip(repo, branch).map_err(host)? != landing.sha {
-                    let mut seen = self
-                        .host
-                        .recheck(repo, config, &landing.members)
-                        .map_err(host)?;
-                    if let Some(pass) = pass {
-                        pass.mark_standing(&mut seen);
-                    }
-                    let refusals = recheck::judge(&landing.members, &seen);
-                    if !refusals.is_empty() {
-                        return Ok(Observation::Refused { refusals });
-                    }
-                }
-                Ok(
-                    match self
-                        .host
-                        .fast_forward(repo, branch, &landing.base, &landing.sha)
-                        .map_err(host)?
-                    {
-                        Moved::Landed => Observation::Landed,
-                        Moved::MainMoved => Observation::MainMoved,
-                    },
-                )
-            }
+            Phase::Landing(landing) => self.land(repo, config, state, landing, pass),
         }
     }
 
@@ -828,6 +791,8 @@ impl Sweep for TrainSweep {
 pub mod asks;
 #[path = "budget_ops.rs"]
 pub mod budget_ops;
+#[path = "train_landing.rs"]
+mod landing;
 #[path = "merge_ops.rs"]
 pub mod merge_ops;
 #[path = "train_notes.rs"]

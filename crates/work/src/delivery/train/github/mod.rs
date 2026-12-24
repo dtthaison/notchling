@@ -26,11 +26,14 @@ mod refs_tests;
 #[cfg(test)]
 mod revert_tests;
 #[cfg(test)]
+mod runs_look_tests;
+#[cfg(test)]
 mod runs_tests;
 
 use super::checks::CheckRun;
 use super::gates::{Changes, GatePost, GatePull, Gates, Open, Standings};
 use super::host::{Branched, Built, Host, HostError, Moved, Reran, RevertPull, RevertPullAsk};
+use super::landed::Look;
 use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
 use crate::delivery::shadow::End;
@@ -302,6 +305,20 @@ impl Host for GithubHost {
 
     fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError> {
         runs::rerun(&self.api(repo)?, sha, names)
+    }
+
+    fn look(&self, repo: &Repo, sha: &str, mark: u64, names: &[String]) -> Result<Look, HostError> {
+        runs::look(&self.api(repo)?, sha, mark, names)
+    }
+
+    fn rerun_since(
+        &self,
+        repo: &Repo,
+        sha: &str,
+        mark: u64,
+        names: &[String],
+    ) -> Result<Reran, HostError> {
+        runs::rerun_since(&self.api(repo)?, sha, mark, names)
     }
 
     fn diagnose(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Vec<Flaky>, HostError> {

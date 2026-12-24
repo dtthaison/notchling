@@ -3,6 +3,7 @@ use super::config::Config;
 use super::shadow::DAY;
 use super::train::github::gate_app;
 use super::train::history::{Event, Kind};
+use super::train::landed::Ground;
 use super::train::types::Member;
 use notchling_engine::store;
 use serde::{Deserialize, Serialize};
@@ -10,7 +11,10 @@ use std::path::Path;
 
 pub const DOC: &str = "daemon/delivery-reverts";
 pub const KEEP: usize = 200;
+pub const WINDOW: u64 = 2 * DAY;
 const VERSION: u32 = 1;
+const PATIENCE: u64 = 4;
+const ASKS: u32 = 5;
 pub const BRANCH_PREFIX: &str = "agent/delivery-revert-";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +31,20 @@ pub enum Seen {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+pub struct Watch {
+    pub mark: u64,
+    pub names: Vec<String>,
+    pub wanted: Vec<String>,
+    pub asked_at: u64,
+    pub asks: u32,
+    pub once: Vec<String>,
+    pub once_at: u64,
+    pub tip: String,
+    pub tip_at: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Work {
     pub hold: Option<String>,
     pub held: bool,
@@ -39,6 +57,7 @@ pub struct Work {
     pub head: Option<String>,
     pub number: Option<u64>,
     pub person: bool,
+    pub late: u32,
     pub blocked: Option<String>,
 }
 
@@ -55,11 +74,13 @@ pub struct Revert {
     #[serde(default)]
     pub seen: Seen,
     #[serde(default)]
-    pub rerun: Vec<String>,
+    pub ground: Ground,
     #[serde(default)]
-    pub rerun_at: u64,
+    pub watch: Watch,
     #[serde(default)]
     pub failed: Vec<String>,
+    #[serde(default)]
+    pub broken_at: u64,
     #[serde(default)]
     pub work: Work,
 }
@@ -74,11 +95,18 @@ impl Revert {
             at,
             heads: members.iter().map(|(_, head)| head.clone()).collect(),
             seen: Seen::default(),
-            rerun: Vec::new(),
-            rerun_at: 0,
+            ground: Ground::default(),
+            watch: Watch::default(),
             failed: Vec::new(),
+            broken_at: 0,
             work: Work::default(),
         }
+    }
+
+    pub fn on(mut self, ground: Ground) -> Revert {
+        self.watch.mark = ground.mark;
+        self.ground = ground;
+        self
     }
 
     pub fn members(&self) -> Vec<Member> {
@@ -95,8 +123,49 @@ impl Revert {
             .collect()
     }
 
-    pub fn wants_work(&self, now: u64, window: u64) -> bool {
-        now.saturating_sub(self.at) <= window || self.work.blocked.is_none()
+    pub fn undecided(&self) -> bool {
+        matches!(self.seen, Seen::Watching | Seen::Rerun) && !self.members().is_empty()
+    }
+
+    pub fn failed_once(&self) -> bool {
+        !self.watch.once.is_empty()
+    }
+
+    pub fn overdue(&self, now: u64, timeout: u64) -> bool {
+        let since = if self.failed_once() {
+            self.watch.once_at
+        } else {
+            self.at
+        };
+        now.saturating_sub(since) >= PATIENCE * timeout
+    }
+
+    pub fn may_ask(&self, now: u64, timeout: u64) -> bool {
+        self.watch.asks < ASKS && !self.overdue(now, timeout)
+    }
+
+    pub fn holds_up(&self, now: u64, timeout: u64) -> bool {
+        self.undecided() && (self.failed_once() || now.saturating_sub(self.at) < timeout)
+    }
+
+    pub fn stuck(&self, now: u64, timeout: u64) -> bool {
+        self.work.blocked.is_none()
+            && self.work.asked.is_empty()
+            && now.saturating_sub(self.broken_at) >= PATIENCE * timeout
+    }
+
+    pub fn recent(&self, now: u64) -> bool {
+        now.saturating_sub(self.at) <= WINDOW
+    }
+
+    pub fn wants_work(&self, now: u64) -> bool {
+        let open = self.recent(now) || self.work.blocked.is_none() || !self.work.told;
+        self.seen == Seen::Broken && open
+    }
+
+    pub fn shown(&self, now: u64) -> bool {
+        let watched = self.ground.mark != 0 || self.seen != Seen::Watching;
+        watched && (self.recent(now) || self.wants_work(now))
     }
 }
 

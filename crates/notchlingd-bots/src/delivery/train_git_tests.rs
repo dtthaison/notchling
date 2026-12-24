@@ -3,6 +3,7 @@ use crate::delivery_train::{Report, Train};
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::train::checks::{CheckRun, CheckState};
 use notchling_work::delivery::train::host::{Built, Host, HostError, Moved, Reran};
+use notchling_work::delivery::train::landed::Look;
 use notchling_work::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use notchling_work::github::Repo;
 use std::collections::{BTreeMap, BTreeSet};
@@ -244,6 +245,14 @@ impl Host for GitHost {
             s.attempts.insert(sha.to_string(), 2);
         });
         Ok(Reran::Started)
+    }
+
+    fn look(&self, _: &Repo, _: &str, _: u64, _: &[String]) -> Result<Look, HostError> {
+        Err(HostError::NotSetUp("nothing watches main here".into()))
+    }
+
+    fn rerun_since(&self, _: &Repo, _: &str, _: u64, _: &[String]) -> Result<Reran, HostError> {
+        Err(HostError::NotSetUp("nothing watches main here".into()))
     }
 
     fn diagnose(&self, _: &Repo, _: &str, _: &[String]) -> Result<Vec<Flaky>, HostError> {

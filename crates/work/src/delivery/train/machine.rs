@@ -1,4 +1,5 @@
 use super::checks::Checks;
+use super::landed::Ground;
 use super::queue::{queue, select, Holds, Sizing};
 use super::types::{Eject, Flaky, Member, ReadyPull, Refusal};
 use crate::delivery::config::Train;
@@ -30,6 +31,17 @@ pub struct Landing {
     pub members: Vec<Member>,
     pub then: Vec<Eject>,
     pub bisected: bool,
+    #[serde(default)]
+    pub waited: u64,
+    #[serde(default)]
+    pub ground: Option<Ground>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tip {
+    pub sha: String,
+    pub mark: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -60,6 +72,8 @@ pub struct State {
     pub failures_in_row: u32,
     pub landed: u64,
     pub last: Option<String>,
+    #[serde(default)]
+    pub tip: Option<Tip>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +105,10 @@ pub enum Observation {
     },
     Landed,
     MainMoved,
+    Waits {
+        now: u64,
+    },
+    Cleared(Ground),
     NotAllowed {
         reason: String,
     },
@@ -178,7 +196,15 @@ impl State {
             failures_in_row: 0,
             landed: 0,
             last: None,
+            tip: None,
         }
+    }
+
+    pub fn mark_of(&self, sha: &str) -> u64 {
+        self.tip
+            .as_ref()
+            .filter(|tip| tip.sha == sha)
+            .map_or(0, |tip| tip.mark)
     }
 
     pub fn hold_project(&mut self, reason: &str) {
@@ -249,6 +275,23 @@ impl State {
             (Phase::Diagnosing(_), Observation::Diagnosed { flaky }) => self.on_diagnosed(flaky),
             (Phase::Bisecting(bisect), obs) => self.on_bisect(bisect, obs),
             (Phase::Landing(landing), Observation::Landed) => self.on_landed(cfg, landing),
+            (Phase::Landing(mut landing), Observation::Waits { now }) => {
+                if landing.waited == 0 {
+                    landing.waited = now;
+                }
+                self.phase = Phase::Landing(landing);
+                vec![Command::Wait]
+            }
+            (Phase::Landing(mut landing), Observation::Cleared(ground)) => {
+                landing.ground = Some(ground);
+                let cmd = Command::Land {
+                    base: landing.base.clone(),
+                    sha: landing.sha.clone(),
+                    members: landing.members.clone(),
+                };
+                self.phase = Phase::Landing(landing);
+                vec![cmd]
+            }
             (Phase::Landing(_), Observation::MainMoved) => {
                 self.last = Some("main moved".to_string());
                 idle("main moved")
@@ -396,6 +439,8 @@ impl State {
             members: run.members,
             then: Vec::new(),
             bisected: false,
+            waited: 0,
+            ground: None,
         });
         vec![cmd]
     }
@@ -436,6 +481,10 @@ impl State {
             .collect();
         let short: String = landing.sha.chars().take(7).collect();
         self.last = Some(format!("landed {} at {short}", list.join(" ")));
+        self.tip = landing.ground.map(|ground| Tip {
+            sha: landing.sha,
+            mark: ground.mark,
+        });
         cmds.extend(idle("landed"));
         cmds
     }

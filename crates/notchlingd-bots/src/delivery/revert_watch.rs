@@ -2,55 +2,53 @@ use super::revert_runner::listed;
 use super::{short, Report, Train};
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::revert::{Revert, Seen};
-use notchling_work::delivery::train::checks::{judge, CheckRun, CheckState, Checks};
-use notchling_work::delivery::train::history::{self, Kind};
-use notchling_work::delivery::train::host::{HostError, Reran};
+use notchling_work::delivery::train::host::Reran;
+use notchling_work::delivery::train::landed::{Look, Outcome};
+use notchling_work::delivery::train::machine::State as TrainState;
 use notchling_work::github::Repo;
 
 const NO_RERUN: &str = "the check can't be run again";
 const NO_RESULT: &str = "the check was run again and gave no result";
-const MOVING: [CheckState; 2] = [CheckState::Queued, CheckState::Running];
+const UNSURE: &str = "it isn't known whether the check failed before the landing";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MainNow {
     Passes,
-    TooNew,
-    NotPassing,
+    Moving,
+    Fails { busy: bool },
+    Gone,
 }
 
-fn without_cancelled(runs: &[CheckRun]) -> Vec<CheckRun> {
-    let mut runs = runs.to_vec();
-    for run in &mut runs {
-        if run.state == CheckState::Cancelled {
-            run.state = CheckState::Running;
-        }
-    }
-    runs
+pub(super) fn timeout_of(config: &Config) -> u64 {
+    u64::from(config.train.timeout_minutes) * 60
 }
 
-fn any_is(runs: &[CheckRun], names: &[String], wanted: &[CheckState]) -> bool {
-    runs.iter()
-        .any(|run| names.contains(&run.name) && wanted.contains(&run.state))
+fn both(names: &[String], others: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .filter(|name| others.contains(name))
+        .cloned()
+        .collect()
 }
 
-fn run_twice(runs: &[CheckRun], names: &[String]) -> bool {
-    let again = |name: &String| runs.iter().any(|r| r.name == *name && r.attempt > 1);
-    names.iter().all(again) && !any_is(runs, names, &MOVING)
+fn without(names: &[String], others: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .filter(|name| !others.contains(name))
+        .cloned()
+        .collect()
 }
 
 impl Train {
-    fn runs_of(&self, repo: &Repo, sha: &str) -> Result<Vec<CheckRun>, String> {
-        self.host.checks(repo, sha).map_err(|e| e.to_string())
-    }
-
-    fn settled(&self, config: &Config, since: u64) -> bool {
-        let settle = u64::from(config.train.timeout_minutes) * 60;
-        self.now().saturating_sub(since) >= settle
-    }
-
-    fn still_on_main(&self, repo: &Repo, config: &Config, record: &Revert) -> Result<bool, String> {
+    pub(super) fn look(
+        &self,
+        repo: &Repo,
+        sha: &str,
+        mark: u64,
+        names: &[String],
+    ) -> Result<Look, String> {
         self.host
-            .on_main(repo, &config.branch, &record.sha)
+            .look(repo, sha, mark, names)
             .map_err(|e| e.to_string())
     }
 
@@ -59,56 +57,86 @@ impl Train {
         Ok(false)
     }
 
+    fn main_passes(
+        &self,
+        repo: &Repo,
+        record: &Revert,
+        names: &[String],
+        report: &mut Report,
+    ) -> Result<bool, String> {
+        report.notes.push(short(&format!(
+            "revert: main passes {} again, so {} is not reverted",
+            names.join(", "),
+            listed(&record.prs)
+        )));
+        self.let_go(repo, record, Seen::Left)
+    }
+
     pub(super) fn watch(
         &self,
         repo: &Repo,
         config: &Config,
+        state: &TrainState,
         record: &Revert,
         report: &mut Report,
     ) -> Result<bool, String> {
+        let now = self.now();
         let required = &config.checks.train;
-        if required.is_empty() {
-            return Ok(false);
+        let old = !record.failed_once() && !record.recent(now);
+        if required.is_empty() || old {
+            return self.let_go(repo, record, Seen::Left);
         }
-        let runs = self.runs_of(repo, &record.sha)?;
-        match judge(
-            required,
-            &without_cancelled(&runs),
-            0,
-            u32::MAX,
-            &record.rerun,
-        ) {
-            Checks::Green if self.settled(config, record.at) => {
-                self.let_go(repo, record, Seen::Green)
+        if !record.watch.wanted.is_empty() {
+            return self.run_again(repo, config, state, record, report);
+        }
+        let asked = !record.watch.names.is_empty();
+        let names = if asked { &record.watch.names } else { required };
+        let look = self.look(repo, &record.sha, record.watch.mark, names)?;
+        let late = record.overdue(now, timeout_of(config));
+        let since = record.at.max(record.watch.asked_at);
+        let Some(found) = look.settled(names, since, now) else {
+            if late {
+                return self.give_up(repo, config, state, record, report);
             }
-            Checks::Green => Ok(false),
-            Checks::Failed(names) => {
-                if !self.still_on_main(repo, config, record)? {
-                    return self.let_go(repo, record, Seen::Left);
-                }
-                let again: Vec<String> = names
-                    .iter()
-                    .filter(|n| record.rerun.contains(n))
-                    .cloned()
-                    .collect();
-                if again.is_empty() {
-                    return self.run_again(repo, config, record, names, report);
-                }
-                self.judge_broken(repo, config, record, (again, None), report)
+            return Ok(record.failed_once());
+        };
+        let Outcome {
+            passed,
+            failed,
+            mut cancelled,
+            absent,
+            ..
+        } = found;
+        if asked {
+            cancelled.extend(absent);
+        }
+        let twice = both(&failed, &record.watch.once);
+        if !twice.is_empty() {
+            return self.judge_broken(repo, config, state, record, (twice, None), report);
+        }
+        if failed.is_empty() && cancelled.is_empty() {
+            let seen = if passed.is_empty() {
+                Seen::Left
+            } else {
+                Seen::Green
+            };
+            return self.let_go(repo, record, seen);
+        }
+        if failed.is_empty() && late {
+            return self.give_up(repo, config, state, record, report);
+        }
+        self.note_revert(repo, &record.sha, |r| {
+            if !failed.is_empty() && !r.failed_once() {
+                r.watch.once_at = now;
             }
-            Checks::Pending | Checks::TimedOut(_) if !record.rerun.is_empty() => {
-                let late = self.settled(config, record.rerun_at);
-                if late || run_twice(&runs, &record.rerun) {
-                    return self.second_look(repo, config, record, late, report);
-                }
-                Ok(false)
-            }
-            Checks::Pending | Checks::TimedOut(_) => {
-                if !any_is(&runs, required, &MOVING) && self.settled(config, record.at) {
-                    return self.let_go(repo, record, Seen::Left);
-                }
-                Ok(false)
-            }
+            r.watch.once.extend(failed.iter().cloned());
+            r.watch.wanted = failed.into_iter().chain(cancelled).collect();
+            r.watch.mark = look.last_id;
+            r.seen = Seen::Rerun;
+        })?;
+        match self.revert_record(repo, &record.sha)? {
+            Some(noted) => self.run_again(repo, config, state, &noted, report),
+            None => Ok(false),
         }
     }
 
@@ -116,67 +144,55 @@ impl Train {
         &self,
         repo: &Repo,
         config: &Config,
+        state: &TrainState,
         record: &Revert,
-        names: Vec<String>,
         report: &mut Report,
     ) -> Result<bool, String> {
-        match self
-            .host
-            .rerun(repo, &record.sha, &names)
-            .map_err(|e| format!("the check on main was not run again: {e}"))?
-        {
-            Reran::Started => {
-                let now = self.now();
-                self.note_revert(repo, &record.sha, |r| {
-                    r.rerun.extend(names);
-                    r.rerun_at = now;
-                    r.seen = Seen::Rerun;
-                })?;
-                Ok(false)
+        let now = self.now();
+        if !record.may_ask(now, timeout_of(config)) {
+            return self.give_up(repo, config, state, record, report);
+        }
+        let wanted = &record.watch.wanted;
+        let look = self.look(repo, &record.sha, record.watch.mark, wanted)?;
+        if !wanted.iter().any(|name| look.again.contains(name)) {
+            match self.main_now(repo, config, state, record, wanted)? {
+                MainNow::Gone => return self.let_go(repo, record, Seen::Left),
+                MainNow::Passes => return self.main_passes(repo, record, wanted, report),
+                MainNow::Moving | MainNow::Fails { busy: true } => return Ok(true),
+                MainNow::Fails { busy: false } => {}
             }
-            Reran::Nothing(failed) => {
-                self.judge_broken(repo, config, record, (failed, Some(NO_RERUN)), report)
+            let reran = self
+                .host
+                .rerun_since(repo, &record.sha, record.ground.mark, wanted)
+                .map_err(|e| format!("the check on main was not run again: {e}"))?;
+            if let Reran::Nothing(names) = reran {
+                let failed = both(&names, &record.watch.once);
+                if failed.is_empty() {
+                    return self.give_up(repo, config, state, record, report);
+                }
+                let why = (failed, Some(NO_RERUN));
+                return self.judge_broken(repo, config, state, record, why, report);
             }
         }
-    }
-
-    fn second_look(
-        &self,
-        repo: &Repo,
-        config: &Config,
-        record: &Revert,
-        late: bool,
-        report: &mut Report,
-    ) -> Result<bool, String> {
-        let tip = self.tip_of(repo, config)?;
-        if tip == record.sha {
-            if !late {
-                return Ok(false);
-            }
-            let failed = record.rerun.clone();
-            return self.judge_broken(repo, config, record, (failed, Some(NO_RESULT)), report);
-        }
-        if !self.still_on_main(repo, config, record)? {
-            return self.let_go(repo, record, Seen::Left);
-        }
-        let runs = without_cancelled(&self.runs_of(repo, &tip)?);
-        match judge(&record.rerun, &runs, 0, u32::MAX, &[]) {
-            Checks::Failed(names) => self.judge_broken(repo, config, record, (names, None), report),
-            Checks::Green if late => self.let_go(repo, record, Seen::Left),
-            _ => Ok(false),
-        }
+        self.note_revert(repo, &record.sha, |r| {
+            r.watch.names = std::mem::take(&mut r.watch.wanted);
+            r.watch.asked_at = now;
+            r.watch.asks += 1;
+        })?;
+        Ok(true)
     }
 
     fn judge_broken(
         &self,
         repo: &Repo,
         config: &Config,
+        state: &TrainState,
         record: &Revert,
         (failed, blocked): (Vec<String>, Option<&str>),
         report: &mut Report,
     ) -> Result<bool, String> {
-        let before = self.runs_of(repo, &record.base)?;
-        if any_is(&before, &failed, &[CheckState::Failure]) {
+        let own = without(&failed, &record.ground.failed);
+        if own.is_empty() {
             report.notes.push(short(&format!(
                 "revert: {} was failing before {} landed, so it is not reverted",
                 failed.join(", "),
@@ -184,61 +200,102 @@ impl Train {
             )));
             return self.let_go(repo, record, Seen::Left);
         }
-        if any_is(&before, &failed, &MOVING) {
-            return Ok(true);
+        let sure = without(&own, &record.ground.unsure);
+        let (failed, blocked) = if sure.is_empty() {
+            (own, Some(blocked.unwrap_or(UNSURE)))
+        } else {
+            (sure, blocked)
+        };
+        match self.main_now(repo, config, state, record, &failed)? {
+            MainNow::Gone => return self.let_go(repo, record, Seen::Left),
+            MainNow::Passes => return self.main_passes(repo, record, &failed, report),
+            MainNow::Moving if !record.overdue(self.now(), timeout_of(config)) => return Ok(true),
+            MainNow::Moving | MainNow::Fails { .. } => {}
         }
-        match self.main_now(repo, config, record, &failed)? {
-            MainNow::TooNew => return Ok(false),
-            MainNow::Passes => {
-                report.notes.push(short(&format!(
-                    "revert: main passes {} again, so {} is not reverted",
-                    failed.join(", "),
-                    listed(&record.prs)
-                )));
-                return self.let_go(repo, record, Seen::Left);
-            }
-            MainNow::NotPassing => {}
-        }
+        self.broken(repo, record, failed, blocked)
+    }
+
+    fn broken(
+        &self,
+        repo: &Repo,
+        record: &Revert,
+        failed: Vec<String>,
+        blocked: Option<&str>,
+    ) -> Result<bool, String> {
+        let now = self.now();
         self.note_revert(repo, &record.sha, |r| {
             r.seen = Seen::Broken;
             r.failed = failed;
+            r.broken_at = now;
             r.work.blocked = blocked.map(str::to_string);
         })?;
         Ok(true)
     }
 
+    pub(super) fn give_up(
+        &self,
+        repo: &Repo,
+        config: &Config,
+        state: &TrainState,
+        record: &Revert,
+        report: &mut Report,
+    ) -> Result<bool, String> {
+        let failed = without(&record.watch.once, &record.ground.failed);
+        if failed.is_empty() {
+            report.notes.push(short(&format!(
+                "revert: the checks on main gave no result for {}",
+                listed(&record.prs)
+            )));
+            return self.let_go(repo, record, Seen::Left);
+        }
+        match self.main_now(repo, config, state, record, &failed) {
+            Ok(MainNow::Gone) => self.let_go(repo, record, Seen::Left),
+            Ok(MainNow::Passes) => self.main_passes(repo, record, &failed, report),
+            _ => self.broken(repo, record, failed, Some(NO_RESULT)),
+        }
+    }
+
     pub(super) fn tip_of(&self, repo: &Repo, config: &Config) -> Result<String, String> {
         self.host
             .main_tip(repo, &config.branch)
-            .map_err(|e: HostError| e.to_string())
+            .map_err(|e| e.to_string())
+    }
+
+    fn tip_since(&self, repo: &Repo, record: &Revert, tip: &str) -> Result<u64, String> {
+        if record.watch.tip == tip {
+            return Ok(record.watch.tip_at);
+        }
+        let now = self.now();
+        self.note_revert(repo, &record.sha, |r| {
+            r.watch.tip = tip.to_string();
+            r.watch.tip_at = now;
+        })?;
+        Ok(now)
     }
 
     pub(super) fn main_now(
         &self,
         repo: &Repo,
         config: &Config,
+        state: &TrainState,
         record: &Revert,
-        failed: &[String],
+        names: &[String],
     ) -> Result<MainNow, String> {
         let tip = self.tip_of(repo, config)?;
-        if tip == record.sha {
-            return Ok(MainNow::NotPassing);
-        }
-        let runs = without_cancelled(&self.runs_of(repo, &tip)?);
-        if judge(failed, &runs, 0, u32::MAX, &[]) != Checks::Green {
-            return Ok(MainNow::NotPassing);
-        }
-        let too_new = history::load(self.data_dir(), Some(&repo.full()))?
-            .iter()
-            .any(|e| {
-                e.kind == Kind::Landed
-                    && e.sha.as_deref() == Some(tip.as_str())
-                    && !self.settled(config, e.at)
-            });
-        Ok(if too_new {
-            MainNow::TooNew
+        let (mark, since) = if tip == record.sha {
+            (record.ground.mark, record.at)
         } else {
-            MainNow::Passes
+            let on_main = self.host.on_main(repo, &config.branch, &record.sha);
+            if !on_main.map_err(|e| e.to_string())? {
+                return Ok(MainNow::Gone);
+            }
+            (state.mark_of(&tip), self.tip_since(repo, record, &tip)?)
+        };
+        let look = self.look(repo, &tip, mark, names)?;
+        Ok(match look.settled(names, since, self.now()) {
+            None => MainNow::Moving,
+            Some(found) if found.passed.len() == names.len() => MainNow::Passes,
+            Some(_) => MainNow::Fails { busy: look.busy },
         })
     }
 }
