@@ -128,7 +128,10 @@ fn receiver_name(grant: &Grant, sessions: &[Session]) -> String {
         Some(grant.to_name.trim().to_owned()).filter(|name| !name.is_empty() && *name != grant.to);
     named(sessions.iter().find(|s| is(s, &grant.to)))
         .or(given)
-        .unwrap_or_else(|| format!("{} {}", Tool::of(&grant.to).name(), short(&grant.to)))
+        .unwrap_or_else(|| match Tool::of(&grant.to) {
+            Some(tool) => format!("{} {}", tool.name(), short(&grant.to)),
+            None => short(&grant.to),
+        })
 }
 
 fn sender_name(grant: &Grant, sessions: &[Session]) -> String {

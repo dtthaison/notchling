@@ -101,15 +101,15 @@ fn an_unknown_named_tool_is_dropped() {
 #[test]
 fn a_row_without_a_tool_and_without_a_known_prefix_is_claude_code() {
     let dir = Dir::new("rows-claude-shapes");
-    let ids = [
-        "0b5c1d2e-1111-4222-8333-944455556666",
-        "1234abcd",
-        "job:abcd1234",
-        "other:o1",
-    ];
+    let ids = ["0b5c1d2e-1111-4222-8333-944455556666", "1234abcd"];
     let sessions = synced(
         &dir,
-        Value::Array(ids.iter().map(|id| row(id, None)).collect()),
+        Value::Array(
+            ids.iter()
+                .chain(&["gemini:abc", "job:abcd1234"])
+                .map(|id| row(id, None))
+                .collect(),
+        ),
     );
     let got = tools_of(&sessions.rows());
     let want: Vec<(String, String)> = ids

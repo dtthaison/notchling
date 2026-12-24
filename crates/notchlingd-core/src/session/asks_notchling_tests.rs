@@ -29,7 +29,10 @@ fn a_remote_notchling_agent_session_takes_nothing() {
         assert_eq!(e.code, ErrorCode::BadRequest, "{op}");
         assert_eq!(reason(&e), "not_yet", "{op}");
     }
-    assert_eq!(tool_of_id("notchling:5a1b0001"), "notchling");
+    assert_eq!(
+        crate::every_session::tool_of("notchling:5a1b0001"),
+        Some("notchling")
+    );
     assert_eq!(r.cards(), 0);
     assert!(r.ops_run().is_empty());
 }

@@ -3,7 +3,7 @@ use crate::cluster_node::ClusterNode;
 use crate::cluster_sessions::LocalRows;
 use crate::inbox_ops::InboxOps;
 use notchling_cluster::core::Takeover;
-use notchling_cluster::main_sessions::MainSession;
+use notchling_cluster::main_sessions::{tool_of_row, MainSession};
 use notchling_cluster::members::Term;
 use notchling_cluster::move_home::{
     left_behind, moving_text, resume_call_ms, unfenced_notice, FinalSet, MoveFacts, StopResult,
@@ -651,21 +651,23 @@ impl Mover {
         })
     }
 
-    fn tool_of(&self, id: &str) -> Tool {
+    fn tool_of(&self, id: &str) -> Option<Tool> {
         self.p
             .snaps
             .latest()
             .and_then(|m| m.sessions.into_iter().find(|s| s.id == id))
-            .map_or(Tool::Claude, |entry| entry.tool)
+            .map(|entry| entry.tool)
+            .or_else(|| tool_of_row(id))
     }
 
     pub fn stop_one(&self, id: &str) -> Result<(), String> {
         match self.tool_of(id) {
-            Tool::Claude => self.p.acts.stop_claude(id),
-            _ => {
+            Some(Tool::Claude) => self.p.acts.stop_claude(id),
+            Some(_) => {
                 self.p.acts.stop_codex(id);
                 Ok(())
             }
+            None => Err(crate::every_session::UNKNOWN_TOOL.to_string()),
         }
     }
 

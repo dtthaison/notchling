@@ -1,10 +1,12 @@
 use notchling_cluster::Qualified;
+use notchling_engine::contract::Tool;
 use notchling_engine::transcript::model::Conversation;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
 use super::acp_permission::{AcpPermission, AcpTool};
 use crate::acting::Request;
+use crate::chat::remote::SHELL_PREFIX;
 
 pub const CODEX_PREFIX: &str = "codex:";
 pub const AGY_PREFIX: &str = "agy:";
@@ -23,21 +25,23 @@ pub enum RowTool {
 }
 
 impl RowTool {
-    pub fn of(row_id: &str) -> RowTool {
+    const BY_TOOL: [RowTool; 4] = [
+        RowTool::Claude,
+        RowTool::Codex,
+        RowTool::Agy,
+        RowTool::Notchling,
+    ];
+
+    pub fn of(row_id: &str) -> Option<RowTool> {
         let bare = Qualified::parse(row_id).map(|q| q.id);
         let row_id = bare.as_deref().unwrap_or(row_id);
-        if row_id.starts_with(CODEX_PREFIX) || row_id.starts_with(CODEX_DRAFT_PREFIX) {
-            RowTool::Codex
-        } else if row_id.starts_with(AGY_PREFIX) || row_id.starts_with(AGY_DRAFT_PREFIX) {
-            RowTool::Agy
-        } else if row_id.starts_with(NOTCHLING_PREFIX)
-            || row_id.starts_with(NOTCHLING_DRAFT_PREFIX)
-            || row_id.starts_with(notchling_engine::bots::personal::chat_view::ROW_PREFIX)
-        {
-            RowTool::Notchling
-        } else {
-            RowTool::Claude
+        if row_id.starts_with(notchling_engine::bots::personal::chat_view::ROW_PREFIX) {
+            return Some(RowTool::Notchling);
         }
+        if row_id.starts_with(SHELL_PREFIX) {
+            return Some(RowTool::Claude);
+        }
+        Tool::of_session(row_id).map(|tool| RowTool::BY_TOOL[tool.index()])
     }
 
     pub fn name(self) -> &'static str {
@@ -308,24 +312,36 @@ mod tests {
 
     #[test]
     fn tools_are_told_apart_by_the_row_id() {
-        assert_eq!(RowTool::of("codex:abc"), RowTool::Codex);
-        assert_eq!(RowTool::of("codex-new:u1"), RowTool::Codex);
-        assert_eq!(RowTool::of("agy:abc"), RowTool::Agy);
-        assert_eq!(RowTool::of("agy-new:u1"), RowTool::Agy);
-        assert_eq!(RowTool::of("aa11bb22"), RowTool::Claude);
-        assert_eq!(RowTool::of("00000000000000a1/codex:abc"), RowTool::Codex);
-        assert_eq!(RowTool::of("00000000000000a1/aa11bb22"), RowTool::Claude);
+        assert_eq!(RowTool::of("codex:abc"), Some(RowTool::Codex));
+        assert_eq!(RowTool::of("codex-new:u1"), Some(RowTool::Codex));
+        assert_eq!(RowTool::of("agy:abc"), Some(RowTool::Agy));
+        assert_eq!(RowTool::of("agy-new:u1"), Some(RowTool::Agy));
+        assert_eq!(RowTool::of("aa11bb22"), Some(RowTool::Claude));
+        assert_eq!(
+            RowTool::of("00000000000000a1/codex:abc"),
+            Some(RowTool::Codex)
+        );
+        assert_eq!(
+            RowTool::of("00000000000000a1/aa11bb22"),
+            Some(RowTool::Claude)
+        );
         assert!(is_draft("codex-new:u1") && is_draft("agy-new:u1"));
         assert!(!is_draft("codex:abc"));
         assert!(is_draft("notchling-new:77-1") && !is_draft("notchling:abc"));
         assert_eq!(RowTool::Agy.name(), "Antigravity");
-        assert_eq!(RowTool::of("notchling:abc"), RowTool::Notchling);
-        assert_eq!(RowTool::of("notchling-new:u1"), RowTool::Notchling);
+        assert_eq!(RowTool::of("notchling:abc"), Some(RowTool::Notchling));
+        assert_eq!(RowTool::of("notchling-new:u1"), Some(RowTool::Notchling));
         assert_eq!(
             RowTool::of("00000000000000a1/notchling:abc"),
-            RowTool::Notchling
+            Some(RowTool::Notchling)
         );
         assert_eq!(RowTool::Notchling.name(), "Notchling Agent");
+        assert_eq!(RowTool::of("claude-new:77"), Some(RowTool::Claude));
+        assert_eq!(RowTool::of("shell:j-1"), Some(RowTool::Claude));
+        assert_eq!(RowTool::of("bot:personal"), Some(RowTool::Notchling));
+        for id in ["gemini:abc", "00000000000000a1/gemini:abc", ""] {
+            assert_eq!(RowTool::of(id), None, "{id}");
+        }
     }
 
     #[test]

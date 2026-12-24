@@ -633,6 +633,23 @@ fn move_stops_then_resumes_with_same_flags() {
 }
 
 #[test]
+fn a_session_of_an_unknown_tool_is_not_stopped_as_claude_code() {
+    let p = pair(&one(), &|_| {});
+
+    assert!(p.from.mover.stop_one("gemini:abc").is_err());
+    let result = p.from.mover.stop(&["gemini:abc".to_string()]);
+    assert!(result.done.is_empty());
+    assert_eq!(
+        result.failed.map(|(id, _)| id).as_deref(),
+        Some("gemini:abc")
+    );
+    assert_eq!(logged(&p), Vec::<String>::new());
+
+    assert_eq!(p.from.mover.stop_one("codex:t9"), Ok(()));
+    assert_eq!(logged(&p), vec!["from stop-codex codex:t9".to_string()]);
+}
+
+#[test]
 fn unpushed_session_stays_as_worker_hosted() {
     let p = pair(
         &[

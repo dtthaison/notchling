@@ -21,7 +21,7 @@ fn a_bot_s_conversations_are_sessions_in_a_bots_section_of_the_sidebar() {
     assert!(bots.iter().all(|s| s.tool == Tool::Notchling));
     assert!(bots
         .iter()
-        .all(|s| Tool::of(&s.agent.id) == Tool::Notchling));
+        .all(|s| Tool::of(&s.agent.id) == Some(Tool::Notchling)));
     assert_eq!(
         bot_of(&bots[0].agent.id),
         Some(("personal".to_owned(), "assistant".to_owned()))

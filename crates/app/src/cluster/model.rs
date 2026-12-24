@@ -596,7 +596,7 @@ impl ClusterModel {
         if !self.this_is_primary() || Qualified::parse(session).is_some() {
             return None;
         }
-        if RowTool::of(session) == RowTool::Agy {
+        if RowTool::of(session).is_none_or(|tool| tool == RowTool::Agy) {
             return None;
         }
         let kept = self.kept.contains(session);
