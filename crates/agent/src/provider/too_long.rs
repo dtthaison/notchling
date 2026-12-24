@@ -1,4 +1,5 @@
 use regex::Regex;
+use serde_json::Value;
 use std::sync::OnceLock;
 
 const SIGNS: &[&str] = &[
@@ -17,25 +18,59 @@ const SIGNS: &[&str] = &[
     "prompt is too long",
     "input is too long",
     "range of input length",
+    "`inputs` must have less than",
+    "tokens + `max_new_tokens` must be <=",
 ];
 const LIMITS: &[&str] = &[
-    r#"n_ctx"?\s*[:=]\s*(\d+)"#,
+    r"n_ctx\s*[:=]\s*(\d+)",
+    r"\d \+ \d+ > (\d[\d,]*)",
     r"(\d[\d,]*) maximum context length",
     r"context (?:length|size|window|limit)(?: is| of)?\D{0,12}(\d[\d,]*)",
     r"> (\d[\d,]*) maximum",
     r"tokens allowed \((\d[\d,]*)\)",
     r"input length should be \[\d+, (\d+)\]",
+    r"must have less than (\d[\d,]*) tokens",
+    r"`max_new_tokens` must be <= (\d[\d,]*)",
 ];
+const SENT_BACK: &[&str] = &["input", "inputs", "prompt", "messages", "request", "body"];
+const WORDS_MAX: usize = 4000;
+
+fn gather(value: &Value, name: &str, out: &mut String) {
+    match value {
+        Value::Object(fields) => fields
+            .iter()
+            .filter(|(name, _)| !SENT_BACK.contains(&name.as_str()))
+            .for_each(|(name, field)| gather(field, name, out)),
+        Value::Array(items) => items.iter().for_each(|item| gather(item, name, out)),
+        Value::String(text) => out.push_str(&format!("{name}: {text}\n")),
+        Value::Number(number) => out.push_str(&format!("{name}: {number}\n")),
+        _ => {}
+    }
+}
+
+fn own_words(body: &str) -> String {
+    let mut out = String::new();
+    match serde_json::from_str::<Value>(body) {
+        Ok(Value::String(text)) => out = text,
+        Ok(value) => gather(&value, "", &mut out),
+        Err(_) => out = body.to_string(),
+    }
+    out.truncate(out.floor_char_boundary(WORDS_MAX));
+    out.to_lowercase()
+}
 
 pub(crate) fn too_long(code: u16, body: &str) -> Option<Option<u64>> {
     static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
-    let body = body.to_lowercase();
-    if !matches!(code, 400 | 413 | 422 | 500) || !SIGNS.iter().any(|sign| body.contains(sign)) {
+    if !matches!(code, 400 | 413 | 422 | 500) {
+        return None;
+    }
+    let said = own_words(body);
+    if !SIGNS.iter().any(|sign| said.contains(sign)) {
         return None;
     }
     let patterns = PATTERNS.get_or_init(|| LIMITS.iter().flat_map(|re| Regex::new(re)).collect());
     let limit = patterns.iter().find_map(|re| {
-        let digits = re.captures(&body)?.get(1)?.as_str().replace(',', "");
+        let digits = re.captures(&said)?.get(1)?.as_str().replace(',', "");
         digits.parse::<u64>().ok()
     });
     Some(limit)

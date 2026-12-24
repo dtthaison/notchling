@@ -1,7 +1,7 @@
 use super::{Event, Outcome, Session};
 use crate::provider::ollama::DEFAULT_CONTEXT as OLLAMA_DEFAULT;
 use crate::provider::openai::message_json;
-use crate::provider::{ChatRequest, Message, OllamaContext, Role, Usage};
+use crate::provider::{ChatRequest, Message, OllamaContext, ProviderError, Role, ToolCall, Usage};
 use crate::tools::spill::save;
 use crate::transcript::Line;
 use notchling_engine::bridge::net::crypto::sha256_hex;
@@ -39,6 +39,7 @@ impl ContextUsage {
 pub(super) struct Context {
     entries: Vec<Entry>,
     measured: Option<(u64, u64)>,
+    pub(super) full: Option<u64>,
     ollama: Option<Option<OllamaContext>>,
     warned: bool,
 }
@@ -102,13 +103,22 @@ impl Context {
         }
     }
 
-    pub(super) fn shrink_results(&mut self, most: usize, dir: &Path) {
+    pub(super) fn shrink(&mut self, most: usize, dir: &Path) -> bool {
+        let mut shorter = false;
         for entry in &mut self.entries {
+            for call in &mut entry.message.tool_calls {
+                shorter |= shrink_call(call, most);
+            }
             let content = &entry.message.content;
-            if entry.message.role != Role::Tool || entry.dropped || content.len() <= most {
+            let short = content.len() <= most + 2 * SHORTEST;
+            if entry.message.role != Role::Tool || entry.dropped || short {
                 continue;
             }
             let path = saved(entry, dir);
+            if path.is_none() && !entry.cut {
+                continue;
+            }
+            shorter = true;
             let whole = content.split(CUT_TO_FIT).next().unwrap_or(content);
             let mut short = shortened(whole, most);
             if let Some(path) = &path {
@@ -118,6 +128,17 @@ impl Context {
             entry.spill = path;
             entry.cut = true;
         }
+        shorter
+    }
+
+    fn summarizes(&self, window: u64) -> Option<(usize, String)> {
+        let start = tail_start(&self.entries, window)?;
+        let id = self.entries[1..start].last()?.id.clone()?;
+        Some((start, id))
+    }
+
+    pub(super) fn can_summarize(&self, window: u64) -> bool {
+        self.summarizes(window).is_some()
     }
 
     fn room(&self, window: u64) -> u64 {
@@ -173,6 +194,23 @@ fn shortened(text: &str, most: usize) -> String {
         &text[..head],
         &text[tail..]
     )
+}
+
+fn shrink_call(call: &mut ToolCall, most: usize) -> bool {
+    let full = call.raw_arguments.len();
+    if full <= most + 2 * SHORTEST {
+        return false;
+    }
+    let Ok(mut arguments) = serde_json::from_str(&call.sent_arguments()) else {
+        return false;
+    };
+    shorten(&mut arguments, most);
+    let short = arguments.to_string();
+    let shorter = short.len() < full;
+    if shorter {
+        call.raw_arguments = short;
+    }
+    shorter
 }
 
 fn shorten(value: &mut Value, most: usize) {
@@ -321,37 +359,37 @@ impl Session<'_> {
         {
             return Ok(None);
         }
-        let Some(start) = tail_start(&self.history.entries, self.config.window) else {
+        let Some((start, up_to)) = self.history.summarizes(self.config.window) else {
             return Ok(None);
         };
-        let prefix = &self.history.entries[1..start];
-        let Some(up_to) = prefix.last().and_then(|entry| entry.id.clone()) else {
-            return Ok(None);
-        };
-        let room = self.history.room(self.config.window);
-        let earlier = summary_text(prefix, room);
         let mut prompt = SUMMARY_PROMPT.to_string();
         if let Some(focus) = focus.filter(|s| !s.is_empty()) {
             prompt.push_str("\nUser's focus: ");
             prompt.push_str(focus);
         }
-        let request = ChatRequest {
-            model: self.config.model.clone(),
-            messages: vec![
-                Message::new(Role::System, &prompt),
-                Message::new(Role::User, &earlier),
-            ],
-            max_tokens: Some(reserve(self.config.window).clamp(1, 1024) as u32),
-            ..ChatRequest::default()
+        let mut room = self.history.room(self.config.window);
+        let least = room / 4;
+        let answered = loop {
+            let earlier = summary_text(&self.history.entries[1..start], room);
+            let request = ChatRequest {
+                model: self.config.model.clone(),
+                messages: vec![
+                    Message::new(Role::System, &prompt),
+                    Message::new(Role::User, &earlier),
+                ],
+                max_tokens: Some(reserve(self.config.window).clamp(1, 1024) as u32),
+                ..ChatRequest::default()
+            };
+            self.warn_ollama(estimate(&request), cancel, on);
+            match self.provider.complete(&request, cancel, &mut |_| {}) {
+                Err(ProviderError::TooLong { .. }) if room > least => room /= 2,
+                answered => break answered,
+            }
         };
-        self.warn_ollama(estimate(&request), cancel, on);
-        let completion = self
-            .provider
-            .complete(&request, cancel, &mut |_| {})
-            .map_err(|e| {
-                self.masker
-                    .mask(&format!("Couldn't compact the conversation: {e}"))
-            })?;
+        let completion = answered.map_err(|e| {
+            self.masker
+                .mask(&format!("Couldn't compact the conversation: {e}"))
+        })?;
         let summary = self.masker.mask(completion.text.trim());
         let cut = completion.finish == "length" || self.cut_short(&completion);
         if summary.is_empty() || cut {

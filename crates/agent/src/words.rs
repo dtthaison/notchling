@@ -43,8 +43,23 @@ pub fn empty_answer_nudge() -> &'static str {
     notchling_locale::chat::agent_empty_nudge()
 }
 
+pub fn nothing_to_shorten(reason: &str) -> String {
+    notchling_locale::chat::agent_nothing_to_shorten(reason)
+}
+
 pub fn empty_answer(count: u32) -> String {
-    notchling_locale::chat::agent_empty(&count.to_string())
+    match count {
+        1 => notchling_locale::chat::agent_empty_once().to_string(),
+        _ => notchling_locale::chat::agent_empty(&count.to_string()),
+    }
+}
+
+pub fn empty_at_length() -> &'static str {
+    notchling_locale::chat::agent_empty_at_length()
+}
+
+pub fn empty_filtered() -> &'static str {
+    notchling_locale::chat::agent_empty_filtered()
 }
 
 pub fn resolver() -> Resolver {

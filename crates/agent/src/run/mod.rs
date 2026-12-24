@@ -460,8 +460,7 @@ impl<'a> Session<'a> {
                 .images_set
                 .unwrap_or_else(|| crate::model_options::supports_images(&model));
             if self.config.model != model {
-                self.marks_end = false;
-                self.told_no_end = false;
+                self.new_model();
             }
             self.config.model = model;
         }

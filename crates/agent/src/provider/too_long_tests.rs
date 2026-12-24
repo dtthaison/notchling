@@ -44,6 +44,21 @@ fn the_limit_is_read_from_what_each_server_says() {
             Some(129_024),
         ),
         (
+            400,
+            r#"{"type":"error","error":{"type":"invalid_request_error","message":"input length and `max_tokens` exceed context limit: 188240 + 21333 > 200000, decrease input length or `max_tokens` and try again"}}"#,
+            Some(200_000),
+        ),
+        (
+            422,
+            r#"{"error":"Input validation error: `inputs` tokens + `max_new_tokens` must be <= 4096. Given: 5000 `inputs` tokens and 100 `max_new_tokens`","error_type":"validation"}"#,
+            Some(4096),
+        ),
+        (
+            422,
+            r#"{"error":"Input validation error: `inputs` must have less than 1024 tokens. Given: 5000","error_type":"validation"}"#,
+            Some(1024),
+        ),
+        (
             413,
             r#"{"error":{"code":"context_length_exceeded","message":"Please reduce the length."}}"#,
             None,
@@ -61,6 +76,14 @@ fn another_refusal_is_not_about_the_length() {
         (400, "Tool calls are not supported."),
         (500, "Failed to parse tool call arguments as JSON"),
         (413, "<html>413 Request Entity Too Large</html>"),
+        (
+            422,
+            r#"{"detail":[{"loc":["body","tools"],"msg":"Field required","input":{"messages":"the maximum context length is 8192 tokens"}}]}"#,
+        ),
+        (
+            422,
+            r#"{"error":"Input validation error: `max_new_tokens` must be <= 512. Given: 1024"}"#,
+        ),
         (400, ""),
     ] {
         assert_eq!(too_long(code, body), None, "{body}");
