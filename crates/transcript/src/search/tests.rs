@@ -495,6 +495,14 @@ fn tool_keys_round_trip() {
 }
 
 #[test]
+fn every_tool_has_its_own_key_in_search() {
+    for tool in crate::tool::Tool::PROVIDERS {
+        let key = SessionTool::of(tool).key();
+        assert_eq!(crate::tool::Tool::parse(key), Some(tool), "{key}");
+    }
+}
+
+#[test]
 fn meta_json_uses_the_swift_cache_keys() {
     let m = session_tool("abc", "T", "/f", "x", 0.0, SessionTool::Codex).meta;
     let json = serde_json::to_value(&m).unwrap_or_default();
@@ -502,11 +510,20 @@ fn meta_json_uses_the_swift_cache_keys() {
     assert_eq!(json["sessionID"], "abc");
     let back: Result<SessionMeta, _> = serde_json::from_value(json);
     assert_eq!(back.ok(), Some(m.clone()));
-    assert_eq!(m.tool(), SessionTool::Codex);
-    let old = r#"{"key":"k","toolKey":"zzz","sessionID":"s","title":"t","folder":"f","path":"","modified":5.0}"#;
+    assert_eq!(m.tool(), Some(SessionTool::Codex));
+    let old = r#"{"key":"k","sessionID":"s","title":"t","folder":"f","path":"","modified":5.0}"#;
     let m: Option<SessionMeta> = serde_json::from_str(old).ok();
     assert_eq!(m.as_ref().map(|m| m.size), Some(0));
-    assert_eq!(m.map(|m| m.tool()), Some(SessionTool::Claude));
+    assert_eq!(m.as_ref().and_then(|m| m.tool()), Some(SessionTool::Claude));
+    assert_eq!(m.map(|m| m.matches(&Default::default())), Some(true));
+}
+
+#[test]
+fn a_session_of_an_unknown_tool_is_left_out() {
+    let newer = r#"{"key":"k","toolKey":"gemini","sessionID":"s","title":"t","folder":"f","path":"","modified":5.0}"#;
+    let m: Option<SessionMeta> = serde_json::from_str(newer).ok();
+    assert_eq!(m.as_ref().map(|m| m.tool()), Some(None));
+    assert_eq!(m.map(|m| m.matches(&Default::default())), Some(false));
 }
 
 #[test]

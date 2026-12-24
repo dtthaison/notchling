@@ -53,16 +53,22 @@ fn a_row_id_names_its_tool_and_any_other_id_is_claude_code() {
         "0b5c1d2e-1111-4222-8333-944455556666",
         "1234abcd",
         "s1",
-        "job:abcd1234",
-        "job:0b5c1d2e-1111-4222-8333-944455556666",
         "0123456789abcdef/0b5c1d2e-1111-4222-8333-944455556666",
         "m1/1234abcd",
         "node/s1",
-        "gemini:g1",
-        "",
     ] {
         assert_eq!(of_row(id), Some(Tool::Claude), "{id}");
         assert_eq!(row_tool(None, id), Some(Tool::Claude), "{id}");
+    }
+    assert_eq!(of_row("0123456789abcdef/codex:t1"), Some(Tool::Codex));
+    for id in [
+        "gemini:abc",
+        "0123456789abcdef/gemini:abc",
+        "job:abcd1234",
+        "",
+    ] {
+        assert_eq!(of_row(id), None, "{id}");
+        assert_eq!(row_tool(None, id), None, "{id}");
     }
 }
 

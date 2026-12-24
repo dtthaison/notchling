@@ -150,7 +150,7 @@ pub fn row_for(sessions: &[Session], target: &SessionRef) -> Option<String> {
 }
 
 pub fn is_claude_job(agent: &Agent, job: &str) -> bool {
-    Tool::of(&agent.id) == Tool::Claude
+    Tool::of(&agent.id) == Some(Tool::Claude)
         && agent.node.is_none()
         && !crate::tools::requests::is_draft(&agent.id)
         && matches!(&agent.target, AgentTarget::Job(id) if id == job)

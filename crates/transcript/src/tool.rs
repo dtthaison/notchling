@@ -64,11 +64,18 @@ impl Tool {
             Some(Tool::Antigravity)
         } else if row_id.starts_with("notchling:") || row_id.starts_with("notchling-new:") {
             Some(Tool::Notchling)
-        } else if is_claude_id(row_id) {
+        } else if row_id.starts_with("claude-new:") || is_claude_id(row_id) {
             Some(Tool::Claude)
         } else {
             None
         }
+    }
+
+    pub fn of_session(row_id: &str) -> Option<Tool> {
+        Tool::of_row(row_id).or_else(|| {
+            let bare = !row_id.is_empty() && !row_id.contains(':');
+            bare.then_some(Tool::Claude)
+        })
     }
 
     pub fn row_prefix(self) -> &'static str {

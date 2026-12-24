@@ -33,13 +33,13 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub fn of(row_id: &str) -> Tool {
-        match RowTool::of(row_id) {
+    pub fn of(row_id: &str) -> Option<Tool> {
+        RowTool::of(row_id).map(|tool| match tool {
             RowTool::Claude => Tool::Claude,
             RowTool::Codex => Tool::Codex,
             RowTool::Agy => Tool::Antigravity,
             RowTool::Notchling => Tool::Notchling,
-        }
+        })
     }
 
     pub fn name(self) -> &'static str {
@@ -260,7 +260,7 @@ impl DataRoot {
         claude: Option<Vec<Agent>>,
         now_ms: i64,
     ) -> Vec<Session> {
-        let agents = match claude {
+        let mut agents = match claude {
             Some(agents) => agents,
             None => {
                 if self.fixture.is_none() {
@@ -271,6 +271,7 @@ impl DataRoot {
                 monitor.poll(&self.roots(), &Probes::from_proc(), now_ms)
             }
         };
+        agents.retain(|agent| Tool::of(&agent.id).is_some());
         let projects = self.projects_dir();
         let mut out: Vec<Session> = agents
             .iter()
@@ -503,14 +504,14 @@ mod tests {
 
     #[test]
     fn a_notchling_agent_row_is_its_own_tool() {
-        assert_eq!(Tool::of("notchling:abc123"), Tool::Notchling);
-        assert_eq!(Tool::of("notchling-new:77"), Tool::Notchling);
+        assert_eq!(Tool::of("notchling:abc123"), Some(Tool::Notchling));
+        assert_eq!(Tool::of("notchling-new:77"), Some(Tool::Notchling));
         assert_eq!(
             Tool::of("00000000000000a1/notchling:abc123"),
-            Tool::Notchling
+            Some(Tool::Notchling)
         );
-        assert_eq!(Tool::of("codex:abc"), Tool::Codex);
-        assert_eq!(Tool::of("abc123"), Tool::Claude);
+        assert_eq!(Tool::of("codex:abc"), Some(Tool::Codex));
+        assert_eq!(Tool::of("abc123"), Some(Tool::Claude));
         assert_eq!(Tool::Notchling.name(), markers::TOOL_NOTCHLING);
     }
 

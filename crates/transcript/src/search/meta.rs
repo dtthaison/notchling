@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::query::filter::Filter;
+use crate::tool::Tool;
 
 pub const UNKNOWN_ACCOUNT: &str = "unknown";
 
@@ -13,6 +14,17 @@ pub enum SessionTool {
 }
 
 impl SessionTool {
+    const BY_TOOL: [SessionTool; 4] = [
+        SessionTool::Claude,
+        SessionTool::Codex,
+        SessionTool::Antigravity,
+        SessionTool::Notchling,
+    ];
+
+    pub fn of(tool: Tool) -> SessionTool {
+        SessionTool::BY_TOOL[tool.index()]
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::Claude => "claude",
@@ -37,6 +49,7 @@ impl SessionTool {
 #[serde(rename_all = "camelCase")]
 pub struct SessionMeta {
     pub key: String,
+    #[serde(default)]
     pub tool_key: String,
     #[serde(rename = "sessionID")]
     pub session_id: String,
@@ -56,8 +69,11 @@ pub struct SessionMeta {
 }
 
 impl SessionMeta {
-    pub fn tool(&self) -> SessionTool {
-        SessionTool::from_key(&self.tool_key).unwrap_or(SessionTool::Claude)
+    pub fn tool(&self) -> Option<SessionTool> {
+        if self.tool_key.is_empty() {
+            return Some(SessionTool::Claude);
+        }
+        SessionTool::from_key(&self.tool_key)
     }
 
     pub fn facets(&self) -> Vec<(&'static str, String)> {
@@ -75,6 +91,9 @@ impl SessionMeta {
     }
 
     pub fn matches(&self, filter: &Filter) -> bool {
+        if self.tool().is_none() {
+            return false;
+        }
         let facets = self.facets();
         let pairs: Vec<(&str, &str)> = facets.iter().map(|(n, v)| (*n, v.as_str())).collect();
         filter.matches(&pairs, Some(self.modified))

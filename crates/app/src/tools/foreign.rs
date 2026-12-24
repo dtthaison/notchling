@@ -60,7 +60,7 @@ pub fn agy_agent(row: &Row) -> Agent {
 pub fn visible(rows: Vec<Agent>, now_ms: i64) -> Vec<Agent> {
     let (mut foreign, claude): (Vec<Agent>, Vec<Agent>) = rows
         .into_iter()
-        .partition(|a| RowTool::of(&a.id) != RowTool::Claude);
+        .partition(|a| RowTool::of(&a.id).is_some_and(|tool| tool != RowTool::Claude));
     foreign.sort_by(|a, b| b.since_ms.cmp(&a.since_ms).then(a.id.cmp(&b.id)));
     let (mut codex, mut agy) = (0usize, 0usize);
     let kept = foreign.into_iter().filter(|a| {
@@ -68,9 +68,9 @@ pub fn visible(rows: Vec<Agent>, now_ms: i64) -> Vec<Agent> {
             return false;
         }
         let count = match RowTool::of(&a.id) {
-            RowTool::Codex => &mut codex,
-            RowTool::Agy => &mut agy,
-            RowTool::Claude | RowTool::Notchling => return true,
+            Some(RowTool::Codex) => &mut codex,
+            Some(RowTool::Agy) => &mut agy,
+            Some(RowTool::Claude | RowTool::Notchling) | None => return true,
         };
         if *count >= PER_TOOL {
             return false;
