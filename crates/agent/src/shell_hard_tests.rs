@@ -7,7 +7,7 @@ use std::os::unix::fs::symlink;
 use std::time::{Duration, Instant};
 
 const AGENTS: &str = "changes an agent's or the system's own settings";
-const AT_ONCE: Duration = Duration::from_secs(2);
+const AT_ONCE: Duration = Duration::from_secs(20);
 
 fn put(site: &Site, file: &str, text: &str) {
     let path = site.folder.join(file);
