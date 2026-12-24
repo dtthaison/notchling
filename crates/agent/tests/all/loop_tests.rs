@@ -417,7 +417,7 @@ fn two_calls_with_the_same_id_get_different_ids_and_different_spill_files() {
     assert_ne!(ids[0], ids[1]);
     let path_of = |c: &str| {
         let rest = c.split("The full output is in ").nth(1).unwrap();
-        rest.split("; Read").next().unwrap().to_string()
+        rest.split("; search").next().unwrap().to_string()
     };
     let (p0, p1) = (path_of(&contents[0]), path_of(&contents[1]));
     assert_ne!(p0, p1);

@@ -62,12 +62,13 @@ fn the_key_and_other_secrets_are_not_in_its_environment() {
 }
 
 #[test]
-fn scrubbed_drops_secret_looking_names_only() {
+fn scrubbed_drops_secret_looking_names_and_what_moves_cd() {
     let kept = scrubbed(vec![
         ("HOME".to_string(), "/h".to_string()),
         ("gh_token".to_string(), "t".to_string()),
         ("MY_PASSWORD".to_string(), "p".to_string()),
         ("KEYBOARD".to_string(), "k".to_string()),
+        ("CDPATH".to_string(), "/elsewhere".to_string()),
     ]);
     let names: Vec<&str> = kept.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, ["HOME", "KEYBOARD"]);

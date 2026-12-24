@@ -488,6 +488,7 @@ impl<'a> Session<'a> {
     ) -> Outcome {
         self.apply_changes();
         self.turn += 1;
+        self.permissions.start_message();
         let turn = self.turn;
         let id = origin.id.unwrap_or_else(|| format!("u{turn}"));
         let source = origin.source.unwrap_or_else(|| self.config.source.clone());
@@ -808,7 +809,7 @@ impl<'a> Session<'a> {
             }
             let masked = self.masker.mask(&ran.content);
             if ran.denial.is_none() && !ran.bad {
-                self.permissions.observe(&masked);
+                self.permissions.observe_from(&call.name, &masked);
                 self.tell_saturated(on);
             }
             self.spills += 1;

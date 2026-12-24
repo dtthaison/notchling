@@ -1,4 +1,5 @@
 use super::*;
+use crate::auto_hard_ask::path_ask;
 use crate::auto_hard_ask::GIT_SETTINGS;
 use crate::auto_shell::ask;
 use crate::provenance::Provenance;

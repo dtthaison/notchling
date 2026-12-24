@@ -1,10 +1,11 @@
 use crate::ask_card::{self, CardAsk, Why};
-use crate::auto_review::{Auto, ReviewLog, Reviewer, Tally, BY};
+use crate::auto_review::{Auto, Call, ReviewLog, Reviewer, Tally, BY};
 use crate::display::plain;
 use crate::rules::{self, Decision, Rules};
 use crate::sandbox_paths::DENIED_PATH;
 use crate::sandbox_permissions::{prompt_grant, Access, Gate};
 use crate::secrets::Masker;
+use crate::shell_confined::Place;
 use crate::tools::{Class, ONCE};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -301,8 +302,17 @@ impl Permissions {
         self
     }
 
+    #[cfg(test)]
     pub fn observe(&mut self, tool_output: &str) {
-        self.auto.observe(tool_output);
+        self.observe_from("", tool_output);
+    }
+
+    pub(crate) fn observe_from(&mut self, tool: &str, output: &str) {
+        self.auto.observe(tool, output);
+    }
+
+    pub(crate) fn start_message(&mut self) {
+        self.auto.start_message();
     }
 
     pub(crate) fn keep_seen(&mut self, before: &mut Permissions) {
@@ -326,8 +336,13 @@ impl Permissions {
         self.auto.set_folder(folder);
     }
 
-    pub(crate) fn set_sandbox_reach(&mut self, offline: bool, temp: std::path::PathBuf) {
-        self.auto.set_sandbox_reach(offline, temp);
+    pub(crate) fn set_sandbox_reach(
+        &mut self,
+        offline: bool,
+        temp: std::path::PathBuf,
+        place: Place,
+    ) {
+        self.auto.set_sandbox_reach(offline, temp, place);
     }
 
     pub(crate) fn set_review_context(&mut self, goal: String, recent: String) {
@@ -474,49 +489,49 @@ impl Permissions {
             rule_allows,
             always,
         } = found;
-        let secret_read = matches!(
-            access,
-            Access::Read {
-                sensitive: true,
-                ..
-            }
-        );
-        let folder_edit =
-            req.class == Class::Edit && matches!(access, Access::Edit { outside: false });
-        let quoted = !matches!(req.class, Class::Read | Class::Free) && self.auto.quotes(input);
-        let confined =
-            matches!(access, Access::Shell { sandboxed: true }) && self.auto.reviews_quoted_shell();
-        let lifted = confined.then(|| self.auto.lifts(input)).flatten();
-        let inline = lifted.is_some();
-        let must_review = (quoted && confined) || inline;
-        let quote_stops = quoted && !folder_edit && !confined;
         let grant = prompt_grant(&req.grant, &gate);
-        let held = self.auto.held(
+        let sandboxed = matches!(access, Access::Shell { sandboxed: true });
+        let server = matches!(req.class, Class::Mcp | Class::McpRead);
+        let look = self.auto.look(&Call {
             req,
             input,
+            masker,
             named,
-            secret_read,
-            quote_stops,
-            lifted.as_deref(),
-        );
-        if let Some(reason) = held {
-            self.auto.decided(req.tool, "ask", &reason);
-            note("ask", BY, Some(&reason));
+            secret_read: matches!(
+                access,
+                Access::Read {
+                    sensitive: true,
+                    ..
+                }
+            ),
+            confined: sandboxed && self.auto.offline(),
+            folder_edit: req.class == Class::Edit
+                && matches!(access, Access::Edit { outside: false }),
+            agreed: server && !forced && (rule_allows || self.granted.contains(&grant)),
+        });
+        let once = look.held.is_some();
+        if let Some(reason) = look.held.as_ref().or(look.choice.as_ref()) {
+            self.auto.decided(req.tool, "ask", reason);
+            note("ask", BY, Some(reason));
             return self.gated(
                 req,
                 &grant,
                 input,
                 (masker, Some(Why::Fact(reason.as_str()))),
                 note,
-                true,
-                None,
+                once || forced,
+                always.filter(|_| !once),
             );
         }
-        if rule_allows && !must_review {
+        if rule_allows && !look.must_review {
             note("allow", "rule", None);
             return Verdict::Run;
         }
-        let forced = forced || must_review;
+        if look.free && !forced {
+            note("allow", "mode", None);
+            return Verdict::Run;
+        }
+        let forced = forced || look.must_review;
         if !forced && self.granted.contains(&grant) {
             note("allow", "rule", Some("allowed for this session"));
             return Verdict::Run;
@@ -534,8 +549,9 @@ impl Permissions {
                 }
                 note(state, by, reason);
             };
+            let reach = access.reach(req.class, self.auto.offline());
             self.auto
-                .review(req, input, (quoted, inline), masker, &mut keep)
+                .review(req, input, &look, reach, masker, &mut keep)
         };
         if let Some(verdict) = reviewed {
             return verdict;
@@ -547,7 +563,7 @@ impl Permissions {
             (masker, why.as_deref().map(Why::Reviewer)),
             note,
             forced,
-            always.filter(|_| !must_review),
+            always.filter(|_| !look.must_review),
         )
     }
 

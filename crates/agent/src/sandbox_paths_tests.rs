@@ -224,11 +224,85 @@ fn writable_project_protection_follows_worktree_metadata() {
         common.join("hooks"),
         common.join("config"),
         worktree.join("config.worktree"),
+        worktree.join("commondir"),
         repo.join(".notchling"),
         repo.join(".zshrc"),
     ] {
         assert!(protected.contains(&path), "{path:?}");
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_sandboxed_command_cannot_give_the_project_other_git_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (repo, plain) = (root.join("repo"), root.join("plain"));
+    std::fs::create_dir(&plain).unwrap();
+    let mut init = std::process::Command::new("git");
+    init.args(["init", "-q"])
+        .arg(&repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    assert!(init.status().unwrap().success());
+    let found = std::process::Command::new("git")
+        .arg("--exec-path")
+        .output()
+        .unwrap();
+    let programs = Path::new(String::from_utf8(found.stdout).unwrap().trim()).join("../../bin");
+    let path = std::env::var("PATH").unwrap();
+    let env = [
+        ("PATH", format!("{}:{path}", programs.display())),
+        ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
+        ("GIT_CONFIG_NOSYSTEM", "1".into()),
+    ];
+    let bash = Bash::with_env(env.map(|(name, value)| (name.to_string(), value)).to_vec());
+    let run = |at: &Path, command: &str| {
+        let mut protected = Vec::new();
+        protect_project(&mut protected, at);
+        let policy = Policy {
+            cwd: at.to_path_buf(),
+            writable: Vec::new(),
+            protected,
+            denied: Vec::new(),
+            socket: None,
+            network: false,
+            read_only: false,
+        };
+        let mut ctx = ToolContext::new(at.to_path_buf(), Arc::new(AtomicBool::new(false)));
+        ctx.shell_profile = Some(Arc::from(sandbox::profile(&policy).unwrap()));
+        bash.run(&json!({"command": command, "timeout": 20000}), &ctx)
+    };
+    let probe = run(&repo, "exit 0");
+    if probe.is_error {
+        assert!(std::env::var_os("CI").is_none(), "{}", probe.content);
+        return;
+    }
+    let who = "-c user.name=x -c user.email=x@example.com -c commit.gpgsign=false";
+    let work = format!("printf x > a && git add a && git {who} commit -q -m x && git status");
+    let done = run(&repo, &work);
+    assert!(!done.is_error, "{}", done.content);
+    for command in [
+        "printf ../../other > .git/commondir",
+        "printf x >> .git/config",
+        "mkdir -p .git/hooks && printf x > .git/hooks/post-index-change",
+        "mv .git was",
+        "ln -s ../other .git/commondir",
+    ] {
+        let refused = run(&repo, command);
+        assert!(refused.is_error, "{command}: {}", refused.content);
+    }
+    assert!(repo.join(".git/index").exists());
+    assert!(repo.join(".git/commondir").symlink_metadata().is_err());
+    for command in [
+        "printf 'gitdir: other' > .git",
+        "mkdir .git",
+        "ln -s other .git",
+    ] {
+        let refused = run(&plain, command);
+        assert!(refused.is_error, "{command}: {}", refused.content);
+    }
+    assert!(plain.join(".git").symlink_metadata().is_err());
 }
 
 #[cfg(unix)]
@@ -310,6 +384,44 @@ fn read_opens_the_session_spill_under_a_denied_agent_home_but_nothing_else_there
             Gate::DenyPath,
             "{tool} {}",
             path.display()
+        );
+    }
+}
+
+#[test]
+fn a_search_in_the_session_spill_finds_its_text_and_says_when_it_cannot_look() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().canonicalize().unwrap();
+    let mut ctx = context(&repo, Mode::Ask);
+    let spill = repo.join(".agent/session/spill");
+    std::fs::create_dir_all(&spill).unwrap();
+    std::fs::write(spill.join("1-call.txt"), "DH-1;done\nDH-2;cancelled\n").unwrap();
+    std::fs::write(spill.join("2-call.txt"), "done\n".repeat(900_000)).unwrap();
+    std::fs::write(spill.join("3-call.txt"), b"done\0done").unwrap();
+    let huge = std::fs::File::create(spill.join("4-call.txt")).unwrap();
+    huge.set_len(65 * 1024 * 1024).unwrap();
+    ctx.spill_root = Some(spill.clone());
+    let mut search = |file: &str, mode: &str| {
+        let args = json!({"pattern": "cancelled|done$", "path": spill.join(file),
+            "glob": null, "output_mode": mode, "case_insensitive": null});
+        ctx.prepare(Class::Read, "Grep", &args).unwrap();
+        Grep.run(&args, &ctx)
+    };
+    assert_eq!(
+        search("1-call.txt", "content").content,
+        "1-call.txt:1:DH-1;done\n1-call.txt:2:DH-2;cancelled"
+    );
+    assert_eq!(search("1-call.txt", "count").content, "1-call.txt:2");
+    assert_eq!(search("2-call.txt", "count").content, "2-call.txt:900000");
+    for (file, why) in [
+        ("3-call.txt", "isn't text"),
+        ("4-call.txt", "larger than 64 MB"),
+    ] {
+        let found = search(file, "content");
+        assert!(
+            found.is_error && found.content.contains(why),
+            "{file}: {}",
+            found.content
         );
     }
 }
