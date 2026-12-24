@@ -619,6 +619,46 @@ fn a_followup_over_an_unreadable_record_has_an_unknown_writer() {
 }
 
 #[test]
+fn a_read_only_followup_over_an_unreadable_record_stays_on_the_folders_branch() {
+    let folder = scratch("rec-unreadable-read-folder");
+    git(&folder, &["init", "-q", "-b", "agent/y"]);
+    let dir = scratch("rec-unreadable-read");
+    std::fs::write(dir.join("codex-s1.json"), "{ cut").unwrap();
+    let mut asked = options(Tool::Codex, "review");
+    asked.session = Some("s1".into());
+    asked.folder = folder.to_string_lossy().into_owned();
+    let record = Delegation::new("parent-1", "/work", &asked, 100.0, 61);
+    let rec = Recorder::start(&dir, record, 100.0);
+    rec.finish(&Outcome::new(Tool::Codex), false, 130.0);
+    let kept = &read_all(&dir)[0];
+    assert!(kept.wrote() && kept.writer_unknown(), "{kept:?}");
+    assert!(kept.on_branch("agent/y"), "{kept:?}");
+}
+
+#[test]
+fn prune_removes_old_unreadable_records_and_no_other_file() {
+    let dir = scratch("rec-prune-unreadable");
+    let now = 10.0 * KEEP_SECS;
+    let left = |name: &str, age: f64| {
+        let path = dir.join(name);
+        std::fs::write(&path, "{ cut").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs_f64(now - age))
+            .unwrap();
+    };
+    left("old.json", KEEP_SECS + 10.0);
+    left("young.json", KEEP_SECS - 10.0);
+    left("old.tmp", KEEP_SECS + 10.0);
+    prune(&dir, now, &dead);
+    assert!(!dir.join("old.json").exists());
+    assert!(dir.join("young.json").exists());
+    assert!(dir.join("old.tmp").exists());
+}
+
+#[test]
 fn an_unreadable_folder_or_file_is_told_apart_from_a_missing_one() {
     let dir = scratch("rec-unread");
     assert_eq!(read_checked(&dir.join("none")), Records::default());

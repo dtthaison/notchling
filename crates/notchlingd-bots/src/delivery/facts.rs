@@ -322,10 +322,9 @@ pub fn gate_facts(
     let found = row.as_ref().ok().and_then(Option::as_ref);
     let mut review = reviewed(&here.records, &pull.branch, &pull.head, found);
     let age = pull.created.map(|at| now.saturating_sub(at) as f64);
-    let all_kept = age.is_some_and(|age| age < record::KEEP_SECS);
     let young = age.is_some_and(|age| age < record::KEEP_SECS / 2.0);
     review.no_record &= facts.trusted_author && young;
-    if here.unread || here.dropped_a_writer || !all_kept {
+    if here.unread || here.dropped_a_writer || !young {
         review.author_model = None;
         review.no_record = false;
     }

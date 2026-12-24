@@ -452,6 +452,27 @@ pub fn prune(dir: &Path, now: f64, alive: &dyn Fn(u32) -> bool) {
             let _ = std::fs::remove_file(dir.join(record.file_name()));
         }
     }
+    prune_unreadable(dir, now);
+}
+
+fn prune_unreadable(dir: &Path, now: f64) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().ends_with(".json") {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|at| now - at.as_secs_f64() > KEEP_SECS);
+        if old && read_one(&entry.path()).is_none() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -498,6 +519,7 @@ impl Recorder {
                 if record.session.is_some() && path.symlink_metadata().is_ok() {
                     record.earlier.wrote = true;
                     record.earlier.unknown = true;
+                    record.branch = record.folder.as_deref().and_then(git_branch);
                 }
             }
         }

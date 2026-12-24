@@ -385,7 +385,7 @@ fn a_running_job_is_found_on_the_branch_its_folder_is_on_now() {
 }
 
 #[test]
-fn a_newer_record_does_not_name_the_writer_of_a_pull_older_than_what_is_kept() {
+fn a_newer_record_does_not_name_the_writer_of_a_pull_older_than_half_of_what_is_kept() {
     let mut newer = wrote("o/n", "claude-sonnet-5-6");
     newer.head = Some("abc".into());
     let mut row = bot_row("abc");
@@ -398,7 +398,8 @@ fn a_newer_record_does_not_name_the_writer_of_a_pull_older_than_what_is_kept() {
     let young = facts_with(&fake, &config(), "maint", &[]);
     assert_eq!(young.author_model.as_deref(), Some("claude-sonnet-5-6"));
     assert!(!missing(&young).contains(&Item::OtherReviewer));
-    for created in [Some(NOW - KEEP_SECS as u64 - 60), None] {
+    let kept = KEEP_SECS as u64;
+    for created in [Some(NOW - kept + 60), Some(NOW - kept - 60), None] {
         let old = GatePull {
             created,
             ..pull("maint")
