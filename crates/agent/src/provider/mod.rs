@@ -2,6 +2,7 @@ pub(crate) mod ollama;
 pub mod openai;
 mod openai_content;
 pub mod textform;
+mod too_long;
 
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
@@ -64,6 +65,16 @@ impl ToolCall {
     pub fn is_complete(&self) -> bool {
         let raw = self.raw_arguments.trim();
         raw.is_empty() || serde_json::from_str::<Value>(raw).is_ok()
+    }
+
+    pub fn sent_arguments(&self) -> String {
+        match serde_json::from_str::<Value>(&self.raw_arguments) {
+            Ok(Value::Object(_)) => self.raw_arguments.clone(),
+            _ => match self.arguments() {
+                Ok(Value::Object(fields)) => Value::Object(fields).to_string(),
+                _ => "{}".to_string(),
+            },
+        }
     }
 
     pub fn arguments(&self) -> Result<Value, String> {
@@ -132,6 +143,7 @@ pub struct Completion {
 pub enum ProviderError {
     Tools(String),
     Status { code: u16, message: String },
+    TooLong { limit: Option<u64>, message: String },
     Network(String),
     Unreachable(String),
     Cut(String),
@@ -142,7 +154,9 @@ impl std::fmt::Display for ProviderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ProviderError::Tools(m) => write!(f, "The model can't use tools: {m}"),
-            ProviderError::Status { message, .. } => f.write_str(message),
+            ProviderError::Status { message, .. } | ProviderError::TooLong { message, .. } => {
+                f.write_str(message)
+            }
             ProviderError::Network(m) | ProviderError::Unreachable(m) | ProviderError::Cut(m) => {
                 f.write_str(m)
             }

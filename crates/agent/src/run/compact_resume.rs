@@ -70,23 +70,24 @@ fn checkpoint<'a>(
 
 fn last_measurement(records: &[Record], start: usize, model: &str) -> Option<(usize, u64)> {
     let records = &records[start..];
-    let (usage, input) =
-        records
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(index, record)| match &record.line {
-                Line::Usage {
-                    input,
-                    model: served,
-                    ..
-                } if served == model && *input > 0 => Some((index, *input)),
-                _ => None,
-            })?;
-    let assistant = records[..usage]
-        .iter()
-        .rposition(|record| matches!(record.line, Line::Assistant { .. }))?;
-    Some((start + assistant, input))
+    let answered = |usage: usize| {
+        let before = records[..usage].iter().enumerate().rev();
+        let mut before = before.filter_map(|(at, record)| match record.line {
+            Line::Assistant { .. } => Some(Some(at)),
+            Line::Usage { .. } => Some(None),
+            _ => None,
+        });
+        before.next().flatten()
+    };
+    let mut lines = records.iter().enumerate().rev();
+    lines.find_map(|(index, record)| match &record.line {
+        Line::Usage {
+            input,
+            model: served,
+            ..
+        } if served == model && *input > 0 => Some((start + answered(index)?, *input)),
+        _ => None,
+    })
 }
 
 fn matching_read(

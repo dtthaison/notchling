@@ -12,9 +12,11 @@ pub use shell::ShellRun;
 mod input;
 mod mailbox;
 mod network;
+mod slips;
 
 pub use mailbox::{Delivery, Mailbox, Pending};
 pub use network::{NetworkWaits, NETWORK_NOTE, NETWORK_SOURCE, NO_END_NOTE};
+pub use slips::LENGTH_NOTE;
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -458,8 +460,7 @@ impl<'a> Session<'a> {
                 .images_set
                 .unwrap_or_else(|| crate::model_options::supports_images(&model));
             if self.config.model != model {
-                self.marks_end = false;
-                self.told_no_end = false;
+                self.new_model();
             }
             self.config.model = model;
         }
@@ -515,6 +516,7 @@ impl<'a> Session<'a> {
         let mut doom = DoomLoop::default();
         let mut gated = 0;
         let mut outage = network::Outage::default();
+        let mut slips = slips::Slips::default();
         self.bad_streak = 0;
         loop {
             if cancel.load(Ordering::SeqCst) {
@@ -533,6 +535,7 @@ impl<'a> Session<'a> {
             self.deliver_steers(turn);
             let mut request = self.prepare_request(&mut out, cancel, on);
             let going_on = outage.ask_to_go_on(&mut request.messages);
+            slips.nudge(&mut request.messages);
             if cancel.load(Ordering::SeqCst) {
                 out.stop = Stop::Interrupted;
                 break;
@@ -593,6 +596,15 @@ impl<'a> Session<'a> {
                     });
                     continue;
                 }
+                Err(ProviderError::TooLong { limit, message }) => {
+                    if self.make_room(&mut slips, limit, on) {
+                        out.steps -= 1;
+                        continue;
+                    }
+                    out.stop = Stop::Error;
+                    out.error = Some(self.masker.mask(&slips.too_long(message)));
+                    break;
+                }
                 Err(ProviderError::Cancelled) => {
                     self.keep_shown(turn, out.steps, &shown, going_on, &mut outage);
                     out.stop = Stop::Interrupted;
@@ -611,6 +623,13 @@ impl<'a> Session<'a> {
                     break;
                 }
             };
+            if !going_on {
+                match self.empty_answer(&mut slips, &completion, turn, &mut out, on) {
+                    slips::Empty::No => {}
+                    slips::Empty::Again => continue,
+                    slips::Empty::GivenUp => break,
+                }
+            }
             let no_end = completion.finish == CUT
                 && completion.tool_calls.is_empty()
                 && !self.input.isolated;

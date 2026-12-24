@@ -295,6 +295,45 @@ fn resume_uses_the_latest_usage_from_the_rebuilt_context() {
 }
 
 #[test]
+fn resume_leaves_out_the_usage_of_an_answer_that_was_empty() {
+    let line = |t: &str, more: Value| {
+        let mut line = json!({"v": 1, "ts": 1, "t": t});
+        line.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        format!("{line}\n")
+    };
+    let user = |id: &str| json!({"id": id, "text": "Question", "source": "terminal"});
+    let usage = |turn: u32, input: u64| json!({"turn": turn, "model": "q", "input": input, "cached": 0, "output": 1, "reasoning": 0, "window": 32768});
+    let blocks = json!([{"type": "text", "text": "Okay"}]);
+    let lines = transcript::parse_lines(
+        &[
+            line("user", user("u1")),
+            line(
+                "assistant",
+                json!({"id": "a1-1", "turn": 1, "blocks": blocks}),
+            ),
+            line("usage", usage(1, 1200)),
+            line("user", user("u2")),
+            line("usage", usage(2, 9000)),
+        ]
+        .concat(),
+    );
+    let f = fake();
+    f.push(Ok(answer(&[text_chunk("Done"), finish_chunk("stop")])));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let (config, cwd) = (config(32_768), dir.path().into());
+    let mut session = Session::new(&p, &registry, config, cwd, None, Masker::none());
+    session.resume(&lines);
+    let result = session.run("Next", &cancel(), &mut |_| {});
+    assert_eq!(result.stop, Stop::Done);
+    let used = result.context.used;
+    assert!((1200..1300).contains(&used), "{used}");
+}
+
+#[test]
 fn compaction_wire_line_round_trips_with_both_boundary_spellings() {
     let schema = schema::load();
     for fields in [
