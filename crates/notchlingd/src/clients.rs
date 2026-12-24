@@ -19,8 +19,15 @@ pub fn status_line(s: &DaemonStatus) -> String {
         .files
         .map(|f| format!("; files {} of {}", f.open, f.limit))
         .unwrap_or_default();
+    let connections = s
+        .connections
+        .map(|c| match c.unserved {
+            0 => format!("; connections {} of {}", c.open, c.limit),
+            n => format!("; connections {} of {}, {n} not served", c.open, c.limit),
+        })
+        .unwrap_or_default();
     format!(
-        "notchlingd {}, pid {}, up {}s; clients: app {}, cli {}, hook {}{acting}{files}",
+        "notchlingd {}, pid {}, up {}s; clients: app {}, cli {}, hook {}{acting}{files}{connections}",
         s.version, s.pid, s.uptime_secs, s.clients.app, s.clients.cli, s.clients.hook
     )
 }
@@ -196,6 +203,7 @@ mod tests {
             },
             acting: None,
             files: None,
+            connections: None,
         };
         assert_eq!(
             status_line(&s),
@@ -213,6 +221,16 @@ mod tests {
             limit: 4096,
         });
         assert!(status_line(&s).ends_with("; acting on; files 40 of 4096"));
+        let mut seats = notchling_local_api::OpenConnections {
+            open: 9,
+            limit: 64,
+            unserved: 0,
+        };
+        s.connections = Some(seats);
+        assert!(status_line(&s).ends_with("; files 40 of 4096; connections 9 of 64"));
+        seats.unserved = 3;
+        s.connections = Some(seats);
+        assert!(status_line(&s).ends_with("; connections 9 of 64, 3 not served"));
     }
 
     #[test]

@@ -235,7 +235,7 @@ fn detail_of(row: &ActivityRow, f: &Value) -> Option<String> {
             (Some(why), Some(switch)) => Some(format!("{why} ({switch})")),
             (why, _) => why,
         },
-        "api.unknown_peer" => text(f, "why"),
+        "api.unknown_peer" | "api.unserved" => text(f, "why"),
         _ => None,
     };
     detail

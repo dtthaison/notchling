@@ -30,6 +30,7 @@ mod phone_agent_e2e;
 mod reads_e2e;
 mod reads_verified_e2e;
 mod search_scope_e2e;
+mod serves_nobody;
 mod service_files;
 mod settings_e2e;
 mod shells_e2e;

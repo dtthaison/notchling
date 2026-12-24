@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -25,9 +26,21 @@ const SETTLE_LIMIT: Duration = Duration::from_secs(150);
 
 const USAGE: &str = "usage";
 
+fn closed_or_missing(error: &ClientError) -> bool {
+    match error {
+        ClientError::Closed | ClientError::NotRunning(_) => true,
+        ClientError::Io(e) => matches!(
+            e.kind(),
+            ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::NotConnected
+        ),
+        _ => false,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub attached: bool,
+    pub lost: bool,
     pub claude: ClaudeList,
     pub lanes: Vec<Lane>,
     pub providers: ProviderList,
@@ -160,7 +173,12 @@ impl Accounts {
         let result = transport.call(call.op, call.args.clone());
         if let Err(e) = &result {
             if switches::detaches(e) {
-                self.update(|s| *s = Snapshot::default());
+                self.update(|s| {
+                    *s = Snapshot {
+                        lost: closed_or_missing(e),
+                        ..Snapshot::default()
+                    }
+                });
                 lock(&self.attempts).clear();
             }
         }
@@ -317,6 +335,7 @@ impl Accounts {
                 if !switches::detaches(&e) {
                     self.update(|s| {
                         s.attached = true;
+                        s.lost = false;
                         s.error = Some(message(&e));
                     });
                 }
@@ -379,6 +398,7 @@ impl Accounts {
         };
         self.update(|s| {
             s.attached = true;
+            s.lost = false;
             s.claude = claude;
             if let Ok(lanes) = lanes {
                 s.lanes = lanes;
