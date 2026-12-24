@@ -257,6 +257,7 @@ fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> r
         quiet_secs: None,
         branch: None,
         head: None,
+        earlier: Default::default(),
     }
 }
 

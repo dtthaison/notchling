@@ -250,8 +250,39 @@ fn an_issue_that_became_a_bug_after_the_pass_is_not_covered() {
     github.transport().ok("repos/o/n/issues/12", &labeled, None);
     let late = standing(&github, Some(&bots));
     assert!(late.issues_verified && late.fixes_a_bug && !late.passed);
+    verdict(&github, &bots, 12, "reproduced", false);
     bots.put_head_pass(&pass("abc", &[12], &[12])).unwrap();
     assert!(standing(&github, Some(&bots)).passed);
+}
+
+#[test]
+fn a_pass_counts_only_while_every_bug_is_reproduced_for_its_present_text() {
+    let labeled = |body: &str, state: &str| {
+        issue_json(12, "maint", body)
+            .replace("\"labels\":[]", "\"labels\":[{\"name\":\"bug\"}]")
+            .replace("\"open\"", &format!("\"{state}\""))
+    };
+    for state in ["open", "closed"] {
+        let bots = Arc::new(BotStore::in_memory_for_tests());
+        let github = github(&[12], "B", &[]);
+        github
+            .transport()
+            .ok("repos/o/n/issues/12", &labeled("B", state), None);
+        bots.put_head_pass(&pass("abc", &[12], &[12])).unwrap();
+        assert!(!standing(&github, Some(&bots)).passed, "no verdict");
+        verdict(&github, &bots, 12, "reproduced", false);
+        assert!(standing(&github, Some(&bots)).passed, "{state}");
+        for outcome in ["not_reproduced", "failed", "fits"] {
+            verdict(&github, &bots, 12, outcome, true);
+            assert!(!standing(&github, Some(&bots)).passed, "{state} {outcome}");
+        }
+        verdict(&github, &bots, 12, "reproduced", false);
+        github
+            .transport()
+            .ok("repos/o/n/issues/12", &labeled("Other words", state), None);
+        let _ = github.issue(&repo(), 12, None);
+        assert!(!standing(&github, Some(&bots)).passed, "{state} new text");
+    }
 }
 
 #[test]

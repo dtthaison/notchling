@@ -83,6 +83,29 @@ pub struct Delegation {
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Earlier::is_empty")]
+    pub earlier: Earlier,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Earlier {
+    #[serde(skip_serializing_if = "is_false")]
+    pub wrote: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub unknown: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub heads: Vec<String>,
+}
+
+impl Earlier {
+    fn is_empty(&self) -> bool {
+        *self == Earlier::default()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +192,7 @@ impl Delegation {
             quiet_secs: None,
             branch: None,
             head: None,
+            earlier: Earlier::default(),
         }
     }
 
@@ -213,6 +237,76 @@ impl Delegation {
             return State::Ended(End::Stopped);
         }
         State::Running
+    }
+
+    pub fn wrote(&self) -> bool {
+        self.write || self.earlier.wrote
+    }
+
+    pub fn on_branch(&self, branch: &str) -> bool {
+        self.branch.as_deref() == Some(branch) || self.earlier.branches.iter().any(|b| b == branch)
+    }
+
+    pub fn on_head(&self, head: &str) -> bool {
+        self.head.as_deref() == Some(head) || self.earlier.heads.iter().any(|h| h == head)
+    }
+
+    pub fn writer_models(&self) -> impl Iterator<Item = &str> {
+        self.model
+            .as_deref()
+            .filter(|_| self.write)
+            .into_iter()
+            .chain(self.earlier.models.iter().rev().map(String::as_str))
+            .chain(
+                self.review
+                    .as_ref()
+                    .and_then(|kept| kept.escalated_to.as_deref()),
+            )
+    }
+
+    pub fn writer_unknown(&self) -> bool {
+        self.earlier.unknown || (self.write && self.cut_short())
+    }
+
+    fn cut_short(&self) -> bool {
+        self.ended.is_none() || self.timed_out || self.outcome == Some(End::Stopped)
+    }
+
+    pub fn also_on_branch(&mut self, branch: &str) {
+        if !self.on_branch(branch) {
+            keep(&mut self.earlier.branches, branch);
+        }
+    }
+
+    fn set_model(&mut self, model: &str) {
+        let old = self.model.replace(model.to_string());
+        if let Some(old) = old.filter(|old| self.write && old != model) {
+            keep(&mut self.earlier.models, &old);
+        }
+    }
+
+    fn inherit(&mut self, old: &Delegation) {
+        self.earlier = old.earlier.clone();
+        if old.write {
+            self.earlier.wrote = true;
+            let unnamed = old.model.as_deref().is_none_or(|m| m.trim().is_empty());
+            self.earlier.unknown |= unnamed || old.cut_short();
+        }
+        for model in old.writer_models() {
+            keep(&mut self.earlier.models, model);
+        }
+        if let Some(branch) = &old.branch {
+            keep(&mut self.earlier.branches, branch);
+        }
+        if let Some(head) = &old.head {
+            keep(&mut self.earlier.heads, head);
+        }
+    }
+}
+
+fn keep(list: &mut Vec<String>, value: &str) {
+    if !value.trim().is_empty() && !list.iter().any(|kept| kept == value) {
+        list.push(value.to_string());
     }
 }
 
@@ -365,11 +459,15 @@ impl Recorder {
         if let Some(old) = read_one(&dir.join(record.file_name())) {
             if record.session.is_some() && old.tool == record.tool && old.session == record.session
             {
+                record.inherit(&old);
                 record.last_started = Some(record.started);
                 record.description = old.description;
                 record.started = old.started;
                 record.followups = old.followups + 1;
             }
+        }
+        if record.write && record.branch.is_none() {
+            record.branch = record.folder.as_deref().and_then(git_branch);
         }
         let recorder = Recorder {
             dir: dir.to_path_buf(),
@@ -397,7 +495,7 @@ impl Recorder {
         self.save(|r| {
             r.session = Some(session.to_string());
             if let Some(m) = model {
-                r.model = Some(m.to_string());
+                r.set_model(m);
             }
             if let Some(e) = effort {
                 r.effort = Some(e.to_string());
@@ -411,7 +509,7 @@ impl Recorder {
                 r.account = Some(account.to_string());
             }
             if let Some(model) = model.filter(|m| !m.is_empty()) {
-                r.model = Some(model.to_string());
+                r.set_model(model);
             }
             if let Some(effort) = effort.filter(|e| !e.is_empty()) {
                 r.effort = Some(effort.to_string());
@@ -421,8 +519,21 @@ impl Recorder {
 
     pub fn stamp(&self, found: GitHead) {
         self.save(|r| {
+            if let Some(old) = r.branch.take().filter(|b| found.branch.as_ref() != Some(b)) {
+                keep(&mut r.earlier.branches, &old);
+            }
+            if let Some(old) = r.head.take().filter(|h| found.head.as_ref() != Some(h)) {
+                keep(&mut r.earlier.heads, &old);
+            }
             r.branch = found.branch;
             r.head = found.head;
+        });
+    }
+
+    pub fn also_wrote(&self, model: Option<&str>) {
+        self.save(|r| match model.filter(|m| !m.trim().is_empty()) {
+            Some(model) => keep(&mut r.earlier.models, model),
+            None => r.earlier.unknown = true,
         });
     }
 
@@ -432,8 +543,8 @@ impl Recorder {
             if let Some(session) = outcome.session.as_deref().filter(|s| plain_id(s)) {
                 r.session = Some(session.to_string());
             }
-            if outcome.model.is_some() {
-                r.model = outcome.model.clone();
+            if let Some(model) = &outcome.model {
+                r.set_model(model);
             }
             if outcome.effort.is_some() {
                 r.effort = outcome.effort.clone();
@@ -480,9 +591,13 @@ pub fn git_head(folder: &str) -> GitHead {
         |args: &[&str]| -> Option<String> { run_git(folder, args).filter(|text| !text.is_empty()) };
     let clean = run_git(folder, &["status", "--porcelain"]).is_some_and(|text| text.is_empty());
     GitHead {
-        branch: run(&["symbolic-ref", "--quiet", "--short", "HEAD"]),
+        branch: git_branch(folder),
         head: clean.then(|| run(&["rev-parse", "HEAD"])).flatten(),
     }
+}
+
+pub fn git_branch(folder: &str) -> Option<String> {
+    run_git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]).filter(|text| !text.is_empty())
 }
 
 pub fn git_remotes(folder: &str) -> Vec<String> {

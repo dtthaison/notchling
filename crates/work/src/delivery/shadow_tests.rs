@@ -431,6 +431,21 @@ fn a_record_another_judge_made_starts_the_week_again() {
 }
 
 #[test]
+fn a_record_made_before_these_evidence_rules_is_not_counted() {
+    let tmp = TempDir::new("shadow");
+    let data = tmp.path("data");
+    ended(&data, 1, &said(true), End::Merged);
+    a_week(&data, "octo/hello");
+    notchling_engine::store::update_doc(&data, DOC, |old| {
+        let now = format!("\"judge\":{JUDGE}");
+        Ok(old.map(|text| text.replace(&now, "\"judge\":3")))
+    })
+    .unwrap();
+    let made = report(&data, None, 100 + 8 * DAY).unwrap();
+    assert_eq!((made.counts.seen, made.passes), (0, 0));
+}
+
+#[test]
 fn an_entry_says_who_reviewed_who_wrote_and_why_it_does_not_count() {
     let tmp = TempDir::new("shadow");
     let data = tmp.path("data");

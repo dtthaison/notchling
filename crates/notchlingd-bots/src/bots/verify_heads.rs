@@ -10,8 +10,8 @@ use notchling_work::bots::templates::VERIFY_HEADS_RECIPE;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{issue_hash, Outcome};
 use notchling_work::bots::verify_heads::{
-    cut_check, no_bug_check, no_test_check, no_verdict_check, repro_check, reproduced,
-    too_many_check,
+    cut_check, missing_check, no_bug_check, no_test_check, no_verdict_check, repro_check,
+    reproduced, too_many_check,
 };
 use notchling_work::bots::verify_pass::{changes_a_test, HeadPass};
 use notchling_work::bots::BotStore;
@@ -145,6 +145,7 @@ struct Linked {
     links: Vec<u64>,
     more: bool,
     issues: Vec<(u64, Issue)>,
+    missing: Vec<u64>,
 }
 
 impl Linked {
@@ -250,7 +251,14 @@ impl VerifyHeads {
         else {
             return Tested::Unread;
         };
-        if changes_a_test(diff.text.expose(), &rules) {
+        let head = self.github.pull(&target.repo, pull.number, None);
+        let same = head
+            .ok()
+            .and_then(Page::fresh)
+            .is_some_and(|now| now.head_sha == pull.head_sha);
+        if !same {
+            Tested::Unread
+        } else if changes_a_test(diff.text.expose(), &rules) {
             Tested::Yes
         } else if diff.truncated {
             Tested::Cut
@@ -266,13 +274,17 @@ impl VerifyHeads {
             links: found.issues,
             more: found.more,
             issues: Vec::new(),
+            missing: Vec::new(),
         };
         linked.links.sort_unstable();
         let limit = if linked.too_many() { 0 } else { MAX_LINKED };
         for number in linked.links.iter().copied().take(limit) {
             let issue = match self.github.issue(&target.repo, number, None) {
                 Ok(page) => page.fresh()?,
-                Err(Error::NotFound) => continue,
+                Err(Error::NotFound) => {
+                    linked.missing.push(number);
+                    continue;
+                }
                 Err(_) => return None,
             };
             if !issue.is_pull_request {
@@ -333,7 +345,8 @@ impl VerifyHeads {
                 }
             }
         }
-        let tested = if closed.is_empty() && !bugs.is_empty() && reproduced(&bugs) {
+        let all_found = closed.is_empty() && linked.missing.is_empty();
+        let tested = if all_found && !bugs.is_empty() && reproduced(&bugs) {
             match self.has_test(target, pull) {
                 Tested::Unread => return Step::Unjudged("the change could not be read"),
                 tested => tested,
@@ -343,6 +356,8 @@ impl VerifyHeads {
         };
         let (passed, reason) = if too_many {
             (false, "too many linked issues")
+        } else if !linked.missing.is_empty() {
+            (false, "a linked issue was not found")
         } else if !closed.is_empty() {
             (false, "a linked bug has no verdict")
         } else if bugs.is_empty() {
@@ -379,6 +394,8 @@ impl VerifyHeads {
         };
         let run = if too_many {
             too_many_check(check, &pull.head_sha, &ctx.run.id)
+        } else if !linked.missing.is_empty() {
+            missing_check(check, &pull.head_sha, &linked.missing, &ctx.run.id)
         } else if !closed.is_empty() {
             no_verdict_check(check, &pull.head_sha, &full, &closed, &ctx.run.id)
         } else if bugs.is_empty() {

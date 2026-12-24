@@ -571,7 +571,7 @@ fn a_change_always_waits_for_the_paths_and_the_weakened_proof() {
     assert!(with("{").always_waits(&[]));
 }
 
-const GATE_WIRING: [&str; 17] = [
+const GATE_WIRING: [&str; 22] = [
     "crates/notchlingd/src/daemon/wiring_bots.rs",
     "crates/notchlingd-bots/src/bots/tool_free.rs",
     "crates/notchlingd-bots/src/delivery/facts.rs",
@@ -589,6 +589,11 @@ const GATE_WIRING: [&str; 17] = [
     "crates/engine/src/delegate/claude_run.rs",
     "crates/engine/src/delegate/agy_run.rs",
     "crates/engine/src/delegate/codex_run.rs",
+    "crates/engine/src/delegate/command.rs",
+    "crates/engine/src/delegate/command_quota.rs",
+    "crates/engine/src/delegate/escalate.rs",
+    "crates/engine/src/code_host/mod.rs",
+    "crates/engine/src/code_host/url.rs",
 ];
 
 #[test]

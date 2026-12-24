@@ -5,7 +5,7 @@ use super::{branch_checked, refs, sha_ok, Api};
 use crate::delivery::config::Config;
 use crate::delivery::model::FileChange;
 use crate::delivery::tier::weakens;
-use crate::github::Error;
+use crate::github::{timestamp, Error};
 use serde_json::{json, Value};
 
 const PULL_PAGES: u32 = 5;
@@ -37,6 +37,7 @@ pub(super) fn open(api: &Api<'_>, config: &Config) -> Result<Open, HostError> {
                 draft: row["draft"].as_bool().unwrap_or(false),
                 branch: text(&row["head"], "ref").to_string(),
                 author: text(&row["user"], "login").to_string(),
+                created: timestamp(text(row, "created_at")).ok(),
             })
         })
         .collect();

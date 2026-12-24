@@ -2,7 +2,12 @@ use super::evidence::{missing, review_gap, Facts, Item, ReviewGap};
 use super::sources::{fill, reviewed, Review};
 use crate::bots::review_state::ReviewRow;
 use notchling_engine::delegate::options::{Options, Tool};
-use notchling_engine::delegate::record::{Delegation, End, KeptReview};
+use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::record::{
+    read_all, Delegation, End, GitHead, KeptReview, Recorder,
+};
+use notchling_engine::delegate::test_support::scratch;
+use std::path::Path;
 use std::time::Duration;
 
 const REVIEWED_AT: i64 = 100_000;
@@ -205,4 +210,190 @@ fn without_a_review_the_author_is_still_named() {
     assert_eq!(found.author_model.as_deref(), Some("opus"));
     assert_eq!(found.reviewer_model, None);
     assert_eq!(gap(&[by("opus")], None), Some(ReviewGap::NoReview));
+}
+
+fn reviewer(model: &str) -> ReviewRow {
+    let mut row = bot("aaa");
+    row.model = Some(model.into());
+    row
+}
+
+#[test]
+fn the_model_a_review_escalated_to_is_a_writer_too() {
+    let mut record = job(Some("agent/x"), Some("aaa"), Some("sonnet"), (10.0, 20.0));
+    record.review = Some(KeptReview {
+        by: Some("claude-opus-5-6".into()),
+        rounds: 1,
+        escalated_to: Some("claude-opus-5-6".into()),
+        ..KeptReview::default()
+    });
+    let records = std::slice::from_ref(&record);
+    assert_eq!(gap(records, None), Some(ReviewGap::SameModel));
+    assert_eq!(
+        gap(records, Some(&reviewer("opus"))),
+        Some(ReviewGap::SameModel)
+    );
+}
+
+fn asked(model: &str, session: Option<&str>, folder: &Path, write: bool, at: f64) -> Delegation {
+    let options = Options {
+        tool: Tool::Claude,
+        prompt: "build it".into(),
+        model: Some(model.into()),
+        effort: None,
+        folder: folder.to_string_lossy().into_owned(),
+        out: None,
+        write,
+        session: session.map(str::to_string),
+        timeout: Duration::from_secs(30),
+        commands: Vec::new(),
+        map: false,
+    };
+    Delegation::new("parent", "work", &options, at, std::process::id())
+}
+
+fn ended(recorder: &Recorder, model: &str, stopped: bool, at: f64) {
+    let mut outcome = Outcome::new(Tool::Claude);
+    outcome.model = Some(model.into());
+    recorder.finish(&outcome, stopped, at);
+}
+
+fn head_of(branch: &str, head: &str) -> GitHead {
+    GitHead {
+        branch: Some(branch.into()),
+        head: Some(head.into()),
+    }
+}
+
+#[test]
+fn a_follow_up_keeps_every_earlier_model_branch_and_head() {
+    let dir = scratch("writers-follow");
+    let folder = dir.join("no-folder");
+    let first = Recorder::start(&dir, asked("sonnet", Some("s1"), &folder, true, 10.0), 10.0);
+    first.stamp(head_of("agent/x", "old"));
+    ended(&first, "sonnet", false, 20.0);
+    let next = Recorder::start(&dir, asked("haiku", Some("s1"), &folder, true, 30.0), 30.0);
+    next.stamp(head_of("agent/y", "new"));
+    ended(&next, "haiku", false, 40.0);
+    let records = read_all(&dir);
+    assert_eq!(records.len(), 1);
+    for (branch, head) in [("agent/x", "aaa"), ("other", "old"), ("agent/y", "new")] {
+        for model in ["sonnet", "haiku"] {
+            let mut row = reviewer(model);
+            row.head_sha = head.into();
+            let found = reviewed(&records, branch, head, Some(&row));
+            assert_eq!(
+                review_gap(&facts(&found)),
+                Some(ReviewGap::SameModel),
+                "{branch} {head} {model}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_read_only_follow_up_does_not_erase_the_writer() {
+    let dir = scratch("writers-read");
+    let folder = dir.join("no-folder");
+    let first = Recorder::start(&dir, asked("sonnet", Some("s1"), &folder, true, 10.0), 10.0);
+    first.stamp(head_of("agent/x", "aaa"));
+    ended(&first, "sonnet", false, 20.0);
+    let next = Recorder::start(&dir, asked("haiku", Some("s1"), &folder, false, 30.0), 30.0);
+    ended(&next, "haiku", false, 40.0);
+    assert_eq!(
+        gap(&read_all(&dir), Some(&reviewer("sonnet"))),
+        Some(ReviewGap::SameModel)
+    );
+}
+
+#[test]
+fn a_model_the_job_changed_from_is_still_a_writer() {
+    let dir = scratch("writers-swap");
+    let folder = dir.join("no-folder");
+    let run = Recorder::start(&dir, asked("sonnet", None, &folder, true, 10.0), 10.0);
+    run.session_known("s1", Some("opus"), None);
+    run.stamp(head_of("agent/x", "aaa"));
+    ended(&run, "sonnet", false, 20.0);
+    assert_eq!(
+        gap(&read_all(&dir), Some(&reviewer("opus"))),
+        Some(ReviewGap::SameModel)
+    );
+}
+
+fn repository(tag: &str, branch: &str) -> std::path::PathBuf {
+    let dir = scratch(tag);
+    for args in [
+        vec!["init", "-q", "-b", branch],
+        vec!["commit", "-q", "--allow-empty", "-m", "one"],
+    ] {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(&args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .status()
+            .expect("git");
+        assert!(done.success(), "git {args:?}");
+    }
+    dir
+}
+
+#[test]
+fn a_job_that_still_runs_is_a_writer_not_fully_known() {
+    let folder = repository("writers-running-repo", "agent/x");
+    let dir = scratch("writers-running");
+    let _run = Recorder::start(&dir, asked("opus", None, &folder, true, 10.0), 10.0);
+    assert_eq!(
+        gap(&read_all(&dir), Some(&reviewer("claude-sonnet-5-6"))),
+        Some(ReviewGap::AuthorUnknown)
+    );
+}
+
+#[test]
+fn a_job_that_was_killed_is_a_writer_not_fully_known() {
+    let killed: [fn(&mut Delegation); 3] = [
+        |r| {
+            r.ended = None;
+            r.outcome = None;
+        },
+        |r| r.outcome = Some(End::Stopped),
+        |r| {
+            r.outcome = Some(End::Failed);
+            r.timed_out = true;
+        },
+    ];
+    for (n, kill) in killed.into_iter().enumerate() {
+        let mut record = by("opus");
+        kill(&mut record);
+        let records = std::slice::from_ref(&record);
+        assert_eq!(
+            gap(records, Some(&reviewer("claude-sonnet-5-6"))),
+            Some(ReviewGap::AuthorUnknown),
+            "{n}"
+        );
+        assert_eq!(
+            gap(records, Some(&reviewer("opus"))),
+            Some(ReviewGap::SameModel),
+            "{n}"
+        );
+    }
+}
+
+#[test]
+fn a_follow_up_of_a_killed_job_stays_not_fully_known() {
+    let dir = scratch("writers-killed-follow");
+    let folder = dir.join("no-folder");
+    let first = Recorder::start(&dir, asked("opus", Some("s1"), &folder, true, 10.0), 10.0);
+    first.stamp(head_of("agent/x", "old"));
+    ended(&first, "opus", true, 20.0);
+    let next = Recorder::start(&dir, asked("haiku", Some("s1"), &folder, true, 30.0), 30.0);
+    next.stamp(head_of("agent/x", "aaa"));
+    ended(&next, "haiku", false, 40.0);
+    assert_eq!(
+        gap(&read_all(&dir), Some(&reviewer("claude-sonnet-5-6"))),
+        Some(ReviewGap::AuthorUnknown)
+    );
 }

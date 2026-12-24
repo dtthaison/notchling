@@ -113,6 +113,7 @@ fn check_runs_that_cannot_be_read_are_not_facts_about_the_pull() {
         draft: false,
         branch: "agent/x".into(),
         author: "maint".into(),
+        created: None,
     };
     let changes = Changes {
         commits: 1,

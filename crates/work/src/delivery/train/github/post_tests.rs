@@ -91,6 +91,7 @@ fn a_pull_with_no_gate_run_on_its_head_is_missing() {
         draft: false,
         branch: String::new(),
         author: String::new(),
+        created: None,
     }];
     let got = host(&script)
         .standing(&repo(), &config(), A, &pulls)
@@ -113,6 +114,7 @@ fn a_fresh_run_on_the_head_is_posted_with_its_tier() {
         draft: false,
         branch: String::new(),
         author: String::new(),
+        created: None,
     }];
     let got = host(&script)
         .standing(&repo(), &config(), A, &pulls)
@@ -147,6 +149,7 @@ fn what_the_poster_posts_is_what_the_gate_reader_accepts() {
         draft: false,
         branch: String::new(),
         author: String::new(),
+        created: None,
     }];
     let got = host.standing(&repo(), &config(), A, &pulls).unwrap();
     assert_eq!(got[0].1.clone().unwrap(), Seen::Posted("T1".into()));

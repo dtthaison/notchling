@@ -558,3 +558,17 @@ fn git_head_of_a_folder_that_is_not_a_repository_is_empty() {
     assert_eq!(git_head(&dir.to_string_lossy()), Default::default());
     assert_eq!(git_head("/nonexistent/nl-folder"), Default::default());
 }
+
+#[test]
+fn a_record_stored_before_earlier_writers_were_kept_still_reads() {
+    let mut record = started(Tool::Agy, 100.0, 5);
+    let plain = serde_json::to_string(&record).unwrap();
+    assert!(!plain.contains("earlier"), "{plain}");
+    let back: Delegation = serde_json::from_str(&plain).unwrap();
+    assert_eq!(back.earlier, Earlier::default());
+    record.earlier.wrote = true;
+    record.earlier.models.push("opus".into());
+    let text = serde_json::to_string(&record).unwrap();
+    let back: Delegation = serde_json::from_str(&text).unwrap();
+    assert_eq!(back.earlier, record.earlier);
+}

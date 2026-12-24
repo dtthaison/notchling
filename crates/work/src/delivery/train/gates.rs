@@ -26,6 +26,7 @@ pub struct GatePull {
     pub draft: bool,
     pub branch: String,
     pub author: String,
+    pub created: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -821,6 +821,27 @@ fn a_new_head_reuses_the_verdict_of_an_unchanged_issue() {
 }
 
 #[test]
+fn a_closed_issue_keeps_only_a_verdict_for_its_present_text_that_did_not_fail() {
+    use super::head::HeadVerdict;
+    let r = rig("verify-head-closed");
+    r.put_as(12, "Paste crashes", "closed", false);
+    let issue = r.github.issue(&r.target().repo, 12, None).unwrap();
+    let issue = issue.fresh().unwrap();
+    let present = issue_hash(&issue.title_hash, &issue.body_hash);
+    let kept = |outcome: &str, hash: &str| {
+        r.put_verdict(12, outcome, 5);
+        let mut row = r.stored(12).unwrap();
+        row.issue_hash = hash.into();
+        r.ops.store.put_verdict(&row).unwrap();
+        r.verifier.verify_head(&r.target(), 12)
+    };
+    assert_eq!(kept("reproduced", "old"), HeadVerdict::Gone);
+    assert_eq!(kept("failed", &present), HeadVerdict::Gone);
+    assert!(matches!(kept("reproduced", &present), HeadVerdict::Row(_)));
+    assert!(r.judge.asked().is_empty());
+}
+
+#[test]
 fn a_changed_issue_on_a_new_head_still_obeys_the_verdict_cap() {
     use super::head::HeadVerdict;
     let r = rig("verify-head-cap");

@@ -3,11 +3,13 @@ use super::{
 };
 use crate::bots_ports::FakeClock;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use crate::bots_review_ports::FakeDelegate;
 use crate::bots_verify::head::HeadVerdict;
-use crate::bots_verify::Target;
+use crate::bots_verify::{FakeReproducer, Target, Verifier};
 use notchling_engine::forge::{Conclusion, FakeForge, Forge, ForgeError};
 use notchling_work::bots::review_state::{Poll, ProjectRepo};
 use notchling_work::bots::verdict_state::VerdictRow;
+use notchling_work::bots::verify::issue_hash;
 use notchling_work::bots::verify_pass::HeadPass;
 use notchling_work::bots::verify_post::Posting;
 use notchling_work::bots::{
@@ -42,7 +44,12 @@ fn github_with(seen: &Seen<'_>) -> Arc<FakeGitHub> {
     let fake = github.transport();
     fake.ok(PULLS, &seen.pulls, Some(seen.etag));
     fake.ok("graphql", &closing_json(seen.linked), None);
-    fake.ok("repos/octo/hello/pulls/7", &diff_of(seen.changed), None);
+    fake.ok(
+        "repos/octo/hello/pulls/7@diff",
+        &diff_of(seen.changed),
+        None,
+    );
+    fake.ok("repos/octo/hello/pulls/7", &one_pull(7, SHA_A), None);
     match seen.rules {
         Some(text) => fake.ok(RULES, text, None),
         None => fake.status(RULES, 404, &[]),
@@ -58,6 +65,11 @@ fn pulls_json(number: u64, sha: &str) -> String {
     format!(
         "[{{\"number\":{number},\"title\":\"T\",\"body\":\"B\",\"draft\":false,\"updated_at\":\"2026-12-18T10:00:00Z\",\"head\":{{\"sha\":\"{sha}\",\"ref\":\"f\"}},\"base\":{{\"sha\":\"{SHA_C}\",\"ref\":\"main\"}},\"user\":{{\"login\":\"octo\"}},\"labels\":[]}}]"
     )
+}
+
+fn one_pull(number: u64, sha: &str) -> String {
+    let listed = pulls_json(number, sha);
+    listed[1..listed.len() - 1].to_string()
 }
 
 fn closing_json(numbers: &[u64]) -> String {
@@ -562,7 +574,7 @@ fn a_diff_cut_before_any_test_fails_the_pass_once() {
     let long = diff_of("crates/a/src/lib.rs") + &"+x\n".repeat(80_000);
     rig.github
         .transport()
-        .ok("repos/octo/hello/pulls/7", &long, None);
+        .ok("repos/octo/hello/pulls/7@diff", &long, None);
     let _ = rig.github.pull_diff(&hello(), 7, None);
     let verifier = FakeVerifier::new("reproduced");
     let recipe = rig.recipe(Some(verifier.clone()));
@@ -673,4 +685,75 @@ fn a_redone_check_that_did_not_post_is_posted_the_next_time() {
     assert_eq!(rig.forge.calls().len(), 2);
     rig.tick(&recipe, "r3");
     assert_eq!(rig.forge.calls().len(), 3);
+}
+
+fn real_verifier(rig: &Rig) -> Arc<Verifier> {
+    let github: Arc<dyn GitHub> = rig.github.clone();
+    Verifier::new(
+        rig.store.clone(),
+        github,
+        Arc::new(FakeDelegate::default()),
+        Arc::new(FakeReproducer::default()),
+        Arc::new(|job| job()),
+        Arc::new(|| 1_000),
+    )
+}
+
+#[test]
+fn a_closed_bug_whose_verdict_failed_or_is_stale_leaves_the_queue_without_a_pass() {
+    for (outcome, current) in [("failed", true), ("reproduced", false)] {
+        let rig = Rig::new(&[42], 42, &["bug"]);
+        let closed = issue_json(42, &["bug"]).replace("\"open\"", "\"closed\"");
+        rig.issue_is_now(42, &closed);
+        let mut row = verdict_for(42, outcome, 1);
+        if current {
+            let issue = rig
+                .github
+                .issue(&hello(), 42, None)
+                .unwrap()
+                .fresh()
+                .unwrap();
+            row.issue_hash = issue_hash(&issue.title_hash, &issue.body_hash);
+        }
+        rig.store.put_verdict(&row).unwrap();
+        let github: Arc<dyn GitHub> = rig.github.clone();
+        let recipe = VerifyHeads::new(github, Arc::new(|_: &Path| BugRepro::default()));
+        recipe.bind(real_verifier(&rig), rig.forge.clone());
+        assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass, "{outcome}");
+        let pass = rig.pass_of(SHA_A).unwrap();
+        assert!(!pass.passed, "{outcome}: {}", pass.reason);
+        assert_eq!(pass.reason, "a linked bug has no verdict", "{outcome}");
+    }
+}
+
+#[test]
+fn a_head_that_moves_while_the_change_is_read_counts_as_unread() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    rig.github
+        .transport()
+        .ok("repos/octo/hello/pulls/7", &one_pull(7, SHA_C), None);
+    let _ = rig.github.pull(&hello(), 7, None);
+    let recipe = rig.recipe(Some(FakeVerifier::new("reproduced")));
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Failed);
+    let row = rig.pass_of(SHA_A).unwrap();
+    assert!(!row.passed);
+    assert_eq!(row.reason, "the change could not be read");
+    assert!(rig.forge.check_runs().is_empty());
+}
+
+#[test]
+fn a_linked_issue_github_does_not_find_fails_the_check_and_says_so() {
+    for links in [&[43][..], &[42, 43][..]] {
+        let rig = Rig::new(links, 42, &["bug"]);
+        rig.github
+            .transport()
+            .status("repos/octo/hello/issues/43", 404, &[]);
+        rig.tick(&rig.recipe(Some(FakeVerifier::new("reproduced"))), "r1");
+        let row = rig.pass_of(SHA_A).unwrap();
+        assert!(!row.passed, "{links:?}: {}", row.reason);
+        assert_eq!(row.reason, "a linked issue was not found");
+        let runs = rig.forge.check_runs();
+        assert_eq!(runs[0].1.conclusion, Conclusion::Failure);
+        assert_eq!(runs[0].1.title, "A linked issue was not found");
+    }
 }

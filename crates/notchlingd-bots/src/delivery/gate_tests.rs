@@ -45,6 +45,7 @@ impl FakeGates {
                     draft: false,
                     branch: String::new(),
                     author: String::new(),
+                    created: None,
                 })
                 .collect();
         }

@@ -2,6 +2,7 @@ use crate::delivery_budget_spend::Spend;
 use crate::delivery_ops::bot_checks::{posts_checks, VERIFIER};
 use notchling_engine::delegate::record::{self, Delegation};
 use notchling_work::bots::review_state::ReviewRow;
+use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{issue_hash, Outcome};
 use notchling_work::bots::{BotStore, Level};
 use notchling_work::delivery::budget::{self, Use};
@@ -31,6 +32,9 @@ pub trait Stores: Send + Sync {
     fn records(&self) -> Vec<Delegation>;
     fn remotes(&self, _record: &Delegation) -> Vec<String> {
         Vec::new()
+    }
+    fn branch_of(&self, _record: &Delegation) -> Option<String> {
+        None
     }
     fn events(&self, project: &str) -> Option<Vec<Event>>;
     fn reverts_armed(&self, project: &str, config: &Config, events: &[Event]) -> bool;
@@ -107,16 +111,24 @@ impl LiveStores {
         if is_trusted(&trusted_of(config), &issue.author) {
             return true;
         }
-        let Some(Ok(Some(row))) = self
+        self.verdict_now(repo, issue).is_some_and(|row| {
+            row.outcome == Outcome::Reproduced.as_str()
+                || (row.outcome == Outcome::Fits.as_str() && row.posting.allowed)
+        })
+    }
+
+    fn verdict_now(&self, repo: &Repo, issue: &Issue) -> Option<VerdictRow> {
+        let row = self
             .bots
-            .as_ref()
-            .map(|bots| bots.verdict(&repo.full(), issue.number))
-        else {
-            return false;
-        };
-        row.issue_hash == issue_hash(&issue.title_hash, &issue.body_hash)
-            && (row.outcome == Outcome::Reproduced.as_str()
-                || (row.outcome == Outcome::Fits.as_str() && row.posting.allowed))
+            .as_ref()?
+            .verdict(&repo.full(), issue.number)
+            .ok()??;
+        (row.issue_hash == issue_hash(&issue.title_hash, &issue.body_hash)).then_some(row)
+    }
+
+    fn reproduced(&self, repo: &Repo, issue: &Issue) -> bool {
+        self.verdict_now(repo, issue)
+            .is_some_and(|row| row.outcome == Outcome::Reproduced.as_str())
     }
 }
 
@@ -139,6 +151,10 @@ impl Stores for LiveStores {
             .as_deref()
             .map(record::git_remotes)
             .unwrap_or_default()
+    }
+
+    fn branch_of(&self, record: &Delegation) -> Option<String> {
+        record.folder.as_deref().and_then(record::git_branch)
     }
 
     fn events(&self, project: &str) -> Option<Vec<Event>> {
@@ -167,11 +183,11 @@ impl Stores for LiveStores {
         };
         let label = config.bug_repro.issue_label.trim();
         let links: Vec<u64> = issues.iter().map(|i| i.number).collect();
-        let bugs: Vec<u64> = issues
+        let fixed: Vec<&Issue> = issues
             .iter()
             .filter(|i| !label.is_empty() && i.has_label(label))
-            .map(|i| i.number)
             .collect();
+        let bugs: Vec<u64> = fixed.iter().map(|i| i.number).collect();
         let row = self
             .bots
             .as_ref()
@@ -179,7 +195,8 @@ impl Stores for LiveStores {
         Ok(Standing {
             issues_verified: !issues.is_empty()
                 && issues.iter().all(|i| self.issue_verified(repo, i, config)),
-            passed: row.is_some_and(|row| row.covers(&links, &bugs)),
+            passed: row.is_some_and(|row| row.covers(&links, &bugs))
+                && fixed.iter().all(|i| self.reproduced(repo, i)),
             fixes_a_bug: !bugs.is_empty(),
         })
     }
@@ -224,21 +241,40 @@ pub fn trusted_of(config: &Config) -> Vec<String> {
         .collect()
 }
 
-fn records_here(stores: &dyn Stores, repo: &Repo, branch: &str, head: &str) -> Vec<Delegation> {
+struct Here {
+    records: Vec<Delegation>,
+    dropped_a_writer: bool,
+}
+
+fn records_here(stores: &dyn Stores, repo: &Repo, branch: &str, head: &str) -> Here {
     let (branch, head) = (branch.trim(), head.trim());
     let full = repo.full();
     let mut told: HashMap<Option<String>, bool> = HashMap::new();
     let mut records = stores.records();
+    for r in records
+        .iter_mut()
+        .filter(|r| r.wrote() && r.ended.is_none())
+    {
+        if let Some(now_on) = stores.branch_of(r) {
+            r.also_on_branch(&now_on);
+        }
+    }
+    let mut dropped_a_writer = false;
     records.retain(|r| {
-        let same_head = !head.is_empty() && r.head.as_deref() == Some(head);
-        let named = !branch.is_empty() && r.branch.as_deref() == Some(branch);
-        same_head
+        let same_head = !head.is_empty() && r.on_head(head);
+        let named = !branch.is_empty() && r.on_branch(branch);
+        let ours = same_head
             || !named
             || !*told
                 .entry(r.folder.clone())
-                .or_insert_with(|| elsewhere(&stores.remotes(r), &full))
+                .or_insert_with(|| elsewhere(&stores.remotes(r), &full));
+        dropped_a_writer |= !ours && r.wrote();
+        ours
     });
-    records
+    Here {
+        records,
+        dropped_a_writer,
+    }
 }
 
 pub struct Runs<'a> {
@@ -269,9 +305,16 @@ pub fn gate_facts(
     facts.verified_issue = standing.issues_verified;
     facts.trusted_author = is_trusted(&trusted_of(config), &pull.author);
     let row = stores.bot_review(repo, pull.number, &pull.head);
-    let records = records_here(stores, repo, &pull.branch, &pull.head);
-    let mut review = reviewed(&records, &pull.branch, &pull.head, row.as_ref());
-    review.no_record &= facts.trusted_author;
+    let here = records_here(stores, repo, &pull.branch, &pull.head);
+    let mut review = reviewed(&here.records, &pull.branch, &pull.head, row.as_ref());
+    let all_kept = pull
+        .created
+        .is_some_and(|at| (now.saturating_sub(at) as f64) < record::KEEP_SECS);
+    review.no_record &= facts.trusted_author && all_kept;
+    if here.dropped_a_writer {
+        review.author_model = None;
+        review.no_record = false;
+    }
     sources::fill(&mut facts, &review);
     let lines: u64 = changes.files.iter().map(|f| f.lines).sum();
     if let Some(events) = stores.events(&project) {

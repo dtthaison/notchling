@@ -143,6 +143,7 @@ fn pull(number: u64, head: &str) -> GatePull {
         draft: false,
         branch: String::new(),
         author: String::new(),
+        created: None,
     }
 }
 

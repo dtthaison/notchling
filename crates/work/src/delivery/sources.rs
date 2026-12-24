@@ -62,11 +62,11 @@ fn authored(
     reviewed_at: f64,
     reviewer: Option<&str>,
 ) -> Option<Option<String>> {
-    let on_head = |r: &Delegation| !head.is_empty() && r.head.as_deref() == Some(head);
-    let on_branch = |r: &Delegation| !branch.is_empty() && r.branch.as_deref() == Some(branch);
+    let on_head = |r: &Delegation| !head.is_empty() && r.on_head(head);
+    let on_branch = |r: &Delegation| !branch.is_empty() && r.on_branch(branch);
     let mine: Vec<&Delegation> = records
         .iter()
-        .filter(|r| r.write && (on_head(r) || on_branch(r)))
+        .filter(|r| r.wrote() && (on_head(r) || on_branch(r)))
         .collect();
     if mine.is_empty() {
         return None;
@@ -76,14 +76,18 @@ fn authored(
         .filter(|r| r.started <= reviewed_at)
         .collect();
     let reviewer = model_name(&reviewer.map(str::to_string));
-    let its_own = writers.iter().find(|r| {
-        let wrote = model_name(&r.model);
-        matches!((&reviewer, &wrote), (Some(by), Some(wrote)) if same_model(by, wrote))
-    });
-    if let Some(record) = its_own {
-        return Some(record.model.clone());
+    let its_own = writers
+        .iter()
+        .flat_map(|r| r.writer_models())
+        .find(|model| {
+            let wrote = model_name(&Some(model.to_string()));
+            matches!((&reviewer, &wrote), (Some(by), Some(wrote)) if same_model(by, wrote))
+        });
+    if let Some(model) = its_own {
+        return Some(Some(model.to_string()));
     }
-    if writers.iter().any(|r| model_name(&r.model).is_none()) {
+    let unnamed = |r: &Delegation| r.write && model_name(&r.model).is_none();
+    if writers.iter().any(|r| r.writer_unknown() || unnamed(r)) {
         return Some(None);
     }
     let last = |r: &Delegation| r.ended.unwrap_or(r.started);
@@ -94,7 +98,7 @@ fn authored(
             .max_by(|a, b| last(a).total_cmp(&last(b)))
     };
     let found = newest(&|r| on_head(r)).or_else(|| newest(&|_| true));
-    Some(found.and_then(|r| r.model.clone()))
+    Some(found.and_then(|r| r.writer_models().next().map(str::to_string)))
 }
 
 pub fn elsewhere(remotes: &[String], repository: &str) -> bool {

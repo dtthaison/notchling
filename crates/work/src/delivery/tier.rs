@@ -24,6 +24,7 @@ crates/engine/src/delegate/review*
 crates/notchlingd/src/daemon/wiring_bots.rs crates/notchlingd-core/src/delegate/claude_seat.rs
 crates/engine/src/delegate/*target.rs crates/engine/src/delegate/claude_*
 crates/engine/src/delegate/agy_run.rs crates/engine/src/delegate/codex_run.rs
+crates/engine/src/delegate/** crates/engine/src/code_host/**
 ";
 
 const GOLDENS: [&str; 6] = [
@@ -80,7 +81,7 @@ crates/engine/src/delivery/** crates/notchlingd*/src/switches*
 crates/notchlingd/src/daemon/wiring_bots.rs crates/notchlingd-core/src/delegate/claude_seat.rs
 crates/engine/src/delegate/*target.rs crates/engine/src/delegate/claude_*
 crates/engine/src/delegate/agy_run.rs crates/engine/src/delegate/codex_run.rs
-crates/notchlingd*/src/bots/tool_free*
+crates/notchlingd*/src/bots/tool_free* crates/engine/src/delegate/** crates/engine/src/code_host/**
 ";
 
 const DEFAULT_T0: [&str; 5] = [

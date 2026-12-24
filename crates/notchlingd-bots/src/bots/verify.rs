@@ -603,14 +603,17 @@ impl Verifier {
         }
     }
 
-    pub(crate) fn fetch(&self, target: &Target, number: u64) -> Result<Issue, Refusal> {
-        let issue = self
-            .github
+    pub(crate) fn read(&self, target: &Target, number: u64) -> Result<Issue, Refusal> {
+        self.github
             .issue(&target.repo, number, None)
             .ok()
             .and_then(|page| page.fresh())
-            .ok_or(Refusal::Github)?;
-        if issue.is_pull_request || !issue.state.eq_ignore_ascii_case("open") {
+            .ok_or(Refusal::Github)
+    }
+
+    pub(crate) fn fetch(&self, target: &Target, number: u64) -> Result<Issue, Refusal> {
+        let issue = self.read(target, number)?;
+        if !is_open_issue(&issue) {
             return Err(Refusal::NotOpen);
         }
         Ok(issue)
@@ -875,6 +878,10 @@ impl Drop for Hold {
             verifier.release(&self.repo, self.number);
         }
     }
+}
+
+fn is_open_issue(issue: &Issue) -> bool {
+    !issue.is_pull_request && issue.state.eq_ignore_ascii_case("open")
 }
 
 fn goals_of(root: &str) -> Option<String> {

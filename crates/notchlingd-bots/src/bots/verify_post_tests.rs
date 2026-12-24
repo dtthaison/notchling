@@ -616,7 +616,7 @@ fn a_yes_counts_only_for_the_issue_text_it_was_given_for() {
 #[test]
 fn only_a_fits_card_says_that_a_yes_also_agrees_to_the_issue() {
     let p = post_rig("post-fits-words", Post::Ask);
-    let note = "A yes also lets the bot's pull request count this issue as agreed.";
+    let note = "Send also approves this issue as written: later, a pull request for it may merge without asking you. If the text changes, you're asked again.";
     for (number, outcome) in [(70, Outcome::Fits), (71, Outcome::NeedsDetails)] {
         p.run(&verdict(
             number,
@@ -627,7 +627,7 @@ fn only_a_fits_card_says_that_a_yes_also_agrees_to_the_issue() {
     }
     let (fits, _) = p.card(70);
     assert!(fits.detail.starts_with(note), "{}", fits.detail);
-    assert_eq!(fits.title, "Post on octo/hello#70 and agree to the issue?");
+    assert_eq!(fits.title, "Post the comment and approve octo/hello#70?");
     let (other, _) = p.card(71);
     assert!(!other.detail.contains(note), "{}", other.detail);
     assert_eq!(other.title, "Post this comment on octo/hello#71?");

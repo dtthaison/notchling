@@ -1,6 +1,6 @@
 use super::{gate_facts, is_trusted, trusted_of, Runs, Standing, Stores};
 use notchling_engine::delegate::options::{Options, Tool};
-use notchling_engine::delegate::record::Delegation;
+use notchling_engine::delegate::record::{Delegation, KEEP_SECS};
 use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::delivery::config::{Caps, Config};
 use notchling_work::delivery::evidence::{missing, Facts, Item};
@@ -11,7 +11,7 @@ use notchling_work::delivery::train::history::{Event, Kind};
 use notchling_work::delivery::train::host::HostError;
 use notchling_work::github::Repo;
 
-const NOW: u64 = 1_000_000;
+const NOW: u64 = 10_000_000;
 
 struct Fake {
     events: Option<Vec<Event>>,
@@ -19,6 +19,7 @@ struct Fake {
     standing: Standing,
     review: Option<ReviewRow>,
     records: Vec<Delegation>,
+    folder_on: Option<String>,
 }
 
 impl Fake {
@@ -29,6 +30,7 @@ impl Fake {
             standing: Standing::default(),
             review: None,
             records: Vec::new(),
+            folder_on: None,
         }
     }
 }
@@ -43,6 +45,9 @@ impl Stores for Fake {
     fn remotes(&self, record: &Delegation) -> Vec<String> {
         let name = record.folder.as_deref().unwrap_or_default();
         vec![format!("https://github.com/{name}.git")]
+    }
+    fn branch_of(&self, _record: &Delegation) -> Option<String> {
+        self.folder_on.clone()
     }
     fn events(&self, _project: &str) -> Option<Vec<Event>> {
         self.events.clone()
@@ -80,6 +85,7 @@ fn pull(author: &str) -> GatePull {
         draft: false,
         branch: "agent/x".into(),
         author: author.into(),
+        created: Some(NOW - 60),
     }
 }
 
@@ -111,11 +117,15 @@ fn repo() -> Repo {
 }
 
 fn facts_with(stores: &Fake, config: &Config, who: &str, runs: &[CheckRun]) -> Facts {
+    facts_for(stores, config, &pull(who), runs)
+}
+
+fn facts_for(stores: &Fake, config: &Config, pull: &GatePull, runs: &[CheckRun]) -> Facts {
     gate_facts(
         stores,
         config,
         &repo(),
-        &pull(who),
+        pull,
         "main1",
         &changes(10),
         &Runs {
@@ -287,18 +297,27 @@ fn wrote(repository: &str, model: &str) -> Delegation {
 }
 
 #[test]
-fn a_writing_job_in_another_repository_is_no_writer_of_this_branch() {
+fn a_writing_job_dropped_for_another_repository_leaves_the_writer_unknown() {
     let theirs = Fake {
         review: Some(bot_row("abc")),
-        records: vec![wrote("octo/other", "claude-sonnet-5-6")],
+        records: vec![wrote("octo/other", "claude-opus-5-6")],
         ..Fake::quiet()
     };
     let facts = facts_with(&theirs, &config(), "maint", &[]);
-    assert!(facts.no_delegate_record && facts.author_model.is_none());
+    assert!(!facts.no_delegate_record && facts.author_model.is_none());
+    assert!(missing(&facts).contains(&Item::OtherReviewer));
+    let mut reading = wrote("octo/other", "claude-opus-5-6");
+    reading.write = false;
+    let read_only = Fake {
+        records: vec![reading],
+        ..theirs
+    };
+    let facts = facts_with(&read_only, &config(), "maint", &[]);
+    assert!(facts.no_delegate_record);
     assert!(!missing(&facts).contains(&Item::OtherReviewer));
     let ours = Fake {
         records: vec![wrote("o/n", "claude-sonnet-5-6")],
-        ..theirs
+        ..read_only
     };
     let facts = facts_with(&ours, &config(), "maint", &[]);
     assert!(missing(&facts).contains(&Item::OtherReviewer));
@@ -309,5 +328,53 @@ fn a_writing_job_in_another_repository_is_no_writer_of_this_branch() {
         ..ours
     };
     let facts = facts_with(&moved, &config(), "maint", &[]);
+    assert!(missing(&facts).contains(&Item::OtherReviewer));
+}
+
+#[test]
+fn no_record_counts_only_for_a_pull_younger_than_the_records_are_kept() {
+    let fake = Fake {
+        review: Some(bot_row("abc")),
+        ..Fake::quiet()
+    };
+    let kept = KEEP_SECS as u64;
+    for (created, counts) in [
+        (Some(NOW - 60), true),
+        (Some(NOW - kept + 60), true),
+        (Some(NOW - kept - 60), false),
+        (None, false),
+    ] {
+        let one = GatePull {
+            created,
+            ..pull("maint")
+        };
+        let facts = facts_for(&fake, &config(), &one, &[]);
+        assert_eq!(facts.no_delegate_record, counts, "{created:?}");
+        assert_eq!(
+            !missing(&facts).contains(&Item::OtherReviewer),
+            counts,
+            "{created:?}"
+        );
+    }
+}
+
+#[test]
+fn a_running_job_is_found_on_the_branch_its_folder_is_on_now() {
+    let mut running = wrote("o/n", "claude-opus-5-6");
+    running.ended = None;
+    running.branch = Some("main".into());
+    let elsewhere = Fake {
+        review: Some(bot_row("abc")),
+        records: vec![running],
+        ..Fake::quiet()
+    };
+    let facts = facts_with(&elsewhere, &config(), "maint", &[]);
+    assert!(!missing(&facts).contains(&Item::OtherReviewer));
+    let moved = Fake {
+        folder_on: Some("agent/x".into()),
+        ..elsewhere
+    };
+    let facts = facts_with(&moved, &config(), "maint", &[]);
+    assert!(!facts.no_delegate_record && facts.author_model.is_none());
     assert!(missing(&facts).contains(&Item::OtherReviewer));
 }
