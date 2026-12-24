@@ -73,6 +73,18 @@ pub fn rows_cached(root: &Path, copy_dir: &Path, now_secs: f64, reuse: Duration)
     .unwrap_or_default()
 }
 
+pub fn rows_checked(
+    root: &Path,
+    copy_dir: &Path,
+    now_secs: f64,
+    reuse: Duration,
+) -> Option<Vec<Row>> {
+    if !root.join(DB_NAME).is_file() {
+        return Some(Vec::new());
+    }
+    with_copy(root, copy_dir, reuse, |copy| read_copy(copy, now_secs).ok())?
+}
+
 pub fn children_cached(
     root: &Path,
     copy_dir: &Path,

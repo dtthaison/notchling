@@ -100,8 +100,10 @@ impl LiveDirectory {
     }
 
     fn agent(&self, id: &str) -> Option<Agent> {
-        if matches!(tool_of(id)?, "codex" | "antigravity" | "notchling") {
-            return self.every.agents(now_ms()).into_iter().find(|a| a.id == id);
+        let tool = tool_of(id)?;
+        if matches!(tool, "codex" | "antigravity" | "notchling") {
+            let rows = self.every.agents_now(tool, now_ms());
+            return rows.into_iter().find(|a| a.id == id);
         }
         let found = {
             let list = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
