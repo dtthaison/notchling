@@ -79,7 +79,8 @@ pub fn show_hits(
         });
         let pool = &hit.quota.out.pool;
         let position = report.groups.iter().position(|g| {
-            tool == Tool::Codex || g.name.as_deref().is_some_and(|n| pool_matches(pool, n))
+            matches!(tool, Tool::Codex | Tool::Claude)
+                || g.name.as_deref().is_some_and(|n| pool_matches(pool, n))
         });
         let index = position.unwrap_or_else(|| {
             report.groups.push(Group {

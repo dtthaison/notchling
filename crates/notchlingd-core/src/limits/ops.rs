@@ -283,6 +283,12 @@ impl LimitsOps {
     }
 
     #[cfg(test)]
+    pub(crate) fn with_delegate_in(mut self, data: &std::path::Path) -> LimitsOps {
+        self.delegate_claude = ClaudeDelegate::open(data.to_path_buf());
+        self
+    }
+
+    #[cfg(test)]
     pub(crate) fn claude_quota(
         &self,
     ) -> Arc<notchling_engine::limits::delegate_quota::DelegateQuota> {
@@ -333,8 +339,17 @@ impl LimitsOps {
         tool: Tool,
         scope: Option<&str>,
     ) -> Vec<crate::delegate_quota_ops::AccountReport> {
-        let mut reports = self.delegate_quota.reports(tool, &self.config, scope);
-        let (now, hits) = self.display_hits(tool);
+        let (now, mut reports, hits) = match tool {
+            Tool::Claude => {
+                let now = (self.now)();
+                (now, self.delegate_claude.reports(), self.claude_hits(now))
+            }
+            _ => {
+                let reports = self.delegate_quota.reports(tool, &self.config, scope);
+                let (now, hits) = self.display_hits(tool);
+                (now, reports, hits)
+            }
+        };
         for row in &mut reports {
             notchling_engine::limits::delegate_quota::show_hits(
                 &mut row.report,
@@ -603,6 +618,30 @@ impl LimitsOps {
 
     pub fn claude_observed(&self) -> Option<notchling_engine::limits::claude::Observed> {
         lock(&self.board).seen.get(CLAUDE.id).cloned()
+    }
+
+    pub(crate) fn claude_seen(
+        &self,
+        id: &str,
+        now: f64,
+    ) -> notchling_engine::limits::claude::Observed {
+        use notchling_engine::limits::claude::{shown_windows, windows_of, Observed};
+        if self.config.mode(&CLAUDE) != LimitMode::Off {
+            return self
+                .claude_observed()
+                .filter(|o| o.active_id.as_deref() == Some(id))
+                .unwrap_or_default();
+        }
+        let Some(usage) = self.claude_usage.held(id) else {
+            return Observed::default();
+        };
+        Observed {
+            active_id: Some(id.to_string()),
+            windows: shown_windows(&windows_of(Some(&usage), now)),
+            checked: Some(now),
+            usage: Some(usage),
+            ..Observed::default()
+        }
     }
 
     pub fn claude_paused(&self, id: &str) -> Option<notchling_engine::limits::paused::Paused> {

@@ -151,6 +151,7 @@ fn rig_seen(tag: &str, registry: ProviderRegistry, claude_at: Option<f64>) -> Ri
 
 fn rig_usage(tag: &str, registry: ProviderRegistry, usage: Option<AccountUsage>) -> Rig {
     let (limits_tmp, flag, room, limits) = limits_rig();
+    let limits = limits.with_delegate_in(&limits_tmp.path(""));
     if let Some(usage) = usage {
         let mut claude = Claude::default();
         claude.active = Some("a1a1:0101");
