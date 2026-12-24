@@ -210,6 +210,7 @@ fn the_daemon_knows_when_the_app_follows_a_topic() {
     assert!(!run.handle.app_following("bridge"));
     app.subscribe(&["sessions"]).unwrap();
     assert!(!run.handle.app_following("bridge"));
+    assert!(run.handle.followed("sessions") && !run.handle.followed("bridge"));
     app.subscribe(&["bridge"]).unwrap();
     assert!(run.handle.app_following("bridge"));
     assert!(!run.handle.app_following("prompts"));
@@ -223,6 +224,12 @@ fn the_daemon_knows_when_the_app_follows_a_topic() {
     let mut posing = connect(&agent_run, ClientKind::App);
     assert!(posing.subscribe(&["bridge"]).is_err());
     assert!(!agent_run.handle.app_following("bridge"));
+    posing.subscribe(&["sessions"]).unwrap();
+    assert!(!agent_run.handle.app_following("sessions"));
+    assert!(
+        agent_run.handle.followed("sessions"),
+        "an agent follows too"
+    );
 }
 
 #[test]
