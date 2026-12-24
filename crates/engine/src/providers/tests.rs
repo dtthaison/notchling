@@ -71,6 +71,28 @@ fn the_registry_keeps_registration_order_and_finds_by_id() {
 }
 
 #[test]
+fn an_unlisted_provider_is_known_but_neither_listed_found_nor_synced_with_the_others() {
+    let mut registry = ProviderRegistry::new();
+    let unlisted = Fake::new("u", "U");
+    registry.register(Fake::new("a", "A"));
+    registry.register_unlisted(unlisted.clone());
+    registry.register(Fake::new("u", "Again"));
+    registry.register_unlisted(Fake::new("a", "Again"));
+    registry.sync_all(true);
+    let ids: Vec<_> = registry
+        .providers()
+        .iter()
+        .map(|p| p.id().as_str().to_string())
+        .collect();
+    assert_eq!(ids, vec!["a"]);
+    assert!(registry.get("u").is_none());
+    assert_eq!(registry.known("u").unwrap().title(), "U");
+    assert_eq!(registry.known("a").unwrap().title(), "A");
+    assert!(registry.known("c").is_none());
+    assert!(unlisted.syncs.lock().unwrap().is_empty());
+}
+
+#[test]
 fn a_second_provider_with_the_same_id_is_ignored() {
     let mut registry = ProviderRegistry::new();
     registry.register(Fake::new("a", "First"));

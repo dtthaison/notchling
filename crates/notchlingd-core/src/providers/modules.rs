@@ -7,6 +7,9 @@ pub(crate) mod providers_add_rig_tests;
 #[cfg(test)]
 #[path = "add_tests.rs"]
 pub(crate) mod providers_add_tests;
+#[cfg(test)]
+#[path = "contract_tests.rs"]
+pub(crate) mod providers_contract_tests;
 #[path = "daemon.rs"]
 pub mod providers_daemon;
 #[cfg(test)]

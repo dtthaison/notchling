@@ -269,6 +269,7 @@ pub trait AccountProvider: Send + Sync {
 #[derive(Default)]
 pub struct ProviderRegistry {
     providers: Vec<Arc<dyn AccountProvider>>,
+    unlisted: Vec<Arc<dyn AccountProvider>>,
 }
 
 impl ProviderRegistry {
@@ -277,9 +278,24 @@ impl ProviderRegistry {
     }
 
     pub fn register(&mut self, provider: Arc<dyn AccountProvider>) {
-        if self.get(provider.id().as_str()).is_none() {
+        if self.known(provider.id().as_str()).is_none() {
             self.providers.push(provider);
         }
+    }
+
+    pub fn register_unlisted(&mut self, provider: Arc<dyn AccountProvider>) {
+        if self.known(provider.id().as_str()).is_none() {
+            self.unlisted.push(provider);
+        }
+    }
+
+    pub fn known(&self, id: &str) -> Option<Arc<dyn AccountProvider>> {
+        self.get(id).or_else(|| {
+            self.unlisted
+                .iter()
+                .find(|p| p.id().as_str() == id)
+                .cloned()
+        })
     }
 
     pub fn providers(&self) -> &[Arc<dyn AccountProvider>] {

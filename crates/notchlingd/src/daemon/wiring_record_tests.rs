@@ -46,3 +46,29 @@ fn the_daemon_records_a_codex_change_seen_by_the_list_and_by_the_limit_watcher()
     drop(wired);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_daemon_knows_claude_code_as_a_provider_and_lists_only_the_other_three() {
+    let root = std::env::temp_dir().join(format!("nl-wiring-claude-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
+    assert!(layout.fixture);
+    let sessions = Arc::new(Mutex::new(json!([])));
+    let wired = Wired::build(&layout, sessions, Arc::new(FakeRoom::default()), (0, 0));
+    let known = wired.providers.known("claudeCode").unwrap();
+    assert_eq!(known.title(), "Claude Code");
+    let list = wired
+        .providers
+        .call(ops::PROVIDERS_LIST, &json!({}))
+        .unwrap();
+    let ids: Vec<&str> = list["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["claudeDesktop", "codex", "antigravity"]);
+    wired.close();
+    drop(wired);
+    let _ = std::fs::remove_dir_all(&root);
+}

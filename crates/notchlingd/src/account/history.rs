@@ -80,5 +80,8 @@ impl AccountSwitches for DbSwitches {
 }
 
 #[cfg(test)]
+#[path = "history_roads_tests.rs"]
+mod road_tests;
+#[cfg(test)]
 #[path = "history_tests.rs"]
 mod tests;

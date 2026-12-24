@@ -1,6 +1,6 @@
 use crate::providers_ops_tests::{codex_login, Rig};
 use notchling_engine::accounts::procs::{FakeApps, FakeProcs};
-use notchling_local_api::ops;
+use notchling_local_api::{ops, ErrorCode};
 use serde_json::{json, Value};
 
 fn provider(id: &str, title: &str, capabilities: &[&str], available: bool, state: Value) -> Value {
@@ -41,5 +41,65 @@ fn providers_list_is_as_on_the_wire_today_and_claude_code_is_not_in_it() {
                 &["addAccount", "restartsApp", "usage", "refreshInactive"], false,
                 state(json!([]), None, None)),
         ]})
+    );
+}
+
+#[test]
+fn with_accounts_off_the_list_is_masked_as_today() {
+    let rig = Rig::new("wire-off", false, FakeProcs::new(), FakeApps::new());
+    let masked = |id: &str, title: &str, capabilities: &[&str], unlisted: Option<&str>| {
+        let mut listed = provider(
+            id,
+            title,
+            capabilities,
+            true,
+            state(json!([]), None, unlisted),
+        );
+        listed["available"] = Value::Null;
+        listed
+    };
+    assert_eq!(
+        rig.call(ops::PROVIDERS_LIST, json!({})).unwrap(),
+        json!({"accounts_on": false, "providers": [
+            masked("claudeDesktop", "Claude Desktop", &["addAccount", "restartsApp"],
+                Some("Signed in")),
+            masked("codex", "Codex", &["addAccount", "usage", "autoSwitch"], None),
+            masked("antigravity", "Antigravity",
+                &["addAccount", "restartsApp", "usage", "refreshInactive"], None),
+        ]})
+    );
+    assert!(rig.events().is_empty());
+}
+
+#[test]
+fn claude_code_is_no_provider_to_any_providers_op() {
+    let rig = Rig::new("wire-claude", true, FakeProcs::new(), FakeApps::new());
+    for op in [
+        ops::PROVIDERS_SWITCH,
+        ops::PROVIDERS_ADD_BEGIN,
+        ops::PROVIDERS_ADD_CANCEL,
+        ops::PROVIDERS_REMOVE,
+        ops::PROVIDERS_USAGE,
+        ops::PROVIDERS_REFRESH,
+    ] {
+        let e = rig
+            .call(op, json!({"provider": "claudeCode", "id": "a1a1:0101"}))
+            .unwrap_err();
+        assert_eq!(
+            (e.code, e.message.as_str()),
+            (ErrorCode::BadRequest, "no provider named claudeCode"),
+            "{op}"
+        );
+    }
+    assert!(rig.events().is_empty());
+}
+
+#[test]
+fn a_list_that_syncs_sends_one_event_as_today() {
+    let rig = Rig::new("wire-event", true, FakeProcs::new(), FakeApps::new());
+    rig.call(ops::PROVIDERS_LIST, json!({})).unwrap();
+    assert_eq!(
+        rig.events(),
+        vec![json!({"provider": null, "reason": "sync"})]
     );
 }

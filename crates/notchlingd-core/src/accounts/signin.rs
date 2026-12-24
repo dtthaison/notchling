@@ -103,6 +103,17 @@ impl SignIns {
             .unwrap_or_else(|| json!({"login": login, "state": "waiting"})))
     }
 
+    pub fn outcome(&self, login: &str) -> Option<Option<Value>> {
+        let job = self
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .filter(|j| j.login == login)?;
+        let slot = job.outcome.lock().unwrap_or_else(|e| e.into_inner());
+        Some(slot.clone())
+    }
+
     pub fn running(&self) -> bool {
         self.current
             .lock()

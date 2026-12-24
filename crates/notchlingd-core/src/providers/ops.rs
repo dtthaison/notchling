@@ -211,6 +211,10 @@ impl ProvidersOps {
         })
     }
 
+    pub fn known(&self, provider: &str) -> Option<Arc<dyn AccountProvider>> {
+        self.sh.registry.known(provider)
+    }
+
     pub fn states(&self) -> Vec<(String, ProviderState)> {
         self.sh
             .registry

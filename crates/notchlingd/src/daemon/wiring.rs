@@ -1,4 +1,5 @@
 use crate::account_history::DbSwitches;
+use crate::accounts_claude::ClaudeCodeProvider;
 use crate::accounts_ops::AccountsOps;
 use crate::acting::{Acting, ACTING_OFF};
 use crate::acting_ops::{ActingOps, Room};
@@ -571,11 +572,23 @@ impl Wired {
                     .collect()
             }),
         );
-        let providers = Arc::new(ProvidersOps::new(
-            on.clone(),
-            stores.registry(),
-            tapped.clone(),
-        ));
+        let claude_limits = Arc::new(
+            ClaudeLimits::new(on.clone(), claude_store)
+                .with_renewer(Arc::new(ClaudeRenewer::new(
+                    Arc::new(RealLauncher::with_claude(claude.clone())),
+                    layout.roots(),
+                )))
+                .with_jobs(
+                    notchling_engine::delegate::claude_jobs::path(&layout.data_dir),
+                    Arc::new(crate::delegate_claude_pids::RealPids),
+                ),
+        );
+        let mut registry = stores.registry();
+        registry.register_unlisted(Arc::new(ClaudeCodeProvider::new(
+            accounts.clone(),
+            claude_limits.clone(),
+        )));
+        let providers = Arc::new(ProvidersOps::new(on.clone(), registry, tapped.clone()));
         let catalog = Arc::new(CatalogService::for_daemon(
             layout,
             (accounts.store(), on.clone()),
@@ -597,20 +610,7 @@ impl Wired {
             tapped.clone(),
         );
         providers.attach_recorder(recorder.clone());
-        limits.set_claude(
-            Arc::new(
-                ClaudeLimits::new(on.clone(), claude_store)
-                    .with_renewer(Arc::new(ClaudeRenewer::new(
-                        Arc::new(RealLauncher::with_claude(claude.clone())),
-                        layout.roots(),
-                    )))
-                    .with_jobs(
-                        notchling_engine::delegate::claude_jobs::path(&layout.data_dir),
-                        Arc::new(crate::delegate_claude_pids::RealPids),
-                    ),
-            ),
-            Arc::new(SessionJobs::new(acting.clone())),
-        );
+        limits.set_claude(claude_limits, Arc::new(SessionJobs::new(acting.clone())));
         let codex_store = stores.codex.clone();
         limits.set_codex_store(stores.codex.clone());
         let idle_on = on.clone();

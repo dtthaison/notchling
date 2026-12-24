@@ -473,31 +473,43 @@ pub mod words {
             SIGN_IN_AGAIN.get()
         }
 
-        pub const STATS_PAUSED: Text = Text(37848, 85);
+        pub const SIGN_IN_UNDER_WAY: Text = Text(37848, 85);
+
+        pub fn sign_in_under_way() -> &'static str {
+            SIGN_IN_UNDER_WAY.get()
+        }
+
+        pub const STATS_PAUSED: Text = Text(37848, 86);
 
         pub fn stats_paused() -> &'static str {
             STATS_PAUSED.get()
         }
 
         pub fn stats_paused_days(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 86), &[Arg::Num(n.into())])
-        }
-
-        pub fn stats_paused_hours(n: impl Into<Num>) -> String {
             crate::format(Text(37848, 87), &[Arg::Num(n.into())])
         }
 
-        pub fn stats_paused_minutes(n: impl Into<Num>) -> String {
+        pub fn stats_paused_hours(n: impl Into<Num>) -> String {
             crate::format(Text(37848, 88), &[Arg::Num(n.into())])
         }
 
-        pub const SWITCH: Text = Text(37848, 89);
+        pub fn stats_paused_minutes(n: impl Into<Num>) -> String {
+            crate::format(Text(37848, 89), &[Arg::Num(n.into())])
+        }
+
+        pub const SWITCH: Text = Text(37848, 90);
 
         pub fn switch() -> &'static str {
             SWITCH.get()
         }
 
-        pub const TITLE: Text = Text(37848, 90);
+        pub const SWITCH_FAILED_CLAUDE: Text = Text(37848, 91);
+
+        pub fn switch_failed_claude() -> &'static str {
+            SWITCH_FAILED_CLAUDE.get()
+        }
+
+        pub const TITLE: Text = Text(37848, 92);
 
         pub fn title() -> &'static str {
             TITLE.get()
@@ -593,11 +605,13 @@ pub(super) const MODULE: Module = Module {
         "accounts-renewing",
         "accounts-search-placeholder",
         "accounts-sign-in-again",
+        "accounts-sign-in-under-way",
         "accounts-stats-paused",
         "accounts-stats-paused-days",
         "accounts-stats-paused-hours",
         "accounts-stats-paused-minutes",
         "accounts-switch",
+        "accounts-switch-failed-claude",
         "accounts-title",
     ],
     tables: &[
@@ -687,11 +701,13 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Renewing login…"),
             Body::Plain("Search accounts"),
             Body::Plain("Sign In Again"),
+            Body::Plain("A Claude Code sign-in is under way."),
             Body::Plain("Stats paused: login expired"),
             Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" d ago")]),
             Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" h ago")]),
             Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" min ago")]),
             Body::Plain("Switch"),
+            Body::Plain("Couldn't switch Claude Code accounts"),
             Body::Plain("Accounts"),
         ]),
     ],

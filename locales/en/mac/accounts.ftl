@@ -9,6 +9,14 @@ accounts-renewing = Renewing login…
 # Shown in a Claude Code account's Details Panel when Claude Code ran and could not renew its login. Add is the button in the Accounts header.
 accounts-renew-failed = { -brand-claude-code } couldn't renew this login. Use Add to sign in again.
 
+## Switching and adding, from the daemon
+
+# Title of the message shown when a switch between Claude Code accounts fails.
+accounts-switch-failed-claude = Couldn't switch { -brand-claude-code } accounts
+
+# Shown instead of starting a second sign-in while one for Claude Code is still waiting in the browser.
+accounts-sign-in-under-way = A { -brand-claude-code } sign-in is under way.
+
 ## Stats paused
 
 # On a Claude Code account whose login in use ran out, so its limits are not read any more and the bars show the last reading. Notchling never renews a login in use; a session on the account does.

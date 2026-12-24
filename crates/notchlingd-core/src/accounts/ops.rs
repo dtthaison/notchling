@@ -200,7 +200,11 @@ impl AccountsOps {
         self.signins.clone()
     }
 
-    fn add_begin(&self) -> Result<Value, ApiError> {
+    pub(crate) fn flag(&self) -> Arc<SwitchFlag> {
+        self.ctx.flag.clone()
+    }
+
+    pub(crate) fn add_begin(&self) -> Result<Value, ApiError> {
         let random =
             (self.random)().ok_or_else(|| ApiError::internal("no random bytes for the sign-in"))?;
         let ctx = self.ctx.clone();
