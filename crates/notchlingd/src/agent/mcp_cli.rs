@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value};
 use std::io::Write;
 use std::time::Duration;
 
-pub const USAGE: &str = "Usage: notchling agent mcp request set <name> [--replace] [--allow-http] [--env <KEY>=${vault:<entry>}]... [card options] -- <command> [args]\n       notchling agent mcp request set <name> --url <url> [--replace] [--allow-http] [--header <Name>=${vault:<entry>}]... [card options]\n       notchling agent mcp request remove <name> [card options]\n       notchling agent mcp servers [--json] [--socket <path>]\n  card options: [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n  A secret is never a value: save it in the Vault and write ${vault:<entry>}.";
+pub const USAGE: &str = "Usage: notchling agent mcp request set <name> [--replace] [--allow-http] [--env <KEY>=${vault:<entry>}]... [card options] -- <command> [args]\n       notchling agent mcp request set <name> --url <url> [--replace] [--allow-http] [--header <Name>=${vault:<entry>}]... [--headers-helper <command>] [card options]\n       notchling agent mcp request remove <name> [card options]\n       notchling agent mcp servers [--json] [--socket <path>]\n  card options: [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n  A secret is never a value: save it in the Vault and write ${vault:<entry>}.";
 const CALL_WAIT: Duration = Duration::from_secs(15);
 
 fn pairs(scanned: &Scanned, flag: &str) -> Result<Map<String, Value>, String> {
@@ -23,6 +23,7 @@ fn pairs(scanned: &Scanned, flag: &str) -> Result<Map<String, Value>, String> {
 pub fn server_body(scanned: &Scanned, command: &[String]) -> Result<Value, String> {
     let env = pairs(scanned, "env")?;
     let headers = pairs(scanned, "header")?;
+    let helper = scanned.one("headers-helper");
     let mut server = Map::new();
     match (scanned.one("url"), command.split_first()) {
         (Some(_), Some(_)) => return Err(format!("Give a command or --url, not both.\n{USAGE}")),
@@ -37,12 +38,18 @@ pub fn server_body(scanned: &Scanned, command: &[String]) -> Result<Value, Strin
             if !headers.is_empty() {
                 server.insert("headers".into(), Value::Object(headers));
             }
+            if let Some(helper) = helper {
+                server.insert("headersHelper".into(), json!(helper));
+            }
         }
         (None, Some((program, args))) => {
             if !headers.is_empty() {
                 return Err(format!(
                     "--header is for --url servers; use --env.\n{USAGE}"
                 ));
+            }
+            if helper.is_some() {
+                return Err(format!("--headers-helper is for --url servers.\n{USAGE}"));
             }
             server.insert("command".into(), json!(program));
             if !args.is_empty() {
@@ -129,7 +136,7 @@ fn card(action: &'static str, args: &[String]) -> i32 {
     let (head, command) = split_command(args);
     let json = contract::wants_json(head);
     let own: &[&str] = if action == "set" {
-        &["--url", "--env", "--header"]
+        &["--url", "--env", "--header", "--headers-helper"]
     } else {
         &[]
     };

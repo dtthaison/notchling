@@ -349,7 +349,7 @@ impl Drop for StdioWire {
 }
 
 #[cfg(unix)]
-fn kill_group(pid: u32) {
+pub(super) fn kill_group(pid: u32) {
     let _ = Command::new("/bin/kill")
         .arg("-KILL")
         .arg("--")

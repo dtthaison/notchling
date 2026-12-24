@@ -18,7 +18,7 @@ pub struct Context<'a> {
     pub folder: PathBuf,
 }
 
-pub const USAGE: &str = "usage:\n  notchling agent mcp list [<folder>] [--json] [--home <folder>]\n  notchling agent mcp add <name> [--replace] [--allow-http] [--env <KEY>=${vault:<entry>}]... -- <command> [args]\n  notchling agent mcp add <name> --url <url> [--replace] [--allow-http] [--header <Name>=${vault:<entry>}]...\n  notchling agent mcp remove <name> [--home <folder>]\n  notchling agent mcp import --from claude|codex|antigravity [<folder>] [--json] [--replace] [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent mcp list [<folder>] [--json] [--home <folder>]\n  notchling agent mcp add <name> [--replace] [--allow-http] [--env <KEY>=${vault:<entry>}]... -- <command> [args]\n  notchling agent mcp add <name> --url <url> [--replace] [--allow-http] [--header <Name>=${vault:<entry>}]... [--headers-helper <command>]\n  notchling agent mcp remove <name> [--home <folder>]\n  notchling agent mcp import --from claude|codex|antigravity [<folder>] [--json] [--replace] [--home <folder>]";
 
 fn now() -> u64 {
     std::time::SystemTime::now()
@@ -32,6 +32,7 @@ struct Opts {
     replace: bool,
     allow_http: bool,
     url: Option<String>,
+    helper: Option<String>,
     from: Option<String>,
     env: Vec<(String, String)>,
     headers: Vec<(String, String)>,
@@ -45,6 +46,7 @@ fn parse(rest: &[String]) -> Result<Opts, String> {
         replace: false,
         allow_http: false,
         url: None,
+        helper: None,
         from: None,
         env: Vec::new(),
         headers: Vec::new(),
@@ -72,6 +74,7 @@ fn parse(rest: &[String]) -> Result<Opts, String> {
             "--replace" => o.replace = true,
             "--allow-http" => o.allow_http = true,
             "--url" => o.url = Some(value("a URL")?),
+            "--headers-helper" => o.helper = Some(value("a command")?),
             "--from" => o.from = Some(value("claude, codex or antigravity")?),
             "--env" => o.env.push(pair(value("KEY=${vault:<entry>}")?)?),
             "--header" => o.headers.push(pair(value("Name=${vault:<entry>}")?)?),
@@ -165,7 +168,7 @@ fn list(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
         let rows: Vec<Value> = servers
             .iter()
             .map(|s| {
-                json!({
+                let mut row = json!({
                     "name": s.shown_name(),
                     "kind": s.kind(),
                     "origin": s.origin.name(),
@@ -173,7 +176,11 @@ fn list(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
                     "approved": approvals.contains(&s.hash()),
                     "secrets": s.shown_entries(),
                     "tools": cache::read(cx.home, &s.hash()).map(|t| t.len()),
-                })
+                });
+                if let Some(helper) = s.helper() {
+                    row["headersHelper"] = json!(gate::shown_helper(helper));
+                }
+                row
             })
             .collect();
         show(out, &json!({"servers": rows, "warnings": warnings}));
@@ -200,6 +207,13 @@ fn list(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
             state,
             plain(&s.summary())
         );
+        if let Some(helper) = s.helper() {
+            let _ = writeln!(
+                out,
+                "  headers from: {}",
+                plain(&gate::shown_helper(helper))
+            );
+        }
     }
     for w in &warnings {
         let _ = writeln!(out, "Note: {}", plain(w));
@@ -227,14 +241,21 @@ fn add(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
                 return Err(bad("--env is for command servers; use --header."));
             }
             let mut s = Server::http(name, url);
-            if let Wire::Http { headers, .. } = &mut s.wire {
+            if let Wire::Http {
+                headers, helper, ..
+            } = &mut s.wire
+            {
                 headers.extend(opts.headers.iter().cloned());
+                helper.clone_from(&opts.helper);
             }
             s
         }
         (None, Some((command, args))) => {
             if !opts.headers.is_empty() {
                 return Err(bad("--header is for --url servers; use --env."));
+            }
+            if opts.helper.is_some() {
+                return Err(bad("--headers-helper is for --url servers."));
             }
             let mut s = Server::stdio(name, command, args);
             if let Wire::Stdio { env, .. } = &mut s.wire {

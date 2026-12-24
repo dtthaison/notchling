@@ -649,3 +649,40 @@ fn the_model_is_told_where_commands_run_and_which_servers_it_has() {
     assert!(!body.contains("SERVER-OWN-TEXT"), "{body}");
     assert!(!body.contains("No MCP servers"), "{body}");
 }
+
+#[test]
+fn a_headers_command_is_added_listed_and_only_for_a_url_server() {
+    let home = tempfile::tempdir().unwrap();
+    let user = tempfile::tempdir().unwrap();
+    let url = "https://mcp.test/mcp";
+    let add = |name: &str, rest: &[&str]| {
+        let mut args = vec!["add", name];
+        args.extend_from_slice(rest);
+        mcp(home.path(), user.path(), &args)
+    };
+    let (code, out, err) = add(
+        "web",
+        &["--url", url, "--headers-helper", "./token.sh docs"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let config = fs::read_to_string(home.path().join("config.json")).unwrap();
+    let doc = json_of(&config);
+    assert_eq!(doc["mcpServers"]["web"]["headersHelper"], "./token.sh docs");
+    let (code, out, err) = mcp(home.path(), user.path(), &["list", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let row = &json_of(&out)["servers"][0];
+    assert_eq!(row["headersHelper"], "./token.sh docs");
+    assert_eq!(row["approved"], true);
+    let (_, out, _) = mcp(home.path(), user.path(), &["list"]);
+    assert!(out.contains("\n  headers from: ./token.sh docs\n"), "{out}");
+    let (code, out, err) = add("cmd", &["--headers-helper", "x", "--", "/bin/echo"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        err.contains("--headers-helper is for --url servers."),
+        "{err}"
+    );
+    let secret = "give --token hunter2hunter2";
+    let (code, out, err) = add("leak", &["--url", url, "--headers-helper", secret]);
+    assert_eq!(code, 2, "{out}");
+    assert!(!err.contains("hunter2"), "{err}");
+}
