@@ -103,6 +103,21 @@ impl SignIns {
             .unwrap_or_else(|| json!({"login": login, "state": "waiting"})))
     }
 
+    pub fn running(&self) -> bool {
+        self.current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|job| {
+                !job.stop.load(Ordering::SeqCst)
+                    && job
+                        .outcome
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .is_none()
+            })
+    }
+
     pub fn cancel_all(&self) {
         if let Some(job) = self
             .current

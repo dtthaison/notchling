@@ -416,3 +416,43 @@ fn limits_for_agy_show_a_pool_out_when_every_account_has_hit_its_individual_quot
     assert_eq!(pool["usable"], json!(false), "{reply}");
     assert_eq!(pool["reason"], json!("pool_full"), "{reply}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_tool_account_whose_owner_is_not_known_is_not_counted_as_personal() {
+    let mut registry = ProviderRegistry::new();
+    registry.register(Arc::new(Planted {
+        id: ProviderId::ANTIGRAVITY,
+        state: ProviderState {
+            accounts: vec![
+                ProviderAccount::new("agy-stray", "stray@example.invalid", None),
+                ProviderAccount::new("agy-own", "own@example.invalid", None),
+            ],
+            active_id: Some("agy-stray".into()),
+            ..ProviderState::default()
+        },
+    }));
+    let rig = rig_seen("agy-stray", registry, Some(10.0));
+    notchling_engine::store::put_doc(
+        &rig.data,
+        Kind::Antigravity.doc(),
+        r#"{"accounts":[{"id":"agy-own","email":"own@example.invalid"}]}"#,
+    )
+    .unwrap();
+    let _bound = bind_identity(Some(who(true, "s2", Some(PERSONAL_ID))));
+    let found = |id: &str| {
+        let opaque = rig
+            .ops
+            .opaque_account_id(ProviderId::ANTIGRAVITY, id)
+            .unwrap();
+        rig.ops.account_for_opaque(&caller(), "agy", &opaque)
+    };
+    assert_eq!(found("agy-own").as_deref(), Some("agy-own"));
+    assert_eq!(found("agy-stray"), None);
+    let reply = read(&rig, ops::LIMITS_SUMMARY, json!({"tool": "agy"}));
+    assert_eq!(
+        reply["tool"]["reason"],
+        json!("other_organization"),
+        "{reply}"
+    );
+}

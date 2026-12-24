@@ -145,6 +145,7 @@ impl ProviderLimitWatcher {
         }
         if mode == LimitMode::Off {
             self.blind = None;
+            self.observed = Observed::default();
             return;
         }
         let accounts = self.source.accounts();

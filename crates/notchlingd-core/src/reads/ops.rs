@@ -303,14 +303,14 @@ impl ReadsOps {
                 state
                     .accounts
                     .iter()
-                    .filter(|a| self.orgs.resolve(kind, &a.id).id == org)
+                    .filter(|a| self.owner_of(kind, &a.id).as_deref() == Some(org.as_str()))
                     .find(|a| self.opaque_account_id(&provider, &a.id).as_deref() == Some(opaque))
                     .map(|a| a.id.clone())
             })
     }
 
     fn active_in(&self, kind: Kind, id: Option<&str>, org: &str) -> bool {
-        id.is_some_and(|id| self.orgs.resolve(kind, id).id == org)
+        id.is_some_and(|id| self.owner_of(kind, id).as_deref() == Some(org))
     }
 
     fn limits(&self, caller: &Caller, raw: bool, scope: Option<&str>) -> Value {

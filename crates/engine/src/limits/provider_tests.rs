@@ -192,6 +192,17 @@ fn r_switch_none(r: &Rig) -> bool {
 }
 
 #[test]
+fn off_forgets_the_numbers_it_showed() {
+    let fake = Fake::new(&[("me", report(40.0, 10.0, NOW))]);
+    let mut r = codex(fake, LimitMode::Notify, true);
+    r.watcher.check(NOW);
+    assert!(!r.watcher.observed().windows.is_empty());
+    r.config.set_mode(&CODEX, LimitMode::Off).unwrap();
+    r.watcher.check(NOW + 3.0);
+    assert!(r.watcher.observed().windows.is_empty());
+}
+
+#[test]
 fn numbers_that_went_stale_are_said_once_and_never_switched_on() {
     let old = report(99.0, 99.0, NOW - 15.0 * 60.0 - 1.0);
     let fake = Fake::new(&[("me", old), ("other", report(1.0, 1.0, NOW))]);

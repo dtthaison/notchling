@@ -196,18 +196,15 @@ impl AccountsOps {
         })
     }
 
+    pub fn signins(&self) -> Arc<SignIns> {
+        self.signins.clone()
+    }
+
     fn add_begin(&self) -> Result<Value, ApiError> {
         let random =
             (self.random)().ok_or_else(|| ApiError::internal("no random bytes for the sign-in"))?;
-        let room = self.ctx.room.clone();
-        let store = self.ctx.store.clone();
-        let flag = self.ctx.flag.clone();
-        let added: Added = Arc::new(move || {
-            let snap = store.snapshot();
-            let accounts: Vec<Value> = snap.accounts.iter().map(account_value).collect();
-            let data = json!({"on": flag.is_on(), "active": snap.active, "accounts": accounts});
-            room.publish(topics::ACCOUNTS, topics::ACCOUNTS_CHANGED, &data);
-        });
+        let ctx = self.ctx.clone();
+        let added: Added = Arc::new(move || ctx.changed());
         self.signins.begin(
             self.ctx.store.clone(),
             self.ctx.flag.clone(),

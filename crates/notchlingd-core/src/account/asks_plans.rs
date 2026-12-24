@@ -554,6 +554,8 @@ impl AccountAsks {
             if seen.state(provider).is_some_and(|s| s.adding) {
                 return Err(busy());
             }
+        } else if self.book.signing_in() {
+            return Err(busy());
         }
         if self.follow.adding(tool) {
             return Err(busy());
