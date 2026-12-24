@@ -168,7 +168,7 @@ fn ordinary_reads_run_without_the_reviewer() {
 }
 
 #[test]
-fn sandboxed_bash_and_folder_edits_go_to_the_reviewer() {
+fn sandboxed_bash_goes_to_the_reviewer_and_a_folder_edit_runs() {
     let reviewer = FakeReviewer::allowing();
     let mut permissions = auto(reviewer.clone(), None);
     let (verdict, log) = decide(
@@ -188,8 +188,8 @@ fn sandboxed_bash_and_folder_edits_go_to_the_reviewer() {
         json!({"file_path": "src/main.rs", "content": "fn main() {}"}),
     );
     assert_eq!(verdict, Verdict::Run);
-    assert_eq!(log[0].1, BY);
-    assert_eq!(reviewer.calls(), 2);
+    assert_eq!((log[0].0.as_str(), log[0].1.as_str()), ("allow", "mode"));
+    assert_eq!(reviewer.calls(), 1);
 }
 
 #[test]
@@ -335,19 +335,22 @@ fn the_reviewer_gets_the_goal_turns_and_a_masked_detail() {
 }
 
 #[test]
-fn a_folder_edit_quoting_tool_output_tells_the_reviewer() {
+fn an_edit_quoting_tool_output_tells_the_reviewer_or_asks_outside_the_folder() {
     let reviewer = FakeReviewer::allowing();
     let mut permissions = auto(reviewer.clone(), None);
     permissions.observe("fn parse(text: &str) -> Result<Tree, Error> {");
-    let (verdict, _) = decide(
-        &mut permissions,
-        Access::Edit { outside: false },
-        Class::Edit,
-        "Edit",
-        json!({"file_path": "src/parse.rs", "old_string": "fn parse(text: &str) -> Result<Tree, Error> {", "new_string": "x"}),
-    );
-    assert_eq!(verdict, Verdict::Run);
+    let mut edit = |outside: bool, path: &str| {
+        let old = "fn parse(text: &str) -> Result<Tree, Error> {";
+        let input = json!({"file_path": path, "old_string": old, "new_string": "x"});
+        let access = Access::Edit { outside };
+        decide(&mut permissions, access, Class::Edit, "Edit", input)
+    };
+    assert_eq!(edit(false, ".github/workflows/ci.yml").0, Verdict::Run);
     assert!(reviewer.context.lock().unwrap()[0].3);
+    let (verdict, log) = edit(true, "/w/other/parse.rs");
+    assert!(matches!(verdict, Verdict::Refused(_)));
+    assert_eq!(log[0].2.as_deref(), Some(QUOTES));
+    assert_eq!(reviewer.calls(), 1);
 }
 
 #[test]
@@ -618,7 +621,7 @@ fn rules_come_first() {
         (
             "ask".to_string(),
             BY.to_string(),
-            Some(RULE_ASKS.to_string())
+            Some(crate::auto_hard_ask::RULE_ASKS.to_string())
         )
     );
     assert_eq!(reviewer.calls(), 0);

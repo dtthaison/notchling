@@ -1,7 +1,9 @@
 use crate::auto_hard_ask::forms;
+use regex::Regex;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 pub(crate) const WINDOW: usize = 12;
 const MAX_MARKS: usize = 1_000_000;
@@ -9,10 +11,14 @@ const MAX_PATH_CHECKS: usize = 256;
 const PATH_MAX: usize = 1024;
 const SHELL_ACTS: &str = "$`;|&<>*?\\\"";
 const BARE_ACTS: &str = "(){}[]!'";
+const MAX_URLS: usize = 50_000;
+const URL: &str = r#"https?://[^\s"'<>`\\)\]}]+"#;
 
 #[derive(Default)]
 pub(crate) struct Provenance {
     marks: HashSet<u64>,
+    by_server: HashMap<String, HashSet<u64>>,
+    urls: HashSet<u64>,
     full: bool,
     told: bool,
     written: HashSet<String>,
@@ -127,32 +133,95 @@ fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
     }
 }
 
+fn server_of(tool: &str) -> Option<&str> {
+    tool.strip_prefix("mcp__")?
+        .split_once("__")
+        .map(|(server, _)| server)
+}
+
+fn address(url: &str) -> &str {
+    let url = url.split_once('#').map_or(url, |(url, _)| url);
+    url.trim_end_matches(['.', ',', ';', ':', '!', '?', '/'])
+}
+
+fn addresses(text: &str) -> Vec<u64> {
+    static URLS: OnceLock<Option<Regex>> = OnceLock::new();
+    URLS.get_or_init(|| Regex::new(URL).ok())
+        .as_ref()
+        .map(|re| {
+            re.find_iter(text)
+                .map(|found| hash(address(found.as_str()).as_bytes()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 impl Provenance {
+    #[cfg(test)]
     pub fn observe(&mut self, text: &str) {
+        self.observe_from("", text);
+    }
+
+    pub fn observe_from(&mut self, tool: &str, text: &str) {
         if self.full {
             return;
         }
+        if self.urls.len() < MAX_URLS {
+            self.urls.extend(addresses(text));
+        }
         let (bytes, starts) = squeeze(text);
+        let kept: usize = self.by_server.values().map(HashSet::len).sum();
+        let mut room = MAX_MARKS.saturating_sub(kept + self.marks.len());
+        let marks = match server_of(tool) {
+            Some(server) => self.by_server.entry(server.to_string()).or_default(),
+            None => &mut self.marks,
+        };
         for start in starts {
             if start + WINDOW > bytes.len() {
                 break;
             }
-            if self.marks.len() >= MAX_MARKS {
+            if room == 0 {
                 self.full = true;
                 self.marks.clear();
+                self.by_server.clear();
                 return;
             }
-            self.marks.insert(hash(&bytes[start..start + WINDOW]));
+            if marks.insert(hash(&bytes[start..start + WINDOW])) {
+                room -= 1;
+            }
         }
+    }
+
+    fn marked(&self, asking: Option<&str>, mark: u64) -> bool {
+        self.marks.contains(&mark)
+            || self
+                .by_server
+                .iter()
+                .any(|(server, marks)| asking != Some(server) && marks.contains(&mark))
+    }
+
+    pub fn returned_url(&self, input: &Value) -> bool {
+        let mut found = Vec::new();
+        strings(input, &mut found);
+        let mut urls = found.iter().filter(|text| text.contains("://")).peekable();
+        !self.full
+            && urls.peek().is_some()
+            && urls.all(|url| self.urls.contains(&hash(address(url.trim()).as_bytes())))
+    }
+
+    pub fn quotes_from_elsewhere(
+        &self,
+        tool: &str,
+        input: &Value,
+        folder: Option<&Path>,
+        temp: Option<&Path>,
+    ) -> bool {
+        self.quotes_any(server_of(tool), input, folder, temp)
     }
 
     #[cfg(test)]
     pub fn quotes(&self, input: &Value) -> bool {
         self.quotes_beyond_paths(input, None, None)
-    }
-
-    pub fn saturated(&self) -> bool {
-        self.full
     }
 
     pub fn quotes_beyond_paths(
@@ -161,10 +230,20 @@ impl Provenance {
         folder: Option<&Path>,
         temp: Option<&Path>,
     ) -> bool {
+        self.quotes_any(None, input, folder, temp)
+    }
+
+    fn quotes_any(
+        &self,
+        asking: Option<&str>,
+        input: &Value,
+        folder: Option<&Path>,
+        temp: Option<&Path>,
+    ) -> bool {
         if self.full {
             return true;
         }
-        if self.marks.is_empty() {
+        if self.marks.is_empty() && self.by_server.is_empty() {
             return false;
         }
         let mut found = Vec::new();
@@ -177,7 +256,7 @@ impl Provenance {
         let hits: Vec<usize> = bytes
             .windows(WINDOW)
             .enumerate()
-            .filter(|(_, window)| self.marks.contains(&hash(window)))
+            .filter(|(_, window)| self.marked(asking, hash(window)))
             .map(|(at, _)| at)
             .collect();
         let Some(folder) = folder.filter(|_| !hits.is_empty()) else {
@@ -218,7 +297,7 @@ impl Provenance {
             .extend(crate::shell_writes::writes_of(command, folder));
     }
 
-    fn is_written(&self, file: &str) -> bool {
+    pub fn is_written(&self, file: &str) -> bool {
         self.written.contains(file)
             || self
                 .written

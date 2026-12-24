@@ -6,7 +6,11 @@ use regex::RegexBuilder;
 use serde_json::{json, Value};
 
 const FILE_MAX: u64 = 4 * 1024 * 1024;
+const NAMED_FILE_MAX: u64 = 64 * 1024 * 1024;
 const LINE_MAX: usize = 400;
+const TOO_LARGE: &str =
+    "That file is larger than 64 MB, so Grep didn't search it. Read it with an offset.";
+const NOT_TEXT: &str = "That file isn't text, so Grep didn't search it.";
 
 pub struct Grep;
 
@@ -94,13 +98,19 @@ impl Tool for Grep {
             let Ok(meta) = std::fs::metadata(&path) else {
                 continue;
             };
-            if meta.len() > FILE_MAX {
+            if single && meta.len() > NAMED_FILE_MAX {
+                return ToolOutput::error(TOO_LARGE);
+            }
+            if !single && meta.len() > FILE_MAX {
                 continue;
             }
             let Ok(bytes) = std::fs::read(&path) else {
                 continue;
             };
             if bytes.iter().take(8000).any(|b| *b == 0) {
+                if single {
+                    return ToolOutput::error(NOT_TEXT);
+                }
                 continue;
             }
             let text = String::from_utf8_lossy(&bytes);
