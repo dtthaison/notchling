@@ -222,9 +222,15 @@ impl Train {
     }
 
     fn base_is_watched(&self, repo: &Repo, record: &Revert) -> Result<bool, String> {
-        Ok(revert::ready(self.data_dir(), &repo.full())?
-            .iter()
-            .any(|r| r.sha == record.base && !matches!(r.seen, Seen::Green | Seen::Reverted)))
+        let records = revert::ready(self.data_dir(), &repo.full())?;
+        let undoes = |landing: &Revert| {
+            let made = |r: &Revert| r.work.number.is_some_and(|n| landing.prs == [n]);
+            records.iter().any(made)
+        };
+        Ok(records.iter().any(|r| {
+            let settled = matches!(r.seen, Seen::Green | Seen::Reverted);
+            r.sha == record.base && !settled && !undoes(r)
+        }))
     }
 
     fn broken(
@@ -253,7 +259,13 @@ impl Train {
         record: &Revert,
         report: &mut Report,
     ) -> Result<bool, String> {
-        let failed = without(&record.watch.once, &record.ground.failed);
+        let once = &record.watch.once;
+        let own = without(once, &record.ground.failed);
+        let before = own.is_empty() && !once.is_empty() && !self.base_is_watched(repo, record)?;
+        let (failed, why) = match before {
+            true => (once.clone(), BEFORE),
+            false => (own, NO_RESULT),
+        };
         if failed.is_empty() {
             report.notes.push(short(&format!(
                 "revert: the checks on main gave no result for {}",
@@ -264,7 +276,7 @@ impl Train {
         match self.main_now(repo, config, state, record, &failed) {
             Ok(MainNow::Gone) => self.let_go(repo, record, Seen::Left),
             Ok(MainNow::Passes) => self.main_passes(repo, record, &failed, report),
-            _ => self.broken(repo, record, failed, Some(NO_RESULT)),
+            _ => self.broken(repo, record, failed, Some(why)),
         }
     }
 

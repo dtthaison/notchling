@@ -392,6 +392,128 @@ fn a_check_that_cannot_run_again_is_handed_to_a_person() {
 }
 
 #[test]
+fn a_landing_whose_second_run_never_ends_on_a_red_base_is_told_once() {
+    let case = case_of("revert-red-base-lost", 3, true, Some(Vec::new()));
+    case.redden("main0");
+    case.first_lands();
+    for (number, sha, seen) in [(2, "cand1", Seen::Broken), (3, "cand2", Seen::Left)] {
+        case.redden(sha);
+        case.cycles(1);
+        case.hang(sha);
+        case.wait(5 * HOUR);
+        case.cycles(1);
+        assert_eq!(case.said("held"), usize::from(sha != "cand1"), "{sha}");
+        case.wait(2 * HOUR);
+        case.cycles(4);
+        assert_eq!(case.record_of(sha).seen, seen, "{sha}");
+        let told = case.told.lines();
+        assert_eq!(case.told_of("failed before the landing too"), 1, "{told:?}");
+        assert_eq!(case.drops(), 0);
+        if sha == "cand1" {
+            assert!(case.hold().is_some());
+            case.settle(sha);
+            case.redden(sha);
+            case.a_person_resumes();
+            assert_eq!(case.lands_next(number), "cand2");
+        }
+    }
+    assert_eq!(case.hold(), None);
+}
+
+#[test]
+fn a_landing_on_a_revert_that_did_not_help_is_told_to_a_person() {
+    let case = landed("revert-no-help");
+    case.redden("cand1");
+    case.cycles(9);
+    assert_eq!(case.record_of("cand1").seen, Seen::Reverted);
+    assert_eq!(case.record_of("cand2").prs, [900]);
+    case.redden("cand2");
+    case.a_person_resumes();
+    assert_eq!(case.lands_next(2), "cand3");
+    assert_eq!(case.record_of("cand3").ground.failed, ["rust-test"]);
+    case.redden("cand3");
+    case.cycles(5);
+    let told = case.told.lines();
+    assert_eq!(case.record_of("cand3").seen, Seen::Broken, "{told:?}");
+    assert_eq!(case.told_of("failed before the landing too"), 1, "{told:?}");
+    assert!(case.hold().is_some());
+}
+
+#[test]
+fn a_hold_that_starts_after_a_person_resumed_is_told() {
+    let case = landed("revert-late-hold");
+    case.hang("cand1");
+    case.asks_for(2);
+    case.cycles(2);
+    case.wait(TIMEOUT);
+    case.cycles(1);
+    assert_eq!(case.rig.main(), "cand2");
+
+    case.rig.host.with(|s| s.nothing_to_rerun = true);
+    case.settle("cand1");
+    case.redden("cand1");
+    case.redden("cand2");
+    case.cycles(1);
+    let first = case.hold().expect("the first landing holds");
+    assert!(first.contains("#1 landed"), "{first}");
+    case.rig.host.with(|s| {
+        s.nothing_to_rerun = false;
+        s.red_guard.insert("cand2".into());
+    });
+    case.cycles(4);
+    let newer = "main failed guard after #2 landed";
+    assert_eq!(case.said(&format!("broken {newer}")), 1);
+    assert_eq!(case.hold(), Some(first));
+
+    case.a_person_resumes();
+    case.cycles(1);
+    assert_eq!(case.hold().as_deref(), Some(newer));
+    assert_eq!(case.said(&format!("held {newer}")), 1);
+    case.cycles(6);
+    assert_eq!(
+        case.record_of("cand2").seen,
+        Seen::Reverted,
+        "{:?}",
+        case.told.lines()
+    );
+    assert_eq!(case.hold(), None);
+    assert_eq!(case.said(&format!("held {newer}")), 1);
+}
+
+#[test]
+fn a_revert_that_is_still_open_after_two_days_lands_only_when_a_person_approves_it() {
+    let case = landed("revert-two-days");
+    case.redden("cand1");
+    case.hang("cand2");
+    case.cycles(4);
+    assert_eq!(case.pulls(), 1);
+    case.wait(49 * HOUR);
+    case.rig.host.with(|s| {
+        s.running.clear();
+        for pull in &mut s.ready {
+            pull.approved_at_head = true;
+        }
+    });
+    case.cycles(8);
+    let told = case.told.lines();
+    assert_eq!(case.rig.main(), "cand1", "{told:?}");
+    assert_eq!(case.told_of("needs a person's approval"), 1, "{told:?}");
+    assert!(case.hold().is_some());
+
+    case.rig
+        .host
+        .with(|s| s.persons = Some([900].into_iter().collect()));
+    case.cycles(6);
+    assert_eq!(
+        case.record_of("cand1").seen,
+        Seen::Reverted,
+        "{:?}",
+        case.told.lines()
+    );
+    assert_eq!(case.hold(), None);
+}
+
+#[test]
 fn a_landing_on_one_a_person_was_told_about_does_not_tell_them_again() {
     let case = case_of("revert-chain", 3, true, Some(Vec::new()));
     case.redden("main0");
@@ -436,6 +558,7 @@ fn a_commit_without_a_result_on_top_stops_the_revert_until_main_fails_again() {
         assert_eq!(case.rig.main(), "by-hand", "{told:?}");
         assert!(case.record().work.blocked.is_none(), "{told:?}");
         assert_eq!(case.told_of("has no result for these checks"), 1);
+        assert_eq!(case.told_of("close the revert #900"), 1, "{told:?}");
 
         case.settle("by-hand");
         case.rig.host.with(|s| s.silent.clear());

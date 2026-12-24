@@ -13,6 +13,10 @@ impl Pass {
         self.number == number && self.head == head
     }
 
+    pub(super) fn allows(&self, member: &Member) -> bool {
+        self.granted && self.is(member.number, &member.head)
+    }
+
     pub(super) fn lands(&self, members: &[Member]) -> bool {
         self.level_ok && matches!(members, [only] if self.is(only.number, &only.head))
     }

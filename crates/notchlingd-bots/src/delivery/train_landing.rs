@@ -3,7 +3,7 @@ use super::revert_watch::timeout_of;
 use super::Train;
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::revert;
-use notchling_work::delivery::train::host::{HostError, Moved};
+use notchling_work::delivery::train::host::{HostError, Moved, GONE};
 use notchling_work::delivery::train::landed::{Ground, QUIET};
 use notchling_work::delivery::train::machine::{Landing, Observation, State as TrainState};
 use notchling_work::delivery::train::{recheck, store};
@@ -27,10 +27,13 @@ impl Train {
             return Ok(Observation::Landed);
         }
         if tip != landing.base {
-            let landed = self.host.on_main(repo, &config.branch, &landing.sha);
+            let landed = match self.host.on_main(repo, &config.branch, &landing.sha) {
+                Err(HostError::Unavailable(why)) if why == GONE => false,
+                answer => answer.map_err(text)?,
+            };
             return Ok(match landed {
-                Ok(true) => Observation::Landed,
-                _ => Observation::MainMoved,
+                true => Observation::Landed,
+                false => Observation::MainMoved,
             });
         }
         let now = self.now();
@@ -39,8 +42,9 @@ impl Train {
             return Ok(Observation::Waits { now });
         }
         let unasked = self.needs_a_person(repo, config, &landing.members, pass)?;
-        if !unasked.is_empty() {
-            return Ok(Observation::MainMoved);
+        if let Some(number) = unasked.first() {
+            let reason = format!("the revert #{number} waits for a person's approval");
+            return Ok(Observation::NotAllowed { reason });
         }
         let mut held = state.clone();
         if let Some(kept) = store::load(self.data_dir(), &repo.full())? {

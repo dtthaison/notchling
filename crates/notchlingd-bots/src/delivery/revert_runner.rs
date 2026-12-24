@@ -220,6 +220,9 @@ impl Train {
                 record.prs.clone(),
                 &reason,
             )?;
+            if record.work.told {
+                self.tell(|notices| notices.held(&project, &reason));
+            }
         }
         self.note_revert(repo, &record.sha, |r| {
             r.work.held = ours;
@@ -375,21 +378,20 @@ impl Train {
         state: &TrainState,
         record: &Revert,
     ) -> Result<bool, String> {
-        let why = match self.main_now(repo, config, state, record, &record.failed)? {
+        let (why, done) = match self.main_now(repo, config, state, record, &record.failed)? {
             MainNow::Fails { .. } => return Ok(true),
             MainNow::Moving => return Ok(false),
-            MainNow::Silent { .. } => {
-                self.tell_person(repo, record, NO_ANSWER)?;
-                return Ok(false);
-            }
-            MainNow::Passes => PASSES_AGAIN,
-            MainNow::Gone => NOT_ON_MAIN,
+            MainNow::Silent { .. } => (NO_ANSWER, false),
+            MainNow::Passes => (PASSES_AGAIN, true),
+            MainNow::Gone => (NOT_ON_MAIN, true),
         };
         let why = match record.work.number {
             Some(number) => format!("{why}; close the revert #{number} if you don't need it"),
             None => why.to_string(),
         };
-        self.block(repo, &record.sha, &why)?;
+        if done {
+            self.block(repo, &record.sha, &why)?;
+        }
         self.tell_person(repo, record, &why)?;
         Ok(false)
     }
@@ -408,7 +410,7 @@ impl Train {
         let made = |number: u64| records.iter().any(|r| r.work.number == Some(number));
         Ok(members
             .iter()
-            .filter(|m| made(m.number) && !pass.is_some_and(|p| p.is(m.number, &m.head)))
+            .filter(|m| made(m.number) && !pass.is_some_and(|p| p.allows(m)))
             .filter(|m| self.host.approved_by_person(repo, config, m) != Some(true))
             .map(|m| m.number)
             .collect())
@@ -434,17 +436,18 @@ impl Train {
             number,
             head: head.clone(),
         };
-        let approved = match record.work.person {
+        let person = record.work.person || !record.recent(self.now());
+        let approved = match person {
             true => self.host.approved_by_person(repo, config, &member),
             false => None,
         };
-        let granted = !record.work.person || approved == Some(true);
+        let granted = !person || approved == Some(true);
         if approved == Some(false) {
-            self.tell_person(
-                repo,
-                record,
-                &format!("the revert #{number} changes files that need the maintainer's approval"),
-            )?;
+            let why = match record.work.person {
+                true => "changes files that need the maintainer's approval",
+                false => "is still open after 48 hours, so it needs a person's approval",
+            };
+            self.tell_person(repo, record, &format!("the revert #{number} {why}"))?;
         }
         let project = repo.full();
         let hold = record

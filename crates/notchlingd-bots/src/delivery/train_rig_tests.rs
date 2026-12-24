@@ -6,7 +6,7 @@ use notchling_work::delivery::shadow::End;
 use notchling_work::delivery::source::Source;
 use notchling_work::delivery::train::checks::{CheckRun, CheckState};
 use notchling_work::delivery::train::host::{
-    Branched, Built, Host, HostError, Moved, Reran, RevertPull, RevertPullAsk,
+    Branched, Built, Host, HostError, Moved, Reran, RevertPull, RevertPullAsk, GONE,
 };
 use notchling_work::delivery::train::landed::Look;
 use notchling_work::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
@@ -129,6 +129,7 @@ pub(crate) struct Script {
     pub(crate) looks: u32,
     pub(crate) refused: BTreeSet<&'static str>,
     pub(crate) down: BTreeSet<&'static str>,
+    pub(crate) gone: BTreeSet<&'static str>,
     pub(crate) undos: Vec<(String, String)>,
     pub(crate) branches: Vec<(String, String, String)>,
     pub(crate) revert_conflict: bool,
@@ -211,6 +212,9 @@ impl FakeHost {
     fn up(&self, what: &'static str) -> Result<(), HostError> {
         if self.with(|s| s.down.contains(what)) {
             return Err(HostError::Unavailable("GitHub is rate limiting".into()));
+        }
+        if self.with(|s| s.gone.contains(what)) {
+            return Err(HostError::Unavailable(GONE.into()));
         }
         if self.with(|s| s.refused.contains(what)) {
             return Err(HostError::Refused("The pr switch is off.".into()));

@@ -197,6 +197,32 @@ fn stopped_while_landing(tag: &str, moved: bool) -> Case {
 }
 
 #[test]
+fn a_landing_github_gives_no_answer_about_is_looked_up_again() {
+    let case = stopped_while_landing("revert-landed-blip", true);
+    let landing = |case: &Case| matches!(case.phase(), Some(Phase::Landing(_)));
+    case.rig.host.with(|s| {
+        s.down.insert("on_main");
+    });
+    case.cycles(2);
+    assert!(landing(&case), "{:?}", case.phase());
+    case.rig.host.with(|s| s.down.clear());
+    case.cycles(1);
+    assert_eq!(case.said("landed [1]"), 1, "{:?}", case.told.lines());
+    assert!(!landing(&case), "{:?}", case.phase());
+}
+
+#[test]
+fn a_landing_github_does_not_know_any_more_is_given_up() {
+    let case = stopped_while_landing("revert-landed-gone", true);
+    case.rig.host.with(|s| {
+        s.gone.insert("on_main");
+    });
+    case.cycles(1);
+    assert_eq!(case.phase(), Some(Phase::Idle));
+    assert_eq!(case.said("landed [1]"), 0);
+}
+
+#[test]
 fn a_look_at_main_that_fails_while_the_revert_lands_does_not_send_it_back() {
     let case = landed("revert-blip");
     case.redden("cand1");
