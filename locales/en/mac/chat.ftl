@@ -1184,6 +1184,8 @@ chat-sheet-agent-model-said = { $endpoint } answered: { $text }
 chat-sheet-agent-model-busy = { $endpoint } can't run this model now: { $text }
 # The endpoint doesn't take the typed model and gave no reason. $endpoint is its name and $model the model.
 chat-sheet-agent-model-refused = { $endpoint } didn't take { $model }.
+# Under the model box in New Session. $endpoint is the endpoint's name, $model the model's name the user typed. The endpoint's address was edited while the model was being tried.
+chat-sheet-agent-model-changed = { $endpoint } changed while { $model } was being checked. Check it again.
 chat-sheet-agent-no-endpoints = No endpoints yet. Add one to start a session.
 chat-sheet-agent-untrusted = Notchling Agent hasn't trusted this folder yet.
 # $folder is the folder that is not trusted yet.

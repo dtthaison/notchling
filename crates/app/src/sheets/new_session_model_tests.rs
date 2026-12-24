@@ -57,6 +57,37 @@ fn a_long_list_shows_a_few_models_and_typing_finds_the_rest() {
 }
 
 #[test]
+fn the_exact_name_is_shown_first_when_many_longer_names_come_before_it() {
+    let mut sheet = sheet(2);
+    let mut names: Vec<String> = (0..12).map(|i| format!("free-{i}")).collect();
+    names.push("free".to_owned());
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    sheet.learn_models("fly", "free", &answer(&names, true, None));
+    sheet.type_model("free");
+    let rows = sheet.model_rows();
+    assert_eq!(rows.enter, Some(12));
+    assert_eq!(rows.rows[..3], [12, 0, 1]);
+    assert_eq!((rows.rows.len(), rows.more), (SHOWN + 1, 4));
+    sheet.type_model("free-1");
+    assert_eq!(shown(&sheet), ["free-1", "free-10", "free-11"]);
+}
+
+#[test]
+fn an_endpoint_that_changed_during_the_check_is_said_and_nothing_is_picked() {
+    let mut sheet = sheet(2);
+    sheet.type_model("free");
+    sheet.check_model().unwrap();
+    let elsewhere = answer(&["Model-0", "Model-1"], true, None);
+    sheet.model_checked("fly", "free", Ok(elsewhere));
+    assert_eq!(sheet.agent_model(), Some("Model-0"));
+    assert_eq!(sheet.agent.field.typed, "free");
+    assert_eq!(
+        sheet.agent.field.said,
+        Some(t::chat::sheet_agent_model_changed("fly", "free"))
+    );
+}
+
+#[test]
 fn a_typed_name_is_offered_unless_the_list_has_it() {
     let mut sheet = sheet(3);
     let unlisted = |sheet: &mut NewSession, text: &str| {

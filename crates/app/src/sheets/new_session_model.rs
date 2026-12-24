@@ -55,10 +55,15 @@ impl NewSession {
             .map(|(i, _)| i)
             .collect();
         let mut rows: Vec<usize> = found.iter().copied().take(SHOWN).collect();
-        if let Some(picked) = self.agent.model.filter(|i| words.is_empty() && *i >= SHOWN) {
-            rows.insert(0, picked);
-        }
         let exact = models.iter().position(|name| name == typed);
+        let first = if words.is_empty() {
+            self.agent.model
+        } else {
+            exact
+        };
+        if let Some(first) = first.filter(|i| !rows.contains(i)) {
+            rows.insert(0, first);
+        }
         ModelRows {
             more: found.len().saturating_sub(rows.len()),
             enter: exact
@@ -108,7 +113,9 @@ impl NewSession {
         }
         let answer = match reply {
             Err(message) => Some(message),
-            Ok(reply) if reply["probe"]["ok"] == true => None,
+            Ok(reply) if reply["probe"]["ok"] == true => served
+                .is_none()
+                .then(|| t::chat::sheet_agent_model_changed(endpoint, name)),
             Ok(reply) => {
                 let said = reply["probe"]["error"].as_str().unwrap_or_default().trim();
                 Some(match (said.is_empty(), served) {

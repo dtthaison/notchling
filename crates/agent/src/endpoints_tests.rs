@@ -359,6 +359,13 @@ fn only_a_real_chat_reply_or_a_refusal_of_tools_shows_that_a_model_is_served() {
         ),
         (false, None)
     );
+    let typo = "functionary-typo is not a valid model ID";
+    let fake = Fake {
+        models: Ok(Vec::new()),
+        answer: refuses(typo),
+    };
+    let report = test(&fake, Some("functionary-typo"), &cancel());
+    assert_eq!(report.probe.error.as_deref(), Some(typo));
     let page = Completion {
         finish: crate::provider::CUT.into(),
         ..Completion::default()

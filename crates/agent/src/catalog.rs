@@ -228,6 +228,7 @@ pub fn probe(
             report.note = Some(format!("{m}. {SERVING_FIX}"));
             Ok(report)
         }
+        Err(ProviderError::Tools(message)) => Err(ProviderError::Status { code: 400, message }),
         Err(e) => Err(e),
     }
 }
