@@ -37,6 +37,7 @@ enum Pattern {
         exact: GlobMatcher,
         guard: Vec<GlobMatcher>,
         starts: Vec<PathBuf>,
+        sources: Vec<String>,
     },
     Domain(String),
 }
@@ -68,6 +69,7 @@ pub(crate) struct Rules {
     agent_home: PathBuf,
     sources: Vec<Source>,
     group: Group,
+    sealed: bool,
 }
 
 enum Target<'a> {
@@ -186,6 +188,7 @@ impl Rules {
             agent_home,
             sources: Vec::new(),
             group: Group::default(),
+            sealed: false,
         };
         rules.read(Some(rules.agent_home.join("settings.json")), false, flags)?;
         let saved = trusted
@@ -268,13 +271,14 @@ impl Rules {
         let target = self.target(tool, input);
         let sandboxed =
             sandboxed && input.get("unsandboxed").and_then(Value::as_bool) != Some(true);
+        let sealed = sandboxed && self.sealed;
         let mut decision = self.evaluate(tool, &target, sandboxed);
         let mut doubt = None;
         let mut path_denies = Vec::new();
         if let Target::Bash { command, .. } = &target {
-            path_denies = self.path_denies();
-            if !path_denies.is_empty() && !matches!(decision, Decision::Deny(_)) {
-                match self.shell(command) {
+            let denies = self.path_denies();
+            if !denies.is_empty() && !matches!(decision, Decision::Deny(_)) {
+                match self.shell(command, sealed) {
                     Err(rule) => decision = Decision::Deny(rule),
                     Ok(Some(found)) => {
                         decision = Decision::Ask;
@@ -282,6 +286,9 @@ impl Rules {
                     }
                     Ok(None) => {}
                 }
+            }
+            if !sealed {
+                path_denies = denies;
             }
         }
         let always = if decision == Decision::Default {
@@ -299,8 +306,13 @@ impl Rules {
     }
 
     fn evaluate(&self, tool: &str, target: &Target, sandboxed: bool) -> Decision<'_> {
+        let searches = matches!(tool, "Grep" | "Glob");
         for rule in &self.group.deny {
-            if rule.matches(tool, target, &self.folder, false) {
+            if rule.matches(tool, target, &self.folder, false)
+                || searches
+                    && matches!(rule.pattern, Pattern::Path { .. })
+                    && rule.matches("Read", target, &self.folder, false)
+            {
                 return Decision::Deny(&rule.text);
             }
         }
@@ -657,6 +669,7 @@ fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Patter
     let absolute = glob_text(base, tail)?;
     let exact = path_glob(&absolute, false)?;
     let mut guard = Vec::new();
+    let mut sources = Vec::new();
     for start in std::iter::once(absolute).chain(real_start(base, tail)) {
         let start = if cfg!(windows) {
             without_streams(&start)
@@ -664,6 +677,9 @@ fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Patter
             start
         };
         let start = start.trim_end_matches('/').to_string();
+        if !sources.contains(&start) {
+            sources.push(start.clone());
+        }
         let below = (!start.ends_with("/*")).then(|| format!("{start}/**"));
         for pattern in std::iter::once(start).chain(below) {
             guard.push(path_glob(&pattern, false)?);
@@ -677,6 +693,7 @@ fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Patter
         exact,
         guard,
         starts,
+        sources,
     })
 }
 

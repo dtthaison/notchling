@@ -19,7 +19,7 @@ pub(crate) struct Policy {
     pub read_only: bool,
 }
 
-fn quoted(path: &Path) -> Result<String, String> {
+pub(crate) fn quoted(path: &Path) -> Result<String, String> {
     let value = path
         .to_str()
         .filter(|s| !s.chars().any(char::is_control))

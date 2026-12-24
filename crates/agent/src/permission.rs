@@ -5,6 +5,7 @@ use crate::display::plain;
 use crate::rules::{self, Decision, Doubt, Rules};
 use crate::sandbox_paths::DENIED_PATH;
 use crate::sandbox_permissions::{prompt_grant, Access, Gate};
+use crate::sandbox_rules::RULE_REFUSED;
 use crate::secrets::Masker;
 use crate::shell_confined::Place;
 use crate::tools::{Class, ONCE};
@@ -260,6 +261,7 @@ pub struct Permissions {
     auto: Auto,
     card: Option<CardAsk>,
     folder: String,
+    rule_refused: bool,
 }
 
 impl Permissions {
@@ -272,6 +274,7 @@ impl Permissions {
             auto: Auto::default(),
             card: None,
             folder: String::new(),
+            rule_refused: false,
         }
     }
 
@@ -311,6 +314,7 @@ impl Permissions {
     }
 
     pub(crate) fn observe_from(&mut self, tool: &str, output: &str) {
+        self.rule_refused |= tool == "Bash" && output.contains(RULE_REFUSED);
         self.auto.observe(tool, output);
     }
 
@@ -319,6 +323,7 @@ impl Permissions {
     }
 
     pub(crate) fn keep_seen(&mut self, before: &mut Permissions) {
+        self.rule_refused |= before.rule_refused;
         self.auto.keep(&mut before.auto);
     }
 
@@ -528,6 +533,14 @@ impl Permissions {
             agreed: server && !forced && (rule_allows || self.granted.contains(&grant)),
         });
         look.deny_rules = path_denies;
+        if self.rule_refused && matches!(access, Access::Shell { sandboxed: false }) {
+            look.held.get_or_insert_with(|| {
+                user_decides(
+                    req.tool,
+                    "would run without the sandbox after a deny rule stopped a command",
+                )
+            });
+        }
         let once = look.held.is_some();
         let choice = look.choice.as_ref().or(holds.as_ref());
         if let Some(reason) = look.held.as_ref().or(choice) {

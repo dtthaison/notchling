@@ -81,6 +81,7 @@ mod permission_tests;
 mod sandbox;
 mod sandbox_paths;
 mod sandbox_permissions;
+mod sandbox_rules;
 mod session_facts;
 #[cfg(test)]
 mod trust_tests;

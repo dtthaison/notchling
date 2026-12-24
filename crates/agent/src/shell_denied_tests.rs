@@ -1,11 +1,11 @@
 use crate::auto_review::{Review, Reviewer, Ruling};
 use crate::permission::{Answer, Mode, Permissions, Prompter, Request, Verdict};
-use crate::rules::{Lists, Rules};
+use crate::rules::{Decision, Doubt, Lists, Rules};
 use crate::sandbox_permissions::Access;
 use crate::secrets::Masker;
 use crate::shell_confined::Place;
 use crate::tools::Class;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -106,15 +106,22 @@ impl Outcome {
 }
 
 fn outcome(project: &Project, mode: Mode, deny: &[&str], allow: &[&str], command: &str) -> Outcome {
+    let input = json!({ "command": command });
+    decided(project, mode, project.rules(deny, allow), &input, "")
+}
+
+fn decided(project: &Project, mode: Mode, rules: Rules, input: &Value, seen: &str) -> Outcome {
+    let command = input["command"].as_str().unwrap();
+    let sandboxed = input["unsandboxed"] != true;
     let asked = Arc::new(Asked::default());
     let told = Arc::new(Told::default());
     let mut permissions = Permissions::new(mode, Some(asked.clone() as Arc<dyn Prompter>))
         .with_reviewer(told.clone())
-        .with_rules(project.rules(deny, allow));
+        .with_rules(rules);
+    permissions.observe_from("Bash", seen);
     permissions.set_folder(project.folder.clone());
     let place = Place::new(&project.folder, &[], &[], Some(&project.home));
     permissions.set_sandbox_reach(true, project.home.join("spill"), place);
-    let input = json!({ "command": command });
     let request = Request {
         class: Class::Shell,
         tool: "Bash",
@@ -123,8 +130,8 @@ fn outcome(project: &Project, mode: Mode, deny: &[&str], allow: &[&str], command
     };
     let verdict = permissions.decide_access(
         &request,
-        &Access::Shell { sandboxed: true },
-        &input,
+        &Access::Shell { sandboxed },
+        input,
         &Masker::none(),
         &mut |_, _, _| {},
     );
@@ -503,4 +510,196 @@ fn without_a_path_deny_rule_nothing_changes() {
         );
         assert!(found.ran_freely(), "{command}: {:?}", found.verdict);
     }
+}
+
+fn walled(project: &Project, mode: Mode, command: &str) -> Outcome {
+    let mut rules = project.rules(DENY, &[]);
+    rules.enforced(true);
+    decided(project, mode, rules, &json!({ "command": command }), "")
+}
+
+#[test]
+fn a_walled_command_runs_as_it_did_before_the_rules() {
+    let project = Project::new();
+    for command in [
+        "make",
+        "cargo test",
+        "python3 src/a.rs",
+        "rg content .",
+        "grep -r content .",
+        "cat \"$X\"",
+        "git checkout -- .",
+    ] {
+        let found = walled(&project, Mode::Full, command);
+        assert!(found.ran_freely(), "{command}: {:?}", found.verdict);
+    }
+    let reviewed = walled(&project, Mode::Auto, "make");
+    assert_eq!(reviewed.told, [Vec::<String>::new()]);
+}
+
+#[test]
+fn a_walled_command_that_names_a_denied_file_is_still_refused() {
+    let project = Project::new();
+    for (command, rule) in [
+        ("cat secret/x.txt", "Read(secret/**)"),
+        ("python3 src/a.rs secret/x.txt", "Read(secret/**)"),
+        ("git log -p -- secret/x.txt", "Read(secret/**)"),
+        ("echo x > other/b.txt", "Write(other/**)"),
+    ] {
+        let found = walled(&project, Mode::Full, command);
+        assert!(found.refused_by(rule), "{command}: {:?}", found.verdict);
+    }
+}
+
+#[test]
+fn what_git_keeps_is_not_behind_the_wall() {
+    let project = Project::new();
+    for command in [
+        "git log -p",
+        "git diff",
+        "git grep content HEAD -- secret",
+        "git archive HEAD",
+        "git cat-file --batch",
+    ] {
+        let found = walled(&project, Mode::Full, command);
+        assert_eq!(found.asked, 1, "{command}: {:?}", found.verdict);
+    }
+}
+
+#[test]
+fn an_unsandboxed_command_after_a_rule_refused_one_goes_to_the_user() {
+    let project = Project::new();
+    let input = json!({"command": "cargo build", "unsandboxed": true});
+    let retry = |seen: &str| {
+        let mut rules = project.rules(DENY, &[]);
+        rules.enforced(true);
+        decided(&project, Mode::Auto, rules, &input, seen)
+    };
+    assert_eq!(retry("").told.len(), 1);
+    let after = retry("[exit 1]\n[A deny rule covers what this command tried to reach]");
+    assert_eq!((after.asked, after.told.len()), (1, 0));
+}
+
+#[test]
+fn the_search_tools_follow_read_rules() {
+    use crate::tools::{grep::Grep, Tool, ToolContext};
+    let project = Project::new();
+    let rules = project.rules(DENY, &[]);
+    for tool in ["Grep", "Glob"] {
+        let input = json!({"pattern": "content", "path": "secret/x.txt"});
+        let check = rules.check(tool, &input, false, &Masker::none());
+        assert_eq!(check.decision, Decision::Deny("Read(secret/**)"), "{tool}");
+    }
+    let mut ctx = ToolContext::new(project.folder.clone(), Arc::default());
+    ctx.hidden = Arc::new(rules.hidden());
+    let found = Grep.run(&json!({"pattern": "content", "path": "."}), &ctx);
+    assert!(found.content.contains("src/a.rs"), "{}", found.content);
+    assert!(!found.content.contains("x.txt"), "{}", found.content);
+}
+
+#[test]
+fn a_program_that_opens_files_itself_is_not_taken_for_a_pattern() {
+    all_ask(&[
+        "gawk 'BEGIN{while((getline l < \"secret/x.txt\")>0) print l}'",
+        "gawk 'BEGIN{system(\"cat secret/x.txt\")}'",
+        "yq -n 'load_str(\"secret/x.txt\")'",
+    ]);
+}
+
+#[test]
+fn a_blob_git_prints_is_a_read() {
+    all_refused(
+        "Read(secret/**)",
+        &[
+            "git show -s HEAD:secret/x.txt",
+            "git show --stat HEAD:secret/x.txt",
+            "git show :2:secret/x.txt",
+            "git cat-file -p HEAD:secret/x.txt",
+        ],
+    );
+}
+
+#[test]
+fn git_moves_and_searches_are_checked_like_the_plain_ones() {
+    all_refused("Write(other/**)", &["git mv a.txt other/new.txt"]);
+    all_ask(&[
+        "git mv secret pub",
+        "git grep --no-index content",
+        "git grep --untracked content",
+        "git grep -n src",
+    ]);
+}
+
+#[test]
+fn an_archive_with_inputs_the_checker_cannot_follow_asks() {
+    all_ask(&[
+        "zip src/o.zip -@",
+        "tar -cf src/o.tar -C secret x.txt -C ../src a.rs",
+    ]);
+}
+
+#[test]
+fn a_search_keeps_to_what_git_ignores() {
+    let project = Project::new();
+    std::fs::create_dir(project.folder.join(".git")).unwrap();
+    std::fs::write(project.folder.join(".gitignore"), "secret/\n").unwrap();
+    let found = outcome(
+        &project,
+        Mode::Full,
+        &["Read(secret/**)"],
+        &[],
+        "rg content",
+    );
+    assert!(found.ran_freely(), "{:?}", found.verdict);
+}
+
+#[test]
+fn text_that_only_mentions_a_file_is_not_refused() {
+    all_ask(&[
+        "gh issue create --title \"secret/x.txt is tracked\"",
+        "pytest --ignore=secret/x.txt",
+        "pytest --exclude secret/x.txt",
+    ]);
+    all_free(&["xxd -l 64 locked.txt"]);
+}
+
+fn doubt(rules: &Rules, command: &str) -> Option<String> {
+    let input = json!({ "command": command });
+    let check = rules.check("Bash", &input, true, &Masker::none());
+    check.doubt.map(|doubt| match doubt {
+        Doubt::Unread => "unread".into(),
+        Doubt::Holds(rule) => rule.into(),
+    })
+}
+
+#[test]
+fn a_command_that_cannot_be_read_is_marked_as_unread() {
+    let rules = Project::new().rules(DENY, &[]);
+    for command in [
+        "eval \"$X\"",
+        "cat $(ls)",
+        "ls | xargs cat",
+        "cat 'not closed",
+    ] {
+        assert_eq!(
+            doubt(&rules, command).as_deref(),
+            Some("unread"),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_folder_too_large_to_look_through_blames_no_rule() {
+    let project = Project::new();
+    let many = project.folder.join("src/many");
+    std::fs::create_dir(&many).unwrap();
+    for at in 0..20_100 {
+        std::fs::File::create(many.join(at.to_string())).unwrap();
+    }
+    let rules = project.rules(&["Read(**/*.pem)"], &[]);
+    assert_eq!(
+        doubt(&rules, "grep -r content .").as_deref(),
+        Some("unread")
+    );
 }

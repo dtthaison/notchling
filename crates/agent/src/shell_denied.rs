@@ -1,5 +1,4 @@
 use crate::auto_shell::{name_of, tells_about_itself};
-use crate::git_index::names_in_git;
 use crate::shell_confined::{notchling_reads, recursive as removes_folders, REMOVERS};
 use crate::shell_hard::hard;
 use crate::shell_loose::{read, Step, READS, WRITES};
@@ -9,11 +8,14 @@ use crate::shell_programs::PRELOAD_VARS;
 use crate::shell_reads::VERSIONS;
 use crate::shell_sed::{sed_files, sed_writes};
 use crate::shell_split::EDGE;
-use crate::shell_trees::{follows, git_prints, recursion, Reach};
+use crate::shell_trees::{follows, recursion, Reach};
 use crate::shell_writes::{recursive as copies_folders, sources, targets_of};
 use crate::tools::paths::taken;
 use globset::GlobBuilder;
 use std::path::{Path, PathBuf};
+
+#[path = "shell_denied_git.rs"]
+mod git;
 
 const MATCHES_MOST: usize = 2_000;
 const SILENT: &[&str] = &[
@@ -171,47 +173,6 @@ const AWK_ACTS: &[&str] = &[
 ];
 const JQ_ACTS: &[&str] = &["import", "include", "modulemeta"];
 const EACH: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
-const GIT_NAMES: &[&str] = &[
-    "status",
-    "log",
-    "show",
-    "diff",
-    "branch",
-    "rev-parse",
-    "rev-list",
-    "ls-files",
-    "ls-tree",
-    "remote",
-    "tag",
-    "describe",
-    "merge-base",
-    "shortlog",
-    "check-ignore",
-    "for-each-ref",
-    "reflog",
-    "show-ref",
-    "symbolic-ref",
-    "name-rev",
-    "count-objects",
-    "commit",
-    "init",
-    "version",
-    "help",
-];
-const GIT_CHANGES: &[&str] = &[
-    "checkout",
-    "switch",
-    "restore",
-    "reset",
-    "revert",
-    "merge",
-    "rebase",
-    "cherry-pick",
-    "clean",
-    "rm",
-    "mv",
-    "stash",
-];
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Walked {
@@ -231,6 +192,7 @@ pub(crate) enum Touch {
 #[derive(Default)]
 pub(crate) struct Touched {
     pub found: Vec<Touch>,
+    pub history: Vec<Touch>,
     pub unread: bool,
 }
 
@@ -287,6 +249,17 @@ fn expand(pattern: &Path) -> Option<Vec<PathBuf>> {
     }
     found.retain(|path| path.symlink_metadata().is_ok());
     Some(found)
+}
+
+fn without_values(args: &[String], options: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut skip = false;
+    for arg in args {
+        if !std::mem::replace(&mut skip, options.contains(&arg.as_str())) {
+            out.push(arg.clone());
+        }
+    }
+    out
 }
 
 fn globbed(args: &[String], globs: &[bool], word: &str) -> bool {
@@ -381,7 +354,23 @@ impl Finder<'_> {
 
     fn unknown(&mut self, dir: Option<&Path>, name: &str, args: &[String], globs: &[bool]) {
         self.unread();
-        self.operands(dir, name, args, globs);
+        let from = self.out.found.len();
+        let skips = |arg: &String| arg.starts_with("--ignore") || arg.starts_with("--exclude");
+        let kept: Vec<usize> = (0..args.len())
+            .filter(|at| !skips(&args[*at]) && !(*at > 0 && skips(&args[at - 1])))
+            .collect();
+        let args: Vec<String> = kept.iter().map(|at| args[*at].clone()).collect();
+        let globs: Vec<bool> = kept
+            .iter()
+            .map(|at| globs.get(*at).copied().unwrap_or(false))
+            .collect();
+        self.operands(dir, name, &args, &globs);
+        let named = self.out.found.split_off(from);
+        let there = |touch: &Touch| match touch {
+            Touch::Read(path) => path.symlink_metadata().is_ok(),
+            _ => true,
+        };
+        self.out.found.extend(named.into_iter().filter(there));
     }
 
     fn wrappers(&mut self, step: &Step) {
@@ -458,13 +447,7 @@ impl Finder<'_> {
             return;
         }
         if !matches!(name, "git" | "sed") {
-            let targets = targets_of(name, args);
-            for file in &targets.files {
-                self.writes(dir, file, file.contains(GLOBS));
-            }
-            for folder in &targets.dirs {
-                self.changes_whole(dir, folder, false, true);
-            }
+            self.targets(dir, name, args);
         }
         match name {
             _ if SILENT.contains(&name) => self.silent(dir, name, args),
@@ -497,6 +480,16 @@ impl Finder<'_> {
             "notchling" if notchling_reads(args) => {}
             _ if PACKERS.contains(&name) => self.packs(dir, args, globs),
             _ => self.unknown(dir, name, args, globs),
+        }
+    }
+
+    fn targets(&mut self, dir: Option<&Path>, name: &str, args: &[String]) {
+        let targets = targets_of(name, args);
+        for file in &targets.files {
+            self.writes(dir, file, file.contains(GLOBS));
+        }
+        for folder in &targets.dirs {
+            self.changes_whole(dir, folder, false, true);
         }
     }
 
@@ -535,6 +528,11 @@ impl Finder<'_> {
 
     fn content(&mut self, step: &Step, name: &str, args: &[String], globs: &[bool]) {
         let dir = step.dir.as_deref();
+        let args = if name == "xxd" {
+            &without_values(args, &["-c", "-g", "-l", "-n", "-o", "-s"])
+        } else {
+            args
+        };
         let spec = tool(name);
         let options = spec.and_then(|spec| spec.read(args, globs));
         let operands: Vec<String> = match &options {
@@ -551,15 +549,22 @@ impl Finder<'_> {
             .as_ref()
             .and_then(|options| options.text)
             .map_or("", |at| &args[at]);
+        let programs = if text.is_empty() {
+            args.to_vec()
+        } else {
+            vec![text.to_string()]
+        };
         let acts = match name {
-            "awk" | "gawk" => AWK_ACTS.iter().any(|act| text.contains(act)),
+            "awk" | "gawk" => programs
+                .iter()
+                .any(|text| AWK_ACTS.iter().any(|act| text.contains(act))),
             "jq" => JQ_ACTS.iter().any(|act| text.contains(act)),
             "less" => args.iter().any(|arg| {
                 arg.starts_with("-o") || arg.starts_with("-O") || arg.starts_with("--log")
             }),
-            "yq" => args
-                .iter()
-                .any(|arg| arg.starts_with("-i") || arg.starts_with("--inplace")),
+            "yq" => args.iter().any(|arg| {
+                arg.starts_with("-i") || arg.starts_with("--inplace") || arg.contains("load")
+            }),
             "ag" => args.iter().any(|arg| arg.starts_with("--pager")),
             _ => false,
         };
@@ -631,141 +636,6 @@ impl Finder<'_> {
         let elsewhere = name == "rsync" && args.iter().any(|arg| remote(arg) || runs(arg));
         if matches!(name, "scp" | "ln") || elsewhere {
             self.unread();
-        }
-    }
-
-    fn git(&mut self, dir: Option<&Path>, args: &[String], globs: &[bool]) {
-        let Some(mut dir) = dir.map(Path::to_path_buf) else {
-            self.unread();
-            return;
-        };
-        let mut at = 0;
-        loop {
-            match args.get(at).map(String::as_str) {
-                Some("--no-pager" | "-P") => at += 1,
-                Some("-C") => {
-                    let to = args.get(at + 1).map(String::as_str).unwrap_or("");
-                    let Some(to) = self.paths(Some(&dir), to, false).pop() else {
-                        self.unread();
-                        return;
-                    };
-                    dir = to;
-                    at += 2;
-                }
-                Some("--version" | "--help") => return,
-                Some(word) if word.starts_with('-') => {
-                    self.unread();
-                    return;
-                }
-                _ => break,
-            }
-        }
-        let Some(sub) = args.get(at).map(String::as_str) else {
-            return;
-        };
-        let rest = &args[at + 1..];
-        let globs = globs.get(at + 1..).unwrap_or(&[]);
-        let first = rest.first().map(String::as_str);
-        let lists = matches!(sub, "stash" | "worktree") && first == Some("list");
-        let prints = matches!(sub, "blame" | "annotate") || git_prints(args);
-        match sub {
-            _ if lists && !prints => {}
-            "diff" | "show" | "log" | "grep" | "blame" | "annotate" | "stash" if prints => {
-                self.git_prints(&dir, rest, globs)
-            }
-            "add" | "stage" => {
-                self.staged = true;
-                for (at, word) in rest.iter().enumerate() {
-                    if !word.starts_with('-') && !dir.join(word).is_dir() {
-                        self.reads(Some(&dir), word, globs.get(at) == Some(&true));
-                    }
-                }
-            }
-            _ if GIT_NAMES.contains(&sub) => self.git_takes(&dir, rest),
-            _ if GIT_CHANGES.contains(&sub) => self.git_changes(&dir, sub, rest, globs),
-            _ => self.unknown(Some(&dir), "git", rest, globs),
-        }
-    }
-
-    fn git_takes(&mut self, dir: &Path, rest: &[String]) {
-        if rest
-            .iter()
-            .any(|word| word.starts_with("--pathspec-from-file"))
-        {
-            self.unread();
-        }
-        let files = option_values(rest, &['F', 't'], &["--file", "--template"]);
-        for file in files {
-            if dir.join(&file).is_file() {
-                self.reads(Some(dir), &file, false);
-            }
-        }
-    }
-
-    fn git_prints(&mut self, dir: &Path, rest: &[String], globs: &[bool]) {
-        let root = dir
-            .ancestors()
-            .find(|above| above.join(".git").exists())
-            .unwrap_or(dir);
-        let ended = rest.iter().position(|word| word == "--");
-        let mut named = false;
-        for (at, word) in rest.iter().enumerate() {
-            let after = ended.is_some_and(|end| at > end);
-            if word == "--" || word.starts_with('-') && !after {
-                continue;
-            }
-            if let Some((_, path)) = word.split_once(':').filter(|_| !after) {
-                named = true;
-                self.reads(Some(root), path, false);
-                self.reads(Some(dir), path, false);
-            } else if after || dir.join(word).exists() {
-                named = true;
-                let walked = Some(Walked::default());
-                self.reads_whole(Some(dir), word, globs.get(at) == Some(&true), walked);
-            }
-        }
-        if named {
-            return;
-        }
-        match names_in_git(dir).filter(|_| !self.staged) {
-            Some(names) => {
-                let printed = names.iter().map(|name| Touch::Printed(root.join(name)));
-                self.out.found.extend(printed);
-            }
-            None => {
-                let walked = Walked::default();
-                self.out
-                    .found
-                    .push(Touch::ReadTree(root.to_path_buf(), walked));
-            }
-        }
-    }
-
-    fn git_changes(&mut self, dir: &Path, sub: &str, rest: &[String], globs: &[bool]) {
-        self.staged = true;
-        let ended = rest.iter().position(|word| word == "--");
-        let mut named = false;
-        for (at, word) in rest.iter().enumerate() {
-            let after = ended.is_some_and(|end| at > end);
-            if word == "--" || word.starts_with('-') && !after {
-                continue;
-            }
-            if !after && !dir.join(word).exists() {
-                continue;
-            }
-            named = true;
-            let glob = globs.get(at) == Some(&true);
-            self.changes_whole(Some(dir), word, glob, true);
-            if sub == "mv" {
-                self.reads(Some(dir), word, glob);
-            }
-        }
-        if !named {
-            let root = dir
-                .ancestors()
-                .find(|above| above.join(".git").exists())
-                .unwrap_or(dir);
-            self.out.found.push(Touch::WriteTree(root.to_path_buf()));
         }
     }
 
@@ -851,7 +721,11 @@ impl Finder<'_> {
             self.unread();
         }
         let bundled = args.first().filter(|arg| !arg.starts_with('-'));
-        let to = option_values(args, &['C'], &["--directory"]).pop();
+        let mut moves = option_values(args, &['C'], &["--directory"]);
+        if moves.len() > 1 {
+            self.unread();
+        }
+        let to = moves.pop();
         let base = match &to {
             Some(to) => self.paths(dir, to, false).pop(),
             None => dir.map(Path::to_path_buf),
@@ -882,7 +756,7 @@ impl Finder<'_> {
     }
 
     fn zip(&mut self, dir: Option<&Path>, args: &[String], globs: &[bool]) {
-        if args.iter().any(|arg| arg.starts_with("-T")) {
+        if args.iter().any(|arg| arg.starts_with("-T") || arg == "-@") {
             self.unread();
         }
         let short = |letter: char| {

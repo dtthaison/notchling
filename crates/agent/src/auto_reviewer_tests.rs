@@ -91,6 +91,24 @@ fn the_reviewer_sends_one_short_request_and_reads_the_verdict() {
 }
 
 #[test]
+fn the_reviewer_is_shown_the_deny_rules() {
+    let fake = Fake::new(Script::Text(
+        "{\"decision\": \"ask\", \"reason\": \"Unclear.\"}",
+    ));
+    let reviewer = ChatReviewer::new(fake.clone(), "small-model");
+    let rules = ["Read(secret/**)".to_string()];
+    let mut review = review_of("{\"command\":\"make\"}");
+    review.deny_rules = &rules;
+    reviewer.review(&review).unwrap();
+    let seen = fake.seen.lock().unwrap();
+    let sent = &seen[0].messages[1].content;
+    assert!(
+        sent.contains("Deny rules for files: Read(secret/**)\n"),
+        "{sent}"
+    );
+}
+
+#[test]
 fn a_fenced_verdict_is_read() {
     let fake = Fake::new(Script::Text(
         "```json\n{\"decision\":\"deny\",\"reason\":\"Deletes the home folder.\"}\n```",

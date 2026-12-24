@@ -1,4 +1,5 @@
 use super::{Pattern, Rule, Rules, Target, ANY_CASE};
+use crate::sandbox_rules::{Hidden, HiddenRule};
 use crate::shell_denied::{touched, Touch, Walked};
 use crate::tools::paths;
 use ignore::WalkBuilder;
@@ -12,6 +13,12 @@ const PATH_RULES: &[&str] = &["read", "edit", "write"];
 pub(crate) enum Doubt<'a> {
     Holds(&'a str),
     Unread,
+}
+
+enum Held<'a> {
+    None,
+    Rule(&'a Rule),
+    TooMany,
 }
 
 fn same(a: Component, b: Component) -> bool {
@@ -48,8 +55,9 @@ fn starts(rules: &[&Rule], root: &Path, walked: Walked) -> Vec<PathBuf> {
         for root in [root, &real] {
             match below(base, root) {
                 Some(rest) if rest.as_os_str().is_empty() => out.push(root.to_path_buf()),
-                Some(rest) if !walked.shown || !hidden(&rest) => out.push(root.join(rest)),
-                Some(_) => {}
+                Some(rest) if walked.shown && hidden(&rest) => {}
+                Some(_) if walked.ignores => out.push(root.to_path_buf()),
+                Some(rest) => out.push(root.join(rest)),
                 None if below(root, base).is_some() => out.push(root.to_path_buf()),
                 None => {}
             }
@@ -69,6 +77,23 @@ impl Rules {
         self.path_rules().map(|rule| rule.text.clone()).collect()
     }
 
+    pub(crate) fn hidden(&self) -> Hidden {
+        let rules = self.path_rules().filter_map(|rule| match &rule.pattern {
+            Pattern::Path { guard, sources, .. } => Some(HiddenRule {
+                rule: rule.text.clone(),
+                reads: rule.tool == "read",
+                starts: sources.clone(),
+                matchers: guard.clone(),
+            }),
+            _ => None,
+        });
+        Hidden(rules.collect())
+    }
+
+    pub(crate) fn enforced(&mut self, whole: bool) {
+        self.sealed = whole;
+    }
+
     fn denied(&self, path: &Path, write: bool, resolved: bool) -> Option<&Rule> {
         let tool = if write { "Write" } else { "Read" };
         let target = Target::Path {
@@ -79,13 +104,15 @@ impl Rules {
             .find(|rule| rule.matches(tool, &target, &self.folder, false))
     }
 
-    fn holds(&self, root: &Path, write: bool, walked: Walked, left: &mut usize) -> Option<&Rule> {
+    fn holds(&self, root: &Path, write: bool, walked: Walked, left: &mut usize) -> Held<'_> {
         let tool = if write { "Write" } else { "Read" };
         let rules: Vec<&Rule> = self
             .path_rules()
             .filter(|rule| rule.applies_to(tool))
             .collect();
-        let first = *rules.first()?;
+        if rules.is_empty() {
+            return Held::None;
+        }
         let mut waiting = starts(&rules, root, walked);
         let mut seen = HashSet::new();
         while let Some(start) = waiting.pop() {
@@ -102,26 +129,29 @@ impl Rules {
             }
             for entry in walk.build().filter_map(Result::ok) {
                 if *left == 0 {
-                    return Some(first);
+                    return Held::TooMany;
                 }
                 *left -= 1;
                 let link = walked.links && entry.path_is_symlink();
                 if let Some(rule) = self.denied(entry.path(), write, link) {
-                    return Some(rule);
+                    return Held::Rule(rule);
                 }
                 if link && entry.path().is_dir() {
                     waiting.extend(entry.path().canonicalize().ok());
                 }
             }
         }
-        None
+        Held::None
     }
 
-    pub(super) fn shell(&self, command: &str) -> Result<Option<Doubt<'_>>, &str> {
+    pub(super) fn shell(&self, command: &str, sealed: bool) -> Result<Option<Doubt<'_>>, &str> {
         let touched = touched(command, &self.folder, self.home.as_deref());
         let mut left = ENTRIES_MOST;
         let mut holds = None;
-        for touch in &touched.found {
+        let mut too_many = false;
+        let files = touched.found.iter().map(|touch| (touch, sealed));
+        let store = touched.history.iter().map(|touch| (touch, false));
+        for (touch, walled) in files.chain(store) {
             let (path, write) = match touch {
                 Touch::Read(path) | Touch::ReadTree(path, _) | Touch::Printed(path) => {
                     (path, false)
@@ -135,16 +165,21 @@ impl Rules {
                 }
                 holds = holds.or(Some(rule));
             }
-            if holds.is_some() {
+            if holds.is_some() || walled {
                 continue;
             }
-            holds = match touch {
+            let held = match touch {
                 Touch::ReadTree(root, walked) => self.holds(root, false, *walked, &mut left),
                 Touch::WriteTree(root) => self.holds(root, true, Walked::default(), &mut left),
-                _ => None,
+                _ => Held::None,
             };
+            match held {
+                Held::Rule(rule) => holds = Some(rule),
+                Held::TooMany => too_many = true,
+                Held::None => {}
+            }
         }
-        let unread = touched.unread.then_some(Doubt::Unread);
+        let unread = (too_many || touched.unread && !sealed).then_some(Doubt::Unread);
         Ok(holds.map(|rule| Doubt::Holds(&rule.text)).or(unread))
     }
 }

@@ -1,5 +1,7 @@
 use crate::permission::Mode;
+use crate::rules::Rules;
 use crate::sandbox::{self, Policy};
+use crate::sandbox_rules::{self, Hidden};
 use crate::secrets::Env;
 use crate::tools::paths;
 use crate::tools::{bash::Bash, Class, Tool, ToolContext};
@@ -55,6 +57,9 @@ pub(crate) struct Sandbox {
     pub network: bool,
     pub temps: Vec<PathBuf>,
     pub home: Option<PathBuf>,
+    pub hidden: Arc<Hidden>,
+    pub cwd: PathBuf,
+    pub writable: Vec<PathBuf>,
 }
 
 pub(crate) struct Settings<'a> {
@@ -191,7 +196,34 @@ fn protect_project(protected: &mut Vec<PathBuf>, root: &Path) {
     }
 }
 
+fn works(cwd: &Path, profile: &Arc<str>) -> bool {
+    let mut ctx = ToolContext::new(cwd.to_path_buf(), Arc::new(AtomicBool::new(false)));
+    ctx.shell_profile = Some(profile.clone());
+    !Bash::with_env(Vec::new())
+        .run(&json!({"command": "exit 0", "timeout": 2000}), &ctx)
+        .is_error
+}
+
 impl Sandbox {
+    pub fn enforce(&mut self, rules: &mut Rules) {
+        self.hidden = Arc::new(rules.hidden());
+        let (Some(open), Some(read_only)) = (&self.profile, &self.read_only_profile) else {
+            return;
+        };
+        if self.hidden.is_empty() {
+            return;
+        }
+        let compiled = sandbox_rules::compile(&self.hidden, &self.writable);
+        let [open, read_only] =
+            [open, read_only].map(|p| Arc::<str>::from(format!("{p}{}", compiled.text)));
+        if !works(&self.cwd, &open) {
+            return;
+        }
+        self.profile = Some(open);
+        self.read_only_profile = Some(read_only);
+        rules.enforced(compiled.unexpressed.is_empty());
+    }
+
     pub fn offline(&self) -> bool {
         self.profile.is_some() && !self.network
     }
@@ -224,6 +256,9 @@ impl Sandbox {
                 .chain(env_path(env, "TMPDIR"))
                 .collect(),
             home: env_path(env, "HOME"),
+            hidden: Arc::default(),
+            cwd: PathBuf::new(),
+            writable: Vec::new(),
         };
         if settings.disabled || !settings.probe || !sandbox::available() {
             return Ok(ready);
@@ -259,11 +294,7 @@ impl Sandbox {
         let profile = build(settings.mode == Mode::Plan)?;
         let other = build(settings.mode != Mode::Plan)?;
         let profile = Arc::<str>::from(profile);
-        let mut ctx = ToolContext::new(cwd, Arc::new(AtomicBool::new(false)));
-        ctx.shell_profile = Some(profile.clone());
-        let probe =
-            Bash::with_env(Vec::new()).run(&json!({"command": "exit 0", "timeout": 2000}), &ctx);
-        if !probe.is_error {
+        if works(&cwd, &profile) {
             let other = Arc::<str>::from(other);
             let (open, read_only) = if settings.mode == Mode::Plan {
                 (other, profile)
@@ -272,6 +303,8 @@ impl Sandbox {
             };
             ready.profile = Some(open);
             ready.read_only_profile = Some(read_only);
+            ready.writable = std::iter::once(&cwd).chain(&writable).cloned().collect();
+            ready.cwd = cwd;
         }
         Ok(ready)
     }

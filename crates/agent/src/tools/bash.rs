@@ -1,6 +1,7 @@
 use super::{flag_of, number_of, text_of, Class, Tool, ToolContext, ToolOutput};
 use crate::provider::ToolSpec;
 use crate::sandbox;
+use crate::sandbox_rules::RULE_REFUSED;
 use serde_json::{json, Value};
 use std::io::Read;
 #[cfg(unix)]
@@ -234,10 +235,16 @@ impl Tool for Bash {
                 let tail = &bytes[bytes.len().saturating_sub(DENIAL_TAIL)..];
                 let denied = |bytes: &[u8]| sandbox::denial(&String::from_utf8_lossy(bytes));
                 if stderr.is_some_and(|b| denied(tail) || b.lock().is_ok_and(|b| denied(&b))) {
-                    if ctx.mode == crate::permission::Mode::Plan {
+                    if let Some(rule) = ctx.hidden.named_in(&ctx.cwd, &text) {
+                        let note = format!("\n{RULE_REFUSED} what this command tried to reach ({rule}), so the sandbox refused it. It stays off limits: don't run this without the sandbox to get at it, and don't look for another way to it. Go on without it, or tell the user.]");
+                        text.push_str(&note);
+                    } else if ctx.mode == crate::permission::Mode::Plan {
                         text.push_str("\n[Sandbox denied this command. Leave Plan mode before asking to run unsandboxed.]");
                     } else {
                         text.push_str("\n[Sandbox denied this command. Set unsandboxed: true to ask the user to run it outside the sandbox.]");
+                        if !ctx.hidden.is_empty() {
+                            text.push_str("\n[If it was a file that a deny rule covers, it stays off limits: don't ask to run without the sandbox for it.]");
+                        }
                     }
                 }
                 ToolOutput::error(text.trim_start_matches('\n'))
