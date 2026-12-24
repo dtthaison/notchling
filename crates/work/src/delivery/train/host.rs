@@ -97,6 +97,8 @@ const NO_REVERT: &str = "this train can't take a landing back";
 pub trait Host: Send + Sync {
     fn main_tip(&self, repo: &Repo, branch: &str) -> Result<String, HostError>;
 
+    fn on_main(&self, repo: &Repo, branch: &str, sha: &str) -> Result<bool, HostError>;
+
     fn ready(&self, repo: &Repo, config: &Config) -> Result<Vec<ReadyPull>, HostError>;
 
     fn pull_end(&self, _repo: &Repo, _number: u64) -> Result<End, HostError> {
@@ -113,10 +115,6 @@ pub trait Host: Send + Sync {
 
     fn approved_by_person(&self, _repo: &Repo, _config: &Config, _member: &Member) -> Option<bool> {
         None
-    }
-
-    fn on_main(&self, _repo: &Repo, _branch: &str, _sha: &str) -> Result<bool, HostError> {
-        Err(HostError::NotSetUp(NO_REVERT.into()))
     }
 
     fn revert_commit(&self, _repo: &Repo, _sha: &str, _base: &str) -> Result<String, HostError> {
@@ -196,6 +194,10 @@ const WHY: &str =
 
 impl Host for NotSetUp {
     fn main_tip(&self, _: &Repo, _: &str) -> Result<String, HostError> {
+        Err(HostError::NotSetUp(WHY.into()))
+    }
+
+    fn on_main(&self, _: &Repo, _: &str, _: &str) -> Result<bool, HostError> {
         Err(HostError::NotSetUp(WHY.into()))
     }
 

@@ -119,6 +119,10 @@ impl Host for GitHost {
         Ok(must(&self.dir, &["rev-parse", "refs/heads/main"]))
     }
 
+    fn on_main(&self, _: &Repo, branch: &str, sha: &str) -> Result<bool, HostError> {
+        Ok(git(&self.dir, &["merge-base", "--is-ancestor", sha, branch]).0)
+    }
+
     fn ready(&self, _: &Repo, _: &Config) -> Result<Vec<ReadyPull>, HostError> {
         let pulls = self.with(|s| s.pulls.clone());
         Ok(pulls
