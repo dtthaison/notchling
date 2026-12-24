@@ -162,6 +162,8 @@ impl Vault for HeldKeys {
             ask: None,
             allow_rev: None,
             allow_until: None,
+            live_rev: None,
+            live_until: None,
             expires: None,
             how_to: None,
             kind: Kind::Token,

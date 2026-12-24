@@ -295,7 +295,7 @@ fn a_permission_that_times_out_is_denied_and_resolved() {
 }
 
 #[test]
-fn prompts_list_holds_the_pending_notchling_prompt_and_the_bridge_does_not() {
+fn prompts_list_holds_the_pending_notchling_prompt_and_the_bridge_reads_its_id() {
     let w = world();
     w.permission(7);
     let list = w.call(ops::PROMPTS_LIST, json!({})).unwrap();
@@ -305,7 +305,12 @@ fn prompts_list_holds_the_pending_notchling_prompt_and_the_bridge_does_not() {
         .any(|p| p["tool"] == "notchling" && p["rpcId"] == "7"));
     assert!(w.ops.prompts().list().is_empty());
     let id = rows[0]["id"].as_str().unwrap();
-    assert!(notchling_engine::bridge::foreign::parse_prompt(id).is_none());
+    let (row, rpc) = notchling_engine::bridge::foreign::parse_prompt(id).unwrap();
+    assert_eq!(rows[0]["sessionId"], json!(row));
+    assert_eq!(rpc, "7");
+    let held = w.ops.agent_waiting(&row).expect("the bridge sees it");
+    assert_eq!(held.rpc_id, "7");
+    assert!(w.ops.agent_waiting("codex:x").is_none());
 }
 
 #[test]

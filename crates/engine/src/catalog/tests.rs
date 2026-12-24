@@ -490,6 +490,19 @@ fn anthropics_claude_prefix_is_left_off_names() {
 }
 
 #[test]
+fn a_models_family_is_the_word_before_its_version() {
+    let family = family_of;
+    assert_eq!(family("claude-sonnet-5-6").as_deref(), Some("sonnet"));
+    assert_eq!(
+        family("claude-haiku-4-5-20251001").as_deref(),
+        Some("haiku")
+    );
+    for id in ["claude-3-5-sonnet", "sonnet", "gpt-6-astra", "claude-", ""] {
+        assert_eq!(family(id), None, "{id}");
+    }
+}
+
+#[test]
 fn a_live_claude_id_that_is_empty_or_misshapen_is_dropped() {
     let c = Catalog::built_in();
     let live = [

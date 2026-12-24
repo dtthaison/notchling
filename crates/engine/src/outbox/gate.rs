@@ -1,5 +1,5 @@
 use super::{
-    Kind, Row, State, Why, ANSWER_GRACE_MS, ANSWER_HOLD_MS, DIALOG_RECHECK_MS,
+    typed_command, Kind, Row, State, Why, ANSWER_GRACE_MS, ANSWER_HOLD_MS, DIALOG_RECHECK_MS,
     DONE_STOPS_AFTER_TRIES, GONE_AFTER_MS, QUEUE_STALE_MS, TURN_SETTLE_MS, UNREADABLE_AFTER_MS,
 };
 
@@ -81,7 +81,7 @@ pub fn gate(row: &Row, facts: &Facts) -> Gate {
             until_ms: next,
         };
     }
-    if row.kind == Kind::Command || facts.safe {
+    if waits_for_idle(row) || facts.safe {
         return safe_rule(facts);
     }
     if facts.queue_waiting > 0 {
@@ -94,6 +94,14 @@ pub fn gate(row: &Row, facts: &Facts) -> Gate {
         };
     }
     Gate::Go { guarded: false }
+}
+
+pub fn waits_for_idle(row: &Row) -> bool {
+    row.kind == Kind::Command || may_run(row)
+}
+
+pub fn may_run(row: &Row) -> bool {
+    row.tries > 0 && row.attempt_ms.is_some() && !row.unsent && typed_command(row.tool, &row.text)
 }
 
 fn unknown_since(row: &Row, now_ms: i64) -> i64 {

@@ -1,3 +1,5 @@
+#[path = "rules_paths.rs"]
+mod rule_paths;
 #[path = "rules_store.rs"]
 mod store;
 
@@ -8,6 +10,7 @@ use crate::tools::{edit_grant, paths, text_of, ONCE};
 use globset::{GlobBuilder, GlobMatcher};
 use notchling_engine::providers::http_stream::Url;
 use regex::Regex;
+use rule_paths::{comparable, escape, windows_glob, windows_spec, without_streams};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
@@ -366,7 +369,7 @@ impl Rules {
                 let dir = if dir == "." {
                     String::new()
                 } else {
-                    format!("{}/", escape_path(&dir))
+                    format!("{}/", escape(&dir, cfg!(windows)))
                 };
                 format!("Edit({dir}**)")
             }
@@ -422,7 +425,8 @@ pub(crate) fn remember_answer(
 }
 
 fn edit_scope(folder: &Path, path: &Path) -> Option<String> {
-    let relative = path.strip_prefix(folder).ok()?.to_str()?;
+    let (folder, path) = (comparable(folder), comparable(path));
+    let relative = path.strip_prefix(folder.as_ref()).ok()?.to_str()?;
     if relative.is_empty() {
         return None;
     }
@@ -536,31 +540,22 @@ impl Rule {
                     || split.veto.iter().any(|part| self.bash(part))
             }
             (Pattern::Path { exact, guard }, Target::Path { lexical, resolved }) => {
+                let lexical = comparable(lexical);
+                let resolved = resolved.as_deref().map(comparable);
+                let both = |pattern: &GlobMatcher| {
+                    let real = resolved.as_ref().is_some_and(|path| pattern.is_match(path));
+                    (pattern.is_match(&lexical), real)
+                };
                 if allow {
-                    exact.is_match(lexical)
-                        && resolved.as_ref().is_some_and(|path| exact.is_match(path))
+                    both(exact) == (true, true)
                 } else {
-                    guard.iter().any(|pattern| {
-                        pattern.is_match(lexical)
-                            || resolved.as_ref().is_some_and(|path| pattern.is_match(path))
-                    })
+                    guard.iter().any(|pattern| both(pattern) != (false, false))
                 }
             }
             (Pattern::Domain(domain), Target::Domain(host)) => domain == host,
             _ => false,
         }
     }
-}
-
-fn escape_path(path: &str) -> String {
-    let mut escaped = String::new();
-    for c in path.chars() {
-        if matches!(c, '\\' | '*' | '?' | '[' | ']' | '{' | '}') {
-            escaped.push('\\');
-        }
-        escaped.push(c);
-    }
-    escaped
 }
 
 const ANY_CASE: bool = cfg!(any(target_os = "macos", windows));
@@ -575,7 +570,16 @@ fn path_glob(pattern: &str, any_case: bool) -> Option<GlobMatcher> {
         .map(|glob| glob.compile_matcher())
 }
 
-fn real_start(base: &Path, tail: &str) -> Option<PathBuf> {
+fn glob_text(base: &Path, tail: &str) -> Option<String> {
+    let base = base.to_str()?;
+    if cfg!(windows) {
+        return Some(windows_glob(base, tail));
+    }
+    let absolute = paths::lexical(&Path::new(&escape(base, false)).join(tail));
+    absolute.to_str().map(str::to_string)
+}
+
+fn real_start(base: &Path, tail: &str) -> Option<String> {
     let whole = paths::lexical(&base.join(tail));
     let parts: Vec<_> = whole.components().collect();
     let shared = whole
@@ -584,20 +588,26 @@ fn real_start(base: &Path, tail: &str) -> Option<PathBuf> {
         .take_while(|(a, b)| a == b);
     let fixed = shared.count().max(1);
     let wild = |part: &Component<'_>| {
-        part.as_os_str()
-            .to_string_lossy()
-            .contains(['*', '?', '[', ']', '{', '}', '\\'])
+        let name = part.as_os_str().to_string_lossy();
+        name.contains(['*', '?', '[', ']', '{', '}']) || (!cfg!(windows) && name.contains('\\'))
     };
     let literal = fixed + parts.iter().skip(fixed).take_while(|p| !wild(p)).count();
     (fixed..=literal).rev().find_map(|n| {
         let start: PathBuf = parts[..n].iter().collect();
         let real = start.canonicalize().ok()?;
         let rest: PathBuf = parts[n..].iter().collect();
-        Some(Path::new(&escape_path(&real.to_string_lossy())).join(rest))
+        let real = real.to_string_lossy();
+        if cfg!(windows) {
+            return Some(windows_glob(&real, rest.to_str()?));
+        }
+        let start = Path::new(&escape(&real, false)).join(rest);
+        start.to_str().map(str::to_string)
     })
 }
 
 fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Pattern> {
+    let own = cfg!(windows).then(|| windows_spec(spec));
+    let spec = own.as_deref().unwrap_or(spec);
     let (base, tail) = if spec == "~" {
         (home?, "")
     } else if let Some(tail) = spec.strip_prefix("~/") {
@@ -605,12 +615,16 @@ fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<Patter
     } else {
         (folder, spec)
     };
-    let escaped = escape_path(base.to_str()?);
-    let absolute = paths::lexical(&Path::new(&escaped).join(tail));
-    let exact = path_glob(absolute.to_str()?, false)?;
+    let absolute = glob_text(base, tail)?;
+    let exact = path_glob(&absolute, false)?;
     let mut guard = Vec::new();
     for start in std::iter::once(absolute).chain(real_start(base, tail)) {
-        let start = start.to_str()?.trim_end_matches('/').to_string();
+        let start = if cfg!(windows) {
+            without_streams(&start)
+        } else {
+            start
+        };
+        let start = start.trim_end_matches('/').to_string();
         let below = (!start.ends_with("/*")).then(|| format!("{start}/**"));
         for pattern in std::iter::once(start).chain(below) {
             guard.push(path_glob(&pattern, false)?);

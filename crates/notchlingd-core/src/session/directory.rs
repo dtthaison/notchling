@@ -1,6 +1,8 @@
 use crate::agent_launch::Listed;
 use notchling_agent::defaults::Defaults;
 use notchling_engine::control::slash::SlashCommand;
+use notchling_local_api::ApiError;
+use serde_json::json;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Offered {
@@ -47,6 +49,9 @@ pub trait Directory: Send + Sync {
     fn agent_defaults(&self) -> Defaults {
         Defaults::default()
     }
+    fn offered_instead(&self, _model: &str) -> Option<Vec<String>> {
+        None
+    }
     fn slash_commands(&self, _target: &Target) -> Option<Vec<SlashCommand>> {
         None
     }
@@ -56,4 +61,16 @@ pub trait Directory: Send + Sync {
     fn gist(&self, _id: &str) -> notchling_engine::sessions::continue_on::Gist {
         notchling_engine::sessions::continue_on::Gist::default()
     }
+}
+
+pub(crate) fn check_model(dir: &dyn Directory, model: Option<&str>) -> Result<(), ApiError> {
+    let Some(names) = model.and_then(|model| dir.offered_instead(model)) else {
+        return Ok(());
+    };
+    let names = names.join(", ");
+    Err(
+        ApiError::bad_request(format!("That model isn't offered. Use one of: {names}."))
+            .with_reason("bad_value")
+            .with_field("field", json!("model")),
+    )
 }

@@ -126,12 +126,7 @@ fn the_cells_the_audit_found_wrong_say_what_the_code_does() {
     );
     for p in all() {
         let reply = p.support(Capability::PhoneReply).kind();
-        let expected = if p.tool() == Tool::Notchling {
-            Kind::Gap
-        } else {
-            Kind::Native
-        };
-        assert_eq!(reply, expected, "{}", p.tool().name());
+        assert_eq!(reply, Kind::Native, "{}", p.tool().name());
     }
 }
 

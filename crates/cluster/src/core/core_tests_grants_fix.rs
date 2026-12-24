@@ -1,14 +1,15 @@
 use serde_json::json;
 
 use super::{
-    Effect, Input, LocalCmd, ATTACH_CALL_MS, CALL_MS, GRANT_ATTACH, GRANT_REVOKE_JOB, PING_MS,
+    Effect, Input, LocalCmd, ATTACH_CALL_MS, CALL_MS, GRANT_ATTACH, GRANT_REVOKE_JOB,
+    PEER_NOT_VAULT, PING_MS, REASON_MAX,
 };
 use crate::id::{NodeId, Tool};
 use crate::jobs::JobSpec;
 use crate::jobs::{job_id, JobState};
 use crate::members::{MemberState, Term};
 use crate::testkit::id;
-use crate::wire::{Msg, Origin, OriginTier};
+use crate::wire::{Msg, Origin, OriginTier, WireError};
 
 use super::core_tests::{answers, pair, run_locals, Hub};
 use super::core_tests_adopt::pair_of_promotables;
@@ -48,6 +49,83 @@ fn from_vault(term: Term) -> Msg {
         },
         term,
     }
+}
+
+fn request(hub: &mut Hub, from: &NodeId, to: &NodeId) {
+    hub.local(
+        from,
+        LocalCmd::Forward {
+            node: to.clone(),
+            op: "grant.request".to_string(),
+            args: json!({"job": "j-1"}).into(),
+            origin: Origin {
+                node: from.clone(),
+                tier: OriginTier::Agent,
+            },
+        },
+    );
+}
+
+fn refusal_at(hub: &Hub, name: &str) -> WireError {
+    hub.effects_of(name)
+        .into_iter()
+        .rev()
+        .find_map(|e| match e {
+            Effect::Answer {
+                result: Err(why), ..
+            } => Some(why.clone()),
+            _ => None,
+        })
+        .expect("a refusal")
+}
+
+fn reason_answered(reason: &str) -> WireError {
+    let (mut hub, m5, w1) = pair();
+    request(&mut hub, &w1, &m5);
+    let call = hub
+        .effects_of("m5")
+        .into_iter()
+        .find_map(|e| match e {
+            Effect::RunLocal { call, op, .. } if op == "grant.request" => Some(*call),
+            _ => None,
+        })
+        .expect("the vault node runs it");
+    let mut said = WireError::new("needs_approval", "The user didn't allow it.");
+    said.reason = Some(reason.to_string());
+    hub.run(
+        &m5,
+        Input::LocalDone {
+            call,
+            result: Err(said),
+        },
+    );
+    refusal_at(&hub, "w1")
+}
+
+#[test]
+fn another_machines_answer_keeps_the_reason_it_gave() {
+    let answered = reason_answered("denied");
+    assert_eq!(answered.code, "needs_approval");
+    assert_eq!(answered.message, "The user didn't allow it.");
+    assert_eq!(answered.reason.as_deref(), Some("denied"));
+}
+
+#[test]
+fn a_machine_without_the_vault_says_so_in_the_reason_of_its_refusal() {
+    let (mut hub, m5, w1) = pair();
+    request(&mut hub, &m5, &w1);
+    let refused = refusal_at(&hub, "m5");
+    assert_eq!(refused.code, "forbidden");
+    assert_eq!(refused.message, "m5 holds the vault");
+    assert_eq!(refused.reason.as_deref(), Some(PEER_NOT_VAULT));
+}
+
+#[test]
+fn another_machines_reason_is_cleaned_like_its_code_and_message() {
+    let long = format!("would\u{1b}ask{}", "x".repeat(REASON_MAX * 2));
+    let reason = reason_answered(&long).reason.expect("a reason");
+    assert!(reason.starts_with("would ask"), "{reason}");
+    assert_eq!(reason.chars().count(), REASON_MAX);
 }
 
 #[test]

@@ -10,6 +10,8 @@ pub const CERT_PEM: &str = "cert.pem";
 pub const KEY_PEM: &str = "key.pem";
 pub const NODE_CERT: &str = "node.pem";
 pub const NODE_KEY: &str = "node.key";
+const P256_KEY: usize = 32;
+const OPTIONAL_PARTS: usize = 2;
 
 pub struct BridgeIdentity {
     pub certificate: CertificateDer<'static>,
@@ -46,6 +48,46 @@ impl std::error::Error for IdentityError {}
 
 fn unreadable(why: impl std::fmt::Display) -> IdentityError {
     IdentityError::Unreadable(why.to_string())
+}
+
+fn with_a_full_key(pkcs8: &[u8]) -> Option<Vec<u8>> {
+    let (algorithm, ec) = yasna::parse_der(pkcs8, |r| {
+        r.read_sequence(|r| {
+            r.next().read_u8()?;
+            Ok((r.next().read_der()?, r.next().read_bytes()?))
+        })
+    })
+    .ok()?;
+    let (key, rest) = yasna::parse_der(&ec, |r| {
+        r.read_sequence(|r| {
+            r.next().read_u8()?;
+            let key = r.next().read_bytes()?;
+            let mut rest = Vec::new();
+            for _ in 0..OPTIONAL_PARTS {
+                rest.extend(r.read_optional(|r| r.read_der())?);
+            }
+            Ok((key, rest))
+        })
+    })
+    .ok()?;
+    let mut full = vec![0; P256_KEY.checked_sub(key.len()).filter(|n| *n > 0)?];
+    full.extend(key);
+    let ec = yasna::construct_der(|w| {
+        w.write_sequence(|w| {
+            w.next().write_u8(1);
+            w.next().write_bytes(&full);
+            for der in &rest {
+                w.next().write_der(der);
+            }
+        })
+    });
+    Some(yasna::construct_der(|w| {
+        w.write_sequence(|w| {
+            w.next().write_u8(0);
+            w.next().write_der(&algorithm);
+            w.next().write_bytes(&ec);
+        })
+    }))
 }
 
 impl BridgeIdentity {
@@ -96,6 +138,7 @@ impl BridgeIdentity {
             .into_iter()
             .next()
             .ok_or_else(|| unreadable("no key in identity.p12"))?;
+        let key = with_a_full_key(&key).unwrap_or(key);
         Self::new(
             CertificateDer::from(cert),
             PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)),

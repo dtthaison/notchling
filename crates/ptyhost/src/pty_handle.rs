@@ -3,7 +3,7 @@ use crate::system;
 use crate::wire::SessionId;
 use crate::HostError;
 use notchling_term::{Pty, PtyCommand, ReadOutcome};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -55,8 +55,30 @@ fn deliver(
 }
 
 #[derive(Default)]
+struct Scrollback(VecDeque<u8>);
+
+impl Scrollback {
+    fn push(&mut self, chunk: &[u8]) {
+        let chunk = &chunk[chunk.len().saturating_sub(SCROLLBACK_LIMIT)..];
+        let over = (self.0.len() + chunk.len()).saturating_sub(SCROLLBACK_LIMIT);
+        self.0.drain(..over);
+        let needed = self.0.len() + chunk.len();
+        if needed > self.0.capacity() {
+            let room = (2 * self.0.capacity()).clamp(needed, SCROLLBACK_LIMIT);
+            self.0.reserve_exact(room - self.0.len());
+        }
+        self.0.extend(chunk);
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let (older, newer) = self.0.as_slices();
+        [older, newer].concat()
+    }
+}
+
+#[derive(Default)]
 struct Delivery {
-    scrollback: Vec<u8>,
+    scrollback: Scrollback,
     listeners: HashMap<u64, Slot>,
     next: u64,
 }
@@ -158,11 +180,7 @@ fn read_loop(pty: &Pty, shared: &Shared) {
             Ok(ReadOutcome::Data(n)) => {
                 let chunk = &buf[..n];
                 let mut delivery = shared.delivery.lock().unwrap_or_else(|p| p.into_inner());
-                delivery.scrollback.extend_from_slice(chunk);
-                let over = delivery.scrollback.len().saturating_sub(SCROLLBACK_LIMIT);
-                if over > 0 {
-                    delivery.scrollback.drain(..over);
-                }
+                delivery.scrollback.push(chunk);
                 delivery.listeners.retain(|_, slot| slot.push(chunk));
             }
             Ok(ReadOutcome::Timeout) => continue,
@@ -224,7 +242,7 @@ impl Handle for PtyHandle {
             delivery.next += 1;
             let token = delivery.next;
             delivery.listeners.insert(token, slot);
-            (token, delivery.scrollback.clone())
+            (token, delivery.scrollback.bytes())
         };
         if !replay.is_empty() {
             listener(&replay);
@@ -309,5 +327,45 @@ impl Spawner for PtySpawner {
             )
         })?;
         system::resolve_claude(home)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Scrollback, SCROLLBACK_LIMIT};
+
+    fn numbered(from: usize, count: usize) -> Vec<u8> {
+        (from..from + count).map(|n| (n % 251) as u8).collect()
+    }
+
+    #[test]
+    fn the_scrollback_keeps_the_newest_bytes_in_order_and_no_more_memory_than_that() {
+        let mut kept = Scrollback::default();
+        let mut sent = 0;
+        while sent < 2 * SCROLLBACK_LIMIT + 5_000 {
+            kept.push(&numbered(sent, 1_000));
+            sent += 1_000;
+            assert!(kept.0.capacity() <= SCROLLBACK_LIMIT);
+        }
+        let last = numbered(sent - SCROLLBACK_LIMIT, SCROLLBACK_LIMIT);
+        assert!(kept.bytes() == last, "the last bytes, in order");
+    }
+
+    #[test]
+    fn a_chunk_larger_than_the_scrollback_leaves_its_end() {
+        let mut kept = Scrollback::default();
+        kept.push(b"older");
+        let chunk = numbered(7, SCROLLBACK_LIMIT + 9);
+        kept.push(&chunk);
+        assert!(kept.bytes() == chunk[9..], "the end of the chunk");
+    }
+
+    #[test]
+    fn a_short_scrollback_is_kept_whole() {
+        let mut kept = Scrollback::default();
+        kept.push(b"one ");
+        kept.push(b"");
+        kept.push(b"two");
+        assert_eq!(kept.bytes(), b"one two");
     }
 }

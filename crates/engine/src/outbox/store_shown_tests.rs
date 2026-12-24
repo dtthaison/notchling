@@ -1,5 +1,6 @@
 use super::*;
 use crate::bridge::net::crypto::sha256_hex;
+use crate::transcript::sent::Seen;
 
 fn new(session: &str, text: &str) -> New {
     New {
@@ -64,6 +65,41 @@ fn requeue_shown_leaves_a_message_whose_text_changed() {
         .unwrap();
     assert_eq!(change, Change::Done);
     assert_eq!(store.get(&row.id).unwrap().unwrap().state, State::Queued);
+}
+
+#[test]
+fn requeue_shown_keeps_what_the_try_left_to_look_for() {
+    let store = OutboxStore::in_memory_for_tests();
+    let row = store.insert(&new("idle0001", "shown"), 1_000).unwrap();
+    store.take(&row.id, 2_000).unwrap().unwrap();
+    let anchor = Anchor {
+        file: Some("/p/a.jsonl".into()),
+        slack_ms: 2_000,
+    };
+    let seen = Seen {
+        enqueued: 1,
+        taken: 3,
+    };
+    store.set_baseline(&row.id, seen, Some(&anchor)).unwrap();
+    store
+        .set_state(
+            &row.id,
+            &[State::Sending],
+            State::Unsure,
+            Some(Why::NotFound),
+            None,
+            3_000,
+        )
+        .unwrap();
+    let change = store
+        .requeue_shown(&row.id, &digest("shown"), State::Unsure, false, 4_000)
+        .unwrap();
+    assert_eq!(change, Change::Done);
+    let now = store.get(&row.id).unwrap().unwrap();
+    assert_eq!((now.state, now.tries), (State::Queued, 1));
+    assert_eq!(now.attempt_ms, Some(2_000));
+    assert_eq!((now.seen_before, now.queued_before), (Some(3), Some(1)));
+    assert_eq!(now.anchor, Some(anchor));
 }
 
 #[test]

@@ -159,7 +159,7 @@ impl VaultOps {
         &self,
         ticket: &str,
         names: &[&str],
-        (command, folder): (&str, &str),
+        (command, folder, live): (&str, &str, bool),
         by: Option<&ReleaseFor>,
         session: Option<String>,
     ) -> Raised {
@@ -179,7 +179,10 @@ impl VaultOps {
                 ),
                 None => format!("Allow {} for {command}", names.join(", ")),
             },
-            folder.to_string(),
+            match live {
+                true => format!("{}\n{folder}", notchling_locale::vault::input_stays_open()),
+                false => folder.to_string(),
+            },
         );
         let lasts = self.timing.approval_wait + self.timing.slice;
         raised.expires_ms = Some(raised.created_ms.saturating_add(wait_ms(lasts)));

@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 55 | 2 | 1 | 3 | 35 |
 | Codex | 39 | 1 | 8 | 13 | 21 |
 | Antigravity | 36 | 0 | 11 | 14 | 22 |
-| Notchling Agent | 34 | 0 | 21 | 6 | 6 |
+| Notchling Agent | 35 | 0 | 21 | 5 | 6 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -132,4 +132,4 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `session.row_account` | N: Mac Sidebar row: the login or lane's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: its endpoint and model; the phone row has no endpoint field · unwired |
 | `session.new.app` | N: New Session sheet, Claude Code section · unwired | N: New Session sheet, Codex section · unwired | N: New Session sheet, Antigravity section · unwired | GAP: phase 5: the New Session sheet has a Notchling section; its conformance check is not written yet |
 | `session.new.agent` | N: session.start with tool claude · unwired | GAP: v2: session.start with tool codex; it answers not_yet | GAP: v2: session.start with tool agy; it answers not_yet | N: session.start with tool agent · unwired |
-| `phone.reply` | N: The terminal channel takes phone replies | N: The exec channel takes phone replies | N: The ACP channel takes phone replies | GAP: phase 5: needs turn.send; no phone channel yet |
+| `phone.reply` | N: The terminal channel takes phone replies | N: The exec channel takes phone replies | N: The ACP channel takes phone replies | N: The hosted channel takes phone replies |

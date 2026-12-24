@@ -15,6 +15,7 @@ mod mcp_host_tests;
 mod mcp_http_tests;
 mod mcp_vault_headers_tests;
 mod mcp_vault_runner_tests;
+mod mcp_vault_start_tests;
 mod network_tests;
 mod ollama_context_tests;
 mod provider_tests;

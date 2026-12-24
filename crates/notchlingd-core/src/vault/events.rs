@@ -19,9 +19,17 @@ pub(super) struct Trail {
     pub(super) device: Option<String>,
     pub(super) waited_ms: Option<u64>,
     pub(super) grant: Option<super::release::PendingGrant>,
+    pub(super) live: bool,
 }
 
 impl Trail {
+    pub(super) fn of(who: &super::release::ReleaseFor) -> Trail {
+        Trail {
+            live: who.live,
+            ..Trail::new(who.folder.clone(), who.command.clone())
+        }
+    }
+
     pub(super) fn new(folder: String, command: String) -> Trail {
         Trail {
             names: Vec::new(),
@@ -32,6 +40,7 @@ impl Trail {
             device: None,
             waited_ms: None,
             grant: None,
+            live: false,
         }
     }
 }
@@ -97,6 +106,7 @@ impl VaultOps {
                 device: trail.device.as_deref().map(Ref::<Device>::new),
                 result,
                 waited_ms: trail.waited_ms.map(Millis),
+                live: trail.live.then_some(true),
             },
             outcome_of(result),
             crate::acting_ops::now_ms(),

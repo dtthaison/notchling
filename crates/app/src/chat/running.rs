@@ -36,6 +36,15 @@ fn turn_over(conversation: &Conversation) -> bool {
     true
 }
 
+fn told(rows: &[OutboxRow]) -> Option<Running> {
+    let row = rows.iter().find(|row| row.state == State::InQueue)?;
+    Some(Running {
+        row: row.id.clone(),
+        command: typed(&row.text)?,
+        since_ms: row.attempt_ms?,
+    })
+}
+
 pub fn command(
     rows: &[OutboxRow],
     conversation: &Conversation,
@@ -44,6 +53,9 @@ pub fn command(
 ) -> Option<Running> {
     if !turn_over(conversation) {
         return None;
+    }
+    if let Some(running) = told(rows) {
+        return Some(running);
     }
     let last_ms = conversation
         .items
