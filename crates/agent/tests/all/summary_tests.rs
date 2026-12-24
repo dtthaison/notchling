@@ -1,0 +1,324 @@
+#![cfg(unix)]
+use crate::common;
+
+use common::*;
+use notchling_agent::catalog::ToolsMode;
+use notchling_agent::run::{Config, Event, Outcome, Session, Stop};
+use notchling_agent::secrets::Masker;
+use notchling_agent::tools::Registry;
+use notchling_agent::transcript::{self, Line, Meta, Writer};
+use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
+use serde_json::{json, Value};
+use std::path::Path;
+
+const DSML: &str = "<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"Read\">\n<｜DSML｜ parameter name=\"file_path\" string=\"true\">/w/p5.txt</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>";
+const REFUSED: &str = "Couldn't compact the conversation: the summary was empty or cut off.";
+const HEAD: &str = "Summary of the earlier conversation:\n";
+const OWN: &str = "The user's own messages from before this summary, word for word, oldest first:";
+
+fn config() -> Config {
+    Config {
+        model: "q".into(),
+        system: "System.".into(),
+        max_steps: 10,
+        max_budget_tokens: None,
+        tools: ToolsMode::Auto,
+        window: 4096,
+        source: "terminal".into(),
+        context: String::new(),
+    }
+}
+
+fn writer(folder: &Path) -> Writer {
+    Writer::create(
+        folder,
+        Meta {
+            id: "session".into(),
+            cwd: folder.display().to_string(),
+            endpoint: "local".into(),
+            host: String::new(),
+            api: "openai".into(),
+            model: "q".into(),
+            mode: "ask".into(),
+            network: false,
+            sandbox: "none".into(),
+            tool_calls: "auto".into(),
+            profile: "full".into(),
+            parent: None,
+            agent: "test".into(),
+            instructions: vec![],
+        },
+        1,
+        Masker::none(),
+    )
+    .unwrap()
+}
+
+fn long_answer(text: &str) -> ScriptedAnswer {
+    answer(&[
+        text_chunk(&text.repeat(4000 / text.len())),
+        finish_chunk("stop"),
+        usage_chunk(2500, 3),
+    ])
+}
+
+fn body(f: &ScriptedStream, at: usize) -> Value {
+    serde_json::from_slice(f.requests()[at].body.as_ref().unwrap()).unwrap()
+}
+
+fn content(body: &Value, at: usize) -> String {
+    body["messages"][at]["content"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+fn kept(summary: &str, messages: &[&str]) -> String {
+    let mut text = format!("{HEAD}{summary}\n\n{OWN}");
+    for message in messages {
+        text.push_str(&format!("\n<user_message>\n{message}\n</user_message>"));
+    }
+    text
+}
+
+fn run(session: &mut Session, prompt: &str) -> (Outcome, Vec<String>) {
+    let mut notes = Vec::new();
+    let out = session.run(prompt, &cancel(), &mut |event| {
+        if let Event::Note {
+            kind: "compaction",
+            text,
+        } = event
+        {
+            notes.push(text.to_string());
+        }
+    });
+    (out, notes)
+}
+
+fn summaries(path: &Path) -> Vec<String> {
+    let records = transcript::read(path).unwrap();
+    records
+        .into_iter()
+        .filter_map(|record| match record.line {
+            Line::Compaction { summary, .. } => Some(summary),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_summary_that_is_a_tool_call_is_asked_for_once_more_in_prose() {
+    for first in [DSML.to_string(), format!("Let me read it first.\n\n{DSML}")] {
+        let f = fake();
+        f.push(Ok(long_answer("old ")));
+        f.push(Ok(text_answer(&first)));
+        f.push(Ok(text_answer("The user wants a strict parser.")));
+        f.push(Ok(text_answer("Next answer.")));
+        let p = keyless(&f);
+        let dir = tempfile::tempdir().unwrap();
+        let writer = writer(dir.path());
+        let path = writer.path().to_path_buf();
+        let registry = Registry::new();
+        let cwd = dir.path().into();
+        let mut session = Session::new(&p, &registry, config(), cwd, Some(writer), Masker::none());
+        run(&mut session, "Keep the parser strict.");
+        let (out, notes) = run(&mut session, "Go on.");
+        assert_eq!((out.stop, out.text.as_str()), (Stop::Done, "Next answer."));
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(out.usage.input, 30);
+        assert_eq!(f.requests().len(), 4);
+        assert!(!content(&body(&f, 1), 0).contains("no tools"));
+        assert!(content(&body(&f, 2), 0).contains("There are no tools here"));
+        assert!(body(&f, 2).get("tools").is_none());
+        assert_eq!(summaries(&path), ["The user wants a strict parser."]);
+        let next = body(&f, 3);
+        assert_eq!(
+            content(&next, 1),
+            kept(
+                "The user wants a strict parser.",
+                &["Keep the parser strict."]
+            )
+        );
+        assert!(!next.to_string().contains("DSML"));
+    }
+}
+
+#[test]
+fn a_model_that_only_writes_a_call_leaves_the_conversation_as_it_was() {
+    let f = fake();
+    f.push(Ok(long_answer("old ")));
+    f.push(Ok(text_answer(DSML)));
+    f.push(Ok(text_answer(DSML)));
+    f.push(Ok(text_answer("Next answer.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let writer = writer(dir.path());
+    let path = writer.path().to_path_buf();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let mut session = Session::new(&p, &registry, config(), cwd, Some(writer), Masker::none());
+    run(&mut session, "Keep the parser strict.");
+    let (out, notes) = run(&mut session, "Go on.");
+    assert_eq!((out.stop, out.text.as_str()), (Stop::Done, "Next answer."));
+    assert_eq!(notes, [REFUSED]);
+    assert_eq!(f.requests().len(), 4);
+    assert!(summaries(&path).is_empty());
+    let next = body(&f, 3);
+    assert_eq!(next["messages"].as_array().unwrap().len(), 4);
+    assert_eq!(content(&next, 1), "Keep the parser strict.");
+    assert_eq!(content(&next, 3), "Go on.");
+}
+
+#[test]
+fn a_session_that_no_longer_fits_says_so_when_no_summary_can_be_had() {
+    let refused = || {
+        let message = "This model's maximum context length is 2048 tokens. However, your messages resulted in 99999 tokens.";
+        ScriptedAnswer::new(400, &json!({"error": {"message": message}}).to_string())
+    };
+    let f = fake();
+    f.push(Ok(long_answer("old ")));
+    for _ in 0..3 {
+        f.push(Ok(text_answer(DSML)));
+        f.push(Ok(text_answer(DSML)));
+        f.push(Ok(refused()));
+    }
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let mut session = Session::new(&p, &registry, config(), cwd, None, Masker::none());
+    run(&mut session, "Keep the parser strict.");
+    let (out, notes) = run(&mut session, "Go on.");
+    assert_eq!(out.stop, Stop::Error);
+    let reason = out.error.unwrap();
+    assert!(reason.contains("maximum context length"), "{reason}");
+    assert_eq!(notes, [REFUSED; 3]);
+    assert_eq!(f.requests().len(), 10);
+}
+
+#[test]
+fn five_summaries_keep_the_first_request_once_and_a_resume_rebuilds_them() {
+    let asked = [
+        "FIRST REQUEST: keep the parser strict.",
+        "Request 2.",
+        "Request 3.",
+        "Request 4.",
+        "Request 5.",
+        "Request 6.",
+    ];
+    let f = fake();
+    f.push(Ok(long_answer("one ")));
+    for number in 1..=5 {
+        f.push(Ok(text_answer(&format!("Summary {number}."))));
+        f.push(Ok(match number {
+            5 => answer(&[
+                text_chunk("Done."),
+                finish_chunk("stop"),
+                usage_chunk(100, 1),
+            ]),
+            _ => long_answer("more "),
+        }));
+    }
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let writer = writer(dir.path());
+    let path = writer.path().to_path_buf();
+    let registry = Registry::new();
+    let cwd = dir.path().to_path_buf();
+    let mut session = Session::new(
+        &p,
+        &registry,
+        config(),
+        cwd.clone(),
+        Some(writer),
+        Masker::none(),
+    );
+    for prompt in asked {
+        assert_eq!(run(&mut session, prompt).0.stop, Stop::Done);
+    }
+    assert_eq!(summaries(&path).len(), 5);
+    assert!(content(&body(&f, 1), 1).contains("FIRST REQUEST"));
+    for later in [3, 5, 7, 9] {
+        let source = content(&body(&f, later), 1);
+        assert!(!source.contains("FIRST REQUEST"), "{source}");
+    }
+    let last = body(&f, 10);
+    let told = kept("Summary 5.", &asked[..5]);
+    assert_eq!(content(&last, 1), told);
+    assert_eq!(last.to_string().matches("FIRST REQUEST").count(), 1);
+    assert_eq!(content(&last, 2), "Request 6.");
+
+    f.push(Ok(text_answer("Again.")));
+    let mut resumed = Session::new(&p, &registry, config(), cwd, None, Masker::none());
+    resumed.resume(&transcript::read(&path).unwrap());
+    run(&mut resumed, "Next.");
+    let again = body(&f, 11);
+    assert_eq!(content(&again, 1), told);
+    assert_eq!(again.to_string().matches("FIRST REQUEST").count(), 1);
+}
+
+#[test]
+fn kept_messages_are_shortened_when_the_model_takes_less_than_they_were_cut_for() {
+    let lines: String = [
+        json!({"v": 1, "t": "user", "ts": 1, "id": "u1", "text": "long ".repeat(2400), "source": "terminal"}),
+        json!({"v": 1, "t": "assistant", "ts": 2, "id": "a1-1", "turn": 1, "blocks": [{"type": "text", "text": "Okay"}]}),
+        json!({"v": 1, "t": "compaction", "ts": 3, "summary": "Recap", "upTo": "a1-1"}),
+    ]
+    .iter()
+    .map(|line| format!("{line}\n"))
+    .collect();
+    let message = "This model's maximum context length is 2048 tokens. However, your messages resulted in 99999 tokens.";
+    let f = fake();
+    f.push(Ok(ScriptedAnswer::new(
+        400,
+        &json!({"error": {"message": message}}).to_string(),
+    )));
+    f.push(Ok(text_answer("Done.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let large = Config {
+        window: 32_768,
+        ..config()
+    };
+    let mut session = Session::new(&p, &registry, large, cwd, None, Masker::none());
+    session.resume(&transcript::parse_lines(&lines));
+    let (out, _) = run(&mut session, "Next.");
+    assert_eq!((out.stop, out.text.as_str()), (Stop::Done, "Done."));
+    let (first, second) = (content(&body(&f, 0), 1), content(&body(&f, 1), 1));
+    assert!(first.len() > 8000, "{}", first.len());
+    assert!(second.len() < 1500, "{}", second.len());
+    assert!(second.starts_with(&kept("Recap", &[])), "{second}");
+    assert!(second.contains("bytes left out"), "{second}");
+}
+
+#[test]
+fn only_what_the_user_typed_is_kept_word_for_word() {
+    let user = |id: &str, text: &str, source: &str| json!({"v": 1, "t": "user", "ts": 1, "id": id, "text": text, "source": source});
+    let lines: String = [
+        user("u1", "Typed first.", "terminal"),
+        user("s1", "!ls", "terminal"),
+        user("u1-network1", "The app asked to go on.", "network"),
+        user("u1-gate1", "A check's feedback.", "checks"),
+        user("q1", "Typed while it worked.", "chat"),
+        json!({"v": 1, "t": "assistant", "ts": 2, "id": "a1-1", "turn": 1, "blocks": [{"type": "text", "text": "Okay"}]}),
+        json!({"v": 1, "t": "compaction", "ts": 3, "summary": "Recap", "upTo": "a1-1"}),
+    ]
+    .iter()
+    .map(|line| format!("{line}\n"))
+    .collect();
+    let f = fake();
+    f.push(Ok(text_answer("Done.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let mut session = Session::new(&p, &registry, config(), cwd, None, Masker::none());
+    session.resume(&transcript::parse_lines(&lines));
+    run(&mut session, "Next.");
+    assert_eq!(
+        content(&body(&f, 0), 1),
+        kept("Recap", &["Typed first.", "Typed while it worked."])
+    );
+}

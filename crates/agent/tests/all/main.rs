@@ -27,6 +27,7 @@ mod rules_cli_tests;
 mod sandbox_cli;
 mod skills_cli_tests;
 mod slips_tests;
+mod summary_tests;
 mod terminal_socket_tests;
 mod terminal_tests;
 mod textcall_tests;

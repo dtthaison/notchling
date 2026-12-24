@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_MS: u64 = 120_000;
 pub const MAX_MS: u64 = 600_000;
+const SECONDS_UNDER: u64 = 1000;
 pub const OUTPUT_MAX: usize = 4 * 1024 * 1024;
 const DENIAL_TAIL: usize = 4 * 1024;
 const TIMED_OUT: &str = "timed out";
@@ -62,6 +63,24 @@ impl Bash {
     }
 }
 
+fn limit_of(input: &Value) -> Duration {
+    let ms = match number_of(input, "timeout") {
+        None | Some(0) => DEFAULT_MS,
+        Some(seconds) if seconds < SECONDS_UNDER => seconds * 1000,
+        Some(ms) => ms,
+    };
+    Duration::from_millis(ms.min(MAX_MS))
+}
+
+fn span(limit: Duration) -> String {
+    let ms = limit.as_millis();
+    if ms.is_multiple_of(1000) {
+        format!("{} s", ms / 1000)
+    } else {
+        format!("{ms} ms")
+    }
+}
+
 fn drain<R: Read + Send + 'static>(
     mut source: R,
     sink: Arc<Mutex<Vec<u8>>>,
@@ -106,12 +125,12 @@ impl Tool for Bash {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "Bash".into(),
-            description: "Runs a shell command in the working folder. timeout is in milliseconds (default 120000, at most 600000). Unsandboxed commands always ask and are unavailable in Plan mode.".into(),
+            description: "Runs a shell command in the working folder. timeout is in milliseconds (default 120000, at most 600000); a value under 1000 is read as seconds. Unsandboxed commands always ask and are unavailable in Plan mode.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "command": {"type": "string"},
-                    "timeout": {"type": ["integer", "null"], "description": "Milliseconds."},
+                    "timeout": {"type": ["integer", "null"], "description": "Milliseconds; under 1000 is read as seconds."},
                     "description": {"type": ["string", "null"], "description": "What the command does, in a few words."},
                     "unsandboxed": {"type": ["boolean", "null"], "description": "Ask for permission to run outside the sandbox."}
                 },
@@ -142,11 +161,7 @@ impl Tool for Bash {
         let Some(command) = text_of(input, "command").filter(|c| !c.trim().is_empty()) else {
             return ToolOutput::error("Bash needs a command.");
         };
-        let limit = Duration::from_millis(
-            number_of(input, "timeout")
-                .unwrap_or(DEFAULT_MS)
-                .clamp(1, MAX_MS),
-        );
+        let limit = limit_of(input);
         let profile = ctx
             .shell_profile
             .as_deref()
@@ -208,8 +223,13 @@ impl Tool for Bash {
         }
         match (ended, status) {
             (Some(why), _) => {
+                let had = if why == TIMED_OUT {
+                    format!(" (limit: {})", span(limit))
+                } else {
+                    String::new()
+                };
                 text.push_str(&format!(
-                    "\n[{why} after {} ms; the command was stopped]",
+                    "\n[{why} after {} ms{had}; the command was stopped]",
                     started.elapsed().as_millis()
                 ));
                 if why == TIMED_OUT && profile.is_some() && ctx.offline {

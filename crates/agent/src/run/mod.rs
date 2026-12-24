@@ -11,6 +11,7 @@ pub use compact::ContextUsage;
 pub use gate::PrompterGate;
 pub use shell::ShellRun;
 mod input;
+mod kept;
 mod mailbox;
 mod network;
 mod slips;
@@ -481,7 +482,8 @@ impl<'a> Session<'a> {
     fn deliver_steers(&mut self, turn: u32) {
         for pending in self.mailbox.take_steers() {
             let message = self.accept(&pending.id, &pending.text, &pending.source, pending.outbox);
-            self.history.push(message, Some(pending.id), turn);
+            self.history
+                .push_said(message, &pending.text, Some(pending.id), turn);
         }
     }
 
@@ -507,7 +509,7 @@ impl<'a> Session<'a> {
             message.content = format!("{}\n\n{}", self.config.context, message.content);
         }
         self.told_context = true;
-        self.history.push(message, Some(id), turn);
+        self.history.push_said(message, prompt, Some(id), turn);
         let mut out = Outcome {
             stop: Stop::Done,
             text: String::new(),

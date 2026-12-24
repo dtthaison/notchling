@@ -105,6 +105,51 @@ fn think_text_is_kept_apart_even_when_the_tags_are_split() {
 }
 
 #[test]
+fn a_deepseek_call_written_as_text_becomes_tool_calls_with_or_without_spaces() {
+    for gap in [" ", ""] {
+        for wrapper in ["calls", "tool_calls", "function_calls"] {
+            let bar = format!("<｜DSML｜{gap}");
+            let shut = format!("</｜DSML｜{gap}");
+            let text = format!(
+                "Let me look.\n\n{bar}{wrapper}>\n{bar}invoke name=\"Echo\">\n{bar}parameter name=\"text\" string=\"true\">first\nline</｜DSML｜{gap}parameter>\n{shut}invoke>\n{bar}invoke name=\"Echo\">\n{bar}parameter name=\"text\" string=\"true\">42</｜DSML｜{gap}parameter>\n{bar}parameter name=\"times\" string=\"false\">3</｜DSML｜{gap}parameter>\n{shut}invoke>\n{shut}{wrapper}>"
+            );
+            let letters: Vec<char> = text.chars().collect();
+            let parts: Vec<String> = letters.chunks(3).map(|c| c.iter().collect()).collect();
+            let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+            let (c, deltas) = complete(&parts);
+            assert_eq!(c.text.trim(), "Let me look.", "{gap:?} {wrapper}");
+            assert!(c.text_calls);
+            assert_eq!(c.tool_calls.len(), 2, "{gap:?} {wrapper}");
+            assert_eq!(c.tool_calls[0].name, "Echo");
+            assert_eq!(
+                c.tool_calls[0].arguments().unwrap(),
+                json!({"text": "first\nline"})
+            );
+            assert_eq!(
+                c.tool_calls[1].arguments().unwrap(),
+                json!({"text": "42", "times": 3})
+            );
+            assert!(!deltas
+                .iter()
+                .any(|d| matches!(d, Delta::Text(t) if t.contains("DSML"))));
+        }
+    }
+}
+
+#[test]
+fn a_deepseek_call_without_a_wrapper_or_an_end_is_still_parsed() {
+    let (c, _) = complete(&[
+        "<｜DSML｜ invoke name=\"Echo\">\n<｜DSML｜ parameter name=\"text\" string=\"true\">hi",
+    ]);
+    assert_eq!(c.text, "");
+    assert_eq!(c.tool_calls.len(), 1);
+    assert_eq!(c.tool_calls[0].arguments().unwrap(), json!({"text": "hi"}));
+    let (c, _) = complete(&["The mark <｜DSML｜ is how that model writes."]);
+    assert!(c.tool_calls.is_empty());
+    assert_eq!(c.text, "The mark <｜DSML｜ is how that model writes.");
+}
+
+#[test]
 fn a_less_than_sign_that_is_not_a_tag_still_shows() {
     let (c, _) = complete(&["if a <", " b then <b>done</b>"]);
     assert_eq!(c.text, "if a < b then <b>done</b>");

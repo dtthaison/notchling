@@ -1,5 +1,5 @@
-use super::compact::{estimate, summary_message};
-use super::{joined, Session, INTERRUPTED};
+use super::compact::estimate;
+use super::{joined, kept, Session, INTERRUPTED};
 use crate::provider::{Message, Role, ToolCall};
 use crate::tools::paths::confine;
 use crate::tools::read::FILE_MAX;
@@ -68,6 +68,15 @@ fn checkpoint<'a>(
     latest
 }
 
+fn typed_text(record: &Record) -> Option<String> {
+    match &record.line {
+        Line::User {
+            id, text, source, ..
+        } if kept::typed(id, source) => Some(text.clone()),
+        _ => None,
+    }
+}
+
 fn last_measurement(records: &[Record], start: usize, model: &str) -> Option<(usize, u64)> {
     let records = &records[start..];
     let answered = |usage: usize| {
@@ -121,7 +130,9 @@ impl Session<'_> {
         let message_ids: Vec<_> = message_ids(records).collect();
         let (start, measured_from) = match checkpoint(records, &message_ids) {
             Some((start, after_compaction, summary)) => {
-                self.history.push(summary_message(summary), None, 0);
+                let said: Vec<String> = records[..start].iter().filter_map(typed_text).collect();
+                self.history
+                    .push_summary(summary, &said, self.config.window);
                 (start, after_compaction)
             }
             None => (0, 0),
@@ -188,13 +199,20 @@ impl Session<'_> {
             let id = id.map(Cow::into_owned);
             match &record.line {
                 Line::User {
-                    text, attachments, ..
+                    text,
+                    attachments,
+                    source,
+                    ..
                 } => {
                     self.close_calls(&mut pending, replay_turn);
                     let mut message = Self::user_message(text, attachments);
                     message.images = self.restore_pictures(attachments);
-                    self.history
-                        .push(message, id, replay_turn.saturating_add(1));
+                    let turn = replay_turn.saturating_add(1);
+                    if kept::typed(id.as_deref().unwrap_or_default(), source) {
+                        self.history.push_said(message, text, id, turn);
+                    } else {
+                        self.history.push(message, id, turn);
+                    }
                 }
                 Line::Assistant { blocks, turn, .. } => {
                     self.close_calls(&mut pending, *turn);

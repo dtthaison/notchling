@@ -3,9 +3,20 @@ use serde_json::{Map, Value};
 
 const THINK_OPEN: &str = "<think>";
 const THINK_CLOSE: &str = "</think>";
-const OPENERS: [(&str, &str); 2] = [
+const DSML_OPEN: &str = "<｜DSML｜";
+const DSML_SHUT: &str = "</｜DSML｜";
+pub const FEW_CHARS: usize = 200;
+const OPENERS: [(&str, &str); 10] = [
     ("<tool_call>", "</tool_call>"),
     ("<function=", "</function>"),
+    ("<｜DSML｜ calls>", "</｜DSML｜ calls>"),
+    ("<｜DSML｜calls>", "</｜DSML｜calls>"),
+    ("<｜DSML｜ tool_calls>", "</｜DSML｜ tool_calls>"),
+    ("<｜DSML｜tool_calls>", "</｜DSML｜tool_calls>"),
+    ("<｜DSML｜ function_calls>", "</｜DSML｜ function_calls>"),
+    ("<｜DSML｜function_calls>", "</｜DSML｜function_calls>"),
+    ("<｜DSML｜ invoke ", "</｜DSML｜ invoke>"),
+    ("<｜DSML｜invoke ", "</｜DSML｜invoke>"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,7 +174,10 @@ fn held_back(buf: &str, tags: &[&str]) -> usize {
             if len > buf.len() || len <= best {
                 continue;
             }
-            if buf.is_char_boundary(buf.len() - len) && buf.ends_with(&tag[..len]) {
+            if tag.is_char_boundary(len)
+                && buf.is_char_boundary(buf.len() - len)
+                && buf.ends_with(&tag[..len])
+            {
                 best = len;
                 break;
             }
@@ -176,18 +190,92 @@ pub fn calls_from(segments: &[String], first_index: usize) -> (Vec<ToolCall>, Ve
     let mut calls = Vec::new();
     let mut rejected = Vec::new();
     for segment in segments {
-        match parse_segment(segment) {
-            Some((name, raw_arguments)) => {
-                calls.push(ToolCall {
-                    id: format!("call_t{}", first_index + calls.len()),
-                    name,
-                    raw_arguments,
-                });
-            }
-            None => rejected.push(segment.clone()),
+        let parsed = parse_segment(segment);
+        if parsed.is_empty() {
+            rejected.push(segment.clone());
+        }
+        for (name, raw_arguments) in parsed {
+            calls.push(ToolCall {
+                id: format!("call_t{}", first_index + calls.len()),
+                name,
+                raw_arguments,
+            });
         }
     }
     (calls, rejected)
+}
+
+pub fn only_a_call(answer: &str) -> bool {
+    let mut splitter = Splitter::new();
+    let mut pieces = Vec::new();
+    splitter.push(answer, &mut pieces);
+    let segments = splitter.finish(&mut pieces);
+    let said: usize = pieces
+        .iter()
+        .map(|piece| match piece {
+            Piece::Text(text) => text.trim().chars().count(),
+            Piece::Reasoning(_) => 0,
+        })
+        .sum();
+    let opens = OPENERS
+        .iter()
+        .any(|(open, _)| answer.trim_start().starts_with(open));
+    !segments.is_empty() && said < FEW_CHARS && (opens || !calls_from(&segments, 0).0.is_empty())
+}
+
+fn parse_segment(segment: &str) -> Vec<(String, String)> {
+    if segment.starts_with(DSML_OPEN) {
+        return parse_dsml(segment);
+    }
+    parse_tagged(segment).into_iter().collect()
+}
+
+fn attribute<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    let (_, rest) = head.split_once(&format!("{name}=\""))?;
+    Some(rest.split_once('"')?.0)
+}
+
+fn dsml_value(body: &str) -> (&str, &str) {
+    let shut = body.match_indices(DSML_SHUT).find(|(at, _)| {
+        let rest = &body[at + DSML_SHUT.len()..];
+        rest.trim_start().starts_with("parameter")
+    });
+    let end = shut
+        .map(|(at, _)| at)
+        .or_else(|| body.find(DSML_SHUT))
+        .unwrap_or(body.len());
+    body.split_at(end)
+}
+
+fn parse_dsml(text: &str) -> Vec<(String, String)> {
+    let mut calls: Vec<(String, Map<String, Value>)> = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(DSML_OPEN) {
+        let tag = rest[at + DSML_OPEN.len()..].trim_start();
+        let Some((head, body)) = tag.split_once('>') else {
+            break;
+        };
+        rest = body;
+        let name = attribute(head, "name").filter(|name| !name.is_empty());
+        if head.starts_with("invoke") {
+            calls.extend(name.map(|name| (name.to_string(), Map::new())));
+        } else if head.starts_with("parameter") {
+            let (value, after) = dsml_value(body);
+            rest = after;
+            let (Some((_, args)), Some(key)) = (calls.last_mut(), name) else {
+                continue;
+            };
+            let typed = (attribute(head, "string") == Some("false"))
+                .then(|| serde_json::from_str(value.trim()).ok())
+                .flatten();
+            let value = typed.unwrap_or_else(|| Value::String(value.to_string()));
+            args.insert(key.to_string(), value);
+        }
+    }
+    calls
+        .into_iter()
+        .map(|(name, args)| (name, Value::Object(args).to_string()))
+        .collect()
 }
 
 fn between<'a>(text: &'a str, open: &str, close: &str) -> &'a str {
@@ -199,7 +287,7 @@ fn between<'a>(text: &'a str, open: &str, close: &str) -> &'a str {
     }
 }
 
-fn parse_segment(segment: &str) -> Option<(String, String)> {
+fn parse_tagged(segment: &str) -> Option<(String, String)> {
     if let Some(at) = segment.find("<function=") {
         return parse_xml(&segment[at..]);
     }

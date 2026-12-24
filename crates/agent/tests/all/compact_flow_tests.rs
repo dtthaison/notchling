@@ -65,6 +65,12 @@ fn models(context: u64) -> ScriptedAnswer {
     )
 }
 
+fn with_the_long_request(summary: &str) -> String {
+    let long = "history ".repeat(750);
+    let (head, tail) = (&long[..682], &long[5659..]);
+    format!("{summary}\n\nThe user's own messages from before this summary, word for word, oldest first:\n<user_message>\n{head}\n[… 4977 bytes left out …]\n{tail}\n</user_message>")
+}
+
 #[test]
 fn automatic_compaction_keeps_the_tail_and_records_its_boundary() {
     let f = fake();
@@ -107,7 +113,7 @@ fn automatic_compaction_keeps_the_tail_and_records_its_boundary() {
     assert!(next.get("tools").is_some());
     assert_eq!(
         next["messages"][1]["content"],
-        "Summary of the earlier conversation:\nSummary from the model."
+        with_the_long_request("Summary of the earlier conversation:\nSummary from the model.")
     );
     assert_eq!(
         next["messages"].as_array().unwrap().last().unwrap()["content"],
@@ -164,7 +170,7 @@ fn a_compacted_session_still_knows_where_it_runs() {
     let next = user_texts(&body(&f, 2));
     assert_eq!(
         next[0],
-        "Summary of the earlier conversation:\nSummary from the model.\n\nFolder: /x\nMCP servers: a."
+        with_the_long_request("Summary of the earlier conversation:\nSummary from the model.\n\nFolder: /x\nMCP servers: a.")
     );
     assert_eq!(next[1..], [recent]);
     let kept = std::fs::read_to_string(&path).unwrap();
@@ -204,7 +210,7 @@ fn a_reopened_session_that_compacts_at_once_is_told_once() {
     assert_eq!(
         user_texts(&body(&f, 1)),
         [
-            "Summary of the earlier conversation:\nSummary from the model.".to_string(),
+            with_the_long_request("Summary of the earlier conversation:\nSummary from the model."),
             format!("Folder: /x\nMCP servers: a.\n\n{recent}"),
         ]
     );
