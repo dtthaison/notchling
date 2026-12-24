@@ -1,7 +1,7 @@
 use crate::auto_hard_ask::{forms, secret_in_url, SECRET_READ, SECRET_URL};
 use crate::auto_shell::{name_of, Check, NOT_PLAIN, SCRIPTS, SHELLS};
 use crate::sandbox_paths::sensitive;
-use crate::shell_programs::{program, run_words, Program};
+use crate::shell_programs::{package_words, program, run_words, Program};
 use crate::shell_split::{ends_in_a_name, part_of_name, split, Command, EDGE};
 use crate::tools::paths;
 use regex::Regex;
@@ -569,7 +569,7 @@ pub(crate) fn system_program(path: &Path) -> bool {
 }
 
 pub(crate) fn placed(cmd: &Command, dir: Option<&Path>, out: &mut Vec<(PathBuf, bool)>) {
-    for (file, sure) in run_words(cmd) {
+    for (file, sure) in run_words(cmd).into_iter().chain(package_words(cmd, dir)) {
         let lower = file.to_ascii_lowercase();
         if SYSTEM_BINS.iter().any(|bin| lower.starts_with(bin)) {
             continue;
@@ -579,7 +579,7 @@ pub(crate) fn placed(cmd: &Command, dir: Option<&Path>, out: &mut Vec<(PathBuf, 
             Some(dir) if !path.is_absolute() => dir.join(path),
             _ => path.to_path_buf(),
         };
-        out.push((paths::lexical(&joined), sure));
+        out.push((paths::taken(&joined), sure));
     }
 }
 

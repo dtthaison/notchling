@@ -10,6 +10,7 @@ use crate::shell_loose::{Step, READS, WRITES};
 use crate::shell_paths::{paths_ask, placed, secret_path, system_program};
 use crate::shell_programs::{program, Program};
 use crate::shell_writes::{covers, writes_in};
+use crate::tools::paths::walked;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -198,6 +199,7 @@ impl Place {
         let kept = |path: &Path| self.files.denied(path) || sensitive(path);
         !kept(path)
             && !real.is_ok_and(|real| kept(&real))
+            && !walked(path).is_some_and(|real| kept(&real))
             && !secret_path(None, &path.to_string_lossy())
     }
 
@@ -220,21 +222,21 @@ impl Place {
             return false;
         }
         let places = forms(dir, fixed);
-        let apart = places.len() > 2
-            && places.iter().skip(1).all(|place| {
-                let place = Path::new(place);
-                !self
-                    .open
-                    .iter()
-                    .any(|root| place.starts_with(root) || Path::new(root).starts_with(place))
-            });
-        let Some(real) = places.get(2).map(Path::new) else {
+        let (Some(named), Some(real)) = (places.get(1), places.get(2)) else {
             return false;
         };
-        let below = |root: &Path| {
-            root.canonicalize().ok().and_then(|root| {
-                let root = root.to_string_lossy().to_lowercase();
-                real.strip_prefix(root)
+        let apart = |place: &String| {
+            let place = Path::new(place);
+            !self
+                .open
+                .iter()
+                .any(|root| place.starts_with(root) || Path::new(root).starts_with(place))
+        };
+        let below = |root: &Path, place: &str| {
+            let roots = forms(None, &root.to_string_lossy());
+            roots.iter().skip(1).find_map(|root| {
+                Path::new(place)
+                    .strip_prefix(root)
                     .ok()
                     .filter(|rest| !rest.as_os_str().is_empty())
                     .map(Path::to_path_buf)
@@ -244,9 +246,12 @@ impl Place {
             rest.components()
                 .any(|part| REBUILT.contains(&&*part.as_os_str().to_string_lossy()))
         };
-        apart
-            || self.temps.iter().any(|temp| below(temp).is_some())
-            || self.folder().and_then(below).is_some_and(rebuilt)
+        let spare = |place: &str| {
+            let folder = self.folder().and_then(|folder| below(folder, place));
+            folder.is_some_and(rebuilt)
+                || self.temps.iter().any(|temp| below(temp, place).is_some())
+        };
+        places.iter().skip(1).all(apart) || spare(real) && (spare(named) || apart(named))
     }
 }
 
@@ -354,7 +359,9 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
     }
     let name = name_of(head);
     let name = name.as_str();
-    if name.contains('$') || matches!(name, "eval" | "source" | ".") {
+    let defines = || args.iter().any(|arg| arg.contains(['=', '$']));
+    if name.contains('$') || matches!(name, "eval" | "source" | ".") || name == "alias" && defines()
+    {
         return Some(NOT_PLAIN);
     }
     if name == "notchling" {

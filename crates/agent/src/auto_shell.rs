@@ -424,8 +424,9 @@ fn within(cmd: &Command, dir: Option<&Path>, root: Option<&Path>, given: &str) -
         return false;
     }
     let at = paths::lexical(&dir.join(given));
-    match (paths::real(&at), paths::real(root)) {
-        (Ok(at), Ok(root)) => at.starts_with(root),
+    let walked = paths::walked(&dir.join(given));
+    match (paths::real(&at), walked, paths::real(root)) {
+        (Ok(at), Some(walked), Ok(root)) => at.starts_with(&root) && walked.starts_with(&root),
         _ => false,
     }
 }

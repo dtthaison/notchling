@@ -46,7 +46,7 @@ fn after_open(rest: &str, fresh: bool) -> Option<(usize, bool)> {
         ';' if !twice => Some((1, true)),
         '|' if next != Some('&') => Some((1 + usize::from(twice), true)),
         '&' if twice => Some((2, true)),
-        '$' if next.is_none_or(char::is_whitespace) => Some((1, false)),
+        '$' if next.is_none_or(|next| matches!(next, ' ' | '\t' | '\n')) => Some((1, false)),
         '\\' | ';' | '|' | '&' | '$' | '`' | '<' | '>' | '(' | ')' | '{' | '}' => None,
         c if c.is_ascii_graphic() => Some((1, false)),
         _ => None,

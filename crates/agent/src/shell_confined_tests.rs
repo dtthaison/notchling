@@ -166,6 +166,23 @@ fn a_temporary_folder_itself_and_a_link_out_of_the_project_still_ask() {
 }
 
 #[test]
+fn a_link_and_dots_do_not_turn_the_users_folder_into_a_temporary_one() {
+    let site = site();
+    let scratch = site.folder.with_file_name("scratch");
+    let deep = site.folder.join("src/build-tools");
+    std::os::unix::fs::symlink(deep, scratch.join("back")).unwrap();
+    std::os::unix::fs::symlink(scratch.join("x"), site.folder.join("src/away")).unwrap();
+    let removes = |target: &str| {
+        let target = target.replace("SCRATCH", &scratch.to_string_lossy());
+        site.place.may_remove(Some(&site.folder), &target)
+    };
+    assert!(!removes("SCRATCH/back/../data"));
+    assert!(!removes("src/away/../a.rs"));
+    assert!(removes("SCRATCH/x"));
+    assert!(removes("build/out"));
+}
+
+#[test]
 fn ordinary_work_in_the_sandbox_does_not_ask() {
     site().all(
         &[

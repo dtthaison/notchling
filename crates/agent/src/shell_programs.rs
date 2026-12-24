@@ -1,6 +1,16 @@
 use crate::auto_shell::{name_of, SCRIPTS, SHELLS};
 use crate::shell_paths::option_values;
 use crate::shell_split::Command;
+use std::path::Path;
+
+pub(crate) const PRELOAD_VARS: &[&str] = &[
+    "BASH_ENV",
+    "ENV",
+    "NODE_OPTIONS",
+    "RUBYOPT",
+    "PERL5OPT",
+    "PYTHONSTARTUP",
+];
 
 const RUNNERS: &[&str] = &["source", ".", "exec", "command", "env", "nohup"];
 const PRELOADS: &[&str] = &[
@@ -287,8 +297,117 @@ fn named_files(name: &str, args: &[String]) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn run_words(cmd: &Command) -> Vec<(String, bool)> {
+fn words_of(value: &str) -> Vec<String> {
+    let words = value.split([' ', '\t', '\n']);
+    words
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn perl_modules(options: &[String]) -> Vec<String> {
+    let after = |flag: &'static str| {
+        options
+            .iter()
+            .filter_map(move |word| word.strip_prefix(flag))
+    };
+    let roots: Vec<&str> = after("-I").filter(|root| !root.is_empty()).collect();
     let mut out = Vec::new();
+    for module in after("-M").chain(after("-m")) {
+        let module = module.trim_start_matches('-').split('=').next();
+        let file = format!("{}.pm", module.unwrap_or("").replace("::", "/"));
+        out.extend(roots.iter().map(|root| format!("{root}/{file}")));
+        out.push(file);
+    }
+    out
+}
+
+fn preloaded(env: &[String]) -> Vec<(String, bool)> {
+    let pathlike = |file: String| {
+        let sure = file.contains(['/', '.']);
+        (file, sure)
+    };
+    let mut out = Vec::new();
+    for (name, value) in env.iter().filter_map(|set| set.split_once('=')) {
+        if value.is_empty() || !PRELOAD_VARS.contains(&name) {
+            continue;
+        }
+        let options = words_of(value);
+        match name {
+            "NODE_OPTIONS" => {
+                let files = option_values(&options, &['r'], PRELOADS);
+                out.extend(files.into_iter().map(pathlike));
+            }
+            "RUBYOPT" => {
+                for file in option_values(&options, &['r'], &[]) {
+                    out.push((format!("{file}.rb"), false));
+                    out.push(pathlike(file));
+                }
+            }
+            "PERL5OPT" => {
+                out.extend(perl_modules(&options).into_iter().map(|file| (file, false)));
+            }
+            "ENV" => out.push((value.to_string(), false)),
+            _ => out.push((value.to_string(), true)),
+        }
+    }
+    out
+}
+
+fn tested(module: &str, args: &[String]) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    if !matches!(module, "pytest" | "unittest") {
+        return out;
+    }
+    let named = args.iter().skip_while(|arg| !arg.ends_with(module)).skip(1);
+    for arg in named.filter(|arg| !arg.starts_with('-')) {
+        let file = arg.split("::").next().unwrap_or(arg);
+        if file.ends_with(".py") {
+            out.push((file.to_string(), true));
+        } else if module == "unittest" {
+            let parts: Vec<&str> = file.split('.').collect();
+            let each = (1..=parts.len()).map(|most| format!("{}.py", parts[..most].join("/")));
+            out.extend(each.map(|file| (file, false)));
+        }
+    }
+    if module == "pytest" {
+        out.push(("conftest.py".to_string(), false));
+    }
+    out
+}
+
+pub(crate) fn package_words(cmd: &Command, dir: Option<&Path>) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let (Some((head, args)), Some(dir)) = (cmd.words.split_first(), dir) else {
+        return out;
+    };
+    let Some((first, rest)) = args.split_first() else {
+        return out;
+    };
+    if name_of(head) != "go" || first != "run" {
+        return out;
+    }
+    for package in rest.iter().filter(|arg| !arg.starts_with('-')) {
+        let Ok(entries) = std::fs::read_dir(dir.join(package)) else {
+            continue;
+        };
+        let mut files: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|file| file.ends_with(".go") && !file.ends_with("_test.go"))
+            .collect();
+        files.sort();
+        out.extend(
+            files
+                .into_iter()
+                .map(|file| (format!("{package}/{file}"), true)),
+        );
+    }
+    out
+}
+
+pub(crate) fn run_words(cmd: &Command) -> Vec<(String, bool)> {
+    let mut out = preloaded(&cmd.env);
     let Some((head, args)) = cmd.words.split_first() else {
         return out;
     };
@@ -306,6 +425,7 @@ pub(crate) fn run_words(cmd: &Command) -> Vec<(String, bool)> {
             })),
             Program::Module(module) => {
                 out.extend(module_files(&module).into_iter().map(|f| (f, false)));
+                out.extend(tested(&module, args));
             }
             _ => {}
         }

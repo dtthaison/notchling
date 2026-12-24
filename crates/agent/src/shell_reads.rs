@@ -213,6 +213,26 @@ fn dates(words: &Words) -> bool {
         })
 }
 
+fn only_prints(format: &str) -> bool {
+    let mut chars = format.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            continue;
+        }
+        let mut next = chars.next();
+        if next == Some('%') {
+            continue;
+        }
+        while next.is_some_and(|c| c.is_ascii_digit() || "-+ #'.".contains(c)) {
+            next = chars.next();
+        }
+        if !next.is_some_and(|c| "sdiufxXocbqeg".contains(c)) {
+            return false;
+        }
+    }
+    true
+}
+
 fn acts_alone(name: &str, words: &Words) -> Option<bool> {
     Some(match name {
         "find" => finds(words),
@@ -223,11 +243,9 @@ fn acts_alone(name: &str, words: &Words) -> Option<bool> {
         "exit" => words.args.len() < 2 && words.args.iter().all(|word| word.parse::<u8>().is_ok()),
         "cd" => words.args.len() == 1 && !words.glob(0) && words.args[0] != "-" && words.operand(0),
         "printf" => {
-            words
-                .args
-                .first()
-                .is_some_and(|word| !word.starts_with('-'))
-                && words.globs_are_tame()
+            let format =
+                |word: &String| !word.starts_with('-') && !words.glob(0) && only_prints(word);
+            words.args.first().is_some_and(format) && words.globs_are_tame()
         }
         "df" => DF.read(words.args, words.globs).is_some() && words.globs_are_tame(),
         _ if TALKS.contains(&name) => words.globs_are_tame(),

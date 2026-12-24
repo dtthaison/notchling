@@ -3,7 +3,7 @@ use crate::shell_paths::unclear;
 use crate::shell_reader::{BEHIND, CLOSE, DEFINES, NOTHING, OPEN, READS, WRITES};
 use crate::shell_split::{Command, Join};
 use crate::shell_wraps::strip;
-use crate::tools::paths::lexical;
+use crate::tools::paths::{lexical, taken};
 use std::path::{Path, PathBuf};
 
 const MOST: usize = 6;
@@ -53,7 +53,7 @@ impl Dirs {
                 _ if Path::new(given).is_absolute() => Some(Path::new("/")),
                 dir => dir.as_deref(),
             };
-            to.put(dir.filter(|_| known).map(|dir| lexical(&dir.join(given))));
+            to.put(dir.filter(|_| known).map(|dir| taken(&dir.join(given))));
         }
         to
     }

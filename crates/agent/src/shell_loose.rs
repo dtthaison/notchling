@@ -1,8 +1,9 @@
 use crate::auto_shell::{name_of, SHELLS};
 use crate::shell_dirs::{Dirs, Folders};
+use crate::shell_programs::PRELOAD_VARS;
 use crate::shell_reader::{flatten, Flat, Input, INPUT, MAX_DEPTH, MAX_STEPS, OWN};
 use crate::shell_split::{split, Command};
-use crate::shell_values::Values;
+use crate::shell_values::{Values, WORDS_MADE_MOST};
 use crate::shell_wraps::{strip, without, KEYWORDS};
 use std::path::{Path, PathBuf};
 
@@ -141,6 +142,40 @@ struct Text<'a> {
     depth: usize,
 }
 
+fn preloads(
+    cmd: &Command,
+    before: &[String],
+    many: bool,
+    here: &Dirs,
+    out: &mut Vec<Step>,
+) -> Option<()> {
+    let loads = |set: &&String| {
+        set.split_once('=')
+            .is_some_and(|(name, _)| PRELOAD_VARS.contains(&name))
+    };
+    let env: Vec<String> = cmd.env.iter().filter(loads).cloned().collect();
+    if env.is_empty() {
+        return Some(());
+    }
+    for dir in here.each() {
+        if out.len() >= MAX_STEPS {
+            return None;
+        }
+        out.push(Step {
+            cmd: Command {
+                env: env.clone(),
+                ..Command::default()
+            },
+            dir: dir.clone(),
+            input: None,
+            many,
+            nested: true,
+            before: before.to_vec(),
+        });
+    }
+    Some(())
+}
+
 fn add(mut cmd: Command, look: &Look, out: &mut Vec<Step>) -> Option<()> {
     if look.depth > MAX_DEPTH {
         return None;
@@ -175,7 +210,7 @@ fn add(mut cmd: Command, look: &Look, out: &mut Vec<Step>) -> Option<()> {
         let runs = shell_of(cmd.words.get(1..).unwrap_or(&[]));
         let given = input.as_ref().and_then(|input| input.body.as_deref());
         let script = match runs {
-            Runs::Text(text, _) if text.starts_with('$') && !text.contains(char::is_whitespace) => {
+            Runs::Text(text, _) if text.starts_with('$') && !text.contains([' ', '\t', '\n']) => {
                 return None;
             }
             Runs::Text(text, args) => Some((text, args)),
@@ -183,6 +218,7 @@ fn add(mut cmd: Command, look: &Look, out: &mut Vec<Step>) -> Option<()> {
             Runs::File => None,
         };
         if let Some((text, args)) = script {
+            preloads(&cmd, &bare.before, many, here, out)?;
             let text = Text {
                 text,
                 args,
@@ -225,7 +261,8 @@ fn add(mut cmd: Command, look: &Look, out: &mut Vec<Step>) -> Option<()> {
 fn collect(given: Text, from: &Dirs, out: &mut Vec<Step>) -> Option<()> {
     let mut flat = Flat::with(given.args);
     flatten(given.text, &mut flat, given.depth)?;
-    let values = Values::of(&flat);
+    let values = Values::of(&flat)?;
+    let mut room = WORDS_MADE_MOST;
     let lost = given.text.contains("CDPATH");
     let still = flat.texts.len() == 1;
     let mut seen = from.clone();
@@ -247,6 +284,7 @@ fn collect(given: Text, from: &Dirs, out: &mut Vec<Step>) -> Option<()> {
                 depth: given.depth,
             };
             let readings = values.readings(raw, &here);
+            room = room.checked_sub(readings.iter().map(|cmd| cmd.words.len()).sum())?;
             for cmd in &readings {
                 let bare = strip(cmd).cmd;
                 kept_scripts(&bare)

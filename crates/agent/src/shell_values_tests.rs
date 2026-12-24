@@ -5,7 +5,7 @@ use std::path::Path;
 fn seen(line: &str, command: &str) -> Vec<String> {
     let mut flat = Flat::default();
     flatten(line, &mut flat, 0).unwrap();
-    let values = Values::of(&flat);
+    let values = Values::of(&flat).unwrap();
     let raw = split(command).commands.remove(0);
     let read = values.readings(&raw, &Dirs::one(Some(Path::new("/project"))));
     read.into_iter().map(|cmd| cmd.words.join(" ")).collect()
@@ -73,7 +73,7 @@ fn an_unquoted_value_is_also_read_as_the_shell_splits_it() {
         let mut flat = Flat::default();
         flatten(line, &mut flat, 0).unwrap();
         let raw = split(command).commands.remove(0);
-        let read = Values::of(&flat).readings(&raw, &Dirs::unknown());
+        let read = Values::of(&flat).unwrap().readings(&raw, &Dirs::unknown());
         read.into_iter().map(|cmd| cmd.words).collect::<Vec<_>>()
     };
     assert_eq!(

@@ -50,6 +50,8 @@ mod shell_paths;
 mod shell_programs;
 mod shell_reader;
 mod shell_reads;
+#[cfg(all(test, unix))]
+mod shell_review_tests;
 mod shell_sed;
 mod shell_split;
 mod shell_trees;

@@ -1,18 +1,29 @@
 use crate::auto_shell::name_of;
 use crate::shell_dirs::Dirs;
 use crate::shell_paths::{Walk, GLOBS};
-use crate::shell_reader::Flat;
+use crate::shell_reader::{Flat, PART, VALUES_MOST};
 use crate::shell_split::{part_of_name, split, Command};
 use crate::shell_wraps::bare;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-const MAX_VALUES: usize = 24;
+pub(crate) const WORDS_MADE_MOST: usize = 20_000;
 const ROUNDS: usize = 4;
 const DECLARES: &[&str] = &["export", "declare", "typeset", "local", "readonly"];
 
 #[derive(Default)]
-pub(crate) struct Values(BTreeMap<String, Vec<String>>);
+pub(crate) struct Values {
+    held: BTreeMap<String, Vec<String>>,
+    looped: BTreeSet<String>,
+    blanks: BTreeSet<char>,
+}
+
+fn unknown(name: &str) -> String {
+    match name {
+        "IFS" => PART.to_string(),
+        _ => format!("${name}"),
+    }
+}
 
 fn mentions(word: &str, name: &str) -> bool {
     word.match_indices('$').any(|(at, _)| {
@@ -51,10 +62,21 @@ fn head_name(cmd: &Command) -> Option<&str> {
     cmd.words.first()?.split("+=").next()
 }
 
-fn as_the_shell_splits(cmd: &Command, whole: &Command) -> Option<Command> {
+fn is_blank(c: char, blanks: &BTreeSet<char>) -> bool {
+    matches!(c, ' ' | '\t' | '\n') || blanks.contains(&c)
+}
+
+fn pieces<'a>(word: &'a str, blanks: &'a BTreeSet<char>) -> impl Iterator<Item = &'a str> {
+    let parts = word.split(|c| is_blank(c, blanks));
+    parts.filter(|part| !part.is_empty())
+}
+
+fn as_the_shell_splits(cmd: &Command, whole: &Command, blanks: &BTreeSet<char>) -> Option<Command> {
     let opens = |at: usize| cmd.open.get(at).copied().unwrap_or(false);
     let splits = |(at, word): (usize, &String)| {
-        opens(at) && *word != cmd.words[at] && (word.is_empty() || word.contains([' ', '\t', '\n']))
+        opens(at)
+            && *word != cmd.words[at]
+            && (word.is_empty() || word.contains(|c| is_blank(c, blanks)))
     };
     if !whole.words.iter().enumerate().any(splits) {
         return None;
@@ -67,10 +89,14 @@ fn as_the_shell_splits(cmd: &Command, whole: &Command) -> Option<Command> {
         let glob = whole.glob.get(at).copied().unwrap_or(false);
         let changed = opens(at) && *word != cmd.words[at];
         let parts: Vec<&str> = if changed {
-            word.split_whitespace().collect()
+            let most = WORDS_MADE_MOST + 1;
+            pieces(word, blanks).take(most).collect()
         } else {
             vec![word]
         };
+        if out.words.len() > WORDS_MADE_MOST {
+            break;
+        }
         for part in parts {
             out.words.push(part.to_string());
             out.glob.push(glob && part.contains(GLOBS));
@@ -81,7 +107,7 @@ fn as_the_shell_splits(cmd: &Command, whole: &Command) -> Option<Command> {
 }
 
 impl Values {
-    pub fn of(flat: &Flat) -> Values {
+    pub fn of(flat: &Flat) -> Option<Values> {
         let mut values = Values::default();
         for cmd in flat.texts.iter().flat_map(|text| split(text).commands) {
             values.learn(&bare(&cmd));
@@ -92,14 +118,45 @@ impl Values {
         for _ in 0..ROUNDS {
             values.settle();
         }
-        values
+        values.split_by_ifs()?;
+        values.split_loops();
+        Some(values)
+    }
+
+    fn split_by_ifs(&mut self) -> Option<()> {
+        for value in self.held.get("IFS").into_iter().flatten() {
+            if value == "$IFS" {
+                continue;
+            }
+            if value.contains('$') {
+                return None;
+            }
+            self.blanks.extend(value.chars());
+        }
+        Some(())
+    }
+
+    fn split_loops(&mut self) {
+        for name in std::mem::take(&mut self.looped) {
+            let known = self.held.get(&name).into_iter().flatten();
+            let parts: Vec<String> = known
+                .flat_map(|value| pieces(value, &self.blanks))
+                .take(VALUES_MOST + 1)
+                .map(str::to_string)
+                .collect();
+            parts.iter().for_each(|part| self.put(&name, part));
+        }
     }
 
     fn put(&mut self, name: &str, value: &str) {
-        let known = self.0.entry(name.to_string()).or_default();
-        if !known.iter().any(|old| old == value) {
+        let known = self.held.entry(name.to_string()).or_default();
+        if known.len() <= VALUES_MOST && !known.iter().any(|old| old == value) {
             known.push(value.to_string());
         }
+    }
+
+    fn lose(&mut self, name: &str) {
+        self.put(name, &unknown(name));
     }
 
     fn learn(&mut self, cmd: &Command) {
@@ -112,26 +169,37 @@ impl Values {
         };
         for (name, value) in set.iter().filter_map(|set| set.split_once('=')) {
             match name.strip_suffix('+') {
-                Some(name) => self.put(name, &format!("${name}")),
+                Some(name) => self.lose(name),
                 None => self.put(name, value),
             }
         }
+        if !cmd.words.is_empty() && name != "read" {
+            let given = cmd.env.iter().filter_map(|set| set.strip_prefix("IFS="));
+            given.for_each(|value| self.put("IFS", value));
+        }
         for name in filled(cmd, if head.contains("+=") { head } else { &name }) {
-            self.put(name, &format!("${name}"));
+            self.lose(name);
         }
         if let ("for" | "select", Some(each)) = (name.as_str(), cmd.words.get(1)) {
             if cmd.words.get(2).is_none_or(|word| word != "in") {
-                self.put(each, &format!("${each}"));
+                self.lose(each);
             }
-            for word in cmd.words.iter().skip(3) {
+            for (at, word) in cmd.words.iter().enumerate().skip(3) {
                 self.put(each, word);
+                if cmd.open.get(at) == Some(&true) {
+                    self.looped.insert(each.clone());
+                }
             }
         }
     }
 
     fn settle(&mut self) {
-        let before = self.0.clone();
-        for (name, list) in &mut self.0 {
+        let before = self.held.clone();
+        for (name, list) in &mut self.held {
+            if list.len() > VALUES_MOST {
+                *list = vec![unknown(name)];
+                continue;
+            }
             let mut next: Vec<String> = Vec::new();
             for value in list.iter() {
                 let other = before
@@ -152,8 +220,8 @@ impl Values {
             }
             next.sort();
             next.dedup();
-            if next.len() > MAX_VALUES {
-                next = vec![format!("${name}")];
+            if next.len() > VALUES_MOST {
+                next = vec![unknown(name)];
             }
             *list = next;
         }
@@ -161,13 +229,13 @@ impl Values {
 
     pub fn readings(&self, cmd: &Command, here: &Dirs) -> Vec<Command> {
         let mut given: Vec<Vec<(String, String)>> = vec![Vec::new()];
-        let asks = uses(cmd, "PWD") && !self.0.contains_key("PWD");
+        let asks = uses(cmd, "PWD") && !self.held.contains_key("PWD");
         let here: Option<Vec<_>> = here.each().iter().cloned().collect();
         if let Some(here) = here.filter(|here| asks && !here.is_empty()) {
             let named = |dir: &PathBuf| ("PWD".to_string(), dir.to_string_lossy().into_owned());
             given = here.iter().map(|dir| vec![named(dir)]).collect();
         }
-        for (name, known) in self.0.iter().filter(|(name, _)| uses(cmd, name)) {
+        for (name, known) in self.held.iter().filter(|(name, _)| uses(cmd, name)) {
             given = given
                 .iter()
                 .flat_map(|set| {
@@ -177,7 +245,7 @@ impl Values {
                     })
                 })
                 .collect();
-            if given.len() > MAX_VALUES {
+            if given.len() > VALUES_MOST {
                 let unknown = |(name, _): &(String, String)| (name.clone(), format!("${name}"));
                 let first = given.first().into_iter().flatten().map(unknown).collect();
                 given = vec![first];
@@ -187,8 +255,11 @@ impl Values {
         let mut out = Vec::new();
         for set in &given {
             let whole = walk.expand_with(cmd, set);
-            out.extend(as_the_shell_splits(cmd, &whole));
+            out.extend(as_the_shell_splits(cmd, &whole, &self.blanks));
             out.push(whole);
+            if out.iter().map(|cmd| cmd.words.len()).sum::<usize>() > WORDS_MADE_MOST {
+                break;
+            }
         }
         out
     }

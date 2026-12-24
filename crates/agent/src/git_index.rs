@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 const REGULAR: u32 = 0o100000;
 const FOLDER: u32 = 0o040000;
+const REPOSITORY: u32 = 0o160000;
 const KIND_MASK: u32 = 0o170000;
 
 pub trait Tracked: Send + Sync {
@@ -204,6 +205,22 @@ pub(crate) fn names_of(index: &[u8]) -> Option<Vec<String>> {
         names.push(String::from_utf8_lossy(entry.path).into_owned());
     })?;
     (!hidden).then_some(names)
+}
+
+pub(crate) fn holds_repos(dir: &Path) -> bool {
+    let Some((_, git)) = repo_of(&dir.join("x")) else {
+        return true;
+    };
+    match fs::read(git.join("index")) {
+        Ok(index) => {
+            let mut found = false;
+            let read = each_entry(&index, &mut |entry| {
+                found |= entry.mode & KIND_MASK == REPOSITORY;
+            });
+            read.is_none() || found
+        }
+        Err(why) => why.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 pub(crate) fn names_in_git(dir: &Path) -> Option<Vec<String>> {

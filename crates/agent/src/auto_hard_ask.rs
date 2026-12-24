@@ -141,9 +141,9 @@ pub(crate) fn forms(folder: Option<&Path>, given: &str) -> Vec<String> {
         given.to_lowercase(),
         lexical.to_string_lossy().to_lowercase(),
     ];
-    if let Some(real) = Some(&lexical)
+    if let Some(real) = Some(&joined)
         .filter(|path| path.is_absolute())
-        .and_then(|path| paths::real(path).ok())
+        .and_then(|path| paths::walked(path))
     {
         out.push(real.to_string_lossy().to_lowercase());
     }

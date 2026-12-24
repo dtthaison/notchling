@@ -20,6 +20,7 @@ pub(crate) struct Options<'a> {
     pub text: Option<usize>,
     pub ended: Option<usize>,
     pub checked: Vec<&'a str>,
+    pub given: Vec<(&'a str, &'a str)>,
     pub letters: String,
     pub longs: Vec<&'a str>,
 }
@@ -85,19 +86,26 @@ impl Tool {
             let kind = long.strip_prefix(name)?;
             matches!(kind, "" | "=" | "~" | "?" | "+").then_some(kind)
         })?;
-        match (kind, given) {
-            ("", None) | ("?", _) | ("~", Some(_)) => {}
-            ("=", Some(value)) => out.checked.push(value),
-            ("=", None) => out.checked.push(words.value()?),
-            ("~", None) => {
-                words.value()?;
+        let value = match (kind, given) {
+            ("", None) | ("?", _) => None,
+            ("~", Some(value)) => Some(value),
+            ("=", given) => {
+                let value = match given {
+                    Some(value) => value,
+                    None => words.value()?,
+                };
+                out.checked.push(value);
+                Some(value)
             }
+            ("~", None) => Some(words.value()?),
             ("+", None) => {
                 words.value()?;
                 words.value()?;
+                None
             }
             _ => return None,
-        }
+        };
+        out.given.extend(value.map(|value| (name, value)));
         out.longs.push(name);
         Some(())
     }
@@ -119,6 +127,7 @@ impl Tool {
                     attached => attached,
                 };
                 out.checked.extend(checked.then_some(value));
+                out.given.push((&body[at..at + letter.len_utf8()], value));
                 return Some(());
             }
         }

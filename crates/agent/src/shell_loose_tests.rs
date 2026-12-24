@@ -339,7 +339,8 @@ fn every_word_the_shell_makes_is_seen() {
         ("'}' ; a", vec!["a", "?: a"]),
         ("a &&\nb", vec!["a", "b"]),
         ("echo a\\'b", vec!["echo a'b"]),
-        ("echo $'a\\'b' ; c", vec!["echo $nl-part", "c"]),
+        ("echo $'a\\'b' ; c", vec!["echo a'b", "c"]),
+        ("echo $'a\\u41' ; c", vec!["echo $nl-part", "c"]),
     ] {
         assert_eq!(read_at(command, &dir.at), found, "{command}");
     }

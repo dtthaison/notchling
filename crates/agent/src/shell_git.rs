@@ -1,7 +1,8 @@
-use crate::git_index::names_in_git;
+use crate::git_index::{holds_repos, names_in_git};
 use crate::shell_options::{Options, Tool};
 use crate::shell_paths::secret_word;
 use crate::shell_reads::Words;
+use crate::tools::paths::{lexical, walked};
 use std::path::{Path, PathBuf};
 
 const WALKS: &str = "oneline graph decorate? no-decorate all branches? tags? remotes? max-count~ skip~ since~ after~ until~ before~ author~ committer~ grep~ all-match invert-grep regexp-ignore-case extended-regexp fixed-strings perl-regexp merges no-merges min-parents~ max-parents~ first-parent format~ pretty? date~ abbrev-commit no-abbrev-commit abbrev? reverse topo-order date-order author-date-order follow diff-filter~ cherry-pick cherry-mark cherry left-right left-only right-only boundary simplify-by-decoration relative-date parents children reflog walk-reflogs stat? shortstat numstat name-only name-status summary compact-summary no-patch color? no-color find-renames? no-renames";
@@ -117,15 +118,15 @@ fn own_repo(at: &Path, folder: &Path) -> Option<Repo> {
         ["HEAD", "objects", "refs"].iter().all(has)
     };
     for dir in at.ancestors() {
+        if dir.join("HEAD").symlink_metadata().is_ok() {
+            return None;
+        }
         let git = dir.join(".git");
         if git.symlink_metadata().is_ok() {
             let whole = dir == folder;
             let works = git.is_file() || holds_history(&git);
             let root = dir.to_path_buf();
             return (works && (whole || folder.starts_with(dir))).then_some(Repo { root, whole });
-        }
-        if holds_history(dir) {
-            return None;
         }
     }
     None
@@ -165,7 +166,8 @@ impl Git<'_> {
     fn real(&self, at: usize) -> Option<PathBuf> {
         let shown = !self.words.glob(at) && self.words.operand(at);
         let path = self.words.at(self.path(at)).filter(|_| shown)?;
-        path.canonicalize().ok()
+        let real = path.canonicalize().ok()?;
+        (real == lexical(&path)).then_some(real)
     }
 
     fn tracked(&self) -> Option<Vec<PathBuf>> {
@@ -279,7 +281,7 @@ pub(crate) fn git_looks(words: Words) -> bool {
         }
     }
     let runs_gpg = |arg: &String| arg.contains("%G") || arg.contains("signature");
-    let dir = words.at(moved.unwrap_or("."));
+    let dir = words.at(moved.unwrap_or(".")).and_then(|dir| walked(&dir));
     let (Some(dir), Some(folder)) = (dir, words.place.folder()) else {
         return false;
     };
@@ -290,6 +292,9 @@ pub(crate) fn git_looks(words: Words) -> bool {
         return false;
     };
     let sub = words.args[at].as_str();
+    if matches!(sub, "status" | "diff") && holds_repos(&dir) {
+        return false;
+    }
     let inner = Words {
         dir: Some(&dir),
         args: &words.args[at + 1..],

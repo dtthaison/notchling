@@ -3,6 +3,9 @@ use crate::shell_split::EDGE;
 
 pub(crate) const MAX_DEPTH: usize = 6;
 const NESTED_MOST: usize = 64;
+const ARGS_MOST: usize = 64;
+const CHOSEN_MOST: usize = 1024;
+pub(crate) const VALUES_MOST: usize = 24;
 pub(crate) const MAX_STEPS: usize = 400;
 pub(crate) const OWN: char = '\u{1}';
 pub(crate) const WRITES: &str = "\u{1}writes-to";
@@ -15,6 +18,7 @@ pub(crate) const NOTHING: &str = "\u{1}nothing";
 pub(crate) const PART: &str = "$\u{1}part";
 pub(crate) const INPUT: &str = "\u{1}input-";
 const CHOICE: &str = "\u{1}choice";
+const BLANKS: [char; 3] = [' ', '\t', '\n'];
 
 #[derive(Clone)]
 pub(crate) struct Input {
@@ -28,6 +32,7 @@ pub(crate) struct Flat {
     pub inputs: Vec<Input>,
     pub choices: Vec<(String, Vec<String>)>,
     pub args: Vec<String>,
+    made: usize,
 }
 
 impl Flat {
@@ -38,15 +43,30 @@ impl Flat {
         }
     }
 
-    fn choose(&mut self, words: Vec<String>) -> String {
+    fn choose(&mut self, words: Vec<String>) -> Option<String> {
+        self.made += words.len();
+        if self.made > CHOSEN_MOST {
+            return None;
+        }
         let name = format!("{CHOICE}{}", self.choices.len());
         self.choices.push((name.clone(), words));
-        format!("${name}")
+        Some(format!("${name}"))
     }
 
-    fn argument(&mut self) -> String {
-        let mut words = self.args.clone();
-        words.extend([String::new(), PART.to_string()]);
+    fn argument(&mut self) -> Option<String> {
+        if self.args.len() > ARGS_MOST {
+            return None;
+        }
+        let mut words: Vec<String> = Vec::new();
+        let others = [String::new(), PART.to_string()];
+        for word in self.args.iter().cloned().chain(others) {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        if words.len() > VALUES_MOST {
+            return None;
+        }
         self.choose(words)
     }
 }
@@ -75,6 +95,7 @@ fn closing(c: &[char], open: usize, end: char, depth: usize) -> Option<usize> {
         let next = c.get(i + 1).copied();
         i = match ch {
             '\\' => i + 2,
+            '$' if next == Some('\'') && end != '"' => dollar_quoted(c, i + 1)? + 1,
             '\'' if end != '"' => (i + 1..c.len()).find(|&j| c[j] == '\'')? + 1,
             '"' | '`' => inside(i, ch)?,
             '$' if next == Some('(') => inside(i + 1, ')')?,
@@ -84,6 +105,88 @@ fn closing(c: &[char], open: usize, end: char, depth: usize) -> Option<usize> {
         };
     }
     None
+}
+
+fn dollar_quoted(c: &[char], open: usize) -> Option<usize> {
+    let mut end = open + 1;
+    while *c.get(end)? != '\'' {
+        end += if c[end] == '\\' { 2 } else { 1 };
+    }
+    Some(end)
+}
+
+fn numbered(c: &[char], from: usize, most: usize, radix: u32) -> Option<(char, usize)> {
+    let digits = c.get(from..)?.iter().take(most);
+    let digits: String = digits.take_while(|digit| digit.is_digit(radix)).collect();
+    let value = u8::from_str_radix(&digits, radix).ok()?;
+    value
+        .is_ascii()
+        .then_some((char::from(value), from + digits.len()))
+}
+
+fn decoded(c: &[char]) -> Option<String> {
+    let mut out = String::with_capacity(c.len());
+    let mut i = 0;
+    while let Some(&ch) = c.get(i) {
+        i += 1;
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        let mark = *c.get(i)?;
+        i += 1;
+        let made = match mark {
+            'n' => '\n',
+            't' => '\t',
+            'r' => '\r',
+            'a' => '\u{7}',
+            'b' => '\u{8}',
+            'e' => '\u{1b}',
+            'f' => '\u{c}',
+            'v' => '\u{b}',
+            '\\' | '\'' | '"' | '?' => mark,
+            '0'..='7' => {
+                let (made, next) = numbered(c, i - 1, 3, 8)?;
+                i = next;
+                made
+            }
+            'x' => {
+                let (made, next) = numbered(c, i, 2, 16)?;
+                i = next;
+                made
+            }
+            'c' => {
+                let letter = *c.get(i)?;
+                i += 1;
+                let code = u8::try_from(letter).ok().filter(u8::is_ascii_alphabetic)?;
+                char::from(code & 0x1f)
+            }
+            _ => return None,
+        };
+        out.push(made);
+    }
+    (!out.contains(['\0', OWN, EDGE])).then_some(out)
+}
+
+fn unescaped(c: &[char], double: bool) -> String {
+    let mut out = String::with_capacity(c.len());
+    let mut i = 0;
+    while let Some(&ch) = c.get(i) {
+        i += 1;
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        let next = c.get(i).copied();
+        let taken =
+            next.is_some_and(|next| matches!(next, '`' | '$' | '\\') || double && next == '"');
+        if !taken {
+            out.push(ch);
+        }
+        out.extend(next);
+        i += 1;
+    }
+    out
 }
 
 fn sum(c: &[char], open: usize) -> Option<(usize, usize)> {
@@ -182,8 +285,11 @@ impl Reader<'_> {
         if marks.len() < 2 {
             return Some(());
         }
+        if marks.len() > shell_braces::MARKS_MOST {
+            return None;
+        }
         let word = self.text[self.word..].char_indices();
-        let word = word.map(|(at, c)| (c, marks.contains(&(self.word + at))));
+        let word = word.map(|(at, c)| (c, marks.binary_search(&(self.word + at)).is_ok()));
         let words = shell_braces::expand(word.collect())?;
         if words.len() > 1 || words.iter().any(|word| *word != self.text[self.word..]) {
             let whole = |word: String| match word.strip_prefix('#') {
@@ -202,7 +308,7 @@ impl Reader<'_> {
         self.close_target();
         let tail = std::mem::take(&mut self.tail);
         if !tail.is_empty() {
-            if self.text[self.begin..].trim().is_empty() {
+            if self.text[self.begin..].trim_matches(BLANKS).is_empty() {
                 self.text.push_str(NOTHING);
             }
             self.text.insert_str(self.begin, &tail);
@@ -228,8 +334,20 @@ impl Reader<'_> {
 
     fn counted(&mut self, from: usize, to: usize) -> Option<()> {
         let body = text_of(&self.c[from..to]);
+        if body.contains("IFS") {
+            return None;
+        }
         self.at = to + 2;
-        values(&body, self.flat, self.depth + 1)
+        values(&body, self.flat, self.depth + 1, self.double)
+    }
+
+    fn backticks(&mut self) -> Option<()> {
+        let end = past(&self.c, self.at, '`')?;
+        let body = unescaped(&self.c[self.at + 1..end], self.double);
+        flatten(&body, self.flat, self.depth + 1)?;
+        self.push(PART);
+        self.at = end + 1;
+        Some(())
     }
 
     fn braced(&mut self) -> Option<()> {
@@ -240,7 +358,7 @@ impl Reader<'_> {
         let argument = matches!(inner.as_str(), "@" | "*")
             || !inner.is_empty() && inner.chars().all(|c| c.is_ascii_digit());
         let word = if argument {
-            self.flat.argument()
+            self.flat.argument()?
         } else if !inner.is_empty() && inner.chars().all(named) {
             format!("${inner}")
         } else if let Some(choice) = choice(&inner) {
@@ -248,9 +366,9 @@ impl Reader<'_> {
                 let value = choice.words[..1].to_vec();
                 self.flat.choices.push((choice.name, value));
             }
-            self.flat.choose(choice.words)
+            self.flat.choose(choice.words)?
         } else {
-            values(&inner, self.flat, self.depth + 1)?;
+            values(&inner, self.flat, self.depth + 1, self.double)?;
             PART.to_string()
         };
         self.push(&word);
@@ -273,18 +391,22 @@ impl Reader<'_> {
             }
             Some('{') => self.braced(),
             Some('\'') if !self.double => {
-                let mut end = self.at + 2;
-                while *self.c.get(end)? != '\'' {
-                    end += if self.c[end] == '\\' { 2 } else { 1 };
-                }
-                self.push(PART);
+                let end = dollar_quoted(&self.c, self.at + 1)?;
+                let word = match decoded(&self.c[self.at + 2..end]) {
+                    Some(text) => format!("'{}'", text.replace('\'', "'\\''")),
+                    None => PART.to_string(),
+                };
+                self.push(&word);
                 self.at = end + 1;
                 Some(())
             }
             Some(c @ ('0'..='9' | '@' | '*')) => {
                 let joined = self.c.get(self.at + 2).is_some_and(|c| named(*c));
-                let word = self.flat.argument();
-                self.push(if c == '0' { PART } else { &word });
+                let word = match c {
+                    '0' => PART.to_string(),
+                    _ => self.flat.argument()?,
+                };
+                self.push(&word);
                 if joined {
                     self.push(EDGE.encode_utf8(&mut [0; 4]));
                 }
@@ -315,7 +437,7 @@ impl Reader<'_> {
         let whole = self.text[..kept]
             .chars()
             .next_back()
-            .is_none_or(|c| c.is_whitespace() || ";|&".contains(c));
+            .is_none_or(|c| BLANKS.contains(&c) || ";|&".contains(c));
         if whole {
             self.text.truncate(kept);
         }
@@ -385,17 +507,25 @@ impl Reader<'_> {
         let (mut end, mut literal) = (String::new(), false);
         while let Some(&ch) = self.c.get(self.at) {
             match ch {
-                '\'' | '"' => {
+                '\'' => {
                     let close = (self.at + 1..self.c.len()).find(|&j| self.c[j] == ch)?;
                     end.push_str(&text_of(&self.c[self.at + 1..close]));
                     literal = true;
                     self.at = close + 1;
                 }
-                '\\' => {
+                '"' => {
+                    self.quoted_end(&mut end)?;
                     literal = true;
-                    self.at += 1;
                 }
-                c if c.is_whitespace() || ";|&<>()".contains(c) => break,
+                '\\' => {
+                    let next = self.next();
+                    self.at += 2;
+                    if let Some(next) = next.filter(|next| *next != '\n') {
+                        end.push(next);
+                        literal = true;
+                    }
+                }
+                c if BLANKS.contains(&c) || ";|&<>()".contains(c) => break,
                 c => {
                     end.push(c);
                     self.at += 1;
@@ -414,6 +544,22 @@ impl Reader<'_> {
             slot,
         });
         Some(())
+    }
+
+    fn quoted_end(&mut self, end: &mut String) -> Option<()> {
+        self.at += 1;
+        loop {
+            let c = *self.c.get(self.at)?;
+            self.at += 1;
+            match (c, self.c.get(self.at)) {
+                ('"', _) => return Some(()),
+                ('\\', Some(&next)) if "\"\\$`".contains(next) => {
+                    end.push(next);
+                    self.at += 1;
+                }
+                _ => end.push(c),
+            }
+        }
     }
 
     fn bodies(&mut self) -> Option<()> {
@@ -448,7 +594,7 @@ impl Reader<'_> {
                 body.push('\n');
             }
             if !heredoc.literal {
-                values(&body, self.flat, self.depth + 1)?;
+                values(&body, self.flat, self.depth + 1, false)?;
             }
             self.flat.inputs[heredoc.slot].body = Some(body);
         }
@@ -460,7 +606,7 @@ impl Reader<'_> {
         if !self.fresh && self.target.is_none() && self.text.ends_with('=') {
             let end = past(&self.c, self.at, ')')?;
             let list = text_of(&self.c[self.at + 1..end]);
-            values(&list, self.flat, self.depth + 1)?;
+            values(&list, self.flat, self.depth + 1, self.double)?;
             self.push(PART);
             self.at = end + 1;
             return Some(());
@@ -477,7 +623,7 @@ impl Reader<'_> {
             self.push(NOTHING);
             return Some(());
         }
-        if !self.text[self.begin..].trim().is_empty() || !self.tail.is_empty() {
+        if !self.text[self.begin..].trim_matches(BLANKS).is_empty() || !self.tail.is_empty() {
             self.separate(";")?;
         }
         self.at += 1;
@@ -525,10 +671,7 @@ impl Reader<'_> {
                     self.push("\"");
                     self.at += 1;
                 }
-                '`' => {
-                    let end = past(&self.c, self.at, '`')?;
-                    self.part(self.at + 1, end)?;
-                }
+                '`' => self.backticks()?,
                 '$' => self.dollar()?,
                 _ if self.double => {
                     self.push(&ch.to_string());
@@ -568,7 +711,7 @@ impl Reader<'_> {
                 }
                 '(' => self.open()?,
                 ')' => self.close()?,
-                ' ' | '\t' | '\r' => {
+                ' ' | '\t' => {
                     if self.target == Some(true) {
                         self.close_target();
                     }
@@ -621,24 +764,30 @@ pub(crate) fn flatten(command: &str, flat: &mut Flat, depth: usize) -> Option<()
     Some(())
 }
 
-fn values(text: &str, flat: &mut Flat, depth: usize) -> Option<()> {
+fn values(text: &str, flat: &mut Flat, depth: usize, double: bool) -> Option<()> {
     let c: Vec<char> = text.chars().collect();
     let mut i = 0;
     while let Some(&ch) = c.get(i) {
         let next = c.get(i + 1).copied();
-        let (from, end) = match ch {
+        let (body, end) = match ch {
             '\\' => {
                 i += 2;
                 continue;
             }
-            '$' if next == Some('(') => (i + 2, past(&c, i + 1, ')')?),
-            '`' => (i + 1, past(&c, i, '`')?),
+            '$' if next == Some('(') => {
+                let end = past(&c, i + 1, ')')?;
+                (text_of(&c[i + 2..end]), end)
+            }
+            '`' => {
+                let end = past(&c, i, '`')?;
+                (unescaped(&c[i + 1..end], double), end)
+            }
             _ => {
                 i += 1;
                 continue;
             }
         };
-        flatten(&text_of(&c[from..end]), flat, depth)?;
+        flatten(&body, flat, depth)?;
         i = end + 1;
     }
     Some(())

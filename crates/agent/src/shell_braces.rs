@@ -1,5 +1,5 @@
 const MOST: usize = 64;
-const MARKS_MOST: usize = 512;
+pub(crate) const MARKS_MOST: usize = 512;
 
 pub(crate) type Marked = Vec<(char, bool)>;
 
