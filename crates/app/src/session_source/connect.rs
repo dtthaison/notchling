@@ -1,0 +1,151 @@
+use std::time::Duration;
+
+use notchling_engine::sessions::Agent;
+use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ConnectOptions};
+use serde_json::Value;
+
+use super::others::{self, Others};
+use super::{held_change, now_ms, remote_codex, remote_shells, split_remote, SourceConfig};
+use crate::chat::asks::{self, AskFeed};
+use crate::chat::outbox::OutboxFeed;
+use crate::chat::reload_feed::ReloadFeed;
+
+pub(super) struct Connected {
+    pub client: Client,
+    pub agents: Vec<Agent>,
+    pub shells: Vec<Agent>,
+    pub remote_codex: Vec<Agent>,
+    pub others: Option<Others>,
+    pub prompts: Option<Vec<Value>>,
+    pub outbox: OutboxFeed,
+    pub asks: AskFeed,
+    pub reloads: ReloadFeed,
+}
+
+pub(super) fn connect(
+    config: &SourceConfig,
+    tried_start: &mut bool,
+) -> Result<Connected, ClientError> {
+    let options = ConnectOptions {
+        check_server: config.check_server,
+        ..ConnectOptions::default()
+    };
+    let open = || Client::connect_with(&config.socket, ClientKind::App, &config.version, &options);
+    let mut client = match open() {
+        Err(ClientError::NotRunning(_)) if !*tried_start && config.start.is_some() => {
+            *tried_start = true;
+            if let Some(start) = &config.start {
+                start(&config.socket)?;
+            }
+            open()?
+        }
+        other => other?,
+    };
+    client.subscribe(&[topics::SESSIONS])?;
+    let followed = match client.subscribe(&[topics::PROMPTS]) {
+        Ok(_) => true,
+        Err(ClientError::Api(_)) => false,
+        Err(e) => return Err(e),
+    };
+    match client.subscribe(&[topics::TOOLS]) {
+        Ok(_) | Err(ClientError::Api(_)) => {}
+        Err(e) => return Err(e),
+    }
+    let reloading = match client.subscribe(&[topics::RELOADS]) {
+        Ok(_) => true,
+        Err(ClientError::Api(_)) => false,
+        Err(e) => return Err(e),
+    };
+    match client.subscribe(&[topics::CHAT]) {
+        Ok(_) | Err(ClientError::Api(_)) => {}
+        Err(e) => return Err(e),
+    }
+    let outboxed = match client.subscribe(&[topics::OUTBOX]) {
+        Ok(_) => true,
+        Err(ClientError::Api(_)) => false,
+        Err(e) => return Err(e),
+    };
+    let followed_others = others::subscribe(&mut client)?;
+    let (mut agents, mut shells, mut codex) = split_remote(client.call_as::<Vec<Agent>>(
+        ops::SESSIONS_LIST,
+        serde_json::json!({"remote": ["shell", "codex"]}),
+    )?);
+    let mut others = match followed_others {
+        true => others::first(&mut client)?,
+        false => None,
+    };
+    let mut outbox = OutboxFeed::default();
+    if outboxed {
+        match client.call(ops::OUTBOX_LIST, serde_json::json!({})) {
+            Ok(Value::Array(list)) => outbox.seed(&list),
+            Ok(_) | Err(ClientError::Api(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let mut asks = asks::seed(&mut client)?;
+    let mut prompts = match followed {
+        true => match client.call(ops::PROMPTS_LIST, serde_json::json!({})) {
+            Ok(Value::Array(list)) => Some(list),
+            Ok(_) | Err(ClientError::Api(_)) => None,
+            Err(e) => return Err(e),
+        },
+        false => None,
+    };
+    let mut reloads = match reloading {
+        true => match client.call(ops::SESSION_RELOAD_STATE, serde_json::json!({"all": true})) {
+            Ok(reply) => ReloadFeed::seed(&reply),
+            Err(ClientError::Api(_)) => ReloadFeed::default(),
+            Err(e) => return Err(e),
+        },
+        false => ReloadFeed::default(),
+    };
+    while let Some(event) = client.next_event(Duration::ZERO)? {
+        match event.event.as_str() {
+            topics::SESSIONS_CHANGED => {
+                if let Ok(newer) = serde_json::from_value(event.data) {
+                    agents = newer;
+                }
+            }
+            topics::SESSIONS_REMOTE_SHELL => {
+                if let Ok(rows) = serde_json::from_value::<Vec<Agent>>(event.data) {
+                    shells = remote_shells(rows);
+                }
+            }
+            topics::SESSIONS_REMOTE_CODEX => {
+                if let Ok(rows) = serde_json::from_value::<Vec<Agent>>(event.data) {
+                    codex = remote_codex(rows);
+                }
+            }
+            topics::SESSIONS_OTHERS => {
+                if let Some(newer) = Others::from_event(&event.data) {
+                    others = Some(newer);
+                }
+            }
+            topics::OUTBOX_CHANGED | topics::OUTBOX_REMOVED => {
+                outbox.apply(&event, now_ms());
+            }
+            topics::ASK_CHANGED | topics::ASK_REMOVED => {
+                asks.apply(&event.event, &event.data);
+            }
+            topics::RELOAD_CHANGED => {
+                reloads.apply(&event.data);
+            }
+            _ => {
+                if let Some(list) = &mut prompts {
+                    held_change(list, &event);
+                }
+            }
+        }
+    }
+    Ok(Connected {
+        client,
+        agents,
+        shells,
+        remote_codex: codex,
+        others,
+        prompts,
+        outbox,
+        asks,
+        reloads,
+    })
+}

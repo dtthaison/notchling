@@ -185,6 +185,15 @@ impl EverySession {
     pub fn values(&self, now_ms: i64) -> Vec<Value> {
         as_values(&self.agents(now_ms))
     }
+
+    pub fn delegated_values(&self, now_ms: i64) -> Vec<Value> {
+        self.kept.refresh(now_ms, self.kept.caller_rule(), None);
+        let mut values = as_values(&self.kept.delegated());
+        for value in &mut values {
+            value["delegated"] = json!(true);
+        }
+        values
+    }
 }
 
 impl Drop for EverySession {
@@ -218,14 +227,18 @@ fn codex_source(roots: &Roots) -> Source {
             if !listable(&sessions) {
                 return None;
             }
-            let rows =
-                codex_list::rollouts_skipping(&sessions, within_days, now_ms, CODEX_SCAN, hidden)
-                    .shown
-                    .iter()
-                    .filter(|path| !is_child(path))
-                    .take(CODEX_ROWS)
-                    .filter_map(|path| codex_list::session(path))
-                    .collect();
+            let found =
+                codex_list::rollouts_skipping(&sessions, within_days, now_ms, CODEX_SCAN, hidden);
+            let rows = [found.shown, found.skipped]
+                .iter()
+                .flat_map(|paths| {
+                    paths
+                        .iter()
+                        .filter(|path| !is_child(path))
+                        .take(CODEX_ROWS)
+                        .filter_map(|path| codex_list::session(path))
+                })
+                .collect();
             Some(rows)
         }),
     }

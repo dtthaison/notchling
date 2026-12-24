@@ -1,6 +1,6 @@
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_platform::watch::Batch;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
@@ -11,6 +11,7 @@ pub const LIVE_MS: i64 = 5_000;
 pub const UNWATCHED_MS: i64 = 5_000;
 pub const SAFETY_MS: i64 = 30_000;
 pub const SINCE_SLACK_MS: i64 = 60_000;
+pub const DELEGATED_ROWS: usize = 30;
 
 pub(crate) type ReadRows = Box<dyn Fn(&HashSet<String>, i64) -> Option<Vec<Agent>> + Send + Sync>;
 pub(crate) type ReadHidden = Box<dyn Fn() -> HashSet<String> + Send + Sync>;
@@ -153,8 +154,14 @@ struct State {
     jobs: Slot<()>,
     hidden: Arc<HashSet<String>>,
     tools: Vec<ToolSlot>,
-    sent: Vec<Agent>,
-    out: VecDeque<Vec<Agent>>,
+    sent: Lists,
+    out: VecDeque<Lists>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Lists {
+    pub rows: Vec<Agent>,
+    pub delegated: Vec<Agent>,
 }
 
 pub(crate) struct Kept {
@@ -187,7 +194,7 @@ impl Kept {
                 jobs: Slot::new(),
                 hidden,
                 tools,
-                sent: Vec::new(),
+                sent: Lists::default(),
                 out: VecDeque::new(),
             }),
             mode: AtomicU8::new(NOT_KEPT),
@@ -352,8 +359,36 @@ impl Kept {
             .collect()
     }
 
+    fn delegated_in(&self, state: &State) -> Vec<Agent> {
+        let mut listed: HashSet<&str> = HashSet::new();
+        let mut jobs: Vec<(&str, &Agent)> = self
+            .sources
+            .iter()
+            .zip(&state.tools)
+            .flat_map(|((source, _), tool)| {
+                let rows = tool.rows.value.iter().flatten();
+                rows.map(move |agent| (source.tool, agent))
+            })
+            .filter(|(_, agent)| state.hidden.contains(&agent.id) && listed.insert(&agent.id))
+            .collect();
+        jobs.sort_by(|(_, a), (_, b)| b.since_ms.cmp(&a.since_ms).then(a.id.cmp(&b.id)));
+        let mut taken: HashMap<&str, usize> = HashMap::new();
+        jobs.into_iter()
+            .filter(|(tool, _)| {
+                let count = taken.entry(tool).or_default();
+                *count += 1;
+                *count <= DELEGATED_ROWS
+            })
+            .map(|(_, agent)| agent.clone())
+            .collect()
+    }
+
     pub fn rows(&self, only: Option<&str>) -> Vec<Agent> {
         self.composed(&lock(&self.state), only)
+    }
+
+    pub fn delegated(&self) -> Vec<Agent> {
+        self.delegated_in(&lock(&self.state))
     }
 
     fn note(&self, state: &mut State) {
@@ -363,14 +398,17 @@ impl Kept {
         {
             return;
         }
-        let rows = self.composed(state, None);
-        if !same(&state.sent, &rows) {
-            state.sent = rows.clone();
-            state.out.push_back(rows);
+        let lists = Lists {
+            rows: self.composed(state, None),
+            delegated: self.delegated_in(state),
+        };
+        if !same(&state.sent.rows, &lists.rows) || !same(&state.sent.delegated, &lists.delegated) {
+            state.sent = lists.clone();
+            state.out.push_back(lists);
         }
     }
 
-    pub fn take_out(&self) -> VecDeque<Vec<Agent>> {
+    pub fn take_out(&self) -> VecDeque<Lists> {
         std::mem::take(&mut lock(&self.state).out)
     }
 }

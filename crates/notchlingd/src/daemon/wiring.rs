@@ -43,7 +43,7 @@ use crate::postmen_wiring::postmen_for;
 use crate::providers_daemon::ProviderStores;
 use crate::providers_ops::ProvidersOps;
 use crate::restart_turns::RestartTurns;
-use crate::sessions_args::{every_tool, tagged, with_remote_kinds};
+use crate::sessions_args::{every_tool, tagged, with_delegated, with_remote_kinds};
 use crate::settings_ops::{SettingsOps, SwitchStates};
 use crate::shell_jobs::ShellJobs;
 use crate::shells_watch::ShellsWatch;

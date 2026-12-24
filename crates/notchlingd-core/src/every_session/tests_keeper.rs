@@ -132,6 +132,12 @@ impl Running {
             .collect()
     }
 
+    fn both(&self) -> (Vec<Value>, Vec<Value>) {
+        let sent = self.events.recv_timeout(WAIT).expect("an event");
+        let list = |key: &str| sent.data[key].as_array().cloned().unwrap_or_default();
+        (list("rows"), list("delegated"))
+    }
+
     fn quiet(&self) {
         if let Ok(sent) = self.events.recv_timeout(QUIET) {
             panic!("an event nobody needed: {sent:?}");
@@ -328,4 +334,46 @@ fn the_system_watcher_sees_a_write_under_a_tool_folder() {
         assert!(Instant::now() < deadline, "the write was never seen");
     }
     rig.every.close();
+}
+
+fn named(rows: &[Value]) -> Vec<(&str, &str)> {
+    rows.iter()
+        .map(|row| (row["id"].as_str().unwrap(), row["name"].as_str().unwrap()))
+        .collect()
+}
+
+#[test]
+fn delegated_rows_are_sent_apart_and_a_change_to_one_alone_sends_the_event() {
+    let rig = Rig::new();
+    lock(&rig.hidden).insert("agy:job".to_owned());
+    rig.first.give(vec![done("agy:a"), done("agy:job")]);
+    let kept = Running::start(rig, FakeWatch::default());
+    let (rows, delegated) = kept.both();
+    assert_eq!(named(&rows), [("agy:a", "agy:a"), ("agy:b", "agy:b")]);
+    assert_eq!(named(&delegated), [("agy:job", "agy:job")]);
+    assert_eq!(delegated[0]["tool"], "antigravity");
+    kept.quiet();
+    let mut renamed = done("agy:job");
+    renamed.name = "Renamed".to_owned();
+    kept.rig.first.give(vec![done("agy:a"), renamed]);
+    kept.pass(SAFETY_MS);
+    let (rows, delegated) = kept.both();
+    assert_eq!(named(&rows), [("agy:a", "agy:a"), ("agy:b", "agy:b")]);
+    assert_eq!(named(&delegated), [("agy:job", "Renamed")]);
+}
+
+#[test]
+fn only_the_newest_thirty_delegated_rows_of_a_tool_are_kept() {
+    let rig = Rig::new();
+    let jobs: Vec<Agent> = (0..40)
+        .map(|n| agent(&format!("agy:job-{n:02}"), AgentGroup::Completed, n))
+        .collect();
+    lock(&rig.hidden).extend(jobs.iter().map(|a| a.id.clone()));
+    rig.second.give(jobs);
+    rig.first.give(vec![done("agy:a")]);
+    let kept = Running::start(rig, FakeWatch::default());
+    let (_, delegated) = kept.both();
+    let ids: Vec<&str> = delegated.iter().filter_map(|r| r["id"].as_str()).collect();
+    let newest: Vec<String> = (10..40).rev().map(|n| format!("agy:job-{n:02}")).collect();
+    assert_eq!(ids, newest);
 }

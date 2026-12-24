@@ -15,6 +15,16 @@ pub(crate) fn every_tool(args: &Value) -> Result<bool, ApiError> {
     }
 }
 
+pub(crate) fn with_delegated(args: &Value) -> Result<bool, ApiError> {
+    match args.get("delegated") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(delegated)) => Ok(*delegated),
+        Some(_) => Err(ApiError::bad_request(
+            "sessions.list takes {\"delegated\": true | false}",
+        )),
+    }
+}
+
 pub(crate) fn with_remote_kinds(args: &Value) -> Result<(bool, bool), ApiError> {
     let usage = "sessions.list takes {\"remote\": \"shell\" | \"codex\" | [\"shell\", \"codex\"]}";
     let kinds: Vec<&str> = match args.get("remote") {

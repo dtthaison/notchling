@@ -54,6 +54,7 @@ impl Ops {
         args: &Value,
     ) -> Result<(Value, bool), ApiError> {
         let every = every_tool(args)?;
+        let delegated = with_delegated(args)?;
         let (shell, codex) = with_remote_kinds(args)?;
         let landed = self.first.wait(self.first_wait);
         let list = self
@@ -64,7 +65,11 @@ impl Ops {
         let list = if every {
             let mut rows = tagged(list, CLAUDE);
             if let Some(other) = &self.every {
-                rows.extend(other.values(crate::acting_ops::now_ms()));
+                let now = crate::acting_ops::now_ms();
+                rows.extend(other.values(now));
+                if delegated {
+                    rows.extend(other.delegated_values(now));
+                }
             }
             if let Some(shells) = &self.shells {
                 rows.extend(shells.rows());
