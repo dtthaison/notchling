@@ -1,6 +1,6 @@
 use crate::auto_shell::{name_of, SCRIPTS, SHELLS};
 use crate::shell_paths::option_values;
-use crate::shell_split::Command;
+use crate::shell_split::{part_of_name, Command};
 use std::path::Path;
 
 pub(crate) const PRELOAD_VARS: &[&str] = &[
@@ -320,6 +320,24 @@ fn perl_modules(options: &[String]) -> Vec<String> {
         out.push(file);
     }
     out
+}
+
+pub(crate) fn may_load(name: &str, value: &str) -> bool {
+    let value = value.replace(['"', '\\'], "");
+    let own = format!("${name}");
+    let unknown = value.match_indices('$').any(|(at, _)| {
+        let rest = value[at..].strip_prefix(&own);
+        rest.is_none_or(|rest| rest.starts_with(part_of_name))
+    });
+    let loader = |word: &String| {
+        let flag = word.split('=').next().unwrap_or(word).replace('_', "-");
+        flag.starts_with("-r") || PRELOADS.contains(&flag.as_str())
+    };
+    match name {
+        "NODE_OPTIONS" => unknown || value.contains('/') || words_of(&value).iter().any(loader),
+        "ENV" => unknown || value.contains(['/', '.', '~']),
+        _ => true,
+    }
 }
 
 fn preloaded(env: &[String]) -> Vec<(String, bool)> {

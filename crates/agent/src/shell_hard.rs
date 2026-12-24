@@ -1,13 +1,16 @@
-use crate::auto_hard_ask::{path_ask, AGENT_SETTINGS, SECRET_READ};
+use crate::auto_hard_ask::{forms, path_ask, AGENT_SETTINGS, SECRET_READ};
 use crate::auto_shell::{command_ask, name_of, Check, DELETES, NOT_PLAIN, THROWS};
-use crate::shell_confined::REMOVERS;
+use crate::shell_confined::{recursive, REMOVERS};
 use crate::shell_loose::{read, Step};
-use crate::shell_paths::secret_path;
-use crate::shell_programs::PRELOAD_VARS;
+use crate::shell_paths::{secret_path, GLOBS};
+use crate::shell_programs::{may_load, PRELOAD_VARS};
 use crate::shell_reads::only_prints;
 use crate::shell_split::{part_of_name, Command};
+use crate::shell_trees::Wild;
+use regex::Regex;
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Component, Path};
+use std::sync::OnceLock;
 
 const SPECIAL: &[&str] = &[
     ":", ".", "source", "eval", "exec", "export", "readonly", "set", "shift", "times", "trap",
@@ -20,15 +23,16 @@ const GIT_WORDS_MOST: usize = 64;
 
 pub(crate) fn hard(command: &str, folder: Option<&Path>) -> bool {
     let bare = bared(command);
-    read(command, folder).is_none_or(|(steps, odd)| odd || disguised(&steps, &bare))
+    read(command, folder)
+        .is_none_or(|read| read.loops || read.odd || disguised(&read.steps, command, &bare))
 }
 
 pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> {
     let bare = bared(command);
-    let Some((steps, odd)) = read(command, folder) else {
+    let Some(read) = read(command, folder) else {
         return Some(NOT_PLAIN);
     };
-    if !odd && !disguised(&steps, &bare) {
+    if !read.odd && !disguised(&read.steps, command, &bare) {
         return None;
     }
     removes(&bare)
@@ -36,10 +40,34 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
         .or_else(|| guarded(&bare, folder))
 }
 
-fn disguised(steps: &[Step], bare: &str) -> bool {
-    bare.split(|c| !part_of_name(c)).any(|word| word == "IFS")
-        || steps.iter().any(odd_step)
+fn disguised(steps: &[Step], command: &str, bare: &str) -> bool {
+    names_ifs(command)
+        || steps.iter().any(|step| sets_ifs(step) || odd_step(step))
         || moved_then_removed(steps, bare)
+}
+
+fn names_ifs(command: &str) -> bool {
+    static FOR_ONE_READ: OnceLock<Option<Regex>> = OnceLock::new();
+    let one_read = FOR_ONE_READ.get_or_init(|| {
+        Regex::new(
+            r#"(^|[\s;&|()])IFS=(?:'[^']*'|"(?:[^"\\$`]|\\.)*"|\\.|[^\s'"\\$`;&|()<>{}])*[ \t]+read([\s;&|<>]|$)"#,
+        )
+        .ok()
+    });
+    let joined = command.replace("\\\n", "");
+    let rest = match one_read {
+        Some(one_read) => one_read.replace_all(&joined, "${1}read${2}"),
+        None => joined.as_str().into(),
+    };
+    bared(&rest)
+        .split(|c| !part_of_name(c))
+        .any(|word| word == "IFS")
+}
+
+fn sets_ifs(step: &Step) -> bool {
+    let sets = |word: &String| word.starts_with("IFS=") || word.starts_with("IFS+=");
+    step.cmd.words.iter().any(sets)
+        || step.cmd.env.iter().any(sets) && step.cmd.words.first().is_none_or(|head| head != "read")
 }
 
 fn bared(command: &str) -> String {
@@ -54,7 +82,9 @@ fn words(bare: &str) -> impl Iterator<Item = &str> {
 }
 
 fn removing(word: &str) -> bool {
-    REMOVERS.contains(&name_of(word).as_str()) || word == "-delete" || word.starts_with("--del")
+    REMOVERS.contains(&name_of(word).as_str())
+        || word == "-delete"
+        || word.starts_with("--del") && !word.starts_with("--deli")
 }
 
 fn removes(bare: &str) -> Option<&'static str> {
@@ -100,9 +130,11 @@ fn element(word: &str) -> bool {
 }
 
 fn preloads(arg: &str) -> bool {
-    arg.split(['=', '+'])
-        .next()
-        .is_some_and(|name| PRELOAD_VARS.contains(&name))
+    let (name, value) = arg
+        .split_once('=')
+        .map_or((arg, None), |(name, value)| (name, Some(value)));
+    let name = name.trim_end_matches('+');
+    PRELOAD_VARS.contains(&name) && value.is_none_or(|value| may_load(name, value))
 }
 
 fn odd_printf(args: &[String]) -> bool {
@@ -158,12 +190,102 @@ fn odd_step(step: &Step) -> bool {
         || removal(step) && reaches_past_a_wildcard(step)
 }
 
-fn moved_then_removed(steps: &[Step], bare: &str) -> bool {
-    let moves = |step: &Step| {
-        let head = step.cmd.words.first();
-        head.is_some_and(|head| MOVERS.contains(&name_of(head).as_str()))
+fn moves(step: &Step) -> bool {
+    let head = step.cmd.words.first();
+    head.is_some_and(|head| MOVERS.contains(&name_of(head).as_str()))
+}
+
+fn operands(step: &Step) -> Vec<(usize, &str)> {
+    let end = step.cmd.words.iter().position(|word| word == "--");
+    step.cmd
+        .words
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter(|(at, word)| end.is_some_and(|end| *at > end) || !word.starts_with('-'))
+        .map(|(at, word)| (at, word.as_str()))
+        .collect()
+}
+
+fn places(step: &Step, word: &str) -> Option<Vec<String>> {
+    let unknown = word.contains('$') || word.starts_with('~');
+    let rooted = step.dir.is_some() || Path::new(word).is_absolute();
+    (!unknown && rooted).then(|| forms(step.dir.as_deref(), word).split_off(1))
+}
+
+fn names_the_folder_first(option: &str) -> bool {
+    option.starts_with("--t")
+        || option.starts_with('-') && !option.starts_with("--") && option.contains('t')
+}
+
+fn moved_to(step: &Step) -> Option<Vec<String>> {
+    if step.many
+        || step
+            .cmd
+            .words
+            .iter()
+            .any(|word| names_the_folder_first(word))
+    {
+        return None;
+    }
+    let (at, last) = match operands(step)[..] {
+        [] => return None,
+        [_] => (0, "."),
+        [.., last] => last,
     };
-    if !steps.iter().any(moves) || !steps.iter().any(removal) {
+    let wild = step.cmd.glob.get(at) == Some(&true) && last.contains(GLOBS);
+    places(step, last).filter(|_| !wild)
+}
+
+fn lies_below(target: &str, glob: bool, place: &str) -> bool {
+    let named = |part: Component| part.as_os_str().to_string_lossy().into_owned();
+    let mut parts = Path::new(target).components().map(named);
+    for into in Path::new(place).components().map(named) {
+        let Some(part) = parts.next() else {
+            return false;
+        };
+        if glob && part == "**" {
+            return true;
+        }
+        let matches = glob && part.contains(GLOBS) && Wild::of(&part).may_name(&into);
+        if part != into && !matches {
+            return false;
+        }
+    }
+    true
+}
+
+fn reaches_moved(removed: &Step, movers: &[&Step]) -> bool {
+    let moved: Vec<Option<Vec<String>>> = movers.iter().map(|step| moved_to(step)).collect();
+    operands(removed).into_iter().any(|(at, word)| {
+        let glob = removed.cmd.glob.get(at) == Some(&true);
+        let dotted = Path::new(word)
+            .components()
+            .any(|part| part == Component::ParentDir);
+        let Some(targets) = places(removed, word).filter(|_| !dotted) else {
+            return true;
+        };
+        moved.iter().any(|into| {
+            into.as_ref().is_none_or(|into| {
+                into.iter()
+                    .any(|place| targets.iter().any(|target| lies_below(target, glob, place)))
+            })
+        })
+    })
+}
+
+pub(crate) fn takes_whole_folders(words: &[String]) -> bool {
+    words
+        .split_first()
+        .is_some_and(|(head, args)| !REMOVERS.contains(&name_of(head).as_str()) || recursive(args))
+}
+
+fn moved_then_removed(steps: &[Step], bare: &str) -> bool {
+    let movers: Vec<&Step> = steps.iter().filter(|step| moves(step)).collect();
+    let loses = |removed: &Step| {
+        removed.many || takes_whole_folders(&removed.cmd.words) || reaches_moved(removed, &movers)
+    };
+    if movers.is_empty() || !steps.iter().filter(|step| removal(step)).any(loses) {
         return false;
     }
     let named: Vec<&str> = words(bare).collect();

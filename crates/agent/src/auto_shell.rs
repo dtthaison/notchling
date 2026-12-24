@@ -1,4 +1,4 @@
-use crate::auto_hard_ask::{path_ask, raw_command_ask, GIT_SETTINGS};
+use crate::auto_hard_ask::{only_a_git_lock, path_ask, raw_command_ask, GIT_SETTINGS};
 use crate::auto_review::INPUT_MAX;
 use crate::shell_confined::Place;
 use crate::shell_hard;
@@ -309,7 +309,11 @@ pub(crate) fn command_ask(
             _ => args
                 .iter()
                 .filter(|arg| !arg.starts_with('-'))
-                .find_map(|arg| check.path_ask(folder, arg)),
+                .find_map(|arg| {
+                    let why = check.path_ask(folder, arg)?;
+                    let removes = matches!(name.as_str(), "rm" | "unlink");
+                    (!(removes && only_a_git_lock(why, folder, arg))).then_some(why)
+                }),
         };
         if target.is_some() {
             return target;

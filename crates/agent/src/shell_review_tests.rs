@@ -397,3 +397,28 @@ fn a_search_that_stays_free_beside_a_link_out_prints_nothing_of_it() {
         "rg TOKEN data || true",
     ]);
 }
+
+#[test]
+fn a_wildcard_hands_rg_the_folders_it_would_have_ignored() {
+    let site = site();
+    std::fs::remove_file(site.folder.join("link.txt")).unwrap();
+    put(&site, ".gitignore", ".env\ncerts/\n");
+    put(&site, "certs/server.pem", MARK);
+    site.all_free(&["rg KEY", "rg fn src/*.rs"]);
+    site.none_free(&["rg BEGIN *", "rg BEGIN c*", "rg -g '!certs' BEGIN *"]);
+}
+
+#[test]
+fn a_type_makes_rg_print_a_hidden_file() {
+    let site = site();
+    put(&site, ".env.yaml", MARK);
+    site.all_free(&["rg KEY", "rg -T yaml KEY", "rg --files"]);
+    site.none_free(&[
+        "rg -t yaml KEY",
+        "rg -tyaml KEY",
+        "rg --type yaml KEY",
+        "rg --type=yaml KEY",
+        "rg -g '*.yaml' KEY",
+        "rg --type-add 'made:*.yaml' -t made KEY",
+    ]);
+}

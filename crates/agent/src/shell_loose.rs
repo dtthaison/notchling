@@ -25,9 +25,10 @@ pub(crate) struct Step {
 }
 
 #[derive(Default)]
-struct Out {
-    steps: Vec<Step>,
-    odd: bool,
+pub(crate) struct Out {
+    pub steps: Vec<Step>,
+    pub odd: bool,
+    pub loops: bool,
 }
 
 struct Found {
@@ -198,6 +199,7 @@ fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
     let head = cmd.words.first().map(String::as_str).unwrap_or("");
     let mark = head.starts_with(OWN) && !matches!(head, WRITES | READS);
     if mark || HARMLESS.contains(&head) {
+        out.loops |= matches!(head, "for" | "select");
         return Some(());
     }
     let unknown = Dirs::unknown();
@@ -312,7 +314,7 @@ fn collect(given: Text, from: &Dirs, out: &mut Out) -> Option<()> {
     Some(())
 }
 
-pub(crate) fn read(command: &str, folder: Option<&Path>) -> Option<(Vec<Step>, bool)> {
+pub(crate) fn read(command: &str, folder: Option<&Path>) -> Option<Out> {
     if command.chars().count() > INPUT_MAX {
         return None;
     }
@@ -324,11 +326,11 @@ pub(crate) fn read(command: &str, folder: Option<&Path>) -> Option<(Vec<Step>, b
         depth: 0,
     };
     collect(text, &Dirs::one(folder), &mut out)?;
-    Some((out.steps, out.odd))
+    Some(out)
 }
 
 pub(crate) fn steps(command: &str, folder: Option<&Path>) -> Option<Vec<Step>> {
-    read(command, folder).map(|(steps, _)| steps)
+    read(command, folder).map(|out| out.steps)
 }
 
 #[cfg(all(test, unix))]

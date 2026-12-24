@@ -1,4 +1,6 @@
-use crate::auto_hard_ask::{forms, path_ask, started_command_ask, DOWNLOADED, GITHUB, IMAGES};
+use crate::auto_hard_ask::{
+    forms, only_a_git_lock, path_ask, started_command_ask, DOWNLOADED, GITHUB, IMAGES,
+};
 use crate::auto_hard_ask::{writes_by_name, LIVE, PUBLISHES, SECRET_READ, SECRET_URL};
 use crate::auto_shell::tells_about_itself;
 use crate::auto_shell::{command_ask, name_of, Check, DELETES, GIT_OPTION, INSTALLS};
@@ -257,7 +259,7 @@ impl Place {
     }
 }
 
-fn recursive(args: &[String]) -> bool {
+pub(crate) fn recursive(args: &[String]) -> bool {
     args.iter().any(|arg| {
         arg == "--recursive"
             || arg.starts_with('-') && !arg.starts_with("--") && arg.contains(['r', 'R'])
@@ -286,9 +288,10 @@ fn may_be_an_option(cmd: &Command) -> bool {
 fn removes(step: &Step, name: &str, args: &[String], place: &Place) -> Option<&'static str> {
     let dir = step.dir.as_deref();
     let mut targets = args.iter().filter(|arg| !arg.starts_with('-'));
-    let kept = targets
-        .clone()
-        .find_map(|target| place.path_ask(dir, target));
+    let kept = targets.clone().find_map(|target| {
+        let why = place.path_ask(dir, target)?;
+        (!only_a_git_lock(why, dir, target)).then_some(why)
+    });
     if kept.is_some() {
         return kept;
     }

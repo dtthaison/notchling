@@ -39,14 +39,14 @@ pub(crate) struct Printed<'a> {
 }
 
 #[derive(Default)]
-struct Wild {
+pub(crate) struct Wild {
     start: String,
     end: String,
     dots: bool,
 }
 
 impl Wild {
-    fn of(names: &str) -> Wild {
+    pub fn of(names: &str) -> Wild {
         let part = |text: Option<&str>| text.unwrap_or("").to_lowercase();
         Wild {
             start: part(names.split(GLOBS).next()),
@@ -55,7 +55,7 @@ impl Wild {
         }
     }
 
-    fn may_name(&self, name: &str) -> bool {
+    pub fn may_name(&self, name: &str) -> bool {
         name.starts_with(&self.start) && name.ends_with(&self.end)
     }
 }
@@ -147,7 +147,7 @@ fn recursion(name: &str, args: &[String]) -> Option<Reach> {
             let all = short(args, &['u'])
                 || long(args, &["--no-ig", "--unre"])
                 || std::env::var_os("RIPGREP_CONFIG_PATH").is_some();
-            let hidden = short(args, &['.']) || long(args, &["--hid"]);
+            let hidden = short(args, &['.', 't']) || long(args, &["--hid", "--type"]);
             return Some(match (all, hidden) {
                 (true, _) => Reach::Tree,
                 (false, true) => Reach::Hidden,
@@ -327,6 +327,10 @@ impl<'a> Printed<'a> {
             true => Some(Reach::Tree),
             false => recursion(name, args),
         };
+        let named_by_shell = name == "rg" && !wild.is_empty();
+        if named_by_shell {
+            deep = Some(Reach::Tree);
+        }
         let mut compared = Vec::new();
         if name == "diff" && deep.is_none() {
             compared = self.compared(args, &globs, options.as_ref(), step.dir.as_deref());
@@ -373,7 +377,7 @@ impl<'a> Printed<'a> {
                 _ => Vec::new(),
             },
             globs: match name {
-                "rg" if !step.many => values_of(given, &["g", "glob"])
+                "rg" if !step.many && !named_by_shell => values_of(given, &["g", "glob"])
                     .into_iter()
                     .chain(values_of(given, &["iglob"]))
                     .filter(|glob| *glob != "-")

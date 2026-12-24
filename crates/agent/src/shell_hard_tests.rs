@@ -255,3 +255,168 @@ fn a_file_an_export_preloads_is_shown() {
         site.none_free(&[command]);
     }
 }
+
+#[test]
+fn a_loop_sets_its_variable_unseen_and_is_never_free() {
+    let site = site();
+    let loops = [
+        "for PATH in bin\ndo\nls\ndone",
+        "for PATH in .venv/bin\ndo\npip3 --version\ndone",
+        "for HOME in src\ndo\nls\ndone",
+        "for x in a b; ls",
+        "if true; then for PATH in bin\ndo\nls\ndone\nfi",
+        "fo\\\nr PATH in bin\ndo\nls\ndone",
+        "select PATH in bin\ndo\nls\ndone",
+    ];
+    site.none_free(&loops);
+    for command in loops {
+        assert_eq!(decides(&site, command), None, "{command:?}");
+    }
+    site.none_free(&[
+        "read PATH < a.txt; ls",
+        "while\nread PATH\ndo\nls\ndone < a.txt",
+        "getopts a PATH; ls",
+        "until\nPATH=bin\ndo\nls\ndone",
+        "function f\nfor PATH in bin\ndo\nls\ndone",
+        "case a in a) PATH=bin;; esac; ls",
+    ]);
+}
+
+#[test]
+fn a_removal_beside_a_move_asks_only_for_what_was_moved_there() {
+    let site = site();
+    for command in [
+        "sed 's/a/b/' a.txt > a.tmp && mv a.tmp a.txt && rm b.bak",
+        "mv a.txt b.txt && rm made-up",
+        "ln -s ../src made-up && rm made-up.old",
+        "mv a.tmp a.txt && rm *.bak",
+        "mv src/a.rs build/a.rs && rm build/*.txt",
+        "mv a.txt docs/a.txt && cd src && rm made-up",
+    ] {
+        assert_eq!(decides(&site, command), None, "{command}");
+    }
+    each_decided(
+        &site,
+        &[
+            ("mv src/a.rs build/x && rm build/x", DELETES),
+            ("mv src/a.rs build && rm build/a.rs", DELETES),
+            ("mv src/a.rs build/a.rs && rm build/*.rs", DELETES),
+            ("mv src/a.rs build/a.rs && rm build/*", DELETES),
+            ("mv src build/l && cd build && rm l/a.rs", DELETES),
+            ("cd build && ln -s ../src && rm src/a.rs", DELETES),
+            ("mv src build/l && rm build/l/../made-up", DELETES),
+            ("ln -s ../src build/l && rm BUILD/L/made-up", DELETES),
+            ("mv a.txt \"$made\" && rm made-up", DELETES),
+            ("mv src build/l && cd \"$made\" && rm made-up", DELETES),
+            ("mv src build/l && rm \"$made\"", DELETES),
+            ("mv src build/l && made-up-tool | xargs rm", DELETES),
+            ("mv src build/l && cd build/l && rm a.rs", DELETES),
+            ("mv a.txt build/a.txt && p='build/*' && rm $p", DELETES),
+        ],
+    );
+}
+
+#[test]
+fn a_setting_that_loads_no_file_is_not_a_preload() {
+    let site = site();
+    for command in [
+        "export NODE_OPTIONS=--max-old-space-size=4096; echo .env",
+        "export NODE_OPTIONS=\"$NODE_OPTIONS --no-warnings\"; echo .env",
+        "export ENV=production; echo .env",
+        "declare -x ENV=staging; echo .env",
+    ] {
+        assert_eq!(decides(&site, command), None, "{command}");
+    }
+    each_decided(
+        &site,
+        &[
+            (
+                "export NODE_OPTIONS='--require ./x.js'; echo .env",
+                SECRET_READ,
+            ),
+            ("export NODE_OPTIONS=--import=tsx; echo .env", SECRET_READ),
+            (
+                "export NODE_OPTIONS=\"-r dotenv/config\"; echo .env",
+                SECRET_READ,
+            ),
+            ("export NODE_OPTIONS+=' --loader x'; echo .env", SECRET_READ),
+            (
+                "export NODE_OPTIONS=--openssl-config=./x; echo .env",
+                SECRET_READ,
+            ),
+            ("export NODE_OPTIONS=$made; echo .env", SECRET_READ),
+            (
+                "export NODE_OPTIONS=\"$NODE_OPTIONS_MORE\"; echo .env",
+                SECRET_READ,
+            ),
+            ("export NODE_OPTIONS; echo .env", SECRET_READ),
+            ("export ENV=./e.sh; echo .env", SECRET_READ),
+            ("readonly ENV=e.sh; echo .env", SECRET_READ),
+        ],
+    );
+}
+
+#[test]
+fn removing_a_lock_git_left_is_not_a_change_of_its_settings() {
+    let site = site();
+    for command in ["rm .git/index.lock", "unlink .git/HEAD.lock"] {
+        assert_eq!(decides(&site, command), None, "{command}");
+        let exact = crate::auto_shell::ask(command, Some(&site.folder));
+        assert_eq!(exact, None, "{command}");
+    }
+    put(&site, ".git/config.bak", "x\n");
+    symlink("config", site.folder.join(".git/made.lock")).unwrap();
+    each_decided(
+        &site,
+        &[
+            ("rm .git/config", GIT_SETTINGS),
+            ("rm .git/hooks/pre-commit", GIT_SETTINGS),
+            ("rm .git/refs/heads/main.lock", GIT_SETTINGS),
+            ("rm .git/index.lock .git/config", GIT_SETTINGS),
+            ("rm .git/made.lock", GIT_SETTINGS),
+            ("rm .git/$made.lock", GIT_SETTINGS),
+            ("echo x > .git/index.lock", GIT_SETTINGS),
+        ],
+    );
+}
+
+#[test]
+fn ifs_set_for_one_read_and_a_delimiter_hide_nothing() {
+    let site = site();
+    for command in [
+        "while IFS=, read -r id_user name; do echo \"$name\"; done < a.txt",
+        "IFS=: read -r id_user < a.txt",
+        "IFS=\"|\" read -r id_user < a.txt",
+        "IFS=' ' read -r id_user < a.txt",
+        "IFS= read -r id_user < a.txt",
+        "echo `date '+%s'`; cut --delimiter=, -f1 a.txt",
+    ] {
+        assert_eq!(decides(&site, command), None, "{command}");
+    }
+    each_decided(
+        &site,
+        &[
+            ("export IFS=, read; echo .env", SECRET_READ),
+            ("export a=\\; IFS=, read; echo .env", SECRET_READ),
+            (": ${IFS=, read}; echo .env", SECRET_READ),
+            ("IFS=, ; echo .env", SECRET_READ),
+            ("IFS=, read x; old=$IFS; echo .env", SECRET_READ),
+            ("echo `date '+%s'`; made-up-tool --delete a.txt", DELETES),
+        ],
+    );
+}
+
+#[test]
+fn a_removal_that_walks_folders_takes_them_whole() {
+    let takes = |words: &[&str]| {
+        let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+        crate::shell_hard::takes_whole_folders(&words)
+    };
+    assert!(takes(&["rm", "-r", "made-up"]));
+    assert!(takes(&["rm", "-fR", "made-up"]));
+    assert!(takes(&["rm", "--recursive", "made-up"]));
+    assert!(takes(&["find", "made-up"]));
+    assert!(takes(&["git", "clean"]));
+    assert!(!takes(&["rm", "made-up"]));
+    assert!(!takes(&["unlink", "made-up"]));
+}

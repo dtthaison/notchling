@@ -155,6 +155,16 @@ pub(crate) fn forms(folder: Option<&Path>, given: &str) -> Vec<String> {
     out
 }
 
+pub(crate) fn only_a_git_lock(why: &str, folder: Option<&Path>, given: &str) -> bool {
+    let lock = |form: &String| {
+        let split = below_worktree(form).rsplit_once('/');
+        split.is_some_and(|(dir, name)| {
+            name.ends_with(".lock") && (dir == ".git" || dir.ends_with("/.git"))
+        })
+    };
+    why == GIT_SETTINGS && !given.contains('$') && forms(folder, given).iter().all(lock)
+}
+
 fn below_worktree(form: &str) -> &str {
     static WORKTREE: OnceLock<Option<Regex>> = OnceLock::new();
     WORKTREE
