@@ -146,8 +146,9 @@ fn the_next_landing_waits_while_a_failed_check_runs_again() {
     case.asks_for(2);
     case.cycles(1);
     case.hang("cand1");
+    case.cycles(2);
     case.wait(TIMEOUT + HOUR);
-    case.cycles(3);
+    case.cycles(2);
     assert_eq!(case.rig.main(), "cand1");
     case.settle("cand1");
     case.cycles(1);
@@ -477,6 +478,27 @@ fn a_revert_that_is_not_needed_any_more_lands_only_when_a_person_approves_it() {
         .with(|s| s.persons = Some([900].into_iter().collect()));
     case.cycles(4);
     assert_ne!(case.rig.main(), "repaired", "a person wants it");
+}
+
+#[test]
+fn a_revert_given_up_while_it_was_tested_does_not_land() {
+    let case = landed("revert-given-up");
+    case.redden("cand1");
+    case.hang("cand2");
+    case.cycles(4);
+    assert_eq!(case.pulls(), 1);
+    case.a_person_resumes();
+    case.settle("cand1");
+    case.rig.host.with(|s| {
+        s.rounds.insert("cand1".into(), 3);
+        for pull in &mut s.ready {
+            pull.approved_at_head = true;
+        }
+    });
+    case.settle("cand2");
+    case.cycles(4);
+    assert_eq!(case.told_of("close the revert #900"), 1);
+    assert_eq!(case.rig.main(), "cand1", "{:?}", case.told.lines());
 }
 
 #[test]
