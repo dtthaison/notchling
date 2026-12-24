@@ -20,6 +20,7 @@ const WATCH: WatchConfig = WatchConfig {
     debounce: Duration::from_millis(300),
     max_latency: Duration::from_secs(2),
     settle: false,
+    shallow: false,
 };
 
 pub struct CodexChildren {

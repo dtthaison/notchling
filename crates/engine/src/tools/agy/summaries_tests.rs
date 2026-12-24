@@ -199,6 +199,69 @@ fn a_young_copy_is_read_again_not_made_again_and_an_old_one_is_remade() {
     }
 }
 
+fn add(db: &Connection, id: &str) {
+    let at = "2026-11-07 10:00:00.000000+00:00";
+    insert(db, id, id, "", "[]", "IDLE", at, 0);
+}
+
+fn listed(root: &Path, copies: &Path) -> Vec<String> {
+    let mut ids: Vec<_> = rows(root, copies, NOW).into_iter().map(|r| r.id).collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn a_database_that_did_not_change_is_not_copied_again() {
+    let root = scratch("same-root");
+    let copies = scratch("same-copy");
+    let db = antigravity_db(&root);
+    add(&db, "a");
+    assert_eq!(listed(&root, &copies), ["a"]);
+    add(
+        &Connection::open(copy_file(&copies)).unwrap(),
+        "in the copy",
+    );
+    assert_eq!(listed(&root, &copies), ["a", "in the copy"], "read again");
+    add(&db, "b");
+    assert_eq!(listed(&root, &copies), ["a", "b"], "copied again");
+    for d in [&root, &copies] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn a_copy_that_was_not_whole_is_made_again() {
+    let root = scratch("half-root");
+    let copies = scratch("half-copy");
+    let db = antigravity_db(&root);
+    add(&db, "a");
+    let in_the_way = with_suffix(&copy_file(&copies), "-wal");
+    std::fs::create_dir(&in_the_way).unwrap();
+    assert_eq!(listed(&root, &copies), [""; 0]);
+    std::fs::remove_dir(&in_the_way).unwrap();
+    assert_eq!(listed(&root, &copies), ["a"]);
+    for d in [&root, &copies] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn an_unchanged_copy_is_kept_for_five_minutes_at_most() {
+    let stamp = |len| [Some((SystemTime::UNIX_EPOCH, len)), None];
+    let made = |from| Made {
+        at: Instant::now(),
+        from,
+    };
+    let (second, five) = (Duration::from_secs(1), Duration::from_secs(300));
+    let kept = made(Some(stamp(1)));
+    assert!(kept.serves(second, Duration::ZERO, stamp(1)));
+    assert!(!kept.serves(second, Duration::ZERO, stamp(2)), "changed");
+    assert!(kept.serves(second, 2 * second, stamp(2)), "young enough");
+    assert!(!kept.serves(five, Duration::ZERO, stamp(1)), "too old");
+    let unsure = made(None);
+    assert!(!unsure.serves(second, Duration::ZERO, stamp(1)));
+}
+
 #[test]
 fn calls_at_the_same_time_do_not_break_each_other() {
     let root = scratch("race-root");

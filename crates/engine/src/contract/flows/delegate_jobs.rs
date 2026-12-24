@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -117,6 +118,23 @@ pub fn claude_transcript(
         .find_map(|p| lookup(cache, &p.dir, session, &record.parent_cwd, now))
 }
 
+fn codex_rollout(
+    cache: &Mutex<TranscriptCache>,
+    (session, ended): (&str, bool),
+    sessions: &Path,
+    now: Timestamp,
+) -> Option<String> {
+    let key = (sessions.to_path_buf(), session.to_owned(), String::new());
+    if ended && matches!(locked(cache).seen(&key, now), Seen::Waiting) {
+        return None;
+    }
+    let found = find_rollout(sessions, session).map(|p| p.to_string_lossy().into_owned());
+    if ended && found.is_none() {
+        locked(cache).record(key, None, now);
+    }
+    found
+}
+
 fn claude_title(account: Option<&str>) -> String {
     match account.filter(|a| !a.is_empty()) {
         Some(account) => crate::words::chat::delegated_claude(account),
@@ -167,31 +185,74 @@ pub fn parents_of(parent: &SessionRef) -> Vec<String> {
     }
 }
 
+pub struct Jobs<'a> {
+    folded: Vec<Cow<'a, Delegation>>,
+    under: HashMap<String, Vec<usize>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub static LISTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl<'a> Jobs<'a> {
+    pub fn of(records: &'a [Delegation]) -> Jobs<'a> {
+        #[cfg(test)]
+        LISTED.with(|listed| listed.set(listed.get() + 1));
+        let folded = record::fold_followups(records);
+        let mut under: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, job) in folded.iter().enumerate() {
+            match under.get_mut(&job.parent_session) {
+                Some(jobs) => jobs.push(i),
+                None => {
+                    under.insert(job.parent_session.clone(), vec![i]);
+                }
+            }
+        }
+        Jobs { folded, under }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.folded.is_empty()
+    }
+
+    pub fn under(&self, parents: &[String]) -> Vec<&Delegation> {
+        let mut found: Vec<usize> = parents
+            .iter()
+            .filter_map(|parent| self.under.get(parent))
+            .flatten()
+            .copied()
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found.into_iter().map(|i| &*self.folded[i]).collect()
+    }
+}
+
 pub fn subagents(
-    records: &[Delegation],
+    jobs: &Jobs<'_>,
     parent: &SessionRef,
     roots: &Roots,
     now: Timestamp,
     alive: &dyn Fn(u32) -> bool,
 ) -> Vec<Subagent> {
-    if records.is_empty() {
+    if jobs.is_empty() {
         return Vec::new();
     }
-    select(records, &parents_of(parent), parent, roots, now, alive)
+    select(jobs, &parents_of(parent), parent, roots, now, alive)
 }
 
 pub fn select(
-    records: &[Delegation],
+    jobs: &Jobs<'_>,
     parents: &[String],
     parent: &SessionRef,
     roots: &Roots,
     now: Timestamp,
     alive: &dyn Fn(u32) -> bool,
 ) -> Vec<Subagent> {
-    record::fold_followups(records)
-        .iter()
-        .filter(|r| parents.contains(&r.parent_session))
-        .map(|r| subagent(r, parent, roots, now, alive))
+    jobs.under(parents)
+        .into_iter()
+        .map(|job| subagent(job, parent, roots, now, alive))
         .collect()
 }
 
@@ -207,6 +268,8 @@ pub fn subagent(
         "claude" => (Tool::Claude, claude_title(record.account.as_deref())),
         _ => (Tool::Codex, "Codex".to_owned()),
     };
+    let state = record.state(now, alive);
+    let over = matches!(state, State::Ended(_));
     let path = record
         .session
         .as_deref()
@@ -216,11 +279,10 @@ pub fn subagent(
                 log.is_file().then_some(log.to_string_lossy().into_owned())
             }
             Tool::Claude => claude_transcript(shared_cache(), record, session, roots, now),
-            _ => find_rollout(&roots.codex_sessions, session)
-                .map(|p| p.to_string_lossy().into_owned()),
+            _ => codex_rollout(shared_cache(), (session, over), &roots.codex_sessions, now),
         })
         .unwrap_or_default();
-    let status = match record.state(now, alive) {
+    let status = match state {
         State::Running => Status::Running,
         State::Ended(End::Ok) if record.needs_checks => Status::NeedsChecks,
         State::Ended(End::Ok) => Status::Completed,

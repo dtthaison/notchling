@@ -17,6 +17,8 @@ name = "notchling-machines"
 path = "src/bin/machines.rs"
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 notchling-agent = { path = "../agent" }
 notchling-cluster = { path = "../cluster" }
 notchling-engine = { path = "../engine" }

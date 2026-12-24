@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::flows::delegate_jobs::LISTED;
 use super::registry::MAX_DEPTH;
 use super::subagents::{ClaudeProjects, Roots, SessionRef};
 use super::{Registry, Tool};
@@ -285,8 +286,14 @@ fn a_second_call_does_not_read_the_delegation_records_again() {
     {
         std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
     }
+    let listed = LISTED.get();
     let second = registry().subagents(&parent, &roots(&dir), now_secs());
     assert_eq!(second.len(), 300, "unchanged files are not opened again");
+    assert_eq!(
+        LISTED.get() - listed,
+        1,
+        "the list is folded once, not once for each of its jobs"
+    );
     for entry in std::fs::read_dir(dir.path("delegations"))
         .unwrap()
         .flatten()

@@ -5,7 +5,7 @@ use super::antigravity::AntigravityProvider;
 use super::channel::Channel;
 use super::claude::ClaudeProvider;
 use super::codex::CodexProvider;
-use super::flows::delegate_jobs;
+use super::flows::delegate_jobs::{self, Jobs};
 use super::notchling::NotchlingProvider;
 use super::subagents::{as_parent, Glance, Roots, SessionRef};
 use super::{Capability, Kind, Provider, Support, Tool};
@@ -94,7 +94,7 @@ impl Registry {
         let records = delegate_jobs::read_folder(&roots.delegations);
         let mut seen: HashSet<String> = HashSet::from([top.id.clone()]);
         let mut out = Vec::new();
-        self.walk(top, 0, &records, roots, now, &mut seen, &mut out);
+        self.walk(top, 0, &Jobs::of(&records), roots, now, &mut seen, &mut out);
         out
     }
 
@@ -103,7 +103,7 @@ impl Registry {
         &self,
         parent: &SessionRef,
         depth: u8,
-        records: &[record::Delegation],
+        jobs: &Jobs<'_>,
         roots: &Roots,
         now: Timestamp,
         seen: &mut HashSet<String>,
@@ -118,7 +118,7 @@ impl Registry {
             .list(parent, roots, now)
             .unwrap_or_default();
         rows.extend(delegate_jobs::subagents(
-            records,
+            jobs,
             parent,
             roots,
             now,
@@ -134,7 +134,7 @@ impl Registry {
             row.depth = depth + 1;
             let child = as_parent(&row);
             out.push(row);
-            self.walk(&child, depth + 1, records, roots, now, seen, out);
+            self.walk(&child, depth + 1, jobs, roots, now, seen, out);
         }
     }
 

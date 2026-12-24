@@ -2,6 +2,7 @@ use super::options::Options;
 use super::outcome::Outcome;
 use notchling_platform::files;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -249,23 +250,23 @@ fn read_one(path: &Path) -> Option<Delegation> {
         .filter(|d| d.version <= Delegation::VERSION)
 }
 
-pub fn fold_followups(records: &[Delegation]) -> Vec<Delegation> {
-    let mut roots: Vec<Delegation> = Vec::new();
-    let mut by_session: HashMap<String, usize> = HashMap::new();
+pub fn fold_followups(records: &[Delegation]) -> Vec<Cow<'_, Delegation>> {
+    let mut roots: Vec<Cow<'_, Delegation>> = Vec::new();
+    let mut by_session: HashMap<&str, usize> = HashMap::new();
     for r in records {
         let root = r
             .followup_of
-            .as_ref()
+            .as_deref()
             .and_then(|s| by_session.get(s))
             .copied();
         let Some(i) = root else {
             if let Some(session) = &r.session {
-                by_session.insert(session.clone(), roots.len());
+                by_session.insert(session, roots.len());
             }
-            roots.push(r.clone());
+            roots.push(Cow::Borrowed(r));
             continue;
         };
-        let target = &mut roots[i];
+        let target = roots[i].to_mut();
         if r.session.is_some() {
             target.session = r.session.clone();
         }
@@ -298,7 +299,7 @@ pub fn fold_followups(records: &[Delegation]) -> Vec<Delegation> {
             target.parent_cwd = r.parent_cwd.clone();
         }
         if let Some(session) = &r.session {
-            by_session.insert(session.clone(), i);
+            by_session.insert(session, i);
         }
     }
     roots

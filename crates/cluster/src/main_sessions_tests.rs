@@ -79,11 +79,13 @@ fn an_id_without_a_known_prefix_is_claude_code_as_before() {
     for id in [
         "0b5c1d2e-1111-4222-8333-944455556666",
         "1234abcd",
-        "job:abcd1234",
         "0123456789abcdef/0b5c1d2e-1111-4222-8333-944455556666",
-        "gemini:g1",
     ] {
         assert_eq!(tool_of_row(id), Some(Tool::Claude), "{id}");
+    }
+    for id in ["gemini:abc", "job:abcd1234"] {
+        assert_eq!(tool_of_row(id), None, "{id}");
+        assert!(may_be_main(&agent(id)).is_err(), "{id}");
     }
     for id in ["0b5c1d2e-1111-4222-8333-944455556666", "1234abcd"] {
         assert_eq!(may_be_main(&agent(id)), Ok(()), "{id}");

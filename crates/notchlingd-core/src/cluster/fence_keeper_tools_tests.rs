@@ -6,7 +6,7 @@ use notchling_cluster::Tool;
 use std::collections::BTreeMap;
 
 #[test]
-fn each_tool_is_fenced_its_own_way_and_any_other_id_gets_the_hook_fence() {
+fn each_tool_is_fenced_its_own_way_and_an_unknown_one_is_left_alone() {
     assert_eq!(fence_of("codex:t1"), Fence::Interrupt);
     assert_eq!(fence_of("agy:a1"), Fence::NotMain);
     assert_eq!(fence_of("notchling:n1"), Fence::NotMain);
@@ -14,11 +14,12 @@ fn each_tool_is_fenced_its_own_way_and_any_other_id_gets_the_hook_fence() {
     for id in [
         "1234abcd",
         "0b5c1d2e-1111-4222-8333-944455556666",
-        "job:abcd1234",
         "0123456789abcdef/1234abcd",
-        "gemini:g1",
     ] {
         assert_eq!(fence_of(id), Fence::Hook, "{id}");
+    }
+    for id in ["gemini:abc", "job:abcd1234"] {
+        assert_eq!(fence_of(id), Fence::NotMain, "{id}");
     }
 }
 

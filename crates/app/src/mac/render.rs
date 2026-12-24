@@ -195,6 +195,7 @@ pub fn run(view: &str, out: &Path, data_root: Option<&Path>) -> i32 {
     let app = Application::new().with_assets(notchling_kit::ui::KitAssets);
     mark("application");
     app.run(move |cx: &mut App| {
+        super::images::install(cx);
         mark("launched");
         crate::mac::app_icons::install();
         mark("app-icons");

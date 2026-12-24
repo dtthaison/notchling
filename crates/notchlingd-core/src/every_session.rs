@@ -194,10 +194,7 @@ pub fn row_tool(row_id: &str) -> Option<RowTool> {
     if let Some(q) = Qualified::parse(row_id) {
         return row_tool(&q.id);
     }
-    RowTool::of_row(row_id).or_else(|| {
-        let bare = !row_id.is_empty() && !row_id.contains(':');
-        bare.then_some(RowTool::Claude)
-    })
+    RowTool::of_session(row_id)
 }
 
 pub fn tool_of(row_id: &str) -> Option<&'static str> {

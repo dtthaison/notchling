@@ -90,7 +90,7 @@ fn name_in(state: &ClusterState, node: &NodeId) -> String {
 }
 
 pub fn fence_of(session: &str) -> ToolFence {
-    tool_of_row(session).map_or(ToolFence::Hook, |tool| adapter(tool).fence)
+    tool_of_row(session).map_or(ToolFence::NotMain, |tool| adapter(tool).fence)
 }
 
 fn compute(

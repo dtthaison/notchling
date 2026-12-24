@@ -120,6 +120,10 @@ impl Vault for Fake {
         })
     }
 
+    fn holds_any(&self) -> bool {
+        self.with(|i| i.seen.values().any(|(exists, _)| *exists))
+    }
+
     fn release(
         &self,
         who: &ReleaseFor,

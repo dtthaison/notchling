@@ -233,6 +233,18 @@ fn only_a_claude_code_job_on_this_mac_takes_it() {
 }
 
 #[test]
+fn a_session_of_an_unknown_tool_has_no_chrome_state() {
+    let fake = Fake::default();
+    let (_d, s) = faked("unknown", &fake);
+    let error = s
+        .ops
+        .call(&app(), ops::SESSION_CHROME, &json!({"id": "gemini:abc"}))
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::BadRequest);
+    assert_eq!(error.message, crate::every_session::UNKNOWN_TOOL);
+}
+
+#[test]
 fn agents_and_the_command_line_cannot_use_it() {
     let fake = Fake::default();
     let (_d, s) = faked("tier", &fake);

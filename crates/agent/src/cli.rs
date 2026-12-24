@@ -534,7 +534,7 @@ fn run_probe(
         }
         Err(e) => {
             let _ = writeln!(err, "{e}");
-            FAILED
+            provider.failed_exit()
         }
     }
 }

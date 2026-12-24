@@ -412,9 +412,13 @@ fn sent_picture(id: &str, path: &std::path::Path, a: Appearance) -> impl IntoEle
             super::page_panel::right_click_path(&copy, event.position, window, cx)
         })
         .child(
-            crate::mac::images::bounded(gpui::img(path.to_path_buf()))
-                .size_full()
-                .object_fit(gpui::ObjectFit::Cover),
+            crate::mac::images::file(
+                path,
+                width - 2.0,
+                SENT_PICTURE - 2.0,
+                crate::chat::image_fit::Fit::Cover,
+            )
+            .size_full(),
         )
 }
 

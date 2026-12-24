@@ -391,7 +391,7 @@ pub(crate) fn run_prompt(
             }
             Err(e) => {
                 printer.error(&masker.mask(&e.to_string()));
-                return deadline.finish(FAILED);
+                return deadline.finish(provider.failed_exit());
             }
         }
     } else if context.is_none()
@@ -663,6 +663,7 @@ pub(crate) fn run_prompt(
         Stop::Done if a.fail_on_deny && outcome.denied > 0 => DENIED,
         Stop::Done => OK,
         Stop::MaxSteps | Stop::Budget => LIMIT,
-        Stop::Interrupted | Stop::Loop | Stop::Error => FAILED,
+        Stop::Error => provider.failed_exit(),
+        Stop::Interrupted | Stop::Loop => FAILED,
     })
 }

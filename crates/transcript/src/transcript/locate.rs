@@ -285,6 +285,10 @@ pub fn successor(path: &str, name: &str) -> Option<String> {
     })
 }
 
+pub fn successor_pending(path: &str, name: &str) -> bool {
+    !search_successor(path, name).settled
+}
+
 pub fn predecessor(path: &str, name: &str) -> Option<String> {
     let dir = Path::new(path).parent()?.to_string_lossy().into_owned();
     remembered(format!("before\n{path}\n{name}"), &dir, || {

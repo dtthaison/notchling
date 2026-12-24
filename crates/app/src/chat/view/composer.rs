@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    deferred, div, img, point, prelude::*, px, relative, App, BoxShadow, Context, Div,
-    ExternalPaths, KeyDownEvent, ObjectFit, PathPromptOptions, SharedString, Stateful, Window,
+    deferred, div, point, prelude::*, px, relative, App, BoxShadow, Context, Div, ExternalPaths,
+    KeyDownEvent, PathPromptOptions, SharedString, Stateful, Window,
 };
 use notchling_kit::labels::Corner;
 use notchling_kit::metric::{
@@ -670,10 +670,9 @@ fn tile(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| text.clone());
     let body = if picture {
-        let shown = crate::mac::images::bounded(img(path.clone()));
-        div()
-            .size_full()
-            .child(shown.size_full().object_fit(ObjectFit::Cover))
+        let fit = crate::chat::image_fit::Fit::Cover;
+        let shown = crate::mac::images::file(&path, width, THUMB_HEIGHT, fit);
+        div().size_full().child(shown.size_full())
     } else {
         div()
             .size_full()

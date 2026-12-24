@@ -1,4 +1,5 @@
 pub mod acp;
+mod active;
 pub mod agent;
 pub mod bounded;
 pub mod browser;

@@ -87,7 +87,7 @@ impl ToolLive {
                 match data.get("row") {
                     Some(Value::Null) | None => {
                         let deleted = data.get("deleted").and_then(Value::as_bool) == Some(true);
-                        if deleted || RowTool::of(id) != RowTool::Notchling {
+                        if deleted || RowTool::of(id) != Some(RowTool::Notchling) {
                             self.rows.insert(id.to_owned(), None);
                         }
                     }
@@ -158,10 +158,11 @@ impl ToolLive {
 
     pub fn overlay(&self, rows: &mut Vec<Agent>) {
         rows.retain(|a| {
-            RowTool::of(&a.id) == RowTool::Claude || !matches!(self.rows.get(&a.id), Some(None))
+            RowTool::of(&a.id).is_none_or(|tool| tool == RowTool::Claude)
+                || !matches!(self.rows.get(&a.id), Some(None))
         });
         for agent in rows.iter_mut() {
-            if RowTool::of(&agent.id) == RowTool::Agy {
+            if RowTool::of(&agent.id) == Some(RowTool::Agy) {
                 if let Some(Some(live)) = self.rows.get(&agent.id) {
                     let transcript = agent.transcript_path.take();
                     let since = agent.since_ms;
@@ -177,7 +178,9 @@ impl ToolLive {
         }
         for (id, live) in &self.rows {
             if let Some(live) = live {
-                if RowTool::of(id) != RowTool::Claude && !rows.iter().any(|a| &a.id == id) {
+                if RowTool::of(id).is_some_and(|tool| tool != RowTool::Claude)
+                    && !rows.iter().any(|a| &a.id == id)
+                {
                     let mut agent = live.clone();
                     if self.is_working(id) {
                         agent.group = AgentGroup::Working;

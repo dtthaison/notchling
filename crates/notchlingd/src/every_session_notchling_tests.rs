@@ -56,3 +56,11 @@ fn a_row_on_another_machine_keeps_its_own_tool() {
     assert_eq!(tool_of(&format!("{node}/a1b2c3")), Some("claude"));
     assert_eq!(tool_of(&format!("{node}/zz:1")), None);
 }
+
+#[test]
+fn a_session_on_another_machine_keeps_its_tool_and_an_unknown_one_has_none() {
+    assert_eq!(tool_of("00000000000000a1/codex:t1"), Some("codex"));
+    assert_eq!(tool_of("00000000000000a1/aa11bb22"), Some("claude"));
+    assert_eq!(tool_of("gemini:abc"), None);
+    assert_eq!(tool_of("00000000000000a1/gemini:abc"), None);
+}

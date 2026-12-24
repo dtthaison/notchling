@@ -157,6 +157,7 @@ pub fn wait(
         debounce: Duration::from_millis(250),
         max_latency: Duration::from_secs(1),
         settle: true,
+        shallow: false,
     };
     let Ok((_watcher, events)) = Watcher::start(vec![system.to_path_buf()], config) else {
         return Waited::CannotWatch;

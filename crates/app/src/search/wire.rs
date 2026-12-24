@@ -1,3 +1,4 @@
+use notchling_engine::contract::Tool;
 use notchling_engine::search::facets::FacetValue;
 use notchling_engine::search::query::filter::Filter;
 use notchling_engine::search::{artifact_id_in, PageEntry, SessionTool};
@@ -178,26 +179,17 @@ pub struct SessionRef {
 
 impl SessionRef {
     pub fn parse(key: &str) -> Option<SessionRef> {
-        if key.is_empty() {
-            return None;
-        }
-        match key.split_once(':') {
-            Some((tool, rest)) => match SessionTool::from_key(tool) {
-                Some(_) if rest.is_empty() => None,
-                Some(tool) => Some(SessionRef {
-                    tool,
-                    session_id: rest.to_owned(),
-                }),
-                None => Some(SessionRef {
-                    tool: SessionTool::Claude,
-                    session_id: key.to_owned(),
-                }),
-            },
-            None => Some(SessionRef {
-                tool: SessionTool::Claude,
-                session_id: key.to_owned(),
-            }),
-        }
+        let named = key
+            .split_once(':')
+            .and_then(|(prefix, id)| Some((Tool::parse(prefix)?, id)));
+        let (tool, id) = match named {
+            Some(named) => named,
+            None => (Tool::of_session(key)?, key),
+        };
+        (!id.is_empty()).then(|| SessionRef {
+            tool: SessionTool::of(tool),
+            session_id: id.to_owned(),
+        })
     }
 
     pub fn key(&self) -> String {
@@ -368,10 +360,10 @@ pub fn parse_page(v: &Value) -> Option<Page> {
 pub fn parse_session(v: &Value) -> Option<SessionRow> {
     let id = text(v, &["key", "id"])?;
     let from_key = SessionRef::parse(&id);
-    let tool = text(v, &["tool", "toolKey"])
-        .and_then(|t| SessionTool::from_key(&t))
-        .or_else(|| from_key.as_ref().map(|r| r.tool))
-        .unwrap_or(SessionTool::Claude);
+    let tool = match text(v, &["tool", "toolKey"]) {
+        Some(key) => SessionTool::from_key(&key)?,
+        None => from_key.as_ref()?.tool,
+    };
     let session_id = text(v, &["session_id", "sessionId", "sessionID"])
         .or_else(|| from_key.map(|r| r.session_id))
         .unwrap_or_else(|| id.clone());
@@ -564,6 +556,23 @@ mod tests {
     }
 
     #[test]
+    fn a_session_of_an_unknown_tool_is_left_out_and_one_without_a_tool_stays() {
+        let r = parse_results(&json!({"sessions": [
+            {"key": "gemini:9", "tool": "gemini"},
+            {"key": "gemini:10"},
+            {"key": "9", "toolKey": "gemini"},
+            {"key": "8"},
+            {"key": "7", "tool": ""}
+        ]}));
+        let got: Vec<(&str, SessionTool)> =
+            r.sessions.iter().map(|s| (s.id.as_str(), s.tool)).collect();
+        assert_eq!(
+            got,
+            [("8", SessionTool::Claude), ("7", SessionTool::Claude)]
+        );
+    }
+
+    #[test]
     fn a_page_list_says_when_it_was_cut_short() {
         let list = parse_pages(
             &json!({"pages": [{"id": "a", "folder": "a-1"}, {"folder": "b-2"}], "truncated": true}),
@@ -586,11 +595,16 @@ mod tests {
         let bare = SessionRef::parse("7c1e-uuid").unwrap();
         assert_eq!(bare.tool, SessionTool::Claude);
         assert_eq!(bare.session_id, "7c1e-uuid");
-        let odd = SessionRef::parse("other:x").unwrap();
+        let starting = SessionRef::parse("claude-new:1").unwrap();
         assert_eq!(
-            (odd.tool, odd.session_id.as_str()),
-            (SessionTool::Claude, "other:x")
+            (starting.tool, starting.session_id.as_str()),
+            (SessionTool::Claude, "claude-new:1")
         );
+        let other = SessionRef::parse("codex-new:1").unwrap();
+        assert_eq!(other.tool, SessionTool::Codex);
+        let long = SessionRef::parse("antigravity:9f").unwrap();
+        assert_eq!(long.key(), "agy:9f");
+        assert_eq!(SessionRef::parse("other:x"), None);
         assert_eq!(SessionRef::parse(""), None);
         assert_eq!(SessionRef::parse("codex:"), None);
     }

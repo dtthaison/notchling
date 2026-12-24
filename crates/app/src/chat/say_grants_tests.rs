@@ -8,7 +8,7 @@ const HOUR: i64 = 3_600_000;
 
 fn session(id: &str, sid: &str, name: &str) -> Session {
     Session {
-        tool: Tool::of(id),
+        tool: Tool::of(id).expect("a known tool"),
         transcript: None,
         agent: Agent {
             id: id.to_owned(),

@@ -1,13 +1,14 @@
 use super::config::{Server, Wire};
-use super::mask;
 use super::stdio::{Launch, STARTED_MARK};
-use super::vault::{self, Used, Vault};
+use super::vault::{self, RelayAsk, Vault};
 use super::vault_refs::{self, Part};
-use notchling_engine::vault::redact::MIN_HIDDEN;
-use notchling_engine::vault::{VaultEntry, USE_TIMEOUT};
+use crate::relay;
+use notchling_engine::providers::http_stream::HttpStream;
+use notchling_engine::vault::VaultEntry;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 const BASE_NAMES: [&str; 8] = [
     "PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "SHELL", "TERM",
@@ -160,46 +161,7 @@ fn sweep(allowed: &[String]) -> String {
 #[derive(Clone)]
 pub struct Headers {
     pub list: Vec<(String, String)>,
-    pub secrets: Vec<String>,
-}
-
-const REASON_NAME_MAX: usize = 40;
-const REASON_URL_MAX: usize = 80;
-
-fn clean(text: &str, allowed: &str, max: usize) -> String {
-    text.chars()
-        .take(max)
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || allowed.contains(c) {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
-}
-
-fn destination(url: &str) -> String {
-    let masked = mask::url(url);
-    let rest = masked.split_once("://").map_or(masked.as_str(), |(_, r)| r);
-    let end = rest.find(['?', '#']).unwrap_or(rest.len());
-    clean(&rest[..end], "._-~/:%@*+=", REASON_URL_MAX)
-}
-
-fn reason(server: &Server, names: &[&String]) -> String {
-    let url = match &server.wire {
-        Wire::Http { url, .. } => destination(url),
-        Wire::Stdio { .. } => String::new(),
-    };
-    format!(
-        "notchling agent: headers {} of MCP server {} for {url}",
-        names
-            .iter()
-            .map(|n| clean(n, "._-", REASON_NAME_MAX))
-            .collect::<Vec<_>>()
-            .join(", "),
-        clean(&server.shown_name(), "._-", REASON_NAME_MAX),
-    )
+    pub via: Option<Arc<dyn HttpStream>>,
 }
 
 pub fn http_headers(
@@ -208,10 +170,10 @@ pub fn http_headers(
     folder: &Path,
     cancel: &AtomicBool,
 ) -> Result<Headers, String> {
-    let Wire::Http { headers, .. } = &server.wire else {
+    let Wire::Http { headers, url, .. } = &server.wire else {
         return Ok(Headers {
             list: Vec::new(),
-            secrets: Vec::new(),
+            via: None,
         });
     };
     let mut parsed: Vec<(String, Vec<Part>)> = Vec::new();
@@ -225,7 +187,7 @@ pub fn http_headers(
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
-            secrets: Vec::new(),
+            via: None,
         });
     }
     let failed = |e: String| {
@@ -238,66 +200,42 @@ pub fn http_headers(
         return Err(failed("The Vault request was cancelled.".into()));
     }
     let found = vault::lookup(vault, &entries).map_err(failed)?;
-    let names: Vec<&String> = parsed
-        .iter()
-        .filter(|(_, parts)| parts.iter().any(|p| matches!(p, Part::Secret { .. })))
-        .map(|(name, _)| name)
-        .collect();
-    let reason = reason(server, &names);
-    let used = vault
+    let vault = vault
         .ok_or(vault::UNREACHABLE.to_string())
-        .and_then(|v| v.values(&entries, &reason, folder, USE_TIMEOUT, cancel))
         .map_err(failed)?;
-    build_headers(server, &parsed, &found, &used)
-}
-
-fn build_headers(
-    server: &Server,
-    parsed: &[(String, Vec<Part>)],
-    found: &BTreeMap<String, VaultEntry>,
-    used: &Used,
-) -> Result<Headers, String> {
-    let mut list = Vec::new();
-    let mut secrets: Vec<String> = Vec::new();
-    let mut hide = |value: &str| {
-        if value.len() >= MIN_HIDDEN && !secrets.iter().any(|s| s == value) {
-            secrets.push(value.to_string());
-        }
-    };
-    for (name, parts) in parsed {
+    let (mut list, mut vars) = (Vec::new(), Vec::new());
+    for (name, parts) in &parsed {
         let mut text = String::new();
         for part in parts {
             match part {
                 Part::Text(t) => text.push_str(t),
                 Part::Secret { entry, field } => {
-                    let var = vault::variable(found, entry, *field)?;
-                    let value = used
-                        .env
-                        .get(&var)
-                        .filter(|v| !v.is_empty())
-                        .ok_or_else(|| {
-                            format!(
-                                "The header {name} of MCP server {} needs {entry} from the Vault, and it's empty.",
-                                server.shown_name()
-                            )
-                        })?;
-                    if value.contains(['\r', '\n']) {
-                        return Err(format!(
-                            "The header {name} of MCP server {} can't hold {entry}: the value has a line break.",
-                            server.shown_name()
-                        ));
+                    let var = vault::variable(&found, entry, *field)?;
+                    text.push_str(&relay::placeholder(&var));
+                    if !vars.contains(&var) {
+                        vars.push(var);
                     }
-                    hide(value);
-                    text.push_str(value);
                 }
             }
         }
         list.push((name.clone(), text));
     }
-    for form in &used.hide {
-        hide(form);
-    }
-    Ok(Headers { list, secrets })
+    let via = relay::origin(url)
+        .and_then(|origin| {
+            let ask = RelayAsk {
+                entries,
+                vars,
+                origin,
+                folder: folder.to_path_buf(),
+                allow_plain: plain_url(url),
+            };
+            vault.relay(&ask).ok_or(vault::NOT_GIVEN.to_string())
+        })
+        .map_err(failed)?;
+    Ok(Headers {
+        list,
+        via: Some(via),
+    })
 }
 
 pub fn loopback(url: &str) -> bool {

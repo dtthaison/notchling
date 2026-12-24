@@ -298,7 +298,9 @@ impl ActingOps {
 
     fn chrome_state(&self, args: &Value) -> Result<Value, ApiError> {
         let id = text_arg(args, "id")?;
-        let own = notchling_engine::contract::Tool::parse(crate::session_asks::tool_of_id(id))
+        let tool =
+            crate::every_session::tool_of(id).ok_or_else(crate::every_session::unknown_tool)?;
+        let own = notchling_engine::contract::Tool::parse(tool)
             .and_then(notchling_engine::contract::chrome::adapter)
             .filter(|a| a.next_turn_op.is_some());
         if let Some(adapter) = own {

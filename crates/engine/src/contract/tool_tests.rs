@@ -43,6 +43,29 @@ fn row_ids_name_their_tool() {
 }
 
 #[test]
+fn a_session_id_without_a_prefix_is_claude_code_and_an_unknown_prefix_has_no_tool() {
+    for (id, tool) in [
+        ("codex:t1", Tool::Codex),
+        ("codex-new:1", Tool::Codex),
+        ("agy:a1", Tool::Antigravity),
+        ("agy-new:a1", Tool::Antigravity),
+        ("antigravity:a1", Tool::Antigravity),
+        ("antigravity-new:a1", Tool::Antigravity),
+        ("notchling:s1", Tool::Notchling),
+        ("notchling-new:1", Tool::Notchling),
+        ("claude-new:1", Tool::Claude),
+        ("aa11bb22", Tool::Claude),
+        ("term-1", Tool::Claude),
+    ] {
+        assert_eq!(Tool::of_session(id), Some(tool), "{id}");
+    }
+    for id in ["", "gemini:abc", "job:abcd1234"] {
+        assert_eq!(Tool::of_session(id), None, "{id}");
+    }
+    assert_eq!(Tool::of_row("claude-new:1"), Some(Tool::Claude));
+}
+
+#[test]
 fn a_row_of_no_known_tool_has_no_tool() {
     for id in [
         "zz:1",

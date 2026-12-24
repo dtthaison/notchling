@@ -25,7 +25,7 @@ pub fn rows(data_dir: &Path, fixture: bool, now_ms: i64) -> Vec<Agent> {
 }
 
 pub fn is_row(id: &str) -> bool {
-    RowTool::of(id) == RowTool::Notchling
+    RowTool::of(id) == Some(RowTool::Notchling)
 }
 
 #[cfg(test)]

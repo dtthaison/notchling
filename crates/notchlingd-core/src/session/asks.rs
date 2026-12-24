@@ -50,18 +50,6 @@ pub fn tool_word(word: &str) -> Option<&'static str> {
     }
 }
 
-pub fn tool_of_id(id: &str) -> &'static str {
-    if id.starts_with("codex:") {
-        "codex"
-    } else if id.starts_with("agy:") {
-        "antigravity"
-    } else if id.starts_with("notchling:") {
-        "notchling"
-    } else {
-        "claude"
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Relation {
     Own,

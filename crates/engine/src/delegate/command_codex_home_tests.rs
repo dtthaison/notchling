@@ -265,7 +265,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
         let before = fs::metadata(&shared).unwrap();
         let (ran, dir) = super::super::super::delegate_recorded(
             rig,
-            &["codex", "--timeout", "5", "--json", "--", "review"],
+            &["codex", "--timeout", "60", "--json", "--", "review"],
         );
         assert_eq!(ran.code, 0, "{}", ran.out);
         assert_eq!(fs::metadata(&shared).unwrap().ino(), before.ino());

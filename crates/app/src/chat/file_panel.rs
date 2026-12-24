@@ -144,11 +144,21 @@ pub fn stamp(path: &Path) -> Stamp {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Body {
-    Markdown { text: String, cut: bool },
-    Text { text: String, cut: bool },
+    Markdown {
+        text: String,
+        cut: bool,
+    },
+    Text {
+        text: String,
+        cut: bool,
+    },
     Code(Code),
     Jsonl(Jsonl),
-    Image { format: Pic, bytes: Vec<u8> },
+    Image {
+        format: Pic,
+        bytes: Vec<u8>,
+        size: Option<(u32, u32)>,
+    },
     Other,
     Loading,
     Missing(String),
@@ -275,7 +285,11 @@ pub fn load(path: &Path) -> Loaded {
     let cut = pic(path).is_none() && bytes.len() > MAX_TEXT;
     let head_end = bytes.len().min(SNIFF);
     let body = match kind(path, &bytes[..head_end]) {
-        Kind::Image(format) if bytes.len() as u64 <= MAX_IMAGE => Body::Image { format, bytes },
+        Kind::Image(format) if bytes.len() as u64 <= MAX_IMAGE => Body::Image {
+            format,
+            size: crate::chat::image_fit::dimensions(&bytes),
+            bytes,
+        },
         Kind::Markdown | Kind::Html | Kind::Text | Kind::Code(_) | Kind::Json | Kind::Jsonl
             if bytes.is_empty() =>
         {
@@ -421,9 +435,21 @@ mod tests {
             load(&png).body,
             Body::Image {
                 format: Pic::Png,
-                bytes: b"bytes".to_vec()
+                bytes: b"bytes".to_vec(),
+                size: None
             }
         );
+        let real = s.path().join("real.png");
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(30, 20)
+            .write_to(&mut encoded, image::ImageFormat::Png)
+            .unwrap();
+        std::fs::write(&real, encoded.into_inner()).unwrap();
+        let size = match load(&real).body {
+            Body::Image { size, .. } => size,
+            _ => None,
+        };
+        assert_eq!(size, Some((30, 20)), "worked out once, at load");
         let gone = s.path().join("gone.md");
         let loaded = load(&gone);
         assert_eq!(loaded.stamp, None);

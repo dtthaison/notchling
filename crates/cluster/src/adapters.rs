@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 use super::core::{CALL_MS, START_CALL_MS};
-use super::id::Tool;
+use super::id::{Qualified, Tool};
 use super::shell_job::CODEX_SECRETS;
 use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::versions::Tool as VersionTool;
@@ -132,11 +132,14 @@ pub fn parse(name: &str) -> Option<Tool> {
 }
 
 pub fn of_row(id: &str) -> Option<Tool> {
+    if let Some(q) = Qualified::parse(id) {
+        return of_row(&q.id);
+    }
     if id.starts_with(SHELL_ROW) {
         return Some(Tool::Shell);
     }
-    let named = RowTool::of_row(id).and_then(|row| ADAPTERS.iter().find(|a| a.row == Some(row)));
-    Some(named.map_or(Tool::Claude, |a| a.tool))
+    let row = RowTool::of_session(id)?;
+    ADAPTERS.iter().find(|a| a.row == Some(row)).map(|a| a.tool)
 }
 
 pub fn row_tool(row_tool: Option<&str>, id: &str) -> Option<Tool> {

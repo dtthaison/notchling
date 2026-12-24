@@ -156,13 +156,15 @@ impl Loader {
         super::rename::overlay(&self.root.data_dir, &mut agents);
         let mut sessions: Vec<Session> = agents
             .into_iter()
-            .map(|agent| Session {
-                transcript: listed
-                    .iter()
-                    .find(|s| s.agent.id == agent.id)
-                    .and_then(|s| s.transcript.clone()),
-                tool: Tool::of(&agent.id),
-                agent,
+            .filter_map(|agent| {
+                Some(Session {
+                    transcript: listed
+                        .iter()
+                        .find(|s| s.agent.id == agent.id)
+                        .and_then(|s| s.transcript.clone()),
+                    tool: Tool::of(&agent.id)?,
+                    agent,
+                })
             })
             .collect();
         let hidden = super::sidebar_completed::all_ids(&sessions);
@@ -425,6 +427,26 @@ mod tests {
         let none = Loader::new(DataRoot::fixture(empty.path())).load(Some("x"), 1_000);
         assert_eq!(none.selected, None);
         assert!(none.sessions.is_empty() && none.conversation.items.is_empty());
+    }
+
+    #[test]
+    fn a_row_of_a_tool_this_version_does_not_know_is_not_in_the_sidebar() {
+        let s = crate::testutil::Scratch::new("loader-unknown-tool");
+        terminal_world(&s);
+        let mut loader = Loader::new(DataRoot::fixture(s.path()));
+        let claude = loader.load(None, 1_000).sessions[0].agent.clone();
+        let sent = ["term-1", "gemini:abc", "00000000000000a1/gemini:abc"].map(|id| Agent {
+            id: id.to_owned(),
+            ..claude.clone()
+        });
+        let loaded = loader.load_from(Some("gemini:abc"), Some(sent.to_vec()), 2_000);
+        let listed: Vec<&str> = loaded
+            .sessions
+            .iter()
+            .map(|r| r.agent.id.as_str())
+            .collect();
+        assert_eq!(listed, ["term-1"]);
+        assert_eq!(loaded.selected.as_deref(), Some("term-1"));
     }
 
     #[test]

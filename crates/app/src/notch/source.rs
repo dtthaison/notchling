@@ -172,6 +172,7 @@ impl Source {
                     .poll(&self.root.roots(), &Probes::from_proc(), now_ms)
             }
         };
+        agents.retain(|agent| RowTool::of(&agent.id).is_some());
         let projects = self.root.projects_dir();
         let mut snapshots = HashMap::new();
         for agent in &agents {
@@ -185,8 +186,8 @@ impl Source {
         self.locator.retain(&agents);
         for agent in self.foreign_rows(live, now_ms) {
             let conversation = match RowTool::of(&agent.id) {
-                RowTool::Codex => agent.transcript_path.as_deref().map(codex::read),
-                RowTool::Agy if live.is_open(&agent.id) => {
+                Some(RowTool::Codex) => agent.transcript_path.as_deref().map(codex::read),
+                Some(RowTool::Agy) if live.is_open(&agent.id) => {
                     self.agy_reader.as_ref().and_then(|read| read(&agent.id))
                 }
                 _ => None,
@@ -296,6 +297,20 @@ mod tests {
             .requests
             .values()
             .any(|r| r.kind == super::super::requests::RequestKind::Permission));
+    }
+
+    #[test]
+    fn a_row_of_a_tool_this_version_does_not_know_is_not_in_the_notch() {
+        let mut source = Source::keeping_everything(fixture());
+        let now = fixture_clock(&source.load(0).agents);
+        let claude = source.load(now).agents[0].clone();
+        let sent = [&claude.id, "gemini:abc", "00000000000000a1/gemini:abc"].map(|id| Agent {
+            id: id.to_owned(),
+            ..claude.clone()
+        });
+        let loaded = source.load_from(Some(sent.to_vec()), None, now);
+        assert!(loaded.agents.iter().any(|a| a.id == claude.id));
+        assert!(loaded.agents.iter().all(|a| !a.id.contains("gemini")));
     }
 
     #[test]
