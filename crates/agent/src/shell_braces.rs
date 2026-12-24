@@ -3,6 +3,17 @@ const MARKS_MOST: usize = 512;
 
 pub(crate) type Marked = Vec<(char, bool)>;
 
+fn letters(inner: &[(char, bool)]) -> Option<Vec<Marked>> {
+    let [(first, _), ('.', _), ('.', _), (last, _)] = inner else {
+        return None;
+    };
+    if !first.is_ascii_alphabetic() || !last.is_ascii_alphabetic() {
+        return None;
+    }
+    let each = *first.min(last)..=*first.max(last);
+    Some(each.map(|c| vec![(c, false)]).collect())
+}
+
 fn choices(word: &[(char, bool)], open: usize) -> Option<(Vec<Marked>, usize)> {
     let (mut depth, mut from) = (0, open + 1);
     let mut found = Vec::new();
@@ -13,7 +24,10 @@ fn choices(word: &[(char, bool)], open: usize) -> Option<(Vec<Marked>, usize)> {
                 depth -= 1;
                 if depth == 0 {
                     found.push(word[from..at].to_vec());
-                    return (found.len() > 1).then_some((found, at));
+                    if found.len() == 1 {
+                        return letters(&word[from..at]).map(|each| (each, at));
+                    }
+                    return Some((found, at));
                 }
             }
             (',', true) if depth == 1 => {
@@ -75,6 +89,10 @@ mod tests {
             ("{}", vec!["{}"]),
             ("{a}", vec!["{a}"]),
             ("{1..3}", vec!["{1..3}"]),
+            ("{a..c}x", vec!["ax", "bx", "cx"]),
+            ("{c..a}", vec!["a", "b", "c"]),
+            ("{a..}", vec!["{a..}"]),
+            ("{a..c,d}", vec!["a..c", "d"]),
             ("{a,b", vec!["{a,b"]),
             ("a,b}", vec!["a,b}"]),
             ("{{a,b}", vec!["{a", "{b"]),

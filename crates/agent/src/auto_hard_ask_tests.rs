@@ -187,3 +187,51 @@ fn the_reason_names_the_tool() {
     let reason = bash("git push").unwrap();
     assert!(reason.starts_with("Bash pushes to a remote"), "{reason}");
 }
+
+#[test]
+fn files_that_start_something_by_themselves_are_known() {
+    let folder = Path::new("project");
+    let starts = |path: &str| starts_itself(Some(folder), &json!({"file_path": path}));
+    for path in [
+        ".vscode/tasks.json",
+        ".githooks/pre-commit",
+        "sub/.husky/pre-push",
+        ".github/workflows/ci.yml",
+        ".buildkite/pipeline.yml",
+        ".mise/config.toml",
+        "mise.toml",
+        ".mise.local.toml",
+        ".envrc",
+        ".lefthook.yml",
+        "lefthook-local.toml",
+        ".simple-git-hooks.json",
+        "azure-pipelines.yml",
+        "bitbucket-pipelines.yml",
+        ".drone.yml",
+        "Jenkinsfile",
+        "AGENTS.md",
+        "AGENTS.override.md",
+        "CLAUDE.local.md",
+        "sub/CLAUDE.md",
+        ".cursorrules",
+        ".clinerules/one.md",
+        ".exrc",
+        ".nvim.lua",
+        ".devcontainer.json",
+        "app.code-workspace",
+        ".dir-locals.el",
+    ] {
+        assert!(starts(path), "{path}");
+    }
+    for path in [
+        "src/main.rs",
+        "README.md",
+        "docs/claude-notes.md",
+        "promise.toml",
+        "github/a.txt",
+        "src/agents/mod.rs",
+        "lefthook",
+    ] {
+        assert!(!starts(path), "{path}");
+    }
+}

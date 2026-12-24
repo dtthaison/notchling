@@ -33,6 +33,11 @@ pub(crate) fn part_of_name(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == OWN
 }
 
+pub(crate) fn ends_in_a_name(text: &str) -> bool {
+    let rest = text.trim_end_matches(part_of_name);
+    rest.len() < text.len() && rest.ends_with('$')
+}
+
 #[derive(Default)]
 struct Word {
     text: String,
@@ -46,13 +51,8 @@ struct Word {
 }
 
 impl Word {
-    fn ends_in_a_name(&self) -> bool {
-        let rest = self.whole.trim_end_matches(part_of_name);
-        rest.len() < self.whole.len() && rest.ends_with('$')
-    }
-
     fn push(&mut self, c: char) {
-        if std::mem::take(&mut self.edge) && part_of_name(c) && self.ends_in_a_name() {
+        if std::mem::take(&mut self.edge) && part_of_name(c) && ends_in_a_name(&self.whole) {
             self.whole.push(EDGE);
         }
         self.text.push(c);

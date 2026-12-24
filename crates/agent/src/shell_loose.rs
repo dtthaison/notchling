@@ -159,7 +159,8 @@ fn add(mut cmd: Command, look: &Look, out: &mut Vec<Step>) -> Option<()> {
         return Some(());
     }
     let unknown = Dirs::unknown();
-    let here = if bare.elsewhere { &unknown } else { look.here };
+    let moved = bare.moved.as_ref().map(|to| look.here.moved(to));
+    let here = moved.as_ref().unwrap_or(look.here);
     let name = name_of(head);
     for script in kept_scripts(&cmd) {
         let text = Text {

@@ -1,4 +1,5 @@
 use crate::shell_braces;
+use crate::shell_split::EDGE;
 
 pub(crate) const MAX_DEPTH: usize = 6;
 const NESTED_MOST: usize = 64;
@@ -178,13 +179,13 @@ impl Reader<'_> {
 
     fn close_word(&mut self) -> Option<()> {
         let marks = std::mem::take(&mut self.braces);
-        if marks.len() < 3 {
+        if marks.len() < 2 {
             return Some(());
         }
         let word = self.text[self.word..].char_indices();
         let word = word.map(|(at, c)| (c, marks.contains(&(self.word + at))));
         let words = shell_braces::expand(word.collect())?;
-        if words.len() > 1 {
+        if words.len() > 1 || words.iter().any(|word| *word != self.text[self.word..]) {
             let whole = |word: String| match word.strip_prefix('#') {
                 Some(rest) => format!("\\#{rest}"),
                 None => word,
@@ -238,21 +239,23 @@ impl Reader<'_> {
         self.at = end + 1;
         let argument = matches!(inner.as_str(), "@" | "*")
             || !inner.is_empty() && inner.chars().all(|c| c.is_ascii_digit());
-        if argument && !joined {
-            let word = self.flat.argument();
-            self.push(&word);
-        } else if !joined && !inner.is_empty() && inner.chars().all(named) {
-            self.push(&format!("${inner}"));
-        } else if let Some(choice) = choice(&inner).filter(|_| !joined) {
+        let word = if argument {
+            self.flat.argument()
+        } else if !inner.is_empty() && inner.chars().all(named) {
+            format!("${inner}")
+        } else if let Some(choice) = choice(&inner) {
             if choice.sets {
                 let value = choice.words[..1].to_vec();
                 self.flat.choices.push((choice.name, value));
             }
-            let word = self.flat.choose(choice.words);
-            self.push(&word);
+            self.flat.choose(choice.words)
         } else {
             values(&inner, self.flat, self.depth + 1)?;
-            self.push(PART);
+            PART.to_string()
+        };
+        self.push(&word);
+        if joined {
+            self.push(EDGE.encode_utf8(&mut [0; 4]));
         }
         Some(())
     }
@@ -281,7 +284,10 @@ impl Reader<'_> {
             Some(c @ ('0'..='9' | '@' | '*')) => {
                 let joined = self.c.get(self.at + 2).is_some_and(|c| named(*c));
                 let word = self.flat.argument();
-                self.push(if joined || c == '0' { PART } else { &word });
+                self.push(if c == '0' { PART } else { &word });
+                if joined {
+                    self.push(EDGE.encode_utf8(&mut [0; 4]));
+                }
                 self.at += 2;
                 Some(())
             }

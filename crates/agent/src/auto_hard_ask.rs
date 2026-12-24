@@ -62,14 +62,20 @@ const COMMANDS: &[(&str, &str)] = &[
 
 pub(crate) const GIT_SETTINGS: &str = "changes Git's config or hooks";
 
-const STARTS_ITSELF: &str = r"(?i)(^|/)\.(vscode|idea|husky|devcontainer|github|gitlab|circleci|cargo|mvn|zed|cursor|agents)(/|$)|(^|/)(\.mcp\.json|\.gitmodules|\.gitattributes|\.lfsconfig|\.envrc|\.yarnrc(\.yml)?|\.npmrc|\.pnpmfile\.c?js|\.ripgreprc|\.pre-commit-config\.ya?ml|\.gitlab-ci\.yml|\.travis\.yml|jenkinsfile|lefthook[^/]*\.ya?ml|agents\.md|claude\.md|gemini\.md)$";
+const STARTS_ITSELF: &[&str] = &[
+    r"(^|/)\.(vscode|idea|zed|cursor|agents|clinerules|windsurf|roo|kiro)(/|$)",
+    r"(^|/)\.(husky|githooks|devcontainer|github|gitlab|circleci|buildkite|woodpecker|cargo|mvn|mise)(/|$)",
+    r"(^|/)(\.mcp\.json|\.gitmodules|\.gitattributes|\.lfsconfig|\.envrc|\.yarnrc(\.yml)?|\.npmrc|\.pnpmfile\.c?js|\.ripgreprc)$",
+    r"(^|/)(\.pre-commit-config\.ya?ml|\.?lefthook[^/]*\.[a-z]+|\.?simple-git-hooks\.[a-z]+|\.?mise(\.[^/]+)?\.toml)$",
+    r"(^|/)(\.gitlab-ci\.yml|\.travis\.yml|\.drone\.yml|\.cirrus\.yml|appveyor\.yml|(azure|bitbucket)-pipelines\.ya?ml|jenkinsfile)$",
+    r"(^|/)((agents|claude|gemini)(\.[^/]+)?\.md|\.cursorrules|\.windsurfrules)$",
+    r"(^|/)(\.exrc|\.nvimrc|\.nvim\.lua|\.vimrc|\.dir-locals\.el|\.devcontainer\.json|[^/]+\.code-workspace)$",
+];
 
 pub(crate) fn starts_itself(folder: Option<&Path>, input: &Value) -> bool {
     static STARTS: OnceLock<Option<Regex>> = OnceLock::new();
-    let Some(re) = STARTS
-        .get_or_init(|| Regex::new(STARTS_ITSELF).ok())
-        .as_ref()
-    else {
+    let all = || Regex::new(&format!("(?i){}", STARTS_ITSELF.join("|"))).ok();
+    let Some(re) = STARTS.get_or_init(all).as_ref() else {
         return true;
     };
     ["file_path", "path", "notebook_path"]

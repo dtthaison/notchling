@@ -27,11 +27,40 @@ const XARGS: &[&str] = &[
     "--process-slot-var",
 ];
 
+const RUNS: &[(&str, &[&str])] = &[
+    ("asdf rbenv pyenv nodenv bundle yarn", &["exec"]),
+    ("npm pnpm mise", &["exec", "x"]),
+    ("poetry pipenv pdm rye hatch uv", &["run"]),
+];
+const RUN_VALUES: &[&str] = &[
+    "-p",
+    "-w",
+    "-P",
+    "--package",
+    "--workspace",
+    "--with",
+    "--with-editable",
+    "--with-requirements",
+    "--python",
+    "--extra",
+    "--group",
+    "--only-group",
+    "--no-group",
+    "--project",
+    "--directory",
+    "--env-file",
+    "--index",
+    "--index-url",
+    "--extra-index-url",
+    "--default-index",
+    "--cache-dir",
+];
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Bare {
     pub cmd: Command,
     pub before: Vec<String>,
-    pub elsewhere: bool,
+    pub moved: Option<String>,
     pub unread: bool,
 }
 
@@ -60,6 +89,23 @@ fn options(words: &[String], valued: &[&str]) -> usize {
     i.min(words.len())
 }
 
+fn moved(own: &[String], names: &[&str]) -> Option<String> {
+    let mut to = own.iter().enumerate().filter_map(|(at, arg)| {
+        let name = names.iter().find(|name| arg.starts_with(**name))?;
+        let rest = &arg[name.len()..];
+        Some(match rest.strip_prefix('=').unwrap_or(rest) {
+            "" => own.get(at + 1).cloned().unwrap_or_default(),
+            attached => attached.to_string(),
+        })
+    });
+    let first = to.next()?;
+    Some(if to.next().is_some() {
+        String::new()
+    } else {
+        first
+    })
+}
+
 fn env_words(args: &[String], found: &mut Bare) -> Option<usize> {
     let valued = ["-u", "-C", "-P", "--unset", "--chdir"];
     let mut from = 0;
@@ -69,9 +115,7 @@ fn env_words(args: &[String], found: &mut Bare) -> Option<usize> {
         found.unread |= own
             .iter()
             .any(|arg| arg.starts_with("-S") || arg.starts_with("--split-string"));
-        found.elsewhere |= own
-            .iter()
-            .any(|arg| arg.starts_with("-C") || arg.starts_with("--chdir"));
+        found.moved = found.moved.take().or(moved(own, &["-C", "--chdir"]));
         from += more;
         if args.get(from).is_none_or(|arg| arg != "-") {
             break;
@@ -86,6 +130,42 @@ fn env_words(args: &[String], found: &mut Bare) -> Option<usize> {
     }
     found.cmd.env.extend(set);
     Some(skip)
+}
+
+fn tool_runs(name: &str, args: &[String], found: &mut Bare) -> Option<usize> {
+    let first = args.first().map_or("", String::as_str);
+    let has = |(names, subs): &&(&str, &[&str])| {
+        names.split(' ').any(|own| own == name) && subs.contains(&first)
+    };
+    let from = match name {
+        "npx" | "pnpx" | "bunx" => 0,
+        "direnv" if first == "exec" => return Some(2),
+        _ => RUNS.iter().find(has).map(|_| 1)?,
+    };
+    let more = options(&args[from..], RUN_VALUES);
+    let own = &args[from..from + more];
+    let script = |arg: &String| arg == "-c" || arg.starts_with("--call");
+    found.unread |= name.starts_with("np") && own.iter().any(script);
+    found.moved = found.moved.take().or(moved(own, &["--directory"]));
+    Some(from + more)
+}
+
+fn as_python(name: &str, before: &[String], cmd: &mut Command) {
+    let Some(first) = cmd.words.first().filter(|_| name == "uv") else {
+        return;
+    };
+    let module = before.iter().any(|arg| arg == "-m" || arg == "--module");
+    let script = before.iter().any(|arg| arg == "-s" || arg == "--script");
+    let own: &[&str] = match () {
+        _ if module => &["python3", "-m"],
+        _ if script || first == "-" || first.ends_with(".py") => &["python3"],
+        _ => return,
+    };
+    for word in own.iter().rev() {
+        cmd.words.insert(0, word.to_string());
+        cmd.glob.insert(0, false);
+        cmd.open.insert(0, false);
+    }
 }
 
 fn skipped(name: &str, args: &[String], found: &mut Bare) -> Option<usize> {
@@ -113,7 +193,7 @@ fn skipped(name: &str, args: &[String], found: &mut Bare) -> Option<usize> {
         "xcrun" => options(args, &["-sdk", "--sdk", "-toolchain", "--toolchain"]),
         "coproc" => usize::from(args.get(1).is_some_and(|word| word == "{")),
         "env" => return env_words(args, found),
-        _ => return None,
+        _ => return tool_runs(name, args, found),
     };
     Some(skip)
 }
@@ -135,9 +215,10 @@ pub(crate) fn strip(cmd: &Command) -> Bare {
             break;
         };
         let cut = (1 + skip).min(found.cmd.words.len());
-        found.before.push(name);
-        found.before.extend(found.cmd.words[1..cut].iter().cloned());
+        let own = found.cmd.words[..cut].to_vec();
         found.cmd = without(&found.cmd, cut);
+        as_python(&name, &own, &mut found.cmd);
+        found.before.extend(own);
         let leading = found.cmd.words.iter().take_while(|word| assignment(word));
         let leading = leading.count();
         let set = found.cmd.words[..leading].to_vec();
@@ -149,4 +230,84 @@ pub(crate) fn strip(cmd: &Command) -> Bare {
 
 pub(crate) fn bare(cmd: &Command) -> Command {
     strip(cmd).cmd
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all(cases: &[(&str, &str)]) {
+        for (command, inner) in cases {
+            let words: Vec<String> = command.split(' ').map(str::to_string).collect();
+            let flags = vec![false; words.len()];
+            let found = strip(&Command {
+                words,
+                glob: flags.clone(),
+                open: flags,
+                ..Command::default()
+            });
+            let unread = if found.unread { "?" } else { "" };
+            let moved = found.moved.map(|to| format!("@{to}")).unwrap_or_default();
+            let read = found.cmd.words.join(" ") + unread + &moved;
+            assert_eq!(read, *inner, "{command}");
+            assert_eq!(found.cmd.glob.len(), found.cmd.words.len(), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_wrapper_with_its_options_is_taken_off() {
+        all(&[
+            ("ls -la", "ls -la"),
+            ("timeout --signal=KILL -k 1 5 ls", "ls"),
+            ("timeout --kill-after 1 5 ls", "ls"),
+            ("nice -n 5 nohup ls", "ls"),
+            ("nice --adjustment=5 ls", "ls"),
+            ("/usr/bin/time -o out ls", "ls"),
+            ("time -p ls", "ls"),
+            ("arch -x86_64 ls", "ls"),
+            ("arch", "arch"),
+            ("xcrun --sdk macosx ls", "ls"),
+            ("env -u A B=1 ls", "ls"),
+            ("env - ls", "ls"),
+            ("env -C sub ls", "ls@sub"),
+            ("env --chdir=sub ls", "ls@sub"),
+            ("env -Csub ls", "ls@sub"),
+            ("env -C sub -C more ls", "ls@"),
+            ("env -S ls", "ls?"),
+            ("env", "env"),
+            ("xargs -I {} -n 1 ls {}", "ls {}"),
+            ("command -v ls", ""),
+            ("exec -a x ls", "ls"),
+            ("caffeinate -i -t 5 ls", "ls"),
+        ]);
+    }
+
+    #[test]
+    fn a_tool_that_runs_a_command_is_taken_off_too() {
+        all(&[
+            ("poetry run ls -a", "ls -a"),
+            ("poetry install", "poetry install"),
+            ("pipenv run python3 x.py", "python3 x.py"),
+            ("bundle exec rake", "rake"),
+            ("bundle install", "bundle install"),
+            ("npm exec -- ls -a", "ls -a"),
+            ("npm x --package=y ls", "ls"),
+            ("npm run x", "npm run x"),
+            ("npm exec -c ls", "ls?"),
+            ("npx --yes tsx x.ts", "tsx x.ts"),
+            ("npx -c ls", "ls?"),
+            ("pnpm exec ls", "ls"),
+            ("mise x -- ls", "ls"),
+            ("direnv exec . ls", "ls"),
+            ("uv run ls", "ls"),
+            ("uv run --with x --python 3.12 python x.py", "python x.py"),
+            ("uv run x.py -a", "python3 x.py -a"),
+            ("uv run --directory sub x.py", "python3 x.py@sub"),
+            ("uv run -m x.y -a", "python3 -m x.y -a"),
+            ("uv run --script x -a", "python3 x -a"),
+            ("uv run -", "python3 -"),
+            ("uv pip install x", "uv pip install x"),
+            ("uv run", ""),
+        ]);
+    }
 }

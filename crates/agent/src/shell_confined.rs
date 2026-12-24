@@ -401,9 +401,7 @@ pub(crate) fn runs(steps: &[Step], folder: Option<&Path>) -> Vec<Run> {
     }
     let mut found = Vec::new();
     for step in steps {
-        if !code_in(step) {
-            placed(&step.cmd, step.dir.as_deref(), &mut found);
-        }
+        placed(&step.cmd, step.dir.as_deref(), &mut found);
     }
     found
         .into_iter()

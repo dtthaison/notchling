@@ -224,11 +224,79 @@ fn writable_project_protection_follows_worktree_metadata() {
         common.join("hooks"),
         common.join("config"),
         worktree.join("config.worktree"),
+        worktree.join("commondir"),
         repo.join(".notchling"),
         repo.join(".zshrc"),
     ] {
         assert!(protected.contains(&path), "{path:?}");
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_sandboxed_command_cannot_give_the_project_other_git_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (repo, plain) = (root.join("repo"), root.join("plain"));
+    std::fs::create_dir(&plain).unwrap();
+    let mut init = std::process::Command::new("git");
+    init.args(["init", "-q"])
+        .arg(&repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    assert!(init.status().unwrap().success());
+    let env = [
+        ("PATH", std::env::var("PATH").unwrap()),
+        ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
+        ("GIT_CONFIG_NOSYSTEM", "1".into()),
+    ];
+    let bash = Bash::with_env(env.map(|(name, value)| (name.to_string(), value)).to_vec());
+    let run = |at: &Path, command: &str| {
+        let mut protected = Vec::new();
+        protect_project(&mut protected, at);
+        let policy = Policy {
+            cwd: at.to_path_buf(),
+            writable: Vec::new(),
+            protected,
+            denied: Vec::new(),
+            socket: None,
+            network: false,
+            read_only: false,
+        };
+        let mut ctx = ToolContext::new(at.to_path_buf(), Arc::new(AtomicBool::new(false)));
+        ctx.shell_profile = Some(Arc::from(sandbox::profile(&policy).unwrap()));
+        bash.run(&json!({"command": command, "timeout": 20000}), &ctx)
+    };
+    let probe = run(&repo, "exit 0");
+    if probe.is_error {
+        assert!(std::env::var_os("CI").is_none(), "{}", probe.content);
+        return;
+    }
+    let who = "-c user.name=x -c user.email=x@example.com -c commit.gpgsign=false";
+    let work = format!("printf x > a && git add a && git {who} commit -q -m x && git status");
+    let done = run(&repo, &work);
+    assert!(!done.is_error, "{}", done.content);
+    for command in [
+        "printf ../../other > .git/commondir",
+        "printf x >> .git/config",
+        "mkdir -p .git/hooks && printf x > .git/hooks/post-index-change",
+        "mv .git was",
+        "ln -s ../other .git/commondir",
+    ] {
+        let refused = run(&repo, command);
+        assert!(refused.is_error, "{command}: {}", refused.content);
+    }
+    assert!(repo.join(".git/index").exists());
+    assert!(repo.join(".git/commondir").symlink_metadata().is_err());
+    for command in [
+        "printf 'gitdir: other' > .git",
+        "mkdir .git",
+        "ln -s other .git",
+    ] {
+        let refused = run(&plain, command);
+        assert!(refused.is_error, "{command}: {}", refused.content);
+    }
+    assert!(plain.join(".git").symlink_metadata().is_err());
 }
 
 #[cfg(unix)]

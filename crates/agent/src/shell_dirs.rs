@@ -45,6 +45,19 @@ impl Dirs {
         }
     }
 
+    pub fn moved(&self, given: &str) -> Dirs {
+        let known = !given.is_empty() && !given.contains(['$', '~', '*', '?', '[']);
+        let mut to = Dirs::default();
+        for dir in &self.0 {
+            let dir = match dir {
+                _ if Path::new(given).is_absolute() => Some(Path::new("/")),
+                dir => dir.as_deref(),
+            };
+            to.put(dir.filter(|_| known).map(|dir| lexical(&dir.join(given))));
+        }
+        to
+    }
+
     pub fn add(&mut self, other: &Dirs) {
         other.0.iter().for_each(|dir| self.put(dir.clone()));
     }

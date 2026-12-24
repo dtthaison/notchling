@@ -2,7 +2,7 @@ use crate::auto_hard_ask::{forms, secret_in_url, SECRET_READ, SECRET_URL};
 use crate::auto_shell::{name_of, Check, NOT_PLAIN, SCRIPTS, SHELLS};
 use crate::sandbox_paths::sensitive;
 use crate::shell_programs::{program, run_words, Program};
-use crate::shell_split::{part_of_name, split, Command, EDGE};
+use crate::shell_split::{ends_in_a_name, part_of_name, split, Command, EDGE};
 use crate::tools::paths;
 use regex::Regex;
 use std::collections::HashMap;
@@ -172,6 +172,9 @@ impl Walk {
                 Some(value) => {
                     globbed |= value.contains(GLOBS);
                     out.push_str(value);
+                    if end > len && ends_in_a_name(value) {
+                        out.push(EDGE);
+                    }
                 }
                 None => {
                     out.push('$');
@@ -383,6 +386,26 @@ fn flag_value(arg: &str) -> Option<&str> {
     }
 }
 
+fn attached_path(arg: &str) -> Option<&str> {
+    let body = arg
+        .strip_prefix('-')
+        .filter(|body| !body.starts_with('-'))?;
+    let (at, _) = body.char_indices().skip(1).find(|(at, _)| {
+        let tail = &body[*at..];
+        tail.starts_with(['.', '/', '~']) || tail.starts_with("id_")
+    })?;
+    (!body[..at].ends_with('e')).then_some(&body[at..])
+}
+
+fn list_files(name: &str, args: &[String]) -> Vec<String> {
+    match name {
+        "file" => option_values(args, &['f', 'm'], &["--files-from", "--magic-file"]),
+        "wc" | "du" => option_values(args, &[], &["--files0-from"]),
+        "xargs" => option_values(args, &['a'], &["--arg-file"]),
+        _ => Vec::new(),
+    }
+}
+
 fn read_words<'a>(name: &str, args: &'a [String]) -> Vec<&'a str> {
     let ends = |arg: &str, letter: char, longs: &[&str]| {
         longs.contains(&arg)
@@ -406,7 +429,7 @@ fn read_words<'a>(name: &str, args: &'a [String]) -> Vec<&'a str> {
             let short =
                 !arg.starts_with("--") && matches!(arg.as_bytes().get(1), Some(b'e' | b'f'));
             first &= !(takes && (short || patterns.iter().chain(&files).any(named)));
-            out.extend(flag_value(arg));
+            out.extend(flag_value(arg).or_else(|| attached_path(arg)));
         } else if !std::mem::take(&mut first) {
             out.push(arg);
         }
@@ -462,6 +485,10 @@ pub(crate) fn paths_ask(cmd: &Command, dir: Option<&Path>, check: &Check) -> Opt
         return Some(EXTRACTS);
     }
     if name == "git" && git_shows_secret(dir, args) {
+        return Some(SECRET_READ);
+    }
+    let lists = list_files(name, args);
+    if lists.iter().any(|list| secret_path(dir, list)) {
         return Some(SECRET_READ);
     }
     if READERS.contains(&name) {

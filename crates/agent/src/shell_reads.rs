@@ -255,6 +255,9 @@ fn tool_looks(name: &str, tool: &Tool, words: &Words) -> bool {
 fn starts_plainly(before: &[String], place: &Place) -> bool {
     let mut words = before.iter().map(String::as_str).peekable();
     while let Some(word) = words.next() {
+        if !place.trusts(word) {
+            return false;
+        }
         let known = match word {
             "if" | "then" | "elif" | "else" | "fi" | "!" => true,
             "time" => {
@@ -263,7 +266,7 @@ fn starts_plainly(before: &[String], place: &Place) -> bool {
             }
             "timeout" | "gtimeout" => {
                 let wait = words.next().unwrap_or("").trim_end_matches(['s', 'm']);
-                place.trusts(word) && !wait.is_empty() && wait.bytes().all(|b| b.is_ascii_digit())
+                !wait.is_empty() && wait.bytes().all(|b| b.is_ascii_digit())
             }
             _ => false,
         };
@@ -274,7 +277,7 @@ fn starts_plainly(before: &[String], place: &Place) -> bool {
     true
 }
 
-fn asks_what_it_is(step: &Step) -> bool {
+fn asks_what_it_is(step: &Step, place: &Place) -> bool {
     let asks = step.before.iter().rposition(|word| word == "command");
     let own = |at: usize| {
         let flag = step.before.get(at + 1).map(String::as_str);
@@ -283,7 +286,7 @@ fn asks_what_it_is(step: &Step) -> bool {
             && !names
                 .iter()
                 .any(|name| name.contains(['/', '~', '*', '?', '[']))
-            && starts_plainly(&step.before[..at], &Place::default())
+            && starts_plainly(&step.before[..at], place)
     };
     step.cmd.words.is_empty() && asks.is_some_and(own)
 }
@@ -294,7 +297,7 @@ fn looks(step: &Step, place: &Place) -> bool {
     if !plain || !place.shows(dir, ".") {
         return false;
     }
-    if asks_what_it_is(step) {
+    if asks_what_it_is(step, place) {
         return true;
     }
     let Some((head, args)) = step.cmd.words.split_first() else {

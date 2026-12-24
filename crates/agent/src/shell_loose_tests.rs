@@ -465,6 +465,23 @@ fn the_variables_are_followed() {
         ("for d in a b; do wipe $d; done", vec!["wipe a", "wipe b"]),
         ("d=a; (d=b); wipe $d", vec!["wipe a", "wipe b"]),
         ("wipe ${D}", vec!["wipe $D"]),
+        ("a=.e; wipe ${a}nv", vec!["wipe .env"]),
+        ("a=.e; wipe \"${a}\"nv", vec!["wipe .env"]),
+        ("a=.e; wipe \"${a}nv\"", vec!["wipe .env"]),
+        ("a=.e; wipe x/${a}nv", vec!["wipe x/.env"]),
+        ("a=.e; b=nv; wipe $a$b", vec!["wipe .env"]),
+        ("a=.e; b=nv; wipe ${a}${b}", vec!["wipe .env"]),
+        ("a=.e; b=${a}nv; wipe $b", vec!["wipe .env"]),
+        ("wipe ${a:-.e}nv", vec!["wipe $a|nv", "wipe .env"]),
+        (
+            "bash -c 'wipe ${1}nv' _ .e",
+            vec!["wipe nv", "wipe $nl-part|nv", "wipe .env", "wipe _nv"],
+        ),
+        (
+            "bash -c 'wipe $1nv' _ .e",
+            vec!["wipe nv", "wipe $nl-part|nv", "wipe .env", "wipe _nv"],
+        ),
+        ("wipe .en{v..v} {b..a}", vec!["wipe .env a b"]),
         ("bash -c 'cd sub && a'; b", vec!["cd sub", "sub: a", "b"]),
     ] {
         assert_eq!(read(command), found, "{command}");
