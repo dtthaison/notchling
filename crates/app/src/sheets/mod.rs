@@ -48,6 +48,7 @@ pub mod new_session_agent;
 pub mod new_session_agent_view;
 #[cfg(test)]
 mod new_session_chrome_tests;
+mod new_session_model;
 #[cfg(test)]
 mod new_session_run_on_tests;
 #[cfg(test)]

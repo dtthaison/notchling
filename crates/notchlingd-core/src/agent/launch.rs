@@ -1,6 +1,6 @@
 use crate::acting_ops::{bad, ActingOps};
 use notchling_agent::defaults::{self, Defaults};
-use notchling_agent::endpoints::{Registry, Saved, FILE};
+use notchling_agent::endpoints::{names_a_model, Registry, Saved, FILE};
 use notchling_agent::permission::Mode;
 use notchling_engine::control::plan::Command;
 use notchling_engine::tools::notchling_agent::list::ROW_PREFIX;
@@ -15,6 +15,7 @@ pub const DEFAULT_MODE: &str = "ask";
 const OPEN: &str = "/usr/bin/open";
 const OPEN_WAIT: Duration = Duration::from_secs(15);
 const DIR: &str = "agent-launch";
+const NAMED: usize = 20;
 static LAUNCHES: AtomicU64 = AtomicU64::new(0);
 
 pub const USAGE: &str = "A Notchling Agent session takes {\"tool\": \"agent\", \"folder\": \"/absolute/path\", \"endpoint\": a saved endpoint's name, \"model\": text, \"mode\": \"plan\"|\"ask\"|\"edits\"}";
@@ -31,13 +32,27 @@ impl Listed {
         Listed {
             name: row.name.clone(),
             host: row.host(),
-            models: row.models.clone(),
+            models: row.offered(),
         }
     }
 }
 
 pub fn listed(file: &Path, name: &str) -> Option<Listed> {
     Registry::load(file).ok()?.get(name).map(Listed::of)
+}
+
+pub(crate) fn unlisted(row: &Listed, model: &str) -> ApiError {
+    let named = row.models[..row.models.len().min(NAMED)].join(", ");
+    let more = match row.models.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    let name = &row.name;
+    bad(format!(
+        "{name} doesn't list the model {model}: {named}{more}. If it serves that model anyway, test the model first: notchling agent endpoint test {name} --model {model}"
+    ))
+    .with_reason("bad_value")
+    .with_field("field", json!("model"))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,13 +76,7 @@ impl Pick {
 fn word(args: &Value, key: &str) -> Result<Option<String>, ApiError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s))
-            if !s.trim().is_empty()
-                && s.len() <= 120
-                && s.chars().all(|c| !c.is_control() && !c.is_whitespace()) =>
-        {
-            Ok(Some(s.trim().to_string()))
-        }
+        Some(Value::String(s)) if names_a_model(s) => Ok(Some(s.clone())),
         _ => Err(bad(USAGE)),
     }
 }
@@ -120,13 +129,7 @@ pub fn check_pick(
             .with_field("field", json!("endpoint")));
     };
     if !endpoint.models.is_empty() && !endpoint.models.contains(&model) {
-        return Err(bad(format!(
-            "{} doesn't list the model {model}: {}.",
-            endpoint.name,
-            endpoint.models.join(", ")
-        ))
-        .with_reason("bad_value")
-        .with_field("field", json!("model")));
+        return Err(unlisted(&endpoint, &model));
     }
     let network = match args.get("network") {
         None | Some(Value::Null) => None,

@@ -23,6 +23,7 @@ use super::log::{self, Change};
 use super::paging::{Counts, Tree};
 use super::subagent_rows::{decorate, Disk, SubagentRows};
 use crate::notch::requests::{self, HookRequest};
+use crate::session_source::Others;
 use crate::tools::foreign::AgyList;
 use crate::tools::live::ToolLive;
 use crate::tools::requests::is_draft;
@@ -54,6 +55,7 @@ pub struct Loader {
     locator: Locator,
     agy: AgyList,
     pub files_prompts: bool,
+    pub others: Option<Others>,
     quick_switch: bool,
     pub subagent_path: Option<String>,
     pub subagent_origin: Origin,
@@ -96,6 +98,7 @@ impl Loader {
             locator: root.new_locator(),
             agy: root.new_agy_list(),
             files_prompts: false,
+            others: None,
             subagent_path: None,
             subagent_origin: Origin::default(),
             more_subagents: 0,
@@ -149,6 +152,7 @@ impl Loader {
             &mut self.locator,
             &mut self.agy,
             claude,
+            self.others.as_ref(),
             now_ms,
         );
         let mut agents: Vec<Agent> = listed.iter().map(|s| s.agent.clone()).collect();

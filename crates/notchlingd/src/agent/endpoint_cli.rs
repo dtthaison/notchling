@@ -4,6 +4,7 @@ use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::time::Duration;
 
+const NAMED: usize = 50;
 pub const USAGE: &str = "Usage: notchling agent endpoint add <name> (--preset <preset> | --url <url>) [--vault-entry <entry>] [card options]\n       notchling agent endpoint update <name> [--preset <preset>] [--url <url>] [--vault-entry <entry>] [card options]\n       notchling agent endpoint remove <name> [card options]\n       notchling agent endpoint list [--json] [--socket <path>]\n       notchling agent endpoint test <name> [--model <model>] [--json] [--socket <path>]\n  card options: [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n  presets: ollama, lmstudio, openrouter, deepseek, minimax, custom\n  An API key is never a flag: save it in the Vault or add it in Notchling (Accounts), then pass --vault-entry <entry>.";
 pub const NO_KEY: &str = "A command never takes an API key: save it in the Vault or add it in Notchling (Accounts), then pass --vault-entry <entry>.";
 
@@ -117,7 +118,23 @@ pub fn report_lines(reply: &Value) -> Vec<String> {
         .filter_map(Value::as_str)
         .collect();
     if !models.is_empty() {
-        lines.push(format!("models: {}", models.join(", ")));
+        let more = match models.len().saturating_sub(NAMED) {
+            0 => String::new(),
+            n => format!(" and {n} more (--json lists them all)"),
+        };
+        let named = models[..models.len().min(NAMED)].join(", ");
+        lines.push(format!("models: {named}{more}"));
+    }
+    let kept = probe["model"].as_str().filter(|model| {
+        !models.contains(model)
+            && reply["endpoint"]["models"]
+                .as_array()
+                .is_some_and(|all| all.iter().any(|m| m == model))
+    });
+    if let Some(model) = kept {
+        lines.push(format!(
+            "The endpoint's list leaves out {model}. Notchling keeps it, so a session can start on it."
+        ));
     }
     lines
 }

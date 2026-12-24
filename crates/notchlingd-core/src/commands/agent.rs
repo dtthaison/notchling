@@ -44,7 +44,7 @@ pub const ROWS: &[Row] = &[
     row(
         "agent endpoint test",
         "notchling agent endpoint test <name> [--model <model>] [--json] [--socket <path>]",
-        "check that an endpoint answers, lists its models and supports tools, and keep the result",
+        "check that an endpoint answers, lists its models and supports tools, and keep the result; --model tests one model by name, and a model that works but isn't in the endpoint's list can then start a session",
         &[acts("agent.endpoint.test")],
         "none",
         true,
