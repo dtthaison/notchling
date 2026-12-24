@@ -64,5 +64,11 @@ github-comments-repro-no-bug = No linked bug issue
 github-comments-repro-too-many = Too many linked issues to check
 # Title of the check when the pull request fixes a bug but changes or adds no test file.
 github-comments-repro-no-test = The bug fix has no test in it
+# Title of the check when the change was too large to read to the end, so no test could be looked for.
+github-comments-repro-cut = The change is too large to look for a test
+# Title of the check when a linked bug issue is closed and the Verifier never judged it.
+github-comments-repro-no-verdict = A linked bug has no verdict
+# What the check summary says after a linked issue the Verifier has not judged.
+github-comments-repro-unjudged = no verdict
 # Last line of the check summary. $run is the Notchling run id that checked it.
 github-comments-repro-run = Checked by the Verifier in run { $run }.

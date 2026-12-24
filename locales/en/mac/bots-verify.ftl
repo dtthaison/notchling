@@ -65,6 +65,11 @@ bots-verify-outcome-failed = Check failed
 
 # $repo is owner/repository. $number is the issue number.
 bots-verify-post-title = Post this comment on { $repo }#{ $number }?
+# Card title when the comment says the issue fits the project: a yes posts it and also agrees to the issue.
+# $repo is owner/repository. $number is the issue number.
+bots-verify-fits-title = Post on { $repo }#{ $number } and agree to the issue?
+# First line of that card. "A yes" means pressing Send.
+bots-verify-fits-counts = A yes also lets the bot's pull request count this issue as agreed.
 # $repo is owner/repository. $number is the issue number.
 bots-verify-close-title = Close { $repo }#{ $number } as not planned?
 # The action that will accompany the comment. $status is the GitHub status name.
