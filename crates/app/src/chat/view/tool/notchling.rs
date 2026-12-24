@@ -10,6 +10,7 @@ use crate::chat::view::limit_ring::Shown;
 use crate::chat::view::ChatView;
 use crate::tools::agent_state;
 use crate::tools::requests::is_draft;
+use notchling_engine::sessions::AgentGroup;
 use notchling_engine::transcript::agent;
 
 pub(super) struct Notchling;
@@ -79,6 +80,10 @@ impl ChatTool for Notchling {
 
     fn state_known(&self, view: &ChatView, session: &Session) -> bool {
         is_draft(&session.agent.id) || view.is_open_row(&session.agent.id)
+    }
+
+    fn working(&self, session: &Session) -> bool {
+        session.agent.group == AgentGroup::Working
     }
 
     fn send(&self, _view: &ChatView, session: &Session, text: &str) -> Request {
