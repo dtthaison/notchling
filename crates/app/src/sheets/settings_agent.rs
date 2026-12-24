@@ -53,9 +53,11 @@ fn endpoint_row(read: &dyn Fn(&str) -> Option<Value>, endpoints: &[Endpoint]) ->
     }
 }
 
+const LISTED: usize = 50;
+
 fn served_models(endpoints: &[Endpoint]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for model in endpoints.iter().flat_map(|e| e.models.iter()) {
+    for model in endpoints.iter().flat_map(|e| e.models.iter().take(LISTED)) {
         if !out.contains(model) {
             out.push(model.clone());
         }

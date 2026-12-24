@@ -1,6 +1,6 @@
 use crate::acting::ACTING_OFF;
 use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps};
-use crate::agent_launch::{listed, Listed, AGENT_MODES};
+use crate::agent_launch::{listed, unlisted, Listed, AGENT_MODES};
 use crate::agent_runner::Check;
 use notchling_agent::endpoints::FILE;
 use notchling_agent::lease::Lease;
@@ -186,23 +186,16 @@ pub(crate) fn model_offered(models: &[String], model: &str) -> Result<(), ApiErr
 }
 
 pub(crate) fn model_listed(row: &Listed, model: &str) -> Result<(), ApiError> {
-    let field = || json!("model");
     if row.models.is_empty() {
         return Err(bad(format!(
             "{} has no listed models yet. Test the endpoint first.",
             row.name
         ))
         .with_reason("bad_value")
-        .with_field("field", field()));
+        .with_field("field", json!("model")));
     }
     if !row.models.iter().any(|m| m == model) {
-        return Err(bad(format!(
-            "{} doesn't list the model {model}: {}.",
-            row.name,
-            row.models.join(", ")
-        ))
-        .with_reason("bad_value")
-        .with_field("field", field()));
+        return Err(unlisted(row, model));
     }
     Ok(())
 }

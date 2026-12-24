@@ -1,10 +1,13 @@
-use crate::provider::{ChatRequest, Message, ModelEntry, Provider, ProviderError, Role, ToolSpec};
+use crate::provider::{
+    ChatRequest, Completion, Message, ModelEntry, Provider, ProviderError, Role, ToolSpec, CUT,
+};
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 pub const DEFAULT_CONTEXT: u64 = 32_768;
 pub const MAX_WINDOW: u64 = 10_000_000;
+const NOT_A_CHAT: &str = "The endpoint answered with something that isn't a chat reply.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolsMode {
@@ -160,6 +163,20 @@ pub(crate) fn served_window(
         .map(|s| (s.tokens, s.source))
 }
 
+fn about_tools(message: &str, model: &str) -> bool {
+    let rest = message.to_lowercase().replace(&model.to_lowercase(), "");
+    rest.contains("tool") || rest.contains("function")
+}
+
+fn said_nothing(done: &Completion) -> bool {
+    done.finish == CUT
+        && !done.marks_end
+        && done.usage.is_none()
+        && done.tool_calls.is_empty()
+        && done.text.is_empty()
+        && done.reasoning.is_empty()
+}
+
 pub fn probe(
     provider: &dyn Provider,
     model: &str,
@@ -189,6 +206,7 @@ pub fn probe(
     report.context = found.map(|f| f.0);
     report.context_source = found.map(|f| f.1);
     match outcome {
+        Ok(done) if said_nothing(&done) => Err(ProviderError::Network(NOT_A_CHAT.into())),
         Ok(done) => {
             report.reasoning = !done.reasoning.is_empty();
             report.usage = done.usage.is_some();
@@ -206,7 +224,7 @@ pub fn probe(
             }
             Ok(report)
         }
-        Err(ProviderError::Tools(m)) => {
+        Err(ProviderError::Tools(m)) if about_tools(&m, model) => {
             report.note = Some(format!("{m}. {SERVING_FIX}"));
             Ok(report)
         }
