@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
+use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::notchling_agent::lease;
+use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
 use notchling_local_api::{ApiError, ClientError, ErrorCode};
 use notchling_locale as t;
 use serde_json::{json, Value};
@@ -13,7 +15,8 @@ use serde_json::{json, Value};
 use super::super::ChatView;
 use crate::acting::Request;
 use crate::actions::{Actions, Transport};
-use crate::chat::data::DataRoot;
+use crate::chat::composer::{action, Action};
+use crate::chat::data::{DataRoot, Session, Tool};
 use crate::mac::shell::AppActions;
 use crate::session_source::SessionSource;
 
@@ -567,4 +570,98 @@ fn another_row_never_cancels_the_selected_rows_answer(cx: &mut TestAppContext) {
     assert_eq!(host_of(&chat, &mut window), Some((true, false, false)));
     assert_eq!(reads_of(&calls, "notchling:s1"), 1);
     window.update(|_, cx| assert!(chat.read(cx).notchling_row_open("notchling:other")));
+}
+
+fn agent_session(group: AgentGroup) -> Session {
+    Session {
+        agent: Agent {
+            id: "notchling:s1".into(),
+            name: "list the devices".into(),
+            project: "api".into(),
+            cwd: "/srv/api".into(),
+            group,
+            label: String::new(),
+            detail: None,
+            since_ms: 1,
+            target: AgentTarget::Resume {
+                session_id: "s1".into(),
+                cwd: "/srv/api".into(),
+            },
+            suggested_reply: None,
+            transcript_path: None,
+            host: "Notchling Agent".into(),
+            headless: false,
+            config_dir: None,
+            command: None,
+            resume_session_id: None,
+            at_prompt: false,
+            node: None,
+            worktree_path: None,
+            blocker: None,
+        },
+        tool: Tool::Notchling,
+        transcript: None,
+    }
+}
+
+fn show_agent(chat: &Entity<ChatView>, window: &mut VisualTestContext, group: AgentGroup) {
+    window.update(|_, cx| {
+        chat.update(cx, |view, _| {
+            view.sessions.retain(|s| s.agent.id != "notchling:s1");
+            view.sessions.push(agent_session(group));
+            view.selected = Some("notchling:s1".into());
+            view.loading = false;
+            view.conversation = Arc::new(Conversation {
+                items: vec![ChatItem {
+                    id: "u1".into(),
+                    kind: ItemKind::User {
+                        text: "list the devices".into(),
+                        images: 0,
+                        merged: false,
+                        pastes: Vec::new(),
+                    },
+                    date: None,
+                }],
+                turn_start: Some(crate::chat::view::now_ms() as f64 / 1000.0 - 26.0),
+                ..Conversation::default()
+            });
+        })
+    });
+}
+
+#[gpui::test]
+fn a_working_agent_session_says_what_it_does_and_stops_from_the_reply_box(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx, None);
+    show_agent(&chat, &mut window, AgentGroup::Working);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            let line = view.activity_line().expect("the line over the reply box");
+            assert_eq!(line.text, t::chat::thinking());
+            assert!(line.stats.is_some(), "how long it works");
+            assert_eq!(
+                action(false, view.selected_working(), false, false),
+                Action::Stop { dim: false }
+            );
+            view.stop(cx);
+        })
+    });
+    settle(&mut window);
+    let calls = calls.lock().unwrap().clone();
+    let stop = Request::interrupt("notchling:s1");
+    assert!(calls
+        .iter()
+        .any(|(op, args)| (op.as_str(), args) == (stop.op, &stop.args)));
+}
+
+#[gpui::test]
+fn an_agent_session_that_waits_or_rests_has_no_working_line(cx: &mut TestAppContext) {
+    let (chat, mut window, _) = open(cx, None);
+    for group in [AgentGroup::NeedsInput, AgentGroup::Completed] {
+        show_agent(&chat, &mut window, group);
+        window.update(|_, cx| {
+            let view = chat.read(cx);
+            assert!(!view.selected_working());
+            assert!(view.activity_line().is_none());
+        });
+    }
 }

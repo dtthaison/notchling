@@ -268,7 +268,11 @@ fn the_session_spills_a_large_fetched_page_and_gives_the_model_a_capped_result()
         200,
         &format!("data: {turn}\n\ndata: [DONE]\n\n"),
     )));
-    fake.push(Ok(ScriptedAnswer::new(200, "data: [DONE]\n\n")));
+    let end = json!({"choices": [{"delta": {"content": "Read."}, "finish_reason": "stop"}]});
+    fake.push(Ok(ScriptedAnswer::new(
+        200,
+        &format!("data: {end}\n\ndata: [DONE]\n\n"),
+    )));
     let provider = OpenAi::new(
         Endpoint::keyless("http://127.0.0.1/v1").unwrap(),
         fake.clone(),
