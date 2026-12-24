@@ -10,7 +10,7 @@ use notchling_agent::provider::openai::OpenAi;
 use notchling_agent::provider::{
     BusyWaits, ChatRequest, Completion, Delta, Message, Provider, ProviderError, Role, ToolSpec,
 };
-use notchling_agent::run::{Config, Event, Session, Stop, BUSY_NOTE};
+use notchling_agent::run::{Config, Event, NetworkWaits, Session, Stop, BUSY_NOTE};
 use notchling_agent::secrets::Masker;
 use notchling_agent::tools::{Class, Registry, Tool, ToolContext, ToolOutput};
 use notchling_agent::transcript::{Meta, Writer};
@@ -482,6 +482,41 @@ fn a_summary_that_stayed_busy_leaves_the_turn_no_second_wait() {
     assert!(error.unwrap().starts_with("The endpoint is busy (429)"));
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(f.requests().len(), before + 8);
+}
+
+#[test]
+fn an_answer_that_had_started_leaves_the_next_request_its_own_wait() {
+    let f = fake();
+    push(&f, &busy(), 6);
+    let mut half = ScriptedAnswer::new(200, &format!("data: {}\n\n", text_chunk("half ")));
+    half.then_error = Some("reset".into());
+    f.push(Ok(half));
+    f.push(Ok(busy()));
+    f.push(Ok(text_answer("and the rest")));
+    let p: &'static OpenAi = Box::leak(Box::new(keyed(&f).with_busy(table())));
+    let registry: &'static Registry = Box::leak(Box::new(Registry::new()));
+    let config = Config {
+        model: "qwen".into(),
+        system: "system".into(),
+        max_steps: 10,
+        max_budget_tokens: None,
+        tools: ToolsMode::Off,
+        window: 32768,
+        source: "oneshot".into(),
+        context: String::new(),
+    };
+    let cwd = std::env::temp_dir();
+    let network = NetworkWaits {
+        delays: vec![Duration::ZERO],
+        first_answer: Duration::from_secs(20),
+        later: Duration::from_secs(20),
+        cuts: 2,
+    };
+    let mut s =
+        Session::new(p, registry, config, cwd, None, Masker::none()).with_network_waits(network);
+    let (stop, error, _) = run(&mut s, "go");
+    assert_eq!((stop, error), (Stop::Done, None));
+    assert_eq!(f.requests().len(), 9);
 }
 
 #[test]

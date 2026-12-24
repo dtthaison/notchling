@@ -3,13 +3,16 @@ use crate::common;
 
 use common::*;
 use notchling_agent::catalog::ToolsMode;
+use notchling_agent::provider::textform::only_a_call;
 use notchling_agent::run::{Config, Event, Outcome, Session, Stop};
 use notchling_agent::secrets::Masker;
+use notchling_agent::tools::echo::Echo;
 use notchling_agent::tools::Registry;
 use notchling_agent::transcript::{self, Line, Meta, Writer};
 use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
 use serde_json::{json, Value};
 use std::path::Path;
+use std::sync::Arc;
 
 const DSML: &str = "<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"Read\">\n<｜DSML｜ parameter name=\"file_path\" string=\"true\">/w/p5.txt</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>";
 const REFUSED: &str = "Couldn't compact the conversation: the summary was empty or cut off.";
@@ -167,6 +170,272 @@ fn a_model_that_only_writes_a_call_leaves_the_conversation_as_it_was() {
     assert_eq!(next["messages"].as_array().unwrap().len(), 4);
     assert_eq!(content(&next, 1), "Keep the parser strict.");
     assert_eq!(content(&next, 3), "Go on.");
+}
+
+#[test]
+fn a_summary_that_names_a_call_form_is_kept() {
+    for summary in [
+        "Make the parser accept `<function=NAME>` calls, so that a -> b holds.",
+        "Make the parser accept <function=NAME> calls, so that a -> b holds.",
+        "Markers look like this:\n```\n<｜DSML｜ calls>\n```",
+    ] {
+        assert!(!only_a_call(summary), "{summary}");
+        let f = fake();
+        f.push(Ok(long_answer("old ")));
+        f.push(Ok(text_answer(summary)));
+        f.push(Ok(text_answer("Next answer.")));
+        let p = keyless(&f);
+        let dir = tempfile::tempdir().unwrap();
+        let writer = writer(dir.path());
+        let path = writer.path().to_path_buf();
+        let registry = Registry::new();
+        let cwd = dir.path().into();
+        let mut session = Session::new(&p, &registry, config(), cwd, Some(writer), Masker::none());
+        run(&mut session, "Keep the parser strict.");
+        let (out, notes) = run(&mut session, "Go on.");
+        assert_eq!((out.stop, out.text.as_str()), (Stop::Done, "Next answer."));
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(summaries(&path), [summary]);
+    }
+}
+
+#[test]
+fn kept_messages_are_masked_like_the_transcript() {
+    let secret = "planted-secret-0123456789";
+    let f = fake();
+    f.push(Ok(tool_answer("c1", "Echo", "{\"text\": \"x\"}")));
+    f.push(Ok(long_answer("old ")));
+    f.push(Ok(text_answer("Recap.")));
+    f.push(Ok(text_answer("Next answer.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new().with(Box::new(Echo));
+    let cwd = dir.path().into();
+    let masker = Masker::of(&[secret]);
+    let mut session = Session::new(&p, &registry, config(), cwd, None, masker);
+    let mailbox = session.mailbox();
+    let mut steered = false;
+    let asked = format!("Log in with {secret} first.");
+    session.run(&asked, &cancel(), &mut |_| {
+        if !std::mem::replace(&mut steered, true) {
+            mailbox.steer(&format!("Or with {secret} then."), "chat", None);
+        }
+    });
+    run(&mut session, "Go on.");
+    let next = body(&f, f.requests().len() - 1);
+    let told = content(&next, 1);
+    assert!(told.starts_with(&format!("{HEAD}Recap.")), "{told}");
+    assert!(told.contains("Log in with "), "{told}");
+    assert!(told.contains("Or with "), "{told}");
+    assert!(!told.contains(secret), "{told}");
+}
+
+fn block_of(content: &str) -> &str {
+    &content[content.find(OWN).unwrap() - 2..]
+}
+
+fn sized(head: &str, bytes: usize) -> String {
+    format!("{head} {}", "p".repeat(bytes - head.len() - 1))
+}
+
+fn talk(prompts: &[&str]) -> Arc<ScriptedStream> {
+    let f = fake();
+    f.push(Ok(long_answer("one ")));
+    for number in 1..prompts.len() {
+        f.push(Ok(text_answer(&format!("Summary {number}."))));
+        f.push(Ok(long_answer("more ")));
+    }
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let mut session = Session::new(&p, &registry, config(), cwd, None, Masker::none());
+    for prompt in prompts {
+        assert_eq!(run(&mut session, prompt).0.stop, Stop::Done);
+    }
+    assert_eq!(f.requests().len(), prompts.len() * 2 - 1);
+    f
+}
+
+#[test]
+fn the_first_request_stays_however_much_comes_after_it() {
+    let first = format!("{} END OF FIRST", sized("FIRST REQUEST", 3000));
+    let asked = [
+        first.as_str(),
+        &sized("SECOND", 1500),
+        &sized("THIRD", 1500),
+        &sized("FOURTH", 1500),
+        "Go on.",
+    ];
+    let f = talk(&asked);
+    let told = content(&body(&f, 8), 1);
+    let block = block_of(&told);
+    assert!(block.len() <= 2048, "{}", block.len());
+    let messages: Vec<&str> = block.split("<user_message>\n").skip(1).collect();
+    assert!(messages[0].starts_with("FIRST REQUEST"), "{block}");
+    assert!(messages[0].contains("END OF FIRST"), "{block}");
+    assert!(messages[0].contains("bytes left out"), "{block}");
+    assert!(messages[0].len() <= 1100, "{}", messages[0].len());
+    assert!(messages.last().unwrap().starts_with("FOURTH"), "{block}");
+}
+
+#[test]
+fn a_request_that_leaves_the_kept_words_is_shown_to_the_summarizer() {
+    let request = sized("REQUEST: keep the parser strict.", 700);
+    let asked = [
+        "Start.",
+        &request,
+        &sized("PASTE ONE", 1500),
+        &sized("PASTE TWO", 1500),
+        "Go on.",
+    ];
+    let f = talk(&asked);
+    let kept = |at: usize| content(&body(&f, at), 1).contains("REQUEST: keep");
+    let gone = [4, 6, 8]
+        .into_iter()
+        .find(|at| kept(at - 2) && !kept(*at))
+        .unwrap();
+    let source = content(&body(&f, gone - 1), 1);
+    assert!(source.contains("REQUEST: keep"), "{source}");
+    assert!(!source.contains("Start."), "{source}");
+}
+
+fn recap_after(users: &[String]) -> String {
+    let mut lines: Vec<Value> = users
+        .iter()
+        .enumerate()
+        .map(|(at, text)| json!({"v": 1, "t": "user", "ts": 1, "id": format!("u{}", at + 1), "text": text, "source": "terminal"}))
+        .collect();
+    lines.push(json!({"v": 1, "t": "assistant", "ts": 2, "id": "a1-1", "turn": 1, "blocks": [{"type": "text", "text": "Okay"}]}));
+    lines.push(json!({"v": 1, "t": "compaction", "ts": 3, "summary": "Recap", "upTo": "a1-1"}));
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+#[test]
+fn the_tags_count_towards_the_kept_words_limit() {
+    let lines = recap_after(&vec!["go on".to_string(); 100]);
+    let f = fake();
+    f.push(Ok(text_answer("Done.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let mut session = Session::new(&p, &registry, config(), cwd, None, Masker::none());
+    session.resume(&transcript::parse_lines(&lines));
+    run(&mut session, "Next.");
+    let told = content(&body(&f, 0), 1);
+    let block = block_of(&told);
+    assert!(block.len() <= 2048, "{}", block.len());
+    assert!(block.len() > 1900, "{}", block.len());
+}
+
+const THRESHOLD_BYTES: usize = 3150 * 4;
+
+fn crowded() -> Config {
+    Config {
+        window: 6000,
+        system: "s".repeat(10_000),
+        ..config()
+    }
+}
+
+fn bytes_sent(body: &Value) -> usize {
+    let messages = body["messages"].as_array().unwrap();
+    messages
+        .iter()
+        .map(|message| message["content"].as_str().unwrap().len())
+        .sum()
+}
+
+#[test]
+fn kept_words_never_take_the_conversation_past_the_summary_threshold() {
+    let prompts = [sized("ONE", 1500), sized("TWO", 1500), sized("THREE", 1500)];
+    let f = fake();
+    f.push(Ok(text_answer("Okay.")));
+    f.push(Ok(text_answer("Okay.")));
+    f.push(Ok(answer(&[
+        text_chunk(&"long ".repeat(1600)),
+        finish_chunk("stop"),
+        usage_chunk(4000, 3),
+    ])));
+    f.push(Ok(text_answer("Recap.")));
+    f.push(Ok(text_answer("Done.")));
+    f.push(Ok(text_answer("Again.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let mut session = Session::new(&p, &registry, crowded(), cwd, None, Masker::none());
+    for prompt in &prompts {
+        run(&mut session, prompt);
+    }
+    assert_eq!(run(&mut session, "Next.").0.text, "Done.");
+    let after = body(&f, 4);
+    assert!(
+        bytes_sent(&after) < THRESHOLD_BYTES,
+        "{}",
+        bytes_sent(&after)
+    );
+    assert!(content(&after, 1).contains("ONE"));
+    assert_eq!(run(&mut session, "More.").0.text, "Again.");
+}
+
+#[test]
+fn a_reopened_session_keeps_no_more_words_than_fit_under_the_threshold() {
+    let users: Vec<String> = (1..6).map(|n| sized(&format!("ASKED {n}"), 1500)).collect();
+    let f = fake();
+    f.push(Ok(text_answer("Done.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let mut session = Session::new(&p, &registry, crowded(), cwd, None, Masker::none());
+    session.resume(&transcript::parse_lines(&recap_after(&users)));
+    let (out, _) = run(&mut session, "Next.");
+    assert_eq!(out.text, "Done.");
+    assert_eq!(f.requests().len(), 1);
+    let sent = body(&f, 0);
+    assert!(bytes_sent(&sent) < THRESHOLD_BYTES, "{}", bytes_sent(&sent));
+    assert!(content(&sent, 1).contains("ASKED 1"));
+}
+
+fn full_echo(id: &str, text: &str) -> ScriptedAnswer {
+    answer(&[
+        call_chunk(
+            0,
+            Some(id),
+            Some("Echo"),
+            &json!({"text": text}).to_string(),
+        ),
+        finish_chunk("tool_calls"),
+        usage_chunk(2500, 3),
+    ])
+}
+
+#[test]
+fn a_failed_summary_is_not_asked_for_again_in_that_turn_and_its_tokens_count() {
+    let f = fake();
+    f.push(Ok(long_answer("old ")));
+    for _ in 0..2 {
+        f.push(Ok(text_answer(DSML)));
+        f.push(Ok(text_answer(DSML)));
+        f.push(Ok(full_echo("c1", "a")));
+        f.push(Ok(full_echo("c2", "b")));
+        f.push(Ok(long_answer("more ")));
+    }
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new().with(Box::new(Echo));
+    let cwd = dir.path().into();
+    let mut session = Session::new(&p, &registry, config(), cwd, None, Masker::none());
+    run(&mut session, "Keep the parser strict.");
+    for (turn, sent) in [("Go on.", 6), ("And on.", 11)] {
+        let (out, notes) = run(&mut session, turn);
+        assert_eq!(out.stop, Stop::Done, "{:?}", out.error);
+        assert_eq!(notes, [REFUSED]);
+        assert_eq!(f.requests().len(), sent);
+        assert_eq!(out.usage.input, 10 + 10 + 2500 * 3);
+    }
 }
 
 #[test]

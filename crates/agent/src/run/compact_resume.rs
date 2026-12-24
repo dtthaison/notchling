@@ -198,6 +198,7 @@ impl Session<'_> {
             }
             let id = id.map(Cow::into_owned);
             match &record.line {
+                Line::Compaction { .. } if index + 1 == measured_from => self.fit_kept(),
                 Line::User {
                     text,
                     attachments,

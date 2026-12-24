@@ -46,6 +46,7 @@ pub(super) struct Context {
     entries: Vec<Entry>,
     measured: Option<(u64, u64)>,
     pub(super) full: Option<u64>,
+    pub(super) summary_failed: bool,
     ollama: Option<Option<OllamaContext>>,
     warned: bool,
 }
@@ -89,7 +90,8 @@ impl Context {
     }
 
     pub(super) fn push_summary(&mut self, summary: &str, said: &[String], window: u64) {
-        let (said, block) = kept::latest(said, kept::budget(window));
+        let budget = kept::budget(window);
+        let (said, block) = kept::latest(said, budget / 2, budget);
         let mut message = summary_message(summary);
         message.content.push_str(&block);
         self.push(message, None, 0);
@@ -140,7 +142,7 @@ impl Context {
     pub(super) fn shrink(&mut self, most: usize, dir: &Path) -> bool {
         let mut shorter = false;
         for entry in &mut self.entries {
-            shorter |= shrink_kept(entry, most);
+            shorter |= shrink_kept(entry, most / 2, most);
             for call in &mut entry.message.tool_calls {
                 shorter |= shrink_call(call, most);
             }
@@ -176,15 +178,23 @@ impl Context {
         self.summarizes(window).is_some()
     }
 
-    fn room(&self, window: u64) -> u64 {
-        let free = window.saturating_sub(reserve(window));
+    fn in_estimate(&self, tokens: u64) -> u64 {
         match self.measured {
             Some((estimate, reported)) if reported > estimate => {
-                let real = u128::from(free) * u128::from(estimate) / u128::from(reported);
-                (real as u64).max(free / 3)
+                let real = u128::from(tokens) * u128::from(estimate) / u128::from(reported);
+                (real as u64).max(tokens / 3)
             }
-            _ => free,
+            _ => tokens,
         }
+    }
+
+    fn room(&self, window: u64) -> u64 {
+        self.in_estimate(window.saturating_sub(reserve(window)))
+    }
+
+    fn kept_limit(&self, window: u64, others: u64) -> usize {
+        let under = (self.in_estimate(threshold(window)) * 4).saturating_sub(others + 1);
+        kept::budget(window).min(usize::try_from(under).unwrap_or(usize::MAX))
     }
 
     fn drop_old_results(&mut self, turn: u32, dir: &Path) {
@@ -231,11 +241,11 @@ pub(super) fn shortened(text: &str, most: usize) -> String {
     )
 }
 
-fn shrink_kept(entry: &mut Entry, most: usize) -> bool {
-    if entry.block <= most {
+fn shrink_kept(entry: &mut Entry, each: usize, limit: usize) -> bool {
+    if entry.block <= limit {
         return false;
     }
-    let (_, block) = kept::latest(&entry.said, most);
+    let (_, block) = kept::latest(&entry.said, each, limit);
     if block.len() >= entry.block {
         return false;
     }
@@ -272,17 +282,20 @@ fn shorten(value: &mut Value, most: usize) {
     }
 }
 
-fn summary_text(entries: &[Entry], room: u64) -> String {
-    let plain = |entry: &Entry| {
+fn summary_text(entries: &[Entry], leaving: &str, room: u64) -> String {
+    let plain = |(at, entry): (usize, &Entry)| {
         let mut message = entry.message.clone();
         message
             .content
             .truncate(message.content.len() - entry.block);
+        if at == 0 {
+            message.content.push_str(leaving);
+        }
         let pictures = std::mem::take(&mut message.images).len();
         message.content.push_str(&"\n[picture]".repeat(pictures));
         message_json(&message)
     };
-    let mut messages: Value = entries.iter().map(plain).collect();
+    let mut messages: Value = entries.iter().enumerate().map(plain).collect();
     let room = room as usize * 4;
     let mut text = messages.to_string();
     let mut most = text.len();
@@ -345,10 +358,6 @@ fn tail_start(entries: &[Entry], window: u64) -> Option<usize> {
     start
 }
 
-struct Compacted {
-    usage: Option<Usage>,
-}
-
 pub(super) const SUMMARY_HEAD: &str = "Summary of the earlier conversation:\n";
 
 pub(super) fn summary_message(summary: &str) -> Message {
@@ -376,23 +385,34 @@ impl Session<'_> {
     ) -> ChatRequest {
         let mut request = self.request();
         if self.context_usage(&request).used >= threshold(self.config.window) {
-            match self.compact(None, cancel, on) {
-                Ok(Some(Compacted { usage: Some(usage) })) => {
-                    out.usage.add(&usage);
-                    on(Event::Usage(&usage));
-                }
-                Err(text) if !cancel.load(Ordering::SeqCst) => {
+            let mut spent = None;
+            if let Err(text) = self.compact(None, cancel, on, &mut spent) {
+                self.history.summary_failed = true;
+                if !cancel.load(Ordering::SeqCst) {
                     on(Event::Note {
                         kind: "compaction",
                         text: &text,
                     });
                 }
-                _ => {}
+            }
+            if let Some(usage) = spent {
+                out.usage.add(&usage);
+                on(Event::Usage(&usage));
             }
             request = self.request();
         }
         self.warn_ollama(self.context_usage(&request).used, cancel, on);
         request
+    }
+
+    pub(super) fn fit_kept(&mut self) {
+        let window = self.config.window;
+        let block = self.history.entries.get(1).map_or(0, |entry| entry.block);
+        let others = request_bytes(&self.request()).saturating_sub(block as u64);
+        let limit = self.history.kept_limit(window, others);
+        if let Some(entry) = self.history.entries.get_mut(1) {
+            shrink_kept(entry, kept::budget(window) / 2, limit);
+        }
     }
 
     pub(crate) fn compact_requested(
@@ -402,7 +422,7 @@ impl Session<'_> {
         on: &mut dyn FnMut(Event),
     ) -> Result<bool, String> {
         self.waited = Default::default();
-        self.compact(Some(focus), cancel, on).map(|r| r.is_some())
+        self.compact(Some(focus), cancel, on, &mut None)
     }
 
     fn compact(
@@ -410,49 +430,73 @@ impl Session<'_> {
         focus: Option<&str>,
         cancel: &Arc<AtomicBool>,
         on: &mut dyn FnMut(Event),
-    ) -> Result<Option<Compacted>, String> {
+        spent: &mut Option<Usage>,
+    ) -> Result<bool, String> {
         let before = self.context_usage(&self.request()).used;
         self.history.drop_old_results(self.turn, &self.spill_dir());
         if focus.is_none()
-            && self.context_usage(&self.request()).used < threshold(self.config.window)
+            && (self.history.summary_failed
+                || self.context_usage(&self.request()).used < threshold(self.config.window))
         {
-            return Ok(None);
+            return Ok(false);
         }
-        let Some((start, up_to)) = self.history.summarizes(self.config.window) else {
-            return Ok(None);
+        let window = self.config.window;
+        let Some((start, up_to)) = self.history.summarizes(window) else {
+            return Ok(false);
         };
         let mut prompt = SUMMARY_PROMPT.to_string();
         if let Some(focus) = focus.filter(|s| !s.is_empty()) {
             prompt.push_str("\nUser's focus: ");
             prompt.push_str(focus);
         }
-        let mut room = self.history.room(self.config.window);
+        let max_tokens = reserve(window).clamp(1, 1024);
+        let context = &self.config.context;
+        let told = |entry: &Entry| entry.message.content.starts_with(context);
+        let context = match context.is_empty() || self.history.entries[start..].iter().any(told) {
+            true => String::new(),
+            false => format!("\n\n{context}"),
+        };
+        let request_before = self.request();
+        let removed: u64 = request_before.messages[1..start]
+            .iter()
+            .map(message_bytes)
+            .sum();
+        let others = request_bytes(&request_before) - removed;
+        let largest = (SUMMARY_HEAD.len() + context.len()) as u64 + max_tokens * 4;
+        let earlier = self.history.entries[1..start].iter();
+        let said: Vec<String> = earlier.flat_map(|entry| entry.said.clone()).collect();
+        let each = kept::budget(window) / 2;
+        let limit = self.history.kept_limit(window, others + largest);
+        let (stays, _) = kept::latest(&said, each, limit);
+        let leaving = kept::leaving(&self.history.entries[1].said, &stays);
+        let mut room = self.history.room(window);
         let least = room / 4;
-        let mut spent = Usage::default();
         let mut insisted = false;
         let answered = loop {
-            let earlier = summary_text(&self.history.entries[1..start], room);
+            let earlier = summary_text(&self.history.entries[1..start], &leaving, room);
             let request = ChatRequest {
                 model: self.config.model.clone(),
                 messages: vec![
                     Message::new(Role::System, &prompt),
                     Message::new(Role::User, &earlier),
                 ],
-                max_tokens: Some(reserve(self.config.window).clamp(1, 1024) as u32),
+                max_tokens: Some(max_tokens as u32),
                 patient: true,
                 waited: self.waited,
                 ..ChatRequest::default()
             };
             self.warn_ollama(estimate(&request), cancel, on);
             let provider = self.provider;
-            match provider.complete(&request, cancel, &mut |delta| self.heed_busy(delta, on)) {
+            let answered =
+                provider.complete(&request, cancel, &mut |delta| self.heed_busy(delta, on));
+            if let Some(usage) = answered.as_ref().ok().and_then(|c| c.usage.as_ref()) {
+                spent.get_or_insert_with(Usage::default).add(usage);
+            }
+            match answered {
                 Err(ProviderError::TooLong { .. }) if room > least => room /= 2,
                 Ok(completion) if !insisted && no_summary(&completion) => {
                     insisted = true;
                     prompt.push_str(PROSE_ONLY);
-                    if let Some(usage) = &completion.usage {
-                        spent.add(usage);
-                    }
                 }
                 answered => break answered,
             }
@@ -468,22 +512,13 @@ impl Session<'_> {
                 "Couldn't compact the conversation: the summary was empty or cut off.".into(),
             );
         }
-        let earlier = self.history.entries[1..start].iter();
-        let said: Vec<String> = earlier.flat_map(|entry| entry.said.clone()).collect();
-        let (said, block) = kept::latest(&said, kept::budget(self.config.window));
         let mut message = summary_message(&summary);
-        let context = &self.config.context;
-        let told = |entry: &Entry| entry.message.content.starts_with(context);
-        if !context.is_empty() && !self.history.entries[start..].iter().any(told) {
-            message.content.push_str(&format!("\n\n{context}"));
-        }
+        message.content.push_str(&context);
+        let size = message_bytes(&message).min(largest);
+        let limit = self.history.kept_limit(window, others + size);
+        let (said, block) = kept::latest(&said, each, limit);
         message.content.push_str(&block);
-        let request_before = self.request();
-        let removed: u64 = request_before.messages[1..start]
-            .iter()
-            .map(message_bytes)
-            .sum();
-        let after = (request_bytes(&request_before) - removed + message_bytes(&message)) / 4;
+        let after = (others + message_bytes(&message)) / 4;
         if !self.log(Line::Compaction {
             summary,
             upto: Some(up_to.clone()),
@@ -500,14 +535,7 @@ impl Session<'_> {
         self.history.entries.drain(2..start);
         self.history.measured = None;
         self.told_context = true;
-        let usage = match completion.usage {
-            Some(mut usage) => {
-                usage.add(&spent);
-                Some(usage)
-            }
-            None => insisted.then_some(spent),
-        };
-        Ok(Some(Compacted { usage }))
+        Ok(true)
     }
 
     pub(super) fn warn_ollama(

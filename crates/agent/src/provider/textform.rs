@@ -32,12 +32,79 @@ enum Mode {
     Call(&'static str),
 }
 
+#[derive(Clone, Copy, Default)]
+struct Markdown {
+    fence: Option<(char, usize)>,
+    span: usize,
+    run: Option<(char, usize, bool)>,
+    written: bool,
+    opening_line: bool,
+    shutting: bool,
+}
+
+impl Markdown {
+    fn read(&mut self, text: &str) {
+        for c in text.chars() {
+            if c == '`' || c == '~' {
+                match &mut self.run {
+                    Some((mark, length, _)) if *mark == c => *length += 1,
+                    _ => {
+                        self.end_run();
+                        self.run = Some((c, 1, !self.written));
+                    }
+                }
+                self.written = true;
+                continue;
+            }
+            self.end_run();
+            if c == '\n' {
+                let fence = self.fence.filter(|_| !self.shutting);
+                *self = Markdown {
+                    fence,
+                    ..Markdown::default()
+                };
+            } else if !c.is_whitespace() {
+                self.written = true;
+                self.shutting = false;
+            }
+        }
+    }
+
+    fn end_run(&mut self) {
+        let Some((mark, length, first)) = self.run.take() else {
+            return;
+        };
+        match self.fence {
+            Some(('`', least)) if self.opening_line && mark == '`' => {
+                self.fence = None;
+                self.opening_line = false;
+                self.span = if length == least { 0 } else { least };
+            }
+            Some((open, least)) => self.shutting = first && mark == open && length >= least,
+            None if first && length >= 3 => {
+                self.fence = Some((mark, length));
+                self.opening_line = true;
+            }
+            None if mark == '`' && self.span == 0 => self.span = length,
+            None if mark == '`' && self.span == length => self.span = 0,
+            None => {}
+        }
+    }
+
+    fn quoting(mut self) -> bool {
+        self.end_run();
+        self.fence.is_some() || self.span > 0
+    }
+}
+
 pub struct Splitter {
     mode: Mode,
     buf: String,
     current: String,
     segments: Vec<String>,
     trim_next: bool,
+    seen: Markdown,
+    mid_line: bool,
 }
 
 impl Splitter {
@@ -48,6 +115,8 @@ impl Splitter {
             current: String::new(),
             segments: Vec::new(),
             trim_next: false,
+            seen: Markdown::default(),
+            mid_line: false,
         }
     }
 
@@ -58,10 +127,37 @@ impl Splitter {
 
     pub fn finish(&mut self, out: &mut Vec<Piece>) -> Vec<String> {
         self.drain(true, out);
+        while self.mid_line && matches!(self.mode, Mode::Call(_)) && !has_body(&self.current) {
+            let mut opening = std::mem::take(&mut self.current);
+            self.buf = opening.split_off(1);
+            self.mode = Mode::Normal;
+            self.seen.read(&opening);
+            self.emit(&opening, false, out);
+            self.drain(true, out);
+        }
         if !self.current.is_empty() {
             self.segments.push(std::mem::take(&mut self.current));
         }
         std::mem::take(&mut self.segments)
+    }
+
+    fn next_tag(&self) -> Option<(usize, &'static str, usize, Markdown)> {
+        let mut from = 0;
+        loop {
+            let (at, tag, kind) = std::iter::once((THINK_OPEN, 0usize))
+                .chain(OPENERS.iter().enumerate().map(|(i, (o, _))| (*o, i + 1)))
+                .filter_map(|(tag, kind)| {
+                    let at = self.buf[from..].find(tag)?;
+                    Some((from + at, tag, kind))
+                })
+                .min_by_key(|(at, _, _)| *at)?;
+            let mut seen = self.seen;
+            seen.read(&self.buf[..at]);
+            if kind == 0 || !seen.quoting() {
+                return Some((at, tag, kind, seen));
+            }
+            from = at + 1;
+        }
     }
 
     fn emit(&mut self, text: &str, reasoning: bool, out: &mut Vec<Piece>) {
@@ -86,17 +182,15 @@ impl Splitter {
         loop {
             match self.mode {
                 Mode::Normal => {
-                    let found = std::iter::once((THINK_OPEN, 0usize))
-                        .chain(OPENERS.iter().enumerate().map(|(i, (o, _))| (*o, i + 1)))
-                        .filter_map(|(tag, kind)| self.buf.find(tag).map(|at| (at, tag, kind)))
-                        .min_by_key(|(at, _, _)| *at);
-                    if let Some((at, tag, kind)) = found {
+                    if let Some((at, tag, kind, seen)) = self.next_tag() {
                         let before: String = self.buf[..at].to_string();
                         self.emit(&before, false, out);
+                        self.seen = seen;
                         if kind == 0 {
                             self.buf.drain(..at + tag.len());
                             self.mode = Mode::Think;
                         } else {
+                            self.mid_line = seen.written;
                             self.buf.drain(..at);
                             self.mode = Mode::Call(OPENERS[kind - 1].1);
                         }
@@ -112,6 +206,7 @@ impl Splitter {
                     let cut = self.buf.len() - keep;
                     let shown: String = self.buf[..cut].to_string();
                     self.buf.drain(..cut);
+                    self.seen.read(&shown);
                     self.emit(&shown, false, out);
                     return;
                 }
@@ -140,9 +235,19 @@ impl Splitter {
                         let end = at + close.len();
                         self.current.push_str(&self.buf[..end]);
                         self.buf.drain(..end);
+                        if let Some(at) = self
+                            .mid_line
+                            .then(|| restarted(&self.current, close))
+                            .flatten()
+                        {
+                            let call = self.current.split_off(at);
+                            let mention = std::mem::replace(&mut self.current, call);
+                            self.emit(&mention, false, out);
+                        }
                         self.segments.push(std::mem::take(&mut self.current));
                         self.mode = Mode::Normal;
                         self.trim_next = true;
+                        self.seen = Markdown::default();
                         continue;
                     }
                     let keep = if last {
@@ -165,6 +270,25 @@ impl Default for Splitter {
     fn default() -> Splitter {
         Splitter::new()
     }
+}
+
+fn has_body(segment: &str) -> bool {
+    let rest = segment.split_once('>').map_or("", |(_, rest)| rest);
+    ["{", "```", "<parameter=", "<function=", DSML_OPEN]
+        .iter()
+        .any(|start| rest.trim_start().starts_with(start))
+}
+
+fn restarted(segment: &str, close: &str) -> Option<usize> {
+    if has_body(segment) {
+        return None;
+    }
+    let (open, _) = OPENERS.iter().find(|(_, shut)| *shut == close)?;
+    let (at, _) = segment.match_indices(open).skip(1).find(|(at, _)| {
+        let line = segment[..*at].rsplit('\n').next();
+        line.is_some_and(|line| line.trim().is_empty())
+    })?;
+    Some(at)
 }
 
 fn held_back(buf: &str, tags: &[&str]) -> usize {
@@ -230,6 +354,30 @@ fn parse_segment(segment: &str) -> Vec<(String, String)> {
     parse_tagged(segment).into_iter().collect()
 }
 
+fn left_open(raw: String) -> String {
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(Value::Object(_)) => {
+            let open = raw.trim_end();
+            open.strip_suffix('}').unwrap_or(open).to_string()
+        }
+        _ if raw.trim().is_empty() => "{".to_string(),
+        _ => raw,
+    }
+}
+
+fn as_sent(raw: String, whole: bool) -> String {
+    if whole {
+        raw
+    } else {
+        left_open(raw)
+    }
+}
+
+fn shuts(text: &str, tag: &str) -> bool {
+    text.strip_prefix(DSML_SHUT)
+        .is_some_and(|rest| rest.trim_start().starts_with(tag))
+}
+
 fn attribute<'a>(head: &'a str, name: &str) -> Option<&'a str> {
     let (_, rest) = head.split_once(&format!("{name}=\""))?;
     Some(rest.split_once('"')?.0)
@@ -247,10 +395,28 @@ fn dsml_value(body: &str) -> (&str, &str) {
     body.split_at(end)
 }
 
+#[derive(Default)]
+struct Invoke {
+    name: String,
+    args: Map<String, Value>,
+    ended: bool,
+    open_value: bool,
+}
+
+fn end_invoke(calls: &mut [Invoke], text: &str) {
+    let ends = text
+        .match_indices(DSML_SHUT)
+        .any(|(at, _)| shuts(&text[at..], "invoke>"));
+    if let Some(call) = calls.last_mut() {
+        call.ended |= ends;
+    }
+}
+
 fn parse_dsml(text: &str) -> Vec<(String, String)> {
-    let mut calls: Vec<(String, Map<String, Value>)> = Vec::new();
+    let mut calls: Vec<Invoke> = Vec::new();
     let mut rest = text;
     while let Some(at) = rest.find(DSML_OPEN) {
+        end_invoke(&mut calls, &rest[..at]);
         let tag = rest[at + DSML_OPEN.len()..].trim_start();
         let Some((head, body)) = tag.split_once('>') else {
             break;
@@ -258,23 +424,34 @@ fn parse_dsml(text: &str) -> Vec<(String, String)> {
         rest = body;
         let name = attribute(head, "name").filter(|name| !name.is_empty());
         if head.starts_with("invoke") {
-            calls.extend(name.map(|name| (name.to_string(), Map::new())));
+            calls.extend(name.map(|name| Invoke {
+                name: name.to_string(),
+                ..Invoke::default()
+            }));
         } else if head.starts_with("parameter") {
             let (value, after) = dsml_value(body);
             rest = after;
-            let (Some((_, args)), Some(key)) = (calls.last_mut(), name) else {
+            let Some(call) = calls.last_mut() else {
+                continue;
+            };
+            call.open_value |= !shuts(after, "parameter>");
+            let Some(key) = name else {
                 continue;
             };
             let typed = (attribute(head, "string") == Some("false"))
                 .then(|| serde_json::from_str(value.trim()).ok())
                 .flatten();
             let value = typed.unwrap_or_else(|| Value::String(value.to_string()));
-            args.insert(key.to_string(), value);
+            call.args.insert(key.to_string(), value);
         }
     }
+    end_invoke(&mut calls, rest);
     calls
         .into_iter()
-        .map(|(name, args)| (name, Value::Object(args).to_string()))
+        .map(|call| {
+            let raw = Value::Object(call.args).to_string();
+            (call.name, as_sent(raw, call.ended && !call.open_value))
+        })
         .collect()
 }
 
@@ -288,11 +465,15 @@ fn between<'a>(text: &'a str, open: &str, close: &str) -> &'a str {
 }
 
 fn parse_tagged(segment: &str) -> Option<(String, String)> {
+    let ends = segment.ends_with("</tool_call>");
+    let wrapper_ends = ends || !segment.starts_with("<tool_call>");
     if let Some(at) = segment.find("<function=") {
-        return parse_xml(&segment[at..]);
+        let (name, raw, whole) = parse_xml(&segment[at..])?;
+        return Some((name, as_sent(raw, whole && wrapper_ends)));
     }
     let inner = between(segment, "<tool_call>", "</tool_call>").trim();
-    match repair_json(inner) {
+    let whole = ends && serde_json::from_str::<Value>(strip_fence(inner)).is_ok();
+    let call = match repair_json(inner) {
         Some(value) => {
             let name = value
                 .get("name")
@@ -314,7 +495,8 @@ fn parse_tagged(segment: &str) -> Option<(String, String)> {
             let name = quoted_after(inner, "\"name\"")?;
             Some((name, inner.to_string()))
         }
-    }
+    };
+    call.map(|(name, raw)| (name, as_sent(raw, whole)))
 }
 
 fn quoted_after(text: &str, key: &str) -> Option<String> {
@@ -326,7 +508,7 @@ fn quoted_after(text: &str, key: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
-fn parse_xml(text: &str) -> Option<(String, String)> {
+fn parse_xml(text: &str) -> Option<(String, String, bool)> {
     let rest = text.strip_prefix("<function=")?;
     let end = rest.find('>')?;
     let name = rest[..end].trim().to_string();
@@ -335,6 +517,7 @@ fn parse_xml(text: &str) -> Option<(String, String)> {
     }
     let mut body = &rest[end + 1..];
     let mut args = Map::new();
+    let mut open_value = false;
     while let Some(at) = body.find("<parameter=") {
         let after = &body[at + "<parameter=".len()..];
         let key_end = after.find('>')?;
@@ -346,6 +529,7 @@ fn parse_xml(text: &str) -> Option<(String, String)> {
                 &value_part[close + "</parameter>".len()..],
             ),
             None => {
+                open_value = true;
                 let stop = value_part.find("</function>").unwrap_or(value_part.len());
                 (&value_part[..stop], &value_part[stop..])
             }
@@ -355,7 +539,8 @@ fn parse_xml(text: &str) -> Option<(String, String)> {
         args.insert(key, Value::String(value.to_string()));
         body = next;
     }
-    Some((name, Value::Object(args).to_string()))
+    let whole = !open_value && body.contains("</function>");
+    Some((name, Value::Object(args).to_string(), whole))
 }
 
 pub fn repair_json(text: &str) -> Option<Value> {

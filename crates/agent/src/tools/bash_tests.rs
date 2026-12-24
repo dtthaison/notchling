@@ -109,6 +109,19 @@ fn a_timeout_under_a_thousand_is_read_as_seconds() {
 }
 
 #[test]
+fn a_small_model_is_told_the_timeouts_unit() {
+    let registry = super::Registry::standard();
+    let specs = crate::tool_profile::ToolProfile::Small.specs(&registry, false);
+    let bash = specs.iter().find(|spec| spec.name == "Bash").unwrap();
+    assert!(
+        bash.description.contains("timeout is in milliseconds")
+            && bash.description.contains("under 1000 is read as seconds"),
+        "{}",
+        bash.description
+    );
+}
+
+#[test]
 fn a_command_that_runs_out_says_the_limit_it_had() {
     let (_d, c) = ctx();
     for (timeout, limit) in [
