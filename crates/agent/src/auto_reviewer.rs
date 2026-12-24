@@ -1,10 +1,10 @@
-use crate::auto_review::{estimate, parse_ruling, Review, Reviewer, Ruling};
-use crate::provider::{ChatRequest, Message, Provider, Role};
+use crate::auto_review::{estimate, parse_ruling, Review, Reviewer, Ruling, Waiting};
+use crate::provider::{ChatRequest, Completion, Delta, Message, Provider, ProviderError, Role};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 const SETTINGS_KEY: &str = "reviewer";
@@ -22,6 +22,13 @@ pub const SYSTEM: &str = concat!(
     "Answer ask when a part is hidden, encoded or unclear, or when you are unsure. ",
     "Reply with only this JSON object and nothing else: {\"decision\": \"allow\" or \"deny\" or \"ask\", \"reason\": \"one short sentence\"}"
 );
+
+const LOOK: Duration = Duration::from_millis(100);
+
+enum Heard {
+    Busy(Duration, bool),
+    Answer(Result<Completion, ProviderError>),
+}
 
 pub struct ChatReviewer {
     provider: Arc<dyn Provider>,
@@ -108,6 +115,7 @@ pub fn request(model: &str, review: &Review) -> ChatRequest {
         max_tokens: None,
         temperature: None,
         effort: None,
+        patient: true,
     }
 }
 
@@ -125,6 +133,15 @@ impl Reviewer for ChatReviewer {
     }
 
     fn review_spending(&self, review: &Review) -> (Result<Ruling, String>, u64) {
+        let stop = AtomicBool::new(false);
+        let waiting = Waiting {
+            stop: &stop,
+            busy: &mut || {},
+        };
+        self.review_waiting(review, waiting)
+    }
+
+    fn review_waiting(&self, review: &Review, waiting: Waiting) -> (Result<Ruling, String>, u64) {
         let guess = estimate(review);
         let request = request(&self.model, review);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -132,9 +149,33 @@ impl Reviewer for ChatReviewer {
         let provider = Arc::clone(&self.provider);
         let flag = Arc::clone(&cancel);
         std::thread::spawn(move || {
-            let _ = send.send(provider.complete(&request, &flag, &mut |_| {}));
+            let told = send.clone();
+            let answer = provider.complete(&request, &flag, &mut |delta| {
+                if let Delta::Busy { wait, say } = delta {
+                    let _ = told.send(Heard::Busy(wait, say));
+                }
+            });
+            let _ = send.send(Heard::Answer(answer));
         });
-        match receive.recv_timeout(self.timeout) {
+        let mut deadline = Instant::now() + self.timeout;
+        let answer = loop {
+            if waiting.stop.load(Ordering::SeqCst) {
+                break Err(ProviderError::Cancelled.to_string());
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            match receive.recv_timeout(left.min(LOOK)) {
+                Ok(Heard::Answer(answer)) => break Ok(answer),
+                Ok(Heard::Busy(wait, say)) => {
+                    deadline += wait;
+                    if say {
+                        (waiting.busy)();
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() => {}
+                Err(_) => break Err(format!("no answer in {} s", self.timeout.as_secs())),
+            }
+        };
+        match answer {
             Ok(Ok(completion)) => {
                 let spent = completion
                     .usage
@@ -145,12 +186,9 @@ impl Reviewer for ChatReviewer {
                 (parse_ruling(&completion.text), spent)
             }
             Ok(Err(error)) => (Err(error.to_string()), guess),
-            Err(_) => {
+            Err(why) => {
                 cancel.store(true, Ordering::SeqCst);
-                (
-                    Err(format!("no answer in {} s", self.timeout.as_secs())),
-                    guess,
-                )
+                (Err(why), guess)
             }
         }
     }

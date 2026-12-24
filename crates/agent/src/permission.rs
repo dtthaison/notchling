@@ -345,6 +345,10 @@ impl Permissions {
         self.auto.set_sandbox_reach(offline, temp, place);
     }
 
+    pub(crate) fn set_stop(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
+        self.auto.set_stop(stop);
+    }
+
     pub(crate) fn set_review_context(&mut self, goal: String, recent: String) {
         self.auto.set_context(goal, recent);
     }

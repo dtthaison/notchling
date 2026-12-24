@@ -1479,6 +1479,8 @@ chat-mcp-state-unknown = Not checked
 chat-acting-off = Sessions are off. Turn Sessions on in Settings > Permissions.
 # A line in Chat and in the terminal while Notchling Agent can't reach the model. It goes on by itself if the network comes back within 30 minutes (2 minutes before the first answer).
 chat-network-waiting = No connection. Trying again for a while; you can stop it at any time.
+# A line in Chat and in the terminal while Notchling Agent waits because the model's server takes no more requests right now. It tries again by itself and gives up with an error after about two minutes.
+chat-agent-endpoint-busy = The endpoint is busy. Waiting to try again; you can stop it at any time.
 # The message Notchling sends to the model in the user's place after the connection dropped in the middle of its answer.
 chat-network-continue = The connection dropped and cut off your last answer. Continue exactly where you stopped, without repeating what you already wrote.
 # A line in Chat and in the terminal, once per session, when the server of a model never says that an answer is finished. Notchling Agent can't tell a whole answer from one that was cut off.

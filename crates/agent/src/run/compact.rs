@@ -378,10 +378,12 @@ impl Session<'_> {
                     Message::new(Role::User, &earlier),
                 ],
                 max_tokens: Some(reserve(self.config.window).clamp(1, 1024) as u32),
+                patient: true,
                 ..ChatRequest::default()
             };
             self.warn_ollama(estimate(&request), cancel, on);
-            match self.provider.complete(&request, cancel, &mut |_| {}) {
+            let provider = self.provider;
+            match provider.complete(&request, cancel, &mut |delta| self.heed_busy(delta, on)) {
                 Err(ProviderError::TooLong { .. }) if room > least => room /= 2,
                 answered => break answered,
             }

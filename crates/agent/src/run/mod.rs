@@ -1,3 +1,4 @@
+mod answer;
 mod auto;
 mod compact;
 mod compact_resume;
@@ -14,6 +15,7 @@ mod mailbox;
 mod network;
 mod slips;
 
+pub use answer::BUSY_NOTE;
 pub use mailbox::{Delivery, Mailbox, Pending};
 pub use network::{NetworkWaits, NETWORK_NOTE, NETWORK_SOURCE, NO_END_NOTE};
 pub use slips::LENGTH_NOTE;
@@ -22,7 +24,7 @@ use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
 use crate::provider::textform::{coerce, schema_error};
 use crate::provider::{
-    ChatRequest, Completion, Delta, Message, Provider, ProviderError, Role, ToolCall, Usage, CUT,
+    ChatRequest, Completion, Message, Provider, ProviderError, Role, ToolCall, Usage, CUT,
 };
 use crate::secrets::Masker;
 use crate::tools::ledger::Ledger;
@@ -376,6 +378,7 @@ impl<'a> Session<'a> {
             max_tokens: None,
             temperature: None,
             effort: self.input.effort,
+            patient: true,
         }
     }
 
@@ -547,23 +550,7 @@ impl<'a> Session<'a> {
             out.steps += 1;
             let sent_tools = !request.tools.is_empty();
             let mut shown = String::new();
-            let masker = self.masker.clone();
-            let mut stream = masker.stream();
-            let result = self.provider.complete(&request, cancel, &mut |d| match d {
-                Delta::Text(t) => {
-                    let safe = stream.push(&t);
-                    shown.push_str(&safe);
-                    if !safe.is_empty() {
-                        on(Event::Text(&safe));
-                    }
-                }
-                Delta::Reasoning(t) => on(Event::Reasoning(&masker.mask(&t))),
-            });
-            let tail = stream.finish();
-            if !tail.is_empty() {
-                shown.push_str(&tail);
-                on(Event::Text(&tail));
-            }
+            let result = self.ask_model(&request, cancel, &mut shown, on);
             let whole = result.and_then(|c| self.whole_answer(c, turn, &mut out, on));
             let completion = match whole {
                 Ok(c) => {
@@ -907,7 +894,7 @@ impl<'a> Session<'a> {
             return Ran::bad(retry_text(&m, &spec.parameters));
         }
         if tool.class() == crate::tools::Class::WebFetch {
-            return self.run_webfetch(&*tool, call, input, cancel);
+            return self.run_webfetch(&*tool, call, input, cancel, on);
         }
         let mut ctx = self.tool_context(cancel);
         let access = match ctx.prepare(tool.class(), &spec.name, &input) {
@@ -924,13 +911,16 @@ impl<'a> Session<'a> {
             detail: &detail,
             grant: ctx.grant(&*tool, &name, &input),
         };
-        self.prepare_review();
+        self.prepare_review(cancel);
         let spent = self.permissions.reviewer_spent();
         let call_id = call.id.clone();
         let masker = self.masker.clone();
         let model = self.permissions.reviewer_model();
         let (writer, failed) = (&self.writer, &mut self.transcript_failed);
         let mut note = |state: &str, by: &str, reason: Option<&str>| {
+            if state == crate::auto_review::BUSY {
+                return answer::busy_note(writer.as_ref(), failed, on);
+            }
             if let Some(w) = writer.as_ref() {
                 let line = Line::Permission {
                     call: call_id.clone(),

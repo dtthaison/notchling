@@ -1,4 +1,5 @@
-use super::{now_ms, Ran, Session};
+use super::answer::busy_note;
+use super::{now_ms, Event, Ran, Session};
 use crate::net_guard::Target;
 use crate::permission::{Approval, Request, Verdict};
 use crate::provider::ToolCall;
@@ -17,6 +18,7 @@ impl Session<'_> {
         call: &ToolCall,
         mut input: Value,
         cancel: &Arc<AtomicBool>,
+        on: &mut dyn FnMut(Event),
     ) -> Ran {
         let target = match Target::parse(text_of(&input, "url").unwrap_or_default()) {
             Ok(target) => target,
@@ -24,7 +26,7 @@ impl Session<'_> {
         };
         input["url"] = Value::String(target.url().as_str().into());
         let ctx = ToolContext::new(self.cwd.clone(), Arc::clone(cancel));
-        self.prepare_review();
+        self.prepare_review(cancel);
         let spent = self.permissions.reviewer_spent();
         let model = self.permissions.reviewer_model();
         let mut denial = None;
@@ -43,6 +45,9 @@ impl Session<'_> {
                 input,
                 &self.masker,
                 &mut |state, by, reason| {
+                    if state == crate::auto_review::BUSY {
+                        return busy_note(self.writer.as_ref(), &mut self.transcript_failed, on);
+                    }
                     if Approval::from_decision(state, by, reason) == Approval::Rule {
                         approval = Approval::Rule;
                     }
