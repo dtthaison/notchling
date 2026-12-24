@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 #[path = "role_models_claude.rs"]
 mod claude_reviews;
-use claude_reviews::{claude_review, is_review, Reviewer};
+use claude_reviews::{claude_review, has_agent_pick, is_review, Reviewer};
 
 pub fn catalog_name(tool: Tool) -> &'static str {
     match tool {
@@ -764,9 +764,9 @@ fn find_with(
             }
         }
     }
-    let mut passed_over = Vec::new();
-    let mut nobody = false;
-    if let Some(authors) = listed_for.filter(|_| marked && !usable && is_review(&role)) {
+    let (mut passed_over, mut why) = (Vec::new(), None);
+    let stuck = marked && !usable && is_review(&role) && !has_agent_pick(&role, deps);
+    if let Some(authors) = listed_for.filter(|_| stuck) {
         match claude_review(&role, roles, deps, &mut lives, authors) {
             Reviewer::Picked(cand, notes) => {
                 found.account = cand
@@ -778,8 +778,7 @@ fn find_with(
                 found.seats = vec![cand.seat];
                 found.notes.extend(notes);
             }
-            Reviewer::Passed(notes) => passed_over = notes,
-            Reviewer::Nobody => nobody = true,
+            Reviewer::Passed(notes, reason) => (passed_over, why) = (notes, reason),
         }
     }
     let agent = if listed_for.is_some() {
@@ -803,9 +802,9 @@ fn find_with(
     } else if found.picks.is_empty() {
         found.notes = passed_over;
         let mut error = format!("no model for {role}; run delegate-models");
-        if nobody {
+        if let Some(why) = why {
             error.push_str(". ");
-            error.push_str(crate::words::delegate::review_switch_on());
+            error.push_str(why);
         }
         found.error = Some(error);
     }

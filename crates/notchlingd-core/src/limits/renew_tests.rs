@@ -327,3 +327,38 @@ fn a_throttled_or_failing_reread_keeps_the_login_paused() {
         assert!(source.paused(ID2).is_some(), "{status} keeps it paused");
     }
 }
+
+#[test]
+fn a_sign_in_a_job_asked_for_reads_as_failed_until_a_good_reading() {
+    let (w, chain, http) = expired_world("lim-asked");
+    chain.put(&service_for(LANE).unwrap(), "me", FRESH);
+    let renewer = FakeRenewer::new(|_| {});
+    let source = source(&w, &renewer);
+    source.sign_in_failed(ID2);
+    assert_eq!(source.renewal(ID2), Some(RenewState::Failed));
+    source.sync_usage_now();
+    assert_eq!(
+        source.renewal(ID2),
+        Some(RenewState::Failed),
+        "a Refresh that reads nothing keeps it"
+    );
+    http.answer(USAGE_URL, 200, USAGE);
+    source.sync_usage_now();
+    assert_eq!(source.renewal(ID2), None);
+}
+
+#[test]
+fn a_good_job_clears_a_failed_renewal_and_a_sign_in_that_was_asked_for() {
+    let (w, _chain, _http) = expired_world("lim-good-job");
+    let renewer = FakeRenewer::new(|_| {});
+    *lock(&renewer.result) = Err("couldn't start it".into());
+    let source = source(&w, &renewer);
+    source.sync_usage_now();
+    assert_eq!(source.renewal(ID2), Some(RenewState::Failed));
+    source.login_worked(ID2);
+    assert_eq!(source.renewal(ID2), None);
+    source.sign_in_failed(ID2);
+    assert_eq!(source.renewal(ID2), Some(RenewState::Failed));
+    source.login_worked(ID2);
+    assert_eq!(source.renewal(ID2), None);
+}

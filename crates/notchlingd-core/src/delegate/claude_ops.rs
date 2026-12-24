@@ -4,6 +4,7 @@ use crate::delegate_pool_ops::{account as pool_account, Row};
 use notchling_engine::delegate::claude_account::{self, Account, Refusal, Request};
 use notchling_engine::delegate::claude_jobs::{self, Holder, Job, Pids, Proc, Scan};
 use notchling_engine::delegate::claude_log;
+use notchling_engine::delegate::claude_run::asked_to_sign_in;
 use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE_TIMEOUT_SECS};
 use notchling_engine::delegate::pool::PoolAccount;
 use notchling_engine::delegate::quota;
@@ -11,6 +12,7 @@ use notchling_engine::delegate::quota_switch::{Progress, Report};
 use notchling_engine::delegate::switches;
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::logic::Candidate;
+use notchling_engine::limits::renew::RenewState;
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::sources::ClaudeSource;
 use notchling_events::field::Count;
@@ -54,11 +56,7 @@ pub(crate) const LAST_RETRY_SECS: f64 = 6.0 * 3600.0;
 pub(crate) const KEPT_EVERY_SECS: f64 = 3600.0;
 
 fn reading(source: &dyn ClaudeSource, id: &str, now: f64) -> Option<UsageReport> {
-    let usage = source.usage(id)?;
-    let usage = match source.paused(id) {
-        Some(_) => usage.as_of(now),
-        None => usage,
-    };
+    let usage = source.usage(id)?.as_of(now);
     Some(UsageReport::from_account(&usage))
 }
 
@@ -287,7 +285,9 @@ impl ClaudeDelegate {
                     .filter(|entry| entry.account == info.id)
                     .map(|entry| entry.quota.clone())
                     .collect();
-                pool_account(Row {
+                let unread = report.is_none() && source.paused(&info.id).is_some();
+                let login_failed = source.renewal(&info.id) == Some(RenewState::Failed);
+                let account = pool_account(Row {
                     jobs: jobs.get(&info.id).copied().unwrap_or(0),
                     gemini_jobs: 0,
                     reachable: enabled.contains(&info.id),
@@ -297,7 +297,12 @@ impl ClaudeDelegate {
                     hits: mine,
                     label: &info.email,
                     id: info.id,
-                })
+                });
+                PoolAccount {
+                    unread,
+                    login_failed,
+                    ..account
+                }
             })
             .collect()
     }
@@ -694,6 +699,11 @@ impl ClaudeDelegate {
             self.quota.finish(entry.id, Progress::Ignored);
         }
         if let Some(source) = self.source() {
+            if text("error").is_some_and(|error| asked_to_sign_in(&error)) {
+                source.sign_in_failed(&job.account);
+            } else if args.get("ok").and_then(Value::as_bool).unwrap_or(true) {
+                source.login_worked(&job.account);
+            }
             self.sweep_locked(source.as_ref(), file, now);
             let kept = job.lane.as_ref().is_some_and(|lane| {
                 source

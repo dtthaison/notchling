@@ -37,6 +37,8 @@ pub(crate) fn account(row: Row<'_>) -> PoolAccount {
         resets_at: row.report.and_then(next_reset),
         off: false,
         held: false,
+        unread: false,
+        login_failed: false,
     }
 }
 

@@ -33,6 +33,10 @@ pub struct PoolAccount {
     pub held: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pools: Vec<PoolUse>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub login_failed: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -328,19 +332,36 @@ pub fn rank(
         }
         ranked.push((order, account));
     }
-    if ranked.len() > 1 {
-        if let Some(caller) = caller {
+    if capped && ranked.iter().all(|(_, account)| account.login_failed) {
+        ranked.clear();
+    }
+    if let Some(caller) = caller {
+        let another =
+            |(_, account): &(usize, &PoolAccount)| account.id != caller && !account.login_failed;
+        if ranked.iter().any(another) {
             ranked.retain(|(_, account)| account.id != caller);
         }
     }
+    let waiting = ranked
+        .iter()
+        .any(|(_, account)| account.unread && !account.active);
+    let class = |x: &PoolAccount| match x {
+        x if x.login_failed => 4,
+        _ if !waiting => 0,
+        x if x.active => 2,
+        x if x.unread => 1,
+        x if x.used_for(tool, model).is_some() => 0,
+        _ => 3,
+    };
     let reset_of = |x: &PoolAccount| {
         x.resets_at
             .filter(|at| *at > now)
             .map_or(f64::MAX, |at| at - now)
     };
     ranked.sort_by(|(oa, a), (ob, b)| {
-        a.band(tool, model)
-            .cmp(&b.band(tool, model))
+        class(a)
+            .cmp(&class(b))
+            .then(a.band(tool, model).cmp(&b.band(tool, model)))
             .then(reset_of(a).total_cmp(&reset_of(b)))
             .then(b.active.cmp(&a.active))
             .then(oa.cmp(ob))

@@ -5,8 +5,9 @@ use serde_json::Value;
 
 const SIGNED_IN_LINE: &str = "<local-command-stdout>Login successful</local-command-stdout>";
 
-const AUTH_WORDS: [&str; 7] = [
-    "/login",
+const LOGIN_COMMAND: &str = "/login";
+
+const AUTH_WORDS: [&str; 6] = [
     "authentication_error",
     "oauth token has expired",
     "oauth access token has been revoked",
@@ -23,7 +24,18 @@ pub enum Step {
 
 fn says_auth(text: &str) -> bool {
     let lower = text.to_lowercase();
-    AUTH_WORDS.iter().any(|word| lower.contains(word))
+    lower.contains(LOGIN_COMMAND) || AUTH_WORDS.iter().any(|word| lower.contains(word))
+}
+
+pub fn run_says_signed_out(error: &str) -> bool {
+    let lower = error.to_lowercase();
+    let status = lower
+        .split_once("api error: ")
+        .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|digits| digits.parse().ok());
+    signed_out(status, || {
+        lower.contains("run /login") || AUTH_WORDS.iter().any(|word| lower.contains(word))
+    })
 }
 
 fn signed_out(status: Option<u64>, said: impl FnOnce() -> bool) -> bool {

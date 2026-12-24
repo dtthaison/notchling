@@ -379,6 +379,10 @@ fn note_tool_result(part: &Value, seen: &mut Seen) {
     seen.refused = Some(asked.unwrap_or_else(|| "a tool".into()));
 }
 
+pub fn asked_to_sign_in(error: &str) -> bool {
+    !error.starts_with(REFUSED_PREFIX) && crate::transcript::login::run_says_signed_out(error)
+}
+
 pub fn read_event(line: &str, seen: &mut Seen) {
     let Ok(root) = serde_json::from_str::<Value>(line.trim()) else {
         return;

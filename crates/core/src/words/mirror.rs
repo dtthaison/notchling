@@ -265,6 +265,14 @@ pub mod delegate {
         text("delegate-claude-reviews")
     }
 
+    pub fn claude_reviews_final() -> &'static str {
+        text("delegate-claude-reviews-final")
+    }
+
+    pub fn claude_reviews_not_writer(writer: &str, reviewer: &str) -> String {
+        say("delegate-claude-reviews-not-writer", &[Arg::Str(writer), Arg::Str(reviewer)])
+    }
+
     pub fn claude_reviews_or(first: &str, second: &str) -> String {
         say("delegate-claude-reviews-or", &[Arg::Str(first), Arg::Str(second)])
     }
@@ -401,8 +409,16 @@ pub mod delegate {
         say("delegate-quota-tried", &[Arg::Str(accounts)])
     }
 
+    pub fn review_all_wrote() -> &'static str {
+        text("delegate-review-all-wrote")
+    }
+
     pub fn review_by_author() -> &'static str {
         text("delegate-review-by-author")
+    }
+
+    pub fn review_cost_off() -> &'static str {
+        text("delegate-review-cost-off")
     }
 
     pub fn review_escalate(model: &str) -> String {

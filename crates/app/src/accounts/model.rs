@@ -196,6 +196,9 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                         text: "This account reports no limits.".into(),
                         warning: false,
                     }
+                } else if paused.is_some() {
+                    let report = super::paused::emptied(report, now);
+                    RowContent::Limits(limits::groups(&report, now, zone))
                 } else {
                     RowContent::Limits(limits::groups(report, now, zone))
                 }

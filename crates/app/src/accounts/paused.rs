@@ -1,4 +1,5 @@
 use notchling_engine::limits::paused::Paused;
+use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::text::{clock, Zone as TextZone};
 use notchling_locale as t;
 
@@ -6,6 +7,7 @@ use super::limits::{LimitGroup, LimitNote, Zone};
 use super::model::RowContent;
 #[cfg(target_os = "macos")]
 use super::store::Snapshot;
+use crate::chat::message_meta::date_text;
 #[cfg(target_os = "macos")]
 use crate::sheets::new_session::{NewSession, Pick};
 
@@ -27,7 +29,26 @@ pub fn row_text(paused: &Paused, now: f64, zone: Zone) -> String {
     let Some(fetched) = paused.fetched else {
         return t::accounts::stats_paused_unread().to_owned();
     };
-    t::accounts::stats_paused_since(&clock(fetched, now, TextZone(zone.0)))
+    let read = if now - fetched > DATED_AFTER {
+        date_text(now, fetched, (zone.0)(fetched))
+    } else {
+        clock(fetched, now, TextZone(zone.0))
+    };
+    t::accounts::stats_paused_since(&read)
+}
+
+const DATED_AFTER: f64 = 6.0 * 86_400.0;
+
+pub fn emptied(report: &UsageReport, now: f64) -> UsageReport {
+    let mut report = report.clone();
+    let fetched = report.fetched;
+    for bar in report.groups.iter_mut().flat_map(|g| g.bars.iter_mut()) {
+        if bar.resets_at.is_some_and(|at| at <= now && at > fetched) {
+            bar.percent = 0.0;
+            bar.resets_at = None;
+        }
+    }
+    report
 }
 
 pub fn with_note(content: RowContent, paused: Option<&str>) -> RowContent {

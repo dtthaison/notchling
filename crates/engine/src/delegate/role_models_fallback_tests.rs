@@ -14,6 +14,14 @@ const REVIEW_ROLES: [&str; 4] = ["review", "review-final", "review-secrets", "sp
 const SWITCH_ON: &str =
     "Turn on Codex, Antigravity or a Claude account for delegated work in Settings → Delegation.";
 const BECAUSE: &str = "Claude reviews because the other tools can't.";
+const FINAL_RULE: &str = "Final and secrets reviews try Opus first.";
+const COST_OFF: &str =
+    "Claude is off in the Cost Profile. Turn it on in Settings → Models & Costs.";
+const ALL_WROTE: &str = "Every Claude model wrote this code, so none of them can review it.";
+
+fn writes_too(writer: &str, first: &str) -> String {
+    format!("The Cost Profile also writes code with {writer}, so {first} goes first.")
+}
 
 struct Fake(Vec<PoolAccount>);
 
@@ -105,16 +113,21 @@ fn with_codex_and_antigravity_off_every_review_role_goes_to_a_claude_account() {
     for role in REVIEW_ROLES {
         let (code, v) = found(&rig, role);
         assert_eq!(code, 0, "{role}: {v}");
-        assert_eq!(models(&v), claude("sonnet"), "{role}: {v}");
+        assert_eq!(models(&v), claude("opus"), "{role}: {v}");
         assert_eq!(v["picks"][0]["effort"], "high", "{role}: {v}");
         assert_eq!(v.get("error"), None, "{role}: {v}");
-        let said = format!("{BECAUSE} Code written by Sonnet goes to Opus instead.");
+        let said = format!("{BECAUSE} Code written by Opus goes to Sonnet instead.");
         assert!(notes(&v).contains(&said.as_str()), "{role}: {v}");
+        let rule = match role {
+            "review-final" | "review-secrets" => FINAL_RULE.to_string(),
+            _ => writes_too("Sonnet", "Opus"),
+        };
+        assert!(notes(&v).contains(&rule.as_str()), "{role}: {v}");
     }
     let (code, text) = listed(&rig, "review");
     assert_eq!(code, 0, "{text}");
     assert!(
-        text.starts_with("claude --model sonnet --effort high --account a\n"),
+        text.starts_with("claude --model opus --effort high --account a\n"),
         "{text}"
     );
 }
@@ -148,7 +161,7 @@ fn a_review_skips_the_claude_model_that_wrote_the_code() {
         ("claude-sonnet-5-6", "opus"),
         ("opus", "sonnet"),
         ("claude-opus-5-5", "sonnet"),
-        ("gpt-6-astra", "sonnet"),
+        ("gpt-6-astra", "opus"),
     ] {
         let (code, v) = by(&[author]);
         assert_eq!(code, 0, "{author}: {v}");
@@ -158,6 +171,108 @@ fn a_review_skips_the_claude_model_that_wrote_the_code() {
     let (code, v) = by(&["claude-sonnet-5-6", "claude-opus-5-5"]);
     assert_eq!(code, 1, "{v}");
     assert_eq!(v["picks"], json!([]), "{v}");
+    assert_eq!(
+        v["error"],
+        format!("no model for review; run delegate-models. {ALL_WROTE}"),
+        "{v}"
+    );
+}
+
+#[test]
+fn a_review_model_that_also_writes_code_gives_way_to_the_other_one() {
+    for (picks, first, effort, rule) in [
+        (
+            "review.claude=opus xhigh; code.claude=opus high",
+            "sonnet",
+            "high",
+            Some(writes_too("Opus", "Sonnet")),
+        ),
+        (
+            "review.claude=haiku high; code.claude=haiku high",
+            "opus",
+            "high",
+            Some(writes_too("Haiku", "Opus")),
+        ),
+        (
+            "review.claude=sonnet medium; code.claude=opus high",
+            "sonnet",
+            "medium",
+            None,
+        ),
+    ] {
+        for role in ["review", "spec-check"] {
+            let rig = claude_on(10.0);
+            others_off(&rig);
+            store(&rig, "costPicks", json!(picks));
+            let (code, v) = found(&rig, role);
+            assert_eq!(code, 0, "{picks} {role}: {v}");
+            assert_eq!(models(&v), claude(first), "{picks} {role}: {v}");
+            assert_eq!(v["picks"][0]["effort"], effort, "{picks} {role}: {v}");
+            let said = notes(&v).iter().any(|n| n.contains("also writes code"));
+            assert_eq!(said, rule.is_some(), "{picks} {role}: {v}");
+            if let Some(rule) = &rule {
+                assert!(notes(&v).contains(&rule.as_str()), "{picks} {role}: {v}");
+            }
+        }
+    }
+}
+
+#[test]
+fn final_and_secrets_reviews_try_opus_then_the_profiles_review_model() {
+    let rig = claude_on(10.0);
+    others_off(&rig);
+    store(&rig, "costPicks", json!("review.claude=haiku medium"));
+    let roles = Roles::load(rig.deps.catalog_file.as_deref());
+    for role in ["review-final", "review-secrets"] {
+        let (code, v) = found(&rig, role);
+        assert_eq!(code, 0, "{role}: {v}");
+        assert_eq!(models(&v), claude("opus"), "{role}: {v}");
+        assert!(notes(&v).contains(&FINAL_RULE), "{role}: {v}");
+        let authors = vec!["claude-opus-5-5".to_string()];
+        let mut out = Vec::new();
+        let code = models_for(role, true, &roles, &rig.deps, &authors, &mut out);
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(code, 0, "{role}: {v}");
+        assert_eq!(models(&v), claude("haiku"), "{role}: {v}");
+        assert!(!notes(&v).contains(&FINAL_RULE), "{role}: {v}");
+    }
+}
+
+#[test]
+fn claude_off_in_the_cost_profile_says_so_instead_of_asking_for_an_account() {
+    let rig = claude_on(10.0);
+    others_off(&rig);
+    store(&rig, "costClaude", json!(false));
+    let (code, v) = found(&rig, "review");
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(
+        v["error"],
+        format!("no model for review; run delegate-models. {COST_OFF}"),
+        "{v}"
+    );
+}
+
+#[test]
+fn a_role_with_a_saved_agent_endpoint_pick_does_not_fall_back_to_claude() {
+    let rig = claude_on(10.0);
+    others_off(&rig);
+    let catalog = rig.deps.catalog_file.clone().unwrap();
+    std::fs::write(
+        &catalog,
+        r#"{"agent":{"roles":{"review":{"endpoint":"local","model":"qwen-3"}}}}"#,
+    )
+    .unwrap();
+    let endpoints = catalog.with_file_name("agent-endpoints.json");
+    std::fs::write(&endpoints, r#"{"endpoints":[{"name":"local"}]}"#).unwrap();
+    let (code, v) = found(&rig, "review");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(models(&v).len(), 1, "{v}");
+    assert_eq!(models(&v)[0].1, "qwen-3", "{v}");
+    assert!(!v.to_string().contains("Claude reviews"), "{v}");
+    std::fs::write(&endpoints, r#"{"endpoints":[]}"#).unwrap();
+    let (code, v) = found(&rig, "review");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(models(&v), claude("opus"), "{v}");
 }
 
 #[test]
@@ -184,7 +299,7 @@ fn marked_picks_with_no_room_give_way_to_claude_and_say_why_they_were_passed_ove
     put(&rig, "codex", &codex(Some(Reached::Credits)));
     let (code, v) = found(&rig, "review");
     assert_eq!(code, 0, "{v}");
-    assert_eq!(models(&v), claude("sonnet"), "{v}");
+    assert_eq!(models(&v), claude("opus"), "{v}");
     assert!(
         notes(&v)
             .iter()
@@ -200,7 +315,7 @@ fn marked_models_that_are_gone_give_way_to_claude() {
     store(&rig, "delegateCodex", json!(false));
     let (code, v) = found(&rig, "review");
     assert_eq!(code, 0, "{v}");
-    assert_eq!(models(&v), claude("sonnet"), "{v}");
+    assert_eq!(models(&v), claude("opus"), "{v}");
 }
 
 #[test]

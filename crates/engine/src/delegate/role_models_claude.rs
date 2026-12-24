@@ -1,10 +1,22 @@
 use super::*;
 use crate::delegate::review_loop::same_model;
+use crate::delegate::{agent_roles, agent_target};
+use crate::words::delegate as words;
 
-const CLAUDE_REVIEWERS: [(&str, &str); 2] = [("opus", "high"), ("sonnet", "high")];
+const OPUS: &str = "opus";
+const SONNET: &str = "sonnet";
+const CLAUDE_REVIEWERS: [(&str, &str); 2] = [(OPUS, "high"), (SONNET, "high")];
+const OPUS_FIRST: [&str; 2] = ["review-final", "review-secrets"];
 
 pub(super) fn is_review(role: &str) -> bool {
     covers("review", role) || role == "spec-check"
+}
+
+pub(super) fn has_agent_pick(role: &str, deps: &Deps) -> bool {
+    agent_roles::for_role(deps.catalog_file.as_deref(), role).is_some_and(|pick| {
+        let file = agent_target::endpoints_file(deps);
+        agent_target::endpoint_known(file.as_deref(), &pick.endpoint)
+    })
 }
 
 fn wrote(author: &str, model: &str) -> bool {
@@ -22,31 +34,59 @@ fn said(model: &str) -> String {
     }
 }
 
-fn claude_reviewers(deps: &Deps) -> Vec<(String, String)> {
+struct Reviewers {
+    listed: Vec<(String, String)>,
+    moved_up: Option<(&'static str, String)>,
+}
+
+fn claude_reviewers(role: &str, deps: &Deps) -> Result<Reviewers, &'static str> {
     let Some(file) = deps.settings_file() else {
-        return Vec::new();
+        return Err(words::review_switch_on());
     };
-    let profile = Profile::load(&file);
-    if enabled_claude(deps).is_empty() || !profile.is_on(CatalogTool::Claude) {
-        return Vec::new();
+    if enabled_claude(deps).is_empty() {
+        return Err(words::review_switch_on());
     }
-    let mut reviewers: Vec<(String, String)> = profile
-        .cell(ProfileRole::Review, CatalogTool::Claude)
-        .and_then(|cell| Some((cell.model?, cell.effort)))
-        .into_iter()
-        .collect();
-    for (model, effort) in CLAUDE_REVIEWERS {
-        if !reviewers.iter().any(|(listed, _)| wrote(listed, model)) {
-            reviewers.push((model.to_string(), effort.to_string()));
+    let profile = Profile::load(&file);
+    if !profile.is_on(CatalogTool::Claude) {
+        return Err(words::review_cost_off());
+    }
+    let cell = |of: ProfileRole| {
+        profile
+            .cell(of, CatalogTool::Claude)
+            .and_then(|cell| Some((cell.model?, cell.effort)))
+    };
+    let review = cell(ProfileRole::Review);
+    let moved_up = if OPUS_FIRST.contains(&role) {
+        Some((OPUS, words::claude_reviews_final().to_string()))
+    } else {
+        review
+            .as_ref()
+            .zip(cell(ProfileRole::Code))
+            .filter(|((reviews, _), (writes, _))| wrote(writes, reviews))
+            .map(|(_, (writes, _))| {
+                let other = if wrote(&writes, OPUS) { SONNET } else { OPUS };
+                let note = words::claude_reviews_not_writer(&said(&writes), &said(other));
+                (other, note)
+            })
+    };
+    let first = moved_up
+        .as_ref()
+        .map(|(model, _)| (model.to_string(), "high".to_string()));
+    let defaults = CLAUDE_REVIEWERS
+        .iter()
+        .map(|(model, effort)| (model.to_string(), effort.to_string()));
+    let mut listed: Vec<(String, String)> = Vec::new();
+    for (model, effort) in first.into_iter().chain(review).chain(defaults) {
+        if !listed.iter().any(|(had, _)| wrote(had, &model)) {
+            listed.push((model, effort));
         }
     }
-    reviewers
+    Ok(Reviewers { listed, moved_up })
 }
 
 pub(super) enum Reviewer {
     Picked(Box<Cand>, Vec<String>),
-    Passed(Vec<String>),
-    Nobody,
+    Passed(Vec<String>, Option<&'static str>),
 }
 
 pub(super) fn claude_review(
@@ -56,35 +96,41 @@ pub(super) fn claude_review(
     lives: &mut Lives,
     authors: &[String],
 ) -> Reviewer {
-    let mut others = claude_reviewers(deps);
-    if others.is_empty() {
-        return Reviewer::Nobody;
+    let Reviewers {
+        mut listed,
+        moved_up,
+    } = match claude_reviewers(role, deps) {
+        Ok(reviewers) => reviewers,
+        Err(why) => return Reviewer::Passed(Vec::new(), Some(why)),
+    };
+    listed.retain(|(model, _)| !authors.iter().any(|author| wrote(author, model)));
+    if listed.is_empty() {
+        return Reviewer::Passed(Vec::new(), Some(words::review_all_wrote()));
     }
-    others.retain(|(model, _)| !authors.iter().any(|author| wrote(author, model)));
-    if others.is_empty() {
-        return Reviewer::Passed(Vec::new());
-    }
-    let steps = others
+    let steps = listed
         .iter()
         .map(|(model, effort)| (Tool::Claude, model.clone(), effort.clone()))
         .collect();
     let taken = Taken { picks: Vec::new() };
     match choose(role, steps, roles, deps, lives, &taken) {
         Ok((cand, mut notes)) if cand.verdict == Verdict::Room => {
-            let second = others
+            let second = listed
                 .iter()
                 .map(|(model, _)| model)
                 .find(|model| **model != cand.model)
                 .filter(|_| authors.is_empty());
             notes.push(match second {
-                Some(second) => {
-                    crate::words::delegate::claude_reviews_or(&said(&cand.model), &said(second))
-                }
-                None => crate::words::delegate::claude_reviews().to_string(),
+                Some(second) => words::claude_reviews_or(&said(&cand.model), &said(second)),
+                None => words::claude_reviews().to_string(),
             });
+            notes.extend(
+                moved_up
+                    .filter(|(model, _)| cand.model == *model)
+                    .map(|(_, note)| note),
+            );
             Reviewer::Picked(Box::new(cand), notes)
         }
-        Ok((_, notes)) | Err(Some(notes)) => Reviewer::Passed(notes),
-        Err(None) => Reviewer::Nobody,
+        Ok((_, notes)) | Err(Some(notes)) => Reviewer::Passed(notes, None),
+        Err(None) => Reviewer::Passed(Vec::new(), Some(words::review_switch_on())),
     }
 }

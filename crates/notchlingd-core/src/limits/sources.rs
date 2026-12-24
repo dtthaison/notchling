@@ -40,6 +40,7 @@ pub struct ClaudeLimits {
     errors: Mutex<HashMap<String, String>>,
     expired: Mutex<BTreeSet<String>>,
     renewal: Mutex<HashMap<String, RenewState>>,
+    asked_sign_in: Mutex<HashSet<String>>,
     rechecks: Mutex<HashMap<String, Recheck>>,
     renewer: Option<Arc<dyn LoginRenewer>>,
     jobs: Option<(
@@ -92,6 +93,7 @@ impl ClaudeLimits {
             errors: Mutex::new(HashMap::new()),
             expired: Mutex::new(BTreeSet::new()),
             renewal: Mutex::new(HashMap::new()),
+            asked_sign_in: Mutex::new(HashSet::new()),
             rechecks: Mutex::new(HashMap::new()),
             renewer: None,
             jobs: None,
@@ -182,6 +184,7 @@ impl ClaudeLimits {
                 lock(&self.errors).remove(id);
                 lock(&self.expired).remove(id);
                 lock(&self.renewal).remove(id);
+                lock(&self.asked_sign_in).remove(id);
                 lock(&self.rechecks).remove(id);
             }
             Err(failure) => {
@@ -308,6 +311,7 @@ impl ClaudeLimits {
                 lock(&self.errors).remove(&account.id);
                 lock(&self.expired).remove(&account.id);
                 lock(&self.renewal).remove(&account.id);
+                lock(&self.asked_sign_in).remove(&account.id);
                 continue;
             }
             let due = force
@@ -346,7 +350,22 @@ impl ClaudeSource for ClaudeLimits {
     }
 
     fn renewal(&self, id: &str) -> Option<RenewState> {
+        if lock(&self.asked_sign_in).contains(id) {
+            return Some(RenewState::Failed);
+        }
         lock(&self.renewal).get(id).copied()
+    }
+
+    fn sign_in_failed(&self, id: &str) {
+        lock(&self.asked_sign_in).insert(id.to_string());
+    }
+
+    fn login_worked(&self, id: &str) {
+        lock(&self.asked_sign_in).remove(id);
+        let mut renewal = lock(&self.renewal);
+        if renewal.get(id) == Some(&RenewState::Failed) {
+            renewal.remove(id);
+        }
     }
 
     fn paused(&self, id: &str) -> Option<Paused> {

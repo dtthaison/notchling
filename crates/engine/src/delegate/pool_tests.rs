@@ -431,6 +431,53 @@ fn an_account_whose_pool_has_no_reading_falls_back_to_its_overall_use() {
     assert!(ranked.best.is_none());
 }
 
+fn picked_from(accounts: &[PoolAccount], caller: Option<&str>) -> Option<String> {
+    rank(Tool::Claude, "", accounts, caller, true, NOW)
+        .best
+        .map(|seat| seat.id)
+}
+
+#[test]
+fn a_failed_login_is_picked_only_when_no_other_account_has_room() {
+    let dead = PoolAccount {
+        login_failed: true,
+        ..account("dead", Some(0.0), Some(0.0))
+    };
+    let live = account("live", Some(80.0), None);
+    let both = [dead.clone(), live];
+    assert_eq!(picked_from(&both, None).as_deref(), Some("live"));
+    assert_eq!(picked_from(&both, Some("live")).as_deref(), Some("live"));
+    let unknown = [dead.clone(), account("unknown", None, None)];
+    assert_eq!(picked_from(&unknown, None).as_deref(), Some("unknown"));
+    let full = [dead.clone(), account("full", Some(100.0), None)];
+    assert_eq!(picked_from(&full, None).as_deref(), Some("dead"));
+    assert_eq!(
+        picked_from(std::slice::from_ref(&dead), None).as_deref(),
+        Some("dead")
+    );
+    let capped = [dead, busy("busy", 75.0, 1)];
+    assert_eq!(picked_from(&capped, None), None);
+}
+
+#[test]
+fn a_paused_account_never_read_ranks_after_read_helpers_and_before_the_main_account() {
+    let main = PoolAccount {
+        active: true,
+        ..account("main", Some(5.0), None)
+    };
+    let unread = PoolAccount {
+        unread: true,
+        ..account("unread", None, None)
+    };
+    let helper = account("helper", Some(84.0), None);
+    let all = [main.clone(), unread.clone(), helper.clone()];
+    assert_eq!(picked_from(&all, None).as_deref(), Some("helper"));
+    let no_helper = [main.clone(), unread];
+    assert_eq!(picked_from(&no_helper, None).as_deref(), Some("unread"));
+    let all_read = [main, helper];
+    assert_eq!(picked_from(&all_read, None).as_deref(), Some("main"));
+}
+
 #[test]
 fn a_held_login_counts_as_out_for_every_tool() {
     for tool in [Tool::Codex, Tool::Agy] {

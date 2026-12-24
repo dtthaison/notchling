@@ -60,7 +60,8 @@ struct Fake {
     fetched: Mutex<f64>,
     session_of_b: Mutex<f64>,
     unread_b: AtomicBool,
-    paused: Mutex<Vec<&'static str>>,
+    paused: Mutex<Vec<String>>,
+    failed: Mutex<Vec<String>>,
 }
 
 fn window(percent: f64) -> Option<UsageWindow> {
@@ -96,6 +97,7 @@ impl Fake {
             session_of_b: Mutex::new(30.0),
             unread_b: AtomicBool::new(false),
             paused: Mutex::new(Vec::new()),
+            failed: Mutex::new(Vec::new()),
         }
     }
 
@@ -145,12 +147,26 @@ impl ClaudeSource for Fake {
             .lock()
             .unwrap()
             .iter()
-            .any(|p| *p == id)
+            .any(|p| p == id)
             .then(|| {
                 notchling_engine::limits::paused::Paused::login_expired(Some(
                     *self.fetched.lock().unwrap(),
                 ))
             })
+    }
+    fn renewal(&self, id: &str) -> Option<notchling_engine::limits::renew::RenewState> {
+        self.failed
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|failed| failed == id)
+            .then_some(notchling_engine::limits::renew::RenewState::Failed)
+    }
+    fn sign_in_failed(&self, id: &str) {
+        self.failed.lock().unwrap().push(id.to_string());
+    }
+    fn login_worked(&self, id: &str) {
+        self.failed.lock().unwrap().retain(|failed| failed != id);
     }
     fn switch_to(&self, _: &str) -> Result<(), String> {
         panic!("a switch was made");

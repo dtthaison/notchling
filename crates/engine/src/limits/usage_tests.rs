@@ -234,3 +234,20 @@ fn as_of_empties_the_windows_whose_reset_has_passed_and_keeps_the_rest() {
     assert_eq!(now.other, usage.other);
     assert_eq!(now.fetched, 7.0);
 }
+
+#[test]
+fn as_of_keeps_a_window_whose_reset_time_is_older_than_the_reading() {
+    let window = |resets_at: f64| UsageWindow {
+        percent: 100.0,
+        resets_at: Some(resets_at),
+    };
+    let usage = AccountUsage {
+        session: Some(window(50.0)),
+        week: Some(window(60.0)),
+        fetched: 60.0,
+        ..AccountUsage::default()
+    };
+    let now = usage.clone().as_of(100.0);
+    assert_eq!(now.session, usage.session);
+    assert_eq!(now.week, usage.week);
+}
