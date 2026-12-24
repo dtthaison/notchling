@@ -5,6 +5,12 @@ struct Fence {
     in_quote: bool,
 }
 
+impl Fence {
+    fn is_span(self) -> bool {
+        self.length < 3
+    }
+}
+
 enum Place {
     Outside,
     Quoted(Option<Fence>),
@@ -52,7 +58,10 @@ impl Quoting {
 
     fn place(&self, line: &str, at: usize, complete: bool) -> Place {
         let mut from = 0;
-        if let Some(fence) = self.fence {
+        if let Some(fence) = self
+            .fence
+            .filter(|f| !f.is_span() || !line.trim().is_empty())
+        {
             match closing(line, fence) {
                 Some(end) if end <= at => from = end,
                 _ => return Place::Quoted(Some(fence)),
@@ -80,6 +89,10 @@ impl Quoting {
                 Some(end) if end <= at => from = end,
                 Some(_) if mark == '`' => return Place::Quoted(None),
                 Some(_) => {}
+                None if mark == '`' && length < 3 && names_a_tag(&line[from..]) => {
+                    return Place::Quoted(Some(fence))
+                }
+                None if length >= 3 && at == line.len() && is_a_mention(line, start, from) => {}
                 None if mark == '`' && length >= 3 => return Place::Quoted(Some(fence)),
                 None if !complete => return Place::Unknown,
                 None if length >= 3 => return Place::Quoted(Some(fence)),
@@ -111,16 +124,25 @@ fn partner(line: &str, mut from: usize, mark: char, length: usize) -> Option<usi
     None
 }
 
+fn names_a_tag(after: &str) -> bool {
+    after
+        .strip_prefix('<')
+        .is_some_and(|tag| tag.starts_with(|c: char| c.is_alphabetic() || c == '｜'))
+}
+
+fn is_a_mention(line: &str, start: usize, end: usize) -> bool {
+    !starts_line(&line[..start]) && line[end..].split_whitespace().nth(1).is_some()
+}
+
 fn closing(line: &str, fence: Fence) -> Option<usize> {
+    if fence.is_span() {
+        return partner(line, 0, fence.mark, fence.length);
+    }
     let rest = line.trim_start_matches(|c: char| c.is_whitespace() || (fence.in_quote && c == '>'));
     let after = rest.trim_start_matches(fence.mark);
     let long_enough = rest.len() - after.len() >= fence.length;
-    let names_a_language = after.starts_with(char::is_alphanumeric)
-        && after
-            .trim_end()
-            .chars()
-            .all(|c| c.is_alphanumeric() || "-_+#.".contains(c));
-    (long_enough && !names_a_language).then(|| line.len() - after.len())
+    let opens_another = after.starts_with(char::is_alphanumeric) && !after.contains('<');
+    (long_enough && !opens_another).then(|| line.len() - after.len())
 }
 
 fn starts_line(before: &str) -> bool {

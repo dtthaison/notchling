@@ -305,6 +305,47 @@ fn a_call_runs_or_shows_by_whether_it_is_quoted_however_it_streams() {
 }
 
 #[test]
+fn a_call_over_several_lines_in_inline_code_or_a_nested_fence_is_text() {
+    let hermes =
+        "<tool_call>\n{\"name\": \"Echo\", \"arguments\": {\"text\": \"hi\"}}\n</tool_call>";
+    let function = "<function=Echo>\n<parameter=text>\nhi\n</parameter>\n</function>";
+    let nested = format!("<tool_call>\n{function}\n</tool_call>");
+    let mut wrong = Vec::new();
+    for call in [hermes, function, &nested, HERMES, DEEPSEEK] {
+        let rows = [
+            (format!("Write `{call}` for a call."), 0),
+            (format!("Write `{call}` for a call.\n{call}"), 1),
+            (format!("The `<tool_call> tag.\n\n{call}"), 1),
+            (
+                format!("The closing ``` is missing in README.md, adding it.\n{call}"),
+                1,
+            ),
+            (
+                format!("The closing ~~~ is missing in README.md, adding it.\n{call}"),
+                1,
+            ),
+            (
+                format!("```markdown\n```xml title=\"call\"\n{call}\n```\n```"),
+                0,
+            ),
+            (
+                format!("```markdown\n```rust src/main.rs\n{call}\n```\n```"),
+                0,
+            ),
+        ];
+        for (text, runs) in rows {
+            for size in [1, 5, usize::MAX] {
+                let (c, _) = in_pieces(&text, size);
+                if c.tool_calls.len() != runs || (runs == 0 && c.text != text) {
+                    wrong.push(format!("{size}: {text:?} ran {}", c.tool_calls.len()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
 fn an_opener_without_its_end_in_the_middle_of_a_line_is_prose() {
     for opener in [
         "<tool_call>",
