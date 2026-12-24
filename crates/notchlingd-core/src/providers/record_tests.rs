@@ -7,7 +7,7 @@ use crate::providers_record::{LastSwitched, Recorder, Unread};
 use notchling_engine::accounts::codex::{CodexDeps, CodexPaths, CodexStore};
 use notchling_engine::accounts::procs::{FakeApps, FakeProcs};
 use notchling_engine::limits::sources::{LimitWhy, ProviderSource};
-use notchling_engine::providers::{AccountProvider, SwitchWhy};
+use notchling_engine::providers::{AccountError, AccountProvider, SwitchWhy};
 use notchling_events::kinds::choices::{LimitWindow, Provider};
 use notchling_events::MemorySink;
 use notchling_local_api::ops;
@@ -286,6 +286,47 @@ fn a_switch_is_recorded_with_its_own_account_not_the_one_in_use_when_it_ends() {
             (Some(a), b, "user".to_string()),
         ]
     );
+}
+
+#[test]
+fn a_sign_in_cancelled_during_a_switch_records_no_move_of_its_own() {
+    let rig = codex_rig("recorder-cancelled");
+    let sink = Arc::new(MemorySink::new());
+    let recorder = Recorder::new(
+        sink.clone(),
+        Arc::new(Last(None)),
+        AccountIds::in_dir(&rig.root.join("daemon")),
+        rig.room.clone(),
+    );
+    let store = codex_store(&rig);
+    for (email, user, workspace) in [("a@example.com", "u1", "w1"), ("b@example.com", "u2", "w2")] {
+        std::fs::write(rig.codex_auth(), codex_login(email, user, workspace)).unwrap();
+        store.sync(false);
+    }
+    recorder.noticed(&store);
+    let (a, b) = (
+        opaque(&rig, "codex", "u1:w1"),
+        opaque(&rig, "codex", "u2:w2"),
+    );
+
+    recorder
+        .switch(&store, "u1:w1", SwitchWhy::limit(None, None), || {
+            store.switch_to("u1:w1")?;
+            drop(recorder.moving(&store));
+            Ok(())
+        })
+        .unwrap();
+    let limit = (Some(b), a, "limit_auto".to_string());
+    assert_eq!(moves(&sink), std::slice::from_ref(&limit));
+
+    let failed = recorder.switch(&store, "u2:w2", SwitchWhy::limit(None, None), || {
+        store.switch_to("u2:w2")?;
+        drop(recorder.moving(&store));
+        store.switch_to("u1:w1")?;
+        Err(AccountError::new("rolled back"))
+    });
+    assert!(failed.is_err());
+    assert_eq!(moves(&sink), [limit]);
 }
 
 fn codex_store(rig: &Rig) -> CodexStore {

@@ -350,6 +350,13 @@ impl ClaudeAccounts {
             Err(KeychainError::Damaged) => None,
             read => read?,
         };
+        let account = account.or_else(|| {
+            (existing.is_none() && !is_expired(&oauth, self.now()))
+                .then(|| self.profile(&access))
+                .flatten()
+                .filter(|p| account_id_from_profile(p).as_deref() == Some(id.as_str()))
+                .map(|p| oauth_account_from_profile(&p))
+        });
         let mut saved = existing.clone().unwrap_or_default();
         saved
             .0

@@ -106,6 +106,35 @@ fn a_removal_that_kept_one_part_of_the_login_in_use_stops_no_sync_or_switch() {
 }
 
 #[test]
+fn a_damaged_copy_of_a_known_login_is_rebuilt_from_its_profile_when_the_config_does_not_name_it() {
+    let another = json!({"oauthAccount": oauth_account(2)}).to_string();
+    for (tag, config) in [("none", "{}".to_string()), ("another", another)] {
+        let (w, stuck) = stuck_world(&format!("safe-unnamed-{tag}"));
+        w.signed_in(1, 1);
+        let item = json!({"claudeAiOauth": big_oauth(1, 1)}).to_string();
+        w.chain.put(LIVE_SERVICE, "me", &item);
+        w.answers_profile(1);
+        w.saved(2, 1, LATER);
+        w.store.sync().unwrap();
+        stuck.set(Some(("delete-generic-password", format!("{}#2", id(1)))));
+        assert!(w.store.remove(&id(1)).is_err());
+        stuck.set(None);
+        w.tmp.write("home/.claude.json", &config);
+        assert!(w.store.saved_login(&id(1)).is_err(), "{tag}");
+
+        w.store.sync().unwrap();
+        assert!(w.store.saved_login(&id(1)).is_err(), "{tag}");
+
+        w.answers_profile(1);
+        w.store.switch_to(&id(2)).unwrap();
+        let saved = w.store.saved_login(&id(1)).unwrap().unwrap().into_value();
+        assert_eq!(saved["claudeAiOauth"], big_oauth(1, 1), "{tag}");
+        assert_eq!(saved["oauthAccount"]["emailAddress"], email(1), "{tag}");
+        assert_eq!(w.token_requests(), 0, "{tag}");
+    }
+}
+
+#[test]
 fn a_saved_login_the_keychain_cannot_read_still_stops_the_sync() {
     let (w, stuck) = stuck_world("safe-unread");
     w.signed_in(1, 1);
@@ -163,6 +192,34 @@ fn lane_world(tag: &str) -> (World, crate::lanes::Lane, String) {
     let lane = w.store.open_lane(&id(2)).unwrap();
     let service = service_for(&lane.path).unwrap();
     (w, lane, service)
+}
+
+#[test]
+fn a_half_removed_spare_asks_for_a_sign_in_and_leaves_the_lane_swap_to_another_account() {
+    for read_first in [true, false] {
+        let (w, _, _) = lane_world(&format!("safe-lane-damaged-{read_first}"));
+        w.saved(4, 1, LATER);
+        w.chain.put(LIVE_SERVICE, "me", "{}");
+        let damaged = format!("{}gone", crate::accounts::chunked::HEADER);
+        w.chain.put(SAVED_SERVICE, &id(3), &damaged);
+
+        if read_first {
+            let _ = w.store.usage_token(&id(3));
+        } else {
+            let first = w.store.switch_swapping(&id(2), None, &SwitchWhy::USER);
+            assert!(first.is_err());
+        }
+        let moved = w.store.switch_swapping(&id(2), None, &SwitchWhy::USER);
+
+        let moved = moved.unwrap_or_else(|e| panic!("{read_first}: {e}"));
+        assert_ne!(moved.lane_move.map(|m| m.to), Some(id(3)), "{read_first}");
+        let spare = moved.snapshot.accounts.iter().find(|a| a.id == id(3));
+        assert!(spare.is_some_and(|a| a.needs_login), "{read_first}");
+        assert!(
+            w.store.usage_token(&id(3)).unwrap().is_none(),
+            "{read_first}"
+        );
+    }
 }
 
 #[test]

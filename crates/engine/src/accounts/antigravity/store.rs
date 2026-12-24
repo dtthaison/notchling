@@ -730,7 +730,13 @@ impl AccountProvider for AntigravityStore {
             ));
         }
         self.stop_refresh_and_wait();
-        lock(&self.inner).last_saved = None;
+        let last_saved = lock(&self.inner).last_saved.clone();
+        if last_saved
+            .and_then(|login| self.resolve(&login))
+            .is_some_and(|account| account.id == id)
+        {
+            lock(&self.inner).last_saved = None;
+        }
         chunked::delete(&Checked(self.deps.keychain.as_ref()), SERVICE, id)
             .map_err(|e| AccountError::new(&e.to_string()))?;
         let mut inner = lock(&self.inner);

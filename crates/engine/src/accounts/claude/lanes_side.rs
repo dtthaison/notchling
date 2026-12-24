@@ -227,6 +227,7 @@ impl ClaudeAccounts {
         };
         self.token_locked(state, list, id)?;
         if list.iter().any(|a| a.id == id && a.needs_login) {
+            let _ = self.save_list(list);
             return Err(signed_out());
         }
         self.saved_login(id)?

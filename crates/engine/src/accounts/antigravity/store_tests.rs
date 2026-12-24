@@ -407,6 +407,34 @@ fn removing_forgets_our_copy_and_leaves_antigravitys_item() {
     assert!(rig.store.state().accounts.is_empty());
 }
 
+fn newer_saved_login(rig: &Rig) -> String {
+    rig.save("2", &fake_login("2", "b@example.com", "tb"));
+    rig.set_live(&fake_login("1", "a@example.com", "ta"));
+    rig.store.sync(false);
+    let newer = fake_login("1", "a@example.com", "ta-newer");
+    rig.save("1", &newer);
+    newer
+}
+
+#[test]
+fn removing_another_account_keeps_the_newer_saved_login() {
+    let rig = Rig::new("remove-other-newer", FakeApps::new());
+    let newer = newer_saved_login(&rig);
+    rig.store.remove("2").unwrap();
+    rig.store.sync(false);
+    assert_eq!(rig.keychain.get(SERVICE, "1"), Some(newer));
+}
+
+#[test]
+fn a_removal_that_fails_keeps_the_newer_saved_login() {
+    let rig = Rig::new("remove-fails-newer", FakeApps::new());
+    let newer = newer_saved_login(&rig);
+    rig.keychain.fail_deletes(true);
+    assert!(rig.store.remove("2").is_err());
+    rig.store.sync(false);
+    assert_eq!(rig.keychain.get(SERVICE, "1"), Some(newer));
+}
+
 #[test]
 fn a_restart_confirmation_only_while_antigravity_runs() {
     let rig = Rig::new("confirm", FakeApps::new());

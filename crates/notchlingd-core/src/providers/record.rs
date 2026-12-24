@@ -62,6 +62,9 @@ impl Drop for Moving<'_> {
         let entry = seen.entry(tool.name()).or_default();
         entry.moving = entry.moving.saturating_sub(1);
         let to = self.to.take();
+        if to.is_none() && entry.moving > 0 {
+            return;
+        }
         self.recorder
             .note(entry, tool, self.provider, to, &self.why);
     }

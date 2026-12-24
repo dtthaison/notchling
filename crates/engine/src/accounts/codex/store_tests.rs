@@ -467,6 +467,33 @@ fn removing_forgets_the_saved_login_and_the_name() {
     );
 }
 
+fn newer_saved_login(rig: &Rig) -> Vec<u8> {
+    two_accounts(rig);
+    rig.store.sync(false);
+    let newer = login_for("a@example.com", "user-1", "ws-1", FUTURE, "rt-a-newer");
+    rig.save("user-1:ws-1", &newer);
+    newer
+}
+
+#[test]
+fn removing_another_account_keeps_the_newer_saved_login() {
+    let rig = Rig::new("remove-other-newer", FakeProcs::new(), FakeApps::new());
+    let newer = newer_saved_login(&rig);
+    rig.store.remove("user-2:ws-2").unwrap();
+    rig.store.sync(false);
+    assert_eq!(rig.saved("user-1:ws-1"), Some(newer));
+}
+
+#[test]
+fn a_removal_that_fails_keeps_the_newer_saved_login() {
+    let rig = Rig::new("remove-fails-newer", FakeProcs::new(), FakeApps::new());
+    let newer = newer_saved_login(&rig);
+    rig.keychain.fail_deletes(true);
+    assert!(rig.store.remove("user-2:ws-2").is_err());
+    rig.store.sync(false);
+    assert_eq!(rig.saved("user-1:ws-1"), Some(newer));
+}
+
 #[test]
 fn a_removed_account_that_comes_back_has_its_limits_read_at_once() {
     let rig = Rig::new("remove-reread", FakeProcs::new(), FakeApps::new());

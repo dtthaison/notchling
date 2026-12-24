@@ -725,7 +725,9 @@ impl AccountProvider for CodexStore {
 
     fn remove(&self, id: &str) -> Result<(), AccountError> {
         let _op = lock(&self.op);
-        lock(&self.inner).last_saved = None;
+        lock(&self.inner)
+            .last_saved
+            .take_if(|login| login::identity(login).is_some_and(|who| who.id == id));
         chunked::delete(&Checked(self.deps.keychain.as_ref()), SERVICE, id)
             .map_err(|e| AccountError::new(&e.to_string()))?;
         self.forget_seats(id);
