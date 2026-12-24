@@ -2,6 +2,7 @@ use crate::auto_shell::tells_about_itself;
 use crate::forge::github;
 use crate::shell_confined::Place;
 use crate::shell_git::git_looks;
+use crate::shell_hard::hard;
 use crate::shell_literal::literal;
 use crate::shell_loose::{Step, READS, WRITES};
 use crate::shell_options::{tool, Options, Tool};
@@ -213,7 +214,7 @@ fn dates(words: &Words) -> bool {
         })
 }
 
-fn only_prints(format: &str) -> bool {
+pub(crate) fn only_prints(format: &str) -> bool {
     let mut chars = format.chars();
     while let Some(c) = chars.next() {
         if c != '%' {
@@ -357,6 +358,7 @@ pub(crate) fn only_looks(command: &str, steps: &[Step], place: &Place, printed: 
         && printed.no_secret()
         && !steps.is_empty()
         && steps.iter().all(|step| looks(step, place))
+        && !hard(command, place.folder())
 }
 
 #[cfg(all(test, unix))]

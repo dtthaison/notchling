@@ -413,6 +413,9 @@ pub(crate) fn run_words(cmd: &Command) -> Vec<(String, bool)> {
     };
     let name = name_of(head);
     let name = name.as_str();
+    if matches!(name, "export" | "declare" | "typeset" | "readonly") {
+        out.extend(preloaded(args));
+    }
     let shell = SHELLS.contains(&name);
     if head.contains('/') {
         out.push((head.clone(), true));

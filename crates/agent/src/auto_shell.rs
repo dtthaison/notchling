@@ -1,5 +1,7 @@
 use crate::auto_hard_ask::{path_ask, raw_command_ask, GIT_SETTINGS};
+use crate::auto_review::INPUT_MAX;
 use crate::shell_confined::Place;
+use crate::shell_hard;
 pub(crate) use crate::shell_paths::runs_files;
 use crate::shell_paths::{paths_ask, runs_of, unclear, Walk};
 use crate::shell_programs::{program, Program};
@@ -13,7 +15,7 @@ pub(crate) const NOT_PLAIN: &str = "isn't plain enough to check";
 const AS_USER: &str = "runs as another user";
 pub(crate) const PUSHES: &str = "pushes to a remote";
 pub(crate) const SENDS_GIT: &str = "sends Git history out";
-const THROWS: &str = "throws away Git history or work";
+pub(crate) const THROWS: &str = "throws away Git history or work";
 pub(crate) const GIT_OPTION: &str = "uses a Git option that changes what runs";
 pub(crate) const DELETES: &str = "deletes files recursively or by force";
 pub(crate) const SENDS: &str = "sends data out";
@@ -216,6 +218,9 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
     if let Some(why) = raw_command_ask(command) {
         return Some(why);
     }
+    if command.chars().count() > INPUT_MAX {
+        return Some(NOT_PLAIN);
+    }
     let parsed = split(command);
     if !parsed.plain {
         return Some(NOT_PLAIN);
@@ -253,7 +258,7 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
             return Some(NOT_PLAIN);
         }
     }
-    None
+    shell_hard::ask(command, folder)
 }
 
 pub(crate) enum Check<'a> {

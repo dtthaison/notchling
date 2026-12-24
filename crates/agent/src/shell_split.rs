@@ -27,6 +27,12 @@ pub(crate) struct Command {
     pub open: Vec<bool>,
 }
 
+impl Command {
+    pub(crate) fn size(&self) -> usize {
+        self.words.iter().chain(&self.env).map(String::len).sum()
+    }
+}
+
 pub(crate) const EDGE: char = '\u{2}';
 
 pub(crate) fn part_of_name(c: char) -> bool {

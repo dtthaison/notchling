@@ -373,8 +373,9 @@ impl<'a> Printed<'a> {
                 _ => Vec::new(),
             },
             globs: match name {
-                "rg" if !step.many => values_of(given, &["g", "glob", "iglob"])
+                "rg" if !step.many => values_of(given, &["g", "glob"])
                     .into_iter()
+                    .chain(values_of(given, &["iglob"]))
                     .filter(|glob| *glob != "-")
                     .map(str::to_string)
                     .collect(),

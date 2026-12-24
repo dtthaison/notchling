@@ -1,12 +1,14 @@
 use super::{Auto, QUOTES, RUNS_UNCOMMITTED, RUNS_WRITTEN};
 use crate::auto_hard_ask::{forms, hard_ask, raw_command_ask, starts_itself, user_decides};
 use crate::auto_hard_ask::{mcp_reads, mcp_writes, names_url, MCP_WRITES, RULE_ASKS};
+use crate::auto_review::{INPUT_MAX, TOO_LONG};
 use crate::auto_shell::NOT_PLAIN;
 use crate::git_index::runs_unclean;
 use crate::inline_code::without_quiet_redirects;
 use crate::permission::Request;
 use crate::secrets::Masker;
 use crate::shell_confined::{self, Place, Run};
+use crate::shell_hard;
 use crate::shell_loose;
 use crate::shell_paths::system_program;
 use crate::shell_reads::only_looks;
@@ -167,7 +169,8 @@ impl Auto {
             return Look::held(user_decides(tool, exact.unwrap_or(NOT_PLAIN)));
         };
         let place = &self.place;
-        if let Some(why) = shell_confined::ask(&steps, place) {
+        let asks = shell_confined::ask(&steps, place);
+        if let Some(why) = asks.or_else(|| shell_hard::ask(given, folder)) {
             return Look::held(user_decides(tool, why));
         }
         let runs = shell_confined::runs(&steps, folder);
@@ -256,6 +259,11 @@ impl Auto {
     pub fn look(&self, call: &Call) -> Look {
         if call.named {
             return Look::held(RULE_ASKS.to_string());
+        }
+        let long = |command: &str| command.chars().count() > INPUT_MAX;
+        let command = text_of(call.input, "command").filter(|_| call.req.class == Class::Shell);
+        if command.is_some_and(long) {
+            return Look::held(TOO_LONG.to_string());
         }
         match call.req.class {
             Class::Shell if call.confined => self.look_confined(call),

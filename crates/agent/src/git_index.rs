@@ -82,7 +82,7 @@ pub(crate) fn blob_id(content: &[u8]) -> [u8; 20] {
     sha1(&data)
 }
 
-fn git_dir(root: &Path) -> Option<PathBuf> {
+pub(crate) fn git_dir(root: &Path) -> Option<PathBuf> {
     let dot = root.join(".git");
     if dot.is_dir() {
         return Some(dot);

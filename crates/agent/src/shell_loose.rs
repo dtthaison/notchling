@@ -1,9 +1,10 @@
+use crate::auto_review::INPUT_MAX;
 use crate::auto_shell::{name_of, SHELLS};
 use crate::shell_dirs::{Dirs, Folders};
 use crate::shell_programs::PRELOAD_VARS;
 use crate::shell_reader::{flatten, Flat, Input, INPUT, MAX_DEPTH, MAX_STEPS, OWN};
 use crate::shell_split::{split, Command};
-use crate::shell_values::{Values, WORDS_MADE_MOST};
+use crate::shell_values::{Values, BYTES_MADE_MOST, WORDS_MADE_MOST};
 use crate::shell_wraps::{strip, without, KEYWORDS};
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,12 @@ pub(crate) struct Step {
     pub many: bool,
     pub nested: bool,
     pub before: Vec<String>,
+}
+
+#[derive(Default)]
+struct Out {
+    steps: Vec<Step>,
+    odd: bool,
 }
 
 struct Found {
@@ -147,7 +154,7 @@ fn preloads(
     before: &[String],
     many: bool,
     here: &Dirs,
-    out: &mut Vec<Step>,
+    out: &mut Out,
 ) -> Option<()> {
     let loads = |set: &&String| {
         set.split_once('=')
@@ -158,10 +165,10 @@ fn preloads(
         return Some(());
     }
     for dir in here.each() {
-        if out.len() >= MAX_STEPS {
+        if out.steps.len() >= MAX_STEPS {
             return None;
         }
-        out.push(Step {
+        out.steps.push(Step {
             cmd: Command {
                 env: env.clone(),
                 ..Command::default()
@@ -176,7 +183,7 @@ fn preloads(
     Some(())
 }
 
-fn add(mut cmd: Command, look: &Look, out: &mut Vec<Step>) -> Option<()> {
+fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
     if look.depth > MAX_DEPTH {
         return None;
     }
@@ -243,10 +250,10 @@ fn add(mut cmd: Command, look: &Look, out: &mut Vec<Step>) -> Option<()> {
         return Some(());
     }
     for dir in here.each() {
-        if out.len() >= MAX_STEPS {
+        if out.steps.len() >= MAX_STEPS {
             return None;
         }
-        out.push(Step {
+        out.steps.push(Step {
             cmd: cmd.clone(),
             dir: dir.clone(),
             input: input.clone(),
@@ -258,11 +265,13 @@ fn add(mut cmd: Command, look: &Look, out: &mut Vec<Step>) -> Option<()> {
     Some(())
 }
 
-fn collect(given: Text, from: &Dirs, out: &mut Vec<Step>) -> Option<()> {
+fn collect(given: Text, from: &Dirs, out: &mut Out) -> Option<()> {
     let mut flat = Flat::with(given.args);
     flatten(given.text, &mut flat, given.depth)?;
     let values = Values::of(&flat)?;
+    out.odd |= flat.odd;
     let mut room = WORDS_MADE_MOST;
+    let mut bytes = BYTES_MADE_MOST;
     let lost = given.text.contains("CDPATH");
     let still = flat.texts.len() == 1;
     let mut seen = from.clone();
@@ -285,6 +294,7 @@ fn collect(given: Text, from: &Dirs, out: &mut Vec<Step>) -> Option<()> {
             };
             let readings = values.readings(raw, &here);
             room = room.checked_sub(readings.iter().map(|cmd| cmd.words.len()).sum())?;
+            bytes = bytes.checked_sub(readings.iter().map(Command::size).sum())?;
             for cmd in &readings {
                 let bare = strip(cmd).cmd;
                 kept_scripts(&bare)
@@ -298,11 +308,15 @@ fn collect(given: Text, from: &Dirs, out: &mut Vec<Step>) -> Option<()> {
         }
         seen = seen.and(&folders.seen());
     }
+    out.odd |= values.capped();
     Some(())
 }
 
-pub(crate) fn steps(command: &str, folder: Option<&Path>) -> Option<Vec<Step>> {
-    let mut out = Vec::new();
+pub(crate) fn read(command: &str, folder: Option<&Path>) -> Option<(Vec<Step>, bool)> {
+    if command.chars().count() > INPUT_MAX {
+        return None;
+    }
+    let mut out = Out::default();
     let text = Text {
         text: command,
         args: &[],
@@ -310,7 +324,11 @@ pub(crate) fn steps(command: &str, folder: Option<&Path>) -> Option<Vec<Step>> {
         depth: 0,
     };
     collect(text, &Dirs::one(folder), &mut out)?;
-    Some(out)
+    Some((out.steps, out.odd))
+}
+
+pub(crate) fn steps(command: &str, folder: Option<&Path>) -> Option<Vec<Step>> {
+    read(command, folder).map(|(steps, _)| steps)
 }
 
 #[cfg(all(test, unix))]

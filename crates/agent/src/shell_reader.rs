@@ -32,6 +32,7 @@ pub(crate) struct Flat {
     pub inputs: Vec<Input>,
     pub choices: Vec<(String, Vec<String>)>,
     pub args: Vec<String>,
+    pub odd: bool,
     made: usize,
 }
 
@@ -197,6 +198,10 @@ fn sum(c: &[char], open: usize) -> Option<(usize, usize)> {
     (past(c, open, ')')? == inner + 1).then_some((open + 2, inner))
 }
 
+fn quotes(c: &[char]) -> bool {
+    c.iter().any(|c| matches!(c, '\'' | '"'))
+}
+
 fn text_of(c: &[char]) -> String {
     c.iter().collect()
 }
@@ -343,6 +348,7 @@ impl Reader<'_> {
 
     fn backticks(&mut self) -> Option<()> {
         let end = past(&self.c, self.at, '`')?;
+        self.flat.odd |= quotes(&self.c[self.at + 1..end]);
         let body = unescaped(&self.c[self.at + 1..end], self.double);
         flatten(&body, self.flat, self.depth + 1)?;
         self.push(PART);
@@ -390,7 +396,14 @@ impl Reader<'_> {
                 self.part(self.at + 2, end)
             }
             Some('{') => self.braced(),
+            Some('"') if !self.double => {
+                self.flat.odd = true;
+                self.push("$");
+                self.at += 1;
+                Some(())
+            }
             Some('\'') if !self.double => {
+                self.flat.odd = true;
                 let end = dollar_quoted(&self.c, self.at + 1)?;
                 let word = match decoded(&self.c[self.at + 2..end]) {
                     Some(text) => format!("'{}'", text.replace('\'', "'\\''")),
@@ -535,6 +548,7 @@ impl Reader<'_> {
         if end.is_empty() {
             return None;
         }
+        self.flat.odd |= end.contains('$');
         self.push(&marker);
         self.fresh = true;
         self.heredocs.push(Heredoc {
@@ -780,6 +794,7 @@ fn values(text: &str, flat: &mut Flat, depth: usize, double: bool) -> Option<()>
             }
             '`' => {
                 let end = past(&c, i, '`')?;
+                flat.odd |= quotes(&c[i + 1..end]);
                 (unescaped(&c[i + 1..end], double), end)
             }
             _ => {

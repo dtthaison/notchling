@@ -4,10 +4,12 @@ use crate::shell_paths::{Walk, GLOBS};
 use crate::shell_reader::{Flat, PART, VALUES_MOST};
 use crate::shell_split::{part_of_name, split, Command};
 use crate::shell_wraps::bare;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 pub(crate) const WORDS_MADE_MOST: usize = 20_000;
+pub(crate) const BYTES_MADE_MOST: usize = 512 * 1024;
 const ROUNDS: usize = 4;
 const DECLARES: &[&str] = &["export", "declare", "typeset", "local", "readonly"];
 
@@ -16,6 +18,7 @@ pub(crate) struct Values {
     held: BTreeMap<String, Vec<String>>,
     looped: BTreeSet<String>,
     blanks: BTreeSet<char>,
+    capped: Cell<bool>,
 }
 
 fn unknown(name: &str) -> String {
@@ -25,19 +28,11 @@ fn unknown(name: &str) -> String {
     }
 }
 
-fn mentions(word: &str, name: &str) -> bool {
-    word.match_indices('$').any(|(at, _)| {
-        word[at + 1..]
-            .strip_prefix(name)
-            .is_some_and(|rest| !rest.starts_with(part_of_name))
+fn named_in(word: &str) -> impl Iterator<Item = &str> {
+    word.match_indices('$').map(|(at, _)| {
+        let rest = &word[at + 1..];
+        &rest[..rest.find(|c| !part_of_name(c)).unwrap_or(rest.len())]
     })
-}
-
-fn uses(cmd: &Command, name: &str) -> bool {
-    cmd.words
-        .iter()
-        .chain(&cmd.env)
-        .any(|word| mentions(word, name))
 }
 
 fn filled<'a>(cmd: &'a Command, head: &str) -> Vec<&'a str> {
@@ -116,7 +111,7 @@ impl Values {
             words.iter().for_each(|word| values.put(name, word));
         }
         for _ in 0..ROUNDS {
-            values.settle();
+            values.settle()?;
         }
         values.split_by_ifs()?;
         values.split_loops();
@@ -148,10 +143,19 @@ impl Values {
         }
     }
 
+    pub fn capped(&self) -> bool {
+        self.capped.get()
+    }
+
     fn put(&mut self, name: &str, value: &str) {
         let known = self.held.entry(name.to_string()).or_default();
-        if known.len() <= VALUES_MOST && !known.iter().any(|old| old == value) {
+        if known.iter().any(|old| old == value) {
+            return;
+        }
+        if known.len() <= VALUES_MOST {
             known.push(value.to_string());
+        } else {
+            self.capped.set(true);
         }
     }
 
@@ -193,19 +197,20 @@ impl Values {
         }
     }
 
-    fn settle(&mut self) {
+    fn settle(&mut self) -> Option<()> {
         let before = self.held.clone();
+        let mut made = 0;
         for (name, list) in &mut self.held {
             if list.len() > VALUES_MOST {
+                self.capped.set(true);
                 *list = vec![unknown(name)];
                 continue;
             }
             let mut next: Vec<String> = Vec::new();
             for value in list.iter() {
-                let other = before
-                    .iter()
-                    .find(|(other, _)| *other != name && mentions(value, other));
-                let Some((other, known)) = other else {
+                let others = named_in(value).filter_map(|found| before.get_key_value(found));
+                let others = others.filter(|(other, _)| *other != name);
+                let Some((other, known)) = others.min_by_key(|(other, _)| *other) else {
                     next.push(value.clone());
                     continue;
                 };
@@ -215,27 +220,50 @@ impl Values {
                 };
                 for value in known {
                     let given = [(other.clone(), value.clone())];
-                    next.extend(Walk::new(None).expand_with(&word, &given).words);
+                    let words = Walk::new(None).expand_with(&word, &given).words;
+                    made += words.iter().map(String::len).sum::<usize>();
+                    next.extend(words);
+                }
+                if made > BYTES_MADE_MOST {
+                    return None;
                 }
             }
             next.sort();
             next.dedup();
             if next.len() > VALUES_MOST {
+                self.capped.set(true);
                 next = vec![unknown(name)];
             }
             *list = next;
         }
+        Some(())
     }
 
     pub fn readings(&self, cmd: &Command, here: &Dirs) -> Vec<Command> {
+        let words = cmd.words.iter().chain(&cmd.env);
+        let used: BTreeSet<&str> = words.flat_map(|word| named_in(word)).collect();
         let mut given: Vec<Vec<(String, String)>> = vec![Vec::new()];
-        let asks = uses(cmd, "PWD") && !self.held.contains_key("PWD");
+        let asks = used.contains("PWD") && !self.held.contains_key("PWD");
         let here: Option<Vec<_>> = here.each().iter().cloned().collect();
         if let Some(here) = here.filter(|here| asks && !here.is_empty()) {
             let named = |dir: &PathBuf| ("PWD".to_string(), dir.to_string_lossy().into_owned());
             given = here.iter().map(|dir| vec![named(dir)]).collect();
         }
-        for (name, known) in self.held.iter().filter(|(name, _)| uses(cmd, name)) {
+        let known = used
+            .iter()
+            .filter_map(|name| self.held.get_key_value(*name));
+        for (name, known) in known {
+            if let [only] = &known[..] {
+                for set in &mut given {
+                    set.push((name.clone(), only.clone()));
+                }
+                continue;
+            }
+            if given.len() * known.len() > VALUES_MOST {
+                self.capped.set(true);
+                given = vec![Vec::new()];
+                continue;
+            }
             given = given
                 .iter()
                 .flat_map(|set| {
@@ -245,11 +273,6 @@ impl Values {
                     })
                 })
                 .collect();
-            if given.len() > VALUES_MOST {
-                let unknown = |(name, _): &(String, String)| (name.clone(), format!("${name}"));
-                let first = given.first().into_iter().flatten().map(unknown).collect();
-                given = vec![first];
-            }
         }
         let walk = Walk::new(None);
         let mut out = Vec::new();
@@ -257,7 +280,9 @@ impl Values {
             let whole = walk.expand_with(cmd, set);
             out.extend(as_the_shell_splits(cmd, &whole, &self.blanks));
             out.push(whole);
-            if out.iter().map(|cmd| cmd.words.len()).sum::<usize>() > WORDS_MADE_MOST {
+            if out.iter().map(|cmd| cmd.words.len()).sum::<usize>() > WORDS_MADE_MOST
+                || out.iter().map(Command::size).sum::<usize>() > BYTES_MADE_MOST
+            {
                 break;
             }
         }

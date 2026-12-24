@@ -61,6 +61,7 @@ const COMMANDS: &[(&str, &str)] = &[
 ];
 
 pub(crate) const GIT_SETTINGS: &str = "changes Git's config or hooks";
+pub(crate) const AGENT_SETTINGS: &str = "changes an agent's or the system's own settings";
 
 const STARTS_ITSELF: &[&str] = &[
     r"(^|/)\.(vscode|idea|zed|cursor|agents|clinerules|windsurf|roo|kiro)(/|$)",
@@ -86,7 +87,7 @@ pub(crate) fn starts_itself(folder: Option<&Path>, input: &Value) -> bool {
 
 const PATHS: &[(&str, &str)] = &[
     (
-        r"(^|/)\.git/?$|(^|/)\.git/(config|hooks)(/|$)|(^|/)\.gitconfig[^/]*/?$|(^|/)\.config/git(/|$)",
+        r"(^|/)\.git(/|$)|(^|/)\.gitconfig[^/]*/?$|(^|/)\.config/git(/|$)",
         GIT_SETTINGS,
     ),
     (
@@ -95,7 +96,7 @@ const PATHS: &[(&str, &str)] = &[
     ),
     (
         r"(^|/)\.(claude|codex|gemini|notchling)(/|$|\.json/?$)|(^|/)library/(launchagents|launchdaemons|keychains)(/|$)|^(~|/users/[^/]+|/home/[^/]+|/var/root|/root)(/library)?/?$",
-        "changes an agent's or the system's own settings",
+        AGENT_SETTINGS,
     ),
     (
         r"^/(private/?)?$|^/(private/)?(etc|usr|bin|sbin|system|library)(/|$)",
@@ -130,22 +131,26 @@ fn first_match(list: &[(Regex, &'static str)], text: &str) -> Option<&'static st
 }
 
 pub(crate) fn forms(folder: Option<&Path>, given: &str) -> Vec<String> {
-    let given = given.replace('\\', "/");
-    let path = Path::new(&given);
-    let joined = match folder {
-        Some(folder) if !path.is_absolute() => folder.join(path),
-        _ => path.to_path_buf(),
+    let slashed = given.replace('\\', "/");
+    let joined = |text: &str| {
+        let path = Path::new(text);
+        match folder {
+            Some(folder) if !path.is_absolute() => folder.join(path),
+            _ => path.to_path_buf(),
+        }
     };
-    let lexical = paths::lexical(&joined);
+    let lexical = paths::lexical(&joined(&slashed));
     let mut out = vec![
-        given.to_lowercase(),
+        slashed.to_lowercase(),
         lexical.to_string_lossy().to_lowercase(),
     ];
-    if let Some(real) = Some(&joined)
-        .filter(|path| path.is_absolute())
-        .and_then(|path| paths::walked(path))
-    {
-        out.push(real.to_string_lossy().to_lowercase());
+    let followed = [joined(given), joined(&slashed), lexical];
+    let followed = followed.iter().filter(|path| path.is_absolute());
+    for real in followed.filter_map(|path| paths::walked(path)) {
+        let real = real.to_string_lossy().to_lowercase();
+        if !out[2..].contains(&real) {
+            out.push(real);
+        }
     }
     out
 }

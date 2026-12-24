@@ -9,6 +9,8 @@ use crate::sandbox_paths::{sensitive, FilePolicy, Sandbox};
 use crate::shell_loose::{Step, READS, WRITES};
 use crate::shell_paths::{paths_ask, placed, secret_path, system_program};
 use crate::shell_programs::{program, Program};
+use crate::shell_reader::PART;
+use crate::shell_split::Command;
 use crate::shell_writes::{covers, writes_in};
 use crate::tools::paths::walked;
 use std::path::{Path, PathBuf};
@@ -64,7 +66,7 @@ const NOTCHLING_PARTS: &[(&str, &[&str])] = &[
     ("project", &["list", "show", "rules"]),
     ("agent", &["skills"]),
 ];
-const REMOVERS: &[&str] = &["rm", "unlink", "rmdir", "shred", "srm"];
+pub(crate) const REMOVERS: &[&str] = &["rm", "unlink", "rmdir", "shred", "srm"];
 const REBUILT: &[&str] = &[
     "target",
     "build",
@@ -270,6 +272,17 @@ fn sweeps(dir: Option<&Path>, args: &[String], place: &Place) -> bool {
     roots.is_empty() || !roots.iter().all(|root| place.may_remove(dir, root))
 }
 
+fn may_be_an_option(cmd: &Command) -> bool {
+    cmd.words.iter().enumerate().skip(1).any(|(at, word)| {
+        word.starts_with('$')
+            && !word.contains('/')
+            && (word.starts_with(PART) || cmd.open.get(at) == Some(&true))
+            && cmd.words[at + 1..]
+                .iter()
+                .any(|next| !next.starts_with('-'))
+    })
+}
+
 fn removes(step: &Step, name: &str, args: &[String], place: &Place) -> Option<&'static str> {
     let dir = step.dir.as_deref();
     let mut targets = args.iter().filter(|arg| !arg.starts_with('-'));
@@ -279,7 +292,10 @@ fn removes(step: &Step, name: &str, args: &[String], place: &Place) -> Option<&'
     if kept.is_some() {
         return kept;
     }
-    let careful = step.many || recursive(args) || matches!(name, "shred" | "srm");
+    let careful = step.many
+        || recursive(args)
+        || matches!(name, "shred" | "srm")
+        || may_be_an_option(&step.cmd);
     let safe = !step.many && targets.all(|target| place.may_remove(dir, target));
     (careful && !safe).then_some(DELETES)
 }

@@ -98,3 +98,14 @@ fn a_value_that_grows_without_end_is_given_up() {
     assert!(found.iter().all(|one| one.contains('$')));
     assert!(found.iter().all(|one| one.len() < 64 * 1024));
 }
+
+#[test]
+fn twenty_thousand_names_settle_at_once() {
+    let names: String = (0..20_000).map(|n| format!("a{n}=$b{n};")).collect();
+    let mut flat = crate::shell_reader::Flat::default();
+    crate::shell_reader::flatten(&names, &mut flat, 0).unwrap();
+    let started = std::time::Instant::now();
+    super::Values::of(&flat).unwrap();
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+}

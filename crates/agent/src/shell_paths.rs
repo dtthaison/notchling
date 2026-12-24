@@ -3,6 +3,7 @@ use crate::auto_shell::{name_of, Check, NOT_PLAIN, SCRIPTS, SHELLS};
 use crate::sandbox_paths::sensitive;
 use crate::shell_programs::{package_words, program, run_words, Program};
 use crate::shell_split::{ends_in_a_name, part_of_name, split, Command, EDGE};
+use crate::shell_values::BYTES_MADE_MOST;
 use crate::tools::paths;
 use regex::Regex;
 use std::collections::HashMap;
@@ -195,17 +196,19 @@ impl Walk {
     }
 
     pub(crate) fn expand_with(&self, cmd: &Command, given: &Given) -> Command {
-        let words = cmd
-            .words
-            .iter()
-            .map(|w| self.expand_word(w, given))
-            .collect::<Vec<_>>();
+        let mut made = 0;
+        let mut expand = |word: &String| {
+            if made > BYTES_MADE_MOST {
+                return (word.clone(), false);
+            }
+            let out = self.expand_word(word, given);
+            made += out.0.len();
+            out
+        };
+        let words = cmd.words.iter().map(&mut expand).collect::<Vec<_>>();
+        let env = cmd.env.iter().map(|set| expand(set).0).collect();
         Command {
-            env: cmd
-                .env
-                .iter()
-                .map(|e| self.expand_word(e, given).0)
-                .collect(),
+            env,
             glob: words
                 .iter()
                 .enumerate()
