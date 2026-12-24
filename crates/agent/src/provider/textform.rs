@@ -1,3 +1,4 @@
+use super::quoting::Quoting;
 use super::ToolCall;
 use serde_json::{Map, Value};
 
@@ -32,69 +33,10 @@ enum Mode {
     Call(&'static str),
 }
 
-#[derive(Clone, Copy, Default)]
-struct Markdown {
-    fence: Option<(char, usize)>,
-    span: usize,
-    run: Option<(char, usize, bool)>,
-    written: bool,
-    opening_line: bool,
-    shutting: bool,
-}
-
-impl Markdown {
-    fn read(&mut self, text: &str) {
-        for c in text.chars() {
-            if c == '`' || c == '~' {
-                match &mut self.run {
-                    Some((mark, length, _)) if *mark == c => *length += 1,
-                    _ => {
-                        self.end_run();
-                        self.run = Some((c, 1, !self.written));
-                    }
-                }
-                self.written = true;
-                continue;
-            }
-            self.end_run();
-            if c == '\n' {
-                let fence = self.fence.filter(|_| !self.shutting);
-                *self = Markdown {
-                    fence,
-                    ..Markdown::default()
-                };
-            } else if !c.is_whitespace() {
-                self.written = true;
-                self.shutting = false;
-            }
-        }
-    }
-
-    fn end_run(&mut self) {
-        let Some((mark, length, first)) = self.run.take() else {
-            return;
-        };
-        match self.fence {
-            Some(('`', least)) if self.opening_line && mark == '`' => {
-                self.fence = None;
-                self.opening_line = false;
-                self.span = if length == least { 0 } else { least };
-            }
-            Some((open, least)) => self.shutting = first && mark == open && length >= least,
-            None if first && length >= 3 => {
-                self.fence = Some((mark, length));
-                self.opening_line = true;
-            }
-            None if mark == '`' && self.span == 0 => self.span = length,
-            None if mark == '`' && self.span == length => self.span = 0,
-            None => {}
-        }
-    }
-
-    fn quoting(mut self) -> bool {
-        self.end_run();
-        self.fence.is_some() || self.span > 0
-    }
+enum Next {
+    Tag(usize, &'static str, usize, Quoting),
+    Wait(usize),
+    Nothing,
 }
 
 pub struct Splitter {
@@ -103,8 +45,9 @@ pub struct Splitter {
     current: String,
     segments: Vec<String>,
     trim_next: bool,
-    seen: Markdown,
+    seen: Quoting,
     mid_line: bool,
+    quotes: bool,
 }
 
 impl Splitter {
@@ -115,8 +58,9 @@ impl Splitter {
             current: String::new(),
             segments: Vec::new(),
             trim_next: false,
-            seen: Markdown::default(),
+            seen: Quoting::default(),
             mid_line: false,
+            quotes: true,
         }
     }
 
@@ -127,12 +71,8 @@ impl Splitter {
 
     pub fn finish(&mut self, out: &mut Vec<Piece>) -> Vec<String> {
         self.drain(true, out);
-        while self.mid_line && matches!(self.mode, Mode::Call(_)) && !has_body(&self.current) {
-            let mut opening = std::mem::take(&mut self.current);
-            self.buf = opening.split_off(1);
-            self.mode = Mode::Normal;
-            self.seen.read(&opening);
-            self.emit(&opening, false, out);
+        while matches!(self.mode, Mode::Call(_)) && is_prose(&self.current, self.mid_line) {
+            self.reopen(out);
             self.drain(true, out);
         }
         if !self.current.is_empty() {
@@ -141,22 +81,40 @@ impl Splitter {
         std::mem::take(&mut self.segments)
     }
 
-    fn next_tag(&self) -> Option<(usize, &'static str, usize, Markdown)> {
-        let mut from = 0;
+    fn reopen(&mut self, out: &mut Vec<Piece>) {
+        let mut less_than = std::mem::take(&mut self.current);
+        self.buf.insert_str(0, &less_than.split_off(1));
+        self.mode = Mode::Normal;
+        self.seen.read(&less_than);
+        self.emit(&less_than, false, out);
+    }
+
+    fn next_tag(&self, last: bool) -> Next {
+        let mut seen = self.seen.clone();
+        let (mut read, mut from) = (0, 0);
         loop {
-            let (at, tag, kind) = std::iter::once((THINK_OPEN, 0usize))
+            let found = std::iter::once((THINK_OPEN, 0usize))
                 .chain(OPENERS.iter().enumerate().map(|(i, (o, _))| (*o, i + 1)))
                 .filter_map(|(tag, kind)| {
                     let at = self.buf[from..].find(tag)?;
                     Some((from + at, tag, kind))
                 })
-                .min_by_key(|(at, _, _)| *at)?;
-            let mut seen = self.seen;
-            seen.read(&self.buf[..at]);
-            if kind == 0 || !seen.quoting() {
-                return Some((at, tag, kind, seen));
+                .min_by_key(|(at, _, _)| *at);
+            let Some((at, tag, kind)) = found else {
+                return Next::Nothing;
+            };
+            seen.read(&self.buf[read..at]);
+            read = at;
+            let quoted = match kind {
+                0 => Some(false),
+                _ if !self.quotes => Some(false),
+                _ => seen.quoted(&self.buf[at..], last),
+            };
+            match quoted {
+                Some(false) => return Next::Tag(at, tag, kind, seen),
+                Some(true) => from = at + 1,
+                None => return Next::Wait(at),
             }
-            from = at + 1;
         }
     }
 
@@ -182,26 +140,28 @@ impl Splitter {
         loop {
             match self.mode {
                 Mode::Normal => {
-                    if let Some((at, tag, kind, seen)) = self.next_tag() {
-                        let before: String = self.buf[..at].to_string();
-                        self.emit(&before, false, out);
-                        self.seen = seen;
-                        if kind == 0 {
-                            self.buf.drain(..at + tag.len());
-                            self.mode = Mode::Think;
-                        } else {
-                            self.mid_line = seen.written;
-                            self.buf.drain(..at);
-                            self.mode = Mode::Call(OPENERS[kind - 1].1);
+                    let keep = match self.next_tag(last) {
+                        Next::Tag(at, tag, kind, seen) => {
+                            let before: String = self.buf[..at].to_string();
+                            self.emit(&before, false, out);
+                            if kind == 0 {
+                                self.buf.drain(..at + tag.len());
+                                self.mode = Mode::Think;
+                            } else {
+                                self.mid_line = seen.mid_line();
+                                self.buf.drain(..at);
+                                self.mode = Mode::Call(OPENERS[kind - 1].1);
+                            }
+                            self.seen = seen;
+                            continue;
                         }
-                        continue;
-                    }
-                    let keep = if last {
-                        0
-                    } else {
-                        let mut tags = vec![THINK_OPEN];
-                        tags.extend(OPENERS.iter().map(|(o, _)| *o));
-                        held_back(&self.buf, &tags)
+                        Next::Wait(at) => self.buf.len() - at,
+                        Next::Nothing if last => 0,
+                        Next::Nothing => {
+                            let mut tags = vec![THINK_OPEN];
+                            tags.extend(OPENERS.iter().map(|(o, _)| *o));
+                            held_back(&self.buf, &tags)
+                        }
                     };
                     let cut = self.buf.len() - keep;
                     let shown: String = self.buf[..cut].to_string();
@@ -235,19 +195,14 @@ impl Splitter {
                         let end = at + close.len();
                         self.current.push_str(&self.buf[..end]);
                         self.buf.drain(..end);
-                        if let Some(at) = self
-                            .mid_line
-                            .then(|| restarted(&self.current, close))
-                            .flatten()
-                        {
-                            let call = self.current.split_off(at);
-                            let mention = std::mem::replace(&mut self.current, call);
-                            self.emit(&mention, false, out);
+                        if is_prose(&self.current, false) {
+                            self.reopen(out);
+                            continue;
                         }
                         self.segments.push(std::mem::take(&mut self.current));
                         self.mode = Mode::Normal;
                         self.trim_next = true;
-                        self.seen = Markdown::default();
+                        self.seen = Quoting::default();
                         continue;
                     }
                     let keep = if last {
@@ -274,21 +229,23 @@ impl Default for Splitter {
 
 fn has_body(segment: &str) -> bool {
     let rest = segment.split_once('>').map_or("", |(_, rest)| rest);
-    ["{", "```", "<parameter=", "<function=", DSML_OPEN]
+    let rest = rest.trim_start();
+    if let Some(fenced) = rest.strip_prefix("```") {
+        let inside = fenced.split_once('\n').map_or("", |(_, inside)| inside);
+        return !inside.trim_start().starts_with('<');
+    }
+    ["{", "<parameter=", "<function=", DSML_OPEN]
         .iter()
-        .any(|start| rest.trim_start().starts_with(start))
+        .any(|start| rest.starts_with(start))
 }
 
-fn restarted(segment: &str, close: &str) -> Option<usize> {
-    if has_body(segment) {
-        return None;
-    }
-    let (open, _) = OPENERS.iter().find(|(_, shut)| *shut == close)?;
-    let (at, _) = segment.match_indices(open).skip(1).find(|(at, _)| {
-        let line = segment[..*at].rsplit('\n').next();
-        line.is_some_and(|line| line.trim().is_empty())
-    })?;
-    Some(at)
+fn is_prose(segment: &str, unended_mid_line: bool) -> bool {
+    let opens_again = || {
+        OPENERS
+            .iter()
+            .any(|(open, _)| segment.match_indices(open).any(|(at, _)| at > 0))
+    };
+    !has_body(segment) && (unended_mid_line || opens_again())
 }
 
 fn held_back(buf: &str, tags: &[&str]) -> usize {
@@ -330,7 +287,10 @@ pub fn calls_from(segments: &[String], first_index: usize) -> (Vec<ToolCall>, Ve
 }
 
 pub fn only_a_call(answer: &str) -> bool {
-    let mut splitter = Splitter::new();
+    let mut splitter = Splitter {
+        quotes: false,
+        ..Splitter::new()
+    };
     let mut pieces = Vec::new();
     splitter.push(answer, &mut pieces);
     let segments = splitter.finish(&mut pieces);
@@ -472,9 +432,10 @@ fn parse_tagged(segment: &str) -> Option<(String, String)> {
         return Some((name, as_sent(raw, whole && wrapper_ends)));
     }
     let inner = between(segment, "<tool_call>", "</tool_call>").trim();
-    let whole = ends && serde_json::from_str::<Value>(strip_fence(inner)).is_ok();
-    let call = match repair_json(inner) {
-        Some(value) => {
+    let read = repaired(inner);
+    let whole = ends && read.as_ref().is_some_and(|(_, closed)| !closed);
+    let call = match read {
+        Some((value, _)) => {
             let name = value
                 .get("name")
                 .or_else(|| value.get("function"))
@@ -544,16 +505,21 @@ fn parse_xml(text: &str) -> Option<(String, String, bool)> {
 }
 
 pub fn repair_json(text: &str) -> Option<Value> {
+    repaired(text).map(|(value, _)| value)
+}
+
+fn repaired(text: &str) -> Option<(Value, bool)> {
     let trimmed = strip_fence(text.trim());
     if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
-        return Some(v);
+        return Some((v, false));
     }
     let mut source = trimmed.to_string();
     if !source.contains('"') {
         source = source.replace('\'', "\"");
     }
-    let fixed = fix_syntax(&source);
-    serde_json::from_str::<Value>(&fixed).ok()
+    let (fixed, closed) = fix_syntax(&source);
+    let value = serde_json::from_str::<Value>(&fixed).ok()?;
+    Some((value, closed))
 }
 
 fn strip_fence(text: &str) -> &str {
@@ -564,7 +530,7 @@ fn strip_fence(text: &str) -> &str {
     rest.trim_end().strip_suffix("```").unwrap_or(rest).trim()
 }
 
-fn fix_syntax(source: &str) -> String {
+fn fix_syntax(source: &str) -> (String, bool) {
     let chars: Vec<char> = source.chars().collect();
     let mut out = String::with_capacity(source.len() + 8);
     let mut stack: Vec<char> = Vec::new();
@@ -623,13 +589,14 @@ fn fix_syntax(source: &str) -> String {
         }
         i += 1;
     }
+    let closed = in_string || !stack.is_empty();
     if in_string {
         out.push('"');
     }
     while let Some(closer) = stack.pop() {
         out.push(closer);
     }
-    out
+    (out, closed)
 }
 
 pub fn schema_error(input: &Value, schema: &Value) -> Option<String> {

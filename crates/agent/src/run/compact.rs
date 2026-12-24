@@ -194,7 +194,7 @@ impl Context {
 
     fn kept_limit(&self, window: u64, others: u64) -> usize {
         let under = (self.in_estimate(threshold(window)) * 4).saturating_sub(others + 1);
-        kept::budget(window).min(usize::try_from(under).unwrap_or(usize::MAX))
+        kept::budget(window).min(usize::try_from(under / 2).unwrap_or(usize::MAX))
     }
 
     fn drop_old_results(&mut self, turn: u32, dir: &Path) {
@@ -467,8 +467,8 @@ impl Session<'_> {
         let said: Vec<String> = earlier.flat_map(|entry| entry.said.clone()).collect();
         let each = kept::budget(window) / 2;
         let limit = self.history.kept_limit(window, others + largest);
-        let (stays, _) = kept::latest(&said, each, limit);
-        let leaving = kept::leaving(&self.history.entries[1].said, &stays);
+        let (_, staying) = kept::latest(&said, each, limit);
+        let leaving = kept::leaving(&self.history.entries[1].said, &staying);
         let mut room = self.history.room(window);
         let least = room / 4;
         let mut insisted = false;

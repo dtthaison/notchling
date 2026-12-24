@@ -65,11 +65,12 @@ pub(super) fn latest(said: &[String], each: usize, limit: usize) -> (Vec<String>
     (kept, format!("{HEAD}{}", shown.concat()))
 }
 
-pub(super) fn leaving(before: &[String], stays: &[String]) -> String {
+pub(super) fn leaving(before: &[String], block: &str) -> String {
     let gone: Vec<String> = before
         .iter()
-        .filter(|text| !text.trim().is_empty() && !stays.contains(text))
+        .filter(|text| !text.trim().is_empty())
         .map(|text| wrapped(text))
+        .filter(|whole| !block.contains(whole.as_str()))
         .collect();
     if gone.is_empty() {
         return String::new();

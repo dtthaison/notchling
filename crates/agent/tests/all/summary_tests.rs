@@ -111,7 +111,12 @@ fn summaries(path: &Path) -> Vec<String> {
 
 #[test]
 fn a_summary_that_is_a_tool_call_is_asked_for_once_more_in_prose() {
-    for first in [DSML.to_string(), format!("Let me read it first.\n\n{DSML}")] {
+    for first in [
+        DSML.to_string(),
+        format!("Let me read it first.\n\n{DSML}"),
+        format!("```\n{DSML}\n```"),
+        "```xml\n<tool_call>{\"name\":\"Read\",\"arguments\":{}}</tool_call>\n```".to_string(),
+    ] {
         let f = fake();
         f.push(Ok(long_answer("old ")));
         f.push(Ok(text_answer(&first)));
@@ -378,6 +383,82 @@ fn kept_words_never_take_the_conversation_past_the_summary_threshold() {
     );
     assert!(content(&after, 1).contains("ONE"));
     assert_eq!(run(&mut session, "More.").0.text, "Again.");
+}
+
+fn crowded_talk(reported: u64) -> Arc<ScriptedStream> {
+    let said = |text: &str, tokens: u64| {
+        answer(&[
+            text_chunk(text),
+            finish_chunk("stop"),
+            usage_chunk(tokens, 3),
+        ])
+    };
+    let prompts = [
+        sized("ONE", 700),
+        sized("TWO", 900),
+        sized("THREE", 900),
+        "Next.".to_string(),
+        sized("MORE", 100),
+    ];
+    let f = fake();
+    f.push(Ok(said("Okay.", 2675)));
+    f.push(Ok(said("Okay.", 2901)));
+    f.push(Ok(said(&"long ".repeat(1600), 3127)));
+    f.push(Ok(said("Recap.", 2000)));
+    f.push(Ok(said("Done.", reported)));
+    f.push(Ok(said("Again.", reported)));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let mut session = Session::new(&p, &registry, crowded(), cwd, None, Masker::none());
+    for prompt in &prompts[..4] {
+        run(&mut session, prompt);
+    }
+    assert_eq!(run(&mut session, &prompts[4]).0.text, "Again.");
+    f
+}
+
+#[test]
+fn a_small_window_is_not_summarized_again_right_after_a_summary() {
+    let measured = bytes_sent(&body(&crowded_talk(0), 4)) as u64 / 4;
+    let f = crowded_talk(measured);
+    assert_eq!(f.requests().len(), 6);
+    assert!(content(&body(&f, 4), 1).contains("THREE"));
+}
+
+#[test]
+fn a_kept_request_that_gets_cut_down_is_shown_to_the_summarizer() {
+    let request = sized("REQUEST: keep the parser strict.", 6000);
+    let kept = ["Start.".to_string(), request.clone(), sized("LOG", 8000)];
+    let f = fake();
+    f.push(Ok(answer(&[
+        text_chunk(&"long ".repeat(16_000)),
+        finish_chunk("stop"),
+        usage_chunk(10, 3),
+    ])));
+    f.push(Ok(text_answer("Recap two.")));
+    f.push(Ok(text_answer("Done.")));
+    let p = keyless(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new();
+    let cwd = dir.path().into();
+    let large = Config {
+        window: 32_768,
+        ..config()
+    };
+    let session = Session::new(&p, &registry, large, cwd, None, Masker::none());
+    let mut session = session.with_isolated(true);
+    session.resume(&transcript::parse_lines(&recap_after(&kept)));
+    run(&mut session, &sized("NEW", 7000));
+    assert_eq!(run(&mut session, "Go on.").0.text, "Done.");
+    let block = content(&body(&f, 2), 1);
+    assert!(block.contains("Recap two."), "{}", &block[..200]);
+    assert!(block.contains("REQUEST: keep"), "{}", block.len());
+    assert!(!block.contains(&request), "{}", block.len());
+    let source = content(&body(&f, 1), 1);
+    assert!(source.contains(&request), "{}", source.len());
+    assert!(!source.contains("Start."));
 }
 
 #[test]

@@ -218,6 +218,92 @@ fn a_call_after_code_still_runs() {
     }
 }
 
+const SPLITS: &[(&str, Option<&str>)] = &[
+    (
+        "Models write {tag} tags, like this:\n```\n{call}\n```",
+        None,
+    ),
+    ("{tag} tags look like this:\n```\n{call}\n```", None),
+    ("{tag}\n```\n{call}\n```", None),
+    ("Models write {tag} tags, like `{call}` here.", None),
+    (
+        "Models write {tag} tags.\n~~~\n{call}\n~~~\n{call}",
+        Some("Models write {tag} tags.\n~~~\n{call}\n~~~\n"),
+    ),
+    ("DeepSeek writes:\n```xml\n{call}\n```\nThat is all.", None),
+    ("Write `{call}` on a line.", None),
+    (
+        "Make the parser accept `{tag}` calls, so that a -> b holds.",
+        None,
+    ),
+    (
+        "Make the parser accept {tag} calls, so that a -> b holds.",
+        None,
+    ),
+    (
+        "Make the parser accept {tag} calls -> done.\n{call}",
+        Some("Make the parser accept {tag} calls -> done.\n"),
+    ),
+    (
+        "1. ```sh\n   ls\n   ```\n{call}",
+        Some("1. ```sh\n   ls\n   ```\n"),
+    ),
+    (
+        "Here it is: ```sh\nls\n```\n{call}",
+        Some("Here it is: ```sh\nls\n```\n"),
+    ),
+    ("Here it is: ```sh\nls\n```\nAnd:\n```\n{call}\n```", None),
+    ("Here it is: ```sh\n{call}\n```", None),
+    ("```\nls\n``` {call}", Some("```\nls\n``` ")),
+    ("```\nls\n```{call}", Some("```\nls\n```")),
+    ("```\nls\n```Then {call}", Some("```\nls\n```Then ")),
+    ("```\nls\n```Done.\n{call}", None),
+    ("```\nls\n``` Done.\n{call}", Some("```\nls\n``` Done.\n")),
+    ("- ~~~\n  {call}\n  ~~~", None),
+    ("* ```\n  {call}\n  ```", None),
+    ("2. ```\n   {call}", None),
+    ("> ```\n> {call}\n> ```", None),
+    ("> ```\n> ls\n> ```\n{call}", Some("> ```\n> ls\n> ```\n")),
+    ("```\n> ```\n{call}\n```", None),
+    ("````\n```\n{call}\n````", None),
+    ("```\n```python\n{call}\n```", None),
+    ("Say ```{call}``` once.", None),
+    ("```ls``` then {call}", Some("```ls``` then ")),
+    ("Here: ~~~\n{call}\n~~~", None),
+    ("Write ``a ` {call}`` like this.", None),
+    ("Start ` then {call} and ` end.", None),
+    ("A stray ` mark. {call}", Some("A stray ` mark. ")),
+    ("Two `` marks ` here: {call}", Some("Two `` marks ` here: ")),
+    ("Start ` then\n{call} ` end", Some("Start ` then\n` end")),
+];
+
+#[test]
+fn a_call_runs_or_shows_by_whether_it_is_quoted_however_it_streams() {
+    let mut wrong = Vec::new();
+    for (call, tag) in [
+        (HERMES, "<tool_call>"),
+        (FUNCTION, "<function=NAME>"),
+        (DEEPSEEK, "<｜DSML｜ calls>"),
+    ] {
+        for (row, runs) in SPLITS {
+            let filled = |text: &str| text.replace("{call}", call).replace("{tag}", tag);
+            let text = filled(row);
+            let want = runs.map_or_else(|| text.clone(), filled);
+            for size in [1, 5, usize::MAX] {
+                let (c, shown) = in_pieces(&text, size);
+                let calls = c.tool_calls.len();
+                if calls != usize::from(runs.is_some()) || shown != want || c.text != want {
+                    wrong.push(format!(
+                        "{size}: {text:?} ran {calls}, showed {shown:?}, kept {:?}",
+                        c.text
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn an_opener_without_its_end_in_the_middle_of_a_line_is_prose() {
     for opener in [
@@ -736,6 +822,27 @@ fn a_call_written_as_text_without_its_end_still_runs_after_a_normal_finish() {
             "{name}: {:?}",
             told.results
         );
+    }
+}
+
+#[test]
+fn a_closed_call_with_loose_json_still_runs_when_the_answer_was_cut() {
+    let arguments =
+        "{\"name\": \"Write\", \"arguments\": {\"file_path\": \"made.txt\", \"content\": ";
+    for json in [
+        format!("{arguments}\"first\nhalf\"}}}}"),
+        format!("{arguments}\"first\\nhalf\",}}}}"),
+    ] {
+        let text = format!("<tool_call>\n{json}\n</tool_call>");
+        for finish in [Some("length"), None] {
+            let told = told_in_text(&text, finish);
+            assert_eq!(
+                told.files,
+                [("made.txt".to_string(), "first\nhalf".to_string())],
+                "{json:?} {finish:?}: {:?}",
+                told.results
+            );
+        }
     }
 }
 

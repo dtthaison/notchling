@@ -2,6 +2,7 @@ mod busy;
 pub(crate) mod ollama;
 pub mod openai;
 mod openai_content;
+mod quoting;
 pub mod textform;
 mod too_long;
 
