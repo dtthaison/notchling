@@ -19,7 +19,7 @@ use notchling_engine::sessions::lanes::{lane_at_path, read_lanes};
 use notchling_engine::sessions::{AgentTarget, Lane};
 use notchling_engine::tools::notchling_agent::remove::{self as agent_remove, Refusal};
 use notchling_engine::tools::past;
-use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode};
+use notchling_local_api::{ops, topics, ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -328,6 +328,12 @@ impl ActingOps {
                 if let Some(outbox) = self.outbox() {
                     outbox.remove_session(&agent.outbox_key());
                 }
+                self.room.publish(
+                    topics::TOOLS,
+                    topics::SESSION_CHANGED,
+                    &json!({"id": agent.id, "session": agent.session_id(),
+                            "row": Value::Null, "deleted": true}),
+                );
                 Ok(json!({"removed": true}))
             }
         }

@@ -20,7 +20,7 @@ fn git(folder: &Path, args: &[&str]) {
     assert!(git.status().unwrap().success());
 }
 
-fn committed(files: &[(&str, &str)]) -> Run {
+pub(super) fn committed(files: &[(&str, &str)]) -> Run {
     let run = started(&[]);
     let folder = run.folder.path();
     for (name, text) in files {
@@ -47,7 +47,7 @@ fn committed(files: &[(&str, &str)]) -> Run {
     run
 }
 
-fn edit(run: &mut Run, path: &str, text: &str) -> Option<String> {
+pub(super) fn edit(run: &mut Run, path: &str, text: &str) -> Option<String> {
     let input = json!({"file_path": path, "content": text});
     run.call(Access::Edit { outside: false }, Class::Edit, "Write", input)
 }

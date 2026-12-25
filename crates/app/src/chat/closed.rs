@@ -8,13 +8,28 @@ use super::data::{Session, Tool};
 pub const KEY: &str = "chatClosedSessions";
 const KEEP_S: f64 = 30.0 * 24.0 * 3600.0;
 
+fn here(session: &Session) -> bool {
+    session.tool == Tool::Claude && session.agent.node.is_none()
+}
+
 pub fn claude_job_key(session: &Session) -> Option<&str> {
     match &session.agent.target {
-        AgentTarget::Job(job) if session.tool == Tool::Claude && session.agent.node.is_none() => {
-            Some(job)
-        }
+        AgentTarget::Job(job) if here(session) => Some(job),
         _ => None,
     }
+}
+
+pub fn continued_as<'a>(session: &Session, rows: &'a [Session]) -> Option<&'a Session> {
+    if !here(session) {
+        return None;
+    }
+    let others = || rows.iter().filter(|row| row.agent.id != session.agent.id);
+    if let Some(job) = claude_job_key(session) {
+        return others().find(|row| claude_job_key(row) == Some(job));
+    }
+    others().find(|row| {
+        here(row) && row.agent.resume_session_id.as_deref() == Some(session.agent.id.as_str())
+    })
 }
 
 pub fn is_closed(session: &Session, closed: &HashMap<String, f64>) -> bool {
@@ -62,7 +77,7 @@ pub fn to_value(closed: &HashMap<String, f64>) -> Value {
 mod tests {
     use super::*;
     use crate::chat::sidebar::tests::session;
-    use notchling_engine::sessions::AgentGroup;
+    use notchling_engine::sessions::{AgentGroup, NodeRef};
 
     fn row(id: &str, tool: Tool, since_ms: i64) -> Session {
         let mut s = session(id, AgentGroup::Completed, None, tool);
@@ -102,6 +117,52 @@ mod tests {
             &row("notchling:xyz", Tool::Notchling, 1),
             &closed
         ));
+    }
+
+    #[test]
+    fn an_exited_run_continues_in_the_job_that_resumed_it_on_this_machine() {
+        let mut exited = row("uuid", Tool::Claude, 1);
+        exited.agent.target = AgentTarget::Resume {
+            session_id: "uuid".into(),
+            cwd: "/w/app".into(),
+        };
+        let far = NodeRef {
+            id: "n1".into(),
+            name: "worker".into(),
+            online: true,
+        };
+        let resumed = |id: &str, node: Option<&NodeRef>| {
+            let mut s = row(id, Tool::Claude, 2);
+            s.agent.target = AgentTarget::Job("abc".into());
+            s.agent.resume_session_id = Some("uuid".into());
+            s.agent.node = node.cloned();
+            s
+        };
+        let found =
+            |open: &Session, rows: &[Session]| continued_as(open, rows).map(|s| s.agent.id.clone());
+        let rows = [resumed("far", Some(&far)), resumed("near", None)];
+        assert_eq!(found(&exited, &rows).as_deref(), Some("near"));
+        assert_eq!(found(&exited, &rows[..1]), None);
+        let mut away = exited.clone();
+        away.agent.node = Some(far.clone());
+        assert_eq!(found(&away, &rows), None);
+    }
+
+    #[test]
+    fn an_open_job_follows_its_own_new_id_and_never_a_job_that_resumed_it() {
+        let mut open = row("uuid", Tool::Claude, 1);
+        open.agent.target = AgentTarget::Job("abc".into());
+        let mut fork = row("fork", Tool::Claude, 2);
+        fork.agent.target = AgentTarget::Job("def".into());
+        fork.agent.resume_session_id = Some("uuid".into());
+        let mut next = row("next", Tool::Claude, 3);
+        next.agent.target = AgentTarget::Job("abc".into());
+        let rows = [fork, next];
+        assert_eq!(
+            continued_as(&open, &rows).map(|s| s.agent.id.as_str()),
+            Some("next")
+        );
+        assert!(continued_as(&open, &rows[..1]).is_none());
     }
 
     #[test]

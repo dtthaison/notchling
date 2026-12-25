@@ -207,7 +207,8 @@ impl ChatView {
     }
 
     pub(super) fn mark_used(&mut self, id: &str) {
-        if !used::mark(&mut self.used, id, now_ms() as f64 / 1000.0) {
+        let delegated = |id: &str| self.delegated.contains(id) || self.pruned.contains(id);
+        if !used::mark(&mut self.used, id, now_ms() as f64 / 1000.0, delegated) {
             return;
         }
         self.save_used();
@@ -240,7 +241,11 @@ impl ChatView {
         let remembers = self.root.fixture.is_none();
         let now_s = now_ms() as f64 / 1000.0;
         all.into_iter()
-            .filter(|s| !used::is_delegated_job(&s.agent.id, &self.delegated, &self.used))
+            .filter(|s| {
+                self.selected.as_deref() == Some(s.agent.id.as_str())
+                    || !(used::is_delegated_job(&s.agent.id, &self.delegated, &self.used)
+                        || used::is_pruned_leftover(s, &self.pruned, &self.used))
+            })
             .filter(|s| {
                 !remembers
                     || used::shown(s, &self.used, now_s)

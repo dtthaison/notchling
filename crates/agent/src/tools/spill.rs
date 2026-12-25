@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 pub const MAX_BYTES: usize = 50 * 1024;
 pub const MAX_LINES: usize = 2000;
+const SPILLED_TO: &str = "The full output is in ";
+const SPILLED_END: &str = "; search it with Grep";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Capped {
@@ -34,6 +36,13 @@ fn safe_name(call: &str) -> String {
     } else {
         name
     }
+}
+
+pub(crate) fn spilled(text: &str) -> impl Iterator<Item = &str> {
+    text.split(SPILLED_TO)
+        .skip(1)
+        .filter_map(|rest| rest.split_once(SPILLED_END))
+        .map(|(path, _)| path)
 }
 
 pub fn fits(text: &str) -> bool {
@@ -83,7 +92,7 @@ pub fn cap(text: &str, call: &str, dir: &Path) -> Option<Capped> {
     let omitted = text.len().saturating_sub(head.len() + tail.len());
     let note = match &spill {
         Some(path) => format!(
-            "\n[... {omitted} bytes cut here. The full output is in {}; search it with Grep, or Read it with an offset ...]\n",
+            "\n[... {omitted} bytes cut here. {SPILLED_TO}{}{SPILLED_END}, or Read it with an offset ...]\n",
             path.display()
         ),
         None => format!("\n[... {omitted} bytes cut here; the full output couldn't be saved ...]\n"),

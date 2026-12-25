@@ -208,6 +208,10 @@ impl PendingSession {
         }
     }
 
+    pub fn wait_out_time(&mut self) {
+        self.loads_left = u8::MAX;
+    }
+
     pub fn after_load(&mut self, sessions: &[Session], now_ms: i64) -> Pending {
         if let PendingTarget::ClaudeJob(job) = &self.target {
             return match claude_job_rows(sessions, job).next() {

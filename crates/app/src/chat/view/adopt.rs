@@ -94,6 +94,13 @@ impl ChatView {
         self.tools.rekey(draft, real);
     }
 
+    pub(super) fn holds_text(&self, draft: &str) -> bool {
+        [draft.to_owned(), crate::chat::drops::attachments_key(draft)]
+            .iter()
+            .filter_map(|key| self.tools.drafts.get(key))
+            .any(|text| !text.trim().is_empty())
+    }
+
     pub(super) fn forget_draft(&mut self, draft: &str, cx: &mut Context<Self>) {
         let held = self.effective_id(draft);
         for id in [draft.to_owned(), held] {

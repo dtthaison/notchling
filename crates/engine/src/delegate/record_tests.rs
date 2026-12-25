@@ -726,6 +726,39 @@ fn only_the_newest_pruned_rows_are_kept() {
 }
 
 #[test]
+fn a_bad_byte_does_not_lose_the_other_pruned_rows() {
+    let dir = scratch("rec-dropped-bad-byte");
+    let now = 10.0 * KEEP_SECS;
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(DROPPED_FILE), b"codex:old\n\xff\n").unwrap();
+    ended_at(&dir, "newest", now - KEEP_SECS - 10.0);
+    prune(&dir, now, &dead);
+    assert_eq!(dropped_rows(&dir), vec!["codex:old", "codex:newest"]);
+    assert!(read_all(&dir).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_list_of_pruned_rows_that_cannot_be_read_is_not_overwritten() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = scratch("rec-dropped-locked");
+    let now = 10.0 * KEEP_SECS;
+    let list = dir.join(DROPPED_FILE);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(&list, "codex:old").unwrap();
+    ended_at(&dir, "newest", now - KEEP_SECS - 10.0);
+    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&list).is_ok() {
+        return;
+    }
+    prune(&dir, now, &dead);
+    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(dropped_rows(&dir), vec!["codex:old"]);
+    assert_eq!(read_all(&dir).len(), 1, "kept for the next prune");
+}
+
+#[test]
 fn a_missing_or_broken_list_of_pruned_rows_means_none() {
     let dir = scratch("rec-dropped-broken");
     std::fs::create_dir_all(&dir).unwrap();

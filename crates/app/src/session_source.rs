@@ -408,6 +408,11 @@ impl SessionSource {
     }
 
     #[cfg(test)]
+    pub fn seed_event(&self, event: Event) {
+        self.shared.apply(event);
+    }
+
+    #[cfg(test)]
     pub fn seed_agents(&self, agents: Vec<Agent>) {
         self.shared.set(Link::Daemon, Some(agents));
     }
@@ -620,6 +625,11 @@ impl SessionSource {
         if state.outbox.settle(session, conversation, now_ms()) {
             state.generation += 1;
         }
+    }
+
+    pub fn was_deleted(&self, id: &str) -> bool {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.tools.deleted.contains(id)
     }
 
     pub fn mark_answered(&self, key: &str) {

@@ -17,6 +17,7 @@ pub struct ToolLive {
     pub errors: BTreeMap<String, String>,
     pub named: BTreeMap<String, String>,
     pub unstarted: BTreeMap<String, String>,
+    pub deleted: BTreeSet<String>,
     pub generation: u64,
 }
 
@@ -87,6 +88,9 @@ impl ToolLive {
                 match data.get("row") {
                     Some(Value::Null) | None => {
                         let deleted = data.get("deleted").and_then(Value::as_bool) == Some(true);
+                        if deleted {
+                            self.deleted.insert(id.to_owned());
+                        }
                         if deleted || RowTool::of(id) != Some(RowTool::Notchling) {
                             self.rows.insert(id.to_owned(), None);
                         }

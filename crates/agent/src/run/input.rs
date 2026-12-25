@@ -1,11 +1,16 @@
+use super::shell::SHELL_OUTPUT;
 use super::{joined, Session};
 use crate::model_options::{supports_images, Effort};
 use crate::pictures::{attachment_dir, Picture};
-use crate::prompt_files::PromptFiles;
+use crate::prompt_files::{PromptFiles, FILE_TAG};
 use crate::provider::{Message, Role};
 use crate::tool_profile::ToolProfile;
+use crate::tools::spill::spilled;
 use crate::transcript::Block;
-use std::path::{Path, PathBuf};
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+
+const SPILL_READ_MAX: u64 = 16 * 1024 * 1024;
 
 pub(super) struct Input {
     pub(super) effort: Option<Effort>,
@@ -90,6 +95,37 @@ impl<'a> Session<'a> {
                 self.permissions.denies_read(path, &self.masker)
             }),
         )
+    }
+
+    pub(super) fn observe_attached(&mut self, blocks: &[Block]) {
+        for block in blocks {
+            let Block::Text { text } = block else {
+                continue;
+            };
+            if text.starts_with(SHELL_OUTPUT) {
+                for path in spilled(text) {
+                    if let Some(full) = self.spilled_text(path) {
+                        self.permissions.observe_local(&full);
+                    }
+                }
+            }
+            if text.starts_with(SHELL_OUTPUT) || text.starts_with(FILE_TAG) {
+                self.permissions.observe_local(text);
+            }
+        }
+    }
+
+    pub(super) fn spilled_text(&self, path: &str) -> Option<String> {
+        let path = Path::new(path);
+        let climbs = path.components().any(|part| part == Component::ParentDir);
+        if climbs || !path.starts_with(self.spill_dir()) {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| file.take(SPILL_READ_MAX).read_to_end(&mut bytes))
+            .ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     pub(super) fn user_message(text: &str, attachments: &[Block]) -> Message {

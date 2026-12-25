@@ -27,6 +27,10 @@ pub(crate) fn hard(command: &str, folder: Option<&Path>) -> bool {
         .is_none_or(|read| read.loops || read.odd || disguised(&read.steps, command, &bare))
 }
 
+pub(crate) fn names_guarded(command: &str, folder: Option<&Path>) -> bool {
+    guarded(&bared(command), folder).is_some()
+}
+
 pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> {
     let bare = bared(command);
     let Some(read) = read(command, folder) else {

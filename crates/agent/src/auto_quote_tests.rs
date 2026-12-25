@@ -410,3 +410,9 @@ mod inline;
 
 #[path = "auto_look_tests.rs"]
 mod look;
+
+#[path = "auto_asks_tests.rs"]
+mod asks;
+
+#[path = "auto_holes_tests.rs"]
+mod holes;
