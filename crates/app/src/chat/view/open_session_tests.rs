@@ -1,10 +1,14 @@
+use notchling_engine::search::SessionTool;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_local_api::Event;
 
 use super::*;
 use crate::chat::data::Tool;
 use crate::chat::markers;
+use crate::chat::session_reload::Synced;
 use crate::chat::sidebar::tests::session;
+use crate::chat::sidebar::PendingSession;
+use crate::search::wire::SessionRef;
 
 fn claude_row(id: &str, target: AgentTarget, group: AgentGroup) -> Agent {
     let mut agent = session(id, group, None, Tool::Claude).agent;
@@ -263,4 +267,304 @@ fn an_untouched_exited_claude_run_with_a_pruned_record_stays_hidden(cx: &mut Tes
     seed(&chat, &mut window, vec![exited]);
     let have = held(&chat, &mut window);
     assert_eq!(have, ["notchling:ag-other"]);
+}
+
+fn resume_row(id: &str) -> Agent {
+    let target = AgentTarget::Resume {
+        session_id: id.into(),
+        cwd: "/w/app".into(),
+    };
+    claude_row(id, target, AgentGroup::Completed)
+}
+
+fn expire_waits(chat: &Entity<ChatView>, window: &mut VisualTestContext) {
+    act(chat, window, |view, _| {
+        for agent in &mut view.pending_agents {
+            let target = agent.pending.target.clone();
+            agent.pending = PendingSession::for_target(target, 0);
+        }
+    });
+}
+
+fn show(chat: &Entity<ChatView>, window: &mut VisualTestContext, tool: SessionTool, id: &str) {
+    let target = SessionRef {
+        tool,
+        session_id: id.to_owned(),
+    };
+    act(chat, window, |view, cx| view.show_session(target, None, cx));
+}
+
+fn assert_waiting(chat: &Entity<ChatView>, window: &mut VisualTestContext, draft: &str) {
+    for _ in 0..2 {
+        reload(chat, window);
+        assert_eq!(selected(chat, window).as_deref(), Some(draft));
+        let have = held(chat, window);
+        assert_eq!(
+            have.iter().filter(|row| *row == draft).count(),
+            1,
+            "{have:?}"
+        );
+        assert_eq!(reply_box(chat, window), "half a reply");
+    }
+}
+
+fn assert_settled(chat: &Entity<ChatView>, window: &mut VisualTestContext, draft: &str) {
+    let have = held(chat, window);
+    assert!(!have.iter().any(|row| row == draft), "{have:?}");
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert!(view.pending_agents.is_empty());
+        assert!(view.new_drafts.is_empty());
+    });
+}
+
+#[gpui::test]
+fn a_new_agent_session_whose_row_is_late_keeps_the_draft_and_its_text(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-late-agent-start");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    act(&chat, &mut window, |view, cx| {
+        view.show_started_agent("notchling:ag-late", "/w/app", cx)
+    });
+    let draft = selected(&chat, &mut window).expect("the draft is open");
+    type_reply(&chat, &mut window);
+    expire_waits(&chat, &mut window);
+    assert_waiting(&chat, &mut window, &draft);
+    agent_session(&s, "ag-late");
+    reload(&chat, &mut window);
+    assert_open(&chat, &mut window, "notchling:ag-late", "Hello");
+    assert_settled(&chat, &mut window, &draft);
+}
+
+#[gpui::test]
+fn a_new_claude_job_whose_row_is_late_keeps_the_draft_and_its_text(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-late-job-start");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    seed(&chat, &mut window, Vec::new());
+    act(&chat, &mut window, |view, cx| {
+        view.show_started_job("job-late", "/w/app", None, cx)
+    });
+    let draft = selected(&chat, &mut window).expect("the draft is open");
+    type_reply(&chat, &mut window);
+    expire_waits(&chat, &mut window);
+    assert_waiting(&chat, &mut window, &draft);
+    claude_live(&s, "new-run");
+    seed(&chat, &mut window, vec![job_row("new-run", "job-late")]);
+    assert_open(&chat, &mut window, "new-run", "Resumed");
+    assert_settled(&chat, &mut window, &draft);
+}
+
+#[gpui::test]
+fn a_first_message_whose_row_is_late_keeps_the_draft_and_its_text(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-late-first-message");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    act(&chat, &mut window, |view, cx| {
+        view.open_draft("codex", "/w/app", None, cx)
+    });
+    let draft = selected(&chat, &mut window).expect("the draft is open");
+    act(&chat, &mut window, |view, cx| {
+        view.follow_draft_row(&draft, "codex:cx-late", cx)
+    });
+    type_reply(&chat, &mut window);
+    expire_waits(&chat, &mut window);
+    assert_waiting(&chat, &mut window, &draft);
+    codex_rollout(&s, "cx-late");
+    reload(&chat, &mut window);
+    assert_open(&chat, &mut window, "codex:cx-late", "Codex cx-late");
+    assert_settled(&chat, &mut window, &draft);
+}
+
+#[gpui::test]
+fn a_started_session_that_is_deleted_before_its_row_lists_is_dropped(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-late-start-deleted");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    act(&chat, &mut window, |view, cx| {
+        view.show_started_agent("notchling:ag-late", "/w/app", cx)
+    });
+    let draft = selected(&chat, &mut window).expect("the draft is open");
+    act(&chat, &mut window, |view, _| {
+        view.source.seed_event(Event {
+            event: "session.changed".into(),
+            data: json!({"id": "notchling:ag-late", "row": null, "deleted": true}),
+        });
+    });
+    expire_waits(&chat, &mut window);
+    reload(&chat, &mut window);
+    assert_eq!(
+        selected(&chat, &mut window).as_deref(),
+        Some("notchling:ag-other")
+    );
+    assert_settled(&chat, &mut window, &draft);
+}
+
+#[gpui::test]
+fn a_waiting_click_survives_the_open_draft_settling(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-click-over-settle");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    seed(&chat, &mut window, Vec::new());
+    act(&chat, &mut window, |view, cx| {
+        view.show_started_agent("notchling:ag-new", "/w/app", cx)
+    });
+    show(&chat, &mut window, SessionTool::Claude, "late-run");
+    agent_session(&s, "ag-new");
+    reload(&chat, &mut window);
+    assert_eq!(
+        selected(&chat, &mut window).as_deref(),
+        Some("notchling:ag-new")
+    );
+    seed(&chat, &mut window, vec![resume_row("late-run")]);
+    assert_eq!(selected(&chat, &mut window).as_deref(), Some("late-run"));
+}
+
+#[gpui::test]
+fn a_waiting_ask_survives_the_open_job_getting_a_new_id(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-ask-over-new-id");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    seed(&chat, &mut window, vec![job_row("job-1", "job-1")]);
+    select(&chat, &mut window, "job-1");
+    act(&chat, &mut window, |view, cx| {
+        view.show_ask("late-run", "ask-1", cx)
+    });
+    seed(&chat, &mut window, vec![job_row("new-session", "job-1")]);
+    assert_eq!(selected(&chat, &mut window).as_deref(), Some("new-session"));
+    seed(
+        &chat,
+        &mut window,
+        vec![job_row("new-session", "job-1"), resume_row("late-run")],
+    );
+    assert_eq!(selected(&chat, &mut window).as_deref(), Some("late-run"));
+}
+
+#[gpui::test]
+fn a_waiting_click_survives_the_open_job_getting_a_new_id(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-click-over-new-id");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    seed(&chat, &mut window, vec![job_row("job-1", "job-1")]);
+    select(&chat, &mut window, "job-1");
+    show(&chat, &mut window, SessionTool::Claude, "late-run");
+    reload(&chat, &mut window);
+    seed(&chat, &mut window, vec![job_row("new-session", "job-1")]);
+    assert_eq!(selected(&chat, &mut window).as_deref(), Some("new-session"));
+    seed(
+        &chat,
+        &mut window,
+        vec![job_row("new-session", "job-1"), resume_row("late-run")],
+    );
+    assert_eq!(selected(&chat, &mut window).as_deref(), Some("late-run"));
+}
+
+#[gpui::test]
+fn a_waiting_click_survives_a_reload_moving_to_the_new_id(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-click-over-reload");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    let rows = vec![job_row("job-1", "job-1"), job_row("job-2", "job-2")];
+    seed(&chat, &mut window, rows.clone());
+    select(&chat, &mut window, "job-1");
+    show(&chat, &mut window, SessionTool::Claude, "late-run");
+    act(&chat, &mut window, |view, cx| {
+        let synced = Synced {
+            acks: Vec::new(),
+            follows: vec![("job-1".to_owned(), "job-2".to_owned())],
+            settle: None,
+        };
+        view.reload_apply(synced, cx);
+    });
+    assert_eq!(selected(&chat, &mut window).as_deref(), Some("job-2"));
+    seed(
+        &chat,
+        &mut window,
+        vec![rows[0].clone(), rows[1].clone(), resume_row("late-run")],
+    );
+    assert_eq!(selected(&chat, &mut window).as_deref(), Some("late-run"));
+}
+
+#[gpui::test]
+fn a_click_that_lists_along_with_the_new_job_id_keeps_the_typed_text(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-click-with-new-id");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    seed(&chat, &mut window, vec![job_row("job-1", "job-1")]);
+    select(&chat, &mut window, "job-1");
+    type_reply(&chat, &mut window);
+    show(&chat, &mut window, SessionTool::Claude, "late-run");
+    seed(
+        &chat,
+        &mut window,
+        vec![job_row("new-session", "job-1"), resume_row("late-run")],
+    );
+    assert_eq!(selected(&chat, &mut window).as_deref(), Some("late-run"));
+    select(&chat, &mut window, "new-session");
+    assert_eq!(reply_box(&chat, &mut window), "half a reply");
+}
+
+#[gpui::test]
+fn a_click_on_the_session_being_started_opens_it_loaded(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-click-own-start");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    act(&chat, &mut window, |view, cx| {
+        view.show_started_agent("notchling:ag-new", "/w/app", cx)
+    });
+    show(&chat, &mut window, SessionTool::Notchling, "ag-new");
+    type_reply(&chat, &mut window);
+    agent_session(&s, "ag-new");
+    reload(&chat, &mut window);
+    assert_open(&chat, &mut window, "notchling:ag-new", "Hello");
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert!(view.pending_session.is_none());
+        assert!(!view.loading);
+    });
+}
+
+#[gpui::test]
+fn an_exited_run_resumed_as_a_job_is_one_row_and_stays_open(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-resumed-elsewhere");
+    agent_session(&s, "ag-other");
+    claude_live(&s, "run-one");
+    let (chat, mut window) = open(cx, s.path());
+    let mut exited = resume_row("run-one");
+    exited.label = markers::EXITED.into();
+    seed(&chat, &mut window, vec![exited]);
+    select(&chat, &mut window, "run-one");
+    type_reply(&chat, &mut window);
+    claude_live(&s, "run-two");
+    let mut resumed = job_row("run-two", "job-two");
+    resumed.resume_session_id = Some("run-one".into());
+    seed(&chat, &mut window, vec![resumed]);
+    for _ in 0..2 {
+        reload(&chat, &mut window);
+        assert_open(&chat, &mut window, "run-two", "Resumed");
+        let have = held(&chat, &mut window);
+        assert!(!have.iter().any(|id| id == "run-one"), "{have:?}");
+    }
+}
+
+#[gpui::test]
+fn a_claude_job_removed_outside_chat_is_left(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-claude-removed-outside");
+    claude_live(&s, "run-one");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    seed(&chat, &mut window, vec![job_row("run-one", "job-one")]);
+    select(&chat, &mut window, "run-one");
+    act(&chat, &mut window, |view, _| {
+        view.source.seed_event(Event {
+            event: "session.changed".into(),
+            data: json!({"id": "run-one", "session": "run-one", "row": null, "deleted": true}),
+        });
+    });
+    seed(&chat, &mut window, Vec::new());
+    assert_eq!(
+        selected(&chat, &mut window).as_deref(),
+        Some("notchling:ag-other")
+    );
+    assert!(!held(&chat, &mut window).iter().any(|id| id == "run-one"));
 }

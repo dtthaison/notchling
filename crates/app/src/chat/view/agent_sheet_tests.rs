@@ -82,14 +82,21 @@ fn endpoint_shown(chat: &Entity<ChatView>, window: &mut VisualTestContext) -> Op
 #[gpui::test]
 fn the_draft_row_clears_when_the_real_row_never_arrives(cx: &mut TestAppContext) {
     let (chat, window) = open(cx);
-    window.update(|_, cx| {
+    let other = window.update(|_, cx| {
         chat.update(cx, |view, cx| {
+            let other = view.selected.clone().expect("a selection");
             view.show_started_agent("notchling:abc", "/work/api", cx);
             assert_eq!(drafts(view).len(), 1);
             assert_eq!(view.selected.as_deref(), Some(drafts(view)[0].as_str()));
+            other
         })
     });
-    window.update(|_, cx| chat.update(cx, |view, _| expire(view, 0)));
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.select(&other, cx);
+            expire(view, 0);
+        })
+    });
     for _ in 0..2 {
         reload(&chat, window);
     }
@@ -98,8 +105,7 @@ fn the_draft_row_clears_when_the_real_row_never_arrives(cx: &mut TestAppContext)
         assert!(drafts(view).is_empty(), "{:?}", drafts(view));
         assert!(view.new_drafts.is_empty());
         assert!(view.pending_agents.is_empty());
-        let selected = view.selected.as_deref().unwrap_or_default();
-        assert!(!selected.starts_with(NOTCHLING_DRAFT_PREFIX), "{selected}");
+        assert_eq!(view.selected.as_deref(), Some(other.as_str()));
         assert!(view.selected_session().is_some());
     });
 }
@@ -266,14 +272,18 @@ fn a_draft_that_expires_on_a_stale_load_leaves_no_dangling_selection(cx: &mut Te
     let (chat, window) = open(cx);
     window.update(|_, cx| {
         chat.update(cx, |view, cx| {
-            let before = view.selected.clone();
+            let before = view.selected.clone().expect("a selection");
             view.show_started_agent("notchling:a", "/work/a", cx);
+            let draft = view.selected.clone();
             expire(view, 0);
-            stale_load(view, before, cx);
+            stale_load(view, Some(before.clone()), cx);
+            assert_eq!(view.selected, draft);
+            assert!(view.selected_session().is_some());
+            view.select(&before, cx);
+            stale_load(view, draft, cx);
             assert!(drafts(view).is_empty());
             assert!(view.new_drafts.is_empty());
-            let selected = view.selected.clone().unwrap_or_default();
-            assert!(!selected.starts_with(NOTCHLING_DRAFT_PREFIX), "{selected}");
+            assert_eq!(view.selected, Some(before));
             assert!(view.selected_session().is_some());
         })
     });

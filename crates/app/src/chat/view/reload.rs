@@ -239,11 +239,11 @@ impl ChatView {
         }
     }
 
-    fn reload_apply(&mut self, synced: Synced, cx: &mut Context<Self>) {
+    pub(super) fn reload_apply(&mut self, synced: Synced, cx: &mut Context<Self>) {
         self.reload_ack(synced.acks, cx);
         for (old, new) in synced.follows {
             if self.selected.as_deref() == Some(old.as_str()) {
-                self.select(&new, cx);
+                self.follow(&new, cx);
             }
         }
         match synced.settle {

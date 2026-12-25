@@ -98,6 +98,33 @@ fn stop_and_remove_run_claude_for_the_job() {
 }
 
 #[test]
+fn a_removed_claude_job_is_published_as_deleted() {
+    let (_d, s, _fake) = control("remove-published", true);
+    assert_eq!(
+        call(&s, ops::SESSION_REMOVE, json!({"id": "job-a"})),
+        Ok(json!({"removed": true}))
+    );
+    assert_eq!(
+        s.room.named("session.changed"),
+        [json!({"id": "job-a", "session": SESSION, "row": null, "deleted": true})]
+    );
+}
+
+#[test]
+fn a_claude_job_that_was_not_removed_is_not_published() {
+    let (_d, s, fake) = control("remove-failed", true);
+    fake.push_output(Ok(LaunchOutput {
+        code: 1,
+        output: String::new(),
+        stderr: "no such job".into(),
+    }));
+    let (code, _) = call(&s, ops::SESSION_REMOVE, json!({"id": "job-a"})).unwrap_err();
+    assert_eq!(code, ErrorCode::Failed);
+    assert_eq!(fake.calls().len(), 1);
+    assert!(s.room.named("session.changed").is_empty());
+}
+
+#[test]
 fn a_row_of_no_known_tool_is_refused_never_run_as_claude() {
     let (_d, s, fake) = control("unknown-tool", true);
     for op in [ops::SESSION_STOP, ops::SESSION_REMOVE] {
