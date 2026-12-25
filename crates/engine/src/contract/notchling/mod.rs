@@ -39,6 +39,7 @@ impl NotchlingProvider {
         Capability::SearchText,
         Capability::DelegateTarget,
         Capability::PhoneReply,
+        Capability::ConversationVisualize,
     ];
 }
 

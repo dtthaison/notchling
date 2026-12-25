@@ -134,7 +134,6 @@ fn the_cells_the_audit_found_wrong_say_what_the_code_does() {
 fn claude_only_features_state_their_gap_for_every_other_tool() {
     let rows = [
         ("session.history", Capability::SessionHistory),
-        ("conversation.visualize", Capability::ConversationVisualize),
         ("turn.suggested_reply", Capability::TurnSuggestedReply),
     ];
     for (id, c) in rows {

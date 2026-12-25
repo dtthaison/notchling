@@ -108,14 +108,18 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
         session_id: &str,
         include_entity: bool,
     ) -> Result<BridgeViz, BridgeFailure> {
-        if foreign::parse(session_id).is_some() {
-            return Err(BridgeFailure::invalid(
-                "Codex and Antigravity have no Images tab yet.",
-            ));
-        }
-        let session = self.find(session_id)?;
         let viz = &self.extras.viz;
-        let bundle = viz.build(&session, None);
+        let (session, bundle) = if foreign::parse(session_id).is_some() {
+            let chat = self.foreign_chat(session_id)?;
+            let session = foreign::session(&chat.row, chat.running, None)
+                .ok_or_else(|| BridgeFailure::not_found("No such session."))?;
+            let bundle = viz.build_from(&session, &chat.conversation);
+            (session, bundle)
+        } else {
+            let session = self.find(session_id)?;
+            let bundle = viz.build(&session, None);
+            (session, bundle)
+        };
         let mut specs: BTreeMap<String, wire::VizSpec> = BTreeMap::new();
         specs.insert("flow".into(), bundle.flow);
         specs.insert("diagram".into(), bundle.diagram);
