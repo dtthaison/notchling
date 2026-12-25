@@ -20,6 +20,7 @@ pub use ending::{ending, Ending};
 pub use glance::{context_tokens, peek, recent};
 pub use lineage::{lineage, of_payload as lineage_of_payload, started_in, Lineage};
 
+use super::conversation::held;
 use super::model::*;
 use super::tail::{Cursors, LineParser};
 use super::text::prefix_chars;
@@ -211,8 +212,22 @@ impl Parser {
     }
 
     pub fn conversation(&self) -> Conversation {
+        self.around(self.items.clone())
+    }
+
+    pub fn hand_over(&mut self) -> Conversation {
+        let mut items = std::mem::take(&mut self.items);
+        held::tighten(&mut items);
+        self.around(items)
+    }
+
+    pub fn take_back(&mut self, items: Vec<ChatItem>) {
+        self.items = items;
+    }
+
+    fn around(&self, items: Vec<ChatItem>) -> Conversation {
         let mut c = Conversation {
-            items: self.items.clone(),
+            items,
             facts: self.facts.clone(),
             ..Conversation::default()
         };
@@ -223,7 +238,7 @@ impl Parser {
                 if let Some(ChatItem {
                     kind: ItemKind::Tools(calls),
                     ..
-                }) = self.items.get(*item)
+                }) = c.items.get(*item)
                 {
                     c.activity = calls.get(*call).map(|c| c.title.clone());
                 }
@@ -478,10 +493,13 @@ impl LineParser for Parser {
 fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
-        Cursors::chat(8, |p: &Parser| Arc::new(p.conversation()))
-            .keeping_outputs(30)
-            .long_lines_free(64_000_000)
-            .floor(fork::own_start)
+        Cursors::chat_handing_over(
+            30,
+            |p: &mut Parser| Arc::new(p.hand_over()),
+            |p, shown| p.take_back(held::items(shown)),
+        )
+        .long_lines_free(64_000_000)
+        .floor(fork::own_start)
     })
 }
 

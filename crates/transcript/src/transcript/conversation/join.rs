@@ -1,22 +1,63 @@
-use super::session_cursors;
+use super::{held, session_cursors};
 use crate::transcript::continued;
 use crate::transcript::model::{ChatItem, Conversation, ItemKind, SessionFacts};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const MAX_EARLIER_ITEMS: usize = 1000;
-const MAX_JOINED: usize = 8;
+const MAX_JOINED: usize = 100;
+const JOINED_BYTES: usize = 24_000_000;
 
 struct Joined {
     own: Arc<Conversation>,
     earlier: Vec<Arc<Conversation>>,
     result: Arc<Conversation>,
+    weight: usize,
+    used: u64,
 }
 
-fn cache() -> &'static Mutex<HashMap<String, Joined>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Joined>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct Cache {
+    joined: HashMap<String, Joined>,
+    clock: u64,
+}
+
+impl Cache {
+    fn known(
+        &mut self,
+        path: &str,
+        own: &Arc<Conversation>,
+        earlier: &[Arc<Conversation>],
+    ) -> Option<Arc<Conversation>> {
+        self.clock += 1;
+        let known = self.joined.get_mut(path)?;
+        if !Arc::ptr_eq(&known.own, own) || !same(&known.earlier, earlier) {
+            return None;
+        }
+        known.used = self.clock;
+        Some(known.result.clone())
+    }
+
+    fn keep(&mut self, path: &str, mut joined: Joined) {
+        joined.used = self.clock;
+        self.joined.insert(path.to_string(), joined);
+        let mut bytes: usize = self.joined.values().map(|j| j.weight).sum();
+        while self.joined.len() > MAX_JOINED || bytes > JOINED_BYTES {
+            let others = self.joined.iter().filter(|(k, _)| k.as_str() != path);
+            let oldest = others.min_by_key(|(_, j)| j.used).map(|(k, _)| k.clone());
+            let Some(removed) = oldest.and_then(|k| self.joined.remove(&k)) else {
+                break;
+            };
+            bytes = bytes.saturating_sub(removed.weight);
+        }
+    }
+}
+
+fn cache() -> MutexGuard<'static, Cache> {
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Mutex::default);
+    cache.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn empty() -> Arc<Conversation> {
@@ -26,18 +67,6 @@ fn empty() -> Arc<Conversation> {
 
 fn same(a: &[Arc<Conversation>], b: &[Arc<Conversation>]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Arc::ptr_eq(x, y))
-}
-
-fn known(
-    joined: &HashMap<String, Joined>,
-    path: &str,
-    own: &Arc<Conversation>,
-    earlier: &[Arc<Conversation>],
-) -> Option<Arc<Conversation>> {
-    joined
-        .get(path)
-        .filter(|k| Arc::ptr_eq(&k.own, own) && same(&k.earlier, earlier))
-        .map(|k| k.result.clone())
 }
 
 fn has_messages(conversation: &Conversation) -> bool {
@@ -75,36 +104,26 @@ pub(super) fn read(path: &str) -> Arc<Conversation> {
     let own = session_cursors().read(path).unwrap_or_else(empty);
     let (before, earlier) = earlier_sources(path, &own);
     if earlier.is_empty() {
-        cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(path);
+        cache().joined.remove(path);
         return own;
     }
-    if let Some(result) = known(
-        &cache().lock().unwrap_or_else(|e| e.into_inner()),
-        path,
-        &own,
-        &earlier,
-    ) {
+    if let Some(result) = cache().known(path, &own, &earlier) {
         return result;
     }
     let result = Arc::new(join(&own, &before, &earlier));
-    let mut joined = cache().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(result) = known(&joined, path, &own, &earlier) {
+    let weight = held::bytes(&result) + earlier.iter().map(held::bytes).sum::<usize>();
+    let mut cache = cache();
+    if let Some(result) = cache.known(path, &own, &earlier) {
         return result;
     }
-    if joined.len() >= MAX_JOINED && !joined.contains_key(path) {
-        joined.clear();
-    }
-    joined.insert(
-        path.to_string(),
-        Joined {
-            own,
-            earlier,
-            result: result.clone(),
-        },
-    );
+    let joined = Joined {
+        own,
+        earlier,
+        result: result.clone(),
+        weight,
+        used: 0,
+    };
+    cache.keep(path, joined);
     result
 }
 

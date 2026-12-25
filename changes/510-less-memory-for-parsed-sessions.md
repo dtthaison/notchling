@@ -1,4 +1,4 @@
 ---
 kind: fix
 ---
-Notchling and its background service use much less memory when you have many long sessions: they no longer keep every session they have read in memory twice.
+Notchling and its background service use much less memory when you have many long sessions: they no longer keep every session they have read in memory twice. A session you come back to after many others still shows its background shells, tasks and counts.

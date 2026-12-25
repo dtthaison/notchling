@@ -107,6 +107,12 @@ fn measure(sites: bool) {
         }
         list();
         line("running", began);
+        if at == 20 {
+            let start = Instant::now();
+            notchling_platform::heap::give_back_freed_memory();
+            let took = start.elapsed().as_secs_f64() * 1000.0;
+            line(&format!("freed memory handed back in {took:.2} ms"), began);
+        }
         if at == 100 {
             for (n, path) in paths.iter().enumerate().take(20) {
                 append(path, n);

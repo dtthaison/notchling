@@ -25,6 +25,7 @@ pub struct Candidate {
 
 pub type Candidates = Arc<dyn Fn() -> Vec<Candidate> + Send + Sync>;
 pub type Reader = Arc<dyn Fn(&str) -> Arc<Conversation> + Send + Sync>;
+type Current = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 pub type Cpu = Arc<dyn Fn() -> Option<Vec<CpuProc>> + Send + Sync>;
 pub type Sizer = Arc<dyn Fn(&str) -> Option<u64> + Send + Sync>;
 
@@ -102,6 +103,7 @@ pub struct ShellsWatch {
     acting: Arc<Acting>,
     candidates: Candidates,
     read: Reader,
+    current: Current,
     cpu: Cpu,
     size: Sizer,
     raised: Mutex<HashMap<String, Flag>>,
@@ -154,6 +156,7 @@ impl ShellsWatch {
             acting,
             candidates,
             read: Arc::new(conversation::read_shared),
+            current: Arc::new(conversation::is_current),
             cpu: Arc::new(cpu_table),
             size: Arc::new(|path| Some(std::fs::metadata(path).ok()?.len())),
             raised: Mutex::new(HashMap::new()),
@@ -166,6 +169,7 @@ impl ShellsWatch {
 
     pub fn with_seams(mut self, read: Reader, cpu: Cpu, size: Sizer) -> ShellsWatch {
         self.read = read;
+        self.current = Arc::new(|_| true);
         self.cpu = cpu;
         self.size = size;
         self
@@ -185,13 +189,18 @@ impl ShellsWatch {
             return shells;
         }
         let read = (self.read)(transcript);
+        let current = (self.current)(transcript);
+        if !current && read.items.is_empty() && read.shells.is_empty() {
+            let last = lock(&self.known).get(transcript).cloned();
+            return last.map_or_else(Vec::new, |(_, shells)| shells);
+        }
         let shells: Vec<BackgroundShell> = read
             .shells
             .iter()
             .filter(|s| !s.output_path.is_empty() && !read.finished_agents.contains_key(&s.id))
             .cloned()
             .collect();
-        if let Some(stamp) = stamp {
+        if let Some(stamp) = stamp.filter(|_| current) {
             lock(&self.known).insert(transcript.to_owned(), (stamp, shells.clone()));
         }
         shells
