@@ -25,6 +25,12 @@ impl Session<'_> {
         ctx
     }
 
+    pub(super) fn own_name(&self, called: &str) -> String {
+        self.registry
+            .get(called)
+            .map_or_else(|| called.to_string(), |tool| tool.spec().name)
+    }
+
     pub(super) fn run_tool(
         &mut self,
         call: &ToolCall,

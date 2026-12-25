@@ -807,7 +807,8 @@ impl<'a> Session<'a> {
             }
             let masked = self.masker.mask(&ran.content);
             if ran.denial.is_none() && !ran.bad {
-                self.permissions.observe_from(&call.name, &masked);
+                let tool = self.own_name(&call.name);
+                self.permissions.observe_from(&tool, &masked);
                 self.tell_saturated(on);
             }
             self.spills += 1;

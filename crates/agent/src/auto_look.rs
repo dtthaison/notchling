@@ -13,6 +13,7 @@ use crate::shell_hard;
 use crate::shell_loose;
 use crate::shell_paths::{run_paths, system_program};
 use crate::shell_reads::only_looks;
+use crate::shell_split::behind_as_lines;
 use crate::shell_trees::Printed;
 use crate::tools::{paths, text_of, Class};
 use serde_json::Value;
@@ -236,7 +237,8 @@ impl Auto {
         let known_page = fetch && self.seen.returned_url(call.input);
         let temp = self.temp.as_deref();
         let web_only = fetch && quoted && !self.seen.quotes_beyond_web(call.input, folder, temp);
-        let link = known_page || web_only;
+        let remembered = given.is_some_and(|command| self.seen.ran_before(command));
+        let link = known_page || web_only || remembered;
         if quoted && !call.folder_edit && !link {
             return Look::held(QUOTES.to_string());
         }
@@ -339,7 +341,7 @@ impl Auto {
         let inline = user_decides(call.req.tool, INLINE);
         let runs_code =
             |held: String| held == RUNS_WRITTEN || held == RUNS_UNCOMMITTED || held == inline;
-        let quiet = without_quiet_redirects(command);
+        let quiet = behind_as_lines(&without_quiet_redirects(command));
         self.look(call).held.is_some_and(runs_code)
             && raw_command_ask(command).is_none()
             && !shell_hard::names_guarded(command, self.folder.as_deref())

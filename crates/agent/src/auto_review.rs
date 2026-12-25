@@ -368,7 +368,7 @@ impl Auto {
     }
 
     fn quotes_command(&self, command: &str) -> bool {
-        !self.seen.ran_before(command) && self.quotes(&serde_json::json!({ "command": command }))
+        self.quotes(&serde_json::json!({ "command": command }))
     }
 
     pub fn ran(&mut self, command: &str) {

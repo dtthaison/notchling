@@ -1,4 +1,5 @@
 use crate::shell_reader::OWN;
+use crate::shell_wraps::past_waits;
 use std::path::Path;
 
 pub(crate) struct Split<'a> {
@@ -8,6 +9,7 @@ pub(crate) struct Split<'a> {
     pub plain: bool,
     pub commands: Vec<Command>,
     pub joins: Vec<Join>,
+    behind: Vec<usize>,
     opaque: bool,
 }
 
@@ -98,16 +100,23 @@ pub(crate) fn split(command: &str) -> Split<'_> {
     scan(command, 0)
 }
 
+pub(crate) fn behind_as_lines(command: &str) -> String {
+    let mut lines = command.to_string();
+    for at in split(command).behind {
+        lines.replace_range(at..=at, "\n");
+    }
+    lines
+}
+
+fn program_name(head: &Word) -> &str {
+    Path::new(&head.text)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&head.text)
+}
+
 fn scan(command: &str, depth: usize) -> Split<'_> {
-    let mut result = Split {
-        parts: Vec::new(),
-        veto: Vec::new(),
-        analysable: true,
-        plain: true,
-        commands: Vec::new(),
-        joins: Vec::new(),
-        opaque: false,
-    };
+    let mut result = Split::empty();
     let mut chars = command.char_indices().peekable();
     let (mut start, mut quote, mut pending) = (0, None, false);
     let mut words = Vec::new();
@@ -181,6 +190,13 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
             if word.closed && quote.is_none() {
                 result.plain = false;
             }
+            if c == '&'
+                && quote.is_none()
+                && next != Some('>')
+                && !command[..i].ends_with(['>', '<', '|'])
+            {
+                result.behind.push(i);
+            }
             word.dynamic |= c == '$' || quote.is_none() && matches!(c, '*' | '?' | '[' | '{' | '~');
             word.glob |= quote.is_none() && matches!(c, '*' | '?' | '[' | '{');
             word.open |= quote.is_none() && c == '$';
@@ -209,6 +225,55 @@ pub(crate) fn assignment(text: &str) -> bool {
 }
 
 impl<'a> Split<'a> {
+    fn empty() -> Self {
+        Split {
+            parts: Vec::new(),
+            veto: Vec::new(),
+            analysable: true,
+            plain: true,
+            commands: Vec::new(),
+            joins: Vec::new(),
+            behind: Vec::new(),
+            opaque: false,
+        }
+    }
+
+    fn veto_words(&mut self, words: &[&Word]) {
+        let Some((head, args)) = words.split_first() else {
+            return;
+        };
+        let args = args
+            .iter()
+            .map(|word| word.text.as_str())
+            .collect::<Vec<_>>();
+        let named = |name: &str| [&[name], args.as_slice()].concat().join(" ");
+        self.veto.push(named(&head.text));
+        let name = program_name(head);
+        if name != head.text {
+            self.veto.push(named(name));
+        }
+    }
+
+    fn veto_behind_waits(&mut self, words: &[&Word], depth: usize) {
+        let texts = words
+            .iter()
+            .map(|word| word.text.clone())
+            .collect::<Vec<_>>();
+        let at = past_waits(&texts);
+        let Some((head, args)) = words.get(at..).and_then(<[_]>::split_first) else {
+            return;
+        };
+        if at == 0 {
+            return;
+        }
+        self.veto_words(&words[at..]);
+        if is_shell(program_name(head)) {
+            let mut inner = Split::empty();
+            inner.shell_script(args, depth);
+            self.veto.extend(inner.veto);
+        }
+    }
+
     fn join(&mut self, join: Join) {
         if self.joins.len() < self.commands.len() {
             self.joins.push(join);
@@ -244,25 +309,9 @@ impl<'a> Split<'a> {
             glob: words.iter().map(|word| word.glob).collect(),
             open: words.iter().map(|word| word.open).collect(),
         });
-        let name = Path::new(&head.text)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(&head.text);
-        let suffix = args
-            .iter()
-            .map(|word| word.text.as_str())
-            .collect::<Vec<_>>();
-        self.veto.push(
-            words
-                .iter()
-                .map(|word| word.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" "),
-        );
-        if name != head.text {
-            self.veto
-                .push([&[name], suffix.as_slice()].concat().join(" "));
-        }
+        let name = program_name(head);
+        self.veto_words(&words);
+        self.veto_behind_waits(&words, depth);
         if head.dynamic || UNANALYSED.contains(&name) {
             self.analysable = false;
         }

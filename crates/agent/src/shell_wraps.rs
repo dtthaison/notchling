@@ -258,12 +258,7 @@ fn duration(word: &str) -> bool {
         && number.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
-fn waited(cmd: &Command) -> Option<usize> {
-    let (head, args) = cmd.words.split_first()?;
-    let waits = system_name(head).is_some_and(|name| WAITS.contains(&name));
-    if !waits || cmd.env.iter().any(|set| set.starts_with("PATH")) {
-        return None;
-    }
+fn past_options(args: &[String]) -> Option<usize> {
     let mut at = 0;
     while let Some(word) = args.get(at).filter(|word| word.starts_with('-')) {
         let word = word.as_str();
@@ -277,11 +272,37 @@ fn waited(cmd: &Command) -> Option<usize> {
         };
     }
     args.get(at).filter(|word| duration(word))?;
-    at += 1;
+    Some(at + 1)
+}
+
+pub(crate) fn past_waits(words: &[String]) -> usize {
+    let mut at = 0;
+    while let Some((head, args)) = words.get(at..).and_then(<[String]>::split_first) {
+        let name = head.rsplit('/').next().unwrap_or(head);
+        let waits = WAITS.iter().any(|wait| wait.eq_ignore_ascii_case(name));
+        let Some(used) = waits.then(|| past_options(args)).flatten() else {
+            break;
+        };
+        at += used + 1;
+    }
+    at
+}
+
+fn waited(cmd: &Command) -> Option<usize> {
+    let (head, args) = cmd.words.split_first()?;
+    let waits = system_name(head).is_some_and(|name| WAITS.contains(&name));
+    if !waits || cmd.env.iter().any(|set| set.starts_with("PATH")) {
+        return None;
+    }
+    let at = past_options(args)?;
     let consumed = args.get(..at)?;
     let next = args.get(at)?;
+    let expands = [&cmd.glob, &cmd.open]
+        .iter()
+        .any(|flags| flags.get(at + 1) == Some(&true));
     let command = !next.is_empty()
-        && !next.starts_with('-')
+        && !expands
+        && !next.starts_with(['-', '~'])
         && !assignment(next)
         && !read_by_its_head(cmd.words.get(at + 1..)?);
     (command && consumed.iter().all(|word| plain(word))).then_some(at + 1)

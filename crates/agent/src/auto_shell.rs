@@ -375,12 +375,26 @@ pub(crate) fn command_ask(
         }
         _ if name.starts_with("mkfs") || name.starts_with("newfs") => Some(DISK),
         _ if tells_about_itself(name, args) => None,
-        _ if SHELLS.contains(&name) => (program(name, args) == Program::Input).then_some(STDIN),
+        _ if SHELLS.contains(&name) => shell_ask(name, cmd, check),
         _ if SCRIPTS.contains(&name) => script_ask(name, args),
         _ if WRAPPERS.contains(&name) => Some(WRAPS),
         _ if REMOTES.contains(&name) => Some(REMOTE),
         _ if PACKAGERS.contains(&name) => Some(INSTALLS),
         _ if SYSTEM_TOOLS.contains(&name) => Some(SYSTEM),
+        _ => None,
+    }
+}
+
+fn shell_ask(name: &str, cmd: &Command, check: &Check) -> Option<&'static str> {
+    let args = cmd.words.get(1..)?;
+    match program(name, args) {
+        Program::Input => Some(STDIN),
+        Program::Text if check.exact() => Some(NOT_PLAIN),
+        Program::File(at) if check.exact() => args
+            .iter()
+            .take(at + 1)
+            .any(|arg| unclear(cmd, arg))
+            .then_some(NOT_PLAIN),
         _ => None,
     }
 }

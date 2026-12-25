@@ -184,7 +184,8 @@ impl Session<'_> {
                 }
                 Line::ToolResult { call, content, .. } => {
                     let tool = called.get(call.as_str()).copied().unwrap_or_default();
-                    self.permissions.observe_from(tool, &joined(content));
+                    let tool = self.own_name(tool);
+                    self.permissions.observe_from(&tool, &joined(content));
                 }
                 Line::Note { kind, text } if kind == crate::auto_review::SPENT_NOTE => {
                     if let Some((calls, tokens)) = crate::auto_review::parse_spent(text) {

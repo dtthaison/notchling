@@ -338,3 +338,66 @@ fn auto_tries_a_written_script_in_the_sandbox_before_it_asks() {
     let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(result["denied"], 1, "{result}");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_tool_named_in_another_case_is_still_held_after_a_deny_rule() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let cwd = root.join("repo");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let http = fake();
+    let allow = r#"{"decision":"allow","reason":"fine"}"#;
+    let marked = json!({"command": "echo '[A deny rule covers'"}).to_string();
+    let outside = json!({"command": "echo outside", "unsandboxed": true}).to_string();
+    http.push(Ok(tool_answer("marked", "bash", &marked)));
+    http.push(Ok(tool_answer("outside", "bash", &outside)));
+    http.push(Ok(text_answer("Done.")));
+    let mut deps = Deps {
+        env: Box::new(MapEnv::default()),
+        http: http.clone(),
+        cancel: cancel(),
+        default_home: root.join("agent"),
+        retry: Some(vec![Duration::ZERO]),
+        interactive: false,
+        vault: None,
+        terminal: None,
+    };
+    let folder = cwd.display().to_string();
+    let args: Vec<String> = [
+        folder.as_str(),
+        "-p",
+        "work",
+        "--base-url",
+        "http://127.0.0.1:8000/v1",
+        "--allow-http",
+        "--model",
+        "fixture",
+        "--tools",
+        "native",
+        "--tools",
+        "full",
+        "--mode",
+        "auto",
+        "--json",
+        "--no-instructions",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = cli::run_with_paths(&args, &mut deps, &mut out, &mut err, None);
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(result["denied"], 1, "{result}");
+    http.push(Ok(tool_answer("resumed", "bash", &outside)));
+    http.push(Ok(text_answer(allow)));
+    http.push(Ok(text_answer("Done.")));
+    let mut again = args.clone();
+    again.push("--continue".into());
+    out.clear();
+    let code = cli::run_with_paths(&again, &mut deps, &mut out, &mut err, None);
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(result["denied"], 1, "{result}");
+}
