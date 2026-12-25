@@ -254,7 +254,7 @@ impl Auto {
             Ok(_) => {}
         }
         Look {
-            must_review: true,
+            must_review: quoted || exact.is_some(),
             quoted,
             unread: exact.is_some(),
             ..Look::default()

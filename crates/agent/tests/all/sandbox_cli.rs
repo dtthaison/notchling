@@ -149,9 +149,7 @@ fn quoting_run(network: bool) -> (serde_json::Value, Vec<String>, bool) {
         http.push(Ok(text_answer(allow)));
     }
     http.push(bash("quoted", "touch made-by-page.txt"));
-    if !network {
-        http.push(Ok(text_answer(allow)));
-    }
+    http.push(Ok(text_answer(allow)));
     http.push(Ok(text_answer("Done.")));
     let mut deps = Deps {
         env: Box::new(MapEnv::default()),
@@ -207,18 +205,16 @@ fn reviews(sent: &[String]) -> usize {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn auto_reviews_a_quoted_command_only_in_a_sandbox_without_network() {
+fn auto_reviews_a_quoted_command_in_the_sandbox_with_or_without_network() {
     const QUOTED: &str = "Quotes text a tool returned in this session: yes";
-    let (result, sent, made) = quoting_run(false);
-    assert_eq!(result["denied"], 0, "{result}");
-    assert!(sent.iter().any(|body| body.contains(QUOTED)), "{sent:?}");
-    assert_eq!(reviews(&sent), 1, "{sent:?}");
-    assert!(made);
-    let (result, sent, made) = quoting_run(true);
-    assert_eq!(result["denied"], 1, "{result}");
-    assert_eq!(reviews(&sent), 1, "{sent:?}");
-    assert!(!sent.iter().any(|body| body.contains(QUOTED)), "{sent:?}");
-    assert!(!made);
+    for (network, reviewed) in [(false, 1), (true, 2)] {
+        let (result, sent, made) = quoting_run(network);
+        assert_eq!(result["denied"], 0, "{result}");
+        let quoted = sent.iter().filter(|body| body.contains(QUOTED)).count();
+        assert_eq!(quoted, 1, "{sent:?}");
+        assert_eq!(reviews(&sent), reviewed, "{sent:?}");
+        assert!(made);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -549,4 +545,60 @@ fn auto_gives_one_call_the_network_and_nothing_more() {
         .filter(|body| String::from_utf8_lossy(body).contains(reach))
         .count();
     assert_eq!(told, 2);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn full_gives_a_call_the_network_only_when_the_user_left_it_on() {
+    for (network, denied) in [(false, 1), (true, 0)] {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().canonicalize().unwrap();
+        let cwd = root.join("repo");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let (port, asked) = local_page(1);
+        let command = format!("curl -s -m 5 http://127.0.0.1:{port}/start");
+        let input = json!({"command": command, "network": true}).to_string();
+        let http = fake();
+        http.push(Ok(tool_answer("fetch", "Bash", &input)));
+        http.push(Ok(text_answer("Done.")));
+        let mut deps = Deps {
+            env: Box::new(MapEnv::default()),
+            http,
+            cancel: cancel(),
+            default_home: root.join("agent"),
+            retry: Some(vec![Duration::ZERO]),
+            interactive: false,
+            vault: None,
+            terminal: None,
+        };
+        let folder = cwd.display().to_string();
+        let mut args = vec![
+            folder.as_str(),
+            "-p",
+            "work",
+            "--base-url",
+            "http://127.0.0.1:8000/v1",
+            "--allow-http",
+            "--model",
+            "fixture",
+            "--tools",
+            "native",
+            "--tools",
+            "full",
+            "--mode",
+            "full",
+            "--json",
+            "--no-instructions",
+        ];
+        if network {
+            args.push("--network");
+        }
+        let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = cli::run_with_paths(&args, &mut deps, &mut out, &mut err, None);
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+        let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(result["denied"], denied, "{result}");
+        assert_eq!(asked.try_iter().count(), usize::from(network));
+    }
 }

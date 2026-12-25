@@ -53,6 +53,10 @@ fn the_notchling_skills_land_in_the_agent_home_without_the_codex_sandbox_section
         assert!(text.contains(&format!("name: {name}")), "{name}");
         assert!(!text.contains("In Codex's sandbox"), "{name}");
         assert!(text.contains("## In Notchling Agent"), "{name}");
+        assert!(
+            text.contains("has no network, run it again with `network: true`"),
+            "{name}"
+        );
         assert!(text.contains("## Exit codes and `--json`"), "{name}");
         assert!(text.contains(BINARY), "{name}");
         assert!(home

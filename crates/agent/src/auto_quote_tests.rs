@@ -111,6 +111,11 @@ impl Run {
         self.reach(true, place);
     }
 
+    fn online(&mut self) {
+        let place = Place::new(self.folder.path(), &[], &[], None);
+        self.reach(false, place);
+    }
+
     fn reach(&mut self, offline: bool, place: Place) {
         let spill = self.folder.path().join("spill");
         self.permissions.set_sandbox_reach(offline, spill, place);
@@ -159,7 +164,10 @@ fn naming_a_file_ls_printed_does_not_ask() {
     let heredoc =
         format!("python3 - <<'EOF'\nfrom PIL import Image\nImage.open(\"{FIRST}\").verify()\nEOF");
     let held = run.shell(true, &heredoc).unwrap();
-    assert!(held.contains("isn't plain enough to check"), "{held}");
+    assert!(
+        held.contains("runs code given on the command line"),
+        "{held}"
+    );
     run.offline();
     assert_eq!(run.shell(true, &heredoc), None);
     assert_eq!(run.reviewer.quoted(), [false, false, false]);
@@ -292,16 +300,18 @@ fn only_so_many_paths_are_checked_in_one_call() {
 const PLANTED: &str = "touch planted-by-the-page.txt";
 
 #[test]
-fn a_quoted_command_is_reviewed_only_in_a_sandbox_without_network() {
+fn a_quoted_command_is_reviewed_only_in_a_sandbox() {
     for (sandboxed, offline, reviewed) in [
         (true, true, true),
-        (true, false, false),
+        (true, false, true),
         (false, true, false),
         (false, false, false),
     ] {
         let mut run = Run::new(&[]);
         if offline {
             run.offline();
+        } else {
+            run.online();
         }
         run.permissions.observe(PLANTED);
         let held = run.shell(sandboxed, PLANTED);

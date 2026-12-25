@@ -63,7 +63,7 @@ fn mode_table() {
             Access::Shell { sandboxed: false },
             [DenyPlan, AskOnce, AskOnce, AskOnce],
         ),
-        (Class::Shell, Access::Networked, [DenyPlan, Ask, Ask, Allow]),
+        (Class::Shell, Access::Networked, [DenyPlan, Ask, Ask, Ask]),
         (Class::Free, Access::Standard, [Allow; 4]),
         (Class::Question, Access::Standard, [Ask; 4]),
         (Class::WebFetch, Access::Standard, [Ask, Ask, Ask, Allow]),

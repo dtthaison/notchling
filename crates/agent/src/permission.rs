@@ -618,6 +618,7 @@ impl Permissions {
         } = found;
         let grant = prompt_grant(&req.grant, &gate);
         let networked = matches!(access, Access::Networked);
+        let offline = self.auto.offline();
         let server = matches!(req.class, Class::Mcp | Class::McpRead);
         let call = Call {
             req,
@@ -631,14 +632,15 @@ impl Permissions {
                     ..
                 }
             ),
-            confined: access.sandboxed() && !networked && self.auto.offline(),
-            network: networked,
+            confined: access.sandboxed() && !networked && offline,
+            network: networked || access.sandboxed() && !offline,
             folder_edit: req.class == Class::Edit
                 && matches!(access, Access::Edit { outside: false }),
             agreed: server && !forced && (rule_allows || self.granted.contains(&grant)),
         };
         let mut look = self.auto.look(&call);
         look.deny_rules = path_denies;
+        look.must_review |= networked;
         if self.rule_refused && matches!(access, Access::Shell { sandboxed: false }) {
             look.held.get_or_insert_with(|| {
                 user_decides(
@@ -688,7 +690,7 @@ impl Permissions {
                 }
                 note(state, by, reason);
             };
-            let reach = access.reach(req.class, self.auto.offline());
+            let reach = access.reach(req.class, offline);
             self.auto
                 .review(req, input, &look, reach, masker, &mut keep)
         };

@@ -39,6 +39,9 @@ fn profile_matches_golden() {
     let text = profile(&plan).unwrap();
     assert!(!text.contains("(allow file-write*"));
     assert!(text.contains(r#"(allow network-outbound (remote ip "*:*"))"#));
+    assert!(text.contains(
+        r#"(allow network-outbound (remote unix-socket (literal "/home/me/Library/Application Support/Notchling/notchlingd.sock")))"#
+    ));
 }
 
 #[test]

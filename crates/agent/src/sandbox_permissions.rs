@@ -36,7 +36,7 @@ impl Access {
                 }
             }
             Access::Networked if mode == Mode::Plan => DenyPlan,
-            Access::Shell { sandboxed: true } | Access::Networked if mode == Mode::Full => Allow,
+            Access::Shell { sandboxed: true } if mode == Mode::Full => Allow,
             Access::Shell { sandboxed: true } | Access::Networked => Ask,
             Access::Read { outside, sensitive }
                 if (*outside || *sensitive) && mode != Mode::Full =>
@@ -72,7 +72,7 @@ impl Access {
                 "in a sandbox without a network: it can change only the project and temporary folders"
             }
             (Access::Shell { sandboxed: true }, _) => {
-                "in a sandbox with the network on: it can change only the project and temporary folders, and it can send data out"
+                "in a sandbox with the network on: it can change only the project and temporary folders, but it can read the user's other files, reach any server, on this computer and the local network too, and send data out"
             }
             (Access::Shell { sandboxed: false }, _) => {
                 "outside the sandbox, with all the rights and logins of the user"
