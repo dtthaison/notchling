@@ -258,7 +258,7 @@ pub(crate) fn run_prompt(
         );
         return BAD_REQUEST;
     }
-    let sandbox = match Sandbox::new(
+    let mut sandbox = match Sandbox::new(
         &cwd,
         home,
         deps.env.as_ref(),
@@ -358,7 +358,7 @@ pub(crate) fn run_prompt(
         }
     }
     let note_untrusted = !trusted && has_project_files;
-    let rules = match Rules::load_for(
+    let mut rules = match Rules::load_for(
         home,
         &cwd,
         rules::user_home(deps.env.as_ref()).as_deref(),
@@ -371,6 +371,9 @@ pub(crate) fn run_prompt(
             return BAD_REQUEST;
         }
     };
+    if let Some(note) = sandbox.enforce(&mut rules, &deps.cancel) {
+        let _ = writeln!(err, "{}", masker.mask(&note));
+    }
     let local = provider.endpoint().is_local();
     let endpoint_name = provider.endpoint().name.clone();
     let endpoint_host = provider.endpoint().host();

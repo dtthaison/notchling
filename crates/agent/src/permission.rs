@@ -1,9 +1,11 @@
 use crate::ask_card::{self, CardAsk, Why};
+use crate::auto_hard_ask::user_decides;
 use crate::auto_review::{Auto, Call, ReviewLog, Reviewer, Tally, BY};
 use crate::display::plain;
-use crate::rules::{self, Decision, Rules};
+use crate::rules::{self, Decision, Doubt, Rules};
 use crate::sandbox_paths::DENIED_PATH;
 use crate::sandbox_permissions::{prompt_grant, Access, Gate};
+use crate::sandbox_rules::RULE_REFUSED;
 use crate::secrets::Masker;
 use crate::shell_confined::Place;
 use crate::tools::{Class, ONCE};
@@ -69,6 +71,8 @@ struct Found {
     named: bool,
     rule_allows: bool,
     always: Option<String>,
+    holds: Option<String>,
+    path_denies: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,6 +261,7 @@ pub struct Permissions {
     auto: Auto,
     card: Option<CardAsk>,
     folder: String,
+    rule_refused: bool,
 }
 
 impl Permissions {
@@ -269,6 +274,7 @@ impl Permissions {
             auto: Auto::default(),
             card: None,
             folder: String::new(),
+            rule_refused: false,
         }
     }
 
@@ -308,6 +314,7 @@ impl Permissions {
     }
 
     pub(crate) fn observe_from(&mut self, tool: &str, output: &str) {
+        self.rule_refused |= tool == "Bash" && output.contains(RULE_REFUSED);
         self.auto.observe(tool, output);
     }
 
@@ -316,6 +323,7 @@ impl Permissions {
     }
 
     pub(crate) fn keep_seen(&mut self, before: &mut Permissions) {
+        self.rule_refused |= before.rule_refused;
         self.auto.keep(&mut before.auto);
     }
 
@@ -343,6 +351,10 @@ impl Permissions {
         place: Place,
     ) {
         self.auto.set_sandbox_reach(offline, temp, place);
+    }
+
+    pub(crate) fn set_stop(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
+        self.auto.set_stop(stop);
     }
 
     pub(crate) fn set_review_context(&mut self, goal: String, recent: String) {
@@ -421,8 +433,18 @@ impl Permissions {
         let mut forced = false;
         let mut named = false;
         let mut rule_allows = false;
+        let mut holds = None;
+        let mut path_denies = Vec::new();
         if let Some(rules) = &self.rules {
             let check = rules.check(req.tool, input, sandboxed, masker);
+            if let Some(Doubt::Holds(rule)) = check.doubt {
+                let why = format!(
+                    "may reach a file that the rule {} denies",
+                    masker.mask(rule)
+                );
+                holds = Some(user_decides(req.tool, &why));
+            }
+            path_denies = check.path_denies.iter().map(|r| masker.mask(r)).collect();
             match check.decision {
                 Decision::Deny(_) => {
                     if let Some(verdict) = check.verdict(note) {
@@ -451,6 +473,8 @@ impl Permissions {
                 named,
                 rule_allows,
                 always,
+                holds,
+                path_denies,
             };
             return self.decide_auto(req, access, input, masker, note, found);
         }
@@ -468,7 +492,8 @@ impl Permissions {
                     note("allow", "rule", Some("allowed for this session"));
                     return Verdict::Run;
                 }
-                self.gated(req, &grant, input, (masker, None), note, forced, always)
+                let why = holds.as_deref().map(Why::Fact);
+                self.gated(req, &grant, input, (masker, why), note, forced, always)
             }
         }
     }
@@ -488,11 +513,13 @@ impl Permissions {
             named,
             rule_allows,
             always,
+            holds,
+            path_denies,
         } = found;
         let grant = prompt_grant(&req.grant, &gate);
         let sandboxed = matches!(access, Access::Shell { sandboxed: true });
         let server = matches!(req.class, Class::Mcp | Class::McpRead);
-        let look = self.auto.look(&Call {
+        let mut look = self.auto.look(&Call {
             req,
             input,
             masker,
@@ -509,8 +536,18 @@ impl Permissions {
                 && matches!(access, Access::Edit { outside: false }),
             agreed: server && !forced && (rule_allows || self.granted.contains(&grant)),
         });
+        look.deny_rules = path_denies;
+        if self.rule_refused && matches!(access, Access::Shell { sandboxed: false }) {
+            look.held.get_or_insert_with(|| {
+                user_decides(
+                    req.tool,
+                    "would run without the sandbox after a deny rule stopped a command",
+                )
+            });
+        }
         let once = look.held.is_some();
-        if let Some(reason) = look.held.as_ref().or(look.choice.as_ref()) {
+        let choice = look.choice.as_ref().or(holds.as_ref());
+        if let Some(reason) = look.held.as_ref().or(choice) {
             self.auto.decided(req.tool, "ask", reason);
             note("ask", BY, Some(reason));
             return self.gated(

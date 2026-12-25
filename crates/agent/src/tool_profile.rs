@@ -14,7 +14,10 @@ const SMALL: &[(&str, &str)] = &[
         "Read numbered lines or list a folder. Offset starts at 1.",
     ),
     ("Edit", "Replace matching text. Read the file first."),
-    ("Bash", "Run a shell command."),
+    (
+        "Bash",
+        "Run a shell command. timeout is in milliseconds; under 1000 is read as seconds.",
+    ),
     ("Glob", "Find paths matching a glob."),
 ];
 

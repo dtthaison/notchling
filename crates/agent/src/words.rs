@@ -27,6 +27,10 @@ pub fn network_continue() -> &'static str {
     notchling_locale::chat::network_continue()
 }
 
+pub fn endpoint_busy() -> &'static str {
+    notchling_locale::chat::agent_endpoint_busy()
+}
+
 pub fn no_end_mark() -> &'static str {
     notchling_locale::chat::no_end_mark()
 }

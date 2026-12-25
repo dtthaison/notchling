@@ -31,7 +31,7 @@ pub(super) fn without_streams(path: &str) -> String {
     format!("{root}{}", names.join("/"))
 }
 
-pub(super) fn comparable(path: &Path) -> Cow<'_, Path> {
+pub(crate) fn comparable(path: &Path) -> Cow<'_, Path> {
     if cfg!(windows) {
         Cow::Owned(PathBuf::from(windows_file(&path.to_string_lossy())))
     } else {

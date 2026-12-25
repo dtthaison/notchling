@@ -78,6 +78,14 @@ pub fn try_lock(file: &std::fs::File) -> bool {
     file.try_lock().is_ok()
 }
 
+#[cfg(not(windows))]
+pub fn unlock(file: &std::fs::File) {
+    let _ = file.unlock();
+}
+
+#[cfg(windows)]
+pub fn unlock(_file: &std::fs::File) {}
+
 #[cfg(windows)]
 pub fn try_lock(file: &std::fs::File) -> bool {
     use std::os::windows::io::AsRawHandle;

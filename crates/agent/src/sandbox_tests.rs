@@ -215,13 +215,13 @@ fn macos_bash_says_why_a_command_was_refused_or_hung() {
         assert!(!text.contains(REFUSED), "{input}: {text}");
     }
 
-    let hung = json!({"command": "sleep 5", "timeout": 200});
+    let hung = json!({"command": "sleep 5", "timeout": 1000});
     let text = run(hung.clone(), &ctx);
     assert!(
         text.contains("[timed out after") && text.ends_with(NO_NETWORK),
         "{text}"
     );
-    let outside = json!({"command": "sleep 5", "timeout": 200, "unsandboxed": true});
+    let outside = json!({"command": "sleep 5", "timeout": 1000, "unsandboxed": true});
     let text = run(outside, &ctx);
     assert!(!text.contains("no network"), "{text}");
     ctx.mode = Mode::Plan;

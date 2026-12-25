@@ -88,7 +88,7 @@ fn the_session_id_is_passed_on() {
 fn a_timeout_kills_the_command_and_its_children() {
     let (_d, c) = ctx();
     let started = Instant::now();
-    let out = run(&bash(), &c, "echo start; sleep 30 & sleep 30", Some(300));
+    let out = run(&bash(), &c, "echo start; sleep 30 & sleep 30", Some(1));
     assert!(
         started.elapsed() < Duration::from_secs(10),
         "{:?}",
@@ -96,6 +96,43 @@ fn a_timeout_kills_the_command_and_its_children() {
     );
     assert!(out.is_error);
     assert!(out.content.contains("start") && out.content.contains("timed out"));
+}
+
+#[test]
+fn a_timeout_under_a_thousand_is_read_as_seconds() {
+    let (_d, c) = ctx();
+    for timeout in [Some(10), Some(999), Some(0), None] {
+        let out = run(&bash(), &c, "sleep 1.2; echo done", timeout);
+        assert!(!out.is_error, "{timeout:?}: {}", out.content);
+        assert_eq!(out.content, "done\n");
+    }
+}
+
+#[test]
+fn a_small_model_is_told_the_timeouts_unit() {
+    let registry = super::Registry::standard();
+    let specs = crate::tool_profile::ToolProfile::Small.specs(&registry, false);
+    let bash = specs.iter().find(|spec| spec.name == "Bash").unwrap();
+    assert!(
+        bash.description.contains("timeout is in milliseconds")
+            && bash.description.contains("under 1000 is read as seconds"),
+        "{}",
+        bash.description
+    );
+}
+
+#[test]
+fn a_command_that_runs_out_says_the_limit_it_had() {
+    let (_d, c) = ctx();
+    for (timeout, limit) in [
+        (1, "(limit: 1 s)"),
+        (1000, "(limit: 1 s)"),
+        (1500, "(limit: 1500 ms)"),
+    ] {
+        let out = run(&bash(), &c, "sleep 30", Some(timeout));
+        assert!(out.is_error);
+        assert!(out.content.contains(limit), "{timeout}: {}", out.content);
+    }
 }
 
 #[test]

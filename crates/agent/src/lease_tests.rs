@@ -204,3 +204,14 @@ fn a_lease_for_a_session_that_is_gone_keeps_the_lock_file_so_two_holders_never_m
     let kept = Lease::acquire_for(&home.0, ID, || Ok::<u8, &str>(7));
     assert!(matches!(kept, Some(Ok((_, 7)))));
 }
+
+#[cfg(not(windows))]
+#[test]
+fn a_dropped_lease_is_free_at_once_though_a_starting_child_still_has_a_copy_of_the_file() {
+    let home = Home::new("copy");
+    let lease = Lease::acquire(&home.0, ID).unwrap();
+    let copy = lease.file.try_clone().unwrap();
+    drop(lease);
+    assert!(Lease::acquire(&home.0, ID).is_some());
+    drop(copy);
+}

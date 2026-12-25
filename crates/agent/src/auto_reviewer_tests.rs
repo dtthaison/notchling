@@ -65,6 +65,7 @@ fn review_of(input: &str) -> Review<'_> {
         unread: false,
         secret: None,
         files: &[],
+        deny_rules: &[],
     }
 }
 
@@ -87,6 +88,24 @@ fn the_reviewer_sends_one_short_request_and_reads_the_verdict() {
     assert!(seen[0].tools.is_empty());
     assert_eq!(seen[0].messages[0].content, SYSTEM);
     assert!(seen[0].messages[1].content.contains("npm install"));
+}
+
+#[test]
+fn the_reviewer_is_shown_the_deny_rules() {
+    let fake = Fake::new(Script::Text(
+        "{\"decision\": \"ask\", \"reason\": \"Unclear.\"}",
+    ));
+    let reviewer = ChatReviewer::new(fake.clone(), "small-model");
+    let rules = ["Read(secret/**)".to_string()];
+    let mut review = review_of("{\"command\":\"make\"}");
+    review.deny_rules = &rules;
+    reviewer.review(&review).unwrap();
+    let seen = fake.seen.lock().unwrap();
+    let sent = &seen[0].messages[1].content;
+    assert!(
+        sent.contains("Deny rules for files: Read(secret/**)\n"),
+        "{sent}"
+    );
 }
 
 #[test]
@@ -232,4 +251,69 @@ fn a_fallback_reviewer_reports_the_model_the_read_role_wanted() {
         .with_unreached(Some("claude-sonnet-5-5".to_string()));
     assert_eq!(fell_back.model().as_deref(), Some("session-model"));
     assert_eq!(fell_back.unreached().as_deref(), Some("claude-sonnet-5-5"));
+}
+
+struct Waits {
+    wait: Duration,
+    held: Duration,
+}
+
+impl Provider for Waits {
+    fn complete(
+        &self,
+        request: &ChatRequest,
+        cancel: &Arc<AtomicBool>,
+        on_delta: &mut dyn FnMut(Delta),
+    ) -> Result<Completion, ProviderError> {
+        assert!(request.patient);
+        on_delta(Delta::Busy {
+            wait: self.wait,
+            say: true,
+            so_far: Default::default(),
+        });
+        let end = std::time::Instant::now() + self.held;
+        while std::time::Instant::now() < end {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(ProviderError::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(Completion {
+            text: r#"{"decision":"allow","reason":"fine"}"#.to_string(),
+            ..Completion::default()
+        })
+    }
+
+    fn models(&self, _cancel: &Arc<AtomicBool>) -> Result<Vec<ModelEntry>, ProviderError> {
+        Ok(Vec::new())
+    }
+}
+
+fn waited(wait: u64, held: u64, timeout: u64) -> (Result<Ruling, String>, u32) {
+    let provider = Arc::new(Waits {
+        wait: Duration::from_millis(wait),
+        held: Duration::from_millis(held),
+    });
+    let reviewer = ChatReviewer::new(provider, "m").with_timeout(Duration::from_millis(timeout));
+    let stop = AtomicBool::new(false);
+    let mut said = 0;
+    let waiting = Waiting {
+        stop: &stop,
+        busy: &mut || said += 1,
+    };
+    let ruling = reviewer.review_waiting(&review_of("{}"), waiting).0;
+    (ruling, said)
+}
+
+#[test]
+fn a_wait_for_a_busy_endpoint_does_not_count_against_the_reviewers_time() {
+    let (ruling, said) = waited(2000, 300, 100);
+    assert_eq!(ruling, Ok(Ruling::Allow("fine".into())));
+    assert_eq!(said, 1);
+}
+
+#[test]
+fn the_reviewers_own_time_still_ends_it_after_a_wait() {
+    let (ruling, _) = waited(50, 10_000, 100);
+    assert!(ruling.unwrap_err().starts_with("no answer in"));
 }
