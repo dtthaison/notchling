@@ -972,6 +972,8 @@ chat-window-model-note = Window as { $model } until { -brand-notchling } knows t
 ## File and page panels
 
 chat-panel-file-gone = This file is gone.
+# Said when a link in Chat is clicked. $file is the path the link names.
+chat-link-file-missing = There’s no file at { $file }.
 chat-panel-file-unreadable = This file can't be read.
 # $folder is the folder the file is in.
 chat-panel-file-cut-subtitle = { $folder } · first 1 MB shown

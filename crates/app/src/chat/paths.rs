@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::chat::drops::percent_decoded;
+use crate::chat::link_target::without_heading;
 use crate::chat::markdown::Span;
 
 pub trait Probe {
@@ -325,7 +326,13 @@ pub fn link_spans(spans: Vec<Span>, bases: &[PathBuf], probe: &dyn Probe) -> Vec
     let mut out: Vec<Span> = Vec::with_capacity(spans.len());
     for span in spans {
         if let Some(url) = &span.link {
-            let found = destination(url).and_then(|d| resolve(&d, bases, true, probe));
+            let found = destination(url).and_then(|d| {
+                resolve(&d, bases, true, probe).or_else(|| {
+                    let file = resolve(without_heading(&d)?, bases, true, probe)?;
+                    let heading = &d[d.rfind('#')?..];
+                    Some(PathBuf::from(format!("{}{heading}", file.display())))
+                })
+            });
             out.push(Span {
                 link: found
                     .map(|p| p.to_string_lossy().into_owned())
@@ -588,6 +595,25 @@ mod tests {
             "a missing one is left as written"
         );
         assert_eq!(got[4].link.as_deref(), Some("mailto:a@b.c"));
+    }
+
+    #[test]
+    fn a_destination_with_a_heading_is_made_absolute_and_keeps_it() {
+        let s = Scratch::new("paths-heading");
+        let doc = s.write("docs/notes.md", "x");
+        let probe = Temp {
+            home: s.path().to_path_buf(),
+        };
+        let base = vec![s.path().join("docs")];
+        let got = link_spans(
+            spans("[a](notes.md#a-heading) [b](gone.md#a-heading) [c](#a-heading)"),
+            &base,
+            &probe,
+        );
+        let kept = format!("{}#a-heading", doc.display());
+        assert_eq!(got[0].link.as_deref(), Some(&*kept));
+        assert_eq!(got[2].link.as_deref(), Some("gone.md#a-heading"));
+        assert_eq!(got[4].link.as_deref(), Some("#a-heading"));
     }
 
     #[test]
