@@ -334,13 +334,8 @@ fn mac(tag: &str) -> Mac {
         registry.endpoints.push(row);
     }
     registry.save(&root.join("notchling").join(FILE)).unwrap();
-    let built = dir.0.join("built");
-    let binary = built.join("debug").join("notchling");
-    std::fs::create_dir_all(built.join("debug")).unwrap();
-    std::fs::write(built.join("CACHEDIR.TAG"), "").unwrap();
-    std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
     let socket = common::socket(&root);
-    let daemon = Command::new(&binary)
+    let daemon = Command::new(common::fake_daemon())
         .args([
             "--exact",
             "agent_key_e2e::the_fake_daemon_these_tests_start",
