@@ -243,7 +243,8 @@ impl ChatView {
         all.into_iter()
             .filter(|s| {
                 self.selected.as_deref() == Some(s.agent.id.as_str())
-                    || !used::is_delegated_job(&s.agent.id, &self.delegated, &self.used)
+                    || !(used::is_delegated_job(&s.agent.id, &self.delegated, &self.used)
+                        || used::is_pruned_leftover(s, &self.pruned, &self.used))
             })
             .filter(|s| {
                 !remembers

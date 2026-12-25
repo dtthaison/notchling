@@ -1,7 +1,7 @@
 use super::*;
 use crate::chat::branches_state::selection_moved;
 use crate::chat::sidebar::{is_claude_job, is_unstarted_draft, PendingTarget};
-use crate::tools::requests::NOTCHLING_DRAFT_PREFIX;
+use crate::tools::requests::{is_draft, NOTCHLING_DRAFT_PREFIX};
 use notchling_engine::search::SessionTool;
 
 pub(super) struct PendingAgent {
@@ -230,6 +230,10 @@ impl ChatView {
         loader.open_groups = self.open_groups.clone();
         loader.more_under = std::mem::take(&mut self.more_under);
         loader.past = self.past.sessions();
+        loader.open = self
+            .selected_session()
+            .filter(|s| self.stays_open(s))
+            .cloned();
         loader.machines = crate::chat::delegated::Machines::of(&self.cluster.snapshot());
         loader.subagent_path = self.open_subagent.as_ref().map(|o| o.agent.path.clone());
         loader.subagent_origin = self
@@ -337,6 +341,22 @@ impl ChatView {
         let folder_before = self.selected_folder();
         let mut conversation_changed = false;
         let mut layout_changed = false;
+        if let Some(open) = selected_before.clone() {
+            if !all.iter().any(|s| s.agent.id == open.agent.id) {
+                if let Some(next) =
+                    crate::chat::closed::continued_as(&open, &all).map(|s| s.agent.id.clone())
+                {
+                    self.rekey_draft(&open.agent.id, &next, cx);
+                    self.sessions = self.open_rows(all);
+                    self.push_past();
+                    self.select(&next, cx);
+                    return;
+                }
+                if self.stays_open(&open) {
+                    all.push(open);
+                }
+            }
+        }
         self.sessions = self.open_rows(all);
         self.push_past();
         self.apply_remote_preview(cx);
@@ -449,7 +469,20 @@ impl ChatView {
         self.start_load(cx);
     }
 
+    fn stays_open(&self, session: &Session) -> bool {
+        let id = &session.agent.id;
+        !self.remote_preview
+            && !is_draft(id)
+            && !self.source.was_deleted(id)
+            && session
+                .transcript
+                .as_deref()
+                .is_none_or(std::path::Path::exists)
+    }
+
     pub(super) fn select(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.pending_session = None;
+        self.pending_ask = None;
         if self.selected.as_deref() == Some(id) {
             return;
         }

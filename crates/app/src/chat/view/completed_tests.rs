@@ -15,6 +15,9 @@ use crate::mac::shell::AppActions;
 use crate::session_source::SessionSource;
 use crate::testutil::Scratch;
 
+#[path = "open_session_tests.rs"]
+mod open_session;
+
 const PAST: &str = "11111111-2222-3333-4444-555555555555";
 
 struct Fake;

@@ -4,6 +4,7 @@ use notchling_engine::contract::Tool as ContractTool;
 use notchling_engine::sessions::AgentGroup;
 
 use super::data::{Session, Tool};
+use super::markers;
 
 pub const KEY: &str = "chatUsedSessions";
 const KEEP_S: f64 = 30.0 * 24.0 * 3600.0;
@@ -28,16 +29,33 @@ pub fn is_delegated_job(
     delegated.contains(id) && !used.contains_key(id)
 }
 
+pub fn is_pruned_leftover(
+    session: &Session,
+    pruned: &std::collections::HashSet<String>,
+    used: &HashMap<String, f64>,
+) -> bool {
+    let agent = &session.agent;
+    is_delegated_job(&agent.id, pruned, used)
+        && (agent.label == markers::EXITED
+            || (prefixed(&bare(&agent.id)) && agent.group == AgentGroup::Completed))
+}
+
+fn bare(id: &str) -> String {
+    notchling_cluster::Qualified::parse(id).map_or_else(|| id.to_owned(), |q| q.id)
+}
+
+fn prefixed(bare: &str) -> bool {
+    ContractTool::of_session(bare).is_some_and(|tool| !tool.row_prefix().is_empty())
+}
+
 pub fn mark(
     used: &mut HashMap<String, f64>,
     id: &str,
     now_s: f64,
     delegated: impl Fn(&str) -> bool,
 ) -> bool {
-    let bare = notchling_cluster::Qualified::parse(id).map(|q| q.id);
-    let bare = bare.as_deref().unwrap_or(id);
-    let prefixed = ContractTool::of_session(bare).is_some_and(|tool| !tool.row_prefix().is_empty());
-    let markable = delegated(id) || (prefixed && !is_draft(bare));
+    let bare = bare(id);
+    let markable = delegated(id) || (prefixed(&bare) && !is_draft(&bare));
     if !markable {
         return false;
     }
@@ -156,6 +174,27 @@ mod tests {
         assert!(!is_delegated_job("abc", &delegated, &used));
         assert!(mark(&mut used, "codex:job", 100.0, none));
         assert!(!is_delegated_job("codex:job", &delegated, &used));
+    }
+
+    #[test]
+    fn a_pruned_row_is_left_over_only_when_finished_and_never_used() {
+        let ids = ["abc", "codex:a", "00000000000000a1/notchling:b"];
+        let pruned: std::collections::HashSet<String> = ids.map(str::to_owned).into();
+        let none = HashMap::new();
+        let leftover = |s: &Session| is_pruned_leftover(s, &pruned, &none);
+        assert!(!leftover(&row("abc", Tool::Claude)), "a resumed live run");
+        let mut exited = row("abc", Tool::Claude);
+        exited.agent.label = markers::EXITED.into();
+        assert!(leftover(&exited));
+        assert!(leftover(&row("codex:a", Tool::Codex)));
+        assert!(leftover(&row(ids[2], Tool::Notchling)));
+        assert!(!leftover(&row("codex:other", Tool::Codex)), "not pruned");
+        let mut working = row("codex:a", Tool::Codex);
+        working.agent.group = AgentGroup::Working;
+        assert!(!leftover(&working));
+        let used = HashMap::from([("codex:a".to_owned(), 0.0)]);
+        let opened = row("codex:a", Tool::Codex);
+        assert!(!is_pruned_leftover(&opened, &pruned, &used));
     }
 
     #[test]

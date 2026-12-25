@@ -64,6 +64,7 @@ pub struct Loader {
     pub open_groups: HashSet<String>,
     pub more_under: HashMap<String, usize>,
     pub past: Vec<Session>,
+    pub open: Option<Session>,
     pub machines: super::delegated::Machines,
     tree: Tree,
     registry: Arc<Registry>,
@@ -106,6 +107,7 @@ impl Loader {
             open_groups: HashSet::new(),
             more_under: HashMap::new(),
             past: Vec::new(),
+            open: None,
             machines: super::delegated::Machines::default(),
             tree: Tree::default(),
             peeked: SubagentRows::new(Disk(registry.clone())),
@@ -183,6 +185,12 @@ impl Loader {
             .filter(|p| !sessions.iter().any(|s| s.agent.id == p.agent.id))
             .collect();
         sessions.extend(extra);
+        if let Some(open) = self.open.take() {
+            let listed = sessions.iter().any(|s| s.agent.id == open.agent.id);
+            if !listed && super::closed::continued_as(&open, &sessions).is_none() {
+                sessions.push(open);
+            }
+        }
         let selected = selected
             .filter(|id| is_draft(id) || sessions.iter().any(|s| s.agent.id == *id))
             .map(str::to_owned)

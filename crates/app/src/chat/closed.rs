@@ -17,6 +17,12 @@ pub fn claude_job_key(session: &Session) -> Option<&str> {
     }
 }
 
+pub fn continued_as<'a>(session: &Session, rows: &'a [Session]) -> Option<&'a Session> {
+    let job = claude_job_key(session)?;
+    rows.iter()
+        .find(|row| row.agent.id != session.agent.id && claude_job_key(row) == Some(job))
+}
+
 pub fn is_closed(session: &Session, closed: &HashMap<String, f64>) -> bool {
     claude_job_key(session).is_some_and(|job| closed.contains_key(job))
         || closed
