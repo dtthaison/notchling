@@ -3,6 +3,7 @@ use super::pull::{failed, open_pulls, ref_path, Failure, Opened, Rest};
 use crate::github::write::repo_path;
 use crate::github::{Error, Repo};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use notchling_engine::forge::links;
 use serde_json::{json, Value};
 
 pub const MAX_FILES: usize = 300;
@@ -226,7 +227,7 @@ pub fn open_tree(rest: &dyn Rest, repo: &Repo, pull: &TreePull) -> Result<Opened
     };
     Ok(Opened {
         number,
-        url: format!("https://github.com/{repo}/pull/{number}"),
+        url: links::pull_page(&repo.full(), number),
         branch: pull.branch.to_string(),
         base,
         adopt: false,

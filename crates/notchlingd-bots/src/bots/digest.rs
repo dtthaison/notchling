@@ -1,5 +1,6 @@
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::inbox_ops::InboxOps;
+use notchling_engine::forge::links;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
 use notchling_work::bots::review_state::ReviewRow;
@@ -11,7 +12,6 @@ pub const DIGEST_PREFIX: &str = "bot-digest:";
 pub const DAY_MS: i64 = 86_400_000;
 pub const KEEP_MS: i64 = 3 * DAY_MS;
 pub const TOOL: &str = "none";
-const GITHUB: &str = "https://github.com/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Summary {
@@ -63,7 +63,7 @@ pub fn posted_of(store: &BotStore, rows: &[ReviewRow]) -> (u32, Option<String>) 
             continue;
         }
         posted += 1;
-        let Some(url) = post.review_url.filter(|u| u.starts_with(GITHUB)) else {
+        let Some(url) = post.review_url.filter(|u| links::is_page(u)) else {
             continue;
         };
         if latest.as_ref().is_none_or(|(at, _)| row.created_ms >= *at) {

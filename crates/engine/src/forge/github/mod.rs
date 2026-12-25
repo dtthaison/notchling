@@ -1,4 +1,6 @@
+pub mod app_pages;
 pub mod http_get;
+pub mod links;
 pub mod push_probe;
 
 use super::error::{ForgeError, ForgeErrorKind};
@@ -28,10 +30,6 @@ apt-get install -y gh --no-upgrade"#;
 
 pub fn cli_path() -> String {
     shell::tool_path(CLI)
-}
-
-pub fn issue_url(slug: &str, number: u64) -> String {
-    format!("https://github.com/{slug}/issues/{number}")
 }
 
 pub fn repo_api_url(slug: &str, suffix: &str) -> String {
