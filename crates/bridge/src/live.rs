@@ -29,6 +29,13 @@ pub struct ForeignLive {
     pub waiting: HashMap<String, Vec<foreign::Waiting>>,
 }
 
+pub(super) struct ForeignChat {
+    pub row: ForeignRow,
+    pub conversation: Conversation,
+    pub running: bool,
+    pub waiting: Vec<foreign::Waiting>,
+}
+
 pub trait Sources: Send + Sync {
     fn claude_sessions(&self) -> Vec<Session>;
     fn takeover_state(&self, _session: &Session) -> Option<TakeoverState> {
@@ -227,15 +234,16 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
             .collect()
     }
 
-    fn foreign_messages(&self, row_id: &str) -> Result<Vec<ChatMessage>, BridgeFailure> {
-        let rows = self.sources.foreign_rows();
-        let row = rows
-            .iter()
+    pub(super) fn foreign_chat(&self, row_id: &str) -> Result<ForeignChat, BridgeFailure> {
+        let row = self
+            .sources
+            .foreign_rows()
+            .into_iter()
             .find(|r| r.id == row_id)
             .ok_or_else(|| BridgeFailure::not_found("No such session."))?;
         let (tool, id) =
             foreign::parse(row_id).ok_or_else(|| BridgeFailure::not_found("No such session."))?;
-        let live = self.sources.foreign_live(std::slice::from_ref(row));
+        let mut live = self.sources.foreign_live(std::slice::from_ref(&row));
         let (conversation, running) = match tool {
             Tool::Codex => {
                 let path = row
@@ -245,7 +253,7 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
                 (codex::read(path), live.codex_running.contains(&id))
             }
             Tool::Agy => (
-                live.conversations.get(row_id).cloned().unwrap_or_default(),
+                live.conversations.remove(row_id).unwrap_or_default(),
                 live.agy_working.contains(&id),
             ),
             Tool::Notchling => {
@@ -256,10 +264,19 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
                 (agent::read(path), row.working)
             }
         };
-        let mut messages = foreign::messages(&conversation, row_id, row.since_ms, running);
-        if let Some(waiting) = live.waiting.get(row_id) {
-            foreign::append_waiting(&mut messages, row_id, waiting);
-        }
+        Ok(ForeignChat {
+            conversation,
+            running,
+            waiting: live.waiting.remove(row_id).unwrap_or_default(),
+            row,
+        })
+    }
+
+    fn foreign_messages(&self, row_id: &str) -> Result<Vec<ChatMessage>, BridgeFailure> {
+        let chat = self.foreign_chat(row_id)?;
+        let mut messages =
+            foreign::messages(&chat.conversation, row_id, chat.row.since_ms, chat.running);
+        foreign::append_waiting(&mut messages, row_id, &chat.waiting);
         Ok(messages)
     }
 

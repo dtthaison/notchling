@@ -2,7 +2,6 @@
  "entries": [
   "antigravity catalog.models",
   "antigravity command.slash",
-  "antigravity conversation.visualize",
   "antigravity delegate.caller",
   "antigravity search.text",
   "antigravity session.history",
@@ -19,7 +18,6 @@
   "claude version.update",
   "codex account.lanes",
   "codex command.slash",
-  "codex conversation.visualize",
   "codex session.move",
   "codex session.new.agent",
   "codex setup.hooks",
@@ -30,7 +28,6 @@
   "codex version.detect",
   "codex version.update",
   "notchling command.slash",
-  "notchling conversation.visualize",
   "notchling session.new.app",
   "notchling turn.suggested_reply"
  ]

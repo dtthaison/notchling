@@ -18,6 +18,7 @@ mod conformance_notchling_options;
 mod conformance_session_actions;
 mod conformance_subagents;
 mod conformance_surfaces;
+mod conformance_visualize;
 pub mod flows;
 pub mod matrix;
 pub mod notchling;

@@ -1,3 +1,4 @@
+pub mod conversation;
 pub mod engine;
 pub mod facts;
 pub mod git;
@@ -11,6 +12,8 @@ pub use suggest::{git_branch, VizSignals, VizTab};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_conversation;
 #[cfg(test)]
 mod tests_git;
 #[cfg(test)]

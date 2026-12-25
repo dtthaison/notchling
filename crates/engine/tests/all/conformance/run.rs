@@ -60,6 +60,7 @@ macro_rules! each_capability {
         $emit!(conversation_read, ConversationRead, $tool, $name);
         $emit!(conversation_follow, ConversationFollow, $tool, $name);
         $emit!(conversation_context, ConversationContext, $tool, $name);
+        $emit!(conversation_visualize, ConversationVisualize, $tool, $name);
         $emit!(subagent_list, SubagentList, $tool, $name);
         $emit!(subagent_status, SubagentStatus, $tool, $name);
         $emit!(subagent_glance, SubagentGlance, $tool, $name);

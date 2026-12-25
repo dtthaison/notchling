@@ -1,6 +1,7 @@
 use super::extras::Extras;
+use super::foreign::ForeignRow;
 use super::images::ImageCrate;
-use super::live::{ActingOff, LiveBackend, Sources};
+use super::live::{ActingOff, ForeignLive, LiveBackend, Sources};
 use super::model::*;
 use super::router::{Router, RouterParts};
 use super::snapshot::{SnapshotRequest, Snapshotter, WebSnapshots};
@@ -10,9 +11,12 @@ use super::wire::BridgeFailure;
 use super::Connection;
 use base64::Engine;
 use notchling_engine::sessions::testutil::TempDir;
+use notchling_engine::transcript::acp::Transcript;
+use notchling_engine::transcript::model::Conversation;
 use notchling_engine::viz::engine::GitSnapshot;
 use notchling_engine::viz::VizEngine;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
@@ -90,6 +94,10 @@ fn world(lines: &[String]) -> World {
     session.cwd = dir.path("home/app").to_string_lossy().into_owned();
     session.transcript_path = Some(transcript.to_string_lossy().into_owned());
 
+    serve(dir, OneSession(session))
+}
+
+fn serve<S: Sources + 'static>(dir: TempDir, sources: S) -> World {
     let shots = Arc::new(Shots::default());
     let home = dir.path("home");
     let extras = Extras {
@@ -106,7 +114,7 @@ fn world(lines: &[String]) -> World {
         home: home.clone(),
     };
     let backend: Arc<dyn BridgeBackend> =
-        Arc::new(LiveBackend::new(OneSession(session), ActingOff).with_extras(extras));
+        Arc::new(LiveBackend::new(sources, ActingOff).with_extras(extras));
     let devices = Arc::new(MemoryDevices::default());
     let hub = Arc::new(super::hub::Hub::new());
     let router = Router::new(RouterParts {
@@ -187,6 +195,145 @@ fn viz_get_for_an_unknown_session_is_not_found() {
     let world = world(&[assistant_line("hello")]);
     let reply = world.ask(json!({"id":3,"op":"viz.get","sessionId":"nope"}));
     assert_eq!(error_code(&reply), Some("not_found"));
+}
+
+struct OtherTools {
+    rows: Vec<ForeignRow>,
+    conversations: HashMap<String, Conversation>,
+}
+
+impl Sources for OtherTools {
+    fn claude_sessions(&self) -> Vec<Session> {
+        Vec::new()
+    }
+    fn foreign_rows(&self) -> Vec<ForeignRow> {
+        self.rows.clone()
+    }
+    fn foreign_live(&self, _: &[ForeignRow]) -> ForeignLive {
+        ForeignLive {
+            conversations: self.conversations.clone(),
+            ..ForeignLive::default()
+        }
+    }
+    fn now_ms(&self) -> f64 {
+        NOW_MS
+    }
+}
+
+const PROMPT: &str = "fix the login bug";
+const REPLY: &str = "http://localhost:5173/app\n```mermaid\ngraph TD; A-->B\n```";
+
+fn other_tools() -> World {
+    let dir = TempDir::new("extras-tools");
+    std::fs::create_dir_all(dir.path("home/app")).expect("home");
+    let cwd = dir.path("home/app").to_string_lossy().into_owned();
+    let row = |id: &str, transcript_path: Option<String>| ForeignRow {
+        id: id.into(),
+        name: PROMPT.into(),
+        project: "app".into(),
+        cwd: cwd.clone(),
+        since_ms: NOW_MS - 60_000.0,
+        working: false,
+        needs_input: false,
+        transcript_path,
+    };
+    let write = |name: &str, lines: &[Value]| {
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        Some(dir.write(name, &text).to_string_lossy().into_owned())
+    };
+    let codex_line = |payload: Value| json!({"timestamp": "2026-11-01T10:00:01.000Z", "type": "response_item", "payload": payload});
+    let codex = write(
+        "codex.jsonl",
+        &[
+            codex_line(json!({"type": "message", "role": "user",
+                "content": [{"type": "input_text", "text": PROMPT}]})),
+            codex_line(
+                json!({"type": "function_call", "name": "exec_command", "call_id": "c1",
+                "arguments": "{\"cmd\":\"npm run dev\"}"}),
+            ),
+            codex_line(json!({"type": "message", "role": "assistant",
+                "content": [{"type": "output_text", "text": REPLY}]})),
+        ],
+    );
+    let notchling = write(
+        "notchling.jsonl",
+        &[
+            json!({"v": 1, "t": "meta", "ts": 1, "id": "N1", "cwd": cwd.clone(), "model": "qwen"}),
+            json!({"v": 1, "t": "user", "ts": 2, "id": "u1", "text": PROMPT}),
+            json!({"v": 1, "t": "assistant", "ts": 3, "id": "a1", "blocks": [
+                {"type": "tool_use", "id": "c1", "name": "Bash", "input": {"command": "npm run dev"}},
+                {"type": "text", "text": REPLY}]}),
+        ],
+    );
+    let mut agy = Transcript::default();
+    agy.user_turn(PROMPT, NOW_MS / 1000.0);
+    agy.apply(
+        &json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "kind": "execute",
+            "rawInput": {"CommandLine": "npm run dev"}, "status": "completed"}),
+        None,
+    );
+    agy.apply(
+        &json!({"sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": REPLY}}),
+        None,
+    );
+    let sources = OtherTools {
+        rows: vec![
+            row("codex:T1", codex),
+            row("codex:T2", None),
+            row("notchling:N1", notchling),
+            row("agy:A1", None),
+        ],
+        conversations: HashMap::from([("agy:A1".to_string(), agy.conversation())]),
+    };
+    serve(dir, sources)
+}
+
+#[test]
+fn viz_get_answers_for_a_session_of_every_other_tool() {
+    let world = other_tools();
+    for session in ["codex:T1", "agy:A1", "notchling:N1"] {
+        let reply = world.ask(json!({"id":3,"op":"viz.get","sessionId":session}));
+        assert!(is_ok(&reply), "{session}: {reply}");
+        let answer = data(&reply);
+        assert_eq!(
+            answer["flow"]["flow"]["turns"][0]["prompt"], PROMPT,
+            "{session}: {answer}"
+        );
+        assert_eq!(answer["flow"]["flow"]["totalCalls"], 1, "{session}");
+        assert_eq!(
+            answer["diagram"]["diagram"]["blocks"][0]["source"], "graph TD; A-->B",
+            "{session}"
+        );
+        assert_eq!(
+            answer["chart"]["chart"]["tools"][0]["count"], 1,
+            "{session}"
+        );
+        assert_eq!(answer["webURL"], "http://localhost:5173/app", "{session}");
+    }
+}
+
+#[test]
+fn viz_get_for_another_tool_keeps_the_errors() {
+    let world = other_tools();
+    for (session, message) in [
+        ("codex:nope", "No such session."),
+        ("codex:T2", "Transcript not found yet."),
+    ] {
+        let reply = world.ask(json!({"id":3,"op":"viz.get","sessionId":session}));
+        assert_eq!(error_code(&reply), Some("not_found"), "{session}: {reply}");
+        assert_eq!(reply["error"]["message"], message, "{session}");
+    }
+}
+
+#[test]
+fn web_snapshot_without_a_url_works_for_a_session_of_another_tool() {
+    let world = other_tools();
+    let reply = world.ask(json!({"id":4,"op":"web.snapshot","sessionId":"codex:T1"}));
+    assert!(is_ok(&reply), "{reply}");
+    let taken = world.shots.taken.lock().expect("taken").clone();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].0, "http://localhost:5173/app");
 }
 
 #[test]

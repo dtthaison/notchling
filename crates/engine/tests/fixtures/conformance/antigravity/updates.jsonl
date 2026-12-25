@@ -1,0 +1,3 @@
+{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Plan the zebrafish migration"}}
+{"sessionUpdate":"tool_call","toolCallId":"c1","kind":"read","title":"Read the notes","rawInput":{"AbsolutePath":"/work/app/notes.md"},"status":"completed"}
+{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The notes are read."}}
