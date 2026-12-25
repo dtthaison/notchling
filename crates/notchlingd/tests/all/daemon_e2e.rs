@@ -2,6 +2,7 @@
 
 use crate::common;
 
+use common::tether::{Tether, Tethered};
 use common::SpawnRetrying;
 use notchling_local_api::{ensure_daemon_with, Client, ClientKind, SpawnOptions, Started};
 use serde_json::Value;
@@ -72,12 +73,12 @@ fn wait_for_socket(socket: &Path) {
 }
 
 struct Daemon {
-    child: Option<Child>,
+    child: Option<Tethered>,
     socket: Option<PathBuf>,
 }
 
 impl Daemon {
-    fn child(child: Child) -> Daemon {
+    fn child(child: Tethered) -> Daemon {
         Daemon {
             child: Some(child),
             socket: None,
@@ -176,7 +177,7 @@ fn serves_the_fixture_and_its_changes_then_stops_on_sigterm() {
     drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
     assert!(socket.exists());
 
-    let mut running = Daemon::child(daemon(&root, &dir.0).spawn_retrying());
+    let mut running = Daemon::child(daemon(&root, &dir.0).spawn_daemon());
     wait_for_socket(&socket);
 
     let mut client = Client::connect(&socket, ClientKind::Cli, "0.1.0").unwrap();
@@ -273,6 +274,7 @@ fn ensure_daemon_starts_one_and_then_finds_it() {
         ensure_daemon_with(binary, &socket, &options).unwrap(),
         Started::Spawned
     );
+    let _tether = Tether::on_daemon_at(&socket);
     assert_eq!(
         ensure_daemon_with(binary, &socket, &options).unwrap(),
         Started::Running

@@ -7,7 +7,7 @@ use notchling_engine::pages::{PageLibrary, RecordContext};
 use notchling_local_api::{ops, Client, ClientKind};
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 struct Dir(pub PathBuf);
@@ -25,7 +25,7 @@ fn scratch(tag: &str) -> Dir {
     Dir(dir)
 }
 
-struct Daemon(Child);
+struct Daemon(common::tether::Tethered);
 
 impl Drop for Daemon {
     fn drop(&mut self) {
@@ -138,7 +138,7 @@ fn the_ops_and_the_commands_work_with_and_without_a_daemon() {
         )
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let daemon = Daemon(cmd.spawn_retrying());
+    let daemon = Daemon(cmd.spawn_daemon());
     wait_for_socket(&socket);
 
     let mut client = Client::connect(&socket, ClientKind::Cli, "0.1.0").unwrap();

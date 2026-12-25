@@ -8,7 +8,7 @@ use notchling_local_api::{ops, Client, ClientError, ClientKind, ErrorCode};
 use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 struct Dir(pub PathBuf);
@@ -92,7 +92,7 @@ fn odd_input_or_arguments_still_pass_with_exit_0() {
     }
 }
 
-struct Daemon(Child);
+struct Daemon(common::tether::Tethered);
 
 impl Drop for Daemon {
     fn drop(&mut self) {
@@ -140,7 +140,7 @@ fn a_real_daemon_with_acting_off_lets_the_hook_pass_and_refuses_every_acting_op(
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn_retrying(),
+            .spawn_daemon(),
     );
     let deadline = Instant::now() + Duration::from_secs(10);
     while std::os::unix::net::UnixStream::connect(&socket).is_err() {
@@ -227,7 +227,7 @@ fn start_daemon(dir: &Path, root: &Path) -> Daemon {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn_retrying(),
+            .spawn_daemon(),
     );
     let deadline = Instant::now() + Duration::from_secs(10);
     while std::os::unix::net::UnixStream::connect(&socket).is_err() {
