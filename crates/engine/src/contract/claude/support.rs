@@ -97,7 +97,7 @@ pub fn support(c: Capability) -> Support {
             Support::native("Show Completed pages finished transcripts in every lane")
         }
         Capability::ConversationVisualize => {
-            Support::native("viz reads the transcript for the phone's Images tab")
+            Support::native("viz reads the transcript for the phone's Visualize tab")
         }
         Capability::TurnSuggestedReply => {
             Support::native("suggestedReply in the background job's state")

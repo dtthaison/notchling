@@ -1,8 +1,10 @@
+use super::conversation::analyze_conversation;
 use super::facts::{self, TranscriptFacts};
 use super::suggest::{git_branch, VizSignals};
 use super::web_url;
 use crate::bridge::lock;
 use crate::bridge::model::Session;
+use crate::transcript::model::Conversation;
 use notchling_protocol::generated as wire;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -127,7 +129,21 @@ impl VizEngine {
             };
             combined.merge(self.facts(path, false, origin, SUBAGENT_TAIL_BYTES));
         }
+        self.bundle(session, cwd, main, combined)
+    }
 
+    pub fn build_from(&self, session: &Session, conversation: &Conversation) -> VizBundle {
+        let main = analyze_conversation(conversation, "main");
+        self.bundle(session, &session.cwd, main.clone(), main)
+    }
+
+    fn bundle(
+        &self,
+        session: &Session,
+        cwd: &str,
+        main: TranscriptFacts,
+        combined: TranscriptFacts,
+    ) -> VizBundle {
         let now = (self.now)();
         let signals = VizSignals {
             has_recent_mermaid: combined
@@ -222,7 +238,7 @@ impl VizEngine {
             return with_empty(
                 wire::VizKind::Flow,
                 "No tool has run yet",
-                Some("The timeline shows when Claude reads, edits files or runs commands."),
+                Some("The timeline shows when the agent reads, edits files or runs commands."),
             );
         }
         let mut files: Vec<wire::FlowFile> = combined
@@ -261,7 +277,7 @@ impl VizEngine {
             return with_empty(
                 wire::VizKind::Diagram,
                 "No diagrams yet",
-                Some("When Claude replies with a ```mermaid block, the diagram shows here."),
+                Some("When the agent replies with a ```mermaid block, the diagram shows here."),
             );
         }
         let blocks = ordered
@@ -357,7 +373,7 @@ impl VizEngine {
             return with_empty(
                 wire::VizKind::Chart,
                 "No numbers yet",
-                Some("The token and tool charts show once the session has replied at least once."),
+                Some("The charts show once the session has run a tool."),
             );
         }
         let mut spec = blank(wire::VizKind::Chart);

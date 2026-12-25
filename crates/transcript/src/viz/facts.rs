@@ -317,7 +317,7 @@ pub fn flow_call(name: &str, input: &Map<String, Value>, time: Option<f64>) -> w
     }
 }
 
-fn collect_urls(text: &str, facts: &mut TranscriptFacts) {
+pub(super) fn collect_urls(text: &str, facts: &mut TranscriptFacts) {
     if !text.contains("://") {
         return;
     }
@@ -330,7 +330,7 @@ fn collect_urls(text: &str, facts: &mut TranscriptFacts) {
     }
 }
 
-fn collect_devices(text: &str, facts: &mut TranscriptFacts) {
+pub(super) fn collect_devices(text: &str, facts: &mut TranscriptFacts) {
     let Some(pattern) = device_pattern() else {
         return;
     };

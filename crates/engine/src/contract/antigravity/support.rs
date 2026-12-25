@@ -109,7 +109,7 @@ pub fn support(c: Capability) -> Support {
             "v2: #476, its sessions are in its own database, not in files that paged history can read",
         ),
         Capability::ConversationVisualize => {
-            Support::gap("phase 6: #476, viz reads Claude Code transcripts only")
+            Support::native("viz reads the ACP, app or log conversation for the phone's Visualize tab")
         }
         Capability::TurnSuggestedReply => {
             Support::gap("phase 6: #476, suggested replies come from Claude Code job files only")

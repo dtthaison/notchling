@@ -5,9 +5,9 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | 55 | 2 | 1 | 3 | 35 |
-| Codex | 40 | 1 | 8 | 12 | 22 |
-| Antigravity | 36 | 0 | 11 | 14 | 22 |
-| Notchling Agent | 36 | 0 | 21 | 4 | 7 |
+| Codex | 41 | 1 | 8 | 11 | 22 |
+| Antigravity | 37 | 0 | 11 | 13 | 22 |
+| Notchling Agent | 37 | 0 | 21 | 3 | 7 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -50,7 +50,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `conversation.read` | N: The session's transcript · unwired | N: The rollout reader · unwired | N: ACP session/load, else the log · unwired | N: Its own transcript |
 | `conversation.follow` | N: File watch on the transcript · unwired | N: File watch on the rollout, --json for its own runs · unwired | N: ACP updates, else the log · unwired | N: A file watch on its transcript |
 | `conversation.context` | N: Transcript usage; the window comes from the catalog · unwired | N: model_context_window in the rollout · unwired | N: Tokens in the log; the window is the catalog's · unwired | N: Usage lines and the endpoint's window |
-| `conversation.visualize` | N: viz reads the transcript for the phone's Images tab · unwired | GAP: phase 6: #476, viz reads Claude Code transcripts only | GAP: phase 6: #476, viz reads Claude Code transcripts only | GAP: phase 6: #476, viz reads Claude Code transcripts only |
+| `conversation.visualize` | N: viz reads the transcript for the phone's Visualize tab · unwired | N: viz reads the rollout's conversation for the phone's Visualize tab | N: viz reads the ACP, app or log conversation for the phone's Visualize tab | N: viz reads the session file's conversation for the phone's Visualize tab |
 
 ## Subagents
 
