@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn only_an_install_of_the_projects_dependencies_names_a_manifest() {
-    let folder = Path::new("/work/shop");
+    let folder = Path::new("work/shop");
     let at = |command: &str| manifest(command, Some(folder));
     for command in [
         "bun install",
@@ -30,7 +30,7 @@ fn only_an_install_of_the_projects_dependencies_names_a_manifest() {
         "npm run install",
         "yarn test",
         "bun --cwd=api install",
-        "/tmp/npm install",
+        "./tools/npm install",
     ] {
         assert_eq!(at(command), None, "{command}");
     }
