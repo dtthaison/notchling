@@ -2,8 +2,16 @@ pub mod accounts {
     #[allow(unused_imports)]
     use crate::words::{say, text, Arg, Num};
 
-    pub fn lane_folder_stays(lane: &str, why: &str) -> String {
-        say("accounts-lane-folder-stays", &[Arg::Str(lane), Arg::Str(why)])
+    pub fn lane_folder_held(names: &str) -> String {
+        say("accounts-lane-folder-held", &[Arg::Str(names)])
+    }
+
+    pub fn lane_folder_in_use() -> &'static str {
+        text("accounts-lane-folder-in-use")
+    }
+
+    pub fn lane_folder_stays(lane: &str, path: &str, why: &str) -> String {
+        say("accounts-lane-folder-stays", &[Arg::Str(lane), Arg::Str(path), Arg::Str(why)])
     }
 
     pub fn lane_holds_sessions(lane: &str, names: &str) -> String {

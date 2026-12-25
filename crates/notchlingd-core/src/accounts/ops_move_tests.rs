@@ -21,10 +21,13 @@ struct Seen {
     record: Option<String>,
 }
 
+type OnRun = Box<dyn Fn(&str) + Send>;
+
 struct Watching {
     fake: Arc<FakeLauncher>,
     root: PathBuf,
     seen: Mutex<Vec<Seen>>,
+    on_run: Mutex<Option<OnRun>>,
 }
 
 impl Launcher for Watching {
@@ -40,6 +43,9 @@ impl Launcher for Watching {
             listed: lanes.contains(ID2),
             record: record.and_then(|r| r["updatedAt"].as_str().map(String::from)),
         });
+        if let Some(then) = self.on_run.lock().unwrap().as_ref() {
+            then(&command.argv.join(" "));
+        }
         self.fake.run(command, timeout)
     }
 
@@ -99,6 +105,7 @@ impl Moving {
             fake: fake.clone(),
             root: w.d.0.clone(),
             seen: Mutex::default(),
+            on_run: Mutex::default(),
         });
         let launcher: Arc<dyn Launcher> = watching.clone();
         let roots = Roots {
@@ -129,6 +136,10 @@ impl Moving {
             .to_string(),
         )
         .unwrap();
+    }
+
+    fn on_run(&self, then: impl Fn(&str) + Send + 'static) {
+        *self.watching.on_run.lock().unwrap() = Some(Box::new(then));
     }
 
     fn talked(&self, conversation: &str) {
@@ -528,6 +539,7 @@ fn a_removed_lane_whose_folder_stays_is_told_and_leaves_the_list() {
     mode(0o700);
     let told = done.unwrap_err().message;
     assert!(told.contains("stays on disk"), "{told}");
+    assert!(told.contains(m.lane.to_str().unwrap()), "{told}");
     let changed =
         m.w.room
             .named(notchling_local_api::topics::ACCOUNTS_CHANGED);
@@ -734,3 +746,6 @@ fn a_lane_that_holds_a_session_is_not_removed() {
     assert!(e.message.contains("fix the build"), "{}", e.message);
     m.untouched();
 }
+
+#[path = "ops_move_exit_tests.rs"]
+mod exit_tests;

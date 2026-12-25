@@ -9,6 +9,7 @@ use crate::outbox_ops::OutboxOps;
 use crate::prompts::{fit_list, Kind, Prompt, PromptStore};
 use crate::screen_keep::keep_screen;
 use crate::typing_locks::TypingLocks;
+use notchling_engine::control::JobMove;
 use notchling_engine::control::{
     Command, LaunchError, LaunchOutput, Launcher, NoSupervisors, PtyScript, Supervisors,
 };
@@ -31,12 +32,17 @@ use notchling_local_api::{
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 
 pub const STOPPING_FOR: Duration = Duration::from_secs(20);
+
+pub const EXIT_WAIT: Duration = Duration::from_secs(10);
+pub const ONE_EXIT_WAIT: Duration = Duration::from_secs(5);
+const EXIT_POLL_MS: u64 = 100;
 
 pub const ACTING_OPS: [&str; 18] = [
     ops::SESSION_REPLY,
@@ -167,6 +173,7 @@ pub struct ActingOps {
     typing: TypingLocks,
     pub(crate) respawns: TypingLocks,
     pub(crate) tick: Duration,
+    exit_wait_ms: AtomicU64,
     pub(crate) parent_of: Parents,
     stopping: Mutex<HashMap<String, Instant>>,
     pub(crate) refused: Mutex<HashMap<PathBuf, Instant>>,
@@ -209,6 +216,7 @@ impl ActingOps {
             typing: TypingLocks::new(),
             respawns: TypingLocks::new(),
             tick: Duration::from_millis(250),
+            exit_wait_ms: AtomicU64::new(EXIT_WAIT.as_millis() as u64),
             parent_of: Box::new(crate::hook::parent_pid),
             stopping: Mutex::new(HashMap::new()),
             refused: Mutex::new(HashMap::new()),
@@ -551,8 +559,31 @@ impl ActingOps {
         fresh::job_runs(&self.roots, &crate::process_facts::process, job)
     }
 
+    pub(crate) fn runs_already(&self, job: &JobMove) -> bool {
+        self.job_runs(&job.job_id)
+            || self.conversation_runs(&job.agent_id)
+            || self.conversation_runs(&job.conversation)
+    }
+
     pub(crate) fn conversation_runs(&self, id: &str) -> bool {
         fresh::conversation_runs(&self.roots, &crate::process_facts::process, id)
+    }
+
+    pub fn set_exit_wait(&self, wait: Duration) {
+        self.exit_wait_ms
+            .store(wait.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    pub(crate) fn still_exiting(&self, mut jobs: Vec<String>, most: Duration) -> Vec<String> {
+        let wait = Duration::from_millis(self.exit_wait_ms.load(Ordering::SeqCst));
+        let until = Instant::now() + wait.min(most);
+        loop {
+            jobs.retain(|job| self.job_runs(job));
+            if jobs.is_empty() || Instant::now() >= until {
+                return jobs;
+            }
+            (self.pause)(EXIT_POLL_MS);
+        }
     }
 
     pub(crate) fn typing_locks(&self) -> &TypingLocks {

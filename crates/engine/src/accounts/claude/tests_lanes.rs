@@ -276,6 +276,8 @@ fn a_session_running_again_in_a_closed_lane_keeps_its_folder() {
     let stopped = ["5e55a0de".to_string()];
     let refused = w.store.clear_lane_folder(&lane, &stopped, &[]).unwrap_err();
     assert!(refused.0.contains("fix it"), "{}", refused.0);
+    assert!(refused.0.contains(&lane.path), "{}", refused.0);
+    assert!(!refused.0.contains("Move or stop"), "{}", refused.0);
     assert!(here.join("jobs/5e55a0de/state.json").is_file());
     w.store
         .clear_lane_folder(&lane, &stopped, &stopped)

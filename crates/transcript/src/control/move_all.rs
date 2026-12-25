@@ -116,6 +116,7 @@ impl MoveAllPlan {
 pub struct JobMove {
     pub agent_id: String,
     pub job_id: String,
+    pub conversation: String,
     pub closing: bool,
     pub stop: Plan,
     pub resume: Plan,
@@ -149,6 +150,7 @@ pub fn plan_move_all_jobs(plan: &MoveAllPlan, roots: &Roots) -> Vec<JobMove> {
                 ),
                 resume: resume_in(None),
                 back: resume_in(Some(&job.lane)),
+                conversation,
             }
         })
         .collect()

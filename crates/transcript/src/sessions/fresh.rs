@@ -201,11 +201,12 @@ pub fn job_runs(roots: &Roots, process: &dyn Fn(u32) -> Process, short_id: &str)
 }
 
 pub fn conversation_runs(roots: &Roots, process: &dyn Fn(u32) -> Process, id: &str) -> bool {
-    config_dirs(roots).iter().any(|config| {
-        running_sessions(&config.dir, process)
-            .iter()
-            .any(|s| s.get("sessionId").and_then(Value::as_str) == Some(id))
-    })
+    !id.is_empty()
+        && config_dirs(roots).iter().any(|config| {
+            running_sessions(&config.dir, process)
+                .iter()
+                .any(|s| s.get("sessionId").and_then(Value::as_str) == Some(id))
+        })
 }
 
 impl Look<'_> {

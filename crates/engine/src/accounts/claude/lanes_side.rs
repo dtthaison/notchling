@@ -203,7 +203,7 @@ impl ClaudeAccounts {
         };
         match self.env.lanes.remove_folder_after(&lane, &leaving) {
             Ok(()) => Ok(true),
-            Err(e) => Err(err(words::lane_folder_stays(&lane.name, &e.to_string()))),
+            Err(e) => Err(folder_stays(&lane, &e)),
         }
     }
 
@@ -245,21 +245,23 @@ impl ClaudeAccounts {
         let running: Vec<String> = self
             .env
             .lanes
-            .jobs(lane, self.process())?
+            .jobs(lane, self.process())
+            .map_err(|e| folder_stays(lane, &e))?
             .iter()
             .filter(|job| job.live && !went_on.contains(&job.id))
             .map(|job| job.name().to_string())
             .collect();
         if !running.is_empty() {
-            return Err(err(words::lane_holds_sessions(
-                &lane.name,
-                &running.join(", "),
-            )));
+            let held = LaneError::Held {
+                lane: lane.name.clone(),
+                names: running.join(", "),
+            };
+            return Err(folder_stays(lane, &held));
         }
-        Ok(self
-            .env
+        self.env
             .lanes
-            .remove_folder_after(lane, &self.leaving(moving, went_on))?)
+            .remove_folder_after(lane, &self.leaving(moving, went_on))
+            .map_err(|e| folder_stays(lane, &e))
     }
 
     pub fn move_all_accounts(&self, plan: &MoveAllPlan) -> MoveAllAccounts {
@@ -403,6 +405,15 @@ impl ClaudeAccounts {
         self.write_saved(&lane.account_id, &saved)?;
         Ok((true, false))
     }
+}
+
+fn folder_stays(lane: &Lane, e: &LaneError) -> AccountError {
+    let why = match e {
+        LaneError::Held { names, .. } => words::lane_folder_held(names),
+        LaneError::InUse => words::lane_folder_in_use().to_string(),
+        other => other.to_string(),
+    };
+    err(words::lane_folder_stays(&lane.name, &lane.path, &why))
 }
 
 fn outlives(lane: &Login, saved: &Option<Login>) -> bool {

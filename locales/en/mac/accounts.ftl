@@ -338,5 +338,17 @@ accounts-sessions-moving = Another session move is still running. Try again in a
 # On a session that Move All stopped, couldn't move, and couldn't start again in its lane. $why is the error.
 accounts-move-all-not-back = Stopped, but couldn't start it again in its lane: { $why }
 
-# After Move All closed a lane but left its folder on disk. $lane is the lane's name, $why the error.
-accounts-lane-folder-stays = The { $lane } lane's folder stays on disk: { $why }
+# After a lane was closed or removed but its folder was left on disk. $lane is the lane's name, $path the folder's full path, $why the reason, a whole sentence.
+accounts-lane-folder-stays = The { $lane } lane is removed, but its folder stays on disk at { $path }. { $why }
+
+# Why a removed lane's folder stays on disk: sessions run in it. $names is a comma-separated list of session names.
+accounts-lane-folder-held = Sessions still use it: { $names }.
+
+# Why a removed lane's folder stays on disk: Claude Code runs in it in a terminal.
+accounts-lane-folder-in-use = Claude Code still uses it.
+
+# Follows the reason Move All did nothing, for sessions it told to stop that were still running when it ended. $names is a comma-separated list of session names.
+accounts-move-all-still-stopping = These were told to stop and were still running: { $names }. If one stops, resume it in Chat.
+
+# On a session Notchling told to stop so that it could start again elsewhere, when it was still running after the wait. Nothing was started.
+accounts-session-still-stopping = This session was told to stop and was still running, so it wasn't started again. If it stops, resume it in Chat.
