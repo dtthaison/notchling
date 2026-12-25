@@ -300,6 +300,7 @@ fn waited(wait: u64, held: u64, timeout: u64) -> (Result<Ruling, String>, u32) {
     let waiting = Waiting {
         stop: &stop,
         busy: &mut || said += 1,
+        tokens_left: u64::MAX,
     };
     let ruling = reviewer.review_waiting(&review_of("{}"), waiting).0;
     (ruling, said)
@@ -316,4 +317,265 @@ fn a_wait_for_a_busy_endpoint_does_not_count_against_the_reviewers_time() {
 fn the_reviewers_own_time_still_ends_it_after_a_wait() {
     let (ruling, _) = waited(50, 10_000, 100);
     assert!(ruling.unwrap_err().starts_with("no answer in"));
+}
+
+#[derive(Clone)]
+enum Step {
+    Say(&'static str, u64),
+    Refuse(ProviderError),
+    Hang,
+    StopThenHang,
+    AllowOnceCancelled,
+    Later(&'static str),
+}
+
+const ALLOW: &str = r#"{"decision":"allow","reason":"fine"}"#;
+const DENY: &str = r#"{"decision":"deny","reason":"no"}"#;
+const ASK: &str = r#"{"decision":"ask","reason":"unsure"}"#;
+
+struct Steps {
+    steps: std::sync::Mutex<std::collections::VecDeque<Step>>,
+    calls: std::sync::atomic::AtomicUsize,
+    cancelled: std::sync::atomic::AtomicUsize,
+    stop: AtomicBool,
+}
+
+impl Steps {
+    fn new(steps: &[Step]) -> Arc<Steps> {
+        Arc::new(Steps {
+            steps: std::sync::Mutex::new(steps.iter().cloned().collect()),
+            calls: Default::default(),
+            cancelled: Default::default(),
+            stop: Default::default(),
+        })
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    fn until_cancelled(&self, cancel: &AtomicBool) {
+        while !cancel.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.cancelled.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn said(text: &str, tokens: u64) -> Completion {
+    Completion {
+        text: text.to_string(),
+        usage: Some(crate::provider::Usage {
+            input: tokens,
+            ..Default::default()
+        }),
+        ..Completion::default()
+    }
+}
+
+impl Provider for Steps {
+    fn complete(
+        &self,
+        _request: &ChatRequest,
+        cancel: &Arc<AtomicBool>,
+        _on_delta: &mut dyn FnMut(Delta),
+    ) -> Result<Completion, ProviderError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let step = self.steps.lock().unwrap().pop_front();
+        match step.expect("one call too many") {
+            Step::Say(text, tokens) => Ok(said(text, tokens)),
+            Step::Refuse(error) => Err(error),
+            Step::Hang => {
+                self.until_cancelled(cancel);
+                Err(ProviderError::Cancelled)
+            }
+            Step::StopThenHang => {
+                self.stop.store(true, Ordering::SeqCst);
+                self.until_cancelled(cancel);
+                Err(ProviderError::Cancelled)
+            }
+            Step::AllowOnceCancelled => {
+                self.until_cancelled(cancel);
+                Ok(said(ALLOW, 0))
+            }
+            Step::Later(text) => {
+                std::thread::sleep(Duration::from_millis(100));
+                Ok(said(text, 0))
+            }
+        }
+    }
+
+    fn models(&self, _cancel: &Arc<AtomicBool>) -> Result<Vec<ModelEntry>, ProviderError> {
+        Ok(Vec::new())
+    }
+}
+
+fn ruled(provider: &Arc<Steps>, timeout: u64) -> (Result<Ruling, String>, u64) {
+    ChatReviewer::new(provider.clone(), "m")
+        .with_timeout(Duration::from_millis(timeout))
+        .review_spending(&review_of("{}"))
+}
+
+fn allowed() -> Result<Ruling, String> {
+    Ok(Ruling::Allow("fine".into()))
+}
+
+#[test]
+fn a_reviewer_that_was_slow_once_is_tried_again() {
+    let provider = Steps::new(&[Step::Hang, Step::Say(ALLOW, 0)]);
+    assert_eq!(ruled(&provider, 500).0, allowed());
+    assert_eq!(provider.calls(), 2);
+}
+
+#[test]
+fn an_answer_that_cannot_be_read_is_tried_again() {
+    let provider = Steps::new(&[Step::Say("Looks fine.", 0), Step::Say(ALLOW, 0)]);
+    assert_eq!(ruled(&provider, 5000).0, allowed());
+    assert_eq!(provider.calls(), 2);
+}
+
+#[test]
+fn a_reviewer_slow_twice_asks_the_user() {
+    let provider = Steps::new(&[Step::Hang, Step::Hang, Step::Say(ALLOW, 0)]);
+    assert_eq!(
+        ruled(&provider, 50).0,
+        Err("no answer in 0 s, twice".into())
+    );
+    assert_eq!(provider.calls(), 2);
+}
+
+#[test]
+fn two_different_failures_say_it_was_the_second_try() {
+    let provider = Steps::new(&[Step::Hang, Step::Say("Looks fine.", 0)]);
+    let error = ruled(&provider, 500).0.unwrap_err();
+    assert_eq!(
+        error,
+        "the answer wasn't the JSON verdict, on the second try"
+    );
+}
+
+#[test]
+fn a_late_answer_of_the_first_try_is_not_used() {
+    let provider = Steps::new(&[Step::AllowOnceCancelled, Step::Later(DENY)]);
+    assert_eq!(ruled(&provider, 500).0, Ok(Ruling::Deny("no".into())));
+}
+
+#[test]
+fn a_verdict_is_final() {
+    for (text, ruling) in [
+        (ALLOW, Ruling::Allow("fine".into())),
+        (DENY, Ruling::Deny("no".into())),
+        (ASK, Ruling::Ask("unsure".into())),
+    ] {
+        let provider = Steps::new(&[Step::Say(text, 0)]);
+        assert_eq!(ruled(&provider, 5000).0, Ok(ruling));
+        assert_eq!(provider.calls(), 1, "{text}");
+    }
+}
+
+#[test]
+fn an_error_that_may_pass_is_tried_again() {
+    for error in [
+        ProviderError::Network("reset".into()),
+        ProviderError::Unreachable("no route".into()),
+        ProviderError::Cut("cut".into()),
+        ProviderError::Status {
+            code: 408,
+            message: "timeout".into(),
+        },
+        ProviderError::Status {
+            code: 503,
+            message: "overloaded".into(),
+        },
+    ] {
+        let provider = Steps::new(&[Step::Refuse(error.clone()), Step::Say(ALLOW, 0)]);
+        assert_eq!(ruled(&provider, 5000).0, allowed(), "{error}");
+        assert_eq!(provider.calls(), 2, "{error}");
+    }
+}
+
+#[test]
+fn an_error_a_second_try_cannot_change_is_not_tried_again() {
+    let status = |code, message: &str| ProviderError::Status {
+        code,
+        message: message.into(),
+    };
+    for error in [
+        status(401, "refused the key"),
+        status(403, "forbidden"),
+        status(404, "unknown model"),
+        status(400, "bad request"),
+        status(429, "busy"),
+        ProviderError::TooLong {
+            limit: None,
+            message: "too long".into(),
+        },
+        ProviderError::Tools("no tools".into()),
+    ] {
+        let provider = Steps::new(&[Step::Refuse(error.clone()), Step::Say(ALLOW, 0)]);
+        assert_eq!(ruled(&provider, 5000).0, Err(error.to_string()));
+        assert_eq!(provider.calls(), 1, "{error}");
+    }
+}
+
+#[test]
+fn both_tries_count_their_tokens() {
+    let provider = Steps::new(&[Step::Say("Looks fine.", 105), Step::Say(ALLOW, 205)]);
+    assert_eq!(ruled(&provider, 5000).1, 310);
+    let silent = Steps::new(&[Step::Hang, Step::Hang]);
+    assert_eq!(ruled(&silent, 50).1, 2 * estimate(&review_of("{}")));
+}
+
+fn waited_on(provider: &Arc<Steps>, tokens_left: u64) -> (Result<Ruling, String>, u64, u32) {
+    let reviewer = ChatReviewer::new(provider.clone(), "m");
+    let mut said = 0;
+    let waiting = Waiting {
+        stop: &provider.stop,
+        busy: &mut || said += 1,
+        tokens_left,
+    };
+    let (ruling, spent) = reviewer.review_waiting(&review_of("{}"), waiting);
+    (ruling, spent, said)
+}
+
+fn until(done: impl Fn() -> bool) {
+    let started = std::time::Instant::now();
+    while !done() {
+        assert!(started.elapsed() < Duration::from_secs(5), "timed out");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_stop_ends_either_try_at_once() {
+    for (steps, calls) in [
+        (vec![Step::StopThenHang], 1),
+        (vec![Step::Say("Looks fine.", 0), Step::StopThenHang], 2),
+    ] {
+        let provider = Steps::new(&steps);
+        let started = std::time::Instant::now();
+        let (ruling, _, _) = waited_on(&provider, u64::MAX);
+        assert_eq!(ruling, Err(ProviderError::Cancelled.to_string()));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(provider.calls(), calls);
+        until(|| provider.cancelled.load(Ordering::SeqCst) == 1);
+    }
+}
+
+#[test]
+fn the_user_hears_once_before_the_second_try() {
+    let provider = Steps::new(&[Step::Say("Looks fine.", 0), Step::Say(ALLOW, 0)]);
+    assert_eq!(waited_on(&provider, u64::MAX).2, 1);
+    let first_time = Steps::new(&[Step::Say(ALLOW, 0)]);
+    assert_eq!(waited_on(&first_time, u64::MAX).2, 0);
+}
+
+#[test]
+fn a_used_up_budget_stops_the_second_try() {
+    let spent = Steps::new(&[Step::Say("Looks fine.", 100), Step::Say(ALLOW, 1)]);
+    let (ruling, tokens, said) = waited_on(&spent, 100);
+    assert_eq!(ruling, Err("the answer wasn't the JSON verdict".into()));
+    assert_eq!((tokens, said, spent.calls()), (100, 0, 1));
+    let left = Steps::new(&[Step::Say("Looks fine.", 100), Step::Say(ALLOW, 1)]);
+    assert_eq!(waited_on(&left, 101).0, allowed());
 }
