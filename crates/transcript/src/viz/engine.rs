@@ -373,7 +373,7 @@ impl VizEngine {
             return with_empty(
                 wire::VizKind::Chart,
                 "No numbers yet",
-                Some("The charts show once the session has run a tool."),
+                Some("The charts show once there are tokens or tool calls to count."),
             );
         }
         let mut spec = blank(wire::VizKind::Chart);

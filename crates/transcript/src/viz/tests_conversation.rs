@@ -160,12 +160,7 @@ fn a_codex_conversation_gives_turns_targets_files_diagrams_and_urls() {
             (
                 "fix the login bug",
                 vec![
-                    (
-                        "Bash",
-                        "xcrun simctl boot 'iPhone 16 Pro' echo ready and this line r",
-                        false,
-                        false
-                    ),
+                    ("Bash", "xcrun simctl boot 'iPhone 16 Pro'", false, false),
                     ("Read", "screen.png", false, false),
                     ("WebSearch", "flutter login", false, false),
                 ]
@@ -178,6 +173,9 @@ fn a_codex_conversation_gives_turns_targets_files_diagrams_and_urls() {
     );
     assert_eq!(facts.turns[1].index, 2);
     assert_eq!(facts.turns[0].calls[0].time, Some(1_793_527_202_000.0));
+    assert!(facts.turns[0].calls[1..]
+        .iter()
+        .all(|call| call.time.is_none()));
     assert_eq!(
         files(&facts),
         [("/p/lib/login.dart", 1), ("/p/lib/login_test.dart", 1)]
@@ -202,7 +200,12 @@ fn a_notchling_agent_conversation_gives_the_same_shape() {
             (
                 "fix the login bug",
                 vec![
-                    ("Bash", "xcrun simctl boot 'iPhone 16 Pro'", false, false),
+                    (
+                        "Bash",
+                        "Ran xcrun simctl boot 'iPhone 16 Pro'",
+                        false,
+                        false
+                    ),
                     ("Read", "login.dart", false, false),
                     ("Grep", "TODO in /p", false, false),
                     ("Agent", "Research the API", false, true),
@@ -236,7 +239,7 @@ fn an_antigravity_conversation_gives_the_same_shape() {
             (
                 "fix the login bug",
                 vec![
-                    ("execute", "xcrun simctl boot 'iPhone 16 Pro'", false, false),
+                    ("execute", "t", false, false),
                     ("read", "login.dart", false, false),
                     ("search", "TODO", false, false),
                 ]
@@ -322,6 +325,6 @@ fn the_empty_states_are_true_for_every_tool() {
     );
     assert_eq!(
         detail(bundle.chart),
-        "The charts show once the session has run a tool."
+        "The charts show once there are tokens or tool calls to count."
     );
 }

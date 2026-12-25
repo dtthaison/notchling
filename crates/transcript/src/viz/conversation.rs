@@ -39,8 +39,8 @@ pub fn analyze_conversation(conversation: &Conversation, origin: &str) -> Transc
                 }
             }
             ItemKind::Tools(calls) => {
-                for call in calls {
-                    add_call(&mut facts, call, item.date);
+                for (at, call) in calls.iter().enumerate() {
+                    add_call(&mut facts, call, item.date.filter(|_| at == 0));
                 }
             }
             _ => {}
@@ -85,10 +85,11 @@ fn add_call(facts: &mut TranscriptFacts, call: &ToolCall, date: Option<f64>) {
             {
                 collect_devices(command, facts);
             }
-            short(command)
+            short(&call.title)
         }
         ToolKind::Agent => short(call.title.strip_prefix("Agent: ").unwrap_or(&call.title)),
-        ToolKind::Search | ToolKind::Web => short(&argument(&call.input, &SOUGHT_KEYS)),
+        ToolKind::Web => short(&call.title),
+        ToolKind::Search => short(&argument(&call.input, &SOUGHT_KEYS)),
         _ => String::new(),
     };
     if facts.turns.is_empty() {
