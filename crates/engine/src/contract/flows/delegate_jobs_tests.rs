@@ -503,7 +503,12 @@ fn a_job_an_agent_started_shows_the_user_the_address_and_opens_in_its_lane() {
         row.agent_type,
         crate::words::chat::delegated_claude("work@example.com")
     );
-    assert!(row.path.contains("/lane/projects/"), "{}", row.path);
+    let lane = dir.path("lane").join("projects");
+    assert!(
+        std::path::Path::new(&row.path).starts_with(lane),
+        "{}",
+        row.path
+    );
     assert!(Arc::ptr_eq(&shown, &read(&data)));
     assert_eq!(record::read_all(&folder(&data))[0].account, id);
 }
