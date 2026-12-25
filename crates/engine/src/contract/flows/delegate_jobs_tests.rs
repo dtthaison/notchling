@@ -411,6 +411,30 @@ fn the_sessions_of_jobs_are_hidden_and_records_come_from_the_folder() {
     assert_eq!(read(dir.root()).len(), 1);
 }
 
+#[test]
+fn a_job_stays_hidden_after_its_record_is_pruned() {
+    let dir = TempDir::new("jobs-pruned");
+    let mut old = job(DelegateTool::Codex, "m", Some("c1"), 1.0, 1);
+    old.ended = Some(2.0);
+    record::write(&folder(dir.root()), &old).unwrap();
+    record::write(
+        &folder(dir.root()),
+        &job(
+            DelegateTool::Agy,
+            "m",
+            Some("a1"),
+            3.0 * record::KEEP_SECS,
+            2,
+        ),
+    )
+    .unwrap();
+    record::prune(&folder(dir.root()), 3.0 * record::KEEP_SECS, &|_| true);
+    assert_eq!(record::read_all(&folder(dir.root())).len(), 1);
+    let hidden = hidden_in(dir.root());
+    assert!(hidden.contains("codex:c1") && hidden.contains("agy:a1"));
+    assert_eq!(hidden.len(), 2);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_claude_job_never_shows_another_accounts_copy_of_its_session() {

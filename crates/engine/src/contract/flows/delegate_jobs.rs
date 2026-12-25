@@ -158,6 +158,12 @@ pub fn hidden(records: &[Delegation]) -> HashSet<String> {
     record::hidden_rows(records).into_iter().collect()
 }
 
+pub fn hidden_in(data_dir: &Path) -> HashSet<String> {
+    let mut rows = hidden(&read(data_dir));
+    rows.extend(record::dropped_rows(&folder(data_dir)));
+    rows
+}
+
 pub fn parent_ids(path: &str, name: &str) -> Vec<String> {
     let stem = |p: &str| {
         Path::new(p)

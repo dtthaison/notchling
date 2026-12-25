@@ -1,8 +1,6 @@
+use super::claude_past;
 use super::lanes::{config_dirs, Roots};
-use crate::search::{
-    claude_line, codex_line, first_line_title, notchling_line, usable_title, SessionRole,
-    TranscriptLine, MAX_LINE_BYTES,
-};
+use crate::search::{first_line_title, usable_title, SessionRole, TranscriptLine, MAX_LINE_BYTES};
 use crate::tool::Tool;
 use crate::transcript::{agent, codex};
 use std::cmp::Reverse;
@@ -79,35 +77,60 @@ pub fn valid_cursor(text: &str) -> bool {
     parse_cursor(text).is_some()
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reading {
+    pub tool: Tool,
+    pub folders: fn(&Path) -> Vec<PathBuf>,
+    pub session: fn(&str) -> Option<&str>,
+    pub open: fn(&Path) -> Option<Opened>,
+    pub unnamed: fn(&str, &str) -> Option<String>,
+}
+
+impl PartialEq for Reading {
+    fn eq(&self, other: &Reading) -> bool {
+        self.tool == other.tool
+    }
+}
+
+impl Eq for Reading {}
+
+pub(crate) struct Opened {
+    pub folder: Option<String>,
+    pub line: fn(&[u8]) -> Option<PastLine>,
+}
+
+pub(crate) enum PastLine {
+    Summary(String),
+    Read(TranscriptLine),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub tool: Tool,
     pub dir: PathBuf,
     pub config_dir: Option<String>,
+    reading: &'static Reading,
 }
 
 impl Source {
     pub fn claude(projects: PathBuf, config_dir: Option<String>) -> Source {
-        Source {
-            tool: Tool::Claude,
-            dir: projects,
-            config_dir,
-        }
+        Source::of(&claude_past::READING, projects, config_dir)
     }
 
     pub fn codex(sessions: PathBuf) -> Source {
-        Source {
-            tool: Tool::Codex,
-            dir: sessions,
-            config_dir: None,
-        }
+        Source::of(&codex::past::READING, sessions, None)
     }
 
     pub fn notchling(sessions: PathBuf) -> Source {
+        Source::of(&agent::past::READING, sessions, None)
+    }
+
+    fn of(reading: &'static Reading, dir: PathBuf, config_dir: Option<String>) -> Source {
         Source {
-            tool: Tool::Notchling,
-            dir: sessions,
-            config_dir: None,
+            tool: reading.tool,
+            dir,
+            config_dir,
+            reading,
         }
     }
 }
@@ -126,7 +149,7 @@ pub fn sources(roots: &Roots) -> Vec<Source> {
 
 #[derive(Clone, Debug)]
 struct Entry {
-    tool: Tool,
+    reading: &'static Reading,
     id: String,
     path: PathBuf,
     config_dir: Option<String>,
@@ -160,38 +183,32 @@ fn folders_in(dir: &Path, root: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-fn leaf_folders(root: &Path, tool: Tool) -> Vec<PathBuf> {
-    match tool {
-        Tool::Claude => folders_in(root, root)
-            .into_iter()
-            .map(|(_, path)| path)
-            .collect(),
-        Tool::Codex | Tool::Notchling => [4, 2, 2].into_iter().fold(
-            vec![root.to_path_buf()],
-            |parents: Vec<PathBuf>, digits: usize| {
-                parents
-                    .iter()
-                    .flat_map(|parent| folders_in(parent, root))
-                    .filter(|(name, _)| {
-                        name.len() == digits && name.bytes().all(|b| b.is_ascii_digit())
-                    })
-                    .map(|(_, path)| path)
-                    .collect()
-            },
-        ),
-        Tool::Antigravity => Vec::new(),
-    }
+pub(crate) fn top_folders(root: &Path) -> Vec<PathBuf> {
+    folders_in(root, root)
+        .into_iter()
+        .map(|(_, path)| path)
+        .collect()
 }
 
-fn row_id(tool: Tool, name: &str) -> Option<String> {
-    let stem = name.strip_suffix(".jsonl")?;
-    let id = match tool {
-        Tool::Claude => (!stem.starts_with("agent-")).then_some(stem),
-        Tool::Codex => codex::rollout_session(name),
-        Tool::Notchling => Some(stem),
-        Tool::Antigravity => None,
-    }?;
-    (!id.is_empty()).then(|| format!("{}{id}", tool.row_prefix()))
+pub(crate) fn dated_folders(root: &Path) -> Vec<PathBuf> {
+    [4, 2, 2].into_iter().fold(
+        vec![root.to_path_buf()],
+        |parents: Vec<PathBuf>, digits: usize| {
+            parents
+                .iter()
+                .flat_map(|parent| folders_in(parent, root))
+                .filter(|(name, _)| {
+                    name.len() == digits && name.bytes().all(|b| b.is_ascii_digit())
+                })
+                .map(|(_, path)| path)
+                .collect()
+        },
+    )
+}
+
+fn row_id(reading: &Reading, name: &str) -> Option<String> {
+    let id = (reading.session)(name).filter(|id| !id.is_empty())?;
+    Some(format!("{}{id}", reading.tool.row_prefix()))
 }
 
 fn scan<'a>(sources: impl Iterator<Item = &'a Source>, since_ms: Option<i64>) -> Vec<Entry> {
@@ -201,13 +218,13 @@ fn scan<'a>(sources: impl Iterator<Item = &'a Source>, since_ms: Option<i64>) ->
         let Ok(root) = fs::canonicalize(&source.dir) else {
             continue;
         };
-        for folder in leaf_folders(&root, source.tool) {
+        for folder in (source.reading.folders)(&root) {
             let Ok(files) = fs::read_dir(&folder) else {
                 continue;
             };
             for file in files.flatten() {
                 let name = file.file_name().to_string_lossy().into_owned();
-                let Some(id) = row_id(source.tool, &name) else {
+                let Some(id) = row_id(source.reading, &name) else {
                     continue;
                 };
                 let Ok(kind) = file.file_type() else {
@@ -249,7 +266,7 @@ fn scan<'a>(sources: impl Iterator<Item = &'a Source>, since_ms: Option<i64>) ->
                 by_id.insert(
                     id.clone(),
                     Entry {
-                        tool: source.tool,
+                        reading: source.reading,
                         id,
                         path,
                         config_dir: source.config_dir.clone(),
@@ -305,80 +322,44 @@ fn window(path: &Path, size: u64) -> Option<Vec<u8>> {
     Some(head)
 }
 
-fn summary_of(line: &[u8]) -> Option<String> {
-    let marker = br#""type":"summary""#;
-    if !line.windows(marker.len()).any(|w| w == marker) {
-        return None;
-    }
-    let value: serde_json::Value = serde_json::from_slice(line).ok()?;
-    let text = value.get("summary")?.as_str()?.trim();
-    (!text.is_empty()).then(|| text.to_string())
+pub(crate) fn short_titled(tool: Tool, id: &str) -> String {
+    let short: String = id
+        .strip_prefix(tool.row_prefix())
+        .unwrap_or(id)
+        .chars()
+        .take(8)
+        .collect();
+    format!("{} {short}", tool.title())
 }
 
-fn unnamed(tool: Tool, id: &str, folder: &str) -> Option<String> {
-    let short = || -> String {
-        id.strip_prefix(tool.row_prefix())
-            .unwrap_or(id)
-            .chars()
-            .take(8)
-            .collect()
-    };
-    match tool {
-        Tool::Codex | Tool::Notchling => Some(format!("{} {}", tool.title(), short())),
-        Tool::Claude | Tool::Antigravity => Path::new(folder)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned()),
-    }
+pub(crate) fn folder_named(folder: &str) -> Option<String> {
+    Path::new(folder)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
 }
 
-fn is_agent_meta(line: &[u8]) -> bool {
-    let marker = br#""t":"meta""#;
-    line.windows(marker.len()).any(|w| w == marker)
-        && serde_json::from_slice::<serde_json::Value>(line)
-            .is_ok_and(|v| v.get("t").and_then(serde_json::Value::as_str) == Some("meta"))
-}
-
-fn head_of(tool: Tool, id: &str, path: &Path, data: &[u8]) -> Option<Head> {
-    let (mut custom, mut ai, mut summary, mut prompt, mut folder) = (None, None, None, None, None);
-    let reader: fn(&[u8]) -> Option<TranscriptLine> = match tool {
-        Tool::Claude => claude_line,
-        Tool::Codex => {
-            let text = path.to_string_lossy();
-            if codex::lineage(&text).is_some() {
-                return None;
-            }
-            folder = codex::started_in(&text);
-            codex_line
-        }
-        Tool::Notchling => {
-            let meta = agent::meta(&path.to_string_lossy())?;
-            if meta.parent.is_some() {
-                return None;
-            }
-            folder = Some(meta.cwd).filter(|c| !c.is_empty());
-            notchling_line
-        }
-        Tool::Antigravity => return None,
-    };
+fn head_of(reading: &Reading, id: &str, path: &Path, data: &[u8]) -> Option<Head> {
+    let opened = (reading.open)(path)?;
+    let (mut custom, mut ai, mut summary, mut prompt) = (None, None, None, None);
+    let mut folder = opened.folder;
     let mut messages = 0usize;
     for line in data.split(|&b| b == b'\n') {
         if line.is_empty() || line.len() > MAX_LINE_BYTES {
             continue;
         }
-        if tool == Tool::Claude {
-            if let Some(text) = summary_of(line).filter(|t| usable_title(t)) {
+        let read = match (opened.line)(line) {
+            Some(PastLine::Read(read)) => read,
+            Some(PastLine::Summary(text)) => {
                 summary = Some(text);
                 continue;
             }
-        }
-        if tool == Tool::Notchling && is_agent_meta(line) {
-            continue;
-        }
-        match reader(line) {
-            Some(TranscriptLine::CustomTitle(t)) if usable_title(&t) => custom = Some(t),
-            Some(TranscriptLine::AiTitle(t)) if usable_title(&t) => ai = Some(t),
-            Some(TranscriptLine::CustomTitle(_) | TranscriptLine::AiTitle(_)) => {}
-            Some(TranscriptLine::Message { role, text, cwd }) => {
+            None => continue,
+        };
+        match read {
+            TranscriptLine::CustomTitle(t) if usable_title(&t) => custom = Some(t),
+            TranscriptLine::AiTitle(t) if usable_title(&t) => ai = Some(t),
+            TranscriptLine::CustomTitle(_) | TranscriptLine::AiTitle(_) => {}
+            TranscriptLine::Message { role, text, cwd } => {
                 messages += 1;
                 if folder.is_none() {
                     folder = cwd.filter(|c| !c.is_empty());
@@ -387,7 +368,6 @@ fn head_of(tool: Tool, id: &str, path: &Path, data: &[u8]) -> Option<Head> {
                     prompt = Some(text);
                 }
             }
-            None => {}
         }
     }
     if messages == 0 {
@@ -400,14 +380,14 @@ fn head_of(tool: Tool, id: &str, path: &Path, data: &[u8]) -> Option<Head> {
         .or(prompt)
         .map(|t| first_line_title(t.trim()))
         .filter(|t| !t.is_empty())
-        .or_else(|| unnamed(tool, id, &folder))
+        .or_else(|| (reading.unnamed)(id, &folder))
         .unwrap_or_default();
     Some(Head { title, folder })
 }
 
 pub fn title_of(path: &Path) -> Option<String> {
     let size = fs::metadata(path).ok()?.len();
-    let head = head_of(Tool::Claude, "", path, &window(path, size)?)?;
+    let head = head_of(&claude_past::READING, "", path, &window(path, size)?)?;
     Some(head.title).filter(|t| usable_title(t))
 }
 
@@ -454,7 +434,7 @@ impl History {
         drop(heads);
         self.reads.fetch_add(1, Ordering::Relaxed);
         let head = window(&entry.path, entry.size)
-            .and_then(|data| head_of(entry.tool, &entry.id, &entry.path, &data));
+            .and_then(|data| head_of(entry.reading, &entry.id, &entry.path, &data));
         let mut heads = self.heads.lock().unwrap_or_else(|e| e.into_inner());
         if heads.len() >= CACHE_MAX {
             heads.clear();

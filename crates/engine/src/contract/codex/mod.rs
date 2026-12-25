@@ -2,7 +2,10 @@ use std::sync::Arc;
 
 use super::subagents::Subagents;
 use super::{Capability, Provider, Support, Tool};
+use crate::sessions::history::Item;
+use crate::sessions::Agent;
 use crate::tools::codex::children::ChildSource;
+use crate::tools::codex::list;
 
 pub mod chrome;
 pub mod subagents;
@@ -60,5 +63,16 @@ impl Provider for CodexProvider {
 
     fn subagents(&self) -> &dyn Subagents {
         &self.subagents
+    }
+
+    fn finished_row(&self, item: Item) -> Agent {
+        let id = item.id.strip_prefix(Tool::Codex.row_prefix());
+        list::finished(
+            id.unwrap_or(&item.id),
+            &item.title,
+            &item.folder,
+            item.path,
+            item.modified_ms,
+        )
     }
 }

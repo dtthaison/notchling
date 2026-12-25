@@ -3,6 +3,7 @@ mod ending;
 pub mod fork;
 mod glance;
 mod lineage;
+pub(crate) mod past;
 pub(crate) mod stamped;
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod blocker;
+mod claude_past;
 pub mod command_job;
 pub mod continue_on;
 pub mod exited_store;

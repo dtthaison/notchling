@@ -1,4 +1,5 @@
 use super::agent::Agent;
+use super::history::Item;
 use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -105,6 +106,14 @@ pub fn apply(names: &Names, agents: &mut [Agent]) {
     for agent in agents.iter_mut() {
         if let Some(name) = names.lookup(&agent.id, &earlier_ids(agent)) {
             agent.name = name.to_string();
+        }
+    }
+}
+
+pub fn retitle(names: &Names, items: &mut [Item]) {
+    for item in items {
+        if let Some(name) = names.get(&item.id) {
+            item.title = name.to_string();
         }
     }
 }

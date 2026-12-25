@@ -2,6 +2,9 @@ use super::channel::{self, Channel};
 use super::subagents::{Subagents, UNPORTED};
 use super::{Capability, SessionAction, Support, Tool};
 use crate::control::slash::SlashCommand;
+use crate::sessions::history::Item;
+use crate::sessions::Agent;
+use crate::tools::past;
 use std::path::Path;
 
 pub trait Provider: Send + Sync {
@@ -15,6 +18,10 @@ pub trait Provider: Send + Sync {
 
     fn subagents(&self) -> &dyn Subagents {
         &UNPORTED
+    }
+
+    fn finished_row(&self, item: Item) -> Agent {
+        past::plain(item)
     }
 
     fn slash_command(&self, _action: SessionAction) -> Option<&'static str> {

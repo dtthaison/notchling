@@ -16,6 +16,7 @@ pub struct CompletedRow {
     pub name: String,
     pub folder: String,
     pub age: String,
+    pub tool: Tool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -270,6 +271,7 @@ impl SidebarModel {
                     s.agent.project.clone()
                 },
                 age: age(now_ms, s.agent.since_ms),
+                tool: s.tool,
             })
             .collect();
         rows.extend(
@@ -281,6 +283,7 @@ impl SidebarModel {
                     name: item.title.clone(),
                     folder: folder_name(&item.folder),
                     age: age(now_ms, item.modified_ms),
+                    tool: Tool::of(&item.id).unwrap_or(Tool::Claude),
                 }),
         );
         self.completed = Completed {

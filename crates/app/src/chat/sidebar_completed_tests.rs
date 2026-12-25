@@ -381,3 +381,23 @@ fn a_finished_codex_session_from_the_history_is_a_codex_row_listed_once() {
     assert_eq!(names(&open), ["Codex past"]);
     assert_eq!(open.sections, model(false, &listed, &Past::new()).sections);
 }
+
+#[test]
+fn a_completed_row_has_the_tool_of_its_own_session() {
+    let mut gone = ended("notchling:gone", "Ended", 60_000);
+    gone.tool = Tool::Notchling;
+    let past = past_of(
+        vec![
+            item("codex:old-1", "Codex past", 90_000_000),
+            item("5a1b-claude", "Claude past", 190_000_000),
+        ],
+        None,
+    );
+    let tools: Vec<Tool> = model(true, &[gone], &past)
+        .completed
+        .rows
+        .iter()
+        .map(|row| row.tool)
+        .collect();
+    assert_eq!(tools, [Tool::Notchling, Tool::Codex, Tool::Claude]);
+}

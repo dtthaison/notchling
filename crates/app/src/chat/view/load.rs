@@ -291,6 +291,7 @@ impl ChatView {
             match real {
                 Some(id) => {
                     self.sessions = self.open_rows(all);
+                    self.push_past();
                     self.select(&id, cx);
                     return;
                 }
@@ -308,6 +309,7 @@ impl ChatView {
                     self.pending_session = None;
                     self.reopen_row(&id, &all);
                     self.sessions = self.open_rows(all);
+                    self.push_past();
                     self.select(&id, cx);
                     return;
                 }
@@ -321,6 +323,7 @@ impl ChatView {
                     self.pending_ask = None;
                     self.reopen_row(&id, &all);
                     self.sessions = self.open_rows(all);
+                    self.push_past();
                     self.select(&id, cx);
                     return;
                 }
@@ -334,6 +337,7 @@ impl ChatView {
         let mut conversation_changed = false;
         let mut layout_changed = false;
         self.sessions = self.open_rows(all);
+        self.push_past();
         self.apply_remote_preview(cx);
         conversation_changed |= self.selected_session() != selected_before.as_ref();
         if self.selected == asked {

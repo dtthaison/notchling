@@ -1,9 +1,10 @@
+use super::agent_target::AgentCli;
 use super::options::Options;
 use super::outcome::Outcome;
 use notchling_platform::files;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -224,6 +225,7 @@ impl Delegation {
             "codex" => Some(format!("codex:{session}")),
             "agy" => Some(format!("agy:{session}")),
             "claude" => Some(session.to_string()),
+            AgentCli::NAME => Some(format!("notchling:{session}")),
             _ => None,
         }
     }
@@ -446,9 +448,37 @@ pub fn hidden_rows(records: &[Delegation]) -> Vec<String> {
     records.iter().filter_map(Delegation::row_id).collect()
 }
 
+pub const DROPPED_FILE: &str = "pruned-rows.txt";
+pub const DROPPED_MAX: usize = 5_000;
+
+pub fn dropped_rows(dir: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(dir.join(DROPPED_FILE)) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter(|line| line.split(':').all(plain_id))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn remember_dropped(dir: &Path, rows: Vec<String>) -> std::io::Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let new: HashSet<&str> = rows.iter().map(String::as_str).collect();
+    let mut all = dropped_rows(dir);
+    all.retain(|row| !new.contains(row.as_str()));
+    all.extend(rows);
+    let kept = all.split_off(all.len().saturating_sub(DROPPED_MAX));
+    files::write_private_no_follow(&dir.join(DROPPED_FILE), kept.join("\n").as_bytes())
+        .map_err(std::io::Error::other)
+}
+
 pub fn prune(dir: &Path, now: f64, alive: &dyn Fn(u32) -> bool) {
-    for record in read_all(dir) {
-        if now - record.began() > KEEP_SECS && record.state(now, alive) != State::Running {
+    let mut old = read_all(dir);
+    old.retain(|r| now - r.began() > KEEP_SECS && r.state(now, alive) != State::Running);
+    if remember_dropped(dir, hidden_rows(&old)).is_ok() {
+        for record in old {
             let _ = std::fs::remove_file(dir.join(record.file_name()));
         }
     }

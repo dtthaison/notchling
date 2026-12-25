@@ -673,3 +673,65 @@ fn an_unreadable_folder_or_file_is_told_apart_from_a_missing_one() {
     std::fs::write(dir.join("file"), "x").unwrap();
     assert!(read_checked(&dir.join("file")).unread);
 }
+
+#[test]
+fn a_delegated_agent_or_codex_run_has_a_row_to_hide() {
+    let mut agent = started(Tool::Claude, 100.0, 1);
+    agent.tool = "agent".into();
+    agent.session = Some("5a1b-0001".into());
+    let mut codex = started(Tool::Codex, 100.0, 2);
+    codex.session = Some("019a-b".into());
+    assert_eq!(
+        hidden_rows(&[agent, codex]),
+        vec!["notchling:5a1b-0001", "codex:019a-b"]
+    );
+}
+
+fn ended_at(dir: &Path, id: &str, at: f64) {
+    let mut record = started(Tool::Codex, at, 1);
+    record.session = Some(id.into());
+    record.ended = Some(at + 1.0);
+    write(dir, &record).unwrap();
+}
+
+#[test]
+fn a_pruned_jobs_row_is_remembered() {
+    let dir = scratch("rec-dropped");
+    let now = 10.0 * KEEP_SECS;
+    ended_at(&dir, "first", now - KEEP_SECS - 20.0);
+    prune(&dir, now, &dead);
+    ended_at(&dir, "second", now - KEEP_SECS - 10.0);
+    prune(&dir, now, &dead);
+    assert!(read_all(&dir).is_empty());
+    assert_eq!(dropped_rows(&dir), vec!["codex:first", "codex:second"]);
+    assert!(
+        !read_checked(&dir).unread,
+        "the list isn't taken for a record"
+    );
+}
+
+#[test]
+fn only_the_newest_pruned_rows_are_kept() {
+    let dir = scratch("rec-dropped-many");
+    let now = 10.0 * KEEP_SECS;
+    let many: Vec<String> = (0..DROPPED_MAX).map(|n| format!("codex:c{n}")).collect();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(DROPPED_FILE), many.join("\n")).unwrap();
+    ended_at(&dir, "newest", now - KEEP_SECS - 10.0);
+    prune(&dir, now, &dead);
+    let kept = dropped_rows(&dir);
+    assert_eq!(kept.len(), DROPPED_MAX);
+    assert_eq!(kept.first().map(String::as_str), Some("codex:c1"));
+    assert_eq!(kept.last().map(String::as_str), Some("codex:newest"));
+}
+
+#[test]
+fn a_missing_or_broken_list_of_pruned_rows_means_none() {
+    let dir = scratch("rec-dropped-broken");
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(dropped_rows(&dir).is_empty());
+    std::fs::write(dir.join(DROPPED_FILE), "{ cut\n[1, 2]\n").unwrap();
+    assert!(dropped_rows(&dir).is_empty());
+    std::fs::write(dir.join(DROPPED_FILE), [0xff, 0xfe, 0x00]).unwrap();
+    assert!(dropped_rows(&dir).is_empty());
+}

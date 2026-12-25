@@ -329,7 +329,7 @@ impl DataRoot {
     fn other_tool_sessions(&self, agy: &mut AgyList, now_ms: i64) -> Vec<Session> {
         let mut out = Vec::new();
         let days = self.fixture.is_none().then_some(14);
-        let hidden = super::delegated::hidden(&self.delegations());
+        let hidden = super::delegated::hidden_in(&self.data_dir);
         let rollouts = codex_list::rollouts_skipping(
             &self.codex_dir.join("sessions"),
             days,

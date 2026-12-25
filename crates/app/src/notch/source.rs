@@ -252,8 +252,7 @@ impl Source {
     fn read_foreign_rows(&mut self, now_ms: i64) -> Vec<Agent> {
         let days = self.root.fixture.is_none().then_some(14);
         let sessions = self.root.codex_dir.join("sessions");
-        let delegated =
-            crate::chat::delegated::hidden(&crate::chat::delegated::read(&self.root.data_dir));
+        let delegated = crate::chat::delegated::hidden_in(&self.root.data_dir);
         let mut rows: Vec<Agent> =
             codex_list::rollouts_skipping(&sessions, days, now_ms, 30, &delegated)
                 .shown

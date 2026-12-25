@@ -86,7 +86,7 @@ impl EverySession {
         let data_dir = roots.data_dir.clone();
         let jobs = Jobs {
             folder: delegate_jobs::folder(&roots.data_dir),
-            read: Box::new(move || delegate_jobs::hidden(&delegate_jobs::read(&data_dir))),
+            read: Box::new(move || delegate_jobs::hidden_in(&data_dir)),
         };
         let sources = vec![
             codex_source(&roots),
@@ -150,7 +150,7 @@ impl EverySession {
         if self.data_dir.as_os_str().is_empty() {
             return HashSet::new();
         }
-        delegate_jobs::hidden(&delegate_jobs::read(&self.data_dir))
+        delegate_jobs::hidden_in(&self.data_dir)
     }
 
     pub fn attach_agy(&self, agy: Arc<AgyOps>) {

@@ -162,10 +162,14 @@ impl Loader {
             .into_iter()
             .filter_map(|agent| {
                 Some(Session {
-                    transcript: listed
-                        .iter()
-                        .find(|s| s.agent.id == agent.id)
-                        .and_then(|s| s.transcript.clone()),
+                    transcript: match listed.iter().find(|s| s.agent.id == agent.id) {
+                        Some(known) => known.transcript.clone(),
+                        None => agent
+                            .transcript_path
+                            .as_ref()
+                            .filter(|_| agent.node.is_none())
+                            .map(PathBuf::from),
+                    },
                     tool: Tool::of(&agent.id)?,
                     agent,
                 })
@@ -191,7 +195,7 @@ impl Loader {
             HashMap::new()
         };
         let delegations = self.root.delegations();
-        let delegated = super::delegated::hidden(&delegations);
+        let delegated = super::delegated::hidden_in(&self.root.data_dir);
         let job_parents = {
             let now = now_ms as f64 / 1000.0;
             let alive = &notchling_engine::delegate::record::pid_alive;
@@ -622,5 +626,38 @@ mod tests {
             Arc::ptr_eq(&first.1, &second.1),
             "an unchanged log is the same conversation"
         );
+    }
+
+    #[test]
+    fn a_row_the_daemon_adds_keeps_its_own_transcript_unless_it_is_elsewhere() {
+        let s = crate::testutil::Scratch::new("loader-old-codex");
+        terminal_world(&s);
+        let line = "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Old question\"}]}}\n";
+        let file = s.write("archive/rollout-old-1.jsonl", line);
+        let mut loader = Loader::new(DataRoot::fixture(s.path()));
+        let mut row = loader.load(None, 1_000).sessions[0].agent.clone();
+        row.id = "codex:old-1".into();
+        row.transcript_path = Some(file.to_string_lossy().into_owned());
+        let mut live = ToolLive::default();
+        live.rows.insert(row.id.clone(), Some(row.clone()));
+        let loaded = loader.load_live(Some("codex:old-1"), None, &live, 2_000);
+        let found = |loaded: &Loaded| {
+            loaded
+                .sessions
+                .iter()
+                .find(|session| session.agent.id == "codex:old-1")
+                .and_then(|session| session.transcript.clone())
+        };
+        assert_eq!(found(&loaded), Some(file.clone()));
+        assert_eq!(loaded.conversation.items.len(), 1);
+
+        row.node = Some(notchling_engine::sessions::NodeRef {
+            id: "00000000000000a1".into(),
+            name: "m1".into(),
+            online: true,
+        });
+        live.rows.insert(row.id.clone(), Some(row));
+        let elsewhere = loader.load_live(Some("codex:old-1"), None, &live, 3_000);
+        assert_eq!(found(&elsewhere), None, "another node's file isn't ours");
     }
 }

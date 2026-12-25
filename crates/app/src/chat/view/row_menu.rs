@@ -353,6 +353,7 @@ impl ChatView {
                 }
             }
         }
+        self.push_past();
         cx.notify();
     }
 }

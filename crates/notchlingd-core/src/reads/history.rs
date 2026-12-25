@@ -2,6 +2,7 @@ use super::*;
 use crate::search_redact::mask;
 use crate::search_scope::{Reach, AGENT_WINDOW_DAYS, AGENT_WINDOW_SECS};
 use notchling_engine::sessions::history::{self, Item, Kind, Query, PAGE};
+use notchling_engine::sessions::names::{self, NameStore};
 use notchling_engine::sessions::{AgentGroup, Roots};
 use std::collections::HashSet;
 
@@ -131,7 +132,7 @@ impl ReadsOps {
         }
         let keep =
             |folder: &str, modified_ms: i64| reach.session(folder, modified_ms as f64 / 1000.0);
-        let page = self.history.page(&Query {
+        let mut page = self.history.page(&Query {
             sources: &sources,
             ended,
             skip: &skip,
@@ -140,6 +141,10 @@ impl ReadsOps {
             after: before.as_deref(),
             limit,
         });
+        if let Some(data_dir) = store.lanes_file.parent() {
+            let saved = NameStore::new(crate::session_asks::names::file(data_dir)).load();
+            names::retitle(&saved, &mut page.items);
+        }
         Ok(json!({
             "sessions": page.items.iter().map(row_of).collect::<Vec<_>>(),
             "next": page.next,

@@ -1,6 +1,8 @@
 use super::*;
 use crate::sessions::history::{History, Query, Source};
 use crate::sessions::testutil::TempDir;
+use crate::tools::codex::list as codex_list;
+use crate::tools::notchling_agent::list as notchling_list;
 use std::collections::HashSet;
 
 fn past_of(source: Source) -> Item {

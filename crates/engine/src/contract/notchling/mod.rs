@@ -1,4 +1,7 @@
 use super::{Capability, Provider, Support, Tool};
+use crate::sessions::history::Item;
+use crate::sessions::Agent;
+use crate::tools::notchling_agent::list;
 
 pub mod chrome;
 pub mod support;
@@ -50,5 +53,16 @@ impl Provider for NotchlingProvider {
 
     fn wired(&self) -> &'static [Capability] {
         NotchlingProvider::WIRED
+    }
+
+    fn finished_row(&self, item: Item) -> Agent {
+        let id = item.id.strip_prefix(Tool::Notchling.row_prefix());
+        list::finished(
+            id.unwrap_or(&item.id),
+            &item.title,
+            &item.folder,
+            item.path,
+            item.modified_ms,
+        )
     }
 }
