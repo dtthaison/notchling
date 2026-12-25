@@ -1,3 +1,4 @@
+use notchling_engine::forge::links;
 use notchling_engine::inbox::{ActionId, Item, State};
 use notchling_protocol::generated as wire;
 
@@ -121,7 +122,7 @@ fn verdict_of(item: &Item) -> Option<wire::InboxVerdict> {
     Some(wire::InboxVerdict {
         repo: verdict_text(raw.get("repo"), GRANT_NAME_CHARS * 2),
         number: raw.get("number").and_then(serde_json::Value::as_i64),
-        url: verdict_text(raw.get("url"), 300).filter(|u| u.starts_with("https://github.com/")),
+        url: verdict_text(raw.get("url"), 300).filter(|u| links::is_page(u)),
         outcome: word("outcome"),
         trust: word("trust"),
         confidence: word("confidence"),

@@ -1,21 +1,10 @@
 use crate::github::scrub;
+use notchling_engine::forge::links;
 
 pub const TITLE_CHARS: usize = 80;
 pub const WHY_CHARS: usize = 400;
 const PATH_CHARS: usize = 100;
 const PATHS: usize = 8;
-
-fn encode(text: &str) -> String {
-    let mut out = String::new();
-    for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
 
 fn repo_ok(repo: &str) -> bool {
     let plain = |s: &str| {
@@ -70,11 +59,7 @@ pub fn new_issue_url(
     let title = issue_title(title)?;
     let mut body = issue_body(kind, why, paths);
     body.push_str(&marker(item));
-    Some(format!(
-        "https://github.com/{repo}/issues/new?title={}&body={}",
-        encode(&title),
-        encode(&body)
-    ))
+    Some(links::new_issue_page(repo, &title, &body))
 }
 
 #[cfg(test)]

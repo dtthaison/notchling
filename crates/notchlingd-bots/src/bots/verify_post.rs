@@ -3,6 +3,7 @@ use crate::bots_secret_notices::leak_item;
 use crate::bots_verify::{AfterVerdict, Target, BOT};
 use crate::bots_verify_repro::remote::project_organization;
 use crate::inbox_ops::Responder;
+use notchling_engine::forge::links;
 use notchling_engine::forge::CheckRun;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
 use notchling_locale as t;
@@ -542,7 +543,7 @@ impl Poster {
         } else {
             t::bots::verify_send()
         };
-        let url = format!("https://github.com/{}/issues/{}", row.repo, row.number);
+        let url = links::issue_page(&row.repo, row.number);
         let mut detail = format!("{}\n\n{status}", card.draft.body);
         if fits {
             detail = format!("{}\n\n{detail}", t::bots::verify_fits_counts());

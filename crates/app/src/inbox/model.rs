@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use notchling_engine::forge::links;
 use notchling_engine::inbox::{ActionId, AlertAction, Item, Kind, OutcomeState, State};
 use notchling_local_api::{ops, topics};
 use notchling_locale as t;
@@ -451,7 +452,7 @@ pub fn target(open: &Value) -> Option<Target> {
     if let Some(url) = open
         .get("url")
         .and_then(Value::as_str)
-        .filter(|url| url.starts_with("https://github.com/"))
+        .filter(|url| links::is_page(url))
     {
         return Some(Target::Page(url.to_owned()));
     }

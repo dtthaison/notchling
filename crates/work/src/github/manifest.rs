@@ -1,5 +1,6 @@
 use super::types::Error;
 use super::write::{component, WriteTransport};
+use notchling_engine::forge::github::app_pages;
 use serde_json::Value;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -44,34 +45,22 @@ pub fn new_app_url(owner: &str, kind: OwnerKind, state: &str) -> Result<String, 
         return Err(Error::Invalid("state"));
     }
     match kind {
-        OwnerKind::User => Ok(format!(
-            "https://github.com/settings/apps/new?state={state}"
-        )),
-        OwnerKind::Organization if valid_owner(owner) => Ok(format!(
-            "https://github.com/organizations/{owner}/settings/apps/new?state={state}"
-        )),
+        OwnerKind::User => Ok(app_pages::new_app(None, state)),
+        OwnerKind::Organization if valid_owner(owner) => Ok(app_pages::new_app(Some(owner), state)),
         OwnerKind::Organization => Err(Error::Invalid("GitHub owner")),
     }
 }
 
 pub fn install_url(slug: &str) -> String {
-    format!(
-        "https://github.com/apps/{}/installations/new",
-        component(slug)
-    )
+    app_pages::installations(&component(slug))
 }
 
 pub fn permissions_url(slug: &str, owner: &str, kind: OwnerKind) -> String {
     match kind {
-        OwnerKind::User => format!(
-            "https://github.com/settings/apps/{}/permissions",
-            component(slug)
-        ),
-        OwnerKind::Organization => format!(
-            "https://github.com/organizations/{}/settings/apps/{}/permissions",
-            component(owner),
-            component(slug)
-        ),
+        OwnerKind::User => app_pages::permissions(None, &component(slug)),
+        OwnerKind::Organization => {
+            app_pages::permissions(Some(&component(owner)), &component(slug))
+        }
     }
 }
 

@@ -15,7 +15,7 @@ fn word(key: &str) -> &'static str {
 }
 
 pub fn issue_link(repo: &str, number: u64) -> String {
-    notchling_engine::forge::github::issue_url(repo, number)
+    notchling_engine::forge::links::issue_page(repo, number)
 }
 
 pub fn reproduced(rows: &[VerdictRow]) -> bool {

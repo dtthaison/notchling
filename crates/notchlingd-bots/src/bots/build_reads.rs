@@ -2,6 +2,7 @@ pub const PROOF_KIND: &str = "proof";
 
 use crate::bots_build_gates::SpecView;
 use crate::bots_ops::{bad, store_error, BotsOps};
+use notchling_engine::forge::links;
 use notchling_local_api::{ApiError, Caller};
 use notchling_work::bots::machine::{Ask, State};
 use notchling_work::bots::outputs::OutputQuery;
@@ -56,7 +57,7 @@ impl BotsOps {
         let pr = match (build.pr, repo) {
             (Some(number), Some(repo)) if number > 0 => Some(PullRequest {
                 number: number as u64,
-                url: format!("https://github.com/{repo}/pull/{number}"),
+                url: links::pull_page(&repo, number as u64),
                 draft: !matches!(item.state, State::WaitingForYou(Ask::Merge) | State::Done),
             }),
             _ => None,
