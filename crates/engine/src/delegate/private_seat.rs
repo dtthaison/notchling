@@ -39,7 +39,7 @@ pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, de
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
     let model = options.model.as_deref().unwrap_or_default();
     if let Some(out) = pool::all_out(tool, model, &rows, now) {
-        for row in &rows {
+        for row in rows.iter().filter(|row| !row.unnamed()) {
             let reason =
                 skipped(tool, row, model, false, now).unwrap_or_else(|| words::seat_full(&row.id));
             prepared.choice.skipped.push((row.id.clone(), reason));
@@ -57,7 +57,8 @@ pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, de
             row.hits
                 .retain(|hit| hit.out.resets_at.is_some() && rows_can_move);
         }
-        if let Some(reason) = skipped(tool, row, model, room, now) {
+        let reason = skipped(tool, row, model, room, now);
+        if let Some(reason) = reason.filter(|_| !row.unnamed()) {
             prepared.choice.skipped.push((row.id.clone(), reason));
         }
     }

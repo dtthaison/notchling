@@ -105,6 +105,17 @@ fn a_claude_code_row_puts_the_machine_between_the_tool_and_the_account() {
 }
 
 #[test]
+fn a_claude_code_row_of_an_agents_job_shows_the_masked_name() {
+    let mut local = job(Tool::Claude, None);
+    local.account = Some("acct-1".into());
+    local.account_label = Some("m***@w***.test".into());
+    let detail = detail_of(local, &Machines::of(&cluster_of(&["mac"])));
+    let title = notchling_locale::chat::delegated_claude("m***@w***.test");
+    assert!(detail.contains(&title), "{detail}");
+    assert!(!detail.contains("acct-1"), "{detail}");
+}
+
+#[test]
 fn a_claude_code_row_without_a_machine_keeps_its_title() {
     let mut local = job(Tool::Claude, None);
     local.account = Some("me@work.test".into());

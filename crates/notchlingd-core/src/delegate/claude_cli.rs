@@ -98,6 +98,7 @@ pub(crate) fn target_of(reply: &Value) -> Option<ClaudeTarget> {
     Some(ClaudeTarget {
         account: text("id")?,
         email: text("email")?,
+        masked: reply.get("masked").and_then(Value::as_bool) == Some(true),
         config_dir: text("configDir"),
         job: text("job")?,
         reason: text("reason"),

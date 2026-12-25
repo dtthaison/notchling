@@ -27,6 +27,7 @@ pub struct Outcome {
     pub skipped_accounts: Vec<String>,
     pub warnings: Vec<String>,
     pub account: Option<String>,
+    pub account_label: Option<String>,
     pub reason: Option<String>,
     pub cost_usd: Option<f64>,
     pub wrapped_up: bool,
@@ -172,6 +173,7 @@ impl Outcome {
             skipped_accounts: Vec::new(),
             warnings: Vec::new(),
             account: None,
+            account_label: None,
             reason: None,
             cost_usd: None,
             wrapped_up: false,
@@ -235,7 +237,10 @@ pub fn render(o: &Outcome) -> String {
         });
     }
     if let Some(account) = &o.account {
-        lines.push(format!("Account: {account}"));
+        lines.push(match &o.account_label {
+            Some(label) => format!("Account: {label} ({account})"),
+            None => format!("Account: {account}"),
+        });
     }
     if let Some(reason) = &o.reason {
         lines.push(format!("Why: {reason}"));
@@ -330,6 +335,7 @@ pub fn from_json(text: &str) -> Option<Outcome> {
     o.code = word("code");
     o.checks = word("checks");
     o.account = word("account");
+    o.account_label = word("accountLabel");
     o.reason = word("reason");
     o.retried_on = word("retriedOn");
     o.reply = word("reply").unwrap_or_default();
@@ -398,6 +404,9 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if let Some(account) = &o.account {
         d.insert("account", json!(account));
+    }
+    if let Some(label) = &o.account_label {
+        d.insert("accountLabel", json!(label));
     }
     if let Some(reason) = &o.reason {
         d.insert("reason", json!(reason));
@@ -588,6 +597,23 @@ mod tests {
         let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
         assert_eq!(v["wrappedUp"], true);
         assert_eq!(v["ok"], true);
+    }
+
+    #[test]
+    fn a_masked_account_is_followed_up_by_its_id() {
+        let mut o = done();
+        o.tool = Tool::Claude;
+        o.account = Some("acct-1".into());
+        o.account_label = Some("a***@e***.com".into());
+        let text = render(&o);
+        assert!(text.contains("Account: a***@e***.com (acct-1)"), "{text}");
+        let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
+        assert_eq!(v["account"], "acct-1");
+        assert_eq!(v["accountLabel"], "a***@e***.com");
+        assert_eq!(
+            v["followup"],
+            "notchling delegate followup s1 --tool claude --account acct-1 --"
+        );
     }
 
     #[test]

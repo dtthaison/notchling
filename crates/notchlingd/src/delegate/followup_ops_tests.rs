@@ -242,6 +242,7 @@ fn a_claude_job_resolves_with_a_dry_run_but_is_not_run_by_the_op() {
     let mut claude = record(Tool::Claude, "c-1", Some("/work"));
     claude.account = Some("a@b.c".into());
     let (group, fake, _) = rig(vec![claude]);
+    let group = group.with_names(Arc::new(|_| Some("acct-1".to_string())));
     let reply = call(
         &group,
         json!({"job": "c-1", "text": "more", "dryRun": true}),
@@ -252,4 +253,24 @@ fn a_claude_job_resolves_with_a_dry_run_but_is_not_run_by_the_op() {
     assert_eq!(err.code, ErrorCode::BadRequest);
     assert!(err.message.contains("dryRun"), "{}", err.message);
     assert!(fake.runs.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_agent_follows_a_claude_job_by_the_opaque_id_of_its_account() {
+    let mut job = record(Tool::Claude, "s-1", Some("/work"));
+    job.account = Some("ana@example.com".into());
+    let mut off = record(Tool::Claude, "s-2", Some("/work"));
+    off.account = Some("bea@example.com".into());
+    let (group, _, _) = rig(vec![job, off]);
+    let group = group.with_names(Arc::new(|name| {
+        (name == "ana@example.com").then(|| "acct-1".to_string())
+    }));
+    let ask = |job: &str| json!({"job": job, "text": "go on", "dryRun": true});
+    let reply = call(&group, ask("s-1")).unwrap();
+    let text = reply["args"].to_string();
+    assert!(text.contains(r#""--account","acct-1""#), "{text}");
+    assert!(!text.contains("example.com"), "{text}");
+    let refused = call(&group, ask("s-2")).unwrap_err();
+    assert!(refused.message.contains("--account auto"));
+    assert!(!refused.message.contains("example.com"));
 }

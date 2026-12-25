@@ -1,5 +1,6 @@
 use crate::acting_ops::bad;
 use crate::cluster_dispatch_delegate::{cut, DelegateRunner, RealDelegate};
+use crate::delegate_agent_view::agent_asks;
 use crate::layout::Layout;
 use crate::op_group::OpGroup;
 use notchling_engine::delegate::followup;
@@ -16,14 +17,43 @@ const CLAUDE_RUN: &str =
     "A Claude follow-up runs through notchling delegate followup, which picks the account; ask with dryRun to resolve it";
 const OWN_FLAGS: [&str; 3] = ["--file", "--tool", "--"];
 
+pub type PublicNames = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 pub struct DelegateFollowup {
     settings: PathBuf,
     runner: Arc<dyn DelegateRunner>,
+    names: Option<PublicNames>,
 }
 
 impl DelegateFollowup {
     pub fn new(settings: PathBuf, runner: Arc<dyn DelegateRunner>) -> DelegateFollowup {
-        DelegateFollowup { settings, runner }
+        DelegateFollowup {
+            settings,
+            runner,
+            names: None,
+        }
+    }
+
+    pub fn with_names(mut self, names: PublicNames) -> DelegateFollowup {
+        self.names = Some(names);
+        self
+    }
+
+    fn masked(&self, args: &Value, mut resolved: Vec<String>) -> Result<Vec<String>, ApiError> {
+        if Self::flags(args)?.iter().any(|f| f == "--account") {
+            return Ok(resolved);
+        }
+        let mut head = resolved.iter().take_while(|a| *a != "--");
+        let Some(at) = head.position(|a| a == "--account") else {
+            return Ok(resolved);
+        };
+        let public = self
+            .names
+            .as_ref()
+            .and_then(|names| names(&resolved[at + 1]));
+        resolved[at + 1] =
+            public.ok_or_else(|| bad(notchling_locale::delegate::FOLLOWUP_ACCOUNT_GONE.get()))?;
+        Ok(resolved)
     }
 
     pub fn for_daemon(layout: &Layout) -> DelegateFollowup {
@@ -81,8 +111,11 @@ impl DelegateFollowup {
         followup::rewrite(&list, &self.runner.records(), &|_| None).map_err(bad)
     }
 
-    fn follow(&self, args: &Value) -> Result<Value, ApiError> {
-        let resolved = self.resolve(args)?;
+    fn follow(&self, args: &Value, agent: bool) -> Result<Value, ApiError> {
+        let mut resolved = self.resolve(args)?;
+        if agent {
+            resolved = self.masked(args, resolved)?;
+        }
         if args.get("dryRun").and_then(Value::as_bool) == Some(true) {
             return Ok(json!({
                 "dryRun": true,
@@ -122,9 +155,9 @@ impl OpGroup for DelegateFollowup {
         (op == ops::DELEGATE_FOLLOWUP).then_some(OpSpec::AGENT_ACTS)
     }
 
-    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
-            ops::DELEGATE_FOLLOWUP => self.follow(args),
+            ops::DELEGATE_FOLLOWUP => self.follow(args, agent_asks(caller)),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
     }

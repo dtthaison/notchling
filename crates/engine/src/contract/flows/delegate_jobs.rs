@@ -271,7 +271,7 @@ pub fn subagent(
 ) -> Subagent {
     let (tool, title) = match record.tool.as_str() {
         "agy" => (Tool::Antigravity, "Antigravity CLI".to_owned()),
-        "claude" => (Tool::Claude, claude_title(record.account.as_deref())),
+        "claude" => (Tool::Claude, claude_title(record.shown_account())),
         _ => (Tool::Codex, "Codex".to_owned()),
     };
     let state = record.state(now, alive);

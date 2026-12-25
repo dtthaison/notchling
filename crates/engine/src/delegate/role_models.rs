@@ -628,6 +628,10 @@ fn enabled_claude(deps: &Deps) -> Vec<String> {
     super::claude_account::enabled(deps.settings_file().as_deref())
 }
 
+fn any_claude(deps: &Deps) -> Option<String> {
+    (!enabled_claude(deps).is_empty()).then(|| super::claude_account::AUTO.to_string())
+}
+
 fn profile_steps(role: &str, deps: &Deps) -> Vec<(Tool, String, String)> {
     let Some(picked) = ProfileRole::parse(role) else {
         return Vec::new();
@@ -719,7 +723,7 @@ fn find_with(
                     .seat
                     .as_ref()
                     .map(|seat| seat.id.clone())
-                    .or_else(|| enabled_claude(deps).into_iter().next());
+                    .or_else(|| any_claude(deps));
             }
             found.seats.push(cand.seat);
             found
@@ -773,7 +777,7 @@ fn find_with(
                     .seat
                     .as_ref()
                     .map(|seat| seat.id.clone())
-                    .or_else(|| enabled_claude(deps).into_iter().next());
+                    .or_else(|| any_claude(deps));
                 found.picks = vec![(cand.tool.raw().to_string(), cand.model, cand.effort)];
                 found.seats = vec![cand.seat];
                 found.notes.extend(notes);

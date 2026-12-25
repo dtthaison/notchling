@@ -7,6 +7,7 @@ use std::time::Instant;
 pub const FULL_AT: f64 = 85.0;
 pub const BUSY_AT: f64 = 70.0;
 pub const GEMINI_JOBS: u32 = 2;
+pub const UNNAMED: &str = "unnamed";
 const BAND: f64 = 10.0;
 const SPREAD: f64 = 10.0;
 
@@ -57,6 +58,10 @@ impl PoolUse {
 }
 
 impl PoolAccount {
+    pub fn unnamed(&self) -> bool {
+        self.id == UNNAMED
+    }
+
     pub fn used_for(&self, tool: Tool, model: &str) -> Option<f64> {
         let wanted = (tool == Tool::Agy)
             .then(|| super::quota::pool_name(tool, model))

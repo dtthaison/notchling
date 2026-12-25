@@ -511,3 +511,18 @@ fn a_held_login_counts_as_out_for_every_tool() {
         assert!(super::every_seat_out(tool, "pool", &mixed, 100.0).is_none());
     }
 }
+
+#[test]
+fn a_pool_with_only_an_unnamed_seat_has_no_room_and_names_nobody() {
+    let rows = vec![PoolAccount {
+        id: UNNAMED.into(),
+        active: true,
+        ..PoolAccount::default()
+    }];
+    let (verdict, seat) = settle(Tool::Codex, "gpt-6.2-sol", &rows, Verdict::Room, NOW);
+    assert!(seat.is_none());
+    let Verdict::Out(out) = verdict else {
+        panic!("it had room");
+    };
+    assert_eq!(out.what, crate::words::delegate::pool_none_has_room());
+}

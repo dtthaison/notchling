@@ -237,6 +237,7 @@ fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> r
         outcome: None,
         pid,
         account: Some(account.into()),
+        account_label: None,
         tried_accounts: Vec::new(),
         attempt_accounts: Vec::new(),
         skipped_accounts: Vec::new(),
@@ -434,4 +435,124 @@ fn delegate_agy_account_ranks_every_login_and_claims_an_inactive_one() {
         )
         .unwrap();
     assert_eq!(done["ok"], true);
+}
+
+fn as_agent(limits: &crate::limits_ops::LimitsOps, op: &str, args: Value) -> Value {
+    use notchling_local_api::{bind_identity, AgentIdentity, Caller, ClientKind, Tier};
+    let _bound = bind_identity(Some(AgentIdentity {
+        verified: true,
+        ..AgentIdentity::shell()
+    }));
+    let caller = Caller {
+        tier: Tier::Agent,
+        client: ClientKind::Cli,
+        peer: None,
+        pid: None,
+    };
+    crate::op_group::OpGroup::call(limits, &caller, op, &args).unwrap()
+}
+
+fn agy_rig(on: Value) -> (TempDir, crate::limits_ops::LimitsOps) {
+    let (tmp, flag, _, limits) = rig();
+    let data = tmp.path("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let mut store = Settings::open(&data.join(SETTINGS_FILE)).unwrap();
+    store.set("delegateAgyAccounts", on).unwrap();
+    let limits = limits.with_quota_in(&data);
+    limits.set_antigravity(Arc::new(Logins), Box::new(|| true));
+    flag.set(true);
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider": "antigravity", "mode": "notifyAndSwitch"}),
+        )
+        .unwrap();
+    (tmp, limits)
+}
+
+fn no_address(reply: &Value) {
+    let text = reply.to_string();
+    assert!(!text.contains("@example."), "{text}");
+}
+
+#[test]
+fn an_agent_sees_only_the_antigravity_logins_that_are_on_and_masked() {
+    let (_tmp, limits) = agy_rig(json!(["second"]));
+    let full = pool(&limits);
+    assert_eq!(full.len(), 3);
+    assert_eq!(full[1]["label"], "second@example.invalid");
+    let reply = as_agent(
+        &limits,
+        DELEGATE_QUOTA_STATUS,
+        json!({"tool": "agy", "pool": true}),
+    );
+    no_address(&reply);
+    let rows = reply.as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{reply}");
+    assert_eq!(rows[0]["id"], full[1]["id"]);
+    assert_eq!(rows[0]["label"], "s***@e***.invalid");
+    assert_eq!(rows[1]["id"], "unnamed");
+    assert_eq!(rows[1]["active"], true);
+    let status = as_agent(&limits, DELEGATE_QUOTA_STATUS, json!({"tool": "agy"}));
+    assert_eq!(status, json!({"account": "unnamed", "hits": []}));
+}
+
+#[test]
+fn an_agent_claims_an_antigravity_login_by_its_opaque_id() {
+    use crate::delegate_agy_ops::tests::FakeClaims;
+    use crate::delegate_agy_ops::AgyClaims;
+    use notchling_local_api::wire::ops::{DELEGATE_AGY_ACCOUNT, DELEGATE_AGY_DONE};
+    let (_tmp, limits) = agy_rig(json!(["second"]));
+    let claims = Arc::new(FakeClaims::default());
+    limits.set_agy_claims(claims.clone());
+    let id = pool(&limits)[1]["id"].as_str().unwrap().to_string();
+    assert!(id.starts_with("acct-"), "{id}");
+    for account in [id.as_str(), "second@example.invalid", "auto"] {
+        let reply = as_agent(&limits, DELEGATE_AGY_ACCOUNT, json!({"account": account}));
+        no_address(&reply);
+        assert_eq!(reply["id"], json!(id));
+        assert_eq!(reply["email"], "s***@e***.invalid");
+        assert_eq!(claims.claimed(), vec!["second".to_string()]);
+        let done = as_agent(
+            &limits,
+            DELEGATE_AGY_DONE,
+            json!({"id": id, "claim": reply["claim"]}),
+        );
+        assert_eq!(done["ok"], true);
+        assert!(claims.claimed().is_empty());
+    }
+    let refusal = |name: &str| {
+        let reply = as_agent(&limits, DELEGATE_AGY_ACCOUNT, json!({"account": name}));
+        reply.to_string().replace(name, "X")
+    };
+    assert_eq!(
+        refusal("first@example.invalid"),
+        refusal("nobody@example.invalid")
+    );
+}
+
+#[test]
+fn an_agent_sees_only_the_claude_accounts_that_are_on_and_masked() {
+    let (tmp, _, _, limits) = rig();
+    let data = tmp.path("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let mut store = Settings::open(&data.join(SETTINGS_FILE)).unwrap();
+    store.set("delegateClaudeAccounts", json!(["b"])).unwrap();
+    let limits = limits.with_delegate_in(&data).with_quota_in(&data);
+    limits.set_claude_delegate(Arc::new(Claudes));
+    let ask = json!({"tool": "claude", "pool": true});
+    let full = limits.call(DELEGATE_QUOTA_STATUS, &ask).unwrap();
+    assert_eq!(full.as_array().unwrap().len(), 3);
+    assert_eq!(full[1]["id"], "b");
+    let reply = as_agent(&limits, DELEGATE_QUOTA_STATUS, ask);
+    let rows = reply.as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{reply}");
+    let id = rows[0]["id"].as_str().unwrap();
+    assert!(id.starts_with("acct-"), "{id}");
+    assert_ne!(rows[0]["label"], full[1]["label"]);
+    assert_eq!(rows[1]["id"], "unnamed");
+    let address = full[1]["label"].as_str().unwrap();
+    assert_eq!(limits.claude_named(address).as_deref(), Some(id));
+    assert_eq!(limits.claude_named("b").as_deref(), Some(id));
+    assert_eq!(limits.claude_named("a"), None);
 }

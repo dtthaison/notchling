@@ -229,6 +229,9 @@ fn a_claude_job_is_titled_with_its_account_unless_it_has_none() {
     assert_eq!(at(&record).agent_type, "Claude Code");
     record.account = Some("work@example.com".into());
     assert_eq!(at(&record).agent_type, "Claude Code · work@example.com");
+    record.account = Some("acct-1".into());
+    record.account_label = Some("w***@e***.com".into());
+    assert_eq!(at(&record).agent_type, "Claude Code · w***@e***.com");
 }
 
 #[cfg(unix)]
