@@ -158,15 +158,15 @@ impl Moving {
     }
 
     fn runs(&self, job: &str) {
+        self.session(json!({"sessionId": CONVERSATION, "jobId": job, "status": "idle"}));
+    }
+
+    fn session(&self, mut session: Value) {
         let folder = self.lane.join("sessions");
         std::fs::create_dir_all(&folder).unwrap();
         let pid = std::process::id();
-        std::fs::write(
-            folder.join(format!("{pid}.json")),
-            json!({"pid": pid, "sessionId": CONVERSATION, "jobId": job, "status": "idle"})
-                .to_string(),
-        )
-        .unwrap();
+        session["pid"] = json!(pid);
+        std::fs::write(folder.join(format!("{pid}.json")), session.to_string()).unwrap();
     }
 
     fn lane_login(&self) -> String {
@@ -385,32 +385,158 @@ fn a_session_move_keeps_its_turn_until_it_ends() {
 }
 
 struct StartsASession {
-    inner: ScriptedHttp,
+    job: &'static str,
     file: OnceLock<PathBuf>,
+}
+
+impl StartsASession {
+    fn of(job: &'static str) -> Arc<StartsASession> {
+        Arc::new(StartsASession {
+            job,
+            file: OnceLock::new(),
+        })
+    }
 }
 
 impl HttpClient for StartsASession {
     fn send(&self, request: &HttpRequest) -> HttpResponse {
-        if let Some(file) = self.file.get() {
+        let token = request.bearer.as_ref().map(|token| token.expose());
+        let mut who = profile(ID1, "one@example.com");
+        if token == Some("test-access-9") {
+            who = profile(ID2, "two@example.com");
+            let file = self.file.get().unwrap();
             let pid = std::process::id();
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            let session = json!({"pid": pid, "sessionId": CONVERSATION, "jobId": JOB});
+            let session = json!({"pid": pid, "sessionId": CONVERSATION, "jobId": self.job});
             std::fs::write(file, session.to_string()).unwrap();
         }
-        self.inner.send(request)
+        HttpResponse {
+            status: 200,
+            body: who.into_bytes(),
+        }
     }
 }
 
 #[test]
-fn a_session_that_starts_while_the_lane_login_is_checked_keeps_the_lane() {
-    let http = Arc::new(StartsASession {
-        inner: ScriptedHttp::new(),
-        file: OnceLock::new(),
-    });
-    for _ in 0..3 {
-        http.inner
-            .answer(PROFILE_URL, 200, &profile(ID2, "two@example.com"));
+fn a_stopped_session_that_starts_again_before_the_lane_closes_holds_it() {
+    const ANOTHER_JOB: &str = "9f8e7d6c";
+    for (tag, job, name) in [
+        ("moved-again", JOB, "fix the build"),
+        ("moved-again-as", ANOTHER_JOB, ANOTHER_JOB),
+    ] {
+        let http = StartsASession::of(job);
+        let m = Moving::over(tag, json!([]), http.clone());
+        m.just_moved();
+        let service = m.lane_login();
+        let pid = std::process::id();
+        let file = m.lane.join("sessions").join(format!("{pid}.json"));
+        http.file.set(file.clone()).unwrap();
+        m.fake.push_output(Ok(LaunchOutput::ok("")));
+        let done = m.move_all().unwrap();
+        assert!(file.is_file(), "{tag}: it started during the check");
+        let told = done["notMoved"].as_str().unwrap();
+        assert!(told.contains(name), "{tag}: {told}");
+        assert!(!told.contains("started again"), "{tag}: {told}");
+        assert_eq!(done["moved"], json!([]), "{tag}: {done}");
+        assert_eq!(m.ran(), [stop(JOB)], "{tag}: never a second time");
+        assert!(m.chain.get(&service, "me").is_some(), "{tag}");
+        m.untouched();
     }
+}
+
+#[test]
+fn a_job_parked_in_a_terminal_does_not_hold_the_move() {
+    let m = Moving::new("moved-parked", json!([]));
+    m.just_moved();
+    m.session(json!({"sessionId": "term", "parkedJobId": JOB}));
+    m.fake.push_output(Ok(LaunchOutput::ok("")));
+    m.fake.push_output(Ok(LaunchOutput::ok(NEW_JOB)));
+    let done = m.move_all().unwrap();
+    assert_eq!(done["moved"], json!([CONVERSATION]), "{done}");
+    assert_eq!(done["errors"], json!({}), "{done}");
+    assert!(!m.lane.exists());
+}
+
+#[test]
+fn an_account_that_cannot_become_the_main_one_ends_the_move_as_failed() {
+    let m = Moving::new("moved-no-switch", json!([]));
+    m.just_moved();
+    m.chain.put(SAVED_SERVICE, ID2, "{}");
+    m.fake.push_output(Ok(LaunchOutput::ok("")));
+    m.fake.push_output(Ok(LaunchOutput::ok(NEW_JOB)));
+    let done = m.move_all().unwrap();
+    assert_eq!(done["closedLane"], "b", "{done}");
+    assert_eq!(done["switchedTo"], Value::Null, "{done}");
+    assert_eq!(done["moved"], json!([]), "{done}");
+    let told = done["notMoved"].as_str().unwrap();
+    assert!(told.contains("couldn't be switched"), "{told}");
+    assert!(told.contains("The b lane is closed"), "{told}");
+    assert_eq!(done["errors"], json!({"accounts": told}), "{done}");
+    assert_eq!(m.ran(), [stop(JOB), start(CONVERSATION, false)]);
+    assert!(m.live_login().contains("test-access-1"), "no switch");
+    assert!(!m.lane.exists());
+}
+
+#[test]
+fn with_no_lane_closed_a_failed_switch_puts_the_sessions_back() {
+    const NO_LANE: &str = "a3a3:0303";
+    let m = Moving::new("moved-no-switch-back", json!([]));
+    m.just_moved();
+    m.fake.push_output(Ok(LaunchOutput::ok("")));
+    m.fake.push_output(Ok(LaunchOutput::ok(NEW_JOB)));
+    let done = m
+        .call(ops::ACCOUNTS_MOVE_ALL, json!({"target": NO_LANE}))
+        .unwrap();
+    let told = done["notMoved"].as_str().unwrap();
+    assert!(told.starts_with("Nothing was moved"), "{told}");
+    assert!(told.contains("were started again"), "{told}");
+    assert_eq!(done["moved"], json!([]), "{done}");
+    assert_eq!(done["errors"], json!({"accounts": told}), "{done}");
+    assert_eq!(m.ran(), [stop(JOB), start(CONVERSATION, true)]);
+    m.untouched();
+}
+
+#[test]
+fn claude_code_in_a_terminal_keeps_its_lane() {
+    let m = Moving::new("moved-terminal", json!([]));
+    let service = m.lane_login();
+    m.session(json!({"sessionId": "term"}));
+    let e = m.call(ops::LANES_REMOVE, json!({"name": "b"})).unwrap_err();
+    assert_eq!(e.message, notchling_locale::accounts::lane_in_use());
+    assert!(m.chain.get(&service, "me").is_some(), "its login stays");
+    assert!(m.lane.join("sessions").is_dir());
+    let lanes = m.call(ops::LANES_LIST, json!({})).unwrap();
+    assert_eq!(lanes["lanes"][0]["name"], "b");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_removed_lane_whose_folder_stays_is_told_and_leaves_the_list() {
+    use std::os::unix::fs::PermissionsExt;
+    let m = Moving::new("moved-folder-stays", json!([]));
+    let locked = m.lane.join("locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(locked.join("file"), "").unwrap();
+    let mode = |mode| {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o500);
+    if std::fs::write(locked.join("probe"), "").is_ok() {
+        return;
+    }
+    let done = m.call(ops::LANES_REMOVE, json!({"name": "b"}));
+    mode(0o700);
+    let told = done.unwrap_err().message;
+    assert!(told.contains("stays on disk"), "{told}");
+    let changed =
+        m.w.room
+            .named(notchling_local_api::topics::ACCOUNTS_CHANGED);
+    assert_eq!(changed.last().unwrap()["lanes"], json!([]));
+}
+
+#[test]
+fn a_session_that_starts_while_the_lane_login_is_checked_keeps_the_lane() {
+    let http = StartsASession::of(JOB);
     let m = Moving::over("moved-late", json!([]), http.clone());
     m.talked(CONVERSATION);
     m.job(

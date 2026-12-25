@@ -551,6 +551,10 @@ impl ActingOps {
         fresh::job_runs(&self.roots, &crate::process_facts::process, job)
     }
 
+    pub(crate) fn conversation_runs(&self, id: &str) -> bool {
+        fresh::conversation_runs(&self.roots, &crate::process_facts::process, id)
+    }
+
     pub(crate) fn typing_locks(&self) -> &TypingLocks {
         &self.typing
     }

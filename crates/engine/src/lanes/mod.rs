@@ -44,14 +44,16 @@ pub enum LaneError {
     NotAscii,
     OutsideLanes,
     BadConfig(String),
+    Login(String),
     Held { lane: String, names: String },
+    InUse,
 }
 
 impl std::fmt::Display for LaneError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             LaneError::Keychain(e) => write!(f, "{e}"),
-            LaneError::Io(e) => write!(f, "{e}"),
+            LaneError::Io(e) | LaneError::Login(e) => write!(f, "{e}"),
             LaneError::NotAscii => {
                 f.write_str("lane folders with non-ASCII characters aren't supported yet")
             }
@@ -60,6 +62,7 @@ impl std::fmt::Display for LaneError {
             LaneError::Held { lane, names } => {
                 f.write_str(&crate::words::accounts::lane_holds_sessions(lane, names))
             }
+            LaneError::InUse => f.write_str(crate::words::accounts::lane_in_use()),
         }
     }
 }

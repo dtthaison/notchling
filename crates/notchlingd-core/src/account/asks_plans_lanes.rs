@@ -303,10 +303,7 @@ impl AccountAsks {
         self.owners(&[Owned::Account(Kind::Claude, acct.raw.clone())], mine)?;
         self.gate(false)?;
         if seen.in_lane(lane).next().is_some() {
-            return Err(bad_why(
-                "Sessions are running in that lane. Move them first.",
-                "in_use",
-            ));
+            return Err(bad_why(words::lane_in_use(), "in_use"));
         }
         let shown = masked(&acct.email, &acct.id);
         let mut change = base("claude");

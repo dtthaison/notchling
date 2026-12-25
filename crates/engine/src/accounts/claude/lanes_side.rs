@@ -2,7 +2,7 @@ use super::profile::{access_token, account_id_from_profile, is_expired, valid_id
 use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, State, SwitchWhy};
 use crate::accounts::Login;
 use crate::control::MoveAllPlan;
-use crate::lanes::{new_name, service_for, take_turn, Lane, Leaving, Turn, TURN_WAIT};
+use crate::lanes::{new_name, service_for, take_turn, Lane, LaneError, Leaving, Turn, TURN_WAIT};
 use crate::sessions::fresh::{by_pid, ProcessOf};
 use crate::sessions::Agent;
 use crate::words::accounts as words;
@@ -14,6 +14,8 @@ pub struct MoveAllAccounts {
     pub switched_to: Option<String>,
     pub errors: Vec<String>,
     pub lane_stays: bool,
+    pub held: Option<String>,
+    pub not_switched: Option<String>,
     pub folder: Option<Lane>,
 }
 
@@ -38,6 +40,7 @@ impl ClaudeAccounts {
         Leaving {
             moving,
             went_on,
+            terminals_stay: true,
             process: self.process(),
             now_secs: self.now_secs(),
         }
@@ -191,22 +194,25 @@ impl ClaudeAccounts {
     ) -> Result<bool, AccountError> {
         let _turn = self.moves_turn()?;
         let _state = self.lock();
-        let Some(lane) = self.give_up_lane(name, &[], allowed)? else {
+        let leaving = Leaving {
+            terminals_stay: false,
+            ..self.leaving(&[], &[])
+        };
+        let Some(lane) = self.give_up_lane(name, &leaving, allowed)? else {
             return Ok(false);
         };
-        let _ = self
-            .env
-            .lanes
-            .remove_folder_after(&lane, &self.leaving(&[], &[]));
-        Ok(true)
+        match self.env.lanes.remove_folder_after(&lane, &leaving) {
+            Ok(()) => Ok(true),
+            Err(e) => Err(err(words::lane_folder_stays(&lane.name, &e.to_string()))),
+        }
     }
 
     fn give_up_lane(
         &self,
         name: &str,
-        moving: &[String],
+        leaving: &Leaving,
         allowed: impl Fn(&Lane) -> bool,
-    ) -> Result<Option<Lane>, AccountError> {
+    ) -> Result<Option<Lane>, LaneError> {
         let mut lanes = self.env.lanes.all();
         let Some(i) = lanes.iter().position(|l| l.name == name) else {
             return Ok(None);
@@ -214,21 +220,11 @@ impl ClaudeAccounts {
         if !allowed(&lanes[i]) {
             return Ok(None);
         }
-        let holds: Vec<String> = self
-            .env
-            .lanes
-            .jobs(&lanes[i], self.process())?
-            .iter()
-            .filter(|job| job.going && !moving.contains(&job.id))
-            .map(|job| job.name().to_string())
-            .collect();
-        if !holds.is_empty() {
-            return Err(err(words::lane_holds_sessions(name, &holds.join(", "))));
-        }
-        self.return_login_verified(&lanes[i])?;
-        self.env
-            .lanes
-            .keep_records(&lanes[i], &self.leaving(moving, &[]))?;
+        self.env.lanes.jobs_to_keep(&lanes[i], leaving)?;
+        self.return_login_verified(&lanes[i])
+            .map_err(|e| LaneError::Login(e.0))?;
+        self.env.lanes.keep_records(&lanes[i], leaving)?;
+        self.env.lanes.jobs_to_keep(&lanes[i], leaving)?;
         self.env.lanes.remove_login(&self.env.keys, &lanes[i])?;
         let gone = lanes.remove(i);
         self.env.lanes.save(&lanes)?;
@@ -271,7 +267,7 @@ impl ClaudeAccounts {
         if let Some(name) = &plan.close_lane {
             let given_up = {
                 let _state = self.lock();
-                self.give_up_lane(name, &plan.job_ids(), |_| true)
+                self.give_up_lane(name, &self.leaving(&plan.job_ids(), &[]), |_| true)
             };
             match given_up {
                 Ok(Some(lane)) => {
@@ -282,6 +278,7 @@ impl ClaudeAccounts {
                 Err(e) => {
                     done.errors
                         .push(format!("Couldn't close the {name} lane: {e}"));
+                    done.held = matches!(e, LaneError::Held { .. }).then(|| e.to_string());
                     done.lane_stays = true;
                     return done;
                 }
@@ -290,9 +287,11 @@ impl ClaudeAccounts {
         if let Some(id) = &plan.switch_main {
             match self.switch_for(id, &SwitchWhy::MOVE_ALL) {
                 Ok(_) => done.switched_to = Some(id.clone()),
-                Err(e) => done
-                    .errors
-                    .push(format!("Couldn't switch the main login: {e}")),
+                Err(e) => {
+                    done.errors
+                        .push(format!("Couldn't switch the main login: {e}"));
+                    done.not_switched = Some(e.0);
+                }
             }
         }
         done

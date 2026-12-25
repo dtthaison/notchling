@@ -150,6 +150,49 @@ fn a_copy_that_went_on_elsewhere_is_not_going() {
 }
 
 #[test]
+fn a_pid_runs_only_in_the_folder_whose_session_it_is() {
+    let (tmp, roots, _) = rig("ondisk-per-folder");
+    for (dir, job, conversation, started) in [
+        ("home/.claude", "0ther0id", "older", 1_000_000),
+        ("lane-b", "5e55a0de", ID, 9_000_000),
+    ] {
+        let record = json!({"state": "done", "sessionId": conversation, "cwd": "demo",
+            "updatedAt": "2026-12-24T14:36:20Z"});
+        let record_file = format!("{dir}/jobs/{job}/state.json");
+        tmp.write(&record_file, &record.to_string());
+        let session = json!({"pid": 77, "sessionId": conversation, "jobId": job,
+            "status": "idle", "startedAt": started});
+        tmp.write(&format!("{dir}/sessions/77.json"), &session.to_string());
+    }
+    let began = |_| Process::Ours {
+        started_ms: Some(9_000_000),
+        ticks: None,
+    };
+    let rows = agents_on_disk(&roots, &began);
+    let at_prompt = |id: &str| rows.iter().find(|row| row.id == id).unwrap().at_prompt;
+    assert!(at_prompt(ID));
+    assert!(!at_prompt("older"), "its own process ended");
+}
+
+#[test]
+fn a_job_parked_in_a_terminal_is_live_but_does_not_run_itself() {
+    let (tmp, _, lane) = rig("ondisk-parked");
+    let here = Path::new(&lane);
+    tmp.write(
+        "lane-b/jobs/5e55a0de/state.json",
+        &state("stopped", "2026-12-24T14:36:20Z"),
+    );
+    for (key, runs) in [("parkedJobId", false), ("jobId", true)] {
+        let session = json!({"pid": 77, "sessionId": "s", key: "5e55a0de"});
+        tmp.write("lane-b/sessions/77.json", &session.to_string());
+        let jobs = lane_jobs(&lane, &[], &|_| RUNS).unwrap();
+        assert_eq!((jobs[0].live, jobs[0].runs), (true, runs), "{key}");
+        assert_eq!(terminal_runs(here, &|_| RUNS), !runs, "{key}");
+        assert!(!terminal_runs(here, &|_| Process::Gone));
+    }
+}
+
+#[test]
 fn a_lane_with_no_jobs_folder_holds_nothing() {
     let (_tmp, _, lane) = rig("ondisk-none");
     assert_eq!(lane_jobs(&lane, &[], &|_| RUNS).unwrap(), []);

@@ -3,7 +3,78 @@ use super::*;
 use crate::accounts::http::TOKEN_URL;
 use crate::control::MoveAllPlan;
 use crate::lanes::service_for;
+use crate::sessions::fresh::Process;
 use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+const RUNS: Process = Process::Ours {
+    started_ms: None,
+    ticks: None,
+};
+static KEPT: OnceLock<PathBuf> = OnceLock::new();
+static LISTED: OnceLock<PathBuf> = OnceLock::new();
+
+fn once_the_record_is_kept(_: u32) -> Process {
+    if KEPT.get().is_some_and(|record| record.exists()) {
+        return RUNS;
+    }
+    Process::Gone
+}
+
+fn once_the_lane_is_off_the_list(_: u32) -> Process {
+    let lanes = LISTED.get().map(std::fs::read_to_string);
+    if lanes.is_some_and(|text| text.is_ok_and(|text| text == "[]")) {
+        return RUNS;
+    }
+    Process::Gone
+}
+
+fn an_ended_job(w: &World, lane: &crate::lanes::Lane) {
+    let folder = format!("home/.claude-lanes/{}", lane.name);
+    let state = json!({"state": "stopped", "name": "fix it", "sessionId": "s"});
+    let session = json!({"pid": 77, "sessionId": "s", "jobId": "5e55a0de"});
+    let record = format!("{folder}/jobs/5e55a0de/state.json");
+    w.tmp.write(&record, &state.to_string());
+    let running = format!("{folder}/sessions/77.json");
+    w.tmp.write(&running, &session.to_string());
+}
+
+#[test]
+fn a_session_that_starts_while_records_are_kept_keeps_the_lane_and_its_login() {
+    let w = world("lane-late-start");
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    w.answers_profile(2);
+    an_ended_job(&w, &lane);
+    let kept = w.tmp.path("home/.claude/jobs/5e55a0de/state.json");
+    KEPT.set(kept.clone()).unwrap();
+    w.store.tell_processes_by(once_the_record_is_kept);
+    let refused = w.store.close_lane(&lane.name).unwrap_err();
+    assert!(refused.0.contains("fix it"), "{}", refused.0);
+    assert!(!refused.0.contains("on disk"), "{}", refused.0);
+    assert!(kept.is_file());
+    assert_eq!(
+        lane_item(&w, &lane)["claudeAiOauth"]["accessToken"],
+        "test-access-2-1"
+    );
+    assert_eq!(w.store.lanes(), vec![lane.clone()]);
+    assert!(Path::new(&lane.path).join("sessions/77.json").is_file());
+}
+
+#[test]
+fn a_lane_folder_that_stays_on_disk_is_reported() {
+    let w = world("lane-folder-stays");
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    w.answers_profile(2);
+    an_ended_job(&w, &lane);
+    LISTED.set(w.tmp.path("data/lanes.json")).unwrap();
+    w.store.tell_processes_by(once_the_lane_is_off_the_list);
+    let told = w.store.close_lane(&lane.name).unwrap_err();
+    assert!(told.0.contains("stays on disk"), "{}", told.0);
+    assert!(told.0.contains("fix it"), "{}", told.0);
+    assert!(w.store.lanes().is_empty());
+    assert!(Path::new(&lane.path).exists());
+}
 
 fn lane_item(w: &World, lane: &crate::lanes::Lane) -> Value {
     let service = service_for(&lane.path).unwrap();

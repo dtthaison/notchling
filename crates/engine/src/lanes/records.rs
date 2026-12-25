@@ -2,7 +2,7 @@ use super::{io, Lane, LaneError, LaneStore};
 use crate::accounts::json_splice::set_top_level;
 use crate::sessions::fresh::{by_pid, ProcessOf};
 use crate::sessions::jobs::{rank, read_jobs};
-use crate::sessions::{lane_jobs, live_jobs, LaneJob};
+use crate::sessions::{lane_jobs, live_jobs, same_session, terminal_runs, LaneJob};
 use crate::transcript::util::parse_object;
 use serde_json::Value;
 use std::fs;
@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 pub struct Leaving<'a> {
     pub moving: &'a [String],
     pub went_on: &'a [String],
+    pub terminals_stay: bool,
     pub process: ProcessOf,
     pub now_secs: u64,
 }
@@ -21,9 +22,19 @@ impl Leaving<'static> {
         Leaving {
             moving: &[],
             went_on: &[],
+            terminals_stay: false,
             process: by_pid,
             now_secs,
         }
+    }
+}
+
+impl Leaving<'_> {
+    fn held_by(&self, job: &LaneJob) -> bool {
+        if self.went_on.contains(&job.id) {
+            return false;
+        }
+        job.runs || (job.going && !self.moving.contains(&job.id))
     }
 }
 
@@ -120,21 +131,35 @@ impl LaneStore {
         Ok(to)
     }
 
-    pub fn keep_records(&self, lane: &Lane, leaving: &Leaving) -> Result<(), LaneError> {
-        let dir = self.own_folder(lane)?;
+    fn name_of(&self, job: &LaneJob) -> String {
+        let kept = || read_jobs(&self.main_dir).remove(&job.id);
+        let state = job.state.clone().or_else(kept);
+        let known = LaneJob {
+            state,
+            ..job.clone()
+        };
+        known.name().to_string()
+    }
+
+    pub fn jobs_to_keep(&self, lane: &Lane, leaving: &Leaving) -> Result<Vec<LaneJob>, LaneError> {
         let jobs = self.jobs(lane, leaving.process)?;
-        let expected = |id: &String| leaving.moving.contains(id) || leaving.went_on.contains(id);
-        let held: Vec<&str> = jobs
-            .iter()
-            .filter(|job| job.going && !expected(&job.id))
-            .map(LaneJob::name)
-            .collect();
+        let held = jobs.iter().filter(|job| leaving.held_by(job));
+        let held: Vec<String> = held.map(|job| self.name_of(job)).collect();
         if !held.is_empty() {
             return Err(LaneError::Held {
                 lane: lane.name.clone(),
                 names: held.join(", "),
             });
         }
+        if !leaving.terminals_stay && terminal_runs(Path::new(&lane.path), &leaving.process) {
+            return Err(LaneError::InUse);
+        }
+        Ok(jobs)
+    }
+
+    pub fn keep_records(&self, lane: &Lane, leaving: &Leaving) -> Result<(), LaneError> {
+        let dir = self.own_folder(lane)?;
+        let jobs = self.jobs_to_keep(lane, leaving)?;
         let main = self.main_dir.join("jobs");
         let known = read_jobs(&self.main_dir);
         let running = live_jobs(&self.main_dir, &leaving.process);
@@ -149,7 +174,9 @@ impl LaneStore {
                 continue;
             };
             let talk = conversation(state);
-            let same = |other: &Value| talk.is_some() && conversation(other) == talk;
+            let same = |other: &Value| {
+                same_session(state, other) || (talk.is_some() && conversation(other) == talk)
+            };
             let newer_there = known
                 .values()
                 .any(|other| same(other) && rank(other).updated_ms >= rank(state).updated_ms);

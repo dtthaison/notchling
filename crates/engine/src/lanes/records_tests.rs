@@ -166,16 +166,96 @@ fn a_copy_that_fails_leaves_the_source() {
 }
 
 #[test]
+fn a_job_that_went_on_to_a_new_conversation_replaces_its_older_copy() {
+    let first = json!({"state": "stopped", "sessionId": FIRST, "updatedAt": EARLY});
+    let mut second = first.clone();
+    second["resumeSessionId"] = json!(SECOND);
+    second["updatedAt"] = json!(LATE);
+    for (tag, theirs, mine) in [
+        ("records-went-further", &first, &second),
+        ("records-stayed-behind", &second, &first),
+    ] {
+        let (_tmp, store, lane) = rig(tag);
+        job(&store.main_dir, "5e55a0de", theirs);
+        job(Path::new(&lane.path), "5e55a0de", mine);
+        store.remove_folder(&lane, 9).unwrap();
+        assert_eq!(read(&store.main_dir, "5e55a0de"), second, "{tag}");
+        let aside = store.kept_dir().join("work-9");
+        assert_eq!(read(&aside, "5e55a0de"), first, "{tag}");
+    }
+}
+
+#[test]
 fn another_conversation_under_the_same_job_name_is_set_aside() {
     let (_tmp, store, lane) = rig("records-aside");
-    let here = Path::new(&lane.path);
-    let old = json!({"state": "stopped", "sessionId": FIRST});
-    job(&store.main_dir, "5e55a0de", &old);
-    let newer = json!({"state": "stopped", "sessionId": FIRST, "resumeSessionId": SECOND});
-    job(here, "5e55a0de", &newer);
+    let theirs = json!({"state": "stopped", "sessionId": FIRST, "updatedAt": EARLY});
+    let mine = json!({"state": "stopped", "sessionId": SECOND, "updatedAt": LATE});
+    job(&store.main_dir, "5e55a0de", &theirs);
+    job(Path::new(&lane.path), "5e55a0de", &mine);
     store.remove_folder(&lane, 9).unwrap();
+    assert_eq!(read(&store.main_dir, "5e55a0de"), theirs);
+    assert_eq!(read(&store.kept_dir().join("work-9"), "5e55a0de"), mine);
+}
+
+#[test]
+fn a_copy_cut_short_in_the_main_login_does_not_count_as_the_record() {
+    let (_tmp, store, lane) = rig("records-cut-short");
+    let state = json!({"state": "stopped", "sessionId": FIRST, "updatedAt": LATE});
+    job(&store.main_dir, ".5e55a0de.part", &state);
+    job(Path::new(&lane.path), "5e55a0de", &state);
+    store.remove_folder(&lane, 9).unwrap();
+    assert_eq!(read(&store.main_dir, "5e55a0de"), state);
+    assert!(!store.kept_dir().exists());
+}
+
+#[test]
+fn a_job_being_moved_holds_the_lane_only_while_it_runs_there_itself() {
+    let state = json!({"state": "stopped", "name": "fix it", "sessionId": FIRST});
+    let pid = std::process::id();
+    let moving = ["5e55a0de".to_string()];
+    let leaving = Leaving {
+        moving: &moving,
+        terminals_stay: true,
+        ..Leaving::at(9)
+    };
+    for (tag, key, holds) in [
+        ("records-again", "jobId", true),
+        ("records-parked", "parkedJobId", false),
+    ] {
+        let (tmp, store, lane) = rig(tag);
+        job(Path::new(&lane.path), "5e55a0de", &state);
+        tmp.write(
+            &format!("home/.claude-lanes/work/sessions/{pid}.json"),
+            &json!({"pid": pid, "sessionId": FIRST, key: "5e55a0de"}).to_string(),
+        );
+        let done = store.keep_records(&lane, &leaving);
+        let refused = done.err().map(|e| e.to_string()).unwrap_or_default();
+        assert_eq!(refused.contains("fix it"), holds, "{tag}: {refused}");
+        let moved = store.main_dir.join("jobs/5e55a0de").exists();
+        assert_eq!(moved, !holds, "{tag}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_older_record_comes_back_when_the_newer_one_cannot_take_its_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_tmp, store, lane) = rig("records-put-back");
+    let jobs = Path::new(&lane.path).join("jobs");
+    let old = json!({"state": "stopped", "sessionId": FIRST, "updatedAt": EARLY});
+    let new = json!({"state": "stopped", "sessionId": FIRST, "updatedAt": LATE});
+    job(&store.main_dir, "5e55a0de", &old);
+    job(Path::new(&lane.path), "5e55a0de", &new);
+    let mode = |mode| fs::set_permissions(&jobs, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    if fs::write(jobs.join("probe"), "").is_ok() {
+        return;
+    }
+    let refused = store.keep_records(&lane, &Leaving::at(9));
+    mode(0o700);
+    assert!(refused.is_err());
     assert_eq!(read(&store.main_dir, "5e55a0de"), old);
-    assert_eq!(read(&store.kept_dir().join("work-9"), "5e55a0de"), newer);
+    assert_eq!(read(Path::new(&lane.path), "5e55a0de"), new);
 }
 
 #[test]

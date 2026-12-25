@@ -314,25 +314,42 @@ impl Ctx {
             errors.insert("accounts".into(), accounts.errors.join(" "));
         }
         if accounts.lane_stays {
-            let why = words::move_all_not_closed();
-            return self.go_back(&acting, &plan, &ran, why, errors);
+            let mut why = words::move_all_not_closed().to_string();
+            if let Some(held) = &accounts.held {
+                why = format!("{why} {held}");
+            }
+            return self.go_back(&acting, &plan, &ran, &why, errors);
+        }
+        let not_switched = accounts.not_switched.as_deref();
+        if let (Some(why), None) = (not_switched, &accounts.folder) {
+            errors.remove("accounts");
+            let why = words::move_all_not_switched(why);
+            return self.go_back(&acting, &plan, &ran, &why, errors);
         }
         let mut moved = Vec::new();
         let mut went_on = Vec::new();
-        for (job, _) in planned(&plan, &acting) {
-            if !stopped.contains(&job.job_id) {
+        let mut lost = Vec::new();
+        for (job, name) in planned(&plan, &acting) {
+            let goes_back = not_switched.is_some() && !job.closing;
+            let (from, start) = match goes_back {
+                true => (&ran, &job.back),
+                false => (&stopped, &job.resume),
+            };
+            if !from.contains(&job.job_id) {
                 continue;
             }
-            match acting.run_raw(&job.resume) {
+            match acting.run_raw(start) {
                 Ok(_) => {
                     moved.push(job.agent_id);
                     went_on.push(job.job_id);
                 }
                 Err(e) => {
-                    errors.insert(
-                        job.agent_id,
-                        format!("Stopped, but couldn't resume it on the main login: {e}"),
-                    );
+                    let why = match goes_back {
+                        true => words::move_all_not_back(&e.to_string()),
+                        false => format!("Stopped, but couldn't resume it on the main login: {e}"),
+                    };
+                    errors.insert(job.agent_id, why);
+                    lost.push(name);
                 }
             }
         }
@@ -341,10 +358,19 @@ impl Ctx {
                 errors.insert("lane".into(), words::lane_folder_stays(&lane.name, &e.0));
             }
         }
-        self.done(
-            json!({"closedLane": accounts.closed_lane, "switchedTo": accounts.switched_to,
-            "moved": moved, "errors": errors}),
-        )
+        let mut reply = json!({"closedLane": accounts.closed_lane,
+            "switchedTo": accounts.switched_to, "moved": moved});
+        if let (Some(why), Some(lane)) = (not_switched, &accounts.closed_lane) {
+            let mut told = words::move_all_closed_not_switched(lane, why);
+            if !lost.is_empty() {
+                told = format!("{told} {}", words::move_all_stay_stopped(&lost.join(", ")));
+            }
+            errors.insert("accounts".into(), told.clone());
+            reply["moved"] = json!([]);
+            reply["notMoved"] = json!(told);
+        }
+        reply["errors"] = json!(errors);
+        self.done(reply)
     }
 
     fn go_back(
@@ -358,7 +384,8 @@ impl Ctx {
         let mut back = false;
         let mut lost = Vec::new();
         for (job, name) in planned(plan, acting) {
-            if !ran.contains(&job.job_id) {
+            let again = acting.job_runs(&job.job_id) || acting.conversation_runs(&job.agent_id);
+            if again || !ran.contains(&job.job_id) {
                 continue;
             }
             match acting.run_raw(&job.back) {
@@ -522,8 +549,9 @@ impl OpGroup for AccountsOps {
             ops::LANES_REMOVE => {
                 let name = text_arg(args, "name")?.to_string();
                 self.slow(ops::LANES_REMOVE, move |ctx| {
-                    let removed = ctx.store.close_lane(&name).map_err(failed)?;
-                    ctx.done(json!({"removed": removed}))
+                    let removed = ctx.store.close_lane(&name);
+                    ctx.changed();
+                    Ok(json!({"removed": removed.map_err(failed)?}))
                 })
             }
             _ => Err(ApiError::internal(format!("{op} has no handler"))),

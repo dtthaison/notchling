@@ -7,6 +7,7 @@ use crate::transcript::continued;
 use crate::transcript::util::modified_secs;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 pub struct Probes<'a> {
     pub is_alive: &'a dyn Fn(u32) -> bool,
@@ -80,6 +81,17 @@ impl Monitor {
     }
 
     pub fn poll(&mut self, roots: &Roots, probes: &Probes, now_ms: i64) -> Vec<Agent> {
+        let alive = |dir: &Path| read_sessions(dir, probes.is_alive);
+        self.poll_sessions(roots, &alive, probes.host_app, now_ms)
+    }
+
+    pub(crate) fn poll_sessions(
+        &mut self,
+        roots: &Roots,
+        sessions_in: &dyn Fn(&Path) -> Vec<Value>,
+        host_app: &dyn Fn(u32) -> Option<String>,
+        now_ms: i64,
+    ) -> Vec<Agent> {
         let mut result: Vec<Agent> = Vec::new();
         let mut live: HashMap<String, Agent> = HashMap::new();
         let mut lanes: HashMap<String, String> = HashMap::new();
@@ -92,7 +104,7 @@ impl Monitor {
 
         for config in config_dirs(roots) {
             let lane_path = config.lane.as_ref().map(|l| l.path.clone());
-            let sessions = read_sessions(&config.dir, probes.is_alive);
+            let sessions = sessions_in(&config.dir);
             let jobs = read_jobs(&config.dir);
 
             let mut session_by_job: HashMap<String, &Value> = HashMap::new();
@@ -159,7 +171,7 @@ impl Monitor {
                     }
                     continue;
                 }
-                let Some(mut agent) = agent_from_session(s, probes.host_app) else {
+                let Some(mut agent) = agent_from_session(s, host_app) else {
                     continue;
                 };
                 agent.config_dir = lane_path.clone();
