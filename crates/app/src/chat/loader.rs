@@ -40,6 +40,7 @@ pub struct Loaded {
     pub subagent_counts: Counts,
     pub fan_shells: Vec<BackgroundShell>,
     pub delegated: HashSet<String>,
+    pub pruned: HashSet<String>,
     pub job_parents: HashSet<String>,
     pub folders_gone: HashSet<String>,
     pub subagent: Option<(String, Arc<Conversation>)>,
@@ -195,7 +196,11 @@ impl Loader {
             HashMap::new()
         };
         let delegations = self.root.delegations();
-        let delegated = super::delegated::hidden_in(&self.root.data_dir);
+        let delegated = super::delegated::hidden(&delegations);
+        let folder = super::delegated::folder(&self.root.data_dir);
+        let pruned = notchling_engine::delegate::record::dropped_rows(&folder)
+            .into_iter()
+            .collect();
         let job_parents = {
             let now = now_ms as f64 / 1000.0;
             let alive = &notchling_engine::delegate::record::pid_alive;
@@ -265,6 +270,7 @@ impl Loader {
             subagent_counts,
             fan_shells,
             delegated,
+            pruned,
             job_parents,
             folders_gone,
             subagent,

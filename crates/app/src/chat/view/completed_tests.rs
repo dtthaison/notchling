@@ -125,6 +125,118 @@ fn delegated_runs_of_codex_and_notchling_agent_are_not_listed(cx: &mut TestAppCo
     }
 }
 
+fn pruned(s: &Scratch, ids: &[&str]) {
+    s.write("notchling/delegations/pruned-rows.txt", &ids.join("\n"));
+}
+
+fn claude_live(s: &Scratch, id: &str) {
+    let pid = std::process::id();
+    s.write(
+        &format!("claude/projects/-w-app/{id}.jsonl"),
+        "{\"type\":\"user\",\"cwd\":\"/w/app\",\"message\":{\"role\":\"user\",\"content\":\"Resumed\"}}\n",
+    );
+    s.write(
+        &format!("claude/sessions/{pid}.json"),
+        &format!(
+            r#"{{"sessionId":"{id}","pid":{pid},"cwd":"/w/app","status":"idle","name":"resumed run","startedAt":1794160000000}}"#
+        ),
+    );
+}
+
+fn selected(chat: &Entity<ChatView>, window: &mut VisualTestContext) -> Option<String> {
+    window.update(|_, cx| chat.read(cx).selected.clone())
+}
+
+#[gpui::test]
+fn an_agent_run_the_user_opened_stays_when_it_ends_as_a_delegated_one(cx: &mut TestAppContext) {
+    let s = Scratch::new("completed-opened-job");
+    agent_session(&s, "ag-other");
+    agent_session(&s, "ag-run");
+    let (chat, mut window) = open(cx, s.path());
+    for id in ["notchling:ag-other", "notchling:ag-run"] {
+        act(&chat, &mut window, |view, cx| view.select(id, cx));
+    }
+    delegated(s.path(), "agent", "ag-run");
+    act(&chat, &mut window, |view, cx| view.reload_now(cx));
+    assert_eq!(
+        selected(&chat, &mut window).as_deref(),
+        Some("notchling:ag-run")
+    );
+    act(&chat, &mut window, |view, cx| {
+        view.select("notchling:ag-other", cx)
+    });
+    act(&chat, &mut window, |view, cx| view.reload_now(cx));
+    let have = held(&chat, &mut window);
+    assert!(have.iter().any(|id| id == "notchling:ag-run"), "{have:?}");
+}
+
+#[gpui::test]
+fn the_run_chat_is_showing_stays_when_it_ends_as_a_delegated_one(cx: &mut TestAppContext) {
+    let s = Scratch::new("completed-shown-job");
+    agent_session(&s, "ag-one");
+    agent_session(&s, "ag-two");
+    let (chat, mut window) = open(cx, s.path());
+    let shown = selected(&chat, &mut window).expect("a row is selected");
+    let other = if shown == "notchling:ag-one" {
+        "notchling:ag-two"
+    } else {
+        "notchling:ag-one"
+    };
+    delegated(s.path(), "agent", shown.trim_start_matches("notchling:"));
+    act(&chat, &mut window, |view, cx| view.reload_now(cx));
+    assert_eq!(selected(&chat, &mut window), Some(shown.clone()));
+    act(&chat, &mut window, |view, cx| view.select(other, cx));
+    act(&chat, &mut window, |view, cx| view.reload_now(cx));
+    let have = held(&chat, &mut window);
+    assert!(!have.contains(&shown), "never opened by the user: {have:?}");
+}
+
+#[gpui::test]
+fn a_delegated_run_taken_over_here_is_not_skipped_by_completed(cx: &mut TestAppContext) {
+    let s = Scratch::new("completed-taken-over");
+    pruned(&s, &["codex:took-over", "codex:untouched"]);
+    let (chat, mut window) = open(cx, s.path());
+    act(&chat, &mut window, |view, _| {
+        view.used.insert("codex:took-over".into(), 0.0);
+        view.mark_used("codex:mine");
+    });
+    let skip = window.update(|_, cx| chat.read(cx).past_skip());
+    assert!(!skip.contains("codex:took-over"), "{skip:?}");
+    assert!(skip.contains("codex:untouched"), "{skip:?}");
+}
+
+#[gpui::test]
+fn a_delegated_claude_run_opened_here_is_listed_in_completed(cx: &mut TestAppContext) {
+    let s = Scratch::new("completed-claude-job");
+    claude_past(&s);
+    pruned(&s, &[PAST]);
+    let (chat, mut window) = open(cx, s.path());
+    let listed = |chat: &Entity<ChatView>, window: &mut VisualTestContext| {
+        window.update(|_, cx| {
+            let items = chat.read(cx).past.items.iter();
+            items.map(|item| item.id.clone()).collect::<Vec<_>>()
+        })
+    };
+    act(&chat, &mut window, |view, cx| view.toggle_completed(cx));
+    assert!(listed(&chat, &mut window).is_empty(), "not opened yet");
+    act(&chat, &mut window, |view, cx| {
+        view.select(PAST, cx);
+        view.toggle_completed(cx);
+        view.toggle_completed(cx);
+    });
+    assert_eq!(listed(&chat, &mut window), [PAST]);
+}
+
+#[gpui::test]
+fn a_resumed_claude_run_with_a_pruned_record_is_listed_while_live(cx: &mut TestAppContext) {
+    let s = Scratch::new("completed-resumed");
+    claude_live(&s, "resumed-run");
+    pruned(&s, &["resumed-run"]);
+    let (chat, mut window) = open(cx, s.path());
+    let have = held(&chat, &mut window);
+    assert!(have.iter().any(|id| id == "resumed-run"), "{have:?}");
+}
+
 #[gpui::test]
 fn completed_rows_stay_among_the_sessions_after_a_close_and_a_reload(cx: &mut TestAppContext) {
     let s = Scratch::new("completed-reload");

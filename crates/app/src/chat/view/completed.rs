@@ -52,7 +52,8 @@ impl ChatView {
 
     fn past_skip(&self) -> HashSet<String> {
         let mut skip = hidden_ids(&self.sessions, &self.past);
-        skip.extend(self.delegated.iter().cloned());
+        let delegated = self.delegated.iter().chain(&self.pruned);
+        skip.extend(delegated.filter(|id| !self.used.contains_key(*id)).cloned());
         skip
     }
 
