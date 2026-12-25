@@ -4,6 +4,7 @@ use crate::github::types::hash_text;
 use crate::github::write::{component, repo_path};
 use crate::github::{Error, Repo};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use notchling_engine::forge::links;
 use serde_json::{json, Value};
 
 pub const BRANCH_PREFIX: &str = "agent/delivery-config-";
@@ -346,7 +347,7 @@ fn finish(rest: &dyn Rest, repo: &Repo, send: Push) -> Result<Opened, Failure> {
         .ok_or(Failure::Github("github_response"))?;
     Ok(Opened {
         number,
-        url: format!("https://github.com/{repo}/pull/{number}"),
+        url: links::pull_page(&repo.full(), number),
         branch: branch.to_string(),
         base: base.to_string(),
         adopt,

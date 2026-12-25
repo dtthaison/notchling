@@ -1,6 +1,7 @@
 use super::config::{sha256_hex, ResolvedSet};
 use super::ledger::{Kind, Print, DAY_MS, MAX_KEY};
 use super::repo::is_repo_key;
+use notchling_engine::forge::links;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -201,7 +202,7 @@ impl Pin {
                 "--quiet".into(),
                 "--no-tags".into(),
                 "--no-recurse-submodules".into(),
-                format!("https://github.com/{}.git", self.repo),
+                links::clone_address(&self.repo),
                 self.commit.clone(),
             ],
             vec![

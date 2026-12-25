@@ -4,6 +4,7 @@ use crate::outputs_ops::OutputsOps;
 use crate::work_ops::title_for;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::bridge::wire::BridgeFailure;
+use notchling_engine::forge::links;
 use notchling_local_api::{ops, ApiError, ErrorCode};
 use notchling_work::bots::{State, WorkItem};
 use serde_json::{json, Value};
@@ -18,7 +19,6 @@ const FINISHED: [&str; 2] = ["done", "closed"];
 const NO_BOTS: &str = "This Mac has no bots.";
 const NO_POSTER: &str = "Posting is not set up on this Mac.";
 const EDIT_USAGE: &str = "bots.verdictEdit takes {\"itemId\": text, \"text\": text}";
-const PR_HOST: &str = "https://github.com/";
 const WEEK_ROWS: [&str; 3] = ["building", "review", "parked"];
 
 pub struct WorkBridge {
@@ -312,9 +312,7 @@ impl WorkBridge {
             }
             return;
         }
-        let pr_ok = progress["pr"]["url"]
-            .as_str()
-            .is_some_and(|url| url.starts_with(PR_HOST));
+        let pr_ok = progress["pr"]["url"].as_str().is_some_and(links::is_page);
         if !pr_ok {
             if let Some(map) = progress.as_object_mut() {
                 map.remove("pr");

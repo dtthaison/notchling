@@ -8,6 +8,7 @@ use crate::github::scrub::scrub;
 use crate::github::write::{repo_path, AppClient, Token};
 use crate::github::{Error, GitHub, Page, Repo, TimelinePage};
 use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_engine::forge::links;
 use notchling_engine::store;
 use notchling_locale as t;
 use rusqlite::{params, OptionalExtension};
@@ -693,11 +694,7 @@ fn github_failure(error: Error) -> Failure {
 
 impl ReviewPublisher<'_> {
     fn url(&self, id: u64) -> String {
-        format!(
-            "https://github.com/{}/pull/{}#pullrequestreview-{id}",
-            self.repo.full(),
-            self.number
-        )
+        links::review_page(&self.repo.full(), self.number, id)
     }
 
     pub fn existing(&self) -> Result<Option<ResultRef>, Failure> {
@@ -754,11 +751,7 @@ impl ReviewPublisher<'_> {
         let item = format!("{}#{}", self.repo.full().to_ascii_lowercase(), self.number);
         let key = format!("review:{item}:{}:review", self.head_sha);
         let recovered = self.existing()?;
-        let target = format!(
-            "https://github.com/{}/pull/{}",
-            self.repo.full(),
-            self.number
-        );
+        let target = links::pull_page(&self.repo.full(), self.number);
         let row = self
             .store
             .review_intent(self, &key, &item, &target, recovered.is_some())?;

@@ -1,6 +1,7 @@
 use crate::bots_verify::{StrangerAsk, Target, Verifier};
 use crate::bots_verify_repro::remote::project_organization;
 use crate::inbox_ops::{InboxOps, Responder};
+use notchling_engine::forge::links;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
 use notchling_locale as t;
 use notchling_work::bots::verify::issue_hash;
@@ -38,7 +39,7 @@ pub fn stranger_item(repo: &str, number: u64, title: &str, created_ms: i64) -> I
             },
         ],
         state: State::Open,
-        open: Some(json!({"url": format!("https://github.com/{repo}/issues/{number}")})),
+        open: Some(json!({"url": links::issue_page(repo, number)})),
         ..Default::default()
     }
 }

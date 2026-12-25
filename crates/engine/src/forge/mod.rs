@@ -2,6 +2,7 @@ pub mod check_run;
 pub mod error;
 pub mod fake;
 pub mod github;
+pub mod links;
 pub mod permission;
 pub mod repo_id;
 
