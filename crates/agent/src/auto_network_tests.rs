@@ -4,7 +4,10 @@ use super::*;
 use crate::auto_hard_ask::{AGENT_SETTINGS, RULE_ASKS, SECRET_READ};
 use crate::auto_shell::{INLINE, NOT_PLAIN, PUSHES, REMOTE, SENDS, STDIN};
 use crate::permission::Verdict;
+use crate::sandbox_paths::{Sandbox, Settings};
 use crate::sandbox_permissions::prompt_grant;
+use crate::secrets::MapEnv;
+use crate::shell_confined::THROUGH_NOTCHLING;
 use crate::tools::{bash::Bash, Tool};
 
 const PAGE: &str = "https://files.example/listing/alpha-beta-gamma";
@@ -38,7 +41,11 @@ fn told() -> Run {
 }
 
 fn swapped(run: &mut Run, command: &str) -> Option<(Value, String)> {
-    let input = json!({"command": command, "unsandboxed": true, "timeout": 5000});
+    swapped_from(run, command, "unsandboxed")
+}
+
+fn swapped_from(run: &mut Run, command: &str, field: &str) -> Option<(Value, String)> {
+    let input = json!({"command": command, field: true, "timeout": 5000});
     let detail = Bash::default().detail(&input);
     let request = Request {
         class: Class::Shell,
@@ -52,7 +59,8 @@ fn swapped(run: &mut Run, command: &str) -> Option<(Value, String)> {
         &input,
         &Masker::none(),
         &mut |state, by, reason| {
-            assert_eq!((state, by), ("allow", "reviewer"));
+            assert_eq!(state, "allow");
+            assert!(matches!(by, "reviewer" | "mode"), "{by}");
             said = reason.unwrap_or_default().to_string();
         },
     )?;
@@ -417,6 +425,188 @@ fn a_call_that_ran_or_needs_more_than_the_network_is_not_tried_with_it() {
         assert_eq!(swapped(&mut run, &command), None, "{command}");
     }
     assert_eq!(run.reviewer.quoted(), [false; 0]);
+}
+
+fn with_the_temps_of_a_session(run: &mut Run) {
+    let vars = [("HOME", "/home/made-up"), ("TMPDIR", "/made-up/T/")];
+    let env = MapEnv(vars.map(|(k, v)| (k.into(), v.into())).into());
+    let folder = run.folder.path().to_path_buf();
+    let settings = Settings {
+        added: &[],
+        mode: Mode::Auto,
+        network: false,
+        disabled: false,
+        probe: false,
+    };
+    let sandbox = Sandbox::new(&folder, &folder.join(".agent"), &env, None, settings).unwrap();
+    assert_eq!(sandbox.temps, ["/tmp", "/made-up/T/"].map(PathBuf::from));
+    let place = Place::new(&folder, &[], &sandbox.temps, sandbox.home.as_deref());
+    run.reach(true, place);
+}
+
+#[test]
+fn a_download_into_tmp_goes_to_the_reviewer_in_a_real_session() {
+    let command = "# note\ncurl -sL --max-time 10 \"https://cdn.example/a.js\" 2>/dev/null > /tmp/made-up/a.js\nwc -c /tmp/made-up/a.js";
+    for quoted in [false, true] {
+        for field in ["network", "unsandboxed"] {
+            let mut run = told();
+            if quoted {
+                let seen = "https://cdn.example/a.js saved as /tmp/made-up/a.js";
+                run.permissions.observe_from("Bash", seen);
+            }
+            with_the_temps_of_a_session(&mut run);
+            if field == "network" {
+                assert_eq!(swapped_from(&mut run, command, field), None);
+                let input = json!({"command": command, "network": true});
+                let held = run.call(Access::Networked, Class::Shell, "Bash", input);
+                assert_eq!(held, None, "{quoted}");
+            } else {
+                let (input, said) = swapped(&mut run, command).unwrap();
+                assert_eq!(input["network"], true, "{quoted}");
+                assert!(said.starts_with(NETWORK_FIRST), "{said}");
+            }
+            assert_eq!(run.reviewer.quoted(), [quoted], "{field}");
+            assert_eq!(run.asked.count(), 0, "{field} {quoted}");
+        }
+    }
+}
+
+const UNREAD: &[&str] = &[
+    "for f in a b; do echo \"== $f\"; wc -c notes.txt; done",
+    "for f in a b; do cargo test $f; done",
+    "python3 - <<'E'\nprint(1)\nE",
+    "python3 -c 'print(1)'; for f in a b; do echo $f; done",
+    "echo x > made.py && python3 made.py",
+];
+
+const STARTS_MORE: &[&str] = &[
+    "curl -sX POST https://other.example/a",
+    "wget --post-data=a https://other.example/a",
+    "ssh files.example",
+    "npm ci",
+    "pip install a",
+    "apt-get install a",
+    "cargo install a",
+    "go get a",
+    "git fetch origin",
+    "git pull",
+    "git remote update",
+    "git push",
+    "kill 4242",
+    "open notes.txt",
+    "/usr/bin/open notes.txt",
+    "ls | xargs open",
+    "find . -name notes.txt -exec open {} ';'",
+    "echo \"$(open notes.txt)\"",
+    "osascript a.scpt",
+    "launchctl list",
+    "security list-keychains",
+];
+
+#[test]
+fn a_command_the_strict_checks_cannot_read_is_tried_in_the_sandbox_first() {
+    let mut run = told();
+    for command in UNREAD {
+        let (input, said) = swapped(&mut run, command).expect(command);
+        assert_eq!(input, json!({"command": command, "timeout": 5000}));
+        assert!(said.starts_with(SANDBOXED_FIRST), "{command}: {said}");
+        assert_eq!(swapped(&mut run, command), None, "{command}");
+        assert!(run.shell(false, command).is_some(), "{command}");
+    }
+    assert_eq!(run.asked.count(), UNREAD.len());
+}
+
+#[test]
+fn an_unread_command_that_starts_more_than_the_sandbox_has_stays_with_the_user() {
+    let mut run = told();
+    for step in STARTS_MORE {
+        for command in [
+            format!("for f in a b; do echo $f; done; {step}"),
+            format!("for f in a b; do {step}; done"),
+        ] {
+            for field in ["unsandboxed", "network"] {
+                let swap = swapped_from(&mut run, &command, field);
+                assert_eq!(swap, None, "{field}: {command}");
+            }
+            assert!(networked(&mut run, &command).is_some(), "{command}");
+        }
+    }
+    assert_eq!(run.reviewer.quoted(), [false; 0]);
+}
+
+#[test]
+fn a_command_that_needs_no_network_runs_without_the_one_it_asked_for() {
+    for command in [
+        "grep -n emulator-5554-made-up notes.txt",
+        "python3 -c \"print(open('notes.txt').read())\"",
+        "python3 -c \"print('https://other.example/a'.split('/'))\"",
+        "for f in a b; do python3 -c \"print('$f')\"; done",
+        "for f in a b; do grep -c $f notes.txt; done",
+    ] {
+        let mut run = told();
+        let (input, said) = swapped_from(&mut run, command, "network").expect(command);
+        assert_eq!(input, json!({"command": command, "timeout": 5000}));
+        assert!(said.starts_with(OFFLINE_FIRST), "{command}: {said}");
+        let reach = run.reviewer.each(|seen| seen.reach.clone());
+        assert!(reach.iter().all(|reach| !reach.contains("network on")));
+        assert_eq!(run.asked.count(), 0, "{command}");
+        assert_eq!(swapped_from(&mut run, command, "network"), None);
+        assert!(networked(&mut run, command).is_some(), "{command}");
+    }
+}
+
+#[test]
+fn a_command_that_may_need_the_network_it_asked_for_stays_with_the_user() {
+    let mut run = told();
+    wrote(&mut run, "made.sh", "ls\n");
+    write(&run, ".env", "KEY=1\n");
+    for command in [
+        "python3 -c \"import urllib.request as u; u.urlopen('https://other.example/a')\"",
+        "python3 -c \"import subprocess; subprocess.run(['curl', 'other.example'])\"",
+        "python3 - <<'E'\nimport requests\nE",
+        "node -e \"fetch('https://other.example/a')\"",
+        "node -e \"require('https').get('https://other.example/a')\"",
+        "sh made.sh",
+        "for f in a b; do sh made.sh; done",
+        "for f in a b; do cat .env; done",
+        "for f in a b; do notchling accounts switch $f; done",
+    ] {
+        let swap = swapped_from(&mut run, command, "network");
+        assert_eq!(swap, None, "{command}");
+        assert!(networked(&mut run, command).is_some(), "{command}");
+    }
+    assert_eq!(run.reviewer.quoted(), [false; 0]);
+}
+
+#[test]
+fn inline_code_that_names_notchlings_socket_stays_with_the_user() {
+    let mut run = told();
+    let mut place = Place::new(run.folder.path(), &[], &[], None);
+    place.set_notchling(&["/work/own-data", "/work/own-data/d.sock"].map(PathBuf::from));
+    run.reach(true, place);
+    for command in [
+        "python3 -c \"s.connect('/x/notchlingd.sock')\"",
+        "python3 -c \"p = home / 'Library' / 'Application Support' / 'Notchling'\"",
+        "python3 -c \"p = '/x/Library/Application Support/Notchling/a'\"",
+        "python3 -c \"p = os.environ['NOTCHLING_SOCKET']\"",
+        "python3 -c \"s.connect('/work/own-data/d.sock')\"",
+        "node -e \"net.connect('/x/notchlingd.sock')\"",
+        "S=/x/notchlingd.sock python3 -c 'print(1)'",
+        "python3 - <<'E'\ns.connect('/x/notchlingd.sock')\nE",
+    ] {
+        let held = run.shell(true, command).unwrap_or_default();
+        assert!(held.contains(THROUGH_NOTCHLING), "{command}: {held}");
+        assert_eq!(swapped(&mut run, command), None, "{command}");
+    }
+    assert_eq!(run.reviewer.quoted(), [false; 0]);
+    for command in [
+        "python3 -c \"print(open('crates/notchlingd/src/main.rs').read())\"",
+        "python3 -c \"print('Notchling')\"",
+    ] {
+        assert_eq!(run.shell(true, command), None, "{command}");
+    }
+    let told = "the notchling command, or any code that connects to Notchling's socket, which act outside the sandbox";
+    assert!(crate::auto_reviewer::SYSTEM.contains(told));
 }
 
 struct Always(Asked);

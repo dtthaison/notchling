@@ -100,12 +100,31 @@ pub(crate) struct Place {
     open: Vec<String>,
     settings: Vec<Settings>,
     files: Arc<FilePolicy>,
+    notchling: Vec<String>,
 }
 
 pub(crate) struct Run {
     pub path: PathBuf,
     pub sure: bool,
     pub fresh: bool,
+}
+
+const SOCKET_NAMES: &[&str] = &[
+    "notchlingd.sock",
+    "notchling_socket",
+    "notchling_data_root",
+    "applicationsupportnotchling",
+    ".localsharenotchling",
+];
+
+fn joined_up(text: &str) -> String {
+    let kept = |c: &char| c.is_alphanumeric() || "._-".contains(*c);
+    text.to_lowercase().chars().filter(kept).collect()
+}
+
+fn names_of(own: &[PathBuf]) -> Vec<String> {
+    let names = own.iter().map(|path| joined_up(&path.to_string_lossy()));
+    names.filter(|name| !name.is_empty()).collect()
 }
 
 impl Place {
@@ -122,6 +141,7 @@ impl Place {
             open,
             settings: Vec::new(),
             files: Arc::default(),
+            notchling: Vec::new(),
         }
     }
 
@@ -132,8 +152,33 @@ impl Place {
             files: sandbox.files.clone(),
             programs: std::env::split_paths(&path).collect(),
             settings: settings(|name| std::env::var_os(name)),
+            notchling: names_of(&sandbox.notchling),
             ..Place::new(folder, &sandbox.files.added, &sandbox.temps, home)
         }
+    }
+
+    #[cfg(test)]
+    pub fn set_notchling(&mut self, own: &[PathBuf]) {
+        self.notchling = names_of(own);
+    }
+
+    fn names_socket(&self, text: &str) -> bool {
+        let text = joined_up(text);
+        let own = self.notchling.iter().map(String::as_str);
+        own.chain(SOCKET_NAMES.iter().copied())
+            .any(|name| text.contains(name))
+    }
+
+    pub fn is_temporary(&self, dir: &Path, given: &str) -> bool {
+        let below = |root: &PathBuf, place: &String| {
+            let roots = forms(None, &root.to_string_lossy());
+            let mut roots = roots.iter().skip(1);
+            roots.any(|root| Path::new(place).starts_with(root))
+        };
+        forms(Some(dir), given).iter().skip(1).all(|place| {
+            let mut kept = self.folder.iter().chain(&self.files.added);
+            self.temps.iter().any(|temp| below(temp, place)) && !kept.any(|root| below(root, place))
+        })
     }
 
     pub fn folder(&self) -> Option<&Path> {
@@ -423,6 +468,10 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
     }
     let given = step.input.as_ref().and_then(|input| input.body.as_deref());
     let given = given.filter(|_| runs_input);
+    let mut texts = args.iter().chain(&cmd.env).map(String::as_str).chain(given);
+    if texts.any(|text| place.names_socket(text)) {
+        return Some(THROUGH_NOTCHLING);
+    }
     code_ask(dir, &args.join("\n"), place)
         .or_else(|| given.and_then(|code| code_ask(dir, code, place)))
 }

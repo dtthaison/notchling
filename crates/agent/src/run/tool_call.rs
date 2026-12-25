@@ -125,7 +125,7 @@ impl Session<'_> {
                 });
             }
         };
-        let swapped = matches!(access, Access::Shell { sandboxed: false })
+        let swapped = (networked || matches!(access, Access::Shell { sandboxed: false }))
             .then(|| {
                 let command = crate::tools::text_of(&input, "command").unwrap_or_default();
                 let shown = self.masker.mask(&crate::display::command(command));
@@ -164,19 +164,22 @@ impl Session<'_> {
         }
         let tried_first = swapped.is_some();
         let sandboxed = tried_first || access.sandboxed();
+        let told = if networked {
+            crate::auto_review::OFFLINE_NOTE
+        } else if swapped.as_ref().is_some_and(wants_network) {
+            crate::auto_review::NETWORK_NOTE
+        } else {
+            crate::auto_review::SANDBOXED_NOTE
+        };
         if let Some(swapped) = swapped {
             input = swapped;
         }
-        let networked = networked || tried_first && wants_network(&input);
+        let networked = (networked || tried_first) && wants_network(&input);
         let started = Instant::now();
         let mut result = tool.run(&input, &ctx);
         if tried_first {
             result.content.push('\n');
-            result.content.push_str(if networked {
-                crate::auto_review::NETWORK_NOTE
-            } else {
-                crate::auto_review::SANDBOXED_NOTE
-            });
+            result.content.push_str(told);
         }
         if tool.class() == crate::tools::Class::Edit && !result.is_error {
             if let Some(file) = &ctx.file_access {

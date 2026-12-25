@@ -341,23 +341,26 @@ impl Auto {
             return None;
         }
         let folder = self.folder.as_deref();
-        let inline = user_decides(call.req.tool, INLINE);
         let held = self.look(call).held?;
-        let quotes = held == QUOTES;
-        let runs = held == RUNS_WRITTEN || held == RUNS_UNCOMMITTED || held == inline;
-        if !quotes && !runs
+        let says = |why: &str| held == user_decides(call.req.tool, why);
+        let asked = held == QUOTES || says(NOT_PLAIN);
+        let inline = says(INLINE);
+        let runs = !call.network && (held == RUNS_WRITTEN || held == RUNS_UNCOMMITTED);
+        if !asked && !inline && !runs
             || raw_command_ask(command).is_some()
             || shell_hard::names_guarded(command, folder)
         {
             return None;
         }
-        let network = quotes && self.network_ask(command).is_none();
+        let network = asked && self.network_ask(command).is_none();
         if !network {
             let quiet = behind_as_lines(&without_quiet_redirects(command));
             let why = ask_but(&quiet, folder, Some(INLINE));
-            let unread = quotes && why == Some(NOT_PLAIN);
-            let more = quotes && shell_network::needs_more(command, folder);
-            if why.is_some() && !unread || more {
+            let unread = !runs && why == Some(NOT_PLAIN);
+            let careful = asked || unread || call.network;
+            let more = careful && shell_network::needs_more(command, folder);
+            let connects = call.network && shell_network::code_connects(command, folder);
+            if why.is_some() && !unread || more || connects {
                 return None;
             }
         }
@@ -367,12 +370,14 @@ impl Auto {
             once: network,
             ..*call
         });
-        let first = if network {
+        if fits.held.is_some() || call.network && !fits.files.is_empty() {
+            return None;
+        }
+        Some(if network {
             First::Network
         } else {
             First::Offline
-        };
-        fits.held.is_none().then_some(first)
+        })
     }
 
     pub fn look(&self, call: &Call) -> Look {

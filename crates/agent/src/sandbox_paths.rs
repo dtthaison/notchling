@@ -63,6 +63,7 @@ pub(crate) struct Sandbox {
     pub hidden: Arc<Hidden>,
     pub cwd: PathBuf,
     pub writable: Vec<PathBuf>,
+    pub notchling: Vec<PathBuf>,
 }
 
 pub(crate) struct Settings<'a> {
@@ -279,6 +280,9 @@ impl Sandbox {
             hidden: Arc::default(),
             cwd: PathBuf::new(),
             writable: Vec::new(),
+            notchling: location
+                .map(|(data, socket)| vec![data.to_path_buf(), socket.to_path_buf()])
+                .unwrap_or_default(),
         };
         if settings.disabled || !settings.probe || !sandbox::available() {
             return Ok(ready);

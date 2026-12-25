@@ -457,6 +457,13 @@ fn auto_gives_one_call_the_network_and_nothing_more() {
         &input(&second, "unsandboxed"),
     )));
     http.push(Ok(text_answer(allow)));
+    let unneeded = "perl -e 'print 6 * 7'";
+    http.push(Ok(tool_answer(
+        "unneeded",
+        "Bash",
+        &input(unneeded, "network"),
+    )));
+    http.push(Ok(text_answer(allow)));
     http.push(Ok(text_answer("Done.")));
     let mut deps = Deps {
         env: Box::new(MapEnv::default()),
@@ -546,6 +553,11 @@ fn auto_gives_one_call_the_network_and_nothing_more() {
         "{}",
         content("swapped")
     );
+    let without = "Ran in the sandbox without the network instead of asking. fine";
+    assert_eq!(allowed("unneeded"), (without.into(), unneeded.into()));
+    let offline = content("unneeded");
+    assert!(offline.contains("42"), "{offline}");
+    assert!(offline.contains("sandbox without the network"), "{offline}");
     let reach = "in a sandbox with the network on for this call";
     let told = http
         .requests()

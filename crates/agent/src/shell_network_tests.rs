@@ -28,6 +28,9 @@ const FETCHES: &[&str] = &[
     "wget -nv --tries=2 -O page.html https://files.example/a",
     "wget -q https://files.example/a/list.txt && head -5 list.txt",
     "wget --spider 'https://files.example/a?b=c'",
+    "wget -nc https://files.example/a/list.txt",
+    "wget -qnc --connect-timeout=5 https://files.example/a/list.txt",
+    "wget --no-clobber https://files.example/a/list.txt",
 ];
 
 const DEVICES: &[&str] = &[
@@ -41,7 +44,8 @@ const DEVICES: &[&str] = &[
     "adb shell dumpsys activity activities | grep -i resumed | head -3",
     "adb logcat -d -t 200 '*:E' | tail -40",
     "adb logcat -d -v time MadeUp:D '*:S'",
-    "adb pull /sdcard/made-up.png shots/made-up.png",
+    "adb pull /sdcard/made-up.png /work/scratch/made-up.png",
+    "adb pull /sdcard/Download /work/scratch/phone",
 ];
 
 const LOOKUP_FORMS: &[&str] = &[
@@ -303,9 +307,35 @@ fn a_device_step_that_may_act_is_not_known() {
         ("pull /sdcard/.claude", DEVICE),
         ("pull /sdcard/a.png ../a.png", OUTSIDE),
         ("pull /sdcard/a.png .claude", AGENT_SETTINGS),
+        ("pull /sdcard/a.png shots/a.png", PULLED),
+        ("pull /sdcard/Download phone", PULLED),
+        ("pull /sdcard/Download", PULLED),
     ] {
         let command = format!("adb {args}");
         assert_eq!(asks(&command), Some(why), "{command}");
+    }
+}
+
+#[test]
+fn a_pull_into_a_project_inside_a_temporary_folder_is_not_known() {
+    let temp = PathBuf::from("/work/scratch");
+    let place = Place::new(&temp.join("project"), &[], &[temp], None);
+    let pull = |to: &str| known(&format!("adb pull /sdcard/Download {to}"), &place);
+    assert_eq!(pull("/work/scratch/phone"), Ok(()));
+    for to in [
+        "phone",
+        "/work/scratch/project",
+        "/work/scratch/project/phone",
+    ] {
+        assert_eq!(pull(to), Err(PULLED), "{to}");
+    }
+}
+
+#[test]
+fn a_download_that_goes_on_from_a_file_is_not_known() {
+    for args in ["-c", "-q -c", "-qc", "-cq", "-cnv", "--continue", "--cont"] {
+        let command = format!("wget {args} -O notes.txt https://files.example/a");
+        assert_eq!(asks(&command), Some(SENDS), "{command}");
     }
 }
 

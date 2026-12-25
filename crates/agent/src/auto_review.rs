@@ -34,6 +34,8 @@ pub(crate) const SANDBOXED_FIRST: &str = "Ran in the sandbox instead of asking."
 pub(crate) const SANDBOXED_NOTE: &str = "[Ran inside the sandbox. If the sandbox is what stopped it, the same call with unsandboxed: true asks the user. The steps before the stop have already run, so ask only for what is left.]";
 pub(crate) const NETWORK_FIRST: &str = "Ran in the sandbox with the network on instead of asking.";
 pub(crate) const NETWORK_NOTE: &str = "[Ran inside the sandbox with the network on. For a command that needs only the network, set network: true yourself. If the sandbox is what stopped it, the same call with unsandboxed: true asks the user. The steps before the stop have already run, so ask only for what is left.]";
+pub(crate) const OFFLINE_FIRST: &str = "Ran in the sandbox without the network instead of asking.";
+pub(crate) const OFFLINE_NOTE: &str = "[Ran inside the sandbox without the network, since nothing in it is known to need one. If it does need the network, the same call with network: true asks the user. The steps before a stop have already run, so ask only for what is left.]";
 pub(crate) const NO_REVIEWER: &str = "Auto mode has no reviewer here, so the user decides.";
 pub(crate) const TOO_LONG: &str =
     "The call is too long for the reviewer to read in full, so the user decides.";

@@ -2,7 +2,7 @@ use crate::ask_card::{self, CardAsk, Why};
 use crate::auto_hard_ask::user_decides;
 use crate::auto_review::{
     Auto, Call, First, ReviewLog, Reviewer, Tally, BUSY, BY, CHANGED_SINCE, NETWORK_FIRST,
-    SANDBOXED_FIRST,
+    OFFLINE_FIRST, SANDBOXED_FIRST,
 };
 use crate::display::plain;
 use crate::rules::{self, Decision, Doubt, Rules};
@@ -11,7 +11,7 @@ use crate::sandbox_permissions::{prompt_grant, Access, Gate};
 use crate::sandbox_rules::RULE_REFUSED;
 use crate::secrets::Masker;
 use crate::shell_confined::Place;
-use crate::tools::bash::network_mark;
+use crate::tools::bash::{network_mark, wants_network};
 use crate::tools::{flag_of, text_of, Class, ONCE};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -361,10 +361,12 @@ impl Permissions {
         if self.mode != Mode::Auto || self.rule_refused || !self.auto.offline() {
             return None;
         }
-        let command = text_of(input, "command")
-            .filter(|_| req.class == Class::Shell && flag_of(input, "unsandboxed"))?;
+        let networked = wants_network(input);
+        let command = text_of(input, "command").filter(|_| {
+            req.class == Class::Shell && (networked || flag_of(input, "unsandboxed"))
+        })?;
         if let Some(rules) = &self.rules {
-            let check = rules.check(req.tool, input, false, masker);
+            let check = rules.check(req.tool, input, networked, masker);
             let denied = matches!(check.decision, Decision::Deny(_)) || check.doubt.is_some();
             if denied || rules.named_ask(req.tool, input) {
                 return None;
@@ -377,8 +379,8 @@ impl Permissions {
             named: false,
             secret_read: false,
             confined: false,
-            network: false,
-            once: false,
+            network: networked,
+            once: networked,
             folder_edit: false,
             agreed: false,
         };
@@ -389,6 +391,7 @@ impl Permissions {
         fields.remove("network");
         let mut detail = masker.mask(&crate::display::command(command));
         let (access, told) = match first {
+            First::Offline if networked => (Access::Shell { sandboxed: true }, OFFLINE_FIRST),
             First::Offline => (Access::Shell { sandboxed: true }, SANDBOXED_FIRST),
             First::Network => {
                 fields.insert("network".into(), Value::Bool(true));

@@ -101,17 +101,17 @@ impl Session {
         let run = &mut self.run;
         let (reviews, asked) = (run.reviewer.quoted().len(), run.asked.count());
         let none = Masker::none();
+        let tried = run
+            .permissions
+            .try_sandbox(&request, &input, &none, &mut |_, _, _| {});
+        if tried.is_some() {
+            assert_eq!(run.reviewer.quoted()[reviews..], [true], "{command}");
+            assert_eq!(run.asked.count(), asked, "{command}");
+            return false;
+        }
         let access = if field == "network" {
             Access::Networked
         } else {
-            let tried = run
-                .permissions
-                .try_sandbox(&request, &input, &none, &mut |_, _, _| {});
-            if tried.is_some() {
-                assert_eq!(run.reviewer.quoted()[reviews..], [true], "{command}");
-                assert_eq!(run.asked.count(), asked, "{command}");
-                return false;
-            }
             Access::Shell { sandboxed: false }
         };
         let held = run.call(access, Class::Shell, "Bash", input);
@@ -128,7 +128,9 @@ fn asking(shapes: &[&'static str], field: &str) -> Vec<&'static str> {
 
 #[test]
 fn a_look_at_a_file_outside_the_sandbox_is_done_inside_it() {
-    assert_eq!(asking(LOCAL, "unsandboxed"), [""; 0]);
+    for field in ["network", "unsandboxed"] {
+        assert_eq!(asking(LOCAL, field), [""; 0], "{field}");
+    }
 }
 
 #[test]
@@ -140,7 +142,9 @@ fn a_longer_fetch_goes_to_the_reviewer() {
 
 #[test]
 fn what_should_ask_still_asks() {
-    assert_eq!(asking(STILL, "unsandboxed"), STILL);
+    for field in ["network", "unsandboxed"] {
+        assert_eq!(asking(STILL, field), STILL, "{field}");
+    }
 }
 
 #[test]

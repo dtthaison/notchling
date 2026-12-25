@@ -3,7 +3,7 @@ use crate::auto_hard_ask::{AGENT_SETTINGS, SECRET_FILE, SECRET_READ, SECRET_URL}
 use crate::auto_shell::{command_ask, name_of, remote, Check};
 use crate::auto_shell::{NOT_PLAIN, REMOTE, SENDS, SHELLS};
 use crate::forge::github;
-use crate::shell_confined::{Place, NEEDS_NETWORK};
+use crate::shell_confined::{code_in, Place, NEEDS_NETWORK};
 use crate::shell_loose;
 use crate::shell_options::{tool, Tool};
 use crate::shell_plain::{plain_steps, Plain};
@@ -12,8 +12,10 @@ use crate::shell_sed::sed_files;
 use crate::shell_split::Command;
 use crate::shell_wraps::{strip, without};
 use crate::tools::paths::lexical;
+use regex::Regex;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 pub(crate) type Settings = (&'static str, PathBuf);
 
@@ -63,9 +65,32 @@ const FETCHERS: &[&str] = &[
     "brew",
     "docker",
     "podman",
+    "apt",
+    "apt-get",
+    "conda",
+    "mamba",
+    "composer",
+    "corepack",
+    "rustup",
 ];
-const GIT_REMOTES: &[&str] = &["fetch", "pull", "clone", "ls-remote", "submodule"];
-const SIGNALS: &[&str] = &["kill", "pkill", "killall"];
+const FETCHES: &[(&str, &[&str])] = &[
+    ("git", &["fetch", "pull", "clone", "ls-remote", "submodule"]),
+    ("cargo", &["add", "fetch", "install", "search", "update"]),
+    ("go", &["get", "install", "mod"]),
+    ("flutter", &["pub"]),
+    ("dart", &["pub"]),
+];
+const REMOTE_PARTS: &[&str] = &["update", "show", "prune", "set-head"];
+const ACTS_OUTSIDE: &[&str] = &[
+    "kill",
+    "pkill",
+    "killall",
+    "open",
+    "osascript",
+    "launchctl",
+    "security",
+];
+const PULLED: &str = "copies from a device to a place that isn't a temporary folder";
 const SETTINGS: &[(&str, &str, &str)] = &[
     ("curl", "CURL_HOME", ".curlrc"),
     ("curl", "XDG_CONFIG_HOME", "curlrc"),
@@ -185,7 +210,7 @@ const WGET: Tool = Tool::new(
     "qSncv46",
     "OTtwU",
     "",
-    "quiet server-response spider no-verbose no-clobber continue inet4-only inet6-only no-check-certificate https-only show-progress output-document= timeout= connect-timeout= read-timeout= dns-timeout= tries= wait= max-redirect= user-agent= header=",
+    "quiet server-response spider no-verbose no-clobber inet4-only inet6-only no-check-certificate https-only show-progress output-document= timeout= connect-timeout= read-timeout= dns-timeout= tries= wait= max-redirect= user-agent= header=",
 );
 
 pub(crate) fn settings(var: impl Fn(&str) -> Option<OsString>) -> Vec<Settings> {
@@ -271,12 +296,19 @@ fn only_shows(format: &str) -> bool {
     named && !twice && !first.starts_with('@')
 }
 
+fn resumes(arg: &str) -> bool {
+    let short = arg.strip_prefix('-').filter(|rest| !rest.starts_with('-'));
+    let first = |letters: &str| letters.chars().find(|c| "cnOTtwU".contains(*c));
+    short.and_then(first) == Some('c')
+}
+
 fn fetch(name: &str, args: &[String], configured: bool) -> Ask<Vec<String>> {
     let curl = name == "curl";
     let skips = curl && matches!(args.first().map(String::as_str), Some("-q" | "--disable"));
     need(skips || !configured, OWN_SETTINGS)?;
     let joined = |arg: &String| arg.starts_with("--") && arg.contains('=');
     need(!(curl && args.iter().any(joined)), SENDS)?;
+    need(curl || !args.iter().any(|arg| resumes(arg)), SENDS)?;
     let globs = vec![false; args.len()];
     let client = if curl { &CURL } else { &WGET };
     let options = client.read(args, &globs).ok_or(SENDS)?;
@@ -591,6 +623,8 @@ pub(crate) fn known(command: &str, place: &Place) -> Ask<()> {
             dirs.iter()
                 .try_for_each(|dir| may_write(file, dir, place))?;
         }
+        let passing = |file: &String| dirs.iter().all(|dir| place.is_temporary(dir, file));
+        need(name != "adb" || files.iter().all(passing), PULLED)?;
     }
     need(clients > 0, NOT_PLAIN)
 }
@@ -652,15 +686,39 @@ pub(crate) fn needs_more(command: &str, folder: Option<&Path>) -> bool {
             ..Command::default()
         };
         let why = command_ask(&cmd, None, None, &Check::Exact);
-        let from_afar = |arg: &String| GIT_REMOTES.contains(&arg.as_str());
+        let has = |parts: &[&str]| args.iter().any(|arg| parts.contains(&arg.as_str()));
+        let mut fetches = FETCHES.iter().filter(|(own, _)| *own == name);
         FETCHERS.contains(&name)
-            || SIGNALS.contains(&name)
-            || name == "git" && args.iter().any(from_afar)
+            || ACTS_OUTSIDE.contains(&name)
+            || fetches.any(|(_, parts)| has(parts))
+            || name == "git" && has(&["remote"]) && has(REMOTE_PARTS)
             || why.is_some_and(|why| NEEDS_NETWORK.contains(&why))
     };
     names_client(command, folder)
         || names_remote(command, folder)
         || starts(command, folder, &outside)
+}
+
+fn connects(code: &str) -> bool {
+    static NAMES: OnceLock<Option<Regex>> = OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            Regex::new(
+                r#"(?i)\b(?:urllib\.request|urllib\s+import|urllib[23]|urlopen|http\.client|requests|httpx|aiohttp|websockets?|sockets?|paramiko|ftplib|smtplib|axios|node-fetch|net/https?|net::https?|open-uri|lwp|curl|wget|adb|ssh|scp)\b|\bfetch\s*\(|(?:require\(|\bfrom|\bimport)\s*['"](?:node:)?(?:https?|net|tls|dgram)['"]"#,
+            )
+            .ok()
+        })
+        .as_ref()
+        .is_none_or(|names| names.is_match(code))
+}
+
+pub(crate) fn code_connects(command: &str, folder: Option<&Path>) -> bool {
+    shell_loose::steps(command, folder).is_none_or(|steps| {
+        steps.iter().filter(|step| code_in(step)).any(|step| {
+            let given = step.input.as_ref().and_then(|input| input.body.as_deref());
+            step.cmd.words.iter().any(|word| connects(word)) || given.is_some_and(connects)
+        })
+    })
 }
 
 #[cfg(all(test, unix))]
