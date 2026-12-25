@@ -1,7 +1,7 @@
 use super::queue::Queue;
 use super::repl::{self, Repl};
 use super::tools::{apply_task_result, clip, diff_lines, make_call, result_text, written_lines};
-use super::user::{effort_in_confirmation, model_id_in_confirmation, user_item};
+use super::user::{effort_in_confirmation, is_command_output, model_id_in_confirmation, user_item};
 use crate::transcript::browser;
 use crate::transcript::login;
 use crate::transcript::scan::HEAD_BYTES;
@@ -253,6 +253,9 @@ impl Parser {
     }
 
     fn confirmed(&mut self, text: &str) {
+        if !is_command_output(text) {
+            return;
+        }
         if let Some(id) = model_id_in_confirmation(text) {
             self.c.facts.model = Some(id);
         }

@@ -3,10 +3,11 @@ use crate::transcript::text::{between, prefix_chars, split_pastes, strip_ansi, t
 
 const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
+pub fn is_command_output(text: &str) -> bool {
+    text.trim_start().starts_with("<local-command-stdout>")
+}
+
 pub fn effort_in_confirmation(text: &str) -> Option<String> {
-    if !text.trim_start().starts_with("<local-command-stdout>") {
-        return None;
-    }
     let output = command_output(text)?;
     let word = output
         .strip_prefix("Set effort level to ")?
@@ -38,13 +39,16 @@ pub fn model_id_in_confirmation(text: &str) -> Option<String> {
 
 fn slug(name: &str) -> Option<String> {
     let lower = name.to_lowercase();
-    let slug = lower
+    let plain = lower.split_once(" (").map_or(lower.as_str(), |(n, _)| n);
+    let slug = plain
         .split([' ', '.'])
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join("-");
     if slug.is_empty() || slug.contains("default") {
         None
+    } else if slug.starts_with("claude-") {
+        Some(slug)
     } else {
         Some(format!("claude-{slug}"))
     }

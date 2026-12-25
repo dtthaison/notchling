@@ -93,3 +93,35 @@ fn the_same_words_elsewhere_change_nothing() {
     ];
     assert_eq!(effort(&lines).as_deref(), Some("medium"));
 }
+
+#[test]
+fn a_model_confirmation_names_the_model_in_every_form() {
+    for (line, model) in [
+        (
+            "Set model to `Opus 5.6` and saved as your default for new sessions",
+            "claude-opus-5-6",
+        ),
+        (
+            "Set model to `claude-opus-5-6` and saved as your default",
+            "claude-opus-5-6",
+        ),
+        ("Set model to `Opus 5.6 (1M context)`", "claude-opus-5-6"),
+        ("Kept model as `Sonnet 5.6`", "claude-sonnet-5-6"),
+    ] {
+        let output = format!("<local-command-stdout>{line}</local-command-stdout>");
+        for confirmation in [said(&output), local(&output)] {
+            let read = parse(&[answer("a", "medium"), confirmation]);
+            assert_eq!(read.facts.model.as_deref(), Some(model), "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_model_line_quoted_in_a_message_changes_nothing() {
+    let read = parse(&[
+        answer("a", "medium"),
+        said("It said: Set model to `Sonnet 5.6` and stopped."),
+        said("Look: <local-command-stdout>Set model to `Sonnet 5.6`</local-command-stdout>"),
+    ]);
+    assert_eq!(read.facts.model.as_deref(), Some("claude-opus-5-5"));
+}
