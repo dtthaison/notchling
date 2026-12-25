@@ -17,7 +17,7 @@ use super::codex::stamped::{Stamp, Stamped};
 use super::conversation::{clip, held, make_call, result_text, written_lines};
 use super::model::*;
 use super::tail::{Cursors, LineParser, LONG_LINE_SCAN, MAX_LINE_BYTES};
-use super::text::prefix_chars;
+use super::text::{one_line, prefix_chars};
 use super::util::{count_of, parse_object, str_of};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -334,7 +334,7 @@ impl Parser {
             "Ask" => {
                 let question = input.get("question").and_then(Value::as_str).unwrap_or("");
                 call.kind = ToolKind::Ask;
-                call.title = format!("Asked you: {question}");
+                call.title = one_line(format!("Asked you: {question}"));
             }
             "TodoWrite" => {
                 if let Some(todos) = input.get("todos").and_then(Value::as_array) {
