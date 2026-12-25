@@ -40,6 +40,13 @@ impl Kind {
             _ => None,
         }
     }
+
+    fn same(self, a: &str, b: &str) -> bool {
+        match self {
+            Kind::Model => model_key(a) == model_key(b),
+            Kind::Effort => a == b,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,49 +142,100 @@ pub fn effort_text(level: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hint {
     pub picked: String,
-    pub was: Option<String>,
-    pub at_ms: i64,
+    pub since_ms: Option<i64>,
     pub row: Option<String>,
-    pub waiting: bool,
 }
 
 pub const HINT_MS: i64 = 30_000;
 
 impl Hint {
-    pub fn new(picked: &str, fact: Option<&str>, at_ms: i64) -> Hint {
-        Hint {
-            picked: picked.to_owned(),
-            was: fact.map(str::to_owned),
-            at_ms,
-            row: None,
-            waiting: false,
-        }
+    fn flying(&self) -> bool {
+        self.since_ms.is_none() && self.row.is_none()
     }
 
-    pub fn follow(&mut self, wait: Wait, now_ms: i64) -> bool {
+    fn live(&self, now_ms: i64) -> bool {
+        self.since_ms.is_none_or(|since| now_ms - since <= HINT_MS)
+    }
+
+    fn follow(&mut self, wait: Wait, now_ms: i64) -> bool {
         match wait {
-            Wait::Waiting => self.waiting = true,
-            Wait::Left if self.waiting => {
-                self.waiting = false;
-                self.at_ms = now_ms;
+            Wait::Waiting => self.since_ms = None,
+            Wait::Left => {
+                self.since_ms.get_or_insert(now_ms);
             }
-            Wait::Left => {}
             Wait::Dropped => return false,
         }
         true
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Picks {
+    was: Option<String>,
+    pub list: Vec<Hint>,
+}
+
+impl Picks {
+    pub fn add(&mut self, kind: Kind, picked: &str, fact: Option<&str>) {
+        self.heard(kind, fact);
+        if self.list.is_empty() {
+            self.was = fact.map(str::to_owned);
+        }
+        self.list.push(Hint {
+            picked: picked.to_owned(),
+            since_ms: None,
+            row: None,
+        });
+    }
+
+    pub fn heard(&mut self, kind: Kind, fact: Option<&str>) -> bool {
+        let Some(fact) = fact else {
+            return false;
+        };
+        let was = self.was.replace(fact.to_owned());
+        if was.is_none_or(|was| kind.same(&was, fact)) {
+            return false;
+        }
+        let before = self.list.len();
+        let settled = self.list.iter().position(|h| kind.same(&h.picked, fact));
+        self.list.drain(..settled.map_or(before, |at| at + 1));
+        before > 0
+    }
+
+    pub fn answered(&mut self, row: Option<&str>, now_ms: i64) {
+        if let Some(hint) = self.list.iter_mut().find(|h| h.flying()) {
+            hint.row = row.map(str::to_owned);
+            hint.since_ms = Some(now_ms);
+        }
+    }
+
+    pub fn refused(&mut self) {
+        self.list.retain(|h| !h.flying());
+    }
+
+    pub fn follow(&mut self, now_ms: i64, wait: impl Fn(&str, &str) -> Wait) {
+        self.list.retain_mut(|h| {
+            let Some(wait) = h.row.as_deref().map(|row| wait(row, &h.picked)) else {
+                return true;
+            };
+            h.follow(wait, now_ms)
+        });
+    }
+
+    pub fn expire(&mut self, now_ms: i64) -> bool {
+        let before = self.list.len();
+        self.list.retain(|h| h.live(now_ms));
+        self.list.len() != before
+    }
 
     pub fn shown<'a>(
-        hint: Option<&'a Hint>,
+        picks: Option<&'a Picks>,
         fact: Option<&'a str>,
         now_ms: i64,
     ) -> Option<&'a str> {
-        match hint {
-            Some(h) if h.was.as_deref() == fact && (h.waiting || now_ms - h.at_ms <= HINT_MS) => {
-                Some(h.picked.as_str())
-            }
-            _ => fact,
-        }
+        picks
+            .and_then(|p| p.list.iter().rev().find(|h| h.live(now_ms)))
+            .map_or(fact, |h| Some(h.picked.as_str()))
     }
 }
 
@@ -356,44 +414,83 @@ mod tests {
         assert_eq!(route("/effort"), Route::Terminal);
     }
 
+    fn picked(values: &[&str], fact: Option<&str>) -> Picks {
+        let mut picks = Picks::default();
+        for value in values {
+            picks.add(Kind::Effort, value, fact);
+            picks.answered(None, 1_000);
+        }
+        picks
+    }
+
+    fn effort<'a>(picks: &'a Picks, fact: Option<&'a str>, at: i64) -> Option<&'a str> {
+        Picks::shown(Some(picks), fact, at)
+    }
+
     #[test]
-    fn a_pick_shows_until_the_transcript_changes() {
-        let hint = Hint::new("high", Some("medium"), 1_000);
-        assert_eq!(
-            Hint::shown(Some(&hint), Some("medium"), 2_000),
-            Some("high")
-        );
-        assert_eq!(Hint::shown(Some(&hint), Some("high"), 2_000), Some("high"));
-        assert_eq!(Hint::shown(Some(&hint), Some("max"), 2_000), Some("max"));
-        assert_eq!(Hint::shown(None, Some("max"), 2_000), Some("max"));
-        assert_eq!(
-            Hint::shown(Some(&hint), Some("medium"), 1_000 + HINT_MS + 1),
-            Some("medium")
-        );
-        let first = Hint::new("low", None, 0);
-        assert_eq!(Hint::shown(Some(&first), None, 1), Some("low"));
-        assert_eq!(Hint::shown(None, None, 1), None);
+    fn a_pick_shows_until_its_time_runs_out() {
+        let mut picks = picked(&["high"], Some("medium"));
+        let last = 1_000 + HINT_MS;
+        assert_eq!(effort(&picks, Some("medium"), last), Some("high"));
+        assert_eq!(effort(&picks, Some("medium"), last + 1), Some("medium"));
+        assert_eq!(Picks::shown(None, Some("max"), 2_000), Some("max"));
+        assert_eq!(Picks::shown(None, None, 1), None);
+        assert!(!picks.expire(last));
+        assert!(picks.expire(last + 1));
+        assert!(!picks.expire(last + 1));
+    }
+
+    #[test]
+    fn a_new_transcript_value_settles_the_picks() {
+        let mut picks = picked(&["high", "low", "high"], Some("medium"));
+        assert!(!picks.heard(Kind::Effort, Some("medium")));
+        assert!(!picks.heard(Kind::Effort, None));
+        assert!(picks.heard(Kind::Effort, Some("high")));
+        assert_eq!(picks.list.len(), 2);
+        assert!(picks.heard(Kind::Effort, Some("low")));
+        assert_eq!(effort(&picks, Some("low"), 2_000), Some("high"));
+        assert!(picks.heard(Kind::Effort, Some("max")));
+        assert_eq!(effort(&picks, Some("max"), 2_000), Some("max"));
+        assert!(picks.list.is_empty());
+    }
+
+    #[test]
+    fn the_first_value_to_load_is_what_the_picks_stand_over() {
+        let mut picks = picked(&["high"], None);
+        assert_eq!(effort(&picks, None, 2_000), Some("high"));
+        assert!(!picks.heard(Kind::Effort, Some("medium")));
+        assert_eq!(effort(&picks, Some("medium"), 2_000), Some("high"));
+        assert!(picks.heard(Kind::Effort, Some("low")));
+        assert!(picks.list.is_empty());
+    }
+
+    #[test]
+    fn a_dated_model_id_is_the_same_model() {
+        let mut picks = Picks::default();
+        picks.add(Kind::Model, "claude-haiku-5-5", Some("claude-opus-5-5"));
+        picks.answered(None, 1_000);
+        picks.add(Kind::Model, "claude-sonnet-5-5", Some("claude-opus-5-5"));
+        assert!(!picks.heard(Kind::Model, Some("claude-opus-5-5-20261001")));
+        assert!(picks.heard(Kind::Model, Some("claude-haiku-5-5-20261001")));
+        assert_eq!(picks.list.len(), 1);
     }
 
     #[test]
     fn a_waiting_pick_has_no_time_limit_and_gets_one_again_once_sent() {
-        let mut hint = Hint::new("high", Some("medium"), 0);
-        let shown =
-            |hint: &Hint, at: i64| Hint::shown(Some(hint), Some("medium"), at).map(str::to_owned);
-        assert!(hint.follow(Wait::Left, 10));
-        assert_eq!(shown(&hint, HINT_MS + 1).as_deref(), Some("medium"));
-        assert!(hint.follow(Wait::Waiting, 20));
-        assert_eq!(shown(&hint, HINT_MS * 10).as_deref(), Some("high"));
-        assert_eq!(
-            Hint::shown(Some(&hint), Some("low"), HINT_MS * 10),
-            Some("low")
-        );
-        let sent = HINT_MS * 10;
-        assert!(hint.follow(Wait::Left, sent));
-        assert!(hint.follow(Wait::Left, sent + 5_000));
-        assert_eq!(shown(&hint, sent + HINT_MS).as_deref(), Some("high"));
-        assert_eq!(shown(&hint, sent + HINT_MS + 1).as_deref(), Some("medium"));
-        assert!(!hint.follow(Wait::Dropped, sent));
+        let mut picks = Picks::default();
+        let late = HINT_MS * 10;
+        picks.add(Kind::Effort, "high", Some("medium"));
+        assert_eq!(effort(&picks, Some("medium"), late), Some("high"));
+        picks.answered(Some("o1"), 10);
+        picks.follow(20, |_, _| Wait::Waiting);
+        assert!(!picks.expire(late));
+        picks.follow(late, |_, _| Wait::Left);
+        picks.follow(late + 5_000, |_, _| Wait::Left);
+        let last = late + HINT_MS;
+        assert_eq!(effort(&picks, Some("medium"), last), Some("high"));
+        assert_eq!(effort(&picks, Some("medium"), last + 1), Some("medium"));
+        picks.follow(late, |_, _| Wait::Dropped);
+        assert!(picks.list.is_empty());
     }
 
     #[test]

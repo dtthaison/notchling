@@ -19,7 +19,7 @@ use super::outbox_rows::{begin, Editing};
 use super::ChatView;
 use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
-use crate::chat::claude_picker::Hint;
+use crate::chat::claude_picker::Picks;
 use crate::chat::data::{Session, Tool};
 use crate::chat::outbox::{
     deliver, drop_covered, forget, hidden_by_bubbles, hidden_queued, unbubbled_entries, Bubble,
@@ -102,8 +102,8 @@ pub struct ChatTools {
     pub answered: HashSet<String>,
     pub picker: Option<Picker>,
     pub codex_models: Option<Vec<models::Model>>,
-    pub model_hints: HashMap<String, Hint>,
-    pub effort_hints: HashMap<String, Hint>,
+    pub model_hints: HashMap<String, Picks>,
+    pub effort_hints: HashMap<String, Picks>,
     pub stopping: Option<(String, i64)>,
     pub bring_back: Option<(String, BringBack)>,
     pub retrying: Option<(String, i64)>,

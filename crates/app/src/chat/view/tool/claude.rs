@@ -127,10 +127,10 @@ impl ChatTool for Claude {
         Request::interrupt(id)
     }
 
-    fn menus(&self, view: &ChatView, _session: &Session, cx: &App) -> Vec<Menu> {
+    fn menus(&self, view: &ChatView, _session: &Session, _cx: &App) -> Vec<Menu> {
         pickers::claude(
-            view.claude_model(cx),
-            view.claude_effort(cx),
+            view.claude_model(),
+            view.claude_effort(),
             view.claude_catalog(),
         )
     }

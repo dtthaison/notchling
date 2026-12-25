@@ -376,6 +376,7 @@ impl ChatView {
         self.apply_remote_preview(cx);
         conversation_changed |= self.selected_session() != selected_before.as_ref();
         if self.selected == asked {
+            let loaded_for = loaded.selected.clone();
             let was = self.selected.take();
             self.selected = if draft_asked || self.remote_preview {
                 asked.clone()
@@ -429,6 +430,9 @@ impl ChatView {
                 }
                 self.conversation = loaded.conversation;
                 let now = self.conversation.clone();
+                if let Some(id) = loaded_for.as_deref() {
+                    conversation_changed |= self.hear_claude_picks(id, &now.facts);
+                }
                 self.parts
                     .conversation
                     .update(cx, |v, _| v.take_change(loaded.change, &now));
@@ -574,6 +578,9 @@ impl ChatView {
             self.redraw_chrome(cx);
         }
         self.outbox_clock(cx);
+        if self.expire_claude_picks() {
+            cx.notify();
+        }
         self.vault_tick(cx);
         self.inbox_tick(cx);
         self.chrome_tick(cx);
