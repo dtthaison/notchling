@@ -1,6 +1,7 @@
 use crate::transcript::model::ItemKind;
 use crate::transcript::text::{between, prefix_chars, split_pastes, strip_ansi, trim_newlines};
 
+const ID_LEAD: &str = "claude-";
 const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 pub fn is_command_output(text: &str) -> bool {
@@ -47,10 +48,8 @@ fn slug(name: &str) -> Option<String> {
         .join("-");
     if slug.is_empty() || slug.contains("default") {
         None
-    } else if slug.starts_with("claude-") {
-        Some(slug)
     } else {
-        Some(format!("claude-{slug}"))
+        Some(format!("{ID_LEAD}{}", slug.trim_start_matches(ID_LEAD)))
     }
 }
 
