@@ -12,6 +12,7 @@ mod sources;
 mod stopped_tests;
 mod tools;
 mod user;
+mod weight;
 
 pub use glance::{
     context_tokens as subagent_context_tokens, peek as peek_subagent, recent as recent_subagent,
@@ -50,21 +51,41 @@ pub const SESSION_TAILS: u64 = 32;
 
 pub const SUBAGENT_TAILS: u64 = 16;
 
+const SESSIONS: usize = 60;
+
+const SUBAGENTS: usize = 30;
+
+const PARSERS: usize = 8;
+
+const SESSION_BYTES: usize = 24_000_000;
+
+const SUBAGENT_BYTES: usize = 12_000_000;
+
+fn weigh(conversation: &Arc<Conversation>) -> usize {
+    weight::bytes(conversation)
+}
+
 fn session_cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
-        Cursors::chat(60, |p: &Parser| Arc::new(p.conversation()))
+        Cursors::chat(PARSERS, |p: &Parser| Arc::new(p.conversation()))
             .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
             .holding_tails(SESSION_TAILS)
+            .keeping_outputs(SESSIONS)
+            .dropping_parsers_by_use()
+            .weighing(SESSION_BYTES, weigh)
     })
 }
 
 fn subagent_cursors() -> &'static Cursors<SubagentParser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<SubagentParser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
-        Cursors::chat(30, |p: &SubagentParser| Arc::new(p.0.conversation()))
+        Cursors::chat(PARSERS, |p: &SubagentParser| Arc::new(p.0.conversation()))
             .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
             .holding_tails(SUBAGENT_TAILS)
+            .keeping_outputs(SUBAGENTS)
+            .dropping_parsers_by_use()
+            .weighing(SUBAGENT_BYTES, weigh)
     })
 }
 

@@ -478,7 +478,8 @@ impl LineParser for Parser {
 fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
-        Cursors::chat(30, |p: &Parser| Arc::new(p.conversation()))
+        Cursors::chat(8, |p: &Parser| Arc::new(p.conversation()))
+            .keeping_outputs(30)
             .long_lines_free(64_000_000)
             .floor(fork::own_start)
     })

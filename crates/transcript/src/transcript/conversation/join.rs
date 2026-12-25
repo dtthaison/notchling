@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 const MAX_EARLIER_ITEMS: usize = 1000;
-const MAX_JOINED: usize = 100;
+const MAX_JOINED: usize = 8;
 
 struct Joined {
     own: Arc<Conversation>,
@@ -75,6 +75,10 @@ pub(super) fn read(path: &str) -> Arc<Conversation> {
     let own = session_cursors().read(path).unwrap_or_else(empty);
     let (before, earlier) = earlier_sources(path, &own);
     if earlier.is_empty() {
+        cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(path);
         return own;
     }
     if let Some(result) = known(

@@ -467,3 +467,51 @@ fn items_left_open_by_an_earlier_run_are_withdrawn_and_never_duplicated() {
     assert_eq!(ours(&reopened).len(), 2);
     reopened.close();
 }
+
+#[test]
+fn an_unchanged_transcript_is_read_once_and_a_grown_one_again() {
+    let e = env();
+    let path = std::env::temp_dir().join(format!("nl-shells-known-{}.jsonl", std::process::id()));
+    std::fs::write(&path, "{}\n").unwrap();
+    let listed = Arc::new(AtomicBool::new(true));
+    let candidates: Candidates = {
+        let (listed, transcript) = (listed.clone(), path.to_string_lossy().into_owned());
+        Arc::new(move || {
+            let row = Candidate {
+                name: "Build".into(),
+                transcript: transcript.clone(),
+            };
+            listed
+                .load(Ordering::SeqCst)
+                .then_some(row)
+                .into_iter()
+                .collect()
+        })
+    };
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counted: Reader = {
+        let (reads, read) = (reads.clone(), e.watch.read.clone());
+        Arc::new(move |path| {
+            reads.fetch_add(1, Ordering::SeqCst);
+            read(path)
+        })
+    };
+    let watch = ShellsWatch::new(
+        e.watch.ops.clone(),
+        e.watch.inbox.clone(),
+        e.acting.clone(),
+        candidates,
+    )
+    .with_seams(counted, e.watch.cpu.clone(), e.watch.size.clone());
+    for _ in 0..3 {
+        assert_eq!(watch.pending().len(), 1);
+    }
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    std::fs::write(&path, "{}\n{}\n").unwrap();
+    assert_eq!(watch.pending().len(), 1);
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
+    listed.store(false, Ordering::SeqCst);
+    assert!(watch.pending().is_empty());
+    assert!(lock(&watch.known).is_empty());
+    let _ = std::fs::remove_file(&path);
+}

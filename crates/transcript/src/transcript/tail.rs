@@ -223,6 +223,7 @@ pub struct Cursors<P: LineParser, O: Clone> {
     output_bytes: usize,
     weigh: Option<Weigh<O>>,
     held_tails: Option<u64>,
+    parsers_by_use: bool,
 }
 
 pub fn tail_weight(size: u64, budget: u64) -> u64 {
@@ -265,7 +266,19 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
             output_bytes: usize::MAX,
             weigh: None,
             held_tails: None,
+            parsers_by_use: false,
         }
+    }
+
+    pub fn dropping_parsers_by_use(mut self) -> Self {
+        self.parsers_by_use = true;
+        self
+    }
+
+    pub fn parsers(&self) -> usize {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let held = state.cursors.values().filter(|c| c.parser.is_some());
+        held.count()
     }
 
     pub fn holding_tails(mut self, tails: u64) -> Self {
@@ -491,7 +504,7 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
                 .cursors
                 .iter()
                 .filter(|(k, c)| k.as_str() != keep && c.parser.is_some());
-            let victim = if keeps_outputs {
+            let victim = if keeps_outputs && !self.parsers_by_use {
                 others.min_by_key(|(_, c)| (c.modified, c.used))
             } else {
                 others.min_by_key(|(_, c)| (c.used, c.modified))
@@ -732,6 +745,43 @@ mod tests {
         fs::remove_file(&paths[9]).expect("remove");
         assert_eq!(cursors.read(&paths[9]), None);
         assert_eq!(cursors.held().0, 4, "a gone file's entry is dropped");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_reader_keeps_the_parsers_it_used_last_and_the_other_outputs() {
+        let dir = std::env::temp_dir().join(format!("tail-by-use-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir");
+        let cursors = Cursors::new(1_000, 2, |c: &Lines| c.0.clone())
+            .keeping_outputs(10)
+            .dropping_parsers_by_use();
+        let paths: Vec<String> = (0..4)
+            .map(|n| {
+                let path = dir.join(format!("{n}.jsonl"));
+                fs::write(&path, "aa\n").expect("write");
+                let at = SystemTime::now() - std::time::Duration::from_secs(n * 60);
+                let file = fs::OpenOptions::new().append(true).open(&path);
+                file.and_then(|f| f.set_modified(at)).expect("date");
+                path.to_string_lossy().into_owned()
+            })
+            .collect();
+        for p in &paths {
+            assert!(cursors.read(p).is_some());
+        }
+        assert_eq!(cursors.parsers(), 2);
+        assert_eq!(cursors.held().0, 4);
+        let read = cursors.read_bytes();
+        for p in &paths {
+            assert_eq!(cursors.read(p).expect("read"), vec!["aa"]);
+        }
+        assert_eq!(cursors.read_bytes(), read, "an unchanged file isn't read");
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(&paths[3])
+            .expect("open");
+        io::Write::write_all(&mut file, b"bb\n").expect("append");
+        assert_eq!(cursors.read(&paths[3]).expect("read"), vec!["aa", "bb"]);
+        assert_eq!(cursors.read_bytes(), read + 3, "only the new line is read");
         let _ = fs::remove_dir_all(&dir);
     }
 
