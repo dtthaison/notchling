@@ -7,7 +7,7 @@ use crate::shell_paths::{paths_ask, runs_of, unclear, Walk};
 use crate::shell_programs::{program, Program};
 use crate::shell_sed::{sed_reads, sed_writes};
 use crate::shell_split::{split, Command};
-use crate::shell_wraps::behind_waits;
+use crate::shell_wraps::{behind_waits, without};
 use crate::shell_writes::{covers, writes_in};
 use crate::tools::paths;
 use std::path::Path;
@@ -246,7 +246,8 @@ pub(crate) fn ask_but(
     let mut written: Vec<String> = Vec::new();
     for (i, raw) in parsed.commands.iter().enumerate() {
         let whole = walk.expand(raw);
-        let cmd = behind_waits(&whole);
+        let waits = raw.words.len() - behind_waits(raw).words.len();
+        let cmd = without(&whole, waits);
         let dir = walk.dir();
         let dir = dir.as_deref();
         let name = cmd.words.first().map(|w| name_of(w)).unwrap_or_default();

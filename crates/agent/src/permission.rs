@@ -315,6 +315,10 @@ impl Permissions {
         self.observe_from("", tool_output);
     }
 
+    pub(crate) fn observe_local(&mut self, text: &str) {
+        self.auto.observe_local(text);
+    }
+
     pub(crate) fn observe_from(&mut self, tool: &str, output: &str) {
         self.rule_refused |= tool == "Bash" && output.contains(RULE_REFUSED);
         self.auto.observe(tool, output);

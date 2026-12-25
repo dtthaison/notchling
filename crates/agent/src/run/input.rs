@@ -104,28 +104,28 @@ impl<'a> Session<'a> {
             };
             if text.starts_with(SHELL_OUTPUT) {
                 for path in spilled(text) {
-                    self.observe_spilled("", path);
+                    if let Some(full) = self.spilled_text(path) {
+                        self.permissions.observe_local(&full);
+                    }
                 }
             }
             if text.starts_with(SHELL_OUTPUT) || text.starts_with(FILE_TAG) {
-                self.permissions.observe_from("", text);
+                self.permissions.observe_local(text);
             }
         }
     }
 
-    pub(super) fn observe_spilled(&mut self, tool: &str, path: &str) {
+    pub(super) fn spilled_text(&self, path: &str) -> Option<String> {
         let path = Path::new(path);
         let climbs = path.components().any(|part| part == Component::ParentDir);
         if climbs || !path.starts_with(self.spill_dir()) {
-            return;
+            return None;
         }
         let mut bytes = Vec::new();
-        let read = std::fs::File::open(path)
-            .and_then(|file| file.take(SPILL_READ_MAX).read_to_end(&mut bytes));
-        if read.is_ok() {
-            self.permissions
-                .observe_from(tool, &String::from_utf8_lossy(&bytes));
-        }
+        std::fs::File::open(path)
+            .and_then(|file| file.take(SPILL_READ_MAX).read_to_end(&mut bytes))
+            .ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     pub(super) fn user_message(text: &str, attachments: &[Block]) -> Message {

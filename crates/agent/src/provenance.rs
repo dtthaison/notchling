@@ -128,6 +128,17 @@ fn place(url: &str) -> Option<(usize, String)> {
     Some((lead + end, host))
 }
 
+fn sections(url: &str) -> [&str; 4] {
+    let start = url.find("://").map_or(0, |at| at + 3);
+    let end = url[start..]
+        .find(['/', '?', '#', '\\'])
+        .map_or(url.len(), |at| start + at);
+    let (authority, rest) = url.split_at(end);
+    let (address, fragment) = rest.split_at(rest.find('#').unwrap_or(rest.len()));
+    let (path, query) = address.split_at(address.find('?').unwrap_or(address.len()));
+    [authority, path, query, fragment]
+}
+
 fn hash(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {
@@ -240,14 +251,15 @@ fn addresses(text: &str) -> Vec<u64> {
         .collect()
 }
 
-fn first_window(text: &str) -> Option<u64> {
+fn first_windows(text: &str) -> Vec<u64> {
     let bytes: Vec<u8> = text
         .bytes()
+        .take(8 * WINDOW)
         .filter(|b| !dropped(*b) && !b.is_ascii_punctuation())
-        .take(WINDOW)
+        .take(WINDOW + 1)
         .map(|b| b.to_ascii_lowercase())
         .collect();
-    (bytes.len() == WINDOW).then(|| hash(&bytes))
+    bytes.windows(WINDOW).map(hash).collect()
 }
 
 fn carried(text: &str) -> impl Iterator<Item = u64> + '_ {
@@ -260,7 +272,7 @@ fn carried(text: &str) -> impl Iterator<Item = u64> + '_ {
         let values = tail.match_indices(['?', '&', '=']).map(|(at, _)| at + 1);
         std::iter::once(1)
             .chain(values)
-            .filter_map(move |at| first_window(tail.get(at..)?))
+            .flat_map(move |at| tail.get(at..).map(first_windows).unwrap_or_default())
     })
 }
 
@@ -274,12 +286,7 @@ impl Provenance {
         if self.full {
             return;
         }
-        if self.urls.len() < MAX_URLS {
-            self.urls.extend(addresses(text));
-        }
-        if tool == WEB_TOOL && self.pages.len() < MAX_URLS {
-            self.pages.extend(addresses(text));
-        }
+        self.list(tool, text);
         let (bytes, starts) = squeeze(text);
         let kept: usize = self.by_server.values().map(HashSet::len).sum();
         let mut room = MAX_MARKS.saturating_sub(kept + self.marks.len() + self.web.len());
@@ -301,16 +308,38 @@ impl Provenance {
             }
         }
         if tool != WEB_TOOL {
-            let (bytes, starts) = loosen(text.as_bytes());
-            let windows = starts
-                .iter()
-                .filter_map(|&at| bytes.get(at..at + WINDOW))
-                .map(hash);
-            self.loose
-                .extend(windows.chain(carried(text)).take(MAX_MARKS));
-            if self.loose.len() >= MAX_MARKS {
-                self.fill();
-            }
+            self.loosely(text);
+        }
+    }
+
+    pub fn observe_local(&mut self, text: &str) {
+        if self.full {
+            return;
+        }
+        self.list("", text);
+        self.loosely(text);
+    }
+
+    fn list(&mut self, tool: &str, text: &str) {
+        if self.urls.len() < MAX_URLS {
+            self.urls.extend(addresses(text));
+        }
+        let listing = tool == WEB_TOOL || server_of(tool).is_some();
+        if listing && self.pages.len() < MAX_URLS {
+            self.pages.extend(addresses(text));
+        }
+    }
+
+    fn loosely(&mut self, text: &str) {
+        let (bytes, starts) = loosen(text.as_bytes());
+        let windows = starts
+            .iter()
+            .filter_map(|&at| bytes.get(at..at + WINDOW))
+            .map(hash);
+        self.loose
+            .extend(windows.chain(carried(text)).take(MAX_MARKS));
+        if self.loose.len() >= MAX_MARKS {
+            self.fill();
         }
     }
 
@@ -412,14 +441,37 @@ impl Provenance {
 
     fn carries_loosely(&self, url: &str) -> bool {
         let host = self.known(url).map(|len| &url.as_bytes()[..len]);
-        [url.as_bytes().to_vec(), decoded(url)].iter().any(|text| {
+        let parts = sections(url);
+        [
+            parts.map(|part| part.as_bytes().to_vec()),
+            parts.map(decoded),
+        ]
+        .iter()
+        .any(|[authority, path, query, fragment]| {
             let skip = host
-                .filter(|host| text.starts_with(host))
+                .filter(|host| authority.starts_with(host))
                 .map_or(0, |host| loosen(host).0.len());
-            let (bytes, _) = loosen(text);
+            let mut bytes = loosen(authority).0;
+            let named = bytes.len();
+            bytes.extend(loosen(path).0);
+            let walked = bytes.len();
+            bytes.extend(loosen(query).0);
+            let asked = bytes.len();
+            bytes.extend(loosen(fragment).0);
+            let mut in_path = 0;
             bytes.windows(WINDOW).enumerate().any(|(at, window)| {
+                let end = at + WINDOW;
                 let mark = hash(window);
-                at + WINDOW > skip && (self.loose.contains(&mark) || self.marked(None, false, mark))
+                let local = self.loose.contains(&mark) || self.marked(None, false, mark);
+                if end <= skip || !local {
+                    return false;
+                }
+                let queried = asked > walked && end > walked && at < asked;
+                if end <= named || queried {
+                    return true;
+                }
+                in_path += 1;
+                in_path > 1
             })
         })
     }

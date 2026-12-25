@@ -26,7 +26,6 @@ pub mod mcp;
 pub mod model_options;
 mod net_guard;
 pub mod output;
-mod own_install;
 pub mod permission;
 pub mod pictures;
 mod prompt_deadline;

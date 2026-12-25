@@ -74,6 +74,25 @@ fn stops(session: &mut Session, url: &str) -> bool {
     matches!(verdict, Verdict::Refused(_))
 }
 
+fn runs(session: &mut Session, command: &str) -> bool {
+    let input = json!({"command": command, "unsandboxed": true});
+    let detail = input.to_string();
+    let request = Request {
+        class: Class::Shell,
+        tool: "Bash",
+        detail: &detail,
+        grant: detail.clone(),
+    };
+    let verdict = session.permissions.decide_access(
+        &request,
+        &Access::Shell { sandboxed: false },
+        &input,
+        &Masker::none(),
+        &mut |_, _, _| {},
+    );
+    matches!(verdict, Verdict::Run)
+}
+
 fn with_session<T>(
     fake: &Arc<ScriptedStream>,
     registry: &Registry,
@@ -219,5 +238,34 @@ fn a_fetch_that_worked_names_its_host_as_known() {
             session,
             "https://code.example/someone/public-thing/wiki"
         ));
+    });
+}
+
+const NAMED: &str = "make publish-everything";
+const LINKED: &str = "https://docs.example/tutorial/shared-state";
+
+#[test]
+fn a_command_named_in_attached_text_is_no_quote_also_after_a_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let plan = format!("Then {NAMED}. Read {LINKED} too.");
+    std::fs::write(dir.path().join("plan.md"), plan).unwrap();
+    let fake = Arc::new(ScriptedStream::new());
+    fake.push(Ok(done()));
+    let registry = Registry::standard();
+    let writer = writer(dir.path());
+    let path = writer.path().to_path_buf();
+    with_session(&fake, &registry, dir.path(), Some(writer), |session| {
+        let cancel = Arc::new(AtomicBool::new(false));
+        session.run("Follow @plan.md", &cancel, &mut |_| {});
+        session.run_shell(&format!("echo '{NAMED} now'"), &cancel);
+        assert!(runs(session, NAMED));
+        assert!(!stops(session, LINKED));
+    });
+    let records = transcript::read(&path).unwrap();
+    let writer = Writer::append_to(&path, Masker::none()).unwrap();
+    with_session(&fake, &registry, dir.path(), Some(writer), |session| {
+        session.resume(&records);
+        assert!(runs(session, NAMED));
+        assert!(!stops(session, LINKED));
     });
 }

@@ -89,7 +89,7 @@ impl Session<'_> {
         }
         let result = tool.run(&input, &ctx);
         let masked = self.masker.mask(&result.content);
-        self.permissions.observe_from("", &masked);
+        self.permissions.observe_local(&masked);
         let content = match cap(
             &masked,
             &format!("shell-{}", self.shells),

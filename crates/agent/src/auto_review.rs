@@ -290,6 +290,10 @@ impl Auto {
         }
     }
 
+    pub fn observe_local(&mut self, text: &str) {
+        self.seen.observe_local(text);
+    }
+
     pub fn observe(&mut self, tool: &str, text: &str) {
         self.seen.observe_from(tool, text);
     }

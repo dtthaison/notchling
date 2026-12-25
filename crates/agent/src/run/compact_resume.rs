@@ -193,8 +193,8 @@ impl Session<'_> {
                 } => {
                     let tool = called.get(call.as_str()).copied().unwrap_or_default();
                     let tool = self.own_name(tool);
-                    if let Some(path) = spill {
-                        self.observe_spilled(&tool, path);
+                    if let Some(full) = spill.as_deref().and_then(|path| self.spilled_text(path)) {
+                        self.permissions.observe_from(&tool, &full);
                     }
                     self.permissions.observe_from(&tool, &joined(content));
                 }
