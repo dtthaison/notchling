@@ -136,7 +136,7 @@ pub fn make_call(id: &str, name: &str, input: &Map<String, Value>) -> ToolCall {
                 .and_then(|a| a.first())
                 .and_then(|q| str_of(q, "question"))
                 .unwrap_or("");
-            call(ToolKind::Ask, format!("Asked you: {q}"), String::new())
+            call(ToolKind::Ask, format!("Asked you: {q}"), q.to_string())
         }
         _ => {
             let mut title = format!("Used {name}");
@@ -375,6 +375,19 @@ mod tests {
         );
         let expected = "{\n  \"a\" : {\n    \"x\" : 1.5,\n    \"y\" : \"é/\\n\\\"q\\\"\",\n    \"z\" : {\n\n    }\n  },\n  \"arr\" : [\n    1,\n    [\n      2\n    ]\n  ],\n  \"b\" : [\n\n  ],\n  \"n\" : 3,\n  \"nul\" : null,\n  \"t\" : true\n}";
         assert_eq!(pretty(&input), expected);
+    }
+
+    #[test]
+    fn a_question_is_one_line_as_a_title_and_whole_when_opened() {
+        let q = "Which one?\n\n1. red\n2. blue";
+        let input = obj(json!({"questions": [{"question": q}]}));
+        let call = make_call("i", "AskUserQuestion", &input);
+        assert_eq!(call.title, "Asked you: Which one? 1. red 2. blue");
+        assert_eq!(call.input, q);
+        let find = obj(json!({"query": "submit button\nin the dialog", "tabId": 1}));
+        let call = make_call("i", "mcp__claude-in-chrome__find", &find);
+        assert!(!call.steps().is_empty());
+        assert!(call.steps().iter().all(|s| !s.subject.contains('\n')));
     }
 
     #[test]

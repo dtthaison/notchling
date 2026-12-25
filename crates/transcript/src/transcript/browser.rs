@@ -1,7 +1,7 @@
 use super::model::{
     BrowserFault, BrowserStep, BrowserVerb, ShotSpot, ToolCall, ToolImage, ToolKind,
 };
-use super::text::prefix_chars;
+use super::text::{one_line, prefix_chars};
 use super::util::str_of;
 use base64::Engine as _;
 use serde_json::{Map, Value};
@@ -31,7 +31,7 @@ fn text_in(input: &Map<String, Value>, key: &str) -> String {
     input
         .get(key)
         .and_then(Value::as_str)
-        .map(|s| prefix_chars(s.trim(), SUBJECT_CHARS).to_string())
+        .map(|s| one_line(prefix_chars(s.trim(), SUBJECT_CHARS).to_string()))
         .unwrap_or_default()
 }
 

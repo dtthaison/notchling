@@ -1,4 +1,5 @@
 use super::model::*;
+use super::text::one_line;
 use super::util::{int_of, json_sorted, str_of};
 use serde_json::{Map, Value};
 
@@ -410,6 +411,7 @@ pub fn tool_call(u: &Value, old: Option<&ToolCall>) -> ToolCall {
             call.input.clone()
         };
     }
+    call.title = one_line(call.title);
     let texts: Vec<String> = content
         .iter()
         .filter(|c| str_of(c, "type") == Some("content"))
@@ -527,4 +529,24 @@ pub fn diff(old: Option<&str>, new: &str) -> Vec<DiffLine> {
         out.push(line(DiffKind::Context, t, i));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_step_named_by_its_command_or_its_tool_is_one_line() {
+        let named = json!({"toolCallId": "a", "kind": "execute", "title": "Run it\nand wait"});
+        assert_eq!(tool_call(&named, None).title, "Run it and wait");
+        let bare = json!({
+            "toolCallId": "b",
+            "kind": "execute",
+            "rawInput": {"command": "cd /tmp\nls"}
+        });
+        let call = tool_call(&bare, None);
+        assert_eq!(call.title, "cd /tmp ls");
+        assert_eq!(call.input, "cd /tmp\nls");
+    }
 }
