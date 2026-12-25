@@ -1,5 +1,5 @@
 use super::*;
-use crate::limits_ops_tests::TempDir;
+use crate::sessions::testutil::TempDir;
 use sha2::{Digest, Sha256};
 
 const EMAILS: [&str; 4] = [

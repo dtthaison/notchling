@@ -126,3 +126,90 @@ fn quota_replies_leave_out_the_accounts_that_are_off() {
     quota(&mut on, &hidden);
     assert_eq!(on["account"], "acct-on");
 }
+
+fn tree() -> Tree {
+    Tree(vec![
+        (50, 40, "notchling"),
+        (40, 30, "zsh"),
+        (30, 1, "Terminal"),
+        (60, 1, "notchling"),
+        (9, 1, "notchling"),
+    ])
+}
+
+fn agent_calls(pid: u32, args: &Value) -> bool {
+    let from = Caller {
+        pid: Some(pid),
+        ..caller(Tier::Agent)
+    };
+    asks_in(&from, Some(&AgentIdentity::shell()), args, &tree(), 9)
+}
+
+#[test]
+fn the_users_own_terminal_is_told_the_full_address() {
+    let agent = agent_calls(50, &json!({"account": "auto"}));
+    assert!(!agent);
+    let names = Names {
+        agent,
+        public: &|raw| Some(format!("acct-{raw}")),
+    };
+    assert_eq!(names.name("ana", "ana@example.com"), "ana@example.com");
+    assert_eq!(names.id("ana"), "ana");
+}
+
+#[test]
+fn the_daemon_calling_itself_is_not_the_user() {
+    assert!(agent_calls(9, &json!({})));
+}
+
+#[test]
+fn a_detached_command_of_a_session_says_it_is_an_agent() {
+    let session =
+        |name: &str| (name == notchling_engine::contract::caller::CLAUDE).then(|| "s1".to_string());
+    let said = said_by(json!({"account": "auto"}), &session);
+    assert_eq!(said, json!({"account": "auto", "agent": true}));
+    assert!(agent_calls(60, &said));
+    let typed = said_by(json!({"account": "auto"}), &|_| None);
+    assert_eq!(typed, json!({"account": "auto"}));
+    assert!(!agent_calls(60, &typed));
+}
+
+#[test]
+fn a_caller_cannot_say_that_it_is_the_user() {
+    for said in [json!(false), json!("true"), json!(null)] {
+        assert!(agent_calls(9, &json!({"agent": said})));
+        assert!(!agent_calls(50, &json!({"agent": said})));
+    }
+}
+
+#[test]
+fn a_masked_name_finds_its_account_only_when_one_account_has_it() {
+    let account = |id: &str, email: &str| Account {
+        id: id.into(),
+        email: email.into(),
+        used: None,
+        needs_login: false,
+    };
+    let accounts = [
+        account("ana", "ana@example.com"),
+        account("bea", "bea@example.com"),
+        account("bob", "bob@example.com"),
+    ];
+    let on = ["ana".to_string(), "bea".to_string()];
+    let found = |agent: bool, name: &str, on: &[String]| {
+        let names = Names {
+            agent,
+            public: &|raw| Some(format!("acct-{raw}")),
+        };
+        names.find(name, &accounts, on).map(|a| a.id.clone())
+    };
+    for agent in [true, false] {
+        assert_eq!(
+            found(agent, "a***@e***.com", &on).as_deref(),
+            Some("ana"),
+            "{agent}"
+        );
+        assert_eq!(found(agent, "b***@e***.com", &on), None);
+    }
+    assert_eq!(found(true, "a***@e***.com", &[]), None);
+}

@@ -157,7 +157,7 @@ impl OpGroup for DelegateFollowup {
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
-            ops::DELEGATE_FOLLOWUP => self.follow(args, agent_asks(caller)),
+            ops::DELEGATE_FOLLOWUP => self.follow(args, agent_asks(caller, args)),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
     }

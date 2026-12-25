@@ -820,3 +820,30 @@ mod said_out {
         assert!(ran.out.contains("can't run now"), "{}", ran.out);
     }
 }
+
+#[test]
+fn a_masked_claude_account_is_all_the_record_and_the_output_hold() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(crate::delegate::deps::ClaudeTarget {
+        account: "acct-1".into(),
+        email: "b***@e***.com".into(),
+        masked: true,
+        config_dir: Some("/lanes/b".into()),
+        job: "job-1".into(),
+        reason: None,
+    });
+    rig.claude.push(FakeRun::ok(&[
+        r#"{"type":"system","subtype":"init","session_id":"5f1c-session","model":"claude-opus-9"}"#,
+        r#"{"type":"result","subtype":"success","is_error":false,"session_id":"5f1c-session","result":"Fine."}"#,
+    ]));
+    let (ran, dir) = delegate_recorded(&rig, &["claude", "--", "review"]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert!(
+        ran.out.contains("Account: b***@e***.com (acct-1)"),
+        "{}",
+        ran.out
+    );
+    let records = record::read_all(&dir);
+    assert_eq!(records[0].account.as_deref(), Some("acct-1"));
+    assert_eq!(records[0].account_label.as_deref(), Some("b***@e***.com"));
+}

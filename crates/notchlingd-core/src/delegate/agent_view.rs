@@ -1,16 +1,46 @@
 use crate::identity::agent_above;
 use crate::reads_ops::mask_email;
-use crate::vault_caller::SystemProcesses;
+use crate::vault_caller::{Processes, SystemProcesses};
+use notchling_engine::contract::caller;
 use notchling_engine::delegate::claude_account::{Account, Refusal, Request};
 use notchling_engine::delegate::pool::{PoolAccount, UNNAMED};
 use notchling_events::kinds::choices::AgentTool;
 use notchling_local_api::{bound_identity, AgentIdentity, Caller, Tier};
 use serde_json::{json, Value};
 
-pub fn agent_asks(caller: &Caller) -> bool {
-    asks_as_agent(caller, bound_identity().as_ref(), &|pid| {
-        agent_above(&SystemProcesses, pid, std::process::id())
-    })
+const AGENT: &str = "agent";
+
+pub fn agent_asks(caller: &Caller, args: &Value) -> bool {
+    let who = bound_identity();
+    asks_in(
+        caller,
+        who.as_ref(),
+        args,
+        &SystemProcesses,
+        std::process::id(),
+    )
+}
+
+pub(crate) fn asks_in(
+    caller: &Caller,
+    who: Option<&AgentIdentity>,
+    args: &Value,
+    procs: &dyn Processes,
+    daemon: u32,
+) -> bool {
+    args.get(AGENT).and_then(Value::as_bool) == Some(true)
+        || asks_as_agent(caller, who, &|pid| agent_above(procs, pid, daemon))
+}
+
+pub(crate) fn from_session(args: Value) -> Value {
+    said_by(args, &|name| std::env::var(name).ok())
+}
+
+pub(crate) fn said_by(mut args: Value, get: &dyn Fn(&str) -> Option<String>) -> Value {
+    if caller::from_env(get).is_some() {
+        args[AGENT] = json!(true);
+    }
+    args
 }
 
 pub(crate) fn asks_as_agent(
@@ -96,6 +126,14 @@ fn progress(value: &mut Value, is_hidden: &dyn Fn(&Value) -> bool) {
     }
 }
 
+fn only_masked<'b>(name: &str, accounts: &'b [Account]) -> Option<&'b Account> {
+    let mut same = accounts
+        .iter()
+        .filter(|a| !a.email.is_empty() && mask_email(&a.email) == name);
+    let only = same.next()?;
+    same.next().is_none().then_some(only)
+}
+
 pub(crate) struct Names<'a> {
     pub agent: bool,
     pub public: &'a dyn Fn(&str) -> Option<String>,
@@ -124,14 +162,16 @@ impl Names<'_> {
         accounts: &'b [Account],
         enabled: &[String],
     ) -> Option<&'b Account> {
+        let allowed = |a: &&Account| !self.agent || enabled.contains(&a.id);
         accounts
             .iter()
-            .filter(|a| !self.agent || enabled.contains(&a.id))
+            .filter(allowed)
             .find(|a| {
                 a.id == name
                     || a.email.eq_ignore_ascii_case(name)
                     || (self.public)(&a.id).as_deref() == Some(name)
             })
+            .or_else(|| only_masked(name, accounts).filter(allowed))
     }
 
     pub fn request(

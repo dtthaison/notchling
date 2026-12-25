@@ -71,3 +71,14 @@ fn an_agent_is_not_told_that_there_are_more_accounts() {
     assert_eq!(reply["refused"]["code"], "switch_off");
     assert!(!reply.to_string().contains(more), "{reply}");
 }
+
+#[test]
+fn a_masked_name_an_older_command_recorded_still_picks_its_account() {
+    let s = setup("agent-old", vec![lane("b")], &["b"]);
+    let reply = ask_as_agent(&s, json!({"account": "b***@x***.com"}));
+    assert_eq!(reply["id"], "acct-b", "{reply}");
+    let s = setup("agent-old-user", vec![lane("b")], &["b"]);
+    let typed = s.account(json!({"account": "b***@x***.com"}), T0);
+    assert_eq!(typed["id"], "b", "{typed}");
+    assert_eq!(typed["email"], "b@x.com");
+}

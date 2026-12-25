@@ -466,3 +466,44 @@ fn a_cached_transcript_belongs_to_the_folder_it_was_looked_up_for() {
         Some(b.to_string_lossy().into_owned())
     );
 }
+
+#[test]
+fn a_job_an_agent_started_shows_the_user_the_address_and_opens_in_its_lane() {
+    use crate::accounts::ids::AccountIds;
+    let dir = TempDir::new("jobs-address");
+    let data = dir.path("data");
+    let ids = AccountIds::in_dir(&data.join("daemon"));
+    let id = ids.id(crate::providers::ProviderId::CLAUDE_CODE, "acc-work");
+    dir.write("main/projects/-work/s1.jsonl", "{}\n");
+    dir.write("lane/projects/-work/s1.jsonl", "{}\n");
+    let mut saved = finished(job(DelegateTool::Claude, "p", Some("s1"), 1.0, 1), End::Ok);
+    saved.account = id.clone();
+    saved.account_label = Some("w***@e***.com".into());
+    std::fs::create_dir_all(folder(&data)).unwrap();
+    record::write(&folder(&data), &saved).unwrap();
+    let row = |records: &[Delegation]| {
+        subagent(&records[0], &parent("p"), &roots(&dir), 10.0, &|_| false)
+    };
+    let masked = read(&data);
+    assert_eq!(masked[0].account, id);
+    assert_eq!(
+        row(&masked).agent_type,
+        crate::words::chat::delegated_claude("w***@e***.com")
+    );
+    dir.write(
+        "data/daemon/accounts.json",
+        r#"[{"id":"acc-home","email":"home@example.com","plan":"max"},{"id":"acc-work","email":"work@example.com","plan":"max"}]"#,
+    );
+    saved.model = Some("another-model".into());
+    record::write(&folder(&data), &saved).unwrap();
+    let shown = read(&data);
+    assert_eq!(shown[0].account.as_deref(), Some("work@example.com"));
+    let row = row(&shown);
+    assert_eq!(
+        row.agent_type,
+        crate::words::chat::delegated_claude("work@example.com")
+    );
+    assert!(row.path.contains("/lane/projects/"), "{}", row.path);
+    assert!(Arc::ptr_eq(&shown, &read(&data)));
+    assert_eq!(record::read_all(&folder(&data))[0].account, id);
+}

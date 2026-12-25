@@ -400,7 +400,7 @@ fn tool_named(procs: &dyn Processes, chain: &[u32]) -> AgentTool {
 
 pub(crate) fn agent_above(procs: &dyn Processes, pid: u32, daemon: u32) -> bool {
     let chain = lineage(procs, pid);
-    chain.iter().skip(1).any(|p| *p == daemon) || tool_named(procs, &chain) != AgentTool::Shell
+    chain.contains(&daemon) || tool_named(procs, &chain) != AgentTool::Shell
 }
 
 fn text(row: &Value, key: &str) -> Option<String> {

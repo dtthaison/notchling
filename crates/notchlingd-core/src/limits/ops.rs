@@ -881,7 +881,7 @@ impl OpGroup for LimitsOps {
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
-        let agent = op.starts_with("delegate.") && agent_view::agent_asks(caller);
+        let agent = op.starts_with("delegate.") && agent_view::agent_asks(caller, args);
         self.call_as(agent, caller.pid, op, args)
     }
 

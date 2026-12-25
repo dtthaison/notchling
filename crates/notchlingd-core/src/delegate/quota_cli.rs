@@ -1,3 +1,4 @@
+use crate::delegate_agent_view::from_session;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::pool::{Pool, PoolAccount};
 use notchling_engine::delegate::quota_switch::{AccountQuota, Progress, QuotaSwitch, Report};
@@ -32,7 +33,7 @@ impl SocketQuota {
         if tool == Tool::Codex {
             args["scope"] = json!(self.codex_scope);
         }
-        args
+        from_session(args)
     }
 }
 

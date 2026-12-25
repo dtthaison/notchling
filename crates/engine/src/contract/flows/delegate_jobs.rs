@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::contract::subagents::{ClaudeProjects, Roots, SessionRef};
 use crate::contract::Tool;
+use crate::delegate::addresses;
 use crate::delegate::record::{self, Delegation, End, State};
 use crate::delegate::record_cache;
 use crate::tools::agy::elsewhere;
@@ -147,11 +148,15 @@ pub fn folder(data_dir: &Path) -> PathBuf {
 }
 
 pub fn read_folder(dir: &Path) -> Arc<Vec<Delegation>> {
-    record_cache::read_shared(dir)
+    let records = record_cache::read_shared(dir);
+    match dir.parent() {
+        Some(data_dir) => addresses::in_full(data_dir, records),
+        None => records,
+    }
 }
 
 pub fn read(data_dir: &Path) -> Arc<Vec<Delegation>> {
-    record_cache::read_shared(&folder(data_dir))
+    read_folder(&folder(data_dir))
 }
 
 pub fn hidden(records: &[Delegation]) -> HashSet<String> {
@@ -159,7 +164,7 @@ pub fn hidden(records: &[Delegation]) -> HashSet<String> {
 }
 
 pub fn hidden_in(data_dir: &Path) -> HashSet<String> {
-    let mut rows = hidden(&read(data_dir));
+    let mut rows = hidden(&record_cache::read_shared(&folder(data_dir)));
     rows.extend(record::dropped_rows(&folder(data_dir)));
     rows
 }

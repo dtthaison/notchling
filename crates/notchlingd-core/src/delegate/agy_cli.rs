@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use crate::delegate_agent_view::from_session;
 use notchling_engine::bridge::net::crypto::{hex, random_bytes};
 use notchling_engine::delegate::agy_trust::Files;
 use notchling_engine::delegate::deps::Deps;
@@ -88,7 +89,7 @@ pub(crate) fn socket_call(
         )
         .map_err(|e| Failure::from_client(Some(op), e))?;
         client
-            .call(op, args)
+            .call(op, from_session(args))
             .map_err(|e| Failure::from_client(Some(op), e))
     }
 }
