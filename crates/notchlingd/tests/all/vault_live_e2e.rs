@@ -140,7 +140,7 @@ fn the_fake_daemon_these_tests_start() {
 }
 
 struct Mac {
-    daemon: Child,
+    daemon: common::tether::Tethered,
     root: PathBuf,
     home: PathBuf,
     folder: PathBuf,
@@ -170,7 +170,7 @@ fn mac(tag: &str) -> Mac {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn_retrying();
+        .spawn_daemon();
     let made = Mac {
         daemon,
         root,

@@ -2,12 +2,14 @@
 
 pub mod audit;
 pub mod model;
+pub mod tether;
 pub mod verified;
 
 use notchling_local_api::{Client, ClientKind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+use tether::Tethered;
 
 pub struct Dir(pub PathBuf);
 
@@ -19,11 +21,16 @@ impl Drop for Dir {
 
 pub trait SpawnRetrying {
     fn spawn_retrying(&mut self) -> Child;
+    fn spawn_daemon(&mut self) -> Tethered;
 }
 
 impl SpawnRetrying for Command {
     fn spawn_retrying(&mut self) -> Child {
         spawn_retrying(self)
+    }
+
+    fn spawn_daemon(&mut self) -> Tethered {
+        Tethered::spawn(self)
     }
 }
 
@@ -123,7 +130,7 @@ fn warm_up(socket: &Path) {
 }
 
 pub struct Daemon {
-    child: Option<Child>,
+    child: Option<Tethered>,
 }
 
 fn alive(pid: libc::pid_t) -> bool {
@@ -199,7 +206,7 @@ impl Daemon {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn_retrying();
+            .spawn_daemon();
         let socket = socket(root);
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
@@ -220,7 +227,7 @@ impl Daemon {
     }
 
     pub fn pid(&self) -> Option<u32> {
-        self.child.as_ref().map(Child::id)
+        self.child.as_ref().map(|child| child.id())
     }
 
     pub fn stop(&mut self) {

@@ -7,7 +7,7 @@ use common::SpawnRetrying;
 use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ErrorCode};
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const OFF: &str = "the vault is off: the Swift app owns it until the maintainer turns this on";
@@ -27,7 +27,7 @@ fn scratch(tag: &str) -> Dir {
     Dir(dir)
 }
 
-struct Daemon(Child);
+struct Daemon(common::tether::Tethered);
 
 impl Drop for Daemon {
     fn drop(&mut self) {
@@ -84,7 +84,7 @@ fn with_the_switch_off_every_vault_path_says_so() {
         .env("NOTCHLING_DISK_WATCH", "off")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let _daemon = Daemon(daemon.spawn_retrying());
+    let _daemon = Daemon(daemon.spawn_daemon());
     let socket = root.join("notchling/notchlingd.sock");
     wait_for_socket(&socket);
 
