@@ -166,7 +166,7 @@ impl ToolCall {
             id: id.to_string(),
             name: name.to_string(),
             kind,
-            title,
+            title: super::text::one_line(title),
             input,
             output: None,
             is_error: false,

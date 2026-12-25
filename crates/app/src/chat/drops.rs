@@ -86,37 +86,6 @@ pub fn file_url(path: &Path) -> String {
     url
 }
 
-pub fn local_link(url: &str, folder: &str) -> Option<std::path::PathBuf> {
-    let raw = match url.strip_prefix("file://") {
-        Some(path) => path,
-        None if has_scheme(url) => return None,
-        None => url,
-    };
-    let text = percent_decoded(raw);
-    let base = |path: &str| -> Option<std::path::PathBuf> {
-        let p = if let Some(rest) = path.strip_prefix("~/") {
-            std::path::PathBuf::from(std::env::var_os("HOME")?).join(rest)
-        } else if path.starts_with('/') {
-            std::path::PathBuf::from(path)
-        } else if folder.is_empty() {
-            return None;
-        } else {
-            Path::new(folder).join(path.strip_prefix("./").unwrap_or(path))
-        };
-        p.exists().then_some(p)
-    };
-    base(&text).or_else(|| {
-        let cut = text.rfind("#L").or_else(|| {
-            text.rfind(':').filter(|&i| {
-                text[i + 1..]
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || b == b':')
-            })
-        })?;
-        base(&text[..cut])
-    })
-}
-
 pub(crate) fn has_scheme(url: &str) -> bool {
     let Some(colon) = url.find(':') else {
         return false;
@@ -190,29 +159,6 @@ pub fn insert_paths(edit: &mut TextEdit, paths: &[impl AsRef<Path>]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_relative_link_is_the_file_in_the_session_folder() {
-        let dir = std::env::temp_dir().join(format!("nl-link-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("out")).unwrap();
-        std::fs::write(dir.join("out/S1 a.png"), b"x").unwrap();
-        let folder = dir.to_string_lossy().into_owned();
-        let at = |url: &str| local_link(url, &folder);
-        assert_eq!(at("out/S1 a.png"), Some(dir.join("out/S1 a.png")));
-        assert_eq!(at("./out/S1 a.png"), Some(dir.join("out/S1 a.png")));
-        assert_eq!(at("out/S1%20a.png"), Some(dir.join("out/S1 a.png")));
-        let abs = dir.join("out/S1 a.png").to_string_lossy().into_owned();
-        assert_eq!(at(&abs), Some(dir.join("out/S1 a.png")));
-        assert_eq!(at(&format!("file://{abs}")), Some(dir.join("out/S1 a.png")));
-        assert_eq!(at("out/S1 a.png:12"), Some(dir.join("out/S1 a.png")));
-        assert_eq!(at("out/S1 a.png#L3"), Some(dir.join("out/S1 a.png")));
-        assert_eq!(at("out"), Some(dir.join("out")));
-        assert_eq!(at("https://example.com/out"), None);
-        assert_eq!(at("mailto:a@b.c"), None);
-        assert_eq!(at("out/missing.png"), None);
-        assert_eq!(local_link("out/S1 a.png", ""), None);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn a_path_with_spaces_or_quotes_is_single_quoted_for_the_shell() {
