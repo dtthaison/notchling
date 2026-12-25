@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+use crate::common::tether::Tether;
 use notchling_local_api::{ensure_daemon_with, Client, ClientKind, SpawnOptions, Started};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -68,6 +69,7 @@ fn a_daemon_that_starts_over_a_log_past_five_megabytes_moves_it_aside() {
         ensure_daemon_with(binary, &socket, &options).unwrap(),
         Started::Spawned
     );
+    let _tether = Tether::on_daemon_at(&socket);
     let old = state.join("notchlingd.log.1");
     let deadline = Instant::now() + Duration::from_secs(10);
     while !old.exists() && Instant::now() < deadline {

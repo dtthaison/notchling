@@ -298,7 +298,7 @@ fn answer(mut stream: TcpStream, seen: &Seen) {
 }
 
 struct Mac {
-    daemon: Child,
+    daemon: common::tether::Tethered,
     model: Model,
     root: PathBuf,
     home: PathBuf,
@@ -345,7 +345,7 @@ fn mac(tag: &str) -> Mac {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn_retrying();
+        .spawn_daemon();
     let made = Mac {
         daemon,
         model,

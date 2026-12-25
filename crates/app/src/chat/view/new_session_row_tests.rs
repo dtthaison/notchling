@@ -483,7 +483,7 @@ const TYPED: &str = "typed after sending";
 const PICTURE: &str = "/tmp/dropped-after-send.png";
 
 fn fill_draft_state(view: &mut ChatView, draft: &str) {
-    use crate::chat::claude_picker::Hint;
+    use crate::chat::claude_picker::Picks;
     use crate::chat::remote::BringBack;
     use crate::tools::requests::Pick;
     let attached = crate::chat::drops::attachments_key(draft);
@@ -498,10 +498,10 @@ fn fill_draft_state(view: &mut ChatView, draft: &str) {
         .insert(draft.to_owned(), "starting".to_owned());
     view.tools
         .model_hints
-        .insert(draft.to_owned(), Hint::new("m", None, 1));
+        .insert(draft.to_owned(), Picks::default());
     view.tools
         .effort_hints
-        .insert(draft.to_owned(), Hint::new("high", None, 1));
+        .insert(draft.to_owned(), Picks::default());
     view.tools.stopping = Some((draft.to_owned(), 1));
     view.tools.retrying = Some((draft.to_owned(), 1));
     view.tools.bring_back = Some((draft.to_owned(), BringBack::Busy));

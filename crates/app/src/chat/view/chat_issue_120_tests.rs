@@ -36,7 +36,7 @@ fn codex_draft_keeps_its_own_chat_state_after_reload(cx: &mut TestAppContext) {
         chat.update(cx, |view, cx| {
             let session = view.selected_session().unwrap();
             assert_eq!(session.tool, Tool::Claude);
-            assert_eq!(view.claude_model(cx), Some("claude-opus-5-5"));
+            assert_eq!(view.claude_model(), Some("claude-opus-5-5"));
             assert!(!view.conversation_input(cx).shown.items.is_empty());
             assert!(!inspector::model(view, cx).i.subagents.is_empty());
             let account = tool::adapter(session).account(view).unwrap();

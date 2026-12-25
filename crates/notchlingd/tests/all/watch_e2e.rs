@@ -24,7 +24,7 @@ fn scratch(tag: &str) -> Dir {
     Dir(dir)
 }
 
-struct Daemon(Child);
+struct Daemon(common::tether::Tethered);
 
 impl Drop for Daemon {
     fn drop(&mut self) {
@@ -62,7 +62,7 @@ fn start_daemon(root: &Path) -> Daemon {
     .env("NOTCHLING_DISK_WATCH", "off")
     .stdout(Stdio::null())
     .stderr(Stdio::null());
-    let daemon = Daemon(cmd.spawn_retrying());
+    let daemon = Daemon(cmd.spawn_daemon());
     let socket = root.join("notchling/notchlingd.sock");
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {

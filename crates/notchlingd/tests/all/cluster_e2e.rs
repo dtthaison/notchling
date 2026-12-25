@@ -7,7 +7,7 @@ use common::SpawnRetrying;
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 struct Dir(pub PathBuf);
@@ -25,7 +25,7 @@ fn scratch(tag: &str) -> Dir {
     Dir(dir)
 }
 
-struct Daemon(Child);
+struct Daemon(common::tether::Tethered);
 
 impl Drop for Daemon {
     fn drop(&mut self) {
@@ -60,7 +60,7 @@ fn start_daemon(root: &Path) -> Daemon {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let daemon = Daemon(cmd.spawn_retrying());
+    let daemon = Daemon(cmd.spawn_daemon());
     let socket = root.join("notchling/notchlingd.sock");
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
@@ -149,7 +149,7 @@ fn node_daemon(root: &Path, home: &Path) -> Daemon {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let daemon = Daemon(cmd.spawn_retrying());
+    let daemon = Daemon(cmd.spawn_daemon());
     let socket = common::socket(root);
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {

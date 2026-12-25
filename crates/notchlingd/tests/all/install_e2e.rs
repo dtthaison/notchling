@@ -7,7 +7,7 @@ use common::SpawnRetrying;
 use notchling_local_api::{ops, Client, ClientKind, Tier};
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 struct Dir(pub PathBuf);
@@ -25,7 +25,7 @@ fn scratch(tag: &str) -> Dir {
     Dir(dir)
 }
 
-struct Daemon(Child);
+struct Daemon(common::tether::Tethered);
 
 impl Drop for Daemon {
     fn drop(&mut self) {
@@ -87,7 +87,7 @@ fn a_real_daemon_plans_but_with_the_switch_off_writes_nothing() {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn_retrying(),
+            .spawn_daemon(),
     );
     let deadline = Instant::now() + Duration::from_secs(10);
     while std::os::unix::net::UnixStream::connect(&socket).is_err() {
