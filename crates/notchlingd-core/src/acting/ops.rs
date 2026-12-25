@@ -19,7 +19,9 @@ use notchling_engine::reply::plan::{self, Expected, Plan, PlanError};
 use notchling_engine::reply::question::{PendingQuestion, QuestionItem};
 use notchling_engine::reply::read::read_shell_output;
 use notchling_engine::sessions::jobs::config_dir_for_job;
-use notchling_engine::sessions::{fresh, Agent, AgentGroup, AgentTarget, Probes, Roots};
+use notchling_engine::sessions::{
+    agents_on_disk, fresh, Agent, AgentGroup, AgentTarget, Probes, Roots,
+};
 use notchling_engine::terminal::input_box;
 use notchling_events::kinds::agents::{AnswerKind, PromptKind};
 use notchling_events::kinds::choices::DoneOrFailed;
@@ -525,6 +527,28 @@ impl ActingOps {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    pub fn agents_fresh(&self) -> Vec<Agent> {
+        let listed = self.agents_now();
+        let mut rows = agents_on_disk(&self.roots, &Probes::from_proc());
+        rows.retain_mut(|row| match listed.iter().find(|a| a.id == row.id) {
+            Some(known) => {
+                row.name.clone_from(&known.name);
+                true
+            }
+            None => row.group != AgentGroup::Completed || row.label == "Idle",
+        });
+        let ended = listed.into_iter().filter(|a| {
+            matches!(a.target, AgentTarget::Resume { .. }) && !rows.iter().any(|r| r.id == a.id)
+        });
+        let ended: Vec<Agent> = ended.collect();
+        rows.extend(ended);
+        rows
+    }
+
+    pub(crate) fn job_runs(&self, job: &str) -> bool {
+        fresh::job_process(&self.roots, &Probes::from_proc(), job).is_some()
     }
 
     pub(crate) fn typing_locks(&self) -> &TypingLocks {

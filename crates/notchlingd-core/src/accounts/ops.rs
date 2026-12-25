@@ -14,11 +14,12 @@ use notchling_engine::accounts::http::{
 use notchling_engine::accounts::keychain::{
     KeychainError, Keys, NoKeychain, SecurityOutput, SecurityRunner, SystemSecurity,
 };
-use notchling_engine::control::plan_move_all_jobs;
+use notchling_engine::control::{plan_move_all_jobs, JobMove};
 use notchling_engine::cost::account_log::{AccountSwitches, NoSwitches};
 use notchling_engine::lanes::{start_command, LaneStore};
 use notchling_events::{Emit, NoEmit};
 use notchling_local_api::{ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
+use notchling_locale::accounts as words;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -267,7 +268,7 @@ impl Ctx {
             .ok_or_else(|| ApiError::internal("no session ops"))?;
         let plan = self
             .store
-            .move_all_plan(&acting.agents_now(), target)
+            .move_all_plan(&acting.agents_fresh(), target)
             .map_err(failed)?;
         if args.get("dryRun").and_then(Value::as_bool).unwrap_or(false) {
             let jobs: Vec<&str> = plan.jobs.iter().map(|j| j.agent_id.as_str()).collect();
@@ -279,22 +280,35 @@ impl Ctx {
         }
         let mut errors = BTreeMap::new();
         let mut stopped = Vec::new();
+        let mut stuck = false;
         for job in plan_move_all_jobs(&plan, &acting.roots) {
             match acting.run_raw(&job.stop) {
-                Ok(_) => stopped.push(job),
-                Err(e) => {
+                Err(e) if acting.job_runs(&job.job_id) => {
+                    stuck |= job.closing;
                     errors.insert(job.agent_id.clone(), format!("Couldn't move it: {e}"));
                 }
+                _ => stopped.push(job),
             }
+        }
+        if let (true, Some(lane)) = (stuck, &plan.close_lane) {
+            errors.insert("accounts".into(), words::move_all_not_stopped(lane));
+            return self.go_back(&acting, &stopped, errors);
         }
         let accounts = self.store.move_all_accounts(&plan);
         if !accounts.errors.is_empty() {
             errors.insert("accounts".into(), accounts.errors.join(" "));
         }
+        if accounts.lane_stays {
+            return self.go_back(&acting, &stopped, errors);
+        }
         let mut moved = Vec::new();
+        let mut went_on = Vec::new();
         for job in stopped {
             match acting.run_raw(&job.resume) {
-                Ok(_) => moved.push(job.agent_id),
+                Ok(_) => {
+                    moved.push(job.agent_id);
+                    went_on.push(job.job_id);
+                }
                 Err(e) => {
                     errors.insert(
                         job.agent_id,
@@ -303,10 +317,32 @@ impl Ctx {
                 }
             }
         }
+        if let Some(lane) = &accounts.folder {
+            if let Err(e) = self.store.clear_lane_folder(lane, &went_on) {
+                errors.insert("lane".into(), words::lane_folder_stays(&lane.name, &e.0));
+            }
+        }
         self.done(
             json!({"closedLane": accounts.closed_lane, "switchedTo": accounts.switched_to,
             "moved": moved, "errors": errors}),
         )
+    }
+
+    fn go_back(
+        &self,
+        acting: &ActingOps,
+        stopped: &[JobMove],
+        mut errors: BTreeMap<String, String>,
+    ) -> Result<Value, ApiError> {
+        for job in stopped {
+            if let Err(e) = acting.run_raw(&job.back) {
+                errors.insert(
+                    job.agent_id.clone(),
+                    words::move_all_not_back(&e.to_string()),
+                );
+            }
+        }
+        self.done(json!({"closedLane": null, "switchedTo": null, "moved": [], "errors": errors}))
     }
 }
 

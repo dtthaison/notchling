@@ -1,3 +1,16 @@
+pub mod accounts {
+    #[allow(unused_imports)]
+    use crate::words::{say, text, Arg, Num};
+
+    pub fn lane_holds_sessions(lane: &str, names: &str) -> String {
+        say("accounts-lane-holds-sessions", &[Arg::Str(lane), Arg::Str(names)])
+    }
+
+    pub fn move_all_held(lane: &str, names: &str) -> String {
+        say("accounts-move-all-held", &[Arg::Str(lane), Arg::Str(names)])
+    }
+}
+
 pub mod chat {
     #[allow(unused_imports)]
     use crate::words::{say, text, Arg, Num};

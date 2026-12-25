@@ -12,6 +12,7 @@ pub mod jobs;
 pub mod lanes;
 pub mod monitor;
 pub mod names;
+pub mod on_disk;
 pub mod task_output;
 
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub use exited_store::ExitedStore;
 pub use jobs::{config_dir_for_job, job_dirs, launch_flags, resume_arguments};
 pub use lanes::{config_dirs, lane_at_path, read_lanes, ConfigDir, Lane, Roots};
 pub use monitor::{Monitor, Probes};
+pub use on_disk::{agents_on_disk, lane_jobs, LaneJob};
 
 pub fn list(roots: &Roots, probes: &Probes, now_ms: i64) -> Vec<Agent> {
     Monitor::default().poll(roots, probes, now_ms)

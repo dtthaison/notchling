@@ -1,4 +1,5 @@
 use crate::sessions::jobs::{pid_of, read_sessions};
+use crate::sessions::lane_jobs;
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -184,7 +185,10 @@ pub fn lane_holder(scan: &Scan, path: &str) -> Option<Holder> {
     let alive = |pid: u32| scan.pids().start_of(pid).is_some();
     match read_sessions(Path::new(dir), &alive).first() {
         Some(session) => Some(pid_of(session).map_or(Holder::Unknown, Holder::Pid)),
-        None => scan.holder(dir),
+        None => scan.holder(dir).or_else(|| {
+            let holds = lane_jobs(dir, &[], &alive).map_or(true, |j| j.iter().any(|j| j.going));
+            holds.then_some(Holder::Unknown)
+        }),
     }
 }
 

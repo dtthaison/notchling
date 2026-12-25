@@ -304,3 +304,18 @@ accounts-limits-no-keychain = The Keychain couldn't be read. Notchling tries aga
 
 # Reason limits can't be read: the answer wasn't in a form Notchling knows. $tool is the tool's name.
 accounts-limits-unreadable = The answer from { $tool } couldn't be read.
+
+# Why a Claude Code lane was not closed: sessions still live in it. $lane is the lane's name, $names a comma-separated list of session names.
+accounts-lane-holds-sessions = The { $lane } lane still has sessions: { $names }. Move or stop them first.
+
+# Why Move All did nothing: the lane it would close holds sessions with no conversation to go on with. $lane is the lane's name, $names a comma-separated list of session names.
+accounts-move-all-held = Nothing was moved. These sessions in the { $lane } lane can't go on anywhere else: { $names }. Stop them first, then try again.
+
+# Why Move All stopped before it switched the account: a session in the lane it would close kept running, so every session went back to its own lane. $lane is the lane's name.
+accounts-move-all-not-stopped = Nothing was moved: a session in the { $lane } lane didn't stop. The other sessions go on where they were.
+
+# On a session that Move All stopped, couldn't move, and couldn't start again in its lane. $why is the error.
+accounts-move-all-not-back = Stopped, but couldn't start it again in its lane: { $why }
+
+# After Move All closed a lane but left its folder on disk. $lane is the lane's name, $why the error.
+accounts-lane-folder-stays = The { $lane } lane's folder stays on disk: { $why }

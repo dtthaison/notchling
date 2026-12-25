@@ -398,6 +398,23 @@ fn turning_accounts_off_stops_a_sign_in() {
     assert_eq!(w.room.named("accounts.add.ended")[0]["state"], "cancelled");
 }
 
+fn lane_with_a_job_and_a_terminal(root: &std::path::Path) {
+    let lane = root.join("home/.claude-lanes/b");
+    let pid = std::process::id();
+    let lanes = json!([{"name": "b", "path": lane, "accountID": ID2, "email": "two@example.com"}]);
+    let job = json!({"state": "working", "sessionId": "job-a", "cwd": "/tmp/demo"});
+    let terminal = json!({"pid": pid, "sessionId": "term", "name": "n", "status": "busy"});
+    for (file, text) in [
+        (root.join("data/lanes.json"), lanes),
+        (lane.join("jobs/abcd1234/state.json"), job),
+        (lane.join("projects/-tmp-demo/job-a.jsonl"), json!({})),
+        (lane.join(format!("sessions/{pid}.json")), terminal),
+    ] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text.to_string()).unwrap();
+    }
+}
+
 #[test]
 fn move_all_needs_acting_for_sessions_and_closes_the_lane_then_switches() {
     let chain = Arc::new(MemoryKeychain::new());
@@ -414,14 +431,7 @@ fn move_all_needs_acting_for_sessions_and_closes_the_lane_then_switches() {
         r#"{"claudeAiOauth":{"accessToken":"test-access-1"}}"#,
     );
     chain.put(SAVED_SERVICE, ID2, &slot(ID2, "two@example.com", "2"));
-    std::fs::create_dir_all(w.d.0.join("data")).unwrap();
-    std::fs::write(
-        w.d.0.join("data/lanes.json"),
-        format!(
-            r#"[{{"name":"b","path":"/lanes/b","accountID":"{ID2}","email":"two@example.com"}}]"#
-        ),
-    )
-    .unwrap();
+    lane_with_a_job_and_a_terminal(&w.d.0);
     let roots = Roots {
         main_dir: w.d.0.join("home/.claude"),
         lanes_file: w.d.0.join("data/lanes.json"),
@@ -471,12 +481,7 @@ fn move_all_needs_acting_for_sessions_and_closes_the_lane_then_switches() {
         std::fs::read(w.d.0.join("home/.claude.json")).unwrap(),
     )
     .unwrap();
-    std::fs::create_dir_all(w2.d.0.join("data")).unwrap();
-    std::fs::copy(
-        w.d.0.join("data/lanes.json"),
-        w2.d.0.join("data/lanes.json"),
-    )
-    .unwrap();
+    lane_with_a_job_and_a_terminal(&w2.d.0);
     let roots2 = Roots {
         main_dir: w2.d.0.join("home/.claude"),
         lanes_file: w2.d.0.join("data/lanes.json"),
@@ -508,6 +513,9 @@ fn move_all_needs_acting_for_sessions_and_closes_the_lane_then_switches() {
 
 #[path = "ops_log_tests.rs"]
 mod log_tests;
+
+#[path = "ops_move_tests.rs"]
+mod move_tests;
 
 #[path = "ops_wire_tests.rs"]
 mod wire_tests;

@@ -1,5 +1,8 @@
 use super::*;
 use notchling_engine::accounts::claude::{lane_heir, ClaudeAccount};
+use notchling_engine::sessions::Probes;
+use notchling_locale::accounts as words;
+use std::path::Path;
 
 impl AccountAsks {
     pub(super) fn lane_heir_of(&self, seen: &Seen, leaving: &Acct, mine: &str) -> Option<Acct> {
@@ -77,6 +80,21 @@ impl AccountAsks {
         }
         if made.is_empty() {
             return Err(bad_why("Nothing would move.", "already_set"));
+        }
+        let main_dir = self.book.main_dir();
+        let left = made
+            .left_behind(
+                &seen.agents,
+                &seen.lanes,
+                Path::new(&main_dir),
+                Probes::from_proc().is_alive,
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        if let (Some(lane), false) = (closing, left.is_empty()) {
+            return Err(bad_why(
+                &words::move_all_held(&lane.name, &left.join(", ")),
+                "in_use",
+            ));
         }
         if !main_after.as_ref().is_some_and(|a| !a.needs_login) {
             return Err(forbidden(SIGNED_OUT, "signed_out"));

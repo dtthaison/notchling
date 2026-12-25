@@ -3,7 +3,8 @@ use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, State, SwitchWhy};
 use crate::accounts::Login;
 use crate::control::MoveAllPlan;
 use crate::lanes::{new_name, service_for, Lane};
-use crate::sessions::Agent;
+use crate::sessions::{Agent, Probes};
+use crate::words::accounts as words;
 use notchling_events::kinds::accounts::LaneAction;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -11,6 +12,8 @@ pub struct MoveAllAccounts {
     pub closed_lane: Option<String>,
     pub switched_to: Option<String>,
     pub errors: Vec<String>,
+    pub lane_stays: bool,
+    pub folder: Option<Lane>,
 }
 
 impl ClaudeAccounts {
@@ -164,31 +167,92 @@ impl ClaudeAccounts {
         allowed: impl Fn(&Lane) -> bool,
     ) -> Result<bool, AccountError> {
         let _state = self.lock();
-        let mut lanes = self.env.lanes.all();
-        let Some(i) = lanes.iter().position(|l| l.name == name) else {
+        let Some(lane) = self.give_up_lane(name, &[], allowed)? else {
             return Ok(false);
         };
+        let _ = self.env.lanes.remove_folder(&lane, self.now_secs());
+        Ok(true)
+    }
+
+    fn give_up_lane(
+        &self,
+        name: &str,
+        moving: &[String],
+        allowed: impl Fn(&Lane) -> bool,
+    ) -> Result<Option<Lane>, AccountError> {
+        let mut lanes = self.env.lanes.all();
+        let Some(i) = lanes.iter().position(|l| l.name == name) else {
+            return Ok(None);
+        };
         if !allowed(&lanes[i]) {
-            return Ok(false);
+            return Ok(None);
+        }
+        let holds: Vec<String> = self
+            .env
+            .lanes
+            .jobs(&lanes[i])?
+            .iter()
+            .filter(|job| job.going && !moving.contains(&job.id))
+            .map(|job| job.name().to_string())
+            .collect();
+        if !holds.is_empty() {
+            return Err(err(words::lane_holds_sessions(name, &holds.join(", "))));
         }
         self.return_login_verified(&lanes[i])?;
+        self.env
+            .lanes
+            .keep_records(&lanes[i], moving, self.now_secs())?;
         self.env.lanes.remove_login(&self.env.keys, &lanes[i])?;
-        let _ = self.env.lanes.remove_folder(&lanes[i], self.now_secs());
         let gone = lanes.remove(i);
         self.env.lanes.save(&lanes)?;
         self.push_lane(&gone.name, LaneAction::Removed, Some(&gone.account_id));
-        Ok(true)
+        Ok(Some(gone))
+    }
+
+    pub fn clear_lane_folder(&self, lane: &Lane, went_on: &[String]) -> Result<(), AccountError> {
+        let _state = self.lock();
+        if self.env.lanes.lane_at_path(&lane.path).is_some() {
+            return Ok(());
+        }
+        let running: Vec<String> = self
+            .env
+            .lanes
+            .jobs(lane)?
+            .iter()
+            .filter(|job| job.live && !went_on.contains(&job.id))
+            .map(|job| job.name().to_string())
+            .collect();
+        if !running.is_empty() {
+            return Err(err(words::lane_holds_sessions(
+                &lane.name,
+                &running.join(", "),
+            )));
+        }
+        Ok(self
+            .env
+            .lanes
+            .remove_folder_after(lane, went_on, self.now_secs())?)
     }
 
     pub fn move_all_accounts(&self, plan: &MoveAllPlan) -> MoveAllAccounts {
         let mut done = MoveAllAccounts::default();
         if let Some(name) = &plan.close_lane {
-            match self.close_lane(name) {
-                Ok(true) => done.closed_lane = Some(name.clone()),
-                Ok(false) => {}
-                Err(e) => done
-                    .errors
-                    .push(format!("Couldn't close the {name} lane: {e}")),
+            let given_up = {
+                let _state = self.lock();
+                self.give_up_lane(name, &plan.job_ids(), |_| true)
+            };
+            match given_up {
+                Ok(Some(lane)) => {
+                    done.closed_lane = Some(name.clone());
+                    done.folder = Some(lane);
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    done.errors
+                        .push(format!("Couldn't close the {name} lane: {e}"));
+                    done.lane_stays = true;
+                    return done;
+                }
             }
         }
         if let Some(id) = &plan.switch_main {
@@ -208,12 +272,22 @@ impl ClaudeAccounts {
         target: Option<&str>,
     ) -> Result<MoveAllPlan, AccountError> {
         let active = self.sync()?.active;
-        Ok(MoveAllPlan::make(
-            agents,
-            &self.env.lanes.all(),
-            active.as_deref(),
-            target,
-        ))
+        let lanes = self.env.lanes.all();
+        let plan = MoveAllPlan::make(agents, &lanes, active.as_deref(), target);
+        let left = plan
+            .left_behind(
+                agents,
+                &lanes,
+                &self.env.lanes.main_dir,
+                Probes::from_proc().is_alive,
+            )
+            .map_err(|e| err(e.to_string()))?;
+        match &plan.close_lane {
+            Some(lane) if !left.is_empty() => {
+                Err(err(words::move_all_held(lane, &left.join(", "))))
+            }
+            _ => Ok(plan),
+        }
     }
 
     pub(super) fn login_for_lane(

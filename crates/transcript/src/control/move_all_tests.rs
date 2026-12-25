@@ -125,6 +125,8 @@ fn each_job_stops_in_its_lane_and_resumes_on_the_main_login_with_its_flags() {
             name: "fix".into(),
             cwd: "/work".into(),
             transcript: "/h/.claude/projects/p/1f2e-uuid.jsonl".into(),
+            lane: lane_path.clone(),
+            closing: false,
         }],
         ..MoveAllPlan::default()
     };
@@ -136,7 +138,7 @@ fn each_job_stops_in_its_lane_and_resumes_on_the_main_login_with_its_flags() {
     assert_eq!(stop.command.argv, ["claude", "stop", "b1"]);
     assert_eq!(
         stop.command.env.get("CLAUDE_CONFIG_DIR"),
-        Some(&Some(lane_path))
+        Some(&Some(lane_path.clone()))
     );
     let Step::Run(resume) = &moves[0].resume.steps[0] else {
         panic!("a run step");
@@ -148,4 +150,43 @@ fn each_job_stops_in_its_lane_and_resumes_on_the_main_login_with_its_flags() {
             .for_config_dir(None)
     );
     assert_eq!(resume.expect, Expect::JobId);
+    let Step::Run(back) = &moves[0].back.steps[0] else {
+        panic!("a run step");
+    };
+    assert_eq!(
+        back.command,
+        Command::new(&["claude", "--bg", "--resume", "1f2e-uuid"])
+            .in_dir("/work")
+            .for_config_dir(Some(&lane_path)),
+        "its lane still has the job, so it goes on there without flags"
+    );
+}
+
+#[test]
+fn a_going_job_the_plan_cannot_move_is_left_behind_only_in_the_closing_lane() {
+    let tmp = TempDir::new("moveall-left");
+    let (a, b) = (tmp.path("lane-a"), tmp.path("lane-b"));
+    let lanes = [
+        lane("a", &a.to_string_lossy(), "acct-a"),
+        lane("b", &b.to_string_lossy(), "acct-b"),
+    ];
+    for (job, state) in [
+        ("lane-a/jobs/a1", r#"{"state":"working"}"#),
+        ("lane-a/jobs/a2", r#"{"state":"working","name":"two"}"#),
+        ("lane-a/jobs/a3", r#"{"state":"stopped"}"#),
+        ("lane-b/jobs/b1", r#"{"state":"working"}"#),
+    ] {
+        tmp.write(&format!("{job}/state.json"), state);
+    }
+    let mut no_transcript = job("b-job", Some(&lanes[1].path), "b1");
+    no_transcript.transcript_path = None;
+    let agents = [job("a-job", Some(&lanes[0].path), "a1"), no_transcript];
+    let left = |target: &str| {
+        MoveAllPlan::make(&agents, &lanes, Some("main"), Some(target))
+            .left_behind(&agents, &lanes, &tmp.path("home/.claude"), &|_| false)
+            .expect("read")
+    };
+    assert_eq!(left("acct-a"), ["two"]);
+    assert_eq!(left("acct-b"), ["b-job"]);
+    assert!(left("main").is_empty());
 }

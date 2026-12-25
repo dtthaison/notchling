@@ -367,163 +367,183 @@ pub mod words {
             IN_USE.get()
         }
 
-        pub const LIMIT_ESTIMATED: Text = Text(37848, 64);
+        pub fn lane_folder_stays(lane: &str, why: &str) -> String {
+            crate::format(Text(37848, 64), &[Arg::Str(lane), Arg::Str(why)])
+        }
+
+        pub fn lane_holds_sessions(lane: &str, names: &str) -> String {
+            crate::format(Text(37848, 65), &[Arg::Str(lane), Arg::Str(names)])
+        }
+
+        pub const LIMIT_ESTIMATED: Text = Text(37848, 66);
 
         pub fn limit_estimated() -> &'static str {
             LIMIT_ESTIMATED.get()
         }
 
         pub fn limit_read_days(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 65), &[Arg::Num(n.into())])
-        }
-
-        pub fn limit_read_hours(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 66), &[Arg::Num(n.into())])
-        }
-
-        pub fn limit_read_minutes(n: impl Into<Num>) -> String {
             crate::format(Text(37848, 67), &[Arg::Num(n.into())])
         }
 
+        pub fn limit_read_hours(n: impl Into<Num>) -> String {
+            crate::format(Text(37848, 68), &[Arg::Num(n.into())])
+        }
+
+        pub fn limit_read_minutes(n: impl Into<Num>) -> String {
+            crate::format(Text(37848, 69), &[Arg::Num(n.into())])
+        }
+
         pub fn limits_error(why: &str) -> String {
-            crate::format(Text(37848, 68), &[Arg::Str(why)])
+            crate::format(Text(37848, 70), &[Arg::Str(why)])
         }
 
         pub fn limits_expired(tool: &str) -> String {
-            crate::format(Text(37848, 69), &[Arg::Str(tool)])
-        }
-
-        pub fn limits_no_answer(tool: &str) -> String {
-            crate::format(Text(37848, 70), &[Arg::Str(tool)])
-        }
-
-        pub fn limits_no_answer_closed(tool: &str) -> String {
             crate::format(Text(37848, 71), &[Arg::Str(tool)])
         }
 
-        pub const LIMITS_NO_KEYCHAIN: Text = Text(37848, 72);
+        pub fn limits_no_answer(tool: &str) -> String {
+            crate::format(Text(37848, 72), &[Arg::Str(tool)])
+        }
+
+        pub fn limits_no_answer_closed(tool: &str) -> String {
+            crate::format(Text(37848, 73), &[Arg::Str(tool)])
+        }
+
+        pub const LIMITS_NO_KEYCHAIN: Text = Text(37848, 74);
 
         pub fn limits_no_keychain() -> &'static str {
             LIMITS_NO_KEYCHAIN.get()
         }
 
         pub fn limits_ran_out(tool: &str) -> String {
-            crate::format(Text(37848, 73), &[Arg::Str(tool)])
-        }
-
-        pub fn limits_refused(tool: &str) -> String {
-            crate::format(Text(37848, 74), &[Arg::Str(tool)])
-        }
-
-        pub fn limits_unreadable(tool: &str) -> String {
             crate::format(Text(37848, 75), &[Arg::Str(tool)])
         }
 
-        pub const LOG_IN: Text = Text(37848, 76);
+        pub fn limits_refused(tool: &str) -> String {
+            crate::format(Text(37848, 76), &[Arg::Str(tool)])
+        }
+
+        pub fn limits_unreadable(tool: &str) -> String {
+            crate::format(Text(37848, 77), &[Arg::Str(tool)])
+        }
+
+        pub const LOG_IN: Text = Text(37848, 78);
 
         pub fn log_in() -> &'static str {
             LOG_IN.get()
         }
 
-        pub const NO_MATCH: Text = Text(37848, 77);
+        pub fn move_all_held(lane: &str, names: &str) -> String {
+            crate::format(Text(37848, 79), &[Arg::Str(lane), Arg::Str(names)])
+        }
+
+        pub fn move_all_not_back(why: &str) -> String {
+            crate::format(Text(37848, 80), &[Arg::Str(why)])
+        }
+
+        pub fn move_all_not_stopped(lane: &str) -> String {
+            crate::format(Text(37848, 81), &[Arg::Str(lane)])
+        }
+
+        pub const NO_MATCH: Text = Text(37848, 82);
 
         pub fn no_match() -> &'static str {
             NO_MATCH.get()
         }
 
-        pub const OPEN_SESSION: Text = Text(37848, 78);
+        pub const OPEN_SESSION: Text = Text(37848, 83);
 
         pub fn open_session() -> &'static str {
             OPEN_SESSION.get()
         }
 
-        pub const RECONNECTING: Text = Text(37848, 79);
+        pub const RECONNECTING: Text = Text(37848, 84);
 
         pub fn reconnecting() -> &'static str {
             RECONNECTING.get()
         }
 
         pub fn remove_failed(tool: &str, why: &str) -> String {
-            crate::format(Text(37848, 80), &[Arg::Str(tool), Arg::Str(why)])
+            crate::format(Text(37848, 85), &[Arg::Str(tool), Arg::Str(why)])
         }
 
-        pub const REMOVE_SLOW: Text = Text(37848, 81);
+        pub const REMOVE_SLOW: Text = Text(37848, 86);
 
         pub fn remove_slow() -> &'static str {
             REMOVE_SLOW.get()
         }
 
-        pub const RENEW_FAILED: Text = Text(37848, 82);
+        pub const RENEW_FAILED: Text = Text(37848, 87);
 
         pub fn renew_failed() -> &'static str {
             RENEW_FAILED.get()
         }
 
-        pub const RENEWING: Text = Text(37848, 83);
+        pub const RENEWING: Text = Text(37848, 88);
 
         pub fn renewing() -> &'static str {
             RENEWING.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 84);
+        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 89);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
         }
 
-        pub const SIGN_IN_AGAIN: Text = Text(37848, 85);
+        pub const SIGN_IN_AGAIN: Text = Text(37848, 90);
 
         pub fn sign_in_again() -> &'static str {
             SIGN_IN_AGAIN.get()
         }
 
-        pub const SIGN_IN_UNDER_WAY: Text = Text(37848, 86);
+        pub const SIGN_IN_UNDER_WAY: Text = Text(37848, 91);
 
         pub fn sign_in_under_way() -> &'static str {
             SIGN_IN_UNDER_WAY.get()
         }
 
-        pub const STATS_PAUSED: Text = Text(37848, 87);
+        pub const STATS_PAUSED: Text = Text(37848, 92);
 
         pub fn stats_paused() -> &'static str {
             STATS_PAUSED.get()
         }
 
         pub fn stats_paused_days(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 88), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 93), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_hours(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 89), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 94), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_minutes(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 90), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 95), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_since(time: &str) -> String {
-            crate::format(Text(37848, 91), &[Arg::Str(time)])
+            crate::format(Text(37848, 96), &[Arg::Str(time)])
         }
 
-        pub const STATS_PAUSED_UNREAD: Text = Text(37848, 92);
+        pub const STATS_PAUSED_UNREAD: Text = Text(37848, 97);
 
         pub fn stats_paused_unread() -> &'static str {
             STATS_PAUSED_UNREAD.get()
         }
 
-        pub const SWITCH: Text = Text(37848, 93);
+        pub const SWITCH: Text = Text(37848, 98);
 
         pub fn switch() -> &'static str {
             SWITCH.get()
         }
 
-        pub const SWITCH_FAILED_CLAUDE: Text = Text(37848, 94);
+        pub const SWITCH_FAILED_CLAUDE: Text = Text(37848, 99);
 
         pub fn switch_failed_claude() -> &'static str {
             SWITCH_FAILED_CLAUDE.get()
         }
 
-        pub const TITLE: Text = Text(37848, 95);
+        pub const TITLE: Text = Text(37848, 100);
 
         pub fn title() -> &'static str {
             TITLE.get()
@@ -598,6 +618,8 @@ pub(super) const MODULE: Module = Module {
         "accounts-filter-signed-out",
         "accounts-filter-token-cost",
         "accounts-in-use",
+        "accounts-lane-folder-stays",
+        "accounts-lane-holds-sessions",
         "accounts-limit-estimated",
         "accounts-limit-read-days",
         "accounts-limit-read-hours",
@@ -611,6 +633,9 @@ pub(super) const MODULE: Module = Module {
         "accounts-limits-refused",
         "accounts-limits-unreadable",
         "accounts-log-in",
+        "accounts-move-all-held",
+        "accounts-move-all-not-back",
+        "accounts-move-all-not-stopped",
         "accounts-no-match",
         "accounts-open-session",
         "accounts-reconnecting",
@@ -697,6 +722,8 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Signed Out"),
             Body::Plain("Token Cost"),
             Body::Plain("In Use"),
+            Body::Parts(&[Part::Lit("The "), Part::Str(0), Part::Lit(" lane's folder stays on disk: "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("The "), Part::Str(0), Part::Lit(" lane still has sessions: "), Part::Str(1), Part::Lit(". Move or stop them first.")]),
             Body::Plain("estimated"),
             Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" d ago")]),
             Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" h ago")]),
@@ -710,6 +737,9 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(" refused the saved login. Use this account once in "), Part::Str(0), Part::Lit(", or sign in again.")]),
             Body::Parts(&[Part::Lit("The answer from "), Part::Str(0), Part::Lit(" couldn't be read.")]),
             Body::Plain("Log In"),
+            Body::Parts(&[Part::Lit("Nothing was moved. These sessions in the "), Part::Str(0), Part::Lit(" lane can't go on anywhere else: "), Part::Str(1), Part::Lit(". Stop them first, then try again.")]),
+            Body::Parts(&[Part::Lit("Stopped, but couldn't start it again in its lane: "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Nothing was moved: a session in the "), Part::Str(0), Part::Lit(" lane didn't stop. The other sessions go on where they were.")]),
             Body::Plain("No accounts match."),
             Body::Plain("Open Session"),
             Body::Plain("Reconnecting to Notchling. Your accounts show again in a moment."),
