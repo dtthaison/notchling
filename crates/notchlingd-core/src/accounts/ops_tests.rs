@@ -402,7 +402,7 @@ fn lane_with_a_job_and_a_terminal(root: &std::path::Path) {
     let lane = root.join("home/.claude-lanes/b");
     let pid = std::process::id();
     let lanes = json!([{"name": "b", "path": lane, "accountID": ID2, "email": "two@example.com"}]);
-    let job = json!({"state": "working", "sessionId": "job-a", "cwd": "/tmp/demo"});
+    let job = json!({"state": "working", "sessionId": "job-a", "cwd": root.join("work")});
     let terminal = json!({"pid": pid, "sessionId": "term", "name": "n", "status": "busy"});
     for (file, text) in [
         (root.join("data/lanes.json"), lanes),

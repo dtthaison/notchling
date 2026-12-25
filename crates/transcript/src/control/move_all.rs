@@ -1,5 +1,6 @@
 use super::plan::{Outcome, Plan, Step};
 use super::session::{conversation_of, flags_for_job, resume_plan_step, stop_for};
+use crate::sessions::fresh::Process;
 use crate::sessions::{config_dir_for_job, lane_jobs, Agent, AgentTarget, Lane, Roots};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -37,7 +38,7 @@ impl MoveAllPlan {
         agents: &[Agent],
         lanes: &[Lane],
         main_dir: &Path,
-        alive: &dyn Fn(u32) -> bool,
+        process: &dyn Fn(u32) -> Process,
     ) -> std::io::Result<Vec<String>> {
         let closing = self
             .close_lane
@@ -48,7 +49,7 @@ impl MoveAllPlan {
         };
         let mut others: Vec<PathBuf> = lanes.iter().map(|l| PathBuf::from(&l.path)).collect();
         others.push(main_dir.to_path_buf());
-        Ok(lane_jobs(&lane.path, &others, alive)?
+        Ok(lane_jobs(&lane.path, &others, process)?
             .iter()
             .filter(|job| job.going && !self.jobs.iter().any(|j| j.job_id == job.id))
             .map(|job| {
@@ -86,7 +87,7 @@ impl MoveAllPlan {
                     let Some(transcript) = agent.transcript_path.as_deref() else {
                         continue;
                     };
-                    if agent.label == "Stopped" {
+                    if agent.label == "Stopped" || agent.rests() {
                         continue;
                     }
                     plan.jobs.push(MoveJob {

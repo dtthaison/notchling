@@ -93,6 +93,21 @@ fn nothing_to_do() {
 }
 
 #[test]
+fn an_idle_session_moves_only_while_its_process_runs() {
+    let lanes = [lane("b", "/lanes/b", "acct-b")];
+    let idle = |label: &str, at_prompt: bool| {
+        let mut a = agent("i", Some("/lanes/b"), AgentTarget::Job("i1".into()), label);
+        a.at_prompt = at_prompt;
+        let plan = MoveAllPlan::make(&[a], &lanes, Some("main"), Some("acct-b"));
+        plan.jobs.len()
+    };
+    assert_eq!(idle("Idle", true), 1);
+    assert_eq!(idle("Idle", false), 0);
+    assert_eq!(idle("Done", false), 0);
+    assert_eq!(idle("Needs input", false), 1);
+}
+
+#[test]
 fn a_job_without_a_transcript_stays() {
     let lanes = [lane("b", "/lanes/b", "acct-b")];
     let mut no_transcript = job("b-job", Some("/lanes/b"), "b1");
@@ -181,12 +196,25 @@ fn a_going_job_the_plan_cannot_move_is_left_behind_only_in_the_closing_lane() {
     let mut no_transcript = job("b-job", Some(&lanes[1].path), "b1");
     no_transcript.transcript_path = None;
     let agents = [job("a-job", Some(&lanes[0].path), "a1"), no_transcript];
-    let left = |target: &str| {
+    for (dir, pid, job) in [("lane-a", 71, "a2"), ("lane-b", 72, "b1")] {
+        tmp.write(
+            &format!("{dir}/sessions/{pid}.json"),
+            &format!(r#"{{"pid":{pid},"sessionId":"s","jobId":"{job}"}}"#),
+        );
+    }
+    let runs = Process::Ours {
+        started_ms: None,
+        ticks: None,
+    };
+    let left = |target: &str, process: Process| {
         MoveAllPlan::make(&agents, &lanes, Some("main"), Some(target))
-            .left_behind(&agents, &lanes, &tmp.path("home/.claude"), &|_| false)
+            .left_behind(&agents, &lanes, &tmp.path("home/.claude"), &|_| process)
             .expect("read")
     };
-    assert_eq!(left("acct-a"), ["two"]);
-    assert_eq!(left("acct-b"), ["b-job"]);
-    assert!(left("main").is_empty());
+    assert_eq!(left("acct-a", runs), ["two"]);
+    assert_eq!(left("acct-b", runs), ["b-job"]);
+    assert!(left("main", runs).is_empty());
+    for target in ["acct-a", "acct-b"] {
+        assert!(left(target, Process::Gone).is_empty(), "{target}");
+    }
 }

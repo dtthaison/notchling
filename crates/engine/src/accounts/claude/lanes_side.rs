@@ -2,8 +2,9 @@ use super::profile::{access_token, account_id_from_profile, is_expired, valid_id
 use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, State, SwitchWhy};
 use crate::accounts::Login;
 use crate::control::MoveAllPlan;
-use crate::lanes::{new_name, service_for, Lane};
-use crate::sessions::{Agent, Probes};
+use crate::lanes::{new_name, service_for, take_turn, Lane, Leaving, Turn, TURN_WAIT};
+use crate::sessions::fresh::{by_pid, ProcessOf};
+use crate::sessions::Agent;
 use crate::words::accounts as words;
 use notchling_events::kinds::accounts::LaneAction;
 
@@ -23,6 +24,28 @@ impl ClaudeAccounts {
 
     fn now_secs(&self) -> u64 {
         u64::try_from(self.now() / 1000).unwrap_or(0)
+    }
+
+    pub fn tell_processes_by(&self, process: ProcessOf) {
+        let _ = self.process.set(process);
+    }
+
+    fn process(&self) -> ProcessOf {
+        self.process.get().copied().unwrap_or(by_pid)
+    }
+
+    fn leaving<'a>(&self, moving: &'a [String], went_on: &'a [String]) -> Leaving<'a> {
+        Leaving {
+            moving,
+            went_on,
+            process: self.process(),
+            now_secs: self.now_secs(),
+        }
+    }
+
+    pub fn moves_turn(&self) -> Result<Turn, AccountError> {
+        take_turn(&self.env.lanes.lanes_file, TURN_WAIT)
+            .ok_or_else(|| err(words::sessions_moving()))
     }
 
     pub fn open_lane(&self, id: &str) -> Result<Lane, AccountError> {
@@ -166,11 +189,15 @@ impl ClaudeAccounts {
         name: &str,
         allowed: impl Fn(&Lane) -> bool,
     ) -> Result<bool, AccountError> {
+        let _turn = self.moves_turn()?;
         let _state = self.lock();
         let Some(lane) = self.give_up_lane(name, &[], allowed)? else {
             return Ok(false);
         };
-        let _ = self.env.lanes.remove_folder(&lane, self.now_secs());
+        let _ = self
+            .env
+            .lanes
+            .remove_folder_after(&lane, &self.leaving(&[], &[]));
         Ok(true)
     }
 
@@ -190,7 +217,7 @@ impl ClaudeAccounts {
         let holds: Vec<String> = self
             .env
             .lanes
-            .jobs(&lanes[i])?
+            .jobs(&lanes[i], self.process())?
             .iter()
             .filter(|job| job.going && !moving.contains(&job.id))
             .map(|job| job.name().to_string())
@@ -201,7 +228,7 @@ impl ClaudeAccounts {
         self.return_login_verified(&lanes[i])?;
         self.env
             .lanes
-            .keep_records(&lanes[i], moving, self.now_secs())?;
+            .keep_records(&lanes[i], &self.leaving(moving, &[]))?;
         self.env.lanes.remove_login(&self.env.keys, &lanes[i])?;
         let gone = lanes.remove(i);
         self.env.lanes.save(&lanes)?;
@@ -209,7 +236,12 @@ impl ClaudeAccounts {
         Ok(Some(gone))
     }
 
-    pub fn clear_lane_folder(&self, lane: &Lane, went_on: &[String]) -> Result<(), AccountError> {
+    pub fn clear_lane_folder(
+        &self,
+        lane: &Lane,
+        moving: &[String],
+        went_on: &[String],
+    ) -> Result<(), AccountError> {
         let _state = self.lock();
         if self.env.lanes.lane_at_path(&lane.path).is_some() {
             return Ok(());
@@ -217,7 +249,7 @@ impl ClaudeAccounts {
         let running: Vec<String> = self
             .env
             .lanes
-            .jobs(lane)?
+            .jobs(lane, self.process())?
             .iter()
             .filter(|job| job.live && !went_on.contains(&job.id))
             .map(|job| job.name().to_string())
@@ -231,7 +263,7 @@ impl ClaudeAccounts {
         Ok(self
             .env
             .lanes
-            .remove_folder_after(lane, went_on, self.now_secs())?)
+            .remove_folder_after(lane, &self.leaving(moving, went_on))?)
     }
 
     pub fn move_all_accounts(&self, plan: &MoveAllPlan) -> MoveAllAccounts {
@@ -275,12 +307,7 @@ impl ClaudeAccounts {
         let lanes = self.env.lanes.all();
         let plan = MoveAllPlan::make(agents, &lanes, active.as_deref(), target);
         let left = plan
-            .left_behind(
-                agents,
-                &lanes,
-                &self.env.lanes.main_dir,
-                Probes::from_proc().is_alive,
-            )
+            .left_behind(agents, &lanes, &self.env.lanes.main_dir, &self.process())
             .map_err(|e| err(e.to_string()))?;
         match &plan.close_lane {
             Some(lane) if !left.is_empty() => {

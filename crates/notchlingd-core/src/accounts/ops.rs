@@ -14,7 +14,7 @@ use notchling_engine::accounts::http::{
 use notchling_engine::accounts::keychain::{
     KeychainError, Keys, NoKeychain, SecurityOutput, SecurityRunner, SystemSecurity,
 };
-use notchling_engine::control::{plan_move_all_jobs, JobMove};
+use notchling_engine::control::{plan_move_all_jobs, JobMove, MoveAllPlan};
 use notchling_engine::cost::account_log::{AccountSwitches, NoSwitches};
 use notchling_engine::lanes::{start_command, LaneStore};
 use notchling_events::{Emit, NoEmit};
@@ -105,6 +105,7 @@ impl AccountsOps {
                 off.cancel_all();
             }
         });
+        store.tell_processes_by(crate::process_facts::process);
         AccountsOps {
             ctx: Ctx {
                 flag,
@@ -266,11 +267,16 @@ impl Ctx {
             .get()
             .cloned()
             .ok_or_else(|| ApiError::internal("no session ops"))?;
+        let dry = args.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
+        let _turn = (!dry)
+            .then(|| self.store.moves_turn())
+            .transpose()
+            .map_err(failed)?;
         let plan = self
             .store
             .move_all_plan(&acting.agents_fresh(), target)
             .map_err(failed)?;
-        if args.get("dryRun").and_then(Value::as_bool).unwrap_or(false) {
+        if dry {
             let jobs: Vec<&str> = plan.jobs.iter().map(|j| j.agent_id.as_str()).collect();
             return Ok(json!({"plan": {"jobs": jobs, "closeLane": plan.close_lane,
                 "switchMain": plan.switch_main, "signedOut": plan.signed_out}}));
@@ -280,30 +286,43 @@ impl Ctx {
         }
         let mut errors = BTreeMap::new();
         let mut stopped = Vec::new();
-        let mut stuck = false;
-        for job in plan_move_all_jobs(&plan, &acting.roots) {
+        let mut ran = Vec::new();
+        let mut stuck = Vec::new();
+        for (job, name) in planned(&plan, &acting) {
+            let running = acting.job_runs(&job.job_id);
             match acting.run_raw(&job.stop) {
                 Err(e) if acting.job_runs(&job.job_id) => {
-                    stuck |= job.closing;
-                    errors.insert(job.agent_id.clone(), format!("Couldn't move it: {e}"));
+                    if job.closing {
+                        stuck.push(name);
+                    }
+                    errors.insert(job.agent_id, format!("Couldn't move it: {e}"));
                 }
-                _ => stopped.push(job),
+                done => {
+                    if running || done.is_ok() {
+                        ran.push(job.job_id.clone());
+                    }
+                    stopped.push(job.job_id);
+                }
             }
         }
-        if let (true, Some(lane)) = (stuck, &plan.close_lane) {
-            errors.insert("accounts".into(), words::move_all_not_stopped(lane));
-            return self.go_back(&acting, &stopped, errors);
+        if !stuck.is_empty() {
+            let why = words::move_all_not_stopped(&stuck.join(", "));
+            return self.go_back(&acting, &plan, &ran, &why, errors);
         }
         let accounts = self.store.move_all_accounts(&plan);
         if !accounts.errors.is_empty() {
             errors.insert("accounts".into(), accounts.errors.join(" "));
         }
         if accounts.lane_stays {
-            return self.go_back(&acting, &stopped, errors);
+            let why = words::move_all_not_closed();
+            return self.go_back(&acting, &plan, &ran, why, errors);
         }
         let mut moved = Vec::new();
         let mut went_on = Vec::new();
-        for job in stopped {
+        for (job, _) in planned(&plan, &acting) {
+            if !stopped.contains(&job.job_id) {
+                continue;
+            }
             match acting.run_raw(&job.resume) {
                 Ok(_) => {
                     moved.push(job.agent_id);
@@ -318,7 +337,7 @@ impl Ctx {
             }
         }
         if let Some(lane) = &accounts.folder {
-            if let Err(e) = self.store.clear_lane_folder(lane, &went_on) {
+            if let Err(e) = self.store.clear_lane_folder(lane, &stopped, &went_on) {
                 errors.insert("lane".into(), words::lane_folder_stays(&lane.name, &e.0));
             }
         }
@@ -331,22 +350,57 @@ impl Ctx {
     fn go_back(
         &self,
         acting: &ActingOps,
-        stopped: &[JobMove],
+        plan: &MoveAllPlan,
+        ran: &[String],
+        why: &str,
         mut errors: BTreeMap<String, String>,
     ) -> Result<Value, ApiError> {
-        for job in stopped {
-            if let Err(e) = acting.run_raw(&job.back) {
-                errors.insert(
-                    job.agent_id.clone(),
-                    words::move_all_not_back(&e.to_string()),
-                );
+        let mut back = false;
+        let mut lost = Vec::new();
+        for (job, name) in planned(plan, acting) {
+            if !ran.contains(&job.job_id) {
+                continue;
+            }
+            match acting.run_raw(&job.back) {
+                Ok(_) => back = true,
+                Err(e) => {
+                    errors.insert(job.agent_id, words::move_all_not_back(&e.to_string()));
+                    lost.push(name);
+                }
             }
         }
-        self.done(json!({"closedLane": null, "switchedTo": null, "moved": [], "errors": errors}))
+        let mut told = vec![why.to_string()];
+        if back {
+            told.push(words::move_all_restarted().to_string());
+        }
+        if !lost.is_empty() {
+            told.push(words::move_all_stay_stopped(&lost.join(", ")));
+        }
+        let told = told.join(" ");
+        let detail = match errors.remove("accounts") {
+            Some(cause) => format!("{told} {cause}"),
+            None => told.clone(),
+        };
+        errors.insert("accounts".into(), detail);
+        self.done(
+            json!({"closedLane": null, "switchedTo": null, "moved": [], "errors": errors,
+            "notMoved": told}),
+        )
     }
 }
 
+fn planned(plan: &MoveAllPlan, acting: &ActingOps) -> Vec<(JobMove, String)> {
+    let names = plan.jobs.iter().map(|job| job.name.clone());
+    plan_move_all_jobs(plan, &acting.roots)
+        .into_iter()
+        .zip(names)
+        .collect()
+}
+
 fn failed(e: AccountError) -> ApiError {
+    if e.0 == words::sessions_moving() {
+        return crate::control_ops::still_moving();
+    }
     ApiError::new(ErrorCode::Failed, e.0)
 }
 

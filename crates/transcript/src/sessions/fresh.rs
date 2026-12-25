@@ -86,6 +86,19 @@ pub enum Process {
     },
 }
 
+pub type ProcessOf = fn(u32) -> Process;
+
+pub fn by_pid(pid: u32) -> Process {
+    if (Probes::from_proc().is_alive)(pid) {
+        Process::Ours {
+            started_ms: None,
+            ticks: None,
+        }
+    } else {
+        Process::Gone
+    }
+}
+
 type Stamp = Option<(u64, Option<SystemTime>)>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,34 +156,53 @@ pub struct Look<'a> {
     pub settled: &'a dyn Fn(&Mark) -> bool,
 }
 
+pub(crate) fn session_runs(session: &Value, process: &dyn Fn(u32) -> Process) -> bool {
+    let Some(pid) = pid_of(session) else {
+        return false;
+    };
+    let Process::Ours { started_ms, ticks } = process(pid) else {
+        return false;
+    };
+    let token = session
+        .get("procStart")
+        .and_then(Value::as_str)
+        .map(str::trim);
+    let counted = token.and_then(|token| token.parse::<u64>().ok());
+    let dated = token.and_then(lstart_ms);
+    let written = session.get("startedAt").and_then(ms_of);
+    let same: Vec<bool> = [
+        ticks.zip(counted).map(|(now, then)| now == then),
+        started_ms
+            .zip(dated)
+            .map(|(now, then)| now.abs_diff(then) <= PROC_START_SLACK_MS.unsigned_abs()),
+        started_ms
+            .zip(written)
+            .map(|(began, written)| began <= written.saturating_add(START_SLACK_MS)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    same.is_empty() || same.contains(&true)
+}
+
+pub fn running_sessions(base: &Path, process: &dyn Fn(u32) -> Process) -> Vec<Value> {
+    let mut sessions = read_sessions(base, &|_| true);
+    sessions.retain(|session| session_runs(session, process));
+    sessions
+}
+
+pub fn job_runs(roots: &Roots, process: &dyn Fn(u32) -> Process, short_id: &str) -> bool {
+    named(short_id)
+        && config_dirs(roots).iter().any(|config| {
+            running_sessions(&config.dir, process)
+                .iter()
+                .any(|s| s.get("jobId").and_then(Value::as_str) == Some(short_id))
+        })
+}
+
 impl Look<'_> {
     fn runs(&self, session: &Value) -> bool {
-        let Some(pid) = pid_of(session) else {
-            return false;
-        };
-        let Process::Ours { started_ms, ticks } = (self.process)(pid) else {
-            return false;
-        };
-        let token = session
-            .get("procStart")
-            .and_then(Value::as_str)
-            .map(str::trim);
-        let counted = token.and_then(|token| token.parse::<u64>().ok());
-        let dated = token.and_then(lstart_ms);
-        let written = session.get("startedAt").and_then(ms_of);
-        let same: Vec<bool> = [
-            ticks.zip(counted).map(|(now, then)| now == then),
-            started_ms
-                .zip(dated)
-                .map(|(now, then)| now.abs_diff(then) <= PROC_START_SLACK_MS.unsigned_abs()),
-            started_ms
-                .zip(written)
-                .map(|(began, written)| began <= written.saturating_add(START_SLACK_MS)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        same.is_empty() || same.contains(&true)
+        session_runs(session, self.process)
     }
 
     fn holds(&self, path: &Path) -> bool {

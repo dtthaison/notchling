@@ -183,6 +183,36 @@ fn move_all_closes_the_lane_then_switches_the_main_login() {
 }
 
 #[test]
+fn a_session_running_again_in_a_closed_lane_keeps_its_folder() {
+    let w = world("lane-live-again");
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    w.store.env().lanes.save(&[]).unwrap();
+    let here = std::path::Path::new(&lane.path);
+    let pid = std::process::id();
+    for (file, text) in [
+        (
+            here.join("jobs/5e55a0de/state.json"),
+            json!({"state": "stopped", "name": "fix it"}),
+        ),
+        (
+            here.join(format!("sessions/{pid}.json")),
+            json!({"pid": pid, "sessionId": "s", "jobId": "5e55a0de"}),
+        ),
+    ] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text.to_string()).unwrap();
+    }
+    let stopped = ["5e55a0de".to_string()];
+    let refused = w.store.clear_lane_folder(&lane, &stopped, &[]).unwrap_err();
+    assert!(refused.0.contains("fix it"), "{}", refused.0);
+    assert!(here.join("jobs/5e55a0de/state.json").is_file());
+    w.store
+        .clear_lane_folder(&lane, &stopped, &stopped)
+        .unwrap();
+    assert!(!here.exists());
+}
+
+#[test]
 fn a_lane_opened_switched_and_closed_pushes_lane_changed() {
     let w = world("lane-events");
     let lane = w.store.open_lane(&id(2)).unwrap();

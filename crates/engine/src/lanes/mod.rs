@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 
 mod records;
 mod relink;
+mod turn;
+pub use records::Leaving;
 pub use relink::{relink, Relinked};
+pub use turn::{take_turn, Turn, TURN_WAIT};
 
 pub const VARIABLE: &str = "CLAUDE_CONFIG_DIR";
 pub const SERVICE_PREFIX: &str = "Claude Code-credentials-";
@@ -41,6 +44,7 @@ pub enum LaneError {
     NotAscii,
     OutsideLanes,
     BadConfig(String),
+    Held { lane: String, names: String },
 }
 
 impl std::fmt::Display for LaneError {
@@ -53,6 +57,9 @@ impl std::fmt::Display for LaneError {
             }
             LaneError::OutsideLanes => f.write_str("that folder isn't a lane folder"),
             LaneError::BadConfig(e) => write!(f, "the lane's .claude.json: {e}"),
+            LaneError::Held { lane, names } => {
+                f.write_str(&crate::words::accounts::lane_holds_sessions(lane, names))
+            }
         }
     }
 }
@@ -250,16 +257,11 @@ impl LaneStore {
     }
 
     pub fn remove_folder(&self, lane: &Lane, now_secs: u64) -> Result<(), LaneError> {
-        self.remove_folder_after(lane, &[], now_secs)
+        self.remove_folder_after(lane, &Leaving::at(now_secs))
     }
 
-    pub fn remove_folder_after(
-        &self,
-        lane: &Lane,
-        went_on: &[String],
-        now_secs: u64,
-    ) -> Result<(), LaneError> {
-        self.keep_records(lane, went_on, now_secs)?;
+    pub fn remove_folder_after(&self, lane: &Lane, leaving: &Leaving) -> Result<(), LaneError> {
+        self.keep_records(lane, leaving)?;
         let dir = self.own_folder(lane)?;
         let Ok(entries) = fs::read_dir(&dir) else {
             return Ok(());
@@ -270,7 +272,7 @@ impl LaneStore {
             .map(|e| e.path())
             .collect();
         if !old.is_empty() {
-            let kept = self.kept_folder(&dir, now_secs);
+            let kept = self.kept_folder(&dir, leaving.now_secs);
             fs::create_dir_all(&kept).map_err(io)?;
             for path in old {
                 let Some(file) = path.file_name() else {

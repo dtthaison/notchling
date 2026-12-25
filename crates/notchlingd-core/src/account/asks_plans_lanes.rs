@@ -1,6 +1,5 @@
 use super::*;
 use notchling_engine::accounts::claude::{lane_heir, ClaudeAccount};
-use notchling_engine::sessions::Probes;
 use notchling_locale::accounts as words;
 use std::path::Path;
 
@@ -20,6 +19,14 @@ impl AccountAsks {
             &leaving.raw,
         )?;
         self.claude_by_raw(seen, &raw)
+    }
+
+    pub(super) fn finish(&self, row: &Consent, reply: &Value) {
+        let outcome = match reply["notMoved"].as_str() {
+            Some(why) => Err(Failure::new("not_moved", why)),
+            None => Ok(self.result_of(&row.change, reply)),
+        };
+        self.consent.finish_use_failing(row, outcome);
     }
 
     pub(super) fn plan_move_all(
@@ -87,7 +94,7 @@ impl AccountAsks {
                 &seen.agents,
                 &seen.lanes,
                 Path::new(&main_dir),
-                Probes::from_proc().is_alive,
+                &crate::process_facts::process,
             )
             .map_err(|e| ApiError::internal(e.to_string()))?;
         if let (Some(lane), false) = (closing, left.is_empty()) {

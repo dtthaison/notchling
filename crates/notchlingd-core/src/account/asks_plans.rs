@@ -167,7 +167,7 @@ fn masked(email: &str, id: &str) -> String {
 }
 
 fn running(agent: &Agent) -> bool {
-    !matches!(agent.target, AgentTarget::Resume { .. })
+    !matches!(agent.target, AgentTarget::Resume { .. }) && !agent.rests()
 }
 
 fn fact(line: &str, args: Value) -> Value {
@@ -833,8 +833,7 @@ impl AccountAsks {
             Some(watch) => self.follow.start(row, watch, self.consent.now()),
             None => {
                 self.follow.release(&row.id);
-                self.consent
-                    .finish_use(row, Ok(self.result_of(&row.change, reply)))
+                self.finish(row, reply)
             }
         }
     }
@@ -952,7 +951,7 @@ impl AccountAsks {
                 };
                 json!({"action": "add", "done": true, "tool": tool, "account": account})
             }
-            Watch::Ticket(_) => self.result_of(&row.change, &data["result"]),
+            Watch::Ticket(_) => return self.finish(&row, &data["result"]),
             Watch::ProviderSwitch { .. } | Watch::ProviderRemove { .. } => {
                 self.result_of(&row.change, &Value::Null)
             }

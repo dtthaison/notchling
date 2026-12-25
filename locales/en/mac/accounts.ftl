@@ -311,8 +311,20 @@ accounts-lane-holds-sessions = The { $lane } lane still has sessions: { $names }
 # Why Move All did nothing: the lane it would close holds sessions with no conversation to go on with. $lane is the lane's name, $names a comma-separated list of session names.
 accounts-move-all-held = Nothing was moved. These sessions in the { $lane } lane can't go on anywhere else: { $names }. Stop them first, then try again.
 
-# Why Move All stopped before it switched the account: a session in the lane it would close kept running, so every session went back to its own lane. $lane is the lane's name.
-accounts-move-all-not-stopped = Nothing was moved: a session in the { $lane } lane didn't stop. The other sessions go on where they were.
+# Why Move All stopped before it switched the account: sessions in the lane it would close kept running. $names is a comma-separated list of session names.
+accounts-move-all-not-stopped = Nothing was moved. These sessions didn't stop: { $names }. Stop them yourself, then try again.
+
+# Why Move All stopped before it switched the account: the lane of the new main account couldn't be closed.
+accounts-move-all-not-closed = Nothing was moved: the account's lane couldn't be closed.
+
+# Follows the reason Move All did nothing, when it had already stopped sessions.
+accounts-move-all-restarted = The sessions it had stopped were started again in their lanes.
+
+# Follows the reason Move All did nothing, when a session it had stopped couldn't be started again. $names is a comma-separated list of session names.
+accounts-move-all-stay-stopped = These are stopped and couldn't be started again: { $names }. Resume them in Chat.
+
+# Why a session move, Move All or removing a lane did not start: another one is still running.
+accounts-sessions-moving = Another session move is still running. Try again in a moment.
 
 # On a session that Move All stopped, couldn't move, and couldn't start again in its lane. $why is the error.
 accounts-move-all-not-back = Stopped, but couldn't start it again in its lane: { $why }

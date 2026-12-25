@@ -287,9 +287,17 @@ fn a_lane_whose_own_folder_holds_a_session_with_no_process_is_in_use_until_it_en
     let lane = root.join("lane-b");
     let job = lane.join("jobs").join("5e55a0de");
     std::fs::create_dir_all(&job).unwrap();
+    std::fs::create_dir_all(lane.join("projects/w")).unwrap();
+    std::fs::write(lane.join("projects/w/talk.jsonl"), "{}").unwrap();
     let path = lane.to_string_lossy().to_string();
     for (state, holder) in [
-        (r#"{"state":"running"}"#, Some(Holder::Unknown)),
+        (
+            r#"{"state":"working","sessionId":"talk"}"#,
+            Some(Holder::Unknown),
+        ),
+        (r#"{"state":"working","sessionId":"never"}"#, None),
+        (r#"{"state":"running","sessionId":"talk"}"#, None),
+        ("not json yet", None),
         (r#"{"state":"stopped"}"#, None),
     ] {
         std::fs::write(job.join("state.json"), state).unwrap();

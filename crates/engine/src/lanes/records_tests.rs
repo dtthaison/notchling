@@ -4,6 +4,8 @@ use serde_json::json;
 
 const FIRST: &str = "5e55a0de-1111-4222-8333-444455556666";
 const SECOND: &str = "07e50000-1111-4222-8333-444455556666";
+const EARLY: &str = "2026-12-24T14:36:19Z";
+const LATE: &str = "2026-12-24T14:36:20Z";
 
 fn rig(tag: &str) -> (TempDir, LaneStore, Lane) {
     let tmp = TempDir::new(tag);
@@ -58,19 +60,109 @@ fn an_ended_jobs_record_goes_to_the_main_login_and_names_its_transcript_there() 
 }
 
 #[test]
-fn a_session_the_main_login_already_has_is_not_written_over() {
-    let (_tmp, store, lane) = rig("records-known");
-    let here = Path::new(&lane.path);
-    let old = json!({"state": "stopped", "sessionId": FIRST, "n": "main"});
+fn the_lanes_newer_record_replaces_the_older_copy_and_both_stay() {
+    let (_tmp, store, lane) = rig("records-newer");
+    let old = json!({"state": "stopped", "sessionId": FIRST, "updatedAt": EARLY});
+    let new = json!({"state": "stopped", "sessionId": FIRST, "updatedAt": LATE});
     job(&store.main_dir, "5e55a0de", &old);
-    job(
-        here,
-        "5e55a0de",
-        &json!({"state": "stopped", "sessionId": FIRST, "n": "lane"}),
+    job(Path::new(&lane.path), "5e55a0de", &new);
+    store.remove_folder(&lane, 9).unwrap();
+    assert_eq!(read(&store.main_dir, "5e55a0de"), new);
+    assert_eq!(read(&store.kept_dir().join("work-9"), "5e55a0de"), old);
+}
+
+#[test]
+fn a_newer_or_running_copy_in_the_main_login_stays_and_the_lanes_is_set_aside() {
+    let first = |n: &str, at: &str| json!({"state": "stopped", "sessionId": FIRST, "n": n, "updatedAt": at});
+    for (tag, there, theirs, mine, runs) in [
+        ("records-older", "5e55a0de", LATE, EARLY, false),
+        ("records-same", "5e55a0de", LATE, LATE, false),
+        ("records-runs", "5e55a0de", EARLY, LATE, true),
+        ("records-other-id", "0ther0id", LATE, EARLY, false),
+    ] {
+        let (tmp, store, lane) = rig(tag);
+        job(&store.main_dir, there, &first("main", theirs));
+        job(Path::new(&lane.path), "5e55a0de", &first("lane", mine));
+        if runs {
+            let pid = std::process::id();
+            let session = json!({"pid": pid, "sessionId": FIRST, "jobId": there});
+            tmp.write(
+                &format!("home/.claude/sessions/{pid}.json"),
+                &session.to_string(),
+            );
+        }
+        store.remove_folder(&lane, 9).unwrap();
+        assert_eq!(read(&store.main_dir, there)["n"], "main", "{tag}");
+        let kept = store.kept_dir().join("work-9");
+        assert_eq!(read(&kept, "5e55a0de")["n"], "lane", "{tag}");
+    }
+}
+
+#[test]
+fn an_unreadable_record_is_set_aside_as_it_is() {
+    let (tmp, store, lane) = rig("records-torn");
+    tmp.write(
+        "home/.claude-lanes/work/jobs/5e55a0de/state.json",
+        "not json yet",
     );
     store.remove_folder(&lane, 9).unwrap();
-    assert_eq!(read(&store.main_dir, "5e55a0de"), old);
-    assert!(!store.kept_dir().exists());
+    let kept = store.kept_dir().join("work-9/jobs/5e55a0de/state.json");
+    assert_eq!(fs::read_to_string(kept).unwrap(), "not json yet");
+}
+
+#[test]
+fn a_job_still_going_that_is_not_being_moved_keeps_the_folder() {
+    let (tmp, store, lane) = rig("records-going");
+    let here = Path::new(&lane.path);
+    let state = json!({"state": "working", "name": "fix it", "sessionId": FIRST});
+    job(here, "5e55a0de", &state);
+    tmp.write(
+        &format!("home/.claude-lanes/work/projects/w/{FIRST}.jsonl"),
+        "{}\n",
+    );
+    let refused = store.keep_records(&lane, &Leaving::at(9)).unwrap_err();
+    assert!(refused.to_string().contains("fix it"), "{refused}");
+    assert!(store.remove_folder(&lane, 9).is_err());
+    assert_eq!(read(here, "5e55a0de"), state);
+    let moving = ["5e55a0de".to_string()];
+    let leaving = Leaving {
+        moving: &moving,
+        ..Leaving::at(9)
+    };
+    store.keep_records(&lane, &leaving).unwrap();
+    assert_eq!(read(&store.main_dir, "5e55a0de"), state);
+}
+
+fn other_volume(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(ErrorKind::CrossesDevices.into())
+}
+
+#[test]
+fn a_record_on_another_volume_is_copied_whole_before_the_source_goes() {
+    let tmp = TempDir::new("records-volume");
+    let state = json!({"state": "stopped", "sessionId": FIRST});
+    job(&tmp.path("a"), "5e55a0de", &state);
+    tmp.write("a/jobs/5e55a0de/deep/er/note.txt", "kept");
+    tmp.write("b/jobs/.5e55a0de.part/left.txt", "from a copy cut short");
+    let (from, to) = (tmp.path("a/jobs/5e55a0de"), tmp.path("b/jobs/5e55a0de"));
+    carry_with(&other_volume, &from, &to).unwrap();
+    assert!(!from.exists());
+    assert_eq!(read(&tmp.path("b"), "5e55a0de"), state);
+    let deep = fs::read_to_string(to.join("deep/er/note.txt")).unwrap();
+    assert_eq!(deep, "kept");
+    assert!(!to.join("left.txt").exists());
+    assert!(!tmp.path("b/jobs/.5e55a0de.part").exists());
+}
+
+#[test]
+fn a_copy_that_fails_leaves_the_source() {
+    let tmp = TempDir::new("records-volume-stuck");
+    job(&tmp.path("a"), "5e55a0de", &json!({"state": "stopped"}));
+    tmp.write("b/jobs", "a file in the way");
+    let from = tmp.path("a/jobs/5e55a0de");
+    assert!(carry_with(&other_volume, &from, &tmp.path("b/jobs/5e55a0de")).is_err());
+    assert!(from.join("timeline.jsonl").is_file());
+    assert!(from.join("state.json").is_file());
 }
 
 #[test]
@@ -95,9 +187,12 @@ fn a_job_that_went_on_leaves_no_second_record() {
         "5e55a0de",
         &json!({"state": "stopped", "sessionId": FIRST}),
     );
-    store
-        .remove_folder_after(&lane, &["5e55a0de".to_string()], 9)
-        .unwrap();
+    let went_on = ["5e55a0de".to_string()];
+    let leaving = Leaving {
+        went_on: &went_on,
+        ..Leaving::at(9)
+    };
+    store.remove_folder_after(&lane, &leaving).unwrap();
     assert!(!here.exists());
     assert!(!store.main_dir.join("jobs").exists());
 }

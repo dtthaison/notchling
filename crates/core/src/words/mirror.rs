@@ -9,6 +9,10 @@ pub mod accounts {
     pub fn move_all_held(lane: &str, names: &str) -> String {
         say("accounts-move-all-held", &[Arg::Str(lane), Arg::Str(names)])
     }
+
+    pub fn sessions_moving() -> &'static str {
+        text("accounts-sessions-moving")
+    }
 }
 
 pub mod chat {

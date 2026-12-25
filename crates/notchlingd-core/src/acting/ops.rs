@@ -531,13 +531,13 @@ impl ActingOps {
 
     pub fn agents_fresh(&self) -> Vec<Agent> {
         let listed = self.agents_now();
-        let mut rows = agents_on_disk(&self.roots, &Probes::from_proc());
+        let mut rows = agents_on_disk(&self.roots, &crate::process_facts::process);
         rows.retain_mut(|row| match listed.iter().find(|a| a.id == row.id) {
             Some(known) => {
                 row.name.clone_from(&known.name);
                 true
             }
-            None => row.group != AgentGroup::Completed || row.label == "Idle",
+            None => row.group != AgentGroup::Completed || row.at_prompt,
         });
         let ended = listed.into_iter().filter(|a| {
             matches!(a.target, AgentTarget::Resume { .. }) && !rows.iter().any(|r| r.id == a.id)
@@ -548,7 +548,7 @@ impl ActingOps {
     }
 
     pub(crate) fn job_runs(&self, job: &str) -> bool {
-        fresh::job_process(&self.roots, &Probes::from_proc(), job).is_some()
+        fresh::job_runs(&self.roots, &crate::process_facts::process, job)
     }
 
     pub(crate) fn typing_locks(&self) -> &TypingLocks {

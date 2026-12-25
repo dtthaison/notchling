@@ -1,4 +1,5 @@
-use crate::sessions::jobs::{pid_of, read_sessions};
+use crate::sessions::fresh::{running_sessions, Process};
+use crate::sessions::jobs::pid_of;
 use crate::sessions::lane_jobs;
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
@@ -14,6 +15,15 @@ static WRITE: Mutex<()> = Mutex::new(());
 
 pub trait Pids: Send + Sync {
     fn start_of(&self, pid: u32) -> Option<u64>;
+    fn process(&self, pid: u32) -> Process {
+        match self.start_of(pid) {
+            Some(_) => Process::Ours {
+                started_ms: None,
+                ticks: None,
+            },
+            None => Process::Gone,
+        }
+    }
     fn group_alive(&self, pgid: u32) -> bool;
     fn parent_of(&self, pid: u32) -> Option<u32>;
     fn scan(&self) -> Option<Vec<Seen>>;
@@ -182,11 +192,12 @@ pub fn lane_holder(scan: &Scan, path: &str) -> Option<Holder> {
     if dir.is_empty() {
         return None;
     }
-    let alive = |pid: u32| scan.pids().start_of(pid).is_some();
-    match read_sessions(Path::new(dir), &alive).first() {
+    let process = |pid: u32| scan.pids().process(pid);
+    match running_sessions(Path::new(dir), &process).first() {
         Some(session) => Some(pid_of(session).map_or(Holder::Unknown, Holder::Pid)),
         None => scan.holder(dir).or_else(|| {
-            let holds = lane_jobs(dir, &[], &alive).map_or(true, |j| j.iter().any(|j| j.going));
+            let jobs = lane_jobs(dir, &[], &process);
+            let holds = jobs.map_or(true, |jobs| jobs.iter().any(|job| job.going));
             holds.then_some(Holder::Unknown)
         }),
     }

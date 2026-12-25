@@ -72,6 +72,15 @@ impl Agent {
             )
     }
 
+    pub fn rests(&self) -> bool {
+        matches!(self.target, AgentTarget::Job(_))
+            && !self.at_prompt
+            && matches!(
+                self.label.as_str(),
+                "Idle" | "Stopped" | "Done" | "Failed" | "Error" | "Exited"
+            )
+    }
+
     pub fn turn_running(&self) -> bool {
         self.group == AgentGroup::Working && !self.at_prompt
     }

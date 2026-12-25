@@ -18,7 +18,7 @@ the check still reaches nothing.
 | `accounts.add.begin` | app | `{}` | `{login, url}`: open `url` in the browser |
 | `accounts.add.finish` | app | `{login, cancel?: bool}` | `{login, state: "waiting" \| "added" \| "failed" \| "cancelled", account?, error?}`, after up to 4 s |
 | `accounts.remove` | app | `{id}` | as `accounts.list` |
-| `accounts.move_all` | app | `{target: id \| null, dryRun?: bool}` | dry run `{plan: {jobs, closeLane, switchMain, signedOut}}`; else `{closedLane, switchedTo, moved, errors}` |
+| `accounts.move_all` | app | `{target: id \| null, dryRun?: bool}` | dry run `{plan: {jobs, closeLane, switchMain, signedOut}}`; else `{closedLane, switchedTo, moved, errors, notMoved?}`; `notMoved` is the reason when everything was put back. Reason `moving` when another move is still running |
 | `accounts.result` | app | `{ticket}` | the op's own reply, after up to 4 s; `{state: "working", ticket}` while it still runs |
 | `lanes.list` | app | `{}` | `{lanes: [{name, path, accountID, email, folder, startCommand}]}` |
 | `lanes.create` | app | `{account}` | `{lane}` |

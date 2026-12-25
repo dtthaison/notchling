@@ -441,109 +441,131 @@ pub mod words {
             crate::format(Text(37848, 80), &[Arg::Str(why)])
         }
 
-        pub fn move_all_not_stopped(lane: &str) -> String {
-            crate::format(Text(37848, 81), &[Arg::Str(lane)])
+        pub const MOVE_ALL_NOT_CLOSED: Text = Text(37848, 81);
+
+        pub fn move_all_not_closed() -> &'static str {
+            MOVE_ALL_NOT_CLOSED.get()
         }
 
-        pub const NO_MATCH: Text = Text(37848, 82);
+        pub fn move_all_not_stopped(names: &str) -> String {
+            crate::format(Text(37848, 82), &[Arg::Str(names)])
+        }
+
+        pub const MOVE_ALL_RESTARTED: Text = Text(37848, 83);
+
+        pub fn move_all_restarted() -> &'static str {
+            MOVE_ALL_RESTARTED.get()
+        }
+
+        pub fn move_all_stay_stopped(names: &str) -> String {
+            crate::format(Text(37848, 84), &[Arg::Str(names)])
+        }
+
+        pub const NO_MATCH: Text = Text(37848, 85);
 
         pub fn no_match() -> &'static str {
             NO_MATCH.get()
         }
 
-        pub const OPEN_SESSION: Text = Text(37848, 83);
+        pub const OPEN_SESSION: Text = Text(37848, 86);
 
         pub fn open_session() -> &'static str {
             OPEN_SESSION.get()
         }
 
-        pub const RECONNECTING: Text = Text(37848, 84);
+        pub const RECONNECTING: Text = Text(37848, 87);
 
         pub fn reconnecting() -> &'static str {
             RECONNECTING.get()
         }
 
         pub fn remove_failed(tool: &str, why: &str) -> String {
-            crate::format(Text(37848, 85), &[Arg::Str(tool), Arg::Str(why)])
+            crate::format(Text(37848, 88), &[Arg::Str(tool), Arg::Str(why)])
         }
 
-        pub const REMOVE_SLOW: Text = Text(37848, 86);
+        pub const REMOVE_SLOW: Text = Text(37848, 89);
 
         pub fn remove_slow() -> &'static str {
             REMOVE_SLOW.get()
         }
 
-        pub const RENEW_FAILED: Text = Text(37848, 87);
+        pub const RENEW_FAILED: Text = Text(37848, 90);
 
         pub fn renew_failed() -> &'static str {
             RENEW_FAILED.get()
         }
 
-        pub const RENEWING: Text = Text(37848, 88);
+        pub const RENEWING: Text = Text(37848, 91);
 
         pub fn renewing() -> &'static str {
             RENEWING.get()
         }
 
-        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 89);
+        pub const SEARCH_PLACEHOLDER: Text = Text(37848, 92);
 
         pub fn search_placeholder() -> &'static str {
             SEARCH_PLACEHOLDER.get()
         }
 
-        pub const SIGN_IN_AGAIN: Text = Text(37848, 90);
+        pub const SESSIONS_MOVING: Text = Text(37848, 93);
+
+        pub fn sessions_moving() -> &'static str {
+            SESSIONS_MOVING.get()
+        }
+
+        pub const SIGN_IN_AGAIN: Text = Text(37848, 94);
 
         pub fn sign_in_again() -> &'static str {
             SIGN_IN_AGAIN.get()
         }
 
-        pub const SIGN_IN_UNDER_WAY: Text = Text(37848, 91);
+        pub const SIGN_IN_UNDER_WAY: Text = Text(37848, 95);
 
         pub fn sign_in_under_way() -> &'static str {
             SIGN_IN_UNDER_WAY.get()
         }
 
-        pub const STATS_PAUSED: Text = Text(37848, 92);
+        pub const STATS_PAUSED: Text = Text(37848, 96);
 
         pub fn stats_paused() -> &'static str {
             STATS_PAUSED.get()
         }
 
         pub fn stats_paused_days(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 93), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 97), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_hours(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 94), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 98), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_minutes(n: impl Into<Num>) -> String {
-            crate::format(Text(37848, 95), &[Arg::Num(n.into())])
+            crate::format(Text(37848, 99), &[Arg::Num(n.into())])
         }
 
         pub fn stats_paused_since(time: &str) -> String {
-            crate::format(Text(37848, 96), &[Arg::Str(time)])
+            crate::format(Text(37848, 100), &[Arg::Str(time)])
         }
 
-        pub const STATS_PAUSED_UNREAD: Text = Text(37848, 97);
+        pub const STATS_PAUSED_UNREAD: Text = Text(37848, 101);
 
         pub fn stats_paused_unread() -> &'static str {
             STATS_PAUSED_UNREAD.get()
         }
 
-        pub const SWITCH: Text = Text(37848, 98);
+        pub const SWITCH: Text = Text(37848, 102);
 
         pub fn switch() -> &'static str {
             SWITCH.get()
         }
 
-        pub const SWITCH_FAILED_CLAUDE: Text = Text(37848, 99);
+        pub const SWITCH_FAILED_CLAUDE: Text = Text(37848, 103);
 
         pub fn switch_failed_claude() -> &'static str {
             SWITCH_FAILED_CLAUDE.get()
         }
 
-        pub const TITLE: Text = Text(37848, 100);
+        pub const TITLE: Text = Text(37848, 104);
 
         pub fn title() -> &'static str {
             TITLE.get()
@@ -635,7 +657,10 @@ pub(super) const MODULE: Module = Module {
         "accounts-log-in",
         "accounts-move-all-held",
         "accounts-move-all-not-back",
+        "accounts-move-all-not-closed",
         "accounts-move-all-not-stopped",
+        "accounts-move-all-restarted",
+        "accounts-move-all-stay-stopped",
         "accounts-no-match",
         "accounts-open-session",
         "accounts-reconnecting",
@@ -644,6 +669,7 @@ pub(super) const MODULE: Module = Module {
         "accounts-renew-failed",
         "accounts-renewing",
         "accounts-search-placeholder",
+        "accounts-sessions-moving",
         "accounts-sign-in-again",
         "accounts-sign-in-under-way",
         "accounts-stats-paused",
@@ -739,7 +765,10 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Log In"),
             Body::Parts(&[Part::Lit("Nothing was moved. These sessions in the "), Part::Str(0), Part::Lit(" lane can't go on anywhere else: "), Part::Str(1), Part::Lit(". Stop them first, then try again.")]),
             Body::Parts(&[Part::Lit("Stopped, but couldn't start it again in its lane: "), Part::Str(0)]),
-            Body::Parts(&[Part::Lit("Nothing was moved: a session in the "), Part::Str(0), Part::Lit(" lane didn't stop. The other sessions go on where they were.")]),
+            Body::Plain("Nothing was moved: the account's lane couldn't be closed."),
+            Body::Parts(&[Part::Lit("Nothing was moved. These sessions didn't stop: "), Part::Str(0), Part::Lit(". Stop them yourself, then try again.")]),
+            Body::Plain("The sessions it had stopped were started again in their lanes."),
+            Body::Parts(&[Part::Lit("These are stopped and couldn't be started again: "), Part::Str(0), Part::Lit(". Resume them in Chat.")]),
             Body::Plain("No accounts match."),
             Body::Plain("Open Session"),
             Body::Plain("Reconnecting to Notchling. Your accounts show again in a moment."),
@@ -748,6 +777,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Claude Code couldn't renew this login. Use Add to sign in again."),
             Body::Plain("Renewing login…"),
             Body::Plain("Search accounts"),
+            Body::Plain("Another session move is still running. Try again in a moment."),
             Body::Plain("Sign In Again"),
             Body::Plain("A Claude Code sign-in is under way."),
             Body::Plain("Stats paused: login expired"),
