@@ -142,10 +142,16 @@ impl FilePolicy {
     }
 }
 
+const ENV_TEMPLATES: &[&str] = &[".example", ".sample", ".template", ".dist", ".defaults"];
+
+pub(crate) fn env_file(name: &str) -> bool {
+    name.starts_with(".env") && !ENV_TEMPLATES.iter().any(|end| name.ends_with(end))
+}
+
 pub(crate) fn sensitive(path: &Path) -> bool {
     path.iter()
         .map(|part| part.to_string_lossy().to_ascii_lowercase())
-        .any(|name| name.starts_with(".env") || name.ends_with(".pem") || name.starts_with("id_"))
+        .any(|name| env_file(&name) || name.ends_with(".pem") || name.starts_with("id_"))
 }
 
 pub(crate) fn target(class: Class, name: &str) -> Option<(&'static str, &'static str)> {

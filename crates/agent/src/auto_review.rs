@@ -361,6 +361,16 @@ impl Auto {
             .quotes_beyond_paths(input, self.folder.as_deref(), self.temp.as_deref())
     }
 
+    fn quotes_command(&self, command: &str) -> bool {
+        !self.seen.ran_before(command) && self.quotes(&serde_json::json!({ "command": command }))
+    }
+
+    pub fn ran(&mut self, command: &str) {
+        if !self.quotes_command(command) {
+            self.seen.ran(command);
+        }
+    }
+
     pub fn review(
         &mut self,
         req: &Request,

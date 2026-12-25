@@ -5,15 +5,16 @@ use crate::auto_review::{INPUT_MAX, TOO_LONG};
 use crate::auto_shell::NOT_PLAIN;
 use crate::git_index::runs_unclean;
 use crate::inline_code::without_quiet_redirects;
+use crate::own_install;
 use crate::permission::Request;
 use crate::secrets::Masker;
 use crate::shell_confined::{self, Place, Run};
 use crate::shell_hard;
 use crate::shell_loose;
-use crate::shell_paths::system_program;
+use crate::shell_paths::{run_paths, system_program};
 use crate::shell_reads::only_looks;
 use crate::shell_trees::Printed;
-use crate::tools::{text_of, Class};
+use crate::tools::{paths, text_of, Class};
 use serde_json::Value;
 use std::io::Read;
 use std::path::Path;
@@ -183,7 +184,7 @@ impl Auto {
         let printed = Printed::by(&steps, place);
         let plain = raw.is_none() && !inline && files.is_empty();
         let free = plain && only_looks(given, &steps, place, &printed);
-        let quoted = !free && self.quotes(call.input);
+        let quoted = !free && self.quotes_command(given);
         Look {
             free,
             must_review: quoted || inline || exact.is_some() || !files.is_empty(),
@@ -226,15 +227,25 @@ impl Auto {
     fn look_plain(&self, call: &Call) -> Look {
         let (class, tool) = (call.req.class, call.req.tool);
         let folder = self.folder.as_deref();
-        let quoted = !matches!(class, Class::Read | Class::Free) && self.quotes(call.input);
-        let known_page = class == Class::WebFetch && self.seen.returned_url(call.input);
-        if quoted && !call.folder_edit && !known_page {
+        let given = text_of(call.input, "command").filter(|_| class == Class::Shell);
+        let quoted = match given {
+            Some(command) => self.quotes_command(command),
+            None => !matches!(class, Class::Read | Class::Free) && self.quotes(call.input),
+        };
+        let fetch = class == Class::WebFetch;
+        let known_page = fetch && self.seen.returned_url(call.input);
+        let temp = self.temp.as_deref();
+        let web_only = fetch && quoted && !self.seen.quotes_beyond_web(call.input, folder, temp);
+        let link = known_page || web_only;
+        if quoted && !call.folder_edit && !link {
             return Look::held(QUOTES.to_string());
         }
-        let given = text_of(call.input, "command").filter(|_| class == Class::Shell);
         let command = given.map(without_quiet_redirects);
         let command = command.as_deref();
-        if command.is_some_and(|c| self.seen.runs_written(c, folder)) {
+        let install = |command: &str| self.own_install(command, call.masker);
+        let written = command.is_some_and(|c| self.seen.runs_written(c, folder));
+        let mut shown = command.filter(|_| written).and_then(install);
+        if written && shown.is_none() {
             return Look::held(RUNS_WRITTEN.to_string());
         }
         if let Some(why) = given.and_then(raw_command_ask) {
@@ -245,16 +256,80 @@ impl Auto {
         if let Some(why) = hard_ask(class, tool, input, call.secret_read, folder) {
             return Look::held(why);
         }
-        if command.is_some_and(|c| runs_unclean(c, folder, self.tracked.as_ref())) {
-            return Look::held(RUNS_UNCOMMITTED.to_string());
+        let unclean = shown.is_none()
+            && command.is_some_and(|c| runs_unclean(c, folder, self.tracked.as_ref()));
+        if unclean {
+            shown = command.and_then(install);
+            if shown.is_none() {
+                return Look::held(RUNS_UNCOMMITTED.to_string());
+            }
         }
         let starts = call.folder_edit && starts_itself(folder, call.input);
         Look {
             free: call.folder_edit && !starts,
-            must_review: quoted && known_page,
+            must_review: quoted && link || shown.is_some(),
             quoted,
+            files: shown.into_iter().collect(),
             ..Look::default()
         }
+    }
+
+    fn changed(&self, path: &Path) -> (bool, bool) {
+        let written = forms(None, &path.to_string_lossy())
+            .iter()
+            .any(|form| self.seen.is_written(form));
+        (written, written || !self.tracked.clean(path))
+    }
+
+    fn steers_install(&self, dir: &Path, manifest: &Path) -> bool {
+        let found = |name: &&str| Some(dir.join(name)).filter(|path| path.exists());
+        let above = dir.join("package.json");
+        let member = above != manifest
+            && above.exists()
+            && !matches!(
+                content(&above, FILES_TEXT_MAX),
+                Some(Content::Text(text)) if own_install::self_contained(&text)
+            );
+        member
+            || dir.join(own_install::WORKSPACE).exists()
+            || own_install::SETTINGS
+                .iter()
+                .filter_map(found)
+                .any(|path| self.changed(&path).1)
+            || own_install::LOCKS
+                .iter()
+                .filter_map(found)
+                .any(|path| self.changed(&path).0)
+    }
+
+    fn own_install(&self, command: &str, masker: &Masker) -> Option<RunFile> {
+        let folder = self.folder.as_deref()?;
+        let manifest = own_install::manifest(command, Some(folder))?;
+        let root = paths::taken(folder);
+        let others = run_paths(command, Some(folder))
+            .iter()
+            .any(|(path, sure)| *path != manifest && (*sure || self.tracked.exists(path)));
+        let steered = manifest
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(&root))
+            .any(|dir| self.steers_install(dir, &manifest));
+        if others || steered || !manifest.starts_with(&root) || !self.place.may_show(&manifest) {
+            return None;
+        }
+        let Some(Content::Text(text)) = content(&manifest, FILES_TEXT_MAX) else {
+            return None;
+        };
+        let note = if self.changed(&manifest).0 {
+            WRITTEN
+        } else {
+            UNCOMMITTED
+        };
+        own_install::self_contained(&text).then(|| RunFile {
+            name: masker.mask(&manifest.display().to_string()),
+            notes: vec![note],
+            text: Some(masker.mask(&text)),
+        })
     }
 
     pub fn look(&self, call: &Call) -> Look {

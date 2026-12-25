@@ -1,6 +1,7 @@
 use crate::auto_shell::{name_of, SCRIPTS, SHELLS};
 use crate::shell_paths::option_values;
 use crate::shell_split::{part_of_name, Command};
+use crate::shell_wraps::behind_waits;
 use std::path::Path;
 
 pub(crate) const PRELOAD_VARS: &[&str] = &[
@@ -425,6 +426,7 @@ pub(crate) fn package_words(cmd: &Command, dir: Option<&Path>) -> Vec<(String, b
 }
 
 pub(crate) fn run_words(cmd: &Command) -> Vec<(String, bool)> {
+    let cmd = &behind_waits(cmd);
     let mut out = preloaded(&cmd.env);
     let Some((head, args)) = cmd.words.split_first() else {
         return out;

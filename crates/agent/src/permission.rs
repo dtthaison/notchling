@@ -331,6 +331,10 @@ impl Permissions {
         self.auto.wrote(path);
     }
 
+    pub(crate) fn ran(&mut self, command: &str) {
+        self.auto.ran(command);
+    }
+
     pub(crate) fn wrote_by(&mut self, command: &str) {
         self.auto.wrote_by(command);
     }

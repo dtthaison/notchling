@@ -144,6 +144,7 @@ impl Session<'_> {
         if tool.class() == crate::tools::Class::Shell {
             if let Some(command) = crate::tools::text_of(&input, "command") {
                 self.permissions.wrote_by(command);
+                self.permissions.ran(command);
             }
         }
         Ran {

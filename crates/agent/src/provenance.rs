@@ -13,15 +13,18 @@ const SHELL_ACTS: &str = "$`;|&<>*?\\\"";
 const BARE_ACTS: &str = "(){}[]!'";
 const MAX_URLS: usize = 50_000;
 const URL: &str = r#"https?://[^\s"'<>`\\)\]}]+"#;
+const WEB_TOOL: &str = "WebFetch";
 
 #[derive(Default)]
 pub(crate) struct Provenance {
     marks: HashSet<u64>,
+    web: HashSet<u64>,
     by_server: HashMap<String, HashSet<u64>>,
     urls: HashSet<u64>,
     full: bool,
     told: bool,
     written: HashSet<String>,
+    ran: HashSet<String>,
 }
 
 fn dropped(b: u8) -> bool {
@@ -171,9 +174,10 @@ impl Provenance {
         }
         let (bytes, starts) = squeeze(text);
         let kept: usize = self.by_server.values().map(HashSet::len).sum();
-        let mut room = MAX_MARKS.saturating_sub(kept + self.marks.len());
+        let mut room = MAX_MARKS.saturating_sub(kept + self.marks.len() + self.web.len());
         let marks = match server_of(tool) {
             Some(server) => self.by_server.entry(server.to_string()).or_default(),
+            None if tool == WEB_TOOL => &mut self.web,
             None => &mut self.marks,
         };
         for start in starts {
@@ -183,6 +187,7 @@ impl Provenance {
             if room == 0 {
                 self.full = true;
                 self.marks.clear();
+                self.web.clear();
                 self.by_server.clear();
                 return;
             }
@@ -192,8 +197,9 @@ impl Provenance {
         }
     }
 
-    fn marked(&self, asking: Option<&str>, mark: u64) -> bool {
+    fn marked(&self, asking: Option<&str>, web: bool, mark: u64) -> bool {
         self.marks.contains(&mark)
+            || web && self.web.contains(&mark)
             || self
                 .by_server
                 .iter()
@@ -216,7 +222,16 @@ impl Provenance {
         folder: Option<&Path>,
         temp: Option<&Path>,
     ) -> bool {
-        self.quotes_any(server_of(tool), input, folder, temp)
+        self.quotes_any(server_of(tool), true, input, folder, temp)
+    }
+
+    pub fn quotes_beyond_web(
+        &self,
+        input: &Value,
+        folder: Option<&Path>,
+        temp: Option<&Path>,
+    ) -> bool {
+        self.quotes_any(None, false, input, folder, temp)
     }
 
     #[cfg(test)]
@@ -230,12 +245,13 @@ impl Provenance {
         folder: Option<&Path>,
         temp: Option<&Path>,
     ) -> bool {
-        self.quotes_any(None, input, folder, temp)
+        self.quotes_any(None, true, input, folder, temp)
     }
 
     fn quotes_any(
         &self,
         asking: Option<&str>,
+        web: bool,
         input: &Value,
         folder: Option<&Path>,
         temp: Option<&Path>,
@@ -243,7 +259,7 @@ impl Provenance {
         if self.full {
             return true;
         }
-        if self.marks.is_empty() && self.by_server.is_empty() {
+        if self.marks.is_empty() && self.web.is_empty() && self.by_server.is_empty() {
             return false;
         }
         let mut found = Vec::new();
@@ -256,7 +272,7 @@ impl Provenance {
         let hits: Vec<usize> = bytes
             .windows(WINDOW)
             .enumerate()
-            .filter(|(_, window)| self.marked(asking, hash(window)))
+            .filter(|(_, window)| self.marked(asking, web, hash(window)))
             .map(|(at, _)| at)
             .collect();
         let Some(folder) = folder.filter(|_| !hits.is_empty()) else {
@@ -285,6 +301,14 @@ impl Provenance {
             return true;
         }
         false
+    }
+
+    pub fn ran(&mut self, command: &str) {
+        self.ran.insert(command.to_string());
+    }
+
+    pub fn ran_before(&self, command: &str) -> bool {
+        !self.full && self.ran.contains(command)
     }
 
     pub fn wrote(&mut self, path: &Path) {

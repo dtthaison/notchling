@@ -7,6 +7,7 @@ use crate::shell_paths::{paths_ask, runs_of, unclear, Walk};
 use crate::shell_programs::{program, Program};
 use crate::shell_sed::{sed_reads, sed_writes};
 use crate::shell_split::{split, Command};
+use crate::shell_wraps::behind_waits;
 use crate::shell_writes::{covers, writes_in};
 use crate::tools::paths;
 use std::path::Path;
@@ -227,7 +228,8 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
     }
     let after_fetch = |i: usize| {
         parsed.commands[..i].iter().any(|c| {
-            c.words
+            behind_waits(c)
+                .words
                 .first()
                 .is_some_and(|w| matches!(name_of(w).as_str(), "curl" | "wget"))
         })
@@ -235,7 +237,8 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
     let mut walk = Walk::new(folder);
     let mut written: Vec<String> = Vec::new();
     for (i, raw) in parsed.commands.iter().enumerate() {
-        let cmd = walk.expand(raw);
+        let whole = walk.expand(raw);
+        let cmd = behind_waits(&whole);
         let dir = walk.dir();
         let dir = dir.as_deref();
         let name = cmd.words.first().map(|w| name_of(w)).unwrap_or_default();
@@ -254,7 +257,7 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
         }
         let part = parsed.parts.get(i).map(|part| &part[..]).unwrap_or("");
         written.extend(writes_in(part, &cmd, dir, folder));
-        if !walk.step(&cmd) {
+        if !walk.step(&whole) {
             return Some(NOT_PLAIN);
         }
     }

@@ -67,6 +67,26 @@ impl Word {
 }
 
 const RUNS_CODE: &[&str] = &["-exec", "-execdir", "-ok", "-okdir", "-delete"];
+const UNANALYSED: &[&str] = &[
+    "eval", "exec", ".", "source", "command", "builtin", "env", "time", "nice", "nohup", "xargs",
+    "sudo", "!", "{", "}", "if", "then", "else", "elif", "while", "until", "for", "do", "case",
+    "function",
+];
+
+fn is_shell(name: &str) -> bool {
+    let shell = crate::auto_shell::version_base(name);
+    matches!(shell, "sh" | "bash" | "dash" | "zsh" | "ksh")
+}
+
+pub(crate) fn read_by_its_head(words: &[String]) -> bool {
+    let Some((head, args)) = words.split_first() else {
+        return false;
+    };
+    let name = head.rsplit('/').next().unwrap_or(head);
+    UNANALYSED.contains(&name)
+        || name == "find" && args.iter().any(|arg| RUNS_CODE.contains(&arg.as_str()))
+        || is_shell(name) && args.first().is_none_or(|first| first.starts_with('-'))
+}
 
 fn finish_word(words: &mut Vec<Word>, word: &mut Word) {
     if word.started {
@@ -243,36 +263,7 @@ impl<'a> Split<'a> {
             self.veto
                 .push([&[name], suffix.as_slice()].concat().join(" "));
         }
-        if head.dynamic
-            || matches!(
-                name,
-                "eval"
-                    | "exec"
-                    | "."
-                    | "source"
-                    | "command"
-                    | "builtin"
-                    | "env"
-                    | "time"
-                    | "nice"
-                    | "nohup"
-                    | "xargs"
-                    | "sudo"
-                    | "!"
-                    | "{"
-                    | "}"
-                    | "if"
-                    | "then"
-                    | "else"
-                    | "elif"
-                    | "while"
-                    | "until"
-                    | "for"
-                    | "do"
-                    | "case"
-                    | "function"
-            )
-        {
+        if head.dynamic || UNANALYSED.contains(&name) {
             self.analysable = false;
         }
         if name == "find"
@@ -282,8 +273,7 @@ impl<'a> Split<'a> {
         {
             self.plain = false;
         }
-        let shell = crate::auto_shell::version_base(name);
-        if matches!(shell, "sh" | "bash" | "dash" | "zsh" | "ksh") {
+        if is_shell(name) {
             self.shell_script(args, depth);
         }
     }

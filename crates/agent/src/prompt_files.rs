@@ -1,4 +1,5 @@
 use crate::pictures::{read_regular, Format, Picture, NO_IMAGES};
+use crate::sandbox_paths::env_file;
 use crate::secrets::Masker;
 use crate::tools::read::PAGE_BYTES;
 use crate::transcript::Block;
@@ -21,7 +22,7 @@ pub(crate) fn protected(path: &Path) -> bool {
         .replace('\\', "/");
     let mut parent = "";
     for part in path.split('/') {
-        if part.starts_with(".env")
+        if env_file(part)
             || part.ends_with(".pem")
             || part.starts_with("id_")
             || matches!(
