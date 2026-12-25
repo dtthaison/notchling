@@ -9,6 +9,7 @@ use crate::forge::github;
 use crate::inline_code::code_ask;
 use crate::sandbox_paths::{sensitive, FilePolicy, Sandbox};
 use crate::shell_loose::{Step, READS, WRITES};
+use crate::shell_network::{settings, Settings};
 use crate::shell_paths::{paths_ask, placed, secret_path, system_program};
 use crate::shell_programs::{program, Program};
 use crate::shell_reader::PART;
@@ -97,6 +98,7 @@ pub(crate) struct Place {
     programs: Vec<PathBuf>,
     home: Option<PathBuf>,
     open: Vec<String>,
+    settings: Vec<Settings>,
     files: Arc<FilePolicy>,
 }
 
@@ -118,6 +120,7 @@ impl Place {
             programs: Vec::new(),
             home: home.map(Path::to_path_buf),
             open,
+            settings: Vec::new(),
             files: Arc::default(),
         }
     }
@@ -128,6 +131,7 @@ impl Place {
         Place {
             files: sandbox.files.clone(),
             programs: std::env::split_paths(&path).collect(),
+            settings: settings(|name| std::env::var_os(name)),
             ..Place::new(folder, &sandbox.files.added, &sandbox.temps, home)
         }
     }
@@ -172,6 +176,18 @@ impl Place {
             && places.iter().skip(1).all(inside)
             && !secret_path(dir, &given)
             && self.may_show(&path)
+    }
+
+    pub fn has_settings(&self, name: &str) -> bool {
+        self.settings.iter().filter(|own| own.0 == name).any(|own| {
+            let path = self.folder().map_or(own.1.clone(), |dir| dir.join(&own.1));
+            path.symlink_metadata().is_ok() || self.can_change(None, &path.to_string_lossy())
+        })
+    }
+
+    #[cfg(test)]
+    pub fn set_settings(&mut self, settings: Vec<Settings>) {
+        self.settings = settings;
     }
 
     #[cfg(test)]
@@ -361,7 +377,7 @@ pub(crate) fn code_in(step: &Step) -> bool {
         }
 }
 
-fn step_ask(step: &Step, place: &Place, online: bool) -> Option<&'static str> {
+fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
     let cmd = &step.cmd;
     let dir = step.dir.as_deref();
     if hidden_env(step) {
@@ -397,13 +413,13 @@ fn step_ask(step: &Step, place: &Place, online: bool) -> Option<&'static str> {
         return Some(STDIN);
     }
     let check = Check::Confined(place);
-    let harmless = |why: &&str| !online && stays_offline(name, args, why);
     let plain = format!("{name} {}", args.join(" "));
     let found = command_ask(cmd, dir, place.folder(), &check)
         .or_else(|| started_command_ask(&plain))
-        .filter(|why| !harmless(why));
+        .filter(|why| !stays_offline(name, args, why));
     if !code_in(step) {
-        return found.or_else(|| paths_ask(cmd, dir, &check).filter(|why| !harmless(why)));
+        return found
+            .or_else(|| paths_ask(cmd, dir, &check).filter(|why| !stays_offline(name, args, why)));
     }
     let given = step.input.as_ref().and_then(|input| input.body.as_deref());
     let given = given.filter(|_| runs_input);
@@ -412,11 +428,7 @@ fn step_ask(step: &Step, place: &Place, online: bool) -> Option<&'static str> {
 }
 
 pub(crate) fn ask(steps: &[Step], place: &Place) -> Option<&'static str> {
-    steps.iter().find_map(|step| step_ask(step, place, false))
-}
-
-pub(crate) fn ask_online(steps: &[Step], place: &Place) -> Option<&'static str> {
-    steps.iter().find_map(|step| step_ask(step, place, true))
+    steps.iter().find_map(|step| step_ask(step, place))
 }
 
 pub(crate) fn runs(steps: &[Step], folder: Option<&Path>) -> Vec<Run> {

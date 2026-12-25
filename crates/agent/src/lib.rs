@@ -54,6 +54,7 @@ mod shell_loose;
 mod shell_network;
 mod shell_options;
 mod shell_paths;
+mod shell_plain;
 mod shell_programs;
 mod shell_reader;
 mod shell_reads;

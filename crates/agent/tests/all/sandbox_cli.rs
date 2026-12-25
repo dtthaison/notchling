@@ -149,7 +149,9 @@ fn quoting_run(network: bool) -> (serde_json::Value, Vec<String>, bool) {
         http.push(Ok(text_answer(allow)));
     }
     http.push(bash("quoted", "touch made-by-page.txt"));
-    http.push(Ok(text_answer(allow)));
+    if !network {
+        http.push(Ok(text_answer(allow)));
+    }
     http.push(Ok(text_answer("Done.")));
     let mut deps = Deps {
         env: Box::new(MapEnv::default()),
@@ -205,16 +207,18 @@ fn reviews(sent: &[String]) -> usize {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn auto_reviews_a_quoted_command_in_the_sandbox_with_or_without_network() {
+fn auto_reviews_a_quoted_command_only_in_a_sandbox_without_network() {
     const QUOTED: &str = "Quotes text a tool returned in this session: yes";
-    for (network, reviewed) in [(false, 1), (true, 2)] {
-        let (result, sent, made) = quoting_run(network);
-        assert_eq!(result["denied"], 0, "{result}");
-        let quoted = sent.iter().filter(|body| body.contains(QUOTED)).count();
-        assert_eq!(quoted, 1, "{sent:?}");
-        assert_eq!(reviews(&sent), reviewed, "{sent:?}");
-        assert!(made);
-    }
+    let (result, sent, made) = quoting_run(false);
+    assert_eq!(result["denied"], 0, "{result}");
+    assert!(sent.iter().any(|body| body.contains(QUOTED)), "{sent:?}");
+    assert_eq!(reviews(&sent), 1, "{sent:?}");
+    assert!(made);
+    let (result, sent, made) = quoting_run(true);
+    assert_eq!(result["denied"], 1, "{result}");
+    assert_eq!(reviews(&sent), 1, "{sent:?}");
+    assert!(!sent.iter().any(|body| body.contains(QUOTED)), "{sent:?}");
+    assert!(!made);
 }
 
 #[cfg(target_os = "macos")]
@@ -434,8 +438,8 @@ fn auto_gives_one_call_the_network_and_nothing_more() {
     let (port, asked) = local_page(2);
     let start = format!("http://127.0.0.1:{port}/start");
     let listed = format!("http://127.0.0.1:{port}/listing/alpha-beta-gamma");
-    let first = format!("curl -s -m 5 {start}; touch ../outside.txt");
-    let second = format!("curl -s -m 5 {listed}");
+    let first = format!("curl -q -s -m 5 {start}");
+    let second = format!("curl -q -s -m 5 {listed}");
     let input = |command: &str, field: &str| json!({"command": command, field: true}).to_string();
     let plain = json!({"command": format!("curl -s -m 2 {start}/plain")}).to_string();
     let allow = r#"{"decision":"allow","reason":"fine"}"#;
@@ -443,6 +447,9 @@ fn auto_gives_one_call_the_network_and_nothing_more() {
     http.push(Ok(tool_answer("plain", "Bash", &plain)));
     http.push(Ok(text_answer(allow)));
     http.push(Ok(tool_answer("asked", "Bash", &input(&first, "network"))));
+    http.push(Ok(text_answer(allow)));
+    let outside = input("touch ../outside.txt", "network");
+    http.push(Ok(tool_answer("outside", "Bash", &outside)));
     http.push(Ok(text_answer(allow)));
     http.push(Ok(tool_answer(
         "swapped",
@@ -532,6 +539,8 @@ fn auto_gives_one_call_the_network_and_nothing_more() {
     };
     assert!(!content("plain").contains("next: "), "{}", content("plain"));
     assert!(content("asked").contains("next: "), "{}", content("asked"));
+    let outside = content("outside");
+    assert!(outside.contains("not permitted"), "{outside}");
     assert!(
         content("swapped").contains("Ran inside the sandbox with the network on."),
         "{}",
@@ -544,7 +553,7 @@ fn auto_gives_one_call_the_network_and_nothing_more() {
         .filter_map(|request| request.body.as_deref())
         .filter(|body| String::from_utf8_lossy(body).contains(reach))
         .count();
-    assert_eq!(told, 2);
+    assert_eq!(told, 3);
 }
 
 #[cfg(target_os = "macos")]

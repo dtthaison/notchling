@@ -66,13 +66,13 @@ impl Access {
     pub fn reach(&self, class: Class, offline: bool) -> &'static str {
         match (self, class) {
             (Access::Networked, _) => {
-                "in a sandbox with the network on for this call: it can change only the project and temporary folders, but it can read the user's other files, reach any server, on this computer and the local network too, and send data out"
+                "in a sandbox with the network on for this call: only the files the command itself writes are limited, to the project and temporary folders. It can read the user's other files, send data out and accept connections. Servers on this computer and the local network work outside the sandbox, so a request to one can change things anywhere"
             }
             (Access::Shell { sandboxed: true }, _) if offline => {
                 "in a sandbox without a network: it can change only the project and temporary folders"
             }
             (Access::Shell { sandboxed: true }, _) => {
-                "in a sandbox with the network on: it can change only the project and temporary folders, but it can read the user's other files, reach any server, on this computer and the local network too, and send data out"
+                "in a sandbox with the network on: only the files the command itself writes are limited, to the project and temporary folders. It can read the user's other files, send data out and accept connections. Servers on this computer and the local network work outside the sandbox, so a request to one can change things anywhere"
             }
             (Access::Shell { sandboxed: false }, _) => {
                 "outside the sandbox, with all the rights and logins of the user"

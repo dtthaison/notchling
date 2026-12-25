@@ -378,6 +378,7 @@ impl Permissions {
             secret_read: false,
             confined: false,
             network: false,
+            once: false,
             folder_edit: false,
             agreed: false,
         };
@@ -634,6 +635,7 @@ impl Permissions {
             ),
             confined: access.sandboxed() && !networked && offline,
             network: networked || access.sandboxed() && !offline,
+            once: networked,
             folder_edit: req.class == Class::Edit
                 && matches!(access, Access::Edit { outside: false }),
             agreed: server && !forced && (rule_allows || self.granted.contains(&grant)),
