@@ -1,3 +1,4 @@
+use notchling_engine::forge::links;
 use notchling_locale as t;
 use serde_json::Value;
 
@@ -7,11 +8,10 @@ pub const CLAIM_CHARS: usize = 200;
 const FILE_CHARS: usize = 120;
 const HEAD_CHARS: usize = 7;
 const URL_CHARS: usize = 300;
-const GITHUB: &str = "https://github.com/";
 
 fn review_url(value: &Value) -> Option<String> {
     text(value, "reviewUrl").filter(|url| {
-        url.starts_with(GITHUB)
+        links::is_page(url)
             && url.len() <= URL_CHARS
             && !url
                 .chars()

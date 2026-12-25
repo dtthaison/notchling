@@ -1,3 +1,4 @@
+use notchling_engine::forge::links;
 use notchling_work::bots::publish::{Failure, Head, Push};
 use notchling_work::bots::publish_text::{valid_base, valid_branch, valid_sha, word};
 use notchling_work::github::{write::Token, Repo};
@@ -78,12 +79,7 @@ fn objects(clone: &Path) -> Result<PathBuf, Failure> {
 
 impl Scratch {
     pub fn new(root: &Path, repo: &Repo, format: &str) -> Result<Self, Failure> {
-        Self::at(
-            root,
-            format!("https://github.com/{repo}.git"),
-            "https",
-            format,
-        )
+        Self::at(root, links::clone_address(&repo.full()), "https", format)
     }
 
     fn at(

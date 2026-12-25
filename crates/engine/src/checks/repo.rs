@@ -1,29 +1,16 @@
+use crate::forge::{links, RepoId};
 use std::path::{Path, PathBuf};
 
 const MAX_CONFIG: u64 = 256 * 1024;
 
 pub fn github_slug(url: &str) -> Option<String> {
     let url = url.trim();
-    let rest = if let Some(rest) = url.strip_prefix("git@github.com:") {
-        rest
-    } else {
-        let after = url.split_once("://").map(|(_, r)| r)?;
-        let after = after.rsplit_once('@').map_or(after, |(_, r)| r);
-        let (host, path) = after.split_once('/')?;
-        let host = host.split(':').next()?;
-        if !host.eq_ignore_ascii_case("github.com") {
-            return None;
-        }
-        path
-    };
-    let rest = rest.trim_end_matches('/');
-    let rest = rest.strip_suffix(".git").unwrap_or(rest);
-    let mut parts = rest.split('/');
-    let (owner, name) = (parts.next()?, parts.next()?);
-    if parts.next().is_some() || owner.is_empty() || name.is_empty() {
-        return None;
-    }
-    Some(format!("{owner}/{name}"))
+    let path = links::remote_path(url)?.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    RepoId::parse(url)
+        .ok()
+        .map(|repo| repo.slug())
+        .filter(|slug| slug == path)
 }
 
 pub fn origin_in(config: &str) -> Option<String> {
@@ -254,6 +241,51 @@ mod tests {
         ];
         for (url, want) in cases {
             assert_eq!(github_slug(url).as_deref(), want, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_remote_reads_the_same_through_both() {
+        let parsed = |url| RepoId::parse(url).ok().map(|repo| repo.slug());
+        let same = [
+            ("git@github.com:o/n.git", Some("o/n")),
+            ("git@github.com:o/n", Some("o/n")),
+            ("https://github.com/o/n", Some("o/n")),
+            ("https://github.com/o/n.git", Some("o/n")),
+            ("https://github.com/o/n/", Some("o/n")),
+            ("https://github.com/o/n.git/", Some("o/n")),
+            ("https://someone@github.com/o/n", Some("o/n")),
+            ("https://someone:secret@github.com/o/n.git", Some("o/n")),
+            ("ssh://git@github.com/o/n", Some("o/n")),
+            ("ssh://git@github.com:22/o/n", Some("o/n")),
+            ("https://gitlab.com/o/n", None),
+            ("git@gitlab.com:o/n", None),
+            ("https://github.com/o/n/x", None),
+            ("https://github.com//n", None),
+            ("git@github.com:/n", None),
+            ("/Users/me/o/n", None),
+            ("file:///Users/me/o/n", None),
+            ("../o/n", None),
+        ];
+        for (url, want) in same {
+            assert_eq!(github_slug(url).as_deref(), want, "{url}");
+            assert_eq!(parsed(url).as_deref(), want, "{url}");
+        }
+        let only_the_forge = [
+            "someone@github.com:o/n",
+            "github.com:o/n",
+            "git@GitHub.com:o/n",
+            "git@ssh.github.com:o/n",
+            "ssh://git@ssh.github.com:443/o/n",
+            "https://acme.ghe.com/o/n",
+            "https://github.com//o/n",
+            "git@github.com:/o/n",
+            "https://github.com/o/n/.git",
+            "https://github.com/o/n?tab=readme",
+        ];
+        for url in only_the_forge {
+            assert_eq!(github_slug(url), None, "{url}");
+            assert_eq!(parsed(url).as_deref(), Some("o/n"), "{url}");
         }
     }
 

@@ -1,3 +1,4 @@
+use notchling_engine::forge::links;
 use notchling_locale as t;
 use serde_json::{json, Value};
 
@@ -466,7 +467,7 @@ pub fn outputs_request(id: &str) -> Request {
 }
 
 pub fn form_url(reply: &Value) -> Option<String> {
-    text(reply, "form").filter(|url| url.starts_with("https://github.com/"))
+    text(reply, "form").filter(|url| links::is_page(url))
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ use super::verify_settings::VerifySettings;
 use super::BotStore;
 use crate::github::write::{repo_path, AppClient, Token};
 use crate::github::{Error, GitHub, Repo};
+use notchling_engine::forge::links;
 use rusqlite::{params, OptionalExtension};
 use serde_json::json;
 use std::sync::Arc;
@@ -139,11 +140,7 @@ impl VerdictPublisher<'_> {
     }
 
     fn url(&self) -> String {
-        format!(
-            "https://github.com/{}/issues/{}",
-            self.repo.full(),
-            self.verdict.number
-        )
+        links::issue_page(&self.repo.full(), self.verdict.number)
     }
 
     pub fn comment_verdict(&self, draft: &Draft) -> Result<Row, Failure> {

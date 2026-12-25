@@ -5,6 +5,7 @@ use super::{BotStore, StoreError};
 use crate::github::issues::{IssueStatus, PlanningStatus};
 use crate::github::write::{AppClient, Token};
 use crate::github::Repo;
+use notchling_engine::forge::links;
 use notchling_engine::store;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -379,10 +380,7 @@ impl StatusMove<'_> {
             Ok(()) => {
                 let result = ResultRef {
                     number: Some(number),
-                    url: Some(format!(
-                        "https://github.com/{}/issues/{number}",
-                        self.repo.full()
-                    )),
+                    url: Some(links::issue_page(&self.repo.full(), number)),
                 };
                 let row = self
                     .store
@@ -510,7 +508,7 @@ impl BotStore {
         target: &str,
         now: i64,
     ) -> Result<bool, StoreError> {
-        let url = format!("https://github.com/{}/issues/{number}", repo.full());
+        let url = links::issue_page(&repo.full(), number);
         let changed = self.lock().execute(
             "UPDATE bot_publishes SET state='done', number=?2, url=?3, error=NULL, done_ms=?4
              WHERE key=?1 AND state='intent'",

@@ -5,6 +5,7 @@ use crate::bots_replay::Spawn;
 use crate::inbox_ops::Responder;
 use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_engine::forge::links;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use notchling_locale as t;
@@ -103,9 +104,7 @@ pub fn card_item(row: &IssueRow) -> Item {
             },
         ],
         state: CardState::Open,
-        open: Some(
-            json!({"url": format!("https://github.com/{}/issues/{}", row.repo, row.number)}),
-        ),
+        open: Some(json!({"url": links::issue_page(&row.repo, row.number)})),
         ..Default::default()
     }
 }

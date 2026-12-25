@@ -2,6 +2,7 @@ use std::cmp::Ordering;
 use std::time::Duration;
 
 use notchling_engine::control::{Command, Launcher};
+use notchling_engine::forge::links;
 
 use super::xml::{self, Node};
 
@@ -247,7 +248,7 @@ pub fn due(last: Option<Attempt>, now: u64) -> bool {
 }
 
 fn safe_link(link: &str) -> Option<String> {
-    let rest = link.strip_prefix("https://github.com/")?;
+    let rest = links::page_path(link)?;
     let clean = !rest.is_empty()
         && !link
             .chars()

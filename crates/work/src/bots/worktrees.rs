@@ -1,6 +1,7 @@
 use crate::github::Repo;
 use notchling_engine::bridge::net::crypto::{hex, random_bytes};
 use notchling_engine::control::{LaunchOutput, Launcher};
+use notchling_engine::forge::links;
 use notchling_engine::organizations::PERSONAL_ID;
 use std::collections::HashMap;
 use std::fs;
@@ -250,10 +251,7 @@ impl Worktrees {
             return Ok((path_text(fixture)?.to_owned(), "file"));
         }
         Ok((
-            format!(
-                "https://github.com/{}.git",
-                repo.full().to_ascii_lowercase()
-            ),
+            links::clone_address(&repo.full().to_ascii_lowercase()),
             "https",
         ))
     }

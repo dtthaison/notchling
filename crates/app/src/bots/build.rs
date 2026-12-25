@@ -1,4 +1,5 @@
 use notchling_engine::bots::machine::Detail;
+use notchling_engine::forge::links;
 use notchling_kit::Ink;
 use notchling_locale as t;
 use serde_json::Value;
@@ -146,7 +147,7 @@ fn text(value: &Value, key: &str) -> Option<String> {
 }
 
 fn github_url(value: &Value) -> Option<String> {
-    text(value, "url").filter(|url| url.starts_with("https://github.com/"))
+    text(value, "url").filter(|url| links::is_page(url))
 }
 
 fn pr_of(progress: &Value) -> Option<Pr> {
