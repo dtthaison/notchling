@@ -471,6 +471,10 @@ impl ClaudeDelegate {
         if !source.acting() {
             return;
         }
+        for (owed, account) in self.data_dir.iter().flat_map(|d| claude_late::to_sync(d)) {
+            let _ = source.sync_lane_login(&account);
+            let _ = std::fs::remove_file(owed);
+        }
         let mut jobs = claude_jobs::load(file);
         self.adopt_old_lanes(source, file, &mut jobs);
         let lanes = source.lanes();
@@ -791,8 +795,10 @@ impl ClaudeDelegate {
                     .iter()
                     .any(|l| &l.name == lane && l.account_id == job.account)
             });
-            if kept {
+            if kept && source.acting() {
                 let _ = source.sync_lane_login(&job.account);
+            } else if let Some(dir) = self.data_dir.as_deref().filter(|_| kept) {
+                claude_late::sync_later(dir, &id, &job.account);
             }
         }
         let entry = claude_log::Entry {

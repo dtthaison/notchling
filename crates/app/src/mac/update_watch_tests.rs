@@ -6,14 +6,17 @@ fn version() -> String {
 
 #[test]
 fn nothing_shows_without_an_update() {
-    assert_eq!(look(&Button::Hidden, None, 0), Look::Hidden);
-    assert_eq!(look(&Button::Hidden, Some("no answer"), 0), Look::Hidden);
+    assert_eq!(look(&Button::Hidden, None, Cuts::default()), Look::Hidden);
+    assert_eq!(
+        look(&Button::Hidden, Some("no answer"), Cuts::default()),
+        Look::Hidden
+    );
 }
 
 #[test]
 fn a_download_shows_only_a_dot() {
     let downloading = Button::Progress { version: version() };
-    let Look::Dot { tip } = look(&downloading, None, 0) else {
+    let Look::Dot { tip } = look(&downloading, None, Cuts::default()) else {
         panic!("a dot, not a pill");
     };
     assert_eq!(tip, t::update::downloading_tip("2.10.0"));
@@ -22,7 +25,7 @@ fn a_download_shows_only_a_dot() {
 #[test]
 fn a_ready_update_shows_the_restart_pill() {
     let ready = Button::Update { version: version() };
-    let Look::Pill { label, tip } = look(&ready, None, 0) else {
+    let Look::Pill { label, tip } = look(&ready, None, Cuts::default()) else {
         panic!("a pill");
     };
     assert_eq!(label, t::update::button());
@@ -33,27 +36,54 @@ fn a_ready_update_shows_the_restart_pill() {
 #[test]
 fn a_failed_install_names_its_reason_in_the_tooltip() {
     let ready = Button::Update { version: version() };
-    let Look::Pill { tip, .. } = look(&ready, Some("the new Notchling didn't answer"), 0) else {
+    let Look::Pill { tip, .. } = look(
+        &ready,
+        Some("the new Notchling didn't answer"),
+        Cuts::default(),
+    ) else {
         panic!("a pill");
     };
     assert_eq!(tip, t::update::failed("the new Notchling didn't answer"));
     assert!(tip.contains("didn't answer"), "{tip}");
 }
 
+fn cut(pauses: usize, shells: usize) -> Cuts {
+    Cuts { pauses, shells }
+}
+
 #[test]
-fn the_button_says_how_many_agents_the_restart_cuts_off() {
+fn the_button_says_what_the_restart_cuts_off() {
     let ready = Button::Update {
         version: "2.10.0".into(),
     };
-    let tip_for = |pauses| match look(&ready, None, pauses) {
+    let tip_for = |cuts| match look(&ready, None, cuts) {
         Look::Pill { tip, .. } => tip,
         other => panic!("{other:?}"),
     };
-    assert!(tip_for(1).ends_with("1 agent is working; the restart cuts off its turn."));
-    assert!(tip_for(3).ends_with("3 agents are working; the restart cuts off their turns."));
-    let status = serde_json::json!({"running": {"pauses": ["codex:a", "agy:b"], "jobs": 1}});
-    assert_eq!(pauses_of(&status), 2);
-    assert_eq!(pauses_of(&serde_json::json!({"phase": {}})), 0);
+    assert_eq!(tip_for(cut(0, 0)), t::update::button_tip("2.10.0"));
+    assert!(tip_for(cut(1, 0)).ends_with("1 agent is working; the restart cuts off its turn."));
+    assert!(tip_for(cut(3, 0)).ends_with("3 agents are working; the restart cuts off their turns."));
+    let one = "1 shell job is running; the restart stops it, and it doesn't continue.";
+    let two = "2 shell jobs are running; the restart stops them, and they don't continue.";
+    assert!(tip_for(cut(0, 1)).ends_with(one));
+    assert!(!tip_for(cut(0, 1)).contains("agent"));
+    assert!(tip_for(cut(0, 2)).ends_with(two));
+    let both = tip_for(cut(1, 2));
+    assert!(
+        both.ends_with(&format!("the restart cuts off its turn. {two}")),
+        "{both}"
+    );
+}
+
+#[test]
+fn an_older_daemon_that_names_no_shell_jobs_counts_none() {
+    let status = serde_json::json!({"running": {
+        "pauses": ["codex:a", "agy:b"], "jobs": 1, "shells": ["shell:j-1"],
+    }});
+    assert_eq!(Cuts::of(&status), cut(2, 1));
+    let older = serde_json::json!({"running": {"pauses": ["codex:a"], "jobs": 1}});
+    assert_eq!(Cuts::of(&older), cut(1, 0));
+    assert_eq!(Cuts::of(&serde_json::json!({"phase": {}})), cut(0, 0));
 }
 
 #[test]
@@ -64,10 +94,14 @@ fn a_count_nobody_can_see_is_not_kept_and_so_redraws_nothing() {
     let progress = Button::Progress {
         version: "2.10.0".into(),
     };
-    assert_eq!(shown_of(update(), None, 3).pauses, 3);
-    assert_eq!(shown_of(update(), Some("busy".into()), 3).pauses, 0);
-    assert_eq!(shown_of(progress, None, 3).pauses, 0);
-    assert_eq!(shown_of(Button::Hidden, None, 3).pauses, 0);
+    let none = Cuts::default();
+    assert_eq!(shown_of(update(), None, cut(3, 1)).cuts, cut(3, 1));
+    assert_eq!(
+        shown_of(update(), Some("busy".into()), cut(3, 1)).cuts,
+        none
+    );
+    assert_eq!(shown_of(progress, None, cut(3, 1)).cuts, none);
+    assert_eq!(shown_of(Button::Hidden, None, cut(3, 1)).cuts, none);
 }
 
 #[test]

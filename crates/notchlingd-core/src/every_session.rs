@@ -1,6 +1,7 @@
 use crate::acting_ops::Room;
 use crate::agy_ops::AgyOps;
 use crate::layout::Layout;
+use crate::left_turns::LeftTurns;
 use notchling_bridge::live::ForeignLive;
 use notchling_cluster::Qualified;
 use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
@@ -47,6 +48,7 @@ pub struct EverySession {
     kept: Arc<Kept>,
     keeper: Mutex<Option<Keeper>>,
     agy: OnceLock<Arc<AgyOps>>,
+    left: OnceLock<Arc<LeftTurns>>,
 }
 
 struct Roots {
@@ -117,6 +119,7 @@ impl EverySession {
             kept: Arc::new(kept),
             keeper: Mutex::new(None),
             agy: OnceLock::new(),
+            left: OnceLock::new(),
         }
     }
 
@@ -157,6 +160,17 @@ impl EverySession {
         let _ = self.agy.set(agy);
     }
 
+    pub fn attach_left(&self, left: Arc<LeftTurns>) {
+        let _ = self.left.set(left);
+    }
+
+    fn marked(&self, rows: Vec<Agent>) -> Vec<Agent> {
+        match self.left.get() {
+            Some(left) => left.mark(rows),
+            None => rows,
+        }
+    }
+
     pub fn live(&self, rows: &[ForeignRow], now_ms: i64) -> ForeignLive {
         let mut live = ForeignLive::default();
         let Some(agy) = self.agy.get() else {
@@ -185,12 +199,12 @@ impl EverySession {
 
     pub fn agents(&self, now_ms: i64) -> Vec<Agent> {
         self.kept.refresh(now_ms, self.kept.caller_rule(), None);
-        self.kept.rows(None)
+        self.marked(self.kept.rows(None))
     }
 
     pub fn agents_now(&self, tool: &str, now_ms: i64) -> Vec<Agent> {
         self.kept.refresh(now_ms, Rule::OnDemand, Some(tool));
-        self.kept.rows(Some(tool))
+        self.marked(self.kept.rows(Some(tool)))
     }
 
     pub fn rows(&self, now_ms: i64) -> Vec<ForeignRow> {
@@ -199,7 +213,8 @@ impl EverySession {
 
     pub fn rows_now(&self, now_ms: i64) -> Vec<ForeignRow> {
         self.kept.refresh(now_ms, Rule::OnDemand, None);
-        self.kept.rows(None).iter().map(foreign_row).collect()
+        let rows = self.marked(self.kept.rows(None));
+        rows.iter().map(foreign_row).collect()
     }
 
     pub fn folders(&self, now_ms: i64) -> Vec<PathBuf> {

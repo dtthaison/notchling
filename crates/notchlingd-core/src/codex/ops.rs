@@ -4,6 +4,7 @@ use crate::codex_fence::CodexFence;
 use crate::identity::Launches;
 use crate::launch_spawn::CodexLaunches;
 use crate::layout::Layout;
+use crate::left_turns::{written_since, Left, LeftTurns};
 use crate::network_turns::{Follow, Turn};
 use crate::outbox_ops::OutboxOps;
 use notchling_engine::control::{Command, Launcher, RealLauncher};
@@ -20,7 +21,7 @@ use notchling_engine::tools::codex::process::{RealSpawner, ToolSpawner};
 use notchling_engine::tools::codex::runs::{
     CodexRuns, Request, SendError, Sent, TurnEvent, TurnSink,
 };
-use notchling_engine::transcript::codex::meta;
+use notchling_engine::transcript::codex::{meta, turn_ended};
 use notchling_local_api::{ops, topics, ApiError, ErrorCode, OpSpec};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -69,6 +70,7 @@ pub struct CodexOps {
     fence: OnceLock<CodexFence>,
     job_link: OnceLock<Arc<dyn JobLink>>,
     follow: Arc<OnceLock<Follow>>,
+    left: OnceLock<Arc<LeftTurns>>,
 }
 
 impl CodexOps {
@@ -103,6 +105,7 @@ impl CodexOps {
             fence: OnceLock::new(),
             job_link: OnceLock::new(),
             follow,
+            left: OnceLock::new(),
         }
     }
 
@@ -116,6 +119,32 @@ impl CodexOps {
         let session = row.strip_prefix("codex:")?;
         let rollout = find_rollout(&self.sessions_dir(), session)?;
         std::fs::metadata(rollout).ok().map(|file| file.len())
+    }
+
+    pub fn attach_left(&self, left: Arc<LeftTurns>) {
+        let _ = self.left.set(left);
+    }
+
+    pub(crate) fn left_running(&self, session: &str) -> bool {
+        self.left
+            .get()
+            .is_some_and(|left| left.holds(&row_id(session)))
+    }
+
+    pub fn left_turn(&self, row: &str, since_ms: i64, alive: bool) -> Option<Left> {
+        let session = row.strip_prefix("codex:")?;
+        if alive {
+            return Some(Left::Running);
+        }
+        let ended = find_rollout(&self.sessions_dir(), session).is_some_and(|rollout| {
+            written_since(&rollout, since_ms) && turn_ended(&rollout.to_string_lossy())
+        });
+        Some(if ended { Left::Ended } else { Left::CutOff })
+    }
+
+    pub fn processes(&self) -> Vec<(String, u32)> {
+        let running = self.runs.processes().into_iter();
+        running.map(|(id, pid)| (row_id(&id), pid)).collect()
     }
 
     pub fn follow_turns(&self, follow: Follow) {

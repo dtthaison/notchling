@@ -2,7 +2,9 @@ use crate::acting_ops::{ActingOps, Room};
 use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
 use crate::codex_ops::CodexOps;
+use crate::delegate_claude_pids::RealPids;
 use crate::layout::Layout;
+use crate::left_turns::{ApartSources, Left, LeftTurns};
 use crate::log_bus::wall_ms;
 use crate::network_turns::{Follow, NetworkSources, NetworkTurns};
 use crate::outbox_ops::{OutboxOps, SendArgs};
@@ -55,6 +57,28 @@ fn turn_sources(
     }
 }
 
+fn apart_sources(codex: &Arc<CodexOps>, agy: &Arc<AgyOps>) -> ApartSources {
+    let held = Arc::new(LeftTurns::default());
+    codex.attach_left(held.clone());
+    agy.attach_left(held.clone());
+    let (codex_now, agy_now) = (codex.clone(), agy.clone());
+    let (codex, agy) = (codex.clone(), agy.clone());
+    ApartSources {
+        working: Box::new(move || {
+            let mut turns = codex_now.processes();
+            turns.extend(agy_now.processes());
+            turns
+        }),
+        look: Box::new(move |row, since_ms, alive| {
+            let left = codex.left_turn(row, since_ms, alive);
+            left.or_else(|| agy.left_turn(row, since_ms, alive))
+                .unwrap_or(Left::Ended)
+        }),
+        pids: Arc::new(RealPids),
+        held,
+    }
+}
+
 fn after_network(
     layout: &Layout,
     codex: &Arc<CodexOps>,
@@ -83,7 +107,9 @@ pub fn build(
     room: &Arc<dyn Room>,
 ) -> (Arc<RestartTurns>, Arc<NetworkTurns>) {
     let sources = || turn_sources(layout, codex, agy, hosts, outbox, acting, room);
-    let after_restart = Arc::new(RestartTurns::open(&layout.data_dir, sources()));
+    let after_restart = Arc::new(
+        RestartTurns::open(&layout.data_dir, sources()).with_apart(apart_sources(codex, agy)),
+    );
     let after_network = after_network(layout, codex, agy, sources());
     let heard = Arc::downgrade(&after_network);
     let follow: Follow = Arc::new(move |row, turn| {

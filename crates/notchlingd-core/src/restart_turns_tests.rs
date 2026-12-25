@@ -191,3 +191,153 @@ fn a_message_lost_in_a_dead_hosts_queue_does_not_silence_the_restart() {
     assert_eq!(tell(Ahead::Nothing, hosted, false), Tell::Now);
     assert_eq!(tell(Ahead::Stuck, hosted, false), Tell::Later);
 }
+
+#[derive(Default)]
+struct Processes(Mutex<BTreeMap<u32, u64>>);
+
+impl notchling_engine::delegate::claude_jobs::Pids for Processes {
+    fn start_of(&self, pid: u32) -> Option<u64> {
+        self.0.lock().unwrap().get(&pid).copied()
+    }
+
+    fn group_alive(&self, _pgid: u32) -> bool {
+        false
+    }
+
+    fn parent_of(&self, _pid: u32) -> Option<u32> {
+        None
+    }
+
+    fn scan(&self) -> Option<Vec<notchling_engine::delegate::claude_jobs::Seen>> {
+        None
+    }
+}
+
+struct Apart {
+    rig: Rig,
+    pids: Arc<Processes>,
+    ended: Arc<AtomicBool>,
+    held: Arc<crate::left_turns::LeftTurns>,
+}
+
+const C1: &str = "codex:c1";
+
+impl Apart {
+    fn new(tag: &str) -> Apart {
+        let apart = Apart {
+            rig: Rig::new(tag),
+            pids: Arc::default(),
+            ended: Arc::default(),
+            held: Arc::default(),
+        };
+        apart.pids.0.lock().unwrap().insert(77, 5);
+        apart.rig.works(&[C1]);
+        apart
+    }
+
+    fn daemon(&self) -> RestartTurns {
+        let (working, ended) = (self.rig.working.clone(), self.ended.clone());
+        self.rig.daemon().with_apart(ApartSources {
+            working: Box::new(move || {
+                let rows = working.lock().unwrap().clone();
+                rows.into_iter().map(|row| (row, 77)).collect()
+            }),
+            look: Box::new(move |_, _, alive| match alive {
+                true => Left::Running,
+                false if ended.load(Ordering::SeqCst) => Left::Ended,
+                false => Left::CutOff,
+            }),
+            pids: self.pids.clone(),
+            held: self.held.clone(),
+        })
+    }
+
+    fn crashes(&self) -> RestartTurns {
+        self.daemon().tick(T0);
+        self.rig.works(&[]);
+        self.daemon()
+    }
+
+    fn process_ends(&self) {
+        self.pids.0.lock().unwrap().clear();
+    }
+}
+
+#[test]
+fn a_turn_in_a_process_that_died_with_the_daemon_goes_on_after_a_crash() {
+    let apart = Apart::new("apart-dies");
+    let new = apart.crashes();
+    apart.process_ends();
+    new.tick(T0 + 1_000);
+    assert!(!apart.held.holds(C1));
+    new.tick(T0 + 1_000 + SETTLE_MS);
+    assert_eq!(apart.rig.sent(), [C1]);
+    new.tick(T0 + 60_000);
+    assert_eq!(apart.rig.sent().len(), 1);
+    assert!(!apart.rig.dir.join(FILE).exists());
+}
+
+#[test]
+fn a_turn_whose_process_lives_on_is_held_until_it_ends() {
+    let apart = Apart::new("apart-lives");
+    let new = apart.crashes();
+    assert!(apart.held.holds(C1), "held before the first look");
+    new.tick(T0 + 1_000);
+    new.tick(T0 + WINDOW_MS * 2);
+    assert!(apart.held.holds(C1) && apart.rig.sent().is_empty());
+    new.stopping(T0 + WINDOW_MS * 2 + 1_000);
+    let third = apart.daemon();
+    third.tick(T0 + WINDOW_MS * 2 + 2_000);
+    assert!(apart.held.holds(C1) && apart.rig.sent().is_empty());
+    apart.process_ends();
+    third.tick(T0 + WINDOW_MS * 2 + 9_000);
+    assert!(!apart.held.holds(C1));
+    assert_eq!(apart.rig.sent(), [C1]);
+}
+
+#[test]
+fn a_turn_that_ended_by_itself_is_not_continued() {
+    let apart = Apart::new("apart-ended");
+    let new = apart.crashes();
+    apart.process_ends();
+    apart.ended.store(true, Ordering::SeqCst);
+    new.tick(T0 + 1_000);
+    new.tick(T0 + 1_000 + SETTLE_MS);
+    assert!(apart.rig.sent().is_empty() && !apart.held.holds(C1));
+}
+
+#[test]
+fn another_process_with_the_same_id_is_not_the_turn() {
+    let apart = Apart::new("apart-reused");
+    let new = apart.crashes();
+    apart.pids.0.lock().unwrap().insert(77, 6);
+    new.tick(T0 + 1_000);
+    new.tick(T0 + 1_000 + SETTLE_MS);
+    assert_eq!(apart.rig.sent(), [C1]);
+}
+
+#[test]
+fn a_crash_longer_ago_than_half_an_hour_is_let_go() {
+    let apart = Apart::new("apart-old");
+    let new = apart.crashes();
+    apart.process_ends();
+    new.tick(T0 + WINDOW_MS + 1);
+    new.tick(T0 + WINDOW_MS + 1 + SETTLE_MS);
+    assert!(apart.rig.sent().is_empty());
+}
+
+#[test]
+fn a_quit_waits_for_a_process_that_would_not_stop() {
+    let apart = Apart::new("apart-quit");
+    let old = apart.daemon();
+    old.tick(T0);
+    old.stopping(T0 + 1_000);
+    apart.rig.works(&[]);
+    let new = apart.daemon();
+    new.tick(T0 + 2_000);
+    new.tick(T0 + 2_000 + SETTLE_MS);
+    assert!(apart.rig.sent().is_empty() && apart.held.holds(C1));
+    apart.process_ends();
+    new.tick(T0 + 9_000);
+    assert_eq!(apart.rig.sent(), [C1]);
+}

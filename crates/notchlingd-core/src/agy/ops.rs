@@ -9,6 +9,7 @@ use crate::catalog_ops::CatalogService;
 use crate::identity::Launches;
 use crate::launch_spawn::AcpLaunches;
 use crate::layout::Layout;
+use crate::left_turns::{written_since, Left, LeftTurns};
 use crate::network_turns::{Follow, Turn};
 use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::outbox_runners::Delivery;
@@ -88,6 +89,7 @@ pub struct AgyOps {
     sidecar: OnceLock<Arc<SidecarLink>>,
     settings: OnceLock<PathBuf>,
     held: Mutex<HashMap<String, (Instant, bool)>>,
+    left: OnceLock<Arc<LeftTurns>>,
 }
 
 fn bad(message: impl Into<String>) -> ApiError {
@@ -149,6 +151,7 @@ impl AgyOps {
             sidecar: OnceLock::new(),
             settings: OnceLock::new(),
             held: Mutex::new(HashMap::new()),
+            left: OnceLock::new(),
         }
     }
 
@@ -324,6 +327,33 @@ impl AgyOps {
         summaries::steps(&self.setup.root, &self.setup.copy_dir, COPY_REUSE, session)
     }
 
+    pub fn attach_left(&self, left: Arc<LeftTurns>) {
+        let _ = self.left.set(left);
+    }
+
+    fn left_running(&self, session: &str) -> bool {
+        self.left
+            .get()
+            .is_some_and(|left| left.holds(&row_id(session)))
+    }
+
+    pub fn left_turn(&self, row: &str, since_ms: i64, alive: bool) -> Option<Left> {
+        let session = row.strip_prefix("agy:")?;
+        let log = agy::elsewhere::log_path(&self.setup.root, session);
+        let ended = written_since(&log, since_ms) && !agy::elsewhere::from_log_file(&log, None).1;
+        Some(match (ended, alive) {
+            (true, _) => Left::Ended,
+            (false, true) => Left::Running,
+            (false, false) => Left::CutOff,
+        })
+    }
+
+    pub fn processes(&self) -> Vec<(String, u32)> {
+        let working = self.runner.processes().into_iter();
+        let bare = |id: &str| id.strip_prefix("agy:").unwrap_or(id).to_owned();
+        working.map(|(id, pid)| (row_id(&bare(&id)), pid)).collect()
+    }
+
     pub fn follow_turns(&self, follow: Follow) {
         let _ = self.shared.follow.set(follow);
     }
@@ -337,8 +367,11 @@ impl AgyOps {
     }
 
     pub fn busy_turn(&self, row: &str) -> bool {
-        row.strip_prefix("agy:")
-            .is_some_and(|id| self.runner.is_working(id) || self.elsewhere.check(id).is_some())
+        row.strip_prefix("agy:").is_some_and(|id| {
+            self.runner.is_working(id)
+                || self.left_running(id)
+                || self.elsewhere.check(id).is_some()
+        })
     }
 
     pub fn working_count(&self) -> usize {
@@ -709,7 +742,7 @@ impl AgyOps {
         if self.sidecar_chosen() {
             return false;
         }
-        self.runner.is_working(session) || self.held(session)
+        self.runner.is_working(session) || self.left_running(session) || self.held(session)
     }
 
     fn held(&self, session: &str) -> bool {
@@ -743,7 +776,7 @@ impl AgyOps {
         let folder = self
             .folder_for(session)
             .map_err(|e| Delivery::Failed(e.message))?;
-        if self.elsewhere.check(session).is_some() {
+        if self.left_running(session) || self.elsewhere.check(session).is_some() {
             return Err(Delivery::Busy);
         }
         let sent = self

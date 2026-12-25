@@ -138,3 +138,32 @@ fn a_report_is_kept_while_the_jobs_cannot_be_read() {
     std::fs::write(&file, good).unwrap();
     assert_eq!(s.ops.late(T0 + 7.0).len(), 1);
 }
+
+#[test]
+fn a_late_report_is_recorded_while_account_switching_is_off_and_the_login_waits() {
+    let mut s = setup("late-off", vec![], &["b"]);
+    let job = s.job(json!({}), T0);
+    s.exits();
+    s.leaves(
+        json!({"job": job, "ok": false, "error": "You have hit your weekly limit"}),
+        T0 + 5.0,
+    );
+    s.fake.acting.store(false, Ordering::SeqCst);
+    s.new_daemon();
+    assert_eq!(s.ops.late(T0 + 6.0).len(), 1);
+    assert_eq!(s.left(), 0);
+    assert_eq!(s.logged().len(), 1);
+    assert!(s.jobs().iter().all(|job| job.finished));
+    assert!(
+        s.fake.closed().is_empty(),
+        "no lane changes while it is off"
+    );
+    assert!(s.fake.synced.lock().unwrap().is_empty());
+
+    s.fake.acting.store(true, Ordering::SeqCst);
+    s.ops.sweep(T0 + 7.0);
+    s.ops.sweep(T0 + 8.0);
+    assert_eq!(s.fake.synced.lock().unwrap().len(), 1, "synced once");
+    assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
+    assert!(s.jobs().is_empty());
+}

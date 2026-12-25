@@ -313,3 +313,58 @@ fn old_finished_jobs_are_dropped_from_the_list() {
     }
     assert_eq!(rig.jobs.rows().len(), super::KEEP);
 }
+
+fn the_next_daemon(old: &Rig, tag: &str) -> Rig {
+    let next = rig(tag);
+    let book = |rig: &Rig| rig.data.path().join("cluster/shell-jobs.json");
+    std::fs::create_dir_all(next.data.path().join("cluster")).unwrap();
+    std::fs::copy(book(old), book(&next)).unwrap();
+    next
+}
+
+fn row_of(rig: &Rig, job: &str) -> Value {
+    let id = format!("shell:{job}");
+    let rows = rig.jobs.rows();
+    rows.into_iter().find(|r| r["id"] == id).unwrap_or_default()
+}
+
+#[test]
+fn a_job_the_last_daemon_left_running_is_ended_and_reads_interrupted() {
+    let old = rig("sj-left");
+    let pid = old.run("j-left", "sleep 60").unwrap()["pid"]
+        .as_i64()
+        .unwrap() as i32;
+    assert_eq!(old.jobs.open_rows(), ["shell:j-left"]);
+    let next = the_next_daemon(&old, "sj-left-next");
+    let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let settled = told.clone();
+    next.jobs.recover(Arc::new(move |_| {
+        settled.load(std::sync::atomic::Ordering::SeqCst)
+    }));
+    let (state, why) = next.reporter.wait("j-left");
+    assert_eq!(state, JobState::Interrupted);
+    assert_eq!(why.as_deref(), Some("Cut off when Notchling stopped"));
+    wait_gone(pid);
+    assert_eq!(row_of(&next, "j-left")["label"], "Stopped");
+    assert!(next.jobs.open_rows().is_empty());
+    let book = next.data.path().join("cluster/shell-jobs.json");
+    assert!(book.exists(), "kept until the cluster knows");
+    told.store(true, std::sync::atomic::Ordering::SeqCst);
+    let end = Instant::now() + Duration::from_secs(20);
+    while book.exists() {
+        assert!(Instant::now() < end, "the record stays");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn an_end_the_cluster_never_heard_is_told_again_by_the_next_daemon() {
+    let old = rig("sj-end");
+    old.run("j-end", "exit 3").unwrap();
+    assert_eq!(old.reporter.wait("j-end").0, JobState::Failed);
+    let next = the_next_daemon(&old, "sj-end-next");
+    next.jobs.recover(Arc::new(|_| false));
+    let (state, why) = next.reporter.wait("j-end");
+    assert_eq!((state, why.as_deref()), (JobState::Failed, Some("exit 3")));
+    assert!(row_of(&next, "j-end").is_null(), "it isn't listed again");
+}

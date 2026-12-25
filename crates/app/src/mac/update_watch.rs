@@ -68,10 +68,36 @@ fn download_on(file: &Path) -> bool {
 struct Shown {
     button: Option<Button>,
     why: Option<String>,
-    pauses: usize,
+    cuts: Cuts,
 }
 
 impl Global for Shown {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cuts {
+    pub pauses: usize,
+    pub shells: usize,
+}
+
+impl Cuts {
+    pub fn of(status: &serde_json::Value) -> Cuts {
+        let count = |key: &str| status["running"][key].as_array().map_or(0, Vec::len);
+        Cuts {
+            pauses: count("pauses"),
+            shells: count("shells"),
+        }
+    }
+
+    fn told(self, ready: String) -> String {
+        let pauses = (self.pauses > 0).then(|| t::update::button_pauses(self.pauses as i64));
+        let shells = (self.shells > 0).then(|| t::update::button_shells(self.shells as i64));
+        let cut: Vec<String> = pauses.into_iter().chain(shells).collect();
+        if cut.is_empty() {
+            return ready;
+        }
+        format!("{ready}. {}.", cut.join(". "))
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Look {
@@ -80,7 +106,7 @@ pub enum Look {
     Pill { label: String, tip: String },
 }
 
-pub fn look(button: &Button, failure: Option<&str>, pauses: usize) -> Look {
+pub fn look(button: &Button, failure: Option<&str>, cuts: Cuts) -> Look {
     match button {
         Button::Hidden => Look::Hidden,
         Button::Progress { version } => Look::Dot {
@@ -90,12 +116,7 @@ pub fn look(button: &Button, failure: Option<&str>, pauses: usize) -> Look {
             label: t::update::button().to_string(),
             tip: match failure {
                 Some(why) => t::update::failed(why),
-                None if pauses > 0 => format!(
-                    "{}. {}.",
-                    t::update::button_tip(version),
-                    t::update::button_pauses(pauses as i64)
-                ),
-                None => t::update::button_tip(version),
+                None => cuts.told(t::update::button_tip(version)),
             },
         },
     }
@@ -112,19 +133,23 @@ pub fn failure(cx: &App) -> Option<String> {
 }
 
 pub fn shown_look(cx: &App) -> Look {
-    let pauses = cx.try_global::<Shown>().map_or(0, |s| s.pauses);
-    look(&button(cx), failure(cx).as_deref(), pauses)
+    look(&button(cx), failure(cx).as_deref(), cuts(cx))
+}
+
+fn cuts(cx: &App) -> Cuts {
+    cx.try_global::<Shown>()
+        .map_or_else(Cuts::default, |s| s.cuts)
 }
 
 fn show(cx: &mut App, next: Button, why: Option<String>) {
-    let pauses = cx.try_global::<Shown>().map_or(0, |s| s.pauses);
-    show_with(cx, next, why, pauses);
+    let cuts = cuts(cx);
+    show_with(cx, next, why, cuts);
 }
 
-fn shown_of(button: Button, why: Option<String>, pauses: usize) -> Shown {
+fn shown_of(button: Button, why: Option<String>, cuts: Cuts) -> Shown {
     let told = matches!(button, Button::Update { .. }) && why.is_none();
     Shown {
-        pauses: if told { pauses } else { 0 },
+        cuts: if told { cuts } else { Cuts::default() },
         button: Some(button),
         why,
     }
@@ -134,8 +159,8 @@ fn kept_why(new: Option<String>, same_button: bool, old: Option<String>) -> Opti
     new.or(old.filter(|_| same_button))
 }
 
-fn show_with(cx: &mut App, next: Button, why: Option<String>, pauses: usize) {
-    let shown = shown_of(next.clone(), why, pauses);
+fn show_with(cx: &mut App, next: Button, why: Option<String>, cuts: Cuts) {
+    let shown = shown_of(next.clone(), why, cuts);
     if cx.try_global::<Shown>() == Some(&shown) {
         return;
     }
@@ -222,14 +247,14 @@ fn wanted(file: &Path, outcome: Option<&Outcome>) -> bool {
 struct DaemonState {
     button: Button,
     why: Option<String>,
-    pauses: usize,
+    cuts: Cuts,
 }
 
 impl DaemonState {
     fn show(self, cx: &mut App) {
         let same = button(cx) == self.button;
         let why = kept_why(self.why, same, failure(cx));
-        show_with(cx, self.button, why, self.pauses);
+        show_with(cx, self.button, why, self.cuts);
     }
 
     fn tick(&self) -> u64 {
@@ -238,10 +263,6 @@ impl DaemonState {
             _ => TICK_SECS,
         }
     }
-}
-
-pub fn pauses_of(status: &serde_json::Value) -> usize {
-    status["running"]["pauses"].as_array().map_or(0, Vec::len)
 }
 
 fn daemon_state(actions: Option<Arc<Actions>>, download: bool) -> Option<DaemonState> {
@@ -261,7 +282,7 @@ fn daemon_state(actions: Option<Arc<Actions>>, download: bool) -> Option<DaemonS
     Some(DaemonState {
         button: app_update::button_of(&status),
         why: app_update::failure_of(&status),
-        pauses: pauses_of(&status),
+        cuts: Cuts::of(&status),
     })
 }
 

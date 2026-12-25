@@ -504,10 +504,10 @@ impl LimitsOps {
 
     pub fn tick_at(&self, now: f64) -> bool {
         self.cost.keep(now);
+        self.late_claude_jobs(now);
         if !self.accounts.is_on() {
             return false;
         }
-        self.late_claude_jobs(now);
         self.delegate_claude.sweep(now);
         let mut w = lock(&self.watchers);
         if self.resync.swap(false, Ordering::SeqCst) {

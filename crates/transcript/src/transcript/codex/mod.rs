@@ -163,30 +163,36 @@ pub fn turn_open(path: &str) -> bool {
 }
 
 fn read_turn_open(path: &str) -> bool {
-    let Ok(mut file) = File::open(path) else {
-        return false;
-    };
-    let Ok(size) = file.seek(SeekFrom::End(0)) else {
-        return false;
-    };
+    match last_turn(path) {
+        Some((Some(started), ended)) => ended.is_none_or(|e| started > e),
+        _ => false,
+    }
+}
+
+pub fn turn_ended(path: &str) -> bool {
+    match last_turn(path) {
+        Some((started, Some(ended))) => started.is_none_or(|s| ended > s),
+        _ => false,
+    }
+}
+
+fn last_turn(path: &str) -> Option<(Option<usize>, Option<usize>)> {
+    let mut file = File::open(path).ok()?;
+    let size = file.seek(SeekFrom::End(0)).ok()?;
     let from = size.saturating_sub(262_144).max(fork::own_start(path));
-    if from >= size || file.seek(SeekFrom::Start(from)).is_err() {
-        return false;
+    if from >= size {
+        return None;
     }
+    file.seek(SeekFrom::Start(from)).ok()?;
     let mut tail = Vec::new();
-    if file.read_to_end(&mut tail).is_err() {
-        return false;
-    }
+    file.read_to_end(&mut tail).ok()?;
     let last = |word: &str| -> Option<usize> {
         let needle = format!("\"type\":\"{word}\"");
         let n = needle.as_bytes();
         tail.windows(n.len()).rposition(|w| w == n)
     };
     let ended = last("task_complete").max(last("turn_aborted"));
-    match last("task_started") {
-        Some(started) => ended.is_none_or(|e| started > e),
-        None => false,
-    }
+    Some((last("task_started"), ended))
 }
 
 #[derive(Default)]

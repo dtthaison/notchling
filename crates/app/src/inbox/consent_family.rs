@@ -694,6 +694,7 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-update-app-detail" => t::consent::update_app_detail().to_owned(),
         "consent-update-app-pauses" => t::consent::update_app_pauses(count(args)?),
         "consent-update-app-jobs" => t::consent::update_app_jobs(count(args)?),
+        "consent-update-app-shells" => t::consent::update_app_shells(count(args)?),
         "consent-cost-backup" => t::consent::install_backup().to_owned(),
         _ => return None,
     })
