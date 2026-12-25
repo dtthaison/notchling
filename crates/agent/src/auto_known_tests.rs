@@ -65,6 +65,17 @@ const AS_WRITTEN: &[(&str, &str)] = &[
     ),
 ];
 
+const PRINTED: &[(&str, &str)] = &[
+    (
+        "f=notes.txt; printf '%s\\n' \"$f\"; rm \"$f\"",
+        "printf '%s\\n' notes.txt; rm notes.txt",
+    ),
+    (
+        "f=notes.txt; printf \"$f\\n\"; rm \"$f\"",
+        "printf 'notes.txt\\n'; rm notes.txt",
+    ),
+];
+
 const TEMPORARY: &[&str] = &[
     "T=$(mktemp); echo x > \"$T\"; rm \"$T\"",
     "T=$(mktemp); rm -f \"$T\"",
@@ -83,6 +94,8 @@ const TEMPORARY: &[&str] = &[
     "D=$(mktemp -d); rm \"$D\"/*",
     "D=$(mktemp -d); rmdir \"$D\"",
     "T=$(mktemp); export T; rm \"$T\"",
+    "sh -c 'T=$(mktemp); rm \"$T\"'",
+    "trap 'T=$(mktemp); rm \"$T\"' EXIT",
 ];
 
 const ASKED_BEFORE: &[&str] = &[
@@ -168,6 +181,34 @@ const NOT_TEMPORARY: &[&str] = &[
     "D=$(mktemp -d); rm \"$D\"/.*/x",
     "D=$(mktemp -d); rm \"$D/$MADE\"",
     "rm \"$(mktemp)\"",
+    "d=$(mktemp -d /tmp); rm -f \"$d\"notes.txt",
+    "T=$(mktemp); rm \"$T.bak\"",
+    "D=$(mktemp -d); rm \"$D/a/b\"",
+    "D=$(mktemp -d); truncate -s 0 \"$D/made/up.txt\"",
+    "mktemp() { echo notes.txt; }; trap 'T=$(mktemp); rm \"$T\"' EXIT",
+    "mktemp() { echo notes.txt; }; export -f mktemp; sh -c 'T=$(mktemp); rm \"$T\"'",
+    "mk\\\ntemp() { echo notes.txt; }; T=$(mktemp); rm \"$T\"",
+    "mk\\\ntemp() { echo notes.txt; }; trap 'T=$(mktemp); rm \"$T\"' EXIT",
+    "sh -c 'mktemp() { echo notes.txt; }; T=$(mktemp); rm \"$T\"'",
+    "sh -c 'mk'temp'() { echo notes.txt; }; T=$(mktemp); rm \"$T\"'",
+    "PATH=. sh -c 'T=$(mktemp); rm \"$T\"'",
+    "export TMPDIR=.; sh -c 'T=$(mktemp); rm \"$T\"'",
+    "trap '. ./list' USR1; T=$(mktemp); rm \"$T\"",
+    "hash -p ./list mk''temp; T=$(mktemp); rm \"$T\"",
+    "hash -p ./list \"$MADE\"; T=$(mktemp); rm \"$T\"",
+    "v=$(echo -v); printf $v PATH %s .; T=$(mktemp); rm \"$T\"",
+];
+
+const SET_BY_PRINTF: &[&str] = &[
+    "v=$(echo -v); x=scratch.txt; printf $v x %s notes.txt; rm -f \"$x\"",
+    "v=$(echo -v); x=scratch.txt; echo a > scratch.txt; printf $v x %s notes.txt; rm \"$x\"",
+    "v=$(echo -v); x=scratch.txt; printf $v x %s notes.txt; git checkout \"$x\"",
+    "v=-v; x=scratch.txt; printf $v x %s notes.txt; rm \"$x\"",
+    "x=scratch.txt; printf $MADE x %s notes.txt; rm \"$x\"",
+    "x=scratch.txt; printf \"$(cat list)\" x %s notes.txt; rm \"$x\"",
+    "x=scratch.txt; builtin printf $MADE x %s notes.txt; rm \"$x\"",
+    "x=scratch.txt; printf -v \"$MADE\" %s notes.txt; rm \"$x\"",
+    "x=scratch.txt; printf [-]v x %s notes.txt; rm \"$x\"",
 ];
 
 fn outside(command: &str) -> [Option<String>; 2] {
@@ -188,7 +229,7 @@ fn asked_for_a_known_name(command: &str) -> Vec<String> {
 #[test]
 fn a_name_set_once_to_a_written_word_is_judged_as_that_word() {
     let mut missed = Vec::new();
-    for (command, written) in AS_WRITTEN {
+    for (command, written) in AS_WRITTEN.iter().chain(PRINTED) {
         assert_eq!(started().shell(true, written), None, "{written}");
         missed.extend(asked_for_a_known_name(command));
         let named = outside(command);
@@ -225,6 +266,14 @@ fn a_known_name_keeps_every_other_rule() {
 #[test]
 fn a_name_that_may_be_another_stays_with_the_user() {
     asks_everywhere(STILL_UNKNOWN, LOSES);
+}
+
+#[test]
+fn a_name_printf_may_have_set_stays_with_the_user() {
+    asks_everywhere(SET_BY_PRINTF, LOSES);
+    let decoy = "v=$(echo -v); x=/tmp/made-up; printf $v x %s notes.txt; rm -rf \"$x\"";
+    assert!(started().shell(true, decoy).is_some());
+    assert!(started().shell(false, decoy).is_some());
 }
 
 #[test]

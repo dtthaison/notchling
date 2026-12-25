@@ -44,7 +44,6 @@ pub(crate) struct Flat {
     pub args: Vec<String>,
     pub odd: bool,
     pub sums: Vec<String>,
-    pub temps: usize,
     made: usize,
 }
 
@@ -64,16 +63,6 @@ impl Flat {
         let name = format!("{CHOICE}{}", self.choices.len());
         self.choices.push((name.clone(), words));
         Some(format!("${name}"))
-    }
-
-    fn mark_of(&mut self, body: &str) -> &'static str {
-        let temp = makes_temp(body);
-        self.temps += usize::from(temp);
-        if temp {
-            TEMP
-        } else {
-            PART
-        }
     }
 
     fn note_braces(&mut self, inner: &str) {
@@ -111,6 +100,14 @@ struct Heredoc {
     literal: bool,
     tabs: bool,
     slot: usize,
+}
+
+fn mark_of(body: &str) -> &'static str {
+    if makes_temp(body) {
+        TEMP
+    } else {
+        PART
+    }
 }
 
 fn past(c: &[char], open: usize, end: char) -> Option<usize> {
@@ -366,7 +363,7 @@ impl Reader<'_> {
     fn part(&mut self, from: usize, to: usize) -> Option<()> {
         let body = text_of(&self.c[from..to]);
         flatten(&body, self.flat, self.depth + 1)?;
-        let mark = self.flat.mark_of(&body);
+        let mark = mark_of(&body);
         self.push(mark);
         self.at = to + 1;
         Some(())
@@ -387,7 +384,7 @@ impl Reader<'_> {
         self.flat.odd |= quotes(&self.c[self.at + 1..end]);
         let body = unescaped(&self.c[self.at + 1..end], self.double);
         flatten(&body, self.flat, self.depth + 1)?;
-        let mark = self.flat.mark_of(&body);
+        let mark = mark_of(&body);
         self.push(mark);
         self.at = end + 1;
         Some(())

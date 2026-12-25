@@ -1,7 +1,7 @@
 use crate::auto_review::INPUT_MAX;
 use crate::auto_shell::{name_of, SHELLS};
 use crate::shell_dirs::{Dirs, Folders};
-use crate::shell_known::Known;
+use crate::shell_known::{keeps_mktemp, Known};
 use crate::shell_programs::PRELOAD_VARS;
 use crate::shell_reader::{flatten, Flat, Input, INPUT, MAX_DEPTH, MAX_STEPS, OWN};
 use crate::shell_split::{split, Command, Join};
@@ -150,6 +150,7 @@ struct Look<'a> {
     many: bool,
     piped: bool,
     hidden: bool,
+    temps: bool,
     depth: usize,
 }
 
@@ -159,6 +160,7 @@ struct Text<'a> {
     many: bool,
     filled: bool,
     hidden: bool,
+    temps: bool,
     depth: usize,
 }
 
@@ -232,6 +234,7 @@ fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
             many,
             filled,
             hidden: look.hidden || filled && script.contains('$'),
+            temps: look.temps,
             depth: look.depth + 1,
         };
         collect(text, &here.and(&unknown), out)?;
@@ -263,6 +266,7 @@ fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
                 many,
                 filled,
                 hidden: look.hidden || given || filled && text.contains(['$', '`']),
+                temps: look.temps,
                 depth: look.depth + 1,
             };
             return collect(text, here, out);
@@ -309,11 +313,12 @@ fn collect(given: Text, from: &Dirs, out: &mut Out) -> Option<()> {
     let mut bytes = BYTES_MADE_MOST;
     let lost = given.text.contains("CDPATH");
     let still = flat.texts.len() == 1;
+    let temps = given.temps && !given.filled && keeps_mktemp(given.text, &flat, &values);
     let mut seen = from.clone();
     for (nth, text) in flat.texts.iter().enumerate() {
         let parsed = split(text);
         let known = match nth {
-            0 if !given.filled => Known::of(given.text, &flat, &values, &parsed),
+            0 if !given.filled => Known::of(&flat, &values, &parsed, temps),
             _ => Known::default(),
         };
         let mut folders = Folders::new(&seen, &parsed.commands, lost, still);
@@ -333,6 +338,7 @@ fn collect(given: Text, from: &Dirs, out: &mut Out) -> Option<()> {
                 many: given.many,
                 piped: fed.is_some_and(|(at, _)| parsed.joins[at] == Join::Pipe),
                 hidden: given.hidden,
+                temps,
                 depth: given.depth,
             };
             let filled = given.filled.then(|| raw.all_filled());
@@ -368,6 +374,7 @@ pub(crate) fn read(command: &str, folder: Option<&Path>) -> Option<Out> {
         many: false,
         filled: false,
         hidden: false,
+        temps: true,
         depth: 0,
     };
     collect(text, &Dirs::one(folder), &mut out)?;

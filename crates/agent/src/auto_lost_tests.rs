@@ -47,12 +47,16 @@ const LOST: &[&str] = &[
     "trap 'rm \"$MADE\"' EXIT",
     "command rm \"$MADE\"",
     "git ls-files -m | xargs git rm -f",
+    "git mv -f other.txt \"$(cat list)\"",
+    "git mv -f other.txt \"$MADE\"",
+    "cat list | xargs git mv -f other.txt",
 ];
 
 const KEPT: &[&str] = &[
     "rm notes.txt",
     "mv notes.txt more.txt",
     "git checkout notes.txt",
+    "git mv notes.txt more.txt",
     "git checkout -b more",
     "git checkout -b \"$MADE\"",
     "b=more; git switch -c $b",

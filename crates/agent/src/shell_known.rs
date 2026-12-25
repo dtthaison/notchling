@@ -8,7 +8,8 @@ use crate::shell_values::{named_in, Values};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-const MAKES_TEMP: &str = "mktemp";
+pub(crate) const MAKES_TEMP: &str = "mktemp";
+const DECIDES_TEMP: &[&str] = &["IFS", "PATH", "TMPDIR", MAKES_TEMP];
 const TEMP_ROOTS: &[&str] = &[
     "/tmp",
     "/var/tmp",
@@ -95,6 +96,18 @@ pub(crate) fn makes_temp(body: &str) -> bool {
         false => in_a_temp_folder(name),
     };
     names.len() <= 1 && names.iter().all(fits)
+}
+
+pub(crate) fn keeps_mktemp(text: &str, flat: &Flat, values: &Values) -> bool {
+    let joined = text.replace("\\\n", "");
+    let mut named = tokens(&joined)
+        .filter(|token| token.name.ends_with(MAKES_TEMP))
+        .peekable();
+    if named.peek().is_none() || !named.all(|token| token.starts_a_part()) {
+        return false;
+    }
+    let changes = Changes::of(flat, values);
+    DECIDES_TEMP.iter().all(|name| changes.never(name))
 }
 
 fn plain(value: &str) -> bool {
@@ -217,17 +230,12 @@ impl<'a> Line<'a> {
 }
 
 impl Known {
-    pub fn of(text: &str, flat: &Flat, values: &Values, parsed: &Split) -> Known {
+    pub fn of(flat: &Flat, values: &Values, parsed: &Split, temps: bool) -> Known {
         let sets = Line::of(parsed).map_or_else(Vec::new, |line| line.sets());
         if sets.is_empty() {
             return Known::default();
         }
         let changes = Changes::of(flat, values);
-        let made = tokens(text)
-            .filter(|token| token.name == MAKES_TEMP)
-            .count();
-        let mut kept = ["IFS", "PATH", "TMPDIR"].iter();
-        let temps = made == flat.temps && kept.all(|name| changes.never(name));
         let own = |name: &str| SET_BY_THE_SHELL.contains(&name) || name.starts_with("BASH");
         let sets = sets.into_iter().filter(|(name, value, _)| {
             changes.once(name) && !own(name) && (*value != TEMP || temps)

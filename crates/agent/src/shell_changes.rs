@@ -1,6 +1,6 @@
 use crate::auto_shell::name_of;
 use crate::shell_dirs::Dirs;
-use crate::shell_known::is_for;
+use crate::shell_known::{is_for, MAKES_TEMP};
 use crate::shell_reader::Flat;
 use crate::shell_split::{part_of_name, split, Command};
 use crate::shell_values::Values;
@@ -15,9 +15,9 @@ const FILLS: &[&str] = &[
     "exec",
     "export",
     "getopts",
+    "hash",
     "local",
     "mapfile",
-    "printf",
     "read",
     "readarray",
     "readonly",
@@ -46,6 +46,14 @@ impl Token<'_> {
             || steps
                 .clone()
                 .any(|step| self.after.starts_with(step) || self.before.ends_with(step))
+    }
+
+    pub fn starts_a_part(&self) -> bool {
+        let before = self.before.trim_end();
+        let before = before.strip_suffix("/usr/bin/").unwrap_or(before);
+        let before = before.trim_end();
+        let opens = before.ends_with("$(") || before.ends_with('`');
+        opens && !self.after.trim_start().starts_with('(')
     }
 
     fn is_a_word(&self) -> bool {
@@ -124,6 +132,7 @@ impl Changes {
 
     fn learn(&mut self, cmd: &Command, values: &Values) {
         let own = bare(cmd);
+        self.anything |= values.printf_sets_unseen(&own);
         let names = own.env.iter().filter_map(|set| set.split_once('='));
         let each = own.words.get(1).filter(|_| is_for(&own));
         for name in names.map(|(name, _)| name).chain(each.map(String::as_str)) {
@@ -165,8 +174,7 @@ impl Changes {
         if KEEPS_SCRIPTS.contains(&name) {
             args.iter().for_each(|arg| self.script(arg));
         }
-        let fills = name != "printf" || args.iter().any(|arg| arg.starts_with("-v"));
-        if FILLS.contains(&name) && fills {
+        if FILLS.contains(&name) {
             self.fill(name, args);
         }
     }
@@ -178,7 +186,8 @@ impl Changes {
         };
         let counts = script.contains("((") || script.contains("let ");
         self.anything |= counts || script.match_indices("${").any(odd);
-        self.change(tokens(script).filter(Token::is_a_word));
+        let runs = |token: &Token| token.name == MAKES_TEMP && token.starts_a_part();
+        self.change(tokens(script).filter(|token| token.is_a_word() && !runs(token)));
     }
 
     fn fill(&mut self, name: &str, args: &[String]) {

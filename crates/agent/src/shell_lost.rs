@@ -19,6 +19,7 @@ const GIT_LOSES: &[&str] = &[
     "clean",
     "rm",
     "checkout-index",
+    "mv",
     "read-tree",
 ];
 const GIT_VALUED: &[&str] = &[
@@ -76,8 +77,10 @@ fn made_by(steps: &[Step], folder: Option<&Path>) -> Vec<String> {
 
 fn temporary(place: &Place, word: &str) -> bool {
     let leaves = |part: &str| part == ".." || part.starts_with('.') && part.contains(GLOBS);
+    let inside = |part: &str| !part.contains(['/', '$']) && !leaves(part);
     word.strip_prefix(TEMP).is_some_and(|rest| {
-        !rest.contains('$') && !rest.split('/').any(leaves) && place.trusts("mktemp")
+        let made = rest.is_empty() || rest.strip_prefix('/').is_some_and(inside);
+        made && place.trusts("mktemp")
     })
 }
 

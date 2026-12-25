@@ -132,7 +132,28 @@ impl Values {
         }
         values.split_by_ifs()?;
         values.split_loops();
+        let mut commands = flat.texts.iter().flat_map(|text| split(text).commands);
+        if commands.any(|cmd| values.printf_sets_unseen(&bare(&cmd))) {
+            let names: Vec<String> = values.held.keys().cloned().collect();
+            names.iter().for_each(|name| values.lose(name));
+        }
         Some(values)
+    }
+
+    pub fn printf_sets_unseen(&self, cmd: &Command) -> bool {
+        let is_printf = |cmd: &Command| cmd.words.first().is_some_and(|w| name_of(w) == "printf");
+        let unseen_head = cmd.words.first().is_some_and(|head| head.contains('$'));
+        if !is_printf(cmd) && !unseen_head {
+            return false;
+        }
+        let sets = |read: &Command| {
+            let read = bare(read);
+            let first = read.words.get(1);
+            let odd = first.is_some_and(|word| word.starts_with(['-', '$']));
+            is_printf(&read) && (odd || read.glob.get(1) == Some(&true))
+        };
+        let readings = self.readings(cmd, &Dirs::unknown(), &[]);
+        readings.iter().any(sets)
     }
 
     fn split_by_ifs(&mut self) -> Option<()> {
