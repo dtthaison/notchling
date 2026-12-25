@@ -13,7 +13,9 @@ use notchling_locale as t;
 use crate::cluster::model::ClusterModel;
 use notchling_engine::delegate::record::fold_followups;
 
-pub use notchling_engine::contract::flows::delegate_jobs::{folder, hidden, parent_ids, read};
+pub use notchling_engine::contract::flows::delegate_jobs::{
+    folder, hidden, hidden_in, parent_ids, read,
+};
 
 pub struct Places<'a> {
     pub codex_sessions: &'a Path,

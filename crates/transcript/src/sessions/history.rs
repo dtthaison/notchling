@@ -1,7 +1,8 @@
+use super::claude_past;
 use super::lanes::{config_dirs, Roots};
-use crate::search::{
-    claude_line, first_line_title, usable_title, SessionRole, TranscriptLine, MAX_LINE_BYTES,
-};
+use crate::search::{first_line_title, usable_title, SessionRole, TranscriptLine, MAX_LINE_BYTES};
+use crate::tool::Tool;
+use crate::transcript::{agent, codex};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -76,24 +77,79 @@ pub fn valid_cursor(text: &str) -> bool {
     parse_cursor(text).is_some()
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reading {
+    pub tool: Tool,
+    pub folders: fn(&Path) -> Vec<PathBuf>,
+    pub session: fn(&str) -> Option<&str>,
+    pub open: fn(&Path) -> Option<Opened>,
+    pub unnamed: fn(&str, &str) -> Option<String>,
+}
+
+impl PartialEq for Reading {
+    fn eq(&self, other: &Reading) -> bool {
+        self.tool == other.tool
+    }
+}
+
+impl Eq for Reading {}
+
+pub(crate) struct Opened {
+    pub folder: Option<String>,
+    pub line: fn(&[u8]) -> Option<PastLine>,
+}
+
+pub(crate) enum PastLine {
+    Summary(String),
+    Read(TranscriptLine),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
-    pub projects: PathBuf,
+    pub tool: Tool,
+    pub dir: PathBuf,
     pub config_dir: Option<String>,
+    reading: &'static Reading,
+}
+
+impl Source {
+    pub fn claude(projects: PathBuf, config_dir: Option<String>) -> Source {
+        Source::of(&claude_past::READING, projects, config_dir)
+    }
+
+    pub fn codex(sessions: PathBuf) -> Source {
+        Source::of(&codex::past::READING, sessions, None)
+    }
+
+    pub fn notchling(sessions: PathBuf) -> Source {
+        Source::of(&agent::past::READING, sessions, None)
+    }
+
+    fn of(reading: &'static Reading, dir: PathBuf, config_dir: Option<String>) -> Source {
+        Source {
+            tool: reading.tool,
+            dir,
+            config_dir,
+            reading,
+        }
+    }
 }
 
 pub fn sources(roots: &Roots) -> Vec<Source> {
     config_dirs(roots)
         .into_iter()
-        .map(|c| Source {
-            projects: c.dir.join("projects"),
-            config_dir: c.lane.map(|_| c.dir.to_string_lossy().into_owned()),
+        .map(|c| {
+            Source::claude(
+                c.dir.join("projects"),
+                c.lane.map(|_| c.dir.to_string_lossy().into_owned()),
+            )
         })
         .collect()
 }
 
 #[derive(Clone, Debug)]
 struct Entry {
+    reading: &'static Reading,
     id: String,
     path: PathBuf,
     config_dir: Option<String>,
@@ -107,46 +163,75 @@ fn real_inside(path: &Path, root: &Path) -> Option<PathBuf> {
         .filter(|real| real.starts_with(root))
 }
 
-fn scan(sources: &[Source], since_ms: Option<i64>) -> Vec<Entry> {
+fn folders_in(dir: &Path, root: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let kind = entry.file_type().ok()?;
+            let path = if kind.is_dir() {
+                entry.path()
+            } else if kind.is_symlink() {
+                real_inside(&entry.path(), root)?
+            } else {
+                return None;
+            };
+            Some((entry.file_name().to_string_lossy().into_owned(), path))
+        })
+        .collect()
+}
+
+pub(crate) fn top_folders(root: &Path) -> Vec<PathBuf> {
+    folders_in(root, root)
+        .into_iter()
+        .map(|(_, path)| path)
+        .collect()
+}
+
+pub(crate) fn dated_folders(root: &Path) -> Vec<PathBuf> {
+    [4, 2, 2].into_iter().fold(
+        vec![root.to_path_buf()],
+        |parents: Vec<PathBuf>, digits: usize| {
+            parents
+                .iter()
+                .flat_map(|parent| folders_in(parent, root))
+                .filter(|(name, _)| {
+                    name.len() == digits && name.bytes().all(|b| b.is_ascii_digit())
+                })
+                .map(|(_, path)| path)
+                .collect()
+        },
+    )
+}
+
+fn row_id(reading: &Reading, name: &str) -> Option<String> {
+    let id = (reading.session)(name).filter(|id| !id.is_empty())?;
+    Some(format!("{}{id}", reading.tool.row_prefix()))
+}
+
+fn scan<'a>(sources: impl Iterator<Item = &'a Source>, since_ms: Option<i64>) -> Vec<Entry> {
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut by_id: HashMap<String, Entry> = HashMap::new();
     for source in sources {
-        let Ok(root) = fs::canonicalize(&source.projects) else {
+        let Ok(root) = fs::canonicalize(&source.dir) else {
             continue;
         };
-        let Ok(folders) = fs::read_dir(&root) else {
-            continue;
-        };
-        for folder in folders.flatten() {
-            let Ok(kind) = folder.file_type() else {
-                continue;
-            };
-            let folder_real = if kind.is_dir() {
-                folder.path()
-            } else if kind.is_symlink() {
-                let Some(real) = real_inside(&folder.path(), &root) else {
-                    continue;
-                };
-                real
-            } else {
-                continue;
-            };
-            let Ok(files) = fs::read_dir(&folder_real) else {
+        for folder in (source.reading.folders)(&root) {
+            let Ok(files) = fs::read_dir(&folder) else {
                 continue;
             };
             for file in files.flatten() {
                 let name = file.file_name().to_string_lossy().into_owned();
-                let Some(id) = name.strip_suffix(".jsonl") else {
+                let Some(id) = row_id(source.reading, &name) else {
                     continue;
                 };
-                if id.starts_with("agent-") {
-                    continue;
-                }
                 let Ok(kind) = file.file_type() else {
                     continue;
                 };
                 let path = if kind.is_file() {
-                    folder_real.join(&name)
+                    folder.join(&name)
                 } else if kind.is_symlink() {
                     let Some(real) = real_inside(&file.path(), &root) else {
                         continue;
@@ -175,13 +260,14 @@ fn scan(sources: &[Source], since_ms: Option<i64>) -> Vec<Entry> {
                 if !path.starts_with(&root) || !seen.insert(path.clone()) {
                     continue;
                 }
-                if by_id.get(id).is_some_and(|e| e.modified_ms >= modified_ms) {
+                if by_id.get(&id).is_some_and(|e| e.modified_ms >= modified_ms) {
                     continue;
                 }
                 by_id.insert(
-                    id.to_string(),
+                    id.clone(),
                     Entry {
-                        id: id.to_string(),
+                        reading: source.reading,
+                        id,
                         path,
                         config_dir: source.config_dir.clone(),
                         modified_ms,
@@ -236,32 +322,44 @@ fn window(path: &Path, size: u64) -> Option<Vec<u8>> {
     Some(head)
 }
 
-fn summary_of(line: &[u8]) -> Option<String> {
-    let marker = br#""type":"summary""#;
-    if !line.windows(marker.len()).any(|w| w == marker) {
-        return None;
-    }
-    let value: serde_json::Value = serde_json::from_slice(line).ok()?;
-    let text = value.get("summary")?.as_str()?.trim();
-    (!text.is_empty()).then(|| text.to_string())
+pub(crate) fn short_titled(tool: Tool, id: &str) -> String {
+    let short: String = id
+        .strip_prefix(tool.row_prefix())
+        .unwrap_or(id)
+        .chars()
+        .take(8)
+        .collect();
+    format!("{} {short}", tool.title())
 }
 
-fn head_of(data: &[u8]) -> Option<Head> {
-    let (mut custom, mut ai, mut summary, mut prompt, mut folder) = (None, None, None, None, None);
+pub(crate) fn folder_named(folder: &str) -> Option<String> {
+    Path::new(folder)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+}
+
+fn head_of(reading: &Reading, id: &str, path: &Path, data: &[u8]) -> Option<Head> {
+    let opened = (reading.open)(path)?;
+    let (mut custom, mut ai, mut summary, mut prompt) = (None, None, None, None);
+    let mut folder = opened.folder;
     let mut messages = 0usize;
     for line in data.split(|&b| b == b'\n') {
         if line.is_empty() || line.len() > MAX_LINE_BYTES {
             continue;
         }
-        if let Some(text) = summary_of(line).filter(|t| usable_title(t)) {
-            summary = Some(text);
-            continue;
-        }
-        match claude_line(line) {
-            Some(TranscriptLine::CustomTitle(t)) if usable_title(&t) => custom = Some(t),
-            Some(TranscriptLine::AiTitle(t)) if usable_title(&t) => ai = Some(t),
-            Some(TranscriptLine::CustomTitle(_) | TranscriptLine::AiTitle(_)) => {}
-            Some(TranscriptLine::Message { role, text, cwd }) => {
+        let read = match (opened.line)(line) {
+            Some(PastLine::Read(read)) => read,
+            Some(PastLine::Summary(text)) => {
+                summary = Some(text);
+                continue;
+            }
+            None => continue,
+        };
+        match read {
+            TranscriptLine::CustomTitle(t) if usable_title(&t) => custom = Some(t),
+            TranscriptLine::AiTitle(t) if usable_title(&t) => ai = Some(t),
+            TranscriptLine::CustomTitle(_) | TranscriptLine::AiTitle(_) => {}
+            TranscriptLine::Message { role, text, cwd } => {
                 messages += 1;
                 if folder.is_none() {
                     folder = cwd.filter(|c| !c.is_empty());
@@ -270,7 +368,6 @@ fn head_of(data: &[u8]) -> Option<Head> {
                     prompt = Some(text);
                 }
             }
-            None => {}
         }
     }
     if messages == 0 {
@@ -283,18 +380,14 @@ fn head_of(data: &[u8]) -> Option<Head> {
         .or(prompt)
         .map(|t| first_line_title(t.trim()))
         .filter(|t| !t.is_empty())
-        .or_else(|| {
-            Path::new(&folder)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-        })
+        .or_else(|| (reading.unnamed)(id, &folder))
         .unwrap_or_default();
     Some(Head { title, folder })
 }
 
 pub fn title_of(path: &Path) -> Option<String> {
     let size = fs::metadata(path).ok()?.len();
-    let head = head_of(&window(path, size)?)?;
+    let head = head_of(&claude_past::READING, "", path, &window(path, size)?)?;
     Some(head.title).filter(|t| usable_title(t))
 }
 
@@ -340,7 +433,8 @@ impl History {
         }
         drop(heads);
         self.reads.fetch_add(1, Ordering::Relaxed);
-        let head = window(&entry.path, entry.size).and_then(|data| head_of(&data));
+        let head = window(&entry.path, entry.size)
+            .and_then(|data| head_of(entry.reading, &entry.id, &entry.path, &data));
         let mut heads = self.heads.lock().unwrap_or_else(|e| e.into_inner());
         if heads.len() >= CACHE_MAX {
             heads.clear();
@@ -365,7 +459,7 @@ impl History {
         items.sort_by_key(Item::key);
         let want = q.limit + 1;
         if items.len() < want {
-            for entry in scan(q.sources, q.since_ms) {
+            for entry in scan(q.sources.iter(), q.since_ms) {
                 if q.skip.contains(&entry.id) {
                     continue;
                 }
@@ -408,6 +502,7 @@ impl History {
     }
 
     pub fn find(&self, sources: &[Source], id: &str) -> Option<Item> {
+        let tool = Tool::of_session(id)?;
         if id.is_empty()
             || id.starts_with("agent-")
             || id.contains('/')
@@ -416,7 +511,9 @@ impl History {
         {
             return None;
         }
-        let entry = scan(sources, None).into_iter().find(|e| e.id == id)?;
+        let entry = scan(sources.iter().filter(|s| s.tool == tool), None)
+            .into_iter()
+            .find(|e| e.id == id)?;
         let head = self.head(&entry)?;
         (!head.folder.is_empty()).then(|| Item {
             kind: Kind::Past,

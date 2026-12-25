@@ -389,7 +389,7 @@ pub fn copyable_id(row_id: &str) -> Option<&str> {
 }
 
 fn exited(s: &Session) -> bool {
-    s.tool == Tool::Claude && s.agent.label == markers::EXITED
+    s.agent.label == markers::EXITED
 }
 
 #[cfg(test)]

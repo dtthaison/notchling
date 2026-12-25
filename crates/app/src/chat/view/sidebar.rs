@@ -204,7 +204,7 @@ fn completed(
             } else {
                 PartState::Rest
             };
-            let tool = tool_icon(ToolMark::Claude, TOOL_ICON, a);
+            let tool = tool_icon(mark_of(row.tool), TOOL_ICON, a);
             let row_el = session_row_marked(
                 SharedString::from(format!("completed-{}", row.id)),
                 &row.name,

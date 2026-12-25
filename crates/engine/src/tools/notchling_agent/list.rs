@@ -149,22 +149,35 @@ pub fn session(
         .clone()
         .or_else(|| meta.first_prompt.clone())
         .unwrap_or_else(|| format!("{HOST} {}", short_id(&meta.id)));
-    let cwd = meta.cwd.clone();
-    Some(Agent {
-        id: format!("{ROW_PREFIX}{}", meta.id),
-        name,
+    let mut agent = finished(&meta.id, &name, &meta.cwd, Some(text), modified);
+    agent.group = group;
+    agent.label = label.to_owned();
+    agent.detail = detail;
+    Some(agent)
+}
+
+pub fn finished(
+    id: &str,
+    name: &str,
+    cwd: &str,
+    transcript: Option<String>,
+    since_ms: i64,
+) -> Agent {
+    Agent {
+        id: format!("{ROW_PREFIX}{id}"),
+        name: name.to_owned(),
         project: cwd.rsplit('/').next().unwrap_or("").to_owned(),
-        group,
-        label: label.to_owned(),
-        detail,
-        since_ms: modified,
+        group: AgentGroup::Completed,
+        label: "Idle".to_owned(),
+        detail: None,
+        since_ms,
         target: AgentTarget::Resume {
-            session_id: meta.id,
-            cwd: cwd.clone(),
+            session_id: id.to_owned(),
+            cwd: cwd.to_owned(),
         },
-        cwd,
+        cwd: cwd.to_owned(),
         suggested_reply: None,
-        transcript_path: Some(text),
+        transcript_path: transcript,
         host: HOST.to_owned(),
         headless: false,
         config_dir: None,
@@ -174,7 +187,7 @@ pub fn session(
         node: None,
         worktree_path: None,
         blocker: None,
-    })
+    }
 }
 
 pub fn sessions(

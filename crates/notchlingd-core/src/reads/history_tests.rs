@@ -140,3 +140,144 @@ fn history_pages_by_cursor_and_refuses_a_bad_one() {
             .is_err());
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn history_lists_codex_sessions_of_this_organization_only() {
+    let rig = rigged("hist-codex");
+    let root = rig.data.parent().unwrap();
+    let day = root.join("codex/sessions/2026/11/07");
+    std::fs::create_dir_all(&day).unwrap();
+    let (work, other) = (
+        format!("{}/x", rig.work_dir),
+        format!("{}/y", rig.other_dir),
+    );
+    for (id, cwd, age) in [("cx-mine", &work, 150), ("cx-theirs", &other, 160)] {
+        let path = day.join(format!("rollout-2026-11-07T08-00-00-{id}.jsonl"));
+        std::fs::write(
+            &path,
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"cwd\":\"{cwd}\"}}}}\n{{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"role\":\"user\",\"content\":[{{\"type\":\"input_text\",\"text\":\"Codex {id}\"}}]}}}}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs_f64(NOW - f64::from(age)))
+            .unwrap();
+    }
+    rig.ops
+        .attach_every(Arc::new(crate::every_session::EverySession::new(
+            &crate::layout::Layout {
+                claude_dir: rig.home.join(".claude"),
+                data_dir: rig.data.clone(),
+                socket: root.join("socket"),
+                socket_given: false,
+                fixture: true,
+            },
+        )));
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    let reply = history(&rig, json!({}));
+    assert_eq!(
+        ids(&reply),
+        ["gone-1", "mine-new", "codex:cx-mine", "mine-old"]
+    );
+    assert!(!reply.to_string().contains("cx-theirs"));
+}
+
+fn attach_every(rig: &Rig) {
+    rig.ops
+        .attach_every(Arc::new(crate::every_session::EverySession::new(
+            &crate::layout::Layout {
+                claude_dir: rig.home.join(".claude"),
+                data_dir: rig.data.clone(),
+                socket: rig.data.join("socket"),
+                socket_given: false,
+                fixture: true,
+            },
+        )));
+}
+
+fn past_file(path: PathBuf, text: String) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs_f64(NOW - 150.0))
+        .unwrap();
+}
+
+fn delegated(rig: &Rig, tool: &str, session: &str) {
+    use notchling_engine::delegate::options::{Options, Tool as DelegateTool};
+    use notchling_engine::delegate::record::{self, Delegation};
+    let options = Options {
+        tool: DelegateTool::Codex,
+        prompt: "Review the diff".into(),
+        model: None,
+        effort: None,
+        folder: rig.work_dir.to_string(),
+        out: None,
+        write: false,
+        commands: Vec::new(),
+        map: false,
+        session: None,
+        timeout: Duration::from_secs(30),
+    };
+    let mut job = Delegation::new("parent", &options.folder, &options, NOW, 1);
+    job.tool = tool.into();
+    job.session = Some(session.into());
+    record::write(&rig.data.join("delegations"), &job).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn history_leaves_out_delegated_runs_of_codex_and_notchling_agent() {
+    let rig = rigged("hist-delegated");
+    let cwd = format!("{}/x", rig.work_dir);
+    let root = rig.data.parent().unwrap();
+    for id in ["cx-mine", "cx-job"] {
+        past_file(
+            root.join(format!("codex/sessions/2026/11/07/rollout-2026-11-07T08-00-00-{id}.jsonl")),
+            format!("{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"cwd\":\"{cwd}\"}}}}\n{{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"role\":\"user\",\"content\":[{{\"type\":\"input_text\",\"text\":\"Hi\"}}]}}}}\n"),
+        );
+    }
+    for id in ["ag-mine", "ag-job"] {
+        past_file(
+            rig.data.join(format!("agent/sessions/2026/11/07/{id}.jsonl")),
+            format!("{{\"v\":1,\"ts\":1,\"t\":\"meta\",\"id\":\"{id}\",\"cwd\":\"{cwd}\",\"model\":\"m\"}}\n{{\"v\":1,\"ts\":2,\"t\":\"user\",\"id\":\"u1\",\"text\":\"Hi\"}}\n"),
+        );
+    }
+    delegated(&rig, "codex", "cx-job");
+    delegated(&rig, "agent", "ag-job");
+    attach_every(&rig);
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    let listed = ids(&history(&rig, json!({})));
+    for id in ["codex:cx-mine", "notchling:ag-mine"] {
+        assert!(listed.iter().any(|have| have == id), "{id}: {listed:?}");
+    }
+    for id in ["codex:cx-job", "notchling:ag-job"] {
+        assert!(!listed.iter().any(|have| have == id), "{id}: {listed:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn history_shows_the_saved_name_of_a_renamed_session() {
+    let rig = rigged("hist-renamed");
+    notchling_engine::sessions::names::NameStore::new(crate::session_asks::names::file(&rig.data))
+        .rename("mine-new", "Payment bug")
+        .unwrap();
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    let reply = history(&rig, json!({}));
+    let row = reply["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "mine-new")
+        .expect("listed");
+    assert_eq!(row["title"], "Payment bug");
+}

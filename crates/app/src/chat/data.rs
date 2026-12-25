@@ -6,6 +6,7 @@ use std::sync::Arc;
 use notchling_engine::contract::subagents::{ClaudeProjects, Roots as SubagentRoots, SessionRef};
 use notchling_engine::contract::{Registry, Tool as ContractTool};
 use notchling_engine::delegate::record::Delegation;
+use notchling_engine::sessions::history;
 use notchling_engine::sessions::{Agent, Monitor, Probes, Roots};
 use notchling_engine::settings::KeepFinished;
 use notchling_engine::transcript::model::Conversation;
@@ -202,6 +203,17 @@ impl DataRoot {
         }
     }
 
+    pub fn history_sources(&self) -> Vec<history::Source> {
+        let mut out = history::sources(&self.roots());
+        out.push(history::Source::codex(self.codex_dir.join("sessions")));
+        out.push(history::Source::notchling(
+            notchling_engine::tools::notchling_agent::list::sessions_dir(
+                &super::notchling_list::home(&self.data_dir, self.fixture.is_some()),
+            ),
+        ));
+        out
+    }
+
     pub fn watch_folders(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         for config in notchling_engine::sessions::config_dirs(&self.roots()) {
@@ -317,7 +329,7 @@ impl DataRoot {
     fn other_tool_sessions(&self, agy: &mut AgyList, now_ms: i64) -> Vec<Session> {
         let mut out = Vec::new();
         let days = self.fixture.is_none().then_some(14);
-        let hidden = super::delegated::hidden(&self.delegations());
+        let hidden = super::delegated::hidden_in(&self.data_dir);
         let rollouts = codex_list::rollouts_skipping(
             &self.codex_dir.join("sessions"),
             days,

@@ -116,7 +116,7 @@ pub(crate) fn reads(
     layout: &Layout,
     sessions: &Arc<Mutex<Value>>,
 ) -> Arc<crate::reads_ops::ReadsOps> {
-    Arc::new(crate::reads_ops::ReadsOps::new(
+    let reads = Arc::new(crate::reads_ops::ReadsOps::new(
         notchling_engine::organizations::Organizations::new(&layout.data_dir)
             .with_home(&layout.home()),
         &layout.home(),
@@ -127,7 +127,9 @@ pub(crate) fn reads(
         wired.limits.clone(),
         &layout.data_dir.join("daemon"),
         Arc::new(notchling_engine::transcript::util::now_secs),
-    ))
+    ));
+    reads.attach_every(wired.every.clone());
+    reads
 }
 
 pub(crate) fn directory(

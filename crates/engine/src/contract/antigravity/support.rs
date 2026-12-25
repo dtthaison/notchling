@@ -106,7 +106,7 @@ pub fn support(c: Capability) -> Support {
             "After the turn: agy has no Stop hook, so a failure goes back as the next message",
         ),
         Capability::SessionHistory => Support::gap(
-            "phase 6: #476, paged history of finished sessions reads Claude Code transcripts only",
+            "v2: #476, its sessions are in its own database, not in files that paged history can read",
         ),
         Capability::ConversationVisualize => {
             Support::gap("phase 6: #476, viz reads Claude Code transcripts only")

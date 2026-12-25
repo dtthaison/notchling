@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use notchling_engine::sessions::history::{self, History, Item};
-use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
+use notchling_engine::tools::past;
 
 use super::data::{Session, Tool};
 use super::format::age;
@@ -16,6 +16,7 @@ pub struct CompletedRow {
     pub name: String,
     pub folder: String,
     pub age: String,
+    pub tool: Tool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -178,39 +179,16 @@ fn folder_name(folder: &str) -> String {
 }
 
 pub fn session_of(item: &Item) -> Session {
+    let agent = past::agent(item.clone());
     Session {
-        agent: Agent {
-            id: item.id.clone(),
-            name: item.title.clone(),
-            project: folder_name(&item.folder),
-            cwd: item.folder.clone(),
-            group: AgentGroup::Completed,
-            label: markers::EXITED.to_string(),
-            detail: None,
-            since_ms: item.modified_ms,
-            target: AgentTarget::Resume {
-                session_id: item.id.clone(),
-                cwd: item.folder.clone(),
-            },
-            suggested_reply: None,
-            transcript_path: item.path.clone(),
-            host: String::new(),
-            headless: false,
-            config_dir: item.config_dir.clone(),
-            command: None,
-            resume_session_id: None,
-            at_prompt: false,
-            node: None,
-            worktree_path: None,
-            blocker: None,
-        },
-        tool: Tool::Claude,
+        tool: Tool::of(&agent.id).unwrap_or(Tool::Claude),
         transcript: item.path.as_ref().map(PathBuf::from),
+        agent,
     }
 }
 
 fn is_ended(s: &Session) -> bool {
-    s.tool == Tool::Claude && s.agent.label == markers::EXITED
+    s.agent.label == markers::EXITED
 }
 
 fn add_ids(ids: &mut HashSet<String>, s: &Session) {
@@ -293,6 +271,7 @@ impl SidebarModel {
                     s.agent.project.clone()
                 },
                 age: age(now_ms, s.agent.since_ms),
+                tool: s.tool,
             })
             .collect();
         rows.extend(
@@ -304,6 +283,7 @@ impl SidebarModel {
                     name: item.title.clone(),
                     folder: folder_name(&item.folder),
                     age: age(now_ms, item.modified_ms),
+                    tool: Tool::of(&item.id).unwrap_or(Tool::Claude),
                 }),
         );
         self.completed = Completed {

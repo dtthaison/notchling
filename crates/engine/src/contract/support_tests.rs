@@ -141,7 +141,8 @@ fn claude_only_features_state_their_gap_for_every_other_tool() {
         assert_eq!(Capability::parse(id), Some(c));
         for p in all() {
             let support = p.support(c);
-            let expected = if p.tool() == Tool::Claude {
+            let paged = c == Capability::SessionHistory && p.tool() != Tool::Antigravity;
+            let expected = if p.tool() == Tool::Claude || paged {
                 Kind::Native
             } else {
                 Kind::Gap

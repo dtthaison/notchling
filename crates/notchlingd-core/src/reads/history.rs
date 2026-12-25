@@ -2,7 +2,8 @@ use super::*;
 use crate::search_redact::mask;
 use crate::search_scope::{Reach, AGENT_WINDOW_DAYS, AGENT_WINDOW_SECS};
 use notchling_engine::sessions::history::{self, Item, Kind, Query, PAGE};
-use notchling_engine::sessions::Roots;
+use notchling_engine::sessions::names::{self, NameStore};
+use notchling_engine::sessions::{AgentGroup, Roots};
 use std::collections::HashSet;
 
 const MAX_LIMIT: usize = 100;
@@ -113,14 +114,25 @@ impl ReadsOps {
             now,
         };
         let store = &self.claude.env().lanes;
-        let sources = history::sources(&Roots {
+        let mut sources = history::sources(&Roots {
             main_dir: store.main_dir.clone(),
             lanes_file: store.lanes_file.clone(),
         });
-        let (ended, skip) = self.live_rows();
+        let (ended, mut skip) = self.live_rows();
+        if let Some(every) = self.every.get() {
+            sources.extend_from_slice(every.past_sources());
+            skip.extend(every.delegated_ids());
+            let running = every.agents((now * 1000.0) as i64);
+            skip.extend(
+                running
+                    .into_iter()
+                    .filter(|a| a.group != AgentGroup::Completed)
+                    .map(|a| a.id),
+            );
+        }
         let keep =
             |folder: &str, modified_ms: i64| reach.session(folder, modified_ms as f64 / 1000.0);
-        let page = self.history.page(&Query {
+        let mut page = self.history.page(&Query {
             sources: &sources,
             ended,
             skip: &skip,
@@ -129,6 +141,10 @@ impl ReadsOps {
             after: before.as_deref(),
             limit,
         });
+        if let Some(data_dir) = store.lanes_file.parent() {
+            let saved = NameStore::new(crate::session_asks::names::file(data_dir)).load();
+            names::retitle(&saved, &mut page.items);
+        }
         Ok(json!({
             "sessions": page.items.iter().map(row_of).collect::<Vec<_>>(),
             "next": page.next,

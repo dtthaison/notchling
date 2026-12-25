@@ -4,7 +4,6 @@ use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
 use crate::catalog_ops::CatalogService;
 use crate::codex_ops::CodexOps;
-use crate::control_ops::agent_from_history;
 use crate::every_session::{tool_of, EverySession};
 use crate::op_group::OpGroup;
 use crate::outbox_ops::OutboxOps;
@@ -18,6 +17,7 @@ use notchling_engine::sessions::history::{self, History};
 use notchling_engine::sessions::lanes::read_lanes;
 use notchling_engine::sessions::{Agent, AgentTarget, Roots};
 use notchling_engine::tools::notchling_agent::{list as agent_list, remove as agent_remove};
+use notchling_engine::tools::past;
 use notchling_engine::transcript::agent as agent_transcript;
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
 use serde_json::Value;
@@ -99,11 +99,23 @@ impl LiveDirectory {
         self
     }
 
+    fn past(&self, id: &str) -> Option<Agent> {
+        if self.every.delegated_ids().contains(id) {
+            return None;
+        }
+        self.history
+            .find(self.every.past_sources(), id)
+            .map(past::agent)
+    }
+
     fn agent(&self, id: &str) -> Option<Agent> {
         let tool = tool_of(id)?;
         if matches!(tool, "codex" | "antigravity" | "notchling") {
             let rows = self.every.agents_now(tool, now_ms());
-            return rows.into_iter().find(|a| a.id == id);
+            return rows
+                .into_iter()
+                .find(|a| a.id == id)
+                .or_else(|| self.past(id));
         }
         let found = {
             let list = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
@@ -115,7 +127,7 @@ impl LiveDirectory {
             return found;
         }
         let sources = history::sources(&self.roots);
-        self.history.find(&sources, id).map(agent_from_history)
+        self.history.find(&sources, id).map(past::agent)
     }
 }
 

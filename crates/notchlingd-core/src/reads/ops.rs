@@ -1,4 +1,5 @@
 use crate::account_ids::AccountIds;
+use crate::every_session::EverySession;
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
 use crate::op_group::OpGroup;
@@ -15,6 +16,7 @@ use notchling_local_api::{
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::{Arc, Mutex, PoisonError};
 
 #[path = "history.rs"]
@@ -48,6 +50,7 @@ pub struct ReadsOps {
     ids: AccountIds,
     now: Clock,
     history: notchling_engine::sessions::history::History,
+    every: OnceLock<Arc<EverySession>>,
     rechecks: Mutex<recheck::Cooldown>,
 }
 
@@ -145,8 +148,13 @@ impl ReadsOps {
             ids: AccountIds::in_dir(daemon_dir),
             now,
             history: notchling_engine::sessions::history::History::new(),
+            every: OnceLock::new(),
             rechecks: Mutex::new(recheck::Cooldown::default()),
         }
+    }
+
+    pub fn attach_every(&self, every: Arc<EverySession>) {
+        let _ = self.every.set(every);
     }
 
     fn org_of_folder(&self, folder: &str) -> String {

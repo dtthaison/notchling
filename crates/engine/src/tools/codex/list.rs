@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use crate::sessions::{Agent, AgentGroup, AgentTarget};
+pub use crate::transcript::codex::rollout_session;
 use crate::transcript::codex::{self, Lineage};
 
 pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
@@ -41,14 +42,6 @@ pub const MAX_SCANNED: usize = 1_000;
 pub struct Rollouts {
     pub shown: Vec<PathBuf>,
     pub skipped: Vec<PathBuf>,
-}
-
-pub fn rollout_session(name: &str) -> Option<&str> {
-    let rest = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
-    if rest.as_bytes().get(19) != Some(&b'-') {
-        return None;
-    }
-    rest.get(20..).filter(|id| !id.is_empty())
 }
 
 fn is_skipped(path: &Path, skip: &HashSet<String>) -> bool {
@@ -186,13 +179,39 @@ fn row(path: &Path, meta: codex::Meta) -> Agent {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    let cwd = meta.cwd.clone();
+    let name = meta
+        .title
+        .clone()
+        .unwrap_or_else(|| format!("Codex {}", short_id(&meta.id)));
+    built(meta, name, text.into_owned().into(), since_ms, working)
+}
+
+pub fn finished(
+    id: &str,
+    name: &str,
+    cwd: &str,
+    transcript: Option<String>,
+    since_ms: i64,
+) -> Agent {
+    let meta = codex::Meta {
+        id: id.to_owned(),
+        cwd: cwd.to_owned(),
+        title: None,
+    };
+    built(meta, name.to_owned(), transcript, since_ms, false)
+}
+
+fn built(
+    meta: codex::Meta,
+    name: String,
+    transcript: Option<String>,
+    since_ms: i64,
+    working: bool,
+) -> Agent {
+    let cwd = meta.cwd;
     Agent {
         id: format!("codex:{}", meta.id),
-        name: meta
-            .title
-            .clone()
-            .unwrap_or_else(|| format!("Codex {}", short_id(&meta.id))),
+        name,
         project: cwd.rsplit('/').next().unwrap_or("").to_owned(),
         group: if working {
             AgentGroup::Working
@@ -208,7 +227,7 @@ fn row(path: &Path, meta: codex::Meta) -> Agent {
         },
         cwd,
         suggested_reply: None,
-        transcript_path: Some(text.into_owned()),
+        transcript_path: transcript,
         host: "Codex".to_owned(),
         headless: false,
         config_dir: None,

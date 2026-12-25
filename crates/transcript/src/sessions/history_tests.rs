@@ -28,14 +28,11 @@ fn put(dir: &TempDir, config: &str, folder: &str, id: &str, lines: &[String], ag
 
 fn sources(dir: &TempDir) -> Vec<Source> {
     vec![
-        Source {
-            projects: dir.path("main/projects"),
-            config_dir: None,
-        },
-        Source {
-            projects: dir.path("lane/projects"),
-            config_dir: Some(dir.path("lane").to_string_lossy().into_owned()),
-        },
+        Source::claude(dir.path("main/projects"), None),
+        Source::claude(
+            dir.path("lane/projects"),
+            Some(dir.path("lane").to_string_lossy().into_owned()),
+        ),
     ]
 }
 
@@ -420,10 +417,10 @@ fn a_symlinked_projects_root_keeps_working() {
     put(&dir, "main", "-w-a", "two", &[user("two", "/w/a")], 200);
     std::fs::create_dir_all(dir.path("lane")).unwrap();
     symlink(dir.path("main/projects"), dir.path("lane/projects")).unwrap();
-    let only_lane = vec![Source {
-        projects: dir.path("lane/projects"),
-        config_dir: Some(dir.path("lane").to_string_lossy().into_owned()),
-    }];
+    let only_lane = vec![Source::claude(
+        dir.path("lane/projects"),
+        Some(dir.path("lane").to_string_lossy().into_owned()),
+    )];
     let page = History::new().page(&Query {
         sources: &only_lane,
         ended: Vec::new(),
@@ -457,10 +454,7 @@ fn items_carry_the_real_path_even_under_a_symlinked_projects_root() {
     put(&dir, "main", "-w-a", "one", &[user("one", "/w/a")], 100);
     std::fs::create_dir_all(dir.path("lane")).unwrap();
     symlink(dir.path("main/projects"), dir.path("lane/projects")).unwrap();
-    let only_lane = vec![Source {
-        projects: dir.path("lane/projects"),
-        config_dir: None,
-    }];
+    let only_lane = vec![Source::claude(dir.path("lane/projects"), None)];
     let page = History::new().page(&Query {
         sources: &only_lane,
         ended: Vec::new(),
@@ -533,4 +527,184 @@ fn a_bash_command_title_never_names_a_past_session() {
     assert_eq!(title("moved"), Some("fix the notch"));
     assert_eq!(title("renamed"), Some("notchling"));
     assert_eq!(title("only-bang"), Some("fix the notch"));
+}
+
+fn age_file(path: std::path::PathBuf, age_s: u64) {
+    let at = SystemTime::now() - Duration::from_secs(age_s);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
+}
+
+fn codex_meta(id: &str, cwd: &str, subagent: bool) -> String {
+    let source = if subagent {
+        r#"{"subagent":{"thread_spawn":{"parent_thread_id":"p","depth":1}}}"#
+    } else {
+        r#""cli""#
+    };
+    format!(
+        r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}","source":{source}}}}}"#
+    )
+}
+
+fn codex_user(text: &str) -> String {
+    format!(
+        r#"{{"type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"{text}"}}]}}}}"#
+    )
+}
+
+fn put_codex(dir: &TempDir, id: &str, lines: &[String], age_s: u64) {
+    let path = dir.write(
+        &format!("codex/sessions/2026/11/07/rollout-2026-11-07T08-00-00-{id}.jsonl"),
+        &(lines.join("\n") + "\n"),
+    );
+    age_file(path, age_s);
+}
+
+fn agent_meta(id: &str, cwd: &str, parent: &str) -> String {
+    format!(
+        r#"{{"v":1,"ts":1,"t":"meta","id":"{id}","cwd":"{cwd}","model":"m","parent":"{parent}"}}"#
+    )
+}
+
+fn agent_user(text: &str) -> String {
+    format!(r#"{{"v":1,"ts":2,"t":"user","id":"u1","text":"{text}"}}"#)
+}
+
+fn put_agent(dir: &TempDir, id: &str, lines: &[String], age_s: u64) {
+    let path = dir.write(
+        &format!("agent/sessions/2026/11/07/{id}.jsonl"),
+        &(lines.join("\n") + "\n"),
+    );
+    age_file(path, age_s);
+}
+
+fn three_tools(dir: &TempDir) -> Vec<Source> {
+    let mut all = sources(dir);
+    all.push(Source::codex(dir.path("codex/sessions")));
+    all.push(Source::notchling(dir.path("agent/sessions")));
+    all
+}
+
+fn page_of(sources: &[Source], skip: &[&str], after: Option<&str>, limit: usize) -> Page {
+    let skip: HashSet<String> = skip.iter().map(|s| s.to_string()).collect();
+    History::new().page(&Query {
+        sources,
+        ended: Vec::new(),
+        skip: &skip,
+        since_ms: None,
+        keep: &all,
+        after,
+        limit,
+    })
+}
+
+#[test]
+fn one_list_holds_the_sessions_of_three_tools_mixed_by_time() {
+    let dir = TempDir::new("hist-tools");
+    put(
+        &dir,
+        "main",
+        "-w-a",
+        "cl-new",
+        &[user("claude new", "/w/a")],
+        100,
+    );
+    put_codex(
+        &dir,
+        "aaaa-1111",
+        &[
+            codex_meta("aaaa-1111", "/w/c", false),
+            codex_user("codex work"),
+        ],
+        200,
+    );
+    put_agent(
+        &dir,
+        "5a1b0001",
+        &[agent_meta("5a1b0001", "/w/n", ""), agent_user("agent work")],
+        300,
+    );
+    put(
+        &dir,
+        "main",
+        "-w-a",
+        "cl-old",
+        &[user("claude old", "/w/a")],
+        400,
+    );
+    let tools = three_tools(&dir);
+    let first = page_of(&tools, &[], None, 2);
+    assert_eq!(ids(&first), ["cl-new", "codex:aaaa-1111"]);
+    assert_eq!(first.items[1].title, "codex work");
+    assert_eq!(first.items[1].folder, "/w/c");
+    assert_eq!(first.items[1].config_dir, None);
+    let next = first.next.clone().expect("a next page");
+    assert!(next.ends_with(":codex:aaaa-1111"), "{next}");
+    let second = page_of(&tools, &[], Some(&next), 2);
+    assert_eq!(ids(&second), ["notchling:5a1b0001", "cl-old"]);
+    assert_eq!(second.items[0].title, "agent work");
+    assert_eq!(second.items[0].folder, "/w/n");
+    assert_eq!(second.next, None);
+
+    let history = History::new();
+    let found = history.find(&tools, "codex:aaaa-1111").expect("codex");
+    assert_eq!(found.folder, "/w/c");
+    assert!(found.path.is_some_and(|p| p.ends_with("-aaaa-1111.jsonl")));
+    let agent = history.find(&tools, "notchling:5a1b0001").expect("agent");
+    assert_eq!(agent.title, "agent work");
+    assert_eq!(history.find(&tools, "aaaa-1111"), None);
+    assert_eq!(history.find(&tools, "codex:cl-new"), None);
+    assert_eq!(history.find(&tools, "codex:"), None);
+}
+
+#[test]
+fn subagents_delegated_jobs_and_empty_sessions_of_other_tools_are_not_listed() {
+    let dir = TempDir::new("hist-tools-out");
+    put_codex(
+        &dir,
+        "kept",
+        &[codex_meta("kept", "/w/c", false), codex_user("kept one")],
+        100,
+    );
+    put_codex(
+        &dir,
+        "child",
+        &[codex_meta("child", "/w/c", true), codex_user("sub one")],
+        200,
+    );
+    put_codex(
+        &dir,
+        "job",
+        &[
+            codex_meta("job", "/w/c", false),
+            codex_user("delegated one"),
+        ],
+        300,
+    );
+    put_codex(&dir, "silent", &[codex_meta("silent", "/w/c", false)], 400);
+    put_agent(
+        &dir,
+        "meta-only",
+        &[agent_meta("meta-only", "/w/n", "")],
+        500,
+    );
+    put_agent(
+        &dir,
+        "kid",
+        &[agent_meta("kid", "/w/n", "p1"), agent_user("child")],
+        600,
+    );
+    dir.write(
+        "codex/sessions/junk/11/07/rollout-2026-11-07T08-00-00-junk.jsonl",
+        "{}\n",
+    );
+    let tools = three_tools(&dir);
+    let page = page_of(&tools, &["codex:job"], None, 30);
+    assert_eq!(ids(&page), ["codex:kept"]);
+    assert_eq!(History::new().find(&tools, "codex:child"), None);
+    assert_eq!(History::new().find(&tools, "notchling:kid"), None);
 }
