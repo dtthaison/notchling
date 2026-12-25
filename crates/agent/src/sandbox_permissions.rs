@@ -9,6 +9,7 @@ pub(crate) enum Access {
     Read { outside: bool, sensitive: bool },
     Edit { outside: bool },
     Shell { sandboxed: bool },
+    Networked,
     Blocked,
 }
 
@@ -34,8 +35,9 @@ impl Access {
                     AskOnce
                 }
             }
-            Access::Shell { sandboxed: true } if mode == Mode::Full => Allow,
-            Access::Shell { sandboxed: true } => Ask,
+            Access::Networked if mode == Mode::Plan => DenyPlan,
+            Access::Shell { sandboxed: true } | Access::Networked if mode == Mode::Full => Allow,
+            Access::Shell { sandboxed: true } | Access::Networked => Ask,
             Access::Read { outside, sensitive }
                 if (*outside || *sensitive) && mode != Mode::Full =>
             {
@@ -57,8 +59,15 @@ impl Access {
 }
 
 impl Access {
+    pub fn sandboxed(&self) -> bool {
+        matches!(self, Access::Shell { sandboxed: true } | Access::Networked)
+    }
+
     pub fn reach(&self, class: Class, offline: bool) -> &'static str {
         match (self, class) {
+            (Access::Networked, _) => {
+                "in a sandbox with the network on for this call: it can change only the project and temporary folders, but it can read the user's other files, reach any server, on this computer and the local network too, and send data out"
+            }
             (Access::Shell { sandboxed: true }, _) if offline => {
                 "in a sandbox without a network: it can change only the project and temporary folders"
             }
@@ -97,10 +106,10 @@ impl ToolContext {
         self.mode = mode;
         self.offline = sandbox.offline();
         self.hidden = sandbox.hidden.clone();
-        self.shell_profile = if mode == Mode::Plan {
-            sandbox.read_only_profile.clone()
+        (self.shell_profile, self.network_profile) = if mode == Mode::Plan {
+            (sandbox.read_only_profile.clone(), None)
         } else {
-            sandbox.profile.clone()
+            (sandbox.profile.clone(), sandbox.network_profile.clone())
         };
     }
 
@@ -111,9 +120,11 @@ impl ToolContext {
         input: &Value,
     ) -> Result<Access, String> {
         if class == Class::Shell && name == "Bash" {
-            return Ok(Access::Shell {
-                sandboxed: self.shell_profile.is_some() && !flag_of(input, "unsandboxed"),
-            });
+            let sandboxed = self.shell_profile.is_some() && !flag_of(input, "unsandboxed");
+            if sandboxed && self.offline && flag_of(input, "network") {
+                return Ok(Access::Networked);
+            }
+            return Ok(Access::Shell { sandboxed });
         }
         let Some((key, default)) = target(class, name) else {
             return Ok(Access::Standard);

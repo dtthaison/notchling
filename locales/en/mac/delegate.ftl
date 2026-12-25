@@ -395,6 +395,9 @@ delegate-agent-deny-size = Your deny rules cover too many folders for the sandbo
 # Printed when a Notchling Agent session starts and macOS refuses the sandbox rules made from the deny rules.
 delegate-agent-deny-sandbox = The sandbox didn't accept your deny rules, so commands here ask first.
 
+# Shown in square brackets after a command on a permission card and in the terminal, for example: curl https://example.com [with the network]. The command runs in the sandbox, which has no network in this session, and this one call gets it.
+delegate-agent-network-mark = with the network
+
 # In the terminal while a delegated Claude Code job waits for the network. It continues by itself.
 delegate-network-waiting = The connection dropped. Continuing the job once the network is back.
 

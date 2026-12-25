@@ -63,6 +63,7 @@ fn mode_table() {
             Access::Shell { sandboxed: false },
             [DenyPlan, AskOnce, AskOnce, AskOnce],
         ),
+        (Class::Shell, Access::Networked, [DenyPlan, Ask, Ask, Allow]),
         (Class::Free, Access::Standard, [Allow; 4]),
         (Class::Question, Access::Standard, [Ask; 4]),
         (Class::WebFetch, Access::Standard, [Ask, Ask, Ask, Allow]),
@@ -114,4 +115,26 @@ fn a_grant_for_bash_never_carries_over_to_unsandboxed_bash() {
         );
     }
     assert_eq!(prompt.0.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn only_a_sandbox_without_a_network_gives_a_call_the_network() {
+    let kind = |profile: bool, offline: bool, input: Value| {
+        let mut ctx = ToolContext::new(PathBuf::from("/x"), Arc::default());
+        ctx.shell_profile = profile.then(|| Arc::from("offline"));
+        ctx.offline = offline;
+        match ctx.prepare(Class::Shell, "Bash", &input).unwrap() {
+            Access::Networked => "networked",
+            Access::Shell { sandboxed: true } => "sandboxed",
+            _ => "outside",
+        }
+    };
+    let asked = || serde_json::json!({"command": "ls", "network": true});
+    let both = || serde_json::json!({"command": "ls", "network": true, "unsandboxed": true});
+    let plain = || serde_json::json!({"command": "ls", "network": null});
+    assert_eq!(kind(true, true, asked()), "networked");
+    assert_eq!(kind(true, true, both()), "outside");
+    assert_eq!(kind(true, true, plain()), "sandboxed");
+    assert_eq!(kind(true, false, asked()), "sandboxed");
+    assert_eq!(kind(false, false, asked()), "outside");
 }

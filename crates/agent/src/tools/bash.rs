@@ -1,6 +1,7 @@
 use super::{flag_of, number_of, text_of, Class, Tool, ToolContext, ToolOutput};
 use crate::provider::ToolSpec;
 use crate::sandbox;
+use notchling_locale::delegate;
 use serde_json::{json, Value};
 use std::io::Read;
 #[cfg(unix)]
@@ -17,6 +18,21 @@ const SECONDS_UNDER: u64 = 1000;
 pub const OUTPUT_MAX: usize = 4 * 1024 * 1024;
 const DENIAL_TAIL: usize = 4 * 1024;
 const TIMED_OUT: &str = "timed out";
+const USE_NETWORK: &str =
+    "\n[Commands here have no network. If this one needs only that, set network: true.]";
+const NO_NETWORK_SIGNS: &[&str] = &[
+    "could not resolve",
+    "couldn't resolve",
+    "name resolution",
+    "nodename nor servname",
+    "name or service not known",
+    "getaddrinfo",
+    "failed to connect",
+    "couldn't connect",
+    "could not connect",
+    "cannot connect",
+    "network is unreachable",
+];
 const HIDDEN_SUFFIXES: [&str; 7] = [
     "_TOKEN",
     "_URL",
@@ -61,6 +77,19 @@ impl Bash {
             None => scrubbed(std::env::vars()),
         }
     }
+}
+
+pub(crate) fn network_mark() -> String {
+    format!(" [{}]", delegate::agent_network_mark())
+}
+
+pub(crate) fn wants_network(input: &Value) -> bool {
+    flag_of(input, "network") && !flag_of(input, "unsandboxed")
+}
+
+fn lacks_network(output: &[u8]) -> bool {
+    let lower = String::from_utf8_lossy(output).to_lowercase();
+    NO_NETWORK_SIGNS.iter().any(|sign| lower.contains(sign))
 }
 
 fn limit_of(input: &Value) -> Duration {
@@ -125,16 +154,17 @@ impl Tool for Bash {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "Bash".into(),
-            description: "Runs a shell command in the working folder. timeout is in milliseconds (default 120000, at most 600000); a value under 1000 is read as seconds. Unsandboxed commands always ask and are unavailable in Plan mode.".into(),
+            description: "Runs a shell command in the working folder. timeout is in milliseconds (default 120000, at most 600000); a value under 1000 is read as seconds. When a command needs only the network, set network: true; don't use unsandboxed for that. Unsandboxed commands always ask. Neither is available in Plan mode.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "command": {"type": "string"},
                     "timeout": {"type": ["integer", "null"], "description": "Milliseconds; under 1000 is read as seconds."},
                     "description": {"type": ["string", "null"], "description": "What the command does, in a few words."},
-                    "unsandboxed": {"type": ["boolean", "null"], "description": "Ask for permission to run outside the sandbox."}
+                    "network": {"type": ["boolean", "null"], "description": "Run this one call in the sandbox with the network on. For a command that needs only the network; files stay limited as in the sandbox. Try it before unsandboxed."},
+                    "unsandboxed": {"type": ["boolean", "null"], "description": "Ask for permission to run outside the sandbox. Only for a command that needs more than the network."}
                 },
-                "required": ["command", "timeout", "description", "unsandboxed"],
+                "required": ["command", "timeout", "description", "network", "unsandboxed"],
                 "additionalProperties": false
             }),
         }
@@ -148,13 +178,20 @@ impl Tool for Bash {
         let command = crate::display::command(text_of(input, "command").unwrap_or_default());
         if flag_of(input, "unsandboxed") {
             format!("{command} [without sandbox]")
+        } else if wants_network(input) {
+            format!("{command}{}", network_mark())
         } else {
             command
         }
     }
 
     fn grant(&self, input: &Value) -> String {
-        format!("Bash:{}", text_of(input, "command").unwrap_or_default())
+        let command = text_of(input, "command").unwrap_or_default();
+        if wants_network(input) {
+            format!("Bash with network:{command}")
+        } else {
+            format!("Bash:{command}")
+        }
     }
 
     fn run(&self, input: &Value, ctx: &ToolContext) -> ToolOutput {
@@ -162,10 +199,16 @@ impl Tool for Bash {
             return ToolOutput::error("Bash needs a command.");
         };
         let limit = limit_of(input);
-        let profile = ctx
+        let own = ctx
             .shell_profile
             .as_deref()
             .filter(|_| !flag_of(input, "unsandboxed"));
+        let networked = own
+            .and(ctx.network_profile.as_deref())
+            .filter(|_| ctx.offline && wants_network(input));
+        let profile = networked.or(own);
+        let offline = profile.is_some() && ctx.offline && networked.is_none();
+        let plan = ctx.mode == crate::permission::Mode::Plan;
         let mut cmd = sandbox::shell(profile, command);
         cmd.current_dir(&ctx.cwd)
             .env_clear()
@@ -232,11 +275,11 @@ impl Tool for Bash {
                     "\n[{why} after {} ms{had}; the command was stopped]",
                     started.elapsed().as_millis()
                 ));
-                if why == TIMED_OUT && profile.is_some() && ctx.offline {
-                    text.push_str(if ctx.mode == crate::permission::Mode::Plan {
-                        "\n[Commands here have no network. Leave Plan mode before asking to run unsandboxed.]"
+                if why == TIMED_OUT && offline {
+                    text.push_str(if plan {
+                        "\n[Commands here have no network. Leave Plan mode before asking for it.]"
                     } else {
-                        "\n[Commands here have no network. If this one needs it, set unsandboxed: true to ask the user.]"
+                        USE_NETWORK
                     });
                 }
                 ToolOutput::error(text.trim_start_matches('\n'))
@@ -258,9 +301,11 @@ impl Tool for Bash {
                 let tail = &bytes[bytes.len().saturating_sub(DENIAL_TAIL)..];
                 let denied = |bytes: &[u8]| sandbox::denial(&String::from_utf8_lossy(bytes));
                 if stderr.is_some_and(|b| denied(tail) || b.lock().is_ok_and(|b| denied(&b))) {
-                    let plan = ctx.mode == crate::permission::Mode::Plan;
                     let note = ctx.hidden.note(&ctx.cwd, command, &text, plan);
                     text.push_str(&note);
+                }
+                if offline && !plan && lacks_network(tail) {
+                    text.push_str(USE_NETWORK);
                 }
                 ToolOutput::error(text.trim_start_matches('\n'))
             }

@@ -27,6 +27,7 @@ const DENIED: &[&str] = &[
     ".gemini/jetski-standalone-oauth-token",
     ".gemini/antigravity-cli/oauth_creds.json",
 ];
+const NO_ADB_SERVER: &str = "(deny network-bind (local ip \"*:5037\"))\n";
 const SHELL_RC: &[&str] = &[
     ".profile",
     ".bash_profile",
@@ -55,6 +56,7 @@ pub(crate) struct Sandbox {
     pub files: Arc<FilePolicy>,
     pub profile: Option<Arc<str>>,
     pub read_only_profile: Option<Arc<str>>,
+    pub network_profile: Option<Arc<str>>,
     pub network: bool,
     pub temps: Vec<PathBuf>,
     pub home: Option<PathBuf>,
@@ -228,6 +230,10 @@ impl Sandbox {
         }
         self.profile = Some(open);
         self.read_only_profile = Some(read_only);
+        self.network_profile = self
+            .network_profile
+            .take()
+            .map(|p| Arc::from(format!("{p}{}", compiled.text)));
         rules.enforced(compiled.unexpressed.is_empty());
         match compiled.short {
             Some(Short::Scan) => Some(delegate::agent_deny_scan().to_string()),
@@ -264,6 +270,7 @@ impl Sandbox {
             files: Arc::new(files),
             profile: None,
             read_only_profile: None,
+            network_profile: None,
             network: settings.network,
             temps: std::iter::once(PathBuf::from("/tmp"))
                 .chain(env_path(env, "TMPDIR"))
@@ -292,7 +299,7 @@ impl Sandbox {
         for temp in &ready.temps {
             writable.push(paths::resolve(Path::new("."), temp)?);
         }
-        let build = |read_only: bool| {
+        let build = |read_only: bool, network: bool| {
             sandbox::profile(&Policy {
                 cwd: cwd.clone(),
                 writable: writable.clone(),
@@ -300,12 +307,13 @@ impl Sandbox {
                 denied: ready.files.denied.clone(),
                 socket: location
                     .and_then(|(_, socket)| paths::resolve(Path::new("."), socket).ok()),
-                network: settings.network,
+                network,
                 read_only,
             })
         };
-        let profile = build(settings.mode == Mode::Plan)?;
-        let other = build(settings.mode != Mode::Plan)?;
+        let profile = build(settings.mode == Mode::Plan, settings.network)?;
+        let other = build(settings.mode != Mode::Plan, settings.network)?;
+        let networked = build(false, true)?;
         let profile = Arc::<str>::from(profile);
         if works(&cwd, &profile) {
             let other = Arc::<str>::from(other);
@@ -316,6 +324,7 @@ impl Sandbox {
             };
             ready.profile = Some(open);
             ready.read_only_profile = Some(read_only);
+            ready.network_profile = Some(format!("{networked}{NO_ADB_SERVER}").into());
             ready.writable = std::iter::once(&cwd).chain(&writable).cloned().collect();
             ready.cwd = cwd;
         }

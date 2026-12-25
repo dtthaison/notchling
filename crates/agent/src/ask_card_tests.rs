@@ -269,6 +269,12 @@ fn the_outside_folder_warning_survives_the_cut() {
         "{shown}"
     );
     assert_eq!(summary("ls [without sandbox]"), "ls [without sandbox]");
+    let networked = format!("{}\n(3 more lines) [with the network]", "x".repeat(500));
+    let shown = summary(&networked);
+    assert!(
+        shown.ends_with("(3 more lines) [with the network]"),
+        "{shown}"
+    );
     assert_eq!(summary("ls"), "ls");
 }
 

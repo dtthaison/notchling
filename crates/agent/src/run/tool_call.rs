@@ -5,6 +5,7 @@ use crate::permission::{Request, Verdict};
 use crate::provider::textform::{coerce, schema_error};
 use crate::provider::ToolCall;
 use crate::sandbox_permissions::Access;
+use crate::tools::bash::wants_network;
 use crate::tools::ToolContext;
 use crate::transcript::Line;
 use serde_json::Value;
@@ -92,6 +93,7 @@ impl Session<'_> {
         let masker = self.masker.clone();
         let model = self.permissions.reviewer_model();
         let (writer, failed) = (&self.writer, &mut self.transcript_failed);
+        let networked = matches!(access, Access::Networked);
         let mut note = |detail: &str, state: &str, by: &str, reason: Option<&str>| {
             if state == crate::auto_review::BUSY {
                 return answer::busy_note(writer.as_ref(), failed, on);
@@ -109,7 +111,7 @@ impl Session<'_> {
                     model: (by == crate::auto_review::BY)
                         .then(|| model.clone())
                         .flatten(),
-                    detail: (by == crate::auto_review::BY)
+                    detail: (by == crate::auto_review::BY || networked)
                         .then(|| crate::auto_review::call_detail(detail)),
                 };
                 if w.append(now_ms(), line).is_err() {
@@ -161,15 +163,20 @@ impl Session<'_> {
             };
         }
         let tried_first = swapped.is_some();
-        let sandboxed = tried_first || matches!(access, Access::Shell { sandboxed: true });
+        let sandboxed = tried_first || access.sandboxed();
         if let Some(swapped) = swapped {
             input = swapped;
         }
+        let networked = networked || tried_first && wants_network(&input);
         let started = Instant::now();
         let mut result = tool.run(&input, &ctx);
         if tried_first {
             result.content.push('\n');
-            result.content.push_str(crate::auto_review::SANDBOXED_NOTE);
+            result.content.push_str(if networked {
+                crate::auto_review::NETWORK_NOTE
+            } else {
+                crate::auto_review::SANDBOXED_NOTE
+            });
         }
         if tool.class() == crate::tools::Class::Edit && !result.is_error {
             if let Some(file) = &ctx.file_access {
@@ -179,7 +186,9 @@ impl Session<'_> {
         if tool.class() == crate::tools::Class::Shell {
             if let Some(command) = crate::tools::text_of(&input, "command") {
                 self.permissions.wrote_by(command);
-                self.permissions.ran(command);
+                if !networked {
+                    self.permissions.ran(command);
+                }
                 if sandboxed {
                     self.permissions.tried(command);
                 }

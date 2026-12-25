@@ -500,6 +500,37 @@ mod walled {
     }
 
     #[test]
+    fn a_call_with_the_network_keeps_every_limit_on_files() {
+        let (_root, folder) = project();
+        let Some(walled) = walled(&folder, DENY) else {
+            return;
+        };
+        let run = |command: &str, network: bool| {
+            let input = json!({"command": command, "network": network, "timeout": 30_000});
+            walled.bash.run(&input, &walled.ctx)
+        };
+        put(&folder, "src/read.sh", "cat \"$1\"\n");
+        for command in [
+            "sh src/read.sh secret/x.txt",
+            "echo changed > locked.txt",
+            "touch ../outside.txt",
+            "touch .notchling/made",
+        ] {
+            let output = run(command, true);
+            assert!(output.is_error, "{command}: {}", output.content);
+            assert!(!output.content.contains("content"), "{}", output.content);
+        }
+        let bind = |port: u16| {
+            format!("perl -MIO::Socket::INET -e 'IO::Socket::INET->new(Listen => 1, LocalAddr => \"127.0.0.1\", LocalPort => {port}) or die \"no: $!\"'")
+        };
+        assert!(run(&bind(0), false).is_error);
+        let open = run(&bind(0), true);
+        assert!(!open.is_error, "{}", open.content);
+        let adb = run(&bind(5037), true);
+        assert!(adb.content.contains("not permitted"), "{}", adb.content);
+    }
+
+    #[test]
     fn a_sandboxed_command_cannot_reach_what_a_rule_denies() {
         let (_root, folder) = project();
         let Some(walled) = walled(&folder, DENY) else {

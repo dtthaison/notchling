@@ -40,9 +40,9 @@ fn lines(facts: &Facts) -> Vec<String> {
 
 fn sandbox_line(network: bool, small: bool) -> &'static str {
     match (small, network) {
-        (false, false) => "Commands run in a sandbox: they write only in the working folder and temporary folders and have no network, not even to a port of this computer, so a local server looks stopped from inside. For a command that needs more, call Bash with unsandboxed: true and the user is asked.",
+        (false, false) => "Commands run in a sandbox: they write only in the working folder and temporary folders and have no network, not even to a port of this computer, so a local server looks stopped from inside. For a command that needs only the network, call Bash with network: true. For one that needs more, call it with unsandboxed: true and the user is asked.",
         (false, true) => "Commands run in a sandbox: they write only in the working folder and temporary folders. For a command that needs more, call Bash with unsandboxed: true and the user is asked.",
-        (true, false) => "Commands run in a sandbox that writes only here and in temporary folders and has no network, so local servers look stopped; for more, call Bash with unsandboxed: true to ask the user.",
+        (true, false) => "Commands run in a sandbox that writes only here and in temporary folders and has no network, so local servers look stopped; for a command that needs only the network, call Bash with network: true, and for more with unsandboxed: true to ask the user.",
         (true, true) => "Commands run in a sandbox that writes only here and in temporary folders; for more, call Bash with unsandboxed: true to ask the user.",
     }
 }

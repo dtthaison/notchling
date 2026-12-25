@@ -32,6 +32,8 @@ pub(crate) const CHANGED_SINCE: &str =
     "A file the reviewer judged changed before the run, so the user decides.";
 pub(crate) const SANDBOXED_FIRST: &str = "Ran in the sandbox instead of asking.";
 pub(crate) const SANDBOXED_NOTE: &str = "[Ran inside the sandbox. If the sandbox is what stopped it, the same call with unsandboxed: true asks the user.]";
+pub(crate) const NETWORK_FIRST: &str = "Ran in the sandbox with the network on instead of asking.";
+pub(crate) const NETWORK_NOTE: &str = "[Ran inside the sandbox with the network on. For a command that needs only the network, set network: true yourself. If the sandbox is what stopped it, the same call with unsandboxed: true asks the user.]";
 pub(crate) const NO_REVIEWER: &str = "Auto mode has no reviewer here, so the user decides.";
 pub(crate) const TOO_LONG: &str =
     "The call is too long for the reviewer to read in full, so the user decides.";
@@ -495,7 +497,7 @@ impl Auto {
 #[path = "auto_look.rs"]
 mod look;
 pub use look::RunFile;
-pub(crate) use look::{Call, Look};
+pub(crate) use look::{Call, First, Look};
 
 #[cfg(test)]
 #[path = "auto_review_tests.rs"]

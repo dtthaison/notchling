@@ -144,7 +144,7 @@ impl Place {
         Some(format!("{}{rest}", self.home.as_ref()?.display()))
     }
 
-    fn can_change(&self, dir: Option<&Path>, given: &str) -> bool {
+    pub fn can_change(&self, dir: Option<&Path>, given: &str) -> bool {
         let given = self.at_home(given).unwrap_or_else(|| given.to_string());
         if self.open.is_empty() || dir.is_none() && !Path::new(&given).is_absolute() {
             return true;
@@ -361,7 +361,7 @@ pub(crate) fn code_in(step: &Step) -> bool {
         }
 }
 
-fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
+fn step_ask(step: &Step, place: &Place, online: bool) -> Option<&'static str> {
     let cmd = &step.cmd;
     let dir = step.dir.as_deref();
     if hidden_env(step) {
@@ -397,13 +397,13 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
         return Some(STDIN);
     }
     let check = Check::Confined(place);
+    let harmless = |why: &&str| !online && stays_offline(name, args, why);
     let plain = format!("{name} {}", args.join(" "));
     let found = command_ask(cmd, dir, place.folder(), &check)
         .or_else(|| started_command_ask(&plain))
-        .filter(|why| !stays_offline(name, args, why));
+        .filter(|why| !harmless(why));
     if !code_in(step) {
-        return found
-            .or_else(|| paths_ask(cmd, dir, &check).filter(|why| !stays_offline(name, args, why)));
+        return found.or_else(|| paths_ask(cmd, dir, &check).filter(|why| !harmless(why)));
     }
     let given = step.input.as_ref().and_then(|input| input.body.as_deref());
     let given = given.filter(|_| runs_input);
@@ -412,7 +412,11 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
 }
 
 pub(crate) fn ask(steps: &[Step], place: &Place) -> Option<&'static str> {
-    steps.iter().find_map(|step| step_ask(step, place))
+    steps.iter().find_map(|step| step_ask(step, place, false))
+}
+
+pub(crate) fn ask_online(steps: &[Step], place: &Place) -> Option<&'static str> {
+    steps.iter().find_map(|step| step_ask(step, place, true))
 }
 
 pub(crate) fn runs(steps: &[Step], folder: Option<&Path>) -> Vec<Run> {

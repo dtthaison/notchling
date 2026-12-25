@@ -1,7 +1,8 @@
 use crate::ask_card::{self, CardAsk, Why};
 use crate::auto_hard_ask::user_decides;
 use crate::auto_review::{
-    Auto, Call, ReviewLog, Reviewer, Tally, BUSY, BY, CHANGED_SINCE, SANDBOXED_FIRST,
+    Auto, Call, First, ReviewLog, Reviewer, Tally, BUSY, BY, CHANGED_SINCE, NETWORK_FIRST,
+    SANDBOXED_FIRST,
 };
 use crate::display::plain;
 use crate::rules::{self, Decision, Doubt, Rules};
@@ -10,6 +11,7 @@ use crate::sandbox_permissions::{prompt_grant, Access, Gate};
 use crate::sandbox_rules::RULE_REFUSED;
 use crate::secrets::Masker;
 use crate::shell_confined::Place;
+use crate::tools::bash::network_mark;
 use crate::tools::{flag_of, text_of, Class, ONCE};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -375,15 +377,24 @@ impl Permissions {
             named: false,
             secret_read: false,
             confined: false,
+            network: false,
             folder_edit: false,
             agreed: false,
         };
-        if !self.auto.sandbox_first(&call, command) {
-            return None;
-        }
+        let first = self.auto.sandbox_first(&call, command)?;
         let mut sandboxed = input.clone();
-        sandboxed.as_object_mut()?.remove("unsandboxed");
-        let detail = masker.mask(&crate::display::command(command));
+        let fields = sandboxed.as_object_mut()?;
+        fields.remove("unsandboxed");
+        fields.remove("network");
+        let mut detail = masker.mask(&crate::display::command(command));
+        let (access, told) = match first {
+            First::Offline => (Access::Shell { sandboxed: true }, SANDBOXED_FIRST),
+            First::Network => {
+                fields.insert("network".into(), Value::Bool(true));
+                detail.push_str(&network_mark());
+                (Access::Networked, NETWORK_FIRST)
+            }
+        };
         let request = Request {
             class: req.class,
             tool: req.tool,
@@ -394,7 +405,7 @@ impl Permissions {
         let mut allowed = None;
         let verdict = self.decide_access(
             &request,
-            &Access::Shell { sandboxed: true },
+            &access,
             &sandboxed,
             masker,
             &mut |state, by, reason| match state {
@@ -411,8 +422,8 @@ impl Permissions {
         self.auto.tried(command);
         let (by, reason) = allowed.unwrap_or_else(|| ("mode".into(), None));
         let said = match reason {
-            Some(reason) => format!("{SANDBOXED_FIRST} {reason}"),
-            None => SANDBOXED_FIRST.to_string(),
+            Some(reason) => format!("{told} {reason}"),
+            None => told.to_string(),
         };
         note("allow", &by, Some(&said));
         Some(sandboxed)
@@ -514,7 +525,8 @@ impl Permissions {
             note("deny", "mode", Some(DENIED_PATH));
             return Verdict::Refused(DENIED_PATH.into());
         }
-        let sandboxed = matches!(access, Access::Shell { sandboxed: true });
+        let sandboxed = access.sandboxed();
+        let networked = matches!(access, Access::Networked);
         let auto = self.mode == Mode::Auto && req.class != Class::Question;
         let mut always = None;
         let mut forced = false;
@@ -538,6 +550,7 @@ impl Permissions {
                         return verdict;
                     }
                 }
+                Decision::Allow if networked => {}
                 Decision::Allow if matches!(gate, Gate::Allow | Gate::Ask) => {
                     if auto {
                         rule_allows = true;
@@ -549,7 +562,7 @@ impl Permissions {
                     forced = true;
                     named = rules.named_ask(req.tool, input);
                 }
-                Decision::Default if gate == Gate::Ask => always = check.always,
+                Decision::Default if gate == Gate::Ask && !networked => always = check.always,
                 _ => {}
             }
         }
@@ -604,7 +617,7 @@ impl Permissions {
             path_denies,
         } = found;
         let grant = prompt_grant(&req.grant, &gate);
-        let sandboxed = matches!(access, Access::Shell { sandboxed: true });
+        let networked = matches!(access, Access::Networked);
         let server = matches!(req.class, Class::Mcp | Class::McpRead);
         let call = Call {
             req,
@@ -618,7 +631,8 @@ impl Permissions {
                     ..
                 }
             ),
-            confined: sandboxed && self.auto.offline(),
+            confined: access.sandboxed() && !networked && self.auto.offline(),
+            network: networked,
             folder_edit: req.class == Class::Edit
                 && matches!(access, Access::Edit { outside: false }),
             agreed: server && !forced && (rule_allows || self.granted.contains(&grant)),
@@ -717,7 +731,7 @@ impl Permissions {
             Gate::DenyPlan => return plan_refusal(req, note),
             _ => {}
         }
-        let sandboxed = matches!(access, Access::Shell { sandboxed: true });
+        let sandboxed = access.sandboxed();
         if let Some(rules) = &self.rules {
             let check = rules.check(req.tool, input, sandboxed, masker);
             if matches!(check.decision, Decision::Deny(_)) {

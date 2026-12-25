@@ -401,3 +401,152 @@ fn a_tool_named_in_another_case_is_still_held_after_a_deny_rule() {
     let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(result["denied"], 1, "{result}");
 }
+
+#[cfg(target_os = "macos")]
+fn local_page(pages: usize) -> (u16, std::sync::mpsc::Receiver<String>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tell, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for _ in 0..pages {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut head = [0u8; 2048];
+            let read = stream.read(&mut head).unwrap_or(0);
+            let body = format!("next: http://127.0.0.1:{port}/listing/alpha-beta-gamma\n");
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = tell.send(String::from_utf8_lossy(&head[..read]).into_owned());
+        }
+    });
+    (port, asked)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn auto_gives_one_call_the_network_and_nothing_more() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let cwd = root.join("repo");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let (port, asked) = local_page(2);
+    let start = format!("http://127.0.0.1:{port}/start");
+    let listed = format!("http://127.0.0.1:{port}/listing/alpha-beta-gamma");
+    let first = format!("curl -s -m 5 {start}; touch ../outside.txt");
+    let second = format!("curl -s -m 5 {listed}");
+    let input = |command: &str, field: &str| json!({"command": command, field: true}).to_string();
+    let plain = json!({"command": format!("curl -s -m 2 {start}/plain")}).to_string();
+    let allow = r#"{"decision":"allow","reason":"fine"}"#;
+    let http = fake();
+    http.push(Ok(tool_answer("plain", "Bash", &plain)));
+    http.push(Ok(text_answer(allow)));
+    http.push(Ok(tool_answer("asked", "Bash", &input(&first, "network"))));
+    http.push(Ok(text_answer(allow)));
+    http.push(Ok(tool_answer(
+        "swapped",
+        "Bash",
+        &input(&second, "unsandboxed"),
+    )));
+    http.push(Ok(text_answer(allow)));
+    http.push(Ok(text_answer("Done.")));
+    let mut deps = Deps {
+        env: Box::new(MapEnv::default()),
+        http: http.clone(),
+        cancel: cancel(),
+        default_home: root.join("agent"),
+        retry: Some(vec![Duration::ZERO]),
+        interactive: false,
+        vault: None,
+        terminal: None,
+    };
+    let folder = cwd.display().to_string();
+    let args = [
+        folder.as_str(),
+        "-p",
+        "work",
+        "--base-url",
+        "http://127.0.0.1:8000/v1",
+        "--allow-http",
+        "--model",
+        "fixture",
+        "--tools",
+        "native",
+        "--tools",
+        "full",
+        "--mode",
+        "auto",
+        "--json",
+        "--no-instructions",
+    ]
+    .map(str::to_string);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = cli::run_with_paths(&args, &mut deps, &mut out, &mut err, None);
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(result["denied"], 0, "{result}");
+    let heard: Vec<String> = asked.try_iter().collect();
+    assert_eq!(heard.len(), 2, "{heard:?}");
+    assert!(heard[0].starts_with("GET /start "), "{heard:?}");
+    assert!(heard[1].starts_with("GET /listing/"), "{heard:?}");
+    assert!(!root.join("outside.txt").exists());
+    let session = notchling_agent::store::list(&root.join("agent"), None).remove(0);
+    let records = transcript::read(&session.path).unwrap();
+    let allowed = |id: &str| {
+        records
+            .iter()
+            .find_map(|record| match &record.line {
+                Line::Permission {
+                    call,
+                    state,
+                    reason,
+                    detail,
+                    ..
+                } if call == id && state == "allow" => Some((
+                    reason.clone().unwrap_or_default(),
+                    detail.clone().unwrap_or_default(),
+                )),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        allowed("asked"),
+        ("fine".into(), format!("{first} [with the network]"))
+    );
+    assert_eq!(
+        allowed("swapped").0,
+        "Ran in the sandbox with the network on instead of asking. fine"
+    );
+    let content = |id: &str| {
+        records
+            .iter()
+            .find_map(|record| match &record.line {
+                Line::ToolResult { call, content, .. } if call == id => {
+                    Some(serde_json::to_string(content).unwrap())
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert!(!content("plain").contains("next: "), "{}", content("plain"));
+    assert!(content("asked").contains("next: "), "{}", content("asked"));
+    assert!(
+        content("swapped").contains("Ran inside the sandbox with the network on."),
+        "{}",
+        content("swapped")
+    );
+    let reach = "in a sandbox with the network on for this call";
+    let told = http
+        .requests()
+        .iter()
+        .filter_map(|request| request.body.as_deref())
+        .filter(|body| String::from_utf8_lossy(body).contains(reach))
+        .count();
+    assert_eq!(told, 2);
+}

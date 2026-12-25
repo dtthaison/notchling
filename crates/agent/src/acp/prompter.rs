@@ -2,6 +2,7 @@ use super::out::Out;
 use super::wire::kind_of;
 use crate::permission::{Answer, Asking, Prompter};
 use crate::secrets::Masker;
+use crate::tools::bash::{network_mark, wants_network};
 use crate::tools::Class;
 use notchling_engine::checks::turn_gate::{TurnEnd, TurnVerdict, METHOD as GATE};
 use notchling_engine::tools::acp::Connection;
@@ -348,7 +349,10 @@ impl Prompter for AcpPrompter {
         let detail = self.bounded(asking.detail, FIELD_BYTES);
         let diff = self.diff(asking.class, asking.tool, asking.input);
         let raw = self.raw(asking.input, 0);
-        let call = self.call_json(&id, asking.tool, &detail, raw, diff);
+        let mut call = self.call_json(&id, asking.tool, &detail, raw, diff);
+        if asking.class == Class::Shell && wants_network(asking.input) {
+            call["title"] = json!(format!("{}{}", asking.tool, network_mark()));
+        }
         self.request(&id, call, asking.session, asking.always).0
     }
 

@@ -810,3 +810,25 @@ fn an_error_answer_is_a_no_without_a_withdrawn_notice() {
     assert!(!rig.folder.join("a.txt").exists());
     assert!(rig.notes("_notchling/prompt_withdrawn").is_empty());
 }
+
+#[test]
+fn the_card_of_a_call_with_the_network_says_so() {
+    let rig = start(&[], false);
+    let input = json!({"command": "curl -s https://files.example/a", "network": true});
+    rig.fake
+        .push(Ok(tool_answer("n1", "Bash", &input.to_string())));
+    rig.fake.push(Ok(text_answer("done")));
+    rig.script("session/request_permission", &[selected("reject_once")]);
+    let id = rig.begin("ask");
+    rig.prompt(&id, "run").recv_timeout(WAIT).unwrap().unwrap();
+    let asked = rig.requests("session/request_permission").remove(0);
+    let call = &asked["toolCall"];
+    assert_eq!(call["name"], "Bash");
+    assert_eq!(call["title"], "Bash [with the network]");
+    assert_eq!(call["rawInput"]["network"], true);
+    let detail = call["_meta"]["notchling"]["detail"].as_str().unwrap();
+    assert!(
+        detail.starts_with("curl -s https://files.example/a [with the network]"),
+        "{detail}"
+    );
+}
