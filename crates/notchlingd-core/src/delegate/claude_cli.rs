@@ -21,6 +21,7 @@ pub(crate) const DID_NOT_RUN: &str = "The job did not run.";
 const CALL: Duration = Duration::from_secs(60);
 const DONE_CALL: Duration = Duration::from_secs(5);
 const STARTED_WITHIN: Duration = Duration::from_secs(30);
+const DONE_WITHIN: Duration = Duration::from_secs(10);
 const TRY_AGAIN: Duration = Duration::from_millis(500);
 const MAX_ERROR: usize = 2000;
 pub(crate) const MAX_TRIES: usize = 3;
@@ -146,17 +147,32 @@ pub(crate) fn report_done(
     data_dir: &Path,
     target: &ClaudeTarget,
     outcome: &Outcome,
+    stop: &AtomicBool,
+) {
+    report_done_within(DONE_WITHIN, socket, data_dir, target, outcome, stop);
+}
+
+fn report_done_within(
+    within: Duration,
+    socket: &Path,
+    data_dir: &Path,
+    target: &ClaudeTarget,
+    outcome: &Outcome,
+    stop: &AtomicBool,
 ) {
     let args = done_args(target, outcome);
-    match told(socket, DELEGATE_CLAUDE_DONE, args.clone()) {
-        Ok(()) | Err(ClientError::Api(_)) => {}
-        Err(_) => {
-            let late = Late {
-                at: seconds_now(),
-                args,
-            };
-            let _ = claude_late::save(data_dir, &late);
-        }
+    let tell = || told(socket, DELEGATE_CLAUDE_DONE, args.clone());
+    match tell() {
+        Ok(()) | Err(ClientError::Api(_)) => return,
+        Err(_) => {}
+    }
+    let late = Late {
+        at: seconds_now(),
+        args: args.clone(),
+    };
+    let saved = claude_late::save(data_dir, &late).is_ok();
+    if until_heard(within, stop, tell) && saved {
+        claude_late::forget(data_dir, &target.job);
     }
 }
 

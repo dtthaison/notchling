@@ -11,6 +11,8 @@ mod common;
 mod contract_e2e;
 mod daemon_e2e;
 mod delegate_cli;
+#[cfg(unix)]
+mod delegate_restart_e2e;
 mod hook_bots_cli;
 mod hook_cli;
 mod hook_fence_cli;

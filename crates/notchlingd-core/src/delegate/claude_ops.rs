@@ -433,7 +433,41 @@ impl ClaudeDelegate {
         }
     }
 
+    fn close_unknown(&self, file: &Path, now: f64) {
+        let Some(dir) = &self.data_dir else {
+            return;
+        };
+        let scan = Scan::new(self.pids.as_ref());
+        let ended: Vec<Job> = claude_jobs::load(file)
+            .into_iter()
+            .filter(|job| !job.finished && job.ended_in(now, &scan))
+            .collect();
+        if ended.is_empty() {
+            return;
+        }
+        let late = claude_late::jobs(dir);
+        for job in ended.into_iter().filter(|job| !late.contains(&job.id)) {
+            let closed = claude_jobs::change(file, &job.id, |j| j.finished = true);
+            if !matches!(closed, Ok(Some(_))) {
+                continue;
+            }
+            let entry = claude_log::Entry {
+                at: job.started,
+                account: job.account,
+                email: job.email,
+                model: None,
+                session: None,
+                tokens: None,
+                cost_usd: None,
+                ok: false,
+                unknown: true,
+            };
+            let _ = claude_log::append(&claude_log::path(dir), &entry);
+        }
+    }
+
     fn sweep_locked(&self, source: &dyn ClaudeSource, file: &Path, now: f64) {
+        self.close_unknown(file, now);
         if !source.acting() {
             return;
         }
@@ -777,6 +811,7 @@ impl ClaudeDelegate {
                 .filter(|c| c.is_finite())
                 .map(|c| c.clamp(0.0, MAX_COST_USD)),
             ok: args.get("ok").and_then(Value::as_bool).unwrap_or(true),
+            unknown: false,
         };
         let Some(dir) = &self.data_dir else {
             return Ok(Done {

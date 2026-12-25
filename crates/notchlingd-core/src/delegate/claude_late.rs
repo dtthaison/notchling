@@ -35,6 +35,12 @@ pub(crate) fn save(data_dir: &Path, late: &Late) -> io::Result<()> {
     std::fs::rename(&temp, &file)
 }
 
+pub(crate) fn forget(data_dir: &Path, job: &str) {
+    if let Some(file) = file_of(data_dir, job) {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
 pub(crate) fn files(data_dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(data_dir.join(FOLDER)) else {
         return Vec::new();
