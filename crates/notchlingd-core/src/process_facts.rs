@@ -449,6 +449,23 @@ pub fn parent(_pid: u32) -> Option<u32> {
     None
 }
 
+pub fn booted_ms() -> Option<i64> {
+    let up = i64::try_from(notchling_platform::clock::boot_ms().ok()?).ok()?;
+    Some(crate::acting_ops::now_ms() - up)
+}
+
+pub fn booted_ms_if_starts_repeat() -> Option<i64> {
+    if cfg!(target_os = "linux") {
+        booted_ms()
+    } else {
+        Some(i64::MIN)
+    }
+}
+
+pub fn since_boot(seen_ms: i64, booted_ms: Option<i64>) -> bool {
+    booted_ms.is_some_and(|booted| seen_ms >= booted)
+}
+
 #[cfg(unix)]
 pub fn places(pid: u32) -> Option<(i32, i32)> {
     let pid = libc::pid_t::try_from(pid).ok().filter(|pid| *pid > 1)?;

@@ -396,7 +396,7 @@ fn starts_and_ends_unseen_with(
     let log = rig.data.path().join("cluster/jobs/unseen.log");
     let process = json!({"pid": pid, "start": start});
     let kept = json!({"command": command, "cwd": rig.work.path(), "log": log,
-        "process": process, "session": session, "started_ms": 1});
+        "process": process, "session": session, "started_ms": crate::acting_ops::now_ms()});
     let folder = rig.data.path().join("cluster");
     std::fs::create_dir_all(&folder).unwrap();
     let mut book = serde_json::Map::new();
@@ -464,16 +464,29 @@ fn only_init_and_a_user_systemd_take_in_orphans() {
     assert!(!adopts(900, None));
 }
 
-#[test]
-fn a_group_of_another_login_session_is_left_alone() {
-    let next = rig("sj-other");
+fn left_alone_when_the_book_says(tag: &str, field: &str, value: Value) {
+    let next = rig(tag);
     let pid = starts_and_ends_unseen(&next, "j-other", "sleep 60 &");
     let file = next.data.path().join("cluster/shell-jobs.json");
     let mut book: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    book["j-other"]["session"] = json!(1);
+    book["j-other"][field] = value;
     std::fs::write(&file, book.to_string()).unwrap();
     next.jobs.recover(Arc::new(|_| false));
-    next.reporter.wait("j-other");
-    assert!(crate::process_facts::group_alive(pid));
+    let (_, why) = next.reporter.wait("j-other");
+    let still_runs = crate::process_facts::group_alive(pid);
     super::signal_group(pid, super::KILL);
+    assert!(still_runs);
+    assert_eq!(why.as_deref(), Some(UNSEEN));
+}
+
+#[test]
+fn a_group_of_another_login_session_is_left_alone() {
+    let (_, own) = crate::process_facts::places(std::process::id()).unwrap();
+    left_alone_when_the_book_says("sj-other", "session", json!(own + 1));
+}
+
+#[test]
+fn a_group_kept_from_before_this_boot_is_left_alone() {
+    let booted = crate::process_facts::booted_ms().unwrap();
+    left_alone_when_the_book_says("sj-reboot", "started_ms", json!(booted - 1_000));
 }

@@ -1,6 +1,7 @@
 use crate::layout::Layout;
 use crate::left_turns::{ApartSources, End, Left, LeftTurns};
 use crate::outbox_ops::Ahead;
+use crate::process_facts::since_boot;
 use notchling_engine::delegate::claude_jobs::Proc;
 use notchling_engine::settings::Settings;
 use notchling_engine::tools::notchling_agent::list::ROW_PREFIX;
@@ -159,10 +160,16 @@ impl RestartTurns {
     }
 
     pub fn with_apart(mut self, apart: ApartSources) -> RestartTurns {
+        let apart_booted = apart.booted_ms;
         self.apart = Some(apart);
         {
             let mut state = self.state();
             state.apart = state.written.apart.clone();
+            for turn in state.apart.values_mut() {
+                if !since_boot(turn.at, apart_booted) {
+                    turn.process.start = None;
+                }
+            }
             self.show(&state);
         }
         self

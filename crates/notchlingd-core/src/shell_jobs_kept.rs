@@ -1,6 +1,8 @@
 use super::{lock, now_ms, signal_group, Done, Entry, ShellJobs, KEEP, KILL, TERM};
 use crate::delegate_claude_pids::{RealPids, MAX_SCAN};
-use crate::process_facts::{group_alive, own_pids, parent, places, start_time};
+use crate::process_facts::{
+    booted_ms, group_alive, own_pids, parent, places, since_boot, start_time,
+};
 use notchling_cluster::JobState;
 use notchling_engine::delegate::claude_jobs::{Pids, Proc};
 use serde::{Deserialize, Serialize};
@@ -118,7 +120,7 @@ impl Kept {
     }
 
     fn close(&self, grace: Duration) -> &'static str {
-        if self.runs() || self.left_children() {
+        if since_boot(self.started_ms, booted_ms()) && (self.runs() || self.left_children()) {
             end_group(self.process.pid, grace);
             notchling_locale::chat::shell_job_cut_off()
         } else {

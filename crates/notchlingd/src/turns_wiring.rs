@@ -8,6 +8,7 @@ use crate::left_turns::{signal_process, ApartSources, Left, LeftTurns};
 use crate::log_bus::wall_ms;
 use crate::network_turns::{Follow, NetworkSources, NetworkTurns};
 use crate::outbox_ops::{OutboxOps, SendArgs};
+use crate::process_facts::booted_ms_if_starts_repeat;
 use crate::restart_turns::{self, RestartTurns, Tell, TurnSources};
 use std::sync::Arc;
 
@@ -77,6 +78,7 @@ fn apart_sources(codex: &Arc<CodexOps>, agy: &Arc<AgyOps>) -> ApartSources {
         pids: Arc::new(RealPids),
         signal: Box::new(signal_process),
         held,
+        booted_ms: booted_ms_if_starts_repeat(),
     }
 }
 

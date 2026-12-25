@@ -222,6 +222,7 @@ struct Apart {
     end: Arc<Mutex<Left>>,
     signals: Arc<Mutex<Vec<(u32, End)>>>,
     held: Arc<crate::left_turns::LeftTurns>,
+    booted_ms: Option<i64>,
 }
 
 const C1: &str = "codex:c1";
@@ -234,6 +235,7 @@ impl Apart {
             end: Arc::new(Mutex::new(Left::CutOff)),
             signals: Arc::default(),
             held: Arc::default(),
+            booted_ms: Some(0),
         };
         apart.pids.0.lock().unwrap().insert(77, 5);
         apart.rig.works(&[C1]);
@@ -255,6 +257,7 @@ impl Apart {
             pids: self.pids.clone(),
             signal: Box::new(move |pid, how| signals.lock().unwrap().push((pid, how))),
             held: self.held.clone(),
+            booted_ms: self.booted_ms,
         })
     }
 
@@ -372,6 +375,19 @@ fn a_turn_whose_process_lives_on_is_held_until_it_ends() {
     third.tick(T0 + WINDOW_MS * 2 + 9_000);
     assert!(!apart.held.holds(C1));
     assert_eq!(apart.rig.sent(), [C1]);
+}
+
+#[test]
+fn a_turn_kept_from_before_this_boot_is_never_signalled() {
+    for (tag, booted_ms) in [("apart-reboot", Some(T0 + 500)), ("apart-no-boot", None)] {
+        let mut apart = Apart::new(tag);
+        apart.daemon().tick(T0);
+        apart.rig.works(&[]);
+        apart.booted_ms = booted_ms;
+        let new = apart.daemon();
+        assert!(!new.let_go(C1, T0 + 1_000));
+        assert!(apart.signals().is_empty() && !apart.held.holds(C1));
+    }
 }
 
 #[test]

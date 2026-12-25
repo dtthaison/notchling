@@ -31,6 +31,7 @@ pub struct ApartSources {
     pub pids: Arc<dyn Pids>,
     pub signal: Signal,
     pub held: Arc<LeftTurns>,
+    pub booted_ms: Option<i64>,
 }
 
 impl ApartSources {
@@ -43,7 +44,7 @@ impl ApartSources {
     }
 
     pub(crate) fn left(&self, row: &str, since_ms: i64, process: &Proc) -> Left {
-        (self.look)(row, since_ms, process.alive(self.pids.as_ref()))
+        (self.look)(row, since_ms, self.alive(process))
     }
 
     pub(crate) fn alive(&self, process: &Proc) -> bool {
