@@ -34,6 +34,16 @@ pub struct Card {
     pub limit: Duration,
 }
 
+impl Card {
+    pub(crate) fn add(&mut self, told: &str) {
+        let room = REASON_MAX.saturating_sub(told.chars().count() + 2);
+        self.reason = Some(match self.reason.take() {
+            Some(reason) => format!("{} {told}", cut(&reason, room)),
+            None => told.to_string(),
+        });
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reply {
     Allow,

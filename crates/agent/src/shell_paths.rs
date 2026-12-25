@@ -217,6 +217,7 @@ impl Walk {
                 .collect(),
             words: words.into_iter().map(|(word, _)| word).collect(),
             open: cmd.open.clone(),
+            filled: cmd.filled.clone(),
         }
     }
 

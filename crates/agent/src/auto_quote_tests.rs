@@ -422,3 +422,6 @@ mod network;
 
 #[path = "auto_shapes_tests.rs"]
 mod shapes;
+
+#[path = "auto_lost_tests.rs"]
+mod lost;

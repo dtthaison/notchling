@@ -193,7 +193,7 @@ impl Session<'_> {
                     self.permissions.ran(command);
                 }
                 if sandboxed {
-                    self.permissions.tried(command);
+                    self.permissions.ran_sandboxed(command);
                 }
             }
         }

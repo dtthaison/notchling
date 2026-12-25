@@ -811,6 +811,27 @@ fn an_error_answer_is_a_no_without_a_withdrawn_notice() {
     assert!(rig.notes("_notchling/prompt_withdrawn").is_empty());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn the_card_says_that_the_same_command_already_ran_in_the_sandbox() {
+    let rig = start(&[], false);
+    let input = json!({"command": "echo made-up"});
+    let again = json!({"command": "echo made-up", "unsandboxed": true});
+    for (id, input) in [("n1", input), ("n2", again)] {
+        rig.fake
+            .push(Ok(tool_answer(id, "Bash", &input.to_string())));
+    }
+    rig.fake.push(Ok(text_answer("done")));
+    let answers = [selected("allow_once"), selected("reject_once")];
+    rig.script("session/request_permission", &answers);
+    let id = rig.begin("ask");
+    rig.prompt(&id, "run").recv_timeout(WAIT).unwrap().unwrap();
+    let asked = rig.requests("session/request_permission");
+    let titles: Vec<_> = asked.iter().map(|ask| &ask["toolCall"]["title"]).collect();
+    let told = "Bash [It already ran in the sandbox, so some steps may be done.]";
+    assert_eq!(titles, ["Bash", told]);
+}
+
 #[test]
 fn the_card_of_a_call_with_the_network_says_so() {
     let rig = start(&[], false);

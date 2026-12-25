@@ -91,6 +91,7 @@ pub struct Asking<'a> {
     pub tool: &'a str,
     pub detail: &'a str,
     pub shown: &'a str,
+    pub told: Option<&'a str>,
     pub class: Class,
     pub input: &'a Value,
     pub session: bool,
@@ -349,6 +350,17 @@ impl Permissions {
 
     pub(crate) fn tried(&mut self, command: &str) {
         self.auto.tried(command);
+    }
+
+    pub(crate) fn ran_sandboxed(&mut self, command: &str) {
+        self.auto.ran_sandboxed(command);
+    }
+
+    fn already_ran(&self, req: &Request, input: &Value) -> Option<&'static str> {
+        let wants_more = flag_of(input, "unsandboxed") || wants_network(input);
+        let command = text_of(input, "command")?;
+        let ran = req.class == Class::Shell && wants_more && self.auto.already_ran(command);
+        ran.then(crate::words::already_ran)
     }
 
     pub(crate) fn try_sandbox(
@@ -766,9 +778,13 @@ impl Permissions {
             note("allow", "rule", Some("allowed for this session"));
             return Verdict::Run;
         }
+        let told = self.already_ran(req, input);
         let Some(prompter) = self.prompter.clone() else {
             if let Some(ask) = self.card.as_ref().filter(|_| req.class != Class::Question) {
-                let card = ask_card::card_for(req, masker, why, &self.folder, ask.limit);
+                let mut card = ask_card::card_for(req, masker, why, &self.folder, ask.limit);
+                if let Some(told) = told {
+                    card.add(told);
+                }
                 return ask_card::decide(ask, &card, note);
             }
             let reason = format!(
@@ -792,11 +808,15 @@ impl Permissions {
         if let Some(rule) = always.as_ref().filter(|_| req.class == Class::Edit) {
             shown.push_str(&format!(" [a saves {rule} for this folder]"));
         }
+        if let Some(told) = told {
+            shown.push_str(&format!(" [{told}]"));
+        }
         let once = force || grant.starts_with(ONCE);
         let asking = Asking {
             tool: req.tool,
             detail: req.detail,
             shown: &shown,
+            told,
             class: req.class,
             input,
             session: !once,

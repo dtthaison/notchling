@@ -353,6 +353,10 @@ impl Prompter for AcpPrompter {
         if asking.class == Class::Shell && wants_network(asking.input) {
             call["title"] = json!(format!("{}{}", asking.tool, network_mark()));
         }
+        if let Some(told) = asking.told {
+            let title = call["title"].as_str().unwrap_or(asking.tool);
+            call["title"] = json!(format!("{title} [{told}]"));
+        }
         self.request(&id, call, asking.session, asking.always).0
     }
 

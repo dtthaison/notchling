@@ -18,7 +18,9 @@ fn put(site: &Site, file: &str, text: &str) {
 fn decides(site: &Site, command: &str) -> Option<&'static str> {
     match steps(command, Some(&site.folder)) {
         Some(steps) => {
-            ask(&steps, &site.place).or_else(|| crate::shell_hard::ask(command, Some(&site.folder)))
+            let hard = || crate::shell_hard::ask(command, Some(&site.folder));
+            let loses = || crate::shell_lost::ask(&steps, &site.place, true);
+            ask(&steps, &site.place).or_else(hard).or_else(loses)
         }
         None => Some(NOT_PLAIN),
     }
@@ -226,13 +228,11 @@ fn ordinary_commands_stay_as_they_were() {
         "echo \"cost: $\"",
         "printf '%s\\n' a",
     ]);
-    for command in [
-        "mv b.txt docs/b.txt",
-        "rm made-up && mv a.txt made-up",
-        "rm \"$made\" made-up",
-    ] {
+    for command in ["mv b.txt docs/b.txt", "rm made-up && mv a.txt made-up"] {
         assert_eq!(decides(&site, command), None, "{command}");
     }
+    let named = "rm \"$made\" made-up";
+    assert_eq!(decides(&site, named), Some(crate::shell_lost::LOSES));
 }
 
 #[test]

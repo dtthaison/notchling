@@ -51,6 +51,7 @@ mod shell_literal;
 #[cfg(all(test, unix))]
 mod shell_look_tests;
 mod shell_loose;
+mod shell_lost;
 mod shell_network;
 mod shell_options;
 mod shell_paths;
@@ -61,6 +62,7 @@ mod shell_reads;
 #[cfg(all(test, unix))]
 mod shell_review_tests;
 mod shell_sed;
+mod shell_sight;
 mod shell_split;
 mod shell_trees;
 mod shell_values;

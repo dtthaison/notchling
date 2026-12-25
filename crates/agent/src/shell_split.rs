@@ -27,9 +27,17 @@ pub(crate) struct Command {
     pub words: Vec<String>,
     pub glob: Vec<bool>,
     pub open: Vec<bool>,
+    pub filled: Vec<bool>,
 }
 
 impl Command {
+    pub(crate) fn all_filled(&self) -> Command {
+        Command {
+            filled: vec![true; self.words.len()],
+            ..self.clone()
+        }
+    }
+
     pub(crate) fn size(&self) -> usize {
         self.words.iter().chain(&self.env).map(String::len).sum()
     }
@@ -56,6 +64,7 @@ struct Word {
     closed: bool,
     glob: bool,
     open: bool,
+    filled: bool,
 }
 
 impl Word {
@@ -200,6 +209,7 @@ fn scan(command: &str, depth: usize) -> Split<'_> {
             word.dynamic |= c == '$' || quote.is_none() && matches!(c, '*' | '?' | '[' | '{' | '~');
             word.glob |= quote.is_none() && matches!(c, '*' | '?' | '[' | '{');
             word.open |= quote.is_none() && c == '$';
+            word.filled |= c == '$';
             word.started = true;
             word.push(c);
         }
@@ -308,6 +318,7 @@ impl<'a> Split<'a> {
             words: words.iter().map(|word| word.whole.clone()).collect(),
             glob: words.iter().map(|word| word.glob).collect(),
             open: words.iter().map(|word| word.open).collect(),
+            filled: words.iter().map(|word| word.filled).collect(),
         });
         let name = program_name(head);
         self.veto_words(&words);

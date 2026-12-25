@@ -27,6 +27,10 @@ pub fn network_continue() -> &'static str {
     notchling_locale::chat::network_continue()
 }
 
+pub fn already_ran() -> &'static str {
+    notchling_locale::delegate::agent_already_ran()
+}
+
 pub fn endpoint_busy() -> &'static str {
     notchling_locale::chat::agent_endpoint_busy()
 }

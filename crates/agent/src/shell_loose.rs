@@ -22,6 +22,7 @@ pub(crate) struct Step {
     pub many: bool,
     pub piped: bool,
     pub nested: bool,
+    pub hidden: bool,
     pub before: Vec<String>,
 }
 
@@ -55,6 +56,7 @@ fn found_commands(name: &str, cmd: &Command) -> Vec<Found> {
             inner.words.truncate(most);
             inner.glob.truncate(most);
             inner.open.truncate(most);
+            inner.filled.truncate(most);
             out.push(Found {
                 cmd: inner,
                 elsewhere: word.ends_with("dir"),
@@ -127,11 +129,15 @@ fn take_input(cmd: &mut Command, flat: &Flat) -> Option<Input> {
         if at < cmd.glob.len() {
             cmd.glob.remove(at);
         }
+        if at < cmd.filled.len() {
+            cmd.filled.remove(at);
+        }
         (at < cmd.words.len()).then(|| cmd.words.remove(at))
     };
     drop_word(cmd);
     let mut input = flat.inputs.get(slot).cloned()?;
     if input.word {
+        input.live = cmd.filled.get(at) == Some(&true);
         input.body = drop_word(cmd);
     }
     Some(input)
@@ -142,6 +148,7 @@ struct Look<'a> {
     here: &'a Dirs,
     many: bool,
     piped: bool,
+    hidden: bool,
     depth: usize,
 }
 
@@ -149,6 +156,8 @@ struct Text<'a> {
     text: &'a str,
     args: &'a [String],
     many: bool,
+    filled: bool,
+    hidden: bool,
     depth: usize,
 }
 
@@ -181,10 +190,15 @@ fn preloads(
             many,
             piped: false,
             nested: true,
+            hidden: false,
             before: before.to_vec(),
         });
     }
     Some(())
+}
+
+pub(crate) fn spread_by_xargs(before: &[String]) -> bool {
+    before.iter().any(|word| name_of(word) == "xargs")
 }
 
 fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
@@ -210,10 +224,13 @@ fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
     let here = moved.as_ref().unwrap_or(look.here);
     let name = name_of(head);
     for script in kept_scripts(&cmd) {
+        let filled = cmd.filled.contains(&true);
         let text = Text {
             text: script,
             args: &[],
             many,
+            filled,
+            hidden: look.hidden || filled && script.contains('$'),
             depth: look.depth + 1,
         };
         collect(text, &here.and(&unknown), out)?;
@@ -225,16 +242,26 @@ fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
             Runs::Text(text, _) if text.starts_with('$') && !text.contains([' ', '\t', '\n']) => {
                 return None;
             }
-            Runs::Text(text, args) => Some((text, args)),
-            Runs::Input => given.map(|text| (text, &[][..])),
+            Runs::Text(text, args) => {
+                let at = cmd.words.iter().position(|word| word == text);
+                let filled = at.and_then(|at| cmd.filled.get(at)) == Some(&true);
+                Some((text, args, filled))
+            }
+            Runs::Input => {
+                let live = input.as_ref().is_some_and(|input| input.live);
+                given.map(|text| (text, &[][..], live))
+            }
             Runs::File => None,
         };
-        if let Some((text, args)) = script {
+        if let Some((text, args, filled)) = script {
             preloads(&cmd, &bare.before, many, here, out)?;
+            let given = many && (text.contains("{}") || spread_by_xargs(&bare.before));
             let text = Text {
                 text,
                 args,
                 many,
+                filled,
+                hidden: look.hidden || given || filled && text.contains(['$', '`']),
                 depth: look.depth + 1,
             };
             return collect(text, here, out);
@@ -265,6 +292,7 @@ fn add(mut cmd: Command, look: &Look, out: &mut Out) -> Option<()> {
             many,
             piped: look.piped,
             nested: look.depth > 0,
+            hidden: look.hidden,
             before: bare.before.clone(),
         });
     }
@@ -299,9 +327,11 @@ fn collect(given: Text, from: &Dirs, out: &mut Out) -> Option<()> {
                 here: &here,
                 many: given.many,
                 piped: fed.is_some_and(|(at, _)| parsed.joins[at] == Join::Pipe),
+                hidden: given.hidden,
                 depth: given.depth,
             };
-            let readings = values.readings(raw, &here);
+            let filled = given.filled.then(|| raw.all_filled());
+            let readings = values.readings(filled.as_ref().unwrap_or(raw), &here);
             room = room.checked_sub(readings.iter().map(|cmd| cmd.words.len()).sum())?;
             bytes = bytes.checked_sub(readings.iter().map(Command::size).sum())?;
             for cmd in &readings {
@@ -330,6 +360,8 @@ pub(crate) fn read(command: &str, folder: Option<&Path>) -> Option<Out> {
         text: command,
         args: &[],
         many: false,
+        filled: false,
+        hidden: false,
         depth: 0,
     };
     collect(text, &Dirs::one(folder), &mut out)?;

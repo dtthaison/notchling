@@ -311,6 +311,14 @@ impl Auto {
         self.seen.wrote(path);
     }
 
+    pub fn ran_sandboxed(&mut self, command: &str) {
+        self.seen.ran_sandboxed(command);
+    }
+
+    pub fn already_ran(&self, command: &str) -> bool {
+        self.seen.already_ran(command)
+    }
+
     pub fn tried(&mut self, command: &str) {
         self.seen.tried(command);
     }

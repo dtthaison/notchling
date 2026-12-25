@@ -398,6 +398,9 @@ delegate-agent-deny-sandbox = The sandbox didn't accept your deny rules, so comm
 # Shown in square brackets after a command on a permission card and in the terminal, for example: curl https://example.com [with the network]. The command runs in the sandbox, which has no network in this session, and this one call gets it.
 delegate-agent-network-mark = with the network
 
+# Added to the reason on a permission card, and shown in square brackets after the command in the terminal, when a command asks to run without the sandbox or with the network and the same command has already run inside the sandbox. Steps are the parts of that command; allowing it runs them all again.
+delegate-agent-already-ran = It already ran in the sandbox, so some steps may be done.
+
 # In the terminal while a delegated Claude Code job waits for the network. It continues by itself.
 delegate-network-waiting = The connection dropped. Continuing the job once the network is back.
 

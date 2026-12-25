@@ -10,9 +10,11 @@ use crate::secrets::Masker;
 use crate::shell_confined::{self, Place, Run};
 use crate::shell_hard;
 use crate::shell_loose;
+use crate::shell_lost;
 use crate::shell_network;
 use crate::shell_paths::system_program;
 use crate::shell_reads::only_looks;
+use crate::shell_sight;
 use crate::shell_split::behind_as_lines;
 use crate::shell_trees::Printed;
 use crate::tools::{text_of, Class};
@@ -182,7 +184,9 @@ impl Auto {
         };
         let place = &self.place;
         let asks = shell_confined::ask(&steps, place);
-        if let Some(why) = asks.or_else(|| shell_hard::ask(given, folder)) {
+        let loses = || shell_lost::ask(&steps, place, true);
+        let hard = || shell_hard::ask(given, folder);
+        if let Some(why) = asks.or_else(hard).or_else(loses) {
             return Look::held(user_decides(tool, why));
         }
         let runs = shell_confined::runs(&steps, folder);
@@ -248,7 +252,9 @@ impl Auto {
         let Some(steps) = shell_loose::steps(given, self.folder.as_deref()) else {
             return Some(NOT_PLAIN);
         };
-        shell_confined::ask(&steps, &self.place).or_else(|| {
+        let loses = || shell_lost::ask(&steps, &self.place, true);
+        let asks = shell_confined::ask(&steps, &self.place);
+        asks.or_else(loses).or_else(|| {
             let printed = Printed::by(&steps, &self.place);
             (!printed.no_secret()).then_some(SECRET_READ)
         })
@@ -322,6 +328,11 @@ impl Auto {
         if command.is_some_and(|c| runs_unclean(c, folder, self.tracked.as_ref())) {
             return Look::held(RUNS_UNCOMMITTED.to_string());
         }
+        let steps = given.and_then(|command| shell_loose::steps(command, folder));
+        let unnamed = steps.and_then(|steps| shell_confined::unnamed_ask(&steps, &self.place));
+        if let Some(why) = unnamed {
+            return Look::held(user_decides(tool, why));
+        }
         let starts = call.folder_edit && starts_itself(folder, call.input);
         Look {
             free: call.folder_edit && !starts,
@@ -334,6 +345,26 @@ impl Auto {
     pub fn unchanged(&self, call: &Call, judged: &Look) -> bool {
         let now = self.look(call);
         now.held.is_none() && now.files == judged.files
+    }
+
+    fn out_of_sight(&self, command: &str, files: &[RunFile], named: bool) -> bool {
+        let Some(steps) = shell_loose::steps(command, self.folder.as_deref()) else {
+            return true;
+        };
+        let fresh = |file: &RunFile| file.notes.contains(&MADE_HERE);
+        let changed = |file: &RunFile| file.notes.contains(&CHANGED_HERE);
+        let here = files.iter().any(|file| fresh(file) || changed(file));
+        let made = here.then(|| shell_sight::made_in_sight(&steps));
+        let hidden = |file: &RunFile| file.text.is_none() && !fresh(file);
+        if steps.iter().any(shell_sight::hides_code)
+            || matches!(made, Some(None))
+            || files.iter().any(hidden)
+        {
+            return true;
+        }
+        let shown = files.iter().filter_map(|file| file.text.as_deref());
+        let mut texts = shown.chain(made.iter().flatten().map(String::as_str));
+        named && texts.any(|text| shell_network::connects(text) || self.place.names_socket(text))
     }
 
     pub fn sandbox_first(&self, call: &Call, command: &str) -> Option<First> {
@@ -353,13 +384,15 @@ impl Auto {
             return None;
         }
         let network = asked && self.network_ask(command).is_none();
+        let mut named = call.network;
         if !network {
             let quiet = behind_as_lines(&without_quiet_redirects(command));
             let why = ask_but(&quiet, folder, Some(INLINE));
             let unread = !runs && why == Some(NOT_PLAIN);
             let careful = asked || unread || call.network;
             let more = careful && shell_network::needs_more(command, folder);
-            let connects = call.network && shell_network::code_connects(command, folder);
+            named |= unread;
+            let connects = named && shell_network::code_connects(command, folder);
             if why.is_some() && !unread || more || connects {
                 return None;
             }
@@ -370,7 +403,10 @@ impl Auto {
             once: network,
             ..*call
         });
-        if fits.held.is_some() || call.network && !fits.files.is_empty() {
+        if fits.held.is_some()
+            || call.network && !fits.files.is_empty()
+            || !network && self.out_of_sight(command, &fits.files, named)
+        {
             return None;
         }
         Some(if network {

@@ -699,7 +699,7 @@ pub(crate) fn needs_more(command: &str, folder: Option<&Path>) -> bool {
         || starts(command, folder, &outside)
 }
 
-fn connects(code: &str) -> bool {
+pub(crate) fn connects(code: &str) -> bool {
     static NAMES: OnceLock<Option<Regex>> = OnceLock::new();
     NAMES
         .get_or_init(|| {

@@ -24,6 +24,14 @@ const BLANKS: [char; 3] = [' ', '\t', '\n'];
 pub(crate) struct Input {
     pub body: Option<String>,
     pub word: bool,
+    pub live: bool,
+}
+
+impl Input {
+    pub fn hidden(&self) -> bool {
+        let open = |body: &String| self.live && body.contains(['$', '`']);
+        self.body.as_ref().is_none_or(open)
+    }
 }
 
 #[derive(Default)]
@@ -506,6 +514,7 @@ impl Reader<'_> {
         self.flat.inputs.push(Input {
             body: None,
             word: false,
+            live: false,
         });
         let marker = format!(" {INPUT}{slot} ");
         if self.c.get(self.at) == Some(&'<') {
@@ -611,6 +620,7 @@ impl Reader<'_> {
                 values(&body, self.flat, self.depth + 1, false)?;
             }
             self.flat.inputs[heredoc.slot].body = Some(body);
+            self.flat.inputs[heredoc.slot].live = !heredoc.literal;
         }
         self.at = self.at.min(self.c.len());
         Some(())

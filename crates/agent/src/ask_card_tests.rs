@@ -355,6 +355,27 @@ fn the_folder_and_reason_are_masked_and_flattened() {
 }
 
 #[test]
+fn what_already_ran_is_said_after_any_reason() {
+    let told = crate::words::already_ran();
+    let request = Request {
+        class: Class::Shell,
+        tool: "Bash",
+        detail: "make",
+        grant: String::new(),
+    };
+    let long = "why ".repeat(200);
+    for (why, starts) in [(None, told), (Some(Why::Reviewer(&long)), "why why")] {
+        let limit = Duration::from_secs(1);
+        let mut card = card_for(&request, &Masker::none(), why, "/work", limit);
+        card.add(told);
+        let reason = card.reason.unwrap();
+        assert!(reason.starts_with(starts), "{reason}");
+        assert!(reason.ends_with(told), "{reason}");
+        assert!(reason.chars().count() <= REASON_MAX, "{reason}");
+    }
+}
+
+#[test]
 fn a_card_left_without_an_answer_is_withdrawn() {
     for reply in [Ok(Reply::Timeout), Err("the run was stopped".to_string())] {
         let cards = FakeCards::new(reply);

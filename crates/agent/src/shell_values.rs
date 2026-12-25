@@ -96,6 +96,7 @@ fn as_the_shell_splits(cmd: &Command, whole: &Command, blanks: &BTreeSet<char>) 
             out.words.push(part.to_string());
             out.glob.push(glob && part.contains(GLOBS));
             out.open.push(opens(at));
+            out.filled.push(cmd.filled.get(at) == Some(&true));
         }
     }
     Some(out)

@@ -9,10 +9,12 @@ use crate::forge::github;
 use crate::inline_code::code_ask;
 use crate::sandbox_paths::{sensitive, FilePolicy, Sandbox};
 use crate::shell_loose::{Step, READS, WRITES};
+use crate::shell_lost;
 use crate::shell_network::{settings, Settings};
 use crate::shell_paths::{paths_ask, placed, secret_path, system_program};
 use crate::shell_programs::{program, Program};
 use crate::shell_reader::PART;
+use crate::shell_sight::{named_by_input, unseen_args};
 use crate::shell_split::Command;
 use crate::shell_writes::{covers, writes_in};
 use crate::tools::paths::walked;
@@ -162,7 +164,7 @@ impl Place {
         self.notchling = names_of(own);
     }
 
-    fn names_socket(&self, text: &str) -> bool {
+    pub fn names_socket(&self, text: &str) -> bool {
         let text = joined_up(text);
         let own = self.notchling.iter().map(String::as_str);
         own.chain(SOCKET_NAMES.iter().copied())
@@ -273,6 +275,10 @@ impl Place {
     }
 
     fn may_remove(&self, dir: Option<&Path>, target: &str) -> bool {
+        self.removable(dir, target, true)
+    }
+
+    pub fn removable(&self, dir: Option<&Path>, target: &str, confined: bool) -> bool {
         let target = self.at_home(target).unwrap_or_else(|| target.to_string());
         if target.is_empty() || target.starts_with('~') || target.contains('$') {
             return false;
@@ -316,7 +322,8 @@ impl Place {
             folder.is_some_and(rebuilt)
                 || self.temps.iter().any(|temp| below(temp, place).is_some())
         };
-        places.iter().skip(1).all(apart) || spare(real) && (spare(named) || apart(named))
+        confined && places.iter().skip(1).all(apart)
+            || spare(real) && (spare(named) || apart(named))
     }
 }
 
@@ -428,6 +435,9 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
     if hidden_env(step) {
         return Some(GIT_OPTION);
     }
+    if named_by_input(step) {
+        return Some(NOT_PLAIN);
+    }
     let (head, args) = cmd.words.split_first()?;
     match head.as_str() {
         WRITES => return args.iter().find_map(|to| place.path_ask(dir, to)),
@@ -445,7 +455,7 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
         return Some(NOT_PLAIN);
     }
     if name == "notchling" {
-        return (!notchling_reads(args)).then_some(THROUGH_NOTCHLING);
+        return (unseen_args(step) || !notchling_reads(args)).then_some(THROUGH_NOTCHLING);
     }
     if REMOVERS.contains(&name) {
         return removes(step, name, args, place);
@@ -478,6 +488,15 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
 
 pub(crate) fn ask(steps: &[Step], place: &Place) -> Option<&'static str> {
     steps.iter().find_map(|step| step_ask(step, place))
+}
+
+pub(crate) fn unnamed_ask(steps: &[Step], place: &Place) -> Option<&'static str> {
+    let calls = |step: &Step| {
+        let head = step.cmd.words.first();
+        head.is_some_and(|head| name_of(head) == "notchling") && unseen_args(step)
+    };
+    let through = steps.iter().any(calls).then_some(THROUGH_NOTCHLING);
+    through.or_else(|| shell_lost::ask(steps, place, false))
 }
 
 pub(crate) fn runs(steps: &[Step], folder: Option<&Path>) -> Vec<Run> {
