@@ -1,6 +1,6 @@
 use super::{lock, now_ms, signal_group, Done, Entry, ShellJobs, KEEP, KILL, TERM};
 use crate::delegate_claude_pids::{RealPids, MAX_SCAN};
-use crate::process_facts::{group_alive, own_pids, places, start_time};
+use crate::process_facts::{group_alive, own_pids, parent, places, start_time};
 use notchling_cluster::JobState;
 use notchling_engine::delegate::claude_jobs::{Pids, Proc};
 use serde::{Deserialize, Serialize};
@@ -79,6 +79,14 @@ fn end_group(leader: u32, grace: Duration) {
     }
 }
 
+pub(super) fn adopts_orphans(pid: u32, name: Option<&str>) -> bool {
+    pid == 1 || name.is_some_and(|name| name.trim_end() == "systemd")
+}
+
+fn name_of(pid: u32) -> Option<String> {
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()
+}
+
 impl Kept {
     fn runs(&self) -> bool {
         self.process.start.is_some() && self.process.alive(&RealPids)
@@ -92,24 +100,26 @@ impl Kept {
         if RealPids.start_of(leader).is_some() || !group_alive(leader) {
             return false;
         }
-        let mut members = own_pids(MAX_SCAN)
+        let members: BTreeMap<u32, i32> = own_pids(MAX_SCAN)
             .unwrap_or_default()
             .into_iter()
             .filter_map(|pid| Some((pid, places(pid)?)))
             .filter(|(_, (group, _))| u32::try_from(*group) == Ok(leader))
-            .peekable();
-        members.peek().is_some()
-            && members.all(|(pid, (_, of))| {
-                of == session && start_time(pid).is_some_and(|began| began >= start)
+            .map(|(pid, (_, of))| (pid, of))
+            .collect();
+        !members.is_empty()
+            && members.iter().all(|(pid, of)| {
+                *of == session
+                    && start_time(*pid).is_some_and(|began| began >= start)
+                    && parent(*pid).is_some_and(|up| {
+                        members.contains_key(&up) || adopts_orphans(up, name_of(up).as_deref())
+                    })
             })
     }
 
     fn close(&self, grace: Duration) -> &'static str {
-        let runs = self.runs();
-        if runs || self.left_children() {
+        if self.runs() || self.left_children() {
             end_group(self.process.pid, grace);
-        }
-        if runs {
             notchling_locale::chat::shell_job_cut_off()
         } else {
             notchling_locale::chat::shell_job_ended_unseen()

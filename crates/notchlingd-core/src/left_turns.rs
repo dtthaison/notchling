@@ -2,7 +2,7 @@ use crate::acting_ops::now_ms;
 use crate::restart_turns::RestartTurns;
 use notchling_engine::delegate::claude_jobs::{Pids, Proc};
 use notchling_engine::sessions::{Agent, AgentGroup};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::UNIX_EPOCH;
@@ -85,7 +85,7 @@ pub fn signal_process(_pid: u32, _how: End) {}
 #[derive(Default)]
 struct Rows {
     held: BTreeSet<String>,
-    not_continued: BTreeSet<String>,
+    not_continued: BTreeMap<String, i64>,
 }
 
 #[derive(Default)]
@@ -112,7 +112,7 @@ impl LeftTurns {
         turns.is_some_and(|turns| turns.let_go(row, now_ms()))
     }
 
-    pub(crate) fn set(&self, held: BTreeSet<String>, not_continued: BTreeSet<String>) {
+    pub(crate) fn set(&self, held: BTreeSet<String>, not_continued: BTreeMap<String, i64>) {
         *self.rows() = Rows {
             held,
             not_continued,
@@ -126,7 +126,7 @@ impl LeftTurns {
                 agent.group = AgentGroup::Working;
                 agent.label = "Working".to_owned();
                 agent.detail = Some(notchling_locale::chat::session_left_running().to_owned());
-            } else if rows.not_continued.contains(&agent.id) {
+            } else if (rows.not_continued.get(&agent.id)).is_some_and(|at| agent.since_ms <= *at) {
                 agent.detail = Some(notchling_locale::chat::session_not_continued().to_owned());
             }
         }

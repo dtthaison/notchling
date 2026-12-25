@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub const KEY: &str = "continueAfterRestart";
-pub const FILE: &str = "turns-running.json";
+pub const FILE: &str = notchling_engine::tools::held_turns::FILE;
 pub const PROMPT: &str = "Notchling restarted while you worked, and that cut off your turn. Check what is already done, then continue where you left off.";
 pub const WINDOW_MS: i64 = 30 * 60 * 1000;
 const BEAT_MS: i64 = 60 * 1000;
@@ -26,6 +26,8 @@ struct Kept {
     apart: BTreeMap<String, Apart>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     continued: BTreeMap<String, Continued>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    held: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,6 +60,7 @@ impl Kept {
         self.turns.len() == before.turns.len()
             && self.apart.len() == before.apart.len()
             && self.continued.len() == before.continued.len()
+            && self.held == before.held
             && self.turns.iter().all(|(session, at)| {
                 let old = before.turns.get(session);
                 old.is_some_and(|old| at - old < BEAT_MS)
@@ -231,7 +234,9 @@ impl RestartTurns {
             let gave_up = state.continued.iter().filter(|(_, turn)| turn.gave_up);
             sources.held.set(
                 state.apart.keys().cloned().collect(),
-                gave_up.map(|(session, _)| session.clone()).collect(),
+                gave_up
+                    .map(|(session, turn)| (session.clone(), turn.at))
+                    .collect(),
             );
         }
     }
@@ -383,6 +388,7 @@ impl RestartTurns {
             turns,
             apart: self.apart_now(state, now_ms),
             continued: state.continued.clone(),
+            held: state.apart.keys().cloned().collect(),
         }
     }
 

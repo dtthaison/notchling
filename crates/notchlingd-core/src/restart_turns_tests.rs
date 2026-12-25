@@ -292,16 +292,24 @@ impl Apart {
     }
 
     fn note(&self) -> Option<String> {
-        use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
+        self.note_on(notchling_engine::sessions::AgentGroup::Completed, 0)
+    }
+
+    fn note_on(
+        &self,
+        group: notchling_engine::sessions::AgentGroup,
+        written_ms: i64,
+    ) -> Option<String> {
+        use notchling_engine::sessions::{Agent, AgentTarget};
         let row = Agent {
             id: C1.into(),
             name: String::new(),
             project: String::new(),
             cwd: String::new(),
-            group: AgentGroup::Completed,
+            group,
             label: String::new(),
             detail: None,
-            since_ms: 0,
+            since_ms: written_ms,
             target: AgentTarget::Job(C1.into()),
             suggested_reply: None,
             transcript_path: None,
@@ -331,6 +339,21 @@ fn a_turn_in_a_process_that_died_with_the_daemon_goes_on_after_a_crash() {
     apart.works_and_ends(&new, T0 + 60_000);
     assert_eq!(apart.rig.sent().len(), 1);
     assert!(!apart.rig.dir.join(FILE).exists());
+}
+
+#[test]
+fn the_saved_file_names_the_turns_held_for_chat_and_no_others() {
+    let apart = Apart::new("apart-saved");
+    let saved = || notchling_engine::tools::held_turns::read(&apart.rig.dir);
+    apart.daemon().tick(T0);
+    assert!(saved().is_empty(), "a running turn isn't held");
+    apart.rig.works(&[]);
+    let new = apart.daemon();
+    new.tick(T0 + 1_000);
+    assert_eq!(saved().into_iter().collect::<Vec<_>>(), [C1]);
+    apart.process_ends();
+    new.tick(T0 + 9_000);
+    assert!(saved().is_empty());
 }
 
 #[test]
@@ -449,6 +472,7 @@ fn a_quit_continues_an_aborted_turn_but_not_one_that_finished_meanwhile() {
 
 #[test]
 fn one_turn_is_continued_twice_in_a_row_and_then_says_it_was_not() {
+    use notchling_engine::sessions::AgentGroup;
     let apart = Apart::new("apart-loop");
     let mut daemon = apart.daemon();
     for round in 0..4 {
@@ -463,6 +487,12 @@ fn one_turn_is_continued_twice_in_a_row_and_then_says_it_was_not() {
     assert_eq!(apart.note().as_deref(), Some(said));
     assert_eq!(apart.daemon().state().continued.len(), 1);
     assert_eq!(apart.note().as_deref(), Some(said), "after a restart too");
+    let later = T0 + 500_000;
+    for group in [AgentGroup::Working, AgentGroup::Completed] {
+        assert_eq!(apart.note_on(group, later), None, "a terminal wrote it");
+    }
+    let left_open = apart.note_on(AgentGroup::Working, T0);
+    assert_eq!(left_open.as_deref(), Some(said), "a cut off rollout");
     apart.works_and_ends(&daemon, T0 + 600_000);
     assert_eq!(apart.note(), None, "a new turn runs");
 }

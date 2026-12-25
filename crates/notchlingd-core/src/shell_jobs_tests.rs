@@ -370,6 +370,15 @@ fn an_end_the_cluster_never_heard_is_told_again_by_the_next_daemon() {
 }
 
 fn starts_and_ends_unseen(rig: &Rig, job: &str, command: &str) -> u32 {
+    starts_and_ends_unseen_with(rig, job, command, |_| {})
+}
+
+fn starts_and_ends_unseen_with(
+    rig: &Rig,
+    job: &str,
+    command: &str,
+    while_it_runs: impl FnOnce(u32),
+) -> u32 {
     use std::os::unix::process::CommandExt;
     let mut leader = std::process::Command::new("/bin/sh")
         .args(["-c", &format!("{command}\nread go")])
@@ -381,6 +390,7 @@ fn starts_and_ends_unseen(rig: &Rig, job: &str, command: &str) -> u32 {
     let pid = leader.id();
     let start = crate::process_facts::start_time(pid).unwrap();
     let (_, session) = crate::process_facts::places(std::process::id()).unwrap();
+    while_it_runs(pid);
     drop(leader.stdin.take());
     leader.wait().unwrap();
     let log = rig.data.path().join("cluster/jobs/unseen.log");
@@ -415,14 +425,43 @@ fn a_job_that_ended_on_its_own_is_not_said_to_be_cut_off() {
 #[test]
 fn what_a_job_left_in_its_group_is_ended_when_only_the_leader_is_gone() {
     let next = rig("sj-orphan");
-    let command = "(trap '' TERM; exec sleep 60) & echo $! > pids";
+    let command = "(trap '' TERM; sleep 60 & echo $! > pids; wait) &";
     starts_and_ends_unseen(&next, "j-orphan", command);
     let pids = next.work.path().join("pids");
     let child: i32 = wait_for_file(&pids).trim().parse().unwrap();
     next.jobs.recover(Arc::new(|_| false));
     let (_, why) = next.reporter.wait("j-orphan");
-    assert_eq!(why.as_deref(), Some(UNSEEN));
+    assert_eq!(why.as_deref(), Some("Cut off when Notchling stopped"));
     wait_gone(child);
+}
+
+#[test]
+fn a_group_whose_member_still_has_its_own_parent_is_left_alone() {
+    use std::os::unix::process::CommandExt;
+    let next = rig("sj-pipe");
+    let mut second = None;
+    starts_and_ends_unseen_with(&next, "j-pipe", "true", |leader| {
+        let group = i32::try_from(leader).unwrap();
+        let mut piped = std::process::Command::new("/bin/sleep");
+        second = Some(piped.arg("60").process_group(group).spawn().unwrap());
+    });
+    let mut second = second.unwrap();
+    next.jobs.recover(Arc::new(|_| false));
+    let (_, why) = next.reporter.wait("j-pipe");
+    let still_runs = second.try_wait().unwrap().is_none();
+    second.kill().unwrap();
+    second.wait().unwrap();
+    assert!(still_runs);
+    assert_eq!(why.as_deref(), Some(UNSEEN));
+}
+
+#[test]
+fn only_init_and_a_user_systemd_take_in_orphans() {
+    let adopts = super::kept::adopts_orphans;
+    assert!(adopts(1, None));
+    assert!(adopts(900, Some("systemd\n")));
+    assert!(!adopts(900, Some("zsh\n")));
+    assert!(!adopts(900, None));
 }
 
 #[test]
