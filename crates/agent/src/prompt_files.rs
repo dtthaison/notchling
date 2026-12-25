@@ -1,4 +1,5 @@
 use crate::pictures::{read_regular, Format, Picture, NO_IMAGES};
+use crate::sandbox_paths::env_file;
 use crate::secrets::Masker;
 use crate::tools::read::PAGE_BYTES;
 use crate::transcript::Block;
@@ -9,6 +10,7 @@ use std::sync::LazyLock;
 
 const MAX_FILES: usize = 8;
 const TEXT_LIMIT: &str = "50 KiB";
+pub(crate) const FILE_TAG: &str = "<file path=";
 static MENTIONS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)(?:^|[\s(\[{<`'"])@(?:"([^"\n]+)"|([^\s)\]}>\x60'"!?;,]+))"#)
         .unwrap_or_else(|e| unreachable!("{e}"))
@@ -21,7 +23,7 @@ pub(crate) fn protected(path: &Path) -> bool {
         .replace('\\', "/");
     let mut parent = "";
     for part in path.split('/') {
-        if part.starts_with(".env")
+        if env_file(part)
             || part.ends_with(".pem")
             || part.starts_with("id_")
             || matches!(
@@ -236,7 +238,7 @@ impl PromptFiles {
                                 .ok()
                                 .filter(|s| !s.contains('\0'))
                                 .ok_or_else(|| format!("{mention} is not a text file."))?;
-                            Ok(format!("<file path={mention:?}>\n{text}\n</file>"))
+                            Ok(format!("{FILE_TAG}{mention:?}>\n{text}\n</file>"))
                         }),
                     };
                     match content {

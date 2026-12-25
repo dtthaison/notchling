@@ -28,6 +28,10 @@ pub(crate) const RUNS_WRITTEN: &str =
     "The call runs a file written in this session, so the user decides.";
 pub(crate) const RUNS_UNCOMMITTED: &str =
     "The call runs a file that Git doesn't have unchanged, so the user decides.";
+pub(crate) const CHANGED_SINCE: &str =
+    "A file the reviewer judged changed before the run, so the user decides.";
+pub(crate) const SANDBOXED_FIRST: &str = "Ran in the sandbox instead of asking.";
+pub(crate) const SANDBOXED_NOTE: &str = "[Ran inside the sandbox. If the sandbox is what stopped it, the same call with unsandboxed: true asks the user.]";
 pub(crate) const NO_REVIEWER: &str = "Auto mode has no reviewer here, so the user decides.";
 pub(crate) const TOO_LONG: &str =
     "The call is too long for the reviewer to read in full, so the user decides.";
@@ -286,6 +290,10 @@ impl Auto {
         }
     }
 
+    pub fn observe_local(&mut self, text: &str) {
+        self.seen.observe_local(text);
+    }
+
     pub fn observe(&mut self, tool: &str, text: &str) {
         self.seen.observe_from(tool, text);
     }
@@ -296,6 +304,10 @@ impl Auto {
 
     pub fn wrote(&mut self, path: &Path) {
         self.seen.wrote(path);
+    }
+
+    pub fn tried(&mut self, command: &str) {
+        self.seen.tried(command);
     }
 
     pub fn wrote_by(&mut self, command: &str) {
@@ -359,6 +371,25 @@ impl Auto {
     pub fn quotes(&self, input: &Value) -> bool {
         self.seen
             .quotes_beyond_paths(input, self.folder.as_deref(), self.temp.as_deref())
+    }
+
+    fn quotes_command(&self, command: &str) -> bool {
+        self.quotes(&serde_json::json!({ "command": command }))
+    }
+
+    pub fn fetched(&mut self, url: &str) {
+        self.seen.fetched(url);
+    }
+
+    fn quotes_fetch(&self, input: &Value, web: bool) -> bool {
+        self.seen
+            .quotes_fetch(input, web, self.folder.as_deref(), self.temp.as_deref())
+    }
+
+    pub fn ran(&mut self, command: &str) {
+        if !self.quotes_command(command) {
+            self.seen.ran(command);
+        }
     }
 
     pub fn review(

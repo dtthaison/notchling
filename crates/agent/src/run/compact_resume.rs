@@ -158,7 +158,10 @@ impl Session<'_> {
                 Line::Queued { id, .. } => {
                     self.seed_mailbox(id);
                 }
-                Line::User { id, .. } => {
+                Line::User {
+                    id, attachments, ..
+                } => {
+                    self.observe_attached(attachments);
                     self.seed_mailbox(id);
                     if let Some(turn) = id.strip_prefix('u').and_then(|n| n.parse().ok()) {
                         self.turn = self.turn.max(turn);
@@ -182,9 +185,18 @@ impl Session<'_> {
                             _ => None,
                         }));
                 }
-                Line::ToolResult { call, content, .. } => {
+                Line::ToolResult {
+                    call,
+                    content,
+                    spill,
+                    ..
+                } => {
                     let tool = called.get(call.as_str()).copied().unwrap_or_default();
-                    self.permissions.observe_from(tool, &joined(content));
+                    let tool = self.own_name(tool);
+                    if let Some(full) = spill.as_deref().and_then(|path| self.spilled_text(path)) {
+                        self.permissions.observe_from(&tool, &full);
+                    }
+                    self.permissions.observe_from(&tool, &joined(content));
                 }
                 Line::Note { kind, text } if kind == crate::auto_review::SPENT_NOTE => {
                     if let Some((calls, tokens)) = crate::auto_review::parse_spent(text) {
@@ -297,6 +309,7 @@ impl Session<'_> {
             if let Some(command) = crate::tools::text_of(input, "command") {
                 self.permissions.set_folder(self.cwd.clone());
                 self.permissions.wrote_by(command);
+                self.permissions.tried(command);
             }
             return;
         }

@@ -1,5 +1,5 @@
 #![cfg(unix)]
-use super::split;
+use super::{behind_as_lines, split};
 
 #[test]
 fn recognises_connectors_outside_quotes_and_escapes() {
@@ -58,6 +58,27 @@ fn detects_opaque_shell_forms_without_executing_anything() {
         "echo ok # eval ; `x`\necho also",
     ] {
         assert!(split(command).analysable, "{command}");
+    }
+}
+
+#[test]
+fn only_an_ampersand_that_puts_a_command_behind_becomes_a_line_break() {
+    for (command, lines) in [
+        ("a & b", "a \n b"),
+        ("a 2>&1 &\nPID=$!", "a 2>&1 \n\nPID=$!"),
+        ("a&b &", "a\nb \n"),
+        ("a && b", "a && b"),
+        ("a &> log", "a &> log"),
+        ("a >& log", "a >& log"),
+        ("a <&0", "a <&0"),
+        ("a |& b", "a |& b"),
+        (
+            "echo '&' \"a & b\" \\& # c & d",
+            "echo '&' \"a & b\" \\& # c & d",
+        ),
+        ("echo é & b", "echo é \n b"),
+    ] {
+        assert_eq!(behind_as_lines(command), lines, "{command}");
     }
 }
 

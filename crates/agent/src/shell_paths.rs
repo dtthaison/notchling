@@ -4,6 +4,7 @@ use crate::sandbox_paths::sensitive;
 use crate::shell_programs::{package_words, program, run_words, Program};
 use crate::shell_split::{ends_in_a_name, part_of_name, split, Command, EDGE};
 use crate::shell_values::BYTES_MADE_MOST;
+use crate::shell_wraps::behind_waits;
 use crate::tools::paths;
 use regex::Regex;
 use std::collections::HashMap;
@@ -24,7 +25,7 @@ const GIT_SHOWS: &[&str] = &[
 const PATTERN_FIRST: &[&str] = &[
     "grep", "egrep", "fgrep", "rg", "ag", "awk", "gawk", "sed", "jq", "yq",
 ];
-const SECRET_NAMES: &str = r"(^|/)\.env($|\.)|\.(pem|p12|pfx|key|keystore|jks|gpg|asc)$|(^|/)id_[^/]*$|(^|/)\.(netrc|npmrc|pypirc|pgpass|git-credentials)$|(^|/)\.(ssh|aws|gnupg)/|(^|/)\.docker/config\.json$|keychain|(^|/)credentials(\.json)?$";
+const SECRET_NAMES: &str = r"\.(pem|p12|pfx|key|keystore|jks|gpg|asc)$|(^|/)id_[^/]*$|(^|/)\.(netrc|npmrc|pypirc|pgpass|git-credentials)$|(^|/)\.(ssh|aws|gnupg)/|(^|/)\.docker/config\.json$|keychain|(^|/)credentials(\.json)?$";
 const PUBLIC_ENDS: &[&str] = &[".pub", ".example", ".sample", ".template", ".dist"];
 
 fn secret_name(form: &str) -> bool {
@@ -546,7 +547,7 @@ pub(crate) fn runs_of(cmd: &Command, dir: Option<&Path>) -> Vec<String> {
         .collect()
 }
 
-const SYSTEM_BINS: &[&str] = &[
+pub(crate) const SYSTEM_BINS: &[&str] = &[
     "/bin/",
     "/sbin/",
     "/usr/",
@@ -572,6 +573,7 @@ pub(crate) fn system_program(path: &Path) -> bool {
 }
 
 pub(crate) fn placed(cmd: &Command, dir: Option<&Path>, out: &mut Vec<(PathBuf, bool)>) {
+    let cmd = &behind_waits(cmd);
     for (file, sure) in run_words(cmd).into_iter().chain(package_words(cmd, dir)) {
         let lower = file.to_ascii_lowercase();
         if SYSTEM_BINS.iter().any(|bin| lower.starts_with(bin)) {

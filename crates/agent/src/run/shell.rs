@@ -6,6 +6,7 @@ use serde_json::json;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+pub(super) const SHELL_OUTPUT: &str = "Output of that shell command (the user ran it, not you):";
 pub struct ShellRun {
     pub text: String,
     pub error: bool,
@@ -88,6 +89,7 @@ impl Session<'_> {
         }
         let result = tool.run(&input, &ctx);
         let masked = self.masker.mask(&result.content);
+        self.permissions.observe_local(&masked);
         let content = match cap(
             &masked,
             &format!("shell-{}", self.shells),
@@ -98,7 +100,7 @@ impl Session<'_> {
         };
         let text = self.masker.mask(&format!("!{command}"));
         let attachments = vec![Block::Text {
-            text: format!("Output of that shell command (the user ran it, not you):\n{content}"),
+            text: format!("{SHELL_OUTPUT}\n{content}"),
         }];
         let message = Self::user_message(&text, &attachments);
         self.log(Line::User {

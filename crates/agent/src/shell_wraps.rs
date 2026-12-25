@@ -1,5 +1,6 @@
 use crate::auto_shell::name_of;
-use crate::shell_split::{assignment, Command};
+use crate::shell_paths::SYSTEM_BINS;
+use crate::shell_split::{assignment, read_by_its_head, Command};
 
 const ALARMS: &[&str] = &["alarm shift; exec @ARGV", "alarm shift @ARGV; exec @ARGV"];
 const WRAPS_MOST: usize = 32;
@@ -230,6 +231,94 @@ pub(crate) fn strip(cmd: &Command) -> Bare {
 
 pub(crate) fn bare(cmd: &Command) -> Command {
     strip(cmd).cmd
+}
+
+const WAITS: &[&str] = &["timeout", "gtimeout"];
+const WAIT_SWITCHES: &[&str] = &["--preserve-status", "--foreground", "--verbose", "-v", "-p"];
+const WAIT_VALUED: &[&str] = &["-k", "-s", "--kill-after", "--signal"];
+const WAIT_ATTACHED: &[&str] = &["-k", "-s", "--kill-after=", "--signal="];
+
+fn system_name(head: &str) -> Option<&str> {
+    let Some(at) = head.rfind('/') else {
+        return Some(head);
+    };
+    let (path, name) = head.split_at(at + 1);
+    let system = !path.contains("..") && SYSTEM_BINS.iter().any(|bin| path.starts_with(bin));
+    system.then_some(name)
+}
+
+fn plain(word: &str) -> bool {
+    word.chars()
+        .all(|c| c.is_ascii_alphanumeric() || "=._-".contains(c))
+}
+
+fn duration(word: &str) -> bool {
+    let number = word.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(word);
+    number.starts_with(|c: char| c.is_ascii_digit())
+        && number.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
+fn past_options(args: &[String]) -> Option<usize> {
+    let mut at = 0;
+    while let Some(word) = args.get(at).filter(|word| word.starts_with('-')) {
+        let word = word.as_str();
+        let attached = WAIT_ATTACHED
+            .iter()
+            .any(|start| word.len() > start.len() && word.starts_with(start));
+        at += match () {
+            _ if attached || WAIT_SWITCHES.contains(&word) => 1,
+            _ if WAIT_VALUED.contains(&word) => 2,
+            _ => return None,
+        };
+    }
+    args.get(at).filter(|word| duration(word))?;
+    Some(at + 1)
+}
+
+pub(crate) fn past_waits(words: &[String]) -> usize {
+    let mut at = 0;
+    while let Some((head, args)) = words.get(at..).and_then(<[String]>::split_first) {
+        let name = head.rsplit('/').next().unwrap_or(head);
+        let waits = WAITS.iter().any(|wait| wait.eq_ignore_ascii_case(name));
+        let Some(used) = waits.then(|| past_options(args)).flatten() else {
+            break;
+        };
+        at += used + 1;
+    }
+    at
+}
+
+fn waited(cmd: &Command) -> Option<usize> {
+    let (head, args) = cmd.words.split_first()?;
+    let waits = system_name(head).is_some_and(|name| WAITS.contains(&name));
+    if !waits || cmd.env.iter().any(|set| set.starts_with("PATH")) {
+        return None;
+    }
+    let at = past_options(args)?;
+    let consumed = args.get(..at)?;
+    let next = args.get(at)?;
+    let expands = [&cmd.glob, &cmd.open]
+        .iter()
+        .any(|flags| flags.get(at + 1) == Some(&true));
+    let command = !next.is_empty()
+        && !expands
+        && !cmd.words.iter().skip(at + 1).any(|word| word.contains('$'))
+        && !next.starts_with(['-', '~'])
+        && !assignment(next)
+        && !read_by_its_head(cmd.words.get(at + 1..)?)
+        && strip(&without(cmd, at + 1)).before.is_empty();
+    (command && consumed.iter().all(|word| plain(word))).then_some(at + 1)
+}
+
+pub(crate) fn behind_waits(cmd: &Command) -> Command {
+    let mut found = cmd.clone();
+    for _ in 0..WRAPS_MOST {
+        let Some(at) = waited(&found) else {
+            break;
+        };
+        found = without(&found, at);
+    }
+    found
 }
 
 #[cfg(test)]

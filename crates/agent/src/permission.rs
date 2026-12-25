@@ -1,6 +1,8 @@
 use crate::ask_card::{self, CardAsk, Why};
 use crate::auto_hard_ask::user_decides;
-use crate::auto_review::{Auto, Call, ReviewLog, Reviewer, Tally, BY};
+use crate::auto_review::{
+    Auto, Call, ReviewLog, Reviewer, Tally, BUSY, BY, CHANGED_SINCE, SANDBOXED_FIRST,
+};
 use crate::display::plain;
 use crate::rules::{self, Decision, Doubt, Rules};
 use crate::sandbox_paths::DENIED_PATH;
@@ -8,7 +10,7 @@ use crate::sandbox_permissions::{prompt_grant, Access, Gate};
 use crate::sandbox_rules::RULE_REFUSED;
 use crate::secrets::Masker;
 use crate::shell_confined::Place;
-use crate::tools::{Class, ONCE};
+use crate::tools::{flag_of, text_of, Class, ONCE};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
@@ -313,6 +315,10 @@ impl Permissions {
         self.observe_from("", tool_output);
     }
 
+    pub(crate) fn observe_local(&mut self, text: &str) {
+        self.auto.observe_local(text);
+    }
+
     pub(crate) fn observe_from(&mut self, tool: &str, output: &str) {
         self.rule_refused |= tool == "Bash" && output.contains(RULE_REFUSED);
         self.auto.observe(tool, output);
@@ -329,6 +335,87 @@ impl Permissions {
 
     pub(crate) fn wrote(&mut self, path: &std::path::Path) {
         self.auto.wrote(path);
+    }
+
+    pub(crate) fn fetched(&mut self, url: &str) {
+        self.auto.fetched(url);
+    }
+
+    pub(crate) fn ran(&mut self, command: &str) {
+        self.auto.ran(command);
+    }
+
+    pub(crate) fn tried(&mut self, command: &str) {
+        self.auto.tried(command);
+    }
+
+    pub(crate) fn try_sandbox(
+        &mut self,
+        req: &Request,
+        input: &Value,
+        masker: &Masker,
+        note: &mut dyn FnMut(&str, &str, Option<&str>),
+    ) -> Option<Value> {
+        if self.mode != Mode::Auto || self.rule_refused || !self.auto.offline() {
+            return None;
+        }
+        let command = text_of(input, "command")
+            .filter(|_| req.class == Class::Shell && flag_of(input, "unsandboxed"))?;
+        if let Some(rules) = &self.rules {
+            let check = rules.check(req.tool, input, false, masker);
+            let denied = matches!(check.decision, Decision::Deny(_)) || check.doubt.is_some();
+            if denied || rules.named_ask(req.tool, input) {
+                return None;
+            }
+        }
+        let call = Call {
+            req,
+            input,
+            masker,
+            named: false,
+            secret_read: false,
+            confined: false,
+            folder_edit: false,
+            agreed: false,
+        };
+        if !self.auto.sandbox_first(&call, command) {
+            return None;
+        }
+        let mut sandboxed = input.clone();
+        sandboxed.as_object_mut()?.remove("unsandboxed");
+        let detail = masker.mask(&crate::display::command(command));
+        let request = Request {
+            class: req.class,
+            tool: req.tool,
+            detail: &detail,
+            grant: req.grant.clone(),
+        };
+        let (prompter, card) = (self.prompter.take(), self.card.take());
+        let mut allowed = None;
+        let verdict = self.decide_access(
+            &request,
+            &Access::Shell { sandboxed: true },
+            &sandboxed,
+            masker,
+            &mut |state, by, reason| match state {
+                BUSY => note(state, by, reason),
+                "allow" => allowed = Some((by.to_string(), reason.map(str::to_string))),
+                _ => {}
+            },
+        );
+        self.prompter = prompter;
+        self.card = card;
+        if !matches!(verdict, Verdict::Run) {
+            return None;
+        }
+        self.auto.tried(command);
+        let (by, reason) = allowed.unwrap_or_else(|| ("mode".into(), None));
+        let said = match reason {
+            Some(reason) => format!("{SANDBOXED_FIRST} {reason}"),
+            None => SANDBOXED_FIRST.to_string(),
+        };
+        note("allow", &by, Some(&said));
+        Some(sandboxed)
     }
 
     pub(crate) fn wrote_by(&mut self, command: &str) {
@@ -519,7 +606,7 @@ impl Permissions {
         let grant = prompt_grant(&req.grant, &gate);
         let sandboxed = matches!(access, Access::Shell { sandboxed: true });
         let server = matches!(req.class, Class::Mcp | Class::McpRead);
-        let mut look = self.auto.look(&Call {
+        let call = Call {
             req,
             input,
             masker,
@@ -535,7 +622,8 @@ impl Permissions {
             folder_edit: req.class == Class::Edit
                 && matches!(access, Access::Edit { outside: false }),
             agreed: server && !forced && (rule_allows || self.granted.contains(&grant)),
-        });
+        };
+        let mut look = self.auto.look(&call);
         look.deny_rules = path_denies;
         if self.rule_refused && matches!(access, Access::Shell { sandboxed: false }) {
             look.held.get_or_insert_with(|| {
@@ -591,7 +679,16 @@ impl Permissions {
                 .review(req, input, &look, reach, masker, &mut keep)
         };
         if let Some(verdict) = reviewed {
-            return verdict;
+            let judged_as_it_is = !matches!(verdict, Verdict::Run)
+                || req.class != Class::Shell
+                || self.auto.unchanged(&call, &look);
+            if judged_as_it_is {
+                return verdict;
+            }
+            self.auto.decided(req.tool, "ask", CHANGED_SINCE);
+            note("ask", BY, Some(CHANGED_SINCE));
+            let why = Some(Why::Fact(CHANGED_SINCE));
+            return self.gated(req, &grant, input, (masker, why), note, true, None);
         }
         self.gated(
             req,

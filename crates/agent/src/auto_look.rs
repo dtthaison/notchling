@@ -2,7 +2,7 @@ use super::{Auto, QUOTES, RUNS_UNCOMMITTED, RUNS_WRITTEN};
 use crate::auto_hard_ask::{forms, hard_ask, raw_command_ask, starts_itself, user_decides};
 use crate::auto_hard_ask::{mcp_reads, mcp_writes, names_url, MCP_WRITES, RULE_ASKS};
 use crate::auto_review::{INPUT_MAX, TOO_LONG};
-use crate::auto_shell::NOT_PLAIN;
+use crate::auto_shell::{ask_but, INLINE, NOT_PLAIN};
 use crate::git_index::runs_unclean;
 use crate::inline_code::without_quiet_redirects;
 use crate::permission::Request;
@@ -12,6 +12,7 @@ use crate::shell_hard;
 use crate::shell_loose;
 use crate::shell_paths::system_program;
 use crate::shell_reads::only_looks;
+use crate::shell_split::behind_as_lines;
 use crate::shell_trees::Printed;
 use crate::tools::{text_of, Class};
 use serde_json::Value;
@@ -30,6 +31,7 @@ const UNCOMMITTED: &str = "not in Git as it is now";
 const FOLDER: &str = "a folder: what runs is one of its files";
 const PROGRAM: &str = "a program: its content can't be shown";
 
+#[derive(PartialEq)]
 pub struct RunFile {
     pub name: String,
     pub notes: Vec<&'static str>,
@@ -183,7 +185,7 @@ impl Auto {
         let printed = Printed::by(&steps, place);
         let plain = raw.is_none() && !inline && files.is_empty();
         let free = plain && only_looks(given, &steps, place, &printed);
-        let quoted = !free && self.quotes(call.input);
+        let quoted = !free && self.quotes_command(given);
         Look {
             free,
             must_review: quoted || inline || exact.is_some() || !files.is_empty(),
@@ -226,14 +228,30 @@ impl Auto {
     fn look_plain(&self, call: &Call) -> Look {
         let (class, tool) = (call.req.class, call.req.tool);
         let folder = self.folder.as_deref();
-        let quoted = !matches!(class, Class::Read | Class::Free) && self.quotes(call.input);
-        let known_page = class == Class::WebFetch && self.seen.returned_url(call.input);
-        if quoted && !call.folder_edit && !known_page {
-            return Look::held(QUOTES.to_string());
-        }
         let given = text_of(call.input, "command").filter(|_| class == Class::Shell);
+        let fetch = class == Class::WebFetch;
+        let quoted = match given {
+            Some(command) => self.quotes_command(command),
+            None if fetch => self.quotes_fetch(call.input, true),
+            None => !matches!(class, Class::Read | Class::Free) && self.quotes(call.input),
+        };
         let command = given.map(without_quiet_redirects);
         let command = command.as_deref();
+        let query = fetch
+            && text_of(call.input, "url")
+                .and_then(|url| url.split('#').next())
+                .is_some_and(|url| url.contains('?'));
+        let link = if query {
+            self.seen.listed_by_page(call.input)
+        } else {
+            let known_page = fetch && self.seen.returned_url(call.input);
+            let web_only = fetch && quoted && !self.quotes_fetch(call.input, false);
+            let remembered = given.is_some_and(|command| self.seen.ran_before(command));
+            known_page || web_only || remembered
+        };
+        if quoted && !call.folder_edit && !link {
+            return Look::held(QUOTES.to_string());
+        }
         if command.is_some_and(|c| self.seen.runs_written(c, folder)) {
             return Look::held(RUNS_WRITTEN.to_string());
         }
@@ -251,10 +269,36 @@ impl Auto {
         let starts = call.folder_edit && starts_itself(folder, call.input);
         Look {
             free: call.folder_edit && !starts,
-            must_review: quoted && known_page,
+            must_review: quoted && link,
             quoted,
             ..Look::default()
         }
+    }
+
+    pub fn unchanged(&self, call: &Call, judged: &Look) -> bool {
+        let now = self.look(call);
+        now.held.is_none() && now.files == judged.files
+    }
+
+    pub fn sandbox_first(&self, call: &Call, command: &str) -> bool {
+        if self.seen.was_tried(command) {
+            return false;
+        }
+        let inline = user_decides(call.req.tool, INLINE);
+        let runs_code =
+            |held: String| held == RUNS_WRITTEN || held == RUNS_UNCOMMITTED || held == inline;
+        let quiet = behind_as_lines(&without_quiet_redirects(command));
+        self.look(call).held.is_some_and(runs_code)
+            && raw_command_ask(command).is_none()
+            && !shell_hard::names_guarded(command, self.folder.as_deref())
+            && ask_but(&quiet, self.folder.as_deref(), Some(INLINE)).is_none()
+            && self
+                .look(&Call {
+                    confined: true,
+                    ..*call
+                })
+                .held
+                .is_none()
     }
 
     pub fn look(&self, call: &Call) -> Look {

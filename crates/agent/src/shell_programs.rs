@@ -1,6 +1,7 @@
 use crate::auto_shell::{name_of, SCRIPTS, SHELLS};
 use crate::shell_paths::option_values;
 use crate::shell_split::{part_of_name, Command};
+use crate::shell_wraps::behind_waits;
 use std::path::Path;
 
 pub(crate) const PRELOAD_VARS: &[&str] = &[
@@ -22,6 +23,7 @@ const PRELOADS: &[&str] = &[
 ];
 const CODE: &[&str] = &["eval", "print"];
 const NO_CODE: &[&str] = &["test", "run", "help", "version"];
+const FISH_CODE: &[&str] = &["command", "init-command"];
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Program {
@@ -108,6 +110,18 @@ fn takes(name: &str) -> Takes {
             longs: &["unset", "chdir"],
             ..none
         },
+        "fish" => Takes {
+            code: "cC",
+            values: "dofp",
+            longs: &[
+                "debug",
+                "debug-output",
+                "features",
+                "profile",
+                "profile-startup",
+            ],
+            ..none
+        },
         _ if SHELLS.contains(&name) => Takes {
             code: "c",
             values: "oO",
@@ -169,7 +183,7 @@ pub(crate) fn program(name: &str, args: &[String]) -> Program {
         if let Some(long) = arg.strip_prefix("--") {
             let bare = !long.contains('=');
             let long = long.split('=').next().unwrap_or("");
-            if CODE.contains(&long) {
+            if CODE.contains(&long) || name == "fish" && FISH_CODE.contains(&long) {
                 return Program::Text;
             }
             nothing |= NO_CODE.contains(&long);
@@ -425,6 +439,7 @@ pub(crate) fn package_words(cmd: &Command, dir: Option<&Path>) -> Vec<(String, b
 }
 
 pub(crate) fn run_words(cmd: &Command) -> Vec<(String, bool)> {
+    let cmd = &behind_waits(cmd);
     let mut out = preloaded(&cmd.env);
     let Some((head, args)) = cmd.words.split_first() else {
         return out;

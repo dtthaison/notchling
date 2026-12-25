@@ -3,6 +3,7 @@ use crate::auto_shell::name_of;
 use crate::forge::github;
 use crate::shell_paths::{extracts, option_values, unresolved, write_targets, Walk};
 use crate::shell_split::{split, Command};
+use crate::shell_wraps::behind_waits;
 use regex::Regex;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -473,7 +474,7 @@ pub(crate) fn writes_in(
         files: redirects(part),
         dirs: Vec::new(),
     };
-    if let Some((head, args)) = cmd.words.split_first() {
+    if let Some((head, args)) = behind_waits(cmd).words.split_first() {
         let found = targets_of(&name_of(head), args);
         targets.files.extend(found.files);
         targets.dirs.extend(found.dirs);

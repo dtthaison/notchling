@@ -4,6 +4,7 @@ use super::{
 use crate::permission::{Request, Verdict};
 use crate::provider::textform::{coerce, schema_error};
 use crate::provider::ToolCall;
+use crate::sandbox_permissions::Access;
 use crate::tools::ToolContext;
 use crate::transcript::Line;
 use serde_json::Value;
@@ -22,6 +23,12 @@ impl Session<'_> {
         ctx.skill_roots = self.input.skill_roots.clone();
         ctx.set_sandbox(&self.sandbox, self.permissions.mode(), self.spill_dir());
         ctx
+    }
+
+    pub(super) fn own_name(&self, called: &str) -> String {
+        self.registry
+            .get(called)
+            .map_or_else(|| called.to_string(), |tool| tool.spec().name)
     }
 
     pub(super) fn run_tool(
@@ -85,7 +92,7 @@ impl Session<'_> {
         let masker = self.masker.clone();
         let model = self.permissions.reviewer_model();
         let (writer, failed) = (&self.writer, &mut self.transcript_failed);
-        let mut note = |state: &str, by: &str, reason: Option<&str>| {
+        let mut note = |detail: &str, state: &str, by: &str, reason: Option<&str>| {
             if state == crate::auto_review::BUSY {
                 return answer::busy_note(writer.as_ref(), failed, on);
             }
@@ -103,7 +110,7 @@ impl Session<'_> {
                         .then(|| model.clone())
                         .flatten(),
                     detail: (by == crate::auto_review::BY)
-                        .then(|| crate::auto_review::call_detail(&detail)),
+                        .then(|| crate::auto_review::call_detail(detail)),
                 };
                 if w.append(now_ms(), line).is_err() {
                     *failed = true;
@@ -116,13 +123,32 @@ impl Session<'_> {
                 });
             }
         };
-        let verdict = self
-            .permissions
-            .decide_access(&request, &access, &input, &masker, &mut note);
+        let swapped = matches!(access, Access::Shell { sandboxed: false })
+            .then(|| {
+                let command = crate::tools::text_of(&input, "command").unwrap_or_default();
+                let shown = self.masker.mask(&crate::display::command(command));
+                self.permissions
+                    .try_sandbox(&request, &input, &masker, &mut |state, by, reason| {
+                        note(&shown, state, by, reason)
+                    })
+            })
+            .flatten();
+        let verdict = match &swapped {
+            Some(_) => Some(Verdict::Run),
+            None => (!cancel.load(Ordering::SeqCst)).then(|| {
+                self.permissions.decide_access(
+                    &request,
+                    &access,
+                    &input,
+                    &masker,
+                    &mut |state, by, reason| note(&detail, state, by, reason),
+                )
+            }),
+        };
         self.note_spent(spent);
-        if cancel.load(Ordering::SeqCst) {
+        let Some(verdict) = verdict.filter(|_| !cancel.load(Ordering::SeqCst)) else {
             return Ran::failed(CANCELLED_BEFORE_RUN.to_string());
-        }
+        };
         if let Verdict::Refused(reason) = verdict {
             return Ran {
                 content: reason.clone(),
@@ -134,8 +160,17 @@ impl Session<'_> {
                 read: None,
             };
         }
+        let tried_first = swapped.is_some();
+        let sandboxed = tried_first || matches!(access, Access::Shell { sandboxed: true });
+        if let Some(swapped) = swapped {
+            input = swapped;
+        }
         let started = Instant::now();
-        let result = tool.run(&input, &ctx);
+        let mut result = tool.run(&input, &ctx);
+        if tried_first {
+            result.content.push('\n');
+            result.content.push_str(crate::auto_review::SANDBOXED_NOTE);
+        }
         if tool.class() == crate::tools::Class::Edit && !result.is_error {
             if let Some(file) = &ctx.file_access {
                 self.permissions.wrote(&file.path);
@@ -144,6 +179,10 @@ impl Session<'_> {
         if tool.class() == crate::tools::Class::Shell {
             if let Some(command) = crate::tools::text_of(&input, "command") {
                 self.permissions.wrote_by(command);
+                self.permissions.ran(command);
+                if sandboxed {
+                    self.permissions.tried(command);
+                }
             }
         }
         Ran {

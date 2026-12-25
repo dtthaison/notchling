@@ -14,6 +14,8 @@ pub use shell::ShellRun;
 mod input;
 mod kept;
 mod mailbox;
+#[cfg(all(test, unix))]
+mod marks_tests;
 mod network;
 mod slips;
 
@@ -439,6 +441,7 @@ impl<'a> Session<'a> {
 
     fn accept(&mut self, id: &str, text: &str, source: &str, outbox: Option<String>) -> Message {
         let files = self.prompt_files(text);
+        self.observe_attached(&files.blocks);
         let mut message = Self::user_message(text, &files.blocks);
         message.images = files.images;
         self.log(Line::User {
@@ -807,7 +810,8 @@ impl<'a> Session<'a> {
             }
             let masked = self.masker.mask(&ran.content);
             if ran.denial.is_none() && !ran.bad {
-                self.permissions.observe_from(&call.name, &masked);
+                let tool = self.own_name(&call.name);
+                self.permissions.observe_from(&tool, &masked);
                 self.tell_saturated(on);
             }
             self.spills += 1;

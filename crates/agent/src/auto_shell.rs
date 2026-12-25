@@ -7,6 +7,7 @@ use crate::shell_paths::{paths_ask, runs_of, unclear, Walk};
 use crate::shell_programs::{program, Program};
 use crate::shell_sed::{sed_reads, sed_writes};
 use crate::shell_split::{split, Command};
+use crate::shell_wraps::{behind_waits, without};
 use crate::shell_writes::{covers, writes_in};
 use crate::tools::paths;
 use std::path::Path;
@@ -215,6 +216,14 @@ fn has_prefix(args: &[String], prefixes: &[&str]) -> bool {
 }
 
 pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> {
+    ask_but(command, folder, None)
+}
+
+pub(crate) fn ask_but(
+    command: &str,
+    folder: Option<&Path>,
+    skipped: Option<&str>,
+) -> Option<&'static str> {
     if let Some(why) = raw_command_ask(command) {
         return Some(why);
     }
@@ -227,7 +236,8 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
     }
     let after_fetch = |i: usize| {
         parsed.commands[..i].iter().any(|c| {
-            c.words
+            behind_waits(c)
+                .words
                 .first()
                 .is_some_and(|w| matches!(name_of(w).as_str(), "curl" | "wget"))
         })
@@ -235,7 +245,9 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
     let mut walk = Walk::new(folder);
     let mut written: Vec<String> = Vec::new();
     for (i, raw) in parsed.commands.iter().enumerate() {
-        let cmd = walk.expand(raw);
+        let whole = walk.expand(raw);
+        let waits = raw.words.len() - behind_waits(raw).words.len();
+        let cmd = without(&whole, waits);
         let dir = walk.dir();
         let dir = dir.as_deref();
         let name = cmd.words.first().map(|w| name_of(w)).unwrap_or_default();
@@ -246,6 +258,7 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
                 .any(|file| written.iter().any(|w| covers(w, file)))
         };
         let why = command_ask(&cmd, dir, folder, &Check::Exact)
+            .filter(|why| Some(*why) != skipped)
             .or_else(|| paths_ask(&cmd, dir, &Check::Exact))
             .or_else(|| (reads_input && after_fetch(i)).then_some(STDIN))
             .or_else(|| runs_new().then_some(RUNS_NEW));
@@ -254,7 +267,7 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
         }
         let part = parsed.parts.get(i).map(|part| &part[..]).unwrap_or("");
         written.extend(writes_in(part, &cmd, dir, folder));
-        if !walk.step(&cmd) {
+        if !walk.step(&whole) {
             return Some(NOT_PLAIN);
         }
     }
@@ -356,6 +369,7 @@ pub(crate) fn command_ask(
                 )
             })
             .then_some(INSTALLS),
+        "bun" if check.exact() && matches!(program(name, args), Program::Text) => Some(INLINE),
         "npm" | "pnpm" | "yarn" | "bun" => package_ask(name, cmd, folder, root, check),
         "pip" | "pip3" | "uv" => pip_ask(args),
         "cargo" | "go" | "gem" | "rustup" => {
@@ -363,12 +377,26 @@ pub(crate) fn command_ask(
         }
         _ if name.starts_with("mkfs") || name.starts_with("newfs") => Some(DISK),
         _ if tells_about_itself(name, args) => None,
-        _ if SHELLS.contains(&name) => (program(name, args) == Program::Input).then_some(STDIN),
+        _ if SHELLS.contains(&name) => shell_ask(name, cmd, check),
         _ if SCRIPTS.contains(&name) => script_ask(name, args),
         _ if WRAPPERS.contains(&name) => Some(WRAPS),
         _ if REMOTES.contains(&name) => Some(REMOTE),
         _ if PACKAGERS.contains(&name) => Some(INSTALLS),
         _ if SYSTEM_TOOLS.contains(&name) => Some(SYSTEM),
+        _ => None,
+    }
+}
+
+fn shell_ask(name: &str, cmd: &Command, check: &Check) -> Option<&'static str> {
+    let args = cmd.words.get(1..)?;
+    match program(name, args) {
+        Program::Input => Some(STDIN),
+        Program::Text if check.exact() => Some(NOT_PLAIN),
+        Program::File(at) if check.exact() => args
+            .iter()
+            .take(at + 1)
+            .any(|arg| unclear(cmd, arg))
+            .then_some(NOT_PLAIN),
         _ => None,
     }
 }

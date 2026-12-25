@@ -111,3 +111,12 @@ fn running_a_file_written_this_session_is_seen() {
         assert!(!seen.runs_written(command, Some(&folder)), "{command}");
     }
 }
+
+#[test]
+fn a_long_run_of_separators_in_a_link_is_read_quickly() {
+    let mut seen = Provenance::default();
+    let line = format!("https://a.b/?{}", "&".repeat(100_000));
+    let started = std::time::Instant::now();
+    seen.observe_from("Bash", &line);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
