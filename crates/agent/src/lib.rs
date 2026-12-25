@@ -38,6 +38,7 @@ mod rules;
 pub mod run;
 pub mod secrets;
 mod shell_braces;
+mod shell_changes;
 mod shell_confined;
 mod shell_denied;
 #[cfg(all(test, unix))]
@@ -47,6 +48,7 @@ mod shell_git;
 mod shell_hard;
 #[cfg(all(test, unix))]
 mod shell_hard_tests;
+mod shell_known;
 mod shell_literal;
 #[cfg(all(test, unix))]
 mod shell_look_tests;

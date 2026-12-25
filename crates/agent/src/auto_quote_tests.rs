@@ -423,5 +423,8 @@ mod network;
 #[path = "auto_shapes_tests.rs"]
 mod shapes;
 
+#[path = "auto_known_tests.rs"]
+mod known;
+
 #[path = "auto_lost_tests.rs"]
 mod lost;

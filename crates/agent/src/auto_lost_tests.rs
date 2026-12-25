@@ -3,15 +3,13 @@ use super::look::committed;
 use super::*;
 use crate::shell_confined::THROUGH_NOTCHLING;
 
-const LOSES: &str = "may throw away uncommitted work";
+pub(super) const LOSES: &str = "may throw away uncommitted work";
 const ALREADY_RAN: &str = "It already ran in the sandbox, so some steps may be done.";
 
 const LOST: &[&str] = &[
     "for f in $(git ls-files -mo --exclude-standard); do rm \"$f\"; done",
     "git ls-files -mo | while read -r f; do rm \"$f\"; done",
     "for f in *.txt; do rm \"$f\"; done",
-    "for f in notes.txt; do rm \"$f\"; done",
-    "f=notes.txt; rm \"$f\"",
     "f=$(cat list); rm \"$f\"",
     "rm \"$MADE\"",
     "rm $(cat list)",
@@ -19,20 +17,14 @@ const LOST: &[&str] = &[
     "unlink \"$MADE\"",
     "sh -c 'rm \"$1\"' _ \"$MADE\"",
     "sh -c \"rm $(cat list)\"",
-    "f=notes.txt; sh -c \"rm $f\"",
     "remove() { rm \"$1\"; }; remove notes.txt",
     "for f in $(cat list); do mv other.txt \"$f\"; done",
-    "for f in notes.txt; do mv other.txt \"$f\"; done",
-    "for f in notes other; do mv $f.txt one.txt; done",
     "mv other.txt \"$MADE\"",
     "cat list | xargs mv other.txt",
     "cat list | xargs -I{} mv other.txt {}",
     "truncate -s 0 \"$MADE\"",
-    "for f in notes.txt; do truncate -s 0 $f; done",
     "cat list | xargs truncate -s 0",
     "for f in $(git diff --name-only); do git checkout \"$f\"; done",
-    "for f in notes.txt; do git checkout \"$f\"; done",
-    "f=notes.txt; git checkout \"$f\"",
     "git diff --name-only | xargs git checkout",
     "git checkout \"$MADE\"",
     "git checkout $(git diff --name-only)",
@@ -54,11 +46,7 @@ const LOST: &[&str] = &[
     "find . -name notes.txt -exec git checkout {} ';'",
     "trap 'rm \"$MADE\"' EXIT",
     "command rm \"$MADE\"",
-    "for f in notes.txt; do /bin/rm $f; done",
-    "R=rm; $R notes.txt",
     "git ls-files -m | xargs git rm -f",
-    "git mv notes.txt x.txt && f=x.txt && rm \"$f\"",
-    "echo y > notes.txt; f=notes.txt; rm \"$f\"",
 ];
 
 const KEPT: &[&str] = &[
@@ -96,7 +84,7 @@ const UNSEEN_ARGS: &[&str] = &[
     "cat cmd.txt | xargs -I% sh -c '% --help'",
 ];
 
-fn started() -> Run {
+pub(super) fn started() -> Run {
     let run = committed(&[
         ("notes.txt", "x\n"),
         ("other.txt", "y\n"),
@@ -111,7 +99,7 @@ fn held_in_the_sandbox(command: &str) -> Option<String> {
     started().shell(true, command)
 }
 
-fn tried_first(run: &mut Run, command: &str, field: &str) -> bool {
+pub(super) fn tried_first(run: &mut Run, command: &str, field: &str) -> bool {
     let input = json!({"command": command, field: true});
     let request = Request {
         class: Class::Shell,
@@ -126,7 +114,7 @@ fn tried_first(run: &mut Run, command: &str, field: &str) -> bool {
     tried.is_some()
 }
 
-fn asks_everywhere(commands: &[&str], why: &str) {
+pub(super) fn asks_everywhere(commands: &[&str], why: &str) {
     let mut missed = Vec::new();
     for command in commands {
         let held = held_in_the_sandbox(command).unwrap_or_default();
@@ -191,7 +179,8 @@ fn a_loop_may_remove_temporary_files_and_a_place_out_of_reach_asks_unsandboxed()
     run.reach(true, place);
     let there = format!("for f in a b; do rm {}/$f; done", at.display());
     assert_eq!(run.shell(true, &there), None);
-    let elsewhere = format!("f={}/a; rm \"$f\"", apart.path().display());
+    let apart = apart.path().display();
+    let elsewhere = format!("f={apart}/a; f={apart}/b; rm \"$f\"");
     assert_eq!(run.shell(true, &elsewhere), None);
     let held = run.shell(false, &elsewhere).unwrap_or_default();
     assert!(held.contains(LOSES), "{held}");

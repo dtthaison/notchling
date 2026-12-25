@@ -4,6 +4,7 @@ use crate::shell_confined::{Place, REMOVERS};
 use crate::shell_hard::names_the_folder_first;
 use crate::shell_loose::{Step, WRITES};
 use crate::shell_paths::GLOBS;
+use crate::shell_reader::TEMP;
 use crate::shell_writes::{covers, writes_in};
 use std::path::{Path, PathBuf};
 
@@ -46,7 +47,9 @@ struct Work<'a> {
 pub(crate) fn ask(steps: &[Step], place: &Place, confined: bool) -> Option<&'static str> {
     let named = |step: &&Step| {
         let from_a_file = |word: &String| word.starts_with(FROM_A_FILE);
-        step.many || step.cmd.filled.contains(&true) || step.cmd.words.iter().any(from_a_file)
+        let mut words = step.cmd.words.iter().zip(&step.cmd.filled);
+        let unseen = words.any(|(word, filled)| *filled && !temporary(place, word));
+        step.many || unseen || step.cmd.words.iter().any(from_a_file)
     };
     let mut steps_named = steps.iter().filter(named).peekable();
     steps_named.peek()?;
@@ -69,6 +72,13 @@ fn made_by(steps: &[Step], folder: Option<&Path>) -> Vec<String> {
         }
     };
     steps.iter().flat_map(of).collect()
+}
+
+fn temporary(place: &Place, word: &str) -> bool {
+    let leaves = |part: &str| part == ".." || part.starts_with('.') && part.contains(GLOBS);
+    word.strip_prefix(TEMP).is_some_and(|rest| {
+        !rest.contains('$') && !rest.split('/').any(leaves) && place.trusts("mktemp")
+    })
 }
 
 fn known(word: &str) -> bool {
@@ -174,7 +184,9 @@ impl Work<'_> {
             let mut made = self.made.iter();
             !exists(&path) && made.any(|own| named.iter().any(|named| covers(own, named)))
         };
-        self.place.removable(dir, target, self.confined) || at(dir, target).is_some_and(made)
+        temporary(self.place, target)
+            || self.place.removable(dir, target, self.confined)
+            || at(dir, target).is_some_and(made)
     }
 
     fn moves_over(&self, step: &Step) -> bool {

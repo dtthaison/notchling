@@ -1,4 +1,5 @@
 use crate::shell_braces;
+use crate::shell_known::makes_temp;
 use crate::shell_split::EDGE;
 
 pub(crate) const MAX_DEPTH: usize = 6;
@@ -16,6 +17,7 @@ pub(crate) const BEHIND: &str = "\u{1}behind";
 pub(crate) const DEFINES: &str = "\u{1}defines";
 pub(crate) const NOTHING: &str = "\u{1}nothing";
 pub(crate) const PART: &str = "$\u{1}part";
+pub(crate) const TEMP: &str = "$\u{1}parttemp";
 pub(crate) const INPUT: &str = "\u{1}input-";
 const CHOICE: &str = "\u{1}choice";
 const BLANKS: [char; 3] = [' ', '\t', '\n'];
@@ -41,6 +43,8 @@ pub(crate) struct Flat {
     pub choices: Vec<(String, Vec<String>)>,
     pub args: Vec<String>,
     pub odd: bool,
+    pub sums: Vec<String>,
+    pub temps: usize,
     made: usize,
 }
 
@@ -60,6 +64,28 @@ impl Flat {
         let name = format!("{CHOICE}{}", self.choices.len());
         self.choices.push((name.clone(), words));
         Some(format!("${name}"))
+    }
+
+    fn mark_of(&mut self, body: &str) -> &'static str {
+        let temp = makes_temp(body);
+        self.temps += usize::from(temp);
+        if temp {
+            TEMP
+        } else {
+            PART
+        }
+    }
+
+    fn note_braces(&mut self, inner: &str) {
+        let name = inner.trim_start_matches(['!', '#']);
+        let at = name.find(|c| !named(c)).unwrap_or(name.len());
+        let (name, rest) = name.split_at(at);
+        let counts = |rest: &str| !rest.starts_with(['-', '+', '?', '=']);
+        if rest.starts_with('=') || rest.starts_with(":=") {
+            self.sums.push(format!("{name}="));
+        } else if rest.starts_with('[') || rest.strip_prefix(':').is_some_and(counts) {
+            self.sums.push(inner.to_string());
+        }
     }
 
     fn argument(&mut self) -> Option<String> {
@@ -340,7 +366,8 @@ impl Reader<'_> {
     fn part(&mut self, from: usize, to: usize) -> Option<()> {
         let body = text_of(&self.c[from..to]);
         flatten(&body, self.flat, self.depth + 1)?;
-        self.push(PART);
+        let mark = self.flat.mark_of(&body);
+        self.push(mark);
         self.at = to + 1;
         Some(())
     }
@@ -351,6 +378,7 @@ impl Reader<'_> {
             return None;
         }
         self.at = to + 2;
+        self.flat.sums.push(body.clone());
         values(&body, self.flat, self.depth + 1, self.double)
     }
 
@@ -359,7 +387,8 @@ impl Reader<'_> {
         self.flat.odd |= quotes(&self.c[self.at + 1..end]);
         let body = unescaped(&self.c[self.at + 1..end], self.double);
         flatten(&body, self.flat, self.depth + 1)?;
-        self.push(PART);
+        let mark = self.flat.mark_of(&body);
+        self.push(mark);
         self.at = end + 1;
         Some(())
     }
@@ -382,6 +411,7 @@ impl Reader<'_> {
             }
             self.flat.choose(choice.words)?
         } else {
+            self.flat.note_braces(&inner);
             values(&inner, self.flat, self.depth + 1, self.double)?;
             PART.to_string()
         };
@@ -798,7 +828,17 @@ fn values(text: &str, flat: &mut Flat, depth: usize, double: bool) -> Option<()>
                 i += 2;
                 continue;
             }
+            '$' if next == Some('{') => {
+                if let Some(end) = past(&c, i + 1, '}') {
+                    flat.note_braces(&text_of(&c[i + 2..end]));
+                }
+                i += 2;
+                continue;
+            }
             '$' if next == Some('(') => {
+                if let Some((from, to)) = sum(&c, i + 1) {
+                    flat.sums.push(text_of(&c[from..to]));
+                }
                 let end = past(&c, i + 1, ')')?;
                 (text_of(&c[i + 2..end]), end)
             }

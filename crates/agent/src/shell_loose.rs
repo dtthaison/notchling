@@ -1,6 +1,7 @@
 use crate::auto_review::INPUT_MAX;
 use crate::auto_shell::{name_of, SHELLS};
 use crate::shell_dirs::{Dirs, Folders};
+use crate::shell_known::Known;
 use crate::shell_programs::PRELOAD_VARS;
 use crate::shell_reader::{flatten, Flat, Input, INPUT, MAX_DEPTH, MAX_STEPS, OWN};
 use crate::shell_split::{split, Command, Join};
@@ -309,8 +310,12 @@ fn collect(given: Text, from: &Dirs, out: &mut Out) -> Option<()> {
     let lost = given.text.contains("CDPATH");
     let still = flat.texts.len() == 1;
     let mut seen = from.clone();
-    for text in &flat.texts {
+    for (nth, text) in flat.texts.iter().enumerate() {
         let parsed = split(text);
+        let known = match nth {
+            0 if !given.filled => Known::of(given.text, &flat, &values, &parsed),
+            _ => Known::default(),
+        };
         let mut folders = Folders::new(&seen, &parsed.commands, lost, still);
         for (at, raw) in parsed.commands.iter().enumerate() {
             let redirect = folders.redirect(raw);
@@ -331,7 +336,8 @@ fn collect(given: Text, from: &Dirs, out: &mut Out) -> Option<()> {
                 depth: given.depth,
             };
             let filled = given.filled.then(|| raw.all_filled());
-            let readings = values.readings(filled.as_ref().unwrap_or(raw), &here);
+            let known = known.words(raw, at);
+            let readings = values.readings(filled.as_ref().unwrap_or(raw), &here, &known);
             room = room.checked_sub(readings.iter().map(|cmd| cmd.words.len()).sum())?;
             bytes = bytes.checked_sub(readings.iter().map(Command::size).sum())?;
             for cmd in &readings {
