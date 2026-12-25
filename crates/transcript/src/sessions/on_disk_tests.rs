@@ -197,3 +197,21 @@ fn a_lane_with_no_jobs_folder_holds_nothing() {
     let (_tmp, _, lane) = rig("ondisk-none");
     assert_eq!(lane_jobs(&lane, &[], &|_| RUNS).unwrap(), []);
 }
+
+#[test]
+fn a_lane_without_its_link_finds_the_conversation_in_the_main_login() {
+    let (tmp, roots, lane) = rig("on-disk-unlinked");
+    tmp.write(
+        "lane-b/jobs/job-a/state.json",
+        &state("working", "2026-12-24T14:36:20Z"),
+    );
+    assert!(going(&roots, &lane, Process::Gone).is_empty());
+    let folder = roots.main_dir.join("projects/-tmp-demo");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(format!("{ID}.jsonl"));
+    std::fs::write(&file, "{}\n").unwrap();
+    assert_eq!(going(&roots, &lane, Process::Gone), ["job-a"]);
+    let rows = agents_on_disk(&roots, &|_| Process::Gone);
+    let found = rows.iter().find_map(|row| row.transcript_path.as_deref());
+    assert_eq!(found, file.to_str());
+}

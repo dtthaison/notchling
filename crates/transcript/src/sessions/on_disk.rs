@@ -25,19 +25,24 @@ pub fn agents_on_disk(roots: &Roots, process: &dyn Fn(u32) -> Process) -> Vec<Ag
                 .config_dir
                 .as_deref()
                 .map_or_else(|| roots.main_dir.clone(), PathBuf::from);
-            row.transcript_path = conversation_file(&dir, row);
+            row.transcript_path =
+                conversation_file(&dir, std::slice::from_ref(&roots.main_dir), row);
         }
     }
     rows
 }
 
-fn conversation_file(dir: &Path, row: &Agent) -> Option<String> {
-    let projects = dir.join("projects").to_string_lossy().into_owned();
-    [row.resume_session_id.as_deref(), Some(row.id.as_str())]
-        .into_iter()
-        .flatten()
-        .filter(|id| !id.is_empty())
-        .find_map(|id| find_transcript(&projects, id, &row.cwd))
+fn conversation_file(dir: &Path, others: &[PathBuf], row: &Agent) -> Option<String> {
+    let ids = [row.resume_session_id.as_deref(), Some(row.id.as_str())];
+    std::iter::once(dir)
+        .chain(others.iter().map(PathBuf::as_path))
+        .map(|dir| dir.join("projects").to_string_lossy().into_owned())
+        .find_map(|projects| {
+            ids.into_iter()
+                .flatten()
+                .filter(|id| !id.is_empty())
+                .find_map(|id| find_transcript(&projects, id, &row.cwd))
+        })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,7 +83,7 @@ pub fn terminal_runs(dir: &Path, process: &dyn Fn(u32) -> Process) -> bool {
         .any(|session| session.get("jobId").and_then(Value::as_str).is_none())
 }
 
-fn unfinished(dir: &Path, id: &str, state: &Value) -> bool {
+fn unfinished(dir: &Path, others: &[PathBuf], id: &str, state: &Value) -> bool {
     let word = state.get("state").and_then(Value::as_str);
     if word.is_some_and(|word| ENDED.contains(&word)) {
         return false;
@@ -87,7 +92,7 @@ fn unfinished(dir: &Path, id: &str, state: &Value) -> bool {
     row.group != AgentGroup::Completed
         && (row.command.is_some()
             || row.transcript_path.is_some()
-            || conversation_file(dir, &row).is_some())
+            || conversation_file(dir, others, &row).is_some())
 }
 
 fn session_of(state: &Value) -> Option<&str> {
@@ -142,9 +147,9 @@ pub fn lane_jobs(
         .map(|(id, live)| {
             let state = read_json(&base.join("jobs").join(&id).join("state.json"));
             let going = live
-                || state
-                    .as_ref()
-                    .is_some_and(|state| unfinished(base, &id, state) && !went_on(&id, state));
+                || state.as_ref().is_some_and(|state| {
+                    unfinished(base, others, &id, state) && !went_on(&id, state)
+                });
             LaneJob {
                 runs: running.contains(&id),
                 id,
