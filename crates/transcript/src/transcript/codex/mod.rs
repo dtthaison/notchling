@@ -39,6 +39,14 @@ pub struct Meta {
     pub title: Option<String>,
 }
 
+pub fn rollout_session(name: &str) -> Option<&str> {
+    let rest = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+    if rest.as_bytes().get(19) != Some(&b'-') {
+        return None;
+    }
+    rest.get(20..).filter(|id| !id.is_empty())
+}
+
 pub fn user_text(payload: &Value) -> Option<String> {
     let parts: Vec<&str> = payload
         .get("content")

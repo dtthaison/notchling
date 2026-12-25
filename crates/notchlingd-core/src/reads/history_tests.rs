@@ -140,3 +140,49 @@ fn history_pages_by_cursor_and_refuses_a_bad_one() {
             .is_err());
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn history_lists_codex_sessions_of_this_organization_only() {
+    let rig = rigged("hist-codex");
+    let root = rig.data.parent().unwrap();
+    let day = root.join("codex/sessions/2026/11/07");
+    std::fs::create_dir_all(&day).unwrap();
+    let (work, other) = (
+        format!("{}/x", rig.work_dir),
+        format!("{}/y", rig.other_dir),
+    );
+    for (id, cwd, age) in [("cx-mine", &work, 150), ("cx-theirs", &other, 160)] {
+        let path = day.join(format!("rollout-2026-11-07T08-00-00-{id}.jsonl"));
+        std::fs::write(
+            &path,
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"cwd\":\"{cwd}\"}}}}\n{{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"role\":\"user\",\"content\":[{{\"type\":\"input_text\",\"text\":\"Codex {id}\"}}]}}}}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs_f64(NOW - f64::from(age)))
+            .unwrap();
+    }
+    rig.ops
+        .attach_every(Arc::new(crate::every_session::EverySession::new(
+            &crate::layout::Layout {
+                claude_dir: rig.home.join(".claude"),
+                data_dir: rig.data.clone(),
+                socket: root.join("socket"),
+                socket_given: false,
+                fixture: true,
+            },
+        )));
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    let reply = history(&rig, json!({}));
+    assert_eq!(
+        ids(&reply),
+        ["gone-1", "mine-new", "codex:cx-mine", "mine-old"]
+    );
+    assert!(!reply.to_string().contains("cx-theirs"));
+}

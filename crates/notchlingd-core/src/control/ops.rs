@@ -14,10 +14,11 @@ use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::limits::renew::renew_command;
 use notchling_engine::outbox::Via;
 use notchling_engine::reply::plan as keys_plan;
-use notchling_engine::sessions::history::{self, Item};
+use notchling_engine::sessions::history;
 use notchling_engine::sessions::lanes::{lane_at_path, read_lanes};
-use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget, Lane};
+use notchling_engine::sessions::{AgentTarget, Lane};
 use notchling_engine::tools::notchling_agent::remove::{self as agent_remove, Refusal};
+use notchling_engine::tools::past;
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -97,42 +98,6 @@ fn refused(e: PlanError) -> ApiError {
     bad(e.to_string())
 }
 
-pub fn agent_from_history(item: Item) -> Agent {
-    let project = Path::new(&item.folder)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    Agent {
-        id: item.id.clone(),
-        name: if item.title.is_empty() {
-            project.clone()
-        } else {
-            item.title
-        },
-        project,
-        cwd: item.folder.clone(),
-        group: AgentGroup::Completed,
-        label: "Exited".to_string(),
-        detail: None,
-        since_ms: item.modified_ms,
-        target: AgentTarget::Resume {
-            session_id: item.id,
-            cwd: item.folder,
-        },
-        suggested_reply: None,
-        transcript_path: item.path,
-        host: String::new(),
-        headless: false,
-        config_dir: item.config_dir,
-        command: None,
-        resume_session_id: None,
-        at_prompt: false,
-        node: None,
-        worktree_path: None,
-        blocker: None,
-    }
-}
-
 impl ActingOps {
     pub fn resume_session(&self, args: &Value) -> Result<Value, ApiError> {
         if !self.acting.is_on() {
@@ -149,7 +114,7 @@ impl ActingOps {
                 let sources = history::sources(&self.roots);
                 history::History::new()
                     .find(&sources, id)
-                    .map(agent_from_history)
+                    .map(past::agent)
                     .ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))?
             }
         };

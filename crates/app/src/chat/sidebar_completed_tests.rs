@@ -4,6 +4,7 @@ use crate::chat::sidebar::tests::session;
 use crate::chat::sidebar::{sidebar_model, SidebarModel};
 use notchling_engine::sessions::history;
 use notchling_engine::sessions::history::Kind;
+use notchling_engine::sessions::{AgentGroup, AgentTarget};
 
 const NOW: i64 = 1_000_000_000_000;
 
@@ -355,4 +356,28 @@ fn a_real_ended_row_still_wins_when_the_past_rows_are_rebuilt() {
     let past = past_of(vec![item("same", "From file", 2_000)], None);
     let all = with_past(vec![real.clone()], &[], &past);
     assert_eq!(all, vec![real]);
+}
+
+#[test]
+fn a_finished_codex_session_from_the_history_is_a_codex_row_listed_once() {
+    let old = item("codex:old-1", "Codex past", 90_000_000);
+    let row = session_of(&old);
+    assert_eq!(row.tool, Tool::Codex);
+    assert_eq!(row.agent.session_id().as_deref(), Some("old-1"));
+    assert_eq!(row.agent.label, markers::EXITED);
+
+    let past = past_of(vec![old, item("codex:live-1", "From file", 5_000)], None);
+    let mut live = session("codex:live-1", AgentGroup::Completed, None, Tool::Codex);
+    live.agent.label = "Idle".into();
+    live.agent.name = "Listed".into();
+    let listed = vec![live];
+    let sessions = with_past(listed.clone(), &[], &past);
+    let ids: Vec<&str> = sessions.iter().map(|s| s.agent.id.as_str()).collect();
+    assert_eq!(ids, ["codex:live-1", "codex:old-1"]);
+    let skip = hidden_ids(&sessions, &past);
+    assert!(skip.contains("codex:live-1"));
+    assert!(!skip.contains("codex:old-1"));
+    let open = model(true, &sessions, &past);
+    assert_eq!(names(&open), ["Codex past"]);
+    assert_eq!(open.sections, model(false, &listed, &Past::new()).sections);
 }

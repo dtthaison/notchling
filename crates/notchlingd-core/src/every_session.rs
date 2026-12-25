@@ -6,6 +6,7 @@ use notchling_cluster::Qualified;
 use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
 use notchling_engine::contract::flows::delegate_jobs;
 use notchling_engine::contract::Tool as RowTool;
+use notchling_engine::sessions::history;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::app_store;
 use notchling_engine::tools::agy::summaries::{self, Row};
@@ -41,6 +42,8 @@ pub const NOTCHLING: &str = "notchling";
 
 pub struct EverySession {
     agent_home: PathBuf,
+    data_dir: PathBuf,
+    past: Vec<history::Source>,
     kept: Arc<Kept>,
     keeper: Mutex<Option<Keeper>>,
     agy: OnceLock<Arc<AgyOps>>,
@@ -91,12 +94,26 @@ impl EverySession {
             antigravity_app_source(&roots),
             notchling_source(&roots),
         ];
-        EverySession::of(agent_home, Kept::new(jobs, sources))
+        let mut past = Vec::new();
+        if !roots.codex_sessions.as_os_str().is_empty() {
+            past.push(history::Source::codex(roots.codex_sessions.clone()));
+        }
+        if !agent_home.as_os_str().is_empty() {
+            past.push(history::Source::notchling(notchling_list::sessions_dir(
+                &agent_home,
+            )));
+        }
+        let mut every = EverySession::of(agent_home, Kept::new(jobs, sources));
+        every.data_dir = roots.data_dir;
+        every.past = past;
+        every
     }
 
     fn of(agent_home: PathBuf, kept: Kept) -> EverySession {
         EverySession {
             agent_home,
+            data_dir: PathBuf::new(),
+            past: Vec::new(),
             kept: Arc::new(kept),
             keeper: Mutex::new(None),
             agy: OnceLock::new(),
@@ -123,6 +140,17 @@ impl EverySession {
 
     pub fn agent_home(&self) -> &Path {
         &self.agent_home
+    }
+
+    pub fn past_sources(&self) -> &[history::Source] {
+        &self.past
+    }
+
+    pub fn delegated_ids(&self) -> HashSet<String> {
+        if self.data_dir.as_os_str().is_empty() {
+            return HashSet::new();
+        }
+        delegate_jobs::hidden(&delegate_jobs::read(&self.data_dir))
     }
 
     pub fn attach_agy(&self, agy: Arc<AgyOps>) {

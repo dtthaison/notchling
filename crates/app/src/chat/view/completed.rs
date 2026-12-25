@@ -18,9 +18,8 @@ impl ChatView {
 
     pub(super) fn preview_completed(&mut self, short: bool, cx: &mut Context<Self>) {
         self.completed_open = true;
-        let roots = self.root.roots();
-        let skip = hidden_ids(&self.sessions, &self.past);
-        let sources = history::sources(&roots);
+        let skip = self.past_skip();
+        let sources = self.root.history_sources();
         let limit = if short { 4 } else { history::PAGE };
         let page = self.past.history.page(&Query {
             sources: &sources,
@@ -51,16 +50,22 @@ impl ChatView {
         }
     }
 
+    fn past_skip(&self) -> HashSet<String> {
+        let mut skip = hidden_ids(&self.sessions, &self.past);
+        skip.extend(crate::chat::delegated::hidden(&self.root.delegations()));
+        skip
+    }
+
     fn fetch_past(&mut self, request: Request, cx: &mut Context<Self>) {
         let history = self.past.history.clone();
-        let roots = self.root.roots();
-        let skip: HashSet<String> = hidden_ids(&self.sessions, &self.past);
+        let root = self.root.clone();
+        let skip = self.past_skip();
         cx.spawn(async move |this, cx| {
             let ask = request.clone();
             let page = cx
                 .background_executor()
                 .spawn(async move {
-                    let sources = history::sources(&roots);
+                    let sources = root.history_sources();
                     history.page(&Query {
                         sources: &sources,
                         ended: Vec::new(),
