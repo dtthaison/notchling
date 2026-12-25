@@ -49,6 +49,36 @@ pub fn scratch(tag: &str) -> Dir {
     Dir(dir)
 }
 
+pub fn fake_daemon() -> PathBuf {
+    static MADE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    MADE.get_or_init(|| {
+        let me = std::env::current_exe().unwrap();
+        let built = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("fake-daemon")
+            .join(me.file_name().unwrap());
+        let binary = built.join("debug").join("notchling");
+        std::fs::create_dir_all(built.join("debug")).unwrap();
+        std::fs::write(built.join("CACHEDIR.TAG"), "").unwrap();
+        let made = |path: &Path| {
+            let meta = path.metadata().ok()?;
+            Some((meta.len(), meta.modified().ok()?))
+        };
+        let (size, changed) = made(&me).unwrap();
+        if made(&binary).is_none_or(|(had, at)| had != size || at < changed) {
+            let new = built.join(format!("new-{}", std::process::id()));
+            std::fs::copy(&me, &new).unwrap();
+            std::fs::File::options()
+                .append(true)
+                .open(&new)
+                .and_then(|file| file.set_modified(std::time::SystemTime::now()))
+                .unwrap();
+            std::fs::rename(&new, &binary).unwrap();
+        }
+        binary
+    })
+    .clone()
+}
+
 pub fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {

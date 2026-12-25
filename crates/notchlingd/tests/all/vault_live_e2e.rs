@@ -160,16 +160,8 @@ fn mac(tag: &str) -> Mac {
     for made in [root.join("notchling"), home.clone(), folder.clone()] {
         std::fs::create_dir_all(made).unwrap();
     }
-    let built = dir.0.join("built");
-    let binary = built.join("debug").join("notchling");
-    std::fs::create_dir_all(built.join("debug")).unwrap();
-    std::fs::write(built.join("CACHEDIR.TAG"), "").unwrap();
-    let me = std::env::current_exe().unwrap();
-    if cfg!(target_os = "macos") || std::fs::hard_link(&me, &binary).is_err() {
-        std::fs::copy(&me, &binary).unwrap();
-    }
     let socket = common::socket(&root);
-    let daemon = Command::new(&binary)
+    let daemon = Command::new(common::fake_daemon())
         .args([
             "--exact",
             "vault_live_e2e::the_fake_daemon_these_tests_start",
