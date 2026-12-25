@@ -1,8 +1,9 @@
 use crate::log_audit_tests::{called, rig, T0};
 use crate::log_bus::Sink;
+use crate::log_check_months::{months, since as selected_since, walk_all};
 use crate::log_checks::Report;
 use crate::log_checks_tests::{wire, Wired};
-use notchling_events::audit_check::{check, CheckInput};
+use notchling_events::audit_check::{check, CheckInput, Walk};
 use notchling_events::audit_line::read_head;
 use notchling_events::kinds::choices::PruneReason;
 use notchling_events::kinds::security_log::ChainReason;
@@ -326,4 +327,50 @@ fn it_does_so_after_a_prune_and_with_an_older_checkpoint() {
         audit("months-pruned", pruned, what, 0);
         audit("months-older", older, what, 1);
     }
+}
+
+#[test]
+fn a_month_removed_after_the_snapshot_is_still_read() {
+    let wired = wire(rig("months-removed"));
+    let month = |k: i64, i: i64| called(T0 + k * 30 * DAY + i);
+    wired.write(vec![month(0, 0), month(0, 1)]);
+    wired.write(vec![month(1, 0), month(1, 1)]);
+    wired.audit.lock().unwrap().flush(true).unwrap();
+    let before = wired.checker.run(true);
+    assert_eq!(before.result, "intact");
+    let key = wired.audit.lock().unwrap().key;
+    let mut dir = wired.rig.dir();
+    let snapshots = months(&dir);
+    for (month, _) in &snapshots {
+        dir.remove(*month).unwrap();
+    }
+    assert!(dir.months().unwrap().is_empty());
+    assert_eq!(selected_since(&snapshots, before.to_n).len(), 1);
+    let mut walk = Walk::new(key.as_ref(), None, None, None);
+    let marks = walk_all(&mut walk, &snapshots);
+    let outcome = walk.finish();
+    assert_eq!(outcome.result.name(), "intact");
+    assert_eq!(outcome.to_n, before.to_n);
+    assert_eq!(marks.len(), snapshots.len());
+}
+
+#[test]
+fn many_blank_lines_at_the_end_do_not_hide_a_month() {
+    let wired = wire(rig("months-blank-tail"));
+    wired.write(vec![called(T0)]);
+    wired.audit.lock().unwrap().flush(true).unwrap();
+    assert_eq!(wired.checker.run(true).result, "intact");
+    wired.write(vec![called(T0 + 1), called(T0 + 2)]);
+    wired.audit.lock().unwrap().flush(true).unwrap();
+    let dir = wired.rig.dir();
+    let path = dir.path_of(dir.months().unwrap()[0]);
+    let mut lines = split(&std::fs::read(&path).unwrap());
+    let last = lines.len() - 1;
+    lines[last] = changed(&lines[last]);
+    let mut bytes = lines.concat();
+    bytes.extend(std::iter::repeat_n(b'\n', 2 * (1 << 20) + 1));
+    std::fs::write(path, bytes).unwrap();
+    let hourly = wired.checker.run(false);
+    assert_eq!(hourly.result, "broken");
+    assert_eq!(hourly.first_bad_n, Some(hourly.to_n));
 }

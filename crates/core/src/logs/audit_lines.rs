@@ -2,13 +2,12 @@ use super::audit_files::{open_options, AuditDir};
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Take};
-use std::path::PathBuf;
 
 pub(super) const MAX_LINE: usize = 1 << 20;
 pub(super) const READ_BUFFER: usize = 64 * 1024;
 
 pub struct MonthSnapshot {
-    path: PathBuf,
+    file: File,
     len: u64,
 }
 
@@ -26,9 +25,9 @@ pub struct MonthLines {
 
 impl AuditDir {
     pub fn snapshot(&self, month: u32) -> io::Result<MonthSnapshot> {
-        let path = self.path_of(month);
-        let len = open_options(false).open(&path)?.metadata()?.len();
-        Ok(MonthSnapshot { path, len })
+        let file = open_options(false).open(self.path_of(month))?;
+        let len = file.metadata()?.len();
+        Ok(MonthSnapshot { file, len })
     }
 }
 
@@ -38,7 +37,7 @@ impl MonthSnapshot {
     }
 
     fn open_at(&self, at: u64) -> io::Result<File> {
-        let mut file = open_options(false).open(&self.path)?;
+        let mut file = self.file.try_clone()?;
         file.seek(SeekFrom::Start(at))?;
         Ok(file)
     }
@@ -85,11 +84,25 @@ impl MonthSnapshot {
             if let Some(line) = text.lines().rev().find(|l| !l.trim().is_empty()) {
                 return Ok(Some(line.to_owned()));
             }
-            if !cut || size > MAX_LINE as u64 {
+            if !cut {
                 return Ok(None);
+            }
+            if size > MAX_LINE as u64 {
+                return self.last_line_from_start();
             }
             size *= 2;
         }
+    }
+
+    fn last_line_from_start(&self) -> io::Result<Option<String>> {
+        let mut lines = self.lines_from(0)?;
+        let mut last = None;
+        while let Some(line) = lines.next_line()? {
+            if !line.text.trim().is_empty() {
+                last = Some(line.text.into_owned());
+            }
+        }
+        Ok(last)
     }
 }
 
