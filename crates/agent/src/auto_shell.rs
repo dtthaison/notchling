@@ -369,6 +369,7 @@ pub(crate) fn command_ask(
                 )
             })
             .then_some(INSTALLS),
+        "bun" if check.exact() && matches!(program(name, args), Program::Text) => Some(INLINE),
         "npm" | "pnpm" | "yarn" | "bun" => package_ask(name, cmd, folder, root, check),
         "pip" | "pip3" | "uv" => pip_ask(args),
         "cargo" | "go" | "gem" | "rustup" => {

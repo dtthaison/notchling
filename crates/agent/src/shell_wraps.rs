@@ -1,6 +1,5 @@
-use crate::auto_shell::{name_of, SCRIPTS, SHELLS};
-use crate::shell_paths::{unclear, SYSTEM_BINS};
-use crate::shell_programs::{program, Program};
+use crate::auto_shell::name_of;
+use crate::shell_paths::SYSTEM_BINS;
 use crate::shell_split::{assignment, read_by_its_head, Command};
 
 const ALARMS: &[&str] = &["alarm shift; exec @ARGV", "alarm shift @ARGV; exec @ARGV"];
@@ -289,30 +288,6 @@ pub(crate) fn past_waits(words: &[String]) -> usize {
     at
 }
 
-fn hands_on_text(cmd: &Command) -> bool {
-    let found = strip(cmd);
-    if found.unread {
-        return true;
-    }
-    let inner = &found.cmd;
-    let Some((head, args)) = inner.words.split_first() else {
-        return false;
-    };
-    if found.before.is_empty() {
-        return false;
-    }
-    let name = name_of(head);
-    let reads_code = SHELLS.contains(&name.as_str()) || SCRIPTS.contains(&name.as_str());
-    head.contains(char::is_whitespace)
-        || unclear(inner, head)
-        || reads_code
-            && match program(&name, args) {
-                Program::Text | Program::Input => true,
-                Program::File(at) => args.iter().take(at + 1).any(|arg| unclear(inner, arg)),
-                Program::Module(_) | Program::Nothing => false,
-            }
-}
-
 fn waited(cmd: &Command) -> Option<usize> {
     let (head, args) = cmd.words.split_first()?;
     let waits = system_name(head).is_some_and(|name| WAITS.contains(&name));
@@ -327,11 +302,11 @@ fn waited(cmd: &Command) -> Option<usize> {
         .any(|flags| flags.get(at + 1) == Some(&true));
     let command = !next.is_empty()
         && !expands
-        && !next.contains('$')
+        && !cmd.words.iter().skip(at + 1).any(|word| word.contains('$'))
         && !next.starts_with(['-', '~'])
         && !assignment(next)
         && !read_by_its_head(cmd.words.get(at + 1..)?)
-        && !hands_on_text(&without(cmd, at + 1));
+        && strip(&without(cmd, at + 1)).before.is_empty();
     (command && consumed.iter().all(|word| plain(word))).then_some(at + 1)
 }
 

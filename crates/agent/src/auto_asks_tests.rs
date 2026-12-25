@@ -378,17 +378,26 @@ fn a_wait_never_hides_shell_text_that_a_wrapper_hands_on() {
 }
 
 #[test]
-fn a_wait_before_a_wrapper_that_runs_a_program_does_not_ask() {
-    let mut run = committed(&[("a.py", "print(1)\n")]);
-    for command in [
-        "timeout 60 uv run pytest -q",
+fn a_wait_before_another_wrapper_or_inline_code_asks() {
+    let mut run = committed(&[("a.py", "print(1)\n"), ("src/index.ts", "1\n")]);
+    let mut flags = crate::rules::Lists::default();
+    flags.deny.push("Bash(fly deploy *)".to_string());
+    run.rules(flags);
+    run.permissions.set_folder(run.folder.path().to_path_buf());
+    let quiet: Vec<_> = [
+        "timeout 60 uv run fly deploy now",
         "timeout 60 uv run python3 a.py",
-        "timeout 60 uv run a.py",
-        "timeout 60 uv run ruff check \"$F\"",
-    ] {
-        assert_eq!(run.shell(false, command), None, "{command}");
-    }
-    assert_eq!(run.asked.count(), 0);
+        "timeout 3 uv run --link-mode copy bash -c 'cat a.py'",
+        "X=deploy; timeout 60 fly $X now",
+        "timeout 3 bun -e 'await fetch(1)'",
+        "timeout 3 bun --eval 'await fetch(1)'",
+        "bun -e 'await fetch(1)'",
+    ]
+    .into_iter()
+    .filter(|command| run.shell(false, command).is_none())
+    .collect();
+    assert_eq!(quiet, Vec::<&str>::new());
+    assert_eq!(run.shell(false, "timeout 3 bun run src/index.ts"), None);
 }
 
 #[test]
