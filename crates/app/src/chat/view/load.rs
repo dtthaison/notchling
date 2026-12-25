@@ -148,7 +148,8 @@ impl ChatView {
                 }
                 Pending::Waiting => true,
                 Pending::GaveUp
-                    if self.selected.as_deref() == Some(agent.draft.as_str())
+                    if (self.selected.as_deref() == Some(agent.draft.as_str())
+                        || self.holds_text(&agent.draft))
                         && !self.source.was_deleted(&agent.row) =>
                 {
                     true

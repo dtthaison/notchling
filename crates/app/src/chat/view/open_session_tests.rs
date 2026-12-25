@@ -337,6 +337,35 @@ fn a_new_agent_session_whose_row_is_late_keeps_the_draft_and_its_text(cx: &mut T
 }
 
 #[gpui::test]
+fn a_late_draft_with_text_waits_for_its_row_after_the_user_left_it(cx: &mut TestAppContext) {
+    let s = Scratch::new("open-late-draft-left");
+    agent_session(&s, "ag-other");
+    let (chat, mut window) = open(cx, s.path());
+    act(&chat, &mut window, |view, cx| {
+        view.show_started_agent("notchling:ag-late", "/w/app", cx)
+    });
+    let draft = selected(&chat, &mut window).expect("the draft is open");
+    type_reply(&chat, &mut window);
+    select(&chat, &mut window, "notchling:ag-other");
+    expire_waits(&chat, &mut window);
+    reload(&chat, &mut window);
+    assert_eq!(
+        selected(&chat, &mut window).as_deref(),
+        Some("notchling:ag-other")
+    );
+    assert!(held(&chat, &mut window).contains(&draft));
+    agent_session(&s, "ag-late");
+    reload(&chat, &mut window);
+    assert_settled(&chat, &mut window, &draft);
+    assert_eq!(
+        selected(&chat, &mut window).as_deref(),
+        Some("notchling:ag-other")
+    );
+    select(&chat, &mut window, "notchling:ag-late");
+    assert_eq!(reply_box(&chat, &mut window), "half a reply");
+}
+
+#[gpui::test]
 fn a_new_claude_job_whose_row_is_late_keeps_the_draft_and_its_text(cx: &mut TestAppContext) {
     let s = Scratch::new("open-late-job-start");
     agent_session(&s, "ag-other");

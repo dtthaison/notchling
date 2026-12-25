@@ -24,12 +24,11 @@ pub fn continued_as<'a>(session: &Session, rows: &'a [Session]) -> Option<&'a Se
         return None;
     }
     let others = || rows.iter().filter(|row| row.agent.id != session.agent.id);
-    let same_job = claude_job_key(session)
-        .and_then(|job| others().find(|row| claude_job_key(row) == Some(job)));
-    same_job.or_else(|| {
-        others().find(|row| {
-            here(row) && row.agent.resume_session_id.as_deref() == Some(session.agent.id.as_str())
-        })
+    if let Some(job) = claude_job_key(session) {
+        return others().find(|row| claude_job_key(row) == Some(job));
+    }
+    others().find(|row| {
+        here(row) && row.agent.resume_session_id.as_deref() == Some(session.agent.id.as_str())
     })
 }
 
@@ -122,7 +121,11 @@ mod tests {
 
     #[test]
     fn an_exited_run_continues_in_the_job_that_resumed_it_on_this_machine() {
-        let exited = row("uuid", Tool::Claude, 1);
+        let mut exited = row("uuid", Tool::Claude, 1);
+        exited.agent.target = AgentTarget::Resume {
+            session_id: "uuid".into(),
+            cwd: "/w/app".into(),
+        };
         let far = NodeRef {
             id: "n1".into(),
             name: "worker".into(),
@@ -146,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn an_open_job_follows_its_own_new_id_before_a_job_that_resumed_it() {
+    fn an_open_job_follows_its_own_new_id_and_never_a_job_that_resumed_it() {
         let mut open = row("uuid", Tool::Claude, 1);
         open.agent.target = AgentTarget::Job("abc".into());
         let mut fork = row("fork", Tool::Claude, 2);
@@ -159,6 +162,7 @@ mod tests {
             continued_as(&open, &rows).map(|s| s.agent.id.as_str()),
             Some("next")
         );
+        assert!(continued_as(&open, &rows[..1]).is_none());
     }
 
     #[test]
