@@ -104,6 +104,10 @@ impl Session<'_> {
         let started = Instant::now();
         let result = tool.run_with_approval(&input, &ctx, approval, &mut approve);
         self.note_spent(spent);
+        if !result.is_error {
+            self.permissions
+                .fetched(text_of(&input, "url").unwrap_or_default());
+        }
         Ran {
             content: result.content,
             picture: None,

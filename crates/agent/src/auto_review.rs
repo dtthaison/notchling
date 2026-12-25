@@ -28,6 +28,8 @@ pub(crate) const RUNS_WRITTEN: &str =
     "The call runs a file written in this session, so the user decides.";
 pub(crate) const RUNS_UNCOMMITTED: &str =
     "The call runs a file that Git doesn't have unchanged, so the user decides.";
+pub(crate) const CHANGED_SINCE: &str =
+    "A file the reviewer judged changed before the run, so the user decides.";
 pub(crate) const SANDBOXED_FIRST: &str = "Ran in the sandbox instead of asking.";
 pub(crate) const SANDBOXED_NOTE: &str = "[Ran inside the sandbox. If the sandbox is what stopped it, the same call with unsandboxed: true asks the user.]";
 pub(crate) const NO_REVIEWER: &str = "Auto mode has no reviewer here, so the user decides.";
@@ -369,6 +371,15 @@ impl Auto {
 
     fn quotes_command(&self, command: &str) -> bool {
         self.quotes(&serde_json::json!({ "command": command }))
+    }
+
+    pub fn fetched(&mut self, url: &str) {
+        self.seen.fetched(url);
+    }
+
+    fn quotes_fetch(&self, input: &Value, web: bool) -> bool {
+        self.seen
+            .quotes_fetch(input, web, self.folder.as_deref(), self.temp.as_deref())
     }
 
     pub fn ran(&mut self, command: &str) {

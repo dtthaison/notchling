@@ -158,7 +158,10 @@ impl Session<'_> {
                 Line::Queued { id, .. } => {
                     self.seed_mailbox(id);
                 }
-                Line::User { id, .. } => {
+                Line::User {
+                    id, attachments, ..
+                } => {
+                    self.observe_attached(attachments);
                     self.seed_mailbox(id);
                     if let Some(turn) = id.strip_prefix('u').and_then(|n| n.parse().ok()) {
                         self.turn = self.turn.max(turn);
@@ -182,9 +185,17 @@ impl Session<'_> {
                             _ => None,
                         }));
                 }
-                Line::ToolResult { call, content, .. } => {
+                Line::ToolResult {
+                    call,
+                    content,
+                    spill,
+                    ..
+                } => {
                     let tool = called.get(call.as_str()).copied().unwrap_or_default();
                     let tool = self.own_name(tool);
+                    if let Some(path) = spill {
+                        self.observe_spilled(&tool, path);
+                    }
                     self.permissions.observe_from(&tool, &joined(content));
                 }
                 Line::Note { kind, text } if kind == crate::auto_review::SPENT_NOTE => {

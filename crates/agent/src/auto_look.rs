@@ -18,11 +18,14 @@ use crate::shell_trees::Printed;
 use crate::tools::{paths, text_of, Class};
 use serde_json::Value;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(crate) const FILES_MAX: usize = 4;
 pub(crate) const FILES_TEXT_MAX: usize = 48_000;
 const PROGRAM_HEAD: usize = 8192;
+const LOCK_TEXT_MAX: usize = 4 * 1024 * 1024;
+const YARN_FOLDER: &str = ".yarn";
+const YARN_FILES_MAX: usize = 256;
 
 const MADE_HERE: &str = "not there yet: this command writes it before running it";
 const CHANGED_HERE: &str = "this command may change it before running it";
@@ -32,6 +35,7 @@ const UNCOMMITTED: &str = "not in Git as it is now";
 const FOLDER: &str = "a folder: what runs is one of its files";
 const PROGRAM: &str = "a program: its content can't be shown";
 
+#[derive(Clone, PartialEq)]
 pub struct RunFile {
     pub name: String,
     pub notes: Vec<&'static str>,
@@ -70,6 +74,11 @@ impl Look {
             ..Look::default()
         }
     }
+}
+
+struct Install {
+    manifest: PathBuf,
+    steered: bool,
 }
 
 enum Content {
@@ -229,24 +238,43 @@ impl Auto {
         let (class, tool) = (call.req.class, call.req.tool);
         let folder = self.folder.as_deref();
         let given = text_of(call.input, "command").filter(|_| class == Class::Shell);
+        let fetch = class == Class::WebFetch;
         let quoted = match given {
             Some(command) => self.quotes_command(command),
+            None if fetch => self.quotes_fetch(call.input, true),
             None => !matches!(class, Class::Read | Class::Free) && self.quotes(call.input),
         };
-        let fetch = class == Class::WebFetch;
-        let known_page = fetch && self.seen.returned_url(call.input);
-        let temp = self.temp.as_deref();
-        let web_only = fetch && quoted && !self.seen.quotes_beyond_web(call.input, folder, temp);
-        let remembered = given.is_some_and(|command| self.seen.ran_before(command));
-        let link = known_page || web_only || remembered;
+        let command = given.map(without_quiet_redirects);
+        let command = command.as_deref();
+        let install = command.and_then(|c| self.install(c));
+        let manifest = command
+            .zip(install.as_ref())
+            .and_then(|(c, install)| self.own_install(c, install, call.masker));
+        let query = fetch
+            && text_of(call.input, "url")
+                .and_then(|url| url.split('#').next())
+                .is_some_and(|url| url.contains('?'));
+        let link = if query {
+            self.seen.listed_by_page(call.input)
+        } else {
+            let known_page = fetch && self.seen.returned_url(call.input);
+            let web_only = fetch && quoted && !self.quotes_fetch(call.input, false);
+            let remembered = given.is_some_and(|command| self.seen.ran_before(command));
+            known_page || web_only || remembered || manifest.is_some()
+        };
         if quoted && !call.folder_edit && !link {
             return Look::held(QUOTES.to_string());
         }
-        let command = given.map(without_quiet_redirects);
-        let command = command.as_deref();
-        let install = |command: &str| self.own_install(command, call.masker);
         let written = command.is_some_and(|c| self.seen.runs_written(c, folder));
-        let mut shown = command.filter(|_| written).and_then(install);
+        if install.is_some_and(|install| install.steered) {
+            let why = if written {
+                RUNS_WRITTEN
+            } else {
+                RUNS_UNCOMMITTED
+            };
+            return Look::held(why.to_string());
+        }
+        let mut shown = manifest.clone().filter(|_| written);
         if written && shown.is_none() {
             return Look::held(RUNS_WRITTEN.to_string());
         }
@@ -261,7 +289,7 @@ impl Auto {
         let unclean = shown.is_none()
             && command.is_some_and(|c| runs_unclean(c, folder, self.tracked.as_ref()));
         if unclean {
-            shown = command.and_then(install);
+            shown = manifest;
             if shown.is_none() {
                 return Look::held(RUNS_UNCOMMITTED.to_string());
             }
@@ -276,6 +304,11 @@ impl Auto {
         }
     }
 
+    pub fn unchanged(&self, call: &Call, judged: &Look) -> bool {
+        let now = self.look(call);
+        now.held.is_none() && now.files == judged.files
+    }
+
     fn changed(&self, path: &Path) -> (bool, bool) {
         let written = forms(None, &path.to_string_lossy())
             .iter()
@@ -283,46 +316,106 @@ impl Auto {
         (written, written || !self.tracked.clean(path))
     }
 
-    fn steers_install(&self, dir: &Path, manifest: &Path) -> bool {
-        let found = |name: &&str| Some(dir.join(name)).filter(|path| path.exists());
+    fn lock_steers(&self, name: &str, path: &Path) -> bool {
+        let (written, unclean) = self.changed(path);
+        written
+            || unclean
+                && !matches!(
+                    content(path, LOCK_TEXT_MAX),
+                    Some(Content::Text(text)) if own_install::registry_only(name, &text)
+                )
+    }
+
+    fn yarn_steers(&self, dir: &Path) -> bool {
+        let top = dir.join(YARN_FOLDER);
+        if std::fs::symlink_metadata(&top).is_err() {
+            return false;
+        }
+        let mut left = vec![top];
+        let mut seen = 0;
+        while let Some(path) = left.pop() {
+            seen += 1;
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                return true;
+            };
+            if seen > YARN_FILES_MAX {
+                return true;
+            }
+            if meta.is_dir() {
+                let Ok(entries) = std::fs::read_dir(&path) else {
+                    return true;
+                };
+                for entry in entries {
+                    let Ok(entry) = entry else {
+                        return true;
+                    };
+                    left.push(entry.path());
+                }
+            } else if !meta.is_file() || self.changed(&path).1 {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn steers_install(&self, dir: &Path, manifest: &Path, shown: bool) -> bool {
+        let there = |name: &str| Some(dir.join(name)).filter(|path| path.exists());
+        let counts = |path: &Path| shown || self.changed(path).1;
         let above = dir.join("package.json");
         let member = above != manifest
             && above.exists()
+            && counts(&above)
             && !matches!(
                 content(&above, FILES_TEXT_MAX),
                 Some(Content::Text(text)) if own_install::self_contained(&text)
             );
         member
-            || dir.join(own_install::WORKSPACE).exists()
+            || there(own_install::WORKSPACE).is_some_and(|path| counts(&path))
             || own_install::SETTINGS
                 .iter()
-                .filter_map(found)
+                .filter_map(|name| there(name))
                 .any(|path| self.changed(&path).1)
             || own_install::LOCKS
                 .iter()
-                .filter_map(found)
-                .any(|path| self.changed(&path).0)
+                .any(|name| there(name).is_some_and(|path| self.lock_steers(name, &path)))
+            || self.yarn_steers(dir)
     }
 
-    fn own_install(&self, command: &str, masker: &Masker) -> Option<RunFile> {
+    fn install(&self, command: &str) -> Option<Install> {
         let folder = self.folder.as_deref()?;
-        let manifest = own_install::manifest(command, Some(folder))?;
-        let root = paths::taken(folder);
-        let others = run_paths(command, Some(folder))
+        let given = own_install::manifest(command, Some(folder))?;
+        let dir = given.parent().and_then(|dir| paths::real(dir).ok());
+        let (Ok(root), Some(dir)) = (paths::real(folder), dir) else {
+            return Some(Install {
+                manifest: given,
+                steered: true,
+            });
+        };
+        let manifest = dir.join("package.json");
+        let shown = self.changed(&manifest).1;
+        let steered = !dir.starts_with(&root)
+            || dir
+                .ancestors()
+                .take_while(|dir| dir.starts_with(&root))
+                .any(|dir| self.steers_install(dir, &manifest, shown));
+        Some(Install { manifest, steered })
+    }
+
+    fn own_install(&self, command: &str, install: &Install, masker: &Masker) -> Option<RunFile> {
+        let manifest = &install.manifest;
+        let others = run_paths(command, self.folder.as_deref())
             .iter()
-            .any(|(path, sure)| *path != manifest && (*sure || self.tracked.exists(path)));
-        let steered = manifest
-            .ancestors()
-            .skip(1)
-            .take_while(|dir| dir.starts_with(&root))
-            .any(|dir| self.steers_install(dir, &manifest));
-        if others || steered || !manifest.starts_with(&root) || !self.place.may_show(&manifest) {
+            .any(|(path, sure)| {
+                paths::real(path).ok().as_ref() != Some(manifest)
+                    && (*sure || self.tracked.exists(path))
+            });
+        if others || install.steered || !self.place.may_show(manifest) {
             return None;
         }
-        let Some(Content::Text(text)) = content(&manifest, FILES_TEXT_MAX) else {
+        let Some(Content::Text(text)) = content(manifest, FILES_TEXT_MAX) else {
             return None;
         };
-        let note = if self.changed(&manifest).0 {
+        let note = if self.changed(manifest).0 {
             WRITTEN
         } else {
             UNCOMMITTED

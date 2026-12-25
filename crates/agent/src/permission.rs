@@ -1,6 +1,8 @@
 use crate::ask_card::{self, CardAsk, Why};
 use crate::auto_hard_ask::user_decides;
-use crate::auto_review::{Auto, Call, ReviewLog, Reviewer, Tally, BUSY, BY, SANDBOXED_FIRST};
+use crate::auto_review::{
+    Auto, Call, ReviewLog, Reviewer, Tally, BUSY, BY, CHANGED_SINCE, SANDBOXED_FIRST,
+};
 use crate::display::plain;
 use crate::rules::{self, Decision, Doubt, Rules};
 use crate::sandbox_paths::DENIED_PATH;
@@ -331,6 +333,10 @@ impl Permissions {
         self.auto.wrote(path);
     }
 
+    pub(crate) fn fetched(&mut self, url: &str) {
+        self.auto.fetched(url);
+    }
+
     pub(crate) fn ran(&mut self, command: &str) {
         self.auto.ran(command);
     }
@@ -596,7 +602,7 @@ impl Permissions {
         let grant = prompt_grant(&req.grant, &gate);
         let sandboxed = matches!(access, Access::Shell { sandboxed: true });
         let server = matches!(req.class, Class::Mcp | Class::McpRead);
-        let mut look = self.auto.look(&Call {
+        let call = Call {
             req,
             input,
             masker,
@@ -612,7 +618,8 @@ impl Permissions {
             folder_edit: req.class == Class::Edit
                 && matches!(access, Access::Edit { outside: false }),
             agreed: server && !forced && (rule_allows || self.granted.contains(&grant)),
-        });
+        };
+        let mut look = self.auto.look(&call);
         look.deny_rules = path_denies;
         if self.rule_refused && matches!(access, Access::Shell { sandboxed: false }) {
             look.held.get_or_insert_with(|| {
@@ -668,7 +675,16 @@ impl Permissions {
                 .review(req, input, &look, reach, masker, &mut keep)
         };
         if let Some(verdict) = reviewed {
-            return verdict;
+            let judged_as_it_is = !matches!(verdict, Verdict::Run)
+                || req.class != Class::Shell
+                || self.auto.unchanged(&call, &look);
+            if judged_as_it_is {
+                return verdict;
+            }
+            self.auto.decided(req.tool, "ask", CHANGED_SINCE);
+            note("ask", BY, Some(CHANGED_SINCE));
+            let why = Some(Why::Fact(CHANGED_SINCE));
+            return self.gated(req, &grant, input, (masker, why), note, true, None);
         }
         self.gated(
             req,

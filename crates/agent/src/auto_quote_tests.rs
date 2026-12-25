@@ -413,3 +413,6 @@ mod look;
 
 #[path = "auto_asks_tests.rs"]
 mod asks;
+
+#[path = "auto_holes_tests.rs"]
+mod holes;

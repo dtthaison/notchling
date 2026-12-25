@@ -2,8 +2,10 @@ use crate::shell_paths::Walk;
 use crate::shell_split::{split, Command};
 use crate::shell_wraps::behind_waits;
 use crate::tools::paths;
+use regex::Regex;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 const SWITCHES: &[&str] = &[
     "--frozen-lockfile",
@@ -37,26 +39,116 @@ const SCRIPTS_RUN_BY_INSTALL: &[&str] = &[
     "dependencies",
     "pnpm:devPreinstall",
 ];
-const SOURCES: &[&str] = &[
+const DEPENDENCIES: &[&str] = &[
     "dependencies",
     "devDependencies",
     "optionalDependencies",
     "peerDependencies",
-    "overrides",
-    "resolutions",
-    "pnpm",
 ];
-const LOCAL: &[&str] = &[
-    ".",
-    "/",
-    "~/",
-    "file:",
-    "link:",
-    "portal:",
-    "workspace:",
-    "patch:",
+const OVERRIDES: &[&str] = &["overrides", "resolutions"];
+const ORDINARY: &[&str] = &[
+    "$schema",
+    "activationEvents",
+    "author",
+    "ava",
+    "babel",
+    "browser",
+    "browserslist",
+    "bugs",
+    "bundleDependencies",
+    "bundledDependencies",
+    "bin",
+    "c8",
+    "categories",
+    "commitlint",
+    "config",
+    "contributes",
+    "contributors",
+    "cpu",
+    "description",
+    "directories",
+    "displayName",
+    "engines",
+    "eslintConfig",
+    "exports",
+    "files",
+    "funding",
+    "homepage",
+    "husky",
+    "icon",
+    "imports",
+    "jest",
+    "jsdelivr",
+    "keywords",
+    "libc",
+    "license",
+    "licenses",
+    "lint-staged",
+    "main",
+    "maintainers",
+    "man",
+    "mocha",
+    "module",
+    "name",
+    "nyc",
+    "os",
+    "peerDependenciesMeta",
+    "postcss",
+    "prettier",
+    "private",
+    "publishConfig",
+    "publisher",
+    "release",
+    "repository",
+    "sideEffects",
+    "size-limit",
+    "source",
+    "style",
+    "stylelint",
+    "type",
+    "typeScriptVersion",
+    "types",
+    "typesVersions",
+    "typings",
+    "unpkg",
+    "version",
+];
+const ARCHIVES: &[&str] = &[".tgz", ".tar.gz", ".tar"];
+const REGISTRIES: &[&str] = &[
+    "https://registry.npmjs.org/",
+    "https://registry.yarnpkg.com/",
 ];
 
+fn pattern(text: &str) -> Regex {
+    Regex::new(text).unwrap_or_else(|e| unreachable!("{e}"))
+}
+
+static VERSION: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"^(?:\^|~>?|[<>]=?|=)?(?:v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?$",
+    )
+});
+static TAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z][A-Za-z0-9._-]*$"));
+static NAME: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"^(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*$")
+});
+static MANAGER: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"^(?:npm|pnpm|yarn|bun)@\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[A-Za-z0-9.=+/_-]+)?$",
+    )
+});
+static ADDRESSED: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"(?i)(?:[a-z][a-z0-9+.-]*://|https?:)[^\s"'`,)}\]]*"#));
+static PINNED: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"(?:\bresolved[ \t]+|\btarball[ \t]*:[ \t]*)["']?([^\s"',}]*)"#));
+static RESOLUTION: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)^[ \t]*resolution:[ \t]*([^\s{][^\n]*)$"));
+static ELSEWHERE: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#"(?i)(?:^|[^a-z0-9_-])(?:file|link|portal|patch|exec|github|gitlab|bitbucket|gist|git|git\+[a-z]+|ssh|directory|repo|commit)[ \t]*:|type[ \t]*:[ \t]*(?:git|directory)|git@|patchedDependencies|workspace:(?:[^.]|\.[^"':\s])"#,
+    )
+});
+static TRAILING: LazyLock<Regex> = LazyLock::new(|| pattern(r",(\s*[}\]])"));
 pub(crate) const SETTINGS: &[&str] = &[
     ".npmrc",
     ".yarnrc",
@@ -148,30 +240,141 @@ pub(crate) fn manifest(command: &str, folder: Option<&Path>) -> Option<PathBuf> 
     found
 }
 
-fn fetched(value: &Value) -> bool {
-    match value {
-        Value::String(source) => !LOCAL.iter().any(|start| source.starts_with(start)),
-        Value::Object(map) => map.values().all(fetched),
-        _ => true,
-    }
+fn versioned(spec: &str) -> bool {
+    let lower = spec.to_ascii_lowercase();
+    let range = |part: &str| {
+        part.split_whitespace()
+            .all(|word| word == "-" || VERSION.is_match(word))
+    };
+    !ARCHIVES.iter().any(|end| lower.ends_with(end))
+        && (TAG.is_match(spec) || spec.split("||").all(range))
+}
+
+fn remote(spec: &str) -> bool {
+    let Some(alias) = spec.strip_prefix("npm:") else {
+        return versioned(spec);
+    };
+    let at = alias.rfind('@').filter(|at| *at > 0);
+    let (name, range) = at.map_or((alias, ""), |at| (&alias[..at], &alias[at + 1..]));
+    NAME.is_match(name) && versioned(range)
+}
+
+fn sources(value: &Value, nested: bool) -> bool {
+    let source = |value: &Value| match value {
+        Value::String(spec) => remote(spec),
+        _ => nested && sources(value, nested),
+    };
+    value
+        .as_object()
+        .is_some_and(|map| map.values().all(source))
 }
 
 pub(crate) fn self_contained(manifest: &str) -> bool {
     let Ok(Value::Object(manifest)) = serde_json::from_str(manifest) else {
         return false;
     };
-    let quiet = match manifest.get("scripts") {
-        None => true,
-        Some(Value::Object(scripts)) => SCRIPTS_RUN_BY_INSTALL
-            .iter()
-            .all(|name| !scripts.contains_key(*name)),
-        Some(_) => false,
+    manifest.iter().all(|(key, value)| match key.as_str() {
+        "scripts" => value.as_object().is_some_and(|scripts| {
+            SCRIPTS_RUN_BY_INSTALL
+                .iter()
+                .all(|name| !scripts.contains_key(*name))
+        }),
+        "packageManager" => value.as_str().is_some_and(|name| MANAGER.is_match(name)),
+        key if DEPENDENCIES.contains(&key) => sources(value, false),
+        key if OVERRIDES.contains(&key) => sources(value, true),
+        key => ORDINARY.contains(&key),
+    })
+}
+
+fn registry(address: &str) -> bool {
+    REGISTRIES.iter().any(|start| address.starts_with(start))
+}
+
+fn locked(entry: &Value) -> bool {
+    let spec = |value: &Value| match value {
+        Value::String(spec) => remote(spec) || registry(spec),
+        Value::Object(_) => locked(value),
+        _ => false,
     };
-    quiet
-        && !manifest.contains_key("workspaces")
-        && SOURCES
-            .iter()
-            .all(|key| manifest.get(*key).is_none_or(fetched))
+    entry.as_object().is_some_and(|fields| {
+        fields.iter().all(|(field, value)| match field.as_str() {
+            "resolved" => value.as_str().is_some_and(registry),
+            "version" | "from" => value.is_string() && spec(value),
+            "link" => value.as_bool() == Some(false),
+            "requires" if value.is_boolean() => true,
+            "requires"
+            | "dependencies"
+            | "devDependencies"
+            | "optionalDependencies"
+            | "peerDependencies" => value.as_object().is_some_and(|map| map.values().all(spec)),
+            _ => true,
+        })
+    })
+}
+
+fn installed(path: &str) -> bool {
+    path.is_empty()
+        || path.starts_with("node_modules/") && !path.split('/').any(|part| part == "..")
+}
+
+fn json_lock(text: &str) -> bool {
+    let Ok(lock) = serde_json::from_str::<Value>(text) else {
+        return false;
+    };
+    let packages = |packages: &Value| {
+        packages.as_object().is_some_and(|packages| {
+            packages
+                .iter()
+                .all(|(path, package)| installed(path) && locked(package))
+        })
+    };
+    locked(&lock) && lock.get("packages").is_none_or(packages)
+}
+
+fn bun_package(entry: &Value) -> bool {
+    let id = entry.get(0).and_then(Value::as_str);
+    let Some((name, spec)) = id.and_then(|id| id.rsplit_once('@')) else {
+        return false;
+    };
+    let from = entry.get(1).and_then(Value::as_str);
+    NAME.is_match(name)
+        && versioned(spec)
+        && from.is_none_or(|from| from.is_empty() || registry(from))
+}
+
+fn bun_lock(text: &str) -> bool {
+    let tidy = TRAILING.replace_all(text, "$1");
+    let Ok(Value::Object(lock)) = serde_json::from_str(&tidy) else {
+        return false;
+    };
+    lock.get("packages").is_none_or(|packages| {
+        packages
+            .as_object()
+            .is_some_and(|packages| packages.values().all(bun_package))
+    })
+}
+
+fn text_lock(text: &str) -> bool {
+    let berry = |found: &str| {
+        let found = found.trim().trim_matches('"');
+        found.contains("@npm:") || found.ends_with("@workspace:.")
+    };
+    !text.contains('\\')
+        && !ELSEWHERE.is_match(text)
+        && ADDRESSED
+            .find_iter(text)
+            .all(|found| registry(found.as_str()))
+        && PINNED.captures_iter(text).all(|found| registry(&found[1]))
+        && RESOLUTION.captures_iter(text).all(|found| berry(&found[1]))
+}
+
+pub(crate) fn registry_only(name: &str, text: &str) -> bool {
+    match name {
+        "package-lock.json" | "npm-shrinkwrap.json" => json_lock(text),
+        "bun.lock" => bun_lock(text) && text_lock(text),
+        "yarn.lock" | "pnpm-lock.yaml" => text_lock(text),
+        _ => false,
+    }
 }
 
 #[cfg(test)]

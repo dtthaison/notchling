@@ -2,17 +2,17 @@ use super::look::{committed, edit};
 use super::*;
 use crate::sandbox_rules::RULE_REFUSED;
 
-const MANIFEST: &str = r#"{"name":"api-server","scripts":{"build":"tsc"},"dependencies":{"express":"^4.19.2","zod":"~3.23.0"}}"#;
+pub(super) const MANIFEST: &str = r#"{"name":"api-server","scripts":{"build":"tsc"},"dependencies":{"express":"^4.19.2","zod":"~3.23.0"}}"#;
 const REPO: &str = "https://github.com/someone/public-thing";
 
-fn write(run: &Run, name: &str, text: &str) -> std::path::PathBuf {
+pub(super) fn write(run: &Run, name: &str, text: &str) -> std::path::PathBuf {
     let path = run.folder.path().join(name);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, text).unwrap();
     path
 }
 
-fn wrote(run: &mut Run, name: &str, text: &str) {
+pub(super) fn wrote(run: &mut Run, name: &str, text: &str) {
     let path = write(run, name, text);
     run.permissions.wrote(&path);
 }
@@ -26,12 +26,12 @@ fn bash(run: &mut Run, sandboxed: bool, command: &str, description: &str) -> Opt
     run.call(Access::Shell { sandboxed }, Class::Shell, "Bash", input)
 }
 
-fn fetch(run: &mut Run, url: &str, prompt: &str) -> Option<String> {
+pub(super) fn fetch(run: &mut Run, url: &str, prompt: &str) -> Option<String> {
     let input = json!({"url": url, "prompt": prompt});
     run.call(Access::Standard, Class::WebFetch, "WebFetch", input)
 }
 
-fn reviews(run: &Run) -> usize {
+pub(super) fn reviews(run: &Run) -> usize {
     run.reviewer.quoted().len()
 }
 

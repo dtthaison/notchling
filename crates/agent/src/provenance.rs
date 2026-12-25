@@ -2,6 +2,7 @@ use crate::auto_hard_ask::forms;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -14,13 +15,17 @@ const BARE_ACTS: &str = "(){}[]!'";
 const MAX_URLS: usize = 50_000;
 const URL: &str = r#"https?://[^\s"'<>`\\)\]}]+"#;
 const WEB_TOOL: &str = "WebFetch";
+const DECODES: usize = 3;
 
 #[derive(Default)]
 pub(crate) struct Provenance {
     marks: HashSet<u64>,
     web: HashSet<u64>,
     by_server: HashMap<String, HashSet<u64>>,
+    loose: HashSet<u64>,
     urls: HashSet<u64>,
+    pages: HashSet<u64>,
+    hosts: HashSet<String>,
     full: bool,
     told: bool,
     written: HashSet<String>,
@@ -48,6 +53,79 @@ fn squeeze(text: &str) -> (Vec<u8>, Vec<usize>) {
         out.push(b.to_ascii_lowercase());
     }
     (out, starts)
+}
+
+fn loosen(text: &[u8]) -> (Vec<u8>, Vec<usize>) {
+    let mut out = Vec::with_capacity(text.len());
+    let mut starts = Vec::new();
+    let mut gap = true;
+    for &b in text {
+        if dropped(b) {
+            gap = true;
+            continue;
+        }
+        if b.is_ascii_punctuation() {
+            continue;
+        }
+        if gap {
+            starts.push(out.len());
+        }
+        gap = false;
+        out.push(b.to_ascii_lowercase());
+    }
+    (out, starts)
+}
+
+fn percent(text: &[u8]) -> Vec<u8> {
+    let digit = |at: usize| text.get(at).and_then(|b| char::from(*b).to_digit(16));
+    let mut out = Vec::with_capacity(text.len());
+    let mut at = 0;
+    while at < text.len() {
+        let pair = digit(at + 1).zip(digit(at + 2));
+        match (text[at], pair) {
+            (b'%', Some((high, low))) => {
+                out.push((high * 16 + low) as u8);
+                at += 3;
+                continue;
+            }
+            (b'+', _) => out.push(b' '),
+            (other, _) => out.push(other),
+        }
+        at += 1;
+    }
+    out
+}
+
+fn decoded(url: &str) -> Vec<u8> {
+    let mut out = url.as_bytes().to_vec();
+    for _ in 0..DECODES {
+        out = percent(&out);
+    }
+    out
+}
+
+fn web_address(text: &str) -> bool {
+    let start = text.trim_start().get(..8).unwrap_or_default();
+    let start = start.to_ascii_lowercase();
+    start.starts_with("https://") || start.starts_with("http://")
+}
+
+fn place(url: &str) -> Option<(usize, String)> {
+    if !web_address(url) {
+        return None;
+    }
+    let lead = url.len() - url.trim_start().len();
+    let rest = &url[lead..];
+    let after = rest.find("://")? + 3;
+    let end = rest[after..]
+        .find(['/', '?', '#', '\\'])
+        .map_or(rest.len(), |at| after + at);
+    if rest[after..end].contains('@') {
+        return None;
+    }
+    let parsed = url::Url::parse(&rest[..end]).ok()?;
+    let host = format!("{}:{}", parsed.host_str()?, parsed.port_or_known_default()?);
+    Some((lead + end, host))
 }
 
 fn hash(bytes: &[u8]) -> u64 {
@@ -148,16 +226,42 @@ fn address(url: &str) -> &str {
     url.trim_end_matches(['.', ',', ';', ':', '!', '?', '/'])
 }
 
-fn addresses(text: &str) -> Vec<u64> {
+fn links(text: &str) -> impl Iterator<Item = &str> {
     static URLS: OnceLock<Option<Regex>> = OnceLock::new();
     URLS.get_or_init(|| Regex::new(URL).ok())
-        .as_ref()
-        .map(|re| {
-            re.find_iter(text)
-                .map(|found| hash(address(found.as_str()).as_bytes()))
-                .collect()
-        })
-        .unwrap_or_default()
+        .iter()
+        .flat_map(move |re| re.find_iter(text))
+        .map(|found| found.as_str())
+}
+
+fn addresses(text: &str) -> Vec<u64> {
+    links(text)
+        .map(|link| hash(address(link).as_bytes()))
+        .collect()
+}
+
+fn first_window(text: &str) -> Option<u64> {
+    let bytes: Vec<u8> = text
+        .bytes()
+        .filter(|b| !dropped(*b) && !b.is_ascii_punctuation())
+        .take(WINDOW)
+        .map(|b| b.to_ascii_lowercase())
+        .collect();
+    (bytes.len() == WINDOW).then(|| hash(&bytes))
+}
+
+fn carried(text: &str) -> impl Iterator<Item = u64> + '_ {
+    let tails = links(text).filter_map(|link| {
+        let host = link.find("://")? + 3;
+        let tail = host + link[host..].find(['/', '?'])?;
+        link.get(tail..)
+    });
+    tails.flat_map(|tail| {
+        let values = tail.match_indices(['?', '&', '=']).map(|(at, _)| at + 1);
+        std::iter::once(1)
+            .chain(values)
+            .filter_map(move |at| first_window(tail.get(at..)?))
+    })
 }
 
 impl Provenance {
@@ -173,6 +277,9 @@ impl Provenance {
         if self.urls.len() < MAX_URLS {
             self.urls.extend(addresses(text));
         }
+        if tool == WEB_TOOL && self.pages.len() < MAX_URLS {
+            self.pages.extend(addresses(text));
+        }
         let (bytes, starts) = squeeze(text);
         let kept: usize = self.by_server.values().map(HashSet::len).sum();
         let mut room = MAX_MARKS.saturating_sub(kept + self.marks.len() + self.web.len());
@@ -186,16 +293,45 @@ impl Provenance {
                 break;
             }
             if room == 0 {
-                self.full = true;
-                self.marks.clear();
-                self.web.clear();
-                self.by_server.clear();
+                self.fill();
                 return;
             }
             if marks.insert(hash(&bytes[start..start + WINDOW])) {
                 room -= 1;
             }
         }
+        if tool != WEB_TOOL {
+            let (bytes, starts) = loosen(text.as_bytes());
+            let windows = starts
+                .iter()
+                .filter_map(|&at| bytes.get(at..at + WINDOW))
+                .map(hash);
+            self.loose
+                .extend(windows.chain(carried(text)).take(MAX_MARKS));
+            if self.loose.len() >= MAX_MARKS {
+                self.fill();
+            }
+        }
+    }
+
+    fn fill(&mut self) {
+        self.full = true;
+        self.marks.clear();
+        self.web.clear();
+        self.by_server.clear();
+        self.loose.clear();
+    }
+
+    pub fn fetched(&mut self, url: &str) {
+        if let Some((_, host)) = place(url) {
+            self.hosts.insert(host);
+        }
+    }
+
+    fn known(&self, url: &str) -> Option<usize> {
+        place(url)
+            .filter(|(_, host)| self.hosts.contains(host))
+            .map(|(len, _)| len)
     }
 
     fn marked(&self, asking: Option<&str>, web: bool, mark: u64) -> bool {
@@ -208,12 +344,20 @@ impl Provenance {
     }
 
     pub fn returned_url(&self, input: &Value) -> bool {
+        self.listed(&self.urls, input)
+    }
+
+    pub fn listed_by_page(&self, input: &Value) -> bool {
+        self.listed(&self.pages, input)
+    }
+
+    fn listed(&self, seen: &HashSet<u64>, input: &Value) -> bool {
         let mut found = Vec::new();
         strings(input, &mut found);
         let mut urls = found.iter().filter(|text| text.contains("://")).peekable();
         !self.full
             && urls.peek().is_some()
-            && urls.all(|url| self.urls.contains(&hash(address(url.trim()).as_bytes())))
+            && urls.all(|url| seen.contains(&hash(address(url.trim()).as_bytes())))
     }
 
     pub fn quotes_from_elsewhere(
@@ -226,13 +370,58 @@ impl Provenance {
         self.quotes_any(server_of(tool), true, input, folder, temp)
     }
 
-    pub fn quotes_beyond_web(
+    pub fn quotes_fetch(
         &self,
         input: &Value,
+        web: bool,
         folder: Option<&Path>,
         temp: Option<&Path>,
     ) -> bool {
-        self.quotes_any(None, false, input, folder, temp)
+        let mut found = Vec::new();
+        strings(input, &mut found);
+        let plain: Vec<String> = found
+            .iter()
+            .map(|text| match web_address(text) {
+                true => String::from_utf8_lossy(&decoded(text)).into_owned(),
+                false => text.to_string(),
+            })
+            .collect();
+        let plain: Vec<&str> = plain.iter().map(String::as_str).collect();
+        let written = self.exempt(&found, &found);
+        let read = self.exempt(&found, &plain);
+        self.quotes_among(None, web, &found, &written, folder, temp)
+            || self.quotes_among(None, web, &plain, &read, folder, temp)
+            || found
+                .iter()
+                .filter(|text| web_address(text))
+                .any(|url| self.carries_loosely(url))
+    }
+
+    fn exempt(&self, given: &[&str], shown: &[&str]) -> Vec<Range<usize>> {
+        let mut ranges = Vec::new();
+        let mut at = 0;
+        for (given, shown) in given.iter().zip(shown) {
+            let host = self.known(given).and_then(|len| given.get(..len));
+            if let Some(host) = host.filter(|host| shown.starts_with(host)) {
+                ranges.push(at..at + squeeze(host).0.len());
+            }
+            at += squeeze(shown).0.len();
+        }
+        ranges
+    }
+
+    fn carries_loosely(&self, url: &str) -> bool {
+        let host = self.known(url).map(|len| &url.as_bytes()[..len]);
+        [url.as_bytes().to_vec(), decoded(url)].iter().any(|text| {
+            let skip = host
+                .filter(|host| text.starts_with(host))
+                .map_or(0, |host| loosen(host).0.len());
+            let (bytes, _) = loosen(text);
+            bytes.windows(WINDOW).enumerate().any(|(at, window)| {
+                let mark = hash(window);
+                at + WINDOW > skip && (self.loose.contains(&mark) || self.marked(None, false, mark))
+            })
+        })
     }
 
     #[cfg(test)]
@@ -265,8 +454,23 @@ impl Provenance {
         }
         let mut found = Vec::new();
         strings(input, &mut found);
+        self.quotes_among(asking, web, &found, &[], folder, temp)
+    }
+
+    fn quotes_among(
+        &self,
+        asking: Option<&str>,
+        web: bool,
+        found: &[&str],
+        exempt: &[Range<usize>],
+        folder: Option<&Path>,
+        temp: Option<&Path>,
+    ) -> bool {
         let text = found.concat();
         let (bytes, _) = squeeze(&text);
+        if self.full {
+            return true;
+        }
         if bytes.len() < WINDOW {
             return false;
         }
@@ -275,6 +479,11 @@ impl Provenance {
             .enumerate()
             .filter(|(_, window)| self.marked(asking, web, hash(window)))
             .map(|(at, _)| at)
+            .filter(|&at| {
+                !exempt
+                    .iter()
+                    .any(|host| host.start <= at && at + WINDOW <= host.end)
+            })
             .collect();
         let Some(folder) = folder.filter(|_| !hits.is_empty()) else {
             return !hits.is_empty();
@@ -291,7 +500,7 @@ impl Provenance {
                 hit[origin] = true;
             }
         }
-        let named = named(&found, &hit, folder, temp);
+        let named = named(found, &hit, folder, temp);
         hits.iter()
             .any(|&at| origins[at..at + WINDOW].iter().any(|&i| !named[i]))
     }
