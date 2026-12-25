@@ -183,8 +183,7 @@ The zone is the list in `tools/guard/zones.json`, which is the source of truth: 
 search, the transcript readers, `docs/` except the manual's layers, the phone's features except
 pairing, and new tests, but not edits to existing ones. In the Rust tree it is `crates/app/` and
 `crates/kit/` (but not their `Cargo.toml` or `build.rs`), and the transcript and search modules of
-`crates/engine/` once they are written. The zone file is protected, so widening it needs the
-maintainer.
+`crates/transcript/src/`. The zone file is protected, so widening it needs the maintainer.
 
 ## The agent's GitHub identity (Phase 5)
 
