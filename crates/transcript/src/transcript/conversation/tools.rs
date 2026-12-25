@@ -103,11 +103,13 @@ pub fn make_call(id: &str, name: &str, input: &Map<String, Value>) -> ToolCall {
                 s("prompt"),
             )
         }
-        "Skill" => call(
-            ToolKind::Skill,
-            format!("Used the {} skill", s("skill")),
-            s("args"),
-        ),
+        "Skill" => {
+            let title = match [s("skill"), s("name")].into_iter().find(|n| !n.is_empty()) {
+                Some(skill) => format!("Used the {skill} skill"),
+                None => "Used a skill".into(),
+            };
+            call(ToolKind::Skill, title, s("args"))
+        }
         "TaskCreate" => call(
             ToolKind::Task,
             format!("Added a task: {}", s("subject")),
