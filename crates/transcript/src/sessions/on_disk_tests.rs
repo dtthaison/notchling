@@ -206,7 +206,7 @@ fn a_lane_without_its_link_finds_the_conversation_in_the_main_login() {
         &state("working", "2026-12-24T14:36:20Z"),
     );
     assert!(going(&roots, &lane, Process::Gone).is_empty());
-    let folder = roots.main_dir.join("projects/-tmp-demo");
+    let folder = roots.main_dir.join("projects").join("-tmp-demo");
     std::fs::create_dir_all(&folder).unwrap();
     let file = folder.join(format!("{ID}.jsonl"));
     std::fs::write(&file, "{}\n").unwrap();
