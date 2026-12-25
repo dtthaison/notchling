@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 use notchling_engine::catalog::{model_key, Catalog, ModelInfo, Tier, Tool};
 
 use super::format::model_name;
+use super::outbox::Wait;
 
 fn built_in() -> &'static [ModelInfo] {
     static BUILT_IN: OnceLock<Vec<ModelInfo>> = OnceLock::new();
@@ -136,6 +137,8 @@ pub struct Hint {
     pub picked: String,
     pub was: Option<String>,
     pub at_ms: i64,
+    pub row: Option<String>,
+    pub waiting: bool,
 }
 
 pub const HINT_MS: i64 = 30_000;
@@ -146,7 +149,22 @@ impl Hint {
             picked: picked.to_owned(),
             was: fact.map(str::to_owned),
             at_ms,
+            row: None,
+            waiting: false,
         }
+    }
+
+    pub fn follow(&mut self, wait: Wait, now_ms: i64) -> bool {
+        match wait {
+            Wait::Waiting => self.waiting = true,
+            Wait::Left if self.waiting => {
+                self.waiting = false;
+                self.at_ms = now_ms;
+            }
+            Wait::Left => {}
+            Wait::Dropped => return false,
+        }
+        true
     }
 
     pub fn shown<'a>(
@@ -155,7 +173,7 @@ impl Hint {
         now_ms: i64,
     ) -> Option<&'a str> {
         match hint {
-            Some(h) if h.was.as_deref() == fact && now_ms - h.at_ms <= HINT_MS => {
+            Some(h) if h.was.as_deref() == fact && (h.waiting || now_ms - h.at_ms <= HINT_MS) => {
                 Some(h.picked.as_str())
             }
             _ => fact,
@@ -355,6 +373,27 @@ mod tests {
         let first = Hint::new("low", None, 0);
         assert_eq!(Hint::shown(Some(&first), None, 1), Some("low"));
         assert_eq!(Hint::shown(None, None, 1), None);
+    }
+
+    #[test]
+    fn a_waiting_pick_has_no_time_limit_and_gets_one_again_once_sent() {
+        let mut hint = Hint::new("high", Some("medium"), 0);
+        let shown =
+            |hint: &Hint, at: i64| Hint::shown(Some(hint), Some("medium"), at).map(str::to_owned);
+        assert!(hint.follow(Wait::Left, 10));
+        assert_eq!(shown(&hint, HINT_MS + 1).as_deref(), Some("medium"));
+        assert!(hint.follow(Wait::Waiting, 20));
+        assert_eq!(shown(&hint, HINT_MS * 10).as_deref(), Some("high"));
+        assert_eq!(
+            Hint::shown(Some(&hint), Some("low"), HINT_MS * 10),
+            Some("low")
+        );
+        let sent = HINT_MS * 10;
+        assert!(hint.follow(Wait::Left, sent));
+        assert!(hint.follow(Wait::Left, sent + 5_000));
+        assert_eq!(shown(&hint, sent + HINT_MS).as_deref(), Some("high"));
+        assert_eq!(shown(&hint, sent + HINT_MS + 1).as_deref(), Some("medium"));
+        assert!(!hint.follow(Wait::Dropped, sent));
     }
 
     #[test]

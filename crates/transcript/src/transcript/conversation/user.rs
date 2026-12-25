@@ -1,6 +1,21 @@
 use crate::transcript::model::ItemKind;
 use crate::transcript::text::{between, prefix_chars, split_pastes, strip_ansi, trim_newlines};
 
+const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+pub fn effort_in_confirmation(text: &str) -> Option<String> {
+    if !text.trim_start().starts_with("<local-command-stdout>") {
+        return None;
+    }
+    let output = command_output(text)?;
+    let word = output
+        .strip_prefix("Set effort level to ")?
+        .split_whitespace()
+        .next()?
+        .trim_end_matches(|c: char| !c.is_ascii_alphabetic());
+    EFFORT_LEVELS.contains(&word).then(|| word.to_string())
+}
+
 pub fn model_id_in_confirmation(text: &str) -> Option<String> {
     let mut best: Option<(usize, &str)> = None;
     for lead in ["Set model to `", "Kept model as `"] {

@@ -19,7 +19,7 @@ use super::outbox_rows::{begin, Editing};
 use super::ChatView;
 use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
-use crate::chat::claude_picker::{self, Hint, Kind};
+use crate::chat::claude_picker::Hint;
 use crate::chat::data::{Session, Tool};
 use crate::chat::outbox::{
     deliver, drop_covered, forget, hidden_by_bubbles, hidden_queued, unbubbled_entries, Bubble,
@@ -800,85 +800,6 @@ impl ChatView {
             .map_or(&[], Vec::as_slice)
     }
 
-    pub(super) fn claude_model(&self, cx: &App) -> Option<&str> {
-        let hint = self
-            .selected
-            .as_deref()
-            .and_then(|id| self.tools.model_hints.get(id));
-        Hint::shown(
-            hint,
-            self.conversation.facts.model.as_deref(),
-            self.parts.conversation.read(cx).s.drawn_ms,
-        )
-    }
-
-    pub(super) fn claude_effort(&self, cx: &App) -> Option<&str> {
-        let hint = self
-            .selected
-            .as_deref()
-            .and_then(|id| self.tools.effort_hints.get(id));
-        Hint::shown(
-            hint,
-            self.conversation.facts.effort.as_deref(),
-            self.parts.conversation.read(cx).s.drawn_ms,
-        )
-    }
-
-    pub(super) fn pick_claude(&mut self, kind: Kind, value: &str, cx: &mut Context<Self>) {
-        self.tools.picker = None;
-        if !self.composer_control(cx).enabled || self.refuse_selected(Action::Slash, cx) {
-            cx.notify();
-            return;
-        }
-        let Some(session) = self.selected_session().filter(|s| s.tool == Tool::Claude) else {
-            return;
-        };
-        let id = session.agent.id.clone();
-        if self
-            .tools
-            .gate
-            .flying(&id, &[Job::Reply, Job::Pick, Job::Stop, Job::Retry])
-            || self.tools.gate.removing(&id)
-            || self.tools.gate.marked(&id)
-        {
-            cx.notify();
-            return;
-        }
-        let (text, hints, fact) = match kind {
-            Kind::Model => (
-                claude_picker::model_text(value),
-                &mut self.tools.model_hints,
-                self.conversation.facts.model.as_deref(),
-            ),
-            Kind::Effort => (
-                claude_picker::effort_text(value),
-                &mut self.tools.effort_hints,
-                self.conversation.facts.effort.as_deref(),
-            ),
-        };
-        hints.insert(id.clone(), Hint::new(value, fact, now_ms()));
-        self.spawn_send(
-            &id.clone(),
-            Job::Pick,
-            Request::reply(&id, &text),
-            move |view, result, cx| match result {
-                Ok(_) => view.reload_now(cx),
-                Err(message) => {
-                    match kind {
-                        Kind::Model => view.tools.model_hints.remove(&id),
-                        Kind::Effort => view.tools.effort_hints.remove(&id),
-                    };
-                    let asking = is_dialog(&message);
-                    view.tools.error = Some(message);
-                    if asking {
-                        view.reload_now(cx);
-                    }
-                }
-            },
-            cx,
-        );
-    }
-
     pub(super) fn keep_pick(&mut self, picker: &CodexPicker) {
         if let Some(id) = &self.selected {
             if picker.is_default() {
@@ -895,6 +816,7 @@ impl ChatView {
         drop_covered(&mut self.tools.outgoing, |row| {
             self.source.outbox_covers(row)
         });
+        self.follow_claude_picks();
         self.follow_starting_drafts(cx);
         let Some(session) = self.selected_session().cloned() else {
             return;

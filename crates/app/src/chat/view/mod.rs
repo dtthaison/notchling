@@ -10,6 +10,9 @@ mod busy_note;
 mod changes;
 mod changes_panel;
 mod chrome;
+mod claude_picks;
+#[cfg(test)]
+mod claude_picks_tests;
 mod cluster;
 mod completed;
 mod composer;

@@ -74,6 +74,13 @@ impl OutboxRow {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wait {
+    Waiting,
+    Dropped,
+    Left,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     Queued,
@@ -467,6 +474,15 @@ impl OutboxFeed {
 
     pub fn covers(&self, id: &str) -> bool {
         self.shows(id) || self.gone.iter().any(|gone| gone == id)
+    }
+
+    pub fn wait(&self, id: &str, text: &str) -> Wait {
+        match self.rows.values().flatten().find(|row| row.id == id) {
+            Some(row) if row.state == State::Gone || row.text != text => Wait::Dropped,
+            Some(_) => Wait::Waiting,
+            None if self.gone.iter().any(|gone| gone == id) => Wait::Dropped,
+            None => Wait::Left,
+        }
     }
 
     fn remember_gone(&mut self, id: &str) -> bool {

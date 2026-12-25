@@ -1,7 +1,7 @@
 use super::queue::Queue;
 use super::repl::{self, Repl};
 use super::tools::{apply_task_result, clip, diff_lines, make_call, result_text, written_lines};
-use super::user::{model_id_in_confirmation, user_item};
+use super::user::{effort_in_confirmation, model_id_in_confirmation, user_item};
 use crate::transcript::browser;
 use crate::transcript::login;
 use crate::transcript::scan::HEAD_BYTES;
@@ -242,15 +242,22 @@ impl Parser {
             }
             Some("local_command") => {
                 if let Some(text) = str_of(obj, "content") {
-                    if let Some(id) = model_id_in_confirmation(text) {
-                        self.c.facts.model = Some(id);
-                    }
+                    self.confirmed(text);
                     if let Some(kind) = user_item(text, 0) {
                         self.append(kind, date);
                     }
                 }
             }
             _ => {}
+        }
+    }
+
+    fn confirmed(&mut self, text: &str) {
+        if let Some(id) = model_id_in_confirmation(text) {
+            self.c.facts.model = Some(id);
+        }
+        if let Some(level) = effort_in_confirmation(text) {
+            self.c.facts.effort = Some(level);
         }
     }
 
@@ -472,9 +479,7 @@ impl Parser {
         }
         let result = obj.get("toolUseResult").filter(|r| r.is_object());
         if let Some(text) = str_of(message, "content") {
-            if let Some(id) = model_id_in_confirmation(text) {
-                self.c.facts.model = Some(id);
-            }
+            self.confirmed(text);
             if let Some(kind) = user_item(text, 0) {
                 let kind = self.merged_kind(kind, text);
                 self.append_user(kind, date, true);

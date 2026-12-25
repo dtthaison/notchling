@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod effort_tests;
 mod glance;
 mod join;
 mod parser;

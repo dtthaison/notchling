@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::chat::asks::{self, AskFeed};
 use crate::chat::data::DataRoot;
 use crate::chat::gate_feed::GateFeed;
-use crate::chat::outbox::{Bubble, OutboxFeed, OutboxRow};
+use crate::chat::outbox::{Bubble, OutboxFeed, OutboxRow, Wait};
 use crate::chat::reload_feed::ReloadFeed;
 use crate::chat::running::{self, Running};
 use crate::leftover::{replace_at, Holder, Replaced};
@@ -591,6 +591,11 @@ impl SessionSource {
     pub fn outbox_covers(&self, id: &str) -> bool {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.outbox.covers(id)
+    }
+
+    pub fn outbox_wait(&self, id: &str, text: &str) -> Wait {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.outbox.wait(id, text)
     }
 
     pub fn outbox_holding_until(&self, agent: &Agent) -> Option<i64> {
