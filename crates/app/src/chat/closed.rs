@@ -8,17 +8,18 @@ use super::data::{Session, Tool};
 pub const KEY: &str = "chatClosedSessions";
 const KEEP_S: f64 = 30.0 * 24.0 * 3600.0;
 
+fn here(session: &Session) -> bool {
+    session.tool == Tool::Claude && session.agent.node.is_none()
+}
+
 pub fn claude_job_key(session: &Session) -> Option<&str> {
     match &session.agent.target {
-        AgentTarget::Job(job) if session.tool == Tool::Claude && session.agent.node.is_none() => {
-            Some(job)
-        }
+        AgentTarget::Job(job) if here(session) => Some(job),
         _ => None,
     }
 }
 
 pub fn continued_as<'a>(session: &Session, rows: &'a [Session]) -> Option<&'a Session> {
-    let here = |s: &Session| s.tool == Tool::Claude && s.agent.node.is_none();
     if !here(session) {
         return None;
     }
