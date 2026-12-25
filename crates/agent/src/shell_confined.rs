@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 pub(crate) const THROUGH_NOTCHLING: &str = "acts through Notchling, outside the sandbox";
 
-const NEEDS_NETWORK: &[&str] = &[
+pub(crate) const NEEDS_NETWORK: &[&str] = &[
     PUSHES, SENDS_GIT, SENDS, SECRET_URL, REMOTE, INSTALLS, DOWNLOADED, PUBLISHES, IMAGES, LIVE,
     GITHUB,
 ];
@@ -178,9 +178,9 @@ impl Place {
             && self.may_show(&path)
     }
 
-    pub fn has_settings(&self, name: &str) -> bool {
+    pub fn has_settings(&self, name: &str, dir: &Path) -> bool {
         self.settings.iter().filter(|own| own.0 == name).any(|own| {
-            let path = self.folder().map_or(own.1.clone(), |dir| dir.join(&own.1));
+            let path = dir.join(&own.1);
             path.symlink_metadata().is_ok() || self.can_change(None, &path.to_string_lossy())
         })
     }

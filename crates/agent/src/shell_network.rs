@@ -1,11 +1,17 @@
-use crate::auto_hard_ask::{secret_in_url, SECRET_URL};
-use crate::auto_shell::{name_of, NOT_PLAIN, REMOTE, SENDS};
-use crate::shell_confined::Place;
+use crate::auto_hard_ask::{path_ask, path_starts_itself, secret_in_url};
+use crate::auto_hard_ask::{AGENT_SETTINGS, SECRET_FILE, SECRET_READ, SECRET_URL};
+use crate::auto_shell::{command_ask, name_of, remote, Check};
+use crate::auto_shell::{NOT_PLAIN, REMOTE, SENDS, SHELLS};
+use crate::forge::github;
+use crate::shell_confined::{Place, NEEDS_NETWORK};
 use crate::shell_loose;
 use crate::shell_options::{tool, Tool};
 use crate::shell_plain::{plain_steps, Plain};
 use crate::shell_reads::{only_prints, JQ_ACTS};
 use crate::shell_sed::sed_files;
+use crate::shell_split::Command;
+use crate::shell_wraps::{strip, without};
+use crate::tools::paths::lexical;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -17,12 +23,49 @@ pub(crate) const HEADER: &str = "sends a header that may hold a secret or change
 pub(crate) const DEVICE: &str = "may change something on a device";
 pub(crate) const OUTSIDE: &str = "writes outside the project and temporary folders";
 pub(crate) const OWN_SETTINGS: &str = "may take options from a settings file of its own";
+pub(crate) const STARTS: &str = "writes a file that runs or gives instructions by itself";
 
 const CLIENTS: &[&str] = &["curl", "wget", "adb", "dig", "host", "nslookup", "ping"];
 const READERS: &[&str] = &[
     "cat", "head", "tail", "grep", "egrep", "fgrep", "sort", "uniq", "wc", "cut", "jq", "ls",
     "file",
 ];
+const MORE_READERS: &[Tool] = &[
+    Tool::new("strings", "ao#", "nt", "", "all bytes= radix="),
+    Tool::new(
+        "gunzip",
+        "cdfkq",
+        "",
+        "",
+        "stdout to-stdout decompress force keep quiet",
+    ),
+    Tool::new("zcat", "fq", "", "", "force quiet"),
+];
+const DIRS_MOST: usize = 16;
+const FETCHERS: &[&str] = &[
+    github::CLI,
+    "npm",
+    "npx",
+    "pnpm",
+    "pnpx",
+    "yarn",
+    "bun",
+    "bunx",
+    "pip",
+    "pip3",
+    "pipx",
+    "uv",
+    "uvx",
+    "poetry",
+    "gem",
+    "bundle",
+    "pod",
+    "brew",
+    "docker",
+    "podman",
+];
+const GIT_REMOTES: &[&str] = &["fetch", "pull", "clone", "ls-remote", "submodule"];
+const SIGNALS: &[&str] = &["kill", "pkill", "killall"];
 const SETTINGS: &[(&str, &str, &str)] = &[
     ("curl", "CURL_HOME", ".curlrc"),
     ("curl", "XDG_CONFIG_HOME", "curlrc"),
@@ -228,10 +271,10 @@ fn only_shows(format: &str) -> bool {
     named && !twice && !first.starts_with('@')
 }
 
-fn fetch(name: &str, args: &[String], place: &Place) -> Ask<Vec<String>> {
+fn fetch(name: &str, args: &[String], configured: bool) -> Ask<Vec<String>> {
     let curl = name == "curl";
     let skips = curl && matches!(args.first().map(String::as_str), Some("-q" | "--disable"));
-    need(skips || !place.has_settings(name), OWN_SETTINGS)?;
+    need(skips || !configured, OWN_SETTINGS)?;
     let joined = |arg: &String| arg.starts_with("--") && arg.contains('=');
     need(!(curl && args.iter().any(joined)), SENDS)?;
     let globs = vec![false; args.len()];
@@ -362,8 +405,8 @@ fn device(args: &[String]) -> Ask<Vec<String>> {
     need(known, DEVICE).map(|()| Vec::new())
 }
 
-fn lookup(name: &str, args: &[String], place: &Place) -> Ask<Vec<String>> {
-    need(!place.has_settings(name), OWN_SETTINGS)?;
+fn lookup(name: &str, args: &[String], configured: bool) -> Ask<Vec<String>> {
+    need(!configured, OWN_SETTINGS)?;
     let mut hosts = 0;
     let mut counted = false;
     let mut words = args.iter().map(String::as_str);
@@ -405,33 +448,48 @@ fn lookup(name: &str, args: &[String], place: &Place) -> Ask<Vec<String>> {
     need(enough, SENDS).map(|()| Vec::new())
 }
 
-fn same(file: &str) -> &str {
-    file.strip_prefix("./").unwrap_or(file)
+fn hex_files(args: &[String]) -> Option<Vec<usize>> {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let mut words = args.iter().enumerate();
+    while let Some((at, word)) = words.next() {
+        match word.as_str() {
+            "-a" | "-b" | "-e" | "-i" | "-p" | "-ps" | "-u" => {}
+            "-c" | "-g" | "-l" | "-s" => {
+                words.next().filter(|(_, count)| digits(count))?;
+            }
+            _ if word.starts_with('-') => {
+                let mut valued = ["-c", "-g", "-l", "-s"].iter();
+                let count = valued.find_map(|own| word.strip_prefix(own));
+                count.filter(|count| digits(count))?;
+            }
+            _ => return (at + 1 == args.len()).then(|| vec![at]),
+        }
+    }
+    Some(Vec::new())
 }
 
-fn only_text(step: &Plain, name: &str, args: &[String], made: &[String]) -> bool {
-    let own = |at: &usize| made.iter().any(|file| file == same(&args[*at]));
+fn files_read(step: &Plain, name: &str, args: &[String]) -> Option<Vec<String>> {
+    let named = |at: Vec<usize>| -> Vec<String> { at.iter().map(|at| args[*at].clone()).collect() };
+    let fed = |files: &Vec<String>| step.piped || !files.is_empty();
     match name {
-        "echo" => return true,
-        "tr" => return step.piped,
+        "echo" => return Some(Vec::new()),
+        "tr" => return step.piped.then(Vec::new),
         "printf" => {
             let prints = |word: &String| !word.starts_with('-') && only_prints(word);
-            return args.first().is_some_and(prints);
+            return args.first().is_some_and(prints).then(Vec::new);
         }
         "sed" => {
             let in_place = |arg: &String| arg.starts_with("-i") || arg.starts_with("--in-place");
             let files = sed_files(args).filter(|_| !args.iter().any(in_place));
-            let known =
-                |files: Vec<usize>| (step.piped || !files.is_empty()) && files.iter().all(own);
-            return files.is_some_and(known);
+            return files.map(named).filter(fed);
         }
-        _ if !READERS.contains(&name) => return false,
+        "xxd" => return hex_files(args).map(named).filter(fed),
         _ => {}
     }
+    let more = MORE_READERS.iter().find(|tool| tool.is(name));
+    let own = more.or_else(|| tool(name).filter(|_| READERS.contains(&name)))?;
     let globs = vec![false; args.len()];
-    let Some(options) = tool(name).and_then(|tool| tool.read(args, &globs)) else {
-        return false;
-    };
+    let options = own.read(args, &globs)?;
     let files = &options.paths;
     let text = options.text.map_or("", |at| args[at].as_str());
     let folders = [
@@ -440,28 +498,64 @@ fn only_text(step: &Plain, name: &str, args: &[String], made: &[String]) -> bool
         "directories",
         "devices",
     ];
+    let last = |at: &usize| at + 1 == args.len();
     let known = match name {
         "grep" | "egrep" | "fgrep" => !options.has("rRdD", &folders),
-        "uniq" => files.len() < 2,
+        "uniq" => files.first().is_none_or(last),
         "jq" => !text.is_empty() && !JQ_ACTS.iter().any(|act| text.contains(act)),
-        "ls" | "file" => !files.is_empty(),
+        "file" => !files.is_empty(),
+        "gunzip" if !(step.piped && files.is_empty()) => {
+            options.has("c", &["stdout", "to-stdout"]) && options.checked.is_empty()
+        }
         _ => true,
     };
-    known && (step.piped || !files.is_empty()) && files.iter().all(own)
+    if !known || name != "ls" && !step.piped && files.is_empty() {
+        return None;
+    }
+    let values = options.checked.iter().map(|value| value.to_string());
+    let mut found: Vec<String> = values.collect();
+    found.extend(named(options.paths));
+    Some(found)
 }
 
-fn may_write(file: &str, place: &Place) -> Ask<()> {
+fn may_read(file: &str, dir: &Path, place: &Place) -> Ask<()> {
+    let odd = file.is_empty() || file.starts_with("/dev/") || file.starts_with("/proc/");
+    need(file == "/dev/null" || !odd, NOT_PLAIN)?;
+    let guarded = path_ask(Some(dir), file);
+    let secret = matches!(guarded, Some(SECRET_FILE | AGENT_SETTINGS));
+    need(!secret && place.may_show(&dir.join(file)), SECRET_READ)
+}
+
+fn may_change(file: &str, dir: &Path, place: &Place) -> Ask<()> {
     let own = |c: char| c.is_alphanumeric() || "/._-+,=@: ".contains(c);
     let plain = !file.is_empty() && !file.starts_with('-') && file.chars().all(own);
     need(plain, NOT_PLAIN)?;
-    let inside = !file.starts_with("/dev/") && place.can_change(place.folder(), file);
+    let inside = !file.starts_with("/dev/") && place.can_change(Some(dir), file);
     need(inside, OUTSIDE)?;
-    place.path_ask(place.folder(), file).map_or(Ok(()), Err)
+    place.path_ask(Some(dir), file).map_or(Ok(()), Err)
+}
+
+fn may_write(file: &str, dir: &Path, place: &Place) -> Ask<()> {
+    may_change(file, dir, place)?;
+    need(!path_starts_itself(Some(dir), file), STARTS)
+}
+
+fn enter(args: &[String], dirs: &mut Vec<PathBuf>, place: &Place) -> Ask<()> {
+    let [to] = args else {
+        return Err(NOT_PLAIN);
+    };
+    for at in 0..dirs.len() {
+        may_change(to, &dirs[at], place)?;
+        let moved = lexical(&dirs[at].join(to));
+        if !dirs.contains(&moved) {
+            dirs.push(moved);
+        }
+    }
+    need(dirs.len() <= DIRS_MOST, NOT_PLAIN)
 }
 
 pub(crate) fn known(command: &str, place: &Place) -> Ask<()> {
-    need(place.folder().is_some(), NOT_PLAIN)?;
-    let mut made: Vec<String> = Vec::new();
+    let mut dirs = vec![place.folder().ok_or(NOT_PLAIN)?.to_path_buf()];
     let mut clients = 0;
     for step in plain_steps(command).ok_or(NOT_PLAIN)? {
         let (name, args) = step.words.split_first().ok_or(NOT_PLAIN)?;
@@ -470,33 +564,103 @@ pub(crate) fn known(command: &str, place: &Place) -> Ask<()> {
         need(place.trusts(name), NOT_PLAIN)?;
         need(!(client && step.piped), SENDS)?;
         clients += usize::from(client);
+        let configured = client && dirs.iter().any(|dir| place.has_settings(name, dir));
         let files = match name {
-            "curl" | "wget" => fetch(name, args, place)?,
+            "curl" | "wget" => fetch(name, args, configured)?,
             "adb" => device(args)?,
-            _ if client => lookup(name, args, place)?,
+            _ if client => lookup(name, args, configured)?,
+            "cd" => {
+                enter(args, &mut dirs, place)?;
+                Vec::new()
+            }
+            "mkdir" => {
+                let (flag, folders) = args.split_first().ok_or(NOT_PLAIN)?;
+                need(flag == "-p" && !folders.is_empty(), NOT_PLAIN)?;
+                folders.to_vec()
+            }
             _ => {
-                need(only_text(&step, name, args, &made), NOT_PLAIN)?;
+                for file in files_read(&step, name, args).ok_or(NOT_PLAIN)? {
+                    dirs.iter()
+                        .try_for_each(|dir| may_read(&file, dir, place))?;
+                }
                 Vec::new()
             }
         };
-        for file in files.iter().chain(&step.writes) {
-            if !STREAMS.contains(&file.as_str()) {
-                may_write(file, place)?;
-                made.push(same(file).to_string());
-            }
+        let kept = |file: &&String| !STREAMS.contains(&file.as_str());
+        for file in files.iter().chain(&step.writes).filter(kept) {
+            dirs.iter()
+                .try_for_each(|dir| may_write(file, dir, place))?;
         }
     }
     need(clients > 0, NOT_PLAIN)
 }
 
+type Starts<'a> = &'a dyn Fn(&str, &[String], bool) -> bool;
+
+fn handed_on(cmd: &Command) -> Option<Command> {
+    let name = name_of(cmd.words.first()?);
+    if !matches!(name.as_str(), "xargs" | "parallel") {
+        return None;
+    }
+    let valued = |word: &str| word.len() == 2 && word.ends_with(|c| "InPLsdEJRS".contains(c));
+    let mut at = 1;
+    while let Some(word) = cmd.words.get(at).filter(|word| word.starts_with('-')) {
+        at += 1 + usize::from(valued(word));
+    }
+    Some(strip(&without(cmd, at)).cmd)
+}
+
+fn starts(command: &str, folder: Option<&Path>, is: Starts) -> bool {
+    let own = |cmd: &Command, many: bool| {
+        let head = cmd.words.split_first();
+        head.is_some_and(|(head, args)| is(&name_of(head), args, many))
+    };
+    let behind = |cmd: &Command| {
+        handed_on(cmd).is_some_and(|inner| {
+            let head = inner.words.first().map(|head| name_of(head));
+            let shell = head.is_some_and(|head| SHELLS.contains(&head.as_str()));
+            let mut texts = inner.words.iter().skip(1);
+            own(&inner, true) || shell && texts.any(|text| starts(text, folder, is))
+        })
+    };
+    shell_loose::steps(command, folder).is_none_or(|steps| {
+        steps
+            .iter()
+            .any(|step| own(&step.cmd, step.many) || behind(&step.cmd))
+    })
+}
+
 pub(crate) fn names_client(command: &str, folder: Option<&Path>) -> bool {
     let client = |word: &String| CLIENTS.contains(&name_of(word).as_str());
-    shell_loose::steps(command, folder).is_none_or(|steps| {
-        steps.iter().any(|step| {
-            let words = &step.cmd.words;
-            words.first().is_some_and(client) || step.many && words.iter().any(client)
-        })
+    starts(command, folder, &|name, args, many| {
+        CLIENTS.contains(&name) || many && args.iter().any(client)
     })
+}
+
+pub(crate) fn names_remote(command: &str, folder: Option<&Path>) -> bool {
+    let socket = |word: &String| word.contains("/dev/tcp/") || word.contains("/dev/udp/");
+    starts(command, folder, &|name, args, _| {
+        remote(name, args) || args.iter().any(socket)
+    })
+}
+
+pub(crate) fn needs_more(command: &str, folder: Option<&Path>) -> bool {
+    let outside = |name: &str, args: &[String], _: bool| {
+        let words = std::iter::once(name.to_string()).chain(args.iter().cloned());
+        let cmd = Command {
+            words: words.collect(),
+            ..Command::default()
+        };
+        let why = command_ask(&cmd, None, None, &Check::Exact);
+        let from_afar = |arg: &String| GIT_REMOTES.contains(&arg.as_str());
+        FETCHERS.contains(&name)
+            || SIGNALS.contains(&name)
+            || name == "git" && args.iter().any(from_afar)
+            || why.is_some_and(|why| NEEDS_NETWORK.contains(&why))
+    };
+    names_client(command, folder)
+        || names_remote(command, folder)
+        || starts(command, folder, &outside)
 }
 
 #[cfg(all(test, unix))]

@@ -2,7 +2,7 @@ use super::{Auto, QUOTES, RUNS_UNCOMMITTED, RUNS_WRITTEN};
 use crate::auto_hard_ask::{forms, hard_ask, raw_command_ask, starts_itself, user_decides};
 use crate::auto_hard_ask::{mcp_reads, mcp_writes, names_url, MCP_WRITES, RULE_ASKS, SECRET_READ};
 use crate::auto_review::{INPUT_MAX, TOO_LONG};
-use crate::auto_shell::{ask_but, INLINE, NOT_PLAIN};
+use crate::auto_shell::{ask_but, INLINE, NOT_PLAIN, REMOTE};
 use crate::git_index::runs_unclean;
 use crate::inline_code::without_quiet_redirects;
 use crate::permission::Request;
@@ -230,7 +230,13 @@ impl Auto {
             };
         };
         let look = self.look_plain(call);
-        if !call.once || look.held.is_some() {
+        if look.held.is_some() {
+            return look;
+        }
+        if shell_network::names_remote(given, self.folder.as_deref()) {
+            return Look::held(user_decides(call.req.tool, REMOTE));
+        }
+        if !call.once {
             return look;
         }
         let client = shell_network::names_client(given, self.folder.as_deref());
@@ -336,30 +342,37 @@ impl Auto {
         }
         let folder = self.folder.as_deref();
         let inline = user_decides(call.req.tool, INLINE);
-        let quiet = behind_as_lines(&without_quiet_redirects(command));
         let held = self.look(call).held?;
-        let (first, skipped) = if held == QUOTES {
-            (First::Network, None)
-        } else if held == RUNS_WRITTEN || held == RUNS_UNCOMMITTED || held == inline {
-            (First::Offline, Some(INLINE))
-        } else {
+        let quotes = held == QUOTES;
+        let runs = held == RUNS_WRITTEN || held == RUNS_UNCOMMITTED || held == inline;
+        if !quotes && !runs
+            || raw_command_ask(command).is_some()
+            || shell_hard::names_guarded(command, folder)
+        {
             return None;
+        }
+        let network = quotes && self.network_ask(command).is_none();
+        if !network {
+            let quiet = behind_as_lines(&without_quiet_redirects(command));
+            let why = ask_but(&quiet, folder, Some(INLINE));
+            let unread = quotes && why == Some(NOT_PLAIN);
+            let more = quotes && shell_network::needs_more(command, folder);
+            if why.is_some() && !unread || more {
+                return None;
+            }
+        }
+        let fits = self.look(&Call {
+            confined: !network,
+            network,
+            once: network,
+            ..*call
+        });
+        let first = if network {
+            First::Network
+        } else {
+            First::Offline
         };
-        let network = first == First::Network;
-        let fits = raw_command_ask(command).is_none()
-            && !shell_hard::names_guarded(command, folder)
-            && ask_but(&quiet, folder, skipped).is_none()
-            && (!network || self.network_ask(command).is_none())
-            && self
-                .look(&Call {
-                    confined: !network,
-                    network,
-                    once: network,
-                    ..*call
-                })
-                .held
-                .is_none();
-        fits.then_some(first)
+        fits.held.is_none().then_some(first)
     }
 
     pub fn look(&self, call: &Call) -> Look {

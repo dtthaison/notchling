@@ -419,3 +419,6 @@ mod holes;
 
 #[path = "auto_network_tests.rs"]
 mod network;
+
+#[path = "auto_shapes_tests.rs"]
+mod shapes;

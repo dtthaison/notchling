@@ -73,16 +73,20 @@ const STARTS_ITSELF: &[&str] = &[
     r"(^|/)(\.exrc|\.nvimrc|\.nvim\.lua|\.vimrc|\.dir-locals\.el|\.devcontainer\.json|[^/]+\.code-workspace)$",
 ];
 
-pub(crate) fn starts_itself(folder: Option<&Path>, input: &Value) -> bool {
+pub(crate) fn path_starts_itself(folder: Option<&Path>, path: &str) -> bool {
     static STARTS: OnceLock<Option<Regex>> = OnceLock::new();
     let all = || Regex::new(&format!("(?i){}", STARTS_ITSELF.join("|"))).ok();
-    let Some(re) = STARTS.get_or_init(all).as_ref() else {
-        return true;
-    };
+    STARTS
+        .get_or_init(all)
+        .as_ref()
+        .is_none_or(|re| forms(folder, path).iter().any(|form| re.is_match(form)))
+}
+
+pub(crate) fn starts_itself(folder: Option<&Path>, input: &Value) -> bool {
     ["file_path", "path", "notebook_path"]
         .iter()
         .filter_map(|key| text_of(input, key))
-        .any(|path| forms(folder, path).iter().any(|form| re.is_match(form)))
+        .any(|path| path_starts_itself(folder, path))
 }
 
 const PATHS: &[(&str, &str)] = &[

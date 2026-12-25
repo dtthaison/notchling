@@ -91,6 +91,11 @@ const REMOTES: &[&str] = &[
     "smbclient",
     "mail",
     "sendmail",
+    "xh",
+    "xhs",
+    "http",
+    "https",
+    "httpie",
 ];
 const WRITERS: &[&str] = &[
     "cp", "mv", "ln", "tee", "install", "touch", "truncate", "ditto", "unlink", "rm", "sed",
@@ -380,11 +385,16 @@ pub(crate) fn command_ask(
         _ if SHELLS.contains(&name) => shell_ask(name, cmd, check),
         _ if SCRIPTS.contains(&name) => script_ask(name, args),
         _ if WRAPPERS.contains(&name) => Some(WRAPS),
-        _ if REMOTES.contains(&name) => Some(REMOTE),
+        _ if remote(name, args) => Some(REMOTE),
         _ if PACKAGERS.contains(&name) => Some(INSTALLS),
         _ if SYSTEM_TOOLS.contains(&name) => Some(SYSTEM),
         _ => None,
     }
+}
+
+pub(crate) fn remote(name: &str, args: &[String]) -> bool {
+    let talks = |arg: &String| arg.starts_with("s_");
+    REMOTES.contains(&name) || name == "openssl" && (args.is_empty() || args.iter().any(talks))
 }
 
 fn shell_ask(name: &str, cmd: &Command, check: &Check) -> Option<&'static str> {
@@ -538,6 +548,8 @@ fn curl_ask(args: &[String]) -> Option<&'static str> {
             "--config",
             "--mail-rcpt",
             "--ftp-",
+            "--url-",
+            "--variable",
         ],
     );
     let short = has_short(args, &['d', 'F', 'T', 'K']);
@@ -552,7 +564,27 @@ fn curl_ask(args: &[String]) -> Option<&'static str> {
             !m.is_empty() && !m.eq_ignore_ascii_case("GET") && !m.eq_ignore_ascii_case("HEAD")
         })
     });
-    (long || short || method).then_some(SENDS)
+    (long || short || method || header_from_file(args)).then_some(SENDS)
+}
+
+fn header_from_file(args: &[String]) -> bool {
+    args.iter().enumerate().any(|(i, arg)| {
+        let attached = match arg.strip_prefix("--") {
+            Some(long) if long.starts_with("head") || long.starts_with("proxy-h") => {
+                long.split_once('=').map_or("", |(_, value)| value)
+            }
+            Some(_) => return false,
+            None => match short_flag(arg).and_then(|flags| flags.split_once('H')) {
+                Some((_, value)) => value,
+                None => return false,
+            },
+        };
+        let value = match attached {
+            "" => args.get(i + 1).map_or("", String::as_str),
+            attached => attached,
+        };
+        value.starts_with('@')
+    })
 }
 
 fn git_ask(args: &[String]) -> Option<&'static str> {

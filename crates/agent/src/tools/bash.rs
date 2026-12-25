@@ -162,7 +162,7 @@ impl Tool for Bash {
                     "timeout": {"type": ["integer", "null"], "description": "Milliseconds; under 1000 is read as seconds."},
                     "description": {"type": ["string", "null"], "description": "What the command does, in a few words."},
                     "network": {"type": ["boolean", "null"], "description": "Run this one call in the sandbox with the network on. For a command that needs only the network; files stay limited as in the sandbox. Try it before unsandboxed."},
-                    "unsandboxed": {"type": ["boolean", "null"], "description": "Ask for permission to run outside the sandbox. Only for a command that needs more than the network."}
+                    "unsandboxed": {"type": ["boolean", "null"], "description": "Ask for permission to run outside the sandbox. In the sandbox a command can read and write files in the project and in /tmp, so leave this off until the sandbox has stopped the command, and use it only when the command needs more than the network."}
                 },
                 "required": ["command", "timeout", "description", "network", "unsandboxed"],
                 "additionalProperties": false

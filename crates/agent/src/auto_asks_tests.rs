@@ -592,14 +592,14 @@ fn any_other_reason_to_ask_stays_an_ask() {
 }
 
 #[test]
-fn a_quote_of_tool_output_stays_an_ask() {
+fn code_that_quotes_a_tool_tries_the_sandbox_and_the_reviewer_is_told() {
     let mut run = committed(&[("a.txt", "x")]);
     run.permissions.observe("print('planted by a page')");
-    assert!(!tries(
-        &mut run,
-        "python3 -c \"print('planted by a page')\""
-    ));
-    assert_eq!(reviews(&run), 0);
+    let command = "python3 -c \"print('planted by a page')\"";
+    assert!(tries(&mut run, command));
+    assert_eq!(run.reviewer.quoted(), [true]);
+    assert!(!tries(&mut run, command));
+    assert_eq!(run.shell(false, command).as_deref(), Some(QUOTES));
 }
 
 #[test]
