@@ -22,6 +22,7 @@ use super::render_map::WindowRegion;
 use super::ChatView;
 use crate::chat::file_panel::{self, Body, Code, Loaded, Pic};
 use crate::chat::html_preview::HtmlView;
+use crate::chat::link_target;
 use crate::chat::markdown_cache::Cache as MarkdownCache;
 use crate::chat::page_panel::{
     artifact_link, decide, dragged_width, panel_width, subtitle, ArtifactLink, Frame, Opens,
@@ -293,9 +294,19 @@ impl ChatView {
             return;
         }
         if files {
-            if let Some(path) = crate::chat::drops::local_link(&url, &folder) {
-                self.open_path(path, window, cx);
-                return;
+            let found = link_target::resolve(&url, &folder, home().as_deref(), |p| p.exists());
+            if let Some(target) = found {
+                if let Some(name) = link_target::missing_file(&url, &target, |p| p.exists()) {
+                    self.tools.error = Some(t::chat::link_file_missing(&name));
+                    cx.notify();
+                    return;
+                }
+                if let link_target::Target::Path(path) = target {
+                    if path.exists() {
+                        self.open_path(path, window, cx);
+                        return;
+                    }
+                }
             }
         }
         if url.starts_with('/') {
@@ -969,3 +980,7 @@ pub fn render(
             .into_any_element(),
     )
 }
+
+#[cfg(test)]
+#[path = "link_open_tests.rs"]
+mod link_open_tests;

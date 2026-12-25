@@ -199,6 +199,22 @@ fn todos_and_questions_get_their_own_rows() {
 }
 
 #[test]
+fn a_question_with_line_breaks_and_a_skill_have_whole_titles_on_one_line() {
+    let text = r#"{"v":1,"t":"assistant","ts":1,"id":"a1","turn":1,"blocks":[{"type":"tool_use","id":"t1","name":"Ask","input":{"question":"I need a login. Can you give me:\n\n1. a name\n2. a key"}},{"type":"tool_use","id":"t2","name":"Skill","input":{"name":"notchling-vault","args":"find it"}},{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"cd /tmp\nls"}}]}"#;
+    let c = parse(text);
+    let calls = tools(&c);
+    let titles: Vec<&str> = calls.iter().map(|call| call.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Asked you: I need a login. Can you give me: 1. a name 2. a key",
+            "Used the notchling-vault skill",
+            "Ran cd /tmp ls",
+        ]
+    );
+}
+
+#[test]
 fn the_file_reader_follows_a_growing_transcript() {
     let dir = crate::sessions::testutil::TempDir::new("agent-read");
     let path = dir.write("s.jsonl", GOLDEN);

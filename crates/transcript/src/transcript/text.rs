@@ -114,6 +114,13 @@ pub fn last_path_component(path: &str) -> &str {
     trimmed.rsplit('/').next().unwrap_or(trimmed)
 }
 
+pub fn one_line(text: String) -> String {
+    if !text.contains(['\n', '\r', '\t']) {
+        return text;
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn first_line(text: &str) -> &str {
     text.split('\n').find(|l| !l.is_empty()).unwrap_or(text)
 }
