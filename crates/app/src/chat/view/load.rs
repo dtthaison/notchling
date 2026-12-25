@@ -1,7 +1,7 @@
 use super::*;
 use crate::chat::branches_state::selection_moved;
 use crate::chat::sidebar::{is_claude_job, is_unstarted_draft, PendingTarget};
-use crate::tools::requests::NOTCHLING_DRAFT_PREFIX;
+use crate::tools::requests::{is_draft, NOTCHLING_DRAFT_PREFIX};
 use notchling_engine::search::SessionTool;
 
 pub(super) struct PendingAgent {
@@ -147,6 +147,13 @@ impl ChatView {
                     false
                 }
                 Pending::Waiting => true,
+                Pending::GaveUp
+                    if (self.selected.as_deref() == Some(agent.draft.as_str())
+                        || self.holds_text(&agent.draft))
+                        && !self.source.was_deleted(&agent.row) =>
+                {
+                    true
+                }
                 Pending::GaveUp => {
                     let adopted = agent.adopt.then(|| agent.row.clone());
                     settled.push((agent.draft.clone(), adopted));
@@ -230,6 +237,10 @@ impl ChatView {
         loader.open_groups = self.open_groups.clone();
         loader.more_under = std::mem::take(&mut self.more_under);
         loader.past = self.past.sessions();
+        loader.open = self
+            .selected_session()
+            .filter(|s| self.stays_open(s))
+            .cloned();
         loader.machines = crate::chat::delegated::Machines::of(&self.cluster.snapshot());
         loader.subagent_path = self.open_subagent.as_ref().map(|o| o.agent.path.clone());
         loader.subagent_origin = self
@@ -263,6 +274,7 @@ impl ChatView {
         let mut all =
             crate::chat::sidebar_completed::with_past(loaded.sessions, &stale, &self.past);
         self.delegated = loaded.delegated;
+        self.pruned = loaded.pruned;
         self.job_parents = loaded.job_parents;
         self.folders_gone = loaded.folders_gone;
         let (selected, starting) = (self.selected.clone(), &self.tools.starting);
@@ -292,7 +304,7 @@ impl ChatView {
                 Some(id) => {
                     self.sessions = self.open_rows(all);
                     self.push_past();
-                    self.select(&id, cx);
+                    self.follow(&id, cx);
                     return;
                 }
                 None => {
@@ -303,15 +315,31 @@ impl ChatView {
                 }
             }
         }
+        let continued = self
+            .selected_session()
+            .filter(|open| !all.iter().any(|s| s.agent.id == open.agent.id))
+            .and_then(|open| {
+                let next = crate::chat::closed::continued_as(open, &all)?;
+                Some((open.agent.id.clone(), next.agent.id.clone()))
+            });
+        if let Some((open, next)) = continued {
+            self.rekey_draft(&open, &next, cx);
+            self.sessions = self.open_rows(all);
+            self.push_past();
+            self.follow(&next, cx);
+            return;
+        }
         if let Some(pending) = self.pending_session.as_mut() {
             match pending.after_load(&all, now_ms()) {
                 Pending::Found(id) => {
                     self.pending_session = None;
                     self.reopen_row(&id, &all);
-                    self.sessions = self.open_rows(all);
-                    self.push_past();
-                    self.select(&id, cx);
-                    return;
+                    if self.selected.as_deref() != Some(id.as_str()) {
+                        self.sessions = self.open_rows(all);
+                        self.push_past();
+                        self.select(&id, cx);
+                        return;
+                    }
                 }
                 Pending::Waiting => {}
                 Pending::GaveUp => self.pending_session = None,
@@ -322,10 +350,12 @@ impl ChatView {
                 Pending::Found(id) => {
                     self.pending_ask = None;
                     self.reopen_row(&id, &all);
-                    self.sessions = self.open_rows(all);
-                    self.push_past();
-                    self.select(&id, cx);
-                    return;
+                    if self.selected.as_deref() != Some(id.as_str()) {
+                        self.sessions = self.open_rows(all);
+                        self.push_past();
+                        self.select(&id, cx);
+                        return;
+                    }
                 }
                 Pending::Waiting => {}
                 Pending::GaveUp => self.pending_ask = None,
@@ -336,6 +366,11 @@ impl ChatView {
         let folder_before = self.selected_folder();
         let mut conversation_changed = false;
         let mut layout_changed = false;
+        if let Some(open) = selected_before.clone() {
+            if !all.iter().any(|s| s.agent.id == open.agent.id) && self.stays_open(&open) {
+                all.push(open);
+            }
+        }
         self.sessions = self.open_rows(all);
         self.push_past();
         self.apply_remote_preview(cx);
@@ -448,9 +483,29 @@ impl ChatView {
         self.start_load(cx);
     }
 
+    fn stays_open(&self, session: &Session) -> bool {
+        let id = &session.agent.id;
+        !self.remote_preview
+            && !is_draft(id)
+            && !self.source.was_deleted(id)
+            && session
+                .transcript
+                .as_deref()
+                .is_none_or(std::path::Path::exists)
+    }
+
     pub(super) fn select(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.pending_session = None;
+        self.pending_ask = None;
+        self.follow(id, cx);
+    }
+
+    pub(super) fn follow(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.selected.as_deref() == Some(id) {
             return;
+        }
+        if let Some(pending) = self.pending_session.as_mut() {
+            pending.wait_out_time();
         }
         let before = self.selected_folder();
         self.selected = Some(id.to_owned());

@@ -14,6 +14,7 @@ fn new_bot_chat(chat: &mut Chat) -> String {
         let mut session = view.selected_session().unwrap().clone();
         session.agent.id = id.clone();
         session.agent.at_prompt = true;
+        session.tool = crate::chat::data::Tool::Notchling;
         view.sessions.insert(0, session);
         view.selected = Some(id);
         cx.notify();

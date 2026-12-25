@@ -40,6 +40,7 @@ pub struct Loaded {
     pub subagent_counts: Counts,
     pub fan_shells: Vec<BackgroundShell>,
     pub delegated: HashSet<String>,
+    pub pruned: HashSet<String>,
     pub job_parents: HashSet<String>,
     pub folders_gone: HashSet<String>,
     pub subagent: Option<(String, Arc<Conversation>)>,
@@ -63,6 +64,7 @@ pub struct Loader {
     pub open_groups: HashSet<String>,
     pub more_under: HashMap<String, usize>,
     pub past: Vec<Session>,
+    pub open: Option<Session>,
     pub machines: super::delegated::Machines,
     tree: Tree,
     registry: Arc<Registry>,
@@ -105,6 +107,7 @@ impl Loader {
             open_groups: HashSet::new(),
             more_under: HashMap::new(),
             past: Vec::new(),
+            open: None,
             machines: super::delegated::Machines::default(),
             tree: Tree::default(),
             peeked: SubagentRows::new(Disk(registry.clone())),
@@ -182,6 +185,12 @@ impl Loader {
             .filter(|p| !sessions.iter().any(|s| s.agent.id == p.agent.id))
             .collect();
         sessions.extend(extra);
+        if let Some(open) = self.open.take() {
+            let listed = sessions.iter().any(|s| s.agent.id == open.agent.id);
+            if !listed && super::closed::continued_as(&open, &sessions).is_none() {
+                sessions.push(open);
+            }
+        }
         let selected = selected
             .filter(|id| is_draft(id) || sessions.iter().any(|s| s.agent.id == *id))
             .map(str::to_owned)
@@ -195,7 +204,11 @@ impl Loader {
             HashMap::new()
         };
         let delegations = self.root.delegations();
-        let delegated = super::delegated::hidden_in(&self.root.data_dir);
+        let delegated = super::delegated::hidden(&delegations);
+        let folder = super::delegated::folder(&self.root.data_dir);
+        let pruned = notchling_engine::delegate::record::dropped_rows(&folder)
+            .into_iter()
+            .collect();
         let job_parents = {
             let now = now_ms as f64 / 1000.0;
             let alive = &notchling_engine::delegate::record::pid_alive;
@@ -265,6 +278,7 @@ impl Loader {
             subagent_counts,
             fan_shells,
             delegated,
+            pruned,
             job_parents,
             folders_gone,
             subagent,

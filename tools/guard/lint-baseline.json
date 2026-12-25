@@ -209,8 +209,6 @@
   "GUARD-TOOL-BRANCH|crates/app/src/chat/subagent_rows.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/chat/used.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/chat/used.rs|branch on a tool name",
-  "GUARD-TOOL-BRANCH|crates/app/src/chat/used.rs|branch on a tool name",
-  "GUARD-TOOL-BRANCH|crates/app/src/chat/used.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/chat/view/accounts.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/chat/view/blocked_strip.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/app/src/chat/view/blocked_strip.rs|branch on a tool name",

@@ -452,13 +452,20 @@ pub const DROPPED_FILE: &str = "pruned-rows.txt";
 pub const DROPPED_MAX: usize = 5_000;
 
 pub fn dropped_rows(dir: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(dir.join(DROPPED_FILE)) else {
-        return Vec::new();
+    read_dropped(dir).unwrap_or_default()
+}
+
+fn read_dropped(dir: &Path) -> std::io::Result<Vec<String>> {
+    let bytes = match std::fs::read(dir.join(DROPPED_FILE)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
     };
-    text.lines()
+    Ok(String::from_utf8_lossy(&bytes)
+        .lines()
         .filter(|line| line.split(':').all(plain_id))
         .map(str::to_owned)
-        .collect()
+        .collect())
 }
 
 fn remember_dropped(dir: &Path, rows: Vec<String>) -> std::io::Result<()> {
@@ -466,7 +473,7 @@ fn remember_dropped(dir: &Path, rows: Vec<String>) -> std::io::Result<()> {
         return Ok(());
     }
     let new: HashSet<&str> = rows.iter().map(String::as_str).collect();
-    let mut all = dropped_rows(dir);
+    let mut all = read_dropped(dir)?;
     all.retain(|row| !new.contains(row.as_str()));
     all.extend(rows);
     let kept = all.split_off(all.len().saturating_sub(DROPPED_MAX));
