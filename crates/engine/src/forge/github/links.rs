@@ -78,8 +78,8 @@ mod tests {
             "https://github.com/o/n/pull/7#pullrequestreview-9"
         );
         assert_eq!(
-            new_issue_page("o/n", "a b-._~", "&\u{e9}\n"),
-            "https://github.com/o/n/issues/new?title=a%20b-._~&body=%26%C3%A9%0A"
+            new_issue_page("o/n", "a b-._~", "&\u{e9}\n%#+"),
+            "https://github.com/o/n/issues/new?title=a%20b-._~&body=%26%C3%A9%0A%25%23%2B"
         );
         assert_eq!(clone_address("o/n"), "https://github.com/o/n.git");
     }
@@ -100,6 +100,7 @@ mod tests {
             "http://github.com/o",
             "https://GitHub.com/o",
             "https://github.com.evil.example/x",
+            "https://github.com@evil.example/x",
             "https://evil.example/github.com/x",
         ] {
             assert!(!is_page(url), "{url}");

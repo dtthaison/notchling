@@ -252,6 +252,7 @@ mod tests {
             ("git@github.com:o/n", Some("o/n")),
             ("https://github.com/o/n", Some("o/n")),
             ("https://github.com/o/n.git", Some("o/n")),
+            ("https://GitHub.com/o/n", Some("o/n")),
             ("https://github.com/o/n/", Some("o/n")),
             ("https://github.com/o/n.git/", Some("o/n")),
             ("https://someone@github.com/o/n", Some("o/n")),
