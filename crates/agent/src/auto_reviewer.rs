@@ -32,6 +32,20 @@ enum Heard {
     Answer(Result<Completion, ProviderError>),
 }
 
+struct Attempt {
+    ruling: Result<Ruling, String>,
+    spent: u64,
+    may_pass: bool,
+}
+
+fn may_pass(error: &ProviderError) -> bool {
+    match error {
+        ProviderError::Network(_) | ProviderError::Unreachable(_) | ProviderError::Cut(_) => true,
+        ProviderError::Status { code, .. } => *code == 408 || *code >= 500,
+        ProviderError::Tools(_) | ProviderError::TooLong { .. } | ProviderError::Cancelled => false,
+    }
+}
+
 pub struct ChatReviewer {
     provider: Arc<dyn Provider>,
     model: String,
@@ -144,6 +158,7 @@ impl Reviewer for ChatReviewer {
         let waiting = Waiting {
             stop: &stop,
             busy: &mut || {},
+            tokens_left: u64::MAX,
         };
         self.review_waiting(review, waiting)
     }
@@ -151,6 +166,43 @@ impl Reviewer for ChatReviewer {
     fn review_waiting(&self, review: &Review, waiting: Waiting) -> (Result<Ruling, String>, u64) {
         let guess = estimate(review);
         let request = request(&self.model, review);
+        let Waiting {
+            stop,
+            busy,
+            tokens_left,
+        } = waiting;
+        let mut told = false;
+        let mut tell_once = || {
+            if !std::mem::replace(&mut told, true) {
+                busy();
+            }
+        };
+        let first = self.attempt(request.clone(), guess, stop, &mut tell_once);
+        if !first.may_pass || first.spent >= tokens_left || stop.load(Ordering::SeqCst) {
+            return (first.ruling, first.spent);
+        }
+        tell_once();
+        let second = self.attempt(request, guess, stop, &mut tell_once);
+        let ruling = match (first.ruling, second.ruling) {
+            (Err(before), Err(why)) if second.may_pass => Err(if before == why {
+                format!("{why}, twice")
+            } else {
+                format!("{why}, on the second try")
+            }),
+            (_, ruling) => ruling,
+        };
+        (ruling, first.spent.saturating_add(second.spent))
+    }
+}
+
+impl ChatReviewer {
+    fn attempt(
+        &self,
+        request: ChatRequest,
+        guess: u64,
+        stop: &AtomicBool,
+        busy: &mut dyn FnMut(),
+    ) -> Attempt {
         let cancel = Arc::new(AtomicBool::new(false));
         let (send, receive) = mpsc::channel();
         let provider = Arc::clone(&self.provider);
@@ -166,8 +218,8 @@ impl Reviewer for ChatReviewer {
         });
         let mut deadline = Instant::now() + self.timeout;
         let answer = loop {
-            if waiting.stop.load(Ordering::SeqCst) {
-                break Err(ProviderError::Cancelled.to_string());
+            if stop.load(Ordering::SeqCst) {
+                break Err((ProviderError::Cancelled.to_string(), false));
             }
             let left = deadline.saturating_duration_since(Instant::now());
             match receive.recv_timeout(left.min(LOOK)) {
@@ -175,11 +227,14 @@ impl Reviewer for ChatReviewer {
                 Ok(Heard::Busy(wait, say)) => {
                     deadline += wait;
                     if say {
-                        (waiting.busy)();
+                        busy();
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() => {}
-                Err(_) => break Err(format!("no answer in {} s", self.timeout.as_secs())),
+                Err(_) => {
+                    let why = format!("no answer in {} s", self.timeout.as_secs());
+                    break Err((why, true));
+                }
             }
         };
         match answer {
@@ -190,12 +245,25 @@ impl Reviewer for ChatReviewer {
                     .map(|u| u.input.saturating_add(u.output))
                     .filter(|n| *n > 0)
                     .unwrap_or(guess);
-                (parse_ruling(&completion.text), spent)
+                let ruling = parse_ruling(&completion.text);
+                Attempt {
+                    may_pass: ruling.is_err(),
+                    ruling,
+                    spent,
+                }
             }
-            Ok(Err(error)) => (Err(error.to_string()), guess),
-            Err(why) => {
+            Ok(Err(error)) => Attempt {
+                may_pass: may_pass(&error),
+                ruling: Err(error.to_string()),
+                spent: guess,
+            },
+            Err((why, may_pass)) => {
                 cancel.store(true, Ordering::SeqCst);
-                (Err(why), guess)
+                Attempt {
+                    may_pass,
+                    ruling: Err(why),
+                    spent: guess,
+                }
             }
         }
     }
