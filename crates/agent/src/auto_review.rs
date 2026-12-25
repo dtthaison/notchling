@@ -117,6 +117,7 @@ pub(crate) const BUSY: &str = "busy";
 pub struct Waiting<'a> {
     pub stop: &'a AtomicBool,
     pub busy: &'a mut dyn FnMut(),
+    pub tokens_left: u64,
 }
 
 pub trait Reviewer: Send + Sync {
@@ -439,9 +440,11 @@ impl Auto {
             files: &look.files,
             deny_rules: &look.deny_rules,
         };
+        let used_up = self.tokens.saturating_sub(self.before.1);
         let waiting = Waiting {
             stop: &self.stop,
             busy: &mut || note(BUSY, BY, None),
+            tokens_left: self.token_cap.saturating_sub(used_up),
         };
         let (ruling, tokens) = reviewer.review_waiting(&review, waiting);
         self.tokens = self.tokens.saturating_add(tokens);

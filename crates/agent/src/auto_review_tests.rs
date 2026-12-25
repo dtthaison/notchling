@@ -699,3 +699,30 @@ fn verdicts_parse_strictly() {
 
 #[path = "auto_review_more_tests.rs"]
 mod more;
+
+#[derive(Default)]
+struct Offered(Mutex<Vec<u64>>);
+
+impl Reviewer for Offered {
+    fn review(&self, _: &Review) -> Result<Ruling, String> {
+        Ok(Ruling::Allow("ok".into()))
+    }
+
+    fn review_waiting(&self, review: &Review, waiting: Waiting) -> (Result<Ruling, String>, u64) {
+        self.0.lock().unwrap().push(waiting.tokens_left);
+        (self.review(review), 40)
+    }
+}
+
+#[test]
+fn the_reviewer_is_told_what_is_left_of_the_budget() {
+    let reviewer = Arc::new(Offered::default());
+    let mut permissions = Permissions::new(Mode::Auto, None).with_reviewer(reviewer.clone());
+    permissions.restore_reviewer_spent(0, 100);
+    run(&mut permissions, unsandboxed("make a"));
+    run(&mut permissions, unsandboxed("make b"));
+    assert_eq!(
+        *reviewer.0.lock().unwrap(),
+        [DEFAULT_TOKEN_CAP - 100, DEFAULT_TOKEN_CAP - 140]
+    );
+}
