@@ -89,6 +89,36 @@ fn a_missing_or_wrong_length_key_is_made_again() {
 }
 
 #[test]
+fn creators_at_the_same_moment_all_get_the_key_on_disk() {
+    const CREATORS: usize = 8;
+    for round in 0..20 {
+        let tmp = TempDir::new("ids-race");
+        if round % 2 == 1 {
+            fs::write(tmp.path(KEY_FILE), b"short").unwrap();
+        }
+        let start = std::sync::Barrier::new(CREATORS);
+        let made: Vec<String> = std::thread::scope(|scope| {
+            let creators: Vec<_> = (0..CREATORS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let ids = AccountIds::in_dir(tmp.root());
+                        start.wait();
+                        ids.id("claude-code", "acc-work").unwrap()
+                    })
+                })
+                .collect();
+            creators.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        let kept = AccountIds::kept_in(tmp.root())
+            .unwrap()
+            .id("claude-code", "acc-work")
+            .unwrap();
+        assert_eq!(made, vec![kept; CREATORS], "round {round}");
+        assert_eq!(fs::read_dir(tmp.root()).unwrap().count(), 1);
+    }
+}
+
+#[test]
 fn an_existing_key_is_kept_and_not_rewritten() {
     let tmp = TempDir::new("ids-keep");
     fs::write(tmp.path(KEY_FILE), [9u8; KEY_LEN]).unwrap();

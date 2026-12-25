@@ -196,6 +196,7 @@ fn a_masked_name_finds_its_account_only_when_one_account_has_it() {
         account("bob", "bob@example.com"),
     ];
     let on = ["ana".to_string(), "bea".to_string()];
+    let both = ["bea".to_string(), "bob".to_string()];
     let found = |agent: bool, name: &str, on: &[String]| {
         let names = Names {
             agent,
@@ -209,7 +210,26 @@ fn a_masked_name_finds_its_account_only_when_one_account_has_it() {
             Some("ana"),
             "{agent}"
         );
-        assert_eq!(found(agent, "b***@e***.com", &on), None);
+        assert_eq!(found(agent, "b***@e***.com", &both), None);
     }
+    assert_eq!(found(true, "b***@e***.com", &on).as_deref(), Some("bea"));
+    assert_eq!(found(false, "b***@e***.com", &on), None);
     assert_eq!(found(true, "a***@e***.com", &[]), None);
+}
+
+#[test]
+fn only_a_shell_or_a_delegated_tool_is_the_user_without_an_agent_above() {
+    let agent = caller(Tier::Agent);
+    for (tool, may_be_user) in [
+        (AgentTool::Claude, false),
+        (AgentTool::Codex, true),
+        (AgentTool::Antigravity, true),
+        (AgentTool::Notchling, false),
+        (AgentTool::Shell, true),
+        (AgentTool::Unknown, false),
+    ] {
+        let asks = |above: bool| asks_as_agent(&agent, Some(&who(tool, false)), &|_| above);
+        assert_eq!(asks(false), !may_be_user, "{tool:?}");
+        assert!(asks(true), "{tool:?}");
+    }
 }

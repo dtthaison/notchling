@@ -1,7 +1,7 @@
 use crate::identity::agent_above;
 use crate::reads_ops::mask_email;
 use crate::vault_caller::{Processes, SystemProcesses};
-use notchling_engine::contract::caller;
+use notchling_engine::contract::{caller, Tool};
 use notchling_engine::delegate::claude_account::{Account, Refusal, Request};
 use notchling_engine::delegate::pool::{PoolAccount, UNNAMED};
 use notchling_events::kinds::choices::AgentTool;
@@ -57,12 +57,11 @@ pub(crate) fn asks_as_agent(
     if who.verified || who.session.is_some() {
         return true;
     }
-    match who.tool {
-        AgentTool::Shell | AgentTool::Codex | AgentTool::Antigravity => {
-            caller.pid.is_none_or(above)
-        }
-        _ => true,
-    }
+    let name_alone_says_agent = match Tool::parse(who.tool.name()) {
+        Some(tool) => !caller::named_by_delegate_command(tool),
+        None => who.tool != AgentTool::Shell,
+    };
+    name_alone_says_agent || caller.pid.is_none_or(above)
 }
 
 pub(crate) fn name_of(id: &str, email: &str) -> String {
@@ -126,10 +125,8 @@ fn progress(value: &mut Value, is_hidden: &dyn Fn(&Value) -> bool) {
     }
 }
 
-fn only_masked<'b>(name: &str, accounts: &'b [Account]) -> Option<&'b Account> {
-    let mut same = accounts
-        .iter()
-        .filter(|a| !a.email.is_empty() && mask_email(&a.email) == name);
+fn only_masked<'b>(name: &str, accounts: impl Iterator<Item = &'b Account>) -> Option<&'b Account> {
+    let mut same = accounts.filter(|a| !a.email.is_empty() && mask_email(&a.email) == name);
     let only = same.next()?;
     same.next().is_none().then_some(only)
 }
@@ -171,7 +168,7 @@ impl Names<'_> {
                     || a.email.eq_ignore_ascii_case(name)
                     || (self.public)(&a.id).as_deref() == Some(name)
             })
-            .or_else(|| only_masked(name, accounts).filter(allowed))
+            .or_else(|| only_masked(name, accounts.iter().filter(allowed)))
     }
 
     pub fn request(

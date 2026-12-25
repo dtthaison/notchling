@@ -1,10 +1,10 @@
 use crate::bridge::net::crypto::{hex, random_bytes};
+use crate::cost_profile::safe::publish_new;
 use hmac::{Hmac, Mac};
-use notchling_platform::files::write_private_no_follow;
 use sha2::Sha256;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 pub const KEY_FILE: &str = "account-id.key";
 const KEY_LEN: usize = 32;
@@ -61,6 +61,8 @@ fn read_key(path: &Path) -> Option<[u8; KEY_LEN]> {
 }
 
 fn load_or_create(path: &Path) -> Option<[u8; KEY_LEN]> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(key) = read_key(path) {
         return Some(key);
     }
@@ -68,8 +70,12 @@ fn load_or_create(path: &Path) -> Option<[u8; KEY_LEN]> {
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    let _ = write_private_no_follow(path, &key);
-    Some(key)
+    let _ = publish_new(path, &key);
+    if read_key(path).is_none() && fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+        let _ = fs::remove_file(path);
+        let _ = publish_new(path, &key);
+    }
+    Some(read_key(path).unwrap_or(key))
 }
 
 #[cfg(test)]

@@ -507,3 +507,25 @@ fn a_job_an_agent_started_shows_the_user_the_address_and_opens_in_its_lane() {
     assert!(Arc::ptr_eq(&shown, &read(&data)));
     assert_eq!(record::read_all(&folder(&data))[0].account, id);
 }
+
+#[test]
+fn an_unknown_account_id_does_not_read_the_list_again_at_each_call() {
+    use crate::accounts::ids::AccountIds;
+    let dir = TempDir::new("jobs-address-unknown");
+    let data = dir.path("data");
+    let ids = AccountIds::in_dir(&data.join("daemon"));
+    let id = ids.id(crate::providers::ProviderId::CLAUDE_CODE, "acc-late");
+    let mut saved = finished(job(DelegateTool::Claude, "p", Some("s1"), 1.0, 1), End::Ok);
+    saved.account = id.clone();
+    saved.account_label = Some("w***@e***.com".into());
+    std::fs::create_dir_all(folder(&data)).unwrap();
+    record::write(&folder(&data), &saved).unwrap();
+    dir.write("data/daemon/accounts.json", "[]");
+    let first = read(&data);
+    assert_eq!(first[0].account, id);
+    dir.write(
+        "data/daemon/accounts.json",
+        r#"[{"id":"acc-late","email":"late@example.com","plan":"max"}]"#,
+    );
+    assert!(Arc::ptr_eq(&first, &read(&data)));
+}

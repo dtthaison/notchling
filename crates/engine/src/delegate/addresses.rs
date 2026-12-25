@@ -23,7 +23,7 @@ fn cache() -> &'static Mutex<HashMap<PathBuf, Kept>> {
 }
 
 fn masked(record: &Delegation) -> bool {
-    record.tool == "claude" && record.account_label.is_some()
+    record.account_label.is_some()
 }
 
 fn known(data_dir: &Path) -> Option<HashMap<String, String>> {
