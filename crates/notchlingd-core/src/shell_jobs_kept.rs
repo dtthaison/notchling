@@ -1,7 +1,8 @@
 use super::{lock, now_ms, signal_group, Done, Entry, ShellJobs, KEEP, KILL, TERM};
-use crate::delegate_claude_pids::RealPids;
+use crate::delegate_claude_pids::{RealPids, MAX_SCAN};
+use crate::process_facts::{group_alive, own_pids, places, start_time};
 use notchling_cluster::JobState;
-use notchling_engine::delegate::claude_jobs::Proc;
+use notchling_engine::delegate::claude_jobs::{Pids, Proc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ pub(super) struct Kept {
     cwd: String,
     log: PathBuf,
     process: Proc,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<i32>,
     started_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ended: Option<(i64, JobState, Option<String>)>,
@@ -64,18 +67,53 @@ fn already(value: bool) -> Done {
     Arc::new((Mutex::new(value), Condvar::new()))
 }
 
-fn end_group(process: &Proc, grace: Duration) {
-    if !process.start.is_some_and(|_| process.alive(&RealPids)) {
-        return;
-    }
-    signal_group(process.pid, TERM);
+fn end_group(leader: u32, grace: Duration) {
+    signal_group(leader, TERM);
     let until = Instant::now() + grace;
-    while process.alive(&RealPids) {
+    while group_alive(leader) {
         if Instant::now() >= until {
-            signal_group(process.pid, KILL);
+            signal_group(leader, KILL);
             return;
         }
         std::thread::sleep(LOOK);
+    }
+}
+
+impl Kept {
+    fn runs(&self) -> bool {
+        self.process.start.is_some() && self.process.alive(&RealPids)
+    }
+
+    fn left_children(&self) -> bool {
+        let (Some(start), Some(session)) = (self.process.start, self.session) else {
+            return false;
+        };
+        let leader = self.process.pid;
+        if RealPids.start_of(leader).is_some() || !group_alive(leader) {
+            return false;
+        }
+        let mut members = own_pids(MAX_SCAN)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|pid| Some((pid, places(pid)?)))
+            .filter(|(_, (group, _))| u32::try_from(*group) == Ok(leader))
+            .peekable();
+        members.peek().is_some()
+            && members.all(|(pid, (_, of))| {
+                of == session && start_time(pid).is_some_and(|began| began >= start)
+            })
+    }
+
+    fn close(&self, grace: Duration) -> &'static str {
+        let runs = self.runs();
+        if runs || self.left_children() {
+            end_group(self.process.pid, grace);
+        }
+        if runs {
+            notchling_locale::chat::shell_job_cut_off()
+        } else {
+            notchling_locale::chat::shell_job_ended_unseen()
+        }
     }
 }
 
@@ -94,6 +132,7 @@ impl super::Inner {
             cwd: entry.cwd.clone(),
             log: entry.log.clone(),
             process: Proc::of(&RealPids, entry.pid),
+            session: places(std::process::id()).map(|(_, session)| session),
             started_ms: entry.started_ms,
             ended: None,
         };
@@ -117,12 +156,11 @@ impl super::Inner {
                 continue;
             }
             let ended = kept.ended.clone().unwrap_or_else(|| {
-                end_group(&kept.process, grace);
+                let why = kept.close(grace).to_string();
                 if let Some(grants) = self.grants.get() {
                     (grants.reaped)(&job);
                     (grants.ended)(&job);
                 }
-                let why = notchling_locale::chat::shell_job_cut_off().to_string();
                 self.keep_ended(&job, JobState::Interrupted, Some(&why));
                 (now_ms(), JobState::Interrupted, Some(why))
             });

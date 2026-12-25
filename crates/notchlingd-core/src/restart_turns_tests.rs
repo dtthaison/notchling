@@ -55,7 +55,7 @@ impl Rig {
                         return Err("not yet".into());
                     }
                     sent.lock().unwrap().push(session.to_string());
-                    Ok(())
+                    Ok(true)
                 }),
             },
         )
@@ -90,6 +90,9 @@ fn turns_a_restart_cut_off_go_on_once() {
     assert!(rig.sent().is_empty(), "the lists are still being read");
     new.tick(T0 + 10_000 + SETTLE_MS);
     assert_eq!(rig.sent(), ["codex:c1", "notchling:n1"]);
+    rig.works(&["codex:c1", "notchling:n1"]);
+    new.tick(T0 + 30_000);
+    rig.works(&[]);
     new.tick(T0 + 40_000);
     new.stopping(T0 + 41_000);
     let third = rig.daemon();
@@ -216,7 +219,8 @@ impl notchling_engine::delegate::claude_jobs::Pids for Processes {
 struct Apart {
     rig: Rig,
     pids: Arc<Processes>,
-    ended: Arc<AtomicBool>,
+    end: Arc<Mutex<Left>>,
+    signals: Arc<Mutex<Vec<(u32, End)>>>,
     held: Arc<crate::left_turns::LeftTurns>,
 }
 
@@ -227,7 +231,8 @@ impl Apart {
         let apart = Apart {
             rig: Rig::new(tag),
             pids: Arc::default(),
-            ended: Arc::default(),
+            end: Arc::new(Mutex::new(Left::CutOff)),
+            signals: Arc::default(),
             held: Arc::default(),
         };
         apart.pids.0.lock().unwrap().insert(77, 5);
@@ -236,7 +241,8 @@ impl Apart {
     }
 
     fn daemon(&self) -> RestartTurns {
-        let (working, ended) = (self.rig.working.clone(), self.ended.clone());
+        let (working, end) = (self.rig.working.clone(), self.end.clone());
+        let signals = self.signals.clone();
         self.rig.daemon().with_apart(ApartSources {
             working: Box::new(move || {
                 let rows = working.lock().unwrap().clone();
@@ -244,10 +250,10 @@ impl Apart {
             }),
             look: Box::new(move |_, _, alive| match alive {
                 true => Left::Running,
-                false if ended.load(Ordering::SeqCst) => Left::Ended,
-                false => Left::CutOff,
+                false => *end.lock().unwrap(),
             }),
             pids: self.pids.clone(),
+            signal: Box::new(move |pid, how| signals.lock().unwrap().push((pid, how))),
             held: self.held.clone(),
         })
     }
@@ -261,6 +267,56 @@ impl Apart {
     fn process_ends(&self) {
         self.pids.0.lock().unwrap().clear();
     }
+
+    fn works_and_ends(&self, daemon: &RestartTurns, at: i64) {
+        self.rig.works(&[C1]);
+        daemon.tick(at - 1_000);
+        self.rig.works(&[]);
+        daemon.tick(at);
+    }
+
+    fn crashes_again(&self, daemon: &RestartTurns, at: i64) -> RestartTurns {
+        self.rig.works(&[C1]);
+        self.pids.0.lock().unwrap().insert(77, 5);
+        daemon.tick(at);
+        self.rig.works(&[]);
+        self.process_ends();
+        let next = self.daemon();
+        next.tick(at + 1_000);
+        next.tick(at + 1_000 + SETTLE_MS);
+        next
+    }
+
+    fn signals(&self) -> Vec<(u32, End)> {
+        self.signals.lock().unwrap().clone()
+    }
+
+    fn note(&self) -> Option<String> {
+        use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
+        let row = Agent {
+            id: C1.into(),
+            name: String::new(),
+            project: String::new(),
+            cwd: String::new(),
+            group: AgentGroup::Completed,
+            label: String::new(),
+            detail: None,
+            since_ms: 0,
+            target: AgentTarget::Job(C1.into()),
+            suggested_reply: None,
+            transcript_path: None,
+            host: String::new(),
+            headless: false,
+            config_dir: None,
+            command: None,
+            resume_session_id: None,
+            at_prompt: false,
+            node: None,
+            worktree_path: None,
+            blocker: None,
+        };
+        self.held.mark(vec![row]).remove(0).detail
+    }
 }
 
 #[test]
@@ -272,7 +328,7 @@ fn a_turn_in_a_process_that_died_with_the_daemon_goes_on_after_a_crash() {
     assert!(!apart.held.holds(C1));
     new.tick(T0 + 1_000 + SETTLE_MS);
     assert_eq!(apart.rig.sent(), [C1]);
-    new.tick(T0 + 60_000);
+    apart.works_and_ends(&new, T0 + 60_000);
     assert_eq!(apart.rig.sent().len(), 1);
     assert!(!apart.rig.dir.join(FILE).exists());
 }
@@ -300,7 +356,7 @@ fn a_turn_that_ended_by_itself_is_not_continued() {
     let apart = Apart::new("apart-ended");
     let new = apart.crashes();
     apart.process_ends();
-    apart.ended.store(true, Ordering::SeqCst);
+    *apart.end.lock().unwrap() = Left::Finished;
     new.tick(T0 + 1_000);
     new.tick(T0 + 1_000 + SETTLE_MS);
     assert!(apart.rig.sent().is_empty() && !apart.held.holds(C1));
@@ -340,4 +396,93 @@ fn a_quit_waits_for_a_process_that_would_not_stop() {
     apart.process_ends();
     new.tick(T0 + 9_000);
     assert_eq!(apart.rig.sent(), [C1]);
+}
+
+#[test]
+fn stop_ends_a_turn_from_before_and_nothing_continues_it() {
+    let apart = Apart::new("apart-stop");
+    let new = apart.crashes();
+    new.tick(T0 + 1_000);
+    assert!(new.let_go(C1, T0 + 2_000));
+    assert_eq!(apart.signals(), [(77, End::Ask)]);
+    new.tick(T0 + 3_000);
+    assert!(apart.held.holds(C1), "messages wait until it has ended");
+    let third = apart.daemon();
+    third.tick(T0 + 2_000 + FORCE_MS);
+    assert_eq!(apart.signals().last(), Some(&(77, End::Force)));
+    apart.process_ends();
+    third.tick(T0 + 9_000);
+    assert!(!apart.held.holds(C1));
+    third.tick(T0 + 9_000 + SETTLE_MS);
+    assert!(apart.rig.sent().is_empty());
+    assert!(!apart.rig.dir.join(FILE).exists());
+}
+
+#[test]
+fn stop_never_signals_another_process_with_the_same_id() {
+    let apart = Apart::new("apart-stop-reused");
+    let new = apart.crashes();
+    apart.pids.0.lock().unwrap().insert(77, 6);
+    assert!(!new.let_go(C1, T0 + 1_000));
+    assert!(apart.signals().is_empty() && !apart.held.holds(C1));
+    new.tick(T0 + 2_000);
+    new.tick(T0 + 2_000 + SETTLE_MS);
+    assert!(apart.rig.sent().is_empty(), "the user stopped it");
+}
+
+#[test]
+fn a_quit_continues_an_aborted_turn_but_not_one_that_finished_meanwhile() {
+    for (end, continued) in [(Left::Finished, 0), (Left::Ended, 1)] {
+        let apart = Apart::new(&format!("apart-quit-{continued}"));
+        let old = apart.daemon();
+        old.tick(T0);
+        old.stopping(T0 + 1_000);
+        apart.rig.works(&[]);
+        apart.process_ends();
+        *apart.end.lock().unwrap() = end;
+        let new = apart.daemon();
+        new.tick(T0 + 2_000);
+        new.tick(T0 + 2_000 + SETTLE_MS);
+        assert_eq!(apart.rig.sent().len(), continued, "{end:?}");
+    }
+}
+
+#[test]
+fn one_turn_is_continued_twice_in_a_row_and_then_says_it_was_not() {
+    let apart = Apart::new("apart-loop");
+    let mut daemon = apart.daemon();
+    for round in 0..4 {
+        assert_eq!(apart.note(), None);
+        daemon = apart.crashes_again(&daemon, T0 + round * 60_000);
+        if apart.rig.sent().len() < usize::try_from(round).unwrap() + 1 {
+            break;
+        }
+    }
+    assert_eq!(apart.rig.sent().len(), 2);
+    let said = notchling_locale::chat::session_not_continued();
+    assert_eq!(apart.note().as_deref(), Some(said));
+    assert_eq!(apart.daemon().state().continued.len(), 1);
+    assert_eq!(apart.note().as_deref(), Some(said), "after a restart too");
+    apart.works_and_ends(&daemon, T0 + 600_000);
+    assert_eq!(apart.note(), None, "a new turn runs");
+}
+
+#[test]
+fn a_turn_that_ends_or_a_message_from_the_user_starts_the_count_again() {
+    for by_user in [false, true] {
+        let apart = Apart::new(&format!("apart-count-{by_user}"));
+        let mut daemon = apart.daemon();
+        for round in 0..2 {
+            daemon = apart.crashes_again(&daemon, T0 + round * 60_000);
+        }
+        assert_eq!(apart.rig.sent().len(), 2);
+        if by_user {
+            daemon.user_said(C1);
+        } else {
+            apart.works_and_ends(&daemon, T0 + 200_000);
+        }
+        let _last = apart.crashes_again(&daemon, T0 + 300_000);
+        assert_eq!(apart.rig.sent().len(), 3, "by the user: {by_user}");
+        assert_eq!(apart.note(), None);
+    }
 }

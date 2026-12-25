@@ -177,3 +177,23 @@ fn a_window_starting_inside_the_fork_drops_the_rest_of_it() {
     );
     assert_eq!(context_tokens(&path), Some(300));
 }
+
+#[test]
+fn a_turn_that_finished_is_told_from_one_that_was_aborted() {
+    let dir = TempDir::new("turn-end");
+    let end_of = |name: &str, words: &[&str]| {
+        let line = |word: &&str| {
+            let payload = serde_json::json!({"type": word});
+            serde_json::json!({"type": "event_msg", "payload": payload}).to_string() + "\n"
+        };
+        let text: String = words.iter().map(line).collect();
+        turn_end(&dir.write(name, &text).to_string_lossy())
+    };
+    let (started, complete, aborted) = ("task_started", "task_complete", "turn_aborted");
+    let finished = end_of("a", &[started, aborted, started, complete]);
+    assert_eq!(finished, Some(TurnEnd::Complete));
+    let stopped = end_of("b", &[started, complete, started, aborted]);
+    assert_eq!(stopped, Some(TurnEnd::Aborted));
+    assert_eq!(end_of("c", &[started, complete, started]), None);
+    assert_eq!(end_of("d", &[]), None);
+}

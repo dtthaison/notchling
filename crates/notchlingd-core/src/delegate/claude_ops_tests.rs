@@ -63,6 +63,8 @@ struct Fake {
     paused: Mutex<Vec<String>>,
     failed: Mutex<Vec<String>>,
     unopenable: Mutex<Vec<String>>,
+    log: Mutex<Option<PathBuf>>,
+    logged_at_work: Mutex<Vec<usize>>,
 }
 
 fn window(percent: f64) -> Option<UsageWindow> {
@@ -100,6 +102,8 @@ impl Fake {
             paused: Mutex::new(Vec::new()),
             failed: Mutex::new(Vec::new()),
             unopenable: Mutex::new(Vec::new()),
+            log: Mutex::default(),
+            logged_at_work: Mutex::default(),
         }
     }
 
@@ -168,6 +172,13 @@ impl ClaudeSource for Fake {
         self.failed.lock().unwrap().push(id.to_string());
     }
     fn login_worked(&self, id: &str) {
+        if let Some(log) = self.log.lock().unwrap().as_ref() {
+            let text = std::fs::read_to_string(log).unwrap_or_default();
+            self.logged_at_work
+                .lock()
+                .unwrap()
+                .push(text.lines().count());
+        }
         self.failed.lock().unwrap().retain(|failed| failed != id);
     }
     fn switch_to(&self, _: &str) -> Result<(), String> {

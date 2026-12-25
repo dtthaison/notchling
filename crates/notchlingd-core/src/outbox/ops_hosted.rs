@@ -355,6 +355,20 @@ pub enum Ahead {
 }
 
 impl OutboxOps {
+    pub fn send_awaited(&self, args: &SendArgs) -> Result<Row, ApiError> {
+        self.send_as(args, true)
+    }
+
+    pub fn on_user_message(&self, heard: Wake) {
+        let _ = self.user_message.set(heard);
+    }
+
+    pub(super) fn told_by_user(&self, args: &SendArgs) {
+        if let Some(heard) = self.user_message.get().filter(|_| args.via != Via::Agent) {
+            heard(&args.id);
+        }
+    }
+
     pub fn ahead(&self, id: &str) -> Ahead {
         let head = foreign_key(id).map(|key| self.store.head(&key));
         match head {

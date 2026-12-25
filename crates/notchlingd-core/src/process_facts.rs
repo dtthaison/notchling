@@ -450,6 +450,19 @@ pub fn parent(_pid: u32) -> Option<u32> {
 }
 
 #[cfg(unix)]
+pub fn places(pid: u32) -> Option<(i32, i32)> {
+    let pid = libc::pid_t::try_from(pid).ok().filter(|pid| *pid > 1)?;
+    // SAFETY: both only read the ids of a process.
+    let (group, session) = unsafe { (libc::getpgid(pid), libc::getsid(pid)) };
+    (group > 1 && session >= 0).then_some((group, session))
+}
+
+#[cfg(not(unix))]
+pub fn places(_pid: u32) -> Option<(i32, i32)> {
+    None
+}
+
+#[cfg(unix)]
 pub fn group_alive(pgid: u32) -> bool {
     let Some(group) = libc::pid_t::try_from(pgid).ok().filter(|g| *g > 1) else {
         return false;

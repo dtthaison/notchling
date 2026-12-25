@@ -167,3 +167,13 @@ fn a_late_report_is_recorded_while_account_switching_is_off_and_the_login_waits(
     assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
     assert!(s.jobs().is_empty());
 }
+
+#[test]
+fn the_log_line_is_written_before_any_lane_or_login_work() {
+    let s = setup("late-first", vec![], &["b"]);
+    let job = s.job(json!({}), T0);
+    *s.fake.log.lock().unwrap() = Some(claude_log::path(&s.dir));
+    s.done(&job, T0 + 5.0).unwrap();
+    assert_eq!(*s.fake.logged_at_work.lock().unwrap(), [1]);
+    assert_eq!(s.logged().len(), 1, "counted once");
+}

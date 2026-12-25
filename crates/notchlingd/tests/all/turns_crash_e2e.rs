@@ -302,6 +302,36 @@ fn an_antigravity_turn_that_outlives_the_daemon_is_left_alone() {
     a_turn_that_lives_on_is_left_alone(AGY, "tc-agy-lives");
 }
 
+fn stop_ends_a_turn_that_lives_on(tool: Tool, tag: &str) {
+    let world = world(tool, tag);
+    std::fs::write(world.home.join(LIVES), "").unwrap();
+    let process = world.crashes_in_a_turn();
+    let _daemon = Daemon::start_for_app(&world.root, &world.home);
+    let mut client = app(&world.root);
+    until("the row to say so", || {
+        world.listed(&mut client)["detail"] == STILL
+    });
+    world.say(&mut client, "and then this");
+    let stopped = client.call("session.stop", json!({"id": world.row()}));
+    assert_eq!(stopped.unwrap(), json!({"stopped": true}));
+    until("the turn to end", || !alive(process));
+    until("the message that waited", || world.turns().len() == 2);
+    std::thread::sleep(LONGER_THAN_THE_SETTLE);
+    let turns = world.turns();
+    assert!(turns[1].contains("and then this"), "{turns:?}");
+    assert_eq!(turns.len(), 2, "a stopped turn isn't continued: {turns:?}");
+}
+
+#[test]
+fn stop_ends_a_codex_turn_that_outlived_the_daemon() {
+    stop_ends_a_turn_that_lives_on(CODEX, "tc-codex-stop");
+}
+
+#[test]
+fn stop_ends_an_antigravity_turn_that_outlived_the_daemon() {
+    stop_ends_a_turn_that_lives_on(AGY, "tc-agy-stop");
+}
+
 fn cluster_on(client: &mut Client) {
     let on = json!({"switch": "cluster", "on": true});
     client.call("settings.set_switch", on).unwrap();

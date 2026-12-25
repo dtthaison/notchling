@@ -21,7 +21,7 @@ use notchling_engine::tools::codex::process::{RealSpawner, ToolSpawner};
 use notchling_engine::tools::codex::runs::{
     CodexRuns, Request, SendError, Sent, TurnEvent, TurnSink,
 };
-use notchling_engine::transcript::codex::{meta, turn_ended};
+use notchling_engine::transcript::codex::{meta, turn_end, TurnEnd};
 use notchling_local_api::{ops, topics, ApiError, ErrorCode, OpSpec};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -109,10 +109,13 @@ impl CodexOps {
         }
     }
 
-    fn leave_alone(&self, session: &str) {
+    fn leave_alone(&self, session: &str) -> bool {
         if let Some(follow) = self.follow.get() {
             follow(&row_id(session), Turn::Ended);
         }
+        self.left
+            .get()
+            .is_some_and(|left| left.stop(&row_id(session)))
     }
 
     pub fn mark(&self, row: &str) -> Option<u64> {
@@ -136,10 +139,14 @@ impl CodexOps {
         if alive {
             return Some(Left::Running);
         }
-        let ended = find_rollout(&self.sessions_dir(), session).is_some_and(|rollout| {
-            written_since(&rollout, since_ms) && turn_ended(&rollout.to_string_lossy())
-        });
-        Some(if ended { Left::Ended } else { Left::CutOff })
+        let end = find_rollout(&self.sessions_dir(), session)
+            .filter(|rollout| written_since(rollout, since_ms))
+            .and_then(|rollout| turn_end(&rollout.to_string_lossy()));
+        Some(match end {
+            Some(TurnEnd::Complete) => Left::Finished,
+            Some(TurnEnd::Aborted) => Left::Ended,
+            None => Left::CutOff,
+        })
     }
 
     pub fn processes(&self) -> Vec<(String, u32)> {
@@ -351,13 +358,15 @@ impl CodexOps {
 
     fn stop(&self, args: &Value) -> Result<Value, ApiError> {
         let session = Self::session_arg(args)?;
-        self.leave_alone(&session);
-        Ok(json!({"stopped": self.runs.stop(&session)}))
+        let left = self.leave_alone(&session);
+        Ok(json!({"stopped": self.runs.stop(&session) || left}))
     }
 
     pub(crate) fn stop_session(&self, args: &Value) -> Result<Value, ApiError> {
         let session = Self::session_arg(args)?;
-        self.check_session(&session)?;
+        if !self.left_running(&session) {
+            self.check_session(&session)?;
+        }
         self.stop(args)
     }
 

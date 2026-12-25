@@ -368,3 +368,73 @@ fn an_end_the_cluster_never_heard_is_told_again_by_the_next_daemon() {
     assert_eq!((state, why.as_deref()), (JobState::Failed, Some("exit 3")));
     assert!(row_of(&next, "j-end").is_null(), "it isn't listed again");
 }
+
+fn starts_and_ends_unseen(rig: &Rig, job: &str, command: &str) -> u32 {
+    use std::os::unix::process::CommandExt;
+    let mut leader = std::process::Command::new("/bin/sh")
+        .args(["-c", &format!("{command}\nread go")])
+        .current_dir(rig.work.path())
+        .stdin(std::process::Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = leader.id();
+    let start = crate::process_facts::start_time(pid).unwrap();
+    let (_, session) = crate::process_facts::places(std::process::id()).unwrap();
+    drop(leader.stdin.take());
+    leader.wait().unwrap();
+    let log = rig.data.path().join("cluster/jobs/unseen.log");
+    let process = json!({"pid": pid, "start": start});
+    let kept = json!({"command": command, "cwd": rig.work.path(), "log": log,
+        "process": process, "session": session, "started_ms": 1});
+    let folder = rig.data.path().join("cluster");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut book = serde_json::Map::new();
+    book.insert(job.to_string(), kept);
+    std::fs::write(
+        folder.join("shell-jobs.json"),
+        Value::Object(book).to_string(),
+    )
+    .unwrap();
+    pid
+}
+
+const UNSEEN: &str = "Ended while Notchling wasn't running, result unknown";
+
+#[test]
+fn a_job_that_ended_on_its_own_is_not_said_to_be_cut_off() {
+    let next = rig("sj-unseen");
+    starts_and_ends_unseen(&next, "j-unseen", "true");
+    next.jobs.recover(Arc::new(|_| false));
+    let (state, why) = next.reporter.wait("j-unseen");
+    assert_eq!(state, JobState::Interrupted);
+    assert_eq!(why.as_deref(), Some(UNSEEN));
+    assert_eq!(row_of(&next, "j-unseen")["detail"], UNSEEN);
+}
+
+#[test]
+fn what_a_job_left_in_its_group_is_ended_when_only_the_leader_is_gone() {
+    let next = rig("sj-orphan");
+    let command = "(trap '' TERM; exec sleep 60) & echo $! > pids";
+    starts_and_ends_unseen(&next, "j-orphan", command);
+    let pids = next.work.path().join("pids");
+    let child: i32 = wait_for_file(&pids).trim().parse().unwrap();
+    next.jobs.recover(Arc::new(|_| false));
+    let (_, why) = next.reporter.wait("j-orphan");
+    assert_eq!(why.as_deref(), Some(UNSEEN));
+    wait_gone(child);
+}
+
+#[test]
+fn a_group_of_another_login_session_is_left_alone() {
+    let next = rig("sj-other");
+    let pid = starts_and_ends_unseen(&next, "j-other", "sleep 60 &");
+    let file = next.data.path().join("cluster/shell-jobs.json");
+    let mut book: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    book["j-other"]["session"] = json!(1);
+    std::fs::write(&file, book.to_string()).unwrap();
+    next.jobs.recover(Arc::new(|_| false));
+    next.reporter.wait("j-other");
+    assert!(crate::process_facts::group_alive(pid));
+    super::signal_group(pid, super::KILL);
+}

@@ -163,20 +163,39 @@ pub fn turn_open(path: &str) -> bool {
 }
 
 fn read_turn_open(path: &str) -> bool {
-    match last_turn(path) {
-        Some((Some(started), ended)) => ended.is_none_or(|e| started > e),
-        _ => false,
-    }
+    last_turn(path).is_some_and(|turn| {
+        let ended = turn.complete.max(turn.aborted);
+        turn.started
+            .is_some_and(|started| ended.is_none_or(|ended| started > ended))
+    })
 }
 
-pub fn turn_ended(path: &str) -> bool {
-    match last_turn(path) {
-        Some((started, Some(ended))) => started.is_none_or(|s| ended > s),
-        _ => false,
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnEnd {
+    Complete,
+    Aborted,
 }
 
-fn last_turn(path: &str) -> Option<(Option<usize>, Option<usize>)> {
+pub fn turn_end(path: &str) -> Option<TurnEnd> {
+    let turn = last_turn(path)?;
+    let ended = turn.complete.max(turn.aborted)?;
+    if turn.started.is_some_and(|started| started > ended) {
+        return None;
+    }
+    Some(if turn.complete == Some(ended) {
+        TurnEnd::Complete
+    } else {
+        TurnEnd::Aborted
+    })
+}
+
+struct LastTurn {
+    started: Option<usize>,
+    complete: Option<usize>,
+    aborted: Option<usize>,
+}
+
+fn last_turn(path: &str) -> Option<LastTurn> {
     let mut file = File::open(path).ok()?;
     let size = file.seek(SeekFrom::End(0)).ok()?;
     let from = size.saturating_sub(262_144).max(fork::own_start(path));
@@ -191,8 +210,11 @@ fn last_turn(path: &str) -> Option<(Option<usize>, Option<usize>)> {
         let n = needle.as_bytes();
         tail.windows(n.len()).rposition(|w| w == n)
     };
-    let ended = last("task_complete").max(last("turn_aborted"));
-    Some((last("task_started"), ended))
+    Some(LastTurn {
+        started: last("task_started"),
+        complete: last("task_complete"),
+        aborted: last("turn_aborted"),
+    })
 }
 
 #[derive(Default)]

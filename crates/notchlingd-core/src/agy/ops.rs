@@ -255,6 +255,9 @@ impl AgyOps {
             CANCEL => {
                 let session = self.session_arg(args)?;
                 self.shared.told(&session, Turn::Ended);
+                if self.stop_left(&session) {
+                    return Ok(json!({"cancelled": true}));
+                }
                 if self.sidecar_chosen() {
                     if let Some(refused) = channel::refusal(self.channel(), Ability::SoftStop) {
                         return Err(bad(refused).with_data(json!({"why": CHANNEL_WHY})));
@@ -337,12 +340,18 @@ impl AgyOps {
             .is_some_and(|left| left.holds(&row_id(session)))
     }
 
+    fn stop_left(&self, session: &str) -> bool {
+        self.left
+            .get()
+            .is_some_and(|left| left.stop(&row_id(session)))
+    }
+
     pub fn left_turn(&self, row: &str, since_ms: i64, alive: bool) -> Option<Left> {
         let session = row.strip_prefix("agy:")?;
         let log = agy::elsewhere::log_path(&self.setup.root, session);
         let ended = written_since(&log, since_ms) && !agy::elsewhere::from_log_file(&log, None).1;
         Some(match (ended, alive) {
-            (true, _) => Left::Ended,
+            (true, _) => Left::Finished,
             (false, true) => Left::Running,
             (false, false) => Left::CutOff,
         })
@@ -542,6 +551,10 @@ impl AgyOps {
         let session = self.session_arg(args)?;
         if self.app.is_app(&session) {
             return Err(bad(notchling_locale::chat::session_agy_desktop_stop()));
+        }
+        if self.stop_left(&session) {
+            self.shared.told(&session, Turn::Ended);
+            return Ok(json!({"stopped": true}));
         }
         if let Some(holder) = self.elsewhere.check(&session) {
             return Err(failed(holder.note()));
