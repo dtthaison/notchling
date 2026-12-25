@@ -80,6 +80,7 @@ impl Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         let _ = self.file.set_len(0);
+        shared::unlock(&self.file);
     }
 }
 

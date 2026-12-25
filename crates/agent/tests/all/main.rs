@@ -1,6 +1,7 @@
 mod acp_permission_tests;
 mod acp_server_tests;
 mod acp_turn_gate_tests;
+mod busy_tests;
 mod cli_tests;
 mod common;
 mod compact_flow_tests;
@@ -26,6 +27,7 @@ mod rules_cli_tests;
 mod sandbox_cli;
 mod skills_cli_tests;
 mod slips_tests;
+mod summary_tests;
 mod terminal_socket_tests;
 mod terminal_tests;
 mod textcall_tests;

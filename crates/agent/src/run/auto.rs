@@ -6,6 +6,8 @@ use crate::provider::{Message, Role};
 use crate::shell_confined::Place;
 use crate::transcript::Line;
 use std::borrow::Cow;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 const GOAL_MAX: usize = 2000;
 const TURN_MAX: usize = 600;
@@ -78,13 +80,14 @@ pub(crate) fn review_context(messages: &[Message], context: &str) -> (String, St
 }
 
 impl Session<'_> {
-    pub(super) fn prepare_review(&mut self) {
+    pub(super) fn prepare_review(&mut self, cancel: &Arc<AtomicBool>) {
         if self.permissions.mode() != Mode::Auto {
             return;
         }
         let (offline, spill) = (self.sandbox.offline(), self.spill_dir());
         let place = Place::of(&self.cwd, &self.sandbox);
         self.permissions.set_sandbox_reach(offline, spill, place);
+        self.permissions.set_stop(Arc::clone(cancel));
         let (goal, recent) = review_context(&self.history.messages(), &self.config.context);
         self.permissions
             .set_review_context(self.masker.mask(&goal), self.masker.mask(&recent));

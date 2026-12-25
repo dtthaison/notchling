@@ -66,6 +66,25 @@ fn the_schema_refuses_a_line_with_a_missing_field_or_a_wrong_value() {
 }
 
 #[test]
+fn every_note_kind_the_agent_writes_is_in_the_schema() {
+    let schema = schema::load();
+    for kind in [
+        notchling_agent::run::BUSY_NOTE,
+        notchling_agent::run::NETWORK_NOTE,
+        notchling_agent::run::NO_END_NOTE,
+        notchling_agent::run::LENGTH_NOTE,
+        notchling_agent::auto_review::SPENT_NOTE,
+        "tools_off",
+        "ollama_context",
+        "auto",
+    ] {
+        let line = json!({"v": 1, "ts": 1, "t": "note", "kind": kind, "text": "x"});
+        let checked = schema::check(&schema, &schema, &line, "line");
+        assert_eq!(checked, Ok(()), "{kind}");
+    }
+}
+
+#[test]
 fn every_line_of_the_fixture_reads_and_writes_back_the_same() {
     let records = transcript::parse_lines(&fixture());
     assert_eq!(records.len(), 15);

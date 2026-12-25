@@ -1,10 +1,10 @@
-use crate::auto_review::{estimate, parse_ruling, Review, Reviewer, Ruling};
-use crate::provider::{ChatRequest, Message, Provider, Role};
+use crate::auto_review::{estimate, parse_ruling, Review, Reviewer, Ruling, Waiting};
+use crate::provider::{ChatRequest, Completion, Delta, Message, Provider, ProviderError, Role};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 const SETTINGS_KEY: &str = "reviewer";
@@ -19,9 +19,17 @@ pub const SYSTEM: &str = concat!(
     "A call marked as inline code holds a program on the command line, and a call with file blocks runs those files: read all of it, and allow it when every step serves the goal and stays in the project or temporary folders. A file marked as a program can't be shown: allow it when the session or the project built or installed it for this work. ",
     "A command marked as hard to read has shell syntax that a simple check could not follow, such as loops, functions or words built while it runs: follow it yourself. ",
     "A call that may print a file with a secret name reads many files at once: allow it when what it searches for or leaves out keeps the content of that file out of the result, and answer ask otherwise. ",
+    "A call may list deny rules: files the user forbids the agent to read (Read) or to change (Edit, Write). Answer deny when the call reads or changes such a file, and ask when you can't tell that it doesn't. ",
     "Answer ask when a part is hidden, encoded or unclear, or when you are unsure. ",
     "Reply with only this JSON object and nothing else: {\"decision\": \"allow\" or \"deny\" or \"ask\", \"reason\": \"one short sentence\"}"
 );
+
+const LOOK: Duration = Duration::from_millis(100);
+
+enum Heard {
+    Busy(Duration, bool),
+    Answer(Result<Completion, ProviderError>),
+}
 
 pub struct ChatReviewer {
     provider: Arc<dyn Provider>,
@@ -67,8 +75,12 @@ fn block(name: &str, tag: &str, body: &str) -> String {
 pub fn request(model: &str, review: &Review) -> ChatRequest {
     let tag = tag(review);
     let yes = |on: bool| if on { "yes" } else { "no" };
+    let denied = match review.deny_rules {
+        [] => String::new(),
+        rules => format!("Deny rules for files: {}\n", rules.join(", ")),
+    };
     let call = format!(
-        "Tool: {}\nWhat it does: {}\nWhere it runs: {}\nQuotes text a tool returned in this session: {}\nHolds inline code: {}\nHard to read for a simple check: {}\nFile with a secret name that it may print: {}\nFiles it runs that are shown below: {}\nArguments (JSON): {}",
+        "{denied}Tool: {}\nWhat it does: {}\nWhere it runs: {}\nQuotes text a tool returned in this session: {}\nHolds inline code: {}\nHard to read for a simple check: {}\nFile with a secret name that it may print: {}\nFiles it runs that are shown below: {}\nArguments (JSON): {}",
         review.tool,
         review.detail,
         review.reach,
@@ -108,6 +120,8 @@ pub fn request(model: &str, review: &Review) -> ChatRequest {
         max_tokens: None,
         temperature: None,
         effort: None,
+        patient: true,
+        waited: Default::default(),
     }
 }
 
@@ -125,6 +139,15 @@ impl Reviewer for ChatReviewer {
     }
 
     fn review_spending(&self, review: &Review) -> (Result<Ruling, String>, u64) {
+        let stop = AtomicBool::new(false);
+        let waiting = Waiting {
+            stop: &stop,
+            busy: &mut || {},
+        };
+        self.review_waiting(review, waiting)
+    }
+
+    fn review_waiting(&self, review: &Review, waiting: Waiting) -> (Result<Ruling, String>, u64) {
         let guess = estimate(review);
         let request = request(&self.model, review);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -132,9 +155,33 @@ impl Reviewer for ChatReviewer {
         let provider = Arc::clone(&self.provider);
         let flag = Arc::clone(&cancel);
         std::thread::spawn(move || {
-            let _ = send.send(provider.complete(&request, &flag, &mut |_| {}));
+            let told = send.clone();
+            let answer = provider.complete(&request, &flag, &mut |delta| {
+                if let Delta::Busy { wait, say, .. } = delta {
+                    let _ = told.send(Heard::Busy(wait, say));
+                }
+            });
+            let _ = send.send(Heard::Answer(answer));
         });
-        match receive.recv_timeout(self.timeout) {
+        let mut deadline = Instant::now() + self.timeout;
+        let answer = loop {
+            if waiting.stop.load(Ordering::SeqCst) {
+                break Err(ProviderError::Cancelled.to_string());
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            match receive.recv_timeout(left.min(LOOK)) {
+                Ok(Heard::Answer(answer)) => break Ok(answer),
+                Ok(Heard::Busy(wait, say)) => {
+                    deadline += wait;
+                    if say {
+                        (waiting.busy)();
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() => {}
+                Err(_) => break Err(format!("no answer in {} s", self.timeout.as_secs())),
+            }
+        };
+        match answer {
             Ok(Ok(completion)) => {
                 let spent = completion
                     .usage
@@ -145,12 +192,9 @@ impl Reviewer for ChatReviewer {
                 (parse_ruling(&completion.text), spent)
             }
             Ok(Err(error)) => (Err(error.to_string()), guess),
-            Err(_) => {
+            Err(why) => {
                 cancel.store(true, Ordering::SeqCst);
-                (
-                    Err(format!("no answer in {} s", self.timeout.as_secs())),
-                    guess,
-                )
+                (Err(why), guess)
             }
         }
     }

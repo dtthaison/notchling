@@ -46,7 +46,11 @@ struct Server {
 
 impl Server {
     fn start(replies: Vec<Reply>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        Self::start_on("127.0.0.1:0", replies)
+    }
+
+    fn start_on(at: &str, replies: Vec<Reply>) -> Self {
+        let listener = TcpListener::bind(at).unwrap();
         let addr = listener.local_addr().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
@@ -204,6 +208,103 @@ fn redirect_to_another_domain_requires_its_own_approval() {
     assert_eq!(result, ToolOutput::error("The user denied this."));
     assert_eq!(domains, ["docs.rs"]);
     assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
+fn time_taken_to_approve_a_redirect_is_not_the_fetchs_own_time() {
+    let other = Server::start_on("[::1]:0", vec![Reply::html("<p>Arrived</p>")]);
+    let server = Server::start(vec![Reply::redirect(&format!("http://{}/", other.addr))]);
+    let dir = tempfile::tempdir().unwrap();
+    let limit = Duration::from_secs(1);
+    let page = WebFetch::new(true)
+        .fetch(
+            Target::parse(&server.url()).unwrap(),
+            &context(dir.path()),
+            Approval::Standard,
+            &mut |_| {
+                std::thread::sleep(limit + Duration::from_millis(200));
+                Ok(Approval::Standard)
+            },
+            limit,
+        )
+        .expect("the fetch had its whole second left");
+    assert!(page.contains("Arrived"), "{page}");
+    assert_eq!(other.requests().len(), 1);
+}
+
+struct StopsAt {
+    stop: Arc<AtomicBool>,
+    at: usize,
+    asked: Mutex<usize>,
+}
+
+impl Prompter for StopsAt {
+    fn confirm(&self, _: &str, _: &str) -> Answer {
+        let mut asked = self.asked.lock().unwrap();
+        *asked += 1;
+        if *asked < self.at {
+            return Answer::Yes;
+        }
+        self.stop.store(true, Ordering::SeqCst);
+        Answer::No
+    }
+
+    fn ask(&self, _: &str, _: &[String]) -> Option<String> {
+        None
+    }
+}
+
+#[test]
+fn a_stop_while_a_fetch_waits_for_approval_is_not_a_denial() {
+    for at in [1, 2] {
+        let replies = (at == 2).then(|| Reply::redirect("http://[::1]:9/"));
+        let server = Server::start(replies.into_iter().collect());
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(ScriptedStream::new());
+        let args = json!({"url": server.url(), "prompt": null}).to_string();
+        let turn = json!({"choices": [{"index": 0, "finish_reason": "tool_calls", "delta": {
+            "tool_calls": [{"index": 0, "id": "fetch", "function": {
+                "name": "WebFetch", "arguments": args
+            }}]
+        }}]});
+        fake.push(Ok(ScriptedAnswer::new(
+            200,
+            &format!("data: {turn}\n\ndata: [DONE]\n\n"),
+        )));
+        let provider = OpenAi::new(
+            Endpoint::keyless("http://127.0.0.1/v1").unwrap(),
+            fake.clone(),
+        );
+        let registry = Registry::new().with(Box::new(WebFetch::new(true)));
+        let config = Config {
+            model: "fixture".into(),
+            system: String::new(),
+            max_steps: 3,
+            max_budget_tokens: None,
+            tools: ToolsMode::Native,
+            window: 32768,
+            source: "oneshot".into(),
+            context: String::new(),
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let prompter = StopsAt {
+            stop: stop.clone(),
+            at,
+            asked: Mutex::new(0),
+        };
+        let mut session = Session::new(
+            &provider,
+            &registry,
+            config,
+            dir.path().to_path_buf(),
+            None,
+            Masker::none(),
+        )
+        .with_permissions(Permissions::new(Mode::Ask, Some(Arc::new(prompter))));
+        let outcome = session.run("Fetch the fixture", &stop, &mut |_| {});
+        assert_eq!(outcome.stop, Stop::Interrupted, "approval {at}");
+        assert_eq!(outcome.denied, 0, "approval {at}: {:?}", outcome.denials);
+    }
 }
 
 #[test]

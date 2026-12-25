@@ -97,6 +97,7 @@ impl Session<'_> {
             return false;
         }
         slips.room += 1;
+        self.history.summary_failed = false;
         let request = self.request();
         let asked = self.config.window;
         let used = self.context_usage(&request).used;

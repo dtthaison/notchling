@@ -1,6 +1,8 @@
+mod busy;
 pub(crate) mod ollama;
 pub mod openai;
 mod openai_content;
+mod quoting;
 pub mod textform;
 mod too_long;
 
@@ -94,6 +96,8 @@ pub struct ChatRequest {
     pub max_tokens: Option<u32>,
     pub temperature: Option<f64>,
     pub effort: Option<crate::model_options::Effort>,
+    pub patient: bool,
+    pub waited: Waited,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -123,9 +127,15 @@ impl Usage {
 pub enum Delta {
     Text(String),
     Reasoning(String),
+    Busy {
+        wait: std::time::Duration,
+        say: bool,
+        so_far: Waited,
+    },
 }
 
 pub const CUT: &str = "cut";
+pub use busy::{BusyWaits, Waited};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Completion {

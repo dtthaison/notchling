@@ -1,7 +1,9 @@
+use super::busy::gone_for_good;
 use super::openai_content::{messages_json, user_content};
 use super::textform::{calls_from, Piece, Splitter};
 use super::too_long::too_long;
 use super::CUT;
+use super::{BusyWaits, Waited};
 
 const ASSEMBLY_MAX: usize = 8 * 1024 * 1024;
 use super::{
@@ -17,7 +19,7 @@ use notchling_engine::providers::http_stream::{
 use notchling_engine::providers::sse::SseReader;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,6 +32,7 @@ pub struct OpenAi {
     http: Arc<dyn HttpStream>,
     masker: Masker,
     retry: Vec<Duration>,
+    busy: BusyWaits,
     idle: Duration,
 }
 
@@ -46,12 +49,18 @@ impl OpenAi {
                 Duration::from_secs(2),
                 Duration::from_secs(4),
             ],
+            busy: BusyWaits::default(),
             idle: Duration::from_secs(120),
         }
     }
 
     pub fn with_retry(mut self, delays: Vec<Duration>) -> OpenAi {
         self.retry = delays;
+        self
+    }
+
+    pub fn with_busy(mut self, waits: BusyWaits) -> OpenAi {
+        self.busy = waits;
         self
     }
 
@@ -78,6 +87,7 @@ impl OpenAi {
         path: &str,
         body: Option<Vec<u8>>,
         cancel: &Arc<AtomicBool>,
+        patient: Option<(&mut dyn FnMut(Delta), &mut Waited)>,
     ) -> Result<StreamResponse, ProviderError> {
         let url = self.endpoint.url_for(path);
         let mut headers = self
@@ -106,9 +116,17 @@ impl OpenAi {
             allow_plain: !self.endpoint.is_https(),
             trust: Trust::System,
         };
-        let mut attempt = 0;
+        let mut own = Waited::default();
+        let (waits, most, mut tell, waited) = match patient {
+            Some((tell, waited)) => (self.busy.clone(), usize::MAX, Some(tell), waited),
+            None => {
+                let waits = BusyWaits::short(&self.retry);
+                (waits, self.retry.len(), None, &mut own)
+            }
+        };
+        let (mut attempt, mut tries) = (0, 0);
         loop {
-            let response = match self.http.open(&request, cancel.clone()) {
+            let mut response = match self.http.open(&request, cancel.clone()) {
                 Ok(r) => r,
                 Err(m) if m == "cancelled" => return Err(ProviderError::Cancelled),
                 Err(m) if is_unreachable(&m) && !self.endpoint.is_loopback() => {
@@ -119,17 +137,48 @@ impl OpenAi {
                 }
                 Err(m) => return Err(ProviderError::Network(self.masker.mask(&m))),
             };
-            let retryable = response.status == 429 || response.status >= 500;
-            if !retryable || attempt >= self.retry.len() {
-                return Ok(response);
-            }
-            let wait = response
-                .header("retry-after")
-                .and_then(|v| v.trim().parse::<u64>().ok())
-                .map(|s| Duration::from_secs(s.min(MAX_RETRY_AFTER)))
-                .unwrap_or(self.retry[attempt]);
+            let retry_after = response.header("retry-after");
+            let told_when = retry_after.is_some();
+            let asked = retry_after.and_then(|v| v.trim().parse::<u64>().ok());
+            let wait = match response.status {
+                429 => {
+                    let mut said_why = Vec::new();
+                    let _ = response
+                        .body
+                        .by_ref()
+                        .take(ERROR_BODY)
+                        .read_to_end(&mut said_why);
+                    let again = tries < most
+                        && !gone_for_good(&String::from_utf8_lossy(&said_why), told_when);
+                    let asked = asked.map(Duration::from_secs);
+                    let next = again.then(|| waits.next(*waited, asked)).flatten();
+                    let Some(wait) = next else {
+                        response.body = Box::new(Cursor::new(said_why));
+                        return Ok(response);
+                    };
+                    tries += 1;
+                    let say = !waited.said && waited.total.saturating_add(wait) > waits.say_after;
+                    waited.tabled += usize::from(asked.is_none());
+                    waited.total = waited.total.saturating_add(wait);
+                    if let Some(tell) = tell.as_mut() {
+                        waited.said |= say;
+                        tell(Delta::Busy {
+                            wait,
+                            say,
+                            so_far: *waited,
+                        });
+                    }
+                    wait
+                }
+                500.. if attempt < self.retry.len() => {
+                    attempt += 1;
+                    asked
+                        .map(|s| Duration::from_secs(s.min(MAX_RETRY_AFTER)))
+                        .unwrap_or(self.retry[attempt - 1])
+                }
+                _ => return Ok(response),
+            };
             drop(response);
-            attempt += 1;
             sleep(wait, cancel)?;
         }
     }
@@ -463,8 +512,18 @@ impl Provider for OpenAi {
     ) -> Result<Completion, ProviderError> {
         let body = build_body(request).to_string().into_bytes();
         let mut retried_cut = false;
+        let mut waited = request.waited;
         loop {
-            let response = self.open("POST", "/chat/completions", Some(body.clone()), cancel)?;
+            let patient = request
+                .patient
+                .then_some((&mut *on_delta as &mut dyn FnMut(Delta), &mut waited));
+            let response = self.open(
+                "POST",
+                "/chat/completions",
+                Some(body.clone()),
+                cancel,
+                patient,
+            )?;
             if !(200..300).contains(&response.status) {
                 return Err(self.failure(response));
             }
@@ -518,7 +577,7 @@ impl Provider for OpenAi {
     }
 
     fn models(&self, cancel: &Arc<AtomicBool>) -> Result<Vec<ModelEntry>, ProviderError> {
-        let mut response = self.open("GET", "/models", None, cancel)?;
+        let mut response = self.open("GET", "/models", None, cancel, None)?;
         if !(200..300).contains(&response.status) {
             return Err(self.failure(response));
         }
@@ -570,7 +629,10 @@ mod tests {
         endpoint.via = Some(Via(Arc::new(Says(said))));
         let provider = OpenAi::new(endpoint, Arc::new(ScriptedStream::new()));
         let cancel = Arc::default();
-        provider.open("GET", "models", None, &cancel).err().unwrap()
+        provider
+            .open("GET", "models", None, &cancel, None)
+            .err()
+            .unwrap()
     }
 
     #[test]

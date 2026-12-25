@@ -53,7 +53,7 @@ const FIND_TEXTS: &[&str] = &[
     "-printf",
 ];
 const NAMES_UP: &[char] = &['.', '*', '?', '['];
-const VERSIONS: &[&str] = &[
+pub(crate) const VERSIONS: &[&str] = &[
     "awk",
     "bash",
     "brew",

@@ -409,7 +409,7 @@ fn list_files(name: &str, args: &[String]) -> Vec<String> {
     }
 }
 
-fn read_words<'a>(name: &str, args: &'a [String]) -> Vec<&'a str> {
+pub(crate) fn read_words<'a>(name: &str, args: &'a [String]) -> Vec<&'a str> {
     let ends = |arg: &str, letter: char, longs: &[&str]| {
         longs.contains(&arg)
             || arg.starts_with('-') && !arg.starts_with("--") && arg.ends_with(letter)

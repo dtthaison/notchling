@@ -6,6 +6,7 @@ use crate::shell_confined::Place;
 use crate::tools::Class;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub const BY: &str = "reviewer";
@@ -47,6 +48,7 @@ pub struct Review<'a> {
     pub unread: bool,
     pub secret: Option<&'a str>,
     pub files: &'a [RunFile],
+    pub deny_rules: &'a [String],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,7 +68,8 @@ pub fn estimate(review: &Review) -> u64 {
             .files
             .iter()
             .map(|file| file.name.len() + file.text.as_ref().map_or(0, String::len))
-            .sum::<usize>();
+            .sum::<usize>()
+        + review.deny_rules.iter().map(String::len).sum::<usize>();
     (chars as u64) / 4 + ANSWER_TOKENS
 }
 
@@ -105,6 +108,13 @@ pub fn review_args(session: &str, decided: &Decided) -> Value {
     args
 }
 
+pub(crate) const BUSY: &str = "busy";
+
+pub struct Waiting<'a> {
+    pub stop: &'a AtomicBool,
+    pub busy: &'a mut dyn FnMut(),
+}
+
 pub trait Reviewer: Send + Sync {
     fn review(&self, review: &Review) -> Result<Ruling, String>;
 
@@ -118,6 +128,10 @@ pub trait Reviewer: Send + Sync {
 
     fn review_spending(&self, review: &Review) -> (Result<Ruling, String>, u64) {
         (self.review(review), estimate(review))
+    }
+
+    fn review_waiting(&self, review: &Review, _: Waiting) -> (Result<Ruling, String>, u64) {
+        self.review_spending(review)
     }
 }
 
@@ -136,6 +150,7 @@ pub(crate) struct Auto {
     offline: bool,
     goal: String,
     recent: String,
+    stop: Arc<AtomicBool>,
     tally: Tally,
     log: Option<Arc<dyn ReviewLog>>,
 }
@@ -157,6 +172,7 @@ impl Default for Auto {
             offline: false,
             goal: String::new(),
             recent: String::new(),
+            stop: Arc::default(),
             tally: Tally::default(),
             log: None,
         }
@@ -312,6 +328,10 @@ impl Auto {
         self.folder = Some(folder);
     }
 
+    pub fn set_stop(&mut self, stop: Arc<AtomicBool>) {
+        self.stop = stop;
+    }
+
     pub fn set_sandbox_reach(&mut self, offline: bool, temp: PathBuf, place: Place) {
         self.offline = offline;
         self.temp = Some(temp);
@@ -386,9 +406,17 @@ impl Auto {
             unread: look.unread,
             secret: look.secret.as_deref(),
             files: &look.files,
+            deny_rules: &look.deny_rules,
         };
-        let (ruling, tokens) = reviewer.review_spending(&review);
+        let waiting = Waiting {
+            stop: &self.stop,
+            busy: &mut || note(BUSY, BY, None),
+        };
+        let (ruling, tokens) = reviewer.review_waiting(&review, waiting);
         self.tokens = self.tokens.saturating_add(tokens);
+        if ruling.is_err() && self.stop.load(Ordering::SeqCst) {
+            return Some(Verdict::Refused(crate::run::CANCELLED_BEFORE_RUN.into()));
+        }
         match ruling {
             Ok(Ruling::Allow(reason)) => {
                 let reason = if reason.is_empty() {

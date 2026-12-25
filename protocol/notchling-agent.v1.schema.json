@@ -695,7 +695,12 @@
             "cut",
             "repair",
             "network",
-            "no_end_mark"
+            "no_end_mark",
+            "too_long",
+            "busy",
+            "reviewer",
+            "auto",
+            "ollama_context"
           ]
         },
         "text": {

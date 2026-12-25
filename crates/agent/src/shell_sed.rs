@@ -51,6 +51,54 @@ pub(crate) fn sed_writes(args: &[String]) -> Vec<String> {
     files
 }
 
+fn plain_script(script: &str) -> bool {
+    static PLAIN: OnceLock<Option<Regex>> = OnceLock::new();
+    let plain = PLAIN.get_or_init(|| {
+        let at = r"(?:\d+|\$|/(?:[^/\\\n]|\\[^\n])*/)";
+        let swap = [("/", "/"), (r"\|", "|"), ("#", "#")]
+            .map(|(mark, own)| {
+                let text = format!(r"(?:[^{own}\\\n]|\\[^\n])*");
+                format!("{mark}{text}{mark}{text}{mark}")
+            })
+            .join("|");
+        let act = format!("(?:[pdq=]|s(?:{swap})[gpiI0-9]*)");
+        Regex::new(&format!(
+            r"^[ ;]*(?:(?:{at}(?: *, *{at})?)?[ !]*{act}(?: *;[ ;]*| *$))+$"
+        ))
+        .ok()
+    });
+    plain.as_ref().is_some_and(|re| re.is_match(script))
+}
+
+pub(crate) fn sed_files(args: &[String]) -> Option<Vec<usize>> {
+    let (mut scripts, mut files) = (Vec::new(), Vec::new());
+    let mut named = false;
+    let mut words = args.iter().enumerate().peekable();
+    while let Some((at, arg)) = words.next() {
+        let flags = arg.strip_prefix('-').filter(|rest| !rest.is_empty());
+        match arg.as_str() {
+            "-i" => {
+                words.next_if(|(_, suffix)| suffix.is_empty());
+            }
+            "-e" | "--expression" => {
+                scripts.push(words.next()?.1);
+                named = true;
+            }
+            "--quiet" | "--silent" => {}
+            _ if arg.starts_with("-i") || arg.starts_with("--in-place") => {}
+            _ if flags.is_some_and(|rest| rest.chars().all(|c| "nErs".contains(c))) => {}
+            _ if flags.is_some() => return None,
+            _ if !named => {
+                scripts.push(arg);
+                named = true;
+            }
+            _ => files.push(at),
+        }
+    }
+    let plain = scripts.iter().all(|script| plain_script(script));
+    plain.then_some(files)
+}
+
 pub(crate) fn sed_reads(args: &[String]) -> bool {
     let (flags, words): (Vec<&String>, Vec<&String>) =
         args.iter().partition(|arg| arg.starts_with('-'));

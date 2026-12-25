@@ -1,6 +1,6 @@
 [
   {"role":"system","content":"System. You have no tools here: answer in text."},
-  {"role":"user","content":"Summary of the earlier conversation:\nThe latest summary."},
+  {"role":"user","content":"Summary of the earlier conversation:\nThe latest summary.\n\nThe user's own messages from before this summary, word for word, oldest first:\n<user_message>\nOriginal question.\n</user_message>"},
   {"role":"assistant","content":"A retained answer."},
   {"role":"user","content":"A retained question."},
   {"role":"assistant","content":null,"tool_calls":[{"id":"open","type":"function","function":{"name":"Echo","arguments":"{\"text\":\"waiting\"}"}}]},

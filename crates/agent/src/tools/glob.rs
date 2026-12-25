@@ -56,13 +56,14 @@ impl Tool for Glob {
             Ok(m) => m,
             Err(e) => return ToolOutput::error(&e),
         };
-        let mut found: Vec<String> = files(&root, ctx)
+        let (walked, left_out) = files(&root, ctx);
+        let mut found: Vec<String> = walked
             .iter()
             .map(|p| relative(&root, p))
             .filter(|r| m.is_match(r))
             .collect();
         if found.is_empty() {
-            return ToolOutput::ok("[no files match]");
+            return ToolOutput::ok(&left_out.said("[no files match]".into()));
         }
         let extra = found.len().saturating_sub(MAX_RESULTS);
         found.truncate(MAX_RESULTS);
@@ -70,6 +71,6 @@ impl Tool for Glob {
         if extra > 0 {
             out.push_str(&format!("\n[{extra} more not shown: narrow the pattern]"));
         }
-        ToolOutput::ok(&out)
+        ToolOutput::ok(&left_out.said(out))
     }
 }
