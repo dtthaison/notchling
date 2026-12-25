@@ -5,6 +5,7 @@ use fixture::{append, size_of_session, write_session, Folder};
 use heap::live_mb;
 use notchling_transcript::transcript::conversation::{self, Parser};
 use notchling_transcript::transcript::snapshot;
+use std::process::Command;
 use std::time::Instant;
 
 #[global_allocator]
@@ -20,8 +21,22 @@ const LONG_SESSIONS: usize = 24;
 
 const HELD_MB: f64 = 47.0;
 
+const ALONE: &str = "NL_COUNT_THE_HEAP_ALONE";
+
 #[test]
 fn many_long_sessions_stay_under_the_heap_budget_and_read_the_same_again() {
+    if std::env::var_os(ALONE).is_none() {
+        let this = "memory::many_long_sessions_stay_under_the_heap_budget_and_read_the_same_again";
+        let ran = Command::new(std::env::current_exe().expect("this test binary"))
+            .args(["--exact", this, "--nocapture"])
+            .env(ALONE, "1")
+            .output()
+            .expect("run it in a process of its own");
+        let said = [ran.stdout, ran.stderr].map(|out| String::from_utf8_lossy(&out).into_owned());
+        let said = said.join("\n");
+        assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
     let folder = Folder::new("budget");
     let paths: Vec<String> = (0..LONG_SESSIONS)
         .map(|n| write_session(&folder.0, &format!("s{n:02}"), 4_200_000))

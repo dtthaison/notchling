@@ -130,6 +130,34 @@ fn a_session_too_long_to_parse_again_is_dropped_last() {
 }
 
 #[test]
+fn more_long_sessions_than_slots_do_not_crowd_out_the_others() {
+    let limits = [
+        ("count", once(6, 4)),
+        ("tails", once(6, 50).holding_tails(4)),
+    ];
+    for (limit, cursors) in limits {
+        let dir = Folder::new(&format!("crowd-{limit}"));
+        for n in 0..6 {
+            let long = dir.file(&format!("long{n}"), "a1\n");
+            cursors.read(&long);
+            for _ in 0..20 {
+                append(&long, "a2\n");
+                cursors.read(&long);
+            }
+        }
+        let two = ["b", "c"].map(|name| dir.file(name, "b1\nb2\n"));
+        for path in &two {
+            cursors.read(path);
+        }
+        let parsed = cursors.parsed_bytes();
+        for path in two.iter().cycle().take(6) {
+            cursors.read(path);
+        }
+        assert_eq!(cursors.parsed_bytes(), parsed, "{limit}");
+    }
+}
+
+#[test]
 fn an_output_without_its_parser_does_not_count_as_a_tail() {
     let dir = Folder::new("weight");
     let cursors = Cursors::new(6, 1, |p: &Rows| p.rows.clone())

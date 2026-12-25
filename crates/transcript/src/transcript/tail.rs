@@ -614,10 +614,21 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
 
     fn drop_oldest(&self, state: &mut State<P, O>, keep: &str) -> Option<Cursor<P, O>> {
         let comes_back = self.take_back.is_some();
+        let too_long = |c: &Cursor<P, O>| comes_back && c.span.too_long_to_parse_again(c.size);
+        let mut latest: Vec<u64> = state
+            .cursors
+            .values()
+            .filter(|c| too_long(c))
+            .map(|c| c.span.used)
+            .collect();
+        latest.sort_unstable_by(|a, b| b.cmp(a));
+        let slots = self.held_tails.map_or(self.outputs, |tails| tails as usize);
+        let few = (slots / 4).max(1);
+        let since = latest.get(few - 1).copied().unwrap_or(0);
         let others = state.cursors.iter().filter(|(k, _)| k.as_str() != keep);
         let oldest = others
             .min_by_key(|(_, c)| {
-                let stays = comes_back && c.span.too_long_to_parse_again(c.size);
+                let stays = too_long(c) && c.span.used >= since;
                 (stays, c.span.used)
             })
             .map(|(k, _)| k.clone())?;

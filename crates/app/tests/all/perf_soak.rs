@@ -10,7 +10,7 @@ use notchling_app::chat::bench_fixture::{soak_files, PROJECT};
 use notchling_engine::bridge::net::files::now_ms;
 use serde_json::{json, Value};
 
-#[path = "../../../transcript/tests/memory/fixture.rs"]
+#[path = "../../../transcript/tests/all/memory/fixture.rs"]
 mod fixture;
 
 const SESSIONS: usize = 50;
