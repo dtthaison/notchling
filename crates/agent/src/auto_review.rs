@@ -28,6 +28,8 @@ pub(crate) const RUNS_WRITTEN: &str =
     "The call runs a file written in this session, so the user decides.";
 pub(crate) const RUNS_UNCOMMITTED: &str =
     "The call runs a file that Git doesn't have unchanged, so the user decides.";
+pub(crate) const SANDBOXED_FIRST: &str = "Ran in the sandbox instead of asking.";
+pub(crate) const SANDBOXED_NOTE: &str = "[Ran inside the sandbox. If the sandbox is what stopped it, the same call with unsandboxed: true asks the user.]";
 pub(crate) const NO_REVIEWER: &str = "Auto mode has no reviewer here, so the user decides.";
 pub(crate) const TOO_LONG: &str =
     "The call is too long for the reviewer to read in full, so the user decides.";
@@ -296,6 +298,10 @@ impl Auto {
 
     pub fn wrote(&mut self, path: &Path) {
         self.seen.wrote(path);
+    }
+
+    pub fn tried(&mut self, command: &str) {
+        self.seen.tried(command);
     }
 
     pub fn wrote_by(&mut self, command: &str) {

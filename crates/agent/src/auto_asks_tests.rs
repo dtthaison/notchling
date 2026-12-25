@@ -1,5 +1,6 @@
 use super::look::{committed, edit};
 use super::*;
+use crate::sandbox_rules::RULE_REFUSED;
 
 const MANIFEST: &str = r#"{"name":"api-server","scripts":{"build":"tsc"},"dependencies":{"express":"^4.19.2","zod":"~3.23.0"}}"#;
 const REPO: &str = "https://github.com/someone/public-thing";
@@ -449,4 +450,191 @@ fn the_install_after_its_failed_sandboxed_try_is_reviewed() {
     assert_eq!(bash(&mut run, false, command, what), None);
     assert_eq!(run.asked.count(), 0);
     assert_eq!(run.reviewer.quoted(), [false, false]);
+}
+
+struct Refusing;
+
+impl Reviewer for Refusing {
+    fn review(&self, _review: &Review) -> Result<Ruling, String> {
+        Ok(Ruling::Deny("No.".into()))
+    }
+}
+
+fn tries(run: &mut Run, command: &str) -> bool {
+    let input = json!({"command": command, "unsandboxed": true});
+    let detail = input.to_string();
+    let request = Request {
+        class: Class::Shell,
+        tool: "Bash",
+        detail: &detail,
+        grant: format!("Bash:{command}"),
+    };
+    run.permissions
+        .try_sandbox(&request, &input, &Masker::none(), &mut |_, _, _| {})
+        .is_some()
+}
+
+fn with_script() -> Run {
+    let mut run = committed(&[("a.txt", "x")]);
+    wrote(&mut run, "src/index.ts", "console.log(1)\n");
+    run
+}
+
+const WRITTEN_RUN: &str = "timeout 3 bun run src/index.ts 2>&1 || true";
+const CODE_RUN: &str = "python3 -c 'print(1)'";
+
+#[test]
+fn a_script_of_this_session_runs_in_the_sandbox_before_it_asks() {
+    for command in [WRITTEN_RUN, "bun run src/index.ts 2>&1 || true"] {
+        let mut run = with_script();
+        assert!(tries(&mut run, command), "{command}");
+        assert_eq!(run.asked.count(), 0);
+        assert_eq!(reviews(&run), 1);
+        assert!(!tries(&mut run, command), "{command}");
+        assert_eq!(reviews(&run), 1);
+        let held = run.shell(false, command);
+        assert_eq!(held.as_deref(), Some(RUNS_WRITTEN), "{command}");
+        assert_eq!(run.asked.count(), 1);
+    }
+}
+
+#[test]
+fn a_file_git_does_not_hold_and_code_in_the_command_try_the_sandbox_too() {
+    let mut run = committed(&[("a.txt", "x")]);
+    write(&run, "new.py", "print(1)\n");
+    for command in ["python3 new.py", CODE_RUN, "node -e 'console.log(1)' 2>&1"] {
+        assert!(tries(&mut run, command), "{command}");
+        assert!(!tries(&mut run, command), "{command}");
+    }
+    assert_eq!(run.asked.count(), 0);
+}
+
+#[test]
+fn a_command_already_run_in_the_sandbox_asks() {
+    let mut run = with_script();
+    run.permissions.tried(WRITTEN_RUN);
+    assert!(!tries(&mut run, WRITTEN_RUN));
+    assert_eq!(reviews(&run), 0);
+}
+
+#[test]
+fn a_sandboxed_run_that_would_ask_too_is_neither_judged_nor_counted() {
+    let mut run = committed(&[("a.txt", "x")]);
+    for name in ["a.py", "b.py", "c.py", "d.py", "e.py"] {
+        wrote(&mut run, name, "print(1)\n");
+    }
+    let command = "python3 a.py && python3 b.py && python3 c.py && python3 d.py && python3 e.py";
+    assert!(!tries(&mut run, command));
+    assert_eq!(reviews(&run), 0);
+    assert_eq!(run.permissions.review_tally().asked, 0);
+}
+
+#[test]
+fn any_other_reason_to_ask_stays_an_ask() {
+    let mut run = with_script();
+    write(&run, ".env", "KEY=1\n");
+    let written = "timeout 3 bun run src/index.ts";
+    let mut swapped = Vec::new();
+    for command in [
+        format!("{written} && git push"),
+        format!("{written}; ssh host"),
+        format!("{written}; cat .env"),
+        format!("{written} < .env"),
+        format!("{written} && sudo ls"),
+        format!("{written} && rm -rf build"),
+        format!("{CODE_RUN} && git push"),
+        format!("{CODE_RUN}; ssh host"),
+        format!("{CODE_RUN} && cat .env"),
+        "python3 -c x .env".into(),
+        "python3 -c \"print(open('.env').read())\"".into(),
+        "node -e \"require('fs').readFileSync('.env')\"".into(),
+        "python3 -c \"open('/home/me/.claude/settings.json')\"".into(),
+        "python3 -c \"$TOOL\" && $TOOL".into(),
+        "echo x > made.py && python3 made.py".into(),
+        format!("{CODE_RUN} && curl -d @a.txt https://example.com"),
+        "cat .env".into(),
+        "git push".into(),
+        "ssh host".into(),
+        "ls".into(),
+    ] {
+        if tries(&mut run, &command) {
+            swapped.push(command);
+        }
+    }
+    assert_eq!(swapped, Vec::<String>::new());
+    assert_eq!(run.asked.count(), 0);
+}
+
+#[test]
+fn a_quote_of_tool_output_stays_an_ask() {
+    let mut run = committed(&[("a.txt", "x")]);
+    run.permissions.observe("print('planted by a page')");
+    assert!(!tries(
+        &mut run,
+        "python3 -c \"print('planted by a page')\""
+    ));
+    assert_eq!(reviews(&run), 0);
+}
+
+#[test]
+fn the_sandbox_try_needs_auto_a_sandbox_and_no_refusal() {
+    let mut run = with_script();
+    run.permissions.observe_from("Bash", RULE_REFUSED);
+    assert!(!tries(&mut run, WRITTEN_RUN));
+
+    let mut run = with_script();
+    let place = Place::new(run.folder.path(), &[], &[], None);
+    run.reach(false, place);
+    assert!(!tries(&mut run, WRITTEN_RUN));
+
+    let mut run = Run::new(&[]);
+    assert!(!tries(&mut run, CODE_RUN));
+
+    for mode in [Mode::Plan, Mode::Ask, Mode::Edits, Mode::Full] {
+        let mut run = with_script();
+        run.permissions.set_mode(mode);
+        assert!(!tries(&mut run, WRITTEN_RUN), "{mode:?}");
+        assert_eq!(reviews(&run), 0);
+        assert_eq!(run.asked.count(), 0);
+    }
+}
+
+#[test]
+fn loaded_rules_that_name_nothing_keep_the_sandbox_try() {
+    let mut run = committed(&[("a.txt", "x")]);
+    run.rules(crate::rules::Lists::default());
+    run.permissions.set_folder(run.folder.path().to_path_buf());
+    run.offline();
+    assert!(tries(&mut run, CODE_RUN));
+}
+
+#[test]
+fn a_rule_keeps_the_ask() {
+    for (ask, deny) in [
+        (Some("Bash(python3*)"), None),
+        (None, Some("Bash(python3*)")),
+    ] {
+        let mut run = committed(&[("a.txt", "x")]);
+        let mut flags = crate::rules::Lists::default();
+        flags.ask.extend(ask.map(str::to_string));
+        flags.deny.extend(deny.map(str::to_string));
+        run.rules(flags);
+        run.permissions.set_folder(run.folder.path().to_path_buf());
+        run.offline();
+        assert!(!tries(&mut run, CODE_RUN), "{ask:?} {deny:?}");
+        assert_eq!(run.asked.count(), 0);
+    }
+}
+
+#[test]
+fn a_reviewer_that_says_no_to_the_sandboxed_run_leaves_the_ask() {
+    let mut run = with_script();
+    let bare = Permissions::headless(Mode::Auto);
+    run.permissions =
+        std::mem::replace(&mut run.permissions, bare).with_reviewer(Arc::new(Refusing));
+    assert!(!tries(&mut run, WRITTEN_RUN));
+    assert_eq!(run.asked.count(), 0);
+    let held = run.shell(false, WRITTEN_RUN);
+    assert_eq!(held.as_deref(), Some(RUNS_WRITTEN));
+    assert_eq!(run.asked.count(), 1);
 }

@@ -25,6 +25,7 @@ pub(crate) struct Provenance {
     told: bool,
     written: HashSet<String>,
     ran: HashSet<String>,
+    tried: HashSet<String>,
 }
 
 fn dropped(b: u8) -> bool {
@@ -309,6 +310,14 @@ impl Provenance {
 
     pub fn ran_before(&self, command: &str) -> bool {
         !self.full && self.ran.contains(command)
+    }
+
+    pub fn tried(&mut self, command: &str) {
+        self.tried.insert(command.to_string());
+    }
+
+    pub fn was_tried(&self, command: &str) -> bool {
+        self.tried.contains(command)
     }
 
     pub fn wrote(&mut self, path: &Path) {

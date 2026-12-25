@@ -216,6 +216,14 @@ fn has_prefix(args: &[String], prefixes: &[&str]) -> bool {
 }
 
 pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> {
+    ask_but(command, folder, None)
+}
+
+pub(crate) fn ask_but(
+    command: &str,
+    folder: Option<&Path>,
+    skipped: Option<&str>,
+) -> Option<&'static str> {
     if let Some(why) = raw_command_ask(command) {
         return Some(why);
     }
@@ -249,6 +257,7 @@ pub(crate) fn ask(command: &str, folder: Option<&Path>) -> Option<&'static str> 
                 .any(|file| written.iter().any(|w| covers(w, file)))
         };
         let why = command_ask(&cmd, dir, folder, &Check::Exact)
+            .filter(|why| Some(*why) != skipped)
             .or_else(|| paths_ask(&cmd, dir, &Check::Exact))
             .or_else(|| (reads_input && after_fetch(i)).then_some(STDIN))
             .or_else(|| runs_new().then_some(RUNS_NEW));

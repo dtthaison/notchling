@@ -2,7 +2,7 @@ use super::{Auto, QUOTES, RUNS_UNCOMMITTED, RUNS_WRITTEN};
 use crate::auto_hard_ask::{forms, hard_ask, raw_command_ask, starts_itself, user_decides};
 use crate::auto_hard_ask::{mcp_reads, mcp_writes, names_url, MCP_WRITES, RULE_ASKS};
 use crate::auto_review::{INPUT_MAX, TOO_LONG};
-use crate::auto_shell::NOT_PLAIN;
+use crate::auto_shell::{ask_but, INLINE, NOT_PLAIN};
 use crate::git_index::runs_unclean;
 use crate::inline_code::without_quiet_redirects;
 use crate::own_install;
@@ -330,6 +330,27 @@ impl Auto {
             notes: vec![note],
             text: Some(masker.mask(&text)),
         })
+    }
+
+    pub fn sandbox_first(&self, call: &Call, command: &str) -> bool {
+        if self.seen.was_tried(command) {
+            return false;
+        }
+        let inline = user_decides(call.req.tool, INLINE);
+        let runs_code =
+            |held: String| held == RUNS_WRITTEN || held == RUNS_UNCOMMITTED || held == inline;
+        let quiet = without_quiet_redirects(command);
+        self.look(call).held.is_some_and(runs_code)
+            && raw_command_ask(command).is_none()
+            && !shell_hard::names_guarded(command, self.folder.as_deref())
+            && ask_but(&quiet, self.folder.as_deref(), Some(INLINE)).is_none()
+            && self
+                .look(&Call {
+                    confined: true,
+                    ..*call
+                })
+                .held
+                .is_none()
     }
 
     pub fn look(&self, call: &Call) -> Look {

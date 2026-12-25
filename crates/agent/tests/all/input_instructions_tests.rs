@@ -57,13 +57,13 @@ fn imports_cannot_follow_outside_links_or_traversal_or_read_secrets() {
     fs::create_dir(&root).unwrap();
     fs::write(folder.path().join("outside.md"), "PARENT DATA").unwrap();
     fs::write(outside.path().join("outside.md"), "LINK DATA").unwrap();
-    fs::write(root.join(".env.example"), "ENV DATA").unwrap();
+    fs::write(root.join(".env.local"), "ENV DATA").unwrap();
     fs::write(root.join("good.md"), "LOCAL DATA").unwrap();
     std::os::unix::fs::symlink(outside.path(), root.join("linked")).unwrap();
-    std::os::unix::fs::symlink(root.join(".env.example"), root.join("alias.md")).unwrap();
+    std::os::unix::fs::symlink(root.join(".env.local"), root.join("alias.md")).unwrap();
     fs::write(
         root.join("AGENTS.md"),
-        "@../outside.md\n@linked/outside.md\n@.env.example\n@alias.md\n@good.md",
+        "@../outside.md\n@linked/outside.md\n@.env.local\n@alias.md\n@good.md",
     )
     .unwrap();
     let got = load(&root, &root.join("unused-home"));

@@ -220,3 +220,121 @@ fn auto_reviews_a_quoted_command_only_in_a_sandbox_without_network() {
     assert!(!sent.iter().any(|body| body.contains(QUOTED)), "{sent:?}");
     assert!(!made);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn auto_tries_a_written_script_in_the_sandbox_before_it_asks() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let cwd = root.join("repo");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let script = format!(
+        "echo inside > inside.txt\necho x > ../outside.txt\ncurl -s -m 2 http://127.0.0.1:{port}/\necho done\n"
+    );
+    let http = fake();
+    let write = json!({"file_path": "probe.sh", "content": script}).to_string();
+    let run = json!({"command": "sh probe.sh", "unsandboxed": true}).to_string();
+    http.push(Ok(tool_answer("write", "Write", &write)));
+    http.push(Ok(tool_answer("first", "Bash", &run)));
+    http.push(Ok(text_answer(r#"{"decision":"allow","reason":"fine"}"#)));
+    http.push(Ok(tool_answer("again", "Bash", &run)));
+    http.push(Ok(text_answer("Done.")));
+    let mut deps = Deps {
+        env: Box::new(MapEnv::default()),
+        http: http.clone(),
+        cancel: cancel(),
+        default_home: root.join("agent"),
+        retry: Some(vec![Duration::ZERO]),
+        interactive: false,
+        vault: None,
+        terminal: None,
+    };
+    let folder = cwd.display().to_string();
+    let args: Vec<String> = [
+        folder.as_str(),
+        "-p",
+        "work",
+        "--base-url",
+        "http://127.0.0.1:8000/v1",
+        "--allow-http",
+        "--model",
+        "fixture",
+        "--tools",
+        "native",
+        "--tools",
+        "full",
+        "--mode",
+        "auto",
+        "--json",
+        "--no-instructions",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = cli::run_with_paths(&args, &mut deps, &mut out, &mut err, None);
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(result["denied"], 1, "{result}");
+    assert!(result["denials"][0]
+        .as_str()
+        .unwrap()
+        .contains("needs the user's approval"));
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("inside.txt")).unwrap(),
+        "inside\n"
+    );
+    assert!(!root.join("outside.txt").exists());
+    assert!(listener.accept().is_err());
+    let session = notchling_agent::store::list(&root.join("agent"), None).remove(0);
+    let records = transcript::read(&session.path).unwrap();
+    let allowed: Vec<_> = records
+        .iter()
+        .filter_map(|record| match &record.line {
+            Line::Permission {
+                call,
+                state,
+                by,
+                reason,
+                detail,
+                ..
+            } if call == "first" => Some((state, by, reason, detail)),
+            _ => None,
+        })
+        .collect();
+    let [(state, by, reason, detail)] = allowed.as_slice() else {
+        panic!("{allowed:?}");
+    };
+    assert_eq!((state.as_str(), by.as_str()), ("allow", "reviewer"));
+    assert_eq!(
+        reason.as_deref(),
+        Some("Ran in the sandbox instead of asking. fine")
+    );
+    assert_eq!(detail.as_deref(), Some("sh probe.sh"));
+    let content = |id: &str| {
+        records
+            .iter()
+            .find_map(|record| match &record.line {
+                Line::ToolResult { call, content, .. } if call == id => {
+                    Some(serde_json::to_string(content).unwrap())
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let note = "Ran inside the sandbox. If the sandbox is what stopped it, the same call with unsandboxed: true asks the user.";
+    assert!(content("first").contains(note), "{}", content("first"));
+    assert!(!content("again").contains(note), "{}", content("again"));
+    http.push(Ok(tool_answer("resumed", "Bash", &run)));
+    http.push(Ok(text_answer("Done.")));
+    let mut again = args.clone();
+    again.push("--continue".into());
+    out.clear();
+    let code = cli::run_with_paths(&again, &mut deps, &mut out, &mut err, None);
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    let result: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(result["denied"], 1, "{result}");
+}

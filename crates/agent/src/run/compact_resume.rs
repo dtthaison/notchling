@@ -297,6 +297,7 @@ impl Session<'_> {
             if let Some(command) = crate::tools::text_of(input, "command") {
                 self.permissions.set_folder(self.cwd.clone());
                 self.permissions.wrote_by(command);
+                self.permissions.tried(command);
             }
             return;
         }
