@@ -67,6 +67,7 @@ pub const COLLAPSED_SLACK: f64 = 4.0;
 pub const EAR: f64 = 44.0;
 pub const BLOCKING_HEAD: f64 = 30.0;
 pub const GLANCE_ROW: f64 = 28.0;
+pub const SETTLE_MS: i64 = 1_000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PeekContent {
@@ -277,8 +278,72 @@ pub fn canvas_size(notch: Size) -> Size {
 }
 
 pub fn canvas_frame(g: &Geometry) -> Rect {
-    let c = canvas_size(g.notch);
-    Rect::new(g.center_x - c.w / 2.0, g.screen.max_y() - c.h, c.w, c.h)
+    hang(g, canvas_size(g.notch))
+}
+
+fn hang(g: &Geometry, size: Size) -> Rect {
+    Rect::new(
+        g.center_x - size.w / 2.0,
+        g.screen.max_y() - size.h,
+        size.w,
+        size.h,
+    )
+}
+
+pub fn resting_size(notch: Size) -> Size {
+    let full = canvas_size(notch);
+    let closed = blocked_size(notch);
+    let side = (full.w - closed.w) / 2.0 - PET_REACH;
+    let below = full.h - closed.h - PET_REACH - CANVAS_SLACK;
+    Size::new(
+        full.w - 2.0 * side.max(0.0).floor(),
+        full.h - below.max(0.0).floor(),
+    )
+}
+
+pub fn canvas_now(g: &Geometry, closed_ms: Option<i64>) -> Rect {
+    match closed_ms {
+        Some(ms) if ms >= SETTLE_MS => hang(g, resting_size(g.notch)),
+        _ => canvas_frame(g),
+    }
+}
+
+pub fn needs_placing(want: Rect, placed: Option<(Rect, Rect)>, now: Rect) -> bool {
+    match placed {
+        Some((asked, got)) if asked == want => now != got,
+        _ => now != want,
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Canvas {
+    pub small: bool,
+    pub closed_since: Option<i64>,
+    pub placed: Option<(Rect, Rect)>,
+    pub shrunk: bool,
+}
+
+impl Canvas {
+    pub fn settled() -> Canvas {
+        Canvas {
+            small: true,
+            closed_since: Some(0),
+            ..Canvas::default()
+        }
+    }
+
+    pub fn step(&mut self, g: &Geometry, resting: bool, window: Rect, now_ms: i64) -> Option<Rect> {
+        self.closed_since =
+            resting.then(|| self.closed_since.map_or(now_ms, |since| since.min(now_ms)));
+        let want = canvas_now(g, self.closed_since.map(|since| now_ms - since));
+        self.small = want.h < canvas_size(g.notch).h;
+        needs_placing(want, self.placed, window).then_some(want)
+    }
+
+    pub fn put(&mut self, want: Rect, got: Rect) {
+        self.placed = Some((want, got));
+        self.shrunk = self.small;
+    }
 }
 
 pub fn shape_rect(g: &Geometry, size: Size, collapsed: bool) -> Rect {
@@ -295,6 +360,10 @@ pub fn hit_test(shape: Rect, mouse: (f64, f64)) -> bool {
     let (mx, my) = mouse;
     mx >= shape.x && mx < shape.max_x() && my >= shape.y && my <= shape.max_y()
 }
+
+#[cfg(test)]
+#[path = "canvas_tests.rs"]
+mod canvas_tests;
 
 #[cfg(test)]
 mod tests {

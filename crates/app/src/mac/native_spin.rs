@@ -86,6 +86,15 @@ fn without_actions<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
+pub fn draw_now() {
+    if let Some(t) = class(c"CATransaction") {
+        // SAFETY: `flush` is a class method of CATransaction without arguments or a result.
+        unsafe {
+            let _: () = msg_send![t, flush];
+        }
+    }
+}
+
 struct Entry {
     container: Retained<AnyObject>,
     ring: Retained<AnyObject>,

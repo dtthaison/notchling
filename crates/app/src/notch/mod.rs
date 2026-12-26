@@ -15,6 +15,8 @@ pub mod blocking_model;
 #[cfg(target_os = "macos")]
 pub mod blocking_view;
 pub mod blocking_words;
+#[cfg(all(test, target_os = "macos"))]
+mod canvas_view_tests;
 #[cfg(target_os = "macos")]
 pub mod cards;
 #[cfg(target_os = "macos")]

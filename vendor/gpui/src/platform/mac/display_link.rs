@@ -14,6 +14,8 @@ use util::ResultExt;
 pub struct DisplayLink {
     display_link: Option<sys::DisplayLink>,
     frame_requests: dispatch_source_t,
+    display_id: CGDirectDisplayID,
+    running: bool,
 }
 
 impl DisplayLink {
@@ -61,11 +63,17 @@ impl DisplayLink {
             Ok(Self {
                 display_link: Some(display_link),
                 frame_requests,
+                display_id,
+                running: false,
             })
         }
     }
 
     pub fn start(&mut self) -> Result<()> {
+        if self.running {
+            return Ok(());
+        }
+        self.running = true;
         unsafe {
             dispatch_resume(crate::dispatch_sys::dispatch_object_t {
                 _ds: self.frame_requests,
@@ -76,6 +84,10 @@ impl DisplayLink {
     }
 
     pub fn stop(&mut self) -> Result<()> {
+        if !self.running {
+            return Ok(());
+        }
+        self.running = false;
         unsafe {
             dispatch_suspend(crate::dispatch_sys::dispatch_object_t {
                 _ds: self.frame_requests,
@@ -100,6 +112,73 @@ impl Drop for DisplayLink {
         unsafe {
             dispatch_source_cancel(self.frame_requests);
         }
+    }
+}
+
+#[derive(Default)]
+pub struct WindowDisplayLink {
+    link: Option<DisplayLink>,
+    #[cfg(any(test, feature = "test-support"))]
+    made: usize,
+}
+
+impl WindowDisplayLink {
+    pub fn start(
+        &mut self,
+        visible_on: Option<CGDirectDisplayID>,
+        data: *mut c_void,
+        callback: unsafe extern "C" fn(*mut c_void),
+    ) {
+        self.stop();
+        let Some(display_id) = visible_on else {
+            return;
+        };
+        if let Some(mut link) = DisplayLink::new(display_id, data, callback).log_err() {
+            link.start().log_err();
+            self.link = Some(link);
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                self.made += 1;
+            }
+        }
+    }
+
+    pub fn stop(&mut self) {
+        self.link = None;
+    }
+
+    pub fn pause(&mut self) {
+        if let Some(link) = self.link.as_mut() {
+            link.stop().log_err();
+        }
+    }
+
+    pub fn resume(
+        &mut self,
+        visible_on: Option<CGDirectDisplayID>,
+        data: *mut c_void,
+        callback: unsafe extern "C" fn(*mut c_void),
+    ) {
+        match self.link.as_mut() {
+            Some(link) if visible_on == Some(link.display_id) => {
+                if link.start().log_err().is_none() {
+                    self.start(visible_on, data, callback);
+                }
+            }
+            _ => self.start(visible_on, data, callback),
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn made(&self) -> usize {
+        self.made
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn running_on(&self) -> Option<CGDirectDisplayID> {
+        let link = self.link.as_ref()?;
+        let ticking = link.display_link.as_ref()?.is_running();
+        (link.running && ticking).then_some(link.display_id)
     }
 }
 
@@ -227,6 +306,8 @@ mod sys {
         ) -> i32;
         pub fn CVDisplayLinkStart(display_link: &mut DisplayLinkRef) -> i32;
         pub fn CVDisplayLinkStop(display_link: &mut DisplayLinkRef) -> i32;
+        #[cfg(any(test, feature = "test-support"))]
+        pub fn CVDisplayLinkIsRunning(display_link: &DisplayLinkRef) -> u8;
         pub fn CVDisplayLinkRelease(display_link: *mut CVDisplayLink);
         pub fn CVDisplayLinkRetain(display_link: *mut CVDisplayLink) -> *mut CVDisplayLink;
     }
@@ -269,6 +350,11 @@ mod sys {
                 anyhow::ensure!(code == 0, "could not start display link, code: {}", code);
                 Ok(())
             }
+        }
+
+        #[cfg(any(test, feature = "test-support"))]
+        pub fn is_running(&self) -> bool {
+            unsafe { CVDisplayLinkIsRunning(self) != 0 }
         }
 
         /// Apple docs: [CVDisplayLinkStop](https://developer.apple.com/documentation/corevideo/1457281-cvdisplaylinkstop?language=objc)

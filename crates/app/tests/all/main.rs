@@ -4,6 +4,7 @@ mod bench_subagents;
 mod chat_fixture;
 mod chat_locate;
 mod daemon_rows;
+mod display_link;
 mod git_models;
 mod job_fan;
 mod job_fan_stale;

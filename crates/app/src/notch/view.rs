@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -19,11 +20,12 @@ use super::answer::QuestionDraft;
 use super::answer_editor::AnswerEditor;
 use super::answering::{permission_height, question_height};
 use super::cards::{bubble, needs_box, tag, text, A};
-use super::layout::{Geometry, NotchState, FLARE, MAX_CARD, TAB_BAR};
+use super::layout::{Canvas, Geometry, NotchState, FLARE, MAX_CARD, TAB_BAR};
 use super::model::{
     ago, empty_text, last_paragraph, one_line, short_host, status, tab_id, tab_title, Card,
     NotchModel, TABS,
 };
+use super::panel::CanvasWindow;
 use super::perch::{AxFrame, Perch, PetMode};
 use super::pet::Walk;
 use super::prefs::NotchPrefs;
@@ -40,6 +42,8 @@ pub struct NotchView {
     backdrop: bool,
     pub(super) ns_window: Option<Retained<NSWindow>>,
     pub(super) geometry: Option<Geometry>,
+    pub(super) canvas: Canvas,
+    pub(super) canvas_window: Option<Rc<dyn CanvasWindow>>,
     pub(super) source: Option<Source>,
     pub(super) sessions: Option<Arc<SessionSource>>,
     scroll: ScrollHandle,
@@ -74,6 +78,8 @@ impl NotchView {
             backdrop,
             ns_window: None,
             geometry: None,
+            canvas: Canvas::default(),
+            canvas_window: None,
             source: None,
             sessions: None,
             scroll: ScrollHandle::new(),
@@ -582,7 +588,12 @@ impl Render for NotchView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.focused = self.answer.editor().read(cx).is_focused(window);
         self.sync_note(window, cx);
+        let opening = (self.canvas.small && self.model.state != NotchState::Collapsed)
+            .then(|| std::mem::replace(&mut self.model.state, NotchState::Collapsed));
         let shape = self.shape(window, cx);
+        if let Some(state) = opening {
+            self.model.state = state;
+        }
         div()
             .relative()
             .size_full()
