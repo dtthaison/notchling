@@ -626,7 +626,11 @@ fn request_of(
 
 enum Asked {
     Permission(Box<Permission>),
-    Question(String, Vec<String>),
+    Question {
+        call: String,
+        question: String,
+        options: Vec<String>,
+    },
 }
 
 fn asked(id: &Value, method: &str, params: &Value) -> Option<Asked> {
@@ -635,11 +639,8 @@ fn asked(id: &Value, method: &str, params: &Value) -> Option<Asked> {
             Permission::parse(id, params).map(|p| Asked::Permission(Box::new(p)))
         }
         "_notchling/ask" => {
-            let question = params
-                .get("question")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
+            let text = |key| params.get(key).and_then(Value::as_str).unwrap_or_default();
+            let question = text("question").to_string();
             let options = params
                 .get("options")
                 .and_then(Value::as_array)
@@ -648,7 +649,11 @@ fn asked(id: &Value, method: &str, params: &Value) -> Option<Asked> {
                 .iter()
                 .filter_map(|o| o.as_str().map(String::from))
                 .collect();
-            Some(Asked::Question(question, options))
+            Some(Asked::Question {
+                call: text("toolCallId").to_string(),
+                question,
+                options,
+            })
         }
         _ => None,
     }
@@ -729,6 +734,11 @@ impl Handler for Wire {
                     live.lock().accepted(outbox);
                 }
             }
+            "_notchling/prompt_withdrawn" => {
+                let text = |key| params.get(key).and_then(Value::as_str).unwrap_or_default();
+                live.lock()
+                    .withdrawn(text("kind"), text("toolCallId"), text("reason"));
+            }
             "_notchling/turn_start" => live.lock().queued_started(now),
             "_notchling/turn_end" => {
                 let result = match params.get("error").and_then(Value::as_str) {
@@ -759,7 +769,11 @@ impl Handler for Wire {
             match asked {
                 _ if st.usable().is_err() => return,
                 Some(Asked::Permission(permission)) => st.permission_asked(*permission, now),
-                Some(Asked::Question(question, options)) => st.asked(id, question, options, now),
+                Some(Asked::Question {
+                    call,
+                    question,
+                    options,
+                }) => st.asked(id, call, question, options, now),
                 None => {
                     drop(st);
                     wire.refuse(id);

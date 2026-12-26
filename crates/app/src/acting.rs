@@ -295,6 +295,12 @@ impl Request {
             return Request::answer(prompt, answers);
         }
         let mut request = Request::answer(row, answers);
+        if let Some(ask) = question
+            .tool_use_id
+            .strip_prefix(crate::notch::ask::KEY_PREFIX)
+        {
+            request.args["askId"] = json!(ask);
+        }
         let items: Vec<Value> = question
             .items
             .iter()
@@ -707,6 +713,17 @@ mod tests {
                 "question": "Which db?", "options": ["Postgres", "SQLite"], "details": [],
                 "multiSelect": false}]}})
         );
+    }
+
+    #[test]
+    fn an_answer_to_an_ask_names_the_ask() {
+        let asked = PendingQuestion {
+            tool_use_id: "ask:q1".into(),
+            items: Vec::new(),
+        };
+        let many = [Answer::Options(vec![1, 2])];
+        let args = Request::answer_for("notchling:n1", &asked, &many).args;
+        assert_eq!(args["askId"], json!("q1"));
     }
 
     #[test]

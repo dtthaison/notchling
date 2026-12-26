@@ -42,9 +42,13 @@ pub(super) fn take_heard() -> Option<Heard> {
     HEARD.with(|heard| heard.borrow_mut().take())
 }
 
+fn unanswered_by_far_side(value: &Value) -> bool {
+    value["_meta"]["notchling"]["unanswered"] == true
+}
+
 #[cfg(unix)]
 fn hear(kind: &'static str, call: &str, reply: &Reply) {
-    if matches!(reply, Reply::Answer(_)) {
+    if matches!(reply, Reply::Answer(value) if !unanswered_by_far_side(value)) {
         HEARD.with(|heard| {
             *heard.borrow_mut() = Some(Heard {
                 kind,
@@ -290,7 +294,7 @@ impl AcpPrompter {
             };
             return (answer, lost);
         };
-        if value["_meta"]["notchling"]["unanswered"] == true {
+        if unanswered_by_far_side(&value) {
             return (Answer::Unanswered, false);
         }
         let outcome = &value["outcome"];

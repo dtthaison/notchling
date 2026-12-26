@@ -205,7 +205,8 @@ fn an_ask_with_no_answer_for_ten_minutes_is_answered_with_none() {
         .into_iter()
         .filter(|m| m["id"] == "q1" && m.get("method").is_none())
         .collect();
-    assert_eq!(sent[0]["result"], json!({}));
+    let unanswered = json!({"_meta": {"notchling": {"unanswered": true}}});
+    assert_eq!(sent[0]["result"], unanswered);
 }
 
 #[test]

@@ -96,6 +96,11 @@ pub(crate) fn already() -> ApiError {
     bad(ALREADY).with_reason("already_answered")
 }
 
+fn no_prompt_id() -> ApiError {
+    bad("Allowing needs the prompt's id. Read it with prompts.list and send it: the prompt's id as id, or its rpcId with the row's id.")
+        .with_reason("no_prompt_id")
+}
+
 fn failed(e: RunError) -> ApiError {
     ApiError::new(ErrorCode::Failed, e.to_string())
 }
@@ -135,6 +140,7 @@ impl AgentHosts {
         let epoch = self.admit()?;
         let session = crate::agent_runner::bare(id);
         let waiting = self.runner.permission(session).ok_or_else(already)?;
+        let unnamed = rpc.is_none();
         let rpc = rpc.map_or_else(|| waiting.rpc_text(), String::from);
         if waiting.rpc_text() != rpc {
             return Err(already());
@@ -144,6 +150,9 @@ impl AgentHosts {
             .map(|o| o.kind.clone());
         if option.is_some() && kind.is_none() {
             return Err(bad("That isn't one of the prompt's choices."));
+        }
+        if unnamed && kind.as_deref().is_some_and(|k| !k.starts_with("reject")) {
+            return Err(no_prompt_id());
         }
         let made = self.runner.answer_permission(session, &rpc, option);
         self.settled(epoch, Ok(()))?;
@@ -166,10 +175,16 @@ impl AgentHosts {
             "options": view.options, "details": [], "multiSelect": false}], "askId": view.id}))
     }
 
-    pub fn ask_answer(&self, id: &str, answers: &Value) -> Result<Value, ApiError> {
+    pub fn ask_answer(
+        &self,
+        id: &str,
+        answers: &Value,
+        ask: Option<&str>,
+    ) -> Result<Value, ApiError> {
         let desk = self.sink.desk().ok_or_else(already)?;
         let view = desk
             .open_ask(&row_id(crate::agent_runner::bare(id)))
+            .filter(|view| ask.is_none_or(|ask| ask == view.id))
             .ok_or_else(already)?;
         let (text, choice) = match answers.as_array().and_then(|a| a.first()) {
             Some(Value::String(text)) => (Some(text.as_str()), None),
@@ -213,6 +228,9 @@ pub(crate) fn pick(
         "deny" => &["reject_once"],
         _ => return Err(bad("decision is allow, deny or always")),
     };
+    if rpc.is_none() && decision != "deny" {
+        return Err(no_prompt_id());
+    }
     let current = waiting.rpc_text();
     if rpc.is_some_and(|rpc| rpc != current) {
         return Err(already());
@@ -303,7 +321,12 @@ impl ActingOps {
         let answers = args
             .get("answers")
             .ok_or_else(|| bad("answers is needed"))?;
-        let out = self.hosts()?.ask_answer(id, answers)?;
+        let ask = match args.get("askId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(ask)) => Some(ask.as_str()),
+            Some(_) => return Err(bad("askId is text")),
+        };
+        let out = self.hosts()?.ask_answer(id, answers, ask)?;
         self.note_answered(
             Ref::<Session>::new(id),
             PromptKind::Question,

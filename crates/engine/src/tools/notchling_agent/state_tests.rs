@@ -61,7 +61,8 @@ fn permission(rpc: i64, kinds: &[&str]) -> Permission {
 }
 
 fn ask(st: &mut St, rpc: &str, now: f64) -> Vec<Reply> {
-    st.asked(&json!(rpc), "Which?".into(), vec!["a".into()], now)
+    let call = "t".into();
+    st.asked(&json!(rpc), call, "Which?".into(), vec!["a".into()], now)
 }
 
 fn gone_permission(rpc: &str, outcome: &str) -> Change {
@@ -564,9 +565,10 @@ fn a_stale_permission_is_rejected_and_a_stale_question_left_unanswered() {
     assert_eq!(said(&rx), []);
     let late = st.expire(700.5, &timing());
     let rejected = json!({"outcome": {"outcome": "selected", "optionId": "reject_once"}, "_meta": {"notchling": {"unanswered": true}}});
+    let unanswered = json!({"_meta": {"notchling": {"unanswered": true}}});
     assert_eq!(
         late.replies,
-        [(json!(7), rejected), (json!("q"), json!({}))]
+        [(json!(7), rejected), (json!("q"), unanswered)]
     );
     assert!(!late.close);
     assert_eq!(

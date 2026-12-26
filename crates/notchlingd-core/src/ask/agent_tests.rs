@@ -100,6 +100,29 @@ fn session_choose_reads_and_answers_the_ask_through_its_card() {
 }
 
 #[test]
+fn an_answer_that_names_another_ask_answers_nothing() {
+    let w = world();
+    ask(&w, "q1", json!(["a.rs", "b.rs"]));
+    let question = w.call(ops::SESSION_QUESTION, json!({"id": w.id})).unwrap();
+    let e = w
+        .call(
+            ops::SESSION_ANSWER,
+            json!({"id": w.id, "answers": [[1]], "askId": "earlier"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.message, crate::agent_cards::ALREADY);
+    assert_eq!(e.data.as_ref().unwrap()["reason"], "already_answered");
+    assert!(reply(&w, "q1").is_empty());
+    w.call(
+        ops::SESSION_ANSWER,
+        json!({"id": w.id, "answers": [[2]], "askId": question["askId"]}),
+    )
+    .unwrap();
+    until("the host's answer", || !reply(&w, "q1").is_empty());
+    assert_eq!(reply(&w, "q1")[0]["result"], json!({"answer": "b.rs"}));
+}
+
+#[test]
 fn a_repeated_ask_with_the_same_rpc_id_makes_one_row() {
     let w = world();
     ask(&w, "q1", json!(["a.rs", "b.rs"]));

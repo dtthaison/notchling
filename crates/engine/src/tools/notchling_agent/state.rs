@@ -65,6 +65,7 @@ struct Post {
 
 struct Waiting {
     rpc_id: Value,
+    call: String,
     asked: String,
     since: f64,
 }
@@ -102,6 +103,10 @@ fn duplicate(answer: &Value) -> bool {
     meta.and_then(|m| m.get("duplicate"))
         .and_then(Value::as_bool)
         == Some(true)
+}
+
+fn unanswered() -> Value {
+    json!({"notchling": {"unanswered": true}})
 }
 
 pub(super) fn cancelled() -> Value {
@@ -435,6 +440,7 @@ impl St {
     pub(super) fn asked(
         &mut self,
         rpc_id: &Value,
+        call: String,
         question: String,
         options: Vec<String>,
         now: f64,
@@ -450,6 +456,7 @@ impl St {
                 });
                 self.ask = Some(Waiting {
                     rpc_id: rpc_id.clone(),
+                    call,
                     asked,
                     since: now,
                 });
@@ -476,6 +483,23 @@ impl St {
             answered,
         });
         Some(waiting.rpc_id)
+    }
+
+    pub(super) fn withdrawn(&mut self, kind: &str, call: &str, reason: &str) {
+        let outcome = if reason == "timeout" {
+            "timeout"
+        } else {
+            "cancelled"
+        };
+        match kind {
+            "permission" if self.permission().is_some_and(|p| p.call.id == call) => {
+                self.drop_permission(outcome);
+            }
+            "ask" if self.ask.as_ref().is_some_and(|a| a.call == call) => {
+                self.drop_ask(false);
+            }
+            _ => {}
+        }
     }
 
     fn settle(&mut self) -> Vec<Reply> {
@@ -592,13 +616,13 @@ impl St {
                     Some(o) => json!({"outcome": {"outcome": "selected", "optionId": o.id}}),
                     None => cancelled(),
                 };
-                result["_meta"] = json!({"notchling": {"unanswered": true}});
+                result["_meta"] = unanswered();
                 reaped.replies.push((p.rpc_id, result));
             }
         }
         if self.ask.as_ref().is_some_and(|a| stale(a.since)) {
             if let Some(id) = self.drop_ask(false) {
-                reaped.replies.push((id, json!({})));
+                reaped.replies.push((id, json!({"_meta": unanswered()})));
             }
         }
         reaped.close = idle && self.close_idle();

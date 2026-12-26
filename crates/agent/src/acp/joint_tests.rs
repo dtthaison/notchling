@@ -276,6 +276,68 @@ fn a_chat_that_never_answers_leaves_the_question_to_the_terminal() {
     rig.far.close();
 }
 
+struct Later {
+    asked: Mutex<Receiver<String>>,
+}
+
+impl Later {
+    fn wait(&self) {
+        let rx = self.asked.lock().unwrap();
+        rx.recv_timeout(LIMIT).expect("chat was never asked");
+        std::thread::sleep(Duration::from_millis(400));
+    }
+}
+
+impl Prompter for Later {
+    fn confirm(&self, _tool: &str, _detail: &str) -> Answer {
+        self.wait();
+        Answer::Yes
+    }
+
+    fn ask(&self, _question: &str, _options: &[String]) -> Option<String> {
+        self.wait();
+        Some("typed".to_string())
+    }
+}
+
+#[test]
+fn a_time_out_on_chats_side_leaves_the_terminal_waiting() {
+    let mut denied = selected("reject_once");
+    denied["_meta"] = json!({"notchling": {"unanswered": true}});
+    let nothing = json!({"_meta": {"notchling": {"unanswered": true}}});
+    for (reply, question) in [(denied, false), (nothing, true)] {
+        let (asked, arrived) = std::sync::mpsc::channel();
+        let rig = rig_with(
+            typed(Answer::No),
+            Some(reply),
+            true,
+            Duration::from_secs(30),
+            None,
+            Some(asked),
+        );
+        let joint = Joint::new(
+            Arc::new(Later {
+                asked: Mutex::new(arrived),
+            }),
+            rig.joint.slot.clone(),
+            rig.joint.settled.clone(),
+            Box::new(|_| {}),
+            Box::new({
+                let noted = rig.noted.clone();
+                move |text| noted.lock().unwrap().push(text.to_string())
+            }),
+        );
+        if question {
+            assert_eq!(joint.ask("Which?", &[]).as_deref(), Some("typed"));
+        } else {
+            assert_eq!(joint.confirm("Write", "a.txt"), Answer::Yes);
+        }
+        assert!(rig.noted.lock().unwrap().is_empty());
+        rig.conn.close();
+        rig.far.close();
+    }
+}
+
 #[test]
 fn whichever_side_wins_chat_is_never_left_believing_it_did_not() {
     let (told, heard) = std::sync::mpsc::channel();
