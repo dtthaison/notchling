@@ -5,6 +5,7 @@ use gpui::{
     point, prelude::*, px, size, App, AsyncApp, Bounds, WeakEntity, WindowBackgroundAppearance,
     WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
+use objc2::rc::Retained;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSEvent, NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior,
@@ -13,7 +14,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::layout::{
-    canvas_frame, geometry, hit_test, shape_rect, Geometry, NotchState, Rect, ScreenInfo,
+    canvas_now, geometry, hit_test, shape_rect, Canvas, NotchState, Rect, ScreenInfo, SETTLE_MS,
 };
 use super::model::NotchModel;
 use super::prefs::NotchPrefs;
@@ -21,6 +22,7 @@ use super::source::{now_ms, Source};
 use super::view::NotchView;
 use crate::actions::Actions;
 use crate::mac::capture::ns_window;
+use crate::mac::native_spin::draw_now;
 use crate::mac::shell::AppInbox;
 use crate::session_source::{Link, SessionSource};
 use crate::tools::live::ToolLive;
@@ -83,7 +85,7 @@ pub fn open(
 ) -> Option<WindowHandle<NotchView>> {
     let mtm = MainThreadMarker::new()?;
     let geometry = geometry(&screen_info(mtm)?);
-    let canvas = canvas_frame(&geometry);
+    let canvas = canvas_now(&geometry, Some(SETTLE_MS));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: point(px(0.0), px(0.0)),
@@ -111,6 +113,7 @@ pub fn open(
             let mut view = NotchView::new(model, false, actions, cx);
             view.ns_window = ns;
             view.geometry = Some(geometry);
+            view.canvas = Canvas::settled();
             let mut source = source;
             if let Some(prefs) = NotchPrefs::read(&source.root.data_dir) {
                 view.apply_prefs(prefs);
@@ -124,8 +127,9 @@ pub fn open(
             }));
             view.source = Some(source);
             view.sessions = Some(sessions);
+            grow_when_opening(cx);
             cx.spawn(async move |this, cx| loop {
-                if this.update(cx, tick).is_err() {
+                if this.update(cx, tick).is_err() || fit(&this, cx).is_err() {
                     break;
                 }
                 cx.background_executor().timer(TICK).await;
@@ -159,7 +163,6 @@ fn tick(view: &mut NotchView, cx: &mut gpui::Context<NotchView>) {
     let (Some(w), Some(g)) = (view.ns_window.clone(), view.geometry) else {
         return;
     };
-    place(&w, &g);
     let now = now_ms();
     let state = view.model.state.clone();
     let shape = shape_rect(&g, view.model.size(&state), state == NotchState::Collapsed);
@@ -177,17 +180,41 @@ fn tick(view: &mut NotchView, cx: &mut gpui::Context<NotchView>) {
     }
     let moved = view.model.tick(now);
     let pet = on_screen && view.step_pet(now as f64 / 1000.0);
-    if moved || pet || was != inside {
+    let shrunk = std::mem::take(&mut view.canvas.shrunk);
+    if moved || pet || was != inside || shrunk {
         cx.notify();
     }
 }
 
-fn place(w: &NSWindow, g: &Geometry) {
-    let c = canvas_frame(g);
+pub(super) fn grow_when_opening(cx: &mut gpui::Context<NotchView>) {
+    cx.observe_self(|view, cx| {
+        if view.canvas.small && !view.model.resting() {
+            cx.spawn(async move |this, cx| fit(&this, cx).ok()).detach();
+        }
+    })
+    .detach();
+}
+
+fn frame_of(w: &NSWindow) -> Rect {
+    let f = w.frame();
+    Rect::new(f.origin.x, f.origin.y, f.size.width, f.size.height)
+}
+
+fn reframe(view: &mut NotchView) -> Option<(Retained<NSWindow>, Rect)> {
+    let (w, g) = (view.ns_window.clone()?, view.geometry?);
+    let resting = view.model.resting();
+    let want = view.canvas.step(&g, resting, frame_of(&w), now_ms())?;
+    Some((w, want))
+}
+
+fn fit(this: &WeakEntity<NotchView>, cx: &mut AsyncApp) -> gpui::Result<()> {
+    let Some((w, c)) = this.update(cx, |view, _| reframe(view))? else {
+        return Ok(());
+    };
     let want = NSRect::new(NSPoint::new(c.x, c.y), NSSize::new(c.w, c.h));
-    if w.frame() != want {
-        w.setFrame_display(want, true);
-    }
+    w.setFrame_display(want, true);
+    draw_now();
+    this.update(cx, |view, _| view.canvas.put(c, frame_of(&w)))
 }
 
 async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {

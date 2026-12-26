@@ -152,3 +152,27 @@ fn a_new_card_cancels_a_close_waiting_on_an_old_farewell() {
     m.tick(NOW + 4_000);
     assert_eq!(m.state, NotchState::Blocking);
 }
+
+#[test]
+fn only_a_closed_notch_nobody_points_at_rests() {
+    let mut m = model_with(vec![item("a", None)]);
+    assert!(m.resting(), "a waiting card keeps the notch closed");
+    m.hover(true, NOW);
+    assert_eq!(m.state, NotchState::Collapsed);
+    assert!(!m.resting(), "it is about to open");
+    m.hover(false, NOW + 100);
+    assert!(m.resting(), "the pointer only passed");
+    m.hover(true, NOW + 200);
+    m.tick(NOW + 500);
+    assert_eq!(m.state, NotchState::List);
+    assert!(!m.resting());
+    m.hover(false, NOW + 600);
+    assert!(!m.resting(), "still open until the delay is over");
+    m.tick(NOW + 1_300);
+    assert!(m.resting());
+    m.grow_blocking("a", NOW + 2_000);
+    assert!(!m.resting());
+    m.state_to(NotchState::Collapsed);
+    m.apply_effects(&[open("a", 8_000, false)], NOW + 3_000);
+    assert!(!m.resting());
+}

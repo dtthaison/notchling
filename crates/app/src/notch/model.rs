@@ -422,6 +422,10 @@ impl NotchModel {
         self.hovering
     }
 
+    pub fn resting(&self) -> bool {
+        self.state == NotchState::Collapsed && !self.hovering && self.pending.is_none()
+    }
+
     pub(super) fn state_to(&mut self, state: NotchState) {
         self.pending = None;
         self.timed_close = None;
