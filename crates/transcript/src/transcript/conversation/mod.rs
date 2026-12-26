@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod effort_tests;
 mod glance;
+pub(crate) mod held;
 mod join;
 mod parser;
 mod queue;
@@ -50,26 +51,48 @@ pub const SESSION_TAILS: u64 = 32;
 
 pub const SUBAGENT_TAILS: u64 = 16;
 
+const SESSIONS: usize = 60;
+
+const SUBAGENTS: usize = 30;
+
+const SESSION_BYTES: usize = 48_000_000;
+
+const SUBAGENT_BYTES: usize = 24_000_000;
+
 fn session_cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
-        Cursors::chat(60, |p: &Parser| Arc::new(p.conversation()))
-            .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
-            .holding_tails(SESSION_TAILS)
+        Cursors::chat_handing_over(
+            SESSIONS,
+            |p: &mut Parser| Arc::new(p.hand_over()),
+            |p, shown| p.take_back(held::items(shown)),
+        )
+        .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
+        .holding_tails(SESSION_TAILS)
+        .weighing(SESSION_BYTES, held::bytes)
     })
 }
 
 fn subagent_cursors() -> &'static Cursors<SubagentParser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<SubagentParser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
-        Cursors::chat(30, |p: &SubagentParser| Arc::new(p.0.conversation()))
-            .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
-            .holding_tails(SUBAGENT_TAILS)
+        Cursors::chat_handing_over(
+            SUBAGENTS,
+            |p: &mut SubagentParser| Arc::new(p.0.hand_over()),
+            |p, shown| p.0.take_back(held::items(shown)),
+        )
+        .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
+        .holding_tails(SUBAGENT_TAILS)
+        .weighing(SUBAGENT_BYTES, held::bytes)
     })
 }
 
 pub fn read_shared(path: &str) -> Arc<Conversation> {
     join::read(path)
+}
+
+pub fn is_current(path: &str) -> bool {
+    session_cursors().is_current(path)
 }
 
 pub fn read(path: &str) -> Conversation {

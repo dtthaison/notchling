@@ -33,6 +33,8 @@ pub use notchling_term::stored;
 pub mod strict;
 pub mod subagents;
 pub mod tail;
+#[cfg(test)]
+mod tail_held_tests;
 pub mod tally;
 pub mod text;
 pub mod typed;

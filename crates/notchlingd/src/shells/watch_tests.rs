@@ -467,3 +467,83 @@ fn items_left_open_by_an_earlier_run_are_withdrawn_and_never_duplicated() {
     assert_eq!(ours(&reopened).len(), 2);
     reopened.close();
 }
+
+fn watch_of(e: &Env, listed: Arc<AtomicBool>, path: &std::path::Path, read: Reader) -> ShellsWatch {
+    let transcript = path.to_string_lossy().into_owned();
+    let candidates: Candidates = Arc::new(move || {
+        let row = Candidate {
+            name: "Build".into(),
+            transcript: transcript.clone(),
+        };
+        let listed = listed.load(Ordering::SeqCst);
+        listed.then_some(row).into_iter().collect()
+    });
+    ShellsWatch::new(
+        e.watch.ops.clone(),
+        e.watch.inbox.clone(),
+        e.acting.clone(),
+        candidates,
+    )
+    .with_seams(read, e.watch.cpu.clone(), e.watch.size.clone())
+}
+
+#[test]
+fn an_unchanged_transcript_is_read_once_and_a_grown_one_again() {
+    let e = env();
+    let path = std::env::temp_dir().join(format!("nl-shells-known-{}.jsonl", std::process::id()));
+    std::fs::write(&path, "{}\n").unwrap();
+    let listed = Arc::new(AtomicBool::new(true));
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counted: Reader = {
+        let (reads, read) = (reads.clone(), e.watch.read.clone());
+        Arc::new(move |path| {
+            reads.fetch_add(1, Ordering::SeqCst);
+            read(path)
+        })
+    };
+    let watch = watch_of(&e, listed.clone(), &path, counted);
+    for _ in 0..3 {
+        assert_eq!(watch.pending().len(), 1);
+    }
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    std::fs::write(&path, "{}\n{}\n").unwrap();
+    assert_eq!(watch.pending().len(), 1);
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
+    listed.store(false, Ordering::SeqCst);
+    assert!(watch.pending().is_empty());
+    assert!(lock(&watch.known).is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn a_failed_read_keeps_the_known_shells_and_is_not_remembered() {
+    let e = env();
+    let path = std::env::temp_dir().join(format!("nl-shells-failed-{}.jsonl", std::process::id()));
+    std::fs::write(&path, "{}\n").unwrap();
+    let fails = Arc::new(AtomicBool::new(true));
+    let read: Reader = {
+        let (fails, read) = (fails.clone(), e.watch.read.clone());
+        Arc::new(move |path| match fails.load(Ordering::SeqCst) {
+            true => Arc::default(),
+            false => read(path),
+        })
+    };
+    let mut watch = watch_of(&e, Arc::new(AtomicBool::new(true)), &path, read);
+    watch.current = {
+        let fails = fails.clone();
+        Arc::new(move |_| !fails.load(Ordering::SeqCst))
+    };
+    assert!(watch.pending().is_empty());
+    fails.store(false, Ordering::SeqCst);
+    assert_eq!(watch.pending().len(), 1, "the failed read is tried again");
+    std::fs::write(&path, "{}\n{}\n").unwrap();
+    fails.store(true, Ordering::SeqCst);
+    assert_eq!(watch.pending().len(), 1, "the shell known before stays");
+    fails.store(false, Ordering::SeqCst);
+    e.finished
+        .lock()
+        .unwrap()
+        .insert("b1".into(), "completed".into());
+    assert!(watch.pending().is_empty(), "the grown transcript is read");
+    let _ = std::fs::remove_file(&path);
+}

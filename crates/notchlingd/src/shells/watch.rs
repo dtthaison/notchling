@@ -4,7 +4,7 @@ use crate::shells_ops::{progress_lock, Progress, ShellsOps};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State, SHELL_STUCK_ID_PREFIX};
 use notchling_engine::sessions::agent::Agent;
 use notchling_engine::transcript::conversation;
-use notchling_engine::transcript::model::Conversation;
+use notchling_engine::transcript::model::{BackgroundShell, Conversation};
 use notchling_engine::transcript::shells_progress::{cpu_table, tree_cpu_ms, CpuProc, Sample};
 use notchling_engine::transcript::shells_stuck::running_secs;
 use serde_json::Value;
@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub const TICK: Duration = Duration::from_secs(60);
 const NAME_MAX: usize = 64;
@@ -25,6 +25,7 @@ pub struct Candidate {
 
 pub type Candidates = Arc<dyn Fn() -> Vec<Candidate> + Send + Sync>;
 pub type Reader = Arc<dyn Fn(&str) -> Arc<Conversation> + Send + Sync>;
+type Current = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 pub type Cpu = Arc<dyn Fn() -> Option<Vec<CpuProc>> + Send + Sync>;
 pub type Sizer = Arc<dyn Fn(&str) -> Option<u64> + Send + Sync>;
 
@@ -80,6 +81,13 @@ impl Responder for Handoff {
     }
 }
 
+type Stamp = (u64, SystemTime);
+
+fn stamp_of(path: &str) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
 struct Pending {
     name: String,
     transcript: String,
@@ -95,9 +103,11 @@ pub struct ShellsWatch {
     acting: Arc<Acting>,
     candidates: Candidates,
     read: Reader,
+    current: Current,
     cpu: Cpu,
     size: Sizer,
     raised: Mutex<HashMap<String, Flag>>,
+    known: Mutex<HashMap<String, (Stamp, Vec<BackgroundShell>)>>,
     tx: Sender<Msg>,
     rx: Mutex<Option<Receiver<Msg>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -146,9 +156,11 @@ impl ShellsWatch {
             acting,
             candidates,
             read: Arc::new(conversation::read_shared),
+            current: Arc::new(conversation::is_current),
             cpu: Arc::new(cpu_table),
             size: Arc::new(|path| Some(std::fs::metadata(path).ok()?.len())),
             raised: Mutex::new(HashMap::new()),
+            known: Mutex::new(HashMap::new()),
             tx,
             rx: Mutex::new(Some(rx)),
             thread: Mutex::new(None),
@@ -157,6 +169,7 @@ impl ShellsWatch {
 
     pub fn with_seams(mut self, read: Reader, cpu: Cpu, size: Sizer) -> ShellsWatch {
         self.read = read;
+        self.current = Arc::new(|_| true);
         self.cpu = cpu;
         self.size = size;
         self
@@ -166,27 +179,53 @@ impl ShellsWatch {
         self.ops.progress().clone()
     }
 
+    fn open_shells(&self, transcript: &str) -> Vec<BackgroundShell> {
+        let stamp = stamp_of(transcript);
+        let known = lock(&self.known)
+            .get(transcript)
+            .filter(|(at, _)| Some(*at) == stamp)
+            .map(|(_, shells)| shells.clone());
+        if let Some(shells) = known {
+            return shells;
+        }
+        let read = (self.read)(transcript);
+        let current = (self.current)(transcript);
+        if !current && read.items.is_empty() && read.shells.is_empty() {
+            let last = lock(&self.known).get(transcript).cloned();
+            return last.map_or_else(Vec::new, |(_, shells)| shells);
+        }
+        let shells: Vec<BackgroundShell> = read
+            .shells
+            .iter()
+            .filter(|s| !s.output_path.is_empty() && !read.finished_agents.contains_key(&s.id))
+            .cloned()
+            .collect();
+        if let Some(stamp) = stamp.filter(|_| current) {
+            lock(&self.known).insert(transcript.to_owned(), (stamp, shells.clone()));
+        }
+        shells
+    }
+
     fn pending(&self) -> Vec<Pending> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        for candidate in (self.candidates)() {
+        let candidates = (self.candidates)();
+        let listed: HashSet<&str> = candidates.iter().map(|c| c.transcript.as_str()).collect();
+        lock(&self.known).retain(|path, _| listed.contains(path.as_str()));
+        for candidate in &candidates {
             let Some(session) = session_of(&candidate.transcript) else {
                 continue;
             };
-            let conv = (self.read)(&candidate.transcript);
-            for shell in &conv.shells {
-                if shell.output_path.is_empty()
-                    || conv.finished_agents.contains_key(&shell.id)
-                    || !seen.insert(shell.output_path.clone())
-                {
+            for shell in self.open_shells(&candidate.transcript) {
+                if !seen.insert(shell.output_path.clone()) {
                     continue;
                 }
                 out.push(Pending {
                     name: plain(&candidate.name),
                     transcript: candidate.transcript.clone(),
                     session: session.clone(),
-                    shell: shell.id.clone(),
-                    key: shell.output_path.clone(),
+                    shell: shell.id,
+                    key: shell.output_path,
                     started: shell.started,
                 });
             }
@@ -384,6 +423,7 @@ impl ShellsWatch {
                 Ok(Msg::Answer(flag, action)) => self.apply(&flag, action),
                 Err(RecvTimeoutError::Timeout) => {
                     self.tick();
+                    notchling_platform::heap::give_back_freed_memory();
                     next = Instant::now() + TICK;
                 }
             }

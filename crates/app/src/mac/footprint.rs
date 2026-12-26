@@ -31,7 +31,10 @@ pub fn watch(cx: &mut App, app_dir: PathBuf) {
             before = now;
             let dir = app_dir.clone();
             cx.background_executor()
-                .spawn(async move { footprint::write(&dir, &report).ok() })
+                .spawn(async move {
+                    footprint::write(&dir, &report).ok();
+                    notchling_platform::heap::give_back_freed_memory();
+                })
                 .await;
         }
     })

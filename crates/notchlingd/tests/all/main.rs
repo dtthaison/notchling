@@ -24,6 +24,7 @@ mod log_audit_e2e;
 mod log_canary_e2e;
 mod log_rotate_e2e;
 mod machines_e2e;
+mod memory;
 mod notchling_agent_e2e;
 mod pages_e2e;
 mod phone_agent_e2e;
