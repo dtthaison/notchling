@@ -494,11 +494,17 @@ fn a_new_permission_or_question_cancels_the_old_one_first() {
     st.permission_asked(permission(7, &["allow_once"]), 101.0);
     ask(&mut st, "q1", 101.0);
     said(&rx);
+    let unanswered = json!({"notchling": {"unanswered": true}});
+    let mut dismissed = cancelled();
+    dismissed["_meta"] = unanswered.clone();
     assert_eq!(
         st.permission_asked(permission(8, &["allow_once"]), 102.0),
-        [(json!(7), cancelled())]
+        [(json!(7), dismissed)]
     );
-    assert_eq!(ask(&mut st, "q2", 102.0), [(json!("q1"), json!({}))]);
+    assert_eq!(
+        ask(&mut st, "q2", 102.0),
+        [(json!("q1"), json!({"_meta": unanswered}))]
+    );
     let said = said(&rx);
     assert_eq!(said[0], gone_permission("7", "cancelled"));
     assert!(matches!(&said[1], Change::Permission(p) if p.rpc_text().starts_with("8~")));

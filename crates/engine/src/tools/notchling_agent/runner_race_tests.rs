@@ -291,7 +291,7 @@ fn a_new_permission_replaces_the_old_one_in_order() {
     until("the reply", || !responses(&host, 7).is_empty());
     assert_eq!(
         responses(&host, 7)[0]["result"],
-        json!({"outcome": {"outcome": "cancelled"}})
+        json!({"outcome": {"outcome": "cancelled"}, "_meta": {"notchling": {"unanswered": true}}})
     );
     assert!(asked(&rig, &id).starts_with("8~"));
 }

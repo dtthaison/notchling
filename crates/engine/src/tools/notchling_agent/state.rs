@@ -435,7 +435,9 @@ impl St {
                 let old = self.drop_permission("cancelled");
                 self.say(Change::Permission(Box::new(permission.clone())));
                 self.permission = Some((permission, now));
-                old.into_iter().map(|p| (p.rpc_id, cancelled())).collect()
+                old.into_iter()
+                    .map(|p| left_open((p.rpc_id, cancelled())))
+                    .collect()
             }
             Phase::Starting | Phase::Loading => vec![left_open((permission.rpc_id, cancelled()))],
             Phase::Closing { .. } | Phase::Gone => Vec::new(),
@@ -465,7 +467,9 @@ impl St {
                     asked,
                     since: now,
                 });
-                old.into_iter().map(|id| (id, json!({}))).collect()
+                old.into_iter()
+                    .map(|id| left_open((id, json!({}))))
+                    .collect()
             }
             Phase::Starting | Phase::Loading => vec![left_open((rpc_id.clone(), json!({})))],
             Phase::Closing { .. } | Phase::Gone => Vec::new(),
