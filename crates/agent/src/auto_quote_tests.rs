@@ -416,3 +416,15 @@ mod asks;
 
 #[path = "auto_holes_tests.rs"]
 mod holes;
+
+#[path = "auto_network_tests.rs"]
+mod network;
+
+#[path = "auto_shapes_tests.rs"]
+mod shapes;
+
+#[path = "auto_known_tests.rs"]
+mod known;
+
+#[path = "auto_lost_tests.rs"]
+mod lost;

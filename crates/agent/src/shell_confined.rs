@@ -9,9 +9,12 @@ use crate::forge::github;
 use crate::inline_code::code_ask;
 use crate::sandbox_paths::{sensitive, FilePolicy, Sandbox};
 use crate::shell_loose::{Step, READS, WRITES};
+use crate::shell_lost;
+use crate::shell_network::{settings, Settings};
 use crate::shell_paths::{paths_ask, placed, secret_path, system_program};
 use crate::shell_programs::{program, Program};
 use crate::shell_reader::PART;
+use crate::shell_sight::{named_by_input, unseen_args};
 use crate::shell_split::Command;
 use crate::shell_writes::{covers, writes_in};
 use crate::tools::paths::walked;
@@ -20,7 +23,7 @@ use std::sync::Arc;
 
 pub(crate) const THROUGH_NOTCHLING: &str = "acts through Notchling, outside the sandbox";
 
-const NEEDS_NETWORK: &[&str] = &[
+pub(crate) const NEEDS_NETWORK: &[&str] = &[
     PUSHES, SENDS_GIT, SENDS, SECRET_URL, REMOTE, INSTALLS, DOWNLOADED, PUBLISHES, IMAGES, LIVE,
     GITHUB,
 ];
@@ -97,13 +100,33 @@ pub(crate) struct Place {
     programs: Vec<PathBuf>,
     home: Option<PathBuf>,
     open: Vec<String>,
+    settings: Vec<Settings>,
     files: Arc<FilePolicy>,
+    notchling: Vec<String>,
 }
 
 pub(crate) struct Run {
     pub path: PathBuf,
     pub sure: bool,
     pub fresh: bool,
+}
+
+const SOCKET_NAMES: &[&str] = &[
+    "notchlingd.sock",
+    "notchling_socket",
+    "notchling_data_root",
+    "applicationsupportnotchling",
+    ".localsharenotchling",
+];
+
+fn joined_up(text: &str) -> String {
+    let kept = |c: &char| c.is_alphanumeric() || "._-".contains(*c);
+    text.to_lowercase().chars().filter(kept).collect()
+}
+
+fn names_of(own: &[PathBuf]) -> Vec<String> {
+    let names = own.iter().map(|path| joined_up(&path.to_string_lossy()));
+    names.filter(|name| !name.is_empty()).collect()
 }
 
 impl Place {
@@ -118,7 +141,9 @@ impl Place {
             programs: Vec::new(),
             home: home.map(Path::to_path_buf),
             open,
+            settings: Vec::new(),
             files: Arc::default(),
+            notchling: Vec::new(),
         }
     }
 
@@ -128,8 +153,34 @@ impl Place {
         Place {
             files: sandbox.files.clone(),
             programs: std::env::split_paths(&path).collect(),
+            settings: settings(|name| std::env::var_os(name)),
+            notchling: names_of(&sandbox.notchling),
             ..Place::new(folder, &sandbox.files.added, &sandbox.temps, home)
         }
+    }
+
+    #[cfg(test)]
+    pub fn set_notchling(&mut self, own: &[PathBuf]) {
+        self.notchling = names_of(own);
+    }
+
+    pub fn names_socket(&self, text: &str) -> bool {
+        let text = joined_up(text);
+        let own = self.notchling.iter().map(String::as_str);
+        own.chain(SOCKET_NAMES.iter().copied())
+            .any(|name| text.contains(name))
+    }
+
+    pub fn is_temporary(&self, dir: &Path, given: &str) -> bool {
+        let below = |root: &PathBuf, place: &String| {
+            let roots = forms(None, &root.to_string_lossy());
+            let mut roots = roots.iter().skip(1);
+            roots.any(|root| Path::new(place).starts_with(root))
+        };
+        forms(Some(dir), given).iter().skip(1).all(|place| {
+            let mut kept = self.folder.iter().chain(&self.files.added);
+            self.temps.iter().any(|temp| below(temp, place)) && !kept.any(|root| below(root, place))
+        })
     }
 
     pub fn folder(&self) -> Option<&Path> {
@@ -144,7 +195,7 @@ impl Place {
         Some(format!("{}{rest}", self.home.as_ref()?.display()))
     }
 
-    fn can_change(&self, dir: Option<&Path>, given: &str) -> bool {
+    pub fn can_change(&self, dir: Option<&Path>, given: &str) -> bool {
         let given = self.at_home(given).unwrap_or_else(|| given.to_string());
         if self.open.is_empty() || dir.is_none() && !Path::new(&given).is_absolute() {
             return true;
@@ -172,6 +223,18 @@ impl Place {
             && places.iter().skip(1).all(inside)
             && !secret_path(dir, &given)
             && self.may_show(&path)
+    }
+
+    pub fn has_settings(&self, name: &str, dir: &Path) -> bool {
+        self.settings.iter().filter(|own| own.0 == name).any(|own| {
+            let path = dir.join(&own.1);
+            path.symlink_metadata().is_ok() || self.can_change(None, &path.to_string_lossy())
+        })
+    }
+
+    #[cfg(test)]
+    pub fn set_settings(&mut self, settings: Vec<Settings>) {
+        self.settings = settings;
     }
 
     #[cfg(test)]
@@ -212,6 +275,10 @@ impl Place {
     }
 
     fn may_remove(&self, dir: Option<&Path>, target: &str) -> bool {
+        self.removable(dir, target, true)
+    }
+
+    pub fn removable(&self, dir: Option<&Path>, target: &str, confined: bool) -> bool {
         let target = self.at_home(target).unwrap_or_else(|| target.to_string());
         if target.is_empty() || target.starts_with('~') || target.contains('$') {
             return false;
@@ -255,7 +322,8 @@ impl Place {
             folder.is_some_and(rebuilt)
                 || self.temps.iter().any(|temp| below(temp, place).is_some())
         };
-        places.iter().skip(1).all(apart) || spare(real) && (spare(named) || apart(named))
+        confined && places.iter().skip(1).all(apart)
+            || spare(real) && (spare(named) || apart(named))
     }
 }
 
@@ -367,6 +435,9 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
     if hidden_env(step) {
         return Some(GIT_OPTION);
     }
+    if named_by_input(step) {
+        return Some(NOT_PLAIN);
+    }
     let (head, args) = cmd.words.split_first()?;
     match head.as_str() {
         WRITES => return args.iter().find_map(|to| place.path_ask(dir, to)),
@@ -384,7 +455,7 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
         return Some(NOT_PLAIN);
     }
     if name == "notchling" {
-        return (!notchling_reads(args)).then_some(THROUGH_NOTCHLING);
+        return (unseen_args(step) || !notchling_reads(args)).then_some(THROUGH_NOTCHLING);
     }
     if REMOVERS.contains(&name) {
         return removes(step, name, args, place);
@@ -407,12 +478,25 @@ fn step_ask(step: &Step, place: &Place) -> Option<&'static str> {
     }
     let given = step.input.as_ref().and_then(|input| input.body.as_deref());
     let given = given.filter(|_| runs_input);
+    let mut texts = args.iter().chain(&cmd.env).map(String::as_str).chain(given);
+    if texts.any(|text| place.names_socket(text)) {
+        return Some(THROUGH_NOTCHLING);
+    }
     code_ask(dir, &args.join("\n"), place)
         .or_else(|| given.and_then(|code| code_ask(dir, code, place)))
 }
 
 pub(crate) fn ask(steps: &[Step], place: &Place) -> Option<&'static str> {
     steps.iter().find_map(|step| step_ask(step, place))
+}
+
+pub(crate) fn unnamed_ask(steps: &[Step], place: &Place) -> Option<&'static str> {
+    let calls = |step: &Step| {
+        let head = step.cmd.words.first();
+        head.is_some_and(|head| name_of(head) == "notchling") && unseen_args(step)
+    };
+    let through = steps.iter().any(calls).then_some(THROUGH_NOTCHLING);
+    through.or_else(|| shell_lost::ask(steps, place, false))
 }
 
 pub(crate) fn runs(steps: &[Step], folder: Option<&Path>) -> Vec<Run> {

@@ -39,6 +39,9 @@ fn profile_matches_golden() {
     let text = profile(&plan).unwrap();
     assert!(!text.contains("(allow file-write*"));
     assert!(text.contains(r#"(allow network-outbound (remote ip "*:*"))"#));
+    assert!(text.contains(
+        r#"(allow network-outbound (remote unix-socket (literal "/home/me/Library/Application Support/Notchling/notchlingd.sock")))"#
+    ));
 }
 
 #[test]
@@ -171,9 +174,10 @@ fn macos_bash_says_why_a_command_was_refused_or_hung() {
     use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
 
     const REFUSED: &str = "[Sandbox denied this command.";
-    const NO_NETWORK: &str = "[Commands here have no network. If this one needs it, set unsandboxed: true to ask the user.]";
+    const NO_NETWORK: &str =
+        "[Commands here have no network. If this one needs only that, set network: true.]";
     const NO_NETWORK_PLAN: &str =
-        "[Commands here have no network. Leave Plan mode before asking to run unsandboxed.]";
+        "[Commands here have no network. Leave Plan mode before asking for it.]";
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -223,6 +227,19 @@ fn macos_bash_says_why_a_command_was_refused_or_hung() {
     );
     let outside = json!({"command": "sleep 5", "timeout": 1000, "unsandboxed": true});
     let text = run(outside, &ctx);
+    assert!(!text.contains("no network"), "{text}");
+    let lost = |network: bool| json!({"command": "echo 'curl: (6) Could not resolve host: files.example' >&2; exit 6", "network": network});
+    let text = run(lost(false), &ctx);
+    assert!(text.ends_with(NO_NETWORK), "{text}");
+    let networked = Policy {
+        network: true,
+        ..policy
+    };
+    ctx.network_profile = Some(Arc::from(profile(&networked).unwrap()));
+    let text = run(lost(true), &ctx);
+    assert!(text.ends_with("[exit 6]"), "{text}");
+    let waited = json!({"command": "sleep 5", "timeout": 1000, "network": true});
+    let text = run(waited, &ctx);
     assert!(!text.contains("no network"), "{text}");
     ctx.mode = Mode::Plan;
     let text = run(hung.clone(), &ctx);

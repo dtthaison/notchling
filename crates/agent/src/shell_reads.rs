@@ -18,7 +18,7 @@ const TALKS: &[&str] = &[
 const AWK_ACTS: &[&str] = &[
     "system", "getline", "close", "ENVIRON", "ARG", "SYMTAB", "FUNCTAB", "PROCINFO", "@", "|", ">",
 ];
-const JQ_ACTS: &[&str] = &["env", "ENV", "import", "include", "modulemeta"];
+pub(crate) const JQ_ACTS: &[&str] = &["env", "ENV", "import", "include", "modulemeta"];
 const TESTS: &[&str] = &[
     "-a", "-b", "-c", "-d", "-e", "-f", "-g", "-h", "-k", "-n", "-p", "-r", "-s", "-t", "-u", "-w",
     "-x", "-z", "-G", "-L", "-N", "-O", "-S", "-o", "-eq", "-ne", "-lt", "-le", "-gt", "-ge",

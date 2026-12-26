@@ -24,7 +24,7 @@ fn with_servers(servers: &[(&str, ServerState)]) -> Facts {
 fn the_sandbox_line_says_what_commands_can_reach() {
     assert_eq!(
         lines(&facts(true, false, false)),
-        ["Commands run in a sandbox: they write only in the working folder and temporary folders and have no network, not even to a port of this computer, so a local server looks stopped from inside. For a command that needs more, call Bash with unsandboxed: true and the user is asked."]
+        ["Commands run in a sandbox: they write only in the working folder and temporary folders and have no network, not even to a port of this computer, so a local server looks stopped from inside. For a command that needs only the network, call Bash with network: true. For one that needs more, call it with unsandboxed: true and the user is asked."]
     );
     assert_eq!(
         lines(&facts(true, true, false)),
@@ -37,6 +37,7 @@ fn the_sandbox_line_says_what_commands_can_reach() {
         assert!(small[0].len() < full[0].len());
         assert!(small[0].contains("unsandboxed: true"));
         assert_eq!(small[0].contains("no network"), !network);
+        assert_eq!(small[0].contains("with network: true"), !network);
     }
     assert!(lines(&facts(false, false, false)).is_empty());
     assert!(lines(&facts(false, true, true)).is_empty());

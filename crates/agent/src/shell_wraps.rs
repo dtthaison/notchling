@@ -72,6 +72,7 @@ pub(crate) fn without(cmd: &Command, first: usize) -> Command {
         words: cmd.words.iter().skip(first).cloned().collect(),
         glob: flags(&cmd.glob),
         open: flags(&cmd.open),
+        filled: flags(&cmd.filled),
     }
 }
 
@@ -166,6 +167,7 @@ fn as_python(name: &str, before: &[String], cmd: &mut Command) {
         cmd.words.insert(0, word.to_string());
         cmd.glob.insert(0, false);
         cmd.open.insert(0, false);
+        cmd.filled.insert(0, false);
     }
 }
 

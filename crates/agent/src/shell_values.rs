@@ -1,7 +1,7 @@
 use crate::auto_shell::name_of;
 use crate::shell_dirs::Dirs;
 use crate::shell_paths::{Walk, GLOBS};
-use crate::shell_reader::{Flat, PART, VALUES_MOST};
+use crate::shell_reader::{Flat, PART, TEMP, VALUES_MOST};
 use crate::shell_split::{part_of_name, split, Command};
 use crate::shell_wraps::bare;
 use std::cell::Cell;
@@ -28,7 +28,7 @@ fn unknown(name: &str) -> String {
     }
 }
 
-fn named_in(word: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn named_in(word: &str) -> impl Iterator<Item = &str> {
     word.match_indices('$').map(|(at, _)| {
         let rest = &word[at + 1..];
         &rest[..rest.find(|c| !part_of_name(c)).unwrap_or(rest.len())]
@@ -96,9 +96,26 @@ fn as_the_shell_splits(cmd: &Command, whole: &Command, blanks: &BTreeSet<char>) 
             out.words.push(part.to_string());
             out.glob.push(glob && part.contains(GLOBS));
             out.open.push(opens(at));
+            out.filled.push(whole.filled.get(at) == Some(&true));
         }
     }
     Some(out)
+}
+
+fn settle_marks(whole: &mut Command, sure: &[bool]) {
+    let hide = |word: &mut String| {
+        if word.contains(TEMP) {
+            *word = word.replace(TEMP, PART);
+        }
+    };
+    whole.env.iter_mut().for_each(hide);
+    for (at, word) in whole.words.iter_mut().enumerate() {
+        if sure.get(at) != Some(&true) {
+            hide(word);
+        } else if let Some(filled) = whole.filled.get_mut(at) {
+            *filled &= word.contains('$');
+        }
+    }
 }
 
 impl Values {
@@ -115,7 +132,28 @@ impl Values {
         }
         values.split_by_ifs()?;
         values.split_loops();
+        let mut commands = flat.texts.iter().flat_map(|text| split(text).commands);
+        if commands.any(|cmd| values.printf_sets_unseen(&bare(&cmd))) {
+            let names: Vec<String> = values.held.keys().cloned().collect();
+            names.iter().for_each(|name| values.lose(name));
+        }
         Some(values)
+    }
+
+    pub fn printf_sets_unseen(&self, cmd: &Command) -> bool {
+        let is_printf = |cmd: &Command| cmd.words.first().is_some_and(|w| name_of(w) == "printf");
+        let unseen_head = cmd.words.first().is_some_and(|head| head.contains('$'));
+        if !is_printf(cmd) && !unseen_head {
+            return false;
+        }
+        let sets = |read: &Command| {
+            let read = bare(read);
+            let first = read.words.get(1);
+            let odd = first.is_some_and(|word| word.starts_with(['-', '$']));
+            is_printf(&read) && (odd || read.glob.get(1) == Some(&true))
+        };
+        let readings = self.readings(cmd, &Dirs::unknown(), &[]);
+        readings.iter().any(sets)
     }
 
     fn split_by_ifs(&mut self) -> Option<()> {
@@ -239,7 +277,7 @@ impl Values {
         Some(())
     }
 
-    pub fn readings(&self, cmd: &Command, here: &Dirs) -> Vec<Command> {
+    pub fn readings(&self, cmd: &Command, here: &Dirs, sure: &[bool]) -> Vec<Command> {
         let words = cmd.words.iter().chain(&cmd.env);
         let used: BTreeSet<&str> = words.flat_map(|word| named_in(word)).collect();
         let mut given: Vec<Vec<(String, String)>> = vec![Vec::new()];
@@ -277,7 +315,8 @@ impl Values {
         let walk = Walk::new(None);
         let mut out = Vec::new();
         for set in &given {
-            let whole = walk.expand_with(cmd, set);
+            let mut whole = walk.expand_with(cmd, set);
+            settle_marks(&mut whole, sure);
             out.extend(as_the_shell_splits(cmd, &whole, &self.blanks));
             out.push(whole);
             if out.iter().map(|cmd| cmd.words.len()).sum::<usize>() > WORDS_MADE_MOST

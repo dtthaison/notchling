@@ -9,6 +9,7 @@ pub(crate) enum Access {
     Read { outside: bool, sensitive: bool },
     Edit { outside: bool },
     Shell { sandboxed: bool },
+    Networked,
     Blocked,
 }
 
@@ -34,8 +35,9 @@ impl Access {
                     AskOnce
                 }
             }
+            Access::Networked if mode == Mode::Plan => DenyPlan,
             Access::Shell { sandboxed: true } if mode == Mode::Full => Allow,
-            Access::Shell { sandboxed: true } => Ask,
+            Access::Shell { sandboxed: true } | Access::Networked => Ask,
             Access::Read { outside, sensitive }
                 if (*outside || *sensitive) && mode != Mode::Full =>
             {
@@ -57,13 +59,20 @@ impl Access {
 }
 
 impl Access {
+    pub fn sandboxed(&self) -> bool {
+        matches!(self, Access::Shell { sandboxed: true } | Access::Networked)
+    }
+
     pub fn reach(&self, class: Class, offline: bool) -> &'static str {
         match (self, class) {
+            (Access::Networked, _) => {
+                "in a sandbox with the network on for this call: only the files the command itself writes are limited, to the project and temporary folders. It can read the user's other files, send data out and accept connections. Servers on this computer and the local network work outside the sandbox, so a request to one can change things anywhere"
+            }
             (Access::Shell { sandboxed: true }, _) if offline => {
                 "in a sandbox without a network: it can change only the project and temporary folders"
             }
             (Access::Shell { sandboxed: true }, _) => {
-                "in a sandbox with the network on: it can change only the project and temporary folders, and it can send data out"
+                "in a sandbox with the network on: only the files the command itself writes are limited, to the project and temporary folders. It can read the user's other files, send data out and accept connections. Servers on this computer and the local network work outside the sandbox, so a request to one can change things anywhere"
             }
             (Access::Shell { sandboxed: false }, _) => {
                 "outside the sandbox, with all the rights and logins of the user"
@@ -97,10 +106,10 @@ impl ToolContext {
         self.mode = mode;
         self.offline = sandbox.offline();
         self.hidden = sandbox.hidden.clone();
-        self.shell_profile = if mode == Mode::Plan {
-            sandbox.read_only_profile.clone()
+        (self.shell_profile, self.network_profile) = if mode == Mode::Plan {
+            (sandbox.read_only_profile.clone(), None)
         } else {
-            sandbox.profile.clone()
+            (sandbox.profile.clone(), sandbox.network_profile.clone())
         };
     }
 
@@ -111,9 +120,11 @@ impl ToolContext {
         input: &Value,
     ) -> Result<Access, String> {
         if class == Class::Shell && name == "Bash" {
-            return Ok(Access::Shell {
-                sandboxed: self.shell_profile.is_some() && !flag_of(input, "unsandboxed"),
-            });
+            let sandboxed = self.shell_profile.is_some() && !flag_of(input, "unsandboxed");
+            if sandboxed && self.offline && flag_of(input, "network") {
+                return Ok(Access::Networked);
+            }
+            return Ok(Access::Shell { sandboxed });
         }
         let Some((key, default)) = target(class, name) else {
             return Ok(Access::Standard);

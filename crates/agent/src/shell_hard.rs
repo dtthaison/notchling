@@ -217,7 +217,7 @@ fn places(step: &Step, word: &str) -> Option<Vec<String>> {
     (!unknown && rooted).then(|| forms(step.dir.as_deref(), word).split_off(1))
 }
 
-fn names_the_folder_first(option: &str) -> bool {
+pub(crate) fn names_the_folder_first(option: &str) -> bool {
     option.starts_with("--t")
         || option.starts_with('-') && !option.starts_with("--") && option.contains('t')
 }

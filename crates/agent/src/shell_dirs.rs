@@ -70,7 +70,7 @@ impl Dirs {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Group,
     Apart,
     Branch,
@@ -78,7 +78,7 @@ enum Kind {
     Choice,
 }
 
-enum Mark {
+pub(crate) enum Mark {
     Open(Kind),
     Names(Kind),
     Close(Kind),
@@ -109,7 +109,7 @@ fn mark(words: &[String]) -> Option<Mark> {
     })
 }
 
-fn next_mark(words: &[String]) -> Option<(Mark, &[String])> {
+pub(crate) fn next_mark(words: &[String]) -> Option<(Mark, &[String])> {
     let found = mark(words)?;
     let used = match found {
         Mark::Names(_) | Mark::Close(_) => words.len(),

@@ -1,6 +1,7 @@
 use crate::display::plain;
 use crate::permission::{Request, Verdict};
 use crate::secrets::Masker;
+use crate::tools::bash::network_mark;
 use regex::Regex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -31,6 +32,16 @@ pub struct Card {
     pub reason: Option<String>,
     pub from_reviewer: bool,
     pub limit: Duration,
+}
+
+impl Card {
+    pub(crate) fn add(&mut self, told: &str) {
+        let room = REASON_MAX.saturating_sub(told.chars().count() + 2);
+        self.reason = Some(match self.reason.take() {
+            Some(reason) => format!("{} {told}", cut(&reason, room)),
+            None => told.to_string(),
+        });
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,12 +153,18 @@ fn hide(masker: &Masker, text: &str) -> String {
 }
 
 fn split_marks(detail: &str) -> (&str, Vec<&str>) {
+    let network = network_mark();
     let mut head = detail;
     let mut marks = Vec::new();
     loop {
         let trimmed = head.trim_end();
         if let Some(rest) = trimmed.strip_suffix(SANDBOX_MARK) {
             marks.push(SANDBOX_MARK.trim_start());
+            head = rest;
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_suffix(network.as_str()) {
+            marks.push(trimmed[rest.len()..].trim_start());
             head = rest;
             continue;
         }

@@ -269,6 +269,12 @@ fn the_outside_folder_warning_survives_the_cut() {
         "{shown}"
     );
     assert_eq!(summary("ls [without sandbox]"), "ls [without sandbox]");
+    let networked = format!("{}\n(3 more lines) [with the network]", "x".repeat(500));
+    let shown = summary(&networked);
+    assert!(
+        shown.ends_with("(3 more lines) [with the network]"),
+        "{shown}"
+    );
     assert_eq!(summary("ls"), "ls");
 }
 
@@ -346,6 +352,27 @@ fn the_folder_and_reason_are_masked_and_flattened() {
         Duration::from_secs(1),
     );
     assert!(!fact.from_reviewer);
+}
+
+#[test]
+fn what_already_ran_is_said_after_any_reason() {
+    let told = crate::words::already_ran();
+    let request = Request {
+        class: Class::Shell,
+        tool: "Bash",
+        detail: "make",
+        grant: String::new(),
+    };
+    let long = "why ".repeat(200);
+    for (why, starts) in [(None, told), (Some(Why::Reviewer(&long)), "why why")] {
+        let limit = Duration::from_secs(1);
+        let mut card = card_for(&request, &Masker::none(), why, "/work", limit);
+        card.add(told);
+        let reason = card.reason.unwrap();
+        assert!(reason.starts_with(starts), "{reason}");
+        assert!(reason.ends_with(told), "{reason}");
+        assert!(reason.chars().count() <= REASON_MAX, "{reason}");
+    }
 }
 
 #[test]

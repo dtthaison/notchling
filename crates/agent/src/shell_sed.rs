@@ -54,11 +54,17 @@ pub(crate) fn sed_writes(args: &[String]) -> Vec<String> {
 fn plain_script(script: &str) -> bool {
     static PLAIN: OnceLock<Option<Regex>> = OnceLock::new();
     let plain = PLAIN.get_or_init(|| {
-        let at = r"(?:\d+|\$|/(?:[^/\\\n]|\\[^\n])*/)";
+        let found = |own: &str| {
+            let item = format!(r"\[:[a-z]+:\]|\\?[^\[\]\\{own}\n]");
+            let first = format!(r"\]|\[:[a-z]+:\]|[^\[\]\\^{own}\n]|\\[^\[\]\\{own}\n]");
+            let set = format!(r"\[\^?(?:{first})(?:{item})*\]");
+            format!(r"(?:{set}|[^\[{own}\\\n]|\\[^\n])*")
+        };
+        let at = format!(r"(?:\d+|\$|/{}/)", found("/"));
         let swap = [("/", "/"), (r"\|", "|"), ("#", "#")]
             .map(|(mark, own)| {
-                let text = format!(r"(?:[^{own}\\\n]|\\[^\n])*");
-                format!("{mark}{text}{mark}{text}{mark}")
+                let made = format!(r"(?:[^{own}\\\n]|\\[^\n])*");
+                format!("{mark}{}{mark}{made}{mark}", found(own))
             })
             .join("|");
         let act = format!("(?:[pdq=]|s(?:{swap})[gpiI0-9]*)");
@@ -109,4 +115,44 @@ pub(crate) fn sed_reads(args: &[String]) -> bool {
     });
     let shows = |script: &&String| prints.as_ref().is_some_and(|re| re.is_match(script));
     !flags.is_empty() && flags.iter().all(|flag| *flag == "-n") && words.first().is_some_and(shows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bracket_that_holds_the_mark_is_not_plain() {
+        for script in [
+            "s/[/x/;s/y/]/;/w src/p",
+            "s/[/]/x/",
+            "s/[^/]*$/x/",
+            "s/[\\/]/x/",
+            "s|[|]|x|",
+            "s#[^#]#x#",
+            "/[/p;/]/p",
+            "s/[]/x/]/y/",
+            "s/[^]/x/]/y/",
+            "s/[a\\]/x/]/y/",
+            "s/[[]/x/",
+            "s/[a/x/",
+            "s/a/b/w src",
+        ] {
+            assert!(!plain_script(script), "{script}");
+        }
+        for script in [
+            "s/[a-z.]*/x/g",
+            "s/[^<>]*>/[/",
+            "s|[^/]*/||",
+            "s/[[:space:]]*$//",
+            "s/[]a]/x/",
+            "s/[^]a]/x/",
+            "s/\\[a\\]/x/",
+            "s/[\\t ]/x/",
+            "/[0-9]/p",
+            "/^[a-z]/,/[.]$/d",
+        ] {
+            assert!(plain_script(script), "{script}");
+        }
+    }
 }

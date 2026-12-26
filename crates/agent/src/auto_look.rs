@@ -1,8 +1,8 @@
 use super::{Auto, QUOTES, RUNS_UNCOMMITTED, RUNS_WRITTEN};
 use crate::auto_hard_ask::{forms, hard_ask, raw_command_ask, starts_itself, user_decides};
-use crate::auto_hard_ask::{mcp_reads, mcp_writes, names_url, MCP_WRITES, RULE_ASKS};
+use crate::auto_hard_ask::{mcp_reads, mcp_writes, names_url, MCP_WRITES, RULE_ASKS, SECRET_READ};
 use crate::auto_review::{INPUT_MAX, TOO_LONG};
-use crate::auto_shell::{ask_but, INLINE, NOT_PLAIN};
+use crate::auto_shell::{ask_but, INLINE, NOT_PLAIN, REMOTE};
 use crate::git_index::runs_unclean;
 use crate::inline_code::without_quiet_redirects;
 use crate::permission::Request;
@@ -10,8 +10,11 @@ use crate::secrets::Masker;
 use crate::shell_confined::{self, Place, Run};
 use crate::shell_hard;
 use crate::shell_loose;
+use crate::shell_lost;
+use crate::shell_network;
 use crate::shell_paths::system_program;
 use crate::shell_reads::only_looks;
+use crate::shell_sight;
 use crate::shell_split::behind_as_lines;
 use crate::shell_trees::Printed;
 use crate::tools::{text_of, Class};
@@ -45,6 +48,8 @@ pub(crate) struct Call<'a> {
     pub named: bool,
     pub secret_read: bool,
     pub confined: bool,
+    pub network: bool,
+    pub once: bool,
     pub folder_edit: bool,
     pub agreed: bool,
 }
@@ -70,6 +75,12 @@ impl Look {
             ..Look::default()
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum First {
+    Offline,
+    Network,
 }
 
 enum Content {
@@ -173,7 +184,9 @@ impl Auto {
         };
         let place = &self.place;
         let asks = shell_confined::ask(&steps, place);
-        if let Some(why) = asks.or_else(|| shell_hard::ask(given, folder)) {
+        let loses = || shell_lost::ask(&steps, place, true);
+        let hard = || shell_hard::ask(given, folder);
+        if let Some(why) = asks.or_else(hard).or_else(loses) {
             return Look::held(user_decides(tool, why));
         }
         let runs = shell_confined::runs(&steps, folder);
@@ -196,6 +209,55 @@ impl Auto {
             files,
             ..Look::default()
         }
+    }
+
+    fn network_ask(&self, given: &str) -> Option<&'static str> {
+        let folder = self.folder.as_deref();
+        let quiet = without_quiet_redirects(given);
+        shell_network::known(given, &self.place)
+            .err()
+            .or_else(|| raw_command_ask(given))
+            .or_else(|| ask_but(&quiet, folder, None).filter(|why| *why != NOT_PLAIN))
+            .or_else(|| shell_hard::ask(given, folder))
+    }
+
+    fn look_networked(&self, call: &Call) -> Look {
+        let Some(given) = text_of(call.input, "command") else {
+            return self.look_plain(call);
+        };
+        let Some(why) = self.network_ask(given) else {
+            let quoted = self.quotes_command(given);
+            return Look {
+                must_review: quoted,
+                quoted,
+                ..Look::default()
+            };
+        };
+        let look = self.look_plain(call);
+        if look.held.is_some() {
+            return look;
+        }
+        if shell_network::names_remote(given, self.folder.as_deref()) {
+            return Look::held(user_decides(call.req.tool, REMOTE));
+        }
+        if !call.once {
+            return look;
+        }
+        let client = shell_network::names_client(given, self.folder.as_deref());
+        let stop = client.then_some(why).or_else(|| self.sandbox_ask(given));
+        stop.map_or(look, |why| Look::held(user_decides(call.req.tool, why)))
+    }
+
+    fn sandbox_ask(&self, given: &str) -> Option<&'static str> {
+        let Some(steps) = shell_loose::steps(given, self.folder.as_deref()) else {
+            return Some(NOT_PLAIN);
+        };
+        let loses = || shell_lost::ask(&steps, &self.place, true);
+        let asks = shell_confined::ask(&steps, &self.place);
+        asks.or_else(loses).or_else(|| {
+            let printed = Printed::by(&steps, &self.place);
+            (!printed.no_secret()).then_some(SECRET_READ)
+        })
     }
 
     fn look_server(&self, call: &Call) -> Look {
@@ -266,6 +328,11 @@ impl Auto {
         if command.is_some_and(|c| runs_unclean(c, folder, self.tracked.as_ref())) {
             return Look::held(RUNS_UNCOMMITTED.to_string());
         }
+        let steps = given.and_then(|command| shell_loose::steps(command, folder));
+        let unnamed = steps.and_then(|steps| shell_confined::unnamed_ask(&steps, &self.place));
+        if let Some(why) = unnamed {
+            return Look::held(user_decides(tool, why));
+        }
         let starts = call.folder_edit && starts_itself(folder, call.input);
         Look {
             free: call.folder_edit && !starts,
@@ -280,25 +347,73 @@ impl Auto {
         now.held.is_none() && now.files == judged.files
     }
 
-    pub fn sandbox_first(&self, call: &Call, command: &str) -> bool {
-        if self.seen.was_tried(command) {
-            return false;
+    fn out_of_sight(&self, command: &str, files: &[RunFile], named: bool) -> bool {
+        let Some(steps) = shell_loose::steps(command, self.folder.as_deref()) else {
+            return true;
+        };
+        let fresh = |file: &RunFile| file.notes.contains(&MADE_HERE);
+        let changed = |file: &RunFile| file.notes.contains(&CHANGED_HERE);
+        let here = files.iter().any(|file| fresh(file) || changed(file));
+        let made = here.then(|| shell_sight::made_in_sight(&steps));
+        let hidden = |file: &RunFile| file.text.is_none() && !fresh(file);
+        if steps.iter().any(shell_sight::hides_code)
+            || matches!(made, Some(None))
+            || files.iter().any(hidden)
+        {
+            return true;
         }
-        let inline = user_decides(call.req.tool, INLINE);
-        let runs_code =
-            |held: String| held == RUNS_WRITTEN || held == RUNS_UNCOMMITTED || held == inline;
-        let quiet = behind_as_lines(&without_quiet_redirects(command));
-        self.look(call).held.is_some_and(runs_code)
-            && raw_command_ask(command).is_none()
-            && !shell_hard::names_guarded(command, self.folder.as_deref())
-            && ask_but(&quiet, self.folder.as_deref(), Some(INLINE)).is_none()
-            && self
-                .look(&Call {
-                    confined: true,
-                    ..*call
-                })
-                .held
-                .is_none()
+        let shown = files.iter().filter_map(|file| file.text.as_deref());
+        let mut texts = shown.chain(made.iter().flatten().map(String::as_str));
+        named && texts.any(|text| shell_network::connects(text) || self.place.names_socket(text))
+    }
+
+    pub fn sandbox_first(&self, call: &Call, command: &str) -> Option<First> {
+        if self.seen.was_tried(command) {
+            return None;
+        }
+        let folder = self.folder.as_deref();
+        let held = self.look(call).held?;
+        let says = |why: &str| held == user_decides(call.req.tool, why);
+        let asked = held == QUOTES || says(NOT_PLAIN);
+        let inline = says(INLINE);
+        let runs = !call.network && (held == RUNS_WRITTEN || held == RUNS_UNCOMMITTED);
+        if !asked && !inline && !runs
+            || raw_command_ask(command).is_some()
+            || shell_hard::names_guarded(command, folder)
+        {
+            return None;
+        }
+        let network = asked && self.network_ask(command).is_none();
+        let mut named = call.network;
+        if !network {
+            let quiet = behind_as_lines(&without_quiet_redirects(command));
+            let why = ask_but(&quiet, folder, Some(INLINE));
+            let unread = !runs && why == Some(NOT_PLAIN);
+            let careful = asked || unread || call.network;
+            let more = careful && shell_network::needs_more(command, folder);
+            named |= unread;
+            let connects = named && shell_network::code_connects(command, folder);
+            if why.is_some() && !unread || more || connects {
+                return None;
+            }
+        }
+        let fits = self.look(&Call {
+            confined: !network,
+            network,
+            once: network,
+            ..*call
+        });
+        if fits.held.is_some()
+            || call.network && !fits.files.is_empty()
+            || !network && self.out_of_sight(command, &fits.files, named)
+        {
+            return None;
+        }
+        Some(if network {
+            First::Network
+        } else {
+            First::Offline
+        })
     }
 
     pub fn look(&self, call: &Call) -> Look {
@@ -311,6 +426,7 @@ impl Auto {
             return Look::held(TOO_LONG.to_string());
         }
         match call.req.class {
+            Class::Shell if call.network => self.look_networked(call),
             Class::Shell if call.confined => self.look_confined(call),
             Class::Mcp | Class::McpRead => self.look_server(call),
             _ => self.look_plain(call),

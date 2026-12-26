@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 const SANDBOX_HEADING: &str = "\n## In Codex's sandbox";
 
-const AGENT_NOTE: &str = "\n## In Notchling Agent\n\nRun the `notchling` commands with the Bash tool: the Notchling socket is open in its sandbox. A command that waits must fit in Bash's 10 minute limit; run a longer one in the background. When a command says Notchling isn't running or has no network, run it again with `unsandboxed: true`; that asks the user.\n";
+const AGENT_NOTE: &str = "\n## In Notchling Agent\n\nRun the `notchling` commands with the Bash tool: the Notchling socket is open in its sandbox. A command that waits must fit in Bash's 10 minute limit; run a longer one in the background. When a command has no network, run it again with `network: true`: the socket is open there too. When a command says Notchling isn't running, run it again with `unsandboxed: true`; that asks the user.\n";
 
 fn without_sandbox_section(text: &str) -> String {
     let Some(start) = text.find(SANDBOX_HEADING) else {
