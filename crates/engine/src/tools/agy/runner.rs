@@ -62,6 +62,7 @@ pub enum RunError {
     Start(String),
     NotAllowed,
     Pending,
+    TakenBack,
 }
 
 impl fmt::Display for RunError {
@@ -74,6 +75,7 @@ impl fmt::Display for RunError {
             RunError::Pending => {
                 f.write_str("the message is still waiting for Antigravity to load")
             }
+            RunError::TakenBack => f.write_str("the message was taken back before it went out"),
         }
     }
 }
@@ -241,6 +243,7 @@ impl Runner {
                 return Err(RunError::Busy);
             }
             st.working = true;
+            st.unsent = Some(told.clone());
             st.last_used = (inner.now)();
         }
         let (runner, l, id, text) = (
@@ -250,7 +253,6 @@ impl Runner {
             text.to_string(),
         );
         let queued = live.clone();
-        let unsent = told.clone();
         let job: Job = Box::new(move || runner.begin_prompt(&l, &id, &text, told));
         let now = {
             let mut st = live.lock();
@@ -258,7 +260,6 @@ impl Runner {
                 Some(job)
             } else {
                 st.when_loaded.push(job);
-                st.unsent = Some(unsent);
                 None
             }
         };
@@ -283,7 +284,7 @@ impl Runner {
         };
         if let Some(message) = unsent {
             self.inner.emit(&live, Change::TurnEnded(None));
-            let _ = message.tx.send(Err(RunError::Pending));
+            let _ = message.tx.send(Err(RunError::TakenBack));
             return;
         }
         if let Some(p) = pending {

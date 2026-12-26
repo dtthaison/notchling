@@ -290,6 +290,24 @@ fn a_codex_start_nobody_can_tell_the_end_of_is_never_sent_again_by_itself() {
 }
 
 #[test]
+fn a_codex_start_stopped_without_a_turn_is_unsure_and_never_sent_again_by_itself() {
+    let c = codex("no-turn");
+    let short = std::time::Duration::from_millis(50);
+    c.s.ops.runs().set_announce_wait(short);
+    c.s.spawner.push(FakeRun::held(&[THREAD_STARTED]));
+    let row = c.b.send(&c.id, "hi");
+    let mut p = c.b.postmen.postman(&row.session);
+    p.pass(c.b.at(T0));
+    c.s.idle();
+    let kept = c.b.state(&row.id);
+    assert_eq!(kept, Some((State::Unsure, Some(Why::Restart))));
+    for minutes in 1..10 {
+        p.pass(c.b.at(T0 + minutes * 60_000));
+    }
+    assert_eq!(c.s.spawner.specs().len(), 1);
+}
+
+#[test]
 fn codex_exit_before_turn_started_retries_with_error_on_row() {
     let c = codex("early-exit");
     c.s.spawner.push(

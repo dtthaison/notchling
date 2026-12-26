@@ -588,7 +588,7 @@ impl ChatView {
                         }
                         Sent::Starting => {
                             if held == id {
-                                self.wait_for_the_name(&held, &sent_text, cx);
+                                self.wait_for_the_name(&held, &sent_text, &reply, cx);
                             }
                         }
                         Sent::Started => {}
@@ -892,6 +892,7 @@ impl ChatView {
         });
         self.follow_claude_picks();
         self.follow_starting_drafts(cx);
+        self.put_back_taken(cx);
         let Some(session) = self.selected_session().cloned() else {
             return;
         };
@@ -951,7 +952,7 @@ impl ChatView {
         }
         let drafts: Vec<String> = self.tools.starting.keys().cloned().collect();
         for draft in drafts {
-            match self.tools.live.follow(&draft) {
+            match self.follow_start(&draft) {
                 Follow::Waiting if self.start_lost(&draft) => {
                     self.start_failed(&draft, t::chat::start_lost().to_owned(), cx)
                 }

@@ -161,25 +161,29 @@ impl CodexOps {
         Ok(Some(draft.to_string()))
     }
 
-    pub(super) fn job_arg(args: &Value) -> Result<Option<String>, ApiError> {
-        match args.get("job") {
+    pub(super) fn short_arg(
+        args: &Value,
+        key: &str,
+        usage: &str,
+    ) -> Result<Option<String>, ApiError> {
+        match args.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::String(job)) if !job.is_empty() && job.len() <= MAX_DRAFT_BYTES => {
-                Ok(Some(job.clone()))
+            Some(Value::String(id)) if !id.is_empty() && id.len() <= MAX_DRAFT_BYTES => {
+                Ok(Some(id.clone()))
             }
-            Some(_) => Err(bad("job is the id of a cluster job")),
+            Some(_) => Err(bad(usage)),
         }
     }
 
     pub(super) fn send_new(
         &self,
         request: Request,
-        draft: Option<String>,
+        named: Named,
         job: Option<String>,
     ) -> Result<Value, ApiError> {
         let runs = self.runs.clone();
         let room = self.room.clone();
-        let named = draft.clone();
+        let starting = named.starting();
         let link = self.job_link.get().cloned().zip(job);
         let answer = late_reply::run(
             self.reply_wait(),
@@ -193,7 +197,7 @@ impl CodexOps {
                         Err(e) => link.start_failed(job, &send_error(e.clone()).message),
                     }
                 }
-                announce_late(room.as_ref(), named.as_deref(), late)
+                announce_late(room.as_ref(), &named, late)
             },
             Err(SendError::NotStarted(
                 "Couldn't start a thread to send the message".to_string(),
@@ -201,7 +205,7 @@ impl CodexOps {
         );
         match answer {
             Some(sent) => sent.map(sent_json).map_err(send_error),
-            None => Ok(json!({"state": "starting", "draft": draft})),
+            None => Ok(starting),
         }
     }
 
@@ -248,11 +252,27 @@ impl CodexOps {
     }
 }
 
-fn announce_late(room: &dyn Room, draft: Option<&str>, late: Result<Sent, SendError>) {
-    let Some(draft) = draft else {
+pub(super) struct Named {
+    pub draft: Option<String>,
+    pub start: Option<String>,
+}
+
+impl Named {
+    fn starting(&self) -> Value {
+        let mut reply = json!({"state": "starting", "draft": self.draft});
+        if let Some(start) = &self.start {
+            reply["start"] = json!(start);
+            reply["pid"] = json!(std::process::id());
+        }
+        reply
+    }
+}
+
+fn announce_late(room: &dyn Room, named: &Named, late: Result<Sent, SendError>) {
+    let Some(draft) = &named.draft else {
         return;
     };
-    let data = match late {
+    let mut data = match late {
         Ok(Sent::Started { session } | Sent::Queued { session, .. }) => json!({
             "id": row_id(&session), "session": session, "state": "named", "draft": draft
         }),
@@ -261,6 +281,9 @@ fn announce_late(room: &dyn Room, draft: Option<&str>, late: Result<Sent, SendEr
             "error": send_error(e).message
         }),
     };
+    if let Some(start) = &named.start {
+        data["start"] = json!(start);
+    }
     room.publish(topics::TOOLS, topics::CODEX_TURN, &data);
 }
 

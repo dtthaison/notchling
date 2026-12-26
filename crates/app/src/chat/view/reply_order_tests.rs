@@ -247,7 +247,8 @@ impl Chat {
 
     fn mark_starting(&mut self, first: &str) {
         let id = self.row(0);
-        let starting = crate::chat::view::first_turn::Starting::new(first, 0);
+        let starting =
+            crate::chat::view::first_turn::Starting::new(first, &serde_json::Value::Null);
         self.act(|view, _| view.tools.starting.insert(id, starting));
     }
 

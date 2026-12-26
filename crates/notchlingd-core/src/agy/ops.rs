@@ -380,6 +380,16 @@ impl AgyOps {
             .collect()
     }
 
+    pub fn stoppable(&self) -> Vec<String> {
+        let mut turns = self.working();
+        let chosen = self.channel();
+        if chosen.id() == SIDECAR && channel::refusal(chosen, Ability::SoftStop).is_none() {
+            let running = self.app.rows().into_iter().filter(|row| row.running);
+            turns.extend(running.map(|row| row.row_id()));
+        }
+        turns
+    }
+
     pub fn busy_turn(&self, row: &str) -> bool {
         row.strip_prefix("agy:").is_some_and(|id| {
             self.runner.is_working(id)
@@ -814,6 +824,7 @@ impl AgyOps {
             Err(RunError::Pending) => Err(Delivery::Cut),
             Err(RunError::Busy | RunError::NotAllowed) => Err(Delivery::Busy),
             Err(_) if off => Err(Delivery::Busy),
+            Err(RunError::TakenBack) => Err(Delivery::TakenBack),
             Err(other) => Err(Delivery::Failed(run_error(other).message)),
         }
     }

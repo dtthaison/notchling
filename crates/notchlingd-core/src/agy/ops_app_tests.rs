@@ -251,6 +251,16 @@ fn a_reply_to_an_app_conversation_is_refused_with_the_reason_unless_the_sidecar_
 }
 
 #[test]
+fn a_turn_the_sidecar_can_stop_is_ours_and_only_while_the_sidecar_is_chosen() {
+    let w = world("stoppable");
+    w.ops.app.started(FRESH, "Fix the build");
+    assert!(w.ops.stoppable().is_empty());
+    choose_sidecar(&w);
+    assert_eq!(w.ops.stoppable(), [format!("agy:{FRESH}")], "no idle one");
+    assert!(w.ops.working().is_empty(), "no turn of our own runs");
+}
+
+#[test]
 fn a_cli_conversation_is_still_found_through_the_cli_paths() {
     let w = world("cli");
     assert!(!w.ops.app.is_app(CLI));

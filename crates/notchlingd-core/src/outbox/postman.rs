@@ -330,6 +330,7 @@ enum Owed {
     Sent(Row),
     Found(Row),
     Moved(Move),
+    Back(Row),
 }
 
 fn earliest(a: Option<i64>, b: Option<i64>) -> Option<i64> {
@@ -896,6 +897,7 @@ impl Postman {
                 let then = Some(OutboxThen::Unsure);
                 self.moved(&taken, State::Sending, State::Unsure, Some(why), None, then)
             }
+            After::Back => self.came_back(&taken),
             After::Box(why) => {
                 self.never_entered(row, why, tried);
                 self.inner.ops.set_note(&taken.id, note);

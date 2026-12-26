@@ -438,6 +438,7 @@ pub struct OutboxFeed {
     rows: BTreeMap<String, Vec<OutboxRow>>,
     sent: BTreeMap<String, Vec<SentRow>>,
     gone: VecDeque<String>,
+    back: Vec<OutboxRow>,
 }
 
 fn queue_order(row: &OutboxRow) -> (i64, usize) {
@@ -471,7 +472,12 @@ impl OutboxFeed {
         for (session, list) in fresh.sent {
             self.sent.entry(session).or_default().extend(list);
         }
+        self.back.extend(fresh.back);
         self.prune_sent();
+    }
+
+    pub fn taken_back(&mut self) -> Vec<OutboxRow> {
+        std::mem::take(&mut self.back)
     }
 
     pub fn shows(&self, id: &str) -> bool {
@@ -554,7 +560,11 @@ impl OutboxFeed {
                 if word(&event.data, "why") == Some("sent") {
                     return self.sent(id, now_ms);
                 }
-                let taken = self.take(id).is_some();
+                let row = self.take(id);
+                let taken = row.is_some();
+                if word(&event.data, "why") == Some("taken_back") {
+                    self.back.extend(row);
+                }
                 self.remember_gone(id) || taken
             }
             _ => false,

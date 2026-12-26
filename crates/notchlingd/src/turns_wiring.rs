@@ -19,7 +19,7 @@ pub fn running(codex: &Arc<CodexOps>, agy: &Arc<AgyOps>, hosts: &Arc<AgentHosts>
     Box::new(move || {
         let turns = [
             hosts.upgrade().map(|hosts| hosts.working()),
-            agy.upgrade().map(|agy| agy.working()),
+            agy.upgrade().map(|agy| agy.stoppable()),
             codex.upgrade().map(|codex| codex.working()),
         ];
         turns.into_iter().flatten().flatten().collect()

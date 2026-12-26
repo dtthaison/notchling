@@ -102,7 +102,7 @@ fn a_stop_takes_back_a_message_that_waits_for_its_session_to_load() {
         std::thread::spawn(move || runner.dispatch("x", "hello", "/work", Duration::from_secs(60)));
     let request = wait_for_load(&load);
     rig.runner.cancel("x");
-    assert_eq!(sending.join().unwrap(), Err(RunError::Pending));
+    assert_eq!(sending.join().unwrap(), Err(RunError::TakenBack));
     assert!(!rig.runner.is_working("x"));
     rig.events
         .wait("the end", |c| *c == Change::TurnEnded(None));

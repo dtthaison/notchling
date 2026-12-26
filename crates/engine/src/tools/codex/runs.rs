@@ -379,8 +379,7 @@ impl CodexRuns {
             (_, None) => Err(SendError::NotStarted(
                 "Codex didn't name the session in time".to_string(),
             )),
-            (Ok(Err(_)), Some(_)) => Err(begun.unless_stopped(SendError::TurnNotStarted)),
-            (Ok(Ok(_)) | Err(_), Some(_)) => Err(SendError::Cut),
+            (_, Some(_)) => Err(SendError::Cut),
         }
     }
 
@@ -496,6 +495,7 @@ impl CodexRuns {
             let mut last_error = String::new();
             let mut reported = false;
             let mut refused = None;
+            let mut completed = false;
             let exit = loop {
                 match process.next() {
                     Next::Exited(info) => break info,
@@ -551,7 +551,10 @@ impl CodexRuns {
                                 last_error = message;
                                 reported = true;
                             }
-                            Event::TurnCompleted => reported = false,
+                            Event::TurnCompleted => {
+                                reported = false;
+                                completed = true;
+                            }
                             Event::Item { kind, .. } if kind != "error" => reported = false,
                             _ => {}
                         },
@@ -563,8 +566,10 @@ impl CodexRuns {
             if session.is_none() && failure.is_none() {
                 failure = Some("Codex didn't start a session.".to_string());
             }
-            if gave_up.swap(false, Ordering::SeqCst) && exit.signaled && announce.is_none() {
-                failure = failure.or_else(|| Some(GAVE_UP.to_string()));
+            if gave_up.swap(false, Ordering::SeqCst) && !completed && announce.is_none() {
+                failure = failure
+                    .filter(|_| reported)
+                    .or_else(|| Some(GAVE_UP.to_string()));
             }
             let next = self.finish(session.as_deref());
             if let Some(tx) = announce.take() {

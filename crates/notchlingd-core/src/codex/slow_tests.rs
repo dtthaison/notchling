@@ -46,6 +46,42 @@ fn a_new_session_slow_to_be_named_is_answered_starting_and_named_later_with_its_
     s.idle();
 }
 
+#[test]
+fn a_slow_start_answers_and_ends_with_the_id_the_app_gave_it() {
+    let s = setup("startid", true);
+    s.ops.set_reply_wait(Duration::from_millis(100));
+    s.ops.runs().set_announce_wait(Duration::from_secs(5));
+    for (run, start, state) in [
+        (FakeRun::gated(&[STARTED, DONE]), "s1", "named"),
+        (FakeRun::gated(&[]).exiting(1), "s2", "not_started"),
+    ] {
+        s.spawner.push(run);
+        let args = json!({"draft_folder": s.work(), "text": "build it",
+                          "draft": "codex-new:u1", "start": start});
+        let reply = s.call(ops::CODEX_SEND, args).expect("a reply");
+        let pid = std::process::id();
+        let starting = json!({"state": "starting", "draft": "codex-new:u1",
+                              "start": start, "pid": pid});
+        assert_eq!(reply, starting);
+        s.spawner.processes().last().unwrap().release();
+        let told = s.wait_turn_state(state);
+        assert_eq!(told["draft"], "codex-new:u1");
+        assert_eq!(told["start"], start);
+    }
+    s.idle();
+}
+
+#[test]
+fn a_start_id_is_a_short_text() {
+    let s = setup("startarg", true);
+    for start in [json!(5), json!(""), json!("x".repeat(100))] {
+        let args = json!({"draft_folder": s.work(), "text": "x", "start": start});
+        let err = s.call(ops::CODEX_SEND, args).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest);
+    }
+    assert!(s.spawner.specs().is_empty());
+}
+
 struct Links(std::sync::Mutex<Vec<(String, String)>>);
 
 impl crate::codex_ops::JobLink for Links {

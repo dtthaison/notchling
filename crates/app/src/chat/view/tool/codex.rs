@@ -69,6 +69,7 @@ impl ChatTool for Codex {
         let pick = view.tools.picks.get(id).cloned().unwrap_or_default();
         if is_draft(id) {
             let mut request = codex_send_draft(id, &session.agent.cwd, text, &pick);
+            request.args["start"] = serde_json::json!(notchling_engine::outbox::new_id());
             if let Some(on) = view.tools.chrome.get(id) {
                 request.args["chrome"] = serde_json::json!(on);
             }

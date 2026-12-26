@@ -1,4 +1,5 @@
 use super::super::fake::{FakeProcess, FakeRun, FakeSpawner};
+use super::super::plan::ExitInfo;
 use super::*;
 use std::time::Instant;
 
@@ -254,7 +255,7 @@ fn send_if_idle_interrupts_when_turn_started_never_arrives() {
     let interrupts = process.interrupts();
     process.release();
     sink.wait_for(2);
-    assert_eq!(sent, Err(SendError::TurnNotStarted));
+    assert_eq!(sent, Err(SendError::Cut));
     assert_eq!(interrupts, 1);
 }
 
@@ -319,15 +320,58 @@ fn a_turn_that_starts_as_we_stop_it_is_not_called_sent() {
     idle(&runs);
 }
 
+fn exits_after_a_stop() -> [ExitInfo; 4] {
+    let exit = |code, signaled| ExitInfo { code, signaled };
+    [
+        exit(None, true),
+        exit(Some(130), false),
+        exit(Some(0), false),
+        exit(Some(1), false),
+    ]
+}
+
 #[test]
 fn a_new_session_named_as_we_stop_it_is_kept_and_says_its_turn_was_stopped() {
-    let (runs, spawner, sink) = setup();
-    runs.set_announce_wait(Duration::from_millis(50));
-    spawner.push(FakeRun::gated(&[STARTED, TURN_STARTED]));
-    assert_eq!(runs.send(request("hello", None)), went_out());
-    assert_eq!(sink.wait_for(2)[1], ended("sess-1", Some(GAVE_UP)));
-    assert_eq!(spawner.processes()[0].interrupts(), 1);
-    idle(&runs);
+    for exit in exits_after_a_stop() {
+        let (runs, spawner, sink) = setup();
+        runs.set_announce_wait(Duration::from_millis(50));
+        let mut run = FakeRun::gated(&[STARTED, TURN_STARTED]);
+        run.on_interrupt = exit;
+        spawner.push(run);
+        assert_eq!(runs.send(request("hello", None)), went_out(), "{exit:?}");
+        let events = sink.wait_for(2);
+        assert_eq!(events[1], ended("sess-1", Some(GAVE_UP)), "{exit:?}");
+        assert_eq!(spawner.processes()[0].interrupts(), 1);
+        idle(&runs);
+    }
+}
+
+#[test]
+fn a_turn_that_completes_as_we_stop_it_was_not_stopped() {
+    for exit in exits_after_a_stop().into_iter().take(3) {
+        let (runs, spawner, sink) = setup();
+        runs.set_announce_wait(Duration::from_millis(50));
+        let mut run = FakeRun::gated(&[STARTED, TURN_STARTED, DONE]);
+        run.on_interrupt = exit;
+        spawner.push(run);
+        assert_eq!(runs.send(request("hello", None)), went_out(), "{exit:?}");
+        assert_eq!(sink.wait_for(2)[1], ended("sess-1", None), "{exit:?}");
+        idle(&runs);
+    }
+}
+
+#[test]
+fn a_start_we_stop_before_its_turn_is_unsure_however_it_exits() {
+    for exit in exits_after_a_stop() {
+        let (runs, spawner, _sink) = setup();
+        runs.set_announce_wait(Duration::from_millis(50));
+        let mut run = FakeRun::held(&[STARTED]);
+        run.on_interrupt = exit;
+        spawner.push(run);
+        let sent = runs.send_if_idle(request("more", Some("sess-1")));
+        assert_eq!(sent, Err(SendError::Cut), "{exit:?}");
+        idle(&runs);
+    }
 }
 
 #[test]
@@ -406,7 +450,7 @@ fn closing_lets_go_of_a_start_at_once() {
     spawner.push(FakeRun::held(&[STARTED]));
     let began = Instant::now();
     let sent = resumed_late(&runs, &spawner, |runs, _| runs.stop_waiting());
-    assert_eq!(sent, Err(SendError::TurnNotStarted));
+    assert_eq!(sent, Err(SendError::Cut));
     assert!(began.elapsed() < Duration::from_secs(10));
     assert_eq!(spawner.processes()[0].interrupts(), 1);
     idle(&runs);

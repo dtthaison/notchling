@@ -1,36 +1,46 @@
+use std::time::{Duration, Instant};
+
+use notchling_engine::outbox::Via;
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_locale as t;
 
 use gpui::Context;
+use serde_json::Value;
 
 use super::load::place;
 use super::{now_ms, ChatView};
 use crate::chat::activity::{self, Activity};
 use crate::chat::data::Session;
 use crate::chat::sidebar::is_unstarted_draft;
-use crate::tools::live::{mark_working, ToolLive};
+use crate::tools::live::{mark_working, Follow, ToolLive};
 use crate::tools::requests::is_draft;
 
 pub const START_WAIT_MS: i64 = 200_000;
+pub const START_WAIT: Duration = Duration::from_millis(START_WAIT_MS as u64);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Starting {
     pub text: String,
-    pub since_ms: i64,
-    pub losses: u64,
+    pub since: Instant,
+    pub start: Option<String>,
+    pub pid: Option<u32>,
 }
 
 impl Starting {
-    pub fn new(text: &str, losses: u64) -> Starting {
+    pub fn new(text: &str, reply: &Value) -> Starting {
         Starting {
             text: text.to_owned(),
-            since_ms: now_ms(),
-            losses,
+            since: Instant::now(),
+            start: reply["start"].as_str().map(str::to_owned),
+            pid: reply["pid"].as_u64().and_then(|pid| pid.try_into().ok()),
         }
     }
 
-    fn is_lost(&self, losses: u64, now_ms: i64) -> bool {
-        self.losses != losses || now_ms - self.since_ms >= START_WAIT_MS
+    pub fn is_lost(&self, daemon: Option<(u32, Instant)>, now: Instant) -> bool {
+        let replaced = daemon.is_some_and(|(pid, connected)| {
+            connected > self.since && self.pid.is_some_and(|ours| ours != pid)
+        });
+        replaced || now.saturating_duration_since(self.since) >= START_WAIT
     }
 }
 
@@ -82,10 +92,16 @@ impl ChatView {
         self.sessions = rows;
     }
 
-    pub(super) fn wait_for_the_name(&mut self, draft: &str, text: &str, cx: &mut Context<Self>) {
-        let starting = Starting::new(text, self.source.losses());
+    pub(super) fn wait_for_the_name(
+        &mut self,
+        draft: &str,
+        text: &str,
+        reply: &Value,
+        cx: &mut Context<Self>,
+    ) {
+        let starting = Starting::new(text, reply);
         self.tools.starting.insert(draft.to_owned(), starting);
-        let wait = std::time::Duration::from_millis(START_WAIT_MS as u64 + 200);
+        let wait = START_WAIT + Duration::from_millis(200);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             this.update(cx, |view, cx| view.follow_starting_drafts(cx))
@@ -96,7 +112,13 @@ impl ChatView {
 
     pub(super) fn start_lost(&self, draft: &str) -> bool {
         let starting = self.tools.starting.get(draft);
-        starting.is_some_and(|s| s.is_lost(self.source.losses(), now_ms()))
+        starting.is_some_and(|s| s.is_lost(self.source.daemon(), Instant::now()))
+    }
+
+    pub(super) fn follow_start(&self, draft: &str) -> Follow {
+        let starting = self.tools.starting.get(draft);
+        let start = starting.and_then(|s| s.start.as_deref());
+        self.tools.live.follow(start.unwrap_or(draft))
     }
 
     pub(super) fn start_failed(&mut self, draft: &str, why: String, cx: &mut Context<Self>) {
@@ -106,15 +128,32 @@ impl ChatView {
         self.tools.take_outgoing(draft, &sent);
         self.draft_over(draft);
         self.tools.gate.unmark(draft);
-        let typed = self.tools.drafts.remove(draft).unwrap_or_default();
+        self.put_text_back(draft, sent, cx);
+        if self.selected.as_deref() == Some(draft) {
+            self.tools.error = Some(why);
+        }
+    }
+
+    fn put_text_back(&mut self, row: &str, sent: String, cx: &mut Context<Self>) {
+        let typed = self.tools.drafts.remove(row).unwrap_or_default();
         let back = if typed.is_empty() {
             sent
         } else {
             format!("{sent}\n\n{typed}")
         };
-        self.put_draft(draft, back, cx);
-        if self.selected.as_deref() == Some(draft) {
-            self.tools.error = Some(why);
+        self.put_draft(row, back, cx);
+    }
+
+    pub(super) fn put_back_taken(&mut self, cx: &mut Context<Self>) {
+        for back in self.source.taken_back() {
+            if back.via == Via::Agent {
+                continue;
+            }
+            let key = &back.session;
+            let mut agents = self.sessions.iter().map(|s| &s.agent);
+            let shown = agents.find(|a| a.outbox_key() == *key || self.effective_id(&a.id) == *key);
+            let row = shown.map_or_else(|| key.clone(), |a| a.id.clone());
+            self.put_text_back(&row, back.text, cx);
         }
     }
 
@@ -136,7 +175,8 @@ impl ChatView {
                 continue;
             };
             let agent = &rows[at].agent;
-            if !turn.goes_on(agent, &known, &self.tools.live, now) {
+            let starting = self.tools.starting.contains_key(&id);
+            if !turn.goes_on(agent, &known, &self.tools.live, now) && !starting {
                 self.tools.first.remove(&id);
             } else if agent.group == AgentGroup::Completed {
                 let since = turn.since_ms;

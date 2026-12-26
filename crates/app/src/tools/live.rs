@@ -43,7 +43,7 @@ impl ToolLive {
         let data = &event.data;
         match event.event.as_str() {
             topics::CODEX_TURN => {
-                if let Some(draft) = text(data, "draft") {
+                if let Some(draft) = text(data, "start").or(text(data, "draft")) {
                     match (text(data, "state"), text(data, "id")) {
                         (Some("named"), Some(id)) => {
                             self.named.insert(draft.to_owned(), id.to_owned());
@@ -156,10 +156,10 @@ impl ToolLive {
         self.unstarted.remove(draft);
     }
 
-    pub fn follow(&self, draft: &str) -> Follow {
-        if let Some(row) = self.named.get(draft) {
+    pub fn follow(&self, start: &str) -> Follow {
+        if let Some(row) = self.named.get(start) {
             Follow::Named(row.clone())
-        } else if let Some(why) = self.unstarted.get(draft) {
+        } else if let Some(why) = self.unstarted.get(start) {
             Follow::NotStarted(why.clone())
         } else {
             Follow::Waiting

@@ -357,7 +357,7 @@ fn a_text_entered_while_a_draft_starts_goes_once_to_the_real_row(cx: &mut TestAp
         let draft = start(&chat, &mut window, &CASES[0]);
         window.update(|_, cx| {
             chat.update(cx, |view, _| {
-                let starting = Starting::new(FIRST, 0);
+                let starting = Starting::new(FIRST, &serde_json::Value::Null);
                 view.tools.starting.insert(draft.clone(), starting)
             })
         });
@@ -495,9 +495,10 @@ fn fill_draft_state(view: &mut ChatView, draft: &str) {
     view.tools
         .queued
         .insert(draft.to_owned(), vec!["queued".to_owned()]);
-    view.tools
-        .starting
-        .insert(draft.to_owned(), Starting::new("starting", 0));
+    view.tools.starting.insert(
+        draft.to_owned(),
+        Starting::new("starting", &serde_json::Value::Null),
+    );
     view.tools
         .model_hints
         .insert(draft.to_owned(), Picks::default());
@@ -779,7 +780,7 @@ fn a_draft_adopted_while_another_row_is_selected_keeps_its_state(cx: &mut TestAp
             view.select(&other, cx);
             view.tools
                 .starting
-                .insert(draft.clone(), Starting::new("x", 0));
+                .insert(draft.clone(), Starting::new("x", &serde_json::Value::Null));
             view.tools
                 .live
                 .named

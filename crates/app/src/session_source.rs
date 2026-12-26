@@ -188,7 +188,7 @@ struct State {
     answered: HashSet<String>,
     link: Link,
     holder: Option<Holder>,
-    losses: u64,
+    daemon: Option<(u32, Instant)>,
     generation: u64,
 }
 
@@ -353,7 +353,11 @@ impl Shared {
         self.reseed_asks(AskFeed::default());
         self.reset_tools();
         self.set(link, None);
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).losses += 1;
+    }
+
+    fn set_daemon(&self, pid: Option<u32>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.daemon = pid.map(|pid| (pid, Instant::now())).or(state.daemon);
     }
 
     fn reseed_reloads(&self, fresh: ReloadFeed) {
@@ -420,6 +424,12 @@ impl SessionSource {
     }
 
     #[cfg(test)]
+    pub fn seed_daemon(&self, pid: u32) {
+        self.shared.set_daemon(Some(pid));
+        self.shared.set(Link::Daemon, Some(Vec::new()));
+    }
+
+    #[cfg(test)]
     pub fn seed_agents(&self, agents: Vec<Agent>) {
         self.shared.set(Link::Daemon, Some(agents));
     }
@@ -452,7 +462,7 @@ impl SessionSource {
                     answered: HashSet::new(),
                     link,
                     holder: None,
-                    losses: 0,
+                    daemon: None,
                     generation: 0,
                 }),
                 stop: AtomicBool::new(false),
@@ -601,9 +611,14 @@ impl SessionSource {
         state.tools.starts_over(draft);
     }
 
-    pub fn losses(&self) -> u64 {
+    pub fn daemon(&self) -> Option<(u32, Instant)> {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.losses
+        state.daemon
+    }
+
+    pub fn taken_back(&self) -> Vec<OutboxRow> {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.outbox.taken_back()
     }
 
     pub fn turn_began(&self, row: &str) {
@@ -715,6 +730,7 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
         match made {
             Ok(Connected {
                 client,
+                pid,
                 agents,
                 shells,
                 remote_codex,
@@ -726,6 +742,7 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 reloads,
             }) => {
                 successor.connected();
+                shared.set_daemon(pid);
                 shared.set_holder(None);
                 shared.set_prompts(prompts);
                 shared.reseed_reloads(reloads);

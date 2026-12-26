@@ -65,6 +65,13 @@ fn a_signed_out_failure_waits_for_the_recheck_and_not_for_an_instant_retry() {
 }
 
 #[test]
+fn a_message_taken_back_comes_back_and_is_neither_unsure_nor_sent_again() {
+    for tries in [0, 1, 5] {
+        assert_eq!(after(&TryEnd::TakenBack, NONE, tries, 0), After::Back);
+    }
+}
+
+#[test]
 fn not_cleared_is_box() {
     assert_eq!(
         after(&TryEnd::Failed(Failure::NotCleared), NONE, 1, 0),

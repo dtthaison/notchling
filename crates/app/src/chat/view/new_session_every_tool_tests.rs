@@ -1,7 +1,9 @@
+use super::super::super::first_turn::START_WAIT;
 use super::*;
 use notchling_engine::contract::Tool as Provider;
 use notchling_engine::sessions::AgentGroup;
 use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
+use std::time::Duration;
 
 const MINUTES: i64 = 150_000;
 
@@ -466,22 +468,29 @@ fn a_turn_that_runs_elsewhere_keeps_its_line_and_offers_no_stop(cx: &mut TestApp
     }
 }
 
-struct Slow(Fake);
+const DAEMON: u32 = 41;
+
+struct Slow(Fake, Option<u32>);
 
 impl Transport for Slow {
     fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
         let answer = self.0.call(op, args.clone())?;
         if op.ends_with(".send") && args.get("id").is_none() {
-            return Ok(json!({"state": "starting", "draft": args["draft"]}));
+            let mut reply = json!({"state": "starting", "draft": args["draft"]});
+            if let Some(pid) = self.1 {
+                reply["start"] = args["start"].clone();
+                reply["pid"] = json!(pid);
+            }
+            return Ok(reply);
         }
         Ok(answer)
     }
 }
 
-fn starting_slowly(cx: &mut TestAppContext) -> (Walk, String, Calls) {
+fn starting_slowly(cx: &mut TestAppContext, pid: Option<u32>) -> (Walk, String, Calls) {
     let mut w = Walk::new(cx, Provider::Codex);
     let calls = Calls::default();
-    let slow = Slow(Fake(calls.clone(), w.case.real.to_owned(), None));
+    let slow = Slow(Fake(calls.clone(), w.case.real.to_owned(), None), pid);
     let actions = Arc::new(Actions::over(Box::new(slow)));
     actions.refresh();
     w.window.update(|_, cx| cx.set_global(AppActions(actions)));
@@ -489,6 +498,11 @@ fn starting_slowly(cx: &mut TestAppContext) -> (Walk, String, Calls) {
     w.like = Some(real_row(&w.chat, &mut w.window, &draft, &draft));
     submit(&w.chat, &mut w.window, FIRST);
     (w, draft, calls)
+}
+
+fn wait_out(view: &mut ChatView, draft: &str) {
+    let starting = view.tools.starting.get_mut(draft).unwrap();
+    starting.since = starting.since.checked_sub(START_WAIT).unwrap();
 }
 
 fn never_starts(w: &mut Walk, draft: &str) {
@@ -501,7 +515,7 @@ fn never_starts(w: &mut Walk, draft: &str) {
 fn a_slow_start_that_fails_puts_the_message_back_and_takes_its_bubble_away(
     cx: &mut TestAppContext,
 ) {
-    let (mut w, draft, calls) = starting_slowly(cx);
+    let (mut w, draft, calls) = starting_slowly(cx, None);
     w.window.run_until_parked();
     w.edit(|view, _| assert!(first_message_shows_once(view)));
     never_starts(&mut w, &draft);
@@ -520,7 +534,7 @@ fn a_slow_start_that_fails_puts_the_message_back_and_takes_its_bubble_away(
 
 #[gpui::test]
 fn a_stop_for_a_start_that_failed_never_reaches_the_next_one(cx: &mut TestAppContext) {
-    let (mut w, draft, calls) = starting_slowly(cx);
+    let (mut w, draft, calls) = starting_slowly(cx, None);
     w.edit(|view, cx| view.stop(cx));
     w.window.run_until_parked();
     never_starts(&mut w, &draft);
@@ -568,7 +582,7 @@ fn a_stop_for_a_first_message_that_was_refused_never_reaches_the_next_one(cx: &m
 #[gpui::test]
 fn a_start_nobody_will_answer_for_gives_the_message_back(cx: &mut TestAppContext) {
     for restarted in [true, false] {
-        let (mut w, draft, calls) = starting_slowly(cx);
+        let (mut w, draft, calls) = starting_slowly(cx, Some(DAEMON));
         w.window.run_until_parked();
         send(&w.chat, &mut w.window, SECOND);
         w.list(&[], Conversation::default());
@@ -576,11 +590,11 @@ fn a_start_nobody_will_answer_for_gives_the_message_back(cx: &mut TestAppContext
             assert!(view.tools.starting.contains_key(&draft));
             assert_eq!(view.tools.editor.read(cx).text(), SECOND, "held");
             match restarted {
-                true => view.source.seed_loss(),
-                false => {
-                    let starting = view.tools.starting.get_mut(&draft).unwrap();
-                    starting.since_ms -= crate::chat::view::first_turn::START_WAIT_MS;
+                true => {
+                    view.source.seed_loss();
+                    view.source.seed_daemon(DAEMON + 1);
                 }
+                false => wait_out(view, &draft),
             }
         });
         w.list(&[], Conversation::default());
@@ -600,5 +614,150 @@ fn a_start_nobody_will_answer_for_gives_the_message_back(cx: &mut TestAppContext
         send(&w.chat, &mut w.window, &text);
         assert_eq!(sent_ids(&calls).len(), 2, "the draft is free again");
         assert!(w.wrong.is_empty(), "{:#?}", w.wrong);
+    }
+}
+
+#[test]
+fn only_a_new_daemon_or_the_limit_ends_a_start() {
+    let told = Starting::new(FIRST, &json!({"start": "s1", "pid": DAEMON}));
+    let older = Starting::new(FIRST, &json!({"state": "starting"}));
+    let second = Duration::from_secs(1);
+    for (starting, daemon, after, lost) in [
+        (&told, None, true, false),
+        (&told, Some(DAEMON), true, false),
+        (&told, Some(DAEMON - 1), false, false),
+        (&told, Some(DAEMON + 1), true, true),
+        (&older, Some(DAEMON + 1), true, false),
+    ] {
+        let since = starting.since;
+        let connected = match after {
+            true => since + second,
+            false => since.checked_sub(second).unwrap(),
+        };
+        let daemon = daemon.map(|pid| (pid, connected));
+        let now = since + second * 2;
+        assert_eq!(starting.is_lost(daemon, now), lost, "{daemon:?} {after}");
+        assert!(starting.is_lost(daemon, since + START_WAIT));
+    }
+}
+
+fn start_ids(calls: &Calls) -> Vec<String> {
+    let calls = calls.lock().unwrap();
+    let sends = calls.iter().filter(|(op, _)| op == "codex.send");
+    sends
+        .filter_map(|(_, args)| args["start"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn tell_start(w: &mut Walk, draft: &str, start: &str, named: bool) {
+    let mut data = json!({"id": null, "state": "not_started", "error": "no luck"});
+    if named {
+        data = json!({"id": w.case.real, "state": "named"});
+    }
+    data["draft"] = json!(draft);
+    data["start"] = json!(start);
+    tell(&w.chat, &mut w.window, "codex.turn", data);
+    w.list(&[], Conversation::default());
+    w.window.run_until_parked();
+}
+
+#[gpui::test]
+fn a_reconnect_to_the_same_daemon_keeps_the_start_and_its_stop(cx: &mut TestAppContext) {
+    let (mut w, draft, calls) = starting_slowly(cx, Some(DAEMON));
+    w.window.run_until_parked();
+    w.edit(|view, cx| view.stop(cx));
+    w.edit(|view, _| view.source.seed_loss());
+    w.list(&[], Conversation::default());
+    w.edit(|view, _| view.source.seed_daemon(DAEMON));
+    w.list(&[], Conversation::default());
+    w.window.run_until_parked();
+    w.edit(|view, _| {
+        assert!(view.tools.starting.contains_key(&draft));
+        assert!(view.tools.stop_named.contains(&draft));
+        assert_eq!(view.tools.error, None);
+        assert!(first_message_shows_once(view));
+    });
+    tell_start(&mut w, &draft, &start_ids(&calls)[0], true);
+    assert!(reached(&calls, w.case.stop, w.case.real), "stopped at once");
+    assert_eq!(sent_ids(&calls).len(), 1);
+}
+
+#[gpui::test]
+fn a_mac_that_slept_while_a_session_starts_still_waits_for_it(cx: &mut TestAppContext) {
+    let (mut w, draft, calls) = starting_slowly(cx, Some(DAEMON));
+    w.window.run_until_parked();
+    w.later(START_WAIT.as_millis() as i64 * 2);
+    w.list(&[], Conversation::default());
+    w.edit(|view, _| {
+        assert!(view.tools.starting.contains_key(&draft));
+        assert!(view.selected_can_stop(), "Stop stays while it starts");
+        assert_eq!(view.tools.error, None);
+    });
+    assert_eq!(sent_ids(&calls).len(), 1);
+}
+
+#[gpui::test]
+fn the_late_end_of_an_earlier_start_is_never_taken_for_the_next_one(cx: &mut TestAppContext) {
+    for named in [true, false] {
+        let (mut w, draft, calls) = starting_slowly(cx, Some(DAEMON));
+        w.window.run_until_parked();
+        w.edit(|view, _| wait_out(view, &draft));
+        w.list(&[], Conversation::default());
+        w.window.run_until_parked();
+        send(&w.chat, &mut w.window, FIRST);
+        let starts = start_ids(&calls);
+        assert_eq!(starts.len(), 2);
+        assert_ne!(starts[0], starts[1]);
+        tell_start(&mut w, &draft, &starts[0], named);
+        w.edit(|view, _| {
+            assert!(view.tools.starting.contains_key(&draft), "{named}");
+            assert!(view.pending_agents.is_empty(), "{named}");
+            assert_eq!(view.tools.error, None);
+        });
+        tell_start(&mut w, &draft, &starts[1], true);
+        w.edit(|view, _| {
+            assert!(!view.tools.starting.contains_key(&draft));
+            assert_eq!(view.pending_agents[0].row, w.case.real);
+        });
+    }
+}
+
+#[gpui::test]
+fn a_message_taken_back_by_stop_returns_to_the_box(cx: &mut TestAppContext) {
+    for (via, back) in [("chat", true), ("phone", true), ("agent", false)] {
+        let mut w = Walk::new(cx, Provider::Antigravity);
+        let real = w.case.real;
+        let draft = start(&w.chat, &mut w.window, w.case);
+        w.like = Some(real_row(&w.chat, &mut w.window, &draft, &draft));
+        let idle = w.row(real, AgentGroup::Completed);
+        let (chat, window, _) = open(cx, real);
+        (w.chat, w.window) = (chat, window);
+        w.list(&[&idle], talk(true));
+        w.edit(|view, cx| {
+            view.select(real, cx);
+            view.put_draft(real, SECOND.to_owned(), cx);
+        });
+        let row = json!({"id": "o1", "session": real, "tool": "antigravity", "kind": "prompt",
+                         "text": FIRST, "state": "sending", "position": 1, "queuedMs": 1,
+                         "updatedMs": 1, "via": via});
+        tell(
+            &w.chat,
+            &mut w.window,
+            "outbox.changed",
+            json!({"row": row}),
+        );
+        w.list(&[&idle], talk(true));
+        let gone = json!({"id": "o1", "session": real, "why": "taken_back"});
+        tell(&w.chat, &mut w.window, "outbox.removed", gone);
+        for _ in 0..2 {
+            w.list(&[&idle], talk(true));
+        }
+        let text = w.edit(|view, cx| view.tools.editor.read(cx).text().to_owned());
+        let both = format!("{FIRST}\n\n{SECOND}");
+        assert_eq!(text, if back { both.as_str() } else { SECOND }, "{via}");
+        w.edit(|view, _| {
+            let agent = &view.selected_session().unwrap().agent;
+            assert!(view.source.outbox_rows(agent).is_empty(), "{via}");
+        });
     }
 }

@@ -1,5 +1,5 @@
 use super::{earliest, Owed, Postman, LAND_BACKOFF_MS, LAND_TRIES, TICK_MS};
-use notchling_engine::outbox::{Row, State, Tool};
+use notchling_engine::outbox::{Row, State, Tool, Why};
 use notchling_events::kinds::agents::OutboxThen;
 use std::time::Duration;
 
@@ -112,6 +112,17 @@ impl Postman {
                 Ok(false) => true,
                 Err(_) => false,
             },
+            Owed::Back(row) => {
+                let ops = &self.inner.ops;
+                let Ok(gone) = ops.store().delete(&row.id) else {
+                    return false;
+                };
+                if gone {
+                    ops.publish_removed(&row.id, &row.session, "taken_back");
+                    ops.emit_then(row, OutboxThen::Removed);
+                }
+                true
+            }
             Owed::Moved(step) => {
                 let now = (self.inner.clock)();
                 let store = self.inner.ops.store();
@@ -135,6 +146,20 @@ impl Postman {
                 true
             }
         }
+    }
+
+    pub(super) fn came_back(&mut self, row: &Row) -> bool {
+        let ops = self.inner.ops.clone();
+        if ops.is_followed() {
+            return self.settle(Owed::Back(row.clone()));
+        }
+        let (then, why) = (Some(OutboxThen::Unsure), Some(Why::Restart));
+        let moved = self.moved(row, State::Sending, State::Unsure, why, None, then);
+        let now = (self.inner.clock)();
+        if let Ok(true) = ops.store().step_aside_now(&row.id, now) {
+            self.publish(&row.id);
+        }
+        moved
     }
 
     pub(super) fn announce_sent(&self, row: &Row) -> bool {

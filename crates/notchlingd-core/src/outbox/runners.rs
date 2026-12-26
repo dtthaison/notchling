@@ -17,6 +17,7 @@ pub(crate) enum Delivery {
     Busy,
     Failed(String),
     Cut,
+    TakenBack,
 }
 
 const STARTED: Tried = Tried {
@@ -40,6 +41,7 @@ fn ended(delivered: Result<(), Delivery>) -> (TryEnd, Tried, Option<String>) {
         Ok(()) => (TryEnd::Ok, STARTED, None),
         Err(Delivery::Busy) => (TryEnd::NotIdle, NOTHING, None),
         Err(Delivery::Cut) => (TryEnd::Cut, STARTED, None),
+        Err(Delivery::TakenBack) => (TryEnd::TakenBack, NOTHING, None),
         Err(Delivery::Failed(why)) => (TryEnd::AttachFailed, NOTHING, Some(why)),
     }
 }
