@@ -188,6 +188,7 @@ struct State {
     answered: HashSet<String>,
     link: Link,
     holder: Option<Holder>,
+    losses: u64,
     generation: u64,
 }
 
@@ -352,6 +353,7 @@ impl Shared {
         self.reseed_asks(AskFeed::default());
         self.reset_tools();
         self.set(link, None);
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).losses += 1;
     }
 
     fn reseed_reloads(&self, fresh: ReloadFeed) {
@@ -413,6 +415,11 @@ impl SessionSource {
     }
 
     #[cfg(test)]
+    pub fn seed_loss(&self) {
+        self.shared.lose_link(Link::Reconnecting);
+    }
+
+    #[cfg(test)]
     pub fn seed_agents(&self, agents: Vec<Agent>) {
         self.shared.set(Link::Daemon, Some(agents));
     }
@@ -445,6 +452,7 @@ impl SessionSource {
                     answered: HashSet::new(),
                     link,
                     holder: None,
+                    losses: 0,
                     generation: 0,
                 }),
                 stop: AtomicBool::new(false),
@@ -586,6 +594,16 @@ impl SessionSource {
         if state.reloads.absorb(id, reply) {
             state.generation += 1;
         }
+    }
+
+    pub fn starts_over(&self, draft: &str) {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.tools.starts_over(draft);
+    }
+
+    pub fn losses(&self) -> u64 {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.losses
     }
 
     pub fn turn_began(&self, row: &str) {

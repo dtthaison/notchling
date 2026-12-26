@@ -1,6 +1,7 @@
-use notchling_engine::outbox::{State, Tool as Provider};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_locale as t;
+
+use gpui::Context;
 
 use super::load::place;
 use super::{now_ms, ChatView};
@@ -11,6 +12,27 @@ use crate::tools::live::{mark_working, ToolLive};
 use crate::tools::requests::is_draft;
 
 pub const START_WAIT_MS: i64 = 200_000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Starting {
+    pub text: String,
+    pub since_ms: i64,
+    pub losses: u64,
+}
+
+impl Starting {
+    pub fn new(text: &str, losses: u64) -> Starting {
+        Starting {
+            text: text.to_owned(),
+            since_ms: now_ms(),
+            losses,
+        }
+    }
+
+    fn is_lost(&self, losses: u64, now_ms: i64) -> bool {
+        self.losses != losses || now_ms - self.since_ms >= START_WAIT_MS
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FirstTurn {
@@ -37,6 +59,8 @@ impl ChatView {
         if !is_draft(draft) || self.tools.first.contains_key(draft) {
             return;
         }
+        self.source.starts_over(draft);
+        self.tools.live.starts_over(draft);
         let now = now_ms();
         let line = text.lines().map(str::trim).find(|line| !line.is_empty());
         let name = line.filter(|_| is_unstarted_draft(draft));
@@ -56,6 +80,42 @@ impl ChatView {
         let mut rows = std::mem::take(&mut self.sessions);
         self.hold_first_turns(&mut rows);
         self.sessions = rows;
+    }
+
+    pub(super) fn wait_for_the_name(&mut self, draft: &str, text: &str, cx: &mut Context<Self>) {
+        let starting = Starting::new(text, self.source.losses());
+        self.tools.starting.insert(draft.to_owned(), starting);
+        let wait = std::time::Duration::from_millis(START_WAIT_MS as u64 + 200);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |view, cx| view.follow_starting_drafts(cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn start_lost(&self, draft: &str) -> bool {
+        let starting = self.tools.starting.get(draft);
+        starting.is_some_and(|s| s.is_lost(self.source.losses(), now_ms()))
+    }
+
+    pub(super) fn start_failed(&mut self, draft: &str, why: String, cx: &mut Context<Self>) {
+        let Some(sent) = self.tools.starting.remove(draft).map(|s| s.text) else {
+            return;
+        };
+        self.tools.take_outgoing(draft, &sent);
+        self.draft_over(draft);
+        self.tools.gate.unmark(draft);
+        let typed = self.tools.drafts.remove(draft).unwrap_or_default();
+        let back = if typed.is_empty() {
+            sent
+        } else {
+            format!("{sent}\n\n{typed}")
+        };
+        self.put_draft(draft, back, cx);
+        if self.selected.as_deref() == Some(draft) {
+            self.tools.error = Some(why);
+        }
     }
 
     pub(super) fn first_message_failed(&mut self, id: &str, text: &str) {
@@ -99,9 +159,7 @@ impl ChatView {
             return Some((t::chat::thinking().to_owned(), turn.since_ms));
         }
         let rows = self.source.outbox_rows(&session.agent);
-        let row = rows
-            .iter()
-            .find(|row| row.state == State::Sending && row.tool != Provider::Claude)?;
+        let row = rows.iter().find(|row| row.is_starting())?;
         let tool = super::outbox_rows::tool_name(row.tool);
         Some((t::chat::starting_tool(tool), row.updated_ms))
     }

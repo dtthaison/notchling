@@ -53,5 +53,6 @@ fn a_turn_without_an_end_is_working_only_while_somebody_writes_it() {
 
 #[test]
 fn a_name_that_is_no_session_is_never_locked() {
-    assert!(!locked(Path::new("/nonexistent"), "../x"));
+    let home = home("no-session");
+    assert!(!locked(&home.0, "../x"));
 }

@@ -94,6 +94,30 @@ fn closing_lets_go_of_a_message_that_waits_for_its_session_to_load() {
 }
 
 #[test]
+fn a_stop_takes_back_a_message_that_waits_for_its_session_to_load() {
+    let load = Arc::new(Mutex::new(None));
+    let rig = rig_with(holding_load(load.clone()), Some("/fake/agy"));
+    let runner = rig.runner.clone();
+    let sending =
+        std::thread::spawn(move || runner.dispatch("x", "hello", "/work", Duration::from_secs(60)));
+    let request = wait_for_load(&load);
+    rig.runner.cancel("x");
+    assert_eq!(sending.join().unwrap(), Err(RunError::Pending));
+    assert!(!rig.runner.is_working("x"));
+    rig.events
+        .wait("the end", |c| *c == Change::TurnEnded(None));
+    let process = rig.spawner.spawned().remove(0);
+    ok(&process, &request, json!({}));
+    rig.events.wait("the load", |c| *c == Change::Loaded);
+    assert!(process.requests("session/prompt").is_empty());
+    assert!(process.requests("session/cancel").is_empty());
+    assert_eq!(rig.runner.prompt("x", "second", "/work"), Ok(()));
+    let prompts = process.requests("session/prompt");
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0]["params"]["prompt"][0]["text"], "second");
+}
+
+#[test]
 fn dispatch_cancelled_leaves_the_session_free_for_the_next_prompt() {
     let load = Arc::new(Mutex::new(None));
     let rig = rig_with(holding_load(load.clone()), Some("/fake/agy"));

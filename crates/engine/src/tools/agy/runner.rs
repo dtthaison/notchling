@@ -1,11 +1,11 @@
 use super::config::{AgyCommand, ConfigOption, Permission};
-use super::live::{cancelled, Inner, Job, Live, Told, CLAIM_CANCELLED, CLAIM_QUEUED, MAX_OPEN};
+use super::live::{cancelled, Inner, Job, Live, Told, CLAIM_CANCELLED, MAX_OPEN};
 use crate::tools::acp::Spawner;
 use crate::transcript::model::Conversation;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -178,7 +178,9 @@ impl Runner {
     }
 
     pub fn prompt(&self, id: &str, text: &str, folder: &str) -> Result<(), RunError> {
-        self.queue_prompt(id, text, folder, None).map(|_| ())
+        let (tx, _) = channel();
+        self.queue_prompt(id, text, folder, Told::new(tx))
+            .map(|_| ())
     }
 
     pub fn stop_waiting(&self) {
@@ -193,12 +195,9 @@ impl Runner {
         wait: Duration,
     ) -> Result<(), RunError> {
         let (tx, rx) = channel();
-        let claim = Arc::new(AtomicU8::new(CLAIM_QUEUED));
-        let told = Told {
-            tx,
-            claim: claim.clone(),
-        };
-        let queued = self.queue_prompt(id, text, folder, Some(told))?;
+        let told = Told::new(tx);
+        let claim = told.claim.clone();
+        let queued = self.queue_prompt(id, text, folder, told)?;
         let began = Instant::now();
         let told = loop {
             let left = wait.saturating_sub(began.elapsed());
@@ -211,13 +210,7 @@ impl Runner {
         match told {
             Ok(result) => result,
             Err(RecvTimeoutError::Timeout) => {
-                let cancelled = claim.compare_exchange(
-                    CLAIM_QUEUED,
-                    CLAIM_CANCELLED,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                );
-                if cancelled.is_err() {
+                if !claim.take(CLAIM_CANCELLED) {
                     return match rx.recv_timeout(WRITE_GRACE) {
                         Ok(result) => result,
                         Err(_) => Err(RunError::Pending),
@@ -237,7 +230,7 @@ impl Runner {
         id: &str,
         text: &str,
         folder: &str,
-        told: Option<Told>,
+        told: Told,
     ) -> Result<Arc<Live>, RunError> {
         let inner = &self.inner;
         let retry = inner.get(id).is_some_and(|l| l.lock().failed_at.is_some());
@@ -257,6 +250,7 @@ impl Runner {
             text.to_string(),
         );
         let queued = live.clone();
+        let unsent = told.clone();
         let job: Job = Box::new(move || runner.begin_prompt(&l, &id, &text, told));
         let now = {
             let mut st = live.lock();
@@ -264,6 +258,7 @@ impl Runner {
                 Some(job)
             } else {
                 st.when_loaded.push(job);
+                st.unsent = Some(unsent);
                 None
             }
         };
@@ -277,13 +272,20 @@ impl Runner {
         let Some(live) = self.inner.get(id) else {
             return;
         };
-        let pending = {
+        let (pending, unsent) = {
             let mut st = live.lock();
             if !st.working {
                 return;
             }
-            st.permission.take()
+            let unsent = st.unsent.take().filter(|m| m.claim.take(CLAIM_CANCELLED));
+            st.working = unsent.is_none();
+            (st.permission.take(), unsent)
         };
+        if let Some(message) = unsent {
+            self.inner.emit(&live, Change::TurnEnded(None));
+            let _ = message.tx.send(Err(RunError::Pending));
+            return;
+        }
         if let Some(p) = pending {
             self.inner.emit(
                 &live,

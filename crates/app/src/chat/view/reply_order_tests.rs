@@ -247,7 +247,8 @@ impl Chat {
 
     fn mark_starting(&mut self, first: &str) {
         let id = self.row(0);
-        self.act(|view, _| view.tools.starting.insert(id, first.to_owned()));
+        let starting = crate::chat::view::first_turn::Starting::new(first, 0);
+        self.act(|view, _| view.tools.starting.insert(id, starting));
     }
 
     fn close(self) -> (VisualTestContext, Vec<String>) {

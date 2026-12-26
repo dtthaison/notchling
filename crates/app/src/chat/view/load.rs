@@ -63,6 +63,8 @@ impl ChatView {
 
     pub(super) fn draft_over(&mut self, draft: &str) {
         self.tools.first.remove(draft);
+        self.tools.stop_named.remove(draft);
+        self.tools.stopping.take_if(|(row, _)| row == draft);
         self.on_draft(draft, |agent| {
             agent.group = AgentGroup::Completed;
             agent.label = t::chat::sheet_draft_label().to_owned();
@@ -309,7 +311,7 @@ impl ChatView {
         let stale = std::mem::take(&mut loader.past);
         self.loader = Some(loader);
         self.now_ms = loaded.now_ms;
-        self.tools.live = self.source.view().tools;
+        self.take_live();
         let mut all =
             crate::chat::sidebar_completed::with_past(loaded.sessions, &stale, &self.past);
         self.delegated = loaded.delegated;

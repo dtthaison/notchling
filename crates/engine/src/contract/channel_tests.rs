@@ -33,6 +33,15 @@ fn only_antigravity_has_a_choice_and_agy_acp_is_the_default() {
 }
 
 #[test]
+fn only_claude_code_answers_a_send_before_its_turn_starts() {
+    let waits: Vec<Tool> = Tool::PROVIDERS
+        .into_iter()
+        .filter(|t| answers_once_started(*t))
+        .collect();
+    assert_eq!(waits, [Tool::Codex, Tool::Antigravity, Tool::Notchling]);
+}
+
+#[test]
 fn the_setting_takes_exactly_the_channel_ids_and_defaults_to_the_first() {
     for tool in Tool::ALL {
         let key = setting_key(tool);

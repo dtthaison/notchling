@@ -14,6 +14,7 @@ pub const MAX_RUNNING: usize = 8;
 pub const ANNOUNCE_WAIT: Duration = Duration::from_secs(180);
 const SETTLE_WAIT: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(250);
+const GAVE_UP: &str = "Notchling stopped this turn before Codex answered. Send your message again.";
 
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -127,6 +128,7 @@ struct Begun {
     process: Arc<dyn ToolProcess>,
     cut: bool,
     stopped: Arc<AtomicBool>,
+    gave_up: Arc<AtomicBool>,
 }
 
 impl Begun {
@@ -365,6 +367,7 @@ impl CodexRuns {
         if let Some(told) = self.announced(&rx) {
             return told.map(started).map_err(|e| begun.unless_stopped(e));
         }
+        begun.gave_up.store(true, Ordering::SeqCst);
         begun.process.interrupt();
         let settle = Duration::from_millis(self.inner.settle_ms.load(Ordering::SeqCst));
         let late = rx.recv_timeout(settle);
@@ -372,12 +375,12 @@ impl CodexRuns {
             begun.process.kill();
         }
         match (late, session) {
-            (Ok(Ok(session)), _) => Ok(started(session)),
+            (Ok(Ok(session)), None) => Ok(started(session)),
             (_, None) => Err(SendError::NotStarted(
                 "Codex didn't name the session in time".to_string(),
             )),
             (Ok(Err(_)), Some(_)) => Err(begun.unless_stopped(SendError::TurnNotStarted)),
-            (Err(_), Some(_)) => Err(SendError::Cut),
+            (Ok(Ok(_)) | Err(_), Some(_)) => Err(SendError::Cut),
         }
     }
 
@@ -385,14 +388,16 @@ impl CodexRuns {
         let wait = Duration::from_millis(self.inner.announce_ms.load(Ordering::SeqCst));
         let began = Instant::now();
         while !self.inner.closing.load(Ordering::SeqCst) {
-            let left = wait.checked_sub(began.elapsed())?;
+            let Some(left) = wait.checked_sub(began.elapsed()) else {
+                break;
+            };
             match rx.recv_timeout(left.min(LOOK_EVERY)) {
                 Ok(told) => return Some(told),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return None,
             }
         }
-        None
+        rx.try_recv().ok()
     }
 
     fn spec_for(&self, request: &Request, session: Option<&str>) -> TurnSpec {
@@ -434,9 +439,11 @@ impl CodexRuns {
         let runs = self.clone();
         let owner = session.map(String::from);
         let folder = request.folder.clone();
+        let gave_up = Arc::new(AtomicBool::new(false));
+        let given_up = gave_up.clone();
         spawn_follow(move || {
             if let Ok(process) = take.recv() {
-                runs.follow(process, owner, folder, announce, chrome);
+                runs.follow(process, owner, folder, announce, chrome, &given_up);
             }
         })
         .map_err(|e| SendError::Spawn(e.to_string()))?;
@@ -472,6 +479,7 @@ impl CodexRuns {
             process,
             cut,
             stopped,
+            gave_up,
         })
     }
 
@@ -482,6 +490,7 @@ impl CodexRuns {
         folder: String,
         mut announce: Option<Announce>,
         chrome: Option<bool>,
+        gave_up: &AtomicBool,
     ) {
         loop {
             let mut last_error = String::new();
@@ -553,6 +562,9 @@ impl CodexRuns {
             let mut failure = failure_of(&exit, &last_error).or(refused);
             if session.is_none() && failure.is_none() {
                 failure = Some("Codex didn't start a session.".to_string());
+            }
+            if gave_up.swap(false, Ordering::SeqCst) && exit.signaled && announce.is_none() {
+                failure = failure.or_else(|| Some(GAVE_UP.to_string()));
             }
             let next = self.finish(session.as_deref());
             if let Some(tx) = announce.take() {

@@ -151,6 +151,11 @@ impl ToolLive {
             && self.codex_running.insert(id.to_owned())
     }
 
+    pub fn starts_over(&mut self, draft: &str) {
+        self.named.remove(draft);
+        self.unstarted.remove(draft);
+    }
+
     pub fn follow(&self, draft: &str) -> Follow {
         if let Some(row) = self.named.get(draft) {
             Follow::Named(row.clone())

@@ -172,6 +172,13 @@ pub fn chooses(tool: Tool) -> bool {
     of(tool).len() > 1
 }
 
+pub fn answers_once_started(tool: Tool) -> bool {
+    match tool {
+        Tool::Claude => false,
+        Tool::Codex | Tool::Antigravity | Tool::Notchling => true,
+    }
+}
+
 #[cfg(test)]
 #[path = "channel_tests.rs"]
 mod tests;

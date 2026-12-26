@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
+use notchling_engine::contract::{channel, Tool as ContractTool};
 use notchling_engine::outbox::{holds_command, Kind, State, Tool, Via, Why};
 use notchling_engine::sessions::Agent;
 use notchling_engine::terminal::input_box;
@@ -43,6 +44,11 @@ fn word<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 impl OutboxRow {
+    pub fn is_starting(&self) -> bool {
+        self.state == State::Sending
+            && ContractTool::parse(self.tool.as_str()).is_some_and(channel::answers_once_started)
+    }
+
     pub fn from_wire(value: &Value) -> Option<OutboxRow> {
         Some(OutboxRow {
             id: word(value, "id")?.to_owned(),
@@ -195,7 +201,7 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             };
             (status, vec![Button::Edit, Button::Remove])
         }
-        State::Sending if row.tool != Tool::Claude => (Status::Sent, Vec::new()),
+        State::Sending if row.is_starting() => (Status::Sent, Vec::new()),
         State::Sending => (Status::Sending, Vec::new()),
         State::InQueue if row.tool == Tool::Notchling => (
             Status::QueuedInSession(row.tool),

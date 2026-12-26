@@ -161,11 +161,11 @@ impl Walk {
                         let text = line.as_ref().map(|line| line.text.as_str());
                         need("Thinking", text == Some("Thinking…"));
                         need("its time", line.is_some_and(|line| line.stats.is_some()));
-                        need("Stop", view.selected_working());
+                        need("Stop", view.selected_can_stop());
                     }
                     Turn::None | Turn::Over => {
                         need("no working line", line.is_none());
-                        need("no Stop", !view.selected_working());
+                        need("no Stop", !view.selected_can_stop());
                     }
                 }
             }
@@ -423,5 +423,182 @@ fn a_stop_that_cannot_reach_a_codex_run_elsewhere_says_so(cx: &mut TestAppContex
         let error = w.edit(|view, _| view.tools.error.clone());
         let words = notchling_locale::chat::codex_open_elsewhere();
         assert_eq!(error.as_deref(), (!told).then_some(words));
+    }
+}
+
+#[gpui::test]
+fn a_turn_that_runs_elsewhere_keeps_its_line_and_offers_no_stop(cx: &mut TestAppContext) {
+    for tool in [Provider::Codex, Provider::Antigravity, Provider::Notchling] {
+        let mut w = Walk::new(cx, tool);
+        let real = w.case.real;
+        let draft = start(&w.chat, &mut w.window, w.case);
+        w.like = Some(real_row(&w.chat, &mut w.window, &draft, &draft));
+        let busy = w.row(real, AgentGroup::Working);
+        let (chat, window, _) = open(cx, real);
+        (w.chat, w.window) = (chat, window);
+        let others = |elsewhere: bool| {
+            let mut row = serde_json::to_value(&busy.agent).unwrap();
+            if elsewhere {
+                row["elsewhere"] = json!(true);
+            }
+            json!({"rows": [row], "delegated": []})
+        };
+        let offers = |w: &mut Walk| {
+            w.list(&[&busy], talk(false));
+            w.edit(|view, _| {
+                assert!(view.activity_line().is_some(), "{real}");
+                assert_eq!(view.stalled_prompt(), None, "{real}");
+                let session = view.selected_session().unwrap();
+                let state = view.session_action_state(session);
+                (view.selected_can_stop(), state.elsewhere)
+            })
+        };
+        w.list(&[&busy], Conversation::default());
+        w.edit(|view, cx| view.select(real, cx));
+        for (elsewhere, shown) in [(false, (true, false)), (true, (false, true))] {
+            tell(&w.chat, &mut w.window, "sessions.others", others(elsewhere));
+            assert_eq!(offers(&mut w), shown, "{real}");
+        }
+        if turn_event(tool, real, true).is_some() {
+            w.tell_turn(true);
+            assert_eq!(offers(&mut w), (true, false), "{real}: its turn is ours");
+        }
+    }
+}
+
+struct Slow(Fake);
+
+impl Transport for Slow {
+    fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
+        let answer = self.0.call(op, args.clone())?;
+        if op.ends_with(".send") && args.get("id").is_none() {
+            return Ok(json!({"state": "starting", "draft": args["draft"]}));
+        }
+        Ok(answer)
+    }
+}
+
+fn starting_slowly(cx: &mut TestAppContext) -> (Walk, String, Calls) {
+    let mut w = Walk::new(cx, Provider::Codex);
+    let calls = Calls::default();
+    let slow = Slow(Fake(calls.clone(), w.case.real.to_owned(), None));
+    let actions = Arc::new(Actions::over(Box::new(slow)));
+    actions.refresh();
+    w.window.update(|_, cx| cx.set_global(AppActions(actions)));
+    let draft = start(&w.chat, &mut w.window, w.case);
+    w.like = Some(real_row(&w.chat, &mut w.window, &draft, &draft));
+    submit(&w.chat, &mut w.window, FIRST);
+    (w, draft, calls)
+}
+
+fn never_starts(w: &mut Walk, draft: &str) {
+    let data = json!({"id": null, "state": "not_started", "draft": draft, "error": "no luck"});
+    tell(&w.chat, &mut w.window, "codex.turn", data);
+    w.list(&[], Conversation::default());
+}
+
+#[gpui::test]
+fn a_slow_start_that_fails_puts_the_message_back_and_takes_its_bubble_away(
+    cx: &mut TestAppContext,
+) {
+    let (mut w, draft, calls) = starting_slowly(cx);
+    w.window.run_until_parked();
+    w.edit(|view, _| assert!(first_message_shows_once(view)));
+    never_starts(&mut w, &draft);
+    w.check("the start failed", &draft, true, Turn::None);
+    w.edit(|view, cx| {
+        assert_eq!(view.tools.editor.read(cx).text(), FIRST);
+        assert_eq!(view.tools.error.as_deref(), Some("no luck"));
+        assert!(!first_message_shows(view));
+    });
+    send(&w.chat, &mut w.window, FIRST);
+    w.list(&[], Conversation::default());
+    w.check("sent again", &draft, true, Turn::Runs);
+    assert_eq!(sent_ids(&calls).len(), 2);
+    assert!(w.wrong.is_empty(), "{:#?}", w.wrong);
+}
+
+#[gpui::test]
+fn a_stop_for_a_start_that_failed_never_reaches_the_next_one(cx: &mut TestAppContext) {
+    let (mut w, draft, calls) = starting_slowly(cx);
+    w.edit(|view, cx| view.stop(cx));
+    w.window.run_until_parked();
+    never_starts(&mut w, &draft);
+    let name = |w: &mut Walk| {
+        let real = w.case.real;
+        let data = json!({"id": real, "state": "named", "draft": draft});
+        tell(&w.chat, &mut w.window, "codex.turn", data);
+        w.list(&[], Conversation::default());
+        w.window.run_until_parked();
+    };
+    send(&w.chat, &mut w.window, FIRST);
+    name(&mut w);
+    assert!(!reached(&calls, w.case.stop, w.case.real));
+    w.edit(|view, _| {
+        assert!(!view.stopping());
+        assert!(!view.pending_agents.is_empty(), "the next start was named");
+    });
+}
+
+#[gpui::test]
+fn a_stop_for_a_first_message_that_was_refused_never_reaches_the_next_one(cx: &mut TestAppContext) {
+    for tool in [Provider::Codex, Provider::Antigravity] {
+        let mut w = Walk::new(cx, tool);
+        let real = w.case.real;
+        let calls = Calls::default();
+        let refusing = Refusing(Fake(Calls::default(), real.to_owned(), None));
+        let actions = Arc::new(Actions::over(Box::new(refusing)));
+        actions.refresh();
+        w.window.update(|_, cx| cx.set_global(AppActions(actions)));
+        let draft = start(&w.chat, &mut w.window, w.case);
+        submit(&w.chat, &mut w.window, FIRST);
+        w.edit(|view, cx| view.stop(cx));
+        w.window.run_until_parked();
+        w.edit(|view, _| assert!(!view.tools.stop_named.contains(&draft), "{real}"));
+        let fake = Fake(calls.clone(), real.to_owned(), None);
+        let actions = Arc::new(Actions::over(Box::new(fake)));
+        actions.refresh();
+        w.window.update(|_, cx| cx.set_global(AppActions(actions)));
+        send(&w.chat, &mut w.window, FIRST);
+        assert_eq!(sent_ids(&calls).len(), 1, "{real}");
+        assert!(!reached(&calls, w.case.stop, real), "{real}");
+    }
+}
+
+#[gpui::test]
+fn a_start_nobody_will_answer_for_gives_the_message_back(cx: &mut TestAppContext) {
+    for restarted in [true, false] {
+        let (mut w, draft, calls) = starting_slowly(cx);
+        w.window.run_until_parked();
+        send(&w.chat, &mut w.window, SECOND);
+        w.list(&[], Conversation::default());
+        w.edit(|view, cx| {
+            assert!(view.tools.starting.contains_key(&draft));
+            assert_eq!(view.tools.editor.read(cx).text(), SECOND, "held");
+            match restarted {
+                true => view.source.seed_loss(),
+                false => {
+                    let starting = view.tools.starting.get_mut(&draft).unwrap();
+                    starting.since_ms -= crate::chat::view::first_turn::START_WAIT_MS;
+                }
+            }
+        });
+        w.list(&[], Conversation::default());
+        w.window.run_until_parked();
+        w.edit(|view, cx| {
+            let text = view.tools.editor.read(cx).text().to_owned();
+            assert_eq!(text, format!("{FIRST}\n\n{SECOND}"));
+            let lost = notchling_locale::chat::start_lost();
+            assert_eq!(view.tools.error.as_deref(), Some(lost));
+            assert!(!first_message_shows(view));
+        });
+        w.edit(|view, _| view.source.seed_agents(Vec::new()));
+        w.list(&[], Conversation::default());
+        w.check("nobody knows", &draft, true, Turn::None);
+        assert_eq!(sent_ids(&calls).len(), 1, "nothing goes out by itself");
+        let text = w.edit(|view, cx| view.tools.editor.read(cx).text().to_owned());
+        send(&w.chat, &mut w.window, &text);
+        assert_eq!(sent_ids(&calls).len(), 2, "the draft is free again");
+        assert!(w.wrong.is_empty(), "{:#?}", w.wrong);
     }
 }

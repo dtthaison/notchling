@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,6 +16,7 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct Others {
     pub rows: Arc<Vec<Agent>>,
     pub delegated: Arc<Vec<Agent>>,
+    pub elsewhere: Arc<BTreeSet<String>>,
 }
 
 impl Others {
@@ -22,25 +24,38 @@ impl Others {
         Others {
             rows: Arc::new(rows),
             delegated: Arc::new(delegated),
+            elsewhere: Arc::default(),
         }
+    }
+
+    fn marking<'a>(mut self, rows: impl Iterator<Item = &'a Value>) -> Others {
+        let ids = rows
+            .filter(|row| flagged(row, "elsewhere"))
+            .filter_map(|row| row.get("id")?.as_str().map(str::to_owned));
+        self.elsewhere = Arc::new(ids.collect());
+        self
     }
 
     pub fn from_event(data: &Value) -> Option<Others> {
         let rows = data.get("rows")?.as_array()?;
         let delegated = data.get("delegated").and_then(Value::as_array);
-        Some(Others::new(
-            parsed(rows.iter()),
-            parsed(delegated.into_iter().flatten()),
-        ))
+        let delegated = || delegated.into_iter().flatten();
+        let others = Others::new(parsed(rows.iter()), parsed(delegated()));
+        Some(others.marking(rows.iter().chain(delegated())))
     }
 
     fn from_list(list: &[Value]) -> Others {
-        let marked = |row: &&Value| row.get("delegated").and_then(Value::as_bool) == Some(true);
+        let marked = |row: &&Value| flagged(row, "delegated");
         Others::new(
             parsed(list.iter().filter(|row| !marked(row))),
             parsed(list.iter().filter(marked)),
         )
+        .marking(list.iter())
     }
+}
+
+fn flagged(row: &Value, key: &str) -> bool {
+    row.get(key).and_then(Value::as_bool) == Some(true)
 }
 
 fn parsed<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Agent> {

@@ -496,7 +496,7 @@ impl ChatView {
                     || this.row_menu.is_some()
                     || this.copy_menu.is_some(),
                 subagent: this.open_subagent.is_some(),
-                working: this.selected_working(),
+                working: this.selected_can_stop(),
             };
             match escape(open) {
                 Escape::HideParts => set_parts(cx, false),

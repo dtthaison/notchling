@@ -441,3 +441,32 @@ fn a_row_whose_process_the_daemon_runs_is_working_whatever_its_file_says() {
     assert_eq!(row("agy:a", AT + 2), idle, "the run ended");
     assert_eq!(rig.reads(), reads, "no file is read for it");
 }
+
+fn elsewhere_of(rig: &Rig, now: i64) -> Vec<String> {
+    let rows = rig.every.values(now);
+    rows.iter()
+        .filter(|row| row["elsewhere"] == json!(true))
+        .map(|row| row["id"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_working_row_the_daemon_cannot_stop_says_it_runs_elsewhere() {
+    let rig = Rig::watched();
+    let ids = |list: &[&str]| -> Vec<String> { list.iter().map(|id| id.to_string()).collect() };
+    let working = |id: &str| agent(id, AgentGroup::Working, 1);
+    let asking = agent("agy:asks", AgentGroup::NeedsInput, 1);
+    let rows = ["codex:here", "codex:left", "codex:terminal"];
+    rig.first.give(rows.iter().map(|id| working(id)).collect());
+    rig.second.give(vec![done("agy:b"), asking]);
+    assert_eq!(elsewhere_of(&rig, AT), ids(&[]), "nobody told us what runs");
+    let runs = runs_of(&rig);
+    lock(&runs).insert("codex:here".to_owned());
+    let left = Arc::new(LeftTurns::default());
+    left.set(["codex:left".to_owned()].into(), Default::default());
+    rig.every.attach_left(left.clone());
+    assert_eq!(elsewhere_of(&rig, AT + 1), ids(&["codex:terminal"]));
+    left.set(Default::default(), Default::default());
+    lock(&runs).insert("codex:terminal".to_owned());
+    assert_eq!(elsewhere_of(&rig, AT + 2), ids(&["codex:left"]));
+}

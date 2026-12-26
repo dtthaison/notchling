@@ -307,18 +307,56 @@ fn a_slow_start_is_waited_for_while_its_process_lives() {
 }
 
 #[test]
-fn a_turn_that_starts_after_we_gave_up_counts_as_sent() {
+fn a_turn_that_starts_as_we_stop_it_is_not_called_sent() {
+    let (runs, spawner, sink) = setup();
+    runs.set_announce_wait(Duration::from_millis(50));
+    spawner.push(FakeRun::gated(&[STARTED, TURN_STARTED]));
+    let sent = runs.send_if_idle(request("more", Some("sess-1")));
+    assert_eq!(sent, Err(SendError::Cut));
+    assert_eq!(sink.wait_for(2)[1], ended("sess-1", Some(GAVE_UP)));
+    assert_eq!(spawner.processes()[0].interrupts(), 1);
+    assert_eq!(spawner.processes()[0].kills(), 0);
+    idle(&runs);
+}
+
+#[test]
+fn a_new_session_named_as_we_stop_it_is_kept_and_says_its_turn_was_stopped() {
+    let (runs, spawner, sink) = setup();
+    runs.set_announce_wait(Duration::from_millis(50));
+    spawner.push(FakeRun::gated(&[STARTED, TURN_STARTED]));
+    assert_eq!(runs.send(request("hello", None)), went_out());
+    assert_eq!(sink.wait_for(2)[1], ended("sess-1", Some(GAVE_UP)));
+    assert_eq!(spawner.processes()[0].interrupts(), 1);
+    idle(&runs);
+}
+
+#[test]
+fn a_late_turn_that_ignores_the_stop_goes_on_and_is_not_called_unsent() {
     let (runs, spawner, sink) = setup();
     runs.set_announce_wait(Duration::from_millis(50));
     let mut run = FakeRun::stubborn(&[STARTED, TURN_STARTED, DONE]);
     run.gated = true;
+    run.held = false;
     spawner.push(run);
     let sent = resumed_late(&runs, &spawner, |_, process| {
         later(process, Duration::from_millis(400))
     });
-    sink.wait_for(2);
-    assert_eq!(sent, went_out());
+    assert_eq!(sent, Err(SendError::Cut));
+    assert_eq!(sink.wait_for(2)[1], ended("sess-1", None));
     assert_eq!(spawner.processes()[0].interrupts(), 1);
+    assert_eq!(spawner.processes()[0].kills(), 0);
+}
+
+#[test]
+fn a_turn_the_user_stops_ends_without_an_error() {
+    let (runs, spawner, sink) = setup();
+    spawner.push(FakeRun::held(&[STARTED, TURN_STARTED]));
+    assert_eq!(
+        runs.send_if_idle(request("more", Some("sess-1"))),
+        went_out()
+    );
+    assert!(runs.stop("sess-1"));
+    assert_eq!(sink.wait_for(2)[1], ended("sess-1", None));
 }
 
 #[test]

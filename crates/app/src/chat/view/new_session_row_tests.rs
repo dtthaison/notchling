@@ -8,6 +8,7 @@ use notchling_kit::ui::TextEditorEvent;
 use notchling_local_api::ClientError;
 use serde_json::{json, Value};
 
+use super::super::first_turn::Starting;
 use super::super::ChatView;
 use crate::actions::{Actions, Transport};
 use crate::chat::data::{DataRoot, Session};
@@ -356,7 +357,8 @@ fn a_text_entered_while_a_draft_starts_goes_once_to_the_real_row(cx: &mut TestAp
         let draft = start(&chat, &mut window, &CASES[0]);
         window.update(|_, cx| {
             chat.update(cx, |view, _| {
-                view.tools.starting.insert(draft.clone(), FIRST.to_owned())
+                let starting = Starting::new(FIRST, 0);
+                view.tools.starting.insert(draft.clone(), starting)
             })
         });
         send(&chat, &mut window, SECOND);
@@ -495,7 +497,7 @@ fn fill_draft_state(view: &mut ChatView, draft: &str) {
         .insert(draft.to_owned(), vec!["queued".to_owned()]);
     view.tools
         .starting
-        .insert(draft.to_owned(), "starting".to_owned());
+        .insert(draft.to_owned(), Starting::new("starting", 0));
     view.tools
         .model_hints
         .insert(draft.to_owned(), Picks::default());
@@ -775,7 +777,9 @@ fn a_draft_adopted_while_another_row_is_selected_keeps_its_state(cx: &mut TestAp
             view.pending_agents.clear();
             fill_draft_state(view, &draft);
             view.select(&other, cx);
-            view.tools.starting.insert(draft.clone(), "x".into());
+            view.tools
+                .starting
+                .insert(draft.clone(), Starting::new("x", 0));
             view.tools
                 .live
                 .named

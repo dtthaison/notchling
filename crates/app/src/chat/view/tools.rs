@@ -1,5 +1,6 @@
 use notchling_locale as t;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Global, Subscription};
 
@@ -15,7 +16,7 @@ use notchling_engine::tools::codex::models;
 use notchling_engine::transcript::model::Conversation;
 use serde_json::Value;
 
-use super::first_turn::FirstTurn;
+use super::first_turn::{FirstTurn, Starting};
 use super::outbox_rows::{begin, Editing};
 use super::ChatView;
 use crate::acting::{Acting, Request};
@@ -75,6 +76,7 @@ pub fn remote_in(root: &crate::chat::data::DataRoot) -> String {
 
 pub struct ChatTools {
     pub live: ToolLive,
+    pub elsewhere: Arc<BTreeSet<String>>,
     pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
     pub preview_sending: bool,
@@ -99,7 +101,7 @@ pub struct ChatTools {
     pub opens: OpenGate,
     pub queued: HashMap<String, Vec<String>>,
     pub outgoing: HashMap<String, Vec<Outgoing>>,
-    pub starting: HashMap<String, String>,
+    pub starting: HashMap<String, Starting>,
     pub first: HashMap<String, FirstTurn>,
     pub stop_named: HashSet<String>,
     pub adopted: HashMap<String, String>,
@@ -131,6 +133,7 @@ impl ChatTools {
         );
         ChatTools {
             live: ToolLive::default(),
+            elsewhere: Arc::default(),
             held: BTreeSet::new(),
             drafts: cx
                 .try_global::<SavedDrafts>()
@@ -218,7 +221,7 @@ impl ChatTools {
         }
     }
 
-    fn take_outgoing(&mut self, row: &str, text: &str) {
+    pub(super) fn take_outgoing(&mut self, row: &str, text: &str) {
         if let Some(list) = self.outgoing.get_mut(row) {
             if let Some(i) = list.iter().position(|o| o.text == text) {
                 list.remove(i);
@@ -403,12 +406,28 @@ impl ChatView {
             .update(cx, |editor, cx| editor.set_text(&text, cx));
     }
 
+    pub(super) fn take_live(&mut self) {
+        let view = self.source.view();
+        self.tools.live = view.tools;
+        self.tools.elsewhere = view.others.map(|o| o.elsewhere).unwrap_or_default();
+    }
+
+    fn turn_here(&self, row: &str) -> bool {
+        self.tools.live.is_working(row) || self.tools.held.contains(row)
+    }
+
+    pub(super) fn turn_elsewhere(&self, row: &str) -> bool {
+        self.tools.elsewhere.contains(row) && !self.turn_here(row)
+    }
+
+    pub(super) fn selected_can_stop(&self) -> bool {
+        let session = self.selected_session();
+        self.selected_working() && !session.is_some_and(|s| self.turn_elsewhere(&s.agent.id))
+    }
+
     pub(super) fn selected_working(&self) -> bool {
-        self.selected_session().is_some_and(|s| {
-            self.tools.live.is_working(&s.agent.id)
-                || self.tools.held.contains(&s.agent.id)
-                || super::tool::adapter(s).working(s)
-        })
+        self.selected_session()
+            .is_some_and(|s| self.turn_here(&s.agent.id) || super::tool::adapter(s).working(s))
     }
 
     pub(super) fn selected_held_working(&self) -> bool {
@@ -569,7 +588,7 @@ impl ChatView {
                         }
                         Sent::Starting => {
                             if held == id {
-                                self.tools.starting.insert(held.clone(), sent_text.clone());
+                                self.wait_for_the_name(&held, &sent_text, cx);
                             }
                         }
                         Sent::Started => {}
@@ -595,6 +614,7 @@ impl ChatView {
                 let held = self.tools.resolved(&id);
                 self.tools.take_outgoing(&held, &sent_text);
                 self.first_message_failed(&held, &sent_text);
+                self.tools.stop_named.remove(&held);
                 self.tools.gate.unmark(&held);
                 if from_box {
                     let typed = self.tools.drafts.remove(&held).unwrap_or_default();
@@ -866,8 +886,7 @@ impl ChatView {
     }
 
     pub(super) fn sync_tools(&mut self, cx: &mut Context<Self>) {
-        let view = self.source.view();
-        self.tools.live = view.tools;
+        self.take_live();
         drop_covered(&mut self.tools.outgoing, |row| {
             self.source.outbox_covers(row)
         });
@@ -933,6 +952,9 @@ impl ChatView {
         let drafts: Vec<String> = self.tools.starting.keys().cloned().collect();
         for draft in drafts {
             match self.tools.live.follow(&draft) {
+                Follow::Waiting if self.start_lost(&draft) => {
+                    self.start_failed(&draft, t::chat::start_lost().to_owned(), cx)
+                }
                 Follow::Waiting => {}
                 Follow::Named(row) => {
                     self.tools.starting.remove(&draft);
@@ -943,23 +965,7 @@ impl ChatView {
                     self.reload_now(cx);
                     self.send_marked(cx);
                 }
-                Follow::NotStarted(why) => {
-                    let Some(sent) = self.tools.starting.remove(&draft) else {
-                        continue;
-                    };
-                    self.draft_over(&draft);
-                    self.tools.gate.unmark(&draft);
-                    let typed = self.tools.drafts.remove(&draft).unwrap_or_default();
-                    let back = if typed.is_empty() {
-                        sent
-                    } else {
-                        format!("{sent}\n\n{typed}")
-                    };
-                    self.put_draft(&draft, back, cx);
-                    if self.selected.as_deref() == Some(draft.as_str()) {
-                        self.tools.error = Some(why);
-                    }
-                }
+                Follow::NotStarted(why) => self.start_failed(&draft, why, cx),
             }
         }
         cx.notify();

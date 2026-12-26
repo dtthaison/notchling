@@ -163,6 +163,7 @@ impl EverySession {
     }
 
     pub fn attach_left(&self, left: Arc<LeftTurns>) {
+        self.kept.attach_left(left.clone());
         let _ = self.left.set(left);
     }
 
@@ -232,12 +233,14 @@ impl EverySession {
     }
 
     pub fn values(&self, now_ms: i64) -> Vec<Value> {
-        as_values(&self.agents(now_ms))
+        let agents = self.agents(now_ms);
+        as_values(&agents, &self.kept.elsewhere(&agents))
     }
 
     pub fn delegated_values(&self, now_ms: i64) -> Vec<Value> {
         self.kept.refresh(now_ms, self.kept.caller_rule(), None);
-        let mut values = as_values(&self.kept.delegated());
+        let delegated = self.kept.delegated();
+        let mut values = as_values(&delegated, &self.kept.elsewhere(&delegated));
         for value in &mut values {
             value["delegated"] = json!(true);
         }
@@ -251,12 +254,15 @@ impl Drop for EverySession {
     }
 }
 
-fn as_values(agents: &[Agent]) -> Vec<Value> {
+fn as_values(agents: &[Agent], elsewhere: &HashSet<String>) -> Vec<Value> {
     agents
         .iter()
         .filter_map(|agent| {
             let mut value = serde_json::to_value(agent).ok()?;
             value["tool"] = json!(tool_of(&agent.id));
+            if elsewhere.contains(&agent.id) {
+                value["elsewhere"] = json!(true);
+            }
             Some(value)
         })
         .collect()

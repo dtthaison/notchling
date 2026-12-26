@@ -217,13 +217,33 @@ fn codex_spawn_error_retries_with_error_on_row() {
 }
 
 #[test]
-fn a_codex_turn_that_starts_late_is_sent_once() {
+fn a_codex_turn_stopped_as_it_starts_is_unsure_and_never_sent_again_by_itself() {
     let c = codex("late-start");
+    let short = std::time::Duration::from_millis(50);
+    c.s.ops.runs().set_announce_wait(short);
+    c.s.spawner
+        .push(FakeRun::gated(&[THREAD_STARTED, TURN_STARTED]));
+    let row = c.b.send(&c.id, "hi");
+    let mut p = c.b.postmen.postman(&row.session);
+    p.pass(c.b.at(T0));
+    let state = c.b.state(&row.id).map(|(state, _)| state);
+    assert_eq!(state, Some(State::Unsure));
+    c.s.idle();
+    for minutes in 1..10 {
+        p.pass(c.b.at(T0 + minutes * 60_000));
+    }
+    assert_eq!(c.s.spawner.specs().len(), 1);
+}
+
+#[test]
+fn a_codex_turn_that_starts_late_and_ignores_the_stop_is_sent_once() {
+    let c = codex("late-start-stubborn");
     c.s.ops
         .runs()
         .set_announce_wait(std::time::Duration::from_millis(50));
     let mut run = FakeRun::stubborn(&[THREAD_STARTED, TURN_STARTED, DONE]);
     run.gated = true;
+    run.held = false;
     c.s.spawner.push(run);
     let row = c.b.send(&c.id, "hi");
     let mut p = c.b.postmen.postman(&row.session);
@@ -241,7 +261,8 @@ fn a_codex_turn_that_starts_late_is_sent_once() {
     });
     p.pass(c.b.at(T0));
     late.join().unwrap();
-    assert_eq!(c.b.row(&row.id), None);
+    let state = c.b.state(&row.id).map(|(state, _)| state);
+    assert_eq!(state, Some(State::Unsure));
     for minutes in 1..10 {
         p.pass(c.b.at(T0 + minutes * 60_000));
     }
