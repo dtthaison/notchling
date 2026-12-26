@@ -89,6 +89,6 @@ fn item(item: &ChatItem) -> usize {
     size_of::<ChatItem>() + item.id.len() + held
 }
 
-pub(crate) fn bytes(shown: &Arc<Conversation>) -> usize {
+pub(super) fn bytes(shown: &Arc<Conversation>) -> usize {
     size_of::<Conversation>() + shown.items.iter().map(item).sum::<usize>()
 }

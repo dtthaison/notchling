@@ -55,7 +55,7 @@ const SESSIONS: usize = 60;
 
 const SUBAGENTS: usize = 30;
 
-pub(crate) const SESSION_BYTES: usize = 48_000_000;
+const SESSION_BYTES: usize = 48_000_000;
 
 const SUBAGENT_BYTES: usize = 24_000_000;
 

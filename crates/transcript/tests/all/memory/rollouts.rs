@@ -87,16 +87,6 @@ pub fn write_rollout(path: &Path, bytes: u64) -> String {
     path.to_string_lossy().into_owned()
 }
 
-pub fn write_talk(path: &Path, bytes: u64) -> String {
-    let mut n = 0;
-    while n == 0 || size(path) < bytes {
-        let turns: Vec<Value> = (0..20).flat_map(|k| tool_turn(n + k, 12_000)).collect();
-        add_lines(path, &turns);
-        n += 20;
-    }
-    path.to_string_lossy().into_owned()
-}
-
 pub fn vectors(path: &Path, model: &ModelId, docs: usize, chunks: usize) -> VectorDb {
     let db = VectorDb::open(path).expect("a database");
     for d in 0..docs {
