@@ -73,7 +73,10 @@ impl Render for ChatView {
             .native
             .set(!native_spin::covered(native_spin::Covers {
                 sheet: self.sheet.is_some() || vault_sheet,
-                menu: self.account_menu || self.row_menu.is_some() || self.phone.is_some(),
+                menu: self.account_menu
+                    || self.row_menu.is_some()
+                    || self.copy_menu.is_some()
+                    || self.phone.is_some(),
                 composer_menu: self.tools.picker.is_some()
                     || self.composer.is_open()
                     || !self.slash_rows(cx).is_empty(),

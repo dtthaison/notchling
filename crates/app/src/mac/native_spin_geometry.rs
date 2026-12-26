@@ -1,5 +1,7 @@
+use std::collections::HashMap;
+
 use gpui::{Bounds, Pixels};
-use notchling_kit::ui::SpinSlot;
+use notchling_kit::ui::{spin_diff, SpinDiff, SpinSlot};
 use notchling_kit::Color;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
@@ -47,6 +49,21 @@ pub struct Frame {
     pub height: f32,
     pub scale: f32,
     pub flipped: bool,
+}
+
+#[derive(Default)]
+pub struct Shown(HashMap<u64, (Placed, Frame)>);
+
+impl Shown {
+    pub fn change_to(&mut self, slots: &[SpinSlot], frame: Frame) -> SpinDiff<(Placed, Frame)> {
+        let next: Vec<(u64, (Placed, Frame))> = slots
+            .iter()
+            .filter_map(|slot| placed(slot).map(|p| (slot.key, (p, frame))))
+            .collect();
+        let changes = spin_diff(&self.0, &next);
+        self.0 = next.into_iter().collect();
+        changes
+    }
 }
 
 pub fn layer_y(y: f32, h: f32, frame: Frame) -> f64 {
@@ -114,6 +131,43 @@ mod tests {
         scale: 2.0,
         flipped: false,
     };
+
+    fn keyed(key: u64, y: f32) -> SpinSlot {
+        SpinSlot {
+            key,
+            ..slot(100.0, y, window_mask())
+        }
+    }
+
+    #[test]
+    fn a_spinner_that_ends_while_the_window_changes_size_is_removed() {
+        let taller = Frame {
+            height: 700.0,
+            ..FRAME
+        };
+        let other_screen = Frame {
+            scale: 1.0,
+            ..FRAME
+        };
+        for frame in [taller, other_screen] {
+            let mut shown = Shown::default();
+            shown.change_to(&[keyed(1, 40.0), keyed(2, 80.0)], FRAME);
+            let changes = shown.change_to(&[keyed(2, 80.0)], frame);
+            assert_eq!(changes.removed, vec![1]);
+            assert!(changes.added.is_empty());
+            assert_eq!(changes.changed.len(), 1);
+            assert_eq!(shown.change_to(&[], FRAME).removed, vec![2]);
+        }
+    }
+
+    #[test]
+    fn a_spinner_that_stays_where_it_was_needs_nothing() {
+        let mut shown = Shown::default();
+        assert_eq!(shown.change_to(&[keyed(1, 40.0)], FRAME).added.len(), 1);
+        let changes = shown.change_to(&[keyed(1, 40.0)], FRAME);
+        assert!(changes.added.is_empty());
+        assert!(changes.changed.is_empty() && changes.removed.is_empty());
+    }
 
     #[test]
     fn a_slot_inside_its_clip_is_placed_whole() {

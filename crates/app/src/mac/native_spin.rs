@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::ffi::{c_void, CStr};
 use std::rc::{Rc, Weak};
 
-use notchling_kit::ui::{spin_diff, spin_period, spin_phase, SpinSink, SpinSlot};
+use notchling_kit::ui::{spin_period, spin_phase, SpinSink, SpinSlot};
 use notchling_kit::Color;
 use objc2::encode::{Encoding, RefEncode};
 use objc2::msg_send;
@@ -14,7 +14,7 @@ use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::native_spin_geometry::{
-    arc, container_frame, placed, ring_centre, turn_to, Frame, Placed, BOX, RADIUS, STROKE,
+    arc, container_frame, ring_centre, turn_to, Frame, Placed, Shown, BOX, RADIUS, STROKE,
 };
 
 #[repr(C)]
@@ -181,7 +181,7 @@ struct State {
     view: Option<Retained<NSView>>,
     host: Option<Retained<AnyObject>>,
     entries: HashMap<u64, Entry>,
-    last: HashMap<u64, Placed>,
+    shown: Shown,
     frame: Option<Frame>,
 }
 
@@ -200,7 +200,7 @@ impl CaSpinners {
                 view: None,
                 host: None,
                 entries: HashMap::new(),
-                last: HashMap::new(),
+                shown: Shown::default(),
                 frame: None,
             }),
         });
@@ -325,24 +325,12 @@ impl SpinSink for CaSpinners {
         let Some(frame) = Self::frame_of(&state, window) else {
             return;
         };
-        if state.frame != Some(frame) {
-            state.last.clear();
-            state.frame = Some(frame);
-        }
-        let next: Vec<(u64, Placed)> = slots
-            .iter()
-            .filter_map(|slot| placed(slot).map(|p| (slot.key, p)))
-            .collect();
-        let changes = spin_diff(&state.last, &next);
+        state.frame = Some(frame);
+        let changes = state.shown.change_to(slots, frame);
         if changes.added.is_empty() && changes.changed.is_empty() && changes.removed.is_empty() {
             return;
         }
-        let State {
-            host,
-            entries,
-            last,
-            ..
-        } = &mut *state;
+        let State { host, entries, .. } = &mut *state;
         let Some(host) = host.as_ref() else { return };
         without_actions(|| {
             for key in &changes.removed {
@@ -352,9 +340,8 @@ impl SpinSink for CaSpinners {
                         let _: () = msg_send![&*entry.container, removeFromSuperlayer];
                     }
                 }
-                last.remove(key);
             }
-            for (key, p) in changes.added.iter().chain(changes.changed.iter()) {
+            for (key, (p, frame)) in changes.added.iter().chain(changes.changed.iter()) {
                 if !entries.contains_key(key) {
                     let Some(entry) = Entry::new(frame.flipped) else {
                         continue;
@@ -366,9 +353,8 @@ impl SpinSink for CaSpinners {
                     entries.insert(*key, entry);
                 }
                 if let Some(entry) = entries.get_mut(key) {
-                    entry.apply(p, frame);
+                    entry.apply(p, *frame);
                 }
-                last.insert(*key, *p);
             }
         });
     }
