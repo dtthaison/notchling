@@ -9,9 +9,24 @@ use std::time::Duration;
 pub struct ClaudeTarget {
     pub account: String,
     pub email: String,
+    pub masked: bool,
     pub config_dir: Option<String>,
     pub job: String,
     pub reason: Option<String>,
+}
+
+impl ClaudeTarget {
+    pub fn named(&self) -> String {
+        if self.masked {
+            self.account.clone()
+        } else {
+            self.email.clone()
+        }
+    }
+
+    pub fn label(&self) -> Option<String> {
+        self.masked.then(|| self.email.clone())
+    }
 }
 
 pub type ClaudeDone = Arc<dyn Fn(&ClaudeTarget, &super::outcome::Outcome) + Send + Sync>;

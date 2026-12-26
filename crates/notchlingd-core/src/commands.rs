@@ -230,7 +230,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "delegate",
-        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --commands <a,b,c|none> --session --timeout --account <id|email|auto> --reason <text> --json --no-checks --review-rounds <0-3>] -- <prompt>",
+        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --commands <a,b,c|none> --session --timeout --account <id|auto> --reason <text> --json --no-checks --review-rounds <0-3>] -- <prompt>",
         "hand a job to another tool and retry once after a quota switch (read-only unless --write); a claude or agy --write job may run the project's check commands (its fast and full sets, git status and git diff) unless --commands names others or none, and any --write job of a Cargo project builds in its own target folder for its worktree under /tmp/nl-target-delegate; a --write job of a project with an approved full set ends on it, a failure after a reply exits 0 with code checks_failed and needsChecks (done, the checks are left to the caller), with no reply exits 1, a set that does not apply ends with code checks_skipped (exit 0), --no-checks skips it; when its review requests changes the findings go back to the same session and only the fix is reviewed again, up to --review-rounds (default 3, 0 = none), and the last findings stay in review; a worktree uses its main project's approval; claude runs on a Claude account turned on in Settings, Delegation; agy --account runs a read-only job on a saved Antigravity login",
         &[
             acts("delegate.begin"),
@@ -249,7 +249,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "delegate followup",
-        "notchling delegate followup <session-id> [--tool <codex|agy|claude>] [--file <log>] [--machine <node>] [--model --effort --folder --write --map --timeout --account <id|email|auto> --json] -- <text>",
+        "notchling delegate followup <session-id> [--tool <codex|agy|claude>] [--file <log>] [--machine <node>] [--model --effort --folder --write --map --timeout --account <id|auto> --json] -- <text>",
         "send a follow-up to a delegated job's session, with a trimmed error log if you give one; on another machine it needs --folder and --tool",
         &[acts("delegate.followup")],
         "none",

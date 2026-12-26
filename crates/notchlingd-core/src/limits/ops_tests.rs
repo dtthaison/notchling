@@ -555,3 +555,23 @@ fn a_provider_is_followed_up_on_every_tick_while_accounts_are_on() {
     ops.tick_at(NOW + 50.0);
     assert!(source.0.load(Ordering::SeqCst) >= 2);
 }
+
+#[test]
+fn a_job_that_died_is_closed_while_accounts_are_off() {
+    let (tmp, _flag, _room, ops) = rig();
+    let data = tmp.path("delegated");
+    std::fs::create_dir_all(&data).unwrap();
+    let ops = ops.with_delegate_in(&data);
+    ops.set_claude(Arc::new(Claude::default()), Arc::new(NoJobs));
+    assert!(!ops.tick_at(NOW));
+    let gone = json!({"pid": 4_000_000, "start": 1});
+    let job = json!({"id": "dj-died", "account": "a", "email": "a@x.com", "lane": null,
+        "started": 1000.0, "deadline": 2000.0, "cli": gone, "child": gone, "format": 2});
+    let file = notchling_engine::delegate::claude_jobs::path(&data);
+    std::fs::write(file, json!([job]).to_string()).unwrap();
+    assert!(!ops.tick_at(NOW + 1.0), "account switching stays off");
+    let log = notchling_engine::delegate::claude_log::path(&data);
+    let logged = std::fs::read_to_string(log).unwrap();
+    let line: serde_json::Value = serde_json::from_str(logged.trim()).unwrap();
+    assert_eq!(line["unknown"], true, "{logged}");
+}

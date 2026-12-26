@@ -26,6 +26,7 @@ notchling-protocol = { path = "../protocol" }
 notchling-events = { path = "../events" }
 # Stable message ids (SHA-256, as the Swift app's `stableUUID`) and photo chunks (base64).
 sha2.workspace = true
+hmac.workspace = true
 toml.workspace = true
 base64.workspace = true
 # TLS with ring's provider (not aws-lc-rs), for the engine's own HTTPS requests.

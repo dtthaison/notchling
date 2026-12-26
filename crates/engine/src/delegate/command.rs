@@ -149,8 +149,9 @@ pub fn run_with(
         record.account = deps
             .claude_target
             .as_ref()
-            .map(|t| t.email.clone())
+            .map(|t| t.named())
             .or_else(|| prepared.account_id());
+        record.account_label = deps.claude_target.as_ref().and_then(|t| t.label());
         record.reason = reason.clone();
         record.commands_from = commands_from.clone();
         Arc::new(Recorder::start(to.dir, record, now_secs()))

@@ -191,21 +191,40 @@ pub trait LineParser: Default {
     fn consume_oversized(&mut self, _head: &[u8], _len: u64, _spot: Option<Spot<'_>>) {}
 }
 
-struct Cursor<P, O> {
+#[derive(Clone, Copy)]
+struct Span {
     inode: u64,
+    start: u64,
+    cut: bool,
     offset: u64,
+    budget: u64,
+    floor: u64,
+    used: u64,
+}
+
+impl Span {
+    fn too_long_to_parse_again(&self, size: u64) -> bool {
+        size.saturating_sub(self.start) > self.budget.saturating_mul(TAILS_PARSED_AGAIN)
+    }
+}
+
+struct Cursor<P, O> {
+    span: Span,
     modified: SystemTime,
     size: u64,
     parser: Option<P>,
     output: O,
-    used: u64,
-    budget: u64,
-    floor: u64,
+    weight: usize,
 }
 
 struct State<P, O> {
     cursors: HashMap<String, Cursor<P, O>>,
+    dropped: HashMap<String, Span>,
     clock: u64,
+}
+
+struct Unread {
+    partly: bool,
 }
 
 pub struct Cursors<P: LineParser, O: Clone> {
@@ -216,7 +235,8 @@ pub struct Cursors<P: LineParser, O: Clone> {
     long_line_scan: u64,
     line_cap: Option<usize>,
     floor: Option<Floor>,
-    render: Box<dyn Fn(&P) -> O + Send + Sync>,
+    render: Render<P, O>,
+    take_back: Option<TakeBack<P, O>>,
     state: Mutex<State<P, O>>,
     parsed: AtomicU64,
     read: AtomicU64,
@@ -230,6 +250,14 @@ pub fn tail_weight(size: u64, budget: u64) -> u64 {
 }
 
 type Weigh<O> = Box<dyn Fn(&O) -> usize + Send + Sync>;
+
+type Render<P, O> = Box<dyn Fn(&mut P) -> O + Send + Sync>;
+
+type TakeBack<P, O> = Box<dyn Fn(&mut P, O) + Send + Sync>;
+
+const TAILS_PARSED_AGAIN: u64 = 8;
+
+const SPANS_REMEMBERED: usize = 2_000;
 
 #[cfg(unix)]
 fn inode_of(meta: &fs::Metadata) -> u64 {
@@ -247,6 +275,21 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         limit: usize,
         render: impl Fn(&P) -> O + Send + Sync + 'static,
     ) -> Self {
+        Self::rendering(tail_bytes, limit, Box::new(move |p| render(p)))
+    }
+
+    pub fn handing_over(
+        tail_bytes: u64,
+        limit: usize,
+        hand_over: impl Fn(&mut P) -> O + Send + Sync + 'static,
+        take_back: impl Fn(&mut P, O) + Send + Sync + 'static,
+    ) -> Self {
+        let mut cursors = Self::rendering(tail_bytes, limit, Box::new(hand_over));
+        cursors.take_back = Some(Box::new(take_back));
+        cursors
+    }
+
+    fn rendering(tail_bytes: u64, limit: usize, render: Render<P, O>) -> Self {
         Cursors {
             tail_bytes,
             follows_chat: false,
@@ -255,9 +298,11 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
             long_line_scan: 0,
             line_cap: None,
             floor: None,
-            render: Box::new(render),
+            render,
+            take_back: None,
             state: Mutex::new(State {
                 cursors: HashMap::new(),
+                dropped: HashMap::new(),
                 clock: 0,
             }),
             parsed: AtomicU64::new(0),
@@ -306,9 +351,20 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
     }
 
     pub fn chat(limit: usize, render: impl Fn(&P) -> O + Send + Sync + 'static) -> Self {
-        let mut cursors = Cursors::new(CHAT_TAIL_BYTES, limit, render);
-        cursors.follows_chat = true;
-        cursors
+        Cursors::new(CHAT_TAIL_BYTES, limit, render).following_chat()
+    }
+
+    pub fn chat_handing_over(
+        limit: usize,
+        hand_over: impl Fn(&mut P) -> O + Send + Sync + 'static,
+        take_back: impl Fn(&mut P, O) + Send + Sync + 'static,
+    ) -> Self {
+        Cursors::handing_over(CHAT_TAIL_BYTES, limit, hand_over, take_back).following_chat()
+    }
+
+    fn following_chat(mut self) -> Self {
+        self.follows_chat = true;
+        self
     }
 
     fn budget(&self) -> u64 {
@@ -349,90 +405,56 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         }
     }
 
-    fn feed(&self, parser: &mut P, path: &str, start: u64, end: u64, cut: bool) -> io::Result<u64> {
+    fn feed(
+        &self,
+        parser: &mut P,
+        path: &str,
+        start: u64,
+        end: u64,
+        cut: bool,
+    ) -> Result<u64, Unread> {
         self.count_read(end.saturating_sub(start));
         let Some(cap) = self.line_cap else {
-            let (lines, consumed) = read_chunk(path, start, end, cut)?;
+            let (lines, consumed) =
+                read_chunk(path, start, end, cut).map_err(|_| Unread { partly: false })?;
             self.count_parsed(consumed);
             for line in &lines {
                 parser.consume(line);
             }
             return Ok(consumed);
         };
-        let done = scan_lines(path, start, end, cut, cap, |line| match line {
-            Line::Whole(line) => parser.consume(line),
-            Line::Oversized { head, len, at } => {
-                parser.consume_oversized(head, len, Some(Spot { path, at }))
+        let mut partly = false;
+        let done = scan_lines(path, start, end, cut, cap, |line| {
+            partly = true;
+            match line {
+                Line::Whole(line) => parser.consume(line),
+                Line::Oversized { head, len, at } => {
+                    parser.consume_oversized(head, len, Some(Spot { path, at }))
+                }
             }
-        })?;
+        })
+        .map_err(|_| Unread { partly })?;
         self.count_parsed(done.parsed);
         Ok(done.span)
     }
 
     pub fn held(&self) -> (usize, usize) {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let bytes = self.weigh.as_ref().map_or(0, |weigh| {
-            state.cursors.values().map(|c| weigh(&c.output)).sum()
-        });
+        let bytes = state.cursors.values().map(|c| c.weight).sum();
         (state.cursors.len(), bytes)
     }
 
-    pub fn read(&self, path: &str) -> Option<O> {
-        let Ok(meta) = fs::metadata(path) else {
-            self.state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .cursors
-                .remove(path);
-            return None;
-        };
-        let modified = meta.modified().ok()?;
-        let size = meta.len();
-        let inode = inode_of(&meta);
-        let budget = self.budget();
-        let floor = self.floor.as_ref().map_or(0, |f| f(path));
+    fn weight(&self, output: &O) -> usize {
+        self.weigh.as_ref().map_or(0, |weigh| weigh(output))
+    }
 
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let state = &mut *guard;
-        state.clock += 1;
-        let clock = state.clock;
+    fn follows_on(&self, span: &Span, path: &str, size: u64) -> bool {
+        span.offset <= size
+            && (size - span.offset <= span.budget
+                || self.fits_the_budget(path, size, span.offset, span.budget))
+    }
 
-        let same = |c: &Cursor<P, O>| c.budget == budget && c.floor == floor && c.inode == inode;
-        if let Some(c) = state.cursors.get_mut(path) {
-            if same(c) && c.modified == modified && c.size == size && c.offset <= size {
-                c.used = clock;
-                return Some(c.output.clone());
-            }
-        }
-
-        let reusable = state.cursors.get(path).is_some_and(|c| {
-            same(c)
-                && c.parser.is_some()
-                && c.offset <= size
-                && (size - c.offset <= budget || self.fits_the_budget(path, size, c.offset, budget))
-        });
-
-        if reusable {
-            if let Some(cursor) = state.cursors.get_mut(path) {
-                if let Some(parser) = cursor.parser.as_mut() {
-                    let fed = if size > cursor.offset {
-                        self.feed(parser, path, cursor.offset, size, false)
-                            .map(|consumed| cursor.offset += consumed)
-                            .is_ok()
-                    } else {
-                        true
-                    };
-                    if fed {
-                        cursor.modified = modified;
-                        cursor.size = size;
-                    }
-                    cursor.output = (self.render)(parser);
-                    cursor.used = clock;
-                    return Some(cursor.output.clone());
-                }
-            }
-        }
-
+    fn tail_of(&self, path: &str, size: u64, budget: u64, floor: u64) -> (u64, bool) {
         let aligned = (self.long_line_scan > 0)
             .then(|| {
                 let cap = self.line_cap.unwrap_or(MAX_LINE_BYTES);
@@ -450,106 +472,219 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
                 (start, start > 0)
             }
         };
-        let (start, cut) = if start < floor {
+        if start < floor {
             (floor, false)
         } else {
             (start, cut)
+        }
+    }
+
+    pub fn is_current(&self, path: &str) -> bool {
+        let Ok(meta) = fs::metadata(path) else {
+            return false;
+        };
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.cursors.get(path).is_some_and(|c| {
+            let now = (inode_of(&meta), meta.len(), meta.modified().ok());
+            (c.span.inode, c.size, Some(c.modified)) == now
+        })
+    }
+
+    pub fn read(&self, path: &str) -> Option<O> {
+        let Ok(meta) = fs::metadata(path) else {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.cursors.remove(path);
+            state.dropped.remove(path);
+            return None;
+        };
+        let modified = meta.modified().ok()?;
+        let size = meta.len();
+        let inode = inode_of(&meta);
+        let budget = self.budget();
+        let floor = self.floor.as_ref().map_or(0, |f| f(path));
+
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = &mut *guard;
+        state.clock += 1;
+        let clock = state.clock;
+
+        let same = |s: &Span| s.budget == budget && s.floor == floor && s.inode == inode;
+        if let Some(c) = state.cursors.get_mut(path) {
+            if same(&c.span) && c.modified == modified && c.size == size && c.span.offset <= size {
+                c.span.used = clock;
+                return Some(c.output.clone());
+            }
+        }
+
+        let reusable = state.cursors.get(path).is_some_and(|c| {
+            same(&c.span) && c.parser.is_some() && self.follows_on(&c.span, path, size)
+        });
+        if reusable {
+            if let Some((key, cursor)) = state.cursors.remove_entry(path) {
+                let cursor = self.grown(cursor, path, modified, size, clock);
+                let output = cursor.as_ref().map(|c| c.output.clone());
+                state.cursors.extend(cursor.map(|c| (key, c)));
+                self.make_room(state, path);
+                return output;
+            }
+        }
+
+        let last = state.cursors.get(path).map(|c| c.span);
+        let again = last
+            .or_else(|| state.dropped.get(path).copied())
+            .filter(|span| {
+                self.take_back.is_some()
+                    && same(span)
+                    && !span.too_long_to_parse_again(size)
+                    && self.follows_on(span, path, size)
+            });
+        let (start, cut) = match again {
+            Some(span) => (span.start, span.cut),
+            None => self.tail_of(path, size, budget, floor),
         };
         let mut parser = P::default();
-        let consumed = self.feed(&mut parser, path, start, size, cut).ok()?;
-        let output = (self.render)(&parser);
+        let Ok(consumed) = self.feed(&mut parser, path, start, size, cut) else {
+            return state.cursors.get(path).map(|c| c.output.clone());
+        };
+        let output = (self.render)(&mut parser);
+        state.dropped.remove(path);
         state.cursors.insert(
             path.to_string(),
             Cursor {
-                inode,
-                offset: start + consumed,
+                span: Span {
+                    inode,
+                    start,
+                    cut,
+                    offset: start + consumed,
+                    budget,
+                    floor,
+                    used: clock,
+                },
                 modified,
                 size,
                 parser: Some(parser),
+                weight: self.weight(&output),
                 output: output.clone(),
-                used: clock,
-                budget,
-                floor,
             },
         );
         self.make_room(state, path);
         Some(output)
     }
 
+    fn grown(
+        &self,
+        cursor: Cursor<P, O>,
+        path: &str,
+        modified: SystemTime,
+        size: u64,
+        clock: u64,
+    ) -> Option<Cursor<P, O>> {
+        let mut parser = cursor.parser?;
+        let mut span = cursor.span;
+        span.used = clock;
+        if let Some(take_back) = &self.take_back {
+            take_back(&mut parser, cursor.output);
+        }
+        let fed = if size > span.offset {
+            self.feed(&mut parser, path, span.offset, size, false)
+        } else {
+            Ok(0)
+        };
+        let output = (self.render)(&mut parser);
+        let weight = self.weight(&output);
+        let (parser, modified, size) = match fed {
+            Ok(consumed) => {
+                span.offset += consumed;
+                (Some(parser), modified, size)
+            }
+            Err(unread) => {
+                let whole = (!unread.partly).then_some(parser);
+                (whole, cursor.modified, cursor.size)
+            }
+        };
+        Some(Cursor {
+            span,
+            modified,
+            size,
+            parser,
+            output,
+            weight,
+        })
+    }
+
+    fn drop_oldest(&self, state: &mut State<P, O>, keep: &str) -> Option<Cursor<P, O>> {
+        let comes_back = self.take_back.is_some();
+        let too_long = |c: &Cursor<P, O>| comes_back && c.span.too_long_to_parse_again(c.size);
+        let mut latest: Vec<u64> = state
+            .cursors
+            .values()
+            .filter(|c| too_long(c))
+            .map(|c| c.span.used)
+            .collect();
+        latest.sort_unstable_by(|a, b| b.cmp(a));
+        let slots = self.held_tails.map_or(self.outputs, |tails| tails as usize);
+        let few = (slots / 4).max(1);
+        let since = latest.get(few - 1).copied().unwrap_or(0);
+        let others = state.cursors.iter().filter(|(k, _)| k.as_str() != keep);
+        let oldest = others
+            .min_by_key(|(_, c)| {
+                let stays = too_long(c) && c.span.used >= since;
+                (stays, c.span.used)
+            })
+            .map(|(k, _)| k.clone())?;
+        let removed = state.cursors.remove(&oldest)?;
+        if comes_back {
+            state.dropped.insert(oldest, removed.span);
+        }
+        if state.dropped.len() > SPANS_REMEMBERED {
+            let first = state.dropped.iter().min_by_key(|(_, s)| s.used);
+            if let Some(first) = first.map(|(k, _)| k.clone()) {
+                state.dropped.remove(&first);
+            }
+        }
+        Some(removed)
+    }
+
     fn make_room(&self, state: &mut State<P, O>, keep: &str) {
-        let keeps_outputs = self.outputs > self.limit;
         loop {
-            let parsers = state
-                .cursors
-                .values()
-                .filter(|c| c.parser.is_some())
-                .count();
-            if parsers <= self.limit {
+            let parsers = || state.cursors.iter().filter(|(_, c)| c.parser.is_some());
+            if self.outputs <= self.limit || parsers().count() <= self.limit {
                 break;
             }
-            let others = state
-                .cursors
-                .iter()
-                .filter(|(k, c)| k.as_str() != keep && c.parser.is_some());
-            let victim = if keeps_outputs {
-                others.min_by_key(|(_, c)| (c.modified, c.used))
-            } else {
-                others.min_by_key(|(_, c)| (c.used, c.modified))
-            };
-            let Some(victim) = victim.map(|(k, _)| k.clone()) else {
+            let victim = parsers()
+                .filter(|(k, _)| k.as_str() != keep)
+                .min_by_key(|(_, c)| (c.modified, c.span.used))
+                .map(|(k, _)| k.clone());
+            let Some(c) = victim.and_then(|k| state.cursors.get_mut(&k)) else {
                 break;
             };
-            if keeps_outputs {
-                if let Some(c) = state.cursors.get_mut(&victim) {
-                    c.parser = None;
-                }
-            } else {
-                state.cursors.remove(&victim);
-            }
+            c.parser = None;
         }
         if let Some(tails) = self.held_tails {
             let cap = tails.saturating_mul(self.budget());
-            let weight = |c: &Cursor<P, O>| tail_weight(c.size, c.budget);
+            let weight = |c: &Cursor<P, O>| match c.parser {
+                Some(_) => tail_weight(c.size, c.span.budget),
+                None => c.weight as u64,
+            };
             let mut held: u64 = state.cursors.values().map(weight).sum();
             while held > cap {
-                let oldest = state
-                    .cursors
-                    .iter()
-                    .filter(|(k, _)| k.as_str() != keep)
-                    .min_by_key(|(_, c)| c.used)
-                    .map(|(k, _)| k.clone());
-                let Some(removed) = oldest.and_then(|k| state.cursors.remove(&k)) else {
+                let Some(removed) = self.drop_oldest(state, keep) else {
                     break;
                 };
                 held = held.saturating_sub(weight(&removed));
             }
         }
-        if let Some(weigh) = self.weigh.as_ref() {
-            let mut bytes: usize = state.cursors.values().map(|c| weigh(&c.output)).sum();
-            while bytes > self.output_bytes {
-                let oldest = state
-                    .cursors
-                    .iter()
-                    .filter(|(k, _)| k.as_str() != keep)
-                    .min_by_key(|(_, c)| c.used)
-                    .map(|(k, _)| k.clone());
-                let Some(removed) = oldest.and_then(|k| state.cursors.remove(&k)) else {
-                    break;
-                };
-                bytes = bytes.saturating_sub(weigh(&removed.output));
-            }
-        }
-        while state.cursors.len() > self.outputs {
-            let oldest = state
-                .cursors
-                .iter()
-                .filter(|(k, _)| k.as_str() != keep)
-                .min_by_key(|(_, c)| c.used)
-                .map(|(k, _)| k.clone());
-            let Some(oldest) = oldest else {
+        let mut bytes: usize = state.cursors.values().map(|c| c.weight).sum();
+        while bytes > self.output_bytes {
+            let Some(removed) = self.drop_oldest(state, keep) else {
                 break;
             };
-            state.cursors.remove(&oldest);
+            bytes = bytes.saturating_sub(removed.weight);
+        }
+        while state.cursors.len() > self.outputs {
+            if self.drop_oldest(state, keep).is_none() {
+                break;
+            }
         }
     }
 }

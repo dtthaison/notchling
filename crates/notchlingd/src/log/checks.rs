@@ -1,9 +1,12 @@
 use crate::inbox_ops::InboxOps;
 use crate::log_activity::Publish;
 use crate::log_audit::{AuditSink, SealState};
+use crate::log_check_months::{
+    self, chain_started, first_prev, marks_after, since, walk_all, walk_from, Mark,
+};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State as ItemState};
 use notchling_engine::logs::AuditDir;
-use notchling_events::audit_check::{self, CheckInput, CheckOutcome};
+use notchling_events::audit_check::{self, CheckOutcome, Walk};
 use notchling_events::audit_line::{read_head, seal_of, signed_part};
 use notchling_events::kinds::security_log::{AuditChecked, CheckResult as Logged};
 use notchling_events::spec::Outcome;
@@ -55,6 +58,7 @@ impl Report {
 #[derive(Default)]
 struct State {
     last_to_n: Option<u64>,
+    marks: Vec<Mark>,
     last_shown: Option<(&'static str, &'static str)>,
     warning: Option<(String, &'static str)>,
     write_warning: Option<String>,
@@ -91,40 +95,6 @@ fn logged(result: audit_check::CheckResult) -> Logged {
         R::Unsealed => Logged::Unsealed,
         R::Resumed => Logged::Resumed,
     }
-}
-
-fn next_month(month: u32) -> u32 {
-    if month % 100 >= 12 {
-        (month / 100 + 1) * 100 + 1
-    } else {
-        month + 1
-    }
-}
-
-fn last_n_of(text: &str) -> Option<u64> {
-    let line = text.lines().rev().find(|l| !l.trim().is_empty())?;
-    read_head(line).map(|h| h.n)
-}
-
-fn since(months: Vec<(u32, Option<String>)>, from: u64) -> Vec<(u32, Option<String>)> {
-    let mut out = Vec::new();
-    for (month, text) in months {
-        let Some(text) = text else { continue };
-        if last_n_of(&text).is_none_or(|last| last < from) {
-            continue;
-        }
-        let needle = format!("{{\"n\":{from},");
-        let start = if text.starts_with(&needle) {
-            Some(0)
-        } else {
-            text.find(&format!("\n{needle}")).map(|at| at + 1)
-        };
-        match start {
-            Some(at) => out.push((month, Some(text[at..].to_owned()))),
-            None => out.push((month, Some(text))),
-        }
-    }
-    out
 }
 
 fn warning_text(
@@ -174,73 +144,45 @@ impl Checker {
         })
     }
 
-    fn months(&self) -> Vec<(u32, Option<String>)> {
-        let present = self.dir.months().unwrap_or_default();
-        let (Some(first), Some(last)) = (present.first().copied(), present.last().copied()) else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        let mut month = first;
-        while month <= last {
-            if present.contains(&month) {
-                out.push((month, self.dir.read(month).ok()));
-            } else {
-                out.push((month, None));
-            }
-            month = next_month(month);
-        }
-        out
-    }
-
     pub fn run(&self, full: bool) -> Report {
-        let (key, sealing, checkpoint) = {
+        let (key, sealing, checkpoint, months) = {
             let audit = lock(&self.audit);
-            (audit.key, audit.sealing(), audit.checkpoint())
+            (
+                audit.key,
+                audit.sealing(),
+                audit.checkpoint(),
+                log_check_months::months(&self.dir),
+            )
         };
-        let all = self.months();
-        let from_n = if full {
-            None
-        } else {
-            lock(&self.state).last_to_n
-        };
-        let months = match from_n {
-            Some(from) => since(all.clone(), from),
-            None => all.clone(),
+        let (from_n, marks) = {
+            let state = lock(&self.state);
+            (
+                if full { None } else { state.last_to_n },
+                state.marks.clone(),
+            )
         };
         let anchor = checkpoint
             .as_ref()
             .and_then(|c| c.prune_anchor.as_deref())
             .and_then(Seal::parse);
-        let checkpoint_seal = checkpoint.as_ref().and_then(|c| Seal::parse(&c.seal));
-        let first_prev = months
-            .iter()
-            .find_map(|(_, text)| text.as_deref())
-            .and_then(|text| text.lines().next())
-            .and_then(read_head)
-            .and_then(|head| head.prev);
-        let refs: Vec<(u32, Option<&str>)> =
-            months.iter().map(|(m, t)| (*m, t.as_deref())).collect();
-        let outcome = audit_check::check(&CheckInput {
-            key: key.as_ref(),
-            months: &refs,
-            anchor: if from_n.is_some() {
-                first_prev.as_ref()
-            } else {
-                anchor.as_ref()
-            },
-            checkpoint: checkpoint
-                .as_ref()
-                .zip(checkpoint_seal.as_ref())
-                .map(|(c, seal)| (c.n, seal)),
-            from_n,
-        });
-        let chain_started = all
-            .iter()
-            .filter_map(|(_, text)| text.as_deref())
-            .flat_map(str::lines)
-            .filter(|line| line.contains("\"kind\":\"audit.chain_started\""))
-            .filter_map(|line| read_head(line).map(|h| h.n))
-            .next_back();
+        let checked = checkpoint
+            .as_ref()
+            .and_then(|c| Some((c.n, Seal::parse(&c.seal)?)));
+        let (outcome, marks) = match from_n {
+            Some(from) => {
+                let selected = since(&months, from);
+                let mut walk = Walk::new(key.as_ref(), first_prev(&selected), checked, from_n);
+                walk_from(&mut walk, &selected);
+                (walk.finish(), marks_after(&months, &marks))
+            }
+            None => {
+                let mut walk = Walk::new(key.as_ref(), anchor, checked, None);
+                let marks = walk_all(&mut walk, &months);
+                (walk.finish(), marks)
+            }
+        };
+        let chain_started = chain_started(&marks);
+        lock(&self.state).marks = marks;
         let report = Report {
             result: name_of(outcome.result),
             sealing: match sealing {
@@ -332,13 +274,16 @@ impl Checker {
     }
 
     pub fn line(&self, n: u64) -> Option<Value> {
-        let key = lock(&self.audit).key;
+        let (key, months) = {
+            let audit = lock(&self.audit);
+            (audit.key, log_check_months::months(&self.dir))
+        };
         let prefix = format!("{{\"n\":{n},");
-        for (_, text) in self.months() {
-            let Some(text) = text else { continue };
-            let Some(line) = text.lines().find(|l| l.starts_with(&prefix)) else {
+        for snapshot in months.iter().filter_map(|(_, snapshot)| snapshot.as_ref()) {
+            let Ok(Some((_, found))) = snapshot.find(&prefix) else {
                 continue;
             };
+            let line = found.as_str();
             let head = read_head(line)?;
             let sealed = head.seal.is_some();
             let seal_ok = match (&head.seal, key.as_ref(), signed_part(line)) {

@@ -161,3 +161,12 @@ fn a_zombie_is_read_from_the_macos_process_status() {
         assert_eq!(status_is_zombie(status), dead, "{status}");
     }
 }
+
+#[test]
+fn only_what_was_seen_since_the_boot_is_from_this_boot() {
+    use crate::process_facts::since_boot;
+    assert!(since_boot(2_000, Some(1_000)));
+    assert!(since_boot(1_000, Some(1_000)));
+    assert!(!since_boot(999, Some(1_000)));
+    assert!(!since_boot(i64::MAX, None));
+}

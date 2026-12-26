@@ -48,7 +48,7 @@ fn setup() -> (NetworkTurns, Switches) {
                 }
                 assert_eq!(text, PROMPT);
                 sent.lock().unwrap().push(session.to_string());
-                Ok(())
+                Ok(true)
             }),
         },
     });
@@ -197,7 +197,7 @@ fn a_turn_that_is_cut_off_again_while_the_message_goes_out_is_not_lost() {
                 let turns = again.get().unwrap();
                 turns.heard(session, Turn::Started, 20 * SECOND);
                 turns.heard(session, Turn::CutOff, 20 * SECOND);
-                Ok(())
+                Ok(true)
             }),
         },
     });

@@ -11,6 +11,8 @@ mod common;
 mod contract_e2e;
 mod daemon_e2e;
 mod delegate_cli;
+#[cfg(unix)]
+mod delegate_restart_e2e;
 mod hook_bots_cli;
 mod hook_cli;
 mod hook_fence_cli;
@@ -24,6 +26,7 @@ mod log_audit_e2e;
 mod log_canary_e2e;
 mod log_rotate_e2e;
 mod machines_e2e;
+mod memory;
 mod notchling_agent_e2e;
 mod pages_e2e;
 mod phone_agent_e2e;
@@ -36,6 +39,8 @@ mod settings_e2e;
 mod shells_e2e;
 mod skills_e2e;
 mod tethered_daemon;
+#[cfg(unix)]
+mod turns_crash_e2e;
 mod vault_e2e;
 mod vault_live_e2e;
 mod watch_e2e;

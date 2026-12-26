@@ -1,3 +1,4 @@
+use super::held;
 use super::queue::Queue;
 use super::repl::{self, Repl};
 use super::tools::{apply_task_result, clip, diff_lines, make_call, result_text, written_lines};
@@ -770,6 +771,28 @@ impl Parser {
 
     pub fn conversation(&self) -> Conversation {
         let mut c = self.c.clone();
+        let older = c.items.len().saturating_sub(KEEP_ITEMS);
+        c.items.drain(..older);
+        self.finish(c)
+    }
+
+    pub fn hand_over(&mut self) -> Conversation {
+        let mut older = std::mem::take(&mut self.c.items);
+        let mut items = older.split_off(older.len().saturating_sub(KEEP_ITEMS));
+        older.iter_mut().for_each(held::empty);
+        older.shrink_to_fit();
+        held::tighten(&mut items);
+        let mut c = self.c.clone();
+        c.items = items;
+        self.c.items = older;
+        self.finish(c)
+    }
+
+    pub fn take_back(&mut self, items: Vec<ChatItem>) {
+        self.c.items.extend(items);
+    }
+
+    fn finish(&self, mut c: Conversation) -> Conversation {
         c.facts.files = self.files.clone();
         c.turn_tokens = self
             .turn_output
@@ -792,10 +815,6 @@ impl Parser {
             if let Some(open) = calls.iter().rev().find(|call| !call.finished) {
                 c.activity = Some(open.title.clone());
             }
-        }
-        if c.items.len() > KEEP_ITEMS {
-            let extra = c.items.len() - KEEP_ITEMS;
-            c.items.drain(..extra);
         }
         c.pending_question = self
             .last_question

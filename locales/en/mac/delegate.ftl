@@ -89,6 +89,9 @@ delegate-claude-all-out-ask = Wait for the first reset and run the job again.
 # Added to a refusal when more saved Claude accounts are off for delegated work.
 delegate-claude-more = Turn on Use for delegated work for more accounts in Settings → Delegation.
 
+# Error to an agent that follows up a delegated Claude job whose account can't be used any more. --account auto is a flag; keep it as it is.
+delegate-followup-account-gone = The account this job ran on can't take it now. Pass --account auto to use another one.
+
 # Printed on stderr when a delegated Claude job hit its limit and is run again on another account. { $from } and { $to } are the accounts' emails.
 delegate-claude-retried = Claude hit its limit on { $from }; trying { $to }.
 

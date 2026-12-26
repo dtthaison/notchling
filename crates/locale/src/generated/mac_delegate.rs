@@ -417,291 +417,297 @@ pub mod words {
             crate::format(Text(60543, 81), &[Arg::Str(command)])
         }
 
-        pub fn map_saved(path: &str) -> String {
-            crate::format(Text(60543, 82), &[Arg::Str(path)])
+        pub const FOLLOWUP_ACCOUNT_GONE: Text = Text(60543, 82);
+
+        pub fn followup_account_gone() -> &'static str {
+            FOLLOWUP_ACCOUNT_GONE.get()
         }
 
-        pub const MISTAKE_CHECKS_FAILED: Text = Text(60543, 83);
+        pub fn map_saved(path: &str) -> String {
+            crate::format(Text(60543, 83), &[Arg::Str(path)])
+        }
+
+        pub const MISTAKE_CHECKS_FAILED: Text = Text(60543, 84);
 
         pub fn mistake_checks_failed() -> &'static str {
             MISTAKE_CHECKS_FAILED.get()
         }
 
         pub fn mistake_example(what: &str, tool: &str, model: &str, account: &str, why: &str) -> String {
-            crate::format(Text(60543, 84), &[Arg::Str(what), Arg::Str(tool), Arg::Str(model), Arg::Str(account), Arg::Str(why)])
+            crate::format(Text(60543, 85), &[Arg::Str(what), Arg::Str(tool), Arg::Str(model), Arg::Str(account), Arg::Str(why)])
         }
 
-        pub const MISTAKE_EXPIRED: Text = Text(60543, 85);
+        pub const MISTAKE_EXPIRED: Text = Text(60543, 86);
 
         pub fn mistake_expired() -> &'static str {
             MISTAKE_EXPIRED.get()
         }
 
-        pub const NEEDS_CHECKS: Text = Text(60543, 86);
+        pub const NEEDS_CHECKS: Text = Text(60543, 87);
 
         pub fn needs_checks() -> &'static str {
             NEEDS_CHECKS.get()
         }
 
-        pub const NETWORK_WAITING: Text = Text(60543, 87);
+        pub const NETWORK_WAITING: Text = Text(60543, 88);
 
         pub fn network_waiting() -> &'static str {
             NETWORK_WAITING.get()
         }
 
         pub fn own_failure_example(what: &str, area: &str, why: &str) -> String {
-            crate::format(Text(60543, 88), &[Arg::Str(what), Arg::Str(area), Arg::Str(why)])
+            crate::format(Text(60543, 89), &[Arg::Str(what), Arg::Str(area), Arg::Str(why)])
         }
 
-        pub const OWN_FD_EXHAUSTED: Text = Text(60543, 89);
+        pub const OWN_FD_EXHAUSTED: Text = Text(60543, 90);
 
         pub fn own_fd_exhausted() -> &'static str {
             OWN_FD_EXHAUSTED.get()
         }
 
-        pub const OWN_HUNG_BUILDER: Text = Text(60543, 90);
+        pub const OWN_HUNG_BUILDER: Text = Text(60543, 91);
 
         pub fn own_hung_builder() -> &'static str {
             OWN_HUNG_BUILDER.get()
         }
 
-        pub const OWN_KILLED_BY_ALARM: Text = Text(60543, 91);
+        pub const OWN_KILLED_BY_ALARM: Text = Text(60543, 92);
 
         pub fn own_killed_by_alarm() -> &'static str {
             OWN_KILLED_BY_ALARM.get()
         }
 
-        pub const POOL_ALL_BUSY: Text = Text(60543, 92);
+        pub const POOL_ALL_BUSY: Text = Text(60543, 93);
 
         pub fn pool_all_busy() -> &'static str {
             POOL_ALL_BUSY.get()
         }
 
-        pub const POOL_ALL_OFF: Text = Text(60543, 93);
+        pub const POOL_ALL_OFF: Text = Text(60543, 94);
 
         pub fn pool_all_off() -> &'static str {
             POOL_ALL_OFF.get()
         }
 
         pub fn pool_capped_busy(account: &str, used: &str, jobs: &str) -> String {
-            crate::format(Text(60543, 94), &[Arg::Str(account), Arg::Str(used), Arg::Str(jobs)])
+            crate::format(Text(60543, 95), &[Arg::Str(account), Arg::Str(used), Arg::Str(jobs)])
         }
 
         pub fn pool_capped_gemini(account: &str, jobs: &str) -> String {
-            crate::format(Text(60543, 95), &[Arg::Str(account), Arg::Str(jobs)])
+            crate::format(Text(60543, 96), &[Arg::Str(account), Arg::Str(jobs)])
         }
 
-        pub const POOL_EVERY_ACCOUNT_OUT: Text = Text(60543, 96);
+        pub const POOL_EVERY_ACCOUNT_OUT: Text = Text(60543, 97);
 
         pub fn pool_every_account_out() -> &'static str {
             POOL_EVERY_ACCOUNT_OUT.get()
         }
 
-        pub const POOL_NONE_HAS_ROOM: Text = Text(60543, 97);
+        pub const POOL_NONE_HAS_ROOM: Text = Text(60543, 98);
 
         pub fn pool_none_has_room() -> &'static str {
             POOL_NONE_HAS_ROOM.get()
         }
 
         pub fn pool_off(account: &str) -> String {
-            crate::format(Text(60543, 98), &[Arg::Str(account)])
+            crate::format(Text(60543, 99), &[Arg::Str(account)])
         }
 
         pub fn pool_reason_jobs(reason: &str, jobs: &str) -> String {
-            crate::format(Text(60543, 99), &[Arg::Str(reason), Arg::Str(jobs)])
+            crate::format(Text(60543, 100), &[Arg::Str(reason), Arg::Str(jobs)])
         }
 
         pub fn pool_usage_both(account: &str, session: &str, week: &str) -> String {
-            crate::format(Text(60543, 100), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
+            crate::format(Text(60543, 101), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
         }
 
         pub fn pool_usage_session(account: &str, session: &str) -> String {
-            crate::format(Text(60543, 101), &[Arg::Str(account), Arg::Str(session)])
+            crate::format(Text(60543, 102), &[Arg::Str(account), Arg::Str(session)])
         }
 
         pub fn pool_usage_unknown(account: &str) -> String {
-            crate::format(Text(60543, 102), &[Arg::Str(account)])
+            crate::format(Text(60543, 103), &[Arg::Str(account)])
         }
 
         pub fn pool_usage_week(account: &str, week: &str) -> String {
-            crate::format(Text(60543, 103), &[Arg::Str(account), Arg::Str(week)])
+            crate::format(Text(60543, 104), &[Arg::Str(account), Arg::Str(week)])
         }
 
-        pub const QUOTA_INVALID: Text = Text(60543, 104);
+        pub const QUOTA_INVALID: Text = Text(60543, 105);
 
         pub fn quota_invalid() -> &'static str {
             QUOTA_INVALID.get()
         }
 
         pub fn quota_resumed(account: &str) -> String {
-            crate::format(Text(60543, 105), &[Arg::Str(account)])
-        }
-
-        pub fn quota_retried(account: &str) -> String {
             crate::format(Text(60543, 106), &[Arg::Str(account)])
         }
 
-        pub fn quota_tried(accounts: &str) -> String {
-            crate::format(Text(60543, 107), &[Arg::Str(accounts)])
+        pub fn quota_retried(account: &str) -> String {
+            crate::format(Text(60543, 107), &[Arg::Str(account)])
         }
 
-        pub const REVIEW_ALL_WROTE: Text = Text(60543, 108);
+        pub fn quota_tried(accounts: &str) -> String {
+            crate::format(Text(60543, 108), &[Arg::Str(accounts)])
+        }
+
+        pub const REVIEW_ALL_WROTE: Text = Text(60543, 109);
 
         pub fn review_all_wrote() -> &'static str {
             REVIEW_ALL_WROTE.get()
         }
 
-        pub const REVIEW_BY_AUTHOR: Text = Text(60543, 109);
+        pub const REVIEW_BY_AUTHOR: Text = Text(60543, 110);
 
         pub fn review_by_author() -> &'static str {
             REVIEW_BY_AUTHOR.get()
         }
 
-        pub const REVIEW_COST_OFF: Text = Text(60543, 110);
+        pub const REVIEW_COST_OFF: Text = Text(60543, 111);
 
         pub fn review_cost_off() -> &'static str {
             REVIEW_COST_OFF.get()
         }
 
         pub fn review_escalate(model: &str) -> String {
-            crate::format(Text(60543, 111), &[Arg::Str(model)])
-        }
-
-        pub fn review_escalated(model: &str) -> String {
             crate::format(Text(60543, 112), &[Arg::Str(model)])
         }
 
-        pub fn review_exhausted(rounds: &str) -> String {
-            crate::format(Text(60543, 113), &[Arg::Str(rounds)])
+        pub fn review_escalated(model: &str) -> String {
+            crate::format(Text(60543, 113), &[Arg::Str(model)])
         }
 
-        pub const REVIEW_FINDINGS: Text = Text(60543, 114);
+        pub fn review_exhausted(rounds: &str) -> String {
+            crate::format(Text(60543, 114), &[Arg::Str(rounds)])
+        }
+
+        pub const REVIEW_FINDINGS: Text = Text(60543, 115);
 
         pub fn review_findings() -> &'static str {
             REVIEW_FINDINGS.get()
         }
 
         pub fn review_findings_by(by: &str) -> String {
-            crate::format(Text(60543, 115), &[Arg::Str(by)])
+            crate::format(Text(60543, 116), &[Arg::Str(by)])
         }
 
         pub fn review_fix(round: &str, rounds: &str) -> String {
-            crate::format(Text(60543, 116), &[Arg::Str(round), Arg::Str(rounds)])
+            crate::format(Text(60543, 117), &[Arg::Str(round), Arg::Str(rounds)])
         }
 
-        pub const REVIEW_NEEDS_PERSON: Text = Text(60543, 117);
+        pub const REVIEW_NEEDS_PERSON: Text = Text(60543, 118);
 
         pub fn review_needs_person() -> &'static str {
             REVIEW_NEEDS_PERSON.get()
         }
 
         pub fn review_not_fixed_seat(account: &str) -> String {
-            crate::format(Text(60543, 118), &[Arg::Str(account)])
+            crate::format(Text(60543, 119), &[Arg::Str(account)])
         }
 
         pub fn review_rounds(rounds: &str) -> String {
-            crate::format(Text(60543, 119), &[Arg::Str(rounds)])
+            crate::format(Text(60543, 120), &[Arg::Str(rounds)])
         }
 
-        pub const REVIEW_SWITCH_ON: Text = Text(60543, 120);
+        pub const REVIEW_SWITCH_ON: Text = Text(60543, 121);
 
         pub fn review_switch_on() -> &'static str {
             REVIEW_SWITCH_ON.get()
         }
 
         pub fn run_these_checks(commands: &str) -> String {
-            crate::format(Text(60543, 121), &[Arg::Str(commands)])
+            crate::format(Text(60543, 122), &[Arg::Str(commands)])
         }
 
         pub fn seat_attempts(accounts: &str) -> String {
-            crate::format(Text(60543, 122), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 123), &[Arg::Str(accounts)])
         }
 
         pub fn seat_full(account: &str) -> String {
-            crate::format(Text(60543, 123), &[Arg::Str(account)])
-        }
-
-        pub fn seat_signed_out(account: &str) -> String {
             crate::format(Text(60543, 124), &[Arg::Str(account)])
         }
 
+        pub fn seat_signed_out(account: &str) -> String {
+            crate::format(Text(60543, 125), &[Arg::Str(account)])
+        }
+
         pub fn seat_skipped(reason: &str) -> String {
-            crate::format(Text(60543, 125), &[Arg::Str(reason)])
+            crate::format(Text(60543, 126), &[Arg::Str(reason)])
         }
 
         pub fn seat_unavailable(account: &str) -> String {
-            crate::format(Text(60543, 126), &[Arg::Str(account)])
+            crate::format(Text(60543, 127), &[Arg::Str(account)])
         }
 
-        pub const SHELL_DECLINED_READ: Text = Text(60543, 127);
+        pub const SHELL_DECLINED_READ: Text = Text(60543, 128);
 
         pub fn shell_declined_read() -> &'static str {
             SHELL_DECLINED_READ.get()
         }
 
-        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 128);
+        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 129);
 
         pub fn shell_declined_write() -> &'static str {
             SHELL_DECLINED_WRITE.get()
         }
 
         pub fn stalled(minutes: &str) -> String {
-            crate::format(Text(60543, 129), &[Arg::Str(minutes)])
+            crate::format(Text(60543, 130), &[Arg::Str(minutes)])
         }
 
         pub fn stalled_moved_tool(first: &str, minutes: &str, tool: &str) -> String {
-            crate::format(Text(60543, 130), &[Arg::Str(first), Arg::Str(minutes), Arg::Str(tool)])
+            crate::format(Text(60543, 131), &[Arg::Str(first), Arg::Str(minutes), Arg::Str(tool)])
         }
 
         pub fn stalled_not_retried(first: &str, minutes: &str) -> String {
-            crate::format(Text(60543, 131), &[Arg::Str(first), Arg::Str(minutes)])
+            crate::format(Text(60543, 132), &[Arg::Str(first), Arg::Str(minutes)])
         }
 
         pub fn stalled_retried(first: &str, minutes: &str, account: &str) -> String {
-            crate::format(Text(60543, 132), &[Arg::Str(first), Arg::Str(minutes), Arg::Str(account)])
+            crate::format(Text(60543, 133), &[Arg::Str(first), Arg::Str(minutes), Arg::Str(account)])
         }
 
         pub fn stalled_retry_failed(first: &str, minutes: &str) -> String {
-            crate::format(Text(60543, 133), &[Arg::Str(first), Arg::Str(minutes)])
+            crate::format(Text(60543, 134), &[Arg::Str(first), Arg::Str(minutes)])
         }
 
-        pub const STATUS_NONE: Text = Text(60543, 134);
+        pub const STATUS_NONE: Text = Text(60543, 135);
 
         pub fn status_none() -> &'static str {
             STATUS_NONE.get()
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 135);
+        pub const TOOL_AGY: Text = Text(60543, 136);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 136);
+        pub const TOOL_CLAUDE: Text = Text(60543, 137);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 137);
+        pub const TOOL_CODEX: Text = Text(60543, 138);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 138), &[Arg::Str(tool)])
+            crate::format(Text(60543, 139), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 139), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 140), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 140), &[Arg::Str(tool)])
+            crate::format(Text(60543, 141), &[Arg::Str(tool)])
         }
 
-        pub const WRAPPED_UP: Text = Text(60543, 141);
+        pub const WRAPPED_UP: Text = Text(60543, 142);
 
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
@@ -794,6 +800,7 @@ pub(super) const MODULE: Module = Module {
         "delegate-declined-no-edits",
         "delegate-error-code",
         "delegate-followup",
+        "delegate-followup-account-gone",
         "delegate-map-saved",
         "delegate-mistake-checks-failed",
         "delegate-mistake-example",
@@ -939,6 +946,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("ended without changes after a declined command"),
             Body::Parts(&[Part::Lit("Code: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Follow up with: "), Part::Str(0)]),
+            Body::Plain("The account this job ran on can't take it now. Pass --account auto to use another one."),
             Body::Parts(&[Part::Lit("Task map saved to "), Part::Str(0), Part::Lit(".")]),
             Body::Plain("The project's checks failed after it."),
             Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(", "), Part::Str(2), Part::Lit(", "), Part::Str(3), Part::Lit(": "), Part::Str(4)]),

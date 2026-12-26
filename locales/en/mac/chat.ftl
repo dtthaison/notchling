@@ -476,6 +476,14 @@ chat-reply-not-sent = Not sent. Press Return to send it.
 # The status lines under a message Notchling keeps until the session takes it.
 chat-outbox-queued = Queued
 chat-codex-open-elsewhere = This session is open in another { -brand-codex } app.
+# Under a session in the list: Notchling restarted, and the turn it had started still runs in its own process.
+chat-session-left-running = Still working in a process from before Notchling restarted
+# Under a session in the list: Notchling already sent two messages to continue this turn, and each time it stopped again before the turn ended. Notchling sends no third one.
+chat-session-not-continued = Not continued: Notchling kept restarting during this turn
+# Detail of a shell job in the list and in the cluster's jobs: Notchling's helper ended without stopping it, and the next one closed it.
+chat-shell-job-cut-off = Cut off when Notchling stopped
+# Detail of a shell job in the list and in the cluster's jobs: its command ended after Notchling's helper stopped and before the next one started, so nobody read its exit code. It may have worked or failed.
+chat-shell-job-ended-unseen = Ended while Notchling wasn't running, result unknown
 chat-codex-turn-not-started = { -brand-codex } didn't start the turn.
 chat-outbox-retry = Couldn't reach the session, trying again
 # The session said it can't wake, because its conversation is open in another terminal or in Claude Desktop. Claude Code only lets one place hold a conversation. The message stays here and goes in once it is closed there.

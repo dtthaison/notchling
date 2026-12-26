@@ -1,3 +1,4 @@
+use crate::delegate_agent_view::Names;
 use crate::delegate_claude_late as claude_late;
 use crate::delegate_claude_pids::RealPids;
 use crate::delegate_pool_ops::{account as pool_account, Row};
@@ -282,7 +283,7 @@ impl ClaudeDelegate {
         counts
     }
 
-    fn turned_on(&self) -> Vec<String> {
+    pub(crate) fn turned_on(&self) -> Vec<String> {
         let settings = self.data_dir.as_ref().map(|d| d.join(SETTINGS_FILE));
         claude_account::enabled(settings.as_deref())
     }
@@ -433,9 +434,47 @@ impl ClaudeDelegate {
         }
     }
 
+    fn close_unknown(&self, file: &Path, now: f64) {
+        let Some(dir) = &self.data_dir else {
+            return;
+        };
+        let scan = Scan::new(self.pids.as_ref());
+        let ended: Vec<Job> = claude_jobs::load(file)
+            .into_iter()
+            .filter(|job| !job.finished && job.ended_in(now, &scan))
+            .collect();
+        if ended.is_empty() {
+            return;
+        }
+        let late = claude_late::jobs(dir);
+        for job in ended.into_iter().filter(|job| !late.contains(&job.id)) {
+            let closed = claude_jobs::change(file, &job.id, |j| j.finished = true);
+            if !matches!(closed, Ok(Some(_))) {
+                continue;
+            }
+            let entry = claude_log::Entry {
+                at: job.started,
+                account: job.account,
+                email: job.email,
+                model: None,
+                session: None,
+                tokens: None,
+                cost_usd: None,
+                ok: false,
+                unknown: true,
+            };
+            let _ = claude_log::append(&claude_log::path(dir), &entry);
+        }
+    }
+
     fn sweep_locked(&self, source: &dyn ClaudeSource, file: &Path, now: f64) {
+        self.close_unknown(file, now);
         if !source.acting() {
             return;
+        }
+        for (owed, account) in self.data_dir.iter().flat_map(|d| claude_late::to_sync(d)) {
+            let _ = source.sync_lane_login(&account);
+            let _ = std::fs::remove_file(owed);
         }
         let mut jobs = claude_jobs::load(file);
         self.adopt_old_lanes(source, file, &mut jobs);
@@ -511,7 +550,28 @@ impl ClaudeDelegate {
         let _ = claude_jobs::remove(file, &plan.drop);
     }
 
+    pub(crate) fn named(&self, names: &Names<'_>, name: &str) -> Option<String> {
+        let accounts = accounts_of(self.source()?.as_ref(), now_of_clock());
+        let found = names.find(name, &accounts, &self.turned_on())?;
+        (names.public)(&found.id)
+    }
+
+    #[cfg(test)]
     pub fn account(&self, args: &Value, caller: Option<u32>, now: f64) -> Result<Value, ApiError> {
+        let names = Names {
+            agent: false,
+            public: &|_| None,
+        };
+        self.account_as(&names, args, caller, now)
+    }
+
+    pub(crate) fn account_as(
+        &self,
+        names: &Names<'_>,
+        args: &Value,
+        caller: Option<u32>,
+        now: f64,
+    ) -> Result<Value, ApiError> {
         let Some(source) = self.source() else {
             return Err(ApiError::internal(
                 "Accounts are off, so no Claude account can be picked.",
@@ -547,18 +607,27 @@ impl ClaudeDelegate {
         let _flow = self.flow();
         self.sweep_locked(source.as_ref(), &file, now);
         let out = self.out_accounts(source.as_ref(), now);
-        let pool = self.pool_of(source.as_ref(), now);
-        let picked = match choose_in(
-            source.as_ref(),
-            &enabled,
-            &request,
-            config_dir,
-            &out,
-            &pool,
-            now,
-        ) {
+        let mut pool = self.pool_of(source.as_ref(), now);
+        for row in &mut pool {
+            row.label = names.name(&row.id, &row.label);
+        }
+        let known = accounts_of(source.as_ref(), now);
+        let choice = match names.request(request, &known, &enabled) {
+            Ok(request) => choose_in(
+                source.as_ref(),
+                &enabled,
+                &request,
+                config_dir,
+                &out,
+                &pool,
+                now,
+            ),
+            Err(refusal) => Ok(Choice::Refused(refusal)),
+        };
+        let picked = match choice {
             Ok(Choice::On(picked)) => picked,
             Ok(Choice::Refused(refusal)) => {
+                let refusal = names.refusal(refusal);
                 let mut reply = refused(refusal.code(), &refusal.message(), &refusal.ask(), None);
                 if let Refusal::AllOut {
                     earliest: Some(at), ..
@@ -568,7 +637,7 @@ impl ClaudeDelegate {
                 }
                 return Ok(reply);
             }
-            Err(message) => return Err(ApiError::internal(message)),
+            Err(message) => return Err(ApiError::internal(names.text(message, &known))),
         };
         let Picked {
             account,
@@ -599,13 +668,17 @@ impl ClaudeDelegate {
                 "Couldn't record the delegated job: {e}"
             )));
         }
-        Ok(json!({
-            "id": account.id,
-            "email": account.email,
+        let mut reply = json!({
+            "id": names.id(&account.id),
+            "email": names.name(&account.id, &account.email),
             "configDir": dir,
             "job": job.id,
             "reason": reason,
-        }))
+        });
+        if names.agent {
+            reply["masked"] = json!(true);
+        }
+        Ok(reply)
     }
 }
 
@@ -731,6 +804,28 @@ impl ClaudeDelegate {
         claude_jobs::change(file, &id, |j| j.finished = true)
             .map_err(read_failed)?
             .ok_or_else(unknown_job)?;
+        let entry = claude_log::Entry {
+            at: now,
+            email: job.email.clone(),
+            account: job.account.clone(),
+            model: short(text("model")),
+            session: short(text("session")),
+            tokens: args
+                .get("tokens")
+                .and_then(Value::as_u64)
+                .map(|t| t.min(MAX_TOKENS)),
+            cost_usd: args
+                .get("cost_usd")
+                .and_then(Value::as_f64)
+                .filter(|c| c.is_finite())
+                .map(|c| c.clamp(0.0, MAX_COST_USD)),
+            ok: args.get("ok").and_then(Value::as_bool).unwrap_or(true),
+            unknown: false,
+        };
+        let logged = self
+            .data_dir
+            .as_ref()
+            .map(|dir| claude_log::append(&claude_log::path(dir), &entry));
         if let Some(hit) = text("error").and_then(|error| quota::detect_at(&error, now)) {
             let entry = self.quota.record(
                 Tool::Claude,
@@ -757,36 +852,16 @@ impl ClaudeDelegate {
                     .iter()
                     .any(|l| &l.name == lane && l.account_id == job.account)
             });
-            if kept {
+            if kept && source.acting() {
                 let _ = source.sync_lane_login(&job.account);
+            } else if let Some(dir) = self.data_dir.as_deref().filter(|_| kept) {
+                claude_late::sync_later(dir, &id, &job.account);
             }
         }
-        let entry = claude_log::Entry {
-            at: now,
-            email: job.email.clone(),
-            account: job.account.clone(),
-            model: short(text("model")),
-            session: short(text("session")),
-            tokens: args
-                .get("tokens")
-                .and_then(Value::as_u64)
-                .map(|t| t.min(MAX_TOKENS)),
-            cost_usd: args
-                .get("cost_usd")
-                .and_then(Value::as_f64)
-                .filter(|c| c.is_finite())
-                .map(|c| c.clamp(0.0, MAX_COST_USD)),
-            ok: args.get("ok").and_then(Value::as_bool).unwrap_or(true),
-        };
-        let Some(dir) = &self.data_dir else {
-            return Ok(Done {
-                at: now,
-                notice: None,
-                account: job.account,
-            });
-        };
-        let first = claude_log::append(&claude_log::path(dir), &entry)
-            .map_err(|e| ApiError::internal(format!("Couldn't write the delegation log: {e}")))?;
+        let first = logged
+            .transpose()
+            .map_err(|e| ApiError::internal(format!("Couldn't write the delegation log: {e}")))?
+            .unwrap_or(false);
         Ok(Done {
             at: now,
             notice: first.then(|| notchling_locale::delegate::claude_notice(&entry.email)),

@@ -9,6 +9,7 @@ use notchling_engine::delegate::record;
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::mode::{LimitConfig, LimitMode, ANTIGRAVITY, CODEX};
 use notchling_engine::limits::sources::ProviderSource;
+use notchling_engine::providers::ProviderId;
 use notchling_engine::settings::keys::{DELEGATE_AGY_ACCOUNTS, DELEGATE_CODEX_ACCOUNTS};
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
@@ -108,13 +109,30 @@ impl QuotaOps {
             .unwrap_or_default()
     }
 
-    fn account_ref(&self, tool: Tool, account: &str) -> Option<String> {
+    pub(crate) fn hidden(&self, tool: Tool) -> Vec<String> {
+        let allowed = self.allowed(tool);
+        let Some(provider) = self.source(tool).filter(|_| !allowed.is_empty()) else {
+            return Vec::new();
+        };
+        provider
+            .source
+            .accounts()
+            .into_iter()
+            .filter_map(|info| {
+                let id = self.account_ref(tool, &info.id)?;
+                let on = allowed.iter().any(|name| *name == info.id || *name == id);
+                (!on).then_some(id)
+            })
+            .collect()
+    }
+
+    pub(crate) fn account_ref(&self, tool: Tool, account: &str) -> Option<String> {
         match &self.ids {
             Some(ids) => ids.id(
                 match tool {
                     Tool::Codex => CODEX.id,
                     Tool::Agy => ANTIGRAVITY.id,
-                    Tool::Claude => return None,
+                    Tool::Claude => ProviderId::CLAUDE_CODE,
                 },
                 account,
             ),

@@ -470,8 +470,11 @@ fn remove(env: &mut Env) -> Result<String, String> {
 
 #[test]
 fn a_notchling_agent_session_walks_every_journey() {
-    std::thread::spawn(|| {
-        std::thread::sleep(DEADLINE);
+    let (_alive, watched) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if watched.recv_timeout(DEADLINE) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            return;
+        }
         eprintln!("notchling_agent_e2e ran past its deadline");
         let pid = DAEMON_PID.load(Ordering::SeqCst);
         if pid != 0 {

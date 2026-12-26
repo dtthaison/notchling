@@ -23,6 +23,7 @@ fn bare_rig() -> (Rig, Reports) {
     rig.deps.claude_target = Some(ClaudeTarget {
         account: "acct-1".into(),
         email: "b@example.com".into(),
+        masked: false,
         config_dir: None,
         job: "job-1".into(),
         reason: None,

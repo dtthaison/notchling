@@ -55,3 +55,66 @@ fn runs_started_together_take_different_seats() {
     drop(one);
     assert_eq!(prepare().0, "second");
 }
+
+struct ActiveOff;
+
+impl crate::delegate::pool::Pool for ActiveOff {
+    fn accounts(&self, _: Tool, _: Instant) -> Vec<crate::delegate::pool::PoolAccount> {
+        use crate::delegate::pool::{PoolAccount, UNNAMED};
+        vec![
+            PoolAccount {
+                id: UNNAMED.into(),
+                active: true,
+                ..PoolAccount::default()
+            },
+            PoolAccount {
+                id: "acct-b".into(),
+                label: "b***@e***.com".into(),
+                reachable: true,
+                session: Some(7.0),
+                ..PoolAccount::default()
+            },
+        ]
+    }
+}
+
+impl QuotaSwitch for ActiveOff {
+    fn current(&self, _: Tool, _: Instant) -> Option<AccountQuota> {
+        Some(AccountQuota {
+            account: crate::delegate::pool::UNNAMED.into(),
+            hits: Vec::new(),
+        })
+    }
+
+    fn report(&self, _: Tool, _: Report, _: Instant) -> Progress {
+        Progress::Ignored
+    }
+}
+
+#[test]
+fn an_active_account_that_is_off_sends_the_job_to_the_one_that_is_on() {
+    for tool in [Tool::Agy, Tool::Codex] {
+        let mut rig = agy_rig();
+        rig.deps.quota = Some(Source {
+            dir: rig.root.join("quota"),
+            clock: || NOW as f64,
+        });
+        rig.deps.pool = Some(Arc::new(ActiveOff));
+        rig.deps.quota_switch = Some(Arc::new(ActiveOff));
+        let mut options = rig.options(tool, "review");
+        options.model = (tool == Tool::Agy).then(|| MODEL.into());
+        let prepared = crate::delegate::command::quota_run::prepare(
+            &options,
+            &rig.deps,
+            Instant::now() + WAIT,
+        )
+        .unwrap();
+        assert_eq!(prepared.account_id().as_deref(), Some("acct-b"), "{tool:?}");
+        assert!(prepared.choice.private && !prepared.choice.no_room);
+        assert!(
+            prepared.choice.skipped.is_empty(),
+            "{:?}",
+            prepared.choice.skipped
+        );
+    }
+}

@@ -127,7 +127,7 @@ fn without_a_pool_the_picks_carry_no_reason() {
     rig.deps.pool = None;
     let (code, v) = found(&rig, "code");
     assert_eq!(code, 0);
-    assert_eq!(v["picks"][0]["account"], "a");
+    assert_eq!(v["picks"][0]["account"], "auto");
     assert!(v["picks"][0].get("reason").is_none());
 }
 

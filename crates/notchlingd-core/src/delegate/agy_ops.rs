@@ -1,3 +1,4 @@
+use crate::delegate_agent_view::name_of;
 use notchling_engine::accounts::antigravity::cli_usage::RefreshError;
 use notchling_engine::accounts::antigravity::scoped_home::{self, Proc};
 use notchling_engine::accounts::antigravity::store::delegate::{Holder, Staged};
@@ -199,6 +200,66 @@ pub(crate) fn account(
         })),
         Err(error) => Ok(store_refusal(error)),
     }
+}
+
+pub(crate) fn account_for_agent(
+    claims: Option<&dyn AgyClaims>,
+    rows: &[(String, PoolAccount)],
+    args: &Value,
+    now: f64,
+) -> Result<Value, ApiError> {
+    let on: Vec<&(String, PoolAccount)> = rows.iter().filter(|(_, row)| !row.off).collect();
+    let mut args = args.clone();
+    let wanted = args
+        .get("account")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|w| !w.is_empty() && *w != "auto")
+        .map(str::to_string);
+    if let Some(name) = wanted {
+        let found = on.iter().find(|(raw, row)| {
+            *raw == name || row.id == name || row.label.eq_ignore_ascii_case(&name)
+        });
+        match found {
+            Some((_, row)) => args["account"] = json!(row.id),
+            None => return Ok(refused("unknown_account", &words::agy_unknown(&name))),
+        }
+    }
+    let shown: Vec<(String, PoolAccount)> = on
+        .into_iter()
+        .map(|(raw, row)| {
+            let row = PoolAccount {
+                label: name_of(&row.id, &row.label),
+                ..row.clone()
+            };
+            (raw.clone(), row)
+        })
+        .collect();
+    let active = shown.iter().find(|(_, row)| row.active);
+    if let (Some((_, active)), true) = (active, args.get("skip").is_some()) {
+        let skip: Vec<String> = skipped(&args)
+            .into_iter()
+            .map(|s| {
+                if s == active.label {
+                    active.id.clone()
+                } else {
+                    s
+                }
+            })
+            .collect();
+        args["skip"] = json!(skip);
+    }
+    let mut reply = account(claims, &shown, &args, now)?;
+    let picked = if reply["active"] == true {
+        active
+    } else {
+        shown.iter().find(|(raw, _)| reply["id"] == json!(raw))
+    };
+    if let Some((_, row)) = picked {
+        reply["id"] = json!(row.id);
+        reply["email"] = json!(row.label);
+    }
+    Ok(reply)
 }
 
 pub(crate) fn done(

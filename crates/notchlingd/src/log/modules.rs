@@ -18,6 +18,11 @@ pub mod log_bus;
 #[cfg(test)]
 #[path = "bus_tests.rs"]
 pub(crate) mod log_bus_tests;
+#[path = "check_months.rs"]
+pub(crate) mod log_check_months;
+#[cfg(test)]
+#[path = "check_months_tests.rs"]
+mod log_check_months_tests;
 #[path = "checks.rs"]
 pub mod log_checks;
 #[cfg(test)]

@@ -8,7 +8,7 @@ these as unknown ops.
 
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
-| `update.status` | agent read | `{}` | `{current, phase, held, canInstall, running: {pauses: [session], jobs}}` |
+| `update.status` | agent read | `{}` | `{current, phase, held, canInstall, running: {pauses: [session], jobs, shells?: [session]}}` |
 | `update.check` | agent acts | `{}` | the same as `update.status` |
 | `update.download` | agent acts | `{wait?: bool}` | the same as `update.status`; without `wait` the download runs in the background |
 | `update.install` | agent acts | `{consent?: {reason, expiresInMs, key, retryOf}, dryRun?}` | agent: the card (`{state, request}`); app: `{state: "installing", held, status}` |

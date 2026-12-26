@@ -35,14 +35,45 @@ pub(crate) fn save(data_dir: &Path, late: &Late) -> io::Result<()> {
     std::fs::rename(&temp, &file)
 }
 
+pub(crate) fn forget(data_dir: &Path, job: &str) {
+    if let Some(file) = file_of(data_dir, job) {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+fn synced_later(data_dir: &Path, job: &str) -> Option<PathBuf> {
+    Some(file_of(data_dir, job)?.with_extension("sync"))
+}
+
+pub(crate) fn sync_later(data_dir: &Path, job: &str, account: &str) {
+    if let Some(file) = synced_later(data_dir, job) {
+        let _ = std::fs::create_dir_all(data_dir.join(FOLDER));
+        let _ = std::fs::write(file, account);
+    }
+}
+
+pub(crate) fn to_sync(data_dir: &Path) -> Vec<(PathBuf, String)> {
+    with_ending(data_dir, "sync")
+        .into_iter()
+        .filter_map(|path| {
+            let account = std::fs::read_to_string(&path).ok()?;
+            Some((path, account))
+        })
+        .collect()
+}
+
 pub(crate) fn files(data_dir: &Path) -> Vec<PathBuf> {
+    with_ending(data_dir, "json")
+}
+
+fn with_ending(data_dir: &Path, ending: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(data_dir.join(FOLDER)) else {
         return Vec::new();
     };
     let mut files: Vec<PathBuf> = entries
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|x| x == "json"))
+        .filter(|path| path.extension().is_some_and(|x| x == ending))
         .collect();
     files.sort();
     files

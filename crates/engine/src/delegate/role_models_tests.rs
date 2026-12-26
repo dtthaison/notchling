@@ -825,7 +825,7 @@ fn a_claude_pick_is_named_with_an_account_only_when_one_is_on_for_delegated_work
         pick(&rig, "code"),
         (
             0,
-            "claude --model opus --effort high --account acc-1\n".into()
+            "claude --model opus --effort high --account auto\n".into()
         )
     );
     let mut out = Vec::new();
@@ -836,7 +836,7 @@ fn a_claude_pick_is_named_with_an_account_only_when_one_is_on_for_delegated_work
     let v: Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(
         v["picks"],
-        json!([{"tool": "claude", "model": "opus", "effort": "xhigh", "account": "acc-1"}])
+        json!([{"tool": "claude", "model": "opus", "effort": "xhigh", "account": "auto"}])
     );
     store.set("delegateClaudeAccounts", json!([])).unwrap();
     assert_eq!(pick(&rig, "code").0, 1);
