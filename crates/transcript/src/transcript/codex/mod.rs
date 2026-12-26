@@ -20,7 +20,7 @@ pub use ending::{ending, Ending};
 pub use glance::{context_tokens, peek, recent};
 pub use lineage::{lineage, of_payload as lineage_of_payload, started_in, Lineage};
 
-use super::conversation::held;
+use super::conversation::{held, SESSION_BYTES};
 use super::model::*;
 use super::tail::{Cursors, LineParser};
 use super::text::prefix_chars;
@@ -528,6 +528,7 @@ fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
         )
         .long_lines_free(64_000_000)
         .floor(fork::own_start)
+        .weighing(SESSION_BYTES, held::bytes)
     })
 }
 

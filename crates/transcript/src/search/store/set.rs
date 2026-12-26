@@ -86,6 +86,15 @@ impl VectorSet {
         docs: Vec<SetDoc>,
         rows: Vec<(usize, [u8; 16], Q8)>,
     ) -> VectorSet {
+        let mut set = VectorSet::of_docs(docs);
+        set.make_room(rows.len(), dims);
+        for (doc, hash, q) in rows {
+            set.add_row(doc, hash, &q);
+        }
+        set
+    }
+
+    fn of_docs(docs: Vec<SetDoc>) -> VectorSet {
         let mut names = Vec::new();
         let mut index = HashMap::new();
         let docs: Vec<Interned> = docs
@@ -106,23 +115,29 @@ impl VectorSet {
                     .collect(),
             })
             .collect();
-        let mut set = VectorSet {
-            dims,
+        VectorSet {
             names,
             docs,
             ..VectorSet::default()
-        };
-        set.data.reserve(rows.len() * dims);
-        for (doc, hash, q) in rows {
-            if doc >= set.docs.len() || q.vec.len() != dims {
-                continue;
-            }
-            set.row_doc.push(doc as u32);
-            set.row_hash.push(hash);
-            set.row_scale.push(q.scale);
-            set.data.extend_from_slice(&q.vec);
         }
-        set
+    }
+
+    fn make_room(&mut self, rows: usize, dims: usize) {
+        self.dims = dims;
+        self.row_doc.reserve_exact(rows);
+        self.row_hash.reserve_exact(rows);
+        self.row_scale.reserve_exact(rows);
+        self.data.reserve_exact(rows * dims);
+    }
+
+    fn add_row(&mut self, doc: usize, hash: [u8; 16], q: &Q8) {
+        if doc >= self.docs.len() || q.vec.len() != self.dims {
+            return;
+        }
+        self.row_doc.push(doc as u32);
+        self.row_hash.push(hash);
+        self.row_scale.push(q.scale);
+        self.data.extend_from_slice(&q.vec);
     }
 
     pub fn load(db: &VectorDb, model: &ModelId) -> VectorSet {
@@ -174,7 +189,16 @@ impl VectorSet {
                     }
                 }
             }
-            let mut rows: Vec<(usize, [u8; 16], Q8)> = Vec::new();
+            let mut set = VectorSet::of_docs(docs);
+            let rows = conn
+                .query_row(
+                    "SELECT count(*) FROM chunks c
+                     JOIN vectors v ON v.hash = c.hash AND v.model = ?1",
+                    [&model.0],
+                    |r| r.get::<_, i64>(0),
+                )
+                .map_or(0, |n| usize::try_from(n).unwrap_or(0));
+            let mut sized = false;
             if let Ok(mut query) = conn.prepare(
                 "SELECT c.doc, c.hash, v.vec FROM chunks c
                  JOIN vectors v ON v.hash = c.hash AND v.model = ?1 ORDER BY c.id",
@@ -194,12 +218,15 @@ impl VectorSet {
                         ) else {
                             continue;
                         };
-                        rows.push((i, hash, q));
+                        if !sized {
+                            sized = true;
+                            set.make_room(rows, q.vec.len());
+                        }
+                        set.add_row(i, hash, &q);
                     }
                 }
             }
-            let dims = rows.first().map_or(0, |(_, _, q)| q.vec.len());
-            VectorSet::from_parts(dims, docs, rows)
+            set
         })
     }
 
