@@ -897,7 +897,7 @@ impl Postman {
                 let then = Some(OutboxThen::Unsure);
                 self.moved(&taken, State::Sending, State::Unsure, Some(why), None, then)
             }
-            After::Back => self.came_back(&taken),
+            After::Back => self.settle(Owed::Back(taken.clone())),
             After::Box(why) => {
                 self.never_entered(row, why, tried);
                 self.inner.ops.set_note(&taken.id, note);

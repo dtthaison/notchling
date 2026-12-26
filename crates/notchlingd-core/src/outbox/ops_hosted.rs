@@ -355,10 +355,6 @@ pub enum Ahead {
 }
 
 impl OutboxOps {
-    pub(crate) fn is_followed(&self) -> bool {
-        self.room.can_follow(topics::OUTBOX)
-    }
-
     pub fn send_awaited(&self, args: &SendArgs) -> Result<Row, ApiError> {
         self.send_as(args, true)
     }

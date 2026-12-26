@@ -1,4 +1,4 @@
-use super::outbox::{OutboxFeed, Status};
+use super::outbox::{Button, OutboxFeed, Status};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
 use serde_json::{json, Value};
@@ -133,4 +133,22 @@ fn a_copy_written_while_the_row_waited_does_not_hide_a_maybe_sent_row() {
     assert_eq!(texts(&feed, &waiting), ["a long message"]);
     let after = transcript(&[("a long message", (attempt + 2_000) as f64 / 1000.0)]);
     assert!(texts(&feed, &after).is_empty());
+}
+
+#[test]
+fn a_message_taken_back_offers_no_mark_as_sent_and_holds_nothing() {
+    let mut taken = wire("a", "unsure", "commit it");
+    taken["why"] = json!("taken_back");
+    taken["asideMs"] = json!(UNSURE_MS);
+    let mut behind = wire("b", "queued", "and push");
+    behind["why"] = Value::Null;
+    behind["position"] = json!(2);
+    behind["queuedMs"] = json!(QUEUED_MS + 1);
+    let mut feed = OutboxFeed::default();
+    feed.seed(&[taken, behind]);
+    let earlier = transcript(&[("commit it", WRITTEN)]);
+    let shown = feed.bubbles_for_in_at(&job(), &earlier, UNSURE_MS);
+    let statuses: Vec<_> = shown.iter().map(|b| b.status.clone()).collect();
+    assert_eq!(statuses, [Status::NotSent, Status::Queued]);
+    assert_eq!(shown[0].buttons, [Button::Retry, Button::Remove]);
 }

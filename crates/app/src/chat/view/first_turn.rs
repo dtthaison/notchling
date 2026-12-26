@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use notchling_engine::outbox::Via;
@@ -9,8 +10,10 @@ use serde_json::Value;
 
 use super::load::place;
 use super::{now_ms, ChatView};
+use crate::acting::{Acting, Request};
 use crate::chat::activity::{self, Activity};
 use crate::chat::data::Session;
+use crate::chat::outbox::{Bubble, OutboxRow};
 use crate::chat::sidebar::is_unstarted_draft;
 use crate::tools::live::{mark_working, Follow, ToolLive};
 use crate::tools::requests::is_draft;
@@ -42,6 +45,22 @@ impl Starting {
         });
         replaced || now.saturating_duration_since(self.since) >= START_WAIT
     }
+}
+
+#[derive(Default)]
+pub struct PutBack {
+    boxed: HashSet<(String, i64)>,
+    leaving: HashSet<(String, i64)>,
+}
+
+impl PutBack {
+    pub fn hide(&self, bubbles: &mut Vec<Bubble>) {
+        bubbles.retain(|bubble| !self.leaving.iter().any(|(id, _)| *id == bubble.id));
+    }
+}
+
+fn holds_whole(draft: &str, text: &str) -> bool {
+    format!("\n\n{draft}\n\n").contains(&format!("\n\n{text}\n\n"))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,16 +164,52 @@ impl ChatView {
     }
 
     pub(super) fn put_back_taken(&mut self, cx: &mut Context<Self>) {
-        for back in self.source.taken_back() {
-            if back.via == Via::Agent {
+        let Some(agent) = self.selected_session().map(|s| s.agent.clone()) else {
+            return;
+        };
+        let editing = self.tools.editing.as_ref();
+        if agent.node.is_some()
+            || editing.is_some_and(|editing| editing.chat_row == agent.id)
+            || self.acting(cx) != Acting::On
+        {
+            return;
+        }
+        for back in self.source.outbox_rows(&agent).into_iter().rev() {
+            let key = (back.id.clone(), back.updated_ms);
+            let ours = back.is_taken_back() && back.via != Via::Agent;
+            if !ours || self.tools.put_back.leaving.contains(&key) {
                 continue;
             }
-            let key = &back.session;
-            let mut agents = self.sessions.iter().map(|s| &s.agent);
-            let shown = agents.find(|a| a.outbox_key() == *key || self.effective_id(&a.id) == *key);
-            let row = shown.map_or_else(|| key.clone(), |a| a.id.clone());
-            self.put_text_back(&row, back.text, cx);
+            let fresh = self.tools.put_back.boxed.insert(key);
+            if fresh && !holds_whole(self.tools.draft(&agent.id), &back.text) {
+                self.put_text_back(&agent.id, back.text.clone(), cx);
+            }
+            let draft = self.tools.draft(&agent.id).to_owned();
+            if self.save_draft(&agent.id, &draft, cx) {
+                self.drop_put_back(back, cx);
+            }
         }
+    }
+
+    fn drop_put_back(&mut self, back: OutboxRow, cx: &mut Context<Self>) {
+        let request = Request::outbox_remove(&back.id, &back.session);
+        let key = (back.id, back.updated_ms);
+        self.tools.put_back.leaving.insert(key.clone());
+        let actions = self.acts(cx).actions;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { actions.send_full(&request) })
+                .await;
+            if result.is_err() {
+                this.update(cx, |view, cx| {
+                    view.tools.put_back.leaving.remove(&key);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     pub(super) fn first_message_failed(&mut self, id: &str, text: &str) {

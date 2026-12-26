@@ -616,11 +616,6 @@ impl SessionSource {
         state.daemon
     }
 
-    pub fn taken_back(&self) -> Vec<OutboxRow> {
-        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.outbox.taken_back()
-    }
-
     pub fn turn_began(&self, row: &str) {
         let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.link == Link::Daemon && state.tools.began(row) {

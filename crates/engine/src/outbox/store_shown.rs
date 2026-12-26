@@ -99,6 +99,20 @@ impl OutboxStore {
         })
     }
 
+    pub fn take_back(&self, id: &str, now_ms: i64) -> Result<bool, String> {
+        let why = Why::TakenBack.stored().map(Why::as_str);
+        let changed = self
+            .lock()
+            .execute(
+                "UPDATE outbox SET state = 'unsure', why = ?2, unsent = 1, next_ms = NULL,
+                     updated_ms = ?3, aside_at_ms = NULL, aside_ms = ?3
+                 WHERE id = ?1 AND state = 'sending'",
+                params![id, why, now_ms],
+            )
+            .map_err(db_err)?;
+        Ok(changed > 0)
+    }
+
     pub fn forget_by(&self, id: &str) -> Result<(), String> {
         let mut db = self.lock();
         let tx = db

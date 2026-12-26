@@ -548,6 +548,8 @@ chat-starting-tool = Starting { $tool }…
 # Shown once above the reply box, with the message put back in it: Notchling restarted while a new session was starting, so nobody knows if the message went in.
 chat-start-lost = Lost track of this session while it started. If it isn't in the Sidebar, send your message again.
 chat-outbox-maybe = May already be in the session
+# Stop caught this message before it reached the session. It stays here until the person sends it again or removes it.
+chat-outbox-not-sent = Not sent
 # $time is minutes and seconds, such as 1:42: when the messages behind an unsure one go on.
 chat-outbox-hold-left = Next messages go in { $time }
 # $count is how many messages Notchling joined into one before sending.

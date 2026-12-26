@@ -16,7 +16,7 @@ use notchling_engine::tools::codex::models;
 use notchling_engine::transcript::model::Conversation;
 use serde_json::Value;
 
-use super::first_turn::{FirstTurn, Starting};
+use super::first_turn::{FirstTurn, PutBack, Starting};
 use super::outbox_rows::{begin, Editing};
 use super::ChatView;
 use crate::acting::{Acting, Request};
@@ -103,6 +103,7 @@ pub struct ChatTools {
     pub outgoing: HashMap<String, Vec<Outgoing>>,
     pub starting: HashMap<String, Starting>,
     pub first: HashMap<String, FirstTurn>,
+    pub put_back: PutBack,
     pub stop_named: HashSet<String>,
     pub adopted: HashMap<String, String>,
     pub answered: HashSet<String>,
@@ -163,6 +164,7 @@ impl ChatTools {
             outgoing: HashMap::new(),
             starting: HashMap::new(),
             first: HashMap::new(),
+            put_back: PutBack::default(),
             stop_named: HashSet::new(),
             adopted: HashMap::new(),
             answered: HashSet::new(),
@@ -321,6 +323,7 @@ impl ChatView {
             crate::chat::outbox::offer_terminal(&mut bubbles);
         }
         self.explain_busy(&mut bubbles);
+        self.tools.put_back.hide(&mut bubbles);
         bubbles
     }
 
@@ -371,10 +374,9 @@ impl ChatView {
         cx.set_global(SavedDrafts(self.tools.drafts.clone()));
     }
 
-    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) {
-        if let Some(dir) = self.drafts_dir() {
-            let _ = crate::chat::drafts::put(&dir, id, text);
-        }
+    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) -> bool {
+        self.drafts_dir()
+            .is_none_or(|dir| crate::chat::drafts::put(&dir, id, text).is_ok())
     }
 
     fn drafts_dir(&self) -> Option<std::path::PathBuf> {

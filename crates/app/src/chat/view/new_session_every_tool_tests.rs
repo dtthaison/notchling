@@ -1,8 +1,10 @@
 use super::super::super::first_turn::START_WAIT;
 use super::*;
+use crate::chat::outbox::Status;
 use notchling_engine::contract::Tool as Provider;
-use notchling_engine::sessions::AgentGroup;
+use notchling_engine::sessions::{AgentGroup, NodeRef};
 use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const MINUTES: i64 = 150_000;
@@ -722,42 +724,198 @@ fn the_late_end_of_an_earlier_start_is_never_taken_for_the_next_one(cx: &mut Tes
     }
 }
 
-#[gpui::test]
-fn a_message_taken_back_by_stop_returns_to_the_box(cx: &mut TestAppContext) {
-    for (via, back) in [("chat", true), ("phone", true), ("agent", false)] {
+struct Removes(Fake, Arc<AtomicBool>);
+
+impl Transport for Removes {
+    fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
+        let answer = self.0.call(op, args)?;
+        match op == "outbox.remove" && self.1.load(Ordering::SeqCst) {
+            true => Err(ClientError::Closed),
+            false => Ok(answer),
+        }
+    }
+}
+
+struct Stopped {
+    w: Walk,
+    row: Session,
+    calls: Calls,
+    actions: Arc<Actions>,
+    link_down: Arc<AtomicBool>,
+}
+
+impl Stopped {
+    fn new(cx: &mut TestAppContext, node: Option<&str>) -> Stopped {
         let mut w = Walk::new(cx, Provider::Antigravity);
-        let real = w.case.real;
         let draft = start(&w.chat, &mut w.window, w.case);
         w.like = Some(real_row(&w.chat, &mut w.window, &draft, &draft));
-        let idle = w.row(real, AgentGroup::Completed);
-        let (chat, window, _) = open(cx, real);
+        let id = match node {
+            Some(node) => format!("{node}/{}", w.case.real),
+            None => w.case.real.to_owned(),
+        };
+        let mut row = w.row(&id, AgentGroup::Completed);
+        row.agent.node = node.map(|node| NodeRef {
+            id: node.to_owned(),
+            name: "mini".to_owned(),
+            online: true,
+        });
+        let (chat, window, calls) = open(cx, w.case.real);
         (w.chat, w.window) = (chat, window);
-        w.list(&[&idle], talk(true));
-        w.edit(|view, cx| {
-            view.select(real, cx);
-            view.put_draft(real, SECOND.to_owned(), cx);
-        });
-        let row = json!({"id": "o1", "session": real, "tool": "antigravity", "kind": "prompt",
-                         "text": FIRST, "state": "sending", "position": 1, "queuedMs": 1,
-                         "updatedMs": 1, "via": via});
-        tell(
-            &w.chat,
-            &mut w.window,
-            "outbox.changed",
-            json!({"row": row}),
-        );
-        w.list(&[&idle], talk(true));
-        let gone = json!({"id": "o1", "session": real, "why": "taken_back"});
-        tell(&w.chat, &mut w.window, "outbox.removed", gone);
-        for _ in 0..2 {
-            w.list(&[&idle], talk(true));
+        let link_down = Arc::new(AtomicBool::new(false));
+        let fake = Fake(calls.clone(), id, None);
+        let actions = Arc::new(Actions::over(Box::new(Removes(fake, link_down.clone()))));
+        actions.refresh();
+        w.window
+            .update(|_, cx| cx.set_global(AppActions(actions.clone())));
+        Stopped {
+            w,
+            row,
+            calls,
+            actions,
+            link_down,
         }
-        let text = w.edit(|view, cx| view.tools.editor.read(cx).text().to_owned());
-        let both = format!("{FIRST}\n\n{SECOND}");
-        assert_eq!(text, if back { both.as_str() } else { SECOND }, "{via}");
-        w.edit(|view, _| {
-            let agent = &view.selected_session().unwrap().agent;
-            assert!(view.source.outbox_rows(agent).is_empty(), "{via}");
-        });
     }
+
+    fn link(&self, up: bool) {
+        self.link_down.store(!up, Ordering::SeqCst);
+        self.actions.refresh();
+    }
+
+    fn select(&mut self) {
+        let id = self.row.agent.id.clone();
+        self.list();
+        self.w.edit(|view, cx| view.select(&id, cx));
+        self.list();
+    }
+
+    fn list(&mut self) {
+        let row = self.row.clone();
+        self.w.list(&[&row], talk(true));
+        self.w.window.run_until_parked();
+    }
+
+    fn typed(&mut self, text: &str) {
+        let id = self.row.agent.id.clone();
+        let text = text.to_owned();
+        self.w.edit(|view, cx| view.put_draft(&id, text, cx));
+    }
+
+    fn take_back(&mut self, id: &str, text: &str, via: &str, at: i64) {
+        let row = json!({"id": id, "session": self.row.agent.id, "tool": "antigravity",
+                         "kind": "prompt", "text": text, "state": "unsure",
+                         "why": "taken_back", "position": 1, "queuedMs": at,
+                         "updatedMs": at, "asideMs": at, "via": via});
+        let data = json!({"row": row});
+        tell(&self.w.chat, &mut self.w.window, "outbox.changed", data);
+    }
+
+    fn left(&mut self, id: &str, why: &str) {
+        let data = json!({"id": id, "session": self.row.agent.id, "why": why});
+        tell(&self.w.chat, &mut self.w.window, "outbox.removed", data);
+    }
+
+    fn boxed(&mut self) -> String {
+        self.w
+            .edit(|view, cx| view.tools.editor.read(cx).text().to_owned())
+    }
+
+    fn bubbles(&mut self) -> Vec<Status> {
+        self.w.edit(|view, _| {
+            let bubbles = view.outbox_bubbles();
+            bubbles.into_iter().map(|bubble| bubble.status).collect()
+        })
+    }
+
+    fn removes(&self) -> Vec<String> {
+        let calls = self.calls.lock().unwrap();
+        let removes = calls.iter().filter(|(op, _)| op == "outbox.remove");
+        removes
+            .map(|(_, args)| args["id"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+}
+
+#[gpui::test]
+fn a_message_taken_back_by_stop_moves_from_the_outbox_to_the_box(cx: &mut TestAppContext) {
+    for via in ["chat", "phone"] {
+        let mut s = Stopped::new(cx, None);
+        s.take_back("o1", FIRST, via, 1);
+        s.take_back("o2", "and this", via, 2);
+        s.list();
+        assert!(s.removes().is_empty(), "no Chat shows the session yet");
+        s.select();
+        let both = format!("{FIRST}\n\nand this");
+        assert_eq!(s.boxed(), both, "{via}");
+        assert_eq!(s.bubbles(), [], "it stands in the box");
+        s.left("o1", "removed");
+        s.left("o2", "removed");
+        s.list();
+        assert_eq!(s.boxed(), both, "{via}");
+        assert_eq!(s.removes().len(), 2, "asked once each");
+    }
+}
+
+#[gpui::test]
+fn a_taken_back_message_goes_above_what_was_typed_and_only_once(cx: &mut TestAppContext) {
+    let mut s = Stopped::new(cx, None);
+    s.select();
+    s.typed(SECOND);
+    s.link(false);
+    s.take_back("o1", FIRST, "chat", 1);
+    s.list();
+    let both = format!("{FIRST}\n\n{SECOND}");
+    assert_eq!(s.boxed(), both);
+    assert_eq!(s.bubbles(), [Status::NotSent], "it could not leave yet");
+    s.typed("sent in another way");
+    s.link(true);
+    s.list();
+    assert_eq!(s.removes(), ["o1", "o1"], "asked again once it can");
+    s.left("o1", "removed");
+    s.list();
+    assert_eq!(s.boxed(), "sent in another way");
+    assert_eq!(s.bubbles(), []);
+    s.take_back("o1", FIRST, "chat", 9);
+    s.list();
+    let again = format!("{FIRST}\n\nsent in another way");
+    assert_eq!(s.boxed(), again, "sent again and stopped again");
+}
+
+#[gpui::test]
+fn a_draft_that_already_holds_the_message_is_not_filled_twice(cx: &mut TestAppContext) {
+    let mut s = Stopped::new(cx, None);
+    s.select();
+    let kept = format!("{FIRST}\n\n{SECOND}");
+    s.typed(&kept);
+    s.take_back("o1", FIRST, "chat", 1);
+    s.list();
+    assert_eq!(s.boxed(), kept);
+    assert_eq!(s.removes(), ["o1"], "Chat ended before it could ask");
+}
+
+#[gpui::test]
+fn an_agents_taken_back_message_stays_in_the_outbox_as_not_sent(cx: &mut TestAppContext) {
+    let mut s = Stopped::new(cx, None);
+    s.select();
+    s.typed(SECOND);
+    s.take_back("o1", FIRST, "agent", 1);
+    s.list();
+    assert_eq!(s.boxed(), SECOND);
+    assert_eq!(s.bubbles(), [Status::NotSent]);
+    assert!(s.removes().is_empty());
+}
+
+#[gpui::test]
+fn only_the_mac_that_runs_the_session_gets_the_message_back(cx: &mut TestAppContext) {
+    let mut s = Stopped::new(cx, Some("fedcba9876543210"));
+    s.select();
+    s.typed(SECOND);
+    s.take_back("o1", FIRST, "chat", 1);
+    s.list();
+    assert_eq!(s.boxed(), SECOND);
+    assert_eq!(s.bubbles(), [Status::NotSent]);
+    assert!(s.removes().is_empty());
+    s.left("o1", "taken_back");
+    s.list();
+    assert_eq!(s.boxed(), SECOND);
+    assert_eq!(s.bubbles(), []);
 }

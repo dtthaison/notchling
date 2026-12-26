@@ -23,7 +23,8 @@ pub(crate) fn wire(row: &Row, position: usize, note: Option<&str>, shown: Option
     if let Some(why) = why {
         out["why"] = json!(why.as_str());
     }
-    let tried = matches!(row.state, State::Unsure | State::Sending | State::InQueue);
+    let tried = matches!(row.state, State::Unsure | State::Sending | State::InQueue)
+        && row.why != Some(Why::TakenBack);
     if let Some(attempt) = row.attempt_ms.filter(|_| tried) {
         out["attemptMs"] = json!(attempt);
     }

@@ -315,8 +315,11 @@ impl Kept {
                 read |= self.refresh_tool(index, now, rule);
             }
         }
-        let running = self.running.get();
-        let ours = running.map(|running| running()).unwrap_or_default();
+        let mut ours = self.runs();
+        for index in self.just_ended(&ours) {
+            read |= self.refresh_tool(index, now, rule);
+            ours = self.runs();
+        }
         let left = self.left.get().map(|left| left.held()).unwrap_or_default();
         let mut state = lock(&self.state);
         let moved = state.ours != ours || state.left != left;
@@ -325,6 +328,32 @@ impl Kept {
         if read || moved {
             self.note(&mut state);
         }
+    }
+
+    fn runs(&self) -> HashSet<String> {
+        self.running.get().map(|runs| runs()).unwrap_or_default()
+    }
+
+    fn just_ended(&self, ours: &HashSet<String>) -> Vec<usize> {
+        let mut state = lock(&self.state);
+        let State {
+            ours: before,
+            tools,
+            ..
+        } = &mut *state;
+        let ended = |agent: &Agent| {
+            agent.group == AgentGroup::Working
+                && before.contains(&agent.id)
+                && !ours.contains(&agent.id)
+        };
+        let mut again = Vec::new();
+        for (index, tool) in tools.iter_mut().enumerate() {
+            if tool.rows.value.iter().flatten().any(ended) {
+                tool.rows.read_at = 0;
+                again.push(index);
+            }
+        }
+        again
     }
 
     fn jobs_due(&self, state: &State, now: i64, rule: Rule) -> bool {

@@ -470,3 +470,26 @@ fn a_working_row_the_daemon_cannot_stop_says_it_runs_elsewhere() {
     lock(&runs).insert("codex:terminal".to_owned());
     assert_eq!(elsewhere_of(&rig, AT + 2), ids(&["codex:left"]));
 }
+
+#[test]
+fn a_turn_that_just_ended_is_read_again_and_never_called_elsewhere() {
+    let rig = Rig::watched();
+    let runs = runs_of(&rig);
+    lock(&runs).insert("codex:here".to_owned());
+    rig.first
+        .give(vec![agent("codex:here", AgentGroup::Working, 1)]);
+    assert_eq!(elsewhere_of(&rig, AT), [""; 0]);
+    let reads = rig.reads();
+    rig.first.give(vec![done("codex:here")]);
+    lock(&runs).clear();
+    assert_eq!(elsewhere_of(&rig, AT + 1), [""; 0]);
+    let rows = rig.every.agents(AT + 1);
+    let row = rows.iter().find(|a| a.id == "codex:here").unwrap();
+    assert_eq!(row.group, AgentGroup::Completed);
+    assert_eq!(rig.reads(), (reads.0 + 1, reads.1), "that tool, once");
+    rig.first
+        .give(vec![agent("codex:here", AgentGroup::Working, 1)]);
+    rig.mark("one/rollout.jsonl");
+    let later = AT + 2 * CACHE_MS;
+    assert_eq!(elsewhere_of(&rig, later), ["codex:here"], "a terminal's");
+}

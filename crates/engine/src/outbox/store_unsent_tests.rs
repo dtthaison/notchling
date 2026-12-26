@@ -120,3 +120,30 @@ fn a_database_from_before_the_mark_gets_the_column_and_keeps_its_rows() {
         .unwrap();
     assert_eq!(version, crate::store::SCHEMA);
 }
+
+#[test]
+fn a_message_taken_back_holds_nothing_and_an_older_daemon_still_reads_it() {
+    let tmp = TempDir::new("outbox-taken-back");
+    let store = OutboxStore::open(tmp.root()).unwrap();
+    let id = store.insert(&new("hi"), 1).unwrap().id;
+    let behind = store.insert(&new("next"), 2).unwrap().id;
+    assert!(!store.take_back(&id, 3).unwrap(), "it isn't on its way");
+    store.take(&id, 3).unwrap().unwrap();
+    assert!(store.take_back(&id, 4).unwrap());
+    let row = store.get(&id).unwrap().unwrap();
+    assert_eq!((row.state, row.why), (State::Unsure, Some(Why::TakenBack)));
+    assert_eq!((row.aside_ms, row.next_ms), (Some(4), None));
+    assert_eq!(store.head("s").unwrap().map(|head| head.id), Some(behind));
+    let db = store::open(tmp.root()).unwrap();
+    let stored: String = db
+        .query_row("SELECT why FROM outbox WHERE id = ?1", [&id], |r| r.get(0))
+        .unwrap();
+    assert_eq!(stored, "restart", "a word every daemon knows");
+    let queued = store.requeue(&id, &[State::Unsure], false, 5);
+    assert_eq!(queued, Ok(Change::Done));
+    let again = store.get(&id).unwrap().unwrap();
+    assert_eq!(
+        (again.state, again.why, again.unsent),
+        (State::Queued, None, false)
+    );
+}

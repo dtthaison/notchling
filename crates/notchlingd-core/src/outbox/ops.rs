@@ -834,7 +834,7 @@ impl OutboxOps {
     fn remove(&self, args: &Value) -> Result<Value, ApiError> {
         let row = self.row(args)?;
         let marked = flag(args, "sent");
-        if marked && row.state != State::Unsure {
+        if marked && (row.state != State::Unsure || row.why == Some(Why::TakenBack)) {
             return Err(bad(NOT_UNSURE));
         }
         self.remove_row(&row, marked.then_some(State::Unsure), marked)

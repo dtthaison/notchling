@@ -89,6 +89,7 @@ fn only_the_words_an_older_daemon_knows_are_stored() {
     assert_eq!(Why::Checking.stored(), None);
     assert_eq!(Why::Unreadable.stored(), None);
     assert_eq!(Why::LoginNeeded.stored(), None);
+    assert_eq!(Why::TakenBack.stored(), Some(Why::Restart));
     for why in [
         Why::Dialog,
         Why::Queue,

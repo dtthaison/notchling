@@ -204,6 +204,7 @@ fn every_status_has_words_and_every_button_a_label_and_an_id() {
         ),
         (Status::Sent, "Sent"),
         (Status::MayBeIn, "May already be in the session"),
+        (Status::NotSent, "Not sent"),
         (
             Status::BoxHasText("other words".into()),
             "Box has other text: other words",

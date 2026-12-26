@@ -220,6 +220,19 @@ fn an_unsure_reply_says_it_may_already_be_in() {
 }
 
 #[test]
+fn a_reply_stop_caught_says_it_never_went_in() {
+    let r = rig();
+    let row = r.send("job-idle", "stop me");
+    r.ops.store().take(&row.id, T0).unwrap().unwrap();
+    assert!(r.ops.store().take_back(&row.id, T0).unwrap());
+    let refused = super::refusal(&rows(&r)[0], None);
+    assert_eq!(
+        refused.message,
+        "The session was stopped before the message went in."
+    );
+}
+
+#[test]
 fn reply_returns_queued_shape_when_in_queue() {
     let r = rig();
     r.verifier.waits.lock().unwrap().push_back(Verdict::InQueue);
