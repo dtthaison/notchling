@@ -444,6 +444,29 @@ fn a_yes_without_the_prompts_id_is_refused_and_a_no_is_not() {
 }
 
 #[test]
+fn always_is_not_given_for_the_session_only_when_both_are_offered() {
+    let w = world();
+    w.permission_with(
+        7,
+        json!([
+            {"optionId": "allow_once", "name": "Allow Once", "kind": "allow_once"},
+            {"optionId": "allow_session", "name": "Allow for Session", "kind": "allow_always"},
+            {"optionId": "allow_always", "name": "Always Allow", "kind": "allow_always"},
+            {"optionId": "reject_once", "name": "Deny", "kind": "reject_once"}]),
+    );
+    w.call(
+        ops::SESSION_PERMISSION,
+        json!({"id": w.id, "decision": "always", "rpcId": w.asked()}),
+    )
+    .unwrap();
+    until("the host's answer", || !w.reply_to(7).is_empty());
+    assert_eq!(
+        w.reply_to(7)[0]["result"]["outcome"]["optionId"],
+        json!("allow_always")
+    );
+}
+
+#[test]
 fn a_decision_names_the_prompt_it_read() {
     let w = world();
     w.permission(7);

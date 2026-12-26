@@ -217,9 +217,10 @@ impl SessionAsks {
         self.open(caller, args, action, &target.id, change, false)
     }
 
-    fn read_question(&self, id: &str) -> Option<Vec<Value>> {
+    fn read_question(&self, id: &str) -> Option<(Vec<Value>, Option<Value>)> {
         let reply = (self.run)(ops::SESSION_QUESTION, &json!({"id": id})).ok()?;
-        clean_items(reply.get("items")?)
+        let items = clean_items(reply.get("items")?)?;
+        Some((items, reply.get("askId").cloned()))
     }
 
     fn read_dialog(&self, id: &str) -> Result<Value, ApiError> {
@@ -244,8 +245,16 @@ impl SessionAsks {
             text_of(args, "id", CHOOSE_USAGE).is_ok_and(crate::outbox_ops::is_notchling_row);
         let tool = if hosted { "notchling" } else { "claude" };
         let aimed = self.aimed(caller, args, CHOOSE_USAGE, tool)?;
-        let items = match args.get("question").and_then(|q| q.get("items")) {
-            Some(raw) => clean_items(raw).ok_or_else(|| bad(CHOOSE_USAGE))?,
+        let (items, ask) = match args.get("question").and_then(|q| q.get("items")) {
+            Some(raw) => {
+                let items = clean_items(raw).ok_or_else(|| bad(CHOOSE_USAGE))?;
+                let ask = hosted
+                    .then(|| self.read_question(&aimed.0.id))
+                    .flatten()
+                    .filter(|(open, _)| question_key(&json!(open)) == question_key(&json!(items)))
+                    .and_then(|(_, ask)| ask);
+                (items, ask)
+            }
             None => self.read_question(&aimed.0.id).ok_or_else(|| {
                 bad("No question is open in that session.").with_reason("no_question")
             })?,
@@ -259,10 +268,13 @@ impl SessionAsks {
             .zip(&labels)
             .map(|(item, label)| format!("{}: {label}", item["question"].as_str().unwrap_or("")))
             .collect();
-        let extra = json!({
+        let mut extra = json!({
             "question": {"items": items, "answers": answers},
             "message": shown.join("\n"),
         });
+        if let Some(ask) = ask {
+            extra["askId"] = ask;
+        }
         self.raise(caller, args, Action::Choose, aimed, extra)
     }
 
@@ -424,11 +436,14 @@ impl SessionAsks {
                 &json!({"id": id, "title": change["title"], "number": change["number"],
                     "label": change["label"]}),
             ),
-            Action::Choose => (self.run)(
-                ops::SESSION_ANSWER,
-                &json!({"id": id, "answers": change["question"]["answers"],
-                    "question": {"items": change["question"]["items"]}}),
-            ),
+            Action::Choose => {
+                let mut answer = json!({"id": id, "answers": change["question"]["answers"],
+                    "question": {"items": change["question"]["items"]}});
+                if let Some(ask) = change.get("askId") {
+                    answer["askId"] = ask.clone();
+                }
+                (self.run)(ops::SESSION_ANSWER, &answer)
+            }
             Action::Tune if change["tool"] == json!("notchling") => (self.run)(
                 ops::AGENT_SET_OPTION,
                 &json!({"id": id, "config": change["option"], "value": change["value"]}),

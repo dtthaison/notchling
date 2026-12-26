@@ -345,7 +345,16 @@ fn closing_answers_what_waits_fails_held_prompts_and_keeps_the_turn() {
     ask(&mut st, "q", 101.0);
     said(&rx);
     let replies = st.close().unwrap();
-    assert_eq!(replies, [(json!(7), cancelled()), (json!("q"), json!({}))]);
+    let unanswered = json!({"notchling": {"unanswered": true}});
+    let mut dismissed = cancelled();
+    dismissed["_meta"] = unanswered.clone();
+    assert_eq!(
+        replies,
+        [
+            (json!(7), dismissed),
+            (json!("q"), json!({"_meta": unanswered}))
+        ]
+    );
     assert_eq!(st.phase(), Phase::Closing { turn: true });
     assert!(st.permission().is_none());
     assert_eq!(
@@ -460,8 +469,11 @@ fn a_permission_or_question_is_shown_only_while_ready() {
                 assert_eq!(said.len(), 2);
             }
             Phase::Starting | Phase::Loading => {
-                assert_eq!(replies, [(json!(7), cancelled())]);
-                assert_eq!(asked, [(json!("q"), json!({}))]);
+                let unanswered = json!({"notchling": {"unanswered": true}});
+                let mut dismissed = cancelled();
+                dismissed["_meta"] = unanswered.clone();
+                assert_eq!(replies, [(json!(7), dismissed)]);
+                assert_eq!(asked, [(json!("q"), json!({"_meta": unanswered}))]);
                 assert!(st.permission().is_none());
                 assert!(st.answer_ask("q", None).is_err());
                 assert_eq!(said(&rx), []);
@@ -549,6 +561,7 @@ fn cancel_answers_what_waits_and_tells_the_host_only_mid_turn() {
         assert_eq!(notify, phase == Phase::Working, "{phase:?}");
         let ready = matches!(phase, Phase::Idle | Phase::Working);
         assert_eq!(replies.len(), usize::from(ready), "{phase:?}");
+        assert!(replies.iter().all(|(_, r)| r.get("_meta").is_none()));
         assert_eq!(said(&rx).len(), usize::from(ready));
         assert_eq!(st.phase(), phase);
     }

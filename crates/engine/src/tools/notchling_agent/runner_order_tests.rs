@@ -50,7 +50,7 @@ fn a_permission_asked_before_the_session_loaded_is_cancelled_and_not_shown() {
     until("the reply", || !responses(&host, 7).is_empty());
     assert_eq!(
         responses(&host, 7)[0]["result"],
-        json!({"outcome": {"outcome": "cancelled"}})
+        json!({"outcome": {"outcome": "cancelled"}, "_meta": {"notchling": {"unanswered": true}}})
     );
     assert!(rig.runner.permission("old").is_none());
     assert_eq!(settled(&rig), []);

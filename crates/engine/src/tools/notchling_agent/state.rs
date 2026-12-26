@@ -109,6 +109,11 @@ fn unanswered() -> Value {
     json!({"notchling": {"unanswered": true}})
 }
 
+fn left_open((id, mut result): Reply) -> Reply {
+    result["_meta"] = unanswered();
+    (id, result)
+}
+
 pub(super) fn cancelled() -> Value {
     json!({"outcome": {"outcome": "cancelled"}})
 }
@@ -432,7 +437,7 @@ impl St {
                 self.permission = Some((permission, now));
                 old.into_iter().map(|p| (p.rpc_id, cancelled())).collect()
             }
-            Phase::Starting | Phase::Loading => vec![(permission.rpc_id, cancelled())],
+            Phase::Starting | Phase::Loading => vec![left_open((permission.rpc_id, cancelled()))],
             Phase::Closing { .. } | Phase::Gone => Vec::new(),
         }
     }
@@ -462,7 +467,7 @@ impl St {
                 });
                 old.into_iter().map(|id| (id, json!({}))).collect()
             }
-            Phase::Starting | Phase::Loading => vec![(rpc_id.clone(), json!({}))],
+            Phase::Starting | Phase::Loading => vec![left_open((rpc_id.clone(), json!({})))],
             Phase::Closing { .. } | Phase::Gone => Vec::new(),
         }
     }
@@ -633,7 +638,7 @@ impl St {
         if !self.phase.open() {
             return None;
         }
-        let replies = self.settle();
+        let replies = self.settle().into_iter().map(left_open).collect();
         self.fail_held(&RunError::Closing.to_string());
         self.tell_loads(|| Err(RunError::Closing));
         self.phase = Phase::Closing { turn: self.busy() };

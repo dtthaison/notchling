@@ -89,14 +89,27 @@ fn session_choose_reads_and_answers_the_ask_through_its_card() {
     ask(&w, "q1", json!(["a.rs", "b.rs"]));
     let question = w.call(ops::SESSION_QUESTION, json!({"id": w.id})).unwrap();
     assert_eq!(question["items"][0]["options"], json!(["a.rs", "b.rs"]));
-    w.call(ops::SESSION_ANSWER, json!({"id": w.id, "answers": [[1]]}))
-        .unwrap();
+    let named = json!({"id": w.id, "answers": [[1]], "askId": question["askId"]});
+    w.call(ops::SESSION_ANSWER, named.clone()).unwrap();
     until("the host's answer", || !reply(&w, "q1").is_empty());
     assert_eq!(reply(&w, "q1")[0]["result"], json!({"answer": "a.rs"}));
-    let e = w
-        .call(ops::SESSION_ANSWER, json!({"id": w.id, "answers": [[1]]}))
-        .unwrap_err();
+    let e = w.call(ops::SESSION_ANSWER, named).unwrap_err();
     assert_eq!(e.message, crate::agent_cards::ALREADY);
+}
+
+#[test]
+fn an_answer_that_names_no_ask_answers_nothing() {
+    let w = world();
+    ask(&w, "q1", json!(["a.rs", "b.rs"]));
+    for args in [
+        json!({"id": w.id, "answers": [[1]]}),
+        json!({"id": w.id, "answers": ["a.rs"], "askId": null}),
+    ] {
+        let e = w.call(ops::SESSION_ANSWER, args).unwrap_err();
+        assert_eq!(e.data.as_ref().unwrap()["reason"], "no_prompt_id");
+        assert!(e.message.contains("session.question"), "{}", e.message);
+    }
+    assert!(reply(&w, "q1").is_empty());
 }
 
 #[test]

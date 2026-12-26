@@ -455,6 +455,36 @@ fn a_dialog_that_changed_since_the_card_withdraws_the_yes() {
 }
 
 #[test]
+fn a_chosen_answer_names_the_ask_the_card_was_raised_for() {
+    let r = rig("acts-ask-id");
+    let row = "notchling:kid";
+    r.dir.sessions.lock().unwrap().insert(
+        row.into(),
+        Target {
+            tool: "notchling",
+            ..target(row, "/work/a")
+        },
+    );
+    r.make_child(row, "parent");
+    *r.question.lock().unwrap() = json!({"items": items(), "askId": "q1"});
+    for args in [
+        json!({"id": row, "answers": [[2]]}),
+        json!({"id": row, "answers": [[2]], "question": {"items": items()}}),
+    ] {
+        let asked = r.call(ops::SESSION_CHOOSE, args.clone()).unwrap();
+        let card = r.card_of(&asked);
+        r.allow(&card, "mac");
+        let sent = r.calls.lock().unwrap().clone();
+        let answer = sent
+            .iter()
+            .rev()
+            .find(|(op, _)| op == ops::SESSION_ANSWER)
+            .unwrap_or_else(|| panic!("no answer for {args}: {sent:?}"));
+        assert_eq!(answer.1["askId"], json!("q1"), "{args}");
+    }
+}
+
+#[test]
 fn a_question_that_changed_since_the_card_withdraws_the_yes() {
     let r = rig("acts-question");
     with_screen(&r);
