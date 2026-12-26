@@ -69,7 +69,7 @@ use notchling_cluster::core::{SnapAsk, VERSIONS_GAP_MS};
 use notchling_cluster::failover::Failover;
 use notchling_cluster::login_files::LoginStore;
 use notchling_cluster::versions::BridgeFacts;
-use notchling_cluster::{Desired, NodeId};
+use notchling_cluster::{Desired, Job, JobState, NodeId};
 use notchling_cluster_net::{load_or_make, Pins, TcpTls, PORT};
 use notchling_engine::bridge::net::host_name;
 use notchling_engine::control::{Launcher, RealLauncher};
@@ -833,6 +833,21 @@ impl ClusterParts {
         if self.node.is_ok() {
             self.runner.recover();
         }
+    }
+
+    pub fn recover_shells(&self) {
+        let Ok(node) = &self.node else {
+            return;
+        };
+        let node = Arc::downgrade(node);
+        self.shells.recover(Arc::new(move |job| {
+            let state = node.upgrade().and_then(|node| node.state());
+            state.is_some_and(|state| {
+                let open =
+                    |job: &Job| matches!(job.state, JobState::Dispatching | JobState::Running);
+                !state.jobs.get(job).is_some_and(open)
+            })
+        }));
     }
 
     pub fn close(&self) {

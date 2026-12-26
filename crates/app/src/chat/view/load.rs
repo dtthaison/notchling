@@ -274,6 +274,7 @@ impl ChatView {
         let mut all =
             crate::chat::sidebar_completed::with_past(loaded.sessions, &stale, &self.past);
         self.delegated = loaded.delegated;
+        self.tools.held = loaded.held;
         self.pruned = loaded.pruned;
         self.job_parents = loaded.job_parents;
         self.folders_gone = loaded.folders_gone;

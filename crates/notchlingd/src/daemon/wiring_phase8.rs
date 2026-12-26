@@ -19,8 +19,10 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let ops = crate::daemon_wiring_endpoints::wire(ops, wired, layout);
     let ops = crate::daemon_wiring_bots::wire(ops, wired, layout, &checks);
     let ops = crate::file_asks::wire(ops, wired.consent.clone());
+    let limits = wired.limits.clone();
     ops.with_group(std::sync::Arc::new(
-        crate::delegate_followup_ops::DelegateFollowup::for_daemon(layout),
+        crate::delegate_followup_ops::DelegateFollowup::for_daemon(layout)
+            .with_names(std::sync::Arc::new(move |name| limits.claude_named(name))),
     ))
     .with_group(std::sync::Arc::new(
         crate::delegate_escalate_ops::DelegateEscalate::for_daemon(wired.inbox.clone(), layout),

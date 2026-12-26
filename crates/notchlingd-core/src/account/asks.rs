@@ -1,4 +1,6 @@
+use crate::consent_failure::Failure;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
+use crate::control_ops::MOVING;
 use crate::op_group::OpGroup;
 use notchling_engine::accounts::claude::Snapshot;
 use notchling_engine::bridge::net::crypto::sha256_hex;
@@ -300,6 +302,9 @@ impl AccountAsks {
                         .unwrap_or("failed");
                     let failure =
                         crate::refresh_words::card_failure(code, data.and_then(|d| d.get("trace")));
+                    self.consent.finish_use_failing(&row, Err(failure));
+                } else if e.data.as_ref().is_some_and(|d| d["reason"] == MOVING) {
+                    let failure = Failure::new(MOVING, e.message.clone());
                     self.consent.finish_use_failing(&row, Err(failure));
                 } else {
                     self.consent.finish_use(&row, Err(e.message.clone()));

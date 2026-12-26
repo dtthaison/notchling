@@ -6,9 +6,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use notchling_app::chat::bench_fixture::soak_files;
+use notchling_app::chat::bench_fixture::{soak_files, PROJECT};
 use notchling_engine::bridge::net::files::now_ms;
 use serde_json::{json, Value};
+
+#[path = "../../../transcript/tests/all/memory/fixture.rs"]
+mod fixture;
 
 const SESSIONS: usize = 50;
 const ROUNDS: usize = 100;
@@ -56,9 +59,17 @@ fn rss_mb(pid: u32) -> Option<f64> {
     Some(kb / 1000.0)
 }
 
+fn footprint_mb(pid: u32) -> Option<f64> {
+    let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+    let at = &mut info as *mut libc::rusage_info_v4 as *mut libc::rusage_info_t;
+    let read = unsafe { libc::proc_pid_rusage(pid as i32, libc::RUSAGE_INFO_V4, at) };
+    (read == 0).then_some(info.ri_phys_footprint as f64 / 1e6)
+}
+
 struct Outcome {
     bench: Value,
     rss: Vec<f64>,
+    footprint: Vec<f64>,
 }
 
 fn run_once_so_macos_has_checked_the_new_file() {
@@ -94,6 +105,7 @@ fn run(mode: &str, seconds: u64, root: &Root) -> Outcome {
     });
     let deadline = Instant::now() + Duration::from_secs(seconds * 4 + 90);
     let (mut seen, mut ready, mut json_line, mut rss) = (Vec::new(), false, None, Vec::new());
+    let mut footprint = Vec::new();
     loop {
         assert!(Instant::now() < deadline, "the run took too long: {seen:?}");
         while let Ok(line) = heard.try_recv() {
@@ -111,6 +123,7 @@ fn run(mode: &str, seconds: u64, root: &Root) -> Outcome {
         }
         if ready {
             rss.extend(rss_mb(pid));
+            footprint.extend(footprint_mb(pid));
         }
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -127,6 +140,7 @@ fn run(mode: &str, seconds: u64, root: &Root) -> Outcome {
     Outcome {
         bench: serde_json::from_str(&text).expect("bench-json is JSON"),
         rss,
+        footprint,
     }
 }
 
@@ -206,4 +220,27 @@ fn idle_and_soak_stay_within_budgets() {
         leveled,
         "memory kept growing in the soak: {middle:.1} MB then {last:.1} MB"
     );
+}
+
+#[test]
+#[ignore = "opens a window for minutes over 300 MB of made-up sessions; run it by hand"]
+fn what_visiting_long_sessions_costs() {
+    run_once_so_macos_has_checked_the_new_file();
+    let root = Root::new();
+    let project = root.0.join("claude/projects").join(PROJECT);
+    for n in 0..SESSIONS {
+        let name = format!("soak-{n:03}");
+        fixture::write_session(&project, &name, fixture::size_of_session(n));
+    }
+    for (mode, seconds) in [("idle", IDLE_SECONDS), ("soak", SOAK_SECONDS)] {
+        let ran = run(mode, seconds, &root);
+        let top = |s: &[f64]| s.iter().copied().fold(0.0, f64::max);
+        println!(
+            "memory: app, {mode}: footprint {:.1} MB at the end, {:.1} MB at most, resident {:.1} MB at most, {}",
+            ran.footprint.last().copied().unwrap_or(0.0),
+            top(&ran.footprint),
+            top(&ran.rss),
+            ran.bench
+        );
+    }
 }

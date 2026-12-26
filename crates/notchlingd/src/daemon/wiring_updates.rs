@@ -21,12 +21,14 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     updates.set_consent(&wired.consent);
     let turns = wired.turns.clone();
     let jobs = claude_jobs::path(&layout.data_dir);
+    let shells = wired.cluster.shells.clone();
     updates.set_runs(std::sync::Arc::new(move || {
         let scan = claude_jobs::Scan::new(&RealPids);
         let live = |job: &claude_jobs::Job| !job.finished && job.live_in(&scan);
         Running {
             pauses: turns.working(),
             jobs: claude_jobs::load(&jobs).into_iter().filter(live).count(),
+            shells: shells.open_rows(),
         }
     }));
     ops.with_group(asks.clone())

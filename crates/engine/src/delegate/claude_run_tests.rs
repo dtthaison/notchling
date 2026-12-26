@@ -19,6 +19,7 @@ fn target(dir: Option<&str>) -> ClaudeTarget {
     ClaudeTarget {
         account: "acct-1".into(),
         email: "b@example.com".into(),
+        masked: false,
         config_dir: dir.map(String::from),
         job: "job-1".into(),
         reason: None,

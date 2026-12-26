@@ -20,6 +20,11 @@ update-button-pauses = { $count ->
     [one] { $count } agent is working; the restart cuts off its turn
    *[other] { $count } agents are working; the restart cuts off their turns
 }
+# Added to the tooltip of the Update button while shell jobs run: the restart ends them for good. $count is how many. A full stop follows.
+update-button-shells = { $count ->
+    [one] { $count } shell job is running; the restart stops it, and it doesn't continue
+   *[other] { $count } shell jobs are running; the restart stops them, and they don't continue
+}
 # Tooltip of the dot in the Chat header while a newer release downloads. $version is the release.
 update-downloading-tip = Downloading Notchling { $version }…
 # Button in About when a newer release is downloaded and ready to install.

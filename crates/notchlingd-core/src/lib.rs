@@ -174,6 +174,7 @@ mod chrome_ops_tests;
     allow(dead_code, unused_imports, unused_macros, unused_variables)
 )]
 pub mod event_assert;
+pub mod left_turns;
 pub mod network_turns;
 #[cfg(test)]
 mod organizations_ops_tests;

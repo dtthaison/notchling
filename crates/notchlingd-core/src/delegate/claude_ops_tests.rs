@@ -53,7 +53,7 @@ struct Fake {
     opened: AtomicU32,
     closed: Mutex<Vec<String>>,
     synced: Mutex<Vec<String>>,
-    close_fails: Mutex<bool>,
+    close_fails: Mutex<Option<&'static str>>,
     close_tries: AtomicU32,
     acting: AtomicBool,
     sink: MemorySink,
@@ -63,6 +63,8 @@ struct Fake {
     paused: Mutex<Vec<String>>,
     failed: Mutex<Vec<String>>,
     unopenable: Mutex<Vec<String>>,
+    log: Mutex<Option<PathBuf>>,
+    logged_at_work: Mutex<Vec<usize>>,
 }
 
 fn window(percent: f64) -> Option<UsageWindow> {
@@ -90,7 +92,7 @@ impl Fake {
             opened: AtomicU32::new(0),
             closed: Mutex::new(Vec::new()),
             synced: Mutex::new(Vec::new()),
-            close_fails: Mutex::new(false),
+            close_fails: Mutex::new(None),
             close_tries: AtomicU32::new(0),
             acting: AtomicBool::new(true),
             sink: MemorySink::new(),
@@ -100,6 +102,8 @@ impl Fake {
             paused: Mutex::new(Vec::new()),
             failed: Mutex::new(Vec::new()),
             unopenable: Mutex::new(Vec::new()),
+            log: Mutex::default(),
+            logged_at_work: Mutex::default(),
         }
     }
 
@@ -168,6 +172,13 @@ impl ClaudeSource for Fake {
         self.failed.lock().unwrap().push(id.to_string());
     }
     fn login_worked(&self, id: &str) {
+        if let Some(log) = self.log.lock().unwrap().as_ref() {
+            let text = std::fs::read_to_string(log).unwrap_or_default();
+            self.logged_at_work
+                .lock()
+                .unwrap()
+                .push(text.lines().count());
+        }
         self.failed.lock().unwrap().retain(|failed| failed != id);
     }
     fn switch_to(&self, _: &str) -> Result<(), String> {
@@ -199,8 +210,8 @@ impl ClaudeSource for Fake {
     }
     fn close_temporary_lane(&self, name: &str) -> Result<bool, String> {
         self.close_tries.fetch_add(1, Ordering::SeqCst);
-        if *self.close_fails.lock().unwrap() {
-            return Err("the Keychain said no".into());
+        if let Some(why) = *self.close_fails.lock().unwrap() {
+            return Err(why.into());
         }
         let mut lanes = self.lanes.lock().unwrap();
         if !lanes.iter().any(|l| l.name == name && l.temporary) {
@@ -580,7 +591,7 @@ fn the_sweep_waits_while_accounts_are_off() {
 fn a_lane_that_will_not_close_keeps_its_job_and_is_tried_again_less_often() {
     let s = setup("retry", vec![], &["b"]);
     let job = s.job(json!({}), T0);
-    *s.fake.close_fails.lock().unwrap() = true;
+    *s.fake.close_fails.lock().unwrap() = Some("the Keychain said no");
     s.done(&job, T0 + 5.0).unwrap();
     assert!(s.fake.closed().is_empty());
     assert_eq!(s.jobs().len(), 1);
@@ -595,10 +606,30 @@ fn a_lane_that_will_not_close_keeps_its_job_and_is_tried_again_less_often() {
         2,
         "the wait doubled"
     );
-    *s.fake.close_fails.lock().unwrap() = false;
+    *s.fake.close_fails.lock().unwrap() = None;
     s.ops.sweep(T0 + 5.0 + FIRST_RETRY_SECS * 3.0);
     assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
     assert!(s.jobs().is_empty());
+}
+
+#[test]
+fn a_lane_that_waits_for_a_session_move_is_tried_again_at_the_same_pace() {
+    let s = setup("retry-moving", vec![], &["b"]);
+    let job = s.job(json!({}), T0);
+    let moving = notchling_locale::accounts::sessions_moving();
+    *s.fake.close_fails.lock().unwrap() = Some(moving);
+    s.done(&job, T0).unwrap();
+    for n in 1..4_u32 {
+        s.ops.sweep(T0 + FIRST_RETRY_SECS * f64::from(n));
+        assert_eq!(s.fake.close_tries.load(Ordering::SeqCst), n + 1);
+    }
+    *s.fake.close_fails.lock().unwrap() = Some("the Keychain said no");
+    s.ops.sweep(T0 + FIRST_RETRY_SECS * 4.0);
+    let next = T0 + FIRST_RETRY_SECS * 5.0;
+    assert_eq!(
+        s.ops.backoff().get("new-b"),
+        Some(&(next, FIRST_RETRY_SECS))
+    );
 }
 
 #[test]
@@ -790,7 +821,7 @@ fn the_tick_skips_while_a_job_holds_the_flow() {
 fn a_retry_wait_is_forgotten_once_its_lane_is_gone() {
     let s = setup("prune", vec![], &["b"]);
     let job = s.job(json!({}), T0);
-    *s.fake.close_fails.lock().unwrap() = true;
+    *s.fake.close_fails.lock().unwrap() = Some("the Keychain said no");
     s.done(&job, T0 + 5.0).unwrap();
     assert!(s.ops.backoff().contains_key("new-b"));
     s.fake.lanes.lock().unwrap().clear();
@@ -953,6 +984,9 @@ fn a_lane_named_by_another_spelling_of_its_folder_is_still_in_use() {
     s.ops.sweep(T0 + 1e6);
     assert!(s.fake.closed().is_empty());
 }
+
+#[path = "claude_ops_agent_tests.rs"]
+mod agent;
 
 #[path = "claude_ops_room_tests.rs"]
 mod room;

@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use crate::delegate_agent_view::from_session;
 use crate::delegate_agy_cli as agy_delegate;
 use crate::delegate_claude_cli as claude_delegate;
 use crate::delegate_quota_cli::SocketQuota;
@@ -138,7 +139,11 @@ fn followup_args(args: &[String], layout: Option<&Layout>) -> Result<Vec<String>
         return local();
     };
     client.set_timeout(Duration::from_secs(5));
-    match contract::call(&mut client, ops::DELEGATE_FOLLOWUP, Value::Object(body)) {
+    match contract::call(
+        &mut client,
+        ops::DELEGATE_FOLLOWUP,
+        from_session(Value::Object(body)),
+    ) {
         Ok(reply) => reply["args"]
             .as_array()
             .and_then(|list| {
@@ -244,10 +249,13 @@ pub fn run(args: &[String]) -> i32 {
                         let data_dir = layout.data_dir.clone();
                         let reported = reported.clone();
                         let last = last.clone();
+                        let stopped = stop.clone();
                         deps.claude_done = Some(Arc::new(move |target, outcome| {
                             reported.store(true, Ordering::SeqCst);
                             *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome.clone());
-                            claude_delegate::report_done(&socket, &data_dir, target, outcome)
+                            claude_delegate::report_done(
+                                &socket, &data_dir, target, outcome, &stopped,
+                            )
                         }));
                     }
                     Err(failure) => return failure.report(json),
@@ -373,6 +381,7 @@ pub fn run(args: &[String]) -> i32 {
                         &layout.data_dir,
                         &target,
                         &unused,
+                        &stop,
                     );
                     break;
                 }
@@ -403,10 +412,11 @@ pub fn run(args: &[String]) -> i32 {
             let data_dir = layout.data_dir.clone();
             let done_reported = reported.clone();
             let done_last = last.clone();
+            let stopped = stop.clone();
             deps.claude_done = Some(Arc::new(move |target, outcome| {
                 done_reported.store(true, Ordering::SeqCst);
                 *done_last.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome.clone());
-                claude_delegate::report_done(&socket, &data_dir, target, outcome)
+                claude_delegate::report_done(&socket, &data_dir, target, outcome, &stopped)
             }));
             out.clear();
             err.clear();
@@ -420,7 +430,7 @@ pub fn run(args: &[String]) -> i32 {
             notchling_engine::delegate::options::Tool::Claude,
         );
         failed.error = Some(claude_delegate::DID_NOT_RUN.to_string());
-        claude_delegate::report_done(&layout.socket, &layout.data_dir, &target, &failed);
+        claude_delegate::report_done(&layout.socket, &layout.data_dir, &target, &failed, &stop);
     }
     if let Some(recorded) = recorded {
         crate::jobs_cli::delegate_end(recorded, code);

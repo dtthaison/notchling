@@ -1,5 +1,5 @@
 use crate::acting::ACTING_OFF;
-use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps, NoLog};
+use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps, NoLog, ONE_EXIT_WAIT};
 use crate::catalog_ops::CatalogService;
 use crate::outbox_ops::{SendArgs, NO_SESSION};
 use notchling_engine::control::grant_value::GrantValue;
@@ -11,12 +11,13 @@ use notchling_engine::control::{
     Outcome, Plan, PlanError, Step, LOGIN_TOKEN_VAR,
 };
 use notchling_engine::delegate::agy_trust::claude_trusts;
+use notchling_engine::lanes::{take_turn, Turn, TURN_WAIT};
 use notchling_engine::limits::renew::renew_command;
 use notchling_engine::outbox::Via;
 use notchling_engine::reply::plan as keys_plan;
 use notchling_engine::sessions::history;
 use notchling_engine::sessions::lanes::{lane_at_path, read_lanes};
-use notchling_engine::sessions::{AgentTarget, Lane};
+use notchling_engine::sessions::{Agent, AgentTarget, Lane};
 use notchling_engine::tools::notchling_agent::remove::{self as agent_remove, Refusal};
 use notchling_engine::tools::past;
 use notchling_local_api::{ops, topics, ApiError, Caller, ClientKind, ErrorCode};
@@ -71,6 +72,16 @@ pub(crate) fn kept_refusal(kept: &Kept) -> ApiError {
     }
 }
 
+pub const MOVING: &str = "moving";
+
+pub(crate) fn still_moving() -> ApiError {
+    ApiError::new(
+        ErrorCode::Failed,
+        notchling_locale::accounts::sessions_moving(),
+    )
+    .with_reason(MOVING)
+}
+
 fn failed(e: ControlError) -> ApiError {
     match e {
         ControlError::Kept(kept) => kept_refusal(&kept),
@@ -99,6 +110,10 @@ fn refused(e: PlanError) -> ApiError {
 }
 
 impl ActingOps {
+    fn moves_turn(&self) -> Result<Turn, ApiError> {
+        take_turn(&self.roots.lanes_file, TURN_WAIT).ok_or_else(still_moving)
+    }
+
     pub fn resume_session(&self, args: &Value) -> Result<Value, ApiError> {
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
@@ -108,6 +123,9 @@ impl ActingOps {
             self.hosts()?.open(id)?;
             return Ok(json!({"resumed": true, "id": id}));
         }
+        let given = |key: &str| args.get(key).is_some_and(|v| !v.is_null());
+        let moves = args.get("config_dir").is_some() || given("model");
+        let _turn = moves.then(|| self.moves_turn()).transpose()?;
         let agent = match self.agent(args) {
             Ok(agent) => agent,
             Err(_) => {
@@ -137,7 +155,7 @@ impl ActingOps {
             let trust = self.needs_trust(&agent.cwd, to.as_deref());
             let plan = plan_move_with(&agent, to.as_deref(), &self.roots, trust, model)
                 .map_err(refused)?;
-            return Ok(json!({"jobId": self.run(&plan)?}));
+            return Ok(json!({"jobId": self.run_move(&agent, plan)?}));
         }
         let plan = plan_resume_on(
             &agent,
@@ -192,6 +210,7 @@ impl ActingOps {
                 Ok(json!({"trusted": true}))
             }
             ops::SESSION_MOVE => {
+                let _turn = self.moves_turn()?;
                 let agent = self.agent(args)?;
                 if args.get("to_config_dir").is_none() {
                     return Err(bad(
@@ -202,7 +221,7 @@ impl ActingOps {
                 self.onboard_lane(to.as_deref());
                 let trust = self.needs_trust(&agent.cwd, to.as_deref());
                 let plan = plan_move(&agent, to.as_deref(), &self.roots, trust).map_err(refused)?;
-                Ok(json!({"jobId": self.run(&plan)?}))
+                Ok(json!({"jobId": self.run_move(&agent, plan)?}))
             }
             ops::SESSION_COMMAND => self.command(args),
             ops::LANES_RESTART_SERVICE => self.restart_lane_service(args),
@@ -376,6 +395,24 @@ impl ActingOps {
 
     fn run(&self, plan: &Plan) -> Result<Option<String>, ApiError> {
         self.run_raw(plan).map_err(failed)
+    }
+
+    fn run_move(&self, agent: &Agent, mut plan: Plan) -> Result<Option<String>, ApiError> {
+        let start = plan.steps.pop();
+        self.run(&plan)?;
+        if let AgentTarget::Job(job) = &agent.target {
+            if !self
+                .still_exiting(vec![job.clone()], ONE_EXIT_WAIT)
+                .is_empty()
+            {
+                return Err(ApiError::new(
+                    ErrorCode::Failed,
+                    notchling_locale::accounts::session_still_stopping(),
+                ));
+            }
+        }
+        plan.steps = start.into_iter().collect();
+        self.run(&plan)
     }
 
     pub(crate) fn respawn_guarded<R>(&self, job: &str, then: impl FnOnce() -> R) -> R {

@@ -20,6 +20,7 @@ pub use ending::{ending, Ending};
 pub use glance::{context_tokens, peek, recent};
 pub use lineage::{lineage, of_payload as lineage_of_payload, started_in, Lineage};
 
+use super::conversation::held;
 use super::model::*;
 use super::tail::{Cursors, LineParser};
 use super::text::prefix_chars;
@@ -163,30 +164,58 @@ pub fn turn_open(path: &str) -> bool {
 }
 
 fn read_turn_open(path: &str) -> bool {
-    let Ok(mut file) = File::open(path) else {
-        return false;
-    };
-    let Ok(size) = file.seek(SeekFrom::End(0)) else {
-        return false;
-    };
+    last_turn(path).is_some_and(|turn| {
+        let ended = turn.complete.max(turn.aborted);
+        turn.started
+            .is_some_and(|started| ended.is_none_or(|ended| started > ended))
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnEnd {
+    Complete,
+    Aborted,
+}
+
+pub fn turn_end(path: &str) -> Option<TurnEnd> {
+    let turn = last_turn(path)?;
+    let ended = turn.complete.max(turn.aborted)?;
+    if turn.started.is_some_and(|started| started > ended) {
+        return None;
+    }
+    Some(if turn.complete == Some(ended) {
+        TurnEnd::Complete
+    } else {
+        TurnEnd::Aborted
+    })
+}
+
+struct LastTurn {
+    started: Option<usize>,
+    complete: Option<usize>,
+    aborted: Option<usize>,
+}
+
+fn last_turn(path: &str) -> Option<LastTurn> {
+    let mut file = File::open(path).ok()?;
+    let size = file.seek(SeekFrom::End(0)).ok()?;
     let from = size.saturating_sub(262_144).max(fork::own_start(path));
-    if from >= size || file.seek(SeekFrom::Start(from)).is_err() {
-        return false;
+    if from >= size {
+        return None;
     }
+    file.seek(SeekFrom::Start(from)).ok()?;
     let mut tail = Vec::new();
-    if file.read_to_end(&mut tail).is_err() {
-        return false;
-    }
+    file.read_to_end(&mut tail).ok()?;
     let last = |word: &str| -> Option<usize> {
         let needle = format!("\"type\":\"{word}\"");
         let n = needle.as_bytes();
         tail.windows(n.len()).rposition(|w| w == n)
     };
-    let ended = last("task_complete").max(last("turn_aborted"));
-    match last("task_started") {
-        Some(started) => ended.is_none_or(|e| started > e),
-        None => false,
-    }
+    Some(LastTurn {
+        started: last("task_started"),
+        complete: last("task_complete"),
+        aborted: last("turn_aborted"),
+    })
 }
 
 #[derive(Default)]
@@ -211,8 +240,22 @@ impl Parser {
     }
 
     pub fn conversation(&self) -> Conversation {
+        self.around(self.items.clone())
+    }
+
+    pub fn hand_over(&mut self) -> Conversation {
+        let mut items = std::mem::take(&mut self.items);
+        held::tighten(&mut items);
+        self.around(items)
+    }
+
+    pub fn take_back(&mut self, items: Vec<ChatItem>) {
+        self.items = items;
+    }
+
+    fn around(&self, items: Vec<ChatItem>) -> Conversation {
         let mut c = Conversation {
-            items: self.items.clone(),
+            items,
             facts: self.facts.clone(),
             ..Conversation::default()
         };
@@ -223,7 +266,7 @@ impl Parser {
                 if let Some(ChatItem {
                     kind: ItemKind::Tools(calls),
                     ..
-                }) = self.items.get(*item)
+                }) = c.items.get(*item)
                 {
                     c.activity = calls.get(*call).map(|c| c.title.clone());
                 }
@@ -478,9 +521,13 @@ impl LineParser for Parser {
 fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
-        Cursors::chat(30, |p: &Parser| Arc::new(p.conversation()))
-            .long_lines_free(64_000_000)
-            .floor(fork::own_start)
+        Cursors::chat_handing_over(
+            30,
+            |p: &mut Parser| Arc::new(p.hand_over()),
+            |p, shown| p.take_back(held::items(shown)),
+        )
+        .long_lines_free(64_000_000)
+        .floor(fork::own_start)
     })
 }
 

@@ -19,38 +19,42 @@ pub mod words {
             crate::format(Text(63374, 2), &[Arg::Num(count.into())])
         }
 
+        pub fn update_app_shells(count: impl Into<Num>) -> String {
+            crate::format(Text(63374, 3), &[Arg::Num(count.into())])
+        }
+
         pub fn update_app_title(who: &str, from: &str, to: &str) -> String {
-            crate::format(Text(63374, 3), &[Arg::Str(who), Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(63374, 4), &[Arg::Str(who), Arg::Str(from), Arg::Str(to)])
         }
 
         pub fn update_back(tool: &str, from: &str, to: &str) -> String {
-            crate::format(Text(63374, 4), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(63374, 5), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
         }
 
         pub fn update_machine(machine: &str, organization: &str) -> String {
-            crate::format(Text(63374, 5), &[Arg::Str(machine), Arg::Str(organization)])
+            crate::format(Text(63374, 6), &[Arg::Str(machine), Arg::Str(organization)])
         }
 
         pub fn update_notchling(sha: &str) -> String {
-            crate::format(Text(63374, 6), &[Arg::Str(sha)])
+            crate::format(Text(63374, 7), &[Arg::Str(sha)])
         }
 
-        pub const UPDATE_RUNNING: Text = Text(63374, 7);
+        pub const UPDATE_RUNNING: Text = Text(63374, 8);
 
         pub fn update_running() -> &'static str {
             UPDATE_RUNNING.get()
         }
 
         pub fn update_tool(tool: &str, method: &str, from: &str, to: &str) -> String {
-            crate::format(Text(63374, 8), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(63374, 9), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from), Arg::Str(to)])
         }
 
         pub fn update_tool_latest(tool: &str, method: &str, from: &str) -> String {
-            crate::format(Text(63374, 9), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from)])
+            crate::format(Text(63374, 10), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from)])
         }
 
         pub fn update_worker_tool(tool: &str, from: &str, to: &str) -> String {
-            crate::format(Text(63374, 10), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(63374, 11), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
         }
     }
 }
@@ -61,6 +65,7 @@ pub(super) const MODULE: Module = Module {
         "consent-update-app-detail",
         "consent-update-app-jobs",
         "consent-update-app-pauses",
+        "consent-update-app-shells",
         "consent-update-app-title",
         "consent-update-back",
         "consent-update-machine",
@@ -75,6 +80,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Notchling quits and opens again on the new version, after queued messages are sent."),
             Body::Plural(0, &[(Cat::One, &[Part::Int(0), Part::Lit(" delegated job keeps running.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" delegated jobs keep running.")])]),
             Body::Plural(0, &[(Cat::One, &[Part::Int(0), Part::Lit(" agent is working. The restart cuts off its turn.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" agents are working. The restart cuts off their turns.")])]),
+            Body::Plural(0, &[(Cat::One, &[Part::Int(0), Part::Lit(" shell job is running. The restart stops it, and it doesn't continue.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" shell jobs are running. The restart stops them, and they don't continue.")])]),
             Body::Parts(&[Part::Str(0), Part::Lit(" asks to update Notchling from "), Part::Str(1), Part::Lit(" to "), Part::Str(2)]),
             Body::Parts(&[Part::Lit("Go back "), Part::Str(0), Part::Lit(" from "), Part::Str(1), Part::Lit(" to "), Part::Str(2)]),
             Body::Parts(&[Part::Lit("Update the tools on "), Part::Str(0), Part::Lit(" in "), Part::Str(1)]),

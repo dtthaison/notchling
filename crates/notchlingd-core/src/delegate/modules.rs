@@ -1,3 +1,5 @@
+#[path = "agent_view.rs"]
+pub mod delegate_agent_view;
 #[path = "agy_cli.rs"]
 pub mod delegate_agy_cli;
 #[path = "agy_ops.rs"]

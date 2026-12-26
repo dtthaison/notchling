@@ -235,6 +235,14 @@ impl CodexRuns {
         ids
     }
 
+    pub fn processes(&self) -> Vec<(String, u32)> {
+        self.state()
+            .running
+            .iter()
+            .filter_map(|(id, live)| Some((id.clone(), live.process.pid()?)))
+            .collect()
+    }
+
     pub fn is_running(&self, session: &str) -> bool {
         let state = self.state();
         state.running.contains_key(session) || state.reserved.contains_key(session)

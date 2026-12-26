@@ -15,39 +15,43 @@ pub mod words {
             crate::format(Text(58465, 1), &[Arg::Num(count.into())])
         }
 
-        pub fn button_tip(version: &str) -> String {
-            crate::format(Text(58465, 2), &[Arg::Str(version)])
+        pub fn button_shells(count: impl Into<Num>) -> String {
+            crate::format(Text(58465, 2), &[Arg::Num(count.into())])
         }
 
-        pub fn downloading_tip(version: &str) -> String {
+        pub fn button_tip(version: &str) -> String {
             crate::format(Text(58465, 3), &[Arg::Str(version)])
         }
 
-        pub fn failed(why: &str) -> String {
-            crate::format(Text(58465, 4), &[Arg::Str(why)])
+        pub fn downloading_tip(version: &str) -> String {
+            crate::format(Text(58465, 4), &[Arg::Str(version)])
         }
 
-        pub const INSTALL: Text = Text(58465, 5);
+        pub fn failed(why: &str) -> String {
+            crate::format(Text(58465, 5), &[Arg::Str(why)])
+        }
+
+        pub const INSTALL: Text = Text(58465, 6);
 
         pub fn install() -> &'static str {
             INSTALL.get()
         }
 
         pub fn menu_available(version: &str) -> String {
-            crate::format(Text(58465, 6), &[Arg::Str(version)])
-        }
-
-        pub fn menu_ready(version: &str) -> String {
             crate::format(Text(58465, 7), &[Arg::Str(version)])
         }
 
-        pub const OPEN_RELEASE: Text = Text(58465, 8);
+        pub fn menu_ready(version: &str) -> String {
+            crate::format(Text(58465, 8), &[Arg::Str(version)])
+        }
+
+        pub const OPEN_RELEASE: Text = Text(58465, 9);
 
         pub fn open_release() -> &'static str {
             OPEN_RELEASE.get()
         }
 
-        pub const RELEASE_UNCHECKED: Text = Text(58465, 9);
+        pub const RELEASE_UNCHECKED: Text = Text(58465, 10);
 
         pub fn release_unchecked() -> &'static str {
             RELEASE_UNCHECKED.get()
@@ -60,6 +64,7 @@ pub(super) const MODULE: Module = Module {
     keys: &[
         "update-button",
         "update-button-pauses",
+        "update-button-shells",
         "update-button-tip",
         "update-downloading-tip",
         "update-failed",
@@ -73,6 +78,7 @@ pub(super) const MODULE: Module = Module {
         Table::Full(&[
             Body::Plain("Restart to Update →"),
             Body::Plural(0, &[(Cat::One, &[Part::Int(0), Part::Lit(" agent is working; the restart cuts off its turn")]), (Cat::Other, &[Part::Int(0), Part::Lit(" agents are working; the restart cuts off their turns")])]),
+            Body::Plural(0, &[(Cat::One, &[Part::Int(0), Part::Lit(" shell job is running; the restart stops it, and it doesn't continue")]), (Cat::Other, &[Part::Int(0), Part::Lit(" shell jobs are running; the restart stops them, and they don't continue")])]),
             Body::Parts(&[Part::Lit("Install Notchling "), Part::Str(0), Part::Lit(" and restart")]),
             Body::Parts(&[Part::Lit("Downloading Notchling "), Part::Str(0), Part::Lit("…")]),
             Body::Parts(&[Part::Lit("The last update didn't install: "), Part::Str(0), Part::Lit(". Click to try again.")]),

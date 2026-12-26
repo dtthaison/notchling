@@ -572,16 +572,60 @@ fn what_an_install_cuts_off_is_listed_before_it_starts() {
         Arc::new(|| Ok(0)),
         Arc::new(|_| Ok(())),
     );
-    assert_eq!(ops.status()["running"], json!({"pauses": [], "jobs": 0}));
+    assert_eq!(
+        ops.status()["running"],
+        json!({"pauses": [], "jobs": 0, "shells": []})
+    );
     assert_eq!(ops.facts().as_array().map(Vec::len), Some(1));
     ops.set_runs(Arc::new(|| Running {
         pauses: vec!["notchling:n1".into(), "codex:c1".into()],
         jobs: 1,
+        shells: vec!["shell:j-1".into(), "shell:j-2".into()],
     }));
-    let shown = json!({"pauses": ["notchling:n1", "codex:c1"], "jobs": 1});
+    let shown = json!({
+        "pauses": ["notchling:n1", "codex:c1"],
+        "jobs": 1,
+        "shells": ["shell:j-1", "shell:j-2"],
+    });
     assert_eq!(ops.status()["running"], shown);
     let facts = ops.facts();
     assert_eq!(facts[1]["line"], "consent-update-app-pauses");
     assert_eq!(facts[1]["args"], json!({"count": 2}));
     assert_eq!(facts[2]["line"], "consent-update-app-jobs");
+    assert_eq!(facts[3]["line"], "consent-update-app-shells");
+    assert_eq!(facts[3]["args"], json!({"count": 2}));
+}
+
+#[test]
+fn shell_jobs_an_install_ends_are_counted_on_the_card() {
+    for count in 0..3 {
+        let root = scratch();
+        let ops = UpdateOps::new(
+            root.join("updates"),
+            FROM.to_string(),
+            None,
+            Arc::new(Release::new()),
+            Arc::new(FakeUnzip),
+            Arc::new(Unsigned),
+            Arc::new(|| Ok(0)),
+            Arc::new(|_| Ok(())),
+        );
+        let shells: Vec<String> = (0..count).map(|n| format!("shell:j-{n}")).collect();
+        let named = shells.clone();
+        ops.set_runs(Arc::new(move || Running {
+            shells: named.clone(),
+            ..Running::default()
+        }));
+        assert_eq!(ops.status()["running"]["shells"], json!(shells));
+        let facts = ops.facts();
+        let line = facts.as_array().and_then(|facts| {
+            facts
+                .iter()
+                .find(|f| f["line"] == "consent-update-app-shells")
+        });
+        match count {
+            0 => assert!(line.is_none(), "{facts}"),
+            _ => assert_eq!(line.unwrap()["args"], json!({"count": count})),
+        }
+    }
 }

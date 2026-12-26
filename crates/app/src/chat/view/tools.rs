@@ -1,5 +1,5 @@
 use notchling_locale as t;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Global, Subscription};
 
@@ -74,6 +74,7 @@ pub fn remote_in(root: &crate::chat::data::DataRoot) -> String {
 
 pub struct ChatTools {
     pub live: ToolLive,
+    pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
     pub preview_sending: bool,
     pub gate: SendGate,
@@ -127,6 +128,7 @@ impl ChatTools {
         );
         ChatTools {
             live: ToolLive::default(),
+            held: BTreeSet::new(),
             drafts: cx
                 .try_global::<SavedDrafts>()
                 .map(|d| d.0.clone())
@@ -391,7 +393,9 @@ impl ChatView {
 
     pub(super) fn selected_working(&self) -> bool {
         self.selected_session().is_some_and(|s| {
-            self.tools.live.is_working(&s.agent.id) || super::tool::adapter(s).working(s)
+            self.tools.live.is_working(&s.agent.id)
+                || self.tools.held.contains(&s.agent.id)
+                || super::tool::adapter(s).working(s)
         })
     }
 
@@ -913,6 +917,10 @@ mod send_issue_139_tests;
 #[cfg(test)]
 #[path = "steer_tests.rs"]
 mod steer_tests;
+
+#[cfg(test)]
+#[path = "held_stop_tests.rs"]
+mod held_stop_tests;
 
 #[cfg(test)]
 #[path = "new_session_row_tests.rs"]

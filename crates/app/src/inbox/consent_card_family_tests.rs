@@ -67,6 +67,14 @@ fn an_update_of_notchling_says_what_it_cuts_off() {
         line("consent-update-app-jobs", 2),
         "2 delegated jobs keep running."
     );
+    assert_eq!(
+        line("consent-update-app-shells", 1),
+        "1 shell job is running. The restart stops it, and it doesn't continue."
+    );
+    assert_eq!(
+        line("consent-update-app-shells", 2),
+        "2 shell jobs are running. The restart stops them, and they don't continue."
+    );
 }
 
 fn fact_line_of(name: &str, args: &Value) -> String {

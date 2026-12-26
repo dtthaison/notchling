@@ -1,5 +1,6 @@
 use crate::acting_ops::Room;
 use crate::cost_ops;
+use crate::delegate_agent_view::{self as agent_view, Names};
 use crate::delegate_claude_ops::{ClaudeDelegate, Done};
 use crate::delegate_pool_ops as pool_ops;
 use crate::delegate_quota_ops::QuotaOps;
@@ -242,15 +243,27 @@ impl LimitsOps {
         *lock(&self.delegate_agy) = Some(claims);
     }
 
-    fn agy_call(&self, op: &str, args: &Value) -> Result<Value, ApiError> {
+    fn agy_call(&self, op: &str, args: &Value, agent: bool) -> Result<Value, ApiError> {
         let store = lock(&self.delegate_agy).clone();
         let now = (self.now)();
         if op == DELEGATE_AGY_DONE {
-            return crate::delegate_agy_ops::done(store.as_deref(), args, now);
+            let mut args = args.clone();
+            let claimed = store.as_ref().map(|s| s.claimed()).unwrap_or_default();
+            let raw = claimed.into_iter().find(|raw| {
+                let public = self.delegate_quota.account_ref(Tool::Agy, raw);
+                public.is_some() && public.as_deref() == args["id"].as_str()
+            });
+            if let Some(raw) = raw {
+                args["id"] = json!(raw);
+            }
+            return crate::delegate_agy_ops::done(store.as_deref(), &args, now);
         }
         let rows = self
             .delegate_quota
             .seat_rows(Tool::Agy, &self.accounts, &self.config, now);
+        if agent {
+            return crate::delegate_agy_ops::account_for_agent(store.as_deref(), &rows, args, now);
+        }
         crate::delegate_agy_ops::account(store.as_deref(), &rows, args, now)
     }
 
@@ -285,6 +298,17 @@ impl LimitsOps {
     #[cfg(test)]
     pub(crate) fn with_delegate_in(mut self, data: &std::path::Path) -> LimitsOps {
         self.delegate_claude = ClaudeDelegate::open(data.to_path_buf());
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_claude_delegate(&self, source: Arc<dyn ClaudeSource>) {
+        self.delegate_claude.set_source(source);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_quota_in(mut self, data: &std::path::Path) -> LimitsOps {
+        self.delegate_quota = QuotaOps::open(data.to_path_buf(), &data.join("codex"));
         self
     }
 
@@ -504,11 +528,11 @@ impl LimitsOps {
 
     pub fn tick_at(&self, now: f64) -> bool {
         self.cost.keep(now);
+        self.late_claude_jobs(now);
+        self.delegate_claude.sweep(now);
         if !self.accounts.is_on() {
             return false;
         }
-        self.late_claude_jobs(now);
-        self.delegate_claude.sweep(now);
         let mut w = lock(&self.watchers);
         if self.resync.swap(false, Ordering::SeqCst) {
             w.last_sync = None;
@@ -584,25 +608,44 @@ impl LimitsOps {
     }
 
     pub fn call(&self, op: &str, args: &Value) -> Result<Value, ApiError> {
+        self.call_as(false, None, op, args)
+    }
+
+    fn call_as(
+        &self,
+        agent: bool,
+        pid: Option<u32>,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
         match op {
             LIMITS_STATUS => Ok(self.status()),
             LIMITS_SET_MODE => self.set_mode(args),
             LIMITS_USAGE => self.claude_usage.call(self.accounts.is_on(), args),
             COST_SUMMARY => cost_ops::call(&self.cost, &self.unpriced, args, (self.now)()),
             DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
-                self.claude_call(None, op, args)
+                self.claude_call_as(agent, pid, op, args)
             }
-            DELEGATE_AGY_ACCOUNT | DELEGATE_AGY_DONE => self.agy_call(op, args),
-            DELEGATE_QUOTA_STATUS if pool_ops::wants(args) => self.pool(args),
+            DELEGATE_AGY_ACCOUNT | DELEGATE_AGY_DONE => self.agy_call(op, args, agent),
+            DELEGATE_QUOTA_STATUS if pool_ops::wants(args) => self.pool(args, agent),
             DELEGATE_QUOTA | DELEGATE_QUOTA_STATUS => {
-                self.delegate_quota
-                    .call(op, args, &self.accounts, &self.config, (self.now)())
+                let mut reply = self.delegate_quota.call(
+                    op,
+                    args,
+                    &self.accounts,
+                    &self.config,
+                    (self.now)(),
+                )?;
+                if let (true, Some(tool)) = (agent, pool_ops::tool_of(args)) {
+                    agent_view::quota(&mut reply, &self.delegate_quota.hidden(tool));
+                }
+                Ok(reply)
             }
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
     }
 
-    fn pool(&self, args: &Value) -> Result<Value, ApiError> {
+    fn pool(&self, args: &Value, agent: bool) -> Result<Value, ApiError> {
         let now = (self.now)();
         let tool = pool_ops::tool_of(args).ok_or_else(|| {
             ApiError::bad_request(notchling_locale::delegate::QUOTA_INVALID.get())
@@ -617,7 +660,26 @@ impl LimitsOps {
                 now,
             ),
         };
-        Ok(json!(accounts))
+        if !agent {
+            return Ok(json!(accounts));
+        }
+        let shown = match self.claude_for(tool).map(ClaudeDelegate::turned_on) {
+            Some(on) => agent_view::pool(accounts, &|row| on.contains(&row.id), &|raw| {
+                self.delegate_quota.account_ref(tool, raw)
+            }),
+            None => agent_view::pool(accounts, &|row| !row.off, &|id| Some(id.to_string())),
+        };
+        Ok(json!(shown))
+    }
+
+    pub fn claude_named(&self, name: &str) -> Option<String> {
+        self.delegate_claude.named(
+            &Names {
+                agent: true,
+                public: &|raw| self.delegate_quota.account_ref(Tool::Claude, raw),
+            },
+            name,
+        )
     }
 
     pub fn claude_job_pool(&self) -> Vec<notchling_engine::delegate::pool::PoolAccount> {
@@ -665,8 +727,25 @@ impl LimitsOps {
         op: &str,
         args: &Value,
     ) -> Result<Value, ApiError> {
+        self.claude_call_as(false, caller, op, args)
+    }
+
+    fn claude_call_as(
+        &self,
+        agent: bool,
+        caller: Option<u32>,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
+        let names = Names {
+            agent,
+            public: &|raw| self.delegate_quota.account_ref(Tool::Claude, raw),
+        };
         match op {
-            DELEGATE_CLAUDE_ACCOUNT => self.delegate_claude.account(args, caller, (self.now)()),
+            DELEGATE_CLAUDE_ACCOUNT => {
+                self.delegate_claude
+                    .account_as(&names, args, caller, (self.now)())
+            }
             DELEGATE_CLAUDE_STARTED => self.delegate_claude.started(args, caller),
             _ => self.claude_done(caller, args),
         }
@@ -802,12 +881,8 @@ impl OpGroup for LimitsOps {
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
-        match op {
-            DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
-                self.claude_call(caller.pid, op, args)
-            }
-            _ => LimitsOps::call(self, op, args),
-        }
+        let agent = op.starts_with("delegate.") && agent_view::agent_asks(caller, args);
+        self.call_as(agent, caller.pid, op, args)
     }
 
     fn topics(&self) -> &[&'static str] {

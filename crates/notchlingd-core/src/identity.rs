@@ -233,17 +233,7 @@ impl Identifier {
     }
 
     fn chain(&self, pid: u32) -> Vec<u32> {
-        let mut seen = HashSet::from([pid]);
-        let mut chain = vec![pid];
-        let mut next = self.procs.parent(pid);
-        while chain.len() <= LINEAGE_DEPTH {
-            let Some(p) = next.filter(|p| *p > 1 && seen.insert(*p)) else {
-                break;
-            };
-            chain.push(p);
-            next = self.procs.parent(p);
-        }
-        chain
+        lineage(self.procs.as_ref(), pid)
     }
 
     fn root_of(&self, pid: u32) -> Option<String> {
@@ -353,16 +343,7 @@ impl Identifier {
     }
 
     fn tool_by_name(&self, chain: &[u32]) -> AgentTool {
-        for pid in chain.iter().skip(1) {
-            let name = self.procs.name(*pid).unwrap_or_default();
-            match name.as_str() {
-                "claude" => return AgentTool::Claude,
-                "codex" => return AgentTool::Codex,
-                "agy" | "antigravity" => return AgentTool::Antigravity,
-                _ => {}
-            }
-        }
-        AgentTool::Shell
+        tool_named(self.procs.as_ref(), chain)
     }
 
     fn folder_of(&self, hit: &SessionHit) -> Option<String> {
@@ -388,6 +369,38 @@ impl Identifier {
             .folder_here(Path::new(folder?), &self.home);
         Some(found.organization)
     }
+}
+
+fn lineage(procs: &dyn Processes, pid: u32) -> Vec<u32> {
+    let mut seen = HashSet::from([pid]);
+    let mut chain = vec![pid];
+    let mut next = procs.parent(pid);
+    while chain.len() <= LINEAGE_DEPTH {
+        let Some(p) = next.filter(|p| *p > 1 && seen.insert(*p)) else {
+            break;
+        };
+        chain.push(p);
+        next = procs.parent(p);
+    }
+    chain
+}
+
+fn tool_named(procs: &dyn Processes, chain: &[u32]) -> AgentTool {
+    for pid in chain.iter().skip(1) {
+        let name = procs.name(*pid).unwrap_or_default();
+        match name.as_str() {
+            "claude" => return AgentTool::Claude,
+            "codex" => return AgentTool::Codex,
+            "agy" | "antigravity" => return AgentTool::Antigravity,
+            _ => {}
+        }
+    }
+    AgentTool::Shell
+}
+
+pub(crate) fn agent_above(procs: &dyn Processes, pid: u32, daemon: u32) -> bool {
+    let chain = lineage(procs, pid);
+    chain.contains(&daemon) || tool_named(procs, &chain) != AgentTool::Shell
 }
 
 fn text(row: &Value, key: &str) -> Option<String> {

@@ -7,6 +7,7 @@ pub mod awake;
 pub mod clock;
 pub mod dir_stamp;
 pub mod files;
+pub mod heap;
 pub mod load;
 pub mod locale;
 pub mod net_if;

@@ -32,6 +32,11 @@ fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
 }
 
+pub fn mark_working(agent: &mut Agent) {
+    agent.group = AgentGroup::Working;
+    agent.label = "Working".to_owned();
+}
+
 impl ToolLive {
     pub fn apply(&mut self, event: &Event) -> bool {
         let data = &event.data;
@@ -176,8 +181,7 @@ impl ToolLive {
                 }
             }
             if self.is_working(&agent.id) {
-                agent.group = AgentGroup::Working;
-                agent.label = "Working".to_owned();
+                mark_working(agent);
             }
         }
         for (id, live) in &self.rows {
@@ -187,8 +191,7 @@ impl ToolLive {
                 {
                     let mut agent = live.clone();
                     if self.is_working(id) {
-                        agent.group = AgentGroup::Working;
-                        agent.label = "Working".to_owned();
+                        mark_working(&mut agent);
                     }
                     rows.push(agent);
                 }

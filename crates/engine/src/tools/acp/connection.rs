@@ -29,6 +29,7 @@ struct Inner {
     state: Mutex<State>,
     process: Mutex<Box<dyn ToolProcess>>,
     killer: Arc<dyn Killer>,
+    pid: Option<u32>,
     output: Mutex<Option<Receiver<Output>>>,
     handler: OnceLock<Arc<dyn Handler>>,
 }
@@ -42,6 +43,7 @@ struct State {
 impl Connection {
     pub fn new(spawned: Spawned, name: &str) -> Connection {
         let killer = spawned.process.killer();
+        let pid = spawned.process.pid();
         Connection {
             inner: Arc::new(Inner {
                 name: name.to_string(),
@@ -52,6 +54,7 @@ impl Connection {
                 }),
                 process: Mutex::new(spawned.process),
                 killer,
+                pid,
                 output: Mutex::new(Some(spawned.output)),
                 handler: OnceLock::new(),
             }),
@@ -64,6 +67,10 @@ impl Connection {
         W: Write + Send + 'static,
     {
         Connection::new(stream::spawned(reader, writer), name)
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.inner.pid
     }
 
     pub fn start(&self, handler: Arc<dyn Handler>) {

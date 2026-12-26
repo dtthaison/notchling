@@ -427,6 +427,15 @@ impl Runner {
             .collect()
     }
 
+    pub fn processes(&self) -> Vec<(String, u32)> {
+        self.inner
+            .lock_live()
+            .iter()
+            .filter(|(_, l)| l.lock().working)
+            .filter_map(|(id, l)| Some((id.clone(), l.conn.pid()?)))
+            .collect()
+    }
+
     pub fn is_loading(&self, id: &str) -> bool {
         self.inner.get(id).is_some_and(|l| {
             let st = l.lock();

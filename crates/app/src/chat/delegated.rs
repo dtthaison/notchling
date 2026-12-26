@@ -76,7 +76,7 @@ pub fn machine_labels(records: &[Delegation], machines: &Machines) -> HashMap<St
         .iter()
         .filter_map(|r| {
             let machine = machines.label(r)?;
-            let account = r.account.clone().filter(|a| !a.is_empty());
+            let account = r.shown_account().map(str::to_owned);
             Some((format!("job:{}", r.id()), Placed { machine, account }))
         })
         .collect()

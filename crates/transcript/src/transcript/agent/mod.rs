@@ -14,7 +14,7 @@ mod status_tests;
 pub use status::{state, tail, State, Tail};
 
 use super::codex::stamped::{Stamp, Stamped};
-use super::conversation::{clip, make_call, result_text, written_lines};
+use super::conversation::{clip, held, make_call, result_text, written_lines};
 use super::model::*;
 use super::tail::{Cursors, LineParser, LONG_LINE_SCAN, MAX_LINE_BYTES};
 use super::text::{one_line, prefix_chars};
@@ -191,8 +191,22 @@ impl Parser {
     }
 
     pub fn conversation(&self) -> Conversation {
+        self.around(self.items.clone())
+    }
+
+    pub fn hand_over(&mut self) -> Conversation {
+        let mut items = std::mem::take(&mut self.items);
+        held::tighten(&mut items);
+        self.around(items)
+    }
+
+    pub fn take_back(&mut self, items: Vec<ChatItem>) {
+        self.items = items;
+    }
+
+    fn around(&self, items: Vec<ChatItem>) -> Conversation {
         let mut c = Conversation {
-            items: self.items.clone(),
+            items,
             facts: self.facts.clone(),
             tasks: self.tasks.clone(),
             turn_start: self.turn_start,
@@ -205,7 +219,7 @@ impl Parser {
                 if let Some(ChatItem {
                     kind: ItemKind::Tools(calls),
                     ..
-                }) = self.items.get(*item)
+                }) = c.items.get(*item)
                 {
                     c.activity = calls.get(*call).map(|c| c.title.clone());
                 }
@@ -542,8 +556,12 @@ impl LineParser for Parser {
 fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
-        Cursors::chat(30, |p: &Parser| Arc::new(p.conversation()))
-            .skipping_lines_over(MAX_LINE_BYTES, LONG_LINE_SCAN)
+        Cursors::chat_handing_over(
+            30,
+            |p: &mut Parser| Arc::new(p.hand_over()),
+            |p, shown| p.take_back(held::items(shown)),
+        )
+        .skipping_lines_over(MAX_LINE_BYTES, LONG_LINE_SCAN)
     })
 }
 

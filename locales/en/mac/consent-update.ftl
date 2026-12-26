@@ -37,3 +37,8 @@ consent-update-app-jobs = { $count ->
     [one] { $count } delegated job keeps running.
    *[other] { $count } delegated jobs keep running.
 }
+# Inbox card detail for a Notchling update: shell jobs the restart ends for good; nothing starts them again. $count is how many.
+consent-update-app-shells = { $count ->
+    [one] { $count } shell job is running. The restart stops it, and it doesn't continue.
+   *[other] { $count } shell jobs are running. The restart stops them, and they don't continue.
+}

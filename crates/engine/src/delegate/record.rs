@@ -44,6 +44,8 @@ pub struct Delegation {
     pub pid: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_label: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tried_accounts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -176,6 +178,7 @@ impl Delegation {
             outcome: None,
             pid,
             account: None,
+            account_label: None,
             tried_accounts: Vec::new(),
             attempt_accounts: Vec::new(),
             skipped_accounts: Vec::new(),
@@ -228,6 +231,13 @@ impl Delegation {
             AgentCli::NAME => Some(format!("notchling:{session}")),
             _ => None,
         }
+    }
+
+    pub fn shown_account(&self) -> Option<&str> {
+        self.account_label
+            .as_deref()
+            .or(self.account.as_deref())
+            .filter(|a| !a.is_empty())
     }
 
     pub fn began(&self) -> f64 {
@@ -390,6 +400,7 @@ pub fn fold_followups(records: &[Delegation]) -> Vec<Cow<'_, Delegation>> {
         target.last_started = Some(r.began());
         if r.account.is_some() {
             target.account = r.account.clone();
+            target.account_label = r.account_label.clone();
         }
         if r.reason.is_some() {
             target.reason = r.reason.clone();

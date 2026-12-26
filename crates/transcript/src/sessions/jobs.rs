@@ -280,6 +280,9 @@ pub fn read_jobs(base: &Path) -> BTreeMap<String, Value> {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
+        if name.starts_with('.') {
+            continue;
+        }
         if let Some(state) = read_json(&entry.path().join("state.json")) {
             jobs.insert(name, state);
         }

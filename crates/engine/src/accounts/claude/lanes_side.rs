@@ -2,8 +2,10 @@ use super::profile::{access_token, account_id_from_profile, is_expired, valid_id
 use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, State, SwitchWhy};
 use crate::accounts::Login;
 use crate::control::MoveAllPlan;
-use crate::lanes::{new_name, service_for, Lane};
+use crate::lanes::{new_name, service_for, take_turn, Lane, LaneError, Leaving, Turn, TURN_WAIT};
+use crate::sessions::fresh::{by_pid, ProcessOf};
 use crate::sessions::Agent;
+use crate::words::accounts as words;
 use notchling_events::kinds::accounts::LaneAction;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -11,6 +13,10 @@ pub struct MoveAllAccounts {
     pub closed_lane: Option<String>,
     pub switched_to: Option<String>,
     pub errors: Vec<String>,
+    pub lane_stays: bool,
+    pub held: Option<String>,
+    pub not_switched: Option<String>,
+    pub folder: Option<Lane>,
 }
 
 impl ClaudeAccounts {
@@ -20,6 +26,29 @@ impl ClaudeAccounts {
 
     fn now_secs(&self) -> u64 {
         u64::try_from(self.now() / 1000).unwrap_or(0)
+    }
+
+    pub fn tell_processes_by(&self, process: ProcessOf) {
+        let _ = self.process.set(process);
+    }
+
+    fn process(&self) -> ProcessOf {
+        self.process.get().copied().unwrap_or(by_pid)
+    }
+
+    fn leaving<'a>(&self, moving: &'a [String], went_on: &'a [String]) -> Leaving<'a> {
+        Leaving {
+            moving,
+            went_on,
+            terminals_stay: true,
+            process: self.process(),
+            now_secs: self.now_secs(),
+        }
+    }
+
+    pub fn moves_turn(&self) -> Result<Turn, AccountError> {
+        take_turn(&self.env.lanes.lanes_file, TURN_WAIT)
+            .ok_or_else(|| err(words::sessions_moving()))
     }
 
     pub fn open_lane(&self, id: &str) -> Result<Lane, AccountError> {
@@ -163,40 +192,108 @@ impl ClaudeAccounts {
         name: &str,
         allowed: impl Fn(&Lane) -> bool,
     ) -> Result<bool, AccountError> {
+        let _turn = self.moves_turn()?;
         let _state = self.lock();
-        let mut lanes = self.env.lanes.all();
-        let Some(i) = lanes.iter().position(|l| l.name == name) else {
+        let leaving = Leaving {
+            terminals_stay: false,
+            ..self.leaving(&[], &[])
+        };
+        let Some(lane) = self.give_up_lane(name, &leaving, allowed)? else {
             return Ok(false);
         };
-        if !allowed(&lanes[i]) {
-            return Ok(false);
+        match self.env.lanes.remove_folder_after(&lane, &leaving) {
+            Ok(()) => Ok(true),
+            Err(e) => Err(folder_stays(&lane, &e)),
         }
-        self.return_login_verified(&lanes[i])?;
+    }
+
+    fn give_up_lane(
+        &self,
+        name: &str,
+        leaving: &Leaving,
+        allowed: impl Fn(&Lane) -> bool,
+    ) -> Result<Option<Lane>, LaneError> {
+        let mut lanes = self.env.lanes.all();
+        let Some(i) = lanes.iter().position(|l| l.name == name) else {
+            return Ok(None);
+        };
+        if !allowed(&lanes[i]) {
+            return Ok(None);
+        }
+        self.env.lanes.jobs_to_keep(&lanes[i], leaving)?;
+        self.return_login_verified(&lanes[i])
+            .map_err(|e| LaneError::Login(e.0))?;
+        self.env.lanes.keep_records(&lanes[i], leaving)?;
+        self.env.lanes.jobs_to_keep(&lanes[i], leaving)?;
         self.env.lanes.remove_login(&self.env.keys, &lanes[i])?;
-        let _ = self.env.lanes.remove_folder(&lanes[i], self.now_secs());
         let gone = lanes.remove(i);
         self.env.lanes.save(&lanes)?;
         self.push_lane(&gone.name, LaneAction::Removed, Some(&gone.account_id));
-        Ok(true)
+        Ok(Some(gone))
+    }
+
+    pub fn clear_lane_folder(
+        &self,
+        lane: &Lane,
+        moving: &[String],
+        went_on: &[String],
+    ) -> Result<(), AccountError> {
+        let _state = self.lock();
+        if self.env.lanes.lane_at_path(&lane.path).is_some() {
+            return Ok(());
+        }
+        let running: Vec<String> = self
+            .env
+            .lanes
+            .jobs(lane, self.process())
+            .map_err(|e| folder_stays(lane, &e))?
+            .iter()
+            .filter(|job| job.live && !went_on.contains(&job.id))
+            .map(|job| job.name().to_string())
+            .collect();
+        if !running.is_empty() {
+            let held = LaneError::Held {
+                lane: lane.name.clone(),
+                names: running.join(", "),
+            };
+            return Err(folder_stays(lane, &held));
+        }
+        self.env
+            .lanes
+            .remove_folder_after(lane, &self.leaving(moving, went_on))
+            .map_err(|e| folder_stays(lane, &e))
     }
 
     pub fn move_all_accounts(&self, plan: &MoveAllPlan) -> MoveAllAccounts {
         let mut done = MoveAllAccounts::default();
         if let Some(name) = &plan.close_lane {
-            match self.close_lane(name) {
-                Ok(true) => done.closed_lane = Some(name.clone()),
-                Ok(false) => {}
-                Err(e) => done
-                    .errors
-                    .push(format!("Couldn't close the {name} lane: {e}")),
+            let given_up = {
+                let _state = self.lock();
+                self.give_up_lane(name, &self.leaving(&plan.job_ids(), &[]), |_| true)
+            };
+            match given_up {
+                Ok(Some(lane)) => {
+                    done.closed_lane = Some(name.clone());
+                    done.folder = Some(lane);
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    done.errors
+                        .push(format!("Couldn't close the {name} lane: {e}"));
+                    done.held = matches!(e, LaneError::Held { .. }).then(|| e.to_string());
+                    done.lane_stays = true;
+                    return done;
+                }
             }
         }
         if let Some(id) = &plan.switch_main {
             match self.switch_for(id, &SwitchWhy::MOVE_ALL) {
                 Ok(_) => done.switched_to = Some(id.clone()),
-                Err(e) => done
-                    .errors
-                    .push(format!("Couldn't switch the main login: {e}")),
+                Err(e) => {
+                    done.errors
+                        .push(format!("Couldn't switch the main login: {e}"));
+                    done.not_switched = Some(e.0);
+                }
             }
         }
         done
@@ -208,12 +305,17 @@ impl ClaudeAccounts {
         target: Option<&str>,
     ) -> Result<MoveAllPlan, AccountError> {
         let active = self.sync()?.active;
-        Ok(MoveAllPlan::make(
-            agents,
-            &self.env.lanes.all(),
-            active.as_deref(),
-            target,
-        ))
+        let lanes = self.env.lanes.all();
+        let plan = MoveAllPlan::make(agents, &lanes, active.as_deref(), target);
+        let left = plan
+            .left_behind(agents, &lanes, &self.env.lanes.main_dir, &self.process())
+            .map_err(|e| err(e.to_string()))?;
+        match &plan.close_lane {
+            Some(lane) if !left.is_empty() => {
+                Err(err(words::move_all_held(lane, &left.join(", "))))
+            }
+            _ => Ok(plan),
+        }
     }
 
     pub(super) fn login_for_lane(
@@ -303,6 +405,15 @@ impl ClaudeAccounts {
         self.write_saved(&lane.account_id, &saved)?;
         Ok((true, false))
     }
+}
+
+fn folder_stays(lane: &Lane, e: &LaneError) -> AccountError {
+    let why = match e {
+        LaneError::Held { names, .. } => words::lane_folder_held(names),
+        LaneError::InUse => words::lane_folder_in_use().to_string(),
+        other => other.to_string(),
+    };
+    err(words::lane_folder_stays(&lane.name, &lane.path, &why))
 }
 
 fn outlives(lane: &Login, saved: &Option<Login>) -> bool {
