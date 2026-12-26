@@ -22,6 +22,18 @@ impl MetalAtlas {
         }))
     }
 
+    pub(crate) fn texture_bytes(&self) -> u64 {
+        let state = self.0.lock();
+        state
+            .monochrome_textures
+            .textures
+            .iter()
+            .chain(state.polychrome_textures.textures.iter())
+            .flatten()
+            .map(|texture| texture.metal_texture.allocated_size())
+            .sum()
+    }
+
     pub(crate) fn metal_texture(&self, id: AtlasTextureId) -> metal::Texture {
         self.0.lock().texture(id).metal_texture.clone()
     }

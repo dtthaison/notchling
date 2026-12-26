@@ -1481,6 +1481,11 @@ impl PlatformWindow for MacWindow {
         this.renderer.draw(scene);
     }
 
+    #[cfg(not(feature = "macos-blade"))]
+    fn texture_bytes(&self) -> Option<crate::TextureBytes> {
+        Some(self.0.lock().renderer.texture_bytes())
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.0.lock().renderer.sprite_atlas().clone()
     }
@@ -2171,8 +2176,15 @@ unsafe extern "C" fn step(view: *mut c_void) {
     let mut lock = window_state.lock();
 
     if let Some(mut callback) = lock.request_frame_callback.take() {
+        #[cfg(not(feature = "macos-blade"))]
+        let require_presentation = lock.renderer.needs_repair();
+        #[cfg(feature = "macos-blade")]
+        let require_presentation = false;
         drop(lock);
-        callback(Default::default());
+        callback(RequestFrameOptions {
+            require_presentation,
+            ..Default::default()
+        });
         window_state.lock().request_frame_callback = Some(callback);
     }
 }

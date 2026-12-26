@@ -4393,6 +4393,11 @@ impl Window {
         self.platform_window.gpu_specs()
     }
 
+    #[allow(missing_docs)]
+    pub fn texture_bytes(&self) -> Option<crate::TextureBytes> {
+        self.platform_window.texture_bytes()
+    }
+
     /// Perform titlebar double-click action.
     /// This is macOS specific.
     pub fn titlebar_double_click(&self) {

@@ -52,3 +52,28 @@ fn a_written_report_reads_back_with_its_age() {
     assert!(read(&dir.join("none"), 0).is_none());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_report_without_memory_counts_still_reads_and_the_counts_round_trip() {
+    let old = r#"{"pid":9,"atMs":10,"windowSecs":60,"chatDraws":4,"chatDrawsPerSec":0.07,"cpuPercent":0.4}"#;
+    let mut report: AppReport = serde_json::from_str(old).expect("an older app's file");
+    assert_eq!(report.heap_used_bytes, None);
+    assert_eq!(report.heap_allocated_bytes, None);
+    assert_eq!(report.texture_bytes, None);
+    let written = serde_json::to_string(&report).expect("json");
+    assert!(!written.contains("Bytes"), "{written}");
+
+    report.heap_used_bytes = Some(100);
+    report.heap_allocated_bytes = Some(200);
+    report.texture_bytes = Some(300);
+    let text = serde_json::to_string(&report).expect("json");
+    for field in [
+        r#""heapUsedBytes":100"#,
+        r#""heapAllocatedBytes":200"#,
+        r#""textureBytes":300"#,
+    ] {
+        assert!(text.contains(field), "{text}");
+    }
+    let read_back: AppReport = serde_json::from_str(&text).expect("json");
+    assert_eq!(read_back, report);
+}

@@ -2,13 +2,13 @@ use super::metal_atlas::MetalAtlas;
 use crate::{
     AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, MonochromeSprite, PaintSurface,
     Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size,
-    Surface, Underline, point, size,
+    Surface, TextureBytes, Underline, point, size,
 };
 use anyhow::Result;
 use block::ConcreteBlock;
 use cocoa::{
-    base::{NO, YES},
-    foundation::{NSSize, NSUInteger},
+    base::{NO, YES, id},
+    foundation::{NSInteger, NSSize, NSUInteger},
     quartzcore::AutoresizingMask,
 };
 
@@ -25,7 +25,19 @@ use metal::{
 use objc::{self, msg_send, sel, sel_impl};
 use parking_lot::Mutex;
 
-use std::{cell::Cell, ffi::c_void, mem, ptr, sync::Arc};
+use std::{
+    cell::Cell,
+    ffi::c_void,
+    mem, ptr,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "offscreen.rs"]
+pub mod offscreen;
 
 // Exported to metal
 pub(crate) type PointF = crate::Point<f32>;
@@ -117,6 +129,9 @@ pub(crate) struct MetalRenderer {
     path_intermediate_texture: Option<metal::Texture>,
     path_intermediate_msaa_texture: Option<metal::Texture>,
     path_sample_count: u32,
+    path_msaa_memoryless: bool,
+    path_msaa_failed: Arc<AtomicBool>,
+    frame_error_logged: Arc<AtomicBool>,
 }
 
 #[repr(C)]
@@ -254,6 +269,8 @@ impl MetalRenderer {
         let core_video_texture_cache =
             CVMetalTextureCache::new(None, device.clone(), None).unwrap();
 
+        let path_msaa_memoryless = device.supports_family(metal::MTLGPUFamily::Apple7);
+
         Self {
             device,
             layer,
@@ -274,6 +291,9 @@ impl MetalRenderer {
             path_intermediate_texture: None,
             path_intermediate_msaa_texture: None,
             path_sample_count: PATH_SAMPLE_COUNT,
+            path_msaa_memoryless,
+            path_msaa_failed: Arc::default(),
+            frame_error_logged: Arc::default(),
         }
     }
 
@@ -334,11 +354,69 @@ impl MetalRenderer {
         if self.path_sample_count > 1 {
             let mut msaa_descriptor = texture_descriptor;
             msaa_descriptor.set_texture_type(metal::MTLTextureType::D2Multisample);
-            msaa_descriptor.set_storage_mode(metal::MTLStorageMode::Private);
+            if self.path_msaa_memoryless {
+                msaa_descriptor.set_storage_mode(metal::MTLStorageMode::Memoryless);
+                msaa_descriptor.set_usage(metal::MTLTextureUsage::RenderTarget);
+            } else {
+                msaa_descriptor.set_storage_mode(metal::MTLStorageMode::Private);
+            }
             msaa_descriptor.set_sample_count(self.path_sample_count as _);
             self.path_intermediate_msaa_texture = Some(self.device.new_texture(&msaa_descriptor));
         } else {
             self.path_intermediate_msaa_texture = None;
+        }
+    }
+
+    pub fn needs_repair(&self) -> bool {
+        self.path_msaa_memoryless && self.path_msaa_failed.load(Ordering::Acquire)
+    }
+
+    fn repair_failed_frame(&mut self, size: Size<DevicePixels>) {
+        if self.path_msaa_failed.swap(false, Ordering::AcqRel) && self.path_msaa_memoryless {
+            self.path_msaa_memoryless = false;
+            self.frame_error_logged = Arc::default();
+            self.update_path_intermediate_textures(size);
+        }
+    }
+
+    fn watch_for_failure(&self, command_buffer: &metal::CommandBufferRef, scene: &Scene) {
+        let used_memoryless = self.path_msaa_memoryless && !scene.paths.is_empty();
+        let failed = self.path_msaa_failed.clone();
+        let logged = self.frame_error_logged.clone();
+        let block = ConcreteBlock::new(move |command_buffer: &metal::CommandBufferRef| {
+            if command_buffer.status() != metal::MTLCommandBufferStatus::Error {
+                return;
+            }
+            if used_memoryless {
+                failed.store(true, Ordering::Release);
+            }
+            if !logged.swap(true, Ordering::AcqRel) {
+                // SAFETY: `error` answers an NSError or nil, and `code` is only sent to an NSError.
+                let code: NSInteger = unsafe {
+                    let error: id = msg_send![command_buffer, error];
+                    if error.is_null() {
+                        0
+                    } else {
+                        msg_send![error, code]
+                    }
+                };
+                log::error!("the GPU failed a frame with error code {code}");
+            }
+        });
+        let block = block.copy();
+        command_buffer.add_completed_handler(&block);
+    }
+
+    pub fn texture_bytes(&self) -> TextureBytes {
+        let allocated = |texture: &Option<metal::Texture>| {
+            texture
+                .as_ref()
+                .map_or(0, |texture| texture.allocated_size())
+        };
+        TextureBytes {
+            path_intermediate: allocated(&self.path_intermediate_texture),
+            path_msaa: allocated(&self.path_intermediate_msaa_texture),
+            atlas: self.sprite_atlas.texture_bytes(),
         }
     }
 
@@ -366,12 +444,17 @@ impl MetalRenderer {
             );
             return;
         };
+        self.repair_failed_frame(viewport_size);
 
         loop {
             let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
 
-            let command_buffer =
-                self.draw_primitives(scene, &mut instance_buffer, drawable, viewport_size);
+            let command_buffer = self.draw_primitives(
+                scene,
+                &mut instance_buffer,
+                drawable.texture(),
+                viewport_size,
+            );
 
             match command_buffer {
                 Ok(command_buffer) => {
@@ -384,6 +467,7 @@ impl MetalRenderer {
                     });
                     let block = block.copy();
                     command_buffer.add_completed_handler(&block);
+                    self.watch_for_failure(&command_buffer, scene);
 
                     if self.presents_with_transaction {
                         command_buffer.commit();
@@ -420,7 +504,7 @@ impl MetalRenderer {
         &mut self,
         scene: &Scene,
         instance_buffer: &mut InstanceBuffer,
-        drawable: &metal::MetalDrawableRef,
+        target: &metal::TextureRef,
         viewport_size: Size<DevicePixels>,
     ) -> Result<metal::CommandBuffer> {
         let command_queue = self.command_queue.clone();
@@ -430,7 +514,7 @@ impl MetalRenderer {
 
         let mut command_encoder = new_command_encoder(
             command_buffer,
-            drawable,
+            target,
             viewport_size,
             |color_attachment| {
                 color_attachment.set_load_action(metal::MTLLoadAction::Clear);
@@ -467,7 +551,7 @@ impl MetalRenderer {
 
                     command_encoder = new_command_encoder(
                         command_buffer,
-                        drawable,
+                        target,
                         viewport_size,
                         |color_attachment| {
                             color_attachment.set_load_action(metal::MTLLoadAction::Load);
@@ -1158,7 +1242,7 @@ impl MetalRenderer {
 
 fn new_command_encoder<'a>(
     command_buffer: &'a metal::CommandBufferRef,
-    drawable: &'a metal::MetalDrawableRef,
+    target: &'a metal::TextureRef,
     viewport_size: Size<DevicePixels>,
     configure_color_attachment: impl Fn(&RenderPassColorAttachmentDescriptorRef),
 ) -> &'a metal::RenderCommandEncoderRef {
@@ -1167,7 +1251,7 @@ fn new_command_encoder<'a>(
         .color_attachments()
         .object_at(0)
         .unwrap();
-    color_attachment.set_texture(Some(drawable.texture()));
+    color_attachment.set_texture(Some(target));
     color_attachment.set_store_action(metal::MTLStoreAction::Store);
     configure_color_attachment(color_attachment);
 

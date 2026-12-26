@@ -77,6 +77,27 @@ pub(crate) use linux::*;
 #[cfg(target_os = "macos")]
 pub(crate) use mac::*;
 pub use semantic_version::SemanticVersion;
+#[cfg(all(
+    target_os = "macos",
+    any(test, feature = "test-support"),
+    not(feature = "macos-blade")
+))]
+pub use mac::metal_renderer::offscreen::*;
+
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TextureBytes {
+    pub path_intermediate: u64,
+    pub path_msaa: u64,
+    pub atlas: u64,
+}
+
+#[allow(missing_docs)]
+impl TextureBytes {
+    pub fn total(&self) -> u64 {
+        self.path_intermediate + self.path_msaa + self.atlas
+    }
+}
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use test::*;
 #[cfg(target_os = "windows")]
@@ -500,6 +521,9 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn draw(&self, scene: &Scene);
     fn completed_frame(&self) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
+    fn texture_bytes(&self) -> Option<TextureBytes> {
+        None
+    }
 
     // macOS specific methods
     fn get_title(&self) -> String {

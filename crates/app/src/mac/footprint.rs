@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use gpui::App;
 use notchling_local_api::footprint::{self, Sample};
+use notchling_platform::heap;
 
 use super::render::cpu_ms;
 use crate::chat::view::pane::ROOT_RENDERS;
@@ -18,6 +19,19 @@ fn sample() -> Sample {
     }
 }
 
+pub fn texture_bytes(cx: &mut App) -> Option<u64> {
+    cx.windows()
+        .into_iter()
+        .filter_map(|window| {
+            window
+                .update(cx, |_, window, _| window.texture_bytes())
+                .ok()
+                .flatten()
+        })
+        .map(|bytes| bytes.total())
+        .reduce(|sum, bytes| sum + bytes)
+}
+
 pub fn watch(cx: &mut App, app_dir: PathBuf) {
     let pid = std::process::id();
     cx.spawn(async move |cx| {
@@ -27,13 +41,18 @@ pub fn watch(cx: &mut App, app_dir: PathBuf) {
                 .timer(Duration::from_secs(footprint::EVERY_SECS))
                 .await;
             let now = sample();
-            let report = footprint::report(pid, before, now);
+            let mut report = footprint::report(pid, before, now);
             before = now;
+            report.texture_bytes = cx.update(texture_bytes).ok().flatten();
             let dir = app_dir.clone();
             cx.background_executor()
                 .spawn(async move {
+                    if let Some(usage) = heap::usage() {
+                        report.heap_used_bytes = Some(usage.used);
+                        report.heap_allocated_bytes = Some(usage.allocated);
+                    }
                     footprint::write(&dir, &report).ok();
-                    notchling_platform::heap::give_back_freed_memory();
+                    heap::give_back_freed_memory();
                 })
                 .await;
         }
