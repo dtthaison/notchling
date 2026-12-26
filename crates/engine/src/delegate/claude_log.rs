@@ -27,6 +27,8 @@ pub struct Entry {
     pub tokens: Option<u64>,
     pub cost_usd: Option<f64>,
     pub ok: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unknown: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

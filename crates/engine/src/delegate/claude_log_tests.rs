@@ -10,6 +10,7 @@ fn entry(account: &str, at: f64, tokens: u64, cost: f64) -> Entry {
         tokens: Some(tokens),
         cost_usd: Some(cost),
         ok: true,
+        unknown: false,
     }
 }
 

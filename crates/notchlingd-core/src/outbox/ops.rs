@@ -82,6 +82,7 @@ pub struct OutboxOps {
     codex_check: OnceLock<Check>,
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
+    user_message: OnceLock<Wake>,
     notchling: OnceLock<Arc<dyn Hosted>>,
     consent: OnceLock<std::sync::Weak<crate::consent_ops::ConsentOps>>,
     claims: Mutex<Claims>,
@@ -200,6 +201,7 @@ impl OutboxOps {
             codex_check: OnceLock::new(),
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
+            user_message: OnceLock::new(),
             notchling: OnceLock::new(),
             consent: OnceLock::new(),
             claims: Mutex::new(Claims::default()),
@@ -630,10 +632,6 @@ impl OutboxOps {
         self.send_as(args, false)
     }
 
-    pub fn send_awaited(&self, args: &SendArgs) -> Result<Row, ApiError> {
-        self.send_as(args, true)
-    }
-
     fn send_as(&self, args: &SendArgs, awaited: bool) -> Result<Row, ApiError> {
         check_text(&args.text)?;
         let target = self.target(&args.id, &args.text)?;
@@ -664,6 +662,7 @@ impl OutboxOps {
             })?;
         self.publish_changed(&row);
         self.emit_then(&row, OutboxThen::Queued);
+        self.told_by_user(args);
         self.wake_session(&row.session);
         Ok(row)
     }

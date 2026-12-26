@@ -164,30 +164,58 @@ pub fn turn_open(path: &str) -> bool {
 }
 
 fn read_turn_open(path: &str) -> bool {
-    let Ok(mut file) = File::open(path) else {
-        return false;
-    };
-    let Ok(size) = file.seek(SeekFrom::End(0)) else {
-        return false;
-    };
+    last_turn(path).is_some_and(|turn| {
+        let ended = turn.complete.max(turn.aborted);
+        turn.started
+            .is_some_and(|started| ended.is_none_or(|ended| started > ended))
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnEnd {
+    Complete,
+    Aborted,
+}
+
+pub fn turn_end(path: &str) -> Option<TurnEnd> {
+    let turn = last_turn(path)?;
+    let ended = turn.complete.max(turn.aborted)?;
+    if turn.started.is_some_and(|started| started > ended) {
+        return None;
+    }
+    Some(if turn.complete == Some(ended) {
+        TurnEnd::Complete
+    } else {
+        TurnEnd::Aborted
+    })
+}
+
+struct LastTurn {
+    started: Option<usize>,
+    complete: Option<usize>,
+    aborted: Option<usize>,
+}
+
+fn last_turn(path: &str) -> Option<LastTurn> {
+    let mut file = File::open(path).ok()?;
+    let size = file.seek(SeekFrom::End(0)).ok()?;
     let from = size.saturating_sub(262_144).max(fork::own_start(path));
-    if from >= size || file.seek(SeekFrom::Start(from)).is_err() {
-        return false;
+    if from >= size {
+        return None;
     }
+    file.seek(SeekFrom::Start(from)).ok()?;
     let mut tail = Vec::new();
-    if file.read_to_end(&mut tail).is_err() {
-        return false;
-    }
+    file.read_to_end(&mut tail).ok()?;
     let last = |word: &str| -> Option<usize> {
         let needle = format!("\"type\":\"{word}\"");
         let n = needle.as_bytes();
         tail.windows(n.len()).rposition(|w| w == n)
     };
-    let ended = last("task_complete").max(last("turn_aborted"));
-    match last("task_started") {
-        Some(started) => ended.is_none_or(|e| started > e),
-        None => false,
-    }
+    Some(LastTurn {
+        started: last("task_started"),
+        complete: last("task_complete"),
+        aborted: last("turn_aborted"),
+    })
 }
 
 #[derive(Default)]

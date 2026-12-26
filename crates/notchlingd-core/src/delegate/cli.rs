@@ -249,10 +249,13 @@ pub fn run(args: &[String]) -> i32 {
                         let data_dir = layout.data_dir.clone();
                         let reported = reported.clone();
                         let last = last.clone();
+                        let stopped = stop.clone();
                         deps.claude_done = Some(Arc::new(move |target, outcome| {
                             reported.store(true, Ordering::SeqCst);
                             *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome.clone());
-                            claude_delegate::report_done(&socket, &data_dir, target, outcome)
+                            claude_delegate::report_done(
+                                &socket, &data_dir, target, outcome, &stopped,
+                            )
                         }));
                     }
                     Err(failure) => return failure.report(json),
@@ -378,6 +381,7 @@ pub fn run(args: &[String]) -> i32 {
                         &layout.data_dir,
                         &target,
                         &unused,
+                        &stop,
                     );
                     break;
                 }
@@ -408,10 +412,11 @@ pub fn run(args: &[String]) -> i32 {
             let data_dir = layout.data_dir.clone();
             let done_reported = reported.clone();
             let done_last = last.clone();
+            let stopped = stop.clone();
             deps.claude_done = Some(Arc::new(move |target, outcome| {
                 done_reported.store(true, Ordering::SeqCst);
                 *done_last.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome.clone());
-                claude_delegate::report_done(&socket, &data_dir, target, outcome)
+                claude_delegate::report_done(&socket, &data_dir, target, outcome, &stopped)
             }));
             out.clear();
             err.clear();
@@ -425,7 +430,7 @@ pub fn run(args: &[String]) -> i32 {
             notchling_engine::delegate::options::Tool::Claude,
         );
         failed.error = Some(claude_delegate::DID_NOT_RUN.to_string());
-        claude_delegate::report_done(&layout.socket, &layout.data_dir, &target, &failed);
+        claude_delegate::report_done(&layout.socket, &layout.data_dir, &target, &failed, &stop);
     }
     if let Some(recorded) = recorded {
         crate::jobs_cli::delegate_end(recorded, code);

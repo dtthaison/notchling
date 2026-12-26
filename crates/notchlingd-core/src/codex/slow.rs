@@ -101,7 +101,7 @@ impl CodexOps {
     }
 
     pub(crate) fn is_busy(&self, session: &str) -> bool {
-        self.runs.is_running(session) || self.writer_locked(session)
+        self.runs.is_running(session) || self.writer_locked(session) || self.left_running(session)
     }
 
     pub(super) fn enqueue(

@@ -11,10 +11,14 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+#[path = "shell_jobs_kept.rs"]
+mod kept;
+pub use kept::Settled;
 
 pub const KEEP: usize = 50;
 pub const GRACE: Duration = Duration::from_secs(2);
@@ -56,6 +60,8 @@ struct Inner {
     grace_ms: AtomicU64,
     jobs: Mutex<BTreeMap<String, Entry>>,
     watchers: Mutex<Vec<JoinHandle<()>>>,
+    keeping: Mutex<()>,
+    closing: AtomicBool,
 }
 
 pub trait NightlyRuns: Send + Sync {
@@ -272,6 +278,7 @@ fn watch(
     if let Some(grants) = inner.grants.get() {
         (grants.ended)(&job);
     }
+    inner.keep_ended(&job, state, detail.as_deref());
     inner.reporter.report(&job, state, detail);
 }
 
@@ -287,6 +294,8 @@ impl ShellJobs {
                 grace_ms: AtomicU64::new(GRACE.as_millis() as u64),
                 jobs: Mutex::new(BTreeMap::new()),
                 watchers: Mutex::new(Vec::new()),
+                keeping: Mutex::new(()),
+                closing: AtomicBool::new(false),
             }),
         })
     }
@@ -395,22 +404,21 @@ impl ShellJobs {
             signal_group(pid, KILL);
             return Err(failed(format!("no thread for the job's output: {e}")));
         }
+        let entry = Entry {
+            command: command.to_string(),
+            cwd: cwd.to_string(),
+            log: plan.log.clone(),
+            pid,
+            started_ms: now_ms(),
+            ended: None,
+            stopping: false,
+            done: done.clone(),
+            pumped: pumped.clone(),
+        };
+        self.inner.keep_started(job, &entry);
         {
             let mut jobs = lock(&self.inner.jobs);
-            jobs.insert(
-                job.to_string(),
-                Entry {
-                    command: command.to_string(),
-                    cwd: cwd.to_string(),
-                    log: plan.log.clone(),
-                    pid,
-                    started_ms: now_ms(),
-                    ended: None,
-                    stopping: false,
-                    done: done.clone(),
-                    pumped: pumped.clone(),
-                },
-            );
+            jobs.insert(job.to_string(), entry);
             prune(&mut jobs);
         }
         let inner = self.inner.clone();
@@ -468,6 +476,7 @@ impl ShellJobs {
     }
 
     pub fn close(&self) {
+        self.inner.closing.store(true, Ordering::SeqCst);
         let running: Vec<(u32, Done)> = {
             let mut jobs = lock(&self.inner.jobs);
             jobs.values_mut()
@@ -491,6 +500,13 @@ impl ShellJobs {
         lock(&self.inner.jobs)
             .get(job)
             .is_some_and(|entry| entry.ended.is_none())
+    }
+
+    pub fn open_rows(&self) -> Vec<String> {
+        let jobs = lock(&self.inner.jobs);
+        let open = jobs.iter().filter(|(_, e)| e.ended.is_none());
+        open.map(|(job, _)| format!("{SESSION_PREFIX}{job}"))
+            .collect()
     }
 
     pub fn rows(&self) -> Vec<Value> {

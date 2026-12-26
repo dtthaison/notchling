@@ -623,3 +623,21 @@ fn a_turn_the_network_cut_off_is_told_apart_from_one_that_ended() {
         ]
     );
 }
+
+#[test]
+fn a_left_turn_is_finished_only_when_its_rollout_says_complete() {
+    use crate::left_turns::Left;
+    let s = setup("left-end", true);
+    let row = format!("codex:{SESSION}");
+    let folder = "home/codex/sessions/2026/11/08";
+    let file = format!("{folder}/rollout-2026-11-08T09-00-00-{SESSION}.jsonl");
+    let says = |word: &str| {
+        let line = json!({"type": "event_msg", "payload": json!({"type": word})});
+        std::fs::write(s.dir.0.join(&file), line.to_string()).unwrap();
+        s.ops.left_turn(&row, 0, false).unwrap()
+    };
+    assert_eq!(says("task_complete"), Left::Finished);
+    assert_eq!(says("turn_aborted"), Left::Ended);
+    assert_eq!(says("task_started"), Left::CutOff);
+    assert_eq!(s.ops.left_turn(&row, 0, true), Some(Left::Running));
+}

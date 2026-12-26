@@ -176,7 +176,15 @@ fn a_report_no_daemon_takes_is_kept_for_the_next_one() {
     };
     let mut outcome = Outcome::new(Tool::Claude);
     outcome.tokens = Some(7);
-    report_done(&dir.join("none.sock"), &dir, &target, &outcome);
+    let going = AtomicBool::new(false);
+    report_done_within(
+        Duration::ZERO,
+        &dir.join("none.sock"),
+        &dir,
+        &target,
+        &outcome,
+        &going,
+    );
     let kept = claude_late::files(&dir);
     assert_eq!(kept.len(), 1);
     let late = claude_late::read(&kept[0]).unwrap().unwrap();

@@ -429,6 +429,7 @@ pub fn run(
     scan(&mut lister, &options, &sessions, &wired);
     first_scan.finish();
     wired.cluster.recover_moves();
+    wired.cluster.recover_shells();
     let mut last_poll = Instant::now();
     let mut gauge = open_files::Gauge::default();
     let mut last_files_check = Instant::now();

@@ -38,6 +38,7 @@ pub type Held = Arc<dyn Fn() -> Result<usize, String> + Send + Sync>;
 pub struct Running {
     pub pauses: Vec<String>,
     pub jobs: usize,
+    pub shells: Vec<String>,
 }
 
 pub type Runs = Arc<dyn Fn() -> Running + Send + Sync>;
@@ -298,6 +299,10 @@ impl UpdateOps {
                 "consent-update-app-jobs",
                 json!({"count": running.jobs}),
             ));
+        }
+        if !running.shells.is_empty() {
+            let count = running.shells.len();
+            facts.push(fact("consent-update-app-shells", json!({"count": count})));
         }
         json!(facts)
     }

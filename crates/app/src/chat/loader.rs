@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -25,7 +25,7 @@ use super::subagent_rows::{decorate, Disk, SubagentRows};
 use crate::notch::requests::{self, HookRequest};
 use crate::session_source::Others;
 use crate::tools::foreign::AgyList;
-use crate::tools::live::ToolLive;
+use crate::tools::live::{mark_working, ToolLive};
 use crate::tools::requests::is_draft;
 use crate::transcripts::Locator;
 
@@ -40,6 +40,7 @@ pub struct Loaded {
     pub subagent_counts: Counts,
     pub fan_shells: Vec<BackgroundShell>,
     pub delegated: HashSet<String>,
+    pub held: BTreeSet<String>,
     pub pruned: HashSet<String>,
     pub job_parents: HashSet<String>,
     pub folders_gone: HashSet<String>,
@@ -160,6 +161,9 @@ impl Loader {
         );
         let mut agents: Vec<Agent> = listed.iter().map(|s| s.agent.clone()).collect();
         live.overlay(&mut agents);
+        let held = notchling_engine::tools::held_turns::read(&self.root.data_dir);
+        let held_rows = agents.iter_mut().filter(|a| held.contains(&a.id));
+        held_rows.for_each(mark_working);
         super::rename::overlay(&self.root.data_dir, &mut agents);
         let mut sessions: Vec<Session> = agents
             .into_iter()
@@ -179,8 +183,8 @@ impl Loader {
             })
             .collect();
         let hidden = super::sidebar_completed::all_ids(&sessions);
-        let held = super::sidebar_completed::without_hidden(self.past.clone(), &hidden);
-        let extra: Vec<Session> = held
+        let past = super::sidebar_completed::without_hidden(self.past.clone(), &hidden);
+        let extra: Vec<Session> = past
             .into_iter()
             .filter(|p| !sessions.iter().any(|s| s.agent.id == p.agent.id))
             .collect();
@@ -278,6 +282,7 @@ impl Loader {
             subagent_counts,
             fan_shells,
             delegated,
+            held,
             pruned,
             job_parents,
             folders_gone,
@@ -640,6 +645,30 @@ mod tests {
             Arc::ptr_eq(&first.1, &second.1),
             "an unchanged log is the same conversation"
         );
+    }
+
+    #[test]
+    fn a_turn_the_daemon_holds_reads_working() {
+        use notchling_engine::sessions::AgentGroup;
+        let s = crate::testutil::Scratch::new("loader-held");
+        terminal_world(&s);
+        let mut loader = Loader::new(DataRoot::fixture(s.path()));
+        let before = loader.load(None, 1_000);
+        assert!(before.held.is_empty());
+        let mut live = ToolLive::default();
+        let mut row = before.sessions[0].agent.clone();
+        row.id = "codex:held-1".into();
+        row.group = AgentGroup::Completed;
+        live.rows.insert(row.id.clone(), Some(row));
+        let saved = serde_json::json!({"held": ["codex:held-1"]}).to_string();
+        s.write("notchling/turns-running.json", &saved);
+        let loaded = loader.load_live(None, None, &live, 2_000);
+        assert!(loaded.held.contains("codex:held-1"));
+        let held = loaded
+            .sessions
+            .iter()
+            .find(|x| x.agent.id == "codex:held-1");
+        assert_eq!(held.map(|x| x.agent.group), Some(AgentGroup::Working));
     }
 
     #[test]

@@ -434,9 +434,47 @@ impl ClaudeDelegate {
         }
     }
 
+    fn close_unknown(&self, file: &Path, now: f64) {
+        let Some(dir) = &self.data_dir else {
+            return;
+        };
+        let scan = Scan::new(self.pids.as_ref());
+        let ended: Vec<Job> = claude_jobs::load(file)
+            .into_iter()
+            .filter(|job| !job.finished && job.ended_in(now, &scan))
+            .collect();
+        if ended.is_empty() {
+            return;
+        }
+        let late = claude_late::jobs(dir);
+        for job in ended.into_iter().filter(|job| !late.contains(&job.id)) {
+            let closed = claude_jobs::change(file, &job.id, |j| j.finished = true);
+            if !matches!(closed, Ok(Some(_))) {
+                continue;
+            }
+            let entry = claude_log::Entry {
+                at: job.started,
+                account: job.account,
+                email: job.email,
+                model: None,
+                session: None,
+                tokens: None,
+                cost_usd: None,
+                ok: false,
+                unknown: true,
+            };
+            let _ = claude_log::append(&claude_log::path(dir), &entry);
+        }
+    }
+
     fn sweep_locked(&self, source: &dyn ClaudeSource, file: &Path, now: f64) {
+        self.close_unknown(file, now);
         if !source.acting() {
             return;
+        }
+        for (owed, account) in self.data_dir.iter().flat_map(|d| claude_late::to_sync(d)) {
+            let _ = source.sync_lane_login(&account);
+            let _ = std::fs::remove_file(owed);
         }
         let mut jobs = claude_jobs::load(file);
         self.adopt_old_lanes(source, file, &mut jobs);
@@ -766,6 +804,28 @@ impl ClaudeDelegate {
         claude_jobs::change(file, &id, |j| j.finished = true)
             .map_err(read_failed)?
             .ok_or_else(unknown_job)?;
+        let entry = claude_log::Entry {
+            at: now,
+            email: job.email.clone(),
+            account: job.account.clone(),
+            model: short(text("model")),
+            session: short(text("session")),
+            tokens: args
+                .get("tokens")
+                .and_then(Value::as_u64)
+                .map(|t| t.min(MAX_TOKENS)),
+            cost_usd: args
+                .get("cost_usd")
+                .and_then(Value::as_f64)
+                .filter(|c| c.is_finite())
+                .map(|c| c.clamp(0.0, MAX_COST_USD)),
+            ok: args.get("ok").and_then(Value::as_bool).unwrap_or(true),
+            unknown: false,
+        };
+        let logged = self
+            .data_dir
+            .as_ref()
+            .map(|dir| claude_log::append(&claude_log::path(dir), &entry));
         if let Some(hit) = text("error").and_then(|error| quota::detect_at(&error, now)) {
             let entry = self.quota.record(
                 Tool::Claude,
@@ -792,36 +852,16 @@ impl ClaudeDelegate {
                     .iter()
                     .any(|l| &l.name == lane && l.account_id == job.account)
             });
-            if kept {
+            if kept && source.acting() {
                 let _ = source.sync_lane_login(&job.account);
+            } else if let Some(dir) = self.data_dir.as_deref().filter(|_| kept) {
+                claude_late::sync_later(dir, &id, &job.account);
             }
         }
-        let entry = claude_log::Entry {
-            at: now,
-            email: job.email.clone(),
-            account: job.account.clone(),
-            model: short(text("model")),
-            session: short(text("session")),
-            tokens: args
-                .get("tokens")
-                .and_then(Value::as_u64)
-                .map(|t| t.min(MAX_TOKENS)),
-            cost_usd: args
-                .get("cost_usd")
-                .and_then(Value::as_f64)
-                .filter(|c| c.is_finite())
-                .map(|c| c.clamp(0.0, MAX_COST_USD)),
-            ok: args.get("ok").and_then(Value::as_bool).unwrap_or(true),
-        };
-        let Some(dir) = &self.data_dir else {
-            return Ok(Done {
-                at: now,
-                notice: None,
-                account: job.account,
-            });
-        };
-        let first = claude_log::append(&claude_log::path(dir), &entry)
-            .map_err(|e| ApiError::internal(format!("Couldn't write the delegation log: {e}")))?;
+        let first = logged
+            .transpose()
+            .map_err(|e| ApiError::internal(format!("Couldn't write the delegation log: {e}")))?
+            .unwrap_or(false);
         Ok(Done {
             at: now,
             notice: first.then(|| notchling_locale::delegate::claude_notice(&entry.email)),
