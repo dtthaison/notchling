@@ -65,6 +65,7 @@ struct Post {
 
 struct Waiting {
     rpc_id: Value,
+    call: String,
     asked: String,
     since: f64,
 }
@@ -102,6 +103,15 @@ fn duplicate(answer: &Value) -> bool {
     meta.and_then(|m| m.get("duplicate"))
         .and_then(Value::as_bool)
         == Some(true)
+}
+
+fn unanswered() -> Value {
+    json!({"notchling": {"unanswered": true}})
+}
+
+fn left_open((id, mut result): Reply) -> Reply {
+    result["_meta"] = unanswered();
+    (id, result)
 }
 
 pub(super) fn cancelled() -> Value {
@@ -425,9 +435,11 @@ impl St {
                 let old = self.drop_permission("cancelled");
                 self.say(Change::Permission(Box::new(permission.clone())));
                 self.permission = Some((permission, now));
-                old.into_iter().map(|p| (p.rpc_id, cancelled())).collect()
+                old.into_iter()
+                    .map(|p| left_open((p.rpc_id, cancelled())))
+                    .collect()
             }
-            Phase::Starting | Phase::Loading => vec![(permission.rpc_id, cancelled())],
+            Phase::Starting | Phase::Loading => vec![left_open((permission.rpc_id, cancelled()))],
             Phase::Closing { .. } | Phase::Gone => Vec::new(),
         }
     }
@@ -435,6 +447,7 @@ impl St {
     pub(super) fn asked(
         &mut self,
         rpc_id: &Value,
+        call: String,
         question: String,
         options: Vec<String>,
         now: f64,
@@ -450,12 +463,15 @@ impl St {
                 });
                 self.ask = Some(Waiting {
                     rpc_id: rpc_id.clone(),
+                    call,
                     asked,
                     since: now,
                 });
-                old.into_iter().map(|id| (id, json!({}))).collect()
+                old.into_iter()
+                    .map(|id| left_open((id, json!({}))))
+                    .collect()
             }
-            Phase::Starting | Phase::Loading => vec![(rpc_id.clone(), json!({}))],
+            Phase::Starting | Phase::Loading => vec![left_open((rpc_id.clone(), json!({})))],
             Phase::Closing { .. } | Phase::Gone => Vec::new(),
         }
     }
@@ -476,6 +492,23 @@ impl St {
             answered,
         });
         Some(waiting.rpc_id)
+    }
+
+    pub(super) fn withdrawn(&mut self, kind: &str, call: &str, reason: &str) {
+        let outcome = if reason == "timeout" {
+            "timeout"
+        } else {
+            "cancelled"
+        };
+        match kind {
+            "permission" if self.permission().is_some_and(|p| p.call.id == call) => {
+                self.drop_permission(outcome);
+            }
+            "ask" if self.ask.as_ref().is_some_and(|a| a.call == call) => {
+                self.drop_ask(false);
+            }
+            _ => {}
+        }
     }
 
     fn settle(&mut self) -> Vec<Reply> {
@@ -592,13 +625,13 @@ impl St {
                     Some(o) => json!({"outcome": {"outcome": "selected", "optionId": o.id}}),
                     None => cancelled(),
                 };
-                result["_meta"] = json!({"notchling": {"unanswered": true}});
+                result["_meta"] = unanswered();
                 reaped.replies.push((p.rpc_id, result));
             }
         }
         if self.ask.as_ref().is_some_and(|a| stale(a.since)) {
             if let Some(id) = self.drop_ask(false) {
-                reaped.replies.push((id, json!({})));
+                reaped.replies.push((id, json!({"_meta": unanswered()})));
             }
         }
         reaped.close = idle && self.close_idle();
@@ -609,7 +642,7 @@ impl St {
         if !self.phase.open() {
             return None;
         }
-        let replies = self.settle();
+        let replies = self.settle().into_iter().map(left_open).collect();
         self.fail_held(&RunError::Closing.to_string());
         self.tell_loads(|| Err(RunError::Closing));
         self.phase = Phase::Closing { turn: self.busy() };

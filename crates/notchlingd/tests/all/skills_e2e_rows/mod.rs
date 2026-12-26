@@ -144,7 +144,7 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
             .fill()
             .setup(Setup::SwitchOn("acting"))
             .parse_only("it needs a session with an open question"),
-        ex(SESSIONS, r#"session answer <id> --answers <json> [--question <json>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+        ex(SESSIONS, r#"session answer <id> --answers <json> [--question <json>] [--ask-id <id>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
             .fill()
             .run(r#"session answer {self} --answers '[["a"]]' --reason ok --dry-run --json"#)
             .setup(Setup::SwitchOn("acting"))

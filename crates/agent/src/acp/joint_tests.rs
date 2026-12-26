@@ -1,8 +1,13 @@
 use super::super::out::Out;
 use super::*;
 use crate::secrets::Masker;
-use notchling_engine::tools::acp::{pipe, Handler};
+use notchling_engine::tools::acp::{pipe, Handler, Spawned, Spawner};
+use notchling_engine::tools::notchling_agent::lease::sock_path;
+use notchling_engine::tools::notchling_agent::runner::{Runner, Stage};
+use notchling_engine::tools::notchling_agent::sink::{Change, Sink, Timing};
+use notchling_engine::tools::notchling_agent::socket::{SockSource, SocketDial};
 use serde_json::{json, Value};
+use std::os::unix::net::UnixListener;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
@@ -274,6 +279,202 @@ fn a_chat_that_never_answers_leaves_the_question_to_the_terminal() {
     assert!(rig.noted.lock().unwrap().is_empty());
     rig.conn.close();
     rig.far.close();
+}
+
+struct Later {
+    asked: Mutex<Receiver<String>>,
+}
+
+impl Later {
+    fn wait(&self) {
+        let rx = self.asked.lock().unwrap();
+        rx.recv_timeout(LIMIT).expect("chat was never asked");
+        std::thread::sleep(Duration::from_millis(400));
+    }
+}
+
+impl Prompter for Later {
+    fn confirm(&self, _tool: &str, _detail: &str) -> Answer {
+        self.wait();
+        Answer::Yes
+    }
+
+    fn ask(&self, _question: &str, _options: &[String]) -> Option<String> {
+        self.wait();
+        Some("typed".to_string())
+    }
+}
+
+#[test]
+fn a_time_out_on_chats_side_leaves_the_terminal_waiting() {
+    let mut denied = selected("reject_once");
+    denied["_meta"] = json!({"notchling": {"unanswered": true}});
+    let nothing = json!({"_meta": {"notchling": {"unanswered": true}}});
+    for (reply, question) in [(denied, false), (nothing, true)] {
+        let (asked, arrived) = std::sync::mpsc::channel();
+        let rig = rig_with(
+            typed(Answer::No),
+            Some(reply),
+            true,
+            Duration::from_secs(30),
+            None,
+            Some(asked),
+        );
+        let joint = Joint::new(
+            Arc::new(Later {
+                asked: Mutex::new(arrived),
+            }),
+            rig.joint.slot.clone(),
+            rig.joint.settled.clone(),
+            Box::new(|_| {}),
+            Box::new({
+                let noted = rig.noted.clone();
+                move |text| noted.lock().unwrap().push(text.to_string())
+            }),
+        );
+        if question {
+            assert_eq!(joint.ask("Which?", &[]).as_deref(), Some("typed"));
+        } else {
+            assert_eq!(joint.confirm("Write", "a.txt"), Answer::Yes);
+        }
+        assert!(rig.noted.lock().unwrap().is_empty());
+        rig.conn.close();
+        rig.far.close();
+    }
+}
+
+struct Waiting(Mutex<Receiver<()>>);
+
+impl Waiting {
+    fn wait(&self) {
+        let _ = self.0.lock().unwrap().recv_timeout(LIMIT);
+    }
+}
+
+impl Prompter for Waiting {
+    fn confirm(&self, _tool: &str, _detail: &str) -> Answer {
+        self.wait();
+        Answer::Yes
+    }
+
+    fn ask(&self, _question: &str, _options: &[String]) -> Option<String> {
+        self.wait();
+        Some("typed".to_string())
+    }
+}
+
+struct Daemon(Connection);
+
+impl Handler for Daemon {
+    fn notification(&self, _method: &str, _params: &Value) {}
+
+    fn request(&self, id: &Value, _method: &str, _params: &Value) {
+        self.0.respond(id, json!({}));
+    }
+
+    fn exit(&self, _message: Option<String>) {}
+}
+
+struct NoSpawn;
+
+impl Spawner for NoSpawn {
+    fn spawn(&self, _: &str, _: &[String], _: &str) -> Result<Spawned, String> {
+        Err("nothing is spawned here".to_string())
+    }
+}
+
+struct Unheard;
+
+impl Sink for Unheard {
+    fn changed(&self, _session: &str, _change: Change) {}
+}
+
+fn until(what: &str, done: impl Fn() -> bool) {
+    let until = std::time::Instant::now() + LIMIT;
+    while !done() {
+        assert!(std::time::Instant::now() < until, "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_daemon_closing_its_host_leaves_the_terminal_waiting() {
+    for question in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let path = sock_path(home.path(), "s1").unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let listener = UnixListener::bind(path).unwrap();
+        let attached = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let source = SockSource::new(&stream).unwrap();
+            let conn = Connection::over(source, stream, "daemon");
+            conn.notify("_notchling/attached", json!({}));
+            conn.start(Arc::new(Daemon(conn.clone())));
+            conn
+        });
+        let runner = Runner::new(
+            Arc::new(NoSpawn),
+            Some("agent".to_string()),
+            Arc::new(Unheard),
+            Arc::new(|| 1_000.0),
+            Timing::default(),
+        )
+        .with_dial(Arc::new(SocketDial::new(home.path())));
+        runner.open("s1", "/work").unwrap();
+        let conn = attached.join().unwrap();
+        until("the session to load", || {
+            matches!(runner.stage("s1"), Some(Stage::Ready(_)))
+        });
+        let settled = Arc::new(AtomicBool::new(false));
+        let gone: super::super::prompter::Gone = {
+            let settled = settled.clone();
+            Arc::new(move || settled.load(Ordering::SeqCst))
+        };
+        let slot: Slot = Arc::default();
+        *slot.lock().unwrap() = Some(Far {
+            prompter: Arc::new(AcpPrompter::new(
+                conn.clone(),
+                Out::over(&conn),
+                "s1",
+                &Masker::none(),
+                gone,
+                LIMIT,
+            )),
+            conn: conn.clone(),
+            gated: Arc::default(),
+        });
+        let (release, released) = std::sync::mpsc::channel();
+        let noted = Arc::new(Mutex::new(Vec::new()));
+        let told = noted.clone();
+        let joint = Joint::new(
+            Arc::new(Waiting(Mutex::new(released))),
+            slot,
+            settled,
+            Box::new(|_| {}),
+            Box::new(move |text| told.lock().unwrap().push(text.to_string())),
+        );
+        std::thread::scope(|scope| {
+            let asked = scope.spawn(|| {
+                if question {
+                    joint.ask("Which?", &[]).unwrap_or_default()
+                } else {
+                    format!("{:?}", joint.confirm("Write", "a.txt"))
+                }
+            });
+            if question {
+                std::thread::sleep(Duration::from_millis(300));
+            } else {
+                until("the card", || runner.permission("s1").is_some());
+            }
+            runner.close("s1");
+            until("the daemon to hang up", || conn.is_closed());
+            std::thread::sleep(Duration::from_millis(300));
+            release.send(()).unwrap();
+            let expected = if question { "typed" } else { "Yes" };
+            assert_eq!(asked.join().unwrap(), expected);
+        });
+        assert!(noted.lock().unwrap().is_empty());
+    }
 }
 
 #[test]

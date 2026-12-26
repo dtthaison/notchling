@@ -205,7 +205,8 @@ fn an_ask_with_no_answer_for_ten_minutes_is_answered_with_none() {
         .into_iter()
         .filter(|m| m["id"] == "q1" && m.get("method").is_none())
         .collect();
-    assert_eq!(sent[0]["result"], json!({}));
+    let unanswered = json!({"_meta": {"notchling": {"unanswered": true}}});
+    assert_eq!(sent[0]["result"], unanswered);
 }
 
 #[test]
@@ -290,7 +291,7 @@ fn a_new_permission_replaces_the_old_one_in_order() {
     until("the reply", || !responses(&host, 7).is_empty());
     assert_eq!(
         responses(&host, 7)[0]["result"],
-        json!({"outcome": {"outcome": "cancelled"}})
+        json!({"outcome": {"outcome": "cancelled"}, "_meta": {"notchling": {"unanswered": true}}})
     );
     assert!(asked(&rig, &id).starts_with("8~"));
 }

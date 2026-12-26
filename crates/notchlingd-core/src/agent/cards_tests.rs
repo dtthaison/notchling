@@ -274,7 +274,7 @@ fn session_permission_routes_a_notchling_row_by_decision_or_prompt_id() {
     let out = w
         .call(
             ops::SESSION_PERMISSION,
-            json!({"id": w.id, "decision": "always"}),
+            json!({"id": w.id, "rpcId": w.asked(), "decision": "always"}),
         )
         .unwrap();
     assert_eq!(out["outcome"], "allow_always");
@@ -388,7 +388,7 @@ fn allow_picks_allow_session_when_the_host_offers_no_allow_once() {
     let out = w
         .call(
             ops::SESSION_PERMISSION,
-            json!({"id": w.id, "decision": "allow"}),
+            json!({"id": w.id, "rpcId": w.asked(), "decision": "allow"}),
         )
         .unwrap();
     assert_eq!(out["kind"], "allow_session");
@@ -400,7 +400,74 @@ fn allow_picks_allow_session_when_the_host_offers_no_allow_once() {
 }
 
 #[test]
-fn a_decision_without_an_rpc_id_is_pinned_to_the_prompt_it_read() {
+fn a_yes_without_the_prompts_id_is_refused_and_a_no_is_not() {
+    let w = world();
+    w.permission(7);
+    for (op, args) in [
+        (
+            ops::SESSION_PERMISSION,
+            json!({"id": w.id, "decision": "allow"}),
+        ),
+        (
+            ops::SESSION_PERMISSION,
+            json!({"id": w.id, "decision": "always"}),
+        ),
+        (
+            ops::AGENT_PERMISSION,
+            json!({"id": w.id, "optionId": "yes"}),
+        ),
+        (
+            ops::AGENT_PERMISSION,
+            json!({"id": w.id, "optionId": "always"}),
+        ),
+    ] {
+        let e = w.call(op, args.clone()).unwrap_err();
+        assert_eq!(
+            e.data.as_ref().unwrap()["reason"],
+            "no_prompt_id",
+            "{op} {args}"
+        );
+    }
+    assert!(w.reply_to(7).is_empty());
+    let out = w
+        .call(ops::AGENT_PERMISSION, json!({"id": w.id, "optionId": "no"}))
+        .unwrap();
+    assert_eq!(out["outcome"], "reject_once");
+    w.permission(9);
+    let out = w
+        .call(
+            ops::SESSION_PERMISSION,
+            json!({"id": w.id, "decision": "deny"}),
+        )
+        .unwrap();
+    assert_eq!(out["outcome"], "reject_once");
+}
+
+#[test]
+fn always_is_not_given_for_the_session_only_when_both_are_offered() {
+    let w = world();
+    w.permission_with(
+        7,
+        json!([
+            {"optionId": "allow_once", "name": "Allow Once", "kind": "allow_once"},
+            {"optionId": "allow_session", "name": "Allow for Session", "kind": "allow_always"},
+            {"optionId": "allow_always", "name": "Always Allow", "kind": "allow_always"},
+            {"optionId": "reject_once", "name": "Deny", "kind": "reject_once"}]),
+    );
+    w.call(
+        ops::SESSION_PERMISSION,
+        json!({"id": w.id, "decision": "always", "rpcId": w.asked()}),
+    )
+    .unwrap();
+    until("the host's answer", || !w.reply_to(7).is_empty());
+    assert_eq!(
+        w.reply_to(7)[0]["result"]["outcome"]["optionId"],
+        json!("allow_always")
+    );
+}
+
+#[test]
+fn a_decision_names_the_prompt_it_read() {
     let w = world();
     w.permission(7);
     let waiting = w
@@ -409,7 +476,7 @@ fn a_decision_without_an_rpc_id_is_pinned_to_the_prompt_it_read() {
         .runner
         .permission(w.id.trim_start_matches("notchling:"))
         .unwrap();
-    let (rpc, option) = pick(&waiting, None, "allow").unwrap();
+    let (rpc, option) = pick(&waiting, Some(&w.asked()), "allow").unwrap();
     assert_eq!(rpc, w.asked());
     assert_eq!(option.as_deref(), Some("yes"));
     let e = pick(&waiting, Some("6"), "allow").unwrap_err();

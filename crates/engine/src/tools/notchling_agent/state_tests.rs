@@ -61,7 +61,8 @@ fn permission(rpc: i64, kinds: &[&str]) -> Permission {
 }
 
 fn ask(st: &mut St, rpc: &str, now: f64) -> Vec<Reply> {
-    st.asked(&json!(rpc), "Which?".into(), vec!["a".into()], now)
+    let call = "t".into();
+    st.asked(&json!(rpc), call, "Which?".into(), vec!["a".into()], now)
 }
 
 fn gone_permission(rpc: &str, outcome: &str) -> Change {
@@ -344,7 +345,16 @@ fn closing_answers_what_waits_fails_held_prompts_and_keeps_the_turn() {
     ask(&mut st, "q", 101.0);
     said(&rx);
     let replies = st.close().unwrap();
-    assert_eq!(replies, [(json!(7), cancelled()), (json!("q"), json!({}))]);
+    let unanswered = json!({"notchling": {"unanswered": true}});
+    let mut dismissed = cancelled();
+    dismissed["_meta"] = unanswered.clone();
+    assert_eq!(
+        replies,
+        [
+            (json!(7), dismissed),
+            (json!("q"), json!({"_meta": unanswered}))
+        ]
+    );
     assert_eq!(st.phase(), Phase::Closing { turn: true });
     assert!(st.permission().is_none());
     assert_eq!(
@@ -459,8 +469,11 @@ fn a_permission_or_question_is_shown_only_while_ready() {
                 assert_eq!(said.len(), 2);
             }
             Phase::Starting | Phase::Loading => {
-                assert_eq!(replies, [(json!(7), cancelled())]);
-                assert_eq!(asked, [(json!("q"), json!({}))]);
+                let unanswered = json!({"notchling": {"unanswered": true}});
+                let mut dismissed = cancelled();
+                dismissed["_meta"] = unanswered.clone();
+                assert_eq!(replies, [(json!(7), dismissed)]);
+                assert_eq!(asked, [(json!("q"), json!({"_meta": unanswered}))]);
                 assert!(st.permission().is_none());
                 assert!(st.answer_ask("q", None).is_err());
                 assert_eq!(said(&rx), []);
@@ -481,11 +494,17 @@ fn a_new_permission_or_question_cancels_the_old_one_first() {
     st.permission_asked(permission(7, &["allow_once"]), 101.0);
     ask(&mut st, "q1", 101.0);
     said(&rx);
+    let unanswered = json!({"notchling": {"unanswered": true}});
+    let mut dismissed = cancelled();
+    dismissed["_meta"] = unanswered.clone();
     assert_eq!(
         st.permission_asked(permission(8, &["allow_once"]), 102.0),
-        [(json!(7), cancelled())]
+        [(json!(7), dismissed)]
     );
-    assert_eq!(ask(&mut st, "q2", 102.0), [(json!("q1"), json!({}))]);
+    assert_eq!(
+        ask(&mut st, "q2", 102.0),
+        [(json!("q1"), json!({"_meta": unanswered}))]
+    );
     let said = said(&rx);
     assert_eq!(said[0], gone_permission("7", "cancelled"));
     assert!(matches!(&said[1], Change::Permission(p) if p.rpc_text().starts_with("8~")));
@@ -548,6 +567,7 @@ fn cancel_answers_what_waits_and_tells_the_host_only_mid_turn() {
         assert_eq!(notify, phase == Phase::Working, "{phase:?}");
         let ready = matches!(phase, Phase::Idle | Phase::Working);
         assert_eq!(replies.len(), usize::from(ready), "{phase:?}");
+        assert!(replies.iter().all(|(_, r)| r.get("_meta").is_none()));
         assert_eq!(said(&rx).len(), usize::from(ready));
         assert_eq!(st.phase(), phase);
     }
@@ -564,9 +584,10 @@ fn a_stale_permission_is_rejected_and_a_stale_question_left_unanswered() {
     assert_eq!(said(&rx), []);
     let late = st.expire(700.5, &timing());
     let rejected = json!({"outcome": {"outcome": "selected", "optionId": "reject_once"}, "_meta": {"notchling": {"unanswered": true}}});
+    let unanswered = json!({"_meta": {"notchling": {"unanswered": true}}});
     assert_eq!(
         late.replies,
-        [(json!(7), rejected), (json!("q"), json!({}))]
+        [(json!(7), rejected), (json!("q"), unanswered)]
     );
     assert!(!late.close);
     assert_eq!(

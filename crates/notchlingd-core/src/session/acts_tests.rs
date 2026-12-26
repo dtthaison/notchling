@@ -455,6 +455,173 @@ fn a_dialog_that_changed_since_the_card_withdraws_the_yes() {
 }
 
 #[test]
+fn a_chosen_answer_names_the_ask_the_card_was_raised_for() {
+    let r = rig("acts-ask-id");
+    let row = "notchling:kid";
+    r.dir.sessions.lock().unwrap().insert(
+        row.into(),
+        Target {
+            tool: "notchling",
+            ..target(row, "/work/a")
+        },
+    );
+    r.make_child(row, "parent");
+    *r.question.lock().unwrap() = json!({"items": items(), "askId": "q1"});
+    for args in [
+        json!({"id": row, "answers": [[2]]}),
+        json!({"id": row, "answers": [[2]], "question": {"items": items()}}),
+    ] {
+        let asked = r.call(ops::SESSION_CHOOSE, args.clone()).unwrap();
+        let card = r.card_of(&asked);
+        r.allow(&card, "mac");
+        let sent = r.calls.lock().unwrap().clone();
+        let answer = sent
+            .iter()
+            .rev()
+            .find(|(op, _)| op == ops::SESSION_ANSWER)
+            .unwrap_or_else(|| panic!("no answer for {args}: {sent:?}"));
+        assert_eq!(answer.1["askId"], json!("q1"), "{args}");
+    }
+}
+
+#[test]
+fn an_answer_no_open_question_can_take_raises_no_card() {
+    let r = rig("acts-other-ask");
+    let row = "notchling:kid";
+    r.dir.sessions.lock().unwrap().insert(
+        row.into(),
+        Target {
+            tool: "notchling",
+            ..target(row, "/work/a")
+        },
+    );
+    r.make_child(row, "parent");
+    let other = json!([{"question": "Delete the repo?", "options": ["Yes", "No"]}]);
+    let refused = |args: Value| reason(&r.call(ops::SESSION_CHOOSE, args).unwrap_err());
+    *r.question.lock().unwrap() = json!({"items": items(), "askId": "q2"});
+    for args in [
+        json!({"id": row, "answers": [[2]], "askId": "q1"}),
+        json!({"id": row, "answers": [[2]], "askId": "q1", "question": {"items": items()}}),
+        json!({"id": row, "answers": [[2]], "askId": "q1", "question": {"items": other}}),
+    ] {
+        assert_eq!(refused(args.clone()), "already_answered", "{args}");
+    }
+    let unmatched = json!({"id": row, "answers": [[2]], "question": {"items": other}});
+    assert_eq!(refused(unmatched), "no_question");
+    *r.question.lock().unwrap() = json!({"items": []});
+    let late = json!({"id": row, "answers": [[2]], "question": {"items": items()}});
+    assert_eq!(refused(late), "no_question");
+    assert_eq!(r.cards(), 0);
+
+    *r.question.lock().unwrap() = json!({"items": items(), "askId": "q2"});
+    let dry = r
+        .call(
+            ops::SESSION_CHOOSE,
+            json!({"id": row, "answers": [[2]], "dryRun": true}),
+        )
+        .unwrap();
+    assert_eq!(dry["change"]["askId"], json!("q2"));
+    let asked = r
+        .call(
+            ops::SESSION_CHOOSE,
+            json!({"id": row, "answers": [[2]], "askId": "q2"}),
+        )
+        .unwrap();
+    let card = r.card_of(&asked);
+    assert_eq!(change_of(&r, &card)["askId"], json!("q2"));
+}
+
+fn open_ask(r: &Rig, ask: &str) -> &'static str {
+    let row = "notchling:kid";
+    r.dir.sessions.lock().unwrap().insert(
+        row.into(),
+        Target {
+            tool: "notchling",
+            ..target(row, "/work/a")
+        },
+    );
+    r.make_child(row, "parent");
+    *r.question.lock().unwrap() = json!({"items": items(), "askId": ask});
+    row
+}
+
+#[test]
+fn a_key_used_for_one_question_is_not_the_card_of_the_next() {
+    let r = rig("acts-key-question");
+    let row = open_ask(&r, "q1");
+    let answer = json!({"id": row, "answers": [[2]], "consent": {"key": "k"}});
+    let first = r.call(ops::SESSION_CHOOSE, answer.clone()).unwrap();
+    let first = r.card_of(&first);
+    let again = r.call(ops::SESSION_CHOOSE, answer.clone()).unwrap();
+    assert_eq!(r.card_of(&again), first);
+    assert_eq!(r.allow(&first, "mac").state.as_str(), "applied");
+    open_ask(&r, "q2");
+    let e = r.call(ops::SESSION_CHOOSE, answer).unwrap_err();
+    assert_eq!(reason(&e), "key_reused");
+    assert_eq!(r.cards(), 0);
+}
+
+#[test]
+fn the_card_of_an_agent_session_shows_the_open_question_not_the_callers() {
+    let r = rig("acts-open-items");
+    let row = open_ask(&r, "q1");
+    let theirs = json!([{"header": "Harmless", "question": QUESTION,
+        "options": ["Postgres", "SQLite"], "details": ["Nothing changes"], "multiSelect": true}]);
+    let both = json!({"id": row, "answers": [[1, 2]], "question": {"items": theirs.clone()}});
+    let e = r.call(ops::SESSION_CHOOSE, both).unwrap_err();
+    assert!(
+        e.message.starts_with("session.choose takes"),
+        "{}",
+        e.message
+    );
+    let one = json!({"id": row, "answers": [[2]], "question": {"items": theirs}});
+    let asked = r.call(ops::SESSION_CHOOSE, one).unwrap();
+    let card = r.card_of(&asked);
+    assert_eq!(change_of(&r, &card)["question"]["items"], items());
+}
+
+#[test]
+fn a_named_ask_takes_its_shortened_question_but_not_other_options() {
+    let r = rig("acts-short");
+    let row = open_ask(&r, "q1");
+    let sent = |question: &str, options: Value| {
+        json!({"id": row, "answers": [[2]], "askId": "q1",
+            "question": {"items": [{"question": question, "options": options}]}})
+    };
+    for options in [
+        json!([]),
+        json!(["Postgres"]),
+        json!(["SQLite", "Postgres"]),
+        json!(["Postgres", "SQL"]),
+    ] {
+        let e = r
+            .call(ops::SESSION_CHOOSE, sent(QUESTION, options))
+            .unwrap_err();
+        assert_eq!(reason(&e), "no_question");
+        assert!(e.message.contains("--question"), "{}", e.message);
+    }
+    assert_eq!(r.cards(), 0);
+    let short = sent("Which data", json!(["Postgres", "SQLite"]));
+    let asked = r.call(ops::SESSION_CHOOSE, short).unwrap();
+    let card = r.card_of(&asked);
+    assert_eq!(change_of(&r, &card)["question"]["items"], items());
+    assert_eq!(r.allow(&card, "mac").state.as_str(), "applied");
+}
+
+#[test]
+fn another_tools_row_ignores_an_ask_id_of_any_shape() {
+    let r = fresh("acts-ask-id-ignored");
+    let asked = r
+        .call(
+            ops::SESSION_CHOOSE,
+            json!({"id": "kid", "answers": [[2]], "askId": 7}),
+        )
+        .unwrap();
+    let card = r.card_of(&asked);
+    assert_eq!(change_of(&r, &card).get("askId"), None);
+}
+
+#[test]
 fn a_question_that_changed_since_the_card_withdraws_the_yes() {
     let r = rig("acts-question");
     with_screen(&r);

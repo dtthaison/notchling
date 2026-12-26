@@ -508,6 +508,75 @@ fn cancel_answers_a_waiting_permission_as_cancelled() {
 }
 
 #[test]
+fn a_question_with_no_answer_in_time_is_marked_as_unanswered() {
+    let rig = rig();
+    let (id, host) = started(&rig);
+    say(&rig, &id, "go", "o1", Delivery::Queue);
+    let asking = r#"{"jsonrpc": "2.0", "id": "q1", "method": "_notchling/ask",
+        "params": {"question": "Which file?", "options": []}}"#;
+    host.push(&serde_json::from_str(asking).unwrap());
+    rig.events.wait("Ask", |c| matches!(c, Change::Ask { .. }));
+    rig.clock.fetch_add(601, Ordering::SeqCst);
+    rig.runner.reap();
+    let sent: Vec<Value> = host
+        .written()
+        .into_iter()
+        .filter(|m| m["id"] == "q1" && m.get("method").is_none())
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["result"]["_meta"]["notchling"]["unanswered"], true);
+}
+
+fn withdraw(host: &FakeHandle, kind: &str, call: &str, reason: &str) {
+    let params = [("sessionId", "s0"), ("kind", kind)]
+        .into_iter()
+        .chain([("toolCallId", call), ("reason", reason)])
+        .collect::<std::collections::BTreeMap<_, _>>();
+    host.push(
+        &json!({"jsonrpc": "2.0", "method": "_notchling/prompt_withdrawn", "params": params}),
+    );
+}
+
+#[test]
+fn a_withdrawn_prompt_goes_without_a_reply_and_only_its_own() {
+    let rig = rig();
+    let (id, host) = started(&rig);
+    say(&rig, &id, "go", "o1", Delivery::Queue);
+    permission(&host, 7);
+    rig.events
+        .wait("Permission", |c| matches!(c, Change::Permission(_)));
+    withdraw(&host, "permission", "t0", "timeout");
+    withdraw(&host, "ask", "t1", "timeout");
+    withdraw(&host, "permission", "t1", "cancelled");
+    rig.events.wait(
+        "PermissionGone",
+        |c| matches!(c, Change::PermissionGone { outcome, .. } if outcome == "cancelled"),
+    );
+    assert!(rig.runner.permission(&id).is_none());
+    assert!(responses(&host, 7).is_empty());
+
+    let asking = r#"{"jsonrpc": "2.0", "id": "q1", "method": "_notchling/ask",
+        "params": {"toolCallId": "t2", "question": "Which?", "options": []}}"#;
+    host.push(&serde_json::from_str(asking).unwrap());
+    let Change::Ask { rpc_id: asked, .. } =
+        rig.events.wait("Ask", |c| matches!(c, Change::Ask { .. }))
+    else {
+        panic!()
+    };
+    withdraw(&host, "ask", "t1", "cancelled");
+    withdraw(&host, "permission", "t2", "cancelled");
+    withdraw(&host, "ask", "t2", "cancelled");
+    rig.events.wait("AskGone", |c| {
+        *c == Change::AskGone {
+            rpc_id: asked.clone(),
+            answered: false,
+        }
+    });
+    assert!(rig.runner.answer_ask(&id, &asked, Some("late")).is_err());
+    assert!(!host.written().iter().any(|m| m["id"] == "q1"));
+}
+
+#[test]
 fn an_ask_is_shown_answered_once_and_gone() {
     let rig = rig();
     let (id, host) = started(&rig);

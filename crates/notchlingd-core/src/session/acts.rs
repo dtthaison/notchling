@@ -2,7 +2,7 @@ use super::*;
 
 use notchling_engine::contract::chrome::{Adapter, Apply};
 
-const CHOOSE_USAGE: &str = "session.choose takes {\"id\": text, \"answers\": [[option numbers] or text, one per question], \"question\": {\"items\": [{\"question\": text, \"options\": [text]}]}}";
+const CHOOSE_USAGE: &str = "session.choose takes {\"id\": text, \"answers\": [[option numbers] or text, one per question], \"question\": {\"items\": [{\"question\": text, \"options\": [text]}]}, \"askId\": text}";
 const RUN_USAGE: &str =
     "session.run takes {\"id\": text, \"command\": \"/command with its arguments\"}";
 const PICK_USAGE: &str =
@@ -10,6 +10,8 @@ const PICK_USAGE: &str =
 const BROWSE_USAGE: &str = "session.browse takes {\"id\": text, \"on\": true|false}";
 const TUNE_USAGE: &str = "session.tune takes {\"id\": text, \"option\": text, \"value\": text}";
 const STILL_LOADING: &str = "That session is still loading. Try again in a moment.";
+const OTHER_OPTIONS: &str =
+    "Those aren't the open question's options. Leave --question out to use them.";
 const COMMAND_BYTES: usize = 2_000;
 const MAX_ITEMS: usize = 8;
 const MAX_OPTIONS: usize = 30;
@@ -120,6 +122,13 @@ fn question_key(items: &Value) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+fn options_of(items: &[Value]) -> Vec<Vec<String>> {
+    items
+        .iter()
+        .map(|item| strings(item.get("options")))
+        .collect()
+}
+
 fn chosen(items: &[Value], answers: &[Value]) -> Result<Vec<String>, ApiError> {
     if items.len() != answers.len() {
         return Err(bad(CHOOSE_USAGE));
@@ -217,9 +226,10 @@ impl SessionAsks {
         self.open(caller, args, action, &target.id, change, false)
     }
 
-    fn read_question(&self, id: &str) -> Option<Vec<Value>> {
+    fn read_question(&self, id: &str) -> Option<(Vec<Value>, Option<Value>)> {
         let reply = (self.run)(ops::SESSION_QUESTION, &json!({"id": id})).ok()?;
-        clean_items(reply.get("items")?)
+        let items = clean_items(reply.get("items")?)?;
+        Some((items, reply.get("askId").cloned()))
     }
 
     fn read_dialog(&self, id: &str) -> Result<Value, ApiError> {
@@ -243,12 +253,38 @@ impl SessionAsks {
         let hosted =
             text_of(args, "id", CHOOSE_USAGE).is_ok_and(crate::outbox_ops::is_notchling_row);
         let tool = if hosted { "notchling" } else { "claude" };
+        let sent = match args.get("askId").filter(|_| hosted) {
+            None | Some(Value::Null) => None,
+            Some(Value::String(ask)) => Some(ask.as_str()),
+            Some(_) => return Err(bad(CHOOSE_USAGE)),
+        };
         let aimed = self.aimed(caller, args, CHOOSE_USAGE, tool)?;
-        let items = match args.get("question").and_then(|q| q.get("items")) {
-            Some(raw) => clean_items(raw).ok_or_else(|| bad(CHOOSE_USAGE))?,
-            None => self.read_question(&aimed.0.id).ok_or_else(|| {
-                bad("No question is open in that session.").with_reason("no_question")
-            })?,
+        let given = match args.get("question").and_then(|q| q.get("items")) {
+            Some(raw) => Some(clean_items(raw).ok_or_else(|| bad(CHOOSE_USAGE))?),
+            None => None,
+        };
+        let open = (hosted || given.is_none())
+            .then(|| self.read_question(&aimed.0.id))
+            .flatten();
+        let open_ask = open.as_ref().and_then(|(_, ask)| ask.as_ref()?.as_str());
+        if sent.is_some_and(|sent| open_ask != Some(sent)) {
+            return Err(crate::agent_cards::already());
+        }
+        let no_question = || bad("No question is open in that session.").with_reason("no_question");
+        let (items, ask) = match given {
+            Some(items) if hosted => {
+                let (open, ask) = open.ok_or_else(no_question)?;
+                if sent.is_some() {
+                    if options_of(&open) != options_of(&items) {
+                        return Err(bad(OTHER_OPTIONS).with_reason("no_question"));
+                    }
+                } else if question_key(&json!(open)) != question_key(&json!(items)) {
+                    return Err(no_question());
+                }
+                (open, ask)
+            }
+            Some(items) => (items, None),
+            None => open.ok_or_else(no_question)?,
         };
         let labels = chosen(&items, answers)?;
         if labels.iter().any(|l| loosens_option(l)) {
@@ -259,10 +295,13 @@ impl SessionAsks {
             .zip(&labels)
             .map(|(item, label)| format!("{}: {label}", item["question"].as_str().unwrap_or("")))
             .collect();
-        let extra = json!({
+        let mut extra = json!({
             "question": {"items": items, "answers": answers},
             "message": shown.join("\n"),
         });
+        if let Some(ask) = ask {
+            extra["askId"] = ask;
+        }
         self.raise(caller, args, Action::Choose, aimed, extra)
     }
 
@@ -424,11 +463,14 @@ impl SessionAsks {
                 &json!({"id": id, "title": change["title"], "number": change["number"],
                     "label": change["label"]}),
             ),
-            Action::Choose => (self.run)(
-                ops::SESSION_ANSWER,
-                &json!({"id": id, "answers": change["question"]["answers"],
-                    "question": {"items": change["question"]["items"]}}),
-            ),
+            Action::Choose => {
+                let mut answer = json!({"id": id, "answers": change["question"]["answers"],
+                    "question": {"items": change["question"]["items"]}});
+                if let Some(ask) = change.get("askId") {
+                    answer["askId"] = ask.clone();
+                }
+                (self.run)(ops::SESSION_ANSWER, &answer)
+            }
             Action::Tune if change["tool"] == json!("notchling") => (self.run)(
                 ops::AGENT_SET_OPTION,
                 &json!({"id": id, "config": change["option"], "value": change["value"]}),
