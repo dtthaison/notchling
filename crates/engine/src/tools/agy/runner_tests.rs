@@ -157,19 +157,23 @@ fn a_prompt_runs_a_turn_holds_the_permission_and_never_approves_it_itself() {
     std::thread::sleep(Duration::from_millis(100));
     assert!(process.written().iter().all(|m| m.get("method").is_some()));
     assert!(r.is_working(SESSION));
-    assert_eq!(r.permission(SESSION).unwrap().rpc_text(), "1");
+    let rpc = r.permission(SESSION).unwrap().rpc_text();
+    assert!(rpc.starts_with("1~"));
 
     assert!(matches!(
         r.answer(SESSION, "2", Some("allow")),
         Err(RunError::Refused(_))
     ));
     assert!(matches!(
-        r.answer(SESSION, "1", Some("always-yes")),
+        r.answer(SESSION, &rpc, Some("always-yes")),
         Err(RunError::Refused(_))
     ));
     assert!(r.permission(SESSION).is_some());
 
-    assert_eq!(r.answer(SESSION, "1", Some("allow")).unwrap(), "allow_once");
+    assert_eq!(
+        r.answer(SESSION, &rpc, Some("allow")).unwrap(),
+        "allow_once"
+    );
     let answer = process
         .written()
         .into_iter()
@@ -184,7 +188,7 @@ fn a_prompt_runs_a_turn_holds_the_permission_and_never_approves_it_itself() {
         .wait("the turn's end", |c| matches!(c, Change::TurnEnded(_)));
     assert!(
         matches!(
-            r.answer(SESSION, "1", Some("allow")),
+            r.answer(SESSION, &rpc, Some("allow")),
             Err(RunError::Refused(_))
         ),
         "answered once only"
@@ -251,11 +255,12 @@ fn a_permission_is_resolved_before_its_answer_reaches_the_agent() {
     events.wait("a permission", |c| {
         matches!(c, Change::PermissionPending(_))
     });
-    runner.answer(SESSION, "a", Some("allow")).unwrap();
+    let rpc = runner.permission(SESSION).unwrap().rpc_text();
+    runner.answer(SESSION, &rpc, Some("allow")).unwrap();
     runner.prompt(SESSION, "edit", "/work").unwrap();
     events.wait(
         "the second permission",
-        |c| matches!(c, Change::PermissionPending(p) if p.rpc_text() == "1"),
+        |c| matches!(c, Change::PermissionPending(p) if p.rpc_text().starts_with("1~")),
     );
     runner.cancel(SESSION);
     assert_eq!(*resolved_when_written.lock().unwrap(), [1, 2]);
@@ -540,12 +545,12 @@ fn a_second_permission_cancels_the_first_instead_of_leaving_it_hanging() {
     ask("a");
     rig.events.wait(
         "first",
-        |c| matches!(c, Change::PermissionPending(p) if p.rpc_text() == "a"),
+        |c| matches!(c, Change::PermissionPending(p) if p.rpc_text().starts_with("a~")),
     );
     ask("b");
     rig.events.wait(
         "second",
-        |c| matches!(c, Change::PermissionPending(p) if p.rpc_text() == "b"),
+        |c| matches!(c, Change::PermissionPending(p) if p.rpc_text().starts_with("b~")),
     );
     let first = process
         .written()
@@ -553,15 +558,26 @@ fn a_second_permission_cancels_the_first_instead_of_leaving_it_hanging() {
         .find(|m| m["id"] == json!("a"))
         .unwrap();
     assert_eq!(first["result"]["outcome"]["outcome"], "cancelled");
-    assert_eq!(rig.runner.permission(SESSION).unwrap().rpc_text(), "b");
+    assert!(rig
+        .runner
+        .permission(SESSION)
+        .unwrap()
+        .rpc_text()
+        .starts_with("b~"));
     process.push(&json!({"jsonrpc":"2.0","method":"session/request_permission","id":7,
         "params":{"toolCall":{"toolCallId":"d","name":"x","title":"x"},"options":[{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}));
     rig.events.wait(
         "third",
-        |c| matches!(c, Change::PermissionPending(p) if p.rpc_text() == "7"),
+        |c| matches!(c, Change::PermissionPending(p) if p.rpc_text().starts_with("7~")),
     );
     assert_eq!(
-        rig.runner.answer(SESSION, "7", Some("deny")).unwrap(),
+        rig.runner
+            .answer(
+                SESSION,
+                &rig.runner.permission(SESSION).unwrap().rpc_text(),
+                Some("deny")
+            )
+            .unwrap(),
         "reject_once"
     );
     let third = process
@@ -588,7 +604,7 @@ fn index_of(events: &[Change], pred: impl Fn(&Change) -> bool) -> usize {
 }
 
 fn cancelled_a(c: &Change) -> bool {
-    matches!(c, Change::PermissionResolved { rpc_id, outcome } if rpc_id == "a" && outcome == "cancelled")
+    matches!(c, Change::PermissionResolved { rpc_id, outcome } if rpc_id.starts_with("a~") && outcome == "cancelled")
 }
 
 #[path = "runner_limits_tests.rs"]

@@ -160,6 +160,10 @@ pub(super) fn permission(host: &FakeHandle, rpc: i64) {
     );
 }
 
+pub(super) fn asked(rig: &Rig, id: &str) -> String {
+    rig.runner.permission(id).unwrap().rpc_text()
+}
+
 pub(super) fn responses(host: &FakeHandle, rpc: i64) -> Vec<Value> {
     host.written()
         .into_iter()
@@ -398,13 +402,14 @@ fn the_first_answer_to_a_permission_wins() {
     let Change::Permission(p) = shown else {
         panic!()
     };
-    assert_eq!(p.rpc_text(), "7");
+    assert!(p.rpc_text().starts_with("7~"));
+    let rpc = p.rpc_text();
     assert_eq!(
-        rig.runner.answer_permission(&id, "7", Some("yes")),
+        rig.runner.answer_permission(&id, &rpc, Some("yes")),
         Ok("allow_once".into())
     );
     assert!(matches!(
-        rig.runner.answer_permission(&id, "7", Some("no")),
+        rig.runner.answer_permission(&id, &rpc, Some("no")),
         Err(RunError::Refused(_))
     ));
     let sent = responses(&host, 7);
@@ -428,9 +433,10 @@ fn an_answer_that_is_not_an_option_is_refused_and_keeps_the_prompt_waiting() {
     permission(&host, 7);
     rig.events
         .wait("Permission", |c| matches!(c, Change::Permission(_)));
+    let rpc = asked(&rig, &id);
     assert!(rig
         .runner
-        .answer_permission(&id, "7", Some("maybe"))
+        .answer_permission(&id, &rpc, Some("maybe"))
         .is_err());
     assert!(rig.runner.answer_permission(&id, "8", Some("yes")).is_err());
     assert!(rig.runner.permission(&id).is_some());
@@ -445,6 +451,7 @@ fn a_permission_with_no_answer_for_ten_minutes_is_denied() {
     permission(&host, 7);
     rig.events
         .wait("Permission", |c| matches!(c, Change::Permission(_)));
+    let rpc = asked(&rig, &id);
     rig.clock.fetch_add(600, Ordering::SeqCst);
     rig.runner.reap();
     assert!(responses(&host, 7).is_empty(), "not yet at ten minutes");
@@ -455,11 +462,15 @@ fn a_permission_with_no_answer_for_ten_minutes_is_denied() {
         sent[0]["result"]["outcome"],
         json!({"outcome": "selected", "optionId": "no"})
     );
+    assert_eq!(sent[0]["result"]["_meta"]["notchling"]["unanswered"], true);
     rig.events.wait(
         "PermissionGone",
         |c| matches!(c, Change::PermissionGone { outcome, .. } if outcome == "timeout"),
     );
-    assert!(rig.runner.answer_permission(&id, "7", Some("yes")).is_err());
+    assert!(rig
+        .runner
+        .answer_permission(&id, &rpc, Some("yes"))
+        .is_err());
     assert_eq!(responses(&host, 7).len(), 1);
 }
 
@@ -506,16 +517,19 @@ fn an_ask_is_shown_answered_once_and_gone() {
         "params": {"question": "Which file?", "options": ["a.rs", "b.rs"]}}),
     );
     let shown = rig.events.wait("Ask", |c| matches!(c, Change::Ask { .. }));
-    assert_eq!(
-        shown,
-        Change::Ask {
-            rpc_id: "q1".into(),
-            question: "Which file?".into(),
-            options: vec!["a.rs".into(), "b.rs".into()]
-        }
-    );
-    assert_eq!(rig.runner.answer_ask(&id, "q1", Some("a.rs")), Ok(()));
-    assert!(rig.runner.answer_ask(&id, "q1", Some("b.rs")).is_err());
+    let Change::Ask {
+        rpc_id: asked,
+        question,
+        options,
+    } = shown
+    else {
+        panic!()
+    };
+    assert!(asked.starts_with("q1~"));
+    assert_eq!(question, "Which file?");
+    assert_eq!(options, ["a.rs", "b.rs"]);
+    assert_eq!(rig.runner.answer_ask(&id, &asked, Some("a.rs")), Ok(()));
+    assert!(rig.runner.answer_ask(&id, &asked, Some("b.rs")).is_err());
     let sent: Vec<Value> = host
         .written()
         .into_iter()
@@ -525,7 +539,7 @@ fn an_ask_is_shown_answered_once_and_gone() {
     assert_eq!(sent[0]["result"], json!({"answer": "a.rs"}));
     rig.events.wait("AskGone", |c| {
         *c == Change::AskGone {
-            rpc_id: "q1".into(),
+            rpc_id: asked.clone(),
             answered: true,
         }
     });
@@ -587,4 +601,43 @@ fn close_shuts_stdin_first_then_kills_a_host_that_stays() {
     assert!(host.input_closed());
     rig.events.wait("Closed", |c| *c == Change::Closed);
     assert!(host.killed());
+}
+
+#[test]
+fn a_restarted_process_never_repeats_a_question_id() {
+    let rig = rig();
+    let (id, host) = started(&rig);
+    say(&rig, &id, "go", "o1", Delivery::Queue);
+    let ask = |host: &FakeHandle| {
+        host.push(
+            &json!({"jsonrpc": "2.0", "id": 7, "method": "_notchling/ask",
+            "params": {"question": "Which file?", "options": ["a.rs", "b.rs"]}}),
+        );
+    };
+    let asked = || {
+        let mut ids = Vec::new();
+        for change in rig.events.all() {
+            if let Change::Ask { rpc_id, .. } = change {
+                ids.push(rpc_id);
+            }
+        }
+        ids
+    };
+    ask(&host);
+    until("the first question", || asked().len() == 1);
+    let first = asked()[0].clone();
+    assert_eq!(rig.runner.answer_ask(&id, &first, Some("a.rs")), Ok(()));
+    host.die(None);
+    until("the process to end", || !rig.runner.is_open(&id));
+    say(&rig, &id, "again", "o2", Delivery::Queue);
+    let host = rig.spawner.spawned().pop().unwrap();
+    until("the new process's prompt", || {
+        !host.requests("session/prompt").is_empty()
+    });
+    ask(&host);
+    until("the second question", || asked().len() == 2);
+    let second = asked()[1].clone();
+    assert_ne!(second, first);
+    assert!(rig.runner.answer_ask(&id, &first, Some("b.rs")).is_err());
+    assert_eq!(rig.runner.answer_ask(&id, &second, Some("b.rs")), Ok(()));
 }

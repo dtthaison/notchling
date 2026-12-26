@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 
 pub use crate::tools::acp::permission::{
-    clip, rpc_text, MAX_DIFF_BYTES, MAX_DIFF_LINES, MAX_DIFF_LINE_CHARS, MAX_TEXT_CHARS,
+    clip, MAX_DIFF_BYTES, MAX_DIFF_LINES, MAX_DIFF_LINE_CHARS, MAX_TEXT_CHARS,
 };
 pub use crate::tools::acp::{ConfigOption, ConfigValue, Permission};
 

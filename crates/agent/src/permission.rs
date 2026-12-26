@@ -79,12 +79,16 @@ struct Found {
     path_denies: Vec<String>,
 }
 
+const UNANSWERED: &str = "Nobody answered in time, so this wasn't run.";
+const NOT_AT_ONCE: &str = "Don't repeat this call right away; say in your reply what you need.";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     Yes,
     Session,
     Always,
     No,
+    Unanswered,
 }
 
 pub struct Asking<'a> {
@@ -835,6 +839,10 @@ impl Permissions {
                 Verdict::Run
             }
             Answer::Always => rules::remember_answer(self.rules.as_mut(), always, note),
+            Answer::Unanswered => {
+                note("unanswered", "terminal", Some(UNANSWERED));
+                Verdict::Refused(format!("{UNANSWERED} {NOT_AT_ONCE}"))
+            }
             Answer::No => {
                 let reason = "The user denied this.".to_string();
                 note("deny", "terminal", Some(&reason));

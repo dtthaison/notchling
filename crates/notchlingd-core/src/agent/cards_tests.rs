@@ -91,7 +91,7 @@ fn timed_rig(acting: Arc<crate::acting::Acting>, timing: Timing) -> Rig {
 
 impl World {
     pub fn host(&self) -> FakeHandle {
-        self.rig.spawner.spawned().remove(0)
+        self.rig.spawner.spawned().pop().unwrap()
     }
 
     pub fn call(&self, op: &str, args: Value) -> Result<Value, ApiError> {
@@ -121,6 +121,14 @@ impl World {
         });
     }
 
+    pub fn asked(&self) -> String {
+        let pending = self.rig.room.named(topics::PROMPT_PENDING);
+        pending.last().unwrap()["rpcId"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
     pub fn reply_to(&self, rpc: i64) -> Vec<Value> {
         self.host()
             .written()
@@ -140,8 +148,9 @@ fn a_permission_request_publishes_prompt_pending_for_notchling_with_its_options(
     assert_eq!(p["tool"], "notchling");
     assert_eq!(p["kind"], "permission");
     assert_eq!(p["sessionId"], w.id);
-    assert_eq!(p["rpcId"], "7");
-    assert_eq!(p["id"], format!("notchling-perm:{}:7", w.id));
+    assert!(w.asked().starts_with("7~"));
+    assert_eq!(p["rpcId"], w.asked());
+    assert_eq!(p["id"], format!("notchling-perm:{}:{}", w.id, w.asked()));
     assert_eq!(p["title"], "Edit a.rs");
     assert_eq!(p["canAlwaysAllow"], true);
     let options: Vec<&str> = p["options"]
@@ -161,7 +170,7 @@ fn agent_permission_answers_the_rpc_id_and_resolves_the_prompt() {
     let out = w
         .call(
             ops::AGENT_PERMISSION,
-            json!({"id": w.id, "rpcId": "7", "optionId": "yes", "reason": "fine"}),
+            json!({"id": w.id, "rpcId": w.asked(), "optionId": "yes", "reason": "fine"}),
         )
         .unwrap();
     assert_eq!(out["outcome"], "allow_once");
@@ -175,7 +184,10 @@ fn agent_permission_answers_the_rpc_id_and_resolves_the_prompt() {
     });
     let resolved = &w.rig.room.named(topics::PROMPT_RESOLVED)[0];
     assert_eq!(resolved["tool"], "notchling");
-    assert_eq!(resolved["id"], format!("notchling-perm:{}:7", w.id));
+    assert_eq!(
+        resolved["id"],
+        format!("notchling-perm:{}:{}", w.id, w.asked())
+    );
     assert_eq!(resolved["outcome"], "allow_once");
     assert_eq!(resolved["by"], "app");
 }
@@ -184,7 +196,7 @@ fn agent_permission_answers_the_rpc_id_and_resolves_the_prompt() {
 fn a_second_answer_says_already_answered() {
     let w = world();
     w.permission(7);
-    let args = json!({"id": w.id, "rpcId": "7", "optionId": "yes"});
+    let args = json!({"id": w.id, "rpcId": w.asked(), "optionId": "yes"});
     w.call(ops::AGENT_PERMISSION, args.clone()).unwrap();
     let e = w.call(ops::AGENT_PERMISSION, args).unwrap_err();
     assert_eq!(e.message, ALREADY);
@@ -302,14 +314,14 @@ fn prompts_list_holds_the_pending_notchling_prompt_and_the_bridge_reads_its_id()
     let rows = list.as_array().unwrap();
     assert!(rows
         .iter()
-        .any(|p| p["tool"] == "notchling" && p["rpcId"] == "7"));
+        .any(|p| p["tool"] == "notchling" && p["rpcId"] == w.asked()));
     assert!(w.ops.prompts().list().is_empty());
     let id = rows[0]["id"].as_str().unwrap();
     let (row, rpc) = notchling_engine::bridge::foreign::parse_prompt(id).unwrap();
     assert_eq!(rows[0]["sessionId"], json!(row));
-    assert_eq!(rpc, "7");
+    assert_eq!(rpc, w.asked());
     let held = w.ops.agent_waiting(&row).expect("the bridge sees it");
-    assert_eq!(held.rpc_id, "7");
+    assert_eq!(held.rpc_id, w.asked());
     assert!(w.ops.agent_waiting("codex:x").is_none());
 }
 
@@ -330,7 +342,7 @@ fn agent_permission_is_refused_while_acting_is_off() {
     let e = w
         .call(
             ops::AGENT_PERMISSION,
-            json!({"id": w.id, "rpcId": "7", "optionId": "yes"}),
+            json!({"id": w.id, "rpcId": w.asked(), "optionId": "yes"}),
         )
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Forbidden);
@@ -398,7 +410,7 @@ fn a_decision_without_an_rpc_id_is_pinned_to_the_prompt_it_read() {
         .permission(w.id.trim_start_matches("notchling:"))
         .unwrap();
     let (rpc, option) = pick(&waiting, None, "allow").unwrap();
-    assert_eq!(rpc, "7");
+    assert_eq!(rpc, w.asked());
     assert_eq!(option.as_deref(), Some("yes"));
     let e = pick(&waiting, Some("6"), "allow").unwrap_err();
     assert_eq!(e.message, ALREADY);
@@ -437,7 +449,7 @@ fn an_answer_once_acting_is_off_is_refused_and_never_reaches_the_host() {
     let e = w
         .rig
         .hosts
-        .permission_answer(&w.id, Some("7"), Some("yes"))
+        .permission_answer(&w.id, Some(&w.asked()), Some("yes"))
         .unwrap_err();
     assert_eq!(e.message, crate::acting::ACTING_OFF);
     assert_eq!(e.data.as_ref().unwrap()["reason"], "switch_off");
@@ -445,7 +457,7 @@ fn an_answer_once_acting_is_off_is_refused_and_never_reaches_the_host() {
     let gate = w
         .call(
             ops::AGENT_PERMISSION,
-            json!({"id": w.id, "rpcId": "7", "optionId": "yes"}),
+            json!({"id": w.id, "rpcId": w.asked(), "optionId": "yes"}),
         )
         .unwrap_err();
     assert_eq!(gate.message, e.message);
@@ -454,7 +466,48 @@ fn an_answer_once_acting_is_off_is_refused_and_never_reaches_the_host() {
     let out = w
         .rig
         .hosts
-        .permission_answer(&w.id, Some("7"), Some("yes"))
+        .permission_answer(&w.id, Some(&w.asked()), Some("yes"))
         .unwrap();
     assert_eq!(out["outcome"], "allow_once");
+}
+
+#[test]
+fn a_restarted_process_reusing_an_rpc_id_gets_a_prompt_of_its_own() {
+    let w = world();
+    let session = w.id.strip_prefix("notchling:").unwrap().to_string();
+    let pending = |n: usize| {
+        let id = &w.rig.room.named(topics::PROMPT_PENDING)[n]["id"];
+        id.as_str().unwrap().to_string()
+    };
+    w.permission(7);
+    let first = pending(0);
+    w.call(
+        ops::SESSION_PERMISSION,
+        json!({"id": first, "decision": "allow"}),
+    )
+    .unwrap();
+    w.host().die(None);
+    until("the process to end", || {
+        !w.rig.hosts.runner.is_open(&session)
+    });
+    work(&w.rig, &session);
+    w.permission(7);
+    let second = pending(1);
+    assert_ne!(second, first);
+    let list = w.call(ops::PROMPTS_LIST, json!({})).unwrap();
+    assert_eq!(list[0]["id"], second.as_str());
+    let old = w
+        .call(
+            ops::SESSION_PERMISSION,
+            json!({"id": first, "decision": "allow"}),
+        )
+        .unwrap_err();
+    assert_eq!(old.message, ALREADY);
+    assert!(w.reply_to(7).is_empty());
+    w.call(
+        ops::SESSION_PERMISSION,
+        json!({"id": second, "decision": "allow"}),
+    )
+    .unwrap();
+    until("the new process's answer", || !w.reply_to(7).is_empty());
 }

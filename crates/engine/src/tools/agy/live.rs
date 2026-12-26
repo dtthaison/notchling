@@ -1,4 +1,4 @@
-use super::config::{rpc_text, AgyCommand, ConfigOption, Permission};
+use super::config::{AgyCommand, ConfigOption, Permission};
 use super::runner::{Change, Clock, RunError, Sink, Timing, NAME};
 use crate::tools::acp::{Connection, Handler, Spawner, METHOD_NOT_FOUND};
 use crate::transcript::acp::Transcript;
@@ -463,7 +463,7 @@ impl Handler for Wire {
             runner.emit(
                 &live,
                 Change::PermissionResolved {
-                    rpc_id: rpc_text(&old.rpc_id),
+                    rpc_id: old.rpc_text(),
                     outcome: "cancelled".into(),
                 },
             );

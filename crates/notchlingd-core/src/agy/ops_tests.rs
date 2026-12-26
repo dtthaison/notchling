@@ -352,14 +352,15 @@ fn a_permission_is_held_for_the_app_published_twice_and_answered_by_its_ids() {
         "busy"
     );
     let pending = rig.wait(PERMISSION_PENDING);
-    let id = format!("agy-perm:{ROW}:1");
+    let rpc = pending["rpcId"].as_str().unwrap().to_string();
+    assert!(rpc.starts_with("1~"));
+    let id = format!("agy-perm:{ROW}:{rpc}");
     assert_eq!(pending["id"], id.as_str());
     assert_eq!(pending["sessionId"], ROW);
     assert_eq!(pending["tool"], "agy");
     assert_eq!(pending["kind"], "permission");
     assert_eq!(pending["toolName"], "edit_file");
     assert_eq!(pending["summary"], "File hello.txt");
-    assert_eq!(pending["rpcId"], "1");
     assert_eq!(pending["options"][0]["id"], "allow");
     assert_eq!(pending["diff"][1]["text"], "hello from Notchling");
     assert_eq!(pending["canAlwaysAllow"], false);
@@ -374,8 +375,8 @@ fn a_permission_is_held_for_the_app_published_twice_and_answered_by_its_ids() {
     assert!(process.written().iter().all(|m| m.get("method").is_some()));
     for args in [
         json!({"id": ROW, "rpc_id": "2", "option_id": "allow"}),
-        json!({"id": ROW, "rpc_id": "1", "option_id": "yes-always"}),
-        json!({"id": ROW, "rpc_id": "1", "option_id": 5}),
+        json!({"id": ROW, "rpc_id": rpc, "option_id": "yes-always"}),
+        json!({"id": ROW, "rpc_id": rpc, "option_id": 5}),
         json!({"id": ROW, "option_id": "allow"}),
     ] {
         assert_eq!(refused(rig.call(PERMISSION, args)).0, ErrorCode::BadRequest);
@@ -385,7 +386,7 @@ fn a_permission_is_held_for_the_app_published_twice_and_answered_by_its_ids() {
     let reply = rig
         .call(
             PERMISSION,
-            json!({"id": ROW, "rpc_id": "1", "option_id": "allow"}),
+            json!({"id": ROW, "rpc_id": rpc, "option_id": "allow"}),
         )
         .unwrap();
     assert_eq!(reply, json!({"outcome": "allow_once"}));
@@ -398,7 +399,7 @@ fn a_permission_is_held_for_the_app_published_twice_and_answered_by_its_ids() {
     assert_eq!(
         refused(rig.call(
             PERMISSION,
-            json!({"id": ROW, "rpc_id": "1", "option_id": "allow"})
+            json!({"id": ROW, "rpc_id": rpc, "option_id": "allow"})
         ))
         .0,
         ErrorCode::BadRequest,
@@ -635,4 +636,33 @@ fn a_turn_the_network_cut_off_is_told_apart_from_one_that_ended() {
             "{why}"
         );
     }
+}
+
+#[test]
+fn a_restarted_agy_process_reusing_an_rpc_id_gets_a_prompt_of_its_own() {
+    let rig = rig(true);
+    let process = rig.loaded();
+    rig.call(SEND, json!({"id": ROW, "text": "Change hello.txt"}))
+        .unwrap();
+    let first = rig.wait(PERMISSION_PENDING);
+    let answer = |prompt: &Value| {
+        rig.call(
+            PERMISSION,
+            json!({"id": ROW, "rpc_id": prompt["rpcId"], "option_id": "allow"}),
+        )
+    };
+    answer(&first).unwrap();
+    rig.change("turn_ended");
+    process.die(None);
+    rig.change("closed");
+    rig.call(SEND, json!({"id": ROW, "text": "Change it again"}))
+        .unwrap();
+    let second = rig.wait_n(PERMISSION_PENDING, 2).remove(1);
+    assert_ne!(second["id"], first["id"]);
+    assert_eq!(rig.ops.prompts()[0]["id"], second["id"]);
+    assert_eq!(
+        refused(answer(&first)),
+        (ErrorCode::BadRequest, "Already answered".to_string())
+    );
+    assert_eq!(answer(&second).unwrap(), json!({"outcome": "allow_once"}));
 }

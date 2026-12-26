@@ -92,7 +92,7 @@ fn answer_kind(kind: &str) -> AnswerKind {
     }
 }
 
-fn already() -> ApiError {
+pub(crate) fn already() -> ApiError {
     bad(ALREADY).with_reason("already_answered")
 }
 

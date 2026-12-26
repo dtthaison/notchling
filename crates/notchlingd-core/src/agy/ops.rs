@@ -826,7 +826,12 @@ impl AgyOps {
         let outcome = self
             .runner
             .answer(&session, rpc, option)
-            .map_err(run_error)?;
+            .map_err(|e| match e {
+                RunError::Refused(why) if why.starts_with("no permission") => {
+                    crate::agent_cards::already()
+                }
+                other => run_error(other),
+            })?;
         Ok(json!({"outcome": outcome}))
     }
 

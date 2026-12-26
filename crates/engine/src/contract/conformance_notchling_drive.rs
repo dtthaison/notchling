@@ -261,7 +261,9 @@ fn permission(_: &Path) -> bool {
             .iter()
             .any(|c| matches!(c, Change::Permission(_)))
     });
-    let answered = d.runner.answer_permission(&id, "7", Some("yes")).is_ok();
+    let waiting = d.runner.permission(&id).map(|p| p.rpc_text());
+    let answered =
+        waiting.is_some_and(|rpc| d.runner.answer_permission(&id, &rpc, Some("yes")).is_ok());
     let delivered = until(|| reply_to(&host, 7).is_some());
     let result = reply_to(&host, 7).map(|m| m["result"]["outcome"].clone());
     d.runner.close_all();
@@ -286,7 +288,13 @@ fn question(_: &Path) -> bool {
                 if question == "Which file?" && options == &["a.rs", "b.rs"])
         })
     });
-    let answered = d.runner.answer_ask(&id, "8", Some("a.rs")).is_ok();
+    let seen = d.seen.0.lock().unwrap_or_else(|e| e.into_inner());
+    let waiting = seen.iter().find_map(|c| match c {
+        Change::Ask { rpc_id, .. } => Some(rpc_id.clone()),
+        _ => None,
+    });
+    drop(seen);
+    let answered = waiting.is_some_and(|rpc| d.runner.answer_ask(&id, &rpc, Some("a.rs")).is_ok());
     let delivered = until(|| reply_to(&host, 8).is_some());
     let result = reply_to(&host, 8).map(|m| m["result"].clone());
     d.runner.close_all();
@@ -311,14 +319,16 @@ fn needs_you(_: &Path) -> bool {
             .iter()
             .any(|c| matches!(c, Change::Permission(_)))
     }) && d.runner.is_working(&id);
-    let _ = d.runner.answer_permission(&id, "9", None);
+    let rpc = d.runner.permission(&id).map(|p| p.rpc_text());
+    let rpc = rpc.unwrap_or_default();
+    let _ = d.runner.answer_permission(&id, &rpc, None);
     let gone = until(|| {
         d.seen
             .0
             .lock()
             .unwrap()
             .iter()
-            .any(|c| matches!(c, Change::PermissionGone { rpc_id, .. } if rpc_id == "9"))
+            .any(|c| matches!(c, Change::PermissionGone { rpc_id, .. } if *rpc_id == rpc))
     });
     d.runner.close_all();
     waiting && gone

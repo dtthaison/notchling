@@ -527,6 +527,12 @@ impl LineParser for Parser {
                 if str_of(&value, "by") == Some("reviewer") {
                     self.reviewed(&value);
                 }
+                if str_of(&value, "state") == Some("unanswered") {
+                    let tool = str_of(&value, "tool").unwrap_or("A tool");
+                    let reason = str_of(&value, "reason").unwrap_or("");
+                    let id = format!("unanswered-{}", self.pushed);
+                    self.notice(id, &format!("{tool}: {reason}"), "hand.raised", seconds(ts));
+                }
                 if str_of(&value, "state") == Some("deny") {
                     let tool = str_of(&value, "tool").unwrap_or("A tool");
                     let text = match str_of(&value, "reason").filter(|r| !r.is_empty()) {

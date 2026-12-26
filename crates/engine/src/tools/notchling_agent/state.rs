@@ -1,5 +1,5 @@
 use super::sink::{Change, Delivery, Event, Route, RunError, Timing};
-use crate::tools::acp::{rpc_text, ConfigOption, Permission};
+use crate::tools::acp::{asked_id, ConfigOption, Permission};
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
@@ -65,6 +65,7 @@ struct Post {
 
 struct Waiting {
     rpc_id: Value,
+    asked: String,
     since: f64,
 }
 
@@ -441,13 +442,15 @@ impl St {
         match self.phase {
             Phase::Idle | Phase::Working => {
                 let old = self.drop_ask(false);
+                let asked = asked_id(rpc_id);
                 self.say(Change::Ask {
-                    rpc_id: rpc_text(rpc_id),
+                    rpc_id: asked.clone(),
                     question,
                     options,
                 });
                 self.ask = Some(Waiting {
                     rpc_id: rpc_id.clone(),
+                    asked,
                     since: now,
                 });
                 old.into_iter().map(|id| (id, json!({}))).collect()
@@ -469,7 +472,7 @@ impl St {
     fn drop_ask(&mut self, answered: bool) -> Option<Value> {
         let waiting = self.ask.take()?;
         self.say(Change::AskGone {
-            rpc_id: rpc_text(&waiting.rpc_id),
+            rpc_id: waiting.asked,
             answered,
         });
         Some(waiting.rpc_id)
@@ -516,10 +519,7 @@ impl St {
         rpc_id: &str,
         answer: Option<&str>,
     ) -> Result<Reply, RunError> {
-        let matches = self
-            .ask
-            .as_ref()
-            .is_some_and(|a| rpc_text(&a.rpc_id) == rpc_id);
+        let matches = self.ask.as_ref().is_some_and(|a| a.asked == rpc_id);
         let rpc = matches
             .then(|| self.drop_ask(answer.is_some()))
             .flatten()
@@ -588,10 +588,11 @@ impl St {
         let stale = |since: f64| now - since > timing.permission;
         if self.permission.as_ref().is_some_and(|(_, at)| stale(*at)) {
             if let Some(p) = self.drop_permission("timeout") {
-                let result = match p.options.iter().find(|o| o.kind.starts_with("reject")) {
+                let mut result = match p.options.iter().find(|o| o.kind.starts_with("reject")) {
                     Some(o) => json!({"outcome": {"outcome": "selected", "optionId": o.id}}),
                     None => cancelled(),
                 };
+                result["_meta"] = json!({"notchling": {"unanswered": true}});
                 reaped.replies.push((p.rpc_id, result));
             }
         }

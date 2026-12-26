@@ -2,10 +2,14 @@ use crate::bridge::foreign::PermissionOption;
 use crate::transcript::acp::tool_call;
 use crate::transcript::model::{DiffKind, ToolCall};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Permission {
     pub rpc_id: Value,
+    asked: String,
     pub call: ToolCall,
     pub options: Vec<PermissionOption>,
 }
@@ -30,13 +34,14 @@ impl Permission {
             .collect();
         Some(Permission {
             rpc_id: rpc_id.clone(),
+            asked: asked_id(rpc_id),
             call: tool_call(call, None),
             options,
         })
     }
 
     pub fn rpc_text(&self) -> String {
-        rpc_text(&self.rpc_id)
+        self.asked.clone()
     }
 
     pub fn option(&self, id: &str) -> Option<&PermissionOption> {
@@ -91,7 +96,19 @@ pub fn clip(text: &str, max: usize) -> String {
     }
 }
 
-pub fn rpc_text(id: &Value) -> String {
+pub fn asked_id(rpc_id: &Value) -> String {
+    static STARTED: OnceLock<u128> = OnceLock::new();
+    static ASKED: AtomicU64 = AtomicU64::new(0);
+    let started = STARTED.get_or_init(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos())
+    });
+    let count = ASKED.fetch_add(1, Ordering::Relaxed);
+    format!("{}~{started:x}-{count:x}", rpc_text(rpc_id))
+}
+
+fn rpc_text(id: &Value) -> String {
     match id {
         Value::String(s) => s.clone(),
         other => other.to_string(),
