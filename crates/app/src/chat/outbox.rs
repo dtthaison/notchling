@@ -195,6 +195,7 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             };
             (status, vec![Button::Edit, Button::Remove])
         }
+        State::Sending if row.tool != Tool::Claude => (Status::Sent, Vec::new()),
         State::Sending => (Status::Sending, Vec::new()),
         State::InQueue if row.tool == Tool::Notchling => (
             Status::QueuedInSession(row.tool),

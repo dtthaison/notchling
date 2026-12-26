@@ -72,6 +72,10 @@ impl Courier for CodexCourier {
 
     fn close(&self, _session: &str) {}
 
+    fn stop(&self) {
+        self.ops.runs().stop_waiting();
+    }
+
     fn verifies(&self) -> bool {
         false
     }
@@ -103,6 +107,10 @@ impl Courier for AgyCourier {
     }
 
     fn close(&self, _session: &str) {}
+
+    fn stop(&self) {
+        self.ops.stop_waiting();
+    }
 
     fn verifies(&self) -> bool {
         false

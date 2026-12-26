@@ -950,3 +950,6 @@ fn a_running_session_the_list_lacks_keeps_its_row_until_its_turn_ends(cx: &mut T
     listed(&chat, &mut window, None);
     assert_eq!(rows_named(&chat, &mut window, &draft), 0);
 }
+
+#[path = "new_session_every_tool_tests.rs"]
+mod every_tool;

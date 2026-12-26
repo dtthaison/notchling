@@ -4,7 +4,7 @@ use crate::tools::acp::{Connection, Handler, Spawner, METHOD_NOT_FOUND};
 use crate::transcript::acp::Transcript;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
@@ -59,6 +59,7 @@ pub(super) struct Inner {
     pub(super) live: Mutex<HashMap<String, Arc<Live>>>,
     pub(super) max_open: AtomicUsize,
     pub(super) may_start: OnceLock<Arc<dyn Fn() -> bool + Send + Sync>>,
+    pub(super) closing: AtomicBool,
 }
 
 pub(super) fn cancelled() -> Value {

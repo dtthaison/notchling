@@ -1,0 +1,427 @@
+use super::*;
+use notchling_engine::contract::Tool as Provider;
+use notchling_engine::sessions::AgentGroup;
+use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
+
+const MINUTES: i64 = 150_000;
+
+fn case_of(tool: Provider) -> &'static Case {
+    CASES
+        .iter()
+        .find(|case| case.name == tool.name())
+        .unwrap_or_else(|| panic!("{} has no case in CASES", tool.name()))
+}
+
+fn turn_event(tool: Provider, id: &str, starts: bool) -> Option<(&'static str, Value)> {
+    let session = id.split_once(':').map_or(id, |(_, session)| session);
+    match tool {
+        Provider::Codex => {
+            let state = if starts { "started" } else { "ended" };
+            let data = json!({"id": id, "session": session, "state": state});
+            Some(("codex.turn", data))
+        }
+        Provider::Antigravity => {
+            let change = if starts { "turn_started" } else { "turn_ended" };
+            let data = json!({"id": id, "session": session, "row": null, "change": change});
+            Some(("session.changed", data))
+        }
+        Provider::Claude | Provider::Notchling => None,
+    }
+}
+
+struct Walk {
+    tool: Provider,
+    case: &'static Case,
+    chat: Entity<ChatView>,
+    window: VisualTestContext,
+    like: Option<Session>,
+    wrong: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Turn {
+    None,
+    Runs,
+    Over,
+}
+
+impl Walk {
+    fn new(cx: &mut TestAppContext, tool: Provider) -> Walk {
+        let case = case_of(tool);
+        let (chat, window, _) = open(cx, case.real);
+        Walk {
+            tool,
+            case,
+            chat,
+            window,
+            like: None,
+            wrong: Vec::new(),
+        }
+    }
+
+    fn edit<R>(&mut self, act: impl FnOnce(&mut ChatView, &mut gpui::Context<ChatView>) -> R) -> R {
+        let chat = self.chat.clone();
+        self.window.update(|_, cx| chat.update(cx, act))
+    }
+
+    fn row(&self, id: &str, group: AgentGroup) -> Session {
+        let mut row = self.like.clone().expect("the row the chat began with");
+        row.agent.id = id.to_owned();
+        row.agent.group = group;
+        row
+    }
+
+    fn later(&mut self, by: i64) {
+        if let Some(like) = &mut self.like {
+            like.agent.since_ms -= by;
+        }
+        self.edit(|view, _| {
+            for row in view.new_drafts.iter_mut().chain(&mut view.sessions) {
+                row.agent.since_ms -= by;
+            }
+            for sent in view.tools.outgoing.values_mut().flatten() {
+                sent.sent_at -= by;
+                sent.delivered_at = sent.delivered_at.map(|at| at - by);
+            }
+            for agent in &mut view.pending_agents {
+                let target = agent.pending.target.clone();
+                agent.pending = crate::chat::sidebar::PendingSession::for_target(target, 0);
+            }
+            for turn in view.tools.first.values_mut() {
+                turn.since_ms -= by;
+            }
+        });
+    }
+
+    fn list(&mut self, rows: &[&Session], conversation: Conversation) {
+        let mut agents: Vec<_> = rows.iter().map(|row| row.agent.clone()).collect();
+        let kind = rows.first().map(|row| row.tool);
+        let shown = conversation.clone();
+        self.edit(|view, cx| {
+            view.source.view().tools.overlay(&mut agents);
+            let asked = view.selected.clone();
+            let mut loader = crate::chat::loader::Loader::new(view.root.clone());
+            let mut loaded = loader.load(None, crate::chat::view::now_ms());
+            loaded
+                .sessions
+                .extend(agents.into_iter().map(|agent| Session {
+                    agent,
+                    tool: kind.unwrap(),
+                    transcript: None,
+                }));
+            loaded.selected = asked.clone();
+            loaded.conversation = Arc::new(conversation);
+            loaded.change = None;
+            view.apply(asked, loader, loaded, cx);
+        });
+        self.edit(|view, _| {
+            if !view
+                .selected
+                .as_deref()
+                .is_some_and(crate::tools::requests::is_draft)
+            {
+                view.loading &= shown.items.is_empty();
+                view.conversation = Arc::new(shown);
+            }
+        });
+    }
+
+    fn count(&mut self, id: &str) -> usize {
+        rows_named(&self.chat, &mut self.window, id)
+    }
+
+    fn check(&mut self, step: &str, id: &str, open: bool, turn: Turn) {
+        let count = self.count(id);
+        let place = self.edit(|view, _| {
+            let mut wrong = Vec::new();
+            let mut need = |what: &str, ok: bool| {
+                if !ok {
+                    wrong.push(what.to_owned());
+                }
+            };
+            need("one row", count == 1);
+            let section = section_of(view, id);
+            match turn {
+                Turn::Runs => need("Working in the Sidebar", section == Some(working_title())),
+                Turn::Over => need(
+                    "in the Sidebar and not Working",
+                    section.is_some_and(|title| title != working_title()),
+                ),
+                Turn::None => need("in the Sidebar", section.is_some()),
+            }
+            if open {
+                need("the chat open", view.selected.as_deref() == Some(id));
+                let line = view.activity_line();
+                match turn {
+                    Turn::Runs => {
+                        need(
+                            "the message",
+                            first_message_shows_once(view) && !view.loading,
+                        );
+                        let text = line.as_ref().map(|line| line.text.as_str());
+                        need("Thinking", text == Some("Thinking…"));
+                        need("its time", line.is_some_and(|line| line.stats.is_some()));
+                        need("Stop", view.selected_working());
+                    }
+                    Turn::None | Turn::Over => {
+                        need("no working line", line.is_none());
+                        need("no Stop", !view.selected_working());
+                    }
+                }
+            }
+            wrong
+        });
+        let name = self.case.name;
+        self.wrong.extend(
+            place
+                .into_iter()
+                .map(|what| format!("{name} | {step} | missing: {what}")),
+        );
+    }
+
+    fn tell_turn(&mut self, starts: bool) {
+        if let Some((name, data)) = turn_event(self.tool, self.case.real, starts) {
+            tell(&self.chat, &mut self.window, name, data);
+        }
+    }
+
+    fn away_and_back(&mut self, step: &str, id: &str, rows: &[&Session], talk: Conversation) {
+        self.edit(|view, cx| {
+            let other = view
+                .sessions
+                .iter()
+                .map(|s| s.agent.id.clone())
+                .find(|other| other != id)
+                .expect("another session");
+            view.select(&other, cx);
+        });
+        self.later(MINUTES / 10);
+        for _ in 0..3 {
+            self.list(rows, Conversation::default());
+        }
+        self.check(
+            &format!("{step}: another session open"),
+            id,
+            false,
+            Turn::Runs,
+        );
+        self.edit(|view, cx| view.select(id, cx));
+        if talk.items.is_empty() {
+            self.check(&format!("{step}: opened again"), id, true, Turn::Runs);
+        }
+        self.list(rows, talk);
+        self.check(&format!("{step}: back"), id, true, Turn::Runs);
+    }
+}
+
+fn first_message_shows_once(view: &ChatView) -> bool {
+    let tail = view.tail_rows_for(&view.conversation);
+    let waiting = tail
+        .iter()
+        .filter(|row| matches!(row, super::super::Row::User { text, .. } if text == FIRST))
+        .count();
+    let landed = view
+        .conversation
+        .items
+        .iter()
+        .filter(|item| matches!(&item.kind, ItemKind::User { text, .. } if text == FIRST))
+        .count();
+    waiting + landed == 1
+}
+
+fn talk(over: bool) -> Conversation {
+    let user = ItemKind::User {
+        text: FIRST.to_owned(),
+        images: 0,
+        merged: false,
+        pastes: Vec::new(),
+    };
+    let end = ItemKind::TurnEnd {
+        seconds: 1.0,
+        model: None,
+    };
+    let kinds = std::iter::once(user).chain(over.then_some(end));
+    Conversation {
+        items: kinds
+            .enumerate()
+            .map(|(at, kind)| ChatItem {
+                id: at.to_string(),
+                kind,
+                date: None,
+            })
+            .collect(),
+        turn_start: Some(crate::chat::view::now_ms() as f64 / 1000.0),
+        ..Conversation::default()
+    }
+}
+
+fn walk(cx: &mut TestAppContext, tool: Provider) -> Vec<String> {
+    let mut w = Walk::new(cx, tool);
+    let case = w.case;
+    let draft = start(&w.chat, &mut w.window, case);
+    w.window.run_until_parked();
+    w.like = Some(real_row(&w.chat, &mut w.window, &draft, &draft));
+    w.check("empty chat", &draft, true, Turn::None);
+
+    submit(&w.chat, &mut w.window, FIRST);
+    w.check("sent, no answer yet", &draft, true, Turn::Runs);
+    w.window.run_until_parked();
+    w.check("sent and answered", &draft, true, Turn::Runs);
+    w.tell_turn(true);
+    let job = (case.pending != case.real).then(|| w.row(case.pending, AgentGroup::Completed));
+    let known: Vec<&Session> = job.iter().collect();
+    for _ in 0..3 {
+        w.list(&known, Conversation::default());
+    }
+    w.check("not in the list yet", &draft, true, Turn::Runs);
+    w.later(MINUTES / 10);
+    for _ in 0..3 {
+        w.list(&known, Conversation::default());
+    }
+    w.check("not in the list for a while", &draft, true, Turn::Runs);
+    w.away_and_back("not in the list", &draft, &known, Conversation::default());
+
+    let mut idle = w.row(case.real, AgentGroup::Completed);
+    idle.agent.label = "Idle".to_owned();
+    w.list(&[&idle], Conversation::default());
+    w.check("listed as idle", case.real, true, Turn::Runs);
+    let gone = w.count(&draft);
+    if gone != 0 {
+        w.wrong
+            .push(format!("{} | listed as idle | two rows", case.name));
+    }
+    w.list(&[&idle], Conversation::default());
+    w.check("listed, transcript not read", case.real, true, Turn::Runs);
+
+    let busy = w.row(case.real, AgentGroup::Working);
+    w.list(&[&busy], talk(false));
+    w.check("the turn runs", case.real, true, Turn::Runs);
+    w.later(MINUTES);
+    w.list(&[&busy], talk(false));
+    w.check("the turn runs for minutes", case.real, true, Turn::Runs);
+    w.away_and_back("the turn runs", case.real, &[&busy], talk(false));
+
+    w.tell_turn(false);
+    let done = w.row(case.real, AgentGroup::Completed);
+    w.list(&[&done], talk(true));
+    w.check("the turn ended", case.real, true, Turn::Over);
+    w.wrong
+}
+
+#[gpui::test]
+fn a_new_session_stays_in_place_for_every_tool_of_the_contract(cx: &mut TestAppContext) {
+    let mut wrong = Vec::new();
+    for tool in Provider::PROVIDERS {
+        wrong.extend(walk(cx, tool));
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+struct Refusing(Fake);
+
+impl Transport for Refusing {
+    fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
+        if op.ends_with(".send") {
+            return Err(ClientError::Protocol("no luck".to_owned()));
+        }
+        self.0.call(op, args)
+    }
+}
+
+#[gpui::test]
+fn a_first_message_that_fails_keeps_the_chat_its_text_and_the_error(cx: &mut TestAppContext) {
+    for tool in Provider::PROVIDERS {
+        let mut w = Walk::new(cx, tool);
+        let case = w.case;
+        let refusing = Refusing(Fake(Calls::default(), case.real.to_owned(), None));
+        let actions = Arc::new(Actions::over(Box::new(refusing)));
+        actions.refresh();
+        w.window
+            .update(|_, cx| cx.set_global(AppActions(actions.clone())));
+        let draft = start(&w.chat, &mut w.window, case);
+        send(&w.chat, &mut w.window, FIRST);
+        for _ in 0..3 {
+            w.list(&[], Conversation::default());
+        }
+        w.check("the send failed", &draft, true, Turn::None);
+        let name = case.name;
+        w.edit(|view, cx| {
+            assert_eq!(view.tools.editor.read(cx).text(), FIRST, "{name}");
+            assert!(view.tools.error.is_some(), "{name}");
+            assert!(!first_message_shows(view), "{name}");
+        });
+        assert!(w.wrong.is_empty(), "{:#?}", w.wrong);
+    }
+}
+
+#[gpui::test]
+fn a_stop_before_the_session_has_a_name_reaches_it_once_it_has(cx: &mut TestAppContext) {
+    for tool in [Provider::Codex, Provider::Antigravity] {
+        let case = case_of(tool);
+        let (chat, mut window, calls) = open(cx, case.real);
+        let draft = start(&chat, &mut window, case);
+        submit(&chat, &mut window, FIRST);
+        window.update(|_, cx| chat.update(cx, |view, cx| view.stop(cx)));
+        assert!(!reached(&calls, case.stop, &draft), "{}", case.name);
+        window.run_until_parked();
+        assert!(reached(&calls, case.stop, case.real), "{}", case.name);
+    }
+}
+
+#[gpui::test]
+fn a_session_the_list_calls_working_shows_its_line_and_stop_after_a_restart(
+    cx: &mut TestAppContext,
+) {
+    for tool in Provider::PROVIDERS {
+        let mut w = Walk::new(cx, tool);
+        let draft = start(&w.chat, &mut w.window, w.case);
+        w.like = Some(real_row(&w.chat, &mut w.window, &draft, &draft));
+        let busy = w.row(w.case.real, AgentGroup::Working);
+        let (chat, window, _) = open(cx, w.case.real);
+        (w.chat, w.window) = (chat, window);
+        w.list(&[&busy], Conversation::default());
+        let real = w.case.real;
+        w.edit(|view, cx| view.select(real, cx));
+        w.list(&[&busy], talk(false));
+        w.check("after a restart", real, true, Turn::Runs);
+        assert!(w.wrong.is_empty(), "{:#?}", w.wrong);
+    }
+}
+
+struct Elsewhere(Fake);
+
+impl Transport for Elsewhere {
+    fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
+        if op == "codex.stop" {
+            return Ok(json!({"stopped": false}));
+        }
+        self.0.call(op, args)
+    }
+}
+
+#[gpui::test]
+fn a_stop_that_cannot_reach_a_codex_run_elsewhere_says_so(cx: &mut TestAppContext) {
+    for told in [false, true] {
+        let mut w = Walk::new(cx, Provider::Codex);
+        let real = w.case.real;
+        let draft = start(&w.chat, &mut w.window, w.case);
+        w.like = Some(real_row(&w.chat, &mut w.window, &draft, &draft));
+        let busy = w.row(real, AgentGroup::Working);
+        let (chat, window, _) = open(cx, real);
+        (w.chat, w.window) = (chat, window);
+        let fake = Fake(Calls::default(), real.to_owned(), None);
+        let actions = Arc::new(Actions::over(Box::new(Elsewhere(fake))));
+        actions.refresh();
+        w.window.update(|_, cx| cx.set_global(AppActions(actions)));
+        w.list(&[&busy], Conversation::default());
+        w.edit(|view, cx| view.select(real, cx));
+        if told {
+            w.tell_turn(false);
+        }
+        w.edit(|view, cx| view.stop(cx));
+        w.window.run_until_parked();
+        let error = w.edit(|view, _| view.tools.error.clone());
+        let words = notchling_locale::chat::codex_open_elsewhere();
+        assert_eq!(error.as_deref(), (!told).then_some(words));
+    }
+}

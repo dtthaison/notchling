@@ -68,6 +68,15 @@ pub fn turn_end(path: &str) -> Option<TurnEnd> {
     }
 }
 
+pub fn last_end(path: &str) -> Option<(u64, TurnEnd)> {
+    let mark = known(path)?.mark?;
+    match mark.event {
+        Event::Complete => Some((mark.at, TurnEnd::Complete)),
+        Event::Aborted => Some((mark.at, TurnEnd::Aborted)),
+        Event::Started | Event::Error => None,
+    }
+}
+
 pub(super) fn known(path: &str) -> Option<Known> {
     static KNOWN: Stamped<Option<Known>> = Stamped::new();
     let stamp = Stamp::of(Path::new(path))?;

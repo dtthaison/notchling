@@ -42,7 +42,9 @@ fn a_remote_codex_row_is_working_when_its_group_says_so() {
 }
 
 #[test]
-fn a_local_codex_row_is_working_only_through_the_live_turn_events() {
-    let local = row("codex:s1", AgentGroup::Working);
-    assert!(!adapter(&local).working(&local));
+fn a_local_codex_row_is_working_when_the_sidebar_says_so() {
+    let busy = row("codex:s1", AgentGroup::Working);
+    assert!(adapter(&busy).working(&busy));
+    let idle = row("codex:s1", AgentGroup::Completed);
+    assert!(!adapter(&idle).working(&idle));
 }

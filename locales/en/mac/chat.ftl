@@ -543,6 +543,8 @@ chat-outbox-sending = Sending…
 # $tool is the tool's name.
 chat-outbox-in-queue = In { $tool }'s queue
 chat-outbox-sent = Sent
+# In place of "Thinking…" while the message is out and the tool is still starting its turn, which can take a minute on a busy Mac. $tool is the tool's name.
+chat-starting-tool = Starting { $tool }…
 chat-outbox-maybe = May already be in the session
 # $time is minutes and seconds, such as 1:42: when the messages behind an unsure one go on.
 chat-outbox-hold-left = Next messages go in { $time }

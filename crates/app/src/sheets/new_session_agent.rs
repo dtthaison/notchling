@@ -323,7 +323,7 @@ pub fn draft(folder: &str, now_ms: i64) -> crate::chat::data::Session {
         name: t::chat::sheet_draft_name(host),
         project,
         cwd: folder.to_owned(),
-        group: AgentGroup::Working,
+        group: AgentGroup::Completed,
         label: t::chat::sheet_draft_label().to_owned(),
         detail: None,
         since_ms: now_ms,

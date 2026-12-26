@@ -5,13 +5,15 @@ use super::process::{Next, Stream, ToolProcess, ToolSpawner};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const MAX_RUNNING: usize = 8;
 
-pub const ANNOUNCE_WAIT: Duration = Duration::from_secs(30);
+pub const ANNOUNCE_WAIT: Duration = Duration::from_secs(180);
+const SETTLE_WAIT: Duration = Duration::from_secs(10);
+const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -79,6 +81,7 @@ impl std::error::Error for SendError {}
 struct Live {
     process: Arc<dyn ToolProcess>,
     folder: String,
+    stopped: Arc<AtomicBool>,
 }
 
 struct Waiting {
@@ -106,6 +109,8 @@ struct Inner {
     chrome: AtomicBool,
     chrome_store: OnceLock<ChromeStore>,
     announce_ms: AtomicU64,
+    settle_ms: AtomicU64,
+    closing: AtomicBool,
     may_start: OnceLock<MayStart>,
     state: Mutex<State>,
 }
@@ -115,11 +120,26 @@ pub struct CodexRuns {
     inner: Arc<Inner>,
 }
 
-type Announce = Sender<Result<String, SendError>>;
+type Told = Result<String, SendError>;
+type Announce = Sender<Told>;
 
 struct Begun {
     process: Arc<dyn ToolProcess>,
     cut: bool,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Begun {
+    fn unless_stopped(&self, error: SendError) -> SendError {
+        match self.stopped.load(Ordering::SeqCst) {
+            true => SendError::Cut,
+            false => error,
+        }
+    }
+}
+
+fn millis(wait: Duration) -> u64 {
+    u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]
@@ -155,7 +175,9 @@ impl CodexRuns {
                 network: AtomicBool::new(true),
                 chrome: AtomicBool::new(false),
                 chrome_store: OnceLock::new(),
-                announce_ms: AtomicU64::new(ANNOUNCE_WAIT.as_millis() as u64),
+                announce_ms: AtomicU64::new(millis(ANNOUNCE_WAIT)),
+                settle_ms: AtomicU64::new(millis(SETTLE_WAIT)),
+                closing: AtomicBool::new(false),
                 may_start: OnceLock::new(),
                 state: Mutex::new(State::default()),
             }),
@@ -213,8 +235,15 @@ impl CodexRuns {
     }
 
     pub fn set_announce_wait(&self, wait: Duration) {
-        let ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
-        self.inner.announce_ms.store(ms, Ordering::SeqCst);
+        self.inner.announce_ms.store(millis(wait), Ordering::SeqCst);
+    }
+
+    pub fn set_settle_wait(&self, wait: Duration) {
+        self.inner.settle_ms.store(millis(wait), Ordering::SeqCst);
+    }
+
+    pub fn stop_waiting(&self) {
+        self.inner.closing.store(true, Ordering::SeqCst);
     }
 
     pub fn set_may_start(&self, may_start: MayStart) {
@@ -332,19 +361,38 @@ impl CodexRuns {
                 return Err(SendError::Cut);
             }
         }
-        match rx.recv_timeout(Duration::from_millis(
-            self.inner.announce_ms.load(Ordering::SeqCst),
-        )) {
-            Ok(result) => result.map(|session| Sent::Started { session }),
-            Err(_) => {
-                begun.process.interrupt();
-                Err(if session.is_some() {
-                    SendError::TurnNotStarted
-                } else {
-                    SendError::NotStarted("Codex didn't name the session in time".to_string())
-                })
+        let started = |session| Sent::Started { session };
+        if let Some(told) = self.announced(&rx) {
+            return told.map(started).map_err(|e| begun.unless_stopped(e));
+        }
+        begun.process.interrupt();
+        let settle = Duration::from_millis(self.inner.settle_ms.load(Ordering::SeqCst));
+        let late = rx.recv_timeout(settle);
+        if late.is_err() {
+            begun.process.kill();
+        }
+        match (late, session) {
+            (Ok(Ok(session)), _) => Ok(started(session)),
+            (_, None) => Err(SendError::NotStarted(
+                "Codex didn't name the session in time".to_string(),
+            )),
+            (Ok(Err(_)), Some(_)) => Err(begun.unless_stopped(SendError::TurnNotStarted)),
+            (Err(_), Some(_)) => Err(SendError::Cut),
+        }
+    }
+
+    fn announced(&self, rx: &Receiver<Told>) -> Option<Told> {
+        let wait = Duration::from_millis(self.inner.announce_ms.load(Ordering::SeqCst));
+        let began = Instant::now();
+        while !self.inner.closing.load(Ordering::SeqCst) {
+            let left = wait.checked_sub(began.elapsed())?;
+            match rx.recv_timeout(left.min(LOOK_EVERY)) {
+                Ok(told) => return Some(told),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return None,
             }
         }
+        None
     }
 
     fn spec_for(&self, request: &Request, session: Option<&str>) -> TurnSpec {
@@ -397,6 +445,7 @@ impl CodexRuns {
             .spawner
             .spawn(&spec)
             .map_err(|e| SendError::Spawn(e.to_string()))?;
+        let stopped = Arc::new(AtomicBool::new(false));
         if let Some(session) = session {
             let mut state = self.state();
             state.reserved.remove(session);
@@ -405,6 +454,7 @@ impl CodexRuns {
                 Live {
                     process: process.clone(),
                     folder: request.folder.clone(),
+                    stopped: stopped.clone(),
                 },
             );
         }
@@ -418,7 +468,11 @@ impl CodexRuns {
             });
         }
         let _ = hand.send(process.clone());
-        Ok(Begun { process, cut })
+        Ok(Begun {
+            process,
+            cut,
+            stopped,
+        })
     }
 
     fn follow(
@@ -432,6 +486,7 @@ impl CodexRuns {
         loop {
             let mut last_error = String::new();
             let mut reported = false;
+            let mut refused = None;
             let exit = loop {
                 match process.next() {
                     Next::Exited(info) => break info,
@@ -451,6 +506,7 @@ impl CodexRuns {
                                     Live {
                                         process: process.clone(),
                                         folder: folder.clone(),
+                                        stopped: Arc::default(),
                                     },
                                 );
                                 self.inner.sink.event(TurnEvent::Started {
@@ -479,6 +535,10 @@ impl CodexRuns {
                             Event::Failed {
                                 message: Some(message),
                             } => {
+                                if announce.is_some() && refused.is_none() {
+                                    refused = Some(message.clone());
+                                    process.interrupt();
+                                }
                                 last_error = message;
                                 reported = true;
                             }
@@ -489,7 +549,8 @@ impl CodexRuns {
                     },
                 }
             };
-            let mut failure = failure_of(&exit, &last_error);
+            let refused = refused.filter(|_| announce.is_some());
+            let mut failure = failure_of(&exit, &last_error).or(refused);
             if session.is_none() && failure.is_none() {
                 failure = Some("Codex didn't start a session.".to_string());
             }
@@ -572,6 +633,7 @@ impl CodexRuns {
             Live {
                 process: process.clone(),
                 folder: request.folder.clone(),
+                stopped: Arc::default(),
             },
         );
         if !self.may_start() {
@@ -581,7 +643,10 @@ impl CodexRuns {
     }
 
     pub fn stop(&self, session: &str) -> bool {
-        let process = self.state().running.get(session).map(|l| l.process.clone());
+        let process = self.state().running.get(session).map(|live| {
+            live.stopped.store(true, Ordering::SeqCst);
+            live.process.clone()
+        });
         match process {
             Some(process) => {
                 process.interrupt();

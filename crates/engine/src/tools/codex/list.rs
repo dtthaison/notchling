@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use super::writer;
 use crate::sessions::{Agent, AgentGroup, AgentTarget};
 pub use crate::transcript::codex::rollout_session;
 use crate::transcript::codex::{self, Lineage};
@@ -172,7 +173,7 @@ fn short_id(id: &str) -> String {
 
 fn row(path: &Path, meta: codex::Meta) -> Agent {
     let text = path.to_string_lossy();
-    let working = codex::turn_open(&text);
+    let working = codex::turn_open(&text) && !writer::left_behind(path, &meta.id);
     let since_ms = std::fs::metadata(path)
         .ok()
         .and_then(|m| m.modified().ok())

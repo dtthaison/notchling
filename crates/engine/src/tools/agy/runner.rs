@@ -8,11 +8,12 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const NAME: &str = "Antigravity";
 
 const WRITE_GRACE: Duration = Duration::from_millis(500);
+const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 pub const NO_BINARY: &str = "Couldn't find the agy command. Install Antigravity CLI first.";
 
@@ -29,7 +30,7 @@ impl Default for Timing {
     fn default() -> Timing {
         Timing {
             idle: 600.0,
-            load: 60.0,
+            load: 180.0,
             retry: 15.0,
         }
     }
@@ -102,6 +103,7 @@ impl Runner {
                 live: Mutex::new(HashMap::new()),
                 max_open: AtomicUsize::new(MAX_OPEN),
                 may_start: OnceLock::new(),
+                closing: AtomicBool::new(false),
             }),
         }
     }
@@ -179,6 +181,10 @@ impl Runner {
         self.queue_prompt(id, text, folder, None).map(|_| ())
     }
 
+    pub fn stop_waiting(&self) {
+        self.inner.closing.store(true, Ordering::SeqCst);
+    }
+
     pub fn dispatch(
         &self,
         id: &str,
@@ -193,7 +199,16 @@ impl Runner {
             claim: claim.clone(),
         };
         let queued = self.queue_prompt(id, text, folder, Some(told))?;
-        match rx.recv_timeout(wait) {
+        let began = Instant::now();
+        let told = loop {
+            let left = wait.saturating_sub(began.elapsed());
+            let over = left.is_zero() || self.inner.closing.load(Ordering::SeqCst);
+            match rx.recv_timeout(left.min(LOOK_EVERY)) {
+                Err(RecvTimeoutError::Timeout) if !over => {}
+                told => break told,
+            }
+        };
+        match told {
             Ok(result) => result,
             Err(RecvTimeoutError::Timeout) => {
                 let cancelled = claim.compare_exchange(

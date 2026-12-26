@@ -42,7 +42,7 @@ const APP_ONLY: &str =
 
 const COPY_REUSE: Duration = Duration::from_secs(3);
 
-const DISPATCH_WAIT: Duration = Duration::from_secs(30);
+const DISPATCH_WAIT: Duration = Duration::from_secs(180);
 
 const HELD_FRESH: Duration = Duration::from_secs(3);
 
@@ -73,6 +73,7 @@ pub struct AgySetup {
     pub home: PathBuf,
     pub binary: Option<String>,
     pub start_wait: Duration,
+    pub slow_start_wait: Duration,
     pub dispatch_wait: Duration,
     pub timing: Timing,
 }
@@ -311,6 +312,10 @@ impl AgyOps {
     pub fn acting_off(&self) {
         self.runner.close_all();
         self.drain_pending("acting_off");
+    }
+
+    pub(crate) fn stop_waiting(&self) {
+        self.runner.stop_waiting();
     }
 
     pub fn close(&self) {
@@ -689,7 +694,11 @@ impl AgyOps {
         if self.sidecar_chosen() {
             return self.sidecar_start(args, text);
         }
-        let started = self.runner.start(&folder, self.setup.start_wait);
+        let wait = match args.get("draft") {
+            Some(Value::String(_)) => self.setup.slow_start_wait,
+            _ => self.setup.start_wait,
+        };
+        let started = self.runner.start(&folder, wait);
         self.settle();
         let session = started.map_err(run_error)?;
         lock(&self.shared.started).insert(
@@ -908,6 +917,7 @@ impl AgyOps {
                 home,
                 binary: binary.map(|p| p.to_string_lossy().into_owned()),
                 start_wait: Duration::from_secs(4),
+                slow_start_wait: DISPATCH_WAIT,
                 dispatch_wait: DISPATCH_WAIT,
                 timing: Timing::default(),
             },

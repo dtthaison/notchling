@@ -1,5 +1,6 @@
 use gpui::{App, Context};
 use notchling_engine::contract::SessionAction;
+use notchling_engine::sessions::AgentGroup;
 use notchling_locale as t;
 
 use super::limit_ring::Shown;
@@ -89,8 +90,8 @@ pub(super) trait ChatTool: Sync {
 
     fn refusal(&self, view: &ChatView, session: &Session) -> Option<&'static str>;
 
-    fn working(&self, _session: &Session) -> bool {
-        false
+    fn working(&self, session: &Session) -> bool {
+        session.agent.group == AgentGroup::Working
     }
 
     fn hand_off(&self, _view: &ChatView) -> Option<Words> {

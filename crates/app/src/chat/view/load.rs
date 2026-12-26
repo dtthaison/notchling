@@ -1,7 +1,6 @@
 use super::*;
 use crate::chat::branches_state::selection_moved;
 use crate::chat::sidebar::{is_claude_job, is_unstarted_draft, PendingTarget};
-use crate::tools::live::mark_working;
 use crate::tools::requests::{is_draft, NOTCHLING_DRAFT_PREFIX};
 use notchling_engine::search::SessionTool;
 use notchling_engine::sessions::{Agent, AgentGroup};
@@ -45,7 +44,7 @@ fn ref_of(row: &str) -> Option<SessionRef> {
     })
 }
 
-fn place(all: &mut Vec<Session>, draft: Session) {
+pub(super) fn place(all: &mut Vec<Session>, draft: Session) {
     let key = |s: &Session| (s.agent.group, std::cmp::Reverse(s.agent.since_ms));
     let at = match draft.agent.group {
         AgentGroup::Working => all.iter().position(|s| key(s) > key(&draft)),
@@ -55,29 +54,15 @@ fn place(all: &mut Vec<Session>, draft: Session) {
 }
 
 impl ChatView {
-    fn on_draft(&mut self, draft: &str, change: impl Fn(&mut Agent)) {
+    pub(super) fn on_draft(&mut self, draft: &str, change: impl Fn(&mut Agent)) {
         let rows = self.new_drafts.iter_mut().chain(self.sessions.iter_mut());
         for row in rows.filter(|s| s.agent.id == draft) {
             change(&mut row.agent);
         }
     }
 
-    pub(super) fn draft_began(&mut self, draft: &str, text: &str) {
-        if !is_unstarted_draft(draft) {
-            return;
-        }
-        let name = text.lines().map(str::trim).find(|line| !line.is_empty());
-        let now = now_ms();
-        self.on_draft(draft, |agent| {
-            if let Some(name) = name {
-                agent.name = name.to_owned();
-            }
-            agent.since_ms = now;
-            mark_working(agent);
-        });
-    }
-
     pub(super) fn draft_over(&mut self, draft: &str) {
+        self.tools.first.remove(draft);
         self.on_draft(draft, |agent| {
             agent.group = AgentGroup::Completed;
             agent.label = t::chat::sheet_draft_label().to_owned();
@@ -115,6 +100,7 @@ impl ChatView {
             row: row.to_owned(),
             adopt: true,
         });
+        self.stop_now_named(draft, row, cx);
         self.wake_pending_drafts(PendingSession::WAIT_MS, cx);
     }
 
@@ -191,11 +177,14 @@ impl ChatView {
                 Pending::Waiting => true,
                 Pending::GaveUp
                     if (self.tools.live.is_working(&agent.row)
+                        || self.tools.first.contains_key(&agent.draft)
                         || self.selected.as_deref() == Some(agent.draft.as_str())
                         || self.holds_text(&agent.draft))
                         && !self.source.was_deleted(&agent.row) =>
                 {
-                    if agent.adopt && !self.tools.live.is_working(&agent.row) {
+                    let runs = self.tools.live.is_working(&agent.row)
+                        || self.tools.first.contains_key(&agent.draft);
+                    if agent.adopt && !runs {
                         over.push(agent.draft.clone());
                     }
                     true
@@ -320,6 +309,7 @@ impl ChatView {
         let stale = std::mem::take(&mut loader.past);
         self.loader = Some(loader);
         self.now_ms = loaded.now_ms;
+        self.tools.live = self.source.view().tools;
         let mut all =
             crate::chat::sidebar_completed::with_past(loaded.sessions, &stale, &self.past);
         self.delegated = loaded.delegated;
@@ -351,6 +341,7 @@ impl ChatView {
         for draft in self.new_drafts.iter().cloned() {
             place(&mut all, draft);
         }
+        self.hold_first_turns(&mut all);
         if let Some((draft, real)) = settled {
             match real {
                 Some(id) => {
@@ -584,7 +575,7 @@ impl ChatView {
         self.fan_shells.clear();
         self.open_subagent = None;
         self.prompt.transcript = None;
-        self.loading = true;
+        self.loading = !self.first_message_waits(id);
         self.open_at_end(cx);
         self.tools.error = None;
         self.tools.picker = None;

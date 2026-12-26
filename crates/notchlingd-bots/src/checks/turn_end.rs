@@ -2,10 +2,11 @@ use crate::checks_gate::saved::Turn;
 use crate::checks_gate::{project_of, GATE_WAIT};
 use crate::checks_ops::ChecksOps;
 use notchling_engine::sessions::Agent;
+use notchling_engine::transcript::codex::{last_end, TurnEnd};
 use notchling_local_api::ApiError;
 use notchling_work::checks::gate::{Outcome, ProjectGate};
 use notchling_work::checks::saved::Kind;
-use notchling_work::checks::turn_end::{last_turn_end, Ended, Mark, TurnTool, TurnWatch};
+use notchling_work::checks::turn_end::{Ended, Mark, TurnTool, TurnWatch};
 use notchling_work::checks::warm::WarmWatch;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -115,29 +116,21 @@ pub struct TurnMarks {
 
 impl TurnMarks {
     fn look(&mut self, path: &Path) -> Option<Mark> {
-        use std::io::{Read, Seek, SeekFrom};
         let len = std::fs::metadata(path).ok()?.len();
         let (seen, mark) = self.files.get(path).copied().unwrap_or((0, None));
         if len == seen {
             return mark;
         }
-        let (seen, mark) = if len < seen { (0, None) } else { (seen, mark) };
-        let from = seen.max(len.saturating_sub(TAIL_BYTES));
-        let mut file = std::fs::File::open(path).ok()?;
-        file.seek(SeekFrom::Start(from)).ok()?;
-        let mut bytes = Vec::new();
-        file.take(len - from).read_to_end(&mut bytes).ok()?;
-        let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-        let mark = match last_turn_end(&bytes[..whole]) {
-            Some((at, aborted)) => Some(Mark {
-                at: from + at as u64,
-                aborted,
+        let before = mark.filter(|_| len > seen);
+        let mark = match last_end(path.to_str()?) {
+            Some((at, end)) => Some(Mark {
+                at,
+                aborted: end == TurnEnd::Aborted,
             }),
-            None => mark,
+            None => before,
         };
         if self.files.len() < MAX_MARKS || self.files.contains_key(path) {
-            self.files
-                .insert(path.to_path_buf(), (from + whole as u64, mark));
+            self.files.insert(path.to_path_buf(), (len, mark));
         }
         mark
     }

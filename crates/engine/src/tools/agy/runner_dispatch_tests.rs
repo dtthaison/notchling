@@ -78,6 +78,22 @@ fn dispatch_timed_out_is_cancelled_and_never_goes_out() {
 }
 
 #[test]
+fn closing_lets_go_of_a_message_that_waits_for_its_session_to_load() {
+    let load = Arc::new(Mutex::new(None));
+    let rig = rig_with(holding_load(load.clone()), Some("/fake/agy"));
+    let runner = rig.runner.clone();
+    let began = Instant::now();
+    let sending =
+        std::thread::spawn(move || runner.dispatch("x", "hello", "/work", Duration::from_secs(60)));
+    wait_for_load(&load);
+    rig.runner.stop_waiting();
+    assert!(matches!(sending.join().unwrap(), Err(RunError::Start(_))));
+    assert!(began.elapsed() < Duration::from_secs(10));
+    let process = rig.spawner.spawned().remove(0);
+    assert!(process.requests("session/prompt").is_empty());
+}
+
+#[test]
 fn dispatch_cancelled_leaves_the_session_free_for_the_next_prompt() {
     let load = Arc::new(Mutex::new(None));
     let rig = rig_with(holding_load(load.clone()), Some("/fake/agy"));

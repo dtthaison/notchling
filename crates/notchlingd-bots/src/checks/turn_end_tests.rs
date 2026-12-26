@@ -479,6 +479,19 @@ fn marks_of_listed_rows_are_kept_past_the_old_cap_and_gone_rows_are_dropped() {
 }
 
 #[test]
+fn a_turn_end_before_a_long_line_is_still_seen() {
+    let r = bare("long-line");
+    let path = rollout(&r.dir, "l1", &format!("{STARTED}\n"));
+    let rows = || codex_rows(std::slice::from_ref(&path));
+    let mut marks = TurnMarks::default();
+    assert!(marks.update(&rows()).is_empty());
+    let picture = "A".repeat(3 * 1024 * 1024);
+    let long = json!({"type": "response_item", "payload": {"type": "message", "text": picture}});
+    append(&path, &format!("{COMPLETE}\n{long}\n"));
+    assert_eq!(marks.update(&rows()).len(), 1);
+}
+
+#[test]
 fn a_turn_end_line_written_in_two_parts_is_still_seen() {
     let r = bare("half-line");
     let path = rollout(&r.dir, "h1", &format!("{STARTED}\n"));

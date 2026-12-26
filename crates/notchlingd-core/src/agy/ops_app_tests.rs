@@ -54,6 +54,7 @@ fn world(tag: &str) -> World {
             home: base.join("home"),
             binary: Some("/fake/agy".to_owned()),
             start_wait: Duration::from_secs(1),
+            slow_start_wait: Duration::from_secs(1),
             dispatch_wait: Duration::from_secs(1),
             timing: Timing::default(),
         },

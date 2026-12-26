@@ -15,7 +15,7 @@ use crate::chat::busy::Busy;
 use crate::chat::outbox::{Bubble, Button, OutboxRow, Status};
 use crate::tools::requests::Pick;
 
-fn tool_name(tool: Tool) -> &'static str {
+pub(super) fn tool_name(tool: Tool) -> &'static str {
     match tool {
         Tool::Claude => t::chat::outbox_tool_claude(),
         Tool::Codex => t::chat::outbox_tool_codex(),

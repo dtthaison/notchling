@@ -103,6 +103,16 @@ pub fn rig_full(
     binary: Option<&str>,
     dispatch_wait: Duration,
 ) -> Rig {
+    rig_waiting(on, spawner, binary, Duration::from_secs(10), dispatch_wait)
+}
+
+pub fn rig_waiting(
+    on: bool,
+    spawner: FakeSpawner,
+    binary: Option<&str>,
+    start_wait: Duration,
+    dispatch_wait: Duration,
+) -> Rig {
     let sweep = Sweep::default();
     let folder = sweep.keep(scratch("work"));
     let room = Arc::new(FakeRoom::default());
@@ -119,7 +129,8 @@ pub fn rig_full(
             copy_dir: copies.clone(),
             home: sweep.keep(scratch("home")),
             binary: binary.map(String::from),
-            start_wait: Duration::from_secs(10),
+            start_wait,
+            slow_start_wait: Duration::from_secs(10),
             dispatch_wait,
             timing: Timing::default(),
         },
@@ -421,6 +432,42 @@ fn cancel_stops_the_turn_and_cancels_what_waits() {
     assert_eq!(resolved["outcome"], "cancelled");
     assert!(!process.requests("session/cancel").is_empty());
     assert!(rig.ops.prompts().is_empty());
+}
+
+#[test]
+fn a_draft_of_the_app_waits_for_a_slow_start() {
+    for waits in [false, true] {
+        let responder: notchling_engine::tools::acp::fake::Responder =
+            Arc::new(|m: &Value, p: &FakeHandle| {
+                let answer =
+                    |result: Value| json!({"jsonrpc": "2.0", "id": m["id"], "result": result});
+                match m["method"].as_str() {
+                    Some("initialize") => p.push(&answer(json!({"protocolVersion": 1}))),
+                    Some("session/new") => {
+                        std::thread::sleep(Duration::from_millis(400));
+                        p.push(&answer(json!({"sessionId": "fresh-1"})));
+                    }
+                    Some("session/prompt") => p.push(&answer(json!({"stopReason": "end_turn"}))),
+                    _ => {}
+                }
+            });
+        let rig = rig_waiting(
+            true,
+            FakeSpawner::with_responder(responder),
+            Some("/fake/agy"),
+            Duration::from_millis(100),
+            Duration::from_secs(10),
+        );
+        let mut args = json!({"draft_folder": rig.folder.to_string_lossy(), "text": "hi"});
+        if waits {
+            args["draft"] = json!("agy-new:1");
+        }
+        let sent = rig.call(SEND, args);
+        assert_eq!(sent.is_ok(), waits, "{sent:?}");
+        if waits {
+            assert_eq!(sent.unwrap()["id"], "agy:fresh-1");
+        }
+    }
 }
 
 #[test]

@@ -165,6 +165,10 @@ impl ToolLive {
         self.codex_running.contains(id) || self.agy_working.contains(id)
     }
 
+    pub fn has_ended(&self, id: &str) -> bool {
+        self.codex_ended.contains(id)
+    }
+
     pub fn is_open(&self, id: &str) -> bool {
         self.agy_open.contains(id)
     }

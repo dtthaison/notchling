@@ -3,6 +3,7 @@ use crate::late_reply;
 use crate::outbox_ops::SendArgs;
 use crate::outbox_runners::Delivery;
 use notchling_engine::outbox::Via;
+use notchling_engine::tools::codex::writer;
 use notchling_locale::chat;
 
 const DRAFT_PREFIX: &str = "codex-new:";
@@ -77,27 +78,7 @@ impl CodexOps {
     }
 
     fn writer_locked(&self, session: &str) -> bool {
-        if !valid_session_id(session) {
-            return false;
-        }
-        let path = self
-            .setup
-            .codex_home
-            .join("thread-writer-locks")
-            .join(format!("{session}.lock"));
-        let mut options = std::fs::File::options();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-        }
-        options.open(path).is_ok_and(|file| {
-            matches!(
-                file.try_lock_shared(),
-                Err(std::fs::TryLockError::WouldBlock)
-            )
-        })
+        writer::locked(&self.setup.codex_home, session)
     }
 
     pub(crate) fn is_busy(&self, session: &str) -> bool {

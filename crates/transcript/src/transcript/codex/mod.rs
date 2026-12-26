@@ -23,7 +23,7 @@ pub use calls::{call, diff, exit_code, output_text, patch_files};
 pub use ending::{ending, Ending};
 pub use glance::{context_tokens, peek, recent};
 pub use lineage::{lineage, of_payload as lineage_of_payload, started_in, Lineage};
-pub use turns::{turn_end, turn_open, TurnEnd};
+pub use turns::{last_end, turn_end, turn_open, TurnEnd};
 
 use super::conversation::held;
 use super::model::*;
