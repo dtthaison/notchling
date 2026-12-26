@@ -6,7 +6,7 @@ How heavy Notchling is right now, and, when asked, what is over its budgets (#51
 | --- | --- | --- | --- |
 | `diagnostics.report` | agent | `{check?, budgets?}` | `{app, daemon, helpers, caches, check?}` |
 
-- `app` is `null` when the app is not running or its `app/footprint.json` is older than three minutes; else the report `status --json` shows under `app` (`pid`, `footprintBytes`, `residentBytes`, `peakFootprintBytes`, `cpuPercent` and `chatDrawsPerSec` over the last `windowSecs`, `ageSecs`) plus `uptimeSecs` and `binaryBytes` (the size of its program file) when they can be read.
+- `app` is `null` when the app is not running or its `app/footprint.json` is older than three minutes; else the report `status --json` shows under `app` (`pid`, `footprintBytes`, `residentBytes`, `peakFootprintBytes`, `cpuPercent` and `chatDrawsPerSec` over the last `windowSecs`, `ageSecs`, and, when the app could count them, `heapUsedBytes`, `heapAllocatedBytes` and `textureBytes`) plus `uptimeSecs` and `binaryBytes` (the size of its program file) when they can be read.
 - `daemon` is `{pid, footprintBytes, residentBytes, cpuPercent, uptimeSecs, binaryBytes}`. `footprintBytes` is macOS only; `residentBytes` falls back to the process list. `cpuPercent` is CPU time over the time since the daemon started, not a recent window. A field that can't be read is `null`.
 - `helpers` is `[{name, pid, residentBytes}]` for the running `embed`, `agy-sidecar`, `agent` and `ptyhost` processes, found in the process list (`ps`) by program name and first argument, sorted by name.
 - `caches` is `[{name, bytes}]` for `daemon/search.db`, `daemon/vectors.db`, `models`, `daemon/usage.db` and `daemon/events.db` in the data folder; one that doesn't exist is left out.

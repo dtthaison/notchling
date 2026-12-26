@@ -21,6 +21,12 @@ pub struct AppReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peak_footprint_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heap_used_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heap_allocated_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub age_secs: Option<u64>,
 }
 

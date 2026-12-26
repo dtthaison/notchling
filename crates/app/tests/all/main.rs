@@ -25,5 +25,6 @@ mod render_notch;
 mod render_search;
 mod render_sheets;
 mod render_terminal;
+mod render_textures;
 mod subagent_resumed;
 mod svg_helper;

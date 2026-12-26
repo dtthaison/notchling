@@ -1481,6 +1481,11 @@ impl PlatformWindow for MacWindow {
         this.renderer.draw(scene);
     }
 
+    #[cfg(not(feature = "macos-blade"))]
+    fn texture_bytes(&self) -> Option<crate::TextureBytes> {
+        Some(self.0.lock().renderer.texture_bytes())
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.0.lock().renderer.sprite_atlas().clone()
     }

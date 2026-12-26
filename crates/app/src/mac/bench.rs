@@ -393,6 +393,13 @@ pub async fn bench(seconds: f64, mode: Mode, mut target: Target, cx: &mut AsyncA
     if let Some(scroll) = scroll {
         json["scroll"] = scroll;
     }
+    if let Some(usage) = notchling_platform::heap::usage() {
+        json["heap_used_bytes"] = usage.used.into();
+        json["heap_allocated_bytes"] = usage.allocated.into();
+    }
+    if let Some(bytes) = cx.update(super::footprint::texture_bytes).ok().flatten() {
+        json["texture_bytes"] = bytes.into();
+    }
     println!("bench-json: {json}");
 }
 

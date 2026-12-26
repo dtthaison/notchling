@@ -5,7 +5,7 @@ tests left out of the manifest, used through `[patch.crates-io]` in the workspac
 
 ## The changes
 
-The first is a crash fix, the second a small addition, the third a wrapping fix, the fourth a cursor fix.
+The first is a crash fix, the second a small addition, the third a wrapping fix, the fourth a cursor fix, the fifth and sixth are about memory.
 
 ### Measure closure
 
@@ -29,7 +29,15 @@ with `.elide()` (`notchling_kit::ui`) took this path. Crash reports `notchling-a
 
 A `WindowKind::PopUp` window sets the cursor on mouse moves even when it is not the key window (`Window::reset_cursor_style`, `cursor_applies` in `src/window.rs`), and its tracking area has `NSTrackingCursorUpdate` with a `cursorUpdate:` that re-sets the current cursor (`src/platform/mac/window.rs`), because macOS gives the cursor of a background app to the view only with such a tracking area (issue #149). A redraw never sets the cursor of an inactive pop-up; only mouse events do, and the exit of the mouse forgets the element it was over so the next entry sets the cursor again.
 
+### Memoryless path texture
+
+`src/platform/mac/metal_renderer.rs`, `update_path_intermediate_textures`: on a GPU of Apple's family (`supportsFamily:`, asked of the device) the 4x MSAA path texture is `Memoryless` with usage `RenderTarget`, so it takes no memory (it took 13 MB per 1000 x 800 window); elsewhere it stays `Private` as upstream. It holds only while the one pass that uses it (`draw_paths_to_intermediate`) loads with `Clear` and stores with `MultisampleResolve`: a `Load`, `Store` or `StoreAndMultisampleResolve`, or any read, blit or sample of it, breaks on these GPUs (issue #510).
+
+### Texture counter and windowless rendering
+
+`Window::texture_bytes` (and `MetalRenderer::texture_bytes`, `MetalAtlas::texture_bytes`, the `TextureBytes` type in `src/platform.rs`) sums `allocatedSize` of the path textures and the atlas. Behind `test-support`, `src/platform/mac/offscreen.rs` (`OffscreenRenderer`) draws paths and quads into a texture without a window; for it, `draw_primitives` and `new_command_encoder` take the target texture instead of the drawable.
+
 ## Leaving the patch
 
-When a newer `gpui` on crates.io fixes the first, offers a start folder for the picker, wraps Vietnamese words whole and sets the cursor in a background pop-up, bump the version in `crates/app` and `crates/kit`,
+When a newer `gpui` on crates.io fixes the first, offers a start folder for the picker, wraps Vietnamese words whole, sets the cursor in a background pop-up and keeps no memory for the path texture (the counter and the windowless renderer then need another home or go with their tests), bump the version in `crates/app` and `crates/kit`,
 remove `[patch.crates-io]` and delete this folder.
