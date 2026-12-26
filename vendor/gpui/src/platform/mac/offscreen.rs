@@ -1,7 +1,8 @@
 use super::{InstanceBufferPool, MetalRenderer};
 use crate::{
     AtlasKey, Bounds, ContentMask, DevicePixels, Hsla, ImageId, Path, Pixels, PlatformAtlas,
-    PrimitiveBatch, Quad, RenderImageParams, Scene, Size, TextureBytes, point, px, size,
+    PrimitiveBatch, Quad, RenderImageParams, Scene, Size, TextureBytes, WindowDisplayLink, point,
+    px, size,
 };
 use anyhow::{Context as _, Result};
 use block::ConcreteBlock;
@@ -26,6 +27,41 @@ pub struct OffscreenFrame {
     pub bgra: Vec<u8>,
     pub path_batches: usize,
 }
+
+#[allow(missing_docs)]
+#[derive(Default)]
+pub struct OffscreenDisplayLink(WindowDisplayLink);
+
+#[allow(missing_docs)]
+impl OffscreenDisplayLink {
+    pub fn main_display() -> u32 {
+        core_graphics::display::CGDisplay::main().id
+    }
+
+    pub fn show(&mut self, visible_on: Option<u32>) {
+        self.0.start(visible_on, std::ptr::null_mut(), no_frame);
+    }
+
+    pub fn hide(&mut self) {
+        self.0.stop();
+    }
+
+    pub fn redraw(&mut self, visible_on: Option<u32>, during: impl FnOnce(&mut Self)) {
+        self.0.pause();
+        during(self);
+        self.0.resume(visible_on, std::ptr::null_mut(), no_frame);
+    }
+
+    pub fn made(&self) -> usize {
+        self.0.made()
+    }
+
+    pub fn running_on(&self) -> Option<u32> {
+        self.0.running_on()
+    }
+}
+
+unsafe extern "C" fn no_frame(_: *mut c_void) {}
 
 #[allow(missing_docs)]
 pub struct OffscreenRenderer {

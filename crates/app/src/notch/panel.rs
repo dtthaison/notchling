@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,8 +9,8 @@ use gpui::{
 use objc2::rc::Retained;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
-    NSEvent, NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior,
-    NSWindowOcclusionState, NSWindowStyleMask,
+    NSEvent, NSScreen, NSStatusWindowLevel, NSView, NSViewLayerContentsPlacement, NSWindow,
+    NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
@@ -21,7 +22,7 @@ use super::prefs::NotchPrefs;
 use super::source::{now_ms, Source};
 use super::view::NotchView;
 use crate::actions::Actions;
-use crate::mac::capture::ns_window;
+use crate::mac::capture::ns_view;
 use crate::mac::native_spin::draw_now;
 use crate::mac::shell::AppInbox;
 use crate::session_source::{Link, SessionSource};
@@ -102,7 +103,10 @@ pub fn open(
         ..Default::default()
     };
     cx.open_window(options, |window, cx| {
-        let ns = ns_window(window);
+        let ns = ns_view(window).and_then(|view| {
+            never_scale_old_picture(&view);
+            view.window()
+        });
         if let Some(w) = &ns {
             configure(w);
         }
@@ -111,6 +115,7 @@ pub fn open(
             model.notch = geometry.notch;
             model.now_ms = now_ms();
             let mut view = NotchView::new(model, false, actions, cx);
+            view.canvas_window = ns.clone().map(|w| Rc::new(w) as Rc<dyn CanvasWindow>);
             view.ns_window = ns;
             view.geometry = Some(geometry);
             view.canvas = Canvas::settled();
@@ -129,7 +134,7 @@ pub fn open(
             view.sessions = Some(sessions);
             grow_when_opening(cx);
             cx.spawn(async move |this, cx| loop {
-                if this.update(cx, tick).is_err() || fit(&this, cx).is_err() {
+                if this.update(cx, tick).is_err() || fit(&this, now_ms(), cx).is_err() {
                     break;
                 }
                 cx.background_executor().timer(TICK).await;
@@ -142,6 +147,10 @@ pub fn open(
     })
     .map_err(|e| eprintln!("open the notch: {e}"))
     .ok()
+}
+
+pub(super) fn never_scale_old_picture(view: &NSView) {
+    view.setLayerContentsPlacement(NSViewLayerContentsPlacement::Top);
 }
 
 fn configure(w: &NSWindow) {
@@ -189,32 +198,44 @@ fn tick(view: &mut NotchView, cx: &mut gpui::Context<NotchView>) {
 pub(super) fn grow_when_opening(cx: &mut gpui::Context<NotchView>) {
     cx.observe_self(|view, cx| {
         if view.canvas.small && !view.model.resting() {
-            cx.spawn(async move |this, cx| fit(&this, cx).ok()).detach();
+            cx.spawn(async move |this, cx| fit(&this, now_ms(), cx).ok())
+                .detach();
         }
     })
     .detach();
 }
 
-fn frame_of(w: &NSWindow) -> Rect {
-    let f = w.frame();
-    Rect::new(f.origin.x, f.origin.y, f.size.width, f.size.height)
+pub(super) trait CanvasWindow {
+    fn placed(&self) -> Rect;
+    fn place(&self, want: Rect);
 }
 
-fn reframe(view: &mut NotchView) -> Option<(Retained<NSWindow>, Rect)> {
-    let (w, g) = (view.ns_window.clone()?, view.geometry?);
+impl CanvasWindow for Retained<NSWindow> {
+    fn placed(&self) -> Rect {
+        let f = self.frame();
+        Rect::new(f.origin.x, f.origin.y, f.size.width, f.size.height)
+    }
+
+    fn place(&self, want: Rect) {
+        let frame = NSRect::new(NSPoint::new(want.x, want.y), NSSize::new(want.w, want.h));
+        self.setFrame_display(frame, true);
+        draw_now();
+    }
+}
+
+fn reframe(view: &mut NotchView, now: i64) -> Option<(Rc<dyn CanvasWindow>, Rect)> {
+    let (w, g) = (view.canvas_window.clone()?, view.geometry?);
     let resting = view.model.resting();
-    let want = view.canvas.step(&g, resting, frame_of(&w), now_ms())?;
+    let want = view.canvas.step(&g, resting, w.placed(), now)?;
     Some((w, want))
 }
 
-fn fit(this: &WeakEntity<NotchView>, cx: &mut AsyncApp) -> gpui::Result<()> {
-    let Some((w, c)) = this.update(cx, |view, _| reframe(view))? else {
+pub(super) fn fit(this: &WeakEntity<NotchView>, now: i64, cx: &mut AsyncApp) -> gpui::Result<()> {
+    let Some((w, want)) = this.update(cx, |view, _| reframe(view, now))? else {
         return Ok(());
     };
-    let want = NSRect::new(NSPoint::new(c.x, c.y), NSSize::new(c.w, c.h));
-    w.setFrame_display(want, true);
-    draw_now();
-    this.update(cx, |view, _| view.canvas.put(c, frame_of(&w)))
+    w.place(want);
+    this.update(cx, |view, _| view.canvas.put(want, w.placed()))
 }
 
 async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {

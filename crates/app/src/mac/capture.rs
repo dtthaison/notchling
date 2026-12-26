@@ -17,14 +17,17 @@ pub struct Capture {
     pub bytes: usize,
 }
 
-pub fn ns_window(window: &gpui::Window) -> Option<Retained<NSWindow>> {
+pub fn ns_view(window: &gpui::Window) -> Option<Retained<NSView>> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return None;
     };
     // SAFETY: GPUI hands out the pointer to its live NSView for this window.
-    let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    view.window()
+    unsafe { Retained::retain(handle.ns_view.cast::<NSView>().as_ptr()) }
+}
+
+pub fn ns_window(window: &gpui::Window) -> Option<Retained<NSWindow>> {
+    ns_view(window)?.window()
 }
 
 #[allow(deprecated)]

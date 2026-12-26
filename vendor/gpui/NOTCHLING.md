@@ -5,7 +5,7 @@ tests left out of the manifest, used through `[patch.crates-io]` in the workspac
 
 ## The changes
 
-The first is a crash fix, the second a small addition, the third a wrapping fix, the fourth a cursor fix, the fifth and sixth are about memory.
+The first is a crash fix, the second a small addition, the third a wrapping fix, the fourth a cursor fix, the fifth, sixth and seventh are about memory.
 
 ### Measure closure
 
@@ -37,7 +37,11 @@ A `WindowKind::PopUp` window sets the cursor on mouse moves even when it is not 
 
 `Window::texture_bytes` (and `MetalRenderer::texture_bytes`, `MetalAtlas::texture_bytes`, the `TextureBytes` type in `src/platform.rs`) sums `allocatedSize` of the path textures and the atlas. Behind `test-support`, `src/platform/mac/offscreen.rs` (`OffscreenRenderer`) draws paths and quads into a texture without a window; for it, `draw_primitives` and `new_command_encoder` take the target texture instead of the drawable.
 
+### One display link over many resizes
+
+`src/platform/mac/window.rs`, `display_layer`: the window's display link is stopped for the draw and started again (`WindowDisplayLink::pause` and `resume` in `src/platform/mac/display_link.rs`). Upstream dropped it and made a new one, and `Drop for DisplayLink` forgets the `CVDisplayLink` on purpose (releasing it crashed on its own thread) and never releases its dispatch source, so every resize step of every window leaked both; the notch's window resizes each time it opens and closes (issue #510). `resume` still makes a new link when the window is on another display, and none when it is hidden or covered. `DisplayLink` knows whether it runs, so a start or stop too many does nothing: resuming a dispatch source twice crashes. A change of visibility, of screen or of the key window still makes a new link, as upstream. Behind `test-support`, `OffscreenDisplayLink` (`offscreen.rs`) drives the same code without a window and counts the links made (`crates/app/tests/all/display_link.rs`).
+
 ## Leaving the patch
 
-When a newer `gpui` on crates.io fixes the first, offers a start folder for the picker, wraps Vietnamese words whole, sets the cursor in a background pop-up and keeps no memory for the path texture (the counter and the windowless renderer then need another home or go with their tests), bump the version in `crates/app` and `crates/kit`,
+When a newer `gpui` on crates.io fixes the first, offers a start folder for the picker, wraps Vietnamese words whole, sets the cursor in a background pop-up, keeps no memory for the path texture and keeps one display link over resizes (the counter and the windowless renderer and link then need another home or go with their tests), bump the version in `crates/app` and `crates/kit`,
 remove `[patch.crates-io]` and delete this folder.

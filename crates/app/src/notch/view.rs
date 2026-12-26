@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -24,6 +25,7 @@ use super::model::{
     ago, empty_text, last_paragraph, one_line, short_host, status, tab_id, tab_title, Card,
     NotchModel, TABS,
 };
+use super::panel::CanvasWindow;
 use super::perch::{AxFrame, Perch, PetMode};
 use super::pet::Walk;
 use super::prefs::NotchPrefs;
@@ -41,6 +43,7 @@ pub struct NotchView {
     pub(super) ns_window: Option<Retained<NSWindow>>,
     pub(super) geometry: Option<Geometry>,
     pub(super) canvas: Canvas,
+    pub(super) canvas_window: Option<Rc<dyn CanvasWindow>>,
     pub(super) source: Option<Source>,
     pub(super) sessions: Option<Arc<SessionSource>>,
     scroll: ScrollHandle,
@@ -76,6 +79,7 @@ impl NotchView {
             ns_window: None,
             geometry: None,
             canvas: Canvas::default(),
+            canvas_window: None,
             source: None,
             sessions: None,
             scroll: ScrollHandle::new(),
