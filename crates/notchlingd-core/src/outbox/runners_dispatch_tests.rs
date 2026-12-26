@@ -104,6 +104,68 @@ fn agy_timed_out_dispatch_is_retried_and_never_goes_out() {
     assert!(process.requests("session/prompt").is_empty());
 }
 
+fn stopped_while_loading(a: &AgyBench, load: &Load) -> (Row, Row) {
+    let row = a.b.send(ROW, "hi");
+    let mut p = a.b.postmen.postman(&row.session);
+    let at = a.b.at(T0);
+    let passing = std::thread::spawn(move || p.pass(at));
+    let request = wait_for_load(load);
+    let end = Instant::now() + Duration::from_secs(10);
+    while !a.rig.ops.is_busy(ROW.trim_start_matches("agy:")) {
+        assert!(Instant::now() < end, "never on its way");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let behind = a.b.send(ROW, "next");
+    a.rig.call(CANCEL, json!({"id": ROW})).unwrap();
+    while a.b.state(&behind.id).map(|(state, _)| state) != Some(State::Sending) {
+        assert!(Instant::now() < end, "still held: {:?}", a.b.row(&row.id));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let process = a.rig.process();
+    process.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result": {}}));
+    passing.join().unwrap();
+    let prompts = process.requests("session/prompt");
+    assert_eq!(prompts.len(), 1, "only the one behind goes out");
+    assert_eq!(prompts[0]["params"]["prompt"][0]["text"], "next");
+    assert_eq!(a.b.row(&behind.id), None);
+    (row, behind)
+}
+
+#[test]
+fn agy_message_taken_back_by_stop_stays_as_not_sent_and_lets_the_next_one_go() {
+    for followed in [true, false] {
+        let (a, load) = agy_holding(None, Duration::from_secs(10));
+        a.rig.room.app.store(followed, Ordering::SeqCst);
+        if followed {
+            let topic = notchling_local_api::topics::OUTBOX.to_owned();
+            a.rig.room.following.lock().unwrap().push(topic);
+        }
+        let (row, behind) = stopped_while_loading(&a, &load);
+        let kept = a.b.row(&row.id).expect("its text is not lost");
+        let why = Some(Why::TakenBack);
+        assert_eq!((kept.state, kept.why), (State::Unsure, why), "{followed}");
+        assert!(kept.aside_ms.is_some(), "it holds nothing");
+        let removed = a.b.removed();
+        assert_eq!(removed.len(), 1, "only the one behind left: {removed:?}");
+        assert_eq!(removed[0]["id"], json!(behind.id));
+        assert_eq!(removed[0]["why"], "sent");
+        let mut p = a.b.postmen.postman(&row.session);
+        for minutes in 1..10 {
+            p.pass(a.b.at(T0 + minutes * 60_000));
+        }
+        let sent = a.rig.process().requests("session/prompt").len();
+        assert_eq!(sent, 1, "never sent by itself");
+        let call = |op: &str, args| a.b.outbox.call(&app(), op, &args);
+        let listed = call("outbox.list", json!({})).unwrap();
+        assert_eq!(listed[0]["why"], "taken_back");
+        assert_eq!(listed[0].get("attemptMs"), None, "it never went in");
+        let marked = call("outbox.remove", json!({"id": row.id, "sent": true}));
+        assert!(marked.is_err(), "it was not sent");
+        call("outbox.resend", json!({"id": row.id})).unwrap();
+        assert_eq!(a.b.state(&row.id), Some((State::Queued, None)));
+    }
+}
+
 #[test]
 fn agy_acting_off_before_dispatch_waits() {
     let (a, load) = agy_holding(None, Duration::from_secs(10));

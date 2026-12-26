@@ -803,7 +803,7 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
         .ink(Ink::Text, a)
         .child(view.tools.editor.clone())
         .part("Reply Box", a, cx);
-    let working = view.selected_working() || view.composer.preview.working;
+    let working = view.selected_can_stop() || view.composer.preview.working;
     let act = action(!empty, working, view.stopping(), view.sending_here());
     let send_tip = view
         .selected_session()

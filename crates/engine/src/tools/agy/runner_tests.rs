@@ -522,10 +522,10 @@ fn a_load_that_never_answers_fails_after_the_load_time() {
     let rig = rig_with(FakeSpawner::new(), Some("/fake/agy"));
     rig.runner.open("hung", "/work", false).unwrap();
     assert!(rig.runner.is_loading("hung"));
-    rig.clock.fetch_add(30, Ordering::SeqCst);
+    rig.clock.fetch_add(170, Ordering::SeqCst);
     rig.runner.reap();
     assert!(rig.runner.is_loading("hung"));
-    rig.clock.fetch_add(40, Ordering::SeqCst);
+    rig.clock.fetch_add(20, Ordering::SeqCst);
     rig.runner.reap();
     rig.events
         .wait("LoadFailed", |c| matches!(c, Change::LoadFailed(_)));

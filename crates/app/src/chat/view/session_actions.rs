@@ -110,11 +110,12 @@ impl ChatView {
             session,
             open,
             working: agent.group == AgentGroup::Working || self.tools.live.is_working(&agent.id),
-            elsewhere: match session.tool {
-                Tool::Antigravity => agy.is_some_and(|state| state.elsewhere.is_some()),
-                Tool::Notchling => host.is_some_and(|state| state.unavailable),
-                _ => false,
-            },
+            elsewhere: self.turn_elsewhere(&agent.id)
+                || match session.tool {
+                    Tool::Antigravity => agy.is_some_and(|state| state.elsewhere.is_some()),
+                    Tool::Notchling => host.is_some_and(|state| state.unavailable),
+                    _ => false,
+                },
             desktop: session.tool == Tool::Antigravity && selected && self.tools.agy_app,
         }
     }

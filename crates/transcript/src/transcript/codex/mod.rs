@@ -1,3 +1,4 @@
+mod back;
 mod calls;
 mod ending;
 pub mod fork;
@@ -5,6 +6,7 @@ mod glance;
 mod lineage;
 pub(crate) mod past;
 pub(crate) mod stamped;
+mod turns;
 
 #[cfg(test)]
 mod ending_tests;
@@ -12,6 +14,8 @@ mod ending_tests;
 mod fork_tests;
 #[cfg(test)]
 mod lineage_tests;
+#[cfg(test)]
+mod long_lines_tests;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testutil;
 
@@ -19,6 +23,7 @@ pub use calls::{call, diff, exit_code, output_text, patch_files};
 pub use ending::{ending, Ending};
 pub use glance::{context_tokens, peek, recent};
 pub use lineage::{lineage, of_payload as lineage_of_payload, started_in, Lineage};
+pub use turns::{last_end, turn_end, turn_open, TurnEnd};
 
 use super::conversation::held;
 use super::model::*;
@@ -28,7 +33,7 @@ use super::util::{count_of, date_field, now_secs, parse_object, str_of};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -101,20 +106,35 @@ pub fn meta(path: &str) -> Option<Meta> {
     }
 }
 
+const HEAD_BYTES: u64 = 16 * 1024 * 1024;
+
+fn names_the_session(line: &[u8]) -> bool {
+    let own = back::own(line);
+    match own.record {
+        Some(b"session_meta") => true,
+        Some(b"response_item") => own.payload == Some(b"message"),
+        _ => false,
+    }
+}
+
 fn read_meta(path: &str) -> Option<Meta> {
-    let mut head = Vec::new();
-    File::open(path)
-        .ok()?
-        .take(3_000_000)
-        .read_to_end(&mut head)
-        .ok()?;
+    let mut head = BufReader::new(File::open(path).ok()?.take(HEAD_BYTES));
     let own = fork::own_start(path);
     let mut found: Option<Meta> = None;
     let mut at = 0u64;
-    for line in head.split(|&b| b == b'\n') {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = head.read_until(b'\n', &mut line).ok()?;
+        if read == 0 {
+            break;
+        }
         let line_at = at;
-        at += line.len() as u64 + 1;
-        let Some(map) = parse_object(line) else {
+        at += read as u64;
+        if !names_the_session(&line) {
+            continue;
+        }
+        let Some(map) = parse_object(&line) else {
             continue;
         };
         let obj = Value::Object(map);
@@ -153,69 +173,6 @@ fn read_meta(path: &str) -> Option<Meta> {
             .insert(path.to_string(), found.clone());
     }
     Some(found)
-}
-
-pub fn turn_open(path: &str) -> bool {
-    static OPEN: Stamped<bool> = Stamped::new();
-    match Stamp::of(Path::new(path)) {
-        Some(stamp) => OPEN.get(path, stamp, || read_turn_open(path)),
-        None => false,
-    }
-}
-
-fn read_turn_open(path: &str) -> bool {
-    last_turn(path).is_some_and(|turn| {
-        let ended = turn.complete.max(turn.aborted);
-        turn.started
-            .is_some_and(|started| ended.is_none_or(|ended| started > ended))
-    })
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TurnEnd {
-    Complete,
-    Aborted,
-}
-
-pub fn turn_end(path: &str) -> Option<TurnEnd> {
-    let turn = last_turn(path)?;
-    let ended = turn.complete.max(turn.aborted)?;
-    if turn.started.is_some_and(|started| started > ended) {
-        return None;
-    }
-    Some(if turn.complete == Some(ended) {
-        TurnEnd::Complete
-    } else {
-        TurnEnd::Aborted
-    })
-}
-
-struct LastTurn {
-    started: Option<usize>,
-    complete: Option<usize>,
-    aborted: Option<usize>,
-}
-
-fn last_turn(path: &str) -> Option<LastTurn> {
-    let mut file = File::open(path).ok()?;
-    let size = file.seek(SeekFrom::End(0)).ok()?;
-    let from = size.saturating_sub(262_144).max(fork::own_start(path));
-    if from >= size {
-        return None;
-    }
-    file.seek(SeekFrom::Start(from)).ok()?;
-    let mut tail = Vec::new();
-    file.read_to_end(&mut tail).ok()?;
-    let last = |word: &str| -> Option<usize> {
-        let needle = format!("\"type\":\"{word}\"");
-        let n = needle.as_bytes();
-        tail.windows(n.len()).rposition(|w| w == n)
-    };
-    Some(LastTurn {
-        started: last("task_started"),
-        complete: last("task_complete"),
-        aborted: last("turn_aborted"),
-    })
 }
 
 #[derive(Default)]

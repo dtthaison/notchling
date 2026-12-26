@@ -677,6 +677,8 @@ mod over_a_socket {
         let second = serve(&socket, &list_of(&["b", "c"]));
         let up = wait_for(&source, "the new daemon", |v| v.link == Link::Daemon);
         assert_eq!(ids(&up), ["b", "c"]);
+        let daemon = source.daemon().map(|(pid, _)| pid);
+        assert_eq!(daemon, Some(std::process::id()));
         stop(second);
     }
 

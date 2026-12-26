@@ -326,7 +326,12 @@ impl CodexOps {
             chrome: args.get("chrome").and_then(Value::as_bool),
         };
         if request.session.is_none() {
-            return self.send_new(request, draft, Self::job_arg(args)?);
+            let named = Named {
+                draft,
+                start: Self::short_arg(args, "start", "start is the app's id for this start")?,
+            };
+            let job = Self::short_arg(args, "job", "job is the id of a cluster job")?;
+            return self.send_new(request, named, job);
         }
         self.runs.send(request).map(sent_json).map_err(send_error)
     }
@@ -563,7 +568,7 @@ impl TurnSink for RoomSink {
 
 #[path = "slow.rs"]
 mod slow;
-use slow::{send_error, sent_json};
+use slow::{send_error, sent_json, Named};
 
 #[cfg(any(test, feature = "testkit"))]
 #[cfg_attr(

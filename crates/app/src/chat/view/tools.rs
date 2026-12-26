@@ -1,5 +1,6 @@
 use notchling_locale as t;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Global, Subscription};
 
@@ -15,6 +16,7 @@ use notchling_engine::tools::codex::models;
 use notchling_engine::transcript::model::Conversation;
 use serde_json::Value;
 
+use super::first_turn::{FirstTurn, PutBack, Starting};
 use super::outbox_rows::{begin, Editing};
 use super::ChatView;
 use crate::acting::{Acting, Request};
@@ -74,6 +76,7 @@ pub fn remote_in(root: &crate::chat::data::DataRoot) -> String {
 
 pub struct ChatTools {
     pub live: ToolLive,
+    pub elsewhere: Arc<BTreeSet<String>>,
     pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
     pub preview_sending: bool,
@@ -98,7 +101,10 @@ pub struct ChatTools {
     pub opens: OpenGate,
     pub queued: HashMap<String, Vec<String>>,
     pub outgoing: HashMap<String, Vec<Outgoing>>,
-    pub starting: HashMap<String, String>,
+    pub starting: HashMap<String, Starting>,
+    pub first: HashMap<String, FirstTurn>,
+    pub put_back: PutBack,
+    pub stop_named: HashSet<String>,
     pub adopted: HashMap<String, String>,
     pub answered: HashSet<String>,
     pub picker: Option<Picker>,
@@ -128,6 +134,7 @@ impl ChatTools {
         );
         ChatTools {
             live: ToolLive::default(),
+            elsewhere: Arc::default(),
             held: BTreeSet::new(),
             drafts: cx
                 .try_global::<SavedDrafts>()
@@ -156,6 +163,9 @@ impl ChatTools {
             queued: HashMap::new(),
             outgoing: HashMap::new(),
             starting: HashMap::new(),
+            first: HashMap::new(),
+            put_back: PutBack::default(),
+            stop_named: HashSet::new(),
             adopted: HashMap::new(),
             answered: HashSet::new(),
             picker: None,
@@ -213,7 +223,7 @@ impl ChatTools {
         }
     }
 
-    fn take_outgoing(&mut self, row: &str, text: &str) {
+    pub(super) fn take_outgoing(&mut self, row: &str, text: &str) {
         if let Some(list) = self.outgoing.get_mut(row) {
             if let Some(i) = list.iter().position(|o| o.text == text) {
                 list.remove(i);
@@ -225,13 +235,20 @@ impl ChatTools {
 impl ChatView {
     pub(super) fn outgoing_entries(&self, bubbles: &[Bubble]) -> Vec<(String, Option<String>)> {
         let now = now_ms();
+        let waiting = self
+            .selected
+            .as_deref()
+            .is_some_and(|id| is_draft(id) || self.tools.first.contains_key(id));
         let entries: Vec<(String, Option<String>)> = self
             .selected
             .as_deref()
             .and_then(|row| self.tools.outgoing.get(row))
             .map(|list| {
                 list.iter()
-                    .filter(|o| o.keep(&self.conversation, now))
+                    .filter(|o| match waiting {
+                        true => !o.arrived(&self.conversation),
+                        false => o.keep(&self.conversation, now),
+                    })
                     .map(|o| (o.text.clone(), o.boxed.clone()))
                     .collect()
             })
@@ -306,6 +323,7 @@ impl ChatView {
             crate::chat::outbox::offer_terminal(&mut bubbles);
         }
         self.explain_busy(&mut bubbles);
+        self.tools.put_back.hide(&mut bubbles);
         bubbles
     }
 
@@ -356,10 +374,9 @@ impl ChatView {
         cx.set_global(SavedDrafts(self.tools.drafts.clone()));
     }
 
-    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) {
-        if let Some(dir) = self.drafts_dir() {
-            let _ = crate::chat::drafts::put(&dir, id, text);
-        }
+    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) -> bool {
+        self.drafts_dir()
+            .is_none_or(|dir| crate::chat::drafts::put(&dir, id, text).is_ok())
     }
 
     fn drafts_dir(&self) -> Option<std::path::PathBuf> {
@@ -391,12 +408,28 @@ impl ChatView {
             .update(cx, |editor, cx| editor.set_text(&text, cx));
     }
 
+    pub(super) fn take_live(&mut self) {
+        let view = self.source.view();
+        self.tools.live = view.tools;
+        self.tools.elsewhere = view.others.map(|o| o.elsewhere).unwrap_or_default();
+    }
+
+    fn turn_here(&self, row: &str) -> bool {
+        self.tools.live.is_working(row) || self.tools.held.contains(row)
+    }
+
+    pub(super) fn turn_elsewhere(&self, row: &str) -> bool {
+        self.tools.elsewhere.contains(row) && !self.turn_here(row)
+    }
+
+    pub(super) fn selected_can_stop(&self) -> bool {
+        let session = self.selected_session();
+        self.selected_working() && !session.is_some_and(|s| self.turn_elsewhere(&s.agent.id))
+    }
+
     pub(super) fn selected_working(&self) -> bool {
-        self.selected_session().is_some_and(|s| {
-            self.tools.live.is_working(&s.agent.id)
-                || self.tools.held.contains(&s.agent.id)
-                || super::tool::adapter(s).working(s)
-        })
+        self.selected_session()
+            .is_some_and(|s| self.turn_here(&s.agent.id) || super::tool::adapter(s).working(s))
     }
 
     pub(super) fn selected_held_working(&self) -> bool {
@@ -516,6 +549,7 @@ impl ChatView {
             .entry(id.clone())
             .or_default()
             .push(shown);
+        self.first_message_sent(&id, &text);
         if open {
             self.follow_sent_now(cx);
         }
@@ -556,7 +590,7 @@ impl ChatView {
                         }
                         Sent::Starting => {
                             if held == id {
-                                self.tools.starting.insert(held.clone(), sent_text.clone());
+                                self.wait_for_the_name(&held, &sent_text, &reply, cx);
                             }
                         }
                         Sent::Started => {}
@@ -564,6 +598,7 @@ impl ChatView {
                 }
                 let adopted = sent_row(&reply).filter(|row| *row != held);
                 if let (Some(row), true) = (&adopted, is_draft(&held)) {
+                    self.source.turn_began(row);
                     self.follow_draft_row(&held, row, cx);
                 } else if let Some(row) = adopted {
                     self.rekey_draft(&held, &row, cx);
@@ -580,6 +615,8 @@ impl ChatView {
             Err(failure) => {
                 let held = self.tools.resolved(&id);
                 self.tools.take_outgoing(&held, &sent_text);
+                self.first_message_failed(&held, &sent_text);
+                self.tools.stop_named.remove(&held);
                 self.tools.gate.unmark(&held);
                 if from_box {
                     let typed = self.tools.drafts.remove(&held).unwrap_or_default();
@@ -617,18 +654,43 @@ impl ChatView {
             cx.notify();
             return;
         }
-        let Some(session) = self.selected_session() else {
+        let known = self.pending_action_id(&id);
+        if known.is_none() && is_draft(&id) {
+            self.tools.stopping = Some((id.clone(), now_ms()));
+            self.tools.stop_named.insert(id);
+            cx.notify();
+            return;
+        }
+        self.ask_to_stop(id.clone(), &known.unwrap_or(id), cx);
+    }
+
+    pub(super) fn stop_now_named(&mut self, draft: &str, row: &str, cx: &mut Context<Self>) {
+        if self.tools.stop_named.remove(draft) {
+            self.ask_to_stop(draft.to_owned(), row, cx);
+        }
+    }
+
+    fn ask_to_stop(&mut self, id: String, row: &str, cx: &mut Context<Self>) {
+        let Some(session) = self.sessions.iter().find(|s| s.agent.id == id) else {
             return;
         };
-        let request =
-            super::tool::adapter(session).stop(&self.pending_action_id(&id).unwrap_or(id.clone()));
+        let request = super::tool::adapter(session).stop(row);
         self.tools.stopping = Some((id.clone(), now_ms()));
+        let row = row.to_owned();
         self.spawn_send(
             &id.clone(),
             Job::Stop,
             request,
             move |view, result, _| {
-                if let Err(message) = result {
+                let elsewhere = || t::chat::codex_open_elsewhere().to_owned();
+                let missed = match result {
+                    Ok(answer) if answer["stopped"] == false => {
+                        view.runs_elsewhere(&id, &row).then(elsewhere)
+                    }
+                    Ok(_) => None,
+                    Err(message) => Some(message),
+                };
+                if let Some(message) = missed {
                     let held = view.tools.resolved(&id);
                     view.tools.stopping.take_if(|(row, _)| *row == held);
                     view.tools.error = Some(message);
@@ -636,6 +698,17 @@ impl ChatView {
             },
             cx,
         );
+    }
+
+    fn runs_elsewhere(&self, id: &str, row: &str) -> bool {
+        let live = self.source.view().tools;
+        let held = self.tools.resolved(id);
+        !live.is_working(row)
+            && !live.has_ended(row)
+            && self
+                .sessions
+                .iter()
+                .any(|s| s.agent.id == held && super::tool::adapter(s).working(s))
     }
 
     pub(super) fn retry_stalled(&mut self, cx: &mut Context<Self>) {
@@ -815,13 +888,13 @@ impl ChatView {
     }
 
     pub(super) fn sync_tools(&mut self, cx: &mut Context<Self>) {
-        let view = self.source.view();
-        self.tools.live = view.tools;
+        self.take_live();
         drop_covered(&mut self.tools.outgoing, |row| {
             self.source.outbox_covers(row)
         });
         self.follow_claude_picks();
         self.follow_starting_drafts(cx);
+        self.put_back_taken(cx);
         let Some(session) = self.selected_session().cloned() else {
             return;
         };
@@ -831,7 +904,11 @@ impl ChatView {
         let id = session.agent.id;
         let now = now_ms();
         if let Some(list) = self.tools.outgoing.get_mut(&id) {
-            list.retain(|o| o.keep(&self.conversation, now));
+            let waiting = is_draft(&id) || self.tools.first.contains_key(&id);
+            list.retain(|o| match waiting {
+                true => !o.arrived(&self.conversation),
+                false => o.keep(&self.conversation, now),
+            });
         }
         for (row, queued) in self.tools.queued.iter_mut() {
             queued.truncate(self.tools.live.waiting(row));
@@ -877,7 +954,10 @@ impl ChatView {
         }
         let drafts: Vec<String> = self.tools.starting.keys().cloned().collect();
         for draft in drafts {
-            match self.tools.live.follow(&draft) {
+            match self.follow_start(&draft) {
+                Follow::Waiting if self.start_lost(&draft) => {
+                    self.start_failed(&draft, t::chat::start_lost().to_owned(), cx)
+                }
                 Follow::Waiting => {}
                 Follow::Named(row) => {
                     self.tools.starting.remove(&draft);
@@ -888,22 +968,7 @@ impl ChatView {
                     self.reload_now(cx);
                     self.send_marked(cx);
                 }
-                Follow::NotStarted(why) => {
-                    let Some(sent) = self.tools.starting.remove(&draft) else {
-                        continue;
-                    };
-                    self.tools.gate.unmark(&draft);
-                    let typed = self.tools.drafts.remove(&draft).unwrap_or_default();
-                    let back = if typed.is_empty() {
-                        sent
-                    } else {
-                        format!("{sent}\n\n{typed}")
-                    };
-                    self.put_draft(&draft, back, cx);
-                    if self.selected.as_deref() == Some(draft.as_str()) {
-                        self.tools.error = Some(why);
-                    }
-                }
+                Follow::NotStarted(why) => self.start_failed(&draft, why, cx),
             }
         }
         cx.notify();

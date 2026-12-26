@@ -1,18 +1,19 @@
 use super::config::{AgyCommand, ConfigOption, Permission};
-use super::live::{cancelled, Inner, Job, Live, Told, CLAIM_CANCELLED, CLAIM_QUEUED, MAX_OPEN};
+use super::live::{cancelled, Inner, Job, Live, Told, CLAIM_CANCELLED, MAX_OPEN};
 use crate::tools::acp::Spawner;
 use crate::transcript::model::Conversation;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const NAME: &str = "Antigravity";
 
 const WRITE_GRACE: Duration = Duration::from_millis(500);
+const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 pub const NO_BINARY: &str = "Couldn't find the agy command. Install Antigravity CLI first.";
 
@@ -29,7 +30,7 @@ impl Default for Timing {
     fn default() -> Timing {
         Timing {
             idle: 600.0,
-            load: 60.0,
+            load: 180.0,
             retry: 15.0,
         }
     }
@@ -61,6 +62,7 @@ pub enum RunError {
     Start(String),
     NotAllowed,
     Pending,
+    TakenBack,
 }
 
 impl fmt::Display for RunError {
@@ -73,6 +75,7 @@ impl fmt::Display for RunError {
             RunError::Pending => {
                 f.write_str("the message is still waiting for Antigravity to load")
             }
+            RunError::TakenBack => f.write_str("the message was taken back before it went out"),
         }
     }
 }
@@ -102,6 +105,7 @@ impl Runner {
                 live: Mutex::new(HashMap::new()),
                 max_open: AtomicUsize::new(MAX_OPEN),
                 may_start: OnceLock::new(),
+                closing: AtomicBool::new(false),
             }),
         }
     }
@@ -176,7 +180,13 @@ impl Runner {
     }
 
     pub fn prompt(&self, id: &str, text: &str, folder: &str) -> Result<(), RunError> {
-        self.queue_prompt(id, text, folder, None).map(|_| ())
+        let (tx, _) = channel();
+        self.queue_prompt(id, text, folder, Told::new(tx))
+            .map(|_| ())
+    }
+
+    pub fn stop_waiting(&self) {
+        self.inner.closing.store(true, Ordering::SeqCst);
     }
 
     pub fn dispatch(
@@ -187,22 +197,22 @@ impl Runner {
         wait: Duration,
     ) -> Result<(), RunError> {
         let (tx, rx) = channel();
-        let claim = Arc::new(AtomicU8::new(CLAIM_QUEUED));
-        let told = Told {
-            tx,
-            claim: claim.clone(),
+        let told = Told::new(tx);
+        let claim = told.claim.clone();
+        let queued = self.queue_prompt(id, text, folder, told)?;
+        let began = Instant::now();
+        let told = loop {
+            let left = wait.saturating_sub(began.elapsed());
+            let over = left.is_zero() || self.inner.closing.load(Ordering::SeqCst);
+            match rx.recv_timeout(left.min(LOOK_EVERY)) {
+                Err(RecvTimeoutError::Timeout) if !over => {}
+                told => break told,
+            }
         };
-        let queued = self.queue_prompt(id, text, folder, Some(told))?;
-        match rx.recv_timeout(wait) {
+        match told {
             Ok(result) => result,
             Err(RecvTimeoutError::Timeout) => {
-                let cancelled = claim.compare_exchange(
-                    CLAIM_QUEUED,
-                    CLAIM_CANCELLED,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                );
-                if cancelled.is_err() {
+                if !claim.take(CLAIM_CANCELLED) {
                     return match rx.recv_timeout(WRITE_GRACE) {
                         Ok(result) => result,
                         Err(_) => Err(RunError::Pending),
@@ -222,7 +232,7 @@ impl Runner {
         id: &str,
         text: &str,
         folder: &str,
-        told: Option<Told>,
+        told: Told,
     ) -> Result<Arc<Live>, RunError> {
         let inner = &self.inner;
         let retry = inner.get(id).is_some_and(|l| l.lock().failed_at.is_some());
@@ -233,6 +243,7 @@ impl Runner {
                 return Err(RunError::Busy);
             }
             st.working = true;
+            st.unsent = Some(told.clone());
             st.last_used = (inner.now)();
         }
         let (runner, l, id, text) = (
@@ -262,13 +273,20 @@ impl Runner {
         let Some(live) = self.inner.get(id) else {
             return;
         };
-        let pending = {
+        let (pending, unsent) = {
             let mut st = live.lock();
             if !st.working {
                 return;
             }
-            st.permission.take()
+            let unsent = st.unsent.take().filter(|m| m.claim.take(CLAIM_CANCELLED));
+            st.working = unsent.is_none();
+            (st.permission.take(), unsent)
         };
+        if let Some(message) = unsent {
+            self.inner.emit(&live, Change::TurnEnded(None));
+            let _ = message.tx.send(Err(RunError::TakenBack));
+            return;
+        }
         if let Some(p) = pending {
             self.inner.emit(
                 &live,

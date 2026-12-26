@@ -7,17 +7,20 @@ signal.
 
 | Op | Args | Reply |
 | --- | --- | --- |
-| `codex.send` | `{id \| draft_folder, text, model?, effort?, draft?}` | with `id` (an existing session): `{"id": "codex:<session>", "session", "state": "queued", "waiting": <position>, "outboxId"}` at once, the message saved in the Outbox; with `draft_folder` (a new session): `{"id": "codex:<session>", "session", "state": "started"}`, or `{"state": "starting", "draft"}` for a session Codex hasn't named within 4.5 s |
+| `codex.send` | `{id \| draft_folder, text, model?, effort?, draft?, start?}` | with `id` (an existing session): `{"id": "codex:<session>", "session", "state": "queued", "waiting": <position>, "outboxId"}` at once, the message saved in the Outbox; with `draft_folder` (a new session): `{"id": "codex:<session>", "session", "state": "started"}`, or `{"state": "starting", "draft", "start"?, "pid"?}` for a session Codex hasn't named within 4.5 s |
 | `codex.stop` | `{id}` | `{"stopped": bool}`: SIGINT to the running turn; false when none runs |
 | `codex.chrome` | `{id, on}` | `{"id": "codex:<session>", "on": bool, "applies": "next_turn"}`: Chrome on or off for that session from its next turn (the turn's `codex exec` gets, or leaves out, the Chrome DevTools MCP server); the choice is saved in `<data>/daemon/codex-chrome.json`, survives a daemon restart and beats the `codexUseChrome` setting for that session. `codex.send` takes the same choice as `chrome: bool` for a new session. `session.browse` reaches it for a Codex session, on a card; Antigravity has no adapter (`bad_request`, reason `not_yet`) |
 | `codex.delete` | `{id}` | `{"deleted": true}`: stops the turn, drops what waits, runs `codex delete --force`; `{"deleted": false, "state": "deleting"}` when that takes over 4.5 s |
 
-`codex.send {id}` saves the message in the Outbox like `session.send` and answers at once. The session's postman starts the turn when the session is idle (`Waits for the current turn` otherwise, in order) and counts the message Sent only when the process was started with the prompt; one cut after it started, by acting going off, is `unsure` ("May already be in"), and one that could not start waits. Its options (`model`, `effort`) are checked again when it is delivered. A draft's first message and `draft_folder` still start the session directly and are not an Outbox row; later messages are. `codex.send` is refused with `forbidden` while `acting` is off, as before; messages already saved wait.
+`codex.send {id}` saves the message in the Outbox like `session.send` and answers at once. The session's postman starts the turn when the session is idle (`Waits for the current turn` otherwise, in order) and counts the message Sent only when the process was started with the prompt; one cut after it started, by acting going off or because Notchling stopped a start that took over 3 minutes, is `unsure` ("May already be in"), and one that could not start waits. Its options (`model`, `effort`) are checked again when it is delivered. A draft's first message and `draft_folder` still start the session directly and are not an Outbox row; later messages are. `codex.send` is refused with `forbidden` while `acting` is off, as before; messages already saved wait.
 
 `id` is a row id (`codex:<session>`). `draft_folder` starts a new session in that folder and
 the reply comes once `thread.started` names it, or `starting` if that takes over 4.5 s (a call
 is given up at 5 s); `draft` (`codex-new:<uuid>`) is the app's row for it, echoed in the late
-events below. Events, on topic `tools`: `codex.turn {id, session, state: started | queued |
+events below. `start` (up to 80 bytes) is the app's own id for this one start, so the end of an
+earlier start of the same draft is never taken for a later one's: the `starting` reply and the
+late events (`named`, `not_started`) carry it back, and the reply then has `pid`, the daemon that
+runs the start. Without `start` the reply and the events are as before. Events, on topic `tools`: `codex.turn {id, session, state: started | queued |
 ended | failed, waiting?, error?}` and `session.changed {id, session, row}` ([`topics`]); the
 ends of the jobs that outlast a reply are in `codex_slow.rs`.
 

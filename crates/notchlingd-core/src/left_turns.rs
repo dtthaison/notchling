@@ -108,6 +108,10 @@ impl LeftTurns {
         self.rows().held.contains(row)
     }
 
+    pub fn held(&self) -> BTreeSet<String> {
+        self.rows().held.clone()
+    }
+
     pub fn stop(&self, row: &str) -> bool {
         let turns = self.turns.get().and_then(Weak::upgrade);
         turns.is_some_and(|turns| turns.let_go(row, now_ms()))

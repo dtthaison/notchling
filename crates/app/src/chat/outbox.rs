@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
+use notchling_engine::contract::{channel, Tool as ContractTool};
 use notchling_engine::outbox::{holds_command, Kind, State, Tool, Via, Why};
 use notchling_engine::sessions::Agent;
 use notchling_engine::terminal::input_box;
@@ -43,6 +44,15 @@ fn word<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 impl OutboxRow {
+    pub fn is_starting(&self) -> bool {
+        self.state == State::Sending
+            && ContractTool::parse(self.tool.as_str()).is_some_and(channel::answers_once_started)
+    }
+
+    pub fn is_taken_back(&self) -> bool {
+        self.state == State::Unsure && self.why == Some(Why::TakenBack)
+    }
+
     pub fn from_wire(value: &Value) -> Option<OutboxRow> {
         Some(OutboxRow {
             id: word(value, "id")?.to_owned(),
@@ -103,6 +113,7 @@ pub enum Status {
     Sent,
     MayBeIn,
     MayBeInHolding(i64),
+    NotSent,
     AnswerUnseen,
     BoxHasText(String),
     BoxHoldsThis,
@@ -195,6 +206,7 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             };
             (status, vec![Button::Edit, Button::Remove])
         }
+        State::Sending if row.is_starting() => (Status::Sent, Vec::new()),
         State::Sending => (Status::Sending, Vec::new()),
         State::InQueue if row.tool == Tool::Notchling => (
             Status::QueuedInSession(row.tool),
@@ -205,6 +217,9 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             Status::AnswerUnseen,
             vec![Button::Retry, Button::MarkAsSent],
         ),
+        State::Unsure if row.is_taken_back() => {
+            (Status::NotSent, vec![Button::Retry, Button::Remove])
+        }
         State::Unsure => {
             let status = match (row.aside_ms, row.aside_at_ms) {
                 (None, Some(at)) => Status::MayBeInHolding(at),
@@ -301,7 +316,7 @@ pub fn head_needs_you(rows: &[OutboxRow]) -> bool {
 fn shown_by_transcript(row: &OutboxRow, turns: &mut Turns) -> bool {
     let since = match row.state {
         State::Sending => row.updated_ms,
-        State::Unsure => row.attempt_ms.unwrap_or(row.queued_ms),
+        State::Unsure if !row.is_taken_back() => row.attempt_ms.unwrap_or(row.queued_ms),
         _ => return false,
     };
     turns.take(&Wanted::of(&row.text), since as f64)

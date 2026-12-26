@@ -36,6 +36,7 @@ impl ChatTools {
         merge(&mut self.outgoing, draft, real);
         merge(&mut self.queued, draft, real);
         self.starting.remove(draft);
+        shift(&mut self.first, draft, real);
         shift(&mut self.model_hints, draft, real);
         shift(&mut self.effort_hints, draft, real);
         shift_row(&mut self.stopping, draft, real);
@@ -55,6 +56,8 @@ impl ChatTools {
         self.outgoing.remove(id);
         self.queued.remove(id);
         self.starting.remove(id);
+        self.first.remove(id);
+        self.stop_named.remove(id);
         self.gate.unmark(id);
         self.model_hints.remove(id);
         self.effort_hints.remove(id);

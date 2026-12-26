@@ -74,6 +74,8 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let tries: i64 = r.get(16)?;
     let anchor_file: Option<String> = r.get(19)?;
     let anchor_slack: Option<i64> = r.get(20)?;
+    let state = word(r, 8, "state", State::parse)?;
+    let unsent = r.get::<_, i64>(27)? != 0;
     Ok(Row {
         n: r.get(0)?,
         id: r.get(1)?,
@@ -88,8 +90,9 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
             None => None,
         },
         via: word(r, 7, "via", Via::parse)?,
-        state: word(r, 8, "state", State::parse)?,
+        state,
         why: match why {
+            Some(_) if state == State::Unsure && unsent => Some(Why::TakenBack),
             Some(text) => Some(Why::parse(&text).ok_or_else(|| column_error(9, "why"))?),
             None => None,
         },
@@ -114,7 +117,7 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         done_from: r
             .get::<_, Option<i64>>(26)?
             .and_then(|n| u32::try_from(n).ok()),
-        unsent: r.get::<_, i64>(27)? != 0,
+        unsent,
         handed: r.get::<_, i64>(28)? != 0 || tries > 0,
     })
 }

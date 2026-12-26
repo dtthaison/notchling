@@ -377,3 +377,36 @@ fn only_the_newest_thirty_delegated_rows_of_a_tool_are_kept() {
     let newest: Vec<String> = (10..40).rev().map(|n| format!("agy:job-{n:02}")).collect();
     assert_eq!(ids, newest);
 }
+
+#[test]
+fn a_run_that_starts_or_ends_is_sent_though_no_file_changed() {
+    let rig = Rig::new();
+    let runs = runs_of(&rig);
+    let kept = Running::start(rig, FakeWatch::default());
+    let labels = || -> Vec<String> {
+        let rows = kept.both().0;
+        rows.iter()
+            .map(|row| row["label"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    };
+    assert_eq!(labels(), ["Antigravity", "Antigravity"]);
+    lock(&runs).insert("agy:b".to_owned());
+    assert_eq!(labels(), ["Antigravity", "Working"]);
+    kept.quiet();
+    lock(&runs).clear();
+    assert_eq!(labels(), ["Antigravity", "Antigravity"]);
+    assert_eq!(kept.rig.reads(), (1, 1));
+}
+
+#[test]
+fn a_working_row_is_sent_again_when_only_who_runs_it_changed() {
+    let rig = Rig::new();
+    let runs = runs_of(&rig);
+    rig.first
+        .give(vec![agent("codex:a", AgentGroup::Working, AT)]);
+    lock(&runs).insert("codex:a".to_owned());
+    let kept = Running::start(rig, FakeWatch::default());
+    assert_eq!(kept.both().0[0].get("elsewhere"), None);
+    lock(&runs).clear();
+    assert_eq!(kept.both().0[0]["elsewhere"], json!(true));
+}

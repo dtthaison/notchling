@@ -12,6 +12,7 @@ use crate::chat::reload_feed::ReloadFeed;
 
 pub(super) struct Connected {
     pub client: Client,
+    pub pid: Option<u32>,
     pub agents: Vec<Agent>,
     pub shells: Vec<Agent>,
     pub remote_codex: Vec<Agent>,
@@ -138,6 +139,7 @@ pub(super) fn connect(
         }
     }
     Ok(Connected {
+        pid: client.server_pid(),
         client,
         agents,
         shells,

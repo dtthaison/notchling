@@ -84,6 +84,11 @@ fn row(id: &str, tool: &str) -> Value {
     })
 }
 
+fn elsewhere(mut row: Value) -> Value {
+    row["elsewhere"] = json!(true);
+    row
+}
+
 fn marked(mut row: Value) -> Value {
     row["delegated"] = json!(true);
     row
@@ -193,7 +198,7 @@ fn the_first_list_keeps_delegated_jobs_apart() {
     let scratch = Scratch::new("ss-others");
     let socket = scratch.path().join(SOCKET_NAME);
     let list = json!([
-        row("codex:a", "codex"),
+        elsewhere(row("codex:a", "codex")),
         row("agy:b", "antigravity"),
         row("notchling:c", "notchling"),
         marked(row("codex:job", "codex")),
@@ -201,6 +206,8 @@ fn the_first_list_keeps_delegated_jobs_apart() {
     let daemon = serve(&socket, WITH_OTHERS, list, None);
     let source = follow(&socket);
     let view = wait_for(&source, "the first list", |v| v.others.is_some());
+    let apart = view.others.as_ref().map(|others| others.elsewhere.clone());
+    assert_eq!(apart.unwrap_or_default().iter().next().unwrap(), "codex:a");
     assert_eq!(
         listed(&view),
         Some((vec!["codex:a", "agy:b", "notchling:c"], vec!["codex:job"]))

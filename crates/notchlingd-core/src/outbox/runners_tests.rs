@@ -217,6 +217,97 @@ fn codex_spawn_error_retries_with_error_on_row() {
 }
 
 #[test]
+fn a_codex_turn_stopped_as_it_starts_is_unsure_and_never_sent_again_by_itself() {
+    let c = codex("late-start");
+    let short = std::time::Duration::from_millis(50);
+    c.s.ops.runs().set_announce_wait(short);
+    c.s.spawner
+        .push(FakeRun::gated(&[THREAD_STARTED, TURN_STARTED]));
+    let row = c.b.send(&c.id, "hi");
+    let mut p = c.b.postmen.postman(&row.session);
+    p.pass(c.b.at(T0));
+    let state = c.b.state(&row.id).map(|(state, _)| state);
+    assert_eq!(state, Some(State::Unsure));
+    c.s.idle();
+    for minutes in 1..10 {
+        p.pass(c.b.at(T0 + minutes * 60_000));
+    }
+    assert_eq!(c.s.spawner.specs().len(), 1);
+}
+
+#[test]
+fn a_codex_turn_that_starts_late_and_ignores_the_stop_is_sent_once() {
+    let c = codex("late-start-stubborn");
+    c.s.ops
+        .runs()
+        .set_announce_wait(std::time::Duration::from_millis(50));
+    let mut run = FakeRun::stubborn(&[THREAD_STARTED, TURN_STARTED, DONE]);
+    run.gated = true;
+    run.held = false;
+    c.s.spawner.push(run);
+    let row = c.b.send(&c.id, "hi");
+    let mut p = c.b.postmen.postman(&row.session);
+    let spawner = c.s.spawner.clone();
+    let late = std::thread::spawn(move || {
+        while spawner
+            .processes()
+            .first()
+            .is_none_or(|p| p.interrupts() == 0)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(spawner.processes().len(), 1);
+        spawner.processes()[0].release();
+    });
+    p.pass(c.b.at(T0));
+    late.join().unwrap();
+    let state = c.b.state(&row.id).map(|(state, _)| state);
+    assert_eq!(state, Some(State::Unsure));
+    for minutes in 1..10 {
+        p.pass(c.b.at(T0 + minutes * 60_000));
+    }
+    assert_eq!(c.s.spawner.specs().len(), 1);
+    c.s.idle();
+}
+
+#[test]
+fn a_codex_start_nobody_can_tell_the_end_of_is_never_sent_again_by_itself() {
+    let c = codex("never-settles");
+    let short = std::time::Duration::from_millis(50);
+    c.s.ops.runs().set_announce_wait(short);
+    c.s.ops.runs().set_settle_wait(short);
+    c.s.spawner.push(FakeRun::stubborn(&[THREAD_STARTED]));
+    let row = c.b.send(&c.id, "hi");
+    let mut p = c.b.postmen.postman(&row.session);
+    p.pass(c.b.at(T0));
+    let state = c.b.state(&row.id).map(|(state, _)| state);
+    assert_eq!(state, Some(State::Unsure));
+    c.s.idle();
+    for minutes in 1..10 {
+        p.pass(c.b.at(T0 + minutes * 60_000));
+    }
+    assert_eq!(c.s.spawner.specs().len(), 1);
+}
+
+#[test]
+fn a_codex_start_stopped_without_a_turn_is_unsure_and_never_sent_again_by_itself() {
+    let c = codex("no-turn");
+    let short = std::time::Duration::from_millis(50);
+    c.s.ops.runs().set_announce_wait(short);
+    c.s.spawner.push(FakeRun::held(&[THREAD_STARTED]));
+    let row = c.b.send(&c.id, "hi");
+    let mut p = c.b.postmen.postman(&row.session);
+    p.pass(c.b.at(T0));
+    c.s.idle();
+    let kept = c.b.state(&row.id);
+    assert_eq!(kept, Some((State::Unsure, Some(Why::Restart))));
+    for minutes in 1..10 {
+        p.pass(c.b.at(T0 + minutes * 60_000));
+    }
+    assert_eq!(c.s.spawner.specs().len(), 1);
+}
+
+#[test]
 fn codex_exit_before_turn_started_retries_with_error_on_row() {
     let c = codex("early-exit");
     c.s.spawner.push(

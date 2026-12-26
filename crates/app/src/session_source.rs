@@ -188,6 +188,7 @@ struct State {
     answered: HashSet<String>,
     link: Link,
     holder: Option<Holder>,
+    daemon: Option<(u32, Instant)>,
     generation: u64,
 }
 
@@ -354,6 +355,11 @@ impl Shared {
         self.set(link, None);
     }
 
+    fn set_daemon(&self, pid: Option<u32>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.daemon = pid.map(|pid| (pid, Instant::now())).or(state.daemon);
+    }
+
     fn reseed_reloads(&self, fresh: ReloadFeed) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.reloads != fresh {
@@ -413,6 +419,17 @@ impl SessionSource {
     }
 
     #[cfg(test)]
+    pub fn seed_loss(&self) {
+        self.shared.lose_link(Link::Reconnecting);
+    }
+
+    #[cfg(test)]
+    pub fn seed_daemon(&self, pid: u32) {
+        self.shared.set_daemon(Some(pid));
+        self.shared.set(Link::Daemon, Some(Vec::new()));
+    }
+
+    #[cfg(test)]
     pub fn seed_agents(&self, agents: Vec<Agent>) {
         self.shared.set(Link::Daemon, Some(agents));
     }
@@ -445,6 +462,7 @@ impl SessionSource {
                     answered: HashSet::new(),
                     link,
                     holder: None,
+                    daemon: None,
                     generation: 0,
                 }),
                 stop: AtomicBool::new(false),
@@ -588,6 +606,23 @@ impl SessionSource {
         }
     }
 
+    pub fn starts_over(&self, draft: &str) {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.tools.starts_over(draft);
+    }
+
+    pub fn daemon(&self) -> Option<(u32, Instant)> {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.daemon
+    }
+
+    pub fn turn_began(&self, row: &str) {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.link == Link::Daemon && state.tools.began(row) {
+            state.generation += 1;
+        }
+    }
+
     pub fn outbox_covers(&self, id: &str) -> bool {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.outbox.covers(id)
@@ -690,6 +725,7 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
         match made {
             Ok(Connected {
                 client,
+                pid,
                 agents,
                 shells,
                 remote_codex,
@@ -701,6 +737,7 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 reloads,
             }) => {
                 successor.connected();
+                shared.set_daemon(pid);
                 shared.set_holder(None);
                 shared.set_prompts(prompts);
                 shared.reseed_reloads(reloads);

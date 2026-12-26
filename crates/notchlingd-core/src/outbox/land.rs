@@ -112,6 +112,17 @@ impl Postman {
                 Ok(false) => true,
                 Err(_) => false,
             },
+            Owed::Back(row) => {
+                let now = (self.inner.clock)();
+                let Ok(changed) = self.inner.ops.store().take_back(&row.id, now) else {
+                    return false;
+                };
+                if changed {
+                    self.publish(&row.id);
+                    self.inner.ops.emit_then(row, OutboxThen::Stopped);
+                }
+                true
+            }
             Owed::Moved(step) => {
                 let now = (self.inner.clock)();
                 let store = self.inner.ops.store();

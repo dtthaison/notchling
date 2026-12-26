@@ -80,7 +80,9 @@ fn the_suggestion_hides_while_a_message_is_sending_or_waiting(cx: &mut TestAppCo
         view.tools.gate.end(ticket);
         assert!(shown(view).is_some());
 
-        view.tools.starting.insert(id.clone(), "first".into());
+        let starting =
+            crate::chat::view::first_turn::Starting::new("first", &serde_json::Value::Null);
+        view.tools.starting.insert(id.clone(), starting);
         assert_eq!(shown(view), None, "starting");
         view.tools.starting.remove(&id);
         assert!(shown(view).is_some());

@@ -10,6 +10,7 @@ use super::requests::{RowTool, AGY_PREFIX};
 pub struct ToolLive {
     pub rows: BTreeMap<String, Option<Agent>>,
     pub codex_running: BTreeSet<String>,
+    pub codex_ended: BTreeSet<String>,
     pub codex_waiting: BTreeMap<String, usize>,
     pub agy_open: BTreeSet<String>,
     pub agy_working: BTreeSet<String>,
@@ -42,7 +43,7 @@ impl ToolLive {
         let data = &event.data;
         match event.event.as_str() {
             topics::CODEX_TURN => {
-                if let Some(draft) = text(data, "draft") {
+                if let Some(draft) = text(data, "start").or(text(data, "draft")) {
                     match (text(data, "state"), text(data, "id")) {
                         (Some("named"), Some(id)) => {
                             self.named.insert(draft.to_owned(), id.to_owned());
@@ -64,6 +65,7 @@ impl ToolLive {
                 match text(data, "state") {
                     Some("started") => {
                         self.codex_running.insert(id.to_owned());
+                        self.codex_ended.remove(id);
                         self.errors.remove(id);
                         if let Some(waiting) = self.codex_waiting.get_mut(id) {
                             *waiting = waiting.saturating_sub(1);
@@ -78,6 +80,7 @@ impl ToolLive {
                     }
                     Some("ended") | Some("failed") => {
                         self.codex_running.remove(id);
+                        self.codex_ended.insert(id.to_owned());
                         if let Some(error) = text(data, "error") {
                             self.errors.insert(id.to_owned(), error.to_owned());
                         }
@@ -92,12 +95,11 @@ impl ToolLive {
                 };
                 match data.get("row") {
                     Some(Value::Null) | None => {
-                        let deleted = data.get("deleted").and_then(Value::as_bool) == Some(true);
-                        if deleted {
+                        if data.get("deleted").and_then(Value::as_bool) == Some(true) {
                             self.deleted.insert(id.to_owned());
-                        }
-                        if deleted || RowTool::of(id) != Some(RowTool::Notchling) {
                             self.rows.insert(id.to_owned(), None);
+                        } else {
+                            self.rows.remove(id);
                         }
                     }
                     Some(row) => {
@@ -143,10 +145,21 @@ impl ToolLive {
         *self.agy_changes.entry(id.to_owned()).or_default() += 1;
     }
 
-    pub fn follow(&self, draft: &str) -> Follow {
-        if let Some(row) = self.named.get(draft) {
+    pub fn began(&mut self, id: &str) -> bool {
+        RowTool::of(id) == Some(RowTool::Codex)
+            && !self.codex_ended.contains(id)
+            && self.codex_running.insert(id.to_owned())
+    }
+
+    pub fn starts_over(&mut self, draft: &str) {
+        self.named.remove(draft);
+        self.unstarted.remove(draft);
+    }
+
+    pub fn follow(&self, start: &str) -> Follow {
+        if let Some(row) = self.named.get(start) {
             Follow::Named(row.clone())
-        } else if let Some(why) = self.unstarted.get(draft) {
+        } else if let Some(why) = self.unstarted.get(start) {
             Follow::NotStarted(why.clone())
         } else {
             Follow::Waiting
@@ -155,6 +168,10 @@ impl ToolLive {
 
     pub fn is_working(&self, id: &str) -> bool {
         self.codex_running.contains(id) || self.agy_working.contains(id)
+    }
+
+    pub fn has_ended(&self, id: &str) -> bool {
+        self.codex_ended.contains(id)
     }
 
     pub fn is_open(&self, id: &str) -> bool {
@@ -333,6 +350,45 @@ mod tests {
         live.overlay(&mut rows);
         let ids: Vec<&str> = rows.iter().map(|a| a.id.as_str()).collect();
         assert_eq!(ids, ["aa11bb22"]);
+    }
+
+    #[test]
+    fn a_reply_that_comes_after_the_end_of_its_turn_starts_nothing() {
+        let mut live = ToolLive::default();
+        assert!(live.began("codex:s1"));
+        assert!(live.is_working("codex:s1"));
+        for state in ["started", "ended"] {
+            live.apply(&event(
+                "codex.turn",
+                json!({"id": "codex:s2", "state": state}),
+            ));
+        }
+        assert!(!live.began("codex:s2"));
+        assert!(!live.is_working("codex:s2"));
+    }
+
+    #[test]
+    fn a_change_without_a_row_hides_no_listed_row_of_any_tool() {
+        for id in ["codex:s1", "agy:a1", "notchling:n1"] {
+            let mut live = ToolLive::default();
+            let change = json!({"id": id, "session": "s", "row": null});
+            live.apply(&event("session.changed", change));
+            let mut rows = vec![agent(id, AgentGroup::Completed, "Idle")];
+            live.overlay(&mut rows);
+            assert_eq!(rows.len(), 1, "{id}: its file is not written yet");
+            let known = serde_json::to_value(&rows[0]).unwrap();
+            live.apply(&event("session.changed", json!({"id": id, "row": known})));
+            live.apply(&event("session.changed", json!({"id": id, "row": null})));
+            let mut none = Vec::new();
+            live.overlay(&mut none);
+            assert!(none.is_empty(), "{id}: the list decides again");
+            live.apply(&event(
+                "session.changed",
+                json!({"id": id, "row": null, "deleted": true}),
+            ));
+            live.overlay(&mut rows);
+            assert!(rows.is_empty(), "{id}: it was deleted");
+        }
     }
 
     #[test]

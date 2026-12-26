@@ -141,7 +141,7 @@ impl ChatTool for Antigravity {
 
     fn send(&self, _view: &ChatView, session: &Session, text: &str) -> Request {
         if is_draft(&session.agent.id) {
-            agy_send_draft(&session.agent.cwd, text)
+            agy_send_draft(&session.agent.id, &session.agent.cwd, text)
         } else {
             send_request(&session.agent.id, text, None)
         }

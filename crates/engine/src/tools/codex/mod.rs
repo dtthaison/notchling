@@ -12,6 +12,7 @@ pub mod models;
 pub mod plan;
 pub mod process;
 pub mod runs;
+pub mod writer;
 
 #[cfg(test)]
 mod children_tests;

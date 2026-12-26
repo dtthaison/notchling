@@ -4,7 +4,7 @@ use crate::tools::acp::{Connection, Handler, Spawner, METHOD_NOT_FOUND};
 use crate::transcript::acp::Transcript;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
@@ -12,14 +12,34 @@ pub const MAX_OPEN: usize = 8;
 
 pub(super) type Job = Box<dyn FnOnce() + Send>;
 
-pub(super) const CLAIM_QUEUED: u8 = 0;
+const CLAIM_QUEUED: u8 = 0;
 pub(super) const CLAIM_DISPATCHED: u8 = 1;
 pub(super) const CLAIM_CANCELLED: u8 = 2;
+
+#[derive(Clone, Default)]
+pub(super) struct Claim(Arc<AtomicU8>);
+
+impl Claim {
+    pub(super) fn take(&self, by: u8) -> bool {
+        self.0
+            .compare_exchange(CLAIM_QUEUED, by, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct Told {
     pub(super) tx: Sender<Result<(), RunError>>,
-    pub(super) claim: Arc<AtomicU8>,
+    pub(super) claim: Claim,
+}
+
+impl Told {
+    pub(super) fn new(tx: Sender<Result<(), RunError>>) -> Told {
+        Told {
+            tx,
+            claim: Claim::default(),
+        }
+    }
 }
 
 pub(super) struct Live {
@@ -42,6 +62,7 @@ pub(super) struct St {
     pub(super) failed_at: Option<f64>,
     pub(super) load_error: Option<String>,
     pub(super) when_loaded: Vec<Job>,
+    pub(super) unsent: Option<Told>,
 }
 
 impl Live {
@@ -59,6 +80,7 @@ pub(super) struct Inner {
     pub(super) live: Mutex<HashMap<String, Arc<Live>>>,
     pub(super) max_open: AtomicUsize,
     pub(super) may_start: OnceLock<Arc<dyn Fn() -> bool + Send + Sync>>,
+    pub(super) closing: AtomicBool,
 }
 
 pub(super) fn cancelled() -> Value {
@@ -296,18 +318,10 @@ impl Inner {
         live: &Arc<Live>,
         id: &str,
         text: &str,
-        told: Option<Told>,
+        told: Told,
     ) {
-        if let Some(told) = &told {
-            let won = told.claim.compare_exchange(
-                CLAIM_QUEUED,
-                CLAIM_DISPATCHED,
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            );
-            if won.is_err() {
-                return;
-            }
+        if !told.claim.take(CLAIM_DISPATCHED) {
+            return;
         }
         let now = (self.now)();
         let allowed = self.may_start.get().is_none_or(|may| may());
@@ -330,9 +344,7 @@ impl Inner {
         };
         if let Some(e) = failed {
             self.emit(live, Change::TurnEnded(Some(e.to_string())));
-            if let Some(told) = told {
-                let _ = told.tx.send(Err(e));
-            }
+            let _ = told.tx.send(Err(e));
             return;
         }
         self.emit(live, Change::TurnStarted);
@@ -342,12 +354,10 @@ impl Inner {
             json!({"sessionId": id, "prompt": [{"type": "text", "text": text}]}),
             Box::new(move |result| runner.turn_done(&l, result)),
         );
-        if let Some(told) = told {
-            let _ = told.tx.send(match written {
-                true => Ok(()),
-                false => Err(RunError::Start(format!("{NAME} isn't running."))),
-            });
-        }
+        let _ = told.tx.send(match written {
+            true => Ok(()),
+            false => Err(RunError::Start(format!("{NAME} isn't running."))),
+        });
     }
 
     pub(super) fn turn_done(&self, live: &Arc<Live>, result: Result<Value, String>) {

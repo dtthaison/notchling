@@ -122,10 +122,10 @@ pub fn agy_send(id: &str, text: &str) -> Request {
     }
 }
 
-pub fn agy_send_draft(folder: &str, text: &str) -> Request {
+pub fn agy_send_draft(draft: &str, folder: &str, text: &str) -> Request {
     Request {
         op: ops::AGY_SEND,
-        args: json!({ "draft_folder": folder, "text": text }),
+        args: json!({ "draft_folder": folder, "text": text, "draft": draft }),
     }
 }
 
@@ -383,8 +383,8 @@ mod tests {
             json!({"id": "agy:s1", "text": "go"})
         );
         assert_eq!(
-            agy_send_draft("/w/api", "go").args,
-            json!({"draft_folder": "/w/api", "text": "go"})
+            agy_send_draft("agy-new:1", "/w/api", "go").args,
+            json!({"draft": "agy-new:1", "draft_folder": "/w/api", "text": "go"})
         );
         assert_eq!(agy_cancel("agy:s1").op, "agy.cancel");
         assert_eq!(

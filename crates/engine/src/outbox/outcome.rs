@@ -14,6 +14,7 @@ pub enum TryEnd {
     NotIdle,
     AttachFailed,
     Cut,
+    TakenBack,
     Asked,
 }
 
@@ -22,6 +23,7 @@ pub enum After {
     Verify,
     Box(Why),
     Unsure(Why),
+    Back,
     Wait { why: Why, next_ms: Option<i64> },
 }
 
@@ -45,6 +47,7 @@ pub fn after(end: &TryEnd, tried: Tried, tries: u32, now_ms: i64) -> After {
     };
     match end {
         TryEnd::Cut => After::Unsure(Why::Restart),
+        TryEnd::TakenBack => After::Back,
         TryEnd::Ok => After::Verify,
         TryEnd::Asked => After::Wait {
             why: Why::Answer,

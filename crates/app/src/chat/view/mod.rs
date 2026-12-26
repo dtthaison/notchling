@@ -29,6 +29,7 @@ mod drop;
 mod file_actions;
 mod file_edit;
 mod file_view;
+mod first_turn;
 mod folder_strip;
 #[cfg(test)]
 mod folder_strip_tests;
@@ -495,7 +496,7 @@ impl ChatView {
                     || this.row_menu.is_some()
                     || this.copy_menu.is_some(),
                 subagent: this.open_subagent.is_some(),
-                working: this.selected_working(),
+                working: this.selected_can_stop(),
             };
             match escape(open) {
                 Escape::HideParts => set_parts(cx, false),
@@ -718,11 +719,7 @@ impl ChatView {
         if let Some(running) = self.running_command() {
             return Some(activity::command(&running, now_ms()));
         }
-        activity::line(
-            &self.conversation,
-            self.selected_working() || self.selected_held_working(),
-            now_ms() as f64 / 1000.0,
-        )
+        self.turn_line(self.selected_working() || self.selected_held_working())
     }
 
     pub(super) fn stalled_prompt(&self) -> Option<String> {

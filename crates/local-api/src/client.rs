@@ -185,6 +185,11 @@ impl Client {
         &self.hello
     }
 
+    pub fn server_pid(&self) -> Option<u32> {
+        let peer = transport::peer(&self.stream).ok()?;
+        Some(peer.pid).filter(|pid| *pid != 0)
+    }
+
     pub fn tier(&self) -> Tier {
         self.hello.tier
     }

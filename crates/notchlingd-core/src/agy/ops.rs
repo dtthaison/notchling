@@ -42,7 +42,7 @@ const APP_ONLY: &str =
 
 const COPY_REUSE: Duration = Duration::from_secs(3);
 
-const DISPATCH_WAIT: Duration = Duration::from_secs(30);
+const DISPATCH_WAIT: Duration = Duration::from_secs(180);
 
 const HELD_FRESH: Duration = Duration::from_secs(3);
 
@@ -73,6 +73,7 @@ pub struct AgySetup {
     pub home: PathBuf,
     pub binary: Option<String>,
     pub start_wait: Duration,
+    pub slow_start_wait: Duration,
     pub dispatch_wait: Duration,
     pub timing: Timing,
 }
@@ -313,6 +314,10 @@ impl AgyOps {
         self.drain_pending("acting_off");
     }
 
+    pub(crate) fn stop_waiting(&self) {
+        self.runner.stop_waiting();
+    }
+
     pub fn close(&self) {
         if let Some(link) = self.sidecar.get() {
             link.close();
@@ -373,6 +378,16 @@ impl AgyOps {
             .iter()
             .map(|id| format!("agy:{}", id.strip_prefix("agy:").unwrap_or(id)))
             .collect()
+    }
+
+    pub fn stoppable(&self) -> Vec<String> {
+        let mut turns = self.working();
+        let chosen = self.channel();
+        if chosen.id() == SIDECAR && channel::refusal(chosen, Ability::SoftStop).is_none() {
+            let running = self.app.rows().into_iter().filter(|row| row.running);
+            turns.extend(running.map(|row| row.row_id()));
+        }
+        turns
     }
 
     pub fn busy_turn(&self, row: &str) -> bool {
@@ -689,7 +704,11 @@ impl AgyOps {
         if self.sidecar_chosen() {
             return self.sidecar_start(args, text);
         }
-        let started = self.runner.start(&folder, self.setup.start_wait);
+        let wait = match args.get("draft") {
+            Some(Value::String(_)) => self.setup.slow_start_wait,
+            _ => self.setup.start_wait,
+        };
+        let started = self.runner.start(&folder, wait);
         self.settle();
         let session = started.map_err(run_error)?;
         lock(&self.shared.started).insert(
@@ -805,6 +824,7 @@ impl AgyOps {
             Err(RunError::Pending) => Err(Delivery::Cut),
             Err(RunError::Busy | RunError::NotAllowed) => Err(Delivery::Busy),
             Err(_) if off => Err(Delivery::Busy),
+            Err(RunError::TakenBack) => Err(Delivery::TakenBack),
             Err(other) => Err(Delivery::Failed(run_error(other).message)),
         }
     }
@@ -908,6 +928,7 @@ impl AgyOps {
                 home,
                 binary: binary.map(|p| p.to_string_lossy().into_owned()),
                 start_wait: Duration::from_secs(4),
+                slow_start_wait: DISPATCH_WAIT,
                 dispatch_wait: DISPATCH_WAIT,
                 timing: Timing::default(),
             },

@@ -54,6 +54,7 @@ fn world(tag: &str) -> World {
             home: base.join("home"),
             binary: Some("/fake/agy".to_owned()),
             start_wait: Duration::from_secs(1),
+            slow_start_wait: Duration::from_secs(1),
             dispatch_wait: Duration::from_secs(1),
             timing: Timing::default(),
         },
@@ -247,6 +248,16 @@ fn a_reply_to_an_app_conversation_is_refused_with_the_reason_unless_the_sidecar_
     choose_sidecar(&w);
     assert!(w.ops.check_session(OURS).is_ok());
     assert!(w.spawner.calls().is_empty());
+}
+
+#[test]
+fn a_turn_the_sidecar_can_stop_is_ours_and_only_while_the_sidecar_is_chosen() {
+    let w = world("stoppable");
+    w.ops.app.started(FRESH, "Fix the build");
+    assert!(w.ops.stoppable().is_empty());
+    choose_sidecar(&w);
+    assert_eq!(w.ops.stoppable(), [format!("agy:{FRESH}")], "no idle one");
+    assert!(w.ops.working().is_empty(), "no turn of our own runs");
 }
 
 #[test]
