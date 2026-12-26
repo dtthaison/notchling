@@ -108,13 +108,15 @@ fn answer_command_dialog_chrome_and_options_name_a_session_and_their_text() {
         "[[2],\"free text\"]",
         "--question",
         "[{\"question\": \"Which db?\", \"options\": [\"a\", \"b\"]}]",
+        "--ask-id",
+        "q1",
     ]))
     .unwrap();
     assert_eq!(answer.verb.op(), ops::SESSION_CHOOSE);
     assert_eq!(
         request_body(&answer),
         json!({"id": "abc", "answers": [[2], "free text"],
-               "question": {"items": [{"question": "Which db?", "options": ["a", "b"]}]},
+               "question": {"items": [{"question": "Which db?", "options": ["a", "b"]}]}, "askId": "q1",
                "consent": {}})
     );
     let command = parse(&words(&[
@@ -154,6 +156,7 @@ fn the_new_verbs_refuse_a_missing_or_clashing_part() {
     for args in [
         &["answer", "abc"][..],
         &["answer", "abc", "--answers", "not json"],
+        &["resume", "abc", "--ask-id", "q1"],
         &["dialog", "abc"],
         &["dialog", "abc", "--pick", "10"],
         &["dialog", "abc", "--pick", "1", "--dismiss"],

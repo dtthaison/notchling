@@ -286,17 +286,21 @@ fn mailbox_lines_read_as_queued_steered_dropped_and_retuned() {
 
 #[test]
 fn an_unanswered_prompt_reads_as_not_run_rather_than_denied() {
-    let c = parse(concat!(
-        r#"{"t":"permission","ts":1,"call":"c1","tool":"Bash","state":"unanswered","#,
-        r#""by":"terminal","reason":"Nobody answered in time, so this wasn't run."}"#,
-    ));
-    let said: Vec<&str> = c
-        .items
-        .iter()
-        .filter_map(|i| match &i.kind {
-            ItemKind::Notice { text, .. } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(said, ["Bash: Nobody answered in time, so this wasn't run."]);
+    for reason in [
+        "Nobody answered this, so it wasn't run.",
+        "Nobody answered in time, so this wasn't run.",
+    ] {
+        let line = serde_json::json!({"t": "permission", "ts": 1, "call": "c1", "tool": "Bash",
+            "state": "unanswered", "by": "terminal", "reason": reason});
+        let c = parse(&line.to_string());
+        let said: Vec<&str> = c
+            .items
+            .iter()
+            .filter_map(|i| match &i.kind {
+                ItemKind::Notice { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said, [format!("Bash: {reason}")]);
+    }
 }

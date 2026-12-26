@@ -2,7 +2,7 @@ use super::*;
 
 use notchling_engine::contract::chrome::{Adapter, Apply};
 
-const CHOOSE_USAGE: &str = "session.choose takes {\"id\": text, \"answers\": [[option numbers] or text, one per question], \"question\": {\"items\": [{\"question\": text, \"options\": [text]}]}}";
+const CHOOSE_USAGE: &str = "session.choose takes {\"id\": text, \"answers\": [[option numbers] or text, one per question], \"question\": {\"items\": [{\"question\": text, \"options\": [text]}]}, \"askId\": text}";
 const RUN_USAGE: &str =
     "session.run takes {\"id\": text, \"command\": \"/command with its arguments\"}";
 const PICK_USAGE: &str =
@@ -244,20 +244,33 @@ impl SessionAsks {
         let hosted =
             text_of(args, "id", CHOOSE_USAGE).is_ok_and(crate::outbox_ops::is_notchling_row);
         let tool = if hosted { "notchling" } else { "claude" };
+        let sent = match args.get("askId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(ask)) => Some(ask.as_str()),
+            Some(_) => return Err(bad(CHOOSE_USAGE)),
+        };
         let aimed = self.aimed(caller, args, CHOOSE_USAGE, tool)?;
-        let (items, ask) = match args.get("question").and_then(|q| q.get("items")) {
-            Some(raw) => {
-                let items = clean_items(raw).ok_or_else(|| bad(CHOOSE_USAGE))?;
-                let ask = hosted
-                    .then(|| self.read_question(&aimed.0.id))
-                    .flatten()
+        let given = match args.get("question").and_then(|q| q.get("items")) {
+            Some(raw) => Some(clean_items(raw).ok_or_else(|| bad(CHOOSE_USAGE))?),
+            None => None,
+        };
+        let open = (hosted || given.is_none())
+            .then(|| self.read_question(&aimed.0.id))
+            .flatten();
+        let open_ask = open.as_ref().and_then(|(_, ask)| ask.as_ref()?.as_str());
+        if hosted && sent.is_some_and(|sent| open_ask != Some(sent)) {
+            return Err(crate::agent_cards::already());
+        }
+        let no_question = || bad("No question is open in that session.").with_reason("no_question");
+        let (items, ask) = match given {
+            Some(items) if hosted => {
+                let (_, ask) = open
                     .filter(|(open, _)| question_key(&json!(open)) == question_key(&json!(items)))
-                    .and_then(|(_, ask)| ask);
+                    .ok_or_else(no_question)?;
                 (items, ask)
             }
-            None => self.read_question(&aimed.0.id).ok_or_else(|| {
-                bad("No question is open in that session.").with_reason("no_question")
-            })?,
+            Some(items) => (items, None),
+            None => open.ok_or_else(no_question)?,
         };
         let labels = chosen(&items, answers)?;
         if labels.iter().any(|l| loosens_option(l)) {

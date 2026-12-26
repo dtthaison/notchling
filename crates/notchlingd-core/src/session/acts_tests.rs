@@ -485,6 +485,53 @@ fn a_chosen_answer_names_the_ask_the_card_was_raised_for() {
 }
 
 #[test]
+fn an_answer_no_open_question_can_take_raises_no_card() {
+    let r = rig("acts-other-ask");
+    let row = "notchling:kid";
+    r.dir.sessions.lock().unwrap().insert(
+        row.into(),
+        Target {
+            tool: "notchling",
+            ..target(row, "/work/a")
+        },
+    );
+    r.make_child(row, "parent");
+    let other = json!([{"question": "Delete the repo?", "options": ["Yes", "No"]}]);
+    let refused = |args: Value| reason(&r.call(ops::SESSION_CHOOSE, args).unwrap_err());
+    *r.question.lock().unwrap() = json!({"items": items(), "askId": "q2"});
+    for args in [
+        json!({"id": row, "answers": [[2]], "askId": "q1"}),
+        json!({"id": row, "answers": [[2]], "askId": "q1", "question": {"items": items()}}),
+        json!({"id": row, "answers": [[2]], "askId": "q1", "question": {"items": other}}),
+    ] {
+        assert_eq!(refused(args.clone()), "already_answered", "{args}");
+    }
+    let unmatched = json!({"id": row, "answers": [[2]], "question": {"items": other}});
+    assert_eq!(refused(unmatched), "no_question");
+    *r.question.lock().unwrap() = json!({"items": []});
+    let late = json!({"id": row, "answers": [[2]], "question": {"items": items()}});
+    assert_eq!(refused(late), "no_question");
+    assert_eq!(r.cards(), 0);
+
+    *r.question.lock().unwrap() = json!({"items": items(), "askId": "q2"});
+    let dry = r
+        .call(
+            ops::SESSION_CHOOSE,
+            json!({"id": row, "answers": [[2]], "dryRun": true}),
+        )
+        .unwrap();
+    assert_eq!(dry["change"]["askId"], json!("q2"));
+    let asked = r
+        .call(
+            ops::SESSION_CHOOSE,
+            json!({"id": row, "answers": [[2]], "askId": "q2"}),
+        )
+        .unwrap();
+    let card = r.card_of(&asked);
+    assert_eq!(change_of(&r, &card)["askId"], json!("q2"));
+}
+
+#[test]
 fn a_question_that_changed_since_the_card_withdraws_the_yes() {
     let r = rig("acts-question");
     with_screen(&r);

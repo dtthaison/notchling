@@ -545,7 +545,7 @@ const BASE_REST: &[Row] = &[
     )),
     waits(row(
         "session answer",
-        "notchling session answer <id> --answers <json> [--question <json>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "notchling session answer <id> --answers <json> [--question <json>] [--ask-id <id>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
         "answer the question a session is asking; the user says yes on a card that shows the question and the answers",
         &[with_switch(acts("session.choose"), "acting")],
         "request",

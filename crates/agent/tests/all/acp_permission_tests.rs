@@ -859,7 +859,7 @@ fn assert_told_nobody_answered(rig: &Rig) {
     let result = &rig.updates("tool_call_update")[0];
     let told = result["content"][0]["content"]["text"].as_str().unwrap();
     assert!(
-        told.contains("Nobody answered in time, so this wasn't run."),
+        told.contains("Nobody answered this, so it wasn't run."),
         "{told}"
     );
     assert!(told.contains("Don't repeat this call right away"), "{told}");

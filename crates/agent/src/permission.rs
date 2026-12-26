@@ -79,7 +79,7 @@ struct Found {
     path_denies: Vec<String>,
 }
 
-const UNANSWERED: &str = "Nobody answered in time, so this wasn't run.";
+const UNANSWERED: &str = "Nobody answered this, so it wasn't run.";
 const NOT_AT_ONCE: &str = "Don't repeat this call right away; say in your reply what you need.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
