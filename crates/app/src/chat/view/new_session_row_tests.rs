@@ -834,3 +834,119 @@ fn removing_a_pending_row_forgets_its_own_state_and_follows_the_real_id(cx: &mut
         assert!(!saved.contains_key(&attached));
     });
 }
+
+fn tell(chat: &Entity<ChatView>, window: &mut VisualTestContext, name: &str, data: Value) {
+    let event = notchling_local_api::Event {
+        event: name.to_owned(),
+        data,
+    };
+    window.update(|_, cx| chat.read(cx).source.seed_event(event));
+}
+
+fn listed(chat: &Entity<ChatView>, window: &mut VisualTestContext, row: Option<&Session>) {
+    let asked = window.update(|_, cx| chat.read(cx).selected.clone());
+    let live = window.update(|_, cx| chat.read(cx).source.view().tools);
+    let mut agents: Vec<_> = row.iter().map(|s| s.agent.clone()).collect();
+    live.overlay(&mut agents);
+    let rows = agents.into_iter().map(|agent| Session {
+        agent,
+        tool: crate::chat::data::Tool::Codex,
+        transcript: None,
+    });
+    refresh(chat, window, asked, rows);
+    window.run_until_parked();
+}
+
+fn first_message_shows(view: &ChatView) -> bool {
+    view.tail_rows_for(&view.conversation)
+        .iter()
+        .any(|row| matches!(row, super::Row::User { text, .. } if text == FIRST))
+}
+
+fn section_of(view: &ChatView, id: &str) -> Option<&'static str> {
+    crate::chat::sidebar::sections(&view.sessions, crate::chat::view::now_ms())
+        .into_iter()
+        .find(|s| s.rows.iter().any(|r| r.id == id))
+        .map(|s| s.title)
+}
+
+fn working_title() -> &'static str {
+    use notchling_engine::sessions::AgentGroup::Working;
+    let tool = crate::chat::data::Tool::Claude;
+    let row = crate::chat::sidebar::tests::session("w", Working, None, tool);
+    crate::chat::sidebar::sections(&[row], 0)[0].title
+}
+
+#[gpui::test]
+fn a_new_codex_session_works_from_its_first_second_whatever_the_list_says(cx: &mut TestAppContext) {
+    use notchling_engine::sessions::AgentGroup::{Completed, Working};
+    let case = &CASES[0];
+    let mut wrong = Vec::new();
+    for told in [false, true] {
+        for (name, group) in [
+            ("absent", None),
+            ("idle", Some(Completed)),
+            ("working", Some(Working)),
+        ] {
+            let (chat, mut window, _) = open(cx, case.real);
+            let draft = start(&chat, &mut window, case);
+            send(&chat, &mut window, FIRST);
+            if told {
+                let turn = json!({"id": case.real, "session": "019a-new", "state": "started"});
+                tell(&chat, &mut window, "codex.turn", turn);
+                let change = json!({"id": case.real, "session": "019a-new", "row": null});
+                tell(&chat, &mut window, "session.changed", change);
+            }
+            let mut row = real_row(&chat, &mut window, &draft, case.real);
+            row.agent.group = group.unwrap_or(Completed);
+            row.agent.label = "Idle".to_owned();
+            listed(&chat, &mut window, group.map(|_| &row));
+            let shown = if group.is_some() { case.real } else { &draft };
+            window.update(|_, cx| {
+                let view = chat.read(cx);
+                let mut check = |what: &str, ok: bool| {
+                    if !ok {
+                        wrong.push(format!("{name}, told {told}: {what}"));
+                    }
+                };
+                check("selected", view.selected.as_deref() == Some(shown));
+                check("the message", first_message_shows(view));
+                check("a working line", view.activity_line().is_some());
+                let section = section_of(view, shown);
+                check("in Working", section == Some(working_title()));
+            });
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[gpui::test]
+fn a_running_session_the_list_lacks_keeps_its_row_until_its_turn_ends(cx: &mut TestAppContext) {
+    let case = &CASES[0];
+    let (chat, mut window, _) = open(cx, case.real);
+    let other = window.update(|_, cx| chat.read(cx).sessions[0].agent.id.clone());
+    let draft = start(&chat, &mut window, case);
+    send(&chat, &mut window, FIRST);
+    let turn = |state: &str| json!({"id": case.real, "session": "019a-new", "state": state});
+    tell(&chat, &mut window, "codex.turn", turn("started"));
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.select(&other, cx);
+            for agent in &mut view.pending_agents {
+                let target = agent.pending.target.clone();
+                agent.pending = crate::chat::sidebar::PendingSession::for_target(target, 0);
+            }
+        })
+    });
+    listed(&chat, &mut window, None);
+    listed(&chat, &mut window, None);
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert_eq!(view.selected.as_deref(), Some(other.as_str()));
+        assert_eq!(section_of(view, &draft), Some(working_title()));
+    });
+    tell(&chat, &mut window, "codex.turn", turn("ended"));
+    listed(&chat, &mut window, None);
+    listed(&chat, &mut window, None);
+    assert_eq!(rows_named(&chat, &mut window, &draft), 0);
+}

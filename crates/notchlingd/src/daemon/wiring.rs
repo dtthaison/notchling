@@ -651,6 +651,7 @@ impl Wired {
         let (turns, network_turns) =
             turns_wiring::build(layout, &codex, &agy, &hosts, &outbox, &acting, &room);
         every.attach_left(turns.left_running());
+        every.attach_running(turns_wiring::running(&codex, &agy, &hosts));
         let binary = std::env::current_exe().and_then(std::fs::canonicalize).ok();
         let sidecar = AgySidecarOps::for_daemon(
             layout,

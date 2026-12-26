@@ -261,6 +261,10 @@ pub fn is_unstarted_draft(id: &str) -> bool {
         || id.starts_with(crate::tools::requests::AGY_DRAFT_PREFIX)
 }
 
+fn unstarted(session: &Session) -> bool {
+    is_unstarted_draft(&session.agent.id) && session.agent.group != AgentGroup::Working
+}
+
 fn draft_row(session: &Session, now_ms: i64) -> SidebarRow {
     let agent = &session.agent;
     let mut row = row(session, now_ms);
@@ -274,10 +278,7 @@ fn draft_row(session: &Session, now_ms: i64) -> SidebarRow {
 }
 
 fn draft_section(sessions: &[Session], now_ms: i64) -> Option<Section> {
-    let mut drafts: Vec<&Session> = sessions
-        .iter()
-        .filter(|s| is_unstarted_draft(&s.agent.id))
-        .collect();
+    let mut drafts: Vec<&Session> = sessions.iter().filter(|s| unstarted(s)).collect();
     drafts.sort_by_key(|s| std::cmp::Reverse(s.agent.since_ms));
     let rows: Vec<SidebarRow> = drafts.into_iter().map(|s| draft_row(s, now_ms)).collect();
     (!rows.is_empty()).then_some(Section { title: "", rows })
@@ -295,7 +296,7 @@ pub fn sections(sessions: &[Session], now_ms: i64) -> Vec<Section> {
             .iter()
             .filter(|s| s.agent.group == group && !exited(s))
             .filter(|s| !super::bot_list::is_row(&s.agent.id))
-            .filter(|s| !is_unstarted_draft(&s.agent.id))
+            .filter(|s| !unstarted(s))
             .map(|s| row(s, now_ms))
             .collect();
         (!rows.is_empty()).then(|| Section {

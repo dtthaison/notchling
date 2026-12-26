@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const CACHE_MS: i64 = 2_000;
 pub const LIVE_MS: i64 = 5_000;
@@ -153,9 +153,21 @@ struct ToolSlot {
 struct State {
     jobs: Slot<()>,
     hidden: Arc<HashSet<String>>,
+    ours: HashSet<String>,
     tools: Vec<ToolSlot>,
     sent: Lists,
     out: VecDeque<Lists>,
+}
+
+impl State {
+    fn shown(&self, agent: &Agent) -> Agent {
+        let mut agent = agent.clone();
+        if agent.group == AgentGroup::Completed && self.ours.contains(&agent.id) {
+            agent.group = AgentGroup::Working;
+            agent.label = "Working".to_owned();
+        }
+        agent
+    }
 }
 
 #[derive(Clone, Default)]
@@ -168,6 +180,7 @@ pub(crate) struct Kept {
     jobs: Jobs,
     jobs_door: Door,
     sources: Vec<(Source, Door)>,
+    running: OnceLock<super::Running>,
     state: Mutex<State>,
     mode: AtomicU8,
 }
@@ -190,15 +203,21 @@ impl Kept {
             jobs,
             jobs_door: Door::default(),
             sources: sources.into_iter().map(|s| (s, Door::default())).collect(),
+            running: OnceLock::new(),
             state: Mutex::new(State {
                 jobs: Slot::new(),
                 hidden,
+                ours: HashSet::new(),
                 tools,
                 sent: Lists::default(),
                 out: VecDeque::new(),
             }),
             mode: AtomicU8::new(NOT_KEPT),
         }
+    }
+
+    pub fn attach_running(&self, running: super::Running) {
+        let _ = self.running.set(running);
     }
 
     pub fn folders(&self) -> Vec<PathBuf> {
@@ -265,8 +284,13 @@ impl Kept {
                 read |= self.refresh_tool(index, now, rule);
             }
         }
-        if read {
-            self.note(&mut lock(&self.state));
+        let running = self.running.get();
+        let ours = running.map(|running| running()).unwrap_or_default();
+        let mut state = lock(&self.state);
+        let moved = state.ours != ours;
+        state.ours = ours;
+        if read || moved {
+            self.note(&mut state);
         }
     }
 
@@ -355,7 +379,7 @@ impl Kept {
             .filter(|((source, _), _)| only.is_none_or(|tool| tool == source.tool))
             .flat_map(|(_, tool)| tool.rows.value.iter().flatten())
             .filter(|agent| !state.hidden.contains(&agent.id) && listed.insert(&agent.id))
-            .cloned()
+            .map(|agent| state.shown(agent))
             .collect()
     }
 
@@ -379,7 +403,7 @@ impl Kept {
                 *count += 1;
                 *count <= DELEGATED_ROWS
             })
-            .map(|(_, agent)| agent.clone())
+            .map(|(_, agent)| state.shown(agent))
             .collect()
     }
 

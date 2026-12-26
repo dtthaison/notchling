@@ -41,15 +41,19 @@ impl<T: Clone> Stamped<T> {
     }
 
     pub fn get(&self, path: &str, stamp: Stamp, read: impl FnOnce() -> T) -> T {
-        {
+        self.renew(path, stamp, |_| read())
+    }
+
+    pub fn renew(&self, path: &str, stamp: Stamp, read: impl FnOnce(Option<T>) -> T) -> T {
+        let kept = {
             let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((at, value)) = kept.as_ref().and_then(|k| k.get(path)) {
-                if *at == stamp {
-                    return value.clone();
-                }
-            }
-        }
-        let value = read();
+            kept.as_ref().and_then(|k| k.get(path)).cloned()
+        };
+        let before = match kept {
+            Some((at, value)) if at == stamp => return value,
+            other => other.map(|(_, value)| value),
+        };
+        let value = read(before);
         let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
         let map = kept.get_or_insert_with(HashMap::new);
         if map.len() >= Self::MAX && !map.contains_key(path) {

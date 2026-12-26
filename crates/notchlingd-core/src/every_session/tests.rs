@@ -407,3 +407,37 @@ fn only_what_the_app_shows_differently_counts_as_a_change() {
 
 #[path = "tests_keeper.rs"]
 mod keeper_thread;
+
+fn runs_of(rig: &Rig) -> Arc<Mutex<HashSet<String>>> {
+    let ids: Arc<Mutex<HashSet<String>>> = Arc::default();
+    let now = ids.clone();
+    rig.every
+        .attach_running(Box::new(move || lock(&now).clone()));
+    ids
+}
+
+#[test]
+fn a_row_whose_process_the_daemon_runs_is_working_whatever_its_file_says() {
+    let rig = Rig::watched();
+    let runs = runs_of(&rig);
+    let asking = agent("agy:b", AgentGroup::NeedsInput, 1);
+    rig.second.give(vec![asking, done("agy:c")]);
+    let row = |id: &str, now: i64| {
+        let rows = rig.every.agents(now);
+        let row = rows.into_iter().find(|a| a.id == id).expect("a row");
+        (row.group, row.label)
+    };
+    let idle = row("agy:a", AT);
+    assert_eq!(idle.0, AgentGroup::Completed);
+    let reads = rig.reads();
+    lock(&runs).extend(["agy:a".to_owned(), "agy:b".to_owned()]);
+    let working = (AgentGroup::Working, "Working".to_owned());
+    assert_eq!(row("agy:a", AT + 1), working);
+    assert_eq!(row("agy:b", AT + 1).0, AgentGroup::NeedsInput);
+    assert_eq!(row("agy:c", AT + 1).0, AgentGroup::Completed);
+    let phone = rig.every.rows(AT + 1);
+    assert!(phone.iter().any(|r| r.id == "agy:a" && r.working));
+    lock(&runs).clear();
+    assert_eq!(row("agy:a", AT + 2), idle, "the run ended");
+    assert_eq!(rig.reads(), reads, "no file is read for it");
+}

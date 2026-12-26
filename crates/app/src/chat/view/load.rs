@@ -1,8 +1,11 @@
 use super::*;
 use crate::chat::branches_state::selection_moved;
 use crate::chat::sidebar::{is_claude_job, is_unstarted_draft, PendingTarget};
+use crate::tools::live::mark_working;
 use crate::tools::requests::{is_draft, NOTCHLING_DRAFT_PREFIX};
 use notchling_engine::search::SessionTool;
+use notchling_engine::sessions::{Agent, AgentGroup};
+use notchling_locale as t;
 
 pub(super) struct PendingAgent {
     pub(super) draft: String,
@@ -42,7 +45,45 @@ fn ref_of(row: &str) -> Option<SessionRef> {
     })
 }
 
+fn place(all: &mut Vec<Session>, draft: Session) {
+    let key = |s: &Session| (s.agent.group, std::cmp::Reverse(s.agent.since_ms));
+    let at = match draft.agent.group {
+        AgentGroup::Working => all.iter().position(|s| key(s) > key(&draft)),
+        _ => None,
+    };
+    all.insert(at.unwrap_or(all.len()), draft);
+}
+
 impl ChatView {
+    fn on_draft(&mut self, draft: &str, change: impl Fn(&mut Agent)) {
+        let rows = self.new_drafts.iter_mut().chain(self.sessions.iter_mut());
+        for row in rows.filter(|s| s.agent.id == draft) {
+            change(&mut row.agent);
+        }
+    }
+
+    pub(super) fn draft_began(&mut self, draft: &str, text: &str) {
+        if !is_unstarted_draft(draft) {
+            return;
+        }
+        let name = text.lines().map(str::trim).find(|line| !line.is_empty());
+        let now = now_ms();
+        self.on_draft(draft, |agent| {
+            if let Some(name) = name {
+                agent.name = name.to_owned();
+            }
+            agent.since_ms = now;
+            mark_working(agent);
+        });
+    }
+
+    pub(super) fn draft_over(&mut self, draft: &str) {
+        self.on_draft(draft, |agent| {
+            agent.group = AgentGroup::Completed;
+            agent.label = t::chat::sheet_draft_label().to_owned();
+        });
+    }
+
     pub(super) fn track_agent_draft(&mut self, draft: &str, target: PendingTarget) {
         let row = row_of(&target);
         self.pending_agents.push(PendingAgent {
@@ -121,6 +162,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Option<(String, Option<String>)> {
         let mut settled = Vec::new();
+        let mut over = Vec::new();
         let mut agents = std::mem::take(&mut self.pending_agents);
         let now = now_ms();
         agents.retain(|agent| {
@@ -148,10 +190,14 @@ impl ChatView {
                 }
                 Pending::Waiting => true,
                 Pending::GaveUp
-                    if (self.selected.as_deref() == Some(agent.draft.as_str())
+                    if (self.tools.live.is_working(&agent.row)
+                        || self.selected.as_deref() == Some(agent.draft.as_str())
                         || self.holds_text(&agent.draft))
                         && !self.source.was_deleted(&agent.row) =>
                 {
+                    if agent.adopt && !self.tools.live.is_working(&agent.row) {
+                        over.push(agent.draft.clone());
+                    }
                     true
                 }
                 Pending::GaveUp => {
@@ -162,6 +208,9 @@ impl ChatView {
             }
         });
         self.pending_agents = agents;
+        for draft in &over {
+            self.draft_over(draft);
+        }
         let mut select = None;
         for (draft, real) in settled {
             self.new_drafts.retain(|d| d.agent.id != draft);
@@ -299,7 +348,9 @@ impl ChatView {
         self.prompt.files = loaded.requests;
         let mut asked = asked;
         let settled = self.settle_agent_drafts(&mut all, cx);
-        all.extend(self.new_drafts.iter().cloned());
+        for draft in self.new_drafts.iter().cloned() {
+            place(&mut all, draft);
+        }
         if let Some((draft, real)) = settled {
             match real {
                 Some(id) => {

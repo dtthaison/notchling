@@ -225,13 +225,14 @@ impl ChatTools {
 impl ChatView {
     pub(super) fn outgoing_entries(&self, bubbles: &[Bubble]) -> Vec<(String, Option<String>)> {
         let now = now_ms();
+        let waiting = self.selected.as_deref().is_some_and(is_draft);
         let entries: Vec<(String, Option<String>)> = self
             .selected
             .as_deref()
             .and_then(|row| self.tools.outgoing.get(row))
             .map(|list| {
                 list.iter()
-                    .filter(|o| o.keep(&self.conversation, now))
+                    .filter(|o| waiting || o.keep(&self.conversation, now))
                     .map(|o| (o.text.clone(), o.boxed.clone()))
                     .collect()
             })
@@ -396,6 +397,8 @@ impl ChatView {
             self.tools.live.is_working(&s.agent.id)
                 || self.tools.held.contains(&s.agent.id)
                 || super::tool::adapter(s).working(s)
+                || (is_draft(&s.agent.id)
+                    && s.agent.group == notchling_engine::sessions::AgentGroup::Working)
         })
     }
 
@@ -557,6 +560,7 @@ impl ChatView {
                         Sent::Starting => {
                             if held == id {
                                 self.tools.starting.insert(held.clone(), sent_text.clone());
+                                self.draft_began(&held, &sent_text);
                             }
                         }
                         Sent::Started => {}
@@ -564,6 +568,8 @@ impl ChatView {
                 }
                 let adopted = sent_row(&reply).filter(|row| *row != held);
                 if let (Some(row), true) = (&adopted, is_draft(&held)) {
+                    self.source.turn_began(row);
+                    self.draft_began(&held, &sent_text);
                     self.follow_draft_row(&held, row, cx);
                 } else if let Some(row) = adopted {
                     self.rekey_draft(&held, &row, cx);
@@ -831,7 +837,7 @@ impl ChatView {
         let id = session.agent.id;
         let now = now_ms();
         if let Some(list) = self.tools.outgoing.get_mut(&id) {
-            list.retain(|o| o.keep(&self.conversation, now));
+            list.retain(|o| is_draft(&id) || o.keep(&self.conversation, now));
         }
         for (row, queued) in self.tools.queued.iter_mut() {
             queued.truncate(self.tools.live.waiting(row));
@@ -892,6 +898,7 @@ impl ChatView {
                     let Some(sent) = self.tools.starting.remove(&draft) else {
                         continue;
                     };
+                    self.draft_over(&draft);
                     self.tools.gate.unmark(&draft);
                     let typed = self.tools.drafts.remove(&draft).unwrap_or_default();
                     let back = if typed.is_empty() {

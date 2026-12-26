@@ -3,6 +3,7 @@ use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
 use crate::codex_ops::CodexOps;
 use crate::delegate_claude_pids::RealPids;
+use crate::every_session::Running;
 use crate::layout::Layout;
 use crate::left_turns::{signal_process, ApartSources, Left, LeftTurns};
 use crate::log_bus::wall_ms;
@@ -11,6 +12,19 @@ use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::process_facts::booted_ms_if_starts_repeat;
 use crate::restart_turns::{self, RestartTurns, Tell, TurnSources};
 use std::sync::Arc;
+
+pub fn running(codex: &Arc<CodexOps>, agy: &Arc<AgyOps>, hosts: &Arc<AgentHosts>) -> Running {
+    let (codex, agy) = (Arc::downgrade(codex), Arc::downgrade(agy));
+    let hosts = Arc::downgrade(hosts);
+    Box::new(move || {
+        let turns = [
+            hosts.upgrade().map(|hosts| hosts.working()),
+            agy.upgrade().map(|agy| agy.working()),
+            codex.upgrade().map(|codex| codex.working()),
+        ];
+        turns.into_iter().flatten().flatten().collect()
+    })
+}
 
 fn turn_sources(
     layout: &Layout,
