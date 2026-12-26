@@ -391,10 +391,14 @@ impl MetalRenderer {
                 failed.store(true, Ordering::Release);
             }
             if !logged.swap(true, Ordering::AcqRel) {
-                // SAFETY: `error` is an NSError or nil, and `code` sent to nil answers 0.
+                // SAFETY: `error` answers an NSError or nil, and `code` is only sent to an NSError.
                 let code: NSInteger = unsafe {
                     let error: id = msg_send![command_buffer, error];
-                    msg_send![error, code]
+                    if error.is_null() {
+                        0
+                    } else {
+                        msg_send![error, code]
+                    }
                 };
                 log::error!("the GPU failed a frame with error code {code}");
             }
