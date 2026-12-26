@@ -19,6 +19,10 @@ pub fn variable(tool: Tool) -> Option<&'static str> {
     }
 }
 
+pub fn named_by_delegate_command(tool: Tool) -> bool {
+    matches!(tool, Tool::Codex | Tool::Antigravity)
+}
+
 pub fn variables() -> Vec<&'static str> {
     Tool::PROVIDERS.into_iter().filter_map(variable).collect()
 }

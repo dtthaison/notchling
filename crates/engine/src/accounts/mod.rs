@@ -7,6 +7,7 @@ pub mod desktop;
 pub mod fake;
 pub mod generic_password;
 pub mod http;
+pub mod ids;
 pub mod json_splice;
 pub mod jwt;
 pub mod keychain;

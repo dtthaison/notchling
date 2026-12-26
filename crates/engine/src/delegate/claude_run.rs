@@ -479,7 +479,8 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     o.session = options.session.clone();
     o.model = options.model.clone();
     o.effort = options.effort.clone();
-    o.account = deps.claude_target.as_ref().map(|t| t.email.clone());
+    o.account = deps.claude_target.as_ref().map(|t| t.named());
+    o.account_label = deps.claude_target.as_ref().and_then(|t| t.label());
     if deps.tools_off && claude_bare::asks_for_more(options) {
         o.error = Some(claude_bare::NEEDS_NOTHING.into());
         return o;

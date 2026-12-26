@@ -1,5 +1,5 @@
 use super::*;
-use crate::limits_ops_tests::TempDir;
+use crate::sessions::testutil::TempDir;
 use sha2::{Digest, Sha256};
 
 const EMAILS: [&str; 4] = [
@@ -86,6 +86,36 @@ fn a_missing_or_wrong_length_key_is_made_again() {
         .id("claude-code", "acc-work")
         .is_some());
     assert_eq!(fs::read(&file).unwrap().len(), KEY_LEN);
+}
+
+#[test]
+fn creators_at_the_same_moment_all_get_the_key_on_disk() {
+    const CREATORS: usize = 8;
+    for round in 0..20 {
+        let tmp = TempDir::new("ids-race");
+        if round % 2 == 1 {
+            fs::write(tmp.path(KEY_FILE), b"short").unwrap();
+        }
+        let start = std::sync::Barrier::new(CREATORS);
+        let made: Vec<String> = std::thread::scope(|scope| {
+            let creators: Vec<_> = (0..CREATORS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let ids = AccountIds::in_dir(tmp.root());
+                        start.wait();
+                        ids.id("claude-code", "acc-work").unwrap()
+                    })
+                })
+                .collect();
+            creators.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        let kept = AccountIds::kept_in(tmp.root())
+            .unwrap()
+            .id("claude-code", "acc-work")
+            .unwrap();
+        assert_eq!(made, vec![kept; CREATORS], "round {round}");
+        assert_eq!(fs::read_dir(tmp.root()).unwrap().count(), 1);
+    }
 }
 
 #[test]

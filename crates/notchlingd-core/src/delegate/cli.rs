@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use crate::delegate_agent_view::from_session;
 use crate::delegate_agy_cli as agy_delegate;
 use crate::delegate_claude_cli as claude_delegate;
 use crate::delegate_quota_cli::SocketQuota;
@@ -138,7 +139,11 @@ fn followup_args(args: &[String], layout: Option<&Layout>) -> Result<Vec<String>
         return local();
     };
     client.set_timeout(Duration::from_secs(5));
-    match contract::call(&mut client, ops::DELEGATE_FOLLOWUP, Value::Object(body)) {
+    match contract::call(
+        &mut client,
+        ops::DELEGATE_FOLLOWUP,
+        from_session(Value::Object(body)),
+    ) {
         Ok(reply) => reply["args"]
             .as_array()
             .and_then(|list| {

@@ -96,7 +96,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--disk-wait <seconds>] [--no-wait] [--account <id|email|auto>] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--disk-wait <seconds>] [--no-wait] [--account <id|auto>] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 

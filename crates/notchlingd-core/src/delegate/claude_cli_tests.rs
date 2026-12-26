@@ -62,6 +62,7 @@ fn the_done_report_names_the_account_and_what_the_job_cost() {
     let target = ClaudeTarget {
         account: "a".into(),
         email: "a@x.com".into(),
+        masked: false,
         config_dir: None,
         job: "dj-3".into(),
         reason: None,
@@ -86,6 +87,7 @@ fn the_started_call_names_the_job_and_the_child_pid() {
     let target = ClaudeTarget {
         account: "a".into(),
         email: "a@x.com".into(),
+        masked: false,
         config_dir: None,
         job: "dj-1".into(),
         reason: None,
@@ -100,6 +102,7 @@ fn target() -> ClaudeTarget {
     ClaudeTarget {
         account: "a".into(),
         email: "a@x.com".into(),
+        masked: false,
         config_dir: None,
         job: "dj-9".into(),
         reason: None,
@@ -166,6 +169,7 @@ fn a_report_no_daemon_takes_is_kept_for_the_next_one() {
     let target = ClaudeTarget {
         account: "a".into(),
         email: "a@x.com".into(),
+        masked: false,
         config_dir: None,
         job: "dj-7".into(),
         reason: None,

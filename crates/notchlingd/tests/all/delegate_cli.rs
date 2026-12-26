@@ -390,3 +390,70 @@ fn a_followup_asks_the_daemon_to_resolve_the_job_record() {
         "the record's model was used: {seen}"
     );
 }
+
+fn detached_followup(home: &Path, session: Option<&str>) -> String {
+    let (said, done) = (home.join("said.txt"), home.join("done.txt"));
+    let _ = std::fs::remove_file(&done);
+    let mut c = Command::new("/bin/sh");
+    c.arg("-c")
+        .arg(r#"(sleep 1; "$BIN" delegate followup s1 -- again > "$SAID" 2>&1; echo > "$DONE") &"#)
+        .current_dir(home.join("work"))
+        .env("BIN", env!("CARGO_BIN_EXE_notchling"))
+        .env("SAID", &said)
+        .env("DONE", &done)
+        .env("HOME", home)
+        .env("NOTCHLING_DATA_ROOT", home.join("root"))
+        .env("PATH", "/usr/bin:/bin")
+        .env_remove("NOTCHLING_DELEGATE_DEPTH")
+        .env_remove("CODEX_THREAD_ID")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(id) = session {
+        c.env("CLAUDE_CODE_SESSION_ID", id);
+    }
+    assert!(common::spawn_retrying(&mut c).wait().unwrap().success());
+    let end = Instant::now() + Duration::from_secs(60);
+    while !done.exists() {
+        assert!(Instant::now() < end, "the detached command never ended");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::fs::read_to_string(&said).unwrap()
+}
+
+#[test]
+fn a_detached_command_is_an_agent_only_when_a_session_started_it() {
+    use notchling_engine::delegate::options::{Options, Tool};
+    use notchling_engine::delegate::record::{self, Delegation};
+    let dir = scratch("detached");
+    let home = &dir.0;
+    let root = home.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    let _daemon = common::Daemon::start(&root, home);
+    let options = Options {
+        tool: Tool::Claude,
+        prompt: "Review".into(),
+        model: None,
+        effort: None,
+        folder: home.join("work").to_string_lossy().into_owned(),
+        out: None,
+        write: false,
+        map: false,
+        session: None,
+        timeout: Duration::from_secs(60),
+        commands: Vec::new(),
+    };
+    let mut saved = Delegation::new("parent", &options.folder, &options, 1.0, 7);
+    saved.session = Some("s1".into());
+    saved.account = Some("ana@example.com".into());
+    let folder = root.join("notchling").join(record::FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    record::write(&folder, &saved).unwrap();
+    let gone = notchling_locale::delegate::FOLLOWUP_ACCOUNT_GONE.get();
+    let agent = detached_followup(home, Some("s-agent"));
+    assert!(agent.contains(gone), "{agent}");
+    let user = detached_followup(home, None);
+    assert!(!user.is_empty() && !user.contains(gone), "{user}");
+}

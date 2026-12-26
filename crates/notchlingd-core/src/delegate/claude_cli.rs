@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use crate::delegate_agent_view::from_session;
 use crate::delegate_claude_late::{self as claude_late, Late};
 use notchling_engine::delegate::deps::ClaudeTarget;
 use notchling_engine::delegate::options::Tool;
@@ -98,6 +99,7 @@ pub(crate) fn target_of(reply: &Value) -> Option<ClaudeTarget> {
     Some(ClaudeTarget {
         account: text("id")?,
         email: text("email")?,
+        masked: reply.get("masked").and_then(Value::as_bool) == Some(true),
         config_dir: text("configDir"),
         job: text("job")?,
         reason: text("reason"),
@@ -214,7 +216,7 @@ pub(crate) fn choose(
         args["config_dir"] = json!(dir);
     }
     let reply = client
-        .call(DELEGATE_CLAUDE_ACCOUNT, args)
+        .call(DELEGATE_CLAUDE_ACCOUNT, from_session(args))
         .map_err(|e| Failure::from_client(Some(DELEGATE_CLAUDE_ACCOUNT), e))?;
     if let Some(failure) = refusal_failure(&reply) {
         return Err(failure);

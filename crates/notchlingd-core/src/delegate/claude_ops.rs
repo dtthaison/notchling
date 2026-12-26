@@ -1,3 +1,4 @@
+use crate::delegate_agent_view::Names;
 use crate::delegate_claude_late as claude_late;
 use crate::delegate_claude_pids::RealPids;
 use crate::delegate_pool_ops::{account as pool_account, Row};
@@ -282,7 +283,7 @@ impl ClaudeDelegate {
         counts
     }
 
-    fn turned_on(&self) -> Vec<String> {
+    pub(crate) fn turned_on(&self) -> Vec<String> {
         let settings = self.data_dir.as_ref().map(|d| d.join(SETTINGS_FILE));
         claude_account::enabled(settings.as_deref())
     }
@@ -511,7 +512,28 @@ impl ClaudeDelegate {
         let _ = claude_jobs::remove(file, &plan.drop);
     }
 
+    pub(crate) fn named(&self, names: &Names<'_>, name: &str) -> Option<String> {
+        let accounts = accounts_of(self.source()?.as_ref(), now_of_clock());
+        let found = names.find(name, &accounts, &self.turned_on())?;
+        (names.public)(&found.id)
+    }
+
+    #[cfg(test)]
     pub fn account(&self, args: &Value, caller: Option<u32>, now: f64) -> Result<Value, ApiError> {
+        let names = Names {
+            agent: false,
+            public: &|_| None,
+        };
+        self.account_as(&names, args, caller, now)
+    }
+
+    pub(crate) fn account_as(
+        &self,
+        names: &Names<'_>,
+        args: &Value,
+        caller: Option<u32>,
+        now: f64,
+    ) -> Result<Value, ApiError> {
         let Some(source) = self.source() else {
             return Err(ApiError::internal(
                 "Accounts are off, so no Claude account can be picked.",
@@ -547,18 +569,27 @@ impl ClaudeDelegate {
         let _flow = self.flow();
         self.sweep_locked(source.as_ref(), &file, now);
         let out = self.out_accounts(source.as_ref(), now);
-        let pool = self.pool_of(source.as_ref(), now);
-        let picked = match choose_in(
-            source.as_ref(),
-            &enabled,
-            &request,
-            config_dir,
-            &out,
-            &pool,
-            now,
-        ) {
+        let mut pool = self.pool_of(source.as_ref(), now);
+        for row in &mut pool {
+            row.label = names.name(&row.id, &row.label);
+        }
+        let known = accounts_of(source.as_ref(), now);
+        let choice = match names.request(request, &known, &enabled) {
+            Ok(request) => choose_in(
+                source.as_ref(),
+                &enabled,
+                &request,
+                config_dir,
+                &out,
+                &pool,
+                now,
+            ),
+            Err(refusal) => Ok(Choice::Refused(refusal)),
+        };
+        let picked = match choice {
             Ok(Choice::On(picked)) => picked,
             Ok(Choice::Refused(refusal)) => {
+                let refusal = names.refusal(refusal);
                 let mut reply = refused(refusal.code(), &refusal.message(), &refusal.ask(), None);
                 if let Refusal::AllOut {
                     earliest: Some(at), ..
@@ -568,7 +599,7 @@ impl ClaudeDelegate {
                 }
                 return Ok(reply);
             }
-            Err(message) => return Err(ApiError::internal(message)),
+            Err(message) => return Err(ApiError::internal(names.text(message, &known))),
         };
         let Picked {
             account,
@@ -599,13 +630,17 @@ impl ClaudeDelegate {
                 "Couldn't record the delegated job: {e}"
             )));
         }
-        Ok(json!({
-            "id": account.id,
-            "email": account.email,
+        let mut reply = json!({
+            "id": names.id(&account.id),
+            "email": names.name(&account.id, &account.email),
             "configDir": dir,
             "job": job.id,
             "reason": reason,
-        }))
+        });
+        if names.agent {
+            reply["masked"] = json!(true);
+        }
+        Ok(reply)
     }
 }
 

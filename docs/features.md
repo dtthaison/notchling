@@ -238,7 +238,7 @@ It runs a Codex `exec` turn or an `agy acp` session, blocks until it ends, print
 
 ## Lanes
 
-**What it is.** Run Claude Code on several accounts at once. A lane is a Claude Code config folder of its own (`~/.claude-lanes/<name>`) signed in to another account. Settings, skills, plugins and history stay shared with your main `~/.claude`; the login, background host and sessions are the lane's own.
+**What it is.** Run Claude Code on several accounts at once. A lane is a Claude Code config folder of its own (`~/.claude-lanes/<name>`) signed in to another account. Settings, skills, plugins and history stay shared with your main `~/.claude`; the login, background host and sessions are the lane's own. A lane named after its account carries the part of the address before the `@` in its folder name, and an agent whose job runs in that lane can read it.
 
 **How to use.** You rarely manage lanes directly. Picking an account in New Session, or in a session's account menu, opens a lane when one is needed. An account is signed in to in only one place at a time.
 
