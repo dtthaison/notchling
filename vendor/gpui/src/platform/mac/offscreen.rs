@@ -38,6 +38,10 @@ impl OffscreenDisplayLink {
         core_graphics::display::CGDisplay::main().id
     }
 
+    pub fn has_screen() -> bool {
+        core_graphics::display::CGDisplay::main().is_active()
+    }
+
     pub fn show(&mut self, visible_on: Option<u32>) {
         self.0.start(visible_on, std::ptr::null_mut(), no_frame);
     }

@@ -5,13 +5,14 @@ use gpui::OffscreenDisplayLink;
 const NO_SUCH_DISPLAY: u32 = u32::MAX - 1;
 
 fn on_screen() -> Option<(OffscreenDisplayLink, u32)> {
-    let main = OffscreenDisplayLink::main_display();
-    let mut link = OffscreenDisplayLink::default();
-    link.show(Some(main));
-    if link.made() == 0 {
+    if !OffscreenDisplayLink::has_screen() {
         eprintln!("skipped: no display to follow on this machine");
         return None;
     }
+    let main = OffscreenDisplayLink::main_display();
+    let mut link = OffscreenDisplayLink::default();
+    link.show(Some(main));
+    assert_eq!((link.made(), link.running_on()), (1, Some(main)));
     Some((link, main))
 }
 

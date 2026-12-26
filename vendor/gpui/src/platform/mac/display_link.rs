@@ -161,7 +161,9 @@ impl WindowDisplayLink {
     ) {
         match self.link.as_mut() {
             Some(link) if visible_on == Some(link.display_id) => {
-                link.start().log_err();
+                if link.start().log_err().is_none() {
+                    self.start(visible_on, data, callback);
+                }
             }
             _ => self.start(visible_on, data, callback),
         }
@@ -175,7 +177,8 @@ impl WindowDisplayLink {
     #[cfg(any(test, feature = "test-support"))]
     pub fn running_on(&self) -> Option<CGDirectDisplayID> {
         let link = self.link.as_ref()?;
-        link.running.then_some(link.display_id)
+        let ticking = link.display_link.as_ref()?.is_running();
+        (link.running && ticking).then_some(link.display_id)
     }
 }
 
@@ -303,6 +306,8 @@ mod sys {
         ) -> i32;
         pub fn CVDisplayLinkStart(display_link: &mut DisplayLinkRef) -> i32;
         pub fn CVDisplayLinkStop(display_link: &mut DisplayLinkRef) -> i32;
+        #[cfg(any(test, feature = "test-support"))]
+        pub fn CVDisplayLinkIsRunning(display_link: &DisplayLinkRef) -> u8;
         pub fn CVDisplayLinkRelease(display_link: *mut CVDisplayLink);
         pub fn CVDisplayLinkRetain(display_link: *mut CVDisplayLink) -> *mut CVDisplayLink;
     }
@@ -345,6 +350,11 @@ mod sys {
                 anyhow::ensure!(code == 0, "could not start display link, code: {}", code);
                 Ok(())
             }
+        }
+
+        #[cfg(any(test, feature = "test-support"))]
+        pub fn is_running(&self) -> bool {
+            unsafe { CVDisplayLinkIsRunning(self) != 0 }
         }
 
         /// Apple docs: [CVDisplayLinkStop](https://developer.apple.com/documentation/corevideo/1457281-cvdisplaylinkstop?language=objc)
