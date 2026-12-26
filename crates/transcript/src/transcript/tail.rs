@@ -414,15 +414,7 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         cut: bool,
     ) -> Result<u64, Unread> {
         self.count_read(end.saturating_sub(start));
-        let Some(cap) = self.line_cap else {
-            let (lines, consumed) =
-                read_chunk(path, start, end, cut).map_err(|_| Unread { partly: false })?;
-            self.count_parsed(consumed);
-            for line in &lines {
-                parser.consume(line);
-            }
-            return Ok(consumed);
-        };
+        let cap = self.line_cap.unwrap_or(usize::MAX);
         let mut partly = false;
         let done = scan_lines(path, start, end, cut, cap, |line| {
             partly = true;

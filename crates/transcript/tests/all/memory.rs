@@ -1,5 +1,6 @@
-mod fixture;
-mod heap;
+pub mod fixture;
+pub mod heap;
+pub mod rollouts;
 
 use fixture::{append, size_of_session, write_session, Folder};
 use heap::live_mb;
@@ -23,18 +24,25 @@ const HELD_MB: f64 = 47.0;
 
 const ALONE: &str = "NL_COUNT_THE_HEAP_ALONE";
 
+pub fn in_a_process_of_its_own(this: &str) -> bool {
+    if std::env::var_os(ALONE).is_some() {
+        return true;
+    }
+    let ran = Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", this, "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .expect("run it in a process of its own");
+    let said = [ran.stdout, ran.stderr].map(|out| String::from_utf8_lossy(&out).into_owned());
+    let said = said.join("\n");
+    assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+    false
+}
+
 #[test]
 fn many_long_sessions_stay_under_the_heap_budget_and_read_the_same_again() {
-    if std::env::var_os(ALONE).is_none() {
-        let this = "memory::many_long_sessions_stay_under_the_heap_budget_and_read_the_same_again";
-        let ran = Command::new(std::env::current_exe().expect("this test binary"))
-            .args(["--exact", this, "--nocapture"])
-            .env(ALONE, "1")
-            .output()
-            .expect("run it in a process of its own");
-        let said = [ran.stdout, ran.stderr].map(|out| String::from_utf8_lossy(&out).into_owned());
-        let said = said.join("\n");
-        assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+    let this = "memory::many_long_sessions_stay_under_the_heap_budget_and_read_the_same_again";
+    if !in_a_process_of_its_own(this) {
         return;
     }
     let folder = Folder::new("budget");
