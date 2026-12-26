@@ -16,7 +16,39 @@ fn timing() -> Timing {
 }
 
 fn said(rx: &Receiver<Event>) -> Vec<Change> {
-    rx.try_iter().map(|(_, change)| change).collect()
+    rx.try_iter().map(|(_, change)| numbered(change)).collect()
+}
+
+fn numbered(change: Change) -> Change {
+    let number = |id: String| id.split('~').next().unwrap_or_default().to_string();
+    match change {
+        Change::PermissionGone { rpc_id, outcome } => Change::PermissionGone {
+            rpc_id: number(rpc_id),
+            outcome,
+        },
+        Change::Ask {
+            rpc_id,
+            question,
+            options,
+        } => Change::Ask {
+            rpc_id: number(rpc_id),
+            question,
+            options,
+        },
+        Change::AskGone { rpc_id, answered } => Change::AskGone {
+            rpc_id: number(rpc_id),
+            answered,
+        },
+        other => other,
+    }
+}
+
+fn permission_id(st: &St) -> String {
+    st.permission().unwrap().rpc_text()
+}
+
+fn ask_id(st: &St) -> String {
+    st.ask.as_ref().unwrap().asked.clone()
 }
 
 fn permission(rpc: i64, kinds: &[&str]) -> Permission {
@@ -418,9 +450,11 @@ fn a_permission_or_question_is_shown_only_while_ready() {
         match phase {
             Phase::Idle | Phase::Working => {
                 assert!(replies.is_empty() && asked.is_empty());
-                assert_eq!(st.permission().unwrap().rpc_text(), "7");
+                assert!(st.permission().unwrap().rpc_text().starts_with("7~"));
                 let said = said(&rx);
-                assert!(matches!(&said[0], Change::Permission(p) if p.rpc_text() == "7"));
+                assert!(
+                    matches!(&said[0], Change::Permission(p) if p.rpc_text().starts_with("7~"))
+                );
                 assert!(matches!(&said[1], Change::Ask { rpc_id, .. } if rpc_id == "q"));
                 assert_eq!(said.len(), 2);
             }
@@ -454,10 +488,10 @@ fn a_new_permission_or_question_cancels_the_old_one_first() {
     assert_eq!(ask(&mut st, "q2", 102.0), [(json!("q1"), json!({}))]);
     let said = said(&rx);
     assert_eq!(said[0], gone_permission("7", "cancelled"));
-    assert!(matches!(&said[1], Change::Permission(p) if p.rpc_text() == "8"));
+    assert!(matches!(&said[1], Change::Permission(p) if p.rpc_text().starts_with("8~")));
     assert_eq!(said[2], gone_ask("q1", false));
     assert!(matches!(&said[3], Change::Ask { rpc_id, .. } if rpc_id == "q2"));
-    assert_eq!(st.permission().unwrap().rpc_text(), "8");
+    assert!(st.permission().unwrap().rpc_text().starts_with("8~"));
 }
 
 #[test]
@@ -466,22 +500,23 @@ fn the_first_answer_wins_and_a_wrong_one_keeps_it_waiting() {
     st.permission_asked(permission(7, &["allow_once", "reject_once"]), 101.0);
     ask(&mut st, "q", 101.0);
     said(&rx);
+    let (rpc, question) = (permission_id(&st), ask_id(&st));
     assert!(st.answer_permission("8", Some("allow_once")).is_err());
-    assert!(st.answer_permission("7", Some("maybe")).is_err());
+    assert!(st.answer_permission(&rpc, Some("maybe")).is_err());
     assert!(st.answer_ask("other", Some("a")).is_err());
     assert!(st.permission().is_some());
     assert_eq!(said(&rx), []);
     let selected = json!({"outcome": {"outcome": "selected", "optionId": "allow_once"}});
     assert_eq!(
-        st.answer_permission("7", Some("allow_once")),
+        st.answer_permission(&rpc, Some("allow_once")),
         Ok(("allow_once".to_string(), (json!(7), selected)))
     );
-    assert!(st.answer_permission("7", Some("reject_once")).is_err());
+    assert!(st.answer_permission(&rpc, Some("reject_once")).is_err());
     assert_eq!(
-        st.answer_ask("q", Some("a")),
+        st.answer_ask(&question, Some("a")),
         Ok((json!("q"), json!({"answer": "a"})))
     );
-    assert!(st.answer_ask("q", Some("b")).is_err());
+    assert!(st.answer_ask(&question, Some("b")).is_err());
     assert_eq!(
         said(&rx),
         [gone_permission("7", "allow_once"), gone_ask("q", true)]
@@ -490,10 +525,13 @@ fn the_first_answer_wins_and_a_wrong_one_keeps_it_waiting() {
     ask(&mut st, "q9", 101.0);
     said(&rx);
     assert_eq!(
-        st.answer_permission("9", None),
+        st.answer_permission(&permission_id(&st), None),
         Ok(("cancelled".to_string(), (json!(9), cancelled())))
     );
-    assert_eq!(st.answer_ask("q9", None), Ok((json!("q9"), json!({}))));
+    assert_eq!(
+        st.answer_ask(&ask_id(&st), None),
+        Ok((json!("q9"), json!({})))
+    );
     assert_eq!(
         said(&rx),
         [gone_permission("9", "cancelled"), gone_ask("q9", false)]
@@ -525,7 +563,7 @@ fn a_stale_permission_is_rejected_and_a_stale_question_left_unanswered() {
     assert!(early.replies.is_empty() && !early.close);
     assert_eq!(said(&rx), []);
     let late = st.expire(700.5, &timing());
-    let rejected = json!({"outcome": {"outcome": "selected", "optionId": "reject_once"}});
+    let rejected = json!({"outcome": {"outcome": "selected", "optionId": "reject_once"}, "_meta": {"notchling": {"unanswered": true}}});
     assert_eq!(
         late.replies,
         [(json!(7), rejected), (json!("q"), json!({}))]
@@ -538,7 +576,10 @@ fn a_stale_permission_is_rejected_and_a_stale_question_left_unanswered() {
     st.permission_asked(permission(8, &["allow_once"]), 100.0);
     assert_eq!(
         st.expire(701.0, &timing()).replies,
-        [(json!(8), cancelled())]
+        [(
+            json!(8),
+            json!({"outcome": {"outcome": "cancelled"}, "_meta": {"notchling": {"unanswered": true}}})
+        )]
     );
 }
 
@@ -574,7 +615,8 @@ fn only_an_idle_host_with_nothing_waiting_can_be_evicted() {
     let (mut st, _rx) = host(Phase::Idle);
     st.permission_asked(permission(7, &["allow_once"]), 100.0);
     assert!(!st.idle() && !st.close_idle());
-    st.answer_permission("7", None).unwrap();
+    let rpc = permission_id(&st);
+    st.answer_permission(&rpc, None).unwrap();
     ask(&mut st, "q", 100.0);
     assert!(!st.idle() && !st.close_idle());
     assert_eq!(st.phase(), Phase::Idle);

@@ -103,10 +103,13 @@ fn session_choose_reads_and_answers_the_ask_through_its_card() {
 fn a_repeated_ask_with_the_same_rpc_id_makes_one_row() {
     let w = world();
     ask(&w, "q1", json!(["a.rs", "b.rs"]));
+    let key = w.ask.store.list(None).unwrap().remove(0).key;
+    let asked = super::rpc_of(&key).unwrap();
+    assert!(asked.starts_with("q1~"));
     let desk: &dyn crate::agent_cards::AskDesk = &*w.ask.ops;
     desk.raise(
         w.id.trim_start_matches("notchling:"),
-        "q1",
+        asked,
         "Which file?",
         &[],
         "",

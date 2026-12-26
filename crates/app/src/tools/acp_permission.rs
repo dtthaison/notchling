@@ -297,4 +297,24 @@ mod tests {
         assert_eq!(held_prompt(&prompts, "agy:s3", &none), None);
         assert_eq!(held_prompt(&[], "agy:s1", &none), None);
     }
+
+    #[test]
+    fn a_restarted_process_reusing_an_rpc_id_still_shows_its_prompt() {
+        use notchling_engine::tools::acp::Permission;
+        let asked = || {
+            let params = json!({"toolCall": {"toolCallId": "t1", "title": "Run", "kind": "execute"},
+                "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}]});
+            let permission = Permission::parse(&json!(1), &params).unwrap();
+            let mut card = permission.to_json();
+            card["id"] = json!(format!("agy-perm:agy:s1:{}", permission.rpc_text()));
+            card["sessionId"] = json!("agy:s1");
+            card["tool"] = json!("agy");
+            card
+        };
+        let (first, second) = (asked(), asked());
+        let answered: HashSet<String> = [first["id"].as_str().unwrap().to_owned()].into();
+        let held = held_prompt(std::slice::from_ref(&second), "agy:s1", &answered)
+            .expect("the second card");
+        assert_eq!(held.prompt_id, second["id"].as_str().unwrap());
+    }
 }

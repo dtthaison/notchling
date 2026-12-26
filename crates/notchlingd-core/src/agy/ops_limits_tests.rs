@@ -122,7 +122,7 @@ fn a_permission_with_a_huge_edit_goes_out_trimmed_in_its_events_and_lists() {
     let answer = rig
         .call(
             PERMISSION,
-            json!({"id": ROW, "rpc_id": "big", "option_id": "allow"}),
+            json!({"id": ROW, "rpc_id": pending["rpcId"], "option_id": "allow"}),
         )
         .unwrap();
     assert_eq!(answer["outcome"], "allow_once");

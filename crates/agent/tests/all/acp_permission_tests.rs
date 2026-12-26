@@ -590,7 +590,8 @@ fn a_prompt_nobody_answers_is_denied_after_the_wait() {
         .unwrap();
     assert_eq!(done["stopReason"], "end_turn");
     assert!(!rig.folder.join("a.txt").exists());
-    assert_eq!(rig.permissions(&id), ["waiting", "deny"]);
+    assert_eq!(rig.permissions(&id), ["waiting", "unanswered"]);
+    assert_told_nobody_answered(&rig);
     assert_eq!(
         rig.notes("_notchling/prompt_withdrawn")[0]["reason"],
         "timeout"
@@ -852,4 +853,39 @@ fn the_card_of_a_call_with_the_network_says_so() {
         detail.starts_with("curl -s https://files.example/a [with the network]"),
         "{detail}"
     );
+}
+
+fn assert_told_nobody_answered(rig: &Rig) {
+    let result = &rig.updates("tool_call_update")[0];
+    let told = result["content"][0]["content"]["text"].as_str().unwrap();
+    assert!(
+        told.contains("Nobody answered in time, so this wasn't run."),
+        "{told}"
+    );
+    assert!(told.contains("Don't repeat this call right away"), "{told}");
+    assert!(told.contains("say in your reply what you need"), "{told}");
+    assert!(!told.contains("denied"), "{told}");
+}
+
+#[test]
+fn a_prompt_the_daemon_gave_up_on_is_not_a_denial() {
+    let rig = start(&[], false);
+    write_call(&rig, "c1", "a.txt", "1");
+    rig.fake.push(Ok(text_answer("ok")));
+    rig.script(
+        "session/request_permission",
+        &[
+            json!({"outcome": {"outcome": "selected", "optionId": "reject_once"},
+            "_meta": {"notchling": {"unanswered": true}}}),
+        ],
+    );
+    let id = rig.begin("ask");
+    rig.prompt(&id, "write")
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    assert!(!rig.folder.join("a.txt").exists());
+    assert_eq!(rig.permissions(&id), ["waiting", "unanswered"]);
+    assert_told_nobody_answered(&rig);
+    rig.finish();
 }

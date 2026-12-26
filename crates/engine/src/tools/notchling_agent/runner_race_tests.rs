@@ -1,5 +1,5 @@
 use super::tests::{
-    permission, pick, responder, responses, rig, rig_timed, say, started, Events, Rig,
+    asked, permission, pick, responder, responses, rig, rig_timed, say, started, Events, Rig,
 };
 use super::*;
 use crate::tools::acp::fake::{FakeSpawner, Responder};
@@ -185,7 +185,10 @@ fn an_ask_with_no_answer_for_ten_minutes_is_answered_with_none() {
         &json!({"jsonrpc": "2.0", "id": "q1", "method": "_notchling/ask",
         "params": {"question": "Which?", "options": []}}),
     );
-    rig.events.wait("Ask", |c| matches!(c, Change::Ask { .. }));
+    let shown = rig.events.wait("Ask", |c| matches!(c, Change::Ask { .. }));
+    let Change::Ask { rpc_id: asked, .. } = shown else {
+        panic!()
+    };
     rig.clock.fetch_add(600, Ordering::SeqCst);
     rig.runner.reap();
     assert_eq!(rig.events.count(|c| matches!(c, Change::AskGone { .. })), 0);
@@ -193,7 +196,7 @@ fn an_ask_with_no_answer_for_ten_minutes_is_answered_with_none() {
     rig.runner.reap();
     rig.events.wait("AskGone", |c| {
         *c == Change::AskGone {
-            rpc_id: "q1".into(),
+            rpc_id: asked.clone(),
             answered: false,
         }
     });
@@ -242,7 +245,7 @@ fn answering_none_cancels_the_permission() {
     rig.events
         .wait("Permission", |c| matches!(c, Change::Permission(_)));
     assert_eq!(
-        rig.runner.answer_permission(&id, "7", None),
+        rig.runner.answer_permission(&id, &asked(&rig, &id), None),
         Ok("cancelled".into())
     );
     assert_eq!(
@@ -263,25 +266,25 @@ fn a_new_permission_replaces_the_old_one_in_order() {
     permission(&host, 7);
     rig.events.wait(
         "first",
-        |c| matches!(c, Change::Permission(p) if p.rpc_text() == "7"),
+        |c| matches!(c, Change::Permission(p) if p.rpc_text().starts_with("7~")),
     );
     permission(&host, 8);
     rig.events.wait(
         "second",
-        |c| matches!(c, Change::Permission(p) if p.rpc_text() == "8"),
+        |c| matches!(c, Change::Permission(p) if p.rpc_text().starts_with("8~")),
     );
     let ev = &rig.events;
     let first = position(
         ev,
-        |c| matches!(c, Change::Permission(p) if p.rpc_text() == "7"),
+        |c| matches!(c, Change::Permission(p) if p.rpc_text().starts_with("7~")),
     );
     let gone = position(
         ev,
-        |c| matches!(c, Change::PermissionGone { rpc_id, .. } if rpc_id == "7"),
+        |c| matches!(c, Change::PermissionGone { rpc_id, .. } if rpc_id.starts_with("7~")),
     );
     let second = position(
         ev,
-        |c| matches!(c, Change::Permission(p) if p.rpc_text() == "8"),
+        |c| matches!(c, Change::Permission(p) if p.rpc_text().starts_with("8~")),
     );
     assert!(first < gone && gone < second);
     until("the reply", || !responses(&host, 7).is_empty());
@@ -289,7 +292,7 @@ fn a_new_permission_replaces_the_old_one_in_order() {
         responses(&host, 7)[0]["result"],
         json!({"outcome": {"outcome": "cancelled"}})
     );
-    assert_eq!(rig.runner.permission(&id).unwrap().rpc_text(), "8");
+    assert!(asked(&rig, &id).starts_with("8~"));
 }
 
 #[test]
@@ -316,7 +319,10 @@ fn the_gone_event_comes_before_the_reply_that_breaks_the_pipe() {
     rig.events
         .wait("Permission", |c| matches!(c, Change::Permission(_)));
     host.break_pipe();
-    rig.runner.answer_permission(&id, "7", Some("yes")).unwrap();
+    let rpc = asked(&rig, &id);
+    rig.runner
+        .answer_permission(&id, &rpc, Some("yes"))
+        .unwrap();
     rig.events.wait("Closed", |c| *c == Change::Closed);
     let ev = &rig.events;
     let gone = position(ev, |c| matches!(c, Change::PermissionGone { .. }));

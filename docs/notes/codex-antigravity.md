@@ -8,6 +8,8 @@ Part of the Rust app's notes, moved from `crates/AGENTS.md`; the index is in the
 
 - **Codex runs.** Codex's own JSON failure reason (`turn.failed`, an `error` event) beats a later standard-error line until progress: a turn start or end, or an item that is not an error, lets a later fatal standard-error line be the failure again (`tools/codex/runs.rs`). So a usage limit shows as the limit, not "Error: turn failed". A Codex installed under nvm is found (`NVM_BIN`, then `~/.nvm/versions/node` newest first), and its folder leads the `PATH` its turns and `notchling delegate` run with, so its `node` is found.
 
+A prompt's id ends in the `rpcId` the card carries: the agent's JSON-RPC number, which starts at 1 again in every new process, followed by a mark that no two questions share, restarts of the daemon included (`asked_id` in `crates/engine/src/tools/acp/permission.rs`). Clients treat it as opaque; the reply to the agent still carries its own number. The app keeps answered ids for good, so an id used twice hides the second card.
+
 ## Things that bit before
 
 - Over a fixture root a Codex turn inherited the daemon's `CODEX_HOME` and wrote to the real `~/.codex`. Children get the folder the daemon reads; a fixture root runs only `<root>/.local/bin/codex`.

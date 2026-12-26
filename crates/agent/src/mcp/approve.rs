@@ -60,7 +60,7 @@ pub(crate) fn run(
                 out.servers.push(server);
             }
             Answer::Yes | Answer::Session => out.servers.push(server),
-            Answer::No => {
+            Answer::No | Answer::Unanswered => {
                 out.waiting.push(server.shown_name());
                 out.notes.push(format!(
                     "MCP server {} was not approved, so it's off.",

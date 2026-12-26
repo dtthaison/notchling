@@ -27,7 +27,7 @@ fn the_reply_to_a_replaced_permission_can_break_the_pipe() {
         let rpc = rpc.to_string();
         position(
             &rig.events,
-            move |c| matches!(c, Change::Permission(p) if p.rpc_text() == rpc),
+            move |c| matches!(c, Change::Permission(p) if p.rpc_text().starts_with(&format!("{rpc}~"))),
         )
     };
     assert!(shown("7") < shown("8"), "{all:?}");

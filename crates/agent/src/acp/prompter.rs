@@ -284,8 +284,15 @@ impl AcpPrompter {
             Reply::Cancelled | Reply::TimedOut | Reply::Closed | Reply::NeverSent
         );
         let Reply::Answer(value) = reply else {
-            return (Answer::No, lost);
+            let answer = match reply {
+                Reply::TimedOut => Answer::Unanswered,
+                _ => Answer::No,
+            };
+            return (answer, lost);
         };
+        if value["_meta"]["notchling"]["unanswered"] == true {
+            return (Answer::Unanswered, false);
+        }
         let outcome = &value["outcome"];
         if outcome["outcome"] != "selected" {
             return (Answer::No, false);

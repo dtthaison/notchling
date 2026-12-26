@@ -443,7 +443,8 @@ fn busy_agy_waits_turn_then_prompts() {
     a.rig
         .call(
             PERMISSION,
-            json!({"id": ROW, "rpc_id": "1", "option_id": "allow"}),
+            json!({"id": ROW, "option_id": "allow",
+                "rpc_id": a.rig.wait(crate::agy_ops::PERMISSION_PENDING)["rpcId"]}),
         )
         .unwrap();
     a.rig.change("turn_ended");

@@ -12,19 +12,19 @@ fn a_permission_keeps_its_id_type_and_lists_the_agents_own_options() {
     ]});
     let p = Permission::parse(&json!("1"), &params).unwrap();
     assert_eq!(p.rpc_id, json!("1"));
-    assert_eq!(p.rpc_text(), "1");
+    assert!(p.rpc_text().starts_with("1~"));
     assert_eq!(p.options.len(), 2);
     assert!(p.option("allow").unwrap().allows());
     assert!(!p.option("deny").unwrap().allows());
     assert!(p.option("other").is_none());
     let view = p.to_json();
-    assert_eq!(view["rpcId"], "1");
+    assert_eq!(view["rpcId"], p.rpc_text());
     assert_eq!(view["diff"][0]["kind"], "remove");
     assert_eq!(view["diff"][1]["text"], "new");
-    assert_eq!(
-        Permission::parse(&json!(4), &params).unwrap().rpc_text(),
-        "4"
-    );
+    let other = Permission::parse(&json!(4), &params).unwrap();
+    assert!(other.rpc_text().starts_with("4~"));
+    let again = Permission::parse(&json!("1"), &params).unwrap();
+    assert_ne!(again.rpc_text(), p.rpc_text());
     assert!(Permission::parse(&json!(1), &json!({"options": []})).is_none());
 }
 

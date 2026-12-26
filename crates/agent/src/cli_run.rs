@@ -353,7 +353,7 @@ pub(crate) fn run_prompt(
                     }
                 },
                 Answer::Yes | Answer::Session => trusted = true,
-                Answer::No => {}
+                Answer::No | Answer::Unanswered => {}
             }
         }
     }
