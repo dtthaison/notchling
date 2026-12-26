@@ -1,5 +1,7 @@
 use super::*;
 use notchling_engine::accounts::claude::{lane_heir, ClaudeAccount};
+use notchling_locale::accounts as words;
+use std::path::Path;
 
 impl AccountAsks {
     pub(super) fn lane_heir_of(&self, seen: &Seen, leaving: &Acct, mine: &str) -> Option<Acct> {
@@ -17,6 +19,14 @@ impl AccountAsks {
             &leaving.raw,
         )?;
         self.claude_by_raw(seen, &raw)
+    }
+
+    pub(super) fn finish(&self, row: &Consent, reply: &Value) {
+        let outcome = match reply["notMoved"].as_str() {
+            Some(why) => Err(Failure::new("not_moved", why)),
+            None => Ok(self.result_of(&row.change, reply)),
+        };
+        self.consent.finish_use_failing(row, outcome);
     }
 
     pub(super) fn plan_move_all(
@@ -77,6 +87,21 @@ impl AccountAsks {
         }
         if made.is_empty() {
             return Err(bad_why("Nothing would move.", "already_set"));
+        }
+        let main_dir = self.book.main_dir();
+        let left = made
+            .left_behind(
+                &seen.agents,
+                &seen.lanes,
+                Path::new(&main_dir),
+                &crate::process_facts::process,
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        if let (Some(lane), false) = (closing, left.is_empty()) {
+            return Err(bad_why(
+                &words::move_all_held(&lane.name, &left.join(", ")),
+                "in_use",
+            ));
         }
         if !main_after.as_ref().is_some_and(|a| !a.needs_login) {
             return Err(forbidden(SIGNED_OUT, "signed_out"));
@@ -278,10 +303,7 @@ impl AccountAsks {
         self.owners(&[Owned::Account(Kind::Claude, acct.raw.clone())], mine)?;
         self.gate(false)?;
         if seen.in_lane(lane).next().is_some() {
-            return Err(bad_why(
-                "Sessions are running in that lane. Move them first.",
-                "in_use",
-            ));
+            return Err(bad_why(words::lane_in_use(), "in_use"));
         }
         let shown = masked(&acct.email, &acct.id);
         let mut change = base("claude");

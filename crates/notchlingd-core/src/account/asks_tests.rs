@@ -300,6 +300,50 @@ fn moving_needs_acting_on() {
 }
 
 #[test]
+fn an_idle_session_with_no_process_never_refuses_another_organization() {
+    for runs in [true, false] {
+        let r = rig(if runs { "idle-runs" } else { "idle-rests" });
+        r.book.with(|w| {
+            let mut idle = w.agents[1].clone();
+            idle.id = "agent-9".into();
+            idle.cwd = THERE.into();
+            idle.label = "Idle".into();
+            idle.at_prompt = runs;
+            w.agents.push(idle);
+        });
+        let asked = r.ask("move_all", json!({"to": r.acct(A3)}));
+        match runs {
+            true => assert_eq!(reason(&asked.unwrap_err()), "never"),
+            false => assert!(asked.is_ok(), "{asked:?}"),
+        }
+    }
+}
+
+#[test]
+fn move_all_opens_no_card_while_the_closing_lane_holds_a_session_it_cannot_move() {
+    let r = rig("held");
+    let lane = std::env::temp_dir().join(format!("nl-ask-held-{}", std::process::id()));
+    let job = lane.join("jobs").join("5e55a0de");
+    std::fs::create_dir_all(&job).unwrap();
+    let state = json!({"state": "working", "name": "just moved"});
+    std::fs::write(job.join("state.json"), state.to_string()).unwrap();
+    let pid = std::process::id();
+    let session = json!({"pid": pid, "sessionId": "s", "jobId": "5e55a0de"});
+    std::fs::create_dir_all(lane.join("sessions")).unwrap();
+    std::fs::write(
+        lane.join(format!("sessions/{pid}.json")),
+        session.to_string(),
+    )
+    .unwrap();
+    let path = lane.to_string_lossy().into_owned();
+    r.book.with(|w| w.lanes[0].path = path);
+    let held = r.ask("move_all", json!({"to": r.acct(A3)})).unwrap_err();
+    assert_eq!(reason(&held), "in_use");
+    assert!(held.message.contains("just moved"), "{}", held.message);
+    let _ = std::fs::remove_dir_all(&lane);
+}
+
+#[test]
 fn dry_run_opens_nothing_runs_nothing_follows_nothing() {
     let r = rig("dry");
     for (action, args, ..) in table(&r) {

@@ -526,14 +526,18 @@ impl ClaudeDelegate {
                     self.backoff().remove(lane);
                     let _ = claude_jobs::remove(file, ids);
                 }
-                Err(_) => {
-                    let wait = self
-                        .backoff()
-                        .get(lane)
-                        .map_or(FIRST_RETRY_SECS, |(_, wait)| {
-                            (wait * 2.0).min(LAST_RETRY_SECS)
-                        });
-                    self.backoff().insert(lane.clone(), (now + wait, wait));
+                Err(why) => {
+                    let moving = why == notchling_locale::accounts::sessions_moving();
+                    let waited = self.backoff().get(lane).map_or(0.0, |(_, wait)| *wait);
+                    let wait = match moving {
+                        true => waited,
+                        false => (waited * 2.0).clamp(FIRST_RETRY_SECS, LAST_RETRY_SECS),
+                    };
+                    let next = now + wait.max(FIRST_RETRY_SECS);
+                    self.backoff().insert(lane.clone(), (next, wait));
+                    if moving {
+                        continue;
+                    }
                     source.events().push(Event::new(
                         &LaneChanged {
                             lane: Ref::<Lane>::new(lane),

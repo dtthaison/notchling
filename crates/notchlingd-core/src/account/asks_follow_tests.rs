@@ -202,6 +202,40 @@ fn a_slow_op_stays_applying_until_its_ticket_is_done() {
 }
 
 #[test]
+fn a_move_all_that_put_everything_back_did_not_happen_and_says_why() {
+    const WHY: &str = "Nothing was moved. These sessions didn't stop: fix it.";
+    let reply = json!({"closedLane": null, "switchedTo": null, "moved": [],
+        "errors": {"accounts": WHY}, "notMoved": WHY});
+    let at_once = rig("put-back");
+    let now = at_once.card("move_all", json!({"to": "main"}));
+    at_once.apply(&now, reply.clone()).unwrap();
+    let late = rig("put-back-late");
+    let then = late.card("move_all", json!({"to": "main"}));
+    late.apply(&then, json!({"state": "working", "ticket": 5}))
+        .unwrap();
+    accounts_done(&late, 5, true, reply);
+    for (r, id) in [(&at_once, &now), (&late, &then)] {
+        assert_eq!(r.state(id), "failed");
+        let error = r.row(id).result.unwrap()["error"].clone();
+        assert_eq!(error, json!({"code": "not_moved", "message": WHY}));
+        let request = json!({"id": id, "state": "failed", "error": error});
+        let told = crate::consent_cli::failure_of(&request, "accounts.request");
+        assert_eq!(told.exit, 1);
+        assert_eq!(told.message, WHY);
+    }
+}
+
+#[test]
+fn a_move_all_that_waited_too_long_for_another_move_says_so() {
+    let r = rig("moving");
+    let id = r.card("move_all", json!({"to": "main"}));
+    r.apply_with(&id, |_| Err(crate::control_ops::still_moving()))
+        .unwrap_err();
+    assert_eq!(r.state(&id), "failed");
+    assert_eq!(r.row(&id).result.unwrap()["error"]["code"], "moving");
+}
+
+#[test]
 fn a_provider_switch_and_remove_end_on_their_changed_events() {
     let r = rig("provider-switch");
     let id = r.card("switch", json!({"account": r.codex("c2c2-0002")}));

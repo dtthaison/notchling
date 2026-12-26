@@ -64,7 +64,7 @@ impl Book for LiveBook {
     }
 
     fn agents(&self) -> Vec<Agent> {
-        self.acting.agents_now()
+        self.acting.agents_fresh()
     }
 
     fn closed(&self) -> bool {

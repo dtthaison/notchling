@@ -627,6 +627,16 @@ fn a_blocked_job_that_asked_in_text_keeps_its_suggestion_while_idle() {
 }
 
 #[test]
+fn a_copy_cut_short_is_not_a_job() {
+    let tmp = TempDir::new("jobs-part");
+    let record = job("stopped", json!({})).to_string();
+    tmp.write("c/jobs/.5e55a0de.part/state.json", &record);
+    tmp.write("c/jobs/5e55a0de/state.json", &record);
+    let jobs = read_jobs(&tmp.path("c"));
+    assert_eq!(jobs.keys().collect::<Vec<_>>(), ["5e55a0de"]);
+}
+
+#[test]
 fn a_waiting_dialog_or_a_running_turn_never_offers_the_suggestion() {
     let waiting = json!({"status": "waiting"});
     let a = agent_from_job(&text_ask(json!({})), "ab12cd34", Some(&waiting), &none);

@@ -18,6 +18,7 @@ use crate::accounts::{Login, Secret};
 use crate::cost::account_log::AccountSwitches;
 use crate::docfile::DocFile;
 use crate::lanes::LaneStore;
+use crate::sessions::fresh::ProcessOf;
 use notchling_events::kinds::accounts::{AccountCause, LoginAction};
 use notchling_events::kinds::choices::DoneOrFailed;
 use notchling_events::Emit;
@@ -30,7 +31,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const LIVE_SERVICE: &str = "Claude Code-credentials";
 pub const SAVED_SERVICE: &str = "Notchling Accounts";
@@ -102,6 +103,7 @@ pub struct ClaudeAccounts {
     env: ClaudeEnv,
     state: Mutex<State>,
     seen: Mutex<Option<String>>,
+    process: OnceLock<ProcessOf>,
 }
 
 struct Op<'a> {
@@ -134,6 +136,7 @@ impl ClaudeAccounts {
             env,
             state: Mutex::new(State::default()),
             seen: Mutex::new(None),
+            process: OnceLock::new(),
         }
     }
 

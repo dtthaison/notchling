@@ -13,6 +13,10 @@ impl Pids for RealPids {
         crate::process_facts::start_time(pid)
     }
 
+    fn process(&self, pid: u32) -> Process {
+        crate::process_facts::process(pid)
+    }
+
     fn group_alive(&self, pgid: u32) -> bool {
         crate::process_facts::group_alive(pgid)
     }

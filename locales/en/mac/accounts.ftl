@@ -304,3 +304,51 @@ accounts-limits-no-keychain = The Keychain couldn't be read. Notchling tries aga
 
 # Reason limits can't be read: the answer wasn't in a form Notchling knows. $tool is the tool's name.
 accounts-limits-unreadable = The answer from { $tool } couldn't be read.
+
+# Why a Claude Code lane was not closed: sessions still live in it. $lane is the lane's name, $names a comma-separated list of session names.
+accounts-lane-holds-sessions = The { $lane } lane still has sessions: { $names }. Move or stop them first.
+
+# Why a Claude Code lane was not closed: Claude Code still runs in it in a terminal.
+accounts-lane-in-use = Sessions are running in that lane. Move them first.
+
+# Why Move All did nothing: the lane it would close holds sessions with no conversation to go on with. $lane is the lane's name, $names a comma-separated list of session names.
+accounts-move-all-held = Nothing was moved. These sessions in the { $lane } lane can't go on anywhere else: { $names }. Stop them first, then try again.
+
+# Why Move All stopped before it switched the account: sessions in the lane it would close kept running. $names is a comma-separated list of session names.
+accounts-move-all-not-stopped = Nothing was moved. These sessions didn't stop: { $names }. Stop them yourself, then try again.
+
+# Why Move All stopped before it switched the account: the lane of the new main account couldn't be closed.
+accounts-move-all-not-closed = Nothing was moved: the account's lane couldn't be closed.
+
+# Why Move All did nothing: the main login couldn't be switched to the chosen account. $why is the error, a whole sentence.
+accounts-move-all-not-switched = Nothing was moved: the main login couldn't be switched. { $why }
+
+# Move All closed the chosen account's lane, but then couldn't switch the main login to that account. $lane is the lane's name, $why the error, a whole sentence.
+accounts-move-all-closed-not-switched = The main login couldn't be switched and keeps the account it had. The { $lane } lane is closed, so its sessions now use the main login. { $why }
+
+# Follows the reason Move All did nothing, when it had already stopped sessions.
+accounts-move-all-restarted = The sessions it had stopped were started again in their lanes.
+
+# Follows the reason Move All did nothing, when a session it had stopped couldn't be started again. $names is a comma-separated list of session names.
+accounts-move-all-stay-stopped = These are stopped and couldn't be started again: { $names }. Resume them in Chat.
+
+# Why a session move, Move All or removing a lane did not start: another one is still running.
+accounts-sessions-moving = Another session move is still running. Try again in a moment.
+
+# On a session that Move All stopped, couldn't move, and couldn't start again in its lane. $why is the error.
+accounts-move-all-not-back = Stopped, but couldn't start it again in its lane: { $why }
+
+# After a lane was closed or removed but its folder was left on disk. $lane is the lane's name, $path the folder's full path, $why the reason, a whole sentence.
+accounts-lane-folder-stays = The { $lane } lane is removed, but its folder stays on disk at { $path }. { $why }
+
+# Why a removed lane's folder stays on disk: sessions run in it. $names is a comma-separated list of session names.
+accounts-lane-folder-held = Sessions still use it: { $names }.
+
+# Why a removed lane's folder stays on disk: Claude Code runs in it in a terminal.
+accounts-lane-folder-in-use = Claude Code still uses it.
+
+# Follows the reason Move All did nothing, for sessions it told to stop that were still running when it ended. $names is a comma-separated list of session names.
+accounts-move-all-still-stopping = These were told to stop and were still running: { $names }. If one stops, resume it in Chat.
+
+# On a session Notchling told to stop so that it could start again elsewhere, when it was still running after the wait. Nothing was started.
+accounts-session-still-stopping = This session was told to stop and was still running, so it wasn't started again. If it stops, resume it in Chat.

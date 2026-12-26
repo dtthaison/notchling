@@ -8,8 +8,12 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod records;
 mod relink;
+mod turn;
+pub use records::Leaving;
 pub use relink::{relink, Relinked};
+pub use turn::{take_turn, Turn, TURN_WAIT};
 
 pub const VARIABLE: &str = "CLAUDE_CONFIG_DIR";
 pub const SERVICE_PREFIX: &str = "Claude Code-credentials-";
@@ -40,18 +44,25 @@ pub enum LaneError {
     NotAscii,
     OutsideLanes,
     BadConfig(String),
+    Login(String),
+    Held { lane: String, names: String },
+    InUse,
 }
 
 impl std::fmt::Display for LaneError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             LaneError::Keychain(e) => write!(f, "{e}"),
-            LaneError::Io(e) => write!(f, "{e}"),
+            LaneError::Io(e) | LaneError::Login(e) => write!(f, "{e}"),
             LaneError::NotAscii => {
                 f.write_str("lane folders with non-ASCII characters aren't supported yet")
             }
             LaneError::OutsideLanes => f.write_str("that folder isn't a lane folder"),
             LaneError::BadConfig(e) => write!(f, "the lane's .claude.json: {e}"),
+            LaneError::Held { lane, names } => {
+                f.write_str(&crate::words::accounts::lane_holds_sessions(lane, names))
+            }
+            LaneError::InUse => f.write_str(crate::words::accounts::lane_in_use()),
         }
     }
 }
@@ -240,7 +251,20 @@ impl LaneStore {
         Ok(dir)
     }
 
+    fn kept_folder(&self, dir: &Path, now_secs: u64) -> PathBuf {
+        let name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.kept_dir().join(format!("{name}-{now_secs}"))
+    }
+
     pub fn remove_folder(&self, lane: &Lane, now_secs: u64) -> Result<(), LaneError> {
+        self.remove_folder_after(lane, &Leaving::at(now_secs))
+    }
+
+    pub fn remove_folder_after(&self, lane: &Lane, leaving: &Leaving) -> Result<(), LaneError> {
+        self.keep_records(lane, leaving)?;
         let dir = self.own_folder(lane)?;
         let Ok(entries) = fs::read_dir(&dir) else {
             return Ok(());
@@ -251,11 +275,7 @@ impl LaneStore {
             .map(|e| e.path())
             .collect();
         if !old.is_empty() {
-            let name = dir
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let kept = self.kept_dir().join(format!("{name}-{now_secs}"));
+            let kept = self.kept_folder(&dir, leaving.now_secs);
             fs::create_dir_all(&kept).map_err(io)?;
             for path in old {
                 let Some(file) = path.file_name() else {
