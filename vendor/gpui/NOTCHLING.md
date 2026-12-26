@@ -31,7 +31,7 @@ A `WindowKind::PopUp` window sets the cursor on mouse moves even when it is not 
 
 ### Memoryless path texture
 
-`src/platform/mac/metal_renderer.rs`, `update_path_intermediate_textures`: on a GPU of Apple's family (`supportsFamily:`, asked of the device) the 4x MSAA path texture is `Memoryless` with usage `RenderTarget`, so it takes no memory (it took 13 MB per 1000 x 800 window); elsewhere it stays `Private` as upstream. It holds only while the one pass that uses it (`draw_paths_to_intermediate`) loads with `Clear` and stores with `MultisampleResolve`: a `Load`, `Store` or `StoreAndMultisampleResolve`, or any read, blit or sample of it, breaks on these GPUs (issue #510).
+`src/platform/mac/metal_renderer.rs`, `update_path_intermediate_textures`: on a GPU of Apple family 7 or later (`supportsFamily:`, asked of the device; a virtual machine's GPU answers yes to older families) the 4x MSAA path texture is `Memoryless` with usage `RenderTarget`, so it takes no memory (it took 13 MB per 1000 x 800 window); elsewhere it stays `Private` as upstream. It holds only while the one pass that uses it (`draw_paths_to_intermediate`) loads with `Clear` and stores with `MultisampleResolve`: a `Load`, `Store` or `StoreAndMultisampleResolve`, or any read, blit or sample of it, breaks on these GPUs (issue #510). When a frame that used it ends with status `Error` (too much geometry for one pass), the renderer switches to `Private` for good and the next frame step presents the kept scene again.
 
 ### Texture counter and windowless rendering
 

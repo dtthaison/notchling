@@ -82,15 +82,10 @@ fn scene() -> Vec<OffscreenItem> {
 
 fn renderer() -> Option<OffscreenRenderer> {
     let renderer = OffscreenRenderer::new(WIDTH, HEIGHT);
-    let Some(renderer) = renderer else {
-        println!("skipped: this machine has no Metal device");
-        return None;
-    };
-    if !renderer.memoryless_supported() {
-        println!("skipped: this Metal device has no memoryless textures");
-        return None;
+    if renderer.is_none() {
+        println!("skipped: this machine has no Metal device of Apple family 7 or later");
     }
-    Some(renderer)
+    renderer
 }
 
 #[test]
@@ -151,4 +146,30 @@ fn paths_draw_the_same_pixels_with_memoryless_msaa() {
         "{painted} painted pixels ({edges} smoothed) in {} path batches, 0 differ",
         kept.path_batches
     );
+}
+
+#[test]
+fn a_failed_frame_moves_the_msaa_texture_into_memory_for_good() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let memoryless = renderer.render(scene()).expect("renders");
+    assert!(renderer.msaa_memoryless(), "a normal frame keeps it");
+    assert!(
+        !renderer.needs_repair(),
+        "a normal frame asks for no repair"
+    );
+
+    renderer.mark_frame_failed();
+    assert!(renderer.needs_repair());
+    let repaired = renderer.render(scene()).expect("renders");
+    assert!(!renderer.msaa_memoryless());
+    assert!(!renderer.needs_repair());
+    let kept = renderer.texture_bytes().path_msaa;
+    assert!(kept >= 4 * u64::from(WIDTH * HEIGHT * 4), "{kept}");
+    assert!(repaired.bgra == memoryless.bgra, "the pixels differ");
+
+    let next = renderer.render(scene()).expect("renders a later frame");
+    assert!(!renderer.msaa_memoryless(), "it stays in memory");
+    assert!(next.bgra == memoryless.bgra, "the pixels differ");
 }

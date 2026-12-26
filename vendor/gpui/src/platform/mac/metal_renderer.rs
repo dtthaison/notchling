@@ -7,8 +7,8 @@ use crate::{
 use anyhow::Result;
 use block::ConcreteBlock;
 use cocoa::{
-    base::{NO, YES},
-    foundation::{NSSize, NSUInteger},
+    base::{NO, YES, id},
+    foundation::{NSInteger, NSSize, NSUInteger},
     quartzcore::AutoresizingMask,
 };
 
@@ -25,7 +25,15 @@ use metal::{
 use objc::{self, msg_send, sel, sel_impl};
 use parking_lot::Mutex;
 
-use std::{cell::Cell, ffi::c_void, mem, ptr, sync::Arc};
+use std::{
+    cell::Cell,
+    ffi::c_void,
+    mem, ptr,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 #[cfg(any(test, feature = "test-support"))]
 #[path = "offscreen.rs"]
@@ -122,6 +130,8 @@ pub(crate) struct MetalRenderer {
     path_intermediate_msaa_texture: Option<metal::Texture>,
     path_sample_count: u32,
     path_msaa_memoryless: bool,
+    path_msaa_failed: Arc<AtomicBool>,
+    frame_error_logged: Arc<AtomicBool>,
 }
 
 #[repr(C)]
@@ -259,7 +269,7 @@ impl MetalRenderer {
         let core_video_texture_cache =
             CVMetalTextureCache::new(None, device.clone(), None).unwrap();
 
-        let path_msaa_memoryless = device.supports_family(metal::MTLGPUFamily::Apple1);
+        let path_msaa_memoryless = device.supports_family(metal::MTLGPUFamily::Apple7);
 
         Self {
             device,
@@ -282,6 +292,8 @@ impl MetalRenderer {
             path_intermediate_msaa_texture: None,
             path_sample_count: PATH_SAMPLE_COUNT,
             path_msaa_memoryless,
+            path_msaa_failed: Arc::default(),
+            frame_error_logged: Arc::default(),
         }
     }
 
@@ -355,6 +367,42 @@ impl MetalRenderer {
         }
     }
 
+    pub fn needs_repair(&self) -> bool {
+        self.path_msaa_memoryless && self.path_msaa_failed.load(Ordering::Acquire)
+    }
+
+    fn repair_failed_frame(&mut self, size: Size<DevicePixels>) {
+        if self.path_msaa_failed.swap(false, Ordering::AcqRel) && self.path_msaa_memoryless {
+            self.path_msaa_memoryless = false;
+            self.frame_error_logged = Arc::default();
+            self.update_path_intermediate_textures(size);
+        }
+    }
+
+    fn watch_for_failure(&self, command_buffer: &metal::CommandBufferRef, scene: &Scene) {
+        let used_memoryless = self.path_msaa_memoryless && !scene.paths.is_empty();
+        let failed = self.path_msaa_failed.clone();
+        let logged = self.frame_error_logged.clone();
+        let block = ConcreteBlock::new(move |command_buffer: &metal::CommandBufferRef| {
+            if command_buffer.status() != metal::MTLCommandBufferStatus::Error {
+                return;
+            }
+            if used_memoryless {
+                failed.store(true, Ordering::Release);
+            }
+            if !logged.swap(true, Ordering::AcqRel) {
+                // SAFETY: `error` is an NSError or nil, and `code` sent to nil answers 0.
+                let code: NSInteger = unsafe {
+                    let error: id = msg_send![command_buffer, error];
+                    msg_send![error, code]
+                };
+                log::error!("the GPU failed a frame with error code {code}");
+            }
+        });
+        let block = block.copy();
+        command_buffer.add_completed_handler(&block);
+    }
+
     pub fn texture_bytes(&self) -> TextureBytes {
         let allocated = |texture: &Option<metal::Texture>| {
             texture
@@ -392,6 +440,7 @@ impl MetalRenderer {
             );
             return;
         };
+        self.repair_failed_frame(viewport_size);
 
         loop {
             let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
@@ -414,6 +463,7 @@ impl MetalRenderer {
                     });
                     let block = block.copy();
                     command_buffer.add_completed_handler(&block);
+                    self.watch_for_failure(&command_buffer, scene);
 
                     if self.presents_with_transaction {
                         command_buffer.commit();

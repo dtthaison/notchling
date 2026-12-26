@@ -3,14 +3,14 @@ use crate::{
     AtlasKey, Bounds, ContentMask, DevicePixels, Hsla, ImageId, Path, Pixels, PlatformAtlas,
     PrimitiveBatch, Quad, RenderImageParams, Scene, Size, TextureBytes, point, px, size,
 };
-use anyhow::Result;
+use anyhow::{Context as _, Result};
+use block::ConcreteBlock;
 use parking_lot::Mutex;
 use std::{
     borrow::Cow,
     ffi::c_void,
-    sync::Arc,
-    thread,
-    time::{Duration, Instant},
+    sync::{Arc, atomic::Ordering, mpsc},
+    time::Duration,
 };
 
 const GPU_DEADLINE: Duration = Duration::from_secs(20);
@@ -36,7 +36,9 @@ pub struct OffscreenRenderer {
 #[allow(missing_docs)]
 impl OffscreenRenderer {
     pub fn new(width: u32, height: u32) -> Option<Self> {
-        if metal::Device::all().is_empty() {
+        if !metal::Device::system_default()
+            .is_some_and(|device| device.supports_family(metal::MTLGPUFamily::Apple7))
+        {
             return None;
         }
         let mut renderer = MetalRenderer::new(Arc::new(Mutex::new(InstanceBufferPool::default())));
@@ -45,10 +47,18 @@ impl OffscreenRenderer {
         Some(Self { renderer, size })
     }
 
-    pub fn memoryless_supported(&self) -> bool {
+    pub fn msaa_memoryless(&self) -> bool {
+        self.renderer.path_msaa_memoryless
+    }
+
+    pub fn needs_repair(&self) -> bool {
+        self.renderer.needs_repair()
+    }
+
+    pub fn mark_frame_failed(&mut self) {
         self.renderer
-            .device
-            .supports_family(metal::MTLGPUFamily::Apple1)
+            .path_msaa_failed
+            .store(true, Ordering::Release);
     }
 
     pub fn keep_msaa_in_memory(&mut self) {
@@ -106,6 +116,7 @@ impl OffscreenRenderer {
             }
         }
         scene.finish();
+        self.renderer.repair_failed_frame(self.size);
         let path_batches = scene
             .batches()
             .filter(|batch| matches!(batch, PrimitiveBatch::Paths(_)))
@@ -123,18 +134,17 @@ impl OffscreenRenderer {
         let blit = command_buffer.new_blit_command_encoder();
         blit.synchronize_resource(&target);
         blit.end_encoding();
+        self.renderer.watch_for_failure(&command_buffer, &scene);
+        let (done, finished) = mpsc::channel();
+        let block = ConcreteBlock::new(move |_: &metal::CommandBufferRef| {
+            done.send(()).ok();
+        })
+        .copy();
+        command_buffer.add_completed_handler(&block);
         command_buffer.commit();
-        let started = Instant::now();
-        while !matches!(
-            command_buffer.status(),
-            metal::MTLCommandBufferStatus::Completed | metal::MTLCommandBufferStatus::Error
-        ) {
-            anyhow::ensure!(
-                started.elapsed() < GPU_DEADLINE,
-                "the GPU did not finish in time"
-            );
-            thread::sleep(Duration::from_millis(1));
-        }
+        finished
+            .recv_timeout(GPU_DEADLINE)
+            .context("the GPU did not finish in time")?;
         anyhow::ensure!(
             command_buffer.status() == metal::MTLCommandBufferStatus::Completed,
             "the GPU reported an error"
