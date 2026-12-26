@@ -269,12 +269,16 @@ impl SessionAsks {
     ) -> Result<Value, ApiError> {
         let (reason, expires_in_ms, key) = options(args);
         let op = action.op();
+        let mut request = json!({"op": op, "action": action.word(), "target": target});
+        if let Some(ask) = change.get("askId") {
+            request["askId"] = ask.clone();
+        }
         let opening = Opening {
             parts: None,
             kind: action.kind(),
             target: target.to_string(),
             facts: self.facts(action, &change, trusts),
-            request: json!({"op": op, "action": action.word(), "target": target}),
+            request,
             change,
             reason,
             expires_in_ms,

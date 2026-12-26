@@ -10,6 +10,8 @@ const PICK_USAGE: &str =
 const BROWSE_USAGE: &str = "session.browse takes {\"id\": text, \"on\": true|false}";
 const TUNE_USAGE: &str = "session.tune takes {\"id\": text, \"option\": text, \"value\": text}";
 const STILL_LOADING: &str = "That session is still loading. Try again in a moment.";
+const OTHER_OPTIONS: &str =
+    "Those aren't the open question's options. Leave --question out to use them.";
 const COMMAND_BYTES: usize = 2_000;
 const MAX_ITEMS: usize = 8;
 const MAX_OPTIONS: usize = 30;
@@ -117,6 +119,13 @@ fn question_key(items: &Value) -> Vec<(String, Vec<String>)> {
                 strings(item.get("options")),
             )
         })
+        .collect()
+}
+
+fn options_of(items: &[Value]) -> Vec<Vec<String>> {
+    items
+        .iter()
+        .map(|item| strings(item.get("options")))
         .collect()
 }
 
@@ -244,7 +253,7 @@ impl SessionAsks {
         let hosted =
             text_of(args, "id", CHOOSE_USAGE).is_ok_and(crate::outbox_ops::is_notchling_row);
         let tool = if hosted { "notchling" } else { "claude" };
-        let sent = match args.get("askId") {
+        let sent = match args.get("askId").filter(|_| hosted) {
             None | Some(Value::Null) => None,
             Some(Value::String(ask)) => Some(ask.as_str()),
             Some(_) => return Err(bad(CHOOSE_USAGE)),
@@ -258,16 +267,21 @@ impl SessionAsks {
             .then(|| self.read_question(&aimed.0.id))
             .flatten();
         let open_ask = open.as_ref().and_then(|(_, ask)| ask.as_ref()?.as_str());
-        if hosted && sent.is_some_and(|sent| open_ask != Some(sent)) {
+        if sent.is_some_and(|sent| open_ask != Some(sent)) {
             return Err(crate::agent_cards::already());
         }
         let no_question = || bad("No question is open in that session.").with_reason("no_question");
         let (items, ask) = match given {
             Some(items) if hosted => {
-                let (_, ask) = open
-                    .filter(|(open, _)| question_key(&json!(open)) == question_key(&json!(items)))
-                    .ok_or_else(no_question)?;
-                (items, ask)
+                let (open, ask) = open.ok_or_else(no_question)?;
+                if sent.is_some() {
+                    if options_of(&open) != options_of(&items) {
+                        return Err(bad(OTHER_OPTIONS).with_reason("no_question"));
+                    }
+                } else if question_key(&json!(open)) != question_key(&json!(items)) {
+                    return Err(no_question());
+                }
+                (open, ask)
             }
             Some(items) => (items, None),
             None => open.ok_or_else(no_question)?,
