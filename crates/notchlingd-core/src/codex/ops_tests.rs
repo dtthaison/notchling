@@ -631,9 +631,11 @@ fn a_left_turn_is_finished_only_when_its_rollout_says_complete() {
     let row = format!("codex:{SESSION}");
     let folder = "home/codex/sessions/2026/11/08";
     let file = format!("{folder}/rollout-2026-11-08T09-00-00-{SESSION}.jsonl");
-    let says = |word: &str| {
+    let mut log = String::new();
+    let mut says = |word: &str| {
         let line = json!({"type": "event_msg", "payload": json!({"type": word})});
-        std::fs::write(s.dir.0.join(&file), line.to_string()).unwrap();
+        log += &format!("{line}\n");
+        std::fs::write(s.dir.0.join(&file), &log).unwrap();
         s.ops.left_turn(&row, 0, false).unwrap()
     };
     assert_eq!(says("task_complete"), Left::Finished);
