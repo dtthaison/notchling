@@ -68,7 +68,7 @@ fn month_from_file(name: &str) -> Option<u32> {
     parse_month_name(name.strip_suffix(".jsonl")?)
 }
 
-fn open_options(append: bool) -> OpenOptions {
+pub(super) fn open_options(append: bool) -> OpenOptions {
     let mut options = OpenOptions::new();
     if append {
         options.append(true).create(true);
