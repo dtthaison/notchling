@@ -325,3 +325,5 @@ fn a_message_grant_never_starts_a_session() {
 
 #[path = "start_card_tests.rs"]
 mod card;
+#[path = "start_retry_tests.rs"]
+mod retry;

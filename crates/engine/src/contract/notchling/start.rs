@@ -1,14 +1,16 @@
 use serde_json::json;
 
 use crate::contract::session_start::{
-    text_at, Asks, FolderTrust, Models, Part, Ready, Start, StartError, StartHost, Started,
-    Starter, Takes,
+    text_at, Asks, FolderTrust, Models, Network, Part, Ready, Start, StartError, StartHost,
+    Started, Starter, Takes,
 };
 
 const NEW: &str = "session.new";
 const OPTION: &str = "agent.set_option";
 const SEND: &str = "session.send";
 const STOP: &str = "session.stop";
+const PLAN: &str = "plan";
+const AUTO: &str = "auto";
 const EFFORTS: [&str; 4] = ["low", "medium", "high", "off"];
 const EFFORT_USAGE: &str = "A Notchling Agent session takes the effort low, medium, high or off.";
 const IN_TERMINAL: &str =
@@ -40,8 +42,11 @@ impl Starter for NotchlingStart {
         false
     }
 
-    fn asks(&self) -> Asks {
-        Asks::BeforeActing
+    fn asks(&self, start: &Start) -> Asks {
+        match start.mode.as_deref() {
+            Some(AUTO) => Asks::ReviewerDecides,
+            _ => Asks::BeforeActing,
+        }
     }
 
     fn check(&self, start: &Start, _host: &dyn StartHost) -> Result<Ready, StartError> {
@@ -50,7 +55,12 @@ impl Starter for NotchlingStart {
         }
         match start.effort.as_deref() {
             Some(effort) if !EFFORTS.contains(&effort) => Err(StartError::Usage(EFFORT_USAGE)),
-            _ => Ok(Ready { network: true }),
+            _ => Ok(Ready {
+                network: match start.mode.as_deref() {
+                    Some(PLAN) => Network::Closed,
+                    _ => Network::WhenAllowed,
+                },
+            }),
         }
     }
 

@@ -136,6 +136,39 @@ pub fn failure_of(request: &Value, op: &str) -> Failure {
     failure
 }
 
+const LOST_MESSAGE: &str = "The session started, but its first message wasn't delivered. Send it with `notchling session reply <id>`; the id is in the request's result.";
+const LOST_HANDOFF: &str = "The new session started, but the handoff from the old one wasn't delivered. Tell it what to do with `notchling session reply <id>`; the id is jobId in the request's result.";
+
+fn undelivered(request: &Value, op: &str) -> Option<Failure> {
+    let result = request.get("result")?;
+    if result.get("messageQueued") != Some(&json!(false)) {
+        return None;
+    }
+    let id = |key: &str| result.get(key).and_then(Value::as_str);
+    let (message, human) = if result.get("handoff") == Some(&json!(true)) {
+        let human = id("jobId").map(|id| format!(
+            "Started the new session {id}, but the handoff from the old one wasn't delivered. Tell it what to do with: notchling session reply {id} \"<text>\""
+        ));
+        (LOST_HANDOFF, human)
+    } else {
+        let human = id("session").map(|id| format!(
+            "Started the session {id}, but its first message wasn't delivered. Send it with: notchling session reply {id} \"<text>\""
+        ));
+        (LOST_MESSAGE, human)
+    };
+    let mut failure = Failure::failed(message).with_op(op);
+    failure.human = human;
+    failure.request = Some(request.clone());
+    Some(failure)
+}
+
+pub fn failure_in(request: &Value, op: &str) -> Option<Failure> {
+    if exit_of(state_of(request)) != contract::OK {
+        return Some(failure_of(request, op));
+    }
+    undelivered(request, op)
+}
+
 fn print_json(value: &Value) {
     println!(
         "{}",
@@ -227,9 +260,8 @@ pub fn run(args: &[String], list: bool) -> i32 {
                 Ok(request) => request,
                 Err(f) => return f.report(json),
             };
-            let code = exit_of(state_of(&request));
-            if code != contract::OK {
-                return failure_of(&request, ops::CONSENT_GET).report(json);
+            if let Some(failure) = failure_in(&request, ops::CONSENT_GET) {
+                return failure.report(json);
             }
             if json {
                 print_json(&request);

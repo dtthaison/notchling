@@ -787,7 +787,9 @@ fn network_and_picks_reach_the_command() {
     runs.send(r).expect("sends");
     idle(&runs);
     let args = &spawner.specs()[0].args;
-    assert!(!args.iter().any(|a| a.contains("network_access")));
+    assert!(args
+        .windows(2)
+        .any(|w| w == ["-c", "sandbox_workspace_write.network_access=false"]));
     assert!(args.windows(2).any(|w| w == ["-m", "m1"]));
     assert!(args.iter().any(|a| a == "model_reasoning_effort=\"high\""));
 }

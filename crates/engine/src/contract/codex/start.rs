@@ -1,8 +1,8 @@
 use serde_json::{json, Value};
 
 use crate::contract::session_start::{
-    text_at, Asks, FolderTrust, Models, Part, Ready, Start, StartError, StartHost, Started,
-    Starter, Takes,
+    text_at, Asks, FolderTrust, Models, Network, Part, Ready, Start, StartError, StartHost,
+    Started, Starter, Takes,
 };
 
 const SEND: &str = "codex.send";
@@ -47,15 +47,18 @@ impl Starter for CodexStart {
         true
     }
 
-    fn asks(&self) -> Asks {
+    fn asks(&self, _start: &Start) -> Asks {
         Asks::Never
     }
 
     fn check(&self, start: &Start, host: &dyn StartHost) -> Result<Ready, StartError> {
         let said = host.run(SEND, &args_of(start, "check"))?;
-        Ok(Ready {
-            network: said["network"] != json!(false),
-        })
+        let network = if said["network"] == json!(false) {
+            Network::Closed
+        } else {
+            Network::Open
+        };
+        Ok(Ready { network })
     }
 
     fn start(&self, start: &Start, host: &dyn StartHost) -> Result<Started, StartError> {

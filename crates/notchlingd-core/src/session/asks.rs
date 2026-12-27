@@ -282,7 +282,7 @@ impl SessionAsks {
         }
         if action == Action::Start {
             request["tool"] = change["tool"].clone();
-            request["asked"] = json!(Self::asked_hash(&change, reason.as_deref()));
+            request["asked"] = json!(Self::asked_hash(&change["tool"], target, args));
         }
         let opening = Opening {
             parts: None,

@@ -4,10 +4,9 @@ use super::{
 };
 use crate::agent_launch::check_pick;
 use crate::session_children::Child;
-use notchling_agent::defaults::Defaults;
 use notchling_engine::consent::Consent;
 use notchling_engine::contract::session_start::{
-    self, Asks, FolderTrust, Models, Part, Start, StartError, StartHost,
+    self, Asks, FolderTrust, Models, Network, Part, Start, StartError, StartHost,
 };
 use notchling_engine::contract::Tool;
 use notchling_local_api::{ApiError, Caller, ErrorCode};
@@ -15,6 +14,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub const DEFAULT_TOOL: &str = "claude";
+const DEFAULTS: &str = "defaults";
+const WHEN_ALLOWED: &str = "networkWhenAllowed";
 const NOT_STARTED: &str = "the session didn't start";
 
 struct Hands<'a>(&'a Runner);
@@ -40,6 +41,16 @@ fn refused(e: StartError) -> ApiError {
 
 fn tool_of(change: &Value) -> Option<Tool> {
     change["tool"].as_str().and_then(Tool::parse)
+}
+
+fn network_of(change: &Value) -> Network {
+    if change[WHEN_ALLOWED] == json!(true) {
+        Network::WhenAllowed
+    } else if change["network"] == json!(false) {
+        Network::Closed
+    } else {
+        Network::Open
+    }
 }
 
 fn asked(args: &Value, folder: &str, models: Models) -> Result<Start, ApiError> {
@@ -118,6 +129,12 @@ impl SessionAsks {
             }
             change["host"] = json!(self.host_of(&pick.endpoint));
         }
+        let filled = |part: &Part| !start.has(*part) && !change[part.key()].is_null();
+        let filled = Part::ALL.into_iter().filter(filled).map(Part::key);
+        let filled: Vec<&str> = filled.collect();
+        if !filled.is_empty() {
+            change[DEFAULTS] = json!(filled);
+        }
         if start.terminal {
             change["terminal"] = json!(true);
         }
@@ -130,29 +147,33 @@ impl SessionAsks {
         let ready = starter
             .check(&Start::of(&change), &Hands(&self.run))
             .map_err(refused)?;
-        change["network"] = json!(ready.network);
+        change["network"] = json!(ready.network == Network::Open);
+        if ready.network == Network::WhenAllowed {
+            change[WHEN_ALLOWED] = json!(true);
+        }
         self.open(caller, args, Action::Start, folder, change, trusts)
     }
 
-    pub(super) fn asked_hash(change: &Value, reason: Option<&str>) -> String {
-        let parts = Part::ALL.map(|part| &change[part.key()]);
-        let asked = json!([change["tool"], change["folder"], parts, reason]);
+    pub(super) fn asked_hash(tool: &Value, folder: &str, args: &Value) -> String {
+        let sent = Part::ALL.map(|part| args.get(part.key()).filter(|v| **v != json!(false)));
+        let asked = json!([tool, folder, sent]);
         format!("{:x}", Sha256::digest(asked.to_string().as_bytes()))
     }
 
     pub(super) fn start_lines(change: &Value) -> Vec<Value> {
         let on = |key: &str| change[key] == json!(true);
-        let asks = tool_of(change).map(|tool| session_start::of(tool).asks());
+        let asks = tool_of(change).map(|tool| session_start::of(tool).asks(&Start::of(change)));
         let lines = [
             on("unlisted").then_some("consent-session-unlisted"),
             Some(match asks {
                 Some(Asks::BeforeActing) => "consent-session-asks",
+                Some(Asks::ReviewerDecides) => "consent-session-reviewer",
                 Some(Asks::Never) | None => "consent-session-acts-alone",
             }),
-            Some(if change["network"] == json!(false) {
-                "consent-session-offline"
-            } else {
-                "consent-session-network"
+            Some(match network_of(change) {
+                Network::Open => "consent-session-network",
+                Network::WhenAllowed => "consent-session-network-when-allowed",
+                Network::Closed => "consent-session-offline",
             }),
             Some(if on(Part::Terminal.key()) {
                 "consent-session-terminal"
@@ -211,19 +232,24 @@ impl SessionAsks {
             Some(_) => {}
         }
         let tool = tool_of(change).ok_or_else(|| "no such tool".to_string())?;
-        if change["network"] == json!(false) {
-            let now = session_start::of(tool).check(&Start::of(change), &Hands(&self.run));
-            if now.is_ok_and(|ready| ready.network) {
-                return Err("the network was turned on".to_string());
-            }
+        let now = session_start::of(tool).check(&Start::of(change), &Hands(&self.run));
+        if now.is_ok_and(|ready| ready.network != network_of(change)) {
+            return Err("the network was switched".to_string());
         }
         if session_start::of(tool).models() != Models::OfEndpoint {
             return Ok(());
         }
-        let pick = check_pick(change, true, &Defaults::default(), |name| {
+        let mut sent = change.clone();
+        for key in change[DEFAULTS].as_array().into_iter().flatten() {
+            sent[key.as_str().unwrap_or_default()] = Value::Null;
+        }
+        let pick = check_pick(&sent, true, &self.dir.agent_defaults(), |name| {
             self.dir.endpoint(name)
         })
         .map_err(|e| e.message)?;
+        if change["endpoint"] != json!(pick.endpoint) || change["mode"] != json!(pick.mode) {
+            return Err("a default changed".to_string());
+        }
         if self.host_of(&pick.endpoint) == change["host"].as_str().unwrap_or_default() {
             return Ok(());
         }

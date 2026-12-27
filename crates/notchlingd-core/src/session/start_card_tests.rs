@@ -4,6 +4,8 @@ const ASKS: &str = "consent-session-asks";
 const ACTS_ALONE: &str = "consent-session-acts-alone";
 const NETWORK: &str = "consent-session-network";
 const OFFLINE: &str = "consent-session-offline";
+const NETWORK_WHEN_ALLOWED: &str = "consent-session-network-when-allowed";
+const REVIEWER: &str = "consent-session-reviewer";
 const UNLISTED: &str = "consent-session-unlisted";
 const FOR_GOOD: &str = "consent-session-remove-for-good";
 
@@ -97,22 +99,50 @@ fn the_card_says_whether_the_tool_asks_before_it_acts() {
         let alone = c.tool == ToolId::Codex;
         assert_eq!(says(&reply, ACTS_ALONE), alone, "{word}");
         assert_eq!(says(&reply, ASKS), !alone, "{word}");
-        assert!(says(&reply, NETWORK), "{word}");
+        let held = c.tool == ToolId::Notchling;
+        assert_eq!(says(&reply, NETWORK), !held, "{word}");
+        assert_eq!(says(&reply, NETWORK_WHEN_ALLOWED), held, "{word}");
         assert!(!says(&reply, OFFLINE), "{word}");
+        assert!(!says(&reply, REVIEWER), "{word}");
     }
 }
 
 #[test]
-fn a_network_turned_off_is_on_the_card_and_turned_on_later_withdraws_it() {
-    let r = rig("card-network");
-    r.network.store(false, Ordering::SeqCst);
-    let reply = r.call(ops::SESSION_START, args(ToolId::Codex)).unwrap();
-    assert!(says(&reply, OFFLINE));
-    assert!(!says(&reply, NETWORK));
-    let id = r.card_of(&reply);
-    r.network.store(true, Ordering::SeqCst);
-    assert_eq!(answered(&r, &id).state.as_str(), "withdrawn");
-    assert!(begun(&r).is_empty());
+fn the_network_is_on_the_card_and_switched_later_withdraws_it() {
+    for (on, line, other) in [(false, OFFLINE, NETWORK), (true, NETWORK, OFFLINE)] {
+        let r = rig("card-network");
+        r.network.store(on, Ordering::SeqCst);
+        let reply = r.call(ops::SESSION_START, args(ToolId::Codex)).unwrap();
+        assert!(says(&reply, line), "{on}");
+        assert!(!says(&reply, other), "{on}");
+        let id = r.card_of(&reply);
+        r.network.store(!on, Ordering::SeqCst);
+        assert_eq!(answered(&r, &id).state.as_str(), "withdrawn", "{on}");
+        assert!(begun(&r).is_empty(), "{on}");
+    }
+}
+
+#[test]
+fn a_mode_says_who_decides_and_what_the_network_does() {
+    for (mode, asks, network) in [
+        ("plan", ASKS, OFFLINE),
+        ("ask", ASKS, NETWORK_WHEN_ALLOWED),
+        ("edits", ASKS, NETWORK_WHEN_ALLOWED),
+        ("auto", REVIEWER, NETWORK_WHEN_ALLOWED),
+    ] {
+        let r = rig("card-mode");
+        *r.dir.defaults.lock().unwrap() = Defaults::of(None, Some(mode));
+        let reply = r.call(ops::SESSION_START, args(ToolId::Notchling)).unwrap();
+        for line in [ASKS, REVIEWER, ACTS_ALONE] {
+            assert_eq!(says(&reply, line), line == asks, "{mode} {line}");
+        }
+        for line in [NETWORK, OFFLINE, NETWORK_WHEN_ALLOWED] {
+            assert_eq!(says(&reply, line), line == network, "{mode} {line}");
+        }
+        let id = r.card_of(&reply);
+        assert_eq!(r.allow(&id, "mac").state.as_str(), "applied", "{mode}");
+        assert_eq!(begun(&r)[0].1["mode"], mode);
+    }
 }
 
 #[test]

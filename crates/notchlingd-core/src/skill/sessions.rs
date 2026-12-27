@@ -58,7 +58,7 @@ Then the same line with `--reason "<what and why>" --key <key> --no-wait --json`
 '{binary}' watch --topic mine.consents --until applied --timeout 600 --json
 ```
 
-- `consent <id> --wait` exits 0 when the user allowed it and it applied, 5 when the user said no (stop then, and do not ask again at once), 6 while it still waits and 124 when the time passes (the request is closed).
+- `consent <id> --wait` exits 0 when the user allowed it and it applied, 1 when a session started without its first message (see below), 5 when the user said no (stop then, and do not ask again at once), 6 while it still waits and 124 when the time passes (the request is closed).
 - `watch` exits 0 once a request of yours is applied and 124 if none is by `--timeout`. It cannot say no: use it for several requests at once, and `consent <id> --wait` for one.
 - Without `--no-wait`, the command itself waits and exits the same way.
 - On exit 124 the request is closed: ask again only if you still need it, with a new `--key`.
@@ -83,7 +83,9 @@ Exit 4 with `other_organization` or `no_session` is not fixable by asking: the s
 - {reason} 300 characters or fewer, and never a secret.
 - {key} One key per logical request; a new request gets a new key.
 - `session new --message`: the first line names the task in a few words; the next lines say the rest. The first line is how the user finds the session later.
-- `session new --tool claude|codex|agy|agent` picks the tool; without it the session is Claude Code. Every tool takes `--message` and `--model`. Codex and Antigravity need the message, and take `--effort`. An effort the tool does not offer is exit 2 before any card. The answer's `result.session` is the id that `sessions`, `session reply` and `watch` take. Exit 1 with "wasn't delivered" means the session runs without its first message: send it with `session reply <id>`, do not start another.
+- `session new --tool claude|codex|agy|agent` picks the tool; without it the session is Claude Code. Every tool takes `--message` and `--model`. Codex and Antigravity need the message, and take `--effort`. An effort the tool does not offer is exit 2 before any card. The answer's `result.session` is the id that `sessions`, `session reply` and `watch` take. Exit 1 with "wasn't delivered" means the session runs without its first message: send it with `session reply <id>`, do not start another. After `session continue` it means the new session has no handoff: tell it what to do the same way.
+- Exit 0 does not prove the tool took the model or effort when the card said Notchling can't check it: the session may fail on its first message, so read it before you count on it.
+- A retry of the same start uses the same `--key` and the same words, but its `--reason` may differ. A request whose card showed the user's default endpoint or mode is withdrawn if that default changes before the yes.
 - The card and the session use the real folder: a link is resolved first, and a folder that leads elsewhere by the time the user says yes withdraws the request.
 - `session new --tool agent --endpoint <name> --model <model> [--mode plan|ask|edits] [--effort low|medium|high|off]` starts a Notchling Agent session over a saved endpoint (`agent endpoint list`), never in Full mode: the user picks that in Notchling. `--terminal` opens it in the user's terminal instead; it then takes no message or effort, and the answer has no id.
 - A session starts on this Mac. For one on another machine, send a job with `dispatch`.

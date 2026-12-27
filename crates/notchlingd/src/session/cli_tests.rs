@@ -100,29 +100,6 @@ fn the_done_line_names_the_session() {
 }
 
 #[test]
-fn a_start_whose_first_message_was_lost_is_a_failure_that_names_the_reply() {
-    let request = |queued: Value| {
-        json!({"id": "c1", "state": "applied",
-            "result": {"session": "s1", "started": true, "messageQueued": queued}})
-    };
-    let lost = undelivered(&request(json!(false)), ops::SESSION_START).expect("a failure");
-    assert_eq!(lost.exit, contract::FAILED);
-    assert_eq!(lost.reason, "failed");
-    let human = lost.human.clone().unwrap();
-    assert!(human.contains("wasn't delivered"), "{human}");
-    assert!(human.contains("session reply s1"), "{human}");
-    let told = lost.to_value();
-    let error = &told["error"];
-    assert_eq!(error["exit"], contract::FAILED);
-    assert_eq!(error["request"]["result"]["session"], "s1");
-    let message = error["message"].as_str().unwrap();
-    assert!(message.contains("session reply <id>"), "{message}");
-    for fine in [json!(true), Value::Null] {
-        assert_eq!(undelivered(&request(fine), ops::SESSION_START), None);
-    }
-}
-
-#[test]
 fn answer_command_dialog_chrome_and_options_name_a_session_and_their_text() {
     let answer = parse(&words(&[
         "answer",

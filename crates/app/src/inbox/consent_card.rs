@@ -281,8 +281,12 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-session-trusts" => Some(t::consent::card_fact_session_trusts().to_owned()),
         "consent-session-unlisted" => Some(t::consent::card_fact_session_unlisted().to_owned()),
         "consent-session-asks" => Some(t::consent::card_fact_session_asks().to_owned()),
+        "consent-session-reviewer" => Some(t::consent::card_fact_session_reviewer().to_owned()),
         "consent-session-acts-alone" => Some(t::consent::card_fact_session_acts_alone().to_owned()),
         "consent-session-network" => Some(t::consent::card_fact_session_network().to_owned()),
+        "consent-session-network-when-allowed" => {
+            Some(t::consent::card_fact_session_network_when_allowed().to_owned())
+        }
         "consent-session-offline" => Some(t::consent::card_fact_session_offline().to_owned()),
         "consent-session-terminal" => Some(t::consent::card_fact_session_terminal().to_owned()),
         "consent-session-child" => Some(t::consent::card_fact_session_child().to_owned()),

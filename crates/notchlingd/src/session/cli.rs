@@ -420,15 +420,6 @@ fn json_of(text: &str, flag: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|_| format!("{flag} takes JSON.\n{USAGE}"))
 }
 
-const UNDELIVERED: &str = "The session started, but its first message wasn't delivered. Send it with `notchling session reply <id>`; the id is in the request's result.";
-
-fn state_of(request: &Value) -> &str {
-    request
-        .get("state")
-        .and_then(Value::as_str)
-        .unwrap_or("failed")
-}
-
 pub fn done_line(verb: Verb, free: bool, session: &str) -> String {
     let tail = if free { "" } else { " (the user said yes)" };
     let what = match verb {
@@ -452,19 +443,6 @@ pub fn done_line(verb: Verb, free: bool, session: &str) -> String {
     } else {
         format!("{what} {session}{tail}.")
     }
-}
-
-fn undelivered(request: &Value, op: &str) -> Option<Failure> {
-    if request.pointer("/result/messageQueued") != Some(&json!(false)) {
-        return None;
-    }
-    let session = request.pointer("/result/session").and_then(Value::as_str);
-    let id = session.unwrap_or("<id>");
-    let mut failure = Failure::failed(UNDELIVERED).with_op(op).with_human(format!(
-        "Started the session {id}, but its first message wasn't delivered. Send it with: notchling session reply {id} \"<text>\""
-    ));
-    failure.request = Some(request.clone());
-    Some(failure)
 }
 
 pub fn run(raw: &[String]) -> i32 {
@@ -543,10 +521,7 @@ pub fn run(raw: &[String]) -> i32 {
         Ok(request) => request,
         Err(failure) => return failure.report(json),
     };
-    if state_of(&request) != "applied" {
-        return crate::consent_cli::failure_of(&request, op).report(json);
-    }
-    if let Some(failure) = undelivered(&request, op) {
+    if let Some(failure) = crate::consent_cli::failure_in(&request, op) {
         return failure.report(json);
     }
     if json {

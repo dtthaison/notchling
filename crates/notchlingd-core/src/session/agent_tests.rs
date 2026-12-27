@@ -36,7 +36,7 @@ fn an_agent_start_shows_the_endpoint_model_and_mode_and_runs_session_new_when_al
             "consent-session-mode",
             "consent-session-untrusted",
             "consent-session-asks",
-            "consent-session-network",
+            "consent-session-network-when-allowed",
             "consent-session-child"
         ]
     );

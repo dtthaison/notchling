@@ -1,8 +1,8 @@
 use serde_json::{json, Value};
 
 use crate::contract::session_start::{
-    text_at, Asks, FolderTrust, Models, Part, Ready, Start, StartError, StartHost, Started,
-    Starter, Takes,
+    text_at, Asks, FolderTrust, Models, Network, Part, Ready, Start, StartError, StartHost,
+    Started, Starter, Takes,
 };
 
 const SEND: &str = "agy.send";
@@ -47,13 +47,15 @@ impl Starter for AntigravityStart {
         true
     }
 
-    fn asks(&self) -> Asks {
+    fn asks(&self, _start: &Start) -> Asks {
         Asks::BeforeActing
     }
 
     fn check(&self, start: &Start, host: &dyn StartHost) -> Result<Ready, StartError> {
         host.run(SEND, &args_of(start, "check"))?;
-        Ok(Ready { network: true })
+        Ok(Ready {
+            network: Network::Open,
+        })
     }
 
     fn start(&self, start: &Start, host: &dyn StartHost) -> Result<Started, StartError> {

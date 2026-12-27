@@ -62,12 +62,20 @@ pub enum Models {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Asks {
     BeforeActing,
+    ReviewerDecides,
     Never,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Network {
+    Open,
+    WhenAllowed,
+    Closed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ready {
-    pub network: bool,
+    pub network: Network,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -136,7 +144,7 @@ pub trait Starter: Sync {
 
     fn starts_slowly(&self) -> bool;
 
-    fn asks(&self) -> Asks;
+    fn asks(&self, start: &Start) -> Asks;
 
     fn check(&self, start: &Start, host: &dyn StartHost) -> Result<Ready, StartError>;
 

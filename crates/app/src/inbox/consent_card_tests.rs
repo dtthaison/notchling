@@ -469,8 +469,13 @@ fn a_start_says_what_the_tool_may_do_and_a_removal_that_it_is_for_good() {
     for (line, words) in [
         ("unlisted", t::consent::card_fact_session_unlisted()),
         ("asks", t::consent::card_fact_session_asks()),
+        ("reviewer", t::consent::card_fact_session_reviewer()),
         ("acts-alone", t::consent::card_fact_session_acts_alone()),
         ("network", t::consent::card_fact_session_network()),
+        (
+            "network-when-allowed",
+            t::consent::card_fact_session_network_when_allowed(),
+        ),
         ("offline", t::consent::card_fact_session_offline()),
         ("terminal", t::consent::card_fact_session_terminal()),
         (

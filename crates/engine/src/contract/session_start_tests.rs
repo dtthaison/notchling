@@ -63,20 +63,43 @@ fn an_agent_can_open_every_tool_that_can_start_a_session() {
 fn every_tool_says_whether_it_asks_and_whether_it_has_the_network() {
     let start = asked(Some("hi"));
     for tool in Tool::PROVIDERS {
-        let alone = of(tool).asks() == Asks::Never;
+        let alone = of(tool).asks(&start) == Asks::Never;
         assert_eq!(alone, tool == Tool::Codex, "{}", tool.name());
+        let usual = match tool {
+            Tool::Notchling => Network::WhenAllowed,
+            _ => Network::Open,
+        };
+        let off = match tool {
+            Tool::Codex => Network::Closed,
+            _ => usual,
+        };
         for (said, network) in [
-            (json!({"checked": true}), true),
-            (json!({"checked": true, "network": true}), true),
-            (
-                json!({"checked": true, "network": false}),
-                tool != Tool::Codex,
-            ),
+            (json!({"checked": true}), usual),
+            (json!({"checked": true, "network": true}), usual),
+            (json!({"checked": true, "network": false}), off),
         ] {
             let answer = |_: usize, _: &str| Ok(said.clone());
             let ready = of(tool).check(&start, &Host::new(&answer)).unwrap();
             assert_eq!(ready.network, network, "{} {said}", tool.name());
         }
+    }
+}
+
+#[test]
+fn the_mode_of_a_notchling_agent_says_who_decides_and_what_its_network_does() {
+    let answer = |_: usize, _: &str| Ok(json!({}));
+    let starter = of(Tool::Notchling);
+    for (mode, asks, network) in [
+        ("plan", Asks::BeforeActing, Network::Closed),
+        ("ask", Asks::BeforeActing, Network::WhenAllowed),
+        ("edits", Asks::BeforeActing, Network::WhenAllowed),
+        ("auto", Asks::ReviewerDecides, Network::WhenAllowed),
+    ] {
+        let mut start = asked(Some("hi"));
+        start.mode = Some(mode.to_string());
+        assert_eq!(starter.asks(&start), asks, "{mode}");
+        let ready = starter.check(&start, &Host::new(&answer)).unwrap();
+        assert_eq!(ready.network, network, "{mode}");
     }
 }
 
