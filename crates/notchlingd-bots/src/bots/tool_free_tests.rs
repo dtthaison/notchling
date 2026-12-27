@@ -250,6 +250,15 @@ fn a_refused_claim_starts_no_process_and_keeps_the_reason() {
 }
 
 #[test]
+fn a_refusal_cut_in_the_middle_of_an_email_keeps_none_of_it() {
+    let words = "w".repeat(180);
+    let why = format!("{words} carol.jones@private.example.com");
+    let (_, why) = refusal(Unseated::Refused(why), 1_000);
+    assert!(why.starts_with(&words), "{why}");
+    assert!(!why.contains("jones"), "{why}");
+}
+
+#[test]
 fn a_limit_without_a_reset_time_waits_the_usual_time() {
     let unseated = Unseated::Limit {
         resets_at: None,

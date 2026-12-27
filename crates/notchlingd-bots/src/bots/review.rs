@@ -616,7 +616,7 @@ impl Recipe for ReviewHeads {
             }
             let step = pass.step(pull);
             if let Some(note) = self.reviewer.take_note() {
-                let _ = ctx.store.set_run_note(&ctx.run.id, &note);
+                ctx.keep_reason(&note);
             }
             match step {
                 Step::Saved { findings } => {
