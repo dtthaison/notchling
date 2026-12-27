@@ -109,7 +109,7 @@ impl LiveDirectory {
     }
 
     fn job_of(&self, target: &Target) -> Option<String> {
-        if target.tool != "claude" || target.remote {
+        if target.remote {
             return None;
         }
         match self.agent(&target.id)?.target {
