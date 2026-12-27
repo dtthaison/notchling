@@ -153,6 +153,7 @@ pub fn failure_of(out: &str) -> String {
         Some((_, None)) => "its reply could not be read".to_string(),
         None => "it did not start or gave no reply".to_string(),
     };
+    let why = crate::search_redact::mask(&why);
     why.chars().take(MAX_NOTE).collect()
 }
 

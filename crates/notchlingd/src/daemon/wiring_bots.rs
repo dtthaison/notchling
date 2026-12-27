@@ -649,7 +649,7 @@ pub fn wire(
         .with_cited(github_asks);
     let proposer = bot_proposer(&store, wired, layout);
     let ops = ops.with_group(DeliveryPropose::new(delivery.clone(), proposer.clone()));
-    let ops = ops.with_group(DeliveryQuarantine::new(delivery, proposer));
+    let ops = ops.with_group(DeliveryQuarantine::new(delivery.clone(), proposer));
     let reads = app_reads(&store, wired, layout);
     let cost = wired.limits.cost().clone();
     let stores = live_stores(&store, layout.data_dir.clone(), cost, reads);
@@ -669,6 +669,10 @@ pub fn wire(
         Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
     );
     train.link_upgrades(upgrades);
+    let shadowed = Arc::downgrade(&train);
+    delivery.bind_shadow_errors(Arc::new(move |project| {
+        shadowed.upgrade()?.shadow_error_of(project)
+    }));
     forge_gate().link(train.clone());
     train.link_stores(stores);
     let train_ops = DeliveryTrainOps::new(train.clone());

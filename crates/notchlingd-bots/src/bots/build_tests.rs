@@ -591,7 +591,7 @@ fn a_push_the_publisher_refused_leaves_its_reason_on_the_run() {
         reason: "github_response",
     }));
     assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Failed);
-    let runs = r.store.recent_runs(None, None, 5).unwrap();
+    let runs = r.store.recent_runs(None, None, None, 5).unwrap();
     let notes: Vec<Option<String>> = runs
         .iter()
         .map(|run| r.store.run_note(&run.id).unwrap())
