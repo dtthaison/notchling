@@ -90,7 +90,7 @@ fn the_mode_of_a_notchling_agent_says_who_decides_and_what_its_network_does() {
     let answer = |_: usize, _: &str| Ok(json!({}));
     let starter = of(Tool::Notchling);
     for (mode, asks, network) in [
-        ("plan", Asks::BeforeActing, Network::Closed),
+        ("plan", Asks::BeforeActing, Network::ReadsWhenAllowed),
         ("ask", Asks::BeforeActing, Network::WhenAllowed),
         ("edits", Asks::BeforeActing, Network::WhenAllowed),
         ("auto", Asks::ReviewerDecides, Network::WhenAllowed),

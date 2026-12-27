@@ -159,7 +159,7 @@ consent-card-fact-session-untrusted = The folder isn't trusted yet, so it starts
 # Said when the session would start in a folder Claude Code does not trust yet.
 consent-card-fact-session-trusts = Trusts this folder
 # Said on a start request whose model or effort Notchling could not check, because it has no list from the tool that settles it.
-consent-card-fact-session-unlisted = Notchling can't check that model or effort here. If the tool refuses it, the session may open and then fail on its first message.
+consent-card-fact-session-unlisted = Notchling can't check that model or effort here. If the tool refuses it, the session may not start, or may open and fail on its first message.
 # Said on a start request for a tool that asks the user before it acts.
 consent-card-fact-session-asks = It asks you before any tool it is not allowed to use.
 # Said on a Notchling Agent start request when the user's default mode is Auto: a reviewer model allows or refuses many calls, and some still go to the user.
@@ -172,6 +172,8 @@ consent-card-fact-session-network = It can use the network.
 consent-card-fact-session-network-when-allowed = Its commands start without the network. One that needs it has to be allowed first.
 # Said on a start request when the commands of the session can't reach the network.
 consent-card-fact-session-offline = Its commands can't use the network.
+# Said on a Notchling Agent start request in Plan mode: its commands have no network, but it can still read a web page, or use an MCP tool that only reads, when the user or a saved rule allows it.
+consent-card-fact-session-offline-plan = Its commands can't use the network. Reading a web page or a read-only MCP tool has to be allowed first.
 # Said on a start request that opens the session in the user's terminal, where the agent can't reach it.
 consent-card-fact-session-terminal = Opens in your terminal, where the agent can't send it messages.
 # Said on a start request: what the agent may do with the session it starts.

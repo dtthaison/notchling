@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 pub const DEFAULT_TOOL: &str = "claude";
 const DEFAULTS: &str = "defaults";
 const WHEN_ALLOWED: &str = "networkWhenAllowed";
+const READS_WHEN_ALLOWED: &str = "networkReadsWhenAllowed";
 const NOT_STARTED: &str = "the session didn't start";
 
 struct Hands<'a>(&'a Runner);
@@ -46,6 +47,8 @@ fn tool_of(change: &Value) -> Option<Tool> {
 fn network_of(change: &Value) -> Network {
     if change[WHEN_ALLOWED] == json!(true) {
         Network::WhenAllowed
+    } else if change[READS_WHEN_ALLOWED] == json!(true) {
+        Network::ReadsWhenAllowed
     } else if change["network"] == json!(false) {
         Network::Closed
     } else {
@@ -151,6 +154,9 @@ impl SessionAsks {
         if ready.network == Network::WhenAllowed {
             change[WHEN_ALLOWED] = json!(true);
         }
+        if ready.network == Network::ReadsWhenAllowed {
+            change[READS_WHEN_ALLOWED] = json!(true);
+        }
         self.open(caller, args, Action::Start, folder, change, trusts)
     }
 
@@ -173,6 +179,7 @@ impl SessionAsks {
             Some(match network_of(change) {
                 Network::Open => "consent-session-network",
                 Network::WhenAllowed => "consent-session-network-when-allowed",
+                Network::ReadsWhenAllowed => "consent-session-offline-plan",
                 Network::Closed => "consent-session-offline",
             }),
             Some(if on(Part::Terminal.key()) {

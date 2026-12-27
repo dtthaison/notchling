@@ -57,7 +57,7 @@ impl Starter for NotchlingStart {
             Some(effort) if !EFFORTS.contains(&effort) => Err(StartError::Usage(EFFORT_USAGE)),
             _ => Ok(Ready {
                 network: match start.mode.as_deref() {
-                    Some(PLAN) => Network::Closed,
+                    Some(PLAN) => Network::ReadsWhenAllowed,
                     _ => Network::WhenAllowed,
                 },
             }),

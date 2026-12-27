@@ -70,6 +70,7 @@ pub enum Asks {
 pub enum Network {
     Open,
     WhenAllowed,
+    ReadsWhenAllowed,
     Closed,
 }
 

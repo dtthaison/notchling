@@ -477,6 +477,7 @@ fn a_start_says_what_the_tool_may_do_and_a_removal_that_it_is_for_good() {
             t::consent::card_fact_session_network_when_allowed(),
         ),
         ("offline", t::consent::card_fact_session_offline()),
+        ("offline-plan", t::consent::card_fact_session_offline_plan()),
         ("terminal", t::consent::card_fact_session_terminal()),
         (
             "remove-for-good",

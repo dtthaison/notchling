@@ -4,6 +4,7 @@ const ASKS: &str = "consent-session-asks";
 const ACTS_ALONE: &str = "consent-session-acts-alone";
 const NETWORK: &str = "consent-session-network";
 const OFFLINE: &str = "consent-session-offline";
+const OFFLINE_PLAN: &str = "consent-session-offline-plan";
 const NETWORK_WHEN_ALLOWED: &str = "consent-session-network-when-allowed";
 const REVIEWER: &str = "consent-session-reviewer";
 const UNLISTED: &str = "consent-session-unlisted";
@@ -125,7 +126,7 @@ fn the_network_is_on_the_card_and_switched_later_withdraws_it() {
 #[test]
 fn a_mode_says_who_decides_and_what_the_network_does() {
     for (mode, asks, network) in [
-        ("plan", ASKS, OFFLINE),
+        ("plan", ASKS, OFFLINE_PLAN),
         ("ask", ASKS, NETWORK_WHEN_ALLOWED),
         ("edits", ASKS, NETWORK_WHEN_ALLOWED),
         ("auto", REVIEWER, NETWORK_WHEN_ALLOWED),
@@ -136,7 +137,7 @@ fn a_mode_says_who_decides_and_what_the_network_does() {
         for line in [ASKS, REVIEWER, ACTS_ALONE] {
             assert_eq!(says(&reply, line), line == asks, "{mode} {line}");
         }
-        for line in [NETWORK, OFFLINE, NETWORK_WHEN_ALLOWED] {
+        for line in [NETWORK, OFFLINE, OFFLINE_PLAN, NETWORK_WHEN_ALLOWED] {
             assert_eq!(says(&reply, line), line == network, "{mode} {line}");
         }
         let id = r.card_of(&reply);

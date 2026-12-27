@@ -139,7 +139,7 @@ pub fn failure_of(request: &Value, op: &str) -> Failure {
 const LOST_MESSAGE: &str = "The session started, but its first message wasn't delivered. Send it with `notchling session reply <id>`; the id is in the request's result.";
 const LOST_HANDOFF: &str = "The new session started, but the handoff from the old one wasn't delivered. Tell it what to do with `notchling session reply <id>`; the id is jobId in the request's result.";
 
-fn undelivered(request: &Value, op: &str) -> Option<Failure> {
+pub fn undelivered(request: &Value, op: &str) -> Option<Failure> {
     let result = request.get("result")?;
     if result.get("messageQueued") != Some(&json!(false)) {
         return None;

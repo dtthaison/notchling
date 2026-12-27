@@ -484,10 +484,17 @@ pub fn run(raw: &[String]) -> i32 {
         return contract::OK;
     }
     if first.get("free").and_then(Value::as_bool) == Some(true) {
+        if let Some(failure) = crate::consent_cli::undelivered(&first, op) {
+            return failure.report(json);
+        }
         if json {
             println!("{}", contract::pretty(&first));
         } else {
-            let id = first.get("session").and_then(Value::as_str).unwrap_or("");
+            let id = first
+                .pointer("/result/jobId")
+                .and_then(Value::as_str)
+                .or_else(|| first.get("session").and_then(Value::as_str))
+                .unwrap_or("");
             println!("{}", done_line(args.verb, true, id));
         }
         return contract::OK;

@@ -35,6 +35,7 @@ mod reads_verified_e2e;
 mod search_scope_e2e;
 mod serves_nobody;
 mod service_files;
+mod session_continue_cli;
 mod settings_e2e;
 mod shells_e2e;
 mod skills_e2e;

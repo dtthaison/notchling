@@ -288,6 +288,9 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
             Some(t::consent::card_fact_session_network_when_allowed().to_owned())
         }
         "consent-session-offline" => Some(t::consent::card_fact_session_offline().to_owned()),
+        "consent-session-offline-plan" => {
+            Some(t::consent::card_fact_session_offline_plan().to_owned())
+        }
         "consent-session-terminal" => Some(t::consent::card_fact_session_terminal().to_owned()),
         "consent-session-child" => Some(t::consent::card_fact_session_child().to_owned()),
         "consent-session-remove-for-good" => {
