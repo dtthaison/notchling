@@ -29,10 +29,7 @@ impl Others {
     }
 
     fn marking<'a>(mut self, rows: impl Iterator<Item = &'a Value>) -> Others {
-        let ids = rows
-            .filter(|row| flagged(row, "elsewhere"))
-            .filter_map(|row| row.get("id")?.as_str().map(str::to_owned));
-        self.elsewhere = Arc::new(ids.collect());
+        self.elsewhere = Arc::new(flagged_ids(rows, "elsewhere"));
         self
     }
 
@@ -56,6 +53,16 @@ impl Others {
 
 fn flagged(row: &Value, key: &str) -> bool {
     row.get(key).and_then(Value::as_bool) == Some(true)
+}
+
+fn flagged_ids<'a>(rows: impl Iterator<Item = &'a Value>, key: &str) -> BTreeSet<String> {
+    rows.filter(|row| flagged(row, key))
+        .filter_map(|row| row.get("id")?.as_str().map(str::to_owned))
+        .collect()
+}
+
+pub(super) fn jobs_over(list: &Value) -> BTreeSet<String> {
+    flagged_ids(list.as_array().into_iter().flatten(), "jobOver")
 }
 
 fn parsed<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Agent> {
@@ -113,6 +120,14 @@ impl Shared {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.others.is_none() {
             state.others = Some(list);
+            state.generation += 1;
+        }
+    }
+
+    pub(super) fn set_jobs_over(&self, jobs: BTreeSet<String>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if *state.jobs_over != jobs {
+            state.jobs_over = Arc::new(jobs);
             state.generation += 1;
         }
     }

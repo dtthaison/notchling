@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -131,6 +131,7 @@ pub struct View {
     pub shells: Vec<Agent>,
     pub remote_codex: Vec<Agent>,
     pub others: Option<Others>,
+    pub jobs_over: Arc<BTreeSet<String>>,
     pub prompts: Option<Vec<Value>>,
     pub tools: ToolLive,
     pub outbox: OutboxFeed,
@@ -175,6 +176,7 @@ struct State {
     shells: Vec<Agent>,
     remote_codex: Vec<Agent>,
     others: Option<Others>,
+    jobs_over: Arc<BTreeSet<String>>,
     prompts: Option<Vec<Value>>,
     tools: ToolLive,
     outbox: OutboxFeed,
@@ -243,6 +245,7 @@ impl Shared {
     fn apply(&self, event: Event) {
         match event.event.as_str() {
             topics::SESSIONS_CHANGED => {
+                self.set_jobs_over(others::jobs_over(&event.data));
                 if let Ok(agents) = serde_json::from_value::<Vec<Agent>>(event.data) {
                     self.set(Link::Daemon, Some(agents));
                 }
@@ -449,6 +452,7 @@ impl SessionSource {
                     shells: Vec::new(),
                     remote_codex: Vec::new(),
                     others: None,
+                    jobs_over: Arc::default(),
                     prompts: None,
                     tools: ToolLive::default(),
                     outbox: OutboxFeed::default(),
@@ -513,6 +517,7 @@ impl SessionSource {
             shells: state.shells.clone(),
             remote_codex: state.remote_codex.clone(),
             others: state.others.clone(),
+            jobs_over: state.jobs_over.clone(),
             prompts: state.prompts.clone(),
             tools: state.tools.clone(),
             outbox: state.outbox.clone(),
@@ -731,6 +736,7 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 remote_codex,
                 others,
                 first_others,
+                jobs_over,
                 prompts,
                 outbox,
                 asks,
@@ -744,6 +750,7 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 shared.set_shells(shells);
                 shared.set_remote_codex(remote_codex);
                 shared.set_others(others);
+                shared.set_jobs_over(jobs_over);
                 shared.reseed_outbox(outbox);
                 shared.reseed_asks(asks);
                 shared.set(Link::Daemon, Some(agents));

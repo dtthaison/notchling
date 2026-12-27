@@ -10,12 +10,16 @@ use crate::log_checks::InboxWarnings;
 use crate::log_ops::LogOps;
 use crate::log_rotate::{StderrLog, CHECK_EVERY};
 use crate::log_start;
+use crate::outbox_courier::{job_over, JobOver};
 use crate::signals;
 use notchling_bridge::net::ports as bridge_ports;
 use notchling_engine::logs::KeyStore;
 use notchling_engine::machines::roots::MachineRoots;
 use notchling_engine::organizations::Organizations;
-use notchling_engine::sessions::{config_dirs, names, ExitedStore, Monitor, Probes};
+use notchling_engine::sessions::fresh::job_state;
+use notchling_engine::sessions::{
+    config_dirs, names, Agent, AgentTarget, ExitedStore, Monitor, Probes,
+};
 use notchling_engine::settings::KeepFinished;
 use notchling_events::kinds::choices::SwitchName;
 use notchling_events::kinds::diagnostics::OrganizationsChecked;
@@ -124,6 +128,7 @@ impl FirstScan {
 struct Lister {
     layout: Layout,
     monitor: Monitor,
+    job_over: JobOver,
 }
 
 pub(crate) fn completed_window_ms(layout: &Layout) -> i64 {
@@ -140,7 +145,12 @@ impl Lister {
             layout.data_dir.join("daemon").join("exited-sessions.json"),
         ));
         monitor.completed_window_ms = completed_window_ms(&layout);
-        Lister { layout, monitor }
+        let ends = job_over(layout.roots());
+        Lister {
+            layout,
+            monitor,
+            job_over: ends,
+        }
     }
 
     fn poll(&mut self) -> Value {
@@ -154,7 +164,26 @@ impl Lister {
             .poll(&self.layout.roots(), &Probes::from_proc(), now_ms());
         let file = crate::session_asks::names::file(&self.layout.data_dir);
         names::apply(&names::NameStore::new(file).load(), &mut agents);
-        serde_json::to_value(agents).unwrap_or(Value::Array(Vec::new()))
+        let mut list = serde_json::to_value(&agents).unwrap_or(Value::Array(Vec::new()));
+        self.mark_jobs_over(&agents, &mut list);
+        list
+    }
+
+    fn mark_jobs_over(&self, agents: &[Agent], list: &mut Value) {
+        let roots = self.layout.roots();
+        let rows = list.as_array_mut().into_iter().flatten();
+        for (row, agent) in rows.zip(agents) {
+            let AgentTarget::Job(job) = &agent.target else {
+                continue;
+            };
+            if agent.headless || agent.node.is_some() {
+                continue;
+            }
+            let ended = matches!(job_state(&roots, job).as_deref(), Some("stopped" | "done"));
+            if ended && (self.job_over)(job) {
+                row["jobOver"] = Value::Bool(true);
+            }
+        }
     }
 
     fn watched(&self) -> Vec<PathBuf> {
@@ -657,6 +686,48 @@ mod tests {
         let lister = Lister::new(layout);
         assert_eq!(lister.watched(), vec![root.join("claude/jobs")]);
         assert!(lister.monitor.completed_window_ms > 1_000_000_000_000);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_lister_marks_the_jobs_that_have_ended() {
+        let root = std::env::temp_dir().join(format!("nl-lister-over-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (job, state) in [
+            ("stopped1", "stopped"),
+            ("done0001", "done"),
+            ("done0002", "done"),
+            ("working1", "working"),
+            ("failed01", "failed"),
+        ] {
+            let dir = root.join("claude/jobs").join(job);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("state.json"),
+                json!({"state": state, "sessionId": job, "cwd": "/w/app"}).to_string(),
+            )
+            .unwrap();
+        }
+        let running = root.join("claude/sessions");
+        std::fs::create_dir_all(&running).unwrap();
+        let pid = std::process::id();
+        std::fs::write(
+            running.join(format!("{pid}.json")),
+            json!({"pid": pid, "jobId": "done0002", "sessionId": "done0002"}).to_string(),
+        )
+        .unwrap();
+        let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
+        let rows = Lister::new(layout).poll();
+        let mut over: Vec<&str> = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["jobOver"] == true)
+            .filter_map(|row| row["id"].as_str())
+            .collect();
+        over.sort_unstable();
+        assert_eq!(rows.as_array().unwrap().len(), 5);
+        assert_eq!(over, ["done0001", "stopped1"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

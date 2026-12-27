@@ -30,6 +30,7 @@ pub(super) struct SessionState<'a> {
     pub working: bool,
     pub elsewhere: bool,
     pub desktop: bool,
+    pub job_over: bool,
 }
 
 pub(super) fn session_defaults(action: SessionAction) -> Result<(), &'static str> {

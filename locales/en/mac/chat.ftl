@@ -70,6 +70,10 @@ chat-session-already-open = This session is already open.
 chat-session-already-stopped = This session is already stopped.
 chat-session-no-turn = This session has no turn to interrupt.
 chat-session-resume-ended = Only an ended session with a saved conversation can resume.
+# Tooltip on the greyed-out Resume of a background session that still runs.
+chat-session-resume-running = This session is still running.
+# Tooltip on the greyed-out Resume of a background session that Claude Code marked as failed.
+chat-session-resume-failed = A failed session can’t resume.
 # Menu item that opens the sheet to continue a session on another account, model or tool.
 chat-continue-menu = Continue On…
 # Title of the sheet that continues a session on another account, model or tool.

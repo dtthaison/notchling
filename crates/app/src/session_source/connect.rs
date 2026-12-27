@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use notchling_engine::sessions::Agent;
@@ -18,6 +19,7 @@ pub(super) struct Connected {
     pub remote_codex: Vec<Agent>,
     pub others: Option<Others>,
     pub first_others: Option<FirstList>,
+    pub jobs_over: BTreeSet<String>,
     pub prompts: Option<Vec<Value>>,
     pub outbox: OutboxFeed,
     pub asks: AskFeed,
@@ -70,10 +72,15 @@ pub(super) fn connect(
         Err(e) => return Err(e),
     };
     let first_others = others::subscribe(&mut client)?.then(|| FirstList::ask(config, &options));
-    let (mut agents, mut shells, mut codex) = split_remote(client.call_as::<Vec<Agent>>(
+    let listed = client.call(
         ops::SESSIONS_LIST,
         serde_json::json!({"remote": ["shell", "codex"]}),
-    )?);
+    )?;
+    let mut jobs_over = others::jobs_over(&listed);
+    let (mut agents, mut shells, mut codex) = split_remote(
+        serde_json::from_value::<Vec<Agent>>(listed)
+            .map_err(|e| ClientError::Protocol(e.to_string()))?,
+    );
     let mut outbox = OutboxFeed::default();
     if outboxed {
         match client.call(ops::OUTBOX_LIST, serde_json::json!({})) {
@@ -103,6 +110,7 @@ pub(super) fn connect(
     while let Some(event) = client.next_event(Duration::ZERO)? {
         match event.event.as_str() {
             topics::SESSIONS_CHANGED => {
+                jobs_over = others::jobs_over(&event.data);
                 if let Ok(newer) = serde_json::from_value(event.data) {
                     agents = newer;
                 }
@@ -146,6 +154,7 @@ pub(super) fn connect(
         remote_codex: codex,
         others,
         first_others,
+        jobs_over,
         prompts,
         outbox,
         asks,
