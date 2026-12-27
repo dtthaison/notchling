@@ -332,8 +332,8 @@ accounts-move-all-restarted = The sessions it had stopped were started again in 
 # Follows the reason Move All did nothing, when a session it had stopped couldn't be started again. $names is a comma-separated list of session names.
 accounts-move-all-stay-stopped = These are stopped and couldn't be started again: { $names }. Resume them in Chat.
 
-# Why a session move, Move All or removing a lane did not start: another one is still running.
-accounts-sessions-moving = Another session move is still running. Try again in a moment.
+# Why a session move, Move All or removing a lane did not start: another one, or the restart of a session it would touch, is still running.
+accounts-sessions-moving = Another session move or restart is still running. Try again in a moment.
 
 # On a session that Move All stopped, couldn't move, and couldn't start again in its lane. $why is the error.
 accounts-move-all-not-back = Stopped, but couldn't start it again in its lane: { $why }

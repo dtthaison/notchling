@@ -29,10 +29,7 @@ impl Others {
     }
 
     fn marking<'a>(mut self, rows: impl Iterator<Item = &'a Value>) -> Others {
-        let ids = rows
-            .filter(|row| flagged(row, "elsewhere"))
-            .filter_map(|row| row.get("id")?.as_str().map(str::to_owned));
-        self.elsewhere = Arc::new(ids.collect());
+        self.elsewhere = Arc::new(flagged_ids(rows, "elsewhere"));
         self
     }
 
@@ -56,6 +53,40 @@ impl Others {
 
 fn flagged(row: &Value, key: &str) -> bool {
     row.get(key).and_then(Value::as_bool) == Some(true)
+}
+
+fn flagged_ids<'a>(rows: impl Iterator<Item = &'a Value>, key: &str) -> BTreeSet<String> {
+    ids_where(rows, |row| flagged(row, key))
+}
+
+fn ids_where<'a>(
+    rows: impl Iterator<Item = &'a Value>,
+    wanted: impl Fn(&Value) -> bool,
+) -> BTreeSet<String> {
+    rows.filter(|row| wanted(row))
+        .filter_map(|row| row.get("id")?.as_str().map(str::to_owned))
+        .collect()
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JobMarks {
+    pub over: BTreeSet<String>,
+    pub unsure: BTreeSet<String>,
+    pub continued: BTreeSet<String>,
+}
+
+impl JobMarks {
+    pub(super) fn of(list: &Value) -> JobMarks {
+        let rows = || list.as_array().into_iter().flatten();
+        let marked = |key: &str| flagged_ids(rows(), key);
+        JobMarks {
+            over: marked("jobOver"),
+            unsure: marked("jobUnsure"),
+            continued: ids_where(rows(), |row| {
+                row.get("jobContinued").is_some_and(Value::is_object)
+            }),
+        }
+    }
 }
 
 fn parsed<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Agent> {
@@ -113,6 +144,14 @@ impl Shared {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.others.is_none() {
             state.others = Some(list);
+            state.generation += 1;
+        }
+    }
+
+    pub(super) fn set_job_marks(&self, marks: JobMarks) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if *state.job_marks != marks {
+            state.job_marks = Arc::new(marks);
             state.generation += 1;
         }
     }

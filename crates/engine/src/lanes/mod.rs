@@ -13,7 +13,7 @@ mod relink;
 mod turn;
 pub use records::Leaving;
 pub use relink::{relink, Relinked};
-pub use turn::{take_turn, Turn, TURN_WAIT};
+pub use turn::{take_turn, Claim, Turn, TURN_WAIT};
 
 pub const VARIABLE: &str = "CLAUDE_CONFIG_DIR";
 pub const SERVICE_PREFIX: &str = "Claude Code-credentials-";

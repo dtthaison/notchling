@@ -27,3 +27,25 @@ fn a_waiting_turn_starts_when_the_one_before_it_ends() {
         assert!(next.join().unwrap());
     });
 }
+
+#[test]
+fn a_claim_outlives_its_turn_and_ends_when_it_is_dropped_also_by_a_panic() {
+    let tmp = TempDir::new("turn-claim");
+    let (mine, other) = (tmp.path("a/lanes.json"), tmp.path("b/lanes.json"));
+    let turn = take_turn(&mine, Duration::ZERO).unwrap();
+    let claim = turn.claim("job-1", Some("/lanes/b")).unwrap();
+    assert!(turn.claim("job-1", None).is_none(), "one at a time");
+    drop(turn);
+    let turn = take_turn(&mine, Duration::ZERO).unwrap();
+    assert!(turn.claimed("job-1") && turn.claimed_in("/lanes/b"));
+    assert!(!turn.claimed("job-2") && !turn.claimed_in("/lanes/c"));
+    let theirs = take_turn(&other, Duration::ZERO).unwrap();
+    assert!(!theirs.claimed("job-1"), "another Notchling folder");
+    drop(claim);
+    assert!(!turn.claimed("job-1"));
+    let broken = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _claim = turn.claim("job-1", None).unwrap();
+        panic!("the restart broke");
+    }));
+    assert!(broken.is_err() && !turn.claimed("job-1"));
+}

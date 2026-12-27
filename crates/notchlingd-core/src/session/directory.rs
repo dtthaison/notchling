@@ -1,6 +1,7 @@
 use crate::agent_launch::Listed;
 use notchling_agent::defaults::Defaults;
 use notchling_engine::control::slash::SlashCommand;
+use notchling_engine::sessions::fresh::Later;
 use notchling_local_api::ApiError;
 use serde_json::json;
 
@@ -16,8 +17,11 @@ pub enum Offered {
 pub enum TargetState {
     #[default]
     Running,
+    Unsure,
+    Stopped,
     Resumable,
     Ended,
+    Continued,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +39,21 @@ pub trait Directory: Send + Sync {
     fn find(&self, id: &str) -> Option<Target>;
     fn find_removable(&self, id: &str) -> Option<Target> {
         self.find(id)
+    }
+    fn keeps_stops(&self, _target: &Target) -> bool {
+        false
+    }
+    fn starting(&self, _target: &Target) -> bool {
+        false
+    }
+    fn stop_of(&self, _target: &Target) -> Option<String> {
+        None
+    }
+    fn stop_made(&self, target: &Target) -> Option<String> {
+        self.stop_of(target)
+    }
+    fn continued_in(&self, _target: &Target) -> Option<Later> {
+        None
     }
     fn organization(&self, folder: &str) -> String;
     fn trusted(&self, tool: &str, folder: &str) -> bool;

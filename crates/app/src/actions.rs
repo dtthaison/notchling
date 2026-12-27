@@ -29,6 +29,7 @@ pub const CODE_CALL_TIMEOUT: Duration = Duration::from_secs(300);
 pub const CHECKS_RUN_CALL_TIMEOUT: Duration =
     Duration::from_secs(notchling_engine::checks::config::MAX_BUDGET_SECONDS + 60);
 pub const LANE_SERVICE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
+pub const RESUME_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const PROMOTE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const TAILSCALE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const MACHINES_APPLY_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
@@ -99,6 +100,8 @@ pub fn call_timeout(op: &str) -> Duration {
         COST_APPLY_CALL_TIMEOUT
     } else if op == ops::LANES_RESTART_SERVICE {
         LANE_SERVICE_CALL_TIMEOUT
+    } else if op == ops::SESSION_RESUME {
+        RESUME_CALL_TIMEOUT
     } else if (op.starts_with("session.") && op != ops::SESSION_SEND)
         || op == ops::FOLDER_TRUST
         || op == ops::CLUSTER_FOLLOW
@@ -414,6 +417,16 @@ mod tests {
                 > notchling_engine::control::lane_service::STOP_TIMEOUT_SECS
                     + notchling_engine::control::lane_service::END_WAIT_MS / 1000
         );
+    }
+
+    #[test]
+    fn a_resume_outlives_the_restart_it_waits_for() {
+        let restart = notchling_engine::control::session::START_STOP_TIMEOUT_SECS;
+        for id in ["job-a", "0123456789abcdef/job-a"] {
+            let waits = call_timeout_for(ops::SESSION_RESUME, &json!({"id": id}));
+            assert_eq!(waits, RESUME_CALL_TIMEOUT, "{id}");
+            assert!(waits.as_secs() >= restart + 30, "{id}");
+        }
     }
 
     #[test]

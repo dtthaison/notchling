@@ -1,4 +1,5 @@
 pub const EXITED: &str = "Exited";
+pub const FAILED_LABELS: [&str; 2] = ["Failed", "Error"];
 pub const ENDED_LABELS: [&str; 12] = [
     EXITED,
     "Stopped",
