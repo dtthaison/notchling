@@ -84,6 +84,7 @@ pub struct ChatTools {
     pub gate: SendGate,
     pub error: Option<String>,
     pub unknown_slash: Option<(String, String, bool)>,
+    pub command_note: Option<String>,
     pub agy_channel: String,
     pub agy_remote_in: String,
     pub agy_note: Option<(String, &'static str)>,
@@ -147,6 +148,7 @@ impl ChatTools {
             gate: SendGate::default(),
             error: None,
             unknown_slash: None,
+            command_note: None,
             agy_channel: String::new(),
             agy_remote_in: String::new(),
             agy_note: None,
@@ -514,7 +516,9 @@ impl ChatView {
         }
         if anyway {
             self.tools.unknown_slash.take_if(|(row, _, _)| *row == id);
-        } else if from_box && self.hold_unknown_slash(&session, &text, cx) {
+        }
+        let checked = !anyway || self.command_note_for(&session, &text).is_some();
+        if from_box && checked && self.hold_unknown_slash(&session, &text, cx) {
             return;
         }
         let tool = super::tool::adapter(&session);

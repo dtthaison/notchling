@@ -10,8 +10,9 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 
 use super::super::ChatView;
+use crate::accounts::model::CODEX;
 use crate::actions::{Actions, Transport};
-use crate::chat::data::DataRoot;
+use crate::chat::data::{DataRoot, Session, Tool};
 use crate::mac::shell::AppActions;
 use crate::session_source::SessionSource;
 
@@ -125,10 +126,114 @@ fn send_anyway_sends_the_command_as_typed(cx: &mut TestAppContext) {
     );
 }
 
+fn open_codex_draft(chat: &Entity<ChatView>, window: &mut VisualTestContext) {
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.open_draft(CODEX, "work/codex-draft", None, cx)
+        })
+    });
+    settle(window);
+}
+
+fn codex_sends(calls: &Calls) -> Vec<String> {
+    calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.0 == "codex.send")
+        .filter_map(|c| c.1["text"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[gpui::test]
+fn a_command_codex_would_read_as_text_is_held_and_never_sent_as_typed(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx);
+    open_codex_draft(&chat, &mut window);
+    type_text(&chat, &mut window, "/review");
+    assert_eq!(codex_sends(&calls), Vec::<String>::new());
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert_eq!(view.tools.editor.read(cx).text(), "/review");
+        assert!(view.tools.unknown_slash.is_some());
+    });
+    window.update(|_, cx| chat.update(cx, |view, cx| view.send_anyway(cx)));
+    settle(&mut window);
+    assert_eq!(codex_sends(&calls), Vec::<String>::new());
+    window.update(|_, cx| chat.update(cx, |view, cx| view.send_as_text(cx)));
+    settle(&mut window);
+    let text = format!("{} /review", t::chat::slash_text_lead());
+    assert_eq!(codex_sends(&calls), [text]);
+}
+
 #[gpui::test]
 fn a_known_command_is_not_held(cx: &mut TestAppContext) {
     let (chat, mut window, calls) = open(cx);
     type_text(&chat, &mut window, "/compact");
     assert_eq!(sent(&calls).len(), 1);
     window.update(|_, cx| assert!(chat.read(cx).tools.unknown_slash.is_none()));
+}
+
+fn open_agent_session(chat: &Entity<ChatView>, window: &mut VisualTestContext) {
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            let mut agent = view.selected_session().unwrap().agent.clone();
+            agent.id = "notchling:s1".to_owned();
+            agent.node = None;
+            agent.config_dir = None;
+            view.sessions.push(Session {
+                agent,
+                tool: Tool::Notchling,
+                transcript: None,
+            });
+            view.selected = Some("notchling:s1".to_owned());
+            cx.notify();
+        })
+    });
+    settle(window);
+}
+
+fn commands_run(calls: &Calls) -> Vec<Value> {
+    calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.0 == "session.command")
+        .map(|c| c.1.clone())
+        .collect()
+}
+
+#[gpui::test]
+fn compact_in_a_notchling_agent_chat_runs_the_compaction(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx);
+    open_agent_session(&chat, &mut window);
+    type_text(&chat, &mut window, "/compact keep the tests");
+    assert_eq!(
+        commands_run(&calls),
+        [json!({"id": "notchling:s1", "command": "/compact keep the tests"})]
+    );
+    assert!(sent(&calls).is_empty());
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert!(view.tools.unknown_slash.is_none());
+        assert_eq!(view.tools.editor.read(cx).text(), "");
+    });
+}
+
+#[gpui::test]
+fn a_command_with_a_picker_names_the_picker_and_no_terminal_command(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx);
+    open_agent_session(&chat, &mut window);
+    for (command, picker) in [
+        ("/model b", "model picker"),
+        ("/effort", "effort picker"),
+        ("/mode plan", "mode picker"),
+    ] {
+        type_text(&chat, &mut window, command);
+        let note = window.update(|_, cx| chat.read(cx).tools.command_note.clone());
+        let note = note.unwrap_or_default();
+        assert!(note.contains(picker), "{command}: {note}");
+        assert!(!note.contains("notchling"), "{command}: {note}");
+    }
+    assert!(commands_run(&calls).is_empty());
+    assert!(sent(&calls).is_empty());
 }

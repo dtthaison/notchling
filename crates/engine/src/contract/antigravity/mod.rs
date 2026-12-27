@@ -1,7 +1,9 @@
+use super::commands::Commands;
 use super::subagents::Subagents;
 use super::{Capability, Provider, Removal, Support, Tool};
 
 pub mod chrome;
+pub mod commands;
 pub mod start;
 pub mod subagents;
 pub mod support;
@@ -40,6 +42,10 @@ impl Provider for AntigravityProvider {
 
     fn support(&self, c: Capability) -> Support {
         support::support(c)
+    }
+
+    fn commands(&self) -> &'static dyn Commands {
+        &commands::AntigravityCommands
     }
 
     fn wired(&self) -> &'static [Capability] {

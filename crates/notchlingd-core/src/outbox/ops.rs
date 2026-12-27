@@ -10,6 +10,7 @@ use crate::outbox_rows::{keeps_note, position_of, positions, receipt, reply_via,
 use crate::outbox_runners::{delivery_options, Hosted};
 use crate::outbox_settle::Settle;
 use notchling_cluster::Qualified;
+use notchling_engine::contract::commands::Ground;
 use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::control::slash::opens_menu;
 use notchling_engine::outbox::{
@@ -29,6 +30,7 @@ use notchling_events::{scope, Event, Ref, Session};
 use notchling_local_api::{bound_identity, ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 pub type Wake = Arc<dyn Fn(&str) + Send + Sync>;
@@ -79,6 +81,7 @@ pub struct OutboxOps {
     tell: Mutex<Option<Tell>>,
     remote: Mutex<Option<Arc<dyn RemoteRows>>>,
     codex_check: OnceLock<Check>,
+    codex_home: OnceLock<PathBuf>,
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
     agy_flight: OnceLock<Arc<dyn Flight>>,
@@ -203,6 +206,7 @@ impl OutboxOps {
             tell: Mutex::new(None),
             remote: Mutex::new(None),
             codex_check: OnceLock::new(),
+            codex_home: OnceLock::new(),
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
             agy_flight: OnceLock::new(),
@@ -348,6 +352,24 @@ impl OutboxOps {
 
     pub fn set_codex_check(&self, check: Check) {
         let _ = self.codex_check.set(check);
+    }
+
+    pub fn set_codex_home(&self, home: PathBuf) {
+        let _ = self.codex_home.set(home);
+    }
+
+    pub(super) fn refuse_command(&self, tool: Tool, text: &str) -> Result<(), ApiError> {
+        refuse_menu(tool, text)?;
+        let (Some(home), Some(listed)) =
+            (self.roots.main_dir.parent(), RowTool::parse(tool.as_str()))
+        else {
+            return Ok(());
+        };
+        let ground = Ground {
+            codex_home: self.codex_home.get().map(PathBuf::as_path),
+            ..Ground::at(home, "")
+        };
+        crate::command_routes::refuse_listed(listed, text, &ground)
     }
 
     pub fn set_agy_check(&self, check: Check) {
@@ -625,7 +647,7 @@ impl OutboxOps {
                 key
             }
         };
-        refuse_menu(tool, text)?;
+        self.refuse_command(tool, text)?;
         Ok(Target { key, tool })
     }
 
@@ -796,7 +818,7 @@ impl OutboxOps {
         let text = text_arg(args, "text")?;
         check_text(text)?;
         let row = self.row(args)?;
-        refuse_menu(row.tool, text)?;
+        self.refuse_command(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
         let (_claim, fresh) = self.claim_to_edit(&row, from)?;
         match self.change(&row.id, whose, || match fresh {
@@ -952,6 +974,9 @@ mod asks_tests;
 #[cfg(test)]
 #[path = "blank_tests.rs"]
 mod blank_tests;
+#[cfg(test)]
+#[path = "command_tests.rs"]
+mod command_tests;
 #[path = "ops_hosted.rs"]
 mod hosted;
 pub(crate) use hosted::take_back_held;

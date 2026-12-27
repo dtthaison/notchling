@@ -74,6 +74,7 @@ fn every_change_has_its_own_word() {
             stop: None,
             compacted: None,
             error: None,
+            reason: None,
         },
     ]
     .iter()
@@ -91,6 +92,7 @@ fn a_compaction_is_published_as_one_and_not_as_a_finished_turn() {
             stop: None,
             compacted: None,
             error: None,
+            reason: None,
         },
     );
     sink.changed(
@@ -99,6 +101,7 @@ fn a_compaction_is_published_as_one_and_not_as_a_finished_turn() {
             stop: None,
             compacted: None,
             error: Some("no summary".into()),
+            reason: None,
         },
     );
     let events = room.named(topics::SESSION_CHANGED);

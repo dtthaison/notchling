@@ -1,3 +1,5 @@
+#[path = "routes.rs"]
+pub(crate) mod command_routes;
 #[path = "asks.rs"]
 pub mod session_asks;
 #[path = "children.rs"]

@@ -96,7 +96,7 @@ impl Drop for Unborn<'_> {
     }
 }
 
-fn closed() -> String {
+pub(super) fn closed() -> String {
     format!("{NAME} was closed.")
 }
 
@@ -388,7 +388,12 @@ impl Inner {
         wire.request(
             "initialize",
             params,
-            Box::new(move |r| ready(&runner, &l, r.map(|_| ()))),
+            Box::new(move |r| {
+                if let Ok(reply) = &r {
+                    l.lock().announced(reply);
+                }
+                ready(&runner, &l, r.map(|_| ()))
+            }),
         );
         Ok((live, true))
     }

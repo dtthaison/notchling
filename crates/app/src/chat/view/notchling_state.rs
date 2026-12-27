@@ -8,8 +8,10 @@ use notchling_locale as t;
 use super::ChatView;
 use crate::acting::Request;
 use crate::chat::send_gate::Job;
+use crate::chat::slash_menu::compacts;
 use crate::tools::agent_state::{self, HostState};
-use crate::tools::requests::{agent_set_option, agent_state, NOTCHLING_PREFIX};
+use crate::tools::requests::{agent_set_option, agent_state, is_draft, NOTCHLING_PREFIX};
+use notchling_engine::contract::Tool as Contract;
 
 const POLL_MS: u64 = 600;
 
@@ -50,6 +52,41 @@ impl ChatView {
             },
             cx,
         );
+    }
+
+    pub(super) fn compact_agent(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        if self
+            .tools
+            .editing
+            .as_ref()
+            .is_some_and(|e| e.chat_row == id)
+        {
+            return false;
+        }
+        if is_draft(id) {
+            self.tools.error = Some(t::chat::slash_compact_nothing().to_owned());
+            cx.notify();
+            return true;
+        }
+        if compacts(Contract::Notchling, self.tools.draft(id)) {
+            self.put_draft(id, String::new(), cx);
+            self.set_attached(id, &[], cx);
+        }
+        let asked = id.to_owned();
+        self.spawn_send(
+            id,
+            Job::Other,
+            Request::command(id, text.trim()),
+            move |view, result, cx| {
+                if let Err(message) = result {
+                    view.tools.error = Some(message);
+                }
+                view.refresh_notchling(&asked, cx);
+                view.reload_now(cx);
+            },
+            cx,
+        );
+        true
     }
 
     pub(super) fn refresh_notchling(&mut self, id: &str, cx: &mut Context<Self>) {

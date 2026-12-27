@@ -278,6 +278,9 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         )),
         "consent-session-mode" => Some(t::consent::card_fact_session_mode(text(args, "mode")?)),
         "consent-session-untrusted" => Some(t::consent::card_fact_session_untrusted().to_owned()),
+        "consent-session-unknown-command" => {
+            Some(t::consent::card_fact_session_unknown_command().to_owned())
+        }
         "consent-session-trusts" => Some(t::consent::card_fact_session_trusts().to_owned()),
         "consent-session-unlisted" => Some(t::consent::card_fact_session_unlisted().to_owned()),
         "consent-session-asks" => Some(t::consent::card_fact_session_asks().to_owned()),

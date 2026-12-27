@@ -57,6 +57,52 @@ pub fn unknown_for(
     notchling_engine::control::slash::unknown_word(text, &commands)
 }
 
+fn picker_note(command: &str, option: &str) -> String {
+    use notchling_locale::chat as words;
+    match option {
+        "model" => words::slash_pick_model(command),
+        "effort" => words::slash_pick_effort(command),
+        _ => words::slash_pick_mode(command),
+    }
+}
+
+pub fn compacts(tool: notchling_engine::contract::Tool, text: &str) -> bool {
+    use notchling_engine::contract::commands::{split, SlashRoute};
+    use notchling_engine::contract::ToolCommands;
+    if notchling_engine::control::slash::word_of(text).is_none() {
+        return false;
+    }
+    let (name, rest) = split(text);
+    tool.slash_route(name, rest) == SlashRoute::Compact
+}
+
+pub fn not_a_message(
+    tool: notchling_engine::contract::Tool,
+    home: &std::path::Path,
+    codex_home: &std::path::Path,
+    cwd: &str,
+    text: &str,
+) -> Option<String> {
+    use notchling_engine::contract::commands::{split, unknown_among, Ground, SendBy, SlashRoute};
+    use notchling_engine::contract::ToolCommands;
+    if tool.command_send_by() == SendBy::Terminal {
+        return None;
+    }
+    notchling_engine::control::slash::word_of(text)?;
+    let (name, rest) = split(text);
+    let words = match tool.slash_route(name, rest) {
+        SlashRoute::Compact => return None,
+        SlashRoute::Option(option) => picker_note(&format!("/{name}"), option),
+        route => route.refusal(name, tool.title())?.0,
+    };
+    let ground = Ground {
+        codex_home: Some(codex_home),
+        ..Ground::at(home, cwd)
+    };
+    let listed = tool.commands(&ground).ok()?;
+    unknown_among(text, &listed).is_none().then_some(words)
+}
+
 pub fn picked(command: &SlashCommand) -> String {
     format!("/{} ", command.name)
 }

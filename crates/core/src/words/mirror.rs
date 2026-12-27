@@ -50,6 +50,54 @@ pub mod chat {
     pub fn folder_gone(path: &str) -> String {
         say("chat-folder-gone", &[Arg::Str(path)])
     }
+
+    pub fn slash_agent_compact() -> &'static str {
+        text("chat-slash-agent-compact")
+    }
+
+    pub fn slash_agent_effort() -> &'static str {
+        text("chat-slash-agent-effort")
+    }
+
+    pub fn slash_agent_mode() -> &'static str {
+        text("chat-slash-agent-mode")
+    }
+
+    pub fn slash_agent_model() -> &'static str {
+        text("chat-slash-agent-model")
+    }
+
+    pub fn slash_agent_todos() -> &'static str {
+        text("chat-slash-agent-todos")
+    }
+
+    pub fn slash_compact_nothing() -> &'static str {
+        text("chat-slash-compact-nothing")
+    }
+
+    pub fn slash_delete(command: &str) -> String {
+        say("chat-slash-delete", &[Arg::Str(command)])
+    }
+
+    pub fn slash_model_picker(command: &str) -> String {
+        say("chat-slash-model-picker", &[Arg::Str(command)])
+    }
+
+    pub fn slash_new_session(command: &str) -> String {
+        say("chat-slash-new-session", &[Arg::Str(command)])
+    }
+
+    pub fn slash_nothing(command: &str) -> String {
+        say("chat-slash-nothing", &[Arg::Str(command)])
+    }
+
+    pub fn slash_terminal(command: &str, tool: &str) -> String {
+        say("chat-slash-terminal", &[Arg::Str(command), Arg::Str(tool)])
+    }
+
+    pub fn slash_use_command(command: &str) -> String {
+        say("chat-slash-use-command", &[Arg::Str(command)])
+    }
 }
 
 pub mod cluster {

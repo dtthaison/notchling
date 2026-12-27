@@ -1,5 +1,6 @@
 use super::sink::{Change, Delivery, Event, Route, RunError, Timing};
 use crate::tools::acp::{asked_id, ConfigOption, Permission};
+use crate::words::chat as words;
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
@@ -51,6 +52,14 @@ pub(super) struct Held {
     pub(super) delivery: Delivery,
 }
 
+#[derive(Default)]
+struct Compaction {
+    since: f64,
+    asked: bool,
+    announced: bool,
+    stopped: bool,
+}
+
 struct Asked {
     outbox: String,
     accepted: bool,
@@ -87,7 +96,8 @@ pub(super) struct St {
     held: Vec<Held>,
     asked: Option<Asked>,
     turns: usize,
-    compacting: bool,
+    can_compact: bool,
+    compaction: Option<Compaction>,
     posts: Vec<Post>,
     shown: bool,
     loads: Vec<Sender<Result<(), RunError>>>,
@@ -115,19 +125,41 @@ fn left_open((id, mut result): Reply) -> Reply {
     (id, result)
 }
 
-fn over(
-    compaction: bool,
-    stop: Option<String>,
-    compacted: Option<bool>,
-    error: Option<String>,
-) -> Change {
-    match compaction {
-        true => Change::Compacted {
-            stop,
-            compacted,
-            error,
-        },
-        false => Change::TurnEnded { stop, error },
+fn ended(result: Result<Value, String>) -> (Option<String>, Option<String>) {
+    match result {
+        Ok(r) => (
+            r.get("stopReason")
+                .and_then(Value::as_str)
+                .map(String::from),
+            None,
+        ),
+        Err(e) => (None, Some(e)),
+    }
+}
+
+fn answered(result: Result<Value, String>, stopped: bool) -> (Change, Result<(), String>) {
+    let reply = result.as_ref();
+    let compacted = reply.is_ok_and(|r| r["compacted"].as_bool() != Some(false));
+    let told = |stop: &str, error: Option<String>, reason: Option<String>| Change::Compacted {
+        stop: Some(stop.to_string()),
+        compacted: Some(compacted),
+        error,
+        reason,
+    };
+    if compacted {
+        return (told("end_turn", None, None), Ok(()));
+    }
+    if stopped {
+        return (told("cancelled", None, None), Ok(()));
+    }
+    match result {
+        Ok(reply) => {
+            let reason = reply["reason"].as_str().map(String::from);
+            let why = reason.clone();
+            let why = why.unwrap_or_else(|| words::slash_compact_nothing().to_string());
+            (told("end_turn", None, reason), Err(why))
+        }
+        Err(e) => (told("end_turn", Some(e.clone()), None), Err(e)),
     }
 }
 
@@ -151,7 +183,8 @@ impl St {
             held: Vec::new(),
             asked: None,
             turns: 0,
-            compacting: false,
+            can_compact: false,
+            compaction: None,
             posts: Vec::new(),
             shown: false,
             loads: Vec::new(),
@@ -204,25 +237,96 @@ impl St {
         self.asked.is_some() || self.turns > 0
     }
 
+    fn accepted_prompt(&self) -> bool {
+        self.asked.as_ref().is_some_and(|a| a.accepted)
+    }
+
     fn running(&self) -> bool {
-        self.turns > 0 || self.asked.as_ref().is_some_and(|a| a.accepted)
+        self.turns > 0 || self.compaction.is_some() || self.accepted_prompt()
     }
 
     fn busy(&self) -> bool {
-        self.in_turn() || !self.posts.is_empty()
+        self.in_turn() || self.compaction.is_some() || !self.posts.is_empty()
     }
 
     fn only_compacting(&self) -> bool {
-        let accepted = self.asked.as_ref().is_some_and(|a| a.accepted);
-        self.compacting && self.turns == 1 && !accepted
+        self.compaction.is_some() && self.turns == 0 && !self.accepted_prompt()
     }
 
     pub(super) fn turn_runs(&self) -> bool {
         self.phase.turn() && !self.only_compacting()
     }
 
-    pub(super) fn compacts(&self) -> bool {
+    pub(super) fn compacting(&self) -> bool {
         self.phase.turn() && self.only_compacting()
+    }
+
+    fn compaction_since(&mut self, now: f64) -> &mut Compaction {
+        self.compaction.get_or_insert_with(|| Compaction {
+            since: now,
+            ..Compaction::default()
+        })
+    }
+
+    pub(super) fn compaction_asked(&mut self, now: f64) {
+        self.compaction_since(now).asked = true;
+        self.last_used = now;
+        self.sync();
+    }
+
+    pub(super) fn compaction_answered(
+        &mut self,
+        now: f64,
+        result: Result<Value, String>,
+    ) -> Result<(), String> {
+        let asked = self.compaction.as_mut().filter(|c| c.asked);
+        let stopped = asked.as_ref().is_some_and(|c| c.stopped);
+        let (told, outcome) = answered(result, stopped);
+        if let Some(compaction) = asked {
+            compaction.asked = false;
+            if !compaction.announced {
+                self.compaction_over(now, told);
+            }
+        }
+        outcome
+    }
+
+    fn announced_ended(
+        &mut self,
+        now: f64,
+        result: Result<Value, String>,
+        compacted: Option<bool>,
+    ) {
+        let announced = self.compaction.as_mut().filter(|c| c.announced);
+        let Some(compaction) = announced else {
+            return;
+        };
+        compaction.announced = false;
+        if compaction.asked {
+            return;
+        }
+        let (stop, error) = ended(result);
+        let told = Change::Compacted {
+            stop,
+            compacted,
+            error,
+            reason: None,
+        };
+        self.compaction_over(now, told);
+    }
+
+    fn compaction_over(&mut self, now: f64, told: Change) {
+        self.compaction = None;
+        self.last_used = now;
+        self.shown = false;
+        self.say(told);
+        self.sync();
+    }
+
+    pub(super) fn compaction_overdue(&self, now: f64, limit: f64) -> bool {
+        self.compaction
+            .as_ref()
+            .is_some_and(|c| now - c.since > limit)
     }
 
     fn sync(&mut self) {
@@ -246,8 +350,10 @@ impl St {
         if matches!(self.phase, Phase::Starting | Phase::Loading | Phase::Gone) {
             return;
         }
-        self.turns += 1;
-        self.compacting |= compaction;
+        match compaction {
+            true => self.compaction_since(now).announced = true,
+            false => self.turns += 1,
+        }
         self.last_used = now;
         self.sync();
     }
@@ -259,12 +365,14 @@ impl St {
         compaction: bool,
         compacted: Option<bool>,
     ) {
+        if compaction {
+            return self.announced_ended(now, result, compacted);
+        }
         if self.turns == 0 {
             return;
         }
         self.turns -= 1;
-        self.compacting &= !compaction;
-        self.end(now, result, compaction, compacted);
+        self.end(now, result);
     }
 
     pub(super) fn posted(&mut self, now: f64, outbox: &str) {
@@ -317,6 +425,15 @@ impl St {
             }
             _ => false,
         }
+    }
+
+    pub(super) fn announced(&mut self, reply: &Value) {
+        let meta = reply.pointer("/agentCapabilities/_meta/notchling/compact");
+        self.can_compact = meta.and_then(Value::as_bool) == Some(true);
+    }
+
+    pub(super) fn can_compact(&self) -> bool {
+        self.can_compact
     }
 
     pub(super) fn loading(&self) -> bool {
@@ -445,34 +562,20 @@ impl St {
             self.shown = true;
             self.say(Change::Working);
         }
-        if own || self.turns == 0 {
-            self.end(now, result, false, None);
+        if own || (self.turns == 0 && self.compaction.is_none()) {
+            self.end(now, result);
         } else {
             self.sync();
         }
     }
 
-    fn end(
-        &mut self,
-        now: f64,
-        result: Result<Value, String>,
-        compaction: bool,
-        compacted: Option<bool>,
-    ) {
+    fn end(&mut self, now: f64, result: Result<Value, String>) {
         self.last_used = now;
         self.settle();
-        let (stop, error) = match result {
-            Ok(r) => (
-                r.get("stopReason")
-                    .and_then(Value::as_str)
-                    .map(String::from),
-                None,
-            ),
-            Err(e) => (None, Some(e)),
-        };
+        let (stop, error) = ended(result);
         if self.shown {
             self.shown = false;
-            self.say(over(compaction, stop, compacted, error));
+            self.say(Change::TurnEnded { stop, error });
         }
         self.sync();
     }
@@ -613,6 +716,9 @@ impl St {
     }
 
     pub(super) fn cancel(&mut self) -> (Vec<Reply>, bool) {
+        if let Some(compaction) = self.compaction.as_mut() {
+            compaction.stopped = true;
+        }
         (self.settle(), self.phase == Phase::Working)
     }
 
@@ -720,16 +826,28 @@ impl St {
         }
         let why = why.unwrap_or_else(stopped);
         self.why = Some(why.clone());
-        let compaction = self.only_compacting();
-        self.compacting = false;
+        let only_compacting = self.only_compacting();
+        let compaction = self.compaction.take();
         self.asked = None;
         self.turns = 0;
         self.posts.clear();
         self.tell_loads(|| Err(RunError::Refused(why.clone())));
         self.settle();
         self.fail_held(&why);
+        if compaction.is_some() {
+            self.shown &= !only_compacting;
+            self.say(Change::Compacted {
+                stop: None,
+                compacted: None,
+                error: Some(why.clone()),
+                reason: None,
+            });
+        }
         if std::mem::take(&mut self.shown) {
-            self.say(over(compaction, None, None, Some(why)));
+            self.say(Change::TurnEnded {
+                stop: None,
+                error: Some(why),
+            });
         }
         self.phase = Phase::Gone;
         true

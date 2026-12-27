@@ -632,6 +632,42 @@ chat-daemon-held-stuck = The daemon of a deleted copy of { -brand-notchling } (p
 chat-add-files = Add files or photos
 chat-add-folder = Add folder
 chat-slash-commands = Slash commands
+# The next five say what a Notchling Agent command does, beside its name in the list that opens when a message starts with a slash.
+chat-slash-agent-compact = Summarize earlier messages
+chat-slash-agent-model = Show or change the model
+chat-slash-agent-mode = Show or change the mode
+chat-slash-agent-effort = Show or change the effort
+chat-slash-agent-todos = The plan the model is following
+# $command is the slash command, such as /diff. $tool is the tool's name, such as Codex.
+chat-slash-terminal = { $command } opens in { $tool }'s terminal.
+# Said when a session's commands are asked for before the session is open.
+chat-slash-not-loaded = Commands appear once this session is open.
+# Said when the session's commands live on another machine or in another account's folder.
+chat-slash-not-here = Commands of this session can't be listed from this Mac.
+# Said when a session is open in the tool's own app. $tool is the tool's name, such as Antigravity.
+chat-slash-in-app = Commands of a session open in the { $tool } app can't be listed here.
+chat-slash-compact-unavailable = Compact isn't available in this session.
+chat-slash-compact-busy = Compact waits until the turn ends.
+# Said when Notchling Agent was asked to compact, changed nothing and gave no reason.
+chat-slash-compact-nothing = There's nothing to compact.
+# $command is the slash command, such as /model.
+chat-slash-needs-value = { $command } needs a value.
+# $command is the slash command, such as /model. The model picker is in Chat.
+chat-slash-model-picker = { $command } opens the model picker in Chat.
+# $command is the slash command, such as /new.
+chat-slash-new-session = { $command } starts a new session: start one from New Session.
+# $command is the slash command, such as /delete.
+chat-slash-delete = { $command } deletes the session: remove it from the list of sessions.
+# $command is the slash command, such as /quit.
+chat-slash-nothing = { $command } does nothing here.
+# Said when a command is sent as a message. $command is the slash command, such as /mode. Keep "notchling session command" as it is.
+chat-slash-use-command = { $command } is a command, not a message: run it with notchling session command.
+# Said in a chat when the command is typed. $command is the slash command, such as /model. The Model Picker is under the reply box.
+chat-slash-pick-model = { $command }: use the model picker below.
+# Said in a chat when the command is typed. $command is the slash command, such as /effort. The Effort Picker is under the reply box.
+chat-slash-pick-effort = { $command }: use the effort picker below.
+# Said in a chat when the command is typed. $command is the slash command, such as /mode. The Mode Picker is under the reply box.
+chat-slash-pick-mode = { $command }: use the mode picker below.
 chat-read-only = Read only here. Reply where the session runs.
 # Why the reply box is off for a conversation that lives in the Antigravity app while Notchling has no channel into the app. The quoted words are a choice under Settings > Agents.
 chat-agy-reply-in-app = This conversation is in the { -brand-antigravity } app. Choose "{ -brand-antigravity } app (full)" in Settings > Agents to reply.

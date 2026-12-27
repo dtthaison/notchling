@@ -706,13 +706,76 @@ fn a_command_is_typed_like_a_reply_unless_it_opens_a_menu() {
         json!({"id": "job-a", "command": "/plugin"}),
     )
     .unwrap_err();
-    assert!(m.contains("menu"), "{m}");
+    assert!(m.contains("terminal"), "{m}");
     assert_eq!(
         s.attached.lock().unwrap().len(),
         1,
         "only /compact attached"
     );
     assert!(fake.calls().is_empty(), "a command starts no process");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_goes_the_way_its_tool_lists_it() {
+    use crate::agy_ops::tests::{rig, ROW};
+
+    let (_d, roots) = roots("cmd-tools");
+    let mut main_login = sessions();
+    main_login[0]["configDir"] = Value::Null;
+    let fake = Arc::new(FakeLauncher::new());
+    let launcher: Arc<dyn Launcher> = fake.clone();
+    let s = setup_in(true, PROMPT, main_login, roots, Some(launcher));
+    let agy = rig(true);
+    s.ops.attach_agy(agy.ops.clone());
+    let run = |id: &str, command: &str| {
+        s.ops.call(
+            &app(),
+            ops::SESSION_COMMAND,
+            &json!({"id": id, "command": command}),
+        )
+    };
+    let reason = |id: &str, command: &str| {
+        let data = run(id, command).unwrap_err().data.unwrap_or_default();
+        data["reason"].as_str().unwrap_or_default().to_string()
+    };
+
+    assert_eq!(reason(ROW, "/goal ship it"), "not_loaded");
+    let process = agy.loaded();
+    assert_eq!(reason(ROW, "/goal ship it"), "not_loaded", "no list yet");
+    agy.call(
+        ops::AGY_SEND,
+        json!({"id": ROW, "text": "Change hello.txt"}),
+    )
+    .unwrap();
+    let asked = agy.wait(notchling_local_api::topics::AGY_PERMISSION_PENDING);
+    assert_eq!(reason(ROW, "/nope"), "unknown_command");
+    agy.call(
+        ops::AGY_PERMISSION,
+        json!({"id": ROW, "rpc_id": asked["rpcId"], "option_id": "allow"}),
+    )
+    .unwrap();
+    agy.change("turn_ended");
+    run(ROW, "/goal ship it").unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while process.requests("session/prompt").len() < 2 {
+        assert!(std::time::Instant::now() < end, "no prompt was sent");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(process.requests("session/prompt")[1]["params"]
+        .to_string()
+        .contains("/goal ship it"));
+    for (id, command, why) in [
+        ("codex:abc", "/status", "needs_terminal"),
+        ("codex:abc", "/model", "app_action"),
+        ("codex:abc", "/nope", "unknown_command"),
+    ] {
+        assert_eq!(reason(id, command), why, "{id} {command}");
+    }
+    assert!(s.writes.lock().unwrap().is_empty());
+    assert!(fake.calls().is_empty());
+    assert!(run("job-a", "/statusline").is_ok(), "typed as before");
+    assert!(!s.writes.lock().unwrap().is_empty());
 }
 
 #[test]

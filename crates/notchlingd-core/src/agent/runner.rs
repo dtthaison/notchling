@@ -2,6 +2,7 @@ use crate::acting::{Acting, ACTING_OFF};
 use crate::acting_ops::{bad, switch_off, Room};
 use crate::agent_launch::Pick;
 use crate::agent_sink::AgentSink;
+use crate::command_routes;
 use crate::layout::Layout;
 use crate::outbox_runners::Back;
 use crate::session_directory::Offered;
@@ -12,11 +13,12 @@ use notchling_engine::settings::Settings;
 use notchling_engine::tools::acp::{RealSpawner, Spawned, Spawner};
 use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
 use notchling_engine::tools::notchling_agent::{
-    Delivery, Pick as HostPick, Retract, Route, RunError, Runner, Stage, Timing,
+    Compacting, Delivery, Pick as HostPick, Retract, Route, RunError, Runner, Stage, Timing,
 };
 use notchling_engine::transcript::agent as agent_transcript;
 use notchling_engine::transcript::agent::landed::{landed, Landed};
 use notchling_local_api::{ApiError, ErrorCode};
+use notchling_locale as t;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -399,6 +401,29 @@ impl AgentHosts {
         Ok(json!({"sent": true}))
     }
 
+    pub fn compact(&self, id: &str, focus: &str) -> Result<(), ApiError> {
+        let epoch = self.admit()?;
+        let id = bare(id);
+        if !self.runner.is_open(id) && self.known(id) {
+            self.open(id)?;
+        }
+        let lock = self.session_lock(id);
+        let asked = {
+            let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
+            match self.runner.compact_offered(id) {
+                Ok(true) => {}
+                Ok(false) | Err(RunError::Closing) => return Err(command_routes::unavailable()),
+                Err(e) => return self.settled(epoch, Err(e)),
+            }
+            if self.runner.is_working(id) {
+                return Err(bad(t::chat::slash_compact_busy()).with_reason("busy"));
+            }
+            self.runner.ask_compact(id, focus)
+        };
+        let made = asked.and_then(Compacting::wait);
+        self.settled(epoch, made)
+    }
+
     pub fn stop(&self, id: &str) -> Result<Value, ApiError> {
         let id = bare(id);
         let lock = self.session_lock(id);
@@ -459,6 +484,12 @@ impl AgentHosts {
         });
         if self.runner.compacting(bare) {
             state["compacting"] = json!(true);
+        }
+        if self.runner.can_compact(bare) {
+            state["compact"] = json!(true);
+        }
+        if matches!(self.runner.stage(bare), Some(Stage::Loading)) {
+            state["loading"] = json!(true);
         }
         state
     }

@@ -1,12 +1,12 @@
 use super::host::Live;
-use super::live::{Dial, Inner, ACCEPT_WAIT, LOAD_WAIT, REPLY_WAIT, WIRE_WAIT};
+use super::live::{closed, Dial, Inner, ACCEPT_WAIT, LOAD_WAIT, REPLY_WAIT, WIRE_WAIT};
 use super::sink::{deliver, Clock, Delivery, Pick, Route, RunError, Sink, Timing};
-use super::state::{Phase, NAME};
+use super::state::{Phase, St, NAME};
 use crate::tools::acp::{ConfigOption, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,22 @@ impl Asked {
     pub(super) fn wait(self, within: Duration) -> Result<(), RunError> {
         let answer = self.0.recv_timeout(REPLY_WAIT.min(within));
         answer.map_err(|_| late())?.map_err(RunError::Refused)
+    }
+}
+
+pub struct Compacting {
+    answer: Receiver<Result<(), String>>,
+    wait: Duration,
+}
+
+impl Compacting {
+    pub fn wait(self) -> Result<(), RunError> {
+        let outcome = match self.answer.recv_timeout(self.wait) {
+            Ok(outcome) => outcome,
+            Err(RecvTimeoutError::Disconnected) => Err(closed()),
+            Err(RecvTimeoutError::Timeout) => Ok(()),
+        };
+        outcome.map_err(RunError::Refused)
     }
 }
 
@@ -212,6 +228,51 @@ impl Runner {
         asked.wait(within.saturating_sub(started.elapsed()))
     }
 
+    pub fn can_compact(&self, id: &str) -> bool {
+        self.inner.host(id).is_some_and(|l| l.lock().can_compact())
+    }
+
+    pub fn compact_offered(&self, id: &str) -> Result<bool, RunError> {
+        let live = self.inner.host(id).ok_or(RunError::Closing)?;
+        self.settled(&live, self.inner.reply_wait)?;
+        let offered = live.lock().can_compact();
+        Ok(offered)
+    }
+
+    pub fn compact(&self, id: &str, focus: &str) -> Result<(), RunError> {
+        self.ask_compact(id, focus)?.wait()
+    }
+
+    pub fn ask_compact(&self, id: &str, focus: &str) -> Result<Compacting, RunError> {
+        let live = self.inner.host(id).ok_or(RunError::Closing)?;
+        self.settled(&live, self.inner.reply_wait)?;
+        let wire = self.inner.wired(&live)?;
+        let mut params = json!({"sessionId": id});
+        if !focus.is_empty() {
+            params["focus"] = json!(focus);
+        }
+        {
+            let mut st = live.lock();
+            st.usable()?;
+            st.compaction_asked((self.inner.now)());
+        }
+        let (inner, host) = (self.inner.clone(), live.clone());
+        let (tx, answer) = channel();
+        wire.request(
+            "session/compact",
+            params,
+            Box::new(move |result| {
+                let mut st = host.lock();
+                let outcome = st.compaction_answered((inner.now)(), result);
+                let _ = tx.send(outcome);
+            }),
+        );
+        Ok(Compacting {
+            answer,
+            wait: self.inner.reply_wait,
+        })
+    }
+
     pub(super) fn ask_option(
         &self,
         id: &str,
@@ -302,7 +363,10 @@ impl Runner {
         let timing = inner.timing;
         for live in self.all() {
             let late = format!("{NAME} didn't answer in time.");
-            if inner.finish_if(&live, Some(late), |st| st.overdue(now, timing.load)) {
+            let overdue = |st: &St| {
+                st.overdue(now, timing.load) || st.compaction_overdue(now, timing.compact)
+            };
+            if inner.finish_if(&live, Some(late), overdue) {
                 continue;
             }
             if live.unborn() {
@@ -365,7 +429,7 @@ impl Runner {
     }
 
     pub fn compacting(&self, id: &str) -> bool {
-        self.inner.host(id).is_some_and(|l| l.lock().compacts())
+        self.inner.host(id).is_some_and(|l| l.lock().compacting())
     }
 
     pub fn hosts(&self) -> Vec<String> {
@@ -391,6 +455,9 @@ impl Runner {
     }
 }
 
+#[cfg(test)]
+#[path = "runner_compact_tests.rs"]
+mod compact_tests;
 #[cfg(test)]
 #[path = "runner_dial_tests.rs"]
 mod dial_tests;

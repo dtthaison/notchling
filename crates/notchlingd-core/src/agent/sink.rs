@@ -133,6 +133,7 @@ pub fn event(session: &str, change: &Change) -> Value {
         stop,
         compacted,
         error,
+        reason,
     } = change
     {
         if let Some(stop) = stop {
@@ -143,6 +144,9 @@ pub fn event(session: &str, change: &Change) -> Value {
         }
         if let Some(error) = error {
             data["error"] = json!(error);
+        }
+        if let Some(reason) = reason {
+            data["reason"] = json!(reason);
         }
     }
     data

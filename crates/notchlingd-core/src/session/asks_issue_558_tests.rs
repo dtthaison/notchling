@@ -5,7 +5,8 @@ use crate::consent_testkit::{agent_caller, verified};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use notchling_engine::consent::ConsentStore;
-use notchling_engine::control::slash::{self, SlashCommand};
+use notchling_engine::contract::commands::{Command, NotLoaded, Source};
+use notchling_engine::control::slash;
 use notchling_locale as t;
 use std::sync::Mutex;
 
@@ -35,8 +36,15 @@ impl Directory for Dir {
     fn endpoint(&self, _name: &str) -> Option<Listed> {
         None
     }
-    fn slash_commands(&self, _target: &Target) -> Option<Vec<SlashCommand>> {
-        Some(slash::built_ins())
+    fn commands(
+        &self,
+        _target: &Target,
+        _state: Option<&Value>,
+    ) -> Option<Result<Vec<Command>, NotLoaded>> {
+        Some(Ok(slash::built_ins()
+            .into_iter()
+            .map(|c| Command::of(c, Source::BuiltIn))
+            .collect()))
     }
 }
 
