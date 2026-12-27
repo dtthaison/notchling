@@ -541,6 +541,8 @@ chat-outbox-busy-commands = { $count ->
    *[other] Waiting: { $count } background commands running
 }
 chat-outbox-busy-replying = Waiting: the session is replying
+# The session is summarizing its earlier messages (/compact), so the message waits.
+chat-outbox-busy-compacting = Waiting: the session is compacting
 # On a ! command that was sent and still runs, before how long it has run.
 chat-outbox-running = Running in the session
 # A command the user typed with ! still runs in the session, so the message waits.
@@ -557,6 +559,8 @@ chat-outbox-editing-row = Editing
 chat-outbox-sending = Sending…
 # $tool is the tool's name.
 chat-outbox-in-queue = In { $tool }'s queue
+# $tool is the tool's name. The tool holds the message while it summarizes its earlier messages (/compact).
+chat-outbox-in-queue-compacting = In { $tool }'s queue: the session is compacting
 chat-outbox-sent = Sent
 # In place of "Thinking…" while the message is out and the tool is still starting its turn, which can take a minute on a busy Mac. $tool is the tool's name.
 chat-starting-tool = Starting { $tool }…

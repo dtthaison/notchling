@@ -50,9 +50,15 @@ impl Timing {
 pub enum Change {
     Started,
     Working,
+    Compacting,
     Chunk,
     TurnEnded {
         stop: Option<String>,
+        error: Option<String>,
+    },
+    Compacted {
+        stop: Option<String>,
+        compacted: Option<bool>,
         error: Option<String>,
     },
     Permission(Box<Permission>),

@@ -98,9 +98,10 @@ impl AgentSink {
 pub fn word(change: &Change) -> &'static str {
     match change {
         Change::Started => "started",
-        Change::Working => "working",
+        Change::Working | Change::Compacting => "working",
         Change::Chunk => "chunk",
         Change::TurnEnded { .. } => "turn_ended",
+        Change::Compacted { .. } => "compacted",
         Change::Permission(_) => "permission",
         Change::PermissionGone { .. } => "permission_gone",
         Change::Ask { .. } => "ask",
@@ -120,6 +121,25 @@ pub fn event(session: &str, change: &Change) -> Value {
     if let Change::TurnEnded { stop, error } = change {
         if let Some(stop) = stop {
             data["stop"] = json!(stop);
+        }
+        if let Some(error) = error {
+            data["error"] = json!(error);
+        }
+    }
+    if *change == Change::Compacting {
+        data["kind"] = json!("compact");
+    }
+    if let Change::Compacted {
+        stop,
+        compacted,
+        error,
+    } = change
+    {
+        if let Some(stop) = stop {
+            data["stop"] = json!(stop);
+        }
+        if let Some(compacted) = compacted {
+            data["compacted"] = json!(compacted);
         }
         if let Some(error) = error {
             data["error"] = json!(error);

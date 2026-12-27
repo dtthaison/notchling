@@ -451,12 +451,20 @@ impl AgentHosts {
             .iter()
             .map(|o| o.to_json())
             .collect();
-        json!({
+        let mut state = json!({
             "id": format!("{ROW_PREFIX}{bare}"),
             "open": self.runner.is_open(bare),
             "working": self.runner.is_working(bare),
             "options": options,
-        })
+        });
+        if self.runner.compacting(bare) {
+            state["compacting"] = json!(true);
+        }
+        state
+    }
+
+    pub fn compacting(&self, id: &str) -> bool {
+        self.runner.compacting(bare(id))
     }
 
     fn gave_up(&self, epoch: u64) -> ApiError {
@@ -532,7 +540,7 @@ impl AgentHosts {
     pub fn working(&self) -> Vec<String> {
         self.hosts()
             .iter()
-            .filter(|id| self.is_working(id))
+            .filter(|id| self.runner.turn_runs(bare(id)))
             .map(|id| format!("{ROW_PREFIX}{}", bare(id)))
             .collect()
     }

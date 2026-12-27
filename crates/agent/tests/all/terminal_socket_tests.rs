@@ -4,7 +4,9 @@ use crate::common;
 use common::*;
 use notchling_agent::cli::{self, Deps};
 use notchling_agent::secrets::MapEnv;
-use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
+use notchling_engine::providers::http_stream::{
+    HttpStream, ScriptedAnswer, ScriptedStream, StreamRequest, StreamResponse,
+};
 use notchling_engine::tools::acp::{Connection, Handler};
 use notchling_engine::tools::notchling_agent::socket::{connect, SockSource};
 use serde_json::{json, Value};
@@ -12,6 +14,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -231,6 +234,10 @@ struct Term {
 
 impl Term {
     fn start() -> Term {
+        Term::start_over(|fake| fake)
+    }
+
+    fn start_over(wrap: impl FnOnce(Arc<ScriptedStream>) -> Arc<dyn HttpStream>) -> Term {
         let fake = fake();
         fake.push(Ok(ScriptedAnswer::new(
             200,
@@ -243,7 +250,7 @@ impl Term {
         let ctrl_c = cancel();
         let pressed = ctrl_c.clone();
         let (http, path, cwd, shown) = (
-            fake.clone(),
+            wrap(fake.clone()),
             home.to_path_buf(),
             folder.to_path_buf(),
             screen.clone(),
@@ -734,3 +741,6 @@ fn a_cancel_from_chat_stops_a_terminal_turn_that_waits_for_an_answer() {
     assert!(!term.folder.join("made.txt").exists());
     assert_eq!(term.leave(), 0);
 }
+
+#[path = "terminal_socket/compact.rs"]
+mod compact;

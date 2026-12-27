@@ -89,6 +89,7 @@ mod simulator;
 mod slash_menu;
 mod slash_unknown_row;
 mod steps_view;
+mod stopping;
 mod subagent;
 mod tasks;
 mod terminal;

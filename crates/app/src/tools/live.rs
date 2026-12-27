@@ -15,6 +15,8 @@ pub struct ToolLive {
     pub agy_open: BTreeSet<String>,
     pub agy_working: BTreeSet<String>,
     pub agy_changes: BTreeMap<String, u64>,
+    pub row_changes: BTreeMap<String, u64>,
+    pub turns_ended: BTreeMap<String, u64>,
     pub errors: BTreeMap<String, String>,
     pub named: BTreeMap<String, String>,
     pub unstarted: BTreeMap<String, String>,
@@ -81,6 +83,7 @@ impl ToolLive {
                     Some("ended") | Some("failed") => {
                         self.codex_running.remove(id);
                         self.codex_ended.insert(id.to_owned());
+                        self.turn_ended(id);
                         if let Some(error) = text(data, "error") {
                             self.errors.insert(id.to_owned(), error.to_owned());
                         }
@@ -108,14 +111,24 @@ impl ToolLive {
                         }
                     }
                 }
+                if matches!(text(data, "change"), Some("turn_ended" | "compacted")) {
+                    self.turn_ended(id);
+                }
                 if id.starts_with(AGY_PREFIX) {
                     self.agy_changed(id, text(data, "change"), text(data, "error"));
+                }
+                if text(data, "change").is_some_and(|change| change != "chunk") {
+                    *self.row_changes.entry(id.to_owned()).or_default() += 1;
                 }
             }
             _ => return false,
         }
         self.generation = self.generation.wrapping_add(1);
         true
+    }
+
+    fn turn_ended(&mut self, id: &str) {
+        *self.turns_ended.entry(id.to_owned()).or_default() += 1;
     }
 
     fn agy_changed(&mut self, id: &str, change: Option<&str>, error: Option<&str>) {

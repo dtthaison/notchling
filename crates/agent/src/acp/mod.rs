@@ -1,5 +1,6 @@
 #[cfg(unix)]
 mod attach;
+mod compact;
 #[cfg(unix)]
 mod joint;
 mod out;

@@ -315,6 +315,16 @@ fn queries(run: &mut Run) {
         .rig
         .backend
         .with(|s| s.sessions[1].folder_gone = false);
+    phone.rig.backend.with(|s| {
+        s.sessions[3].tool = "notchling".into();
+        s.sessions[3].compacting = true;
+    });
+    let compacting = Some("SessionsListResponse.compacting");
+    run.round_trip(&phone, "SessionsListRequest", none(), compacting);
+    phone.rig.backend.with(|s| {
+        s.sessions[3].tool = "codex".into();
+        s.sessions[3].compacting = false;
+    });
     phone
         .rig
         .backend

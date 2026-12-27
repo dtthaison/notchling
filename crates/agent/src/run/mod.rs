@@ -9,6 +9,7 @@ mod tool_approval;
 mod tool_call;
 
 pub use compact::ContextUsage;
+pub(crate) use compact::NOTHING_EARLIER;
 pub use gate::PrompterGate;
 pub use shell::ShellRun;
 mod input;

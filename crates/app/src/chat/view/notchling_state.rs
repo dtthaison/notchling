@@ -104,7 +104,12 @@ impl ChatView {
     pub(super) fn fetch_notchling(&mut self, id: &str, changed: i64, cx: &mut Context<Self>) {
         let bare = id.strip_prefix(NOTCHLING_PREFIX).unwrap_or(id);
         let held = !is_remote(id) && lease::held_by_lock(&self.agent_home(), bare, &pid_alive);
-        let Some(seq) = self.tools.notchling_track.start(id, (changed, held)) else {
+        let changes = self.tools.live.row_changes.get(id);
+        self.tools
+            .notchling_track
+            .heard(id, changes.copied().unwrap_or(0));
+        let key = (changed, held, self.source.connection());
+        let Some(seq) = self.tools.notchling_track.start(id, key) else {
             return;
         };
         let actions = self.acts(cx).actions;
@@ -171,6 +176,14 @@ impl ChatView {
             return self.notchling_host().is_some_and(|host| host.open);
         }
         self.tools.notchling_track.rows_open.get(id) == Some(&true)
+    }
+
+    pub(super) fn selected_compacting(&self) -> bool {
+        self.notchling_host().is_some_and(|host| host.compacting)
+    }
+
+    pub(super) fn selected_stoppable(&self) -> bool {
+        self.selected_working() || self.selected_compacting()
     }
 
     pub(super) fn notchling_host(&self) -> Option<&HostState> {

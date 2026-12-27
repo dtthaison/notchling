@@ -7,13 +7,15 @@ use crate::transcript::{Block, Line, Record};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+pub(super) const COMPACTION: &str = "compact";
+
 pub(super) fn initialize() -> Value {
     json!({
         "protocolVersion": 1,
         "agentCapabilities": {
             "loadSession": true,
             "promptCapabilities": {"image": false, "audio": false, "embeddedContext": false},
-            "_meta": {"notchling": {"queue": true, "steer": true, "takeBack": true, "ask": true}},
+            "_meta": {"notchling": {"queue": true, "steer": true, "takeBack": true, "ask": true, "compact": true}},
         },
         "agentInfo": {
             "name": "notchling-agent",
@@ -183,6 +185,17 @@ pub(super) fn kind_of(tool: &str) -> &'static str {
         "WebFetch" => "fetch",
         _ => "other",
     }
+}
+
+pub(super) fn context(out: &Out, session: &str, used: u64, size: u64) {
+    out.notify(
+        "session/update",
+        json!({"sessionId": session, "update": {
+            "sessionUpdate": "usage_update",
+            "used": used,
+            "size": size,
+        }}),
+    )
 }
 
 pub(super) fn event(out: &Out, session: &str, window: u64, event: Event) {

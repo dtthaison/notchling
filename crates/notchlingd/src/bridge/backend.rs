@@ -146,9 +146,12 @@ impl Sources for DaemonSources {
             if let Some(waiting) = self.acting.agent_waiting(&row.id) {
                 live.permissions.insert(row.id.clone(), waiting);
             }
+            if self.acting.agent_compacting(&row.id) {
+                live.compacting.insert(row.id.clone());
+            }
         }
         if !rows.is_empty() {
-            live.waiting = waiting_messages(&self.acting);
+            live.waiting = waiting_messages(&outbox_list(&self.acting));
         }
         live
     }
@@ -276,16 +279,19 @@ pub struct DaemonActing {
     pub cluster: Arc<PhoneCluster>,
 }
 
-fn waiting_messages(acting: &ActingOps) -> HashMap<String, Vec<foreign::Waiting>> {
-    let mut by_session: HashMap<String, Vec<foreign::Waiting>> = HashMap::new();
-    let listed = acting
+fn outbox_list(acting: &ActingOps) -> Value {
+    acting
         .outbox()
         .and_then(|outbox| {
             outbox
                 .call(&bridge_caller(), ops::OUTBOX_LIST, &json!({}))
                 .ok()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn waiting_messages(listed: &Value) -> HashMap<String, Vec<foreign::Waiting>> {
+    let mut by_session: HashMap<String, Vec<foreign::Waiting>> = HashMap::new();
     for row in listed.as_array().into_iter().flatten() {
         let held = matches!(
             row["state"].as_str(),
