@@ -978,7 +978,6 @@
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/outbox/ops.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/outbox/ops.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/outbox/ops.rs|branch on a tool name",
-  "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/outbox/ops_hosted.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/outbox/postman.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/outbox/postman.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/outbox/postman.rs|branch on a tool name",

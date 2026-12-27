@@ -57,9 +57,10 @@ impl Hosted for Host {
 }
 
 fn daemon_for(outbox: &Arc<OutboxOps>) -> Arc<ActingOps> {
+    let none = std::env::temp_dir().join("nl-take-back-none");
     let roots = Roots {
-        main_dir: PathBuf::from("/nonexistent/claude"),
-        lanes_file: PathBuf::from("/nonexistent/lanes.json"),
+        main_dir: none.join("claude"),
+        lanes_file: none.join("lanes.json"),
     };
     let acting = Arc::new(setup_in(true, PROMPT, sessions(), roots, None).ops);
     acting.attach_outbox(outbox.clone());

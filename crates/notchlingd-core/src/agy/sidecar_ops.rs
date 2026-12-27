@@ -133,7 +133,18 @@ impl SidecarLink {
         self.stops.clear();
     }
 
+    #[cfg(test)]
     pub(crate) fn reply(&self, job: &str, session: &str, text: &str) -> Result<(), Delivery> {
+        self.reply_unless(job, session, text, &|| true)
+    }
+
+    pub(crate) fn reply_unless(
+        &self,
+        job: &str,
+        session: &str,
+        text: &str,
+        hand_over: &dyn Fn() -> bool,
+    ) -> Result<(), Delivery> {
         if !is_uuid(session) {
             return Err(Delivery::Failed(
                 "That is not an Antigravity conversation id.".into(),
@@ -150,6 +161,9 @@ impl SidecarLink {
             text: text.to_string(),
         };
         let id = job.id.clone();
+        if !hand_over() {
+            return Err(Delivery::Withdrawn);
+        }
         self.stops.forget(session);
         self.queue.submit(job).map_err(Delivery::Failed)?;
         match self
@@ -174,6 +188,10 @@ impl SidecarLink {
 
     fn withdrawn(&self) -> MutexGuard<'_, HashSet<String>> {
         self.withdrawn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn taken(&self, job: &str) -> bool {
+        self.queue.taken(job)
     }
 
     pub(crate) fn withdraw(&self, job: &str) -> bool {
@@ -398,6 +416,9 @@ impl AgySidecarOps {
             .iter()
             .map(Job::to_json)
             .collect();
+        if !jobs.is_empty() {
+            self.agy.picked_up();
+        }
         Ok(json!({"jobs": jobs}))
     }
 

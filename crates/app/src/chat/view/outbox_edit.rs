@@ -208,6 +208,10 @@ impl ChatView {
         self.tools.edit_round += 1;
         if let Some(open) = self.tools.editing.clone() {
             self.hold_row(&open.outbox_id, &open.session, false, cx);
+            if open.chat_row != chat_row {
+                let left = open.left(self.tools.draft(&open.chat_row));
+                self.put_draft(&open.chat_row, left, cx);
+            }
         }
         let editing = Editing {
             chat_row: chat_row.clone(),
@@ -236,9 +240,13 @@ impl ChatView {
                 .await;
             if let Err(failure) = result {
                 this.update(cx, |view, cx| {
-                    let typed = view.tools.editor.read(cx).text().to_owned();
-                    let end = editing.hold_refused(&failure, &typed);
-                    view.end_edit(&editing, end, cx);
+                    let open = view.tools.editing.clone();
+                    let Some(open) = open.filter(|o| o.same_edit(&editing) && !o.sending) else {
+                        return;
+                    };
+                    let typed = view.tools.draft(&open.chat_row).to_owned();
+                    let end = open.hold_refused(&failure, &typed);
+                    view.end_edit(&open, end, cx);
                     cx.notify();
                 })
                 .ok();
@@ -300,7 +308,6 @@ impl ChatView {
         &mut self,
         editing: Editing,
         request: Request,
-        text: String,
         cx: &mut Context<Self>,
     ) {
         if let Some(open) = self.tools.editing.as_mut() {
@@ -311,9 +318,10 @@ impl ChatView {
             Job::Outbox,
             request,
             move |view, result, cx| {
+                let typed = view.tools.draft(&editing.chat_row).to_owned();
                 let end = match &result {
-                    Ok(_) => editing.finished(Ok(()), &text),
-                    Err(failure) => editing.refused(failure, &text),
+                    Ok(_) => editing.finished(Ok(()), &typed),
+                    Err(failure) => editing.refused(failure, &typed),
                 };
                 view.end_edit(&editing, end, cx);
             },
@@ -374,7 +382,7 @@ impl ChatView {
         else {
             return;
         };
-        let typed = self.tools.editor.read(cx).text().to_owned();
+        let typed = self.tools.draft(&editing.chat_row).to_owned();
         let end = editing.finished(Err(NO_MESSAGE), &typed);
         self.end_edit(&editing, end, cx);
     }

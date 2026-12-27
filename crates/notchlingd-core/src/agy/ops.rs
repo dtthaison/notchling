@@ -12,7 +12,6 @@ use crate::layout::Layout;
 use crate::left_turns::{written_since, Left, LeftTurns};
 use crate::network_turns::{Follow, Turn};
 use crate::outbox_ops::{OutboxOps, SendArgs};
-use crate::outbox_runners::Delivery;
 use crate::pages_ops::Titles;
 use notchling_engine::contract::channel::{self, Ability, Channel};
 use notchling_engine::contract::channels::SIDECAR;
@@ -91,6 +90,7 @@ pub struct AgyOps {
     settings: OnceLock<PathBuf>,
     held: Mutex<HashMap<String, (Instant, bool)>>,
     left: OnceLock<Arc<LeftTurns>>,
+    preparing: delivery::Preparing,
 }
 
 fn bad(message: impl Into<String>) -> ApiError {
@@ -153,6 +153,7 @@ impl AgyOps {
             settings: OnceLock::new(),
             held: Mutex::new(HashMap::new()),
             left: OnceLock::new(),
+            preparing: delivery::Preparing::default(),
         }
     }
 
@@ -789,57 +790,6 @@ impl AgyOps {
         held
     }
 
-    pub(crate) fn deliver(&self, job: &str, session: &str, text: &str) -> Result<(), Delivery> {
-        if let Err(refused) = self.allow(Ability::Reply, false) {
-            return Err(Delivery::Failed(refused.message));
-        }
-        if !self.acting.is_on() {
-            return Err(Delivery::Busy);
-        }
-        if self.sidecar_chosen() {
-            let link = self
-                .sidecar_link()
-                .map_err(|e| Delivery::Failed(e.message))?;
-            return link.reply(job, session, text);
-        }
-        if self.app.is_app(session) {
-            return Err(Delivery::Failed(NOT_SIDECAR.to_owned()));
-        }
-        let folder = self
-            .folder_for(session)
-            .map_err(|e| Delivery::Failed(e.message))?;
-        if self.left_running(session) || self.elsewhere.check(session).is_some() {
-            return Err(Delivery::Busy);
-        }
-        let wait = self.setup.dispatch_wait;
-        let sent = self
-            .runner
-            .dispatch_tagged(job, session, text, &folder, wait);
-        let off = !self.acting.is_on();
-        if off {
-            self.acting_off();
-        }
-        match sent {
-            Ok(()) if off => Err(Delivery::Cut),
-            Ok(()) => Ok(()),
-            Err(RunError::Pending) => Err(Delivery::Cut),
-            Err(RunError::Busy | RunError::NotAllowed) => Err(Delivery::Busy),
-            Err(_) if off => Err(Delivery::Busy),
-            Err(RunError::TakenBack) => Err(Delivery::TakenBack),
-            Err(RunError::Withdrawn) => Err(Delivery::Withdrawn),
-            Err(other) => Err(Delivery::Failed(run_error(other).message)),
-        }
-    }
-
-    pub(crate) fn withdraw(&self, job: &str, session: &str) -> bool {
-        self.sidecar.get().is_some_and(|link| link.withdraw(job))
-            || self.runner.withdraw(session, job)
-    }
-
-    pub(crate) fn has_prompt(&self, job: &str, session: &str) -> bool {
-        self.runner.has_prompt(session, job)
-    }
-
     fn settle(&self) {
         if !self.acting.is_on() {
             self.acting_off();
@@ -947,6 +897,9 @@ impl AgyOps {
         .with_settings(settings)
     }
 }
+
+#[path = "delivery.rs"]
+mod delivery;
 
 #[cfg(any(test, feature = "testkit"))]
 #[cfg_attr(

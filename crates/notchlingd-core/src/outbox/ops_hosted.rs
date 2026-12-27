@@ -1,10 +1,12 @@
 use super::*;
 use crate::outbox_runners::Back;
 use notchling_engine::consent::SayPass;
+use notchling_engine::contract::WhenSending;
 use std::time::{Duration, Instant};
 
 const ROUNDS: usize = 8;
 const CLAIM_WAIT: Duration = Duration::from_secs(15);
+const PULL_AGAIN: Duration = Duration::from_millis(20);
 const NOT_QUEUED: &str = "nothing is queued";
 const NOT_YOURS: &str = "That isn't your message.";
 const MAY_BE_IN: &str = "That message may already be in the session.";
@@ -32,9 +34,17 @@ impl Claims {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pull {
+    Done,
+    NotYet,
+    Never,
+}
+
 pub trait Flight: Send + Sync {
-    fn withdraw(&self, row: &Row) -> bool;
+    fn withdraw(&self, row: &Row) -> Pull;
     fn started(&self, row: &Row) -> bool;
+    fn pullable(&self, row: &Row) -> bool;
 }
 
 pub struct Claim<'a> {
@@ -136,6 +146,7 @@ impl OutboxOps {
         let mut claims = lock(&self.claims);
         let mut withdrawn = None;
         loop {
+            let mut pause = None;
             match claims.owned.get(id).copied() {
                 None => {
                     claims.own(id, Owner::TakeBack);
@@ -146,10 +157,13 @@ impl OutboxOps {
                 }
                 Some((Owner::Send, sent)) if withdrawn != Some(sent) => {
                     drop(claims);
-                    self.withdraw_sending(id)?;
-                    withdrawn = Some(sent);
+                    let pulled = self.withdraw_sending(id)?;
                     claims = lock(&self.claims);
-                    continue;
+                    if pulled {
+                        withdrawn = Some(sent);
+                        continue;
+                    }
+                    pause = Some(PULL_AGAIN);
                 }
                 Some(_) => {}
             }
@@ -166,16 +180,59 @@ impl OutboxOps {
             }
             claims.waiting += 1;
             self.claim_freed.notify_all();
-            let waited = self.claim_freed.wait_timeout(claims, left);
+            let nap = pause.map_or(left, |pause| left.min(pause));
+            let waited = self.claim_freed.wait_timeout(claims, nap);
             claims = waited.unwrap_or_else(|e| e.into_inner()).0;
             claims.waiting -= 1;
         }
     }
 
-    fn withdraw_sending(&self, id: &str) -> Result<(), ApiError> {
-        match self.store.get(id).map_err(|_| save_failed())? {
-            Some(row) if !self.withdraw(&row) => Err(self.mid_send(&row)),
-            _ => Ok(()),
+    fn withdraw_sending(&self, id: &str) -> Result<bool, ApiError> {
+        let Some(row) = self.store.get(id).map_err(|_| save_failed())? else {
+            return Ok(true);
+        };
+        match self.withdraw(&row) {
+            Pull::Done => Ok(true),
+            Pull::NotYet => Ok(false),
+            Pull::Never => Err(self.mid_send(&row)),
+        }
+    }
+
+    pub fn set_agy_flight(&self, flight: Arc<dyn Flight>) {
+        let _ = self.agy_flight.set(flight);
+    }
+
+    fn flight(&self, row: &Row) -> Option<&Arc<dyn Flight>> {
+        match row.tool.when_sending() {
+            WhenSending::Committed => None,
+            WhenSending::LoadsFirst => self.agy_flight.get(),
+        }
+    }
+
+    pub(crate) fn withdraw(&self, row: &Row) -> Pull {
+        self.flight(row)
+            .map_or(Pull::Never, |flight| flight.withdraw(row))
+    }
+
+    pub(crate) fn mid_send(&self, row: &Row) -> ApiError {
+        match self.flight(row).is_some_and(|flight| flight.started(row)) {
+            true => started(),
+            false => failed(BEING_SENT),
+        }
+    }
+
+    pub(crate) fn can_take_back(&self, row: &Row) -> bool {
+        let sending = row.state == State::Sending
+            && matches!(
+                lock(&self.claims).owned.get(&row.id),
+                Some((Owner::Send, _))
+            );
+        sending && self.flight(row).is_some_and(|flight| flight.pullable(row))
+    }
+
+    pub fn republish_sending(&self) {
+        for row in self.store.sending().unwrap_or_default() {
+            self.publish_changed(&row);
         }
     }
 

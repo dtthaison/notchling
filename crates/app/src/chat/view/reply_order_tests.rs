@@ -21,11 +21,13 @@ use crate::session_source::SessionSource;
 
 type Calls = Arc<Mutex<Vec<(String, String)>>>;
 type Failing = Arc<Mutex<Vec<&'static str>>>;
+type Refusals = Arc<Mutex<Vec<(&'static str, ApiError)>>>;
 
 struct Gated {
     release: Mutex<Receiver<Result<Value, String>>>,
     calls: Calls,
     failing: Failing,
+    refusals: Refusals,
 }
 
 fn replies(op: &str) -> bool {
@@ -48,6 +50,11 @@ impl Transport for Gated {
         if self.failing.lock().unwrap().contains(&op) {
             return Err(failed("That failed.".to_owned()));
         }
+        let refused = self.refusals.lock().unwrap();
+        if let Some((_, error)) = refused.iter().find(|(asked, _)| *asked == op) {
+            return Err(ClientError::Api(error.clone()));
+        }
+        drop(refused);
         if !replies(op) {
             return Ok(json!({}));
         }
@@ -68,6 +75,7 @@ struct Chat {
     calls: Calls,
     rows: Vec<String>,
     failing: Failing,
+    refusals: Refusals,
 }
 
 fn new_view(window: &mut VisualTestContext) -> Entity<ChatView> {
@@ -84,10 +92,12 @@ fn open(cx: &mut TestAppContext) -> Chat {
     let (answers, release) = channel();
     let calls: Calls = Arc::default();
     let failing: Failing = Arc::default();
+    let refusals: Refusals = Arc::default();
     let actions = Arc::new(Actions::over(Box::new(Gated {
         release: Mutex::new(release),
         calls: calls.clone(),
         failing: failing.clone(),
+        refusals: refusals.clone(),
     })));
     actions.refresh();
     cx.update(|cx| cx.set_global(AppActions(actions)));
@@ -119,6 +129,7 @@ fn open(cx: &mut TestAppContext) -> Chat {
         calls,
         rows,
         failing,
+        refusals,
     };
     chat.go(0);
     chat.window.run_until_parked();
@@ -722,3 +733,6 @@ fn stop_goes_out_while_a_reply_is_unanswered(cx: &mut TestAppContext) {
 
 #[path = "reply_order_review_tests.rs"]
 mod review;
+
+#[path = "outbox_edit_words_tests.rs"]
+mod edit_words;

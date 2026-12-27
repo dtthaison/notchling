@@ -25,6 +25,7 @@ pub mod matrix;
 pub mod notchling;
 mod provider;
 mod registry;
+mod send_back;
 mod session_action;
 pub mod subagents;
 mod support;
@@ -34,6 +35,7 @@ pub use capability::{Capability, Group};
 pub use notchling_transcript::tool::Tool;
 pub use provider::Provider;
 pub use registry::{Cell, Registry};
+pub use send_back::WhenSending;
 pub use session_action::{SessionAction, ToolCommands};
 pub use support::{Flow, Kind, Support, Unsupported};
 

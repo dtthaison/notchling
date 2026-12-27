@@ -184,7 +184,7 @@ impl Runner {
 
     pub fn prompt(&self, id: &str, text: &str, folder: &str) -> Result<(), RunError> {
         let (tx, _) = channel();
-        self.queue_prompt(id, text, folder, Told::new(tx))
+        self.queue_prompt(id, text, folder, Told::new(tx), &|| true)
             .map(|_| ())
     }
 
@@ -199,7 +199,7 @@ impl Runner {
         folder: &str,
         wait: Duration,
     ) -> Result<(), RunError> {
-        self.dispatch_tagged("", id, text, folder, wait)
+        self.dispatch_tagged("", id, text, folder, wait, &|| true)
     }
 
     pub fn dispatch_tagged(
@@ -209,12 +209,13 @@ impl Runner {
         text: &str,
         folder: &str,
         wait: Duration,
+        hand_over: &dyn Fn() -> bool,
     ) -> Result<(), RunError> {
         let (tx, rx) = channel();
         let mut told = Told::new(tx);
         told.tag = tag.to_string();
         let claim = told.claim.clone();
-        let queued = self.queue_prompt(id, text, folder, told)?;
+        let queued = self.queue_prompt(id, text, folder, told, hand_over)?;
         let began = Instant::now();
         let told = loop {
             let left = wait.saturating_sub(began.elapsed());
@@ -248,6 +249,7 @@ impl Runner {
         text: &str,
         folder: &str,
         told: Told,
+        hand_over: &dyn Fn() -> bool,
     ) -> Result<Arc<Live>, RunError> {
         let inner = &self.inner;
         let retry = inner.get(id).is_some_and(|l| l.lock().failed_at.is_some());
@@ -256,6 +258,9 @@ impl Runner {
             let mut st = live.lock();
             if st.working {
                 return Err(RunError::Busy);
+            }
+            if !hand_over() {
+                return Err(RunError::Withdrawn);
             }
             st.working = true;
             st.unsent = Some(told.clone());

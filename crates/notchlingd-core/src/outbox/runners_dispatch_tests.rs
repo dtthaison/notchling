@@ -34,7 +34,7 @@ pub(super) fn wait_for_load(load: &Load) -> Value {
     }
 }
 
-fn agy_on(rig: agy_t::Rig) -> AgyBench {
+pub(super) fn agy_on(rig: agy_t::Rig) -> AgyBench {
     let b = bench(
         Arc::new(Acting::in_memory(true)),
         rig.room.clone(),

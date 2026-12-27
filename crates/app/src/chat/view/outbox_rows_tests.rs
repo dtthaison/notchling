@@ -67,13 +67,38 @@ fn edit_mode_sends_outbox_edit() {
 
 #[test]
 fn an_edit_of_a_message_that_is_gone_or_sent_keeps_the_text_as_a_draft() {
-    for message in [NO_MESSAGE, BEING_SENT, IN_QUEUE] {
+    for message in [NO_MESSAGE, IN_QUEUE] {
         let end = editing().finished(Err(message), "new words");
         assert!(end.leave, "{message}");
-        assert_eq!(end.draft.as_deref(), Some("new words"), "{message}");
+        assert_eq!(end.draft.as_deref(), Some(KEPT), "{message}");
         assert_eq!(end.note.as_deref(), Some("Already sent"), "{message}");
     }
 }
+
+#[test]
+fn a_message_still_being_sent_is_not_called_sent() {
+    let end = editing().finished(Err(BEING_SENT), "new words");
+    assert!(!end.leave);
+    assert_eq!(end.draft, None);
+    assert_eq!(end.note.as_deref(), Some(BEING_SENT));
+}
+
+#[test]
+fn a_box_left_as_the_message_was_gets_the_earlier_draft_back() {
+    let open = editing();
+    for unchanged in ["the queued text", " the queued text\n", "", "  "] {
+        assert_eq!(open.left(unchanged), "a half-typed line", "{unchanged:?}");
+    }
+    assert_eq!(open.left("new words"), KEPT);
+    let alone = Editing {
+        before: String::new(),
+        ..editing()
+    };
+    assert_eq!(alone.left("the queued text"), "");
+    assert_eq!(alone.left("new words"), "new words");
+}
+
+const KEPT: &str = "new words\n\na half-typed line";
 
 fn said(message: &str) -> SendFailure {
     SendFailure {
@@ -92,7 +117,7 @@ fn a_message_the_turn_started_on_ends_the_edit_with_the_daemons_words_in_any_lan
     let held = editing().hold_refused(&started, "new words");
     for end in [typed, held] {
         assert!(end.leave);
-        assert_eq!(end.draft.as_deref(), Some("new words"));
+        assert_eq!(end.draft.as_deref(), Some(KEPT));
         assert_eq!(end.note.as_deref(), Some("Bereits gestartet."));
     }
 }
@@ -104,7 +129,7 @@ fn an_older_daemons_already_delivered_keeps_the_typed_text() {
     let held = editing().hold_refused(&delivered, "new words");
     for end in [typed, held] {
         assert!(end.leave);
-        assert_eq!(end.draft.as_deref(), Some("new words"));
+        assert_eq!(end.draft.as_deref(), Some(KEPT));
         assert_eq!(end.note.as_deref(), Some("Already sent"));
     }
 }
@@ -349,10 +374,10 @@ fn an_open_edit_renews_its_hold_well_before_the_lease_runs_out() {
 #[test]
 fn a_refused_hold_ends_the_edit_and_says_why() {
     let open = editing();
-    for message in [NO_MESSAGE, BEING_SENT, IN_QUEUE] {
+    for message in [NO_MESSAGE, IN_QUEUE] {
         let end = open.hold_refused(&said(message), "my words");
         assert!(end.leave, "{message}");
-        assert_eq!(end.draft.as_deref(), Some("my words"));
+        assert_eq!(end.draft.as_deref(), Some("my words\n\na half-typed line"));
         assert_eq!(end.note.as_deref(), Some(t::chat::outbox_already_sent()));
     }
     let end = open.hold_refused(&said("Couldn't reach Notchling."), "the queued text");

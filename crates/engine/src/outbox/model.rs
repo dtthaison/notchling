@@ -36,15 +36,6 @@ words!(Tool {
     Notchling => "notchling",
 });
 
-impl Tool {
-    pub fn holds_until_start(self) -> bool {
-        match self {
-            Tool::Claude => false,
-            Tool::Codex | Tool::Antigravity | Tool::Notchling => true,
-        }
-    }
-}
-
 words!(Kind {
     Prompt => "prompt",
     Command => "command",

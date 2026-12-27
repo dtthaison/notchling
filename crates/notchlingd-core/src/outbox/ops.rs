@@ -358,30 +358,6 @@ impl OutboxOps {
         let _ = self.agy_gate.set(gate);
     }
 
-    pub fn set_agy_flight(&self, flight: Arc<dyn Flight>) {
-        let _ = self.agy_flight.set(flight);
-    }
-
-    pub(crate) fn withdraw(&self, row: &Row) -> bool {
-        row.tool == Tool::Antigravity
-            && self
-                .agy_flight
-                .get()
-                .is_some_and(|flight| flight.withdraw(row))
-    }
-
-    pub(crate) fn mid_send(&self, row: &Row) -> ApiError {
-        let known = row.tool == Tool::Antigravity
-            && self
-                .agy_flight
-                .get()
-                .is_some_and(|flight| flight.started(row));
-        match known {
-            true => started(),
-            false => failed(BEING_SENT),
-        }
-    }
-
     pub fn set_notchling(&self, host: Arc<dyn Hosted>) {
         let _ = self.notchling.set(host);
     }
@@ -500,6 +476,7 @@ impl OutboxOps {
             self.note(&row.id).as_deref(),
             self.shown(&row.id),
             self.folder(&row.id).as_deref(),
+            self.can_take_back(row),
         );
         self.room.publish(
             topics::OUTBOX,
@@ -739,6 +716,7 @@ impl OutboxOps {
                     notes.get(&row.id).map(String::as_str),
                     shown.get(&row.id).copied(),
                     folders.get(&row.id).map(String::as_str),
+                    self.can_take_back(row),
                 )
             })
             .collect();
@@ -778,6 +756,7 @@ impl OutboxOps {
                     notes.get(&row.id).map(String::as_str),
                     shown.get(&row.id).copied(),
                     folders.get(&row.id).map(String::as_str),
+                    self.can_take_back(row),
                 )
             })
             .collect();
@@ -976,7 +955,7 @@ mod blank_tests;
 #[path = "ops_hosted.rs"]
 mod hosted;
 pub(crate) use hosted::take_back_held;
-pub use hosted::{Ahead, Claim, Claims, Flight, Owner};
+pub use hosted::{Ahead, Claim, Claims, Flight, Owner, Pull};
 #[cfg(test)]
 #[path = "mine_tests.rs"]
 mod mine_tests;

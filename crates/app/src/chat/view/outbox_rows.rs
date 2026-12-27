@@ -270,7 +270,7 @@ impl Editing {
             },
             Err(message) if is_settled(message) => EditEnd {
                 leave: true,
-                draft: Some(text.to_owned()),
+                draft: Some(self.left(text)),
                 note: Some(t::chat::outbox_already_sent().to_owned()),
                 refresh: false,
             },
@@ -287,7 +287,7 @@ impl Editing {
         if has_started(failure) {
             return EditEnd {
                 leave: true,
-                draft: Some(text.to_owned()),
+                draft: Some(self.left(text)),
                 note: Some(failure.message.clone()),
                 refresh: false,
             };
@@ -313,6 +313,17 @@ impl Editing {
             draft: Some(self.before.clone()),
             note: Some(message.to_owned()),
             refresh: false,
+        }
+    }
+
+    pub fn left(&self, text: &str) -> String {
+        let typed = text.trim();
+        if typed.is_empty() || typed == self.was.trim() {
+            return self.before.clone();
+        }
+        match self.before.is_empty() {
+            true => text.to_owned(),
+            false => format!("{text}\n\n{}", self.before),
         }
     }
 

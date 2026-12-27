@@ -7,5 +7,5 @@ pub const DELIVERED: &str = "Already delivered.";
 pub const STARTED_REASON: &str = "started";
 
 pub fn is_settled(message: &str) -> bool {
-    matches!(message, NO_MESSAGE | BEING_SENT | IN_QUEUE | DELIVERED)
+    matches!(message, NO_MESSAGE | IN_QUEUE | DELIVERED)
 }

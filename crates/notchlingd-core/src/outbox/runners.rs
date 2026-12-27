@@ -3,7 +3,7 @@ use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
 use crate::codex_ops::CodexOps;
 use crate::outbox_courier::{Courier, NOTHING};
-use crate::outbox_ops::{Flight, OutboxOps};
+use crate::outbox_ops::{Flight, OutboxOps, Pull};
 use notchling_engine::contract::channel::Ability;
 use notchling_engine::outbox::{Facts, Job, Row, Tried, TryEnd, TURN_SETTLE_MS};
 use notchling_engine::tools::notchling_agent::{Delivery as Handoff, Route};
@@ -129,16 +129,22 @@ fn attempt_of(row: &Row) -> String {
 struct AgyFlight(Weak<AgyOps>);
 
 impl Flight for AgyFlight {
-    fn withdraw(&self, row: &Row) -> bool {
-        self.0
-            .upgrade()
-            .is_some_and(|agy| agy.withdraw(&attempt_of(row), bare(row, "agy:")))
+    fn withdraw(&self, row: &Row) -> Pull {
+        self.0.upgrade().map_or(Pull::Never, |agy| {
+            agy.withdraw(&attempt_of(row), bare(row, "agy:"))
+        })
     }
 
     fn started(&self, row: &Row) -> bool {
         self.0
             .upgrade()
             .is_some_and(|agy| agy.has_prompt(&attempt_of(row), bare(row, "agy:")))
+    }
+
+    fn pullable(&self, row: &Row) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|agy| agy.pullable(&attempt_of(row), bare(row, "agy:")))
     }
 }
 

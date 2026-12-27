@@ -1,9 +1,13 @@
-use super::dispatch::{agy_holding, wait_for_load};
+use super::dispatch::{agy_holding, agy_on, wait_for_load};
 use super::*;
 use crate::consent_testkit::verified;
 use crate::outbox_ops::Owner;
 use crate::outbox_testkit::rig;
-use notchling_local_api::bind_identity;
+use notchling_engine::tools::acp::fake::{FakeSpawner, Responder};
+use notchling_local_api::{bind_identity, topics};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Mutex;
+use std::time::Duration;
 
 const STARTED: &str = "It has already started on this message. Press Stop instead.";
 const ME: &str = "5b6c7d8e-1f2a-4b3c-8d4e-9f0a1b2c3d4e";
@@ -311,4 +315,162 @@ fn a_session_takes_back_its_own_message_to_codex_and_antigravity() {
         assert_eq!(done, json!({"unsaid": true}), "{id}");
         assert_eq!(r.row(&said.id), None, "{id}");
     }
+}
+
+struct Starting {
+    asked: Receiver<()>,
+    go_on: Sender<()>,
+}
+
+fn agy_starting() -> (AgyBench, Starting) {
+    let (tell, asked) = channel();
+    let (go_on, held) = channel::<()>();
+    let (tell, held) = (Mutex::new(tell), Mutex::new(held));
+    let responder: Responder = Arc::new(move |m, p| match m["method"].as_str() {
+        Some("initialize") => {
+            let _ = tell.lock().unwrap().send(());
+            let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(10));
+            p.push(&json!({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": 1}}))
+        }
+        Some("session/load") => p.push(&json!({"jsonrpc": "2.0", "id": m["id"], "result": {}})),
+        _ => {}
+    });
+    let rig = agy_t::rig_full(
+        true,
+        FakeSpawner::with_responder(responder),
+        Some("fake-agy"),
+        Duration::from_secs(20),
+    );
+    (agy_on(rig), Starting { asked, go_on })
+}
+
+fn until_it_waits_or_answers<T>(b: &Bench, asking: &std::thread::ScopedJoinHandle<'_, T>) {
+    while !asking.is_finished() && !b.outbox.until_a_take_back_waits(Duration::from_millis(10)) {}
+}
+
+#[test]
+fn an_agy_message_comes_back_every_way_while_its_process_is_still_starting() {
+    for way in WAYS {
+        let (a, starting) = agy_starting();
+        let row = a.b.send_with(ROW, "hi", Some(json!({"by": ME})));
+        let mut p = a.b.postmen.postman(&row.session);
+        let at = a.b.at(T0);
+        let passing = std::thread::spawn(move || {
+            p.pass(at);
+            p
+        });
+        starting
+            .asked
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap();
+        assert_eq!(a.b.state(&row.id), Some((State::Sending, None)));
+        let done = std::thread::scope(|scope| {
+            let asking = scope.spawn(|| try_way(&a.b, &way, &row));
+            until_it_waits_or_answers(&a.b, &asking);
+            starting.go_on.send(()).unwrap();
+            asking.join().unwrap()
+        });
+        let mut p = passing.join().unwrap();
+        let answer = done.unwrap();
+        let process = a.rig.process();
+        assert!(process.requests("session/prompt").is_empty());
+        p.pass(a.b.at(T0 + 5_000));
+        let prompts = process.requests("session/prompt");
+        match way {
+            Way::TakeBack => assert_eq!(answer, json!({"taken": true})),
+            Way::Remove => assert_eq!(answer, json!({"removed": true})),
+            Way::Unsay => assert_eq!(answer, json!({"unsaid": true})),
+            Way::Edit => assert_eq!(answer, json!({"edited": true})),
+            Way::Hold => assert_eq!(answer, json!({"held": true})),
+        }
+        match way {
+            Way::TakeBack | Way::Remove | Way::Unsay => {
+                assert_eq!(a.b.row(&row.id), None);
+                assert!(prompts.is_empty(), "nothing goes out");
+            }
+            Way::Edit => {
+                assert_eq!(prompts.len(), 1, "run once");
+                assert_eq!(prompts[0]["params"]["prompt"][0]["text"], "changed");
+            }
+            Way::Hold => {
+                assert!(prompts.is_empty(), "held");
+                assert!(a.b.row(&row.id).is_some());
+            }
+        }
+    }
+}
+
+fn listed(b: &Bench, id: &str) -> Value {
+    let rows = b.outbox.call(&app(), ops::OUTBOX_LIST, &json!({})).unwrap();
+    let found = rows.as_array().unwrap().iter().find(|row| row["id"] == id);
+    found.cloned().expect("the row is listed")
+}
+
+fn said_of(a: &AgyBench, id: &str) -> Vec<Value> {
+    let events = a.rig.room.named(topics::OUTBOX_CHANGED);
+    let rows = events.iter().map(|event| event["row"].clone());
+    rows.filter(|row| row["id"] == id).collect()
+}
+
+#[test]
+fn a_loading_agy_message_says_it_can_be_taken_back() {
+    let (a, load) = agy_holding(None, Duration::from_secs(20));
+    let row = a.b.send(ROW, "hi");
+    assert_eq!(listed(&a.b, &row.id).get("takeBack"), None);
+    let mut p = a.b.postmen.postman(&row.session);
+    let at = a.b.at(T0);
+    let passing = std::thread::spawn(move || p.pass(at));
+    let request = wait_for_load(&load);
+    assert_eq!(listed(&a.b, &row.id)["takeBack"], true);
+    let sending = said_of(&a, &row.id);
+    let sending = sending.iter().find(|row| row["state"] == "sending");
+    assert_eq!(sending.expect("published")["takeBack"], true);
+    let process = a.rig.process();
+    process.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result": {}}));
+    passing.join().unwrap();
+    assert_eq!(a.b.row(&row.id), None, "the turn started");
+}
+
+#[test]
+fn a_row_nothing_is_delivering_never_says_it_can_be_taken_back() {
+    let a = agy();
+    let row = a.b.send(ROW, "hi");
+    a.b.outbox.store().take(&row.id, T0).unwrap().unwrap();
+    assert_eq!(listed(&a.b, &row.id).get("takeBack"), None);
+}
+
+#[test]
+fn a_send_of_another_tool_never_says_it_can_be_taken_back() {
+    let r = rig();
+    for id in ["codex:t1", "job-idle"] {
+        let row = r.send(id, "now");
+        let claim = r.ops.claim(&row.id, Owner::Gate).expect("free");
+        claim.sending();
+        r.ops.store().take(&row.id, T0).unwrap().unwrap();
+        let rows = r.ops.call(&app(), ops::OUTBOX_LIST, &json!({})).unwrap();
+        let listed = rows.as_array().unwrap().iter();
+        let listed: Vec<&Value> = listed.filter(|found| found["id"] == row.id).collect();
+        assert_eq!(listed[0]["state"], "sending", "{id}");
+        assert_eq!(listed[0].get("takeBack"), None, "{id}");
+    }
+}
+
+#[test]
+fn a_take_back_that_beats_the_send_to_antigravity_waits_for_it() {
+    let a = agy();
+    let row = a.b.send(ROW, "hi");
+    let claim = a.b.outbox.claim(&row.id, Owner::Gate).expect("free");
+    claim.sending();
+    a.b.outbox.store().take(&row.id, T0).unwrap().unwrap();
+    std::thread::scope(|scope| {
+        let asking = scope.spawn(|| a.b.outbox.take_back_latest(ROW));
+        until_it_waits_or_answers(&a.b, &asking);
+        assert!(!asking.is_finished(), "refused before Antigravity had it");
+        a.b.outbox
+            .store()
+            .set_state(&row.id, &[State::Sending], State::Queued, None, None, T0)
+            .unwrap();
+        drop(claim);
+        assert_eq!(asking.join().unwrap().unwrap(), json!({"taken": true}));
+    });
 }

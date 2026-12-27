@@ -530,7 +530,7 @@ impl ChatView {
         let send = self.reply_request(&session, &text);
         let begun = begin(editing.as_ref(), send, &text);
         if let Some(editing) = editing {
-            self.submit_edit(editing, begun.request, text, cx);
+            self.submit_edit(editing, begun.request, cx);
             return;
         }
         if from_box {
