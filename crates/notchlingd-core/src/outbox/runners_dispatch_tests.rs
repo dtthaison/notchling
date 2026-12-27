@@ -23,7 +23,7 @@ fn holding(load: Load, fail: Option<&'static str>) -> FakeSpawner {
     FakeSpawner::with_responder(responder)
 }
 
-fn wait_for_load(load: &Load) -> Value {
+pub(super) fn wait_for_load(load: &Load) -> Value {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(request) = load.lock().unwrap().clone() {
@@ -34,7 +34,7 @@ fn wait_for_load(load: &Load) -> Value {
     }
 }
 
-fn agy_on(rig: agy_t::Rig) -> AgyBench {
+pub(super) fn agy_on(rig: agy_t::Rig) -> AgyBench {
     let b = bench(
         Arc::new(Acting::in_memory(true)),
         rig.room.clone(),
@@ -45,7 +45,7 @@ fn agy_on(rig: agy_t::Rig) -> AgyBench {
     AgyBench { rig, b, courier }
 }
 
-fn agy_holding(fail: Option<&'static str>, wait: Duration) -> (AgyBench, Load) {
+pub(super) fn agy_holding(fail: Option<&'static str>, wait: Duration) -> (AgyBench, Load) {
     let load: Load = Arc::new(Mutex::new(None));
     let rig = agy_t::rig_full(true, holding(load.clone(), fail), Some("/fake/agy"), wait);
     (agy_on(rig), load)

@@ -29,6 +29,7 @@ impl CodexProvider {
         Capability::SessionStop,
         Capability::SessionRemove,
         Capability::SessionResume,
+        Capability::TurnTakeBack,
         Capability::TurnInterrupt,
         Capability::SessionCopyId,
         Capability::SessionClose,

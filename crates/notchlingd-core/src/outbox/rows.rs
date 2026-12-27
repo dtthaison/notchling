@@ -57,10 +57,14 @@ pub(crate) fn wire_in(
     note: Option<&str>,
     shown: Option<Why>,
     folder: Option<&str>,
+    take_back: bool,
 ) -> Value {
     let mut out = wire(row, position, note, shown);
     if let (Some(folder), Some(Why::Untrusted)) = (folder, shown) {
         out["folder"] = json!(folder);
+    }
+    if take_back {
+        out["takeBack"] = json!(true);
     }
     out
 }

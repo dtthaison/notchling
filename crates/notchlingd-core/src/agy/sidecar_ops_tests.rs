@@ -5,7 +5,7 @@ use notchling_engine::settings::Settings;
 use notchling_engine::tools::agy_sidecar::bundle::BUNDLE_ID;
 use notchling_engine::tools::agy_sidecar::jobs::Patience;
 use notchling_engine::tools::agy_sidecar::{PLUGIN, SIDECAR_FOLDER};
-use notchling_local_api::Tier;
+use notchling_local_api::{topics, Tier};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -730,6 +730,63 @@ fn garbage_input_and_unknown_events_print_nothing() {
         &json!({"event": "post-tool", "input": "{}"}),
     ));
     assert_eq!(kind, ErrorCode::BadRequest);
+}
+
+#[test]
+fn a_picked_up_reply_stops_saying_it_can_be_taken_back() {
+    let r = rigged(Some("sidecar"), true, true);
+    let outbox = crate::outbox_testkit::rig();
+    crate::outbox_runners::link_agy(&outbox.ops, &r._agy.ops);
+    r.link.queue().seen(now_ms());
+    let row = outbox.send(&format!("agy:{ID}"), "hello");
+    let claim = outbox.ops.claim(&row.id, crate::outbox_ops::Owner::Gate);
+    let claim = claim.expect("free");
+    claim.sending();
+    let taken = outbox.ops.store().take(&row.id, now_ms()).unwrap().unwrap();
+    let attempt = taken.attempt_ms.unwrap_or_default();
+    let job = format!("{}-{}-{attempt}", taken.id, taken.tries);
+    r.link.queue().submit(reply_job(&job)).unwrap();
+    let said = || {
+        outbox.ops.publish_changed(&taken);
+        let events = outbox.room.named(topics::OUTBOX_CHANGED);
+        events.last().expect("published")["row"].clone()
+    };
+    assert_eq!(said()["takeBack"], true);
+    let before = outbox.room.named(topics::OUTBOX_CHANGED).len();
+    r.ops
+        .call(&sidecar(), ops::AGY_SIDECAR_TAKE, &json!({"waitMs": 10}))
+        .unwrap();
+    let after = outbox.room.named(topics::OUTBOX_CHANGED);
+    assert!(after.len() > before, "the row is told again");
+    assert_eq!(after.last().unwrap()["row"].get("takeBack"), None);
+}
+
+#[test]
+fn a_pickup_tells_only_the_rows_it_picked_up() {
+    let r = rigged(Some("sidecar"), true, true);
+    let outbox = crate::outbox_testkit::rig();
+    crate::outbox_runners::link_agy(&outbox.ops, &r._agy.ops);
+    r.link.queue().seen(now_ms());
+    let sending = |session: &str| {
+        let row = outbox.send(session, "hello");
+        let claim = outbox.ops.claim(&row.id, crate::outbox_ops::Owner::Gate);
+        claim.expect("free").sending();
+        outbox.ops.store().take(&row.id, now_ms()).unwrap().unwrap()
+    };
+    let picked = sending(&format!("agy:{ID}"));
+    let moving = sending("agy:2b0f9c1e-4d5a-4f6b-8c7d-9e0f1a2b3c4d");
+    let attempt = picked.attempt_ms.unwrap_or_default();
+    let job = format!("{}-{}-{attempt}", picked.id, picked.tries);
+    r.link.queue().submit(reply_job(&job)).unwrap();
+    let before = outbox.room.named(topics::OUTBOX_CHANGED).len();
+    r.ops
+        .call(&sidecar(), ops::AGY_SIDECAR_TAKE, &json!({"waitMs": 10}))
+        .unwrap();
+    let told: Vec<Value> = outbox.room.named(topics::OUTBOX_CHANGED)[before..]
+        .iter()
+        .map(|event| event["row"]["id"].clone())
+        .collect();
+    assert_eq!(told, [json!(picked.id)], "not {}", moving.id);
 }
 
 #[path = "sidecar_setup_tests.rs"]
