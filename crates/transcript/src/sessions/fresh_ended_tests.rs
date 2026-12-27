@@ -203,7 +203,7 @@ fn a_copy_still_being_written_starts_the_wait_again() {
     assert_eq!(w.later(1), Ended::Unknown, "it changed");
     assert_eq!(w.later(MID_WRITE_MS - 1), Ended::Unknown);
     w.dir.write(LANE_STATE, &job("working"));
-    assert_eq!(w.later(1), Ended::No, "the newer copy is live");
+    assert_eq!(w.later(1), Ended::Vanished, "the newer copy says working");
 }
 
 #[test]
@@ -371,6 +371,9 @@ fn a_live_job_no_job_or_an_odd_name_has_not_ended() {
     let w = world("ended-none");
     assert_eq!(w.ended(), Ended::No);
     w.state("working");
+    w.dir
+        .write("claude/sessions/4242.json", &session(PID).to_string());
+    w.runs(PID, ITS_OWN);
     assert_eq!(w.ended(), Ended::No);
     let look = Look {
         process: &|_| Process::Gone,
@@ -637,4 +640,61 @@ fn a_process_is_another_only_when_its_number_or_its_start_differs() {
         assert_eq!(known.is_surely(other), surely, "{other:?}");
     }
     assert!(!id(100, None).is_surely(id(100, None)));
+}
+
+fn left_mid_turn(state: &str) -> serde_json::Value {
+    json!({
+        "state": state, "detail": "Running the tests", "tempo": "active",
+        "inFlight": {"tasks": 0, "queued": 1, "kinds": []},
+        "sessionId": "5de74ffd", "resumeSessionId": "5de74ffd",
+        "updatedAt": "2026-11-20T09:58:13.000Z"
+    })
+}
+
+fn left_running() -> serde_json::Value {
+    let mut left = session(PID);
+    left["sessionId"] = json!("5de74ffd");
+    left["status"] = json!("busy");
+    left
+}
+
+#[test]
+fn a_job_whose_process_was_killed_has_vanished_whatever_its_file_still_says() {
+    for state in ["working", "blocked", "failed", "idle", "queued"] {
+        let w = world("ended-killed");
+        w.dir.write(STATE, &left_mid_turn(state).to_string());
+        let file = "claude/sessions/4242.json";
+        w.dir.write(file, &left_running().to_string());
+        w.runs(PID, ITS_OWN);
+        assert_eq!(w.ended(), Ended::No, "{state}: it runs");
+        for gone in [Process::Gone, Process::Other, NEWER] {
+            w.runs(PID, gone);
+            assert_eq!(w.ended(), Ended::Vanished, "{state} {gone:?}");
+        }
+        std::fs::remove_file(w.dir.path(file)).unwrap();
+        assert_eq!(w.ended(), Ended::Vanished, "{state}: no session file");
+    }
+}
+
+#[test]
+fn a_job_has_not_vanished_while_its_conversation_runs_elsewhere_or_a_file_is_half_written() {
+    let w = world("ended-elsewhere");
+    w.dir.write(STATE, &left_mid_turn("working").to_string());
+    let mut terminal = left_running();
+    terminal.as_object_mut().unwrap().remove("jobId");
+    terminal["pid"] = json!(77);
+    for moved_to in [None, Some("0c0de001")] {
+        if let Some(job) = moved_to {
+            terminal["jobId"] = json!(job);
+        }
+        w.dir
+            .write("lane-b/sessions/77.json", &terminal.to_string());
+        w.runs(77, ITS_OWN);
+        assert_eq!(w.ended(), Ended::No, "{moved_to:?}");
+        w.runs(77, Process::Gone);
+        assert_eq!(w.ended(), Ended::Vanished, "{moved_to:?}: closed");
+    }
+    w.dir.write("claude/sessions/88.json", TORN);
+    w.runs(88, ITS_OWN);
+    assert_eq!(w.later(MID_WRITE_MS), Ended::No, "nobody can say");
 }

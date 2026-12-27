@@ -72,6 +72,30 @@ fn stopped_job_needs_user() {
     );
 }
 
+#[test]
+fn a_session_whose_process_is_gone_is_waited_for_and_a_failed_wake_keeps_its_time() {
+    let mut f = facts(1_000);
+    f.job = Job::Vanished;
+    let mut r = row(Kind::Prompt);
+    let waking = Gate::Wait {
+        why: Why::Waking,
+        until_ms: 2_000,
+    };
+    assert_eq!(gate(&r, &f), waking);
+    (r.state, r.why, r.next_ms) = (State::Waiting, Some(Why::Retry), Some(31_000));
+    let retry = Gate::Wait {
+        why: Why::Retry,
+        until_ms: 31_000,
+    };
+    assert_eq!(gate(&r, &f), retry);
+    r.next_ms = Some(1_000);
+    assert_eq!(gate(&r, &f), waking);
+    (r.tries, r.done_from) = (2, Some(0));
+    assert_eq!(recount(&r, &f.job), None, "the tries of this end go on");
+    r.state = State::Queued;
+    assert_eq!(recount(&r, &f.job), Some(false), "sent again: from zero");
+}
+
 fn checking_since(kind: Kind, since_ms: i64) -> Row {
     Row {
         state: State::Waiting,

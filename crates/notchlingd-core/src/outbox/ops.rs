@@ -453,7 +453,8 @@ impl OutboxOps {
     }
 
     pub fn publish_changed(&self, row: &Row) {
-        if row.state != State::Waiting {
+        let waking = row.state == State::Sending && self.shown(&row.id) == Some(Why::Waking);
+        if row.state != State::Waiting && !waking {
             self.set_shown(&row.id, None);
             self.set_folder(&row.id, None);
         }

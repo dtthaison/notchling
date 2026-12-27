@@ -496,6 +496,8 @@ chat-outbox-untrusted = Trust { $folder } so { -brand-claude-code } can wake the
 chat-outbox-trust-folder = Trust Folder
 # The session couldn't wake and gave no reason.
 chat-outbox-wake-unknown = Couldn't wake the session. Trying again
+# The session's process ended (the Mac restarted, it crashed) and a message waits for it: Notchling first gives Claude Code half a minute to start the session again by itself, then starts it, then the message goes in.
+chat-outbox-waking = Waking the session…
 # Shown as $why in chat-outbox-wake when Claude Code gave no reason that can be shown: a background session had ended, and Claude Code refused to start it again so it could take the message.
 chat-outbox-ended-unresumable = it had ended and Claude Code didn't start it again
 # The session's status could not be read yet (the Mac may be busy). Notchling keeps looking; nothing is wrong yet.

@@ -97,7 +97,22 @@ fn every_state_maps_to_words_and_buttons() {
             Status::WaitsForTurn,
             vec![Edit, Remove],
         ),
+        (
+            row("a", "waiting", Some("waking"), "x"),
+            Status::Waking,
+            vec![Edit, Remove],
+        ),
+        (
+            row("a", "waiting", Some("wake"), "x"),
+            Status::CantWake(None),
+            vec![Retry, Edit, Remove],
+        ),
         (row("a", "sending", None, "x"), Status::Sending, vec![]),
+        (
+            row("a", "sending", Some("waking"), "x"),
+            Status::Waking,
+            vec![],
+        ),
         (
             row("a", "in_queue", None, "x"),
             Status::QueuedInSession(Tool::Claude),

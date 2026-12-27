@@ -1,13 +1,17 @@
 #[path = "stuck_world_tests.rs"]
 mod world;
 
-use self::world::{Folder, World, FIRST, SECOND, STEP_MS};
+use self::world::{Folder, World, FIRST, SECOND, STEP_MS, TURN_AGAIN_MS};
 use super::*;
 use crate::outbox_verify::LOOK_GAP_MS;
-use notchling_engine::outbox::{Tool, Why, GONE_AFTER_MS, UNSURE_HOLD_MS, VERIFY_LOOK_MS};
+use notchling_engine::outbox::{Tool, Why, ANSWER_HOLD_MS, GONE_AFTER_MS, UNSURE_HOLD_MS};
+use notchling_engine::outbox::{VERIFY_LOOK_MS, WAKE_AFTER_MS};
 use std::sync::atomic::AtomicUsize;
 
-const KNOWN_WAIT_MS: i64 = GONE_AFTER_MS + VERIFY_LOOK_MS + UNSURE_HOLD_MS + 2 * VERIFY_LOOK_MS;
+const LOST_AFTER_MS: i64 = GONE_AFTER_MS + VERIFY_LOOK_MS;
+const WOKEN_AFTER_MS: i64 = WAKE_AFTER_MS + TURN_AGAIN_MS;
+const KNOWN_WAIT_MS: i64 = LOST_AFTER_MS + UNSURE_HOLD_MS + WOKEN_AFTER_MS + 2 * VERIFY_LOOK_MS;
+const SERVICE_STARTS_IT_MS: i64 = 20_000;
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const DIES: i64 = T0 + MINUTE;
@@ -15,6 +19,7 @@ const COMES_BACK: i64 = T0 + 2 * MINUTE;
 const NEXT_DAY: i64 = T0 + 8 * HOUR;
 const TURN_LEFT_MS: i64 = GONE_AFTER_MS + 2 * VERIFY_LOOK_MS;
 const LONG_STEP_MS: i64 = LOOK_GAP_MS;
+const PAST_EVERY_TIMER_MS: i64 = 3 * ANSWER_HOLD_MS;
 const THREADS: usize = 8;
 const IN_QUEUE: Option<(State, Option<Why>)> = Some((State::InQueue, None));
 const BEHIND: Option<(State, Option<Why>)> = Some((State::Queued, None));
@@ -28,6 +33,7 @@ enum Died {
 }
 
 const DEATHS: [Died; 4] = [Died::Session, Died::Notchling, Died::Both, Died::Mac];
+const LEFT_BEHIND: [&str; 5] = ["working", "blocked", "failed", "done", "idle"];
 
 #[derive(Debug, Clone, Copy)]
 struct Cell {
@@ -37,13 +43,14 @@ struct Cell {
     holder_known: bool,
     died: Died,
     back: bool,
+    left: &'static str,
 }
 
 fn states_of(why: Why) -> &'static [State] {
     match why {
         Why::Dialog | Why::Queue | Why::Turn | Why::Retry => &[State::Waiting],
         Why::Checking | Why::Unreadable | Why::LoginNeeded => &[State::Waiting],
-        Why::Wake | Why::Untrusted => &[State::Waiting],
+        Why::Wake | Why::Untrusted | Why::Waking => &[State::Waiting],
         Why::Answer => &[State::Waiting, State::Unsure],
         Why::NotFound => &[State::Gone, State::Unsure],
         Why::Restart | Why::Dropped | Why::TakenBack | Why::Lost => &[State::Unsure],
@@ -62,6 +69,21 @@ fn opens_dialogs(tool: Tool) -> bool {
     match tool {
         Tool::Claude => true,
         Tool::Notchling | Tool::Codex | Tool::Antigravity => false,
+    }
+}
+
+fn is_woken(tool: Tool) -> bool {
+    match tool {
+        Tool::Claude => true,
+        Tool::Notchling | Tool::Codex | Tool::Antigravity => false,
+    }
+}
+
+fn left_behind(tool: Tool, died: Died, back: bool) -> &'static [&'static str] {
+    match died {
+        Died::Mac if is_woken(tool) && !back => &LEFT_BEHIND,
+        Died::Session | Died::Both if !back => &["failed"],
+        _ => &["working"],
     }
 }
 
@@ -86,14 +108,16 @@ fn cells(tool: Tool) -> Vec<Cell> {
             for &holder_known in holders(tool, state) {
                 for died in DEATHS {
                     for back in [false, true] {
-                        all.push(Cell {
+                        let files = left_behind(tool, died, back).iter();
+                        all.extend(files.map(|left| Cell {
                             tool,
                             state,
                             why,
                             holder_known,
                             died,
                             back,
-                        });
+                            left,
+                        }));
                     }
                 }
             }
@@ -180,6 +204,14 @@ fn stays_queued(w: &mut World, for_ms: i64, step_ms: i64) {
     }
 }
 
+fn passes(w: &mut World, for_ms: i64) {
+    let end = w.now() + for_ms;
+    while w.now() < end {
+        w.pass();
+        w.at(w.now() + STEP_MS);
+    }
+}
+
 fn wrong_in(cell: Cell, folder: &Folder, name: &str) -> Option<String> {
     let mut w = World::new(cell.tool, folder, name);
     if cell.state == State::InQueue {
@@ -195,13 +227,13 @@ fn wrong_in(cell: Cell, folder: &Folder, name: &str) -> Option<String> {
     }
     let typed_before = w.ran(FIRST);
     w.at(DIES);
-    match cell.died {
-        Died::Notchling => {}
-        Died::Mac => w.session_dies("working"),
-        Died::Session | Died::Both => w.session_dies("failed"),
+    if cell.died != Died::Notchling {
+        w.session_dies(cell.left);
     }
     if cell.died != Died::Session {
         w.at(if cell.back { COMES_BACK } else { NEXT_DAY });
+    } else if cell.back {
+        passes(&mut w, SERVICE_STARTS_IT_MS);
     }
     if cell.back {
         w.session_comes_back();
@@ -242,7 +274,9 @@ fn wrong_in(cell: Cell, folder: &Folder, name: &str) -> Option<String> {
             return Some(format!("no Remove: {both}: {}", refused.message));
         }
     }
-    w.session_comes_back();
+    if !is_woken(cell.tool) {
+        w.session_comes_back();
+    }
     let end = w.now() + HOUR;
     let gone = |w: &World| w.row(&w.first).is_none() && w.row(&w.second).is_none();
     runs_until(&mut w, end, gone);
@@ -250,6 +284,11 @@ fn wrong_in(cell: Cell, folder: &Folder, name: &str) -> Option<String> {
     if times != (1, 1, ran) || !gone(&w) {
         let left = w.shows(&w.second);
         return Some(format!("the second: {left:?}, {times:?} after {both}"));
+    }
+    let woken = usize::from(is_woken(cell.tool) && !cell.back && cell.died != Died::Notchling);
+    if w.respawns() != woken {
+        let times = w.respawns();
+        return Some(format!("woken {times} times, not {woken}: {both}"));
     }
     w.overtaken()
         .then(|| format!("the second went before the first was settled: {both}"))
@@ -295,6 +334,48 @@ fn no_message_is_stuck_lost_or_sent_twice_whatever_died_and_whether_it_came_back
     });
 }
 
+fn seconds_until(w: &mut World, most_ms: i64, done: impl Fn(&World) -> bool) {
+    let end = w.now() + most_ms;
+    while !done(w) {
+        assert!(w.now() < end, "not within {most_ms} ms");
+        w.at(w.now() + 1_000);
+        w.pass();
+    }
+}
+
+#[test]
+fn after_a_restart_of_the_mac_the_next_message_wakes_the_session_once_the_lost_one_lets_go() {
+    let folder = Folder::new("restart");
+    for removed in [false, true] {
+        let mut w = World::new(Tool::Claude, &folder, &format!("removed-{removed}"));
+        queues_the_first(&mut w);
+        w.at(DIES);
+        w.session_dies("working");
+        w.at(DIES + 2_500);
+        w.notchling_starts_again();
+        w.sends_the_second();
+        let lost = Some((State::Unsure, Some(Why::Lost)));
+        seconds_until(&mut w, LOST_AFTER_MS, |w| w.shows(&w.first) == lost);
+        let hold = match removed {
+            true => WAKE_AFTER_MS + 1_000,
+            false => UNSURE_HOLD_MS - 1_000,
+        };
+        let let_go = w.now() + hold;
+        seconds_until(&mut w, hold, |w| {
+            assert_eq!((w.shows(&w.second), w.respawns()), (BEHIND, 0));
+            w.now() >= let_go
+        });
+        if removed {
+            w.remove(&w.first).unwrap();
+        }
+        seconds_until(&mut w, 3_000, |w| w.respawns() == 1);
+        let landed = |w: &World| w.row(&w.second).is_none();
+        seconds_until(&mut w, TURN_AGAIN_MS + VERIFY_LOOK_MS, landed);
+        let ran = [FIRST, SECOND].map(|text| w.ran(text));
+        assert_eq!((ran, w.handed(SECOND), w.respawns()), ([0, 1], 1, 1));
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Healthy {
     BusyForHours,
@@ -334,7 +415,7 @@ fn lives(w: &mut World, healthy: Healthy) {
         Healthy::BusyForHours => {
             for _ in 0..3 {
                 w.writes_a_lot();
-                stays_queued(w, HOUR, LONG_STEP_MS);
+                stays_queued(w, PAST_EVERY_TIMER_MS, LONG_STEP_MS);
             }
         }
         Healthy::Compaction => {
@@ -346,7 +427,7 @@ fn lives(w: &mut World, healthy: Healthy) {
                 Healthy::OpenQuestion => "waiting",
                 _ => "shell",
             });
-            stays_queued(w, 3 * HOUR, LONG_STEP_MS);
+            stays_queued(w, PAST_EVERY_TIMER_MS, LONG_STEP_MS);
             w.busy(true);
         }
         Healthy::Slept => {

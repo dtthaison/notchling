@@ -70,6 +70,7 @@ pub enum Ended {
     Unknown,
     Stopped,
     Done,
+    Vanished,
 }
 
 pub const MID_WRITE_MS: i64 = 10_000;
@@ -380,7 +381,7 @@ pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
     let configs = config_dirs(roots);
     let mut found = false;
     let mut held = false;
-    let mut best: Option<(Rank, String)> = None;
+    let mut best: Option<(Rank, String, Vec<String>)> = None;
     for config in &configs {
         let dir = config.dir.join("jobs").join(short_id);
         if !dir.is_dir() {
@@ -393,16 +394,17 @@ pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
             continue;
         };
         let this = rank(&job);
-        if best.as_ref().is_none_or(|(top, _)| this > *top) {
+        if best.as_ref().is_none_or(|(top, _, _)| this > *top) {
             let state = job.get("state").and_then(Value::as_str).unwrap_or("");
-            best = Some((this, state.to_string()));
+            best = Some((this, state.to_string(), conversations_of(&job)));
         }
     }
     if !found {
         return Ended::No;
     }
-    let state = best.map(|(_, state)| state);
+    let (state, talks) = best.map_or((None, Vec::new()), |(_, state, talks)| (Some(state), talks));
     let mut live = false;
+    let mut elsewhere = false;
     for config in &configs {
         let Some(files) = session_files(&config.dir) else {
             held = true;
@@ -411,8 +413,12 @@ pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
         for path in files {
             match read_json(&path) {
                 Some(session) => {
-                    live |= session.get("jobId").and_then(Value::as_str) == Some(short_id)
-                        && look.runs(&session);
+                    let ours = session.get("jobId").and_then(Value::as_str) == Some(short_id);
+                    let talk = session.get("sessionId").and_then(Value::as_str);
+                    let same = talk.is_some_and(|id| talks.iter().any(|own| own == id));
+                    let runs = (ours || same) && look.runs(&session);
+                    live |= ours && runs;
+                    elsewhere |= !ours && runs;
                 }
                 None => held |= look.holds(&path),
             }
@@ -425,8 +431,18 @@ pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
         (Some("stopped" | "done"), false, true) => Ended::Unknown,
         (Some("stopped"), false, false) => Ended::Stopped,
         (Some("done"), false, false) => Ended::Done,
+        (Some(_), false, false) if !elsewhere => Ended::Vanished,
         (Some(_), false, _) => Ended::No,
     }
+}
+
+fn conversations_of(job: &Value) -> Vec<String> {
+    ["sessionId", "resumeSessionId"]
+        .iter()
+        .filter_map(|key| job.get(key).and_then(Value::as_str))
+        .filter(|id| !id.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 fn session_files(base: &Path) -> Option<Vec<PathBuf>> {

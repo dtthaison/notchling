@@ -18,6 +18,7 @@ pub(crate) fn wire(row: &Row, position: usize, note: Option<&str>, shown: Option
     let why = match (row.state, row.why, shown) {
         (State::Waiting, None, shown) => shown,
         (State::Waiting, Some(Why::Retry), Some(Why::Wake)) => Some(Why::Wake),
+        (State::Sending, None, Some(Why::Waking)) => Some(Why::Waking),
         (_, stored, _) => stored,
     };
     if let Some(why) = why {

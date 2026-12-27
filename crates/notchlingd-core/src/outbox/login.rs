@@ -23,7 +23,7 @@ pub(crate) fn hold_for_trust(
         Gate::Go { .. }
             | Gate::NeedsUser(State::Stopped)
             | Gate::Wait {
-                why: Why::Retry,
+                why: Why::Retry | Why::Waking,
                 ..
             }
     );

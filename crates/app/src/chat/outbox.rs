@@ -96,6 +96,7 @@ pub enum Status {
     Queued,
     QueuedRetry,
     CantWake(Option<String>),
+    Waking,
     NeedsTrust(String),
     Checking,
     Unreadable,
@@ -192,7 +193,11 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             Status::NeedsTrust(row.folder.clone().unwrap_or_default()),
             vec![Button::TrustFolder, Button::Edit, Button::Remove],
         ),
-        State::Waiting if matches!(row.why, Some(Why::Wake | Why::Untrusted)) => (
+        State::Waiting if row.why == Some(Why::Wake) => (
+            Status::CantWake(row.error.clone()),
+            vec![Button::Retry, Button::Edit, Button::Remove],
+        ),
+        State::Waiting if row.why == Some(Why::Untrusted) => (
             Status::CantWake(row.error.clone()),
             vec![Button::Edit, Button::Remove],
         ),
@@ -200,6 +205,7 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             let status = match row.why {
                 Some(Why::Retry) => Status::QueuedRetry,
                 Some(Why::Checking) => Status::Checking,
+                Some(Why::Waking) => Status::Waking,
                 Some(Why::Dialog) => Status::WaitingDialog,
                 Some(Why::Turn) => Status::WaitsForTurn,
                 Some(Why::Queue) => Status::WaitsForQueue(row.tool),
@@ -208,6 +214,7 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             (status, vec![Button::Edit, Button::Remove])
         }
         State::Sending if row.is_starting() => (Status::Sent, Vec::new()),
+        State::Sending if row.why == Some(Why::Waking) => (Status::Waking, Vec::new()),
         State::Sending => (Status::Sending, Vec::new()),
         State::InQueue if row.tool == Tool::Notchling => (
             Status::QueuedInSession(row.tool),

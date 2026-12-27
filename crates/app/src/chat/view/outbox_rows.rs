@@ -88,6 +88,7 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
             t::chat::outbox_wake_elsewhere().to_owned()
         }
         Status::CantWake(Some(why)) => t::chat::outbox_wake(shortened(why).trim_end_matches('.')),
+        Status::Waking => t::chat::outbox_waking().to_owned(),
         Status::NeedsTrust(folder) => t::chat::outbox_untrusted(folder),
         Status::Checking => t::chat::outbox_checking().to_owned(),
         Status::Unreadable => t::chat::outbox_unreadable().to_owned(),

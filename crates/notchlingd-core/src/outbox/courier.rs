@@ -317,7 +317,12 @@ struct Memo {
     untrusted: Option<String>,
     respawn: Option<(String, Refusal)>,
     resumed: HashMap<String, StopId>,
+    vanished: Option<Vanished>,
 }
+
+#[path = "vanished.rs"]
+mod vanished;
+use vanished::Vanished;
 
 pub struct ClaudeCourier {
     acting: Arc<ActingOps>,
@@ -427,20 +432,6 @@ impl ClaudeCourier {
         }
     }
 
-    fn wakes(&self, row: &Row, ended: Ended) -> bool {
-        ended == Ended::Done || (ended == Ended::Stopped && self.resumed(row))
-    }
-
-    fn asleep(&self, row: &Row) -> bool {
-        self.wakes(row, self.files.ended(&row.session))
-    }
-
-    fn respawn(&self, row: &Row) -> Result<(), ControlError> {
-        self.acting
-            .respawn_if(&row.session, || self.asleep(row))
-            .map(|_| ())
-    }
-
     pub fn resume(&self, row: &Row, press: Press) -> Result<(), ApiError> {
         if press == Press::Card && self.files.ended(&row.session) == Ended::Stopped {
             let stopped = notchling_locale::chat::outbox_stopped();
@@ -462,8 +453,10 @@ impl ClaudeCourier {
 
     fn start_for(&self, row: &Row) -> Result<(), ApiError> {
         let Err(e) = self.respawn(row) else {
+            self.tried_to_wake(row);
             return Ok(());
         };
+        self.still_vanished(row);
         let why = e.to_string();
         let Some(agent) = self.files.row(&row.session).filter(Agent::can_reply) else {
             return Err(ApiError::new(ErrorCode::Failed, shown(&why, None)));
@@ -568,7 +561,7 @@ impl ClaudeCourier {
     fn answer_open(&self, row: &Row, job: &Job, fresh: Option<&Agent>, now_ms: i64) -> bool {
         let status = match job {
             Job::Live { status } => status.as_deref(),
-            Job::Done => None,
+            Job::Done | Job::Vanished => None,
             _ => return true,
         };
         if now_ms - row.updated_ms < ANSWER_GRACE_MS {
@@ -607,14 +600,17 @@ impl ClaudeCourier {
         let asked = (self.stopwatch)();
         let ended = self.files.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
-        if matches!(ended, Ended::No | Ended::Done) {
+        if !late {
+            self.note_vanished(row, ended, now_ms);
+        }
+        if matches!(ended, Ended::No | Ended::Done | Ended::Vanished) {
             if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
                 memo.resumed.clear();
             }
         }
         match (fresh, state.as_deref(), ended) {
             (_, _, Ended::Unknown) => (Job::Unknown, false),
-            (_, _, Ended::Stopped | Ended::Done) if late => (Job::Unknown, false),
+            (_, _, Ended::Stopped | Ended::Done | Ended::Vanished) if late => (Job::Unknown, false),
             (_, _, ended) if self.wakes(row, ended) => (Job::Done, false),
             (_, _, Ended::Stopped | Ended::Done) => (Job::Stopped, false),
             (None, None, _) => (Job::Missing { since_ms: now_ms }, true),
@@ -624,6 +620,7 @@ impl ClaudeCourier {
                 },
                 false,
             ),
+            (_, _, Ended::Vanished) => (Job::Vanished, false),
             (Some(_), _, _) => (
                 Job::Live {
                     status: self.files.status(&row.session),
@@ -868,11 +865,17 @@ impl Courier for ClaudeCourier {
         let read = self.files.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
         let ended = !late && self.wakes(row, read);
+        if read == Ended::Vanished && !ended {
+            self.close(&row.session);
+            return (TryEnd::AttachFailed, NOTHING, None);
+        }
         if ended {
             self.close(&row.session);
         }
-        let refusal = match ended {
-            true => match self.start_again(row, &agent) {
+        let started = ended.then(|| self.start_again(row, &agent));
+        self.tried_to_wake(row);
+        let refusal = match started {
+            Some(started) => match started {
                 Ok(refusal) => refusal,
                 Err(failure) => {
                     let why = match &failure {
@@ -882,7 +885,7 @@ impl Courier for ClaudeCourier {
                     return (TryEnd::Failed(failure), NOTHING, Some(why));
                 }
             },
-            false => {
+            None => {
                 self.earlier_refusal(row);
                 None
             }
@@ -980,3 +983,7 @@ mod ended_tests;
 #[cfg(test)]
 #[path = "untrusted_tests.rs"]
 mod untrusted_tests;
+
+#[cfg(test)]
+#[path = "vanished_tests.rs"]
+mod vanished_tests;

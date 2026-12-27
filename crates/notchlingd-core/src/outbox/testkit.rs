@@ -86,10 +86,12 @@ impl JobFiles for FakeFiles {
             return *said;
         }
         let alive = self.processes.lock().unwrap().contains_key(job);
-        match self.states.lock().unwrap().get(job).map(String::as_str) {
+        let state = self.state(job);
+        match state.as_deref() {
             Some("stopped") if alive => Ended::Unknown,
             Some("stopped") => Ended::Stopped,
             Some("done") if !alive => Ended::Done,
+            Some(_) if !alive => Ended::Vanished,
             _ => Ended::No,
         }
     }

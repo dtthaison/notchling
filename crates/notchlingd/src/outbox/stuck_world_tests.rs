@@ -10,6 +10,7 @@ use notchling_engine::transcript::sent::Seen;
 pub(super) const FIRST: &str = "the first message";
 pub(super) const SECOND: &str = "the second message";
 pub(super) const STEP_MS: i64 = 5_000;
+pub(super) const TURN_AGAIN_MS: i64 = 15_000;
 
 fn iso(ms: i64) -> String {
     notchling_engine::bridge::net::files::iso8601(ms)
@@ -61,6 +62,8 @@ struct Life {
     queue: Vec<String>,
     busy: bool,
     pid: u32,
+    cut_off: bool,
+    ends_ms: Option<i64>,
 }
 
 struct Claude {
@@ -99,7 +102,23 @@ impl Claude {
         processes.insert(IDLE.into(), process);
         drop(processes);
         self.says("working");
-        self.working(life, false);
+        let again = std::mem::take(&mut life.cut_off);
+        life.ends_ms = again.then(|| self.now() + TURN_AGAIN_MS);
+        self.working(life, again);
+    }
+
+    fn is_respawned(&self) {
+        assert!(!self.runs(), "a second process on one conversation");
+        self.starts(&mut self.life.lock().unwrap());
+    }
+
+    fn ends_the_turn_it_ran_again(&self) {
+        let mut life = self.life.lock().unwrap();
+        if life.ends_ms.is_some_and(|at| at <= self.now()) {
+            life.ends_ms = None;
+            drop(life);
+            self.ends_the_turn();
+        }
     }
 
     fn says(&self, state: &str) {
@@ -117,7 +136,8 @@ impl Claude {
         self.files.statuses.lock().unwrap().remove(IDLE);
         self.says(state);
         life.queue.clear();
-        life.busy = false;
+        life.cut_off = std::mem::take(&mut life.busy);
+        life.ends_ms = None;
     }
 
     fn reads(&self, life: &Life, text: &str) {
@@ -143,7 +163,7 @@ impl Claude {
             }
             self.model.handed(&text);
             if !self.runs() {
-                self.starts(&mut life);
+                continue;
             }
             if !life.busy {
                 self.reads(&life, &text);
@@ -429,6 +449,9 @@ impl World {
     }
 
     pub(super) fn pass(&mut self) -> Next {
+        self.claude.ends_the_turn_it_ran_again();
+        let claude = self.claude.clone();
+        *self.r.launched.during.lock().unwrap() = Some(Box::new(move || claude.is_respawned()));
         let next = self.postman.pass(self.now());
         self.claude.takes_what_was_typed();
         next
@@ -578,6 +601,10 @@ impl World {
     pub(super) fn handed(&self, text: &str) -> usize {
         let told = self.model.told.lock().unwrap();
         told.handed.iter().filter(|own| own.contains(text)).count()
+    }
+
+    pub(super) fn respawns(&self) -> usize {
+        self.r.launched.runs.lock().unwrap().len()
     }
 
     pub(super) fn overtaken(&self) -> bool {

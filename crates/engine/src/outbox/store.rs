@@ -10,6 +10,8 @@ use rusqlite::{params, Connection, TransactionBehavior};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+#[path = "store_memory.rs"]
+mod memory;
 #[path = "store_shown.rs"]
 mod shown;
 
@@ -164,12 +166,6 @@ impl OutboxStore {
         Ok(OutboxStore {
             db: Mutex::new(store::open(data_dir)?),
         })
-    }
-
-    pub fn in_memory_for_tests() -> OutboxStore {
-        let db = Connection::open_in_memory().expect("in-memory database");
-        store::migrate(&db).expect("migrate");
-        OutboxStore { db: Mutex::new(db) }
     }
 
     pub fn run_sql_for_tests(&self, sql: &str) {

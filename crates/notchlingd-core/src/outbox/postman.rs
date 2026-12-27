@@ -553,8 +553,7 @@ impl Postman {
     }
 
     fn early_aside(&mut self, row: &Row, now: i64) -> Early {
-        let lost = row.why == Some(Why::Lost);
-        if lost || row.aside_at_ms.is_none() || row.aside_ms.is_some() {
+        if row.aside_at_ms.is_none() || row.aside_ms.is_some() {
             return Early::Alone;
         }
         let store = self.inner.ops.store();
@@ -570,7 +569,7 @@ impl Postman {
             return Early::Alone;
         }
         let facts = self.courier().facts(row, now);
-        if !idle_at_prompt(&facts) {
+        if row.why == Some(Why::Lost) || !idle_at_prompt(&facts) {
             self.idle_since = None;
             return Early::Waits;
         }
@@ -738,18 +737,9 @@ impl Postman {
             return None;
         }
         let ops = &self.inner.ops;
-        let shown = match verdict {
-            Gate::Wait {
-                why: why @ (Why::Checking | Why::Unreadable | Why::LoginNeeded | Why::Untrusted),
-                ..
-            } => Some(why),
-            Gate::Wait {
-                why: Why::Retry, ..
-            } if ops.shown(&row.id) == Some(Why::Wake) => Some(Why::Wake),
-            _ => None,
-        };
-        if shown.is_none() {
-            ops.set_shown(&row.id, None);
+        let shown = self.shown_with(row, &verdict, &facts.job);
+        if shown.is_none() || matches!(verdict, Gate::Go { .. }) {
+            ops.set_shown(&row.id, shown);
         }
         let folder_changed = ops.folder(&row.id) != folder;
         if folder_changed {
