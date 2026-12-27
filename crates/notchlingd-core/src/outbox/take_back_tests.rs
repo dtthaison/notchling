@@ -239,8 +239,12 @@ fn a_queued_message_is_still_taken_back_after_a_restart() {
     let c = codex("back-restart");
     let row = c.b.send(&c.id, "kept");
     let roots = Roots {
-        main_dir: PathBuf::from("/nonexistent/claude"),
-        lanes_file: PathBuf::from("/nonexistent/lanes.json"),
+        main_dir: std::env::temp_dir()
+            .join("nl-take-back-none")
+            .join("claude"),
+        lanes_file: std::env::temp_dir()
+            .join("nl-take-back-none")
+            .join("lanes.json"),
     };
     let restarted = Arc::new(OutboxOps::new(
         c.b.outbox.store().clone(),
