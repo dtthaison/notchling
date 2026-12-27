@@ -359,10 +359,9 @@ fn the_network_follows_the_codex_network_setting() {
     )
     .expect("sent");
     s.idle();
-    assert!(!s.spawner.specs()[0]
-        .args
-        .iter()
-        .any(|a| a.contains("network_access")));
+    let args = &s.spawner.specs()[0].args;
+    assert!(args.contains(&"sandbox_workspace_write.network_access=false".to_string()));
+    assert!(!args.iter().any(|a| a.contains("network_access=true")));
 }
 
 #[test]
@@ -579,6 +578,9 @@ fn closing_stops_every_running_turn() {
 
 #[path = "acting_tests.rs"]
 mod acting_off;
+#[path = "start_tests.rs"]
+mod starts;
+
 #[path = "slow_tests.rs"]
 mod late;
 

@@ -1,10 +1,11 @@
 use super::subagents::Subagents;
-use super::{Capability, Provider, SessionAction, Support, Tool};
+use super::{Capability, Provider, Removal, SessionAction, Support, Tool};
 use crate::control::slash::{self, SlashCommand};
 use std::path::Path;
 
 pub mod chrome;
 pub mod job_command;
+pub mod start;
 pub mod subagents;
 pub mod support;
 
@@ -12,6 +13,7 @@ pub struct ClaudeProvider;
 
 impl ClaudeProvider {
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionNewAgent,
         Capability::SessionStop,
         Capability::SessionRemove,
         Capability::SessionResume,
@@ -49,6 +51,10 @@ impl Provider for ClaudeProvider {
 
     fn wired(&self) -> &'static [Capability] {
         ClaudeProvider::WIRED
+    }
+
+    fn removal(&self) -> Removal {
+        Removal::KeepsConversation
     }
 
     fn subagents(&self) -> &dyn Subagents {

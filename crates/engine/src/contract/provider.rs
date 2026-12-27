@@ -7,10 +7,18 @@ use crate::sessions::Agent;
 use crate::tools::past;
 use std::path::Path;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Removal {
+    ForGood,
+    ToTrash,
+    KeepsConversation,
+}
+
 pub trait Provider: Send + Sync {
     fn tool(&self) -> Tool;
     fn support(&self, c: Capability) -> Support;
     fn wired(&self) -> &'static [Capability];
+    fn removal(&self) -> Removal;
 
     fn channels(&self) -> &'static [&'static dyn Channel] {
         channel::of(self.tool())

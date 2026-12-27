@@ -495,8 +495,8 @@ const BASE_REST: &[Row] = &[
     ),
     waits(row(
         "session new",
-        "notchling session new <folder> [--tool claude|agent] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "start a Claude Code session in a folder, or with --tool agent a Notchling Agent session over a saved endpoint (--endpoint, --model, --mode; never Full); the user says yes on a card, and the session becomes yours",
+        "notchling session new <folder> [--tool claude|codex|agy|agent] [--endpoint <name>] [--model <name>] [--effort <level>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "start a session of any tool in a folder: Claude Code (the default), Codex or Antigravity (both need --message), or a Notchling Agent over a saved endpoint (--endpoint, --model, --mode; never Full); the user says yes on a card, and the session becomes yours",
         &[with_switch(acts("session.start"), "acting")],
         "request",
         true,
@@ -526,7 +526,7 @@ const BASE_REST: &[Row] = &[
     waits(row(
         "session remove",
         "notchling session remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "remove a session you started; free once you stopped it, a card for one the user stopped or any other",
+        "remove a session you started, refused until it is stopped: free if you stopped it, a card if the user did or the tool deletes for good (Codex); a card for any other",
         &[with_switch(acts("session.discard"), "acting")],
         "own_free",
         true,

@@ -6,6 +6,7 @@ pub const FAMILY: Family = Family {
         (ops::INBOX_ANSWER, Home::Kind("inbox.closed")),
         (ops::INBOX_LIST, Home::Quiet),
         (ops::INBOX_MINE, Home::Quiet),
+        (ops::INBOX_OPEN, Home::Called),
         (ops::INBOX_SEEN, Home::Called),
     ],
     reads_by_agents: &[
@@ -17,10 +18,13 @@ pub const FAMILY: Family = Family {
     never_quiet: &[
         ops::INBOX_ANSWER,
         ops::INBOX_LIST,
+        ops::INBOX_OPEN,
         ops::INBOX_SEEN,
     ],
     reads: &[
         ops::INBOX_MINE,
     ],
-    ..Family::NONE
+    acts: &[
+        ops::INBOX_OPEN,
+    ],
 };

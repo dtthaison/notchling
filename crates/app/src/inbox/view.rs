@@ -22,6 +22,7 @@ use super::change::{ChangeOpen, NoteEditor};
 use super::consent_card::{vault_moved, ConsentCard, Env};
 use super::consent_view::{buttons, card_body};
 use super::feed::InboxFeed;
+use super::key_wait::KeyWait;
 use super::model::{change_route, is_local, mergeable, target, ChangeRoute, Row, Target};
 use super::rows::head;
 use super::run::{open_sign_in, run_of, Done, Run};
@@ -57,6 +58,7 @@ pub struct InboxPanelView {
     handle: Option<FocusHandle>,
     escape_taken: bool,
     want_focus: bool,
+    pub(super) keys: KeyWait,
     drawn: u64,
     shown: HashMap<String, Instant>,
     fixed_shown_ms: Option<i64>,
@@ -67,7 +69,7 @@ pub struct InboxPanelView {
     pub(super) family: FamilyState,
     pub(super) focus: Option<String>,
     reveal: bool,
-    scroll: ScrollHandle,
+    pub(super) scroll: ScrollHandle,
     blocking_scroll: ScrollHandle,
     pub(super) tabs_scroll: ScrollHandle,
     pub(super) tab_reveal: Option<Reveal>,
@@ -89,6 +91,7 @@ impl InboxPanelView {
             handle: Some(cx.focus_handle()),
             escape_taken: false,
             want_focus: true,
+            keys: KeyWait::default(),
             drawn: 0,
             shown: HashMap::new(),
             fixed_shown_ms: None,
@@ -134,6 +137,7 @@ impl InboxPanelView {
             handle: None,
             escape_taken: false,
             want_focus: false,
+            keys: KeyWait::default(),
             drawn: 0,
             shown: HashMap::new(),
             fixed_shown_ms: Some(ALLOW_SETTLED_MS),
@@ -237,6 +241,18 @@ impl InboxPanelView {
         self.reveal = true;
         self.want_focus = true;
         cx.notify();
+    }
+
+    pub fn focus_first(&mut self, cx: &mut Context<Self>) {
+        let now = self.fixed_now.unwrap_or_else(now_ms);
+        let triage = self.feed.snapshot(now).triage();
+        match triage.first_needing() {
+            Some(row) => self.focus_row(&row.id, cx),
+            None => {
+                self.want_focus = true;
+                cx.notify();
+            }
+        }
     }
 
     pub fn with_vault(mut self, on: bool) -> InboxPanelView {
@@ -778,6 +794,7 @@ impl InboxPanelView {
             self.change.is_some(),
             focused,
         );
+        let may_act = window.is_window_active() && self.keys_may_act_on(self.focus.as_deref(), cx);
         match action {
             KeyAction::None => {}
             KeyAction::CancelNote => {
@@ -785,8 +802,9 @@ impl InboxPanelView {
                 cx.notify();
             }
             KeyAction::Step(by) => self.step(by, cx),
-            KeyAction::Open => self.open_focused(cx),
-            KeyAction::Deny => self.deny_focused(cx),
+            KeyAction::Open if may_act => self.open_focused(cx),
+            KeyAction::Deny if may_act => self.deny_focused(cx),
+            KeyAction::Open | KeyAction::Deny => {}
         }
     }
 }
@@ -806,6 +824,7 @@ impl Render for InboxPanelView {
             }
         }
         self.prepare_change(cx);
+        self.start_key_frame(window, cx);
         let shown_rows: Vec<&Row> = triage
             .blocking
             .iter()
@@ -844,7 +863,8 @@ impl Render for InboxPanelView {
             let mut shown = match cards.get(&row.id) {
                 Some(card) => this.consent_row(row, card, window, a, cx),
                 None => this.row(row, window, a, cx),
-            };
+            }
+            .child(this.keys.watch(&row.id));
             if this.focus.as_deref() == Some(row.id.as_str()) {
                 shown = shown.bg(hsla(Ink::AccentWash.color(a)));
                 if std::mem::take(&mut this.reveal) {

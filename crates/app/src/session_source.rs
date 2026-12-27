@@ -185,6 +185,7 @@ struct State {
     gates: GateFeed,
     opens: Vec<PathBuf>,
     settings_opens: Vec<String>,
+    inbox_asked: bool,
     catalog: HashMap<CatalogTool, Vec<ModelInfo>>,
     catalog_generation: u64,
     answered: HashSet<String>,
@@ -307,6 +308,10 @@ impl Shared {
                     state.opens.push(PathBuf::from(path));
                     state.generation += 1;
                 }
+            }
+            topics::INBOX_OPEN => {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                state.inbox_asked = true;
             }
             topics::SETTINGS_OPEN => {
                 if let Some(key) = event.data.get("key").and_then(Value::as_str) {
@@ -461,6 +466,7 @@ impl SessionSource {
                     gates: GateFeed::default(),
                     opens: Vec::new(),
                     settings_opens: Vec::new(),
+                    inbox_asked: false,
                     catalog: HashMap::new(),
                     catalog_generation: 0,
                     answered: HashSet::new(),
@@ -584,6 +590,11 @@ impl SessionSource {
             true => None,
             false => Some(state.opens.remove(0)),
         }
+    }
+
+    pub fn take_inbox_asked(&self) -> bool {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut state.inbox_asked)
     }
 
     pub fn take_settings_open(&self) -> Option<String> {

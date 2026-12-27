@@ -53,8 +53,10 @@ impl SessionAsks {
             model: model.as_deref(),
         };
         let mode = continue_on::mode(from, &wish).map_err(refusal)?;
-        if matches!(mode, Mode::Handoff(_)) {
-            check_model(self.dir.as_ref(), model.as_deref())?;
+        if let Mode::Handoff(tool) = mode {
+            let to = notchling_engine::contract::Tool::parse(tool.word())
+                .ok_or_else(|| bad(CONTINUE_USAGE))?;
+            check_model(self.dir.as_ref(), to, model.as_deref())?;
         }
         let config_dir = match &account {
             None => None,
@@ -123,7 +125,7 @@ impl SessionAsks {
         }
         if change["mode"] == json!("resume") {
             let resumed = (self.run)(ops::SESSION_RESUME, &args)?;
-            self.keep_child(target, &resumed);
+            self.keep_child(target, &resumed, &change["to"]);
             return Ok(resumed);
         }
         let gist = self.dir.gist(&target.id);
@@ -140,6 +142,7 @@ impl SessionAsks {
             .filter(|j| !j.is_empty())
             .ok_or_else(|| ApiError::new(ErrorCode::Failed, "the session didn't start"))?
             .to_string();
+        self.keep_child(target, &started, &change["to"]);
         let text = continue_on::handoff(&gist);
         let queued = (self.run)(ops::SESSION_SEND, &json!({"id": job, "text": text})).is_ok();
         Ok(

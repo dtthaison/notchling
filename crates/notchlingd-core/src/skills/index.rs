@@ -61,7 +61,7 @@ fn family_spec(binary: &str, name: &str, make: fn(&str) -> String) -> SkillSpec 
     )
 }
 
-const WATCHING: &str = "`inbox --json` lists this session's Inbox items; one is `blocking` while you wait for its answer, with `waitingSince`, `waiter` and, once closed, an `outcome`. `consent <id> --wait --json` ends with the user's `note` when a denial came back with a change to make (exit 5). `watch --topic inbox` (or `mine.inbox`) follows these items without polling.";
+const WATCHING: &str = "`inbox --json` lists this session's Inbox items; one is `blocking` while you wait for its answer, with `waitingSince`, `waiter` and, once closed, an `outcome`. `consent <id> --wait --json` ends with the user's `note` when a denial came back with a change to make (exit 5). `watch --topic inbox` (or `mine.inbox`) follows these items without polling. When the user asks to see the Inbox, `inbox open` shows it in Chat on this Mac and answers nothing.";
 
 pub fn content(binary: &str) -> String {
     let mut text = minimal(NAME, DESCRIPTION, "Notchling", ABOUT, binary);

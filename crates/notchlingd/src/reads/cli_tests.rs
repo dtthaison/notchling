@@ -26,6 +26,26 @@ fn a_flag_value_that_starts_with_two_dashes_is_a_usage_error() {
 }
 
 #[test]
+fn inbox_takes_nothing_or_open() {
+    assert!(checked("inbox", &[]).is_ok());
+    assert!(checked("inbox", &["open"]).is_ok());
+    for bad in [vec!["shut"], vec!["open", "now"]] {
+        let failure = checked("inbox", &bad).unwrap_err();
+        assert_eq!(failure.exit, contract::BAD_REQUEST, "{bad:?}");
+    }
+}
+
+#[test]
+fn inbox_open_fails_when_no_app_is_there_to_show_it() {
+    for json in [true, false] {
+        let mut ask = |_: &str, _: Value| Ok(json!({"ok": true, "shown": false}));
+        assert_eq!(open_inbox(json, &mut ask), contract::NOT_RUNNING);
+        let mut ask = |_: &str, _: Value| Ok(json!({"ok": true}));
+        assert_eq!(open_inbox(json, &mut ask), contract::OK);
+    }
+}
+
+#[test]
 fn since_is_a_finite_number_of_seconds_from_zero() {
     for bad in ["NaN", "inf", "-inf", "-1", "soon"] {
         let failure = checked("search", &["x", "--since", bad]).unwrap_err();

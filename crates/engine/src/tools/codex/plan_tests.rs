@@ -15,6 +15,8 @@ fn exec_arguments() {
             "--skip-git-repo-check",
             "-c",
             "sandbox_mode=\"workspace-write\"",
+            "-c",
+            "sandbox_workspace_write.network_access=false",
             "-C",
             "/p",
             "hi"
@@ -36,6 +38,8 @@ fn exec_arguments() {
             "--skip-git-repo-check",
             "-c",
             "sandbox_mode=\"workspace-write\"",
+            "-c",
+            "sandbox_workspace_write.network_access=false",
             "abc",
             "more"
         ])
@@ -43,17 +47,26 @@ fn exec_arguments() {
 }
 
 #[test]
-fn network_is_opened_only_in_the_workspace_write_sandbox() {
-    let open = "sandbox_workspace_write.network_access=true";
-    let with = |sandbox: &str, network: bool| {
+fn the_network_is_said_either_way_in_the_workspace_write_sandbox() {
+    let set = |sandbox: &str, network: bool| -> Vec<String> {
         arguments("hi", None, "/p", &Pick::default(), sandbox, network)
+            .into_iter()
+            .filter(|a| a.contains("network_access"))
+            .collect()
     };
-    assert!(with(WORKSPACE_WRITE, true).iter().any(|a| a == open));
-    assert!(!with(WORKSPACE_WRITE, false).iter().any(|a| a == open));
-    assert!(
-        !with("read-only", true).iter().any(|a| a == open),
-        "read-only stays as it is"
+    let key = "sandbox_workspace_write.network_access";
+    assert_eq!(set(WORKSPACE_WRITE, true), [format!("{key}=true")]);
+    assert_eq!(
+        set(WORKSPACE_WRITE, false),
+        [format!("{key}=false")],
+        "a network turned on in config.toml must not win"
     );
+    for network in [true, false] {
+        assert!(
+            set("read-only", network).is_empty(),
+            "read-only stays as it is"
+        );
+    }
     let args = arguments(
         "more",
         Some("abc"),

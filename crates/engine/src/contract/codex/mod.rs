@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use super::subagents::Subagents;
-use super::{Capability, Provider, Support, Tool};
+use super::{Capability, Provider, Removal, Support, Tool};
 use crate::sessions::history::Item;
 use crate::sessions::Agent;
 use crate::tools::codex::children::ChildSource;
 use crate::tools::codex::list;
 
 pub mod chrome;
+pub mod start;
 pub mod subagents;
 pub mod support;
 
@@ -26,6 +27,7 @@ impl CodexProvider {
     }
 
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionNewAgent,
         Capability::SessionStop,
         Capability::SessionRemove,
         Capability::SessionResume,
@@ -61,6 +63,10 @@ impl Provider for CodexProvider {
 
     fn wired(&self) -> &'static [Capability] {
         CodexProvider::WIRED
+    }
+
+    fn removal(&self) -> Removal {
+        Removal::ForGood
     }
 
     fn subagents(&self) -> &dyn Subagents {

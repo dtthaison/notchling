@@ -1,5 +1,8 @@
 use crate::contract::{self, Failure};
+use crate::session_asks::{tool_word, DEFAULT_TOOL};
 use crate::settings_cli::Flags;
+use notchling_engine::contract::session_start::{self, Models, Start};
+use notchling_engine::contract::Tool;
 use notchling_local_api::ops;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -8,7 +11,7 @@ use std::time::Duration;
 const CALL_WAIT: Duration = Duration::from_secs(15);
 const POLL_MS: u64 = 25_000;
 
-pub const USAGE: &str = "Usage: notchling session new <folder> [--tool claude|agent|notchling] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reply <id> <text> [--steer] [--as-text] [--as-command] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session unsay <id> <outbox> [--json] [--socket <path>]\n       notchling session rename <id> <name> [--json] [--socket <path>]\n       notchling session stop <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session interrupt <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session remove <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session resume <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session answer <id> --answers <json> [--question <json>] [--ask-id <id>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session command <id> <command> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session dialog <id> --pick <1-9>|--dismiss [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session chrome <id> on|off [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session options <id> (<option> <value> | --model <name> | --mode <mode> | --effort <level>) [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reload <id|self> [--after-turn] [--json]\n       notchling session grants [end <id>] [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling session new <folder> [--tool claude|codex|agy|agent|notchling] [--endpoint <name>] [--model <name>] [--effort <level>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reply <id> <text> [--steer] [--as-text] [--as-command] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session unsay <id> <outbox> [--json] [--socket <path>]\n       notchling session rename <id> <name> [--json] [--socket <path>]\n       notchling session stop <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session interrupt <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session remove <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session resume <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session answer <id> --answers <json> [--question <json>] [--ask-id <id>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session command <id> <command> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session dialog <id> --pick <1-9>|--dismiss [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session chrome <id> on|off [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session options <id> (<option> <value> | --model <name> | --mode <mode> | --effort <level>) [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reload <id|self> [--after-turn] [--json]\n       notchling session grants [end <id>] [--json] [--socket <path>]";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {
@@ -252,8 +255,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     if as_text {
         fields.insert("asText".into(), json!(true));
     }
-    if effort.is_some() {
-        return Err(format!("--effort only goes with session options.\n{USAGE}"));
+    if effort.is_some() && verb != Verb::New {
+        return Err(format!(
+            "--effort only goes with session options and session new.\n{USAGE}"
+        ));
     }
     let continuing = verb == Verb::Continue;
     if account.is_some() && !continuing {
@@ -295,22 +300,21 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--tool, --endpoint and --mode only go with session new.\n{USAGE}"
         ));
     }
-    if let Some(tool) = &tool {
-        if !matches!(tool.as_str(), "claude" | "agent" | "notchling") {
-            return Err(format!("--tool takes claude, agent or notchling.\n{USAGE}"));
-        }
+    if terminal && verb != Verb::New {
+        return Err(format!("--terminal only goes with session new.\n{USAGE}"));
     }
-    let agent = matches!(tool.as_deref(), Some("agent" | "notchling"));
-    if terminal && (!agent || verb != Verb::New) {
-        return Err(format!(
-            "--terminal only goes with session new --tool agent.\n{USAGE}"
-        ));
-    }
-    if !agent && (endpoint.is_some() || mode.is_some()) {
-        return Err(format!("--endpoint and --mode need --tool agent.\n{USAGE}"));
-    }
-    if agent && model.is_none() {
-        return Err(format!("--tool agent needs --model.\n{USAGE}"));
+    if verb == Verb::New {
+        let start = Start {
+            folder: target.clone(),
+            message: text.clone(),
+            model: model.clone(),
+            effort: effort.clone(),
+            mode: mode.clone(),
+            endpoint: endpoint.clone(),
+            terminal,
+            trusts: false,
+        };
+        fits(tool.as_deref(), &start)?;
     }
     if let Some(tool) = tool {
         fields.insert("tool".into(), json!(tool));
@@ -320,6 +324,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     }
     if let Some(mode) = mode {
         fields.insert("mode".into(), json!(mode));
+    }
+    if let Some(effort) = effort {
+        fields.insert("effort".into(), json!(effort));
     }
     if terminal {
         fields.insert("terminal".into(), json!(true));
@@ -337,6 +344,21 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         socket,
         flags,
     })
+}
+
+fn fits(word: Option<&str>, start: &Start) -> Result<(), String> {
+    let word = word.unwrap_or(DEFAULT_TOOL);
+    let tool = tool_word(word)
+        .and_then(Tool::parse)
+        .ok_or_else(|| format!("--tool takes claude, codex, agy or agent.\n{USAGE}"))?;
+    let starter = session_start::of(tool);
+    if starter.models() == Models::OfEndpoint && start.model.is_none() {
+        return Err(format!("--tool {word} needs --model.\n{USAGE}"));
+    }
+    match session_start::misfit(starter, start) {
+        Some(why) => Err(format!("{why}\n{USAGE}")),
+        None => Ok(()),
+    }
 }
 
 pub fn request_body(args: &Args) -> Value {
@@ -396,13 +418,6 @@ pub fn request_body(args: &Args) -> Value {
 
 fn json_of(text: &str, flag: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|_| format!("{flag} takes JSON.\n{USAGE}"))
-}
-
-fn state_of(request: &Value) -> &str {
-    request
-        .get("state")
-        .and_then(Value::as_str)
-        .unwrap_or("failed")
 }
 
 pub fn done_line(verb: Verb, free: bool, session: &str) -> String {
@@ -469,10 +484,17 @@ pub fn run(raw: &[String]) -> i32 {
         return contract::OK;
     }
     if first.get("free").and_then(Value::as_bool) == Some(true) {
+        if let Some(failure) = crate::consent_cli::undelivered(&first, op) {
+            return failure.report(json);
+        }
         if json {
             println!("{}", contract::pretty(&first));
         } else {
-            let id = first.get("session").and_then(Value::as_str).unwrap_or("");
+            let id = first
+                .pointer("/result/jobId")
+                .and_then(Value::as_str)
+                .or_else(|| first.get("session").and_then(Value::as_str))
+                .unwrap_or("");
             println!("{}", done_line(args.verb, true, id));
         }
         return contract::OK;
@@ -506,8 +528,8 @@ pub fn run(raw: &[String]) -> i32 {
         Ok(request) => request,
         Err(failure) => return failure.report(json),
     };
-    if state_of(&request) != "applied" {
-        return crate::consent_cli::failure_of(&request, op).report(json);
+    if let Some(failure) = crate::consent_cli::failure_in(&request, op) {
+        return failure.report(json);
     }
     if json {
         println!("{}", contract::pretty(&json!({"request": request})));

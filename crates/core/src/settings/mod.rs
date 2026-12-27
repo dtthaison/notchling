@@ -5,6 +5,7 @@ pub mod keys;
 pub mod log_value;
 pub mod migrate;
 pub mod pages;
+pub mod shortcut;
 pub mod store;
 
 pub use agents::{switch, Access, SwitchSpec, SWITCHES, SWITCH_WHY};

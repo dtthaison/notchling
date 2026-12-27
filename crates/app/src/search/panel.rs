@@ -115,13 +115,13 @@ fn forget(cx: &mut App) -> (Option<WindowHandle<SearchPanelView>>, Option<i32>) 
     (windows.panel.take(), windows.previous_pid.take())
 }
 
-fn previous_app() -> Option<i32> {
+pub(crate) fn previous_app() -> Option<i32> {
     let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
     let pid = front.processIdentifier();
     (pid != std::process::id() as i32).then_some(pid)
 }
 
-fn give_back(pid: Option<i32>) {
+pub(crate) fn give_back(pid: Option<i32>) {
     if let Some(app) = pid.and_then(NSRunningApplication::runningApplicationWithProcessIdentifier) {
         app.activateWithOptions(NSApplicationActivationOptions::empty());
     }

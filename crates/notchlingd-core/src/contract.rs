@@ -414,6 +414,10 @@ impl Failure {
     }
 }
 
+pub fn unshown(reply: &Value) -> Option<Failure> {
+    (reply.get("shown") == Some(&Value::Bool(false))).then(Failure::not_running)
+}
+
 pub fn connect(socket: Option<&Path>) -> Result<Client, Failure> {
     let layout = Layout::from_env(socket).ok_or_else(Failure::not_running)?;
     Client::connect(&layout.socket, ClientKind::Cli, env!("CARGO_PKG_VERSION"))

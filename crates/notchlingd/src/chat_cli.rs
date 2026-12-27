@@ -78,14 +78,20 @@ pub fn run_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i3
             json!({"path": parsed.path, "session": parsed.session}),
         )
     });
-    let reply = match reply {
-        Ok(reply) => reply,
-        Err(failure) => return failure.emit(json, out, err),
-    };
-    let shown = if parsed.json {
-        contract::pretty(&reply)
+    match reply {
+        Ok(reply) => finish(&reply, parsed.json, out, err),
+        Err(failure) => failure.emit(json, out, err),
+    }
+}
+
+pub fn finish(reply: &Value, json: bool, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    if let Some(failure) = contract::unshown(reply) {
+        return failure.emit(json, out, err);
+    }
+    let shown = if json {
+        contract::pretty(reply)
     } else {
-        sentence(&reply)
+        sentence(reply)
     };
     let _ = writeln!(out, "{shown}");
     contract::OK

@@ -23,7 +23,7 @@ const STEPS: &str = r#"
 ## Whose session it is
 
 - `self` is the session you run in. Only `session reload` takes it: `'{binary}' session reload self --after-turn` restarts you once your turn ends.
-- A session you started with `session new` is yours to drive. Replying to it is free, up to 30 an hour, then exit 7; stopping or interrupting it is free; removing it is free once you have stopped it; resuming it is free once it has ended. After the user stops it, resuming, continuing and removing it each ask on a card. Your own session (`self`) is never yours to reply to, remove or resume: that is exit 2.
+- A session you started with `session new` is yours to drive. Replying to it is free, up to 30 an hour, then exit 7; stopping or interrupting it is free; removing it is exit 2 ("Stop that session first.") until it is stopped, then free if you stopped it and a card if the user did or the tool deletes for good (Codex); resuming it is free once it has ended. After the user stops it, resuming and continuing it each ask on a card. Your own session (`self`) is never yours to reply to, remove or resume: that is exit 2.
 - Any other session, and every `session answer`, `command`, `dialog`, `chrome` and `options`, even on your own child, asks the user on a card. `help --json` shows which: `own_free` is free for a session you started, `request` is always a card.
 - `session answer` on a Notchling Agent row: `--dry-run --json` shows the open question's id as `change.askId`. Pass it back with `--ask-id <id>`, so an answer to an earlier question gets "Already answered" instead of a card.
 
@@ -58,7 +58,7 @@ Then the same line with `--reason "<what and why>" --key <key> --no-wait --json`
 '{binary}' watch --topic mine.consents --until applied --timeout 600 --json
 ```
 
-- `consent <id> --wait` exits 0 when the user allowed it and it applied, 5 when the user said no (stop then, and do not ask again at once), 6 while it still waits and 124 when the time passes (the request is closed).
+- `consent <id> --wait` exits 0 when the user allowed it and it applied, 1 when a session started without its first message (see below), 5 when the user said no (stop then, and do not ask again at once), 6 while it still waits and 124 when the time passes (the request is closed).
 - `watch` exits 0 once a request of yours is applied and 124 if none is by `--timeout`. It cannot say no: use it for several requests at once, and `consent <id> --wait` for one.
 - Without `--no-wait`, the command itself waits and exits the same way.
 - On exit 124 the request is closed: ask again only if you still need it, with a new `--key`.
@@ -83,7 +83,12 @@ Exit 4 with `other_organization` or `no_session` is not fixable by asking: the s
 - {reason} 300 characters or fewer, and never a secret.
 - {key} One key per logical request; a new request gets a new key.
 - `session new --message`: the first line names the task in a few words; the next lines say the rest. The first line is how the user finds the session later.
-- `session new --tool agent --endpoint <name> --model <model> [--mode plan|ask|edits]` starts a Notchling Agent session in the user's terminal over a saved endpoint (`agent endpoint list`). It takes no `--message` and never Full mode: the user picks that in Notchling.
+- `session new --tool claude|codex|agy|agent` picks the tool; without it the session is Claude Code. Every tool takes `--message` and `--model`. Codex and Antigravity need the message, and take `--effort`. An effort the tool does not offer is exit 2 before any card. The answer's `result.session` is the id that `sessions`, `session reply` and `watch` take. Exit 1 with "wasn't delivered" means the session runs without its first message: send it with `session reply <id>`, do not start another. After `session continue` it means the new session has no handoff: tell it what to do the same way.
+- Exit 0 does not prove the tool took the model or effort when the card said Notchling can't check it: the session may fail on its first message, so read it before you count on it.
+- A retry of the same start uses the same `--key` and the same words, but its `--reason` may differ. A request whose card showed the user's default endpoint or mode is withdrawn if that default changes before the yes.
+- The card and the session use the real folder: a link is resolved first, and a folder that leads elsewhere by the time the user says yes withdraws the request.
+- `session new --tool agent --endpoint <name> --model <model> [--mode plan|ask|edits] [--effort low|medium|high|off]` starts a Notchling Agent session over a saved endpoint (`agent endpoint list`), never in Full mode: the user picks that in Notchling. `--terminal` opens it in the user's terminal instead; it then takes no message or effort, and the answer has no id.
+- A session starts on this Mac. For one on another machine, send a job with `dispatch`.
 - A reply, a command or an answer shows on the card as you wrote it: never put a token or a password in one."#;
 
 pub fn content(binary: &str) -> String {

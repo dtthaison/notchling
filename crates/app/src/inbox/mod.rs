@@ -15,6 +15,8 @@ pub mod consent_view;
 pub mod consent_work;
 pub mod driver;
 pub mod feed;
+#[cfg(target_os = "macos")]
+mod key_wait;
 pub mod model;
 pub mod renders;
 pub mod renders_b2;

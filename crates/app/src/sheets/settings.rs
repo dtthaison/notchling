@@ -16,7 +16,7 @@ use crate::appearance;
 use crate::chat::{history, keep_finished};
 use crate::dock;
 use crate::remembered::Memory;
-use crate::search::shortcut;
+use crate::search::shortcut::{self, Slot};
 use crate::switches::restart::Area;
 use crate::welcome::updates;
 
@@ -49,7 +49,7 @@ pub enum Field {
         area: Area,
         on: Option<bool>,
     },
-    Shortcut(shortcut::Setting),
+    Shortcut(shortcut::Slot, shortcut::Setting),
     Categories(Vec<(Category, bool)>),
     ClaudeAccounts(Vec<super::delegate_rows::Line>),
     PoolAccounts(Vec<super::delegate_pool_rows::PoolLine>),
@@ -273,6 +273,15 @@ pub(super) fn choice(
     }
 }
 
+fn shortcut_row(read: &dyn Fn(&str) -> Option<Value>, slot: Slot, title: &'static str) -> Row {
+    let setting = slot.setting(value(read, slot.key()).as_ref());
+    Row {
+        key: slot.key(),
+        title,
+        field: Field::Shortcut(slot, setting),
+    }
+}
+
 fn semantic_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
     let flag = |key: &str| value(read, key).and_then(|v| v.as_bool()).unwrap_or(false);
     Row {
@@ -455,15 +464,10 @@ pub fn sections(read: &dyn Fn(&str) -> Option<Value>, daemon: &Daemon) -> Vec<Se
         Section {
             title: t::settings::section_search(),
             rows: [
-                vec![Row {
-                    key: shortcut::KEY,
-                    title: t::settings::search_shortcut(),
-                    field: Field::Shortcut(
-                        value(read, shortcut::KEY)
-                            .map(|v| shortcut::Setting::from_value(&v))
-                            .unwrap_or(shortcut::Setting::DEFAULT),
-                    ),
-                }],
+                vec![
+                    shortcut_row(read, Slot::Search, t::settings::search_shortcut()),
+                    shortcut_row(read, Slot::Inbox, t::settings::inbox_shortcut()),
+                ],
                 vec![semantic_row(read)],
                 search_rows::rows(read),
             ]
@@ -578,7 +582,7 @@ pub fn change(row: &Row, option: &str) -> Option<(&'static str, Value)> {
         Field::ClaudeAccounts(rows) => super::delegate_rows::change(rows, option),
         Field::PoolAccounts(rows) => super::delegate_pool_rows::change(row.key, rows, option),
         Field::Semantic(model) => semantic::change(model, option),
-        Field::ReadOnly { .. } | Field::Daemon { .. } | Field::Shortcut(_) | Field::Press(_) => {
+        Field::ReadOnly { .. } | Field::Daemon { .. } | Field::Shortcut(..) | Field::Press(_) => {
             None
         }
     }

@@ -42,7 +42,6 @@ const NOTCHLING_READS: &[&str] = &[
     "receipts",
     "activity",
     "prompts",
-    "inbox",
     "orgs",
     "search",
     "facets",
@@ -56,7 +55,8 @@ const NOTCHLING_READS: &[&str] = &[
     "outputs",
 ];
 const NOTCHLING_BARE: &[&str] = &[
-    "limits", "models", "accounts", "versions", "shells", "outbox", "settings", "machines", "lanes",
+    "limits", "models", "accounts", "versions", "shells", "outbox", "settings", "machines",
+    "lanes", "inbox",
 ];
 const NOTCHLING_PARTS: &[(&str, &[&str])] = &[
     ("settings", &["list", "get"]),
