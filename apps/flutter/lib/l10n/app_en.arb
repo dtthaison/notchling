@@ -1215,6 +1215,10 @@
       }
     }
   },
+  "inboxInfo": "Info",
+  "@inboxInfo": {
+    "description": "Title of the section with the open items that only tell you something: nothing waits for you."
+  },
   "inboxNeedsYou": "Needs You",
   "@inboxNeedsYou": {
     "description": "Shown in the Inbox."

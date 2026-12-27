@@ -226,6 +226,8 @@ pub struct Item {
     pub outcome: Option<Outcome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Place>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_you: Option<bool>,
 }
 
 impl Item {

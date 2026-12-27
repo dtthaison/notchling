@@ -156,14 +156,26 @@ impl Forge for GatedForge {
         self.inner.approve_pull(repo, number)
     }
 
-    fn merge_pull(&self, repo: &RepoId, number: u64, auto: bool) -> Result<(), ForgeError> {
+    fn merge_pull(
+        &self,
+        repo: &RepoId,
+        number: u64,
+        head: &str,
+        auto: bool,
+    ) -> Result<(), ForgeError> {
         self.may(repo, Permission::Merge)?;
-        self.inner.merge_pull(repo, number, auto)
+        self.inner.merge_pull(repo, number, head, auto)
     }
 
-    fn merge_pull_by_user(&self, repo: &RepoId, number: u64, auto: bool) -> Result<(), ForgeError> {
+    fn merge_pull_by_user(
+        &self,
+        repo: &RepoId,
+        number: u64,
+        head: &str,
+        auto: bool,
+    ) -> Result<(), ForgeError> {
         self.may_by_user(repo, Permission::Merge)?;
-        self.inner.merge_pull(repo, number, auto)
+        self.inner.merge_pull(repo, number, head, auto)
     }
 
     fn post_check_run(&self, repo: &RepoId, run: &CheckRun) -> Result<(), ForgeError> {

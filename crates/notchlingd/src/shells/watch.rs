@@ -1,13 +1,17 @@
 use crate::acting::Acting;
 use crate::inbox_ops::{InboxOps, Responder};
 use crate::shells_ops::{progress_lock, Progress, ShellsOps};
-use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State, SHELL_STUCK_ID_PREFIX};
+use notchling_engine::inbox::{
+    Action, ActionId, Item, Kind, Source, State, NEVER_ENDS_KEY, SHELL_STUCK_ID_PREFIX,
+};
 use notchling_engine::sessions::agent::Agent;
 use notchling_engine::transcript::conversation;
 use notchling_engine::transcript::model::{BackgroundShell, Conversation};
 use notchling_engine::transcript::shells_progress::{cpu_table, tree_cpu_ms, CpuProc, Sample};
-use notchling_engine::transcript::shells_stuck::running_secs;
-use serde_json::Value;
+use notchling_engine::transcript::shells_stuck::{
+    looks_stuck, quiet_by_nature, running_secs, QUIET_AFTER_S,
+};
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -56,6 +60,16 @@ struct Flag {
     session: String,
     transcript: String,
     shell: String,
+    raised_ms: i64,
+    never_ends: bool,
+    long_quiet: bool,
+}
+
+struct Stalled {
+    shell: Pending,
+    minutes: u64,
+    never_ends: bool,
+    long_quiet: bool,
 }
 
 enum Msg {
@@ -94,6 +108,7 @@ struct Pending {
     session: String,
     shell: String,
     key: String,
+    command: String,
     started: Option<f64>,
 }
 
@@ -226,6 +241,7 @@ impl ShellsWatch {
                     session: session.clone(),
                     shell: shell.id,
                     key: shell.output_path,
+                    command: shell.command,
                     started: shell.started,
                 });
             }
@@ -255,7 +271,7 @@ impl ShellsWatch {
         } else {
             (self.cpu)()
         };
-        let mut flagged: Vec<(Pending, u64)> = Vec::new();
+        let mut flagged: Vec<Stalled> = Vec::new();
         {
             let progress = self.ops.progress();
             let mut tracker = progress_lock(progress);
@@ -283,15 +299,21 @@ impl ShellsWatch {
                     continue;
                 }
                 if let Some(quiet) = tracker.verdict(&p.key, now, secs) {
-                    flagged.push((p, quiet.minutes()));
+                    flagged.push(Stalled {
+                        minutes: quiet.minutes(),
+                        never_ends: looks_stuck(&p.command, secs).is_some(),
+                        long_quiet: tracker.unanswered_s(&p.key, quiet) >= QUIET_AFTER_S
+                            && !quiet_by_nature(&p.command),
+                        shell: p,
+                    });
                 }
             }
         }
         self.reconcile(flagged);
     }
 
-    fn reconcile(&self, flagged: Vec<(Pending, u64)>) {
-        let wanted: HashSet<&str> = flagged.iter().map(|(p, _)| p.key.as_str()).collect();
+    fn reconcile(&self, flagged: Vec<Stalled>) {
+        let wanted: HashSet<&str> = flagged.iter().map(|s| s.shell.key.as_str()).collect();
         let gone: Vec<String> = lock(&self.raised)
             .iter()
             .filter(|(_, flag)| !wanted.contains(flag.key.as_str()))
@@ -301,18 +323,48 @@ impl ShellsWatch {
             lock(&self.raised).remove(&id);
             self.inbox.resolve(&id, State::Withdrawn, None, None);
         }
-        for (p, minutes) in flagged {
-            if lock(&self.raised).values().any(|flag| flag.key == p.key) {
+        for stalled in flagged {
+            let Stalled {
+                shell: p,
+                minutes,
+                never_ends,
+                long_quiet,
+            } = stalled;
+            let held = lock(&self.raised)
+                .values()
+                .find(|flag| flag.key == p.key)
+                .cloned();
+            if held
+                .as_ref()
+                .is_some_and(|f| f.never_ends == never_ends && f.long_quiet == long_quiet)
+            {
                 continue;
             }
-            self.raise(&p, minutes, (self.ops.clock_s() * 1000.0) as i64);
+            let (id, raised_ms) = held.map_or_else(
+                || {
+                    let now_ms = (self.ops.clock_s() * 1000.0) as i64;
+                    let id = format!("{SHELL_STUCK_ID_PREFIX}{}:{}:{now_ms}", p.session, p.shell);
+                    (id, now_ms)
+                },
+                |flag| (flag.id, flag.raised_ms),
+            );
+            let flag = Flag {
+                id,
+                key: p.key.clone(),
+                session: p.session.clone(),
+                transcript: p.transcript.clone(),
+                shell: p.shell.clone(),
+                raised_ms,
+                never_ends,
+                long_quiet,
+            };
+            self.raise(&p, minutes, flag);
         }
     }
 
-    fn raise(&self, p: &Pending, minutes: u64, now_ms: i64) {
-        let id = format!("{SHELL_STUCK_ID_PREFIX}{}:{}:{now_ms}", p.session, p.shell);
+    fn raise(&self, p: &Pending, minutes: u64, flag: Flag) {
         let item = Item {
-            id: id.clone(),
+            id: flag.id.clone(),
             kind: Kind::ShellStuck,
             title: "Shell Not Making Progress".to_string(),
             detail: detail(&p.name, minutes),
@@ -321,7 +373,7 @@ impl ShellsWatch {
                 session: Some(p.session.clone()),
                 job: None,
             },
-            created_ms: now_ms,
+            created_ms: flag.raised_ms,
             expires_ms: None,
             actions: vec![
                 Action {
@@ -339,19 +391,13 @@ impl ShellsWatch {
             answer: None,
             answered_by: None,
             seen: false,
-            open: None,
+            open: flag.never_ends.then(|| json!({NEVER_ENDS_KEY: true})),
+            needs_you: flag.long_quiet.then_some(true),
             closed_ms: None,
             switch: None,
             ..Default::default()
         };
-        let flag = Flag {
-            id: id.clone(),
-            key: p.key.clone(),
-            session: p.session.clone(),
-            transcript: p.transcript.clone(),
-            shell: p.shell.clone(),
-        };
-        lock(&self.raised).insert(id, flag.clone());
+        lock(&self.raised).insert(flag.id.clone(), flag.clone());
         let responder = Arc::new(Handoff {
             tx: self.tx.clone(),
             acting: self.acting.clone(),
@@ -378,7 +424,13 @@ impl ShellsWatch {
         lock(&self.raised).remove(&flag.id);
         let now = (self.ops.clock_s().max(0.0)) as u64;
         match action {
-            ActionId::KeepWaiting => progress_lock(self.ops.progress()).snooze(&flag.key, now),
+            ActionId::KeepWaiting => {
+                let mut tracker = progress_lock(self.ops.progress());
+                tracker.snooze(&flag.key, now);
+                if flag.long_quiet {
+                    tracker.leave_be(&flag.key);
+                }
+            }
             ActionId::Stop => {
                 let conv = (self.read)(&flag.transcript);
                 let ended = self

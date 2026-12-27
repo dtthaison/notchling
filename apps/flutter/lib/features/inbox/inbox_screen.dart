@@ -37,6 +37,7 @@ class InboxScreen extends ConsumerWidget {
     }
     final List<InboxItem> blocking = state.blockingNow;
     final List<InboxItem> needsYou = state.needsYouRest;
+    final List<InboxItem> informing = state.informing;
     final List<InboxItem> done = state.done;
     final String? leadId = blocking.isNotEmpty ? blocking.first.id : (needsYou.isNotEmpty ? needsYou.first.id : null);
     Widget card(InboxItem item) => Padding(
@@ -64,6 +65,12 @@ class InboxScreen extends ConsumerWidget {
             PanelTitle(l10n.inboxNeedsYou),
             const SizedBox(height: Space.sm),
             for (final InboxItem item in needsYou) card(item),
+          ],
+          if (informing.isNotEmpty) ...<Widget>[
+            if (blocking.isNotEmpty || needsYou.isNotEmpty) const SizedBox(height: Space.md),
+            PanelTitle(l10n.inboxInfo),
+            const SizedBox(height: Space.sm),
+            for (final InboxItem item in informing) card(item),
           ],
           if (done.isNotEmpty) ...<Widget>[
             const SizedBox(height: Space.md),

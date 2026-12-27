@@ -280,7 +280,13 @@ impl Forge for CliForge<'_> {
         .map(|_| ())
     }
 
-    fn merge_pull(&self, repo: &RepoId, number: u64, auto: bool) -> Result<(), ForgeError> {
+    fn merge_pull(
+        &self,
+        repo: &RepoId,
+        number: u64,
+        head: &str,
+        auto: bool,
+    ) -> Result<(), ForgeError> {
         let slug = repo.slug();
         let number = number.to_string();
         let mut words: Vec<&str> = vec![
@@ -289,6 +295,8 @@ impl Forge for CliForge<'_> {
             number.as_str(),
             "--squash",
             "--delete-branch",
+            "--match-head-commit",
+            head,
         ];
         if auto {
             words.push("--auto");

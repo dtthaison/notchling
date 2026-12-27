@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::{
-    conformance_delegate, conformance_notchling, conformance_notchling_drive,
+    conformance_delegate, conformance_held, conformance_notchling, conformance_notchling_drive,
     conformance_notchling_options, conformance_session_actions, conformance_session_start,
     conformance_subagents, conformance_surfaces, conformance_visualize,
 };
@@ -33,6 +33,7 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
                 conformance_session_actions::check(tool, c, root)
             }
         }
+        Capability::TurnTakeBack if tool != Tool::Notchling => conformance_held::take_back(tool),
         Capability::SessionNew
         | Capability::SignalTurnFinished
         | Capability::TurnSend

@@ -164,6 +164,7 @@ pub fn wire_item(item: &Item) -> wire::InboxItem {
         answer: item.answer.map(|a| name_of(&a)),
         answered_by: item.answered_by.clone(),
         seen: item.seen,
+        needs_you: (item.state == State::Open).then(|| item.needs_user()),
         blocking: item.blocking,
         waiting_since: item.waiting_since,
         waiter: item.waiter.map(|w| name_of(&w)),

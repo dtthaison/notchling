@@ -683,12 +683,8 @@ impl Postman {
 
     fn watch(&mut self, row: &Row, now: i64) -> Option<i64> {
         let ops = self.inner.ops.clone();
-        let _claim = match row.tool {
-            Tool::Notchling => match ops.claim(&row.id, Owner::Watch) {
-                Some(claim) => Some(claim),
-                None => return Some(now + TICK_MS),
-            },
-            _ => None,
+        let Some(_claim) = ops.claim_row(row, Owner::Watch) else {
+            return Some(now + TICK_MS);
         };
         match self.inner.ops.store().get(&row.id) {
             Ok(Some(current)) if current.state == State::InQueue => {}
@@ -716,12 +712,8 @@ impl Postman {
 
     fn gate(&mut self, row: &Row, now: i64) -> Option<i64> {
         let ops = self.inner.ops.clone();
-        let claim = match row.tool {
-            Tool::Notchling => match ops.claim(&row.id, Owner::Gate) {
-                Some(claim) => Some(claim),
-                None => return Some(now + TICK_MS),
-            },
-            _ => None,
+        let Some(claim) = ops.claim_row(row, Owner::Gate) else {
+            return Some(now + TICK_MS);
         };
         self.gate_owned(row, now, claim.as_ref())
     }

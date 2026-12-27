@@ -579,7 +579,7 @@ impl ChatView {
         self.prompt.transcript = None;
         self.loading = !self.first_message_waits(id);
         self.open_at_end(cx);
-        self.tools.error = None;
+        self.tools.error = self.tools.edit_notes.remove(id);
         self.tools.picker = None;
         self.tools.agy = None;
         self.tools.agy_fetched = None;

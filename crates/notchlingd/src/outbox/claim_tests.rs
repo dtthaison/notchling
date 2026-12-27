@@ -70,7 +70,7 @@ fn a_prompt_on_the_pipe_that_starts_a_turn_is_refused_not_deleted() {
     let row = piped_row(&b, &mut p);
     b.host.working.store(false, Ordering::SeqCst);
     let e = b.outbox.take_back_latest(SESSION).unwrap_err();
-    assert_eq!(e.message, DELIVERED);
+    assert_eq!(e.message, STARTED);
     assert_eq!(b.state(&row.id), Some(State::Waiting));
     assert!(taken_back(&b).is_empty());
 }
@@ -266,7 +266,7 @@ fn removing_a_waiting_row_the_host_took_is_refused_not_deleted() {
     let e = b
         .call(ops::OUTBOX_REMOVE, json!({"id": row.id}))
         .unwrap_err();
-    assert_eq!(e.message, DELIVERED);
+    assert_eq!(e.message, STARTED);
     assert_eq!(b.state(&row.id), Some(State::Waiting));
 }
 
@@ -289,7 +289,7 @@ fn unsaying_a_waiting_row_the_host_took_is_refused_not_deleted() {
     let row = late_row(&b, &mut p, Some(json!({"by": ME})));
     b.host.set(&row.id, Landed::Taken);
     let e = b.outbox.unsay_row(&row).unwrap_err();
-    assert_eq!(e.message, DELIVERED);
+    assert_eq!(e.message, STARTED);
     assert_eq!(b.state(&row.id), Some(State::Waiting));
 }
 
@@ -304,7 +304,7 @@ fn a_parked_row_the_host_took_is_removed_but_never_unsaid() {
         .set_state(&row.id, &from, State::Box, None, None, T0)
         .unwrap());
     let parked = b.row(&row.id).unwrap();
-    assert_eq!(b.outbox.unsay_row(&parked).unwrap_err().message, DELIVERED);
+    assert_eq!(b.outbox.unsay_row(&parked).unwrap_err().message, STARTED);
     assert!(b.row(&row.id).is_some());
     b.call(ops::OUTBOX_REMOVE, json!({"id": row.id})).unwrap();
     assert_eq!(b.row(&row.id), None);
@@ -334,7 +334,7 @@ fn an_edit_is_refused_once_the_host_took_the_old_text() {
     let e = b
         .call(ops::OUTBOX_EDIT, json!({"id": row.id, "text": "new"}))
         .unwrap_err();
-    assert_eq!(e.message, DELIVERED);
+    assert_eq!(e.message, STARTED);
     let kept = b.row(&row.id).unwrap();
     assert_eq!((kept.text.as_str(), kept.state), ("late", State::Waiting));
 }

@@ -131,21 +131,83 @@ pub fn judge(history: &[Sample], now: u64, running_s: Option<u64>) -> Option<NoP
     (spent <= allowed).then_some(NoProgress { quiet_s: span })
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Quiet {
+    before_s: u64,
+    since: u64,
+    answered_s: u64,
+    left_be: bool,
+}
+
+impl Quiet {
+    fn from(at: u64) -> Quiet {
+        Quiet {
+            before_s: 0,
+            since: at,
+            answered_s: 0,
+            left_be: false,
+        }
+    }
+
+    fn seconds(&self, at: u64) -> u64 {
+        self.before_s + at.saturating_sub(self.since)
+    }
+}
+
+fn moved(from: Sample, to: Sample, span_s: u64) -> bool {
+    let allowed = IDLE_CPU_MS_PER_MIN * span_s.max(QUIET_FOR_S) / 60;
+    to.out_bytes != from.out_bytes
+        || to.cpu_ms < from.cpu_ms
+        || to.cpu_ms.saturating_sub(from.cpu_ms) > allowed
+}
+
+fn moved_lately(history: &[Sample], since: u64) -> bool {
+    let Some((last, before)) = history.split_last() else {
+        return false;
+    };
+    let Some(previous) = before.last() else {
+        return false;
+    };
+    let window_start = last.at.saturating_sub(QUIET_FOR_S);
+    let start = before
+        .iter()
+        .rfind(|s| s.at >= since && s.at < window_start)
+        .or_else(|| before.iter().find(|s| s.at >= since))
+        .unwrap_or(previous);
+    moved(*previous, *last, 0) || moved(*start, *last, last.at.saturating_sub(start.at))
+}
+
 #[derive(Debug, Default)]
 pub struct Tracker {
     history: HashMap<String, Vec<Sample>>,
+    quiet: HashMap<String, Quiet>,
     snoozed: HashMap<String, u64>,
 }
 
 impl Tracker {
     pub fn record(&mut self, key: &str, sample: Sample) {
         let kept = self.history.entry(key.to_owned()).or_default();
-        if kept.last().is_some_and(|last| {
-            sample.at.saturating_sub(last.at) > MAX_GAP_S || sample.at < last.at
-        }) {
+        let quiet = self
+            .quiet
+            .entry(key.to_owned())
+            .or_insert_with(|| Quiet::from(sample.at));
+        let gap = kept
+            .last()
+            .copied()
+            .filter(|last| sample.at.saturating_sub(last.at) > MAX_GAP_S || sample.at < last.at);
+        if let Some(last) = gap {
             kept.clear();
+            if moved(last, sample, 0) {
+                *quiet = Quiet::from(sample.at);
+            } else {
+                quiet.before_s = quiet.seconds(last.at);
+                quiet.since = sample.at;
+            }
         }
         kept.push(sample);
+        if moved_lately(kept, quiet.since) {
+            *quiet = Quiet::from(sample.at);
+        }
         let cut = sample.at.saturating_sub(KEPT_S);
         let drop = kept
             .iter()
@@ -157,15 +219,35 @@ impl Tracker {
 
     pub fn forget(&mut self, key: &str) {
         self.history.remove(key);
+        self.quiet.remove(key);
     }
 
     pub fn forget_except(&mut self, live: &HashSet<String>) {
         self.history.retain(|key, _| live.contains(key));
+        self.quiet.retain(|key, _| live.contains(key));
         self.snoozed.retain(|key, _| live.contains(key));
     }
 
     pub fn snooze(&mut self, key: &str, now: u64) {
         self.snoozed.insert(key.to_owned(), now + SNOOZE_S);
+        let last = self.history.get(key).and_then(|kept| kept.last());
+        if let (Some(quiet), Some(last)) = (self.quiet.get_mut(key), last) {
+            quiet.answered_s = quiet.seconds(last.at);
+        }
+    }
+
+    pub fn leave_be(&mut self, key: &str) {
+        if let Some(quiet) = self.quiet.get_mut(key) {
+            quiet.left_be = true;
+        }
+    }
+
+    pub fn unanswered_s(&self, key: &str, seen: NoProgress) -> u64 {
+        match self.quiet.get(key) {
+            Some(quiet) if quiet.left_be => 0,
+            Some(quiet) => seen.quiet_s.saturating_sub(quiet.answered_s),
+            None => seen.quiet_s,
+        }
     }
 
     pub fn snoozed(&self, key: &str, now: u64) -> bool {
@@ -173,7 +255,17 @@ impl Tracker {
     }
 
     pub fn verdict(&self, key: &str, now: u64, running_s: Option<u64>) -> Option<NoProgress> {
-        judge(self.history.get(key)?, now, running_s)
+        let history = self.history.get(key)?;
+        let last = history.last()?;
+        let quiet = self.quiet.get(key)?;
+        let quiet_s = quiet.seconds(last.at);
+        if quiet.before_s < QUIET_FOR_S {
+            return judge(history, now, running_s).map(|seen| NoProgress {
+                quiet_s: quiet_s.max(seen.quiet_s),
+            });
+        }
+        let known = running_s? > RUNNING_AFTER_S && now.saturating_sub(last.at) <= MAX_GAP_S;
+        known.then_some(NoProgress { quiet_s })
     }
 }
 

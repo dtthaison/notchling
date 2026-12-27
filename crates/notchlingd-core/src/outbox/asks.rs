@@ -450,7 +450,7 @@ impl OutboxOps {
     }
 
     fn remove_shown(&self, row: &Row, shown: &str) -> Result<Value, ApiError> {
-        if crate::outbox_ops::is_notchling_row(&row.session)
+        if super::hosted::held_until_it_starts(row)
             && self.take_back_shown(&row.id, shown).map_err(|e| {
                 if e.message == CHANGED {
                     moved()
@@ -477,6 +477,7 @@ impl OutboxOps {
     }
 
     fn hold_shown(&self, row: &Row, shown: &str, on: bool) -> Result<Value, ApiError> {
+        let _claim = self.claim_to_hold(row, on)?;
         let now = self.now();
         let until = on.then_some(now + HOLD_LEASE_MS);
         let whose = if on { Whose::Same } else { Whose::User };

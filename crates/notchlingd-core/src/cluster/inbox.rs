@@ -408,6 +408,7 @@ fn for_peers(change: &Change) -> bool {
 
 fn shown_to_peers(item: &Item, knows: bool) -> Item {
     let mut shown = item.clone();
+    shown.needs_you = Some(item.verdict());
     shown.open = None;
     if shown.kind == Kind::Consent && !knows {
         shown.kind = Kind::Notice;

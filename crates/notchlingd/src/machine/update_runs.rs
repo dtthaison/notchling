@@ -233,6 +233,10 @@ pub(super) fn view(run: Run) -> Value {
 }
 
 fn notice(run: &Run, created_ms: i64) -> Item {
+    let failed = run
+        .rows
+        .iter()
+        .any(|row| matches!(row.progress, Progress::Failed { .. }));
     let detail = run
         .rows
         .iter()
@@ -257,6 +261,7 @@ fn notice(run: &Run, created_ms: i64) -> Item {
             label: t::inbox::decided_done().to_owned(),
             primary: false,
         }],
+        needs_you: failed.then_some(true),
         ..Default::default()
     }
 }
@@ -282,5 +287,10 @@ mod tests {
             item.detail,
             "Updated m1.\nCouldn't update m2: Service did not restart\nUpdated m3."
         );
+        assert!(item.needs_user());
+
+        let mut clean = Run::new("run-2".into(), vec!["m1".into()]);
+        clean.report("m1", Progress::Done);
+        assert!(!notice(&clean, 10).needs_user());
     }
 }

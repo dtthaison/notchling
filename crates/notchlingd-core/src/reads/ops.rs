@@ -7,7 +7,7 @@ use crate::providers_ops::ProvidersOps;
 use notchling_engine::accounts::claude::ClaudeAccounts;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::quota::{self, Ready, Window};
-use notchling_engine::inbox::Item;
+use notchling_engine::inbox::{Item, State};
 use notchling_engine::limits::logic::IN_USE_FRESH_FOR;
 use notchling_engine::organizations::{Kind, Organizations, PERSONAL_ID};
 use notchling_engine::providers::ProviderId;
@@ -592,6 +592,9 @@ pub(crate) fn own_item(item: &Item) -> Value {
         shown["outcome"] = json!({
             "state": outcome.state, "reason": outcome.reason, "atMs": outcome.at_ms,
         });
+    }
+    if item.state == State::Open {
+        shown["needsYou"] = json!(item.needs_user());
     }
     if item.is_blocking() {
         shown["blocking"] = json!(true);

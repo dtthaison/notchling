@@ -257,8 +257,8 @@ fn the_reply_boxs_words_are_what_they_were() {
         "Read only here. Reply where the session runs."
     );
     assert_eq!(
-        t::chat::agy_busy(),
-        "Antigravity is still on the last turn. Send again when it ends."
+        t::chat::agy_reply_in_app(),
+        "This conversation is in the Antigravity app. Choose \"Antigravity app (full)\" in Settings > Agents to reply."
     );
     assert_eq!(t::chat::session_exited(), "This session has exited.");
     assert_eq!(t::chat::change_failed("no"), "Couldn't change it: no");
