@@ -79,9 +79,13 @@ pub struct RunCtx {
 
 pub const LEASE_TTL_MS: i64 = 10 * 60_000;
 
+pub(crate) fn told(why: &str) -> Option<String> {
+    clean_reason(&crate::search_redact::mask(why))
+}
+
 impl RunCtx {
     pub fn keep_reason(&self, why: &str) {
-        if let Some(note) = clean_reason(why) {
+        if let Some(note) = told(why) {
             let _ = self.store.set_run_note(&self.run.id, &note);
         }
     }

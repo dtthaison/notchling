@@ -41,3 +41,15 @@ fn the_note_says_why_the_first_tool_failed_and_what_was_used() {
     let error = r#"{"reply":"","error":"agy can't run now: quota, resets in 2h"}"#;
     assert!(failure_of(error).contains("can't run now"));
 }
+
+#[test]
+fn a_failure_cut_in_the_middle_of_an_email_keeps_none_of_it() {
+    let words = "w".repeat(MAX_NOTE - 20);
+    let error = serde_json::json!({
+        "reply": "",
+        "error": format!("{words} carol.jones@private.example.com"),
+    });
+    let why = failure_of(&error.to_string());
+    assert!(why.starts_with(&words), "{why}");
+    assert!(!why.contains("jones"), "{why}");
+}

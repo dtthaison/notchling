@@ -209,6 +209,36 @@ fn a_github_token_of_any_shape_is_masked_to_its_end() {
 }
 
 #[test]
+fn a_new_github_token_is_masked_wherever_it_starts() {
+    for before in [r"\n", r"\t", r"\u0022", "x", "7", "_"] {
+        for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_"] {
+            let token = FAKE_TOKEN.replacen("ghs_", kind, 1);
+            let text = format!(r#"{{"log":"failed{before}{token}\n done"}}"#);
+            let (out, count) = scan::mask(&text);
+            nothing_left(&token, &out);
+            assert_eq!(
+                (out, count),
+                (format!(r#"{{"log":"failed{before}{MASK}\n done"}}"#), 1)
+            );
+            assert!(scan::has_secret(&text), "{text}");
+        }
+    }
+}
+
+#[test]
+fn file_names_that_start_like_a_github_token_stay() {
+    for plain in [
+        "wrote ghr_v0.16.2_darwin_amd64.zip",
+        "see docs/ghp_migration/2026-notes.md",
+        "see docs/github_pat_notes.V2-2026-12-27.md",
+        "laughs_monkeyJungle-and-more-ordinary-words",
+    ] {
+        assert_eq!(scan::mask(plain), (plain.to_string(), 0));
+        assert!(!scan::has_secret(plain), "{plain}");
+    }
+}
+
+#[test]
 fn text_with_no_secret_is_stored_as_it_is_and_masks_nothing() {
     let (text, count) = scan::mask("max_tokens: 4096 and a plain line, token_count=1234");
     assert_eq!(count, 0);

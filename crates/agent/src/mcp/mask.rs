@@ -1,3 +1,5 @@
+use notchling_engine::github::token_shape;
+
 pub const HIDDEN: &str = "***";
 const WORDS: [&str; 14] = [
     "key",
@@ -15,19 +17,7 @@ const WORDS: [&str; 14] = [
     "credential",
     "session",
 ];
-const PREFIXES: [&str; 11] = [
-    "github_pat_",
-    "ghp_",
-    "gho_",
-    "ghs_",
-    "ghu_",
-    "ghr_",
-    "glpat-",
-    "sk-",
-    "xox",
-    "AKIA",
-    "AIza",
-];
+const PREFIXES: [&str; 5] = ["glpat-", "sk-", "xox", "AKIA", "AIza"];
 const QUERY_KEYS: [&str; 6] = [
     "sig",
     "signature",
@@ -136,12 +126,14 @@ fn token_char(c: char) -> bool {
 
 fn token_start(run: &str) -> Option<usize> {
     let bytes = run.as_bytes();
-    (0..run.len()).find(|&i| {
+    let known = (0..run.len()).find(|&i| {
         run.is_char_boundary(i)
             && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
             && run.len() - i >= MIN_TOKEN
             && PREFIXES.iter().any(|p| run[i..].starts_with(p))
-    })
+    });
+    let github = token_shape::find(run).map(|(at, _)| at);
+    known.into_iter().chain(github).min()
 }
 
 pub fn has_token(text: &str) -> bool {
