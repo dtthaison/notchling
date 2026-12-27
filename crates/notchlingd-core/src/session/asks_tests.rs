@@ -31,6 +31,7 @@ struct FakeDir {
     stop: Mutex<Option<String>>,
     later: Mutex<Option<Later>>,
     no_stops: AtomicBool,
+    starting: AtomicBool,
 }
 
 impl Directory for FakeDir {
@@ -39,6 +40,9 @@ impl Directory for FakeDir {
     }
     fn stop_of(&self, _target: &Target) -> Option<String> {
         self.stop.lock().unwrap().clone()
+    }
+    fn starting(&self, _target: &Target) -> bool {
+        self.starting.load(Ordering::SeqCst)
     }
     fn continued_in(&self, _target: &Target) -> Option<Later> {
         self.later.lock().unwrap().clone()

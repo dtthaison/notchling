@@ -43,6 +43,9 @@ pub trait Directory: Send + Sync {
     fn keeps_stops(&self, _target: &Target) -> bool {
         false
     }
+    fn starting(&self, _target: &Target) -> bool {
+        false
+    }
     fn stop_of(&self, _target: &Target) -> Option<String> {
         None
     }

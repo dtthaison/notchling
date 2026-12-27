@@ -136,20 +136,46 @@ fn the_parents_stop_counts_only_for_that_very_stop() {
 
 #[test]
 fn a_child_that_runs_again_after_its_parents_stop_is_not_removed() {
-    for (tag, told, now) in [
-        ("restarted", Some("at 5"), None),
-        ("in-a-terminal", Some("at 5"), Some("at 5")),
-        ("no-data", None, None),
+    for (tag, told, now, state) in [
+        ("restarted", Some("at 5"), None, TargetState::Running),
+        (
+            "in-a-terminal",
+            Some("at 5"),
+            Some("at 5"),
+            TargetState::Running,
+        ),
+        ("no-data", None, None, TargetState::Running),
+        (
+            "half-written",
+            Some("at 5"),
+            Some("at 5"),
+            TargetState::Unsure,
+        ),
     ] {
         let r = stopped_by_its_parent(&format!("remove-runs-{tag}"), told);
         *r.dir.stop.lock().unwrap() = now.map(String::from);
-        over(&r, TargetState::Running);
+        over(&r, state);
         let e = r
             .call(ops::SESSION_DISCARD, json!({"id": "kid-row"}))
             .expect_err(tag);
         assert_eq!(e.message, "Stop that session first.", "{tag}");
         assert_eq!(r.ops_run(), [ops::SESSION_STOP], "{tag}");
     }
+}
+
+#[test]
+fn a_child_just_restarted_is_not_removed_before_its_first_write() {
+    let r = stopped_by_its_parent("remove-starting", Some("at 5"));
+    stopped_at(&r, Some("at 5"));
+    r.dir.starting.store(true, Ordering::SeqCst);
+    let e = r
+        .call(ops::SESSION_DISCARD, json!({"id": "kid-row"}))
+        .unwrap_err();
+    assert_eq!(e.message, "Stop that session first.");
+    assert_eq!(r.ops_run(), [ops::SESSION_STOP]);
+    r.dir.starting.store(false, Ordering::SeqCst);
+    let gone = r.call(ops::SESSION_DISCARD, json!({"id": "kid-row"}));
+    assert_eq!(gone.unwrap()["free"], json!(true));
 }
 
 #[test]
@@ -201,6 +227,25 @@ fn a_child_its_parent_stopped_or_that_runs_or_is_done_continues_elsewhere_freely
         assert_eq!(continued(&r, true).unwrap()["would"], "apply", "{tag}");
         assert_eq!(continued(&r, false).unwrap()["free"], json!(true), "{tag}");
         assert_eq!(r.cards(), 0, "{tag}");
+    }
+}
+
+#[test]
+fn a_child_continued_elsewhere_is_its_parents_under_the_new_job_id() {
+    for (tag, stop, free) in [("own-stop", "at 5", true), ("on-a-card", "at 9", false)] {
+        let r = stopped_by_its_parent(&format!("continue-keeps-{tag}"), Some("at 5"));
+        stopped_at(&r, Some(stop));
+        let asked = continued(&r, false).unwrap();
+        if !free {
+            let card = r.card_of(&asked);
+            assert_eq!(r.allow(&card, "mac").state.as_str(), "applied", "{tag}");
+        }
+        let kid = r.asks.children().get("job-resumed").expect(tag);
+        assert_eq!(
+            (kid.started_by.as_str(), kid.stopped_ms, kid.stop),
+            ("parent", None, None),
+            "{tag}"
+        );
     }
 }
 

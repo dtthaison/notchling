@@ -536,7 +536,8 @@ impl SessionAsks {
             .collect();
         let stop = self.dir.stop_of(target);
         let parents = told.iter().any(|child| child.stop == stop);
-        let runs = target.state == TargetState::Running && self.dir.keeps_stops(target);
+        let may_run = matches!(target.state, TargetState::Running | TargetState::Unsure);
+        let runs = (may_run || self.dir.starting(target)) && self.dir.keeps_stops(target);
         match (&stop, parents) {
             (Some(_), false) => Stopper::SomebodyElse,
             (None, _) if target.state == TargetState::Stopped => Stopper::SomebodyElse,

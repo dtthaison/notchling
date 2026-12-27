@@ -562,6 +562,12 @@ impl ActingOps {
         })
     }
 
+    pub fn job_starting(&self, job: &str) -> bool {
+        let stop = fresh::job_stop(&self.roots, job);
+        let mark = self.respawns.still_starting(job, now_ms(), stop.as_ref());
+        mark.is_some()
+    }
+
     pub(crate) fn run_raw(&self, plan: &Plan) -> Result<Option<String>, ControlError> {
         let pause = |ms: u64| (self.pause)(ms);
         execute(plan, self.launcher.as_ref(), &pause).map(|report| report.job_id)

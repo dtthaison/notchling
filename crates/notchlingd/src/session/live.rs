@@ -41,6 +41,7 @@ pub struct LiveDirectory {
     hosts: Option<Arc<AgentHosts>>,
     agent_home: Option<std::path::PathBuf>,
     over: JobsOver,
+    acting: Option<Arc<ActingOps>>,
 }
 
 impl LiveDirectory {
@@ -62,7 +63,13 @@ impl LiveDirectory {
             endpoints: None,
             hosts: None,
             agent_home: None,
+            acting: None,
         }
+    }
+
+    pub fn with_acting(mut self, acting: Arc<ActingOps>) -> LiveDirectory {
+        self.acting = Some(acting);
+        self
     }
 
     pub fn with_catalog(mut self, catalog: Arc<CatalogService>) -> LiveDirectory {
@@ -292,6 +299,13 @@ impl Directory for LiveDirectory {
 
     fn keeps_stops(&self, target: &Target) -> bool {
         self.job_of(target).is_some()
+    }
+
+    fn starting(&self, target: &Target) -> bool {
+        let job = self.job_of(target);
+        let acting = self.acting.as_ref();
+        job.zip(acting)
+            .is_some_and(|(job, acting)| acting.job_starting(&job))
     }
 
     fn stop_of(&self, target: &Target) -> Option<String> {

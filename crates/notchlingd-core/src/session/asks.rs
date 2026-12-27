@@ -622,31 +622,27 @@ impl SessionAsks {
             }
         }
         if action == Action::Resume {
-            let prev = self
-                .children
-                .get(&target.id)
-                .or_else(|| target.also.iter().find_map(|a| self.children.get(a)));
-            if let (Some(prev), Some(job)) = (
-                prev,
-                result
-                    .get("jobId")
-                    .and_then(Value::as_str)
-                    .filter(|j| !j.is_empty()),
-            ) {
-                self.children.record(
-                    job,
-                    Child {
-                        started_by: prev.started_by,
-                        tool: prev.tool,
-                        folder: target.folder.clone(),
-                        started_ms: (self.clock)(),
-                        stopped_ms: None,
-                        stop: None,
-                    },
-                );
-            }
+            self.keep_child(target, &result);
         }
         Ok(result)
+    }
+
+    fn keep_child(&self, target: &Target, resumed: &Value) {
+        let prev = Self::names_of(target).find_map(|id| self.children.get(id));
+        let job = resumed["jobId"].as_str().filter(|j| !j.is_empty());
+        if let (Some(prev), Some(job)) = (prev, job) {
+            self.children.record(
+                job,
+                Child {
+                    started_by: prev.started_by,
+                    tool: prev.tool,
+                    folder: target.folder.clone(),
+                    started_ms: (self.clock)(),
+                    stopped_ms: None,
+                    stop: None,
+                },
+            );
+        }
     }
 
     fn run_start(&self, row: &Consent) -> Result<Value, ApiError> {

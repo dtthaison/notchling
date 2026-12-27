@@ -124,3 +124,49 @@ fn the_directory_tells_one_stop_of_a_job_from_the_next() {
     wired.close();
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[cfg(unix)]
+#[test]
+fn the_directory_says_a_job_is_starting_right_after_its_restart() {
+    use crate::session_asks::Directory;
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::env::temp_dir().join(format!("nl-wiring-starting-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
+    assert!(layout.fixture);
+    let home = notchling_engine::control::session::home_of(&layout.roots());
+    let claude = std::path::Path::new(&home).join(".local/bin/claude");
+    assert!(claude.starts_with(&root), "{}", claude.display());
+    std::fs::create_dir_all(claude.parent().unwrap()).unwrap();
+    std::fs::write(&claude, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let listed = Arc::new(Mutex::new(json!([{
+        "id": ID, "name": "n", "project": "p", "cwd": root, "group": "completed", "label": "",
+        "detail": null, "sinceMs": 0, "target": {"job": "abcd1234"}, "suggestedReply": null,
+        "transcriptPath": null, "host": "Background", "headless": false, "configDir": null,
+        "command": null, "resumeSessionId": null
+    }])));
+    let room = Arc::new(FakeRoom::default());
+    let wired = Wired::build(&layout, listed.clone(), room, (0, 0));
+    wired.acting.acting_switch().set(true);
+    let reads = crate::daemon_wiring_setup::reads(&wired, &layout, &listed);
+    let directory = crate::daemon_wiring_setup::directory(&wired, &layout, &listed, reads);
+    let job = layout.roots().main_dir.join("jobs/abcd1234");
+    std::fs::create_dir_all(&job).unwrap();
+    let stopped = |at: &str| {
+        let record = json!({"state": "stopped", "sessionId": ID, "updatedAt": at});
+        std::fs::write(job.join("state.json"), record.to_string()).unwrap();
+        directory.starting(&directory.find(ID).unwrap())
+    };
+    assert!(!stopped("2026-12-27T05:00:00.000Z"));
+    let resumed = wired.acting.resume_session(&json!({"id": ID}));
+    assert_eq!(
+        resumed.map_err(|e| e.message),
+        Ok(json!({"jobId": "abcd1234"}))
+    );
+    assert!(stopped("2026-12-27T05:00:00.000Z"), "nothing written yet");
+    assert!(!stopped("2026-12-27T05:00:01.000Z"), "a later stop");
+    wired.close();
+    let _ = std::fs::remove_dir_all(&root);
+}

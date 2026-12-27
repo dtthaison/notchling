@@ -122,7 +122,9 @@ impl SessionAsks {
             args["config_dir"] = change["configDir"].clone();
         }
         if change["mode"] == json!("resume") {
-            return (self.run)(ops::SESSION_RESUME, &args);
+            let resumed = (self.run)(ops::SESSION_RESUME, &args)?;
+            self.keep_child(target, &resumed);
+            return Ok(resumed);
         }
         let gist = self.dir.gist(&target.id);
         let mut start = json!({"folder": target.folder});
