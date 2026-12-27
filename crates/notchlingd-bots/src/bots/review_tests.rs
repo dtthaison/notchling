@@ -421,6 +421,36 @@ fn a_list_github_would_not_give_leaves_its_reason_on_the_run() {
 }
 
 #[test]
+fn a_reason_cut_in_the_middle_of_an_email_keeps_none_of_it() {
+    let rig = Rig::new();
+    let ctx = rig.ctx("r1");
+    rig.store.start_run(&ctx.run).unwrap();
+    let words = "word ".repeat(56);
+    ctx.keep_reason(&format!("{words}carol.jones@private.example.com"));
+    let note = rig.store.run_note("r1").unwrap().unwrap();
+    assert!(!note.contains("jones"), "{note}");
+}
+
+#[test]
+fn the_reviewers_note_is_kept_without_addresses_or_keys() {
+    let rig = Rig::new();
+    rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
+    rig.diff(7, DIFF);
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let key = concat!("glpat", "-FakeFakeFake12345678");
+    reviewer.set_note(&format!(
+        "agy g failed: \"{key}\", carol.jones@private.example.com; used codex gpt-a"
+    ));
+    let ctx = rig.ctx("r1");
+    rig.store.start_run(&ctx.run).unwrap();
+    rig.recipe(reviewer).run(ctx, CancelToken::new());
+    let note = rig.store.run_note("r1").unwrap().expect("a note");
+    assert!(!note.contains("jones"), "{note}");
+    assert!(!note.contains("FakeFake"), "{note}");
+    assert!(note.ends_with("used codex gpt-a"), "{note}");
+}
+
+#[test]
 fn a_cancelled_token_reviews_nothing() {
     let rig = Rig::new();
     rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));

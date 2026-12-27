@@ -191,6 +191,10 @@ impl Train {
             .map(|(held, pass)| (held.clone(), pass.clone()))
     }
 
+    pub fn shadow_error_of(&self, project: &str) -> Option<String> {
+        self.shadow_pass_of(Some(project))?.1.error
+    }
+
     pub fn link_upgrades(&self, checks: &Arc<crate::checks_ops::ChecksOps>) {
         let _ = self.upgrades.set(Arc::downgrade(checks));
     }
