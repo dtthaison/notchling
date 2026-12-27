@@ -1448,6 +1448,14 @@ chat-whats-new-changelog = Full Changelog
 # Shown when a new Notchling Agent session can't start because the most it keeps open at once are all working. { $count } is that number.
 chat-agent-sessions-running = { $count } sessions are running
 
+## The list of notchling sessions in the terminal
+
+# Last line of notchling sessions in the terminal, when the list was too long to send whole. $count is the number of finished sessions that are missing from it.
+chat-sessions-left-out = { $count ->
+    [one] The oldest finished session is not listed: the list is too long.
+   *[other] The { NUMBER($count) } oldest finished sessions are not listed: the list is too long.
+}
+
 # Menu item that opens the sheet to add an MCP server to Claude Code. Also the button in the Details Panel and Settings.
 chat-mcp-add-menu = Add MCP Server…
 # Shown when a session's tool can't add MCP servers from Chat.

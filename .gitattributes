@@ -12,7 +12,6 @@ docs/agent-paths.md linguist-generated=true
 docs/log-kinds.md linguist-generated=true
 crates/locale/src/generated/*.rs linguist-generated=true
 crates/protocol/src/generated.rs linguist-generated=true
-crates/locale/src/generated/*.rs merge=regen
 crates/protocol/src/generated.rs merge=regen
 apps/flutter/lib/core/protocol/generated.dart merge=regen
 apps/flutter/lib/l10n/app_en.arb merge=regen

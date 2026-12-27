@@ -1,5 +1,5 @@
-use crate::format::{format_with, Arg, Body, Cat, Catalog, Numbers, Part, Text};
-use crate::generated::CATALOG;
+use crate::catalog::{Catalog, CATALOG};
+use crate::format::{format_with, Arg, Body, Cat, Numbers, Part};
 use crate::numbers::Icu;
 
 struct PlainNumbers(Icu);
@@ -19,16 +19,10 @@ pub(crate) fn bodies(catalog: Catalog, tag: &str) -> Vec<(&'static str, Body)> {
         return Vec::new();
     };
     let mut entries: Vec<_> = catalog
-        .modules
+        .keys
         .iter()
-        .flat_map(|module| {
-            let table = module.tables[lang];
-            module
-                .keys
-                .iter()
-                .enumerate()
-                .filter_map(move |(index, key)| table.get(index).map(|body| (*key, body)))
-        })
+        .enumerate()
+        .filter_map(|(at, key)| catalog.body(lang, at).map(|body| (*key, body)))
         .collect();
     entries.sort_unstable_by_key(|(key, _)| *key);
     entries
@@ -124,8 +118,7 @@ pub(crate) fn format_in(
     args: &[Arg<'_>],
 ) -> Option<String> {
     let lang = catalog.language_index(tag)?;
-    let Text(module, index) = catalog.find(key)?;
-    let body = catalog.module(module)?.tables[lang].get(index as usize)?;
+    let body = catalog.body(lang, catalog.position(catalog.find(key)?)?)?;
     Some(format_with(
         &body,
         args,

@@ -1,8 +1,8 @@
-use crate::generated::CATALOG;
+use crate::catalog::CATALOG;
 use crate::{pseudo, state};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Text(pub(crate) u16, pub(crate) u16);
+pub struct Text(pub(crate) u32);
 
 impl Text {
     pub fn get(self) -> &'static str {
@@ -10,21 +10,17 @@ impl Text {
     }
 
     pub const fn english(self) -> &'static str {
-        let Some(module) = CATALOG.module(self.0) else {
+        let Some(position) = CATALOG.position(self) else {
             return "";
         };
-        match module.english(self.1 as usize) {
+        match CATALOG.body(0, position) {
             Some(Body::Plain(text)) => text,
             _ => "",
         }
     }
 
     pub fn key(self) -> &'static str {
-        CATALOG
-            .module(self.0)
-            .and_then(|module| module.keys.get(self.1 as usize))
-            .copied()
-            .unwrap_or("")
+        CATALOG.position(self).map_or("", |at| CATALOG.keys[at])
     }
 }
 
@@ -93,73 +89,6 @@ pub(crate) enum Body {
     Plural(u8, &'static [(Cat, &'static [Part])]),
 }
 
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Table {
-    Full(&'static [Body]),
-    Part(&'static [Option<Body>]),
-}
-
-impl Table {
-    pub(crate) const fn get(self, index: usize) -> Option<Body> {
-        match self {
-            Self::Full(bodies) if index < bodies.len() => Some(bodies[index]),
-            Self::Part(bodies) if index < bodies.len() => bodies[index],
-            _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Module {
-    pub(crate) id: u16,
-    pub(crate) keys: &'static [&'static str],
-    pub(crate) tables: &'static [Table],
-}
-
-impl Module {
-    const fn english(self, index: usize) -> Option<Body> {
-        match self.tables {
-            [table, ..] => table.get(index),
-            [] => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Catalog {
-    pub(crate) languages: &'static [&'static str],
-    pub(crate) modules: &'static [Module],
-}
-
-impl Catalog {
-    pub(crate) const fn module(self, id: u16) -> Option<&'static Module> {
-        let mut index = 0;
-        while index < self.modules.len() {
-            let module = &self.modules[index];
-            if module.id == id {
-                return Some(module);
-            }
-            index += 1;
-        }
-        None
-    }
-
-    pub(crate) fn language_index(self, tag: &str) -> Option<usize> {
-        self.languages.iter().position(|lang| *lang == tag)
-    }
-
-    pub(crate) fn find(self, key: &str) -> Option<Text> {
-        self.modules.iter().find_map(|module| {
-            if key < *module.keys.first()? || key > *module.keys.last()? {
-                return None;
-            }
-            let index = module.keys.binary_search(&key).ok()?;
-            Some(Text(module.id, u16::try_from(index).ok()?))
-        })
-    }
-}
-
 pub(crate) trait Numbers {
     fn int(&self, n: i64) -> String;
     fn category(&self, n: i64) -> Cat;
@@ -225,11 +154,8 @@ pub fn format(text: Text, args: &[Arg<'_>]) -> String {
 
 pub fn lookup(key: &str) -> Option<Text> {
     let text = CATALOG.find(key)?;
-    matches!(
-        CATALOG.module(text.0)?.english(text.1 as usize),
-        Some(Body::Plain(_))
-    )
-    .then_some(text)
+    let body = CATALOG.body(0, CATALOG.position(text)?);
+    matches!(body, Some(Body::Plain(_))).then_some(text)
 }
 
 pub fn format_key(key: &str, args: &[Arg<'_>]) -> Option<String> {

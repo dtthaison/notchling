@@ -3,6 +3,8 @@ use std::io::{self, Read, Write};
 use std::time::Instant;
 
 pub const MAX_LINE: usize = 1 << 20;
+pub const MAX_LONG_LINE: usize = 16 << 20;
+pub(crate) const MIN_LINE: usize = 4096;
 
 const CHUNK: usize = 64 * 1024;
 
@@ -22,7 +24,7 @@ impl FrameError {
 impl std::fmt::Display for FrameError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FrameError::TooLong => write!(f, "a line over {MAX_LINE} bytes"),
+            FrameError::TooLong => write!(f, "a line over the size cap"),
             FrameError::PartialAtEof => write!(f, "the stream ended inside a line"),
             FrameError::Io(e) => write!(f, "{e}"),
         }
@@ -59,8 +61,9 @@ impl<R: Read> LineReader<R> {
                 if end > self.max {
                     return Err(FrameError::TooLong);
                 }
-                let line = self.buf[..end].to_vec();
-                self.buf.drain(..=end);
+                let rest = self.buf.split_off(end + 1);
+                let mut line = std::mem::replace(&mut self.buf, rest);
+                line.truncate(end);
                 self.scanned = 0;
                 self.started = (!self.buf.is_empty()).then(Instant::now);
                 return Ok(Some(line));
@@ -77,11 +80,21 @@ impl<R: Read> LineReader<R> {
                     if self.buf.is_empty() {
                         self.started = Some(Instant::now());
                     }
+                    self.grow(n);
                     self.buf.extend_from_slice(&chunk[..n]);
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(FrameError::Io(e)),
             }
+        }
+    }
+
+    fn grow(&mut self, by: usize) {
+        let needed = self.buf.len() + by;
+        if needed > self.buf.capacity() {
+            let doubled = self.buf.capacity() * 2;
+            let room = doubled.min(self.max + CHUNK).max(needed);
+            self.buf.reserve_exact(room - self.buf.len());
         }
     }
 
@@ -95,11 +108,24 @@ impl<R: Read> LineReader<R> {
 }
 
 pub fn encode_line(value: &Value) -> Option<Vec<u8>> {
+    encode_within(value, MAX_LINE)
+}
+
+pub(crate) fn encode_within(value: &Value, max: usize) -> Option<Vec<u8>> {
     let mut bytes = serde_json::to_vec(value).ok()?;
-    if bytes.len() > MAX_LINE {
+    if bytes.len() > max {
         return None;
     }
     bytes.push(b'\n');
+    Some(bytes)
+}
+
+pub(crate) fn encode_event(event: &str, data: &Value) -> Option<Vec<u8>> {
+    let mut bytes = b"{\"event\":".to_vec();
+    serde_json::to_writer(&mut bytes, event).ok()?;
+    bytes.extend_from_slice(b",\"data\":");
+    serde_json::to_writer(&mut bytes, data).ok()?;
+    bytes.extend_from_slice(b"}\n");
     Some(bytes)
 }
 
@@ -183,6 +209,35 @@ mod tests {
         let mut r = LineReader::new(endless);
         assert!(matches!(r.next_line(), Err(FrameError::TooLong)));
         assert!(r.buf.len() <= MAX_LINE + CHUNK);
+    }
+
+    #[test]
+    fn a_long_line_grows_with_what_arrives_and_leaves_nothing_behind() {
+        let mut r = LineReader::with_max(&b"{}\n"[..], MAX_LONG_LINE);
+        assert_eq!(r.buf.capacity(), 0);
+        r.next_line().unwrap();
+        assert!(r.buf.capacity() <= CHUNK, "{}", r.buf.capacity());
+
+        let mut long = vec![b'x'; MAX_LONG_LINE];
+        long.extend_from_slice(b"\n{}\n");
+        let mut r = LineReader::with_max(&long[..], MAX_LONG_LINE);
+        let line = r.next_line().unwrap().unwrap();
+        assert_eq!(line.len(), MAX_LONG_LINE);
+        assert!(line.capacity() <= MAX_LONG_LINE + 2 * CHUNK);
+        assert!(r.buf.capacity() <= 2 * CHUNK, "{}", r.buf.capacity());
+        assert_eq!(r.next_line().unwrap().unwrap(), b"{}");
+        assert!(r.next_line().unwrap().is_none());
+    }
+
+    #[test]
+    fn an_event_line_reads_like_its_value() {
+        let data = json!([{"id": "a\"b\n"}, null]);
+        let line = encode_event("sessions.changed", &data).unwrap();
+        assert_eq!(line.last(), Some(&b'\n'));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&line).unwrap(),
+            crate::wire::event_line("sessions.changed", &data)
+        );
     }
 
     #[test]
