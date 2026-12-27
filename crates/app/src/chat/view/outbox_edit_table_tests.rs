@@ -3,9 +3,9 @@ use notchling_engine::outbox::{BUSY, CHANGED, DELIVERED, STARTED_REASON};
 use notchling_kit::text_edit::TextEdit;
 use notchling_local_api::{ApiError, ClientError, ErrorCode};
 use notchling_locale as t;
-use serde_json::json;
+use serde_json::{json, Value};
 
-use super::edit_words::{draft, edit, half_typed, seed};
+use super::edit_words::{draft, edit, half_typed, hold_the_list, rename, seed};
 use super::*;
 use crate::acting::{failure_message, ops};
 
@@ -54,6 +54,7 @@ struct Cell {
     since: Since,
     then: Then,
     open: bool,
+    renamed: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -64,6 +65,47 @@ struct Found {
     held: String,
     over_other: Option<String>,
     over_first: Option<String>,
+    sending: bool,
+    sent: Vec<String>,
+    again: Option<Again>,
+}
+
+#[derive(Debug, PartialEq)]
+struct Again {
+    sent: Vec<String>,
+    left: String,
+    open: bool,
+}
+
+fn saves(chat: &Chat) -> Vec<String> {
+    let calls = chat.calls.lock().unwrap();
+    calls
+        .iter()
+        .filter(|(op, _)| op == ops::OUTBOX_EDIT)
+        .map(|(_, args)| {
+            let args: Value = serde_json::from_str(args).unwrap();
+            args["text"].as_str().unwrap_or_default().to_owned()
+        })
+        .collect()
+}
+
+fn save_again(chat: &mut Chat, at: usize) -> Again {
+    chat.refusals.lock().unwrap().clear();
+    chat.silent.lock().unwrap().clear();
+    chat.calls.lock().unwrap().clear();
+    chat.go(at);
+    chat.act(|view, cx| {
+        view.tools
+            .editor
+            .update(cx, |editor, cx| editor.set_edit(TextEdit::new("again"), cx))
+    });
+    chat.act(|view, cx| view.send_text(cx));
+    chat.window.run_until_parked();
+    Again {
+        sent: saves(chat),
+        left: draft(chat, at),
+        open: chat.act(|view, _| view.tools.editing.is_some()),
+    }
 }
 
 fn joined(first: &str, then: &str) -> String {
@@ -151,10 +193,27 @@ impl Cell {
             },
             over_other: None,
             over_first: self.note(),
+            sending: false,
+            sent: Vec::new(),
+            again: None,
         }
     }
 
     fn expected(&self) -> Found {
+        let mut found = self.answered();
+        found.sent = match self.asked {
+            Asked::Save => vec![SENT.to_owned()],
+            Asked::Hold => Vec::new(),
+        };
+        found.again = found.editing.map(|_| Again {
+            sent: vec!["again".to_owned()],
+            left: found.held.clone(),
+            open: false,
+        });
+        found
+    }
+
+    fn answered(&self) -> Found {
         if !self.cancels() && !self.replaced() {
             return self.live();
         }
@@ -179,6 +238,9 @@ impl Cell {
             held,
             over_other: None,
             over_first: refused.then(|| self.note()).flatten(),
+            sending: false,
+            sent: Vec::new(),
+            again: None,
         }
     }
 
@@ -205,6 +267,9 @@ impl Cell {
         chat.type_more(" first");
         chat.window.run_until_parked();
         *chat.only.lock().unwrap() = Some("\"q0\"");
+        if self.renamed {
+            hold_the_list(&mut chat);
+        }
         chat.act(|view, cx| match self.asked {
             Asked::Save => view.send_text(cx),
             Asked::Hold => {
@@ -241,6 +306,9 @@ impl Cell {
         }
         chat.go(usize::from(!self.open));
         self.refuse(&mut chat);
+        if self.renamed {
+            rename(&mut chat);
+        }
         if self.answer == Answer::Changed {
             seed(&mut chat, &rows("their words"));
         }
@@ -254,11 +322,15 @@ impl Cell {
         };
         chat.go(0);
         assert_eq!(chat.box_text(), draft(&mut chat, 0), "{self:?}");
-        let (editing, held) = chat.act(|view, _| match &view.tools.editing {
-            Some(edit) => (Some(edit.outbox_id.clone()), edit.before.clone()),
-            None => (None, String::new()),
+        let (editing, held, sending) = chat.act(|view, _| match &view.tools.editing {
+            Some(edit) => (
+                Some(edit.outbox_id.clone()),
+                edit.before.clone(),
+                edit.sending,
+            ),
+            None => (None, String::new(), false),
         });
-        Found {
+        let mut found = Found {
             first_box: draft(&mut chat, 0),
             other_box: draft(&mut chat, 1),
             editing: editing.map(|id| match id.as_str() {
@@ -269,7 +341,14 @@ impl Cell {
             held,
             over_other,
             over_first,
-        }
+            sending,
+            sent: saves(&chat),
+            again: None,
+        };
+        found.again = found
+            .editing
+            .map(|id| save_again(&mut chat, usize::from(id == "q1")));
+        found
     }
 
     fn refuse(&self, chat: &mut Chat) {
@@ -322,13 +401,16 @@ fn cells(asked: Asked) -> Vec<Cell> {
                 Then::CancelsAndEditsOtherChat,
             ] {
                 for open in [true, false] {
-                    out.push(Cell {
-                        asked,
-                        answer,
-                        since,
-                        then,
-                        open,
-                    });
+                    for renamed in [false, true] {
+                        out.push(Cell {
+                            asked,
+                            answer,
+                            since,
+                            then,
+                            open,
+                            renamed,
+                        });
+                    }
                 }
             }
         }

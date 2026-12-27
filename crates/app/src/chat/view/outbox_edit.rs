@@ -186,6 +186,10 @@ impl ChatView {
         let Some(session) = self.selected_session().map(|s| s.agent.clone()) else {
             return;
         };
+        if self.tools.editing.as_ref().is_some_and(|open| open.sending) {
+            self.keep_in_box(&session.id, t::chat::session_action_busy(), cx);
+            return;
+        }
         if self
             .tools
             .gate
@@ -203,9 +207,12 @@ impl ChatView {
             return;
         };
         let chat_row = session.id.clone();
-        if self.tools.editing.as_ref().is_some_and(|open| {
-            open.sending || (open.chat_row == chat_row && open.outbox_id == row.id)
-        }) {
+        if self
+            .tools
+            .editing
+            .as_ref()
+            .is_some_and(|open| open.chat_row == chat_row && open.outbox_id == row.id)
+        {
             return;
         }
         let before = match &self.tools.editing {
@@ -337,25 +344,25 @@ impl ChatView {
         result: Result<Value, SendFailure>,
         cx: &mut Context<Self>,
     ) {
-        let open = self.tools.editing.as_ref();
-        if !open.is_some_and(|open| open.same_edit(editing)) {
+        let open = self.tools.editing.clone();
+        let Some(open) = open.filter(|open| open.same_edit(editing)) else {
             if let Err(failure) = result {
                 self.bring_refused_back(editing, sent, &failure, cx);
             }
             return;
-        }
-        let mut typed = self.tools.draft(&editing.chat_row).to_owned();
+        };
+        let mut typed = self.tools.draft(&open.chat_row).to_owned();
         let end = match &result {
-            Ok(_) => editing.saved(sent, &typed),
+            Ok(_) => open.saved(sent, &typed),
             Err(failure) => {
-                if editing.own(sent) && !holds_words(&typed, sent) {
-                    self.put_text_back(&editing.chat_row, sent.to_owned(), cx);
-                    typed = self.tools.draft(&editing.chat_row).to_owned();
+                if open.own(sent) && !holds_words(&typed, sent) {
+                    self.put_text_back(&open.chat_row, sent.to_owned(), cx);
+                    typed = self.tools.draft(&open.chat_row).to_owned();
                 }
-                editing.refused(failure, &typed)
+                open.refused(failure, &typed)
             }
         };
-        self.end_edit(editing, end, cx);
+        self.end_edit(&open, end, cx);
     }
 
     fn bring_refused_back(
@@ -368,12 +375,13 @@ impl ChatView {
         if !editing.own(sent) {
             return;
         }
-        self.put_text_back(&editing.chat_row, sent.to_owned(), cx);
+        let row = self.tools.resolved(&editing.chat_row);
+        self.put_text_back(&row, sent.to_owned(), cx);
         let note = match failure.message.as_str() {
             CHANGED => Some(failure.message.clone()),
             _ => editing.refused(failure, sent).note,
         };
-        self.edit_note(&editing.chat_row, note);
+        self.edit_note(&row, note);
     }
 
     fn edit_note(&mut self, row: &str, note: Option<String>) {

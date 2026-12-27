@@ -354,9 +354,7 @@ impl Editing {
     }
 
     pub fn same_edit(&self, other: &Editing) -> bool {
-        self.chat_row == other.chat_row
-            && self.outbox_id == other.outbox_id
-            && self.round == other.round
+        self.outbox_id == other.outbox_id && self.round == other.round
     }
 }
 
@@ -369,9 +367,15 @@ pub fn both(first: &str, then: &str) -> String {
 }
 
 pub fn holds_words(text: &str, sent: &str) -> bool {
+    let typed_on = text
+        .trim()
+        .strip_prefix(sent.trim())
+        .is_some_and(|more| !more.contains(char::is_whitespace));
     let mut have = text.split_whitespace();
-    sent.split_whitespace()
-        .all(|word| have.any(|other| other.starts_with(word)))
+    typed_on
+        || sent
+            .split_whitespace()
+            .all(|word| have.any(|other| other == word))
 }
 
 fn added<'a>(sent: &str, text: &'a str) -> &'a str {

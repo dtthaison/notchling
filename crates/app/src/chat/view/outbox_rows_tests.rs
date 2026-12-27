@@ -184,11 +184,11 @@ fn an_answer_ends_only_the_edit_that_asked() {
         ..editing()
     };
     assert_eq!(settle_edit(Some(&another_row), &asked, ends()), None);
-    let another_chat = Editing {
+    let renamed = Editing {
         chat_row: "job-b".into(),
         ..editing()
     };
-    assert_eq!(settle_edit(Some(&another_chat), &asked, ends()), None);
+    assert_eq!(settle_edit(Some(&renamed), &asked, ends()), Some(ends()));
 }
 
 #[test]
@@ -407,4 +407,30 @@ fn a_refused_hold_ends_the_edit_and_says_why() {
     assert_eq!(end.draft.as_deref(), Some("a half-typed line"));
     assert_eq!(end.note.as_deref(), Some("Couldn't reach Notchling."));
     assert!(!end.refresh);
+}
+
+#[test]
+fn a_sent_word_counts_as_kept_only_whole_or_typed_on_at_the_very_end() {
+    for (text, sent) in [
+        ("queued words first", "queued words first"),
+        ("queued words first then", "queued words first"),
+        ("queued more words first", "queued words first"),
+        ("queued words firster", "queued words first"),
+        ("say no more", "no"),
+        ("noted", "no"),
+        ("anything", ""),
+    ] {
+        assert!(holds_words(text, sent), "{text:?} {sent:?}");
+    }
+    for (text, sent) in [
+        ("not now", "no"),
+        ("queued wordsmith first", "queued words first"),
+        ("queued firster words", "queued words first"),
+        ("queued first", "queued words first"),
+        ("queued words", "queued words first"),
+        ("queued words firster then", "queued words first"),
+        ("", "no"),
+    ] {
+        assert!(!holds_words(text, sent), "{text:?} {sent:?}");
+    }
 }

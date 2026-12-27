@@ -68,6 +68,27 @@ pub(super) fn edit(chat: &mut Chat, at: usize) {
     chat.act(|view, cx| view.outbox_press(&format!("q{at}"), Button::Edit, cx));
 }
 
+pub(super) const RENAMED: &str = "renamed";
+
+pub(super) fn rename(chat: &mut Chat) {
+    let old = chat.row(0);
+    chat.act(|view, cx| {
+        for session in view.sessions.iter_mut().filter(|s| s.agent.id == old) {
+            session.agent.id = RENAMED.to_owned();
+        }
+        view.rekey_draft(&old, RENAMED, cx);
+        if view.selected.as_deref() == Some(old.as_str()) {
+            view.selected = Some(RENAMED.to_owned());
+        }
+        view.show_draft(cx);
+    });
+    chat.rows[0] = RENAMED.to_owned();
+}
+
+pub(super) fn hold_the_list(chat: &mut Chat) {
+    chat.act(|view, _| view.loader = None);
+}
+
 fn renew(chat: &mut Chat) {
     chat.act(|view, cx| {
         view.tools.hold_sent_ms = 0;
@@ -362,10 +383,98 @@ fn another_edit_waits_for_a_save_on_its_way(cx: &mut TestAppContext) {
     edit(&mut chat, 1);
     assert_eq!(chat.box_text(), "bbb");
     assert_eq!(draft(&mut chat, 0), "queued words and more");
+    assert_eq!(
+        chat.note(),
+        Some((chat.row(1), t::chat::session_action_busy()))
+    );
     chat.window.run_until_parked();
     assert_eq!(draft(&mut chat, 0), "abc");
     assert_eq!(chat.box_text(), "bbb");
     assert!(!editing(&mut chat));
+}
+
+#[gpui::test]
+fn edit_on_another_message_of_the_chat_being_saved_says_to_wait(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    seed(
+        &mut chat,
+        &[("q0", 0, "queued words"), ("q2", 0, "second words")],
+    );
+    edit(&mut chat, 0);
+    chat.window.run_until_parked();
+    chat.type_more(" and more");
+    chat.act(|view, cx| view.send_text(cx));
+    edit(&mut chat, 2);
+    assert_eq!(chat.box_text(), "queued words and more");
+    assert_eq!(
+        chat.note(),
+        Some((chat.row(0), t::chat::session_action_busy()))
+    );
+}
+
+#[gpui::test]
+fn a_chat_renamed_while_a_save_is_on_its_way_keeps_its_edit(cx: &mut TestAppContext) {
+    for (refusal, cancels, back) in [
+        (None, false, "abc"),
+        (Some(BUSY), false, "queued words first"),
+        (Some(BUSY), true, "queued words first\n\nabc"),
+    ] {
+        let mut chat = opened(cx, "abc");
+        edit(&mut chat, 0);
+        chat.window.run_until_parked();
+        chat.type_more(" first");
+        if let Some(message) = refusal {
+            refuse(&mut chat, ops::OUTBOX_EDIT, message, None);
+        }
+        hold_the_list(&mut chat);
+        chat.act(|view, cx| {
+            view.send_text(cx);
+            if cancels {
+                view.cancel_edit(cx);
+            }
+        });
+        rename(&mut chat);
+        chat.window.run_until_parked();
+        let open = chat.act(|view, _| {
+            view.tools
+                .editing
+                .as_ref()
+                .map(|edit| (edit.chat_row.clone(), edit.sending))
+        });
+        let stays = refusal.is_some() && !cancels;
+        assert_eq!(
+            open,
+            stays.then(|| (RENAMED.to_owned(), false)),
+            "{refusal:?} {cancels}"
+        );
+        assert_eq!(chat.box_text(), back, "{refusal:?} {cancels}");
+        assert_eq!(draft(&mut chat, 0), back, "{refusal:?} {cancels}");
+        assert_eq!(chat.error().as_deref(), refusal, "{refusal:?} {cancels}");
+    }
+}
+
+#[gpui::test]
+fn a_short_word_that_only_starts_another_is_put_back(cx: &mut TestAppContext) {
+    for (now, back) in [("not now", "no\n\nnot now"), ("say no more", "say no more")] {
+        let mut chat = opened(cx, "abc");
+        edit(&mut chat, 0);
+        chat.window.run_until_parked();
+        chat.act(|view, cx| {
+            view.tools
+                .editor
+                .update(cx, |editor, cx| editor.set_edit(TextEdit::new("no"), cx))
+        });
+        chat.window.run_until_parked();
+        refuse(&mut chat, ops::OUTBOX_EDIT, BUSY, None);
+        chat.act(|view, cx| view.send_text(cx));
+        chat.act(|view, cx| {
+            view.tools
+                .editor
+                .update(cx, |editor, cx| editor.set_edit(TextEdit::new(now), cx))
+        });
+        chat.window.run_until_parked();
+        assert_eq!(chat.box_text(), back, "{now:?}");
+    }
 }
 
 #[gpui::test]
