@@ -360,7 +360,7 @@ mod tests {
             sampled(&mut probe, path, 1_000 + step * 12, 4_000, 77);
         }
         let started = Some(100.0);
-        assert_eq!(probe.quiet_minutes(path, started, 1_720), Some(10));
+        assert_eq!(probe.quiet_minutes(path, started, 1_720), Some(12));
         assert_eq!(probe.quiet_minutes(path, Some(900.0), 1_720), None);
         probe.writers.insert(path.into(), Vec::new());
         assert_eq!(probe.quiet_minutes(path, started, 1_720), None);

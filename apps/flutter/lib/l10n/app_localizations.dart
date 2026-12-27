@@ -1617,6 +1617,12 @@ abstract class AppL10n {
   /// **'It writes with {model} in {tool} at {effort}'**
   String inboxGrantWriter(String model, String tool, String effort);
 
+  /// Title of the section with the open items that only tell you something: nothing waits for you.
+  ///
+  /// In en, this message translates to:
+  /// **'Info'**
+  String get inboxInfo;
+
   /// Shown in the Inbox.
   ///
   /// In en, this message translates to:

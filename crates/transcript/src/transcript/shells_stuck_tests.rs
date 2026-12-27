@@ -236,3 +236,50 @@ fn an_unclosed_quote_ends_the_parse_without_a_pattern() {
         assert!(!matches_itself(command), "{command}");
     }
 }
+
+#[test]
+fn servers_and_watchers_are_quiet_by_nature() {
+    for command in [
+        "npm run dev",
+        "cd site && PORT=3000 pnpm --filter web dev 2>&1 | tee dev.log",
+        "nohup npx vite --host > vite.log 2>&1 &",
+        "yarn start; echo \"exit $?\"",
+        "cargo watch -x test",
+        "tsc -w",
+        "npm test -- --watch",
+        "python3 -m http.server 8000",
+        "python manage.py runserver",
+        "bundle exec rails s",
+        "docker compose -f dev.yml up",
+        "docker logs -f api | grep --line-buffered ERROR",
+        "kubectl -n prod port-forward svc/api 8080:80",
+        "tail -n 50 -F app.log",
+        "ssh -N -L 8080:localhost:80 host",
+    ] {
+        assert!(quiet_by_nature(command), "{command}");
+    }
+}
+
+#[test]
+fn a_command_that_should_end_is_not_quiet_by_nature() {
+    for command in [
+        "cargo test --workspace",
+        "npm run build",
+        "npm test",
+        "vite build",
+        "gh pr checks 12 --watch",
+        "gh run watch 123",
+        "until [ -f build.done ]; do sleep 5; done",
+        "tail -f app.log | grep -q ready",
+        "tail -f app.log | head -1",
+        "npm run dev | grep -m1 listening",
+        "docker compose up -d",
+        "npm run dev & sleep 5 && cargo test",
+        "echo 'npm run dev'",
+        "read answer",
+        "echo \"unclosed",
+        "",
+    ] {
+        assert!(!quiet_by_nature(command), "{command}");
+    }
+}

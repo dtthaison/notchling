@@ -899,6 +899,12 @@ pub fn raise_notice(
     id: &str,
     (kind, title, detail): (Kind, &str, &str),
 ) {
+    if inbox
+        .own_item(id)
+        .is_some_and(|held| held.state != ItemState::Open)
+    {
+        inbox.remove(id);
+    }
     inbox.raise(
         Item {
             id: id.to_string(),

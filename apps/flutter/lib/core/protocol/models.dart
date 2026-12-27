@@ -175,6 +175,7 @@ class InboxItem {
     this.answeredBy,
     this.seen = false,
     this.expiresMs,
+    this.needsYou,
     this.blocking,
     this.waitingSince,
     this.waiter,
@@ -203,6 +204,7 @@ class InboxItem {
     expiresMs: json['expiresMs'] is num
         ? json.integer('expiresMs', orElse: 0)
         : null,
+    needsYou: json['needsYou'] is bool ? json['needsYou'] as bool : null,
     blocking: json['blocking'] is bool ? json['blocking'] as bool : null,
     waitingSince: json['waitingSince'] is num
         ? json.integer('waitingSince', orElse: 0)
@@ -232,6 +234,7 @@ class InboxItem {
   final String? answeredBy;
   final bool seen;
   final int? expiresMs;
+  final bool? needsYou;
   final bool? blocking;
   final int? waitingSince;
   final String? waiter;
@@ -243,7 +246,9 @@ class InboxItem {
   final VerdictCard? verdict;
 
   bool get isOpen => state == 'open';
-  bool get isBlocking => isOpen && blocking == true;
+  bool get isApplying => outcome?.state == 'applying';
+  bool get isBlocking => isOpen && !isApplying && blocking == true;
+  bool get waitsOnYou => isBlocking || (isOpen && !isApplying && needsYou != false);
 
   InboxItem closed({
     required String state,
