@@ -359,7 +359,8 @@ fn resume_and_send_respawns_then_types() {
     let r = rig();
     r.files.set_state(IDLE, "stopped");
     let courier = r.courier.clone();
-    r.ops.set_resume(Arc::new(move |row| courier.resume(row)));
+    r.ops
+        .set_resume(Arc::new(move |row, press| courier.resume(row, press)));
     let row = r.send("job-idle", "hi");
     let mut p = r.postmen.postman(IDLE);
     p.pass(r.at(T0));

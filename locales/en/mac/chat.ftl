@@ -580,6 +580,8 @@ chat-outbox-mark-sent = Mark as Sent
 # The button that deletes the text in the session's terminal box, then sends the message.
 chat-outbox-clear-send = Clear Box and Send
 chat-outbox-resume-send = Resume and Send
+# The answer to Resume and Send when an earlier message to the same stopped session still waits: messages go in order, so that one has to be sent or removed before this one can go.
+chat-outbox-earlier-stopped = Send or remove the earlier message first.
 # Opens the session's own terminal, where its dialog is drawn.
 chat-outbox-show-terminal = Show Terminal
 # Copies the command that opens the session in a terminal, so you can answer its startup question there.

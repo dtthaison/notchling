@@ -1,6 +1,7 @@
 use crate::acting_ops_tests::{app, PROMPT};
 use crate::op_group::OpGroup;
 use crate::outbox_courier::JobFiles;
+use crate::outbox_ops::Press;
 use crate::outbox_testkit::{rig_with, Options, Rig, IDLE, T0};
 use notchling_engine::outbox::{State, Why, DONE_STOPS_AFTER_TRIES};
 use serde_json::{json, Value};
@@ -231,7 +232,10 @@ fn an_ended_job_refused_for_trust_is_not_attached_and_noted_as_untrusted() {
 fn resume_of_a_job_refused_for_trust_says_so_and_starts_nothing() {
     let (r, _keep, _cwd, _dir) = ended_and_refused_for_trust("resume");
     let row = r.send("job-idle", "hi");
-    assert_eq!(r.courier.resume(&row).unwrap_err().message, REASON);
+    assert_eq!(
+        r.courier.resume(&row, Press::Button).unwrap_err().message,
+        REASON
+    );
     assert_eq!(r.attaches(), 0);
 }
 

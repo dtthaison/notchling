@@ -787,6 +787,7 @@ impl Postman {
                 Some(until_ms)
             }
             Gate::NeedsUser(state) => {
+                self.courier().needs_user(row);
                 let then = match state {
                     State::Stopped => Some(OutboxThen::Stopped),
                     State::Gone => Some(OutboxThen::Gone),

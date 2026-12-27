@@ -1,5 +1,6 @@
 use crate::acting_events::{attach_why, session_ref, why_of, TryNote};
 use crate::acting_ops::{shown_box, ActingOps, NoLog};
+use crate::outbox_ops::Press;
 use crate::outbox_postman::Couriers;
 use crate::outbox_respawn::{shown, Refusal};
 use crate::outbox_rows::reply_via;
@@ -14,7 +15,7 @@ use notchling_engine::outbox::{
 use notchling_engine::reply::exec::{execute_clearing, execute_suggesting, Clearing, Failure, Pty};
 use notchling_engine::reply::plan;
 use notchling_engine::reply::read;
-use notchling_engine::sessions::fresh::{Ended, Look, Mark, Watch};
+use notchling_engine::sessions::fresh::{Ended, Look, Mark, StopId, Watch};
 use notchling_engine::sessions::jobs::{read_jobs, read_sessions};
 use notchling_engine::sessions::AgentTarget;
 use notchling_engine::sessions::{config_dirs, fresh, Agent, AgentGroup, Probes, Roots};
@@ -29,7 +30,7 @@ use notchling_events::kinds::agents::RespawnEnd;
 use notchling_events::kinds::choices::FailWhy;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -57,6 +58,7 @@ pub trait Courier: Send + Sync {
     fn deliver(&self, row: &Row, guarded: bool) -> (TryEnd, Tried, Option<String>);
     fn close(&self, session: &str);
     fn stop(&self) {}
+    fn needs_user(&self, _row: &Row) {}
     fn verifies(&self) -> bool;
     fn text_left(&self, _row: &Row) -> Option<bool> {
         None
@@ -111,6 +113,7 @@ pub(crate) trait JobFiles: Send + Sync {
     fn row(&self, job: &str) -> Option<Agent>;
     fn state(&self, job: &str) -> Option<String>;
     fn ended(&self, job: &str) -> Ended;
+    fn stop_id(&self, job: &str) -> Option<StopId>;
     fn status(&self, job: &str) -> Option<String>;
     fn restarted(&self, agent: &Agent, now_ms: i64) -> bool;
     fn queue(&self, transcript: &str) -> Option<QueueState>;
@@ -169,6 +172,10 @@ impl JobFiles for LiveFiles {
             settled: &settled,
         };
         fresh::job_ended(&self.roots, &look, job)
+    }
+
+    fn stop_id(&self, job: &str) -> Option<StopId> {
+        fresh::job_stop(&self.roots, job)
     }
 
     fn status(&self, job: &str) -> Option<String> {
@@ -291,7 +298,7 @@ struct Memo {
     answer: Option<AnswerWatch>,
     untrusted: Option<String>,
     respawn: Option<(String, Refusal)>,
-    resumed: HashSet<String>,
+    resumed: HashMap<String, StopId>,
 }
 
 pub struct ClaudeCourier {
@@ -389,14 +396,21 @@ impl ClaudeCourier {
         }
     }
 
+    fn resumed(&self, row: &Row) -> bool {
+        let answered = lock(&self.memos)
+            .get(&row.session)
+            .and_then(|memo| memo.resumed.get(&row.id).cloned());
+        answered.is_some() && answered == self.files.stop_id(&row.session)
+    }
+
+    fn forget_resume(&self, row: &Row) {
+        if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
+            memo.resumed.remove(&row.id);
+        }
+    }
+
     fn wakes(&self, row: &Row, ended: Ended) -> bool {
-        let resumed = || {
-            let memos = lock(&self.memos);
-            memos
-                .get(&row.session)
-                .is_some_and(|memo| memo.resumed.contains(&row.id))
-        };
-        ended == Ended::Done || (ended == Ended::Stopped && resumed())
+        ended == Ended::Done || (ended == Ended::Stopped && self.resumed(row))
     }
 
     fn asleep(&self, row: &Row) -> bool {
@@ -409,18 +423,23 @@ impl ClaudeCourier {
             .map(|_| ())
     }
 
-    pub fn resume(&self, row: &Row) -> Result<(), ApiError> {
+    pub fn resume(&self, row: &Row, press: Press) -> Result<(), ApiError> {
+        if press == Press::Card && self.files.ended(&row.session) == Ended::Stopped {
+            let stopped = notchling_locale::chat::outbox_stopped();
+            return Err(ApiError::new(ErrorCode::Failed, stopped));
+        }
+        let stop = match press {
+            Press::Button => self.files.stop_id(&row.session),
+            Press::Card => None,
+        };
         {
             let mut memos = lock(&self.memos);
             let memo = memos.entry(row.session.clone()).or_default();
-            memo.resumed.insert(row.id.clone());
             memo.respawn = None;
+            memo.resumed.remove(&row.id);
+            memo.resumed.extend(stop.map(|stop| (row.id.clone(), stop)));
         }
-        self.start_for(row).inspect_err(|_| {
-            if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
-                memo.resumed.remove(&row.id);
-            }
-        })
+        self.start_for(row).inspect_err(|_| self.forget_resume(row))
     }
 
     fn start_for(&self, row: &Row) -> Result<(), ApiError> {
@@ -858,6 +877,10 @@ impl Courier for ClaudeCourier {
 
     fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
+    }
+
+    fn needs_user(&self, row: &Row) {
+        self.forget_resume(row);
     }
 
     fn close(&self, session: &str) {

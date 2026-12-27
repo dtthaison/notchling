@@ -1,0 +1,72 @@
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    Button,
+    Card,
+}
+
+pub type Resume = Arc<dyn Fn(&Row, Press) -> Result<(), ApiError> + Send + Sync>;
+
+impl OutboxOps {
+    pub fn resend_row(&self, id: &str) -> Result<Value, ApiError> {
+        let args = json!({"id": id, "clear_box": true, "resume": true});
+        self.resend_by(&args, &Whose::User, Press::Card)
+    }
+
+    pub(super) fn resend(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
+        self.resend_by(args, whose, Press::Button)
+    }
+
+    fn behind_a_stopped_one(&self, row: &Row) -> Result<bool, ApiError> {
+        let rows = self
+            .store
+            .list(Some(&row.session))
+            .map_err(|_| save_failed())?;
+        Ok(rows
+            .iter()
+            .any(|other| other.n < row.n && other.state == State::Stopped))
+    }
+
+    fn resend_by(&self, args: &Value, whose: &Whose, press: Press) -> Result<Value, ApiError> {
+        let row = self.row(args)?;
+        let (from, clear_box) = match (row.state, row.why) {
+            (State::Unsure, _) => (State::Unsure, false),
+            (State::Box, _) => {
+                if !flag(args, "clear_box") {
+                    return Err(bad("The box has other text; clear it to send."));
+                }
+                (State::Box, true)
+            }
+            (State::Stopped, _) => {
+                if !flag(args, "resume") {
+                    return Err(bad("Resume the session to send."));
+                }
+                if self.behind_a_stopped_one(&row)? {
+                    return Err(failed(notchling_locale::chat::outbox_earlier_stopped()));
+                }
+                let resume = lock(&self.resume)
+                    .clone()
+                    .ok_or_else(|| failed("Resume isn't available."))?;
+                resume(&row, press)?;
+                (State::Stopped, row.clear_box)
+            }
+            (State::Waiting, Some(Why::Retry)) => (State::Waiting, row.clear_box),
+            _ => return Err(bad(NOTHING_TO_RESEND)),
+        };
+        let now = now_ms();
+        match self.change(&row.id, whose, || match from {
+            State::Stopped => self.store.restart(&row.id, &[from], clear_box, now),
+            _ => self.store.requeue(&row.id, &[from], clear_box, now),
+        })? {
+            Change::Done => {}
+            Change::Busy | Change::Stale => return Err(failed("The message changed; try again.")),
+            Change::Missing => return Err(bad(NO_MESSAGE)),
+        }
+        if let Ok(Some(queued)) = self.store.get(&row.id) {
+            self.publish_changed(&queued);
+        }
+        self.wake_session(&row.session);
+        Ok(json!({"state": "queued"}))
+    }
+}

@@ -110,6 +110,40 @@ fn a_stopped_record_with_no_process_of_the_jobs_is_stopped_at_once() {
 }
 
 #[test]
+fn each_stop_of_a_job_has_its_own_id() {
+    let w = world("ended-stop-id");
+    let stop = || job_stop(&w.roots, JOB);
+    let record = |state: &str, at: &str| json!({"state": state, "updatedAt": at}).to_string();
+    assert_eq!(stop(), None, "no record");
+    w.state("stopped");
+    let first = stop().expect("a stop");
+    w.stamp(STATE, 1_000);
+    assert_eq!(stop(), Some(first.clone()), "the same stop, written again");
+    w.state("working");
+    assert_eq!(stop(), None, "it runs again");
+    let later = "2026-11-14T22:58:00.000Z";
+    w.dir.write(STATE, &record("stopped", later));
+    let second = stop().expect("a second stop");
+    assert_ne!(second, first);
+    w.dir.write(LANE_STATE, &job("stopped"));
+    assert_eq!(stop(), Some(second), "an older copy in a lane");
+    w.dir.write(LANE_STATE, &job("done"));
+    assert_eq!(stop(), None, "a copy that isn't stopped wins");
+}
+
+#[test]
+fn a_stop_with_no_time_is_known_by_its_file() {
+    let w = world("ended-stop-file");
+    let stop = || job_stop(&w.roots, JOB);
+    w.dir.write(STATE, &json!({"state": "stopped"}).to_string());
+    w.stamp(STATE, 1_000);
+    let first = stop().expect("a stop");
+    assert_eq!(stop(), Some(first.clone()));
+    w.stamp(STATE, 2_000);
+    assert_ne!(stop(), Some(first), "written again");
+}
+
+#[test]
 fn no_readable_record_is_never_stopped_however_old_its_files_are() {
     let w = world("ended-no-record");
     w.dir.write(STATE, TORN);

@@ -2,10 +2,13 @@ use crate::acting_ops_tests::{app, PROMPT};
 use crate::event_assert::{of, text};
 use crate::op_group::OpGroup;
 use crate::outbox_courier::Courier;
+use crate::outbox_ops::Press;
 use crate::outbox_testkit::{rig, rig_with, FakeFiles, Options, Rig, IDLE, T0};
-use notchling_engine::outbox::{Job, State, TryEnd, Why, DONE_STOPS_AFTER_TRIES, SLOW_READ_MS};
+use notchling_engine::outbox::{
+    Job, State, TryEnd, Verdict, Why, DONE_STOPS_AFTER_TRIES, SLOW_READ_MS, UNSURE_HOLD_MS,
+};
 use notchling_engine::reply::exec::Failure;
-use notchling_local_api::ops::{OUTBOX_REMOVE, OUTBOX_RESEND};
+use notchling_local_api::ops::{OUTBOX_EDIT, OUTBOX_REMOVE, OUTBOX_RESEND};
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -119,7 +122,8 @@ fn note(result: &str, why: Option<&str>, respawn: Option<&str>) -> [Option<Strin
 
 fn resend(r: &Rig, id: &str) -> Result<Value, ApiError> {
     let courier = r.courier.clone();
-    r.ops.set_resume(Arc::new(move |row| courier.resume(row)));
+    r.ops
+        .set_resume(Arc::new(move |row, press| courier.resume(row, press)));
     r.ops
         .call(&app(), OUTBOX_RESEND, &json!({"id": id, "resume": true}))
 }
@@ -420,7 +424,7 @@ fn a_respawn_out_of_time_for_a_removed_message_is_not_used_for_a_later_one() {
 fn a_refusal_of_a_resume_that_queued_nothing_is_not_used_for_a_later_message() {
     let r = refusing(PROMPT, NO_JOB);
     let first = r.send("job-idle", "first");
-    r.courier.resume(&first).unwrap();
+    r.courier.resume(&first, Press::Button).unwrap();
     remove(&r, &first.id);
     works_again(&r);
     r.send("job-idle", "second");
@@ -433,9 +437,9 @@ fn a_refusal_of_a_resume_that_queued_nothing_is_not_used_for_a_later_message() {
 fn a_resume_that_works_forgets_the_refusal_of_the_one_before() {
     let r = refusing(PROMPT, NO_JOB);
     let row = r.send("job-idle", "hi");
-    r.courier.resume(&row).unwrap();
+    r.courier.resume(&row, Press::Button).unwrap();
     works_again(&r);
-    r.courier.resume(&row).unwrap();
+    r.courier.resume(&row, Press::Button).unwrap();
     r.postmen.postman(IDLE).pass(r.at(T0));
     assert_eq!(noted(&r), [note("sent", None, None)]);
 }
@@ -507,24 +511,112 @@ fn a_resume_wakes_a_stopped_session_only_for_its_own_message() {
     let r = rig();
     let id = stopped_by_the_user(&r, "first");
     let resumed = r.row(&id).unwrap();
-    r.courier.resume(&resumed).unwrap();
+    r.courier.resume(&resumed, Press::Button).unwrap();
     assert_eq!(r.courier.facts(&resumed, T0).job, Job::Done);
     let later = r.send("job-idle", "second");
     assert_eq!(r.courier.facts(&later, T0).job, Job::Stopped);
+}
+
+fn runs_then_stops_again(files: &FakeFiles) {
+    runs(files);
+    files.processes.lock().unwrap().clear();
+    files.set_state(IDLE, "stopped");
+}
+
+fn stays_stopped(r: &Rig, id: &str, before: (usize, usize)) {
+    r.postmen.postman(IDLE).pass(r.at(T0 + 600_000));
+    assert_eq!(r.row(id).unwrap().state, State::Stopped);
+    assert_eq!((respawns(r), r.attaches()), before, "nothing was started");
 }
 
 #[test]
 fn a_session_stopped_again_after_a_resume_stays_stopped() {
     let r = rig();
     let id = stopped_by_the_user(&r, "hi");
-    let row = r.row(&id).unwrap();
-    comes_up_during_the_respawn(&r);
-    r.courier.resume(&row).unwrap();
-    let up = r.courier.facts(&row, T0).job;
-    assert!(matches!(up, Job::Live { .. }), "{up:?}");
-    r.files.processes.lock().unwrap().clear();
+    during_the_respawn(&r, runs_then_stops_again);
+    resend(&r, &id).unwrap();
+    assert_eq!(r.row(&id).unwrap().state, State::Queued);
+    stays_stopped(&r, &id, (1, 0));
+    assert_eq!(r.typed(), "");
+}
+
+#[test]
+fn send_again_after_the_session_was_stopped_again_does_not_wake_it() {
+    let r = refusing(PROMPT, NO_JOB);
+    let id = stopped_by_the_user(&r, "is it green?");
+    let unsure = Verdict::Unsure;
+    r.verifier.waits.lock().unwrap().push_back(unsure);
+    resend(&r, &id).unwrap();
+    r.postmen.postman(IDLE).pass(r.at(T0 + 1_000));
+    assert_eq!(r.row(&id).unwrap().state, State::Unsure);
+    assert_eq!(typed_times(&r, "is it green?"), 1);
+    let before = (respawns(&r), r.attaches());
+    runs_then_stops_again(&r.files);
+    r.ops
+        .call(&app(), OUTBOX_RESEND, &json!({"id": id}))
+        .unwrap();
+    stays_stopped(&r, &id, before);
+    assert_eq!(typed_times(&r, "is it green?"), 1);
+}
+
+#[test]
+fn an_edit_of_a_message_that_stopped_after_its_tries_does_not_wake_the_session() {
+    let r = refusing(CANT_WAKE, NO_JOB);
+    let id = stopped_by_the_user(&r, "hi");
+    resend(&r, &id).unwrap();
+    let mut p = r.postmen.postman(IDLE);
+    let mut at = T0 + 1_000;
+    while r.row(&id).unwrap().state != State::Stopped {
+        p.pass(r.at(at));
+        at = r.row(&id).unwrap().next_ms.unwrap_or(at);
+    }
+    let before = (respawns(&r), r.attaches());
+    let edit = json!({"id": id, "text": "hello"});
+    r.ops.call(&app(), OUTBOX_EDIT, &edit).unwrap();
+    assert_eq!(r.row(&id).unwrap().state, State::Queued);
+    stays_stopped(&r, &id, before);
+}
+
+#[test]
+fn a_session_stopped_again_while_acting_was_off_does_not_wake() {
+    let r = refusing(PROMPT, NO_JOB);
+    let id = stopped_by_the_user(&r, "hi");
+    resend(&r, &id).unwrap();
+    r.acting_switch().set(false);
+    r.postmen.postman(IDLE).pass(r.at(T0 + 1_000));
+    runs_then_stops_again(&r.files);
+    r.acting_switch().set(true);
+    stays_stopped(&r, &id, (1, 0));
+    assert_eq!(r.typed(), "");
+}
+
+#[test]
+fn resume_and_send_behind_an_earlier_stopped_message_says_so_and_starts_nothing() {
+    let r = rig();
+    r.verifier.waits.lock().unwrap().push_back(Verdict::Unsure);
+    let first = r.send("job-idle", "first").id;
+    let mut p = r.postmen.postman(IDLE);
+    p.pass(r.at(T0));
+    assert_eq!(r.row(&first).unwrap().state, State::Unsure);
     r.files.set_state(IDLE, "stopped");
-    assert_eq!(r.courier.facts(&row, T0 + 1_000).job, Job::Stopped);
+    let second = r.send("job-idle", "second").id;
+    p.pass(r.at(T0 + UNSURE_HOLD_MS + 1_000));
+    assert_eq!(r.row(&second).unwrap().state, State::Stopped);
+    r.ops
+        .call(&app(), OUTBOX_RESEND, &json!({"id": first}))
+        .unwrap();
+    p.pass(r.at(T0 + UNSURE_HOLD_MS + 2_000));
+    assert_eq!(r.row(&first).unwrap().state, State::Stopped);
+    let refused = resend(&r, &second).unwrap_err();
+    assert_eq!(refused.message, "Send or remove the earlier message first.");
+    assert_eq!(r.row(&second).unwrap().state, State::Stopped);
+    assert_eq!(respawns(&r), 0);
+    comes_up_during_the_respawn(&r);
+    resend(&r, &first).unwrap();
+    resend(&r, &second).unwrap();
+    p.pass(r.at(T0 + UNSURE_HOLD_MS + 3_000));
+    assert_eq!((r.row(&first), r.row(&second)), (None, None));
+    assert_eq!((respawns(&r), typed_times(&r, "second")), (1, 1));
 }
 
 #[test]
