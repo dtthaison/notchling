@@ -215,13 +215,16 @@ impl OutboxNotice {
         }
         match action {
             ActionId::Send => {
+                for id in &ids {
+                    let _ = self.outbox.resend_row(id);
+                }
                 let store = self.outbox.store();
-                let still_stopped = |id: &str| matches!(store.get(id), Ok(Some(row)) if row.state == RowState::Stopped);
-                let left: Vec<String> = ids
-                    .into_iter()
-                    .filter(|id| self.outbox.resend_row(id).is_err() && still_stopped(id))
+                let rows: Vec<_> = ids
+                    .iter()
+                    .filter_map(|id| store.get(id).ok().flatten())
                     .collect();
-                if !left.is_empty() {
+                if rows.iter().any(|row| row.state == RowState::Stopped) {
+                    let left = rows.into_iter().map(|row| row.id).collect();
                     let why = notchling_locale::inbox::outbox_still_stopped();
                     self.raise(session, left, Some(why), now_ms());
                 }

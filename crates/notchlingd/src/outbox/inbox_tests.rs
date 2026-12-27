@@ -206,18 +206,23 @@ fn send_never_wakes_a_session_the_user_stopped_and_the_card_says_so() {
     let unsure = e.add(IDLE, "unsure", OLD);
     e.put(&unsure, State::Queued, State::Unsure, Some(Why::NotFound));
     let stopped = e.left_stopped("stopped", "stopped");
+    let behind = e.add(IDLE, "behind it", OLD);
     e.notice.sweep(T0);
     e.answer(ActionId::Send);
     assert_eq!(e.respawns(), 0);
     assert_eq!(e.state(&unsure).unwrap().0, State::Queued);
     assert_eq!(e.state(&stopped).unwrap().0, State::Stopped);
     let open = e.open();
-    assert_eq!(open.len(), 1, "the card is back for the message left");
+    assert_eq!(open.len(), 1, "the card is back for the messages left");
     assert_eq!(
         open[0].detail,
-        "1 message to n hasn't gone out for 7 days. \
+        "3 messages to n haven't gone out for 7 days. \
          The session is stopped. Use Resume and Send in Chat."
     );
+    e.answer(ActionId::Discard);
+    for id in [&unsure, &stopped, &behind] {
+        assert_eq!(e.state(id), None, "Discard covers every message left");
+    }
 }
 
 #[test]
