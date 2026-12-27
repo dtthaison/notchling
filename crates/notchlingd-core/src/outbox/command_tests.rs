@@ -21,6 +21,12 @@ impl Hosted for Host {
     fn working(&self, _id: &str) -> bool {
         false
     }
+    fn open(&self, _id: &str) -> bool {
+        true
+    }
+    fn answers(&self, _id: &str) -> bool {
+        true
+    }
     fn prompt(&self, _: &str, _: &str, _: &str, _: Delivery) -> Result<Route, ApiError> {
         Ok(Route::Prompt)
     }
