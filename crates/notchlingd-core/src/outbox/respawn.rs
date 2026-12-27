@@ -39,6 +39,25 @@ type Starts = HashMap<String, (i64, Start)>;
 pub(crate) struct Respawns {
     locks: TypingLocks,
     starts: Mutex<Starts>,
+    stops: Mutex<Vec<String>>,
+}
+
+pub(crate) struct StopRuns<'a> {
+    stops: &'a Mutex<Vec<String>>,
+    job: String,
+}
+
+impl Drop for StopRuns<'_> {
+    fn drop(&mut self) {
+        let mut stops = stops_in(self.stops);
+        if let Some(at) = stops.iter().position(|job| *job == self.job) {
+            stops.swap_remove(at);
+        }
+    }
+}
+
+fn stops_in(stops: &Mutex<Vec<String>>) -> MutexGuard<'_, Vec<String>> {
+    stops.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Respawns {
@@ -50,6 +69,28 @@ impl Respawns {
         let lock = self.for_job(job);
         let tried = lock.try_lock();
         matches!(tried, Err(TryLockError::WouldBlock))
+    }
+
+    pub(crate) fn alone<R>(&self, job: &str, then: impl FnOnce() -> R) -> Option<R> {
+        let lock = self.for_job(job);
+        let _one = match lock.try_lock() {
+            Ok(one) => one,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        Some(then())
+    }
+
+    pub(crate) fn stop_runs(&self, job: &str) -> StopRuns<'_> {
+        stops_in(&self.stops).push(job.to_string());
+        StopRuns {
+            stops: &self.stops,
+            job: job.to_string(),
+        }
+    }
+
+    pub(crate) fn stopping(&self, job: &str) -> bool {
+        stops_in(&self.stops).iter().any(|stops| stops == job)
     }
 
     fn starts(&self) -> MutexGuard<'_, Starts> {

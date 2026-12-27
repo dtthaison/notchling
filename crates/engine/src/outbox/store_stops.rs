@@ -32,6 +32,16 @@ impl OutboxStore {
             .optional()
             .map_err(db_err)
     }
+
+    pub fn forget_stop(&self, session: &str, until_ms: i64) -> Result<(), String> {
+        self.lock()
+            .execute(
+                "DELETE FROM meta WHERE key = ?1 AND CAST(value AS INTEGER) <= ?2",
+                params![format!("{KEY}{session}"), until_ms],
+            )
+            .map(|_| ())
+            .map_err(db_err)
+    }
 }
 
 #[cfg(test)]
@@ -50,5 +60,17 @@ mod tests {
         store.note_stop("two", 2_001 + KEPT_MS).unwrap();
         assert_eq!(store.stop_noted("one"), Ok(None));
         assert_eq!(store.stop_noted("two"), Ok(Some(2_001 + KEPT_MS)));
+    }
+
+    #[test]
+    fn a_stop_is_forgotten_only_up_to_the_moment_it_was_answered() {
+        let store = OutboxStore::in_memory_for_tests();
+        store.note_stop("one", 1_000).unwrap();
+        store.note_stop("two", 1_000).unwrap();
+        store.forget_stop("one", 999).unwrap();
+        assert_eq!(store.stop_noted("one"), Ok(Some(1_000)), "a newer stop");
+        store.forget_stop("one", 1_000).unwrap();
+        assert_eq!(store.stop_noted("one"), Ok(None));
+        assert_eq!(store.stop_noted("two"), Ok(Some(1_000)), "another session");
     }
 }

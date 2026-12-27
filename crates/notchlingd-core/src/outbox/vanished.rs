@@ -41,7 +41,9 @@ impl Vanished {
 impl ClaudeCourier {
     pub(super) fn ended(&self, job: &str) -> Ended {
         match self.files.ended(job) {
-            Ended::Vanished if self.acting.stop_noted(job).is_some() => Ended::Stopped,
+            Ended::Vanished | Ended::Done if self.acting.stop_noted(job).is_some() => {
+                Ended::Stopped
+            }
             ended => ended,
         }
     }
@@ -51,8 +53,10 @@ impl ClaudeCourier {
         self.files.stop_id(job).or_else(noted)
     }
 
-    pub(super) fn stopped_meanwhile(&self, row: &Row) -> bool {
-        self.ended(&row.session) == Ended::Stopped && !self.resumed(row)
+    pub(super) fn stopped_meanwhile(&self, row: &Row, before: Option<i64>) -> bool {
+        let stop = self.acting.saved_stop(&row.session);
+        let new = stop.is_some() && stop != before;
+        new || (self.ended(&row.session) == Ended::Stopped && !self.resumed(row))
     }
 
     pub(super) fn stays_down(&self, row: &Row, ended: Ended) -> bool {

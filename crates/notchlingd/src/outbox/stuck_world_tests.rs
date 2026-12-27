@@ -1,11 +1,14 @@
 use super::*;
-use crate::outbox_courier::Courier;
+use crate::control_stops::NotingLauncher;
+use crate::outbox_courier::{ClaudeCourier, Courier};
 use crate::outbox_runners::runner_facts;
 use crate::outbox_testkit::{rig, FakeFiles, Meanwhile, Rig, IDLE};
+use notchling_engine::control::{Command, Launcher};
 use notchling_engine::outbox::{Facts, New, Tool, Tried, TryEnd, Why};
 use notchling_engine::reply::keys::{ENTER, PASTE_END, PASTE_START};
 use notchling_engine::transcript::agent::landed::landed;
 use notchling_engine::transcript::sent::Seen;
+use std::time::Duration;
 
 pub(super) const FIRST: &str = "the first message";
 pub(super) const SECOND: &str = "the second message";
@@ -355,8 +358,15 @@ impl Drop for Folder {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) enum StoppedBy {
+    Client(ClientKind),
+    Bot,
+}
+
 pub(super) struct World {
     pub(super) r: Rig,
+    courier: Arc<ClaudeCourier>,
     model: Arc<Model>,
     claude: Arc<Claude>,
     host: Arc<Host>,
@@ -407,9 +417,11 @@ impl World {
             model: model.clone(),
             down: AtomicBool::default(),
         });
-        let postman = daemon(&r, &claude, &host, &runner).postman(session_of(tool));
+        let courier = r.new_courier();
+        let postman = daemon(&r, (&claude, &courier), &host, &runner).postman(session_of(tool));
         let mut world = World {
             r,
+            courier,
             model,
             claude,
             host,
@@ -543,6 +555,36 @@ impl World {
         }
     }
 
+    pub(super) fn is_stopped(&self, by: StoppedBy, state: &'static str) {
+        let claude = self.claude.clone();
+        *self.r.launched.during.lock().unwrap() = Some(Box::new(move || claude.dies(state)));
+        let client = match by {
+            StoppedBy::Client(client) => client,
+            StoppedBy::Bot => {
+                let runs = self.r.launched.clone();
+                let launcher = NotingLauncher::new(self.r.acting.clone(), runs);
+                let stop = Command::new(&["claude", "stop", IDLE]);
+                launcher.run(&stop, Duration::from_secs(60)).unwrap();
+                return;
+            }
+        };
+        let caller = Caller { client, ..app() };
+        let stop = json!({"id": "job-idle"});
+        let done = self.r.acting.call(&caller, ops::SESSION_STOP, &stop);
+        assert_eq!(done.unwrap(), json!({"stopped": true}));
+    }
+
+    pub(super) fn resumes_and_sends(&self, id: &str) {
+        let courier = self.courier.clone();
+        let press = move |row: &Row, press| courier.resume(row, press);
+        self.r.ops.set_resume(Arc::new(press));
+        let claude = self.claude.clone();
+        *self.r.launched.during.lock().unwrap() = Some(Box::new(move || claude.is_respawned()));
+        let args = json!({"id": id, "resume": true});
+        let pressed = self.r.ops.call(&app(), ops::OUTBOX_RESEND, &args);
+        pressed.unwrap();
+    }
+
     pub(super) fn session_comes_back(&self) {
         match self.tool {
             Tool::Claude if self.claude.runs() => {}
@@ -559,7 +601,9 @@ impl World {
     pub(super) fn notchling_starts_again(&mut self) {
         self.host.attached.store(false, Ordering::SeqCst);
         self.r.ops.load(self.now());
-        let postmen = daemon(&self.r, &self.claude, &self.host, &self.runner);
+        self.courier = self.r.new_courier();
+        let claude = (&self.claude, &self.courier);
+        let postmen = daemon(&self.r, claude, &self.host, &self.runner);
         self.postman = postmen.postman(session_of(self.tool));
     }
 
@@ -617,7 +661,12 @@ impl World {
     }
 }
 
-fn daemon(r: &Rig, claude: &Arc<Claude>, host: &Arc<Host>, runner: &Arc<Runner>) -> Postmen {
+fn daemon(
+    r: &Rig,
+    (claude, courier): (&Arc<Claude>, &Arc<ClaudeCourier>),
+    host: &Arc<Host>,
+    runner: &Arc<Runner>,
+) -> Postmen {
     let host: Arc<dyn Hosted> = host.clone();
     let nap: Nap = Arc::new(|_| {});
     let now = r.now();
@@ -629,7 +678,7 @@ fn daemon(r: &Rig, claude: &Arc<Claude>, host: &Arc<Host>, runner: &Arc<Runner>)
         notchling: Arc::new(hosted),
     });
     let couriers = Couriers {
-        claude: r.new_courier(),
+        claude: courier.clone(),
         codex: runner.clone(),
         antigravity: runner.clone(),
         notchling: Arc::new(NotchlingCourier::new(host)),

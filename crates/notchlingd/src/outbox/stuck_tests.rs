@@ -1,7 +1,7 @@
 #[path = "stuck_world_tests.rs"]
 mod world;
 
-use self::world::{Folder, World, FIRST, SECOND, STEP_MS, TURN_AGAIN_MS};
+use self::world::{Folder, StoppedBy, World, FIRST, SECOND, STEP_MS, TURN_AGAIN_MS};
 use super::*;
 use crate::outbox_verify::LOOK_GAP_MS;
 use notchling_engine::outbox::{Tool, Why, ANSWER_HOLD_MS, GONE_AFTER_MS, UNSURE_HOLD_MS};
@@ -331,6 +331,64 @@ fn no_message_is_stuck_lost_or_sent_twice_whatever_died_and_whether_it_came_back
     let cells: Vec<Cell> = Tool::ALL.iter().flat_map(|tool| cells(*tool)).collect();
     all_wrong("died", &cells, |cell, folder, name| {
         wrong_in(*cell, folder, name)
+    });
+}
+
+const STOPPERS: [StoppedBy; 4] = [
+    StoppedBy::Client(ClientKind::App),
+    StoppedBy::Client(ClientKind::Cli),
+    StoppedBy::Client(ClientKind::Node),
+    StoppedBy::Bot,
+];
+
+const ENDS_NOW: [Died; 3] = [Died::Session, Died::Notchling, Died::Mac];
+
+fn wrong_after_a_stop(
+    (by, left, then): (StoppedBy, &'static str, Died),
+    folder: &Folder,
+    name: &str,
+) -> Option<String> {
+    let mut w = World::new(Tool::Claude, folder, name);
+    w.at(DIES);
+    w.is_stopped(by, left);
+    w.sends_the_second();
+    match then {
+        Died::Session => {}
+        Died::Notchling | Died::Both => w.notchling_starts_again(),
+        Died::Mac => {
+            w.at(NEXT_DAY);
+            w.notchling_starts_again();
+        }
+    }
+    let end = w.now() + KNOWN_WAIT_MS;
+    runs_until(&mut w, end, |_| false);
+    let shown = (w.shows(&w.first), w.shows(&w.second));
+    let started = (w.respawns() - 1, w.handed(FIRST), w.handed(SECOND));
+    if shown != (Some((State::Stopped, None)), BEHIND) || started != (0, 0, 0) {
+        return Some(format!("the stop didn't hold: {shown:?}, {started:?}"));
+    }
+    w.resumes_and_sends(&w.first);
+    let end = w.now() + HOUR;
+    let gone = |w: &World| w.row(&w.first).is_none() && w.row(&w.second).is_none();
+    runs_until(&mut w, end, gone);
+    let ran = (w.respawns() - 1, w.ran(FIRST), w.ran(SECOND));
+    let wrong = ran != (1, 1, 1) || !gone(&w) || w.overtaken();
+    wrong.then(|| {
+        let shown = (w.shows(&w.first), w.shows(&w.second));
+        format!("after the press: {shown:?}, {ran:?}")
+    })
+}
+
+#[test]
+fn a_session_stopped_through_notchling_waits_for_the_press_whoever_stopped_it() {
+    let mut cells = Vec::new();
+    for by in STOPPERS {
+        for left in LEFT_BEHIND.into_iter().chain(["stopped"]) {
+            cells.extend(ENDS_NOW.map(|then| (by, left, then)));
+        }
+    }
+    all_wrong("stopped", &cells, |cell, folder, name| {
+        wrong_after_a_stop(*cell, folder, name)
     });
 }
 

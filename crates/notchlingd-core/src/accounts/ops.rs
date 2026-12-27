@@ -286,7 +286,7 @@ impl Ctx {
         }
         if turn
             .as_ref()
-            .is_some_and(|turn| self.starts_in(turn, &plan))
+            .is_some_and(|turn| self.starts_in(turn, &plan, &acting))
         {
             return Err(crate::control_ops::still_moving());
         }
@@ -297,7 +297,7 @@ impl Ctx {
         let mut told = Vec::new();
         for (job, name) in planned(&plan, &acting) {
             let running = acting.job_runs(&job.job_id);
-            match acting.run_raw(&job.stop) {
+            match acting.respawn_guarded(&job.job_id, || acting.run_raw(&job.stop)) {
                 Err(e) if acting.job_runs(&job.job_id) => {
                     if job.closing {
                         stuck.push(name);
@@ -379,12 +379,13 @@ impl Ctx {
         self.done(reply)
     }
 
-    fn starts_in(&self, turn: &Turn, plan: &MoveAllPlan) -> bool {
+    fn starts_in(&self, turn: &Turn, plan: &MoveAllPlan, acting: &ActingOps) -> bool {
         let lanes = self.store.env().lanes.all();
         let closing = lanes
             .iter()
             .find(|lane| Some(&lane.name) == plan.close_lane.as_ref());
-        plan.jobs.iter().any(|job| turn.claimed(&job.job_id))
+        let starts = |job: &str| turn.claimed(job) || acting.job_starting(job);
+        plan.jobs.iter().any(|job| starts(&job.job_id))
             || closing.is_some_and(|lane| turn.claimed_in(&lane.path))
     }
 

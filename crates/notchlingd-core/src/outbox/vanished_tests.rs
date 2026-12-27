@@ -2,14 +2,16 @@ use super::ended_tests::{
     during_the_respawn, listed, note, noted, refusing, resend, respawns, runs, typed_times,
     CANT_WAKE, CANT_WAKE_SHOWN, NEVER_UP_MS, NO_JOB,
 };
-use crate::acting_ops_tests::{app, PROMPT};
+use crate::acting_ops_tests::PROMPT;
 use crate::outbox_postman::Postman;
 use crate::outbox_testkit::{rig, FakeFiles, Rig, IDLE, T0};
 use notchling_engine::outbox::{Row, State, DONE_STOPS_AFTER_TRIES, WAKE_AFTER_MS};
-use notchling_local_api::ops::SESSION_STOP;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+
+#[path = "stopped_tests.rs"]
+mod stopped_tests;
 
 const SECOND: i64 = 1_000;
 const LEFT_BEHIND: [&str; 5] = ["working", "blocked", "failed", "idle", ""];
@@ -171,39 +173,6 @@ fn a_mac_that_slept_gives_claude_code_its_time_again() {
     waits(&r, &mut p, (woke, woke + WAKE_AFTER_MS));
     p.pass(r.at(T0 + woke + WAKE_AFTER_MS));
     assert_eq!(respawns(&r), 1);
-}
-
-fn stopped_here(r: &Rig) {
-    let stop = json!({"id": "job-idle"});
-    r.acting.call(&app(), SESSION_STOP, &stop).unwrap();
-    let mut runs = r.launched.runs.lock().unwrap();
-    assert_eq!(runs.drain(..).count(), 1, "the stop itself");
-}
-
-#[test]
-fn a_session_the_user_stopped_right_before_the_mac_died_is_woken_only_by_their_press() {
-    for new_daemon in [false, true] {
-        let r = rig();
-        stopped_here(&r);
-        let (row, mut p) = dead(&r);
-        if new_daemon {
-            p = r.restarted().postman(IDLE);
-        }
-        for at in [0, SECOND, WAKE_AFTER_MS, 2 * WAKE_AFTER_MS] {
-            p.pass(r.at(T0 + at));
-        }
-        assert_eq!(r.row(&row.id).unwrap().state, State::Stopped);
-        assert_eq!((respawns(&r), r.attaches()), (0, 0), "{new_daemon}");
-        during_the_respawn(&r, |files| {
-            runs(files);
-            files.set_status(IDLE, "idle");
-        });
-        resend(&r, &row.id).unwrap();
-        r.postmen.postman(IDLE).pass(r.at(T0 + 3 * WAKE_AFTER_MS));
-        assert_eq!((respawns(&r), r.attaches()), (1, 1), "{new_daemon}");
-        assert_eq!(typed_times(&r, "are you there?"), 1);
-        assert_eq!(r.row(&row.id), None);
-    }
 }
 
 fn stopped_at_look(files: &Arc<FakeFiles>, looks: usize) {

@@ -16,6 +16,7 @@ use std::time::Duration;
 
 const JOB: &str = "abcd1234";
 const TEXT: &str = "is it green?";
+const OTHER_JOB: &str = "9f8e7d6c";
 
 struct Wakes {
     claude: PathBuf,
@@ -23,25 +24,50 @@ struct Wakes {
     go: Mutex<Receiver<()>>,
     comes_up: AtomicBool,
     respawns: AtomicUsize,
+    stops: AtomicUsize,
+    stops_fail: AtomicBool,
+    moves_to: Mutex<String>,
 }
 
 impl Launcher for Wakes {
     fn run(&self, command: &Command, _: Duration) -> Result<LaunchOutput, LaunchError> {
-        if command.argv.get(1).is_some_and(|word| word == "respawn") {
-            self.respawns.fetch_add(1, Ordering::SeqCst);
+        let held = || {
             self.asked.lock().unwrap().send(()).unwrap();
             let _ = self.go.lock().unwrap().recv_timeout(HELD);
-            if self.comes_up.load(Ordering::SeqCst) {
-                job_file(&self.claude, "working");
-                process_of_the_job(&self.claude);
+        };
+        let mut said = String::new();
+        match command.argv.get(1).map(String::as_str) {
+            Some("respawn") => {
+                self.respawns.fetch_add(1, Ordering::SeqCst);
+                held();
+                if self.comes_up.load(Ordering::SeqCst) {
+                    job_file(&self.claude, "working");
+                    process_of_the_job(&self.claude);
+                }
+            }
+            Some("stop") => {
+                self.stops.fetch_add(1, Ordering::SeqCst);
+                if self.stops_fail.load(Ordering::SeqCst) {
+                    return Ok(LaunchOutput::failed(1, "it can't be stopped now"));
+                }
+                ends(&self.claude);
+            }
+            _ => {
+                held();
+                said = format!("backgrounded · {} (idle)\n", self.moves_to.lock().unwrap());
             }
         }
-        Ok(LaunchOutput::ok(""))
+        Ok(LaunchOutput::ok(&said))
     }
 
     fn run_pty(&self, _: &PtyScript) -> Result<bool, LaunchError> {
         Err(LaunchError::Unsupported)
     }
+}
+
+fn ends(claude: &std::path::Path) {
+    job_file(claude, "done");
+    let _ = std::fs::remove_dir_all(claude.join("sessions"));
 }
 
 struct Both {
@@ -67,6 +93,9 @@ fn both(tag: &str, state: &str) -> (Both, Receiver<()>) {
         go: Mutex::new(waits),
         comes_up: AtomicBool::new(true),
         respawns: AtomicUsize::new(0),
+        stops: AtomicUsize::new(0),
+        stops_fail: AtomicBool::new(false),
+        moves_to: Mutex::new(OTHER_JOB.into()),
     });
     let s = setup_in(
         true,
@@ -247,6 +276,9 @@ fn a_message_while_a_resume_starts_a_stopped_session_waits_and_goes_in_once() {
     p.pass(b.now() + 1_000);
     assert_eq!((b.done(), b.row(&row)), ((1, 1), None));
 }
+
+#[path = "stop_wake_tests.rs"]
+mod stops;
 
 #[test]
 fn a_stop_counts_until_the_session_has_written_something_newer() {

@@ -7,9 +7,9 @@ use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::control::session::home_of;
 use notchling_engine::control::slash::{route, Route};
 use notchling_engine::control::{
-    claude_json_for, execute, plan_move, plan_move_with, plan_new_session, plan_remove,
-    plan_respawn, plan_resume_on, plan_stop, plan_trust_folder, restart_service, ControlError,
-    Kept, NewSession, Outcome, Plan, PlanError, ResumeError, Step, LOGIN_TOKEN_VAR,
+    claude_json_for, plan_move, plan_move_with, plan_new_session, plan_remove, plan_respawn,
+    plan_resume_on, plan_stop, plan_trust_folder, restart_service, ControlError, Kept, NewSession,
+    Outcome, Plan, PlanError, ResumeError, Step, LOGIN_TOKEN_VAR,
 };
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::lanes::{take_turn, Turn, TURN_WAIT};
@@ -83,8 +83,6 @@ pub(crate) fn still_moving() -> ApiError {
     )
     .with_reason(MOVING)
 }
-
-const STOP_WRITTEN_MS: i64 = 10_000;
 
 pub(crate) fn starting() -> ApiError {
     ApiError::new(
@@ -263,6 +261,7 @@ impl ActingOps {
             return Err(not_over(Some(Over::Runs)));
         }
         let mut over = None;
+        let before = self.saved_stop(job);
         let tried = self.respawn_if(job, &now_ms, || {
             over = self.over.of(agent);
             over.as_ref().is_some_and(Over::ended)
@@ -270,6 +269,7 @@ impl ActingOps {
         match tried {
             Ok(Respawned::Now | Respawned::JustBefore) => Ok(json!({"jobId": job})),
             _ if self.job_runs(job) => {
+                self.forget_stop(job, before);
                 self.respawns.came_up(job);
                 Ok(json!({"jobId": job}))
             }
@@ -448,10 +448,16 @@ impl ActingOps {
             Some(_) => {
                 let agent = self.agent(args)?;
                 let plan = plan_stop(&agent, &self.roots).map_err(refused)?;
-                self.run(&plan)?;
-                if let (AgentTarget::Job(job), Some(outbox)) = (&agent.target, self.outbox()) {
-                    let _ = outbox.store().note_stop(job, now_ms());
-                }
+                let AgentTarget::Job(job) = &agent.target else {
+                    return Err(refused(PlanError::NotAJob));
+                };
+                self.about_to_stop(job);
+                self.run_raw(&plan).map_err(|e| {
+                    if !matches!(e, ControlError::TimedOut(_)) {
+                        self.not_stopped(job);
+                    }
+                    failed(e)
+                })?;
                 Ok(json!({"stopped": true}))
             }
         }
@@ -521,19 +527,30 @@ impl ActingOps {
         self.run_raw(plan).map_err(failed)
     }
 
-    fn run_move(&self, agent: &Agent, mut plan: Plan) -> Result<Option<String>, ApiError> {
+    fn run_move(&self, agent: &Agent, plan: Plan) -> Result<Option<String>, ApiError> {
+        let AgentTarget::Job(job) = &agent.target else {
+            return self.run(&plan);
+        };
+        let moved = self.respawns.alone(job, || {
+            if self.settling(job, now_ms()) {
+                return Err(starting());
+            }
+            self.move_alone(job, plan)
+        });
+        moved.unwrap_or_else(|| Err(starting()))
+    }
+
+    fn move_alone(&self, job: &str, mut plan: Plan) -> Result<Option<String>, ApiError> {
         let start = plan.steps.pop();
         self.run(&plan)?;
-        if let AgentTarget::Job(job) = &agent.target {
-            if !self
-                .still_exiting(vec![job.clone()], ONE_EXIT_WAIT)
-                .is_empty()
-            {
-                return Err(ApiError::new(
-                    ErrorCode::Failed,
-                    notchling_locale::accounts::session_still_stopping(),
-                ));
-            }
+        if !self
+            .still_exiting(vec![job.to_string()], ONE_EXIT_WAIT)
+            .is_empty()
+        {
+            return Err(ApiError::new(
+                ErrorCode::Failed,
+                notchling_locale::accounts::session_still_stopping(),
+            ));
         }
         plan.steps = start.into_iter().collect();
         self.run(&plan)
@@ -556,6 +573,7 @@ impl ActingOps {
         still_ended: impl FnOnce() -> bool,
     ) -> Result<Respawned, ControlError> {
         self.respawn_guarded(job, || {
+            let before = self.saved_stop(job);
             if !still_ended() {
                 return Ok(Respawned::NotEnded);
             }
@@ -565,9 +583,12 @@ impl ActingOps {
                 Some(Start::Ran { .. }) => return Ok(Respawned::JustBefore),
                 None => {}
             }
-            let tried = self.run_raw(&plan_respawn(job, &self.roots));
+            let tried = self.run_unnoted(&plan_respawn(job, &self.roots));
             match &tried {
-                Ok(_) => self.respawns.ran(job, now(), stop),
+                Ok(_) => {
+                    self.forget_stop(job, before);
+                    self.respawns.ran(job, now(), stop);
+                }
                 Err(ControlError::TimedOut(why)) => self.respawns.out_of_time(job, now(), why),
                 Err(_) => {}
             }
@@ -575,30 +596,18 @@ impl ActingOps {
         })
     }
 
-    pub(crate) fn stop_noted(&self, job: &str) -> Option<i64> {
-        let at = self.outbox()?.store().stop_noted(job).ok()??;
-        let written = fresh::job_written(&self.roots, job);
-        written
-            .is_none_or(|written| written <= at + STOP_WRITTEN_MS)
-            .then_some(at)
-    }
-
     pub fn job_starting(&self, job: &str) -> bool {
         self.job_starting_at(job, now_ms())
     }
 
     pub(crate) fn job_starting_at(&self, job: &str, now_ms: i64) -> bool {
-        if self.respawns.in_flight(job) {
-            return true;
-        }
+        self.respawns.in_flight(job) || self.settling(job, now_ms)
+    }
+
+    fn settling(&self, job: &str, now_ms: i64) -> bool {
         let stop = fresh::job_stop(&self.roots, job);
         let mark = self.respawns.still_starting(job, now_ms, stop.as_ref());
         mark.is_some()
-    }
-
-    pub(crate) fn run_raw(&self, plan: &Plan) -> Result<Option<String>, ControlError> {
-        let pause = |ms: u64| (self.pause)(ms);
-        execute(plan, self.launcher.as_ref(), &pause).map(|report| report.job_id)
     }
 
     pub(crate) fn refuse_trust(&self, folder: &str) {
