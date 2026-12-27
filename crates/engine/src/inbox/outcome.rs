@@ -3,8 +3,18 @@ use super::model::{Outcome, OutcomeState, REASON_MAX};
 const SECRET_LIKE: usize = 24;
 const GAP: &str = "…";
 
+const GITHUB_STARTS: [&str; 6] = ["ghs_", "ghp_", "gho_", "ghu_", "ghr_", "github_pat_"];
+
+fn holds_github_token(word: &str) -> bool {
+    GITHUB_STARTS.iter().any(|start| {
+        word.find(start)
+            .is_some_and(|at| word.len() - at >= SECRET_LIKE)
+    })
+}
+
 fn hides(word: &str) -> bool {
-    word.contains('/')
+    holds_github_token(word)
+        || word.contains('/')
         || word.contains('\\')
         || word.starts_with('~')
         || (word.chars().count() >= SECRET_LIKE
@@ -140,6 +150,30 @@ mod tests {
         assert_eq!(
             clean_reason("key ghp_abcdefghij\u{1b}klmnopqrstuvwxyz0123"),
             Some("key …".to_string())
+        );
+    }
+
+    #[test]
+    fn a_github_token_of_any_shape_leaves_nothing_in_the_reason() {
+        let body = "QWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXpf".repeat(8);
+        for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_", "github_pat_"] {
+            for token in [
+                format!("{kind}1234567_eyJGYWtlIjoiMSJ9.eyJNYWRl_{body}.U2ln-RmFrZQ"),
+                format!("{kind}abcdefghijklmnopqrstuvwxyz0123456789"),
+            ] {
+                for (before, after) in
+                    [("", ""), ("(", "),"), ("token:", ";"), ("\u{22}", "\u{22}")]
+                {
+                    assert_eq!(
+                        clean_reason(&format!("key {before}{token}{after} end")),
+                        Some("key … end".to_string())
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            clean_reason("see (ghs_api), then"),
+            Some("see (ghs_api), then".to_string())
         );
     }
 

@@ -3,7 +3,7 @@ use super::{
     api::system_clock,
     app_jwt,
     http::JSON,
-    timestamp,
+    timestamp, token_text,
     types::{Error, Repo},
     Backoff,
 };
@@ -27,11 +27,7 @@ pub struct Token(Zeroizing<String>, String);
 
 impl Token {
     fn new(text: &str, project: &str) -> Result<Self, Error> {
-        if !(1..=4096).contains(&text.len())
-            || !text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        {
-            return Err(Error::Unreadable("installation token"));
-        }
+        token_text::check(text)?;
         Ok(Self(Zeroizing::new(text.to_string()), project.to_string()))
     }
 
@@ -365,7 +361,7 @@ impl AppClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::github::write_fake::{FakeWrite, FAKE_JWT};
+    use crate::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_OLD_TOKEN, FAKE_TOKEN};
 
     #[test]
     fn a_2xx_other_than_204_never_reads_as_no_content() {
@@ -381,6 +377,30 @@ mod tests {
             body: Vec::new(),
         };
         assert_eq!(answer(response).unwrap(), Value::Null);
+    }
+
+    #[test]
+    fn a_token_of_either_shape_is_used_as_it_is() {
+        for text in [FAKE_TOKEN, FAKE_OLD_TOKEN] {
+            let client = AppClient::new(Arc::new(FakeWrite::new("owner/name").with_token(text)));
+            let token = client
+                .token::<Error>(
+                    &Repo::parse("owner/name").unwrap(),
+                    Duration::ZERO,
+                    || Ok(Zeroizing::new(FAKE_JWT.to_string())),
+                    || Ok(()),
+                )
+                .unwrap();
+            assert_eq!(token.reveal().as_str(), text);
+        }
+    }
+
+    #[test]
+    fn a_token_is_found_in_text_whole_and_as_basic() {
+        let token = Token::new(FAKE_TOKEN, "owner/name").unwrap();
+        assert!(token.appears_in(&format!("log {FAKE_TOKEN}, end")));
+        assert!(token.appears_in(&format!("Basic {}", token.basic().as_str())));
+        assert!(!token.appears_in("an ordinary line"));
     }
 
     #[test]

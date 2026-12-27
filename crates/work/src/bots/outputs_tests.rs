@@ -4,6 +4,7 @@ use super::outputs::{
 use super::outputs_keep::{Keep, DAY_MS, RETENTION_MS};
 use super::outputs_scan::{self as scan, MASK};
 use super::store::BotStore;
+use crate::github::write_fake::{FAKE_OLD_TOKEN, FAKE_TOKEN};
 use rusqlite::params;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -172,6 +173,39 @@ fn secrets_are_masked_before_the_hash_and_counted() {
     assert_eq!(row.masked, saved.masked);
     assert_eq!(row.size as usize, blob.len());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+fn nothing_left(token: &str, out: &str) {
+    for at in token.find("_").map_or(0, |i| i + 1)..token.len() - 5 {
+        let piece = &token[at..at + 6];
+        assert!(!out.contains(piece), "{piece} survived in {out}");
+    }
+}
+
+#[test]
+fn a_github_token_of_any_shape_is_masked_to_its_end() {
+    for token in [FAKE_TOKEN, FAKE_OLD_TOKEN] {
+        for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_", "github_pat_"] {
+            let token = token.replacen("ghs_", kind, 1);
+            for text in [
+                format!("used {token} here"),
+                format!("(\"{token}\"), then"),
+                format!("https://x:{token}@github.com/o/r.git"),
+                format!("saw {token}. Next"),
+            ] {
+                let (out, count) = scan::mask(&text);
+                nothing_left(&token, &out);
+                assert!(count >= 1 && out.contains(MASK), "{out}");
+                assert!(scan::has_secret(&text), "{text}");
+            }
+        }
+    }
+    assert_eq!(
+        scan::mask(&format!("saw {FAKE_TOKEN}.")),
+        (format!("saw {MASK}."), 1)
+    );
+    let plain = "ghs_installation_token_format is read by ghp_token_check(value)";
+    assert_eq!(scan::mask(plain), (plain.to_string(), 0));
 }
 
 #[test]

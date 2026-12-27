@@ -12,6 +12,7 @@ use notchling_work::delivery::train::github::Jwt;
 use notchling_work::delivery::train::history::Event;
 use notchling_work::delivery::train::host::HostError;
 use notchling_work::github::write::{WriteResponse, WriteTransport};
+use notchling_work::github::write_fake::FAKE_TOKEN;
 use notchling_work::github::{installs, Error, FakeGitHub, Repo};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -88,7 +89,7 @@ impl WriteTransport for GitHub {
             let expires = notchling_engine::bridge::net::files::iso8601(
                 (crate::acting_ops::now_ms() as i64) + 3_600_000,
             );
-            return reply(201, json!({"token": "ghs_fake", "expires_at": expires}));
+            return reply(201, json!({"token": FAKE_TOKEN, "expires_at": expires}));
         }
         if self
             .refused
@@ -472,7 +473,7 @@ fn the_facts_are_read_as_the_app_the_pulls_are_read_as() {
     );
     sweep.pass(&made.repo());
     assert_eq!(*asked.lock().expect("lock"), ["1"]);
-    assert_eq!(*lent.lock().expect("lock"), [Some("ghs_fake".to_string())]);
+    assert_eq!(*lent.lock().expect("lock"), [Some(FAKE_TOKEN.to_string())]);
 }
 
 #[test]

@@ -19,6 +19,8 @@ const PREFIXES: [(&str, usize); 13] = [
     ("AIza", 39),
 ];
 
+const GITHUB: [&str; 6] = ["github_pat_", "ghp_", "gho_", "ghs_", "ghu_", "ghr_"];
+const GITHUB_MIN: usize = 20;
 const GENERIC_MIN: usize = 32;
 
 struct Span {
@@ -103,6 +105,21 @@ fn is_jwt(run: &str) -> bool {
         && parts.iter().all(|p| p.bytes().all(is_part))
 }
 
+fn github(run: &str) -> Option<(usize, &'static str)> {
+    let bytes = run.as_bytes();
+    (0..run.len()).find_map(|at| {
+        if at > 0 && bytes[at - 1].is_ascii_alphanumeric() {
+            return None;
+        }
+        let rest = &run[at..];
+        let prefix = GITHUB.into_iter().find(|p| rest.starts_with(p))?;
+        let first = rest.split('.').next().unwrap_or(rest);
+        let alone = at == 0 || bytes[at - 1] == b'.';
+        let long = rest.len() >= GITHUB_MIN && rest.bytes().any(|b| b.is_ascii_digit());
+        (long || (alone && first.len() >= GITHUB_MIN)).then_some((at, prefix))
+    })
+}
+
 fn tokens(text: &str, out: &mut Vec<Span>) {
     let bytes = text.as_bytes();
     let mut at = 0;
@@ -119,7 +136,23 @@ fn tokens(text: &str, out: &mut Vec<Span>) {
         while end > start && bytes[end - 1] == b'.' {
             end -= 1;
         }
-        let run = &text[start..end];
+        let mut run = &text[start..end];
+        if let Some((from, prefix)) = github(run) {
+            while at < bytes.len() && (is_run(bytes[at]) || bytes[at] == b'~') {
+                at += 1;
+            }
+            end = at;
+            while bytes[end - 1] == b'.' {
+                end -= 1;
+            }
+            out.push(Span {
+                start: start + from,
+                end,
+                with: format!("{prefix}{HIDDEN}"),
+            });
+            end = start + from;
+            run = &text[start..end];
+        }
         if is_jwt(run) {
             out.push(Span {
                 start,

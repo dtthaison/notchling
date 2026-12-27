@@ -1,5 +1,6 @@
 use super::*;
 use crate::checks::ledger::{State, UNCODED_THRESHOLD};
+use crate::github::write_fake::FAKE_TOKEN;
 use notchling_engine::transcript::model::ChatItem;
 use serde_json::json;
 use std::cell::Cell;
@@ -276,6 +277,25 @@ fn pastes_are_left_out() {
         "No, I told you: commands go in fenced blocks."
     ));
     assert!(!looks_like_paste("No, the task-list is wrong."));
+}
+
+#[test]
+fn a_github_token_of_the_new_shape_leaves_nothing() {
+    for kind in ["ghs_", "ghp_", "gho_", "ghu_", "github_pat_"] {
+        let token = FAKE_TOKEN.replacen("ghs_", kind, 1);
+        for text in [
+            format!("No, use {token} here"),
+            format!("No, use (\"{token}\"), here"),
+            format!("No, clone https://x:{token}@github.com/o/r.git here"),
+        ] {
+            assert!(looks_like_paste(&text), "{text}");
+            let out = redact(&text);
+            for at in kind.len()..token.len() - 5 {
+                let piece = &token[at..at + 6];
+                assert!(!out.contains(piece), "{piece} survived in {out}");
+            }
+        }
+    }
 }
 
 #[test]
