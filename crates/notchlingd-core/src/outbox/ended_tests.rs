@@ -2,10 +2,10 @@ use crate::acting_ops_tests::{app, PROMPT};
 use crate::event_assert::{of, text};
 use crate::op_group::OpGroup;
 use crate::outbox_courier::Courier;
-use crate::outbox_testkit::{rig, rig_with, Options, Rig, IDLE, T0};
-use notchling_engine::outbox::{State, TryEnd, Why, DONE_STOPS_AFTER_TRIES, SLOW_READ_MS};
+use crate::outbox_testkit::{rig, rig_with, FakeFiles, Options, Rig, IDLE, T0};
+use notchling_engine::outbox::{Job, State, TryEnd, Why, DONE_STOPS_AFTER_TRIES, SLOW_READ_MS};
 use notchling_engine::reply::exec::Failure;
-use notchling_local_api::ops::OUTBOX_RESEND;
+use notchling_local_api::ops::{OUTBOX_REMOVE, OUTBOX_RESEND};
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -62,11 +62,38 @@ fn hanging() -> Rig {
     r
 }
 
-fn comes_up_during_the_respawn(r: &Rig) {
+fn runs(files: &FakeFiles) {
+    files.set_state(IDLE, "working");
+    let process = (4242, Some(1));
+    files.processes.lock().unwrap().insert(IDLE.into(), process);
+}
+
+fn during_the_respawn(r: &Rig, then: fn(&FakeFiles)) {
     let files = r.files.clone();
-    *r.launched.during.lock().unwrap() = Some(Box::new(move || {
-        files.set_state(IDLE, "working");
-    }));
+    *r.launched.during.lock().unwrap() = Some(Box::new(move || then(&files)));
+}
+
+fn comes_up_during_the_respawn(r: &Rig) {
+    during_the_respawn(r, runs);
+}
+
+fn works_again(r: &Rig) {
+    r.launched.refuses.store(false, Ordering::SeqCst);
+    r.launched.hangs.store(false, Ordering::SeqCst);
+}
+
+fn remove(r: &Rig, id: &str) {
+    let args = json!({"id": id});
+    r.ops.call(&app(), OUTBOX_REMOVE, &args).unwrap();
+}
+
+fn stopped_by_the_user(r: &Rig, message: &str) -> String {
+    r.files.set_state(IDLE, "stopped");
+    let id = r.send("job-idle", message).id;
+    r.postmen.postman(IDLE).pass(r.at(T0));
+    assert_eq!(r.row(&id).unwrap().state, State::Stopped);
+    assert_eq!((respawns(r), r.attaches()), (0, 0), "a plain send");
+    id
 }
 
 fn respawns(r: &Rig) -> usize {
@@ -347,16 +374,157 @@ fn resume_and_send_shows_why_when_the_attach_cannot_wake_it_either() {
 }
 
 #[test]
-fn resume_and_send_out_of_time_queues_the_message_and_types_it_once() {
+fn resume_and_send_out_of_time_only_attaches_and_types_it_once() {
     let r = hanging();
     let id = stopped_row(&r, "is it green?");
     resend(&r, &id).unwrap();
+    r.postmen.postman(IDLE).pass(r.at(T0));
+    assert_eq!((respawns(&r), r.attaches()), (1, 1), "no second respawn");
+    assert_eq!(typed_times(&r, "is it green?"), 1);
+    assert_eq!(r.row(&id), None);
+    assert_eq!(noted(&r), [note("sent", None, Some("timed_out"))]);
+}
+
+#[test]
+fn a_respawn_out_of_time_that_only_wrote_the_state_types_nothing_yet() {
+    let r = hanging();
+    during_the_respawn(&r, |files| files.set_state(IDLE, "working"));
+    let row = r.send("job-idle", "is it green?");
     let mut p = r.postmen.postman(IDLE);
     p.pass(r.at(T0));
     assert_eq!((r.attaches(), r.typed()), (0, String::new()));
-    p.pass(r.at(r.row(&id).unwrap().next_ms.unwrap()));
+    let now = r.row(&row.id).expect("the message is kept");
+    assert_eq!((now.state, now.why), (State::Waiting, Some(Why::Retry)));
+    runs(&r.files);
+    p.pass(r.at(now.next_ms.unwrap()));
+    assert_eq!((respawns(&r), r.attaches()), (1, 1));
+    assert_eq!(typed_times(&r, "is it green?"), 1);
+}
+
+#[test]
+fn a_respawn_out_of_time_for_a_removed_message_is_not_used_for_a_later_one() {
+    let r = hanging();
+    let first = r.send("job-idle", "first");
+    let mut p = r.postmen.postman(IDLE);
+    p.pass(r.at(T0));
+    remove(&r, &first.id);
+    works_again(&r);
+    r.send("job-idle", "second");
+    p.pass(r.at(T0 + 60_000));
+    assert_eq!(respawns(&r), 2, "asked again for the later message");
+    assert_eq!(typed_times(&r, "second"), 1);
+    assert_eq!(noted(&r).last(), Some(&note("sent", None, None)));
+}
+
+#[test]
+fn a_refusal_of_a_resume_that_queued_nothing_is_not_used_for_a_later_message() {
+    let r = refusing(PROMPT, NO_JOB);
+    let first = r.send("job-idle", "first");
+    r.courier.resume(&first).unwrap();
+    remove(&r, &first.id);
+    works_again(&r);
+    r.send("job-idle", "second");
+    r.postmen.postman(IDLE).pass(r.at(T0));
+    assert_eq!(respawns(&r), 2, "asked again for the later message");
+    assert_eq!(noted(&r), [note("sent", None, None)]);
+}
+
+#[test]
+fn a_resume_that_works_forgets_the_refusal_of_the_one_before() {
+    let r = refusing(PROMPT, NO_JOB);
+    let row = r.send("job-idle", "hi");
+    r.courier.resume(&row).unwrap();
+    works_again(&r);
+    r.courier.resume(&row).unwrap();
+    r.postmen.postman(IDLE).pass(r.at(T0));
+    assert_eq!(noted(&r), [note("sent", None, None)]);
+}
+
+#[test]
+fn resume_and_send_wakes_a_session_the_user_stopped() {
+    let r = rig();
+    let id = stopped_by_the_user(&r, "is it green?");
+    comes_up_during_the_respawn(&r);
+    resend(&r, &id).unwrap();
+    assert_eq!(respawns(&r), 1);
+    r.postmen.postman(IDLE).pass(r.at(T0 + 1_000));
+    assert_eq!((respawns(&r), r.attaches()), (1, 1));
     assert_eq!(typed_times(&r, "is it green?"), 1);
     assert_eq!(r.row(&id), None);
+}
+
+#[test]
+fn resume_and_send_goes_on_while_the_files_still_say_stopped() {
+    for (refuses, hangs, end) in [
+        (false, false, None),
+        (true, false, Some("refused")),
+        (false, true, Some("timed_out")),
+    ] {
+        let r = rig();
+        let id = stopped_by_the_user(&r, "is it green?");
+        r.launched.refuses.store(refuses, Ordering::SeqCst);
+        r.launched.hangs.store(hangs, Ordering::SeqCst);
+        resend(&r, &id).unwrap();
+        r.postmen.postman(IDLE).pass(r.at(T0 + 1_000));
+        assert_eq!(typed_times(&r, "is it green?"), 1, "{end:?}");
+        assert_eq!(r.row(&id), None);
+        assert_eq!(noted(&r), [note("sent", None, end)]);
+    }
+}
+
+#[test]
+fn a_stopped_session_that_cannot_wake_says_why_and_stops_after_its_tries() {
+    let r = refusing(CANT_WAKE, NO_JOB);
+    let id = stopped_by_the_user(&r, "hi");
+    resend(&r, &id).unwrap();
+    let mut p = r.postmen.postman(IDLE);
+    let mut at = T0 + 1_000;
+    for n in 1..=DONE_STOPS_AFTER_TRIES {
+        p.pass(r.at(at));
+        assert_eq!(listed(&r, &id)["error"], CANT_WAKE_SHOWN, "try {n}");
+        at = r.row(&id).unwrap().next_ms.unwrap();
+    }
+    p.pass(r.at(at));
+    assert_eq!(r.row(&id).unwrap().state, State::Stopped);
+    assert_eq!(r.typed(), "");
+}
+
+#[test]
+fn an_attach_that_says_nothing_about_a_stopped_session_leaves_the_respawns_words() {
+    let r = refusing(NO_WORDS, NO_JOB);
+    let id = stopped_by_the_user(&r, "hi");
+    resend(&r, &id).unwrap();
+    r.postmen.postman(IDLE).pass(r.at(T0 + 1_000));
+    let wire = listed(&r, &id);
+    assert_eq!(
+        (&wire["why"], &wire["error"]),
+        (&json!("wake"), &json!(NO_JOB))
+    );
+}
+
+#[test]
+fn a_resume_wakes_a_stopped_session_only_for_its_own_message() {
+    let r = rig();
+    let id = stopped_by_the_user(&r, "first");
+    let resumed = r.row(&id).unwrap();
+    r.courier.resume(&resumed).unwrap();
+    assert_eq!(r.courier.facts(&resumed, T0).job, Job::Done);
+    let later = r.send("job-idle", "second");
+    assert_eq!(r.courier.facts(&later, T0).job, Job::Stopped);
+}
+
+#[test]
+fn a_session_stopped_again_after_a_resume_stays_stopped() {
+    let r = rig();
+    let id = stopped_by_the_user(&r, "hi");
+    let row = r.row(&id).unwrap();
+    comes_up_during_the_respawn(&r);
+    r.courier.resume(&row).unwrap();
+    let up = r.courier.facts(&row, T0).job;
+    assert!(matches!(up, Job::Live { .. }), "{up:?}");
+    r.files.processes.lock().unwrap().clear();
+    r.files.set_state(IDLE, "stopped");
+    assert_eq!(r.courier.facts(&row, T0 + 1_000).job, Job::Stopped);
 }
 
 #[test]

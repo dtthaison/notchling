@@ -29,7 +29,7 @@ use notchling_events::kinds::agents::RespawnEnd;
 use notchling_events::kinds::choices::FailWhy;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -115,6 +115,9 @@ pub(crate) trait JobFiles: Send + Sync {
     fn restarted(&self, agent: &Agent, now_ms: i64) -> bool;
     fn queue(&self, transcript: &str) -> Option<QueueState>;
     fn process(&self, job: &str) -> Option<(u32, Option<i64>)>;
+    fn runs(&self, job: &str) -> bool {
+        self.process(job).is_some()
+    }
     fn locate(&self, _agent: &Agent) -> Option<String> {
         None
     }
@@ -183,6 +186,10 @@ impl JobFiles for LiveFiles {
 
     fn process(&self, job: &str) -> Option<(u32, Option<i64>)> {
         fresh::job_process(&self.roots, &Probes::from_proc(), job)
+    }
+
+    fn runs(&self, job: &str) -> bool {
+        fresh::job_runs(&self.roots, &crate::process_facts::process, job)
     }
 
     fn locate(&self, agent: &Agent) -> Option<String> {
@@ -283,7 +290,8 @@ struct Memo {
     last_seen: Option<i64>,
     answer: Option<AnswerWatch>,
     untrusted: Option<String>,
-    respawn: Option<Refusal>,
+    respawn: Option<(String, Refusal)>,
+    resumed: HashSet<String>,
 }
 
 pub struct ClaudeCourier {
@@ -381,15 +389,41 @@ impl ClaudeCourier {
         }
     }
 
+    fn wakes(&self, row: &Row, ended: Ended) -> bool {
+        let resumed = || {
+            let memos = lock(&self.memos);
+            memos
+                .get(&row.session)
+                .is_some_and(|memo| memo.resumed.contains(&row.id))
+        };
+        ended == Ended::Done || (ended == Ended::Stopped && resumed())
+    }
+
+    fn asleep(&self, row: &Row) -> bool {
+        self.wakes(row, self.files.ended(&row.session))
+    }
+
     fn respawn(&self, row: &Row) -> Result<(), ControlError> {
         self.acting
-            .respawn_if(&row.session, || {
-                self.files.ended(&row.session) == Ended::Done
-            })
+            .respawn_if(&row.session, || self.asleep(row))
             .map(|_| ())
     }
 
     pub fn resume(&self, row: &Row) -> Result<(), ApiError> {
+        {
+            let mut memos = lock(&self.memos);
+            let memo = memos.entry(row.session.clone()).or_default();
+            memo.resumed.insert(row.id.clone());
+            memo.respawn = None;
+        }
+        self.start_for(row).inspect_err(|_| {
+            if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
+                memo.resumed.remove(&row.id);
+            }
+        })
+    }
+
+    fn start_for(&self, row: &Row) -> Result<(), ApiError> {
         let Err(e) = self.respawn(row) else {
             return Ok(());
         };
@@ -406,9 +440,7 @@ impl ClaudeCourier {
             return Err(ApiError::new(ErrorCode::Failed, why));
         }
         let refusal = self.keep_refusal(row, &e);
-        if refusal.end == RespawnEnd::Refused {
-            self.attach_next(row, refusal);
-        }
+        self.attach_next(row, refusal);
         Ok(())
     }
 
@@ -424,11 +456,13 @@ impl ClaudeCourier {
         lock(&self.memos)
             .entry(row.session.clone())
             .or_default()
-            .respawn = Some(refusal);
+            .respawn = Some((row.id.clone(), refusal));
     }
 
     fn earlier_refusal(&self, row: &Row) -> Option<Refusal> {
-        lock(&self.memos).get_mut(&row.session)?.respawn.take()
+        let kept = lock(&self.memos).get_mut(&row.session)?.respawn.take();
+        kept.filter(|(id, _)| *id == row.id)
+            .map(|(_, refusal)| refusal)
     }
 
     fn start_again(&self, row: &Row, agent: &Agent) -> Result<Option<Refusal>, Failure> {
@@ -453,7 +487,7 @@ impl ClaudeCourier {
         }
         self.forget_refusal(row);
         let refusal = self.keep_refusal(row, &e);
-        let up = || self.files.ended(&row.session) == Ended::No;
+        let up = || self.files.ended(&row.session) == Ended::No && self.files.runs(&row.session);
         if refusal.end == RespawnEnd::TimedOut && !up() {
             self.note(row, agent, Some(FailWhy::Timeout), Some(refusal.end));
             self.attach_next(row, refusal);
@@ -464,8 +498,7 @@ impl ClaudeCourier {
 
     fn never_woke(&self, row: &Row, refusal: Option<&Refusal>) -> Option<Failure> {
         let refusal = refusal?;
-        let asleep =
-            !self.stopped.load(Ordering::SeqCst) && self.files.ended(&row.session) == Ended::Done;
+        let asleep = !self.stopped.load(Ordering::SeqCst) && self.asleep(row);
         asleep.then(|| Failure::Wake(refusal.why.clone()))
     }
 
@@ -537,11 +570,16 @@ impl ClaudeCourier {
         let asked = (self.stopwatch)();
         let ended = self.files.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
+        if matches!(ended, Ended::No | Ended::Done) {
+            if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
+                memo.resumed.clear();
+            }
+        }
         match (fresh, state.as_deref(), ended) {
             (_, _, Ended::Unknown) => (Job::Unknown, false),
             (_, _, Ended::Stopped | Ended::Done) if late => (Job::Unknown, false),
-            (_, _, Ended::Stopped) => (Job::Stopped, false),
-            (_, _, Ended::Done) => (Job::Done, false),
+            (_, _, ended) if self.wakes(row, ended) => (Job::Done, false),
+            (_, _, Ended::Stopped | Ended::Done) => (Job::Stopped, false),
             (None, None, _) => (Job::Missing { since_ms: now_ms }, true),
             (Some(agent), _, _) if !agent.can_reply() => (
                 Job::Missing {
@@ -791,7 +829,7 @@ impl Courier for ClaudeCourier {
         let asked = (self.stopwatch)();
         let read = self.files.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
-        let ended = read == Ended::Done && !late;
+        let ended = !late && self.wakes(row, read);
         if ended {
             self.close(&row.session);
         }

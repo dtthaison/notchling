@@ -364,7 +364,6 @@ fn resume_and_send_respawns_then_types() {
     let mut p = r.postmen.postman(IDLE);
     p.pass(r.at(T0));
     let args = serde_json::json!({"id": row.id, "resume": true});
-    r.files.set_state(IDLE, "done");
     crate::op_group::OpGroup::call(
         r.ops.as_ref(),
         &crate::acting_ops_tests::app(),
