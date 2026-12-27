@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, App, Context, Div, Global, Subscription, WeakEntity};
+use gpui::{div, prelude::*, px, App, Context, Div, Global, Subscription, WeakEntity, Window};
 use notchling_kit::metric::RADIUS_SM;
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{button, label, KitStyled};
@@ -12,8 +12,14 @@ use crate::search::shortcut::{refusal, Mods, Setting, Shortcut, Slot};
 
 #[derive(Default)]
 pub(super) struct ShortcutState {
-    recording: Option<(Slot, Subscription)>,
+    recording: Option<(Slot, [Subscription; 2])>,
     note: Option<(Slot, String, bool)>,
+}
+
+impl ShortcutState {
+    pub(super) fn end_recording(&mut self) {
+        self.recording = None;
+    }
 }
 
 fn ids(slot: Slot) -> (&'static str, &'static str) {
@@ -75,7 +81,9 @@ impl SettingsView {
             .fill(Ink::Raised, a)
             .child(
                 button(record_id, &title, kind, PartState::Rest, a)
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_recording(slot, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.toggle_recording(slot, window, cx)
+                    }))
                     .on_mouse_down_out(
                         cx.listener(move |this, _, _, cx| this.stop_recording(slot, cx)),
                     ),
@@ -108,7 +116,7 @@ impl SettingsView {
         Some(label(&text, TypeRole::Meta, ink, a))
     }
 
-    fn toggle_recording(&mut self, slot: Slot, cx: &mut Context<Self>) {
+    fn toggle_recording(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((recording, _)) = self.shortcut.recording.take() {
             if recording == slot {
                 cx.notify();
@@ -131,7 +139,12 @@ impl SettingsView {
             view.update(cx, |this, cx| this.recorded(slot, &name, mods, cx))
                 .ok();
         });
-        self.shortcut.recording = Some((slot, intercept));
+        let left = cx.observe_window_activation(window, move |this, window, cx| {
+            if !window.is_window_active() {
+                this.stop_recording(slot, cx);
+            }
+        });
+        self.shortcut.recording = Some((slot, [intercept, left]));
         cx.notify();
     }
 

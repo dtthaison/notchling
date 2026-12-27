@@ -8,6 +8,10 @@ use gpui::{canvas, prelude::*, px, App, Bounds, Canvas, Context, Pixels, Subscri
 use super::consent_card::ALLOW_DELAY_MS;
 use super::view::InboxPanelView;
 
+pub(super) fn note_key(row: &str) -> String {
+    format!("note:{row}")
+}
+
 #[derive(Default)]
 struct Seen {
     before: HashMap<String, Instant>,
@@ -42,8 +46,8 @@ impl KeyWait {
     pub fn watch(&self, id: &str) -> Canvas<()> {
         let (seen, id) = (self.seen.clone(), id.to_owned());
         canvas(
-            move |card, window, cx| {
-                if !window.is_window_active() || !on_screen(card, window.content_mask().bounds) {
+            move |area, window, cx| {
+                if !window.is_window_active() || !on_screen(area, window.content_mask().bounds) {
                     return;
                 }
                 let mut seen = seen.borrow_mut();
@@ -60,9 +64,9 @@ impl KeyWait {
     }
 }
 
-fn on_screen(card: Bounds<Pixels>, clip: Bounds<Pixels>) -> bool {
-    let shown = card.intersect(&clip).size.height;
-    shown > px(0.0) && shown * 2.0 >= card.size.height.min(clip.size.height)
+fn on_screen(area: Bounds<Pixels>, clip: Bounds<Pixels>) -> bool {
+    let shown = area.intersect(&clip).size.height;
+    shown > px(0.0) && shown * 2.0 >= area.size.height.min(clip.size.height)
 }
 
 impl InboxPanelView {
@@ -81,8 +85,8 @@ impl InboxPanelView {
     }
 
     pub(super) fn submit_change(&mut self, cx: &mut Context<Self>) {
-        let row = self.change.as_ref().map(|open| open.id.as_str());
-        if self.keys_may_act_on(row, cx) {
+        let field = self.change.as_ref().map(|open| note_key(&open.id));
+        if self.keys_may_act_on(field.as_deref(), cx) {
             self.send_change(cx);
         }
     }

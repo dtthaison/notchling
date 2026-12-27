@@ -230,6 +230,7 @@ impl SettingsView {
     }
 
     fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.shortcut.end_recording();
         self.page = page;
         if let Page::Agent(tool) = page {
             self.tool = tool;

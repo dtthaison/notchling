@@ -283,31 +283,64 @@ fn a_change_from_elsewhere_that_frees_a_key_hands_it_over() {
     assert_eq!(keys.failure(Slot::Inbox), None);
 }
 
-fn caught_up(system: &System, keys: &mut HotKeys, slot: Slot, stored: [&str; 2]) {
-    let [search, inbox] = stored;
-    let (own, other) = match slot {
-        Slot::Search => (search, inbox),
-        Slot::Inbox => (inbox, search),
-    };
-    let kept = keys.changed(slot, &json!(own), Some(on(other)), &mut system.register());
-    assert_eq!(kept, None, "{slot:?}: an approved key is not written over");
+fn caught_up(system: &System, keys: &mut HotKeys, slot: Slot, stored: &mut [Setting; 2]) {
+    let own = usize::from(slot == Slot::Inbox);
+    let value = json!(stored[own].value());
+    let other = Some(stored[1 - own]);
+    let kept = keys.changed(slot, &value, other, &mut system.register());
+    stored[own] = kept.unwrap_or(stored[own]);
 }
 
 #[test]
 fn moves_made_while_disconnected_apply_in_either_order() {
+    let inbox_stays = Some("⌥Space is already used. ⌃⌥I stays.");
+    let search_stays = Some("⌥Space is already used. ⌃⌥P stays.");
+    let cases = [
+        (
+            ["ctrl+alt+i", "ctrl+alt+k"],
+            ["ctrl+alt+i", "ctrl+alt+k"],
+            [None, None],
+        ),
+        (
+            ["ctrl+alt+i", "ctrl+alt+p"],
+            ["ctrl+alt+i", "ctrl+alt+p"],
+            [None, None],
+        ),
+        (
+            ["ctrl+alt+k", "alt+space"],
+            ["ctrl+alt+k", "ctrl+alt+i"],
+            [None, inbox_stays],
+        ),
+        (
+            ["ctrl+alt+p", "alt+space"],
+            ["ctrl+alt+p", "ctrl+alt+i"],
+            [None, inbox_stays],
+        ),
+        (
+            ["alt+space", "ctrl+alt+k"],
+            ["ctrl+alt+p", "ctrl+alt+k"],
+            [search_stays, None],
+        ),
+    ];
     for order in [[Slot::Search, Slot::Inbox], [Slot::Inbox, Slot::Search]] {
-        for stored in [["ctrl+alt+i", "ctrl+alt+k"], ["ctrl+alt+i", "ctrl+alt+p"]] {
-            let system = System::default();
+        for (wanted, ends, said) in cases {
+            let system = System {
+                refused: vec!["⌥Space"],
+                ..System::default()
+            };
             let mut keys = defaults(&system);
+            let mut stored = wanted.map(on);
             for slot in order {
-                caught_up(&system, &mut keys, slot, stored);
+                caught_up(&system, &mut keys, slot, &mut stored);
             }
-            let [search, inbox] = stored.map(on);
-            assert_eq!(keys.active(Slot::Search), search, "{order:?} {stored:?}");
-            assert_eq!(keys.active(Slot::Inbox), inbox, "{order:?} {stored:?}");
-            assert_eq!(keys.failure(Slot::Search), None);
-            assert_eq!(keys.failure(Slot::Inbox), None);
-            assert_eq!(system.registered().len(), 2);
+            let [search, inbox] = ends.map(on);
+            let case = format!("{order:?} {wanted:?}");
+            assert_eq!(stored, [search, inbox], "{case}: what the settings keep");
+            assert_eq!(keys.active(Slot::Search), search, "{case}");
+            assert_eq!(keys.active(Slot::Inbox), inbox, "{case}");
+            assert_eq!(keys.failure(Slot::Search).as_deref(), said[0], "{case}");
+            assert_eq!(keys.failure(Slot::Inbox).as_deref(), said[1], "{case}");
+            assert_eq!(system.registered().len(), 2, "{case}");
         }
     }
 }

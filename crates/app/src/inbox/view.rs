@@ -69,7 +69,7 @@ pub struct InboxPanelView {
     pub(super) family: FamilyState,
     pub(super) focus: Option<String>,
     reveal: bool,
-    scroll: ScrollHandle,
+    pub(super) scroll: ScrollHandle,
     blocking_scroll: ScrollHandle,
     pub(super) tabs_scroll: ScrollHandle,
     pub(super) tab_reveal: Option<Reveal>,

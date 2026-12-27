@@ -109,7 +109,7 @@ impl HotKeys {
         register: &mut Register,
     ) -> Result<(), String> {
         self.take(slot, setting, register)?;
-        self.retry(slot.other(), register);
+        self.retry(slot.other(), None, register);
         Ok(())
     }
 
@@ -142,28 +142,33 @@ impl HotKeys {
         Ok(())
     }
 
-    fn retry(&mut self, slot: Slot, register: &mut Register) {
+    fn retry(&mut self, slot: Slot, earlier: Option<Setting>, register: &mut Register) {
         let held = self.held(slot);
         let wanted = held.saved;
         if wanted == held.active {
             return;
         }
         if let Err(error) = self.take(slot, wanted, register) {
-            self.held_mut(slot).failure = Some(error);
+            let held = self.held_mut(slot);
+            held.failure = Some(error);
+            if held.active != Setting::Off {
+                held.saved = earlier.unwrap_or(wanted);
+            }
         }
     }
 
-    fn make_way(&mut self, slot: Slot, wanted: Setting, stored: Setting) {
+    fn make_way(&mut self, slot: Slot, wanted: Setting, stored: Setting) -> Option<Setting> {
         let other = slot.other();
         if stored == self.held(other).saved || wanted.taken_by(stored) {
-            return;
+            return None;
         }
         let held = self.held_mut(other);
-        held.saved = stored;
+        let earlier = std::mem::replace(&mut held.saved, stored);
         if wanted.taken_by(held.active) {
             held.registration = None;
             held.active = Setting::Off;
         }
+        Some(earlier)
     }
 
     pub fn changed(
@@ -173,9 +178,8 @@ impl HotKeys {
         other: Option<Setting>,
         register: &mut Register,
     ) -> Option<Setting> {
-        if let Some(stored) = other {
-            self.make_way(slot, slot.setting(Some(value)), stored);
-        }
+        let earlier =
+            other.and_then(|stored| self.make_way(slot, slot.setting(Some(value)), stored));
         let before = self.active(slot);
         let Some(wanted) = changed_to(slot, slot.key(), value, before) else {
             let held = self.held_mut(slot);
@@ -183,11 +187,11 @@ impl HotKeys {
                 held.saved = before;
                 held.failure = None;
             }
-            self.retry(slot.other(), register);
+            self.retry(slot.other(), earlier, register);
             return None;
         };
         let taken = self.take(slot, wanted, register);
-        self.retry(slot.other(), register);
+        self.retry(slot.other(), earlier, register);
         let error = taken.err()?;
         let held = self.held_mut(slot);
         held.failure = Some(refusal(&error, before));

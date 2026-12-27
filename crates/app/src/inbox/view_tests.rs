@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{point, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
 use super::change::ChangeOpen;
@@ -337,4 +337,32 @@ fn a_card_below_the_fold_waits_from_when_it_is_scrolled_to(cx: &mut TestAppConte
     pass(cx, ALLOW_DELAY_MS);
     press(cx, "cmd-d");
     assert!(acted(&view, cx, &last));
+}
+
+#[gpui::test]
+fn return_in_a_note_field_on_screen_sends_though_most_of_its_card_is_not(cx: &mut TestAppContext) {
+    let items: Vec<Value> = (0..40).map(|n| card(&format!("c{n:02}"))).collect();
+    let (view, cx) = panel(items, cx);
+    let id = view.update(cx, |view, _| view.focus.clone().expect("a selection"));
+    view.update_in(cx, |view, window, cx| {
+        let route = ChangeRoute::Consent(id.clone());
+        view.open_change(id.clone(), route, window, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let editor = view.editor.as_ref().expect("a note field").editor.clone();
+        editor.update(cx, |editor, cx| editor.set_text("not that file", cx));
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let card = view.scroll.bounds_for_item(1).expect("the first card");
+        let hidden = card.top() + card.size.height * 0.52 - view.scroll.bounds().top();
+        let offset = view.scroll.offset();
+        view.scroll.set_offset(point(offset.x, offset.y - hidden));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    pass(cx, ALLOW_DELAY_MS);
+    press(cx, "enter");
+    assert!(acted(&view, cx, &id));
 }
