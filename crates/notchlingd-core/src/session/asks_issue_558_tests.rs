@@ -91,6 +91,7 @@ fn rig() -> Rig {
             folder: "/work/a".to_string(),
             started_ms: 10,
             stopped_ms: None,
+            stop: None,
         },
     );
     Rig {
