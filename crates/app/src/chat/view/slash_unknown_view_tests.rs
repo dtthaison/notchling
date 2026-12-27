@@ -1,11 +1,11 @@
 #![cfg(unix)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
-use notchling_local_api::ClientError;
+use notchling_local_api::{topics, ApiError, ClientError, ErrorCode, Event};
 use notchling_locale as t;
 use serde_json::{json, Value};
 
@@ -20,6 +20,7 @@ type Calls = Arc<Mutex<Vec<(String, Value)>>>;
 
 struct Recording {
     calls: Calls,
+    refusal: Option<&'static str>,
 }
 
 impl Transport for Recording {
@@ -34,14 +35,27 @@ impl Transport for Recording {
             .lock()
             .unwrap()
             .push((op.to_owned(), args.clone()));
-        Ok(json!({}))
+        match self.refusal {
+            Some(why) if op == "session.command" => {
+                Err(ClientError::Api(ApiError::new(ErrorCode::Failed, why)))
+            }
+            _ => Ok(json!({})),
+        }
     }
 }
 
 fn open(cx: &mut TestAppContext) -> (Entity<ChatView>, VisualTestContext, Calls) {
+    open_refusing(cx, None)
+}
+
+fn open_refusing(
+    cx: &mut TestAppContext,
+    refusal: Option<&'static str>,
+) -> (Entity<ChatView>, VisualTestContext, Calls) {
     let calls: Calls = Arc::default();
     let actions = Arc::new(Actions::over(Box::new(Recording {
         calls: calls.clone(),
+        refusal,
     })));
     actions.refresh();
     cx.update(|cx| cx.set_global(AppActions(actions)));
@@ -236,4 +250,77 @@ fn a_command_with_a_picker_names_the_picker_and_no_terminal_command(cx: &mut Tes
     }
     assert!(commands_run(&calls).is_empty());
     assert!(sent(&calls).is_empty());
+}
+
+#[gpui::test]
+fn a_refused_compaction_puts_the_text_and_files_back(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open_refusing(cx, Some("not now"));
+    open_agent_session(&chat, &mut window);
+    let file = [PathBuf::from("/tmp/notes.txt")];
+    window.update(|_, cx| chat.update(cx, |view, cx| view.set_attached("notchling:s1", &file, cx)));
+    type_text(&chat, &mut window, "/compact keep the tests");
+    assert_eq!(commands_run(&calls).len(), 1);
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert_eq!(view.tools.error.as_deref(), Some("not now"));
+        assert_eq!(view.tools.editor.read(cx).text(), "/compact keep the tests");
+        assert_eq!(view.attached("notchling:s1"), file);
+    });
+}
+
+#[gpui::test]
+fn a_refused_compaction_leaves_what_was_typed_since(cx: &mut TestAppContext) {
+    let (chat, mut window, _) = open_refusing(cx, Some("not now"));
+    open_agent_session(&chat, &mut window);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.put_draft("notchling:s1", "/compact".to_owned(), cx);
+            view.send_text(cx);
+            view.put_draft("notchling:s1", "something new".to_owned(), cx);
+        })
+    });
+    settle(&mut window);
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert_eq!(view.tools.editor.read(cx).text(), "something new");
+    });
+}
+
+fn daemon_says(chat: &Entity<ChatView>, window: &mut VisualTestContext, data: Value) {
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            let event = topics::SESSION_CHANGED.to_owned();
+            view.source.seed_event(Event { event, data });
+            view.sync_tools(cx);
+        })
+    });
+    settle(window);
+}
+
+fn said(chat: &Entity<ChatView>, window: &mut VisualTestContext) -> Option<String> {
+    window.update(|_, cx| chat.read(cx).compact_failed_note())
+}
+
+#[gpui::test]
+fn a_compaction_that_failed_is_said_in_its_chat(cx: &mut TestAppContext) {
+    let (chat, mut window, _) = open(cx);
+    open_agent_session(&chat, &mut window);
+    let ended = |stop: &str, error: Option<&str>| {
+        json!({"id": "notchling:s1", "row": null, "change": "compacted",
+            "stop": stop, "compacted": false, "error": error})
+    };
+    daemon_says(
+        &chat,
+        &mut window,
+        ended("end_turn", Some("The summary was cut off.")),
+    );
+    assert_eq!(
+        said(&chat, &mut window),
+        Some(t::chat::compact_failed("The summary was cut off."))
+    );
+    let again = json!({"id": "notchling:s1", "row": null, "change": "working", "kind": "compact"});
+    daemon_says(&chat, &mut window, again);
+    assert_eq!(said(&chat, &mut window), None);
+    daemon_says(&chat, &mut window, ended("cancelled", None));
+    assert_eq!(said(&chat, &mut window), None);
 }

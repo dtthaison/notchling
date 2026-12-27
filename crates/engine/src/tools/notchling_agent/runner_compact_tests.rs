@@ -1,4 +1,5 @@
-use super::tests::{methods, responder, rig, rig_with, say, started, until, Rig};
+use super::race_tests::{ignoring, long_close};
+use super::tests::{methods, responder, rig, rig_timed, rig_with, say, started, until, Rig};
 use super::*;
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner, Responder};
 use crate::tools::notchling_agent::Change;
@@ -258,4 +259,38 @@ fn a_refused_request_does_not_end_a_compaction_the_agent_announced() {
     until("told", || said(&rig).len() == 2);
     assert_eq!(said(&rig)[0], Change::Compacting);
     assert!(matches!(said(&rig)[1], Change::Compacted { .. }));
+}
+
+#[test]
+fn a_compaction_waiting_on_a_load_that_fails_says_why() {
+    let rig = rig_timed(ignoring("session/load"), long_close());
+    rig.runner.open("old", "/w").unwrap();
+    let host = rig.spawner.spawned().remove(0);
+    until("session/load", || !host.requests("session/load").is_empty());
+    let id = host.requests("session/load")[0]["id"].clone();
+    let late = host.clone();
+    let pusher = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        let refusal = json!({"error": {"code": -32603, "message": "the history is broken"}});
+        answered(&late, &id, refusal);
+    });
+    let offered = rig.runner.compact_offered("old");
+    pusher.join().unwrap();
+    assert!(
+        format!("{offered:?}").contains("the history is broken"),
+        "{offered:?}"
+    );
+}
+
+#[test]
+fn closing_a_session_ends_its_compaction_without_an_error() {
+    let rig = silent_rig();
+    let (id, host) = started(&rig);
+    rig.runner.ask_compact(&id, "").unwrap();
+    rig.runner.close(&id);
+    host.die(None);
+    until("the end of it", || {
+        said(&rig).contains(&Change::Closed) && said(&rig).len() >= 3
+    });
+    assert_eq!(said(&rig)[1], over("cancelled", false, None, None));
 }

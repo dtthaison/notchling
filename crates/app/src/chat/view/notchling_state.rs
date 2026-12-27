@@ -1,12 +1,17 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::Context;
+use gpui::{div, prelude::*, px, App, Context, Div};
 use notchling_engine::delegate::record::pid_alive;
 use notchling_engine::tools::notchling_agent::lease;
+use notchling_kit::metric::SIDE_PADDING;
+use notchling_kit::Appearance;
 use notchling_locale as t;
 
+use super::conversation::notice_line;
 use super::ChatView;
 use crate::acting::Request;
+use crate::chat::rows::notice_icon;
 use crate::chat::send_gate::Job;
 use crate::chat::slash_menu::compacts;
 use crate::tools::agent_state::{self, HostState};
@@ -68,7 +73,9 @@ impl ChatView {
             cx.notify();
             return true;
         }
-        if compacts(Contract::Notchling, self.tools.draft(id)) {
+        let typed = self.tools.draft(id).to_owned();
+        let cleared = compacts(Contract::Notchling, &typed).then(|| (typed, self.attached(id)));
+        if cleared.is_some() {
             self.put_draft(id, String::new(), cx);
             self.set_attached(id, &[], cx);
         }
@@ -79,6 +86,7 @@ impl ChatView {
             Request::command(id, text.trim()),
             move |view, result, cx| {
                 if let Err(message) = result {
+                    view.put_back_command(&asked, cleared, cx);
                     view.tools.error = Some(message);
                 }
                 view.refresh_notchling(&asked, cx);
@@ -87,6 +95,38 @@ impl ChatView {
             cx,
         );
         true
+    }
+
+    fn put_back_command(
+        &mut self,
+        id: &str,
+        cleared: Option<(String, Vec<PathBuf>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((typed, files)) = cleared else {
+            return;
+        };
+        if self.tools.draft(id).is_empty() {
+            self.put_draft(id, typed, cx);
+        }
+        if self.attached(id).is_empty() {
+            self.set_attached(id, &files, cx);
+        }
+    }
+
+    pub(super) fn compact_failed_note(&self) -> Option<String> {
+        let why = self
+            .tools
+            .live
+            .compact_failed
+            .get(self.selected.as_ref()?)?;
+        (self.tools.error.as_ref() != Some(why)).then(|| t::chat::compact_failed(why))
+    }
+
+    pub(super) fn compact_failed_row(&self, a: Appearance, cx: &App) -> Option<Div> {
+        let note = self.compact_failed_note()?;
+        let line = notice_line(&note, notice_icon("exclamationmark.triangle"), a, cx);
+        Some(div().mx(px(SIDE_PADDING)).pb(px(6.0)).child(line))
     }
 
     pub(super) fn refresh_notchling(&mut self, id: &str, cx: &mut Context<Self>) {

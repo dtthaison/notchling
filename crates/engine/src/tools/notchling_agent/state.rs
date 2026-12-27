@@ -799,6 +799,9 @@ impl St {
         let replies = self.settle().into_iter().map(left_open).collect();
         self.fail_held(&RunError::Closing.to_string());
         self.tell_loads(|| Err(RunError::Closing));
+        if let Some(compaction) = self.compaction.as_mut() {
+            compaction.stopped = true;
+        }
         self.phase = Phase::Closing { turn: self.busy() };
         Some(replies)
     }
@@ -834,12 +837,13 @@ impl St {
         self.tell_loads(|| Err(RunError::Refused(why.clone())));
         self.settle();
         self.fail_held(&why);
-        if compaction.is_some() {
+        if let Some(compaction) = compaction {
             self.shown &= !only_compacting;
+            let stopped = compaction.stopped;
             self.say(Change::Compacted {
-                stop: None,
-                compacted: None,
-                error: Some(why.clone()),
+                stop: stopped.then(|| "cancelled".to_string()),
+                compacted: stopped.then_some(false),
+                error: (!stopped).then(|| why.clone()),
                 reason: None,
             });
         }

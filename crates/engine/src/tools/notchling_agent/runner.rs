@@ -234,7 +234,7 @@ impl Runner {
 
     pub fn compact_offered(&self, id: &str) -> Result<bool, RunError> {
         let live = self.inner.host(id).ok_or(RunError::Closing)?;
-        self.settled(&live, self.inner.reply_wait)?;
+        self.inner.until_loaded(&live)?;
         let offered = live.lock().can_compact();
         Ok(offered)
     }
@@ -245,7 +245,7 @@ impl Runner {
 
     pub fn ask_compact(&self, id: &str, focus: &str) -> Result<Compacting, RunError> {
         let live = self.inner.host(id).ok_or(RunError::Closing)?;
-        self.settled(&live, self.inner.reply_wait)?;
+        self.inner.until_loaded(&live)?;
         let wire = self.inner.wired(&live)?;
         let mut params = json!({"sessionId": id});
         if !focus.is_empty() {
