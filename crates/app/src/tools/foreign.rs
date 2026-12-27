@@ -3,6 +3,7 @@ use std::path::Path;
 use notchling_engine::bridge::foreign::tool_summary;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::summaries::Row;
+use notchling_engine::transcript::codex::LATEST_ITEMS;
 use notchling_engine::transcript::model::{Conversation, ItemKind};
 use notchling_engine::transcript::snapshot::{ChatLine, LineKind, Snapshot};
 
@@ -107,7 +108,7 @@ pub fn lines(conversation: &Conversation, limit: usize) -> Vec<ChatLine> {
 }
 
 pub fn snapshot(conversation: &Conversation) -> Snapshot {
-    let lines = lines(conversation, 60);
+    let lines = lines(conversation, LATEST_ITEMS);
     Snapshot {
         last_prompt: lines
             .iter()

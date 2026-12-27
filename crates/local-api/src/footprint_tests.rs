@@ -60,17 +60,22 @@ fn a_report_without_memory_counts_still_reads_and_the_counts_round_trip() {
     assert_eq!(report.heap_used_bytes, None);
     assert_eq!(report.heap_allocated_bytes, None);
     assert_eq!(report.texture_bytes, None);
+    assert_eq!((report.gpu_bytes, report.surface_bytes), (None, None));
     let written = serde_json::to_string(&report).expect("json");
     assert!(!written.contains("Bytes"), "{written}");
 
     report.heap_used_bytes = Some(100);
     report.heap_allocated_bytes = Some(200);
     report.texture_bytes = Some(300);
+    report.gpu_bytes = Some(400);
+    report.surface_bytes = Some(500);
     let text = serde_json::to_string(&report).expect("json");
     for field in [
         r#""heapUsedBytes":100"#,
         r#""heapAllocatedBytes":200"#,
         r#""textureBytes":300"#,
+        r#""gpuBytes":400"#,
+        r#""surfaceBytes":500"#,
     ] {
         assert!(text.contains(field), "{text}");
     }

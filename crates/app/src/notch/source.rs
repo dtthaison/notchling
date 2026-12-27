@@ -189,7 +189,7 @@ impl Source {
         self.locator.retain(&agents);
         for agent in self.foreign_rows(live, now_ms) {
             let conversation = match RowTool::of(&agent.id) {
-                Some(RowTool::Codex) => agent.transcript_path.as_deref().map(codex::read_shared),
+                Some(RowTool::Codex) => agent.transcript_path.as_deref().map(codex::latest),
                 Some(RowTool::Agy) if live.is_open(&agent.id) => self
                     .agy_reader
                     .as_ref()
@@ -626,6 +626,46 @@ mod tests {
         assert!(loaded.snapshots.contains_key("codex:listed"));
         assert!(loaded.snapshots.contains_key("notchling:ee99cc33"));
         assert!(!source.agy_list().was_listed());
+    }
+
+    #[test]
+    fn a_codex_row_shows_its_latest_lines_and_the_whole_conversation_is_not_kept() {
+        let s = held("notch-codex-tail");
+        let file = "codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-long.jsonl";
+        let line = |payload: serde_json::Value| {
+            let at = "2026-11-12T10:00:00.000Z";
+            serde_json::json!({"timestamp": at, "type": "response_item", "payload": payload})
+        };
+        let text: String = (0..200)
+            .flat_map(|n| {
+                let id = format!("c{n}");
+                let said = |kind: &str| serde_json::json!([{"type": kind, "text": format!("Part {n}")}]);
+                [
+                    line(serde_json::json!({"type": "message", "role": "user", "content": said("input_text")})),
+                    line(serde_json::json!({"type": "message", "role": "assistant", "content": said("output_text")})),
+                    line(serde_json::json!({"type": "function_call", "name": "shell", "call_id": id})),
+                    line(serde_json::json!({"type": "function_call_output", "call_id": id, "output": "ok"})),
+                ]
+            })
+            .map(|line| format!("{line}\n"))
+            .collect();
+        s.write(file, &text);
+        let path = s.path().join(file);
+        let mut source = Source::keeping_everything(DataRoot::fixture(s.path()));
+        source.others = Some(Others::new(
+            vec![given("codex:long", Some(path.clone()))],
+            Vec::new(),
+        ));
+        let shown = polled(&mut source).snapshots["codex:long"].clone();
+        let path = path.to_string_lossy();
+        assert!(!codex::is_current(&path), "the notch kept all of it");
+        let whole = foreign::snapshot(&codex::read(&path));
+        let said =
+            |s: &Snapshot| -> Vec<_> { s.lines.iter().map(|l| (l.kind, l.text.clone())).collect() };
+        assert_eq!(said(&shown), said(&whole));
+        assert_eq!(shown.lines.len(), codex::LATEST_ITEMS);
+        assert_eq!(shown.last_prompt.as_deref(), Some("Part 199"));
+        assert_eq!(shown.last_prompt, whole.last_prompt);
     }
 
     #[test]
