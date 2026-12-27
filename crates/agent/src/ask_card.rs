@@ -2,6 +2,7 @@ use crate::display::plain;
 use crate::permission::{Request, Verdict};
 use crate::secrets::Masker;
 use crate::tools::bash::network_mark;
+use notchling_engine::github::token_shape::NEW_SHAPE;
 use regex::Regex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -123,12 +124,13 @@ fn patterns() -> &'static [(Regex, &'static str)] {
             ),
             (r"(\s-p)([^\s-][^\s]*)", "${1}***"),
             (r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}", HIDDEN),
+            (NEW_SHAPE, HIDDEN),
             (
-                r"\bgh[pousr]_(?:[A-Za-z0-9]{16,}|[a-z_.-]*[A-Z0-9][A-Za-z0-9_.-]{15})(?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?",
+                r"\bgh[pousr]_[A-Za-z0-9]{16,}(?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?",
                 HIDDEN,
             ),
             (
-                r"\bgithub_pat_(?:[A-Za-z0-9_]{20,}|[a-z_.-]*[A-Z0-9][A-Za-z0-9_.-]{19})(?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?",
+                r"\bgithub_pat_[A-Za-z0-9_]{20,}(?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?",
                 HIDDEN,
             ),
             (r"\bglpat-[A-Za-z0-9_-]{16,}", HIDDEN),

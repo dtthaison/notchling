@@ -11,309 +11,313 @@ pub mod words {
             VERIFY_CHECK_APP.get()
         }
 
-        pub const VERIFY_CLASS_BUG: Text = Text(53839, 1);
+        pub fn verify_check_waits(why: &str) -> String {
+            crate::format(Text(53839, 1), &[Arg::Str(why)])
+        }
+
+        pub const VERIFY_CLASS_BUG: Text = Text(53839, 2);
 
         pub fn verify_class_bug() -> &'static str {
             VERIFY_CLASS_BUG.get()
         }
 
-        pub const VERIFY_CLASS_ENHANCEMENT: Text = Text(53839, 2);
+        pub const VERIFY_CLASS_ENHANCEMENT: Text = Text(53839, 3);
 
         pub fn verify_class_enhancement() -> &'static str {
             VERIFY_CLASS_ENHANCEMENT.get()
         }
 
-        pub const VERIFY_CLASS_FEATURE: Text = Text(53839, 3);
+        pub const VERIFY_CLASS_FEATURE: Text = Text(53839, 4);
 
         pub fn verify_class_feature() -> &'static str {
             VERIFY_CLASS_FEATURE.get()
         }
 
-        pub const VERIFY_CLASS_OTHER: Text = Text(53839, 4);
+        pub const VERIFY_CLASS_OTHER: Text = Text(53839, 5);
 
         pub fn verify_class_other() -> &'static str {
             VERIFY_CLASS_OTHER.get()
         }
 
-        pub const VERIFY_CLOSE: Text = Text(53839, 5);
+        pub const VERIFY_CLOSE: Text = Text(53839, 6);
 
         pub fn verify_close() -> &'static str {
             VERIFY_CLOSE.get()
         }
 
         pub fn verify_close_title(repo: &str, number: &str) -> String {
-            crate::format(Text(53839, 6), &[Arg::Str(repo), Arg::Str(number)])
+            crate::format(Text(53839, 7), &[Arg::Str(repo), Arg::Str(number)])
         }
 
-        pub const VERIFY_CONFIDENCE_HIGH: Text = Text(53839, 7);
+        pub const VERIFY_CONFIDENCE_HIGH: Text = Text(53839, 8);
 
         pub fn verify_confidence_high() -> &'static str {
             VERIFY_CONFIDENCE_HIGH.get()
         }
 
-        pub const VERIFY_CONFIDENCE_LOW: Text = Text(53839, 8);
+        pub const VERIFY_CONFIDENCE_LOW: Text = Text(53839, 9);
 
         pub fn verify_confidence_low() -> &'static str {
             VERIFY_CONFIDENCE_LOW.get()
         }
 
         pub fn verify_digest(repo: &str) -> String {
-            crate::format(Text(53839, 9), &[Arg::Str(repo)])
+            crate::format(Text(53839, 10), &[Arg::Str(repo)])
         }
 
         pub fn verify_digest_line(number: &str, outcome: &str, post: &str) -> String {
-            crate::format(Text(53839, 10), &[Arg::Str(number), Arg::Str(outcome), Arg::Str(post)])
+            crate::format(Text(53839, 11), &[Arg::Str(number), Arg::Str(outcome), Arg::Str(post)])
         }
 
         pub fn verify_duplicate_of(number: &str) -> String {
-            crate::format(Text(53839, 11), &[Arg::Str(number)])
+            crate::format(Text(53839, 12), &[Arg::Str(number)])
         }
 
-        pub const VERIFY_EDIT: Text = Text(53839, 12);
+        pub const VERIFY_EDIT: Text = Text(53839, 13);
 
         pub fn verify_edit() -> &'static str {
             VERIFY_EDIT.get()
         }
 
-        pub const VERIFY_EVIDENCE: Text = Text(53839, 13);
+        pub const VERIFY_EVIDENCE: Text = Text(53839, 14);
 
         pub fn verify_evidence() -> &'static str {
             VERIFY_EVIDENCE.get()
         }
 
-        pub const VERIFY_EXPIRED: Text = Text(53839, 14);
+        pub const VERIFY_EXPIRED: Text = Text(53839, 15);
 
         pub fn verify_expired() -> &'static str {
             VERIFY_EXPIRED.get()
         }
 
-        pub const VERIFY_FITS_COUNTS: Text = Text(53839, 15);
+        pub const VERIFY_FITS_COUNTS: Text = Text(53839, 16);
 
         pub fn verify_fits_counts() -> &'static str {
             VERIFY_FITS_COUNTS.get()
         }
 
         pub fn verify_fits_title(repo: &str, number: &str) -> String {
-            crate::format(Text(53839, 16), &[Arg::Str(repo), Arg::Str(number)])
+            crate::format(Text(53839, 17), &[Arg::Str(repo), Arg::Str(number)])
         }
 
-        pub const VERIFY_HELD: Text = Text(53839, 17);
+        pub const VERIFY_HELD: Text = Text(53839, 18);
 
         pub fn verify_held() -> &'static str {
             VERIFY_HELD.get()
         }
 
         pub fn verify_limit(repo: &str) -> String {
-            crate::format(Text(53839, 18), &[Arg::Str(repo)])
+            crate::format(Text(53839, 19), &[Arg::Str(repo)])
         }
 
-        pub const VERIFY_LIMIT_CARDS: Text = Text(53839, 19);
+        pub const VERIFY_LIMIT_CARDS: Text = Text(53839, 20);
 
         pub fn verify_limit_cards() -> &'static str {
             VERIFY_LIMIT_CARDS.get()
         }
 
-        pub const VERIFY_LIMIT_COMMENTS: Text = Text(53839, 20);
+        pub const VERIFY_LIMIT_COMMENTS: Text = Text(53839, 21);
 
         pub fn verify_limit_comments() -> &'static str {
             VERIFY_LIMIT_COMMENTS.get()
         }
 
-        pub const VERIFY_LIMIT_LABELS: Text = Text(53839, 21);
+        pub const VERIFY_LIMIT_LABELS: Text = Text(53839, 22);
 
         pub fn verify_limit_labels() -> &'static str {
             VERIFY_LIMIT_LABELS.get()
         }
 
-        pub const VERIFY_LIMIT_RECHECKS: Text = Text(53839, 22);
+        pub const VERIFY_LIMIT_RECHECKS: Text = Text(53839, 23);
 
         pub fn verify_limit_rechecks() -> &'static str {
             VERIFY_LIMIT_RECHECKS.get()
         }
 
-        pub const VERIFY_LIMIT_REPRODUCTIONS: Text = Text(53839, 23);
+        pub const VERIFY_LIMIT_REPRODUCTIONS: Text = Text(53839, 24);
 
         pub fn verify_limit_reproductions() -> &'static str {
             VERIFY_LIMIT_REPRODUCTIONS.get()
         }
 
-        pub const VERIFY_LIMIT_STATUS: Text = Text(53839, 24);
+        pub const VERIFY_LIMIT_STATUS: Text = Text(53839, 25);
 
         pub fn verify_limit_status() -> &'static str {
             VERIFY_LIMIT_STATUS.get()
         }
 
         pub fn verify_line(number: &str, class: &str, outcome: &str) -> String {
-            crate::format(Text(53839, 25), &[Arg::Str(number), Arg::Str(class), Arg::Str(outcome)])
+            crate::format(Text(53839, 26), &[Arg::Str(number), Arg::Str(class), Arg::Str(outcome)])
         }
 
         pub fn verify_missing(items: &str) -> String {
-            crate::format(Text(53839, 26), &[Arg::Str(items)])
+            crate::format(Text(53839, 27), &[Arg::Str(items)])
         }
 
         pub fn verify_missing_permission(repo: &str) -> String {
-            crate::format(Text(53839, 27), &[Arg::Str(repo)])
+            crate::format(Text(53839, 28), &[Arg::Str(repo)])
         }
 
         pub fn verify_move(status: &str) -> String {
-            crate::format(Text(53839, 28), &[Arg::Str(status)])
+            crate::format(Text(53839, 29), &[Arg::Str(status)])
         }
 
-        pub const VERIFY_NO_VERDICTS: Text = Text(53839, 29);
+        pub const VERIFY_NO_VERDICTS: Text = Text(53839, 30);
 
         pub fn verify_no_verdicts() -> &'static str {
             VERIFY_NO_VERDICTS.get()
         }
 
-        pub const VERIFY_NOT_SENT: Text = Text(53839, 30);
+        pub const VERIFY_NOT_SENT: Text = Text(53839, 31);
 
         pub fn verify_not_sent() -> &'static str {
             VERIFY_NOT_SENT.get()
         }
 
-        pub const VERIFY_NOT_SENT_OFF: Text = Text(53839, 31);
+        pub const VERIFY_NOT_SENT_OFF: Text = Text(53839, 32);
 
         pub fn verify_not_sent_off() -> &'static str {
             VERIFY_NOT_SENT_OFF.get()
         }
 
-        pub const VERIFY_OUTCOME_DUPLICATE: Text = Text(53839, 32);
+        pub const VERIFY_OUTCOME_DUPLICATE: Text = Text(53839, 33);
 
         pub fn verify_outcome_duplicate() -> &'static str {
             VERIFY_OUTCOME_DUPLICATE.get()
         }
 
-        pub const VERIFY_OUTCOME_FAILED: Text = Text(53839, 33);
+        pub const VERIFY_OUTCOME_FAILED: Text = Text(53839, 34);
 
         pub fn verify_outcome_failed() -> &'static str {
             VERIFY_OUTCOME_FAILED.get()
         }
 
-        pub const VERIFY_OUTCOME_FITS: Text = Text(53839, 34);
+        pub const VERIFY_OUTCOME_FITS: Text = Text(53839, 35);
 
         pub fn verify_outcome_fits() -> &'static str {
             VERIFY_OUTCOME_FITS.get()
         }
 
-        pub const VERIFY_OUTCOME_NEEDS_DETAILS: Text = Text(53839, 35);
+        pub const VERIFY_OUTCOME_NEEDS_DETAILS: Text = Text(53839, 36);
 
         pub fn verify_outcome_needs_details() -> &'static str {
             VERIFY_OUTCOME_NEEDS_DETAILS.get()
         }
 
-        pub const VERIFY_OUTCOME_NEEDS_MAINTAINER: Text = Text(53839, 36);
+        pub const VERIFY_OUTCOME_NEEDS_MAINTAINER: Text = Text(53839, 37);
 
         pub fn verify_outcome_needs_maintainer() -> &'static str {
             VERIFY_OUTCOME_NEEDS_MAINTAINER.get()
         }
 
-        pub const VERIFY_OUTCOME_NO_FIT: Text = Text(53839, 37);
+        pub const VERIFY_OUTCOME_NO_FIT: Text = Text(53839, 38);
 
         pub fn verify_outcome_no_fit() -> &'static str {
             VERIFY_OUTCOME_NO_FIT.get()
         }
 
-        pub const VERIFY_OUTCOME_NOT_REPRODUCED: Text = Text(53839, 38);
+        pub const VERIFY_OUTCOME_NOT_REPRODUCED: Text = Text(53839, 39);
 
         pub fn verify_outcome_not_reproduced() -> &'static str {
             VERIFY_OUTCOME_NOT_REPRODUCED.get()
         }
 
-        pub const VERIFY_OUTCOME_OTHER: Text = Text(53839, 39);
+        pub const VERIFY_OUTCOME_OTHER: Text = Text(53839, 40);
 
         pub fn verify_outcome_other() -> &'static str {
             VERIFY_OUTCOME_OTHER.get()
         }
 
-        pub const VERIFY_OUTCOME_REPRODUCED: Text = Text(53839, 40);
+        pub const VERIFY_OUTCOME_REPRODUCED: Text = Text(53839, 41);
 
         pub fn verify_outcome_reproduced() -> &'static str {
             VERIFY_OUTCOME_REPRODUCED.get()
         }
 
-        pub const VERIFY_OUTCOME_UNVERIFIED: Text = Text(53839, 41);
+        pub const VERIFY_OUTCOME_UNVERIFIED: Text = Text(53839, 42);
 
         pub fn verify_outcome_unverified() -> &'static str {
             VERIFY_OUTCOME_UNVERIFIED.get()
         }
 
         pub fn verify_paused(repo: &str) -> String {
-            crate::format(Text(53839, 42), &[Arg::Str(repo)])
+            crate::format(Text(53839, 43), &[Arg::Str(repo)])
         }
 
         pub fn verify_post_title(repo: &str, number: &str) -> String {
-            crate::format(Text(53839, 43), &[Arg::Str(repo), Arg::Str(number)])
+            crate::format(Text(53839, 44), &[Arg::Str(repo), Arg::Str(number)])
         }
 
-        pub const VERIFY_POSTED: Text = Text(53839, 44);
+        pub const VERIFY_POSTED: Text = Text(53839, 45);
 
         pub fn verify_posted() -> &'static str {
             VERIFY_POSTED.get()
         }
 
-        pub const VERIFY_PREVIEW: Text = Text(53839, 45);
+        pub const VERIFY_PREVIEW: Text = Text(53839, 46);
 
         pub fn verify_preview() -> &'static str {
             VERIFY_PREVIEW.get()
         }
 
         pub fn verify_ran_on(machine: &str) -> String {
-            crate::format(Text(53839, 46), &[Arg::Str(machine)])
+            crate::format(Text(53839, 47), &[Arg::Str(machine)])
         }
 
-        pub const VERIFY_RAN_ON_MAC: Text = Text(53839, 47);
+        pub const VERIFY_RAN_ON_MAC: Text = Text(53839, 48);
 
         pub fn verify_ran_on_mac() -> &'static str {
             VERIFY_RAN_ON_MAC.get()
         }
 
         pub fn verify_ran_on_mac_offline(machine: &str) -> String {
-            crate::format(Text(53839, 48), &[Arg::Str(machine)])
+            crate::format(Text(53839, 49), &[Arg::Str(machine)])
         }
 
-        pub const VERIFY_REPORTER_COLLABORATOR: Text = Text(53839, 49);
+        pub const VERIFY_REPORTER_COLLABORATOR: Text = Text(53839, 50);
 
         pub fn verify_reporter_collaborator() -> &'static str {
             VERIFY_REPORTER_COLLABORATOR.get()
         }
 
-        pub const VERIFY_REPORTER_STRANGER: Text = Text(53839, 50);
+        pub const VERIFY_REPORTER_STRANGER: Text = Text(53839, 51);
 
         pub fn verify_reporter_stranger() -> &'static str {
             VERIFY_REPORTER_STRANGER.get()
         }
 
-        pub const VERIFY_SEND: Text = Text(53839, 51);
+        pub const VERIFY_SEND: Text = Text(53839, 52);
 
         pub fn verify_send() -> &'static str {
             VERIFY_SEND.get()
         }
 
-        pub const VERIFY_SKIP: Text = Text(53839, 52);
+        pub const VERIFY_SKIP: Text = Text(53839, 53);
 
         pub fn verify_skip() -> &'static str {
             VERIFY_SKIP.get()
         }
 
-        pub const VERIFY_UNAVAILABLE: Text = Text(53839, 53);
+        pub const VERIFY_UNAVAILABLE: Text = Text(53839, 54);
 
         pub fn verify_unavailable() -> &'static str {
             VERIFY_UNAVAILABLE.get()
         }
 
-        pub const VERIFY_UNCHANGED: Text = Text(53839, 54);
+        pub const VERIFY_UNCHANGED: Text = Text(53839, 55);
 
         pub fn verify_unchanged() -> &'static str {
             VERIFY_UNCHANGED.get()
         }
 
-        pub const VERIFY_VERDICTS: Text = Text(53839, 55);
+        pub const VERIFY_VERDICTS: Text = Text(53839, 56);
 
         pub fn verify_verdicts() -> &'static str {
             VERIFY_VERDICTS.get()
         }
 
-        pub const VERIFY_WAITING: Text = Text(53839, 56);
+        pub const VERIFY_WAITING: Text = Text(53839, 57);
 
         pub fn verify_waiting() -> &'static str {
             VERIFY_WAITING.get()
@@ -325,6 +329,7 @@ pub(super) const MODULE: Module = Module {
     id: 53839,
     keys: &[
         "bots-verify-check-app",
+        "bots-verify-check-waits",
         "bots-verify-class-bug",
         "bots-verify-class-enhancement",
         "bots-verify-class-feature",
@@ -385,6 +390,7 @@ pub(super) const MODULE: Module = Module {
     tables: &[
         Table::Full(&[
             Body::Plain("Check the GitHub App before resuming."),
+            Body::Parts(&[Part::Lit("The repro check could not be posted ("), Part::Str(0), Part::Lit("). The Verifier waits before it posts it again; its passes are still saved.")]),
             Body::Plain("Bug"),
             Body::Plain("Enhancement"),
             Body::Plain("Feature"),

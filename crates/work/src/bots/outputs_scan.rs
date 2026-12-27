@@ -1,3 +1,4 @@
+use notchling_engine::github::token_shape::NEW_SHAPE;
 use regex::{Captures, Regex};
 use std::sync::OnceLock;
 
@@ -135,12 +136,13 @@ pub fn sniff(class: Class, bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-const TOKENS: [&str; 11] = [
+const TOKENS: [&str; 12] = [
     r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----|\z)",
     r"\bsk-ant-[A-Za-z0-9_-]{16,}",
     r"\bsk-[A-Za-z0-9_-]{20,}",
-    r"\bgh[pousr]_(?:[A-Za-z0-9]{20,}|[a-z_.-]*[A-Z0-9][A-Za-z0-9_.-]{19})(?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?",
-    r"\bgithub_pat_(?:[A-Za-z0-9_]{20,}|[a-z_.-]*[A-Z0-9][A-Za-z0-9_.-]{19})(?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?",
+    NEW_SHAPE,
+    r"\bgh[pousr]_[A-Za-z0-9]{20,}(?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?",
+    r"\bgithub_pat_[A-Za-z0-9_]{20,}(?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?",
     r"\bglpat-[A-Za-z0-9_-]{16,}",
     r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
     r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",

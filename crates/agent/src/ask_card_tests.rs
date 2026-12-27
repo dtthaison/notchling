@@ -312,6 +312,31 @@ fn a_github_token_of_the_new_shape_is_hidden_to_its_end() {
 }
 
 #[test]
+fn a_github_token_of_the_new_shape_is_hidden_wherever_it_starts() {
+    for before in [r"\n", r"\t", r"\u0022", "x", "7", "_"] {
+        for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_"] {
+            let token = made_up_token(kind);
+            assert_eq!(
+                redact(&format!(r#"echo "saw{before}{token}\n end""#)),
+                format!(r#"echo "saw{before}{HIDDEN}\n end""#)
+            );
+        }
+    }
+}
+
+#[test]
+fn file_names_that_start_like_a_github_token_stay() {
+    for plain in [
+        "unzip ghr_v0.16.2_darwin_amd64.zip",
+        "cat docs/ghp_migration/2026-notes.md",
+        "cat docs/github_pat_notes.V2-2026-12-27.md",
+        "cat laughs_monkeyJungle-and-more-ordinary-words",
+    ] {
+        assert_eq!(redact(plain), plain);
+    }
+}
+
+#[test]
 fn secrets_the_masker_never_saw_are_hidden_by_their_shape() {
     let cases = [
         (

@@ -1,6 +1,7 @@
 pub mod codes;
 pub mod needs;
 pub mod rate;
+pub mod token_shape;
 pub mod types;
 
 pub use rate::{Backoff, RateLimit};

@@ -43,6 +43,7 @@ struct GitHub {
     refused: Mutex<Vec<String>>,
     calls: Mutex<Vec<(String, String)>>,
     minted: Mutex<Vec<Value>>,
+    lacks: Mutex<Vec<&'static str>>,
 }
 
 impl GitHub {
@@ -86,6 +87,13 @@ impl WriteTransport for GitHub {
                 .lock()
                 .expect("lock")
                 .extend(body.map(|b| b["permissions"].clone()));
+            let lacks = self.lacks.lock().expect("lock").clone();
+            if lacks
+                .iter()
+                .any(|name| body.is_some_and(|b| !b["permissions"][*name].is_null()))
+            {
+                return reply(422, json!({"message": "permissions not granted"}));
+            }
             let expires = notchling_engine::bridge::net::files::iso8601(
                 (crate::acting_ops::now_ms() as i64) + 3_600_000,
             );
@@ -443,6 +451,35 @@ fn the_delivery_app_of_the_file_is_asked_for_the_check_results_too() {
     for asked in minted.iter() {
         assert_eq!(asked["checks"], "read", "{asked}");
         assert_eq!(asked["statuses"], "read", "{asked}");
+    }
+}
+
+#[test]
+fn a_token_refused_for_a_permission_names_what_the_app_may_lack() {
+    let results = ShadowApp {
+        results: vec!["checks", "statuses"],
+        ..app()
+    };
+    let everything = "The GitHub App needs read access to Contents, Issues, Pull requests, Checks and Commit statuses.";
+    for (tag, app, lacks, told) in [
+        ("results-checks", results.clone(), "checks", everything),
+        ("results-issues", results, "issues", everything),
+        (
+            "basics-issues",
+            app(),
+            "issues",
+            "The GitHub App needs read access to Contents, Issues and Pull requests.",
+        ),
+    ] {
+        let made = setup_with(&format!("sweep-lacks-{tag}"), Some(app), false);
+        made.github.lacks.lock().expect("lock").push(lacks);
+        made.github.open(vec![row(1)]);
+        made.pass();
+        assert!(!made.last().complete);
+        assert_eq!(made.last().error.as_deref(), Some(told));
+        let kept = made.rig.train.shadow_error_of("octo/hello");
+        assert_eq!(kept.as_deref(), Some(told));
+        assert_eq!(made.rig.train.shadow_error_of("octo/other"), None);
     }
 }
 
