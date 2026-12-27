@@ -387,3 +387,57 @@ fn a_stop_pressed_during_a_move_to_a_lane_stops_the_session_there() {
         }
     }
 }
+
+#[test]
+fn a_message_behind_another_waits_for_a_move_made_while_that_one_was_on_its_way() {
+    for left in ["done", "stopped"] {
+        let (b, _asks) = both(&format!("behind-{left}"), "working");
+        comes_up(&b);
+        *b.launcher.moves_to.lock().unwrap() = JOB.into();
+        *b.launcher.ends_as.lock().unwrap() = left;
+        let (first, mut p) = b.send();
+        let behind = b.outbox.send(&SendArgs {
+            id: "job-a".into(),
+            text: "and then?".into(),
+            clear_box: false,
+            options: Some(json!({"model": "opus"})),
+            via: Via::Chat,
+        });
+        let behind = behind.unwrap();
+        b.go.send(()).unwrap();
+        let (ops, clock) = (b.ops.clone(), b.clock.clone());
+        let moves = move || {
+            let args = json!({"id": "job-a", "model": "opus"});
+            assert_eq!(ops.resume_session(&args).unwrap(), json!({"jobId": JOB}));
+            clock.store(now_ms(), Ordering::SeqCst);
+        };
+        *b.script.during_wait.lock().unwrap() = Some(Box::new(moves));
+        p.pass(b.now());
+        *b.script.during_wait.lock().unwrap() = None;
+        assert_eq!((b.done(), b.state(&first)), ((0, 1), None), "{left}");
+        let waits = (Some(State::Waiting), json!("waking"));
+        assert_eq!((b.state(&behind), b.why()), waits, "{left}");
+        comes_up(&b);
+        p.pass(b.right_now() + 2_000);
+        assert_eq!((b.done().0, b.state(&behind)), (0, None), "{left}");
+    }
+}
+
+#[test]
+fn a_mark_from_a_moment_ahead_holds_and_one_from_far_ahead_does_not() {
+    let (b, _asks) = both("ahead", "done");
+    let marks = &b.ops.respawns;
+    let holds = |at: i64| marks.still_starting(JOB, at, None).is_some();
+    let at = 1_000_000;
+    marks.moved(JOB, at, None, Some("lane-b".into()));
+    marks.renamed("before", at, JOB);
+    assert!(holds(at - 1), "read a moment before the move");
+    assert!(holds(at - 60_000), "read before a slow delivery");
+    assert_eq!(marks.moved_to(JOB, at - 1), Some(Some("lane-b".into())));
+    assert_eq!(marks.goes_by("before", at - 1), JOB);
+    assert!(holds(at) && holds(at + 14_999), "it is still there");
+    assert!(!holds(at + 15_000));
+    marks.moved(JOB, at, None, None);
+    assert!(!holds(at - 60_001), "the clock was set back");
+    assert!(!holds(at), "and it is forgotten");
+}

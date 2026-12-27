@@ -456,12 +456,12 @@ impl ClaudeCourier {
             (_, _, Ended::Unknown) => (Job::Unknown, false),
             (_, _, Ended::Stopped | Ended::Done | Ended::Vanished) if late => (Job::Unknown, false),
             (_, _, Ended::Stopped | Ended::Done)
-                if self.acting.just_moved(&row.session, now_ms) =>
+                if self.acting.just_moved(&row.session, (self.clock)()) =>
             {
                 (Job::Vanished, false)
             }
             (_, _, ended) if self.wakes(row, ended) => (Job::Done, false),
-            (_, _, Ended::Stopped) if self.acting.job_starting_at(&row.session, now_ms) => {
+            (_, _, Ended::Stopped) if self.acting.job_starting_at(&row.session, (self.clock)()) => {
                 (Job::Vanished, false)
             }
             (_, _, Ended::Stopped | Ended::Done) => (Job::Stopped, false),

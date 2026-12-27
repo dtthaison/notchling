@@ -200,3 +200,45 @@ fn a_stop_right_before_the_wake_ends_it_with_nothing_started() {
         assert_eq!(r.row(&row.id).unwrap().state, State::Stopped, "{looks}");
     }
 }
+
+#[test]
+fn a_move_that_ends_while_the_session_is_looked_at_is_seen() {
+    let r = rig();
+    dies(&r, "stopped");
+    let row = r.send("job-idle", "are you there?");
+    let (acting, clock) = (r.acting.clone(), r.clock.clone());
+    *r.files.during.lock().unwrap() = Some(Box::new(move || {
+        clock.store(T0 + 5, Ordering::SeqCst);
+        acting.respawns.moved(IDLE, T0 + 5, None, None);
+    }));
+    r.postmen.postman(IDLE).pass(r.at(T0));
+    assert_eq!(r.row(&row.id).unwrap().state, State::Waiting);
+    assert_eq!(said(&r, &row), "waking");
+}
+
+#[test]
+fn a_session_that_is_gone_after_a_slow_message_still_gets_its_minute() {
+    let r = rig();
+    r.send("job-idle", "first");
+    let args = crate::outbox_ops::SendArgs {
+        id: "job-idle".into(),
+        text: "second".into(),
+        clear_box: false,
+        options: Some(serde_json::json!({"model": "opus"})),
+        via: notchling_engine::outbox::Via::Chat,
+    };
+    let second = r.ops.send(&args).unwrap();
+    let (files, clock) = (r.files.clone(), r.clock.clone());
+    *r.verifier.during_wait.lock().unwrap() = Some(Box::new(move || {
+        clock.store(T0 + 61_000, Ordering::SeqCst);
+        files.vanish(IDLE);
+    }));
+    let mut p = r.postmen.postman(IDLE);
+    p.pass(r.at(T0));
+    let state = |r: &Rig| r.row(&second.id).unwrap().state;
+    assert_eq!((typed_times(&r, "first"), state(&r)), (1, State::Waiting));
+    p.pass(r.at(T0 + 61_000 + 59_999));
+    assert_eq!(state(&r), State::Waiting);
+    p.pass(r.at(T0 + 61_000 + 60_000));
+    assert_eq!(state(&r), State::Gone);
+}

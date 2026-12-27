@@ -403,8 +403,9 @@ impl Postman {
         }
     }
 
-    pub fn pass(&mut self, now: i64) -> Next {
+    pub fn pass(&mut self, began: i64) -> Next {
         loop {
+            let now = (self.inner.clock)().max(began);
             if !self.inner.acting.is_on() || self.inner.stopped() {
                 return self.end();
             }

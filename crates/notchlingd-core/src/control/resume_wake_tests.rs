@@ -83,6 +83,7 @@ struct Both {
     outbox: Arc<OutboxOps>,
     postmen: Postmen,
     launcher: Arc<Wakes>,
+    script: Arc<Script>,
     writes: Arc<Mutex<Vec<String>>>,
     clock: Arc<AtomicI64>,
     go: Sender<()>,
@@ -129,10 +130,11 @@ fn both(tag: &str, state: &str) -> (Both, Receiver<()>) {
     ops.attach_outbox(outbox.clone());
     let courier =
         ClaudeCourier::with_files(ops.clone(), live_files(roots), now.clone(), Arc::default());
+    let script = Arc::new(Script::default());
     let postmen = Postmen::build(
         outbox.clone(),
         Couriers::claude_only(Arc::new(courier)),
-        Arc::new(Script::default()),
+        script.clone(),
         switch,
         now,
     );
@@ -143,6 +145,7 @@ fn both(tag: &str, state: &str) -> (Both, Receiver<()>) {
         outbox,
         postmen,
         launcher,
+        script,
         writes: s.writes,
         clock,
         go,

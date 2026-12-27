@@ -1,3 +1,4 @@
+use super::untyped::{Named, Pulled};
 use super::*;
 use crate::outbox_runners::{attempt_of, Back};
 use notchling_engine::consent::SayPass;
@@ -50,6 +51,7 @@ pub trait Flight: Send + Sync {
 pub struct Claim<'a> {
     ops: &'a OutboxOps,
     id: String,
+    withdrawn: bool,
 }
 
 impl Claim<'_> {
@@ -74,6 +76,15 @@ enum Reach {
     Row,
     Said,
     Granted,
+}
+
+impl Reach {
+    fn named(self) -> Named<'static> {
+        match self {
+            Reach::Queue => Named::Latest,
+            Reach::Row | Reach::Said | Reach::Granted => Named::Id,
+        }
+    }
 }
 
 enum Tried {
@@ -127,6 +138,7 @@ impl OutboxOps {
         Some(Claim {
             ops: self,
             id: id.to_string(),
+            withdrawn: false,
         })
     }
 
@@ -153,6 +165,7 @@ impl OutboxOps {
                     return Ok(Some(Claim {
                         ops: self,
                         id: id.to_string(),
+                        withdrawn: withdrawn.is_some(),
                     }));
                 }
                 Some((Owner::Send, sent)) if withdrawn != Some(sent) => {
@@ -284,9 +297,14 @@ impl OutboxOps {
     }
 
     fn retract_if(&self, id: &str, reach: Reach, shown: Option<&str>) -> Result<Tried, ApiError> {
-        let Some(_claim) = self.claim_to_take_back(id)? else {
+        let Some(claim) = self.claim_to_take_back(id)? else {
             return Ok(Tried::Missing);
         };
+        let parted =
+            claim.withdrawn && shown.is_none() && self.part_withdrawn(id, reach.named())?;
+        if parted && reach == Reach::Queue {
+            return Ok(Tried::Stale);
+        }
         self.retract_claimed(id, reach, shown)
     }
 
@@ -308,10 +326,17 @@ impl OutboxOps {
         if granted && self.pass(&row)? != SayPass::Over {
             return Ok(Tried::Parked);
         }
-        if row.state == State::Sending && self.pull_untyped(id, None)? {
-            match self.store.get(id).map_err(|_| save_failed())? {
-                Some(pulled) => row = pulled,
-                None => return Ok(Tried::Missing),
+        if row.state == State::Sending {
+            let named = shown.map_or(reach.named(), |_| Named::Words(&row.text));
+            match self.pull_untyped(id, named)? {
+                Pulled::No => {}
+                Pulled::Parted if reach == Reach::Queue => return Ok(Tried::Stale),
+                Pulled::Whole | Pulled::Parted => {
+                    match self.store.get(id).map_err(|_| save_failed())? {
+                        Some(pulled) => row = pulled,
+                        None => return Ok(Tried::Missing),
+                    }
+                }
             }
         }
         let hosted = is_notchling_row(&row.session) && row.state != State::Unsure;
@@ -386,10 +411,13 @@ impl OutboxOps {
         if !on || row.state != State::Sending || !held_until_it_starts(row) {
             return Ok(None);
         }
-        match self.claim_to_take_back(&row.id)? {
-            Some(claim) => Ok(Some(claim)),
-            None => Err(bad(NO_MESSAGE)),
+        let Some(claim) = self.claim_to_take_back(&row.id)? else {
+            return Err(bad(NO_MESSAGE));
+        };
+        if claim.withdrawn {
+            self.part_withdrawn(&row.id, Named::Id)?;
         }
+        Ok(Some(claim))
     }
 
     pub(super) fn claim_to_edit(
@@ -403,6 +431,9 @@ impl OutboxOps {
         let Some(claim) = self.claim_to_take_back(&row.id)? else {
             return Err(bad(NO_MESSAGE));
         };
+        if claim.withdrawn {
+            self.part_withdrawn(&row.id, Named::by(from))?;
+        }
         let Some(now) = self.store.get(&row.id).map_err(|_| save_failed())? else {
             return Err(bad(NO_MESSAGE));
         };
@@ -431,7 +462,7 @@ impl OutboxOps {
         }
         let remove = || self.store.remove_when(&row.id, only);
         let mut removed = remove().map_err(|_| save_failed())?;
-        if removed.0 == Change::Busy && self.pull_untyped(&row.id, None)? {
+        if removed.0 == Change::Busy && self.pull_untyped(&row.id, Named::Id)? != Pulled::No {
             removed = remove().map_err(|_| save_failed())?;
         }
         match removed {

@@ -332,3 +332,33 @@ fn a_notchling_head_on_its_first_try_still_takes_the_rows_behind_it() {
     store.take(&head.id, 100).unwrap().expect("taken");
     assert_eq!(store.join_behind(&head.id, 100).unwrap().len(), 1);
 }
+
+#[test]
+fn a_joined_message_comes_apart_into_the_rows_it_was_made_of() {
+    let store = OutboxStore::in_memory_for_tests();
+    let made = head_of(&store, &["one", "two", "three"]);
+    store.run_sql_for_tests(&format!(
+        "UPDATE outbox SET state = 'waiting', why = 'queue' WHERE id = '{}'",
+        made[1].id
+    ));
+    let before = store.list(Some("s")).unwrap();
+    let own = &before[0];
+    let others = store.join_behind(&own.id, 100).unwrap();
+    let held = (others[1].id.as_str(), 500);
+    let early = store.part(own, &others, held, 200);
+    assert_eq!(early, Ok(false), "it is on its way");
+    store.untake(&own.id, false, 0, 150).unwrap();
+    assert_eq!(store.part(own, &others, held, 200), Ok(true));
+    let after = store.list(Some("s")).unwrap();
+    let last = Row {
+        hold_ms: Some(500),
+        ..before[2].clone()
+    };
+    assert_eq!(after[1..], [before[1].clone(), last]);
+    let head = &after[0];
+    assert_eq!((head.text.as_str(), head.joined, head.n), ("one", 0, own.n));
+    assert_eq!((head.state, head.attempt_ms), (State::Queued, None));
+    let again = store.part(own, &others, held, 300);
+    assert_eq!(again, Ok(false), "it is apart already");
+    assert_eq!(store.list(Some("s")).unwrap(), after);
+}

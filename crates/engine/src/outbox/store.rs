@@ -12,6 +12,8 @@ use std::sync::{Mutex, MutexGuard};
 
 #[path = "store_memory.rs"]
 mod memory;
+#[path = "store_part.rs"]
+mod part;
 #[path = "store_shown.rs"]
 mod shown;
 #[path = "store_stops.rs"]

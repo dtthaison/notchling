@@ -55,7 +55,7 @@ impl OutboxOps {
         let Some(taken) = taken.map_err(|_| save_failed())? else {
             return Ok(None);
         };
-        let joined = self.store.join_behind(&taken.id, now).unwrap_or_default();
+        let joined = self.join(&taken, now);
         let carrier = match joined.is_empty() {
             true => None,
             false => self.store.get(&taken.id).ok().flatten(),

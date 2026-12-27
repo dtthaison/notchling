@@ -152,6 +152,44 @@ fn an_agy_message_still_loading_comes_back_every_way() {
 }
 
 #[test]
+fn an_agy_message_others_were_joined_to_comes_back_alone() {
+    let ways: [(Way, &[&str]); 4] = [
+        (Way::TakeBack, &["one"]),
+        (Way::Remove, &["two"]),
+        (Way::Edit, &["changed\n\ntwo"]),
+        (Way::Hold, &[]),
+    ];
+    for (way, sent) in ways {
+        let (a, load) = agy_holding(None, std::time::Duration::from_secs(20));
+        let [one, _] = ["one", "two"].map(|text| a.b.send(ROW, text));
+        let mut p = a.b.postmen.postman(&one.session);
+        let at = a.b.at(T0);
+        let passing = std::thread::spawn(move || {
+            p.pass(at);
+            p
+        });
+        let request = wait_for_load(&load);
+        assert_eq!(a.b.row(&one.id).unwrap().text, "one\n\ntwo");
+        try_way(&a.b, &way, &one).unwrap();
+        let mut p = passing.join().unwrap();
+        let process = a.rig.process();
+        process.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result": {}}));
+        p.pass(a.b.at(T0 + 5_000));
+        let prompts = process.requests("session/prompt");
+        let texts: Vec<_> = prompts
+            .iter()
+            .filter_map(|prompt| prompt["params"]["prompt"][0]["text"].as_str())
+            .collect();
+        assert_eq!(texts, sent);
+        let left = a.b.outbox.store().list(None).unwrap();
+        let left: Vec<_> = left.iter().map(|row| row.text.as_str()).collect();
+        if sent.is_empty() {
+            assert_eq!(left, ["one", "two"]);
+        }
+    }
+}
+
+#[test]
 fn once_agy_has_the_prompt_every_way_back_says_it_started() {
     for way in WAYS {
         let a = agy();

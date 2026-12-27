@@ -512,6 +512,7 @@ impl OutboxOps {
     }
 
     pub fn publish_removed(&self, id: &str, session: &str, why: &str) {
+        self.forget_joint(id);
         self.settle.removed(id, why);
         self.set_note(id, None);
         self.set_shown(id, None);

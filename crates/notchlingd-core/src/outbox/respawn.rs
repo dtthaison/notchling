@@ -23,6 +23,10 @@ pub(crate) enum Start {
     },
 }
 
+fn recent(at: i64, now_ms: i64, lasts_ms: i64) -> bool {
+    (-STARTING_MS..lasts_ms).contains(&(now_ms - at))
+}
+
 impl Start {
     fn lasts_ms(&self) -> i64 {
         match self {
@@ -32,7 +36,7 @@ impl Start {
     }
 
     fn lasts(&self, at: i64, now_ms: i64) -> bool {
-        (0..self.lasts_ms()).contains(&(now_ms - at))
+        recent(at, now_ms, self.lasts_ms())
     }
 }
 
@@ -131,13 +135,13 @@ impl Respawns {
 
     pub(crate) fn renamed(&self, job: &str, now_ms: i64, new: &str) {
         let mut renames = self.renames();
-        renames.retain(|_, (at, _)| (0..SETTLING_MS).contains(&(now_ms - *at)));
+        renames.retain(|_, (at, _)| recent(*at, now_ms, SETTLING_MS));
         renames.insert(job.into(), (now_ms, new.into()));
     }
 
     pub(crate) fn goes_by(&self, job: &str, now_ms: i64) -> String {
         match self.renames().get(job) {
-            Some((at, new)) if (0..SETTLING_MS).contains(&(now_ms - *at)) => new.clone(),
+            Some((at, new)) if recent(*at, now_ms, SETTLING_MS) => new.clone(),
             _ => job.to_string(),
         }
     }

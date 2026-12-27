@@ -1,7 +1,7 @@
 use super::*;
 use crate::acting_ops_tests::app;
 use crate::op_group::OpGroup;
-use notchling_local_api::ops;
+use notchling_local_api::{ops, ApiError};
 use serde_json::json;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -124,4 +124,116 @@ fn a_message_taken_back_before_the_wake_begins_starts_nothing() {
     });
     assert_eq!((respawns(&r), r.attaches()), (0, 0));
     assert_eq!((r.row(&row.id), typed_times(&r, TEXT)), (None, 0));
+}
+
+const NEXT: &str = "then tidy up";
+const LAST: &str = "and say when";
+const THREE: [&str; 3] = [TEXT, NEXT, LAST];
+
+type Does = fn(&Parts, &str) -> Result<Value, ApiError>;
+
+fn pulled_from_three(does: Does) -> (Rig, Postman, Result<Value, ApiError>) {
+    let r = rig();
+    let (first, mut p) = finished(&r);
+    let others = [NEXT, LAST].map(|text| r.send("job-idle", text).id);
+    let id = first.id.clone();
+    let said = meanwhile(&r, move |parts| {
+        let rows = parts.outbox.store().list(None).unwrap();
+        assert_eq!((rows.len(), rows[0].joined), (1, 3), "they go together");
+        does(parts, &id)
+    });
+    p.pass(r.at(T0));
+    let shown = r.room.named("outbox.changed");
+    let back = |id: &String| {
+        let mine = shown.iter().filter(|told| told["row"]["id"] == **id);
+        mine.count() > 1
+    };
+    let said = said.lock().unwrap().take().unwrap();
+    assert_eq!(
+        others.iter().all(back),
+        said.is_ok(),
+        "they are shown again"
+    );
+    (r, p, said)
+}
+
+fn typed_each(r: &Rig) -> [usize; 3] {
+    THREE.map(|text| typed_times(r, text))
+}
+
+fn call(parts: &Parts, op: &str, args: Value) -> Result<Value, ApiError> {
+    parts.outbox.call(&app(), op, &args)
+}
+
+#[test]
+fn removing_a_message_others_were_joined_to_leaves_the_others_in_their_order() {
+    let (r, _p, said) =
+        pulled_from_three(|parts, id| call(parts, ops::OUTBOX_REMOVE, json!({"id": id})));
+    assert_eq!(said.unwrap(), json!({"removed": true}));
+    assert_eq!(typed_each(&r), [0, 1, 1]);
+    assert!(r.typed().contains(&format!("{NEXT}\n\n{LAST}")));
+    assert!(r.ops.store().list(None).unwrap().is_empty());
+}
+
+#[test]
+fn taking_back_the_latest_message_of_a_joined_one_leaves_the_earlier_ones() {
+    let (r, _p, said) = pulled_from_three(|parts, _| parts.outbox.take_back_latest("job-idle"));
+    assert_eq!(said.unwrap(), json!({"taken": true}));
+    assert_eq!(typed_each(&r), [1, 1, 0]);
+    assert!(r.typed().contains(&format!("{TEXT}\n\n{NEXT}")));
+    assert!(r.ops.store().list(None).unwrap().is_empty());
+}
+
+#[test]
+fn an_edit_of_a_message_others_were_joined_to_changes_only_that_one() {
+    let edits: [Does; 2] = [
+        |parts, id| {
+            let args = json!({"id": id, "text": "new words"});
+            call(parts, ops::OUTBOX_EDIT, args)
+        },
+        |parts, id| {
+            let args = json!({"id": id, "text": "new words", "from": TEXT});
+            call(parts, ops::OUTBOX_EDIT, args)
+        },
+    ];
+    for edit in edits {
+        let (r, _p, said) = pulled_from_three(edit);
+        assert_eq!(said.unwrap(), json!({"edited": true}));
+        assert_eq!(typed_each(&r), [0, 1, 1]);
+        let all = format!("new words\n\n{NEXT}\n\n{LAST}");
+        assert!(r.typed().contains(&all), "{}", r.typed());
+    }
+}
+
+#[test]
+fn an_edit_of_the_joined_words_changes_them_all() {
+    let r = rig();
+    let (first, mut p) = finished(&r);
+    r.send("job-idle", NEXT);
+    let from = format!("{TEXT}\n\n{NEXT}");
+    let args = json!({"id": first.id, "text": "new words", "from": from});
+    let said = meanwhile(&r, move |parts| call(parts, ops::OUTBOX_EDIT, args));
+    p.pass(r.at(T0));
+    let said = said.lock().unwrap().take().unwrap();
+    assert_eq!(said.unwrap(), json!({"edited": true}));
+    assert_eq!((typed_each(&r), typed_times(&r, "new words")), ([0; 3], 1));
+}
+
+#[test]
+fn a_hold_on_a_message_others_were_joined_to_holds_that_one_and_the_rest_stay_behind_it() {
+    let (r, mut p, said) =
+        pulled_from_three(|parts, id| call(parts, ops::OUTBOX_HOLD, json!({"id": id, "on": true})));
+    assert_eq!(said.unwrap(), json!({"held": true}));
+    let rows = r.ops.store().list(None).unwrap();
+    let shown: Vec<_> = rows
+        .iter()
+        .map(|row| (row.text.as_str(), row.joined, row.hold_ms.is_some()))
+        .collect();
+    let each = [(TEXT, 0, true), (NEXT, 0, false), (LAST, 0, false)];
+    assert_eq!((shown.as_slice(), typed_each(&r)), (&each[..], [0; 3]));
+    let freed = json!({"id": rows[0].id, "on": false});
+    r.ops.call(&app(), ops::OUTBOX_HOLD, &freed).unwrap();
+    p.pass(r.at(T0 + 1_000));
+    assert_eq!(typed_each(&r), [1; 3]);
+    assert!(r.typed().contains(&THREE.join("\n\n")));
 }
