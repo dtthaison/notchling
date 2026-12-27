@@ -157,6 +157,13 @@ impl ActingOps {
                 .map_err(refused)?;
             return Ok(json!({"jobId": self.run_move(&agent, plan)?}));
         }
+        if let AgentTarget::Job(job) = &agent.target {
+            let stays = model.is_none() && elsewhere.is_none();
+            let here = !agent.headless && agent.node.is_none();
+            if stays && here && (self.job_over)(job) {
+                return self.restart_job(&agent, job);
+            }
+        }
         let plan = plan_resume_on(
             &agent,
             &self.roots,
@@ -183,6 +190,29 @@ impl ActingOps {
                     e,
                 ))
             }
+        }
+    }
+
+    fn restart_job(&self, agent: &Agent, job: &str) -> Result<Value, ApiError> {
+        match self.respawn_if(job, || (self.job_over)(job)) {
+            Ok(_) => Ok(json!({"jobId": job})),
+            Err(e) => Err(self.restart_refused(agent, e)),
+        }
+    }
+
+    fn restart_refused(&self, agent: &Agent, e: ControlError) -> ApiError {
+        let dir = agent.config_dir.as_deref();
+        let lane = dir.and_then(|d| lane_at_path(&self.roots, d));
+        match e {
+            ControlError::Untrusted(why) => {
+                self.refuse_trust(&agent.cwd);
+                ApiError::new(ErrorCode::Failed, why)
+            }
+            ControlError::DaemonAuth(_) if lane.is_some() => auth_lost(&self.roots, dir, e),
+            other => ApiError::new(
+                ErrorCode::Failed,
+                crate::outbox_respawn::shown(&other.to_string(), None),
+            ),
         }
     }
 

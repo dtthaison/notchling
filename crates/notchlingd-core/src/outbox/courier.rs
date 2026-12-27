@@ -289,6 +289,13 @@ pub(crate) fn live_files(roots: Roots) -> Arc<dyn JobFiles> {
     })
 }
 
+pub type JobOver = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
+pub fn job_over(roots: Roots) -> JobOver {
+    let files = live_files(roots);
+    Box::new(move |job| matches!(files.ended(job), Ended::Stopped | Ended::Done))
+}
+
 #[derive(Default)]
 struct Memo {
     missing_since: Option<i64>,

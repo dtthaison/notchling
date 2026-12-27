@@ -6,6 +6,7 @@ use crate::catalog_ops::CatalogService;
 use crate::codex_ops::CodexOps;
 use crate::every_session::{tool_of, EverySession};
 use crate::op_group::OpGroup;
+use crate::outbox_courier::{job_over, JobOver};
 use crate::outbox_ops::OutboxOps;
 use crate::reads_ops::ReadsOps;
 use crate::session_asks::{Directory, Offered, Runner, Target, TargetState};
@@ -34,6 +35,7 @@ pub struct LiveDirectory {
     endpoints: Option<std::path::PathBuf>,
     hosts: Option<Arc<AgentHosts>>,
     agent_home: Option<std::path::PathBuf>,
+    job_over: JobOver,
 }
 
 impl LiveDirectory {
@@ -43,11 +45,13 @@ impl LiveDirectory {
         reads: Arc<ReadsOps>,
         roots: Roots,
     ) -> LiveDirectory {
+        let ends = job_over(roots.clone());
         LiveDirectory {
             sessions,
             every,
             reads,
             roots,
+            job_over: ends,
             history: History::new(),
             catalog: None,
             endpoints: None,
@@ -247,7 +251,15 @@ impl Directory for LiveDirectory {
         if tool_of(id) == Some("notchling") {
             return self.hosted_target(id, false);
         }
-        self.agent(id).and_then(target_of)
+        let agent = self.agent(id)?;
+        let over = !agent.headless
+            && agent.node.is_none()
+            && matches!(&agent.target, AgentTarget::Job(job) if (self.job_over)(job));
+        let mut target = target_of(agent)?;
+        if over {
+            target.state = TargetState::Resumable;
+        }
+        Some(target)
     }
 
     fn find_removable(&self, id: &str) -> Option<Target> {

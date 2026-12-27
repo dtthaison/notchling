@@ -5,6 +5,7 @@ use crate::catalog_ops::CatalogService;
 use crate::codex_ops::CodexOps;
 use crate::hook_ops::Parents;
 use crate::late_emit::Events;
+use crate::outbox_courier::{job_over, JobOver};
 use crate::outbox_ops::OutboxOps;
 use crate::prompts::{fit_list, Kind, Prompt, PromptStore};
 use crate::screen_keep::keep_screen;
@@ -193,6 +194,7 @@ pub struct ActingOps {
     pub(crate) attempts: crate::reply_attempts::Attempts,
     pub(crate) events: Option<Events>,
     status: StatusRead,
+    pub(crate) job_over: JobOver,
 }
 
 impl ActingOps {
@@ -203,6 +205,7 @@ impl ActingOps {
         room: Arc<dyn Room>,
         attacher: Box<dyn Attacher>,
     ) -> ActingOps {
+        let ends = job_over(roots.clone());
         ActingOps {
             acting,
             prompts: PromptStore::default(),
@@ -235,6 +238,7 @@ impl ActingOps {
             reply_screen_file: None,
             attempts: crate::reply_attempts::Attempts::default(),
             events: None,
+            job_over: ends,
             status: Arc::new(|roots, job| fresh::job_status(roots, &Probes::from_proc(), job)),
         }
     }
