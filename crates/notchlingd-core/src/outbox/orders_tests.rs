@@ -21,7 +21,9 @@ const SEEDS: &str = "NOTCHLING_QUEUE_SEEDS";
 const EACH_RUN: u64 = 60;
 const RETRIED: u64 = 1_000_000;
 const EACH_RETRIED: u64 = 10;
-const FOUND_A_FAULT: [u64; 8] = [110, 340, 409, 742, 822, 6_003, 15_165, 16_249];
+const FOUND_A_FAULT: [u64; 11] = [
+    110, 340, 409, 742, 822, 860, 6_003, 15_165, 16_249, 1_000_014, 1_000_224,
+];
 const MOST_PASSES: usize = 30_000;
 const SECOND: i64 = 1_000;
 const MINUTE: i64 = 60 * SECOND;
@@ -302,6 +304,7 @@ impl World {
         self.due = [None, None];
         self.shared.quits.store(false, Ordering::SeqCst);
         self.shared.twice.store(false, Ordering::SeqCst);
+        self.shared.taking.store(false, Ordering::SeqCst);
         *self.shared.presses.lock().unwrap() = None;
         for n in 0..2 {
             self.shared.with(n, |life| life.resumed = false);
@@ -407,7 +410,7 @@ impl World {
 
     fn fault(&self) -> Option<Fault> {
         let mut book = self.shared.book.lock().unwrap();
-        book.is_checked(&self.shared.store);
+        book.is_checked(&self.shared.store, &JOBS);
         book.found()
     }
 

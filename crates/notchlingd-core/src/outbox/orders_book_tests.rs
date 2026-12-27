@@ -9,6 +9,7 @@ pub(super) enum Rule {
     Stopped,
     Order,
     NotStuck,
+    Behind,
     OneProcess,
     NoSpin,
 }
@@ -28,6 +29,8 @@ struct Told {
     retries: usize,
     away: bool,
     may_be_in: bool,
+    inside: usize,
+    settled: bool,
     changed: bool,
 }
 
@@ -35,6 +38,9 @@ struct Told {
 pub(super) struct Book {
     told: Vec<Told>,
     fault: Option<Fault>,
+    spells: HashSet<(String, Option<i64>)>,
+    streaks: [Vec<usize>; 2],
+    steps: usize,
 }
 
 pub(super) fn words_in(text: &str) -> Vec<String> {
@@ -70,6 +76,8 @@ impl Book {
             retries: 0,
             away: false,
             may_be_in: false,
+            inside: 0,
+            settled: false,
             changed,
         });
     }
@@ -82,11 +90,14 @@ impl Book {
         }
     }
 
-    pub(super) fn hidden(&mut self, words: &[String]) {
-        self.each(words, |told| told.may_be_in = true);
+    pub(super) fn hidden(&mut self, words: &[String], inside: &[String]) {
+        self.each(words, |told| {
+            told.may_be_in = true;
+            told.inside = inside.iter().filter(|text| **text == told.words).count();
+        });
     }
 
-    pub(super) fn taken_away(&mut self, words: &[String], state: State) {
+    pub(super) fn taken_away(&mut self, words: &[String], state: State, inside: &[String]) {
         let may_be_in = matches!(state, State::Unsure | State::InQueue);
         let read = |told: &&Told| told.reached > 0 && words.contains(&told.words);
         let read = self.told.iter().find(read).map(|told| told.words.clone());
@@ -94,10 +105,10 @@ impl Book {
             let what = format!("{words:?} was taken away after the session read it");
             self.fault(Rule::TakenBack, what);
         }
-        self.each(words, |told| match may_be_in {
-            true => told.may_be_in = true,
-            false => told.away = true,
-        });
+        match may_be_in {
+            true => self.hidden(words, inside),
+            false => self.each(words, |told| told.away = true),
+        }
     }
 
     pub(super) fn sent_again(&mut self, words: &[String], state: State) {
@@ -128,6 +139,13 @@ impl Book {
                 let what = format!("{words:?} was taken away and reached the session");
                 self.fault(Rule::TakenBack, what);
             }
+            if told.may_be_in {
+                self.told[at].inside = told.inside.saturating_sub(1);
+            }
+            if told.may_be_in && told.inside == 0 {
+                let what = format!("{words:?} was sent after it was removed as unsure");
+                self.fault(Rule::TakenBack, what);
+            }
             if told.reached > 1 + told.retries {
                 let what = format!("{words:?} reached the session {} times", told.reached);
                 self.fault(Rule::Once, what);
@@ -139,9 +157,32 @@ impl Book {
         }
     }
 
-    pub(super) fn is_checked(&mut self, store: &OutboxStore) {
+    pub(super) fn notes_the_unsure(&mut self, store: &OutboxStore, jobs: &[&str]) {
+        for row in store.list(None).unwrap() {
+            let n = jobs.iter().position(|job| *job == row.session).unwrap();
+            if row.state == State::Unsure && self.spells.insert((row.id, row.attempt_ms)) {
+                self.streaks[n].push(self.steps);
+            }
+        }
+    }
+
+    fn notes_the_sent(&mut self, shown: &HashSet<String>) {
+        for told in &mut self.told {
+            let by_user = told.away || told.may_be_in;
+            if told.settled || by_user || told.reached == 0 || shown.contains(&told.words) {
+                continue;
+            }
+            told.settled = true;
+            self.streaks[told.session].retain(|at| *at == self.steps);
+        }
+        self.steps += 1;
+    }
+
+    pub(super) fn is_checked(&mut self, store: &OutboxStore, jobs: &[&str]) {
+        self.notes_the_unsure(store, jobs);
         let rows = store.list(None).unwrap();
         let shown: HashSet<String> = rows.iter().flat_map(|row| words_in(&row.text)).collect();
+        self.notes_the_sent(&shown);
         let lost = self.told.iter().find(|told| {
             let settled = told.away || told.may_be_in || told.reached > 0;
             !settled && !shown.contains(&told.words)
@@ -153,10 +194,18 @@ impl Book {
     }
 
     pub(super) fn is_settled(&mut self, store: &OutboxStore, jobs: &[&str]) {
-        for job in jobs {
+        self.notes_the_unsure(store, jobs);
+        for (n, job) in jobs.iter().enumerate() {
             let rows = store.list(Some(job)).unwrap();
+            let waits = |row: &&Row| matches!(row.state, State::Queued | State::Waiting);
+            let behind = rows.iter().find(waits).map(|row| row.text.clone());
             let in_queue = rows.into_iter().find(|row| row.state == State::InQueue);
             let head = store.head(job).unwrap();
+            let unsure = head.as_ref().filter(|row| row.state == State::Unsure);
+            if let (Some(row), Some(behind), true) = (unsure, behind, self.streaks[n].len() < 2) {
+                let what = format!("{behind:?} waits behind {:?} for good", row.text);
+                self.fault(Rule::Behind, what);
+            }
             let stuck = in_queue.or(head.filter(|row| !needs_the_user(row.state)));
             if let Some(row) = stuck {
                 let what = format!("{:?} still is {:?} {:?}", row.text, row.state, row.why);

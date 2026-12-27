@@ -10,6 +10,10 @@ pub(crate) fn message_of(row: &Row) -> Message {
     Message::parse(&row.text, Path::is_file)
 }
 
+pub(crate) fn anchor_file(row: &Row) -> Option<&str> {
+    row.anchor.as_ref()?.file.as_deref()
+}
+
 pub(crate) fn is_clear(message: &Message) -> bool {
     message
         .command
@@ -76,11 +80,17 @@ pub(crate) fn count_anchored(
         return None;
     }
     let now = count_row(files, agent, path, row, message, (0, until_ms))?;
-    Some(match row.anchor {
-        Some(_) => Seen {
-            taken: now.taken + before.taken,
-            enqueued: now.enqueued + before.enqueued,
-        },
-        None => now,
+    let Some(anchor) = &row.anchor else {
+        return Some(now);
+    };
+    let left = anchor.file.as_deref().filter(|_| !is_clear(message));
+    let left = left.and_then(|file| {
+        let span = (anchor.slack_ms, until_ms);
+        count_row(files, agent, file, row, message, span)
+    });
+    let left = left.unwrap_or(before);
+    Some(Seen {
+        taken: now.taken + left.taken.max(before.taken),
+        enqueued: now.enqueued + left.enqueued.max(before.enqueued),
     })
 }

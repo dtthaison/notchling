@@ -10,7 +10,7 @@ use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::outbox_postman::{Couriers, Next, Postmen};
 use crate::outbox_runners::{link_agy, link_codex, AgyCourier, CodexCourier};
 use crate::outbox_testkit::Script;
-use notchling_engine::outbox::{OutboxStore, Row, State, TryEnd, Via, Why};
+use notchling_engine::outbox::{OutboxStore, Row, State, TryEnd, Via, Why, UNSURE_HOLD_MS};
 use notchling_engine::sessions::Roots;
 use notchling_engine::tools::codex::fake::FakeRun;
 use notchling_engine::tools::codex::plan::Pick;
@@ -649,3 +649,38 @@ mod take_back;
 
 #[path = "take_back_conformance_tests.rs"]
 mod take_back_conformance;
+
+fn goes_after_one_that_is_unsure_again(b: &Bench, id: &str) -> Row {
+    let first = b.send(id, "first");
+    let (store, from) = (b.outbox.store(), [State::Sending]);
+    store.take(&first.id, T0).unwrap().unwrap();
+    let why = Some(Why::NotFound);
+    let moved = store.set_state(&first.id, &from, State::Unsure, why, None, T0);
+    assert!(moved.unwrap());
+    let call = |op: &str| b.outbox.call(&app(), op, &json!({"id": first.id}));
+    call(ops::OUTBOX_RESEND).unwrap();
+    let second = b.send(id, "second");
+    assert!(call(ops::OUTBOX_REMOVE).is_err());
+    let again = b.row(&first.id).unwrap();
+    assert_eq!((again.state, again.why), (State::Unsure, why));
+    let aside_at = again.aside_at_ms.expect("it steps aside by itself");
+    assert_eq!(aside_at, again.updated_ms + UNSURE_HOLD_MS);
+    let mut postman = b.postmen.postman(&first.session);
+    postman.pass(b.at(aside_at));
+    assert_eq!(b.row(&second.id), None, "the next one was sent");
+    b.row(&first.id).unwrap()
+}
+
+#[test]
+fn a_hosted_message_behind_one_that_is_unsure_again_goes_after_the_usual_time() {
+    let c = codex("unsure-again");
+    c.s.spawner.push(FakeRun::ok(&[TURN_STARTED, DONE]));
+    let kept = goes_after_one_that_is_unsure_again(&c.b, &c.id);
+    assert!(kept.aside_ms.is_some());
+    c.s.idle();
+    let a = agy();
+    let process = a.rig.loaded();
+    let kept = goes_after_one_that_is_unsure_again(&a.b, ROW);
+    assert!(kept.aside_ms.is_some());
+    assert_eq!(process.requests("session/prompt").len(), 1);
+}

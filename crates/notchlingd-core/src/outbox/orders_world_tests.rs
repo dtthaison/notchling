@@ -1,4 +1,4 @@
-use super::book::{Book, Rule};
+use super::book::{words_in, Book, Rule};
 use super::users::Deed;
 use crate::acting_ops_tests::{row, KeyHook, PROMPT};
 use crate::outbox_postman::{Couriers, Postmen};
@@ -128,6 +128,7 @@ pub(super) struct Shared {
     pub(super) stops_next: Mutex<Vec<usize>>,
     pub(super) presses: Mutex<Option<String>>,
     pub(super) twice: AtomicBool,
+    pub(super) taking: AtomicBool,
     asks: Mutex<Option<String>>,
     pub(super) own: Mutex<HashMap<String, String>>,
     daemon: Mutex<Option<Arc<Daemon>>>,
@@ -248,6 +249,7 @@ impl Shared {
             stops_next: Mutex::default(),
             presses: Mutex::default(),
             twice: AtomicBool::new(false),
+            taking: AtomicBool::new(false),
             asks: Mutex::default(),
             own: Mutex::default(),
             daemon: Mutex::new(None),
@@ -423,6 +425,16 @@ impl Shared {
             json!({"type": "user", "uuid": "u", "message": message}),
         );
         self.begins_a_turn(life);
+    }
+
+    pub(super) fn last_in_queue(&self, n: usize) -> Option<String> {
+        self.lives.lock().unwrap()[n].queue.last().cloned()
+    }
+
+    pub(super) fn words_inside(&self, n: usize) -> Vec<String> {
+        let lives = self.lives.lock().unwrap();
+        let texts = lives[n].queue.iter().chain([&lives[n].boxed]);
+        texts.flat_map(|text| words_in(text)).collect()
     }
 
     pub(super) fn takes(&self, n: usize, text: &str) {

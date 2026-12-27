@@ -156,3 +156,38 @@ fn a_database_from_before_the_earlier_copy_gets_the_column_and_keeps_its_rows() 
         .unwrap();
     assert_eq!(version, crate::store::SCHEMA);
 }
+
+#[test]
+fn a_message_put_back_to_unsure_steps_aside_after_the_usual_time() {
+    for tool in [Tool::Claude, Tool::Codex, Tool::Antigravity] {
+        let store = OutboxStore::in_memory_for_tests();
+        let id = unsure(&store, tool, Why::NotFound, 10).id;
+        let queued = retry(&store, &id, 20);
+        assert!(store.back_to_unsure(&queued, 1_000).unwrap());
+        let again = row(&store, &id);
+        let planned = Some(1_000 + UNSURE_HOLD_MS);
+        assert_eq!(again.aside_at_ms, planned, "{tool:?}");
+    }
+}
+
+#[test]
+fn a_message_put_back_to_unsure_behind_another_unsure_one_holds_as_any_second_in_a_row() {
+    let store = OutboxStore::in_memory_for_tests();
+    unsure(&store, Tool::Claude, Why::NotFound, 10);
+    let second = unsure(&store, Tool::Claude, Why::NotFound, 20);
+    assert_eq!(second.aside_at_ms, None);
+    let queued = retry(&store, &second.id, 30);
+    assert!(store.back_to_unsure(&queued, 1_000).unwrap());
+    assert_eq!(row(&store, &second.id).aside_at_ms, None);
+}
+
+#[test]
+fn a_message_shown_to_the_one_who_removes_it_stays_while_its_earlier_copy_may_be_in() {
+    let store = OutboxStore::in_memory_for_tests();
+    let id = unsure(&store, Tool::Codex, Why::NotFound, 10).id;
+    let queued = retry(&store, &id, 20);
+    assert_eq!(store.remove_unmoved(&queued), Ok(Change::Busy));
+    assert!(store.back_to_unsure(&queued, 30).unwrap());
+    let again = row(&store, &id);
+    assert_eq!(store.remove_unmoved(&again), Ok(Change::Done));
+}

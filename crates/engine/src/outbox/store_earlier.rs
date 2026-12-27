@@ -63,7 +63,8 @@ impl OutboxStore {
         self.lock()
             .execute(
                 "UPDATE outbox SET attempt_ms = ?5, seen_before = ?6, queued_before = ?7,
-                     anchor_file = ?8, anchor_slack_ms = ?9, held_by = ?10, hold_ms = NULL
+                     anchor_file = ?8, anchor_slack_ms = ?9, held_by = ?10, hold_ms = NULL,
+                     strike = 0
                  WHERE id = ?1 AND updated_ms = ?2 AND state = ?3 AND tries = ?4",
                 params![
                     seen.id,

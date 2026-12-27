@@ -682,6 +682,9 @@ impl OutboxStore {
         if !unmoved(&row, seen) || row.text != seen.text || row.options != seen.options {
             return Ok(Change::Stale);
         }
+        if row.copy_may_be_in() {
+            return Ok(Change::Busy);
+        }
         tx.execute("DELETE FROM outbox WHERE id = ?1", [&seen.id])
             .map_err(db_err)?;
         tx.commit().map_err(db_err)?;

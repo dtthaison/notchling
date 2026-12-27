@@ -1,4 +1,4 @@
-use crate::outbox_anchor::{count_anchored, count_row, is_clear, message_of};
+use crate::outbox_anchor::{anchor_file, count_anchored, count_row, is_clear, message_of};
 use crate::outbox_courier::{live_files, real_clock, Clock, JobFiles};
 use crate::outbox_postman::{baseline, Baseline, Verifier};
 use crate::outbox_running::still_runs;
@@ -242,7 +242,7 @@ impl TranscriptVerifier {
         let gone = watch.changed || holder == Holder::Gone;
         let over = gone || state.as_deref() == Some("stopped");
         if let (Some(path), Some(agent)) = (watch.path.clone(), watch.agent.clone()) {
-            let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+            let size = size_of(&path) + anchor_file(row).map_or(0, size_of);
             let folder = Path::new(&path)
                 .parent()
                 .and_then(|dir| std::fs::metadata(dir).ok())
@@ -299,14 +299,14 @@ impl TranscriptVerifier {
     }
 }
 
+fn size_of(path: &str) -> u64 {
+    std::fs::metadata(path).map_or(0, |m| m.len())
+}
+
 fn listing_of(row: &Row, path: &str, message: &Message, since_ms: Option<i64>) -> Listing {
     let read = |file: &str| queue_lists(file, message, since_ms).unwrap_or_default();
     let listing = read(path);
-    let earlier = row
-        .anchor
-        .as_ref()
-        .and_then(|anchor| anchor.file.as_deref());
-    match earlier.filter(|file| *file != path && !listing.waits) {
+    match anchor_file(row).filter(|file| *file != path && !listing.waits) {
         Some(file) => Listing {
             lost: listing.lost || (!listing.again && read(file).lost),
             ..listing
@@ -462,12 +462,13 @@ impl Verifier for TranscriptVerifier {
             held_by: earlier.held_by,
             ..row.clone()
         };
+        let ended = self.files.held(&row.session).holder == Holder::Gone;
         let (mut watch, before) = (Watch::default(), baseline(&tried));
         let listed = self.refresh(&tried, &mut watch, before, (self.clock)());
         let Some(seen) = watch.seen.filter(|seen| seen.taken <= before.taken) else {
             return false;
         };
-        let gone = watch.changed || self.files.held(&row.session).holder == Holder::Gone;
+        let gone = ended || watch.changed;
         let no_trace = seen.enqueued <= before.enqueued && !typed_command(row.tool, &row.text);
         listed == Listed::Lost || (gone && no_trace)
     }

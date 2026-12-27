@@ -36,6 +36,9 @@ pub(super) enum Deed {
 
 impl Shared {
     fn row(&self, pick: u8) -> Option<Row> {
+        let mut book = self.book.lock().unwrap();
+        book.notes_the_unsure(&self.store, &JOBS);
+        drop(book);
         let rows = self.store.list(None).unwrap();
         let at = usize::from(pick).checked_rem(rows.len())?;
         rows.into_iter().nth(at)
@@ -99,7 +102,10 @@ impl Shared {
             args["from"] = json!(from);
         }
         if self.calls(&row.session, ops::OUTBOX_REMOVE, &args).is_ok() {
-            self.book.lock().unwrap().taken_away(&named, row.state);
+            let n = JOBS.iter().position(|job| *job == row.session).unwrap();
+            let inside = self.words_inside(n);
+            let mut book = self.book.lock().unwrap();
+            book.taken_away(&named, row.state, &inside);
         }
     }
 
@@ -115,8 +121,9 @@ impl Shared {
         }
         if self.calls(&row.session, ops::OUTBOX_EDIT, &args).is_ok() {
             let n = JOBS.iter().position(|job| *job == row.session).unwrap();
+            let inside = self.words_inside(n);
             let mut book = self.book.lock().unwrap();
-            book.taken_away(&named, row.state);
+            book.taken_away(&named, row.state, &inside);
             book.sent(n, &row, &words, true);
         }
     }
@@ -129,30 +136,47 @@ impl Shared {
     }
 
     fn user_takes_back(&self, n: usize) {
+        if self.taking.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let in_queue = self.last_in_queue(n);
         let rows = self.store.list(Some(JOBS[n])).unwrap();
         let waits =
             |row: &Row| matches!(row.state, State::Queued | State::Waiting | State::Sending);
         let newest = rows.into_iter().rev().find(waits);
         let args = json!({"id": ROWS[n]});
         let acting = self.daemon().r.acting.clone();
-        let taken = self.at(JOBS[n], || {
+        let answer = self.at(JOBS[n], || {
             acting.call(&app(), ops::SESSION_TAKE_BACK, &args)
         });
-        if let (Ok(_), Some(row)) = (taken, newest) {
+        self.taking.store(false, Ordering::SeqCst);
+        if !answer.is_ok_and(|said| said["taken"] == json!(true)) {
+            return;
+        }
+        let taken = match newest {
+            Some(row) => Some((row.text, row.state)),
+            None => in_queue.map(|text| (text, State::Queued)),
+        };
+        if let Some((text, state)) = taken {
+            let inside = self.words_inside(n);
             let mut book = self.book.lock().unwrap();
-            book.taken_away(&words_in(&row.text), row.state);
+            book.taken_away(&words_in(&text), state, &inside);
         }
     }
 
     fn user_discards(&self, n: usize) {
+        let mut book = self.book.lock().unwrap();
+        book.notes_the_unsure(&self.store, &JOBS);
+        drop(book);
         let rows = self.store.list(Some(JOBS[n])).unwrap();
         let args = json!({"session": ROWS[n]});
         if self.calls(JOBS[n], ops::OUTBOX_DISCARD, &args).is_ok() {
+            let inside = self.words_inside(n);
             let mut book = self.book.lock().unwrap();
             for row in rows.iter().filter(|row| row.state != State::Sending) {
                 match row.earlier {
-                    Some(_) => book.hidden(&words_in(&row.text)),
-                    None => book.taken_away(&words_in(&row.text), row.state),
+                    Some(_) => book.hidden(&words_in(&row.text), &inside),
+                    None => book.taken_away(&words_in(&row.text), row.state, &inside),
                 }
             }
         }

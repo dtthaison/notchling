@@ -77,6 +77,7 @@ pub struct FakeFiles {
     pub shared_name: AtomicBool,
     pub ended: Mutex<HashMap<String, Ended>>,
     pub slow: Mutex<Option<(Arc<AtomicI64>, i64)>>,
+    pub at_holder: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     pub during: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
@@ -127,6 +128,10 @@ impl JobFiles for FakeFiles {
         set.or_else(|| queue_state_since(transcript, since_ms))
     }
     fn holder(&self, job: &str) -> Holder {
+        let step = self.at_holder.lock().unwrap().pop();
+        if let Some(step) = step {
+            step();
+        }
         if self.unread.load(Ordering::SeqCst) {
             return Holder::Unread;
         }

@@ -1,9 +1,10 @@
-use super::tests::{enqueue, env, operation, set_process, user, Env};
+use super::tests::{append, enqueue, env, operation, set_process, user, Env};
 use crate::acting_ops_tests::app;
 use crate::op_group::OpGroup;
+use crate::outbox_courier::JobFiles;
 use crate::outbox_postman::Verifier;
 use crate::outbox_testkit::{IDLE, T0};
-use notchling_engine::outbox::{Row, State, Why};
+use notchling_engine::outbox::{Row, State, Why, UNSURE_HOLD_MS};
 use notchling_local_api::{ops, ApiError};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
@@ -192,4 +193,74 @@ fn discard_drops_a_retried_message_as_it_drops_an_unsure_one() {
     let answer = call(&e, ops::OUTBOX_DISCARD, &args).unwrap();
     assert_eq!(answer, json!({"discarded": 1}));
     assert_eq!(e.state(&row.id), None);
+}
+
+#[test]
+fn a_message_behind_one_that_is_unsure_again_goes_after_the_usual_time() {
+    for act in ACTS {
+        let mut e = env();
+        let row = typed_and_not_proven(&mut e, &["first"]);
+        retried_and_not_typed(&e, &row);
+        is_unsure_again(&e, &row, act.on(&e, &row));
+        let again = e.r.row(&row.id).unwrap();
+        let planned = Some(again.updated_ms + UNSURE_HOLD_MS);
+        assert_eq!(again.aside_at_ms, planned, "{act:?}");
+        let next = e.r.send("job-idle", "second");
+        e.r.refuse.store(false, Ordering::SeqCst);
+        e.r.files.set_status(IDLE, "busy");
+        let at = again.updated_ms - T0 + UNSURE_HOLD_MS;
+        e.pass(at - SECOND);
+        assert_eq!(e.state(&next.id), Some((State::Queued, None)), "{act:?}");
+        e.pass(at);
+        assert_eq!(e.r.typed().matches("second").count(), 1, "{act:?}");
+        assert_eq!(e.r.typed().matches("first").count(), 0, "{act:?}");
+        assert_eq!(e.state(&row.id), UNSURE, "it keeps its buttons");
+    }
+}
+
+type Step = Box<dyn FnOnce() + Send>;
+
+#[test]
+fn a_first_copy_read_just_before_the_session_ends_is_seen_whenever_the_look_runs() {
+    for looks_before in 0..3 {
+        let mut e = env();
+        let row = typed_and_not_proven(&mut e, &["first"]);
+        retried_and_not_typed(&e, &row);
+        let (path, files) = (e.path.clone(), e.r.files.clone());
+        let ends: Step = Box::new(move || {
+            append(&path, &[user(2 * SECOND, "first")]);
+            files.processes.lock().unwrap().remove(IDLE);
+        });
+        let mut steps = vec![ends];
+        steps.extend((0..looks_before).map(|_| Box::new(|| ()) as Step));
+        *e.r.files.at_holder.lock().unwrap() = steps;
+        let answer = Act::Remove.on(&e, &row);
+        assert!(answer.is_err(), "after {looks_before} looks: {answer:?}");
+        assert!(e.r.row(&row.id).is_some());
+    }
+}
+
+#[test]
+fn a_first_copy_that_landed_in_the_file_before_a_clear_is_still_found() {
+    for (act, landed) in ACTS.into_iter().flat_map(|act| [(act, false), (act, true)]) {
+        let mut e = env();
+        let row = typed_and_not_proven(&mut e, &["first"]);
+        retried_and_not_typed(&e, &row);
+        let lines = [user(2 * SECOND, "first")];
+        e.now(3 * SECOND, if landed { &lines } else { &[] });
+        let next = e.path.with_file_name("next.jsonl");
+        append(&next, &[user(4 * SECOND, "/clear")]);
+        e.r.files.born_at(&next, T0 + 4 * SECOND);
+        let mut agent = e.r.files.row(IDLE).unwrap();
+        agent.transcript_path = Some(next.to_string_lossy().into_owned());
+        e.r.files.put(IDLE, agent);
+        ends(&e);
+        let answer = act.on(&e, &row);
+        assert_eq!(answer.is_ok(), !landed, "{act:?}: {answer:?}");
+        if landed {
+            is_unsure_again(&e, &row, answer);
+            e.pass(20 * SECOND);
+            assert_eq!(e.state(&row.id), None, "found, so sent");
+        }
+    }
 }

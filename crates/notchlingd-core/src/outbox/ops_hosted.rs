@@ -365,6 +365,13 @@ impl OutboxOps {
                 }
             }
         }
+        if granted && row.copy_may_be_in() {
+            self.settles_earlier(id, Named::Whole)?;
+            match self.store.get(id).map_err(|_| save_failed())? {
+                Some(settled) => row = settled,
+                None => return Ok(Tried::Missing),
+            }
+        }
         let hosted = is_notchling_row(&row.session) && row.state != State::Unsure;
         let queued = matches!(row.state, State::Queued | State::Waiting | State::InQueue);
         match row.state {
