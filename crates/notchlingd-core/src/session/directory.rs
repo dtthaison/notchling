@@ -1,5 +1,7 @@
 use crate::agent_launch::Listed;
 use notchling_agent::defaults::Defaults;
+use notchling_engine::contract::session_start::{self, Models};
+use notchling_engine::contract::Tool as ToolId;
 use notchling_engine::control::slash::SlashCommand;
 use notchling_engine::sessions::fresh::Later;
 use notchling_local_api::ApiError;
@@ -11,6 +13,13 @@ pub enum Offered {
     Loading,
     #[default]
     Closed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fit {
+    Offered,
+    Unknown,
+    Instead(Vec<String>),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,7 +66,7 @@ pub trait Directory: Send + Sync {
     }
     fn organization(&self, folder: &str) -> String;
     fn trusted(&self, tool: &str, folder: &str) -> bool;
-    fn folder_exists(&self, folder: &str) -> bool;
+    fn real_folder(&self, folder: &str) -> Option<String>;
     fn endpoint(&self, name: &str) -> Option<Listed>;
     fn session_endpoint(&self, _id: &str) -> Option<String> {
         None
@@ -68,8 +77,11 @@ pub trait Directory: Send + Sync {
     fn agent_defaults(&self) -> Defaults {
         Defaults::default()
     }
-    fn offered_instead(&self, _model: &str) -> Option<Vec<String>> {
+    fn offered_instead(&self, _tool: ToolId, _model: &str) -> Option<Vec<String>> {
         None
+    }
+    fn fit(&self, _tool: ToolId, _model: Option<&str>, _effort: Option<&str>) -> Fit {
+        Fit::Unknown
     }
     fn slash_commands(&self, _target: &Target) -> Option<Vec<SlashCommand>> {
         None
@@ -82,8 +94,12 @@ pub trait Directory: Send + Sync {
     }
 }
 
-pub(crate) fn check_model(dir: &dyn Directory, model: Option<&str>) -> Result<(), ApiError> {
-    let Some(names) = model.and_then(|model| dir.offered_instead(model)) else {
+pub(crate) fn check_model(
+    dir: &dyn Directory,
+    tool: ToolId,
+    model: Option<&str>,
+) -> Result<(), ApiError> {
+    let Some(names) = model.and_then(|model| dir.offered_instead(tool, model)) else {
         return Ok(());
     };
     let names = names.join(", ");
@@ -92,4 +108,28 @@ pub(crate) fn check_model(dir: &dyn Directory, model: Option<&str>) -> Result<()
             .with_reason("bad_value")
             .with_field("field", json!("model")),
     )
+}
+
+pub(crate) fn check_listed(
+    dir: &dyn Directory,
+    tool: ToolId,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<bool, ApiError> {
+    check_model(dir, tool, model)?;
+    let picks = model.is_some() || effort.is_some();
+    if !picks || session_start::of(tool).models() != Models::Listed {
+        return Ok(true);
+    }
+    match dir.fit(tool, model, effort) {
+        Fit::Offered => Ok(true),
+        Fit::Unknown => Ok(false),
+        Fit::Instead(names) => {
+            let names = names.join(", ");
+            let said = format!("That effort isn't offered. Use one of: {names}.");
+            Err(ApiError::bad_request(said)
+                .with_reason("bad_value")
+                .with_field("field", json!("effort")))
+        }
+    }
 }

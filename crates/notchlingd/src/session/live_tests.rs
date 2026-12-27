@@ -22,3 +22,28 @@ fn the_defaults_come_from_the_settings_beside_the_endpoints_file() {
     assert_eq!(got.mode.as_deref(), Some("edits"));
     assert_eq!(defaults_beside(None), Defaults::default());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_is_named_by_where_its_links_lead() {
+    let tmp = TempDir::new("live-real-folder");
+    std::fs::create_dir_all(tmp.path("one")).unwrap();
+    std::fs::create_dir_all(tmp.path("two")).unwrap();
+    std::fs::write(tmp.path("file"), "x").unwrap();
+    let text = |path: &Path| path.to_str().unwrap().to_string();
+    let one = std::fs::canonicalize(tmp.path("one")).unwrap();
+    let two = std::fs::canonicalize(tmp.path("two")).unwrap();
+    let link = tmp.path("link");
+    std::os::unix::fs::symlink(&one, &link).unwrap();
+    assert_eq!(resolved(&text(&one)), Some(text(&one)));
+    assert_eq!(resolved(&text(&link)), Some(text(&one)));
+    std::fs::remove_dir(&one).unwrap();
+    assert_eq!(resolved(&text(&link)), None, "it leads nowhere");
+    std::os::unix::fs::symlink(&two, &one).unwrap();
+    assert_eq!(
+        resolved(&text(&one)),
+        Some(text(&two)),
+        "it leads elsewhere"
+    );
+    assert_eq!(resolved(&text(&tmp.path("file"))), None);
+}

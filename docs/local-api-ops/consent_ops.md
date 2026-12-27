@@ -27,7 +27,7 @@ The `notchling` commands (`consent_cli.rs`). Exit codes: 0 the request was appli
 
 | Command | Op | Notes |
 | --- | --- | --- |
-| `notchling consent <id> [--wait] [--timeout <seconds>] [--json]` | `consent.get` | Without `--wait` it asks once. With it, it asks in slices of 25 s until the request closes or the timeout (default 900 s) passes, and survives a daemon restart. Exit 0 prints the request; any other exit reports a failure with reason `needs_consent`, `denied`, `cancelled`, `expired`, `withdrawn` or `failed`, and the request. |
+| `notchling consent <id> [--wait] [--timeout <seconds>] [--json]` | `consent.get` | Without `--wait` it asks once. With it, it asks in slices of 25 s until the request closes or the timeout (default 900 s) passes, and survives a daemon restart. Exit 0 prints the request; any other exit reports a failure with reason `needs_consent`, `denied`, `cancelled`, `expired`, `withdrawn` or `failed`, and the request. An `applied` request whose session started without its first message or handoff (`result.messageQueued: false`) is exit 1, `failed`, too, and names `session reply` for it. |
 | `notchling consents [--json]` | `consent.mine` | One line per request: `id  state  kind target`. |
 | `notchling consent cancel <id> [--json]` | `consent.cancel` | Exit 1 with the request when it had already closed. |
 

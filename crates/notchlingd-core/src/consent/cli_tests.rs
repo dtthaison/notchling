@@ -71,3 +71,53 @@ fn a_deny_with_a_note_prints_the_note_exits_denied_and_the_json_carries_it() {
     let plain = failure_of(&json!({"id": "c1", "state": "denied"}), ops::CONSENT_GET);
     assert_eq!(plain.message, "The user denied this request.");
 }
+
+fn applied(result: Value) -> Value {
+    json!({"id": "c1", "kind": "session", "target": "a", "state": "applied", "result": result})
+}
+
+#[test]
+fn an_applied_start_whose_first_message_was_lost_is_a_failure_that_names_the_reply() {
+    let start = |queued: Value| json!({"session": "s1", "started": true, "messageQueued": queued});
+    let lost = failure_in(&applied(start(json!(false))), ops::CONSENT_GET).expect("a failure");
+    assert_eq!(lost.exit, contract::FAILED);
+    assert_eq!(lost.reason, "failed");
+    let human = lost.human.clone().unwrap();
+    assert!(human.contains("wasn't delivered"), "{human}");
+    assert!(human.contains("session reply s1"), "{human}");
+    let told = lost.to_value();
+    let error = &told["error"];
+    assert_eq!(error["exit"], contract::FAILED);
+    assert_eq!(error["request"]["result"]["session"], "s1");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("session reply <id>"), "{message}");
+    for fine in [start(json!(true)), start(Value::Null), Value::Null] {
+        assert_eq!(failure_in(&applied(fine), ops::CONSENT_GET), None);
+    }
+    let waits = failure_in(&json!({"id": "c1", "state": "waiting"}), ops::CONSENT_GET);
+    assert_eq!(waits.expect("a failure").exit, contract::PENDING);
+}
+
+#[test]
+fn a_continue_whose_handoff_was_lost_names_the_new_session_and_not_a_placeholder() {
+    let handoff = |queued: bool| {
+        let result = json!({"jobId": "j2", "continuedFrom": "s1", "handoff": true,
+            "messageQueued": queued});
+        applied(result)
+    };
+    let lost = failure_in(&handoff(false), ops::SESSION_CONTINUE).expect("a failure");
+    assert_eq!(lost.exit, contract::FAILED);
+    let human = lost.human.clone().unwrap();
+    assert!(human.contains("session reply j2"), "{human}");
+    assert!(human.contains("handoff"), "{human}");
+    assert!(!human.contains("<id>"), "{human}");
+    assert!(!human.contains("first message"), "{human}");
+    let told = lost.to_value();
+    let message = told["error"]["message"].as_str().unwrap();
+    assert!(message.contains("handoff"), "{message}");
+    assert!(message.contains("jobId"), "{message}");
+    assert_eq!(told["error"]["request"]["result"]["jobId"], "j2");
+    for fine in [handoff(true), applied(json!({"jobId": "j2"}))] {
+        assert_eq!(failure_in(&fine, ops::SESSION_CONTINUE), None, "{fine}");
+    }
+}

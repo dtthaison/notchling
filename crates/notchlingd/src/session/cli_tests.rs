@@ -310,9 +310,50 @@ fn terminal_needs_the_agent_tool_and_session_new() {
 }
 
 #[test]
-fn the_usage_names_terminal_and_the_notchling_word() {
-    assert!(USAGE.contains("--tool claude|agent|notchling"));
+fn the_usage_names_every_tool_a_session_starts_in() {
+    assert!(USAGE.contains("--tool claude|codex|agy|agent|notchling"));
     assert!(USAGE.contains("[--terminal]"));
+}
+
+#[test]
+fn new_starts_every_tool_with_its_first_message() {
+    for tool in Tool::PROVIDERS {
+        let said = [
+            "new",
+            "/w",
+            "--tool",
+            tool.name(),
+            "--model",
+            "m",
+            "--message",
+            "fix it",
+        ];
+        let body = request_body(&parse(&words(&said)).unwrap());
+        assert_eq!(body["tool"], tool.name());
+        assert_eq!(body["message"], "fix it");
+    }
+}
+
+#[test]
+fn new_passes_the_effort_to_a_tool_that_takes_one() {
+    for word in ["codex", "agy", "agent"] {
+        let said = [
+            "new", "/w", "--tool", word, "--model", "m", "--effort", "high", "--", "fix", "it",
+        ];
+        let body = request_body(&parse(&words(&said)).unwrap());
+        assert_eq!(body["effort"], "high", "{word}");
+        assert_eq!(body["message"], "fix it", "{word}");
+    }
+    let claude = parse(&words(&["new", "/w", "--effort", "high"])).unwrap_err();
+    assert!(claude.contains("not an effort"), "{claude}");
+}
+
+#[test]
+fn a_tool_that_needs_a_first_message_is_refused_without_one() {
+    for word in ["codex", "agy"] {
+        let said = parse(&words(&["new", "/w", "--tool", word])).unwrap_err();
+        assert!(said.contains("first message"), "{said}");
+    }
 }
 
 #[test]
@@ -399,9 +440,6 @@ fn options_refuse_two_options_a_flag_with_words_and_flags_on_other_verbs() {
         &["options", "abc"][..],
         &["options", "abc", "--effort"][..],
         &["stop", "abc", "--effort", "high"][..],
-        &[
-            "new", "/w", "--tool", "agent", "--model", "m", "--effort", "high",
-        ][..],
     ] {
         assert!(parse(&words(bad)).is_err(), "{bad:?}");
     }

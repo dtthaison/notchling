@@ -18,7 +18,7 @@ const DIR: &str = "agent-launch";
 const NAMED: usize = 20;
 static LAUNCHES: AtomicU64 = AtomicU64::new(0);
 
-pub const USAGE: &str = "A Notchling Agent session takes {\"tool\": \"agent\", \"folder\": \"/absolute/path\", \"endpoint\": a saved endpoint's name, \"model\": text, \"mode\": \"plan\"|\"ask\"|\"edits\"}";
+pub use notchling_engine::contract::notchling::start::USAGE;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {

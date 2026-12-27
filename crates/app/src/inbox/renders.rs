@@ -357,6 +357,8 @@ pub fn consent_model(which: usize) -> InboxModel {
                        "args": {"tool": "claude", "folder": "/Users/maker/work/shop", "name": "/Users/maker/work/shop"}},
                       {"line": "consent-session-model", "args": {"model": "opus"}},
                       {"line": "consent-session-trusts", "args": {}},
+                      {"line": "consent-session-asks", "args": {}},
+                      {"line": "consent-session-network", "args": {}},
                       {"line": "consent-session-child", "args": {}}],
             "tool": "claude", "verified": true, "session": "0b1c2d3e4f5a", "organization": "Personal",
             "folder": "/Users/maker/work/notchling",

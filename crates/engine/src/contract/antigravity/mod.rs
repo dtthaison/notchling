@@ -1,7 +1,8 @@
 use super::subagents::Subagents;
-use super::{Capability, Provider, Support, Tool};
+use super::{Capability, Provider, Removal, Support, Tool};
 
 pub mod chrome;
+pub mod start;
 pub mod subagents;
 pub mod support;
 
@@ -12,6 +13,7 @@ pub struct AntigravityProvider;
 
 impl AntigravityProvider {
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionNewAgent,
         Capability::SessionStop,
         Capability::SessionRemove,
         Capability::SessionResume,
@@ -42,6 +44,10 @@ impl Provider for AntigravityProvider {
 
     fn wired(&self) -> &'static [Capability] {
         AntigravityProvider::WIRED
+    }
+
+    fn removal(&self) -> Removal {
+        Removal::ForGood
     }
 
     fn subagents(&self) -> &dyn Subagents {

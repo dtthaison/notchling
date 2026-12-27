@@ -314,6 +314,7 @@ impl CodexOps {
                 ErrorCode::Failed,
                 "Couldn't find the codex command. Install the Codex CLI first.",
             )
+            .with_reason("not_installed")
         })?;
         self.runs.set_command(codex, Some(path));
         self.runs.set_network(self.network_allowed());
@@ -331,6 +332,12 @@ impl CodexOps {
                 start: Self::short_arg(args, "start", "start is the app's id for this start")?,
             };
             let job = Self::short_arg(args, "job", "job is the id of a cluster job")?;
+            if args.get("check").and_then(Value::as_bool) == Some(true) {
+                return Ok(json!({"checked": true, "network": self.network_allowed()}));
+            }
+            if args.get("wait").and_then(Value::as_bool) == Some(true) {
+                return self.runs.send(request).map(sent_json).map_err(send_error);
+            }
             return self.send_new(request, named, job);
         }
         self.runs.send(request).map(sent_json).map_err(send_error)
