@@ -12,6 +12,7 @@ use std::time::Duration;
 
 pub(super) const FIRST: &str = "the first message";
 pub(super) const SECOND: &str = "the second message";
+pub(super) const EDITED: &str = "other words for it";
 pub(super) const STEP_MS: i64 = 5_000;
 pub(super) const TURN_AGAIN_MS: i64 = 15_000;
 
@@ -25,6 +26,52 @@ pub(super) fn session_of(tool: Tool) -> &'static str {
         Tool::Codex => "codex:0c0de001",
         Tool::Antigravity => "agy:0a9e0001",
         Tool::Notchling => SESSION,
+    }
+}
+
+type Once = Mutex<Option<Box<dyn FnOnce() + Send>>>;
+pub(super) type Said = Arc<Mutex<Option<Result<Value, String>>>>;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Way {
+    Remove,
+    Edit,
+    Hold,
+    TakeBack,
+}
+
+pub(super) const WAYS: [Way; 4] = [Way::Remove, Way::Edit, Way::Hold, Way::TakeBack];
+
+fn pulls(r: &Rig, tool: Tool) -> impl Fn(Way, &str) -> Result<Value, ApiError> + Send + 'static {
+    let (outbox, acting) = (r.ops.clone(), r.acting.clone());
+    let session = match tool {
+        Tool::Claude => "job-idle",
+        other => session_of(other),
+    };
+    move |way, id| {
+        let args = match way {
+            Way::Remove => json!({"id": id}),
+            Way::Edit => json!({"id": id, "text": EDITED}),
+            Way::Hold => json!({"id": id, "on": true}),
+            Way::TakeBack => json!({"id": session}),
+        };
+        match way {
+            Way::Remove => outbox.call(&app(), ops::OUTBOX_REMOVE, &args),
+            Way::Edit => outbox.call(&app(), ops::OUTBOX_EDIT, &args),
+            Way::Hold => outbox.call(&app(), ops::OUTBOX_HOLD, &args),
+            Way::TakeBack => acting.call(&app(), ops::SESSION_TAKE_BACK, &args),
+        }
+    }
+}
+
+fn message(tool: Tool, text: &str) -> New {
+    New {
+        session: session_of(tool).into(),
+        tool,
+        text: text.into(),
+        options: None,
+        via: Via::Chat,
+        clear_box: false,
     }
 }
 
@@ -75,6 +122,15 @@ struct Claude {
     writes: Arc<Mutex<Vec<String>>>,
     model: Arc<Model>,
     life: Mutex<Life>,
+    while_waking: Once,
+    once_typed: Once,
+}
+
+fn happens(once: &Once) {
+    let then = once.lock().unwrap().take();
+    if let Some(then) = then {
+        then();
+    }
 }
 
 impl Claude {
@@ -112,6 +168,7 @@ impl Claude {
 
     fn is_respawned(&self) {
         assert!(!self.runs(), "a second process on one conversation");
+        happens(&self.while_waking);
         self.starts(&mut self.life.lock().unwrap());
     }
 
@@ -153,6 +210,7 @@ impl Claude {
         let mut life = self.life.lock().unwrap();
         let new = self.writes.lock().unwrap()[life.read..].to_vec();
         life.read += new.len();
+        let mut handed = false;
         for chunk in new {
             if chunk != ENTER {
                 life.typed.push_str(&chunk);
@@ -161,9 +219,11 @@ impl Claude {
             let typed = std::mem::take(&mut life.typed);
             let text = typed.replace(PASTE_START, "").replace(PASTE_END, "");
             let text = text.replace('\r', "\n");
-            if ![FIRST, SECOND].iter().any(|own| text.contains(own)) {
+            let own = [FIRST, SECOND, EDITED];
+            if !own.iter().any(|own| text.contains(own)) {
                 continue;
             }
+            handed = true;
             self.model.handed(&text);
             if !self.runs() {
                 continue;
@@ -175,6 +235,10 @@ impl Claude {
             let entry = json!({"type": "queue-operation", "operation": "enqueue", "content": text});
             self.line(&life, entry);
             life.queue.push(text);
+        }
+        drop(life);
+        if handed {
+            happens(&self.once_typed);
         }
     }
 
@@ -396,6 +460,8 @@ impl World {
             writes: r.writes.clone(),
             model: model.clone(),
             life: Mutex::new(life),
+            while_waking: Once::default(),
+            once_typed: Once::default(),
         });
         let shown = Some(path.to_string_lossy().into_owned());
         let mut rows = r.files.rows.lock().unwrap();
@@ -437,14 +503,7 @@ impl World {
     }
 
     fn insert(&self, text: &str) -> String {
-        let new = New {
-            session: session_of(self.tool).into(),
-            tool: self.tool,
-            text: text.into(),
-            options: None,
-            via: Via::Chat,
-            clear_box: false,
-        };
+        let new = message(self.tool, text);
         self.r.ops.store().insert(&new, T0).unwrap().id
     }
 
@@ -574,15 +633,14 @@ impl World {
         assert_eq!(done.unwrap(), json!({"stopped": true}));
     }
 
-    pub(super) fn resumes_and_sends(&self, id: &str) {
+    pub(super) fn resumes_and_sends(&self, id: &str) -> Result<Value, ApiError> {
         let courier = self.courier.clone();
         let press = move |row: &Row, press| courier.resume(row, press);
         self.r.ops.set_resume(Arc::new(press));
         let claude = self.claude.clone();
         *self.r.launched.during.lock().unwrap() = Some(Box::new(move || claude.is_respawned()));
         let args = json!({"id": id, "resume": true});
-        let pressed = self.r.ops.call(&app(), ops::OUTBOX_RESEND, &args);
-        pressed.unwrap();
+        self.r.ops.call(&app(), ops::OUTBOX_RESEND, &args)
     }
 
     pub(super) fn session_comes_back(&self) {
@@ -656,8 +714,46 @@ impl World {
     }
 
     pub(super) fn remove(&self, id: &str) -> Result<Value, ApiError> {
-        let args = json!({"id": id});
-        self.r.ops.call(&app(), ops::OUTBOX_REMOVE, &args)
+        self.pulls(Way::Remove, id)
+    }
+
+    pub(super) fn pulls(&self, way: Way, id: &str) -> Result<Value, ApiError> {
+        pulls(&self.r, self.tool)(way, id)
+    }
+
+    fn pulls_later(&self, way: Way, once: &Once) -> Said {
+        let (id, tool, store) = (self.first.clone(), self.tool, self.r.ops.store().clone());
+        let (pulls, said) = (pulls(&self.r, tool), Said::default());
+        let heard = said.clone();
+        let then = move || {
+            let answer = pulls(way, &id).map_err(|refused| refused.message);
+            *heard.lock().unwrap() = Some(answer);
+            store.insert(&message(tool, SECOND), T0).unwrap();
+        };
+        *once.lock().unwrap() = Some(Box::new(then));
+        said
+    }
+
+    pub(super) fn is_pulled_while_waking(&self, way: Way) -> Said {
+        self.pulls_later(way, &self.claude.while_waking)
+    }
+
+    pub(super) fn is_pulled_once_typed(&self, way: Way) -> Said {
+        self.pulls_later(way, &self.claude.once_typed)
+    }
+
+    pub(super) fn all_ran(&self) -> Vec<String> {
+        self.model.told.lock().unwrap().ran.clone()
+    }
+
+    pub(super) fn rows(&self) -> Vec<Row> {
+        let session = session_of(self.tool);
+        self.r.ops.store().list(Some(session)).unwrap()
+    }
+
+    pub(super) fn keys_and_attaches(&self) -> (usize, usize) {
+        let keys = self.r.writes.lock().unwrap().len();
+        (keys, self.r.attached.lock().unwrap().len())
     }
 }
 

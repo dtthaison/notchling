@@ -512,7 +512,8 @@ impl ClaudeCourier {
             AtomicBool::new(false),
             AtomicBool::new(false),
         );
-        let guard = || !guarded || self.calm_now(&row.session);
+        let calm = || !guarded || self.calm_now(&row.session);
+        let guard = || calm() && self.begins_typing(row);
         let mut trail = Vec::new();
         let played = {
             let mut wrapped = Guarded {
@@ -548,7 +549,9 @@ impl ClaudeCourier {
             self.acting.attempts.note(&agent.id, text, began);
         }
         if refused.load(Ordering::SeqCst) {
-            self.note(row, agent, Some(FailWhy::NotIdle), respawn);
+            if !self.taken_back(row) {
+                self.note(row, agent, Some(FailWhy::NotIdle), respawn);
+            }
             return (TryEnd::NotIdle, tried, None);
         }
         match played {
@@ -708,6 +711,9 @@ impl Courier for ClaudeCourier {
         };
         let typing = self.acting.typing_locks().for_job(&row.session);
         let _held = lock(&typing);
+        if self.taken_back(row) {
+            return (TryEnd::AttachFailed, NOTHING, None);
+        }
         let asked = (self.stopwatch)();
         let stop = self.acting.saved_stop(&row.session);
         let read = self.ended(&row.session);
@@ -739,7 +745,7 @@ impl Courier for ClaudeCourier {
                 None
             }
         };
-        if ended && self.stopped_meanwhile(row, stop) {
+        if ended && (self.taken_back(row) || self.stopped_meanwhile(row, stop)) {
             return (TryEnd::AttachFailed, NOTHING, None);
         }
         let (end, tried, note) = self.try_once(row, &agent, guarded, refusal.as_ref());

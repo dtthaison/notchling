@@ -12,6 +12,8 @@ use std::sync::Arc;
 
 #[path = "stopped_tests.rs"]
 mod stopped_tests;
+#[path = "untyped_tests.rs"]
+mod untyped_tests;
 
 const SECOND: i64 = 1_000;
 const LEFT_BEHIND: [&str; 5] = ["working", "blocked", "failed", "idle", ""];

@@ -63,6 +63,7 @@ pub enum RunError {
     NotAllowed,
     Pending,
     TakenBack,
+    Withdrawn,
 }
 
 impl fmt::Display for RunError {
@@ -75,7 +76,9 @@ impl fmt::Display for RunError {
             RunError::Pending => {
                 f.write_str("the message is still waiting for Antigravity to load")
             }
-            RunError::TakenBack => f.write_str("the message was taken back before it went out"),
+            RunError::TakenBack | RunError::Withdrawn => {
+                f.write_str("the message was taken back before it went out")
+            }
         }
     }
 }
@@ -181,7 +184,7 @@ impl Runner {
 
     pub fn prompt(&self, id: &str, text: &str, folder: &str) -> Result<(), RunError> {
         let (tx, _) = channel();
-        self.queue_prompt(id, text, folder, Told::new(tx))
+        self.queue_prompt(id, text, folder, Told::new(tx), &|| true)
             .map(|_| ())
     }
 
@@ -196,10 +199,23 @@ impl Runner {
         folder: &str,
         wait: Duration,
     ) -> Result<(), RunError> {
+        self.dispatch_tagged("", id, text, folder, wait, &|| true)
+    }
+
+    pub fn dispatch_tagged(
+        &self,
+        tag: &str,
+        id: &str,
+        text: &str,
+        folder: &str,
+        wait: Duration,
+        hand_over: &dyn Fn() -> bool,
+    ) -> Result<(), RunError> {
         let (tx, rx) = channel();
-        let told = Told::new(tx);
+        let mut told = Told::new(tx);
+        told.tag = tag.to_string();
         let claim = told.claim.clone();
-        let queued = self.queue_prompt(id, text, folder, told)?;
+        let queued = self.queue_prompt(id, text, folder, told, hand_over)?;
         let began = Instant::now();
         let told = loop {
             let left = wait.saturating_sub(began.elapsed());
@@ -233,6 +249,7 @@ impl Runner {
         text: &str,
         folder: &str,
         told: Told,
+        hand_over: &dyn Fn() -> bool,
     ) -> Result<Arc<Live>, RunError> {
         let inner = &self.inner;
         let retry = inner.get(id).is_some_and(|l| l.lock().failed_at.is_some());
@@ -241,6 +258,9 @@ impl Runner {
             let mut st = live.lock();
             if st.working {
                 return Err(RunError::Busy);
+            }
+            if !hand_over() {
+                return Err(RunError::Withdrawn);
             }
             st.working = true;
             st.unsent = Some(told.clone());
@@ -267,6 +287,37 @@ impl Runner {
             job();
         }
         Ok(queued)
+    }
+
+    pub fn withdraw(&self, id: &str, tag: &str) -> bool {
+        let Some(live) = self.inner.get(id) else {
+            return false;
+        };
+        let unsent = {
+            let mut st = live.lock();
+            let mine = st
+                .unsent
+                .as_ref()
+                .is_some_and(|m| m.tag == tag && m.claim.take(CLAIM_CANCELLED));
+            if !mine {
+                return false;
+            }
+            st.working = false;
+            st.unsent.take()
+        };
+        self.inner.emit(&live, Change::TurnEnded(None));
+        if let Some(message) = unsent {
+            let _ = message.tx.send(Err(RunError::Withdrawn));
+        }
+        true
+    }
+
+    pub fn has_prompt(&self, id: &str, tag: &str) -> bool {
+        let Some(live) = self.inner.get(id) else {
+            return false;
+        };
+        let st = live.lock();
+        st.working && st.prompted.as_deref() == Some(tag)
     }
 
     pub fn cancel(&self, id: &str) {

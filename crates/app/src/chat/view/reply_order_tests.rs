@@ -21,11 +21,16 @@ use crate::session_source::SessionSource;
 
 type Calls = Arc<Mutex<Vec<(String, String)>>>;
 type Failing = Arc<Mutex<Vec<&'static str>>>;
+type Refusals = Arc<Mutex<Vec<(&'static str, ApiError)>>>;
+type Only = Arc<Mutex<Option<&'static str>>>;
 
 struct Gated {
     release: Mutex<Receiver<Result<Value, String>>>,
     calls: Calls,
     failing: Failing,
+    refusals: Refusals,
+    silent: Failing,
+    only: Only,
 }
 
 fn replies(op: &str) -> bool {
@@ -48,6 +53,16 @@ impl Transport for Gated {
         if self.failing.lock().unwrap().contains(&op) {
             return Err(failed("That failed.".to_owned()));
         }
+        let only = *self.only.lock().unwrap();
+        if only.is_none_or(|only| args.to_string().contains(only)) {
+            if self.silent.lock().unwrap().contains(&op) {
+                return Err(ClientError::Timeout);
+            }
+            let refused = self.refusals.lock().unwrap();
+            if let Some((_, error)) = refused.iter().find(|(asked, _)| *asked == op) {
+                return Err(ClientError::Api(error.clone()));
+            }
+        }
         if !replies(op) {
             return Ok(json!({}));
         }
@@ -68,6 +83,9 @@ struct Chat {
     calls: Calls,
     rows: Vec<String>,
     failing: Failing,
+    refusals: Refusals,
+    silent: Failing,
+    only: Only,
 }
 
 fn new_view(window: &mut VisualTestContext) -> Entity<ChatView> {
@@ -84,10 +102,16 @@ fn open(cx: &mut TestAppContext) -> Chat {
     let (answers, release) = channel();
     let calls: Calls = Arc::default();
     let failing: Failing = Arc::default();
+    let refusals: Refusals = Arc::default();
+    let silent: Failing = Arc::default();
+    let only: Only = Arc::default();
     let actions = Arc::new(Actions::over(Box::new(Gated {
         release: Mutex::new(release),
         calls: calls.clone(),
         failing: failing.clone(),
+        refusals: refusals.clone(),
+        silent: silent.clone(),
+        only: only.clone(),
     })));
     actions.refresh();
     cx.update(|cx| cx.set_global(AppActions(actions)));
@@ -119,6 +143,9 @@ fn open(cx: &mut TestAppContext) -> Chat {
         calls,
         rows,
         failing,
+        refusals,
+        silent,
+        only,
     };
     chat.go(0);
     chat.window.run_until_parked();
@@ -722,3 +749,9 @@ fn stop_goes_out_while_a_reply_is_unanswered(cx: &mut TestAppContext) {
 
 #[path = "reply_order_review_tests.rs"]
 mod review;
+
+#[path = "outbox_edit_words_tests.rs"]
+mod edit_words;
+
+#[path = "outbox_edit_table_tests.rs"]
+mod edit_table;

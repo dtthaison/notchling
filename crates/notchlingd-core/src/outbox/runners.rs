@@ -3,7 +3,7 @@ use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
 use crate::codex_ops::CodexOps;
 use crate::outbox_courier::{Courier, NOTHING};
-use crate::outbox_ops::OutboxOps;
+use crate::outbox_ops::{Flight, OutboxOps, Pull};
 use notchling_engine::contract::channel::Ability;
 use notchling_engine::outbox::{Facts, Job, Row, Tried, TryEnd, TURN_SETTLE_MS};
 use notchling_engine::tools::notchling_agent::{Delivery as Handoff, Route};
@@ -18,6 +18,7 @@ pub(crate) enum Delivery {
     Failed(String),
     Cut,
     TakenBack,
+    Withdrawn,
 }
 
 const STARTED: Tried = Tried {
@@ -39,7 +40,7 @@ pub fn runner_facts(now_ms: i64, busy: bool) -> Facts {
 fn ended(delivered: Result<(), Delivery>) -> (TryEnd, Tried, Option<String>) {
     match delivered {
         Ok(()) => (TryEnd::Ok, STARTED, None),
-        Err(Delivery::Busy) => (TryEnd::NotIdle, NOTHING, None),
+        Err(Delivery::Busy | Delivery::Withdrawn) => (TryEnd::NotIdle, NOTHING, None),
         Err(Delivery::Cut) => (TryEnd::Cut, STARTED, None),
         Err(Delivery::TakenBack) => (TryEnd::TakenBack, NOTHING, None),
         Err(Delivery::Failed(why)) => (TryEnd::AttachFailed, NOTHING, Some(why)),
@@ -99,13 +100,10 @@ impl Courier for AgyCourier {
     }
 
     fn deliver(&self, row: &Row, _guarded: bool) -> (TryEnd, Tried, Option<String>) {
-        let attempt = format!(
-            "{}-{}-{}",
-            row.id,
-            row.tries,
-            row.attempt_ms.unwrap_or_default()
-        );
-        ended(self.ops.deliver(&attempt, bare(row, "agy:"), &row.text))
+        ended(
+            self.ops
+                .deliver(&attempt_of(row), bare(row, "agy:"), &row.text),
+        )
     }
 
     fn close(&self, _session: &str) {}
@@ -116,6 +114,37 @@ impl Courier for AgyCourier {
 
     fn verifies(&self) -> bool {
         false
+    }
+}
+
+pub(crate) fn attempt_of(row: &Row) -> String {
+    format!(
+        "{}-{}-{}",
+        row.id,
+        row.tries,
+        row.attempt_ms.unwrap_or_default()
+    )
+}
+
+struct AgyFlight(Weak<AgyOps>);
+
+impl Flight for AgyFlight {
+    fn withdraw(&self, row: &Row) -> Pull {
+        self.0.upgrade().map_or(Pull::Never, |agy| {
+            agy.withdraw(&attempt_of(row), bare(row, "agy:"))
+        })
+    }
+
+    fn started(&self, row: &Row) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|agy| agy.has_prompt(&attempt_of(row), bare(row, "agy:")))
+    }
+
+    fn pullable(&self, row: &Row) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|agy| agy.pullable(&attempt_of(row), bare(row, "agy:")))
     }
 }
 
@@ -346,6 +375,7 @@ pub fn link_codex(outbox: &Arc<OutboxOps>, codex: &Arc<CodexOps>) {
 
 pub fn link_agy(outbox: &Arc<OutboxOps>, agy: &Arc<AgyOps>) {
     agy.attach_outbox(outbox.clone());
+    outbox.set_agy_flight(Arc::new(AgyFlight(Arc::downgrade(agy))));
     let weak = Arc::downgrade(agy);
     outbox.set_agy_check(Arc::new(move |session| {
         weak.upgrade()

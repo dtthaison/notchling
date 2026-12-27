@@ -82,7 +82,9 @@ impl ClaudeCourier {
 
     pub(super) fn respawn(&self, row: &Row) -> Result<(), ControlError> {
         self.acting
-            .respawn_if(&row.session, &*self.clock, || self.asleep(row))
+            .respawn_if(&row.session, &*self.clock, || {
+                !self.taken_back(row) && self.asleep(row)
+            })
             .map(|_| ())
     }
 

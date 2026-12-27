@@ -10,10 +10,11 @@ fn the_three_words_for_a_message_that_is_gone_or_already_on_its_way_are_pinned()
 
 #[test]
 fn only_those_say_the_message_is_settled() {
-    for message in [NO_MESSAGE, BEING_SENT, IN_QUEUE, DELIVERED] {
+    for message in [NO_MESSAGE, IN_QUEUE, DELIVERED] {
         assert!(is_settled(message), "{message}");
     }
     for message in [
+        BEING_SENT,
         "Type a message first.",
         "That message is over 100 KB.",
         "Couldn't save the message.",

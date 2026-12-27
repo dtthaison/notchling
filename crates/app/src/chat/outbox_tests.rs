@@ -308,6 +308,39 @@ fn a_removed_row_that_was_never_seen_leaves_no_sent_bubble() {
 }
 
 #[test]
+fn a_sending_row_offers_take_back_only_when_the_daemon_says_so_for_any_tool() {
+    for tool in ["claude", "codex", "antigravity", "notchling"] {
+        for (said, buttons) in [
+            (Some(true), vec![Button::TakeBack]),
+            (Some(false), Vec::new()),
+            (None, Vec::new()),
+        ] {
+            let mut sending = wire("a", "s1", "sending", None, "loading");
+            sending["tool"] = json!(tool);
+            if let Some(said) = said {
+                sending["takeBack"] = json!(said);
+            }
+            let row = OutboxRow::from_wire(&sending).expect("a row");
+            assert_eq!(bubble(&row).buttons, buttons, "{tool} {said:?}");
+        }
+    }
+    let mut queued = wire("a", "s1", "queued", None, "waits");
+    queued["takeBack"] = json!(true);
+    let row = OutboxRow::from_wire(&queued).expect("a row");
+    assert_eq!(bubble(&row).buttons, [Button::Edit, Button::Remove]);
+}
+
+#[test]
+fn a_message_that_wakes_its_session_says_so_next_to_take_back() {
+    for (can, buttons) in [(true, vec![Button::TakeBack]), (false, Vec::new())] {
+        let mut waking = wire("a", "s1", "sending", Some("waking"), "wake up");
+        waking["takeBack"] = json!(can);
+        let shown = bubble(&OutboxRow::from_wire(&waking).expect("a row"));
+        assert_eq!((shown.status, shown.buttons), (Status::Waking, buttons));
+    }
+}
+
+#[test]
 fn a_row_that_comes_back_after_sent_is_not_kept_as_sent() {
     let mut feed = OutboxFeed::default();
     feed.apply(&changed(wire("a", "s1", "sending", None, "again")), 0);

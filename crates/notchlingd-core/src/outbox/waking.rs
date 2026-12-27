@@ -28,6 +28,14 @@ impl ClaudeCourier {
         Failure::Untrusted(why)
     }
 
+    pub(super) fn taken_back(&self, row: &Row) -> bool {
+        self.acting.outbox().is_some_and(|o| o.taken_back(row))
+    }
+
+    pub(super) fn begins_typing(&self, row: &Row) -> bool {
+        self.acting.outbox().is_none_or(|o| o.begin_typing(row))
+    }
+
     pub(super) fn forget_refusal(&self, row: &Row) {
         if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
             memo.untrusted = None;

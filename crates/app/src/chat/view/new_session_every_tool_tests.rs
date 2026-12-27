@@ -321,6 +321,51 @@ fn a_new_session_stays_in_place_for_every_tool_of_the_contract(cx: &mut TestAppC
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+#[gpui::test]
+fn the_antigravity_box_stays_open_while_its_turn_runs(cx: &mut TestAppContext) {
+    let mut w = Walk::new(cx, Provider::Antigravity);
+    let real = w.case.real;
+    let draft = start(&w.chat, &mut w.window, w.case);
+    w.window.run_until_parked();
+    w.like = Some(real_row(&w.chat, &mut w.window, &draft, &draft));
+    submit(&w.chat, &mut w.window, FIRST);
+    w.window.run_until_parked();
+    w.tell_turn(true);
+    let busy = w.row(real, AgentGroup::Working);
+    w.list(&[&busy], talk(false));
+    let (open, live, control) = w.edit(|view, cx| {
+        (
+            view.selected.clone(),
+            view.tools.live.is_working(real),
+            view.composer_control(cx),
+        )
+    });
+    assert_eq!((open.as_deref(), live), (Some(real), true), "the turn runs");
+    assert!(control.enabled, "{:?}", control.tooltip);
+    let in_the_app = w.edit(|view, cx| {
+        view.tools.agy_app = true;
+        view.composer_control(cx)
+    });
+    assert_eq!(
+        (in_the_app.enabled, in_the_app.tooltip),
+        (false, Some(IN_THE_APP))
+    );
+    w.tell_turn(false);
+    let idle = w.row(real, AgentGroup::Completed);
+    w.list(&[&idle], talk(false));
+    let (working, control) = w.edit(|view, cx| {
+        view.tools.agy_app = true;
+        (view.tools.live.is_working(real), view.composer_control(cx))
+    });
+    assert!(!working, "the turn is over");
+    assert_eq!(
+        (control.enabled, control.tooltip),
+        (false, Some(IN_THE_APP))
+    );
+}
+
+const IN_THE_APP: &str = "This conversation is in the Antigravity app. Choose \"Antigravity app (full)\" in Settings > Agents to reply.";
+
 struct Refusing(Fake);
 
 impl Transport for Refusing {

@@ -14,7 +14,7 @@ use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::control::slash::opens_menu;
 use notchling_engine::outbox::{
     verdict, Change, InsertError, New, OutboxStore, Row, State, Tool, Verdict, Via, Why,
-    BEING_SENT, BUSY, CHANGED, DELIVERED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE,
+    BEING_SENT, BUSY, CHANGED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE, STARTED_REASON,
     VERIFY_LOOK_MS,
 };
 use notchling_engine::sessions::{fresh, Agent, Probes, Roots};
@@ -81,10 +81,12 @@ pub struct OutboxOps {
     codex_check: OnceLock<Check>,
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
+    agy_flight: OnceLock<Arc<dyn Flight>>,
     user_message: OnceLock<Wake>,
     notchling: OnceLock<Arc<dyn Hosted>>,
     consent: OnceLock<std::sync::Weak<crate::consent_ops::ConsentOps>>,
     claims: Mutex<Claims>,
+    untyped: Mutex<Untyped>,
     claim_freed: Condvar,
     saving: bool,
     clock: Clock,
@@ -101,6 +103,10 @@ fn failed(message: &str) -> ApiError {
 
 fn save_failed() -> ApiError {
     failed(SAVE_FAILED)
+}
+
+fn started() -> ApiError {
+    failed(notchling_locale::chat::outbox_started()).with_reason(STARTED_REASON)
 }
 
 fn tool_of(id: &str) -> Option<Tool> {
@@ -200,10 +206,12 @@ impl OutboxOps {
             codex_check: OnceLock::new(),
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
+            agy_flight: OnceLock::new(),
             user_message: OnceLock::new(),
             notchling: OnceLock::new(),
             consent: OnceLock::new(),
             claims: Mutex::new(Claims::default()),
+            untyped: Mutex::default(),
             claim_freed: Condvar::new(),
             saving: true,
             clock: Arc::new(now_ms),
@@ -471,6 +479,7 @@ impl OutboxOps {
             self.note(&row.id).as_deref(),
             self.shown(&row.id),
             self.folder(&row.id).as_deref(),
+            self.can_take_back(row),
         );
         self.room.publish(
             topics::OUTBOX,
@@ -710,6 +719,7 @@ impl OutboxOps {
                     notes.get(&row.id).map(String::as_str),
                     shown.get(&row.id).copied(),
                     folders.get(&row.id).map(String::as_str),
+                    self.can_take_back(row),
                 )
             })
             .collect();
@@ -749,6 +759,7 @@ impl OutboxOps {
                     notes.get(&row.id).map(String::as_str),
                     shown.get(&row.id).copied(),
                     folders.get(&row.id).map(String::as_str),
+                    self.can_take_back(row),
                 )
             })
             .collect();
@@ -777,6 +788,7 @@ impl OutboxOps {
     pub(crate) fn busy_refusal(&self, id: &str) -> ApiError {
         match self.store.get(id) {
             Ok(Some(row)) if row.state == State::InQueue => failed(IN_QUEUE),
+            Ok(Some(row)) if row.state == State::Sending => self.mid_send(&row),
             Ok(Some(_)) => failed(BEING_SENT),
             Ok(None) => bad(NO_MESSAGE),
             Err(_) => save_failed(),
@@ -790,7 +802,7 @@ impl OutboxOps {
         refuse_menu(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
         let (_claim, fresh) = self.claim_to_edit(&row, from)?;
-        match self.change(&row.id, whose, || match fresh {
+        match self.change_untyped(&row.id, whose, from, || match fresh {
             true => self.store.edit_fresh(&row.id, text, from, now_ms()),
             false => self.store.edit_from(&row.id, text, from, now_ms()),
         })? {
@@ -810,10 +822,15 @@ impl OutboxOps {
     fn hold(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
         let row = self.row(args)?;
         let on = flag(args, "on");
+        let _claim = self.claim_to_hold(&row, on)?;
         let now = self.now();
         let until = on.then_some(now + HOLD_LEASE_MS);
         let whose = if on { &Whose::Same } else { whose };
-        match self.change(&row.id, whose, || self.store.hold(&row.id, until, now))? {
+        let hold = || self.store.hold(&row.id, until, now);
+        match match on {
+            true => self.change_untyped(&row.id, whose, None, hold)?,
+            false => self.change(&row.id, whose, hold)?,
+        } {
             Change::Done => {}
             Change::Busy => return Err(self.busy_refusal(&row.id)),
             Change::Missing => return Err(bad(NO_MESSAGE)),
@@ -944,7 +961,8 @@ mod asks_tests;
 mod blank_tests;
 #[path = "ops_hosted.rs"]
 mod hosted;
-pub use hosted::{Ahead, Claim, Claims, Owner};
+pub(crate) use hosted::take_back_held;
+pub use hosted::{Ahead, Claim, Claims, Flight, Owner, Pull};
 #[cfg(test)]
 #[path = "mine_tests.rs"]
 mod mine_tests;
@@ -954,3 +972,7 @@ pub use resend::{Press, Resume};
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 mod tests;
+#[path = "untyped.rs"]
+mod untyped;
+pub(crate) use untyped::OpenSend;
+use untyped::Untyped;

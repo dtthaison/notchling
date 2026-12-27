@@ -42,6 +42,7 @@ impl ChatTools {
         shift_row(&mut self.stopping, draft, real);
         shift_row(&mut self.retrying, draft, real);
         shift_row(&mut self.bring_back, draft, real);
+        shift(&mut self.edit_notes, draft, real);
         if let Some(editing) = self.editing.as_mut() {
             if editing.chat_row == draft {
                 editing.chat_row = real.to_owned();
@@ -58,6 +59,7 @@ impl ChatTools {
         self.starting.remove(id);
         self.first.remove(id);
         self.stop_named.remove(id);
+        self.edit_notes.remove(id);
         self.gate.unmark(id);
         self.model_hints.remove(id);
         self.effort_hints.remove(id);

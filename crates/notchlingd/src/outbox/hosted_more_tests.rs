@@ -57,7 +57,7 @@ fn a_pass_during_a_take_back_leaves_the_row_alone() {
     let e = b
         .call(ops::OUTBOX_REMOVE, json!({"id": row.id}))
         .unwrap_err();
-    assert_eq!(e.message, DELIVERED);
+    assert_eq!(e.message, STARTED);
     assert_eq!(*seen.lock().unwrap(), vec![Some(State::InQueue)]);
 }
 
@@ -376,11 +376,11 @@ fn unsay_leaves_a_message_that_turned_unsure_after_it_was_read() {
 }
 
 #[test]
-fn unsay_is_only_for_a_message_said_to_a_notchling_agent() {
+fn unsay_reaches_a_message_said_to_a_codex_session_without_the_agent_host() {
     use notchling_engine::outbox::{New, Tool};
     let (b, _p) = bench();
     let new = New {
-        session: SESSION.to_string(),
+        session: "codex:t1".to_string(),
         tool: Tool::Codex,
         text: "x".to_string(),
         options: Some(json!({"by": ME})),
@@ -389,11 +389,15 @@ fn unsay_is_only_for_a_message_said_to_a_notchling_agent() {
     };
     let row = b.outbox.store().insert(&new, T0).unwrap();
     let _who = bind_identity(Some(verified(ME)));
-    let e = b
-        .agent_call(ops::SESSION_UNSAY, json!({"id": SESSION, "outbox": row.id}))
-        .unwrap_err();
-    assert_eq!(e.code, ErrorCode::BadRequest);
-    assert!(b.row(&row.id).is_some());
+    let done = b
+        .agent_call(
+            ops::SESSION_UNSAY,
+            json!({"id": "codex:t1", "outbox": row.id}),
+        )
+        .unwrap();
+    assert_eq!(done, json!({"unsaid": true}));
+    assert!(b.row(&row.id).is_none());
+    assert!(b.host.asked_back.lock().unwrap().is_empty());
 }
 
 fn two_waiting(b: &Bench, p: &mut Postman) -> (Row, Row) {
@@ -450,7 +454,7 @@ fn a_waiting_row_the_host_already_took_is_refused_not_deleted() {
     p.pass(b.at(T0));
     b.host.set(&row.id, Landed::Taken);
     let e = b.outbox.take_back_latest(SESSION).unwrap_err();
-    assert_eq!(e.message, DELIVERED);
+    assert_eq!(e.message, STARTED);
     assert!(b.row(&row.id).is_some());
 }
 

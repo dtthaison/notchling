@@ -8,7 +8,7 @@ use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::outbox_postman::{Couriers, Next, Postman, Postmen, TICK_MS};
 use crate::outbox_runners::{link_notchling, Back, Hosted, NotchlingCourier};
 use crate::outbox_testkit::Script;
-use notchling_engine::outbox::{OutboxStore, Row, State, Via, DELIVERED};
+use notchling_engine::outbox::{OutboxStore, Row, State, Via};
 use notchling_engine::sessions::Roots;
 use notchling_engine::tools::notchling_agent::Delivery as Handoff;
 use notchling_engine::tools::notchling_agent::Route;
@@ -25,6 +25,7 @@ const SESSION: &str = "notchling:5a1b0001";
 const BARE: &str = "5a1b0001";
 const ME: &str = "s-me";
 const OTHER: &str = "s-other";
+const STARTED: &str = "It has already started on this message. Press Stop instead.";
 
 #[derive(Default)]
 struct FakeHost {
@@ -360,7 +361,7 @@ fn a_delivered_line_cannot_be_taken_back() {
     let e = b
         .call(ops::OUTBOX_REMOVE, json!({"id": row.id}))
         .unwrap_err();
-    assert_eq!((e.code, e.message.as_str()), (ErrorCode::Failed, DELIVERED));
+    assert_eq!((e.code, e.message.as_str()), (ErrorCode::Failed, STARTED));
     assert!(b.row(&row.id).is_some());
 }
 
@@ -422,7 +423,7 @@ fn unsay_is_refused_for_a_message_the_agent_already_took() {
     let e = b
         .agent_call(ops::SESSION_UNSAY, json!({"id": SESSION, "outbox": row.id}))
         .unwrap_err();
-    assert_eq!(e.message, DELIVERED);
+    assert_eq!(e.message, STARTED);
 }
 
 #[test]

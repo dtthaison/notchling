@@ -3,7 +3,7 @@ use self::retry::ignored_command;
 use crate::acting::Acting;
 use crate::outbox_courier::{real_clock, Clock, Courier, Refuse};
 use crate::outbox_login::hold_for_trust;
-use crate::outbox_ops::{Claim, OutboxOps, Owner, Wake};
+use crate::outbox_ops::{Claim, OpenSend, OutboxOps, Owner, Wake};
 use notchling_engine::outbox::{
     after, forgiven, gate, idle_at_prompt, recount, After, Anchor, Facts, Gate, QueuedVerdict, Row,
     State, Tool, TryEnd, Verdict, Why, ATTACH_IDLE_MS, POSTMEN_MAX, TURN_SETTLE_MS,
@@ -665,12 +665,8 @@ impl Postman {
 
     fn watch(&mut self, row: &Row, now: i64) -> Option<i64> {
         let ops = self.inner.ops.clone();
-        let _claim = match row.tool {
-            Tool::Notchling => match ops.claim(&row.id, Owner::Watch) {
-                Some(claim) => Some(claim),
-                None => return Some(now + TICK_MS),
-            },
-            _ => None,
+        let Some(_claim) = ops.claim_row(row, Owner::Watch) else {
+            return Some(now + TICK_MS);
         };
         match self.inner.ops.store().get(&row.id) {
             Ok(Some(current)) if current.state == State::InQueue => {}
@@ -701,12 +697,8 @@ impl Postman {
 
     fn gate(&mut self, row: &Row, now: i64) -> Option<i64> {
         let ops = self.inner.ops.clone();
-        let claim = match row.tool {
-            Tool::Notchling => match ops.claim(&row.id, Owner::Gate) {
-                Some(claim) => Some(claim),
-                None => return Some(now + TICK_MS),
-            },
-            _ => None,
+        let Some(claim) = ops.claim_row(row, Owner::Gate) else {
+            return Some(now + TICK_MS);
         };
         self.gate_owned(row, now, claim.as_ref())
     }
@@ -810,7 +802,8 @@ impl Postman {
         if let Some(rest) = self.landed_before_retry(row, now) {
             return rest;
         }
-        let store = self.inner.ops.store();
+        let inner = self.inner.clone();
+        let (store, open) = (inner.ops.store(), inner.ops.open_send(row));
         let (mut taken, joined) = match self.inner.ops.take(row, now) {
             Ok(Some(taken)) => taken,
             Ok(None) => return None,
@@ -836,6 +829,9 @@ impl Postman {
         let (end, tried, note) = courier.deliver(&taken, guarded);
         let ended = (self.inner.clock)();
         self.attach_until = (end == TryEnd::Ok).then_some(ended + ATTACH_IDLE_MS);
+        if open.is_some_and(OpenSend::was_taken_back) {
+            return None;
+        }
         if self.inner.stopped() && forgiven(&end, tried) {
             let undone = store.put_back(row, taken.clear_box, ended);
             if undone.is_ok() {

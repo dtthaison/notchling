@@ -1,3 +1,5 @@
+#[path = "stuck_taken_tests.rs"]
+mod taken;
 #[path = "stuck_world_tests.rs"]
 mod world;
 
@@ -367,7 +369,7 @@ fn wrong_after_a_stop(
     if shown != (Some((State::Stopped, None)), BEHIND) || started != (0, 0, 0) {
         return Some(format!("the stop didn't hold: {shown:?}, {started:?}"));
     }
-    w.resumes_and_sends(&w.first);
+    w.resumes_and_sends(&w.first).unwrap();
     let end = w.now() + HOUR;
     let gone = |w: &World| w.row(&w.first).is_none() && w.row(&w.second).is_none();
     runs_until(&mut w, end, gone);

@@ -3,7 +3,8 @@ use notchling_engine::control::{
     execute, job_id_in_launch_output, Command, ControlError, LaunchError, LaunchOutput, Launcher,
     Plan, PtyScript,
 };
-use notchling_engine::sessions::fresh;
+use notchling_engine::sessions::fresh::{self, Ended};
+use notchling_engine::sessions::{Agent, AgentTarget};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -175,6 +176,20 @@ impl ActingOps {
     pub(crate) fn forget_stop(&self, job: &str, until: Option<i64>) {
         if let (Some(outbox), Some(until)) = (self.outbox(), until) {
             let _ = outbox.store().forget_stop(job, until);
+        }
+    }
+
+    pub(crate) fn has_ended(&self, agent: &Agent) -> bool {
+        let AgentTarget::Job(job) = &agent.target else {
+            return false;
+        };
+        let look = fresh::Look {
+            process: &crate::process_facts::process,
+            settled: &|_| false,
+        };
+        match fresh::job_ended(&self.roots, &look, job) {
+            Ended::Stopped | Ended::Done | Ended::Vanished => true,
+            Ended::No | Ended::Unknown => false,
         }
     }
 
