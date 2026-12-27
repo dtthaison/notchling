@@ -64,6 +64,10 @@ impl World {
     }
 
     fn holder(&self) -> Holder {
+        self.held().holder
+    }
+
+    fn held(&self) -> Held {
         let process = |pid: u32| {
             let known = self.processes.borrow().get(&pid).copied();
             known.unwrap_or(Process::Gone)
@@ -73,7 +77,7 @@ impl World {
             process: &process,
             settled: &settled,
         };
-        job_holder(&self.roots, &look, JOB)
+        job_held(&self.roots, &look, JOB)
     }
 
     fn later(&self, ms: i64) -> Ended {
@@ -541,28 +545,22 @@ fn the_holder_of_a_queue_is_the_jobs_own_process_with_its_start() {
     assert_eq!(w.holder(), Holder::Gone, "a file the dead process left");
     w.runs(PID, NEWER);
     assert_eq!(w.holder(), Holder::Gone, "its pid, reused after a restart");
-    w.runs(PID, ITS_OWN);
-    let started_ms = Some(BEGAN_MS);
-    assert_eq!(
-        w.holder(),
-        Holder::Runs {
+    let holder = |start: Option<i64>, began: i64| Holder::Runs {
+        process: ProcessId {
             pid: PID,
-            started_ms
-        }
-    );
+            start: start.map(|start| u64::try_from(start).unwrap()),
+        },
+        since_ms: Some(began - START_SLACK_MS),
+    };
+    w.runs(PID, ITS_OWN);
+    assert_eq!(w.holder(), holder(Some(BEGAN_MS), BEGAN_MS));
+    assert_eq!(w.held().status.as_deref(), Some("idle"));
     let unknown = Process::Ours {
         started_ms: None,
         ticks: None,
     };
     w.runs(PID, unknown);
-    let started_ms = Some(BEGAN_MS + 1_600);
-    assert_eq!(
-        w.holder(),
-        Holder::Runs {
-            pid: PID,
-            started_ms
-        }
-    );
+    assert_eq!(w.holder(), holder(None, BEGAN_MS + 1_600));
 }
 
 #[test]
@@ -574,4 +572,69 @@ fn a_session_file_that_cannot_be_read_leaves_the_holder_unread() {
     assert_eq!(w.holder(), Holder::Unread);
     assert_eq!(Holder::Unread.queue_since(), None);
     assert_eq!(Holder::Gone.queue_since(), Some(i64::MAX));
+}
+
+#[test]
+fn a_terminal_that_only_parked_the_job_never_holds_its_queue() {
+    let w = world("holder-parked");
+    w.state("working");
+    let terminal = json!({
+        "pid": 77, "parkedJobId": JOB, "status": "idle", "startedAt": BEGAN_MS - 3_600_000
+    });
+    w.dir
+        .write("claude/sessions/77.json", &terminal.to_string());
+    let older = Process::Ours {
+        started_ms: Some(BEGAN_MS - 3_600_000),
+        ticks: None,
+    };
+    w.runs(77, older);
+    assert_eq!(w.holder(), Holder::Gone, "the job's own process is gone");
+    w.dir
+        .write("claude/sessions/4242.json", &session(PID).to_string());
+    w.runs(PID, ITS_OWN);
+    assert_eq!(w.holder().process().map(|own| own.pid), Some(PID));
+}
+
+#[test]
+fn a_clock_step_changes_neither_the_holder_nor_what_it_still_holds() {
+    let w = world("holder-step");
+    w.state("working");
+    let own = json!({
+        "pid": PID, "jobId": JOB, "status": "busy", "procStart": "7421",
+        "startedAt": BEGAN_MS + 1_600
+    });
+    w.dir.write("claude/sessions/4242.json", &own.to_string());
+    let read_at = |step: i64| {
+        let process = Process::Ours {
+            started_ms: Some(BEGAN_MS + step),
+            ticks: Some(7_421),
+        };
+        w.runs(PID, process);
+        w.holder()
+    };
+    let queued = BEGAN_MS + 2_000;
+    let before = read_at(0);
+    for step in [1_000, -1_000, 3_600_000, -3_600_000] {
+        let holder = read_at(step);
+        assert!(holder.queue_since().unwrap() <= queued, "{step}");
+        let (now, then) = (holder.process().unwrap(), before.process().unwrap());
+        assert!(now.is_surely(then) && !now.is_other(then), "{step}");
+    }
+}
+
+#[test]
+fn a_process_is_another_only_when_its_number_or_its_start_differs() {
+    let id = |pid, start| ProcessId { pid, start };
+    let known = id(100, Some(7));
+    for (other, differs, surely) in [
+        (id(100, Some(7)), false, true),
+        (id(100, Some(8)), true, false),
+        (id(101, Some(7)), true, false),
+        (id(100, None), false, false),
+        (id(101, None), true, false),
+    ] {
+        assert_eq!(known.is_other(other), differs, "{other:?}");
+        assert_eq!(known.is_surely(other), surely, "{other:?}");
+    }
+    assert!(!id(100, None).is_surely(id(100, None)));
 }

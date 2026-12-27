@@ -451,15 +451,13 @@ fn a_listing_says_when_the_entry_was_taken_to_run() {
     ];
     let command = "!make all";
     let waits = Listing {
-        lost: false,
         waits: true,
-        left_ms: None,
+        ..Listing::default()
     };
     assert_eq!(listing(&lines[..2], command), waits);
     let left = |second| Listing {
-        lost: false,
-        waits: false,
         left_ms: at(second),
+        ..Listing::default()
     };
     assert_eq!(listing(&lines[..3], command), left(30));
     assert_eq!(listing(&lines, command), left(30), "its own leaving");
@@ -522,4 +520,27 @@ fn a_turn_of_the_new_process_does_not_hide_what_the_old_one_lost() {
         typed("typed in the terminal", 21),
     ];
     assert!(since(&lines, Some(10)).1.lost);
+}
+
+#[test]
+fn an_older_entry_with_the_same_words_is_not_what_was_lost() {
+    let lines = [
+        enqueue(1, "first"),
+        enqueue(20, "first"),
+        op("popAll", None, 30),
+        typed("first, but edited", 31),
+    ];
+    let (_, listing) = since(&lines, Some(10));
+    assert_eq!((listing.waits, listing.lost), (false, false), "it runs");
+    let (_, listing) = since(&lines[..3], None);
+    assert_eq!((listing.waits, listing.lost), (false, false), "it ended");
+    let taken_out = [
+        enqueue(1, "first"),
+        enqueue(20, "first"),
+        op("remove", Some("first"), 30),
+    ];
+    let (_, listing) = since(&taken_out, None);
+    assert!(!listing.lost, "one left by hand, and nobody knows which");
+    let (_, listing) = since(&taken_out[..2], None);
+    assert!(listing.lost, "both stood there when the last process ended");
 }

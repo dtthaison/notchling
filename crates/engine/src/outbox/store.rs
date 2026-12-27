@@ -16,7 +16,7 @@ mod shown;
 const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, why, clear_box, \
     queued_ms, updated_ms, attempt_ms, seen_before, queued_before, tries, next_ms, noticed_ms, \
     anchor_file, anchor_slack_ms, aside_at_ms, aside_ms, hold_ms, joined, awaited, done_from, unsent, \
-    handed";
+    handed, held_by";
 
 const JOIN: &str = "\n\n";
 
@@ -121,6 +121,7 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
             .and_then(|n| u32::try_from(n).ok()),
         unsent,
         handed: r.get::<_, i64>(28)? != 0 || tries > 0,
+        held_by: shown::held_in(r.get(29)?, r.get(13)?),
     })
 }
 

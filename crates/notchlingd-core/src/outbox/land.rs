@@ -25,6 +25,12 @@ fn steers(row: &Row, now: i64) -> bool {
 }
 
 impl Postman {
+    pub(super) fn keep_holder(&self, taken: &Row) {
+        if let Some(process) = self.inner.verifier.held_by(taken) {
+            let _ = self.inner.ops.store().set_held_by(taken, process);
+        }
+    }
+
     pub(super) fn hosted_queue(&mut self, now: i64) -> Option<i64> {
         let listed = self.inner.ops.store().list(Some(&self.session));
         let rows = listed.unwrap_or_default();

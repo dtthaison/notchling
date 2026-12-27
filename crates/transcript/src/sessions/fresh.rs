@@ -5,6 +5,7 @@ use super::lanes::{config_dirs, Roots};
 use super::monitor::Probes;
 use crate::chrome::status::tasks_in_flight;
 use crate::transcript::util::modified_secs;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -228,9 +229,29 @@ pub fn job_runs(roots: &Roots, process: &dyn Fn(u32) -> Process, short_id: &str)
         })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessId {
+    pub pid: u32,
+    pub start: Option<u64>,
+}
+
+impl ProcessId {
+    pub fn is_other(self, than: ProcessId) -> bool {
+        let starts = self.start.zip(than.start);
+        self.pid != than.pid || starts.is_some_and(|(this, that)| this != that)
+    }
+
+    pub fn is_surely(self, that: ProcessId) -> bool {
+        self.start.is_some() && self == that
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Holder {
-    Runs { pid: u32, started_ms: Option<i64> },
+    Runs {
+        process: ProcessId,
+        since_ms: Option<i64>,
+    },
     Unread,
     Gone,
 }
@@ -238,19 +259,43 @@ pub enum Holder {
 impl Holder {
     pub fn queue_since(self) -> Option<i64> {
         match self {
-            Holder::Runs { started_ms, .. } => started_ms,
+            Holder::Runs { since_ms, .. } => since_ms,
             Holder::Unread => None,
             Holder::Gone => Some(i64::MAX),
         }
     }
+
+    pub fn process(self) -> Option<ProcessId> {
+        match self {
+            Holder::Runs { process, .. } => Some(process),
+            Holder::Unread | Holder::Gone => None,
+        }
+    }
 }
 
-pub fn job_holder(roots: &Roots, look: &Look, short_id: &str) -> Holder {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub holder: Holder,
+    pub status: Option<String>,
+}
+
+struct Own {
+    process: ProcessId,
+    since_ms: Option<i64>,
+    dir: PathBuf,
+    session: Value,
+}
+
+pub fn job_held(roots: &Roots, look: &Look, short_id: &str) -> Held {
+    let nothing = |holder| Held {
+        holder,
+        status: None,
+    };
     if !named(short_id) {
-        return Holder::Unread;
+        return nothing(Holder::Unread);
     }
     let mut unread = false;
-    let mut oldest: Option<(Option<i64>, u32)> = None;
+    let mut oldest: Option<Own> = None;
     for config in config_dirs(roots) {
         let Some(files) = session_files(&config.dir) else {
             unread = true;
@@ -261,27 +306,39 @@ pub fn job_holder(roots: &Roots, look: &Look, short_id: &str) -> Holder {
                 unread |= look.holds(&path);
                 continue;
             };
-            let ours = ["jobId", "parkedJobId"]
-                .iter()
-                .any(|key| session.get(key).and_then(Value::as_str) == Some(short_id));
+            let ours = session.get("jobId").and_then(Value::as_str) == Some(short_id);
             let Some(pid) = pid_of(&session).filter(|_| ours && look.runs(&session)) else {
                 continue;
             };
-            let began = match (look.process)(pid) {
-                Process::Ours { started_ms, .. } => started_ms,
-                _ => None,
+            let (started_ms, ticks) = match (look.process)(pid) {
+                Process::Ours { started_ms, ticks } => (started_ms, ticks),
+                Process::Gone | Process::Other => (None, None),
             };
-            let this = (
-                began.or_else(|| session.get("startedAt").and_then(ms_of)),
-                pid,
-            );
-            oldest = Some(oldest.map_or(this, |top| top.min(this)));
+            let began = [started_ms, session.get("startedAt").and_then(ms_of)];
+            let since_ms = began.into_iter().flatten().min();
+            let start = ticks.or_else(|| started_ms.and_then(|ms| u64::try_from(ms).ok()));
+            let own = Own {
+                process: ProcessId { pid, start },
+                since_ms: since_ms.map(|ms| ms.saturating_sub(START_SLACK_MS)),
+                dir: config.dir.clone(),
+                session,
+            };
+            let order = |own: &Own| (own.since_ms, own.process.pid);
+            if oldest.as_ref().is_none_or(|top| order(&own) < order(top)) {
+                oldest = Some(own);
+            }
         }
     }
     match oldest {
-        Some((started_ms, pid)) => Holder::Runs { pid, started_ms },
-        None if unread => Holder::Unread,
-        None => Holder::Gone,
+        Some(own) => Held {
+            holder: Holder::Runs {
+                process: own.process,
+                since_ms: own.since_ms,
+            },
+            status: status_in(&own.dir, short_id, &own.session),
+        },
+        None if unread => nothing(Holder::Unread),
+        None => nothing(Holder::Gone),
     }
 }
 
@@ -427,10 +484,14 @@ fn live_file(
 
 pub fn job_status(roots: &Roots, probes: &Probes, short_id: &str) -> Option<String> {
     let (dir, live) = live_file(roots, probes.is_alive, short_id)?;
+    status_in(&dir, short_id, &live)
+}
+
+fn status_in(dir: &Path, short_id: &str, live: &Value) -> Option<String> {
     let status = live.get("status").and_then(Value::as_str)?;
     if status == "busy" {
         let job = read_json(&dir.join("jobs").join(short_id).join("state.json"));
-        if job.is_some_and(|j| stale_busy(&j, Some(&live))) {
+        if job.is_some_and(|j| stale_busy(&j, Some(live))) {
             return Some("idle".to_string());
         }
     }

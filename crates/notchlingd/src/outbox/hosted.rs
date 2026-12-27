@@ -1,7 +1,9 @@
 use crate::outbox_courier::{real_clock, Clock};
 use crate::outbox_postman::{Baseline, Verifier};
 use crate::outbox_runners::Hosted;
+use crate::outbox_verify::LOOK_GAP_MS;
 use notchling_engine::outbox::{QueuedVerdict, Row, Verdict, Why, VERIFY_LOOK_MS};
+use notchling_engine::sessions::fresh::ProcessId;
 use notchling_engine::transcript::agent::landed::Landed;
 use notchling_engine::transcript::sent::Seen;
 use std::collections::HashMap;
@@ -13,12 +15,17 @@ const POLL_MS: i64 = 50;
 
 pub(crate) type Nap = Arc<dyn Fn(i64) + Send + Sync>;
 
+struct Absent {
+    since: i64,
+    looked: i64,
+}
+
 pub struct HostedVerifier {
     host: Arc<dyn Hosted>,
     clock: Clock,
     nap: Nap,
     closed: AtomicBool,
-    absent: Mutex<HashMap<String, i64>>,
+    absent: Mutex<HashMap<String, Absent>>,
 }
 
 impl HostedVerifier {
@@ -83,8 +90,16 @@ impl Verifier for HostedVerifier {
             Landed::Lost => QueuedVerdict::Lost,
             Landed::Queued if self.host.open(id_of(row)) => QueuedVerdict::Stay,
             Landed::Queued | Landed::No => {
-                let since = *absent.entry(row.id.clone()).or_insert(now_ms);
-                if now_ms - since < VERIFY_LOOK_MS {
+                let first = Absent {
+                    since: now_ms,
+                    looked: now_ms,
+                };
+                let seen = absent.entry(row.id.clone()).or_insert(first);
+                if (now_ms - seen.looked).abs() > LOOK_GAP_MS {
+                    seen.since = now_ms;
+                }
+                seen.looked = now_ms;
+                if now_ms - seen.since < VERIFY_LOOK_MS {
                     return QueuedVerdict::Stay;
                 }
                 match line {
@@ -100,7 +115,7 @@ impl Verifier for HostedVerifier {
 
     fn next_look_ms(&self, row: &Row) -> Option<i64> {
         let absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
-        absent.get(&row.id).map(|since| since + VERIFY_LOOK_MS)
+        absent.get(&row.id).map(|seen| seen.since + VERIFY_LOOK_MS)
     }
 
     fn forget(&self, id: &str) {
@@ -177,6 +192,10 @@ impl Verifier for Routed {
 
     fn unsure_why(&self, row: &Row) -> Why {
         self.of(row).unsure_why(row)
+    }
+
+    fn held_by(&self, row: &Row) -> Option<ProcessId> {
+        self.of(row).held_by(row)
     }
 
     fn forget(&self, id: &str) {

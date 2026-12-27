@@ -206,7 +206,7 @@ fn every_status_has_words_and_every_button_a_label_and_an_id() {
         (Status::MayBeIn, "May already be in the session"),
         (Status::NotSent, "Not sent"),
         (
-            Status::NeverRead,
+            Status::NeverRead(None),
             "Not sent: the session ended before reading it",
         ),
         (

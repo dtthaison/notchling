@@ -210,6 +210,21 @@ impl Env {
         self.postmen.postman(IDLE).pass(self.r.at(T0 + ms));
     }
 
+    fn passes(&self, (from, to): (i64, i64)) {
+        for ms in (from..to).step_by(5_000) {
+            self.pass(ms);
+        }
+        self.pass(to);
+    }
+
+    fn looks(&self, row: &Row, (from, to): (i64, i64)) -> QueuedVerdict {
+        let look = |ms: i64| self.verifier.watch(row, before(row), T0 + ms);
+        for ms in (from..to).step_by(5_000) {
+            assert_eq!(look(ms), QueuedVerdict::Stay, "at {ms}");
+        }
+        look(to)
+    }
+
     pub(super) fn clock(&self) -> i64 {
         self.r.clock.load(Ordering::SeqCst) - T0
     }
@@ -364,8 +379,7 @@ fn in_queue_dropped_by_restart_is_unsure() {
     let e = env();
     let row = e.in_queue("first");
     e.now(60_000, &[user(60_000, "something else")]);
-    e.pass(60_000);
-    e.pass(89_999);
+    e.passes((60_000, 89_999));
     assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
     e.pass(90_000);
     assert_eq!(e.state(&row.id), Some((State::Unsure, Some(Why::Dropped))));
@@ -383,8 +397,7 @@ fn in_queue_dropped_by_restart_is_unsure() {
         .lock()
         .unwrap()
         .insert(IDLE.into(), (200, Some(2)));
-    e.pass(20_000);
-    e.pass(49_999);
+    e.passes((20_000, 49_999));
     assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
     e.pass(50_000);
     assert_eq!(e.state(&row.id), Some((State::Unsure, Some(Why::Dropped))));
@@ -403,9 +416,7 @@ fn in_queue_popall_without_take_is_unsure() {
     let e = env();
     let row = e.in_queue("first");
     e.now(40_000, &[operation(40_000, "popAll")]);
-    e.pass(40_000);
-    assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
-    e.pass(69_999);
+    e.passes((40_000, 69_999));
     assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
     e.pass(70_000);
     assert_eq!(e.state(&row.id), Some((State::Unsure, Some(Why::Dropped))));
@@ -484,32 +495,18 @@ fn dropped_verdict_runs_at_30s_without_file_change() {
     e.now(40_000, &[remove(40_000, "first")]);
     e.pass(40_000);
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 70_000));
-    let base = before(&row);
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 69_999),
-        QueuedVerdict::Stay
-    );
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 70_000),
-        QueuedVerdict::Unsure
-    );
+    assert_eq!(e.looks(&row, (45_000, 69_999)), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (70_000, 70_000)), QueuedVerdict::Unsure);
 }
 
 #[test]
 fn listed_entry_in_a_stopped_or_restarted_job_is_not_listed() {
     let e = env();
     let row = e.in_queue("first");
-    let base = before(&row);
     e.r.files.set_state(IDLE, "stopped");
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 10_000),
-        QueuedVerdict::Stay
-    );
+    assert_eq!(e.looks(&row, (10_000, 39_999)), QueuedVerdict::Stay);
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 40_000));
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 40_000),
-        QueuedVerdict::Lost
-    );
+    assert_eq!(e.looks(&row, (40_000, 40_000)), QueuedVerdict::Lost);
 
     let e = env();
     e.r.files
@@ -546,25 +543,19 @@ fn vanished_job_in_queue_waits_60s_then_30s() {
         QueuedVerdict::Stay
     );
     let agent = e.r.files.vanish(IDLE).unwrap();
-    let at = |ms: i64| e.verifier.watch(&row, base, T0 + 10_000 + ms);
-    assert_eq!(at(0), QueuedVerdict::Stay);
-    assert_eq!(at(60_000), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (10_000, 70_000)), QueuedVerdict::Stay);
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 100_000));
-    assert_eq!(at(89_999), QueuedVerdict::Stay);
-    assert_eq!(at(90_000), QueuedVerdict::Unsure);
+    assert_eq!(e.looks(&row, (75_000, 99_999)), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (100_000, 100_000)), QueuedVerdict::Unsure);
 
     let e = env();
     let row = e.in_queue("first");
     e.r.files.set_status(IDLE, "busy");
-    let base = before(&row);
-    let at = |ms: i64| e.verifier.watch(&row, base, T0 + 10_000 + ms);
-    assert_eq!(at(0), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (10_000, 10_000)), QueuedVerdict::Stay);
     e.r.files.vanish(IDLE);
-    assert_eq!(at(1), QueuedVerdict::Stay);
-    assert_eq!(at(50_000), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (10_001, 60_000)), QueuedVerdict::Stay);
     e.r.files.put(IDLE, agent);
-    assert_eq!(at(50_001), QueuedVerdict::Stay);
-    assert_eq!(at(200_000), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (60_001, 210_000)), QueuedVerdict::Stay);
     assert_eq!(e.verifier.next_look_ms(&row), None);
 }
 
@@ -621,36 +612,21 @@ fn a_changed_process_stays_changed_when_it_reads_as_none() {
     let e = env();
     set_process(&e, Some((100, None)));
     let row = e.in_queue("first");
-    let base = before(&row);
     set_process(&e, Some((200, None)));
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 10_000),
-        QueuedVerdict::Stay
-    );
+    assert_eq!(e.looks(&row, (10_000, 10_000)), QueuedVerdict::Stay);
     set_process(&e, None);
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 20_000),
-        QueuedVerdict::Stay
-    );
+    assert_eq!(e.looks(&row, (15_000, 39_999)), QueuedVerdict::Stay);
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 40_000));
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 40_000),
-        QueuedVerdict::Lost
-    );
+    assert_eq!(e.looks(&row, (40_000, 40_000)), QueuedVerdict::Lost);
 }
 
 #[test]
 fn the_first_watch_of_a_vanished_job_still_waits_60s_then_30s() {
     let e = env();
     let row = e.in_queue("first");
-    let base = before(&row);
     e.r.files.vanish(IDLE);
-    let at = |ms: i64| e.verifier.watch(&row, base, T0 + 10_000 + ms);
-    assert_eq!(at(0), QueuedVerdict::Stay);
-    assert_eq!(at(30_000), QueuedVerdict::Stay);
-    assert_eq!(at(60_000), QueuedVerdict::Stay);
-    assert_eq!(at(89_999), QueuedVerdict::Stay);
-    assert_eq!(at(90_000), QueuedVerdict::Unsure);
+    assert_eq!(e.looks(&row, (10_000, 99_999)), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (100_000, 100_000)), QueuedVerdict::Unsure);
 }
 
 #[test]

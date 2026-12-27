@@ -30,6 +30,7 @@ fn row(why: Option<Why>, updated_ms: i64) -> Row {
         done_from: None,
         unsent: false,
         handed: false,
+        held_by: None,
     }
 }
 

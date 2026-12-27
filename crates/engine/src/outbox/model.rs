@@ -1,3 +1,4 @@
+use crate::sessions::fresh::ProcessId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -150,6 +151,8 @@ pub struct Row {
     pub unsent: bool,
     #[serde(default)]
     pub handed: bool,
+    #[serde(default)]
+    pub held_by: Option<ProcessId>,
 }
 
 impl Row {

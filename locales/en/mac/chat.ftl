@@ -552,7 +552,7 @@ chat-outbox-maybe = May already be in the session
 chat-outbox-not-sent = Not sent
 # The message waited in the session's own queue and the session's process ended (the Mac restarted, it crashed) before the model read it. It never ran. Retry and Remove are beside it.
 chat-outbox-never-read = Not sent: the session ended before reading it
-# $time is minutes and seconds, such as 1:42: when the messages behind an unsure one go on.
+# $time is minutes and seconds, such as 1:42: when the messages behind one that may not have arrived, or was not sent, go on.
 chat-outbox-hold-left = Next messages go in { $time }
 # $count is how many messages Notchling joined into one before sending.
 chat-outbox-joined = { $count ->

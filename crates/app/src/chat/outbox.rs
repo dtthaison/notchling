@@ -114,7 +114,7 @@ pub enum Status {
     MayBeIn,
     MayBeInHolding(i64),
     NotSent,
-    NeverRead,
+    NeverRead(Option<i64>),
     AnswerUnseen,
     BoxHasText(String),
     BoxHoldsThis,
@@ -222,7 +222,11 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             (Status::NotSent, vec![Button::Retry, Button::Remove])
         }
         State::Unsure if row.why == Some(Why::Lost) => {
-            (Status::NeverRead, vec![Button::Retry, Button::Remove])
+            let holds = row.aside_at_ms.filter(|_| row.aside_ms.is_none());
+            (
+                Status::NeverRead(holds),
+                vec![Button::Retry, Button::Remove],
+            )
         }
         State::Unsure => {
             let status = match (row.aside_ms, row.aside_at_ms) {
@@ -363,7 +367,7 @@ pub fn hidden_by_bubbles(queued: &[String], bubbles: &[Bubble]) -> Vec<usize> {
     for status_is_sent in [false, true] {
         for bubble in bubbles {
             let wanted = match bubble.status {
-                Status::QueuedInSession(_) | Status::NeverRead => !status_is_sent,
+                Status::QueuedInSession(_) | Status::NeverRead(_) => !status_is_sent,
                 Status::Sent => status_is_sent,
                 _ => false,
             };

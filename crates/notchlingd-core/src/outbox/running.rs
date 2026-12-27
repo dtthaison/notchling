@@ -7,15 +7,15 @@ use notchling_engine::transcript::queue_state::{queue_lists, QueueState};
 pub const COMMAND_RUNS_MS: i64 = 130_000;
 
 pub(crate) fn still_runs(
-    files: &dyn JobFiles,
     row: &Row,
+    status: impl FnOnce() -> Option<String>,
     left_queue: impl FnOnce() -> Option<i64>,
     now_ms: i64,
 ) -> bool {
     let within = |at: i64| (now_ms - at).abs() < COMMAND_RUNS_MS;
     typed_command(row.tool, &row.text)
         && !row.unsent
-        && files.status(&row.session).as_deref() == Some("busy")
+        && status().as_deref() == Some("busy")
         && row
             .attempt_ms
             .is_some_and(|typed| within(typed) || left_queue().is_some_and(within))
@@ -37,5 +37,5 @@ pub(crate) fn holds_retry(files: &dyn JobFiles, agent: &Agent, row: &Row, now_ms
         let path = files.transcript(agent)?;
         queue_lists(&path, &message_of(row), None)?.left_ms
     };
-    may_run(row) && still_runs(files, row, left_queue, now_ms)
+    may_run(row) && still_runs(row, || files.status(&row.session), left_queue, now_ms)
 }

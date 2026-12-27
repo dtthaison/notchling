@@ -1,4 +1,6 @@
-use super::outbox::{bubble, hidden_by_bubbles, waiting_in, Button, OutboxFeed, OutboxRow, Status};
+use super::outbox::{
+    bubble, hidden_by_bubbles, waiting_in, Bubble, Button, OutboxFeed, OutboxRow, Status,
+};
 use notchling_engine::outbox::{State, Tool, Why};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
@@ -163,14 +165,26 @@ fn a_message_the_dead_session_never_read_says_so_and_holds_the_next_one_for_a_wh
     behind["why"] = Value::Null;
     behind["position"] = json!(2);
     behind["queuedMs"] = json!(QUEUED_MS + 1);
-    let mut feed = OutboxFeed::default();
-    feed.seed(&[lost, behind]);
-    let shown = feed.bubbles_for_in_at(&job(), &transcript(&[]), UNSURE_MS);
-    let statuses: Vec<_> = shown.iter().map(|b| b.status.clone()).collect();
-    assert_eq!(statuses, [Status::NeverRead, Status::WaitsForPrevious]);
+    let seeded = |lost: &Value| feed(&[lost.clone(), behind.clone()]);
+    let shown_at = |feed: &OutboxFeed| feed.bubbles_for_in_at(&job(), &transcript(&[]), UNSURE_MS);
+    let statuses = |shown: &[Bubble]| -> Vec<Status> {
+        shown.iter().map(|bubble| bubble.status.clone()).collect()
+    };
+    let held = seeded(&lost);
+    let shown = shown_at(&held);
+    let holds = Status::NeverRead(Some(UNSURE_MS + 120_000));
+    assert_eq!(statuses(&shown), [holds, Status::WaitsForPrevious]);
+    assert_eq!(held.holding_until(&job()), Some(UNSURE_MS + 120_000));
     assert_eq!(shown[0].buttons, [Button::Retry, Button::Remove]);
     let stale = ["commit it".to_owned()];
     assert_eq!(hidden_by_bubbles(&stale, &shown), [0], "drawn once");
+    lost["asideMs"] = json!(UNSURE_MS + 120_000);
+    let stepped = shown_at(&seeded(&lost));
+    assert_eq!(
+        statuses(&stepped),
+        [Status::NeverRead(None), Status::Queued]
+    );
+    assert_eq!(stepped[0].buttons, [Button::Retry, Button::Remove]);
 }
 
 #[test]

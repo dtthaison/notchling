@@ -15,7 +15,7 @@ use notchling_engine::outbox::{
 use notchling_engine::reply::exec::{execute_clearing, execute_suggesting, Clearing, Failure, Pty};
 use notchling_engine::reply::plan;
 use notchling_engine::reply::read;
-use notchling_engine::sessions::fresh::{Ended, Holder, Look, Mark, StopId, Watch};
+use notchling_engine::sessions::fresh::{Ended, Held, Holder, Look, Mark, StopId, Watch};
 use notchling_engine::sessions::jobs::{read_jobs, read_sessions};
 use notchling_engine::sessions::AgentTarget;
 use notchling_engine::sessions::{config_dirs, fresh, Agent, AgentGroup, Probes, Roots};
@@ -118,6 +118,12 @@ pub(crate) trait JobFiles: Send + Sync {
     fn restarted(&self, agent: &Agent, now_ms: i64) -> bool;
     fn queue(&self, transcript: &str, since_ms: Option<i64>) -> Option<QueueState>;
     fn holder(&self, job: &str) -> Holder;
+    fn held(&self, job: &str) -> Held {
+        Held {
+            holder: self.holder(job),
+            status: self.status(job),
+        }
+    }
     fn runs(&self, job: &str) -> bool {
         matches!(self.holder(job), Holder::Runs { .. })
     }
@@ -200,7 +206,11 @@ impl JobFiles for LiveFiles {
     }
 
     fn holder(&self, job: &str) -> Holder {
-        self.look(|look| fresh::job_holder(&self.roots, look, job))
+        self.held(job).holder
+    }
+
+    fn held(&self, job: &str) -> Held {
+        self.look(|look| fresh::job_held(&self.roots, look, job))
     }
 
     fn runs(&self, job: &str) -> bool {

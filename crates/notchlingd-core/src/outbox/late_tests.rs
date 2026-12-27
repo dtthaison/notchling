@@ -310,6 +310,7 @@ fn a_job_with_no_link_path_yet_is_found_by_its_session_id() {
         done_from: None,
         unsent: false,
         handed: false,
+        held_by: None,
     };
     let based = verifier.seen(&row);
     assert_eq!(based.seen.taken, 1, "{based:?}");

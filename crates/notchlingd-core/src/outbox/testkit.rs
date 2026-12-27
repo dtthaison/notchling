@@ -9,7 +9,7 @@ use crate::outbox_verify::{Pause, SafeModes, TranscriptVerifier, Waits};
 use notchling_engine::control::{Command, LaunchError, LaunchOutput, Launcher, PtyScript};
 use notchling_engine::outbox::{Anchor, OutboxStore, QueuedVerdict, Row, Verdict, Via};
 use notchling_engine::reply::keys::ENTER;
-use notchling_engine::sessions::fresh::{Ended, Holder, StopId};
+use notchling_engine::sessions::fresh::{Ended, Holder, ProcessId, StopId, START_SLACK_MS};
 use notchling_engine::sessions::{Agent, Roots};
 use notchling_engine::transcript::queue_state::{queue_state_since, QueueState};
 use notchling_engine::transcript::sent::Seen;
@@ -56,6 +56,7 @@ pub struct FakeFiles {
     pub restarted: AtomicBool,
     pub queue: Mutex<Option<QueueState>>,
     pub processes: Mutex<HashMap<String, (u32, Option<i64>)>>,
+    pub ticks: Mutex<HashMap<u32, u64>>,
     pub unread: AtomicBool,
     pub born: Mutex<HashMap<String, i64>>,
     pub shared_name: AtomicBool,
@@ -112,10 +113,14 @@ impl JobFiles for FakeFiles {
             return Holder::Unread;
         }
         match self.processes.lock().unwrap().get(job) {
-            Some((pid, started_ms)) => Holder::Runs {
-                pid: *pid,
-                started_ms: *started_ms,
-            },
+            Some((pid, started_ms)) => {
+                let ticks = self.ticks.lock().unwrap().get(pid).copied();
+                let start = ticks.or(started_ms.and_then(|ms| u64::try_from(ms).ok()));
+                Holder::Runs {
+                    process: ProcessId { pid: *pid, start },
+                    since_ms: started_ms.map(|ms| ms - START_SLACK_MS),
+                }
+            }
             None => Holder::Gone,
         }
     }
@@ -169,7 +174,13 @@ impl FakeFiles {
     }
 }
 
-struct Jumps(Arc<AtomicI64>);
+pub type Meanwhile = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Clone)]
+struct Jumps {
+    clock: Arc<AtomicI64>,
+    meanwhile: Meanwhile,
+}
 
 impl Waits for Jumps {
     fn next(&mut self, deadline_ms: i64) {
@@ -179,11 +190,12 @@ impl Waits for Jumps {
 
 impl Pause for Jumps {
     fn watch(&self, _file: &std::path::Path, _any_jsonl: bool) -> Box<dyn Waits + '_> {
-        Box::new(Jumps(self.0.clone()))
+        Box::new(self.clone())
     }
 
     fn sleep(&self, deadline_ms: i64) {
-        self.0.fetch_max(deadline_ms, Ordering::SeqCst);
+        (self.meanwhile)();
+        self.clock.fetch_max(deadline_ms, Ordering::SeqCst);
     }
 }
 
@@ -516,11 +528,12 @@ impl Rig {
         )
     }
 
-    pub fn transcript_verifier(&self) -> Arc<TranscriptVerifier> {
+    pub fn transcript_verifier(&self, meanwhile: Meanwhile) -> Arc<TranscriptVerifier> {
+        let clock = self.clock.clone();
         Arc::new(TranscriptVerifier::with_parts(
             self.files.clone(),
             self.now(),
-            Arc::new(Jumps(self.clock.clone())),
+            Arc::new(Jumps { clock, meanwhile }),
             self.safe.clone(),
         ))
     }

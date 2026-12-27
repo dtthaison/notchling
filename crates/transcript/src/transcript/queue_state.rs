@@ -78,7 +78,7 @@ struct Replayed {
 fn replay(
     path: &str,
     since_ms: Option<i64>,
-    mut each: impl FnMut(&Queue, &Value),
+    mut each: impl FnMut(&Queue, &Value, bool),
 ) -> Option<Replayed> {
     let window = read_window(path).ok()?;
     let mut queue = Queue::default();
@@ -126,7 +126,7 @@ fn replay(
             }
             _ => {}
         }
-        each(&queue, &obj);
+        each(&queue, &obj, before.is_some());
     }
     if before.is_some() {
         (unknown, lost) = (0, queue.end());
@@ -143,7 +143,7 @@ pub fn queue_state(path: &str) -> Option<QueueState> {
 }
 
 pub fn queue_state_since(path: &str, since_ms: Option<i64>) -> Option<QueueState> {
-    let Replayed { queue, unknown, .. } = replay(path, since_ms, |_, _| {})?;
+    let Replayed { queue, unknown, .. } = replay(path, since_ms, |_, _, _| {})?;
     let waiting = queue
         .waiting
         .into_iter()
@@ -156,21 +156,35 @@ pub fn queue_state_since(path: &str, since_ms: Option<i64>) -> Option<QueueState
 pub struct Listing {
     pub waits: bool,
     pub lost: bool,
+    pub again: bool,
     pub left_ms: Option<i64>,
 }
 
 pub fn queue_lists(path: &str, message: &Message, since_ms: Option<i64>) -> Option<Listing> {
     let mut listing = Listing::default();
-    let ours = |entries: &[String]| entries.iter().any(|entry| entry_matches(message, entry));
-    let end = replay(path, since_ms, |queue, line| {
-        let waits = ours(&queue.waiting);
-        if listing.waits && !waits && ours(&queue.batch) {
+    let count = |entries: &[String]| {
+        let ours = entries.iter().filter(|e| entry_matches(message, e));
+        ours.count()
+    };
+    let mut stood = 0;
+    let end = replay(path, since_ms, |queue, line, old| {
+        let entries = count(&queue.waiting);
+        if listing.waits && entries == 0 && count(&queue.batch) > 0 {
             listing.left_ms = str_of(line, "timestamp").and_then(parse_iso_ms);
         }
-        listing.waits = waits;
+        listing.waits = entries > 0;
+        if str_of(line, "operation") == Some("enqueue")
+            && str_of(line, "content").is_some_and(|text| entry_matches(message, text))
+        {
+            match old {
+                true => stood = entries,
+                false => listing.again = since_ms.is_some(),
+            }
+        }
     })?;
-    listing.waits = ours(&end.queue.waiting);
-    listing.lost = !listing.waits && ours(&end.lost);
+    listing.waits = count(&end.queue.waiting) > 0;
+    let left = count(&end.lost);
+    listing.lost = !listing.waits && !listing.again && left > 0 && left >= stood;
     Some(listing)
 }
 

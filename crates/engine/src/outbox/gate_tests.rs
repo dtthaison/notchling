@@ -30,6 +30,7 @@ fn row(kind: Kind) -> Row {
         done_from: None,
         unsent: false,
         handed: false,
+        held_by: None,
     }
 }
 

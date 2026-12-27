@@ -6,7 +6,7 @@ use notchling_engine::outbox::{
     line_within, queued_verdict, typed_command, verdict, Anchor, Listed, QueuedVerdict, Row, State,
     Verdict, Why, GONE_AFTER_MS, QUEUE_LINE_MS, VERIFY_LOOK_MS, VERIFY_WATCH_MS,
 };
-use notchling_engine::sessions::fresh::Holder;
+use notchling_engine::sessions::fresh::{Held, Holder, ProcessId};
 use notchling_engine::sessions::{Agent, Roots};
 use notchling_engine::transcript::message::Message;
 use notchling_engine::transcript::queue_state::{queue_lists, Listing, QueueState};
@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime};
 
 pub const SINCE_BEFORE_MS: i64 = 2_000;
 pub const OWN_LINE_MS: i64 = 600_000;
+pub const LOOK_GAP_MS: i64 = 10_000;
 const SLICE_MS: i64 = 250;
 const WATCH: WatchConfig = WatchConfig {
     poll: Duration::from_secs(1),
@@ -157,8 +158,9 @@ struct Watch {
     read: Option<Read>,
     seen: Option<Seen>,
     listing: Listing,
-    process: Option<(u32, Option<i64>)>,
+    process: Option<ProcessId>,
     changed: bool,
+    looked_ms: Option<i64>,
     missing_since: Option<i64>,
     gone_since: Option<i64>,
 }
@@ -229,12 +231,15 @@ impl TranscriptVerifier {
             }
             watch.agent = Some(agent.clone());
         }
-        let holder = self.files.holder(&row.session);
-        if let Holder::Runs { pid, started_ms } = holder {
-            let first = *watch.process.get_or_insert((pid, started_ms));
-            watch.changed |= first != (pid, started_ms);
+        let Held { holder, status } = self.files.held(&row.session);
+        if let Some(process) = holder.process() {
+            let first = *watch.process.get_or_insert(row.held_by.unwrap_or(process));
+            watch.changed |= process.is_other(first);
         }
-        let over = watch.changed || holder == Holder::Gone || state.as_deref() == Some("stopped");
+        let its_own = |own: ProcessId| row.held_by.is_some_and(|by| by.is_surely(own));
+        let alive = !watch.changed && holder.process().is_some_and(its_own);
+        let gone = watch.changed || holder == Holder::Gone;
+        let over = gone || state.as_deref() == Some("stopped");
         if let (Some(path), Some(agent)) = (watch.path.clone(), watch.agent.clone()) {
             let size = std::fs::metadata(&path).map_or(0, |m| m.len());
             let folder = Path::new(&path)
@@ -252,10 +257,20 @@ impl TranscriptVerifier {
                 watch.read = read.filter(|_| !pending);
             }
         }
+        let Listing { waits, lost, .. } = watch.listing;
+        let unseen = alive && watch.seen.is_none();
+        let waits = waits || unseen || (alive && lost);
+        let at_rest = match status.as_deref() {
+            Some("idle") => waits,
+            Some("shell") => unseen,
+            _ => false,
+        };
+        let slept = |last: i64| (now_ms - last).abs() > LOOK_GAP_MS;
+        if watch.looked_ms.replace(now_ms).is_some_and(slept) {
+            (watch.missing_since, watch.gone_since) = (None, None);
+        }
         let unread = holder == Holder::Unread || (agent.is_none() && state.is_none());
-        let idle = || self.files.status(&row.session).as_deref() == Some("idle");
-        let missing = unread || (watch.listing.waits && idle());
-        watch.missing_since = match (missing, watch.missing_since) {
+        watch.missing_since = match (unread || at_rest, watch.missing_since) {
             (false, _) => None,
             (true, since) => Some(since.unwrap_or(now_ms)),
         };
@@ -263,8 +278,8 @@ impl TranscriptVerifier {
             .missing_since
             .map(|since| since + GONE_AFTER_MS)
             .filter(|at| now_ms >= *at);
-        let runs = still_runs(self.files.as_ref(), row, || watch.listing.left_ms, now_ms);
-        let held = watch.listing.waits || runs;
+        let runs = still_runs(row, || status, || watch.listing.left_ms, now_ms);
+        let held = waits || runs;
         let still = held && !over && vanished_at.is_none();
         if still {
             watch.gone_since = None;
@@ -275,7 +290,7 @@ impl TranscriptVerifier {
                 _ => now_ms,
             });
         }
-        match (still, watch.listing.lost) {
+        match (still, lost && gone) {
             (true, _) => Listed::Waits,
             (false, true) => Listed::Lost,
             (false, false) => Listed::Left,
@@ -292,7 +307,7 @@ fn listing_of(row: &Row, path: &str, message: &Message, since_ms: Option<i64>) -
         .and_then(|anchor| anchor.file.as_deref());
     match earlier.filter(|file| *file != path && !listing.waits) {
         Some(file) => Listing {
-            lost: listing.lost || read(file).lost,
+            lost: listing.lost || (!listing.again && read(file).lost),
             ..listing
         },
         None => listing,
@@ -346,7 +361,8 @@ impl Verifier for TranscriptVerifier {
                 .and_then(|(agent, path)| count_anchored(files, agent, path, row, &message, since));
             let within = line_within(seen, before);
             let due = now - entered_ms >= QUEUE_LINE_MS;
-            let runs = !within && due && still_runs(files, row, || None, now);
+            let runs =
+                !within && due && still_runs(row, || files.status(&row.session), || None, now);
             if !noted && (within || due) {
                 if !runs {
                     self.safe.note(&row.session, within);
@@ -363,10 +379,7 @@ impl Verifier for TranscriptVerifier {
                     let watch = Watch {
                         path: found.as_ref().map(|(_, path)| path.clone()),
                         agent: found.as_ref().map(|(agent, _)| agent.clone()),
-                        process: match self.files.holder(&row.session) {
-                            Holder::Runs { pid, started_ms } => Some((pid, started_ms)),
-                            Holder::Unread | Holder::Gone => None,
-                        },
+                        process: self.files.holder(&row.session).process(),
                         ..Watch::default()
                     };
                     self.put(&row.id, watch);
@@ -433,6 +446,11 @@ impl Verifier for TranscriptVerifier {
             true => Why::NotFound,
             false => Why::Dropped,
         }
+    }
+
+    fn held_by(&self, row: &Row) -> Option<ProcessId> {
+        let watches = lock(&self.watches);
+        watches.get(&row.id).and_then(|watch| watch.process)
     }
 
     fn forget(&self, id: &str) {

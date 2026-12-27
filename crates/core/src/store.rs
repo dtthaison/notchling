@@ -158,7 +158,8 @@ pub fn migrate(db: &Connection) -> Result<(), String> {
              done_from INTEGER,
              woke INTEGER NOT NULL DEFAULT 0,
              unsent INTEGER NOT NULL DEFAULT 0,
-             handed INTEGER NOT NULL DEFAULT 0
+             handed INTEGER NOT NULL DEFAULT 0,
+             held_by TEXT
          );
          CREATE INDEX IF NOT EXISTS outbox_session ON outbox(session, n);
          CREATE INDEX IF NOT EXISTS outbox_age ON outbox(queued_ms);

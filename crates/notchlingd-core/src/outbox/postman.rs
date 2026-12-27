@@ -9,6 +9,7 @@ use notchling_engine::outbox::{
     State, Tool, TryEnd, Verdict, Why, ATTACH_IDLE_MS, POSTMEN_MAX, TURN_SETTLE_MS,
 };
 use notchling_engine::reply::exec::Failure;
+use notchling_engine::sessions::fresh::ProcessId;
 use notchling_engine::transcript::sent::Seen;
 use notchling_events::kinds::agents::OutboxThen;
 use std::collections::HashMap;
@@ -46,6 +47,9 @@ pub trait Verifier: Send + Sync {
     }
     fn unsure_why(&self, _row: &Row) -> Why {
         Why::Dropped
+    }
+    fn held_by(&self, _row: &Row) -> Option<ProcessId> {
+        None
     }
     fn forget(&self, _id: &str) {}
     fn close(&self) {}
@@ -549,7 +553,8 @@ impl Postman {
     }
 
     fn early_aside(&mut self, row: &Row, now: i64) -> Early {
-        if row.aside_at_ms.is_none() || row.aside_ms.is_some() {
+        let lost = row.why == Some(Why::Lost);
+        if lost || row.aside_at_ms.is_none() || row.aside_ms.is_some() {
             return Early::Alone;
         }
         let store = self.inner.ops.store();
@@ -857,6 +862,7 @@ impl Postman {
             After::Verify => match self.inner.verifier.wait(&looked, before, ended) {
                 Verdict::Sent => self.sent(&taken),
                 Verdict::InQueue => {
+                    self.keep_holder(&taken);
                     let then = Some(OutboxThen::InQueue);
                     self.moved(&taken, State::Sending, State::InQueue, None, None, then);
                     false
