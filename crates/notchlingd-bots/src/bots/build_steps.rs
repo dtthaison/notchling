@@ -132,7 +132,7 @@ impl Flow {
                 ordinal: None,
                 action,
             })
-            .map_err(|_| ())
+            .map_err(|failure| self.ctx.keep_reason(failure.reason))
     }
 
     pub(super) fn fail_round(&mut self, failing: &str, exhausted: Option<Detail>) -> Next {

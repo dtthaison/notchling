@@ -218,7 +218,7 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
                 let mut session = foreign::session(row, working, pending)?;
                 match (tool, &row.transcript_path) {
                     (Tool::Codex, Some(path)) if now_ms - row.since_ms < ENRICH_WITHIN_MS => {
-                        foreign::enrich(&mut session, &codex::read(path));
+                        foreign::enrich(&mut session, &codex::latest(path));
                     }
                     (Tool::Notchling, Some(path)) if now_ms - row.since_ms < ENRICH_WITHIN_MS => {
                         foreign::enrich(&mut session, &agent::read(path));

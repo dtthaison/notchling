@@ -27,6 +27,10 @@ pub struct AppReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub texture_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub age_secs: Option<u64>,
 }
 

@@ -6,6 +6,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use block::ConcreteBlock;
+use objc::rc::autoreleasepool;
 use parking_lot::Mutex;
 use std::{
     borrow::Cow,
@@ -106,6 +107,24 @@ impl OffscreenRenderer {
         self.renderer.update_drawable_size(self.size);
     }
 
+    pub fn shown_on(&mut self, visible_on: Option<u32>) {
+        self.renderer.shown_on(visible_on);
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.size = size(DevicePixels(width as i32), DevicePixels(height as i32));
+        self.renderer.update_drawable_size(self.size);
+    }
+
+    pub fn present(&mut self, items: Vec<OffscreenItem>) {
+        let scene = self.scene(items);
+        autoreleasepool(|| self.renderer.draw(&scene));
+    }
+
+    pub fn instance_buffer_bytes(&self) -> usize {
+        self.renderer.instance_buffer_pool.lock().buffer_size
+    }
+
     pub fn texture_bytes(&self) -> TextureBytes {
         self.renderer.texture_bytes()
     }
@@ -130,13 +149,14 @@ impl OffscreenRenderer {
         Ok(())
     }
 
-    pub fn render(&mut self, items: Vec<OffscreenItem>) -> Result<OffscreenFrame> {
-        let width = self.size.width.0 as u64;
-        let height = self.size.height.0 as u64;
+    fn scene(&self, items: Vec<OffscreenItem>) -> Scene {
         let everything = ContentMask {
             bounds: Bounds {
                 origin: point(px(0.), px(0.)),
-                size: size(px(width as f32), px(height as f32)),
+                size: size(
+                    px(self.size.width.0 as f32),
+                    px(self.size.height.0 as f32),
+                ),
             },
         };
         let mut scene = Scene::default();
@@ -156,7 +176,18 @@ impl OffscreenRenderer {
             }
         }
         scene.finish();
-        self.renderer.repair_failed_frame(self.size);
+        scene
+    }
+
+    pub fn render(&mut self, items: Vec<OffscreenItem>) -> Result<OffscreenFrame> {
+        autoreleasepool(|| self.render_in_a_pool(items))
+    }
+
+    fn render_in_a_pool(&mut self, items: Vec<OffscreenItem>) -> Result<OffscreenFrame> {
+        let width = self.size.width.0 as u64;
+        let height = self.size.height.0 as u64;
+        let scene = self.scene(items);
+        self.renderer.repair_failed_frame();
         let path_batches = scene
             .batches()
             .filter(|batch| matches!(batch, PrimitiveBatch::Paths(_)))

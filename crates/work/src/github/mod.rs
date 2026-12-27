@@ -15,6 +15,7 @@ pub mod poll;
 pub use notchling_engine::github::rate;
 pub mod repos;
 pub mod scrub;
+mod token_text;
 pub use notchling_engine::github::types;
 pub mod watch;
 mod wire;

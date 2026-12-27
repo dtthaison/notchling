@@ -4,6 +4,8 @@ use gpui::{
     hsla, point, px, size, Bounds, Hsla, OffscreenItem, OffscreenRenderer, Path, PathBuilder,
     Pixels, Point,
 };
+use notchling_platform::graphics;
+use std::time::{Duration, Instant};
 
 const WIDTH: u32 = 1000;
 const HEIGHT: u32 = 800;
@@ -93,6 +95,7 @@ fn path_textures_keep_one_plain_textures_bytes() {
     let Some(mut renderer) = renderer() else {
         return;
     };
+    renderer.render(scene()).expect("renders");
     let after = renderer.texture_bytes();
     let plain = renderer.single_sample_texture_bytes();
     assert!(plain >= u64::from(WIDTH * HEIGHT * 4));
@@ -110,9 +113,81 @@ fn path_textures_keep_one_plain_textures_bytes() {
     assert_eq!(with_atlas.total(), after.total() + with_atlas.atlas);
 
     renderer.keep_msaa_in_memory();
+    renderer.render(scene()).expect("renders");
     let before = renderer.texture_bytes();
     assert!(before.path_msaa >= 4 * u64::from(WIDTH * HEIGHT * 4));
     println!("texture bytes at {WIDTH} x {HEIGHT}: before {before:?}, after {after:?}");
+}
+
+fn only_a_quad() -> Vec<OffscreenItem> {
+    let bounds = Bounds {
+        origin: at(20., 20.),
+        size: size(px(300.), px(200.)),
+    };
+    vec![OffscreenItem::Quad(bounds, hsla(0.5, 0.5, 0.5, 1.0))]
+}
+
+#[test]
+fn path_textures_live_from_the_first_path_until_the_window_is_hidden() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let bytes = |renderer: &OffscreenRenderer| renderer.texture_bytes().total();
+    let buffer = renderer.instance_buffer_bytes();
+    assert_eq!(bytes(&renderer), 0, "a new window has none");
+    renderer.render(only_a_quad()).expect("renders");
+    assert_eq!(bytes(&renderer), 0, "a frame without paths needs none");
+
+    let first = renderer.render(scene()).expect("renders");
+    let shown = bytes(&renderer);
+    assert!(shown >= u64::from(WIDTH * HEIGHT * 4), "{shown}");
+    renderer.shown_on(Some(1));
+    assert_eq!(bytes(&renderer), shown, "a visible window keeps them");
+
+    for _ in 0..3 {
+        renderer.shown_on(None);
+        assert_eq!(bytes(&renderer), 0, "a hidden window has none");
+        let back = renderer.render(scene()).expect("renders when it is back");
+        assert!(back.bgra == first.bgra, "the pixels differ");
+        assert_eq!(bytes(&renderer), shown);
+    }
+    renderer.shown_on(None);
+    renderer.present(scene());
+    assert_eq!(
+        bytes(&renderer),
+        shown,
+        "a window's own draw makes them too"
+    );
+    assert_eq!(
+        renderer.instance_buffer_bytes(),
+        buffer,
+        "a missing texture must not count as a scene too large"
+    );
+    println!("path texture bytes at {WIDTH} x {HEIGHT}: shown {shown}, hidden 0");
+}
+
+#[test]
+fn a_resized_window_draws_paths_at_its_new_size() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let first = renderer.render(scene()).expect("renders");
+    renderer.resize(WIDTH + 400, HEIGHT + 300);
+    assert_eq!(renderer.texture_bytes().total(), 0, "the old ones are gone");
+    let larger = renderer.render(scene()).expect("renders larger");
+    let row = |frame: &[u8], width: u32, y: u32| -> Vec<u8> {
+        let from = (y * width * 4) as usize;
+        frame[from..from + (WIDTH * 4) as usize].to_vec()
+    };
+    for y in 0..HEIGHT {
+        assert!(
+            row(&larger.bgra, WIDTH + 400, y) == row(&first.bgra, WIDTH, y),
+            "row {y} is drawn at another scale"
+        );
+    }
+    renderer.resize(WIDTH, HEIGHT);
+    let again = renderer.render(scene()).expect("renders");
+    assert!(again.bgra == first.bgra, "the pixels differ");
 }
 
 #[test]
@@ -172,4 +247,79 @@ fn a_failed_frame_moves_the_msaa_texture_into_memory_for_good() {
     let next = renderer.render(scene()).expect("renders a later frame");
     assert!(!renderer.msaa_memoryless(), "it stays in memory");
     assert!(next.bgra == memoryless.bgra, "the pixels differ");
+}
+
+#[test]
+fn the_gpu_counter_falls_when_a_hidden_window_gives_its_textures_back() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    renderer.resize(5000, 4000);
+    renderer.render(scene()).expect("renders");
+    let textures = renderer.texture_bytes().total();
+    let gpu = || graphics::usage().expect("macOS counts it").gpu;
+    let shown = gpu();
+    assert!(shown >= textures, "{shown} with {textures} of textures");
+    renderer.shown_on(None);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut hidden = gpu();
+    while hidden + textures / 4 * 3 > shown && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+        hidden = gpu();
+    }
+    println!("gpu bytes: {shown} shown, {hidden} hidden, {textures} of textures");
+    assert!(
+        hidden + textures / 4 * 3 <= shown,
+        "{shown} shown, {hidden} hidden, {textures} of textures"
+    );
+}
+
+#[test]
+#[ignore = "waits and prints what frames cost; run it by hand, alone"]
+fn what_frames_cost() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let say = |when: &str, renderer: &OffscreenRenderer| {
+        let usage = graphics::usage().expect("macOS counts it");
+        println!(
+            "MB {when}: gpu {:.1}, surfaces {:.1}, textures {:.1}",
+            usage.gpu as f64 / 1e6,
+            usage.surfaces as f64 / 1e6,
+            renderer.texture_bytes().total() as f64 / 1e6
+        );
+    };
+    let wait = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
+    let idle = |renderer: &OffscreenRenderer| {
+        for ms in [500, 1000, 1500] {
+            wait(ms);
+            say("  then idle", renderer);
+        }
+    };
+    say("start", &renderer);
+    for (width, height) in [(WIDTH, HEIGHT), (2800, 1900)] {
+        renderer.resize(width, height);
+        for n in 1..=3 {
+            renderer.present(only_a_quad());
+            wait(50);
+            say(
+                &format!("{width} x {height}, frame {n}, no paths"),
+                &renderer,
+            );
+        }
+        idle(&renderer);
+        renderer.present(scene());
+        wait(50);
+        say(
+            &format!("{width} x {height}, a frame with paths"),
+            &renderer,
+        );
+        idle(&renderer);
+    }
+    renderer.shown_on(None);
+    say("hidden", &renderer);
+    idle(&renderer);
+    renderer.present(only_a_quad());
+    wait(50);
+    say("back, a frame without paths", &renderer);
 }

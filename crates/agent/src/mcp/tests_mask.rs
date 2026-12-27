@@ -90,6 +90,40 @@ fn ids_hashes_and_slugs_in_url_paths_stay_visible() {
     );
 }
 
+fn made_up_token(kind: &str) -> String {
+    let body = "QWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXpf".repeat(8);
+    format!("{kind}1234567_eyJGYWtlIjoiMSJ9.eyJNYWRlVXAi_{body}.U2lnbmF0dXJl-RmFrZQ_c2hvcnQ")
+}
+
+fn nothing_left(kind: &str, token: &str, out: &str) {
+    for at in kind.len()..token.len() - 5 {
+        let piece = &token[at..at + 6];
+        assert!(!out.contains(piece), "{piece} survived in {out}");
+    }
+}
+
+#[test]
+fn a_github_token_of_the_new_shape_leaves_nothing() {
+    for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_", "github_pat_"] {
+        let token = made_up_token(kind);
+        assert!(warns(&command(&[&token], &[])), "{kind}");
+        assert!(mask::has_token(&token), "{kind}");
+        for url in [
+            format!("https://x:{token}@m.test/x"),
+            format!("https://m.test/{token}/x"),
+            format!("https://m.test/x?a={token}&b=1"),
+        ] {
+            nothing_left(kind, &token, &mask::url(&url));
+        }
+        for text in [
+            format!("used {token}, then"),
+            format!("(\u{22}{token}\u{22})"),
+        ] {
+            nothing_left(kind, &token, &mask::args(&[text]).join(" "));
+        }
+    }
+}
+
 #[test]
 fn compact_json_and_curl_users_are_masked() {
     let shown = mask::args(&[

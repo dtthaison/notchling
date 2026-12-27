@@ -109,10 +109,10 @@ impl Recipe for PlanQueue {
         {
             return RecipeOutcome::Failed;
         }
-        let Ok(Page::Fresh { value: issues, .. }) =
-            self.github.issues_with_label(&repo, QUEUED, None)
-        else {
-            return RecipeOutcome::Failed;
+        let issues = match self.github.issues_with_label(&repo, QUEUED, None) {
+            Ok(Page::Fresh { value, .. }) => value,
+            Ok(_) => return RecipeOutcome::Failed,
+            Err(error) => return ctx.failed(&error.to_string()),
         };
         let Ok(items) = ctx.store.list_items(Some(&project), None) else {
             return RecipeOutcome::Failed;
@@ -198,7 +198,10 @@ impl Recipe for PlanQueue {
                     }
                 }
                 Preflight::Refused(_) => {}
-                Preflight::Failed(_) => failed = true,
+                Preflight::Failed(error) => {
+                    ctx.keep_reason(&error.to_string());
+                    failed = true;
+                }
             }
         }
         if failed && made == 0 {
@@ -589,7 +592,10 @@ impl Recipe for PlanRecipe {
             Preflight::Ready(checked) => checked,
             Preflight::Refused(reason) => return self.refuse(&ctx, &item, reason),
             Preflight::Failed(error) if offline(&error) => return RecipeOutcome::Offline,
-            Preflight::Failed(_) => return self.failed(&ctx, &item),
+            Preflight::Failed(error) => {
+                ctx.keep_reason(&error.to_string());
+                return self.failed(&ctx, &item);
+            }
         };
         let by = Actor::by(&ctx.instance.bot);
         if item.state == State::Queued {

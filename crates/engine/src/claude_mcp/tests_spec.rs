@@ -94,6 +94,28 @@ fn a_typed_secret_is_refused_and_a_vault_pick_is_not() {
 }
 
 #[test]
+fn a_typed_github_token_of_the_new_shape_is_refused_everywhere() {
+    let body = "QWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXpf".repeat(8);
+    for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_", "github_pat_"] {
+        let token = format!("{kind}1234567_eyJGYWtlIjoiMSJ9.eyJNYWRl_{body}.U2ln-RmFrZQ");
+        let mut s = stdio("npx", &["-y", "docs-server"]);
+        s.env = vec![plain("NOTE", &token)];
+        assert_eq!(s.check(), Err(SECRET.to_string()), "{kind}");
+        assert_eq!(
+            stdio("npx", &["-y", &token]).check(),
+            Err(SECRET.to_string()),
+            "{kind}"
+        );
+        assert!(
+            http(&format!("https://mcp.example.com/{token}/mcp"))
+                .check()
+                .is_err(),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
 fn headers_follow_the_same_rule() {
     let mut s = http("https://mcp.example.com/mcp");
     s.headers = vec![plain("Authorization", "Bearer abc")];

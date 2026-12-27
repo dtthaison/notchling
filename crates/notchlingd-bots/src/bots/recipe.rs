@@ -1,5 +1,6 @@
 use crate::bots_bind::{note_binding, Binding, Bindings};
 use crate::bots_ports::Clock;
+use notchling_engine::inbox::clean_reason;
 use notchling_work::bots::{BotStore, Instance, LeaseError, Run, Trigger};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -79,6 +80,17 @@ pub struct RunCtx {
 pub const LEASE_TTL_MS: i64 = 10 * 60_000;
 
 impl RunCtx {
+    pub fn keep_reason(&self, why: &str) {
+        if let Some(note) = clean_reason(why) {
+            let _ = self.store.set_run_note(&self.run.id, &note);
+        }
+    }
+
+    pub fn failed(&self, why: &str) -> RecipeOutcome {
+        self.keep_reason(why);
+        RecipeOutcome::Failed
+    }
+
     pub fn items(&self) -> Vec<String> {
         self.held.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
