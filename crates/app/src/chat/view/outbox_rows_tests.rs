@@ -75,6 +75,18 @@ fn an_edit_of_a_message_that_is_gone_or_sent_keeps_the_text_as_a_draft() {
 }
 
 #[test]
+fn a_message_the_turn_started_on_ends_the_edit_with_the_daemons_words() {
+    const STARTED: &str = "It has already started on this message. Press Stop instead.";
+    let typed = editing().finished(Err(STARTED), "new words");
+    let held = editing().hold_refused(STARTED, "new words");
+    for end in [typed, held] {
+        assert!(end.leave);
+        assert_eq!(end.draft.as_deref(), Some("new words"));
+        assert_eq!(end.note.as_deref(), Some(STARTED));
+    }
+}
+
+#[test]
 fn any_other_refusal_keeps_the_edit_open_with_the_daemons_words() {
     for message in [
         "Type a message first.",

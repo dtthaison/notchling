@@ -15,6 +15,10 @@ use crate::chat::busy::Busy;
 use crate::chat::outbox::{Bubble, Button, OutboxRow, Status};
 use crate::tools::requests::Pick;
 
+fn has_started(message: &str) -> bool {
+    message == t::chat::outbox_started()
+}
+
 pub(super) fn tool_name(tool: Tool) -> &'static str {
     match tool {
         Tool::Claude => t::chat::outbox_tool_claude(),
@@ -262,10 +266,13 @@ impl Editing {
                 note: Some(t::chat::outbox_changed().to_owned()),
                 refresh: true,
             },
-            Err(message) if is_settled(message) => EditEnd {
+            Err(message) if is_settled(message) || has_started(message) => EditEnd {
                 leave: true,
                 draft: Some(text.to_owned()),
-                note: Some(t::chat::outbox_already_sent().to_owned()),
+                note: Some(match has_started(message) {
+                    true => message.to_owned(),
+                    false => t::chat::outbox_already_sent().to_owned(),
+                }),
                 refresh: false,
             },
             Err(message) => EditEnd {
@@ -278,7 +285,7 @@ impl Editing {
     }
 
     pub fn hold_refused(&self, message: &str, text: &str) -> EditEnd {
-        if is_settled(message) {
+        if is_settled(message) || has_started(message) {
             return self.finished(Err(message), text);
         }
         EditEnd {

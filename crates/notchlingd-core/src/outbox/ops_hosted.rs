@@ -1,6 +1,7 @@
 use super::*;
 use crate::outbox_runners::Back;
 use notchling_engine::consent::SayPass;
+use notchling_engine::contract::{Capability, Kind, Registry};
 use std::time::{Duration, Instant};
 
 const ROUNDS: usize = 8;
@@ -60,6 +61,49 @@ enum Tried {
     Stale,
 }
 
+fn take_back_of(tool: Option<RowTool>) -> Option<Kind> {
+    let support = Registry::standard().support(tool?, Capability::TurnTakeBack);
+    Some(support.kind()).filter(|kind| matches!(kind, Kind::Native | Kind::Fallback))
+}
+
+pub(crate) fn take_back_held(
+    outbox: Option<&Arc<OutboxOps>>,
+    id: &str,
+) -> Result<Option<Value>, ApiError> {
+    let Some(kind) = take_back_of(crate::every_session::row_tool(id)) else {
+        return Ok(None);
+    };
+    let Some(outbox) = outbox else {
+        return match kind {
+            Kind::Native => Err(bad("the outbox isn't running")),
+            _ => Ok(None),
+        };
+    };
+    if kind != Kind::Native && outbox.newest_waiting(&outbox.key_of(id))?.is_none() {
+        return Ok(None);
+    }
+    outbox.take_back_latest(id).map(Some)
+}
+
+fn take_back_of_row(row: &Row) -> Option<Kind> {
+    take_back_of(RowTool::parse(row.tool.as_str()))
+}
+
+pub(super) fn held_until_it_starts(row: &Row) -> bool {
+    take_back_of_row(row) == Some(Kind::Native)
+}
+
+fn waits_here(row: &Row) -> bool {
+    match take_back_of_row(row) {
+        Some(Kind::Native) => !matches!(
+            row.state,
+            State::Box | State::Stopped | State::Gone | State::Unsure
+        ),
+        Some(_) => matches!(row.state, State::Queued | State::Waiting | State::Sending),
+        None => false,
+    }
+}
+
 impl OutboxOps {
     pub fn claim(&self, id: &str, owner: Owner) -> Option<Claim<'_>> {
         let mut claims = lock(&self.claims);
@@ -71,6 +115,13 @@ impl OutboxOps {
             ops: self,
             id: id.to_string(),
         })
+    }
+
+    pub(crate) fn claim_row(&self, row: &Row, owner: Owner) -> Option<Option<Claim<'_>>> {
+        match held_until_it_starts(row) {
+            true => self.claim(&row.id, owner).map(Some),
+            false => Some(None),
+        }
     }
 
     fn claim_to_take_back(&self, id: &str) -> Result<Option<Claim<'_>>, ApiError> {
@@ -89,7 +140,7 @@ impl OutboxOps {
                         id: id.to_string(),
                     }));
                 }
-                Some(Owner::Send) => return Err(failed(BEING_SENT)),
+                Some(Owner::Send) => return Err(started()),
                 Some(_) => {}
             }
             let left = deadline.saturating_duration_since(Instant::now());
@@ -97,7 +148,7 @@ impl OutboxOps {
                 drop(claims);
                 return match self.store.get(id) {
                     Ok(Some(row)) if row.state == State::InQueue => Err(failed(IN_QUEUE)),
-                    Ok(Some(row)) if row.state == State::Sending => Err(failed(BEING_SENT)),
+                    Ok(Some(row)) if row.state == State::Sending => Err(started()),
                     Ok(Some(_)) => Err(failed(BUSY)),
                     Ok(None) => Ok(None),
                     Err(_) => Err(save_failed()),
@@ -181,7 +232,7 @@ impl OutboxOps {
         let hosted = is_notchling_row(&row.session) && row.state != State::Unsure;
         let queued = matches!(row.state, State::Queued | State::Waiting | State::InQueue);
         match row.state {
-            State::Sending => return Err(failed(BEING_SENT)),
+            State::Sending => return Err(started()),
             State::Unsure if reach == Reach::Said => return Err(failed(MAY_BE_IN)),
             State::Unsure if !granted => return Ok(Tried::Parked),
             State::InQueue if !hosted => return Err(failed(IN_QUEUE)),
@@ -191,7 +242,7 @@ impl OutboxOps {
         if hosted && (row.handed || row.state == State::InQueue) {
             let strict = queued || reach == Reach::Said;
             if self.host_back(&row)? == Back::Delivered && strict {
-                return Err(failed(DELIVERED));
+                return Err(started());
             }
         }
         match self.store.remove_unmoved(&row).map_err(|_| save_failed())? {
@@ -205,22 +256,19 @@ impl OutboxOps {
         Ok(Tried::Removed)
     }
 
+    fn newest_waiting(&self, key: &str) -> Result<Option<Row>, ApiError> {
+        let rows = self.store.list(Some(key)).map_err(|_| save_failed())?;
+        Ok(rows.into_iter().rev().find(waits_here))
+    }
+
     pub fn take_back_latest(&self, id: &str) -> Result<Value, ApiError> {
         let key = self.key_of(id);
         for _ in 0..ROUNDS {
-            let rows = self.store.list(Some(&key)).map_err(|_| save_failed())?;
-            let newest = rows.into_iter().rev().find(|row| {
-                let parked = matches!(
-                    row.state,
-                    State::Box | State::Stopped | State::Gone | State::Unsure
-                );
-                row.tool == Tool::Notchling && !parked
-            });
-            let Some(newest) = newest else {
+            let Some(newest) = self.newest_waiting(&key)? else {
                 return Err(bad(NOT_QUEUED));
             };
             if newest.state == State::Sending {
-                return Err(failed(BEING_SENT));
+                return Err(started());
             }
             if let Tried::Removed = self.retract(&newest.id, Reach::Queue)? {
                 return Ok(json!({"taken": true}));
@@ -275,7 +323,7 @@ impl OutboxOps {
             return Err(failed(CHANGED));
         }
         if self.host_back(&now)? == Back::Delivered {
-            return Err(failed(DELIVERED));
+            return Err(started());
         }
         Ok((Some(claim), true))
     }
@@ -286,7 +334,7 @@ impl OutboxOps {
         only: Option<State>,
         marked: bool,
     ) -> Result<Value, ApiError> {
-        if row.tool == Tool::Notchling && !marked && self.take_back_row(row, Reach::Row)? {
+        if held_until_it_starts(row) && !marked && self.take_back_row(row, Reach::Row)? {
             return Ok(json!({"removed": true}));
         }
         match self
@@ -322,7 +370,7 @@ impl OutboxOps {
             .store
             .get(outbox)
             .map_err(|_| save_failed())?
-            .filter(|row| row.session == self.key_of(id) && row.tool == Tool::Notchling)
+            .filter(|row| row.session == self.key_of(id) && take_back_of_row(row).is_some())
             .ok_or_else(|| bad(NO_MESSAGE))?;
         let own = row
             .options

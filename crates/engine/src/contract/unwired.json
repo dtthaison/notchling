@@ -54,7 +54,6 @@
   "claude turn.options",
   "claude turn.send",
   "claude turn.suggested_reply",
-  "claude turn.take_back",
   "claude usage.cost",
   "claude usage.limits",
   "codex account.manage",

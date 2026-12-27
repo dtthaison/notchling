@@ -582,6 +582,8 @@ chat-outbox-clear-send = Clear Box and Send
 chat-outbox-resume-send = Resume and Send
 # The answer to Resume and Send when an earlier message to the same stopped session still waits: messages go in order, so that one has to be sent or removed before this one can go.
 chat-outbox-earlier-stopped = Send or remove the earlier message first.
+# The answer to Edit, Remove or Take Back once the turn has started on a waiting message, the same for every tool: it can't come back, and the Stop button ends the turn.
+chat-outbox-started = It has already started on this message. Press Stop instead.
 # Opens the session's own terminal, where its dialog is drawn.
 chat-outbox-show-terminal = Show Terminal
 # Copies the command that opens the session in a terminal, so you can answer its startup question there.

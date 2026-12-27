@@ -14,8 +14,7 @@ use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::control::slash::opens_menu;
 use notchling_engine::outbox::{
     verdict, Change, InsertError, New, OutboxStore, Row, State, Tool, Verdict, Via, Why,
-    BEING_SENT, BUSY, CHANGED, DELIVERED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE,
-    VERIFY_LOOK_MS,
+    BEING_SENT, BUSY, CHANGED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE, VERIFY_LOOK_MS,
 };
 use notchling_engine::sessions::{fresh, Agent, Probes, Roots};
 use notchling_engine::tools::codex::plan::valid_session_id;
@@ -101,6 +100,10 @@ fn failed(message: &str) -> ApiError {
 
 fn save_failed() -> ApiError {
     failed(SAVE_FAILED)
+}
+
+fn started() -> ApiError {
+    failed(notchling_locale::chat::outbox_started())
 }
 
 fn tool_of(id: &str) -> Option<Tool> {
@@ -776,6 +779,7 @@ impl OutboxOps {
     pub(crate) fn busy_refusal(&self, id: &str) -> ApiError {
         match self.store.get(id) {
             Ok(Some(row)) if row.state == State::InQueue => failed(IN_QUEUE),
+            Ok(Some(row)) if row.state == State::Sending => started(),
             Ok(Some(_)) => failed(BEING_SENT),
             Ok(None) => bad(NO_MESSAGE),
             Err(_) => save_failed(),
@@ -943,6 +947,7 @@ mod asks_tests;
 mod blank_tests;
 #[path = "ops_hosted.rs"]
 mod hosted;
+pub(crate) use hosted::take_back_held;
 pub use hosted::{Ahead, Claim, Claims, Owner};
 #[cfg(test)]
 #[path = "mine_tests.rs"]

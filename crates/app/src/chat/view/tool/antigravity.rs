@@ -126,10 +126,8 @@ impl ChatTool for Antigravity {
         if let Some(note) = read.and_then(|a| a.elsewhere.as_deref()) {
             return Some(elsewhere_note(note));
         }
-        view.tools
-            .live
-            .is_working(&session.agent.id)
-            .then_some(t::chat::agy_busy())
+        let in_the_app = view.tools.agy_app && view.selected.as_deref() == Some(id);
+        (in_the_app && view.tools.live.is_working(&session.agent.id)).then_some(t::chat::agy_busy())
     }
 
     fn state_known(&self, view: &ChatView, session: &Session) -> bool {
