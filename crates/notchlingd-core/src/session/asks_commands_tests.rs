@@ -267,3 +267,39 @@ fn a_notchling_agent_option_asks_to_set_it_and_compact_needs_the_agent_to_say_so
     let reply = r.run_line("notchling:one", "/compact").unwrap();
     assert_eq!(r.change(&reply)["action"], "run");
 }
+
+#[test]
+fn a_command_the_app_does_itself_says_which_action_it_is() {
+    let r = rig("commands-app-action", false);
+    for (line, action) in [
+        ("/model", "model_picker"),
+        ("/new", "new_session"),
+        ("/delete", "delete_session"),
+        ("/quit", "nothing"),
+    ] {
+        let refused = r.run_line("codex:one", line).unwrap_err();
+        assert_eq!(reason(&refused), "app_action", "{line}");
+        let data = refused.data.unwrap_or_default();
+        assert_eq!(
+            (&data["route"], &data["action"]),
+            (&json!("app"), &json!(action))
+        );
+    }
+    assert!(r.acted().is_empty());
+}
+
+#[test]
+fn say_passes_a_message_command_on_and_points_the_others_to_session_command() {
+    let r = rig("commands-say-routes", true);
+    for line in ["/compact", "/mode plan"] {
+        let args = json!({"id": "notchling:one", "text": line});
+        let refused = r.call(ops::SESSION_SAY, args).unwrap_err();
+        assert_eq!(reason(&refused), "use_command", "{line}");
+    }
+    for (id, line) in [("0a1b2c3d", "/compact"), ("agy:one", "/goal ship it")] {
+        let reply = r
+            .call(ops::SESSION_SAY, json!({"id": id, "text": line}))
+            .unwrap();
+        assert_eq!(r.change(&reply)["message"], line, "{id}");
+    }
+}

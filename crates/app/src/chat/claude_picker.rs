@@ -242,7 +242,7 @@ impl Picks {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notchling_engine::control::slash::{route, Route};
+    use notchling_engine::control::slash::opens_menu;
 
     use notchling_engine::catalog::LiveModel;
 
@@ -406,12 +406,12 @@ mod tests {
             .into_iter()
             .chain(older_models(None, &catalog))
         {
-            assert_eq!(route(&model_text(&row.value)), Route::Session);
+            assert!(!opens_menu(&model_text(&row.value)));
         }
         for row in efforts(None, None) {
-            assert_eq!(route(&effort_text(&row.value)), Route::Session);
+            assert!(!opens_menu(&effort_text(&row.value)));
         }
-        assert_eq!(route("/effort"), Route::Terminal);
+        assert!(opens_menu("/effort"));
     }
 
     fn picked(values: &[&str], fact: Option<&str>) -> Picks {

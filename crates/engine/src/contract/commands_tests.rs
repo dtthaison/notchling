@@ -41,6 +41,65 @@ fn a_line_splits_into_the_name_and_the_rest() {
     assert_eq!(split("/compact\nkeep tests"), ("compact", "keep tests"));
 }
 
+fn routes_of(tool: Tool) -> &'static [(&'static str, SlashRoute)] {
+    use SlashRoute::{App, Compact, Message, Option, Terminal};
+    match tool {
+        Tool::Claude => &[
+            ("/compact", Message),
+            ("/review", Message),
+            ("/model opus", Message),
+            ("/model", Terminal),
+            ("/plugin", Terminal),
+            ("/chrome", App(AppAction::Chrome)),
+            ("/chrome off", App(AppAction::Chrome)),
+        ],
+        Tool::Codex => &[
+            ("/review", Terminal),
+            ("/compact", Terminal),
+            ("/prompts:fix it", Terminal),
+            ("/model", App(AppAction::ModelPicker)),
+            ("/new", App(AppAction::NewSession)),
+            ("/clear", App(AppAction::NewSession)),
+            ("/delete", App(AppAction::DeleteSession)),
+            ("/quit", App(AppAction::Nothing)),
+            ("/exit", App(AppAction::Nothing)),
+        ],
+        Tool::Antigravity => &[
+            ("/goal ship it", Message),
+            ("/compact", Message),
+            ("/model", Message),
+        ],
+        Tool::Notchling => &[
+            ("/compact keep", Compact),
+            ("/model m1", Option("model")),
+            ("/mode plan", Option("mode")),
+            ("/effort high", Option("effort")),
+            ("/todos", Terminal),
+        ],
+    }
+}
+
+#[test]
+fn every_tool_routes_each_kind_of_command() {
+    let dir = TempDir::new("commands-routes");
+    let home = dir.path("home");
+    let state = recorded_state();
+    for tool in Tool::PROVIDERS {
+        for (line, expected) in routes_of(tool) {
+            assert_eq!(route(tool, line), *expected, "{} {line}", tool.name());
+        }
+        let ground = Ground {
+            state: Some(&state),
+            ..Ground::at(&home, "")
+        };
+        let kinds: Vec<&str> = routes_of(tool).iter().map(|(_, r)| r.kind()).collect();
+        for command in tool.commands(&ground).expect("listed") {
+            let kind = tool.slash_route(&command.name, "").kind();
+            assert!(kinds.contains(&kind), "{} /{}", tool.name(), command.name);
+        }
+    }
+}
+
 #[test]
 fn every_tool_lists_commands_with_one_line_descriptions() {
     let dir = TempDir::new("commands-every");

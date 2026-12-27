@@ -70,6 +70,10 @@ pub mod chat {
     pub fn slash_agent_todos() -> &'static str {
         text("chat-slash-agent-todos")
     }
+
+    pub fn slash_compact_nothing() -> &'static str {
+        text("chat-slash-compact-nothing")
+    }
 }
 
 pub mod cluster {

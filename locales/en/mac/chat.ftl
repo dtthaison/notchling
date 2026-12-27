@@ -623,6 +623,8 @@ chat-slash-not-loaded = Commands appear once this session is open.
 chat-slash-not-here = Commands of this session can't be listed from this Mac.
 chat-slash-compact-unavailable = Compact isn't available in this session.
 chat-slash-compact-busy = Compact waits until the turn ends.
+# Said when Notchling Agent was asked to compact, changed nothing and gave no reason.
+chat-slash-compact-nothing = There's nothing to compact.
 # $command is the slash command, such as /model.
 chat-slash-needs-value = { $command } needs a value.
 # $command is the slash command, such as /model. The model picker is in Chat.

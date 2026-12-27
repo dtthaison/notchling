@@ -88,6 +88,7 @@ pub(super) struct St {
     asked: Option<Asked>,
     turns: usize,
     compacts: bool,
+    compacting: bool,
     posts: Vec<Post>,
     shown: bool,
     loads: Vec<Sender<Result<(), RunError>>>,
@@ -136,6 +137,7 @@ impl St {
             asked: None,
             turns: 0,
             compacts: false,
+            compacting: false,
             posts: Vec::new(),
             shown: false,
             loads: Vec::new(),
@@ -193,7 +195,24 @@ impl St {
     }
 
     fn busy(&self) -> bool {
-        self.in_turn() || !self.posts.is_empty()
+        self.in_turn() || self.compacting || !self.posts.is_empty()
+    }
+
+    pub(super) fn turn_runs(&self) -> bool {
+        let only_compacting = self.compacting && !self.in_turn() && self.posts.is_empty();
+        self.phase.turn() && !only_compacting
+    }
+
+    pub(super) fn compaction_asked(&mut self, now: f64) {
+        self.compacting = true;
+        self.last_used = now;
+        self.sync();
+    }
+
+    pub(super) fn compaction_answered(&mut self, now: f64) {
+        self.compacting = false;
+        self.last_used = now;
+        self.sync();
     }
 
     fn sync(&mut self) {
@@ -685,6 +704,7 @@ impl St {
         self.why = Some(why.clone());
         self.asked = None;
         self.turns = 0;
+        self.compacting = false;
         self.posts.clear();
         self.tell_loads(|| Err(RunError::Refused(why.clone())));
         self.settle();

@@ -96,7 +96,7 @@ impl Drop for Unborn<'_> {
     }
 }
 
-fn closed() -> String {
+pub(super) fn closed() -> String {
     format!("{NAME} was closed.")
 }
 

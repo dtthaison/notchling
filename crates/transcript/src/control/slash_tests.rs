@@ -8,7 +8,6 @@ fn menu_commands() {
     assert!(opens_menu("  /MCP "));
     assert!(opens_menu("/plugin install pstack@cursor-plugins"));
     assert!(opens_menu("/effort"));
-    assert_eq!(route("/plugin"), Route::Terminal);
 }
 
 #[test]
@@ -20,8 +19,7 @@ fn commands_with_output_or_a_value_stay_in_chat() {
     assert!(!opens_menu("/plugins"));
     assert!(!opens_menu("please run /plugin"));
     assert!(!opens_menu("/"));
-    assert_eq!(route("/context"), Route::Session);
-    assert_eq!(route("hello"), Route::Session);
+    assert!(!opens_menu("hello"));
 }
 
 #[test]

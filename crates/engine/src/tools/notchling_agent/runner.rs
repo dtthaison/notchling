@@ -1,12 +1,12 @@
 use super::host::Live;
-use super::live::{Dial, Inner, ACCEPT_WAIT, LOAD_WAIT, REPLY_WAIT, WIRE_WAIT};
+use super::live::{closed, Dial, Inner, ACCEPT_WAIT, LOAD_WAIT, REPLY_WAIT, WIRE_WAIT};
 use super::sink::{deliver, Clock, Delivery, Pick, Route, RunError, Sink, Timing};
 use super::state::{Phase, NAME};
 use crate::tools::acp::{ConfigOption, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -220,23 +220,40 @@ impl Runner {
         let live = self.inner.host(id).ok_or(RunError::Closing)?;
         self.settled(&live, self.inner.reply_wait)?;
         let wire = self.inner.wired(&live)?;
-        live.lock().touch((self.inner.now)())?;
         let mut params = json!({"sessionId": id});
         if !focus.is_empty() {
             params["focus"] = json!(focus);
         }
+        {
+            let mut st = live.lock();
+            st.usable()?;
+            st.compaction_asked((self.inner.now)());
+        }
+        let (inner, host) = (self.inner.clone(), live.clone());
         let (tx, answer) = channel();
         wire.request(
             "session/compact",
             params,
             Box::new(move |result| {
-                let _ = tx.send(result.map(|_| ()));
+                host.lock().compaction_answered((inner.now)());
+                let _ = tx.send(result);
             }),
         );
         match answer.recv_timeout(self.inner.reply_wait) {
+            Ok(Ok(reply)) if reply["compacted"].as_bool() == Some(false) => {
+                let why = reply["reason"].as_str().map(String::from);
+                Err(RunError::Refused(why.unwrap_or_else(|| {
+                    crate::words::chat::slash_compact_nothing().to_string()
+                })))
+            }
             Ok(Err(why)) => Err(RunError::Refused(why)),
-            _ => Ok(()),
+            Err(RecvTimeoutError::Disconnected) => Err(RunError::Refused(closed())),
+            Ok(Ok(_)) | Err(RecvTimeoutError::Timeout) => Ok(()),
         }
+    }
+
+    pub fn turn_runs(&self, id: &str) -> bool {
+        self.inner.host(id).is_some_and(|l| l.lock().turn_runs())
     }
 
     pub(super) fn ask_option(

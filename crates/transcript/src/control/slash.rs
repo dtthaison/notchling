@@ -136,20 +136,6 @@ pub fn opens_menu(text: &str) -> bool {
     is_menu_command(&name) || (MENU_WHEN_BARE.contains(&name.as_str()) && bare)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Route {
-    Session,
-    Terminal,
-}
-
-pub fn route(text: &str) -> Route {
-    if opens_menu(text) {
-        Route::Terminal
-    } else {
-        Route::Session
-    }
-}
-
 pub fn built_ins() -> Vec<SlashCommand> {
     BUILT_INS
         .iter()
