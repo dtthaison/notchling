@@ -9,6 +9,22 @@ use std::time::{Duration, Instant};
 const WAIT: Duration = Duration::from_secs(40);
 const GATE_CAP: Duration = Duration::from_secs(45);
 const IO_CAP: Duration = Duration::from_secs(30);
+const SUMMARIZES: &str = "Summarize the earlier conversation";
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Summary {
+    Given,
+    Held,
+    Refused,
+}
+
+pub const REFUSAL: &str = "no summary today";
+
+pub fn asks_for_a_summary(request: &Value) -> bool {
+    request["messages"][0]["content"]
+        .as_str()
+        .is_some_and(|system| system.starts_with(SUMMARIZES))
+}
 
 pub fn until<T>(what: &str, mut probe: impl FnMut() -> Option<T>) -> Result<T, String> {
     let deadline = Instant::now() + WAIT;
@@ -46,6 +62,8 @@ pub struct Fake {
     wake: Condvar,
     waiting: AtomicUsize,
     hits: Mutex<Vec<Value>>,
+    summary: Mutex<Summary>,
+    summaries: AtomicUsize,
 }
 
 impl Fake {
@@ -58,6 +76,8 @@ impl Fake {
             wake: Condvar::new(),
             waiting: AtomicUsize::new(0),
             hits: Mutex::new(Vec::new()),
+            summary: Mutex::new(Summary::Given),
+            summaries: AtomicUsize::new(0),
         });
         let serving = fake.clone();
         let folder = folder.to_path_buf();
@@ -89,6 +109,10 @@ impl Fake {
             gate = self.wake.wait_timeout(gate, left).unwrap().0;
         }
         self.waiting.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    pub fn summarize(&self, how: Summary) {
+        *self.summary.lock().unwrap() = how;
     }
 
     pub fn holding(&self) -> usize {
@@ -202,6 +226,24 @@ impl Fake {
         }
         let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         self.hits.lock().unwrap().push(request.clone());
+        let mut summary = None;
+        if asks_for_a_summary(&request) {
+            let number = self.summaries.fetch_add(1, Ordering::SeqCst) + 1;
+            let how = *self.summary.lock().unwrap();
+            if how == Summary::Refused {
+                let why = json!({"error": {"message": REFUSAL}}).to_string();
+                let _ = write!(
+                    writer,
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{why}",
+                    why.len()
+                );
+                return;
+            }
+            if how == Summary::Held {
+                self.hold();
+            }
+            summary = Some(format!("SUMMARY-{number} of the earlier talk"));
+        }
         let last = request["messages"]
             .as_array()
             .and_then(|m| m.last().cloned())
@@ -226,7 +268,10 @@ impl Fake {
                 .is_ok()
         };
         let mut tail = vec![];
-        if last["role"] == "tool" {
+        if let Some(summary) = summary {
+            tail.push(text_chunk(&summary));
+            tail.push(finish_chunk("stop"));
+        } else if last["role"] == "tool" {
             tail.push(text_chunk(&format!("Tool finished: {text}")));
             tail.push(finish_chunk("stop"));
         } else if text.contains("HOLDME") {
