@@ -243,6 +243,7 @@ pub fn hook_buttons(held: bool, answer_on: bool) -> Vec<Button> {
 fn is_listed(item: &Item) -> bool {
     item.state == State::Open
         && item.is_blocking()
+        && !item.is_applying()
         && item.waiter != Some(Waiter::Ask)
         && item.kind != Kind::Question
 }

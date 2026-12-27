@@ -163,18 +163,63 @@ fn too_little_history_proves_nothing() {
 }
 
 #[test]
-fn a_gap_in_sampling_forgets_what_came_before() {
+fn a_gap_in_which_the_output_grew_forgets_what_came_before() {
     let mut tracker = filled(0, 600, 30, quiet);
-    tracker.record("s", quiet(900));
+    let grown = |at| Sample {
+        out_bytes: 101,
+        ..quiet(at)
+    };
+    tracker.record("s", grown(900));
     assert_eq!(tracker.verdict("s", 900, Some(3600)), None);
     for at in (930..=1400).step_by(30) {
-        tracker.record("s", quiet(at));
+        tracker.record("s", grown(at));
     }
     assert_eq!(tracker.verdict("s", 1400, Some(3600)), None);
     for at in (1430..=1520).step_by(30) {
-        tracker.record("s", quiet(at));
+        tracker.record("s", grown(at));
     }
     assert!(tracker.verdict("s", 1520, Some(3600)).is_some());
+}
+
+fn after_a_night(cpu_ms: u64, out_bytes: u64) -> Option<NoProgress> {
+    let mut tracker = filled(0, 6_000, 60, quiet);
+    let woke = 6_000 + 8 * 3_600;
+    for at in (woke..=woke + 300).step_by(60) {
+        let sample = Sample {
+            at,
+            cpu_ms,
+            out_bytes,
+        };
+        tracker.record("s", sample);
+    }
+    tracker.verdict("s", woke + 300, Some(90_000))
+}
+
+#[test]
+fn a_night_asleep_keeps_the_quiet_time_and_does_not_count() {
+    let verdict = after_a_night(5_400, 100).expect("still quiet");
+    assert_eq!(verdict.quiet_s, 6_300);
+    assert_eq!(after_a_night(5_400, 101), None, "it wrote");
+    assert_eq!(after_a_night(65_000, 100), None, "it computed");
+    assert_eq!(after_a_night(400, 100), None, "a child ended");
+}
+
+#[test]
+fn the_quiet_time_is_all_of_it_and_progress_starts_it_again() {
+    let mut tracker = filled(0, 7_200, 60, quiet);
+    let all = tracker.verdict("s", 7_200, Some(9_000)).expect("quiet");
+    assert_eq!(all.quiet_s, 7_200);
+    for at in (7_260..=7_980).step_by(60) {
+        tracker.record(
+            "s",
+            Sample {
+                out_bytes: 200,
+                ..quiet(at)
+            },
+        );
+    }
+    let since = tracker.verdict("s", 7_980, Some(9_000)).expect("quiet");
+    assert_eq!(since.quiet_s, 720);
 }
 
 #[test]

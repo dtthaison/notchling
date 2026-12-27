@@ -11,7 +11,7 @@ pub struct Attention {
 }
 
 fn is_open_blocking(item: &Item) -> bool {
-    item.state == State::Open && item.is_blocking()
+    item.state == State::Open && item.is_blocking() && !item.is_applying()
 }
 
 fn ends_at(item: &Item) -> i64 {
@@ -55,7 +55,7 @@ pub fn attention(model: &InboxModel, now_ms: i64) -> Attention {
     let waiting_count = model
         .items()
         .iter()
-        .filter(|item| item.state == State::Open && !item.is_blocking())
+        .filter(|item| item.needs_user() && !item.is_blocking())
         .count();
     Attention {
         blocking: blocking

@@ -216,8 +216,10 @@ fn cli_forge_pull_writes_build_these_gh_argvs_quietly_without_gh_host() {
     let runner = std::sync::Arc::new(ScriptedRunner::new());
     let forge = super::github::CliForge::shared(runner.clone(), CLI, 120).quiet();
     forge.approve_pull(&repo(), 7).expect("approve");
-    forge.merge_pull(&repo(), 7, true).expect("auto merge");
-    forge.merge_pull(&repo(), 7, false).expect("merge");
+    forge
+        .merge_pull(&repo(), 7, "abc", true)
+        .expect("auto merge");
+    forge.merge_pull(&repo(), 7, "abc", false).expect("merge");
     assert_eq!(
         argvs(&runner),
         [
@@ -229,6 +231,8 @@ fn cli_forge_pull_writes_build_these_gh_argvs_quietly_without_gh_host() {
                 "7",
                 "--squash",
                 "--delete-branch",
+                "--match-head-commit",
+                "abc",
                 "--auto",
                 "--repo",
                 "acme/app"
@@ -240,6 +244,8 @@ fn cli_forge_pull_writes_build_these_gh_argvs_quietly_without_gh_host() {
                 "7",
                 "--squash",
                 "--delete-branch",
+                "--match-head-commit",
+                "abc",
                 "--repo",
                 "acme/app"
             ],
@@ -263,9 +269,13 @@ fn a_failed_merge_carries_what_gh_said() {
         CommandResult::new(1, "", "Auto merge is not allowed for this repository"),
     );
     let forge = super::github::CliForge::shared(runner.clone(), CLI, 120);
-    let error = forge.merge_pull(&repo(), 7, true).expect_err("refused");
+    let error = forge
+        .merge_pull(&repo(), 7, "abc", true)
+        .expect_err("refused");
     assert!(error.message.contains("Auto merge is not allowed"));
-    forge.merge_pull(&repo(), 7, false).expect("plain merge");
+    forge
+        .merge_pull(&repo(), 7, "abc", false)
+        .expect("plain merge");
 }
 
 #[test]

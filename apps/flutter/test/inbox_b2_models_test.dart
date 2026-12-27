@@ -77,6 +77,16 @@ void main() {
     expect(closed.place?.machineName, 'build');
   });
 
+  test('an answer still going through does not wait on you', () {
+    final InboxItem item = InboxItem.fromJson(<String, Object?>{
+      ...base(),
+      'blocking': true,
+      'outcome': <String, Object?>{'state': 'applying', 'atMs': 1},
+    });
+    expect(item.isBlocking, isFalse);
+    expect(item.waitsOnYou, isFalse);
+  });
+
   test('a place with no names has no labels', () {
     expect(InboxItem.fromJson(<String, Object?>{...base(), 'place': <String, Object?>{}}).place?.labels, isEmpty);
   });

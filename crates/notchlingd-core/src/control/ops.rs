@@ -2,22 +2,24 @@ use crate::acting::ACTING_OFF;
 use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps, NoLog, ONE_EXIT_WAIT};
 use crate::catalog_ops::CatalogService;
 use crate::outbox_ops::{SendArgs, NO_SESSION};
+use crate::outbox_respawn::{Respawned, Start};
 use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::control::session::home_of;
 use notchling_engine::control::slash::{route, Route};
 use notchling_engine::control::{
     claude_json_for, execute, plan_move, plan_move_with, plan_new_session, plan_remove,
-    plan_resume_on, plan_stop, plan_trust_folder, restart_service, ControlError, Kept, NewSession,
-    Outcome, Plan, PlanError, Step, LOGIN_TOKEN_VAR,
+    plan_respawn, plan_resume_on, plan_stop, plan_trust_folder, restart_service, ControlError,
+    Kept, NewSession, Outcome, Plan, PlanError, ResumeError, Step, LOGIN_TOKEN_VAR,
 };
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::lanes::{take_turn, Turn, TURN_WAIT};
 use notchling_engine::limits::renew::renew_command;
 use notchling_engine::outbox::Via;
 use notchling_engine::reply::plan as keys_plan;
+use notchling_engine::sessions::fresh::{self, Later, Over};
 use notchling_engine::sessions::history;
 use notchling_engine::sessions::lanes::{lane_at_path, read_lanes};
-use notchling_engine::sessions::{Agent, AgentTarget, Lane};
+use notchling_engine::sessions::{config_dir_for_job, Agent, AgentTarget, Lane};
 use notchling_engine::tools::notchling_agent::remove::{self as agent_remove, Refusal};
 use notchling_engine::tools::past;
 use notchling_local_api::{ops, topics, ApiError, Caller, ClientKind, ErrorCode};
@@ -82,6 +84,21 @@ pub(crate) fn still_moving() -> ApiError {
     .with_reason(MOVING)
 }
 
+fn starting() -> ApiError {
+    ApiError::new(
+        ErrorCode::Failed,
+        notchling_locale::chat::session_resume_slow(),
+    )
+    .with_reason(MOVING)
+}
+
+fn not_starting(turn: &Turn, agent: &Agent) -> Result<(), ApiError> {
+    match &agent.target {
+        AgentTarget::Job(job) if turn.claimed(job) => Err(starting()),
+        _ => Ok(()),
+    }
+}
+
 fn failed(e: ControlError) -> ApiError {
     match e {
         ControlError::Kept(kept) => kept_refusal(&kept),
@@ -105,6 +122,26 @@ fn auth_lost(
     }
 }
 
+pub(crate) fn went_on(later: &Later) -> ApiError {
+    bad(notchling_locale::chat::session_resume_continued(
+        &later.name,
+    ))
+    .with_reason("usage")
+    .with_field("continuedIn", json!({"id": later.id, "name": later.name}))
+}
+
+fn not_over(over: Option<Over>) -> ApiError {
+    if let Some(Over::Continued(later)) = &over {
+        return went_on(later);
+    }
+    bad(match over {
+        None => ResumeError::NotResumable.message(),
+        Some(Over::Unread | Over::Unsure) => notchling_locale::chat::session_resume_unsure(),
+        Some(_) => ResumeError::Running.message(),
+    })
+    .with_reason("usage")
+}
+
 fn refused(e: PlanError) -> ApiError {
     bad(e.to_string())
 }
@@ -125,17 +162,15 @@ impl ActingOps {
         }
         let given = |key: &str| args.get(key).is_some_and(|v| !v.is_null());
         let moves = args.get("config_dir").is_some() || given("model");
-        let _turn = moves.then(|| self.moves_turn()).transpose()?;
-        let agent = match self.agent(args) {
-            Ok(agent) => agent,
-            Err(_) => {
-                let sources = history::sources(&self.roots);
-                history::History::new()
-                    .find(&sources, id)
-                    .map(past::agent)
-                    .ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))?
-            }
-        };
+        let mut turn = moves.then(|| self.moves_turn()).transpose()?;
+        let mut agent = self.resumed_row(args, id)?;
+        if turn.is_none() && matches!(agent.target, AgentTarget::Job(_)) {
+            turn = Some(self.moves_turn()?);
+            agent = self.resumed_row(args, id)?;
+        }
+        if let Some(turn) = &turn {
+            not_starting(turn, &agent)?;
+        }
         let model = match args.get("model") {
             None | Some(Value::Null) => None,
             Some(Value::String(m)) if !m.is_empty() => Some(m.as_str()),
@@ -147,6 +182,10 @@ impl ActingOps {
         };
         if let (AgentTarget::Job(_), true) = (&agent.target, model.is_some() || elsewhere.is_some())
         {
+            let over = self.over.of(&agent);
+            if matches!(over, Some(Over::Continued(_))) {
+                return Err(not_over(over));
+            }
             let to = match &elsewhere {
                 Some(dir) => dir.clone(),
                 None => agent.config_dir.clone(),
@@ -157,6 +196,13 @@ impl ActingOps {
                 .map_err(refused)?;
             return Ok(json!({"jobId": self.run_move(&agent, plan)?}));
         }
+        let here = !agent.headless && agent.node.is_none();
+        let _turn = match (&agent.target, turn) {
+            (AgentTarget::Job(job), Some(turn)) if here => {
+                return self.restart_job(&agent, job, turn);
+            }
+            (_, turn) => turn,
+        };
         let plan = plan_resume_on(
             &agent,
             &self.roots,
@@ -186,6 +232,70 @@ impl ActingOps {
         }
     }
 
+    fn resumed_row(&self, args: &Value, id: &str) -> Result<Agent, ApiError> {
+        self.agent(args).or_else(|_| {
+            let sources = history::sources(&self.roots);
+            history::History::new()
+                .find(&sources, id)
+                .map(past::agent)
+                .ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))
+        })
+    }
+
+    fn restart_job(&self, agent: &Agent, job: &str, turn: Turn) -> Result<Value, ApiError> {
+        let over = self.over.of(agent);
+        if !over.as_ref().is_some_and(Over::ended) {
+            return Err(not_over(over));
+        }
+        let lane = config_dir_for_job(&self.roots, job);
+        let _claim = turn.claim(job, lane.as_deref()).ok_or_else(starting)?;
+        drop(turn);
+        self.locked(agent, |agent| self.restart_locked(agent, job))
+    }
+
+    fn restart_locked(&self, agent: &Agent, job: &str) -> Result<Value, ApiError> {
+        if !self.acting.is_on() {
+            return Err(switch_off("acting", ACTING_OFF));
+        }
+        if !matches!(&agent.target, AgentTarget::Job(now) if now == job) {
+            return Err(not_over(Some(Over::Runs)));
+        }
+        let mut over = None;
+        let tried = self.respawn_if(job, &now_ms, || {
+            over = self.over.of(agent);
+            over.as_ref().is_some_and(Over::ended)
+        });
+        match tried {
+            Ok(Respawned::Now | Respawned::JustBefore) => Ok(json!({"jobId": job})),
+            _ if self.job_runs(job) => {
+                self.respawns.came_up(job);
+                Ok(json!({"jobId": job}))
+            }
+            Ok(Respawned::NotEnded) => Err(not_over(over)),
+            Err(e) => Err(self.restart_refused(agent, e)),
+        }
+    }
+
+    fn restart_refused(&self, agent: &Agent, e: ControlError) -> ApiError {
+        let dir = agent.config_dir.as_deref();
+        let lane = dir.and_then(|d| lane_at_path(&self.roots, d));
+        match e {
+            ControlError::TimedOut(_) => ApiError::new(
+                ErrorCode::Failed,
+                notchling_locale::chat::session_resume_slow(),
+            ),
+            ControlError::Untrusted(why) => {
+                self.refuse_trust(&agent.cwd);
+                ApiError::new(ErrorCode::Failed, why)
+            }
+            ControlError::DaemonAuth(_) if lane.is_some() => auth_lost(&self.roots, dir, e),
+            other => ApiError::new(
+                ErrorCode::Failed,
+                crate::outbox_respawn::shown(&other.to_string(), None),
+            ),
+        }
+    }
+
     pub(crate) fn control(
         &self,
         caller: &Caller,
@@ -210,8 +320,9 @@ impl ActingOps {
                 Ok(json!({"trusted": true}))
             }
             ops::SESSION_MOVE => {
-                let _turn = self.moves_turn()?;
+                let turn = self.moves_turn()?;
                 let agent = self.agent(args)?;
+                not_starting(&turn, &agent)?;
                 if args.get("to_config_dir").is_none() {
                     return Err(bad(
                         "to_config_dir is needed (the main login's folder or a lane's)",
@@ -422,20 +533,39 @@ impl ActingOps {
     }
 
     pub(crate) fn respawn(&self, job: &str) -> Result<Option<String>, ControlError> {
-        self.respawn_if(job, || true)
+        self.respawn_guarded(job, || self.run_raw(&plan_respawn(job, &self.roots)))
     }
 
     pub(crate) fn respawn_if(
         &self,
         job: &str,
+        now: &dyn Fn() -> i64,
         still_ended: impl FnOnce() -> bool,
-    ) -> Result<Option<String>, ControlError> {
+    ) -> Result<Respawned, ControlError> {
         self.respawn_guarded(job, || {
             if !still_ended() {
-                return Ok(None);
+                return Ok(Respawned::NotEnded);
             }
-            self.run_raw(&notchling_engine::control::plan_respawn(job, &self.roots))
+            let stop = fresh::job_stop(&self.roots, job);
+            match self.respawns.still_starting(job, now(), stop.as_ref()) {
+                Some(Start::Slow(why)) => return Err(ControlError::TimedOut(why)),
+                Some(Start::Ran { .. }) => return Ok(Respawned::JustBefore),
+                None => {}
+            }
+            let tried = self.run_raw(&plan_respawn(job, &self.roots));
+            match &tried {
+                Ok(_) => self.respawns.ran(job, now(), stop),
+                Err(ControlError::TimedOut(why)) => self.respawns.out_of_time(job, now(), why),
+                Err(_) => {}
+            }
+            tried.map(|_| Respawned::Now)
         })
+    }
+
+    pub fn job_starting(&self, job: &str) -> bool {
+        let stop = fresh::job_stop(&self.roots, job);
+        let mark = self.respawns.still_starting(job, now_ms(), stop.as_ref());
+        mark.is_some()
     }
 
     pub(crate) fn run_raw(&self, plan: &Plan) -> Result<Option<String>, ControlError> {

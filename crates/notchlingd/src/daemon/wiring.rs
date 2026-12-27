@@ -964,6 +964,9 @@ mod ops_dispatch;
 #[path = "wiring_record_tests.rs"]
 mod record_tests;
 #[cfg(test)]
+#[path = "wiring_resume_tests.rs"]
+mod resume_tests;
+#[cfg(test)]
 #[path = "wiring_tests.rs"]
 mod tests;
 

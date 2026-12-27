@@ -26,12 +26,13 @@ class InboxState {
   final Set<String> declined;
   final String? macId;
 
-  List<InboxItem> get needsYou => _newestFirst(items.where((InboxItem i) => i.isOpen));
+  List<InboxItem> get needsYou => _newestFirst(items.where((InboxItem i) => i.waitsOnYou));
+  List<InboxItem> get informing => _newestFirst(items.where((InboxItem i) => i.isOpen && !i.waitsOnYou));
   List<InboxItem> get done => _newestFirst(items.where((InboxItem i) => !i.isOpen));
   List<InboxItem> get blockingNow =>
       items.where((InboxItem i) => i.isBlocking).toList()..sort((InboxItem a, InboxItem b) => (a.waitingSince ?? a.createdMs).compareTo(b.waitingSince ?? b.createdMs));
-  List<InboxItem> get needsYouRest => _newestFirst(items.where((InboxItem i) => i.isOpen && !i.isBlocking));
-  int get openCount => items.where((InboxItem i) => i.isOpen).length;
+  List<InboxItem> get needsYouRest => _newestFirst(items.where((InboxItem i) => i.waitsOnYou && !i.isBlocking));
+  int get openCount => items.where((InboxItem i) => i.waitsOnYou).length;
 
   static List<InboxItem> _newestFirst(Iterable<InboxItem> items) =>
       items.toList()..sort((InboxItem a, InboxItem b) => b.createdMs.compareTo(a.createdMs));

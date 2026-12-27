@@ -1,6 +1,9 @@
 use super::http::{GraphQl, Request, Response, Transport, DIFF, JSON};
 use super::issues::{self, Comment, IssueStatus};
-use super::model::{Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelinePage};
+use super::model::{
+    Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, RunState, TimelinePage,
+};
+use super::required::Required;
 use super::types::{Error, Etag, Page, Repo};
 use super::wire;
 
@@ -8,6 +11,7 @@ const PER_PAGE: &str = "100";
 const LABEL_MAX: usize = 50;
 const MAX_PAGE: u32 = 50;
 const MAX_BRANCH_PAGES: u32 = 10;
+const MAX_CHECK_PAGES: u32 = 30;
 
 pub trait GitHub: Send + Sync {
     fn open_pulls(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Pull>>, Error>;
@@ -69,6 +73,12 @@ pub trait GitHub: Send + Sync {
     ) -> Result<Page<CheckSummary>, Error>;
     fn file_at(&self, _repo: &Repo, _path: &str, _git_ref: &str) -> Result<Option<String>, Error> {
         Err(Error::Unavailable("file_at"))
+    }
+    fn required_checks(&self, _repo: &Repo, _branch: &str) -> Result<Required, Error> {
+        Err(Error::Unavailable("required_checks"))
+    }
+    fn commit_statuses(&self, _repo: &Repo, _sha: &str) -> Result<Vec<(String, RunState)>, Error> {
+        Err(Error::Unavailable("commit_statuses"))
     }
 }
 
@@ -214,6 +224,15 @@ impl<T: Transport> GitHub for Api<T> {
             Ok(Page::NotModified { .. }) | Err(Error::NotFound) => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    fn required_checks(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
+        self.checks_required_on(repo, branch)
+    }
+
+    fn commit_statuses(&self, repo: &Repo, sha: &str) -> Result<Vec<(String, RunState)>, Error> {
+        valid_sha(sha)?;
+        self.statuses_on(repo, sha)
     }
 
     fn open_pulls(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Pull>>, Error> {
@@ -397,7 +416,38 @@ impl<T: Transport> GitHub for Api<T> {
         etag: Option<&Etag>,
     ) -> Result<Page<CheckSummary>, Error> {
         valid_sha(sha)?;
-        self.checks(Request::new(repo.path(&format!("commits/{sha}/check-runs")), JSON).etag(etag))
+        let request = Request::new(repo.path(&format!("commits/{sha}/check-runs")), JSON)
+            .query("per_page", PER_PAGE);
+        let first = self.fetch(request.clone().etag(etag), |r| wire::check_page(&r.body))?;
+        let (mut runs, etag, mut more, rate) = match first {
+            Page::Fresh {
+                value,
+                etag,
+                more,
+                rate,
+            } => (value, etag, more, rate),
+            Page::NotModified { rate } => return Ok(Page::NotModified { rate }),
+        };
+        let etag = etag.filter(|_| !more);
+        let mut page = 1;
+        while more && page < MAX_CHECK_PAGES {
+            page += 1;
+            let request = request.clone().query("page", &page.to_string());
+            let Page::Fresh {
+                value, more: next, ..
+            } = self.fetch(request, |r| wire::check_page(&r.body))?
+            else {
+                return Err(Error::Unreadable("check runs"));
+            };
+            runs.add(value);
+            more = next;
+        }
+        Ok(Page::Fresh {
+            value: wire::summary(runs),
+            etag,
+            more,
+            rate,
+        })
     }
 
     fn issue_comments(&self, repo: &Repo, number: u64) -> Result<Vec<Comment>, Error> {

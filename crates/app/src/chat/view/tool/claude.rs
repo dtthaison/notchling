@@ -42,6 +42,7 @@ impl ChatTool for Claude {
         let session = state.session;
         let agent = &session.agent;
         let job = matches!(agent.target, AgentTarget::Job(_));
+        let job_here = agent.can_reply() && !crate::chat::remote::is_remote(agent);
         Err(match action {
             Reload if crate::chat::session_reload::mode_of(agent).is_none() => {
                 t::chat::session_reload_inactive()
@@ -49,6 +50,13 @@ impl ChatTool for Claude {
             Chrome if !crate::chat::chrome::offered(session) => t::chat::session_job_required(),
             Stop | Remove if !job => t::chat::session_job_required(),
             Stop if !state.open => t::chat::session_already_stopped(),
+            Resume if job_here && state.job_over => return Ok(()),
+            Resume if job_here && markers::FAILED_LABELS.contains(&agent.label.as_str()) => {
+                t::chat::session_resume_failed()
+            }
+            Resume if job_here && state.job_unsure => t::chat::session_resume_unsure(),
+            Resume if job_here && state.job_continued => t::chat::session_resume_elsewhere(),
+            Resume if job_here => t::chat::session_resume_running(),
             Resume if !agent.can_resume() => t::chat::session_resume_ended(),
             Fork | Continue if agent.session_id().is_none() => t::chat::session_resume_ended(),
             _ => return Ok(()),

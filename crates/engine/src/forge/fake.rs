@@ -32,6 +32,7 @@ pub enum ForgeCall {
     Merge {
         repo: String,
         number: u64,
+        head: String,
         auto: bool,
     },
     CheckRun {
@@ -162,10 +163,17 @@ impl Forge for FakeForge {
         })
     }
 
-    fn merge_pull(&self, repo: &RepoId, number: u64, auto: bool) -> Result<(), ForgeError> {
+    fn merge_pull(
+        &self,
+        repo: &RepoId,
+        number: u64,
+        head: &str,
+        auto: bool,
+    ) -> Result<(), ForgeError> {
         self.record(ForgeCall::Merge {
             repo: repo.slug(),
             number,
+            head: head.to_string(),
             auto,
         })
     }

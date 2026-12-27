@@ -8,7 +8,7 @@ use notchling_cluster::persist as cluster_persist;
 use notchling_cluster::{NodeId, Qualified};
 use notchling_engine::cluster_db::CLUSTER_DB;
 use notchling_engine::inbox::{
-    self, ActionId, Book, Change, Item, Kind, Live, Outcome, State, Store,
+    self, Action, ActionId, Book, Change, Item, Kind, Live, Outcome, State, Store,
 };
 use notchling_engine::store;
 use notchling_local_api::{ops, topics, ApiError, Caller, ClientKind, ErrorCode, OpSpec, Tier};
@@ -31,6 +31,17 @@ const BEING_ANSWERED: &str = "That item is being answered.";
 
 #[path = "ops_decide.rs"]
 mod decide;
+
+fn dismissable(mut item: Item) -> Item {
+    if item.counts_with_no_button() {
+        item.actions.push(Action {
+            id: ActionId::Done,
+            label: notchling_locale::inbox::decided_done().to_string(),
+            primary: false,
+        });
+    }
+    item
+}
 
 pub trait Responder: Send + Sync {
     fn answered(&self, item: &Item, action: ActionId) -> bool;
@@ -448,7 +459,7 @@ impl InboxOps {
         let id = item.id.clone();
         {
             let mut inner = lock(&self.inner);
-            let changes = inner.book.raise(item);
+            let changes = inner.book.raise(dismissable(item));
             let open = changes.iter().any(|change| match change {
                 Change::Raised(item) | Change::Updated(item) => {
                     item.id == id && item.state == State::Open
@@ -765,6 +776,10 @@ impl InboxOps {
         let shown = inner.mirrors.mark_seen(&ids);
         inner.publish(shown);
         Ok(json!({"unread": inner.book.unread() + inner.mirrors.unread()}))
+    }
+
+    pub fn own_item(&self, id: &str) -> Option<Item> {
+        lock(&self.inner).book.get(id)
     }
 
     pub fn items(&self) -> Vec<Item> {

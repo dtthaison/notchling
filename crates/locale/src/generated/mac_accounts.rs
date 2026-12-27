@@ -825,7 +825,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Renewing login…"),
             Body::Plain("Search accounts"),
             Body::Plain("This session was told to stop and was still running, so it wasn't started again. If it stops, resume it in Chat."),
-            Body::Plain("Another session move is still running. Try again in a moment."),
+            Body::Plain("Another session move or restart is still running. Try again in a moment."),
             Body::Plain("Sign In Again"),
             Body::Plain("A Claude Code sign-in is under way."),
             Body::Plain("Stats paused: login expired"),

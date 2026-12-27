@@ -419,7 +419,7 @@ impl ClaudeCourier {
 
     fn respawn(&self, row: &Row) -> Result<(), ControlError> {
         self.acting
-            .respawn_if(&row.session, || self.asleep(row))
+            .respawn_if(&row.session, &*self.clock, || self.asleep(row))
             .map(|_| ())
     }
 
@@ -507,10 +507,13 @@ impl ClaudeCourier {
         self.forget_refusal(row);
         let refusal = self.keep_refusal(row, &e);
         let up = || self.files.ended(&row.session) == Ended::No && self.files.runs(&row.session);
-        if refusal.end == RespawnEnd::TimedOut && !up() {
-            self.note(row, agent, Some(FailWhy::Timeout), Some(refusal.end));
-            self.attach_next(row, refusal);
-            return Err(Failure::Timeout);
+        if refusal.end == RespawnEnd::TimedOut {
+            if !up() {
+                self.note(row, agent, Some(FailWhy::Timeout), Some(refusal.end));
+                self.attach_next(row, refusal);
+                return Err(Failure::Timeout);
+            }
+            self.acting.respawns.came_up(&row.session);
         }
         Ok(Some(refusal))
     }

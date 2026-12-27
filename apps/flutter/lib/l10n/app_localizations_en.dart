@@ -877,6 +877,9 @@ class AppL10nEn extends AppL10n {
   }
 
   @override
+  String get inboxInfo => 'Info';
+
+  @override
   String get inboxNeedsYou => 'Needs You';
 
   @override
