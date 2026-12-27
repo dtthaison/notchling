@@ -1,4 +1,4 @@
-use crate::framing::{write_line, FrameError, LineReader};
+use crate::framing::{write_line, FrameError, LineReader, MAX_LONG_LINE};
 use crate::peer::{same_user, PeerInfo};
 use crate::spawn::spawn_allowed;
 use crate::transport::{self, Stream};
@@ -6,7 +6,7 @@ use crate::wire::{
     ops, ApiError, ClientKind, DaemonStatus, Event, Hello, HelloReply, Incoming, Tier, API_VERSION,
 };
 use serde::de::DeserializeOwned;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::fmt;
 use std::io;
@@ -153,7 +153,8 @@ impl Client {
             .set_read_timeout(Some(Duration::from_millis(100)))
             .map_err(lost)?;
         stream.set_write_timeout(Some(timeout)).map_err(lost)?;
-        let reader = LineReader::new(stream.try_clone().map_err(ClientError::Io)?);
+        let reader =
+            LineReader::with_max(stream.try_clone().map_err(ClientError::Io)?, MAX_LONG_LINE);
         let mut client = Client {
             stream,
             reader,
@@ -170,6 +171,7 @@ impl Client {
             client: kind,
             version: version.to_string(),
             api: API_VERSION,
+            max_line: Some(MAX_LONG_LINE),
         })
         .map_err(|e| ClientError::Protocol(e.to_string()))?;
         client.hello = match client.call_as(ops::HELLO, args) {
@@ -199,6 +201,14 @@ impl Client {
     }
 
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value, ClientError> {
+        self.call_with_extras(op, args).map(|(result, _)| result)
+    }
+
+    pub fn call_with_extras(
+        &mut self,
+        op: &str,
+        args: Value,
+    ) -> Result<(Value, Map<String, Value>), ClientError> {
         let id = self.next_id;
         self.next_id += 1;
         let request = json!({ "id": id, "op": op, "args": args });
@@ -206,11 +216,11 @@ impl Client {
         let deadline = Instant::now() + self.timeout;
         loop {
             match self.read_until(deadline)? {
-                Incoming::Reply { id: got, result } if got == id => {
-                    return result.map_err(ClientError::Api)
+                (Incoming::Reply { id: got, result }, extras) if got == id => {
+                    return result.map(|ok| (ok, extras)).map_err(ClientError::Api)
                 }
-                Incoming::Reply { .. } => {}
-                Incoming::Event(event) => self.events.push_back(event),
+                (Incoming::Reply { .. }, _) => {}
+                (Incoming::Event(event), _) => self.events.push_back(event),
             }
         }
     }
@@ -244,8 +254,8 @@ impl Client {
         let deadline = Instant::now() + wait;
         loop {
             match self.read_until(deadline) {
-                Ok(Incoming::Event(event)) => return Ok(Some(event)),
-                Ok(Incoming::Reply { .. }) => {}
+                Ok((Incoming::Event(event), _)) => return Ok(Some(event)),
+                Ok((Incoming::Reply { .. }, _)) => {}
                 Err(ClientError::Timeout) => return Ok(None),
                 Err(e) => return Err(e),
             }
@@ -278,7 +288,10 @@ impl Client {
         rx
     }
 
-    fn read_until(&mut self, deadline: Instant) -> Result<Incoming, ClientError> {
+    fn read_until(
+        &mut self,
+        deadline: Instant,
+    ) -> Result<(Incoming, Map<String, Value>), ClientError> {
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -288,7 +301,9 @@ impl Client {
                 .set_read_timeout(Some(remaining.min(Duration::from_millis(100))))
                 .map_err(ClientError::Io)?;
             match self.reader.next_line() {
-                Ok(Some(line)) => return Incoming::parse(&line).map_err(ClientError::Protocol),
+                Ok(Some(line)) => {
+                    return Incoming::parse_with_extras(&line).map_err(ClientError::Protocol)
+                }
                 Ok(None) => return Err(ClientError::Closed),
                 Err(e) if e.is_timeout() => continue,
                 Err(e) => return Err(e.into()),

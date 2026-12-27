@@ -10,19 +10,45 @@ use crate::chat::asks::{self, AskFeed};
 use crate::chat::outbox::OutboxFeed;
 use crate::chat::reload_feed::ReloadFeed;
 
+#[derive(Default)]
+pub(super) struct Rows {
+    pub agents: Option<Vec<Agent>>,
+    pub shells: Vec<Agent>,
+    pub remote_codex: Vec<Agent>,
+    pub job_marks: others::JobMarks,
+}
+
 pub(super) struct Connected {
     pub client: Client,
     pub pid: Option<u32>,
-    pub agents: Vec<Agent>,
-    pub shells: Vec<Agent>,
-    pub remote_codex: Vec<Agent>,
+    pub rows: Rows,
+    pub listed: bool,
     pub others: Option<Others>,
     pub first_others: Option<FirstList>,
-    pub job_marks: others::JobMarks,
     pub prompts: Option<Vec<Value>>,
     pub outbox: OutboxFeed,
     pub asks: AskFeed,
     pub reloads: ReloadFeed,
+}
+
+pub(super) fn list(client: &mut Client) -> Result<Option<Rows>, ClientError> {
+    let args = serde_json::json!({"remote": ["shell", "codex"]});
+    let listed = match client.call(ops::SESSIONS_LIST, args) {
+        Ok(listed) => listed,
+        Err(ClientError::Api(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let job_marks = others::JobMarks::of(&listed);
+    let (agents, shells, remote_codex) = split_remote(
+        serde_json::from_value::<Vec<Agent>>(listed)
+            .map_err(|e| ClientError::Protocol(e.to_string()))?,
+    );
+    Ok(Some(Rows {
+        agents: Some(agents),
+        shells,
+        remote_codex,
+        job_marks,
+    }))
 }
 
 pub(super) fn connect(
@@ -71,15 +97,9 @@ pub(super) fn connect(
         Err(e) => return Err(e),
     };
     let first_others = others::subscribe(&mut client)?.then(|| FirstList::ask(config, &options));
-    let listed = client.call(
-        ops::SESSIONS_LIST,
-        serde_json::json!({"remote": ["shell", "codex"]}),
-    )?;
-    let mut job_marks = others::JobMarks::of(&listed);
-    let (mut agents, mut shells, mut codex) = split_remote(
-        serde_json::from_value::<Vec<Agent>>(listed)
-            .map_err(|e| ClientError::Protocol(e.to_string()))?,
-    );
+    let first = list(&mut client)?;
+    let listed = first.is_some();
+    let mut rows = first.unwrap_or_default();
     let mut outbox = OutboxFeed::default();
     if outboxed {
         match client.call(ops::OUTBOX_LIST, serde_json::json!({})) {
@@ -109,19 +129,19 @@ pub(super) fn connect(
     while let Some(event) = client.next_event(Duration::ZERO)? {
         match event.event.as_str() {
             topics::SESSIONS_CHANGED => {
-                job_marks = others::JobMarks::of(&event.data);
+                rows.job_marks = others::JobMarks::of(&event.data);
                 if let Ok(newer) = serde_json::from_value(event.data) {
-                    agents = newer;
+                    rows.agents = Some(newer);
                 }
             }
             topics::SESSIONS_REMOTE_SHELL => {
-                if let Ok(rows) = serde_json::from_value::<Vec<Agent>>(event.data) {
-                    shells = remote_shells(rows);
+                if let Ok(newer) = serde_json::from_value::<Vec<Agent>>(event.data) {
+                    rows.shells = remote_shells(newer);
                 }
             }
             topics::SESSIONS_REMOTE_CODEX => {
-                if let Ok(rows) = serde_json::from_value::<Vec<Agent>>(event.data) {
-                    codex = remote_codex(rows);
+                if let Ok(newer) = serde_json::from_value::<Vec<Agent>>(event.data) {
+                    rows.remote_codex = remote_codex(newer);
                 }
             }
             topics::SESSIONS_OTHERS => {
@@ -148,12 +168,10 @@ pub(super) fn connect(
     Ok(Connected {
         pid: client.server_pid(),
         client,
-        agents,
-        shells,
-        remote_codex: codex,
+        rows,
+        listed,
         others,
         first_others,
-        job_marks,
         prompts,
         outbox,
         asks,

@@ -1,13 +1,13 @@
 use super::{
     agent_row, peers_of, tail, LocalRows, NodeSource, Peer, RemoteSessions, RowSource,
-    SessionCalls, NODE_FOLLOW, NODE_SESSIONS, NODE_TAIL, STALE_MS, TAIL_MAX,
+    SessionCalls, MAX_ROWS, NODE_FOLLOW, NODE_SESSIONS, NODE_TAIL, STALE_MS, TAIL_MAX,
 };
 use crate::acting_ops::Room;
 use crate::acting_ops_tests::FakeRoom;
 use crate::cluster_mirror::mirror_path;
 use crate::cluster_node::{Hooks, LocalCalls};
 use crate::cluster_testkit::{eventually, pair, Dir, Opts};
-use notchling_cluster::wire::{Origin, OriginTier};
+use notchling_cluster::wire::{encode, Msg, Origin, OriginTier};
 use notchling_cluster::NodeId;
 use notchling_cluster_net::MemNet;
 use notchling_engine::bridge::net::crypto::base64_decode;
@@ -363,6 +363,84 @@ fn origin_of(n: u8) -> Origin {
         node: node(n),
         tier: OriginTier::Node,
     }
+}
+
+fn many_rows(finished: usize) -> Vec<Value> {
+    let cwd = "/Users/example/src/acme/storefront/.claude/worktrees/checkout-form";
+    let row = |id: String, group: &str, since: usize, target: Value| {
+        json!({"id": id, "name": "Fix the checkout form", "project": "storefront", "cwd": cwd,
+            "group": group, "label": "Finished", "detail": "d".repeat(400), "sinceMs": since,
+            "target": target, "suggestedReply": null, "transcriptPath": null,
+            "host": "Terminal", "headless": false, "configDir": null, "command": null,
+            "resumeSessionId": null, "tool": "claude"})
+    };
+    let mut rows: Vec<Value> = (0..finished)
+        .map(|n| {
+            let target = json!({"resume": {"session_id": format!("s{n}"), "cwd": cwd}});
+            row(format!("s{n}"), "completed", 1_000_000 - n, target)
+        })
+        .collect();
+    rows.push(row("live".into(), "working", 1, json!({"process": 7})));
+    rows
+}
+
+fn id_list(rows: &Value) -> Vec<String> {
+    let rows = rows.as_array().unwrap().iter();
+    rows.map(|row| row["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_node_with_thousands_of_finished_sessions_answers_with_what_fits() {
+    let calls = SessionCalls::new(
+        Arc::new(Passed),
+        Arc::new(FixedRows(many_rows(5_000))),
+        Arc::new(FakeRoom::default()),
+    );
+    let listed = calls
+        .call(NODE_SESSIONS, &json!({}), &origin_of(1))
+        .unwrap();
+    let ids = id_list(&listed);
+    assert_eq!(ids.len(), MAX_ROWS);
+    assert_eq!((ids[0].as_str(), ids[498].as_str()), ("s0", "s498"));
+    assert_eq!(ids[499], "live", "a live row behind the finished ones");
+    let reply = |rows: Value| Msg::Reply {
+        id: 1,
+        ok: Some(rows),
+        err: None,
+    };
+    assert!(encode(&reply(listed)).is_ok());
+
+    let mut fat = many_rows(400);
+    for row in &mut fat {
+        row["detail"] = json!("d".repeat(4_000));
+    }
+    assert!(encode(&reply(json!(fat))).is_err());
+    let calls = SessionCalls::new(
+        Arc::new(Passed),
+        Arc::new(FixedRows(fat)),
+        Arc::new(FakeRoom::default()),
+    );
+    let listed = calls
+        .call(NODE_SESSIONS, &json!({}), &origin_of(1))
+        .unwrap();
+    let ids = id_list(&listed);
+    assert!(ids.len() > 150 && ids.len() < 400, "{}", ids.len());
+    assert_eq!(ids.last().map(String::as_str), Some("live"));
+    assert!(encode(&reply(listed)).is_ok());
+}
+
+#[test]
+fn a_live_row_behind_many_finished_ones_of_an_older_node_is_kept() {
+    let dir = Dir::new("many");
+    let remote = remote(&dir);
+    let source = Rows::default();
+    source.set(&node(2), json!(many_rows(900)));
+    remote.sync(&[peer(2, "mini", true)], &source, 0);
+    let ids = id_list(&json!(remote.rows()));
+    assert_eq!(ids.len(), MAX_ROWS);
+    assert!(ids.last().unwrap().ends_with("/live"), "{:?}", ids.last());
+    assert!(ids[0].ends_with("/s0"));
 }
 
 #[test]

@@ -294,17 +294,11 @@ pub struct ServerHandle {
 
 impl ServerHandle {
     pub fn publish(&self, topic: &str, event: &str, data: &Value) -> usize {
-        match crate::framing::encode_line(&crate::wire::event_line(event, data)) {
-            Some(line) => self.shared.hub.publish(topic, &line),
-            None => 0,
-        }
+        self.shared.hub.publish(topic, event, data)
     }
 
     pub fn publish_to(&self, owner: &str, topic: &str, event: &str, data: &Value) -> usize {
-        match crate::framing::encode_line(&crate::wire::event_line(event, data)) {
-            Some(line) => self.shared.hub.publish_to(owner, topic, &line),
-            None => 0,
-        }
+        self.shared.hub.publish_to(owner, topic, event, data)
     }
 
     pub fn shutdown(&self) {

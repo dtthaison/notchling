@@ -1,5 +1,6 @@
 use crate::contract::Failure;
 use notchling_engine::sessions::{Agent, AgentGroup};
+use notchling_local_api::fit::LEFT_OUT;
 use notchling_local_api::{Client, ClientError, ClientKind, DaemonStatus};
 use serde_json::Value;
 use std::path::Path;
@@ -95,10 +96,20 @@ pub fn status(socket: &Path, app_dir: &Path, json: bool) -> i32 {
 }
 
 pub fn list_every_tool(client: &mut Client) -> Result<Value, ClientError> {
-    client.call(
+    every_tool(client).map(|(list, _)| list)
+}
+
+fn every_tool(client: &mut Client) -> Result<(Value, u64), ClientError> {
+    let (list, extras) = client.call_with_extras(
         notchling_local_api::ops::SESSIONS_LIST,
         serde_json::json!({"tools": "all"}),
-    )
+    )?;
+    let left_out = extras.get(LEFT_OUT).and_then(Value::as_u64);
+    Ok((list, left_out.unwrap_or(0)))
+}
+
+fn left_out_line(left_out: u64) -> Option<String> {
+    (left_out > 0).then(|| notchling_locale::chat::sessions_left_out(left_out))
 }
 
 pub fn sessions(socket: &Path, json: bool) -> i32 {
@@ -107,7 +118,7 @@ pub fn sessions(socket: &Path, json: bool) -> i32 {
         Ok(c) => c,
         Err(e) => return fail(e, op, json),
     };
-    let list = match list_every_tool(&mut client) {
+    let (list, left_out) = match every_tool(&mut client) {
         Ok(list) => list,
         Err(e) => return fail(e, op, json),
     };
@@ -120,7 +131,10 @@ pub fn sessions(socket: &Path, json: bool) -> i32 {
     }
     match serde_json::from_value::<Vec<Agent>>(list) {
         Ok(agents) => {
-            for line in session_lines(&agents) {
+            for line in session_lines(&agents)
+                .into_iter()
+                .chain(left_out_line(left_out))
+            {
                 println!("{line}");
             }
             0
@@ -188,6 +202,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(listed, json!([]));
         assert_eq!(*asked.lock().unwrap(), vec![json!({"tools": "all"})]);
+    }
+
+    #[test]
+    fn the_last_line_names_the_sessions_left_out() {
+        assert_eq!(left_out_line(0), None);
+        let one = left_out_line(1).unwrap();
+        assert!(
+            one.starts_with("The oldest finished session is not"),
+            "{one}"
+        );
+        let many = left_out_line(3_200).unwrap();
+        assert!(many.starts_with("The 3,200 oldest finished"), "{many}");
     }
 
     #[test]

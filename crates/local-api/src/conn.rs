@@ -1,4 +1,6 @@
-use crate::framing::{encode_line, FrameError, LineReader};
+use crate::fit::shortened;
+use crate::framing::{encode_within, FrameError, LineReader, MAX_LINE, MAX_LONG_LINE, MIN_LINE};
+use crate::outgoing::{Lines, Outgoing};
 use crate::peer::{same_user, PeerInfo};
 use crate::server::{
     AgentCall, AgentIdentity, Caller, Limits, OpHome, OpSpec, Shared, Slot, WRITE_THREAD,
@@ -18,7 +20,6 @@ use std::io::{ErrorKind, Write};
 use std::net::Shutdown;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -50,11 +51,11 @@ pub(crate) fn serve(stream: Stream, shared: Arc<Shared>, slot: Slot) {
         return;
     }
     let stream = Arc::new(stream);
-    let (tx, rx) = sync_channel::<Vec<u8>>(limits.queue);
+    let (out, lines) = Outgoing::new(limits.queue);
     let answered = Arc::new(AtomicBool::new(false));
     let writer = {
         let (stream, shared, answered) = (stream.clone(), shared.clone(), answered.clone());
-        move || write_loop(&stream, rx, &shared, &answered)
+        move || write_loop(&stream, lines, &shared, &answered)
     };
     let writer = match shared.start_thread(WRITE_THREAD, writer) {
         Ok(writer) => writer,
@@ -67,7 +68,7 @@ pub(crate) fn serve(stream: Stream, shared: Arc<Shared>, slot: Slot) {
         shared: &shared,
         answered: &answered,
     };
-    let id = shared.hub.add(Tier::Agent, tx.clone(), stream.clone());
+    let id = shared.hub.add(Tier::Agent, out.clone(), stream.clone());
     let mut session = Session {
         id,
         tier: Tier::Agent,
@@ -75,7 +76,8 @@ pub(crate) fn serve(stream: Stream, shared: Arc<Shared>, slot: Slot) {
         at_hello: None,
         probe: stream.clone(),
         kind: None,
-        tx,
+        max_line: MAX_LINE,
+        out,
         shared: shared.clone(),
         accepted: Instant::now(),
         reserved: slot.reserved,
@@ -114,19 +116,20 @@ impl Drop for Session {
     }
 }
 
-fn write_loop(stream: &Stream, rx: Receiver<Vec<u8>>, shared: &Shared, answered: &AtomicBool) {
+fn write_loop(stream: &Stream, lines: Lines, shared: &Shared, answered: &AtomicBool) {
     let mut out = stream;
-    for line in rx {
-        if let Err(e) = out.write_all(&line) {
-            if !answered.load(Ordering::SeqCst) && !clients_doing(&e) {
-                shared.unserved(UnservedWhy::SocketError, Some(&e));
-            }
-            let _ = stream.shutdown(Shutdown::Both);
-            return;
-        }
+    let done = lines.write_each(|line| {
+        out.write_all(line)?;
         if !answered.swap(true, Ordering::SeqCst) {
             shared.unserved.served();
         }
+        Ok(())
+    });
+    if let Err(e) = done {
+        if !answered.load(Ordering::SeqCst) && !clients_doing(&e) {
+            shared.unserved(UnservedWhy::SocketError, Some(&e));
+        }
+        let _ = stream.shutdown(Shutdown::Both);
     }
 }
 
@@ -148,7 +151,8 @@ struct Session {
     at_hello: Option<PeerInfo>,
     probe: Arc<Stream>,
     kind: Option<ClientKind>,
-    tx: SyncSender<Vec<u8>>,
+    max_line: usize,
+    out: Outgoing,
     shared: Arc<Shared>,
     accepted: Instant,
     reserved: bool,
@@ -211,27 +215,30 @@ impl Session {
         self.last_request.elapsed() > within
     }
 
-    fn send(&self, value: &Value) -> bool {
-        let line = encode_line(value).or_else(|| {
-            let id = value.get("id").and_then(Value::as_u64).unwrap_or(0);
-            encode_line(&err_reply(
-                id,
-                &ApiError::internal("the reply is over the line size cap"),
-            ))
-        });
-        match line {
-            Some(line) => self.tx.send(line).is_ok(),
-            None => false,
-        }
+    fn send(&self, op: &str, value: &Value) -> bool {
+        let max = self.max_line;
+        let line = encode_within(value, max)
+            .or_else(|| {
+                let mut line = shortened(op, value.as_object()?, "ok", value.get("ok")?, max)?;
+                line.push(b'\n');
+                Some(line)
+            })
+            .or_else(|| {
+                let id = value.get("id").and_then(Value::as_u64).unwrap_or(0);
+                let error = ApiError::internal("the reply is over the line size cap");
+                encode_within(&err_reply(id, &error), max)
+            });
+        line.is_some_and(|line| self.out.send(line))
     }
 
     fn reply(&self, id: u64, result: Result<Value, ApiError>) -> bool {
-        self.reply_with(id, result, Map::new())
+        self.reply_with(id, "", result, Map::new())
     }
 
     fn reply_with(
         &self,
         id: u64,
+        op: &str,
         result: Result<Value, ApiError>,
         extras: Map<String, Value>,
     ) -> bool {
@@ -245,9 +252,9 @@ impl Session {
                         }
                     }
                 }
-                self.send(&line)
+                self.send(op, &line)
             }
-            Err(e) => self.send(&err_reply(id, &e)),
+            Err(e) => self.send(op, &err_reply(id, &e)),
         }
     }
 
@@ -281,7 +288,7 @@ impl Session {
             }
             op => {
                 let (result, extras) = self.dispatch(op, &request.args);
-                self.reply_with(id, result, extras)
+                self.reply_with(id, op, result, extras)
             }
         }
     }
@@ -309,6 +316,13 @@ impl Session {
             self.reply(id, Err(ApiError::bad_request(message)));
             return false;
         }
+        let said = hello.max_line.unwrap_or(MAX_LINE);
+        if said < MIN_LINE {
+            let message = format!("maxLine is at least {MIN_LINE}");
+            self.reply(id, Err(ApiError::bad_request(message)));
+            return false;
+        }
+        self.max_line = said.min(MAX_LONG_LINE);
         let now = transport::peer(&self.probe).ok();
         self.tier = self
             .shared
@@ -349,7 +363,9 @@ impl Session {
             }
         }
         self.kind = Some(hello.client);
-        self.shared.hub.hello(self.id, hello.client, self.tier);
+        self.shared
+            .hub
+            .hello(self.id, hello.client, self.tier, self.max_line);
         let reply = HelloReply {
             api: API_VERSION,
             daemon: self.shared.version.clone(),

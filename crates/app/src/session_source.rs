@@ -23,10 +23,10 @@ use crate::leftover::{replace_at, Holder, Replaced};
 use crate::tools::live::ToolLive;
 
 mod connect;
+mod follow;
 mod others;
 
 use connect::{connect, Connected};
-use others::FirstList;
 pub use others::{JobMarks, Others};
 
 pub type Starter = Arc<dyn Fn(&Path) -> Result<Started, ClientError> + Send + Sync>;
@@ -742,12 +742,10 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
             Ok(Connected {
                 client,
                 pid,
-                agents,
-                shells,
-                remote_codex,
+                rows,
+                listed,
                 others,
                 first_others,
-                job_marks,
                 prompts,
                 outbox,
                 asks,
@@ -758,15 +756,12 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 shared.set_holder(None);
                 shared.set_prompts(prompts);
                 shared.reseed_reloads(reloads);
-                shared.set_shells(shells);
-                shared.set_remote_codex(remote_codex);
                 shared.set_others(others);
-                shared.set_job_marks(job_marks);
                 shared.reseed_outbox(outbox);
                 shared.reseed_asks(asks);
-                shared.set(Link::Daemon, Some(agents));
+                shared.set_rows(rows);
                 failures = 0;
-                follow(client, first_others, shared);
+                follow::follow(client, first_others, listed, config.backoff, shared);
             }
             Err(ClientError::UntrustedServer(_)) => {
                 link = Link::Untrusted;
@@ -889,38 +884,6 @@ fn catalog_due(last: Instant, now: Instant, asked: bool) -> bool {
     asked || now.saturating_duration_since(last) >= CATALOG_EVERY
 }
 
-fn follow(mut client: Client, first_others: Option<FirstList>, shared: &Shared) {
-    let mut last_read = Instant::now();
-    if read_catalog(&mut client, shared).is_err() {
-        return;
-    }
-    while !shared.stopped() {
-        if let Some(list) = first_others.as_ref().and_then(FirstList::late) {
-            shared.first_others(list);
-        }
-        match client.next_event(Duration::from_millis(250)) {
-            Ok(Some(event)) => {
-                let changed = changed_tool(&event.event, &event.data);
-                shared.apply(event);
-                if let Some(tool) = changed {
-                    if read_tool_catalog(&mut client, shared, tool).is_err() {
-                        return;
-                    }
-                }
-            }
-            Ok(None) => {}
-            Err(_) => return,
-        }
-        let asked = shared.catalog_ask.swap(false, Ordering::SeqCst);
-        if catalog_due(last_read, Instant::now(), asked) {
-            last_read = Instant::now();
-            if read_catalog(&mut client, shared).is_err() {
-                return;
-            }
-        }
-    }
-}
-
 fn changed_tool(event: &str, data: &Value) -> Option<CatalogTool> {
     if event != topics::CATALOG_CHANGED {
         return None;
@@ -989,6 +952,10 @@ mod asks_tests;
 #[cfg(all(test, unix))]
 #[path = "session_source_closed_tests.rs"]
 mod closed_tests;
+
+#[cfg(all(test, unix))]
+#[path = "session_source_first_list_tests.rs"]
+mod first_list_tests;
 
 #[cfg(all(test, unix))]
 #[path = "session_source_others_tests.rs"]

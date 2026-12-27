@@ -1,9 +1,11 @@
+use crate::framing::MAX_LINE;
+use crate::outgoing::{EventLines, Outgoing};
 use crate::transport::Stream;
 use crate::wire::{ClientCounts, ClientKind, Tier};
-use std::collections::HashMap;
+use serde_json::Value;
+use std::collections::{BTreeSet, HashMap};
 use std::net::Shutdown;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
 struct Entry {
@@ -11,7 +13,8 @@ struct Entry {
     tier: Tier,
     topics: Vec<String>,
     owner: Option<String>,
-    tx: SyncSender<Vec<u8>>,
+    max_line: usize,
+    out: Outgoing,
     stream: Arc<Stream>,
 }
 
@@ -26,7 +29,7 @@ impl Hub {
         self.entries.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn add(&self, tier: Tier, tx: SyncSender<Vec<u8>>, stream: Arc<Stream>) -> u64 {
+    pub(crate) fn add(&self, tier: Tier, out: Outgoing, stream: Arc<Stream>) -> u64 {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         self.entries().insert(
             id,
@@ -35,15 +38,17 @@ impl Hub {
                 tier,
                 topics: Vec::new(),
                 owner: None,
-                tx,
+                max_line: MAX_LINE,
+                out,
                 stream,
             },
         );
         id
     }
 
-    pub(crate) fn hello(&self, id: u64, kind: ClientKind, tier: Tier) {
+    pub(crate) fn hello(&self, id: u64, kind: ClientKind, tier: Tier, max_line: usize) {
         if let Some(entry) = self.entries().get_mut(&id) {
+            entry.max_line = max_line;
             entry.kind = Some(kind);
             entry.tier = tier;
         }
@@ -118,41 +123,48 @@ impl Hub {
         counts
     }
 
-    pub(crate) fn publish(&self, topic: &str, line: &[u8]) -> usize {
-        let mut entries = self.entries();
-        let mut sent = 0;
-        let mut dropped = Vec::new();
-        for (id, entry) in entries.iter() {
-            if !entry.topics.iter().any(|t| t == topic) {
-                continue;
-            }
-            if topic.starts_with(crate::wire::topics::MINE_PREFIX) {
-                continue;
-            }
-            match entry.tx.try_send(line.to_vec()) {
-                Ok(()) => sent += 1,
-                Err(_) => dropped.push(*id),
-            }
+    pub(crate) fn publish(&self, topic: &str, event: &str, data: &Value) -> usize {
+        if topic.starts_with(crate::wire::topics::MINE_PREFIX) {
+            return 0;
         }
-        for id in dropped {
-            if let Some(entry) = entries.remove(&id) {
-                let _ = entry.stream.shutdown(Shutdown::Both);
-            }
-        }
-        sent
+        self.publish_where(topic, event, data, |_| true)
     }
 
-    pub(crate) fn publish_to(&self, owner: &str, topic: &str, line: &[u8]) -> usize {
+    pub(crate) fn publish_to(&self, owner: &str, topic: &str, event: &str, data: &Value) -> usize {
+        self.publish_where(topic, event, data, |e| e.owner.as_deref() == Some(owner))
+    }
+
+    fn publish_where(
+        &self,
+        topic: &str,
+        event: &str,
+        data: &Value,
+        wanted: impl Fn(&Entry) -> bool,
+    ) -> usize {
+        let follows = |e: &Entry| wanted(e) && e.topics.iter().any(|t| t == topic);
+        let lengths: BTreeSet<usize> = self
+            .entries()
+            .values()
+            .filter(|e| follows(e))
+            .map(|e| e.max_line)
+            .collect();
+        if lengths.is_empty() {
+            return 0;
+        }
+        let mut lines = EventLines::new(event, data);
+        for length in lengths {
+            lines.within(length);
+        }
         let mut entries = self.entries();
         let mut sent = 0;
         let mut dropped = Vec::new();
-        for (id, entry) in entries.iter() {
-            if entry.owner.as_deref() != Some(owner) || !entry.topics.iter().any(|t| t == topic) {
+        for (id, entry) in entries.iter().filter(|(_, e)| follows(e)) {
+            let Some(line) = lines.within(entry.max_line) else {
                 continue;
-            }
-            match entry.tx.try_send(line.to_vec()) {
-                Ok(()) => sent += 1,
-                Err(_) => dropped.push(*id),
+            };
+            match entry.out.offer(line) {
+                true => sent += 1,
+                false => dropped.push(*id),
             }
         }
         for id in dropped {
