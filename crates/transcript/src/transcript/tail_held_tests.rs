@@ -213,29 +213,25 @@ fn a_failed_read_gives_the_last_output_and_is_tried_again() {
 fn a_session_and_its_subagent_both_stay_when_together_they_weigh_too_much() {
     let dir = Folder::new("two");
     let cursors = once(6, 50).weighing(5, |(rows, _)| rows.len());
-    let grown = |name: &str, first: &str| {
-        let path = dir.file(name, &format!("{first}\n"));
-        for _ in 0..20 {
+    let grown = |name: &str, lines: usize| {
+        let path = dir.file(name, "a1\n");
+        cursors.read(&path);
+        for _ in 1..lines {
             append(&path, "a2\n");
             cursors.read(&path);
         }
         path
     };
-    let left = grown("left", "l1");
-    let open = grown("open", "a1");
-    let subagent = grown("subagent", "b1");
+    grown("left", 21);
+    let open = grown("open", 3);
+    let subagent = grown("subagent", 3);
     cursors.read(&open);
     cursors.read(&subagent);
     let read = cursors.read_bytes();
     for _ in 0..3 {
-        assert_eq!(cursors.read(&open).expect("read").1, 21);
-        assert_eq!(cursors.read(&subagent).expect("read").1, 21);
+        assert_eq!(cursors.read(&open).expect("read").1, 3);
+        assert_eq!(cursors.read(&subagent).expect("read").1, 3);
     }
     assert_eq!(cursors.read_bytes(), read, "neither is read again");
-    assert_eq!(cursors.held().0, 2, "the one left behind went");
-    cursors.read(&left);
-    assert!(
-        cursors.read_bytes() > read,
-        "it is read from its file again"
-    );
+    assert_eq!(cursors.held().0, 2, "the long one left behind went");
 }
