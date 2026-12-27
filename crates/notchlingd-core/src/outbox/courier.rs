@@ -405,15 +405,15 @@ impl ClaudeCourier {
         if is_untrusted(&why) && !trusts() {
             return Err(ApiError::new(ErrorCode::Failed, why));
         }
-        let refusal = self.keep_refusal(row, &why);
+        let refusal = self.keep_refusal(row, &e);
         if refusal.end == RespawnEnd::Refused {
             self.attach_next(row, refusal);
         }
         Ok(())
     }
 
-    fn keep_refusal(&self, row: &Row, why: &str) -> Refusal {
-        let refusal = Refusal::of(why);
+    fn keep_refusal(&self, row: &Row, error: &ControlError) -> Refusal {
+        let refusal = Refusal::of(error);
         if let Some(file) = &self.acting.reply_screen_file {
             crate::reply_screen::keep_respawn(file, &row.session, &refusal.why, (self.clock)());
         }
@@ -440,7 +440,7 @@ impl ClaudeCourier {
         };
         let why = e.to_string();
         if is_untrusted(&why) {
-            let failure = self.refused(row, agent, why.clone());
+            let failure = self.refused(row, agent, why);
             if matches!(failure, Failure::Untrusted(_)) {
                 self.note(
                     row,
@@ -452,7 +452,7 @@ impl ClaudeCourier {
             }
         }
         self.forget_refusal(row);
-        let refusal = self.keep_refusal(row, &why);
+        let refusal = self.keep_refusal(row, &e);
         let up = || self.files.ended(&row.session) == Ended::No;
         if refusal.end == RespawnEnd::TimedOut && !up() {
             self.note(row, agent, Some(FailWhy::Timeout), Some(refusal.end));

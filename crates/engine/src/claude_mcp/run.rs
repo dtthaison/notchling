@@ -2,6 +2,7 @@ use super::argv::login_argv;
 use super::parse::{login_url, strip_terminal};
 use crate::delegate::claude_run::find_binary;
 use crate::terminal::{Pty, PtyCommand, ReadOutcome};
+use notchling_platform::caller_env;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -43,10 +44,8 @@ pub fn run_claude(
     limit: Duration,
 ) -> Result<Ran, String> {
     let mut command = Command::new(binary);
-    command
+    caller_env::drop_from(&mut command)
         .args(args)
-        .env_remove("CLAUDECODE")
-        .env_remove("CLAUDE_CODE_ENTRYPOINT")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -115,8 +114,6 @@ fn reason_of(output: &str) -> String {
 pub fn login(run: &LoginRun) -> LoginEnd {
     let mut command = PtyCommand::new(run.binary);
     command.args(login_argv(run.name));
-    command.env_remove("CLAUDECODE");
-    command.env_remove("CLAUDE_CODE_ENTRYPOINT");
     if let Some(folder) = run.folder {
         command.cwd(folder);
     }

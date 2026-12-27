@@ -199,11 +199,10 @@ fn claude_builds_the_same_argv_as_today() {
         "CLAUDE_CODE_USE_FOUNDRY",
         "AWS_BEARER_TOKEN_BEDROCK",
         "ANTHROPIC_FOUNDRY_API_KEY",
-        "CLAUDECODE",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CLAUDE_CODE_SESSION_ID",
-        "CODEX_THREAD_ID",
-    ] {
+    ]
+    .into_iter()
+    .chain(notchling_platform::caller_env::SESSION_VARIABLES)
+    {
         expected.push(env(scrubbed, None));
     }
     if options.write {

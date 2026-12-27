@@ -1,4 +1,4 @@
-use notchling_engine::control::run::is_timeout;
+use notchling_engine::control::ControlError;
 use notchling_engine::inbox::clean_reason;
 use notchling_engine::reply::exec::Failure;
 use notchling_events::kinds::agents::RespawnEnd;
@@ -10,13 +10,13 @@ pub(crate) struct Refusal {
 }
 
 impl Refusal {
-    pub(crate) fn of(text: &str) -> Refusal {
+    pub(crate) fn of(error: &ControlError) -> Refusal {
         Refusal {
-            end: match is_timeout(text) {
-                true => RespawnEnd::TimedOut,
-                false => RespawnEnd::Refused,
+            end: match error {
+                ControlError::TimedOut(_) => RespawnEnd::TimedOut,
+                _ => RespawnEnd::Refused,
             },
-            why: shown(text, None),
+            why: shown(&error.to_string(), None),
         }
     }
 }

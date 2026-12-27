@@ -4714,6 +4714,7 @@ name = "notchling-ptyhost"
 version = "2.10.0"
 dependencies = [
  "libc",
+ "notchling-platform",
  "notchling-term",
  "serde",
  "serde_json",
@@ -4724,6 +4725,7 @@ name = "notchling-term"
 version = "2.10.0"
 dependencies = [
  "libc",
+ "notchling-platform",
  "serde_json",
  "unicode-properties",
 ]

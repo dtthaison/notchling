@@ -1,0 +1,81 @@
+use super::*;
+
+const OF_THE_USER: [&str; 12] = [
+    "PATH",
+    "HOME",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_EFFORT_LEVEL",
+    "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_PIDS",
+];
+
+#[test]
+fn a_session_is_known_by_its_own_variables_and_not_by_the_users_settings() {
+    for name in [
+        "CLAUDECODE",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_JOB_DIR",
+        "CLAUDE_PID",
+        "CLAUDE_EFFORT",
+        "CLAUDE_CODE_SUBAGENT_MODEL",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CODEX_THREAD_ID",
+    ] {
+        assert!(is_session(name), "{name}");
+        assert!(is_session_or_claude_code(name), "{name}");
+    }
+    for name in OF_THE_USER {
+        assert!(!is_session(name), "{name}");
+    }
+}
+
+#[test]
+fn the_wide_test_takes_every_claude_code_variable_and_leaves_the_folder() {
+    assert!(is_session_or_claude_code("CLAUDE_CODE_USE_BEDROCK"));
+    for name in ["CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "PATH"] {
+        assert!(!is_session_or_claude_code(name), "{name}");
+    }
+}
+
+#[test]
+fn a_command_drops_the_session_and_what_is_set_afterwards_wins() {
+    let mut command = Command::new("x");
+    command.env("CLAUDE_PID", "1").env("KEPT", "1");
+    drop_from(&mut command).env("CLAUDE_EFFORT", "high");
+    let value = |name: &str| {
+        command
+            .get_envs()
+            .find(|(k, _)| *k == OsStr::new(name))
+            .map(|(_, v)| v.map(|v| v.to_owned()))
+    };
+    for name in SESSION_VARIABLES.iter().filter(|n| **n != "CLAUDE_EFFORT") {
+        assert_eq!(value(name), Some(None), "{name}");
+    }
+    assert_eq!(value("CLAUDE_EFFORT"), Some(Some("high".into())));
+    assert_eq!(value("KEPT"), Some(Some("1".into())));
+    assert_eq!(value("CLAUDE_CODE_OAUTH_TOKEN"), None);
+}
+
+#[test]
+fn the_process_forgets_the_session_that_started_it() {
+    for name in SESSION_VARIABLES {
+        std::env::set_var(name, "of the caller");
+    }
+    std::env::set_var("CLAUDE_CODE_NL_USER_PROBE", "kept");
+    drop_own();
+    for name in SESSION_VARIABLES {
+        assert_eq!(std::env::var_os(name), None, "{name}");
+    }
+    assert_eq!(
+        std::env::var("CLAUDE_CODE_NL_USER_PROBE").as_deref(),
+        Ok("kept")
+    );
+}

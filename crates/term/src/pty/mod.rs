@@ -1,3 +1,4 @@
+use notchling_platform::caller_env;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -27,7 +28,9 @@ pub struct PtyCommand {
 
 impl PtyCommand {
     pub fn new(program: impl AsRef<Path>) -> PtyCommand {
-        let mut env: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+        let mut env: BTreeMap<OsString, OsString> = std::env::vars_os()
+            .filter(|(name, _)| !caller_env::is_session(name))
+            .collect();
         env.insert("TERM".into(), "xterm-256color".into());
         PtyCommand {
             program: program.as_ref().to_path_buf(),
@@ -172,6 +175,27 @@ mod tests {
         assert!(!env.contains(&OsString::from("NO_COLOR")));
         assert!(env.contains(&OsString::from("A")));
         assert!(env.contains(&OsString::from("TERM")));
+    }
+
+    #[test]
+    fn the_session_notchling_was_opened_from_never_reaches_the_child() {
+        for name in caller_env::SESSION_VARIABLES {
+            std::env::set_var(name, "of the caller");
+        }
+        std::env::set_var("CLAUDE_CODE_NL_PTY_PROBE", "kept");
+        let mut command = PtyCommand::new("/bin/sh");
+        command.env("CLAUDE_EFFORT", "high");
+        let value = |name: &str| {
+            command
+                .child_env()
+                .find(|(k, _)| k.as_os_str() == name)
+                .map(|(_, v)| v.to_string_lossy().into_owned())
+        };
+        for name in caller_env::SESSION_VARIABLES {
+            let expected = (name == "CLAUDE_EFFORT").then(|| "high".to_owned());
+            assert_eq!(value(name), expected, "{name}");
+        }
+        assert_eq!(value("CLAUDE_CODE_NL_PTY_PROBE").as_deref(), Some("kept"));
     }
 
     #[test]

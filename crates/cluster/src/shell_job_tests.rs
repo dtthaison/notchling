@@ -50,12 +50,14 @@ fn shell_plan_refuses_a_bad_job_name_or_command() {
 }
 
 #[test]
-fn scrub_names_every_variable_with_a_listed_prefix() {
+fn scrub_names_every_variable_with_a_listed_prefix_and_the_callers_session() {
     let names = [
         "PATH",
         "NOTCHLING_DATA_ROOT",
         "CLAUDE_CODE_OAUTH_TOKEN",
         "CLAUDECODE",
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_JOB_DIR",
         "HOME",
         "NOTCHLING_",
     ]
@@ -66,6 +68,8 @@ fn scrub_names_every_variable_with_a_listed_prefix() {
         vec![
             "NOTCHLING_DATA_ROOT",
             "CLAUDE_CODE_OAUTH_TOKEN",
+            "CLAUDECODE",
+            "CLAUDE_JOB_DIR",
             "NOTCHLING_"
         ]
     );

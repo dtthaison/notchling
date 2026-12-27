@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use notchling_engine::cluster_db::CLUSTER_DIR;
+use notchling_platform::caller_env;
 
 pub const MAX_COMMAND: usize = 64 * 1024;
 pub const ENV_PREFIXES: [&str; 2] = ["NOTCHLING_", "CLAUDE_CODE_"];
@@ -62,6 +63,8 @@ pub fn shell_plan(
 pub fn scrub(names: impl IntoIterator<Item = String>, prefixes: &[String]) -> Vec<String> {
     names
         .into_iter()
-        .filter(|name| prefixes.iter().any(|p| name.starts_with(p.as_str())))
+        .filter(|name| {
+            caller_env::is_session(name) || prefixes.iter().any(|p| name.starts_with(p.as_str()))
+        })
         .collect()
 }

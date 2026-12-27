@@ -252,6 +252,7 @@ fn daemon_options() -> daemon::DaemonOptions {
 }
 
 fn run_daemon(socket: Option<&Path>) -> i32 {
+    notchling_platform::caller_env::drop_own();
     let Some(layout) = layout_for(socket) else {
         return 1;
     };

@@ -68,6 +68,9 @@ fn every_variable_belongs_to_a_tool() {
         caller::variables(),
         vec!["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]
     );
+    for name in caller::variables() {
+        assert!(notchling_platform::caller_env::is_session(name), "{name}");
+    }
     assert_eq!(caller::variable(Tool::Antigravity), None);
     for tool in caller::INNERMOST_FIRST {
         assert!(caller::variable(tool).is_some(), "{}", tool.name());

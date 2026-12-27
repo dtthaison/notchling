@@ -1,4 +1,5 @@
 use crate::HostError;
+use notchling_platform::caller_env;
 use notchling_term::json::parse_object;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -107,7 +108,7 @@ pub fn home() -> Option<PathBuf> {
 pub fn scrubbed(environment: Vec<(String, String)>) -> Vec<(String, String)> {
     let mut result: BTreeMap<String, String> = environment
         .into_iter()
-        .filter(|(key, _)| !key.starts_with("CLAUDE_CODE_") && key != "CLAUDECODE")
+        .filter(|(key, _)| !caller_env::is_session_or_claude_code(key))
         .collect();
     result.insert("TERM".into(), "xterm-256color".into());
     result.insert("COLORTERM".into(), "truecolor".into());
@@ -203,6 +204,9 @@ mod tests {
         let env = scrubbed(vec![
             ("CLAUDE_CODE_ENTRYPOINT".into(), "cli".into()),
             ("CLAUDECODE".into(), "1".into()),
+            ("CLAUDE_JOB_DIR".into(), "/jobs/1".into()),
+            ("CLAUDE_PID".into(), "7".into()),
+            ("CODEX_THREAD_ID".into(), "t".into()),
             ("CLAUDE_CONFIG_DIR".into(), "/x".into()),
             ("TERM".into(), "dumb".into()),
         ]);

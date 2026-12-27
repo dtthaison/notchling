@@ -180,11 +180,10 @@ fn the_spawned_environment_drops_every_other_login_and_session_variable() {
         "CLAUDE_CODE_USE_FOUNDRY",
         "AWS_BEARER_TOKEN_BEDROCK",
         "ANTHROPIC_FOUNDRY_API_KEY",
-        "CLAUDECODE",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CLAUDE_CODE_SESSION_ID",
-        "CODEX_THREAD_ID",
-    ] {
+    ]
+    .into_iter()
+    .chain(notchling_platform::caller_env::SESSION_VARIABLES)
+    {
         assert!(
             spec.env.contains(&(name.to_string(), None)),
             "{name} is still passed on"

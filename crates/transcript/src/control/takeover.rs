@@ -1,4 +1,5 @@
 use crate::sessions::{Agent, AgentTarget, Roots};
+use notchling_platform::caller_env;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -207,7 +208,7 @@ pub fn state(
 pub fn scrubbed(environment: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut result: BTreeMap<String, String> = environment
         .iter()
-        .filter(|(k, _)| !k.starts_with("CLAUDE_CODE_") && k.as_str() != "CLAUDECODE")
+        .filter(|(k, _)| !caller_env::is_session_or_claude_code(k))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     result.insert("TERM".to_string(), "xterm-256color".to_string());

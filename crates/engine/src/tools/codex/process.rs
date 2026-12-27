@@ -113,6 +113,7 @@ impl ToolSpawner for RealSpawner {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         command.env_remove("NO_COLOR");
+        notchling_platform::caller_env::drop_from(&mut command);
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
