@@ -44,7 +44,7 @@ pub const ROWS: &[Row] = &[
     waits(row(
         "session continue",
         "notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "continue a session on another account or model, or hand its work to a new session of another tool; free for a session you started, a card for any other",
+        "continue a session on another account or model, or hand its work to a new session of another tool; free for a session you started unless the user stopped it, a card otherwise",
         &[with_switch(acts("session.continue"), "acting")],
         "own_free",
         true,
