@@ -455,7 +455,7 @@ fn account_kind_is_app_applied() {
     );
 }
 
-fn merge_item(id: &str, done: bool) -> Item {
+fn merge_item(id: &str, done: bool, checks: &str) -> Item {
     let mut actions = vec![json!({"id": "open", "label": "Open", "primary": false})];
     if done {
         actions.insert(
@@ -467,7 +467,8 @@ fn merge_item(id: &str, done: bool) -> Item {
         "id": id, "kind": "notice", "title": "Ready to merge: #1 x", "detail": "",
         "source": {}, "created_ms": 1, "expires_ms": null, "actions": actions,
         "state": "open", "answer": null, "answered_by": null, "seen": true,
-        "open": {"url": "https://github.com/acme/app/pull/1"}
+        "open": {"url": "https://github.com/acme/app/pull/1",
+                 "pr": {"repo": "acme/app", "number": 1, "head": "abc", "checks": checks}}
     }))
     .unwrap()
 }
@@ -486,11 +487,16 @@ fn a_github_link_opens_as_a_page_and_another_host_does_not() {
 }
 
 #[test]
-fn only_ready_to_merge_rows_with_an_approve_button_are_approved_together() {
+fn only_ready_to_merge_rows_whose_checks_passed_are_approved_together() {
+    let row = |id: &str, done: bool, checks: &str| {
+        row_of(&merge_item(id, done, checks), 10, Section::Waiting)
+    };
     let rows = [
-        row_of(&merge_item("pr-merge:a#1:1", true), 10, Section::Waiting),
-        row_of(&merge_item("pr-merge:a#2:1", false), 10, Section::Waiting),
-        row_of(&merge_item("other", true), 10, Section::Waiting),
+        row("pr-merge:a#1:1", true, "passing"),
+        row("pr-merge:a#2:1", false, "passing"),
+        row("pr-merge:a#3:1", true, "unreported"),
+        row("pr-merge:a#4:1", true, "partial"),
+        row("other", true, "passing"),
     ];
     let ready = mergeable(rows.iter());
     assert_eq!(ready.len(), 1);

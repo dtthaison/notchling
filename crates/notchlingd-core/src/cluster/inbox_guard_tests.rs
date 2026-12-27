@@ -6,7 +6,7 @@ use crate::inbox_ops_tests::{answer, app, item, rig, NOW};
 use crate::op_group::OpGroup;
 use notchling_cluster::wire::{Origin, OriginTier};
 use notchling_cluster::NodeId;
-use notchling_engine::inbox::{self, ActionId, Change, State};
+use notchling_engine::inbox::{self, ActionId, Change, Item, State};
 use notchling_local_api::{ops, ErrorCode};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -132,7 +132,11 @@ fn mirrors_carry_only_the_items_own_fields() {
     assert_eq!(op, "node.inbox");
     assert_eq!(args["event"], "sync");
     let sent = &args["items"][0];
-    let mut want: Vec<String> = serde_json::to_value(&made)
+    let carried = Item {
+        needs_you: Some(true),
+        ..made.clone()
+    };
+    let mut want: Vec<String> = serde_json::to_value(&carried)
         .unwrap()
         .as_object()
         .unwrap()

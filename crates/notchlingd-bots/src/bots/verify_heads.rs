@@ -598,7 +598,13 @@ impl Forge for PosterForge {
         Err(ForgeError::invalid(UNSUPPORTED))
     }
 
-    fn merge_pull(&self, _repo: &RepoId, _number: u64, _auto: bool) -> Result<(), ForgeError> {
+    fn merge_pull(
+        &self,
+        _repo: &RepoId,
+        _number: u64,
+        _head: &str,
+        _auto: bool,
+    ) -> Result<(), ForgeError> {
         Err(ForgeError::invalid(UNSUPPORTED))
     }
 

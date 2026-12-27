@@ -114,6 +114,18 @@ void main() {
     expect(model.seen, isFalse);
   });
 
+  test('only the cards that wait for the user count, and an older Mac counts every open one', () {
+    final InboxState state = InboxState(items: <InboxItem>[
+      InboxItem.fromJson(<String, Object?>{...item('asks'), 'needsYou': true}),
+      InboxItem.fromJson(<String, Object?>{...item('tells', kind: 'shell_stuck'), 'needsYou': false}),
+      InboxItem.fromJson(item('old')),
+      InboxItem.fromJson(item('done', state: 'answered')),
+    ]);
+    expect(state.openCount, 2);
+    expect(state.needsYouRest.map((InboxItem i) => i.id), unorderedEquals(<String>['asks', 'old']));
+    expect(state.informing.map((InboxItem i) => i.id), <String>['tells']);
+  });
+
   group('the inbox state', () {
     FakeWs mac({
       List<Map<String, Object?>> items = const <Map<String, Object?>>[],

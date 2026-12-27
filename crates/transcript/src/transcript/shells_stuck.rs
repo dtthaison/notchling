@@ -2,6 +2,11 @@ use regex::Regex;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+#[path = "shells_served.rs"]
+mod served;
+
+pub use served::{quiet_by_nature, QUIET_AFTER_S};
+
 pub const STUCK_AFTER_S: u64 = 30 * 60;
 
 const VALUE_FLAGS: [char; 10] = ['F', 'G', 'P', 'U', 'd', 'g', 's', 't', 'u', 'O'];
