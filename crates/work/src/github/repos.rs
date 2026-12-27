@@ -1,3 +1,4 @@
+use super::token_text;
 use super::types::{Error, Repo};
 use super::write::{WriteResponse, WriteTransport};
 use super::Backoff;
@@ -55,11 +56,7 @@ fn token_for(
         Value::String(text) => Zeroizing::new(text),
         _ => return Err(Error::Unreadable("installation token")),
     };
-    if !(1..=4096).contains(&text.len())
-        || !text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    {
-        return Err(Error::Unreadable("installation token"));
-    }
+    token_text::check(&text)?;
     Ok(text)
 }
 

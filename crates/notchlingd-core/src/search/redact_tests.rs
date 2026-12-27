@@ -1,4 +1,5 @@
 use super::*;
+use notchling_work::github::write_fake::{FAKE_OLD_TOKEN, FAKE_TOKEN};
 
 fn hidden(secret: &str) {
     let text = format!("before {secret} after");
@@ -28,6 +29,41 @@ fn every_token_shape_is_masked() {
         "0123456789abcdef0123456789abcdef",
     ] {
         hidden(secret);
+    }
+}
+
+#[test]
+fn a_github_token_of_any_shape_is_masked_to_its_end() {
+    for token in [
+        FAKE_TOKEN,
+        FAKE_OLD_TOKEN,
+        concat!("ghs", "_12_eyJh.eyJ-b.c2ln_short"),
+    ] {
+        for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_", "github_pat_"] {
+            let token = token.replacen("ghs_", kind, 1);
+            for text in [
+                format!("used {token} here"),
+                format!("(token={token}), then"),
+                format!("https://x:{token}@host/o/r.git"),
+                format!("https://host/{token}/x"),
+                format!("saw branch-{token}. Next"),
+                format!("{token}~tail"),
+            ] {
+                let out = mask(&text);
+                for at in kind.len()..token.len() - 5 {
+                    let piece = &token[at..at + 6];
+                    assert!(!out.contains(piece), "{piece} survived in {out}");
+                }
+                assert!(!out.contains("tail"), "{out}");
+            }
+            assert_eq!(mask(&format!("saw {token}.")), format!("saw {kind}***."));
+        }
+    }
+    for plain in [
+        "see ghs_api.rs and ghp_token.from_the_env",
+        "an-ghs_token_shape",
+    ] {
+        assert_eq!(mask(plain), plain);
     }
 }
 

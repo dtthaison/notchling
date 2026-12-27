@@ -402,7 +402,7 @@ impl BotsView {
                     .iter()
                     .map(|run| {
                         let outcome = run.outcome.as_deref();
-                        div()
+                        let line = div()
                             .flex()
                             .items_center()
                             .gap(px(8.0))
@@ -413,7 +413,12 @@ impl BotsView {
                                 TypeRole::Meta,
                                 Ink::TextMuted,
                                 a,
-                            ))
+                            ));
+                        let note = run
+                            .note
+                            .as_deref()
+                            .map(|note| label(note, TypeRole::Meta, Ink::TextFaint, a));
+                        div().flex().flex_col().child(line).children(note)
                     })
                     .collect()
             });

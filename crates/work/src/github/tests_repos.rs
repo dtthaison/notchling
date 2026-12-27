@@ -1,7 +1,9 @@
 use super::*;
+use crate::github::write_fake::{FAKE_OLD_TOKEN, FAKE_TOKEN};
 use std::sync::Mutex;
 
 struct Fake {
+    token: String,
     pages: Vec<Value>,
     calls: Mutex<Vec<(String, String, String)>>,
     token_status: u16,
@@ -11,6 +13,7 @@ struct Fake {
 impl Fake {
     fn new(pages: Vec<Value>) -> Fake {
         Fake {
+            token: FAKE_TOKEN.into(),
             pages,
             calls: Mutex::default(),
             token_status: 201,
@@ -38,7 +41,7 @@ impl WriteTransport for Fake {
             })
         };
         if path.ends_with("/access_tokens") {
-            return reply(self.token_status, json!({"token": "ghs_Fake0123"}));
+            return reply(self.token_status, json!({"token": self.token}));
         }
         if path.starts_with("/repos/") {
             return reply(self.installation.0, self.installation.1.clone());
@@ -75,7 +78,24 @@ fn a_short_page_ends_the_list_sorted_and_the_token_never_leaves() {
     let calls = fake.calls.lock().unwrap();
     assert_eq!(calls[0].1, "/app/installations/7/access_tokens");
     assert_eq!(calls[0].2, "jwt");
-    assert_eq!(calls[1].2, "ghs_Fake0123");
+    assert_eq!(calls[1].2, FAKE_TOKEN);
+}
+
+#[test]
+fn both_token_shapes_list_and_one_that_breaks_a_header_does_not() {
+    for token in [FAKE_TOKEN, FAKE_OLD_TOKEN] {
+        let mut fake = Fake::new(vec![json!({"repositories": [{"full_name": "octo/a"}]})]);
+        fake.token = token.into();
+        assert_eq!(list(&fake, "jwt", 7).unwrap().repos.len(), 1);
+        assert_eq!(fake.calls.lock().unwrap()[1].2, token);
+    }
+    let mut fake = Fake::new(vec![]);
+    fake.token = format!("{FAKE_TOKEN}\r\nX-Other: 1");
+    assert_eq!(
+        list(&fake, "jwt", 7).unwrap_err(),
+        Error::Unreadable("installation token")
+    );
+    assert_eq!(fake.calls.lock().unwrap().len(), 1);
 }
 
 #[test]

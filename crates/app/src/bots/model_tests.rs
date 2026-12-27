@@ -135,6 +135,7 @@ fn quiet_means_nothing_parked_waiting_running_or_recent() {
             started_ms: 0,
             machine: String::new(),
             tool: String::new(),
+            note: None,
         },
     );
     assert!(!is_quiet(&running, NOW_MS));
@@ -232,12 +233,24 @@ fn the_issue_policy_reads_from_the_daemon_and_defaults_to_ask() {
 }
 
 #[test]
+fn a_run_carries_the_reason_it_failed_and_an_older_daemon_gives_none() {
+    let runs = runs_of(&json!({"runs": [
+        {"startedMs": 2, "outcome": "failed", "note": "GitHub answered 500"},
+        {"startedMs": 1, "outcome": "failed", "note": null},
+        {"startedMs": 0, "outcome": "pass"},
+    ]}));
+    let notes: Vec<Option<&str>> = runs.iter().map(|r| r.note.as_deref()).collect();
+    assert_eq!(notes, [Some("GitHub answered 500"), None, None]);
+}
+
+#[test]
 fn run_lines_say_when_where_and_with_what() {
     let run = RunRow {
         outcome: Some("pass".into()),
         started_ms: NOW_MS - 2 * 3_600_000,
         machine: "m1".into(),
         tool: "claude".into(),
+        note: None,
     };
     assert_eq!(run_line(&run, NOW_MS), "2h ago on m1 with claude");
     let fresh = RunRow {

@@ -473,7 +473,7 @@ impl Recipe for VerifyHeads {
         let page = match self.github.open_pulls(&repo, sent.as_ref()) {
             Ok(Page::NotModified { .. }) => return RecipeOutcome::Pass,
             Ok(page) => page,
-            Err(_) => return RecipeOutcome::Failed,
+            Err(error) => return ctx.failed(&error.to_string()),
         };
         let fresh_etag = page.etag().map(|e| e.as_str().to_string());
         let Some(pulls) = page.fresh() else {
