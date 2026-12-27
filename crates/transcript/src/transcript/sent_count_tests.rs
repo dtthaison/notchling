@@ -360,3 +360,25 @@ fn a_turn_end_forgets_a_stale_dequeue_for_a_later_merge() {
     ];
     assert_eq!(count_lines(&lines, "a", 0), seen(1, 1));
 }
+
+#[test]
+fn a_line_after_our_own_entry_counts_whatever_its_clock_says() {
+    let line = |second: u32, kind: &serde_json::Value| {
+        let mut line = kind.clone();
+        line["timestamp"] = json!(format!("2026-11-15T10:00:{second:02}.000Z"));
+        line.to_string()
+    };
+    let user = json!({"type": "user", "message": {"role": "user", "content": "go"}});
+    let entry = json!({"type": "queue-operation", "operation": "enqueue", "content": "go"});
+    let dequeue = json!({"type": "queue-operation", "operation": "dequeue"});
+    let other = json!({"type": "system", "subtype": "x"});
+    let stepped_back = [
+        line(5, &user),
+        line(30, &entry),
+        line(10, &dequeue),
+        line(10, &user),
+    ];
+    assert_eq!(count_lines(&stepped_back, "go", 20), seen(1, 1));
+    let copied = [line(30, &other), line(10, &user)];
+    assert_eq!(count_lines(&copied, "go", 20), seen(0, 0), "a copied line");
+}

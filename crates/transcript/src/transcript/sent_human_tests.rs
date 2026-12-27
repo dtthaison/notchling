@@ -126,11 +126,11 @@ fn a_waiting_tagged_entry_is_listed_for_its_own_message() {
     let lines = [lead(), enqueue(MARKUP, 20)];
     let (_dir, path) = write(&lines);
     assert_eq!(
-        queue_lists(&path, &message(MARKUP)).map(|l| l.waits),
+        queue_lists(&path, &message(MARKUP), None).map(|l| l.waits),
         Some(true)
     );
     assert_eq!(
-        queue_lists(&path, &message("another")).map(|l| l.waits),
+        queue_lists(&path, &message("another"), None).map(|l| l.waits),
         Some(false)
     );
     let state = crate::transcript::queue_state::queue_state(&path).unwrap();
@@ -146,7 +146,7 @@ fn a_waiting_entry_leaves_the_list_on_a_human_tagged_take() {
     let lines = [lead(), enqueue(MARKUP, 20), attachment(MARKUP, "human", 21)];
     let (_dir, path) = write(&lines);
     assert_eq!(
-        queue_lists(&path, &message(MARKUP)).map(|l| l.waits),
+        queue_lists(&path, &message(MARKUP), None).map(|l| l.waits),
         Some(false)
     );
 }

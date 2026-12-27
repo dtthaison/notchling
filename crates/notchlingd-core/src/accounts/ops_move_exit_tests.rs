@@ -215,3 +215,54 @@ fn one_session_starts_elsewhere_only_once_its_process_is_gone() {
         assert_eq!(starts(), 1, "{tag}");
     }
 }
+
+fn with_an_outbox(m: &Moving) {
+    let outbox = crate::outbox_ops::OutboxOps::new(
+        Arc::new(notchling_engine::outbox::OutboxStore::in_memory_for_tests()),
+        Arc::default(),
+        m.acting.roots.clone(),
+        m.acting.acting_switch(),
+        m.w.room.clone(),
+        None,
+    );
+    m.acting.attach_outbox(Arc::new(outbox));
+}
+
+#[test]
+fn the_stop_of_a_move_all_stays_with_the_job_it_stopped() {
+    let same = format!("backgrounded · {JOB} (idle)\n");
+    for (tag, says, stays) in [("new", NEW_JOB, true), ("same", same.as_str(), false)] {
+        let m = Moving::new(&format!("stop-{tag}"), as_listed_before_the_move());
+        with_an_outbox(&m);
+        m.just_moved();
+        m.fake.push_output(Ok(LaunchOutput::ok("")));
+        m.fake.push_output(Ok(LaunchOutput::ok(says)));
+        let done = m.move_all().unwrap();
+        assert_eq!(done["moved"], json!([CONVERSATION]), "{tag}: {done}");
+        assert_eq!(m.acting.saved_stop(JOB).is_some(), stays, "{tag}");
+        assert_eq!(m.acting.saved_stop("9f8e7d6c"), None, "{tag}");
+    }
+}
+
+#[test]
+fn a_move_all_does_not_begin_while_a_session_of_it_is_being_started() {
+    let m = Moving::new("starts", as_listed_before_the_move());
+    m.just_moved();
+    let refused = m.acting.respawn_guarded(JOB, || m.move_all().unwrap_err());
+    assert_eq!(refused.data.unwrap()["reason"], "moving");
+    assert_eq!(m.fake.commands().len(), 0);
+    m.untouched();
+}
+
+#[test]
+fn a_move_all_whose_stop_fails_for_a_session_that_does_not_run_saves_no_stop() {
+    let m = Moving::new("stop-fails", as_listed_before_the_move());
+    with_an_outbox(&m);
+    m.just_moved();
+    m.fake
+        .push_output(Ok(LaunchOutput::failed(1, "No such job")));
+    m.fake.push_output(Ok(LaunchOutput::ok(NEW_JOB)));
+    m.move_all().unwrap();
+    assert_eq!(m.ran()[0], stop(JOB));
+    assert_eq!(m.acting.saved_stop(JOB), None);
+}

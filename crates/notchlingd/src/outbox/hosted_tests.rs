@@ -30,6 +30,8 @@ const STARTED: &str = "It has already started on this message. Press Stop instea
 #[derive(Default)]
 struct FakeHost {
     working: AtomicBool,
+    closed: AtomicBool,
+    apart: AtomicBool,
     fail: AtomicBool,
     steer_queues: AtomicBool,
     late: AtomicBool,
@@ -69,6 +71,14 @@ impl Hosted for FakeHost {
 
     fn working(&self, _id: &str) -> bool {
         self.working.load(Ordering::SeqCst)
+    }
+
+    fn open(&self, _id: &str) -> bool {
+        !self.closed.load(Ordering::SeqCst)
+    }
+
+    fn answers(&self, _id: &str) -> bool {
+        self.apart.load(Ordering::SeqCst)
     }
 
     fn prompt(
@@ -137,7 +147,7 @@ impl Hosted for FakeHost {
                 Ok(Back::Taken)
             }
             Landed::Taken => Ok(Back::Delivered),
-            Landed::No | Landed::Dropped => Ok(Back::Absent),
+            Landed::No | Landed::Dropped | Landed::Lost => Ok(Back::Absent),
         }
     }
 
@@ -451,3 +461,6 @@ mod more;
 
 #[path = "granted_tests.rs"]
 mod granted_tests;
+
+#[path = "stuck_tests.rs"]
+mod stuck_tests;

@@ -15,6 +15,7 @@ pub const TURN_SETTLE_MS: i64 = 3_000;
 pub const QUEUE_STALE_MS: i64 = 10_000;
 pub const GONE_AFTER_MS: i64 = 60_000;
 pub const GONE_RECHECK_MS: i64 = 10_000;
+pub const WAKE_AFTER_MS: i64 = 30_000;
 pub const UNREADABLE_AFTER_MS: i64 = 30_000;
 pub const SLOW_READ_MS: i64 = 2_000;
 pub const DONE_STOPS_AFTER_TRIES: u32 = 3;
@@ -43,7 +44,7 @@ pub use refusal::{
     is_settled, BEING_SENT, BUSY, CHANGED, DELIVERED, IN_QUEUE, NO_MESSAGE, STARTED_REASON,
 };
 pub use store::OutboxStore;
-pub use verdict::{line_within, queued_verdict, verdict, QueuedVerdict, Verdict};
+pub use verdict::{line_within, queued_verdict, verdict, Listed, QueuedVerdict, Verdict};
 
 #[cfg(test)]
 #[path = "answer_tests.rs"]

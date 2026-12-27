@@ -1,3 +1,5 @@
+#![allow(long_running_const_eval)]
+
 use crate::generated::SOURCE;
 
 pub(crate) use crate::format::{Body, Cat, Part, Text};

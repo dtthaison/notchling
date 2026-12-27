@@ -1701,6 +1701,12 @@ pub mod words {
             OUTBOX_WAKE_UNKNOWN.get()
         }
 
+        pub const OUTBOX_WAKING: Text = Text(0xa873f34d);
+
+        pub fn outbox_waking() -> &'static str {
+            OUTBOX_WAKING.get()
+        }
+
         pub const OUTBOX_ENDED_UNRESUMABLE: Text = Text(0xb2b2c002);
 
         pub fn outbox_ended_unresumable() -> &'static str {
@@ -1855,6 +1861,12 @@ pub mod words {
 
         pub fn outbox_not_sent() -> &'static str {
             OUTBOX_NOT_SENT.get()
+        }
+
+        pub const OUTBOX_NEVER_READ: Text = Text(0x5e60fc67);
+
+        pub fn outbox_never_read() -> &'static str {
+            OUTBOX_NEVER_READ.get()
         }
 
         pub fn outbox_hold_left(time: &str) -> String {
@@ -5648,6 +5660,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-outbox-untrusted", Body::Parts(&[Part::Lit("Trust "), Part::Str(0), Part::Lit(" so Claude Code can wake the session")])),
         ("chat-outbox-trust-folder", Body::Plain("Trust Folder")),
         ("chat-outbox-wake-unknown", Body::Plain("Couldn't wake the session. Trying again")),
+        ("chat-outbox-waking", Body::Plain("Waking the session…")),
         ("chat-outbox-ended-unresumable", Body::Plain("it had ended and Claude Code didn't start it again")),
         ("chat-outbox-checking", Body::Plain("Checking the session…")),
         ("chat-outbox-unreadable", Body::Plain("Can't read the session's status")),
@@ -5676,6 +5689,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-start-lost", Body::Plain("Lost track of this session while it started. If it isn't in the Sidebar, send your message again.")),
         ("chat-outbox-maybe", Body::Plain("May already be in the session")),
         ("chat-outbox-not-sent", Body::Plain("Not sent")),
+        ("chat-outbox-never-read", Body::Plain("Not sent: the session ended before reading it")),
         ("chat-outbox-hold-left", Body::Parts(&[Part::Lit("Next messages go in "), Part::Str(0)])),
         ("chat-outbox-joined", Body::Plural(0, &[(Cat::One, &[Part::Int(0), Part::Lit(" message")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages")])])),
         ("chat-outbox-tool-claude", Body::Plain("Claude Code")),

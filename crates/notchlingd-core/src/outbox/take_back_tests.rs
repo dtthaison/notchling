@@ -106,6 +106,11 @@ fn try_way(b: &Bench, way: &Way, row: &Row) -> Result<Value, notchling_local_api
     }
 }
 
+fn remove_from(b: &Bench, row: &Row, from: &str) -> Result<Value, notchling_local_api::ApiError> {
+    let args = json!({"id": row.id, "from": from});
+    b.outbox.call(&app(), ops::OUTBOX_REMOVE, &args)
+}
+
 #[test]
 fn an_agy_message_still_loading_comes_back_every_way() {
     for way in WAYS {
@@ -148,6 +153,58 @@ fn an_agy_message_still_loading_comes_back_every_way() {
                 assert!(a.b.row(&row.id).is_some());
             }
         }
+    }
+}
+
+#[test]
+fn an_agy_message_others_were_joined_to_goes_by_what_its_reader_saw() {
+    type Does = fn(&Bench, &Row) -> Result<Value, notchling_local_api::ApiError>;
+    let removes: [(Does, &[&str], &[&str]); 7] = [
+        (|b, row| try_way(b, &Way::TakeBack, row), &[], &[]),
+        (|b, row| try_way(b, &Way::Remove, row), &["two"], &[]),
+        (
+            |b, row| try_way(b, &Way::Edit, row),
+            &["changed\n\ntwo"],
+            &[],
+        ),
+        (|b, row| try_way(b, &Way::Hold, row), &[], &["one", "two"]),
+        (|b, row| remove_from(b, row, "one"), &["two"], &[]),
+        (|b, row| remove_from(b, row, "one\n\ntwo"), &[], &[]),
+        (
+            |b, row| {
+                let refused = remove_from(b, row, "older").unwrap_err();
+                assert_eq!(refused.message, notchling_engine::outbox::CHANGED);
+                Ok(json!({}))
+            },
+            &["one\n\ntwo"],
+            &[],
+        ),
+    ];
+    for (does, sent, left) in removes {
+        let (a, load) = agy_holding(None, std::time::Duration::from_secs(20));
+        let [one, _] = ["one", "two"].map(|text| a.b.send(ROW, text));
+        let mut p = a.b.postmen.postman(&one.session);
+        let at = a.b.at(T0);
+        let passing = std::thread::spawn(move || {
+            p.pass(at);
+            p
+        });
+        let request = wait_for_load(&load);
+        assert_eq!(a.b.row(&one.id).unwrap().text, "one\n\ntwo");
+        does(&a.b, &one).unwrap();
+        let mut p = passing.join().unwrap();
+        let process = a.rig.process();
+        process.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result": {}}));
+        p.pass(a.b.at(T0 + 5_000));
+        let prompts = process.requests("session/prompt");
+        let texts: Vec<_> = prompts
+            .iter()
+            .filter_map(|prompt| prompt["params"]["prompt"][0]["text"].as_str())
+            .collect();
+        assert_eq!(texts, sent);
+        let rows = a.b.outbox.store().list(None).unwrap();
+        let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
+        assert_eq!(texts, left);
     }
 }
 

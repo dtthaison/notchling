@@ -367,7 +367,7 @@ impl AgentHosts {
             Some(Err(_)) | None => None,
         };
         Ok(match (self.landed(id, outbox), seen) {
-            (Landed::Dropped, _) | (Landed::Queued, None) => Back::Absent,
+            (Landed::Dropped | Landed::Lost, _) | (Landed::Queued, None) => Back::Absent,
             (Landed::No, Some(false) | None) => Back::Absent,
             (Landed::Taken, _) | (Landed::Queued, Some(_)) => Back::Delivered,
             (Landed::No, Some(true)) => Back::Delivered,
@@ -381,6 +381,17 @@ impl AgentHosts {
 
     pub fn is_open(&self, id: &str) -> bool {
         self.runner.is_open(bare(id))
+    }
+
+    #[cfg(unix)]
+    pub fn answers(&self, id: &str) -> bool {
+        use notchling_engine::tools::notchling_agent::socket::{reach, Reach};
+        !matches!(reach(&self.setup.home, bare(id)), Reach::Absent)
+    }
+
+    #[cfg(not(unix))]
+    pub fn answers(&self, _id: &str) -> bool {
+        false
     }
 
     pub fn is_working(&self, id: &str) -> bool {

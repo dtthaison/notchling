@@ -18,3 +18,5 @@ pub(crate) mod control_ops_tests;
 #[cfg(test)]
 #[path = "remove_kept_tests.rs"]
 pub(crate) mod control_remove_kept_tests;
+#[path = "stops.rs"]
+pub mod control_stops;

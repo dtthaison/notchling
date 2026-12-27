@@ -1,7 +1,7 @@
 use super::*;
 use crate::outbox_courier::JobFiles;
 use crate::outbox_testkit::FakeFiles;
-use notchling_engine::sessions::fresh::{Ended, StopId};
+use notchling_engine::sessions::fresh::{Ended, Holder, StopId};
 use notchling_engine::sessions::Agent;
 
 struct Elsewhere {
@@ -37,12 +37,12 @@ impl JobFiles for Elsewhere {
     fn restarted(&self, agent: &Agent, now_ms: i64) -> bool {
         self.inner.restarted(agent, now_ms)
     }
-    fn queue(&self, transcript: &str) -> Option<QueueState> {
+    fn queue(&self, transcript: &str, since_ms: Option<i64>) -> Option<QueueState> {
         self.asked.lock().unwrap().push(transcript.to_string());
-        self.inner.queue(transcript)
+        self.inner.queue(transcript, since_ms)
     }
-    fn process(&self, job: &str) -> Option<(u32, Option<i64>)> {
-        self.inner.process(job)
+    fn holder(&self, job: &str) -> Holder {
+        self.inner.holder(job)
     }
     fn locate(&self, _agent: &Agent) -> Option<String> {
         self.found.lock().unwrap().clone()

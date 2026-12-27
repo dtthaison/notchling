@@ -10,7 +10,7 @@ publish.workspace = true
 doctest = false
 
 [features]
-testkit = ["notchling-engine/test-words"]
+testkit = ["notchling-engine/testkit", "notchling-engine/test-words"]
 
 [dependencies]
 serde.workspace = true
@@ -34,5 +34,5 @@ zeroize.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
-notchling-engine = { path = "../engine", features = ["test-words"] }
+notchling-engine = { path = "../engine", features = ["testkit", "test-words"] }
 libc.workspace = true

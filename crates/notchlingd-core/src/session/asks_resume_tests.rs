@@ -65,6 +65,25 @@ fn a_session_nobody_can_tell_about_gets_its_own_sentence() {
     assert!(r.ops_run().is_empty());
 }
 
+#[test]
+fn a_killed_session_a_message_is_waking_is_said_to_be_starting() {
+    let r = rig("resume-being-woken");
+    r.make_child("kid-job", "parent");
+    over(&r, TargetState::Unsure);
+    r.dir.starting.store(true, Ordering::SeqCst);
+    let e = resumed(&r).unwrap_err();
+    assert_eq!(
+        (e.code, reason(&e).as_str(), e.message.as_str()),
+        (
+            ErrorCode::Failed,
+            "moving",
+            "Claude Code hasn't started this session yet. Try again in a minute."
+        )
+    );
+    assert_eq!(r.cards(), 0);
+    assert!(r.ops_run().is_empty());
+}
+
 fn halted(r: &Rig) {
     r.call(ops::SESSION_HALT, json!({"id": "kid-row", "how": "stop"}))
         .unwrap();

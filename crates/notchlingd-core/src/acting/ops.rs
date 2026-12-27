@@ -832,6 +832,9 @@ impl ActingOps {
             return Ok(taken);
         }
         let agent = self.agent(args)?;
+        if self.has_ended(&agent) {
+            return Err(bad("nothing is queued"));
+        }
         let transcript = agent
             .transcript_path
             .clone()

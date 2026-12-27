@@ -191,6 +191,12 @@ impl Queue {
         self.forget_waiting(None);
     }
 
+    pub(super) fn end(&mut self) -> Vec<String> {
+        let left = std::mem::take(&mut self.waiting);
+        self.turn_end();
+        left
+    }
+
     pub(super) fn forget_waiting(&mut self, through: Option<usize>) {
         match through {
             Some(at) => {
@@ -372,6 +378,7 @@ pub fn count_between(
 ) -> Option<Seen> {
     let window = read_window(path).ok()?;
     let mut reaches_back = window.whole;
+    let mut queued = false;
     let mut seen = Seen::default();
     let mut queue = Queue::default();
     for line in &window.lines {
@@ -385,7 +392,7 @@ pub fn count_between(
         if at < since_ms {
             reaches_back = true;
         }
-        let counting = at >= since_ms && until_ms.is_none_or(|until| at <= until);
+        let counting = (queued || at >= since_ms) && until_ms.is_none_or(|until| at <= until);
         if flag(&obj, "isSidechain") || flag(&obj, "isMeta") || flag(&obj, "isCompactSummary") {
             continue;
         }
@@ -397,6 +404,7 @@ pub fn count_between(
                     && str_of(&obj, "content").is_some_and(|c| entry_matches(message, c))
                 {
                     seen.enqueued += 1;
+                    queued = true;
                 }
             }
             Some("user") if carries_result(&obj) => queue.delivered_in_result(&obj),

@@ -183,6 +183,7 @@ impl Env {
         let mut states = self.r.files.states.lock().unwrap();
         states.insert(IDLE.into(), job.into());
         drop(states);
+        self.r.files.processes.lock().unwrap().remove(IDLE);
         let id = self.add(IDLE, text, OLD);
         self.put(&id, State::Queued, State::Stopped, None);
         id

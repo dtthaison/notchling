@@ -875,3 +875,6 @@ fn a_refused_restart_answers_with_claude_codes_reason_masked() {
 
 #[path = "resume_tests.rs"]
 mod resuming;
+
+#[path = "resume_wake_tests.rs"]
+mod resume_and_wake;

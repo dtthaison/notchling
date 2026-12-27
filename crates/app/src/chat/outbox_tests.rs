@@ -97,7 +97,22 @@ fn every_state_maps_to_words_and_buttons() {
             Status::WaitsForTurn,
             vec![Edit, Remove],
         ),
+        (
+            row("a", "waiting", Some("waking"), "x"),
+            Status::Waking,
+            vec![Edit, Remove],
+        ),
+        (
+            row("a", "waiting", Some("wake"), "x"),
+            Status::CantWake(None),
+            vec![Retry, Edit, Remove],
+        ),
         (row("a", "sending", None, "x"), Status::Sending, vec![]),
+        (
+            row("a", "sending", Some("waking"), "x"),
+            Status::Waking,
+            vec![],
+        ),
         (
             row("a", "in_queue", None, "x"),
             Status::QueuedInSession(Tool::Claude),
@@ -148,30 +163,33 @@ fn a_row_with_a_word_this_app_does_not_know_is_skipped() {
 #[test]
 fn buttons_that_act_without_text_make_their_request() {
     assert_eq!(
-        Button::Remove.request("o1", "ab12").unwrap().args,
-        json!({"id": "o1", "session": "ab12"})
+        Button::Remove.request("o1", "ab12", "hi").unwrap().args,
+        json!({"id": "o1", "session": "ab12", "from": "hi"})
     );
     assert_eq!(
-        Button::MarkAsSent.request("o1", "ab12").unwrap().args,
+        Button::MarkAsSent.request("o1", "ab12", "hi").unwrap().args,
         json!({"id": "o1", "session": "ab12", "sent": true})
     );
-    let again = Button::Retry.request("o1", "ab12").unwrap();
+    let again = Button::Retry.request("o1", "ab12", "hi").unwrap();
     assert_eq!(
         (again.op, again.args),
         ("outbox.resend", json!({"id": "o1", "session": "ab12"}))
     );
     assert_eq!(
         Button::ClearBoxAndSend
-            .request("o1", "n1/ab12")
+            .request("o1", "n1/ab12", "hi")
             .unwrap()
             .args,
         json!({"id": "o1", "session": "n1/ab12", "clear_box": true})
     );
     assert_eq!(
-        Button::ResumeAndSend.request("o1", "ab12").unwrap().args,
+        Button::ResumeAndSend
+            .request("o1", "ab12", "hi")
+            .unwrap()
+            .args,
         json!({"id": "o1", "session": "ab12", "resume": true})
     );
-    assert!(Button::Edit.request("o1", "ab12").is_none());
+    assert!(Button::Edit.request("o1", "ab12", "hi").is_none());
 }
 
 #[test]
@@ -313,6 +331,16 @@ fn a_sending_row_offers_take_back_only_when_the_daemon_says_so_for_any_tool() {
     queued["takeBack"] = json!(true);
     let row = OutboxRow::from_wire(&queued).expect("a row");
     assert_eq!(bubble(&row).buttons, [Button::Edit, Button::Remove]);
+}
+
+#[test]
+fn a_message_that_wakes_its_session_says_so_next_to_take_back() {
+    for (can, buttons) in [(true, vec![Button::TakeBack]), (false, Vec::new())] {
+        let mut waking = wire("a", "s1", "sending", Some("waking"), "wake up");
+        waking["takeBack"] = json!(can);
+        let shown = bubble(&OutboxRow::from_wire(&waking).expect("a row"));
+        assert_eq!((shown.status, shown.buttons), (Status::Waking, buttons));
+    }
 }
 
 #[test]
@@ -672,10 +700,10 @@ fn only_a_notchling_row_waiting_in_the_host_queue_offers_steer_and_take_back() {
 #[test]
 fn take_back_removes_the_row_and_steer_is_done_by_the_view() {
     assert_eq!(
-        Button::TakeBack.request("o1", "ab12").unwrap().args,
-        Button::Remove.request("o1", "ab12").unwrap().args
+        Button::TakeBack.request("o1", "ab12", "hi").unwrap().args,
+        Button::Remove.request("o1", "ab12", "hi").unwrap().args
     );
-    assert!(Button::Steer.request("o1", "ab12").is_none());
+    assert!(Button::Steer.request("o1", "ab12", "hi").is_none());
 }
 
 #[test]

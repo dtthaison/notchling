@@ -168,7 +168,7 @@ fn conversations(data: &Data) {
     let message = Message::parse("Is it done yet?", |_| false);
     measured("outbox watch: queue of 6", "while a message waits", || {
         for path in working {
-            queue_lists(path, &message);
+            queue_lists(path, &message, None);
         }
     });
 }

@@ -13,7 +13,9 @@ pub fn take_back(tool: Tool) -> Checked {
 }
 
 fn comes_back_until_taken(tool: Tool) -> bool {
-    let store = OutboxStore::in_memory_for_tests();
+    let Ok(store) = OutboxStore::in_memory() else {
+        return false;
+    };
     let Some(kind) = RowTool::parse(tool.name()) else {
         return false;
     };
