@@ -200,7 +200,7 @@ impl Context {
         kept::budget(window).min(usize::try_from(under / 2).unwrap_or(usize::MAX))
     }
 
-    fn drop_old_results(&mut self, turn: u32, dir: &Path) {
+    pub(super) fn drop_old_results(&mut self, turn: u32, dir: &Path) {
         for entry in &mut self.entries {
             if entry.message.role != Role::Tool
                 || entry.turn.saturating_add(2) > turn

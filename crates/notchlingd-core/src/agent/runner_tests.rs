@@ -376,6 +376,31 @@ fn the_state_shows_working_and_the_options() {
     assert_eq!(gone["options"], json!([]));
 }
 
+fn announce(host: &FakeHandle, id: &str, note: &str, kind: Option<&str>) {
+    host.push(
+        &json!({"jsonrpc": "2.0", "method": format!("_notchling/turn_{note}"),
+        "params": {"sessionId": id, "kind": kind, "stopReason": "end_turn", "error": null}}),
+    );
+}
+
+#[test]
+fn a_compacting_host_is_busy_without_a_running_turn() {
+    let r = rig(true, false);
+    let id = r.hosts.start("/work/demo", &pick()).unwrap();
+    let row = format!("notchling:{id}");
+    let host = r.spawner.spawned().pop().unwrap();
+    announce(&host, &id, "start", Some("compact"));
+    until("busy", || r.hosts.is_working(&id));
+    assert!(r.hosts.busy_turn(&row));
+    assert_eq!(r.hosts.working(), Vec::<String>::new());
+    announce(&host, &id, "start", None);
+    until("the turn behind it", || !r.hosts.working().is_empty());
+    announce(&host, &id, "end", Some("compact"));
+    assert_eq!(r.hosts.working(), [row]);
+    announce(&host, &id, "end", None);
+    until("idle", || !r.hosts.is_working(&id));
+}
+
 #[test]
 fn closing_the_daemon_closes_every_host() {
     let r = rig(true, false);

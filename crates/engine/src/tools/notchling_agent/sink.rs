@@ -55,6 +55,9 @@ pub enum Change {
         stop: Option<String>,
         error: Option<String>,
     },
+    Compacted {
+        error: Option<String>,
+    },
     Permission(Box<Permission>),
     PermissionGone {
         rpc_id: String,

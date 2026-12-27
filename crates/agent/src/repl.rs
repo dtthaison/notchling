@@ -84,7 +84,7 @@ pub trait Remote {
     fn end_compaction(
         &self,
         session: &mut Session,
-        compacted: bool,
+        result: &Result<bool, String>,
         stopped: bool,
         echo: &dyn Fn(Event<'_>),
     );
@@ -408,8 +408,7 @@ pub fn run(
                             Err(error) => screen.line(error),
                         }
                         if let Some((remote, _)) = tied {
-                            let compacted = matches!(result, Ok(true));
-                            remote.end_compaction(session, compacted, stopped, &echo);
+                            remote.end_compaction(session, &result, stopped, &echo);
                         }
                     }
                     shell if shell.starts_with('!') => {

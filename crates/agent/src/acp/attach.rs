@@ -374,13 +374,13 @@ impl Remote for Attach {
     fn end_compaction(
         &self,
         session: &mut Session,
-        compacted: bool,
+        result: &Result<bool, String>,
         stopped: bool,
         echo: &dyn Fn(Event<'_>),
     ) {
         let mailbox = session.mailbox();
         let turns = self.turns(&mailbox, echo);
-        turns.compaction_ended(session, &self.out(), compacted, stopped, || {});
+        turns.compaction_ended(session, &self.out(), result, stopped, || {});
         turns.drain(session, &Out::silent());
     }
 

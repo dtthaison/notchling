@@ -44,19 +44,18 @@ impl Turns<'_> {
             (self.echo)(e);
             wire::event(&self.here(out), self.id, self.window, e)
         });
-        let compacted = matches!(result, Ok(true));
         let stopped = flag.load(Ordering::SeqCst);
         self.compaction_ended(
             session,
             &self.here(out),
-            compacted,
+            &result,
             stopped,
-            || match result {
+            || match &result {
                 Ok(true) => out.respond(rpc, json!({"compacted": true})),
                 Ok(false) => {
                     out.respond(rpc, json!({"compacted": false, "reason": NOTHING_EARLIER}))
                 }
-                Err(error) => out.respond_error(rpc, FAILED, &error),
+                Err(error) => out.respond_error(rpc, FAILED, error),
             },
         );
     }
@@ -65,20 +64,27 @@ impl Turns<'_> {
         &self,
         session: &Session,
         heard: &Out,
-        compacted: bool,
+        result: &Result<bool, String>,
         stopped: bool,
         answer: impl FnOnce(),
     ) {
+        let compacted = matches!(result, Ok(true));
         if compacted {
-            wire::context(heard, self.id, session.context_now());
+            wire::context(heard, self.id, session.context_now().used, self.window);
         }
-        let stop = match stopped {
+        let stop = match stopped && !compacted {
             true => Stop::Interrupted,
             false => Stop::Done,
         };
+        let error = result.as_ref().err().filter(|_| !stopped);
         self.state.finish(
             || self.mailbox.has_pending(),
-            json!({"sessionId": self.id, "stopReason": wire::stop_reason(stop), "error": null}),
+            json!({
+                "sessionId": self.id,
+                "kind": wire::COMPACTION,
+                "stopReason": wire::stop_reason(stop),
+                "error": error,
+            }),
             answer,
         );
     }

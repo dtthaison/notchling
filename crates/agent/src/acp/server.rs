@@ -121,9 +121,13 @@ impl State {
         !gate.closed && !self.signal.load(Ordering::SeqCst) && matches!(gate.phase, Phase::Idle)
     }
 
-    fn start(&self, out: &Out) {
+    fn start(&self, out: &Out, compacting: bool) {
         let session = self.id.get().map_or("", String::as_str);
-        out.notify("_notchling/turn_start", json!({"sessionId": session}));
+        let mut began = json!({"sessionId": session});
+        if compacting {
+            began["kind"] = json!(wire::COMPACTION);
+        }
+        out.notify("_notchling/turn_start", began);
     }
 
     fn announce(&self, gate: &mut Gate) {
@@ -133,7 +137,7 @@ impl State {
             .clone()
             .filter(|audience| !asker.is_some_and(|asker| asker.same(audience)));
         if let Some(out) = &told {
-            self.start(out);
+            self.start(out, gate.compacting);
         }
         gate.owed = told;
     }
@@ -283,7 +287,7 @@ impl State {
             .flatten()
             .any(|known| known.same(out));
         if !matches!(gate.phase, Phase::Idle) && !knows {
-            self.start(out);
+            self.start(out, gate.compacting);
             gate.owed = Some(out.clone());
         }
     }

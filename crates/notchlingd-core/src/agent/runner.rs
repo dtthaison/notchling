@@ -532,7 +532,7 @@ impl AgentHosts {
     pub fn working(&self) -> Vec<String> {
         self.hosts()
             .iter()
-            .filter(|id| self.is_working(id))
+            .filter(|id| self.runner.turn_runs(bare(id)))
             .map(|id| format!("{ROW_PREFIX}{}", bare(id)))
             .collect()
     }

@@ -87,6 +87,7 @@ pub(super) struct St {
     held: Vec<Held>,
     asked: Option<Asked>,
     turns: usize,
+    compacting: bool,
     posts: Vec<Post>,
     shown: bool,
     loads: Vec<Sender<Result<(), RunError>>>,
@@ -114,6 +115,13 @@ fn left_open((id, mut result): Reply) -> Reply {
     (id, result)
 }
 
+fn over(compaction: bool, stop: Option<String>, error: Option<String>) -> Change {
+    match compaction {
+        true => Change::Compacted { error },
+        false => Change::TurnEnded { stop, error },
+    }
+}
+
 pub(super) fn cancelled() -> Value {
     json!({"outcome": {"outcome": "cancelled"}})
 }
@@ -134,6 +142,7 @@ impl St {
             held: Vec::new(),
             asked: None,
             turns: 0,
+            compacting: false,
             posts: Vec::new(),
             shown: false,
             loads: Vec::new(),
@@ -194,6 +203,15 @@ impl St {
         self.in_turn() || !self.posts.is_empty()
     }
 
+    fn only_compacting(&self) -> bool {
+        let accepted = self.asked.as_ref().is_some_and(|a| a.accepted);
+        self.compacting && self.turns == 1 && !accepted
+    }
+
+    pub(super) fn turn_runs(&self) -> bool {
+        self.phase.turn() && !self.only_compacting()
+    }
+
     fn sync(&mut self) {
         let busy = self.busy();
         self.phase = match self.phase {
@@ -208,21 +226,28 @@ impl St {
         }
     }
 
-    pub(super) fn queued_started(&mut self, now: f64) {
+    pub(super) fn queued_started(&mut self, now: f64, compaction: bool) {
         if matches!(self.phase, Phase::Starting | Phase::Loading | Phase::Gone) {
             return;
         }
         self.turns += 1;
+        self.compacting |= compaction;
         self.last_used = now;
         self.sync();
     }
 
-    pub(super) fn queued_ended(&mut self, now: f64, result: Result<Value, String>) {
+    pub(super) fn queued_ended(
+        &mut self,
+        now: f64,
+        result: Result<Value, String>,
+        compaction: bool,
+    ) {
         if self.turns == 0 {
             return;
         }
         self.turns -= 1;
-        self.end(now, result);
+        self.compacting &= !compaction;
+        self.end(now, result, compaction);
     }
 
     pub(super) fn posted(&mut self, now: f64, outbox: &str) {
@@ -404,13 +429,13 @@ impl St {
             self.say(Change::Working);
         }
         if own || self.turns == 0 {
-            self.end(now, result);
+            self.end(now, result, false);
         } else {
             self.sync();
         }
     }
 
-    fn end(&mut self, now: f64, result: Result<Value, String>) {
+    fn end(&mut self, now: f64, result: Result<Value, String>, compaction: bool) {
         self.last_used = now;
         self.settle();
         let (stop, error) = match result {
@@ -424,7 +449,7 @@ impl St {
         };
         if self.shown {
             self.shown = false;
-            self.say(Change::TurnEnded { stop, error });
+            self.say(over(compaction, stop, error));
         }
         self.sync();
     }
@@ -672,6 +697,8 @@ impl St {
         }
         let why = why.unwrap_or_else(stopped);
         self.why = Some(why.clone());
+        let compaction = self.only_compacting();
+        self.compacting = false;
         self.asked = None;
         self.turns = 0;
         self.posts.clear();
@@ -679,10 +706,7 @@ impl St {
         self.settle();
         self.fail_held(&why);
         if std::mem::take(&mut self.shown) {
-            self.say(Change::TurnEnded {
-                stop: None,
-                error: Some(why),
-            });
+            self.say(over(compaction, None, Some(why)));
         }
         self.phase = Phase::Gone;
         true

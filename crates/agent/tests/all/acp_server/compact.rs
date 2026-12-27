@@ -296,3 +296,73 @@ fn a_model_chosen_before_compacting_writes_the_summary() {
     compact(&rig, &id).unwrap();
     assert_eq!(rig.chat_bodies()[3]["model"], "other");
 }
+
+fn too_long(tokens: u64) -> ScriptedAnswer {
+    let message = format!(
+        "This model's maximum context length is {tokens} tokens. However, your messages resulted in 99999 tokens."
+    );
+    ScriptedAnswer::new(400, &json!({"error": {"message": message}}).to_string())
+}
+
+#[test]
+fn a_compaction_reports_the_same_context_size_as_the_turns() {
+    let rig = rig();
+    let id = talked(&rig);
+    let long = "MORE ".repeat(12_000);
+    rig.fake.push(Ok(too_long(65_536)));
+    rig.fake.push(Ok(text_answer("Earlier summary.")));
+    rig.fake.push(Ok(text_answer("Fourth answer.")));
+    rig.prompt(&id, "fourth question", None).unwrap();
+    assert_eq!(compactions(&rig, &id).len(), 1, "the window was lowered");
+    for ask in ["fifth question", "sixth question"] {
+        rig.fake.push(Ok(text_answer(&long)));
+        rig.prompt(&id, ask, None).unwrap();
+    }
+    rig.fake.push(Ok(text_answer("Short summary.")));
+    assert_eq!(compact(&rig, &id).unwrap(), json!({"compacted": true}));
+    let sizes: Vec<u64> = rig
+        .updates("usage_update")
+        .iter()
+        .map(|update| update["size"].as_u64().unwrap())
+        .collect();
+    assert!(sizes.iter().all(|size| *size == WINDOW), "{sizes:?}");
+}
+
+#[test]
+fn a_session_loaded_again_holds_what_the_one_in_memory_held() {
+    let rig = rig();
+    let notes = rig.folder.join("notes.txt");
+    std::fs::write(&notes, "KEEPME ".repeat(200)).unwrap();
+    let id = rig.begin(json!({"context": WINDOW}));
+    say(&rig, &id, "first question", &detail());
+    rig.fake.push(Ok(tool_answer(
+        "c1",
+        "Read",
+        &json!({"file_path": notes.display().to_string()}).to_string(),
+    )));
+    say(&rig, &id, "read it", "Read.");
+    say(&rig, &id, "third question", "Third answer.");
+    say(&rig, &id, "fourth question", "Fourth answer.");
+    rig.fake.push(Ok(text_answer("Short summary.")));
+    assert_eq!(compact(&rig, &id).unwrap(), json!({"compacted": true}));
+    rig.fake.push(Ok(text_answer("Fifth answer.")));
+    rig.prompt(&id, "fifth question", None).unwrap();
+    let held = rig.chat_bodies().pop().unwrap();
+    assert!(held.to_string().contains("output dropped"), "{held}");
+    let (code, home, folder, _) = rig.close();
+    assert_eq!(code, 0);
+    let fake = fake();
+    fake.push(Ok(models()));
+    let rig = start(fake, home, folder);
+    rig.ask("initialize", json!({})).unwrap();
+    rig.ask(
+        "session/load",
+        json!({"sessionId": id, "cwd": rig.folder.display().to_string(), "_meta": {"context": WINDOW}}),
+    )
+    .unwrap();
+    say(&rig, &id, "sixth question", "Sixth answer.");
+    let loaded = rig.chat_bodies().pop().unwrap();
+    let held = messages(&held);
+    assert!(text_of_message(&messages(&loaded)[1]).starts_with(HEAD));
+    assert_eq!(&messages(&loaded)[2..held.len()], &held[2..]);
+}

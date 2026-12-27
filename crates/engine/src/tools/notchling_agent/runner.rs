@@ -360,6 +360,10 @@ impl Runner {
         self.inner.host(id).is_some_and(|l| l.lock().phase().turn())
     }
 
+    pub fn turn_runs(&self, id: &str) -> bool {
+        self.inner.host(id).is_some_and(|l| l.lock().turn_runs())
+    }
+
     pub fn hosts(&self) -> Vec<String> {
         let session = |l: &Arc<Live>| {
             let st = l.lock();

@@ -46,4 +46,15 @@ It is an error, and the conversation stays as it was, when:
 | `-32603` | `Couldn't compact the conversation: …` (the model failed or was stopped, or its summary was empty or cut off) |
 | `-32603` | `Couldn't write the conversation summary to the transcript.` |
 
-A compaction holds the same place as a turn. While it runs, `session/prompt` is refused, and a queued or steered message runs after it. A client that didn't ask for it, such as Chat on a terminal session where the user typed `/compact`, gets `_notchling/turn_start` and `_notchling/turn_end` around it, with the `usage_update` and any `_notchling/note` in between. In the same way the terminal refuses `/compact` while a turn from Chat runs.
+A compaction holds the same place as a turn. While it runs, `session/prompt` is refused, and a queued or steered message runs after it. In the same way the terminal refuses `/compact` while a turn from Chat runs.
+
+A client that didn't ask for it, such as Chat on a terminal session where the user typed `/compact`, gets `_notchling/turn_start` and `_notchling/turn_end` around it, with the `usage_update` and any `_notchling/note` in between. Both carry `"kind": "compact"`, which the notes of a turn leave out:
+
+```json
+{"jsonrpc":"2.0","method":"_notchling/turn_start","params":{"sessionId":"6f1c…","kind":"compact"}}
+{"jsonrpc":"2.0","method":"_notchling/turn_end","params":{"sessionId":"6f1c…","kind":"compact","stopReason":"end_turn","error":null}}
+```
+
+`error` says why a compaction failed. `stopReason` is `cancelled` when it was stopped before it compacted anything, with no `error`; a stop that comes after the summary was saved changes nothing, so it is `end_turn`. If another turn is waiting, its `_notchling/turn_start` can come before this `_notchling/turn_end`.
+
+The daemon counts a compaction as busy, so messages wait for it, but not as a turn: the session's row doesn't turn to working (so the phone has no finished turn to announce), a restart doesn't ask the session to go on, and on the local API its end is `session.changed` with `change: "compacted"` (and `error` if it failed), never `turn_ended`. An older daemon ignores `kind` and takes it for a turn.

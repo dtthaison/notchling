@@ -2,10 +2,12 @@ use super::out::Out;
 use super::session::Start;
 use crate::model_options::Effort;
 use crate::permission::Mode;
-use crate::run::{ContextUsage, Event, Outcome, Stop};
+use crate::run::{Event, Outcome, Stop};
 use crate::transcript::{Block, Line, Record};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+
+pub(super) const COMPACTION: &str = "compact";
 
 pub(super) fn initialize() -> Value {
     json!({
@@ -185,13 +187,13 @@ pub(super) fn kind_of(tool: &str) -> &'static str {
     }
 }
 
-pub(super) fn context(out: &Out, session: &str, now: ContextUsage) {
+pub(super) fn context(out: &Out, session: &str, used: u64, size: u64) {
     out.notify(
         "session/update",
         json!({"sessionId": session, "update": {
             "sessionUpdate": "usage_update",
-            "used": now.used,
-            "size": now.window,
+            "used": used,
+            "size": size,
         }}),
     )
 }

@@ -624,6 +624,10 @@ fn request_of(
     }
 }
 
+fn compaction(params: &Value) -> bool {
+    params.get("kind").and_then(Value::as_str) == Some("compact")
+}
+
 enum Asked {
     Permission(Box<Permission>),
     Question {
@@ -739,13 +743,13 @@ impl Handler for Wire {
                 live.lock()
                     .withdrawn(text("kind"), text("toolCallId"), text("reason"));
             }
-            "_notchling/turn_start" => live.lock().queued_started(now),
+            "_notchling/turn_start" => live.lock().queued_started(now, compaction(params)),
             "_notchling/turn_end" => {
                 let result = match params.get("error").and_then(Value::as_str) {
                     Some(error) => Err(error.to_string()),
                     None => Ok(params.clone()),
                 };
-                live.lock().queued_ended(now, result);
+                live.lock().queued_ended(now, result, compaction(params));
             }
             _ => {}
         }

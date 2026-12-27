@@ -101,6 +101,7 @@ pub fn word(change: &Change) -> &'static str {
         Change::Working => "working",
         Change::Chunk => "chunk",
         Change::TurnEnded { .. } => "turn_ended",
+        Change::Compacted { .. } => "compacted",
         Change::Permission(_) => "permission",
         Change::PermissionGone { .. } => "permission_gone",
         Change::Ask { .. } => "ask",
@@ -124,6 +125,9 @@ pub fn event(session: &str, change: &Change) -> Value {
         if let Some(error) = error {
             data["error"] = json!(error);
         }
+    }
+    if let Change::Compacted { error: Some(error) } = change {
+        data["error"] = json!(error);
     }
     data
 }
