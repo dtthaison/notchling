@@ -165,7 +165,7 @@ pub fn watch(
                     handle(cx, &driver, response);
                 }
                 if inbox_asked {
-                    shell::open_chat_inbox(cx);
+                    shell::open_chat_inbox_asked(cx);
                 }
                 if let Some(found) = found.as_ref() {
                     shell::on_attention(

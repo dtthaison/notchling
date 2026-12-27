@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, Context, Div, Subscription};
+use gpui::{div, prelude::*, px, App, Context, Div, Global, Subscription, WeakEntity};
 use notchling_kit::metric::RADIUS_SM;
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{button, label, KitStyled};
@@ -24,6 +24,24 @@ fn ids(slot: Slot) -> (&'static str, &'static str) {
             "setting-inbox-shortcut-off",
         ),
     }
+}
+
+struct Recorder(WeakEntity<SettingsView>);
+
+impl Global for Recorder {}
+
+pub fn take_hot_key(cx: &mut App, key: Shortcut) -> bool {
+    let Some(view) = cx.try_global::<Recorder>().map(|held| held.0.clone()) else {
+        return false;
+    };
+    view.update(cx, |this, cx| {
+        let Some(slot) = this.shortcut.recording.as_ref().map(|(slot, _)| *slot) else {
+            return false;
+        };
+        this.set_shortcut(slot, Setting::On(key), cx);
+        true
+    })
+    .unwrap_or(false)
 }
 
 impl SettingsView {
@@ -99,6 +117,7 @@ impl SettingsView {
         }
         self.shortcut.note = None;
         let view = cx.entity().downgrade();
+        cx.set_global(Recorder(view.clone()));
         let intercept = cx.intercept_keystrokes(move |event, _, cx| {
             cx.stop_propagation();
             let key = &event.keystroke;
@@ -171,3 +190,7 @@ impl SettingsView {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+#[path = "shortcut_tests.rs"]
+mod tests;

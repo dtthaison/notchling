@@ -30,10 +30,13 @@ pub fn bell_tip(inbox: Setting) -> String {
     }
 }
 
+pub fn stored(data_dir: &Path, slot: Slot) -> Option<Setting> {
+    let settings = Settings::open(&data_dir.join("settings.json")).ok()?;
+    Some(slot.read(&settings))
+}
+
 pub fn read(data_dir: &Path, slot: Slot) -> Setting {
-    Settings::open(&data_dir.join("settings.json"))
-        .map(|s| slot.read(&s))
-        .unwrap_or(slot.default_setting())
+    stored(data_dir, slot).unwrap_or(slot.default_setting())
 }
 
 #[cfg(test)]

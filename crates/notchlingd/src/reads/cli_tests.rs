@@ -36,6 +36,16 @@ fn inbox_takes_nothing_or_open() {
 }
 
 #[test]
+fn inbox_open_fails_when_no_app_is_there_to_show_it() {
+    for json in [true, false] {
+        let mut ask = |_: &str, _: Value| Ok(json!({"ok": true, "shown": false}));
+        assert_eq!(open_inbox(json, &mut ask), contract::NOT_RUNNING);
+        let mut ask = |_: &str, _: Value| Ok(json!({"ok": true}));
+        assert_eq!(open_inbox(json, &mut ask), contract::OK);
+    }
+}
+
+#[test]
 fn since_is_a_finite_number_of_seconds_from_zero() {
     for bad in ["NaN", "inf", "-inf", "-1", "soon"] {
         let failure = checked("search", &["x", "--since", bad]).unwrap_err();

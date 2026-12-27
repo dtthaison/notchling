@@ -139,7 +139,12 @@ fn a_key_the_other_shortcut_uses_is_refused_both_ways() {
 fn a_change_from_elsewhere_that_clashes_is_not_kept() {
     let system = System::default();
     let mut keys = defaults(&system);
-    let kept = keys.changed(Slot::Inbox, &json!("ctrl+alt+p"), &mut system.register());
+    let kept = keys.changed(
+        Slot::Inbox,
+        &json!("ctrl+alt+p"),
+        None,
+        &mut system.register(),
+    );
     assert_eq!(kept, Some(Slot::Inbox.default_setting()), "written back");
     assert_eq!(
         keys.failure(Slot::Inbox).as_deref(),
@@ -155,14 +160,19 @@ fn a_change_the_system_refuses_is_not_kept() {
         ..System::default()
     };
     let mut keys = defaults(&system);
-    let kept = keys.changed(Slot::Inbox, &json!("alt+space"), &mut system.register());
+    let kept = keys.changed(
+        Slot::Inbox,
+        &json!("alt+space"),
+        None,
+        &mut system.register(),
+    );
     assert_eq!(kept, Some(Slot::Inbox.default_setting()));
     assert_eq!(
         keys.failure(Slot::Inbox).as_deref(),
         Some("⌥Space is already used. ⌃⌥I stays.")
     );
     assert_eq!(system.registered().len(), 2, "the old key is still held");
-    let kept = keys.changed(Slot::Inbox, &json!("alt+k"), &mut system.register());
+    let kept = keys.changed(Slot::Inbox, &json!("alt+k"), None, &mut system.register());
     assert_eq!(kept, None);
     assert_eq!(keys.failure(Slot::Inbox), None);
     assert_eq!(keys.active(Slot::Inbox), on("alt+k"));
@@ -196,16 +206,26 @@ fn a_key_refused_at_start_stays_saved_until_the_user_turns_it_off() {
     };
     let mut keys = defaults(&system);
     assert_eq!(keys.active(Slot::Inbox), Setting::Off);
-    let same = keys.changed(Slot::Inbox, &json!("ctrl+alt+i"), &mut system.register());
+    let same = keys.changed(
+        Slot::Inbox,
+        &json!("ctrl+alt+i"),
+        None,
+        &mut system.register(),
+    );
     assert_eq!(
         same, None,
         "nothing to write back over the user's own choice"
     );
-    let other = keys.changed(Slot::Inbox, &json!("alt+cmd+p"), &mut system.register());
+    let other = keys.changed(
+        Slot::Inbox,
+        &json!("alt+cmd+p"),
+        None,
+        &mut system.register(),
+    );
     assert_eq!(other, None);
     assert_eq!(keys.failure(Slot::Inbox), None);
     let mut keys = defaults(&system);
-    keys.changed(Slot::Inbox, &json!("off"), &mut system.register());
+    keys.changed(Slot::Inbox, &json!("off"), None, &mut system.register());
     assert_eq!(keys.failure(Slot::Inbox), None);
 }
 
@@ -215,4 +235,116 @@ fn the_shortcut_closes_the_inbox_only_when_it_is_open_and_in_front() {
     assert_eq!(inbox_press(true, false), InboxPress::Show);
     assert_eq!(inbox_press(false, true), InboxPress::Show);
     assert_eq!(inbox_press(false, false), InboxPress::Show);
+}
+
+#[test]
+fn a_key_the_other_shortcut_frees_is_taken_at_once() {
+    let system = System::default();
+    let mut keys = started(&system, on("ctrl+alt+i"), Slot::Inbox.default_setting());
+    keys.set(Slot::Search, on("ctrl+alt+k"), &mut system.register())
+        .expect("moved");
+    assert_eq!(keys.active(Slot::Inbox), Slot::Inbox.default_setting());
+    assert_eq!(keys.failure(Slot::Inbox), None);
+    assert_eq!(
+        system.registered(),
+        [
+            (Slot::Search, "⌃⌥K".to_owned()),
+            (Slot::Inbox, "⌃⌥I".to_owned())
+        ]
+    );
+}
+
+#[test]
+fn turning_the_holder_off_hands_its_key_to_the_waiting_shortcut() {
+    let system = System::default();
+    let mut keys = started(&system, on("ctrl+alt+i"), Slot::Inbox.default_setting());
+    keys.set(Slot::Search, Setting::Off, &mut system.register())
+        .expect("removed");
+    assert_eq!(system.registered(), [(Slot::Inbox, "⌃⌥I".to_owned())]);
+    assert_eq!(keys.failure(Slot::Inbox), None);
+    assert_eq!(
+        keys.set(Slot::Search, on("ctrl+alt+i"), &mut system.register()),
+        Err("⌃⌥I already opens the Inbox.".to_owned())
+    );
+}
+
+#[test]
+fn a_change_from_elsewhere_that_frees_a_key_hands_it_over() {
+    let system = System::default();
+    let mut keys = started(&system, on("ctrl+alt+i"), Slot::Inbox.default_setting());
+    let kept = keys.changed(
+        Slot::Search,
+        &json!("ctrl+alt+k"),
+        Some(Slot::Inbox.default_setting()),
+        &mut system.register(),
+    );
+    assert_eq!(kept, None);
+    assert_eq!(keys.active(Slot::Inbox), Slot::Inbox.default_setting());
+    assert_eq!(keys.failure(Slot::Inbox), None);
+}
+
+fn caught_up(system: &System, keys: &mut HotKeys, slot: Slot, stored: [&str; 2]) {
+    let [search, inbox] = stored;
+    let (own, other) = match slot {
+        Slot::Search => (search, inbox),
+        Slot::Inbox => (inbox, search),
+    };
+    let kept = keys.changed(slot, &json!(own), Some(on(other)), &mut system.register());
+    assert_eq!(kept, None, "{slot:?}: an approved key is not written over");
+}
+
+#[test]
+fn moves_made_while_disconnected_apply_in_either_order() {
+    for order in [[Slot::Search, Slot::Inbox], [Slot::Inbox, Slot::Search]] {
+        for stored in [["ctrl+alt+i", "ctrl+alt+k"], ["ctrl+alt+i", "ctrl+alt+p"]] {
+            let system = System::default();
+            let mut keys = defaults(&system);
+            for slot in order {
+                caught_up(&system, &mut keys, slot, stored);
+            }
+            let [search, inbox] = stored.map(on);
+            assert_eq!(keys.active(Slot::Search), search, "{order:?} {stored:?}");
+            assert_eq!(keys.active(Slot::Inbox), inbox, "{order:?} {stored:?}");
+            assert_eq!(keys.failure(Slot::Search), None);
+            assert_eq!(keys.failure(Slot::Inbox), None);
+            assert_eq!(system.registered().len(), 2);
+        }
+    }
+}
+
+#[test]
+fn a_key_the_store_gives_both_shortcuts_is_still_refused() {
+    let system = System::default();
+    let mut keys = defaults(&system);
+    let kept = keys.changed(
+        Slot::Inbox,
+        &json!("ctrl+alt+p"),
+        Some(Slot::Search.default_setting()),
+        &mut system.register(),
+    );
+    assert_eq!(kept, Some(Slot::Inbox.default_setting()));
+    assert_eq!(keys.active(Slot::Search), Slot::Search.default_setting());
+    assert_eq!(system.registered().len(), 2);
+}
+
+#[test]
+fn the_old_key_is_written_back_only_over_the_value_that_was_refused() {
+    let dir = crate::testutil::Scratch::new("shortcut-keep");
+    let mut store = Settings::open(&dir.path().join("settings.json")).expect("a store");
+    let old = Slot::Inbox.default_setting();
+    let refused = json!("alt+space");
+    store
+        .set("inboxShortcut", json!("ctrl+alt+k"))
+        .expect("set");
+    assert_eq!(keep(&mut store, Slot::Inbox, &refused, old), None);
+    assert_eq!(store.get("inboxShortcut"), Some(json!("ctrl+alt+k")));
+    store.set("inboxShortcut", refused.clone()).expect("set");
+    let written = keep(&mut store, Slot::Inbox, &refused, old);
+    assert_eq!(written, Some(json!("ctrl+alt+i")));
+    assert_eq!(store.get("inboxShortcut"), Some(json!("ctrl+alt+i")));
+    store
+        .set("searchShortcut", json!("ctrl+alt+i"))
+        .expect("set");
+    store.set("inboxShortcut", refused.clone()).expect("set");
+    assert_eq!(keep(&mut store, Slot::Inbox, &refused, old), None);
 }

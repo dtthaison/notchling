@@ -22,6 +22,13 @@ impl ChatOps {
         ChatOps { room }
     }
 
+    fn say_if_unshown(&self, mut reply: Value) -> Value {
+        if !self.room.can_follow(topics::CHAT) {
+            reply["shown"] = json!(false);
+        }
+        reply
+    }
+
     fn open_file(&self, args: &Value) -> Result<Value, ApiError> {
         let path = args
             .get("path")
@@ -87,12 +94,13 @@ impl OpGroup for ChatOps {
             };
             return Err(ApiError::new(ErrorCode::Forbidden, why));
         }
-        match op {
+        let reply = match op {
             ops::CHAT_OPEN_FILE => self.open_file(args),
             ops::SETTINGS_OPEN => self.open_settings(args),
             ops::INBOX_OPEN => self.open_inbox(),
             _ => Err(ApiError::bad_request(USAGE)),
-        }
+        }?;
+        Ok(self.say_if_unshown(reply))
     }
 
     fn topics(&self) -> &[&'static str] {

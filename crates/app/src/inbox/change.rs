@@ -39,7 +39,7 @@ impl InboxPanelView {
             &editor,
             |this, _, event: &TextEditorEvent, cx| match event {
                 TextEditorEvent::Changed => cx.notify(),
-                TextEditorEvent::Submit => this.send_change(cx),
+                TextEditorEvent::Submit => this.submit_change(cx),
             },
         );
         self.editor = Some(NoteEditor {

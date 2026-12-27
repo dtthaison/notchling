@@ -49,6 +49,7 @@ mod mcp;
 mod organizations;
 mod semantic;
 mod shortcut;
+pub use shortcut::take_hot_key;
 mod sidebar;
 mod sidecar;
 mod skills;

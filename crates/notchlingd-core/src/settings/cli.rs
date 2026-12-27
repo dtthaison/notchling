@@ -487,6 +487,11 @@ pub fn run(args: &[String]) -> i32 {
         }
         return DONE;
     }
+    if let Sub::Open(_) = parsed.sub {
+        if let Some(failure) = contract::unshown(&reply) {
+            return failure.report_with(json, &reply);
+        }
+    }
     if json {
         print_json(&reply);
         return DONE;

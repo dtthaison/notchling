@@ -4,11 +4,13 @@
 
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
-| `chat.open_file` | agent, acts | `{path, session?}` | `{ok: true, path}` |
-| `settings.open` | agent, acts | `{key}` | `{ok: true, key, page}` |
-| `inbox.open` | agent, acts | none | `{ok: true}` |
+| `chat.open_file` | agent, acts | `{path, session?}` | `{ok: true, path, shown?}` |
+| `settings.open` | agent, acts | `{key}` | `{ok: true, key, page, shown?}` |
+| `inbox.open` | agent, acts | none | `{ok: true, shown?}` |
 
-`inbox.open` brings the Chat window to the front with the Inbox open, for a user who asks to see it. It takes nothing, selects no card, answers nothing and marks nothing; a second call leaves the Inbox open. A call from another node is `forbidden`. The daemon publishes `inbox.open` on the `chat` topic with `{}`; the app takes it on its next attention tick (`mac/attention_watch.rs`), so it works while Chat is closed. With no app running nothing opens and the reply is still `ok`. The command is `notchling inbox open [--json] [--socket <path>]` (`reads/cli.rs`). `protocol/` is unchanged.
+`shown: false` is in a reply only when no app follows the `chat` topic, so nothing was opened; `notchling chat open-file`, `notchling settings open` and `notchling inbox open` then say Notchling isn't running and exit 3.
+
+`inbox.open` brings the Chat window to the front with the Inbox open, for a user who asks to see it. It takes nothing, selects no card, answers nothing and marks nothing; a second call leaves the Inbox open and clears the card selected in it. A call from another node is `forbidden`. The daemon publishes `inbox.open` on the `chat` topic with `{}`; the app takes it on its next attention tick (`mac/attention_watch.rs`), so it works while Chat is closed. With no app running nothing opens and the reply says `shown: false`. The command is `notchling inbox open [--json] [--socket <path>]` (`reads/cli.rs`). `protocol/` is unchanged.
 
 `settings.open` opens Settings in the Chat window at the page of one setting and marks its row. `key` must be a key of the settings table (`engine::settings::spec`), else `bad_request` with the same words as `settings.get`; a key Notchling keeps for itself (no page in `engine::settings::pages`, such as `chatWindowFrame`) is `bad_request` too. `page` is the id of the page it opens (`search`, `costs`…). A call from another node is `forbidden`, as for `chat.open_file`. The daemon publishes `settings.open` on the `chat` topic with `{key}`; the app opens Settings (or uses the one open), finds the row's page and marks it. The command is `notchling settings open <key> [--json]` (`settings_cli.rs`). The phone has no Settings sheet, so `protocol/` is unchanged.
 

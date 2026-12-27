@@ -301,6 +301,11 @@ fn register_shortcut(cx: &App, slot: Slot, key: Shortcut) -> Result<Box<dyn Regi
 }
 
 fn on_shortcut(cx: &mut App, slot: Slot) {
+    if let Setting::On(key) = active_shortcut(cx, slot) {
+        if crate::sheets::settings_view::take_hot_key(cx, key) {
+            return;
+        }
+    }
     match slot {
         Slot::Search => crate::search::panel::toggle(cx),
         Slot::Inbox => press_inbox(cx),
@@ -352,17 +357,22 @@ pub fn on_shortcut_setting(cx: &mut App, key: &str, value: &serde_json::Value) {
     if !cx.has_global::<Shell>() {
         return;
     }
+    let other = cx
+        .global::<Shell>()
+        .root
+        .as_ref()
+        .and_then(|r| shortcut::stored(&r.data_dir, slot.other()));
     let mut keys = std::mem::take(&mut cx.global_mut::<Shell>().hot_keys);
-    let kept = keys.changed(slot, value, &mut |slot, key| {
+    let kept = keys.changed(slot, value, other, &mut |slot, key| {
         register_shortcut(cx, slot, key)
     });
     cx.global_mut::<Shell>().hot_keys = keys;
     if let Some(kept) = kept {
-        keep_shortcut(cx, slot, kept);
+        keep_shortcut(cx, slot, value, kept);
     }
 }
 
-fn keep_shortcut(cx: &mut App, slot: Slot, kept: Setting) {
+fn keep_shortcut(cx: &mut App, slot: Slot, refused: &serde_json::Value, kept: Setting) {
     let Some(file) = cx
         .global::<Shell>()
         .root
@@ -372,12 +382,12 @@ fn keep_shortcut(cx: &mut App, slot: Slot, kept: Setting) {
     else {
         return;
     };
-    let value = serde_json::Value::from(kept.value());
-    let saved = notchling_engine::settings::Settings::open(&file)
-        .and_then(|mut store| store.set(slot.key(), value.clone()));
-    if saved.is_err() {
+    let Ok(mut store) = notchling_engine::settings::Settings::open(&file) else {
         return;
-    }
+    };
+    let Some(value) = hotkey::keep(&mut store, slot, refused, kept) else {
+        return;
+    };
     cx.defer(move |cx| {
         if let Some(handle) = chat_window(cx) {
             handle
@@ -733,6 +743,15 @@ pub fn open_chat_inbox(cx: &mut App) {
     open_chat(cx);
     if let Some(handle) = chat_window(cx) {
         handle.update(cx, |view, _, cx| view.show_inbox(cx)).ok();
+    }
+}
+
+pub fn open_chat_inbox_asked(cx: &mut App) {
+    open_chat(cx);
+    if let Some(handle) = chat_window(cx) {
+        handle
+            .update(cx, |view, _, cx| view.show_inbox_asked(cx))
+            .ok();
     }
 }
 

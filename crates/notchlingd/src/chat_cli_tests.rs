@@ -43,3 +43,21 @@ fn the_sentence_names_the_file() {
         "Opened /tmp/a.rb in Chat."
     );
 }
+
+#[test]
+fn a_file_no_app_is_there_to_show_is_a_failure() {
+    let reply = json!({"ok": true, "path": "a.rb", "shown": false});
+    for asked_json in [true, false] {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = finish(&reply, asked_json, &mut out, &mut err);
+        assert_eq!(code, crate::contract::NOT_RUNNING);
+        let said = String::from_utf8([out, err].concat()).unwrap();
+        assert!(said.contains("Notchling isn't running"), "{said}");
+    }
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let shown = json!({"ok": true, "path": "a.rb"});
+    assert_eq!(
+        finish(&shown, false, &mut out, &mut err),
+        crate::contract::OK
+    );
+}

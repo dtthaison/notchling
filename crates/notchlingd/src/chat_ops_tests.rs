@@ -13,6 +13,12 @@ fn ops_with_room() -> (ChatOps, Arc<FakeRoom>) {
     (ChatOps::new(room.clone()), room)
 }
 
+fn attach_app(room: &FakeRoom) {
+    room.app.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut following = room.following.lock().unwrap();
+    following.push(topics::CHAT.to_owned());
+}
+
 fn file() -> TempDir {
     let dir = TempDir::new("chat-ops");
     dir.write("order.rb", "puts 1\n");
@@ -130,6 +136,7 @@ fn inbox_open_only_asks_this_macs_app_to_show_the_inbox() {
     let error = ops.call(&far, ops::INBOX_OPEN, &json!({})).unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden);
     assert!(room.events.lock().unwrap().is_empty());
+    attach_app(&room);
     let reply = ops
         .call(&agent_caller(), ops::INBOX_OPEN, &json!({"id": "any"}))
         .unwrap();
@@ -162,5 +169,25 @@ fn a_link_is_followed_to_its_file_and_a_pipe_or_device_is_refused() {
             .call(&agent_caller(), ops::CHAT_OPEN_FILE, &json!({"path": path}))
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::BadRequest);
+    }
+}
+
+#[test]
+fn a_reply_says_when_no_app_is_there_to_show_it() {
+    let dir = file();
+    let asked = [
+        (ops::CHAT_OPEN_FILE, json!({"path": dir.path("order.rb")})),
+        (ops::SETTINGS_OPEN, json!({"key": "searchShortcut"})),
+        (ops::INBOX_OPEN, json!({})),
+    ];
+    let (ops, room) = ops_with_room();
+    for (op, args) in &asked {
+        let reply = ops.call(&agent_caller(), op, args).unwrap();
+        assert_eq!(reply["shown"], json!(false), "{op}");
+    }
+    attach_app(&room);
+    for (op, args) in &asked {
+        let reply = ops.call(&agent_caller(), op, args).unwrap();
+        assert_eq!(reply.get("shown"), None, "{op}");
     }
 }

@@ -1,3 +1,4 @@
+use notchling_engine::settings::Settings;
 use notchling_locale as t;
 use serde_json::Value;
 
@@ -94,7 +95,7 @@ impl HotKeys {
     }
 
     pub fn start(&mut self, slot: Slot, wanted: Setting, register: &mut Register) {
-        if let Err(error) = self.set(slot, wanted, register) {
+        if let Err(error) = self.take(slot, wanted, register) {
             let held = self.held_mut(slot);
             held.saved = wanted;
             held.failure = Some(error);
@@ -102,6 +103,17 @@ impl HotKeys {
     }
 
     pub fn set(
+        &mut self,
+        slot: Slot,
+        setting: Setting,
+        register: &mut Register,
+    ) -> Result<(), String> {
+        self.take(slot, setting, register)?;
+        self.retry(slot.other(), register);
+        Ok(())
+    }
+
+    fn take(
         &mut self,
         slot: Slot,
         setting: Setting,
@@ -130,12 +142,40 @@ impl HotKeys {
         Ok(())
     }
 
+    fn retry(&mut self, slot: Slot, register: &mut Register) {
+        let held = self.held(slot);
+        let wanted = held.saved;
+        if wanted == held.active {
+            return;
+        }
+        if let Err(error) = self.take(slot, wanted, register) {
+            self.held_mut(slot).failure = Some(error);
+        }
+    }
+
+    fn make_way(&mut self, slot: Slot, wanted: Setting, stored: Setting) {
+        let other = slot.other();
+        if stored == self.held(other).saved || wanted.taken_by(stored) {
+            return;
+        }
+        let held = self.held_mut(other);
+        held.saved = stored;
+        if wanted.taken_by(held.active) {
+            held.registration = None;
+            held.active = Setting::Off;
+        }
+    }
+
     pub fn changed(
         &mut self,
         slot: Slot,
         value: &Value,
+        other: Option<Setting>,
         register: &mut Register,
     ) -> Option<Setting> {
+        if let Some(stored) = other {
+            self.make_way(slot, slot.setting(Some(value)), stored);
+        }
         let before = self.active(slot);
         let Some(wanted) = changed_to(slot, slot.key(), value, before) else {
             let held = self.held_mut(slot);
@@ -143,13 +183,25 @@ impl HotKeys {
                 held.saved = before;
                 held.failure = None;
             }
+            self.retry(slot.other(), register);
             return None;
         };
-        let error = self.set(slot, wanted, register).err()?;
+        let taken = self.take(slot, wanted, register);
+        self.retry(slot.other(), register);
+        let error = taken.err()?;
         let held = self.held_mut(slot);
         held.failure = Some(refusal(&error, before));
         (held.saved != wanted).then_some(held.saved)
     }
+}
+
+pub fn keep(store: &mut Settings, slot: Slot, refused: &Value, kept: Setting) -> Option<Value> {
+    if store.get(slot.key()).as_ref() != Some(refused) || kept.taken_by(slot.other().read(store)) {
+        return None;
+    }
+    let value = Value::from(kept.value());
+    store.set(slot.key(), value.clone()).ok()?;
+    Some(value)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

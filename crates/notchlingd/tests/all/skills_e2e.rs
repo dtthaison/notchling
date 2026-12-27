@@ -6,7 +6,7 @@ use common::verified::{run_helper, Session, Step};
 use common::{home, scratch, Daemon};
 use notchling_engine::install::skills::rendered;
 use notchling_engine::pages::{PageLibrary, RecordContext};
-use notchling_local_api::{ops, Client, ClientKind};
+use notchling_local_api::{ops, topics, Client, ClientKind};
 use notchling_notchlingd::skills_scan::{check_against_rows, installed_specs, known, sh_examples};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -186,6 +186,12 @@ fn answer_cards(root: &Path, allow: bool, stop: Arc<AtomicBool>) -> std::thread:
     })
 }
 
+fn follow_chat(root: &Path) -> Client {
+    let mut app = Client::connect(&common::socket(root), ClientKind::App, "0.1.0").unwrap();
+    app.subscribe(&[topics::CHAT]).unwrap();
+    app
+}
+
 fn install_personal_bot(root: &Path) {
     let mut app = Client::connect(&common::socket(root), ClientKind::App, "0.1.0").unwrap();
     app.set_timeout(Duration::from_secs(10));
@@ -300,6 +306,11 @@ fn every_skill_example_runs_as_an_agent_would() {
             _ => None,
         });
         let responder = answer.map(|allow| answer_cards(&root, allow, stop.clone()));
+        let showing = row
+            .setup
+            .iter()
+            .any(|s| matches!(s, Setup::ShownByApp))
+            .then(|| follow_chat(&root));
         let session = Session {
             root: &root,
             home: &home,
@@ -313,6 +324,7 @@ fn every_skill_example_runs_as_an_agent_would() {
         let command = row.command(binary, me, &ask);
         let started = std::time::Instant::now();
         let steps = session.run(&[Step::Shell(command.clone())]);
+        drop(showing);
         stop.store(true, Ordering::SeqCst);
         if let Some(handle) = responder {
             let _ = handle.join();

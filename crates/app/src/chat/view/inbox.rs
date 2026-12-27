@@ -47,6 +47,13 @@ impl ChatView {
         }
     }
 
+    pub fn show_inbox_asked(&mut self, cx: &mut Context<Self>) {
+        self.show_inbox(cx);
+        if let Some(panel) = self.inbox_panel.clone() {
+            panel.update(cx, |view, cx| view.clear_selection(cx));
+        }
+    }
+
     pub fn dismiss_inbox(&mut self, cx: &mut Context<Self>) -> Option<i32> {
         self.close_inbox(cx);
         self.inbox_return.take()

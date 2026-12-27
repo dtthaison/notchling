@@ -387,12 +387,17 @@ pub fn run(name: &str, args: &[String]) -> i32 {
 }
 
 fn open_inbox(json: bool, ask: &mut Ask<'_>) -> i32 {
-    match ask(ops::INBOX_OPEN, json!({})) {
-        Ok(reply) if json => show(&reply),
-        Ok(_) => {
-            let _ = writeln!(std::io::stdout(), "{INBOX_OPENED}");
-        }
+    let reply = match ask(ops::INBOX_OPEN, json!({})) {
+        Ok(reply) => reply,
         Err(failure) => return failure.report(json),
+    };
+    if let Some(failure) = contract::unshown(&reply) {
+        return failure.report_with(json, &reply);
+    }
+    if json {
+        show(&reply);
+    } else {
+        let _ = writeln!(std::io::stdout(), "{INBOX_OPENED}");
     }
     contract::OK
 }
