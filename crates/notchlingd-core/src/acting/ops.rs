@@ -5,8 +5,8 @@ use crate::catalog_ops::CatalogService;
 use crate::codex_ops::CodexOps;
 use crate::hook_ops::Parents;
 use crate::late_emit::Events;
-use crate::outbox_courier::{job_over, JobOver};
 use crate::outbox_ops::OutboxOps;
+use crate::outbox_over::JobsOver;
 use crate::prompts::{fit_list, Kind, Prompt, PromptStore};
 use crate::screen_keep::keep_screen;
 use crate::typing_locks::TypingLocks;
@@ -172,7 +172,7 @@ pub struct ActingOps {
     pub(crate) supervisors: Arc<dyn Supervisors>,
     pub(crate) pause: Pause,
     typing: TypingLocks,
-    pub(crate) respawns: TypingLocks,
+    pub(crate) respawns: crate::outbox_respawn::Respawns,
     pub(crate) tick: Duration,
     exit_wait_ms: AtomicU64,
     pub(crate) parent_of: Parents,
@@ -194,7 +194,7 @@ pub struct ActingOps {
     pub(crate) attempts: crate::reply_attempts::Attempts,
     pub(crate) events: Option<Events>,
     status: StatusRead,
-    pub(crate) job_over: JobOver,
+    pub(crate) over: JobsOver,
 }
 
 impl ActingOps {
@@ -205,7 +205,7 @@ impl ActingOps {
         room: Arc<dyn Room>,
         attacher: Box<dyn Attacher>,
     ) -> ActingOps {
-        let ends = job_over(roots.clone());
+        let over = JobsOver::new(roots.clone());
         ActingOps {
             acting,
             prompts: PromptStore::default(),
@@ -217,7 +217,7 @@ impl ActingOps {
             supervisors: Arc::new(NoSupervisors),
             pause: Box::new(|ms| std::thread::sleep(Duration::from_millis(ms))),
             typing: TypingLocks::new(),
-            respawns: TypingLocks::new(),
+            respawns: crate::outbox_respawn::Respawns::default(),
             tick: Duration::from_millis(250),
             exit_wait_ms: AtomicU64::new(EXIT_WAIT.as_millis() as u64),
             parent_of: Box::new(crate::hook::parent_pid),
@@ -238,7 +238,7 @@ impl ActingOps {
             reply_screen_file: None,
             attempts: crate::reply_attempts::Attempts::default(),
             events: None,
-            job_over: ends,
+            over,
             status: Arc::new(|roots, job| fresh::job_status(roots, &Probes::from_proc(), job)),
         }
     }

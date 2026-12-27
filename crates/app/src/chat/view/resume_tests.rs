@@ -135,6 +135,25 @@ fn resume_stays_greyed_out_with_the_reason_for_a_job_that_has_not_ended(cx: &mut
 }
 
 #[gpui::test]
+fn resume_says_when_nobody_can_tell_and_is_never_for_a_shell_job(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx);
+    let mut crashed = row("crashed", "Working", false);
+    crashed["jobUnsure"] = json!(true);
+    let mut shell = row("shell", "Done", false);
+    shell["command"] = json!("npm test");
+    list(&chat, &mut window, vec![crashed, shell]);
+    assert_eq!(
+        resume(&chat, &mut window, "crashed").as_deref(),
+        Some("Notchling can't tell whether this session is still running.")
+    );
+    assert_ne!(
+        resume(&chat, &mut window, "shell").as_deref(),
+        Some("This session is still running.")
+    );
+    assert_eq!(resumed(&calls), Vec::<String>::new());
+}
+
+#[gpui::test]
 fn a_job_that_starts_again_loses_resume(cx: &mut TestAppContext) {
     let (chat, mut window, calls) = open(cx);
     list(&chat, &mut window, vec![row("done", "Done", true)]);

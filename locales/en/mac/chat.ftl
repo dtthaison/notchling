@@ -72,6 +72,10 @@ chat-session-no-turn = This session has no turn to interrupt.
 chat-session-resume-ended = Only an ended session with a saved conversation can resume.
 # Tooltip on the greyed-out Resume of a background session that still runs.
 chat-session-resume-running = This session is still running.
+# Tooltip on the greyed-out Resume of a background session, and the answer to a resume: its files name no running process but don't say it ended either, or one of them can't be read.
+chat-session-resume-unsure = Notchling can't tell whether this session is still running.
+# Answer to a resume when Claude Code didn't finish restarting the session in time. It may still be starting, so Notchling doesn't restart it again for a minute.
+chat-session-resume-slow = Claude Code hasn't started this session yet. Try again in a minute.
 # Tooltip on the greyed-out Resume of a background session that Claude Code marked as failed.
 chat-session-resume-failed = A failed session can’t resume.
 # Menu item that opens the sheet to continue a session on another account, model or tool.

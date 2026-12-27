@@ -117,7 +117,8 @@ impl ChatView {
                     _ => false,
                 },
             desktop: session.tool == Tool::Antigravity && selected && self.tools.agy_app,
-            job_over: self.tools.jobs_over.contains(&agent.id),
+            job_over: self.tools.job_marks.over.contains(&agent.id),
+            job_unsure: self.tools.job_marks.unsure.contains(&agent.id),
         }
     }
 

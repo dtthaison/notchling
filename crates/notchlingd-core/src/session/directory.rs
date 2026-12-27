@@ -16,6 +16,8 @@ pub enum Offered {
 pub enum TargetState {
     #[default]
     Running,
+    Unsure,
+    Stopped,
     Resumable,
     Ended,
 }

@@ -955,3 +955,6 @@ mod acts_chrome;
 
 #[path = "asks_grants_tests.rs"]
 mod grants;
+
+#[path = "asks_resume_tests.rs"]
+mod resuming;

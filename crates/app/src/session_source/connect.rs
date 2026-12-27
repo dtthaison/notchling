@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use notchling_engine::sessions::Agent;
@@ -19,7 +18,7 @@ pub(super) struct Connected {
     pub remote_codex: Vec<Agent>,
     pub others: Option<Others>,
     pub first_others: Option<FirstList>,
-    pub jobs_over: BTreeSet<String>,
+    pub job_marks: others::JobMarks,
     pub prompts: Option<Vec<Value>>,
     pub outbox: OutboxFeed,
     pub asks: AskFeed,
@@ -76,7 +75,7 @@ pub(super) fn connect(
         ops::SESSIONS_LIST,
         serde_json::json!({"remote": ["shell", "codex"]}),
     )?;
-    let mut jobs_over = others::jobs_over(&listed);
+    let mut job_marks = others::JobMarks::of(&listed);
     let (mut agents, mut shells, mut codex) = split_remote(
         serde_json::from_value::<Vec<Agent>>(listed)
             .map_err(|e| ClientError::Protocol(e.to_string()))?,
@@ -110,7 +109,7 @@ pub(super) fn connect(
     while let Some(event) = client.next_event(Duration::ZERO)? {
         match event.event.as_str() {
             topics::SESSIONS_CHANGED => {
-                jobs_over = others::jobs_over(&event.data);
+                job_marks = others::JobMarks::of(&event.data);
                 if let Ok(newer) = serde_json::from_value(event.data) {
                     agents = newer;
                 }
@@ -154,7 +153,7 @@ pub(super) fn connect(
         remote_codex: codex,
         others,
         first_others,
-        jobs_over,
+        job_marks,
         prompts,
         outbox,
         asks,

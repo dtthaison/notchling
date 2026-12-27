@@ -6,6 +6,7 @@ use super::monitor::Probes;
 use crate::chrome::status::tasks_in_flight;
 use crate::transcript::util::modified_secs;
 use serde_json::Value;
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -259,15 +260,17 @@ impl Look<'_> {
     }
 }
 
-pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
-    if !named(short_id) {
-        return Ended::No;
-    }
-    let configs = config_dirs(roots);
+struct Record {
+    state: Option<String>,
+    held: bool,
+    ids: Vec<String>,
+}
+
+fn record_of(roots: &Roots, look: &Look, short_id: &str) -> Option<Record> {
     let mut found = false;
     let mut held = false;
-    let mut best: Option<(Rank, String)> = None;
-    for config in &configs {
+    let mut best: Option<(Rank, Value)> = None;
+    for config in config_dirs(roots) {
         let dir = config.dir.join("jobs").join(short_id);
         if !dir.is_dir() {
             continue;
@@ -280,31 +283,73 @@ pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
         };
         let this = rank(&job);
         if best.as_ref().is_none_or(|(top, _)| this > *top) {
-            let state = job.get("state").and_then(Value::as_str).unwrap_or("");
-            best = Some((this, state.to_string()));
+            best = Some((this, job));
         }
     }
-    if !found {
-        return Ended::No;
-    }
-    let state = best.map(|(_, state)| state);
-    let mut live = false;
-    for config in &configs {
-        let Some(files) = session_files(&config.dir) else {
-            held = true;
-            continue;
+    let job = best.map(|(_, job)| job);
+    let text = |key: &str| job.as_ref()?.get(key)?.as_str().map(String::from);
+    let ids = [
+        text("sessionId"),
+        text("resumeSessionId"),
+        text("linkScanPath").as_deref().and_then(stem_of),
+    ];
+    found.then(|| Record {
+        state: job.as_ref().map(|_| text("state").unwrap_or_default()),
+        held,
+        ids: ids.into_iter().flatten().collect(),
+    })
+}
+
+fn stem_of(path: &str) -> Option<String> {
+    let stem = Path::new(path).file_stem()?.to_str()?;
+    Some(stem.to_string())
+}
+
+struct Open {
+    sessions: Vec<Value>,
+    unread: bool,
+}
+
+impl Open {
+    fn read(roots: &Roots, look: &Look) -> Open {
+        let mut open = Open {
+            sessions: Vec::new(),
+            unread: false,
         };
-        for path in files {
-            match read_json(&path) {
-                Some(session) => {
-                    live |= session.get("jobId").and_then(Value::as_str) == Some(short_id)
-                        && look.runs(&session);
+        for config in config_dirs(roots) {
+            let Some(files) = session_files(&config.dir) else {
+                open.unread = true;
+                continue;
+            };
+            for path in files {
+                match read_json(&path) {
+                    Some(session) if look.runs(&session) => open.sessions.push(session),
+                    Some(_) => {}
+                    None => open.unread |= look.holds(&path),
                 }
-                None => held |= look.holds(&path),
             }
         }
+        open
     }
-    match (state.as_deref(), live, held) {
+
+    fn names(&self, key: &str, wanted: &[&str]) -> bool {
+        self.sessions
+            .iter()
+            .filter_map(|session| session.get(key)?.as_str())
+            .any(|value| wanted.contains(&value))
+    }
+}
+
+pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
+    if !named(short_id) {
+        return Ended::No;
+    }
+    let Some(record) = record_of(roots, look, short_id) else {
+        return Ended::No;
+    };
+    let open = Open::read(roots, look);
+    let live = open.names("jobId", &[short_id]);
+    match (record.state.as_deref(), live, record.held || open.unread) {
         (Some("stopped"), true, _) => Ended::Unknown,
         (_, true, _) => Ended::No,
         (None, false, _) => Ended::Unknown,
@@ -313,6 +358,65 @@ pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
         (Some("done"), false, false) => Ended::Done,
         (Some(_), false, _) => Ended::No,
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Over {
+    Runs,
+    Stopped,
+    Done,
+    Unread,
+    Unsure,
+}
+
+impl Over {
+    pub fn ended(self) -> bool {
+        matches!(self, Over::Stopped | Over::Done)
+    }
+
+    pub fn offered(self) -> bool {
+        self.ended() || self == Over::Unread
+    }
+}
+
+pub fn job_over(roots: &Roots, look: &Look, agent: &Agent) -> Option<Over> {
+    over_among(roots, look, &OnceCell::new(), agent)
+}
+
+pub fn jobs_over(roots: &Roots, look: &Look, agents: &[Agent]) -> Vec<Option<Over>> {
+    let open = OnceCell::new();
+    agents
+        .iter()
+        .map(|agent| over_among(roots, look, &open, agent))
+        .collect()
+}
+
+fn over_among(roots: &Roots, look: &Look, open: &OnceCell<Open>, agent: &Agent) -> Option<Over> {
+    let short_id = agent.restartable_job().filter(|id| named(id))?;
+    let Some(record) = record_of(roots, look, short_id) else {
+        return Some(Over::Unsure);
+    };
+    let open = open.get_or_init(|| Open::read(roots, look));
+    let stem = agent.transcript_path.as_deref().and_then(stem_of);
+    let ids: Vec<&str> = [Some(&agent.id), agent.resume_session_id.as_ref()]
+        .into_iter()
+        .flatten()
+        .chain(&stem)
+        .chain(&record.ids)
+        .map(String::as_str)
+        .filter(|id| !id.is_empty())
+        .collect();
+    let runs = open.names("jobId", &[short_id])
+        || open.names("parkedJobId", &[short_id])
+        || open.names("sessionId", &ids);
+    Some(match record.state.as_deref() {
+        _ if runs => Over::Runs,
+        _ if record.held => Over::Unsure,
+        Some("stopped" | "done") if open.unread => Over::Unread,
+        Some("stopped") => Over::Stopped,
+        Some("done") => Over::Done,
+        _ => Over::Unsure,
+    })
 }
 
 fn session_files(base: &Path) -> Option<Vec<PathBuf>> {
@@ -409,3 +513,7 @@ mod ended_tests;
 #[cfg(test)]
 #[path = "fresh_trailing_tests.rs"]
 mod trailing_tests;
+
+#[cfg(test)]
+#[path = "fresh_over_tests.rs"]
+mod over_tests;

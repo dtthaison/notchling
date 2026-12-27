@@ -77,7 +77,7 @@ pub fn remote_in(root: &crate::chat::data::DataRoot) -> String {
 pub struct ChatTools {
     pub live: ToolLive,
     pub elsewhere: Arc<BTreeSet<String>>,
-    pub jobs_over: Arc<BTreeSet<String>>,
+    pub job_marks: Arc<crate::session_source::JobMarks>,
     pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
     pub preview_sending: bool,
@@ -136,7 +136,7 @@ impl ChatTools {
         ChatTools {
             live: ToolLive::default(),
             elsewhere: Arc::default(),
-            jobs_over: Arc::default(),
+            job_marks: Arc::default(),
             held: BTreeSet::new(),
             drafts: cx
                 .try_global::<SavedDrafts>()
@@ -414,7 +414,7 @@ impl ChatView {
         let view = self.source.view();
         self.tools.live = view.tools;
         self.tools.elsewhere = view.others.map(|o| o.elsewhere).unwrap_or_default();
-        self.tools.jobs_over = view.jobs_over;
+        self.tools.job_marks = view.job_marks;
     }
 
     fn turn_here(&self, row: &str) -> bool {

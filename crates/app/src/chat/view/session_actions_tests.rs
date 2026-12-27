@@ -50,6 +50,7 @@ fn state(session: &Session) -> SessionState<'_> {
         elsewhere: false,
         desktop: false,
         job_over: false,
+        job_unsure: false,
     }
 }
 

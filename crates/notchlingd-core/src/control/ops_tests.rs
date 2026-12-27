@@ -764,7 +764,10 @@ fn resume_session_starts_claude_bg_resume_in_the_sessions_lane() {
 
     let running = s.ops.resume_session(&json!({"id": "job-a"})).unwrap_err();
     assert_eq!(running.code, ErrorCode::BadRequest);
-    assert_eq!(running.message, "That session is still running.");
+    assert_eq!(
+        running.message, "Notchling can't tell whether this session is still running.",
+        "no record of it"
+    );
     assert_eq!(fake.calls().len(), 1);
 }
 
@@ -834,27 +837,20 @@ fn resume_restarts_an_ended_job_in_its_lane() {
 
 #[test]
 fn resume_leaves_a_job_that_runs_alone() {
-    for (state, runs) in [
-        ("working", true),
-        ("done", true),
-        ("stopped", true),
-        ("working", false),
-    ] {
-        let (d, s, fake) = control(&format!("resume-runs-{state}-{runs}"), true);
+    for state in ["working", "done", "stopped"] {
+        let (d, s, fake) = control(&format!("resume-runs-{state}"), true);
         let claude = d.0.join("claude");
         job_file(&claude, state);
-        if runs {
-            process_of_the_job(&claude);
-        }
+        process_of_the_job(&claude);
         assert_eq!(
             resume(&s),
             Err((
                 ErrorCode::BadRequest,
                 "That session is still running.".to_string()
             )),
-            "{state} {runs}"
+            "{state}"
         );
-        assert!(fake.calls().is_empty(), "{state} {runs}");
+        assert!(fake.calls().is_empty(), "{state}");
     }
 }
 
@@ -876,3 +872,6 @@ fn a_refused_restart_answers_with_claude_codes_reason_masked() {
     );
     assert_eq!(fake.calls().len(), 1);
 }
+
+#[path = "resume_tests.rs"]
+mod resuming;

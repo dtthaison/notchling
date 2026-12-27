@@ -72,6 +72,15 @@ impl Agent {
             )
     }
 
+    pub fn restartable_job(&self) -> Option<&str> {
+        match &self.target {
+            AgentTarget::Job(job) if self.can_reply() && !self.headless && self.node.is_none() => {
+                Some(job)
+            }
+            _ => None,
+        }
+    }
+
     pub fn rests(&self) -> bool {
         matches!(self.target, AgentTarget::Job(_))
             && !self.at_prompt

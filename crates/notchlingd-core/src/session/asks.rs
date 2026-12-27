@@ -547,7 +547,7 @@ impl SessionAsks {
         let relation = self.relation(&who, &target);
         Self::check_resumable(&target, relation == Relation::Own)?;
         match relation {
-            Relation::Child if target.tool != "notchling" => {
+            Relation::Child if target.tool != "notchling" && !self.stopped_by_the_user(&target) => {
                 self.free(args, &target, Action::Resume, None, organization)
             }
             _ => self.card(caller, args, &target, Action::Resume, None, organization),
@@ -611,7 +611,7 @@ impl SessionAsks {
         }
         let result = (self.run)(&op, &args)?;
         if action == Action::Stop {
-            self.children.stopped(&target.id, (self.clock)());
+            Self::names_of(target).for_each(|id| self.children.stopped(id, (self.clock)()));
         }
         if action == Action::Remove {
             self.children.forget(&target.id);
@@ -772,7 +772,10 @@ impl SessionAsks {
                     .find(id)
                     .ok_or_else(|| "the session is gone".to_string())?;
                 match target.state {
-                    TargetState::Resumable => Ok(()),
+                    TargetState::Resumable | TargetState::Stopped => Ok(()),
+                    TargetState::Unsure => {
+                        Err(notchling_locale::chat::session_resume_unsure().to_string())
+                    }
                     TargetState::Running => Err("the session is already running".to_string()),
                     TargetState::Ended if target.tool == "notchling" => Ok(()),
                     TargetState::Ended => Err("the session can no longer be resumed".to_string()),

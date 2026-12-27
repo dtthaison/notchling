@@ -421,6 +421,28 @@ fn a_respawn_out_of_time_for_a_removed_message_is_not_used_for_a_later_one() {
 }
 
 #[test]
+fn a_respawn_out_of_time_is_known_to_a_resume_and_to_a_message_alike() {
+    let r = hanging();
+    r.send("job-idle", "first");
+    r.postmen.postman(IDLE).pass(r.at(T0));
+    let starting = |at: i64| r.acting.respawns.still_starting(IDLE, at).is_some();
+    assert!(starting(T0 + 59_999), "a resume would not start it again");
+    assert!(!starting(T0 + 60_000));
+
+    let r = ended(PROMPT);
+    r.acting
+        .respawns
+        .out_of_time(IDLE, T0, "claude respawn didn't finish in 60 s.");
+    let row = r.send("job-idle", "is it green?");
+    let mut p = r.postmen.postman(IDLE);
+    p.pass(r.at(T0));
+    assert_eq!((respawns(&r), r.attaches()), (0, 0), "the resume's start");
+    p.pass(r.at(r.row(&row.id).unwrap().next_ms.unwrap()));
+    assert_eq!((respawns(&r), r.attaches()), (0, 1));
+    assert_eq!(typed_times(&r, "is it green?"), 1);
+}
+
+#[test]
 fn a_refusal_of_a_resume_that_queued_nothing_is_not_used_for_a_later_message() {
     let r = refusing(PROMPT, NO_JOB);
     let first = r.send("job-idle", "first");

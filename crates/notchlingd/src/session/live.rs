@@ -6,14 +6,15 @@ use crate::catalog_ops::CatalogService;
 use crate::codex_ops::CodexOps;
 use crate::every_session::{tool_of, EverySession};
 use crate::op_group::OpGroup;
-use crate::outbox_courier::{job_over, JobOver};
 use crate::outbox_ops::OutboxOps;
+use crate::outbox_over::JobsOver;
 use crate::reads_ops::ReadsOps;
 use crate::session_asks::{Directory, Offered, Runner, Target, TargetState};
 use notchling_agent::defaults::Defaults;
 use notchling_engine::control::slash::SlashCommand;
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::continue_on::{self, Gist, Tool};
+use notchling_engine::sessions::fresh::Over;
 use notchling_engine::sessions::history::{self, History};
 use notchling_engine::sessions::lanes::read_lanes;
 use notchling_engine::sessions::{Agent, AgentTarget, Roots};
@@ -35,7 +36,7 @@ pub struct LiveDirectory {
     endpoints: Option<std::path::PathBuf>,
     hosts: Option<Arc<AgentHosts>>,
     agent_home: Option<std::path::PathBuf>,
-    job_over: JobOver,
+    over: JobsOver,
 }
 
 impl LiveDirectory {
@@ -45,13 +46,13 @@ impl LiveDirectory {
         reads: Arc<ReadsOps>,
         roots: Roots,
     ) -> LiveDirectory {
-        let ends = job_over(roots.clone());
+        let over = JobsOver::new(roots.clone());
         LiveDirectory {
             sessions,
             every,
             reads,
             roots,
-            job_over: ends,
+            over,
             history: History::new(),
             catalog: None,
             endpoints: None,
@@ -145,7 +146,7 @@ fn target_of(agent: Agent) -> Option<Target> {
         TargetState::Resumable
     } else if !agent.headless
         && agent.node.is_none()
-        && matches!(agent.target, AgentTarget::Job(_) | AgentTarget::Process(_))
+        && (agent.can_reply() || matches!(agent.target, AgentTarget::Process(_)))
     {
         TargetState::Running
     } else {
@@ -252,13 +253,14 @@ impl Directory for LiveDirectory {
             return self.hosted_target(id, false);
         }
         let agent = self.agent(id)?;
-        let over = !agent.headless
-            && agent.node.is_none()
-            && matches!(&agent.target, AgentTarget::Job(job) if (self.job_over)(job));
+        let over = self.over.of(&agent);
         let mut target = target_of(agent)?;
-        if over {
-            target.state = TargetState::Resumable;
-        }
+        target.state = match over {
+            Some(Over::Stopped) => TargetState::Stopped,
+            Some(Over::Done) => TargetState::Resumable,
+            Some(Over::Unread | Over::Unsure) => TargetState::Unsure,
+            Some(Over::Runs) | None => target.state,
+        };
         Some(target)
     }
 

@@ -61,8 +61,20 @@ fn flagged_ids<'a>(rows: impl Iterator<Item = &'a Value>, key: &str) -> BTreeSet
         .collect()
 }
 
-pub(super) fn jobs_over(list: &Value) -> BTreeSet<String> {
-    flagged_ids(list.as_array().into_iter().flatten(), "jobOver")
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JobMarks {
+    pub over: BTreeSet<String>,
+    pub unsure: BTreeSet<String>,
+}
+
+impl JobMarks {
+    pub(super) fn of(list: &Value) -> JobMarks {
+        let marked = |key: &str| flagged_ids(list.as_array().into_iter().flatten(), key);
+        JobMarks {
+            over: marked("jobOver"),
+            unsure: marked("jobUnsure"),
+        }
+    }
 }
 
 fn parsed<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Agent> {
@@ -124,10 +136,10 @@ impl Shared {
         }
     }
 
-    pub(super) fn set_jobs_over(&self, jobs: BTreeSet<String>) {
+    pub(super) fn set_job_marks(&self, marks: JobMarks) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if *state.jobs_over != jobs {
-            state.jobs_over = Arc::new(jobs);
+        if *state.job_marks != marks {
+            state.job_marks = Arc::new(marks);
             state.generation += 1;
         }
     }

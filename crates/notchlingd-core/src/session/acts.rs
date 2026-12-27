@@ -518,6 +518,17 @@ impl SessionAsks {
 }
 
 impl SessionAsks {
+    pub(super) fn names_of(target: &Target) -> impl Iterator<Item = &String> {
+        std::iter::once(&target.id).chain(&target.also)
+    }
+
+    pub(super) fn stopped_by_the_user(&self, target: &Target) -> bool {
+        target.state == TargetState::Stopped
+            && !Self::names_of(target)
+                .filter_map(|id| self.children.get(id))
+                .any(|child| child.stopped_ms.is_some())
+    }
+
     pub(super) fn check_resumable(target: &Target, own: bool) -> Result<(), ApiError> {
         let hosted = target.tool == "notchling";
         if !hosted && target.tool != "claude" {
@@ -526,7 +537,10 @@ impl SessionAsks {
         if own || target.state == TargetState::Running {
             return Err(bad("That session is still running.").with_reason("usage"));
         }
-        if !hosted && target.state != TargetState::Resumable {
+        if target.state == TargetState::Unsure {
+            return Err(bad(notchling_locale::chat::session_resume_unsure()).with_reason("usage"));
+        }
+        if !hosted && !matches!(target.state, TargetState::Resumable | TargetState::Stopped) {
             return Err(
                 bad("Only an ended Claude Code session can be resumed.").with_reason("usage")
             );

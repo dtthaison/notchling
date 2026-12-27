@@ -30,12 +30,8 @@ fn session_resume_is_offered_for_a_job_that_has_ended_and_not_for_one_that_runs(
         "transcriptPath": null, "host": "Background", "headless": false, "configDir": null,
         "command": null, "resumeSessionId": null
     }]);
-    let served = wired.ops(
-        &layout,
-        Arc::new(Mutex::new(row)),
-        FirstScan::open(),
-        Duration::ZERO,
-    );
+    let listed = Arc::new(Mutex::new(row));
+    let served = wired.ops(&layout, listed.clone(), FirstScan::open(), Duration::ZERO);
     wired.acting.acting_switch().set(true);
     let app = Caller {
         tier: Tier::App,
@@ -55,17 +51,29 @@ fn session_resume_is_offered_for_a_job_that_has_ended_and_not_for_one_that_runs(
         assert_eq!(ask(), Ok(json!("apply")), "{word}");
     }
     state("working");
-    assert_eq!(ask(), Err("That session is still running.".to_string()));
+    let unsure = "Notchling can't tell whether this session is still running.";
+    assert_eq!(ask(), Err(unsure.to_string()));
     let running = claude.join("sessions");
     std::fs::create_dir_all(&running).unwrap();
     let pid = std::process::id();
-    std::fs::write(
-        running.join(format!("{pid}.json")),
-        json!({"pid": pid, "jobId": "abcd1234", "sessionId": ID}).to_string(),
-    )
-    .unwrap();
+    let file = running.join(format!("{pid}.json"));
     state("done");
-    assert_eq!(ask(), Err("That session is still running.".to_string()));
+    for open in [
+        json!({"pid": pid, "jobId": "abcd1234", "sessionId": "x"}),
+        json!({"pid": pid, "parkedJobId": "abcd1234", "sessionId": "x"}),
+        json!({"pid": pid, "sessionId": ID}),
+    ] {
+        std::fs::write(&file, open.to_string()).unwrap();
+        let still = "That session is still running.".to_string();
+        assert_eq!(ask(), Err(still), "{open}");
+    }
+    std::fs::write(&file, "{ half a wri").unwrap();
+    assert_eq!(ask(), Err(unsure.to_string()));
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(ask(), Ok(json!("apply")));
+    listed.lock().unwrap()[0]["command"] = json!("npm test");
+    let shell = "Only an ended Claude Code session can be resumed.".to_string();
+    assert_eq!(ask(), Err(shell));
     wired.close();
     let _ = std::fs::remove_dir_all(&root);
 }
