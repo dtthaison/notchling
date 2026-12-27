@@ -208,3 +208,27 @@ fn a_failed_read_gives_the_last_output_and_is_tried_again() {
         assert!(cursors.is_current(&path));
     }
 }
+
+#[test]
+fn a_session_and_its_subagent_both_stay_when_together_they_weigh_too_much() {
+    let dir = Folder::new("two");
+    let cursors = once(6, 50).weighing(5, |(rows, _)| rows.len());
+    let open = dir.file("open", "a1\n");
+    let subagent = dir.file("subagent", "b1\n");
+    for _ in 0..20 {
+        append(&open, "a2\n");
+        append(&subagent, "b2\n");
+        cursors.read(&open);
+        cursors.read(&subagent);
+    }
+    let read = cursors.read_bytes();
+    for _ in 0..3 {
+        assert_eq!(cursors.read(&open).expect("read").0[0], "a1");
+        assert_eq!(cursors.read(&subagent).expect("read").0[0], "b1");
+    }
+    assert_eq!(cursors.read_bytes(), read, "neither is read again");
+    for n in 0..4 {
+        cursors.read(&dir.file(&format!("{n}"), "c1\n"));
+    }
+    assert_eq!(cursors.held().0, 2, "older ones still go");
+}

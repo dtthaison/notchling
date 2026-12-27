@@ -259,6 +259,8 @@ const TAILS_PARSED_AGAIN: u64 = 8;
 
 const SPANS_REMEMBERED: usize = 2_000;
 
+const ON_SCREEN: usize = 2;
+
 #[cfg(unix)]
 fn inode_of(meta: &fs::Metadata) -> u64 {
     std::os::unix::fs::MetadataExt::ino(meta)
@@ -667,7 +669,7 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
             }
         }
         let mut bytes: usize = state.cursors.values().map(|c| c.weight).sum();
-        while bytes > self.output_bytes {
+        while bytes > self.output_bytes && state.cursors.len() > ON_SCREEN {
             let Some(removed) = self.drop_oldest(state, keep) else {
                 break;
             };
