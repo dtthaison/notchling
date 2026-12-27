@@ -423,7 +423,7 @@ impl ClaudeCourier {
         let answered = lock(&self.memos)
             .get(&row.session)
             .and_then(|memo| memo.resumed.get(&row.id).cloned());
-        answered.is_some() && answered == self.files.stop_id(&row.session)
+        answered.is_some() && answered == self.stop_id(&row.session)
     }
 
     fn forget_resume(&self, row: &Row) {
@@ -433,12 +433,12 @@ impl ClaudeCourier {
     }
 
     pub fn resume(&self, row: &Row, press: Press) -> Result<(), ApiError> {
-        if press == Press::Card && self.files.ended(&row.session) == Ended::Stopped {
+        if press == Press::Card && self.ended(&row.session) == Ended::Stopped {
             let stopped = notchling_locale::chat::outbox_stopped();
             return Err(ApiError::new(ErrorCode::Failed, stopped));
         }
         let stop = match press {
-            Press::Button => self.files.stop_id(&row.session),
+            Press::Button => self.stop_id(&row.session),
             Press::Card => None,
         };
         {
@@ -517,11 +517,14 @@ impl ClaudeCourier {
         }
         self.forget_refusal(row);
         let refusal = self.keep_refusal(row, &e);
-        let up = || self.files.ended(&row.session) == Ended::No && self.files.runs(&row.session);
-        if refusal.end == RespawnEnd::TimedOut && !up() {
-            self.note(row, agent, Some(FailWhy::Timeout), Some(refusal.end));
-            self.attach_next(row, refusal);
-            return Err(Failure::Timeout);
+        let up = || self.ended(&row.session) == Ended::No && self.files.runs(&row.session);
+        if refusal.end == RespawnEnd::TimedOut {
+            if !up() {
+                self.note(row, agent, Some(FailWhy::Timeout), Some(refusal.end));
+                self.attach_next(row, refusal);
+                return Err(Failure::Timeout);
+            }
+            self.acting.respawns.came_up(&row.session);
         }
         Ok(Some(refusal))
     }
@@ -598,7 +601,7 @@ impl ClaudeCourier {
     fn job_of(&self, row: &Row, fresh: Option<&Agent>, now_ms: i64) -> (Job, bool) {
         let state = self.files.state(&row.session);
         let asked = (self.stopwatch)();
-        let ended = self.files.ended(&row.session);
+        let ended = self.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
         if !late {
             self.note_vanished(row, ended, now_ms);
@@ -612,6 +615,9 @@ impl ClaudeCourier {
             (_, _, Ended::Unknown) => (Job::Unknown, false),
             (_, _, Ended::Stopped | Ended::Done | Ended::Vanished) if late => (Job::Unknown, false),
             (_, _, ended) if self.wakes(row, ended) => (Job::Done, false),
+            (_, _, Ended::Stopped) if self.acting.job_starting_at(&row.session, now_ms) => {
+                (Job::Vanished, false)
+            }
             (_, _, Ended::Stopped | Ended::Done) => (Job::Stopped, false),
             (None, None, _) => (Job::Missing { since_ms: now_ms }, true),
             (Some(agent), _, _) if !agent.can_reply() => (
@@ -862,10 +868,10 @@ impl Courier for ClaudeCourier {
         let typing = self.acting.typing_locks().for_job(&row.session);
         let _held = lock(&typing);
         let asked = (self.stopwatch)();
-        let read = self.files.ended(&row.session);
+        let read = self.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
         let ended = !late && self.wakes(row, read);
-        if read == Ended::Vanished && !ended {
+        if !ended && self.stays_down(row, read) {
             self.close(&row.session);
             return (TryEnd::AttachFailed, NOTHING, None);
         }
@@ -890,6 +896,9 @@ impl Courier for ClaudeCourier {
                 None
             }
         };
+        if ended && self.stopped_meanwhile(row) {
+            return (TryEnd::AttachFailed, NOTHING, None);
+        }
         let (end, tried, note) = self.try_once(row, &agent, guarded, refusal.as_ref());
         if matches!(&end, TryEnd::Failed(failure) if !matches!(failure, Failure::Untrusted(_))) {
             self.forget_refusal(row);

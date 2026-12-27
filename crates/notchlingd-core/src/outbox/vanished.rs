@@ -2,7 +2,7 @@ use super::{lock, ClaudeCourier, Memo};
 use crate::outbox_verify::LOOK_GAP_MS;
 use notchling_engine::control::run::ControlError;
 use notchling_engine::outbox::{Row, WAKE_AFTER_MS};
-use notchling_engine::sessions::fresh::Ended;
+use notchling_engine::sessions::fresh::{Ended, StopId};
 
 #[derive(Clone, Copy)]
 pub(super) struct Vanished {
@@ -39,6 +39,30 @@ impl Vanished {
 }
 
 impl ClaudeCourier {
+    pub(super) fn ended(&self, job: &str) -> Ended {
+        match self.files.ended(job) {
+            Ended::Vanished if self.acting.stop_noted(job).is_some() => Ended::Stopped,
+            ended => ended,
+        }
+    }
+
+    pub(super) fn stop_id(&self, job: &str) -> Option<StopId> {
+        let noted = || self.acting.stop_noted(job).map(StopId::At);
+        self.files.stop_id(job).or_else(noted)
+    }
+
+    pub(super) fn stopped_meanwhile(&self, row: &Row) -> bool {
+        self.ended(&row.session) == Ended::Stopped && !self.resumed(row)
+    }
+
+    pub(super) fn stays_down(&self, row: &Row, ended: Ended) -> bool {
+        match ended {
+            Ended::Vanished => true,
+            Ended::Stopped => !self.resumed(row),
+            Ended::No | Ended::Done | Ended::Unknown => false,
+        }
+    }
+
     pub(super) fn wakes(&self, row: &Row, ended: Ended) -> bool {
         match ended {
             Ended::Done => true,
@@ -49,12 +73,12 @@ impl ClaudeCourier {
     }
 
     pub(super) fn asleep(&self, row: &Row) -> bool {
-        self.wakes(row, self.files.ended(&row.session))
+        self.wakes(row, self.ended(&row.session))
     }
 
     pub(super) fn respawn(&self, row: &Row) -> Result<(), ControlError> {
         self.acting
-            .respawn_if(&row.session, || self.asleep(row))
+            .respawn_if(&row.session, &*self.clock, || self.asleep(row))
             .map(|_| ())
     }
 

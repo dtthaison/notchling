@@ -9,6 +9,7 @@ use crate::limits_ops_tests::TempDir;
 use crate::session_children::FREE_PER_HOUR;
 use notchling_engine::consent::ConsentStore;
 use notchling_engine::inbox::{ActionId, Item};
+use notchling_engine::sessions::fresh::Later;
 use notchling_events::{MemorySink, Salt};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -27,9 +28,25 @@ struct FakeDir {
     live_models: Mutex<Offered>,
     defaults: Mutex<Defaults>,
     catalog: Mutex<Option<Arc<CatalogService>>>,
+    stop: Mutex<Option<String>>,
+    later: Mutex<Option<Later>>,
+    no_stops: AtomicBool,
+    starting: AtomicBool,
 }
 
 impl Directory for FakeDir {
+    fn keeps_stops(&self, _target: &Target) -> bool {
+        !self.no_stops.load(Ordering::SeqCst)
+    }
+    fn stop_of(&self, _target: &Target) -> Option<String> {
+        self.stop.lock().unwrap().clone()
+    }
+    fn starting(&self, _target: &Target) -> bool {
+        self.starting.load(Ordering::SeqCst)
+    }
+    fn continued_in(&self, _target: &Target) -> Option<Later> {
+        self.later.lock().unwrap().clone()
+    }
     fn offered_instead(&self, model: &str) -> Option<Vec<String>> {
         self.catalog.lock().unwrap().as_ref()?.instead_of(model)
     }
@@ -130,6 +147,7 @@ fn kept(by: &str) -> Child {
         folder: "/work/a".to_string(),
         started_ms: 10,
         stopped_ms: None,
+        stop: None,
     }
 }
 
@@ -481,6 +499,11 @@ fn remove_is_free_on_a_stopped_child_and_a_card_on_anything_else() {
     assert_eq!(early.code, ErrorCode::BadRequest);
     r.call(ops::SESSION_HALT, json!({"id": "kid", "how": "stop"}))
         .unwrap();
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert("kid".to_string(), ended("kid", "/work/a"));
     let free = r.call(ops::SESSION_DISCARD, json!({"id": "kid"})).unwrap();
     assert_eq!(free["free"], json!(true));
     assert_eq!(
@@ -955,3 +978,6 @@ mod acts_chrome;
 
 #[path = "asks_grants_tests.rs"]
 mod grants;
+
+#[path = "asks_resume_tests.rs"]
+mod resuming;

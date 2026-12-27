@@ -698,3 +698,42 @@ fn a_job_has_not_vanished_while_its_conversation_runs_elsewhere_or_a_file_is_hal
     w.runs(88, ITS_OWN);
     assert_eq!(w.later(MID_WRITE_MS), Ended::No, "nobody can say");
 }
+
+#[test]
+fn a_killed_job_a_terminal_parked_or_opened_from_its_transcript_has_not_vanished() {
+    let w = world("ended-parked");
+    let mut left = left_mid_turn("working");
+    left["linkScanPath"] = json!("projects/-w/file-1.jsonl");
+    w.dir.write(STATE, &left.to_string());
+    let parked = json!({"pid": 77, "sessionId": "term", "parkedJobId": JOB});
+    let opened = json!({"pid": 77, "sessionId": "file-1"});
+    let other = json!({"pid": 77, "sessionId": "term"});
+    let running = Process::Ours {
+        started_ms: None,
+        ticks: None,
+    };
+    w.runs(77, running);
+    for (terminal, want) in [
+        (parked, Ended::No),
+        (opened, Ended::No),
+        (other, Ended::Vanished),
+    ] {
+        w.dir
+            .write("claude/sessions/77.json", &terminal.to_string());
+        assert_eq!(w.ended(), want, "{terminal}");
+    }
+}
+
+#[test]
+fn a_job_was_written_when_its_newest_record_says_or_else_when_its_file_was() {
+    let w = world("ended-written");
+    let written = || job_written(&w.roots, JOB);
+    assert_eq!(written(), None, "no record");
+    w.dir.write(STATE, &json!({"state": "working"}).to_string());
+    w.stamp(STATE, 1_000);
+    assert_eq!(written(), Some(1_000_000), "the file's own time");
+    let at = |at: &str| json!({"state": "working", "updatedAt": at}).to_string();
+    w.dir.write(STATE, &at("2026-11-20T09:52:13.000Z"));
+    w.dir.write(LANE_STATE, &at("2026-11-20T09:52:13.001Z"));
+    assert_eq!(written(), Some(BEGAN_MS + 1), "the newer copy");
+}

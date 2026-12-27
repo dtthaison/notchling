@@ -526,7 +526,7 @@ const BASE_REST: &[Row] = &[
     waits(row(
         "session remove",
         "notchling session remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "remove a stopped session you started; a card for any other",
+        "remove a session you started; free once you stopped it, a card for one the user stopped or any other",
         &[with_switch(acts("session.discard"), "acting")],
         "own_free",
         true,
@@ -536,7 +536,7 @@ const BASE_REST: &[Row] = &[
     waits(row(
         "session resume",
         "notchling session resume <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "resume an ended Claude Code session as a background job; free for a session you started, a card for any other",
+        "resume an ended Claude Code session as a background job; free for a session you started unless the user stopped it, a card otherwise",
         &[with_switch(acts("session.resume"), "acting")],
         "own_free",
         true,

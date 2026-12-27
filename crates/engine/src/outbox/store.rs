@@ -14,6 +14,8 @@ use std::sync::{Mutex, MutexGuard};
 mod memory;
 #[path = "store_shown.rs"]
 mod shown;
+#[path = "store_stops.rs"]
+mod stops;
 
 const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, why, clear_box, \
     queued_ms, updated_ms, attempt_ms, seen_before, queued_before, tries, next_ms, noticed_ms, \
