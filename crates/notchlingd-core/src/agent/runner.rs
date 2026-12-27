@@ -13,7 +13,7 @@ use notchling_engine::settings::Settings;
 use notchling_engine::tools::acp::{RealSpawner, Spawned, Spawner};
 use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
 use notchling_engine::tools::notchling_agent::{
-    Delivery, Pick as HostPick, Retract, Route, RunError, Runner, Stage, Timing,
+    Compacting, Delivery, Pick as HostPick, Retract, Route, RunError, Runner, Stage, Timing,
 };
 use notchling_engine::transcript::agent as agent_transcript;
 use notchling_engine::transcript::agent::landed::{landed, Landed};
@@ -405,14 +405,17 @@ impl AgentHosts {
         let epoch = self.admit()?;
         let id = bare(id);
         let lock = self.session_lock(id);
-        let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        if !self.runner.compacts(id) {
-            return Err(command_routes::unavailable());
-        }
-        if self.runner.is_working(id) {
-            return Err(bad(t::chat::slash_compact_busy()).with_reason("busy"));
-        }
-        let made = self.runner.compact(id, focus);
+        let asked = {
+            let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
+            if !self.runner.compacts(id) {
+                return Err(command_routes::unavailable());
+            }
+            if self.runner.is_working(id) {
+                return Err(bad(t::chat::slash_compact_busy()).with_reason("busy"));
+            }
+            self.runner.ask_compact(id, focus)
+        };
+        let made = asked.and_then(Compacting::wait);
         self.settled(epoch, made)
     }
 

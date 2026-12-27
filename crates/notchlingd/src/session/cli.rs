@@ -583,6 +583,15 @@ fn commands(rest: &[String], json: bool) -> i32 {
     };
     client.set_timeout(CALL_WAIT);
     match contract::call(&mut client, ops::SESSION_COMMANDS, json!({"id": id})) {
+        Ok(reply) if reply["reason"] == json!("no_session") => {
+            return Failure::new(
+                contract::FAILED,
+                "no_session",
+                "No session: commands are read for a verified session only.",
+            )
+            .with_op(ops::SESSION_COMMANDS)
+            .report_with(json, &reply);
+        }
         Ok(reply) if json => println!("{}", contract::pretty(&reply)),
         Ok(reply) => println!("{}", command_lines(&reply)),
         Err(failure) => return failure.report(json),
@@ -605,7 +614,10 @@ fn command_lines(reply: &Value) -> String {
                 (_, Some(false)) => "not available".to_string(),
                 ("option", _) => format!("sets {}", text("option")),
                 ("app", _) => format!("app: {}", text("action")),
-                (route, _) => route.to_string(),
+                (route, _) => match c["routeWithValue"].as_str() {
+                    Some(with) => format!("{route}, {with} with a value"),
+                    None => route.to_string(),
+                },
             };
             format!(
                 "/{}{hint}  [{route}]  {}",

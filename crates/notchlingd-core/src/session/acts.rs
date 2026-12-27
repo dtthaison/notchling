@@ -2,7 +2,7 @@ use super::*;
 
 use crate::command_routes;
 use notchling_engine::contract::chrome::{Adapter, Apply};
-use notchling_engine::contract::commands::{split, unknown_among, NotLoaded, SlashRoute};
+use notchling_engine::contract::commands::{split, unknown_among, SlashRoute};
 use notchling_engine::contract::ToolCommands;
 
 const CHOOSE_USAGE: &str = "session.choose takes {\"id\": text, \"answers\": [[option numbers] or text, one per question], \"question\": {\"items\": [{\"question\": text, \"options\": [text]}]}, \"askId\": text}";
@@ -321,9 +321,11 @@ impl SessionAsks {
         let tool = Self::tool_of_target(&target)?;
         let (name, rest) = split(&command);
         let route = tool.slash_route(name, rest);
+        let mut unknown = false;
         if let Some(listed) = self.listed(&target) {
-            let listed = listed.map_err(|NotLoaded| command_routes::not_loaded())?;
-            if unknown_among(&command, &listed).is_some() {
+            let listed = listed.map_err(|why| command_routes::not_loaded(why, tool))?;
+            unknown = unknown_among(&command, &listed).is_some();
+            if unknown && tool.lists_every_command() {
                 return Err(command_routes::unknown(name, tool));
             }
             let off = |c: &notchling_engine::contract::commands::Command| {
@@ -345,13 +347,11 @@ impl SessionAsks {
             tuned["value"] = json!(rest);
             return self.tune(caller, &tuned);
         }
-        self.raise(
-            caller,
-            args,
-            Action::Run,
-            (target, organization),
-            json!({"message": command}),
-        )
+        let mut extra = json!({"message": command});
+        if unknown {
+            extra["unknownCommand"] = json!(true);
+        }
+        self.raise(caller, args, Action::Run, (target, organization), extra)
     }
 
     pub(super) fn pick(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

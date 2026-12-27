@@ -57,6 +57,29 @@ pub fn unknown_for(
     notchling_engine::control::slash::unknown_word(text, &commands)
 }
 
+pub fn not_a_message(
+    tool: notchling_engine::contract::Tool,
+    home: &std::path::Path,
+    codex_home: &std::path::Path,
+    cwd: &str,
+    text: &str,
+) -> Option<String> {
+    use notchling_engine::contract::commands::{split, unknown_among, Ground, SendBy};
+    use notchling_engine::contract::ToolCommands;
+    if tool.command_send_by() == SendBy::Terminal {
+        return None;
+    }
+    notchling_engine::control::slash::word_of(text)?;
+    let (name, rest) = split(text);
+    let (words, _) = tool.slash_route(name, rest).refusal(name, tool.title())?;
+    let ground = Ground {
+        codex_home: Some(codex_home),
+        ..Ground::at(home, cwd)
+    };
+    let listed = tool.commands(&ground).ok()?;
+    unknown_among(text, &listed).is_none().then_some(words)
+}
+
 pub fn picked(command: &SlashCommand) -> String {
     format!("/{} ", command.name)
 }

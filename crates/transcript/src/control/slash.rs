@@ -122,18 +122,26 @@ pub fn is_menu_command(name: &str) -> bool {
     MENU_COMMANDS.contains(&name)
 }
 
+pub fn menu_when_bare(name: &str) -> bool {
+    MENU_WHEN_BARE.contains(&name.to_lowercase().as_str())
+}
+
+pub fn split(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    let rest = text.strip_prefix('/').unwrap_or(text).trim_start();
+    match rest.split_once(char::is_whitespace) {
+        Some((name, args)) => (name, args.trim()),
+        None => (rest, ""),
+    }
+}
+
 pub fn opens_menu(text: &str) -> bool {
-    let trimmed = text.trim();
-    let Some(rest) = trimmed.strip_prefix('/') else {
+    if !text.trim_start().starts_with('/') {
         return false;
-    };
-    let mut parts = rest.trim_start().splitn(2, char::is_whitespace);
-    let Some(first) = parts.next().filter(|p| !p.is_empty()) else {
-        return false;
-    };
+    }
+    let (first, args) = split(text);
     let name = first.to_lowercase();
-    let bare = parts.next().is_none();
-    is_menu_command(&name) || (MENU_WHEN_BARE.contains(&name.as_str()) && bare)
+    is_menu_command(&name) || (menu_when_bare(&name) && args.is_empty())
 }
 
 pub fn built_ins() -> Vec<SlashCommand> {
@@ -155,12 +163,34 @@ pub fn built_ins() -> Vec<SlashCommand> {
         .collect()
 }
 
-pub fn all(home: &Path, cwd: &str) -> Vec<SlashCommand> {
-    let mut found = scan(&home.join(".claude"), None);
-    if !cwd.is_empty() {
-        found.extend(scan(&Path::new(cwd).join(".claude"), None));
+fn project_folders<'a>(home: &Path, cwd: &'a str) -> Vec<&'a Path> {
+    if cwd.is_empty() {
+        return Vec::new();
     }
-    for (name, path) in enabled_plugins(home, cwd) {
+    let start = Path::new(cwd);
+    let repository = start
+        .ancestors()
+        .take_while(|f| !f.as_os_str().is_empty() && *f != home)
+        .find(|f| f.join(".git").exists());
+    let reaches = |folder: &Path| match repository {
+        Some(root) => folder.starts_with(root),
+        None => folder.starts_with(home) && folder != home,
+    };
+    std::iter::once(start)
+        .chain(start.ancestors().skip(1).take_while(|f| reaches(f)))
+        .collect()
+}
+
+pub fn all(home: &Path, cwd: &str) -> Vec<SlashCommand> {
+    all_in(&home.join(".claude"), home, cwd)
+}
+
+pub fn all_in(own: &Path, home: &Path, cwd: &str) -> Vec<SlashCommand> {
+    let mut found = scan(own, None);
+    for folder in project_folders(home, cwd) {
+        found.extend(scan(&folder.join(".claude"), None));
+    }
+    for (name, path) in enabled_plugins_in(own, cwd) {
         found.extend(scan(Path::new(&path), Some(&name)));
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
@@ -201,19 +231,35 @@ pub fn matches(typed: &str, commands: &[SlashCommand], limit: usize) -> Vec<Slas
 
 fn scan(dir: &Path, prefix: Option<&str>) -> Vec<SlashCommand> {
     let mut result = Vec::new();
-    let commands_dir = dir.join("commands");
-    for file in names_in(&commands_dir) {
-        if let Some(stem) = file.strip_suffix(".md") {
-            let meta = front_matter(&commands_dir.join(&file));
-            result.push(make(stem, &meta, prefix));
-        }
-    }
+    commands_in(&dir.join("commands"), "", 0, prefix, &mut result);
     let skills_dir = dir.join("skills");
     skills_in(&skills_dir, 0, prefix, &mut result);
     result
 }
 
-const SKILL_DEPTH: usize = 5;
+const SCAN_DEPTH: usize = 5;
+
+fn commands_in(
+    dir: &Path,
+    within: &str,
+    depth: usize,
+    prefix: Option<&str>,
+    result: &mut Vec<SlashCommand>,
+) {
+    let mut entries = names_in(dir);
+    entries.sort();
+    for entry in entries {
+        let path = dir.join(&entry);
+        if let Some(stem) = entry.strip_suffix(".md").filter(|_| !path.is_dir()) {
+            let meta = front_matter(&path);
+            let name = [within, stem].concat();
+            result.push(make(&name, &meta, prefix));
+        } else if depth + 1 < SCAN_DEPTH && !entry.starts_with('.') && path.is_dir() {
+            let below = [within, entry.as_str(), ":"].concat();
+            commands_in(&path, &below, depth + 1, prefix, result);
+        }
+    }
+}
 
 fn skills_in(dir: &Path, depth: usize, prefix: Option<&str>, result: &mut Vec<SlashCommand>) {
     let mut subs = names_in(dir);
@@ -225,7 +271,7 @@ fn skills_in(dir: &Path, depth: usize, prefix: Option<&str>, result: &mut Vec<Sl
             let meta = front_matter(&file);
             let name = meta.get("name").cloned().unwrap_or_else(|| sub.clone());
             result.push(make(&name, &meta, prefix));
-        } else if depth + 1 < SKILL_DEPTH && !sub.starts_with('.') && folder.is_dir() {
+        } else if depth + 1 < SCAN_DEPTH && !sub.starts_with('.') && folder.is_dir() {
             skills_in(&folder, depth + 1, prefix, result);
         }
     }
@@ -296,7 +342,10 @@ fn read_object(path: &Path) -> Option<Value> {
 }
 
 pub fn enabled_plugins(home: &Path, cwd: &str) -> Vec<(String, String)> {
-    let claude = home.join(".claude");
+    enabled_plugins_in(&home.join(".claude"), cwd)
+}
+
+pub fn enabled_plugins_in(claude: &Path, cwd: &str) -> Vec<(String, String)> {
     let mut files: Vec<PathBuf> = vec![claude.join("settings.json")];
     if !cwd.is_empty() {
         let project = Path::new(cwd).join(".claude");
@@ -347,14 +396,12 @@ pub fn enabled_plugins(home: &Path, cwd: &str) -> Vec<(String, String)> {
 }
 
 pub fn word_of(text: &str) -> Option<&str> {
-    let word = text
-        .trim_start()
-        .strip_prefix('/')?
-        .split_whitespace()
-        .next()?;
-    word.chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
-        .then_some(word)
+    if !text.trim_start().starts_with('/') {
+        return None;
+    }
+    let (word, _) = split(text);
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.');
+    (!word.is_empty() && word.chars().all(plain)).then_some(word)
 }
 
 pub fn as_plain_text(text: &str, lead: &str) -> String {

@@ -30,6 +30,7 @@ impl OutboxOps {
 
     fn resend_by(&self, args: &Value, whose: &Whose, press: Press) -> Result<Value, ApiError> {
         let row = self.row(args)?;
+        self.refuse_command(row.tool, &row.text)?;
         let (from, clear_box) = match (row.state, row.why) {
             (State::Unsure, _) => (State::Unsure, false),
             (State::Box, _) => {

@@ -74,6 +74,30 @@ pub mod chat {
     pub fn slash_compact_nothing() -> &'static str {
         text("chat-slash-compact-nothing")
     }
+
+    pub fn slash_delete(command: &str) -> String {
+        say("chat-slash-delete", &[Arg::Str(command)])
+    }
+
+    pub fn slash_model_picker(command: &str) -> String {
+        say("chat-slash-model-picker", &[Arg::Str(command)])
+    }
+
+    pub fn slash_new_session(command: &str) -> String {
+        say("chat-slash-new-session", &[Arg::Str(command)])
+    }
+
+    pub fn slash_nothing(command: &str) -> String {
+        say("chat-slash-nothing", &[Arg::Str(command)])
+    }
+
+    pub fn slash_terminal(command: &str, tool: &str) -> String {
+        say("chat-slash-terminal", &[Arg::Str(command), Arg::Str(tool)])
+    }
+
+    pub fn slash_use_command(command: &str) -> String {
+        say("chat-slash-use-command", &[Arg::Str(command)])
+    }
 }
 
 pub mod cluster {

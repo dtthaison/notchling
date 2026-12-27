@@ -769,12 +769,13 @@ fn a_command_goes_the_way_its_tool_lists_it() {
         ("codex:abc", "/status", "needs_terminal"),
         ("codex:abc", "/model", "app_action"),
         ("codex:abc", "/nope", "unknown_command"),
-        ("job-a", "/nope", "unknown_command"),
     ] {
         assert_eq!(reason(id, command), why, "{id} {command}");
     }
     assert!(s.writes.lock().unwrap().is_empty());
     assert!(fake.calls().is_empty());
+    assert!(run("job-a", "/statusline").is_ok(), "typed as before");
+    assert!(!s.writes.lock().unwrap().is_empty());
 }
 
 #[test]

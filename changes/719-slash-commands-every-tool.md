@@ -1,4 +1,4 @@
 ---
 kind: feature
 ---
-`notchling session commands <id>` lists a session's `/` commands for every tool, with what each one does, and `notchling session command` now works for Codex, Antigravity and Notchling Agent sessions too. A `/` word a session does not have is held for every tool instead of being sent as a message. The list in Chat is still for Claude Code only.
+`notchling session commands <id>` lists a session's `/` commands, with what each one does and where it goes, also for a Claude Code session on an added account. `notchling session command` runs Claude Code commands (the card says so when Notchling doesn't know one), `/model`, `/mode` and `/effort` with a value in Notchling Agent, and the commands of an Antigravity session open in Notchling; a Codex command is refused with where it works. A listed command that isn't a message is no longer sent to a model as text from Chat, `notchling session reply` or a phone. The list in Chat is still for Claude Code only.

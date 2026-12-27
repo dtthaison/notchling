@@ -17,14 +17,20 @@ impl SessionAsks {
         }
     }
 
+    pub(super) fn carry_unknown(change: &mut Value, args: &Value) {
+        if args.get("unknownCommand") == Some(&json!(true)) {
+            change["unknownCommand"] = json!(true);
+        }
+    }
+
     pub(super) fn slash_checked(
         &self,
         args: &Value,
         target: &Target,
         text: String,
-    ) -> Result<String, ApiError> {
+    ) -> Result<(String, bool), ApiError> {
         let Some(word) = slash::word_of(&text) else {
-            return Ok(text);
+            return Ok((text, false));
         };
         let flag = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
         if flag("asText") && flag("asCommand") {
@@ -34,15 +40,16 @@ impl SessionAsks {
             )));
         }
         if flag("asText") {
-            return Ok(slash::as_plain_text(&text, t::chat::slash_text_lead()));
+            let plain = slash::as_plain_text(&text, t::chat::slash_text_lead());
+            return Ok((plain, false));
         }
         let tool = Self::tool_of_target(target)?;
         let Some(Ok(commands)) = self.listed(target) else {
-            return Ok(text);
+            return Ok((text, false));
         };
         if unknown_among(&text, &commands).is_some() {
-            if flag("asCommand") {
-                return Ok(text);
+            if flag("asCommand") || !self.dir.judges_unknown(target) {
+                return Ok((text, true));
             }
             return Err(bad(format!(
                 "{} {}",
@@ -53,7 +60,7 @@ impl SessionAsks {
         }
         let (name, rest) = split(&text);
         match tool.slash_route(name, rest) {
-            SlashRoute::Message => Ok(text),
+            SlashRoute::Message => Ok((text, false)),
             route => Err(command_routes::for_the_app(tool, name, route)
                 .unwrap_or_else(|| command_routes::use_command(name, route))),
         }
@@ -71,6 +78,7 @@ impl SessionAsks {
             return Ok(clean);
         };
         object.remove("by");
+        object.remove("unknownCommand");
         match object.get("delivery") {
             None | Some(Value::Null) => {
                 object.remove("delivery");

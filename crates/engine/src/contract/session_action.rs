@@ -69,6 +69,8 @@ pub trait ToolCommands {
     fn slash_commands(self, home: &std::path::Path, cwd: &str) -> Option<Vec<SlashCommand>>;
     fn commands(self, ground: &Ground<'_>) -> Result<Vec<Command>, NotLoaded>;
     fn slash_route(self, name: &str, args: &str) -> SlashRoute;
+    fn slash_route_with_value(self, name: &str) -> Option<SlashRoute>;
+    fn lists_every_command(self) -> bool;
     fn command_state_op(self) -> Option<&'static str>;
     fn command_send_by(self) -> SendBy;
 }
@@ -85,6 +87,20 @@ impl ToolCommands for Tool {
 
     fn slash_route(self, name: &str, args: &str) -> SlashRoute {
         Registry::standard().of(self).commands().route(name, args)
+    }
+
+    fn slash_route_with_value(self, name: &str) -> Option<SlashRoute> {
+        Registry::standard()
+            .of(self)
+            .commands()
+            .route_with_value(name)
+    }
+
+    fn lists_every_command(self) -> bool {
+        Registry::standard()
+            .of(self)
+            .commands()
+            .lists_every_command()
     }
 
     fn command_state_op(self) -> Option<&'static str> {

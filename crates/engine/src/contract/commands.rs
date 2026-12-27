@@ -1,4 +1,6 @@
+pub use crate::control::slash::split;
 use crate::control::slash::{unknown_word, SlashCommand};
+use crate::words::chat as words;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -62,6 +64,28 @@ impl SlashRoute {
         }
     }
 
+    pub fn refusal(self, name: &str, tool: &str) -> Option<(String, &'static str)> {
+        let command = ["/", name].concat();
+        let said = match self {
+            SlashRoute::Terminal => (words::slash_terminal(&command, tool), "needs_terminal"),
+            SlashRoute::App(AppAction::ModelPicker) => {
+                (words::slash_model_picker(&command), "app_action")
+            }
+            SlashRoute::App(AppAction::NewSession) => {
+                (words::slash_new_session(&command), "app_action")
+            }
+            SlashRoute::App(AppAction::DeleteSession) => {
+                (words::slash_delete(&command), "app_action")
+            }
+            SlashRoute::App(AppAction::Nothing) => (words::slash_nothing(&command), "app_action"),
+            SlashRoute::Option(_) | SlashRoute::Compact => {
+                (words::slash_use_command(&command), "use_command")
+            }
+            SlashRoute::App(AppAction::Chrome) | SlashRoute::Message => return None,
+        };
+        Some(said)
+    }
+
     pub fn write_to(self, row: &mut Value) {
         row["route"] = json!(self.kind());
         match self {
@@ -123,22 +147,17 @@ pub fn unknown_among(text: &str, commands: &[Command]) -> Option<String> {
     unknown_word(text, &listed)
 }
 
-pub fn split(text: &str) -> (&str, &str) {
-    let text = text.trim();
-    let rest = text.strip_prefix('/').unwrap_or(text);
-    match rest.split_once(char::is_whitespace) {
-        Some((name, args)) => (name, args.trim()),
-        None => (rest, ""),
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotLoaded;
+pub enum NotLoaded {
+    NotOpen,
+    InApp,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Ground<'a> {
     pub home: &'a Path,
     pub codex_home: Option<&'a Path>,
+    pub claude_dir: Option<&'a Path>,
     pub folder: &'a str,
     pub state: Option<&'a Value>,
 }
@@ -148,6 +167,7 @@ impl<'a> Ground<'a> {
         Ground {
             home,
             codex_home: None,
+            claude_dir: None,
             folder,
             state: None,
         }
@@ -166,6 +186,12 @@ pub trait Commands: Send + Sync {
     fn send_by(&self) -> SendBy;
     fn list(&self, ground: &Ground<'_>) -> Result<Vec<Command>, NotLoaded>;
     fn route(&self, name: &str, args: &str) -> SlashRoute;
+    fn route_with_value(&self, _name: &str) -> Option<SlashRoute> {
+        None
+    }
+    fn lists_every_command(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]

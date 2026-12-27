@@ -75,7 +75,7 @@ const COMMANDS: [(&str, &str); 41] = [
     ("logout", "log out of Codex"),
 ];
 
-const QUIT: (&str, &str) = ("quit", "exit Codex");
+const QUIT: [(&str, &str); 2] = [("quit", "exit Codex"), ("exit", "exit Codex")];
 
 const MAX_PROMPTS: usize = 500;
 const PROMPT_HEAD_BYTES: u64 = 64 * 1024;
@@ -91,7 +91,7 @@ fn command(name: &str, description: &str) -> SlashCommand {
 pub fn all() -> Vec<SlashCommand> {
     COMMANDS
         .iter()
-        .chain([&QUIT])
+        .chain(&QUIT)
         .map(|(name, description)| command(name, description))
         .collect()
 }

@@ -51,6 +51,11 @@ pub(super) struct Held {
     pub(super) delivery: Delivery,
 }
 
+struct Compaction {
+    since: f64,
+    awaited: bool,
+}
+
 struct Asked {
     outbox: String,
     accepted: bool,
@@ -88,7 +93,7 @@ pub(super) struct St {
     asked: Option<Asked>,
     turns: usize,
     compacts: bool,
-    compacting: bool,
+    compaction: Option<Compaction>,
     posts: Vec<Post>,
     shown: bool,
     loads: Vec<Sender<Result<(), RunError>>>,
@@ -137,7 +142,7 @@ impl St {
             asked: None,
             turns: 0,
             compacts: false,
-            compacting: false,
+            compaction: None,
             posts: Vec::new(),
             shown: false,
             loads: Vec::new(),
@@ -195,24 +200,47 @@ impl St {
     }
 
     fn busy(&self) -> bool {
-        self.in_turn() || self.compacting || !self.posts.is_empty()
+        self.in_turn() || self.compaction.is_some() || !self.posts.is_empty()
+    }
+
+    fn only_compacting(&self) -> bool {
+        self.compaction.is_some() && !self.in_turn() && self.posts.is_empty()
     }
 
     pub(super) fn turn_runs(&self) -> bool {
-        let only_compacting = self.compacting && !self.in_turn() && self.posts.is_empty();
-        self.phase.turn() && !only_compacting
+        self.phase.turn() && !self.only_compacting()
     }
 
     pub(super) fn compaction_asked(&mut self, now: f64) {
-        self.compacting = true;
+        self.compaction = Some(Compaction {
+            since: now,
+            awaited: true,
+        });
         self.last_used = now;
         self.sync();
     }
 
-    pub(super) fn compaction_answered(&mut self, now: f64) {
-        self.compacting = false;
+    pub(super) fn compaction_answered(&mut self, now: f64, error: Option<String>) {
+        let Some(asked) = self.compaction.take() else {
+            return;
+        };
+        if !asked.awaited {
+            self.say(Change::Compacted { error });
+        }
         self.last_used = now;
         self.sync();
+    }
+
+    pub(super) fn compaction_left(&mut self) {
+        if let Some(asked) = self.compaction.as_mut() {
+            asked.awaited = false;
+        }
+    }
+
+    pub(super) fn compaction_overdue(&self, now: f64, limit: f64) -> bool {
+        self.compaction
+            .as_ref()
+            .is_some_and(|asked| now - asked.since > limit)
     }
 
     fn sync(&mut self) {
@@ -702,14 +730,21 @@ impl St {
         }
         let why = why.unwrap_or_else(stopped);
         self.why = Some(why.clone());
+        let unheard = self.compaction.as_ref().is_some_and(|c| !c.awaited);
+        let only_unheard = unheard && self.only_compacting();
         self.asked = None;
         self.turns = 0;
-        self.compacting = false;
+        self.compaction = None;
         self.posts.clear();
         self.tell_loads(|| Err(RunError::Refused(why.clone())));
         self.settle();
         self.fail_held(&why);
-        if std::mem::take(&mut self.shown) {
+        if unheard {
+            self.say(Change::Compacted {
+                error: Some(why.clone()),
+            });
+        }
+        if std::mem::take(&mut self.shown) && !only_unheard {
             self.say(Change::TurnEnded {
                 stop: None,
                 error: Some(why),

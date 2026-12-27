@@ -239,7 +239,8 @@ impl OutboxOps {
         let line = match op {
             ops::OUTBOX_EDIT => {
                 let text = text_arg(&inner, "text")?;
-                refuse_menu(row.tool, text).map_err(|_| not_yours())?;
+                self.refuse_command(row.tool, text)
+                    .map_err(|_| not_yours())?;
                 change["old"] = json!(row.text);
                 fact("consent-outbox-edit", json!({"old": row.text, "new": text}))
             }

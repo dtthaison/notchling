@@ -52,6 +52,10 @@ pub trait Directory: Send + Sync {
     fn offered_instead(&self, _model: &str) -> Option<Vec<String>> {
         None
     }
+    fn judges_unknown(&self, _target: &Target) -> bool {
+        true
+    }
+
     fn commands(
         &self,
         _target: &Target,

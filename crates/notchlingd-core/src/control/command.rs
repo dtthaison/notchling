@@ -2,7 +2,7 @@ use crate::acting_ops::{bad, text_arg, ActingOps, NoLog};
 use crate::command_routes;
 use crate::outbox_ops::NO_SESSION;
 use notchling_engine::contract::commands::{
-    split, unknown_among, AppAction, Ground, NotLoaded, SendBy, SlashRoute,
+    split, unknown_among, AppAction, Ground, SendBy, SlashRoute,
 };
 use notchling_engine::contract::{Tool, ToolCommands};
 use notchling_engine::reply::plan as keys_plan;
@@ -106,8 +106,8 @@ impl ActingOps {
         };
         let listed = tool
             .commands(&ground)
-            .map_err(|NotLoaded| command_routes::not_loaded())?;
-        if unknown_among(command, &listed).is_some() {
+            .map_err(|why| command_routes::not_loaded(why, tool))?;
+        if tool.lists_every_command() && unknown_among(command, &listed).is_some() {
             return Err(command_routes::unknown(split(command).0, tool));
         }
         Ok(())

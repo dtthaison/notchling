@@ -146,6 +146,8 @@ consent-card-fact-session-browse-on = Turn Chrome on for { $name } ({ $folder })
 consent-card-fact-session-browse-off = Turn Chrome off for { $name } ({ $folder })
 # What the request does: change an option of an Antigravity session. $name is the session's name, $folder the folder it works in.
 consent-card-fact-session-tune = Change an option of { $name } ({ $folder })
+# Said on a request to send or run a slash command that Notchling has no record of.
+consent-card-fact-session-unknown-command = { -brand-notchling } doesn't know this command.
 # Said on a start request that picks a model. $model is the model name, such as opus.
 consent-card-fact-session-model = Uses the model { $model }
 # Said on a Notchling Agent start request: the endpoint's name and the host the prompts and code go to.

@@ -66,6 +66,9 @@ impl Drop for Rig {
 
 fn state_of(op: &str, args: &Value, compacts: bool) -> Value {
     match op {
+        ops::AGY_STATE if args["id"] == json!("agy:app") => {
+            json!({"open": true, "app": true, "commands": []})
+        }
         ops::AGY_STATE if args["id"] != json!("agy:closed") => json!({
             "open": true,
             "commands": [{"name": "goal", "description": "Run until done.", "argumentHint": null}],
@@ -76,7 +79,17 @@ fn state_of(op: &str, args: &Value, compacts: bool) -> Value {
     }
 }
 
+fn me() -> AgentIdentity {
+    let mut me = verified("parent");
+    me.organization = Some("Personal".to_string());
+    me
+}
+
 fn rig(tag: &str, compacts: bool) -> Rig {
+    rig_as(tag, compacts, me())
+}
+
+fn rig_as(tag: &str, compacts: bool, me: AgentIdentity) -> Rig {
     let tmp = TempDir::new(tag);
     let room = Arc::new(FakeRoom::default());
     let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
@@ -87,8 +100,6 @@ fn rig(tag: &str, compacts: bool) -> Rig {
         None,
         Arc::new(now_ms),
     );
-    let mut me = verified("parent");
-    me.organization = Some("Personal".to_string());
     let who = Arc::new(Mutex::new(me));
     consent.bind_identity(Arc::new(move |_| who.lock().unwrap().clone()));
     consent.start();
@@ -172,6 +183,11 @@ fn every_tool_lists_its_commands_with_where_each_one_goes() {
     assert_eq!(row(&claude, "compact")["source"], "built_in");
     assert_eq!(row(&claude, "plugin")["route"], "terminal");
 
+    let bare = row(&claude, "model");
+    assert_eq!(bare["route"], "terminal");
+    assert_eq!(bare["routeWithValue"], "message");
+    assert!(row(&claude, "plugin").get("routeWithValue").is_none());
+
     let codex = r.list("codex:one");
     assert_eq!(row(&codex, "review")["route"], "terminal");
     assert_eq!(row(&codex, "model")["route"], "app");
@@ -203,17 +219,99 @@ fn a_list_that_cannot_be_read_says_why() {
 }
 
 #[test]
-fn an_unknown_command_is_refused_alike_for_every_tool() {
+fn an_unknown_word_is_refused_where_the_list_is_complete() {
     let r = rig("commands-unknown", true);
-    for id in ["0a1b2c3d", "codex:one", "agy:one", "notchling:one"] {
+    for id in ["codex:one", "agy:one", "notchling:one"] {
         let run = r.run_line(id, "/approve c1").unwrap_err();
         assert_eq!(reason(&run), "unknown_command", "{id}");
+    }
+    for id in ["0a1b2c3d", "codex:one", "agy:one", "notchling:one"] {
         let say = r
             .call(ops::SESSION_SAY, json!({"id": id, "text": "/approve c1"}))
             .unwrap_err();
         assert_eq!(reason(&say), "unknown_command", "{id}");
     }
     assert!(r.acted().is_empty());
+}
+
+fn lines(change_card: &Value) -> Vec<String> {
+    change_card["request"]["facts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["line"].as_str().map(String::from))
+        .collect()
+}
+
+#[test]
+fn an_unknown_word_for_claude_code_goes_to_the_card_and_says_so() {
+    let r = rig("commands-claude-unknown", false);
+    let reply = r.run_line("0a1b2c3d", "/statusline").expect("a card");
+    assert_eq!(r.change(&reply)["message"], "/statusline");
+    let unknown = "consent-session-unknown-command".to_string();
+    assert!(lines(&reply).contains(&unknown), "{reply}");
+    let known = r.run_line("0a1b2c3d", "/context").expect("a card");
+    assert!(!lines(&known).contains(&unknown), "{known}");
+    let args = json!({"id": "0a1b2c3d", "text": "/statusline", "asCommand": true});
+    let said = r.call(ops::SESSION_SAY, args).expect("a card");
+    assert!(lines(&said).contains(&unknown), "{said}");
+}
+
+#[test]
+fn a_space_after_the_slash_does_not_slip_a_command_past_say() {
+    let r = rig("commands-space", true);
+    let args = json!({"id": "notchling:one", "text": "/ compact"});
+    let refused = r.call(ops::SESSION_SAY, args).unwrap_err();
+    assert_eq!(reason(&refused), "use_command", "{}", refused.message);
+    assert!(refused.message.contains("/compact"), "{}", refused.message);
+    let args = json!({"id": "codex:one", "text": "/ review"});
+    let refused = r.call(ops::SESSION_SAY, args).unwrap_err();
+    assert!(refused.message.contains("/review"), "{}", refused.message);
+    assert!(r.acted().is_empty());
+}
+
+#[test]
+fn an_unverified_caller_is_told_nothing_of_a_session_commands() {
+    let mut stranger = me();
+    stranger.verified = false;
+    let r = rig_as("commands-unverified", false, stranger);
+    let reply = r
+        .call(ops::SESSION_COMMANDS, json!({"id": "codex:one"}))
+        .expect("answered");
+    assert_eq!(reply["reason"], "no_session", "{reply}");
+    assert_eq!(reply["commands"], json!([]));
+}
+
+#[test]
+fn another_organization_is_refused_before_the_commands_are_looked_at() {
+    let mut other = me();
+    other.organization = Some("Workflow".to_string());
+    let r = rig_as("commands-other-org", false, other);
+    let listed = r
+        .call(ops::SESSION_COMMANDS, json!({"id": "codex:one"}))
+        .unwrap_err();
+    assert_eq!(reason(&listed), "other_organization");
+    for text in ["/approve c1", "/review", "/compact"] {
+        let args = json!({"id": "codex:one", "text": text});
+        let said = r.call(ops::SESSION_SAY, args).unwrap_err();
+        assert_eq!(reason(&said), "other_organization", "{text}");
+        let run = r.run_line("codex:one", text).unwrap_err();
+        assert_eq!(reason(&run), "other_organization", "{text}");
+    }
+    assert!(r.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_session_in_its_own_app_does_not_say_to_open_it() {
+    let r = rig("commands-agy-app", false);
+    for refused in [
+        r.call(ops::SESSION_COMMANDS, json!({"id": "agy:app"})),
+        r.run_line("agy:app", "/goal"),
+    ] {
+        let refused = refused.unwrap_err();
+        assert_eq!(reason(&refused), "not_here", "{}", refused.message);
+        assert_ne!(refused.message, notchling_locale::chat::slash_not_loaded());
+    }
 }
 
 #[test]

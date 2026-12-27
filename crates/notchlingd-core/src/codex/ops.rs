@@ -7,6 +7,8 @@ use crate::layout::Layout;
 use crate::left_turns::{written_since, Left, LeftTurns};
 use crate::network_turns::{Follow, Turn};
 use crate::outbox_ops::OutboxOps;
+use notchling_engine::contract::commands::Ground;
+use notchling_engine::contract::Tool;
 use notchling_engine::control::{Command, Launcher, RealLauncher};
 use notchling_engine::sessions::AgentGroup;
 use notchling_engine::tools::codex::chrome_store::{self, ChromeStore};
@@ -293,6 +295,12 @@ impl CodexOps {
                 MAX_PROMPT_BYTES / 1024
             )));
         }
+        let home = &self.setup.codex_home;
+        let ground = Ground {
+            codex_home: Some(home),
+            ..Ground::at(home, "")
+        };
+        crate::command_routes::refuse_listed(Tool::Codex, text, &ground)?;
         let pick = self.pick(args)?;
         let draft = Self::draft_arg(args, args.get("draft_folder").is_some())?;
         let (session, folder) = match (args.get("id"), args.get("draft_folder")) {
@@ -581,6 +589,10 @@ use slow::{send_error, sent_json, Named};
 )]
 #[path = "ops_tests.rs"]
 pub mod tests;
+
+#[cfg(test)]
+#[path = "command_tests.rs"]
+mod command_tests;
 
 #[cfg(test)]
 #[path = "fence_tests.rs"]

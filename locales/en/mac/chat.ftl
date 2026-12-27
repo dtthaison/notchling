@@ -621,6 +621,8 @@ chat-slash-terminal = { $command } opens in { $tool }'s terminal.
 chat-slash-not-loaded = Commands appear once this session is open.
 # Said when the session's commands live on another machine or in another account's folder.
 chat-slash-not-here = Commands of this session can't be listed from this Mac.
+# Said when a session is open in the tool's own app. $tool is the tool's name, such as Antigravity.
+chat-slash-in-app = Commands of a session open in the { $tool } app can't be listed here.
 chat-slash-compact-unavailable = Compact isn't available in this session.
 chat-slash-compact-busy = Compact waits until the turn ends.
 # Said when Notchling Agent was asked to compact, changed nothing and gave no reason.

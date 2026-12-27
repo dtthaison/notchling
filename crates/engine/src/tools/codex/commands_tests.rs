@@ -61,14 +61,14 @@ fn the_terminal_runs_codex_on_the_session() {
 #[test]
 fn the_list_is_codex_0_166s() {
     let commands = all();
-    assert_eq!(commands.len(), 42);
+    assert_eq!(commands.len(), 43);
     assert_eq!(commands[0].name, "model");
-    assert_eq!(commands.last().map(|c| c.name.as_str()), Some("quit"));
+    assert_eq!(commands.last().map(|c| c.name.as_str()), Some("exit"));
     assert!(commands.iter().all(|c| c.argument_hint.is_none()));
     let mut names: Vec<_> = commands.iter().map(|c| c.name.clone()).collect();
     names.sort();
     names.dedup();
-    assert_eq!(names.len(), 42, "no name twice");
+    assert_eq!(names.len(), 43, "no name twice");
 }
 
 #[test]
@@ -112,8 +112,8 @@ fn saved_prompts_follow_codexs_own_commands_sorted() {
     std::fs::write(dir.join("empty.md"), "").expect("write");
     std::fs::write(dir.join("notes.txt"), "not a prompt").expect("write");
     let commands = available(&home);
-    assert_eq!(commands.len(), 42 + 3);
-    let tail: Vec<_> = commands[42..]
+    assert_eq!(commands.len(), 43 + 3);
+    let tail: Vec<_> = commands[43..]
         .iter()
         .map(|c| (c.name.as_str(), c.description.as_str()))
         .collect();
@@ -125,6 +125,6 @@ fn saved_prompts_follow_codexs_own_commands_sorted() {
             ("prompts:empty", "your saved prompt")
         ]
     );
-    assert_eq!(available(&home.join("missing")).len(), 42);
+    assert_eq!(available(&home.join("missing")).len(), 43);
     let _ = std::fs::remove_dir_all(&home);
 }

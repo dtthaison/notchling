@@ -69,11 +69,12 @@ fn every_change_has_its_own_word() {
         },
         Change::Config,
         Change::Closed,
+        Change::Compacted { error: None },
     ]
     .iter()
     .map(word)
     .collect();
-    assert_eq!(words.len(), 9);
+    assert_eq!(words.len(), 10);
 }
 
 #[test]

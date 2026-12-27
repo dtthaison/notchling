@@ -1,8 +1,8 @@
 use super::{text_of, Action, SessionAsks, Target};
 use crate::command_routes;
-use notchling_engine::contract::commands::{Command, NotLoaded};
+use notchling_engine::contract::commands::{Command, NotLoaded, SlashRoute};
 use notchling_engine::contract::{Tool, ToolCommands};
-use notchling_local_api::{ApiError, Caller};
+use notchling_local_api::{ApiError, Caller, ClientKind, Tier};
 use serde_json::{json, Value};
 
 const COMMANDS_USAGE: &str = "session.commands takes {\"id\": text}";
@@ -32,13 +32,24 @@ impl SessionAsks {
         let who = self.consent.who(caller);
         self.check_org(&who, &target.folder)?;
         let tool = Self::tool_of_target(&target)?;
+        let from_app = caller.tier == Tier::App && caller.client == ClientKind::App;
+        if !from_app && !who.verified {
+            return Ok(json!({"id": target.id, "tool": target.tool,
+                "reason": "no_session", "commands": []}));
+        }
         let commands = self
             .listed(&target)
             .ok_or_else(command_routes::not_here)?
-            .map_err(|NotLoaded| command_routes::not_loaded())?;
+            .map_err(|why| command_routes::not_loaded(why, tool))?;
         let rows: Vec<Value> = commands
             .iter()
-            .map(|c| c.to_json(tool.slash_route(&c.name, "")))
+            .map(|c| {
+                let mut row = c.to_json(tool.slash_route(&c.name, ""));
+                if let Some(route) = tool.slash_route_with_value(&c.name) {
+                    row["routeWithValue"] = json!(SlashRoute::kind(route));
+                }
+                row
+            })
             .collect();
         Ok(json!({"id": target.id, "tool": target.tool, "commands": rows}))
     }

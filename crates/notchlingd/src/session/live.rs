@@ -142,6 +142,26 @@ pub(crate) fn commands_are_here(remote: bool, config_dir: Option<&str>) -> bool 
     !remote && config_dir.is_none()
 }
 
+pub(crate) fn commands_of(
+    target: &Target,
+    config_dir: Option<&str>,
+    home: &std::path::Path,
+    codex_home: Option<&std::path::Path>,
+    state: Option<&Value>,
+) -> Option<Result<Vec<Command>, NotLoaded>> {
+    if target.remote {
+        return None;
+    }
+    let ground = Ground {
+        claude_dir: config_dir.map(Path::new),
+        codex_home,
+        state,
+        ..Ground::at(home, &target.folder)
+    };
+    use notchling_engine::contract::ToolCommands;
+    Some(notchling_engine::contract::Tool::parse(target.tool)?.commands(&ground))
+}
+
 fn target_of(agent: Agent) -> Option<Target> {
     let tool = tool_of(&agent.id)?;
     let state = if agent.can_resume() {
@@ -318,22 +338,24 @@ impl Directory for LiveDirectory {
         self.catalog.as_ref()?.instead_of(model)
     }
 
+    fn judges_unknown(&self, target: &Target) -> bool {
+        let own = self.agent(&target.id).and_then(|a| a.config_dir);
+        commands_are_here(target.remote, own.as_deref())
+    }
+
     fn commands(
         &self,
         target: &Target,
         state: Option<&Value>,
     ) -> Option<Result<Vec<Command>, NotLoaded>> {
         let own = self.agent(&target.id).and_then(|a| a.config_dir);
-        if !commands_are_here(target.remote, own.as_deref()) {
-            return None;
-        }
-        let ground = Ground {
-            codex_home: self.codex_home.as_deref(),
+        commands_of(
+            target,
+            own.as_deref(),
+            self.roots.main_dir.parent()?,
+            self.codex_home.as_deref(),
             state,
-            ..Ground::at(self.roots.main_dir.parent()?, &target.folder)
-        };
-        use notchling_engine::contract::ToolCommands;
-        Some(notchling_engine::contract::Tool::parse(target.tool)?.commands(&ground))
+        )
     }
 
     fn account_dir(&self, account: &str) -> Option<Option<String>> {

@@ -26,7 +26,7 @@ const STEPS: &str = r#"
 '{binary}' session commands <id> --json
 ```
 
-Lists the slash commands of a session of any tool, each with its `route`: `message`, `terminal`, `option`, `app` or `compact`. `session command` asks on a card to run a `message`, `option` or `compact` one; the others are refused with the reason. A word that isn't in the list is `unknown_command`. Antigravity has no list until its session is open (`not_loaded`).
+Lists the slash commands of a session of any tool, each with its `route`: `message`, `terminal`, `option`, `app` or `compact` (`routeWithValue` when a value changes it, as with `/model opus`). `session command` asks on a card to run a `message`, `option` or `compact` one; the others are refused with the reason, so no Codex command runs this way. A word that isn't in the list is `unknown_command`, except for Claude Code: it goes to the card, which says Notchling doesn't know it. An Antigravity session has no list until it is open (`not_loaded`), and none while it is open in the Antigravity app (`not_here`).
 
 ## Whose session it is
 

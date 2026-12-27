@@ -1,7 +1,8 @@
-use super::tests::{methods, responder, rig, rig_with, say, started, until};
+use super::tests::{methods, responder, rig, rig_with, say, started, until, Rig};
 use super::*;
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner, Responder};
 use serde_json::json;
+use std::sync::atomic::Ordering;
 
 fn announcing(reply: Option<Value>) -> Responder {
     let plain = responder();
@@ -100,4 +101,45 @@ fn a_running_compaction_is_busy_but_is_not_a_turn() {
     let asked = host.requests("session/compact")[0]["id"].clone();
     answered(&host, &asked, json!({"result": {"compacted": true}}));
     until("the compaction to end", || !rig.runner.is_working(&id));
+}
+
+fn waiting_rig() -> Rig {
+    let mut rig = rig_with(FakeSpawner::with_responder(announcing(None)));
+    let wait = Duration::from_millis(100);
+    rig.runner = rig.runner.waits(wait, Duration::from_secs(5));
+    rig
+}
+
+fn told(rig: &Rig, words: &str) -> usize {
+    let heard = rig.events.all();
+    heard
+        .iter()
+        .filter(|change| format!("{change:?}").contains(words))
+        .count()
+}
+
+#[test]
+fn a_late_refusal_is_published() {
+    let rig = waiting_rig();
+    let (id, host) = started(&rig);
+    rig.runner.compact(&id, "").unwrap();
+    let asked = host.requests("session/compact")[0]["id"].clone();
+    let refusal = json!({"error": {"code": -32603, "message": "no summary came"}});
+    answered(&host, &asked, refusal);
+    until("the refusal to be told", || {
+        told(&rig, "no summary came") == 1
+    });
+}
+
+#[test]
+fn a_compaction_never_answered_has_a_limit() {
+    let rig = waiting_rig();
+    let (id, _host) = started(&rig);
+    rig.runner.compact(&id, "").unwrap();
+    rig.clock.fetch_add(3_600, Ordering::SeqCst);
+    rig.runner.reap();
+    until("the compaction to be given up", || {
+        !rig.runner.is_working(&id)
+    });
+    until("the limit to be told", || told(&rig, "answer in time") == 1);
 }

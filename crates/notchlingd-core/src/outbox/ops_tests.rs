@@ -393,7 +393,9 @@ fn edit_into_a_menu_command_is_refused() {
     );
     assert_eq!(r.store.get(&id).unwrap().unwrap().text, "hello");
     let codex = id_of(&send(&r, "codex:t1", "hello"));
-    call(&r, ops::OUTBOX_EDIT, json!({"id": codex, "text": "/mcp"})).unwrap();
+    let edit = json!({"id": codex, "text": "/mcp"});
+    let (refused, _) = code(call(&r, ops::OUTBOX_EDIT, edit));
+    assert_eq!(refused, ErrorCode::BadRequest);
 }
 
 #[test]

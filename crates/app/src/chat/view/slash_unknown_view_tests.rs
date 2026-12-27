@@ -10,6 +10,7 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 
 use super::super::ChatView;
+use crate::accounts::model::CODEX;
 use crate::actions::{Actions, Transport};
 use crate::chat::data::DataRoot;
 use crate::mac::shell::AppActions;
@@ -123,6 +124,45 @@ fn send_anyway_sends_the_command_as_typed(cx: &mut TestAppContext) {
         sent(&calls),
         [json!({"id": row, "text": "/approve c320237"})]
     );
+}
+
+fn open_codex_draft(chat: &Entity<ChatView>, window: &mut VisualTestContext) {
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.open_draft(CODEX, "work/codex-draft", None, cx)
+        })
+    });
+    settle(window);
+}
+
+fn codex_sends(calls: &Calls) -> Vec<String> {
+    calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.0 == "codex.send")
+        .filter_map(|c| c.1["text"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[gpui::test]
+fn a_command_codex_would_read_as_text_is_held_and_never_sent_as_typed(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx);
+    open_codex_draft(&chat, &mut window);
+    type_text(&chat, &mut window, "/review");
+    assert_eq!(codex_sends(&calls), Vec::<String>::new());
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert_eq!(view.tools.editor.read(cx).text(), "/review");
+        assert!(view.tools.unknown_slash.is_some());
+    });
+    window.update(|_, cx| chat.update(cx, |view, cx| view.send_anyway(cx)));
+    settle(&mut window);
+    assert_eq!(codex_sends(&calls), Vec::<String>::new());
+    window.update(|_, cx| chat.update(cx, |view, cx| view.send_as_text(cx)));
+    settle(&mut window);
+    let text = format!("{} /review", t::chat::slash_text_lead());
+    assert_eq!(codex_sends(&calls), [text]);
 }
 
 #[gpui::test]

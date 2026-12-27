@@ -1,12 +1,12 @@
 use super::host::Live;
 use super::live::{closed, Dial, Inner, ACCEPT_WAIT, LOAD_WAIT, REPLY_WAIT, WIRE_WAIT};
 use super::sink::{deliver, Clock, Delivery, Pick, Route, RunError, Sink, Timing};
-use super::state::{Phase, NAME};
+use super::state::{Phase, St, NAME};
 use crate::tools::acp::{ConfigOption, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -35,6 +35,42 @@ impl Asked {
         let answer = self.0.recv_timeout(REPLY_WAIT.min(within));
         answer.map_err(|_| late())?.map_err(RunError::Refused)
     }
+}
+
+pub struct Compacting {
+    live: Arc<Live>,
+    answer: Receiver<Result<(), String>>,
+    wait: Duration,
+}
+
+impl Compacting {
+    pub fn wait(self) -> Result<(), RunError> {
+        let outcome = match self.answer.recv_timeout(self.wait) {
+            Ok(outcome) => outcome,
+            Err(RecvTimeoutError::Disconnected) => Err(closed()),
+            Err(RecvTimeoutError::Timeout) => {
+                let mut st = self.live.lock();
+                match self.answer.try_recv() {
+                    Ok(outcome) => outcome,
+                    Err(TryRecvError::Disconnected) => Err(closed()),
+                    Err(TryRecvError::Empty) => {
+                        st.compaction_left();
+                        Ok(())
+                    }
+                }
+            }
+        };
+        outcome.map_err(RunError::Refused)
+    }
+}
+
+fn compaction_outcome(result: Result<Value, String>) -> Result<(), String> {
+    let reply = result?;
+    if reply["compacted"].as_bool() != Some(false) {
+        return Ok(());
+    }
+    let why = reply["reason"].as_str().map(String::from);
+    Err(why.unwrap_or_else(|| crate::words::chat::slash_compact_nothing().to_string()))
 }
 
 #[derive(Clone)]
@@ -217,6 +253,10 @@ impl Runner {
     }
 
     pub fn compact(&self, id: &str, focus: &str) -> Result<(), RunError> {
+        self.ask_compact(id, focus)?.wait()
+    }
+
+    pub fn ask_compact(&self, id: &str, focus: &str) -> Result<Compacting, RunError> {
         let live = self.inner.host(id).ok_or(RunError::Closing)?;
         self.settled(&live, self.inner.reply_wait)?;
         let wire = self.inner.wired(&live)?;
@@ -235,21 +275,17 @@ impl Runner {
             "session/compact",
             params,
             Box::new(move |result| {
-                host.lock().compaction_answered((inner.now)());
-                let _ = tx.send(result);
+                let outcome = compaction_outcome(result);
+                let mut st = host.lock();
+                let _ = tx.send(outcome.clone());
+                st.compaction_answered((inner.now)(), outcome.err());
             }),
         );
-        match answer.recv_timeout(self.inner.reply_wait) {
-            Ok(Ok(reply)) if reply["compacted"].as_bool() == Some(false) => {
-                let why = reply["reason"].as_str().map(String::from);
-                Err(RunError::Refused(why.unwrap_or_else(|| {
-                    crate::words::chat::slash_compact_nothing().to_string()
-                })))
-            }
-            Ok(Err(why)) => Err(RunError::Refused(why)),
-            Err(RecvTimeoutError::Disconnected) => Err(RunError::Refused(closed())),
-            Ok(Ok(_)) | Err(RecvTimeoutError::Timeout) => Ok(()),
-        }
+        Ok(Compacting {
+            live,
+            answer,
+            wait: self.inner.reply_wait,
+        })
     }
 
     pub fn turn_runs(&self, id: &str) -> bool {
@@ -346,7 +382,10 @@ impl Runner {
         let timing = inner.timing;
         for live in self.all() {
             let late = format!("{NAME} didn't answer in time.");
-            if inner.finish_if(&live, Some(late), |st| st.overdue(now, timing.load)) {
+            let overdue = |st: &St| {
+                st.overdue(now, timing.load) || st.compaction_overdue(now, timing.compact)
+            };
+            if inner.finish_if(&live, Some(late), overdue) {
                 continue;
             }
             if live.unborn() {

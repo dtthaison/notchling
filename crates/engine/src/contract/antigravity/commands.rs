@@ -15,6 +15,10 @@ impl Commands for AntigravityCommands {
 
     fn list(&self, ground: &Ground<'_>) -> Result<Vec<Command>, NotLoaded> {
         let text = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).map(String::from);
+        let in_app = |state: &Value| state.get("app").and_then(Value::as_bool) == Some(true);
+        if ground.state.is_some_and(in_app) {
+            return Err(NotLoaded::InApp);
+        }
         let listed: Vec<Command> = ground
             .state
             .and_then(|state| state.get("commands"))
@@ -33,7 +37,7 @@ impl Commands for AntigravityCommands {
             })
             .collect();
         if listed.is_empty() {
-            return Err(NotLoaded);
+            return Err(NotLoaded::NotOpen);
         }
         Ok(listed)
     }

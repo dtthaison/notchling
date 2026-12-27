@@ -22,3 +22,32 @@ fn the_defaults_come_from_the_settings_beside_the_endpoints_file() {
     assert_eq!(got.mode.as_deref(), Some("edits"));
     assert_eq!(defaults_beside(None), Defaults::default());
 }
+
+#[test]
+fn a_session_on_an_added_account_lists_the_commands_of_its_config_folder() {
+    let tmp = TempDir::new("live-lane-commands");
+    for file in [
+        "lane/commands/lane-only.md",
+        "home/.claude/commands/main-only.md",
+    ] {
+        let path = tmp.path(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "body\n").unwrap();
+    }
+    let target = Target {
+        id: "0a1b2c3d".to_string(),
+        tool: "claude",
+        folder: tmp.path("work").to_string_lossy().into_owned(),
+        name: "api".to_string(),
+        remote: false,
+        state: TargetState::Running,
+        also: Vec::new(),
+    };
+    let lane = tmp.path("lane").to_string_lossy().into_owned();
+    let listed = commands_of(&target, Some(&lane), &tmp.path("home"), None, None)
+        .expect("listed from this Mac")
+        .expect("loaded");
+    let has = |name: &str| listed.iter().any(|c| c.name == name);
+    assert!(has("lane-only"));
+    assert!(!has("main-only"));
+}

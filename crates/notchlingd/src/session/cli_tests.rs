@@ -433,5 +433,11 @@ fn a_command_list_prints_one_line_a_command_with_where_it_goes() {
          /mode  [sets mode]  Show or change the mode\n\
          /model  [app: model_picker]  Pick"
     );
+    let both = json!({"commands": [{"name": "effort", "description": "Set", "route": "terminal",
+        "routeWithValue": "message", "available": true}]});
+    assert_eq!(
+        command_lines(&both),
+        "/effort  [terminal, message with a value]  Set"
+    );
     assert_eq!(command_lines(&json!({"commands": []})), "No commands.");
 }

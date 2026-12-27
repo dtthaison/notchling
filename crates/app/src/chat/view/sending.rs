@@ -243,6 +243,7 @@ impl ChatView {
     fn handled_by_the_app(&self, session: &Session, text: &str, anyway: bool) -> bool {
         super::tool::adapter(session).handles_here(self, session, text)
             || (!anyway && self.unknown_slash_word(session, text).is_some())
+            || self.command_note_for(session, text).is_some()
     }
 
     pub(super) fn reply_request(&self, session: &Session, text: &str) -> Request {

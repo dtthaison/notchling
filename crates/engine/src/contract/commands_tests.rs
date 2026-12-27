@@ -41,6 +41,28 @@ fn a_line_splits_into_the_name_and_the_rest() {
     assert_eq!(split("/compact\nkeep tests"), ("compact", "keep tests"));
 }
 
+#[test]
+fn a_space_after_the_slash_is_read_one_way_everywhere() {
+    use crate::control::slash::{opens_menu, word_of};
+    assert_eq!(word_of("/ compact keep"), Some("compact"));
+    assert_eq!(split("/ compact keep"), ("compact", "keep"));
+    assert!(opens_menu("/ plugin"));
+    assert_eq!(route(Tool::Notchling, "/ compact"), SlashRoute::Compact);
+    assert_eq!(route(Tool::Codex, "/ review"), SlashRoute::Terminal);
+}
+
+#[test]
+fn every_codex_command_with_a_route_of_its_own_is_listed() {
+    let dir = TempDir::new("commands-codex-exit");
+    let home = dir.path("home");
+    let listed = Tool::Codex
+        .commands(&Ground::at(&home, ""))
+        .expect("listed");
+    for name in ["model", "new", "clear", "delete", "quit", "exit"] {
+        assert!(listed.iter().any(|c| c.name == name), "{name}");
+    }
+}
+
 fn routes_of(tool: Tool) -> &'static [(&'static str, SlashRoute)] {
     use SlashRoute::{App, Compact, Message, Option, Terminal};
     match tool {
@@ -222,7 +244,7 @@ fn antigravity_has_no_list_before_the_session_loaded() {
             state: state.as_ref(),
             ..Ground::at(&home, "")
         };
-        assert_eq!(Tool::Antigravity.commands(&ground), Err(NotLoaded));
+        assert_eq!(Tool::Antigravity.commands(&ground), Err(NotLoaded::NotOpen));
     }
 }
 

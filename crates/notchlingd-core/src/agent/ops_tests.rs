@@ -261,6 +261,7 @@ fn compacting(answer: Value) -> Responder {
             "initialize" => {
                 json!({"agentCapabilities": {"_meta": {"notchling": {"compact": true}}}})
             }
+            "session/compact" if answer.is_null() => return,
             "session/compact" => answer.clone(),
             _ => return plain(message, host),
         };
@@ -347,4 +348,27 @@ fn a_compaction_with_nothing_to_do_says_why() {
     let id = w.start()["session"].as_str().unwrap().to_string();
     let e = w.run(&id, "/compact").unwrap_err();
     assert!(e.message.contains("Nothing to shorten"), "{}", e.message);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_waiting_compaction_does_not_hold_up_stop() {
+    let w = world_answering(true, compacting(Value::Null));
+    let id = w.start()["session"].as_str().unwrap().to_string();
+    std::thread::scope(|scope| {
+        let compaction = scope.spawn(|| w.run(&id, "/compact"));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while w.asked("session/compact").is_empty() {
+            assert!(std::time::Instant::now() < until, "compact was never asked");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let began = std::time::Instant::now();
+        w.call(ops::SESSION_STOP, json!({"id": id})).unwrap();
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(5),
+            "stop waited {:?}",
+            began.elapsed()
+        );
+        compaction.join().unwrap().ok();
+    });
 }

@@ -1,5 +1,8 @@
-use notchling_engine::contract::commands::{AppAction, SlashRoute};
-use notchling_engine::contract::Tool;
+use notchling_engine::contract::commands::{
+    split, unknown_among, AppAction, Ground, NotLoaded, SlashRoute,
+};
+use notchling_engine::contract::{Tool, ToolCommands};
+use notchling_engine::control::slash::word_of;
 use notchling_local_api::ApiError;
 use notchling_locale as t;
 use serde_json::{json, Value};
@@ -19,8 +22,11 @@ fn routed(mut error: ApiError, route: SlashRoute) -> ApiError {
     error
 }
 
-pub(crate) fn not_loaded() -> ApiError {
-    refused(t::chat::slash_not_loaded(), "not_loaded")
+pub(crate) fn not_loaded(why: NotLoaded, tool: Tool) -> ApiError {
+    match why {
+        NotLoaded::NotOpen => refused(t::chat::slash_not_loaded(), "not_loaded"),
+        NotLoaded::InApp => refused(t::chat::slash_in_app(tool.title()), "not_here"),
+    }
 }
 
 pub(crate) fn not_here() -> ApiError {
@@ -55,28 +61,27 @@ pub(crate) fn use_command(name: &str, route: SlashRoute) -> ApiError {
 }
 
 pub(crate) fn for_the_app(tool: Tool, name: &str, route: SlashRoute) -> Option<ApiError> {
-    let command = format!("/{name}");
-    let error = match route {
-        SlashRoute::Terminal => refused(
-            t::chat::slash_terminal(&command, tool.title()),
-            "needs_terminal",
-        ),
-        SlashRoute::App(AppAction::ModelPicker) => {
-            refused(t::chat::slash_model_picker(&command), "app_action")
-        }
-        SlashRoute::App(AppAction::NewSession) => {
-            refused(t::chat::slash_new_session(&command), "app_action")
-        }
-        SlashRoute::App(AppAction::DeleteSession) => {
-            refused(t::chat::slash_delete(&command), "app_action")
-        }
-        SlashRoute::App(AppAction::Nothing) => {
-            refused(t::chat::slash_nothing(&command), "app_action")
-        }
-        SlashRoute::App(AppAction::Chrome)
-        | SlashRoute::Message
-        | SlashRoute::Option(_)
-        | SlashRoute::Compact => return None,
+    if !matches!(route, SlashRoute::Terminal | SlashRoute::App(_)) {
+        return None;
+    }
+    let (words, reason) = route.refusal(name, tool.title())?;
+    Some(routed(refused(words, reason), route))
+}
+
+pub(crate) fn refuse_listed(tool: Tool, text: &str, ground: &Ground<'_>) -> Result<(), ApiError> {
+    if word_of(text).is_none() {
+        return Ok(());
+    }
+    let (name, rest) = split(text);
+    let route = tool.slash_route(name, rest);
+    if route == SlashRoute::Message || route == SlashRoute::App(AppAction::Chrome) {
+        return Ok(());
+    }
+    let Ok(listed) = tool.commands(ground) else {
+        return Ok(());
     };
-    Some(routed(error, route))
+    if unknown_among(text, &listed).is_some() {
+        return Ok(());
+    }
+    Err(for_the_app(tool, name, route).unwrap_or_else(|| use_command(name, route)))
 }
