@@ -245,285 +245,301 @@ pub mod words {
             REVIEW_UNKNOWN.get()
         }
 
+        pub const SHADOW_APP_NEEDS_BASICS: Text = Text(907, 48);
+
+        pub fn shadow_app_needs_basics() -> &'static str {
+            SHADOW_APP_NEEDS_BASICS.get()
+        }
+
+        pub const SHADOW_APP_NEEDS_RESULTS: Text = Text(907, 49);
+
+        pub fn shadow_app_needs_results() -> &'static str {
+            SHADOW_APP_NEEDS_RESULTS.get()
+        }
+
         pub fn shadow_branch_unreadable(why: &str) -> String {
-            crate::format(Text(907, 48), &[Arg::Str(why)])
+            crate::format(Text(907, 50), &[Arg::Str(why)])
         }
 
         pub fn shadow_checks_unreadable(why: &str) -> String {
-            crate::format(Text(907, 49), &[Arg::Str(why)])
+            crate::format(Text(907, 51), &[Arg::Str(why)])
         }
 
         pub fn shadow_file_broken(file: &str) -> String {
-            crate::format(Text(907, 50), &[Arg::Str(file)])
+            crate::format(Text(907, 52), &[Arg::Str(file)])
         }
 
         pub fn shadow_file_unreadable(file: &str, why: &str) -> String {
-            crate::format(Text(907, 51), &[Arg::Str(file), Arg::Str(why)])
+            crate::format(Text(907, 53), &[Arg::Str(file), Arg::Str(why)])
         }
 
-        pub const SHADOW_HINT: Text = Text(907, 52);
+        pub const SHADOW_HINT: Text = Text(907, 54);
 
         pub fn shadow_hint() -> &'static str {
             SHADOW_HINT.get()
         }
 
         pub fn shadow_more(more: &str) -> String {
-            crate::format(Text(907, 53), &[Arg::Str(more)])
+            crate::format(Text(907, 55), &[Arg::Str(more)])
         }
 
-        pub const SHADOW_NEEDS_CHECKS: Text = Text(907, 54);
+        pub const SHADOW_NEEDS_CHECKS: Text = Text(907, 56);
 
         pub fn shadow_needs_checks() -> &'static str {
             SHADOW_NEEDS_CHECKS.get()
         }
 
         pub fn shadow_no_app(file: &str) -> String {
-            crate::format(Text(907, 55), &[Arg::Str(file)])
+            crate::format(Text(907, 57), &[Arg::Str(file)])
+        }
+
+        pub fn shadow_status(why: &str) -> String {
+            crate::format(Text(907, 58), &[Arg::Str(why)])
         }
 
         pub fn shadow_too_long(seconds: &str) -> String {
-            crate::format(Text(907, 56), &[Arg::Str(seconds)])
+            crate::format(Text(907, 59), &[Arg::Str(seconds)])
         }
 
         pub fn shadow_too_many(most: &str) -> String {
-            crate::format(Text(907, 57), &[Arg::Str(most)])
+            crate::format(Text(907, 60), &[Arg::Str(most)])
         }
 
         pub fn sources_from_checks(sets: &str, names: &str) -> String {
-            crate::format(Text(907, 58), &[Arg::Str(sets), Arg::Str(names)])
+            crate::format(Text(907, 61), &[Arg::Str(sets), Arg::Str(names)])
         }
 
-        pub const SOURCES_FROM_DELIVERY: Text = Text(907, 59);
+        pub const SOURCES_FROM_DELIVERY: Text = Text(907, 62);
 
         pub fn sources_from_delivery() -> &'static str {
             SOURCES_FROM_DELIVERY.get()
         }
 
-        pub const SOURCES_HEADING: Text = Text(907, 60);
+        pub const SOURCES_HEADING: Text = Text(907, 63);
 
         pub fn sources_heading() -> &'static str {
             SOURCES_HEADING.get()
         }
 
-        pub const SOURCES_PR: Text = Text(907, 61);
+        pub const SOURCES_PR: Text = Text(907, 64);
 
         pub fn sources_pr() -> &'static str {
             SOURCES_PR.get()
         }
 
-        pub const SOURCES_TRAIN: Text = Text(907, 62);
+        pub const SOURCES_TRAIN: Text = Text(907, 65);
 
         pub fn sources_train() -> &'static str {
             SOURCES_TRAIN.get()
         }
 
         pub fn sources_why_changed(set: &str) -> String {
-            crate::format(Text(907, 63), &[Arg::Str(set)])
+            crate::format(Text(907, 66), &[Arg::Str(set)])
         }
 
-        pub const SOURCES_WHY_CHECKS_BROKEN: Text = Text(907, 64);
+        pub const SOURCES_WHY_CHECKS_BROKEN: Text = Text(907, 67);
 
         pub fn sources_why_checks_broken() -> &'static str {
             SOURCES_WHY_CHECKS_BROKEN.get()
         }
 
-        pub const SOURCES_WHY_CI_BROKEN: Text = Text(907, 65);
+        pub const SOURCES_WHY_CI_BROKEN: Text = Text(907, 68);
 
         pub fn sources_why_ci_broken() -> &'static str {
             SOURCES_WHY_CI_BROKEN.get()
         }
 
-        pub const SOURCES_WHY_NO_CHECKS_FILE: Text = Text(907, 66);
+        pub const SOURCES_WHY_NO_CHECKS_FILE: Text = Text(907, 69);
 
         pub fn sources_why_no_checks_file() -> &'static str {
             SOURCES_WHY_NO_CHECKS_FILE.get()
         }
 
-        pub const SOURCES_WHY_NO_CI: Text = Text(907, 67);
+        pub const SOURCES_WHY_NO_CI: Text = Text(907, 70);
 
         pub fn sources_why_no_ci() -> &'static str {
             SOURCES_WHY_NO_CI.get()
         }
 
-        pub const SOURCES_WHY_NO_FOLDER: Text = Text(907, 68);
+        pub const SOURCES_WHY_NO_FOLDER: Text = Text(907, 71);
 
         pub fn sources_why_no_folder() -> &'static str {
             SOURCES_WHY_NO_FOLDER.get()
         }
 
-        pub const SOURCES_WHY_NO_MAIN_CHECKOUT: Text = Text(907, 69);
+        pub const SOURCES_WHY_NO_MAIN_CHECKOUT: Text = Text(907, 72);
 
         pub fn sources_why_no_main_checkout() -> &'static str {
             SOURCES_WHY_NO_MAIN_CHECKOUT.get()
         }
 
         pub fn sources_why_not_approved(set: &str) -> String {
-            crate::format(Text(907, 70), &[Arg::Str(set)])
+            crate::format(Text(907, 73), &[Arg::Str(set)])
         }
 
-        pub const SOURCES_WHY_OTHER_PATH: Text = Text(907, 71);
+        pub const SOURCES_WHY_OTHER_PATH: Text = Text(907, 74);
 
         pub fn sources_why_other_path() -> &'static str {
             SOURCES_WHY_OTHER_PATH.get()
         }
 
         pub fn sources_why_set_broken(set: &str) -> String {
-            crate::format(Text(907, 72), &[Arg::Str(set)])
+            crate::format(Text(907, 75), &[Arg::Str(set)])
         }
 
-        pub const STILL_SWITCH_ON: Text = Text(907, 73);
+        pub const STILL_SWITCH_ON: Text = Text(907, 76);
 
         pub fn still_switch_on() -> &'static str {
             STILL_SWITCH_ON.get()
         }
 
-        pub const STILL_SWITCH_UNKNOWN: Text = Text(907, 74);
+        pub const STILL_SWITCH_UNKNOWN: Text = Text(907, 77);
 
         pub fn still_switch_unknown() -> &'static str {
             STILL_SWITCH_UNKNOWN.get()
         }
 
-        pub const SWITCH_ALREADY_ON: Text = Text(907, 75);
+        pub const SWITCH_ALREADY_ON: Text = Text(907, 78);
 
         pub fn switch_already_on() -> &'static str {
             SWITCH_ALREADY_ON.get()
         }
 
-        pub const SWITCH_DONE: Text = Text(907, 76);
+        pub const SWITCH_DONE: Text = Text(907, 79);
 
         pub fn switch_done() -> &'static str {
             SWITCH_DONE.get()
         }
 
-        pub const SWITCH_NOTHING_TO_CHANGE: Text = Text(907, 77);
+        pub const SWITCH_NOTHING_TO_CHANGE: Text = Text(907, 80);
 
         pub fn switch_nothing_to_change() -> &'static str {
             SWITCH_NOTHING_TO_CHANGE.get()
         }
 
         pub fn train_broken_detail(reason: &str) -> String {
-            crate::format(Text(907, 78), &[Arg::Str(reason)])
+            crate::format(Text(907, 81), &[Arg::Str(reason)])
         }
 
         pub fn train_broken_lowered_detail(reason: &str) -> String {
-            crate::format(Text(907, 79), &[Arg::Str(reason)])
-        }
-
-        pub fn train_ejected_detail(reason: &str) -> String {
-            crate::format(Text(907, 80), &[Arg::Str(reason)])
-        }
-
-        pub fn train_ejected_title(pr: &str, project: &str) -> String {
-            crate::format(Text(907, 81), &[Arg::Str(pr), Arg::Str(project)])
-        }
-
-        pub fn train_held_detail(reason: &str) -> String {
             crate::format(Text(907, 82), &[Arg::Str(reason)])
         }
 
+        pub fn train_ejected_detail(reason: &str) -> String {
+            crate::format(Text(907, 83), &[Arg::Str(reason)])
+        }
+
+        pub fn train_ejected_title(pr: &str, project: &str) -> String {
+            crate::format(Text(907, 84), &[Arg::Str(pr), Arg::Str(project)])
+        }
+
+        pub fn train_held_detail(reason: &str) -> String {
+            crate::format(Text(907, 85), &[Arg::Str(reason)])
+        }
+
         pub fn train_held_title(project: &str) -> String {
-            crate::format(Text(907, 83), &[Arg::Str(project)])
+            crate::format(Text(907, 86), &[Arg::Str(project)])
         }
 
         pub fn train_landed_detail(sha: &str, list: &str) -> String {
-            crate::format(Text(907, 84), &[Arg::Str(sha), Arg::Str(list)])
+            crate::format(Text(907, 87), &[Arg::Str(sha), Arg::Str(list)])
         }
 
         pub fn train_landed_title(count: impl Into<Num>, project: &str) -> String {
-            crate::format(Text(907, 85), &[Arg::Num(count.into()), Arg::Str(project)])
+            crate::format(Text(907, 88), &[Arg::Num(count.into()), Arg::Str(project)])
         }
 
-        pub const TRAIN_RESUME: Text = Text(907, 86);
+        pub const TRAIN_RESUME: Text = Text(907, 89);
 
         pub fn train_resume() -> &'static str {
             TRAIN_RESUME.get()
         }
 
         pub fn train_reverted_detail(pr: &str, list: &str, sha: &str) -> String {
-            crate::format(Text(907, 87), &[Arg::Str(pr), Arg::Str(list), Arg::Str(sha)])
+            crate::format(Text(907, 90), &[Arg::Str(pr), Arg::Str(list), Arg::Str(sha)])
         }
 
         pub fn train_reverted_title(project: &str) -> String {
-            crate::format(Text(907, 88), &[Arg::Str(project)])
+            crate::format(Text(907, 91), &[Arg::Str(project)])
         }
 
-        pub const UNKNOWN_CHECKS_HEADING: Text = Text(907, 89);
+        pub const UNKNOWN_CHECKS_HEADING: Text = Text(907, 92);
 
         pub fn unknown_checks_heading() -> &'static str {
             UNKNOWN_CHECKS_HEADING.get()
         }
 
         pub fn unknown_checks_refused(names: &str) -> String {
-            crate::format(Text(907, 90), &[Arg::Str(names)])
+            crate::format(Text(907, 93), &[Arg::Str(names)])
         }
 
         pub fn unknown_checks_refused_checks(names: &str) -> String {
-            crate::format(Text(907, 91), &[Arg::Str(names)])
+            crate::format(Text(907, 94), &[Arg::Str(names)])
         }
 
         pub fn unknown_checks_row(name: &str, field: &str) -> String {
-            crate::format(Text(907, 92), &[Arg::Str(name), Arg::Str(field)])
+            crate::format(Text(907, 95), &[Arg::Str(name), Arg::Str(field)])
         }
 
         pub fn unknown_checks_row_checks(name: &str, field: &str) -> String {
-            crate::format(Text(907, 93), &[Arg::Str(name), Arg::Str(field)])
+            crate::format(Text(907, 96), &[Arg::Str(name), Arg::Str(field)])
         }
 
         pub fn unsure_check_row(name: &str, field: &str, why: &str) -> String {
-            crate::format(Text(907, 94), &[Arg::Str(name), Arg::Str(field), Arg::Str(why)])
+            crate::format(Text(907, 97), &[Arg::Str(name), Arg::Str(field), Arg::Str(why)])
         }
 
-        pub const UNVERIFIABLE_CONFIG_UNREADABLE: Text = Text(907, 95);
+        pub const UNVERIFIABLE_CONFIG_UNREADABLE: Text = Text(907, 98);
 
         pub fn unverifiable_config_unreadable() -> &'static str {
             UNVERIFIABLE_CONFIG_UNREADABLE.get()
         }
 
         pub fn unverifiable_filtered_trigger(file: &str, filter: &str) -> String {
-            crate::format(Text(907, 96), &[Arg::Str(file), Arg::Str(filter)])
+            crate::format(Text(907, 99), &[Arg::Str(file), Arg::Str(filter)])
         }
 
-        pub const UNVERIFIABLE_GIT_FAILED: Text = Text(907, 97);
+        pub const UNVERIFIABLE_GIT_FAILED: Text = Text(907, 100);
 
         pub fn unverifiable_git_failed() -> &'static str {
             UNVERIFIABLE_GIT_FAILED.get()
         }
 
         pub fn unverifiable_local_changes(file: &str) -> String {
-            crate::format(Text(907, 98), &[Arg::Str(file)])
+            crate::format(Text(907, 101), &[Arg::Str(file)])
         }
 
-        pub const UNVERIFIABLE_NO_CHECKOUT: Text = Text(907, 99);
+        pub const UNVERIFIABLE_NO_CHECKOUT: Text = Text(907, 102);
 
         pub fn unverifiable_no_checkout() -> &'static str {
             UNVERIFIABLE_NO_CHECKOUT.get()
         }
 
         pub fn unverifiable_no_remote_branch(default: &str) -> String {
-            crate::format(Text(907, 100), &[Arg::Str(default)])
+            crate::format(Text(907, 103), &[Arg::Str(default)])
         }
 
         pub fn unverifiable_not_default_branch(branch: &str, default: &str) -> String {
-            crate::format(Text(907, 101), &[Arg::Str(branch), Arg::Str(default)])
+            crate::format(Text(907, 104), &[Arg::Str(branch), Arg::Str(default)])
         }
 
         pub fn unverifiable_not_pushed(default: &str) -> String {
-            crate::format(Text(907, 102), &[Arg::Str(default)])
+            crate::format(Text(907, 105), &[Arg::Str(default)])
         }
 
         pub fn unverifiable_refused(why: &str) -> String {
-            crate::format(Text(907, 103), &[Arg::Str(why)])
+            crate::format(Text(907, 106), &[Arg::Str(why)])
         }
 
         pub fn unverifiable_status(why: &str) -> String {
-            crate::format(Text(907, 104), &[Arg::Str(why)])
+            crate::format(Text(907, 107), &[Arg::Str(why)])
         }
 
         pub fn unverifiable_workflow_unparsable(file: &str) -> String {
-            crate::format(Text(907, 105), &[Arg::Str(file)])
+            crate::format(Text(907, 108), &[Arg::Str(file)])
         }
 
-        pub const UNVERIFIABLE_WORKFLOWS_UNREADABLE: Text = Text(907, 106);
+        pub const UNVERIFIABLE_WORKFLOWS_UNREADABLE: Text = Text(907, 109);
 
         pub fn unverifiable_workflows_unreadable() -> &'static str {
             UNVERIFIABLE_WORKFLOWS_UNREADABLE.get()
@@ -582,6 +598,8 @@ pub(super) const MODULE: Module = Module {
         "delivery-review-line-missing",
         "delivery-review-nobody",
         "delivery-review-unknown",
+        "delivery-shadow-app-needs-basics",
+        "delivery-shadow-app-needs-results",
         "delivery-shadow-branch-unreadable",
         "delivery-shadow-checks-unreadable",
         "delivery-shadow-file-broken",
@@ -590,6 +608,7 @@ pub(super) const MODULE: Module = Module {
         "delivery-shadow-more",
         "delivery-shadow-needs-checks",
         "delivery-shadow-no-app",
+        "delivery-shadow-status",
         "delivery-shadow-too-long",
         "delivery-shadow-too-many",
         "delivery-sources-from-checks",
@@ -692,6 +711,8 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(" #"), Part::Str(1), Part::Lit(": reviewed by "), Part::Str(2), Part::Lit(", written by "), Part::Str(3), Part::Lit(". Not counted: "), Part::Str(4)]),
             Body::Plain("nobody"),
             Body::Plain("unknown"),
+            Body::Plain("The GitHub App needs read access to Contents, Issues and Pull requests."),
+            Body::Plain("The GitHub App needs read access to Contents, Issues, Pull requests, Checks and Commit statuses."),
             Body::Parts(&[Part::Lit("the default branch can't be read: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("the check runs can't be read: "), Part::Str(0)]),
             Body::Parts(&[Part::Str(0), Part::Lit(" is broken")]),
@@ -700,6 +721,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(" more")]),
             Body::Plain("the App needs the Checks and Commit statuses permissions (read)"),
             Body::Parts(&[Part::Lit("there is no GitHub App: set up your organization's App, or put deliveryAppId and deliveryAppKey in "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("the last shadow pass was not complete: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("the pass took more than "), Part::Str(0), Part::Lit(" seconds")]),
             Body::Parts(&[Part::Lit("more than "), Part::Str(0), Part::Lit(" pull requests are open: only the first "), Part::Str(0), Part::Lit(" were judged")]),
             Body::Parts(&[Part::Lit(".notchling/delivery.json and Checks set "), Part::Str(0), Part::Lit(" (adds "), Part::Str(1), Part::Lit(")")]),

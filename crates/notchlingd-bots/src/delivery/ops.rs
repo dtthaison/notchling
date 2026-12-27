@@ -29,6 +29,7 @@ const DAY: u64 = 86_400;
 
 pub type Projects = Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+pub type ShadowErrors = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub struct DeliveryOps {
     source: Arc<dyn Source>,
@@ -40,6 +41,7 @@ pub struct DeliveryOps {
     states: StateCache,
     branches: Mutex<Vec<(Repo, String)>>,
     bot_triggers: std::sync::OnceLock<bot_checks::BotTriggers>,
+    shadow_errors: std::sync::OnceLock<ShadowErrors>,
 }
 
 pub(crate) struct Planned {
@@ -304,7 +306,12 @@ impl DeliveryOps {
             states: StateCache::new(),
             branches: Mutex::new(Vec::new()),
             bot_triggers: std::sync::OnceLock::new(),
+            shadow_errors: std::sync::OnceLock::new(),
         }
+    }
+
+    pub fn bind_shadow_errors(&self, errors: ShadowErrors) {
+        let _ = self.shadow_errors.set(errors);
     }
 
     pub fn bind_bot_triggers(&self, triggers: bot_checks::BotTriggers) {
@@ -561,12 +568,27 @@ impl DeliveryOps {
         Ok(json!({"projects": done, "errors": errors}))
     }
 
+    fn shadow_error(&self, project: &str) -> Option<String> {
+        self.shadow_errors.get().and_then(|of| of(project))
+    }
+
     pub fn status(&self, args: &Value) -> Result<Value, ApiError> {
         let kept =
             |e: String| ApiError::internal(format!("the delivery numbers can't be read: {e}"));
         let names = match project_arg(args)? {
             Some(name) => vec![self.resolve(&name)?.full()],
-            None => store::projects(&self.data_dir).map_err(kept)?,
+            None => {
+                let mut names = store::projects(&self.data_dir).map_err(kept)?;
+                for repo in self.targets(args)?.repos {
+                    let name = repo.full();
+                    if self.shadow_error(&name).is_some()
+                        && !names.iter().any(|n| n.eq_ignore_ascii_case(&name))
+                    {
+                        names.push(name);
+                    }
+                }
+                names
+            }
         };
         let mut rows = Vec::new();
         let mut any = false;
@@ -637,6 +659,9 @@ impl DeliveryOps {
             });
             for (key, value) in unknown {
                 row[key] = value;
+            }
+            if let Some(error) = self.shadow_error(&name) {
+                row["shadowError"] = json!(error);
             }
             rows.push(row);
         }
