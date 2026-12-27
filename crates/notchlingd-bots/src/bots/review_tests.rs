@@ -421,6 +421,17 @@ fn a_list_github_would_not_give_leaves_its_reason_on_the_run() {
 }
 
 #[test]
+fn a_reason_cut_in_the_middle_of_an_email_keeps_none_of_it() {
+    let rig = Rig::new();
+    let ctx = rig.ctx("r1");
+    rig.store.start_run(&ctx.run).unwrap();
+    let words = "word ".repeat(56);
+    ctx.keep_reason(&format!("{words}carol.jones@private.example.com"));
+    let note = rig.store.run_note("r1").unwrap().unwrap();
+    assert!(!note.contains("jones"), "{note}");
+}
+
+#[test]
 fn a_cancelled_token_reviews_nothing() {
     let rig = Rig::new();
     rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));

@@ -305,8 +305,10 @@ fn a_refused_check_keeps_the_pass_and_stops_posting_for_a_while() {
         .fail("post_check_run", SHA_A, ForgeError::denied("no_app"));
     let verifier = FakeVerifier::new("reproduced");
     let recipe = rig.recipe(Some(verifier.clone()));
-    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
-    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
+    for run in ["r1", "r2"] {
+        rig.store.start_run(&rig.ctx(run).run).unwrap();
+        assert_eq!(rig.tick(&recipe, run), RecipeOutcome::Pass);
+    }
     assert_eq!(verifier.calls(), vec![42]);
     assert!(rig.pass_of(SHA_A).is_some_and(|row| row.passed));
     assert!(rig
@@ -321,6 +323,11 @@ fn a_refused_check_keeps_the_pass_and_stops_posting_for_a_while() {
     assert_eq!(wait.until, 1_000 + FIRST_WAIT_MS);
     assert_eq!(waiting(&rig.store, "p1", 1_000).as_deref(), Some("no_app"));
     assert_eq!(waiting(&rig.store, "p1", wait.until), None);
+    for run in ["r1", "r2"] {
+        let note = rig.store.run_note(run).unwrap().expect("a note");
+        assert!(note.contains("no_app"), "{note}");
+        assert!(!note.contains(|c: char| c.is_ascii_digit()), "{note}");
+    }
     let later = wait.after_failure("no_app", wait.until);
     assert_eq!(later.fails, 2);
     assert_eq!(later.until, wait.until + 2 * FIRST_WAIT_MS);

@@ -445,6 +445,27 @@ fn status_for_a_project_with_nothing_kept_has_a_null_last() {
 }
 
 #[test]
+fn status_says_why_the_last_shadow_pass_was_not_complete() {
+    let rig = rig("shadow-error");
+    let delivery = rig.delivery(Vec::new());
+    let why = notchling_locale::delivery::shadow_app_needs_results();
+    delivery.bind_shadow_errors(Arc::new(move |project| {
+        (project == "octo/hello").then(|| why.to_string())
+    }));
+    let reply = delivery.status(&hello()).expect("status");
+    assert_eq!(reply["projects"][0]["shadowError"], why);
+    let text = crate::delivery_cli::delivery_text::status(&reply, NOW);
+    assert!(text.contains("Checks and Commit statuses."), "{text}");
+    delivery.metrics(&hello()).expect("metrics");
+    let kept = delivery.status(&hello()).expect("status");
+    assert!(crate::delivery_cli::delivery_text::status(&kept, NOW).contains(why));
+    let other = delivery
+        .status(&json!({"project": "octo/other"}))
+        .expect("status");
+    assert!(other["projects"][0].get("shadowError").is_none());
+}
+
+#[test]
 fn config_get_reads_one_key() {
     let rig = rig("get-key");
     let delivery = rig.delivery(Vec::new());

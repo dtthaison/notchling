@@ -29,6 +29,7 @@ const DAY: u64 = 86_400;
 
 pub type Projects = Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+pub type ShadowErrors = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub struct DeliveryOps {
     source: Arc<dyn Source>,
@@ -40,6 +41,7 @@ pub struct DeliveryOps {
     states: StateCache,
     branches: Mutex<Vec<(Repo, String)>>,
     bot_triggers: std::sync::OnceLock<bot_checks::BotTriggers>,
+    shadow_errors: std::sync::OnceLock<ShadowErrors>,
 }
 
 pub(crate) struct Planned {
@@ -304,7 +306,12 @@ impl DeliveryOps {
             states: StateCache::new(),
             branches: Mutex::new(Vec::new()),
             bot_triggers: std::sync::OnceLock::new(),
+            shadow_errors: std::sync::OnceLock::new(),
         }
+    }
+
+    pub fn bind_shadow_errors(&self, errors: ShadowErrors) {
+        let _ = self.shadow_errors.set(errors);
     }
 
     pub fn bind_bot_triggers(&self, triggers: bot_checks::BotTriggers) {
@@ -637,6 +644,9 @@ impl DeliveryOps {
             });
             for (key, value) in unknown {
                 row[key] = value;
+            }
+            if let Some(error) = self.shadow_errors.get().and_then(|of| of(&name)) {
+                row["shadowError"] = json!(error);
             }
             rows.push(row);
         }

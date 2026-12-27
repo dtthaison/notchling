@@ -59,6 +59,18 @@ pub struct GithubHost {
     poster: AppClient,
     jwt: Arc<dyn Jwt>,
     reads_only: bool,
+    lacks: Option<&'static str>,
+}
+
+enum NoToken {
+    GitHub(Error),
+    Host(HostError),
+}
+
+impl From<Error> for NoToken {
+    fn from(error: Error) -> NoToken {
+        NoToken::GitHub(error)
+    }
 }
 
 const READS_ONLY: &str = "this GitHub client only reads";
@@ -172,6 +184,7 @@ impl GithubHost {
             poster: AppClient::new(transport).with_permissions(posting),
             jwt,
             reads_only: false,
+            lacks: None,
         }
     }
 
@@ -185,6 +198,11 @@ impl GithubHost {
             poster: AppClient::new(transport).with_permissions(read_only(results)),
             jwt,
             reads_only: true,
+            lacks: Some(if results.is_empty() {
+                notchling_locale::delivery::shadow_app_needs_basics()
+            } else {
+                notchling_locale::delivery::shadow_app_needs_results()
+            }),
         }
     }
 
@@ -199,27 +217,27 @@ impl GithubHost {
     }
 
     fn api<'a>(&'a self, repo: &'a Repo) -> Result<Api<'a>, HostError> {
-        let token =
-            self.app
-                .token::<HostError>(repo, KEEP_FOR, || self.jwt.jwt(repo), || Ok(()))?;
-        Ok(Api {
-            app: &self.app,
-            token,
-            repo,
-        })
+        self.api_of(&self.app, repo)
+    }
+
+    fn api_of<'a>(&'a self, app: &'a AppClient, repo: &'a Repo) -> Result<Api<'a>, HostError> {
+        let jwt = || self.jwt.jwt(repo).map_err(NoToken::Host);
+        let token = app
+            .token::<NoToken>(repo, KEEP_FOR, jwt, || Ok(()))
+            .map_err(|error| match (error, self.lacks) {
+                (NoToken::GitHub(Error::Status(422)), Some(lacks)) => {
+                    HostError::NotSetUp(lacks.into())
+                }
+                (NoToken::GitHub(error), _) => error.into(),
+                (NoToken::Host(error), _) => error,
+            })?;
+        Ok(Api { app, token, repo })
     }
 }
 
 impl GithubHost {
     fn poster_api<'a>(&'a self, repo: &'a Repo) -> Result<Api<'a>, HostError> {
-        let token =
-            self.poster
-                .token::<HostError>(repo, KEEP_FOR, || self.jwt.jwt(repo), || Ok(()))?;
-        Ok(Api {
-            app: &self.poster,
-            token,
-            repo,
-        })
+        self.api_of(&self.poster, repo)
     }
 }
 

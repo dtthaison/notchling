@@ -125,6 +125,34 @@ fn a_github_token_of_the_new_shape_leaves_nothing() {
 }
 
 #[test]
+fn a_github_token_of_the_new_shape_is_masked_wherever_it_starts() {
+    for before in [r"\n", r"\t", r"\u0022", "x", "7", "_"] {
+        for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_"] {
+            let token = made_up_token(kind);
+            let text = format!(r"saw{before}{token}\n end");
+            assert!(mask::has_token(&text), "{text}");
+            nothing_left(kind, &token, &mask::text(&text));
+            nothing_left(kind, &token, &mask::args(&[text]).join(" "));
+        }
+    }
+}
+
+#[test]
+fn file_names_that_start_like_a_github_token_stay() {
+    for plain in [
+        "ghr_v0.16.2_darwin_amd64.zip",
+        "docs/ghp_migration/2026-notes.md",
+        "ghs_installation_token_format",
+        "docs/github_pat_notes.V2-2026-12-27.md",
+        "laughs_monkeyJungle-and-more-ordinary-words",
+    ] {
+        assert!(!mask::has_token(plain), "{plain}");
+        assert_eq!(mask::args(&[plain.to_string()]), [plain]);
+        assert!(!warns(&command(&[plain], &[])), "{plain}");
+    }
+}
+
+#[test]
 fn compact_json_and_curl_users_are_masked() {
     let shown = mask::args(&[
         "--data".to_string(),

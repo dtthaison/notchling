@@ -1,5 +1,5 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
-use notchling_engine::inbox::clean_reason;
+use crate::bots_recipe::told;
 use notchling_local_api::{ApiError, Caller};
 use notchling_work::bots::templates::TEMPLATES;
 use notchling_work::bots::{next_fire, Instance, Run, State, Trigger, TriggerKind};
@@ -175,14 +175,14 @@ impl BotsOps {
             .clamp(1, RUNS_MAX) as u32;
         let runs = self
             .store
-            .recent_runs(bot, project, limit)
+            .recent_runs(bot, project, self.organization(caller).as_deref(), limit)
             .map_err(store_error)?;
         let rows: Vec<Value> = runs
             .iter()
             .map(|run| {
                 let note = self.store.run_note(&run.id).ok().flatten();
                 let mut row = run_json(run);
-                row["note"] = json!(note.as_deref().and_then(clean_reason));
+                row["note"] = json!(note.as_deref().and_then(told));
                 row
             })
             .collect();

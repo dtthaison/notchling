@@ -90,6 +90,8 @@ bots-verify-expired = Skipped
 bots-verify-posted = Posted
 bots-verify-held = Held
 bots-verify-waiting = Waiting for your decision
+# Under a Verifier run in the project's list of runs. The repro check is a check on a pull request. $why is a short reason, like no_app.
+bots-verify-check-waits = The repro check could not be posted ({ $why }). The Verifier waits before it posts it again; its passes are still saved.
 # Notification about the project's daily limit. $repo is owner/repository.
 bots-verify-limit = The Verifier reached a limit for { $repo }
 bots-verify-limit-comments = No more comments today.

@@ -68,6 +68,42 @@ fn a_github_token_of_any_shape_is_masked_to_its_end() {
 }
 
 #[test]
+fn a_new_github_token_is_masked_wherever_it_starts() {
+    for before in [r"\n", r"\t", r"\u0022", "x", "7", "_"] {
+        for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_"] {
+            let token = FAKE_TOKEN.replacen("ghs_", kind, 1);
+            assert_eq!(
+                mask(&format!(r"saw{before}{token}\n end")),
+                format!(r"saw{before}{kind}***\n end")
+            );
+        }
+    }
+}
+
+#[test]
+fn file_names_that_start_like_a_github_token_stay() {
+    for plain in [
+        "wrote ghr_v0.16.2_darwin_amd64.zip",
+        "see docs/ghp_migration/2026-notes.md",
+        "see docs/github_pat_notes.V2-2026-12-27.md",
+        "laughs_monkeyJungle-and-more-ordinary-words",
+    ] {
+        assert_eq!(mask(plain), plain);
+    }
+}
+
+#[test]
+fn text_made_of_token_starts_is_read_once() {
+    for piece in ["-ghs_", "ghs_1_eyJ-", "ghs_1_eyJ ", "-github_pat_", ".ghp_"] {
+        let text = piece.repeat(20_000);
+        let started = std::time::Instant::now();
+        let _ = mask(&text);
+        let took = started.elapsed();
+        assert!(took.as_secs() < 5, "{piece} took {took:?}");
+    }
+}
+
+#[test]
 fn a_known_prefix_stays_so_the_kind_is_readable() {
     assert_eq!(
         mask(concat!(

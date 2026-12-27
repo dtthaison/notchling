@@ -114,6 +114,11 @@ pub fn review_lines(reply: &Value) -> Vec<String> {
         .collect()
 }
 
+pub fn shadow_line(row: &Value) -> Option<String> {
+    let why = row.get("shadowError").and_then(Value::as_str)?;
+    Some(format!("  {}", words::shadow_status(why)))
+}
+
 pub fn lines(row: &Value) -> Vec<String> {
     let Some(view) = row.get("autonomy").filter(|v| v.is_object()) else {
         return Vec::new();

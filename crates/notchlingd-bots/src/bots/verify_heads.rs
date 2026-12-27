@@ -107,10 +107,7 @@ impl Wait {
     }
 
     pub fn note(&self) -> String {
-        format!(
-            "The repro check could not be posted ({}), so the Verifier does not post it again until {}. Its passes are still saved.",
-            self.why, self.until
-        )
+        notchling_locale::bots::verify_check_waits(&self.why)
     }
 }
 

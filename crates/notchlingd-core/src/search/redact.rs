@@ -1,4 +1,5 @@
 use crate::reads_ops::mask_email;
+use notchling_engine::github::token_shape;
 use std::ops::Range;
 
 const HIDDEN: &str = "***";
@@ -19,8 +20,6 @@ const PREFIXES: [(&str, usize); 13] = [
     ("AIza", 39),
 ];
 
-const GITHUB: [&str; 6] = ["github_pat_", "ghp_", "gho_", "ghs_", "ghu_", "ghr_"];
-const GITHUB_MIN: usize = 20;
 const GENERIC_MIN: usize = 32;
 
 struct Span {
@@ -105,21 +104,6 @@ fn is_jwt(run: &str) -> bool {
         && parts.iter().all(|p| p.bytes().all(is_part))
 }
 
-fn github(run: &str) -> Option<(usize, &'static str)> {
-    let bytes = run.as_bytes();
-    (0..run.len()).find_map(|at| {
-        if at > 0 && bytes[at - 1].is_ascii_alphanumeric() {
-            return None;
-        }
-        let rest = &run[at..];
-        let prefix = GITHUB.into_iter().find(|p| rest.starts_with(p))?;
-        let first = rest.split('.').next().unwrap_or(rest);
-        let alone = at == 0 || bytes[at - 1] == b'.';
-        let long = rest.len() >= GITHUB_MIN && rest.bytes().any(|b| b.is_ascii_digit());
-        (long || (alone && first.len() >= GITHUB_MIN)).then_some((at, prefix))
-    })
-}
-
 fn tokens(text: &str, out: &mut Vec<Span>) {
     let bytes = text.as_bytes();
     let mut at = 0;
@@ -137,7 +121,7 @@ fn tokens(text: &str, out: &mut Vec<Span>) {
             end -= 1;
         }
         let mut run = &text[start..end];
-        if let Some((from, prefix)) = github(run) {
+        if let Some((from, prefix)) = token_shape::find(run) {
             while at < bytes.len() && (is_run(bytes[at]) || bytes[at] == b'~') {
                 at += 1;
             }
