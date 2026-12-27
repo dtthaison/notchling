@@ -16,6 +16,7 @@ pub(crate) enum Setup {
     Allow,
     ParseOnly(&'static str),
     PersonalBot,
+    ShownByApp,
 }
 
 pub(crate) struct Example {
@@ -706,7 +707,8 @@ pub(crate) fn general_rows() -> Vec<Example> {
         ex(GENERAL, "chat open-file <path> [--session <id>] [--json] [--socket <path>]")
             .sub("<path>", "/etc/hosts")
             .sub("[--session <id>]", "")
-            .setup(Setup::SwitchOn("acting")),
+            .setup(Setup::SwitchOn("acting"))
+            .setup(Setup::ShownByApp),
         ex(GENERAL, "consent <id> [--wait] [--timeout <seconds>] [--json]")
             .sub("<id>", "consent-none")
             .sub("[--wait]", "")
@@ -731,6 +733,7 @@ pub(crate) fn general_rows() -> Vec<Example> {
             .exit(4),
         ex(GENERAL, "help [--json]"),
         ex(GENERAL, "inbox [--json] [--socket <path>]"),
+        ex(GENERAL, "inbox open [--json] [--socket <path>]").setup(Setup::ShownByApp),
         ex(GENERAL, "install plan [--what <a,b>] [--json] [--socket <path>]")
             .sub("[--what <a,b>]", "--what notchling-ask,notchling"),
         ex(GENERAL, "install request [--part <id>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")

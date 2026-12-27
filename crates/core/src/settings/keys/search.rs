@@ -7,6 +7,8 @@ const SEARCH_CATEGORIES: &[&str] = &[
 pub const KEYS: &[KeySpec] = &[
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")
         .ask("Search shortcut", "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off", "it takes a key from every other app"),
+    key("inboxShortcut", K::String, D::Str("ctrl+alt+i"), false, "The global key that opens the Inbox from any app: modifiers and a key joined by +, such as ctrl+alt+i, or off")
+        .ask("Inbox shortcut", "The global key that opens the Inbox from any app: modifiers and a key joined by +, such as ctrl+alt+i, or off", "it takes a key from every other app"),
     choice("searchIndexRange", "all", &["14d", "30d", "all"], false, "How far back Search indexes sessions: the last 14 days, the last 30 days, or everything on disk. Agents are cut to 14 days whatever this says")
         .ask("Index sessions", "Changes how far back sessions are searched. A shorter range removes older sessions from search; a longer one indexes them in the background.", "it decides which of your sessions agents can find"),
     key("searchCategories", K::StringList, D::List(&["sessions", "settings", "pages", "inbox", "actions"]), false, "The kinds of things Search finds: sessions, settings, pages, inbox, actions, activity, vault, machines")

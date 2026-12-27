@@ -15,7 +15,9 @@ use super::sidebar::{HEADER_BUTTON, HEADER_ROW, HIDDEN_HEADER_START};
 use super::ChatView;
 use crate::chat::header::header;
 use crate::mac::gate;
+use crate::mac::shell::active_shortcut;
 use crate::mac::update_watch::{self, Look};
+use crate::search::shortcut::{bell_tip, Slot};
 
 pub(super) fn chip(text: &str, a: Appearance) -> Div {
     div()
@@ -195,7 +197,7 @@ fn inbox_button(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> i
     };
     let button = gate::tip_text(
         icon_button("inbox", Icon::Bell, kind, PartState::Rest, a),
-        t::chat::inbox_tip().into(),
+        bell_tip(active_shortcut(cx, Slot::Inbox)).into(),
         a,
     )
     .on_click(cx.listener(|this, _, _, cx| this.toggle_inbox(cx)))

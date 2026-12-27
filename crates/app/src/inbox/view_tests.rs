@@ -1,9 +1,13 @@
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
+use gpui::{point, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
 use super::change::ChangeOpen;
+use super::consent_card::ALLOW_DELAY_MS;
 use super::feed::InboxFeed;
 use super::model::{ChangeRoute, InboxModel};
 use super::triage::{change_busy, key_action, key_target, KeyAction, Section};
@@ -55,6 +59,24 @@ fn open_on(id: &str) -> ChangeOpen {
 fn view_of(items: Vec<Value>) -> InboxPanelView {
     let feed = Arc::new(InboxFeed::fixed(model_of(items)));
     InboxPanelView::fixed(feed, NOW, Section::Waiting)
+}
+
+#[gpui::test]
+fn the_shortcut_selects_the_first_card_that_needs_the_user(cx: &mut gpui::TestAppContext) {
+    let items = vec![
+        raw("w", "open", json!({})),
+        raw(
+            "b",
+            "open",
+            json!({"blocking": true, "waiting_since": NOW - 1000}),
+        ),
+    ];
+    let feed = Arc::new(InboxFeed::fixed(model_of(items)));
+    let view = cx.new(|_| InboxPanelView::fixed(feed, NOW, Section::Done));
+    view.update(cx, |view, cx| {
+        view.focus_first(cx);
+        assert_eq!(view.focus.as_deref(), Some("b"));
+    });
 }
 
 #[test]
@@ -205,4 +227,142 @@ fn choosing_a_tab_or_focusing_a_row_in_another_one_reveals_that_tab_in_the_row()
     view.tab_reveal = None;
     view.select_tab(Section::Done);
     assert_eq!(view.tab_reveal.map(|r| r.index), Some(4));
+}
+
+fn card(id: &str) -> Value {
+    raw(
+        id,
+        "open",
+        json!({"alert_actions": ["deny", "open", "change"]}),
+    )
+}
+
+fn panel(
+    items: Vec<Value>,
+    cx: &mut TestAppContext,
+) -> (Entity<InboxPanelView>, &mut VisualTestContext) {
+    let feed = Arc::new(InboxFeed::fixed(model_of(items)));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| InboxPanelView::live(feed, Rc::new(|_: &mut gpui::App| {}), cx));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.focus_first(cx));
+    cx.run_until_parked();
+    (view, cx)
+}
+
+fn pass(cx: &mut VisualTestContext, ms: i64) {
+    cx.executor()
+        .advance_clock(Duration::from_millis(ms.unsigned_abs()));
+    cx.run_until_parked();
+}
+
+fn press(cx: &mut VisualTestContext, key: &str) {
+    cx.simulate_keystrokes(key);
+    cx.run_until_parked();
+}
+
+fn acted(view: &Entity<InboxPanelView>, cx: &mut VisualTestContext, id: &str) -> bool {
+    view.update(cx, |view, _| view.errors.of(id).is_some())
+}
+
+#[gpui::test]
+fn a_key_does_nothing_until_the_card_has_been_up_as_long_as_allow_waits(cx: &mut TestAppContext) {
+    let (view, cx) = panel(vec![card("a")], cx);
+    press(cx, "cmd-d");
+    assert!(!acted(&view, cx, "a"), "denied as it appeared");
+    pass(cx, ALLOW_DELAY_MS - 100);
+    press(cx, "cmd-d");
+    assert!(!acted(&view, cx, "a"), "denied before the wait was over");
+    pass(cx, 100);
+    press(cx, "cmd-d");
+    assert!(acted(&view, cx, "a"));
+}
+
+#[gpui::test]
+fn return_waits_as_long_before_it_opens_a_card(cx: &mut TestAppContext) {
+    let mut item = card("a");
+    item["open"] = json!({"machines": "m1"});
+    let (view, cx) = panel(vec![item], cx);
+    press(cx, "enter");
+    assert!(!acted(&view, cx, "a"), "opened as it appeared");
+    pass(cx, ALLOW_DELAY_MS);
+    press(cx, "enter");
+    assert!(acted(&view, cx, "a"));
+}
+
+#[gpui::test]
+fn the_wait_starts_again_when_the_window_comes_to_the_front(cx: &mut TestAppContext) {
+    let (view, cx) = panel(vec![card("a")], cx);
+    pass(cx, ALLOW_DELAY_MS * 3);
+    cx.deactivate_window();
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    press(cx, "cmd-d");
+    assert!(!acted(&view, cx, "a"), "denied as the window came back");
+    pass(cx, ALLOW_DELAY_MS);
+    press(cx, "cmd-d");
+    assert!(acted(&view, cx, "a"));
+}
+
+#[gpui::test]
+fn return_in_the_note_field_waits_before_it_sends(cx: &mut TestAppContext) {
+    let (view, cx) = panel(vec![card("a")], cx);
+    view.update_in(cx, |view, window, cx| {
+        let route = ChangeRoute::Consent("a".to_owned());
+        view.open_change("a".to_owned(), route, window, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let editor = view.editor.as_ref().expect("a note field").editor.clone();
+        editor.update(cx, |editor, cx| editor.set_text("not that file", cx));
+    });
+    cx.run_until_parked();
+    press(cx, "enter");
+    assert!(!acted(&view, cx, "a"), "sent as the card appeared");
+    pass(cx, ALLOW_DELAY_MS);
+    press(cx, "enter");
+    assert!(acted(&view, cx, "a"));
+}
+
+#[gpui::test]
+fn a_card_below_the_fold_waits_from_when_it_is_scrolled_to(cx: &mut TestAppContext) {
+    let items: Vec<Value> = (0..40).map(|n| card(&format!("c{n:02}"))).collect();
+    let (view, cx) = panel(items, cx);
+    pass(cx, ALLOW_DELAY_MS * 3);
+    press(cx, "up");
+    let last = view.update(cx, |view, _| view.focus.clone().expect("a selection"));
+    press(cx, "cmd-d");
+    assert!(!acted(&view, cx, &last), "denied as it scrolled in");
+    pass(cx, ALLOW_DELAY_MS);
+    press(cx, "cmd-d");
+    assert!(acted(&view, cx, &last));
+}
+
+#[gpui::test]
+fn return_in_a_note_field_on_screen_sends_though_most_of_its_card_is_not(cx: &mut TestAppContext) {
+    let items: Vec<Value> = (0..40).map(|n| card(&format!("c{n:02}"))).collect();
+    let (view, cx) = panel(items, cx);
+    let id = view.update(cx, |view, _| view.focus.clone().expect("a selection"));
+    view.update_in(cx, |view, window, cx| {
+        let route = ChangeRoute::Consent(id.clone());
+        view.open_change(id.clone(), route, window, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let editor = view.editor.as_ref().expect("a note field").editor.clone();
+        editor.update(cx, |editor, cx| editor.set_text("not that file", cx));
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let card = view.scroll.bounds_for_item(1).expect("the first card");
+        let hidden = card.top() + card.size.height * 0.52 - view.scroll.bounds().top();
+        let offset = view.scroll.offset();
+        view.scroll.set_offset(point(offset.x, offset.y - hidden));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    pass(cx, ALLOW_DELAY_MS);
+    press(cx, "enter");
+    assert!(acted(&view, cx, &id));
 }

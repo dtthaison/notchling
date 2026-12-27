@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(TYPE_EVENT_HOT_KEY_ID, 0x686B_6964);
         assert_eq!(K_EVENT_PARAM_DIRECT_OBJECT, 0x2D2D_2D2D);
         assert_eq!(SIGNATURE, 0x4E54_434C);
-        let key = CarbonHotKey::new(crate::search::shortcut::DEFAULT).expect("a Carbon key");
+        let key = CarbonHotKey::new(crate::search::shortcut::SEARCH_DEFAULT).expect("a Carbon key");
         assert_eq!(key.label(), "⌃⌥P");
         assert_eq!((key.key_code, key.modifiers), (0x23, 0x1800));
         assert_eq!(std::mem::size_of::<EventHotKeyID>(), 8);

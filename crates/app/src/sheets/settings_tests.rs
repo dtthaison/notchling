@@ -399,20 +399,39 @@ fn the_search_shortcut_shows_control_option_p_until_chosen() {
     let rows = rows_of(&|_| None, Acting::Off);
     let shown = row(&rows, "searchShortcut");
     assert_eq!(shown.title, "Search Shortcut");
-    assert_eq!(shown.field, Field::Shortcut(shortcut::Setting::DEFAULT));
+    assert_eq!(
+        shown.field,
+        Field::Shortcut(Slot::Search, Slot::Search.default_setting())
+    );
     assert_eq!(change(&shown, "alt+space"), None, "the recorder writes it");
     let store: HashMap<&str, Value> = [("searchShortcut", json!("off"))].into_iter().collect();
     let read = |k: &str| store.get(k).cloned();
     let off = row(&rows_of(&read, Acting::Off), "searchShortcut");
-    assert_eq!(off.field, Field::Shortcut(shortcut::Setting::Off));
+    assert_eq!(
+        off.field,
+        Field::Shortcut(Slot::Search, shortcut::Setting::Off)
+    );
     let store: HashMap<&str, Value> = [("searchShortcut", json!("alt+space"))]
         .into_iter()
         .collect();
     let read = |k: &str| store.get(k).cloned();
-    let Field::Shortcut(set) = row(&rows_of(&read, Acting::Off), "searchShortcut").field else {
+    let Field::Shortcut(_, set) = row(&rows_of(&read, Acting::Off), "searchShortcut").field else {
         panic!()
     };
     assert_eq!(set.label(), "⌥Space");
+}
+
+#[test]
+fn the_inbox_shortcut_sits_under_the_search_one_and_shows_control_option_i() {
+    let rows = rows_of(&|_| None, Acting::Off);
+    let at = |key: &str| rows.iter().position(|r| r.key == key);
+    assert_eq!(at("inboxShortcut"), at("searchShortcut").map(|i| i + 1));
+    let shown = row(&rows, "inboxShortcut");
+    assert_eq!(shown.title, "Inbox Shortcut");
+    assert_eq!(
+        shown.field,
+        Field::Shortcut(Slot::Inbox, Slot::Inbox.default_setting())
+    );
 }
 
 #[test]

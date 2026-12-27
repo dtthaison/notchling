@@ -141,4 +141,14 @@ pub(crate) const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling",
     ),
+    row(
+        "inbox open",
+        "notchling inbox open [--json] [--socket <path>]",
+        "open the Inbox in Notchling's Chat window on this Mac for the user, when they ask to see it; it answers and marks nothing, and another machine can't ask for it",
+        &[acts("inbox.open")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
 ];

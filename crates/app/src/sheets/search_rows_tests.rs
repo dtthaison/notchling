@@ -160,12 +160,13 @@ fn the_search_section_shows_range_and_categories() {
         keys,
         [
             "searchShortcut",
+            "inboxShortcut",
             "semanticSearch",
             "searchIndexRange",
             "searchCategories"
         ]
     );
-    let Field::Choice { options, selected } = &section.rows[2].field else {
+    let Field::Choice { options, selected } = &section.rows[3].field else {
         panic!("the range is a choice");
     };
     assert_eq!(selected, "all");
@@ -173,7 +174,7 @@ fn the_search_section_shows_range_and_categories() {
         options.iter().map(|(v, _)| *v).collect::<Vec<_>>(),
         ["14d", "30d", "all"]
     );
-    let Field::Categories(rows) = &section.rows[3].field else {
+    let Field::Categories(rows) = &section.rows[4].field else {
         panic!("the categories are a list");
     };
     assert_eq!(rows, &defaults());
@@ -187,22 +188,22 @@ fn the_search_section_shows_range_and_categories() {
 #[test]
 fn the_range_shows_the_stored_choice() {
     let section = search_section(&reader(&[("searchIndexRange", json!("14d"))]));
-    let Field::Choice { selected, .. } = &section.rows[2].field else {
+    let Field::Choice { selected, .. } = &section.rows[3].field else {
         panic!("a choice");
     };
     assert_eq!(selected, "14d");
-    let (key, value) = change_row(&section.rows[2], "30d").unwrap();
+    let (key, value) = change_row(&section.rows[3], "30d").unwrap();
     assert_eq!((key, value), ("searchIndexRange", json!("30d")));
-    assert_eq!(change_row(&section.rows[2], "week"), None);
+    assert_eq!(change_row(&section.rows[3], "week"), None);
 }
 
 #[test]
 fn the_categories_row_changes_through_the_same_path() {
     let section = search_section(&reader(&[]));
-    let (key, value) = change_row(&section.rows[3], "toggle:pages").unwrap();
+    let (key, value) = change_row(&section.rows[4], "toggle:pages").unwrap();
     assert_eq!(key, "searchCategories");
     assert_eq!(value, json!(["sessions", "settings", "inbox", "actions"]));
-    let (key, _) = change_row(&section.rows[3], "up:pages").unwrap();
+    let (key, _) = change_row(&section.rows[4], "up:pages").unwrap();
     assert_eq!(key, "searchCategoryOrder");
 }
 
@@ -266,7 +267,7 @@ fn saving_the_visible_rows_keeps_the_hidden_values() {
     assert_eq!(ids(&toggle(&rows, Category::Vault)), ["sessions", "vault"]);
 
     let section = search_section(&read);
-    let (key, value) = change_row(&section.rows[3], "toggle:pages").unwrap();
+    let (key, value) = change_row(&section.rows[4], "toggle:pages").unwrap();
     assert_eq!(key, "searchCategories");
     assert_eq!(value, json!(["sessions", "settings", "pages", "actions"]));
 }

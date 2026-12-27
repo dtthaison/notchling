@@ -229,6 +229,7 @@ pub struct ChatView {
     remote_shell: bool,
     inbox: Arc<InboxFeed>,
     inbox_panel: Option<Entity<InboxPanelView>>,
+    inbox_return: Option<i32>,
     seen_inbox: u64,
     pending_session: Option<PendingSession>,
     pending_agents: Vec<load::PendingAgent>,
@@ -455,6 +456,8 @@ impl ChatView {
             if window.is_window_active() {
                 this.notchling_activated(cx);
                 this.git_ask(crate::chat::git::Why::Opened, cx);
+            } else {
+                this.inbox_return = None;
             }
         });
         let parts_escape = cx.observe_keystrokes(|this, event, window, cx| {
@@ -623,6 +626,7 @@ impl ChatView {
             remote_shell: false,
             inbox: inbox::app_inbox(cx),
             inbox_panel: None,
+            inbox_return: None,
             seen_inbox: 0,
             pending_session: None,
             pending_agents: Vec::new(),

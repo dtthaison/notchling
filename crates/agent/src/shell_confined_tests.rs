@@ -432,11 +432,14 @@ fn what_acts_through_notchling_asks_and_what_reads_does_not() {
             "notchling secret x -- 'ls --help'",
             "notchling limits reset",
             "ls && notchling session stop x",
+            "notchling inbox open --json",
         ],
         Some(THROUGH_NOTCHLING),
     );
     site.all(
         &[
+            "notchling inbox",
+            "notchling inbox --json",
             "notchling status --json",
             "notchling limits --tool claude --json",
             "notchling accounts --json",

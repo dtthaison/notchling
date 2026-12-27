@@ -11,6 +11,7 @@ use notchling_engine::cost_profile::guard;
 use notchling_engine::limits::mode::PROVIDERS;
 use notchling_engine::limits::{LimitConfig, LimitMode};
 use notchling_engine::settings::keys::frees_when_off;
+use notchling_engine::settings::shortcut::{Setting, Slot};
 use notchling_engine::settings::{
     log_value, spec, switch, Access, KeySpec, Settings, SwitchSpec, KEEP_FINISHED_KEY, KEYS,
     SWITCHES, SWITCH_WHY,
@@ -176,6 +177,23 @@ impl Writer {
             .publish(topics::SETTINGS, topics::SETTINGS_CHANGED, &event);
     }
 
+    fn shortcut_taken(&self, key: &str, value: &Value) -> Option<String> {
+        let slot = Slot::of(key)?;
+        let wanted = slot.setting(Some(value));
+        let Setting::On(keys) = wanted else {
+            return None;
+        };
+        let store = Settings::open(&self.file).ok()?;
+        let other = slot.other();
+        if wanted == slot.read(&store) || !wanted.taken_by(other.read(&store)) {
+            return None;
+        }
+        Some(match other {
+            Slot::Search => notchling_locale::settings::shortcut_opens_search(&keys.label()),
+            Slot::Inbox => notchling_locale::settings::shortcut_opens_inbox(&keys.label()),
+        })
+    }
+
     pub fn record(&self, said: &Said, commit: bool) -> bool {
         let Some(events) = &self.events else {
             return true;
@@ -227,6 +245,9 @@ impl Handler for Writer {
     ) -> Result<Value, String> {
         let spec = spec(&row.target).ok_or("the setting is gone")?;
         let after = row.change.get("after").cloned().unwrap_or(Value::Null);
+        if let Some(why) = self.shortcut_taken(spec.name, &after) {
+            return Err(why);
+        }
         let said = Said {
             key: spec.name,
             class: class_of(spec),
@@ -523,6 +544,10 @@ impl SettingsOps {
                 bad(format!("{why}.")).with_reason("bad_value"),
                 json!({"key": key}),
             );
+        }
+        if let Some(why) = self.writer.shortcut_taken(spec.name, &value) {
+            note(class_of(spec), AgentSetResult::BadValue, &value);
+            return refuse(bad(why).with_reason("bad_value"), json!({"key": key}));
         }
         let app = caller.tier == Tier::App;
         if !app && !spec.needs.is_empty() && value == json!(true) && !self.is_on(spec.needs) {

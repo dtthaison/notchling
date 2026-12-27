@@ -26,6 +26,7 @@ pub const PAGES: &[(&str, &[&str])] = &[
         "search",
         &[
             "searchShortcut",
+            "inboxShortcut",
             "searchIndexRange",
             "searchCategories",
             "searchCategoryOrder",

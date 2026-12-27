@@ -328,6 +328,9 @@ settings-appearance-dark = Dark
 # Row in the Search section: the keyboard shortcut that opens Search from any app.
 settings-search-shortcut = Search Shortcut
 
+# Row under the Search Shortcut: the keyboard shortcut that opens the Inbox from any app. Title Case.
+settings-inbox-shortcut = Inbox Shortcut
+
 # Row in the Search section: how far back Search indexes sessions. Title Case.
 settings-search-index-range = Index Sessions
 
@@ -364,17 +367,23 @@ settings-search-category-actions = Actions
 # Name of a search category in the Categories row: the names of the saved logins in the Secret Vault, never their values. Title Case.
 settings-search-category-vault = Vault Names
 
-# Button in the Search Shortcut row while it waits for the keys.
+# Button in a shortcut row while it waits for the keys.
 settings-shortcut-recording = Press a shortcut…
 
-# Button in the Search Shortcut row that starts recording a new shortcut.
+# Button in a shortcut row that starts recording a new shortcut.
 settings-shortcut-record = Record
 
-# Button in the Search Shortcut row that turns the shortcut off.
+# Button in a shortcut row that turns the shortcut off.
 settings-shortcut-off = Off
 
-# Note under the Search Shortcut row when the keys pressed can't be a shortcut.
+# Note under a shortcut row when the keys pressed can't be a shortcut.
 settings-shortcut-needs-key = Use a letter, a number or Space with Control, Option or Command.
+
+# Refusal when the keys chosen for the Inbox shortcut are the ones that open Search. { $shortcut } is the keys, such as ⌃⌥P.
+settings-shortcut-opens-search = { $shortcut } already opens Search.
+
+# Refusal when the keys chosen for the Search shortcut are the ones that open the Inbox. { $shortcut } is the keys, such as ⌃⌥I.
+settings-shortcut-opens-inbox = { $shortcut } already opens the Inbox.
 
 # Row in the Keep Mac Awake section.
 settings-mode = Keep awake
@@ -1629,6 +1638,9 @@ settings-about-show-in-dock = Keeps the { -brand-notchling } icon in the Dock.
 
 # Under the Search Shortcut.
 settings-about-search-shortcut = Opens Search from any app.
+
+# Under the Inbox Shortcut.
+settings-about-inbox-shortcut = Opens the Inbox from any app.
 
 # Under Semantic Search.
 settings-about-semantic-search = Finds what you mean, not only the words you type.

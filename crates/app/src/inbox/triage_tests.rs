@@ -49,6 +49,32 @@ fn item_of(value: Value) -> Item {
 }
 
 #[test]
+fn the_first_card_that_needs_the_user_is_blocking_then_waiting() {
+    let blocking = |id: &str| {
+        raw(
+            id,
+            "consent",
+            "open",
+            json!({"blocking": true, "waiting_since": NOW - 1000}),
+        )
+    };
+    let waiting = raw("w", "consent", "open", json!({}));
+    let answered = raw("d", "consent", "answered", json!({}));
+    let first = |items| {
+        model_of(items)
+            .triage()
+            .first_needing()
+            .map(|row| row.id.clone())
+    };
+    assert_eq!(
+        first(vec![waiting.clone(), blocking("b")]).as_deref(),
+        Some("b")
+    );
+    assert_eq!(first(vec![waiting, answered.clone()]).as_deref(), Some("w"));
+    assert_eq!(first(vec![answered]), None);
+}
+
+#[test]
 fn a_blocking_open_item_is_only_in_blocking() {
     let model = model_of(vec![raw(
         "b",

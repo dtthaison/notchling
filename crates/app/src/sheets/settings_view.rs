@@ -49,6 +49,7 @@ mod mcp;
 mod organizations;
 mod semantic;
 mod shortcut;
+pub use shortcut::take_hot_key;
 mod sidebar;
 mod sidecar;
 mod skills;
@@ -229,6 +230,7 @@ impl SettingsView {
     }
 
     fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.shortcut.end_recording();
         self.page = page;
         if let Page::Agent(tool) = page {
             self.tool = tool;
@@ -567,7 +569,7 @@ impl SettingsView {
                 Field::ReadOnly {
                     note: Some(note), ..
                 } => Some(label(&sentence(note), TypeRole::Meta, Ink::TextFaint, a)),
-                Field::Shortcut(_) => self.shortcut_note(a, cx),
+                Field::Shortcut(slot, _) => self.shortcut_note(*slot, a, cx),
                 Field::List { options, selected } => {
                     Some(self.choice_list(row, options, selected, *n, a, cx))
                 }
@@ -755,7 +757,7 @@ impl SettingsView {
                     None => div().opacity(0.4).child(switch(id("daemon"), false, a)),
                 }
             }
-            Field::Shortcut(setting) => self.shortcut_field(*setting, a, cx),
+            Field::Shortcut(slot, setting) => self.shortcut_field(*slot, *setting, a, cx),
             Field::Press(press) => {
                 let press = *press;
                 let title = match press {

@@ -6,6 +6,7 @@ use notchling_kit::ui::{compact_button, editor_field, label, TextEditor, TextEdi
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
+use super::key_wait::note_key;
 use super::model::ChangeRoute;
 use super::triage::change_busy;
 use super::view::InboxPanelView;
@@ -39,7 +40,7 @@ impl InboxPanelView {
             &editor,
             |this, _, event: &TextEditorEvent, cx| match event {
                 TextEditorEvent::Changed => cx.notify(),
-                TextEditorEvent::Submit => this.send_change(cx),
+                TextEditorEvent::Submit => this.submit_change(cx),
             },
         );
         self.editor = Some(NoteEditor {
@@ -179,7 +180,8 @@ impl InboxPanelView {
                             div()
                                 .flex_1()
                                 .min_w(px(0.0))
-                                .child(editor_field(&held.editor, focused, a).w_full()),
+                                .child(editor_field(&held.editor, focused, a).w_full())
+                                .child(self.keys.watch(&note_key(row_id))),
                         )
                         .child(send)
                         .child(cancel),

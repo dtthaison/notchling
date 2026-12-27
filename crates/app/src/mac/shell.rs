@@ -19,10 +19,10 @@ use crate::notch::blocking::{allow_route, AllowRoute, NoteRoute};
 use crate::pages::window::AppPagesDir;
 use crate::phone::bridge::Bridge;
 use crate::phone::pairing::PairingFeed;
-use crate::search::hotkey::{self, Registration};
+use crate::search::hotkey::{self, HotKeys, InboxPress, Registration};
 use crate::search::library::Library;
 use crate::search::panel::AppSearch;
-use crate::search::shortcut::{self, Setting};
+use crate::search::shortcut::{self, Setting, Shortcut, Slot};
 use crate::search::wire::SessionRef;
 use crate::session_source::SessionSource;
 use crate::switches::restart::{LiveTurnOn, RestartNotice};
@@ -41,9 +41,7 @@ struct Shell {
     chat: Option<WindowHandle<ChatView>>,
     root: Option<DataRoot>,
     sessions: Arc<SessionSource>,
-    hot_key: Option<Box<dyn Registration>>,
-    search: Setting,
-    search_failure: Option<String>,
+    hot_keys: HotKeys,
     show_in_dock: bool,
     dock_retry: bool,
 }
@@ -236,20 +234,19 @@ pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
             })
             .detach();
         }
-        let wanted = root
-            .as_ref()
-            .map(|r| shortcut::read(&r.data_dir))
-            .unwrap_or(Setting::DEFAULT);
-        let (hot_key, search, search_failure) = match wanted {
-            Setting::Off => (None, Setting::Off, None),
-            Setting::On(key) => match register_search(cx, key) {
-                Ok(registration) => (Some(registration), wanted, None),
-                Err(e) => {
-                    eprintln!("no {}: {e}", key.label());
-                    (None, Setting::Off, Some(e))
-                }
-            },
-        };
+        let mut hot_keys = HotKeys::default();
+        for slot in Slot::ALL {
+            let wanted = root
+                .as_ref()
+                .map(|r| shortcut::read(&r.data_dir, slot))
+                .unwrap_or(slot.default_setting());
+            hot_keys.start(slot, wanted, &mut |slot, key| {
+                register_shortcut(cx, slot, key)
+            });
+            if let (Some(e), Setting::On(key)) = (hot_keys.failure(slot), wanted) {
+                eprintln!("no {}: {e}", key.label());
+            }
+        }
         let update_root = root.clone();
         cx.set_global(Shell {
             state,
@@ -261,9 +258,7 @@ pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
             chat: None,
             root,
             sessions,
-            hot_key,
-            search,
-            search_failure,
+            hot_keys,
             show_in_dock,
             dock_retry: false,
         });
@@ -298,59 +293,118 @@ pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
     0
 }
 
-fn register_search(cx: &App, key: shortcut::Shortcut) -> Result<Box<dyn Registration>, String> {
+fn register_shortcut(cx: &App, slot: Slot, key: Shortcut) -> Result<Box<dyn Registration>, String> {
     let async_cx = cx.to_async();
     hotkey::for_system(key)?.register(Box::new(move || {
-        async_cx.update(crate::search::panel::toggle).ok();
+        async_cx.update(|cx| on_shortcut(cx, slot)).ok();
     }))
 }
 
-pub fn set_search_shortcut(cx: &mut App, setting: Setting) -> Result<(), String> {
-    if !cx.has_global::<Shell>() {
-        return Err("The shortcut can't change in this window.".to_owned());
+fn on_shortcut(cx: &mut App, slot: Slot) {
+    if let Setting::On(key) = active_shortcut(cx, slot) {
+        if crate::sheets::settings_view::take_hot_key(cx, key) {
+            return;
+        }
     }
-    if cx.global::<Shell>().search == setting {
-        return Ok(());
+    match slot {
+        Slot::Search => crate::search::panel::toggle(cx),
+        Slot::Inbox => press_inbox(cx),
     }
-    let registration = match setting {
-        Setting::Off => None,
-        Setting::On(key) => Some(register_search(cx, key)?),
-    };
-    let shell = cx.global_mut::<Shell>();
-    shell.hot_key = registration;
-    shell.search = setting;
-    shell.search_failure = None;
-    Ok(())
 }
 
-pub fn on_search_setting(cx: &mut App, key: &str, value: &serde_json::Value) {
-    let before = active_search(cx);
-    let Some(wanted) = shortcut::changed_to(key, value, before) else {
-        return;
-    };
-    let outcome = match wanted {
-        Setting::On(chosen) => match chosen.problem() {
-            Some(problem) => Err(problem.to_owned()),
-            None => set_search_shortcut(cx, wanted),
-        },
-        Setting::Off => set_search_shortcut(cx, wanted),
-    };
-    if let Err(e) = outcome {
-        eprintln!("search shortcut {}: {e}", wanted.label());
-        if cx.has_global::<Shell>() {
-            cx.global_mut::<Shell>().search_failure = Some(shortcut::refusal(&e, before));
+fn press_inbox(cx: &mut App) {
+    let chat = chat_window(cx);
+    let front = cx.active_window().map(|w| w.window_id());
+    let in_front = dock::app_active() && chat.is_some_and(|h| front == Some(h.window_id()));
+    let open = chat
+        .and_then(|h| h.read_with(cx, |view, _| view.inbox_shown()).ok())
+        .unwrap_or(false);
+    match hotkey::inbox_press(open, in_front) {
+        InboxPress::Show => {
+            let from = crate::search::panel::previous_app();
+            open_chat(cx);
+            if let Some(handle) = chat_window(cx) {
+                handle
+                    .update(cx, |view, _, cx| view.show_inbox_first(from, cx))
+                    .ok();
+            }
+        }
+        InboxPress::Close => {
+            let back = chat
+                .and_then(|h| h.update(cx, |view, _, cx| view.dismiss_inbox(cx)).ok())
+                .flatten();
+            crate::search::panel::give_back(back);
         }
     }
 }
 
-pub fn active_search(cx: &App) -> Setting {
+pub fn set_shortcut(cx: &mut App, slot: Slot, setting: Setting) -> Result<(), String> {
+    if !cx.has_global::<Shell>() {
+        return Err("The shortcut can't change in this window.".to_owned());
+    }
+    let mut keys = std::mem::take(&mut cx.global_mut::<Shell>().hot_keys);
+    let done = keys.set(slot, setting, &mut |slot, key| {
+        register_shortcut(cx, slot, key)
+    });
+    cx.global_mut::<Shell>().hot_keys = keys;
+    done
+}
+
+pub fn on_shortcut_setting(cx: &mut App, key: &str, value: &serde_json::Value) {
+    let Some(slot) = Slot::of(key) else {
+        return;
+    };
+    if !cx.has_global::<Shell>() {
+        return;
+    }
+    let other = cx
+        .global::<Shell>()
+        .root
+        .as_ref()
+        .and_then(|r| shortcut::stored(&r.data_dir, slot.other()));
+    let mut keys = std::mem::take(&mut cx.global_mut::<Shell>().hot_keys);
+    let kept = keys.changed(slot, value, other, &mut |slot, key| {
+        register_shortcut(cx, slot, key)
+    });
+    cx.global_mut::<Shell>().hot_keys = keys;
+    if let Some(kept) = kept {
+        keep_shortcut(cx, slot, value, kept);
+    }
+}
+
+fn keep_shortcut(cx: &mut App, slot: Slot, refused: &serde_json::Value, kept: Setting) {
+    let Some(file) = cx
+        .global::<Shell>()
+        .root
+        .as_ref()
+        .filter(|r| r.fixture.is_none())
+        .map(|r| r.data_dir.join("settings.json"))
+    else {
+        return;
+    };
+    let Ok(mut store) = notchling_engine::settings::Settings::open(&file) else {
+        return;
+    };
+    let Some(value) = hotkey::keep(&mut store, slot, refused, kept) else {
+        return;
+    };
+    cx.defer(move |cx| {
+        if let Some(handle) = chat_window(cx) {
+            handle
+                .update(cx, |view, _, cx| view.show_setting(slot.key(), &value, cx))
+                .ok();
+        }
+    });
+}
+
+pub fn active_shortcut(cx: &App, slot: Slot) -> Setting {
     cx.try_global::<Shell>()
-        .map(|s| s.search)
+        .map(|s| s.hot_keys.active(slot))
         .unwrap_or(Setting::Off)
 }
 
-pub fn search_failure(cx: &App) -> Option<String> {
-    cx.try_global::<Shell>()?.search_failure.clone()
+pub fn shortcut_failure(cx: &App, slot: Slot) -> Option<String> {
+    cx.try_global::<Shell>()?.hot_keys.failure(slot)
 }
 
 fn send_limit_settings(accounts: Arc<crate::accounts::store::Accounts>, file: PathBuf) {
@@ -689,6 +743,15 @@ pub fn open_chat_inbox(cx: &mut App) {
     open_chat(cx);
     if let Some(handle) = chat_window(cx) {
         handle.update(cx, |view, _, cx| view.show_inbox(cx)).ok();
+    }
+}
+
+pub fn open_chat_inbox_asked(cx: &mut App) {
+    open_chat(cx);
+    if let Some(handle) = chat_window(cx) {
+        handle
+            .update(cx, |view, _, cx| view.show_inbox_asked(cx))
+            .ok();
     }
 }
 

@@ -52,6 +52,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling prompts [--json]` | `prompts.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling consent cancel <id> [--json]` | `consent.cancel` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling inbox [--json] [--socket <path>]` | `inbox.mine` (agent) | none | 0 1 2 3 4 |
+| `notchling inbox open [--json] [--socket <path>]` | `inbox.open` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling sessions history [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `sessions.history` (agent) | none | 0 1 2 3 4 |
 | `notchling sessions message <session> <message> [--format markdown|html] [--json] [--socket <path>]` | `sessions.message` (agent) | none | 0 1 2 3 4 |
 | `notchling session grants [end <id>] [--json] [--socket <path>]` | `session.grants` (agent), `session.grants.end` (agent, acts) | none | 0 1 2 3 4 |
