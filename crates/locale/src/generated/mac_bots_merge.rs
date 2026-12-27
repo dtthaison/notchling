@@ -33,26 +33,32 @@ pub mod words {
             MERGE_CHECKS_PASSING.get()
         }
 
+        pub const MERGE_CHECKS_UNSURE: Text = Text(52788, 5);
+
+        pub fn merge_checks_unsure() -> &'static str {
+            MERGE_CHECKS_UNSURE.get()
+        }
+
         pub fn merge_checks_waiting(names: &str) -> String {
-            crate::format(Text(52788, 5), &[Arg::Str(names)])
+            crate::format(Text(52788, 6), &[Arg::Str(names)])
         }
 
         pub fn merge_detail(repo: &str, checks: &str, files: &str) -> String {
-            crate::format(Text(52788, 6), &[Arg::Str(repo), Arg::Str(checks), Arg::Str(files)])
+            crate::format(Text(52788, 7), &[Arg::Str(repo), Arg::Str(checks), Arg::Str(files)])
         }
 
         pub fn merge_files(count: impl Into<Num>) -> String {
-            crate::format(Text(52788, 7), &[Arg::Num(count.into())])
+            crate::format(Text(52788, 8), &[Arg::Num(count.into())])
         }
 
-        pub const MERGE_OPEN: Text = Text(52788, 8);
+        pub const MERGE_OPEN: Text = Text(52788, 9);
 
         pub fn merge_open() -> &'static str {
             MERGE_OPEN.get()
         }
 
         pub fn merge_title(number: &str, title: &str) -> String {
-            crate::format(Text(52788, 9), &[Arg::Str(number), Arg::Str(title)])
+            crate::format(Text(52788, 10), &[Arg::Str(number), Arg::Str(title)])
         }
     }
 }
@@ -65,6 +71,7 @@ pub(super) const MODULE: Module = Module {
         "bots-merge-checks-none",
         "bots-merge-checks-partial",
         "bots-merge-checks-passing",
+        "bots-merge-checks-unsure",
         "bots-merge-checks-waiting",
         "bots-merge-detail",
         "bots-merge-files",
@@ -78,6 +85,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("No checks reported"),
             Body::Plain("Not every check reported"),
             Body::Plain("Checks passing"),
+            Body::Plain("Can't tell if every check passed"),
             Body::Parts(&[Part::Lit("Not passed yet: "), Part::Str(0)]),
             Body::Parts(&[Part::Str(0), Part::Lit(" · "), Part::Str(1), Part::Lit(" · "), Part::Str(2)]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("1 file changed")]), (Cat::Other, &[Part::Int(0), Part::Lit(" files changed")])]),

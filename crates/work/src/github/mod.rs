@@ -34,6 +34,7 @@ pub use model::{
 };
 pub use poll::PollState;
 pub use rate::{Backoff, RateLimit};
+pub use required::{passes, Required};
 pub use scrub::scrub;
 pub use types::{Error, Etag, Page, Repo, Untrusted};
 pub use wire::timestamp;

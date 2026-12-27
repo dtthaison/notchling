@@ -3,6 +3,7 @@ use super::issues::{self, Comment, IssueStatus};
 use super::model::{
     Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, RunState, TimelinePage,
 };
+use super::required::Required;
 use super::types::{Error, Etag, Page, Repo};
 use super::wire;
 
@@ -73,7 +74,7 @@ pub trait GitHub: Send + Sync {
     fn file_at(&self, _repo: &Repo, _path: &str, _git_ref: &str) -> Result<Option<String>, Error> {
         Err(Error::Unavailable("file_at"))
     }
-    fn required_checks(&self, _repo: &Repo, _branch: &str) -> Result<Vec<String>, Error> {
+    fn required_checks(&self, _repo: &Repo, _branch: &str) -> Result<Required, Error> {
         Err(Error::Unavailable("required_checks"))
     }
     fn commit_statuses(&self, _repo: &Repo, _sha: &str) -> Result<Vec<(String, RunState)>, Error> {
@@ -225,7 +226,7 @@ impl<T: Transport> GitHub for Api<T> {
         }
     }
 
-    fn required_checks(&self, repo: &Repo, branch: &str) -> Result<Vec<String>, Error> {
+    fn required_checks(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
         self.checks_required_on(repo, branch)
     }
 

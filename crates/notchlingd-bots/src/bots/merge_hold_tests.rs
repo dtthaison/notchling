@@ -73,7 +73,8 @@ fn a_failed_merge_asks_again_on_the_same_card_until_it_works() {
     assert!(r.items().is_empty());
     r.forge.recheck(7, green());
     r.looks();
-    assert_eq!(r.card_of(7).outcome, None, "new checks, no old reason");
+    let said = r.card_of(7).outcome.and_then(|outcome| outcome.reason);
+    assert!(said.is_some_and(|why| why.contains("timed out")));
 }
 
 #[test]
@@ -110,8 +111,7 @@ fn a_red_check_github_requires_hides_the_card_though_the_project_does_not_list_i
             None,
         );
     });
-    cards.refresh();
-    cards.refresh();
+    r.looks_at(&cards);
     assert!(r.items().is_empty());
 }
 
@@ -127,8 +127,7 @@ fn a_red_check_the_older_branch_protection_requires_hides_the_card() {
             None,
         );
     });
-    cards.refresh();
-    cards.refresh();
+    r.looks_at(&cards);
     assert!(r.items().is_empty());
 }
 
@@ -143,8 +142,7 @@ fn a_red_check_hides_the_card_when_github_does_not_say_what_it_requires() {
             None,
         );
     });
-    cards.refresh();
-    cards.refresh();
+    r.looks_at(&cards);
     assert!(r.items().is_empty());
 }
 
@@ -163,18 +161,15 @@ fn the_ten_minutes_count_from_the_last_change_in_the_runs() {
     r.later(TEN_MINUTES);
     r.cards.refresh();
     assert!(r.items().is_empty(), "a first card takes two looks");
+    r.later(SECOND_LOOK_MS);
     r.cards.refresh();
     assert!(r.card_of(7).detail.contains("Not every check reported"));
     let all = reported(&[("unit", Passed), ("matrix", Passed), ("all", Passed)]);
     r.forge.recheck(7, all);
     r.cards.refresh();
-    let after_one: Vec<String> = r.items().into_iter().map(|i| i.detail).collect();
-    assert!(
-        !after_one
-            .iter()
-            .any(|detail| detail.contains("Checks passing")),
-        "{after_one:?}"
-    );
+    let after_one = r.card_of(7).detail;
+    assert!(after_one.contains("Not every check reported"));
+    r.later(SECOND_LOOK_MS);
     r.cards.refresh();
     assert!(r.card_of(7).detail.contains("Checks passing"));
 }
@@ -247,7 +242,7 @@ fn a_required_status_that_waits_for_the_user_is_named_on_the_card() {
     r.looks();
     let passing = r.card_of(7);
     assert!(passing.detail.contains("Checks passing"));
-    r.forge.statuses_fail.store(true, Ordering::SeqCst);
+    *lock(&r.forge.statuses_fail) = Some(Error::Timeout);
     r.looks();
     assert_eq!(r.items(), vec![passing], "one failed read changes nothing");
 }
@@ -296,5 +291,334 @@ fn a_cut_list_of_runs_never_says_the_checks_passed() {
     assert!(r.items().is_empty());
     r.later(TEN_MINUTES);
     r.looks();
-    assert!(r.card_of(7).detail.contains("Not every check reported"));
+    let card = r.card_of(7).detail;
+    assert!(card.contains("Can't tell if every check passed"), "{card}");
+}
+
+const MINUTE: i64 = SECOND_LOOK_MS;
+const HOUR: i64 = 60 * MINUTE;
+
+fn minute(r: &Rig, cards: &MergeCards) {
+    r.later(MINUTE);
+    cards.refresh();
+}
+
+fn status_route() -> String {
+    format!("repos/acme/app/commits/{}/status", sha(7))
+}
+
+fn nothing_says_passing(r: &Rig) {
+    let details: Vec<String> = r.items().into_iter().map(|i| i.detail).collect();
+    assert!(
+        !details.iter().any(|d| d.contains("Checks passing")),
+        "{details:?}"
+    );
+}
+
+#[test]
+fn a_rule_without_names_does_not_hide_the_names_next_to_it() {
+    let rules = r#"[{"type": "code_scanning", "parameters": {"code_scanning_tools": []}},
+        {"type": "required_status_checks", "parameters": {
+            "required_status_checks": [{"context": "ci"}]}}]"#;
+    let (r, cards) = on_github(
+        "[]",
+        &[&body(&[("CodeQL", "success")])],
+        "merge-nameless",
+        |fake| {
+            fake.ok("repos/acme/app/rules/branches/main", rules, None);
+            fake.ok(
+                "repos/acme/app/branches/main",
+                r#"{"protected": false}"#,
+                None,
+            );
+            fake.ok(
+                &status_route(),
+                r#"{"statuses": [{"context": "ci", "state": "pending"}]}"#,
+                None,
+            );
+        },
+    );
+    cards.refresh();
+    minute(&r, &cards);
+    r.later(TEN_MINUTES);
+    minute(&r, &cards);
+    minute(&r, &cards);
+    assert!(r.items().is_empty(), "{:?}", r.items());
+    r.later(HOUR);
+    minute(&r, &cards);
+    minute(&r, &cards);
+    let card = r.card_of(7);
+    assert!(
+        card.detail.contains("Not passed yet: ci"),
+        "{}",
+        card.detail
+    );
+}
+
+#[test]
+fn rules_github_refuses_to_show_do_not_hide_the_older_protection() {
+    let (r, cards) = on_github(
+        "[]",
+        &[&body(&[("unit", "success")])],
+        "merge-refused",
+        |fake| {
+            fake.status("repos/acme/app/rules/branches/main", 403, &[]);
+            fake.ok(
+                "repos/acme/app/branches/main",
+                r#"{"protected": true, "protection": {"required_status_checks":
+                {"contexts": ["ci"]}}}"#,
+                None,
+            );
+            fake.ok(
+                &status_route(),
+                r#"{"statuses": [{"context": "ci", "state": "failure"}]}"#,
+                None,
+            );
+        },
+    );
+    cards.refresh();
+    minute(&r, &cards);
+    nothing_says_passing(&r);
+    r.later(TEN_MINUTES);
+    minute(&r, &cards);
+    minute(&r, &cards);
+    let card = r.card_of(7);
+    assert!(
+        card.detail.contains("Not passed yet: ci"),
+        "{}",
+        card.detail
+    );
+}
+
+#[test]
+fn a_required_status_that_still_runs_holds_the_card_for_an_hour_and_is_named_then() {
+    let r = rig("merge-status-runs");
+    list(&r, &["unit", "jenkins"]);
+    *lock(&r.forge.statuses) = vec![("jenkins".into(), Pending)];
+    r.forge
+        .put(pull(7, APP, false), reported(&[("unit", Passed)]));
+    r.cards.refresh();
+    for _ in 0..25 {
+        minute(&r, &r.cards);
+        assert!(r.items().is_empty(), "{:?}", r.items());
+    }
+    r.later(HOUR);
+    minute(&r, &r.cards);
+    minute(&r, &r.cards);
+    let card = r.card_of(7);
+    assert!(card.detail.contains("Not passed yet: jenkins"));
+    assert_ne!(card.open.unwrap()["pr"]["checks"], "passing");
+}
+
+#[test]
+fn a_plain_merge_is_refused_while_a_required_status_still_runs() {
+    let r = rig("merge-plain-status-runs");
+    let off = ForgeError::invalid(AUTO_MERGE_OFF);
+    r.writes.fail("merge_pull_auto", "7", off);
+    list(&r, &["unit", "jenkins"]);
+    *lock(&r.forge.statuses) = vec![("jenkins".into(), Pending)];
+    r.forge
+        .put(pull(7, APP, false), reported(&[("unit", Passed)]));
+    r.cards.refresh();
+    r.later(HOUR);
+    minute(&r, &r.cards);
+    minute(&r, &r.cards);
+    let id = r.card_of(7).id;
+    r.inbox.ops.decide(&id, ActionId::Done, "mac").unwrap();
+    r.run_jobs();
+    assert_eq!(r.gh_calls(), vec![approve(7), merge(7, true)]);
+    assert!(r.card_of(7).needs_user());
+}
+
+#[test]
+fn a_failed_merge_stays_counted_while_its_last_check_turns_green() {
+    let r = rig("merge-failed-then-green");
+    let failed = ForgeError::invalid("timed out");
+    r.writes.fail("merge_pull_auto", "7", failed);
+    list(&r, &["unit", "maintainer"]);
+    *lock(&r.forge.statuses) = vec![("maintainer".into(), Failed)];
+    r.forge
+        .put(pull(7, APP, false), reported(&[("unit", Passed)]));
+    r.cards.refresh();
+    minute(&r, &r.cards);
+    let card = r.card_of(7);
+    r.inbox.ops.decide(&card.id, ActionId::Done, "mac").unwrap();
+    r.run_jobs();
+    *lock(&r.forge.statuses) = vec![("maintainer".into(), Passed)];
+    for words in ["Not passed yet: maintainer", "Checks passing"] {
+        minute(&r, &r.cards);
+        let now = r.items().pop().expect("the card stays");
+        assert_eq!(now.id, card.id);
+        assert!(now.detail.contains(words), "{}", now.detail);
+        assert!(now.needs_user());
+        assert_eq!(now.outcome.unwrap().state, OutcomeState::Failed);
+    }
+}
+
+#[test]
+fn a_failed_merge_keeps_its_reason_through_a_check_the_approval_started() {
+    let r = rig("merge-failed-rerun");
+    let failed = ForgeError::invalid("timed out");
+    r.writes.fail("merge_pull_auto", "7", failed);
+    r.forge.put(pull(7, APP, false), green());
+    r.cards.refresh();
+    minute(&r, &r.cards);
+    let id = r.card_of(7).id;
+    r.inbox.ops.decide(&id, ActionId::Done, "mac").unwrap();
+    r.run_jobs();
+    r.forge.recheck(7, running());
+    minute(&r, &r.cards);
+    r.forge.recheck(7, green());
+    minute(&r, &r.cards);
+    let back = r.card_of(7);
+    assert!(back.needs_user());
+    let said = back.outcome.and_then(|o| o.reason).unwrap_or_default();
+    assert!(said.contains("timed out"), "{said}");
+}
+
+#[test]
+fn an_optional_check_that_never_ends_is_named_after_an_hour() {
+    let r = rig("merge-optional-waits");
+    list(&r, &["unit"]);
+    r.forge.put(
+        pull(7, APP, false),
+        reported(&[("unit", Passed), ("deploy", Pending)]),
+    );
+    r.cards.refresh();
+    r.later(HOUR - 5 * MINUTE);
+    minute(&r, &r.cards);
+    minute(&r, &r.cards);
+    assert!(r.items().is_empty());
+    r.later(5 * MINUTE);
+    minute(&r, &r.cards);
+    minute(&r, &r.cards);
+    let card = r.card_of(7);
+    assert!(
+        card.detail.contains("Not passed yet: deploy"),
+        "{}",
+        card.detail
+    );
+    assert_ne!(card.open.unwrap()["pr"]["checks"], "passing");
+}
+
+#[test]
+fn a_delivery_file_that_does_not_parse_never_says_the_checks_passed() {
+    let runs = body(&[("unit", "success")]);
+    let (r, cards) = on_github("[", &[&runs], "merge-broken-file", no_rules);
+    cards.refresh();
+    minute(&r, &cards);
+    nothing_says_passing(&r);
+    r.later(TEN_MINUTES);
+    minute(&r, &cards);
+    minute(&r, &cards);
+    nothing_says_passing(&r);
+    assert!(r.card_of(7).needs_user(), "it still asks the user");
+}
+
+#[test]
+fn a_card_that_names_a_running_check_stays_while_nothing_new_runs() {
+    let r = rig("merge-named-stays");
+    let failed = ForgeError::invalid("timed out");
+    r.writes.fail("merge_pull_auto", "7", failed);
+    list(&r, &["unit"]);
+    let with = |review| {
+        reported(&[
+            ("unit", Passed),
+            ("deploy", Pending),
+            ("review signal", review),
+        ])
+    };
+    r.forge.put(pull(7, APP, false), with(Passed));
+    r.cards.refresh();
+    r.later(HOUR);
+    r.looks();
+    let id = r.card_of(7).id;
+    r.inbox.ops.decide(&id, ActionId::Done, "mac").unwrap();
+    r.run_jobs();
+    r.forge.recheck(7, with(Pending));
+    minute(&r, &r.cards);
+    assert!(r.items().is_empty(), "a new check runs");
+    r.forge.recheck(7, with(Passed));
+    r.looks();
+    let back = r.card_of(7);
+    assert!(back.detail.contains("Not passed yet: deploy"));
+    assert_eq!(back.outcome.unwrap().state, OutcomeState::Failed);
+    r.forge
+        .recheck(7, reported(&[("unit", Passed), ("deploy", Pending)]));
+    minute(&r, &r.cards);
+    assert_eq!(r.card_of(7).id, id, "the runs changed, nothing new runs");
+}
+
+#[test]
+fn a_card_that_did_not_say_passing_stays_after_a_restart() {
+    let r = rig("merge-restart-late");
+    list(&r, &["unit"]);
+    let deploys = reported(&[("unit", Passed), ("deploy", Pending)]);
+    r.forge.put(pull(7, APP, false), deploys);
+    r.cards.refresh();
+    r.later(HOUR);
+    r.looks();
+    let before = r.card_of(7);
+    let clock = r.clock.clone();
+    let again = MergeCards::new(
+        r.ops.store.clone(),
+        r.inbox.ops.clone(),
+        r.forge.clone(),
+        r.writes.clone(),
+        Arc::new(|job: Job| job()),
+        Arc::new(move || clock.load(Ordering::SeqCst)),
+    );
+    again.refresh();
+    let after = r.card_of(7);
+    assert_eq!((after.id, after.detail), (before.id, before.detail));
+}
+
+#[test]
+fn statuses_github_refuses_to_show_are_said_and_refuse_a_plain_merge() {
+    let r = rig("merge-statuses-refused");
+    let off = ForgeError::invalid(AUTO_MERGE_OFF);
+    r.writes.fail("merge_pull_auto", "7", off);
+    list(&r, &["unit", "jenkins"]);
+    *lock(&r.forge.statuses_fail) = Some(Error::Forbidden);
+    r.forge
+        .put(pull(7, APP, false), reported(&[("unit", Passed)]));
+    r.cards.refresh();
+    r.later(TEN_MINUTES);
+    r.looks();
+    let card = r.card_of(7);
+    assert!(card.detail.contains("Can't tell if every check passed"));
+    r.inbox.ops.decide(&card.id, ActionId::Done, "mac").unwrap();
+    r.run_jobs();
+    assert_eq!(r.gh_calls(), vec![approve(7), merge(7, true)]);
+}
+
+#[test]
+fn an_optional_check_the_approval_started_does_not_stop_a_plain_merge() {
+    let r = rig("merge-plain-optional");
+    let off = ForgeError::invalid(AUTO_MERGE_OFF);
+    r.writes.fail("merge_pull_auto", "7", off);
+    list(&r, &["unit"]);
+    r.forge
+        .put(pull(7, APP, false), reported(&[("unit", Passed)]));
+    r.looks();
+    let id = r.card_of(7).id;
+    r.inbox.ops.decide(&id, ActionId::Done, "mac").unwrap();
+    let started = reported(&[("unit", Passed), ("review signal", Pending)]);
+    r.forge.recheck(7, started);
+    r.run_jobs();
+    assert!(r.gh_calls().contains(&merge(7, false)));
+}
+
+#[test]
+fn a_second_look_counts_only_a_minute_after_the_first() {
+    let r = rig("merge-quick-looks");
+    r.forge.put(pull(7, APP, false), green());
+    r.cards.refresh();
+    r.cards.refresh();
+    r.later(MINUTE / 2);
+    r.cards.refresh();
+    assert!(r.items().is_empty());
+    r.later(MINUTE / 2);
+    r.cards.refresh();
+    assert!(r.card_of(7).detail.contains("Checks passing"));
 }

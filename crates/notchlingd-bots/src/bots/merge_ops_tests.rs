@@ -33,6 +33,7 @@ fn it_puts_a_card_in_the_inbox_and_never_runs_gh() {
         .unwrap();
     assert_eq!(first["checks"], "passing");
     assert!(r.items().is_empty());
+    r.later(60_000);
     let got = group(&r)
         .call(&agent_caller(), ops::BOTS_PR_READY, &json!({"number": 9}))
         .unwrap();
@@ -105,6 +106,7 @@ fn a_pull_nothing_reports_on_answers_unreported_after_ten_minutes() {
     assert_eq!(ask()["checks"], "running");
     r.later(600_000);
     ask();
+    r.later(60_000);
     let got = ask();
     assert_eq!(got["checks"], "unreported");
     assert_eq!(r.card_of(9).id, got["id"].as_str().unwrap());

@@ -1,9 +1,71 @@
 use notchling_work::delivery::train::gates::CHECK as OWN_GATE;
-use notchling_work::github::{CheckSummary, RunState};
+use notchling_work::github::{CheckSummary, Required, RunState};
 
-pub const GRACE_MS: i64 = 600_000;
+pub const SILENT_MS: i64 = 600_000;
+pub const RUNNING_MS: i64 = 3_600_000;
 
 pub type Reports = Vec<(String, RunState)>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fact {
+    RedRun,
+    NeededPending,
+    OtherPending,
+    RedStatus,
+    NothingReported,
+    NeededSilent,
+    ReportsCut,
+    ListIncomplete,
+    AllPassed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Says {
+    NotPassedYet,
+    NoneReported,
+    NotAllReported,
+    CannotTell,
+    Passing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Plain {
+    Yes,
+    WhenSaid,
+    No,
+}
+
+impl Plain {
+    pub fn allows(self, card_said_passing: bool) -> bool {
+        match self {
+            Plain::Yes => true,
+            Plain::WhenSaid => !card_said_passing,
+            Plain::No => false,
+        }
+    }
+}
+
+const AT_ONCE: i64 = 0;
+const APPROVE_ALL: bool = true;
+const ONE_BY_ONE: bool = false;
+
+type Rule = (Option<Says>, i64, bool, Plain);
+
+fn rule(fact: Fact) -> Rule {
+    use Fact::*;
+    use Says::*;
+    match fact {
+        RedRun => (None, AT_ONCE, ONE_BY_ONE, Plain::No),
+        NeededPending => (Some(NotPassedYet), RUNNING_MS, ONE_BY_ONE, Plain::No),
+        OtherPending => (Some(NotPassedYet), RUNNING_MS, ONE_BY_ONE, Plain::Yes),
+        RedStatus => (Some(NotPassedYet), AT_ONCE, ONE_BY_ONE, Plain::WhenSaid),
+        NothingReported => (Some(NoneReported), SILENT_MS, ONE_BY_ONE, Plain::WhenSaid),
+        NeededSilent => (Some(NotAllReported), SILENT_MS, ONE_BY_ONE, Plain::WhenSaid),
+        ReportsCut => (Some(CannotTell), SILENT_MS, ONE_BY_ONE, Plain::No),
+        ListIncomplete => (Some(CannotTell), SILENT_MS, ONE_BY_ONE, Plain::WhenSaid),
+        AllPassed => (Some(Passing), AT_ONCE, APPROVE_ALL, Plain::Yes),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Checks {
@@ -14,154 +76,9 @@ pub enum Checks {
     Partial,
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct Demands {
-    pub listed: Vec<String>,
-    pub enforced: Option<Vec<String>>,
-}
-
-impl Demands {
-    fn names(&self) -> impl Iterator<Item = &String> {
-        let enforced = self.enforced.iter().flatten();
-        self.listed
-            .iter()
-            .chain(enforced.filter(|name| !self.listed.contains(name)))
-            .filter(|name| name.as_str() != OWN_GATE)
-    }
-
-    fn decide(&self, name: &str) -> bool {
-        self.enforced.is_none()
-            || self.names().next().is_none()
-            || self.names().any(|wanted| wanted == name)
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct Quiet {
-    since: i64,
-    runs: Option<Reports>,
-}
-
-impl Quiet {
-    pub fn from(since: i64) -> Quiet {
-        Quiet { since, runs: None }
-    }
-
-    pub fn after(&self, summary: &CheckSummary, now: i64) -> Quiet {
-        let mut runs: Reports = others(summary).cloned().collect();
-        runs.sort_by(|a, b| (&a.0, a.1 as u8).cmp(&(&b.0, b.1 as u8)));
-        let same = self.runs.as_ref().is_none_or(|held| *held == runs);
-        let since = if same && !pending(summary) {
-            self.since
-        } else {
-            now
-        };
-        Quiet {
-            since,
-            runs: Some(runs),
-        }
-    }
-
-    pub fn for_ms(&self, now: i64) -> i64 {
-        now - self.since
-    }
-}
-
-fn others(summary: &CheckSummary) -> impl Iterator<Item = &(String, RunState)> {
-    summary.runs.iter().filter(|(name, _)| name != OWN_GATE)
-}
-
-fn pending(summary: &CheckSummary) -> bool {
-    others(summary).any(|(_, state)| *state == RunState::Pending)
-}
-
-fn met(reports: &[(String, RunState)], name: &str) -> Option<bool> {
-    let mut states = reports
-        .iter()
-        .filter(|(reported, _)| reported == name)
-        .map(|(_, state)| *state == RunState::Passed)
-        .peekable();
-    states.peek()?;
-    Some(states.all(|passed| passed))
-}
-
-pub fn needs_statuses(summary: &CheckSummary, demands: &Demands) -> bool {
-    !pending(summary)
-        && failed_names(summary, demands).is_empty()
-        && demands
-            .names()
-            .any(|name| met(&summary.runs, name).is_none())
-}
-
-pub fn failed_names(summary: &CheckSummary, demands: &Demands) -> Vec<String> {
-    let mut names: Vec<String> = others(summary)
-        .filter(|(name, state)| *state == RunState::Failed && demands.decide(name))
-        .map(|(name, _)| name.clone())
-        .collect();
-    names.sort();
-    names.dedup();
-    names
-}
-
-pub fn red_statuses(
-    summary: &CheckSummary,
-    statuses: &[(String, RunState)],
-    demands: &Demands,
-) -> Vec<String> {
-    demands
-        .names()
-        .filter(|name| met(&summary.runs, name).is_none())
-        .filter(|name| {
-            statuses
-                .iter()
-                .any(|(reported, state)| reported == *name && *state == RunState::Failed)
-        })
-        .cloned()
-        .collect()
-}
-
 impl Checks {
-    pub fn of(
-        summary: &CheckSummary,
-        statuses: &[(String, RunState)],
-        demands: &Demands,
-        quiet_ms: i64,
-    ) -> Checks {
-        let after_grace = |late: Checks| {
-            if quiet_ms >= GRACE_MS {
-                late
-            } else {
-                Checks::Running
-            }
-        };
-        if !failed_names(summary, demands).is_empty() {
-            return Checks::Failing;
-        }
-        if pending(summary) {
-            return Checks::Running;
-        }
-        if summary.truncated {
-            return after_grace(Checks::Partial);
-        }
-        let none_reported = others(summary).next().is_none();
-        let unmet = demands
-            .names()
-            .filter(|name| met(&summary.runs, name).or_else(|| met(statuses, name)) != Some(true))
-            .count();
-        let asks_someone = demands.names().next().is_some();
-        if unmet == 0 && (asks_someone || !none_reported) {
-            Checks::Passing
-        } else if unmet > 0 && red_statuses(summary, statuses, demands).len() == unmet {
-            Checks::Partial
-        } else if none_reported {
-            after_grace(Checks::Unreported)
-        } else {
-            after_grace(Checks::Partial)
-        }
-    }
-
     pub fn cards(self) -> bool {
-        matches!(self, Checks::Passing | Checks::Unreported | Checks::Partial)
+        !matches!(self, Checks::Running | Checks::Failing)
     }
 
     pub fn word(self) -> &'static str {
@@ -174,3 +91,190 @@ impl Checks {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    pub checks: Checks,
+    pub card: Option<Says>,
+    pub plain: Plain,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Told {
+    pub open: bool,
+    pub named: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Demands {
+    names: Vec<String>,
+    complete: bool,
+}
+
+impl Demands {
+    pub fn of(listed: Required, enforced: Required) -> Demands {
+        let mut names = listed.names;
+        names.extend(enforced.names);
+        names.retain(|name| name != OWN_GATE);
+        names.sort();
+        names.dedup();
+        Demands {
+            names,
+            complete: listed.complete && enforced.complete,
+        }
+    }
+
+    fn counts(&self, name: &str) -> bool {
+        !self.complete || self.names.is_empty() || self.names.iter().any(|wanted| wanted == name)
+    }
+
+    fn red(&self, summary: &CheckSummary) -> Vec<String> {
+        let mut names = in_state(&summary.runs, RunState::Failed);
+        names.retain(|name| name != OWN_GATE && self.counts(name));
+        names
+    }
+
+    pub fn needs_statuses(&self, summary: &CheckSummary) -> bool {
+        let unmet = self.names.iter().any(|name| !reports(&summary.runs, name));
+        (unmet || !self.complete) && self.red(summary).is_empty()
+    }
+}
+
+fn reports(reported: &[(String, RunState)], name: &str) -> bool {
+    reported.iter().any(|(by, _)| by == name)
+}
+
+fn in_state(reported: &[(String, RunState)], wanted: RunState) -> Vec<String> {
+    let mut names: Vec<String> = reported
+        .iter()
+        .filter(|(_, state)| *state == wanted)
+        .map(|(name, _)| name.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn sorted(mut reported: Reports, keep: impl Fn(&str) -> bool) -> Reports {
+    reported.retain(|(name, _)| name != OWN_GATE && keep(name));
+    reported.sort_by(|a, b| (&a.0, a.1 as u8).cmp(&(&b.0, b.1 as u8)));
+    reported
+}
+
+#[derive(Clone, Debug)]
+pub struct Known {
+    facts: Vec<Fact>,
+    reported: Reports,
+    pub failing: Vec<String>,
+    pub pending: Vec<String>,
+    pub unmet: Vec<String>,
+}
+
+impl Known {
+    pub fn of(summary: &CheckSummary, statuses: Option<Reports>, demands: &Demands) -> Known {
+        let cut = summary.truncated || statuses.is_none();
+        let runs = sorted(summary.runs.clone(), |_| true);
+        let statuses = sorted(statuses.unwrap_or_default(), |name| {
+            demands.counts(name) && !reports(&runs, name)
+        });
+        let failing = demands.red(summary);
+        let red_statuses = in_state(&statuses, RunState::Failed);
+        let running = in_state(&runs, RunState::Pending);
+        let waiting = in_state(&statuses, RunState::Pending);
+        let mut silent = demands.names.clone();
+        silent.retain(|name| !reports(&runs, name) && !reports(&statuses, name));
+        let may_feed = |name: &String| demands.counts(name) || !silent.is_empty();
+        let needed = !waiting.is_empty() || running.iter().any(may_feed);
+        let nothing = runs.is_empty() && statuses.is_empty();
+
+        let holds = [
+            (Fact::RedRun, !failing.is_empty()),
+            (Fact::NeededPending, needed),
+            (Fact::OtherPending, !running.is_empty() && !needed),
+            (Fact::RedStatus, !red_statuses.is_empty()),
+            (Fact::NothingReported, !cut && nothing),
+            (Fact::NeededSilent, !cut && !silent.is_empty()),
+            (Fact::ReportsCut, cut),
+            (Fact::ListIncomplete, !demands.complete),
+        ];
+        let mut facts: Vec<Fact> = holds
+            .into_iter()
+            .filter_map(|(fact, holds)| holds.then_some(fact))
+            .collect();
+        if facts.is_empty() {
+            facts.push(Fact::AllPassed);
+        }
+        if cut {
+            silent.clear();
+        }
+        let pending = [running, waiting].concat();
+        Known {
+            facts,
+            failing,
+            unmet: [pending.clone(), red_statuses, silent].concat(),
+            pending,
+            reported: [runs, statuses].concat(),
+        }
+    }
+
+    pub fn verdict(&self, quiet_ms: i64, told: &Told) -> Verdict {
+        let known_to_user = self.pending.iter().all(|name| told.named.contains(name));
+        let rules: Vec<Rule> = self.facts.iter().map(|fact| rule(*fact)).collect();
+        let says = rules.first().and_then(|(says, ..)| *says);
+        let after = rules
+            .iter()
+            .map(|(_, after, ..)| *after)
+            .map(|after| match after {
+                RUNNING_MS if known_to_user => AT_ONCE,
+                after => after,
+            })
+            .max();
+        let approve_all = rules.iter().all(|(_, _, all, _)| *all);
+        let plain = rules.iter().map(|(.., plain)| *plain).max();
+        let waited = after.is_some_and(|after| quiet_ms >= after);
+        let card = says.filter(|_| waited || (told.open && known_to_user));
+        let checks = match card {
+            Some(_) if approve_all => Checks::Passing,
+            Some(Says::NoneReported) => Checks::Unreported,
+            Some(_) => Checks::Partial,
+            None if says.is_none() => Checks::Failing,
+            None => Checks::Running,
+        };
+        Verdict {
+            checks,
+            card,
+            plain: plain.unwrap_or(Plain::No),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Quiet {
+    since: i64,
+    seen: Option<Reports>,
+}
+
+impl Quiet {
+    pub fn from(since: i64) -> Quiet {
+        Quiet { since, seen: None }
+    }
+
+    pub fn after(&self, known: &Known, now: i64) -> Quiet {
+        let same = self
+            .seen
+            .as_ref()
+            .is_none_or(|seen| *seen == known.reported);
+        Quiet {
+            since: if same { self.since } else { now },
+            seen: Some(known.reported.clone()),
+        }
+    }
+
+    pub fn for_ms(&self, now: i64) -> i64 {
+        now - self.since
+    }
+}
+
+#[cfg(test)]
+#[path = "merge_table_tests.rs"]
+mod table_tests;

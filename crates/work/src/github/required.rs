@@ -11,6 +11,12 @@ const MAX_PAGES: u32 = 10;
 const CHECKS_RULE: &str = "required_status_checks";
 const CHECKS_WITHOUT_NAMES: [&str; 3] = ["code_quality", "code_scanning", "workflows"];
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Required {
+    pub names: Vec<String>,
+    pub complete: bool,
+}
+
 #[derive(Deserialize)]
 struct Rule {
     #[serde(rename = "type")]
@@ -74,6 +80,17 @@ fn state(word: &str) -> RunState {
     }
 }
 
+pub fn passes(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::RateLimited(_)
+            | Error::Status(429)
+            | Error::Server(_)
+            | Error::Timeout
+            | Error::Unavailable(_)
+    )
+}
+
 impl<T: Transport> Api<T> {
     fn read<V: DeserializeOwned>(
         &self,
@@ -93,65 +110,80 @@ impl<T: Transport> Api<T> {
         &self,
         path: &str,
         what: &'static str,
-    ) -> Result<Vec<V>, Error> {
+    ) -> (Vec<V>, Option<Error>) {
         let mut found = Vec::new();
         for page in 1..=MAX_PAGES {
             let mut request = Request::new(path.to_string(), JSON).query("per_page", PER_PAGE);
             if page > 1 {
                 request = request.query("page", &page.to_string());
             }
-            let (value, more) = self.read(request, what)?;
-            found.push(value);
-            if !more {
-                return Ok(found);
+            match self.read(request, what) {
+                Err(error) => return (found, Some(error)),
+                Ok((value, more)) => {
+                    found.push(value);
+                    if !more {
+                        return (found, None);
+                    }
+                }
             }
         }
-        Err(Error::Unreadable(what))
+        (found, Some(Error::Unreadable(what)))
     }
 
-    fn in_the_rules(&self, repo: &Repo, branch: &str) -> Result<Vec<String>, Error> {
+    fn in_the_rules(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
         let path = repo.path(&format!("rules/branches/{}", component(branch)));
-        let rules: Vec<Vec<Rule>> = self.every_page(&path, "branch rules")?;
-        let mut names = Vec::new();
-        for rule in rules.into_iter().flatten() {
+        let (pages, stopped) = self.every_page::<Vec<Rule>>(&path, "branch rules");
+        let mut found = Required {
+            names: Vec::new(),
+            complete: stopped.is_none(),
+        };
+        if let Some(error) = stopped.filter(passes) {
+            return Err(error);
+        }
+        for rule in pages.into_iter().flatten() {
             if CHECKS_WITHOUT_NAMES.contains(&rule.kind.as_str()) {
-                return Err(Error::Unreadable("a rule that names no check"));
+                found.complete = false;
             }
             if rule.kind == CHECKS_RULE {
                 let listed = rule.parameters.map(|p| p.required_status_checks);
-                names.extend(listed.unwrap_or_default().into_iter().map(|c| c.context));
+                let names = listed.unwrap_or_default().into_iter().map(|c| c.context);
+                found.names.extend(names);
             }
         }
-        Ok(names)
+        Ok(found)
     }
 
-    fn in_the_protection(&self, repo: &Repo, branch: &str) -> Result<Vec<String>, Error> {
+    fn in_the_protection(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
         let path = repo.path(&format!("branches/{}", component(branch)));
-        let (branch, _): (Branch, bool) = self.read(Request::new(path, JSON), "a branch")?;
-        match branch.protection {
-            Some(protection) => Ok(protection
-                .required_status_checks
+        let branch: Branch = match self.read(Request::new(path, JSON), "a branch") {
+            Ok((branch, _)) => branch,
+            Err(error) if passes(&error) => return Err(error),
+            Err(_) => return Ok(Required::default()),
+        };
+        Ok(Required {
+            complete: branch.protection.is_some() || !branch.protected,
+            names: branch
+                .protection
+                .and_then(|protection| protection.required_status_checks)
                 .map(|listed| listed.contexts)
-                .unwrap_or_default()),
-            None if branch.protected => Err(Error::Unreadable("branch protection")),
-            None => Ok(Vec::new()),
-        }
+                .unwrap_or_default(),
+        })
     }
 
-    pub(super) fn checks_required_on(
-        &self,
-        repo: &Repo,
-        branch: &str,
-    ) -> Result<Vec<String>, Error> {
+    pub(super) fn checks_required_on(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
         if branch.is_empty() {
             return Err(Error::Invalid("branch"));
         }
-        let mut names = self.in_the_rules(repo, branch)?;
-        names.extend(self.in_the_protection(repo, branch)?);
-        let mut names: Vec<String> = names.iter().map(|name| cut(name)).collect();
+        let rules = self.in_the_rules(repo, branch)?;
+        let older = self.in_the_protection(repo, branch)?;
+        let both = rules.names.iter().chain(&older.names);
+        let mut names: Vec<String> = both.map(|name| cut(name)).collect();
         names.sort();
         names.dedup();
-        Ok(names)
+        Ok(Required {
+            names,
+            complete: rules.complete && older.complete,
+        })
     }
 
     pub(super) fn statuses_on(
@@ -160,7 +192,10 @@ impl<T: Transport> Api<T> {
         sha: &str,
     ) -> Result<Vec<(String, RunState)>, Error> {
         let path = repo.path(&format!("commits/{sha}/status"));
-        let pages: Vec<Combined> = self.every_page(&path, "commit statuses")?;
+        let (pages, stopped) = self.every_page::<Combined>(&path, "commit statuses");
+        if let Some(error) = stopped {
+            return Err(error);
+        }
         Ok(pages
             .into_iter()
             .flat_map(|page| page.statuses)

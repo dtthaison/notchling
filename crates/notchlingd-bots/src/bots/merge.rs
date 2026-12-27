@@ -10,7 +10,7 @@ use notchling_engine::inbox::{
 use notchling_locale as t;
 use notchling_work::bots::BotStore;
 use notchling_work::delivery::config::{self, State as ConfigState};
-use notchling_work::github::{CheckSummary, Error, GitHub, Pull, Repo};
+use notchling_work::github::{passes, CheckSummary, Error, GitHub, Pull, Repo, Required};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 pub const ID_PREFIX: &str = "pr-merge:";
 pub const EVERY_MS: i64 = 120_000;
+const SECOND_LOOK_MS: i64 = 60_000;
 const SHOWN_MAX: usize = 10;
 const TITLE_CHARS: usize = 120;
 const WHY_CHARS: usize = 200;
@@ -30,8 +31,8 @@ const AUTO_OFF: [&str; 2] = ["auto merge is not allowed", "clean status"];
 
 #[path = "merge_verdict.rs"]
 mod verdict;
-pub use verdict::{Checks, GRACE_MS};
-use verdict::{Demands, Quiet, Reports};
+pub use verdict::Checks;
+use verdict::{Demands, Known, Quiet, Reports, Says, Told, Verdict, RUNNING_MS};
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
@@ -48,8 +49,8 @@ pub trait Forge: Send + Sync {
     fn pulls(&self, repo: &Repo) -> Result<Vec<Pull>, Error>;
     fn files(&self, repo: &Repo, number: u64) -> Result<u64, Error>;
     fn checks(&self, repo: &Repo, sha: &str) -> Result<CheckSummary, Error>;
-    fn required(&self, repo: &Repo, branch: &str) -> Result<Vec<String>, Error>;
-    fn enforced(&self, repo: &Repo, branch: &str) -> Result<Vec<String>, Error>;
+    fn required(&self, repo: &Repo, branch: &str) -> Result<Required, Error>;
+    fn enforced(&self, repo: &Repo, branch: &str) -> Result<Required, Error>;
     fn statuses(&self, repo: &Repo, sha: &str) -> Result<Reports, Error>;
 }
 
@@ -86,16 +87,19 @@ impl Forge for GhForge {
             .ok_or(NO_REPLY)
     }
 
-    fn required(&self, repo: &Repo, branch: &str) -> Result<Vec<String>, Error> {
+    fn required(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
         let text = self.github.file_at(repo, config::FILE, branch)?;
         let loaded = config::load(text.as_deref());
-        Ok(match loaded.state {
-            ConfigState::Valid => loaded.config.checks.pr,
-            ConfigState::Missing | ConfigState::Broken => Vec::new(),
+        Ok(Required {
+            complete: loaded.state != ConfigState::Broken,
+            names: match loaded.state {
+                ConfigState::Valid => loaded.config.checks.pr,
+                ConfigState::Missing | ConfigState::Broken => Vec::new(),
+            },
         })
     }
 
-    fn enforced(&self, repo: &Repo, branch: &str) -> Result<Vec<String>, Error> {
+    fn enforced(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
         self.github.required_checks(repo, branch)
     }
 
@@ -127,7 +131,8 @@ pub struct Card {
     pub head: String,
     pub files: u64,
     pub checks: Checks,
-    pub waiting: Vec<String>,
+    pub says: Says,
+    pub unmet: Vec<String>,
 }
 
 impl Card {
@@ -136,21 +141,20 @@ impl Card {
     }
 
     fn checks_words(&self) -> String {
-        match self.checks {
-            Checks::Unreported => t::bots::merge_checks_none().to_string(),
-            Checks::Partial if !self.waiting.is_empty() => {
+        match self.says {
+            Says::NotPassedYet => {
                 let named: Vec<String> = self
-                    .waiting
+                    .unmet
                     .iter()
                     .take(CHECKS_NAMED)
                     .map(|name| shown(name, CHECK_CHARS))
                     .collect();
                 t::bots::merge_checks_waiting(&named.join(", "))
             }
-            Checks::Partial => t::bots::merge_checks_partial().to_string(),
-            Checks::Passing | Checks::Running | Checks::Failing => {
-                t::bots::merge_checks_passing().to_string()
-            }
+            Says::NoneReported => t::bots::merge_checks_none().to_string(),
+            Says::NotAllReported => t::bots::merge_checks_partial().to_string(),
+            Says::CannotTell => t::bots::merge_checks_unsure().to_string(),
+            Says::Passing => t::bots::merge_checks_passing().to_string(),
         }
     }
 
@@ -204,7 +208,9 @@ struct Tracked {
     item: Item,
     quiet: Quiet,
     last: Checks,
-    looks: u8,
+    last_since: i64,
+    steady: bool,
+    named: Vec<String>,
     says_passing: bool,
     passed: bool,
     failed: Option<Outcome>,
@@ -222,7 +228,9 @@ impl Tracked {
             item: Item::default(),
             quiet: Quiet::from(now),
             last: Checks::Running,
-            looks: 0,
+            last_since: now,
+            steady: false,
+            named: Vec::new(),
             says_passing: false,
             passed: false,
             failed: None,
@@ -238,20 +246,25 @@ impl Tracked {
         }
     }
 
-    fn look(&mut self, checks: Checks) {
-        self.looks = match checks.cards() {
-            true if self.last == checks => self.looks.saturating_add(1),
-            true => 1,
-            false => 0,
-        };
-        self.last = checks;
+    fn told(&self) -> Told {
+        Told {
+            open: self.phase == Phase::Open,
+            named: self.named.clone(),
+        }
+    }
+
+    fn look(&mut self, checks: Checks, at: i64) {
+        if self.last != checks {
+            self.last = checks;
+            self.last_since = at;
+        }
+        self.steady = at - self.last_since >= SECOND_LOOK_MS;
     }
 
     fn settled(&self) -> bool {
         let passing = self.last == Checks::Passing;
-        self.looks >= 2
-            || (passing && self.passed)
-            || (self.phase == Phase::Open && self.says_passing == passing)
+        let open = self.phase == Phase::Open;
+        self.steady || (passing && self.passed) || (open && (!passing || self.says_passing))
     }
 }
 
@@ -263,9 +276,8 @@ struct Look {
 }
 
 struct Judged {
-    checks: Checks,
-    failing: Vec<String>,
-    waiting: Vec<String>,
+    known: Known,
+    verdict: Verdict,
     quiet: Quiet,
 }
 
@@ -424,10 +436,13 @@ impl MergeCards {
             let mut entry = Tracked::new(&key, head, item.created_ms);
             entry.id = item.id.clone();
             entry.phase = Phase::Open;
-            entry.quiet = Quiet::from(item.created_ms.saturating_sub(GRACE_MS));
             entry.says_passing =
                 pr.get("checks").and_then(Value::as_str) == Some(Checks::Passing.word());
             entry.passed = entry.says_passing;
+            entry.quiet = Quiet::from(match entry.says_passing {
+                true => self.now(),
+                false => item.created_ms.saturating_sub(RUNNING_MS),
+            });
             entry.failed = item
                 .outcome
                 .filter(|outcome| outcome.state == OutcomeState::Failed);
@@ -483,13 +498,12 @@ impl MergeCards {
         lists
             .entry(base.to_string())
             .or_insert_with(|| {
-                let listed = self.forge.required(repo, base)?;
-                let enforced = match self.forge.enforced(repo, base) {
-                    Ok(names) => Some(names),
-                    Err(error) if passes(&error) => return Err(error),
-                    Err(_) => None,
-                };
-                Ok(Demands { listed, enforced })
+                let listed = unless_it_passes(self.forge.required(repo, base))?;
+                let enforced = unless_it_passes(self.forge.enforced(repo, base))?;
+                Ok(Demands::of(
+                    listed.unwrap_or_default(),
+                    enforced.unwrap_or_default(),
+                ))
             })
             .clone()
     }
@@ -498,25 +512,22 @@ impl MergeCards {
         &self,
         repo: &Repo,
         (head, base): (&str, &str),
-        quiet: &Quiet,
+        (quiet, told): (&Quiet, &Told),
         lists: &mut Lists,
     ) -> Result<Judged, Error> {
         let summary = self.forge.checks(repo, head)?;
         let demands = self.demands(repo, base, lists)?;
-        let statuses = if verdict::needs_statuses(&summary, &demands) {
-            match self.forge.statuses(repo, head) {
-                Err(error) if passes(&error) => return Err(error),
-                read => read.unwrap_or_default(),
-            }
+        let statuses = if demands.needs_statuses(&summary) {
+            unless_it_passes(self.forge.statuses(repo, head))?
         } else {
-            Reports::new()
+            Some(Reports::new())
         };
+        let known = Known::of(&summary, statuses, &demands);
         let now = self.now();
-        let quiet = quiet.after(&summary, now);
+        let quiet = quiet.after(&known, now);
         Ok(Judged {
-            checks: Checks::of(&summary, &statuses, &demands, quiet.for_ms(now)),
-            failing: verdict::failed_names(&summary, &demands),
-            waiting: verdict::red_statuses(&summary, &statuses, &demands),
+            verdict: known.verdict(quiet.for_ms(now), told),
+            known,
             quiet,
         })
     }
@@ -529,26 +540,35 @@ impl MergeCards {
         lists: &mut Lists,
     ) -> Result<Shown, Error> {
         let key: Key = (repo.full(), pull.number);
-        let quiet = lock(&self.tracked)
+        let started = self.now();
+        let (quiet, told) = lock(&self.tracked)
             .get(&key)
             .filter(|t| t.head == pull.head_sha)
-            .map_or_else(|| Quiet::from(self.now()), |t| t.quiet.clone());
-        let judged = self.judge(repo, (&pull.head_sha, &pull.base_ref), &quiet, lists)?;
-        let checks = judged.checks;
-        let card = if checks.cards() {
-            Some(Card {
+            .map_or_else(
+                || (Quiet::from(started), Told::default()),
+                |t| (t.quiet.clone(), t.told()),
+            );
+        let at = (pull.head_sha.as_str(), pull.base_ref.as_str());
+        let Judged {
+            known,
+            verdict,
+            quiet,
+        } = self.judge(repo, at, (&quiet, &told), lists)?;
+        let checks = verdict.checks;
+        let card = match verdict.card {
+            Some(says) => Some(Card {
                 repo: repo.full(),
                 number: pull.number,
                 title: shown(pull.title.expose(), TITLE_CHARS),
                 head: pull.head_sha.clone(),
                 files: self.forge.files(repo, pull.number)?,
                 checks,
-                waiting: judged.waiting,
-            })
-        } else {
-            None
+                says,
+                unmet: known.unmet,
+            }),
+            None => None,
         };
-        let failing = judged.failing;
+        let failing = known.failing;
         let answer = |id: String| Shown {
             id,
             checks,
@@ -571,23 +591,26 @@ impl MergeCards {
             }
         };
         entry.base = pull.base_ref.clone();
-        entry.quiet = judged.quiet;
-        entry.look(checks);
+        entry.quiet = quiet;
+        entry.look(checks, started);
         let open = entry.phase == Phase::Open;
-        if let Some(card) = card.filter(|_| entry.settled()) {
-            let room = tracked
-                .iter()
-                .filter(|((name, _), t)| *name == key.0 && t.phase == Phase::Open)
-                .count()
-                < SHOWN_MAX;
-            if open || again || room {
-                entry.says_passing = checks == Checks::Passing;
-                entry.passed |= entry.says_passing;
-                let item = card.item(&entry.id, entry.created);
-                self.raise(&mut entry, item);
+        match card {
+            Some(card) if entry.settled() => {
+                let room = tracked
+                    .iter()
+                    .filter(|((name, _), t)| *name == key.0 && t.phase == Phase::Open)
+                    .count()
+                    < SHOWN_MAX;
+                if open || again || room {
+                    entry.says_passing = checks == Checks::Passing;
+                    entry.passed |= entry.says_passing;
+                    entry.named = known.pending;
+                    let item = card.item(&entry.id, entry.created);
+                    self.raise(&mut entry, item);
+                }
             }
-        } else if open {
-            self.take_back(&mut entry);
+            None if open => self.take_back(&mut entry),
+            _ => {}
         }
         let id = entry.id.clone();
         tracked.insert(key, entry);
@@ -599,7 +622,6 @@ impl MergeCards {
         self.inbox.remove(&entry.id);
         entry.phase = Phase::Waiting;
         entry.item = Item::default();
-        entry.failed = None;
     }
 
     fn raise(&self, entry: &mut Tracked, mut item: Item) {
@@ -744,10 +766,13 @@ impl MergeCards {
         }
         let allowed = Repo::parse(repo).ok().is_some_and(|repo| {
             let at = (look.head.as_str(), look.base.as_str());
-            self.judge(&repo, at, &look.quiet, &mut Lists::new())
-                .is_ok_and(|now| {
-                    now.checks == Checks::Passing || (now.checks.cards() && !look.said_passing)
-                })
+            self.judge(
+                &repo,
+                at,
+                (&look.quiet, &Told::default()),
+                &mut Lists::new(),
+            )
+            .is_ok_and(|now| now.verdict.plain.allows(look.said_passing))
         });
         if !allowed {
             return Err(why(&queued));
@@ -758,11 +783,11 @@ impl MergeCards {
     }
 }
 
-fn passes(error: &Error) -> bool {
-    matches!(
-        error,
-        Error::RateLimited(_) | Error::Server(_) | Error::Timeout | Error::Unavailable(_)
-    )
+fn unless_it_passes<T>(read: Result<T, Error>) -> Result<Option<T>, Error> {
+    match read {
+        Err(error) if passes(&error) => Err(error),
+        read => Ok(read.ok()),
+    }
 }
 
 fn why(error: &ForgeError) -> String {

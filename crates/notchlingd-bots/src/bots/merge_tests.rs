@@ -77,7 +77,14 @@ pub(crate) struct FakeForge {
     pub enforced: Mutex<Vec<String>>,
     pub enforced_fails: Mutex<Option<Error>>,
     pub statuses: Mutex<Reports>,
-    pub statuses_fail: AtomicBool,
+    pub statuses_fail: Mutex<Option<Error>>,
+}
+
+fn whole(names: &Mutex<Vec<String>>) -> Required {
+    Required {
+        names: lock(names).clone(),
+        complete: true,
+    }
 }
 
 impl FakeForge {
@@ -100,25 +107,25 @@ impl Forge for FakeForge {
         Ok(3)
     }
 
-    fn required(&self, _repo: &Repo, _branch: &str) -> Result<Vec<String>, Error> {
+    fn required(&self, _repo: &Repo, _branch: &str) -> Result<Required, Error> {
         if self.list_unreadable.load(Ordering::SeqCst) {
             return Err(Error::Server(502));
         }
-        Ok(lock(&self.listed).clone())
+        Ok(whole(&self.listed))
     }
 
-    fn enforced(&self, _repo: &Repo, _branch: &str) -> Result<Vec<String>, Error> {
+    fn enforced(&self, _repo: &Repo, _branch: &str) -> Result<Required, Error> {
         match lock(&self.enforced_fails).clone() {
             Some(error) => Err(error),
-            None => Ok(lock(&self.enforced).clone()),
+            None => Ok(whole(&self.enforced)),
         }
     }
 
     fn statuses(&self, _repo: &Repo, _sha: &str) -> Result<Reports, Error> {
-        if self.statuses_fail.load(Ordering::SeqCst) {
-            return Err(Error::Timeout);
+        match lock(&self.statuses_fail).clone() {
+            Some(error) => Err(error),
+            None => Ok(lock(&self.statuses).clone()),
         }
-        Ok(lock(&self.statuses).clone())
     }
 
     fn checks(&self, _repo: &Repo, sha: &str) -> Result<CheckSummary, Error> {
@@ -389,11 +396,13 @@ fn a_missing_gh_says_gh_not_found_on_the_card() {
             let queue = r.jobs.clone();
             Arc::new(move |job| lock(&queue).push(job))
         },
-        Arc::new(|| 9_000),
+        {
+            let tick = r.clock.clone();
+            Arc::new(move || tick.load(Ordering::SeqCst))
+        },
     );
     r.forge.put(pull(7, APP, false), green());
-    cards.refresh();
-    cards.refresh();
+    r.looks_at(&cards);
     let card = r.card_of(7);
     r.inbox.ops.decide(&card.id, ActionId::Done, "mac").unwrap();
     r.run_jobs();
@@ -521,8 +530,13 @@ impl Rig {
     }
 
     pub fn looks(&self) {
-        self.cards.refresh();
-        self.cards.refresh();
+        self.looks_at(&self.cards);
+    }
+
+    pub fn looks_at(&self, cards: &MergeCards) {
+        cards.refresh();
+        self.later(SECOND_LOOK_MS);
+        cards.refresh();
     }
 }
 
@@ -591,6 +605,7 @@ fn the_first_card_takes_two_green_looks_and_a_rerun_keeps_its_id() {
     r.forge.put(pull(1, APP, false), green());
     r.cards.refresh();
     assert!(r.items().is_empty());
+    r.later(SECOND_LOOK_MS);
     r.cards.refresh();
     let first = r.card_of(1).id;
     OpGroup::call(
@@ -734,8 +749,7 @@ fn the_project_s_required_checks_decide_and_every_page_is_read() {
         {"id": 2, "name": "optional lint", "status": "completed", "conclusion": "failure"},
         {"id": 3, "name": "delivery-gate", "status": "queued", "conclusion": null}]}"#;
     let (r, cards) = on_github(r#"["unit"]"#, &[first, second], "merge-required", no_rules);
-    cards.refresh();
-    cards.refresh();
+    r.looks_at(&cards);
     let card = r.card_of(7);
     assert!(card.detail.contains("Checks passing"), "{}", card.detail);
 }
@@ -750,12 +764,10 @@ fn a_required_check_that_never_reports_is_said_after_ten_minutes() {
         "merge-required-missing",
         no_rules,
     );
-    cards.refresh();
-    cards.refresh();
+    r.looks_at(&cards);
     assert!(r.items().is_empty());
     r.later(TEN_MINUTES);
-    cards.refresh();
-    cards.refresh();
+    r.looks_at(&cards);
     let card = r.card_of(7);
     assert!(
         card.detail.contains("Not every check reported"),
