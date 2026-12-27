@@ -484,6 +484,21 @@ fn waiting_items_count_orange_on_the_closed_notch_only_when_none_blocks() {
 }
 
 #[test]
+fn a_card_nobody_is_held_on_still_counts_on_the_closed_notch() {
+    let mut waiting = consent("w", "setting", allow_deny_change());
+    waiting.blocking = None;
+    waiting.waiting_since = None;
+    let m = model_with(vec![waiting]);
+    assert_eq!(
+        m.closed_count(),
+        Some(ClosedCount {
+            count: 1,
+            blocking: false
+        })
+    );
+}
+
+#[test]
 fn the_card_height_grows_for_the_last_call_clock_a_second_title_line_and_a_note() {
     let base = CardDims {
         detail_chars: 0,

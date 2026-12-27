@@ -11,7 +11,7 @@ pub struct Attention {
 }
 
 fn is_open_blocking(item: &Item) -> bool {
-    item.state == State::Open && item.is_blocking()
+    item.state == State::Open && item.is_blocking() && !item.is_applying()
 }
 
 fn ends_at(item: &Item) -> i64 {

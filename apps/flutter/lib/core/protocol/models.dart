@@ -246,8 +246,9 @@ class InboxItem {
   final VerdictCard? verdict;
 
   bool get isOpen => state == 'open';
-  bool get isBlocking => isOpen && blocking == true;
-  bool get waitsOnYou => isBlocking || (isOpen && needsYou != false);
+  bool get isApplying => outcome?.state == 'applying';
+  bool get isBlocking => isOpen && !isApplying && blocking == true;
+  bool get waitsOnYou => isBlocking || (isOpen && !isApplying && needsYou != false);
 
   InboxItem closed({
     required String state,

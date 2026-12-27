@@ -1,4 +1,4 @@
-use crate::bots_merge::{Checks, MergeCards, Refusal};
+use crate::bots_merge::{MergeCards, Refusal};
 use crate::bots_ops::{bad, refuse, text_of, BotsOps};
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
@@ -35,10 +35,7 @@ impl MergeOps {
             "id": ready.id,
             "number": ready.number,
             "project": ready.project,
-            "checks": match ready.checks {
-                Checks::Passing => "passing",
-                _ => "running",
-            },
+            "checks": ready.checks.word(),
             "approved": false,
         }))
     }

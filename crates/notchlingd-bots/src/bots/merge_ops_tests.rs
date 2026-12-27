@@ -28,9 +28,15 @@ fn it_is_an_agent_op_that_acts() {
 fn it_puts_a_card_in_the_inbox_and_never_runs_gh() {
     let r = rig("merge-op-card");
     r.forge.put(pull(9, APP, false), green());
+    let first = group(&r)
+        .call(&agent_caller(), ops::BOTS_PR_READY, &json!({"number": 9}))
+        .unwrap();
+    assert_eq!(first["checks"], "passing");
+    assert!(r.items().is_empty());
     let got = group(&r)
         .call(&agent_caller(), ops::BOTS_PR_READY, &json!({"number": 9}))
         .unwrap();
+    assert_eq!(got["id"], first["id"]);
     assert_eq!(got["number"], 9);
     assert_eq!(got["approved"], false);
     let id = got["id"].as_str().unwrap().to_string();
@@ -83,7 +89,23 @@ fn asking_while_the_checks_run_answers_running_and_the_card_comes_when_they_pass
     assert!(r.items().is_empty());
     assert_eq!(ask()["id"], got["id"]);
     r.forge.recheck(9, green());
-    r.cards.refresh();
+    r.looks();
+    assert_eq!(r.card_of(9).id, got["id"].as_str().unwrap());
+}
+
+#[test]
+fn a_pull_nothing_reports_on_answers_unreported_after_ten_minutes() {
+    let r = rig("merge-op-silent");
+    r.forge.put(pull(9, APP, false), Default::default());
+    let ask = || {
+        group(&r)
+            .call(&agent_caller(), ops::BOTS_PR_READY, &json!({"number": 9}))
+            .unwrap()
+    };
+    assert_eq!(ask()["checks"], "running");
+    r.later(600_000);
+    let got = ask();
+    assert_eq!(got["checks"], "unreported");
     assert_eq!(r.card_of(9).id, got["id"].as_str().unwrap());
 }
 

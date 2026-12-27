@@ -221,6 +221,37 @@ fn answers(item: &Item) -> Vec<ActionId> {
 }
 
 #[test]
+fn a_shell_quiet_for_two_hours_asks_for_the_user_on_the_same_card() {
+    let e = env();
+    *e.command.lock().unwrap() = "until [ -f build.done ]; do sleep 5; done".to_string();
+    e.watch.tick();
+    e.minutes(10);
+    let quiet = e.open().remove(0);
+    assert!(!quiet.needs_user());
+    e.minutes(109);
+    assert!(!e.open().remove(0).needs_user());
+    e.minutes(2);
+    assert_eq!(e.all().len(), 1);
+    let stuck = e.open().remove(0);
+    assert!(stuck.needs_user());
+    assert_eq!(stuck.id, quiet.id);
+    assert_eq!(stuck.created_ms, quiet.created_ms);
+    assert_eq!(
+        stuck.detail,
+        "A shell in \u{201c}Build  site\u{201d} has made no progress for 120 min."
+    );
+}
+
+#[test]
+fn a_server_that_is_quiet_by_nature_never_asks() {
+    let e = env();
+    *e.command.lock().unwrap() = "cd site && npm run dev".to_string();
+    e.watch.tick();
+    e.minutes(180);
+    assert!(!e.open().remove(0).needs_user());
+}
+
+#[test]
 fn a_quiet_shell_that_may_only_be_waiting_does_not_ask_for_the_user() {
     let e = env();
     e.watch.tick();

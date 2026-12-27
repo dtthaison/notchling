@@ -23,7 +23,7 @@ impl NotchModel {
     pub fn set_inbox_items(&mut self, items: &[Item], now_ms: i64) {
         self.waiting = items
             .iter()
-            .filter(|item| item.needs_user() && !item.is_blocking() && item.waiting_since.is_some())
+            .filter(|item| item.needs_user() && !item.is_blocking())
             .count();
         self.blocking_items = items
             .iter()

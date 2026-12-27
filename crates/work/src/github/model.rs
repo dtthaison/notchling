@@ -68,6 +68,13 @@ pub struct Diff {
     pub truncated: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RunState {
+    Passed,
+    Failed,
+    Pending,
+}
+
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct CheckSummary {
     pub total: u64,
@@ -77,6 +84,8 @@ pub struct CheckSummary {
     pub failing: Vec<String>,
     pub truncated: bool,
     pub approval_pending: u64,
+    pub gate: u64,
+    pub runs: Vec<(String, RunState)>,
 }
 
 impl CheckSummary {

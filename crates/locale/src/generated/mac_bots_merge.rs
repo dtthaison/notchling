@@ -15,44 +15,40 @@ pub mod words {
             crate::format(Text(52788, 1), &[Arg::Str(count)])
         }
 
-        pub const MERGE_CHECKS_FAILING: Text = Text(52788, 2);
+        pub const MERGE_CHECKS_NONE: Text = Text(52788, 2);
 
-        pub fn merge_checks_failing() -> &'static str {
-            MERGE_CHECKS_FAILING.get()
+        pub fn merge_checks_none() -> &'static str {
+            MERGE_CHECKS_NONE.get()
         }
 
-        pub const MERGE_CHECKS_PASSING: Text = Text(52788, 3);
+        pub const MERGE_CHECKS_PARTIAL: Text = Text(52788, 3);
+
+        pub fn merge_checks_partial() -> &'static str {
+            MERGE_CHECKS_PARTIAL.get()
+        }
+
+        pub const MERGE_CHECKS_PASSING: Text = Text(52788, 4);
 
         pub fn merge_checks_passing() -> &'static str {
             MERGE_CHECKS_PASSING.get()
-        }
-
-        pub const MERGE_CHECKS_RUNNING: Text = Text(52788, 4);
-
-        pub fn merge_checks_running() -> &'static str {
-            MERGE_CHECKS_RUNNING.get()
         }
 
         pub fn merge_detail(repo: &str, checks: &str, files: &str) -> String {
             crate::format(Text(52788, 5), &[Arg::Str(repo), Arg::Str(checks), Arg::Str(files)])
         }
 
-        pub fn merge_detail_failing(repo: &str, names: &str, files: &str) -> String {
-            crate::format(Text(52788, 6), &[Arg::Str(repo), Arg::Str(names), Arg::Str(files)])
-        }
-
         pub fn merge_files(count: impl Into<Num>) -> String {
-            crate::format(Text(52788, 7), &[Arg::Num(count.into())])
+            crate::format(Text(52788, 6), &[Arg::Num(count.into())])
         }
 
-        pub const MERGE_OPEN: Text = Text(52788, 8);
+        pub const MERGE_OPEN: Text = Text(52788, 7);
 
         pub fn merge_open() -> &'static str {
             MERGE_OPEN.get()
         }
 
         pub fn merge_title(number: &str, title: &str) -> String {
-            crate::format(Text(52788, 9), &[Arg::Str(number), Arg::Str(title)])
+            crate::format(Text(52788, 8), &[Arg::Str(number), Arg::Str(title)])
         }
     }
 }
@@ -62,11 +58,10 @@ pub(super) const MODULE: Module = Module {
     keys: &[
         "bots-merge-approve",
         "bots-merge-approve-all",
-        "bots-merge-checks-failing",
+        "bots-merge-checks-none",
+        "bots-merge-checks-partial",
         "bots-merge-checks-passing",
-        "bots-merge-checks-running",
         "bots-merge-detail",
-        "bots-merge-detail-failing",
         "bots-merge-files",
         "bots-merge-open",
         "bots-merge-title",
@@ -75,11 +70,10 @@ pub(super) const MODULE: Module = Module {
         Table::Full(&[
             Body::Plain("Approve and Merge"),
             Body::Parts(&[Part::Lit("Approve all ("), Part::Str(0), Part::Lit(")")]),
-            Body::Plain("Checks failing"),
+            Body::Plain("No checks reported"),
+            Body::Plain("Not every check reported"),
             Body::Plain("Checks passing"),
-            Body::Plain("Checks running"),
             Body::Parts(&[Part::Str(0), Part::Lit(" · "), Part::Str(1), Part::Lit(" · "), Part::Str(2)]),
-            Body::Parts(&[Part::Str(0), Part::Lit(" · Failing: "), Part::Str(1), Part::Lit(" · "), Part::Str(2)]),
             Body::Plural(0, &[(Cat::One, &[Part::Lit("1 file changed")]), (Cat::Other, &[Part::Int(0), Part::Lit(" files changed")])]),
             Body::Plain("Open"),
             Body::Parts(&[Part::Lit("Ready to merge: #"), Part::Str(0), Part::Lit(" "), Part::Str(1)]),

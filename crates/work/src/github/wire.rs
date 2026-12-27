@@ -1,6 +1,6 @@
 use super::model::{
-    CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelineEvent, TimelinePage, MAX_DIFF,
-    MAX_FAILING, NAME_CUT,
+    CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, RunState, TimelineEvent, TimelinePage,
+    MAX_DIFF, MAX_FAILING, NAME_CUT,
 };
 use super::types::{hash_text, Error, Untrusted};
 use crate::delivery::train::gates::CHECK as APPROVAL_CHECK;
@@ -83,17 +83,48 @@ struct RawIssue {
 }
 
 #[derive(Deserialize)]
-struct RawRun {
+pub(super) struct RawRun {
+    #[serde(default)]
+    id: u64,
     name: String,
     status: String,
     conclusion: Option<String>,
 }
 
+impl RawRun {
+    fn state(&self) -> RunState {
+        if self.status != "completed" {
+            return RunState::Pending;
+        }
+        match self.conclusion.as_deref() {
+            Some("success" | "neutral" | "skipped") => RunState::Passed,
+            _ => RunState::Failed,
+        }
+    }
+
+    fn replaced_in(&self, runs: &[RawRun]) -> bool {
+        self.conclusion.as_deref() == Some("cancelled")
+            && runs.iter().any(|later| {
+                later.id > self.id
+                    && later.name == self.name
+                    && later.conclusion.as_deref() != Some("skipped")
+                    && later.state() != RunState::Failed
+            })
+    }
+}
+
 #[derive(Deserialize)]
-struct RawRuns {
+pub(super) struct RawRuns {
     total_count: u64,
     #[serde(default)]
     check_runs: Vec<RawRun>,
+}
+
+impl RawRuns {
+    pub(super) fn add(&mut self, next: RawRuns) {
+        self.total_count = self.total_count.max(next.total_count);
+        self.check_runs.extend(next.check_runs);
+    }
 }
 
 fn json<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, Error> {
@@ -224,30 +255,41 @@ pub fn diff(text: &str) -> Diff {
     }
 }
 
-pub fn checks(text: &str) -> Result<CheckSummary, Error> {
-    let raw: RawRuns = json(text)?;
+pub(super) fn check_page(text: &str) -> Result<RawRuns, Error> {
+    json(text)
+}
+
+pub(super) fn summary(raw: RawRuns) -> CheckSummary {
     let mut summary = CheckSummary {
         truncated: raw.total_count > raw.check_runs.len() as u64,
         ..CheckSummary::default()
     };
-    for run in raw.check_runs {
+    let runs = raw.check_runs;
+    for run in runs.iter().filter(|run| !run.replaced_in(&runs)) {
+        let state = run.state();
+        let gate = run.name == APPROVAL_CHECK;
         summary.total += 1;
-        if run.status != "completed" {
-            summary.pending += 1;
-            summary.approval_pending += u64::from(run.name == APPROVAL_CHECK);
-            continue;
-        }
-        match run.conclusion.as_deref() {
-            Some("success" | "neutral" | "skipped") => summary.passed += 1,
-            _ => {
+        summary.gate += u64::from(gate);
+        match state {
+            RunState::Passed => summary.passed += 1,
+            RunState::Pending => {
+                summary.pending += 1;
+                summary.approval_pending += u64::from(gate);
+            }
+            RunState::Failed => {
                 summary.failed += 1;
                 if summary.failing.len() < MAX_FAILING {
                     summary.failing.push(cut(&run.name, NAME_CUT));
                 }
             }
         }
+        summary.runs.push((cut(&run.name, NAME_CUT), state));
     }
-    Ok(summary)
+    summary
+}
+
+pub fn checks(text: &str) -> Result<CheckSummary, Error> {
+    check_page(text).map(summary)
 }
 
 pub fn timestamp(text: &str) -> Result<u64, Error> {

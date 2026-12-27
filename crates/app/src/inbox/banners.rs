@@ -110,7 +110,7 @@ pub fn notification_for(
 }
 
 fn is_open_blocking(item: &Item) -> bool {
-    item.state == State::Open && item.is_blocking()
+    item.state == State::Open && item.is_blocking() && !item.is_applying()
 }
 
 pub fn targets_of(model: &InboxModel) -> Vec<(Target, BannerInfo)> {

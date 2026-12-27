@@ -8,6 +8,7 @@ const PER_PAGE: &str = "100";
 const LABEL_MAX: usize = 50;
 const MAX_PAGE: u32 = 50;
 const MAX_BRANCH_PAGES: u32 = 10;
+const MAX_CHECK_PAGES: u32 = 30;
 
 pub trait GitHub: Send + Sync {
     fn open_pulls(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Pull>>, Error>;
@@ -397,7 +398,38 @@ impl<T: Transport> GitHub for Api<T> {
         etag: Option<&Etag>,
     ) -> Result<Page<CheckSummary>, Error> {
         valid_sha(sha)?;
-        self.checks(Request::new(repo.path(&format!("commits/{sha}/check-runs")), JSON).etag(etag))
+        let request = Request::new(repo.path(&format!("commits/{sha}/check-runs")), JSON)
+            .query("per_page", PER_PAGE);
+        let first = self.fetch(request.clone().etag(etag), |r| wire::check_page(&r.body))?;
+        let (mut runs, etag, mut more, rate) = match first {
+            Page::Fresh {
+                value,
+                etag,
+                more,
+                rate,
+            } => (value, etag, more, rate),
+            Page::NotModified { rate } => return Ok(Page::NotModified { rate }),
+        };
+        let etag = etag.filter(|_| !more);
+        let mut page = 1;
+        while more && page < MAX_CHECK_PAGES {
+            page += 1;
+            let request = request.clone().query("page", &page.to_string());
+            let Page::Fresh {
+                value, more: next, ..
+            } = self.fetch(request, |r| wire::check_page(&r.body))?
+            else {
+                return Err(Error::Unreadable("check runs"));
+            };
+            runs.add(value);
+            more = next;
+        }
+        Ok(Page::Fresh {
+            value: wire::summary(runs),
+            etag,
+            more,
+            rate,
+        })
     }
 
     fn issue_comments(&self, repo: &Repo, number: u64) -> Result<Vec<Comment>, Error> {

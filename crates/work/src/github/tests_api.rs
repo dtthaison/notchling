@@ -453,3 +453,42 @@ fn the_edit_history_reads_times_in_seconds() {
     assert!(!edits.more);
     assert_eq!(gh.transport().graphql_requests()[0].number, 5);
 }
+
+#[test]
+fn check_runs_are_read_over_every_page() {
+    let gh = FakeGitHub::fake();
+    let sha = "2".repeat(40);
+    let path = format!("repos/octo/hello/commits/{sha}/check-runs");
+    let next = "<https://api.github.com/x?page=2>; rel=\"next\"";
+    let first = r#"{"total_count": 2, "check_runs": [
+        {"id": 1, "name": "a", "status": "completed", "conclusion": "success"}]}"#;
+    let second = r#"{"total_count": 2, "check_runs": [
+        {"id": 2, "name": "b", "status": "completed", "conclusion": "failure"}]}"#;
+    gh.transport()
+        .respond(&path, Response::new(200, &[("link", next)], first));
+    gh.transport()
+        .ok(&format!("{path}?per_page=100&page=2"), second, None);
+    let sum = gh.check_runs(&repo(), &sha, None).unwrap().fresh().unwrap();
+    assert!(!sum.truncated);
+    assert_eq!((sum.total, sum.passed, sum.failed), (2, 1, 1));
+}
+
+#[test]
+fn a_cancelled_run_a_later_one_replaced_does_not_count() {
+    let gh = FakeGitHub::fake();
+    let body = r#"{"total_count": 4, "check_runs": [
+        {"id": 1, "name": "a", "status": "completed", "conclusion": "cancelled"},
+        {"id": 5, "name": "a", "status": "completed", "conclusion": "success"},
+        {"id": 7, "name": "b", "status": "completed", "conclusion": "cancelled"},
+        {"id": 9, "name": "c", "status": "completed", "conclusion": "failure"}]}"#;
+    let sha = "3".repeat(40);
+    gh.transport().ok(
+        &format!("repos/octo/hello/commits/{sha}/check-runs"),
+        body,
+        None,
+    );
+    let sum = gh.check_runs(&repo(), &sha, None).unwrap().fresh().unwrap();
+    assert!(!sum.truncated);
+    assert_eq!((sum.total, sum.passed, sum.failed), (3, 1, 2));
+    assert_eq!(sum.failing, vec!["b", "c"]);
+}
