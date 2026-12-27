@@ -1,6 +1,5 @@
 use super::*;
 use crate::outbox_rows::{positions, receipt};
-use notchling_local_api::bound_identity;
 
 impl OutboxOps {
     pub(super) fn list(&self, args: &Value) -> Result<Value, ApiError> {
