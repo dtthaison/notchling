@@ -87,6 +87,7 @@ pub struct ChatTools {
     pub agy_channel: String,
     pub agy_remote_in: String,
     pub agy_note: Option<(String, &'static str)>,
+    pub edit_notes: HashMap<String, String>,
     pub editing: Option<Editing>,
     pub edit_round: u64,
     pub hold_sent_ms: i64,
@@ -149,6 +150,7 @@ impl ChatTools {
             agy_channel: String::new(),
             agy_remote_in: String::new(),
             agy_note: None,
+            edit_notes: HashMap::new(),
             editing: None,
             edit_round: 0,
             hold_sent_ms: 0,
@@ -526,7 +528,7 @@ impl ChatView {
         let send = self.reply_request(&session, &text);
         let begun = begin(editing.as_ref(), send, &text);
         if let Some(editing) = editing {
-            self.submit_edit(editing, begun.request, text, cx);
+            self.submit_edit(editing, begun.request, cx);
             return;
         }
         if from_box {

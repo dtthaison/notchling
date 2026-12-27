@@ -61,7 +61,9 @@ pub fn support(c: Capability) -> Support {
             Flow::HeldQueue,
             "codex exec takes one message per turn; Notchling holds the rest",
         ),
-        Capability::TurnTakeBack => Support::gap("phase 4: held-queue"),
+        Capability::TurnTakeBack => {
+            Support::native("Notchling holds it in its outbox until the turn starts on it")
+        }
         Capability::TurnInterrupt => Support::native("SIGINT"),
         Capability::TurnOptions => Support::native("Model and effort per turn"),
         Capability::PromptQuestion => Support::not_applicable("codex exec can't ask a question"),

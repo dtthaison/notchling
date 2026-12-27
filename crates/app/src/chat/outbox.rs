@@ -37,6 +37,7 @@ pub struct OutboxRow {
     pub held_until_ms: Option<i64>,
     pub joined: u32,
     pub via: Via,
+    pub take_back: bool,
 }
 
 fn word<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -63,6 +64,7 @@ impl OutboxRow {
             state: State::parse(word(value, "state")?)?,
             why: word(value, "why").and_then(Why::parse),
             boxed: word(value, "box").map(str::to_owned),
+            take_back: value.get("takeBack").and_then(Value::as_bool) == Some(true),
             error: word(value, "error").map(str::to_owned),
             folder: word(value, "folder").map(str::to_owned),
             position: value
@@ -207,8 +209,14 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             };
             (status, vec![Button::Edit, Button::Remove])
         }
-        State::Sending if row.is_starting() => (Status::Sent, Vec::new()),
-        State::Sending => (Status::Sending, Vec::new()),
+        State::Sending => {
+            let status = match row.is_starting() {
+                true => Status::Sent,
+                false => Status::Sending,
+            };
+            let take_back = row.take_back.then_some(Button::TakeBack);
+            (status, take_back.into_iter().collect())
+        }
         State::InQueue if row.tool == Tool::Notchling => (
             Status::QueuedInSession(row.tool),
             vec![Button::Steer, Button::TakeBack],

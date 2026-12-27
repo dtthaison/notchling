@@ -8,6 +8,7 @@ use notchling_cluster::snapshot::Observed;
 use notchling_cluster::wire::{Origin, WireError};
 use notchling_cluster::{ClusterState, Desired, Input, NodeId, Versions};
 use notchling_cluster_net::{Conn, LinkEvents, Pins, Transport};
+use notchling_engine::outbox::STARTED_REASON;
 use notchling_events::kinds::choices::SwitchName;
 use notchling_events::kinds::security::{
     ClusterStep, ClusterStepTaken, SwitchCause, SwitchChanged,
@@ -211,12 +212,10 @@ pub fn wire_error(e: ApiError) -> WireError {
         .filter(|code| KEPT_CODES.contains(code))
         .map(str::to_string);
     let mut error = WireError::new(kept.as_deref().unwrap_or(e.code.as_str()), e.message);
-    if matches!(e.code, ErrorCode::Unavailable | ErrorCode::NeedsApproval) {
-        error.reason = e
-            .data
-            .as_ref()
-            .and_then(|data| data["reason"].as_str())
-            .map(str::to_string);
+    let reason = e.data.as_ref().and_then(|data| data["reason"].as_str());
+    let needed = matches!(e.code, ErrorCode::Unavailable | ErrorCode::NeedsApproval);
+    if needed || reason == Some(STARTED_REASON) {
+        error.reason = reason.map(str::to_string);
     }
     error
 }
