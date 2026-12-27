@@ -9,6 +9,7 @@ use serde::Deserialize;
 const PER_PAGE: &str = "100";
 const MAX_PAGES: u32 = 10;
 const CHECKS_RULE: &str = "required_status_checks";
+const NOT_ON_PLAN: &str = "make this repository public to enable this feature";
 const CHECKS_WITHOUT_NAMES: [&str; 3] = ["code_quality", "code_scanning", "workflows"];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -39,7 +40,7 @@ struct Context {
 #[derive(Deserialize)]
 struct Branch {
     #[serde(default)]
-    protected: bool,
+    protected: Option<bool>,
     #[serde(default)]
     protection: Option<Protection>,
 }
@@ -97,7 +98,11 @@ impl<T: Transport> Api<T> {
         request: Request,
         what: &'static str,
     ) -> Result<(V, bool), Error> {
-        let page = self.fetch(request, |r| {
+        let response = self.transport().get(&request)?;
+        if response.status == 403 && response.body.contains(NOT_ON_PLAN) {
+            return Err(Error::Refused(NOT_ON_PLAN));
+        }
+        let page = self.answer(response, |r| {
             serde_json::from_str(&r.body).map_err(|_| Error::Unreadable(what))
         })?;
         match page {
@@ -130,13 +135,14 @@ impl<T: Transport> Api<T> {
         (found, Some(Error::Unreadable(what)))
     }
 
-    fn in_the_rules(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
+    fn in_the_rules(&self, repo: &Repo, branch: &str) -> Result<(Required, bool), Error> {
         let path = repo.path(&format!("rules/branches/{}", component(branch)));
         let (pages, stopped) = self.every_page::<Vec<Rule>>(&path, "branch rules");
         let mut found = Required {
             names: Vec::new(),
             complete: stopped.is_none(),
         };
+        let not_on_plan = matches!(stopped, Some(Error::Refused(NOT_ON_PLAN)));
         if let Some(error) = stopped.filter(passes) {
             return Err(error);
         }
@@ -150,32 +156,35 @@ impl<T: Transport> Api<T> {
                 found.names.extend(names);
             }
         }
-        Ok(found)
+        Ok((found, not_on_plan))
     }
 
-    fn in_the_protection(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
+    fn in_the_protection(&self, repo: &Repo, branch: &str) -> Result<(Required, bool), Error> {
         let path = repo.path(&format!("branches/{}", component(branch)));
         let branch: Branch = match self.read(Request::new(path, JSON), "a branch") {
             Ok((branch, _)) => branch,
             Err(error) if passes(&error) => return Err(error),
-            Err(_) => return Ok(Required::default()),
+            Err(_) => return Ok((Required::default(), false)),
         };
-        Ok(Required {
-            complete: branch.protection.is_some() || !branch.protected,
+        let unprotected = branch.protected == Some(false);
+        let found = Required {
+            complete: branch.protection.is_some() || branch.protected != Some(true),
             names: branch
                 .protection
                 .and_then(|protection| protection.required_status_checks)
                 .map(|listed| listed.contexts)
                 .unwrap_or_default(),
-        })
+        };
+        Ok((found, unprotected))
     }
 
     pub(super) fn checks_required_on(&self, repo: &Repo, branch: &str) -> Result<Required, Error> {
         if branch.is_empty() {
             return Err(Error::Invalid("branch"));
         }
-        let rules = self.in_the_rules(repo, branch)?;
-        let older = self.in_the_protection(repo, branch)?;
+        let (mut rules, not_on_plan) = self.in_the_rules(repo, branch)?;
+        let (older, unprotected) = self.in_the_protection(repo, branch)?;
+        rules.complete |= not_on_plan && unprotected;
         let both = rules.names.iter().chain(&older.names);
         let mut names: Vec<String> = both.map(|name| cut(name)).collect();
         names.sort();

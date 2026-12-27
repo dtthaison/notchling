@@ -109,6 +109,25 @@ fn what_github_does_not_show_leaves_the_list_open_and_the_rest_is_still_read() {
     assert_eq!(names, found(&["ci"], false));
 }
 
+const NOT_ON_PLAN: &str = r#"{"message": "Upgrade to GitHub Pro or make this repository public to enable this feature.", "status": "403"}"#;
+
+#[test]
+fn rules_the_plan_does_not_offer_leave_a_branch_that_is_not_protected_whole() {
+    let read = |refusal: &str, branch: &str| {
+        let gh = FakeGitHub::fake();
+        gh.transport()
+            .respond(&format!("{RULES}main"), Response::new(403, &[], refusal))
+            .ok(&format!("{BRANCHES}main"), branch, None);
+        gh.required_checks(&repo(), "main").unwrap()
+    };
+    assert_eq!(read(NOT_ON_PLAN, OPEN), found(&[], true));
+    for unsaid in [r#"{"protected": true}"#, "{}"] {
+        assert_eq!(read(NOT_ON_PLAN, unsaid), found(&[], false), "{unsaid}");
+    }
+    let other = r#"{"message": "Resource not accessible by integration"}"#;
+    assert_eq!(read(other, OPEN), found(&[], false));
+}
+
 #[test]
 fn an_error_that_passes_is_an_error_and_not_a_short_list() {
     for (rules, branches) in [(502, 200), (200, 502), (429, 200)] {

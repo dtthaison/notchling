@@ -200,6 +200,7 @@ fn merge(number: u64, auto: bool) -> ForgeCall {
     ForgeCall::Merge {
         repo: REPO.into(),
         number,
+        head: format!("{number:040x}"),
         auto,
     }
 }

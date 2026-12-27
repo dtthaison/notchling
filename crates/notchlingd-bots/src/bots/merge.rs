@@ -140,17 +140,20 @@ impl Card {
         pull_url(&self.repo, self.number)
     }
 
+    fn named(&self) -> String {
+        let named: Vec<String> = self
+            .unmet
+            .iter()
+            .take(CHECKS_NAMED)
+            .map(|name| shown(name, CHECK_CHARS))
+            .collect();
+        named.join(", ")
+    }
+
     fn checks_words(&self) -> String {
         match self.says {
-            Says::NotPassedYet => {
-                let named: Vec<String> = self
-                    .unmet
-                    .iter()
-                    .take(CHECKS_NAMED)
-                    .map(|name| shown(name, CHECK_CHARS))
-                    .collect();
-                t::bots::merge_checks_waiting(&named.join(", "))
-            }
+            Says::NotPassedYet => t::bots::merge_checks_waiting(&self.named()),
+            Says::FailedAfterApproval => t::bots::merge_checks_failed(&self.named()),
             Says::NoneReported => t::bots::merge_checks_none().to_string(),
             Says::NotAllReported => t::bots::merge_checks_partial().to_string(),
             Says::CannotTell => t::bots::merge_checks_unsure().to_string(),
@@ -161,22 +164,32 @@ impl Card {
     pub fn item(&self, id: &str, created_ms: i64) -> Item {
         let files = t::bots::merge_files(self.files);
         let detail = t::bots::merge_detail(&self.repo, &self.checks_words(), &files);
-        let actions = vec![
-            Action {
-                id: ActionId::Done,
-                label: t::bots::merge_approve().to_string(),
-                primary: true,
-            },
-            Action {
-                id: ActionId::Open,
-                label: t::bots::merge_open().to_string(),
-                primary: false,
-            },
-        ];
+        let failed = self.says == Says::FailedAfterApproval;
+        let action = |id, label: &str, primary| Action {
+            id,
+            label: label.to_string(),
+            primary,
+        };
+        let actions = if failed {
+            vec![
+                action(ActionId::Open, t::bots::merge_open(), true),
+                action(ActionId::Done, t::inbox::decided_done(), false),
+            ]
+        } else {
+            vec![
+                action(ActionId::Done, t::bots::merge_approve(), true),
+                action(ActionId::Open, t::bots::merge_open(), false),
+            ]
+        };
+        let number = self.number.to_string();
         Item {
             id: id.to_string(),
             kind: Kind::Notice,
-            title: t::bots::merge_title(&self.number.to_string(), &self.title),
+            title: if failed {
+                t::bots::merge_failed_title(&number, &self.title)
+            } else {
+                t::bots::merge_title(&number, &self.title)
+            },
             detail,
             created_ms,
             actions,
@@ -215,6 +228,9 @@ struct Tracked {
     passed: bool,
     failed: Option<Outcome>,
     seen: bool,
+    red: Vec<String>,
+    back: bool,
+    moved: bool,
 }
 
 impl Tracked {
@@ -235,7 +251,14 @@ impl Tracked {
             passed: false,
             failed: None,
             seen: false,
+            red: Vec::new(),
+            back: false,
+            moved: false,
         }
+    }
+
+    fn awaits(&self, head: &str) -> bool {
+        self.phase == Phase::Queued && self.head == head && !self.back
     }
 
     fn left_alone(&self, head: &str) -> bool {
@@ -418,10 +441,10 @@ impl MergeCards {
             return;
         }
         let mut tracked = lock(&self.tracked);
-        for item in self.inbox.items() {
-            if item.state != State::Open || !item.id.starts_with(ID_PREFIX) {
-                continue;
-            }
+        let mut cards = self.inbox.items();
+        cards.retain(|item| item.id.starts_with(ID_PREFIX));
+        cards.sort_by_key(|item| (item.state == State::Open, item.created_ms));
+        for item in cards {
             let Some(pr) = item.open.as_ref().and_then(|open| open.get("pr")) else {
                 continue;
             };
@@ -432,12 +455,27 @@ impl MergeCards {
             ) else {
                 continue;
             };
+            let word = pr.get("checks").and_then(Value::as_str);
+            let back = word == Some(Checks::Failing.word());
+            let applied = item
+                .outcome
+                .as_ref()
+                .is_some_and(|outcome| outcome.state == OutcomeState::Applied);
+            let approved = back || (item.state != State::Open && applied);
+            if item.state != State::Open && !approved {
+                continue;
+            }
             let key = (repo.to_string(), number);
             let mut entry = Tracked::new(&key, head, item.created_ms);
             entry.id = item.id.clone();
+            if approved {
+                entry.phase = Phase::Queued;
+                entry.back = back;
+                tracked.insert(key, entry);
+                continue;
+            }
             entry.phase = Phase::Open;
-            entry.says_passing =
-                pr.get("checks").and_then(Value::as_str) == Some(Checks::Passing.word());
+            entry.says_passing = word == Some(Checks::Passing.word());
             entry.passed = entry.says_passing;
             entry.quiet = Quiet::from(match entry.says_passing {
                 true => self.now(),
@@ -468,10 +506,14 @@ impl MergeCards {
         let mut lists = Lists::new();
         for pull in &eligible {
             let key: Key = (target.repo.full(), pull.number);
-            let settled = lock(&self.tracked)
+            let (left_alone, awaits) = lock(&self.tracked)
                 .get(&key)
-                .is_some_and(|held| held.left_alone(&pull.head_sha));
-            if !settled {
+                .map_or((false, false), |held| {
+                    (held.left_alone(&pull.head_sha), held.awaits(&pull.head_sha))
+                });
+            if awaits {
+                let _ = self.watch_approved(&target.repo, pull, &mut lists);
+            } else if !left_alone {
                 let _ = self.show(&target.repo, pull, false, &mut lists);
             }
         }
@@ -489,9 +531,58 @@ impl MergeCards {
                 .collect();
             keys.iter().filter_map(|key| tracked.remove(key)).collect()
         };
-        for entry in gone.iter().filter(|entry| entry.phase == Phase::Open) {
-            self.inbox.remove(&entry.id);
+        for entry in &gone {
+            self.drop_card(&entry.id);
         }
+    }
+
+    fn drop_card(&self, id: &str) {
+        let open = self.inbox.own_item(id);
+        if open.is_some_and(|item| item.state == State::Open) {
+            self.inbox.remove(id);
+        }
+    }
+
+    fn watch_approved(&self, repo: &Repo, pull: &Pull, lists: &mut Lists) -> Result<(), Error> {
+        let key: Key = (repo.full(), pull.number);
+        let at = (pull.head_sha.as_str(), pull.base_ref.as_str());
+        let quiet = Quiet::from(self.now());
+        let known = self
+            .judge(repo, at, (&quiet, &Told::default()), lists)?
+            .known;
+        let went_red: Vec<String> = {
+            let mut tracked = lock(&self.tracked);
+            let held = tracked.get_mut(&key).filter(|t| t.awaits(&pull.head_sha));
+            let Some(entry) = held else {
+                return Ok(());
+            };
+            let fresh = known.red.iter().filter(|name| !entry.red.contains(name));
+            let fresh = fresh.cloned().collect();
+            if !known.cut() {
+                entry.red.retain(|name| known.red.contains(name));
+            }
+            fresh
+        };
+        if went_red.is_empty() {
+            return Ok(());
+        }
+        let card = Card {
+            repo: repo.full(),
+            number: pull.number,
+            title: shown(pull.title.expose(), TITLE_CHARS),
+            head: pull.head_sha.clone(),
+            files: self.forge.files(repo, pull.number)?,
+            checks: Checks::Failing,
+            says: Says::FailedAfterApproval,
+            unmet: went_red,
+        };
+        let mut tracked = lock(&self.tracked);
+        if let Some(entry) = tracked.get_mut(&key).filter(|t| t.awaits(&pull.head_sha)) {
+            entry.back = true;
+            self.inbox.remove(&entry.id);
+            self.inbox.raise(card.item(&entry.id, self.now()), None);
+        }
+        Ok(())
     }
 
     fn demands(&self, repo: &Repo, base: &str, lists: &mut Lists) -> Result<Demands, Error> {
@@ -584,12 +675,15 @@ impl MergeCards {
             }
             Some(held) if held.head == pull.head_sha => held,
             held => {
-                if let Some(old) = held.filter(|t| t.phase == Phase::Open) {
-                    self.inbox.remove(&old.id);
+                let mut next = Tracked::new(&key, &pull.head_sha, self.now());
+                if let Some(old) = held {
+                    self.drop_card(&old.id);
+                    next.failed = old.failed.filter(|_| old.moved);
                 }
-                Tracked::new(&key, &pull.head_sha, self.now())
+                next
             }
         };
+        entry.red = known.red;
         entry.base = pull.base_ref.clone();
         entry.quiet = quiet;
         entry.look(checks, started);
@@ -728,6 +822,7 @@ impl MergeCards {
         self.inbox
             .set_outcome(id, outcome(OutcomeState::Applying, None, self.now()));
         let result = self.approve_and_merge(&key.0, key.1, look);
+        let moved = result.is_err() && self.head_moved(key, &look.head);
         let mut tracked = lock(&self.tracked);
         let entry = tracked.get_mut(key).filter(|entry| entry.id == id);
         let done = match result {
@@ -740,11 +835,14 @@ impl MergeCards {
             Err(why) => {
                 let failed = outcome(OutcomeState::Failed, Some(&why), self.now());
                 if let Some(entry) = entry {
-                    entry.failed = Some(failed);
+                    entry.failed = Some(failed.clone());
                     entry.phase = Phase::Waiting;
-                    let item = entry.item.clone();
-                    self.raise(entry, item);
-                    return;
+                    entry.moved = moved;
+                    if !moved {
+                        let item = entry.item.clone();
+                        self.raise(entry, item);
+                        return;
+                    }
                 }
                 failed
             }
@@ -753,10 +851,24 @@ impl MergeCards {
         self.inbox.set_outcome(id, done);
     }
 
+    fn head_moved(&self, (repo, number): &Key, head: &str) -> bool {
+        Repo::parse(repo)
+            .ok()
+            .and_then(|repo| self.forge.pulls(&repo).ok())
+            .is_some_and(|pulls| {
+                pulls
+                    .iter()
+                    .any(|pull| pull.number == *number && pull.head_sha != head)
+            })
+    }
+
     fn approve_and_merge(&self, repo: &str, number: u64, look: &Look) -> Result<(), String> {
         let id = RepoId::from_slug(repo).map_err(|e| why(&e))?;
         self.writes.approve_pull(&id, number).map_err(|e| why(&e))?;
-        let queued = match self.writes.merge_pull_by_user(&id, number, true) {
+        let queued = match self
+            .writes
+            .merge_pull_by_user(&id, number, &look.head, true)
+        {
             Ok(()) => return Ok(()),
             Err(error) => error,
         };
@@ -778,7 +890,7 @@ impl MergeCards {
             return Err(why(&queued));
         }
         self.writes
-            .merge_pull_by_user(&id, number, false)
+            .merge_pull_by_user(&id, number, &look.head, false)
             .map_err(|e| why(&e))
     }
 }

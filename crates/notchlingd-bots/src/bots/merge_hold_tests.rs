@@ -622,3 +622,190 @@ fn a_second_look_counts_only_a_minute_after_the_first() {
     r.cards.refresh();
     assert!(r.card_of(7).detail.contains("Checks passing"));
 }
+
+fn approve_card(r: &Rig, number: u64) -> String {
+    let id = r.card_of(number).id;
+    r.inbox.ops.decide(&id, ActionId::Done, "mac").unwrap();
+    r.run_jobs();
+    id
+}
+
+fn restarted(r: &Rig) -> Arc<MergeCards> {
+    let clock = r.clock.clone();
+    MergeCards::new(
+        r.ops.store.clone(),
+        r.inbox.ops.clone(),
+        r.forge.clone(),
+        r.writes.clone(),
+        Arc::new(|job: Job| job()),
+        Arc::new(move || clock.fetch_add(1, Ordering::SeqCst)),
+    )
+}
+
+fn statuses(r: &Rig, reported: &[(&str, RunState)]) {
+    *lock(&r.forge.statuses) = reported
+        .iter()
+        .map(|(name, state)| (name.to_string(), *state))
+        .collect();
+}
+
+#[test]
+fn with_nothing_required_a_red_status_hides_the_card_and_a_running_one_holds_it() {
+    let r = rig("merge-status-unrequired");
+    statuses(&r, &[("vercel", Failed)]);
+    r.forge
+        .put(pull(7, APP, false), reported(&[("unit", Passed)]));
+    r.looks();
+    r.later(TEN_MINUTES);
+    r.looks();
+    assert!(r.items().is_empty(), "{:?}", r.items());
+    let refused = Err(Refusal::Failing(vec!["vercel".into()]));
+    assert_eq!(r.cards.ready(None, 7), refused);
+    statuses(&r, &[("vercel", Pending)]);
+    r.looks();
+    assert!(r.items().is_empty(), "it holds like a run");
+    r.later(HOUR);
+    r.looks();
+    let card = r.card_of(7).detail;
+    assert!(card.contains("Not passed yet: vercel"), "{card}");
+}
+
+#[test]
+fn with_nothing_required_statuses_alone_count_as_reports() {
+    let r = rig("merge-status-only");
+    statuses(&r, &[("jenkins", Passed)]);
+    r.forge.put(pull(7, APP, false), CheckSummary::default());
+    r.looks();
+    let card = r.card_of(7).detail;
+    assert!(card.contains("Checks passing"), "{card}");
+}
+
+#[test]
+fn a_required_name_with_a_run_and_a_status_needs_both() {
+    let r = rig("merge-same-name");
+    list(&r, &["ci"]);
+    statuses(&r, &[("ci", Failed)]);
+    r.forge
+        .put(pull(7, APP, false), reported(&[("ci", Passed)]));
+    r.looks();
+    let card = r.card_of(7).detail;
+    assert!(card.contains("Not passed yet: ci ·"), "{card}");
+}
+
+fn e2e(state: RunState) -> CheckSummary {
+    reported(&[("unit", Passed), ("e2e", state)])
+}
+
+fn waiting_on_e2e(tag: &str) -> (Rig, String) {
+    let r = rig(tag);
+    list(&r, &["unit", "e2e"]);
+    r.forge.put(pull(7, APP, false), e2e(Pending));
+    r.cards.refresh();
+    r.later(HOUR);
+    r.looks();
+    let id = approve_card(&r, 7);
+    r.looks();
+    assert!(open_cards(&r).is_empty(), "the approved head stays quiet");
+    (r, id)
+}
+
+#[test]
+fn an_approved_pull_whose_check_then_fails_comes_back_once_and_names_it() {
+    let (r, id) = waiting_on_e2e("merge-red-after");
+    r.forge.recheck(7, e2e(Failed));
+    r.looks();
+    let back = r.card_of(7);
+    assert_eq!((back.id.as_str(), back.state), (id.as_str(), State::Open));
+    assert!(back.needs_user() && !back.seen);
+    assert!(
+        back.detail.contains("Failed after you approved: e2e"),
+        "{}",
+        back.detail
+    );
+    assert!(back.title.starts_with("Check failed: #7"), "{}", back.title);
+    assert_eq!(actions(&back), vec![ActionId::Open, ActionId::Done]);
+    assert_eq!(back.open.as_ref().unwrap()["pr"]["checks"], "failing");
+    r.looks();
+    assert_eq!(r.card_of(7), back);
+    let done = r.inbox.ops.decide(&id, ActionId::Done, "mac").unwrap();
+    assert!(done.answered && lock(&r.jobs).is_empty());
+    for state in [Passed, Failed] {
+        r.forge.recheck(7, e2e(state));
+        r.looks();
+        assert!(open_cards(&r).is_empty(), "once per commit");
+    }
+    r.looks_at(&restarted(&r));
+    assert!(open_cards(&r).is_empty(), "once per commit after a restart");
+    assert_eq!(r.gh_calls().len(), 2);
+}
+
+#[test]
+fn an_approval_is_still_watched_after_a_restart_and_its_card_goes_with_the_pull() {
+    let (r, _) = waiting_on_e2e("merge-red-restart");
+    let again = restarted(&r);
+    r.forge.recheck(7, e2e(Failed));
+    r.looks_at(&again);
+    let back = r.card_of(7);
+    assert!(back.detail.contains("Failed after you approved: e2e"));
+    let third = restarted(&r);
+    r.looks_at(&third);
+    assert_eq!(r.card_of(7).detail, back.detail);
+    lock(&r.forge.pulls).clear();
+    third.refresh();
+    assert!(open_cards(&r).is_empty());
+}
+
+#[test]
+fn a_new_head_takes_the_failed_card_of_the_old_one_away() {
+    let (r, _) = waiting_on_e2e("merge-red-new-head");
+    r.forge.recheck(7, e2e(Failed));
+    r.looks();
+    assert_eq!(open_cards(&r).len(), 1);
+    lock(&r.forge.pulls)[0].head_sha = sha(99);
+    r.forge.recheck(99, e2e(Passed));
+    r.looks();
+    let open = open_cards(&r);
+    assert_eq!(open.len(), 1);
+    assert!(open[0].id.ends_with(&sha(99)));
+    assert!(open[0].detail.contains("Checks passing"));
+}
+
+#[test]
+fn a_status_red_at_the_approval_brings_the_card_back_only_once_it_goes_red_again() {
+    let r = rig("merge-red-before");
+    list(&r, &["unit", "gate"]);
+    statuses(&r, &[("gate", Failed)]);
+    r.forge
+        .put(pull(7, APP, false), reported(&[("unit", Passed)]));
+    r.looks();
+    approve_card(&r, 7);
+    r.looks();
+    assert!(open_cards(&r).is_empty(), "the user saw it was red");
+    statuses(&r, &[("gate", Pending)]);
+    r.looks();
+    statuses(&r, &[("gate", Failed)]);
+    r.looks();
+    let back = r.card_of(7).detail;
+    assert!(back.contains("Failed after you approved: gate"), "{back}");
+}
+
+#[test]
+fn a_merge_refused_for_a_new_commit_brings_the_card_back_for_that_commit() {
+    let r = rig("merge-head-moved");
+    let moved = ForgeError::invalid("GraphQL: Head branch was modified.");
+    r.writes.fail("merge_pull_auto", "7", moved);
+    r.forge.put(pull(7, APP, false), green());
+    r.looks();
+    let id = r.card_of(7).id;
+    r.inbox.ops.decide(&id, ActionId::Done, "mac").unwrap();
+    lock(&r.forge.pulls)[0].head_sha = sha(99);
+    r.forge.recheck(99, green());
+    r.run_jobs();
+    assert!(open_cards(&r).is_empty(), "not asked about the old commit");
+    r.looks();
+    let open = open_cards(&r);
+    assert_eq!(open.len(), 1);
+    assert!(open[0].id.ends_with(&sha(99)) && open[0].needs_user());
+    let why = open[0].outcome.clone().and_then(|outcome| outcome.reason);
+    assert!(why.is_some_and(|why| why.contains("Head branch was modified")));
+}

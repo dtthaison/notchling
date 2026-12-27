@@ -191,6 +191,7 @@ struct Expected {
     red_status: bool,
     unsure: bool,
     cut: bool,
+    says: Says,
 }
 
 impl Case {
@@ -235,11 +236,9 @@ impl Case {
         let whole = self.listed_whole && self.enforced_whole;
         let nobody_asks = needed.iter().all(|(_, is)| *is == Is::NotNeeded);
         let every_run_counts = !whole || nobody_asks;
-        let red = is(Is::Run(Failed)) || (every_run_counts && self.other_run == Some(Failed));
-        let without_a_run = needed
-            .iter()
-            .any(|(_, is)| matches!(is, Is::Status(_) | Is::Silent));
-        let refused = self.statuses_refused && !red && (without_a_run || !whole);
+        let red_run = is(Is::Run(Failed)) || (every_run_counts && self.other_run == Some(Failed));
+        let refused = self.statuses_refused && !red_run;
+        let red_alone = !refused && whole && nobody_asks && self.other_status == Some(Failed);
         let mut pending = Vec::new();
         for (name, is) in needed {
             if is == Is::Run(Pending) || (is == Is::Status(Pending) && !refused) {
@@ -251,7 +250,7 @@ impl Case {
             pending.push("other run");
             needed_pending |= every_run_counts || is(Is::Silent);
         }
-        if self.other_status == Some(Pending) && !whole && !refused {
+        if self.other_status == Some(Pending) && every_run_counts && !refused {
             pending.push("other status");
             needed_pending = true;
         }
@@ -260,15 +259,25 @@ impl Case {
         let any_run =
             self.other_run.is_some() || needed.iter().any(|(_, i)| matches!(i, Is::Run(_)));
         let any_status = needed.iter().any(|(_, i)| matches!(i, Is::Status(_)))
-            || (!whole && self.other_status.is_some());
+            || (every_run_counts && self.other_status.is_some());
         let cut = self.runs_cut || refused;
+        let nothing = !(any_run || any_status);
+        let unsure = cut || !whole || is(Is::Silent) || nothing;
+        let says = match () {
+            _ if !pending.is_empty() || red_status => Says::NotPassedYet,
+            _ if !cut && nothing => Says::NoneReported,
+            _ if !cut && is(Is::Silent) => Says::NotAllReported,
+            _ if unsure => Says::CannotTell,
+            _ => Says::Passing,
+        };
         Expected {
-            red,
+            red: red_run || red_alone,
             pending,
             needed_pending,
             red_status,
-            unsure: cut || !whole || is(Is::Silent) || !(any_run || any_status),
+            unsure,
             cut,
+            says,
         }
     }
 }
@@ -311,13 +320,16 @@ fn every_combination_has_one_answer_and_none_goes_silent() {
                 let got = known.verdict(quiet, &told);
                 let due = !want.red && quiet >= wait;
                 let at = (case, quiet, open, named, got);
-                assert_eq!(got.card.is_some(), due, "a card or none: {at:?}");
-                assert_eq!(got.checks.cards(), due, "the word fits: {at:?}");
-                assert_eq!(got.checks == Checks::Failing, want.red, "{at:?}");
-                assert_eq!(got.checks == Checks::Passing, clean, "{at:?}");
-                assert_eq!(got.card == Some(Says::Passing), clean, "{at:?}");
+                let checks = match () {
+                    _ if want.red => Checks::Failing,
+                    _ if !due => Checks::Running,
+                    _ if clean => Checks::Passing,
+                    _ if want.says == Says::NoneReported => Checks::Unreported,
+                    _ => Checks::Partial,
+                };
+                assert_eq!(got.card, due.then_some(want.says), "the card: {at:?}");
+                assert_eq!(got.checks, checks, "its word: {at:?}");
                 if due && !want.pending.is_empty() {
-                    assert_eq!(got.card, Some(Says::NotPassedYet), "{at:?}");
                     assert!(pending.iter().all(|p| known.unmet.contains(p)));
                 }
                 if got.card == Some(Says::NotPassedYet) {

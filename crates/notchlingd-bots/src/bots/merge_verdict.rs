@@ -26,6 +26,7 @@ pub enum Says {
     NotAllReported,
     CannotTell,
     Passing,
+    FailedAfterApproval,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -77,10 +78,6 @@ pub enum Checks {
 }
 
 impl Checks {
-    pub fn cards(self) -> bool {
-        !matches!(self, Checks::Running | Checks::Failing)
-    }
-
     pub fn word(self) -> &'static str {
         match self {
             Checks::Passing => "passing",
@@ -128,6 +125,10 @@ impl Demands {
         !self.complete || self.names.is_empty() || self.names.iter().any(|wanted| wanted == name)
     }
 
+    fn nothing_required(&self) -> bool {
+        self.complete && self.names.is_empty()
+    }
+
     fn red(&self, summary: &CheckSummary) -> Vec<String> {
         let mut names = in_state(&summary.runs, RunState::Failed);
         names.retain(|name| name != OWN_GATE && self.counts(name));
@@ -135,8 +136,7 @@ impl Demands {
     }
 
     pub fn needs_statuses(&self, summary: &CheckSummary) -> bool {
-        let unmet = self.names.iter().any(|name| !reports(&summary.runs, name));
-        (unmet || !self.complete) && self.red(summary).is_empty()
+        self.red(summary).is_empty()
     }
 }
 
@@ -155,6 +155,16 @@ fn in_state(reported: &[(String, RunState)], wanted: RunState) -> Vec<String> {
     names
 }
 
+fn once(names: Vec<String>) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for name in names {
+        if !kept.contains(&name) {
+            kept.push(name);
+        }
+    }
+    kept
+}
+
 fn sorted(mut reported: Reports, keep: impl Fn(&str) -> bool) -> Reports {
     reported.retain(|(name, _)| name != OWN_GATE && keep(name));
     reported.sort_by(|a, b| (&a.0, a.1 as u8).cmp(&(&b.0, b.1 as u8)));
@@ -168,17 +178,19 @@ pub struct Known {
     pub failing: Vec<String>,
     pub pending: Vec<String>,
     pub unmet: Vec<String>,
+    pub red: Vec<String>,
 }
 
 impl Known {
     pub fn of(summary: &CheckSummary, statuses: Option<Reports>, demands: &Demands) -> Known {
         let cut = summary.truncated || statuses.is_none();
         let runs = sorted(summary.runs.clone(), |_| true);
-        let statuses = sorted(statuses.unwrap_or_default(), |name| {
-            demands.counts(name) && !reports(&runs, name)
-        });
-        let failing = demands.red(summary);
-        let red_statuses = in_state(&statuses, RunState::Failed);
+        let statuses = sorted(statuses.unwrap_or_default(), |name| demands.counts(name));
+        let mut failing = demands.red(summary);
+        let mut red_statuses = in_state(&statuses, RunState::Failed);
+        if demands.nothing_required() {
+            failing = once([failing, std::mem::take(&mut red_statuses)].concat());
+        }
         let running = in_state(&runs, RunState::Pending);
         let waiting = in_state(&statuses, RunState::Pending);
         let mut silent = demands.names.clone();
@@ -207,14 +219,19 @@ impl Known {
         if cut {
             silent.clear();
         }
-        let pending = [running, waiting].concat();
+        let pending = once([running, waiting].concat());
         Known {
             facts,
+            red: once([failing.clone(), red_statuses.clone()].concat()),
             failing,
-            unmet: [pending.clone(), red_statuses, silent].concat(),
+            unmet: once([pending.clone(), red_statuses, silent].concat()),
             pending,
             reported: [runs, statuses].concat(),
         }
+    }
+
+    pub fn cut(&self) -> bool {
+        self.facts.contains(&Fact::ReportsCut)
     }
 
     pub fn verdict(&self, quiet_ms: i64, told: &Told) -> Verdict {
