@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
+mod catalog;
 mod choose;
 pub mod fmt;
 mod format;
@@ -20,6 +21,10 @@ pub use generated::words::*;
 
 #[cfg(test)]
 extern crate self as notchling_locale;
+
+#[cfg(test)]
+#[path = "catalog_tests.rs"]
+mod catalog_tests;
 
 #[cfg(test)]
 #[path = "choose_tests.rs"]

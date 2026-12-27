@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, Iterable, List
 
 import check
 import ftl
@@ -51,13 +51,7 @@ def merge(parts: List) -> List:
     return out
 
 
-class Used:
-    def __init__(self) -> None:
-        self.cat = False
-        self.part = False
-
-
-def parts_expr(pattern, order: List[str], types: Dict[str, str], terms: Dict[str, str], used: Used) -> str:
+def parts_expr(pattern, order: List[str], types: Dict[str, str], terms: Dict[str, str]) -> str:
     flat: List = []
     for part in pattern:
         if isinstance(part, Term):
@@ -72,16 +66,14 @@ def parts_expr(pattern, order: List[str], types: Dict[str, str], terms: Dict[str
             idx = order.index(part.name)
             is_num = isinstance(part, ftl.Num) or types.get(part.name) == "num"
             items.append(f"Part::{'Int' if is_num else 'Str'}({idx})")
-    used.part = True
     return "&[" + ", ".join(items) + "]"
 
 
-def body_expr(msg: Message, order: List[str], types: Dict[str, str], terms: Dict[str, str], used: Used) -> str:
+def body_expr(msg: Message, order: List[str], types: Dict[str, str], terms: Dict[str, str]) -> str:
     if isinstance(msg.value, Select):
-        used.cat = True
         variants = sorted(msg.value.variants, key=lambda v: CATS.index(v.category))
         arms = ", ".join(
-            f"(Cat::{v.category.capitalize()}, {parts_expr(v.pattern, order, types, terms, used)})" for v in variants
+            f"(Cat::{v.category.capitalize()}, {parts_expr(v.pattern, order, types, terms)})" for v in variants
         )
         return f"Body::Plural({order.index(msg.value.var)}, &[{arms}])"
     flat: List = []
@@ -90,17 +82,35 @@ def body_expr(msg: Message, order: List[str], types: Dict[str, str], terms: Dict
     flat = merge(flat)
     if all(isinstance(p, Lit) for p in flat):
         return f"Body::Plain({literal(''.join(p.text for p in flat))})"
-    return f"Body::Parts({parts_expr(msg.value, order, types, terms, used)})"
+    return f"Body::Parts({parts_expr(msg.value, order, types, terms)})"
 
 
-def render_words(namespace: str, messages: List[Message], ids: Dict[str, str]) -> List[str]:
-    imports = {"Text"}
+def word_id(key: str) -> int:
+    value = 0x811C9DC5
+    for byte in key.encode("utf-8"):
+        value = ((value ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return value
+
+
+def text_expr(key: str) -> str:
+    return f"Text(0x{word_id(key):08x})"
+
+
+def check_ids(keys: Iterable[str]) -> None:
+    seen: Dict[int, str] = {}
+    for key in keys:
+        other = seen.setdefault(word_id(key), key)
+        if other != key:
+            raise ValueError(f"the words {other} and {key} share the id 0x{word_id(key):08x}; rename one of them")
+
+
+def render_words(namespace: str, messages: List[Message]) -> List[str]:
     items = []
     for msg in messages:
         name = msg.key.split("-", 1)[1].replace("-", "_")
         fn = ident(name)
         const = name.upper()
-        text = ids[msg.key]
+        text = text_expr(msg.key)
         order = check.var_order(msg)
         types = check.var_types_of(msg)
         if not order and not isinstance(msg.value, Select):
@@ -114,72 +124,48 @@ def render_words(namespace: str, messages: List[Message], ids: Dict[str, str]) -
                 if types.get(var) == "num":
                     params.append(f"{pname}: impl Into<Num>")
                     args.append(f"Arg::Num({pname}.into())")
-                    imports.add("Num")
                 else:
                     params.append(f"{pname}: &str")
                     args.append(f"Arg::Str({pname})")
-            imports.add("Arg")
             items.append(
                 f"        pub fn {fn}({', '.join(params)}) -> String {{\n"
                 f"            crate::format({text}, &[{', '.join(args)}])\n        }}"
             )
     out = [f"    pub mod {ident(namespace)} {{"]
     if items:
-        names = ", ".join(sorted(imports))
-        out.append(f"        use crate::{names};" if len(imports) == 1 else f"        use crate::{{{names}}};")
+        out.extend(["        #[allow(unused_imports)]", "        use crate::{Arg, Num, Text};"])
         out.extend(["", "\n\n".join(items)])
     return out + ["    }"]
 
 
-def module_id(name: str) -> int:
-    value = 0x811C9DC5
-    for byte in name.encode("utf-8"):
-        value = ((value ^ byte) * 0x01000193) & 0xFFFFFFFF
-    return (value ^ (value >> 16)) & 0xFFFF
+def row(msg: Message, source: Message, terms: Dict[str, str]) -> str:
+    body = body_expr(msg, check.var_order(source), check.var_types_of(source), terms)
+    return f"({literal(msg.key)}, {body}),"
 
 
-def render_module(tree: Tree, rel: str, stable_id: int, languages: List[str], terms: Dict[str, str]) -> str:
-    messages = sorted(tree.langs[tree.config.source].files[rel].messages, key=lambda msg: msg.key)
-    if len(messages) > 65535:
-        raise ValueError(f"{rel}: more than 65535 messages")
-    ids = {msg.key: f"Text({stable_id}, {i})" for i, msg in enumerate(messages)}
+def render_module(tree: Tree, rel: str, languages: List[str], terms: Dict[str, str]) -> str:
+    messages = tree.langs[tree.config.source].files[rel].messages
     namespaces: Dict[str, List[Message]] = {}
     if rel != "shared.ftl":
         namespaces[check.file_stem(rel).split("-", 1)[0]] = []
     for msg in messages:
         namespaces.setdefault(msg.key.split("-", 1)[0], []).append(msg)
 
-    used = Used()
-    english = [body_expr(msg, check.var_order(msg), check.var_types_of(msg), terms, used) for msg in messages]
-    tables = ["        Table::Full(&[", *(f"            {expr}," for expr in english), "        ]),"]
-    for tag in languages[1:]:
-        resource = tree.langs[tag].files.get(rel)
-        translated = {msg.key: msg for msg in resource.messages} if resource else {}
-        tables.append("        Table::Part(&[")
-        for msg in messages:
-            found = translated.get(msg.key)
-            if found is None:
-                tables.append("            None,")
-            else:
-                expr = body_expr(found, check.var_order(msg), check.var_types_of(msg), terms, used)
-                tables.append(f"            Some({expr}),")
-        tables.append("        ]),")
-
-    imports = ["Module", "Table"]
-    if messages:
-        imports.append("Body")
-    if used.cat:
-        imports.append("Cat")
-    if used.part:
-        imports.append("Part")
-    out = [HEADER, f"use crate::format::{{{', '.join(sorted(imports))}}};", "", "pub mod words {"]
+    out = [HEADER, "#[allow(unused_imports)]", "use crate::catalog::{Body, Cat, Module, Part};", "", "pub mod words {"]
     for i, (namespace, group) in enumerate(sorted(namespaces.items())):
         if i:
             out.append("")
-        out.extend(render_words(namespace, group, ids))
-    out.extend(["}", "", "pub(super) const MODULE: Module = Module {", f"    id: {stable_id},", "    keys: &["])
-    out.extend(f"        {literal(msg.key)}," for msg in messages)
-    out.extend(["    ],", "    tables: &[", *tables, "    ],", "};"])
+        out.extend(render_words(namespace, group))
+    out.extend(["}", "", "pub(super) const MODULE: Module = Module {", "    words: &["])
+    out.extend(f"        {row(msg, msg, terms)}" for msg in messages)
+    out.extend(["    ],", "    translated: &["])
+    for tag in languages[1:]:
+        resource = tree.langs[tag].files.get(rel)
+        translated = {msg.key: msg for msg in resource.messages} if resource else {}
+        out.append("        &[")
+        out.extend(f"            {row(translated[msg.key], msg, terms)}" for msg in messages if msg.key in translated)
+        out.append("        ],")
+    out.extend(["    ],", "};"])
     return "\n".join(out) + "\n"
 
 
@@ -189,25 +175,19 @@ def render(tree: Tree) -> Dict[str, str]:
     terms = source.files["shared.ftl"].terms if "shared.ftl" in source.files else {}
     modules = {rel[:-len(".ftl")].replace("/", "_").replace("-", "_"): rel
                for rel in source.files if "rust" in check.targets(rel)}
-    if len(modules) > 65535:
-        raise ValueError("more than 65535 Rust modules")
+    check_ids(msg.key for rel in modules.values() for msg in source.files[rel].messages)
     languages = [cfg.source] + [tag for tag in cfg.ship if tag != cfg.source and tag in tree.langs]
     names = sorted(modules)
     files = {}
     namespaces: Dict[str, List[str]] = {}
-    seen_ids: Dict[int, str] = {}
     for name in names:
         rel = modules[name]
-        stable_id = module_id(name)
-        if stable_id in seen_ids:
-            raise ValueError(f"module ID collision for {stable_id}: {seen_ids[stable_id]} and {rel}")
-        seen_ids[stable_id] = rel
-        files[f"{name}.rs"] = render_module(tree, rel, stable_id, languages, terms)
+        files[f"{name}.rs"] = render_module(tree, rel, languages, terms)
         if rel != "shared.ftl":
             prefix = check.file_stem(rel).split("-", 1)[0]
             namespaces.setdefault(ident(prefix), []).append(name)
 
-    out = [HEADER, "use crate::format::Catalog;", "", *(f"mod {name};" for name in names), "", "pub mod words {"]
+    out = [HEADER, "use crate::catalog::Source;", "", *(f"mod {name};" for name in names), "", "pub mod words {"]
     if "shared" in modules:
         out.append("    pub use super::shared::words::*;")
     for namespace, group in sorted(namespaces.items()):
@@ -217,7 +197,7 @@ def render(tree: Tree) -> Dict[str, str]:
             out.append(f"    pub mod {namespace} {{")
             out.extend(f"        pub use super::super::{name}::words::{namespace}::*;" for name in group)
             out.append("    }")
-    out.extend(["}", "", "pub(crate) const CATALOG: Catalog = Catalog {",
+    out.extend(["}", "", "pub(crate) const SOURCE: Source = Source {",
                 "    languages: &[" + ", ".join(map(literal, languages)) + "],", "    modules: &["])
     out.extend(f"        {name}::MODULE," for name in names)
     out.extend(["    ],", "};"])

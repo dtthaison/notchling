@@ -1,9 +1,8 @@
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use crate::catalog::{Catalog, CATALOG};
 use crate::choose::Choice;
-use crate::format::{format_with, Arg, Body, Catalog, Text};
-use crate::generated::CATALOG;
+use crate::format::{format_with, Arg, Body, Text};
 use crate::numbers::Icu;
 use crate::pseudo;
 
@@ -16,7 +15,7 @@ pub(crate) struct Active {
     pseudo: bool,
     mark_fallback: bool,
     numbers: Icu,
-    cache: HashMap<u16, Cache>,
+    cache: Cache,
 }
 
 impl Active {
@@ -37,17 +36,10 @@ impl Active {
         if !chain.contains(&0) {
             chain.push(0);
         }
-        let cache = if choice.pseudo || choice.mark_fallback {
-            catalog
-                .modules
-                .iter()
-                .map(|module| {
-                    let entries = (0..module.keys.len()).map(|_| OnceLock::new()).collect();
-                    (module.id, entries)
-                })
-                .collect()
+        let cached = if choice.pseudo || choice.mark_fallback {
+            catalog.keys.len()
         } else {
-            HashMap::new()
+            0
         };
         Active {
             tag: choice.tag,
@@ -56,7 +48,7 @@ impl Active {
             pseudo: choice.pseudo,
             mark_fallback: choice.mark_fallback,
             numbers: Icu::new(choice.tag, choice.region.as_deref()),
-            cache,
+            cache: (0..cached).map(|_| OnceLock::new()).collect(),
         }
     }
 
@@ -68,16 +60,16 @@ impl Active {
         &self.numbers
     }
 
-    fn find(&self, text: Text) -> Option<(Body, bool)> {
-        let module = self.catalog.module(text.0)?;
-        self.chain.iter().enumerate().find_map(|(pos, index)| {
-            let body = module.tables.get(*index)?.get(text.1 as usize)?;
-            Some((body, pos > 0))
+    fn find(&self, text: Text) -> Option<(usize, Body, bool)> {
+        let at = self.catalog.position(text)?;
+        self.chain.iter().enumerate().find_map(|(pos, language)| {
+            let body = self.catalog.body(*language, at)?;
+            Some((at, body, pos > 0))
         })
     }
 
     pub(crate) fn get(&self, text: Text) -> &'static str {
-        let Some((body, fell)) = self.find(text) else {
+        let Some((at, body, fell)) = self.find(text) else {
             return "";
         };
         let Body::Plain(plain) = body else {
@@ -98,18 +90,14 @@ impl Active {
             }
             Box::leak(out.into_boxed_str())
         };
-        match self
-            .cache
-            .get(&text.0)
-            .and_then(|module| module.get(text.1 as usize))
-        {
+        match self.cache.get(at) {
             Some(slot) => slot.get_or_init(build),
             None => build(),
         }
     }
 
     pub(crate) fn format(&self, text: Text, args: &[Arg<'_>]) -> String {
-        let Some((body, fell)) = self.find(text) else {
+        let Some((_, body, fell)) = self.find(text) else {
             return String::new();
         };
         let mut out = format_with(&body, args, &self.numbers, self.pseudo);

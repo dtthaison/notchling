@@ -319,7 +319,7 @@ Errors name a rule id, a file and a line, as `GUARD-PROTOCOL-GEN` does. Code: `t
 
 Each output takes its messages by file location (call 4): Rust gets `shared.ftl`, `consent.ftl` and `mac/**`; ARB, xcstrings and Android get `shared.ftl`, `consent.ftl` and `phone/**`.
 
-- **Rust**, `crates/locale/src/generated/`, one module per source file. Each `Text` uses a 16-bit module ID and a message index within that module. The generator hashes each Rust module name with FNV-1a, folds the result to 16 bits, and rejects duplicate IDs. `mod.rs` lists the modules in sorted order and preserves the public key namespaces. Each module has an English table and a table per shipped translation. A missing translation has a `None` entry.
+- **Rust**, `crates/locale/src/generated/`, one module per source file. Each `Text` holds the 32-bit FNV-1a hash of its message key, so a new word never changes the id of another; the generator refuses two keys with one id and names both. `mod.rs` lists the modules in sorted order and preserves the public key namespaces. Each module lists its words in the order of the `.ftl` file, one line with the key and the English body per word, and after them one list per shipped translation with only the words it has. The compiler builds the table that finds a word by its id (`crates/locale/src/catalog.rs`). So two branches that add words in different places of a file merge without a conflict.
 - **ARB**, `apps/flutter/lib/l10n/app_<lang>.arb` for each shipped language, the phone's messages only. Each is complete: a missing message is filled from its parent (`pt` for `pt-BR`) and then English at generation, so Flutter's behavior doesn't depend on its own fallback. Notes become `description`, number variables `int` with `"format": "decimalPattern"`. `flutter gen-l10n` then writes `app_localizations*.dart` as today.
 - **iOS**, `Localizable.xcstrings` (off): one catalog, `sourceLanguage` `en`, each language under `localizations`, notes as `comment`, `extractionState` `manual`. A message with one variable that selects uses `variations.plural`; with more variables, the `%#@count@` substitution form.
 - **Android**, `values/strings.xml` for English and `values-<qualifier>/strings.xml` per language (`values-de`, `values-pt-rBR`, `values-b+zh+Hans`) (off): `<string>` and `<plurals>`, notes as XML comments before the element. Missing messages fall back to `values/` on their own.
@@ -360,13 +360,13 @@ session-subagents-running = { $count ->
 }
 ```
 
-Rust accessor in `crates/locale/src/generated/shared.rs`, with example indices:
+Rust accessor in `crates/locale/src/generated/shared.rs`, with the id of its key:
 
 ```rust
 pub mod session {
     use crate::{Arg, Num, Text};
     pub fn subagents_running(count: impl Into<Num>) -> String {
-        crate::format(Text(5, 14), &[Arg::Num(count.into())])
+        crate::format(Text(0x599639a4), &[Arg::Num(count.into())])
     }
 }
 ```
