@@ -39,6 +39,8 @@ mod session_continue_cli;
 mod settings_e2e;
 mod shells_e2e;
 mod skills_e2e;
+#[cfg(unix)]
+mod slash_e2e;
 mod tethered_daemon;
 #[cfg(unix)]
 mod turns_crash_e2e;

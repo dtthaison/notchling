@@ -1785,6 +1785,12 @@ pub mod words {
             OUTBOX_BUSY_REPLYING.get()
         }
 
+        pub const OUTBOX_BUSY_COMPACTING: Text = Text(0x14ad1c0d);
+
+        pub fn outbox_busy_compacting() -> &'static str {
+            OUTBOX_BUSY_COMPACTING.get()
+        }
+
         pub const OUTBOX_RUNNING: Text = Text(0x161d58c9);
 
         pub fn outbox_running() -> &'static str {
@@ -1833,6 +1839,10 @@ pub mod words {
 
         pub fn outbox_in_queue(tool: &str) -> String {
             crate::format(Text(0x59213e57), &[Arg::Str(tool)])
+        }
+
+        pub fn outbox_in_queue_compacting(tool: &str) -> String {
+            crate::format(Text(0x9009dd25), &[Arg::Str(tool)])
         }
 
         pub const OUTBOX_SENT: Text = Text(0xa3b538a8);
@@ -2075,6 +2085,114 @@ pub mod words {
 
         pub fn slash_commands() -> &'static str {
             SLASH_COMMANDS.get()
+        }
+
+        pub const SLASH_AGENT_COMPACT: Text = Text(0x6388abf7);
+
+        pub fn slash_agent_compact() -> &'static str {
+            SLASH_AGENT_COMPACT.get()
+        }
+
+        pub const SLASH_AGENT_MODEL: Text = Text(0xeb0a508f);
+
+        pub fn slash_agent_model() -> &'static str {
+            SLASH_AGENT_MODEL.get()
+        }
+
+        pub const SLASH_AGENT_MODE: Text = Text(0xbec8c2f9);
+
+        pub fn slash_agent_mode() -> &'static str {
+            SLASH_AGENT_MODE.get()
+        }
+
+        pub const SLASH_AGENT_EFFORT: Text = Text(0x38ad49c8);
+
+        pub fn slash_agent_effort() -> &'static str {
+            SLASH_AGENT_EFFORT.get()
+        }
+
+        pub const SLASH_AGENT_TODOS: Text = Text(0x5cdb1fe3);
+
+        pub fn slash_agent_todos() -> &'static str {
+            SLASH_AGENT_TODOS.get()
+        }
+
+        pub fn slash_terminal(command: &str, tool: &str) -> String {
+            crate::format(Text(0x0f9b5d7e), &[Arg::Str(command), Arg::Str(tool)])
+        }
+
+        pub const SLASH_NOT_LOADED: Text = Text(0x2f5bf78b);
+
+        pub fn slash_not_loaded() -> &'static str {
+            SLASH_NOT_LOADED.get()
+        }
+
+        pub const SLASH_NOT_HERE: Text = Text(0xd75ea344);
+
+        pub fn slash_not_here() -> &'static str {
+            SLASH_NOT_HERE.get()
+        }
+
+        pub fn slash_in_app(tool: &str) -> String {
+            crate::format(Text(0x0fc62c97), &[Arg::Str(tool)])
+        }
+
+        pub const SLASH_COMPACT_UNAVAILABLE: Text = Text(0x5c92adc4);
+
+        pub fn slash_compact_unavailable() -> &'static str {
+            SLASH_COMPACT_UNAVAILABLE.get()
+        }
+
+        pub const SLASH_COMPACT_BUSY: Text = Text(0x7b9f1b4f);
+
+        pub fn slash_compact_busy() -> &'static str {
+            SLASH_COMPACT_BUSY.get()
+        }
+
+        pub fn compact_failed(why: &str) -> String {
+            crate::format(Text(0xf40164af), &[Arg::Str(why)])
+        }
+
+        pub const SLASH_COMPACT_NOTHING: Text = Text(0x4ee7a973);
+
+        pub fn slash_compact_nothing() -> &'static str {
+            SLASH_COMPACT_NOTHING.get()
+        }
+
+        pub fn slash_needs_value(command: &str) -> String {
+            crate::format(Text(0x7ca5141f), &[Arg::Str(command)])
+        }
+
+        pub fn slash_model_picker(command: &str) -> String {
+            crate::format(Text(0x40f59960), &[Arg::Str(command)])
+        }
+
+        pub fn slash_new_session(command: &str) -> String {
+            crate::format(Text(0x8dccb2c9), &[Arg::Str(command)])
+        }
+
+        pub fn slash_delete(command: &str) -> String {
+            crate::format(Text(0x76daa1a9), &[Arg::Str(command)])
+        }
+
+        pub fn slash_nothing(command: &str) -> String {
+            crate::format(Text(0x29fd8937), &[Arg::Str(command)])
+        }
+
+        pub fn slash_use_command(command: &str) -> String {
+            crate::format(Text(0x9090b535), &[Arg::Str(command)])
+        }
+
+        pub fn slash_pick_model(command: &str) -> String {
+            crate::format(Text(0x645b2823), &[Arg::Str(command)])
+        }
+
+        pub fn slash_pick_effort(command: &str) -> String {
+            crate::format(Text(0x7698cf34), &[Arg::Str(command)])
+        }
+
+        pub fn slash_pick_mode(command: &str) -> String {
+            crate::format(Text(0xae2e995d), &[Arg::Str(command)])
         }
 
         pub const READ_ONLY: Text = Text(0xe2995a47);
@@ -5679,6 +5797,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-outbox-busy-tasks", Body::Plural(0, &[(Cat::One, &[Part::Lit("Waiting: "), Part::Int(0), Part::Lit(" background task running")]), (Cat::Other, &[Part::Lit("Waiting: "), Part::Int(0), Part::Lit(" background tasks running")])])),
         ("chat-outbox-busy-commands", Body::Plural(0, &[(Cat::One, &[Part::Lit("Waiting: "), Part::Int(0), Part::Lit(" background command running")]), (Cat::Other, &[Part::Lit("Waiting: "), Part::Int(0), Part::Lit(" background commands running")])])),
         ("chat-outbox-busy-replying", Body::Plain("Waiting: the session is replying")),
+        ("chat-outbox-busy-compacting", Body::Plain("Waiting: the session is compacting")),
         ("chat-outbox-running", Body::Plain("Running in the session")),
         ("chat-outbox-busy-command", Body::Plain("Waiting: your ! command is still running")),
         ("chat-outbox-busy-same-command", Body::Plain("Waiting: this command is already running")),
@@ -5688,6 +5807,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-outbox-editing-row", Body::Plain("Editing")),
         ("chat-outbox-sending", Body::Plain("Sending…")),
         ("chat-outbox-in-queue", Body::Parts(&[Part::Lit("In "), Part::Str(0), Part::Lit("'s queue")])),
+        ("chat-outbox-in-queue-compacting", Body::Parts(&[Part::Lit("In "), Part::Str(0), Part::Lit("'s queue: the session is compacting")])),
         ("chat-outbox-sent", Body::Plain("Sent")),
         ("chat-starting-tool", Body::Parts(&[Part::Lit("Starting "), Part::Str(0), Part::Lit("…")])),
         ("chat-start-lost", Body::Plain("Lost track of this session while it started. If it isn't in the Sidebar, send your message again.")),
@@ -5731,6 +5851,28 @@ pub(super) const MODULE: Module = Module {
         ("chat-add-files", Body::Plain("Add files or photos")),
         ("chat-add-folder", Body::Plain("Add folder")),
         ("chat-slash-commands", Body::Plain("Slash commands")),
+        ("chat-slash-agent-compact", Body::Plain("Summarize earlier messages")),
+        ("chat-slash-agent-model", Body::Plain("Show or change the model")),
+        ("chat-slash-agent-mode", Body::Plain("Show or change the mode")),
+        ("chat-slash-agent-effort", Body::Plain("Show or change the effort")),
+        ("chat-slash-agent-todos", Body::Plain("The plan the model is following")),
+        ("chat-slash-terminal", Body::Parts(&[Part::Str(0), Part::Lit(" opens in "), Part::Str(1), Part::Lit("'s terminal.")])),
+        ("chat-slash-not-loaded", Body::Plain("Commands appear once this session is open.")),
+        ("chat-slash-not-here", Body::Plain("Commands of this session can't be listed from this Mac.")),
+        ("chat-slash-in-app", Body::Parts(&[Part::Lit("Commands of a session open in the "), Part::Str(0), Part::Lit(" app can't be listed here.")])),
+        ("chat-slash-compact-unavailable", Body::Plain("Compact isn't available in this session.")),
+        ("chat-slash-compact-busy", Body::Plain("Can't compact during a turn. Try again when it ends.")),
+        ("chat-compact-failed", Body::Parts(&[Part::Lit("Conversation not compacted. "), Part::Str(0)])),
+        ("chat-slash-compact-nothing", Body::Plain("There's nothing to compact.")),
+        ("chat-slash-needs-value", Body::Parts(&[Part::Str(0), Part::Lit(" needs a value.")])),
+        ("chat-slash-model-picker", Body::Parts(&[Part::Str(0), Part::Lit(" opens the model picker in Chat.")])),
+        ("chat-slash-new-session", Body::Parts(&[Part::Str(0), Part::Lit(" starts a new session: start one from New Session.")])),
+        ("chat-slash-delete", Body::Parts(&[Part::Str(0), Part::Lit(" deletes the session: remove it from the list of sessions.")])),
+        ("chat-slash-nothing", Body::Parts(&[Part::Str(0), Part::Lit(" does nothing here.")])),
+        ("chat-slash-use-command", Body::Parts(&[Part::Str(0), Part::Lit(" is a command, not a message: run it with notchling session command.")])),
+        ("chat-slash-pick-model", Body::Parts(&[Part::Str(0), Part::Lit(": use the model picker below.")])),
+        ("chat-slash-pick-effort", Body::Parts(&[Part::Str(0), Part::Lit(": use the effort picker below.")])),
+        ("chat-slash-pick-mode", Body::Parts(&[Part::Str(0), Part::Lit(": use the mode picker below.")])),
         ("chat-read-only", Body::Plain("Read only here. Reply where the session runs.")),
         ("chat-agy-reply-in-app", Body::Plain("This conversation is in the Antigravity app. Choose \"Antigravity app (full)\" in Settings > Agents to reply.")),
         ("chat-session-exited", Body::Plain("This session has exited.")),

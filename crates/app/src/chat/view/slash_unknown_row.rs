@@ -19,7 +19,20 @@ pub(super) fn unknown_slash_row(
         .as_ref()
         .filter(|(row, _, _)| Some(row) == view.selected.as_ref())?;
     let tool = view.selected_session()?.tool.name();
-    let note = t::chat::slash_unknown(word, tool);
+    let command = view.tools.command_note.clone();
+    let anyway = command.is_none().then(|| {
+        button_with(
+            "slash-send-anyway",
+            label(t::chat::slash_send_anyway(), TypeRole::Label, Ink::Text, a),
+            ButtonKind::Ghost,
+            PartState::Rest,
+            a,
+        )
+        .flex_shrink_0()
+        .on_click(cx.listener(|this, _, _, cx| this.send_anyway(cx)))
+        .part_at("Send Anyway Button", Corner::Top, a, cx)
+    });
+    let note = command.unwrap_or_else(|| t::chat::slash_unknown(word, tool));
     Some(
         div()
             .mx(px(SIDE_PADDING))
@@ -33,18 +46,7 @@ pub(super) fn unknown_slash_row(
                     .min_w(px(0.0))
                     .child(label(&note, TypeRole::Meta, Ink::Needs, a).w_full().elide()),
             )
-            .child(
-                button_with(
-                    "slash-send-anyway",
-                    label(t::chat::slash_send_anyway(), TypeRole::Label, Ink::Text, a),
-                    ButtonKind::Ghost,
-                    PartState::Rest,
-                    a,
-                )
-                .flex_shrink_0()
-                .on_click(cx.listener(|this, _, _, cx| this.send_anyway(cx)))
-                .part_at("Send Anyway Button", Corner::Top, a, cx),
-            )
+            .children(anyway)
             .child(
                 button_with(
                     "slash-send-text",

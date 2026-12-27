@@ -43,6 +43,14 @@ impl ChatView {
         text: &str,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(note) = self.command_note_for(session, text) {
+            let word = slash::word_of(text).unwrap_or_default().to_owned();
+            self.tools.unknown_slash = Some((session.agent.id.clone(), word, false));
+            self.tools.command_note = Some(note);
+            cx.notify();
+            return true;
+        }
+        self.tools.command_note = None;
         let forced = self
             .tools
             .unknown_slash
@@ -58,6 +66,22 @@ impl ChatView {
         self.tools.unknown_slash = Some((session.agent.id.clone(), word, false));
         cx.notify();
         true
+    }
+
+    pub(super) fn command_note_for(&self, session: &Session, text: &str) -> Option<String> {
+        if !crate::chat::slash_menu::checks_here(
+            session.agent.node.is_some(),
+            session.agent.config_dir.as_deref(),
+        ) {
+            return None;
+        }
+        crate::chat::slash_menu::not_a_message(
+            session.tool.contract(),
+            &self.root.home,
+            &self.root.codex_dir,
+            &session.agent.cwd,
+            text,
+        )
     }
 
     pub(super) fn unknown_slash_word(&self, session: &Session, text: &str) -> Option<String> {

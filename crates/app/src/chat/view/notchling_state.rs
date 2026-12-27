@@ -1,15 +1,22 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::Context;
+use gpui::{div, prelude::*, px, App, Context, Div};
 use notchling_engine::delegate::record::pid_alive;
 use notchling_engine::tools::notchling_agent::lease;
+use notchling_kit::metric::SIDE_PADDING;
+use notchling_kit::Appearance;
 use notchling_locale as t;
 
+use super::conversation::notice_line;
 use super::ChatView;
 use crate::acting::Request;
+use crate::chat::rows::notice_icon;
 use crate::chat::send_gate::Job;
+use crate::chat::slash_menu::compacts;
 use crate::tools::agent_state::{self, HostState};
-use crate::tools::requests::{agent_set_option, agent_state, NOTCHLING_PREFIX};
+use crate::tools::requests::{agent_set_option, agent_state, is_draft, NOTCHLING_PREFIX};
+use notchling_engine::contract::Tool as Contract;
 
 const POLL_MS: u64 = 600;
 
@@ -50,6 +57,74 @@ impl ChatView {
             },
             cx,
         );
+    }
+
+    pub(super) fn compact_agent(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        if self
+            .tools
+            .editing
+            .as_ref()
+            .is_some_and(|e| e.chat_row == id)
+        {
+            return false;
+        }
+        if is_draft(id) {
+            self.tools.error = Some(t::chat::slash_compact_nothing().to_owned());
+            cx.notify();
+            return true;
+        }
+        let typed = self.tools.draft(id).to_owned();
+        let cleared = compacts(Contract::Notchling, &typed).then(|| (typed, self.attached(id)));
+        if cleared.is_some() {
+            self.put_draft(id, String::new(), cx);
+            self.set_attached(id, &[], cx);
+        }
+        let asked = id.to_owned();
+        self.spawn_send(
+            id,
+            Job::Other,
+            Request::command(id, text.trim()),
+            move |view, result, cx| {
+                if let Err(message) = result {
+                    view.put_back_command(&asked, cleared, cx);
+                    view.tools.error = Some(message);
+                }
+                view.refresh_notchling(&asked, cx);
+                view.reload_now(cx);
+            },
+            cx,
+        );
+        true
+    }
+
+    fn put_back_command(
+        &mut self,
+        id: &str,
+        cleared: Option<(String, Vec<PathBuf>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((typed, files)) = cleared else {
+            return;
+        };
+        if self.tools.draft(id).is_empty() {
+            self.put_draft(id, typed, cx);
+        }
+        if self.attached(id).is_empty() {
+            self.set_attached(id, &files, cx);
+        }
+    }
+
+    pub(super) fn compact_failed_note(&self) -> Option<String> {
+        let preview = self.tools.preview_compact_failed.as_ref();
+        let told = || self.tools.live.compact_failed.get(self.selected.as_ref()?);
+        let why = preview.or_else(told)?;
+        (self.tools.error.as_ref() != Some(why)).then(|| t::chat::compact_failed(why))
+    }
+
+    pub(super) fn compact_failed_row(&self, a: Appearance, cx: &App) -> Option<Div> {
+        let note = self.compact_failed_note()?;
+        let line = notice_line(&note, notice_icon("exclamationmark.triangle"), a, cx);
+        Some(div().mx(px(SIDE_PADDING)).pb(px(6.0)).child(line))
     }
 
     pub(super) fn refresh_notchling(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -104,7 +179,12 @@ impl ChatView {
     pub(super) fn fetch_notchling(&mut self, id: &str, changed: i64, cx: &mut Context<Self>) {
         let bare = id.strip_prefix(NOTCHLING_PREFIX).unwrap_or(id);
         let held = !is_remote(id) && lease::held_by_lock(&self.agent_home(), bare, &pid_alive);
-        let Some(seq) = self.tools.notchling_track.start(id, (changed, held)) else {
+        let changes = self.tools.live.row_changes.get(id);
+        self.tools
+            .notchling_track
+            .heard(id, changes.copied().unwrap_or(0));
+        let key = (changed, held, self.source.connection());
+        let Some(seq) = self.tools.notchling_track.start(id, key) else {
             return;
         };
         let actions = self.acts(cx).actions;
@@ -171,6 +251,14 @@ impl ChatView {
             return self.notchling_host().is_some_and(|host| host.open);
         }
         self.tools.notchling_track.rows_open.get(id) == Some(&true)
+    }
+
+    pub(super) fn selected_compacting(&self) -> bool {
+        self.notchling_host().is_some_and(|host| host.compacting)
+    }
+
+    pub(super) fn selected_stoppable(&self) -> bool {
+        self.selected_working() || self.selected_compacting()
     }
 
     pub(super) fn notchling_host(&self) -> Option<&HostState> {

@@ -366,6 +366,7 @@ pub fn link_notchling(outbox: &Arc<OutboxOps>, host: &Arc<dyn Hosted>) {
 
 pub fn link_codex(outbox: &Arc<OutboxOps>, codex: &Arc<CodexOps>) {
     codex.attach_outbox(outbox.clone());
+    outbox.set_codex_home(codex.codex_home().to_path_buf());
     let weak = Arc::downgrade(codex);
     outbox.set_codex_check(Arc::new(move |session| {
         weak.upgrade()

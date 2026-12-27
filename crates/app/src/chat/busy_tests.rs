@@ -93,6 +93,7 @@ fn background_tasks_come_before_the_reply() {
         at_prompt: false,
         tasks: 9,
         commands: false,
+        compacting: false,
     };
     assert_eq!(
         why_busy(&facts),
@@ -119,6 +120,21 @@ fn a_reply_in_progress_is_a_working_session_not_at_its_prompt() {
 }
 
 #[test]
+fn a_compaction_is_why_a_message_waits_whatever_else_runs() {
+    let idle_row = BusyFacts {
+        compacting: true,
+        ..BusyFacts::default()
+    };
+    assert_eq!(why_busy(&idle_row), Some(Busy::Compacting));
+    let working_row = BusyFacts {
+        working: true,
+        compacting: true,
+        ..BusyFacts::default()
+    };
+    assert_eq!(why_busy(&working_row), Some(Busy::Compacting));
+}
+
+#[test]
 fn an_idle_session_is_not_busy_whatever_the_file_says() {
     let idle = BusyFacts {
         working: false,
@@ -142,7 +158,8 @@ fn the_facts_come_from_the_agent_the_file_and_the_rows() {
             working: true,
             at_prompt: true,
             tasks: 2,
-            commands: true
+            commands: true,
+            compacting: false
         }
     );
     let done = super::facts(&agent(AgentGroup::Completed, false), flight);

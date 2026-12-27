@@ -350,18 +350,6 @@ fn with_acting_off_each_act_says_to_switch_it_on() {
 fn an_act_on_the_wrong_kind_of_session_is_refused() {
     let r = rig("acts-kind");
     with_screen(&r);
-    r.dir
-        .sessions
-        .lock()
-        .unwrap()
-        .insert("agy-kid".into(), agy("agy-kid", "/work/a", &[]));
-    let e = r
-        .call(
-            ops::SESSION_RUN,
-            json!({"id": "agy-kid", "command": "/compact"}),
-        )
-        .unwrap_err();
-    assert_eq!(reason(&e), "not_yet");
     let e = r
         .call(
             ops::SESSION_TUNE,

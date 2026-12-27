@@ -3,6 +3,7 @@ pub const SESSION_BROWSE: &str = "session.browse";
 pub const SESSION_CHOOSE: &str = "session.choose";
 pub const SESSION_CHROME: &str = "session.chrome";
 pub const SESSION_COMMAND: &str = "session.command";
+pub const SESSION_COMMANDS: &str = "session.commands";
 pub const SESSION_CONTINUE: &str = "session.continue";
 pub const SESSION_DIALOG: &str = "session.dialog";
 pub const SESSION_DIALOG_DISMISS: &str = "session.dialog_dismiss";

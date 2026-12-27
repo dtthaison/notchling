@@ -329,6 +329,12 @@ pub mod words {
             crate::format(Text(0xb84e3be7), &[Arg::Str(name), Arg::Str(folder)])
         }
 
+        pub const CARD_FACT_SESSION_UNKNOWN_COMMAND: Text = Text(0x9555b301);
+
+        pub fn card_fact_session_unknown_command() -> &'static str {
+            CARD_FACT_SESSION_UNKNOWN_COMMAND.get()
+        }
+
         pub fn card_fact_session_model(model: &str) -> String {
             crate::format(Text(0xec8acf2e), &[Arg::Str(model)])
         }
@@ -833,6 +839,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-card-fact-session-browse-on", Body::Parts(&[Part::Lit("Turn Chrome on for "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),
         ("consent-card-fact-session-browse-off", Body::Parts(&[Part::Lit("Turn Chrome off for "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),
         ("consent-card-fact-session-tune", Body::Parts(&[Part::Lit("Change an option of "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),
+        ("consent-card-fact-session-unknown-command", Body::Plain("Notchling doesn't know this command.")),
         ("consent-card-fact-session-model", Body::Parts(&[Part::Lit("Uses the model "), Part::Str(0)])),
         ("consent-card-fact-session-effort", Body::Parts(&[Part::Lit("Thinks with "), Part::Str(0), Part::Lit(" effort")])),
         ("consent-card-fact-session-endpoint", Body::Parts(&[Part::Lit("Sends to the endpoint "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),

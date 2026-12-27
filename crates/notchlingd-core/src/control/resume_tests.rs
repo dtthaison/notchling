@@ -103,6 +103,24 @@ fn a_restart_out_of_time_is_not_started_a_second_time() {
     }
 }
 
+#[test]
+fn a_slash_command_to_a_session_still_starting_is_refused_and_not_typed() {
+    let (d, s, _) = control("resume-command", true);
+    let claude = d.0.join("claude");
+    job_file(&claude, "done");
+    let compact = || {
+        let command = json!({"id": "job-a", "command": "/compact"});
+        s.ops
+            .call(&app(), ops::SESSION_COMMAND, &command)
+            .map_err(|e| (e.code, e.message))
+    };
+    assert_eq!(resume(&s), started());
+    assert_eq!(compact(), Err((ErrorCode::Failed, SLOW.to_string())));
+    assert!(s.attached.lock().unwrap().is_empty());
+    process_of_the_job(&claude);
+    assert_eq!(compact(), Ok(json!({"sent": true})));
+}
+
 struct ComesUp(Mutex<PathBuf>);
 
 impl Launcher for ComesUp {
@@ -284,10 +302,12 @@ fn a_restart_holds_up_only_its_own_job() {
         let free = take_turn(&lanes_file, Duration::ZERO).is_some();
         let other = ops.resume_session(&json!({"id": "job-idle"}));
         let to = json!({"id": "job-a", "to_config_dir": claude, "config_dir": claude});
+        let command = json!({"id": "job-a", "command": "/compact"});
         let answers = [
             ops.resume_session(&json!({"id": "job-a"})),
             ops.resume_session(&to),
             ops.call(&app(), ops::SESSION_MOVE, &to),
+            ops.call(&app(), ops::SESSION_COMMAND, &command),
         ];
         go.send(()).unwrap();
         assert!(first.join().unwrap().is_ok());

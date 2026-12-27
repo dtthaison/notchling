@@ -311,6 +311,9 @@ pub struct Session {
     /// True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_gone: Option<bool>,
+    /// True while a Notchling Agent session's conversation is being compacted. The state stays done: no turn runs, so there is no finished turn to announce. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compacting: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot: Option<SessionBot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -250,6 +250,9 @@ impl SessionAsks {
         if let Some(mode) = change["mode"].as_str().filter(|_| action == Action::Start) {
             lines.push(json!({"line": "consent-session-mode", "args": {"mode": mode}}));
         }
+        if change["unknownCommand"] == json!(true) {
+            lines.push(json!({"line": "consent-session-unknown-command", "args": {}}));
+        }
         if trusts {
             lines.push(json!({"line": "consent-session-trusts", "args": {}}));
         }
@@ -348,6 +351,7 @@ impl SessionAsks {
             self.map(target.tool, action, &target.id, text)?;
             let mut change = Self::change_of(target, action, text, organization);
             Self::carry_said(&mut change, args);
+            Self::carry_unknown(&mut change, args);
             return Ok(json!({"dryRun": true, "op": action.op(), "would": "apply",
                 "change": change,
                 "request": null, "error": null}));
@@ -376,6 +380,7 @@ impl SessionAsks {
         self.map(target.tool, action, &target.id, text)?;
         let mut change = Self::change_of(target, action, text, organization);
         Self::carry_said(&mut change, args);
+        Self::carry_unknown(&mut change, args);
         self.open(caller, args, action, &target.id, change, false)
     }
 
@@ -398,9 +403,14 @@ impl SessionAsks {
             None
         };
         let target = self.target_of(id, Some(action))?;
-        let text = match text {
-            Some(text) => Some(self.slash_checked(args, &target, text)?),
-            None => None,
+        let who = self.consent.who(caller);
+        let organization = self.check_org(&who, &target.folder)?;
+        let (text, unknown) = match text {
+            Some(text) => {
+                let (text, unknown) = self.slash_checked(args, &target, text)?;
+                (Some(text), unknown)
+            }
+            None => (None, false),
         };
         if action == Action::Remove
             && target.tool == "notchling"
@@ -408,11 +418,13 @@ impl SessionAsks {
         {
             return Err(bad("That session is still running.").with_reason("usage"));
         }
-        let who = self.consent.who(caller);
-        let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
         let parent = who.session.clone().filter(|_| who.verified);
-        let args = &Self::say_args_of(args, &target, action, parent.as_deref())?;
+        let mut args = Self::say_args_of(args, &target, action, parent.as_deref())?;
+        if unknown {
+            args["unknownCommand"] = json!(true);
+        }
+        let args = &args;
         match (action, relation) {
             (Action::Say | Action::Remove, Relation::Own) => {
                 Err(bad("A session can't do that to itself.").with_reason("usage"))
@@ -704,7 +716,9 @@ impl OpGroup for SessionAsks {
                 | ops::SESSION_GRANTS_END
         )
         .then_some(OpSpec::AGENT_ACTS)
-        .or_else(|| (op == ops::SESSION_GRANTS).then_some(OpSpec::AGENT_READ))
+        .or_else(|| {
+            matches!(op, ops::SESSION_GRANTS | ops::SESSION_COMMANDS).then_some(OpSpec::AGENT_READ)
+        })
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
@@ -721,6 +735,7 @@ impl OpGroup for SessionAsks {
             ops::SESSION_BROWSE => self.browse(caller, args),
             ops::SESSION_TUNE => self.tune(caller, args),
             ops::SESSION_GRANTS => self.grants(caller),
+            ops::SESSION_COMMANDS => self.session_commands(caller, args),
             ops::SESSION_GRANTS_END => self.end_grant(caller, args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
@@ -754,6 +769,9 @@ mod continuing;
 
 #[path = "asks_say.rs"]
 mod say;
+
+#[path = "asks_commands.rs"]
+mod listing;
 
 #[path = "asks_grants.rs"]
 mod granted;

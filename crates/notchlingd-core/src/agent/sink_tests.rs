@@ -69,11 +69,48 @@ fn every_change_has_its_own_word() {
         },
         Change::Config,
         Change::Closed,
+        Change::Compacting,
+        Change::Compacted {
+            stop: None,
+            compacted: None,
+            error: None,
+            reason: None,
+        },
     ]
     .iter()
     .map(word)
     .collect();
-    assert_eq!(words.len(), 9);
+    assert_eq!(words.len(), 10);
+}
+
+#[test]
+fn a_compaction_is_published_as_one_and_not_as_a_finished_turn() {
+    let (room, sink) = rig();
+    sink.changed(
+        "s1",
+        Change::Compacted {
+            stop: None,
+            compacted: None,
+            error: None,
+            reason: None,
+        },
+    );
+    sink.changed(
+        "s1",
+        Change::Compacted {
+            stop: None,
+            compacted: None,
+            error: Some("no summary".into()),
+            reason: None,
+        },
+    );
+    let events = room.named(topics::SESSION_CHANGED);
+    assert_eq!(events[0]["change"], "compacted");
+    assert!(events[0].get("error").is_none());
+    assert!(events[0].get("stop").is_none());
+    assert!(events[0].get("compacted").is_none());
+    assert_eq!(events[1]["change"], "compacted");
+    assert_eq!(events[1]["error"], "no summary");
 }
 
 #[test]

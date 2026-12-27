@@ -847,3 +847,6 @@ mod more;
 
 #[path = "acp_server/jam.rs"]
 mod jam;
+
+#[path = "acp_server/compact.rs"]
+mod compact;

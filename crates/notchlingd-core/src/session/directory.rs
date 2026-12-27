@@ -1,8 +1,8 @@
 use crate::agent_launch::Listed;
 use notchling_agent::defaults::Defaults;
+use notchling_engine::contract::commands::{Command, NotLoaded};
 use notchling_engine::contract::session_start::{self, Models};
 use notchling_engine::contract::Tool as ToolId;
-use notchling_engine::control::slash::SlashCommand;
 use notchling_engine::sessions::fresh::Later;
 use notchling_local_api::ApiError;
 use serde_json::json;
@@ -83,7 +83,15 @@ pub trait Directory: Send + Sync {
     fn fit(&self, _tool: ToolId, _model: Option<&str>, _effort: Option<&str>) -> Fit {
         Fit::Unknown
     }
-    fn slash_commands(&self, _target: &Target) -> Option<Vec<SlashCommand>> {
+    fn judges_unknown(&self, _target: &Target) -> bool {
+        true
+    }
+
+    fn commands(
+        &self,
+        _target: &Target,
+        _state: Option<&serde_json::Value>,
+    ) -> Option<Result<Vec<Command>, NotLoaded>> {
         None
     }
     fn account_dir(&self, _account: &str) -> Option<Option<String>> {

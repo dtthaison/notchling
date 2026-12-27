@@ -113,6 +113,7 @@ pub enum Status {
     Editing,
     Sending,
     QueuedInSession(Tool),
+    QueuedWhileCompacting(Tool),
     Sent,
     MayBeIn,
     MayBeInHolding(i64),
@@ -382,7 +383,9 @@ pub fn hidden_by_bubbles(queued: &[String], bubbles: &[Bubble]) -> Vec<usize> {
     for status_is_sent in [false, true] {
         for bubble in bubbles {
             let wanted = match bubble.status {
-                Status::QueuedInSession(_) | Status::NeverRead(_) => !status_is_sent,
+                Status::QueuedInSession(_)
+                | Status::QueuedWhileCompacting(_)
+                | Status::NeverRead(_) => !status_is_sent,
                 Status::Sent => status_is_sent,
                 _ => false,
             };

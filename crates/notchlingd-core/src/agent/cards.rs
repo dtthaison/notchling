@@ -253,6 +253,11 @@ pub(crate) fn pick(
 }
 
 impl ActingOps {
+    pub fn agent_compacting(&self, row: &str) -> bool {
+        crate::outbox_ops::is_hosted_row(row)
+            && self.hosts().is_ok_and(|hosts| hosts.compacting(row))
+    }
+
     pub fn agent_waiting(&self, row: &str) -> Option<AcpPermission> {
         if !crate::outbox_ops::is_hosted_row(row) {
             return None;

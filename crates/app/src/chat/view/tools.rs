@@ -82,9 +82,11 @@ pub struct ChatTools {
     pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
     pub preview_sending: bool,
+    pub preview_compact_failed: Option<String>,
     pub gate: SendGate,
     pub error: Option<String>,
     pub unknown_slash: Option<(String, String, bool)>,
+    pub command_note: Option<String>,
     pub agy_channel: String,
     pub agy_remote_in: String,
     pub agy_note: Option<(String, &'static str)>,
@@ -145,9 +147,11 @@ impl ChatTools {
                 .map(|d| d.0.clone())
                 .unwrap_or_default(),
             preview_sending: false,
+            preview_compact_failed: None,
             gate: SendGate::default(),
             error: None,
             unknown_slash: None,
+            command_note: None,
             agy_channel: String::new(),
             agy_remote_in: String::new(),
             agy_note: None,
@@ -415,6 +419,7 @@ impl ChatView {
 
     pub(super) fn take_live(&mut self) {
         let view = self.source.view();
+        self.forget_ended_stop(&view.tools);
         self.tools.live = view.tools;
         self.tools.elsewhere = view.others.map(|o| o.elsewhere).unwrap_or_default();
         self.tools.job_marks = view.job_marks;
@@ -430,7 +435,7 @@ impl ChatView {
 
     pub(super) fn selected_can_stop(&self) -> bool {
         let session = self.selected_session();
-        self.selected_working() && !session.is_some_and(|s| self.turn_elsewhere(&s.agent.id))
+        self.selected_stoppable() && !session.is_some_and(|s| self.turn_elsewhere(&s.agent.id))
     }
 
     pub(super) fn selected_working(&self) -> bool {
@@ -442,14 +447,6 @@ impl ChatView {
         self.selected_session()
             .is_some_and(|s| s.tool == Tool::Antigravity)
             && self.tools.agy.as_ref().is_some_and(|a| a.held_working())
-    }
-
-    pub(super) fn stopping(&self) -> bool {
-        let Some((row, at)) = &self.tools.stopping else {
-            return false;
-        };
-        self.selected.as_deref() == Some(row.as_str())
-            && crate::chat::activity::is_stopping(Some(*at), self.selected_working(), now_ms())
     }
 
     pub(super) fn run_available(&self, cx: &App) -> bool {
@@ -522,7 +519,9 @@ impl ChatView {
         }
         if anyway {
             self.tools.unknown_slash.take_if(|(row, _, _)| *row == id);
-        } else if from_box && self.hold_unknown_slash(&session, &text, cx) {
+        }
+        let checked = !anyway || self.command_note_for(&session, &text).is_some();
+        if from_box && checked && self.hold_unknown_slash(&session, &text, cx) {
             return;
         }
         let tool = super::tool::adapter(&session);
@@ -640,81 +639,6 @@ impl ChatView {
                 }
             }
         }
-    }
-
-    pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
-        if !self.acting(cx).control().enabled {
-            return;
-        }
-        if self.refuse_selected(Action::Stop, cx) {
-            return;
-        }
-        let Some(id) = self.selected_session().map(|s| s.agent.id.clone()) else {
-            return;
-        };
-        if self.tools.gate.removing(&id) {
-            return;
-        }
-        self.tools.gate.unmark(&id);
-        if self.stopping() || self.tools.gate.flying(&id, &[Job::Stop]) {
-            cx.notify();
-            return;
-        }
-        let known = self.pending_action_id(&id);
-        if known.is_none() && is_draft(&id) {
-            self.tools.stopping = Some((id.clone(), now_ms()));
-            self.tools.stop_named.insert(id);
-            cx.notify();
-            return;
-        }
-        self.ask_to_stop(id.clone(), &known.unwrap_or(id), cx);
-    }
-
-    pub(super) fn stop_now_named(&mut self, draft: &str, row: &str, cx: &mut Context<Self>) {
-        if self.tools.stop_named.remove(draft) {
-            self.ask_to_stop(draft.to_owned(), row, cx);
-        }
-    }
-
-    fn ask_to_stop(&mut self, id: String, row: &str, cx: &mut Context<Self>) {
-        let Some(session) = self.sessions.iter().find(|s| s.agent.id == id) else {
-            return;
-        };
-        let request = super::tool::adapter(session).stop(row);
-        self.tools.stopping = Some((id.clone(), now_ms()));
-        let row = row.to_owned();
-        self.spawn_send(
-            &id.clone(),
-            Job::Stop,
-            request,
-            move |view, result, _| {
-                let elsewhere = || t::chat::codex_open_elsewhere().to_owned();
-                let missed = match result {
-                    Ok(answer) if answer["stopped"] == false => {
-                        view.runs_elsewhere(&id, &row).then(elsewhere)
-                    }
-                    Ok(_) => None,
-                    Err(message) => Some(message),
-                };
-                if let Some(message) = missed {
-                    let held = view.tools.resolved(&id);
-                    view.tools.stopping.take_if(|(row, _)| *row == held);
-                    view.tools.error = Some(message);
-                }
-            },
-            cx,
-        );
-    }
-
-    fn runs_elsewhere(&self, id: &str, row: &str) -> bool {
-        let live = self.source.view().tools;
-        let held = self.tools.resolved(id);
-        !live.is_working(row)
-            && !live.has_ended(row)
-            && self
-                .sessions
-                .iter()
-                .any(|s| s.agent.id == held && super::tool::adapter(s).working(s))
     }
 
     pub(super) fn retry_stalled(&mut self, cx: &mut Context<Self>) {

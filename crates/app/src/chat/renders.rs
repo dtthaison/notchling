@@ -99,6 +99,19 @@ fn busy_row(why: Busy, text: &str) -> Vec<Bubble> {
     }]
 }
 
+pub fn compact_failed_preview(how: &str) -> Option<String> {
+    let short = "Couldn't compact the conversation: the summary was empty or cut off.";
+    let long = "Couldn't compact the conversation: the server answered HTTP 400: This model's \
+        maximum context length is 131072 tokens. However, you requested 139264 tokens (138240 \
+        in the messages, 1024 in the completion). Please reduce the length of the messages or \
+        completion.";
+    match how {
+        "1" => Some(short.to_owned()),
+        "long" => Some(long.to_owned()),
+        _ => None,
+    }
+}
+
 pub fn outbox_preview(how: &str) -> Option<Vec<Bubble>> {
     let text = "Please run the whole suite again\n\nand then push";
     let one = |state: &str, why: Option<&str>| preview_row(state, why, text).into_iter().collect();

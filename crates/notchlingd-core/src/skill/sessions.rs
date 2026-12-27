@@ -20,6 +20,14 @@ const STEPS: &str = r#"
 
 `sessions` lists the sessions of your organization. `search` finds one by what was said in it; `--since` takes a duration (`30m`, `24h`, `7d`), a date (`2026-11-01`) or epoch seconds. Use the `id` it prints. `sessions history` lists what the Chat Sidebar hides: sessions that ended in the last day, then older Claude Code sessions of your organization from the last 14 days, newest first, with masked titles; pass its `next` as `--before <cursor>` for the next page (`--limit` is 1 to 100). Use `session resume <id>` to resume an ended Claude Code session. `sessions message <id> <message>` prints one message of a Claude Code session of your organization (`<message>` is its id, its number, `last` for the latest answer or `last-user`) as Markdown, or with `--format html` as the HTML that Copy in Chat puts on the clipboard; the text is masked unless the session is your own.
 
+## Slash commands
+
+```sh
+'{binary}' session commands <id> --json
+```
+
+Lists the slash commands of a session of any tool, each with its `route`: `message`, `terminal`, `option`, `app` or `compact` (`routeWithValue` when a value changes it, as with `/model opus`). `session command` asks on a card to run a `message`, `option` or `compact` one; the others are refused with the reason, so no Codex command runs this way. A word that isn't in the list is `unknown_command`, except for Claude Code: it goes to the card, which says Notchling doesn't know it. An Antigravity session has no list until it is open (`not_loaded`), and none while it is open in the Antigravity app (`not_here`).
+
 ## Whose session it is
 
 - `self` is the session you run in. Only `session reload` takes it: `'{binary}' session reload self --after-turn` restarts you once your turn ends.

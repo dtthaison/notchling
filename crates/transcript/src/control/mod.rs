@@ -30,7 +30,7 @@ pub use session::{
     claude_json_for, job_state_path, plan_move, plan_move_with, plan_new_session, plan_remove,
     plan_respawn, plan_resume, plan_resume_on, plan_stop, NewSession, ResumeError,
 };
-pub use slash::{Route, SlashCommand};
+pub use slash::SlashCommand;
 pub use takeover::{offers_takeover, prompt_for, TakeoverState};
 pub use trust::plan_trust_folder;
 pub use wake::{Nudge, WakeResumer};

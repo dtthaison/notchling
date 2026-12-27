@@ -6,10 +6,11 @@ use crate::late_emit::Events;
 use crate::op_group::OpGroup;
 use crate::outbox_anchor::{count_anchored, message_of};
 use crate::outbox_courier::live_files;
-use crate::outbox_rows::{keeps_note, position_of, positions, receipt, reply_via, wire_in};
+use crate::outbox_rows::{keeps_note, position_of, reply_via, wire_in};
 use crate::outbox_runners::{delivery_options, Hosted};
 use crate::outbox_settle::Settle;
 use notchling_cluster::Qualified;
+use notchling_engine::contract::commands::Ground;
 use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::control::slash::opens_menu;
 use notchling_engine::outbox::{
@@ -29,6 +30,7 @@ use notchling_events::{scope, Event, Ref, Session};
 use notchling_local_api::{bound_identity, ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 pub type Wake = Arc<dyn Fn(&str) + Send + Sync>;
@@ -80,6 +82,7 @@ pub struct OutboxOps {
     tell: Mutex<Option<Tell>>,
     remote: Mutex<Option<Arc<dyn RemoteRows>>>,
     codex_check: OnceLock<Check>,
+    codex_home: OnceLock<PathBuf>,
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
     agy_flight: OnceLock<Arc<dyn Flight>>,
@@ -206,6 +209,7 @@ impl OutboxOps {
             tell: Mutex::new(None),
             remote: Mutex::new(None),
             codex_check: OnceLock::new(),
+            codex_home: OnceLock::new(),
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
             agy_flight: OnceLock::new(),
@@ -353,6 +357,24 @@ impl OutboxOps {
 
     pub fn set_codex_check(&self, check: Check) {
         let _ = self.codex_check.set(check);
+    }
+
+    pub fn set_codex_home(&self, home: PathBuf) {
+        let _ = self.codex_home.set(home);
+    }
+
+    pub(super) fn refuse_command(&self, tool: Tool, text: &str) -> Result<(), ApiError> {
+        refuse_menu(tool, text)?;
+        let (Some(home), Some(listed)) =
+            (self.roots.main_dir.parent(), RowTool::parse(tool.as_str()))
+        else {
+            return Ok(());
+        };
+        let ground = Ground {
+            codex_home: self.codex_home.get().map(PathBuf::as_path),
+            ..Ground::at(home, "")
+        };
+        crate::command_routes::refuse_listed(listed, text, &ground)
     }
 
     pub fn set_agy_check(&self, check: Check) {
@@ -632,7 +654,7 @@ impl OutboxOps {
                 key
             }
         };
-        refuse_menu(tool, text)?;
+        self.refuse_command(tool, text)?;
         Ok(Target { key, tool })
     }
 
@@ -701,86 +723,6 @@ impl OutboxOps {
         }))
     }
 
-    fn list(&self, args: &Value) -> Result<Value, ApiError> {
-        let session = args
-            .get("session")
-            .and_then(Value::as_str)
-            .map(|s| self.key_of(s));
-        let rows = self
-            .store
-            .list(session.as_deref())
-            .map_err(|_| save_failed())?;
-        let notes = lock(&self.notes).clone();
-        let shown = lock(&self.shown).clone();
-        let folders = lock(&self.folders).clone();
-        let mut rows: Vec<Value> = rows
-            .iter()
-            .zip(positions(&rows))
-            .map(|(row, position)| {
-                wire_in(
-                    row,
-                    position,
-                    notes.get(&row.id).map(String::as_str),
-                    shown.get(&row.id).copied(),
-                    folders.get(&row.id).map(String::as_str),
-                    self.can_take_back(row),
-                )
-            })
-            .collect();
-        rows.extend(self.remote_rows(args.get("session").and_then(Value::as_str)));
-        Ok(Value::Array(rows))
-    }
-
-    fn mine(&self, args: &Value) -> Result<Value, ApiError> {
-        let Some(session) = bound_identity()
-            .filter(|who| who.verified)
-            .and_then(asks::grants::row_session)
-        else {
-            return Ok(
-                json!({"rows": [], "others": {"messages": 0, "sessions": 0}, "reason": "no_session"}),
-            );
-        };
-        let key = self.key_of(&session);
-        let all = self.store.list(None).map_err(|_| save_failed())?;
-        let (own, rest): (Vec<Row>, Vec<Row>) = all.into_iter().partition(|row| row.session == key);
-        let mut others: Vec<&str> = rest.iter().map(|row| row.session.as_str()).collect();
-        others.sort_unstable();
-        others.dedup();
-        let receipts = args.get("receipts").and_then(Value::as_bool) == Some(true);
-        let notes = lock(&self.notes).clone();
-        let shown = lock(&self.shown).clone();
-        let folders = lock(&self.folders).clone();
-        let rows: Vec<Value> = own
-            .iter()
-            .zip(positions(&own))
-            .map(|(row, position)| {
-                if receipts {
-                    return receipt(row);
-                }
-                wire_in(
-                    row,
-                    position,
-                    notes.get(&row.id).map(String::as_str),
-                    shown.get(&row.id).copied(),
-                    folders.get(&row.id).map(String::as_str),
-                    self.can_take_back(row),
-                )
-            })
-            .collect();
-        Ok(json!({
-            "rows": rows,
-            "others": {"messages": rest.len(), "sessions": others.len()},
-        }))
-    }
-
-    fn remote_rows(&self, asked: Option<&str>) -> Vec<Value> {
-        if asked.is_some_and(|s| Qualified::parse(s).is_none()) {
-            return Vec::new();
-        }
-        let remote = lock(&self.remote).clone();
-        remote.map_or_else(Vec::new, |remote| remote.rows(asked))
-    }
-
     fn row(&self, args: &Value) -> Result<Row, ApiError> {
         let id = text_arg(args, "id")?;
         self.store
@@ -803,7 +745,7 @@ impl OutboxOps {
         let text = text_arg(args, "text")?;
         check_text(text)?;
         let row = self.row(args)?;
-        refuse_menu(row.tool, text)?;
+        self.refuse_command(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
         let (_claim, fresh) = self.claim_to_edit(&row, from)?;
         self.settles_earlier(&row.id, untyped::Named::by(from))?;
@@ -965,10 +907,15 @@ mod asks_tests;
 #[cfg(test)]
 #[path = "blank_tests.rs"]
 mod blank_tests;
+#[cfg(test)]
+#[path = "command_tests.rs"]
+mod command_tests;
 #[path = "ops_hosted.rs"]
 mod hosted;
 pub(crate) use hosted::take_back_held;
 pub use hosted::{Ahead, Claim, Claims, Flight, Owner, Pull};
+#[path = "listing.rs"]
+mod listing;
 #[cfg(test)]
 #[path = "mine_tests.rs"]
 mod mine_tests;
