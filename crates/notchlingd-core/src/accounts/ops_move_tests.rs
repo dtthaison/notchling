@@ -749,3 +749,25 @@ fn a_lane_that_holds_a_session_is_not_removed() {
 
 #[path = "ops_move_exit_tests.rs"]
 mod exit_tests;
+
+#[test]
+fn a_restart_holds_up_only_the_moves_that_touch_its_job_or_its_lane() {
+    let m = Moving::new("moved-starting", as_listed_after_the_move());
+    m.just_moved();
+    for (job, lane) in [(JOB, None), ("other000", m.lane.to_str())] {
+        let _claim = m.hold().claim(job, lane).unwrap();
+        let e = m.move_all().unwrap_err();
+        assert_eq!(e.data.unwrap()["reason"], "moving", "{job}");
+    }
+    let claim = m.hold().claim(JOB, m.lane.to_str()).unwrap();
+    let e = m.call(ops::LANES_REMOVE, json!({"name": "b"})).unwrap_err();
+    assert_eq!(e.data.unwrap()["reason"], "moving");
+    assert_eq!(m.ran(), []);
+    m.untouched();
+    drop(claim);
+    let _elsewhere = m.hold().claim("other000", Some("/lanes/c")).unwrap();
+    m.fake.push_output(Ok(LaunchOutput::ok("")));
+    m.fake.push_output(Ok(LaunchOutput::ok(NEW_JOB)));
+    let done = m.move_all().unwrap();
+    assert_eq!(done["moved"], json!([CONVERSATION]), "{done}");
+}

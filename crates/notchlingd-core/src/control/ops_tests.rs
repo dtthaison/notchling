@@ -827,6 +827,114 @@ fn resume_session_starts_claude_bg_resume_in_the_sessions_lane() {
 
     let running = s.ops.resume_session(&json!({"id": "job-a"})).unwrap_err();
     assert_eq!(running.code, ErrorCode::BadRequest);
-    assert_eq!(running.message, "That session is still running.");
+    assert_eq!(
+        running.message, "Notchling can't tell whether this session is still running.",
+        "no record of it"
+    );
     assert_eq!(fake.calls().len(), 1);
 }
+
+fn resume(s: &Setup) -> Result<Value, (ErrorCode, String)> {
+    s.ops
+        .resume_session(&json!({"id": "job-a"}))
+        .map_err(|e| (e.code, e.message))
+}
+
+fn job_file(base: &std::path::Path, state: &str) {
+    let dir = base.join("jobs/abcd1234");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("state.json"),
+        json!({"state": state, "sessionId": SESSION, "cwd": base.join("work")}).to_string(),
+    )
+    .unwrap();
+}
+
+fn process_of_the_job(base: &std::path::Path) {
+    let dir = base.join("sessions");
+    std::fs::create_dir_all(&dir).unwrap();
+    let pid = std::process::id();
+    std::fs::write(
+        dir.join(format!("{pid}.json")),
+        json!({"pid": pid, "jobId": "abcd1234", "sessionId": SESSION}).to_string(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn resume_restarts_a_background_job_that_has_ended() {
+    for state in ["stopped", "done"] {
+        let (d, s, fake) = control(&format!("resume-{state}"), true);
+        job_file(&d.0.join("claude"), state);
+        assert_eq!(resume(&s), Ok(json!({"jobId": "abcd1234"})), "{state}");
+        assert_eq!(
+            fake.commands(),
+            [main_login(&["claude", "respawn", "abcd1234"])],
+            "{state}"
+        );
+    }
+}
+
+#[test]
+fn resume_restarts_an_ended_job_in_its_lane() {
+    let (d, s, fake) = control("resume-ended-lane", true);
+    let lane = d.0.join("lane-b");
+    std::fs::create_dir_all(&lane).unwrap();
+    let lane_str = lane.to_string_lossy().into_owned();
+    std::fs::write(
+        d.0.join("lanes.json"),
+        json!([{"name": "b", "path": lane_str, "accountID": "acc-b", "email": "b@example.com"}])
+            .to_string(),
+    )
+    .unwrap();
+    job_file(&lane, "done");
+    assert_eq!(
+        s.ops.resume_session(&json!({"id": "job-a"})).unwrap(),
+        json!({"jobId": "abcd1234"})
+    );
+    assert_eq!(
+        fake.commands(),
+        [Command::new(&["claude", "respawn", "abcd1234"]).for_config_dir(Some(&lane_str))]
+    );
+}
+
+#[test]
+fn resume_leaves_a_job_that_runs_alone() {
+    for state in ["working", "done", "stopped"] {
+        let (d, s, fake) = control(&format!("resume-runs-{state}"), true);
+        let claude = d.0.join("claude");
+        job_file(&claude, state);
+        process_of_the_job(&claude);
+        assert_eq!(
+            resume(&s),
+            Err((
+                ErrorCode::BadRequest,
+                "That session is still running.".to_string()
+            )),
+            "{state}"
+        );
+        assert!(fake.calls().is_empty(), "{state}");
+    }
+}
+
+#[test]
+fn a_refused_restart_answers_with_claude_codes_reason_masked() {
+    let (d, s, fake) = control("resume-refused", true);
+    job_file(&d.0.join("claude"), "stopped");
+    fake.push_output(Ok(LaunchOutput {
+        code: 1,
+        output: String::new(),
+        stderr: "No conversation for mia@example.com in /Users/mia/work/app".into(),
+    }));
+    assert_eq!(
+        resume(&s),
+        Err((
+            ErrorCode::Failed,
+            "No conversation for m***@e***.com in …".to_string()
+        ))
+    );
+    assert_eq!(fake.calls().len(), 1);
+}
+
+#[path = "resume_tests.rs"]
+mod resuming;

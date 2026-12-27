@@ -70,6 +70,10 @@ impl SessionAsks {
                 bad("That's your own session: it can't continue itself.").with_reason("usage")
             );
         }
+        if matches!(mode, Mode::Resume) && target.state == TargetState::Continued {
+            return Err(self.went_on(&target));
+        }
+        let free = relation == Relation::Child && !self.stopped_by_another(&target);
         let mut change = Self::change_of(&target, Action::Continue, None, organization);
         if let Some(map) = change.as_object_mut() {
             map.insert(
@@ -90,7 +94,7 @@ impl SessionAsks {
                 }),
             );
         }
-        if dry_run(args) && (app || relation == Relation::Child) {
+        if dry_run(args) && (app || free) {
             return Ok(
                 json!({"dryRun": true, "op": ops::SESSION_CONTINUE, "would": "apply",
                 "change": change, "request": null, "error": null}),
@@ -100,7 +104,7 @@ impl SessionAsks {
             let result = self.run_continue(&target, &change)?;
             return Ok(json!({"action": "continue", "session": target.id, "result": result}));
         }
-        if relation == Relation::Child {
+        if free {
             let result = self.run_continue(&target, &change)?;
             return Ok(
                 json!({"free": true, "action": "continue", "session": target.id, "result": result}),
@@ -118,7 +122,9 @@ impl SessionAsks {
             args["config_dir"] = change["configDir"].clone();
         }
         if change["mode"] == json!("resume") {
-            return (self.run)(ops::SESSION_RESUME, &args);
+            let resumed = (self.run)(ops::SESSION_RESUME, &args)?;
+            self.keep_child(target, &resumed);
+            return Ok(resumed);
         }
         let gist = self.dir.gist(&target.id);
         let mut start = json!({"folder": target.folder});

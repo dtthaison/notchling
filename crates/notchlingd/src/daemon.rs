@@ -10,12 +10,14 @@ use crate::log_checks::InboxWarnings;
 use crate::log_ops::LogOps;
 use crate::log_rotate::{StderrLog, CHECK_EVERY};
 use crate::log_start;
+use crate::outbox_over::JobsOver;
 use crate::signals;
 use notchling_bridge::net::ports as bridge_ports;
 use notchling_engine::logs::KeyStore;
 use notchling_engine::machines::roots::MachineRoots;
 use notchling_engine::organizations::Organizations;
-use notchling_engine::sessions::{config_dirs, names, ExitedStore, Monitor, Probes};
+use notchling_engine::sessions::fresh::Over;
+use notchling_engine::sessions::{config_dirs, names, Agent, ExitedStore, Monitor, Probes};
 use notchling_engine::settings::KeepFinished;
 use notchling_events::kinds::choices::SwitchName;
 use notchling_events::kinds::diagnostics::OrganizationsChecked;
@@ -124,6 +126,7 @@ impl FirstScan {
 struct Lister {
     layout: Layout,
     monitor: Monitor,
+    over: JobsOver,
 }
 
 pub(crate) fn completed_window_ms(layout: &Layout) -> i64 {
@@ -140,7 +143,12 @@ impl Lister {
             layout.data_dir.join("daemon").join("exited-sessions.json"),
         ));
         monitor.completed_window_ms = completed_window_ms(&layout);
-        Lister { layout, monitor }
+        let over = JobsOver::new(layout.roots());
+        Lister {
+            layout,
+            monitor,
+            over,
+        }
     }
 
     fn poll(&mut self) -> Value {
@@ -154,7 +162,23 @@ impl Lister {
             .poll(&self.layout.roots(), &Probes::from_proc(), now_ms());
         let file = crate::session_asks::names::file(&self.layout.data_dir);
         names::apply(&names::NameStore::new(file).load(), &mut agents);
-        serde_json::to_value(agents).unwrap_or(Value::Array(Vec::new()))
+        let mut list = serde_json::to_value(&agents).unwrap_or(Value::Array(Vec::new()));
+        self.mark_jobs_over(&agents, &mut list);
+        list
+    }
+
+    fn mark_jobs_over(&self, agents: &[Agent], list: &mut Value) {
+        let rows = list.as_array_mut().into_iter().flatten();
+        for (row, over) in rows.zip(self.over.each(agents)) {
+            match over {
+                Some(over) if over.offered() => row["jobOver"] = Value::Bool(true),
+                Some(Over::Unsure) => row["jobUnsure"] = Value::Bool(true),
+                Some(Over::Continued(later)) => {
+                    row["jobContinued"] = serde_json::json!({"id": later.id, "name": later.name});
+                }
+                _ => {}
+            }
+        }
     }
 
     fn watched(&self) -> Vec<PathBuf> {
@@ -657,6 +681,91 @@ mod tests {
         let lister = Lister::new(layout);
         assert_eq!(lister.watched(), vec![root.join("claude/jobs")]);
         assert!(lister.monitor.completed_window_ms > 1_000_000_000_000);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_lister_marks_the_jobs_that_have_ended() {
+        let root = std::env::temp_dir().join(format!("nl-lister-over-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (job, state) in [
+            ("stopped1", "stopped"),
+            ("done0001", "done"),
+            ("done0002", "done"),
+            ("working1", "working"),
+            ("failed01", "failed"),
+            ("shell001", "done"),
+        ] {
+            let dir = root.join("claude/jobs").join(job);
+            std::fs::create_dir_all(&dir).unwrap();
+            let template = if job == "shell001" { "exec" } else { "claude" };
+            let record =
+                json!({"state": state, "sessionId": job, "cwd": "/w/app", "template": template});
+            std::fs::write(dir.join("state.json"), record.to_string()).unwrap();
+        }
+        let running = root.join("claude/sessions");
+        std::fs::create_dir_all(&running).unwrap();
+        let pid = std::process::id();
+        let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
+        let mut lister = Lister::new(layout);
+        let mut marked = |session: &str| {
+            std::fs::write(running.join(format!("{pid}.json")), session).unwrap();
+            let rows = lister.poll();
+            ["jobOver", "jobUnsure"].map(|mark| {
+                let rows = rows.as_array().unwrap().iter();
+                let mut ids: Vec<String> = rows
+                    .filter(|row| row[mark] == true)
+                    .filter_map(|row| row["id"].as_str().map(String::from))
+                    .collect();
+                ids.sort_unstable();
+                ids
+            })
+        };
+        let unsure = ["failed01", "working1"];
+        for open in [
+            json!({"pid": pid, "jobId": "done0002", "sessionId": "x"}),
+            json!({"pid": pid, "parkedJobId": "done0002", "sessionId": "x"}),
+            json!({"pid": pid, "sessionId": "done0002"}),
+        ] {
+            let [over, cannot_tell] = marked(&open.to_string());
+            assert_eq!(over, ["done0001", "stopped1"], "{open}");
+            assert_eq!(cannot_tell, unsure, "{open}");
+        }
+        let [over, cannot_tell] = marked("{ half a wri");
+        assert_eq!(over, ["done0001", "done0002", "stopped1"]);
+        assert_eq!(cannot_tell, unsure);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_lister_marks_the_job_whose_conversation_went_on() {
+        let root = std::env::temp_dir().join(format!("nl-lister-on-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (job, from) in [("old00001", ""), ("new00001", "old00001")] {
+            let dir = root.join("claude/jobs").join(job);
+            std::fs::create_dir_all(&dir).unwrap();
+            let record = json!({
+                "state": "stopped", "sessionId": job, "name": job, "movedFromSessionId": from
+            });
+            std::fs::write(dir.join("state.json"), record.to_string()).unwrap();
+        }
+        let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
+        let rows = Lister::new(layout).poll();
+        let row = |id: &str| {
+            let rows = rows.as_array().unwrap();
+            rows.iter().find(|row| row["id"] == id).unwrap().clone()
+        };
+        let old = row("old00001");
+        let went_on = json!({"id": "new00001", "name": "new00001"});
+        assert_eq!(
+            (&old["jobOver"], &old["jobContinued"]),
+            (&Value::Null, &went_on)
+        );
+        let new = row("new00001");
+        assert_eq!(
+            (&new["jobOver"], &new["jobContinued"]),
+            (&json!(true), &Value::Null)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -55,6 +55,7 @@ impl ActingOps {
                 "Chrome can only be changed for sessions Notchling can restart",
             ));
         }
+        self.not_being_resumed(&agent)?;
         let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
         let on = which == notchling_engine::chrome::command::Command::On;
         Ok(json!({"sent": false, "chrome": chrome.start(&agent, on, force)}))
@@ -70,6 +71,7 @@ impl ActingOps {
         match tool.command_send_by() {
             SendBy::Terminal => {
                 let agent = self.agent(args)?;
+                self.not_being_resumed(&agent)?;
                 self.play(&agent, &keys_plan::reply(command), &mut NoLog)?;
                 Ok(json!({"sent": true}))
             }

@@ -192,8 +192,13 @@ impl ClaudeAccounts {
         name: &str,
         allowed: impl Fn(&Lane) -> bool,
     ) -> Result<bool, AccountError> {
-        let _turn = self.moves_turn()?;
+        let turn = self.moves_turn()?;
         let _state = self.lock();
+        let starts =
+            |lane: &Lane| lane.name == name && allowed(lane) && turn.claimed_in(&lane.path);
+        if self.env.lanes.all().iter().any(starts) {
+            return Err(err(words::sessions_moving()));
+        }
         let leaving = Leaving {
             terminals_stay: false,
             ..self.leaving(&[], &[])

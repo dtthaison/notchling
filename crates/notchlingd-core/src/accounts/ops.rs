@@ -16,7 +16,7 @@ use notchling_engine::accounts::keychain::{
 };
 use notchling_engine::control::{plan_move_all_jobs, ControlError, JobMove, MoveAllPlan};
 use notchling_engine::cost::account_log::{AccountSwitches, NoSwitches};
-use notchling_engine::lanes::{start_command, LaneStore};
+use notchling_engine::lanes::{start_command, LaneStore, Turn};
 use notchling_events::{Emit, NoEmit};
 use notchling_local_api::{ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use notchling_locale::accounts as words;
@@ -268,7 +268,7 @@ impl Ctx {
             .cloned()
             .ok_or_else(|| ApiError::internal("no session ops"))?;
         let dry = args.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
-        let _turn = (!dry)
+        let turn = (!dry)
             .then(|| self.store.moves_turn())
             .transpose()
             .map_err(failed)?;
@@ -283,6 +283,12 @@ impl Ctx {
         }
         if !plan.jobs.is_empty() && !acting.is_on() {
             return Err(forbidden(ACTING_OFF));
+        }
+        if turn
+            .as_ref()
+            .is_some_and(|turn| self.starts_in(turn, &plan))
+        {
+            return Err(crate::control_ops::still_moving());
         }
         let mut errors = BTreeMap::new();
         let mut stopped = Vec::new();
@@ -371,6 +377,15 @@ impl Ctx {
         }
         reply["errors"] = json!(again.errors);
         self.done(reply)
+    }
+
+    fn starts_in(&self, turn: &Turn, plan: &MoveAllPlan) -> bool {
+        let lanes = self.store.env().lanes.all();
+        let closing = lanes
+            .iter()
+            .find(|lane| Some(&lane.name) == plan.close_lane.as_ref());
+        plan.jobs.iter().any(|job| turn.claimed(&job.job_id))
+            || closing.is_some_and(|lane| turn.claimed_in(&lane.path))
     }
 
     fn go_back(

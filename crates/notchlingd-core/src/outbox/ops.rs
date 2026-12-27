@@ -166,15 +166,6 @@ pub(crate) fn refuse_menu(tool: Tool, text: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn listed_tool(tool: Tool) -> RowTool {
-    match tool {
-        Tool::Claude => RowTool::Claude,
-        Tool::Notchling => RowTool::Notchling,
-        Tool::Codex => RowTool::Codex,
-        Tool::Antigravity => RowTool::Antigravity,
-    }
-}
-
 fn check_text(text: &str) -> Result<(), ApiError> {
     if is_blank(text) {
         return Err(bad(EMPTY));
@@ -363,14 +354,16 @@ impl OutboxOps {
 
     pub(super) fn refuse_command(&self, tool: Tool, text: &str) -> Result<(), ApiError> {
         refuse_menu(tool, text)?;
-        let Some(home) = self.roots.main_dir.parent() else {
+        let (Some(home), Some(listed)) =
+            (self.roots.main_dir.parent(), RowTool::parse(tool.as_str()))
+        else {
             return Ok(());
         };
         let ground = Ground {
             codex_home: self.codex_home.get().map(PathBuf::as_path),
             ..Ground::at(home, "")
         };
-        crate::command_routes::refuse_listed(listed_tool(tool), text, &ground)
+        crate::command_routes::refuse_listed(listed, text, &ground)
     }
 
     pub fn set_agy_check(&self, check: Check) {

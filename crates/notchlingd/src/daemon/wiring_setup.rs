@@ -149,6 +149,7 @@ pub(crate) fn directory(
     .with_hosts(wired.hosts.clone())
     .with_agent_home(layout.agent_dir())
     .with_codex_home(layout.codex_dir())
+    .with_acting(wired.acting.clone())
 }
 
 pub(crate) fn session_asks(

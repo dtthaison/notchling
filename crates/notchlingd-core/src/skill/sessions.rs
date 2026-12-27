@@ -31,13 +31,13 @@ Lists the slash commands of a session of any tool, each with its `route`: `messa
 ## Whose session it is
 
 - `self` is the session you run in. Only `session reload` takes it: `'{binary}' session reload self --after-turn` restarts you once your turn ends.
-- A session you started with `session new` is yours to drive. Replying to it is free, up to 30 an hour, then exit 7; stopping or interrupting it is free; removing it is free once it is stopped; resuming it is free once it has ended. Your own session (`self`) is never yours to reply to, remove or resume: that is exit 2.
+- A session you started with `session new` is yours to drive. Replying to it is free, up to 30 an hour, then exit 7; stopping or interrupting it is free; removing it is free once you have stopped it; resuming it is free once it has ended. After the user stops it, resuming, continuing and removing it each ask on a card. Your own session (`self`) is never yours to reply to, remove or resume: that is exit 2.
 - Any other session, and every `session answer`, `command`, `dialog`, `chrome` and `options`, even on your own child, asks the user on a card. `help --json` shows which: `own_free` is free for a session you started, `request` is always a card.
 - `session answer` on a Notchling Agent row: `--dry-run --json` shows the open question's id as `change.askId`. Pass it back with `--ask-id <id>`, so an answer to an earlier question gets "Already answered" instead of a card.
 
 ## Continue on another account, model or tool
 
-`session continue <id>` takes up a session where it stopped, for instance after a usage limit. With the same tool (`--account`, `--model`) it resumes the real conversation of an ended or background Claude Code session on that account or model; `--account` is a lane's name, account id or email, or `main`. With another `--tool` it starts a new session in the same folder with a handoff made from the old one: its first prompt, its last reply, and "check git status and git diff, finish what is missing". Only a Claude Code session can be started this way so far; `--tool codex` or `agy` answers `not_yet`. It asks like `session resume`: free for a session you started, a card for any other.
+`session continue <id>` takes up a session where it stopped, for instance after a usage limit. With the same tool (`--account`, `--model`) it resumes the real conversation of an ended or background Claude Code session on that account or model; `--account` is a lane's name, account id or email, or `main`. With another `--tool` it starts a new session in the same folder with a handoff made from the old one: its first prompt, its last reply, and "check git status and git diff, finish what is missing". Only a Claude Code session can be started this way so far; `--tool codex` or `agy` answers `not_yet`. It asks like `session resume`: free for a session you started unless the user stopped it, a card otherwise.
 
 ## Do one thing safely
 
