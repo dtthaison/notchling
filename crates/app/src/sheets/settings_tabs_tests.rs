@@ -121,6 +121,7 @@ fn every_row_there_was_is_in_exactly_one_place() {
         "showInDock",
         "githubPollMinutes",
         "searchShortcut",
+        "inboxShortcut",
         "semanticSearch",
         "searchIndexRange",
         "searchCategories",

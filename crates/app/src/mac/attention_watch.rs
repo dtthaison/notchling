@@ -148,6 +148,7 @@ pub fn watch(
             }
             ticks = ticks.wrapping_add(1);
             let working = sessions.working();
+            let inbox_asked = sessions.take_inbox_asked();
             let around = Surroundings {
                 level: setting.0,
                 notch_shown: setting.1,
@@ -162,6 +163,9 @@ pub fn watch(
             let update = cx.update(move |cx| {
                 for response in &pending {
                     handle(cx, &driver, response);
+                }
+                if inbox_asked {
+                    shell::open_chat_inbox(cx);
                 }
                 if let Some(found) = found.as_ref() {
                     shell::on_attention(

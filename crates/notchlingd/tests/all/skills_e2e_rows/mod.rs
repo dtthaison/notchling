@@ -731,6 +731,7 @@ pub(crate) fn general_rows() -> Vec<Example> {
             .exit(4),
         ex(GENERAL, "help [--json]"),
         ex(GENERAL, "inbox [--json] [--socket <path>]"),
+        ex(GENERAL, "inbox open [--json] [--socket <path>]"),
         ex(GENERAL, "install plan [--what <a,b>] [--json] [--socket <path>]")
             .sub("[--what <a,b>]", "--what notchling-ask,notchling"),
         ex(GENERAL, "install request [--part <id>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")

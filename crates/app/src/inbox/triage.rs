@@ -127,6 +127,13 @@ pub struct Triage {
 }
 
 impl Triage {
+    pub fn first_needing(&self) -> Option<&Row> {
+        self.blocking
+            .iter()
+            .chain(&self.waiting)
+            .find(|row| row.enabled)
+    }
+
     pub fn rows(&self, section: Section) -> &[Row] {
         match section {
             Section::Blocking => &self.blocking,

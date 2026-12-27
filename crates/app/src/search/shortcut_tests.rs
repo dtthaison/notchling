@@ -3,6 +3,9 @@ use serde_json::json;
 use super::*;
 use crate::testutil::Scratch;
 
+const DEFAULT: Setting = Slot::Search.default_setting();
+const KEY: &str = Slot::Search.key();
+
 fn mods(ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Mods {
     Mods {
         ctrl,
@@ -18,10 +21,10 @@ fn label_of(text: &str) -> Option<String> {
 
 #[test]
 fn the_default_is_control_option_p() {
-    assert_eq!(DEFAULT.value(), "ctrl+alt+p");
-    assert_eq!(DEFAULT.label(), "⌃⌥P");
-    assert_eq!(DEFAULT.carbon(), Some((0x23, 0x1800)));
-    assert_eq!(Setting::parse("ctrl+alt+p"), Some(Setting::DEFAULT));
+    assert_eq!(SEARCH_DEFAULT.value(), "ctrl+alt+p");
+    assert_eq!(SEARCH_DEFAULT.label(), "⌃⌥P");
+    assert_eq!(SEARCH_DEFAULT.carbon(), Some((0x23, 0x1800)));
+    assert_eq!(Setting::parse("ctrl+alt+p"), Some(DEFAULT));
 }
 
 #[test]
@@ -64,7 +67,7 @@ fn labels_use_the_mac_order() {
         Some("⌃⌥⇧⌘Space")
     );
     assert_eq!(Setting::Off.label(), "Off");
-    assert_eq!(Setting::DEFAULT.label(), "⌃⌥P");
+    assert_eq!(DEFAULT.label(), "⌃⌥P");
 }
 
 #[test]
@@ -119,36 +122,54 @@ fn command_with_a_letter_warns_but_is_allowed() {
 
 #[test]
 fn the_setting_is_a_shortcut_or_off() {
-    assert_eq!(Setting::parse("off"), Some(Setting::Off));
+    let read = |value| Slot::Search.setting(Some(&value));
+    assert_eq!(Setting::parse(OFF), Some(Setting::Off));
     assert_eq!(Setting::parse("Off"), Some(Setting::Off));
     assert_eq!(Setting::Off.value(), "off");
-    assert_eq!(Setting::from_value(&json!("off")), Setting::Off);
-    assert_eq!(Setting::from_value(&json!("alt+space")).label(), "⌥Space");
-    assert_eq!(Setting::from_value(&json!("garbage")), Setting::DEFAULT);
-    assert_eq!(Setting::from_value(&json!(3)), Setting::DEFAULT);
+    assert_eq!(read(json!("off")), Setting::Off);
+    assert_eq!(read(json!("alt+space")).label(), "⌥Space");
+    assert_eq!(read(json!("garbage")), DEFAULT);
+    assert_eq!(read(json!(3)), DEFAULT);
 }
 
 #[test]
-fn the_key_is_listed_with_the_default() {
-    let spec = notchling_engine::settings::spec(KEY).expect("the key is listed");
-    assert_eq!(
-        spec.default_value().as_ref().and_then(|v| v.as_str()),
-        Some(DEFAULT.value().as_str())
-    );
+fn each_key_is_listed_with_its_default() {
+    for (slot, default) in [(Slot::Search, SEARCH_DEFAULT), (Slot::Inbox, INBOX_DEFAULT)] {
+        let spec = notchling_engine::settings::spec(slot.key()).expect("the key is listed");
+        assert_eq!(
+            spec.default_value().as_ref().and_then(|v| v.as_str()),
+            Some(default.value().as_str())
+        );
+    }
 }
 
 #[test]
 fn the_setting_is_read_from_the_store_and_defaults_without_one() {
     let s = Scratch::new("shortcut");
-    assert_eq!(read(s.path()), Setting::DEFAULT, "no file");
+    let search = |path| read(path, Slot::Search);
+    assert_eq!(search(s.path()), DEFAULT, "no file");
     let mut store = Settings::open(&s.path().join("settings.json")).expect("open settings");
-    assert_eq!(from_settings(&store), Setting::DEFAULT, "no value");
+    assert_eq!(Slot::Search.read(&store), DEFAULT, "no value");
     store.set(KEY, json!("off")).expect("set");
-    assert_eq!(read(s.path()), Setting::Off);
+    assert_eq!(search(s.path()), Setting::Off);
+    assert_eq!(
+        read(s.path(), Slot::Inbox),
+        Slot::Inbox.default_setting(),
+        "the other key is its own"
+    );
     store.set(KEY, json!("cmd+alt+k")).expect("set");
-    assert_eq!(read(s.path()).label(), "⌥⌘K");
+    assert_eq!(search(s.path()).label(), "⌥⌘K");
     store.set(KEY, json!("???")).expect("set");
-    assert_eq!(read(s.path()), Setting::DEFAULT, "an unreadable value");
+    assert_eq!(search(s.path()), DEFAULT, "an unreadable value");
+}
+
+#[test]
+fn the_bell_tip_names_the_shortcut_while_there_is_one() {
+    assert_eq!(
+        bell_tip(Slot::Inbox.default_setting()),
+        "Notifications that need you (⌃⌥I)"
+    );
+    assert_eq!(bell_tip(Setting::Off), "Notifications that need you");
 }
 
 #[test]
@@ -160,27 +181,32 @@ fn inside_notchling_the_key_stays_command_shift_p() {
 
 #[test]
 fn a_change_made_elsewhere_applies_only_for_this_key_and_only_when_it_differs() {
-    let on = Setting::DEFAULT;
-    assert_eq!(changed_to("chatHistory", &json!("off"), on), None);
+    let changed = |key: &str, value, active| changed_to(Slot::Search, key, &value, active);
+    assert_eq!(changed("chatHistory", json!("off"), DEFAULT), None);
     assert_eq!(
-        changed_to(KEY, &json!("ctrl+alt+p"), on),
+        changed(Slot::Inbox.key(), json!("off"), DEFAULT),
+        None,
+        "the other shortcut's key"
+    );
+    assert_eq!(
+        changed(KEY, json!("ctrl+alt+p"), DEFAULT),
         None,
         "already active"
     );
     assert_eq!(
-        changed_to(KEY, &json!("alt+space"), on).map(|s| s.label()),
+        changed(KEY, json!("alt+space"), DEFAULT).map(|s| s.label()),
         Some("⌥Space".to_owned())
     );
-    assert_eq!(changed_to(KEY, &json!("off"), on), Some(Setting::Off));
-    assert_eq!(changed_to(KEY, &json!("off"), Setting::Off), None);
+    assert_eq!(changed(KEY, json!("off"), DEFAULT), Some(Setting::Off));
+    assert_eq!(changed(KEY, json!("off"), Setting::Off), None);
     assert_eq!(
-        changed_to(KEY, &json!("ctrl+alt+p"), Setting::Off),
-        Some(Setting::DEFAULT),
+        changed(KEY, json!("ctrl+alt+p"), Setting::Off),
+        Some(DEFAULT),
         "a key that failed at start is tried again"
     );
     assert_eq!(
-        changed_to(KEY, &json!("garbage"), Setting::Off),
-        Some(Setting::DEFAULT),
+        changed(KEY, json!("garbage"), Setting::Off),
+        Some(DEFAULT),
         "an unreadable value means what the next start would use"
     );
 }
@@ -188,7 +214,7 @@ fn a_change_made_elsewhere_applies_only_for_this_key_and_only_when_it_differs() 
 #[test]
 fn a_refusal_says_which_key_stays() {
     assert_eq!(
-        refusal("Another app holds it.", Setting::DEFAULT),
+        refusal("Another app holds it.", DEFAULT),
         "Another app holds it. ⌃⌥P stays."
     );
     assert_eq!(

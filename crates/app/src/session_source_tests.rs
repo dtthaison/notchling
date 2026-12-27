@@ -158,6 +158,18 @@ fn a_pushed_reload_change_reaches_the_view_and_an_older_one_is_dropped() {
 }
 
 #[test]
+fn an_agent_asking_for_the_inbox_is_taken_once() {
+    let source = SessionSource::files();
+    assert!(!source.take_inbox_asked());
+    source.shared.apply(Event {
+        event: topics::INBOX_OPEN.to_string(),
+        data: serde_json::json!({}),
+    });
+    assert!(source.take_inbox_asked());
+    assert!(!source.take_inbox_asked());
+}
+
+#[test]
 fn a_gate_answer_on_the_stream_lands_in_the_view() {
     let source = SessionSource::files();
     let before = source.generation();

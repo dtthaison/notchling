@@ -30,8 +30,26 @@ impl ChatView {
                 chat.update(cx, |this, cx| this.close_inbox(cx)).ok();
             });
             self.inbox_panel = Some(cx.new(|cx| InboxPanelView::live(feed, close, cx)));
+            self.inbox_return = None;
         }
         cx.notify();
+    }
+
+    pub fn inbox_shown(&self) -> bool {
+        self.inbox_panel.is_some()
+    }
+
+    pub fn show_inbox_first(&mut self, from: Option<i32>, cx: &mut Context<Self>) {
+        self.show_inbox(cx);
+        self.inbox_return = from;
+        if let Some(panel) = self.inbox_panel.clone() {
+            panel.update(cx, |view, cx| view.focus_first(cx));
+        }
+    }
+
+    pub fn dismiss_inbox(&mut self, cx: &mut Context<Self>) -> Option<i32> {
+        self.close_inbox(cx);
+        self.inbox_return.take()
     }
 
     pub fn show_inbox(&mut self, cx: &mut Context<Self>) {
@@ -129,3 +147,7 @@ pub fn render(panel: Option<&Entity<InboxPanelView>>, cx: &mut Context<ChatView>
 #[cfg(test)]
 #[path = "inbox_drop_tests.rs"]
 mod inbox_drop_tests;
+
+#[cfg(test)]
+#[path = "inbox_shortcut_tests.rs"]
+mod inbox_shortcut_tests;

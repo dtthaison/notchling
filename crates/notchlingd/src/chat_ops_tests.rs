@@ -121,6 +121,25 @@ fn settings_open_publishes_a_known_key_and_refuses_others() {
     assert_eq!(reply["page"], json!("search"));
 }
 
+#[test]
+fn inbox_open_only_asks_this_macs_app_to_show_the_inbox() {
+    let (ops, room) = ops_with_room();
+    assert_eq!(ops.spec(ops::INBOX_OPEN), Some(OpSpec::AGENT_ACTS));
+    let mut far = agent_caller();
+    far.client = notchling_local_api::ClientKind::Node;
+    let error = ops.call(&far, ops::INBOX_OPEN, &json!({})).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert!(room.events.lock().unwrap().is_empty());
+    let reply = ops
+        .call(&agent_caller(), ops::INBOX_OPEN, &json!({"id": "any"}))
+        .unwrap();
+    assert_eq!(reply, json!({"ok": true}));
+    let events = room.events.lock().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].0, topics::INBOX_OPEN);
+    assert_eq!(events[0].1, json!({}), "nothing else reaches the app");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_is_followed_to_its_file_and_a_pipe_or_device_is_refused() {

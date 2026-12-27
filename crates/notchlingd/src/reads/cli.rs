@@ -19,6 +19,8 @@ const BRIDGE_READS: [(&str, &str); 3] = [
 ];
 
 const BRIDGE_USAGE: &str = "bridge takes status, devices or tunnel";
+const INBOX_USAGE: &str = "inbox takes nothing, or open";
+const INBOX_OPENED: &str = "Opened the Inbox in Chat.";
 
 struct Parsed {
     socket: Option<PathBuf>,
@@ -84,7 +86,7 @@ fn parse(name: &str, args: &[String]) -> Result<Parsed, String> {
     }
     if !matches!(
         name,
-        "search" | "facets" | "awake" | "bridge" | "chrome" | "sessions message"
+        "inbox" | "search" | "facets" | "awake" | "bridge" | "chrome" | "sessions message"
     ) && !out.words.is_empty()
     {
         return Err(format!("{name} takes no words"));
@@ -172,6 +174,11 @@ fn tool_name(tool: &str) -> Option<&'static str> {
 
 fn check(name: &str, p: &Parsed) -> Result<Value, Failure> {
     match name {
+        "inbox" => match p.words.as_slice() {
+            [] => Ok(json!({})),
+            [word] if word == "open" => Ok(json!({})),
+            _ => Err(Failure::usage(INBOX_USAGE)),
+        },
         "limits" => {
             let mut query = json!({});
             if let Some(tool) = flag(p, "--tool") {
@@ -344,7 +351,8 @@ pub fn run(name: &str, args: &[String]) -> i32 {
     client.set_timeout(CALL_TIMEOUT);
     let mut ask = |op: &str, args: Value| contract::call(&mut client, op, args);
     let result = match name {
-        "inbox" => ask(ops::INBOX_MINE, json!({})),
+        "inbox" if p.words.is_empty() => ask(ops::INBOX_MINE, json!({})),
+        "inbox" => return open_inbox(json, &mut ask),
         "accounts" => ask(ops::ACCOUNTS_SUMMARY, json!({})),
         "orgs" => ask(ops::ORGANIZATIONS_MINE, json!({})),
         "roles" => ask(ops::CATALOG_ROLES, json!({})),
@@ -376,6 +384,17 @@ pub fn run(name: &str, args: &[String]) -> i32 {
         }
         Err(failure) => failure.report(json),
     }
+}
+
+fn open_inbox(json: bool, ask: &mut Ask<'_>) -> i32 {
+    match ask(ops::INBOX_OPEN, json!({})) {
+        Ok(reply) if json => show(&reply),
+        Ok(_) => {
+            let _ = writeln!(std::io::stdout(), "{INBOX_OPENED}");
+        }
+        Err(failure) => return failure.report(json),
+    }
+    contract::OK
 }
 
 fn switches(ask: &mut Ask<'_>) -> Result<Value, Failure> {

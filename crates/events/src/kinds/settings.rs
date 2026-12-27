@@ -73,6 +73,7 @@ log_choice! {
         CargoJobsAtOnce = "cargoJobsAtOnce",
         ShowInDock = "showInDock",
         SearchShortcut = "searchShortcut",
+        InboxShortcut = "inboxShortcut",
         ClusterFailover = "clusterFailover",
         SearchIndexRange = "searchIndexRange",
         SearchCategories = "searchCategories",

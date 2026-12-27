@@ -239,6 +239,18 @@ impl InboxPanelView {
         cx.notify();
     }
 
+    pub fn focus_first(&mut self, cx: &mut Context<Self>) {
+        let now = self.fixed_now.unwrap_or_else(now_ms);
+        let triage = self.feed.snapshot(now).triage();
+        match triage.first_needing() {
+            Some(row) => self.focus_row(&row.id, cx),
+            None => {
+                self.want_focus = true;
+                cx.notify();
+            }
+        }
+    }
+
     pub fn with_vault(mut self, on: bool) -> InboxPanelView {
         self.vault_on = Some(on);
         self

@@ -34,6 +34,9 @@ chat-completed-none = Nothing completed yet
 
 # Tooltips of the footer buttons at the foot of the Sidebar.
 chat-inbox-tip = Notifications that need you
+
+# Tooltip of the bell when a shortcut opens the Inbox from any app. { $shortcut } is the keys, such as ⌃⌥I.
+chat-inbox-tip-shortcut = Notifications that need you ({ $shortcut })
 chat-settings-tip = Settings: accounts, token cost and the app (⌘,)
 chat-accounts-tip = Accounts: add, switch and sign out
 chat-vault-tip = Secret Vault: passwords and tokens agents can use without seeing them

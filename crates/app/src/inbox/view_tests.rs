@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use gpui::AppContext as _;
 use serde_json::{json, Value};
 
 use super::change::ChangeOpen;
@@ -55,6 +56,24 @@ fn open_on(id: &str) -> ChangeOpen {
 fn view_of(items: Vec<Value>) -> InboxPanelView {
     let feed = Arc::new(InboxFeed::fixed(model_of(items)));
     InboxPanelView::fixed(feed, NOW, Section::Waiting)
+}
+
+#[gpui::test]
+fn the_shortcut_selects_the_first_card_that_needs_the_user(cx: &mut gpui::TestAppContext) {
+    let items = vec![
+        raw("w", "open", json!({})),
+        raw(
+            "b",
+            "open",
+            json!({"blocking": true, "waiting_since": NOW - 1000}),
+        ),
+    ];
+    let feed = Arc::new(InboxFeed::fixed(model_of(items)));
+    let view = cx.new(|_| InboxPanelView::fixed(feed, NOW, Section::Done));
+    view.update(cx, |view, cx| {
+        view.focus_first(cx);
+        assert_eq!(view.focus.as_deref(), Some("b"));
+    });
 }
 
 #[test]
