@@ -226,6 +226,42 @@ fn a_truncated_check_list_is_not_green() {
 }
 
 #[test]
+fn the_check_that_waits_for_the_users_approval_is_told_apart() {
+    let gh = FakeGitHub::fake();
+    let body = r#"{"total_count": 2, "check_runs": [
+        {"name": "unit", "status": "completed", "conclusion": "success"},
+        {"name": "delivery-gate", "status": "in_progress", "conclusion": null}
+    ]}"#;
+    gh.transport()
+        .ok("repos/octo/hello/commits/HEAD/check-runs", body, None);
+    let sum = gh
+        .default_branch_ci(&repo(), None)
+        .unwrap()
+        .fresh()
+        .unwrap();
+    assert_eq!((sum.pending, sum.approval_pending), (1, 1));
+    assert!(!sum.all_green());
+    assert!(sum.green_besides_approval());
+}
+
+#[test]
+fn the_approval_check_alone_is_not_green() {
+    let gh = FakeGitHub::fake();
+    let body = r#"{"total_count": 1, "check_runs": [
+        {"name": "delivery-gate", "status": "in_progress", "conclusion": null}
+    ]}"#;
+    gh.transport()
+        .ok("repos/octo/hello/commits/HEAD/check-runs", body, None);
+    let sum = gh
+        .default_branch_ci(&repo(), None)
+        .unwrap()
+        .fresh()
+        .unwrap();
+    assert_eq!((sum.pending, sum.approval_pending), (1, 1));
+    assert!(!sum.green_besides_approval());
+}
+
+#[test]
 fn bad_input_is_refused_before_any_request() {
     let gh = FakeGitHub::fake();
     assert_eq!(

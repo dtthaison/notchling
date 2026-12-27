@@ -45,6 +45,20 @@ fn only_open_blocking_items_are_rows_and_the_rest_wait() {
 }
 
 #[test]
+fn a_card_that_only_informs_is_not_counted_in_the_menu_bar() {
+    let quiet = Item {
+        kind: Kind::ShellStuck,
+        ..item("shell-stuck:s:b1:1")
+    };
+    let limit = Item {
+        kind: Kind::LimitNotice,
+        ..item("limit:1:0")
+    };
+    let seen = attention(&model(vec![quiet, limit, item("asks")]), NOW);
+    assert_eq!(seen.waiting_count, 1);
+}
+
+#[test]
 fn rows_sort_by_the_soonest_end_and_no_end_goes_last() {
     let seen = attention(
         &model(vec![

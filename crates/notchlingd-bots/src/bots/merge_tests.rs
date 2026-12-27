@@ -195,13 +195,12 @@ fn a_card_for_each_open_pull_the_app_opened_and_none_for_the_rest() {
     r.forge.put(pull(5, APP, false), red());
     r.forge.put(pull(6, APP, false), running());
     r.cards.refresh();
-    let mut numbers: Vec<u64> = r
+    let numbers: Vec<u64> = r
         .items()
         .iter()
         .map(|i| i.open.as_ref().unwrap()["pr"]["number"].as_u64().unwrap())
         .collect();
-    numbers.sort();
-    assert_eq!(numbers, vec![1, 5, 6]);
+    assert_eq!(numbers, vec![1]);
     let ok = r.card_of(1);
     assert_eq!(actions(&ok), vec![ActionId::Done, ActionId::Open]);
     assert!(ok.title.contains("#1") && ok.title.contains("Fix thing 1"));
@@ -210,28 +209,70 @@ fn a_card_for_each_open_pull_the_app_opened_and_none_for_the_rest() {
         ok.open.as_ref().unwrap()["url"],
         "https://github.com/acme/app/pull/1"
     );
-    let bad = r.card_of(5);
-    assert_eq!(actions(&bad), vec![ActionId::Open]);
-    assert!(bad.detail.contains("Failing: unit tests"));
-    assert!(r.card_of(6).detail.contains("Checks running"));
+    assert!(ok.needs_user());
     assert!(r.gh_calls().is_empty());
 }
 
 #[test]
-fn a_second_pass_changes_nothing_and_a_new_check_result_updates_the_card() {
+fn a_card_comes_when_the_checks_pass_and_a_second_pass_changes_nothing() {
     let r = rig("merge-update");
     r.forge.put(pull(1, APP, false), running());
     r.cards.refresh();
+    assert!(r.items().is_empty());
+    r.forge.recheck(1, green());
+    r.cards.refresh();
     let first = r.card_of(1);
+    assert!(first.detail.contains("Checks passing"));
     r.cards.refresh();
     assert_eq!(r.items().len(), 1);
     assert_eq!(r.card_of(1).id, first.id);
+}
+
+#[test]
+fn a_card_goes_when_a_check_fails_and_comes_back_under_a_fresh_id() {
+    let r = rig("merge-red-again");
+    r.forge.put(pull(1, APP, false), green());
+    r.cards.refresh();
+    let first = r.card_of(1).id;
+    for not_passing in [red(), running()] {
+        r.forge.recheck(1, not_passing);
+        r.cards.refresh();
+        assert!(r.items().is_empty());
+        r.cards.refresh();
+        assert!(r.items().is_empty());
+    }
+    assert!(r.inbox.ops.decide(&first, ActionId::Done, "mac").is_err());
     r.forge.recheck(1, green());
     r.cards.refresh();
     assert_eq!(r.items().len(), 1);
-    let now = r.card_of(1);
-    assert_eq!(now.id, first.id);
-    assert!(now.detail.contains("Checks passing"));
+    assert_ne!(r.card_of(1).id, first);
+    r.run_jobs();
+    assert!(r.gh_calls().is_empty());
+}
+
+#[test]
+fn the_check_that_waits_for_the_users_approval_does_not_hold_the_card_back() {
+    let r = rig("merge-gate-waits");
+    let waits = CheckSummary {
+        total: 2,
+        passed: 1,
+        pending: 1,
+        approval_pending: 1,
+        ..Default::default()
+    };
+    r.forge.put(pull(1, APP, false), waits);
+    r.cards.refresh();
+    assert!(r.card_of(1).detail.contains("Checks passing"));
+    let both = CheckSummary {
+        total: 3,
+        passed: 1,
+        pending: 2,
+        approval_pending: 1,
+        ..Default::default()
+    };
+    r.forge.recheck(1, both);
+    r.cards.refresh();
+    assert!(r.items().is_empty());
 }
 
 #[test]
@@ -283,7 +324,7 @@ fn auto_merge_off_merges_plainly_only_when_the_checks_passed() {
 
     let r = rig("merge-plain-running");
     r.writes.fail("merge_pull_auto", "8", auto_off());
-    r.forge.put(pull(8, APP, false), running());
+    r.forge.put(pull(8, APP, false), green());
     r.cards.refresh();
     let card = r.card_of(8);
     r.inbox.ops.decide(&card.id, ActionId::Done, "mac").unwrap();
@@ -360,7 +401,7 @@ fn a_failed_approve_keeps_the_card_with_the_reason_and_does_not_merge() {
 fn approve_all_runs_each_pull_once() {
     let r = rig("merge-all");
     r.forge.put(pull(1, APP, false), green());
-    r.forge.put(pull(2, APP, false), running());
+    r.forge.put(pull(2, APP, false), green());
     r.cards.refresh();
     for item in r.items() {
         let first = r.inbox.ops.decide(&item.id, ActionId::Done, "mac").unwrap();
@@ -379,14 +420,13 @@ fn approve_all_runs_each_pull_once() {
 }
 
 #[test]
-fn a_failing_card_cannot_be_approved() {
-    let r = rig("merge-failing-click");
+fn a_failing_or_running_pull_gets_no_card() {
+    let r = rig("merge-failing-none");
     r.forge.put(pull(5, APP, false), red());
+    r.forge.put(pull(6, APP, false), running());
+    r.forge.put(pull(7, APP, false), CheckSummary::default());
     r.cards.refresh();
-    let card = r.card_of(5);
-    assert!(r.inbox.ops.decide(&card.id, ActionId::Done, "mac").is_err());
-    r.run_jobs();
-    assert!(r.gh_calls().is_empty());
+    assert!(r.items().is_empty());
 }
 
 #[test]

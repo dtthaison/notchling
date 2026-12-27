@@ -86,7 +86,7 @@ impl Checks {
     pub fn of(summary: &CheckSummary) -> Checks {
         if summary.failed > 0 {
             Checks::Failing
-        } else if summary.all_green() {
+        } else if summary.green_besides_approval() {
             Checks::Passing
         } else {
             Checks::Running
@@ -185,6 +185,7 @@ impl Card {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
+    Waiting,
     Open,
     Working,
     Queued,
@@ -411,15 +412,49 @@ impl MergeCards {
         })
     }
 
+    fn hold(&self, key: &Key, head: &str, again: bool) -> String {
+        let now = self.now();
+        let fresh = || format!("{ID_PREFIX}{}#{}:{now}", key.0, key.1);
+        let (id, gone) = {
+            let mut tracked = lock(&self.tracked);
+            let (id, gone) = match tracked.get(key) {
+                Some(t) if t.phase == Phase::Open => (fresh(), Some(t.id.clone())),
+                Some(t) if t.phase == Phase::Failed && (again || t.head != head) => (fresh(), None),
+                Some(t) => return t.id.clone(),
+                None => (fresh(), None),
+            };
+            tracked.insert(
+                key.clone(),
+                Tracked {
+                    id: id.clone(),
+                    head: head.to_string(),
+                    phase: Phase::Waiting,
+                    created: now,
+                    item: Item::default(),
+                },
+            );
+            (id, gone)
+        };
+        if let Some(gone) = gone {
+            self.inbox.remove(&gone);
+        }
+        id
+    }
+
     fn show(&self, repo: &Repo, pull: &Pull, again: bool) -> Result<Shown, Error> {
         let card = self.card(repo, pull)?;
         let key: Key = (repo.full(), pull.number);
+        if card.checks != Checks::Passing {
+            let id = self.hold(&key, &card.head, again);
+            return Ok(Shown { id, card });
+        }
         let now = self.now();
         let fresh = || format!("{ID_PREFIX}{}#{}:{now}", key.0, key.1);
         let (id, created, raise) = {
             let mut tracked = lock(&self.tracked);
             let (id, created, raise) = match tracked.get(&key) {
                 Some(t) if t.phase == Phase::Open => (t.id.clone(), t.created, true),
+                Some(t) if t.phase == Phase::Waiting => (t.id.clone(), now, true),
                 Some(t) if t.phase == Phase::Failed && (again || t.head != card.head) => {
                     (fresh(), now, true)
                 }

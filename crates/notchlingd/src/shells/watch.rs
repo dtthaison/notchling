@@ -1,13 +1,15 @@
 use crate::acting::Acting;
 use crate::inbox_ops::{InboxOps, Responder};
 use crate::shells_ops::{progress_lock, Progress, ShellsOps};
-use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State, SHELL_STUCK_ID_PREFIX};
+use notchling_engine::inbox::{
+    Action, ActionId, Item, Kind, Source, State, NEVER_ENDS_KEY, SHELL_STUCK_ID_PREFIX,
+};
 use notchling_engine::sessions::agent::Agent;
 use notchling_engine::transcript::conversation;
 use notchling_engine::transcript::model::{BackgroundShell, Conversation};
 use notchling_engine::transcript::shells_progress::{cpu_table, tree_cpu_ms, CpuProc, Sample};
-use notchling_engine::transcript::shells_stuck::running_secs;
-use serde_json::Value;
+use notchling_engine::transcript::shells_stuck::{looks_stuck, running_secs};
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -56,6 +58,8 @@ struct Flag {
     session: String,
     transcript: String,
     shell: String,
+    raised_ms: i64,
+    never_ends: bool,
 }
 
 enum Msg {
@@ -94,6 +98,7 @@ struct Pending {
     session: String,
     shell: String,
     key: String,
+    command: String,
     started: Option<f64>,
 }
 
@@ -226,6 +231,7 @@ impl ShellsWatch {
                     session: session.clone(),
                     shell: shell.id,
                     key: shell.output_path,
+                    command: shell.command,
                     started: shell.started,
                 });
             }
@@ -255,7 +261,7 @@ impl ShellsWatch {
         } else {
             (self.cpu)()
         };
-        let mut flagged: Vec<(Pending, u64)> = Vec::new();
+        let mut flagged: Vec<(Pending, u64, bool)> = Vec::new();
         {
             let progress = self.ops.progress();
             let mut tracker = progress_lock(progress);
@@ -283,15 +289,16 @@ impl ShellsWatch {
                     continue;
                 }
                 if let Some(quiet) = tracker.verdict(&p.key, now, secs) {
-                    flagged.push((p, quiet.minutes()));
+                    let never_ends = looks_stuck(&p.command, secs).is_some();
+                    flagged.push((p, quiet.minutes(), never_ends));
                 }
             }
         }
         self.reconcile(flagged);
     }
 
-    fn reconcile(&self, flagged: Vec<(Pending, u64)>) {
-        let wanted: HashSet<&str> = flagged.iter().map(|(p, _)| p.key.as_str()).collect();
+    fn reconcile(&self, flagged: Vec<(Pending, u64, bool)>) {
+        let wanted: HashSet<&str> = flagged.iter().map(|(p, _, _)| p.key.as_str()).collect();
         let gone: Vec<String> = lock(&self.raised)
             .iter()
             .filter(|(_, flag)| !wanted.contains(flag.key.as_str()))
@@ -301,16 +308,27 @@ impl ShellsWatch {
             lock(&self.raised).remove(&id);
             self.inbox.resolve(&id, State::Withdrawn, None, None);
         }
-        for (p, minutes) in flagged {
-            if lock(&self.raised).values().any(|flag| flag.key == p.key) {
+        for (p, minutes, never_ends) in flagged {
+            let held = lock(&self.raised)
+                .values()
+                .find(|flag| flag.key == p.key)
+                .map(|flag| (flag.id.clone(), flag.raised_ms, flag.never_ends));
+            if held.as_ref().is_some_and(|(_, _, was)| *was == never_ends) {
                 continue;
             }
-            self.raise(&p, minutes, (self.ops.clock_s() * 1000.0) as i64);
+            let (id, raised_ms) = held.map_or_else(
+                || {
+                    let now_ms = (self.ops.clock_s() * 1000.0) as i64;
+                    let id = format!("{SHELL_STUCK_ID_PREFIX}{}:{}:{now_ms}", p.session, p.shell);
+                    (id, now_ms)
+                },
+                |(id, raised_ms, _)| (id, raised_ms),
+            );
+            self.raise(&p, minutes, never_ends, id, raised_ms);
         }
     }
 
-    fn raise(&self, p: &Pending, minutes: u64, now_ms: i64) {
-        let id = format!("{SHELL_STUCK_ID_PREFIX}{}:{}:{now_ms}", p.session, p.shell);
+    fn raise(&self, p: &Pending, minutes: u64, never_ends: bool, id: String, raised_ms: i64) {
         let item = Item {
             id: id.clone(),
             kind: Kind::ShellStuck,
@@ -321,7 +339,7 @@ impl ShellsWatch {
                 session: Some(p.session.clone()),
                 job: None,
             },
-            created_ms: now_ms,
+            created_ms: raised_ms,
             expires_ms: None,
             actions: vec![
                 Action {
@@ -339,7 +357,7 @@ impl ShellsWatch {
             answer: None,
             answered_by: None,
             seen: false,
-            open: None,
+            open: never_ends.then(|| json!({NEVER_ENDS_KEY: true})),
             closed_ms: None,
             switch: None,
             ..Default::default()
@@ -350,6 +368,8 @@ impl ShellsWatch {
             session: p.session.clone(),
             transcript: p.transcript.clone(),
             shell: p.shell.clone(),
+            raised_ms,
+            never_ends,
         };
         lock(&self.raised).insert(id, flag.clone());
         let responder = Arc::new(Handoff {

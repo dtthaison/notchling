@@ -23,6 +23,7 @@ struct Env {
     ps_fails: Arc<AtomicBool>,
     stop_fails: Arc<AtomicBool>,
     started: Arc<AtomicU64>,
+    command: Arc<Mutex<String>>,
     stopped: Arc<Mutex<Vec<(String, String)>>>,
     finished: Arc<Mutex<HashMap<String, String>>>,
 }
@@ -38,6 +39,7 @@ fn env() -> Env {
     let ps_fails = Arc::new(AtomicBool::new(false));
     let stop_fails = Arc::new(AtomicBool::new(false));
     let started = Arc::new(AtomicU64::new(T0 - 3_000));
+    let command = Arc::new(Mutex::new("cargo watch".to_string()));
     let stopped: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
     let finished: Arc<Mutex<HashMap<String, String>>> = Arc::default();
     let ops = Arc::new(
@@ -99,11 +101,12 @@ fn env() -> Env {
         {
             let finished = finished.clone();
             let started = started.clone();
+            let command = command.clone();
             Arc::new(move |_| {
                 Arc::new(Conversation {
                     shells: vec![BackgroundShell {
                         id: "b1".into(),
-                        command: "cargo watch".into(),
+                        command: command.lock().unwrap().clone(),
                         title: String::new(),
                         output_path: PATH.into(),
                         description: String::new(),
@@ -152,6 +155,7 @@ fn env() -> Env {
         ps_fails,
         stop_fails,
         started,
+        command,
         stopped,
         finished,
     }
@@ -210,6 +214,49 @@ fn a_quiet_idle_shell_raises_one_item_after_the_window_and_only_one() {
     assert!(item.expires_ms.is_none());
     e.minutes(5);
     assert_eq!(e.all().len(), 1);
+}
+
+fn answers(item: &Item) -> Vec<ActionId> {
+    item.actions.iter().map(|a| a.id).collect()
+}
+
+#[test]
+fn a_quiet_shell_that_may_only_be_waiting_does_not_ask_for_the_user() {
+    let e = env();
+    e.watch.tick();
+    e.minutes(10);
+    let item = e.open().remove(0);
+    assert!(!item.needs_user());
+    assert_eq!(answers(&item), [ActionId::Stop, ActionId::KeepWaiting]);
+}
+
+#[test]
+fn a_loop_that_waits_for_itself_asks_for_the_user() {
+    let e = env();
+    *e.command.lock().unwrap() = "until ! pgrep -f bundle-next.sh; do sleep 5; done".to_string();
+    e.watch.tick();
+    e.minutes(10);
+    let item = e.open().remove(0);
+    assert!(item.needs_user());
+    assert_eq!(answers(&item), [ActionId::Stop, ActionId::KeepWaiting]);
+}
+
+#[test]
+fn a_wait_loop_that_runs_too_long_starts_asking_on_the_same_card() {
+    let e = env();
+    *e.command.lock().unwrap() = "while pgrep vite; do sleep 5; done".to_string();
+    e.started.store(T0 - 660, Ordering::SeqCst);
+    e.watch.tick();
+    e.minutes(10);
+    let quiet = e.open().remove(0);
+    assert!(!quiet.needs_user());
+    e.minutes(10);
+    assert_eq!(e.all().len(), 1);
+    let stuck = e.open().remove(0);
+    assert!(stuck.needs_user());
+    assert_eq!(stuck.id, quiet.id);
+    assert_eq!(stuck.created_ms, quiet.created_ms);
+    assert_eq!(answers(&stuck), [ActionId::Stop, ActionId::KeepWaiting]);
 }
 
 #[test]

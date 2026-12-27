@@ -58,7 +58,7 @@ fn refusal(why: Refusal) -> ApiError {
         ),
         Refusal::Draft => refuse("That pull request is a draft.", "draft"),
         Refusal::Failing(names) => refuse(
-            "Its checks are failing, so the card only offers Open.",
+            "Its checks are failing, so there is no card until they pass.",
             "failing",
         )
         .with_field(

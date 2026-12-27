@@ -616,6 +616,9 @@ pub struct InboxItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_by: Option<String>,
     pub seen: bool,
+    /// On an open item: true when it waits for the user and counts in the Inbox number, false when it only informs. Left out by an older Mac and on a closed item; a reader then counts every open item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_you: Option<bool>,
     /// True while something waits on this item: an agent, a vault request, a cluster step. Live: a Mac does not keep it across a restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocking: Option<bool>,

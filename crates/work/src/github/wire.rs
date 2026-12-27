@@ -3,6 +3,7 @@ use super::model::{
     MAX_FAILING, NAME_CUT,
 };
 use super::types::{hash_text, Error, Untrusted};
+use crate::delivery::train::gates::CHECK as APPROVAL_CHECK;
 use serde::Deserialize;
 
 const REF_MAX: usize = 255;
@@ -233,6 +234,7 @@ pub fn checks(text: &str) -> Result<CheckSummary, Error> {
         summary.total += 1;
         if run.status != "completed" {
             summary.pending += 1;
+            summary.approval_pending += u64::from(run.name == APPROVAL_CHECK);
             continue;
         }
         match run.conclusion.as_deref() {

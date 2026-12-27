@@ -1438,6 +1438,7 @@ class InboxItem {
     this.answer,
     this.answeredBy,
     required this.seen,
+    this.needsYou,
     this.blocking,
     this.waitingSince,
     this.waiter,
@@ -1465,6 +1466,7 @@ class InboxItem {
     answer: _maybe(json, 'answer', _asString),
     answeredBy: _maybe(json, 'answeredBy', _asString),
     seen: _need(json, 'seen', _asBool),
+    needsYou: _maybe(json, 'needsYou', _asBool),
     blocking: _maybe(json, 'blocking', _asBool),
     waitingSince: _maybe(json, 'waitingSince', _asInt),
     waiter: _maybe(json, 'waiter', _asString),
@@ -1492,6 +1494,7 @@ class InboxItem {
     if (answer != null) 'answer': answer,
     if (answeredBy != null) 'answeredBy': answeredBy,
     'seen': seen,
+    if (needsYou != null) 'needsYou': needsYou,
     if (blocking != null) 'blocking': blocking,
     if (waitingSince != null) 'waitingSince': waitingSince,
     if (waiter != null) 'waiter': waiter,
@@ -1532,6 +1535,9 @@ class InboxItem {
   /// mac or phone.
   final String? answeredBy;
   final bool seen;
+
+  /// On an open item: true when it waits for the user and counts in the Inbox number, false when it only informs. Left out by an older Mac and on a closed item; a reader then counts every open item.
+  final bool? needsYou;
 
   /// True while something waits on this item: an agent, a vault request, a cluster step. Live: a Mac does not keep it across a restart.
   final bool? blocking;

@@ -76,11 +76,19 @@ pub struct CheckSummary {
     pub pending: u64,
     pub failing: Vec<String>,
     pub truncated: bool,
+    pub approval_pending: u64,
 }
 
 impl CheckSummary {
     pub fn all_green(&self) -> bool {
         self.total > 0 && self.failed == 0 && self.pending == 0 && !self.truncated
+    }
+
+    pub fn green_besides_approval(&self) -> bool {
+        self.total > self.approval_pending
+            && self.failed == 0
+            && self.pending == self.approval_pending
+            && !self.truncated
     }
 }
 
