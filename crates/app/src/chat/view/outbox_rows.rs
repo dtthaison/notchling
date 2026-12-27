@@ -4,16 +4,22 @@ use gpui::{Div, Styled};
 use notchling_kit::ui::icon;
 use notchling_kit::{Appearance, Icon, Ink};
 
-use notchling_engine::outbox::{is_settled, Tool, CHANGED, HOLD_LEASE_MS};
+use notchling_engine::outbox::{is_settled, Tool, CHANGED, HOLD_LEASE_MS, STARTED_REASON};
 use notchling_engine::reply::exec::wake_open_elsewhere;
 use notchling_locale as t;
 use serde_json::{json, Value};
 
 use crate::acting::Request;
+use crate::actions::SendFailure;
 use crate::chat::activity::work_stats;
 use crate::chat::busy::Busy;
 use crate::chat::outbox::{Bubble, Button, OutboxRow, Status};
 use crate::tools::requests::Pick;
+
+fn has_started(failure: &SendFailure) -> bool {
+    let reason = failure.data.as_ref().and_then(|data| data.get("reason"));
+    reason.and_then(|reason| reason.as_str()) == Some(STARTED_REASON)
+}
 
 pub(super) fn tool_name(tool: Tool) -> &'static str {
     match tool {
@@ -264,7 +270,7 @@ impl Editing {
             },
             Err(message) if is_settled(message) => EditEnd {
                 leave: true,
-                draft: Some(text.to_owned()),
+                draft: Some(self.left(text)),
                 note: Some(t::chat::outbox_already_sent().to_owned()),
                 refresh: false,
             },
@@ -277,15 +283,54 @@ impl Editing {
         }
     }
 
-    pub fn hold_refused(&self, message: &str, text: &str) -> EditEnd {
-        if is_settled(message) {
-            return self.finished(Err(message), text);
+    pub fn refused(&self, failure: &SendFailure, text: &str) -> EditEnd {
+        if has_started(failure) {
+            return EditEnd {
+                leave: true,
+                draft: Some(self.left(text)),
+                note: Some(failure.message.clone()),
+                refresh: false,
+            };
+        }
+        self.finished(Err(&failure.message), text)
+    }
+
+    pub fn hold_refused(&self, failure: &SendFailure, text: &str) -> EditEnd {
+        let message = failure.message.as_str();
+        if has_started(failure) || is_settled(message) {
+            return self.refused(failure, text);
+        }
+        if text != self.was {
+            return EditEnd {
+                leave: false,
+                draft: None,
+                note: Some(message.to_owned()),
+                refresh: false,
+            };
         }
         EditEnd {
             leave: true,
             draft: Some(self.before.clone()),
             note: Some(message.to_owned()),
             refresh: false,
+        }
+    }
+
+    pub fn saved(&self, sent: &str, text: &str) -> EditEnd {
+        let mut end = self.finished(Ok(()), text);
+        end.draft = Some(both(added(sent, text), &self.before));
+        end
+    }
+
+    pub fn own(&self, text: &str) -> bool {
+        let typed = text.trim();
+        !typed.is_empty() && typed != self.was.trim()
+    }
+
+    pub fn left(&self, text: &str) -> String {
+        match self.own(text) {
+            true => both(text, &self.before),
+            false => self.before.clone(),
         }
     }
 
@@ -309,10 +354,46 @@ impl Editing {
     }
 
     pub fn same_edit(&self, other: &Editing) -> bool {
-        self.chat_row == other.chat_row
-            && self.outbox_id == other.outbox_id
-            && self.round == other.round
+        self.outbox_id == other.outbox_id && self.round == other.round
     }
+}
+
+pub fn both(first: &str, then: &str) -> String {
+    match (first.is_empty(), then.is_empty()) {
+        (true, _) => then.to_owned(),
+        (_, true) => first.to_owned(),
+        _ => format!("{first}\n\n{then}"),
+    }
+}
+
+pub fn holds_words(text: &str, sent: &str) -> bool {
+    let typed_on = text
+        .trim()
+        .strip_prefix(sent.trim())
+        .is_some_and(|more| !more.contains(char::is_whitespace));
+    let mut have = text.split_whitespace();
+    typed_on
+        || sent
+            .split_whitespace()
+            .all(|word| have.any(|other| other == word))
+}
+
+fn added<'a>(sent: &str, text: &'a str) -> &'a str {
+    let typed = text.trim();
+    if typed.is_empty() || typed == sent.trim() {
+        return "";
+    }
+    if let Some(after) = text.strip_prefix(sent) {
+        if after.starts_with(char::is_whitespace) || sent.ends_with(char::is_whitespace) {
+            return after.trim();
+        }
+    }
+    if let Some(ahead) = text.strip_suffix(sent) {
+        if ahead.ends_with(char::is_whitespace) || sent.starts_with(char::is_whitespace) {
+            return ahead.trim();
+        }
+    }
+    text
 }
 
 pub fn settle_edit(current: Option<&Editing>, asked: &Editing, end: EditEnd) -> Option<EditEnd> {

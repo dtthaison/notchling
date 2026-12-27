@@ -597,6 +597,8 @@ chat-outbox-clear-send = Clear Box and Send
 chat-outbox-resume-send = Resume and Send
 # The answer to Resume and Send when an earlier message to the same stopped session still waits: messages go in order, so that one has to be sent or removed before this one can go.
 chat-outbox-earlier-stopped = Send or remove the earlier message first.
+# The answer to Edit, Remove or Take Back once the turn has started on a waiting message, the same for every tool: it can't come back, and the Stop button ends the turn.
+chat-outbox-started = It has already started on this message. Press Stop instead.
 # Opens the session's own terminal, where its dialog is drawn.
 chat-outbox-show-terminal = Show Terminal
 # Copies the command that opens the session in a terminal, so you can answer its startup question there.
@@ -609,6 +611,8 @@ chat-outbox-already-sent = Already sent
 chat-outbox-changed = It changed while you edited it. Check the text, then press Return again.
 # The same note when the box was reset to the message's current text, so the typed edit is gone.
 chat-outbox-changed-shown = It changed while you edited it. Your edit was not saved; the box shows its current text.
+# The same note when the box keeps both: what the user typed first, then the message's current text.
+chat-outbox-changed-both = It changed while you edited it. The box has your text first, then its current text. Check it, then press Return again.
 # Shown when the daemon did not answer in time because the Mac is busy. Nothing was lost; asking again works.
 chat-daemon-busy = Notchling is busy. Try again.
 # Shown under the Sidebar while the app keeps trying to reach its daemon, which takes every connection and closes it at once.
@@ -625,7 +629,8 @@ chat-add-files = Add files or photos
 chat-add-folder = Add folder
 chat-slash-commands = Slash commands
 chat-read-only = Read only here. Reply where the session runs.
-chat-agy-busy = { -brand-antigravity } is still on the last turn. Send again when it ends.
+# Why the reply box is off for a conversation that lives in the Antigravity app while Notchling has no channel into the app. The quoted words are a choice under Settings > Agents.
+chat-agy-reply-in-app = This conversation is in the { -brand-antigravity } app. Choose "{ -brand-antigravity } app (full)" in Settings > Agents to reply.
 chat-session-exited = This session has exited.
 # $message is the reason, given by the tool.
 chat-change-failed = Couldn't change it: { $message }

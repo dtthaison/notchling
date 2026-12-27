@@ -31,6 +31,7 @@ impl Claim {
 pub(super) struct Told {
     pub(super) tx: Sender<Result<(), RunError>>,
     pub(super) claim: Claim,
+    pub(super) tag: String,
 }
 
 impl Told {
@@ -38,6 +39,7 @@ impl Told {
         Told {
             tx,
             claim: Claim::default(),
+            tag: String::new(),
         }
     }
 }
@@ -63,6 +65,7 @@ pub(super) struct St {
     pub(super) load_error: Option<String>,
     pub(super) when_loaded: Vec<Job>,
     pub(super) unsent: Option<Told>,
+    pub(super) prompted: Option<String>,
 }
 
 impl Live {
@@ -354,6 +357,9 @@ impl Inner {
             json!({"sessionId": id, "prompt": [{"type": "text", "text": text}]}),
             Box::new(move |result| runner.turn_done(&l, result)),
         );
+        if written {
+            live.lock().prompted = Some(told.tag.clone());
+        }
         let _ = told.tx.send(match written {
             true => Ok(()),
             false => Err(RunError::Start(format!("{NAME} isn't running."))),

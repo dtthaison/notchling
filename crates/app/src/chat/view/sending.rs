@@ -102,7 +102,7 @@ impl ChatView {
             };
         }
         match super::tool::adapter(session).refusal(self, session) {
-            Some(why) if why == t::chat::agy_busy() && !gate.enabled => gate,
+            Some(why) if why == t::chat::agy_reply_in_app() && !gate.enabled => gate,
             Some(why) => Control {
                 enabled: false,
                 tooltip: Some(why),

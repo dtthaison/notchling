@@ -361,3 +361,71 @@ fn a_stop_asked_before_a_new_conversation_starts_is_forgotten_for_its_id() {
     taker.join().unwrap();
     assert!(!link.stops().take(NEW));
 }
+
+fn patient_link(a: &AgyBench) -> Arc<SidecarLink> {
+    let wait = Duration::from_secs(20);
+    let link = SidecarLink::with(
+        Box::new(now_ms),
+        Patience {
+            pickup: wait,
+            run: wait,
+        },
+        Box::new(|_| true),
+    );
+    a.rig.ops.attach_sidecar(link.clone());
+    link
+}
+
+fn until(what: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !what() {
+        assert!(Instant::now() < end, "never came");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_reply_the_sidecar_has_not_picked_up_is_taken_back_for_real() {
+    let a = agy();
+    choose(&a, "sidecar");
+    let link = patient_link(&a);
+    running(&link);
+    let row = a.b.send(ROW, "later");
+    let mut p = a.b.postmen.postman(&row.session);
+    let at = a.b.at(T0);
+    let passing = std::thread::spawn(move || p.pass(at));
+    until(|| link.queue().waiting() == 1);
+    assert_eq!(
+        a.b.outbox.take_back_latest(ROW).unwrap(),
+        json!({"taken": true})
+    );
+    passing.join().unwrap();
+    assert_eq!(a.b.row(&row.id), None);
+    assert!(link.queue().take(Duration::from_millis(5)).is_empty());
+}
+
+#[test]
+fn a_reply_the_sidecar_took_is_being_sent_never_started() {
+    let a = agy();
+    choose(&a, "sidecar");
+    let link = patient_link(&a);
+    running(&link);
+    let row = a.b.send(ROW, "later");
+    let mut p = a.b.postmen.postman(&row.session);
+    let at = a.b.at(T0);
+    let passing = std::thread::spawn(move || p.pass(at));
+    until(|| link.queue().waiting() == 1);
+    let jobs = link.queue().take(Duration::from_millis(20));
+    assert_eq!(jobs.len(), 1);
+    let e = a.b.outbox.take_back_latest(ROW).unwrap_err();
+    assert_eq!(e.message, "It's being sent.");
+    let e =
+        a.b.outbox
+            .call(&app(), ops::OUTBOX_REMOVE, &json!({"id": row.id}))
+            .unwrap_err();
+    assert_eq!(e.message, "It's being sent.");
+    link.queue()
+        .report(&jobs[0].id, Outcome::Delivered { session: None });
+    passing.join().unwrap();
+    assert_eq!(a.b.row(&row.id), None);
+}

@@ -372,6 +372,13 @@ impl Queue {
         }
     }
 
+    pub fn taken(&self, id: &str) -> bool {
+        self.lock()
+            .jobs
+            .values()
+            .any(|(job, state)| job.id == id && !matches!(state, State::Pending))
+    }
+
     pub fn waiting(&self) -> usize {
         self.lock()
             .jobs
