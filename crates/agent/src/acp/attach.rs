@@ -354,7 +354,8 @@ impl Remote for Attach {
         let nobody = Out::silent();
         let mut ran = false;
         while let Ok(msg) = self.rx.try_recv() {
-            ran |= matches!(&msg, Msg::Request { method, .. } if method == "session/prompt");
+            ran |= matches!(&msg, Msg::Request { method, .. }
+                if method == "session/prompt" || method == "session/compact");
             turns.handle(session, msg);
             ran |= turns.drain(session, &nobody);
         }
@@ -364,6 +365,23 @@ impl Remote for Attach {
 
     fn begin_turn(&self) -> Option<Arc<AtomicBool>> {
         self.state.take()
+    }
+
+    fn begin_compaction(&self) -> Option<Arc<AtomicBool>> {
+        self.state.take_compaction()
+    }
+
+    fn end_compaction(
+        &self,
+        session: &mut Session,
+        compacted: bool,
+        stopped: bool,
+        echo: &dyn Fn(Event<'_>),
+    ) {
+        let mailbox = session.mailbox();
+        let turns = self.turns(&mailbox, echo);
+        turns.compaction_ended(session, &self.out(), compacted, stopped, || {});
+        turns.drain(session, &Out::silent());
     }
 
     fn queue(&self, session: &mut Session, text: &str) -> bool {

@@ -18,6 +18,8 @@ const SUMMARY_PROMPT: &str = "Summarize the earlier conversation for the coding 
 const PROSE_ONLY: &str =
     "\nAnswer in plain prose only. There are no tools here: don't write a tool call in any form.";
 
+pub(crate) const NOTHING_EARLIER: &str = "There's no earlier conversation to compact.";
+
 const CUT_TO_FIT: &str = "\n[cut to fit the model; full output in ";
 pub(super) const SHORTEST: usize = 200;
 
@@ -51,6 +53,7 @@ pub(super) struct Context {
     warned: bool,
 }
 
+#[derive(Clone)]
 struct Entry {
     message: Message,
     id: Option<String>,
@@ -422,7 +425,16 @@ impl Session<'_> {
         on: &mut dyn FnMut(Event),
     ) -> Result<bool, String> {
         self.waited = Default::default();
-        self.compact(Some(focus), cancel, on, &mut None)
+        let whole = self.history.entries.clone();
+        let result = self.compact(Some(focus), cancel, on, &mut None);
+        if !matches!(result, Ok(true)) {
+            self.history.entries = whole;
+        }
+        result
+    }
+
+    pub(crate) fn context_now(&self) -> ContextUsage {
+        self.context_usage(&self.request())
     }
 
     fn compact(

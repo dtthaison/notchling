@@ -2,7 +2,7 @@ use super::out::Out;
 use super::session::Start;
 use crate::model_options::Effort;
 use crate::permission::Mode;
-use crate::run::{Event, Outcome, Stop};
+use crate::run::{ContextUsage, Event, Outcome, Stop};
 use crate::transcript::{Block, Line, Record};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -13,7 +13,7 @@ pub(super) fn initialize() -> Value {
         "agentCapabilities": {
             "loadSession": true,
             "promptCapabilities": {"image": false, "audio": false, "embeddedContext": false},
-            "_meta": {"notchling": {"queue": true, "steer": true, "takeBack": true, "ask": true}},
+            "_meta": {"notchling": {"queue": true, "steer": true, "takeBack": true, "ask": true, "compact": true}},
         },
         "agentInfo": {
             "name": "notchling-agent",
@@ -183,6 +183,17 @@ pub(super) fn kind_of(tool: &str) -> &'static str {
         "WebFetch" => "fetch",
         _ => "other",
     }
+}
+
+pub(super) fn context(out: &Out, session: &str, now: ContextUsage) {
+    out.notify(
+        "session/update",
+        json!({"sessionId": session, "update": {
+            "sessionUpdate": "usage_update",
+            "used": now.used,
+            "size": now.window,
+        }}),
+    )
 }
 
 pub(super) fn event(out: &Out, session: &str, window: u64, event: Event) {

@@ -47,6 +47,7 @@ impl Turns<'_> {
                     || answer(&out, &rpc, &outcome),
                 );
             }
+            ("session/compact", Some(flag)) => self.compact(session, &rpc, &params, &flag, &out),
             ("initialize", _) => out.respond(&rpc, wire::initialize()),
             _ => out.respond_error(
                 &rpc,
@@ -70,7 +71,7 @@ impl Turns<'_> {
         ran
     }
 
-    fn here(&self, out: &Out) -> Out {
+    pub(super) fn here(&self, out: &Out) -> Out {
         match self.roaming {
             true => self.state.listener().unwrap_or_else(Out::silent),
             false => out.clone(),
