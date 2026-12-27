@@ -455,6 +455,11 @@ impl ClaudeCourier {
         match (fresh, state.as_deref(), ended) {
             (_, _, Ended::Unknown) => (Job::Unknown, false),
             (_, _, Ended::Stopped | Ended::Done | Ended::Vanished) if late => (Job::Unknown, false),
+            (_, _, Ended::Stopped | Ended::Done)
+                if self.acting.just_moved(&row.session, now_ms) =>
+            {
+                (Job::Vanished, false)
+            }
             (_, _, ended) if self.wakes(row, ended) => (Job::Done, false),
             (_, _, Ended::Stopped) if self.acting.job_starting_at(&row.session, now_ms) => {
                 (Job::Vanished, false)
@@ -745,7 +750,8 @@ impl Courier for ClaudeCourier {
                 None
             }
         };
-        if ended && (self.taken_back(row) || self.stopped_meanwhile(row, stop)) {
+        let moved = || self.acting.just_moved(&row.session, (self.clock)());
+        if ended && (self.taken_back(row) || self.stopped_meanwhile(row, stop) || moved()) {
             return (TryEnd::AttachFailed, NOTHING, None);
         }
         let (end, tried, note) = self.try_once(row, &agent, guarded, refusal.as_ref());

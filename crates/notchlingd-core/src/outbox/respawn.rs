@@ -14,15 +14,25 @@ pub(crate) const SETTLING_MS: i64 = 15_000;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Start {
     Slow(String),
-    Ran { from: Option<StopId> },
+    Ran {
+        from: Option<StopId>,
+    },
+    Moved {
+        from: Option<StopId>,
+        lane: Option<String>,
+    },
 }
 
 impl Start {
     fn lasts_ms(&self) -> i64 {
         match self {
             Start::Slow(_) => STARTING_MS,
-            Start::Ran { .. } => SETTLING_MS,
+            Start::Ran { .. } | Start::Moved { .. } => SETTLING_MS,
         }
+    }
+
+    fn lasts(&self, at: i64, now_ms: i64) -> bool {
+        (0..self.lasts_ms()).contains(&(now_ms - at))
     }
 }
 
@@ -39,6 +49,7 @@ type Starts = HashMap<String, (i64, Start)>;
 pub(crate) struct Respawns {
     locks: TypingLocks,
     starts: Mutex<Starts>,
+    renamed: Mutex<HashMap<String, (i64, String)>>,
     stops: Mutex<Vec<String>>,
 }
 
@@ -97,14 +108,47 @@ impl Respawns {
         self.starts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn mark(&self, job: &str, now_ms: i64, start: Start) {
+        self.renames().remove(job);
+        self.starts().insert(job.into(), (now_ms, start));
+    }
+
     pub(crate) fn out_of_time(&self, job: &str, now_ms: i64, why: &str) {
-        self.starts()
-            .insert(job.into(), (now_ms, Start::Slow(why.into())));
+        self.mark(job, now_ms, Start::Slow(why.into()));
     }
 
     pub(crate) fn ran(&self, job: &str, now_ms: i64, from: Option<StopId>) {
-        self.starts()
-            .insert(job.into(), (now_ms, Start::Ran { from }));
+        self.mark(job, now_ms, Start::Ran { from });
+    }
+
+    pub(crate) fn moved(&self, job: &str, now_ms: i64, from: Option<StopId>, lane: Option<String>) {
+        self.mark(job, now_ms, Start::Moved { from, lane });
+    }
+
+    fn renames(&self) -> MutexGuard<'_, HashMap<String, (i64, String)>> {
+        self.renamed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn renamed(&self, job: &str, now_ms: i64, new: &str) {
+        let mut renames = self.renames();
+        renames.retain(|_, (at, _)| (0..SETTLING_MS).contains(&(now_ms - *at)));
+        renames.insert(job.into(), (now_ms, new.into()));
+    }
+
+    pub(crate) fn goes_by(&self, job: &str, now_ms: i64) -> String {
+        match self.renames().get(job) {
+            Some((at, new)) if (0..SETTLING_MS).contains(&(now_ms - *at)) => new.clone(),
+            _ => job.to_string(),
+        }
+    }
+
+    pub(crate) fn moved_to(&self, job: &str, now_ms: i64) -> Option<Option<String>> {
+        match self.starts().get(job)? {
+            (at, start @ Start::Moved { lane, .. }) if start.lasts(*at, now_ms) => {
+                Some(lane.clone())
+            }
+            _ => None,
+        }
     }
 
     pub(crate) fn still_starting(
@@ -114,10 +158,14 @@ impl Respawns {
         stop: Option<&StopId>,
     ) -> Option<Start> {
         let mut starts = self.starts();
-        starts.retain(|_, (at, start)| (0..start.lasts_ms()).contains(&(now_ms - *at)));
+        starts.retain(|_, (at, start)| start.lasts(*at, now_ms));
         let (_, start) = starts.get(job)?;
         match start {
-            Start::Ran { from } if stop.is_some() && from.as_ref() != stop => None,
+            Start::Ran { from } | Start::Moved { from, .. }
+                if stop.is_some() && from.as_ref() != stop =>
+            {
+                None
+            }
             start => Some(start.clone()),
         }
     }

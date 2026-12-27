@@ -7,7 +7,7 @@ use crate::outbox_ops::{Clock, OutboxOps, SendArgs};
 use crate::outbox_postman::{Couriers, Postman, Postmen};
 use crate::outbox_testkit::Script;
 use notchling_engine::bridge::net::files::iso8601;
-use notchling_engine::control::{LaunchError, PtyScript};
+use notchling_engine::control::{LaunchError, PtyScript, CONFIG_DIR_VAR};
 use notchling_engine::outbox::{OutboxStore, Row, State, Via, WAKE_AFTER_MS};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -27,6 +27,8 @@ struct Wakes {
     stops: AtomicUsize,
     stops_fail: AtomicBool,
     moves_to: Mutex<String>,
+    ends_as: Mutex<&'static str>,
+    stopped: Mutex<Vec<(String, Option<String>)>>,
 }
 
 impl Launcher for Wakes {
@@ -47,10 +49,14 @@ impl Launcher for Wakes {
             }
             Some("stop") => {
                 self.stops.fetch_add(1, Ordering::SeqCst);
+                let lane = command.env.get(CONFIG_DIR_VAR).cloned().flatten();
+                let job = command.argv[2].clone();
+                self.stopped.lock().unwrap().push((job, lane));
                 if self.stops_fail.load(Ordering::SeqCst) {
                     return Ok(LaunchOutput::failed(1, "it can't be stopped now"));
                 }
                 ends(&self.claude);
+                job_file(&self.claude, *self.ends_as.lock().unwrap());
             }
             _ => {
                 held();
@@ -96,6 +102,8 @@ fn both(tag: &str, state: &str) -> (Both, Receiver<()>) {
         stops: AtomicUsize::new(0),
         stops_fail: AtomicBool::new(false),
         moves_to: Mutex::new(OTHER_JOB.into()),
+        ends_as: Mutex::new("done"),
+        stopped: Mutex::default(),
     });
     let s = setup_in(
         true,

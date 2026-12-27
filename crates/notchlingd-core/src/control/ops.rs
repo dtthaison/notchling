@@ -447,11 +447,11 @@ impl ActingOps {
             Some("notchling") => self.hosts()?.stop(id),
             Some(_) => {
                 let agent = self.agent(args)?;
-                let plan = plan_stop(&agent, &self.roots).map_err(refused)?;
                 let AgentTarget::Job(job) = &agent.target else {
                     return Err(refused(PlanError::NotAJob));
                 };
                 self.about_to_stop(job);
+                let plan = plan_stop(&agent, &self.roots).map_err(refused)?;
                 self.run_raw(&plan).map_err(|e| {
                     if !matches!(e, ControlError::TimedOut(_)) {
                         self.not_stopped(job);
@@ -535,7 +535,11 @@ impl ActingOps {
             if self.settling(job, now_ms()) {
                 return Err(starting());
             }
-            self.move_alone(job, plan)
+            let new = self.move_alone(job, plan)?;
+            if let Some(new) = new.as_deref().filter(|new| new != job) {
+                self.respawns.renamed(job, now_ms(), new);
+            }
+            Ok(new)
         });
         moved.unwrap_or_else(|| Err(starting()))
     }
@@ -580,7 +584,7 @@ impl ActingOps {
             let stop = fresh::job_stop(&self.roots, job);
             match self.respawns.still_starting(job, now(), stop.as_ref()) {
                 Some(Start::Slow(why)) => return Err(ControlError::TimedOut(why)),
-                Some(Start::Ran { .. }) => return Ok(Respawned::JustBefore),
+                Some(Start::Ran { .. } | Start::Moved { .. }) => return Ok(Respawned::JustBefore),
                 None => {}
             }
             let tried = self.run_unnoted(&plan_respawn(job, &self.roots));
@@ -604,10 +608,21 @@ impl ActingOps {
         self.respawns.in_flight(job) || self.settling(job, now_ms)
     }
 
-    fn settling(&self, job: &str, now_ms: i64) -> bool {
+    fn start_of(&self, job: &str, now_ms: i64) -> Option<Start> {
         let stop = fresh::job_stop(&self.roots, job);
-        let mark = self.respawns.still_starting(job, now_ms, stop.as_ref());
-        mark.is_some()
+        self.respawns.still_starting(job, now_ms, stop.as_ref())
+    }
+
+    fn settling(&self, job: &str, now_ms: i64) -> bool {
+        match self.start_of(job, now_ms) {
+            Some(Start::Moved { .. }) => !self.job_runs(job),
+            start => start.is_some(),
+        }
+    }
+
+    pub(crate) fn just_moved(&self, job: &str, now_ms: i64) -> bool {
+        let moved = matches!(self.start_of(job, now_ms), Some(Start::Moved { .. }));
+        moved && !self.job_runs(job)
     }
 
     pub(crate) fn refuse_trust(&self, folder: &str) {

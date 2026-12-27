@@ -1,7 +1,7 @@
 use crate::acting_ops::{now_ms, ActingOps};
 use notchling_engine::control::{
     execute, job_id_in_launch_output, Command, ControlError, LaunchError, LaunchOutput, Launcher,
-    Plan, PtyScript,
+    Plan, PtyScript, CONFIG_DIR_VAR,
 };
 use notchling_engine::sessions::fresh::{self, Ended};
 use notchling_engine::sessions::{Agent, AgentTarget};
@@ -24,7 +24,7 @@ struct Noting<'a> {
 impl Launcher for Noting<'_> {
     fn run(&self, command: &Command, timeout: Duration) -> Ran {
         self.acting
-            .noting(command, || self.inner.run(command, timeout))
+            .noting(command, |command| self.inner.run(command, timeout))
     }
 
     fn run_pty(&self, script: &PtyScript) -> Result<bool, LaunchError> {
@@ -45,7 +45,7 @@ impl NotingLauncher {
 
 impl Launcher for NotingLauncher {
     fn run(&self, command: &Command, timeout: Duration) -> Ran {
-        let run = || self.inner.run(command, timeout);
+        let run = |command: &Command| self.inner.run(command, timeout);
         let Some(job) = stopped_by(command) else {
             return self.acting.noting(command, run);
         };
@@ -81,6 +81,14 @@ fn starts(command: &Command) -> bool {
     words.first().is_some_and(|word| word == "claude") && words.iter().any(|word| word == "--bg")
 }
 
+fn resumes(command: &Command) -> bool {
+    command.argv.iter().any(|word| word == "--resume")
+}
+
+fn lane_of(command: &Command) -> Option<String> {
+    command.env.get(CONFIG_DIR_VAR).cloned().flatten()
+}
+
 impl ActingOps {
     pub(crate) fn run_raw(&self, plan: &Plan) -> Result<Option<String>, ControlError> {
         let noting = Noting {
@@ -103,13 +111,15 @@ impl ActingOps {
         execute(plan, launcher, &pause).map(|report| report.job_id)
     }
 
-    fn noting(&self, command: &Command, run: impl FnOnce() -> Ran) -> Ran {
+    fn noting(&self, command: &Command, run: impl FnOnce(&Command) -> Ran) -> Ran {
         if let Some(job) = stopped_by(command) {
-            return self.stopping(job, run);
+            let job = self.respawns.goes_by(job, now_ms());
+            let aimed = self.aimed(command, &job);
+            return self.stopping(&job, || run(&aimed));
         }
         if let Some(job) = respawned_by(command) {
             let before = self.saved_stop(job);
-            let ran = run();
+            let ran = run(command);
             if worked(&ran) {
                 self.forget_stop(job, before);
             }
@@ -117,14 +127,29 @@ impl ActingOps {
         }
         if starts(command) {
             let began = now_ms();
-            let ran = run();
+            let ran = run(command);
             let said = ran.as_ref().map(LaunchOutput::combined).unwrap_or_default();
             if let Some(job) = job_id_in_launch_output(&said) {
+                if worked(&ran) && resumes(command) {
+                    let stop = fresh::job_stop(&self.roots, &job);
+                    self.respawns.moved(&job, now_ms(), stop, lane_of(command));
+                }
                 self.forget_stop(&job, Some(began));
             }
             return ran;
         }
-        run()
+        run(command)
+    }
+
+    fn aimed(&self, command: &Command, job: &str) -> Command {
+        let mut aimed = command.clone();
+        if let Some(named) = aimed.argv.last_mut() {
+            *named = job.to_string();
+        }
+        match self.respawns.moved_to(job, now_ms()) {
+            Some(lane) => aimed.for_config_dir(lane.as_deref()),
+            None => aimed,
+        }
     }
 
     fn stopping(&self, job: &str, run: impl FnOnce() -> Ran) -> Ran {

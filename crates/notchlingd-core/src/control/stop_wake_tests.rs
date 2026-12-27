@@ -254,3 +254,136 @@ fn a_stop_that_a_bot_runs_waits_for_a_start_and_wins() {
     p.pass(b.right_now());
     assert_eq!((b.done(), b.state(&row)), ((1, 0), Some(State::Stopped)));
 }
+
+type Early = (Both, Receiver<()>, Row, Postman);
+
+fn moved_early(tag: &str, how: &str, left: &'static str) -> Early {
+    let (b, asks) = both(tag, "done");
+    *b.launcher.moves_to.lock().unwrap() = JOB.into();
+    *b.launcher.ends_as.lock().unwrap() = left;
+    let (row, p) = b.send();
+    b.go.send(()).unwrap();
+    assert_eq!(moved(&b, how).unwrap(), json!({"jobId": JOB}), "{how}");
+    (b, asks, row, p)
+}
+
+fn comes_up(b: &Both) {
+    process_of_the_job(&b.claude);
+    job_file(&b.claude, "working");
+}
+
+#[test]
+fn a_message_right_after_a_move_waits_for_the_session_the_move_started() {
+    for how in HOWS {
+        for left in ["done", "stopped"] {
+            let tag = format!("moved-{left}-{}", how.len());
+            let (b, _asks, row, mut p) = moved_early(&tag, how, left);
+            p.pass(b.right_now());
+            assert_eq!(
+                b.done(),
+                (0, 0),
+                "{how}, {left}: nothing starts or attaches"
+            );
+            let shown = (b.state(&row), b.why());
+            let waits = (Some(State::Waiting), json!("waking"));
+            assert_eq!(shown, waits, "{how}, {left}");
+            comes_up(&b);
+            p.pass(b.right_now() + 2_000);
+            assert_eq!((b.done(), b.state(&row)), ((0, 1), None), "{how}, {left}");
+        }
+    }
+}
+
+#[test]
+fn a_wake_past_its_gate_does_not_attach_to_a_session_that_was_just_moved() {
+    let (b, _asks) = both("moved-late", "done");
+    *b.launcher.moves_to.lock().unwrap() = JOB.into();
+    let (row, mut p) = b.send();
+    let typing = b.ops.typing_locks().for_job(JOB);
+    let held = typing.lock().unwrap();
+    let mut p = std::thread::scope(|scope| {
+        let now = b.right_now();
+        let passed = scope.spawn(move || {
+            p.pass(now);
+            p
+        });
+        while b.state(&row) != Some(State::Sending) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        b.go.send(()).unwrap();
+        moved(&b, "model").unwrap();
+        b.right_now();
+        drop(held);
+        passed.join().unwrap()
+    });
+    assert_eq!((b.done(), b.state(&row)), ((0, 0), Some(State::Waiting)));
+    comes_up(&b);
+    p.pass(b.right_now() + 60_000);
+    assert_eq!((b.done(), b.state(&row)), ((0, 1), None));
+}
+
+#[test]
+fn a_moved_session_that_never_comes_up_is_one_that_ended() {
+    for (left, respawns) in [("done", 1), ("stopped", 0)] {
+        let tag = format!("moved-gone-{left}");
+        let (b, _asks, row, mut p) = moved_early(&tag, "model", left);
+        p.pass(b.right_now());
+        b.go.send(()).unwrap();
+        b.clock.fetch_add(20_000, Ordering::SeqCst);
+        p.pass(b.now());
+        let shown = (respawns == 0).then_some(State::Stopped);
+        assert_eq!((b.done(), b.state(&row)), ((respawns, respawns), shown));
+    }
+}
+
+#[test]
+fn a_moved_session_can_be_moved_again_once_it_is_up() {
+    let (b, _asks, _row, _p) = moved_early("moved-twice", "model", "stopped");
+    says_it_starts(&b, "before it is up");
+    comes_up(&b);
+    for how in HOWS {
+        b.go.send(()).unwrap();
+        assert_eq!(moved(&b, how).unwrap(), json!({"jobId": JOB}), "{how}");
+        comes_up(&b);
+    }
+}
+
+#[test]
+fn a_stop_pressed_during_a_move_to_a_lane_stops_the_session_there() {
+    for to in [JOB, OTHER_JOB] {
+        for (by_bot, written) in [(false, true), (false, false), (true, false)] {
+            let what = format!("{to}-{by_bot}-{written}");
+            let (b, asks) = both(&format!("stop-lane-{what}"), "done");
+            let lane = b._dir.0.join("lane-b");
+            let path = lane.to_string_lossy().into_owned();
+            let lanes = json!([{"name": "b", "path": path, "accountID": "acc-b",
+                                "email": "b@example.com"}]);
+            std::fs::write(b._dir.0.join("lanes.json"), lanes.to_string()).unwrap();
+            *b.launcher.moves_to.lock().unwrap() = to.into();
+            let (both, there) = (&b, json!({"id": "job-a", "to_config_dir": path}));
+            std::thread::scope(|scope| {
+                let moves = scope.spawn(move || both.ops.call(&app(), ops::SESSION_MOVE, &there));
+                asks.recv_timeout(HELD).unwrap();
+                let stops = scope.spawn(move || match by_bot {
+                    true => as_a_bot_does(both, &["claude", "stop", JOB]),
+                    false => drop(stop(&both.ops).unwrap()),
+                });
+                std::thread::sleep(LOOK);
+                let early = both.stops();
+                if written {
+                    let at = iso8601(now_ms() + 1_000);
+                    let up = json!({"state": "working", "sessionId": SESSION, "updatedAt": at});
+                    record(&lane, to, &up);
+                }
+                both.go.send(()).unwrap();
+                assert_eq!(moves.join().unwrap().unwrap(), json!({"jobId": to}));
+                stops.join().unwrap();
+                assert_eq!(early, 1, "{what}: it waits for the move");
+            });
+            let stopped = b.launcher.stopped.lock().unwrap().clone();
+            let there = (to.to_string(), Some(path));
+            assert_eq!(stopped, [(JOB.to_string(), None), there], "{what}");
+            assert!(b.ops.stop_noted(to).is_some(), "{what}: the stop is kept");
+        }
+    }
+}
