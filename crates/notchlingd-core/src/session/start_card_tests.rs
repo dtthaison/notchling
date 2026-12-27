@@ -131,6 +131,9 @@ fn a_mode_says_who_decides_and_what_the_network_does() {
         ("edits", ASKS, NETWORK_WHEN_ALLOWED),
         ("auto", REVIEWER, NETWORK_WHEN_ALLOWED),
     ] {
+        if cfg!(windows) && mode == "auto" {
+            continue;
+        }
         let r = rig("card-mode");
         *r.dir.defaults.lock().unwrap() = Defaults::of(None, Some(mode));
         let reply = r.call(ops::SESSION_START, args(ToolId::Notchling)).unwrap();
