@@ -4,6 +4,7 @@ use super::{Capability, Provider, Removal, SessionAction, Support, Tool};
 
 pub mod chrome;
 pub mod commands;
+pub mod job_command;
 pub mod start;
 pub mod subagents;
 pub mod support;

@@ -1,13 +1,11 @@
 use crate::acting_events::{attach_why, session_ref, why_of, TryNote};
 use crate::acting_ops::{shown_box, ActingOps, NoLog};
-use crate::outbox_ops::Press;
 use crate::outbox_postman::Couriers;
-use crate::outbox_respawn::{shown, Refusal};
+use crate::outbox_respawn::Refusal;
 use crate::outbox_rows::reply_via;
-use crate::outbox_running::holds_retry;
+use crate::outbox_running::{holds_retry, live_queue};
 use crate::outbox_verify::SafeModes;
 use crate::turn_gate::{Guarded, Stopping};
-use notchling_engine::control::run::{is_untrusted, ControlError};
 use notchling_engine::outbox::{
     typed_command, waits_for_idle, AnswerWatch, Facts, Job, Kind, Row, Seen, Tried, TryEnd, Why,
     ANSWER_GRACE_MS, DIALOG_RECHECK_MS, GONE_AFTER_MS, SLOW_READ_MS,
@@ -15,7 +13,7 @@ use notchling_engine::outbox::{
 use notchling_engine::reply::exec::{execute_clearing, execute_suggesting, Clearing, Failure, Pty};
 use notchling_engine::reply::plan;
 use notchling_engine::reply::read;
-use notchling_engine::sessions::fresh::{Ended, Look, Mark, StopId, Watch};
+use notchling_engine::sessions::fresh::{Ended, Held, Holder, Look, Mark, StopId, Watch};
 use notchling_engine::sessions::jobs::{read_jobs, read_sessions};
 use notchling_engine::sessions::AgentTarget;
 use notchling_engine::sessions::{config_dirs, fresh, Agent, AgentGroup, Probes, Roots};
@@ -24,11 +22,10 @@ use notchling_engine::terminal::screen_dialog;
 use notchling_engine::transcript::locate::{
     find_in_folders, find_transcript, project_folders, successor_pending,
 };
-use notchling_engine::transcript::queue_state::{queue_state, QueueState};
+use notchling_engine::transcript::queue_state::{queue_state_since, QueueState};
 use notchling_engine::transcript::restart;
 use notchling_events::kinds::agents::RespawnEnd;
 use notchling_events::kinds::choices::FailWhy;
-use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
@@ -116,10 +113,16 @@ pub(crate) trait JobFiles: Send + Sync {
     fn stop_id(&self, job: &str) -> Option<StopId>;
     fn status(&self, job: &str) -> Option<String>;
     fn restarted(&self, agent: &Agent, now_ms: i64) -> bool;
-    fn queue(&self, transcript: &str) -> Option<QueueState>;
-    fn process(&self, job: &str) -> Option<(u32, Option<i64>)>;
+    fn queue(&self, transcript: &str, since_ms: Option<i64>) -> Option<QueueState>;
+    fn holder(&self, job: &str) -> Holder;
+    fn held(&self, job: &str) -> Held {
+        Held {
+            holder: self.holder(job),
+            status: self.status(job),
+        }
+    }
     fn runs(&self, job: &str) -> bool {
-        self.process(job).is_some()
+        matches!(self.holder(job), Holder::Runs { .. })
     }
     fn locate(&self, _agent: &Agent) -> Option<String> {
         None
@@ -156,6 +159,16 @@ pub(crate) struct LiveFiles {
     running: Clock,
 }
 
+impl LiveFiles {
+    fn look<T>(&self, read: impl FnOnce(&Look) -> T) -> T {
+        let settled = |mark: &Mark| lock(&self.watch).settled(mark, (self.running)());
+        read(&Look {
+            process: &crate::process_facts::process,
+            settled: &settled,
+        })
+    }
+}
+
 impl JobFiles for LiveFiles {
     fn row(&self, job: &str) -> Option<Agent> {
         fresh::job_row(&self.roots, &Probes::from_proc(), job)
@@ -166,12 +179,7 @@ impl JobFiles for LiveFiles {
     }
 
     fn ended(&self, job: &str) -> Ended {
-        let settled = |mark: &Mark| lock(&self.watch).settled(mark, (self.running)());
-        let look = Look {
-            process: &crate::process_facts::process,
-            settled: &settled,
-        };
-        fresh::job_ended(&self.roots, &look, job)
+        self.look(|look| fresh::job_ended(&self.roots, look, job))
     }
 
     fn stop_id(&self, job: &str) -> Option<StopId> {
@@ -179,6 +187,9 @@ impl JobFiles for LiveFiles {
     }
 
     fn status(&self, job: &str) -> Option<String> {
+        if !self.runs(job) {
+            return None;
+        }
         fresh::job_status(&self.roots, &Probes::from_proc(), job)
     }
 
@@ -187,12 +198,16 @@ impl JobFiles for LiveFiles {
             .is_some_and(|path| restart::restarted(&path, now_ms))
     }
 
-    fn queue(&self, transcript: &str) -> Option<QueueState> {
-        queue_state(transcript)
+    fn queue(&self, transcript: &str, since_ms: Option<i64>) -> Option<QueueState> {
+        queue_state_since(transcript, since_ms)
     }
 
-    fn process(&self, job: &str) -> Option<(u32, Option<i64>)> {
-        fresh::job_process(&self.roots, &Probes::from_proc(), job)
+    fn holder(&self, job: &str) -> Holder {
+        self.held(job).holder
+    }
+
+    fn held(&self, job: &str) -> Held {
+        self.look(|look| fresh::job_held(&self.roots, look, job))
     }
 
     fn runs(&self, job: &str) -> bool {
@@ -299,7 +314,15 @@ struct Memo {
     untrusted: Option<String>,
     respawn: Option<(String, Refusal)>,
     resumed: HashMap<String, StopId>,
+    vanished: Option<Vanished>,
 }
+
+#[path = "vanished.rs"]
+mod vanished;
+use vanished::Vanished;
+
+#[path = "waking.rs"]
+mod waking;
 
 pub struct ClaudeCourier {
     acting: Arc<ActingOps>,
@@ -374,177 +397,6 @@ impl ClaudeCourier {
         }
     }
 
-    fn refused(&self, row: &Row, agent: &Agent, why: String) -> Failure {
-        let confirmed = self
-            .acting
-            .needs_trust(&agent.cwd, agent.config_dir.as_deref());
-        let mut memos = lock(&self.memos);
-        let memo = memos.entry(row.session.clone()).or_default();
-        if !confirmed {
-            memo.untrusted = None;
-            return Failure::Wake(shown(&why, None));
-        }
-        memo.untrusted = Some(agent.cwd.clone());
-        drop(memos);
-        self.acting.refuse_trust(&agent.cwd);
-        Failure::Untrusted(why)
-    }
-
-    fn forget_refusal(&self, row: &Row) {
-        if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
-            memo.untrusted = None;
-        }
-    }
-
-    fn resumed(&self, row: &Row) -> bool {
-        let answered = lock(&self.memos)
-            .get(&row.session)
-            .and_then(|memo| memo.resumed.get(&row.id).cloned());
-        answered.is_some() && answered == self.files.stop_id(&row.session)
-    }
-
-    fn forget_resume(&self, row: &Row) {
-        if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
-            memo.resumed.remove(&row.id);
-        }
-    }
-
-    fn wakes(&self, row: &Row, ended: Ended) -> bool {
-        ended == Ended::Done || (ended == Ended::Stopped && self.resumed(row))
-    }
-
-    fn asleep(&self, row: &Row) -> bool {
-        self.wakes(row, self.files.ended(&row.session))
-    }
-
-    fn respawn(&self, row: &Row) -> Result<(), ControlError> {
-        self.acting
-            .respawn_if(&row.session, &*self.clock, || self.asleep(row))
-            .map(|_| ())
-    }
-
-    pub fn resume(&self, row: &Row, press: Press) -> Result<(), ApiError> {
-        if press == Press::Card && self.files.ended(&row.session) == Ended::Stopped {
-            let stopped = notchling_locale::chat::outbox_stopped();
-            return Err(ApiError::new(ErrorCode::Failed, stopped));
-        }
-        let stop = match press {
-            Press::Button => self.files.stop_id(&row.session),
-            Press::Card => None,
-        };
-        {
-            let mut memos = lock(&self.memos);
-            let memo = memos.entry(row.session.clone()).or_default();
-            memo.respawn = None;
-            memo.resumed.remove(&row.id);
-            memo.resumed.extend(stop.map(|stop| (row.id.clone(), stop)));
-        }
-        self.start_for(row).inspect_err(|_| self.forget_resume(row))
-    }
-
-    fn start_for(&self, row: &Row) -> Result<(), ApiError> {
-        let Err(e) = self.respawn(row) else {
-            return Ok(());
-        };
-        let why = e.to_string();
-        let Some(agent) = self.files.row(&row.session).filter(Agent::can_reply) else {
-            return Err(ApiError::new(ErrorCode::Failed, shown(&why, None)));
-        };
-        let trusts = || {
-            !self
-                .acting
-                .needs_trust(&agent.cwd, agent.config_dir.as_deref())
-        };
-        if is_untrusted(&why) && !trusts() {
-            return Err(ApiError::new(ErrorCode::Failed, why));
-        }
-        let refusal = self.keep_refusal(row, &e);
-        self.attach_next(row, refusal);
-        Ok(())
-    }
-
-    fn keep_refusal(&self, row: &Row, error: &ControlError) -> Refusal {
-        let refusal = Refusal::of(error);
-        if let Some(file) = &self.acting.reply_screen_file {
-            crate::reply_screen::keep_respawn(file, &row.session, &refusal.why, (self.clock)());
-        }
-        refusal
-    }
-
-    fn attach_next(&self, row: &Row, refusal: Refusal) {
-        lock(&self.memos)
-            .entry(row.session.clone())
-            .or_default()
-            .respawn = Some((row.id.clone(), refusal));
-    }
-
-    fn earlier_refusal(&self, row: &Row) -> Option<Refusal> {
-        let kept = lock(&self.memos).get_mut(&row.session)?.respawn.take();
-        kept.filter(|(id, _)| *id == row.id)
-            .map(|(_, refusal)| refusal)
-    }
-
-    fn start_again(&self, row: &Row, agent: &Agent) -> Result<Option<Refusal>, Failure> {
-        if let Some(earlier) = self.earlier_refusal(row) {
-            return Ok(Some(earlier));
-        }
-        let Err(e) = self.respawn(row) else {
-            return Ok(None);
-        };
-        let why = e.to_string();
-        if is_untrusted(&why) {
-            let failure = self.refused(row, agent, why);
-            if matches!(failure, Failure::Untrusted(_)) {
-                self.note(
-                    row,
-                    agent,
-                    Some(FailWhy::Untrusted),
-                    Some(RespawnEnd::Refused),
-                );
-                return Err(failure);
-            }
-        }
-        self.forget_refusal(row);
-        let refusal = self.keep_refusal(row, &e);
-        let up = || self.files.ended(&row.session) == Ended::No && self.files.runs(&row.session);
-        if refusal.end == RespawnEnd::TimedOut {
-            if !up() {
-                self.note(row, agent, Some(FailWhy::Timeout), Some(refusal.end));
-                self.attach_next(row, refusal);
-                return Err(Failure::Timeout);
-            }
-            self.acting.respawns.came_up(&row.session);
-        }
-        Ok(Some(refusal))
-    }
-
-    fn never_woke(&self, row: &Row, refusal: Option<&Refusal>) -> Option<Failure> {
-        let refusal = refusal?;
-        let asleep = !self.stopped.load(Ordering::SeqCst) && self.asleep(row);
-        asleep.then(|| Failure::Wake(refusal.why.clone()))
-    }
-
-    fn why_asleep(
-        &self,
-        row: &Row,
-        agent: &Agent,
-        failure: Failure,
-        tried: Tried,
-        refusal: Option<&Refusal>,
-    ) -> Failure {
-        let failure = match failure {
-            Failure::Timeout | Failure::NoInput | Failure::Pty(_) if !tried.pasted => {
-                self.never_woke(row, refusal).unwrap_or(failure)
-            }
-            other => other,
-        };
-        match failure {
-            Failure::Wake(why) if is_untrusted(&why) => self.refused(row, agent, why),
-            Failure::Wake(why) => Failure::Wake(shown(&why, refusal)),
-            other => other,
-        }
-    }
-
     #[cfg(any(test, feature = "testkit"))]
     pub fn open(&self) -> usize {
         lock(&self.attaches).len()
@@ -553,7 +405,7 @@ impl ClaudeCourier {
     fn answer_open(&self, row: &Row, job: &Job, fresh: Option<&Agent>, now_ms: i64) -> bool {
         let status = match job {
             Job::Live { status } => status.as_deref(),
-            Job::Done => None,
+            Job::Done | Job::Vanished => None,
             _ => return true,
         };
         if now_ms - row.updated_ms < ANSWER_GRACE_MS {
@@ -590,17 +442,28 @@ impl ClaudeCourier {
     fn job_of(&self, row: &Row, fresh: Option<&Agent>, now_ms: i64) -> (Job, bool) {
         let state = self.files.state(&row.session);
         let asked = (self.stopwatch)();
-        let ended = self.files.ended(&row.session);
+        let ended = self.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
-        if matches!(ended, Ended::No | Ended::Done) {
+        if !late {
+            self.note_vanished(row, ended, now_ms);
+        }
+        if matches!(ended, Ended::No | Ended::Done | Ended::Vanished) {
             if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
                 memo.resumed.clear();
             }
         }
         match (fresh, state.as_deref(), ended) {
             (_, _, Ended::Unknown) => (Job::Unknown, false),
-            (_, _, Ended::Stopped | Ended::Done) if late => (Job::Unknown, false),
+            (_, _, Ended::Stopped | Ended::Done | Ended::Vanished) if late => (Job::Unknown, false),
+            (_, _, Ended::Stopped | Ended::Done)
+                if self.acting.just_moved(&row.session, (self.clock)()) =>
+            {
+                (Job::Vanished, false)
+            }
             (_, _, ended) if self.wakes(row, ended) => (Job::Done, false),
+            (_, _, Ended::Stopped) if self.acting.job_starting_at(&row.session, (self.clock)()) => {
+                (Job::Vanished, false)
+            }
             (_, _, Ended::Stopped | Ended::Done) => (Job::Stopped, false),
             (None, None, _) => (Job::Missing { since_ms: now_ms }, true),
             (Some(agent), _, _) if !agent.can_reply() => (
@@ -609,6 +472,7 @@ impl ClaudeCourier {
                 },
                 false,
             ),
+            (_, _, Ended::Vanished) => (Job::Vanished, false),
             (Some(_), _, _) => (
                 Job::Live {
                     status: self.files.status(&row.session),
@@ -653,7 +517,8 @@ impl ClaudeCourier {
             AtomicBool::new(false),
             AtomicBool::new(false),
         );
-        let guard = || !guarded || self.calm_now(&row.session);
+        let calm = || !guarded || self.calm_now(&row.session);
+        let guard = || calm() && self.begins_typing(row);
         let mut trail = Vec::new();
         let played = {
             let mut wrapped = Guarded {
@@ -689,7 +554,9 @@ impl ClaudeCourier {
             self.acting.attempts.note(&agent.id, text, began);
         }
         if refused.load(Ordering::SeqCst) {
-            self.note(row, agent, Some(FailWhy::NotIdle), respawn);
+            if !self.taken_back(row) {
+                self.note(row, agent, Some(FailWhy::NotIdle), respawn);
+            }
             return (TryEnd::NotIdle, tried, None);
         }
         match played {
@@ -789,13 +656,14 @@ impl Courier for ClaudeCourier {
         let queue = fresh
             .as_ref()
             .and_then(|agent| self.files.transcript(agent))
-            .and_then(|path| self.files.queue(&path))
+            .and_then(|path| live_queue(self.files.as_ref(), &row.session, &path))
             .unwrap_or_default();
         let safe = self.safe.is_safe(&row.session, &queue);
         let reading = (waits_for_idle(row) || safe || !queue.waiting.is_empty()).then(|| {
             let files = self.files.as_ref();
             fresh.as_ref().is_some_and(|agent| {
-                calm(files, agent, now_ms) && !holds_retry(files, agent, row, now_ms)
+                (calm(files, agent, now_ms) || files.holder(&row.session) == Holder::Gone)
+                    && !holds_retry(files, agent, row, now_ms)
             })
         });
         let mut memos = lock(&self.memos);
@@ -848,15 +716,26 @@ impl Courier for ClaudeCourier {
         };
         let typing = self.acting.typing_locks().for_job(&row.session);
         let _held = lock(&typing);
+        if self.taken_back(row) {
+            return (TryEnd::AttachFailed, NOTHING, None);
+        }
         let asked = (self.stopwatch)();
-        let read = self.files.ended(&row.session);
+        let stop = self.acting.saved_stop(&row.session);
+        let read = self.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
         let ended = !late && self.wakes(row, read);
+        if !ended && self.stays_down(row, read) {
+            self.close(&row.session);
+            return (TryEnd::AttachFailed, NOTHING, None);
+        }
         if ended {
             self.close(&row.session);
         }
-        let refusal = match ended {
-            true => match self.start_again(row, &agent) {
+        let pressed = stop.filter(|_| self.resumed(row));
+        let started = ended.then(|| self.start_again(row, &agent));
+        self.tried_to_wake(row);
+        let refusal = match started {
+            Some(started) => match started {
                 Ok(refusal) => refusal,
                 Err(failure) => {
                     let why = match &failure {
@@ -866,14 +745,21 @@ impl Courier for ClaudeCourier {
                     return (TryEnd::Failed(failure), NOTHING, Some(why));
                 }
             },
-            false => {
+            None => {
                 self.earlier_refusal(row);
                 None
             }
         };
+        let moved = || self.acting.just_moved(&row.session, (self.clock)());
+        if ended && (self.taken_back(row) || self.stopped_meanwhile(row, stop) || moved()) {
+            return (TryEnd::AttachFailed, NOTHING, None);
+        }
         let (end, tried, note) = self.try_once(row, &agent, guarded, refusal.as_ref());
         if matches!(&end, TryEnd::Failed(failure) if !matches!(failure, Failure::Untrusted(_))) {
             self.forget_refusal(row);
+        }
+        if end == TryEnd::Ok {
+            self.acting.forget_stop(&row.session, pressed);
         }
         (end, tried, note)
     }
@@ -964,3 +850,7 @@ mod ended_tests;
 #[cfg(test)]
 #[path = "untrusted_tests.rs"]
 mod untrusted_tests;
+
+#[cfg(test)]
+#[path = "vanished_tests.rs"]
+mod vanished_tests;

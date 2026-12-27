@@ -15,12 +15,14 @@ use serde_json::Value;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 #[cfg(test)]
 #[path = "wiring_setup_tests.rs"]
 mod tests;
 
 pub(crate) const BRIDGE_PORTS_ENV: &str = "NOTCHLING_BRIDGE_PORTS";
+const MEMORY_RETRY: Duration = Duration::from_millis(100);
 
 pub(crate) fn bridge_listen(
     value: Option<&OsStr>,
@@ -57,6 +59,15 @@ pub(crate) fn bridge_setup(layout: &Layout, listen: BridgeListen) -> BridgeSetup
     }
 }
 
+fn unsaved_store() -> OutboxStore {
+    loop {
+        match OutboxStore::in_memory() {
+            Ok(store) => return store,
+            Err(_) => std::thread::sleep(MEMORY_RETRY),
+        }
+    }
+}
+
 pub(crate) fn outbox_ops(
     layout: &Layout,
     sessions: &Arc<Mutex<Value>>,
@@ -66,7 +77,7 @@ pub(crate) fn outbox_ops(
 ) -> OutboxOps {
     let (store, saving) = match OutboxStore::open(&layout.data_dir) {
         Ok(store) => (store, true),
-        Err(_) => (OutboxStore::in_memory_for_tests(), false),
+        Err(_) => (unsaved_store(), false),
     };
     let ops = OutboxOps::new(
         Arc::new(store),

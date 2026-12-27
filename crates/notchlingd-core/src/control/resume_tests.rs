@@ -8,13 +8,13 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
 use std::time::Duration;
 
-const RUNNING: &str = "That session is still running.";
+pub(super) const RUNNING: &str = "That session is still running.";
 const UNSURE: &str = "Notchling can't tell whether this session is still running.";
-const SLOW: &str = "Claude Code hasn't started this session yet. Try again in a minute.";
-const LOOK: Duration = Duration::from_millis(150);
-const HELD: Duration = Duration::from_secs(20);
+pub(super) const SLOW: &str = "Claude Code hasn't started this session yet. Try again in a minute.";
+pub(super) const LOOK: Duration = Duration::from_millis(150);
+pub(super) const HELD: Duration = Duration::from_secs(20);
 
-fn record(base: &Path, job: &str, record: &Value) {
+pub(super) fn record(base: &Path, job: &str, record: &Value) {
     let dir = base.join("jobs").join(job);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("state.json"), record.to_string()).unwrap();
@@ -26,11 +26,11 @@ fn session_file(base: &Path, text: &str) {
     std::fs::write(dir.join(format!("{}.json", std::process::id())), text).unwrap();
 }
 
-fn refused(message: &str) -> Result<Value, (ErrorCode, String)> {
+pub(super) fn refused(message: &str) -> Result<Value, (ErrorCode, String)> {
     Err((ErrorCode::BadRequest, message.to_string()))
 }
 
-fn started() -> Result<Value, (ErrorCode, String)> {
+pub(super) fn started() -> Result<Value, (ErrorCode, String)> {
     Ok(json!({"jobId": "abcd1234"}))
 }
 

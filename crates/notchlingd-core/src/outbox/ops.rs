@@ -89,6 +89,7 @@ pub struct OutboxOps {
     notchling: OnceLock<Arc<dyn Hosted>>,
     consent: OnceLock<std::sync::Weak<crate::consent_ops::ConsentOps>>,
     claims: Mutex<Claims>,
+    untyped: Mutex<Untyped>,
     claim_freed: Condvar,
     saving: bool,
     clock: Clock,
@@ -214,6 +215,7 @@ impl OutboxOps {
             notchling: OnceLock::new(),
             consent: OnceLock::new(),
             claims: Mutex::new(Claims::default()),
+            untyped: Mutex::default(),
             claim_freed: Condvar::new(),
             saving: true,
             clock: Arc::new(now_ms),
@@ -395,7 +397,7 @@ impl OutboxOps {
                 taken: 0,
                 enqueued: 1,
             }),
-            Landed::No | Landed::Dropped => None,
+            Landed::No | Landed::Dropped | Landed::Lost => None,
         }
     }
 
@@ -481,7 +483,8 @@ impl OutboxOps {
     }
 
     pub fn publish_changed(&self, row: &Row) {
-        if row.state != State::Waiting {
+        let waking = row.state == State::Sending && self.shown(&row.id) == Some(Why::Waking);
+        if row.state != State::Waiting && !waking {
             self.set_shown(&row.id, None);
             self.set_folder(&row.id, None);
         }
@@ -531,6 +534,7 @@ impl OutboxOps {
     }
 
     pub fn publish_removed(&self, id: &str, session: &str, why: &str) {
+        self.forget_joint(id);
         self.settle.removed(id, why);
         self.set_note(id, None);
         self.set_shown(id, None);
@@ -821,7 +825,7 @@ impl OutboxOps {
         self.refuse_command(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
         let (_claim, fresh) = self.claim_to_edit(&row, from)?;
-        match self.change(&row.id, whose, || match fresh {
+        match self.change_untyped(&row.id, whose, from, || match fresh {
             true => self.store.edit_fresh(&row.id, text, from, now_ms()),
             false => self.store.edit_from(&row.id, text, from, now_ms()),
         })? {
@@ -845,7 +849,11 @@ impl OutboxOps {
         let now = self.now();
         let until = on.then_some(now + HOLD_LEASE_MS);
         let whose = if on { &Whose::Same } else { whose };
-        match self.change(&row.id, whose, || self.store.hold(&row.id, until, now))? {
+        let hold = || self.store.hold(&row.id, until, now);
+        match match on {
+            true => self.change_untyped(&row.id, whose, None, hold)?,
+            false => self.change(&row.id, whose, hold)?,
+        } {
             Change::Done => {}
             Change::Busy => return Err(self.busy_refusal(&row.id)),
             Change::Missing => return Err(bad(NO_MESSAGE)),
@@ -864,7 +872,8 @@ impl OutboxOps {
         if marked && (row.state != State::Unsure || row.why == Some(Why::TakenBack)) {
             return Err(bad(NOT_UNSURE));
         }
-        self.remove_row(&row, marked.then_some(State::Unsure), marked)
+        let from = args.get("from").and_then(Value::as_str);
+        self.remove_row(&row, from, marked)
     }
 
     fn discard(&self, args: &Value) -> Result<Value, ApiError> {
@@ -990,3 +999,7 @@ pub use resend::{Press, Resume};
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 mod tests;
+#[path = "untyped.rs"]
+mod untyped;
+pub(crate) use untyped::OpenSend;
+use untyped::Untyped;

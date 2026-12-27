@@ -626,9 +626,7 @@ impl SessionAsks {
                     .ok_or_else(|| "the session is gone".to_string())?;
                 match target.state {
                     TargetState::Resumable | TargetState::Stopped => Ok(()),
-                    TargetState::Unsure => {
-                        Err(notchling_locale::chat::session_resume_unsure().to_string())
-                    }
+                    TargetState::Unsure => Err(self.cannot_tell(&target).message),
                     TargetState::Continued => Err(self.went_on(&target).message),
                     TargetState::Running => Err("the session is already running".to_string()),
                     TargetState::Ended if target.tool == "notchling" => Ok(()),

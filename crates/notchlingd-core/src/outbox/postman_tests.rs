@@ -1,7 +1,7 @@
 use super::*;
 use crate::outbox_courier::Courier;
 use crate::outbox_testkit::{rig, rig_with, Options, Rig, BUSY, DIALOG, DRAFT, IDLE, NO_BOX, T0};
-use notchling_engine::outbox::{Facts, Kind, Tried, TryEnd, UNSURE_HOLD_MS};
+use notchling_engine::outbox::{Facts, Job, Kind, Tried, TryEnd, UNSURE_HOLD_MS};
 use notchling_engine::reply::exec::Failure;
 use notchling_engine::reply::keys;
 use notchling_engine::transcript::queue_state::QueueState;

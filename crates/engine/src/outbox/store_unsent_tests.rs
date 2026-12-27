@@ -1,4 +1,5 @@
 use super::*;
+use crate::sessions::fresh::ProcessId;
 use crate::sessions::testutil::TempDir;
 use crate::store;
 
@@ -145,5 +146,57 @@ fn a_message_taken_back_holds_nothing_and_an_older_daemon_still_reads_it() {
     assert_eq!(
         (again.state, again.why, again.unsent),
         (State::Queued, None, false)
+    );
+}
+
+#[test]
+fn a_message_a_dead_session_never_read_holds_like_an_unsure_one_and_an_older_daemon_reads_it() {
+    let tmp = TempDir::new("outbox-lost");
+    let store = OutboxStore::open(tmp.root()).unwrap();
+    let id = store.insert(&new("hi"), 1).unwrap().id;
+    let from = [State::Queued];
+    assert!(store
+        .set_state(&id, &from, State::Unsure, Some(Why::Lost), None, 4)
+        .unwrap());
+    let row = store.get(&id).unwrap().unwrap();
+    assert_eq!((row.state, row.why), (State::Unsure, Some(Why::Lost)));
+    assert_eq!(
+        (row.aside_ms, row.aside_at_ms),
+        (None, Some(4 + UNSURE_HOLD_MS))
+    );
+    let db = store::open(tmp.root()).unwrap();
+    let stored: String = db
+        .query_row("SELECT why FROM outbox WHERE id = ?1", [&id], |r| r.get(0))
+        .unwrap();
+    assert_eq!(stored, "dropped", "a word every daemon knows");
+    let queued = store.requeue(&id, &[State::Unsure], false, 5);
+    assert_eq!(queued, Ok(Change::Done));
+    let again = store.get(&id).unwrap().unwrap();
+    assert_eq!((again.why, again.unsent), (None, false));
+}
+
+#[test]
+fn a_row_keeps_the_process_that_held_it_for_that_try_only() {
+    let tmp = TempDir::new("outbox-held-by");
+    let store = OutboxStore::open(tmp.root()).unwrap();
+    let id = store.insert(&new("hi"), 1).unwrap().id;
+    let own = |start| ProcessId { pid: 100, start };
+    let taken = store.take(&id, 2).unwrap().unwrap();
+    assert!(!store.set_held_by(&taken, own(None)).unwrap(), "no start");
+    assert!(store.set_held_by(&taken, own(Some(7_421))).unwrap());
+    let to = |from: State, to: State, now| {
+        assert!(store.set_state(&id, &[from], to, None, None, now).unwrap());
+    };
+    to(State::Sending, State::InQueue, 3);
+    let held = || store.get(&id).unwrap().unwrap().held_by;
+    assert_eq!(held(), Some(own(Some(7_421))));
+    assert!(!store.set_held_by(&taken, own(Some(9))).unwrap(), "settled");
+    to(State::InQueue, State::Unsure, 4);
+    store.requeue(&id, &[State::Unsure], false, 5).unwrap();
+    store.take(&id, 6).unwrap().unwrap();
+    assert_eq!(
+        held(),
+        None,
+        "a newer try, by any daemon, has no holder yet"
     );
 }

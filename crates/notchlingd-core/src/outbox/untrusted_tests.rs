@@ -3,7 +3,7 @@ use crate::op_group::OpGroup;
 use crate::outbox_courier::JobFiles;
 use crate::outbox_ops::Press;
 use crate::outbox_testkit::{rig_with, Options, Rig, IDLE, T0};
-use notchling_engine::outbox::{State, Why, DONE_STOPS_AFTER_TRIES};
+use notchling_engine::outbox::{State, Why, DONE_STOPS_AFTER_TRIES, WAKE_AFTER_MS};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -147,6 +147,37 @@ fn an_ended_job_refused_for_trust_waits_instead_of_counting_tries_to_a_stop() {
     r.launched.refuses.store(false, Ordering::SeqCst);
     p.pass(r.at(T0 + 700_000));
     assert!(r.launched.runs.lock().unwrap().len() > runs);
+}
+
+#[test]
+fn a_dead_session_refused_for_trust_keeps_the_trust_button() {
+    let r = rig_with(Options::default());
+    let (_keep, cwd, dir) = folder(&r, "dead");
+    r.launched.refuses.store(true, Ordering::SeqCst);
+    *r.launched.says.lock().unwrap() = REASON.to_string();
+    r.files.set_state(IDLE, "working");
+    r.files.processes.lock().unwrap().remove(IDLE);
+    let row = r.send("job-idle", "hi");
+    let mut p = r.postmen.postman(IDLE);
+    let runs = || r.launched.runs.lock().unwrap().len();
+    let mut pass = |ms: i64| p.pass(r.at(T0 + ms));
+    for at in (0..=WAKE_AFTER_MS).step_by(1_000) {
+        pass(at);
+    }
+    for at in (WAKE_AFTER_MS..3 * WAKE_AFTER_MS).step_by(1_000) {
+        pass(at);
+        let wire = listed(&r, &row.id);
+        assert_eq!(wire["why"], "untrusted", "{at}");
+        assert_eq!(wire["folder"], cwd.as_str());
+    }
+    assert_eq!(runs(), 1, "no second respawn");
+    trust_in(&dir, &cwd);
+    r.launched.refuses.store(false, Ordering::SeqCst);
+    for at in (3 * WAKE_AFTER_MS..5 * WAKE_AFTER_MS).step_by(1_000) {
+        pass(at);
+    }
+    assert_eq!(runs(), 2);
+    assert_eq!(r.row(&row.id), None, "the reply went in");
 }
 
 #[test]

@@ -10,13 +10,19 @@ use rusqlite::{params, Connection, TransactionBehavior};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+#[path = "store_memory.rs"]
+mod memory;
+#[path = "store_part.rs"]
+mod part;
 #[path = "store_shown.rs"]
 mod shown;
+#[path = "store_stops.rs"]
+mod stops;
 
 const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, why, clear_box, \
     queued_ms, updated_ms, attempt_ms, seen_before, queued_before, tries, next_ms, noticed_ms, \
     anchor_file, anchor_slack_ms, aside_at_ms, aside_ms, hold_ms, joined, awaited, done_from, unsent, \
-    handed";
+    handed, held_by";
 
 const JOIN: &str = "\n\n";
 
@@ -92,8 +98,10 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         via: word(r, 7, "via", Via::parse)?,
         state,
         why: match why {
-            Some(_) if state == State::Unsure && unsent => Some(Why::TakenBack),
-            Some(text) => Some(Why::parse(&text).ok_or_else(|| column_error(9, "why"))?),
+            Some(text) => {
+                let why = Why::parse(&text).ok_or_else(|| column_error(9, "why"))?;
+                Some(why.never_in(state == State::Unsure && unsent))
+            }
             None => None,
         },
         clear_box: r.get::<_, i64>(10)? != 0,
@@ -119,6 +127,7 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
             .and_then(|n| u32::try_from(n).ok()),
         unsent,
         handed: r.get::<_, i64>(28)? != 0 || tries > 0,
+        held_by: shown::held_in(r.get(29)?, r.get(13)?),
     })
 }
 
@@ -161,12 +170,6 @@ impl OutboxStore {
         Ok(OutboxStore {
             db: Mutex::new(store::open(data_dir)?),
         })
-    }
-
-    pub fn in_memory_for_tests() -> OutboxStore {
-        let db = Connection::open_in_memory().expect("in-memory database");
-        store::migrate(&db).expect("migrate");
-        OutboxStore { db: Mutex::new(db) }
     }
 
     pub fn run_sql_for_tests(&self, sql: &str) {
@@ -390,7 +393,7 @@ impl OutboxStore {
             "UPDATE outbox SET state = ?2, why = ?3, next_ms = ?4, updated_ms = ?5,
                  aside_at_ms = ?6, aside_ms = NULL,
                  strike = CASE WHEN ?2 = 'unsure' THEN 1 ELSE strike END,
-                 unsent = CASE WHEN ?2 IN ('waiting', 'sending', 'queued') THEN unsent ELSE 0 END
+                 unsent = CASE WHEN ?2 IN ('waiting', 'sending', 'queued') THEN unsent ELSE ?10 END
              WHERE id = ?1 AND state IN ({})
                AND (?7 IS NULL OR (updated_ms = ?7 AND state = ?8 AND tries = ?9))",
             states(from)
@@ -407,7 +410,8 @@ impl OutboxStore {
                     aside_at,
                     seen.map(|seen| seen.updated_ms),
                     seen.map(|seen| seen.state.as_str()),
-                    seen.map(|seen| i64::from(seen.tries))
+                    seen.map(|seen| i64::from(seen.tries)),
+                    i64::from(why == Some(Why::Lost))
                 ],
             )
             .map_err(db_err)?;

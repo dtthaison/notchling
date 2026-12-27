@@ -138,5 +138,5 @@ fn a_session_on_another_machine_gets_no_attach_buttons() {
 fn the_copy_button_has_a_label_and_an_id_and_asks_the_daemon_for_nothing() {
     assert_eq!(button_label(Button::CopyAttach), "Copy Attach Command");
     assert_eq!(button_id(Button::CopyAttach), "outbox-copy-attach");
-    assert!(Button::CopyAttach.request("o1", SESSION).is_none());
+    assert!(Button::CopyAttach.request("o1", SESSION, "hi").is_none());
 }

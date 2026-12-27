@@ -24,7 +24,8 @@ use crate::actions::SendFailure;
 use crate::chat::claude_picker::Picks;
 use crate::chat::data::{Session, Tool};
 use crate::chat::outbox::{
-    deliver, drop_covered, forget, hidden_by_bubbles, hidden_queued, unbubbled_entries, Bubble,
+    deliver, drop_covered, forget, hidden_by_bubbles, hidden_queued, unbubbled_entries, waiting_in,
+    Bubble,
 };
 use crate::chat::outgoing::Outgoing;
 use crate::chat::prompts::is_dialog;
@@ -268,9 +269,10 @@ impl ChatView {
         if self.open_subagent.is_some() {
             return tail_rows(&shown.queued, None, &[], &[], false);
         }
+        let queued = waiting_in(self.selected_session().map(|s| &s.agent), &shown.queued);
         let hidden = match (&self.outbox_preview, self.selected_session()) {
             (None, Some(session)) => {
-                hidden_queued(&shown.queued, &self.source.outbox_rows(&session.agent))
+                hidden_queued(queued, &self.source.outbox_rows(&session.agent))
             }
             _ => None,
         };
@@ -281,9 +283,8 @@ impl ChatView {
         let queue: Vec<String> = if self.outbox_preview.is_some() {
             Vec::new()
         } else {
-            let folded = hidden_by_bubbles(&shown.queued, &bubbles);
-            shown
-                .queued
+            let folded = hidden_by_bubbles(queued, &bubbles);
+            queued
                 .iter()
                 .enumerate()
                 .filter(|(at, _)| !folded.contains(at))
@@ -291,7 +292,7 @@ impl ChatView {
                 .collect()
         };
         let hidden = hidden.and_then(|at| {
-            let folded = hidden_by_bubbles(&shown.queued, &bubbles);
+            let folded = hidden_by_bubbles(queued, &bubbles);
             let before = folded.iter().filter(|f| **f < at).count();
             (!folded.contains(&at)).then_some(at - before)
         });

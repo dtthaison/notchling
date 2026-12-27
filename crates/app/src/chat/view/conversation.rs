@@ -1,5 +1,6 @@
 use notchling_locale as t;
 use std::cell::Cell;
+use std::rc::Rc;
 
 use gpui::{
     div, point, prelude::*, px, relative, AnyElement, App, BoxShadow, Context, Div, MouseButton,
@@ -153,8 +154,9 @@ struct Look<'a> {
 }
 
 fn outbox_status(bubble: &OutboxBubble, chat: &WeakEntity<ChatView>, a: Appearance) -> Div {
+    let shown: Rc<str> = Rc::from(bubble.text.as_str());
     let buttons = bubble.buttons.iter().map(|&kind| {
-        let (id, to) = (bubble.id.clone(), chat.clone());
+        let (id, to, shown) = (bubble.id.clone(), chat.clone(), shown.clone());
         let ink = if outbox_rows::is_main(kind) {
             ButtonKind::Secondary
         } else {
@@ -169,7 +171,7 @@ fn outbox_status(bubble: &OutboxBubble, chat: &WeakEntity<ChatView>, a: Appearan
         )
         .flex_shrink_0()
         .on_click(move |_, _, cx| {
-            to.update(cx, |view, cx| view.outbox_press(&id, kind, cx))
+            to.update(cx, |view, cx| view.outbox_press(&id, kind, &shown, cx))
                 .ok();
         })
     });

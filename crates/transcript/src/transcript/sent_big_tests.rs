@@ -228,7 +228,7 @@ fn a_queued_entry_stays_listed_under_big_tool_results() {
     let state = queue_state(&path).unwrap();
     assert_eq!(state.waiting, vec![text.to_string()]);
     assert_eq!(
-        queue_lists(&path, &message(text)).map(|l| l.waits),
+        queue_lists(&path, &message(text), None).map(|l| l.waits),
         Some(true)
     );
 }
@@ -253,14 +253,14 @@ fn a_picture_entry_stays_listed_under_blobs_and_leaves_on_its_own_big_line() {
     ];
     let (_dir, path) = write(&lines);
     assert_eq!(
-        queue_lists(&path, &picture(text)).map(|l| l.waits),
+        queue_lists(&path, &picture(text), None).map(|l| l.waits),
         Some(true)
     );
     lines.push(big_prompt_line(text, 21));
     lines.push(blob(900_000));
     let (_dir, path) = write(&lines);
     assert_eq!(
-        queue_lists(&path, &picture(text)).map(|l| l.waits),
+        queue_lists(&path, &picture(text), None).map(|l| l.waits),
         Some(false),
         "the 900 KB typed line that names the entry takes it, however big"
     );
@@ -386,7 +386,7 @@ fn an_unchanged_file_is_read_once_and_a_changed_one_again() {
     assert_eq!(count_since(&path, &message(text), since(18)), seen(1, 0));
     assert_eq!(count_since(&path, &message(text), since(18)), seen(1, 0));
     assert_eq!(
-        queue_lists(&path, &message(text)).map(|l| l.waits),
+        queue_lists(&path, &message(text), None).map(|l| l.waits),
         Some(true)
     );
     assert_eq!(
@@ -429,7 +429,7 @@ fn an_oversized_attachment_that_leads_with_its_type_is_kept() {
         "a 700 KB attachment written as {{\"type\":\"attachment\",...}} is a take"
     );
     assert_eq!(
-        queue_lists(&path, &picture(text)).map(|l| l.waits),
+        queue_lists(&path, &picture(text), None).map(|l| l.waits),
         Some(false)
     );
 }

@@ -3,12 +3,13 @@ use crate::outbox_courier::{live_files, real_clock, Clock, JobFiles};
 use crate::outbox_postman::{Baseline, Verifier};
 use crate::outbox_running::still_runs;
 use notchling_engine::outbox::{
-    line_within, queued_verdict, typed_command, verdict, Anchor, QueuedVerdict, Row, State,
+    line_within, queued_verdict, typed_command, verdict, Anchor, Listed, QueuedVerdict, Row, State,
     Verdict, Why, GONE_AFTER_MS, QUEUE_LINE_MS, VERIFY_LOOK_MS, VERIFY_WATCH_MS,
 };
+use notchling_engine::sessions::fresh::{Held, Holder, ProcessId};
 use notchling_engine::sessions::{Agent, Roots};
 use notchling_engine::transcript::message::Message;
-use notchling_engine::transcript::queue_state::{queue_lists, QueueState};
+use notchling_engine::transcript::queue_state::{queue_lists, Listing, QueueState};
 use notchling_engine::transcript::sent::Seen;
 use notchling_platform::watch::{Batch, WatchConfig, Watcher};
 use std::collections::{HashMap, HashSet};
@@ -20,6 +21,7 @@ use std::time::{Duration, SystemTime};
 
 pub const SINCE_BEFORE_MS: i64 = 2_000;
 pub const OWN_LINE_MS: i64 = 600_000;
+pub const LOOK_GAP_MS: i64 = 10_000;
 const SLICE_MS: i64 = 250;
 const WATCH: WatchConfig = WatchConfig {
     poll: Duration::from_secs(1),
@@ -146,17 +148,19 @@ impl Pause for RealPause {
     }
 }
 
+type Read = (String, u64, Option<SystemTime>, Option<i64>);
+
 #[derive(Default)]
 struct Watch {
     path: Option<String>,
     agent: Option<Agent>,
     message: Option<Message>,
-    read: Option<(String, u64, Option<SystemTime>)>,
+    read: Option<Read>,
     seen: Option<Seen>,
-    listed: bool,
-    left_ms: Option<i64>,
-    process: Option<(u32, Option<i64>)>,
+    listing: Listing,
+    process: Option<ProcessId>,
     changed: bool,
+    looked_ms: Option<i64>,
     missing_since: Option<i64>,
     gone_since: Option<i64>,
 }
@@ -218,7 +222,7 @@ impl TranscriptVerifier {
         lock(&self.watches).remove(id)
     }
 
-    fn refresh(&self, row: &Row, watch: &mut Watch, before: Seen, now_ms: i64) -> bool {
+    fn refresh(&self, row: &Row, watch: &mut Watch, before: Seen, now_ms: i64) -> Listed {
         let agent = self.files.row(&row.session);
         let state = self.files.state(&row.session);
         if let Some(agent) = &agent {
@@ -227,8 +231,46 @@ impl TranscriptVerifier {
             }
             watch.agent = Some(agent.clone());
         }
-        let missing = agent.is_none() && state.is_none();
-        watch.missing_since = match (missing, watch.missing_since) {
+        let Held { holder, status } = self.files.held(&row.session);
+        if let Some(process) = holder.process() {
+            let first = *watch.process.get_or_insert(row.held_by.unwrap_or(process));
+            watch.changed |= process.is_other(first);
+        }
+        let its_own = |own: ProcessId| row.held_by.is_some_and(|by| by.is_surely(own));
+        let alive = !watch.changed && holder.process().is_some_and(its_own);
+        let gone = watch.changed || holder == Holder::Gone;
+        let over = gone || state.as_deref() == Some("stopped");
+        if let (Some(path), Some(agent)) = (watch.path.clone(), watch.agent.clone()) {
+            let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+            let folder = Path::new(&path)
+                .parent()
+                .and_then(|dir| std::fs::metadata(dir).ok())
+                .and_then(|meta| meta.modified().ok());
+            let since_ms = holder.queue_since();
+            let read = Some((path.clone(), size, folder, since_ms));
+            if watch.read != read {
+                let message = watch.message.get_or_insert_with(|| message_of(row));
+                let pending = is_clear(message) && self.files.successor_pending(&agent, &path);
+                let (files, since) = (self.files.as_ref(), (before, None));
+                watch.seen = count_anchored(files, &agent, &path, row, message, since);
+                watch.listing = listing_of(row, &path, message, since_ms);
+                watch.read = read.filter(|_| !pending);
+            }
+        }
+        let Listing { waits, lost, .. } = watch.listing;
+        let unseen = alive && watch.seen.is_none();
+        let waits = waits || unseen || (alive && lost);
+        let at_rest = match status.as_deref() {
+            Some("idle") => waits,
+            Some("shell") => unseen,
+            _ => false,
+        };
+        let slept = |last: i64| (now_ms - last).abs() > LOOK_GAP_MS;
+        if watch.looked_ms.replace(now_ms).is_some_and(slept) {
+            (watch.missing_since, watch.gone_since) = (None, None);
+        }
+        let unread = holder == Holder::Unread || (agent.is_none() && state.is_none());
+        watch.missing_since = match (unread || at_rest, watch.missing_since) {
             (false, _) => None,
             (true, since) => Some(since.unwrap_or(now_ms)),
         };
@@ -236,43 +278,39 @@ impl TranscriptVerifier {
             .missing_since
             .map(|since| since + GONE_AFTER_MS)
             .filter(|at| now_ms >= *at);
-        let stopped = state.as_deref() == Some("stopped");
-        match (watch.process, self.files.process(&row.session)) {
-            (Some(first), Some(now)) => watch.changed |= first != now,
-            (None, now) => watch.process = now,
-            (Some(_), None) => {}
-        }
-        let changed = watch.changed;
-        if let (Some(path), Some(agent)) = (watch.path.clone(), watch.agent.clone()) {
-            let size = std::fs::metadata(&path).map_or(0, |m| m.len());
-            let folder = Path::new(&path)
-                .parent()
-                .and_then(|dir| std::fs::metadata(dir).ok())
-                .and_then(|meta| meta.modified().ok());
-            let read = Some((path.clone(), size, folder));
-            if watch.read != read {
-                let message = watch.message.get_or_insert_with(|| message_of(row));
-                let pending = is_clear(message) && self.files.successor_pending(&agent, &path);
-                let (files, since) = (self.files.as_ref(), (before, None));
-                watch.seen = count_anchored(files, &agent, &path, row, message, since);
-                let listing = queue_lists(&path, message).unwrap_or_default();
-                (watch.listed, watch.left_ms) = (listing.waits, listing.left_ms);
-                watch.read = read.filter(|_| !pending);
-            }
-        }
-        let runs = still_runs(self.files.as_ref(), row, || watch.left_ms, now_ms);
-        let held = watch.listed || runs;
-        let still = held && !stopped && !changed && vanished_at.is_none();
+        let runs = still_runs(row, || status, || watch.listing.left_ms, now_ms);
+        let held = waits || runs;
+        let still = held && !over && vanished_at.is_none();
         if still {
             watch.gone_since = None;
         } else if watch.gone_since.is_none() {
-            let only_vanished = held && !stopped && !changed;
+            let only_vanished = held && !over;
             watch.gone_since = Some(match (only_vanished, vanished_at) {
                 (true, Some(at)) => at,
                 _ => now_ms,
             });
         }
-        still
+        match (still, lost && gone) {
+            (true, _) => Listed::Waits,
+            (false, true) => Listed::Lost,
+            (false, false) => Listed::Left,
+        }
+    }
+}
+
+fn listing_of(row: &Row, path: &str, message: &Message, since_ms: Option<i64>) -> Listing {
+    let read = |file: &str| queue_lists(file, message, since_ms).unwrap_or_default();
+    let listing = read(path);
+    let earlier = row
+        .anchor
+        .as_ref()
+        .and_then(|anchor| anchor.file.as_deref());
+    match earlier.filter(|file| *file != path && !listing.waits) {
+        Some(file) => Listing {
+            lost: listing.lost || (!listing.again && read(file).lost),
+            ..listing
+        },
+        None => listing,
     }
 }
 
@@ -323,7 +361,8 @@ impl Verifier for TranscriptVerifier {
                 .and_then(|(agent, path)| count_anchored(files, agent, path, row, &message, since));
             let within = line_within(seen, before);
             let due = now - entered_ms >= QUEUE_LINE_MS;
-            let runs = !within && due && still_runs(files, row, || None, now);
+            let runs =
+                !within && due && still_runs(row, || files.status(&row.session), || None, now);
             if !noted && (within || due) {
                 if !runs {
                     self.safe.note(&row.session, within);
@@ -340,8 +379,7 @@ impl Verifier for TranscriptVerifier {
                     let watch = Watch {
                         path: found.as_ref().map(|(_, path)| path.clone()),
                         agent: found.as_ref().map(|(agent, _)| agent.clone()),
-                        listed: true,
-                        process: self.files.process(&row.session),
+                        process: self.files.holder(&row.session).process(),
                         ..Watch::default()
                     };
                     self.put(&row.id, watch);
@@ -370,8 +408,8 @@ impl Verifier for TranscriptVerifier {
 
     fn watch(&self, row: &Row, before: Seen, now_ms: i64) -> QueuedVerdict {
         let mut watch = self.take(&row.id).unwrap_or_default();
-        let still = self.refresh(row, &mut watch, before, now_ms);
-        let judged = queued_verdict(watch.seen, before, still, watch.gone_since, now_ms);
+        let listed = self.refresh(row, &mut watch, before, now_ms);
+        let judged = queued_verdict(watch.seen, before, listed, watch.gone_since, now_ms);
         if judged == QueuedVerdict::Stay {
             self.put(&row.id, watch);
         }
@@ -410,6 +448,11 @@ impl Verifier for TranscriptVerifier {
         }
     }
 
+    fn held_by(&self, row: &Row) -> Option<ProcessId> {
+        let watches = lock(&self.watches);
+        watches.get(&row.id).and_then(|watch| watch.process)
+    }
+
     fn forget(&self, id: &str) {
         self.take(id);
     }
@@ -422,6 +465,10 @@ impl Verifier for TranscriptVerifier {
 #[cfg(test)]
 #[path = "verify_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "dead_queue_tests.rs"]
+mod dead_queue_tests;
 
 #[cfg(test)]
 #[path = "late_tests.rs"]

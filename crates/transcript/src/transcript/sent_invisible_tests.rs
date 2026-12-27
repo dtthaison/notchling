@@ -201,11 +201,11 @@ fn a_waiting_entry_is_listed_for_its_message_through_zero_width_spaces() {
     let sent = words().join(&ZWSP.to_string());
     let (_dir, path) = write(&[enqueue(&words().concat(), 45)]);
     assert_eq!(
-        queue_lists(&path, &plain(&sent)).map(|l| l.waits),
+        queue_lists(&path, &plain(&sent), None).map(|l| l.waits),
         Some(true)
     );
     assert_eq!(
-        queue_lists(&path, &plain("carry the blue lamp")).map(|l| l.waits),
+        queue_lists(&path, &plain("carry the blue lamp"), None).map(|l| l.waits),
         Some(false)
     );
 }

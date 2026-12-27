@@ -89,6 +89,7 @@ fn holds_the_line(status: &Status) -> Option<bool> {
         | Status::NotFound
         | Status::QueuedInSession(_)
         | Status::QueuedWhileCompacting(_)
+        | Status::NeverRead(Some(_))
         | Status::Editing
         | Status::NeedsAnswer => Some(false),
         _ => None,

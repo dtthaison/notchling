@@ -11,6 +11,7 @@ pub(crate) const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("outbox", "woke", "INTEGER NOT NULL DEFAULT 0"),
     ("outbox", "unsent", "INTEGER NOT NULL DEFAULT 0"),
     ("outbox", "handed", "INTEGER NOT NULL DEFAULT 0"),
+    ("outbox", "held_by", "TEXT"),
     ("consents", "request", "TEXT NOT NULL DEFAULT 'null'"),
     ("consents", "extended", "INTEGER NOT NULL DEFAULT 0"),
     ("consents", "note", "TEXT"),

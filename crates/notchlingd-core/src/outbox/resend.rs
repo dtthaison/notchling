@@ -28,6 +28,18 @@ impl OutboxOps {
             .any(|other| other.n < row.n && other.state == State::Stopped))
     }
 
+    fn restart(&self, row: &Row, clear_box: bool, now: i64) -> Result<Change, String> {
+        let held = self.store.get(&row.id)?.and_then(|now| now.hold_ms);
+        let meanwhile = held.filter(|_| held != row.hold_ms);
+        let done = self
+            .store
+            .restart(&row.id, &[State::Stopped], clear_box, now)?;
+        match (done, meanwhile) {
+            (Change::Done, Some(until)) => self.store.hold(&row.id, Some(until), now),
+            _ => Ok(done),
+        }
+    }
+
     fn resend_by(&self, args: &Value, whose: &Whose, press: Press) -> Result<Value, ApiError> {
         let row = self.row(args)?;
         self.refuse_command(row.tool, &row.text)?;
@@ -57,7 +69,7 @@ impl OutboxOps {
         };
         let now = now_ms();
         match self.change(&row.id, whose, || match from {
-            State::Stopped => self.store.restart(&row.id, &[from], clear_box, now),
+            State::Stopped => self.restart(&row, clear_box, now),
             _ => self.store.requeue(&row.id, &[from], clear_box, now),
         })? {
             Change::Done => {}

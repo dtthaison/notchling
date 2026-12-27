@@ -65,6 +65,22 @@ fn an_unsure_head_counts_down_and_keeps_both_buttons() {
 }
 
 #[test]
+fn a_lost_head_counts_down_like_an_unsure_one() {
+    let mut lost = holding(500_000);
+    lost["why"] = json!("lost");
+    let row = |wire: &Value| bubble(&OutboxRow::from_wire(wire).unwrap());
+    let shown = row(&lost);
+    assert_eq!(shown.buttons, vec![Button::Retry, Button::Remove]);
+    let said = "Not sent: the session ended before reading it";
+    assert_eq!(
+        bubble_line(&shown, 500_000 - 102_000),
+        format!("{said} · Next messages go in 1:42")
+    );
+    lost["asideMs"] = json!(500_000);
+    assert_eq!(bubble_line(&row(&lost), 500_000), said);
+}
+
+#[test]
 fn the_countdown_reads_minutes_and_seconds() {
     assert_eq!(countdown(120_000, 0), "2:00");
     assert_eq!(countdown(61_001, 0), "1:02");
@@ -205,7 +221,7 @@ fn the_other_waiting_reasons_read_as_the_design_words() {
 
 #[test]
 fn mark_as_sent_asks_for_a_removal_that_says_it_was_sent_and_retry_for_a_resend() {
-    let marked = Button::MarkAsSent.request("o1", SESSION).unwrap();
+    let marked = Button::MarkAsSent.request("o1", SESSION, "hi").unwrap();
     assert_eq!(
         (marked.op, marked.args),
         (
@@ -213,7 +229,7 @@ fn mark_as_sent_asks_for_a_removal_that_says_it_was_sent_and_retry_for_a_resend(
             json!({"id": "o1", "session": SESSION, "sent": true})
         )
     );
-    let retry = Button::Retry.request("o1", SESSION).unwrap();
+    let retry = Button::Retry.request("o1", SESSION, "hi").unwrap();
     assert_eq!(retry.op, "outbox.resend");
 }
 

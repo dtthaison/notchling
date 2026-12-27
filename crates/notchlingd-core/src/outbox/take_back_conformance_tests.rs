@@ -36,6 +36,14 @@ impl Hosted for Host {
         false
     }
 
+    fn open(&self, _id: &str) -> bool {
+        true
+    }
+
+    fn answers(&self, _id: &str) -> bool {
+        true
+    }
+
     fn prompt(
         &self,
         _id: &str,

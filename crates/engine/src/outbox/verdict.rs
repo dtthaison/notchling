@@ -14,6 +14,14 @@ pub enum QueuedVerdict {
     Sent,
     Stay,
     Unsure,
+    Lost,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listed {
+    Waits,
+    Left,
+    Lost,
 }
 
 pub fn verdict(seen: Option<Seen>, before: Seen, since_return_ms: i64) -> Verdict {
@@ -28,19 +36,18 @@ pub fn verdict(seen: Option<Seen>, before: Seen, since_return_ms: i64) -> Verdic
 pub fn queued_verdict(
     seen: Option<Seen>,
     before: Seen,
-    still_listed: bool,
+    listed: Listed,
     gone_since_ms: Option<i64>,
     now_ms: i64,
 ) -> QueuedVerdict {
     if seen.is_some_and(|now| now.taken > before.taken) {
         return QueuedVerdict::Sent;
     }
-    if still_listed {
-        return QueuedVerdict::Stay;
-    }
-    match gone_since_ms {
-        Some(since) if now_ms - since >= VERIFY_LOOK_MS => QueuedVerdict::Unsure,
-        _ => QueuedVerdict::Stay,
+    let due = gone_since_ms.is_some_and(|since| now_ms - since >= VERIFY_LOOK_MS);
+    match listed {
+        Listed::Left if due => QueuedVerdict::Unsure,
+        Listed::Lost if due => QueuedVerdict::Lost,
+        Listed::Waits | Listed::Left | Listed::Lost => QueuedVerdict::Stay,
     }
 }
 

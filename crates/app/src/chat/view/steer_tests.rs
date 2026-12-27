@@ -162,7 +162,7 @@ fn steer_takes_the_message_back_then_resends_it_as_a_steer(cx: &mut TestAppConte
     let row = selected(&chat, &mut window);
     steer(&chat, &mut window, &row);
     let calls = calls.lock().unwrap().clone();
-    let take_back = Request::outbox_remove("o1", "n1");
+    let take_back = Request::outbox_remove("o1", "n1", "go left");
     let send = Request::send(&row, "go left").with_delivery("steer");
     assert_eq!(calls.len(), 2);
     assert_eq!(
@@ -529,14 +529,14 @@ fn edit_does_not_start_while_a_steer_is_in_flight(cx: &mut TestAppContext) {
     window.update(|_, cx| {
         chat.update(cx, |view, cx| {
             view.steer_text("o1", "n1", &row, "go left".to_owned(), cx);
-            view.outbox_press("o2", crate::chat::outbox::Button::Edit, cx);
+            view.outbox_press("o2", crate::chat::outbox::Button::Edit, "", cx);
             assert!(view.tools.editing.is_none());
         })
     });
     settle(&mut window);
     window.update(|_, cx| {
         chat.update(cx, |view, cx| {
-            view.outbox_press("o2", crate::chat::outbox::Button::Edit, cx);
+            view.outbox_press("o2", crate::chat::outbox::Button::Edit, "", cx);
             assert!(view.tools.editing.is_some());
         })
     });

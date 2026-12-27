@@ -126,6 +126,13 @@ fn unsay_leaves_a_message_that_may_already_be_in_the_session() {
     assert_eq!(b.state(&row.id), Some(State::Unsure));
 }
 
+fn looks(b: &Bench, p: &mut Postman, (from, to): (i64, i64)) {
+    let steps = usize::try_from(TICK_MS).unwrap();
+    for at in (from..=to).step_by(steps) {
+        p.pass(b.at(at));
+    }
+}
+
 #[test]
 fn a_queued_line_that_never_shows_in_the_transcript_becomes_unsure() {
     let (b, mut p) = bench();
@@ -134,9 +141,10 @@ fn a_queued_line_that_never_shows_in_the_transcript_becomes_unsure() {
     p.pass(b.at(T0));
     assert_eq!(b.state(&row.id), Some(State::InQueue));
     b.host.set(&row.id, Landed::No);
-    p.pass(b.at(T0 + TICK_MS));
+    let from = T0 + TICK_MS;
+    looks(&b, &mut p, (from, from + VERIFY_LOOK_MS - TICK_MS));
     assert_eq!(b.state(&row.id), Some(State::InQueue));
-    p.pass(b.at(T0 + 2 * TICK_MS + VERIFY_LOOK_MS));
+    p.pass(b.at(from + VERIFY_LOOK_MS));
     assert_eq!(b.state(&row.id), Some(State::Unsure));
     let why = b.row(&row.id).unwrap().why;
     assert_eq!(
@@ -157,7 +165,20 @@ fn a_line_that_shows_up_late_resets_the_wait() {
     b.host.set(&row.id, Landed::Queued);
     p.pass(b.at(T0 + 2 * TICK_MS));
     b.host.set(&row.id, Landed::No);
-    p.pass(b.at(T0 + 3 * TICK_MS + VERIFY_LOOK_MS - 1));
+    let from = T0 + 3 * TICK_MS;
+    looks(&b, &mut p, (from, from + VERIFY_LOOK_MS - TICK_MS));
+    assert_eq!(b.state(&row.id), Some(State::InQueue));
+}
+
+#[test]
+fn a_line_missing_before_the_mac_slept_gets_a_fresh_wait_after_it() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    let row = b.send("slept", None);
+    p.pass(b.at(T0));
+    b.host.set(&row.id, Landed::No);
+    p.pass(b.at(T0 + TICK_MS));
+    p.pass(b.at(T0 + 480 * 60_000));
     assert_eq!(b.state(&row.id), Some(State::InQueue));
 }
 
@@ -178,6 +199,27 @@ fn plain_messages_still_join() {
     b.send("two", None);
     p.pass(b.at(T0));
     assert_eq!(texts(&b), vec!["one\n\ntwo".to_string()]);
+}
+
+#[test]
+fn a_joined_message_in_the_host_queue_is_removed_whole_or_not_at_all() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    let one = b.send("one", None);
+    b.send("two", None);
+    p.pass(b.at(T0));
+    assert_eq!(b.state(&one.id), Some(State::InQueue));
+    let remove = |from: &str| {
+        let args = json!({"id": one.id, "from": from});
+        b.outbox.call(&app(), ops::OUTBOX_REMOVE, &args)
+    };
+    let refused = remove("one").unwrap_err();
+    assert_eq!(refused.message, notchling_engine::outbox::CHANGED);
+    assert_eq!(b.state(&one.id), Some(State::InQueue), "two is still in it");
+    assert!(b.host.taken_back.lock().unwrap().is_empty());
+    assert_eq!(remove("one\n\ntwo").unwrap(), json!({"removed": true}));
+    assert_eq!(b.row(&one.id), None);
+    assert_eq!(*b.host.taken_back.lock().unwrap(), vec![one.id.clone()]);
 }
 
 #[test]
@@ -259,8 +301,10 @@ fn a_line_that_never_came_gets_a_fresh_wait_when_the_message_goes_again() {
     let host: Arc<dyn Hosted> = b.host.clone();
     let nap: Nap = Arc::new(|_| {});
     let verifier = HostedVerifier::with_parts(host, Arc::new(|| T0), nap);
-    let first = verifier.watch(&row, Seen::default(), T0);
-    assert!(matches!(first, QueuedVerdict::Stay));
+    for at in (0..VERIFY_LOOK_MS).step_by(10_000) {
+        let early = verifier.watch(&row, Seen::default(), T0 + at);
+        assert!(matches!(early, QueuedVerdict::Stay));
+    }
     let late = verifier.watch(&row, Seen::default(), T0 + VERIFY_LOOK_MS);
     assert!(matches!(late, QueuedVerdict::Unsure));
     let again = verifier.watch(&row, Seen::default(), T0 + VERIFY_LOOK_MS + 1);
@@ -449,4 +493,30 @@ fn a_waiting_row_the_host_never_saw_is_removed_locally() {
     );
     assert!(b.host.taken_back.lock().unwrap().is_empty());
     assert_eq!(b.row(&row.id), None);
+}
+
+#[test]
+fn a_queued_message_whose_host_died_is_lost_and_retry_sends_it_once() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    let row = b.send("x", None);
+    p.pass(b.at(T0));
+    b.host.closed.store(true, Ordering::SeqCst);
+    b.host.apart.store(true, Ordering::SeqCst);
+    let mut wait = |from: i64| {
+        for at in (from..=from + 2 * VERIFY_LOOK_MS).step_by(TICK_MS as usize) {
+            p.pass(b.at(at));
+        }
+        b.row(&row.id).map(|row| (row.state, row.why))
+    };
+    let held = wait(T0 + TICK_MS);
+    assert_eq!(held, Some((State::InQueue, None)), "a terminal hosts it");
+    b.host.apart.store(false, Ordering::SeqCst);
+    b.host.working.store(false, Ordering::SeqCst);
+    let ended = wait(T0 + 3 * VERIFY_LOOK_MS);
+    assert_eq!(ended, Some((State::Unsure, Some(Why::Lost))));
+    assert_eq!(b.host.calls(), 1, "never sent again by itself");
+    b.call(ops::OUTBOX_RESEND, json!({"id": row.id})).unwrap();
+    assert_eq!(wait(T0 + 6 * VERIFY_LOOK_MS), None, "Retry sends it");
+    assert_eq!(b.host.calls(), 2);
 }

@@ -98,6 +98,7 @@ pub enum Status {
     Queued,
     QueuedRetry,
     CantWake(Option<String>),
+    Waking,
     NeedsTrust(String),
     Checking,
     Unreadable,
@@ -117,6 +118,7 @@ pub enum Status {
     MayBeIn,
     MayBeInHolding(i64),
     NotSent,
+    NeverRead(Option<i64>),
     AnswerUnseen,
     BoxHasText(String),
     BoxHoldsThis,
@@ -142,7 +144,7 @@ pub enum Button {
 }
 
 impl Button {
-    pub fn request(self, id: &str, session: &str) -> Option<Request> {
+    pub fn request(self, id: &str, session: &str, shown: &str) -> Option<Request> {
         match self {
             Button::Edit
             | Button::ShowTerminal
@@ -151,7 +153,7 @@ impl Button {
             | Button::TrustFolder
             | Button::Steer
             | Button::StopCommand => None,
-            Button::Remove | Button::TakeBack => Some(Request::outbox_remove(id, session)),
+            Button::Remove | Button::TakeBack => Some(Request::outbox_remove(id, session, shown)),
             Button::MarkAsSent => Some(Request::outbox_mark_sent(id, session)),
             Button::Retry => Some(Request::outbox_resend(id, session, false, false)),
             Button::ClearBoxAndSend => Some(Request::outbox_resend(id, session, true, false)),
@@ -194,7 +196,11 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             Status::NeedsTrust(row.folder.clone().unwrap_or_default()),
             vec![Button::TrustFolder, Button::Edit, Button::Remove],
         ),
-        State::Waiting if matches!(row.why, Some(Why::Wake | Why::Untrusted)) => (
+        State::Waiting if row.why == Some(Why::Wake) => (
+            Status::CantWake(row.error.clone()),
+            vec![Button::Retry, Button::Edit, Button::Remove],
+        ),
+        State::Waiting if row.why == Some(Why::Untrusted) => (
             Status::CantWake(row.error.clone()),
             vec![Button::Edit, Button::Remove],
         ),
@@ -202,6 +208,7 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             let status = match row.why {
                 Some(Why::Retry) => Status::QueuedRetry,
                 Some(Why::Checking) => Status::Checking,
+                Some(Why::Waking) => Status::Waking,
                 Some(Why::Dialog) => Status::WaitingDialog,
                 Some(Why::Turn) => Status::WaitsForTurn,
                 Some(Why::Queue) => Status::WaitsForQueue(row.tool),
@@ -210,9 +217,10 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             (status, vec![Button::Edit, Button::Remove])
         }
         State::Sending => {
-            let status = match row.is_starting() {
-                true => Status::Sent,
-                false => Status::Sending,
+            let status = match row.why {
+                _ if row.is_starting() => Status::Sent,
+                Some(Why::Waking) => Status::Waking,
+                _ => Status::Sending,
             };
             let take_back = row.take_back.then_some(Button::TakeBack);
             (status, take_back.into_iter().collect())
@@ -228,6 +236,13 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
         ),
         State::Unsure if row.is_taken_back() => {
             (Status::NotSent, vec![Button::Retry, Button::Remove])
+        }
+        State::Unsure if row.why == Some(Why::Lost) => {
+            let holds = row.aside_at_ms.filter(|_| row.aside_ms.is_none());
+            (
+                Status::NeverRead(holds),
+                vec![Button::Retry, Button::Remove],
+            )
         }
         State::Unsure => {
             let status = match (row.aside_ms, row.aside_at_ms) {
@@ -331,6 +346,13 @@ fn shown_by_transcript(row: &OutboxRow, turns: &mut Turns) -> bool {
     turns.take(&Wanted::of(&row.text), since as f64)
 }
 
+pub fn waiting_in<'a>(agent: Option<&Agent>, queued: &'a [String]) -> &'a [String] {
+    match agent.is_some_and(Agent::rests) {
+        true => &[],
+        false => queued,
+    }
+}
+
 pub fn hidden_queued(queued: &[String], rows: &[OutboxRow]) -> Option<usize> {
     let held = rows.iter().find(|r| r.state == State::InQueue)?;
     let pictured = input_box::Pictured::of(&held.text);
@@ -361,7 +383,9 @@ pub fn hidden_by_bubbles(queued: &[String], bubbles: &[Bubble]) -> Vec<usize> {
     for status_is_sent in [false, true] {
         for bubble in bubbles {
             let wanted = match bubble.status {
-                Status::QueuedInSession(_) | Status::QueuedWhileCompacting(_) => !status_is_sent,
+                Status::QueuedInSession(_)
+                | Status::QueuedWhileCompacting(_)
+                | Status::NeverRead(_) => !status_is_sent,
                 Status::Sent => status_is_sent,
                 _ => false,
             };

@@ -36,6 +36,7 @@ pub fn status_icon(status: &Status, a: Appearance) -> Div {
         Status::MayBeIn
         | Status::MayBeInHolding(_)
         | Status::NotSent
+        | Status::NeverRead(_)
         | Status::AnswerUnseen
         | Status::BoxHasText(_)
         | Status::BoxHoldsThis => (Icon::Warning, Ink::Needs),
@@ -55,6 +56,16 @@ pub fn status_icon(status: &Status, a: Appearance) -> Div {
 pub fn countdown(until_ms: i64, now_ms: i64) -> String {
     let left = ((until_ms - now_ms).max(0) + 999) / 1000;
     format!("{}:{:02}", left / 60, left % 60)
+}
+
+fn holding(line: &str, until_ms: Option<i64>, now_ms: Option<i64>) -> String {
+    match until_ms.zip(now_ms) {
+        Some((until, now)) => {
+            let left = t::chat::outbox_hold_left(&countdown(until, now));
+            format!("{line} · {left}")
+        }
+        None => line.to_owned(),
+    }
 }
 
 pub fn bubble_line(bubble: &Bubble, now_ms: i64) -> String {
@@ -83,6 +94,7 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
             t::chat::outbox_wake_elsewhere().to_owned()
         }
         Status::CantWake(Some(why)) => t::chat::outbox_wake(shortened(why).trim_end_matches('.')),
+        Status::Waking => t::chat::outbox_waking().to_owned(),
         Status::NeedsTrust(folder) => t::chat::outbox_untrusted(folder),
         Status::Checking => t::chat::outbox_checking().to_owned(),
         Status::Unreadable => t::chat::outbox_unreadable().to_owned(),
@@ -123,15 +135,9 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
         Status::Sent => t::chat::outbox_sent().to_owned(),
         Status::MayBeIn => t::chat::outbox_maybe().to_owned(),
         Status::NotSent => t::chat::outbox_not_sent().to_owned(),
+        Status::NeverRead(until) => holding(t::chat::outbox_never_read(), *until, now_ms),
         Status::AnswerUnseen => t::chat::outbox_answer_unseen().to_owned(),
-        Status::MayBeInHolding(until) => match now_ms {
-            Some(now) => format!(
-                "{} · {}",
-                t::chat::outbox_maybe(),
-                t::chat::outbox_hold_left(&countdown(*until, now))
-            ),
-            None => t::chat::outbox_maybe().to_owned(),
-        },
+        Status::MayBeInHolding(until) => holding(t::chat::outbox_maybe(), Some(*until), now_ms),
         Status::BoxHasText(text) => t::chat::outbox_box(&shortened(text)),
         Status::BoxHoldsThis => t::chat::outbox_box_same().to_owned(),
         Status::Stopped => t::chat::outbox_stopped().to_owned(),
