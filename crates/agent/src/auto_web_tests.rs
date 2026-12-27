@@ -35,6 +35,24 @@ fn a_url_carrying_a_secret_asks() {
 }
 
 #[test]
+fn a_url_carrying_a_github_token_of_the_new_shape_asks() {
+    let body = "QWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXpf".repeat(8);
+    for kind in ["ghs_", "ghp_", "gho_", "ghu_", "github_pat_"] {
+        let token = format!("{kind}1234567_eyJGYWtlIjoiMSJ9.eyJNYWRl_{body}.U2ln-RmFrZQ");
+        for url in [
+            format!("https://x.example/p/{token}"),
+            format!("https://x.example/p/{token}/y.git"),
+            format!("https://x.example/?q={token}"),
+        ] {
+            assert!(
+                fetch(&url).is_some_and(|why| why.contains(SECRET_URL)),
+                "{url}"
+            );
+        }
+    }
+}
+
+#[test]
 fn ordinary_urls_go_on() {
     for url in [
         "https://docs.rs/regex/latest/regex/",

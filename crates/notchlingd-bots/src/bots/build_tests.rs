@@ -582,6 +582,24 @@ fn a_lost_check_job_is_retried_free_and_a_second_loss_parks() {
 }
 
 #[test]
+fn a_push_the_publisher_refused_leaves_its_reason_on_the_run() {
+    let r = rig("push-reason");
+    r.wrote("h1", false);
+    r.full(None);
+    r.reviewed(ReviewVerdict::Merge);
+    r.fakes.publish.enqueue(Err(BuildFailure {
+        reason: "github_response",
+    }));
+    assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Failed);
+    let runs = r.store.recent_runs(None, None, 5).unwrap();
+    let notes: Vec<Option<String>> = runs
+        .iter()
+        .map(|run| r.store.run_note(&run.id).unwrap())
+        .collect();
+    assert_eq!(notes, [Some("github_response".to_string())]);
+}
+
+#[test]
 fn a_replayed_publish_step_makes_no_second_push_or_pull_request() {
     struct Once {
         inner: Arc<BuildFakes>,

@@ -8,7 +8,19 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 
 pub const FAKE_JWT: &str = "fake.jwt.value";
-pub const FAKE_TOKEN: &str = "ghs_FakeInstallationToken0123456789";
+pub const FAKE_TOKEN: &str = concat!(
+    "ghs",
+    "_1234567_",
+    "eyJGYWtlIjoiSGVhZGVyMSJ9",
+    ".",
+    "eyJNYWRlVXAiOiJGb3JUZXN0cyIsIkJvZHkiOiJQYXJ0T25lMjM0NTY3ODkwQWJDZEVmR2hJ",
+    "aktsTW5PcFFyU3RVdld4WXpfUGFydFR3bzIzNDU2Nzg5MEFiQ2RFZkdoSWpLbE1uT3BRclN0",
+    "VXZXeFl6X1BhcnRUaHJlZTIzNDU2Nzg5MEFiQ2RFZkdoSWpLbE1uT3BRclN0VXZXeFl6_Zm91",
+    ".",
+    "RmFrZVNpZ25hdHVyZU9uZTIzNDU2Nzg5MA-QWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXpf",
+    "VHdvMjM0NTY3ODkwQWJDZEVmR2hJaktsTW5PcFFyU3RV_c2hvcnQ"
+);
+pub const FAKE_OLD_TOKEN: &str = concat!("ghs", "_FakeInstallationToken0123456789");
 const APP: &str = "notchling-agents[bot]";
 const HEAD_KEY: &str = "\"head\": \"";
 
@@ -29,6 +41,7 @@ struct State {
 }
 
 pub struct FakeWrite {
+    token: String,
     repo: String,
     default_branch: String,
     state: Mutex<State>,
@@ -70,6 +83,7 @@ fn proof_head(body: &str) -> String {
 impl FakeWrite {
     pub fn new(repo: &str) -> Self {
         Self {
+            token: FAKE_TOKEN.into(),
             repo: repo.into(),
             default_branch: "main".into(),
             state: Mutex::new(State {
@@ -77,6 +91,11 @@ impl FakeWrite {
                 ..State::default()
             }),
         }
+    }
+
+    pub fn with_token(mut self, token: &str) -> Self {
+        self.token = token.into();
+        self
     }
 
     pub fn with_default_branch(mut self, branch: &str) -> Self {
@@ -212,7 +231,7 @@ impl WriteTransport for FakeWrite {
         if app_call && bearer != FAKE_JWT {
             return reply(401, json!({}));
         }
-        if !app_call && (state.reject_token || bearer != FAKE_TOKEN) {
+        if !app_call && (state.reject_token || bearer != self.token) {
             return reply(401, json!({}));
         }
         let page = query
@@ -229,7 +248,7 @@ impl WriteTransport for FakeWrite {
                 state.mints += 1;
                 reply(
                     201,
-                    json!({"token": FAKE_TOKEN, "expires_at": iso8601(((system_clock() + 3600) * 1000) as i64)}),
+                    json!({"token": self.token, "expires_at": iso8601(((system_clock() + 3600) * 1000) as i64)}),
                 )
             }
             ("GET", "") => reply(200, json!({"default_branch": self.default_branch})),

@@ -278,6 +278,39 @@ fn the_outside_folder_warning_survives_the_cut() {
     assert_eq!(summary("ls"), "ls");
 }
 
+fn made_up_token(kind: &str) -> String {
+    let body = "QWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXpf".repeat(8);
+    format!("{kind}1234567_eyJGYWtlIjoiMSJ9.eyJNYWRlVXAi_{body}.U2lnbmF0dXJl-RmFrZQ_c2hvcnQ")
+}
+
+fn nothing_left(kind: &str, token: &str, out: &str) {
+    for at in kind.len()..token.len() - 5 {
+        let piece = &token[at..at + 6];
+        assert!(!out.contains(piece), "{piece} survived in {out}");
+    }
+}
+
+#[test]
+fn a_github_token_of_the_new_shape_is_hidden_to_its_end() {
+    for kind in ["ghs_", "ghp_", "gho_", "ghu_", "ghr_", "github_pat_"] {
+        let token = made_up_token(kind);
+        for text in [
+            format!("echo {token}"),
+            format!("echo '{token}', then"),
+            format!("git clone https://x:{token}@host/o/r.git"),
+            format!("git clone https://{token}@host/o/r.git"),
+            format!("open https://host/{token}/x"),
+        ] {
+            let out = redact(&text);
+            nothing_left(kind, &token, &out);
+            assert!(out.contains(HIDDEN), "{out}");
+        }
+        assert_eq!(redact(&format!("saw {token}.")), format!("saw {HIDDEN}."));
+    }
+    let plain = "grep ghs_installation_token_format src";
+    assert_eq!(redact(plain), plain);
+}
+
 #[test]
 fn secrets_the_masker_never_saw_are_hidden_by_their_shape() {
     let cases = [

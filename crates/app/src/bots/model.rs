@@ -42,6 +42,7 @@ pub struct RunRow {
     pub started_ms: i64,
     pub machine: String,
     pub tool: String,
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,6 +215,7 @@ pub fn runs_of(reply: &Value) -> Vec<RunRow> {
                 started_ms: r.get("startedMs").and_then(Value::as_i64)?,
                 machine: text(r, "machine").unwrap_or_default(),
                 tool: text(r, "tool").unwrap_or_default(),
+                note: text(r, "note"),
             })
         })
         .collect();

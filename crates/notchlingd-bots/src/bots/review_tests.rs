@@ -404,6 +404,23 @@ fn cancel_stops_before_the_next_pull_and_keeps_the_finished_one() {
 }
 
 #[test]
+fn a_list_github_would_not_give_leaves_its_reason_on_the_run() {
+    let rig = Rig::new();
+    rig.github
+        .transport()
+        .fail(PULLS, Error::Unreadable("installation token"));
+    let ctx = rig.ctx("r1");
+    rig.store.start_run(&ctx.run).unwrap();
+    let recipe = rig.recipe(Arc::new(FakeReviewer::new(vec![])));
+    let outcome = recipe.run(ctx, CancelToken::new());
+    assert_eq!(outcome, RecipeOutcome::Failed);
+    assert_eq!(
+        rig.store.run_note("r1").unwrap().as_deref(),
+        Some("GitHub reply unreadable: installation token")
+    );
+}
+
+#[test]
 fn a_cancelled_token_reviews_nothing() {
     let rig = Rig::new();
     rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
