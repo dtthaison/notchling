@@ -11,33 +11,11 @@ fn words_round_trip_through_as_str_and_parse() {
     for via in [Via::Chat, Via::Notch, Via::Phone, Via::Agent] {
         assert_eq!(Via::parse(via.as_str()), Some(via));
     }
-    for state in [
-        State::Queued,
-        State::Waiting,
-        State::Sending,
-        State::InQueue,
-        State::Unsure,
-        State::Box,
-        State::Stopped,
-        State::Gone,
-    ] {
-        assert_eq!(State::parse(state.as_str()), Some(state));
+    for state in State::ALL {
+        assert_eq!(State::parse(state.as_str()), Some(*state));
     }
-    for why in [
-        Why::Dialog,
-        Why::Queue,
-        Why::Turn,
-        Why::Retry,
-        Why::NotFound,
-        Why::Restart,
-        Why::Dropped,
-        Why::NotCleared,
-        Why::Mixed,
-        Why::Answer,
-        Why::Checking,
-        Why::Unreadable,
-    ] {
-        assert_eq!(Why::parse(why.as_str()), Some(why));
+    for why in Why::ALL {
+        assert_eq!(Why::parse(why.as_str()), Some(*why));
     }
     assert_eq!(State::parse("nonsense"), None);
 }
@@ -90,6 +68,7 @@ fn only_the_words_an_older_daemon_knows_are_stored() {
     assert_eq!(Why::Unreadable.stored(), None);
     assert_eq!(Why::LoginNeeded.stored(), None);
     assert_eq!(Why::TakenBack.stored(), Some(Why::Restart));
+    assert_eq!(Why::Lost.stored(), Some(Why::Dropped));
     for why in [
         Why::Dialog,
         Why::Queue,

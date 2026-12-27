@@ -92,49 +92,49 @@ impl Pause for FakePause {
     }
 }
 
-struct Env {
-    r: Rig,
+pub(super) struct Env {
+    pub(super) r: Rig,
     dir: Folder,
-    path: PathBuf,
+    pub(super) path: PathBuf,
     writes: Arc<Writes>,
-    verifier: Arc<TranscriptVerifier>,
-    postmen: Postmen,
+    pub(super) verifier: Arc<TranscriptVerifier>,
+    pub(super) postmen: Postmen,
 }
 
-fn stamp(ms: i64) -> String {
+pub(super) fn stamp(ms: i64) -> String {
     iso8601(T0 + ms)
 }
 
-fn enqueue(ms: i64, text: &str) -> String {
+pub(super) fn enqueue(ms: i64, text: &str) -> String {
     json!({"type": "queue-operation", "operation": "enqueue", "timestamp": stamp(ms),
         "sessionId": "s-1", "content": text})
     .to_string()
 }
 
-fn operation(ms: i64, op: &str) -> String {
+pub(super) fn operation(ms: i64, op: &str) -> String {
     json!({"type": "queue-operation", "operation": op, "timestamp": stamp(ms), "sessionId": "s-1"})
         .to_string()
 }
 
-fn remove(ms: i64, text: &str) -> String {
+pub(super) fn remove(ms: i64, text: &str) -> String {
     json!({"type": "queue-operation", "operation": "remove", "timestamp": stamp(ms),
         "sessionId": "s-1", "content": text})
     .to_string()
 }
 
-fn user(ms: i64, text: &str) -> String {
+pub(super) fn user(ms: i64, text: &str) -> String {
     json!({"type": "user", "message": {"role": "user", "content": text}, "uuid": "u",
         "timestamp": stamp(ms), "sessionId": "s-1", "cwd": "/work/demo"})
     .to_string()
 }
 
-fn queued_command(ms: i64, text: &str) -> String {
+pub(super) fn queued_command(ms: i64, text: &str) -> String {
     json!({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text,
         "commandMode": "prompt"}, "uuid": "x", "timestamp": stamp(ms), "sessionId": "s-1"})
     .to_string()
 }
 
-fn append(path: &Path, lines: &[String]) {
+pub(super) fn append(path: &Path, lines: &[String]) {
     use std::io::Write as _;
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -146,7 +146,7 @@ fn append(path: &Path, lines: &[String]) {
     }
 }
 
-fn env() -> Env {
+pub(super) fn env() -> Env {
     let r = rig();
     let dir = Folder::new("env");
     let path = dir.0.join("idle.jsonl");
@@ -156,6 +156,18 @@ fn env() -> Env {
     agent.name = "worker".into();
     r.files.put(IDLE, agent);
     let writes = Arc::new(Writes::default());
+    let (verifier, postmen) = daemon(&r, &writes);
+    Env {
+        r,
+        dir,
+        path,
+        writes,
+        verifier,
+        postmen,
+    }
+}
+
+fn daemon(r: &Rig, writes: &Arc<Writes>) -> (Arc<TranscriptVerifier>, Postmen) {
     let ticks = r.clock.clone();
     let clock: Clock = Arc::new(move || ticks.load(Ordering::SeqCst));
     let pause = Arc::new(FakePause {
@@ -170,46 +182,43 @@ fn env() -> Env {
     ));
     let postmen = Postmen::build(
         r.ops.clone(),
-        Couriers::claude_only(r.courier.clone()),
+        Couriers::claude_only(r.new_courier()),
         verifier.clone(),
         r.acting_switch(),
         clock,
     );
-    Env {
-        r,
-        dir,
-        path,
-        writes,
-        verifier,
-        postmen,
-    }
+    (verifier, postmen)
 }
 
 impl Env {
-    fn later(&self, ms: i64, lines: Vec<String>) {
+    pub(super) fn restart_notchling(&mut self) {
+        (self.verifier, self.postmen) = daemon(&self.r, &self.writes);
+    }
+
+    pub(super) fn later(&self, ms: i64, lines: Vec<String>) {
         let path = self.path.clone();
         let write: Write = Box::new(move || append(&path, &lines));
         self.writes.at.lock().unwrap().push((T0 + ms, write));
     }
 
-    fn now(&self, ms: i64, lines: &[String]) {
+    pub(super) fn now(&self, ms: i64, lines: &[String]) {
         append(&self.path, lines);
         self.r.at(T0 + ms);
     }
 
-    fn pass(&self, ms: i64) {
+    pub(super) fn pass(&self, ms: i64) {
         self.postmen.postman(IDLE).pass(self.r.at(T0 + ms));
     }
 
-    fn clock(&self) -> i64 {
+    pub(super) fn clock(&self) -> i64 {
         self.r.clock.load(Ordering::SeqCst) - T0
     }
 
-    fn state(&self, id: &str) -> Option<(State, Option<Why>)> {
+    pub(super) fn state(&self, id: &str) -> Option<(State, Option<Why>)> {
         self.r.row(id).map(|row| (row.state, row.why))
     }
 
-    fn in_queue(&self, text: &str) -> Row {
+    pub(super) fn in_queue(&self, text: &str) -> Row {
         let row = self.r.send("job-idle", text);
         self.later(1_000, vec![enqueue(1_000, text)]);
         self.pass(0);
@@ -217,7 +226,7 @@ impl Env {
         self.r.row(&row.id).unwrap()
     }
 
-    fn changed_to(&self, state: &str) -> usize {
+    pub(super) fn changed_to(&self, state: &str) -> usize {
         self.r
             .room
             .named("outbox.changed")
@@ -227,7 +236,7 @@ impl Env {
     }
 }
 
-fn before(row: &Row) -> Seen {
+pub(super) fn before(row: &Row) -> Seen {
     Seen {
         taken: row.seen_before.unwrap_or(0) as usize,
         enqueued: row.queued_before.unwrap_or(0) as usize,
@@ -499,7 +508,7 @@ fn listed_entry_in_a_stopped_or_restarted_job_is_not_listed() {
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 40_000));
     assert_eq!(
         e.verifier.watch(&row, base, T0 + 40_000),
-        QueuedVerdict::Unsure
+        QueuedVerdict::Lost
     );
 
     let e = env();
@@ -530,6 +539,7 @@ fn listed_entry_in_a_stopped_or_restarted_job_is_not_listed() {
 fn vanished_job_in_queue_waits_60s_then_30s() {
     let e = env();
     let row = e.in_queue("first");
+    e.r.files.set_status(IDLE, "busy");
     let base = before(&row);
     assert_eq!(
         e.verifier.watch(&row, base, T0 + 2_000),
@@ -545,6 +555,7 @@ fn vanished_job_in_queue_waits_60s_then_30s() {
 
     let e = env();
     let row = e.in_queue("first");
+    e.r.files.set_status(IDLE, "busy");
     let base = before(&row);
     let at = |ms: i64| e.verifier.watch(&row, base, T0 + 10_000 + ms);
     assert_eq!(at(0), QueuedVerdict::Stay);
@@ -557,7 +568,7 @@ fn vanished_job_in_queue_waits_60s_then_30s() {
     assert_eq!(e.verifier.next_look_ms(&row), None);
 }
 
-fn set_process(e: &Env, process: Option<(u32, Option<i64>)>) {
+pub(super) fn set_process(e: &Env, process: Option<(u32, Option<i64>)>) {
     let mut all = e.r.files.processes.lock().unwrap();
     match process {
         Some(p) => all.insert(IDLE.into(), p),
@@ -569,6 +580,7 @@ fn set_process(e: &Env, process: Option<(u32, Option<i64>)>) {
 fn a_watch_is_not_evicted_by_age() {
     let e = env();
     set_process(&e, Some((100, None)));
+    e.r.files.set_status(IDLE, "busy");
     let row = e.in_queue("first");
     let base = before(&row);
     assert_eq!(
@@ -595,6 +607,8 @@ fn a_row_that_ends_drops_its_watch() {
     e.r.ops.publish_removed(&row.id, &row.session, "discarded");
     assert_eq!(e.verifier.watching(), 0);
 
+    e.now(2_000, &[remove(2_000, "first")]);
+    e.r.at(T0);
     let row = e.in_queue("second");
     e.verifier.watch(&row, before(&row), T0 + 3_000);
     assert_eq!(e.verifier.watching(), 1);
@@ -621,7 +635,7 @@ fn a_changed_process_stays_changed_when_it_reads_as_none() {
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 40_000));
     assert_eq!(
         e.verifier.watch(&row, base, T0 + 40_000),
-        QueuedVerdict::Unsure
+        QueuedVerdict::Lost
     );
 }
 

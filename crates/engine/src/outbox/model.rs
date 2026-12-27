@@ -13,6 +13,8 @@ macro_rules! words {
         }
 
         impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
             pub fn as_str(self) -> &'static str {
                 match self {
                     $(Self::$variant => $word),+
@@ -76,6 +78,7 @@ words!(Why {
     Wake => "wake",
     Untrusted => "untrusted",
     TakenBack => "taken_back",
+    Lost => "lost",
 });
 
 impl Why {
@@ -83,7 +86,16 @@ impl Why {
         match self {
             Why::Checking | Why::Unreadable | Why::LoginNeeded | Why::Wake | Why::Untrusted => None,
             Why::TakenBack => Some(Why::Restart),
+            Why::Lost => Some(Why::Dropped),
             other => Some(other),
+        }
+    }
+
+    pub(super) fn never_in(self, unsent: bool) -> Why {
+        match self {
+            Why::Dropped if unsent => Why::Lost,
+            _ if unsent => Why::TakenBack,
+            other => other,
         }
     }
 }

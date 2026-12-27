@@ -63,6 +63,19 @@ impl World {
         job_ended(&self.roots, &look, JOB)
     }
 
+    fn holder(&self) -> Holder {
+        let process = |pid: u32| {
+            let known = self.processes.borrow().get(&pid).copied();
+            known.unwrap_or(Process::Gone)
+        };
+        let settled = |mark: &Mark| self.watch.borrow_mut().settled(mark, self.now.get());
+        let look = Look {
+            process: &process,
+            settled: &settled,
+        };
+        job_holder(&self.roots, &look, JOB)
+    }
+
     fn later(&self, ms: i64) -> Ended {
         self.now.set(self.now.get() + ms);
         self.ended()
@@ -516,4 +529,49 @@ fn a_process_start_at_the_other_end_of_the_number_line_does_not_overflow() {
     let dated = json!({"pid": PID, "jobId": JOB, "status": "idle", "procStart": BEGAN});
     w.dir.write("claude/sessions/4242.json", &dated.to_string());
     assert_eq!(w.ended(), Ended::Stopped);
+}
+
+#[test]
+fn the_holder_of_a_queue_is_the_jobs_own_process_with_its_start() {
+    let w = world("holder");
+    w.state("failed");
+    assert_eq!(w.holder(), Holder::Gone);
+    w.dir
+        .write("claude/sessions/4242.json", &session(PID).to_string());
+    assert_eq!(w.holder(), Holder::Gone, "a file the dead process left");
+    w.runs(PID, NEWER);
+    assert_eq!(w.holder(), Holder::Gone, "its pid, reused after a restart");
+    w.runs(PID, ITS_OWN);
+    let started_ms = Some(BEGAN_MS);
+    assert_eq!(
+        w.holder(),
+        Holder::Runs {
+            pid: PID,
+            started_ms
+        }
+    );
+    let unknown = Process::Ours {
+        started_ms: None,
+        ticks: None,
+    };
+    w.runs(PID, unknown);
+    let started_ms = Some(BEGAN_MS + 1_600);
+    assert_eq!(
+        w.holder(),
+        Holder::Runs {
+            pid: PID,
+            started_ms
+        }
+    );
+}
+
+#[test]
+fn a_session_file_that_cannot_be_read_leaves_the_holder_unread() {
+    let w = world("holder-torn");
+    w.state("failed");
+    w.runs(PID, ITS_OWN);
+    w.dir.write("claude/sessions/4242.json", TORN);
+    assert_eq!(w.holder(), Holder::Unread);
+    assert_eq!(Holder::Unread.queue_since(), None);
+    assert_eq!(Holder::Gone.queue_since(), Some(i64::MAX));
 }

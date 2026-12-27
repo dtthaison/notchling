@@ -41,7 +41,7 @@ pub use model::{
 pub use outcome::{after, backoff_ms, forgiven, After, Tried, TryEnd};
 pub use refusal::{is_settled, BEING_SENT, BUSY, CHANGED, DELIVERED, IN_QUEUE, NO_MESSAGE};
 pub use store::OutboxStore;
-pub use verdict::{line_within, queued_verdict, verdict, QueuedVerdict, Verdict};
+pub use verdict::{line_within, queued_verdict, verdict, Listed, QueuedVerdict, Verdict};
 
 #[cfg(test)]
 #[path = "answer_tests.rs"]

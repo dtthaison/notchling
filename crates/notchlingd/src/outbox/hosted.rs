@@ -38,12 +38,17 @@ impl HostedVerifier {
     }
 
     fn landed(&self, row: &Row) -> Landed {
-        let id = row
-            .session
-            .strip_prefix("notchling:")
-            .unwrap_or(&row.session);
-        self.host.landed(id, &row.id)
+        self.host.landed(id_of(row), &row.id)
     }
+
+    fn holds(&self, row: &Row) -> bool {
+        self.host.open(id_of(row)) || self.host.answers(id_of(row))
+    }
+}
+
+fn id_of(row: &Row) -> &str {
+    let bare = row.session.strip_prefix("notchling:");
+    bare.unwrap_or(&row.session)
 }
 
 impl Verifier for HostedVerifier {
@@ -56,7 +61,7 @@ impl Verifier for HostedVerifier {
             match self.landed(row) {
                 Landed::Taken => return Verdict::Sent,
                 Landed::Queued => return Verdict::InQueue,
-                Landed::Dropped => return Verdict::Unsure,
+                Landed::Dropped | Landed::Lost => return Verdict::Unsure,
                 Landed::No => {}
             }
             if self.closed.load(Ordering::SeqCst) {
@@ -72,22 +77,25 @@ impl Verifier for HostedVerifier {
     fn watch(&self, row: &Row, _before: Seen, now_ms: i64) -> QueuedVerdict {
         let line = self.landed(row);
         let mut absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
-        if line != Landed::No {
-            absent.remove(&row.id);
-        }
-        match line {
+        let judged = match line {
             Landed::Taken => QueuedVerdict::Sent,
             Landed::Dropped => QueuedVerdict::Unsure,
-            Landed::Queued => QueuedVerdict::Stay,
-            Landed::No => {
+            Landed::Lost => QueuedVerdict::Lost,
+            Landed::Queued if self.host.open(id_of(row)) => QueuedVerdict::Stay,
+            Landed::Queued | Landed::No => {
                 let since = *absent.entry(row.id.clone()).or_insert(now_ms);
                 if now_ms - since < VERIFY_LOOK_MS {
                     return QueuedVerdict::Stay;
                 }
-                absent.remove(&row.id);
-                QueuedVerdict::Unsure
+                match line {
+                    Landed::Queued if self.host.answers(id_of(row)) => QueuedVerdict::Stay,
+                    Landed::Queued => QueuedVerdict::Lost,
+                    _ => QueuedVerdict::Unsure,
+                }
             }
-        }
+        };
+        absent.remove(&row.id);
+        judged
     }
 
     fn next_look_ms(&self, row: &Row) -> Option<i64> {
@@ -109,7 +117,7 @@ impl Verifier for HostedVerifier {
     }
 
     fn queued_late(&self, row: &Row) -> bool {
-        self.landed(row) == Landed::Queued
+        self.landed(row) == Landed::Queued && self.holds(row)
     }
 
     fn unsure_why(&self, row: &Row) -> Why {

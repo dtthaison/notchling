@@ -114,6 +114,7 @@ pub enum Status {
     MayBeIn,
     MayBeInHolding(i64),
     NotSent,
+    NeverRead,
     AnswerUnseen,
     BoxHasText(String),
     BoxHoldsThis,
@@ -220,6 +221,9 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
         State::Unsure if row.is_taken_back() => {
             (Status::NotSent, vec![Button::Retry, Button::Remove])
         }
+        State::Unsure if row.why == Some(Why::Lost) => {
+            (Status::NeverRead, vec![Button::Retry, Button::Remove])
+        }
         State::Unsure => {
             let status = match (row.aside_ms, row.aside_at_ms) {
                 (None, Some(at)) => Status::MayBeInHolding(at),
@@ -322,6 +326,13 @@ fn shown_by_transcript(row: &OutboxRow, turns: &mut Turns) -> bool {
     turns.take(&Wanted::of(&row.text), since as f64)
 }
 
+pub fn waiting_in<'a>(agent: Option<&Agent>, queued: &'a [String]) -> &'a [String] {
+    match agent.is_some_and(Agent::rests) {
+        true => &[],
+        false => queued,
+    }
+}
+
 pub fn hidden_queued(queued: &[String], rows: &[OutboxRow]) -> Option<usize> {
     let held = rows.iter().find(|r| r.state == State::InQueue)?;
     let pictured = input_box::Pictured::of(&held.text);
@@ -352,7 +363,7 @@ pub fn hidden_by_bubbles(queued: &[String], bubbles: &[Bubble]) -> Vec<usize> {
     for status_is_sent in [false, true] {
         for bubble in bubbles {
             let wanted = match bubble.status {
-                Status::QueuedInSession(_) => !status_is_sent,
+                Status::QueuedInSession(_) | Status::NeverRead => !status_is_sent,
                 Status::Sent => status_is_sent,
                 _ => false,
             };

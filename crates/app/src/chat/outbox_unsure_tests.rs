@@ -1,4 +1,5 @@
-use super::outbox::{Button, OutboxFeed, Status};
+use super::outbox::{bubble, hidden_by_bubbles, waiting_in, Button, OutboxFeed, OutboxRow, Status};
+use notchling_engine::outbox::{State, Tool, Why};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
 use serde_json::{json, Value};
@@ -151,4 +152,63 @@ fn a_message_taken_back_offers_no_mark_as_sent_and_holds_nothing() {
     let statuses: Vec<_> = shown.iter().map(|b| b.status.clone()).collect();
     assert_eq!(statuses, [Status::NotSent, Status::Queued]);
     assert_eq!(shown[0].buttons, [Button::Retry, Button::Remove]);
+}
+
+#[test]
+fn a_message_the_dead_session_never_read_says_so_and_holds_the_next_one_for_a_while() {
+    let mut lost = wire("a", "unsure", "commit it");
+    lost["why"] = json!("lost");
+    lost["asideAtMs"] = json!(UNSURE_MS + 120_000);
+    let mut behind = wire("b", "queued", "and push");
+    behind["why"] = Value::Null;
+    behind["position"] = json!(2);
+    behind["queuedMs"] = json!(QUEUED_MS + 1);
+    let mut feed = OutboxFeed::default();
+    feed.seed(&[lost, behind]);
+    let shown = feed.bubbles_for_in_at(&job(), &transcript(&[]), UNSURE_MS);
+    let statuses: Vec<_> = shown.iter().map(|b| b.status.clone()).collect();
+    assert_eq!(statuses, [Status::NeverRead, Status::WaitsForPrevious]);
+    assert_eq!(shown[0].buttons, [Button::Retry, Button::Remove]);
+    let stale = ["commit it".to_owned()];
+    assert_eq!(hidden_by_bubbles(&stale, &shown), [0], "drawn once");
+}
+
+#[test]
+fn a_session_with_no_process_shows_no_queue_of_its_own() {
+    let queued = ["commit it".to_owned()];
+    let mut agent = job();
+    assert_eq!(waiting_in(Some(&agent), &queued), queued);
+    assert_eq!(waiting_in(None, &queued), queued);
+    agent.group = AgentGroup::Completed;
+    agent.label = "Failed".into();
+    assert!(waiting_in(Some(&agent), &queued).is_empty());
+}
+
+fn moves_on_by_itself(tool: Tool, state: State) -> bool {
+    match (state, tool) {
+        (State::Sending, _) => true,
+        (State::InQueue, Tool::Claude | Tool::Codex | Tool::Antigravity) => true,
+        (State::InQueue, Tool::Notchling) => false,
+        (State::Queued | State::Waiting | State::Unsure, _) => false,
+        (State::Box | State::Stopped | State::Gone, _) => false,
+    }
+}
+
+#[test]
+fn every_message_that_does_not_move_on_by_itself_has_a_button() {
+    let whys = || std::iter::once(None).chain(Why::ALL.iter().copied().map(Some));
+    for (&tool, &state) in Tool::ALL
+        .iter()
+        .flat_map(|tool| State::ALL.iter().map(move |state| (tool, state)))
+    {
+        for why in whys() {
+            let mut row = wire("ob-1", state.as_str(), "first");
+            row["tool"] = json!(tool.as_str());
+            row["why"] = json!(why.map(Why::as_str));
+            let shown = bubble(&OutboxRow::from_wire(&row).unwrap());
+            let has_one = !shown.buttons.is_empty();
+            let moves = moves_on_by_itself(tool, state);
+            assert_ne!(has_one, moves, "{tool:?} {state:?} {why:?}");
+        }
+    }
 }

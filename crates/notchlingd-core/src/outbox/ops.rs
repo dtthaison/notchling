@@ -367,7 +367,7 @@ impl OutboxOps {
                 taken: 0,
                 enqueued: 1,
             }),
-            Landed::No | Landed::Dropped => None,
+            Landed::No | Landed::Dropped | Landed::Lost => None,
         }
     }
 

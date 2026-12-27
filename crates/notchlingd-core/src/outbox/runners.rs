@@ -25,7 +25,7 @@ const STARTED: Tried = Tried {
     entered: true,
 };
 
-fn runner_facts(now_ms: i64, busy: bool) -> Facts {
+pub fn runner_facts(now_ms: i64, busy: bool) -> Facts {
     Facts {
         now_ms,
         job: Job::Live { status: None },
@@ -122,6 +122,8 @@ impl Courier for AgyCourier {
 pub trait Hosted: Send + Sync {
     fn known(&self, id: &str) -> bool;
     fn working(&self, id: &str) -> bool;
+    fn open(&self, id: &str) -> bool;
+    fn answers(&self, id: &str) -> bool;
     fn prompt(
         &self,
         id: &str,
@@ -153,6 +155,14 @@ impl Hosted for AgentHosts {
 
     fn working(&self, id: &str) -> bool {
         self.is_working(id)
+    }
+
+    fn open(&self, id: &str) -> bool {
+        self.is_open(id)
+    }
+
+    fn answers(&self, id: &str) -> bool {
+        AgentHosts::answers(self, id)
     }
 
     fn prompt(
@@ -199,6 +209,14 @@ impl Hosted for HostedSlot {
 
     fn working(&self, id: &str) -> bool {
         self.with(false, |h| h.working(id))
+    }
+
+    fn open(&self, id: &str) -> bool {
+        self.with(false, |h| h.open(id))
+    }
+
+    fn answers(&self, id: &str) -> bool {
+        self.with(false, |h| h.answers(id))
     }
 
     fn prompt(

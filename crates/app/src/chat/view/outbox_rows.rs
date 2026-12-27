@@ -30,6 +30,7 @@ pub fn status_icon(status: &Status, a: Appearance) -> Div {
         Status::MayBeIn
         | Status::MayBeInHolding(_)
         | Status::NotSent
+        | Status::NeverRead
         | Status::AnswerUnseen
         | Status::BoxHasText(_)
         | Status::BoxHoldsThis => (Icon::Warning, Ink::Needs),
@@ -113,6 +114,7 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
         Status::Sent => t::chat::outbox_sent().to_owned(),
         Status::MayBeIn => t::chat::outbox_maybe().to_owned(),
         Status::NotSent => t::chat::outbox_not_sent().to_owned(),
+        Status::NeverRead => t::chat::outbox_never_read().to_owned(),
         Status::AnswerUnseen => t::chat::outbox_answer_unseen().to_owned(),
         Status::MayBeInHolding(until) => match now_ms {
             Some(now) => format!(

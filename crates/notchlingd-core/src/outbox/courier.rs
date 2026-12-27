@@ -4,7 +4,7 @@ use crate::outbox_ops::Press;
 use crate::outbox_postman::Couriers;
 use crate::outbox_respawn::{shown, Refusal};
 use crate::outbox_rows::reply_via;
-use crate::outbox_running::holds_retry;
+use crate::outbox_running::{holds_retry, live_queue};
 use crate::outbox_verify::SafeModes;
 use crate::turn_gate::{Guarded, Stopping};
 use notchling_engine::control::run::{is_untrusted, ControlError};
@@ -15,7 +15,7 @@ use notchling_engine::outbox::{
 use notchling_engine::reply::exec::{execute_clearing, execute_suggesting, Clearing, Failure, Pty};
 use notchling_engine::reply::plan;
 use notchling_engine::reply::read;
-use notchling_engine::sessions::fresh::{Ended, Look, Mark, StopId, Watch};
+use notchling_engine::sessions::fresh::{Ended, Holder, Look, Mark, StopId, Watch};
 use notchling_engine::sessions::jobs::{read_jobs, read_sessions};
 use notchling_engine::sessions::AgentTarget;
 use notchling_engine::sessions::{config_dirs, fresh, Agent, AgentGroup, Probes, Roots};
@@ -24,7 +24,7 @@ use notchling_engine::terminal::screen_dialog;
 use notchling_engine::transcript::locate::{
     find_in_folders, find_transcript, project_folders, successor_pending,
 };
-use notchling_engine::transcript::queue_state::{queue_state, QueueState};
+use notchling_engine::transcript::queue_state::{queue_state_since, QueueState};
 use notchling_engine::transcript::restart;
 use notchling_events::kinds::agents::RespawnEnd;
 use notchling_events::kinds::choices::FailWhy;
@@ -116,10 +116,10 @@ pub(crate) trait JobFiles: Send + Sync {
     fn stop_id(&self, job: &str) -> Option<StopId>;
     fn status(&self, job: &str) -> Option<String>;
     fn restarted(&self, agent: &Agent, now_ms: i64) -> bool;
-    fn queue(&self, transcript: &str) -> Option<QueueState>;
-    fn process(&self, job: &str) -> Option<(u32, Option<i64>)>;
+    fn queue(&self, transcript: &str, since_ms: Option<i64>) -> Option<QueueState>;
+    fn holder(&self, job: &str) -> Holder;
     fn runs(&self, job: &str) -> bool {
-        self.process(job).is_some()
+        matches!(self.holder(job), Holder::Runs { .. })
     }
     fn locate(&self, _agent: &Agent) -> Option<String> {
         None
@@ -156,6 +156,16 @@ pub(crate) struct LiveFiles {
     running: Clock,
 }
 
+impl LiveFiles {
+    fn look<T>(&self, read: impl FnOnce(&Look) -> T) -> T {
+        let settled = |mark: &Mark| lock(&self.watch).settled(mark, (self.running)());
+        read(&Look {
+            process: &crate::process_facts::process,
+            settled: &settled,
+        })
+    }
+}
+
 impl JobFiles for LiveFiles {
     fn row(&self, job: &str) -> Option<Agent> {
         fresh::job_row(&self.roots, &Probes::from_proc(), job)
@@ -166,12 +176,7 @@ impl JobFiles for LiveFiles {
     }
 
     fn ended(&self, job: &str) -> Ended {
-        let settled = |mark: &Mark| lock(&self.watch).settled(mark, (self.running)());
-        let look = Look {
-            process: &crate::process_facts::process,
-            settled: &settled,
-        };
-        fresh::job_ended(&self.roots, &look, job)
+        self.look(|look| fresh::job_ended(&self.roots, look, job))
     }
 
     fn stop_id(&self, job: &str) -> Option<StopId> {
@@ -179,6 +184,9 @@ impl JobFiles for LiveFiles {
     }
 
     fn status(&self, job: &str) -> Option<String> {
+        if !self.runs(job) {
+            return None;
+        }
         fresh::job_status(&self.roots, &Probes::from_proc(), job)
     }
 
@@ -187,12 +195,12 @@ impl JobFiles for LiveFiles {
             .is_some_and(|path| restart::restarted(&path, now_ms))
     }
 
-    fn queue(&self, transcript: &str) -> Option<QueueState> {
-        queue_state(transcript)
+    fn queue(&self, transcript: &str, since_ms: Option<i64>) -> Option<QueueState> {
+        queue_state_since(transcript, since_ms)
     }
 
-    fn process(&self, job: &str) -> Option<(u32, Option<i64>)> {
-        fresh::job_process(&self.roots, &Probes::from_proc(), job)
+    fn holder(&self, job: &str) -> Holder {
+        self.look(|look| fresh::job_holder(&self.roots, look, job))
     }
 
     fn runs(&self, job: &str) -> bool {
@@ -786,13 +794,14 @@ impl Courier for ClaudeCourier {
         let queue = fresh
             .as_ref()
             .and_then(|agent| self.files.transcript(agent))
-            .and_then(|path| self.files.queue(&path))
+            .and_then(|path| live_queue(self.files.as_ref(), &row.session, &path))
             .unwrap_or_default();
         let safe = self.safe.is_safe(&row.session, &queue);
         let reading = (waits_for_idle(row) || safe || !queue.waiting.is_empty()).then(|| {
             let files = self.files.as_ref();
             fresh.as_ref().is_some_and(|agent| {
-                calm(files, agent, now_ms) && !holds_retry(files, agent, row, now_ms)
+                (calm(files, agent, now_ms) || files.holder(&row.session) == Holder::Gone)
+                    && !holds_retry(files, agent, row, now_ms)
             })
         });
         let mut memos = lock(&self.memos);

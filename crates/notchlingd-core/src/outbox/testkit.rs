@@ -5,13 +5,13 @@ use crate::late_emit::Events;
 use crate::outbox_courier::{ClaudeCourier, Clock, Courier, JobFiles};
 use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::outbox_postman::{Baseline, Couriers, Postmen, Verifier};
-use crate::outbox_verify::SafeModes;
+use crate::outbox_verify::{Pause, SafeModes, TranscriptVerifier, Waits};
 use notchling_engine::control::{Command, LaunchError, LaunchOutput, Launcher, PtyScript};
 use notchling_engine::outbox::{Anchor, OutboxStore, QueuedVerdict, Row, Verdict, Via};
 use notchling_engine::reply::keys::ENTER;
-use notchling_engine::sessions::fresh::{Ended, StopId};
+use notchling_engine::sessions::fresh::{Ended, Holder, StopId};
 use notchling_engine::sessions::{Agent, Roots};
-use notchling_engine::transcript::queue_state::QueueState;
+use notchling_engine::transcript::queue_state::{queue_state_since, QueueState};
 use notchling_engine::transcript::sent::Seen;
 use notchling_events::{MemorySink, Salt};
 use serde_json::{json, Value};
@@ -23,6 +23,7 @@ use std::time::Duration;
 
 pub const T0: i64 = 1_794_697_060_000;
 pub const IDLE: &str = "idle0001";
+pub(crate) const RUNS: (u32, Option<i64>) = (100, Some(T0 - 3_600_000));
 pub(crate) const BUSY: &str = "abcd1234";
 
 pub(crate) const DRAFT: &[&str] = &[
@@ -55,6 +56,7 @@ pub struct FakeFiles {
     pub restarted: AtomicBool,
     pub queue: Mutex<Option<QueueState>>,
     pub processes: Mutex<HashMap<String, (u32, Option<i64>)>>,
+    pub unread: AtomicBool,
     pub born: Mutex<HashMap<String, i64>>,
     pub shared_name: AtomicBool,
     pub ended: Mutex<HashMap<String, Ended>>,
@@ -101,11 +103,21 @@ impl JobFiles for FakeFiles {
     fn restarted(&self, _agent: &Agent, _now_ms: i64) -> bool {
         self.restarted.load(Ordering::SeqCst)
     }
-    fn queue(&self, _transcript: &str) -> Option<QueueState> {
-        self.queue.lock().unwrap().clone()
+    fn queue(&self, transcript: &str, since_ms: Option<i64>) -> Option<QueueState> {
+        let set = self.queue.lock().unwrap().clone();
+        set.or_else(|| queue_state_since(transcript, since_ms))
     }
-    fn process(&self, job: &str) -> Option<(u32, Option<i64>)> {
-        self.processes.lock().unwrap().get(job).copied()
+    fn holder(&self, job: &str) -> Holder {
+        if self.unread.load(Ordering::SeqCst) {
+            return Holder::Unread;
+        }
+        match self.processes.lock().unwrap().get(job) {
+            Some((pid, started_ms)) => Holder::Runs {
+                pid: *pid,
+                started_ms: *started_ms,
+            },
+            None => Holder::Gone,
+        }
     }
     fn born_ms(&self, path: &str) -> Option<i64> {
         let set = self.born.lock().unwrap().get(path).copied();
@@ -129,7 +141,16 @@ impl FakeFiles {
             .unwrap()
             .insert(job.into(), status.into());
     }
+    pub(crate) fn run(&self, job: &str, process: (u32, Option<i64>)) {
+        self.processes.lock().unwrap().insert(job.into(), process);
+    }
     pub(crate) fn set_state(&self, job: &str, state: &str) {
+        let mut processes = self.processes.lock().unwrap();
+        let ended = matches!(state, "stopped" | "done" | "failed");
+        if ended && processes.get(job) == Some(&RUNS) {
+            processes.remove(job);
+        }
+        drop(processes);
         self.written.fetch_add(1, Ordering::SeqCst);
         self.states.lock().unwrap().insert(job.into(), state.into());
     }
@@ -145,6 +166,24 @@ impl FakeFiles {
     }
     pub(crate) fn put(&self, job: &str, agent: Agent) {
         self.rows.lock().unwrap().insert(job.into(), agent);
+    }
+}
+
+struct Jumps(Arc<AtomicI64>);
+
+impl Waits for Jumps {
+    fn next(&mut self, deadline_ms: i64) {
+        self.sleep(deadline_ms);
+    }
+}
+
+impl Pause for Jumps {
+    fn watch(&self, _file: &std::path::Path, _any_jsonl: bool) -> Box<dyn Waits + '_> {
+        Box::new(Jumps(self.0.clone()))
+    }
+
+    fn sleep(&self, deadline_ms: i64) {
+        self.0.fetch_max(deadline_ms, Ordering::SeqCst);
     }
 }
 
@@ -332,6 +371,9 @@ pub(crate) fn rig_with(options: Options) -> Rig {
     files.put(IDLE, idle);
     files.put("idle0002", agent(&list, "job-idle2"));
     files.put(BUSY, agent(&list, "job-a"));
+    for job in [IDLE, "idle0002", BUSY] {
+        files.run(job, RUNS);
+    }
     files.set_status(IDLE, "idle");
     files.set_status("idle0002", "idle");
     files.set_status(BUSY, "busy");
@@ -451,14 +493,17 @@ impl Rig {
         self.acting.acting_switch()
     }
 
-    pub(crate) fn restarted(&self) -> Postmen {
-        let courier = Arc::new(ClaudeCourier::with_files(
+    pub fn new_courier(&self) -> Arc<ClaudeCourier> {
+        Arc::new(ClaudeCourier::with_files(
             self.acting.clone(),
             self.files.clone(),
             self.now(),
             self.safe.clone(),
-        ));
-        self.restarted_with(courier)
+        ))
+    }
+
+    pub(crate) fn restarted(&self) -> Postmen {
+        self.restarted_with(self.new_courier())
     }
 
     pub(crate) fn restarted_with(&self, courier: Arc<dyn Courier>) -> Postmen {
@@ -471,7 +516,16 @@ impl Rig {
         )
     }
 
-    fn now(&self) -> Clock {
+    pub fn transcript_verifier(&self) -> Arc<TranscriptVerifier> {
+        Arc::new(TranscriptVerifier::with_parts(
+            self.files.clone(),
+            self.now(),
+            Arc::new(Jumps(self.clock.clone())),
+            self.safe.clone(),
+        ))
+    }
+
+    pub fn now(&self) -> Clock {
         let ticks = self.clock.clone();
         Arc::new(move || ticks.load(Ordering::SeqCst))
     }

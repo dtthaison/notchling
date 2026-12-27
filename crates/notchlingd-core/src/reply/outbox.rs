@@ -16,6 +16,7 @@ const MAY_BE_IN: &str =
     "It may already be in the session. Check the session before sending it again.";
 
 const STOPPED_FIRST: &str = "The session was stopped before the message went in.";
+const ENDED_FIRST: &str = "The session ended before it read the message.";
 
 fn failed(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::Failed, message)
@@ -72,6 +73,7 @@ fn refusal(row: &Row, note: Option<String>) -> ApiError {
         State::Stopped => failed("The session is stopped."),
         State::Gone => failed("No such session."),
         State::Unsure if row.why == Some(Why::TakenBack) => failed(STOPPED_FIRST),
+        State::Unsure if row.why == Some(Why::Lost) => failed(ENDED_FIRST),
         State::Unsure => failed(MAY_BE_IN),
         _ => failed(Failure::NotSent.to_string()),
     }

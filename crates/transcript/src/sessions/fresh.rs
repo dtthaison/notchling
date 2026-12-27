@@ -228,6 +228,63 @@ pub fn job_runs(roots: &Roots, process: &dyn Fn(u32) -> Process, short_id: &str)
         })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holder {
+    Runs { pid: u32, started_ms: Option<i64> },
+    Unread,
+    Gone,
+}
+
+impl Holder {
+    pub fn queue_since(self) -> Option<i64> {
+        match self {
+            Holder::Runs { started_ms, .. } => started_ms,
+            Holder::Unread => None,
+            Holder::Gone => Some(i64::MAX),
+        }
+    }
+}
+
+pub fn job_holder(roots: &Roots, look: &Look, short_id: &str) -> Holder {
+    if !named(short_id) {
+        return Holder::Unread;
+    }
+    let mut unread = false;
+    let mut oldest: Option<(Option<i64>, u32)> = None;
+    for config in config_dirs(roots) {
+        let Some(files) = session_files(&config.dir) else {
+            unread = true;
+            continue;
+        };
+        for path in files {
+            let Some(session) = read_json(&path) else {
+                unread |= look.holds(&path);
+                continue;
+            };
+            let ours = ["jobId", "parkedJobId"]
+                .iter()
+                .any(|key| session.get(key).and_then(Value::as_str) == Some(short_id));
+            let Some(pid) = pid_of(&session).filter(|_| ours && look.runs(&session)) else {
+                continue;
+            };
+            let began = match (look.process)(pid) {
+                Process::Ours { started_ms, .. } => started_ms,
+                _ => None,
+            };
+            let this = (
+                began.or_else(|| session.get("startedAt").and_then(ms_of)),
+                pid,
+            );
+            oldest = Some(oldest.map_or(this, |top| top.min(this)));
+        }
+    }
+    match oldest {
+        Some((started_ms, pid)) => Holder::Runs { pid, started_ms },
+        None if unread => Holder::Unread,
+        None => Holder::Gone,
+    }
+}
+
 pub fn conversation_runs(roots: &Roots, process: &dyn Fn(u32) -> Process, id: &str) -> bool {
     !id.is_empty()
         && config_dirs(roots).iter().any(|config| {

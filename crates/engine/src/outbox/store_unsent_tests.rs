@@ -147,3 +147,29 @@ fn a_message_taken_back_holds_nothing_and_an_older_daemon_still_reads_it() {
         (State::Queued, None, false)
     );
 }
+
+#[test]
+fn a_message_a_dead_session_never_read_holds_like_an_unsure_one_and_an_older_daemon_reads_it() {
+    let tmp = TempDir::new("outbox-lost");
+    let store = OutboxStore::open(tmp.root()).unwrap();
+    let id = store.insert(&new("hi"), 1).unwrap().id;
+    let from = [State::Queued];
+    assert!(store
+        .set_state(&id, &from, State::Unsure, Some(Why::Lost), None, 4)
+        .unwrap());
+    let row = store.get(&id).unwrap().unwrap();
+    assert_eq!((row.state, row.why), (State::Unsure, Some(Why::Lost)));
+    assert_eq!(
+        (row.aside_ms, row.aside_at_ms),
+        (None, Some(4 + UNSURE_HOLD_MS))
+    );
+    let db = store::open(tmp.root()).unwrap();
+    let stored: String = db
+        .query_row("SELECT why FROM outbox WHERE id = ?1", [&id], |r| r.get(0))
+        .unwrap();
+    assert_eq!(stored, "dropped", "a word every daemon knows");
+    let queued = store.requeue(&id, &[State::Unsure], false, 5);
+    assert_eq!(queued, Ok(Change::Done));
+    let again = store.get(&id).unwrap().unwrap();
+    assert_eq!((again.why, again.unsent), (None, false));
+}

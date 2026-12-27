@@ -5,9 +5,8 @@ use crate::outbox_courier::{real_clock, Clock, Courier, Refuse};
 use crate::outbox_login::hold_for_trust;
 use crate::outbox_ops::{Claim, OutboxOps, Owner, Wake};
 use notchling_engine::outbox::{
-    after, forgiven, gate, idle_at_prompt, recount, After, Anchor, Facts, Gate, Job, QueuedVerdict,
-    Row, State, Tool, TryEnd, Verdict, Why, ATTACH_IDLE_MS, GONE_RECHECK_MS, POSTMEN_MAX,
-    TURN_SETTLE_MS,
+    after, forgiven, gate, idle_at_prompt, recount, After, Anchor, Facts, Gate, QueuedVerdict, Row,
+    State, Tool, TryEnd, Verdict, Why, ATTACH_IDLE_MS, POSTMEN_MAX, TURN_SETTLE_MS,
 };
 use notchling_engine::reply::exec::Failure;
 use notchling_engine::transcript::sent::Seen;
@@ -660,27 +659,6 @@ impl Postman {
         }
     }
 
-    fn recheck_gone(&mut self, row: &Row, now: i64) -> Option<i64> {
-        if let Some(at) = self.gone_checked.filter(|at| now - at < GONE_RECHECK_MS) {
-            return Some(at + GONE_RECHECK_MS);
-        }
-        self.gone_checked = Some(now);
-        let facts = self.courier().facts(row, now);
-        if matches!(facts.job, Job::Missing { .. }) {
-            return Some(now + GONE_RECHECK_MS);
-        }
-        let store = self.inner.ops.store();
-        if store
-            .requeue(&row.id, &[State::Gone], row.clear_box, now)
-            .is_err()
-        {
-            return Some(now + TICK_MS);
-        }
-        self.gone_checked = None;
-        self.publish(&row.id);
-        None
-    }
-
     fn watch(&mut self, row: &Row, now: i64) -> Option<i64> {
         let ops = self.inner.ops.clone();
         let _claim = match row.tool {
@@ -701,8 +679,11 @@ impl Postman {
                 self.sent(row);
                 None
             }
-            QueuedVerdict::Unsure => {
-                let why = Some(verifier.unsure_why(row));
+            judged @ (QueuedVerdict::Unsure | QueuedVerdict::Lost) => {
+                let why = Some(match judged {
+                    QueuedVerdict::Lost => Why::Lost,
+                    _ => verifier.unsure_why(row),
+                });
                 let then = Some(OutboxThen::Unsure);
                 self.moved(row, State::InQueue, State::Unsure, why, None, then);
                 None

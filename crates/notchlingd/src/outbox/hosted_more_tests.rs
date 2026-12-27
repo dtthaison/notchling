@@ -446,3 +446,29 @@ fn a_waiting_row_the_host_never_saw_is_removed_locally() {
     assert!(b.host.taken_back.lock().unwrap().is_empty());
     assert_eq!(b.row(&row.id), None);
 }
+
+#[test]
+fn a_queued_message_whose_host_died_is_lost_and_retry_sends_it_once() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    let row = b.send("x", None);
+    p.pass(b.at(T0));
+    b.host.closed.store(true, Ordering::SeqCst);
+    b.host.apart.store(true, Ordering::SeqCst);
+    let mut wait = |from: i64| {
+        for at in (from..=from + 2 * VERIFY_LOOK_MS).step_by(TICK_MS as usize) {
+            p.pass(b.at(at));
+        }
+        b.row(&row.id).map(|row| (row.state, row.why))
+    };
+    let held = wait(T0 + TICK_MS);
+    assert_eq!(held, Some((State::InQueue, None)), "a terminal hosts it");
+    b.host.apart.store(false, Ordering::SeqCst);
+    b.host.working.store(false, Ordering::SeqCst);
+    let ended = wait(T0 + 3 * VERIFY_LOOK_MS);
+    assert_eq!(ended, Some((State::Unsure, Some(Why::Lost))));
+    assert_eq!(b.host.calls(), 1, "never sent again by itself");
+    b.call(ops::OUTBOX_RESEND, json!({"id": row.id})).unwrap();
+    assert_eq!(wait(T0 + 6 * VERIFY_LOOK_MS), None, "Retry sends it");
+    assert_eq!(b.host.calls(), 2);
+}

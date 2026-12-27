@@ -191,6 +191,12 @@ impl Queue {
         self.forget_waiting(None);
     }
 
+    pub(super) fn end(&mut self) -> Vec<String> {
+        let left = std::mem::take(&mut self.waiting);
+        self.turn_end();
+        left
+    }
+
     pub(super) fn forget_waiting(&mut self, through: Option<usize>) {
         match through {
             Some(at) => {

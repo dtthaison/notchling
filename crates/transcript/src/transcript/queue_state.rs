@@ -69,15 +69,31 @@ fn is_known_operation(obj: &Value) -> bool {
     )
 }
 
-fn replay(path: &str, mut each: impl FnMut(&Queue, &Value)) -> Option<(Queue, u32)> {
+struct Replayed {
+    queue: Queue,
+    unknown: u32,
+    lost: Vec<String>,
+}
+
+fn replay(
+    path: &str,
+    since_ms: Option<i64>,
+    mut each: impl FnMut(&Queue, &Value),
+) -> Option<Replayed> {
     let window = read_window(path).ok()?;
     let mut queue = Queue::default();
     let mut unknown = 0;
+    let mut lost = Vec::new();
+    let mut before = since_ms;
     for line in &window.lines {
         let Some(map) = parse_object(line.as_bytes()) else {
             continue;
         };
         let obj = Value::Object(map);
+        let written = || str_of(&obj, "timestamp").and_then(parse_iso_ms);
+        if before.is_some_and(|since| written().is_some_and(|at| at >= since)) {
+            (before, unknown, lost) = (None, 0, queue.end());
+        }
         let set_aside =
             flag(&obj, "isSidechain") || flag(&obj, "isMeta") || flag(&obj, "isCompactSummary");
         if set_aside {
@@ -112,11 +128,22 @@ fn replay(path: &str, mut each: impl FnMut(&Queue, &Value)) -> Option<(Queue, u3
         }
         each(&queue, &obj);
     }
-    Some((queue, unknown))
+    if before.is_some() {
+        (unknown, lost) = (0, queue.end());
+    }
+    Some(Replayed {
+        queue,
+        unknown,
+        lost,
+    })
 }
 
 pub fn queue_state(path: &str) -> Option<QueueState> {
-    let (queue, unknown) = replay(path, |_, _| {})?;
+    queue_state_since(path, None)
+}
+
+pub fn queue_state_since(path: &str, since_ms: Option<i64>) -> Option<QueueState> {
+    let Replayed { queue, unknown, .. } = replay(path, since_ms, |_, _| {})?;
     let waiting = queue
         .waiting
         .into_iter()
@@ -128,19 +155,22 @@ pub fn queue_state(path: &str) -> Option<QueueState> {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Listing {
     pub waits: bool,
+    pub lost: bool,
     pub left_ms: Option<i64>,
 }
 
-pub fn queue_lists(path: &str, message: &Message) -> Option<Listing> {
+pub fn queue_lists(path: &str, message: &Message, since_ms: Option<i64>) -> Option<Listing> {
     let mut listing = Listing::default();
-    replay(path, |queue, line| {
-        let ours = |entries: &[String]| entries.iter().any(|entry| entry_matches(message, entry));
+    let ours = |entries: &[String]| entries.iter().any(|entry| entry_matches(message, entry));
+    let end = replay(path, since_ms, |queue, line| {
         let waits = ours(&queue.waiting);
         if listing.waits && !waits && ours(&queue.batch) {
             listing.left_ms = str_of(line, "timestamp").and_then(parse_iso_ms);
         }
         listing.waits = waits;
     })?;
+    listing.waits = ours(&end.queue.waiting);
+    listing.lost = !listing.waits && ours(&end.lost);
     Some(listing)
 }
 

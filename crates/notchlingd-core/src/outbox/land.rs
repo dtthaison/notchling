@@ -1,5 +1,5 @@
 use super::{earliest, Owed, Postman, LAND_BACKOFF_MS, LAND_TRIES, TICK_MS};
-use notchling_engine::outbox::{Row, State, Tool};
+use notchling_engine::outbox::{Job, Row, State, Tool, GONE_RECHECK_MS};
 use notchling_events::kinds::agents::OutboxThen;
 use std::time::Duration;
 
@@ -37,6 +37,27 @@ impl Postman {
             Steered::Wait(at) => earliest(timer, Some(at)),
             Steered::None => timer.or(Some(now + TICK_MS)),
         }
+    }
+
+    pub(super) fn recheck_gone(&mut self, row: &Row, now: i64) -> Option<i64> {
+        if let Some(at) = self.gone_checked.filter(|at| now - at < GONE_RECHECK_MS) {
+            return Some(at + GONE_RECHECK_MS);
+        }
+        self.gone_checked = Some(now);
+        let facts = self.courier().facts(row, now);
+        if matches!(facts.job, Job::Missing { .. }) {
+            return Some(now + GONE_RECHECK_MS);
+        }
+        let store = self.inner.ops.store();
+        if store
+            .requeue(&row.id, &[State::Gone], row.clear_box, now)
+            .is_err()
+        {
+            return Some(now + TICK_MS);
+        }
+        self.gone_checked = None;
+        self.publish(&row.id);
+        None
     }
 
     fn watch_hosted(&mut self, rows: &[Row], now: i64) -> (Option<i64>, bool) {

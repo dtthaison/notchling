@@ -55,3 +55,11 @@ fn a_resent_outbox_id_after_a_drop_is_queued_again() {
     assert_eq!(landed(&path, "ob-1"), Landed::Dropped);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_queued_line_whose_host_died_is_lost() {
+    let gone = r#"{"t":"dropped","id":"q1","reason":"host_gone"}"#;
+    let (dir, path) = file("lost", &[META, QUEUED, gone]);
+    assert_eq!(landed(&path, "ob-1"), Landed::Lost);
+    std::fs::remove_dir_all(dir).unwrap();
+}
