@@ -6,6 +6,9 @@ use notchling_local_api::ErrorCode;
 use notchling_work::bots::TriggerKind;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+#[path = "ops_runs_tests.rs"]
+mod runs_tests;
+
 pub struct Rig {
     pub c: Cards,
     pub ops: Arc<BotsOps>,
@@ -700,20 +703,6 @@ fn an_agent_in_one_organization_sees_only_its_own_projects() {
             .unwrap()
             .len(),
         2
-    );
-}
-
-#[test]
-fn runs_default_and_cap_their_limit() {
-    let r = rig("runs", true);
-    r.install("review-only", "p");
-    let out = r.agent(ops::BOTS_RUNS, json!({"limit": 100000})).unwrap();
-    assert_eq!(out["runs"], json!([]));
-    assert_eq!(
-        r.agent(ops::BOTS_RUNS, json!({"project": "ghost"}))
-            .map(|_| ())
-            .err(),
-        None
     );
 }
 

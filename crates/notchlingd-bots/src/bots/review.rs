@@ -568,7 +568,7 @@ impl Recipe for ReviewHeads {
                 self.missing(Setup::NoAuth, ctx.clock.now_ms());
                 return RecipeOutcome::Blocked;
             }
-            Err(_) => return RecipeOutcome::Failed,
+            Err(error) => return ctx.failed(&error.to_string()),
         };
         let fresh_etag = page.etag().map(|e| e.as_str().to_string());
         let Some(pulls) = page.fresh() else {

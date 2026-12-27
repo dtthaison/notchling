@@ -764,6 +764,25 @@ fn the_queue_turns_a_queued_issue_into_one_item_and_closes_it_when_unqueued() {
 }
 
 #[test]
+fn the_queue_keeps_why_github_would_not_list_the_issues() {
+    let r = rig("queue-reason", setup());
+    let down = FakeGitHub::fake();
+    down.transport().fail(
+        "repos/dtthaison/r/issues?labels=notchling:queued",
+        Error::Unreadable("installation token"),
+    );
+    let run = ctx(&r);
+    let id = run.run.id.clone();
+    r.store.start_run(&run.run).unwrap();
+    let outcome = PlanQueue::new(Arc::new(down)).run(run, CancelToken::new());
+    assert_eq!(outcome, RecipeOutcome::Failed);
+    assert_eq!(
+        r.store.run_note(&id).unwrap().as_deref(),
+        Some("GitHub reply unreadable: installation token")
+    );
+}
+
+#[test]
 fn the_queue_closes_an_item_whose_issue_lost_the_label() {
     let r = rig("queue-close", setup());
     seed(&r, "w-1", State::Planning);

@@ -1,4 +1,5 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
+use notchling_engine::inbox::clean_reason;
 use notchling_local_api::{ApiError, Caller};
 use notchling_work::bots::templates::TEMPLATES;
 use notchling_work::bots::{next_fire, Instance, Run, State, Trigger, TriggerKind};
@@ -176,7 +177,16 @@ impl BotsOps {
             .store
             .recent_runs(bot, project, limit)
             .map_err(store_error)?;
-        Ok(json!({"runs": runs.iter().map(run_json).collect::<Vec<_>>()}))
+        let rows: Vec<Value> = runs
+            .iter()
+            .map(|run| {
+                let note = self.store.run_note(&run.id).ok().flatten();
+                let mut row = run_json(run);
+                row["note"] = json!(note.as_deref().and_then(clean_reason));
+                row
+            })
+            .collect();
+        Ok(json!({"runs": rows}))
     }
 
     pub(crate) fn templates(&self) -> Value {

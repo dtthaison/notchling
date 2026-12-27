@@ -326,11 +326,34 @@ impl MetalRenderer {
                 setDrawableSize: size
             ];
         }
-        let device_pixels_size = Size {
-            width: DevicePixels(size.width as i32),
-            height: DevicePixels(size.height as i32),
-        };
-        self.update_path_intermediate_textures(device_pixels_size);
+        self.release_path_textures();
+    }
+
+    pub fn shown_on(&mut self, visible_on: Option<u32>) {
+        if visible_on.is_none() {
+            self.release_path_textures();
+        }
+    }
+
+    fn release_path_textures(&mut self) {
+        self.path_intermediate_texture = None;
+        self.path_intermediate_msaa_texture = None;
+    }
+
+    fn has_path_textures_of(&self, size: Size<DevicePixels>) -> bool {
+        self.path_intermediate_texture
+            .as_ref()
+            .is_some_and(|texture| {
+                texture.width() as i64 == i64::from(size.width.0)
+                    && texture.height() as i64 == i64::from(size.height.0)
+            })
+    }
+
+    fn ensure_path_textures(&mut self, size: Size<DevicePixels>) -> bool {
+        if !self.has_path_textures_of(size) {
+            self.update_path_intermediate_textures(size);
+        }
+        self.path_intermediate_texture.is_some()
     }
 
     fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) {
@@ -338,8 +361,7 @@ impl MetalRenderer {
         // the layout pass on window creation. Zero-sized texture creation causes SIGABRT.
         // https://github.com/zed-industries/zed/issues/36229
         if size.width.0 <= 0 || size.height.0 <= 0 {
-            self.path_intermediate_texture = None;
-            self.path_intermediate_msaa_texture = None;
+            self.release_path_textures();
             return;
         }
 
@@ -371,11 +393,11 @@ impl MetalRenderer {
         self.path_msaa_memoryless && self.path_msaa_failed.load(Ordering::Acquire)
     }
 
-    fn repair_failed_frame(&mut self, size: Size<DevicePixels>) {
+    fn repair_failed_frame(&mut self) {
         if self.path_msaa_failed.swap(false, Ordering::AcqRel) && self.path_msaa_memoryless {
             self.path_msaa_memoryless = false;
             self.frame_error_logged = Arc::default();
-            self.update_path_intermediate_textures(size);
+            self.release_path_textures();
         }
     }
 
@@ -444,7 +466,7 @@ impl MetalRenderer {
             );
             return;
         };
-        self.repair_failed_frame(viewport_size);
+        self.repair_failed_frame();
 
         loop {
             let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
@@ -539,6 +561,9 @@ impl MetalRenderer {
                     command_encoder,
                 ),
                 PrimitiveBatch::Paths(paths) => {
+                    if !self.ensure_path_textures(viewport_size) {
+                        continue;
+                    }
                     command_encoder.end_encoding();
 
                     let did_draw = self.draw_paths_to_intermediate(

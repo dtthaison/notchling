@@ -31,7 +31,7 @@ pub(crate) fn tighten(items: &mut Vec<ChatItem>) {
     }
 }
 
-pub(super) fn empty(item: &mut ChatItem) {
+pub(crate) fn empty(item: &mut ChatItem) {
     match &mut item.kind {
         ItemKind::User { text, pastes, .. } => {
             take(text);
@@ -89,6 +89,6 @@ fn item(item: &ChatItem) -> usize {
     size_of::<ChatItem>() + item.id.len() + held
 }
 
-pub(super) fn bytes(shown: &Arc<Conversation>) -> usize {
+pub(crate) fn bytes(shown: &Arc<Conversation>) -> usize {
     size_of::<Conversation>() + shown.items.iter().map(item).sum::<usize>()
 }

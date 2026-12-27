@@ -8,6 +8,7 @@ pub mod caller_env;
 pub mod clock;
 pub mod dir_stamp;
 pub mod files;
+pub mod graphics;
 pub mod heap;
 pub mod load;
 pub mod locale;

@@ -314,6 +314,21 @@ fn viz_get_answers_for_a_session_of_every_other_tool() {
 }
 
 #[test]
+fn the_list_of_sessions_keeps_no_whole_codex_conversation() {
+    let world = other_tools();
+    let path = world.dir.path("codex.jsonl");
+    let reply = world.ask(json!({"id":3,"op":"sessions.list"}));
+    assert!(is_ok(&reply), "{reply}");
+    let answer = data(&reply);
+    let listed = answer["sessions"].as_array().expect("sessions");
+    let row = listed.iter().find(|s| s["id"] == "codex:T1");
+    let last = &row.expect("the row")["lastMessage"];
+    assert_eq!(last["text"], REPLY.trim(), "{last}");
+    let path = path.to_string_lossy();
+    assert!(!notchling_engine::transcript::codex::is_current(&path));
+}
+
+#[test]
 fn viz_get_for_another_tool_keeps_the_errors() {
     let world = other_tools();
     for (session, message) in [
