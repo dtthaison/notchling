@@ -230,3 +230,22 @@ fn a_codex_session_hands_over_to_a_new_claude_session_with_the_handoff() {
     let result = row.result.as_ref().unwrap();
     assert_eq!(result["continuedFrom"], "codex:1");
 }
+
+#[test]
+fn a_continued_codex_child_stays_the_agents_child() {
+    let r = rig("continue-handoff-child");
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert("codex:1".to_string(), codex_row("codex:1"));
+    r.make_child("codex:1", "parent");
+    let asked = json!({"id": "codex:1", "tool": "claude"});
+    let done = r.call(ops::SESSION_CONTINUE, asked).unwrap();
+    assert_eq!(done["free"], json!(true));
+    let kid = r.asks.children().get("job-new").expect("recorded");
+    assert_eq!(
+        (kid.started_by.as_str(), kid.tool.as_str()),
+        ("parent", "claude")
+    );
+}

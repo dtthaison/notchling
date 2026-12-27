@@ -465,6 +465,58 @@ fn a_start_says_where_it_trusts_and_what_the_agent_keeps() {
 }
 
 #[test]
+fn a_start_says_what_the_tool_may_do_and_a_removal_that_it_is_for_good() {
+    for (line, words) in [
+        ("unlisted", t::consent::card_fact_session_unlisted()),
+        ("asks", t::consent::card_fact_session_asks()),
+        ("reviewer", t::consent::card_fact_session_reviewer()),
+        ("acts-alone", t::consent::card_fact_session_acts_alone()),
+        ("network", t::consent::card_fact_session_network()),
+        (
+            "network-when-allowed",
+            t::consent::card_fact_session_network_when_allowed(),
+        ),
+        ("offline", t::consent::card_fact_session_offline()),
+        ("offline-plan", t::consent::card_fact_session_offline_plan()),
+        ("terminal", t::consent::card_fact_session_terminal()),
+        (
+            "remove-for-good",
+            t::consent::card_fact_session_remove_for_good(),
+        ),
+    ] {
+        let mut view = session_say();
+        view["facts"] = json!([{"line": format!("consent-session-{line}"), "args": {}}]);
+        let card = ConsentCard::build(&view, &env()).expect("card");
+        assert_eq!(card.facts, vec![words.to_owned()], "{line}");
+    }
+}
+
+#[test]
+fn a_start_of_any_tool_names_it_with_its_effort_and_whole_message() {
+    for tool in ["claude", "codex", "antigravity", "notchling"] {
+        let mut view = session_say();
+        view["change"]["action"] = json!("start");
+        view["facts"] = json!([
+            {"line": "consent-session-start", "args": {"tool": tool, "folder": "/work/shop", "name": "/work/shop"}},
+            {"line": "consent-session-effort", "args": {"effort": "high"}},
+        ]);
+        let card = ConsentCard::build(&view, &env()).expect("card");
+        assert_eq!(
+            card.facts,
+            vec![
+                t::consent::card_fact_session_start(super::tool_name(tool), "/work/shop"),
+                t::consent::card_fact_session_effort("high"),
+            ]
+        );
+        assert_ne!(super::tool_name(tool), super::tool_name(""));
+        assert_eq!(
+            card.value.expect("message").text,
+            "run the tests\nthen push"
+        );
+    }
+}
+
+#[test]
 fn a_start_with_a_model_names_it_and_one_without_shows_no_model_line() {
     let mut view = session_say();
     view["change"]["action"] = json!("start");

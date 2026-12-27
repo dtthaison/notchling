@@ -4,10 +4,10 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | 55 | 2 | 1 | 3 | 34 |
-| Codex | 42 | 1 | 8 | 10 | 22 |
-| Antigravity | 38 | 1 | 11 | 11 | 23 |
-| Notchling Agent | 37 | 0 | 21 | 3 | 7 |
+| Claude Code | 55 | 2 | 1 | 3 | 33 |
+| Codex | 43 | 1 | 8 | 9 | 22 |
+| Antigravity | 39 | 1 | 11 | 10 | 23 |
+| Notchling Agent | 37 | 0 | 21 | 3 | 6 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -131,5 +131,5 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `account.manage` | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts > Agent tab; notchling agent endpoint add\|test\|remove · unwired |
 | `session.row_account` | N: Mac Sidebar row: the login or lane's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: its endpoint and model; the phone row has no endpoint field · unwired |
 | `session.new.app` | N: New Session sheet, Claude Code section · unwired | N: New Session sheet, Codex section · unwired | N: New Session sheet, Antigravity section · unwired | GAP: phase 5: the New Session sheet has a Notchling section; its conformance check is not written yet |
-| `session.new.agent` | N: session.start with tool claude · unwired | GAP: v2: session.start with tool codex; it answers not_yet | GAP: v2: session.start with tool agy; it answers not_yet | N: session.start with tool agent · unwired |
+| `session.new.agent` | N: session.start with tool claude | N: session.start with tool codex | N: session.start with tool agy | N: session.start with tool agent |
 | `phone.reply` | N: The terminal channel takes phone replies | N: The exec channel takes phone replies | N: The ACP channel takes phone replies | N: The hosted channel takes phone replies |

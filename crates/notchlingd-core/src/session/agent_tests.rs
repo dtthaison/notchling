@@ -35,6 +35,8 @@ fn an_agent_start_shows_the_endpoint_model_and_mode_and_runs_session_new_when_al
             "consent-session-model",
             "consent-session-mode",
             "consent-session-untrusted",
+            "consent-session-asks",
+            "consent-session-network-when-allowed",
             "consent-session-child"
         ]
     );
@@ -74,8 +76,8 @@ fn an_agent_start_is_refused_for_an_unknown_endpoint_model_or_mode() {
         json!({"endpoint": "gpu", "model": "qwen3", "mode": "yolo"}),
         json!({"model": "qwen3"}),
         json!({"endpoint": "gpu"}),
-        json!({"endpoint": "gpu", "model": "qwen3", "effort": "high"}),
-        json!({"endpoint": "gpu", "model": "qwen3", "message": "hello"}),
+        json!({"endpoint": "gpu", "model": "qwen3", "effort": "huge"}),
+        json!({"endpoint": "gpu", "model": "qwen3", "message": "hello", "terminal": true}),
     ] {
         let e = start(&r, extra.clone()).unwrap_err();
         assert_eq!(e.code, ErrorCode::BadRequest, "{extra}");
@@ -246,41 +248,4 @@ fn full_is_never_a_default_mode() {
     *r.dir.defaults.lock().unwrap() = defaults(Some("gpu"), Some("full"));
     let reply = start(&r, json!({"model": "qwen3"})).unwrap();
     assert_eq!(reply["request"]["facts"][3]["args"]["mode"], "ask");
-}
-
-#[test]
-fn session_start_takes_the_tools_the_contract_calls_native_and_refuses_the_rest() {
-    use notchling_engine::contract::{Capability, Kind, Registry, Tool};
-    let registry = Registry::standard();
-    for (tool, word, extra) in [
-        (Tool::Claude, "claude", json!({})),
-        (Tool::Codex, "codex", json!({})),
-        (Tool::Antigravity, "agy", json!({})),
-        (
-            Tool::Notchling,
-            "agent",
-            json!({"endpoint": "gpu", "model": "qwen3"}),
-        ),
-    ] {
-        let r = rig(&format!("agent-contract-{word}"));
-        let native = registry.support(tool, Capability::SessionNewAgent).kind() == Kind::Native;
-        let mut args = json!({"folder": "/work/a", "tool": word});
-        args.as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
-        let answer = r.call(ops::SESSION_START, args);
-        if native {
-            let reply = answer.unwrap_or_else(|e| panic!("{word}: {}", e.message));
-            let id = r.card_of(&reply);
-            assert!(r.ops_run().is_empty(), "{word}: asking runs nothing");
-            r.allow(&id, "mac");
-            let calls = r.calls.lock().unwrap().clone();
-            assert_eq!(calls.len(), 1, "{word}");
-            assert_eq!(calls[0].0, ops::SESSION_NEW, "{word}");
-        } else {
-            let e = answer.expect_err(word);
-            assert_eq!(reason(&e), "not_yet", "{word}");
-            assert_eq!(r.cards(), 0, "{word}");
-        }
-    }
 }

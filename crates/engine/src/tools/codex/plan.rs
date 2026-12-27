@@ -53,9 +53,9 @@ pub fn arguments(
         "-c".into(),
         format!("sandbox_mode=\"{sandbox}\""),
     ];
-    if network && sandbox == WORKSPACE_WRITE {
+    if sandbox == WORKSPACE_WRITE {
         common.push("-c".into());
-        common.push("sandbox_workspace_write.network_access=true".into());
+        common.push(format!("sandbox_workspace_write.network_access={network}"));
     }
     if let Some(model) = &pick.model {
         common.push("-m".into());

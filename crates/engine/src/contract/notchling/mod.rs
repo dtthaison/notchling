@@ -1,15 +1,17 @@
-use super::{Capability, Provider, Support, Tool};
+use super::{Capability, Provider, Removal, Support, Tool};
 use crate::sessions::history::Item;
 use crate::sessions::Agent;
 use crate::tools::notchling_agent::list;
 
 pub mod chrome;
+pub mod start;
 pub mod support;
 
 pub struct NotchlingProvider;
 
 impl NotchlingProvider {
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionNewAgent,
         Capability::SessionResume,
         Capability::SessionCopyId,
         Capability::SessionClose,
@@ -54,6 +56,10 @@ impl Provider for NotchlingProvider {
 
     fn wired(&self) -> &'static [Capability] {
         NotchlingProvider::WIRED
+    }
+
+    fn removal(&self) -> Removal {
+        Removal::ToTrash
     }
 
     fn finished_row(&self, item: Item) -> Agent {

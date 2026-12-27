@@ -88,7 +88,11 @@ fn write_uses_the_workspace_sandbox_and_the_network_only_when_allowed() {
     rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE]));
     run(&options, &rig.deps);
     let args = rig.codex.specs().remove(1).args;
-    assert!(args.iter().all(|a| !a.contains("network_access")));
+    assert!(contains(
+        &args,
+        &["-c", "sandbox_workspace_write.network_access=false"]
+    ));
+    assert!(!args.iter().any(|a| a.contains("network_access=true")));
 }
 
 #[test]

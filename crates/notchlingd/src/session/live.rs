@@ -9,7 +9,7 @@ use crate::op_group::OpGroup;
 use crate::outbox_ops::OutboxOps;
 use crate::outbox_over::JobsOver;
 use crate::reads_ops::ReadsOps;
-use crate::session_asks::{Directory, Offered, Runner, Target, TargetState};
+use crate::session_asks::{Directory, Fit, Offered, Runner, Target, TargetState};
 use notchling_agent::defaults::Defaults;
 use notchling_engine::control::slash::SlashCommand;
 use notchling_engine::delegate::agy_trust::claude_trusts;
@@ -272,6 +272,11 @@ pub(crate) fn agent_target(
     })
 }
 
+fn resolved(folder: &str) -> Option<String> {
+    let real = std::fs::canonicalize(folder).ok()?;
+    real.to_str().filter(|_| real.is_dir()).map(str::to_string)
+}
+
 impl Directory for LiveDirectory {
     fn find(&self, id: &str) -> Option<Target> {
         if tool_of(id) == Some("notchling") {
@@ -356,8 +361,8 @@ impl Directory for LiveDirectory {
             || real.is_some_and(|real| claude_trusts(&login, &real))
     }
 
-    fn folder_exists(&self, folder: &str) -> bool {
-        Path::new(folder).is_dir()
+    fn real_folder(&self, folder: &str) -> Option<String> {
+        resolved(folder)
     }
 
     fn endpoint(&self, name: &str) -> Option<Listed> {
@@ -382,8 +387,22 @@ impl Directory for LiveDirectory {
         defaults_beside(self.endpoints.as_deref())
     }
 
-    fn offered_instead(&self, model: &str) -> Option<Vec<String>> {
-        self.catalog.as_ref()?.instead_of(model)
+    fn offered_instead(
+        &self,
+        tool: notchling_engine::contract::Tool,
+        model: &str,
+    ) -> Option<Vec<String>> {
+        self.catalog.as_ref()?.offered_instead(tool, model)
+    }
+
+    fn fit(
+        &self,
+        tool: notchling_engine::contract::Tool,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Fit {
+        let catalog = self.catalog.as_ref();
+        catalog.map_or(Fit::Unknown, |c| c.fit(tool, model, effort))
     }
 
     fn slash_commands(&self, target: &Target) -> Option<Vec<SlashCommand>> {
