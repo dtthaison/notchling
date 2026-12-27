@@ -221,7 +221,7 @@ fn the_other_waiting_reasons_read_as_the_design_words() {
 
 #[test]
 fn mark_as_sent_asks_for_a_removal_that_says_it_was_sent_and_retry_for_a_resend() {
-    let marked = Button::MarkAsSent.request("o1", SESSION).unwrap();
+    let marked = Button::MarkAsSent.request("o1", SESSION, "hi").unwrap();
     assert_eq!(
         (marked.op, marked.args),
         (
@@ -229,7 +229,7 @@ fn mark_as_sent_asks_for_a_removal_that_says_it_was_sent_and_retry_for_a_resend(
             json!({"id": "o1", "session": SESSION, "sent": true})
         )
     );
-    let retry = Button::Retry.request("o1", SESSION).unwrap();
+    let retry = Button::Retry.request("o1", SESSION, "hi").unwrap();
     assert_eq!(retry.op, "outbox.resend");
 }
 

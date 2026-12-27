@@ -591,7 +591,7 @@ chat-outbox-edit = Edit
 chat-outbox-remove = Remove
 # On a ! command that runs in the session: stops it.
 chat-outbox-stop-command = Stop Command
-# The buttons on a message waiting in a Notchling Agent's queue: Steer puts it into the turn that runs, Take Back removes it.
+# The buttons on a message waiting in a Notchling Agent's queue: Steer puts it into the turn that runs, Take Back removes it and puts its text back in the reply box.
 chat-outbox-steer = Steer
 chat-outbox-take-back = Take Back
 chat-outbox-retry-send = Retry

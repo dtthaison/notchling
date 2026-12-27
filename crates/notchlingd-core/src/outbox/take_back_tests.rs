@@ -106,6 +106,11 @@ fn try_way(b: &Bench, way: &Way, row: &Row) -> Result<Value, notchling_local_api
     }
 }
 
+fn remove_from(b: &Bench, row: &Row, from: &str) -> Result<Value, notchling_local_api::ApiError> {
+    let args = json!({"id": row.id, "from": from});
+    b.outbox.call(&app(), ops::OUTBOX_REMOVE, &args)
+}
+
 #[test]
 fn an_agy_message_still_loading_comes_back_every_way() {
     for way in WAYS {
@@ -152,14 +157,30 @@ fn an_agy_message_still_loading_comes_back_every_way() {
 }
 
 #[test]
-fn an_agy_message_others_were_joined_to_comes_back_alone() {
-    let ways: [(Way, &[&str]); 4] = [
-        (Way::TakeBack, &["one"]),
-        (Way::Remove, &["two"]),
-        (Way::Edit, &["changed\n\ntwo"]),
-        (Way::Hold, &[]),
+fn an_agy_message_others_were_joined_to_goes_by_what_its_reader_saw() {
+    type Does = fn(&Bench, &Row) -> Result<Value, notchling_local_api::ApiError>;
+    let removes: [(Does, &[&str], &[&str]); 7] = [
+        (|b, row| try_way(b, &Way::TakeBack, row), &[], &[]),
+        (|b, row| try_way(b, &Way::Remove, row), &["two"], &[]),
+        (
+            |b, row| try_way(b, &Way::Edit, row),
+            &["changed\n\ntwo"],
+            &[],
+        ),
+        (|b, row| try_way(b, &Way::Hold, row), &[], &["one", "two"]),
+        (|b, row| remove_from(b, row, "one"), &["two"], &[]),
+        (|b, row| remove_from(b, row, "one\n\ntwo"), &[], &[]),
+        (
+            |b, row| {
+                let refused = remove_from(b, row, "older").unwrap_err();
+                assert_eq!(refused.message, notchling_engine::outbox::CHANGED);
+                Ok(json!({}))
+            },
+            &["one\n\ntwo"],
+            &[],
+        ),
     ];
-    for (way, sent) in ways {
+    for (does, sent, left) in removes {
         let (a, load) = agy_holding(None, std::time::Duration::from_secs(20));
         let [one, _] = ["one", "two"].map(|text| a.b.send(ROW, text));
         let mut p = a.b.postmen.postman(&one.session);
@@ -170,7 +191,7 @@ fn an_agy_message_others_were_joined_to_comes_back_alone() {
         });
         let request = wait_for_load(&load);
         assert_eq!(a.b.row(&one.id).unwrap().text, "one\n\ntwo");
-        try_way(&a.b, &way, &one).unwrap();
+        does(&a.b, &one).unwrap();
         let mut p = passing.join().unwrap();
         let process = a.rig.process();
         process.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result": {}}));
@@ -181,11 +202,9 @@ fn an_agy_message_others_were_joined_to_comes_back_alone() {
             .filter_map(|prompt| prompt["params"]["prompt"][0]["text"].as_str())
             .collect();
         assert_eq!(texts, sent);
-        let left = a.b.outbox.store().list(None).unwrap();
-        let left: Vec<_> = left.iter().map(|row| row.text.as_str()).collect();
-        if sent.is_empty() {
-            assert_eq!(left, ["one", "two"]);
-        }
+        let rows = a.b.outbox.store().list(None).unwrap();
+        let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
+        assert_eq!(texts, left);
     }
 }
 

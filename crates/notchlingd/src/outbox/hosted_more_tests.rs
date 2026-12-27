@@ -202,6 +202,27 @@ fn plain_messages_still_join() {
 }
 
 #[test]
+fn a_joined_message_in_the_host_queue_is_removed_whole_or_not_at_all() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    let one = b.send("one", None);
+    b.send("two", None);
+    p.pass(b.at(T0));
+    assert_eq!(b.state(&one.id), Some(State::InQueue));
+    let remove = |from: &str| {
+        let args = json!({"id": one.id, "from": from});
+        b.outbox.call(&app(), ops::OUTBOX_REMOVE, &args)
+    };
+    let refused = remove("one").unwrap_err();
+    assert_eq!(refused.message, notchling_engine::outbox::CHANGED);
+    assert_eq!(b.state(&one.id), Some(State::InQueue), "two is still in it");
+    assert!(b.host.taken_back.lock().unwrap().is_empty());
+    assert_eq!(remove("one\n\ntwo").unwrap(), json!({"removed": true}));
+    assert_eq!(b.row(&one.id), None);
+    assert_eq!(*b.host.taken_back.lock().unwrap(), vec![one.id.clone()]);
+}
+
+#[test]
 fn a_steer_that_waits_in_the_host_is_watched_behind_the_queue() {
     let (b, mut p) = bench();
     b.host.working.store(true, Ordering::SeqCst);

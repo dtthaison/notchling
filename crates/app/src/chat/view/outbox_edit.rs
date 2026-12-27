@@ -12,7 +12,13 @@ use crate::chat::outbox::Button;
 use crate::chat::send_gate::Job;
 
 impl ChatView {
-    pub(super) fn outbox_press(&mut self, id: &str, button: Button, cx: &mut Context<Self>) {
+    pub(super) fn outbox_press(
+        &mut self,
+        id: &str,
+        button: Button,
+        shown: &str,
+        cx: &mut Context<Self>,
+    ) {
         if button == Button::Edit {
             self.begin_edit(id, cx);
             return;
@@ -41,10 +47,10 @@ impl ChatView {
             return;
         };
         if button == Button::Steer {
-            self.steer_queued(id, &session, cx);
+            self.steer_queued(id, &session, shown, cx);
             return;
         }
-        let Some(request) = button.request(id, &session) else {
+        let Some(request) = button.request(id, &session, shown) else {
             return;
         };
         if self
@@ -62,17 +68,27 @@ impl ChatView {
             self.tools.forget_outbox(id);
         }
         let row = self.selected.clone().unwrap_or_default();
+        let taken = (button == Button::TakeBack).then(|| shown.to_owned());
         self.spawn_send(
-            &row,
+            &row.clone(),
             Job::Outbox,
             request,
-            |view, result, _| {
-                if let Err(message) = result {
-                    view.tools.error = Some(message);
-                }
+            move |view, result, cx| match (result, taken) {
+                (Err(message), _) => view.tools.error = Some(message),
+                (Ok(_), Some(text)) => view.box_taken(&row, text, cx),
+                (Ok(_), None) => {}
             },
             cx,
         );
+    }
+
+    fn box_taken(&mut self, chat_row: &str, text: String, cx: &mut Context<Self>) {
+        let row = self.tools.resolved(chat_row);
+        let open = self.tools.editing.as_mut();
+        match open.filter(|open| open.chat_row == row) {
+            Some(open) => open.before = both(&text, &open.before),
+            None => self.put_text_back(&row, text, cx),
+        }
     }
 
     fn trust_wake_folder(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -102,19 +118,11 @@ impl ChatView {
         );
     }
 
-    fn steer_queued(&mut self, id: &str, session: &str, cx: &mut Context<Self>) {
-        let Some(agent) = self.selected_session().map(|s| s.agent.clone()) else {
+    fn steer_queued(&mut self, id: &str, session: &str, shown: &str, cx: &mut Context<Self>) {
+        let Some(row) = self.selected_session().map(|s| s.agent.id.clone()) else {
             return;
         };
-        let Some(row) = self
-            .source
-            .outbox_rows(&agent)
-            .into_iter()
-            .find(|row| row.id == id)
-        else {
-            return;
-        };
-        self.steer_text(id, session, &agent.id, row.text, cx);
+        self.steer_text(id, session, &row, shown.to_owned(), cx);
     }
 
     pub(super) fn steer_text(
@@ -143,7 +151,7 @@ impl ChatView {
         self.spawn_send(
             &chat_row.clone(),
             Job::Outbox,
-            Request::outbox_remove(id, session),
+            Request::outbox_remove(id, session, &text),
             move |view, result, cx| match result {
                 Ok(_) => {
                     let steer = Request::send(&chat_row, &text).with_delivery("steer");

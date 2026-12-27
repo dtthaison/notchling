@@ -192,7 +192,7 @@ impl ChatView {
     }
 
     fn drop_put_back(&mut self, back: OutboxRow, cx: &mut Context<Self>) {
-        let request = Request::outbox_remove(&back.id, &back.session);
+        let request = Request::outbox_remove(&back.id, &back.session, &back.text);
         let key = (back.id, back.updated_ms);
         self.tools.put_back.leaving.insert(key.clone());
         let actions = self.acts(cx).actions;

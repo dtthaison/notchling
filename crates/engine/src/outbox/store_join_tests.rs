@@ -362,3 +362,17 @@ fn a_joined_message_comes_apart_into_the_rows_it_was_made_of() {
     assert_eq!(again, Ok(false), "it is apart already");
     assert_eq!(store.list(Some("s")).unwrap(), after);
 }
+
+#[test]
+fn a_removal_by_words_takes_only_a_row_that_says_them_and_is_not_on_its_way() {
+    let store = OutboxStore::in_memory_for_tests();
+    let row = head_of(&store, &["one"]).remove(0);
+    let remove = |words: &str| store.remove_words(&row.id, words).unwrap().0;
+    assert_eq!(remove("one"), Change::Busy, "it is on its way");
+    assert_eq!(remove("two"), Change::Busy, "whatever it says");
+    store.untake(&row.id, false, 0, 150).unwrap();
+    assert_eq!(remove("two"), Change::Stale);
+    assert!(store.get(&row.id).unwrap().is_some());
+    assert_eq!(remove("one"), Change::Done);
+    assert_eq!(remove("one"), Change::Missing);
+}

@@ -3,9 +3,11 @@ use super::ended_tests::{
     CANT_WAKE, CANT_WAKE_SHOWN, NEVER_UP_MS, NO_JOB,
 };
 use crate::acting_ops_tests::PROMPT;
+use crate::outbox_courier::Courier;
 use crate::outbox_postman::Postman;
+use crate::outbox_respawn::Respawns;
 use crate::outbox_testkit::{rig, FakeFiles, Rig, IDLE, T0};
-use notchling_engine::outbox::{Row, State, DONE_STOPS_AFTER_TRIES, WAKE_AFTER_MS};
+use notchling_engine::outbox::{Job, Row, State, DONE_STOPS_AFTER_TRIES, WAKE_AFTER_MS};
 use serde_json::Value;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -214,6 +216,26 @@ fn a_move_that_ends_while_the_session_is_looked_at_is_seen() {
     r.postmen.postman(IDLE).pass(r.at(T0));
     assert_eq!(r.row(&row.id).unwrap().state, State::Waiting);
     assert_eq!(said(&r, &row), "waking");
+}
+
+#[test]
+fn a_start_is_judged_by_the_clock_and_not_by_when_the_pass_began() {
+    type Marks = fn(&Respawns, i64);
+    let marks: [(&str, Marks); 2] = [
+        ("moved", |marks, at| marks.moved(IDLE, at, None, None)),
+        ("ran", |marks, at| marks.ran(IDLE, at, None)),
+    ];
+    for (name, mark) in marks {
+        for (marked, job) in [(90 * SECOND, Job::Vanished), (0, Job::Stopped)] {
+            let r = rig();
+            dies(&r, "stopped");
+            let row = r.send("job-idle", "are you there?");
+            mark(&r.acting.respawns, T0 + marked);
+            r.at(T0 + 90 * SECOND);
+            let facts = r.courier.facts(&row, T0);
+            assert_eq!(facts.job, job, "{name} at {marked}");
+        }
+    }
 }
 
 #[test]

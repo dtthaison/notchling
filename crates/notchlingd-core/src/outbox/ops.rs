@@ -850,7 +850,8 @@ impl OutboxOps {
         if marked && (row.state != State::Unsure || row.why == Some(Why::TakenBack)) {
             return Err(bad(NOT_UNSURE));
         }
-        self.remove_row(&row, marked.then_some(State::Unsure), marked)
+        let from = args.get("from").and_then(Value::as_str);
+        self.remove_row(&row, from, marked)
     }
 
     fn discard(&self, args: &Value) -> Result<Value, ApiError> {

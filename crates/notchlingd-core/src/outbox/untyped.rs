@@ -22,17 +22,10 @@ pub struct Untyped {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Pulled {
-    No,
-    Whole,
-    Parted,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Named<'a> {
     Id,
     Words(&'a str),
-    Latest,
+    Whole,
 }
 
 impl<'a> Named<'a> {
@@ -42,8 +35,9 @@ impl<'a> Named<'a> {
 
     fn parts(self, joint: Option<&Joint>) -> bool {
         joint.is_some_and(|joint| match self {
+            Named::Id => true,
             Named::Words(words) => words == joint.own.text,
-            Named::Id | Named::Latest => true,
+            Named::Whole => false,
         })
     }
 }
@@ -106,7 +100,8 @@ impl OutboxOps {
         let mut untyped = lock(&self.untyped);
         let others = self.store.join_behind(&taken.id, now).unwrap_or_default();
         untyped.joints.remove(&taken.id);
-        if !others.is_empty() {
+        let comes_back = taken.tool.when_sending() != WhenSending::Committed;
+        if comes_back && !others.is_empty() {
             let joint = Joint {
                 own: taken.clone(),
                 others: others.clone(),
@@ -120,24 +115,18 @@ impl OutboxOps {
         lock(&self.untyped).joints.remove(id);
     }
 
-    fn part(
-        &self,
-        untyped: &mut Untyped,
-        id: &str,
-        named: Named<'_>,
-    ) -> Result<Vec<Row>, ApiError> {
-        let Some(Joint { own, others }) = untyped.joints.remove(id) else {
+    fn part(&self, untyped: &mut Untyped, id: &str) -> Result<Vec<Row>, ApiError> {
+        let Some(Joint { own, others }) = untyped.joints.get(id) else {
             return Ok(Vec::new());
         };
-        let last = others.last().filter(|_| named == Named::Latest);
-        let named = last.map_or(id, |last| last.id.as_str());
         let now = self.now();
-        let held = (named, now + PULLED_REST_MS);
-        let parted = self.store.part(&own, &others, held, now);
-        match parted.map_err(|_| save_failed())? {
-            true => Ok(others),
-            false => Ok(Vec::new()),
+        let held = (id, now + PULLED_REST_MS);
+        let parted = self.store.part(own, others, held, now);
+        if !parted.map_err(|_| save_failed())? {
+            return Ok(Vec::new());
         }
+        let joint = untyped.joints.remove(id);
+        Ok(joint.map_or_else(Vec::new, |joint| joint.others))
     }
 
     fn publish_parted(&self, id: &str, others: &[Row]) {
@@ -148,12 +137,12 @@ impl OutboxOps {
         }
     }
 
-    pub(super) fn part_withdrawn(&self, id: &str, named: Named<'_>) -> Result<bool, ApiError> {
+    pub(super) fn part_waiting(&self, id: &str, named: Named<'_>) -> Result<bool, ApiError> {
         let mut untyped = lock(&self.untyped);
         if !named.parts(untyped.joints.get(id)) {
             return Ok(false);
         }
-        let others = self.part(&mut untyped, id, named)?;
+        let others = self.part(&mut untyped, id)?;
         drop(untyped);
         if others.is_empty() {
             return Ok(false);
@@ -162,14 +151,14 @@ impl OutboxOps {
         Ok(true)
     }
 
-    pub(super) fn pull_untyped(&self, id: &str, named: Named<'_>) -> Result<Pulled, ApiError> {
+    pub(super) fn pull_untyped(&self, id: &str, named: Named<'_>) -> Result<bool, ApiError> {
         let mut untyped = lock(&self.untyped);
         if untyped.sends.get(id) != Some(&Phase::Open) {
-            return Ok(Pulled::No);
+            return Ok(false);
         }
         let row = self.store.get(id).map_err(|_| save_failed())?;
         let Some(row) = row.filter(|row| row.state == State::Sending) else {
-            return Ok(Pulled::No);
+            return Ok(false);
         };
         let parts = named.parts(untyped.joints.get(id));
         if matches!(named, Named::Words(words) if words != row.text) && !parts {
@@ -179,20 +168,20 @@ impl OutboxOps {
         let tries = row.tries.saturating_sub(1);
         let back = self.store.untake(id, row.clear_box, tries, now);
         if back.map_err(|_| save_failed())? != Change::Done {
-            return Ok(Pulled::No);
+            return Ok(false);
         }
         untyped.sends.insert(id.to_string(), Phase::TakenBack);
         let others = match parts {
-            true => self.part(&mut untyped, id, named)?,
+            true => self.part(&mut untyped, id)?,
             false => Vec::new(),
         };
         if others.is_empty() {
             let _ = self.store.hold(id, Some(now + PULLED_REST_MS), now);
-            return Ok(Pulled::Whole);
+            return Ok(true);
         }
         drop(untyped);
         self.publish_parted(id, &others);
-        Ok(Pulled::Parted)
+        Ok(true)
     }
 
     pub(super) fn change_untyped(
@@ -203,7 +192,7 @@ impl OutboxOps {
         change: impl Fn() -> Result<Change, String>,
     ) -> Result<Change, ApiError> {
         match self.change(id, whose, &change)? {
-            Change::Busy if self.pull_untyped(id, Named::by(from))? != Pulled::No => {
+            Change::Busy if self.pull_untyped(id, Named::by(from))? => {
                 self.change(id, whose, &change)
             }
             done => Ok(done),

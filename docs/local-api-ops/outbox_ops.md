@@ -6,8 +6,8 @@ The Outbox ([design](../superpowers/specs/2026-11-15-outbox-design.md), [decisio
 | --- | --- | --- |
 | `session.send` | `{id, text, clear_box?: bool, options?: {model?, effort?}, delivery?: "queue" \| "steer", via?}` | `{"outboxId", "session", "state": "queued", "position": n}`; `position` is 1 for the head of the session's mailbox. Rows are never joined at save time: each send is its own row, and rows still `queued` right behind a head when it is taken go with it as one message (see below)` |
 | `outbox.list` | `{session?}` | `[row...]` in order, every session or one; on a client node whose app follows the `outbox` topic, a list of every session (or of a qualified remote `session`, when it is not forwarded) also holds the remote rows the daemon already knows, after the local ones, each with `session` qualified `<node>/<session>` and in the owner's queue order |
-| `outbox.edit` | `{id, text}` | `{"edited": true}` |
-| `outbox.remove` | `{id, sent?: bool}` | `{"removed": true}`; `sent: true` is Mark as Sent and is only for an `unsure` row |
+| `outbox.edit` | `{id, text, from?}` | `{"edited": true}`; `from` is the text the caller saw, and any other text is refused as changed |
+| `outbox.remove` | `{id, from?, sent?: bool}` | `{"removed": true}`; `from` is the text the caller saw: the joined text removes every message in it, the first message's own text only that one, any other text is refused as changed (not read with `sent`); `sent: true` is Mark as Sent and is only for an `unsure` row |
 | `outbox.hold` | `{id, on: bool}` | `{"held": bool}`; `on: true` keeps a `queued` or `waiting` row from being typed for 10 minutes (Edit holds a row while it is open), `on: false` lets it go |
 | `outbox.resend` | `{id, clear_box?: bool, resume?: bool}` | `{"state": "queued"}` |
 | `outbox.discard` | `{session}` | `{"discarded": n}`: how many rows it removed |
@@ -39,7 +39,7 @@ One owner moves a row of a holding tool at a time (`outbox_ops_hosted.rs`, `Clai
 
 `outbox.discard` removes every row of the session except one that is `sending`, `in_queue` ones included.
 
-Pulling back a message that others were joined to (while its session is woken, or while Antigravity still loads) takes it apart again: the others come back as their own rows, with their ids and in their order (`outbox.changed` for each), and only the named one is edited, held or removed. `session.take_back` removes the last of them. With `from` equal to the joined text, `outbox.edit` changes the whole message.
+Pulling back a message that others were joined to (while its session is woken, or while Antigravity still loads) takes it apart again: the others come back as their own rows, with their ids and in their order (`outbox.changed` for each), and only the named one is edited, held or removed. With `from` equal to the joined text, `outbox.edit` changes and `outbox.remove` removes the whole message. `session.take_back` removes the whole message too.
 
 Joining at the take. When the head of a session is taken to be typed, the rows right behind it that are still `queued` (or `waiting` for the queue, the turn or a dialog), never tried and not held by `outbox.hold`, go with it as one message, a blank line between them, and are deleted (`outbox.removed` with `why` `joined` and `into` the head's id; `session.outbox` `then` is `joined`). It stops at the first row that is a command, a shell line (`!...`, judged after hidden characters are removed, as the text is typed), `clear_box`, of another kind or with other options, one that was put back by Retry or that a `session.reply` call is waiting on, and at 100 KB. A head that a `session.reply` call is waiting on takes nothing. The head keeps its id and its row says how many messages it carries (`joined`).
 

@@ -163,30 +163,33 @@ fn a_row_with_a_word_this_app_does_not_know_is_skipped() {
 #[test]
 fn buttons_that_act_without_text_make_their_request() {
     assert_eq!(
-        Button::Remove.request("o1", "ab12").unwrap().args,
-        json!({"id": "o1", "session": "ab12"})
+        Button::Remove.request("o1", "ab12", "hi").unwrap().args,
+        json!({"id": "o1", "session": "ab12", "from": "hi"})
     );
     assert_eq!(
-        Button::MarkAsSent.request("o1", "ab12").unwrap().args,
+        Button::MarkAsSent.request("o1", "ab12", "hi").unwrap().args,
         json!({"id": "o1", "session": "ab12", "sent": true})
     );
-    let again = Button::Retry.request("o1", "ab12").unwrap();
+    let again = Button::Retry.request("o1", "ab12", "hi").unwrap();
     assert_eq!(
         (again.op, again.args),
         ("outbox.resend", json!({"id": "o1", "session": "ab12"}))
     );
     assert_eq!(
         Button::ClearBoxAndSend
-            .request("o1", "n1/ab12")
+            .request("o1", "n1/ab12", "hi")
             .unwrap()
             .args,
         json!({"id": "o1", "session": "n1/ab12", "clear_box": true})
     );
     assert_eq!(
-        Button::ResumeAndSend.request("o1", "ab12").unwrap().args,
+        Button::ResumeAndSend
+            .request("o1", "ab12", "hi")
+            .unwrap()
+            .args,
         json!({"id": "o1", "session": "ab12", "resume": true})
     );
-    assert!(Button::Edit.request("o1", "ab12").is_none());
+    assert!(Button::Edit.request("o1", "ab12", "hi").is_none());
 }
 
 #[test]
@@ -697,10 +700,10 @@ fn only_a_notchling_row_waiting_in_the_host_queue_offers_steer_and_take_back() {
 #[test]
 fn take_back_removes_the_row_and_steer_is_done_by_the_view() {
     assert_eq!(
-        Button::TakeBack.request("o1", "ab12").unwrap().args,
-        Button::Remove.request("o1", "ab12").unwrap().args
+        Button::TakeBack.request("o1", "ab12", "hi").unwrap().args,
+        Button::Remove.request("o1", "ab12", "hi").unwrap().args
     );
-    assert!(Button::Steer.request("o1", "ab12").is_none());
+    assert!(Button::Steer.request("o1", "ab12", "hi").is_none());
 }
 
 #[test]

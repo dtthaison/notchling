@@ -143,7 +143,7 @@ pub enum Button {
 }
 
 impl Button {
-    pub fn request(self, id: &str, session: &str) -> Option<Request> {
+    pub fn request(self, id: &str, session: &str, shown: &str) -> Option<Request> {
         match self {
             Button::Edit
             | Button::ShowTerminal
@@ -152,7 +152,7 @@ impl Button {
             | Button::TrustFolder
             | Button::Steer
             | Button::StopCommand => None,
-            Button::Remove | Button::TakeBack => Some(Request::outbox_remove(id, session)),
+            Button::Remove | Button::TakeBack => Some(Request::outbox_remove(id, session, shown)),
             Button::MarkAsSent => Some(Request::outbox_mark_sent(id, session)),
             Button::Retry => Some(Request::outbox_resend(id, session, false, false)),
             Button::ClearBoxAndSend => Some(Request::outbox_resend(id, session, true, false)),

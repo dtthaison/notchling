@@ -133,7 +133,7 @@ fn nothing_acts_on_a_session_while_it_is_removed(cx: &mut TestAppContext) {
                 "model" => view.pick_claude(Kind::Model, "opus", cx),
                 "stop" => view.stop(cx),
                 "option" => view.set_notchling_option("model", "some-model", cx),
-                "edit" => view.outbox_press("q1", crate::chat::outbox::Button::Edit, cx),
+                "edit" => view.outbox_press("q1", crate::chat::outbox::Button::Edit, "", cx),
                 _ => view.steer_text("q1", "n1", &row, "go left".to_owned(), cx),
             }
             view.tools.editing.is_some()
@@ -273,7 +273,7 @@ fn editing_a_queued_message_takes_the_mark_off(cx: &mut TestAppContext) {
     chat.act(|view, cx| view.stop(cx));
     chat.enter("two");
     seed_queued(&mut chat, "two");
-    chat.act(|view, cx| view.outbox_press("q1", crate::chat::outbox::Button::Edit, cx));
+    chat.act(|view, cx| view.outbox_press("q1", crate::chat::outbox::Button::Edit, "", cx));
     let row = chat.row(0);
     chat.act(|view, _| {
         assert!(view.tools.editing.is_some());
