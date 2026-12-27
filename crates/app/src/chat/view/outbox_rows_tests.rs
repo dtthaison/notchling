@@ -323,6 +323,28 @@ fn every_render_state_makes_its_bubbles() {
 }
 
 #[test]
+fn a_saved_edit_leaves_only_what_was_typed_since() {
+    let open = Editing {
+        before: "earlier".into(),
+        ..editing()
+    };
+    for (now, added) in [
+        ("sent words", ""),
+        ("  ", ""),
+        ("sent words and more", "and more\n\n"),
+        ("sent words\nand more", "and more\n\n"),
+        ("first, sent words", "first,\n\n"),
+        ("sent wordsmith", "sent wordsmith\n\n"),
+        ("sent other words", "sent other words\n\n"),
+        ("a new line", "a new line\n\n"),
+    ] {
+        let end = open.saved("sent words", now);
+        assert!(end.leave, "{now:?}");
+        assert_eq!(end.draft, Some(format!("{added}earlier")), "{now:?}");
+    }
+}
+
+#[test]
 fn an_edit_refused_because_the_message_changed_stays_open_and_asks_for_the_current_text() {
     let end = editing().finished(Err(CHANGED), "my words");
     assert!(!end.leave);

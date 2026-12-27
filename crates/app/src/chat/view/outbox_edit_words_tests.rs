@@ -1,5 +1,6 @@
 use gpui::TestAppContext;
-use notchling_engine::outbox::{BEING_SENT, BUSY, DELIVERED, IN_QUEUE, NO_MESSAGE};
+use notchling_engine::outbox::{BEING_SENT, BUSY, CHANGED, DELIVERED, IN_QUEUE, NO_MESSAGE};
+use notchling_kit::text_edit::TextEdit;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale as t;
 use serde_json::json;
@@ -10,29 +11,40 @@ use crate::chat::outbox::Button;
 
 const STARTED: &str = "It has already started.";
 
-fn seed_rows(chat: &mut Chat, rows: &[usize]) {
-    let ids: Vec<String> = rows.iter().map(|at| chat.row(*at)).collect();
-    let rows = rows.to_vec();
+pub(super) fn seed(chat: &mut Chat, rows: &[(&str, usize, &str)]) {
+    let rows: Vec<(String, String, String)> = rows
+        .iter()
+        .map(|(id, at, text)| ((*id).to_owned(), chat.row(*at), (*text).to_owned()))
+        .collect();
     chat.act(|view, _| {
-        let seeded: Vec<_> = ids
+        let seeded: Vec<_> = rows
             .iter()
-            .zip(&rows)
-            .map(|(id, at)| {
+            .map(|(id, chat_row, text)| {
                 let agent = &view
                     .sessions
                     .iter()
-                    .find(|s| s.agent.id == *id)
+                    .find(|s| s.agent.id == *chat_row)
                     .unwrap()
                     .agent;
                 json!({
-                    "id": format!("q{at}"), "session": agent.outbox_key(), "tool": "claude",
-                    "kind": "prompt", "text": "queued words", "state": "queued", "position": 1,
+                    "id": id, "session": agent.outbox_key(), "tool": "claude",
+                    "kind": "prompt", "text": text, "state": "queued", "position": 1,
                     "queuedMs": 10_000, "updatedMs": 10_000, "via": "chat",
                 })
             })
             .collect();
         view.source.seed_outbox(&seeded);
     });
+}
+
+fn seed_rows(chat: &mut Chat, rows: &[usize]) {
+    let ids: Vec<String> = rows.iter().map(|at| format!("q{at}")).collect();
+    let rows: Vec<_> = ids
+        .iter()
+        .zip(rows)
+        .map(|(id, at)| (id.as_str(), *at, "queued words"))
+        .collect();
+    seed(chat, &rows);
 }
 
 fn refuse(chat: &mut Chat, op: &'static str, message: &str, reason: Option<&str>) {
@@ -43,7 +55,7 @@ fn refuse(chat: &mut Chat, op: &'static str, message: &str, reason: Option<&str>
     chat.refusals.lock().unwrap().push((op, error));
 }
 
-fn half_typed(chat: &mut Chat, text: &str) {
+pub(super) fn half_typed(chat: &mut Chat, text: &str) {
     chat.act(|view, cx| {
         let id = view.selected.clone().unwrap();
         view.put_draft(&id, String::new(), cx);
@@ -52,7 +64,7 @@ fn half_typed(chat: &mut Chat, text: &str) {
     chat.window.run_until_parked();
 }
 
-fn edit(chat: &mut Chat, at: usize) {
+pub(super) fn edit(chat: &mut Chat, at: usize) {
     chat.act(|view, cx| view.outbox_press(&format!("q{at}"), Button::Edit, cx));
 }
 
@@ -64,7 +76,7 @@ fn renew(chat: &mut Chat) {
     chat.window.run_until_parked();
 }
 
-fn draft(chat: &mut Chat, at: usize) -> String {
+pub(super) fn draft(chat: &mut Chat, at: usize) -> String {
     let id = chat.row(at);
     chat.act(|view, _| view.tools.draft(&id).to_owned())
 }
@@ -175,20 +187,36 @@ fn a_save_refused_after_a_chat_switch_leaves_the_other_chats_box(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn words_typed_while_a_refused_save_was_on_its_way_stay(cx: &mut TestAppContext) {
-    let mut chat = opened(cx, "abc");
-    edit(&mut chat, 0);
-    chat.window.run_until_parked();
-    chat.type_more(" first");
-    refuse(&mut chat, ops::OUTBOX_EDIT, DELIVERED, None);
-    chat.act(|view, cx| {
-        view.send_text(cx);
-        view.tools
-            .editor
-            .update(cx, |editor, cx| editor.insert(" then", cx));
-    });
-    chat.window.run_until_parked();
-    assert_eq!(chat.box_text(), "queued words first then\n\nabc");
+fn words_typed_while_a_save_was_on_its_way_stay(cx: &mut TestAppContext) {
+    for (refusal, then, back) in [
+        (
+            Some(DELIVERED),
+            Some(" then"),
+            "queued words first then\n\nabc",
+        ),
+        (None, Some(" then"), "then\n\nabc"),
+        (None, Some("er"), "queued words firster\n\nabc"),
+        (None, Some(""), "abc"),
+        (None, None, "abc"),
+    ] {
+        let mut chat = opened(cx, "abc");
+        edit(&mut chat, 0);
+        chat.window.run_until_parked();
+        chat.type_more(" first");
+        if let Some(message) = refusal {
+            refuse(&mut chat, ops::OUTBOX_EDIT, message, None);
+        }
+        chat.act(|view, cx| {
+            view.send_text(cx);
+            view.tools.editor.update(cx, |editor, cx| match then {
+                Some(then) => editor.insert(then, cx),
+                None => editor.set_edit(TextEdit::new(""), cx),
+            });
+        });
+        chat.window.run_until_parked();
+        assert!(!editing(&mut chat), "{refusal:?} {then:?}");
+        assert_eq!(chat.box_text(), back, "{refusal:?} {then:?}");
+    }
 }
 
 #[gpui::test]
@@ -282,5 +310,185 @@ fn editing_in_another_chat_gives_the_first_chat_its_words_back(cx: &mut TestAppC
         assert_eq!(chat.box_text(), "queued words", "{typed:?}");
         chat.act(|view, cx| view.cancel_edit(cx));
         assert_eq!(chat.box_text(), "bbb", "{typed:?}");
+    }
+}
+
+#[gpui::test]
+fn a_second_edit_in_the_same_chat_keeps_the_first_edits_words(cx: &mut TestAppContext) {
+    for (typed, back) in [("", "abc"), (" and more", "queued words and more\n\nabc")] {
+        let mut chat = open(cx);
+        seed(
+            &mut chat,
+            &[("q0", 0, "queued words"), ("q2", 0, "second words")],
+        );
+        half_typed(&mut chat, "abc");
+        edit(&mut chat, 0);
+        chat.window.run_until_parked();
+        chat.type_more(typed);
+        edit(&mut chat, 2);
+        chat.window.run_until_parked();
+        assert_eq!(chat.box_text(), "second words", "{typed:?}");
+        chat.act(|view, cx| view.cancel_edit(cx));
+        assert_eq!(chat.box_text(), back, "{typed:?}");
+    }
+}
+
+#[gpui::test]
+fn edit_pressed_again_on_the_open_message_keeps_the_typed_text(cx: &mut TestAppContext) {
+    let mut chat = opened(cx, "abc");
+    edit(&mut chat, 0);
+    chat.window.run_until_parked();
+    chat.type_more(" and more");
+    edit(&mut chat, 0);
+    chat.window.run_until_parked();
+    assert_eq!(chat.box_text(), "queued words and more");
+    chat.act(|view, cx| view.cancel_edit(cx));
+    assert_eq!(chat.box_text(), "abc");
+}
+
+#[gpui::test]
+fn another_edit_waits_for_a_save_on_its_way(cx: &mut TestAppContext) {
+    let mut chat = open(cx);
+    seed_rows(&mut chat, &[0, 1]);
+    chat.go(1);
+    half_typed(&mut chat, "bbb");
+    chat.go(0);
+    half_typed(&mut chat, "abc");
+    edit(&mut chat, 0);
+    chat.window.run_until_parked();
+    chat.type_more(" and more");
+    chat.act(|view, cx| view.send_text(cx));
+    chat.go(1);
+    edit(&mut chat, 1);
+    assert_eq!(chat.box_text(), "bbb");
+    assert_eq!(draft(&mut chat, 0), "queued words and more");
+    chat.window.run_until_parked();
+    assert_eq!(draft(&mut chat, 0), "abc");
+    assert_eq!(chat.box_text(), "bbb");
+    assert!(!editing(&mut chat));
+}
+
+#[gpui::test]
+fn a_save_refused_as_changed_keeps_the_typed_words_before_the_current_text(
+    cx: &mut TestAppContext,
+) {
+    for (typed, back) in [
+        (" first", "queued words first\n\ntheir words"),
+        ("", "their words"),
+    ] {
+        for stays in [true, false] {
+            let mut chat = opened(cx, "abc");
+            edit(&mut chat, 0);
+            chat.window.run_until_parked();
+            chat.type_more(typed);
+            refuse(&mut chat, ops::OUTBOX_EDIT, CHANGED, None);
+            chat.act(|view, cx| view.send_text(cx));
+            seed(&mut chat, &[("q0", 0, "their words")]);
+            if !stays {
+                chat.go(1);
+            }
+            chat.window.run_until_parked();
+            assert!(editing(&mut chat), "{typed:?} {stays}");
+            assert_eq!(draft(&mut chat, 0), back, "{typed:?} {stays}");
+            chat.go(0);
+            assert_eq!(chat.box_text(), back, "{typed:?} {stays}");
+            chat.act(|view, cx| view.cancel_edit(cx));
+            assert_eq!(chat.box_text(), "abc", "{typed:?} {stays}");
+        }
+    }
+}
+
+#[gpui::test]
+fn a_refusal_for_one_chats_edit_is_not_shown_over_another(cx: &mut TestAppContext) {
+    for (op, message, note) in [
+        (ops::OUTBOX_EDIT, DELIVERED, t::chat::outbox_already_sent()),
+        (ops::OUTBOX_EDIT, BUSY, BUSY),
+        (ops::OUTBOX_HOLD, NO_MESSAGE, t::chat::outbox_already_sent()),
+    ] {
+        let mut chat = opened(cx, "abc");
+        edit(&mut chat, 0);
+        chat.window.run_until_parked();
+        chat.type_more(" and more");
+        refuse(&mut chat, op, message, None);
+        chat.act(|view, cx| {
+            if op == ops::OUTBOX_EDIT {
+                view.send_text(cx);
+            } else {
+                view.tools.hold_sent_ms = 0;
+                view.outbox_clock(cx);
+            }
+        });
+        chat.go(1);
+        chat.window.run_until_parked();
+        assert_eq!(chat.error(), None, "{op} {message}");
+        chat.go(0);
+        chat.window.run_until_parked();
+        assert_eq!(chat.error().as_deref(), Some(note), "{op} {message}");
+        chat.go(1);
+        chat.go(0);
+        assert_eq!(chat.error(), None, "{op} {message}");
+    }
+}
+
+#[gpui::test]
+fn a_save_refused_after_the_edit_was_cancelled_brings_its_words_back(cx: &mut TestAppContext) {
+    let mut chat = opened(cx, "abc");
+    edit(&mut chat, 0);
+    chat.window.run_until_parked();
+    chat.type_more(" first");
+    refuse(&mut chat, ops::OUTBOX_EDIT, DELIVERED, None);
+    chat.act(|view, cx| {
+        view.send_text(cx);
+        view.cancel_edit(cx);
+    });
+    assert_eq!(chat.box_text(), "abc");
+    chat.window.run_until_parked();
+    assert_eq!(chat.box_text(), "queued words first\n\nabc");
+}
+
+#[gpui::test]
+fn a_changed_refusal_before_the_new_text_arrives_keeps_the_typed_words(cx: &mut TestAppContext) {
+    for emptied in [false, true] {
+        let mut chat = opened(cx, "abc");
+        edit(&mut chat, 0);
+        chat.window.run_until_parked();
+        chat.type_more(" first");
+        refuse(&mut chat, ops::OUTBOX_EDIT, CHANGED, None);
+        chat.act(|view, cx| {
+            view.send_text(cx);
+            if emptied {
+                view.tools
+                    .editor
+                    .update(cx, |editor, cx| editor.set_edit(TextEdit::new(""), cx));
+            }
+        });
+        chat.window.run_until_parked();
+        assert!(editing(&mut chat), "{emptied}");
+        assert_eq!(chat.box_text(), "queued words first", "{emptied}");
+        assert_eq!(chat.error().as_deref(), Some(t::chat::outbox_changed()));
+    }
+}
+
+#[gpui::test]
+fn words_added_inside_a_refused_save_do_not_double_it(cx: &mut TestAppContext) {
+    for (now, back) in [
+        ("queued words first then", "queued words first then"),
+        ("queued more words first", "queued more words first"),
+        ("queued words firster", "queued words firster"),
+        ("queued first", "queued words first\n\nqueued first"),
+    ] {
+        let mut chat = opened(cx, "abc");
+        edit(&mut chat, 0);
+        chat.window.run_until_parked();
+        chat.type_more(" first");
+        refuse(&mut chat, ops::OUTBOX_EDIT, BUSY, None);
+        chat.act(|view, cx| {
+            view.send_text(cx);
+            view.tools
+                .editor
+                .update(cx, |editor, cx| editor.set_edit(TextEdit::new(now), cx));
+        });
+        chat.window.run_until_parked();
+        assert_eq!(chat.box_text(), back, "{now:?}");
     }
 }

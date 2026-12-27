@@ -153,7 +153,7 @@ impl ChatView {
         }
     }
 
-    fn put_text_back(&mut self, row: &str, sent: String, cx: &mut Context<Self>) {
+    pub(super) fn put_text_back(&mut self, row: &str, sent: String, cx: &mut Context<Self>) {
         let typed = self.tools.drafts.remove(row).unwrap_or_default();
         let back = if typed.is_empty() {
             sent

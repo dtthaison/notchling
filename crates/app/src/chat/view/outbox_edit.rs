@@ -1,11 +1,13 @@
 use gpui::{ClipboardItem, Context};
-use notchling_engine::outbox::NO_MESSAGE;
+use notchling_engine::outbox::{CHANGED, NO_MESSAGE};
 use notchling_engine::sessions::Agent;
 use notchling_locale as t;
+use serde_json::Value;
 
-use super::outbox_rows::{hold_due, settle_edit, EditEnd, Editing};
+use super::outbox_rows::{both, hold_due, holds_words, settle_edit, EditEnd, Editing};
 use super::ChatView;
 use crate::acting::{Acting, Request};
+use crate::actions::SendFailure;
 use crate::chat::outbox::Button;
 use crate::chat::send_gate::Job;
 
@@ -201,8 +203,13 @@ impl ChatView {
             return;
         };
         let chat_row = session.id.clone();
+        if self.tools.editing.as_ref().is_some_and(|open| {
+            open.sending || (open.chat_row == chat_row && open.outbox_id == row.id)
+        }) {
+            return;
+        }
         let before = match &self.tools.editing {
-            Some(editing) if editing.chat_row == chat_row => editing.before.clone(),
+            Some(open) if open.chat_row == chat_row => open.left(self.tools.draft(&chat_row)),
             _ => self.tools.draft(&chat_row).to_owned(),
         };
         self.tools.edit_round += 1;
@@ -313,20 +320,71 @@ impl ChatView {
         if let Some(open) = self.tools.editing.as_mut() {
             open.sending = true;
         }
+        let sent = self.tools.draft(&editing.chat_row).to_owned();
         self.spawn_send_full(
             &editing.chat_row.clone(),
             Job::Outbox,
             request,
-            move |view, result, cx| {
-                let typed = view.tools.draft(&editing.chat_row).to_owned();
-                let end = match &result {
-                    Ok(_) => editing.finished(Ok(()), &typed),
-                    Err(failure) => editing.refused(failure, &typed),
-                };
-                view.end_edit(&editing, end, cx);
-            },
+            move |view, result, cx| view.save_answered(&editing, &sent, result, cx),
             cx,
         );
+    }
+
+    fn save_answered(
+        &mut self,
+        editing: &Editing,
+        sent: &str,
+        result: Result<Value, SendFailure>,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self.tools.editing.as_ref();
+        if !open.is_some_and(|open| open.same_edit(editing)) {
+            if let Err(failure) = result {
+                self.bring_refused_back(editing, sent, &failure, cx);
+            }
+            return;
+        }
+        let mut typed = self.tools.draft(&editing.chat_row).to_owned();
+        let end = match &result {
+            Ok(_) => editing.saved(sent, &typed),
+            Err(failure) => {
+                if editing.own(sent) && !holds_words(&typed, sent) {
+                    self.put_text_back(&editing.chat_row, sent.to_owned(), cx);
+                    typed = self.tools.draft(&editing.chat_row).to_owned();
+                }
+                editing.refused(failure, &typed)
+            }
+        };
+        self.end_edit(editing, end, cx);
+    }
+
+    fn bring_refused_back(
+        &mut self,
+        editing: &Editing,
+        sent: &str,
+        failure: &SendFailure,
+        cx: &mut Context<Self>,
+    ) {
+        if !editing.own(sent) {
+            return;
+        }
+        self.put_text_back(&editing.chat_row, sent.to_owned(), cx);
+        let note = match failure.message.as_str() {
+            CHANGED => Some(failure.message.clone()),
+            _ => editing.refused(failure, sent).note,
+        };
+        self.edit_note(&editing.chat_row, note);
+    }
+
+    fn edit_note(&mut self, row: &str, note: Option<String>) {
+        if self.is_open_row(row) {
+            self.tools.error = note;
+            return;
+        }
+        match note {
+            Some(note) => self.tools.edit_notes.insert(row.to_owned(), note),
+            None => self.tools.edit_notes.remove(row),
+        };
     }
 
     fn end_edit(&mut self, editing: &Editing, end: EditEnd, cx: &mut Context<Self>) {
@@ -339,34 +397,39 @@ impl ChatView {
         } else if let Some(open) = self.tools.editing.as_mut() {
             open.sending = false;
         }
-        let shown = end.refresh && self.show_current_text(editing, cx);
+        let shown = end
+            .refresh
+            .then(|| self.show_current_text(editing, cx))
+            .flatten();
         if let Some(draft) = end.draft {
             self.put_draft(&editing.chat_row, draft, cx);
         }
-        self.tools.error = if shown {
-            Some(t::chat::outbox_changed_shown().to_owned())
-        } else {
-            end.note
-        };
+        self.edit_note(&editing.chat_row, shown.map(str::to_owned).or(end.note));
     }
 
-    fn show_current_text(&mut self, editing: &Editing, cx: &mut Context<Self>) -> bool {
-        let Some(agent) = self
-            .selected_session()
-            .map(|s| s.agent.clone())
-            .filter(|agent| agent.id == editing.chat_row)
-        else {
-            return false;
-        };
-        let rows = self.source.outbox_rows(&agent);
-        let Some(current) = editing.current_text(&rows).map(str::to_owned) else {
-            return false;
-        };
+    fn show_current_text(
+        &mut self,
+        editing: &Editing,
+        cx: &mut Context<Self>,
+    ) -> Option<&'static str> {
+        let agent = self
+            .sessions
+            .iter()
+            .map(|s| &s.agent)
+            .find(|agent| agent.id == editing.chat_row)?;
+        let rows = self.source.outbox_rows(agent);
+        let current = editing.current_text(&rows)?.to_owned();
         if let Some(open) = self.tools.editing.as_mut() {
             open.was = current.clone();
         }
-        self.put_draft(&editing.chat_row, current, cx);
-        true
+        let typed = self.tools.draft(&editing.chat_row);
+        let (text, note) = if editing.own(typed) && typed.trim() != current.trim() {
+            (both(typed, &current), t::chat::outbox_changed_both())
+        } else {
+            (current, t::chat::outbox_changed_shown())
+        };
+        self.put_draft(&editing.chat_row, text, cx);
+        Some(note)
     }
 
     pub(super) fn leave_lost_edit(&mut self, agent: &Agent, cx: &mut Context<Self>) {

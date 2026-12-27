@@ -129,9 +129,9 @@ impl AgyOps {
         !self.has_prompt(job, session) && !self.sidecar.get().is_some_and(|link| link.taken(job))
     }
 
-    pub(crate) fn picked_up(&self) {
+    pub(crate) fn picked_up(&self, jobs: &[String]) {
         if let Some(outbox) = self.outbox.get() {
-            outbox.republish_sending();
+            outbox.republish_picked(jobs);
         }
     }
 

@@ -761,5 +761,33 @@ fn a_picked_up_reply_stops_saying_it_can_be_taken_back() {
     assert_eq!(after.last().unwrap()["row"].get("takeBack"), None);
 }
 
+#[test]
+fn a_pickup_tells_only_the_rows_it_picked_up() {
+    let r = rigged(Some("sidecar"), true, true);
+    let outbox = crate::outbox_testkit::rig();
+    crate::outbox_runners::link_agy(&outbox.ops, &r._agy.ops);
+    r.link.queue().seen(now_ms());
+    let sending = |session: &str| {
+        let row = outbox.send(session, "hello");
+        let claim = outbox.ops.claim(&row.id, crate::outbox_ops::Owner::Gate);
+        claim.expect("free").sending();
+        outbox.ops.store().take(&row.id, now_ms()).unwrap().unwrap()
+    };
+    let picked = sending(&format!("agy:{ID}"));
+    let moving = sending("agy:2b0f9c1e-4d5a-4f6b-8c7d-9e0f1a2b3c4d");
+    let attempt = picked.attempt_ms.unwrap_or_default();
+    let job = format!("{}-{}-{attempt}", picked.id, picked.tries);
+    r.link.queue().submit(reply_job(&job)).unwrap();
+    let before = outbox.room.named(topics::OUTBOX_CHANGED).len();
+    r.ops
+        .call(&sidecar(), ops::AGY_SIDECAR_TAKE, &json!({"waitMs": 10}))
+        .unwrap();
+    let told: Vec<Value> = outbox.room.named(topics::OUTBOX_CHANGED)[before..]
+        .iter()
+        .map(|event| event["row"]["id"].clone())
+        .collect();
+    assert_eq!(told, [json!(picked.id)], "not {}", moving.id);
+}
+
 #[path = "sidecar_setup_tests.rs"]
 mod setup_tests;

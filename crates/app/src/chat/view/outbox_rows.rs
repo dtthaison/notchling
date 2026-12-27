@@ -316,14 +316,21 @@ impl Editing {
         }
     }
 
-    pub fn left(&self, text: &str) -> String {
+    pub fn saved(&self, sent: &str, text: &str) -> EditEnd {
+        let mut end = self.finished(Ok(()), text);
+        end.draft = Some(both(added(sent, text), &self.before));
+        end
+    }
+
+    pub fn own(&self, text: &str) -> bool {
         let typed = text.trim();
-        if typed.is_empty() || typed == self.was.trim() {
-            return self.before.clone();
-        }
-        match self.before.is_empty() {
-            true => text.to_owned(),
-            false => format!("{text}\n\n{}", self.before),
+        !typed.is_empty() && typed != self.was.trim()
+    }
+
+    pub fn left(&self, text: &str) -> String {
+        match self.own(text) {
+            true => both(text, &self.before),
+            false => self.before.clone(),
         }
     }
 
@@ -351,6 +358,38 @@ impl Editing {
             && self.outbox_id == other.outbox_id
             && self.round == other.round
     }
+}
+
+pub fn both(first: &str, then: &str) -> String {
+    match (first.is_empty(), then.is_empty()) {
+        (true, _) => then.to_owned(),
+        (_, true) => first.to_owned(),
+        _ => format!("{first}\n\n{then}"),
+    }
+}
+
+pub fn holds_words(text: &str, sent: &str) -> bool {
+    let mut have = text.split_whitespace();
+    sent.split_whitespace()
+        .all(|word| have.any(|other| other.starts_with(word)))
+}
+
+fn added<'a>(sent: &str, text: &'a str) -> &'a str {
+    let typed = text.trim();
+    if typed.is_empty() || typed == sent.trim() {
+        return "";
+    }
+    if let Some(after) = text.strip_prefix(sent) {
+        if after.starts_with(char::is_whitespace) || sent.ends_with(char::is_whitespace) {
+            return after.trim();
+        }
+    }
+    if let Some(ahead) = text.strip_suffix(sent) {
+        if ahead.ends_with(char::is_whitespace) || sent.starts_with(char::is_whitespace) {
+            return ahead.trim();
+        }
+    }
+    text
 }
 
 pub fn settle_edit(current: Option<&Editing>, asked: &Editing, end: EditEnd) -> Option<EditEnd> {

@@ -409,16 +409,15 @@ impl AgySidecarOps {
         let processes = self.processes.clone();
         let up = move || processes.exe(pid).is_some();
         let now = || self.link.now();
-        let jobs: Vec<Value> = self
+        let jobs = self
             .link
             .queue()
-            .take_noting(wait, max, &up, Some((&now, pid)))
-            .iter()
-            .map(Job::to_json)
-            .collect();
+            .take_noting(wait, max, &up, Some((&now, pid)));
         if !jobs.is_empty() {
-            self.agy.picked_up();
+            let ids: Vec<String> = jobs.iter().map(|job| job.id.clone()).collect();
+            self.agy.picked_up(&ids);
         }
+        let jobs: Vec<Value> = jobs.iter().map(Job::to_json).collect();
         Ok(json!({"jobs": jobs}))
     }
 

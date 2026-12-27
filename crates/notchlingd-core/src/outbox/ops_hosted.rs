@@ -1,5 +1,5 @@
 use super::*;
-use crate::outbox_runners::Back;
+use crate::outbox_runners::{attempt_of, Back};
 use notchling_engine::consent::SayPass;
 use notchling_engine::contract::WhenSending;
 use std::time::{Duration, Instant};
@@ -230,9 +230,11 @@ impl OutboxOps {
         sending && self.flight(row).is_some_and(|flight| flight.pullable(row))
     }
 
-    pub fn republish_sending(&self) {
+    pub fn republish_picked(&self, jobs: &[String]) {
         for row in self.store.sending().unwrap_or_default() {
-            self.publish_changed(&row);
+            if jobs.contains(&attempt_of(&row)) {
+                self.publish_changed(&row);
+            }
         }
     }
 

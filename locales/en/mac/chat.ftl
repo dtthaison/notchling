@@ -596,6 +596,8 @@ chat-outbox-already-sent = Already sent
 chat-outbox-changed = It changed while you edited it. Check the text, then press Return again.
 # The same note when the box was reset to the message's current text, so the typed edit is gone.
 chat-outbox-changed-shown = It changed while you edited it. Your edit was not saved; the box shows its current text.
+# The same note when the box keeps both: what the user typed first, then the message's current text.
+chat-outbox-changed-both = It changed while you edited it. The box has your text first, then its current text. Check it, then press Return again.
 # Shown when the daemon did not answer in time because the Mac is busy. Nothing was lost; asking again works.
 chat-daemon-busy = Notchling is busy. Try again.
 # Shown under the Sidebar while the app keeps trying to reach its daemon, which takes every connection and closes it at once.

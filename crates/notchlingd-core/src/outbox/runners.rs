@@ -117,7 +117,7 @@ impl Courier for AgyCourier {
     }
 }
 
-fn attempt_of(row: &Row) -> String {
+pub(crate) fn attempt_of(row: &Row) -> String {
     format!(
         "{}-{}-{}",
         row.id,
