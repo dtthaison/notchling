@@ -49,12 +49,12 @@ class Violation:
     warn: bool = False
 
 
-def _code_matches(*patterns: str) -> Check:
-    regs = [re.compile(p) for p in patterns]
+def _code_words(*words: str) -> Check:
+    regs = [(w, re.compile(rf"\b{re.escape(w)}\b")) for w in words]
 
     def check(path: str, lines: List[str], repo: Path) -> Found:
         return [(i + 1, l.strip()) for i, l in enumerate(lines)
-                if any(r.search(strip_code(path, l)) for r in regs)]
+                if any(w in l and r.search(strip_code(path, l)) for w, r in regs)]
     return check
 
 
@@ -90,6 +90,8 @@ def _log_no_text(path: str, lines: List[str], repo: Path) -> Found:
     field_file = FIELD_FILE.match(path) is not None
     out = []
     for i, l in enumerate(lines):
+        if not in_kinds and "LogField" not in l:
+            continue
         code = strip_code(path, l)
         if in_kinds and any(r.search(code) for r in KINDS_TEXT):
             out.append((i + 1, l.strip()))
@@ -125,6 +127,8 @@ def _test_module_start(lines: List[str]) -> int:
 def _log_one_writer(path: str, lines: List[str], repo: Path) -> Found:
     out = []
     for i, l in enumerate(lines[:_test_module_start(lines)]):
+        if not ("print" in l or "tracing" in l or "log" in l):
+            continue
         code = strip_code(path, l)
         if any(r.search(code) for r in LOG_PRINT):
             out.append((i + 1, l.strip()))
@@ -518,7 +522,7 @@ def _one_test_binary(path: str, lines: List[str], repo: Path) -> Found:
 
 RULES: List[Rule] = [
     Rule("LINT-NO-APPLESCRIPT", "No NSAppleScript or osascript (notifications show Script Editor's name)",
-         ("crates/**/*.rs",), _code_matches(r"\bNSAppleScript\b", r"\bosascript\b"),
+         ("crates/**/*.rs",), _code_words("NSAppleScript", "osascript"),
          ("crates/app/src/a.rs", "use osascript::run;\n"),
          ("crates/app/src/a.rs", "// never osascript\n")),
     Rule("LINT-ONE-TEST-BINARY", "A crate has one integration test binary, crates/<crate>/tests/all/main.rs; "

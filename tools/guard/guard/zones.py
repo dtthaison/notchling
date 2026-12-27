@@ -4,6 +4,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import List, Pattern, Tuple
 
@@ -14,6 +15,7 @@ def fold(text: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
 
 
+@lru_cache(maxsize=1024)
 def glob_regex(glob: str) -> Pattern[str]:
     out, i = "", 0
     while i < len(glob):

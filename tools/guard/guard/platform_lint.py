@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Pattern, Tuple
@@ -34,6 +35,7 @@ CFG_ATTR = re.compile(r"\A\s*cfg\s*\((.*)\)\s*\Z", re.S)
 CFG_TOKEN = re.compile(r"\s*(?:(\w+)|(\"[^\"]*\")|([(),=]))")
 UNIX_OS = frozenset({"macos", "linux", "ios", "android", "freebsd", "netbsd", "openbsd", "dragonfly", "solaris",
                      "illumos", "tvos", "watchos", "visionos"})
+SCAN_STOPS = re.compile(r"[#()\[\]{};<>|,]")
 ROOT_FILES = frozenset({"lib.rs", "main.rs", "build.rs"})
 ROOT_DIRS = re.compile(r"\A(?:crates/[^/]+/)?(?:tests|examples|benches|src/bin)/[^/]+\.rs\Z")
 SEARCH_DEPTH = 8
@@ -164,9 +166,17 @@ def scan(path: str, lines: List[str], wanted: Pattern[str], gates: Gate = cfg_im
     attr: Optional[List] = None
     for i, (c, k) in enumerate(zip(code, kept)):
         hits = {m.start() for m in wanted.finditer(k) if c[m.start():m.start() + 1] == k[m.start():m.start() + 1]}
-        mods = {m.start(): m.group(2) for m in MOD_DECL.finditer(c)}
+        mods = {m.start(): m.group(2) for m in MOD_DECL.finditer(c)} if "mod" in c else {}
+        stops = [m.start() for m in SCAN_STOPS.finditer(c)]
+        if hits or mods or includes:
+            stops = sorted(hits.union(stops, mods, (col for line, col in includes if line == i)))
         j = 0
         while j < len(c):
+            if attr is None and not pending and pending_path is None:
+                at = bisect_left(stops, j)
+                if at == len(stops):
+                    break
+                j = stops[at]
             ch = c[j]
             if attr is not None:
                 if ch == "[":
@@ -262,7 +272,8 @@ def _decls(repo: Path, path: str, gates: Gate) -> Optional[Scan]:
         lines = _read(repo, path)
         if lines is None:
             return None
-        _SCANS[key] = scan(path, lines, MOD_DECL, gates)
+        declares = any("mod" in l or "include" in l or "#!" in l for l in lines)
+        _SCANS[key] = scan(path, lines, MOD_DECL, gates) if declares else Scan()
     return _SCANS[key]
 
 
