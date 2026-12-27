@@ -2,6 +2,7 @@ mod bound;
 pub mod client;
 mod conn;
 pub mod descriptors;
+pub mod fit;
 pub mod footprint;
 #[cfg(test)]
 mod footprint_tests;
@@ -9,6 +10,7 @@ pub mod framing;
 mod hub;
 pub mod leftover;
 pub mod lock;
+mod outgoing;
 pub mod peer;
 mod presence;
 mod record;
@@ -33,6 +35,8 @@ mod server_events_tests;
 #[cfg(test)]
 mod server_limits_tests;
 #[cfg(test)]
+mod server_long_list_tests;
+#[cfg(test)]
 mod server_scoped_tests;
 #[cfg(test)]
 mod server_slots_tests;
@@ -54,7 +58,7 @@ pub(crate) mod testutil;
 
 pub use bound::{bind as bind_identity, bound_identity, Bound};
 pub use client::{server_trusted, Client, ClientError, ConnectOptions, CALL_TIMEOUT};
-pub use framing::MAX_LINE;
+pub use framing::{MAX_LINE, MAX_LONG_LINE};
 pub use server::{
     on_descriptor_shortage, AgentCall, AgentIdentity, Caller, Handler, Limits, OpHome, OpSpec,
     Server, ServerConfig, ServerHandle,

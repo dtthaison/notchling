@@ -1,6 +1,9 @@
 use super::*;
 
+use crate::command_routes;
 use notchling_engine::contract::chrome::{Adapter, Apply};
+use notchling_engine::contract::commands::{split, unknown_among, SlashRoute};
+use notchling_engine::contract::ToolCommands;
 
 const CHOOSE_USAGE: &str = "session.choose takes {\"id\": text, \"answers\": [[option numbers] or text, one per question], \"question\": {\"items\": [{\"question\": text, \"options\": [text]}]}, \"askId\": text}";
 const RUN_USAGE: &str =
@@ -311,14 +314,44 @@ impl SessionAsks {
             return Err(never());
         }
         self.gate(args)?;
-        let aimed = self.aimed(caller, args, RUN_USAGE, "claude")?;
-        self.raise(
-            caller,
-            args,
-            Action::Run,
-            aimed,
-            json!({"message": command}),
-        )
+        let id = text_of(args, "id", RUN_USAGE)?;
+        let target = self.target_of(id, Some(Action::Run))?;
+        let who = self.consent.who(caller);
+        let organization = self.check_org(&who, &target.folder)?;
+        let tool = Self::tool_of_target(&target)?;
+        let (name, rest) = split(&command);
+        let route = tool.slash_route(name, rest);
+        let mut unknown = false;
+        if let Some(listed) = self.listed(&target) {
+            let listed = listed.map_err(|why| command_routes::not_loaded(why, tool))?;
+            unknown = unknown_among(&command, &listed).is_some();
+            if unknown && tool.lists_every_command() {
+                return Err(command_routes::unknown(name, tool));
+            }
+            let off = |c: &notchling_engine::contract::commands::Command| {
+                !c.available && c.name.eq_ignore_ascii_case(name)
+            };
+            if listed.iter().any(off) {
+                return Err(command_routes::unavailable());
+            }
+        }
+        if let Some(refused) = command_routes::for_the_app(tool, name, route) {
+            return Err(refused);
+        }
+        if let SlashRoute::Option(option) = route {
+            if rest.is_empty() {
+                return Err(command_routes::needs_value(name, route));
+            }
+            let mut tuned = args.clone();
+            tuned["option"] = json!(option);
+            tuned["value"] = json!(rest);
+            return self.tune(caller, &tuned);
+        }
+        let mut extra = json!({"message": command});
+        if unknown {
+            extra["unknownCommand"] = json!(true);
+        }
+        self.raise(caller, args, Action::Run, (target, organization), extra)
     }
 
     pub(super) fn pick(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

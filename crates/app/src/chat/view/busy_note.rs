@@ -18,7 +18,9 @@ impl ChatView {
             return;
         };
         let flight = self.busy.of(&session.agent);
-        busy::explain(bubbles, &busy::facts(&session.agent, flight));
+        let mut facts = busy::facts(&session.agent, flight);
+        facts.compacting = self.selected_compacting();
+        busy::explain(bubbles, &facts);
         running::explain(bubbles, self.running_command().as_ref());
     }
 

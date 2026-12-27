@@ -210,7 +210,11 @@ impl Session<'_> {
             }
             let id = id.map(Cow::into_owned);
             match &record.line {
-                Line::Compaction { .. } if index + 1 == measured_from => self.fit_kept(),
+                Line::Compaction { .. } if index + 1 == measured_from => {
+                    let dir = self.spill_dir();
+                    self.history.drop_old_results(self.turn, &dir);
+                    self.fit_kept();
+                }
                 Line::User {
                     text,
                     attachments,

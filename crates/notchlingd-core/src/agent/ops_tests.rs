@@ -1,9 +1,10 @@
 use crate::acting_ops::ActingOps;
 use crate::acting_ops_tests::{app, setup_in};
-use crate::agent_runner::tests::{rig_with, Rig, A};
+use crate::agent_runner::tests::{responder, rig_answering, Rig, A};
 use notchling_agent::endpoints::{Registry, Saved, FILE};
 use notchling_engine::control::FakeLauncher;
 use notchling_engine::sessions::Roots;
+use notchling_engine::tools::acp::fake::{FakeHandle, Responder};
 use notchling_local_api::{ops, ErrorCode};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -16,6 +17,10 @@ struct World {
 }
 
 fn world(on: bool) -> World {
+    world_answering(on, responder())
+}
+
+fn world_answering(on: bool, answers: Responder) -> World {
     let launcher = Arc::new(FakeLauncher::default());
     let tmp = std::env::temp_dir().join(format!("notchlingd-ops-{}", std::process::id()));
     let roots = Roots {
@@ -23,7 +28,7 @@ fn world(on: bool) -> World {
         lanes_file: tmp.join("lanes.json"),
     };
     let ops = setup_in(on, &[], json!([]), roots, Some(launcher.clone())).ops;
-    let rig = rig_with(ops.acting_switch(), false);
+    let rig = rig_answering(ops.acting_switch(), false, answers, 0.05);
     let mut registry = Registry::default();
     let mut row = Saved::new("gpu", "custom", "http://100.64.0.9:8000/v1");
     row.models = vec!["qwen3".into()];
@@ -244,4 +249,137 @@ fn agent_trust_with_acting_off_is_refused_and_writes_nothing() {
     assert!(!notchling_engine::tools::notchling_agent::trust::listed(
         &home, &folder
     ));
+}
+
+fn compacting(answer: Value) -> Responder {
+    let plain = responder();
+    Arc::new(move |message: &Value, host: &FakeHandle| {
+        let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
+            return;
+        };
+        let result = match method {
+            "initialize" => {
+                json!({"agentCapabilities": {"_meta": {"notchling": {"compact": true}}}})
+            }
+            "session/compact" if answer.is_null() => return,
+            "session/compact" => answer.clone(),
+            _ => return plain(message, host),
+        };
+        host.push(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+    })
+}
+
+#[cfg(unix)]
+impl World {
+    fn run(&self, id: &str, command: &str) -> Result<Value, notchling_local_api::ApiError> {
+        self.call(ops::SESSION_COMMAND, json!({"id": id, "command": command}))
+    }
+
+    fn refused(&self, id: &str, command: &str) -> String {
+        let data = self.run(id, command).unwrap_err().data.unwrap_or_default();
+        data["reason"].as_str().unwrap_or_default().to_string()
+    }
+
+    fn asked(&self, method: &str) -> Vec<Value> {
+        let hosts = self.rig.spawner.spawned();
+        hosts.iter().flat_map(|h| h.requests(method)).collect()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_of_notchling_agent_goes_to_the_option_or_the_compaction() {
+    let w = world_answering(true, compacting(json!({"compacted": true})));
+    let id = w.start()["session"].as_str().unwrap().to_string();
+    assert_eq!(
+        w.call(ops::AGENT_STATE, json!({"id": id})).unwrap()["compact"],
+        true
+    );
+
+    assert_eq!(
+        w.run(&id, "/compact keep the tests").unwrap(),
+        json!({"sent": true})
+    );
+    assert_eq!(
+        w.asked("session/compact")[0]["params"],
+        json!({"sessionId": "s0", "focus": "keep the tests"})
+    );
+
+    let set = w.run(&id, "/model b").unwrap();
+    assert_eq!(
+        (&set["sent"], &set["config"]),
+        (&json!(false), &json!("model"))
+    );
+    assert_eq!(
+        w.asked("session/set_config_option")[0]["params"]["value"],
+        "b"
+    );
+
+    for (command, why) in [
+        ("/model", "needs_value"),
+        ("/todos", "needs_terminal"),
+        ("/nope", "unknown_command"),
+    ] {
+        assert_eq!(w.refused(&id, command), why, "{command}");
+    }
+    assert!(w.asked("session/prompt").is_empty());
+
+    crate::agent_runner::tests::work(&w.rig, "s0");
+    assert_eq!(w.refused(&id, "/compact"), "busy");
+    assert_eq!(w.asked("session/compact").len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn compact_is_not_available_until_the_agent_says_it_has_it() {
+    let w = world(true);
+    let id = w.start()["session"].as_str().unwrap().to_string();
+    assert_eq!(w.refused(&id, "/compact"), "not_available");
+    assert_eq!(w.refused("notchling:nope", "/compact"), "not_available");
+    assert!(w.asked("session/compact").is_empty());
+    assert!(w.asked("session/prompt").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn compact_opens_a_closed_session_before_saying_what_it_offers() {
+    let w = world_answering(true, compacting(json!({"compacted": true})));
+    let id = format!("notchling:{A}");
+    assert!(!w.rig.hosts.is_open(A));
+    assert_eq!(w.run(&id, "/compact").unwrap(), json!({"sent": true}));
+    assert!(w.rig.hosts.is_open(A));
+    assert_eq!(w.asked("session/compact").len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_compaction_with_nothing_to_do_says_why() {
+    let nothing = json!({"compacted": false, "reason": "Nothing to shorten yet."});
+    let w = world_answering(true, compacting(nothing));
+    let id = w.start()["session"].as_str().unwrap().to_string();
+    let e = w.run(&id, "/compact").unwrap_err();
+    assert!(e.message.contains("Nothing to shorten"), "{}", e.message);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_waiting_compaction_does_not_hold_up_stop() {
+    let w = world_answering(true, compacting(Value::Null));
+    let id = w.start()["session"].as_str().unwrap().to_string();
+    std::thread::scope(|scope| {
+        let compaction = scope.spawn(|| w.run(&id, "/compact"));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while w.asked("session/compact").is_empty() {
+            assert!(std::time::Instant::now() < until, "compact was never asked");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let began = std::time::Instant::now();
+        w.call(ops::SESSION_STOP, json!({"id": id})).unwrap();
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(5),
+            "stop waited {:?}",
+            began.elapsed()
+        );
+        compaction.join().unwrap().ok();
+    });
 }

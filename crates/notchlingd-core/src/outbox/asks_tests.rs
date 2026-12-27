@@ -504,5 +504,27 @@ fn a_user_edit_that_fails_leaves_the_message_mine() {
     assert_eq!(r.text(&id).as_deref(), Some("mine again"));
 }
 
+#[test]
+fn an_approved_resend_never_sends_an_old_command_as_text() {
+    let r = rig("old-command");
+    let _who = bind_identity(Some(verified(OWN)));
+    let id = r.plant("codex:t1", "hello");
+    r.ops.store.edit(&id, "/review", 1).unwrap();
+    let unsure = r.ops.store.set_state(
+        &id,
+        &[State::Queued],
+        State::Unsure,
+        Some(Why::NotFound),
+        None,
+        2,
+    );
+    assert!(unsure.unwrap());
+    let out = r.agent(ops::OUTBOX_RESEND, json!({"id": id})).unwrap();
+    let done = r.answer(&r.card_of(&out), true);
+    assert_eq!(done.state.as_str(), "failed");
+    let kept = r.ops.store.get(&id).unwrap().unwrap();
+    assert_eq!(kept.state, State::Unsure);
+}
+
 #[path = "grants_tests.rs"]
 mod grants_tests;

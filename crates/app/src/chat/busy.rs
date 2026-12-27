@@ -15,6 +15,7 @@ pub enum Busy {
     Command,
     SameCommand,
     Unconfirmed,
+    Compacting,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,6 +30,7 @@ pub struct BusyFacts {
     pub at_prompt: bool,
     pub tasks: u64,
     pub commands: bool,
+    pub compacting: bool,
 }
 
 pub fn in_flight(job: &Value) -> InFlight {
@@ -61,10 +63,14 @@ pub fn facts(agent: &Agent, flight: InFlight) -> BusyFacts {
         at_prompt: agent.at_prompt,
         tasks: flight.tasks,
         commands: flight.commands,
+        compacting: false,
     }
 }
 
 pub fn why_busy(facts: &BusyFacts) -> Option<Busy> {
+    if facts.compacting {
+        return Some(Busy::Compacting);
+    }
     if facts.working && facts.tasks > 0 {
         return Some(Busy::Tasks {
             count: facts.tasks,
@@ -82,6 +88,7 @@ fn holds_the_line(status: &Status) -> Option<bool> {
         | Status::Stopped
         | Status::NotFound
         | Status::QueuedInSession(_)
+        | Status::QueuedWhileCompacting(_)
         | Status::NeverRead(Some(_))
         | Status::Editing
         | Status::NeedsAnswer => Some(false),
@@ -104,6 +111,11 @@ pub fn explain(bubbles: &mut [Bubble], facts: &BusyFacts) {
         };
         if let Some(why) = why {
             bubble.status = Status::Busy(why);
+        }
+        if let Status::QueuedInSession(tool) = bubble.status {
+            if facts.compacting {
+                bubble.status = Status::QueuedWhileCompacting(tool);
+            }
         }
     }
 }

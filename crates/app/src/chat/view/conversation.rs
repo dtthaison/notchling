@@ -3,7 +3,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    div, point, prelude::*, px, relative, AnyElement, BoxShadow, Context, Div, MouseButton,
+    div, point, prelude::*, px, relative, AnyElement, App, BoxShadow, Context, Div, MouseButton,
     SharedString, Stateful, WeakEntity,
 };
 use notchling_kit::labels::Corner;
@@ -424,6 +424,18 @@ fn sent_picture(id: &str, path: &std::path::Path, a: Appearance) -> impl IntoEle
         )
 }
 
+pub(super) fn notice_line(text: &str, icon: Icon, a: Appearance, cx: &App) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .items_center()
+        .gap(px(6.0))
+        .child(notchling_kit::ui::icon(icon, 10.0, Ink::TextMuted, a))
+        .child(label(text, TypeRole::Meta, Ink::TextMuted, a).min_w(px(0.0)))
+        .part_at("Notice", Corner::Leading, a, cx)
+}
+
 fn row_element(
     input: &ConversationInput,
     s: &ConversationState,
@@ -496,15 +508,7 @@ fn row_element(
             )
             .child(hairline(a))
             .part_at("Turn Footer", Corner::Trailing, a, cx),
-        Row::Notice { text, icon } => div()
-            .w_full()
-            .flex()
-            .justify_center()
-            .items_center()
-            .gap(px(6.0))
-            .child(notchling_kit::ui::icon(*icon, 10.0, Ink::TextMuted, a))
-            .child(label(text, TypeRole::Meta, Ink::TextMuted, a))
-            .part_at("Notice", Corner::Leading, a, cx),
+        Row::Notice { text, icon } => notice_line(text, *icon, a, cx),
         Row::CommandOutput { text } => div()
             .child(markdown::mono_box(
                 &format!("{id}-cmd"),

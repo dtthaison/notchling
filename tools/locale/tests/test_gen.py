@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import io
 import json
 import unittest
@@ -34,6 +35,10 @@ class GenTests(unittest.TestCase):
 
     def tearDown(self):
         self.work.cleanup()
+
+    def append(self, rel: str, line: str) -> None:
+        with (self.work.locales / rel).open("a", encoding="utf-8") as handle:
+            handle.write("\n" + line + "\n")
 
     def test_writes_then_check_passes(self):
         code, out, err = self.run_.run()
@@ -86,19 +91,29 @@ class GenTests(unittest.TestCase):
             mod = mod.replace(line, b"", 1)
         self.assertEqual(mod, before["mod.rs"])
 
-    def test_module_id_collision_reports_both_modules(self):
-        self.work.write("en/mac/collision46.ftl", "collision46-title = First\n")
-        self.work.write("en/mac/collision72.ftl", "collision72-title = Second\n")
+    def test_two_words_that_share_an_id_are_refused_with_both_names(self):
+        self.append("en/mac/chat.ftl", "chat-ugtohnohx = First")
+        self.append("en/mac/units.ftl", "units-mfssmirrb = Second")
         for extra in ((), ("--check",)):
             with self.subTest(extra=extra):
                 code, _, err = self.run_.run(*extra)
                 self.assertEqual(code, 1)
                 self.assertIn("GUARD-LOCALE-GEN", err)
-                self.assertIn("module ID collision", err)
-                self.assertIn("57668", err)
-                self.assertIn("mac/collision46.ftl", err)
-                self.assertIn("mac/collision72.ftl", err)
+                self.assertIn("share the id 0xe7a6e42e", err)
+                self.assertIn("chat-ugtohnohx", err)
+                self.assertIn("units-mfssmirrb", err)
                 self.assertFalse(self.run_.rust.exists())
+
+    def test_adding_a_word_only_adds_lines(self):
+        self.run_.run()
+        target = self.run_.rust / "mac_chat.rs"
+        before = target.read_text(encoding="utf-8").splitlines()
+        path = self.work.locales / "en/mac/chat.ftl"
+        path.write_text("chat-first-of-all = First\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+        self.run_.run()
+        diff = list(difflib.ndiff(before, target.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual([line for line in diff if line.startswith("- ")], [])
+        self.assertEqual(len([line for line in diff if line.startswith("+ ")]), 7)
 
     def test_check_fails_on_stale_rust(self):
         self.run_.run()

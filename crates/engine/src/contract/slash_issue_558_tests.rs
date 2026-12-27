@@ -63,12 +63,20 @@ fn a_project_command_found_on_disk_is_known() {
 }
 
 #[test]
-fn a_tool_without_a_command_list_gives_none() {
-    for tool in [Tool::Codex, Tool::Antigravity, Tool::Notchling] {
-        assert!(tool
-            .slash_commands(std::path::Path::new("nope"), "")
-            .is_none());
+fn every_tool_holds_an_unknown_word_except_before_its_list_is_known() {
+    let home = std::path::Path::new("nope");
+    for tool in [Tool::Claude, Tool::Codex, Tool::Notchling] {
+        let listed = tool
+            .slash_commands(home, "")
+            .unwrap_or_else(|| panic!("{}", tool.name()));
+        assert_eq!(
+            unknown_word("/approve c320237", &listed),
+            Some("approve".into()),
+            "{}",
+            tool.name()
+        );
     }
+    assert!(Tool::Antigravity.slash_commands(home, "").is_none());
 }
 
 #[test]

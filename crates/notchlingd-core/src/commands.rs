@@ -556,7 +556,7 @@ const BASE_REST: &[Row] = &[
     waits(row(
         "session command",
         "notchling session command <id> <command> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "run a slash command in a Claude Code session; the user says yes on a card, and a command that loosens permissions is refused",
+        "run a slash command in a session of any tool; the user says yes on a card, and a command that loosens permissions is refused",
         &[with_switch(acts("session.run"), "acting")],
         "request",
         true,

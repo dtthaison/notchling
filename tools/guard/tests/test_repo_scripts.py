@@ -16,7 +16,7 @@ class RegenDriverTests(unittest.TestCase):
         files = [
             f
             for f in git("ls-files").splitlines()
-            if re.search(r"^crates/\w+/tests/golden/|/src/golden/|^crates/locale/src/generated/|^crates/work/tests/fixtures/checks/.*/scorecard\.json$", f)
+            if re.search(r"^crates/\w+/tests/golden/|/src/golden/|^crates/work/tests/fixtures/checks/.*/scorecard\.json$", f)
             or re.search(r"^crates/\w+/src/\w+/golden/", f)
         ]
         files += ["docs/agent-paths.md", "docs/log-kinds.md", "docs/provider-matrix.md", "crates/protocol/src/generated.rs"]
@@ -24,6 +24,12 @@ class RegenDriverTests(unittest.TestCase):
         self.assertGreater(len(files), 20)
         for line in git("check-attr", "merge", "--", *files).splitlines():
             self.assertTrue(line.endswith(": regen"), f"not merge=regen: {line}")
+
+    def test_the_generated_words_merge_line_by_line(self):
+        files = git("ls-files", "--", "crates/locale/src/generated").splitlines()
+        self.assertTrue(files)
+        for line in git("check-attr", "merge", "--", *files).splitlines():
+            self.assertTrue(line.endswith(": unspecified"), f"a merge driver is set: {line}")
 
     def test_every_regen_pattern_matches_a_tracked_file(self):
         text = (ROOT / ".gitattributes").read_text(encoding="utf-8")

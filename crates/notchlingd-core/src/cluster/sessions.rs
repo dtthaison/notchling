@@ -9,6 +9,7 @@ use notchling_cluster::wire::{Origin, OriginTier};
 use notchling_cluster::{qualify, LocalCmd, NodeId};
 use notchling_engine::bridge::net::crypto::base64;
 use notchling_engine::sessions::Agent;
+use notchling_local_api::fit::newest;
 use notchling_local_api::{ops, topics, ApiError, Caller, ClientKind, ErrorCode, Tier};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -25,6 +26,7 @@ pub const TAIL_MAX: usize = 512 * 1024;
 pub const STALE_MS: u64 = 30_000;
 pub const RETRY_MS: u64 = 5_000;
 pub const MAX_ROWS: usize = 500;
+const NODE_LIST_BYTES: usize = 768 * 1024;
 const LOOP_EVERY: Duration = Duration::from_secs(1);
 
 fn failed(why: impl Into<String>) -> ApiError {
@@ -167,7 +169,10 @@ impl SessionCalls {
 impl LocalCalls for SessionCalls {
     fn call(&self, op: &str, args: &Value, origin: &Origin) -> Result<Value, ApiError> {
         match op {
-            NODE_SESSIONS => Ok(Value::Array(self.rows.rows()?)),
+            NODE_SESSIONS => {
+                let rows = newest(self.rows.rows()?, MAX_ROWS, NODE_LIST_BYTES);
+                Ok(Value::Array(rows))
+            }
             NODE_TAIL => tail(&self.rows.rows()?, args),
             NODE_FOLLOW => {
                 if args.get("topic").and_then(Value::as_str) != Some(topics::PROMPTS) {
@@ -278,22 +283,21 @@ fn valid(rows: Value) -> Option<Vec<Value>> {
     let Value::Array(rows) = rows else {
         return None;
     };
-    Some(
-        rows.into_iter()
-            .filter_map(|row| {
-                let named = row.get("tool").and_then(Value::as_str).map(str::to_string);
-                let agent: Agent = serde_json::from_value(row).ok()?;
-                if agent.id.is_empty() {
-                    return None;
-                }
-                let tool = adapters::row_tool(named.as_deref(), &agent.id)?;
-                let mut clean = serde_json::to_value(agent).ok()?;
-                clean["tool"] = json!(adapter(tool).row_name());
-                Some(clean)
-            })
-            .take(MAX_ROWS)
-            .collect(),
-    )
+    let clean = rows
+        .into_iter()
+        .filter_map(|row| {
+            let named = row.get("tool").and_then(Value::as_str).map(str::to_string);
+            let agent: Agent = serde_json::from_value(row).ok()?;
+            if agent.id.is_empty() {
+                return None;
+            }
+            let tool = adapters::row_tool(named.as_deref(), &agent.id)?;
+            let mut clean = serde_json::to_value(agent).ok()?;
+            clean["tool"] = json!(adapter(tool).row_name());
+            Some(clean)
+        })
+        .collect();
+    Some(newest(clean, MAX_ROWS, usize::MAX))
 }
 
 fn is_claude(row: &Value) -> bool {

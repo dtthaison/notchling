@@ -1,5 +1,8 @@
 use super::{Action, SessionAsks, Target};
 use crate::acting_ops::bad;
+use crate::command_routes;
+use notchling_engine::contract::commands::{split, unknown_among, SlashRoute};
+use notchling_engine::contract::ToolCommands;
 use notchling_engine::control::slash;
 use notchling_local_api::ApiError;
 use notchling_locale as t;
@@ -14,14 +17,20 @@ impl SessionAsks {
         }
     }
 
+    pub(super) fn carry_unknown(change: &mut Value, args: &Value) {
+        if args.get("unknownCommand") == Some(&json!(true)) {
+            change["unknownCommand"] = json!(true);
+        }
+    }
+
     pub(super) fn slash_checked(
         &self,
         args: &Value,
         target: &Target,
         text: String,
-    ) -> Result<String, ApiError> {
+    ) -> Result<(String, bool), ApiError> {
         let Some(word) = slash::word_of(&text) else {
-            return Ok(text);
+            return Ok((text, false));
         };
         let flag = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
         if flag("asText") && flag("asCommand") {
@@ -31,25 +40,30 @@ impl SessionAsks {
             )));
         }
         if flag("asText") {
-            return Ok(slash::as_plain_text(&text, t::chat::slash_text_lead()));
+            let plain = slash::as_plain_text(&text, t::chat::slash_text_lead());
+            return Ok((plain, false));
         }
-        if flag("asCommand") {
-            return Ok(text);
-        }
-        let Some(commands) = self.dir.slash_commands(target) else {
-            return Ok(text);
+        let tool = Self::tool_of_target(target)?;
+        let Some(Ok(commands)) = self.listed(target) else {
+            return Ok((text, false));
         };
-        if slash::unknown_word(&text, &commands).is_none() {
-            return Ok(text);
+        if unknown_among(&text, &commands).is_some() {
+            if flag("asCommand") || !self.dir.judges_unknown(target) {
+                return Ok((text, true));
+            }
+            return Err(bad(format!(
+                "{} {}",
+                t::chat::slash_unknown(word, tool.title()),
+                t::chat::slash_unknown_agent()
+            ))
+            .with_reason("unknown_command"));
         }
-        let title = notchling_engine::contract::Tool::parse(target.tool)
-            .map_or(target.tool, |tool| tool.title());
-        Err(bad(format!(
-            "{} {}",
-            t::chat::slash_unknown(word, title),
-            t::chat::slash_unknown_agent()
-        ))
-        .with_reason("unknown_command"))
+        let (name, rest) = split(&text);
+        match tool.slash_route(name, rest) {
+            SlashRoute::Message => Ok((text, false)),
+            route => Err(command_routes::for_the_app(tool, name, route)
+                .unwrap_or_else(|| command_routes::use_command(name, route))),
+        }
     }
 
     pub(super) fn say_args_of(
@@ -64,6 +78,7 @@ impl SessionAsks {
             return Ok(clean);
         };
         object.remove("by");
+        object.remove("unknownCommand");
         match object.get("delivery") {
             None | Some(Value::Null) => {
                 object.remove("delivery");

@@ -8,7 +8,6 @@ fn menu_commands() {
     assert!(opens_menu("  /MCP "));
     assert!(opens_menu("/plugin install pstack@cursor-plugins"));
     assert!(opens_menu("/effort"));
-    assert_eq!(route("/plugin"), Route::Terminal);
 }
 
 #[test]
@@ -20,8 +19,7 @@ fn commands_with_output_or_a_value_stay_in_chat() {
     assert!(!opens_menu("/plugins"));
     assert!(!opens_menu("please run /plugin"));
     assert!(!opens_menu("/"));
-    assert_eq!(route("/context"), Route::Session);
-    assert_eq!(route("hello"), Route::Session);
+    assert!(!opens_menu("hello"));
 }
 
 #[test]
@@ -180,4 +178,49 @@ fn matching_puts_prefixes_first_and_honours_the_plugin_part() {
     assert_eq!(names("", 2), ["compact", "sd:approve"]);
     assert_eq!(names("c", 1), ["compact"]);
     assert_eq!(names("ear", 6), ["clear"]);
+}
+
+#[test]
+fn commands_in_subfolders_carry_their_folders_in_the_name() {
+    let (tmp, project) = setup("slash-sub");
+    tmp.write("proj/.claude/commands/frontend/component.md", "body\n");
+    tmp.write("home/.claude/commands/git/pr/open.md", "body\n");
+    let listed = all(&tmp.path("home"), &project);
+    let has = |name: &str| listed.iter().any(|c| c.name == name);
+    assert!(has("frontend:component"));
+    assert!(has("git:pr:open"));
+    assert_eq!(unknown_word("/component Button", &listed), None);
+}
+
+#[test]
+fn the_folders_above_the_session_are_read_up_to_the_repository_root() {
+    let (tmp, _) = setup("slash-above");
+    tmp.write("outer/.claude/commands/outside.md", "body\n");
+    tmp.write("outer/repo/.git", "gitdir: elsewhere\n");
+    tmp.write("outer/repo/.claude/commands/at-root.md", "body\n");
+    tmp.write("outer/repo/.claude/skills/root-skill/SKILL.md", "body\n");
+    tmp.write("outer/repo/apps/.claude/commands/between.md", "body\n");
+    let folder = tmp.path("outer/repo/apps/web");
+    std::fs::create_dir_all(&folder).expect("mkdir");
+    let listed = all(&tmp.path("home"), &folder.to_string_lossy());
+    let has = |name: &str| listed.iter().any(|c| c.name == name);
+    assert!(has("at-root"));
+    assert!(has("root-skill"));
+    assert!(has("between"));
+    assert!(!has("outside"));
+}
+
+#[test]
+fn without_a_repository_the_walk_stops_below_the_home_folder() {
+    let (tmp, _) = setup("slash-home");
+    tmp.write("home/notes/.claude/commands/near.md", "body\n");
+    tmp.write("loose/.claude/commands/far.md", "body\n");
+    let inside = tmp.path("home/notes/today");
+    std::fs::create_dir_all(&inside).expect("mkdir");
+    let listed = all(&tmp.path("home"), &inside.to_string_lossy());
+    assert!(listed.iter().any(|c| c.name == "near"));
+    let outside = tmp.path("loose/deeper");
+    std::fs::create_dir_all(&outside).expect("mkdir");
+    let listed = all(&tmp.path("home"), &outside.to_string_lossy());
+    assert!(!listed.iter().any(|c| c.name == "far"));
 }

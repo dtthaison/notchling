@@ -1,5 +1,5 @@
+use crate::catalog::id_of;
 use crate::format::{format_body, Body, Cat, Numbers, Part};
-use crate::generated::CATALOG;
 use crate::{lookup, units, Arg, Num, Text};
 
 struct English;
@@ -39,12 +39,7 @@ fn key_and_english_come_back() {
     const ENGLISH: &str = units::LIST_SEPARATOR.english();
     assert_eq!(units::LIST_SEPARATOR.key(), "units-list-separator");
     assert_eq!(ENGLISH, ", ");
-    let unknown_id = (0..=u16::MAX)
-        .find(|id| CATALOG.module(*id).is_none())
-        .unwrap();
-    let unknown = Text(unknown_id, 0);
-    let out_of_range = Text(units::LIST_SEPARATOR.0, u16::MAX);
-    for text in [unknown, out_of_range] {
+    for text in [Text(id_of("units-nope")), Text(0), Text(u32::MAX)] {
         assert_eq!(text.key(), "");
         assert_eq!(text.english(), "");
         assert_eq!(text.get(), "");

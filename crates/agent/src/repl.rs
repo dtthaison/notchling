@@ -1,6 +1,6 @@
 use crate::model_options::Effort;
 use crate::permission::Mode;
-use crate::run::{Event, Outcome, Session, Stop};
+use crate::run::{Event, Outcome, Session, Stop, NOTHING_EARLIER};
 use crate::store::shorten;
 use crate::tools::Registry;
 use std::cell::RefCell;
@@ -80,6 +80,14 @@ fn retune(session: &mut Session, retune: Retune, cancel: &Arc<AtomicBool>) -> St
 pub trait Remote {
     fn pump(&self, session: &mut Session, echo: &dyn Fn(Event<'_>)) -> bool;
     fn begin_turn(&self) -> Option<Arc<AtomicBool>>;
+    fn begin_compaction(&self) -> Option<Arc<AtomicBool>>;
+    fn end_compaction(
+        &self,
+        session: &mut Session,
+        result: &Result<bool, String>,
+        stopped: bool,
+        echo: &dyn Fn(Event<'_>),
+    );
     fn queue(&self, session: &mut Session, text: &str) -> bool;
     fn retuned(&self, session: &mut Session);
     fn show(&self, event: Event<'_>);
@@ -377,16 +385,30 @@ pub fn run(
                     }
                     command if command.split_whitespace().next() == Some("/compact") => {
                         let focus = command["/compact".len()..].trim();
-                        let result = session.compact_requested(focus, cancel, &mut |event| {
+                        let begun = remote.map(|remote| (remote, remote.begin_compaction()));
+                        if let Some((_, None)) = begun {
+                            screen.line("Chat is working: use /compact once it ends.");
+                            continue;
+                        }
+                        let tied = begun.and_then(|(remote, stop)| Some((remote, stop?)));
+                        let stop = tied.as_ref().map_or(cancel, |(_, stop)| stop);
+                        let result = session.compact_requested(focus, stop, &mut |event| {
                             if let Event::Note { text, .. } = event {
                                 screen.line(text);
                             }
+                            if let Some((remote, _)) = &tied {
+                                remote.show(event);
+                            }
                         });
+                        let stopped = stop.load(Ordering::SeqCst);
                         cancel.store(false, Ordering::SeqCst);
-                        match result {
+                        match &result {
                             Ok(true) => screen.line("Conversation compacted."),
-                            Ok(false) => screen.line("There's no earlier conversation to compact."),
-                            Err(error) => screen.line(&error),
+                            Ok(false) => screen.line(NOTHING_EARLIER),
+                            Err(error) => screen.line(error),
+                        }
+                        if let Some((remote, _)) = tied {
+                            remote.end_compaction(session, &result, stopped, &echo);
                         }
                     }
                     shell if shell.starts_with('!') => {

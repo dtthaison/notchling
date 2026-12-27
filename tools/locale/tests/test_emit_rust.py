@@ -71,22 +71,27 @@ class EmitRustTests(unittest.TestCase):
         self.assertNotIn('"de"', text)
         self.assertIn('languages: &["en"]', text)
 
-    def test_shipped_translation_has_a_partial_table(self):
-        tree, _ = check.load(TREE)
-        text = "".join(emit_rust.render(tree).values())
-        self.assertIn('languages: &["en", "pt", "pt-BR"]', text)
-        self.assertIn('Table::Part(&[', text)
-        self.assertIn('Some(Body::Plain("Português (Brasil)"))', text)
-        self.assertNotIn('"de"', text)
-
-    def test_text_uses_the_module_id_and_sorted_key_index(self):
+    def test_shipped_translation_lists_only_its_own_words(self):
         tree, _ = check.load(TREE)
         files = emit_rust.render(tree)
-        self.assertIn("    id: 22912,", files["mac_chat.rs"])
-        self.assertIn("pub const MOVE: Text = Text(22912, 0);", files["mac_chat.rs"])
-        self.assertIn("crate::format(Text(22912, 1),", files["mac_chat.rs"])
-        self.assertIn("    id: 62454,", files["mac_units.rs"])
-        self.assertIn("crate::format(Text(62454, 0),", files["mac_units.rs"])
+        self.assertIn('languages: &["en", "pt", "pt-BR"]', files["mod.rs"])
+        self.assertIn('            ("language-name", Body::Plain("Português (Brasil)")),', files["shared.rs"])
+        self.assertNotIn("None", "".join(files.values()))
+        self.assertNotIn('"de"', "".join(files.values()))
+
+    def test_text_uses_the_id_of_its_key(self):
+        self.assertEqual(emit_rust.word_id("a"), 0xE40C292C)
+        self.assertEqual(emit_rust.word_id("foobar"), 0xBF9CF968)
+        tree, _ = check.load(TREE)
+        files = emit_rust.render(tree)
+        self.assertIn(f"pub const MOVE: Text = {emit_rust.text_expr('chat-move')};", files["mac_chat.rs"])
+        self.assertIn(f"crate::format({emit_rust.text_expr('chat-moved-to')},", files["mac_chat.rs"])
+        self.assertIn(f"crate::format({emit_rust.text_expr('units-age-minutes')},", files["mac_units.rs"])
+
+    def test_words_keep_the_order_of_their_file(self):
+        text = render_files({"en/shared.ftl": BASE, "en/mac/chat.ftl": "chat-b = B\nchat-a = A\nchat-c = C\n"})
+        for first, second in (("const B:", "const A:"), ("const A:", "const C:"), ('("chat-b"', '("chat-a"')):
+            self.assertLess(text.index(first), text.index(second))
 
     def test_plural_and_number_parts(self):
         tree, _ = check.load(TREE)

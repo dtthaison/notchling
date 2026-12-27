@@ -36,7 +36,7 @@ fn values_of(option: &Value) -> Vec<String> {
         .collect()
 }
 
-fn pending_prompt(
+pub(super) fn pending_prompt(
     rig: &Rig,
     id: &str,
     text: &str,

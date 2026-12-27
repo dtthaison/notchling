@@ -96,7 +96,7 @@ impl Drop for Unborn<'_> {
     }
 }
 
-fn closed() -> String {
+pub(super) fn closed() -> String {
     format!("{NAME} was closed.")
 }
 
@@ -388,7 +388,12 @@ impl Inner {
         wire.request(
             "initialize",
             params,
-            Box::new(move |r| ready(&runner, &l, r.map(|_| ()))),
+            Box::new(move |r| {
+                if let Ok(reply) = &r {
+                    l.lock().announced(reply);
+                }
+                ready(&runner, &l, r.map(|_| ()))
+            }),
         );
         Ok((live, true))
     }
@@ -624,6 +629,10 @@ fn request_of(
     }
 }
 
+fn compaction(params: &Value) -> bool {
+    params.get("kind").and_then(Value::as_str) == Some("compact")
+}
+
 enum Asked {
     Permission(Box<Permission>),
     Question {
@@ -739,13 +748,15 @@ impl Handler for Wire {
                 live.lock()
                     .withdrawn(text("kind"), text("toolCallId"), text("reason"));
             }
-            "_notchling/turn_start" => live.lock().queued_started(now),
+            "_notchling/turn_start" => live.lock().queued_started(now, compaction(params)),
             "_notchling/turn_end" => {
                 let result = match params.get("error").and_then(Value::as_str) {
                     Some(error) => Err(error.to_string()),
                     None => Ok(params.clone()),
                 };
-                live.lock().queued_ended(now, result);
+                let compacted = params.get("compacted").and_then(Value::as_bool);
+                live.lock()
+                    .queued_ended(now, result, compaction(params), compacted);
             }
             _ => {}
         }

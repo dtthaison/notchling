@@ -89,6 +89,7 @@ mod simulator;
 mod slash_menu;
 mod slash_unknown_row;
 mod steps_view;
+mod stopping;
 mod subagent;
 mod tasks;
 mod terminal;
@@ -159,6 +160,7 @@ pub const REMOTE_ENV: &str = "NOTCHLING_RENDER_REMOTE";
 pub const SENDING_ENV: &str = "NOTCHLING_RENDER_SENDING";
 pub const OUTBOX_ENV: &str = "NOTCHLING_RENDER_OUTBOX";
 pub const COMPLETED_ENV: &str = "NOTCHLING_RENDER_COMPLETED";
+pub const COMPACT_FAILED_ENV: &str = "NOTCHLING_RENDER_COMPACT_FAILED";
 
 fn switch(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|v| v == "1")
@@ -327,6 +329,9 @@ impl ChatView {
             view.vault = vault_cards::State::preview(&kind, cx);
         }
         view.tools.preview_sending = switch(SENDING_ENV);
+        view.tools.preview_compact_failed = std::env::var(COMPACT_FAILED_ENV)
+            .ok()
+            .and_then(|how| crate::chat::renders::compact_failed_preview(&how));
         view.outbox_preview = std::env::var(OUTBOX_ENV)
             .ok()
             .and_then(|how| crate::chat::renders::outbox_preview(&how));

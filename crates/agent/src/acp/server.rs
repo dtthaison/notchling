@@ -25,6 +25,8 @@ pub(super) const FAILED: i64 = -32603;
 const LOST: &str = "host_gone";
 const NO_SESSION: &str = "No session is open: send session/new first.";
 const CLOSING: &str = "The session is closing.";
+const TURN_RUNNING: &str = "A turn is running: compact once it ends.";
+const COMPACTING: &str = "The conversation is already being compacted.";
 
 pub(super) enum Msg {
     Request {
@@ -66,6 +68,7 @@ struct Gate {
     asker: Option<Out>,
     putting: usize,
     parked: bool,
+    compacting: bool,
 }
 
 #[derive(Default)]
@@ -118,9 +121,13 @@ impl State {
         !gate.closed && !self.signal.load(Ordering::SeqCst) && matches!(gate.phase, Phase::Idle)
     }
 
-    fn start(&self, out: &Out) {
+    fn start(&self, out: &Out, compacting: bool) {
         let session = self.id.get().map_or("", String::as_str);
-        out.notify("_notchling/turn_start", json!({"sessionId": session}));
+        let mut began = json!({"sessionId": session});
+        if compacting {
+            began["kind"] = json!(wire::COMPACTION);
+        }
+        out.notify("_notchling/turn_start", began);
     }
 
     fn announce(&self, gate: &mut Gate) {
@@ -130,7 +137,7 @@ impl State {
             .clone()
             .filter(|audience| !asker.is_some_and(|asker| asker.same(audience)));
         if let Some(out) = &told {
-            self.start(out);
+            self.start(out, gate.compacting);
         }
         gate.owed = told;
     }
@@ -140,14 +147,43 @@ impl State {
         if !self.free(&gate) {
             return None;
         }
+        Some(self.occupy(&mut gate, asker, running))
+    }
+
+    fn occupy(&self, gate: &mut Gate, asker: Option<&Out>, running: bool) -> Arc<AtomicBool> {
         let flag = self.fresh();
         gate.phase = match running {
             true => Phase::Running(flag.clone()),
             false => Phase::Claimed(flag.clone()),
         };
         gate.asker = asker.cloned();
-        self.announce(&mut gate);
-        Some(flag)
+        self.announce(gate);
+        flag
+    }
+
+    fn open_compaction(
+        &self,
+        asker: Option<&Out>,
+        running: bool,
+    ) -> Result<Arc<AtomicBool>, &'static str> {
+        let mut gate = self.gate();
+        if !self.free(&gate) {
+            return Err(match gate.compacting {
+                true => COMPACTING,
+                false => TURN_RUNNING,
+            });
+        }
+        gate.compacting = true;
+        Ok(self.occupy(&mut gate, asker, running))
+    }
+
+    pub(super) fn claim_compaction(&self, asker: &Out) -> Result<Arc<AtomicBool>, &'static str> {
+        self.open_compaction(Some(asker), false)
+    }
+
+    #[cfg(unix)]
+    pub(super) fn take_compaction(&self) -> Option<Arc<AtomicBool>> {
+        self.open_compaction(None, true).ok()
     }
 
     #[cfg(test)]
@@ -224,6 +260,7 @@ impl State {
         let mut gate = self.gate();
         gate.phase = Phase::Idle;
         gate.asker = None;
+        gate.compacting = false;
         if let Some(turn) = &self.turn {
             turn.store(false, Ordering::SeqCst);
         }
@@ -250,7 +287,7 @@ impl State {
             .flatten()
             .any(|known| known.same(out));
         if !matches!(gate.phase, Phase::Idle) && !knows {
-            self.start(out);
+            self.start(out, gate.compacting);
             gate.owed = Some(out.clone());
         }
     }
@@ -361,15 +398,15 @@ pub(super) struct Front {
 }
 
 impl Front {
-    fn send(&self, msg: Msg) {
+    pub(super) fn send(&self, msg: Msg) {
         let _ = self.tx.lock().unwrap_or_else(|e| e.into_inner()).send(msg);
     }
 
-    fn refuse(&self, id: &Value, message: &str) {
+    pub(super) fn refuse(&self, id: &Value, message: &str) {
         self.out.respond_error(id, INVALID_PARAMS, message);
     }
 
-    fn matching<'a>(
+    pub(super) fn matching<'a>(
         &self,
         id: &Value,
         params: &Value,
@@ -606,6 +643,7 @@ impl Handler for Front {
                 out: self.out.clone(),
             }),
             "session/prompt" => self.prompt(id, params),
+            "session/compact" => self.compact(id, params),
             "session/set_config_option" => self.set_option(id, params),
             "_notchling/queue" => self.put(id, params, false),
             "_notchling/steer" => self.put(id, params, true),

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::fmt;
 
 pub const API_VERSION: u32 = 1;
@@ -134,6 +134,8 @@ pub struct Hello {
     pub client: ClientKind,
     pub version: String,
     pub api: u32,
+    #[serde(default, rename = "maxLine", skip_serializing_if = "Option::is_none")]
+    pub max_line: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,6 +204,10 @@ pub enum Incoming {
 
 impl Incoming {
     pub fn parse(line: &[u8]) -> Result<Incoming, String> {
+        Incoming::parse_with_extras(line).map(|(incoming, _)| incoming)
+    }
+
+    pub fn parse_with_extras(line: &[u8]) -> Result<(Incoming, Map<String, Value>), String> {
         let value: Value = serde_json::from_slice(line).map_err(|e| format!("not JSON: {e}"))?;
         let Value::Object(mut map) = value else {
             return Err("not an object".into());
@@ -209,24 +215,22 @@ impl Incoming {
         if let Some(name) = map.get("event").and_then(Value::as_str) {
             let event = name.to_string();
             let data = map.remove("data").unwrap_or(Value::Null);
-            return Ok(Incoming::Event(Event { event, data }));
+            map.remove("event");
+            return Ok((Incoming::Event(Event { event, data }), map));
         }
         let id = map
             .get("id")
             .and_then(Value::as_u64)
             .ok_or("a reply without an id")?;
-        if let Some(err) = map.remove("err") {
-            let err: ApiError =
-                serde_json::from_value(err).map_err(|e| format!("a bad error: {e}"))?;
-            return Ok(Incoming::Reply {
-                id,
-                result: Err(err),
-            });
-        }
-        match map.remove("ok") {
-            Some(ok) => Ok(Incoming::Reply { id, result: Ok(ok) }),
-            None => Err("a reply with neither ok nor err".into()),
-        }
+        map.remove("id");
+        let result = match (map.remove("err"), map.remove("ok")) {
+            (Some(err), _) => {
+                Err(serde_json::from_value(err).map_err(|e| format!("a bad error: {e}"))?)
+            }
+            (None, Some(ok)) => Ok(ok),
+            (None, None) => return Err("a reply with neither ok nor err".into()),
+        };
+        Ok((Incoming::Reply { id, result }, map))
     }
 }
 

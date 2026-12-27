@@ -16,6 +16,7 @@ pub struct Timing {
     pub load: f64,
     pub permission: f64,
     pub kill_after: f64,
+    pub compact: f64,
 }
 
 impl Default for Timing {
@@ -25,6 +26,7 @@ impl Default for Timing {
             load: 60.0,
             permission: 600.0,
             kill_after: 5.0,
+            compact: 600.0,
         }
     }
 }
@@ -50,10 +52,17 @@ impl Timing {
 pub enum Change {
     Started,
     Working,
+    Compacting,
     Chunk,
     TurnEnded {
         stop: Option<String>,
         error: Option<String>,
+    },
+    Compacted {
+        stop: Option<String>,
+        compacted: Option<bool>,
+        error: Option<String>,
+        reason: Option<String>,
     },
     Permission(Box<Permission>),
     PermissionGone {
