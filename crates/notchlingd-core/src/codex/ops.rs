@@ -333,7 +333,7 @@ impl CodexOps {
             };
             let job = Self::short_arg(args, "job", "job is the id of a cluster job")?;
             if args.get("check").and_then(Value::as_bool) == Some(true) {
-                return Ok(json!({"checked": true}));
+                return Ok(json!({"checked": true, "network": self.network_allowed()}));
             }
             if args.get("wait").and_then(Value::as_bool) == Some(true) {
                 return self.runs.send(request).map(sent_json).map_err(send_error);

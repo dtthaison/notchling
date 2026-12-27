@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::subagents::Subagents;
-use super::{Capability, Provider, Support, Tool};
+use super::{Capability, Provider, Removal, Support, Tool};
 use crate::sessions::history::Item;
 use crate::sessions::Agent;
 use crate::tools::codex::children::ChildSource;
@@ -62,6 +62,10 @@ impl Provider for CodexProvider {
 
     fn wired(&self) -> &'static [Capability] {
         CodexProvider::WIRED
+    }
+
+    fn removal(&self) -> Removal {
+        Removal::ForGood
     }
 
     fn subagents(&self) -> &dyn Subagents {

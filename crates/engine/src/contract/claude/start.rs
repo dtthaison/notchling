@@ -1,7 +1,8 @@
 use serde_json::json;
 
 use crate::contract::session_start::{
-    text_at, FolderTrust, Models, Part, Start, StartError, StartHost, Started, Starter, Takes,
+    text_at, Asks, FolderTrust, Models, Part, Ready, Start, StartError, StartHost, Started,
+    Starter, Takes,
 };
 
 const NEW: &str = "session.new";
@@ -33,8 +34,12 @@ impl Starter for ClaudeStart {
         false
     }
 
-    fn check(&self, _start: &Start, _host: &dyn StartHost) -> Result<(), StartError> {
-        Ok(())
+    fn asks(&self) -> Asks {
+        Asks::BeforeActing
+    }
+
+    fn check(&self, _start: &Start, _host: &dyn StartHost) -> Result<Ready, StartError> {
+        Ok(Ready { network: true })
     }
 
     fn start(&self, start: &Start, host: &dyn StartHost) -> Result<Started, StartError> {

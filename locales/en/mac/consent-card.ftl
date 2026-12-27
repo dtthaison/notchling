@@ -158,8 +158,22 @@ consent-card-fact-session-mode = Starts in { $mode } mode
 consent-card-fact-session-untrusted = The folder isn't trusted yet, so it starts without the folder's instructions, skills, MCP servers and saved rules.
 # Said when the session would start in a folder Claude Code does not trust yet.
 consent-card-fact-session-trusts = Trusts this folder
+# Said on a start request whose model or effort Notchling could not check, because it has no list from the tool that settles it.
+consent-card-fact-session-unlisted = Notchling can't check that model or effort here. If the tool refuses it, the session doesn't start.
+# Said on a start request for a tool that asks the user before it acts.
+consent-card-fact-session-asks = It asks you before any tool it is not allowed to use.
+# Said on a start request for a tool that never asks the user, such as Codex.
+consent-card-fact-session-acts-alone = It changes files in this folder and runs commands without asking you.
+# Said on a start request when the session can reach the network.
+consent-card-fact-session-network = It can use the network.
+# Said on a start request when the commands of the session can't reach the network.
+consent-card-fact-session-offline = Its commands can't use the network.
+# Said on a start request that opens the session in the user's terminal, where the agent can't reach it.
+consent-card-fact-session-terminal = Opens in your terminal, where the agent can't send it messages.
 # Said on a start request: what the agent may do with the session it starts.
-consent-card-fact-session-child = The agent may send it messages and stop it until it ends. It still asks you before any tool it is not allowed to use.
+consent-card-fact-session-child = The agent may send it messages and stop it until it ends.
+# Said on a request to remove a session when the tool deletes its conversation and nothing can bring it back.
+consent-card-fact-session-remove-for-good = This deletes the conversation for good.
 # Heading of the box that holds a message for a session, as the agent wrote it.
 consent-card-message-label = The message, as the agent wrote it
 # Heading of the box that holds the command an agent wants to run in a session, as the agent wrote it.

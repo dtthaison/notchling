@@ -4,6 +4,7 @@ use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::session_children::{Child, Children};
 use notchling_engine::consent::{Consent, SESSION, SESSION_STOP};
+use notchling_engine::contract::{Registry, Removal, Tool};
 use notchling_events::kinds::choices::Answerer;
 use notchling_local_api::{
     ops, AgentIdentity, ApiError, Caller, ClientKind, ErrorCode, OpSpec, Tier,
@@ -31,8 +32,8 @@ const SKIP_KEYS: [&str; 6] = [
     "yolo",
 ];
 
-use crate::session_directory::check_model;
-pub use crate::session_directory::{Directory, Offered, Target, TargetState};
+use crate::session_directory::{check_listed, check_model};
+pub use crate::session_directory::{Directory, Fit, Offered, Target, TargetState};
 
 pub type Runner = Arc<dyn Fn(&str, &Value) -> Result<Value, ApiError> + Send + Sync>;
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -256,7 +257,10 @@ impl SessionAsks {
             lines.push(json!({"line": "consent-session-untrusted", "args": {}}));
         }
         if action == Action::Start {
-            lines.push(json!({"line": "consent-session-child", "args": {}}));
+            lines.extend(Self::start_lines(change));
+        }
+        if action == Action::Remove && Self::removes_for_good(change["tool"].as_str()) {
+            lines.push(json!({"line": "consent-session-remove-for-good", "args": {}}));
         }
         Value::Array(lines)
     }
@@ -278,6 +282,7 @@ impl SessionAsks {
         }
         if action == Action::Start {
             request["tool"] = change["tool"].clone();
+            request["asked"] = json!(Self::asked_hash(&change, reason.as_deref()));
         }
         let opening = Opening {
             parts: None,
@@ -366,6 +371,11 @@ impl SessionAsks {
         self.open(caller, args, action, &target.id, change, false)
     }
 
+    fn removes_for_good(tool: Option<&str>) -> bool {
+        tool.and_then(Tool::parse)
+            .is_none_or(|tool| Registry::standard().of(tool).removal() == Removal::ForGood)
+    }
+
     fn drive(&self, caller: &Caller, args: &Value, action: Action) -> Result<Value, ApiError> {
         self.gate(args)?;
         let usage = match action {
@@ -409,6 +419,9 @@ impl SessionAsks {
                     .is_some_and(|c| c.stopped_ms.is_some());
                 if !stopped {
                     return Err(bad("Stop that session first.").with_reason("usage"));
+                }
+                if Self::removes_for_good(Some(target.tool)) {
+                    return self.card(caller, args, &target, action, None, organization);
                 }
                 self.free(args, &target, action, None, organization)
             }

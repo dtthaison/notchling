@@ -1,5 +1,5 @@
 use super::{
-    bad, check_model, message_of, text_of, tool_word, word_ok, Action, Runner, SessionAsks,
+    bad, check_listed, message_of, text_of, tool_word, word_ok, Action, Runner, SessionAsks,
     START_USAGE,
 };
 use crate::agent_launch::check_pick;
@@ -7,11 +7,12 @@ use crate::session_children::Child;
 use notchling_agent::defaults::Defaults;
 use notchling_engine::consent::Consent;
 use notchling_engine::contract::session_start::{
-    self, FolderTrust, Models, Part, Start, StartError, StartHost,
+    self, Asks, FolderTrust, Models, Part, Start, StartError, StartHost,
 };
 use notchling_engine::contract::Tool;
 use notchling_local_api::{ApiError, Caller, ErrorCode};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 pub const DEFAULT_TOOL: &str = "claude";
 const NOT_STARTED: &str = "the session didn't start";
@@ -80,20 +81,24 @@ impl SessionAsks {
             .and_then(Tool::parse)
             .ok_or_else(|| bad(START_USAGE))?;
         let starter = session_start::of(tool);
+        let real = self.dir.real_folder(folder);
+        let folder = real.as_deref().unwrap_or(folder);
         let start = asked(args, folder, starter.models())?;
         if let Some(why) = session_start::misfit(starter, &start) {
             return Err(bad(why).with_reason("usage"));
         }
+        let mut listed = true;
         let pick = if starter.models() == Models::OfEndpoint {
             let named = |name: &str| self.dir.endpoint(name);
             Some(check_pick(args, false, &self.dir.agent_defaults(), named)?)
         } else {
-            check_model(self.dir.as_ref(), tool, start.model.as_deref())?;
+            let (model, effort) = (start.model.as_deref(), start.effort.as_deref());
+            listed = check_listed(self.dir.as_ref(), tool, model, effort)?;
             None
         };
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, folder)?;
-        if !self.dir.folder_exists(folder) {
+        if real.is_none() {
             return Err(bad("That folder doesn't exist.").with_reason("bad_value"));
         }
         let trust = starter.folder_trust();
@@ -119,10 +124,46 @@ impl SessionAsks {
         if trust == FolderTrust::Told {
             change["untrusted"] = json!(untrusted);
         }
-        starter
+        if !listed {
+            change["unlisted"] = json!(true);
+        }
+        let ready = starter
             .check(&Start::of(&change), &Hands(&self.run))
             .map_err(refused)?;
+        change["network"] = json!(ready.network);
         self.open(caller, args, Action::Start, folder, change, trusts)
+    }
+
+    pub(super) fn asked_hash(change: &Value, reason: Option<&str>) -> String {
+        let parts = Part::ALL.map(|part| &change[part.key()]);
+        let asked = json!([change["tool"], change["folder"], parts, reason]);
+        format!("{:x}", Sha256::digest(asked.to_string().as_bytes()))
+    }
+
+    pub(super) fn start_lines(change: &Value) -> Vec<Value> {
+        let on = |key: &str| change[key] == json!(true);
+        let asks = tool_of(change).map(|tool| session_start::of(tool).asks());
+        let lines = [
+            on("unlisted").then_some("consent-session-unlisted"),
+            Some(match asks {
+                Some(Asks::BeforeActing) => "consent-session-asks",
+                Some(Asks::Never) | None => "consent-session-acts-alone",
+            }),
+            Some(if change["network"] == json!(false) {
+                "consent-session-offline"
+            } else {
+                "consent-session-network"
+            }),
+            Some(if on(Part::Terminal.key()) {
+                "consent-session-terminal"
+            } else {
+                "consent-session-child"
+            }),
+        ];
+        let shown = lines.into_iter().flatten();
+        shown
+            .map(|line| json!({"line": line, "args": {}}))
+            .collect()
     }
 
     fn host_of(&self, endpoint: &str) -> String {
@@ -164,10 +205,18 @@ impl SessionAsks {
 
     pub(super) fn start_still_fits(&self, change: &Value) -> Result<(), String> {
         let folder = change["folder"].as_str().unwrap_or_default();
-        if !self.dir.folder_exists(folder) {
-            return Err("the folder is gone".to_string());
+        match self.dir.real_folder(folder) {
+            None => return Err("the folder is gone".to_string()),
+            Some(real) if real != folder => return Err("the folder leads elsewhere".to_string()),
+            Some(_) => {}
         }
         let tool = tool_of(change).ok_or_else(|| "no such tool".to_string())?;
+        if change["network"] == json!(false) {
+            let now = session_start::of(tool).check(&Start::of(change), &Hands(&self.run));
+            if now.is_ok_and(|ready| ready.network) {
+                return Err("the network was turned on".to_string());
+            }
+        }
         if session_start::of(tool).models() != Models::OfEndpoint {
             return Ok(());
         }

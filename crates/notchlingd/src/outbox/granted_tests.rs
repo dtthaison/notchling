@@ -34,8 +34,8 @@ impl Directory for Dir {
     fn trusted(&self, _tool: &str, _folder: &str) -> bool {
         true
     }
-    fn folder_exists(&self, _folder: &str) -> bool {
-        true
+    fn real_folder(&self, folder: &str) -> Option<String> {
+        Some(folder.to_string())
     }
     fn endpoint(&self, _name: &str) -> Option<Listed> {
         None

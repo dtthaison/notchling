@@ -1,7 +1,8 @@
 use serde_json::json;
 
 use crate::contract::session_start::{
-    text_at, FolderTrust, Models, Part, Start, StartError, StartHost, Started, Starter, Takes,
+    text_at, Asks, FolderTrust, Models, Part, Ready, Start, StartError, StartHost, Started,
+    Starter, Takes,
 };
 
 const NEW: &str = "session.new";
@@ -39,13 +40,17 @@ impl Starter for NotchlingStart {
         false
     }
 
-    fn check(&self, start: &Start, _host: &dyn StartHost) -> Result<(), StartError> {
+    fn asks(&self) -> Asks {
+        Asks::BeforeActing
+    }
+
+    fn check(&self, start: &Start, _host: &dyn StartHost) -> Result<Ready, StartError> {
         if start.terminal && (start.message.is_some() || start.effort.is_some()) {
             return Err(StartError::Usage(IN_TERMINAL));
         }
         match start.effort.as_deref() {
             Some(effort) if !EFFORTS.contains(&effort) => Err(StartError::Usage(EFFORT_USAGE)),
-            _ => Ok(()),
+            _ => Ok(Ready { network: true }),
         }
     }
 

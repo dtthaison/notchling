@@ -322,3 +322,6 @@ fn a_message_grant_never_starts_a_session() {
         assert!(begun(&r).is_empty(), "{word}");
     }
 }
+
+#[path = "start_card_tests.rs"]
+mod card;

@@ -33,7 +33,7 @@ pub mod transcripts;
 
 pub use capability::{Capability, Group};
 pub use notchling_transcript::tool::Tool;
-pub use provider::Provider;
+pub use provider::{Provider, Removal};
 pub use registry::{Cell, Registry};
 pub use session_action::{SessionAction, ToolCommands};
 pub use support::{Flow, Kind, Support, Unsupported};

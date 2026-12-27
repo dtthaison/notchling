@@ -1,5 +1,5 @@
 use super::subagents::Subagents;
-use super::{Capability, Provider, Support, Tool};
+use super::{Capability, Provider, Removal, Support, Tool};
 
 pub mod chrome;
 pub mod start;
@@ -43,6 +43,10 @@ impl Provider for AntigravityProvider {
 
     fn wired(&self) -> &'static [Capability] {
         AntigravityProvider::WIRED
+    }
+
+    fn removal(&self) -> Removal {
+        Removal::ForGood
     }
 
     fn subagents(&self) -> &dyn Subagents {

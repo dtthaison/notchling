@@ -1,6 +1,7 @@
 use crate::acting_ops::{now_ms, Room};
 use crate::layout::Layout;
 use crate::op_group::OpGroup;
+use crate::session_directory::Fit;
 use crate::switches::SwitchFlag;
 use notchling_engine::accounts::claude::ClaudeAccounts;
 use notchling_engine::accounts::http::{HttpClient, HttpRequest, HttpResponse};
@@ -403,6 +404,31 @@ impl CatalogService {
                 (!names.is_empty() && !self.is_allowed(tool, model)).then_some(names)
             }
         }
+    }
+
+    pub fn fit(&self, tool: Tool, model: Option<&str>, effort: Option<&str>) -> Fit {
+        let mut listed = self.models(tool);
+        listed.retain(|m| model.is_none_or(|id| m.id == id));
+        if listed.is_empty() {
+            return Fit::Unknown;
+        }
+        let Some(effort) = effort else {
+            return Fit::Offered;
+        };
+        let offers = |m: &ModelInfo| m.efforts.iter().any(|e| e == effort);
+        if listed.iter().all(offers) {
+            return Fit::Offered;
+        }
+        if listed.iter().any(|m| m.efforts.is_empty() || offers(m)) {
+            return Fit::Unknown;
+        }
+        let mut names: Vec<String> = Vec::new();
+        for name in listed.into_iter().flat_map(|m| m.efforts) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        Fit::Instead(names)
     }
 
     pub fn context_window(&self, tool: Tool, model: &str) -> Option<u64> {

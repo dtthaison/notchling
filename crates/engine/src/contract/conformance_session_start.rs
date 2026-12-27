@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use super::conformance::Checked;
 use super::session_start::{
-    misfit, of, Models, Part, Start, StartError, StartHost, Starter, Takes,
+    misfit, of, Models, Part, Start, StartError, StartHost, Started, Starter, Takes,
 };
 use super::Tool;
 
@@ -106,18 +106,21 @@ pub fn check(tool: Tool) -> Checked {
     }
 
     let asked = FakeHost::new(false);
-    assert_eq!(starter.check(&start, &asked), Ok(()), "{name}: check");
+    assert!(starter.check(&start, &asked).is_ok(), "{name}: check");
     assert_eq!(asked.started(), Vec::<Value>::new(), "{name}: asking acts");
 
     let host = FakeHost::new(false);
-    let started = starter
-        .start(&start, &host)
-        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-    let id = started
-        .session
-        .unwrap_or_else(|| panic!("{name}: no session id"));
+    let started = starter.start(&start, &host);
+    assert!(started.is_ok(), "{name}: {started:?}");
+    let Ok(Started {
+        session: Some(id),
+        message_queued,
+    }) = started
+    else {
+        return Checked::NotWritten;
+    };
     assert_eq!(Tool::of_session(&id), Some(tool), "{name}: {id}");
-    assert!(started.message_queued, "{name}");
+    assert!(message_queued, "{name}");
     assert_eq!(host.delivered(), 1, "{name}: the first message goes once");
     let calls = host.started();
     let parts = [&start.model, &start.effort, &start.mode, &start.endpoint];

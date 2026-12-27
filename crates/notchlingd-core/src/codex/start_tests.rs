@@ -33,7 +33,7 @@ fn a_check_reads_the_request_and_starts_nothing() {
     let s = setup("startcheck", true);
     let ask = |folder: String| json!({"draft_folder": folder, "text": "build it", "check": true});
     let said = s.call(ops::CODEX_SEND, ask(s.work())).expect("checked");
-    assert_eq!(said, json!({"checked": true}));
+    assert_eq!(said, json!({"checked": true, "network": true}));
     for folder in ["/", "/no/such/folder", "relative"] {
         let e = s
             .call(ops::CODEX_SEND, ask(folder.to_string()))
@@ -41,6 +41,18 @@ fn a_check_reads_the_request_and_starts_nothing() {
         assert_eq!(e.code, ErrorCode::BadRequest, "{folder}");
     }
     assert!(s.spawner.specs().is_empty(), "no codex was started");
+}
+
+#[test]
+fn a_check_says_when_the_network_is_switched_off() {
+    let s = setup("startoffline", true);
+    notchling_engine::settings::Settings::open(&s.dir.0.join("data/settings.json"))
+        .expect("settings")
+        .set("codexNetwork", json!(false))
+        .expect("set");
+    let ask = json!({"draft_folder": s.work(), "text": "build it", "check": true});
+    let said = s.call(ops::CODEX_SEND, ask).expect("checked");
+    assert_eq!(said, json!({"checked": true, "network": false}));
 }
 
 #[test]

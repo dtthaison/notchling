@@ -1,9 +1,8 @@
 use super::*;
 use crate::contract::conformance::{check, Checked};
-use crate::contract::{baseline, Capability, Kind, Registry};
+use crate::contract::{baseline, Capability, Kind, Registry, Removal};
 use serde_json::json;
 use std::cell::RefCell;
-use std::path::Path;
 
 struct Host<'a> {
     ran: RefCell<Vec<String>>,
@@ -43,6 +42,7 @@ fn asked(message: Option<&str>) -> Start {
 fn an_agent_can_open_every_tool_that_can_start_a_session() {
     let registry = Registry::standard();
     let gaps = baseline::entries(baseline::GAPS).unwrap();
+    let root = std::env::temp_dir();
     for tool in Tool::PROVIDERS {
         if registry.support(tool, Capability::SessionNew).kind() != Kind::Native {
             continue;
@@ -53,15 +53,41 @@ fn an_agent_can_open_every_tool_that_can_start_a_session() {
         assert!(!gaps.contains(&entry), "{entry} is back in gaps.json");
         assert!(registry.is_wired(tool, Capability::SessionNewAgent));
         assert_eq!(
-            check(
-                &registry,
-                tool,
-                Capability::SessionNewAgent,
-                Path::new("/none")
-            ),
+            check(&registry, tool, Capability::SessionNewAgent, &root),
             Checked::Passed
         );
     }
+}
+
+#[test]
+fn every_tool_says_whether_it_asks_and_whether_it_has_the_network() {
+    let start = asked(Some("hi"));
+    for tool in Tool::PROVIDERS {
+        let alone = of(tool).asks() == Asks::Never;
+        assert_eq!(alone, tool == Tool::Codex, "{}", tool.name());
+        for (said, network) in [
+            (json!({"checked": true}), true),
+            (json!({"checked": true, "network": true}), true),
+            (
+                json!({"checked": true, "network": false}),
+                tool != Tool::Codex,
+            ),
+        ] {
+            let answer = |_: usize, _: &str| Ok(said.clone());
+            let ready = of(tool).check(&start, &Host::new(&answer)).unwrap();
+            assert_eq!(ready.network, network, "{} {said}", tool.name());
+        }
+    }
+}
+
+#[test]
+fn every_tool_says_what_removing_a_session_leaves() {
+    let registry = Registry::standard();
+    let left = |tool: Tool| registry.of(tool).removal();
+    assert_eq!(left(Tool::Claude), Removal::KeepsConversation);
+    assert_eq!(left(Tool::Codex), Removal::ForGood);
+    assert_eq!(left(Tool::Antigravity), Removal::ForGood);
+    assert_eq!(left(Tool::Notchling), Removal::ToTrash);
 }
 
 #[test]
@@ -133,7 +159,7 @@ fn a_session_in_a_terminal_takes_no_message_from_here() {
         Err(StartError::Usage(_))
     ));
     start.message = None;
-    assert_eq!(starter.check(&start, &host), Ok(()));
+    assert!(starter.check(&start, &host).is_ok());
     let started = starter.start(&start, &host).unwrap();
     assert_eq!(started.session, None);
     assert_eq!(*host.ran.borrow(), ["session.new"]);

@@ -465,6 +465,27 @@ fn a_start_says_where_it_trusts_and_what_the_agent_keeps() {
 }
 
 #[test]
+fn a_start_says_what_the_tool_may_do_and_a_removal_that_it_is_for_good() {
+    for (line, words) in [
+        ("unlisted", t::consent::card_fact_session_unlisted()),
+        ("asks", t::consent::card_fact_session_asks()),
+        ("acts-alone", t::consent::card_fact_session_acts_alone()),
+        ("network", t::consent::card_fact_session_network()),
+        ("offline", t::consent::card_fact_session_offline()),
+        ("terminal", t::consent::card_fact_session_terminal()),
+        (
+            "remove-for-good",
+            t::consent::card_fact_session_remove_for_good(),
+        ),
+    ] {
+        let mut view = session_say();
+        view["facts"] = json!([{"line": format!("consent-session-{line}"), "args": {}}]);
+        let card = ConsentCard::build(&view, &env()).expect("card");
+        assert_eq!(card.facts, vec![words.to_owned()], "{line}");
+    }
+}
+
+#[test]
 fn a_start_of_any_tool_names_it_with_its_effort_and_whole_message() {
     for tool in ["claude", "codex", "antigravity", "notchling"] {
         let mut view = session_say();

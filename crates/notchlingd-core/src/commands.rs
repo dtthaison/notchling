@@ -526,7 +526,7 @@ const BASE_REST: &[Row] = &[
     waits(row(
         "session remove",
         "notchling session remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "remove a stopped session you started; a card for any other",
+        "remove a stopped session you started; a card for any other, and for one the tool deletes for good (Codex)",
         &[with_switch(acts("session.discard"), "acting")],
         "own_free",
         true,

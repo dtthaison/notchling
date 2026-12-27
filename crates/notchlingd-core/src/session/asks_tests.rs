@@ -25,6 +25,7 @@ struct FakeDir {
     orgs: Mutex<HashMap<String, String>>,
     trusted: Mutex<HashSet<String>>,
     gone: Mutex<HashSet<String>>,
+    links: Mutex<HashMap<String, String>>,
     endpoint_now: Mutex<Option<Option<Listed>>>,
     live_models: Mutex<Offered>,
     defaults: Mutex<Defaults>,
@@ -53,8 +54,16 @@ impl Directory for FakeDir {
     fn trusted(&self, _tool: &str, folder: &str) -> bool {
         self.trusted.lock().unwrap().contains(folder)
     }
-    fn folder_exists(&self, folder: &str) -> bool {
-        folder.starts_with("/work") && !self.gone.lock().unwrap().contains(folder)
+    fn real_folder(&self, folder: &str) -> Option<String> {
+        let links = self.links.lock().unwrap();
+        let real = links.get(folder).map_or(folder, String::as_str);
+        let there = real.starts_with("/work") && !self.gone.lock().unwrap().contains(real);
+        there.then(|| real.to_string())
+    }
+    fn fit(&self, tool: ToolId, model: Option<&str>, effort: Option<&str>) -> Fit {
+        let catalog = self.catalog.lock().unwrap();
+        let known = catalog.as_ref().map(|c| c.fit(tool, model, effort));
+        known.unwrap_or(Fit::Unknown)
     }
     fn session_models(&self, _id: &str) -> Offered {
         self.live_models.lock().unwrap().clone()
@@ -104,6 +113,7 @@ struct Rig {
     question: Arc<Mutex<Value>>,
     who: Arc<Mutex<AgentIdentity>>,
     during: During,
+    network: Arc<AtomicBool>,
 }
 
 type During = Arc<Mutex<Option<Box<dyn FnMut(&str) -> Option<ApiError> + Send>>>>;
@@ -184,6 +194,8 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
     let (seen_dialog, seen_question) = (dialog.clone(), question.clone());
     let during: During = Arc::new(Mutex::new(None));
     let hooked = during.clone();
+    let network = Arc::new(AtomicBool::new(true));
+    let online = network.clone();
     let run: Runner = Arc::new(move |op: &str, args: &Value| {
         log.lock().unwrap().push((op.to_string(), args.clone()));
         if let Some(error) = hooked.lock().unwrap().as_mut().and_then(|h| h(op)) {
@@ -202,9 +214,10 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
                 json!({"session": "notchling:new-1"})
             }
             ops::SESSION_NEW => json!({"jobId": "job-new"}),
-            ops::CODEX_SEND | ops::AGY_SEND if args["check"] == json!(true) => {
-                json!({"checked": true})
+            ops::CODEX_SEND if args["check"] == json!(true) => {
+                json!({"checked": true, "network": online.load(Ordering::SeqCst)})
             }
+            ops::AGY_SEND if args["check"] == json!(true) => json!({"checked": true}),
             ops::CODEX_SEND => json!({"id": "codex:new-1", "state": "started"}),
             ops::AGY_SEND => json!({"id": "agy:new-1", "sent": true}),
             ops::SESSION_RESUME => json!({"jobId": "job-resumed"}),
@@ -241,6 +254,7 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
         question,
         who: held,
         during,
+        network,
     }
 }
 
@@ -326,6 +340,8 @@ fn a_start_opens_a_card_and_allowing_it_records_the_child_and_sends_the_first_me
         [
             "consent-session-start",
             "consent-session-model",
+            "consent-session-asks",
+            "consent-session-network",
             "consent-session-child"
         ]
     );

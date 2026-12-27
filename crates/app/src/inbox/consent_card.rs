@@ -279,7 +279,16 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-session-mode" => Some(t::consent::card_fact_session_mode(text(args, "mode")?)),
         "consent-session-untrusted" => Some(t::consent::card_fact_session_untrusted().to_owned()),
         "consent-session-trusts" => Some(t::consent::card_fact_session_trusts().to_owned()),
+        "consent-session-unlisted" => Some(t::consent::card_fact_session_unlisted().to_owned()),
+        "consent-session-asks" => Some(t::consent::card_fact_session_asks().to_owned()),
+        "consent-session-acts-alone" => Some(t::consent::card_fact_session_acts_alone().to_owned()),
+        "consent-session-network" => Some(t::consent::card_fact_session_network().to_owned()),
+        "consent-session-offline" => Some(t::consent::card_fact_session_offline().to_owned()),
+        "consent-session-terminal" => Some(t::consent::card_fact_session_terminal().to_owned()),
         "consent-session-child" => Some(t::consent::card_fact_session_child().to_owned()),
+        "consent-session-remove-for-good" => {
+            Some(t::consent::card_fact_session_remove_for_good().to_owned())
+        }
         "consent-job-dispatch" => Some(t::consent::card_fact_job_dispatch(
             job_tool(text(args, "tool").unwrap_or("")),
             text(args, "machine")?,

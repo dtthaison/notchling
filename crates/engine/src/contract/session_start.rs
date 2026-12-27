@@ -59,6 +59,17 @@ pub enum Models {
     OfEndpoint,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asks {
+    BeforeActing,
+    Never,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ready {
+    pub network: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Start {
     pub folder: String,
@@ -125,7 +136,9 @@ pub trait Starter: Sync {
 
     fn starts_slowly(&self) -> bool;
 
-    fn check(&self, start: &Start, host: &dyn StartHost) -> Result<(), StartError>;
+    fn asks(&self) -> Asks;
+
+    fn check(&self, start: &Start, host: &dyn StartHost) -> Result<Ready, StartError>;
 
     fn start(&self, start: &Start, host: &dyn StartHost) -> Result<Started, StartError>;
 }
