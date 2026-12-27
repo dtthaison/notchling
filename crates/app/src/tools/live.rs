@@ -15,6 +15,7 @@ pub struct ToolLive {
     pub agy_open: BTreeSet<String>,
     pub agy_working: BTreeSet<String>,
     pub agy_changes: BTreeMap<String, u64>,
+    pub row_changes: BTreeMap<String, u64>,
     pub errors: BTreeMap<String, String>,
     pub named: BTreeMap<String, String>,
     pub unstarted: BTreeMap<String, String>,
@@ -110,6 +111,9 @@ impl ToolLive {
                 }
                 if id.starts_with(AGY_PREFIX) {
                     self.agy_changed(id, text(data, "change"), text(data, "error"));
+                }
+                if text(data, "change").is_some_and(|change| change != "chunk") {
+                    *self.row_changes.entry(id.to_owned()).or_default() += 1;
                 }
             }
             _ => return false,

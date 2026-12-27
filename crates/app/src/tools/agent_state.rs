@@ -9,6 +9,7 @@ pub struct HostState {
     pub unavailable: bool,
     pub open: bool,
     pub working: bool,
+    pub compacting: bool,
     pub terminal: bool,
     pub options: Vec<ConfigOption>,
 }
@@ -79,6 +80,7 @@ pub const POLLS: u8 = 8;
 #[derive(Debug, Default)]
 struct Row {
     seen: Option<(i64, bool)>,
+    changes: u64,
     seq: u64,
     polls: u8,
     closing: bool,
@@ -102,6 +104,14 @@ impl Track {
 
     pub fn reset(&mut self, id: &str) {
         self.rows.remove(id);
+    }
+
+    pub fn heard(&mut self, id: &str, changes: u64) {
+        let row = self.rows.entry(id.to_owned()).or_default();
+        if row.changes != changes {
+            row.changes = changes;
+            row.seen = None;
+        }
     }
 
     pub fn closing(&mut self, id: &str) {
@@ -166,6 +176,7 @@ pub fn parse(state: &Value, terminal: bool) -> HostState {
         unavailable: false,
         open,
         working: open && flag("working"),
+        compacting: open && flag("compacting"),
         terminal: terminal && !open,
         options: parse_host_options(state),
     }

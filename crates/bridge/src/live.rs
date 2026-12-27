@@ -27,6 +27,7 @@ pub struct ForeignLive {
     pub permissions: HashMap<String, AcpPermission>,
     pub conversations: HashMap<String, Conversation>,
     pub waiting: HashMap<String, Vec<foreign::Waiting>>,
+    pub waits_on_compaction: HashSet<String>,
 }
 
 pub(super) struct ForeignChat {
@@ -215,6 +216,7 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
                     Tool::Agy => live.agy_working.contains(&id),
                     Tool::Notchling => row.working,
                 };
+                let working = working || live.waits_on_compaction.contains(&row.id);
                 let mut session = foreign::session(row, working, pending)?;
                 match (tool, &row.transcript_path) {
                     (Tool::Codex, Some(path)) if now_ms - row.since_ms < ENRICH_WITHIN_MS => {

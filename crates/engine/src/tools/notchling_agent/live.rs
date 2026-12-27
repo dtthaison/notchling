@@ -749,7 +749,9 @@ impl Handler for Wire {
                     Some(error) => Err(error.to_string()),
                     None => Ok(params.clone()),
                 };
-                live.lock().queued_ended(now, result, compaction(params));
+                let compacted = params.get("compacted").and_then(Value::as_bool);
+                live.lock()
+                    .queued_ended(now, result, compaction(params), compacted);
             }
             _ => {}
         }

@@ -24,7 +24,7 @@ use notchling_engine::inbox::{ActionId, Item};
 use notchling_engine::sessions::{Agent, AgentTarget};
 use notchling_local_api::{ops, topics, ErrorCode};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -148,7 +148,10 @@ impl Sources for DaemonSources {
             }
         }
         if !rows.is_empty() {
-            live.waiting = waiting_messages(&self.acting);
+            let listed = outbox_list(&self.acting);
+            live.waiting = waiting_messages(&listed);
+            live.waits_on_compaction =
+                waits_on_compaction(&listed, &|row| self.acting.agent_compacting(row));
         }
         live
     }
@@ -276,16 +279,35 @@ pub struct DaemonActing {
     pub cluster: Arc<PhoneCluster>,
 }
 
-fn waiting_messages(acting: &ActingOps) -> HashMap<String, Vec<foreign::Waiting>> {
-    let mut by_session: HashMap<String, Vec<foreign::Waiting>> = HashMap::new();
-    let listed = acting
+fn outbox_list(acting: &ActingOps) -> Value {
+    acting
         .outbox()
         .and_then(|outbox| {
             outbox
                 .call(&bridge_caller(), ops::OUTBOX_LIST, &json!({}))
                 .ok()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn waits_on_compaction(listed: &Value, compacting: &dyn Fn(&str) -> bool) -> HashSet<String> {
+    let mut sessions = HashSet::new();
+    for row in listed.as_array().into_iter().flatten() {
+        let unsent = matches!(
+            row["state"].as_str(),
+            Some("queued" | "waiting" | "sending" | "in_queue")
+        );
+        if let Some(session) = row["session"].as_str() {
+            if unsent && compacting(session) {
+                sessions.insert(session.to_string());
+            }
+        }
+    }
+    sessions
+}
+
+fn waiting_messages(listed: &Value) -> HashMap<String, Vec<foreign::Waiting>> {
+    let mut by_session: HashMap<String, Vec<foreign::Waiting>> = HashMap::new();
     for row in listed.as_array().into_iter().flatten() {
         let held = matches!(
             row["state"].as_str(),

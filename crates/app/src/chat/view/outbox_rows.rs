@@ -104,12 +104,16 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
         Status::Busy(Busy::Command) => t::chat::outbox_busy_command().to_owned(),
         Status::Busy(Busy::SameCommand) => t::chat::outbox_busy_same_command().to_owned(),
         Status::Busy(Busy::Unconfirmed) => t::chat::outbox_busy_unconfirmed().to_owned(),
+        Status::Busy(Busy::Compacting) => t::chat::outbox_busy_compacting().to_owned(),
         Status::WaitsForTurn => t::chat::outbox_turn().to_owned(),
         Status::WaitsForQueue(tool) => t::chat::outbox_wait_queue(tool_name(*tool)),
         Status::WaitsForPrevious => t::chat::outbox_wait_unsure().to_owned(),
         Status::Editing => t::chat::outbox_editing_row().to_owned(),
         Status::Sending => t::chat::outbox_sending().to_owned(),
         Status::QueuedInSession(tool) => t::chat::outbox_in_queue(tool_name(*tool)),
+        Status::QueuedWhileCompacting(tool) => {
+            t::chat::outbox_in_queue_compacting(tool_name(*tool))
+        }
         Status::Sent => t::chat::outbox_sent().to_owned(),
         Status::MayBeIn => t::chat::outbox_maybe().to_owned(),
         Status::NotSent => t::chat::outbox_not_sent().to_owned(),

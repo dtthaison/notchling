@@ -83,6 +83,7 @@ impl Turns<'_> {
                 "sessionId": self.id,
                 "kind": wire::COMPACTION,
                 "stopReason": wire::stop_reason(stop),
+                "compacted": compacted,
                 "error": error,
             }),
             answer,

@@ -451,12 +451,20 @@ impl AgentHosts {
             .iter()
             .map(|o| o.to_json())
             .collect();
-        json!({
+        let mut state = json!({
             "id": format!("{ROW_PREFIX}{bare}"),
             "open": self.runner.is_open(bare),
             "working": self.runner.is_working(bare),
             "options": options,
-        })
+        });
+        if self.runner.compacting(bare) {
+            state["compacting"] = json!(true);
+        }
+        state
+    }
+
+    pub fn compacting(&self, id: &str) -> bool {
+        self.runner.compacting(bare(id))
     }
 
     fn gave_up(&self, epoch: u64) -> ApiError {

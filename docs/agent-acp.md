@@ -52,9 +52,11 @@ A client that didn't ask for it, such as Chat on a terminal session where the us
 
 ```json
 {"jsonrpc":"2.0","method":"_notchling/turn_start","params":{"sessionId":"6f1c…","kind":"compact"}}
-{"jsonrpc":"2.0","method":"_notchling/turn_end","params":{"sessionId":"6f1c…","kind":"compact","stopReason":"end_turn","error":null}}
+{"jsonrpc":"2.0","method":"_notchling/turn_end","params":{"sessionId":"6f1c…","kind":"compact","stopReason":"end_turn","compacted":true,"error":null}}
 ```
 
-`error` says why a compaction failed. `stopReason` is `cancelled` when it was stopped before it compacted anything, with no `error`; a stop that comes after the summary was saved changes nothing, so it is `end_turn`. If another turn is waiting, its `_notchling/turn_start` can come before this `_notchling/turn_end`.
+`compacted` says whether the conversation was compacted: it is `false` when the compaction failed, was stopped first, or found nothing earlier to summarize. `error` says why a compaction failed. `stopReason` is `cancelled` when it was stopped before it compacted anything, with no `error`; a stop that comes after the summary was saved changes nothing, so it is `end_turn`. If another turn is waiting, its `_notchling/turn_start` can come before this `_notchling/turn_end`.
 
-The daemon counts a compaction as busy, so messages wait for it, but not as a turn: the session's row doesn't turn to working (so the phone has no finished turn to announce), a restart doesn't ask the session to go on, and on the local API its end is `session.changed` with `change: "compacted"` (and `error` if it failed), never `turn_ended`. An older daemon ignores `kind` and takes it for a turn.
+The daemon counts a compaction as busy, so messages wait for it, but not as a turn: the session's row doesn't turn to working (so the phone has no finished turn to announce), a restart doesn't ask the session to go on, and on the local API its start is `session.changed` with `change: "working"` and `kind: "compact"`, and its end has `change: "compacted"` with `compacted` and, if it failed, `error` as the agent gave them, or else `stop`, never `turn_ended`. An older daemon ignores `kind` and takes it for a turn.
+
+While it runs, `agent.state` says `compacting: true`, so Chat offers Stop and says that a waiting message waits for the compaction. The phone shows the session as running while a message is on its way into its compaction.

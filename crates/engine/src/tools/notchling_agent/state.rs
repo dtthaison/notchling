@@ -115,9 +115,18 @@ fn left_open((id, mut result): Reply) -> Reply {
     (id, result)
 }
 
-fn over(compaction: bool, stop: Option<String>, error: Option<String>) -> Change {
+fn over(
+    compaction: bool,
+    stop: Option<String>,
+    compacted: Option<bool>,
+    error: Option<String>,
+) -> Change {
     match compaction {
-        true => Change::Compacted { error },
+        true => Change::Compacted {
+            stop,
+            compacted,
+            error,
+        },
         false => Change::TurnEnded { stop, error },
     }
 }
@@ -212,6 +221,10 @@ impl St {
         self.phase.turn() && !self.only_compacting()
     }
 
+    pub(super) fn compacts(&self) -> bool {
+        self.phase.turn() && self.only_compacting()
+    }
+
     fn sync(&mut self) {
         let busy = self.busy();
         self.phase = match self.phase {
@@ -222,7 +235,10 @@ impl St {
         };
         if self.phase == Phase::Working && self.running() && !self.shown {
             self.shown = true;
-            self.say(Change::Working);
+            self.say(match self.only_compacting() {
+                true => Change::Compacting,
+                false => Change::Working,
+            });
         }
     }
 
@@ -241,13 +257,14 @@ impl St {
         now: f64,
         result: Result<Value, String>,
         compaction: bool,
+        compacted: Option<bool>,
     ) {
         if self.turns == 0 {
             return;
         }
         self.turns -= 1;
         self.compacting &= !compaction;
-        self.end(now, result, compaction);
+        self.end(now, result, compaction, compacted);
     }
 
     pub(super) fn posted(&mut self, now: f64, outbox: &str) {
@@ -429,13 +446,19 @@ impl St {
             self.say(Change::Working);
         }
         if own || self.turns == 0 {
-            self.end(now, result, false);
+            self.end(now, result, false, None);
         } else {
             self.sync();
         }
     }
 
-    fn end(&mut self, now: f64, result: Result<Value, String>, compaction: bool) {
+    fn end(
+        &mut self,
+        now: f64,
+        result: Result<Value, String>,
+        compaction: bool,
+        compacted: Option<bool>,
+    ) {
         self.last_used = now;
         self.settle();
         let (stop, error) = match result {
@@ -449,7 +472,7 @@ impl St {
         };
         if self.shown {
             self.shown = false;
-            self.say(over(compaction, stop, error));
+            self.say(over(compaction, stop, compacted, error));
         }
         self.sync();
     }
@@ -706,7 +729,7 @@ impl St {
         self.settle();
         self.fail_held(&why);
         if std::mem::take(&mut self.shown) {
-            self.say(over(compaction, None, Some(why)));
+            self.say(over(compaction, None, None, Some(why)));
         }
         self.phase = Phase::Gone;
         true

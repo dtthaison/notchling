@@ -91,3 +91,29 @@ fn phone_message_to_held_agy_session_fails_with_its_message() {
     assert_eq!(err.message, held);
     assert!(r.ops.store().list(None).unwrap().is_empty());
 }
+
+#[test]
+fn only_a_message_still_on_its_way_into_a_compaction_keeps_the_phone_busy() {
+    let row = |session: &str, state: &str| json!({"session": session, "state": state});
+    let listed = json!([
+        row("notchling:queued", "queued"),
+        row("notchling:waiting", "waiting"),
+        row("notchling:sending", "sending"),
+        row("notchling:taken", "in_queue"),
+        row("notchling:unsure", "unsure"),
+        row("notchling:stopped", "stopped"),
+        row("notchling:idle", "queued"),
+    ]);
+    let waits = waits_on_compaction(&listed, &|session| session != "notchling:idle");
+    let mut waits: Vec<&str> = waits.iter().map(String::as_str).collect();
+    waits.sort_unstable();
+    assert_eq!(
+        waits,
+        [
+            "notchling:queued",
+            "notchling:sending",
+            "notchling:taken",
+            "notchling:waiting"
+        ]
+    );
+}

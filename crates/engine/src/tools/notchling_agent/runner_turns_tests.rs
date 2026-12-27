@@ -57,6 +57,7 @@ fn drained(rig: &Rig, host: &FakeHandle) -> Vec<&'static str> {
     all.iter()
         .filter_map(|c| match c {
             Change::Working => Some("working"),
+            Change::Compacting => Some("compacting"),
             Change::TurnEnded { .. } => Some("ended"),
             _ => None,
         })
@@ -107,7 +108,7 @@ fn compaction_said(host: &FakeHandle, method: &str, id: &str, error: Option<&str
 fn compacted(rig: &Rig) -> Vec<Option<String>> {
     let all = rig.events.all().into_iter();
     all.filter_map(|c| match c {
-        Change::Compacted { error } => Some(error),
+        Change::Compacted { error, .. } => Some(error),
         _ => None,
     })
     .collect()
@@ -121,7 +122,7 @@ fn a_compaction_keeps_the_host_busy_and_ends_without_a_finished_turn() {
     until("working", || rig.runner.is_working(&id));
     compaction(&host, "_notchling/turn_end", &id);
     until("idle", || !rig.runner.is_working(&id));
-    assert_eq!(drained(&rig, &host), ["working"]);
+    assert_eq!(drained(&rig, &host), ["compacting"]);
     assert_eq!(compacted(&rig), [None]);
 }
 
@@ -133,7 +134,38 @@ fn a_failed_compaction_carries_why() {
     compaction_said(&host, "_notchling/turn_end", &id, Some("no summary today"));
     until("the end", || !compacted(&rig).is_empty());
     assert_eq!(compacted(&rig), [Some("no summary today".to_string())]);
-    assert_eq!(drained(&rig, &host), ["working"]);
+    assert_eq!(drained(&rig, &host), ["compacting"]);
+}
+
+#[test]
+fn a_stopped_compaction_is_told_apart_from_one_that_compacted() {
+    let rig = rig_with(FakeSpawner::with_responder(responder()));
+    let (id, host) = started(&rig);
+    let ends = [("cancelled", false), ("end_turn", true)];
+    for (at, (stop, did)) in ends.into_iter().enumerate() {
+        compaction(&host, "_notchling/turn_start", &id);
+        host.push(
+            &json!({"jsonrpc": "2.0", "method": "_notchling/turn_end", "params":
+            {"sessionId": id, "kind": "compact", "stopReason": stop, "compacted": did, "error": null}}),
+        );
+        until("the end", || compacted(&rig).len() == at + 1);
+    }
+    let told = rig.events.all().into_iter();
+    let told: Vec<_> = told
+        .filter_map(|c| match c {
+            Change::Compacted {
+                stop, compacted, ..
+            } => Some((stop.unwrap_or_default(), compacted)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("cancelled".to_string(), Some(false)),
+            ("end_turn".to_string(), Some(true))
+        ]
+    );
 }
 
 #[test]
@@ -147,7 +179,7 @@ fn a_turn_queued_behind_a_compaction_is_a_turn() {
     assert!(rig.runner.is_working(&id), "the queued turn still runs");
     note(&host, "_notchling/turn_end", &id);
     until("idle at the end", || !rig.runner.is_working(&id));
-    assert_eq!(drained(&rig, &host), ["working", "working", "ended"]);
+    assert_eq!(drained(&rig, &host), ["compacting", "working", "ended"]);
 }
 
 #[test]
@@ -156,7 +188,7 @@ fn a_host_lost_while_compacting_shows_no_finished_turn() {
     let (id, host) = started(&rig);
     compaction(&host, "_notchling/turn_start", &id);
     until("working", || rig.runner.is_working(&id));
-    assert_eq!(drained(&rig, &host), ["working"]);
+    assert_eq!(drained(&rig, &host), ["compacting"]);
     assert_eq!(compacted(&rig).len(), 1);
 }
 

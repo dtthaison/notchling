@@ -424,7 +424,7 @@ impl ChatView {
 
     pub(super) fn selected_can_stop(&self) -> bool {
         let session = self.selected_session();
-        self.selected_working() && !session.is_some_and(|s| self.turn_elsewhere(&s.agent.id))
+        self.selected_stoppable() && !session.is_some_and(|s| self.turn_elsewhere(&s.agent.id))
     }
 
     pub(super) fn selected_working(&self) -> bool {
@@ -443,7 +443,7 @@ impl ChatView {
             return false;
         };
         self.selected.as_deref() == Some(row.as_str())
-            && crate::chat::activity::is_stopping(Some(*at), self.selected_working(), now_ms())
+            && crate::chat::activity::is_stopping(Some(*at), self.selected_stoppable(), now_ms())
     }
 
     pub(super) fn run_available(&self, cx: &App) -> bool {

@@ -179,6 +179,20 @@ fn a_terminal_compaction_is_marked_as_one() {
     let ended = marked(&chat);
     assert_eq!(ended["stopReason"], "end_turn");
     assert_eq!(ended["error"], Value::Null);
+    assert_eq!(ended["compacted"], true);
+    assert_eq!(term.leave(), 0);
+}
+
+#[test]
+fn a_compaction_with_nothing_earlier_says_it_compacted_nothing() {
+    let term = Term::start();
+    let (_, chat) = term.chat();
+    term.type_in("/compact\n");
+    ended(&chat, 1);
+    let ended = marked(&chat);
+    assert_eq!(ended["stopReason"], "end_turn");
+    assert_eq!(ended["error"], Value::Null);
+    assert_eq!(ended["compacted"], false);
     assert_eq!(term.leave(), 0);
 }
 
@@ -198,7 +212,7 @@ fn a_failed_terminal_compaction_says_why_to_chat() {
     let why = ended["error"].as_str().unwrap_or_default();
     assert!(why.contains("Couldn't compact the conversation"), "{ended}");
     assert!(why.contains("no summary today"), "{ended}");
-    marked(&chat);
+    assert_eq!(marked(&chat)["compacted"], false);
     assert_eq!(term.leave(), 0);
 }
 
@@ -223,6 +237,7 @@ fn a_cancel_that_lands_after_the_summary_is_no_cancel() {
     );
     told_the_new_context(&term, &chat);
     assert_eq!(last(&chat, "_notchling/turn_end")["stopReason"], "end_turn");
+    assert_eq!(last(&chat, "_notchling/turn_end")["compacted"], true);
     assert_eq!(term.leave(), 0);
 }
 
@@ -243,6 +258,7 @@ fn chat_stops_the_terminals_compaction() {
     let ended = marked(&chat);
     assert_eq!(ended["stopReason"], "cancelled");
     assert_eq!(ended["error"], Value::Null);
+    assert_eq!(ended["compacted"], false);
     let mut lines = Vec::new();
     compactions(&term.home.join("sessions"), &mut lines);
     assert!(lines.is_empty(), "{lines:?}");

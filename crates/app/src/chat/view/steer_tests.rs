@@ -5,18 +5,22 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
+use notchling_engine::outbox::Tool as OutboxTool;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::notchling_agent::lease;
 use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
-use notchling_local_api::{ApiError, ClientError, ErrorCode};
+use notchling_local_api::{ApiError, ClientError, ErrorCode, Event};
 use notchling_locale as t;
 use serde_json::{json, Value};
 
+use super::super::outbox_rows::status_line;
 use super::super::ChatView;
 use crate::acting::Request;
 use crate::actions::{Actions, Transport};
+use crate::chat::busy::Busy;
 use crate::chat::composer::{action, Action};
 use crate::chat::data::{DataRoot, Session, Tool};
+use crate::chat::outbox::{hidden_by_bubbles, Bubble, Status};
 use crate::mac::shell::AppActions;
 use crate::session_source::SessionSource;
 
@@ -664,4 +668,91 @@ fn an_agent_session_that_waits_or_rests_has_no_working_line(cx: &mut TestAppCont
             assert!(view.activity_line().is_none());
         });
     }
+}
+
+fn compacting_host() -> Value {
+    json!({"id": "notchling:s1", "open": true, "working": true, "compacting": true, "options": [
+        {"id": "mode", "name": "Mode", "current": "ask", "values": [
+            {"value": "ask", "name": "Ask"}]}
+    ]})
+}
+
+fn waiting_bubble() -> Bubble {
+    Bubble {
+        id: "o1".into(),
+        text: "and the docs".into(),
+        status: Status::Queued,
+        buttons: Vec::new(),
+        joined: 0,
+    }
+}
+
+#[gpui::test]
+fn a_compacting_agent_session_stops_and_says_why_a_message_waits(cx: &mut TestAppContext) {
+    let (chat, mut window, calls, _) = open_hosting(cx, None, None, Some(compacting_host()));
+    show_agent(&chat, &mut window, AgentGroup::Completed);
+    refresh(&chat, &mut window);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            let mut bubbles = [waiting_bubble()];
+            view.explain_busy(&mut bubbles);
+            assert_eq!(bubbles[0].status, Status::Busy(Busy::Compacting));
+            assert_eq!(
+                status_line(&bubbles[0].status),
+                t::chat::outbox_busy_compacting()
+            );
+            assert!(view.activity_line().is_none(), "no turn is running");
+            let mut taken = [waiting_bubble()];
+            taken[0].status = Status::QueuedInSession(OutboxTool::Notchling);
+            view.explain_busy(&mut taken);
+            assert_eq!(
+                status_line(&taken[0].status),
+                t::chat::outbox_in_queue_compacting(t::chat::outbox_tool_notchling()),
+                "a message the host holds says what it waits for"
+            );
+            let queued = ["and the docs".to_string()];
+            assert_eq!(hidden_by_bubbles(&queued, &taken), [0], "shown once");
+            assert_eq!(
+                action(false, view.selected_can_stop(), view.stopping(), false),
+                Action::Stop { dim: false }
+            );
+            view.stop(cx);
+            assert!(view.stopping(), "the button shows it was asked");
+        })
+    });
+    settle(&mut window);
+    let calls = calls.lock().unwrap().clone();
+    let stop = Request::interrupt("notchling:s1");
+    assert!(calls
+        .iter()
+        .any(|(op, args)| (op.as_str(), args) == (stop.op, &stop.args)));
+}
+
+#[gpui::test]
+fn a_change_to_an_agent_session_reads_its_state_again(cx: &mut TestAppContext) {
+    let source = Arc::new(SessionSource::attached());
+    let (chat, mut window, calls, hosting, _) =
+        open_with(cx, None, None, Some(hosted(true)), source.clone());
+    show_agent(&chat, &mut window, AgentGroup::Completed);
+    refresh(&chat, &mut window);
+    window.update(|_, cx| assert!(!chat.read(cx).selected_can_stop()));
+    let changed = |change: &str| Event {
+        event: "session.changed".into(),
+        data: json!({"id": "notchling:s1", "session": "s1", "row": null, "change": change}),
+    };
+    let reads = state_reads(&calls);
+    source.seed_event(changed("chunk"));
+    settle(&mut window);
+    assert_eq!(state_reads(&calls), reads, "a chunk changes no state");
+    *hosting.lock().unwrap() = Some(compacting_host());
+    source.seed_event(changed("working"));
+    settle(&mut window);
+    settle(&mut window);
+    assert_eq!(state_reads(&calls), reads + 1);
+    window.update(|_, cx| assert!(chat.read(cx).selected_can_stop()));
+    *hosting.lock().unwrap() = Some(hosted(true));
+    source.seed_event(changed("compacted"));
+    settle(&mut window);
+    settle(&mut window);
+    window.update(|_, cx| assert!(!chat.read(cx).selected_can_stop()));
 }
