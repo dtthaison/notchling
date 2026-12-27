@@ -1,3 +1,4 @@
+use super::commands::{Command, Ground, NotLoaded, SendBy, SlashRoute};
 use super::{Capability, Registry, Tool};
 use crate::control::slash::SlashCommand;
 
@@ -66,11 +67,32 @@ impl SessionAction {
 
 pub trait ToolCommands {
     fn slash_commands(self, home: &std::path::Path, cwd: &str) -> Option<Vec<SlashCommand>>;
+    fn commands(self, ground: &Ground<'_>) -> Result<Vec<Command>, NotLoaded>;
+    fn slash_route(self, name: &str, args: &str) -> SlashRoute;
+    fn command_state_op(self) -> Option<&'static str>;
+    fn command_send_by(self) -> SendBy;
 }
 
 impl ToolCommands for Tool {
     fn slash_commands(self, home: &std::path::Path, cwd: &str) -> Option<Vec<SlashCommand>> {
-        Registry::standard().of(self).slash_commands(home, cwd)
+        let listed = self.commands(&Ground::at(home, cwd)).ok()?;
+        Some(listed.iter().map(Command::slash).collect())
+    }
+
+    fn commands(self, ground: &Ground<'_>) -> Result<Vec<Command>, NotLoaded> {
+        Registry::standard().of(self).commands().list(ground)
+    }
+
+    fn slash_route(self, name: &str, args: &str) -> SlashRoute {
+        Registry::standard().of(self).commands().route(name, args)
+    }
+
+    fn command_state_op(self) -> Option<&'static str> {
+        Registry::standard().of(self).commands().state_op()
+    }
+
+    fn command_send_by(self) -> SendBy {
+        Registry::standard().of(self).commands().send_by()
     }
 }
 

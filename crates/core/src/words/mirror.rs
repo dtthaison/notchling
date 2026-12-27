@@ -50,6 +50,26 @@ pub mod chat {
     pub fn folder_gone(path: &str) -> String {
         say("chat-folder-gone", &[Arg::Str(path)])
     }
+
+    pub fn slash_agent_compact() -> &'static str {
+        text("chat-slash-agent-compact")
+    }
+
+    pub fn slash_agent_effort() -> &'static str {
+        text("chat-slash-agent-effort")
+    }
+
+    pub fn slash_agent_mode() -> &'static str {
+        text("chat-slash-agent-mode")
+    }
+
+    pub fn slash_agent_model() -> &'static str {
+        text("chat-slash-agent-model")
+    }
+
+    pub fn slash_agent_todos() -> &'static str {
+        text("chat-slash-agent-todos")
+    }
 }
 
 pub mod cluster {

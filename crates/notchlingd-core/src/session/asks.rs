@@ -857,7 +857,9 @@ impl OpGroup for SessionAsks {
                 | ops::SESSION_GRANTS_END
         )
         .then_some(OpSpec::AGENT_ACTS)
-        .or_else(|| (op == ops::SESSION_GRANTS).then_some(OpSpec::AGENT_READ))
+        .or_else(|| {
+            matches!(op, ops::SESSION_GRANTS | ops::SESSION_COMMANDS).then_some(OpSpec::AGENT_READ)
+        })
     }
 
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
@@ -874,6 +876,7 @@ impl OpGroup for SessionAsks {
             ops::SESSION_BROWSE => self.browse(caller, args),
             ops::SESSION_TUNE => self.tune(caller, args),
             ops::SESSION_GRANTS => self.grants(caller),
+            ops::SESSION_COMMANDS => self.session_commands(caller, args),
             ops::SESSION_GRANTS_END => self.end_grant(caller, args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
@@ -902,6 +905,9 @@ mod continuing;
 
 #[path = "asks_say.rs"]
 mod say;
+
+#[path = "asks_commands.rs"]
+mod listing;
 
 #[path = "asks_grants.rs"]
 mod granted;

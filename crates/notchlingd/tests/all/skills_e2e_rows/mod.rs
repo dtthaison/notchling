@@ -165,6 +165,12 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
             .fill()
             .run(r#"session command {other} /compact --reason ok --dry-run --json"#)
             .setup(Setup::SwitchOn("acting")),
+        ex(SESSIONS, r#"session commands <id> --json"#)
+            .sub("<id>", "{other}")
+            .fill(),
+        ex(SESSIONS, r#"session commands <id> [--json] [--socket <path>]"#)
+            .fill()
+            .run(r#"session commands {other} --json"#),
         ex(SESSIONS, r#"session dialog <id> --pick <1-9> --dry-run --json"#)
             .fill()
             .setup(Setup::SwitchOn("acting"))

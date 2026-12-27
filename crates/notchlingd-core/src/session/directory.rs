@@ -1,6 +1,6 @@
 use crate::agent_launch::Listed;
 use notchling_agent::defaults::Defaults;
-use notchling_engine::control::slash::SlashCommand;
+use notchling_engine::contract::commands::{Command, NotLoaded};
 use notchling_local_api::ApiError;
 use serde_json::json;
 
@@ -52,7 +52,11 @@ pub trait Directory: Send + Sync {
     fn offered_instead(&self, _model: &str) -> Option<Vec<String>> {
         None
     }
-    fn slash_commands(&self, _target: &Target) -> Option<Vec<SlashCommand>> {
+    fn commands(
+        &self,
+        _target: &Target,
+        _state: Option<&serde_json::Value>,
+    ) -> Option<Result<Vec<Command>, NotLoaded>> {
         None
     }
     fn account_dir(&self, _account: &str) -> Option<Option<String>> {

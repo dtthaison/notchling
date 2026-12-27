@@ -1,10 +1,9 @@
 use crate::acting::ACTING_OFF;
-use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps, NoLog, ONE_EXIT_WAIT};
+use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps, ONE_EXIT_WAIT};
 use crate::catalog_ops::CatalogService;
 use crate::outbox_ops::{SendArgs, NO_SESSION};
 use notchling_engine::control::grant_value::GrantValue;
 use notchling_engine::control::session::home_of;
-use notchling_engine::control::slash::{route, Route};
 use notchling_engine::control::{
     claude_json_for, execute, plan_move, plan_move_with, plan_new_session, plan_remove,
     plan_resume_on, plan_stop, plan_trust_folder, restart_service, ControlError, Kept, NewSession,
@@ -14,7 +13,6 @@ use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::lanes::{take_turn, Turn, TURN_WAIT};
 use notchling_engine::limits::renew::renew_command;
 use notchling_engine::outbox::Via;
-use notchling_engine::reply::plan as keys_plan;
 use notchling_engine::sessions::history;
 use notchling_engine::sessions::lanes::{lane_at_path, read_lanes};
 use notchling_engine::sessions::{Agent, AgentTarget, Lane};
@@ -631,35 +629,6 @@ impl ActingOps {
         !claude_trusts(&login, Path::new(folder)) && !claude_trusts(&login, &real)
     }
 
-    fn command(&self, args: &Value) -> Result<Value, ApiError> {
-        let command = text_arg(args, "command")?.trim();
-        if !command.starts_with('/') || command.len() < 2 {
-            return Err(bad("a command starts with /"));
-        }
-        if let Some(which) = notchling_engine::chrome::command::parse(command) {
-            let agent = self.agent(args)?;
-            let chrome = self
-                .chrome()
-                .ok_or_else(|| bad("Chrome can't be turned on here"))?;
-            if !crate::chrome_ops::offers(&agent) {
-                return Err(bad(
-                    "Chrome can only be changed for sessions Notchling can restart",
-                ));
-            }
-            let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
-            let on = which == notchling_engine::chrome::command::Command::On;
-            return Ok(json!({"sent": false, "chrome": chrome.start(&agent, on, force)}));
-        }
-        if route(command) == Route::Terminal {
-            return Err(bad(format!(
-                "{command} opens a menu, which needs a terminal to show it"
-            )));
-        }
-        let agent = self.agent(args)?;
-        self.play(&agent, &keys_plan::reply(command), &mut NoLog)?;
-        Ok(json!({"sent": true}))
-    }
-
     fn config_dir_arg(&self, args: &Value, key: &str) -> Result<Option<String>, ApiError> {
         let path = match args.get(key) {
             None | Some(Value::Null) => return Ok(None),
@@ -681,6 +650,9 @@ impl ActingOps {
             })
     }
 }
+
+#[path = "command.rs"]
+mod command;
 
 fn flags_arg(args: &Value, catalog: &CatalogService) -> Result<Vec<String>, ApiError> {
     let list = match args.get("flags") {

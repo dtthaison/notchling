@@ -32,6 +32,16 @@ pub const ROWS: &[Row] = &[
         "notchling-sessions",
     ),
     row(
+        "session commands",
+        "notchling session commands <id> [--json] [--socket <path>]",
+        "the slash commands of a session, for every tool, and where each one goes: a message, the tool's terminal, an option, an app action or compact",
+        &[read("session.commands")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling-sessions",
+    ),
+    row(
         "session rename",
         "notchling session rename <id> <name> [--json] [--socket <path>]",
         "give any session a name Chat, the notch, search and the phone show, for every tool; an empty name goes back to the tool's own title",

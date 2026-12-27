@@ -267,6 +267,10 @@ impl CodexOps {
         self.setup.codex_home.join("sessions")
     }
 
+    pub(crate) fn codex_home(&self) -> &std::path::Path {
+        &self.setup.codex_home
+    }
+
     fn session_arg(args: &Value) -> Result<String, ApiError> {
         let id = text_arg(args, "id")?;
         let session = id

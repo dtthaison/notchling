@@ -212,6 +212,33 @@ impl Runner {
         asked.wait(within.saturating_sub(started.elapsed()))
     }
 
+    pub fn compacts(&self, id: &str) -> bool {
+        self.inner.host(id).is_some_and(|l| l.lock().compacts())
+    }
+
+    pub fn compact(&self, id: &str, focus: &str) -> Result<(), RunError> {
+        let live = self.inner.host(id).ok_or(RunError::Closing)?;
+        self.settled(&live, self.inner.reply_wait)?;
+        let wire = self.inner.wired(&live)?;
+        live.lock().touch((self.inner.now)())?;
+        let mut params = json!({"sessionId": id});
+        if !focus.is_empty() {
+            params["focus"] = json!(focus);
+        }
+        let (tx, answer) = channel();
+        wire.request(
+            "session/compact",
+            params,
+            Box::new(move |result| {
+                let _ = tx.send(result.map(|_| ()));
+            }),
+        );
+        match answer.recv_timeout(self.inner.reply_wait) {
+            Ok(Err(why)) => Err(RunError::Refused(why)),
+            _ => Ok(()),
+        }
+    }
+
     pub(super) fn ask_option(
         &self,
         id: &str,
@@ -383,6 +410,9 @@ impl Runner {
     }
 }
 
+#[cfg(test)]
+#[path = "runner_compact_tests.rs"]
+mod compact_tests;
 #[cfg(test)]
 #[path = "runner_dial_tests.rs"]
 mod dial_tests;

@@ -2,6 +2,7 @@ use crate::acting::{Acting, ACTING_OFF};
 use crate::acting_ops::{bad, switch_off, Room};
 use crate::agent_launch::Pick;
 use crate::agent_sink::AgentSink;
+use crate::command_routes;
 use crate::layout::Layout;
 use crate::outbox_runners::Back;
 use crate::session_directory::Offered;
@@ -17,6 +18,7 @@ use notchling_engine::tools::notchling_agent::{
 use notchling_engine::transcript::agent as agent_transcript;
 use notchling_engine::transcript::agent::landed::{landed, Landed};
 use notchling_local_api::{ApiError, ErrorCode};
+use notchling_locale as t;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -399,6 +401,21 @@ impl AgentHosts {
         Ok(json!({"sent": true}))
     }
 
+    pub fn compact(&self, id: &str, focus: &str) -> Result<(), ApiError> {
+        let epoch = self.admit()?;
+        let id = bare(id);
+        let lock = self.session_lock(id);
+        let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.runner.compacts(id) {
+            return Err(command_routes::unavailable());
+        }
+        if self.runner.is_working(id) {
+            return Err(bad(t::chat::slash_compact_busy()).with_reason("busy"));
+        }
+        let made = self.runner.compact(id, focus);
+        self.settled(epoch, made)
+    }
+
     pub fn stop(&self, id: &str) -> Result<Value, ApiError> {
         let id = bare(id);
         let lock = self.session_lock(id);
@@ -451,12 +468,16 @@ impl AgentHosts {
             .iter()
             .map(|o| o.to_json())
             .collect();
-        json!({
+        let mut state = json!({
             "id": format!("{ROW_PREFIX}{bare}"),
             "open": self.runner.is_open(bare),
             "working": self.runner.is_working(bare),
             "options": options,
-        })
+        });
+        if self.runner.compacts(bare) {
+            state["compact"] = json!(true);
+        }
+        state
     }
 
     fn gave_up(&self, epoch: u64) -> ApiError {

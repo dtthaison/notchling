@@ -10,7 +10,7 @@ use crate::outbox_ops::OutboxOps;
 use crate::reads_ops::ReadsOps;
 use crate::session_asks::{Directory, Offered, Runner, Target, TargetState};
 use notchling_agent::defaults::Defaults;
-use notchling_engine::control::slash::SlashCommand;
+use notchling_engine::contract::commands::{Command, Ground, NotLoaded};
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::continue_on::{self, Gist, Tool};
 use notchling_engine::sessions::history::{self, History};
@@ -34,6 +34,7 @@ pub struct LiveDirectory {
     endpoints: Option<std::path::PathBuf>,
     hosts: Option<Arc<AgentHosts>>,
     agent_home: Option<std::path::PathBuf>,
+    codex_home: Option<std::path::PathBuf>,
 }
 
 impl LiveDirectory {
@@ -53,7 +54,13 @@ impl LiveDirectory {
             endpoints: None,
             hosts: None,
             agent_home: None,
+            codex_home: None,
         }
+    }
+
+    pub fn with_codex_home(mut self, home: std::path::PathBuf) -> LiveDirectory {
+        self.codex_home = Some(home);
+        self
     }
 
     pub fn with_catalog(mut self, catalog: Arc<CatalogService>) -> LiveDirectory {
@@ -311,14 +318,22 @@ impl Directory for LiveDirectory {
         self.catalog.as_ref()?.instead_of(model)
     }
 
-    fn slash_commands(&self, target: &Target) -> Option<Vec<SlashCommand>> {
+    fn commands(
+        &self,
+        target: &Target,
+        state: Option<&Value>,
+    ) -> Option<Result<Vec<Command>, NotLoaded>> {
         let own = self.agent(&target.id).and_then(|a| a.config_dir);
         if !commands_are_here(target.remote, own.as_deref()) {
             return None;
         }
-        let home = self.roots.main_dir.parent()?;
+        let ground = Ground {
+            codex_home: self.codex_home.as_deref(),
+            state,
+            ..Ground::at(self.roots.main_dir.parent()?, &target.folder)
+        };
         use notchling_engine::contract::ToolCommands;
-        notchling_engine::contract::Tool::parse(target.tool)?.slash_commands(home, &target.folder)
+        Some(notchling_engine::contract::Tool::parse(target.tool)?.commands(&ground))
     }
 
     fn account_dir(&self, account: &str) -> Option<Option<String>> {

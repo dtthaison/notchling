@@ -609,6 +609,32 @@ chat-daemon-held-stuck = The daemon of a deleted copy of { -brand-notchling } (p
 chat-add-files = Add files or photos
 chat-add-folder = Add folder
 chat-slash-commands = Slash commands
+# The next five say what a Notchling Agent command does, beside its name in the list that opens when a message starts with a slash.
+chat-slash-agent-compact = Summarize earlier messages
+chat-slash-agent-model = Show or change the model
+chat-slash-agent-mode = Show or change the mode
+chat-slash-agent-effort = Show or change the effort
+chat-slash-agent-todos = The plan the model is following
+# $command is the slash command, such as /diff. $tool is the tool's name, such as Codex.
+chat-slash-terminal = { $command } opens in { $tool }'s terminal.
+# Said when a session's commands are asked for before the session is open.
+chat-slash-not-loaded = Commands appear once this session is open.
+# Said when the session's commands live on another machine or in another account's folder.
+chat-slash-not-here = Commands of this session can't be listed from this Mac.
+chat-slash-compact-unavailable = Compact isn't available in this session.
+chat-slash-compact-busy = Compact waits until the turn ends.
+# $command is the slash command, such as /model.
+chat-slash-needs-value = { $command } needs a value.
+# $command is the slash command, such as /model. The model picker is in Chat.
+chat-slash-model-picker = { $command } opens the model picker in Chat.
+# $command is the slash command, such as /new.
+chat-slash-new-session = { $command } starts a new session: start one from New Session.
+# $command is the slash command, such as /delete.
+chat-slash-delete = { $command } deletes the session: remove it from the list of sessions.
+# $command is the slash command, such as /quit.
+chat-slash-nothing = { $command } does nothing here.
+# Said when a command is sent as a message. $command is the slash command, such as /mode. Keep "notchling session command" as it is.
+chat-slash-use-command = { $command } is a command, not a message: run it with notchling session command.
 chat-read-only = Read only here. Reply where the session runs.
 chat-agy-busy = { -brand-antigravity } is still on the last turn. Send again when it ends.
 chat-session-exited = This session has exited.

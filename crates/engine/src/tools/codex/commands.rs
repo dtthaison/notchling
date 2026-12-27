@@ -115,7 +115,10 @@ pub fn available(codex_home: &Path) -> Vec<SlashCommand> {
         let text = read_head(&dir.join(&file));
         let description =
             prompt_description(&text).unwrap_or_else(|| "your saved prompt".to_string());
-        out.push(command(&format!("prompts:{name}"), &description));
+        out.push(SlashCommand {
+            argument_hint: prompt_hint(&text),
+            ..command(&format!("prompts:{name}"), &description)
+        });
     }
     out
 }
@@ -152,6 +155,21 @@ pub fn prompt_description(text: &str) -> Option<String> {
         .iter()
         .find(|l| **l != "---")
         .map(|l| l.chars().take(80).collect())
+}
+
+fn prompt_hint(text: &str) -> Option<String> {
+    let mut lines = text.lines().map(str::trim).skip_while(|l| l.is_empty());
+    if lines.next() != Some("---") {
+        return None;
+    }
+    lines
+        .take_while(|l| *l != "---")
+        .find_map(|l| l.strip_prefix("argument-hint:"))
+        .map(|v| {
+            v.trim_matches(|c: char| matches!(c, ' ' | '"' | '\''))
+                .to_string()
+        })
+        .filter(|v| !v.is_empty())
 }
 
 pub fn command_in(text: &str, among: &[SlashCommand]) -> Option<String> {

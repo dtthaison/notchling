@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::commands::Commands;
 use super::subagents::Subagents;
 use super::{Capability, Provider, Support, Tool};
 use crate::sessions::history::Item;
@@ -8,6 +9,7 @@ use crate::tools::codex::children::ChildSource;
 use crate::tools::codex::list;
 
 pub mod chrome;
+pub mod commands;
 pub mod subagents;
 pub mod support;
 
@@ -56,6 +58,10 @@ impl Provider for CodexProvider {
 
     fn support(&self, c: Capability) -> Support {
         support::support(c)
+    }
+
+    fn commands(&self) -> &'static dyn Commands {
+        &commands::CodexSlash
     }
 
     fn wired(&self) -> &'static [Capability] {

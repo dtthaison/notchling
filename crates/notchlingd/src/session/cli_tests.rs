@@ -416,3 +416,22 @@ fn an_unverified_caller_is_told_why_it_sees_no_grants() {
         "No grants."
     );
 }
+
+#[test]
+fn a_command_list_prints_one_line_a_command_with_where_it_goes() {
+    let reply = json!({"commands": [
+        {"name": "compact", "argumentHint": "[focus]", "description": "Summarize earlier messages",
+            "route": "compact", "available": false},
+        {"name": "mode", "argumentHint": null, "description": "Show or change the mode",
+            "route": "option", "option": "mode", "available": true},
+        {"name": "model", "description": "Pick", "route": "app", "action": "model_picker",
+            "available": true},
+    ]});
+    assert_eq!(
+        command_lines(&reply),
+        "/compact [focus]  [not available]  Summarize earlier messages\n\
+         /mode  [sets mode]  Show or change the mode\n\
+         /model  [app: model_picker]  Pick"
+    );
+    assert_eq!(command_lines(&json!({"commands": []})), "No commands.");
+}

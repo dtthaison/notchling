@@ -1,0 +1,173 @@
+use crate::control::slash::{unknown_word, SlashCommand};
+use serde_json::{json, Value};
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    BuiltIn,
+    Custom,
+    Plugin,
+    Session,
+}
+
+impl Source {
+    pub fn word(self) -> &'static str {
+        match self {
+            Source::BuiltIn => "built_in",
+            Source::Custom => "custom",
+            Source::Plugin => "plugin",
+            Source::Session => "session",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppAction {
+    ModelPicker,
+    NewSession,
+    DeleteSession,
+    Chrome,
+    Nothing,
+}
+
+impl AppAction {
+    pub fn word(self) -> &'static str {
+        match self {
+            AppAction::ModelPicker => "model_picker",
+            AppAction::NewSession => "new_session",
+            AppAction::DeleteSession => "delete_session",
+            AppAction::Chrome => "chrome",
+            AppAction::Nothing => "nothing",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlashRoute {
+    Message,
+    Terminal,
+    Option(&'static str),
+    App(AppAction),
+    Compact,
+}
+
+impl SlashRoute {
+    pub fn kind(self) -> &'static str {
+        match self {
+            SlashRoute::Message => "message",
+            SlashRoute::Terminal => "terminal",
+            SlashRoute::Option(_) => "option",
+            SlashRoute::App(_) => "app",
+            SlashRoute::Compact => "compact",
+        }
+    }
+
+    pub fn write_to(self, row: &mut Value) {
+        row["route"] = json!(self.kind());
+        match self {
+            SlashRoute::Option(option) => row["option"] = json!(option),
+            SlashRoute::App(action) => row["action"] = json!(action.word()),
+            SlashRoute::Message | SlashRoute::Terminal | SlashRoute::Compact => {}
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Command {
+    pub name: String,
+    pub description: String,
+    pub argument_hint: Option<String>,
+    pub source: Source,
+    pub available: bool,
+}
+
+impl Command {
+    pub fn of(command: SlashCommand, source: Source) -> Command {
+        let description = command
+            .description
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        Command {
+            name: command.name,
+            description,
+            argument_hint: command.argument_hint,
+            source,
+            available: true,
+        }
+    }
+
+    pub fn slash(&self) -> SlashCommand {
+        SlashCommand {
+            name: self.name.clone(),
+            description: self.description.clone(),
+            argument_hint: self.argument_hint.clone(),
+        }
+    }
+
+    pub fn to_json(&self, route: SlashRoute) -> Value {
+        let mut row = json!({
+            "name": self.name,
+            "description": self.description,
+            "argumentHint": self.argument_hint,
+            "source": self.source.word(),
+            "available": self.available,
+        });
+        route.write_to(&mut row);
+        row
+    }
+}
+
+pub fn unknown_among(text: &str, commands: &[Command]) -> Option<String> {
+    let listed: Vec<SlashCommand> = commands.iter().map(Command::slash).collect();
+    unknown_word(text, &listed)
+}
+
+pub fn split(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    let rest = text.strip_prefix('/').unwrap_or(text);
+    match rest.split_once(char::is_whitespace) {
+        Some((name, args)) => (name, args.trim()),
+        None => (rest, ""),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotLoaded;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Ground<'a> {
+    pub home: &'a Path,
+    pub codex_home: Option<&'a Path>,
+    pub folder: &'a str,
+    pub state: Option<&'a Value>,
+}
+
+impl<'a> Ground<'a> {
+    pub fn at(home: &'a Path, folder: &'a str) -> Ground<'a> {
+        Ground {
+            home,
+            codex_home: None,
+            folder,
+            state: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendBy {
+    Terminal,
+    Op(&'static str),
+    Never,
+}
+
+pub trait Commands: Send + Sync {
+    fn state_op(&self) -> Option<&'static str>;
+    fn send_by(&self) -> SendBy;
+    fn list(&self, ground: &Ground<'_>) -> Result<Vec<Command>, NotLoaded>;
+    fn route(&self, name: &str, args: &str) -> SlashRoute;
+}
+
+#[cfg(test)]
+#[path = "commands_tests.rs"]
+mod tests;

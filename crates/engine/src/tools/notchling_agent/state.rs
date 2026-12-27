@@ -87,6 +87,7 @@ pub(super) struct St {
     held: Vec<Held>,
     asked: Option<Asked>,
     turns: usize,
+    compacts: bool,
     posts: Vec<Post>,
     shown: bool,
     loads: Vec<Sender<Result<(), RunError>>>,
@@ -134,6 +135,7 @@ impl St {
             held: Vec::new(),
             asked: None,
             turns: 0,
+            compacts: false,
             posts: Vec::new(),
             shown: false,
             loads: Vec::new(),
@@ -275,6 +277,15 @@ impl St {
             }
             _ => false,
         }
+    }
+
+    pub(super) fn announced(&mut self, reply: &Value) {
+        let meta = reply.pointer("/agentCapabilities/_meta/notchling/compact");
+        self.compacts = meta.and_then(Value::as_bool) == Some(true);
+    }
+
+    pub(super) fn compacts(&self) -> bool {
+        self.compacts
     }
 
     pub(super) fn loading(&self) -> bool {

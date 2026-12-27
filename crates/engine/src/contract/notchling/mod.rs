@@ -1,9 +1,11 @@
+use super::commands::Commands;
 use super::{Capability, Provider, Support, Tool};
 use crate::sessions::history::Item;
 use crate::sessions::Agent;
 use crate::tools::notchling_agent::list;
 
 pub mod chrome;
+pub mod commands;
 pub mod support;
 
 pub struct NotchlingProvider;
@@ -50,6 +52,10 @@ impl Provider for NotchlingProvider {
 
     fn support(&self, c: Capability) -> Support {
         support::support(c)
+    }
+
+    fn commands(&self) -> &'static dyn Commands {
+        &commands::AgentCommands
     }
 
     fn wired(&self) -> &'static [Capability] {
