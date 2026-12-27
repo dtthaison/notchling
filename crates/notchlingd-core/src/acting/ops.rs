@@ -978,6 +978,10 @@ pub fn age<K>(marks: &Mutex<HashMap<K, Instant>>, by: Duration) {
 }
 
 pub fn now_ms() -> i64 {
+    #[cfg(test)]
+    if let Some(now) = crate::outbox_testkit::clock_of_this_thread() {
+        return now;
+    }
     notchling_engine::reply::popall::now_ms()
 }
 

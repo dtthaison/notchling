@@ -104,6 +104,14 @@ impl Respawns {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn stop_ran(&self, job: &str) {
+        drop(StopRuns {
+            stops: &self.stops,
+            job: job.to_string(),
+        });
+    }
+
     pub(crate) fn stopping(&self, job: &str) -> bool {
         stops_in(&self.stops).iter().any(|stops| stops == job)
     }
