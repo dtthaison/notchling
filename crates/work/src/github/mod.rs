@@ -14,6 +14,7 @@ pub use notchling_engine::github::needs;
 pub mod poll;
 pub use notchling_engine::github::rate;
 pub mod repos;
+mod required;
 pub mod scrub;
 mod token_text;
 pub use notchling_engine::github::types;
@@ -51,6 +52,8 @@ mod tests_http;
 mod tests_issues;
 #[cfg(test)]
 mod tests_poll;
+#[cfg(test)]
+mod tests_required;
 #[cfg(test)]
 mod tests_scrub;
 #[cfg(test)]

@@ -1,6 +1,8 @@
 use super::http::{GraphQl, Request, Response, Transport, DIFF, JSON};
 use super::issues::{self, Comment, IssueStatus};
-use super::model::{Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelinePage};
+use super::model::{
+    Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, RunState, TimelinePage,
+};
 use super::types::{Error, Etag, Page, Repo};
 use super::wire;
 
@@ -70,6 +72,12 @@ pub trait GitHub: Send + Sync {
     ) -> Result<Page<CheckSummary>, Error>;
     fn file_at(&self, _repo: &Repo, _path: &str, _git_ref: &str) -> Result<Option<String>, Error> {
         Err(Error::Unavailable("file_at"))
+    }
+    fn required_checks(&self, _repo: &Repo, _branch: &str) -> Result<Vec<String>, Error> {
+        Err(Error::Unavailable("required_checks"))
+    }
+    fn commit_statuses(&self, _repo: &Repo, _sha: &str) -> Result<Vec<(String, RunState)>, Error> {
+        Err(Error::Unavailable("commit_statuses"))
     }
 }
 
@@ -215,6 +223,15 @@ impl<T: Transport> GitHub for Api<T> {
             Ok(Page::NotModified { .. }) | Err(Error::NotFound) => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    fn required_checks(&self, repo: &Repo, branch: &str) -> Result<Vec<String>, Error> {
+        self.checks_required_on(repo, branch)
+    }
+
+    fn commit_statuses(&self, repo: &Repo, sha: &str) -> Result<Vec<(String, RunState)>, Error> {
+        valid_sha(sha)?;
+        self.statuses_on(repo, sha)
     }
 
     fn open_pulls(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Pull>>, Error> {

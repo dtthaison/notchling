@@ -17,6 +17,8 @@ bots-merge-checks-passing = Checks passing
 bots-merge-checks-none = No checks reported
 # Ten minutes passed, and some checks passed while others that are needed never reported.
 bots-merge-checks-partial = Not every check reported
+# Everything else passed, but GitHub waits for these checks, for example one that needs the user's approval. $names is one or more check names, as GitHub writes them.
+bots-merge-checks-waiting = Not passed yet: { $names }
 # Button on the card: approves the pull request and merges it when it can. One action, so keep it short.
 bots-merge-approve = Approve and Merge
 # Button on the card: opens the pull request on GitHub in the browser.

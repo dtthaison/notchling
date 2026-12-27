@@ -63,7 +63,13 @@ struct Flag {
     raised_ms: i64,
     never_ends: bool,
     long_quiet: bool,
-    quiet_since_s: u64,
+}
+
+struct Stalled {
+    shell: Pending,
+    minutes: u64,
+    never_ends: bool,
+    long_quiet: bool,
 }
 
 enum Msg {
@@ -265,7 +271,7 @@ impl ShellsWatch {
         } else {
             (self.cpu)()
         };
-        let mut flagged: Vec<(Pending, u64, bool)> = Vec::new();
+        let mut flagged: Vec<Stalled> = Vec::new();
         {
             let progress = self.ops.progress();
             let mut tracker = progress_lock(progress);
@@ -293,16 +299,21 @@ impl ShellsWatch {
                     continue;
                 }
                 if let Some(quiet) = tracker.verdict(&p.key, now, secs) {
-                    let never_ends = looks_stuck(&p.command, secs).is_some();
-                    flagged.push((p, quiet.quiet_s, never_ends));
+                    flagged.push(Stalled {
+                        minutes: quiet.minutes(),
+                        never_ends: looks_stuck(&p.command, secs).is_some(),
+                        long_quiet: tracker.unanswered_s(&p.key, quiet) >= QUIET_AFTER_S
+                            && !quiet_by_nature(&p.command),
+                        shell: p,
+                    });
                 }
             }
         }
         self.reconcile(flagged);
     }
 
-    fn reconcile(&self, flagged: Vec<(Pending, u64, bool)>) {
-        let wanted: HashSet<&str> = flagged.iter().map(|(p, _, _)| p.key.as_str()).collect();
+    fn reconcile(&self, flagged: Vec<Stalled>) {
+        let wanted: HashSet<&str> = flagged.iter().map(|s| s.shell.key.as_str()).collect();
         let gone: Vec<String> = lock(&self.raised)
             .iter()
             .filter(|(_, flag)| !wanted.contains(flag.key.as_str()))
@@ -312,17 +323,17 @@ impl ShellsWatch {
             lock(&self.raised).remove(&id);
             self.inbox.resolve(&id, State::Withdrawn, None, None);
         }
-        let now_s = self.ops.clock_s().max(0.0) as u64;
-        for (p, quiet_s, never_ends) in flagged {
+        for stalled in flagged {
+            let Stalled {
+                shell: p,
+                minutes,
+                never_ends,
+                long_quiet,
+            } = stalled;
             let held = lock(&self.raised)
                 .values()
                 .find(|flag| flag.key == p.key)
                 .cloned();
-            let quiet_since_s = held
-                .as_ref()
-                .map_or(now_s.saturating_sub(quiet_s), |flag| flag.quiet_since_s);
-            let quiet_for_s = now_s.saturating_sub(quiet_since_s);
-            let long_quiet = quiet_for_s >= QUIET_AFTER_S && !quiet_by_nature(&p.command);
             if held
                 .as_ref()
                 .is_some_and(|f| f.never_ends == never_ends && f.long_quiet == long_quiet)
@@ -346,9 +357,8 @@ impl ShellsWatch {
                 raised_ms,
                 never_ends,
                 long_quiet,
-                quiet_since_s,
             };
-            self.raise(&p, quiet_for_s / 60, flag);
+            self.raise(&p, minutes, flag);
         }
     }
 
@@ -414,7 +424,13 @@ impl ShellsWatch {
         lock(&self.raised).remove(&flag.id);
         let now = (self.ops.clock_s().max(0.0)) as u64;
         match action {
-            ActionId::KeepWaiting => progress_lock(self.ops.progress()).snooze(&flag.key, now),
+            ActionId::KeepWaiting => {
+                let mut tracker = progress_lock(self.ops.progress());
+                tracker.snooze(&flag.key, now);
+                if flag.long_quiet {
+                    tracker.leave_be(&flag.key);
+                }
+            }
             ActionId::Stop => {
                 let conv = (self.read)(&flag.transcript);
                 let ended = self

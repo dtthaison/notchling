@@ -104,6 +104,7 @@ fn a_pull_nothing_reports_on_answers_unreported_after_ten_minutes() {
     };
     assert_eq!(ask()["checks"], "running");
     r.later(600_000);
+    ask();
     let got = ask();
     assert_eq!(got["checks"], "unreported");
     assert_eq!(r.card_of(9).id, got["id"].as_str().unwrap());

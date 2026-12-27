@@ -242,6 +242,95 @@ fn a_shell_quiet_for_two_hours_asks_for_the_user_on_the_same_card() {
     );
 }
 
+const WAITS_FOR_A_FILE: &str = "until [ -f build.done ]; do sleep 5; done";
+
+#[test]
+fn a_mac_that_sleeps_keeps_the_card_and_the_quiet_time_without_the_sleep() {
+    let e = env();
+    *e.command.lock().unwrap() = WAITS_FOR_A_FILE.to_string();
+    e.watch.tick();
+    e.minutes(100);
+    let before = e.open().remove(0);
+    assert!(!before.needs_user());
+    e.every(8 * 3_600, 1);
+    let woke = e.open();
+    assert_eq!(woke.len(), 1, "the card stays over the night");
+    assert_eq!(woke[0].id, before.id);
+    assert!(!woke[0].needs_user(), "the night does not count");
+    e.minutes(19);
+    assert!(!e.open().remove(0).needs_user());
+    e.minutes(1);
+    let stuck = e.open().remove(0);
+    assert!(stuck.needs_user());
+    assert_eq!(stuck.id, before.id);
+}
+
+#[test]
+fn a_mac_that_naps_every_hour_still_counts_a_stuck_shell() {
+    let e = env();
+    *e.command.lock().unwrap() = WAITS_FOR_A_FILE.to_string();
+    e.watch.tick();
+    for _ in 0..3 {
+        e.minutes(45);
+        e.every(900, 1);
+    }
+    assert_eq!(e.all().len(), 1);
+    assert!(e.open().remove(0).needs_user());
+}
+
+fn keep_waiting(e: &Env) {
+    let item = e.open().remove(0);
+    let ops = &e.inbox.ops;
+    let kept = ops.decide(&item.id, ActionId::KeepWaiting, "mac").unwrap();
+    assert!(kept.answered);
+    e.watch.drain();
+}
+
+#[test]
+fn a_server_no_list_knows_stays_in_info_after_keep_waiting_until_it_moves() {
+    let e = env();
+    *e.command.lock().unwrap() = "node server.js".to_string();
+    e.watch.tick();
+    e.minutes(120);
+    assert!(e.open().remove(0).needs_user());
+    keep_waiting(&e);
+    e.minutes(31);
+    assert!(!e.open().remove(0).needs_user(), "it is told, under Info");
+    e.minutes(300);
+    assert!(!e.open().remove(0).needs_user());
+    e.bytes.fetch_add(1, Ordering::SeqCst);
+    e.minutes(1);
+    assert!(e.open().is_empty());
+    e.minutes(119);
+    assert!(!e.open().remove(0).needs_user());
+    e.minutes(1);
+    assert!(e.open().remove(0).needs_user(), "it moved, then went quiet");
+}
+
+#[test]
+fn keep_waiting_on_a_card_under_info_starts_the_two_hours_again() {
+    let e = env();
+    *e.command.lock().unwrap() = WAITS_FOR_A_FILE.to_string();
+    e.watch.tick();
+    e.minutes(60);
+    keep_waiting(&e);
+    e.minutes(119);
+    assert!(!e.open().remove(0).needs_user());
+    e.minutes(1);
+    assert!(e.open().remove(0).needs_user());
+}
+
+#[test]
+fn keep_waiting_does_not_quiet_a_loop_that_waits_for_itself() {
+    let e = env();
+    *e.command.lock().unwrap() = "until ! pgrep -f bundle-next.sh; do sleep 5; done".to_string();
+    e.watch.tick();
+    e.minutes(120);
+    keep_waiting(&e);
+    e.minutes(31);
+    assert!(e.open().remove(0).needs_user());
+}
+
 #[test]
 fn a_server_that_is_quiet_by_nature_never_asks() {
     let e = env();

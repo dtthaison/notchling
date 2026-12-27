@@ -4,7 +4,9 @@ use crate::inbox_ops_tests::{rig as inbox_rig, Rig as InboxRig};
 use crate::op_group::OpGroup;
 use notchling_engine::forge::{FakeForge as FakeWrites, ForgeCall};
 use notchling_work::bots::review_state::ProjectRepo;
-use notchling_work::github::Untrusted;
+use notchling_work::delivery::train::gates::CHECK as GATE;
+use notchling_work::github::RunState::{self, Failed, Passed, Pending};
+use notchling_work::github::{FakeTransport, Untrusted};
 
 pub(crate) const APP: &str = "notchling-agents[bot]";
 pub(crate) const REPO: &str = "acme/app";
@@ -29,31 +31,40 @@ pub(crate) fn pull(number: u64, author: &str, draft: bool) -> Pull {
     }
 }
 
-pub(crate) fn green() -> CheckSummary {
+pub(crate) fn reported(runs: &[(&str, RunState)]) -> CheckSummary {
+    let count = |state: RunState| runs.iter().filter(|(_, s)| *s == state).count() as u64;
+    let gate = |state: Option<RunState>| {
+        runs.iter()
+            .filter(|(name, s)| *name == GATE && state.is_none_or(|state| *s == state))
+            .count() as u64
+    };
+    let failing = runs.iter().filter(|(_, s)| *s == Failed);
     CheckSummary {
-        total: 2,
-        passed: 2,
-        ..Default::default()
+        total: runs.len() as u64,
+        passed: count(Passed),
+        failed: count(Failed),
+        pending: count(Pending),
+        failing: failing.map(|(name, _)| name.to_string()).collect(),
+        truncated: false,
+        approval_pending: gate(Some(Pending)),
+        gate: gate(None),
+        runs: runs
+            .iter()
+            .map(|(name, state)| (name.to_string(), *state))
+            .collect(),
     }
+}
+
+pub(crate) fn green() -> CheckSummary {
+    reported(&[("unit tests", Passed), ("lint", Passed)])
 }
 
 pub(crate) fn red() -> CheckSummary {
-    CheckSummary {
-        total: 2,
-        passed: 1,
-        failed: 1,
-        failing: vec!["unit tests".into()],
-        ..Default::default()
-    }
+    reported(&[("unit tests", Failed), ("lint", Passed)])
 }
 
 pub(crate) fn running() -> CheckSummary {
-    CheckSummary {
-        total: 2,
-        passed: 1,
-        pending: 1,
-        ..Default::default()
-    }
+    reported(&[("unit tests", Pending), ("lint", Passed)])
 }
 
 #[derive(Default)]
@@ -61,6 +72,12 @@ pub(crate) struct FakeForge {
     pub pulls: Mutex<Vec<Pull>>,
     pub checks: Mutex<HashMap<u64, CheckSummary>>,
     pub script: Mutex<std::collections::VecDeque<CheckSummary>>,
+    pub listed: Mutex<Vec<String>>,
+    pub list_unreadable: AtomicBool,
+    pub enforced: Mutex<Vec<String>>,
+    pub enforced_fails: Mutex<Option<Error>>,
+    pub statuses: Mutex<Reports>,
+    pub statuses_fail: AtomicBool,
 }
 
 impl FakeForge {
@@ -84,7 +101,24 @@ impl Forge for FakeForge {
     }
 
     fn required(&self, _repo: &Repo, _branch: &str) -> Result<Vec<String>, Error> {
-        Ok(Vec::new())
+        if self.list_unreadable.load(Ordering::SeqCst) {
+            return Err(Error::Server(502));
+        }
+        Ok(lock(&self.listed).clone())
+    }
+
+    fn enforced(&self, _repo: &Repo, _branch: &str) -> Result<Vec<String>, Error> {
+        match lock(&self.enforced_fails).clone() {
+            Some(error) => Err(error),
+            None => Ok(lock(&self.enforced).clone()),
+        }
+    }
+
+    fn statuses(&self, _repo: &Repo, _sha: &str) -> Result<Reports, Error> {
+        if self.statuses_fail.load(Ordering::SeqCst) {
+            return Err(Error::Timeout);
+        }
+        Ok(lock(&self.statuses).clone())
     }
 
     fn checks(&self, _repo: &Repo, sha: &str) -> Result<CheckSummary, Error> {
@@ -265,23 +299,11 @@ fn a_card_goes_when_a_check_fails_and_comes_back_when_they_pass() {
 #[test]
 fn the_check_that_waits_for_the_users_approval_does_not_hold_the_card_back() {
     let r = rig("merge-gate-waits");
-    let waits = CheckSummary {
-        total: 2,
-        passed: 1,
-        pending: 1,
-        approval_pending: 1,
-        ..Default::default()
-    };
+    let waits = reported(&[("unit tests", Passed), (GATE, Pending)]);
     r.forge.put(pull(1, APP, false), waits);
     r.looks();
     assert!(r.card_of(1).detail.contains("Checks passing"));
-    let both = CheckSummary {
-        total: 3,
-        passed: 1,
-        pending: 2,
-        approval_pending: 1,
-        ..Default::default()
-    };
+    let both = reported(&[("unit tests", Passed), (GATE, Pending), ("lint", Pending)]);
     r.forge.recheck(1, both);
     r.cards.refresh();
     assert!(r.items().is_empty());
@@ -396,6 +418,7 @@ fn a_failed_approve_keeps_the_card_with_the_reason_and_does_not_merge() {
     r.run_jobs();
     assert_eq!(r.gh_calls().len(), 1);
     let kept = r.card_of(7);
+    assert!(kept.needs_user());
     let outcome = kept.outcome.unwrap();
     assert_eq!(outcome.state, OutcomeState::Failed);
     assert_eq!(
@@ -407,7 +430,8 @@ fn a_failed_approve_keeps_the_card_with_the_reason_and_does_not_merge() {
     r.forge.pulls.lock().unwrap()[0].head_sha = format!("{:040x}", 99);
     r.forge.recheck(99, green());
     r.looks();
-    assert_eq!(r.items().len(), 2);
+    assert_eq!(r.items().len(), 1, "the old head's card makes room");
+    assert!(r.items()[0].id.ends_with(&sha(99)));
 }
 
 #[test]
@@ -506,17 +530,12 @@ impl Rig {
 fn a_pull_no_check_reports_on_gets_a_card_after_ten_minutes() {
     let r = rig("merge-silent");
     r.forge.put(pull(7, APP, false), CheckSummary::default());
-    let only_our_gate = CheckSummary {
-        total: 1,
-        pending: 1,
-        approval_pending: 1,
-        ..Default::default()
-    };
-    r.forge.put(pull(8, APP, false), only_our_gate);
+    r.forge
+        .put(pull(8, APP, false), reported(&[(GATE, Pending)]));
     r.looks();
     assert!(r.items().is_empty());
     r.later(TEN_MINUTES);
-    r.cards.refresh();
+    r.looks();
     assert_eq!(r.items().len(), 2);
     for number in [7, 8] {
         let card = r.card_of(number);
@@ -553,13 +572,7 @@ fn a_merge_the_card_allows_goes_through_while_our_gate_waits() {
         "7",
         ForgeError::invalid("Pull request Auto merge is not allowed for this repository"),
     );
-    let waits = CheckSummary {
-        total: 2,
-        passed: 1,
-        pending: 1,
-        approval_pending: 1,
-        ..Default::default()
-    };
+    let waits = reported(&[("unit tests", Passed), (GATE, Pending)]);
     r.forge.put(pull(7, APP, false), waits);
     r.looks();
     let card = r.card_of(7);
@@ -646,7 +659,12 @@ fn sha(number: u64) -> String {
     format!("{number:040x}")
 }
 
-fn on_github(required: &str, pages: &[&str], tag: &str) -> (Rig, Arc<MergeCards>) {
+fn on_github(
+    required: &str,
+    pages: &[&str],
+    tag: &str,
+    more: impl FnOnce(&FakeTransport),
+) -> (Rig, Arc<MergeCards>) {
     use notchling_work::github::{FakeGitHub, Response};
     let r = rig(tag);
     let github = FakeGitHub::fake();
@@ -681,6 +699,7 @@ fn on_github(required: &str, pages: &[&str], tag: &str) -> (Rig, Arc<MergeCards>
         };
         fake.respond(&route, Response::new(200, headers, body));
     }
+    more(fake);
     let clock = r.clock.clone();
     let cards = MergeCards::new(
         r.ops.store.clone(),
@@ -693,6 +712,20 @@ fn on_github(required: &str, pages: &[&str], tag: &str) -> (Rig, Arc<MergeCards>
     (r, cards)
 }
 
+fn no_rules(fake: &FakeTransport) {
+    fake.ok("repos/acme/app/rules/branches/main", "[]", None);
+    fake.ok(
+        "repos/acme/app/branches/main",
+        r#"{"protected": false}"#,
+        None,
+    );
+    fake.ok(
+        &format!("repos/acme/app/commits/{}/status", sha(7)),
+        r#"{"state": "pending", "statuses": [], "total_count": 0}"#,
+        None,
+    );
+}
+
 #[test]
 fn the_project_s_required_checks_decide_and_every_page_is_read() {
     let first = r#"{"total_count": 3, "check_runs": [
@@ -700,7 +733,7 @@ fn the_project_s_required_checks_decide_and_every_page_is_read() {
     let second = r#"{"total_count": 3, "check_runs": [
         {"id": 2, "name": "optional lint", "status": "completed", "conclusion": "failure"},
         {"id": 3, "name": "delivery-gate", "status": "queued", "conclusion": null}]}"#;
-    let (r, cards) = on_github(r#"["unit"]"#, &[first, second], "merge-required");
+    let (r, cards) = on_github(r#"["unit"]"#, &[first, second], "merge-required", no_rules);
     cards.refresh();
     cards.refresh();
     let card = r.card_of(7);
@@ -711,11 +744,17 @@ fn the_project_s_required_checks_decide_and_every_page_is_read() {
 fn a_required_check_that_never_reports_is_said_after_ten_minutes() {
     let only = r#"{"total_count": 1, "check_runs": [
         {"id": 1, "name": "unit", "status": "completed", "conclusion": "success"}]}"#;
-    let (r, cards) = on_github(r#"["unit", "e2e"]"#, &[only], "merge-required-missing");
+    let (r, cards) = on_github(
+        r#"["unit", "e2e"]"#,
+        &[only],
+        "merge-required-missing",
+        no_rules,
+    );
     cards.refresh();
     cards.refresh();
     assert!(r.items().is_empty());
     r.later(TEN_MINUTES);
+    cards.refresh();
     cards.refresh();
     let card = r.card_of(7);
     assert!(
@@ -724,3 +763,6 @@ fn a_required_check_that_never_reports_is_said_after_ten_minutes() {
         card.detail
     );
 }
+
+#[path = "merge_hold_tests.rs"]
+mod hold;
