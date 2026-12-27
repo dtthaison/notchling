@@ -221,40 +221,55 @@ fn what_the_mac_changed_since_never_makes_a_retry_a_new_request() {
 }
 
 #[test]
-fn removing_a_child_for_good_asks_and_a_kept_one_goes_free() {
-    for (tool, row, asks) in [
+fn removing_a_child_goes_by_who_stopped_it_and_whether_the_tool_keeps_it() {
+    for (tool, row, for_good) in [
         (ToolId::Claude, "job-kid", false),
         (ToolId::Codex, "codex:kid", true),
         (ToolId::Notchling, "notchling:kid", false),
     ] {
-        let word = tool.name();
-        let r = rig(&format!("card-remove-{word}"));
-        let mut kid = target(row, "/work/a");
-        kid.tool = tool.name();
-        r.dir.sessions.lock().unwrap().insert(row.to_string(), kid);
-        r.make_child(row, "parent");
-        let stop = json!({"id": row, "how": "stop"});
-        r.call(ops::SESSION_HALT, stop).unwrap();
-        if tool == ToolId::Notchling {
-            let mut sessions = r.dir.sessions.lock().unwrap();
-            sessions.get_mut(row).unwrap().state = TargetState::Ended;
-        }
-        let before = r.ops_run().len();
-        let dry = json!({"id": row, "dryRun": true});
-        let would = r.call(ops::SESSION_DISCARD, dry).unwrap();
-        assert_eq!(would["would"], if asks { "ask" } else { "apply" }, "{word}");
-        let reply = r.call(ops::SESSION_DISCARD, json!({"id": row})).unwrap();
-        assert_eq!(reply["free"] == json!(true), !asks, "{word}: {reply}");
-        if !asks {
+        for stopper in ["parent", "user", "nobody"] {
+            let word = format!("{} {stopper}", tool.name());
+            let r = rig(&format!("card-remove-{}-{stopper}", tool.name()));
+            let mut kid = target(row, "/work/a");
+            kid.tool = tool.name();
+            r.dir.sessions.lock().unwrap().insert(row.to_string(), kid);
+            r.make_child(row, "parent");
+            if stopper == "parent" {
+                let stop = json!({"id": row, "how": "stop"});
+                r.call(ops::SESSION_HALT, stop).unwrap();
+            }
+            if stopper != "nobody" || tool == ToolId::Notchling {
+                let mut sessions = r.dir.sessions.lock().unwrap();
+                sessions.get_mut(row).unwrap().state = match stopper {
+                    "user" => TargetState::Stopped,
+                    _ => TargetState::Ended,
+                };
+            }
+            let before = r.ops_run().len();
+            let dry = json!({"id": row, "dryRun": true});
+            let would = r.call(ops::SESSION_DISCARD, dry);
+            let said = r.call(ops::SESSION_DISCARD, json!({"id": row}));
+            if stopper == "nobody" {
+                for e in [would.unwrap_err(), said.unwrap_err()] {
+                    assert_eq!(e.message, "Stop that session first.", "{word}");
+                    assert_eq!(reason(&e), "usage", "{word}");
+                }
+                assert_eq!((r.cards(), r.ops_run().len()), (0, before), "{word}");
+                continue;
+            }
+            let (would, reply) = (would.unwrap(), said.unwrap());
+            let asks = for_good || stopper == "user";
+            assert_eq!(would["would"], if asks { "ask" } else { "apply" }, "{word}");
+            assert_eq!(reply["free"] == json!(true), !asks, "{word}: {reply}");
+            if asks {
+                assert_eq!(r.ops_run().len(), before, "{word}: nothing goes unasked");
+                assert_eq!(says(&reply, FOR_GOOD), for_good, "{word}");
+                let id = r.card_of(&reply);
+                assert_eq!(r.allow(&id, "mac").state.as_str(), "applied", "{word}");
+            }
             assert_eq!(r.ops_run().len(), before + 1, "{word}");
-            continue;
+            assert!(r.asks.children().get(row).is_none(), "{word}");
         }
-        assert_eq!(r.ops_run().len(), before, "{word}: nothing goes unasked");
-        assert!(says(&reply, FOR_GOOD), "{word}");
-        let id = r.card_of(&reply);
-        assert_eq!(r.allow(&id, "mac").state.as_str(), "applied", "{word}");
-        assert_eq!(r.ops_run().len(), before + 1, "{word}");
-        assert!(r.asks.children().get(row).is_none(), "{word}");
     }
 }
 

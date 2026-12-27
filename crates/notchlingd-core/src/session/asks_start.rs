@@ -217,6 +217,7 @@ impl SessionAsks {
                     folder: start.folder,
                     started_ms: (self.clock)(),
                     stopped_ms: None,
+                    stop: None,
                 },
             );
         }

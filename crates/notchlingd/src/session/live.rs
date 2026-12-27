@@ -7,12 +7,14 @@ use crate::codex_ops::CodexOps;
 use crate::every_session::{tool_of, EverySession};
 use crate::op_group::OpGroup;
 use crate::outbox_ops::OutboxOps;
+use crate::outbox_over::JobsOver;
 use crate::reads_ops::ReadsOps;
 use crate::session_asks::{Directory, Fit, Offered, Runner, Target, TargetState};
 use notchling_agent::defaults::Defaults;
 use notchling_engine::control::slash::SlashCommand;
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::continue_on::{self, Gist, Tool};
+use notchling_engine::sessions::fresh::{self, Later, Over};
 use notchling_engine::sessions::history::{self, History};
 use notchling_engine::sessions::lanes::read_lanes;
 use notchling_engine::sessions::{Agent, AgentTarget, Roots};
@@ -23,6 +25,10 @@ use notchling_local_api::{ops, Caller, ClientKind, Tier};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+const STOP_WAIT: Duration = Duration::from_secs(2);
+const STOP_LOOK: Duration = Duration::from_millis(100);
 
 pub struct LiveDirectory {
     sessions: Arc<Mutex<Value>>,
@@ -34,6 +40,8 @@ pub struct LiveDirectory {
     endpoints: Option<std::path::PathBuf>,
     hosts: Option<Arc<AgentHosts>>,
     agent_home: Option<std::path::PathBuf>,
+    over: JobsOver,
+    acting: Option<Arc<ActingOps>>,
 }
 
 impl LiveDirectory {
@@ -43,17 +51,25 @@ impl LiveDirectory {
         reads: Arc<ReadsOps>,
         roots: Roots,
     ) -> LiveDirectory {
+        let over = JobsOver::new(roots.clone());
         LiveDirectory {
             sessions,
             every,
             reads,
             roots,
+            over,
             history: History::new(),
             catalog: None,
             endpoints: None,
             hosts: None,
             agent_home: None,
+            acting: None,
         }
+    }
+
+    pub fn with_acting(mut self, acting: Arc<ActingOps>) -> LiveDirectory {
+        self.acting = Some(acting);
+        self
     }
 
     pub fn with_catalog(mut self, catalog: Arc<CatalogService>) -> LiveDirectory {
@@ -99,6 +115,20 @@ impl LiveDirectory {
         self
     }
 
+    fn job_of(&self, target: &Target) -> Option<String> {
+        if target.remote {
+            return None;
+        }
+        match self.agent(&target.id)?.target {
+            AgentTarget::Job(job) => Some(job),
+            _ => None,
+        }
+    }
+
+    fn stop_text(&self, job: &str) -> Option<String> {
+        fresh::job_stop(&self.roots, job)?.text()
+    }
+
     fn past(&self, id: &str) -> Option<Agent> {
         if self.every.delegated_ids().contains(id) {
             return None;
@@ -141,7 +171,7 @@ fn target_of(agent: Agent) -> Option<Target> {
         TargetState::Resumable
     } else if !agent.headless
         && agent.node.is_none()
-        && matches!(agent.target, AgentTarget::Job(_) | AgentTarget::Process(_))
+        && (agent.can_reply() || matches!(agent.target, AgentTarget::Process(_)))
     {
         TargetState::Running
     } else {
@@ -252,7 +282,17 @@ impl Directory for LiveDirectory {
         if tool_of(id) == Some("notchling") {
             return self.hosted_target(id, false);
         }
-        self.agent(id).and_then(target_of)
+        let agent = self.agent(id)?;
+        let over = self.over.of(&agent);
+        let mut target = target_of(agent)?;
+        target.state = match over {
+            Some(Over::Stopped) => TargetState::Stopped,
+            Some(Over::Done) => TargetState::Resumable,
+            Some(Over::Unread | Over::Unsure) => TargetState::Unsure,
+            Some(Over::Continued(_)) => TargetState::Continued,
+            Some(Over::Runs) | None => target.state,
+        };
+        Some(target)
     }
 
     fn find_removable(&self, id: &str) -> Option<Target> {
@@ -260,6 +300,41 @@ impl Directory for LiveDirectory {
             return self.find(id);
         }
         self.hosted_target(id, true)
+    }
+
+    fn keeps_stops(&self, target: &Target) -> bool {
+        self.job_of(target).is_some()
+    }
+
+    fn starting(&self, target: &Target) -> bool {
+        let job = self.job_of(target);
+        let acting = self.acting.as_ref();
+        job.zip(acting)
+            .is_some_and(|(job, acting)| acting.job_starting(&job))
+    }
+
+    fn stop_of(&self, target: &Target) -> Option<String> {
+        self.stop_text(&self.job_of(target)?)
+    }
+
+    fn stop_made(&self, target: &Target) -> Option<String> {
+        let job = self.job_of(target)?;
+        let until = Instant::now() + STOP_WAIT;
+        loop {
+            let stop = self.stop_text(&job);
+            let runs = fresh::job_runs(&self.roots, &crate::process_facts::process, &job);
+            if (stop.is_some() && !runs) || Instant::now() >= until {
+                return stop;
+            }
+            std::thread::sleep(STOP_LOOK);
+        }
+    }
+
+    fn continued_in(&self, target: &Target) -> Option<Later> {
+        match self.over.of(&self.agent(&target.id)?)? {
+            Over::Continued(later) => Some(later),
+            _ => None,
+        }
     }
 
     fn organization(&self, folder: &str) -> String {
