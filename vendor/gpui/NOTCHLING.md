@@ -33,6 +33,10 @@ A `WindowKind::PopUp` window sets the cursor on mouse moves even when it is not 
 
 `src/platform/mac/metal_renderer.rs`, `update_path_intermediate_textures`: on a GPU of Apple family 7 or later (`supportsFamily:`, asked of the device; a virtual machine's GPU answers yes to older families) the 4x MSAA path texture is `Memoryless` with usage `RenderTarget`, so it takes no memory (it took 13 MB per 1000 x 800 window); elsewhere it stays `Private` as upstream. It holds only while the one pass that uses it (`draw_paths_to_intermediate`) loads with `Clear` and stores with `MultisampleResolve`: a `Load`, `Store` or `StoreAndMultisampleResolve`, or any read, blit or sample of it, breaks on these GPUs (issue #510). When a frame that used it ends with status `Error` (too much geometry for one pass), the renderer switches to `Private` for good and the next frame step presents the kept scene again.
 
+### Path textures only while they are needed
+
+`src/platform/mac/metal_renderer.rs`: upstream made both path textures on every resize and kept them for the life of the window. `update_drawable_size` now only drops them, and `draw_primitives` makes them at the first path of a frame (`ensure_path_textures`, which also compares the size). Upstream's draw answered a missing texture with "scene too large", which doubles the instance buffer all windows share; without a size to draw at, the paths are now skipped. `src/platform/mac/window.rs`, `seen_on`: each time the display link starts, resumes or stops for a change of visibility, a window that can't be seen drops them, also after a `displayLayer:` that drew while it was covered (issue #510).
+
 ### Texture counter and windowless rendering
 
 `Window::texture_bytes` (and `MetalRenderer::texture_bytes`, `MetalAtlas::texture_bytes`, the `TextureBytes` type in `src/platform.rs`) sums `allocatedSize` of the path textures and the atlas. Behind `test-support`, `src/platform/mac/offscreen.rs` (`OffscreenRenderer`) draws paths and quads into a texture without a window; for it, `draw_primitives` and `new_command_encoder` take the target texture instead of the drawable.

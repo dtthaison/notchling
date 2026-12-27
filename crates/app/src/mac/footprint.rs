@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui::App;
 use notchling_local_api::footprint::{self, Sample};
-use notchling_platform::heap;
+use notchling_platform::{graphics, heap};
 
 use super::render::cpu_ms;
 use crate::chat::view::pane::ROOT_RENDERS;
@@ -50,6 +50,10 @@ pub fn watch(cx: &mut App, app_dir: PathBuf) {
                     if let Some(usage) = heap::usage() {
                         report.heap_used_bytes = Some(usage.used);
                         report.heap_allocated_bytes = Some(usage.allocated);
+                    }
+                    if let Some(usage) = graphics::usage() {
+                        report.gpu_bytes = Some(usage.gpu);
+                        report.surface_bytes = Some(usage.surfaces);
                     }
                     footprint::write(&dir, &report).ok();
                     heap::give_back_freed_memory();

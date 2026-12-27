@@ -488,9 +488,17 @@ impl MacWindowState {
         }
     }
 
+    fn seen_on(&mut self) -> Option<CGDirectDisplayID> {
+        let visible_on = self.visible_display();
+        #[cfg(not(feature = "macos-blade"))]
+        self.renderer.shown_on(visible_on);
+        visible_on
+    }
+
     fn start_display_link(&mut self) {
         let view = self.native_view.as_ptr() as *mut c_void;
-        self.display_link.start(self.visible_display(), view, step);
+        let visible_on = self.seen_on();
+        self.display_link.start(visible_on, view, step);
     }
 
     fn stop_display_link(&mut self) {
@@ -499,7 +507,8 @@ impl MacWindowState {
 
     fn resume_display_link(&mut self) {
         let view = self.native_view.as_ptr() as *mut c_void;
-        self.display_link.resume(self.visible_display(), view, step);
+        let visible_on = self.seen_on();
+        self.display_link.resume(visible_on, view, step);
     }
 
     fn is_maximized(&self) -> bool {
@@ -1934,6 +1943,7 @@ extern "C" fn window_did_change_occlusion_state(this: &Object, _: Sel, _: id) {
             lock.start_display_link();
         } else {
             lock.stop_display_link();
+            lock.seen_on();
         }
     }
 }
