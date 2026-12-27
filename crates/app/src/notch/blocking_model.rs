@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use notchling_engine::inbox::{Item, State};
+use notchling_engine::inbox::Item;
 
 use super::blocking::{
     cards_from, closing_of, closing_word, last_call, BlockingCard, Closing, GROW_MS,
@@ -23,9 +23,7 @@ impl NotchModel {
     pub fn set_inbox_items(&mut self, items: &[Item], now_ms: i64) {
         self.waiting = items
             .iter()
-            .filter(|item| {
-                item.state == State::Open && !item.is_blocking() && item.waiting_since.is_some()
-            })
+            .filter(|item| item.needs_user() && !item.is_blocking())
             .count();
         self.blocking_items = items
             .iter()

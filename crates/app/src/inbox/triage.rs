@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use notchling_engine::inbox::{ActionId, Item, Kind, OutcomeState, State, DONE_KEEP_MS};
+use notchling_engine::inbox::{Item, Kind, OutcomeState, State, DONE_KEEP_MS};
 use notchling_locale as t;
 
 use super::model::{decided, row_of, words_of, ChangeRoute, InboxModel, Row};
@@ -31,12 +31,6 @@ impl Section {
             .position(|section| *section == self)
             .unwrap_or(0)
     }
-}
-
-fn wants_an_answer(item: &Item) -> bool {
-    item.actions
-        .iter()
-        .any(|action| action.id != ActionId::Done)
 }
 
 fn closed_at(item: &Item) -> i64 {
@@ -96,9 +90,9 @@ pub fn section_of(item: &Item, now_ms: i64) -> Section {
     if item.state == State::Open {
         return if item.is_blocking() {
             Section::Blocking
-        } else if wants_an_answer(item) {
+        } else if item.needs_user() {
             Section::Waiting
-        } else if item.seen {
+        } else if item.seen && !item.offers_a_decision() {
             Section::Done
         } else {
             Section::Info

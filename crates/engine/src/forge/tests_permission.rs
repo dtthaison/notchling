@@ -28,7 +28,7 @@ fn every_gated_call_refuses_when_its_switch_is_off_and_names_it() {
         ("issues", gated.relabel_issue(&repo(), 1, &["a"], &[])),
         ("issues", gated.close_issue(&repo(), 1, "done")),
         ("comment", gated.approve_pull(&repo(), 2)),
-        ("merge", gated.merge_pull(&repo(), 2, false)),
+        ("merge", gated.merge_pull(&repo(), 2, "abc", false)),
     ];
     for (name, result) in denied {
         let error = result.expect_err("refused");
@@ -43,7 +43,7 @@ fn every_gated_call_refuses_when_its_switch_is_off_and_names_it() {
 fn a_call_goes_through_when_its_switch_is_on() {
     let (fake, gated) = forge(vec![Permission::Comment, Permission::Merge]);
     gated.comment_issue(&repo(), 1, "hi").expect("comment");
-    gated.merge_pull(&repo(), 2, true).expect("merge");
+    gated.merge_pull(&repo(), 2, "abc", true).expect("merge");
     assert_eq!(fake.calls().len(), 2);
     assert!(gated.close_issue(&repo(), 1, "x").is_err());
 }
@@ -64,11 +64,13 @@ impl Gate for UserOnly {
 fn an_automated_merge_needs_the_full_switch_and_only_a_user_merge_the_project_permission() {
     let fake = Arc::new(FakeForge::new());
     let gated = GatedForge::new(fake.clone(), Arc::new(UserOnly));
-    let refused = gated.merge_pull(&repo(), 2, true).expect_err("automated");
+    let refused = gated
+        .merge_pull(&repo(), 2, "abc", true)
+        .expect_err("automated");
     assert_eq!(refused.kind, ForgeErrorKind::Denied);
     assert!(fake.calls().is_empty());
     gated
-        .merge_pull_by_user(&repo(), 2, true)
+        .merge_pull_by_user(&repo(), 2, "abc", true)
         .expect("pressed by the user");
     assert_eq!(fake.calls().len(), 1);
 }

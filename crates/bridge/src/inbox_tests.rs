@@ -41,6 +41,16 @@ fn phone_lists_inbox() {
 }
 
 #[test]
+fn an_open_item_says_whether_it_needs_the_user() {
+    let asks = wire_item(&inbox_item("a", Kind::SecretApproval));
+    assert_eq!(asks.needs_you, Some(true));
+    let mut told = inbox_item("b", Kind::LimitNotice);
+    assert_eq!(wire_item(&told).needs_you, Some(false));
+    told.state = State::Answered;
+    assert_eq!(wire_item(&told).needs_you, None);
+}
+
+#[test]
 fn phone_answers_an_open_item() {
     let rig = Rig::new();
     rig.backend

@@ -14,6 +14,7 @@ pub use notchling_engine::github::needs;
 pub mod poll;
 pub use notchling_engine::github::rate;
 pub mod repos;
+mod required;
 pub mod scrub;
 mod token_text;
 pub use notchling_engine::github::types;
@@ -28,10 +29,12 @@ pub use cli::{GhCli, GhTransport, GH_NOT_FOUND, GH_SIGNED_OUT};
 pub use fake::{FakeGitHub, FakeTransport, DIFF_ROUTE};
 pub use http::{GraphQl, Request, Response, Transport, ISSUE_EDITS_QUERY};
 pub use model::{
-    Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelineEvent, TimelinePage,
+    Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, RunState, TimelineEvent,
+    TimelinePage,
 };
 pub use poll::PollState;
 pub use rate::{Backoff, RateLimit};
+pub use required::{passes, Required};
 pub use scrub::scrub;
 pub use types::{Error, Etag, Page, Repo, Untrusted};
 pub use wire::timestamp;
@@ -50,6 +53,8 @@ mod tests_http;
 mod tests_issues;
 #[cfg(test)]
 mod tests_poll;
+#[cfg(test)]
+mod tests_required;
 #[cfg(test)]
 mod tests_scrub;
 #[cfg(test)]

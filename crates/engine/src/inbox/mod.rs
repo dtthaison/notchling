@@ -1,5 +1,6 @@
 mod book;
 mod model;
+mod needs;
 mod outcome;
 mod peer;
 mod peer_text;
@@ -13,6 +14,7 @@ pub use model::{
     Place, Source, State, Waiter, DISK_LOW_ID_PREFIX, DISK_PAUSED_ID_PREFIX,
     INSTALL_AUTO_ID_PREFIX, NOTE_MAX, REASON_MAX, SHELL_STUCK_ID_PREFIX,
 };
+pub use needs::NEVER_ENDS_KEY;
 pub use outcome::{clean_label, clean_reason, outcome};
 pub use peer::peer_alert_actions;
 pub use peer_text::{clean_note, clean_place};

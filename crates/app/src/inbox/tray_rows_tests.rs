@@ -1,4 +1,6 @@
-use notchling_engine::inbox::{Action, ActionId, AlertAction, Item, Kind, Place, State};
+use notchling_engine::inbox::{
+    Action, ActionId, AlertAction, Item, Kind, Outcome, OutcomeState, Place, State,
+};
 
 use super::model::InboxModel;
 use super::tray_rows::{attention, consent_id, deny_route, DenyRoute};
@@ -42,6 +44,42 @@ fn only_open_blocking_items_are_rows_and_the_rest_wait() {
     assert_eq!(seen.blocking.len(), 1);
     assert_eq!(seen.blocking[0].id, "a");
     assert_eq!(seen.waiting_count, 2);
+}
+
+#[test]
+fn a_card_that_only_informs_is_not_counted_in_the_menu_bar() {
+    let quiet = Item {
+        kind: Kind::ShellStuck,
+        ..item("shell-stuck:s:b1:1")
+    };
+    let limit = Item {
+        kind: Kind::LimitNotice,
+        ..item("limit:1:0")
+    };
+    let seen = attention(&model(vec![quiet, limit, item("asks")]), NOW);
+    assert_eq!(seen.waiting_count, 1);
+}
+
+#[test]
+fn an_answer_still_going_through_is_not_counted_in_the_menu_bar() {
+    let applying = Some(Outcome {
+        state: OutcomeState::Applying,
+        reason: None,
+        at_ms: NOW,
+    });
+    let held = Item {
+        outcome: applying.clone(),
+        ..blocking("held", Some(60))
+    };
+    let asked = Item {
+        outcome: applying,
+        ..item("asked")
+    };
+    let shown = model(vec![held, asked]);
+    let seen = attention(&shown, NOW);
+    assert!(seen.blocking.is_empty());
+    assert_eq!(seen.waiting_count, 0);
+    assert_eq!(shown.unread(), 0);
 }
 
 #[test]

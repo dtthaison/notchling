@@ -242,6 +242,62 @@ fn the_badge_counts_blocking_and_waiting_and_not_unseen_info() {
     assert_eq!(model.triage().info.len(), 3);
 }
 
+fn shell(id: &str, extra: Value) -> Value {
+    let mut item = raw(
+        id,
+        "shell_stuck",
+        "open",
+        json!({"actions": [
+            {"id": "stop", "label": "Stop", "primary": true},
+            {"id": "keep_waiting", "label": "Keep Waiting", "primary": false}
+        ], "open": null}),
+    );
+    for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+        item[key] = value;
+    }
+    item
+}
+
+#[test]
+fn a_quiet_shell_is_info_and_one_that_never_ends_waits() {
+    let model = model_of(vec![
+        shell("quiet", json!({})),
+        shell("quiet-seen", json!({"seen": true})),
+        shell("never", json!({"open": {"never_ends": true}})),
+    ]);
+    let triage = model.triage();
+    assert_eq!(ids(&triage.waiting), ["never"]);
+    assert_eq!(ids(&triage.info), ["quiet", "quiet-seen"]);
+    assert!(triage.done.is_empty());
+    assert_eq!(model.unread(), 1);
+}
+
+#[test]
+fn the_number_is_the_waiting_tab_and_the_blocked_rows_and_nothing_else() {
+    let notice = |id: &str| {
+        raw(
+            id,
+            "notice",
+            "open",
+            json!({"actions": [{"id": "done", "label": "Done", "primary": true}], "open": null}),
+        )
+    };
+    let model = model_of(vec![
+        notice("github-watch:signed-out:acme/app:1"),
+        notice("github-watch:slowed:acme/app:1"),
+        raw(
+            "version-check:1",
+            "version_check_failed",
+            "open",
+            json!({"actions": [{"id": "open", "label": "Open Settings", "primary": true}], "open": null}),
+        ),
+    ]);
+    let triage = model.triage();
+    assert_eq!(ids(&triage.waiting), ["github-watch:signed-out:acme/app:1"]);
+    assert_eq!(triage.info.len(), 2);
+    assert_eq!(model.unread(), triage.blocking.len() + triage.waiting.len());
+}
+
 #[test]
 fn clear_moves_a_didnt_work_row_to_done() {
     let mut model = model_of(vec![raw(
